@@ -1343,10 +1343,3 @@ pub(crate) fn show_network_game_window() {
 
     NetworkGameWindow::open();
 }
-
-/// `ShowNetworkGameWindow` for C++.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_show_network_game_window() {
-    show_network_game_window();
-}

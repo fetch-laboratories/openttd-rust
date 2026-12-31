@@ -34,11 +34,6 @@ class Said(TypedDict):
     sync: list[str]
 
 
-def packet(kind: int) -> str:
-    """What marks a received packet of this type in a peer's log."""
-    return f" {kind} {kind:02x}"
-
-
 class Talk:
     """The steps of one session, each ordered by the last packet or line that it causes."""
 
@@ -62,13 +57,13 @@ class Talk:
     def act(self, peer: "Peer", action: str, *expected: Received) -> None:
         """Run a console line at `peer`; `expected` holds a receiver, a packet type and how
         many of them the line causes there."""
-        before = [receiver.count(packet(kind)) for receiver, kind, _ in expected]
+        before = [receiver.count_packets(kind) for receiver, kind, _ in expected]
         done = f"NET574 action {action}"
         ran = peer.count(done)
         peer.trigger(action)
         peer.wait(done, ran + 1)
         for (receiver, kind, count), start in zip(expected, before, strict=True):
-            receiver.wait(packet(kind), start + count)
+            receiver.wait_packet(kind, start + count)
 
     def both(self, kind: int, count: int = 1) -> list[Received]:
         return [(peer, kind, count) for peer in self.clients]

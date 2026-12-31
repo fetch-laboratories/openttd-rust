@@ -246,7 +246,7 @@ fn post(target: ViewportScrollTarget) -> (bool, Vec<String>) {
         target,
         r#ref: 0x0403_0201,
     }
-    .post(MESSAGE, CommandCallback::CcPlaySound_EXPLOSION);
+    .post(MESSAGE, CommandCallback::CcFoundTown);
     log_texts();
     (succeeded, LOG.take())
 }
@@ -266,7 +266,7 @@ fn a_local_post_shows_its_result_and_then_calls_back() {
             vec![
                 "reset object".to_owned(),
                 SCROLLED.to_owned(),
-                format!("callback 13 {cmd} {tile} true"),
+                format!("callback 6 {cmd} {tile} true"),
             ]
         )
     );
@@ -277,7 +277,7 @@ fn a_local_post_shows_its_result_and_then_calls_back() {
             false,
             vec![
                 "error 48 80".to_owned(),
-                format!("callback 13 {cmd} {tile} false"),
+                format!("callback 6 {cmd} {tile} false"),
             ]
         )
     );
@@ -305,7 +305,7 @@ fn a_networked_post_queues_the_command_and_calls_nothing() {
         (
             Commands::CMD_SCROLL_VIEWPORT,
             MESSAGE,
-            CommandCallback::CcPlaySound_EXPLOSION,
+            CommandCallback::CcFoundTown,
             Owner::OWNER_DEITY
         )
     );
@@ -327,7 +327,7 @@ fn a_post_at_a_tile_outside_the_map_does_nothing() {
         action: crate::town::TownAction::from_underlying(0),
     };
     let outside = TileIndex::from_base(64 * 64);
-    assert!(!action.post_at(outside, MESSAGE, CommandCallback::CcPlaySound_EXPLOSION));
+    assert!(!action.post_at(outside, MESSAGE, CommandCallback::CcFoundTown));
     assert_eq!(LOG.take(), Vec::<String>::new());
     assert_eq!(crate::company_func::current_company(), Owner::OWNER_DEITY);
 }
@@ -356,7 +356,7 @@ fn a_local_post_shows_its_cost_before_it_calls_back() {
         tile: TILE,
         amount: -7,
     };
-    assert!(income.post(MESSAGE, CommandCallback::CcPlaySound_EXPLOSION));
+    assert!(income.post(MESSAGE, CommandCallback::CcFoundTown));
     log_texts();
     let msg = crate::strings_func::get_encoded_string(
         crate::table::strings::STR_INCOME_FLOAT_INCOME,
@@ -366,7 +366,7 @@ fn a_local_post_shows_its_cost_before_it_calls_back() {
         LOG.take(),
         [
             format!("text {:?} {msg:?}", (pt.x, pt.y)),
-            format!("callback 13 {cmd} {tile} true"),
+            format!("callback 6 {cmd} {tile} true"),
         ]
     );
 }

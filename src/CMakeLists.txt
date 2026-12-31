@@ -82,8 +82,6 @@ add_files(
     crashlog.h
     currency.cpp
     currency.h
-    date_gui.cpp
-    date_gui.h
     debug.cpp
     debug.h
     depot_base.h
@@ -158,7 +156,6 @@ add_files(
     group_type.h
     gui.h
     heightmap.h
-    help_gui.h
     highscore.h
     highscore_gui.cpp
     hotkeys.h
@@ -171,7 +168,6 @@ add_files(
     industry_map.h
     industry_type.h
     industrytype.h
-    intro_gui.cpp
     landscape.cpp
     rust/company_identity_adapter.cpp
     rust/company_adapter.cpp
@@ -228,7 +224,6 @@ add_files(
     league_type.h
     library_loader.h
     livery.h
-    main_gui.cpp
     map.cpp
     map_func.h
     map_type.h
@@ -348,8 +343,6 @@ add_files(
     roadveh_cmd.cpp
     roadveh_cmd.h
     safeguards.h
-    screenshot_gui.cpp
-    screenshot_gui.h
     screenshot.h
     settingentry_gui.cpp
     settingentry_gui.h
@@ -396,7 +389,6 @@ add_files(
     station_kdtree.h
     station_map.h
     station_type.h
-    statusbar_gui.cpp
     statusbar_gui.h
     stdafx.h
     story.cpp
@@ -453,9 +445,6 @@ add_files(
     train.h
     train_cmd.cpp
     train_cmd.h
-    transparency.h
-    transparency_gui.cpp
-    transparency_gui.h
     transport_type.h
     tree_cmd.cpp
     tree_cmd.h

@@ -349,7 +349,7 @@ callbacks! {
     CcRoadDepot: ((TileIndex, RoadType, DiagDirection) => crate::road_gui::cc_road_depot);
     CcRailDepot: ((TileIndex, RailType, DiagDirection) => crate::rail_gui::cc_rail_depot);
     CcPlaceSign: (native(SignID));
-    CcPlaySound_EXPLOSION: (native tile);
+    CcPlaySound_EXPLOSION: (tile => crate::main_gui::cc_play_sound_explosion);
     CcPlaySound_CONSTRUCTION_OTHER: (tile => crate::road_gui::cc_play_sound_construction_other);
     CcPlaySound_CONSTRUCTION_RAIL: (tile => crate::rail_gui::cc_play_sound_construction_rail);
     CcStation: (tile => crate::rail_gui::cc_station);

@@ -1,18 +1,5 @@
 [
   {
-    "kind": "suppression",
-    "tool": "rust",
-    "site": "rust/openttd-kernels/src/viewport/movement.rs | fn scroll_main_window_to | allow clippy::must_use_candidate",
-    "before": 0,
-    "after": 1,
-    "operation": "viewport::movement::scroll_main_window_to",
-    "source_contract": "`ScrollMainWindowTo` (src/smallmap_gui.cpp) returns whether the viewport position changed, which the vehicle view window, the follow of a vehicle and the click on one ignore.",
-    "existing_alternatives": "`#[must_use]`, with a `let _ =` at each caller that the original does not have.",
-    "reason": "The vehicle view window is in another crate, so the function is public. The view window, the follow of a vehicle and the click on one ignore the result, as the original's calls there do. #1718 has the same exception.",
-    "retiring_owner": "#1505 (the stocktake of the window crate)",
-    "retirement_condition": "With the function, or when no caller ignores the result."
-  },
-  {
     "kind": "growth",
     "counter": "tools_cpp",
     "added": {

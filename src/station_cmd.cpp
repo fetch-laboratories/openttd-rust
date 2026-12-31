@@ -222,18 +222,6 @@ void UpdateAirportsNoise()
 	openttd_rust_station_update_airport_noise(&GetRustStationCommandServices());
 }
 
-/**
- * Tests whether the company's vehicles have this station in orders
- * @param station station ID
- * @param include_company If true only check vehicles of \a company, if false only check vehicles of other companies
- * @param company company ID
- */
-bool HasStationInUse(StationID station, bool include_company, CompanyID company)
-{
-	return openttd_rust_station_in_orders(&GetRustStationCommandServices(), station.base(), include_company, company.base());
-}
-
-
 void UpdateStationDockingTiles(Station *st)
 {
 	openttd_rust_station_update_docking(&GetRustStationCommandServices(), st->record);

@@ -350,13 +350,6 @@ pub fn delete_all_messages() {
     close_window_by_id(WindowClass::WC_NEWS_WINDOW, first, true, 0);
 }
 
-/// `DeleteAllMessages`, for the main window.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_delete_all_messages() {
-    delete_all_messages();
-}
-
 /// What tests see of the calls of this module, and windows for them. Shared by the tests of every
 /// caller.
 #[cfg(test)]

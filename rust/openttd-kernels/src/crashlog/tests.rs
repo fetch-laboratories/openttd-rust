@@ -67,25 +67,6 @@ extern "C" fn abort_company() -> u8 {
     abort();
 }
 
-/// Crash by an access that the system forbids, as the system reports it.
-#[expect(unsafe_code, reason = "raises what a bad access raises")]
-fn access_violation() {
-    #[cfg(unix)]
-    // SAFETY: The handler of the signal takes it.
-    unsafe {
-        libc::raise(libc::SIGSEGV)
-    };
-    #[cfg(windows)]
-    // SAFETY: The exception has no arguments.
-    unsafe {
-        windows_sys::Win32::System::Diagnostics::Debug::RaiseException(
-            windows_sys::Win32::Foundation::EXCEPTION_ACCESS_VIOLATION.cast_unsigned(),
-            0,
-            0,
-            std::ptr::null(),
-        );
-    };
-}
 extern "C" fn access_violation_slot(_: *mut c_void) {
     access_violation();
 }

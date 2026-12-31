@@ -4,7 +4,6 @@
 #define RUST_SCREENSHOT_FFI_H
 #include "services_ffi.h"
 extern "C" {
-void openttd_rust_make_screenshot_with_confirm(uint8_t t);
 void openttd_rust_real_make_screenshot(uint8_t t, OpenTTDByteSpan name, uint32_t width, uint32_t height);
 }
 #endif /* RUST_SCREENSHOT_FFI_H */

@@ -373,11 +373,16 @@ fn animate(palette_animation_counter: &mut i32, current: &mut Palette) {
     }
 }
 
+/// The default `threshold` of [`get_contrast_colour`], 50%.
+pub const CONTRAST_THRESHOLD: u8 = 128;
+
 /// `GetContrastColour`: determine a contrasty text colour for a coloured background.
+///
 /// `threshold` is the background colour brightness threshold below which the background is
 /// considered dark and `TC_WHITE` is returned, range: 0 - 255. `TC_BLACK` or `TC_WHITE` depending on
 /// what gives a better contrast.
-fn get_contrast_colour(background: PixelColour, threshold: u8) -> TextColour {
+#[must_use]
+pub fn get_contrast_colour(background: PixelColour, threshold: u8) -> TextColour {
     let c = cur_palette_colour(background.p);
     let square = |channel: u8| u32::from(channel) * u32::from(channel);
     // Compute brightness according to http://www.w3.org/TR/AERT#color-contrast.
@@ -454,17 +459,23 @@ pub extern "C" fn openttd_rust_get_colour_gradient(colour: Colours, shade: Colou
 }
 
 /// `SetColourGradient`: set colour gradient palette index of a colour at a shade level from 1 to 7.
-#[expect(unsafe_code, reason = "a C ABI export that stores one entry")]
+#[expect(unsafe_code, reason = "stores one entry of the module's static")]
+pub(crate) fn set_colour_gradient(colour: Colours, shade: ColourShade, palette_index: PixelColour) {
+    native_assert!(colour < Colours::COLOUR_END);
+    native_assert!(shade < ColourShade::SHADE_END);
+    // SAFETY: The module's contract.
+    unsafe { gradient_entry(colour, shade).write(palette_index) };
+}
+
+/// `SetColourGradient` for C++.
+#[expect(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_set_colour_gradient(
     colour: Colours,
     shade: ColourShade,
     palette_index: u8,
 ) {
-    native_assert!(colour < Colours::COLOUR_END);
-    native_assert!(shade < ColourShade::SHADE_END);
-    // SAFETY: The module's contract.
-    unsafe { gradient_entry(colour, shade).write(PixelColour { p: palette_index }) };
+    set_colour_gradient(colour, shade, PixelColour { p: palette_index });
 }
 
 #[cfg(test)]

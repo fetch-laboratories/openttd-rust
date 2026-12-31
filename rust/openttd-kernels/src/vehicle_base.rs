@@ -1761,11 +1761,11 @@ impl crate::vehicle::VehicleRef {
         both hash_viewport_next, set_hash_viewport_next: *mut VehicleRecord;
         /// `hash_viewport_prev`: previous vehicle in the visual location hash.
         both hash_viewport_prev, set_hash_viewport_prev: *mut *mut VehicleRecord;
-        /// `Vehicle::x_pos`: x coordinate.
+        /// `x_pos`: x coordinate.
         @public both x_pos, set_x_pos: i32;
-        /// `Vehicle::y_pos`: y coordinate.
+        /// `y_pos`: y coordinate.
         @public both y_pos, set_y_pos: i32;
-        /// `Vehicle::z_pos`: z coordinate.
+        /// `z_pos`: z coordinate.
         @public both z_pos, set_z_pos: i32;
         /// `engine_type`: the type of engine used for this vehicle.
         @public both engine_type, set_engine_type: EngineID;

@@ -2,13 +2,14 @@
 //! What no scenario shows of the window: when it frees the items of a C++ list, and what a click on
 //! a part of an item does. Each test has a process of its own.
 
-use super::{openttd_rust_replace_drop_down_list, openttd_rust_show_drop_down_list_at};
+use super::{openttd_rust_show_drop_down_list_at, replace_drop_down_list};
 use openttd_kernels::gfx_type::{Colours, DrawPixelInfo};
 use openttd_kernels::gui_api::{
-    DropDownItemServices, DropDownListItemRecord, DropDownOptions, NWidgetPart, NativeItems, Point,
-    Rect, RustWindowDesc, WidgetID, WidgetType, WindowClass, WindowDefaultFlags, WindowHandler,
-    WindowNumber, WindowPosition, WindowRef, cursor, delete_closed_windows, install_windows,
-    new_window, openttd_rust_drop_down_item_bind, set_left_button_clicked, with_cur_dpi,
+    DropDownItemServices, DropDownList, DropDownListItemRecord, DropDownOptions, NWidgetPart,
+    NativeItems, Point, Rect, RustWindowDesc, WidgetID, WidgetType, WindowClass,
+    WindowDefaultFlags, WindowHandler, WindowNumber, WindowPosition, WindowRef, cursor,
+    delete_closed_windows, install_windows, new_window, openttd_rust_drop_down_item_bind,
+    set_left_button_clicked, with_cur_dpi,
 };
 use openttd_kernels::widget::part_functions::{end_container, nwidget_id, set_minimal_size};
 use openttd_kernels::zoom_type::ZoomLevel;
@@ -146,13 +147,13 @@ fn show(parent: WindowRef, results: &[i32]) {
     }
 }
 
-/// `ReplaceDropDownList`, as C++ calls it.
+/// `ReplaceDropDownList` with native items.
 #[expect(unsafe_code, reason = "hands over leaked items")]
 fn replace(parent: WindowRef, results: &[i32]) {
     let native = items(results);
     // SAFETY: The parent is open, and the items are leaked.
     unsafe {
-        openttd_rust_replace_drop_down_list(parent.as_ptr(), &raw const native, std::ptr::null());
+        replace_drop_down_list(parent, DropDownList::from_native(&native), None);
     }
 }
 

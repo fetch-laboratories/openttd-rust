@@ -59,6 +59,7 @@ openttd_rust_road_stop_leave | tools/simulation/cargo-pool-fixture.hpp | #1501
 openttd_rust_roadstop_cache | tools/simulation/station-spec-fixture.hpp | #1518
 openttd_rust_session_state_loop_abi | tools/simulation/session-console.cpp | #736
 openttd_rust_session_switch_abi | tools/simulation/session-console.cpp | #736
+openttd_rust_sign_delete | tools/simulation/depot-sign-fixture.hpp | #1501
 openttd_rust_station_acceptance | tools/simulation/station-spec-fixture.hpp | #1518
 openttd_rust_station_airport_get_num_hangars | tools/simulation/vehicle-record-fixture.hpp | #1518
 openttd_rust_station_cargo_list_reserve | tools/simulation/orders-console.cpp | #1501

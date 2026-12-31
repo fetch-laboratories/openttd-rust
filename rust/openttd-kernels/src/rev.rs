@@ -95,3 +95,9 @@ impl RevisionVariables {
         has_bit(self.newgrf_version, 19)
     }
 }
+
+/// `IsReleasedVersion`: is this version a release version?
+#[must_use]
+pub fn is_released_version() -> bool {
+    revision(crate::services_assert::shared()).is_released_version()
+}

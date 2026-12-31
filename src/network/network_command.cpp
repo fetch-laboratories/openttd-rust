@@ -77,6 +77,8 @@ void CcBuildBridge(Commands, const CommandCost &, TileIndex, TileIndex, Transpor
 void CcBuildDocks(Commands, const CommandCost &, TileIndex) { NOT_REACHED(); }
 /** As above: `cc_play_sound_construction_water` in `dock_gui.rs`. */
 void CcPlaySound_CONSTRUCTION_WATER(Commands, const CommandCost &, TileIndex) { NOT_REACHED(); }
+/** As above: `cc_play_sound_explosion` in `main_gui.rs`. */
+void CcPlaySound_EXPLOSION(Commands, const CommandCost &, TileIndex) { NOT_REACHED(); }
 /** As above: `cc_move_station_name` in `station_cmd.rs`. */
 void CcMoveStationName(Commands, const CommandCost &, StationID) { NOT_REACHED(); }
 /** As above: `cc_move_waypoint_name` in `station_cmd/waypoint.rs`. */

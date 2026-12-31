@@ -603,26 +603,6 @@ pub(crate) fn show_drop_down_menu(
     }
 }
 
-/// `ReplaceDropDownList`. `selected_result` is null for none.
-///
-/// # Safety
-/// `parent` is a live window, `items` the list that it gives up, and `selected_result` is null or
-/// live for the call.
-#[expect(unsafe_code, reason = "a C ABI export that takes over items")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_replace_drop_down_list(
-    parent: *mut WindowRecord,
-    items: *const NativeItems,
-    selected_result: *const i32,
-) {
-    // SAFETY: This function's contract.
-    let (list, selected) = unsafe {
-        let list = DropDownList::from_native(&*items);
-        (list, selected_result.as_ref().copied())
-    };
-    replace_drop_down_list(WindowRef::new(parent), list, selected);
-}
-
 /// `ShowDropDownList`.
 ///
 /// # Safety

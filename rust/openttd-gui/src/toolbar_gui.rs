@@ -30,6 +30,7 @@ use crate::graph_gui::show_performance_history_graph;
 use crate::graph_gui::show_performance_rating_detail;
 use crate::help_gui::show_help_window;
 use crate::house_picker_gui::show_build_house_picker;
+use crate::intro_gui::ask_exit_to_game_menu;
 use crate::league_gui::show_first_league_table;
 use crate::league_gui::show_performance_league_table;
 use crate::league_gui::show_script_league_table;
@@ -42,10 +43,13 @@ use crate::road_gui::get_road_type_drop_down_list;
 use crate::road_gui::get_scen_road_type_drop_down_list;
 use crate::road_gui::show_build_road_scen_toolbar;
 use crate::road_gui::show_build_road_toolbar;
+use crate::screenshot_gui::show_screenshot_window;
 use crate::signs_gui::show_sign_list;
+use crate::station_gui::show_company_stations;
 use crate::story_gui::show_story_book;
 use crate::terraform_gui::show_editor_terraform_toolbar;
 use crate::terraform_gui::show_terraform_toolbar;
+use crate::transparency_gui::show_transparency_toolbar;
 use crate::tree_gui::show_build_trees_toolbar;
 use crate::vehicle_gui::list_window::show_vehicle_list_window;
 use crate::viewport_gui::show_extra_viewport_window;
@@ -154,7 +158,6 @@ use openttd_kernels::gui_api::WindowNumber;
 use openttd_kernels::gui_api::WindowPosition;
 use openttd_kernels::gui_api::WindowRef;
 use openttd_kernels::gui_api::ZoomStateChange;
-use openttd_kernels::gui_api::ask_exit_to_game_menu;
 use openttd_kernels::gui_api::change_game_speed;
 use openttd_kernels::gui_api::check_blitter;
 use openttd_kernels::gui_api::convert_ymd_to_date;
@@ -218,7 +221,6 @@ use openttd_kernels::gui_api::show_cheat_window;
 use openttd_kernels::gui_api::show_client_list;
 use openttd_kernels::gui_api::show_company;
 use openttd_kernels::gui_api::show_company_finances;
-use openttd_kernels::gui_api::show_company_stations;
 use openttd_kernels::gui_api::show_found_town_window;
 use openttd_kernels::gui_api::show_framerate_window;
 use openttd_kernels::gui_api::show_game_options;
@@ -232,13 +234,11 @@ use openttd_kernels::gui_api::show_message_history;
 use openttd_kernels::gui_api::show_music_window;
 use openttd_kernels::gui_api::show_newgrf_settings;
 use openttd_kernels::gui_api::show_save_load_dialog;
-use openttd_kernels::gui_api::show_screenshot_window;
 use openttd_kernels::gui_api::show_script_debug_window;
 use openttd_kernels::gui_api::show_small_map;
 use openttd_kernels::gui_api::show_sprite_aligner_window;
 use openttd_kernels::gui_api::show_subsidies_list;
 use openttd_kernels::gui_api::show_town_directory;
-use openttd_kernels::gui_api::show_transparency_toolbar;
 use openttd_kernels::gui_api::snd_click_beep;
 use openttd_kernels::gui_api::snd_confirm_beep;
 use openttd_kernels::gui_api::sprite_exists;
@@ -3098,7 +3098,7 @@ pub(crate) static TOOLB_SCEN_DESC: RustWindowDesc = RustWindowDesc::new(
 .with_hotkeys(&SCENARIO_EDITOR_TOOLBAR_HOTKEYS);
 
 /// `AllocateToolbar`: allocate the toolbar.
-fn allocate_toolbar() {
+pub(crate) fn allocate_toolbar() {
     // Clean old GUI values; railtype is (re)set by rail_gui.rs
     store(&LAST_BUILT_ROADTYPE, RoadType::ROADTYPE_ROAD);
     store(&LAST_BUILT_TRAMTYPE, RoadType::ROADTYPE_TRAM);
@@ -3108,13 +3108,6 @@ fn allocate_toolbar() {
     } else {
         MainToolbarWindow::open();
     }
-}
-
-/// `AllocateToolbar`, for the main window.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_allocate_toolbar() {
-    allocate_toolbar();
 }
 
 #[cfg(test)]

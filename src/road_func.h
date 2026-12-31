@@ -14,7 +14,6 @@
 #include "road.h"
 #include "economy_func.h"
 #include "rust/viewport_ffi.h"
-#include "transparency.h"
 
 /**
  * Create the road-part which belongs to the given Axis

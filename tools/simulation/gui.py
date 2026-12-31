@@ -49,6 +49,7 @@ from . import (
     newgrf_cursor,
     newgrf_drawing,
     newgrf_income,
+    newgrf_industries,
     newgrf_pickers,
     newgrf_trams,
     objective_records,
@@ -414,6 +415,8 @@ class Script:
     newgrf_cursor: bool = False
     # Whether the save has that of `newgrf_income.py`.
     newgrf_income: bool = False
+    # Whether the save has those of `newgrf_industries.py`.
+    newgrf_industries: bool = False
     # What the save has of the first-party NewGRF of `newgrf_pickers.py`.
     pickers: newgrf_pickers.Contents | None = None
     # Whether the save has that of `drawn_industries.py`.
@@ -1489,6 +1492,14 @@ def new_group(name: str) -> Step:
     )
 
 
+def with_industry_text(save: Path) -> Path:
+    """The save after a game script has given its refinery a text."""
+    said = "A text of the script, which is so long that it takes more than one line"
+    target = save.with_name("industry-text.sav")
+    target.write_bytes(savegame.set_texts(save.read_bytes(), "INDY", "text", {4: said}))
+    return target
+
+
 def last_of_august(save: Path) -> Path:
     """`SAVE`, paused, on 31 August instead of 7 August."""
     target = save.with_name("last-of-august.sav")
@@ -1506,6 +1517,35 @@ SIGNALS = {
 def sort_bridges(order: str, place: int) -> Step:
     """Choose an order of the first list of bridges, by its place in the menu."""
     return drag(f"bridges: sort by {order}", (502, 197), (502, 209 + 10 * place))
+
+
+# The orders of the directory of industries, as its menu has them.
+DIRECTORY_ORDERS = ("name", "type", "production", "transported")
+# The cargoes in its menus.
+DIRECTORY_CARGOES = (
+    *("all", "none", "passengers", "mail", "coal", "goods", "grain", "iron ore"),
+    *("livestock", "oil", "steel", "valuables", "wood"),
+)
+# What some industries of `COMPANIES_SAVE` transported in the last month, of what they produced:
+# two farms with an equal share by other cargoes, and mines with equal ones.
+TRANSPORTED: dict[int, dict[str, int]] = {
+    **{mine: {"produced[0]/history[1]/transported": 60} for mine in (15, 16, 17, 20)},
+    45: {"produced[0]/history[1]/transported": 36},
+    46: {"produced[1]/history[1]/transported": 20},
+    50: {
+        "produced[0]/history[1]/transported": 117,
+        "produced[1]/history[1]/transported": 45,
+    },
+}
+
+
+def filter_directory(what: str, cargo: str) -> Step:
+    """Show the industries that accept or produce a cargo."""
+    x, y = (
+        {"accept": 112, "produce": 337}[what],
+        68 + 10 * DIRECTORY_CARGOES.index(cargo),
+    )
+    return drag(f"directory: those that {what} {cargo}", (x, 56), (x, y))
 
 
 def not_allowed(corrected_by: str, *steps: Step) -> tuple[Step, Step]:
@@ -2979,6 +3019,297 @@ giant_screenshot = SHIFT+X
         ),
         ("CmdRenameTown",),
     ),
+    # The window that funds industries, with a setting by which raw ones are only prospected, and one
+    # type with badges. The tool stays after a building until something ends it.
+    "gui-industry-funding": Script(
+        "32bpp-optimized",
+        (
+            at_tile(
+                choose("industries menu: fund one", (MENUS["industries"], 11), 48),
+                *(79, 40),
+            ),
+            wheel("industry funding: scroll by the wheel", 85, 90, -2),
+            drag("industry funding: scroll by the bar", (163, 90), (163, 60)),
+            click("industry funding: open the chain of the bank", 45, 215),
+            click("chain: close it", 6, 229),
+            drag("industry funding: make it larger", (163, 215), (190, 320)),
+            click("industry funding: choose a coal mine", 80, 59),
+            click("industry funding: prospect it", 143, 313),
+            click("industry funding: prospect another", 143, 313),
+            click(
+                "industry funding: choose a factory, which is not prospected", 80, 73
+            ),
+            click("industry funding: fund it", 143, 313),
+            click("main view: fail to build it near another one", *tile_at(-3, 2)),
+            move("main view: the tool is still there", 500, 340),
+            click("industry funding: choose a sawmill, which keeps the tool", 80, 199),
+            click("main view: build it", *tile_at(-1, -3)),
+            click("industry funding: choose a forest, which ends the tool", 80, 101),
+            double_click("industry funding: prospect an iron ore mine", 80, 115),
+            double_click("industry funding: fund the type with badges", 80, 185),
+            click("main view: build it", *tile_at(1, 2)),
+            click("industry funding: end the tool by its button", 143, 313),
+            click("industry funding: take it again", 143, 313),
+            key("end the tool", "escape"),
+            click("industry funding: open the chain of the chosen type", 60, 313),
+            click("chain: close it again", 149, 30),
+            menu("settings"),
+            click("settings menu: open the game options", 80, 28),
+            click("game options: list the languages", 320, 126),
+            click(
+                "languages: German, by whose names the types are sorted", 160, 339, 30
+            ),
+            click("game options: close them", 68, 56),
+        ),
+        ("CmdBuildIndustry",),
+        newgrf_badges=True,
+        # Of an unreleased build the list of languages says how complete each is, so both games
+        # have one revision.
+        networked=True,
+        files=CLEAR_CONSOLE,
+        changes={
+            "PATS": {
+                0: {
+                    **PAUSED_WORK,
+                    "construction.raw_industry_construction": 2,
+                    "economy.multiple_industry_per_town": 1,
+                },
+            },
+            "PLYR": {0: {"money": 10**9}},
+        },
+    ),
+    # The window that builds industries in the scenario editor, which does not keep a tool after a
+    # building by this setting, whether it was built or not.
+    "gui-industry-editor": Script(
+        "32bpp-optimized",
+        (
+            at_tile(key("open the industries by their key", "f6"), 38, 120),
+            click("industries: choose an oil rig", 80, 167),
+            click("industries: build it", 123, 217),
+            click("main view: where a game would not allow it", *tile_at(0, 0)),
+            double_click("industries: build a factory", 80, 97),
+            click("main view: fail to build it in the sea", *tile_at(0, 4)),
+            at_tile(click("industries: remove all of them", 85, 56), 92, 70),
+            click("question: refuse", 272, 260),
+            click("industries: remove all of them after all", 85, 56),
+            click("question: confirm", 368, 260),
+            click("industries: create random ones", 85, 44),
+            click("question: refuse", 272, 260),
+            click("industries: create random ones after all", 85, 44),
+            click("question: confirm", 368, 260),
+            click("industries: choose a coal mine, which shows the numbers", 80, 83),
+            click("industries: open the chain", 45, 217),
+        ),
+        ("CmdBuildIndustry",),
+        settings={"gui": {"persistent_buildingtools": "false"}},
+        # It is large enough for some random industries.
+        save=COMPANIES_SAVE,
+        editor=True,
+        # The numbers of random ones by density follow the land, which only a new map counts.
+        changes={
+            "PATS": {
+                0: {
+                    "difficulty.industry_density": 6,
+                    "economy.multiple_industry_per_town": 1,
+                }
+            }
+        },
+        files=CLEAR_CONSOLE,
+    ),
+    # The same on the editor's own map, which has no town. There the tool stays.
+    "gui-industry-editor-empty": Script(
+        "32bpp-optimized",
+        (
+            key("open the industries by their key", "f6"),
+            click("industries: create random ones", 85, 44),
+            click("question: confirm", 368, 260),
+            double_click("industries: build a factory", 80, 97),
+            click("main view: fail without a town", 400, 350),
+            click("main view: fail again, with the same tool", 300, 300),
+            key("end the tool", "escape"),
+        ),
+        settings={"gui": {"persistent_buildingtools": "false"}},
+        editor=True,
+        loads=False,
+    ),
+    # The window of an industry whose production the cheat may change, with the original economy, in
+    # which it has a level, and with units of time that follow the clock. The last level typed is
+    # one whose rounding passes 32 bits.
+    "gui-industry-production": Script(
+        "32bpp-optimized",
+        (
+            at_tile(click("main view: open a coal mine", 320, 240), 20, 4),
+            click("coal mine: raise the level", 35, 166, 30),
+            together("coal mine: raise it to the end", *(click("", 35, 166),) * 2),
+            unseen(click("coal mine: no higher level", 35, 166)),
+            click("coal mine: lower the level", 22, 166),
+            together("coal mine: lower it to the end", *(click("", 22, 166),) * 4),
+            unseen(click("coal mine: no lower level", 22, 166)),
+            click("coal mine: type a level", 100, 166),
+            key("level: leave it", "escape"),
+            type_in("coal mine: type 100", (100, 166), "100"),
+            type_in("coal mine: type letters", (100, 166), "abc"),
+            type_in("coal mine: type nothing", (100, 166), ""),
+            type_in("coal mine: type 134217728", (100, 166), "134217728"),
+            type_in("coal mine: type 0", (100, 166), "0"),
+            type_in("coal mine: type a level above all", (100, 166), "9999"),
+            wheel("coal mine: zoom out", 130, 84, -1),
+            wheel("coal mine: zoom in", 130, 84, 2),
+            drag(
+                "coal mine: fail to move its view", (130, 84), (170, 100), button=RIGHT
+            ),
+            drag("coal mine: make it larger", (254, 183), (330, 260)),
+            click("coal mine: shade it", 302, 30),
+            click("coal mine: unshade it", 302, 30),
+            click("coal mine: open the chain", 80, 260),
+            click("coal mine: open its graph", 250, 260),
+            click("coal mine: close it with the graph", 6, 30),
+            key("close the chain", "delete"),
+            at_tile(click("main view: open a refinery with a text", 320, 240), 85, 15),
+            at_tile(move("main view: far away", 500, 300), 40, 60),
+            click("refinery: go there", 213, 30, 30),
+            with_ctrl(click("refinery: open a view of it", 213, 30)),
+            key("close both windows", "delete"),
+            at_tile(click("main view: open one that will close", 320, 240), 83, 21),
+        ),
+        save=LATER_SAVE,
+        files=CLEAR_CONSOLE,
+        changes={
+            "PATS": {
+                0: {**PAUSED_WORK, "economy.type": 0, "economy.timekeeping_units": 1}
+            },
+            "CHTS": {0: {"setup_prod.value": 1}},
+            "INDY": {1: {"prod_level": 0}},
+        },
+        changed_by=with_industry_text,
+    ),
+    # The texts of `newgrf_industries.py` in the three windows of industries, from right to left,
+    # where the names of the files' types stand among those of the language. With the smooth economy
+    # the cheat changes the rate of each cargo.
+    "gui-industry-texts": Script(
+        "32bpp-optimized",
+        (
+            at_tile(choose("industries menu: fund one", (335, 11), 48), 79, 40),
+            drag("industry funding: make it larger", (443, 227), (420, 434)),
+            click("industry funding: choose one that is not available", 560, 213),
+            click("industry funding: choose the old mill", 560, 227),
+            click("industry funding: fund it", 470, 423),
+            click("main view: build it", *tile_at(0, -2)),
+            click("industry funding: choose the old quarry", 560, 241),
+            click("main view: build it", *tile_at(0, 0)),
+            click("industry funding: choose one with unknown answers", 560, 255),
+            click("main view: build it", *tile_at(2, 0)),
+            click("industry funding: choose one with every answer", 560, 269),
+            click("main view: build it", *tile_at(0, 2)),
+            click("industry funding: choose one with many cargoes", 560, 283),
+            click("main view: build it", *tile_at(2, 2)),
+            click("industry funding: choose one that shows its stock", 560, 297),
+            click("main view: build it", *tile_at(-2, 0)),
+            click("industry funding: the first again, which ends the tool", 560, 213),
+            click("main toolbar: end the pause, until it is available", 629, 11, 300),
+            click("main toolbar: pause again", 629, 11),
+            key("close the industry funding", "delete"),
+            click("main view: open the old mill", *tile_at(0, -2)),
+            key("close the old mill", "delete"),
+            click("main view: open the old quarry", *tile_at(0, 0)),
+            click("old quarry: raise its rate from nothing", 602, 147, 30),
+            together("old quarry: raise it to the end", *(click("", 602, 147),) * 8),
+            unseen(click("old quarry: no higher rate", 602, 147)),
+            click("old quarry: lower the rate", 614, 147),
+            type_in("old quarry: type an amount", (480, 147), "804"),
+            type_in("old quarry: type one above all", (480, 147), "9999"),
+            key("close the old quarry", "delete"),
+            click("main view: open the one with unknown answers", *tile_at(2, 0)),
+            key("close it", "delete"),
+            click("main view: open the one with every answer", *tile_at(0, 2)),
+            click("works: raise its level, as it keeps a stock", 602, 224),
+            key("close the works", "delete"),
+            click("main view: open the one with many cargoes", *tile_at(2, 2)),
+            click("works: raise the rate of the third cargo", 602, 248),
+            click("works: lower the rate of the last cargo", 614, 280),
+            key("close the works again", "delete"),
+            click("main view: open the one that shows its stock", *tile_at(-2, 0)),
+            key("close it again", "delete"),
+            choose("industries menu: open the directory", (335, 11), 28),
+            drag(
+                "directory: those that accept coal, which one refuses",
+                (530, 56),
+                (530, 168),
+            ),
+            drag("directory: of them those that produce goods", (300, 56), (300, 128)),
+        ),
+        ("CmdBuildIndustry",),
+        newgrf_industries=True,
+        complaints=("0x37", "0x38", "0x3A", "0x400", "0x500"),
+        settings={"misc": {"language": "hebrew.lng"}},
+        files=CLEAR_CONSOLE,
+        changes={
+            "PATS": {
+                0: {**PAUSED_WORK, "construction.raw_industry_construction": 1},
+            },
+            "PLYR": {0: {"money": 10**9}},
+            "CHTS": {0: {"setup_prod.value": 1}},
+        },
+    ),
+    # The directory of industries: each order both ways, the two filters by a cargo, alone and
+    # together, the one by a name, and a list that is built only now and then: it stays filtered
+    # when the filters are reset, and it can name an industry that is gone.
+    "gui-industry-directory": Script(
+        "32bpp-optimized",
+        (
+            choose(
+                "industries menu: open the directory", (MENUS["industries"], 11), 28
+            ),
+            wheel("directory: scroll by the wheel", 225, 120, -3),
+            drag("directory: scroll by the bar", (457, 70), (457, 130)),
+            hold("directory: scroll to the right by the arrow", 443, 201, 30),
+            click("directory: turn the names around", 36, 44),
+            drag("directory: make it larger", (457, 201), (610, 455)),
+            *(
+                step
+                for place, order in enumerate(DIRECTORY_ORDERS[1:], 1)
+                for step in (
+                    drag(
+                        f"directory: sort by {order}", (113, 44), (113, 56 + 10 * place)
+                    ),
+                    click(f"directory: turn the {order} around", 36, 44),
+                )
+            ),
+            filter_directory("accept", "grain"),
+            filter_directory("produce", "goods"),
+            filter_directory("accept", "all"),
+            filter_directory("produce", "livestock"),
+            drag("directory: sort by production", (113, 44), (113, 76)),
+            filter_directory("produce", "none"),
+            filter_directory("accept", "none"),
+            filter_directory("produce", "all"),
+            key("directory: enter the filter by its key", "f"),
+            text("directory: filter by a name", "ton"),
+            click("directory: show the first one", 60, 70, 30),
+            with_ctrl(click("directory: open a view of the second", 60, 80)),
+            key("close the view and the directory", "delete"),
+            choose("industries menu: open it again", (MENUS["industries"], 11), 28),
+            filter_directory("accept", "none"),
+            click("directory: make it stay", 457, 30),
+            key("open the rail toolbar", "a"),
+            key("rail toolbar: choose the demolition", "6"),
+            drag("main view: remove a mine", (290, 245), (320, 255), 30),
+            menu("settings"),
+            click("settings menu: open the game options", 80, 28),
+            click("game options: turn to graphics", 240, 81),
+            click("game options: double the interface size", 283, 127, 30),
+            key("close the windows, but for the directory", "delete"),
+            click("directory: turn it around", 71, 88),
+        ),
+        ("CmdClearArea",),
+        save=COMPANIES_SAVE,
+        files=CLEAR_CONSOLE,
+        changes={
+            "CHTS": {0: {"magic_bulldozer.value": 1}},
+            "DATE": {0: {"pause_mode": 1}},
+            "INDY": TRANSPORTED,
+        },
+    ),
     # The station picker, first by its key without a toolbar, with the stations of the first-party
     # file: their sizes, corrected in each way there is, names that need a larger window, filters,
     # favourites and modes, and one placed at a fixed size.
@@ -4113,6 +4444,9 @@ giant_screenshot = SHIFT+X
             click("road vehicles: open the first", 400, 282),
             click("road vehicles: close them", 6, 229),
             double_click("vehicle window: let the main view follow it", 203, 29, 40),
+            # Off the centre, and the view still follows: it does not zoom to the cursor.
+            wheel("main view: zoom out while it follows", 500, 330, -1, 30),
+            wheel("main view: zoom in while it follows", 140, 380, 1, 30),
             drag(
                 "main view: scroll, which ends the following",
                 (400, 300),
@@ -4817,16 +5151,20 @@ giant_screenshot = SHIFT+X
             click("load window: load it", 497, 374, 120),
             key("open the landscaping toolbar", "l"),
             key("open the tree window", "shift+f11"),
+            key("open the industry funding", "f12"),
             by_console("become a spectator", "move 1 255"),
             unseen(key("the toolbar's key leaves it as it is", "l")),
             unseen(key("a global key of the toolbar", "w")),
             unseen(key("the key of the trees", "shift+f11")),
-            key("close both windows", "delete"),
+            unseen(key("the key of the industry funding", "f12")),
+            key("close the windows", "delete"),
             unseen(key("the toolbar's key opens none", "l")),
             unseen(key("a global key of the toolbar opens none", "w")),
             unseen(key("the key of the trees opens none", "shift+f11")),
+            unseen(key("the key of the industry funding opens none", "f12")),
             by_console("take the company again", "move 1 1"),
             key("the global key opens the toolbar", "w"),
+            key("the key opens the industry funding again", "f12"),
         ),
         ("CmdRenamePresident",),
         settings={
@@ -7507,7 +7845,7 @@ industry_list = CTRL+SHIFT+J
             pause("the mouse has rested for two seconds, and the view pans", 160),
             move("the mouse moves, and the view stops", 600, 400, 30),
             pause("the second sign: zoomed out", 140),
-            pause("the third sign", 120),
+            pause("the third sign: the view follows a train", 120),
             *from_title("a new game", 118, 95, 105),
             *from_title("a heightmap", 142, 197, 87),
             *from_title("a scenario", 166, 76, 100),
@@ -7527,7 +7865,7 @@ industry_list = CTRL+SHIFT+J
             "gui": {"autosave_on_exit": "false"},
             "network": {"participate_survey": "no"},
         },
-        title_signs={0: "T  10 PC+ 5", 1: "T 20 BL- 2", 2: "T 30 C 2"},
+        title_signs={0: "T  10 PC+ 5", 1: "T 20 BL- 2", 2: "T 30 CV21 2"},
         shows_folder=True,
         networked=True,
         loads=False,
@@ -8463,6 +8801,7 @@ def prepared_save(scenario: Scenario, script: Script, job: core.Job) -> Path:
         (script.drawn_industries, drawn_industries.picker_save),
         (script.newgrf_cursor, newgrf_cursor.cursor_save),
         (script.newgrf_income, newgrf_income.income_save),
+        (script.newgrf_industries, newgrf_industries.industry_save),
         (script.drawn_stations, drawn_stations.picker_save),
     ):
         if wanted:
@@ -8576,6 +8915,7 @@ def install(scenario: Scenario, run_dir: Path) -> None:
         (script.drawn_industries, drawn_industries.install_file),
         (script.newgrf_cursor, newgrf_cursor.install_cursor),
         (script.newgrf_income, newgrf_income.install_income),
+        (script.newgrf_industries, newgrf_industries.install_industries),
         (script.drawn_stations, drawn_stations.install_pickers),
     ):
         if wanted:
@@ -8612,6 +8952,7 @@ def game_args(scenario: Scenario) -> list[str]:
         or script.newgrf_bridges
         or script.newgrf_cursor
         or script.newgrf_income
+        or script.newgrf_industries
     )
     levels = "driver=1,grf=1" if has_newgrf else "driver=1"
     # `-e` after `-g`, which stands before these.
@@ -9089,6 +9430,7 @@ def check(scenario: Scenario, run: Run, mode: Mode, role: Role, result: Result) 
         or script.newgrf_bridges
         or script.newgrf_cursor
         or script.newgrf_income
+        or script.newgrf_industries
     ):
         newgrf_drawing.check_loaded(run)
     if role == "reference":

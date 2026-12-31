@@ -369,7 +369,7 @@ pub(crate) fn set_join_status(value: NetworkJoinStatus) {
 static NETWORK_OWN_CLIENT_ID: GameState<ClientID> = GameState::new(ClientID::INVALID_CLIENT_ID);
 /// `_network_own_client_id`.
 #[expect(unsafe_code, reason = "a load of the serialized static")]
-pub(crate) fn own_client_id() -> ClientID {
+pub fn own_client_id() -> ClientID {
     // SAFETY: The game-state mutex serializes the static; one load.
     unsafe { NETWORK_OWN_CLIENT_ID.get().read() }
 }
@@ -1620,7 +1620,8 @@ pub(crate) fn network_update_client_name(client_name: &[u8]) {
 
 /// `NetworkClientPreferTeamChat`: tell whether the client has team members who they can chat to.
 /// `cio` is the client to check members of. Returns whether there is at least one team member.
-fn network_client_prefer_team_chat(cio: ClientInfoRef) -> bool {
+#[must_use]
+pub fn network_client_prefer_team_chat(cio: ClientInfoRef) -> bool {
     /* Only companies actually playing can speak to team. Eg spectators cannot */
     if !settings_client().gui.prefer_teamchat.get()
         || !crate::company_base::is_valid_id(crate::command_post::shared(), cio.client_playas())
@@ -1694,17 +1695,6 @@ pub fn network_can_join_company(company_id: CompanyID) -> bool {
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_network_can_join_company(company_id: CompanyID) -> u8 {
     network_can_join_company(company_id).into()
-}
-
-/// `NetworkClientPreferTeamChat` for C++, of a live client.
-#[expect(unsafe_code, reason = "exports the shim under its C name")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_network_client_prefer_team_chat(
-    cio: *mut crate::network_base::NetworkClientInfo,
-) -> u8 {
-    u8::from(network_client_prefer_team_chat(
-        ClientInfoRef::from_ptr(cio).expect("the caller's own client is live"),
-    ))
 }
 
 /// `NetworkMaxCompaniesReached` for C++: check if `max_companies` has been reached on the server

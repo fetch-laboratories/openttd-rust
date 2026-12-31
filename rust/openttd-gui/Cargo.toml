@@ -12,6 +12,10 @@ crate-type = ["staticlib"]
 [lints]
 workspace = true
 
+[features]
+# The debug build of the game (`_DEBUG`), with the hotkeys that only it has.
+native-debug = ["openttd-kernels/native-debug"]
+
 [dependencies]
 openttd-core = { workspace = true }
 openttd-kernels = { workspace = true }

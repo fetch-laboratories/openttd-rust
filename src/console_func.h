@@ -18,7 +18,6 @@
 extern "C" IConsoleModes _iconsole_mode; ///< Rust's static (console_gui.rs).
 
 /* console functions */
-inline void IConsoleSwitch() { openttd_rust_iconsole_switch(); }
 
 /* console output */
 void IConsolePrint(TextColour colour_code, std::string_view string);

@@ -96,7 +96,6 @@ enum FindGRFConfigMode : uint8_t {
 };
 
 extern "C" {
-extern const uint _missing_extra_graphics; ///< Number of sprites provided by the fallback extra GRF, i.e. missing in the baseset.
 }
 
 /** GRFConfig::MAX_NUM_PARAMS: the number of parameters of a GRF. */

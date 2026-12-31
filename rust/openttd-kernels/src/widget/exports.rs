@@ -15,7 +15,7 @@ use super::parts::{
 use super::{get_scaled_sprite_size, invalidate_leaf_dimension_cache, scrollbar};
 use crate::geometry_type::{Dimension, Point, Rect};
 use crate::gfx_type::{Colours, SpriteID, WindowKeyCodes};
-use crate::services::{ByteSpan, ffi_slice};
+use crate::services::ffi_slice;
 use crate::strings_type::StringID;
 use crate::tile_type::TileIndex;
 use crate::vehicle_type::VehicleID;
@@ -400,24 +400,6 @@ pub unsafe extern "C" fn openttd_rust_nwidget_set_dirty(
     w: *const WindowRecord,
 ) {
     live(nwid.cast_mut()).set_dirty(WindowRef::new(w.cast_mut()));
-}
-
-/// `UpdateMultilineWidgetSize`.
-///
-/// # Safety
-/// `nwid` is a live widget, and `str` views live bytes.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "export over the caller's live objects")]
-pub unsafe extern "C" fn openttd_rust_nwidget_update_multiline_widget_size(
-    nwid: *mut WidgetRecord,
-    str: ByteSpan,
-    max_lines: i32,
-) -> u8 {
-    // SAFETY: This function's contract.
-    let str = unsafe { str.bytes() };
-    live(nwid)
-        .update_multiline_widget_size(str, max_lines)
-        .into()
 }
 
 /// `UpdateVerticalSize`.

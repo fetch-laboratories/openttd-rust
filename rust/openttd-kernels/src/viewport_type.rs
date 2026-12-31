@@ -37,7 +37,7 @@ impl ViewportScrollTarget {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ZoomStateChange(u8);
-crate::enum_type::impl_underlying!(ZoomStateChange, u8; to_underlying);
+crate::enum_type::impl_underlying!(ZoomStateChange, u8; to_underlying, from_underlying);
 impl ZoomStateChange {
     /// Zoom in (get more detailed view).
     pub const ZOOM_IN: Self = Self(0);

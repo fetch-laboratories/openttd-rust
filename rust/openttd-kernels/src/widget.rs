@@ -1107,7 +1107,8 @@ impl WidgetRef {
         clippy::cast_sign_loss,
         reason = "UpdateMultilineWidgetSize multiplies a uint by its int and passes an int as uint (widget.cpp)"
     )]
-    fn update_multiline_widget_size(self, str: &[u8], max_lines: i32) -> bool {
+    #[must_use]
+    pub fn update_multiline_widget_size(self, str: &[u8], max_lines: i32) -> bool {
         let y = get_string_height(str, self.current_x().cast_signed(), FontSize::FS_NORMAL);
         if y > max_lines.wrapping_mul(get_height(FontSize::FS_NORMAL)) {
             // Text at the current width is too tall, so try to guess a better width.

@@ -44,6 +44,7 @@ use crate::tile_type::TILE_SIZE;
 use crate::vehicle_type::VehicleID;
 use crate::viewport::viewport_do_draw;
 use crate::viewport_type::Viewport;
+use crate::window::installed::set_screenshot_window_visibility;
 use crate::window_func::get_main_window;
 use crate::zoom_func::{scale_by_zoom, un_scale_by_zoom};
 use crate::zoom_type::ZoomLevel;
@@ -80,8 +81,6 @@ crate::abi::service_table! {
         /// `VideoDriver::QueueOnMainThread` of a call of
         /// [`openttd_rust_real_make_screenshot`] with a copy of these arguments.
         pub queue_screenshot: extern "C" fn(u8, ByteSpan, u32, u32),
-        /// `SetScreenshotWindowVisibility(hide)`.
-        pub set_screenshot_window_visibility: extern "C" fn(u8),
         /// `GetSmallMapOwnerPixels(tile, type, IncludeHeightmap::Never)`.
         pub small_map_owner_pixels: extern "C" fn(u32, u8) -> u32,
         /// Destroy the `VideoDriver::VideoBufferLocker`.
@@ -654,10 +653,10 @@ fn real_make_screenshot(t: ScreenshotType, name: &[u8], width: u32, height: u32)
         // of the screenshot. This way the screenshot will always show the name
         // of the previous screenshot in the 'successful' message instead of the
         // name of the new screenshot (or an empty name).
-        (services().set_screenshot_window_visibility)(1);
+        set_screenshot_window_visibility(true);
         undraw_mouse_cursor();
         draw_dirty_blocks();
-        (services().set_screenshot_window_visibility)(0);
+        set_screenshot_window_visibility(false);
     }
 
     with_state(|state| state.screenshot_name = name.to_vec());
@@ -763,13 +762,6 @@ fn make_minimap_world_screenshot() -> bool {
 }
 
 /* Exports for the C++ callers. */
-
-/// `MakeScreenshotWithConfirm`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_make_screenshot_with_confirm(t: u8) {
-    make_screenshot_with_confirm(ScreenshotType::from_underlying(t));
-}
 
 /// `RealMakeScreenshot`, which the video driver calls on the main thread.
 ///

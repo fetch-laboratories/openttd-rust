@@ -19,15 +19,12 @@ struct ViewportRecord;
 extern "C" {
 extern bool _draw_bounding_boxes;
 
-extern const OpenTTDBaseStation *_viewport_highlight_station; ///< Currently selected station for coverage area highlight
 extern const Town *_viewport_highlight_town; ///< Currently selected town for coverage area highlight
 
 void OPENTTD_RUST_CALL openttd_rust_rebuild_viewport_kdtree();
 /** Update the position of the signs of all stations, waypoints, signs and towns, and that of the text effects. */
 void OPENTTD_RUST_CALL openttd_rust_update_all_virt_coords();
 
-/** The place on the map under the cursor, or (-1, -1) for none. */
-void OPENTTD_RUST_CALL openttd_rust_get_tile_below_cursor(Point *pt);
 void OPENTTD_RUST_CALL openttd_rust_get_viewport_station_middle(const ViewportRecord *vp, const OpenTTDBaseStation *st, Point *pt);
 /** Press or release the button of a window that places something: whether it is pressed now. */
 uint8_t OPENTTD_RUST_CALL openttd_rust_handle_place_push_button(OpenTTDWindow *w, int32_t widget, uint32_t cursor, uint16_t mode);
@@ -47,14 +44,11 @@ void OPENTTD_RUST_CALL openttd_rust_set_tile_select_size(int32_t w, int32_t h);
 void OPENTTD_RUST_CALL openttd_rust_set_viewport_catchment_station(const OpenTTDBaseStation *st, bool sel);
 void OPENTTD_RUST_CALL openttd_rust_set_viewport_catchment_town(const Town *t, bool sel);
 void OPENTTD_RUST_CALL openttd_rust_set_viewport_catchment_waypoint(const OpenTTDBaseStation *st, bool sel);
-void OPENTTD_RUST_CALL openttd_rust_set_viewport_station_rect(const OpenTTDBaseStation *st, bool sel);
-void OPENTTD_RUST_CALL openttd_rust_set_viewport_waypoint_rect(const OpenTTDBaseStation *st, bool sel);
 /** Show a new Extra Viewport window. */
 void OPENTTD_RUST_CALL openttd_rust_show_extra_viewport_window(uint32_t tile);
 /** Show a new Extra Viewport window. Center it on the tile under the cursor, if the cursor is inside a viewport. */
 void OPENTTD_RUST_CALL openttd_rust_update_tile_selection();
-void OPENTTD_RUST_CALL openttd_rust_update_viewport_position(OpenTTDWindow *w, uint32_t delta_ms);
-/** Zoom the viewport of a window in or out, and keep what is below the mouse in its place. */
-void OPENTTD_RUST_CALL openttd_rust_zoom_in_or_out_to_cursor_window(bool in, OpenTTDWindow *w);
+/** Zoom the viewport of a window in or out: whether it did. */
+uint8_t OPENTTD_RUST_CALL openttd_rust_do_zoom_in_out_window(uint8_t how, OpenTTDWindow *w);
 }
 #endif /* RUST_VIEWPORT_FFI_H */

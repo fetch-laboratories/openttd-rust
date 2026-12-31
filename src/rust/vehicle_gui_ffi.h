@@ -20,7 +20,6 @@ uint8_t OPENTTD_RUST_CALL openttd_rust_show_cargo_icon_overlay();
 void OPENTTD_RUST_CALL openttd_rust_show_company_group_for_vehicle(const OpenTTDVehicle *v);
 void OPENTTD_RUST_CALL openttd_rust_show_vehicle_list_window_depot(uint8_t company, uint8_t vehicle_type, uint32_t depot_tile);
 void OPENTTD_RUST_CALL openttd_rust_show_vehicle_list_window_shared_orders(const OpenTTDVehicle *v);
-void OPENTTD_RUST_CALL openttd_rust_show_vehicle_list_window_station(uint8_t company, uint8_t vehicle_type, uint16_t station);
 void OPENTTD_RUST_CALL openttd_rust_show_vehicle_refit_window(const OpenTTDVehicle *v, uint8_t order, OpenTTDWindow *parent, bool auto_refit);
 void OPENTTD_RUST_CALL openttd_rust_show_vehicle_view_window(const OpenTTDVehicle *v);
 void OPENTTD_RUST_CALL openttd_rust_start_stop_vehicle(const OpenTTDVehicle *v, bool texteffect);

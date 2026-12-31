@@ -55,7 +55,6 @@ struct MyClient {
 };
 inline void NetworkClientRequestMove(CompanyID company) { openttd_rust_network_client_request_move(company.base()); }
 inline void NetworkClientSendChat(NetworkAction action, DestType type, int dest, std::string_view msg, int64_t data = 0) { openttd_rust_network_client_send_chat(action, type, dest, RustByteSpan(msg), data); }
-inline bool NetworkClientPreferTeamChat(const NetworkClientInfo *cio) { return openttd_rust_network_client_prefer_team_chat(cio) != 0; }
 inline uint NetworkMaxCompaniesAllowed() { return openttd_rust_network_max_companies_allowed(); }
 inline bool NetworkMaxCompaniesReached() { return openttd_rust_network_max_companies_reached() != 0; }
 

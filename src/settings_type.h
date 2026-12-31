@@ -103,15 +103,6 @@ enum PlaceHouses : uint8_t {
 #include "abi-record-settings.h"
 using LinkGraphSettings = OpenTTDLinkGraphJobSettings;
 
-/** The distribution type that \a settings give a cargo. */
-inline DistributionType GetDistributionType(const LinkGraphSettings &settings, CargoType cargo)
-{
-	if (IsCargoInClass(cargo, CargoClass::Passengers)) return static_cast<DistributionType>(settings.distribution_pax);
-	if (IsCargoInClass(cargo, CargoClass::Mail)) return static_cast<DistributionType>(settings.distribution_mail);
-	if (IsCargoInClass(cargo, CargoClass::Armoured)) return static_cast<DistributionType>(settings.distribution_armoured);
-	return static_cast<DistributionType>(settings.distribution_default);
-}
-
 /** Settings relating to viewport/smallmap scrolling. */
 enum ViewportScrollMode : uint8_t {
 	VSM_VIEWPORT_RMB_FIXED, ///< Viewport moves with mouse movement on holding right mouse button, cursor position is fixed.

@@ -44,8 +44,10 @@ pub(crate) fn is_valid_colours(colours: Colours) -> bool {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct ColourShade(u8);
-crate::enum_type::impl_underlying!(ColourShade, u8; to_underlying);
+crate::enum_type::impl_underlying!(ColourShade, u8; to_underlying, from_underlying);
 impl ColourShade {
+    /// `SHADE_BEGIN`, which is `SHADE_DARKEST`.
+    pub const SHADE_BEGIN: Self = Self(0);
     /// `SHADE_DARKER`.
     pub const SHADE_DARKER: Self = Self(1);
     /// `SHADE_DARK`.
@@ -76,6 +78,10 @@ pub const PC_LIGHT_YELLOW: PixelColour = PixelColour { p: 0x44 };
 pub const PC_DARK_RED: PixelColour = PixelColour { p: 0xB4 };
 /// `PC_VERY_DARK_RED`: almost-black red palette colour.
 pub const PC_VERY_DARK_RED: PixelColour = PixelColour { p: 0xB2 };
+/// Red palette colour.
+pub const PC_RED: PixelColour = PixelColour { p: 0xB8 };
+/// Green palette colour.
+pub const PC_GREEN: PixelColour = PixelColour { p: 0xD0 };
 /// Grey palette colour.
 pub const PC_GREY: PixelColour = grey_scale(10);
 /// White palette colour.
