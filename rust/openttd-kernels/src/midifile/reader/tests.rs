@@ -104,34 +104,40 @@ fn a_file_without_an_end_of_its_tempos_or_commands_is_not_written_whole() {
     assert_eq!(write(&[0xF0, 1], &[0, u32::MAX]), (false, sysex));
 }
 
-/// An object as C++ holds one, from its constructor to its destructor.
-struct Object(Box<std::mem::MaybeUninit<MidiFile>>);
+/// An object as C++ holds one, from its constructor to its destructor: every access goes through
+/// the one pointer to it, which the reader publishes.
+struct Object(*mut MidiFile);
 impl Object {
     #[expect(unsafe_code, reason = "constructs an object in the test's storage")]
     fn new() -> Self {
-        let mut storage = Box::new_uninit();
+        let this = Box::into_raw(Box::<MidiFile>::new_uninit()).cast();
         // SAFETY: The storage is the object's from here on.
-        unsafe { openttd_rust_midi_file_construct(storage.as_mut_ptr()) };
-        Self(storage)
+        unsafe { openttd_rust_midi_file_construct(this) };
+        Self(this)
     }
 
     /// `MidiFile::LoadSong`.
     #[expect(unsafe_code, reason = "calls the export with a live object")]
     fn load(&mut self, song: &MusicSongInfo) -> bool {
         // SAFETY: The object lives, and nothing changes the song.
-        unsafe { openttd_rust_midi_file_load_song(self.0.as_mut_ptr(), song) != 0 }
+        unsafe { openttd_rust_midi_file_load_song(self.0, song) != 0 }
     }
 
     /// Whether `dumpsmf` would write this object.
     fn is_published(&self) -> bool {
-        lock_instance().0.cast_const() == self.0.as_ptr()
+        lock_instance().0 == self.0
     }
 }
 impl Drop for Object {
     #[expect(unsafe_code, reason = "ends the life of the test's object")]
     fn drop(&mut self) {
-        // SAFETY: The object lives until here.
-        unsafe { openttd_rust_midi_file_destroy(self.0.as_mut_ptr()) };
+        // SAFETY: The object lives until its destructor, and its storage is that of a box.
+        unsafe {
+            openttd_rust_midi_file_destroy(self.0);
+            drop(Box::from_raw(
+                self.0.cast::<std::mem::MaybeUninit<MidiFile>>(),
+            ));
+        }
     }
 }
 
@@ -159,7 +165,7 @@ fn a_song_that_is_gone_keeps_the_published_one() {
     assert!(!current.load(&song));
     assert!(current.is_published());
     // SAFETY: The object lives.
-    assert_eq!(unsafe { current.0.assume_init_ref() }.blocks.len(), 1);
+    assert_eq!(unsafe { &*current.0 }.blocks.len(), 1);
     drop(current);
     assert!(lock_instance().0.is_null());
 }
