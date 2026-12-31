@@ -6340,18 +6340,26 @@ industry_list = CTRL+SHIFT+J
         files=CLEAR_CONSOLE,
         changes=PAUSED,
     ),
-    # The same for the types that are no trains.
+    # The same for the types that are no trains, in two scripts.
     "gui-vehicle-view-types": Script(
         "32bpp-optimized",
         (
             *view_buttons("lorry", "shift+f2", 256),
             *view_buttons("ship", "shift+f3", 268),
-            *view_buttons("plane", "shift+f4", 268),
         ),
         (
             *("CmdStartStopVehicle", "CmdRenameVehicle", "CmdSendVehicleToDepot"),
             "CmdTurnRoadVeh",
         ),
+        save=newgrf_drawing.SAVE,
+        newgrf_lookups=True,
+        files=CLEAR_CONSOLE,
+        changes=PAUSED,
+    ),
+    "gui-vehicle-view-aircraft": Script(
+        "32bpp-optimized",
+        view_buttons("plane", "shift+f4", 268),
+        ("CmdStartStopVehicle", "CmdRenameVehicle", "CmdSendVehicleToDepot"),
         save=newgrf_drawing.SAVE,
         newgrf_lookups=True,
         files=CLEAR_CONSOLE,
