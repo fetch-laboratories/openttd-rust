@@ -11,6 +11,7 @@
 #define SCRIPT_GUI_HPP
 
 #include "../company_type.h"
+#include "../textfile_gui.h"
 #include "../textfile_type.h"
 
 struct Window;
@@ -18,7 +19,13 @@ struct Window;
 void ShowScriptListWindow(CompanyID slot, bool show_all);
 Window *ShowScriptDebugWindow(CompanyID show_company = CompanyID::Invalid(), bool new_window = false);
 void ShowScriptSettingsWindow(CompanyID slot);
-void ShowScriptTextfileWindow(Window *parent, TextfileType file_type, CompanyID slot);
+/**
+ * Open the Script version of the textfile window (openttd-gui, script_gui.rs).
+ * @param parent The window that the new one belongs to.
+ * @param file_type The type of textfile to display.
+ * @param slot The slot the Script is using.
+ */
+inline void ShowScriptTextfileWindow(OpenTTDWindow *parent, TextfileType file_type, CompanyID slot) { openttd_rust_show_script_textfile_window(parent, file_type, slot.base()); }
 void ShowScriptDebugWindowIfScriptError();
 void InitializeScriptGui();
 

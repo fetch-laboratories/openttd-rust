@@ -1849,7 +1849,7 @@ impl crate::vehicle::VehicleRef {
         both cargo_subtype, set_cargo_subtype: u8;
         /// `Vehicle::trip_occupancy`: occupancy of vehicle of the current trip (updated after
         /// leaving a station).
-        both trip_occupancy, set_trip_occupancy: i8;
+        @public both trip_occupancy, set_trip_occupancy: i8;
         /// `Vehicle::vcache.cached_vis_effect`: the visual effect to show.
         both cached_vis_effect, set_cached_vis_effect: u8;
         /// `v->sprite_cache.sprite_seq`.

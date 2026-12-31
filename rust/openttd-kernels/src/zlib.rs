@@ -284,16 +284,15 @@ impl Inflate {
         }
     }
 
-    /// `inflate` with `Z_NO_FLUSH`.
+    /// `inflate`.
     #[expect(unsafe_code, reason = "a call of the library on the open stream")]
-    pub(crate) fn inflate(&mut self, input: &[u8], output: &mut [u8]) -> Step {
+    pub(crate) fn inflate(&mut self, input: &[u8], output: &mut [u8], flush: Flush) -> Step {
         unsafe extern "C" {
             fn inflate(strm: *mut Stream, flush: c_int) -> c_int;
         }
         // SAFETY: The stream is open, and `step` gives it buffers of the lengths it states.
-        self.0.step(input, output, |stream| unsafe {
-            inflate(stream, Flush::NO_FLUSH.0)
-        })
+        self.0
+            .step(input, output, |stream| unsafe { inflate(stream, flush.0) })
     }
 
     /// The library's text for its last error.

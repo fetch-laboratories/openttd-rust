@@ -13,14 +13,12 @@
 #include "../story_base.h"
 #include "../league_type.h"
 #include "../industry.h"
-#include "../gui.h"
 inline const OpenTTDObjectivesServices &GetRustObjectivesServices() noexcept
 {
 	static const OpenTTDObjectivesServices services{
 		.company = &GetRustCompanyServices(),
 		.scheduler = &GetRustVehicleSchedulerServices(),
 		.shared = &GetRustSharedServices(),
-		.question_show = [](uint16_t id, uint8_t type, uint32_t button_mask, OpenTTDByteSpan question) noexcept { ShowGoalQuestion(id, GoalQuestionType(type), button_mask, RustEncodedString(question)); },
 	};
 	return services;
 }

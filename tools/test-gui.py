@@ -455,6 +455,33 @@ class GuiTests(unittest.TestCase):
         self.assertEqual(colours[4:12], [white] * 4 + [9, 9, 5, 7])
         self.assertEqual(colours[12:], [white] * 4 + [2, 2, 1, red])
 
+    # The lines of a real log of `gui-opengl-8bpp`: the first blitter is probed for.
+    CHOSEN = (
+        "[2026-01-01 00:00:00] dbg: [driver:1] Successfully probed blitter '8bpp-optimized'\n"
+        "[2026-01-01 00:00:00] dbg: [driver:1] Switching blitter from '8bpp-optimized' to "
+        "'40bpp-anim'... \n"
+        "[2026-01-01 00:00:00] dbg: [driver:1] Successfully loaded blitter '40bpp-anim'\n"
+    )
+
+    def test_a_game_that_chooses_its_blitters_must_take_the_named_ones(self) -> None:
+        script = gui.SCRIPTS["gui-test"]
+        run = self.game("reference", self.FRAMES)
+        (run["dir"] / "stderr.log").write_text(self.CHOSEN)
+        for chooses, passes in (
+            (("8bpp-optimized", "40bpp-anim"), True),
+            (("40bpp-anim", "8bpp-optimized"), False),
+            (("8bpp-optimized", "40bpp-anim", "8bpp-optimized"), False),
+        ):
+            choosing = dataclasses.replace(script, chooses=chooses)
+            with patch.dict(gui.SCRIPTS, {"gui-test": choosing}):
+                scenario = cast(gui.Scenario, {"gui": "gui-test"})
+                self.assertNotIn("-b", gui.game_args(scenario))
+                if passes:
+                    self.assertEqual(self.problems(run), [])
+                    continue
+                with self.assertRaisesRegex(RuntimeError, "took the blitters"):
+                    self.problems(run)
+
     def test_a_frame_that_is_missing_or_late_is_found(self) -> None:
         self.game("reference", self.FRAMES)
         for frames in (self.FRAMES[:1], (self.FRAMES[0], (35, 3, {2: [5]}))):

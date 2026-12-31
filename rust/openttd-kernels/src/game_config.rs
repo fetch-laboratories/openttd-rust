@@ -54,7 +54,8 @@ fn settings_slot(configs: &mut Configs, source: ScriptSettingSource) -> &mut Slo
 
 /// `GameConfig::GetConfig`: get the config of the Game Script.
 #[expect(unsafe_code, reason = "the process-wide slots")]
-pub(crate) fn get_config(source: ScriptSettingSource) -> *mut ScriptConfig {
+#[must_use]
+pub fn get_config(source: ScriptSettingSource) -> *mut ScriptConfig {
     let mut source = source;
     if source == ScriptSettingSource::SSS_DEFAULT
         && crate::session::game_mode() == GameMode::GM_MENU

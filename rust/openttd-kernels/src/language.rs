@@ -191,6 +191,16 @@ pub(crate) fn isocode(header: &LanguagePackHeader) -> &CStr {
     CStr::from_bytes_until_nul(&header.isocode).expect("IsValid checks the ISO code's end")
 }
 
+/// `GetCurrentLanguageIsoCode`: get the ISO language code of the currently loaded language.
+///
+/// # Safety
+/// During `'a` no pack is read ([`read_language_pack`]).
+#[expect(unsafe_code, reason = "a borrow of the static")]
+pub(crate) unsafe fn get_current_language_iso_code<'a>() -> &'a [u8] {
+    // SAFETY: The caller's contract.
+    isocode(unsafe { &langpack().header }).to_bytes()
+}
+
 /// `LanguagePackHeader::IsValid`: check whether the header is a valid header for `OpenTTD`.
 fn is_valid(header: &LanguagePackHeader) -> bool {
     header.ident == LanguagePackHeader::IDENT

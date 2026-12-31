@@ -37,6 +37,7 @@ ScriptInfo *OPENTTD_RUST_CALL openttd_rust_script_scanner_find_library(const Ope
 void OPENTTD_RUST_CALL openttd_rust_script_config_change(ScriptConfig *config, OpenTTDByteSpan name, bool has_name, int32_t version, bool force_exact_match);
 uint8_t OPENTTD_RUST_CALL openttd_rust_script_config_reset_info(ScriptConfig *config, bool force_exact_match);
 void OPENTTD_RUST_CALL openttd_rust_script_config_anchor_unchangeable_settings(ScriptConfig *config);
+uint8_t OPENTTD_RUST_CALL openttd_rust_script_config_has_textfile(const ScriptConfig *config, uint8_t type, uint8_t slot);
 int32_t OPENTTD_RUST_CALL openttd_rust_script_config_get_setting(const ScriptConfig *config, OpenTTDByteSpan name);
 void OPENTTD_RUST_CALL openttd_rust_script_config_set_setting(ScriptConfig *config, OpenTTDByteSpan name, int32_t value);
 void OPENTTD_RUST_CALL openttd_rust_script_config_reset_editable_settings(ScriptConfig *config, bool yet_to_start);

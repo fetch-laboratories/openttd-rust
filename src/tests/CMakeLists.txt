@@ -1,6 +1,4 @@
 add_test_files(
-    alternating_iterator.cpp
-    alternating_iterator_state.cpp
     abi_layout.hpp
     bitmath_func.cpp
     company_economy.cpp

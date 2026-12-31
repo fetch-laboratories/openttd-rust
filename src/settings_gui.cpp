@@ -96,27 +96,6 @@ static uint GetCurrentResolutionIndex()
 
 static void ShowCustCurrency();
 
-/** Window for displaying the textfile of a BaseSet. */
-struct BaseSetTextfileWindow : public TextfileWindow {
-	const std::string name; ///< Name of the content.
-	const StringID content_type; ///< STR_CONTENT_TYPE_xxx for title.
-
-	BaseSetTextfileWindow(Window *parent, TextfileType file_type, std::string_view name, const std::string &textfile, StringID content_type) : TextfileWindow(parent, file_type), name(name), content_type(content_type)
-	{
-		this->ConstructWindow();
-		this->LoadTextfile(textfile, BASESET_DIR);
-	}
-
-	std::string GetWidgetString(WidgetID widget, StringID stringid) const override
-	{
-		if (widget == WID_TF_CAPTION) {
-			return GetString(stringid, this->content_type, this->name);
-		}
-
-		return this->Window::GetWidgetString(widget, stringid);
-	}
-};
-
 /**
  * Open the BaseSet version of the textfile window.
  * @param file_type The type of textfile to display.
@@ -126,8 +105,7 @@ struct BaseSetTextfileWindow : public TextfileWindow {
 template <class TBaseSet>
 void ShowBaseSetTextfileWindow(Window *parent, TextfileType file_type, const TBaseSet *baseset, StringID content_type)
 {
-	parent->CloseChildWindowById(WC_TEXTFILE, file_type);
-	new BaseSetTextfileWindow(parent, file_type, baseset->Name(), *baseset->GetTextfile(file_type), content_type);
+	openttd_rust_show_base_set_textfile_window(parent, file_type, baseset->base, content_type);
 }
 
 /**
@@ -1551,9 +1529,9 @@ struct GameOptionsWindow : Window {
 		this->SetWidgetDisabledState(WID_GO_BASE_MUSIC_OPEN_URL, BaseMusic::GetUsedSet() == nullptr || BaseMusic::GetUsedSet()->Url().empty());
 
 		for (TextfileType tft = TFT_CONTENT_BEGIN; tft < TFT_CONTENT_END; tft++) {
-			this->SetWidgetDisabledState(WID_GO_BASE_GRF_TEXTFILE + tft, BaseGraphics::GetUsedSet() == nullptr || !BaseGraphics::GetUsedSet()->GetTextfile(tft).has_value());
-			this->SetWidgetDisabledState(WID_GO_BASE_SFX_TEXTFILE + tft, BaseSounds::GetUsedSet() == nullptr || !BaseSounds::GetUsedSet()->GetTextfile(tft).has_value());
-			this->SetWidgetDisabledState(WID_GO_BASE_MUSIC_TEXTFILE + tft, BaseMusic::GetUsedSet() == nullptr || !BaseMusic::GetUsedSet()->GetTextfile(tft).has_value());
+			this->SetWidgetDisabledState(WID_GO_BASE_GRF_TEXTFILE + tft, BaseGraphics::GetUsedSet() == nullptr || !BaseGraphics::GetUsedSet()->HasTextfile(tft));
+			this->SetWidgetDisabledState(WID_GO_BASE_SFX_TEXTFILE + tft, BaseSounds::GetUsedSet() == nullptr || !BaseSounds::GetUsedSet()->HasTextfile(tft));
+			this->SetWidgetDisabledState(WID_GO_BASE_MUSIC_TEXTFILE + tft, BaseMusic::GetUsedSet() == nullptr || !BaseMusic::GetUsedSet()->HasTextfile(tft));
 		}
 
 		this->SetWidgetsDisabledState(!_network_available, WID_GO_BASE_GRF_CONTENT_DOWNLOAD, WID_GO_BASE_SFX_CONTENT_DOWNLOAD, WID_GO_BASE_MUSIC_CONTENT_DOWNLOAD);

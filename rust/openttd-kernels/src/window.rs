@@ -370,7 +370,7 @@ impl WindowRef {
 
     /// `CloseChildWindowById`: close all children a window might have in a head-recursive manner,
     /// by their class and window number.
-    pub(crate) fn close_child_window_by_id(self, wc: WindowClass, number: WindowNumber) {
+    pub fn close_child_window_by_id(self, wc: WindowClass, number: WindowNumber) {
         assert_none_borrowed();
         while let Some(child) = self.find_child_window_by_id(wc, number) {
             child.close(0);

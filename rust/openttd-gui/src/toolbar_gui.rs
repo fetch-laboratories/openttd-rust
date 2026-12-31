@@ -19,13 +19,17 @@ use crate::airport_gui::show_build_air_toolbar;
 use crate::console_gui::iconsole_switch;
 use crate::dock_gui::{show_build_docks_scen_toolbar, show_build_docks_toolbar};
 use crate::dropdown::show_drop_down_list;
+use crate::goal_gui::show_goals_list;
 use crate::graph_gui::{
     show_cargo_payment_rates, show_company_value_graph, show_delivered_cargo_graph,
     show_income_graph, show_operating_profit_graph, show_performance_history_graph,
     show_performance_rating_detail,
 };
+use crate::help_gui::show_help_window;
 use crate::house_picker_gui::show_build_house_picker;
-use crate::league_gui::show_first_league_table;
+use crate::league_gui::{
+    show_first_league_table, show_performance_league_table, show_script_league_table,
+};
 use crate::misc_gui::{show_about_window, show_land_info, show_query_string};
 use crate::rail_gui::{get_rail_type_drop_down_list, show_build_rail_toolbar};
 use crate::road_gui::{
@@ -33,6 +37,7 @@ use crate::road_gui::{
     show_build_road_toolbar,
 };
 use crate::signs_gui::show_sign_list;
+use crate::story_gui::show_story_book;
 use crate::terraform_gui::{show_editor_terraform_toolbar, show_terraform_toolbar};
 use crate::tree_gui::show_build_trees_toolbar;
 use crate::vehicle_gui::list_window::show_vehicle_list_window;
@@ -79,12 +84,11 @@ use openttd_kernels::gui_api::{
     set_left_button_clicked, set_object_to_place, set_starting_year, settings_client,
     settings_game, show_ai_config_window, show_build_industry_window, show_cheat_window,
     show_client_list, show_company, show_company_finances, show_company_stations,
-    show_found_town_window, show_framerate_window, show_game_options, show_goals_list,
-    show_gs_config_window, show_help_window, show_highscore_table, show_industry_cargoes_window,
-    show_industry_directory, show_last_news_message, show_link_graph_legend, show_message_history,
-    show_music_window, show_newgrf_settings, show_performance_league_table, show_save_load_dialog,
-    show_screenshot_window, show_script_debug_window, show_script_league_table, show_small_map,
-    show_sprite_aligner_window, show_story_book, show_subsidies_list, show_town_directory,
+    show_found_town_window, show_framerate_window, show_game_options, show_gs_config_window,
+    show_highscore_table, show_industry_cargoes_window, show_industry_directory,
+    show_last_news_message, show_link_graph_legend, show_message_history, show_music_window,
+    show_newgrf_settings, show_save_load_dialog, show_screenshot_window, show_script_debug_window,
+    show_small_map, show_sprite_aligner_window, show_subsidies_list, show_town_directory,
     show_transparency_toolbar, snd_click_beep, snd_confirm_beep, sprite_exists,
     toggle_bounding_boxes, toggle_dirty_blocks, toggle_display_opt, toggle_transparency,
     toggle_widget_outlines, toolbar_width, type_availability, user_is_allowed_to_change_newgrfs,

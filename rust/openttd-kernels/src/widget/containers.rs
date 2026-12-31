@@ -242,14 +242,19 @@ impl WidgetRef {
 }
 
 impl WindowRef {
-    /// `GetWidget<NWidgetStacked>(widnum)->SetDisplayedPlane(plane)`.
+    /// `GetWidget<NWidgetStacked>(widnum)->SetDisplayedPlane(plane)`. Returns true iff the shown
+    /// plane changed.
     ///
     /// # Panics
     /// The window has no such widget.
-    pub fn set_displayed_plane(self, widnum: WidgetID, plane: i32) {
+    #[expect(
+        clippy::must_use_candidate,
+        reason = "most of the original's callers ignore the result"
+    )]
+    pub fn set_displayed_plane(self, widnum: WidgetID, plane: i32) -> bool {
         let widget = self.widget(widnum).expect("the window has the widget");
         native_assert!(widget.widget_class() == NWidgetClass::Stacked);
-        widget.set_displayed_plane(plane);
+        widget.set_displayed_plane(plane)
     }
 }
 

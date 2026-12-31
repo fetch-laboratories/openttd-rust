@@ -120,12 +120,9 @@ public:
 	 * unitnumber, random_bits, last_loading_tick, cargo_type, cargo_subtype,
 	 * trip_occupancy, load_unload_ticks, colourmap, cargo_payment, fill_percent_te_id and
 	 * the sprite cache with its sprite_seq, bounds, coord and the links of the viewport hash. */
-	inline Money GetProfitThisYear() const { return this->record->profit_this_year; } ///< Profit this year << 8, low 8 bits are fract.
-	inline Money GetProfitLastYear() const { return this->record->profit_last_year; } ///< Profit last year << 8, low 8 bits are fract.
 	inline Money GetValue() const { return this->record->value; } ///< Value of the vehicle.
 	inline TimerGameCalendar::Year GetBuildYear() const { return TimerGameCalendar::Year{this->record->build_year}; } ///< Year the vehicle has been built.
 	inline TimerGameCalendar::Date GetAge() const { return TimerGameCalendar::Date{this->record->age}; } ///< Age in calendar days.
-	inline TimerGameEconomy::Date GetEconomyAge() const { return TimerGameEconomy::Date{this->record->economy_age}; } ///< Age in economy days.
 	inline TimerGameCalendar::Date GetMaxAge() const { return TimerGameCalendar::Date{this->record->max_age}; } ///< Maximum age.
 	/** Last economy date the vehicle had a service at a depot. */
 	inline TimerGameEconomy::Date GetDateOfLastService() const { return TimerGameEconomy::Date{this->record->date_of_last_service}; }
@@ -246,18 +243,6 @@ public:
 	 * @return the trackdir of the vehicle
 	 */
 	virtual Trackdir GetVehicleTrackdir() const { return INVALID_TRACKDIR; }
-
-	/**
-	 * Gets the profit vehicle had this year. It can be sent into string parameters for string processing.
-	 * @return the vehicle's profit this year
-	 */
-	Money GetDisplayProfitThisYear() const { return (this->GetProfitThisYear() >> 8); }
-
-	/**
-	 * Gets the profit vehicle had last year. It can be sent into string parameters for string processing.
-	 * @return the vehicle's profit last year
-	 */
-	Money GetDisplayProfitLastYear() const { return (this->GetProfitLastYear() >> 8); }
 
 	/**
 	 * Get the shell owning a record.

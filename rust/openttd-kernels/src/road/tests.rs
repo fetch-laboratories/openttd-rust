@@ -1847,13 +1847,13 @@ mod controller {
             shared,
             transaction: &crate::test_tables::FLEET_TRANSACTIONS,
         });
+        crate::window::installed::install(&crate::window::installed::NO_WINDOWS);
         let vehicle_services = crate::test_kit::leak(crate::vehicle::VehicleServices {
             visits,
             maintenance,
             orders,
             destroy: count_destroy,
             delete_depot_highlight: noop,
-            delete_group_highlight: noop,
             stop_global_follow: noop,
             ..crate::test_tables::VEHICLE
         });

@@ -71,7 +71,7 @@ pub(crate) fn terminate(what: &str) -> ! {
 
 /// [`terminate`] with the line that the C++ runtime of Linux prints for an exception of the type
 /// `thrown`.
-pub(crate) fn terminate_thrown(thrown: &str, what: &str) -> ! {
+pub fn terminate_thrown(thrown: &str, what: &str) -> ! {
     terminate_with(&format!("after throwing an instance of '{thrown}'"), what)
 }
 

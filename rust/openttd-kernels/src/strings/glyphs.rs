@@ -52,13 +52,31 @@ crate::abi::shared_records! {
     }
 }
 
+/// The lines of a text file window, in which `MissingGlyphSearcher` searches (`NextString`).
+pub trait SearchedLines: std::fmt::Debug {
+    /// Whether a line passes the test, which runs on one line after another until one does.
+    fn any_line(&self, test: &mut dyn FnMut(&[u8]) -> bool) -> bool;
+}
+
+impl SearchedLines for TextLines {
+    #[expect(unsafe_code, reason = "a view of the searched text")]
+    fn any_line(&self, test: &mut dyn FnMut(&[u8]) -> bool) -> bool {
+        (0..self.count).any(|index| {
+            let mut size = 0;
+            let data = (self.line)(self.context, index, &raw mut size);
+            // SAFETY: The module's contract: the lines do not change during a search.
+            test(unsafe { ByteSpan { data, size }.bytes() })
+        })
+    }
+}
+
 /// `MissingGlyphSearcher`: a searcher for missing glyphs.
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum MissingGlyphSearcher<'a> {
     /// `LanguagePackGlyphSearcher`: searches through the language pack.
     LanguagePack,
     /// `TextfileWindow`: searches the lines of a text file, which are in the mono font.
-    Textfile(&'a TextLines),
+    Textfile(&'a dyn SearchedLines),
 }
 
 impl MissingGlyphSearcher<'_> {
@@ -97,20 +115,16 @@ impl MissingGlyphSearcher<'_> {
 
         match self {
             Self::LanguagePack => is_glyph_missing_in_pack(),
-            Self::Textfile(lines) => (0..lines.count).any(|index| {
-                let mut size = 0;
-                let data = (lines.line)(lines.context, index, &raw mut size);
-                is_glyph_missing(ByteSpan { data, size }, FontSize::FS_MONO)
-            }),
+            Self::Textfile(lines) => {
+                lines.any_line(&mut |text| is_glyph_missing(text, FontSize::FS_MONO))
+            }
         }
     }
 }
 
 /// Whether the text has a character that its font lacks. The text starts in the font `size`.
-#[expect(unsafe_code, reason = "a view of the searched text")]
-fn is_glyph_missing(text: ByteSpan, mut size: FontSize) -> bool {
-    // SAFETY: The module's contract: neither the pack nor the window changes during a search.
-    for (_, c) in utf8_view(unsafe { text.bytes() }) {
+fn is_glyph_missing(text: &[u8], mut size: FontSize) -> bool {
+    for (_, c) in utf8_view(text) {
         if (SCC_FIRST_FONT..=SCC_LAST_FONT).contains(&c) {
             size = FontSize::from_underlying((c - SCC_FIRST_FONT).to_le_bytes()[0]);
         } else if !(SCC_SPRITE_START..SCC_SPRITE_END).contains(&c)
@@ -152,7 +166,8 @@ fn is_glyph_missing_in_pack() -> bool {
             j = 0;
         }
 
-        if is_glyph_missing(text, FontSize::FS_NORMAL) {
+        // SAFETY: The module's contract: the pack does not change during a search.
+        if is_glyph_missing(unsafe { text.bytes() }, FontSize::FS_NORMAL) {
             return true;
         }
     }
@@ -225,12 +240,14 @@ fn search_fallback_font(searcher: MissingGlyphSearcher<'_>) -> bool {
 }
 
 /// `CheckForMissingGlyphs`: check whether the currently loaded language pack uses characters that
-/// the currently loaded font does not support. If this is the case an error message will be shown
+/// the currently loaded font does not support.
+///
+/// If this is the case an error message will be shown
 /// in English. The error message will not be localized because that would mean it might use
 /// characters that are not in the font, which is the whole reason this check has been added.
 ///
 /// `lines` are those of a text file to check; without them the loaded language pack is searched.
-pub(crate) fn check_for_missing_glyphs(lines: Option<&TextLines>) {
+pub fn check_for_missing_glyphs(lines: Option<&dyn SearchedLines>) {
     let searcher = lines.map_or(
         MissingGlyphSearcher::LanguagePack,
         MissingGlyphSearcher::Textfile,
@@ -300,7 +317,8 @@ pub fn get_param_max_value(mut max_value: u64, min_count: u32, size: FontSize) -
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_check_for_missing_glyphs(lines: *const TextLines) {
     // SAFETY: This function's contract.
-    check_for_missing_glyphs(unsafe { lines.as_ref() });
+    let lines = unsafe { lines.as_ref() };
+    check_for_missing_glyphs(lines.map(|lines| lines as &dyn SearchedLines));
 }
 
 /// `GetParamMaxDigits`.

@@ -8,7 +8,7 @@ import gzip
 import lzma
 from collections.abc import Mapping
 
-from . import base_sets, newgrf_income
+from . import base_sets, files, newgrf_income
 
 WIDE = " ".join(f"word{number}" for number in range(60))
 
@@ -82,7 +82,13 @@ HELP_FILES: Mapping[str, str | bytes] = {
     "README.md": README,
     "changelog.md": CHANGELOG,
     "COPYING.md": "\n".join(
-        ("A license without headings.", "", *filler("the license", 10))
+        # No font has the last character, for which the game searches and then warns.
+        (
+            "A license without headings.",
+            "",
+            *filler("the license", 10),
+            "\U0010fffd",
+        )
     ),
     "docs/fonts.md": FONTS,
     # Its links are no links, as it is no Markdown.
@@ -111,6 +117,23 @@ RegisterAI({name}());
     return {f"{folder}/info.nut": info, f"{folder}/main.nut": main}
 
 
+def game_script(name: str) -> dict[str, str | bytes]:
+    """A game script that does nothing, with a readme, in a tar. The game finds a member of a tar
+    only by the directory that the tar lies in, and a file beside a loose script in any case."""
+    made = {
+        file.removeprefix("ai/"): text.replace("AIInfo", "GSInfo")
+        .replace("AIController", "GSController")
+        .replace("RegisterAI", "RegisterGS")
+        for file, text in script(name).items()
+        if isinstance(text, str)
+    }
+    made[f"{name.lower()}/readme.txt"] = "\n".join(
+        filler("the game script's readme", 30)
+    )
+    members = (files.member(file, text.encode()) for file, text in made.items())
+    return {f"game/{name.lower()}.tar": b"".join(members)}
+
+
 def pages(what: str) -> bytes:
     """More than the 8 KiB that one step of the decompression gives."""
     return "\n".join((f"# {what}", "", WIDE, *filler(what, 300))).encode()
@@ -119,6 +142,8 @@ def pages(what: str) -> bytes:
 def compressed(what: str) -> bytes:
     return gzip.compress(pages(what), mtime=0)
 
+
+GAME_SCRIPT_FILES = game_script("Teller")
 
 UNTRUSTED = "\n".join(
     (

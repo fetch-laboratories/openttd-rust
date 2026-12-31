@@ -13,15 +13,21 @@
 //! name beside it, for the callers. One that is still C++ is a row of `window_openers.rs` instead.
 
 use super::desc::RustWindowDesc;
+use crate::company_type::CompanyID;
 use crate::engine_type::EngineID;
 use crate::error::{ErrorMessageData, WarningLevel};
 use crate::geometry_type::Dimension;
 use crate::gfx_type::TextColour;
+use crate::goal_type::GoalQuestionType;
+use crate::group_type::GroupID;
 use crate::signs_base::SignRef;
 use crate::signs_type::SignID;
 use crate::station_type::StationID;
+use crate::story_type::StoryPageID;
 use crate::strings_type::EncodedString;
 use crate::textbuf_gui::QueryCallbackProc;
+use crate::vehicle::VehicleRef;
+use crate::vehicle_type::VehicleType;
 use crate::window_gui::{TooltipCloseCondition, WindowRef};
 use crate::window_type::WidgetID;
 use std::sync::OnceLock;
@@ -32,8 +38,12 @@ pub struct RustWindows {
     /// The descriptions, sorted: the original's source file, the number of the description among
     /// those of that file, from 0, and the description.
     pub descs: &'static [(&'static str, u32, &'static RustWindowDesc)],
+    /// `CcCreateGroup(gid, veh_type)`.
+    pub cc_create_group: fn(GroupID, VehicleType),
     /// `ClearErrorMessages`.
     pub clear_error_messages: fn(),
+    /// `DeleteGroupHighlightOfVehicle`.
+    pub delete_group_highlight_of_vehicle: fn(VehicleRef),
     /// `DeleteRenameSignWindow`.
     pub delete_rename_sign_window: fn(SignID),
     /// `GetToolbarMaximalImageSize`.
@@ -86,11 +96,15 @@ pub struct RustWindows {
     pub show_error_message: fn(WarningLevel, ErrorMessageData),
     /// `ShowFirstError`.
     pub show_first_error: fn(),
+    /// `ShowGoalQuestion`.
+    pub show_goal_question: fn(u16, GoalQuestionType, u32, EncodedString),
     /// `ShowOnScreenKeyboard`.
     pub show_on_screen_keyboard: fn(WindowRef, WidgetID),
     /// `ShowQuery`.
     pub show_query:
         fn(EncodedString, EncodedString, Option<WindowRef>, Option<QueryCallbackProc>, bool),
+    /// `ShowStoryBook`.
+    pub show_story_book: fn(CompanyID, StoryPageID, bool),
     /// `ShowWaypointWindow`.
     pub show_waypoint_window: fn(StationID),
     /// `UnshowCriticalError`.
@@ -110,9 +124,21 @@ pub(crate) fn rust_windows() -> &'static RustWindows {
     windows.expect("openttd_rust_gui_bind runs before main")
 }
 
+/// `CcCreateGroup(gid, veh_type)` (`group_gui.cpp`): opens a 'Rename group' window for newly created
+/// group.
+pub(crate) fn cc_create_group(gid: GroupID, veh_type: VehicleType) {
+    (rust_windows().cc_create_group)(gid, veh_type);
+}
+
 /// `ClearErrorMessages` (`error.h`): clear all errors from the queue.
 pub(crate) fn clear_error_messages() {
     (rust_windows().clear_error_messages)();
+}
+
+/// `DeleteGroupHighlightOfVehicle` (`group_gui.h`): removes the highlight of a vehicle in a group
+/// window.
+pub(crate) fn delete_group_highlight_of_vehicle(v: VehicleRef) {
+    (rust_windows().delete_group_highlight_of_vehicle)(v);
 }
 
 /// `DeleteRenameSignWindow` (`signs_func.h`): close the sign window associated with the given sign.
@@ -231,11 +257,27 @@ pub(crate) fn show_first_error() {
     (rust_windows().show_first_error)();
 }
 
+/// `ShowGoalQuestion` (`gui.h`): display a goal question. `id` is the window number to use, `type`
+/// the type of question, and `button_mask` the buttons to display.
+pub(crate) fn show_goal_question(
+    id: u16,
+    r#type: GoalQuestionType,
+    button_mask: u32,
+    question: EncodedString,
+) {
+    (rust_windows().show_goal_question)(id, r#type, button_mask, question);
+}
+
 /// `ShowOnScreenKeyboard` (`querystring_gui.h`): show the on-screen keyboard (osk) associated with a
 /// given textbox. `parent` is the window where this keyboard originated from, and `button` the
 /// widget number of parent's textbox.
 pub(crate) fn show_on_screen_keyboard(parent: WindowRef, button: WidgetID) {
     (rust_windows().show_on_screen_keyboard)(parent, button);
+}
+
+/// `ShowStoryBook` (`gui.h`): raise or create the story book window for a company, at a page.
+pub(crate) fn show_story_book(company: CompanyID, page_id: StoryPageID, centered: bool) {
+    (rust_windows().show_story_book)(company, page_id, centered);
 }
 
 /// `ShowWaypointWindow` (`waypoint_func.h`): show the window for the given waypoint.
@@ -258,7 +300,9 @@ pub(crate) fn show_engine_preview_window(engine: EngineID) {
 #[cfg(test)]
 pub(crate) const NO_WINDOWS: RustWindows = RustWindows {
     descs: &[],
+    cc_create_group: |_, _| {},
     clear_error_messages: || {},
+    delete_group_highlight_of_vehicle: |_| {},
     delete_rename_sign_window: |_| {},
     get_toolbar_maximal_image_size: Dimension::default,
     gui_show_tooltips: |_, _, _| {},
@@ -285,8 +329,10 @@ pub(crate) const NO_WINDOWS: RustWindows = RustWindows {
     show_engine_preview_window: |_| {},
     show_error_message: |_, _| {},
     show_first_error: || {},
+    show_goal_question: |_, _, _, _| {},
     show_on_screen_keyboard: |_, _| {},
     show_query: |_, _, _, _, _| {},
+    show_story_book: |_, _, _| {},
     show_waypoint_window: |_| {},
     unshow_critical_error: || {},
 };

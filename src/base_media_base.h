@@ -12,7 +12,6 @@
 
 #include "fileio_func.h"
 #include "textfile_type.h"
-#include "textfile_gui.h"
 #include "rust/base_media_ffi.h"
 #include "rust/string_services.h"
 
@@ -51,20 +50,10 @@ struct BaseSet : Record {
 	std::string_view GetDescription(std::string_view isocode) const { return RustByteSpanView(openttd_rust_base_set_get_description(this->base, RustByteSpan(isocode))); }
 
 	/**
-	 * Search a textfile file next to this base media.
+	 * Whether a textfile file is next to this base media.
 	 * @param type The type of the textfile to search for.
-	 * @return The filename for the textfile.
 	 */
-	std::optional<std::string> GetTextfile(TextfileType type) const
-	{
-		for (const auto &file : this->base.files) {
-			auto textfile = ::GetTextfile(type, BASESET_DIR, RustBytesView(file.filename));
-			if (textfile.has_value()) {
-				return textfile;
-			}
-		}
-		return std::nullopt;
-	}
+	bool HasTextfile(TextfileType type) const { return openttd_rust_base_set_has_textfile(this->base, type) != 0; }
 };
 
 /**

@@ -113,7 +113,7 @@ fn left() -> (isize, usize, bool) {
 fn the_glyphs_go_before_the_layout_and_both_go_with_the_font() {
     let use_font = || {
         get_glyph(FS, GLYPH);
-        Layouter::new(b"abc", i32::MAX, FS);
+        let _ = Layouter::new(b"abc", i32::MAX, FS);
         assert_eq!(left(), (1, 1, true));
     };
     observe_resets(|_| record(format!("{:?} {}", left(), font_name())));

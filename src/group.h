@@ -32,25 +32,4 @@ using GroupFlags = EnumBitSet<GroupFlag, uint8_t>;
 /** The pool of groups: Rust's, read in place. */
 inline const RustPoolView<Group, GroupID> _group_pool{openttd_rust_group_pool()};
 
-inline bool IsDefaultGroupID(GroupID index)
-{
-	return index == DEFAULT_GROUP;
-}
-
-/**
- * Checks if a GroupID stands for all vehicles of a company
- * @param id_g The GroupID to check
- * @return true is id_g is identical to ALL_GROUP
- */
-inline bool IsAllGroupID(GroupID id_g)
-{
-	return id_g == ALL_GROUP;
-}
-
-
-uint GetGroupNumVehicle(CompanyID company, GroupID id_g, VehicleType type);
-uint GetGroupNumVehicleMinAge(CompanyID company, GroupID id_g, VehicleType type);
-Money GetGroupProfitLastYearMinAge(CompanyID company, GroupID id_g, VehicleType type);
-
-
 #endif /* GROUP_H */

@@ -456,7 +456,8 @@ impl Layouter {
     /// Create a new layouter for `str` with the maximum width `maxw`, which starts in the size
     /// `fontsize`.
     #[expect(unsafe_code, reason = "a borrow of the module's static")]
-    pub(crate) fn new(str: &[u8], maxw: i32, fontsize: FontSize) -> Self {
+    #[must_use]
+    pub fn new(str: &[u8], maxw: i32, fontsize: FontSize) -> Self {
         let mut state = FontState {
             fontsize,
             cur_colour: TextColour::TC_INVALID,
@@ -501,6 +502,12 @@ impl Layouter {
             state = line.state_after.clone();
         }
         Self(NativeVec::from_vec(lines))
+    }
+
+    /// `size`: the number of lines.
+    #[must_use]
+    pub fn num_lines(&self) -> usize {
+        self.0.len()
     }
 
     /// The lines.
@@ -586,7 +593,8 @@ impl Layouter {
     /// of `string`, the text given to [`Self::new`]. `x` is the position in the string and
     /// `line_index` which line of the layout to search. Returns the string offset of the position
     /// (bytes) or `None` if no character is at the position.
-    fn get_char_at_position(&self, string: &[u8], x: i32, line_index: usize) -> Option<usize> {
+    #[must_use]
+    pub fn get_char_at_position(&self, string: &[u8], x: i32, line_index: usize) -> Option<usize> {
         let line = self.lines().nth(line_index)?;
 
         for run in &line.runs {

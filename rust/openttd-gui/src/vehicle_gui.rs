@@ -7,9 +7,9 @@
 
 //! The base GUI for all vehicles (`vehicle_gui.cpp`): their pictures, the cursor that shows a dragged
 //! one, and the window with the details of one. What the simulation calls of the original's file is
-//! in `vehicle_gui.rs` of `openttd-kernels`. The plain list is in `list_window.rs`, over
-//! what it shares with the group window in `vehicle_gui_base.rs`. The group window, the refit window
-//! and the vehicle's own window are C++, and so are the depot and the inspect window, which show
+//! in `vehicle_gui.rs` of `openttd-kernels`. The plain list is in `list_window.rs`, over what it
+//! shares with the group window (`group_gui.rs`) in `vehicle_gui_base.rs`. The refit window and the
+//! vehicle's own window are C++, and so are the depot and the inspect window, which show
 //! pictures through the exports.
 
 pub(crate) mod list_window;
@@ -410,7 +410,7 @@ fn get_vehicle_width(v: VehicleRef, image_type: EngineImageType) -> i32 {
 }
 
 /// `SetMouseCursorVehicle`: set the mouse cursor to look like a vehicle.
-fn set_mouse_cursor_vehicle(front: VehicleRef, image_type: EngineImageType) {
+pub(crate) fn set_mouse_cursor_vehicle(front: VehicleRef, image_type: EngineImageType) {
     let rtl = current_text_dir() == TextDirection::TD_RTL;
     let full_width = VEHICLEINFO_FULL_VEHICLE_WIDTH.cast_signed();
 
