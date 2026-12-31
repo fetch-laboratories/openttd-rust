@@ -145,6 +145,7 @@ static ScriptEvent *RustScriptEvent(const OpenTTDScriptEvent &e) noexcept
 		case ScriptEvent::ET_DISASTER_ZEPPELINER_CLEARED: return new ScriptEventDisasterZeppelinerCleared(StationID{e.station});
 		case ScriptEvent::ET_TOWN_FOUNDED: return new ScriptEventTownFounded(TownID{e.town});
 		case ScriptEvent::ET_AIRCRAFT_DEST_TOO_FAR: return new ScriptEventAircraftDestTooFar(VehicleID{e.vehicle});
+		case ScriptEvent::ET_ADMIN_PORT: return new ScriptEventAdminPort(std::string(reinterpret_cast<const char *>(e.text), e.text_length));
 		case ScriptEvent::ET_WINDOW_WIDGET_CLICK: return new ScriptEventWindowWidgetClick(static_cast<ScriptWindow::WindowClass>(e.window), e.number, e.widget);
 		case ScriptEvent::ET_GOAL_QUESTION_ANSWER: return new ScriptEventGoalQuestionAnswer(e.unique_id, CompanyID{e.company}, static_cast<ScriptGoal::QuestionButton>(e.button));
 		case ScriptEvent::ET_EXCLUSIVE_TRANSPORT_RIGHTS: return new ScriptEventExclusiveTransportRights(CompanyID{e.company}, TownID{e.town});

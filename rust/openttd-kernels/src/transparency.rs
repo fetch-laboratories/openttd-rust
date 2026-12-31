@@ -35,6 +35,8 @@ impl TransparencyOption {
     pub const TO_BUILDINGS: Self = Self(4);
     /// bridges
     pub const TO_BRIDGES: Self = Self(5);
+    /// other objects such as transmitters and lighthouses
+    pub const TO_STRUCTURES: Self = Self(6);
     /// catenary
     pub const TO_CATENARY: Self = Self(7);
     /// loading and cost/income text

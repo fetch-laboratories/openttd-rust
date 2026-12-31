@@ -466,6 +466,56 @@ class CheckRustWorkspaceTests(unittest.TestCase):
                 {("a", "b"), ("a", "c"), ("b", "c")},
             )
 
+    def test_the_number_of_feature_sets_is_the_recorded_one(self) -> None:
+        # Two gates in one file pair up; in two files they do not (#1675).
+        gate = '#[cfg(feature = "{0}")]\nfn {0}() {{}}\n'
+        table: dict[str, list[str]] = {"a": [], "b": [], "c": []}
+        crate = MODULE.CrateInfo("demo", "demo", {"features": table})
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            lib = "demo/src/lib.rs"
+            write_tree(
+                root,
+                {
+                    lib: "mod x;\nmod y;\n",
+                    "demo/src/x.rs": gate.format("a"),
+                    "demo/src/y.rs": gate.format("b"),
+                },
+            )
+            check = MODULE.check_feature_set_count
+            self.assertEqual(check(root, crate, {"demo": 5}), [])
+            write_tree(root, {"demo/src/x.rs": gate.format("a") + gate.format("b")})
+            (error,) = check(root, crate, {"demo": 5})
+            self.assertIn("demo has 6 feature sets", error)
+            self.assertIn("records 5", error)
+            self.assertEqual(check(root, crate, {"demo": 6}), [])
+            # A record left too high would let the next growth pass.
+            self.assertEqual(len(check(root, crate, {"demo": 7})), 1)
+            # A crate that gets features needs a record.
+            self.assertEqual(len(check(root, crate, {})), 1)
+            bare = MODULE.CrateInfo("bare", "demo", {})
+            self.assertEqual(check(root, bare, {}), [])
+
+    def test_every_run_compares_the_number_of_feature_sets(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write_tree(
+                root,
+                {
+                    "Cargo.toml": BASE_WORKSPACE,
+                    "rust/demo/Cargo.toml": BASE_MEMBER + "\n[features]\na = []\n",
+                    "rust/demo/src/lib.rs": "pub fn f() { let _ = foo::bar(); }\n",
+                },
+            )
+            with (
+                patch.object(MODULE, "ROOT", root),
+                patch.object(MODULE, "FEATURE_SETS", {"demo": 2}) as recorded,
+            ):
+                self.assertEqual(MODULE.check_all(root), [])
+                recorded["demo"] = 1
+                (error,) = MODULE.check_all(root)
+            self.assertIn("demo has 2 feature sets", error)
+
     def test_effective_base_ref_respects_ci_and_preflight_env(self) -> None:
         self.assertIsNone(MODULE.effective_base_ref(None, {}))
         self.assertEqual(

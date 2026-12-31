@@ -128,7 +128,4 @@ enum PacketGameType : uint8_t {
 	PACKET_END,                          ///< Must ALWAYS be on the end of this list!! (period)
 };
 
-/** Command parameters of a queued packet. */
-inline std::span<const uint8_t> CommandPacketData(const OpenTTDCommandPacket &cp) { return {cp.data.data, cp.data.size}; }
-
 #endif /* NETWORK_CORE_TCP_GAME_H */

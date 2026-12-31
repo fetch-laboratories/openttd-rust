@@ -13,6 +13,10 @@
 //! arithmetic on the state wraps, as in the original, and nothing indexes by it with a check of
 //! its own.
 
+mod libraries;
+
+pub(crate) use libraries::survey_libraries;
+
 use crate::company::CompanyRef;
 use crate::company_base::CompanyInfrastructure;
 use crate::fontcache::get_font_name;
@@ -128,64 +132,6 @@ pub(crate) fn survey_compiler(survey: &mut Value) {
     survey.set("name", "rustc".into());
     survey.set("version", RUSTC.split(' ').nth(1).unwrap_or(RUSTC).into());
     survey.set("extra", RUSTC.into());
-}
-
-/// `SurveyLibraries`: convert compiled libraries information to JSON. Without a library the value
-/// stays null.
-pub(crate) fn survey_libraries(survey: &mut Value) {
-    #[cfg(any(
-        feature = "allegro",
-        feature = "harfbuzz-library",
-        feature = "liblzma",
-        feature = "lzo",
-        feature = "zlib"
-    ))]
-    let text = |text: &std::ffi::CStr| Value::String(text.to_bytes().to_vec());
-
-    #[cfg(feature = "allegro")]
-    survey.set("allegro", text(crate::allegro::version()));
-
-    #[cfg(feature = "fontconfig")]
-    {
-        let version = crate::fontconfig::version();
-        let version = [version / 10000, (version / 100) % 100, version % 100];
-        survey.set("fontconfig", dotted(version));
-    }
-
-    #[cfg(feature = "freetype")]
-    survey.set("freetype", dotted(crate::freetype::version()));
-
-    #[cfg(feature = "harfbuzz-library")]
-    survey.set("harfbuzz", text(crate::harfbuzz::version()));
-
-    #[cfg(feature = "icu-i18n")]
-    survey.set("icu_i18n", Value::String(crate::icu::version()));
-
-    #[cfg(feature = "liblzma")]
-    survey.set("lzma", text(crate::lzma::version()));
-
-    #[cfg(feature = "lzo")]
-    survey.set("lzo", text(crate::lzo::version()));
-
-    #[cfg(feature = "sdl2")]
-    survey.set("sdl2", dotted(crate::sdl2_s::version()));
-
-    #[cfg(feature = "zlib")]
-    survey.set("zlib", text(crate::zlib::version()));
-
-    #[cfg(all(unix, feature = "curl"))]
-    {
-        let (version, ssl_version) = crate::http_curl::version();
-        survey.set("curl", Value::String(version));
-        let ssl_version = ssl_version.unwrap_or_else(|| b"none".to_vec());
-        survey.set("curl_ssl", Value::String(ssl_version));
-    }
-}
-
-/// `fmt::format("{}.{}.{}", major, minor, patch)`.
-#[cfg(any(feature = "fontconfig", feature = "freetype", feature = "sdl2"))]
-fn dotted<T: std::fmt::Display>([major, minor, patch]: [T; 3]) -> Value {
-    format!("{major}.{minor}.{patch}").into()
 }
 
 /// `SurveyFont`: convert font information to JSON.

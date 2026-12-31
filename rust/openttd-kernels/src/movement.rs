@@ -177,8 +177,6 @@ crate::abi::service_table! {
     "OpenTTDMovementServices" ["movement"] => pub struct MovementServices {
         /// The industry tile table.
         pub industry_tiles: *const crate::industry::TileServices,
-        /// The object table.
-        pub objects: *const crate::objects::ObjectServices,
         /// The order table.
         pub orders: *const crate::orders::Leaves,
         /// The shared table.
@@ -205,7 +203,6 @@ impl MovementServices {
         pub(crate) fn shared -> Services;
         pub(crate) fn train -> crate::train::Leaves;
         pub(crate) fn vehicle -> crate::vehicle::VehicleServices;
-        fn objects -> crate::objects::ObjectServices;
         fn town -> crate::town::Leaves;
         fn industry_tiles -> crate::industry::TileServices;
     }
@@ -248,14 +245,12 @@ impl Context<'_> {
                 crate::town::house::get_foundation_town(self.town(), self.shared(), tile, tileh)
             }
             TileType::MP_INDUSTRY => crate::industry::get_foundation_industry(
-                self.shared(),
+                self.world,
                 self.industry_tiles(),
                 tile,
                 tileh,
             ),
-            TileType::MP_OBJECT => {
-                crate::objects::get_foundation_object(self.objects(), tile, tileh)
-            }
+            TileType::MP_OBJECT => crate::objects::get_foundation_object(self.world, tile, tileh),
             // `GetFoundation_Clear`, `_Trees`, `_Water` and `_Void`.
             _ => Foundation::FOUNDATION_NONE,
         }
@@ -660,17 +655,6 @@ pub(crate) fn get_road_foundation(mut tileh: Slope, bits: RoadBits) -> Foundatio
     } else {
         Foundation::FOUNDATION_INCLINED_Y
     }
-}
-
-/// # Safety
-/// The table and native tile remain valid for the synchronous call.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_movement_foundation(
-    s: *const MovementServices,
-    tile: u32,
-    tileh: Slope,
-) -> Foundation {
-    unsafe { &*s }.with_context(|c| c.get_foundation(TileIndex::from_base(tile), tileh))
 }
 
 /// `_road_trackbits`: converts `RoadBits` to `TrackBits`.

@@ -31,7 +31,7 @@ freetype = []
 fontconfig = ["freetype"]
 # Native `WITH_HARFBUZZ` with the two libraries it lays text out with (CMake `Harfbuzz_FOUND`).
 harfbuzz = ["freetype", "harfbuzz-library", "icu-i18n"]
-# Native `WITH_HARFBUZZ` alone (CMake `Harfbuzz_FOUND`): `survey.rs` asks the installed library for its version.
+# Native `WITH_HARFBUZZ` alone (CMake `Harfbuzz_FOUND`): `survey/libraries/harfbuzz.rs` asks the installed library for its version.
 harfbuzz-library = []
 # CMake `OpusFile_FOUND`: `soundloader/opus.rs` calls the installed opusfile library.
 opusfile = []

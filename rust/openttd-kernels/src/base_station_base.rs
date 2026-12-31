@@ -824,6 +824,13 @@ impl BaseStation {
     }
 }
 
+/// `Station::IsExpected(BaseStation::Get(index))`: whether the base station `index` is a station and
+/// not a waypoint.
+#[must_use]
+pub fn is_station(index: StationID) -> bool {
+    Station::is_expected(BaseStation::get(crate::services_assert::shared(), index))
+}
+
 /// `SpecializedStation<T, Tis_waypoint>`: the statics of a class over the shared pool, so we
 /// don't have to test base stations that often. No value exists: both classes' items are
 /// [`BaseStation`] records.

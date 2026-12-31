@@ -229,8 +229,7 @@ macro_rules! native_check {
 }
 pub(crate) use native_check;
 
-/// The shared table, for a body that no table reaches as a parameter: string formatting and
-/// the sprite lookups that C++ drawing calls.
+/// The shared table, for a body that no table reaches as a parameter, such as string formatting.
 ///
 /// # Panics
 /// The table is not bound, which the game does before `main`.

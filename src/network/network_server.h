@@ -5,7 +5,7 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-/** @file network_server.h The server's sockets of clients, which are Rust's (network_server.rs), for the admins and the Game Coordinator. */
+/** @file network_server.h The server's sockets of clients, which are Rust's (network_server.rs), for the Game Coordinator. */
 
 #ifndef NETWORK_SERVER_H
 #define NETWORK_SERVER_H
@@ -13,19 +13,6 @@
 #include "network_base.h"
 #include "network_internal.h"
 #include "../rust/network_server_ffi.h"
-
-/** Make the code look slightly nicer/simpler. */
-using NetworkClientSocket = ServerNetworkGameSocketHandler;
-
-/** Pool with all client sockets: Rust's, read in place. */
-inline const RustPoolView<NetworkClientSocket, ClientPoolID> _networkclientsocket_pool{openttd_rust_network_client_socket_pool()};
-
-/**
- * Return the client state given it's client-identifier
- * @param client_id the ClientID to search for
- * @return return a pointer to the corresponding NetworkClientSocket struct or nullptr when not found
- */
-inline NetworkClientSocket *GetNetworkClientSocket(ClientID client_id) { return openttd_rust_network_client_socket_by_id(client_id); }
 
 /**
  * Get the name used by the listener.

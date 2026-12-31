@@ -838,6 +838,10 @@ pub const SPR_FLAT_3_QUART_SNOW_DESERT_TILE: SpriteID = 4531;
 pub const SPR_CONCRETE_GROUND: SpriteID = 1420;
 /// `SPR_FLAT_BARE_LAND`.
 pub const SPR_FLAT_BARE_LAND: SpriteID = 3924;
+/// `SPR_FLAT_1_THIRD_GRASS_TILE`.
+pub(crate) const SPR_FLAT_1_THIRD_GRASS_TILE: SpriteID = 3943;
+/// `SPR_FLAT_2_THIRD_GRASS_TILE`.
+pub(crate) const SPR_FLAT_2_THIRD_GRASS_TILE: SpriteID = 3962;
 /// `SPR_FLAT_ROCKY_LAND_1`.
 pub const SPR_FLAT_ROCKY_LAND_1: SpriteID = 4023;
 /// `SPR_FLAT_ROCKY_LAND_2`.
@@ -1393,6 +1397,20 @@ pub const SPR_IMG_TRUCKLIST: SpriteID = 732;
 pub const SPR_EMPTY: SpriteID = 4078;
 /// `SPR_LOCK`: lock icon (for password protected servers).
 pub const SPR_LOCK: SpriteID = SPR_OPENTTD_BASE + 40;
+/// `SPR_WARNING_SIGN`: warning sign (shown if there are any newgrf errors).
+pub const SPR_WARNING_SIGN: SpriteID = SPR_OPENTTD_BASE + 43;
+/// `SPR_PROFIT_NA`: the profit of a vehicle that is too young for one.
+pub const SPR_PROFIT_NA: SpriteID = SPR_OPENTTD_BASE + 154;
+/// `SPR_PROFIT_NEGATIVE`.
+pub const SPR_PROFIT_NEGATIVE: SpriteID = SPR_OPENTTD_BASE + 155;
+/// `SPR_PROFIT_SOME`.
+pub const SPR_PROFIT_SOME: SpriteID = SPR_OPENTTD_BASE + 156;
+/// `SPR_PROFIT_LOT`.
+pub const SPR_PROFIT_LOT: SpriteID = SPR_OPENTTD_BASE + 157;
+/// `SPR_FLAG_VEH_STOPPED`.
+pub const SPR_FLAG_VEH_STOPPED: SpriteID = 3090;
+/// `SPR_FLAG_VEH_RUNNING`.
+pub const SPR_FLAG_VEH_RUNNING: SpriteID = 3091;
 /// `SPR_CURSOR_QUERY`.
 pub const SPR_CURSOR_QUERY: CursorID = 719;
 /// Recolour sprite for reddish churches (`PALETTE_CHURCH_RED`), used only by the church.
@@ -1703,3 +1721,93 @@ pub(crate) const SPR_DOCK_FLAT_X: SpriteID = 2731;
 pub(crate) const SPR_DOCK_FLAT_Y: SpriteID = 2732;
 /// `SPR_IMG_BUOY`.
 pub(crate) const SPR_IMG_BUOY: SpriteID = 693;
+
+// Industries and objects.
+/// `SPR_LIGHTHOUSE`.
+pub(crate) const SPR_LIGHTHOUSE: SpriteID = 2602;
+/// `SPR_TINYHQ_NORTH`.
+pub(crate) const SPR_TINYHQ_NORTH: SpriteID = 2603;
+/// `SPR_TINYHQ_EAST`.
+pub(crate) const SPR_TINYHQ_EAST: SpriteID = 2604;
+/// `SPR_TINYHQ_WEST`.
+pub(crate) const SPR_TINYHQ_WEST: SpriteID = 2605;
+/// `SPR_TINYHQ_SOUTH`.
+pub(crate) const SPR_TINYHQ_SOUTH: SpriteID = 2606;
+/// `SPR_SMALLHQ_NORTH`.
+pub(crate) const SPR_SMALLHQ_NORTH: SpriteID = 2607;
+/// `SPR_SMALLHQ_EAST`.
+pub(crate) const SPR_SMALLHQ_EAST: SpriteID = 2608;
+/// `SPR_SMALLHQ_WEST`.
+pub(crate) const SPR_SMALLHQ_WEST: SpriteID = 2609;
+/// `SPR_SMALLHQ_SOUTH`.
+pub(crate) const SPR_SMALLHQ_SOUTH: SpriteID = 2610;
+/// `SPR_MEDIUMHQ_NORTH`.
+pub(crate) const SPR_MEDIUMHQ_NORTH: SpriteID = 2611;
+/// `SPR_MEDIUMHQ_NORTH_WALL`.
+pub(crate) const SPR_MEDIUMHQ_NORTH_WALL: SpriteID = 2612;
+/// `SPR_MEDIUMHQ_EAST`.
+pub(crate) const SPR_MEDIUMHQ_EAST: SpriteID = 2613;
+/// `SPR_MEDIUMHQ_EAST_WALL`.
+pub(crate) const SPR_MEDIUMHQ_EAST_WALL: SpriteID = 2614;
+/// `SPR_MEDIUMHQ_WEST`.
+pub(crate) const SPR_MEDIUMHQ_WEST: SpriteID = 2615;
+/// `SPR_MEDIUMHQ_WEST_WALL`: very tiny piece of wall.
+pub(crate) const SPR_MEDIUMHQ_WEST_WALL: SpriteID = 2616;
+/// `SPR_MEDIUMHQ_SOUTH`.
+pub(crate) const SPR_MEDIUMHQ_SOUTH: SpriteID = 2617;
+/// `SPR_LARGEHQ_NORTH_GROUND`.
+pub(crate) const SPR_LARGEHQ_NORTH_GROUND: SpriteID = 2618;
+/// `SPR_LARGEHQ_NORTH_BUILD`.
+pub(crate) const SPR_LARGEHQ_NORTH_BUILD: SpriteID = 2619;
+/// `SPR_LARGEHQ_EAST_GROUND`.
+pub(crate) const SPR_LARGEHQ_EAST_GROUND: SpriteID = 2620;
+/// `SPR_LARGEHQ_EAST_BUILD`.
+pub(crate) const SPR_LARGEHQ_EAST_BUILD: SpriteID = 2621;
+/// `SPR_LARGEHQ_WEST_GROUND`.
+pub(crate) const SPR_LARGEHQ_WEST_GROUND: SpriteID = 2622;
+/// `SPR_LARGEHQ_WEST_BUILD`.
+pub(crate) const SPR_LARGEHQ_WEST_BUILD: SpriteID = 2623;
+/// `SPR_LARGEHQ_SOUTH`.
+pub(crate) const SPR_LARGEHQ_SOUTH: SpriteID = 2624;
+/// `SPR_HUGEHQ_NORTH_GROUND`.
+pub(crate) const SPR_HUGEHQ_NORTH_GROUND: SpriteID = 2625;
+/// `SPR_HUGEHQ_NORTH_BUILD`.
+pub(crate) const SPR_HUGEHQ_NORTH_BUILD: SpriteID = 2626;
+/// `SPR_HUGEHQ_EAST_GROUND`.
+pub(crate) const SPR_HUGEHQ_EAST_GROUND: SpriteID = 2627;
+/// `SPR_HUGEHQ_EAST_BUILD`.
+pub(crate) const SPR_HUGEHQ_EAST_BUILD: SpriteID = 2628;
+/// `SPR_HUGEHQ_WEST_GROUND`.
+pub(crate) const SPR_HUGEHQ_WEST_GROUND: SpriteID = 2629;
+/// `SPR_HUGEHQ_WEST_BUILD`.
+pub(crate) const SPR_HUGEHQ_WEST_BUILD: SpriteID = 2630;
+/// `SPR_HUGEHQ_SOUTH`.
+pub(crate) const SPR_HUGEHQ_SOUTH: SpriteID = 2631;
+/// `SPR_STATUE_COMPANY`.
+pub(crate) const SPR_STATUE_COMPANY: SpriteID = 2632;
+/// `SPR_BOUGHT_LAND`.
+pub(crate) const SPR_BOUGHT_LAND: SpriteID = 4790;
+/// `SPR_IT_SUGAR_MINE_SIEVE`.
+pub(crate) const SPR_IT_SUGAR_MINE_SIEVE: SpriteID = 4775;
+/// `SPR_IT_SUGAR_MINE_CLOUDS`.
+pub(crate) const SPR_IT_SUGAR_MINE_CLOUDS: SpriteID = 4784;
+/// `SPR_IT_SUGAR_MINE_PILE`.
+pub(crate) const SPR_IT_SUGAR_MINE_PILE: SpriteID = 4780;
+/// `SPR_IT_TOFFEE_QUARRY_TOFFEE`.
+pub(crate) const SPR_IT_TOFFEE_QUARRY_TOFFEE: SpriteID = 4766;
+/// `SPR_IT_TOFFEE_QUARRY_SHOVEL`.
+pub(crate) const SPR_IT_TOFFEE_QUARRY_SHOVEL: SpriteID = 4767;
+/// `SPR_IT_BUBBLE_GENERATOR_SPRING`.
+pub(crate) const SPR_IT_BUBBLE_GENERATOR_SPRING: SpriteID = 4746;
+/// `SPR_IT_BUBBLE_GENERATOR_BUBBLE`.
+pub(crate) const SPR_IT_BUBBLE_GENERATOR_BUBBLE: SpriteID = 4747;
+/// `SPR_IT_TOY_FACTORY_STAMP_HOLDER`.
+pub(crate) const SPR_IT_TOY_FACTORY_STAMP_HOLDER: SpriteID = 4717;
+/// `SPR_IT_TOY_FACTORY_STAMP`.
+pub(crate) const SPR_IT_TOY_FACTORY_STAMP: SpriteID = 4718;
+/// `SPR_IT_TOY_FACTORY_CLAY`.
+pub(crate) const SPR_IT_TOY_FACTORY_CLAY: SpriteID = 4719;
+/// `SPR_IT_TOY_FACTORY_ROBOT`.
+pub(crate) const SPR_IT_TOY_FACTORY_ROBOT: SpriteID = 4720;
+/// `SPR_IT_POWER_PLANT_TRANSFORMERS`.
+pub(crate) const SPR_IT_POWER_PLANT_TRANSFORMERS: SpriteID = 2054;

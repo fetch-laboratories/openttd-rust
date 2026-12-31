@@ -9,14 +9,11 @@ add_files(
     packet.h
     tcp.cpp
     tcp.h
-    tcp_admin.cpp
-    tcp_admin.h
     tcp_content.cpp
     tcp_content_type.h
     tcp_coordinator.cpp
     tcp_coordinator.h
     tcp_game.h
-    tcp_listen.h
     tcp_stun.cpp
     tcp_stun.h
     tcp_turn.cpp

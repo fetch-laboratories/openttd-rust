@@ -38,6 +38,7 @@ if __name__ == "__main__":
 
 from . import (
     core,
+    drawn_industries,
     drawn_stations,
     files,
     newgrf_badges,
@@ -380,6 +381,8 @@ class Script:
     newgrf_income: bool = False
     # What the save has of the first-party NewGRF of `newgrf_pickers.py`.
     pickers: newgrf_pickers.Contents | None = None
+    # Whether the save has that of `drawn_industries.py`.
+    drawn_industries: bool = False
     # Whether the save has that of `drawn_stations.py`.
     drawn_stations: bool = False
     # The groups of `favs.cfg`, in the order in which the original must write them.
@@ -917,6 +920,98 @@ def last_day(save: Path) -> Path:
     # As a player's, the company has no script whose failure opens a window.
     core.patch(save, target, changes, ai="human")
     return target
+
+
+# The window that builds objects, opened by a key and with every object of `drawn_industries.py`.
+PICKER_KEY = {
+    **CLEAR_CONSOLE,
+    "hotkeys.cfg": "[buildobject]\nfocus_filter_box = F,GLOBAL+J\n",
+}
+
+
+def vehicle_fields(kind: str, **changes: int) -> dict[str, int]:
+    """Fields of a vehicle of a type, by their paths in the save."""
+    return {f"{kind}[0]/common[0]/{name}": value for name, value in changes.items()}
+
+
+def played_by(
+    company: int, names: Mapping[int, str] | None = None
+) -> Callable[[Path], Path]:
+    """The save, paused, with a player in place of the script of a company, commands that work
+    while it is paused, and names for some vehicles."""
+
+    def change(save: Path) -> Path:
+        target = save.with_name("played.sav")
+        changes = {
+            "PLYR": {company: {"is_ai": 0}},
+            "DATE": {0: {"pause_mode": 1}},
+            "PATS": {0: {"construction.command_pause_level": 3}},
+        }
+        core.patch(save, target, changes)
+        data = core.set_ai_slots(target.read_bytes(), {company: savegame.EMPTY_AI})
+        if names:
+            data = savegame.set_texts(data, "VEHS", "/common[0]/name", names)
+        target.write_bytes(data)
+        return target
+
+    return change
+
+
+# The orders of a list of vehicles, and of one of groups that share orders, as their menus have
+# them, and the two buttons above the list that open other menus.
+VEHICLE_ORDERS = (
+    *("number", "name", "age", "profit this year", "profit last year", "capacity"),
+    *("reliability", "speed", "model", "value", "length", "life time", "delay"),
+)
+GROUP_ORDERS = (
+    *("number of vehicles", "total profit this year", "total profit last year"),
+    *("average profit this year", "average profit last year"),
+)
+GROUPING, CARGO_FILTER, MANAGE = (155, 44), (288, 56), (243, 249)
+# Differences of profits and of values that are multiples of 2**32, some delays, and a line of
+# lorries with two cargoes.
+VEHICLE_EXTREMES: dict[str, dict[int, dict[str, Any]]] = {
+    "VEHS": {
+        178: vehicle_fields("roadveh", lateness_counter=500),
+        350: vehicle_fields("roadveh", profit_this_year=2**48, value=2**40),
+        211: vehicle_fields(
+            "roadveh", profit_last_year=-(2**48), lateness_counter=-300
+        ),
+        352: vehicle_fields("roadveh", lateness_counter=100_000),
+        # It shares orders with five that carry wheat, and it is to carry paper.
+        471: vehicle_fields("roadveh", cargo_type=9),
+    }
+}
+
+
+def sort_vehicles(order: str, place: int) -> Step:
+    """Choose an order of a list of vehicles in the corner, and then turn it round."""
+    return together(
+        f"vehicle list: sort by {order}, up and down",
+        choose("", (155, 56), 68 + 10 * place),
+        click("", 36, 56),
+    )
+
+
+def group_by_orders(
+    vehicles: str, down: int = 0, columns: tuple[int, int] = (155, 288)
+) -> Step:
+    """Group a list by shared orders, and sort it by a key that differs between the groups. No
+    vehicle is shown until then: groups that tie stand in the order of their addresses. The list
+    lies `down` below the toolbar, and its two columns of menus have their middles at `columns`."""
+    orders, cargoes = columns
+    return together(
+        f"{vehicles}: group by shared orders, sorted by the profit this year",
+        *(
+            choose("", (x, down + button), down + entry)
+            for x, button, entry in (
+                (cargoes, 56, 88),
+                (orders, 44, 66),
+                (orders, 56, 78),
+                (cargoes, 56, 68),
+            )
+        ),
+    )
 
 
 def last_of_august(save: Path) -> Path:
@@ -3646,6 +3741,174 @@ industry_list = CTRL+SHIFT+J
     ),
     # The pictures of depots in the pickers of ships, two rail types and roads, with each
     # direction chosen. No tram type is available in the save's year.
+    # The list of vehicles that is no group window: every order up and down, the filter by cargo,
+    # and shared orders as one line, among 500 lorries and the fleets of competitors. The groups
+    # of the cargoes that are chosen here differ in every key: those that tie stand in the order
+    # of their addresses, which no two games share.
+    "gui-vehicle-lists": Script(
+        "32bpp-optimized",
+        (
+            key("open the road vehicles", "shift+f2"),
+            drag("road vehicles: make the list larger", (331, 249), (420, 455)),
+            *(
+                sort_vehicles(order, place)
+                for place, order in enumerate(VEHICLE_ORDERS)
+                if place > 0
+            ),
+            wheel("road vehicles: scroll by the wheel", 162, 152, -20),
+            drag("road vehicles: scroll by the bar", (413, 90), (413, 300)),
+            sort_vehicles("number", 0),
+            choose("road vehicles: only freight", CARGO_FILTER, 78),
+            choose("road vehicles: only those without cargo", CARGO_FILTER, 88),
+            choose("road vehicles: only wheat", CARGO_FILTER, 178),
+            choose("road vehicles: group by shared orders", GROUPING, 66),
+            *(sort_vehicles(order, place) for place, order in enumerate(GROUP_ORDERS)),
+            choose("road vehicles: every cargo", CARGO_FILTER, 68),
+            drag("road vehicles: make the list smaller", (421, 428), (200, 120)),
+            key("close the list", "delete"),
+            key("open the road vehicles again, as they were", "shift+f2"),
+            choose("road vehicles: no longer group them", GROUPING, 56),
+            sort_vehicles("value", 9),
+            click("road vehicles: open the menu of orders", 155, 56),
+            key("close the list with its menu open", "delete"),
+            menu("road vehicles"),
+            with_ctrl(
+                hold(
+                    "road vehicles menu: open the groups, in the same order", 400, 38, 8
+                )
+            ),
+            key("close the groups", "delete"),
+            menu("trains"),
+            click("trains menu: open the list of a competitor", 380, 48),
+            sort_vehicles("length", 10),
+            choose("trains: only those with coal", CARGO_FILTER, 98),
+            choose("trains: group by shared orders", GROUPING, 66),
+            sort_vehicles("total profit last year", 2),
+            menu("ships"),
+            click("ships menu: open the list of a competitor", 420, 58),
+            click("ships: open the menu of orders, which has no length", 457, 56),
+            key("close the lists", "delete"),
+            click(
+                "main toolbar: end the pause, which opens a window of scripts", 10, 11
+            ),
+            key("close it", "delete"),
+            unseen(
+                move("main view: leave the button, whose tip is in the way", 320, 300)
+            ),
+            key("open the road vehicles once more", "shift+f2"),
+            sort_vehicles("profit this year", 3),
+            pause("road vehicles: sorted again after ten days", 1500),
+        ),
+        settings={"gui": {"advanced_vehicle_list": 0}},
+        save=ROOT / "migration/saves/community-arctic-1970.sav",
+        changes=VEHICLE_EXTREMES,
+        changed_by=played_by(1, {350: "Zebra 10", 211: "Zebra 9"}),
+    ),
+    "gui-vehicle-list-actions": Script(
+        "32bpp-optimized",
+        (
+            key("open the aircraft, which fly to four airports and more", "shift+f4"),
+            key("close them", "delete"),
+            key("open the trains", "shift+f1"),
+            click("trains: open the first", 200, 80),
+            click("trains: open the group of the second", 200, 110, ctrl=True),
+            key("close the windows", "delete"),
+            key("open the trains again", "shift+f1"),
+            click("trains: stop them all", 307, 249),
+            click("trains: start them all", 318, 249),
+            choose("trains: send them for servicing", MANAGE, 300),
+            choose("trains: send them to depots", MANAGE, 310),
+            choose("trains: make a group of them", MANAGE, 280),
+            key("close the windows", "delete"),
+            key("open the trains once more", "shift+f1"),
+            click("trains: open the available trains", 53, 249),
+            choose("trains: open the replacement of vehicles", MANAGE, 262),
+            key("close the windows", "delete"),
+            key("open the road vehicles", "shift+f2"),
+            group_by_orders("road vehicles"),
+            click("road vehicles: open the only one of a group", 200, 80),
+            click("road vehicles: open its orders", 200, 80, ctrl=True),
+            click("orders: wait for a vehicle whose orders to share", 540, 133),
+            click("road vehicles: share those of a group of one", 100, 110, ctrl=True),
+            key("close the windows", "delete"),
+            at_tile(click("main view: open a station", 320, 240), 46, 29),
+            click("station: open the list of its trains", 177, 143),
+            key("close the windows", "delete"),
+            at_tile(click("main view: open a waypoint", 320, 240), 61, 29),
+            click("waypoint: open the list of its trains", 239, 139),
+            key("close the windows", "delete"),
+            at_tile(click("main view: open a depot", 320, 240), 53, 36),
+            click("depot: open the list of trains that visit it", 315, 161),
+            click("trains of the depot: close them", 6, 176),
+            click("depot: take the tool that clones", 230, 161),
+            key("open the trains for it", "shift+f1"),
+            group_by_orders("trains", 146),
+            click("trains: clone a pair of two engines, which cannot be", 200, 253),
+            click("close the error", 188, 215),
+            choose("trains: no longer group them", (155, 190), 202),
+            click("trains: clone the fifth", 200, 343),
+            click("depot: take the tool again", 230, 161),
+            click("depot: clone the new train, with shared orders", 60, 45, ctrl=True),
+            click("depot: clone it once more", 60, 45, ctrl=True),
+            key("depot: lay the tool down", "escape"),
+            choose("trains: group them again", (155, 190), 212),
+            click("trains: open the list of the new three", 200, 343),
+            drag("depot: sell the first of them", (35, 45), (337, 92)),
+            click("trains: open the list of the two that are left", 200, 343),
+            click("shared orders: open them by the button of the title", 569, 176),
+        ),
+        (
+            *("CmdMassStartStopVehicle", "CmdSendVehicleToDepot", "CmdAddVehicleGroup"),
+            *("CmdCloneOrder", "CmdCloneVehicle", "CmdSellVehicle"),
+        ),
+        settings={"gui": {"advanced_vehicle_list": 0}},
+        save=ROOT / "migration/saves/own-scripts-april.sav",
+        files=CLEAR_CONSOLE,
+        changed_by=played_by(0),
+    ),
+    # What a line of a list says of a vehicle, in a language that is read from right to left and
+    # with periods in place of years: orders beside the picture, cargoes, names, groups, a depot,
+    # age and a lost vehicle.
+    "gui-vehicle-lists-right-to-left": Script(
+        "32bpp-optimized",
+        (
+            key("open the ships", "shift+f3"),
+            SHOW_CARGO,
+            HIDE_CARGO,
+            click("ships: turn the order round", 603, 56),
+            drag("ships: make the list larger", (297, 229), (120, 420)),
+            group_by_orders("ships", 0, (479, 342)),
+            click("ships: open the orders of one", 500, 80, ctrl=True),
+            click("orders: wait for a ship whose orders to share", 237, 119),
+            click("ships: share those of the fourth", 500, 200, ctrl=True),
+            key("close the windows", "delete"),
+            key("open the ships, with a line of two", "shift+f3"),
+            click("ships: open the list of the two", 500, 195),
+            key("close the lists", "delete"),
+            key("open the aircraft", "shift+f4"),
+            click("aircraft: open the menu of actions", 387, 229),
+            group_by_orders("aircraft", 0, (479, 342)),
+            key("close the aircraft", "delete"),
+            at_tile(click("main view: open a hangar", 320, 240), 46, 93),
+            click("hangar: open the list of aircraft that visit it", 354, 147),
+            key("close the windows once more", "delete"),
+            key("open the road vehicles, one of them in a group", "shift+f2"),
+            key("open the trains", "shift+f1"),
+        ),
+        settings={
+            "misc": {"language": "hebrew.lng"},
+            "gui": {"advanced_vehicle_list": 0, "show_cargo_in_vehicle_lists": "true"},
+        },
+        save=newgrf_drawing.SAVE,
+        commands=("CmdCloneOrder",),
+        files=CLEAR_CONSOLE,
+        changes={
+            "PATS": {0: {"economy.timekeeping_units": 1}},
+            # The third ship is lost.
+            "VEHS": {42: vehicle_fields("ship", vehicle_flags=0x189)},
+        },
+        changed_by=played_by(0, {57: "Alpha", 2: "Beta"}),
+    ),
     "gui-depots": Script(
         "32bpp-optimized",
         (
@@ -4369,6 +4632,86 @@ industry_list = CTRL+SHIFT+J
         save=newgrf_drawing.SAVE,
         drawn_stations=True,
     ),
+    # The pictures of the object picker, in a game and in the scenario editor, where no company
+    # gives them its colours.
+    "gui-object-pictures": Script(
+        "32bpp-optimized",
+        (
+            key("open the object picker by its global key", "j"),
+            drag("object picker: make it larger", (287, 163), (632, 458)),
+            click("object picker: choose the object with four views", 312, 94),
+            click("object picker: its second view", 101, 73),
+            click("object picker: its third view", 33, 124),
+            click("object picker: its fourth view", 101, 124),
+            click("object picker: choose the object with two views", 244, 94),
+            click("object picker: the first of its two views", 33, 73),
+            click("object picker: choose the object of 2 by 3 tiles", 584, 94),
+            click("object picker: its second view too", 101, 73),
+            click("object picker: choose the object with a purchase group", 176, 146),
+            click("object picker: choose the object in two colours", 380, 94),
+            click("object picker: choose the object with four views again", 312, 94),
+            click("object picker: larger pictures", 628, 60),
+            # A view of the selected object is also that of every other object with as many.
+            click("object picker: the second view, larger", 101, 73),
+            click("object picker: the third view, larger", 33, 124),
+            click("object picker: the fourth view, larger", 101, 124),
+            click("object picker: choose the object with two views, larger", 244, 102),
+            click("object picker: the first of its two views, larger", 33, 73),
+            click("object picker: choose the object of 2 by 3 tiles, larger", 584, 102),
+            click("object picker: its second view, larger", 101, 73),
+            click(
+                "object picker: choose the object with a purchase group, larger",
+                176,
+                170,
+            ),
+            click("object picker: choose the object in two colours, larger", 380, 102),
+        ),
+        save=COMPANIES_SAVE,
+        # A second colour of its own.
+        changes={"PLYR": {0: {"liveries[0]/colour2": 9}}},
+        additions=Additions(),
+        drawn_industries=True,
+        files=PICKER_KEY,
+    ),
+    "gui-object-pictures-editor": Script(
+        "32bpp-optimized",
+        (
+            key("open the object picker by its global key", "j"),
+            click("object picker: choose the file's class", 67, 92),
+            drag("object picker: make it larger", (295, 254), (632, 458)),
+            click("object picker: choose the object with four views", 320, 94),
+            click("object picker: its second view", 108, 361),
+            click("object picker: its third view", 40, 412),
+            click("object picker: its fourth view", 108, 412),
+            click("object picker: choose the object with two views", 252, 94),
+            click("object picker: the first of its two views", 40, 361),
+            click("object picker: choose the object of 2 by 3 tiles", 184, 146),
+            click("object picker: its second view too", 108, 361),
+            click("object picker: choose the object with a purchase group", 252, 146),
+            click("object picker: choose the object in two colours", 388, 94),
+            click("object picker: choose the object with four views again", 320, 94),
+            click("object picker: larger pictures", 568, 60),
+            # A view of the selected object is also that of every other object with as many.
+            click("object picker: the second view, larger", 108, 361),
+            click("object picker: the third view, larger", 40, 412),
+            click("object picker: the fourth view, larger", 108, 412),
+            click("object picker: choose the object with two views, larger", 252, 102),
+            click("object picker: the first of its two views, larger", 40, 361),
+            click("object picker: choose the object of 2 by 3 tiles, larger", 184, 170),
+            click("object picker: its second view, larger", 108, 361),
+            click(
+                "object picker: choose the object with a purchase group, larger",
+                252,
+                170,
+            ),
+            click("object picker: choose the object in two colours, larger", 388, 102),
+        ),
+        save=COMPANIES_SAVE,
+        additions=Additions(),
+        drawn_industries=True,
+        editor=True,
+        files=PICKER_KEY,
+    ),
     # The object picker without its list of classes, as only one class offers anything, in a
     # language written from right to left and twice as large.
     "gui-object-picker-one-class": Script(
@@ -4525,16 +4868,16 @@ def scenarios(soak: bool) -> list[Scenario]:
 def prepared_save(scenario: Scenario, script: Script, job: core.Job) -> Path:
     """The scenario's save, with everything that its script changes in it."""
     save = comparable_save(scenario, job)
-    if script.newgrf_lookups:
-        save = newgrf_drawing.lookup_save(save, save.parent)
-    if script.newgrf_badges:
-        save = newgrf_badges.badge_save(save, save.parent)
-    if script.newgrf_trams:
-        save = newgrf_trams.tram_save(save, save.parent)
-    if script.newgrf_income:
-        save = newgrf_income.income_save(save, save.parent)
-    if script.drawn_stations:
-        save = drawn_stations.picker_save(save, save.parent)
+    for wanted, change in (
+        (script.newgrf_lookups, newgrf_drawing.lookup_save),
+        (script.newgrf_badges, newgrf_badges.badge_save),
+        (script.newgrf_trams, newgrf_trams.tram_save),
+        (script.drawn_industries, drawn_industries.picker_save),
+        (script.newgrf_income, newgrf_income.income_save),
+        (script.drawn_stations, drawn_stations.picker_save),
+    ):
+        if wanted:
+            save = change(save, save.parent)
     if script.pickers:
         save = newgrf_pickers.picker_save(save, save.parent, script.pickers)
     if script.changes:
@@ -4638,6 +4981,8 @@ def install(scenario: Scenario, run_dir: Path) -> None:
         newgrf_badges.install_badges(run_dir)
     if script.newgrf_trams:
         newgrf_trams.install_trams(run_dir)
+    if script.drawn_industries:
+        drawn_industries.install_file(run_dir)
     if script.newgrf_income:
         newgrf_income.install_income(run_dir)
     if script.drawn_stations:
@@ -4654,6 +4999,7 @@ def game_args(scenario: Scenario) -> list[str]:
     has_newgrf = (
         script.newgrf_lookups
         or script.newgrf_badges
+        or script.drawn_industries
         or script.drawn_stations
         or script.pickers
         or script.newgrf_trams
@@ -5051,6 +5397,7 @@ def check(scenario: Scenario, run: Run, mode: Mode, role: Role, result: Result) 
     if (
         script.newgrf_lookups
         or script.newgrf_badges
+        or script.drawn_industries
         or script.drawn_stations
         or script.pickers
         or script.newgrf_trams

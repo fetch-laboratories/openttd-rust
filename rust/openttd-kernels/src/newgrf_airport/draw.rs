@@ -23,7 +23,7 @@ use crate::slope_type::{Foundation, Slope};
 use crate::sprite::{draw_newgrf_tile_seq, get_colour_palette, newgrf_ground_sprite};
 use crate::tile_cmd::TileInfo;
 use crate::transparency::TransparencyOption;
-use crate::water_cmd::draw::draw_newgrf_ground_sprite;
+use crate::water_cmd::draw::draw_ground_sprite_or_water;
 
 /// Whether the leveled foundation is drawn below an airport tile on a slope: what its callback
 /// says, if it has the callback. `airts` is the spec of the tile.
@@ -76,7 +76,7 @@ pub(crate) fn draw_new_airport_tile(
     let company = CompanyRef::get(world.shared, base_station_base::owner(st));
     let palette = get_colour_palette(company.colour());
     if let Some(ground) = newgrf_ground_sprite(ground, 0, palette) {
-        draw_newgrf_ground_sprite(world, ti, ground, false);
+        draw_ground_sprite_or_water(world, ti, ground.sprite, false, || ground.pal);
     }
     let to = TransparencyOption::TO_BUILDINGS;
     draw_newgrf_tile_seq(ti.position(), seq, to, 0, palette);

@@ -5,7 +5,7 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-//! The bodies of `object_cmd.cpp` other than the drawing; the non-drawing bodies of `newgrf_object.cpp` (the availability tests,
+//! The bodies of `object_cmd.cpp` and `newgrf_object.cpp` (the drawing, in `draw`; the availability tests,
 //! `ObjectScopeResolver`, `ObjectResolverObject`, `GetObjectCallback` and the animation
 //! triggers); `Object`'s type counts of `object_base.h`; and `_cleared_object_areas` with
 //! `FindClearedObject`.
@@ -18,6 +18,8 @@
 //! grown, which no entry does, and nothing writes a spec while an entry reads it. Rust loads
 //! and stores through an address at the original's point and holds no reference across a
 //! call, and no address is used after the deletion of its object.
+pub(crate) mod draw;
+
 use crate::cargo_type::{CargoArray, CargoLabel, CargoType, CargoTypes};
 use crate::command::{PostedCommand, with_costs};
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
@@ -53,8 +55,6 @@ use crate::services::{CommandCost, CommandCostServices, CommandServices, Cost, S
 use crate::services_assert::{native_assert, native_check, shared};
 use crate::settings_type::settings_game;
 use crate::slope_type::{Foundation, Slope};
-use crate::sprite::{DrawTileSprites, draw_orig_tile_seq_in_gui};
-use crate::sprites::PAL_NONE;
 use crate::strings_type::StringID;
 use crate::table::strings::{
     STR_ERROR_ALREADY_BUILT, STR_ERROR_BUILD_OBJECT_LIMIT_REACHED, STR_ERROR_CAN_T_BUILD_ON_WATER,
@@ -656,9 +656,9 @@ fn increase_company_hq_size(c: Ctx<'_>, tile: TileIndex) {
 
 /// `GetCompanyHQSize`: get the size of the HQ. `tile` is the (northern) tile of the company
 /// HQ.
-fn get_company_hq_size(c: Ctx<'_>, tile: TileIndex) -> u8 {
+fn get_company_hq_size(world: &World<'_>, tile: TileIndex) -> u8 {
     // We encode the company HQ size in the animation state.
-    c.map().get_animation_frame(tile)
+    world.get_animation_frame(tile)
 }
 
 /// `UpdateCompanyHQ`: update the `CompanyHQ` to the state associated with the given score.
@@ -683,7 +683,8 @@ pub(crate) fn update_company_hq(s: &ObjectServices, tile: TileIndex, score: u32)
         val += 1;
     }
 
-    while get_company_hq_size(Ctx::new(s), tile) < val {
+    let map = Ctx::new(s).map();
+    while get_company_hq_size(&map, tile) < val {
         increase_company_hq_size(Ctx::new(s), tile);
     }
 }
@@ -1280,18 +1281,14 @@ fn cmd_build_object_area(
 }
 
 /// `GetFoundation_Object`.
-#[expect(
-    unsafe_code,
-    reason = "field-sized loads and stores of a live spec (the module contract)"
-)]
 pub(crate) fn get_foundation_object(
-    s: &ObjectServices,
+    world: &World<'_>,
     tile: TileIndex,
     tileh: Slope,
 ) -> Foundation {
-    let spec = spec_get_by_tile(&World::new(table(s.shared)), tile);
-    if crate::newgrf_object::is_enabled(spec)
-        && read_field!(spec, flags).test(ObjectFlag::HasNoFoundation)
+    let spec = ObjectSpecRef::get(get_object_type(world, tile));
+    if crate::newgrf_object::is_enabled(spec.as_ptr())
+        && spec.flags().test(ObjectFlag::HasNoFoundation)
     {
         Foundation::FOUNDATION_NONE
     } else {
@@ -1470,7 +1467,7 @@ pub(crate) fn add_accepted_cargo_object(
     // between 4 tiles it occupies!
 
     // HQ level (depends on company performance) in the range 1..5.
-    let level = u32::from(get_company_hq_size(Ctx::new(s), tile)) + 1;
+    let level = u32::from(get_company_hq_size(&Ctx::new(s).map(), tile)) + 1;
 
     // Top town building generates 10, so to make HQ interesting, the top
     // type makes 20.
@@ -1573,7 +1570,7 @@ pub(crate) fn tile_loop_object(s: &ObjectServices, tile: TileIndex) {
     // between 4 tiles it occupies!
 
     // HQ level (depends on company performance) in the range 1..5.
-    let level = u32::from(get_company_hq_size(c, tile)) + 1;
+    let level = u32::from(get_company_hq_size(&c.map(), tile)) + 1;
     native_check!(level < 6);
 
     let mut stations = crate::station::StationFinder::new(TileArea::new(tile, 2, 2));
@@ -2967,25 +2964,6 @@ pub unsafe extern "C" fn openttd_rust_object_callback(
     let regs100 = unsafe { RegisterSpan::from_raw(registers, count) };
     // SAFETY: The caller's contract.
     get_object_callback(unsafe { &*args }, regs100)
-}
-
-/// Draw an object that does not exist, one tile of it: what the window for building objects writes
-/// out twice. `x` and `y` are the position of the image, and `view` the object's view.
-#[expect(unsafe_code, reason = "reads an entry of the native table")]
-pub fn draw_object_in_gui(x: i32, y: i32, spec: ObjectSpecRef, view: u8) {
-    let services = crate::viewport::services();
-    if spec.has_grf_file() {
-        (services.draw_new_object_tile_in_gui)(x, y, spec.as_ptr(), view);
-        return;
-    }
-    // SAFETY: The table is constant and has an entry for each original object that a class holds.
-    let dts = unsafe { &*services.objects.add(usize::from(spec.local_id())) };
-    let dts = DrawTileSprites {
-        ground: dts.ground,
-        // SAFETY: As above.
-        seq: unsafe { dts.get_sequence() },
-    };
-    draw_orig_tile_seq_in_gui(x, y, &dts, PAL_NONE);
 }
 
 /// The items of the objects that the current company owns: `ObjectPickerCallbacks::FillUsedItems`

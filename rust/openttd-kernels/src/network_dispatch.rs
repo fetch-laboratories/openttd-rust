@@ -71,7 +71,7 @@ fn handle_packet(
             _ => receive_invalid_packet(game, packet_type),
         },
         PacketGameType::PACKET_CLIENT_ERROR => match read_field!(game, role) {
-            role::SERVER => crate::network_connection::receive_error(s.connection, s, game, p),
+            role::SERVER => crate::network_connection::receive_error(s, game, p),
             _ => receive_invalid_packet(game, packet_type),
         },
         PacketGameType::PACKET_CLIENT_GAME_INFO => match read_field!(game, role) {
@@ -79,19 +79,19 @@ fn handle_packet(
             _ => receive_invalid_packet(game, packet_type),
         },
         PacketGameType::PACKET_CLIENT_GETMAP => match read_field!(game, role) {
-            role::SERVER => crate::network_connection::receive_getmap(s.connection, s, game),
+            role::SERVER => crate::network_connection::receive_getmap(s, game),
             _ => receive_invalid_packet(game, packet_type),
         },
         PacketGameType::PACKET_CLIENT_IDENTIFY => match read_field!(game, role) {
-            role::SERVER => crate::network_connection::receive_identify(s.connection, s, game, p),
+            role::SERVER => crate::network_connection::receive_identify(s, game, p),
             _ => receive_invalid_packet(game, packet_type),
         },
         PacketGameType::PACKET_CLIENT_JOIN => match read_field!(game, role) {
-            role::SERVER => crate::network_connection::receive_join(s.connection, s, game, p),
+            role::SERVER => crate::network_connection::receive_join(s, game, p),
             _ => receive_invalid_packet(game, packet_type),
         },
         PacketGameType::PACKET_CLIENT_MAP_OK => match read_field!(game, role) {
-            role::SERVER => crate::network_connection::receive_map_ok(s.connection, s, game),
+            role::SERVER => crate::network_connection::receive_map_ok(s, game),
             _ => receive_invalid_packet(game, packet_type),
         },
         PacketGameType::PACKET_CLIENT_MOVE => match read_field!(game, role) {
@@ -102,13 +102,11 @@ fn handle_packet(
             _ => receive_invalid_packet(game, packet_type),
         },
         PacketGameType::PACKET_CLIENT_NEWGRFS_CHECKED => match read_field!(game, role) {
-            role::SERVER => {
-                crate::network_connection::receive_newgrfs_checked(s.connection, s, game)
-            }
+            role::SERVER => crate::network_connection::receive_newgrfs_checked(s, game),
             _ => receive_invalid_packet(game, packet_type),
         },
         PacketGameType::PACKET_CLIENT_QUIT => match read_field!(game, role) {
-            role::SERVER => crate::network_connection::receive_quit(s.connection, s, game),
+            role::SERVER => crate::network_connection::receive_quit(s, game),
             _ => receive_invalid_packet(game, packet_type),
         },
         PacketGameType::PACKET_CLIENT_RCON => match read_field!(game, role) {

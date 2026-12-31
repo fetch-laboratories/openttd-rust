@@ -385,13 +385,13 @@ impl Endpoint {
         // SAFETY: Each owner came from its constructor and is destroyed once.
         unsafe {
             if !self.stream.is_null() {
-                openttd_rust_auth_stream_destroy(self.stream);
+                destroy_stream(self.stream);
             }
             if !self.server.is_null() {
-                openttd_rust_auth_handler_destroy(self.server);
+                drop(Box::from_raw(self.server));
             }
             if !self.client.is_null() {
-                destroy_handler(self.client);
+                drop(Box::from_raw(self.client));
             }
         }
         (self.stream, self.server, self.client) = (null_mut(), null_mut(), null_mut());
@@ -533,13 +533,13 @@ impl Endpoint {
                     let mut ok = true;
                     match command {
                         "request" => {
-                            openttd_rust_auth_handler_send_request((*this).server, &raw mut packet);
+                            send_request((*this).server, &raw mut packet);
                         }
                         "response" => {
                             let password = (*this).password.clone();
                             ok = send_response((*this).client, &raw mut packet, &password);
                         }
-                        _ => openttd_rust_auth_handler_send_enable((*this).server, &raw mut packet),
+                        _ => send_enable((*this).server, &raw mut packet),
                     }
                     format!("{} {}", u8::from(ok), send(&mut packet))
                 }
@@ -553,19 +553,15 @@ impl Endpoint {
                             }
                             result.to_underlying()
                         }
-                        "recv-response" => openttd_rust_auth_handler_receive_response(
-                            (*this).server,
-                            &raw mut packet,
-                        ),
+                        "recv-response" => {
+                            receive_response((*this).server, &raw mut packet).to_underlying()
+                        }
                         _ => u8::from(receive_enable((*this).client, &raw mut packet)),
                     };
                     format!("{result} {}", packet.remaining())
                 }
                 "state" => {
                     let handler = (*this).handler();
-                    let mut size = 0;
-                    let name = openttd_rust_auth_handler_name(handler, &raw mut size);
-                    let name = std::slice::from_raw_parts(name, size);
                     let sizes: String =
                         (*this)
                             .random_sizes
@@ -576,7 +572,7 @@ impl Endpoint {
                             });
                     format!(
                         "{} {} {} {} {} {} {sizes}",
-                        std::str::from_utf8(name).unwrap(),
+                        (*handler).name(),
                         (*handler).method().to_underlying(),
                         (*this).logs,
                         (*this).asks,
@@ -584,7 +580,7 @@ impl Endpoint {
                         hex(&(*this).last_log),
                     )
                 }
-                "usable" => openttd_rust_auth_handler_can_be_used((*this).server).to_string(),
+                "usable" => u8::from(can_be_used((*this).server)).to_string(),
                 "peer" => String::from_utf8((*(*this).server).peer_public_key()).unwrap(),
                 "reentrant" => {
                     let response = &(*this).reentrant_response;
@@ -598,7 +594,7 @@ impl Endpoint {
                     // The new stream is created before the old one is released.
                     let stream = Self::new_stream((*this).handler(), a);
                     if !(*this).stream.is_null() {
-                        openttd_rust_auth_stream_destroy((*this).stream);
+                        destroy_stream((*this).stream);
                     }
                     (*this).stream = stream;
                     X25519_MAC_SIZE.to_string()

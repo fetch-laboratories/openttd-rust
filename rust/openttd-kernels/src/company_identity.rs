@@ -8,12 +8,12 @@
 //! that name.
 use crate::command::PostedCommand;
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
-use crate::company::CompanyRef;
+use crate::company::{CompanyRef, company_admin_update};
 use crate::company_func::current_company;
 use crate::company_manager_face::{is_valid_company_manager_face, set_company_manager_face_style};
 use crate::company_type::{
     CompanyID, CompanyManagerFace, MAX_COMPANIES, MAX_LENGTH_COMPANY_NAME_CHARS,
-    MAX_LENGTH_PRESIDENT_NAME_CHARS, OpenTTDCompany,
+    MAX_LENGTH_PRESIDENT_NAME_CHARS,
 };
 use crate::endian_buffer::command_args;
 use crate::engine_type::EngineID;
@@ -49,8 +49,6 @@ crate::abi::service_table! {
     fn abi_service_table;
     /// The tables and the native `Company` members the identity bodies use.
     "OpenTTDCompanyIdentityServices" ["company_identity"] => pub struct Services {
-        /// `CompanyAdminUpdate(c)`.
-        pub admin_update: extern "C" fn(*mut OpenTTDCompany),
         /// `BuildOwnerLegend()`.
         pub build_owner_legend: extern "C" fn(),
         /// The engine capabilities table, for engines, cargo classes and the vehicle table.
@@ -514,7 +512,7 @@ pub(crate) fn cmd_set_company_colour(
                 update_company_liveries(s, c);
                 set_company_colour(current_company(), colour);
                 c.set_colour(colour);
-                (s.admin_update)(c.company());
+                company_admin_update(c);
             }
         } else {
             if scheme != LiveryScheme::LS_DEFAULT {
@@ -645,7 +643,7 @@ pub(crate) fn cmd_rename_company(
         // An empty text clears the name (`c->name.clear()`), resetting it to the default.
         c.set_name(span(text));
         mark_whole_screen_dirty();
-        (s.admin_update)(c.company());
+        company_admin_update(c);
 
         let new_name = get_string(STR_COMPANY_NAME, [Integer(u64::from(c.index().base()))]);
         crate::ai::broadcast_new_text_event(
@@ -737,7 +735,7 @@ pub(crate) fn cmd_rename_president(
 
         crate::window_func::invalidate_window_classes_data(WindowClass::WC_COMPANY, 1, false);
         mark_whole_screen_dirty();
-        (s.admin_update)(c.company());
+        company_admin_update(c);
 
         let new_name = get_string(STR_PRESIDENT_NAME, [Integer(u64::from(c.index().base()))]);
         crate::ai::broadcast_new_text_event(
