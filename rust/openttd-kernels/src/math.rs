@@ -42,15 +42,15 @@ pub(crate) fn delta<T: Copy + PartialOrd + std::ops::Sub<Output = T>>(a: T, b: T
 }
 
 /// `RoundDivSU`: computes round(a / b) for signed a and unsigned b; the quotient, rounded to
-/// nearest.
+/// nearest. The sum wraps, as in the original's build, where a player can type a number so large.
 #[must_use]
 pub const fn round_div_su(a: i32, b: u32) -> i32 {
     if a > 0 {
         /* 0.5 is rounded to 1 */
-        (a + b.cast_signed() / 2) / b.cast_signed()
+        a.wrapping_add(b.cast_signed() / 2) / b.cast_signed()
     } else {
         /* -0.5 is rounded to 0 */
-        (a - (b.cast_signed() - 1) / 2) / b.cast_signed()
+        a.wrapping_sub((b.cast_signed() - 1) / 2) / b.cast_signed()
     }
 }
 
@@ -152,7 +152,8 @@ pub fn clamp<T: Ord + Copy>(a: T, min: T, max: T) -> T {
 
 /// `ClampU`: clamp an unsigned integer between an interval. Returns `min` when the value
 /// is at or below it, `max` when at or above it, otherwise the value.
-pub(crate) fn clamp_u(a: u32, min: u32, max: u32) -> u32 {
+#[must_use]
+pub fn clamp_u(a: u32, min: u32, max: u32) -> u32 {
     native_check!(min <= max);
     if a <= min {
         return min;
@@ -169,7 +170,8 @@ pub(crate) fn clamp_u(a: u32, min: u32, max: u32) -> u32 {
     clippy::cast_sign_loss,
     reason = "ClampTo's static_cast<To> of the clamped value"
 )]
-pub(crate) fn clamp_to_u8(a: i64) -> u8 {
+#[must_use]
+pub fn clamp_to_u8(a: i64) -> u8 {
     a.clamp(0, i64::from(u8::MAX)) as u8
 }
 

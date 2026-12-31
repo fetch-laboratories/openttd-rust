@@ -1,6 +1,8 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 //! Industry trigger and availability vocabulary from `newgrf_industries.h`.
 
+use crate::industry_type::IndustryType;
+
 /// Native `newgrf_industries.h::IndustryTrigger`, retaining the full underlying integer domain.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -28,4 +30,24 @@ impl IndustryAvailabilityCallType {
     pub const IACT_USERCREATION: Self = Self(2);
     /// from the Fund/build using prospecting
     pub const IACT_PROSPECTCREATION: Self = Self(3);
+}
+
+/// `GetIndustryProbabilityCallback`: check with callback `CBID_INDUSTRY_PROBABILITY` whether the
+/// industry `type` can be built, for the reason `creation_type`.
+///
+/// `default_prob` is the probability
+/// without that callback. For a caller without a table of services.
+#[must_use]
+pub fn get_industry_probability_callback(
+    r#type: IndustryType,
+    creation_type: IndustryAvailabilityCallType,
+    default_prob: u32,
+) -> u32 {
+    let services = crate::industry::industry_services().resolver();
+    crate::industry::resolver::get_industry_probability_callback(
+        r#type,
+        creation_type,
+        default_prob,
+        services,
+    )
 }

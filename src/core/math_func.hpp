@@ -271,17 +271,6 @@ constexpr bool IsInsideMM(enum_type x, enum_type min, enum_type max) noexcept
 }
 
 /**
- * Converts a "fract" value 0..255 to "percent" value 0..100
- * @param i value to convert, range 0..255
- * @return value in range 0..100
- */
-constexpr uint ToPercent8(uint i)
-{
-	assert(i < 256);
-	return i * 101 >> 8;
-}
-
-/**
  * Computes ceil(a / b) for non-negative a and b.
  * @param a Numerator
  * @param b Denominator

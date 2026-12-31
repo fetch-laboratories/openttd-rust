@@ -27,40 +27,4 @@ Prices &GetRustPrices();
 
 Money GetPrice(Price index, uint cost_factor, const struct GRFFile *grf_file, int shift = 0);
 
-
-/**
- * Scale a number by the inverse of the cargo scale setting, e.g. a scale of 25% multiplies the number by 4.
- * @param num The number to scale.
- * @param town Are we scaling town production, or industry production?
- * @return The number scaled by the inverse of the cargo scale setting, minimum of 1.
- */
-uint ScaleByInverseCargoScale(uint num, bool town);
-
-/**
- * Scale a number by the cargo scale setting.
- * @param num The number to scale.
- * @param town Are we scaling town production, or industry production?
- * @return The number scaled by the current cargo scale setting. May be 0.
- */
-inline uint ScaleByCargoScale(uint num, bool town)
-{
-	/* Don't bother scaling in the menu, especially since settings don't exist when starting OpenTTD and trying to read them crashes the game. */
-	if (_game_mode == GM_MENU) return num;
-
-	if (num == 0) return num;
-
-	uint16_t percentage = (town ? _settings_game.economy.town_cargo_scale : _settings_game.economy.industry_cargo_scale);
-
-	/* We might not need to do anything. */
-	if (percentage == 100) return num;
-
-	uint scaled = (num * percentage) / 100;
-
-	/* We might round down to 0, so we compensate with a random chance approximately equal to the economy scale,
-	 *  e.g. at 25% scale there's a 1/4 chance to round up to 1. */
-	if (scaled == 0 && Chance16(1, ScaleByInverseCargoScale(1, town))) return 1;
-
-	return scaled;
-}
-
 #endif /* ECONOMY_FUNC_H */

@@ -20,7 +20,7 @@ use std::marker::PhantomData;
 /// Contract: the descriptor's tag is 0, 1 or 2, and with tag 2 its bytes are live, readable and
 /// unchanged for `'t`.
 #[repr(transparent)]
-pub(crate) struct StringParameter<'t> {
+pub struct StringParameter<'t> {
     descriptor: Descriptor,
     text: PhantomData<&'t [u8]>,
 }
@@ -40,6 +40,14 @@ impl<'t> StringParameter<'t> {
                 crate::services::ffi_slice(self.descriptor.bytes, self.descriptor.length)
             }),
         }
+    }
+}
+
+impl std::fmt::Debug for StringParameter<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("StringParameter")
+            .field(&self.data())
+            .finish()
     }
 }
 

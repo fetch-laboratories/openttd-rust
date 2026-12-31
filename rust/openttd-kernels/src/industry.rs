@@ -433,7 +433,8 @@ pub(crate) unsafe fn accept_delivery(
 impl ProducedHistory {
     /// `Industry::ProducedHistory::PctTransported`: percentage of cargo transported, as a
     /// fraction of 255.
-    pub(crate) fn pct_transported(self) -> u8 {
+    #[must_use]
+    pub fn pct_transported(self) -> u8 {
         if self.production == 0 {
             return 0;
         }
@@ -703,26 +704,18 @@ pub(crate) unsafe fn transport_industry_goods(i: *mut Industry, s: &Services) ->
 }
 /// `Industry::RecomputeProductionMultipliers`: recompute `production_rate` for the current
 /// `prod_level`. This function is only valid when not using smooth economy.
-fn recompute_production_multipliers(i: *mut Industry, svc: &Services) {
+pub(crate) fn recompute_production_multipliers(i: *mut Industry, svc: &Services) {
     let indspec = spec_of(i);
+    // SAFETY: An element of the static array; one field-sized load.
+    let callback_mask = unsafe { (*indspec).callback_mask };
     native_assert!(svc.assertions() => uses_original_economy(
-        crate::newgrf_callbacks::IndustryCallbackMasks::from_base(unsafe {
-            (*indspec).callback_mask
-        }),
+        crate::newgrf_callbacks::IndustryCallbackMasks::from_base(callback_mask),
         settings_game().economy.r#type.get(),
     ));
-    recompute_production_rates(i);
-}
-/// The body of `Industry::RecomputeProductionMultipliers` after its assertion, which
-/// the native method evaluates before calling the export below.
-#[allow(
-    clippy::cast_possible_truncation,
-    reason = "Industry::RecomputeProductionMultipliers keeps the original's implicit C++ integer conversions"
-)]
-fn recompute_production_rates(i: *mut Industry) {
+
     // Rates are rounded up, so e.g. oilrig always produces some passengers
     for n in 0..produced_count(i) {
-        let indspec = spec_of(i);
+        // SAFETY: As above.
         let rate = u32::from(unsafe { (*indspec).production_rate[n] });
         // SAFETY: A live industry under the game-state mutex; one field-sized load.
         let value = rate * unsafe { u32::from((*i).prod_level) };
@@ -732,12 +725,6 @@ fn recompute_production_rates(i: *mut Industry) {
                 crate::math::clamp_to_u8(i64::from(value.div_ceil(u32::from(PRODLEVEL_DEFAULT))));
         }
     }
-}
-/// # Safety
-/// Live industry; the original `UsesOriginalEconomy` precondition applies.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_industry_recompute(i: *mut Industry) {
-    recompute_production_rates(i);
 }
 /// `UpdateIndustryStatistics`.
 fn update_industry_statistics(i: *mut Industry) {
@@ -1398,7 +1385,8 @@ fn setup_target_count(s: &Services) {
     clippy::cast_possible_truncation,
     reason = "GetIndustryTypeCount's static_cast<uint16_t> of the registry size"
 )]
-pub(crate) fn get_industry_type_count(it: IndustryType) -> u16 {
+#[must_use]
+pub fn get_industry_type_count(it: IndustryType) -> u16 {
     native_assert!(it.base() < IndustryType::NUM_INDUSTRYTYPES.base());
     industries_of_type_count(it) as u16
 }

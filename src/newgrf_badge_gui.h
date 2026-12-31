@@ -24,9 +24,6 @@
 /* The records of newgrf_badge_gui.rs in the core, and the functions of newgrf_badge_gui.rs in openttd-gui.
  * No entry keeps a pointer. */
 extern "C" {
-/** \a introduction_date is null for none. */
-void OPENTTD_RUST_CALL openttd_rust_draw_badge_column(const Rect *r, int32_t column_group, const OpenTTDGUIBadgeClasses &gui_classes, OpenTTDBadgeSpan badges, uint8_t feature, const TimerGameCalendar::Date *introduction_date, uint32_t remap);
-int32_t OPENTTD_RUST_CALL openttd_rust_draw_badge_name_list(const Rect *r, OpenTTDBadgeSpan badges);
 void OPENTTD_RUST_CALL openttd_rust_gui_badge_classes_destroy(OpenTTDGUIBadgeClasses &gui_classes);
 void OPENTTD_RUST_CALL openttd_rust_gui_badge_classes_make(OpenTTDGUIBadgeClasses &gui_classes, uint8_t feature);
 }
@@ -41,7 +38,6 @@ public:
 	~GUIBadgeClasses() { openttd_rust_gui_badge_classes_destroy(*this); }
 
 	inline std::span<const OpenTTDGUIBadgeClass> GetClasses() const { return this->gui_classes; }
-	inline std::span<const uint> GetColumnWidths() const { return this->column_widths; }
 
 	/**
 	 * Get total width of all columns.
@@ -49,14 +45,5 @@ public:
 	 */
 	inline uint GetTotalColumnsWidth() const { return std::accumulate(std::begin(this->column_widths), std::end(this->column_widths), 0U); }
 };
-
-/** Draw names for a list of badge labels, and return the vertical position after drawing is complete. */
-inline int DrawBadgeNameList(Rect r, std::span<const BadgeID> badges, GrfSpecFeature) { return openttd_rust_draw_badge_name_list(&r, RustBadgeSpan(badges)); }
-
-/** Draw a badge column group. */
-inline void DrawBadgeColumn(Rect r, int column_group, const GUIBadgeClasses &gui_classes, std::span<const BadgeID> badges, GrfSpecFeature feature, std::optional<TimerGameCalendar::Date> introduction_date, PaletteID remap)
-{
-	openttd_rust_draw_badge_column(&r, column_group, gui_classes, RustBadgeSpan(badges), feature, introduction_date.has_value() ? &*introduction_date : nullptr, remap);
-}
 
 #endif /* NEWGRF_BADGE_GUI_H */

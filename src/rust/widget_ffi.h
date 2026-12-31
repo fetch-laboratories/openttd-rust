@@ -78,6 +78,7 @@ void OPENTTD_RUST_CALL openttd_rust_scrollbar_set_step_size(OpenTTDNWidget *sb, 
 EventState OPENTTD_RUST_CALL openttd_rust_scrollbar_update_list_position_on_key_press(const OpenTTDNWidget *sb, int32_t *list_position, uint16_t keycode);
 
 /* Frames, the dimensions of widgets, and windows. */
+void OPENTTD_RUST_CALL openttd_rust_draw_arrow_buttons(int32_t x, int32_t y, Colours button_colour, uint8_t state, bool clickable_left, bool clickable_right);
 void OPENTTD_RUST_CALL openttd_rust_draw_bool_button(int32_t x, int32_t y, Colours button_colour, Colours background, bool state, bool clickable);
 void OPENTTD_RUST_CALL openttd_rust_draw_caption(const Rect *r, Colours colour, uint8_t owner, OpenTTDByteSpan str, const TextStyle *style);
 void OPENTTD_RUST_CALL openttd_rust_draw_frame_rect(int32_t left, int32_t top, int32_t right, int32_t bottom, Colours colour, uint8_t flags);

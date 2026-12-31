@@ -20,6 +20,7 @@ use crate::geometry_type::Dimension;
 use crate::gfx_type::TextColour;
 use crate::goal_type::GoalQuestionType;
 use crate::group_type::GroupID;
+use crate::industry_type::IndustryID;
 use crate::signs_base::SignRef;
 use crate::signs_type::SignID;
 use crate::station_type::StationID;
@@ -104,6 +105,8 @@ pub struct RustWindows {
     pub show_first_error: fn(),
     /// `ShowGoalQuestion`.
     pub show_goal_question: fn(u16, GoalQuestionType, u32, EncodedString),
+    /// `ShowIndustryViewWindow`.
+    pub show_industry_view_window: fn(IndustryID),
     /// `ShowJoinStatusWindow`.
     pub show_join_status_window: fn(),
     /// `ShowNetworkAskRelay`.
@@ -302,6 +305,11 @@ pub(crate) fn show_goal_question(
     (rust_windows().show_goal_question)(id, r#type, button_mask, question);
 }
 
+/// `ShowIndustryViewWindow` (`industry.h`): open the window of an industry.
+pub(crate) fn show_industry_view_window(industry: IndustryID) {
+    (rust_windows().show_industry_view_window)(industry);
+}
+
 /// `ShowJoinStatusWindow` (`network_gui.h`): show the progress of joining a server.
 pub(crate) fn show_join_status_window() {
     (rust_windows().show_join_status_window)();
@@ -405,6 +413,7 @@ pub(crate) const NO_WINDOWS: RustWindows = RustWindows {
     show_error_message: |_, _| {},
     show_first_error: || {},
     show_goal_question: |_, _, _, _| {},
+    show_industry_view_window: |_| {},
     show_join_status_window: || {},
     show_network_ask_relay: |_, _, _| {},
     show_network_need_password: || {},

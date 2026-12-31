@@ -29,6 +29,7 @@ mod graph_gui;
 mod group_gui;
 mod help_gui;
 mod house_picker_gui;
+mod industry_gui;
 mod intro_gui;
 mod league_gui;
 mod main_gui;
@@ -130,6 +131,13 @@ static RUST_WINDOW_DESCS: &[(&str, u32, &RustWindowDesc)] = &[
     ("group_gui.cpp", 2, &group_gui::VEHICLE_GROUP_DESC[2]),
     ("group_gui.cpp", 3, &group_gui::VEHICLE_GROUP_DESC[3]),
     ("help_gui.cpp", 0, &help_gui::HELPWIN_DESC),
+    ("industry_gui.cpp", 0, &industry_gui::BUILD_INDUSTRY_DESC),
+    ("industry_gui.cpp", 1, &industry_gui::INDUSTRY_VIEW_DESC),
+    (
+        "industry_gui.cpp",
+        2,
+        &industry_gui::INDUSTRY_DIRECTORY_DESC,
+    ),
     ("intro_gui.cpp", 0, &intro_gui::SELECT_GAME_DESC),
     ("league_gui.cpp", 0, &league_gui::PERFORMANCE_LEAGUE_DESC),
     ("league_gui.cpp", 1, &league_gui::SCRIPT_LEAGUE_DESC),
@@ -256,6 +264,7 @@ static WINDOWS: RustWindows = RustWindows {
     show_error_message: error_gui::show_error_message,
     show_first_error: error_gui::show_first_error,
     show_goal_question: goal_gui::show_goal_question,
+    show_industry_view_window: industry_gui::show_industry_view_window,
     show_join_status_window: network_gui::show_join_status_window,
     show_network_ask_relay: network_gui::show_network_ask_relay,
     show_network_need_password: network_gui::show_network_need_password,

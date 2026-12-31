@@ -3078,8 +3078,9 @@ giant_screenshot = SHIFT+X
             "PLYR": {0: {"money": 10**9}},
         },
     ),
-    # The window that builds industries in the scenario editor, which does not keep a tool after a
-    # building by this setting, whether it was built or not.
+    # The window that builds industries in the scenario editor. By this setting it does not keep a
+    # tool after a building, whether it was built or not, until the console gives the setting its
+    # default.
     "gui-industry-editor": Script(
         "32bpp-optimized",
         (
@@ -3089,6 +3090,11 @@ giant_screenshot = SHIFT+X
             click("main view: where a game would not allow it", *tile_at(0, 0)),
             double_click("industries: build a factory", 80, 97),
             click("main view: fail to build it in the sea", *tile_at(0, 4)),
+            by_console("keep the tools", "setting persistent_buildingtools 1"),
+            double_click("industries: build another oil rig", 80, 167),
+            click("main view: build it", *tile_at(-4, 0)),
+            click("main view: build another with the same tool", *tile_at(-6, 2)),
+            key("end the tool", "escape"),
             at_tile(click("industries: remove all of them", 85, 56), 92, 70),
             click("question: refuse", 272, 260),
             click("industries: remove all of them after all", 85, 56),
@@ -3176,7 +3182,12 @@ giant_screenshot = SHIFT+X
         files=CLEAR_CONSOLE,
         changes={
             "PATS": {
-                0: {**PAUSED_WORK, "economy.type": 0, "economy.timekeeping_units": 1}
+                0: {
+                    **PAUSED_WORK,
+                    "economy.type": 0,
+                    "economy.timekeeping_units": 1,
+                    "economy.industry_cargo_scale": 50,
+                }
             },
             "CHTS": {0: {"setup_prod.value": 1}},
             "INDY": {1: {"prod_level": 0}},

@@ -34,6 +34,7 @@ openttd_rust_house_classes_reset | tools/simulation/house-resolver-console.inc |
 openttd_rust_house_rebuild_caches | tools/simulation/house-resolver-console.inc | #1518
 openttd_rust_house_resolver_exchange | tools/simulation/house-resolver-console.inc | #1518
 openttd_rust_industry_definition_id | tools/simulation/override-manager-fixture.hpp | #1448
+openttd_rust_industry_delete | tools/simulation/industry-pool-fixture.hpp | #1518
 openttd_rust_industry_file_badge_abi | tools/simulation/industry-definitions-console.hpp | #1448
 openttd_rust_industry_tile_random | tools/simulation/industries-console.cpp | #1518
 openttd_rust_industry_tile_triggers | tools/simulation/industries-console.cpp | #1518

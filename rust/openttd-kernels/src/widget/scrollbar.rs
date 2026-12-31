@@ -83,7 +83,7 @@ pub fn get_vertical_dimension() -> Dimension {
 }
 
 /// `NWidgetScrollbar::GetHorizontalDimension`: the size of a button of a horizontal scrollbar.
-pub(super) fn get_horizontal_dimension() -> Dimension {
+pub(crate) fn get_horizontal_dimension() -> Dimension {
     button_dimension(false)
 }
 

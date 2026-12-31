@@ -40,8 +40,6 @@
 #include "window_openers_table.h"
 #include "../safeguards.h"
 
-void ShowIndustryViewWindow(IndustryID industry); // It has no header.
-
 /* The resets of windows by a new game, which have no header. */
 void InitializeMusic();
 
@@ -77,7 +75,6 @@ static const OpenTTDWindowOpeners _rust_window_openers{
 	.news_item_headline = [](const NewsItem *ni) noexcept { return RustByteSpan(RustEncodedBytes(ni->headline)); },
 	.query_callback = [](void *proc, OpenTTDWindow *parent, bool confirmed) noexcept { reinterpret_cast<QueryCallbackProc *>(proc)(static_cast<Window *>(parent), confirmed); },
 	.show_ai_config_window = []() noexcept { ShowAIConfigWindow(); },
-	.show_build_industry_window = []() noexcept { ShowBuildIndustryWindow(); },
 	.show_cheat_window = []() noexcept { ShowCheatWindow(); },
 	.show_client_list = []() noexcept { ShowClientList(); },
 	.show_company = [](uint8_t company) noexcept { ShowCompany(CompanyID{company}); },
@@ -90,9 +87,7 @@ static const OpenTTDWindowOpeners _rust_window_openers{
 	.show_generate_landscape = []() noexcept { ShowGenerateLandscape(); },
 	.show_gs_config_window = []() noexcept { ShowGSConfigWindow(); },
 	.show_highscore_table = []() noexcept { ShowHighscoreTable(); },
-	.show_industry_cargoes_window = []() noexcept { ShowIndustryCargoesWindow(); },
-	.show_industry_directory = []() noexcept { ShowIndustryDirectory(); },
-	.show_industry_view_window = [](uint16_t industry) noexcept { ShowIndustryViewWindow(IndustryID{industry}); },
+	.show_industry_cargoes_window = [](uint8_t id) noexcept { ShowIndustryCargoesWindow(id); },
 	.show_last_news_message = []() noexcept { ShowLastNewsMessage(); },
 	.show_link_graph_legend = []() noexcept { ShowLinkGraphLegend(); },
 	.show_message_history = []() noexcept { ShowMessageHistory(); },

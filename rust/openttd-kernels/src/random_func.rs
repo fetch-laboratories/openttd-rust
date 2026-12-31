@@ -113,7 +113,8 @@ pub(crate) fn random_range(limit: u32) -> u32 {
 
 /// `InteractiveRandom`: one draw from `_interactive_random`.
 #[expect(unsafe_code, reason = "one draw from the process-wide stream")]
-pub(crate) fn interactive_random() -> u32 {
+#[must_use]
+pub fn interactive_random() -> u32 {
     // SAFETY: The module's contract.
     unsafe { (*interactive_random_stream()).next() }
 }

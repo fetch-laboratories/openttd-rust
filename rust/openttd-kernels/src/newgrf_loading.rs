@@ -337,8 +337,6 @@ crate::abi::service_table! {
         pub(crate) linkstats_legend: extern "C" fn(),
         /// The object table.
         pub(crate) objects: *const crate::objects::ObjectServices,
-        /// `SortIndustryTypes` (`industry_gui.cpp`).
-        pub(crate) sort_industries: extern "C" fn(),
         /// `UpdateNewGRFScanStatus(num, name)` (`newgrf_gui.cpp`).
         pub(crate) update_newgrf_scan_status: extern "C" fn(u32, *const u8, usize),
     }
@@ -2845,7 +2843,7 @@ fn after_load_grfs(s: &Services) {
     crate::cargo_registry::initialize_sorted_cargo_specs(s.shared());
 
     // Sort the list of industry types.
-    (s.sort_industries)();
+    crate::industry_gui::sort_industry_types();
 
     // Create dynamic list of industry legends for smallmap_gui.cpp
     (s.industry_legend)();

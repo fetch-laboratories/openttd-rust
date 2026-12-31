@@ -231,14 +231,15 @@ def new_file() -> bytes:
     unknown = dict.fromkeys((SUFFIX, FUND_TEXT, WINDOW_TEXT), IS_RESULT | UNKNOWN)
     lists = cargoes((GOODS,), (WOOD,))
     define(Groups(file), 3, "Reported works", unknown, lists)
-    # What it accepts is shown with the amount in stock and without it.
+    # What it accepts is shown with the amount in stock and without it, and without a text.
     groups = Groups(file)
     slots = {
         0: groups.registers(TEXT_AND_AMOUNT, COUNTED, 6, 8),
         1: IS_RESULT | WITHOUT_AMOUNT | SECOND,
+        2: IS_RESULT | NO_TEXT,
     }
     answers = {SUFFIX: groups.by_slot(slots, 0, 0xFF), PRODUCTION: FAILED}
-    lists = cargoes((GOODS,), (COAL, WOOD))
+    lists = cargoes((GOODS,), (COAL, WOOD, ORE))
     define(groups, 4, "Works with a stock", answers, lists)
     return grf(file.actions, 2)
 

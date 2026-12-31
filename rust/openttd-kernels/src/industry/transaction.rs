@@ -89,6 +89,21 @@ fn ignore_industry_restrictions() -> bool {
     unsafe { IGNORE_INDUSTRY_RESTRICTIONS.get().read() }
 }
 
+/// Run `body` while `_ignore_industry_restrictions` is true.
+#[expect(
+    unsafe_code,
+    reason = "field-sized accesses of the process-wide static"
+)]
+pub(crate) fn while_ignoring_restrictions<T>(body: impl FnOnce() -> T) -> T {
+    let old_ignore_industry_restrictions = ignore_industry_restrictions();
+    // SAFETY: The static's contract; a field-sized store each.
+    let store = |value| unsafe { IGNORE_INDUSTRY_RESTRICTIONS.get().write(value) };
+    store(true);
+    let result = body();
+    store(old_ignore_industry_restrictions);
+    result
+}
+
 /// The industry to be built, as `CreateNewIndustryHelper` and `CheckIfIndustryTileSlopes`
 /// pass it to the `NewGRF` checks: its north tile, type, layout index, the random bits it is
 /// going to have after construction, founder and the circumstances of its creation.
@@ -928,18 +943,18 @@ unsafe fn engine<'a>(context: *const TransactionContext, out: *mut IndustryCost)
     }
 }
 /// `CmdBuildIndustry`'s arguments.
-#[derive(Clone, Copy)]
-pub(crate) struct CmdBuildIndustry {
+#[derive(Clone, Copy, Debug)]
+pub struct CmdBuildIndustry {
     /// The tile to build the industry at.
-    pub(crate) tile: TileIndex,
+    pub tile: TileIndex,
     /// The industry type to build.
-    pub(crate) it: IndustryType,
+    pub it: IndustryType,
     /// The first layout to try.
-    pub(crate) first_layout: u32,
+    pub first_layout: u32,
     /// False = prospect, True = fund (only valid if current company is DEITY).
-    pub(crate) fund: bool,
+    pub fund: bool,
     /// Seed to use for desyncfree randomisations.
-    pub(crate) seed: u32,
+    pub seed: u32,
 }
 command_args!(CMD_BUILD_INDUSTRY: CmdBuildIndustry { tile, it, first_layout, fund, seed });
 

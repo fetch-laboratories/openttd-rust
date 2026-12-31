@@ -196,6 +196,7 @@ mod http_winhttp;
 #[cfg(feature = "icu-i18n")]
 mod icu;
 mod industry;
+mod industry_gui;
 mod industry_map;
 pub mod industry_type;
 mod industrytype;

@@ -24,10 +24,8 @@ struct RustPoolCore;
 struct IndustrySpec;
 struct IndustryTileSpec;
 RustPoolCore *openttd_rust_industry_pool(void);
-/* `delete industry`, for the scenario editor's remove-all button. */
+/* `delete industry`, for the pool fixture of the consoles. */
 void openttd_rust_industry_delete(Industry *industry);
-/* Borrowed until the industry's name is cleared or filled again. */
-OpenTTDByteSpan openttd_rust_industry_cached_name(Industry *industry);
 void openttd_rust_industry_clear_cached_names(void);
 /* The number of industries of a type below NUM_INDUSTRYTYPES. */
 uint16_t openttd_rust_industry_type_count(uint8_t type);
@@ -40,11 +38,6 @@ uint16_t openttd_rust_industry_type_count(uint8_t type);
 typedef struct OpenTTDIndustryServices OpenTTDIndustryServices;
 uint8_t openttd_rust_industry_forest_abi(uint32_t, const OpenTTDIndustryServices *);
 extern "C++" inline bool openttd_rust_industry_forest(uint32_t a0, const OpenTTDIndustryServices *a1) { return openttd_rust_industry_forest_abi(a0, a1) != 0; }
-uint8_t openttd_rust_industry_spec_raw_abi(const IndustrySpec *);
-extern "C++" inline bool openttd_rust_industry_spec_raw(const IndustrySpec *a0) { return openttd_rust_industry_spec_raw_abi(a0) != 0; }
-uint8_t openttd_rust_industry_original_economy_abi(const IndustrySpec *);
-extern "C++" inline bool openttd_rust_industry_original_economy(const IndustrySpec *a0) { return openttd_rust_industry_original_economy_abi(a0) != 0; }
-int64_t openttd_rust_industry_construction_cost(const IndustrySpec *);
 IndustrySpec *openttd_rust_industry_specs();
 IndustryTileSpec *openttd_rust_industry_tile_specs();
 
@@ -52,8 +45,6 @@ IndustryTileSpec *openttd_rust_industry_tile_specs();
 typedef struct OpenTTDIndustrySpecHandle OpenTTDIndustrySpecHandle;
 typedef struct OpenTTDIndustryGenerationContext OpenTTDIndustryGenerationContext;
 typedef struct OpenTTDIndustryGenerationServices OpenTTDIndustryGenerationServices;
-uint8_t openttd_rust_industry_generate_abi(OpenTTDIndustryGenerationContext *, const OpenTTDIndustryServices *, const OpenTTDIndustryGenerationServices *);
-extern "C++" inline bool openttd_rust_industry_generate(OpenTTDIndustryGenerationContext *a0, const OpenTTDIndustryServices *a1, const OpenTTDIndustryGenerationServices *a2) { return openttd_rust_industry_generate_abi(a0, a1, a2) != 0; }
 struct Town;
 typedef struct OpenTTDIndustryLayoutHandle OpenTTDIndustryLayoutHandle;
 typedef struct OpenTTDIndustryCargoLists { uint8_t produced[16], accepted[16]; } OpenTTDIndustryCargoLists;
@@ -66,7 +57,6 @@ typedef struct OpenTTDIndustryConstructionRequest {
 	uint16_t random_bits;
 	uint8_t type, founder;
 } OpenTTDIndustryConstructionRequest;
-void openttd_rust_industry_recompute(Industry *industry);
 /** Native stack cost operations consumed by industry policy. */
 #ifdef __cplusplus
 typedef class CommandCost OpenTTDIndustryCost;

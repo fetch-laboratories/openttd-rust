@@ -49,7 +49,7 @@ use crate::tile_cmd::TileDesc;
 use crate::tile_type::{TILE_SIZE, TileIndex, TileType};
 use crate::timer_game_tick::tick_counter;
 use crate::viewport::mark_tile_dirty_by_tile;
-use crate::window_openers::show_industry_view_window;
+use crate::window::installed::show_industry_view_window;
 
 #[repr(C)]
 pub struct TileAcceptance {

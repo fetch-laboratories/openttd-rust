@@ -52,22 +52,13 @@ pub(crate) fn cc_terraform(_: Commands, result: Cost<'_>, _: i64, tile: TileInde
     }
 }
 
-/// Run `body` while `_generating_world` is true.
-fn while_generating<T>(body: impl FnOnce() -> T) -> T {
-    let old_generating_world = genworld::generating();
-    genworld::set_generating(true);
-    let result = body();
-    genworld::set_generating(old_generating_world);
-    result
-}
-
 /// `GenerateDesertArea`: scenario editor command that generates desert areas.
 pub fn generate_desert_area(end: TileIndex, start: TileIndex) {
     if game_mode() != GameMode::GM_EDITOR {
         return;
     }
 
-    while_generating(|| {
+    genworld::while_generating(|| {
         let world = World::new(shared());
         let map = world.dimensions;
         let ta = TileArea::from_corners(map, world.map_size(), start, end);
@@ -125,7 +116,7 @@ pub fn generate_rocky_area(end: TileIndex, start: TileIndex) {
 )]
 pub fn reset_landscape() {
     // Set generating_world to true to get instant-green grass after removing company property.
-    while_generating(|| {
+    genworld::while_generating(|| {
         // Delete all companies
         let companies = crate::command_post::company();
         for c in CompanyRef::iterate(companies) {

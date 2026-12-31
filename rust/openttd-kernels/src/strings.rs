@@ -364,10 +364,8 @@ pub(crate) fn uncaught(result: Result<(), OutOfRange>) {
 
 /// `GetStringWithArgs(string, args)`: get a parsed string with most special stringcodes replaced
 /// by the string parameters, which take the types that the string gives them.
-pub(crate) fn get_string_with_params(
-    string: StringID,
-    params: &mut [StringParameter<'_>],
-) -> Vec<u8> {
+#[must_use]
+pub fn get_string_with_params(string: StringID, params: &mut [StringParameter<'_>]) -> Vec<u8> {
     let mut result = Vec::new();
     uncaught(get_string_with_args(
         &mut result,

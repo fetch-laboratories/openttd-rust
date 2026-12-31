@@ -55,6 +55,5 @@ int64_t OPENTTD_RUST_CALL openttd_rust_company_value(const OpenTTDCompanyService
 int64_t OPENTTD_RUST_CALL openttd_rust_company_hostile_takeover_value(const OpenTTDCompanyServices *, OpenTTDCompanyRecord *);
 void OPENTTD_RUST_CALL openttd_rust_company_change_ownership(const OpenTTDCompanyServices *, const OpenTTDTileOwnerContext *, uint8_t, uint8_t);
 int64_t OPENTTD_RUST_CALL openttd_rust_economy_get_price(const OpenTTDSharedServices *, uint8_t, uint32_t, const GRFFile *, int32_t);
-uint32_t OPENTTD_RUST_CALL openttd_rust_economy_scale_by_inverse_cargo_scale(uint32_t, bool);
 }
 #endif /* RUST_COMPANY_FFI_H */

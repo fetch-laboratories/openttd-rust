@@ -60,13 +60,6 @@ using IndustryControlFlags = EnumBitSet<IndustryControlFlag, uint8_t, IndustryCo
 /** The pool with all industries: Rust's, read in place. */
 inline const RustPoolView<Industry, IndustryID> _industry_pool{openttd_rust_industry_pool()};
 
-/** Percentage of the production that was transported, as a fraction of 255. */
-inline uint8_t PctTransported(const IndustryProducedHistory &history)
-{
-	if (history.production == 0) return 0;
-	return ClampTo<uint8_t>(history.transported * 256 / history.production);
-}
-
 /**
  * Safely get a produced cargo slot, or an empty data if the slot does not exist.
  * @param i The industry.
@@ -91,29 +84,8 @@ inline const IndustryAcceptedCargo &GetAccepted(const Industry *i, size_t slot)
 	return slot < i->accepted.size() ? i->accepted[slot] : empty;
 }
 
-/**
- * Get produced cargo slot for a specific cargo type.
- * @param i The industry.
- * @param cargo CargoType to find.
- * @return Iterator pointing to produced cargo slot if it exists, or the end iterator.
- */
-inline const IndustryProducedCargo *GetCargoProduced(const Industry *i, CargoType cargo)
-{
-	if (!IsValidCargoType(cargo)) return std::end(i->produced);
-	return std::ranges::find(i->produced, cargo, &IndustryProducedCargo::cargo);
-}
-
-/** Test if the industry accepts any cargo. */
-inline bool IsCargoAccepted(const Industry *i) { return std::ranges::any_of(i->accepted, [](const auto &a) { return IsValidCargoType(a.cargo); }); }
-
-/** Test if the industry produces any cargo. */
-inline bool IsCargoProduced(const Industry *i) { return std::ranges::any_of(i->produced, [](const auto &p) { return IsValidCargoType(p.cargo); }); }
-
 /** Test if the industry accepts a specific cargo. */
 inline bool IsCargoAccepted(const Industry *i, CargoType cargo) { return std::ranges::any_of(i->accepted, [&cargo](const auto &a) { return a.cargo == cargo; }); }
-
-/** Test if the industry produces a specific cargo. */
-inline bool IsCargoProduced(const Industry *i, CargoType cargo) { return std::ranges::any_of(i->produced, [&cargo](const auto &p) { return p.cargo == cargo; }); }
 
 /**
  * Get the industry of the given tile (Industry::GetByTile).
@@ -134,23 +106,9 @@ inline uint16_t GetIndustryTypeCount(IndustryType type)
 	return openttd_rust_industry_type_count(type);
 }
 
-/** The name of the industry, resolved when it is not cached. The view lasts until the names are cleared. */
-inline std::string_view GetIndustryCachedName(const Industry *i)
-{
-	auto name = openttd_rust_industry_cached_name(const_cast<Industry *>(i));
-	return {reinterpret_cast<const char *>(name.data), name.size};
-}
-
 bool IsTileForestIndustry(TileIndex tile);
 
 extern "C" bool _ignore_industry_restrictions; ///< Whether the scenario editor's fund window ignores the location rules. Rust's static (industry/transaction.rs), stored in place.
-
-/** Special values for the industry list window for the data parameter of #InvalidateWindowData. */
-enum IndustryDirectoryInvalidateWindowData : uint8_t {
-	IDIWD_FORCE_REBUILD,
-	IDIWD_PRODUCTION_CHANGE,
-	IDIWD_FORCE_RESORT,
-};
 
 const OpenTTDIndustryServices &GetIndustryRustServices();
 

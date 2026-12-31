@@ -769,39 +769,3 @@ pub(crate) fn select_badge_filter(filters: &mut BadgeFilters, widget: WidgetID, 
         filters.set_badge_filter(BadgeID::from_base(index.cast_unsigned()));
     }
 }
-
-/* Exports for the C++ windows (newgrf_badge_gui.h). */
-
-/// `DrawBadgeNameList`.
-///
-/// # Safety
-/// `r` is readable.
-#[expect(unsafe_code, reason = "a C ABI export that reads its rect")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_draw_badge_name_list(
-    r: *const Rect,
-    badges: BadgeSpan,
-) -> i32 {
-    // SAFETY: This function's contract.
-    draw_badge_name_list(unsafe { r.read() }, badges)
-}
-
-/// `DrawBadgeColumn`. `introduction_date` is null for none.
-///
-/// # Safety
-/// `r` is readable, and `introduction_date` null or readable.
-#[expect(unsafe_code, reason = "a C ABI export that reads its arguments")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_draw_badge_column(
-    r: *const Rect,
-    column_group: i32,
-    gui_classes: &GUIBadgeClasses,
-    badges: BadgeSpan,
-    feature: GrfSpecFeature,
-    introduction_date: *const CalendarDate,
-    remap: PaletteID,
-) {
-    // SAFETY: This function's contract.
-    let (r, date) = unsafe { (r.read(), introduction_date.as_ref().copied()) };
-    draw_badge_column(r, column_group, gui_classes, badges, feature, date, remap);
-}

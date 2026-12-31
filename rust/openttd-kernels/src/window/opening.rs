@@ -246,13 +246,13 @@ impl WindowRef {
     }
 }
 
-/// `BringWindowToFrontById`: find a window and make it the relative top-window on the screen. The
+/// `BringWindowToFrontById`: find a window and make it the relative top-window on the screen.
+///
+/// The
 /// window gets unshaded if it was shaded, and a white border is drawn at its edges for a brief
 /// period of time to visualize its "activation".
-pub(crate) fn bring_window_to_front_by_id(
-    cls: WindowClass,
-    number: WindowNumber,
-) -> Option<WindowRef> {
+#[must_use]
+pub fn bring_window_to_front_by_id(cls: WindowClass, number: WindowNumber) -> Option<WindowRef> {
     let w = find_window_by_id(cls, number)?;
     if w.is_shaded() {
         w.set_shaded(false); // Restore original window size if it was shaded.
