@@ -72,7 +72,7 @@ public:
 		if (cv == nullptr) return;
 
 		/* Rust refuses more infos before it looks at any. */
-		std::array<OpenTTDContentInfo *, UINT8_MAX - 1> infos;
+		std::array<ContentInfo *, UINT8_MAX - 1> infos;
 		const size_t count = std::min(infos.size(), cv->size());
 		for (size_t i = 0; i < count; i++) infos[i] = (*cv)[i].get();
 		openttd_rust_content_request_vector(infos.data(), cv->size(), send_md5sum);
@@ -93,7 +93,7 @@ public:
 	/** Appends the content that depends on \a child, directly or not, and \a child itself. */
 	static void ReverseLookupTreeDependency(ConstContentVector &tree, const ContentInfo *child)
 	{
-		openttd_rust_content_tree(&tree, child, [](void *tree, const OpenTTDContentInfo *ci) noexcept { static_cast<ConstContentVector *>(tree)->push_back(static_cast<const ContentInfo *>(ci)); });
+		openttd_rust_content_tree(&tree, child, [](void *tree, const ContentInfo *ci) noexcept { static_cast<ConstContentVector *>(tree)->push_back(ci); });
 	}
 
 	/**
@@ -103,8 +103,8 @@ public:
 	static auto Info()
 	{
 		size_t count;
-		OpenTTDContentInfo *const *infos = openttd_rust_content_infos(&count);
-		return std::span(infos, count) | std::views::transform([](const OpenTTDContentInfo *ci) -> const ContentInfo & { return static_cast<const ContentInfo &>(*ci); });
+		ContentInfo *const *infos = openttd_rust_content_infos(&count);
+		return std::span(infos, count) | std::views::transform([](const ContentInfo *ci) -> const ContentInfo & { return *ci; });
 	}
 
 	static void Clear() { openttd_rust_content_clear(); }

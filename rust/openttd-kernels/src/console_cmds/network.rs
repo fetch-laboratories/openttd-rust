@@ -801,11 +801,14 @@ fn console_cmd_authorized_keys() -> [(&'static [u8], *mut NetworkAuthorizedKeys)
 }
 
 /// `ConNetworkAuthorizedKeyAction`.
-#[derive(Clone, Copy)]
-enum KeyAction {
-    List,
-    Add,
-    Remove,
+#[repr(transparent)]
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct ConNetworkAuthorizedKeyAction(u8);
+
+impl ConNetworkAuthorizedKeyAction {
+    const CNAKA_LIST: Self = Self(0);
+    const CNAKA_ADD: Self = Self(1);
+    const CNAKA_REMOVE: Self = Self(2);
 }
 
 /// Whose keys an action is for.
@@ -832,8 +835,11 @@ impl KeyOwner {
     fn key(self, index: usize) -> Option<Vec<u8>> {
         match self {
             Self::Setting(keys) => entry(keys, index),
-            // SAFETY: The live company's record; no reference is made here.
-            Self::Company(c) => entry(unsafe { &raw const (*c.record()).allow_list }, index),
+            Self::Company(c) => (index < c.allow_list_len()).then(|| {
+                let mut key = Vec::new();
+                c.copy_allow_list_key(index, &mut key);
+                key
+            }),
         }
     }
 
@@ -875,12 +881,12 @@ fn post_allow_list(c: CompanyRef, action: CompanyAllowListCtrlAction, key: &[u8]
 fn perform_network_authorized_key_action(
     name: &[u8],
     keys: KeyOwner,
-    action: KeyAction,
+    action: ConNetworkAuthorizedKeyAction,
     authorized_key: &[u8],
 ) {
     let (key, name) = (Bytes(authorized_key), Bytes(name));
     match action {
-        KeyAction::List => {
+        ConNetworkAuthorizedKeyAction::CNAKA_LIST => {
             iconsole_print!(CC_WHITE, "The authorized keys for {} are:", name);
             let mut i = 0;
             while let Some(ak) = keys.key(i) {
@@ -889,7 +895,7 @@ fn perform_network_authorized_key_action(
             }
         }
 
-        KeyAction::Add => {
+        ConNetworkAuthorizedKeyAction::CNAKA_ADD => {
             if keys.contains(authorized_key) {
                 iconsole_print!(
                     CC_WARNING,
@@ -904,7 +910,7 @@ fn perform_network_authorized_key_action(
             iconsole_print!(CC_INFO, "Added {} to {}.", key, name);
         }
 
-        KeyAction::Remove => {
+        ConNetworkAuthorizedKeyAction::CNAKA_REMOVE => {
             if !keys.contains(authorized_key) {
                 iconsole_print!(
                     CC_WARNING,
@@ -918,6 +924,8 @@ fn perform_network_authorized_key_action(
             keys.remove(authorized_key);
             iconsole_print!(CC_INFO, "Removed {} from {}.", key, name);
         }
+
+        _ => {}
     }
 }
 
@@ -976,17 +984,17 @@ pub(super) fn con_network_authorized_key(argv: &[&[u8]]) -> bool {
 
     let is_action = |name: &[u8]| native_str_equals_ignore_case(action_string, name);
     let action = if is_action(b"list") {
-        KeyAction::List
+        ConNetworkAuthorizedKeyAction::CNAKA_LIST
     } else if is_action(b"add") {
-        KeyAction::Add
+        ConNetworkAuthorizedKeyAction::CNAKA_ADD
     } else if is_action(b"remove") || is_action(b"delete") {
-        KeyAction::Remove
+        ConNetworkAuthorizedKeyAction::CNAKA_REMOVE
     } else {
         iconsole_print(CC_WARNING, b"No valid action was given.");
         return false;
     };
 
-    let authorized_key = if matches!(action, KeyAction::List) {
+    let authorized_key = if action == ConNetworkAuthorizedKeyAction::CNAKA_LIST {
         Vec::new()
     } else {
         match parse_authorized_key(rest.first()) {

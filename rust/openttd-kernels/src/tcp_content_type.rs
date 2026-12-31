@@ -34,7 +34,7 @@ crate::abi::shared_records! {
     fn abi_record;
     /// `ContentInfo`: container for all important information about a piece of content.
     #[derive(Debug)]
-    "OpenTTDContentInfo" ["content"] => pub struct ContentInfo {
+    "ContentInfo" ["content"] => pub struct ContentInfo {
         /// Type of content
         pub r#type: u8 => "ContentType",
         /// Unique (server side) ID for the content
@@ -207,30 +207,17 @@ pub unsafe extern "C" fn openttd_rust_content_info_delete(info: *mut ContentInfo
     drop(unsafe { Box::from_raw(info) });
 }
 
-/// `ContentInfo::IsSelected` for the native method.
+/// `ContentInfo::IsSelected` for the windows.
 /// # Safety
 /// `info` is a live record.
 #[allow(
     unsafe_code,
-    reason = "Native export reading the live ContentInfo the native method names"
+    reason = "Native export reading the live ContentInfo that a window names"
 )]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_content_is_selected(info: *const ContentInfo) -> u8 {
     // SAFETY: the module contract: `info` is a live record.
     u8::from(unsafe { &*info }.is_selected())
-}
-
-/// `ContentInfo::IsValid` for the native method.
-/// # Safety
-/// `info` is a live record.
-#[allow(
-    unsafe_code,
-    reason = "Native export reading the live ContentInfo the native method names"
-)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_content_is_valid(info: *const ContentInfo) -> u8 {
-    // SAFETY: the module contract: `info` is a live record.
-    u8::from(unsafe { &*info }.is_valid())
 }
 
 /// Native `ContentType`: these values are database keys. Every underlying byte is retained.

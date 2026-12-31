@@ -8,7 +8,6 @@
 //! its own, which only the functions of `network_tcp.rs` reach, by its address. The client owns the
 //! records of its list and of the download by raw pointers, as the windows hold them too, until
 //! [`clear`], the next download or [`shutdown`] deletes them.
-#![allow(unsafe_code)]
 
 use crate::base_media_base::BaseSetKind;
 use crate::base_media_func::has_set;
@@ -38,6 +37,7 @@ use crate::os_abstraction::Socket;
 use crate::packet::{self, State as PacketState};
 use crate::script_info::ScriptInfoKind;
 use crate::script_scanner::has_script;
+use crate::services::{ffi_slice, ffi_slice_mut};
 use crate::services_assert::{native_assert, native_check};
 use crate::stdio::FileHandle;
 use crate::string_type::{StringValidationSetting, StringValidationSettings};
@@ -141,6 +141,7 @@ crate::abi::service_table! {
 /// The bound table; C++ binds it before `main`.
 static SERVICES: ServiceSlot<Services> = ServiceSlot::null();
 
+#[expect(unsafe_code, reason = "a reference to the bound table")]
 fn services() -> &'static Services {
     // SAFETY: The table that C++ binds lives for the process.
     unsafe { SERVICES.table() }
@@ -205,16 +206,19 @@ static SOCKET: GameState<NetworkTCPSocketHandler> =
 /// `is_cancelled`, which [`HttpHandler`] gives the HTTP client.
 static CANCELLED: AtomicBool = AtomicBool::new(false);
 
+#[expect(unsafe_code, reason = "borrows the serialized client")]
 fn with<R>(f: impl FnOnce(&mut Client) -> R) -> R {
     // SAFETY: Serialized by the game-state mutex; callers end the borrow before any callback.
     f(unsafe { &mut *CLIENT.get() })
 }
 
 /// A live record; the original dereferences a null parent or dependency without a check.
+#[expect(unsafe_code, reason = "borrows a live record")]
 fn info<'a>(ci: *const ContentInfo) -> &'a ContentInfo {
     // SAFETY: Records stay live until `Clear` or a stub merge deletes them, as in the original.
     unsafe { ci.as_ref() }.expect("content record")
 }
+#[expect(unsafe_code, reason = "borrows a live record")]
 fn info_mut<'a>(ci: *mut ContentInfo) -> &'a mut ContentInfo {
     // SAFETY: As `info`; no other Rust reference to the record is live.
     unsafe { ci.as_mut() }.expect("content record")
@@ -226,6 +230,7 @@ fn new_info(ci: ContentInfo) -> *mut ContentInfo {
 }
 
 /// `delete ci`.
+#[expect(unsafe_code, reason = "takes back a record the client owns")]
 fn delete_info(ci: *mut ContentInfo) {
     // SAFETY: The client owns the record, which `new_info` or the export for C++ made, and gives
     // it up here.
@@ -306,12 +311,14 @@ fn send_packet(p: PacketState) {
     tcp::send_packet(socket(), p);
 }
 
+#[expect(unsafe_code, reason = "reads the packet being handled")]
 fn recv_string(
     p: *mut PacketState,
     length: usize,
     settings: StringValidationSettings,
 ) -> NativeVec<u8> {
     let mut text = Vec::new();
+    // SAFETY: The packet being handled, which nothing else borrows.
     unsafe {
         packet::recv_string_into(p, length, settings, |bytes| text.extend_from_slice(bytes));
     }
@@ -336,7 +343,9 @@ fn close_connection() {
     on_disconnect();
 }
 
+#[expect(unsafe_code, reason = "reads the packet being handled")]
 fn handle_packet(p: *mut PacketState) -> bool {
+    // SAFETY: The packet being handled, which nothing else borrows.
     let kind = PacketContentType::from_underlying(unsafe { packet::recv_uint8(p) });
     let quit = network_core::has_client_quit(tcp::handler(socket()));
     match if quit {
@@ -407,8 +416,10 @@ fn receive_packets() -> bool {
     i != MAX_PACKETS_TO_RECEIVE - 1
 }
 
+#[expect(unsafe_code, reason = "reads the packet being handled")]
 fn receive_server_info(p: *mut PacketState) -> bool {
     let mut ci = ContentInfo::default();
+    // SAFETY: The packet being handled, which nothing else borrows.
     unsafe {
         ci.r#type = packet::recv_uint8(p);
         ci.id = packet::recv_uint32(p);
@@ -422,17 +433,21 @@ fn receive_server_info(p: *mut PacketState) -> bool {
     let multiline =
         plain | StringValidationSettings::from_element(StringValidationSetting::AllowNewline);
     ci.description = recv_string(p, NETWORK_CONTENT_DESC_LENGTH, multiline);
+    // SAFETY: As above.
     unsafe {
         ci.unique_id = packet::recv_uint32(p);
         (&mut *p).recv_bytes(&mut ci.md5sum);
     }
+    // SAFETY: As above.
     let dependency_count = unsafe { packet::recv_uint8(p) };
     for _ in 0..dependency_count {
+        // SAFETY: As above.
         let dependency = unsafe { packet::recv_uint32(p) };
         ci.dependencies.push(dependency);
         let (dependency, parent) = (ContentID::from_base(dependency), ci.id());
         with(|c| c.reverse.entry(dependency).or_default().push(parent));
     }
+    // SAFETY: As above.
     let tag_count = unsafe { packet::recv_uint8(p) };
     for _ in 0..tag_count {
         ci.tags
@@ -797,6 +812,7 @@ fn extract_download(ci: &ContentInfo) -> bool {
     true
 }
 
+#[expect(unsafe_code, reason = "reads the packet being handled")]
 fn receive_server_content(p: *mut PacketState) -> bool {
     if is_file_open() {
         return receive_content_data(p);
@@ -804,6 +820,7 @@ fn receive_server_content(p: *mut PacketState) -> bool {
     {
         // Without an open file this is the first packet, with metadata.
         let ci = replace_cur_info();
+        // SAFETY: The packet being handled, which nothing else borrows.
         unsafe {
             info_mut(ci).r#type = packet::recv_uint8(p);
             info_mut(ci).id = packet::recv_uint32(p);
@@ -823,9 +840,11 @@ fn receive_server_content(p: *mut PacketState) -> bool {
 }
 
 /// A data packet of the open download.
+#[expect(unsafe_code, reason = "reads the packet being handled")]
 fn receive_content_data(p: *mut PacketState) -> bool {
     {
         // With an open file the packet holds downloaded data.
+        // SAFETY: The packet being handled, which nothing else borrows.
         #[allow(clippy::cast_possible_wrap)]
         let to_read = unsafe { (*p).remaining() } as isize;
         if to_read != 0 && transfer_out(p) != to_read {
@@ -868,19 +887,19 @@ fn show_not_writable() {
 }
 
 /// `Packet::TransferOut` into the current file.
+#[expect(unsafe_code, reason = "reads the packet being handled")]
 fn transfer_out(p: *mut PacketState) -> isize {
-    #[allow(clippy::cast_possible_wrap)]
-    let Ok(bytes) = unsafe {
-        packet::transfer_out_with_limit(
-            p,
-            |data, amount| {
-                // SAFETY: The packet's next bytes, which live for the call.
-                let data = std::slice::from_raw_parts(data, amount);
-                Ok::<_, Infallible>(write_file(data) as isize)
-            },
-            usize::MAX,
-        )
+    let write = |data, amount| {
+        // SAFETY: The packet's next bytes, which live for the call.
+        let data = unsafe { ffi_slice(data, amount) };
+        #[expect(
+            clippy::cast_possible_wrap,
+            reason = "at most the size of a packet, as `ssize_t`"
+        )]
+        Ok::<_, Infallible>(write_file(data) as isize)
     };
+    // SAFETY: The packet being handled, which nothing else borrows.
+    let Ok(bytes) = unsafe { packet::transfer_out_with_limit(p, write, usize::MAX) };
     bytes
 }
 
@@ -1088,6 +1107,10 @@ impl<'a> Line<'a> {
 }
 
 /// The mirror response loop; `None` is the original's thrown failure.
+#[expect(
+    unsafe_code,
+    reason = "borrows the response that the loop leaves alone"
+)]
 fn parse_response_line(ci: *mut ContentInfo) -> Option<()> {
     // Nothing below touches the response, so its buffer stays put for the loop.
     let (data, size) = with(|c| (c.http_response.as_ptr(), c.http_response.len()));
@@ -1406,6 +1429,7 @@ pub(crate) fn shutdown() {
 }
 
 #[unsafe(no_mangle)]
+#[expect(unsafe_code, reason = "an export C++ calls by name")]
 pub extern "C" fn openttd_rust_content_connect() {
     connect();
 }
@@ -1430,6 +1454,7 @@ pub(crate) fn connecter_on_connect(sock: Socket) {
 }
 
 #[unsafe(no_mangle)]
+#[expect(unsafe_code, reason = "an export C++ calls by name")]
 pub extern "C" fn openttd_rust_content_close() {
     close_connection();
 }
@@ -1440,6 +1465,7 @@ fn cancel() {
 }
 
 #[unsafe(no_mangle)]
+#[expect(unsafe_code, reason = "an export C++ calls by name")]
 pub extern "C" fn openttd_rust_content_cancel() {
     cancel();
 }
@@ -1469,6 +1495,7 @@ pub(crate) fn send_receive() {
 }
 
 #[unsafe(no_mangle)]
+#[expect(unsafe_code, reason = "an export C++ calls by name")]
 pub extern "C" fn openttd_rust_content_request_type(kind: u8) {
     request_content_list_type(ContentType::from_underlying(kind));
 }
@@ -1476,50 +1503,55 @@ pub extern "C" fn openttd_rust_content_request_type(kind: u8) {
 /// # Safety
 /// `ids` holds `count` readable IDs for the call; it may be null when empty.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_content_request_ids(ids: *const u32, count: usize) {
-    let ids = if count == 0 {
-        &[]
-    } else {
-        unsafe { std::slice::from_raw_parts(ids.cast::<ContentID>(), count) }
-    };
-    request_content_list_ids(ids);
+#[expect(unsafe_code, reason = "an export C++ calls by name")]
+pub unsafe extern "C" fn openttd_rust_content_request_ids(ids: *const ContentID, count: usize) {
+    // SAFETY: This function's contract.
+    request_content_list_ids(unsafe { ffi_slice(ids, count) });
 }
 
 /// # Safety
-/// `infos` holds `count` live records that `openttd_rust_content_info_new` made, unless `count` is
-/// 255 or more, which ends the game. The caller gives up each that it finds null afterwards.
+/// Unless `count` is 255 or more, which ends the game before the array is looked at, `infos` is an
+/// array of `count` initialized pointers that nothing else reads or writes during the call. Each
+/// names a live record of its own that `openttd_rust_content_info_new` made and the caller owns.
+/// The caller gives up each record whose place holds null afterwards, and keeps the others.
 #[unsafe(no_mangle)]
+#[expect(unsafe_code, reason = "an export C++ calls by name")]
 pub unsafe extern "C" fn openttd_rust_content_request_vector(
     infos: *mut *mut ContentInfo,
     count: usize,
     send_md5sum: bool,
 ) {
-    // SAFETY: This function's contract.
-    let infos = || unsafe { std::slice::from_raw_parts_mut(infos, count) };
+    // SAFETY: This function's contract, once the count is checked.
+    let infos = || unsafe { ffi_slice_mut(infos, count) };
     request_content_list_vector(count, infos, send_md5sum);
 }
 
 #[unsafe(no_mangle)]
+#[expect(unsafe_code, reason = "an export C++ calls by name")]
 pub extern "C" fn openttd_rust_content_download(files: &mut u32, bytes: &mut u32, fallback: bool) {
     download_selected_content(files, bytes, fallback);
 }
 
 #[unsafe(no_mangle)]
+#[expect(unsafe_code, reason = "an export C++ calls by name")]
 pub extern "C" fn openttd_rust_content_select(cid: u32) {
     select(ContentID::from_base(cid));
 }
 
 #[unsafe(no_mangle)]
+#[expect(unsafe_code, reason = "an export C++ calls by name")]
 pub extern "C" fn openttd_rust_content_unselect(cid: u32) {
     unselect(ContentID::from_base(cid));
 }
 
 #[unsafe(no_mangle)]
+#[expect(unsafe_code, reason = "an export C++ calls by name")]
 pub extern "C" fn openttd_rust_content_select_all() {
     select_all();
 }
 
 #[unsafe(no_mangle)]
+#[expect(unsafe_code, reason = "an export C++ calls by name")]
 pub extern "C" fn openttd_rust_content_select_upgrade() {
     select_upgrade();
 }
@@ -1536,6 +1568,7 @@ pub(crate) fn unselect_all() {
 }
 
 #[unsafe(no_mangle)]
+#[expect(unsafe_code, reason = "an export C++ calls by name")]
 pub extern "C" fn openttd_rust_content_unselect_all() {
     unselect_all();
 }
@@ -1549,12 +1582,14 @@ fn toggle_selected_state(ci: *const ContentInfo) {
 }
 
 #[unsafe(no_mangle)]
+#[expect(unsafe_code, reason = "an export C++ calls by name")]
 pub extern "C" fn openttd_rust_content_toggle(ci: *const ContentInfo) {
     toggle_selected_state(ci);
 }
 
 /// `ReverseLookupTreeDependency` for the windows: `push` gets `tree` and each record.
 #[unsafe(no_mangle)]
+#[expect(unsafe_code, reason = "an export C++ calls by name")]
 pub extern "C" fn openttd_rust_content_tree(
     tree: *mut std::ffi::c_void,
     child: *const ContentInfo,
@@ -1578,13 +1613,15 @@ fn clear() {
 }
 
 #[unsafe(no_mangle)]
+#[expect(unsafe_code, reason = "an export C++ calls by name")]
 pub extern "C" fn openttd_rust_content_clear() {
     clear();
 }
 
-/// The record at a place of the list.
-pub(crate) fn info_at(index: usize) -> Option<&'static ContentInfo> {
-    with(|c| c.infos.get(index).copied()).map(|ci| info(ci))
+/// What `read` makes of the record at a place of the list, or `None` past the last one. The borrow
+/// ends with `read`, which calls nothing that changes the list.
+pub(crate) fn read_info<R>(index: usize, read: impl FnOnce(&ContentInfo) -> R) -> Option<R> {
+    with(|c| c.infos.get(index).map(|&ci| read(info(ci))))
 }
 
 /// The received records in order, for native iteration until the next mutation.
@@ -1596,6 +1633,7 @@ fn infos(count: &mut usize) -> *const *mut ContentInfo {
 }
 
 #[unsafe(no_mangle)]
+#[expect(unsafe_code, reason = "an export C++ calls by name")]
 pub extern "C" fn openttd_rust_content_infos(count: &mut usize) -> *const *mut ContentInfo {
     infos(count)
 }
@@ -1615,6 +1653,7 @@ fn add_callback(cb: *mut ContentCallback) {
 }
 
 #[unsafe(no_mangle)]
+#[expect(unsafe_code, reason = "an export C++ calls by name")]
 pub extern "C" fn openttd_rust_content_add_callback(cb: *mut ContentCallback) {
     add_callback(cb);
 }
@@ -1633,6 +1672,7 @@ fn remove_callback(cb: *mut ContentCallback) {
 }
 
 #[unsafe(no_mangle)]
+#[expect(unsafe_code, reason = "an export C++ calls by name")]
 pub extern "C" fn openttd_rust_content_remove_callback(cb: *mut ContentCallback) {
     remove_callback(cb);
 }

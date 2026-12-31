@@ -37,15 +37,16 @@
 
 
 /**
- * Search a textfile file next to this file in the content list.
+ * Search a textfile file next to the file of a content.
+ * @param ci The content.
  * @param type The type of the textfile to search for.
  * @return The filename for the textfile.
  */
-std::optional<std::string> ContentInfo::GetTextfile(TextfileType type) const
+static std::optional<std::string> GetTextfile(const ContentInfo &ci, TextfileType type)
 {
-	OpenTTDByteSpan file = openttd_rust_content_main_file(this);
+	OpenTTDByteSpan file = openttd_rust_content_main_file(&ci);
 	if (file.data == nullptr) return std::nullopt;
-	return ::GetTextfile(type, GetContentInfoSubDir(this->type), RustByteSpanView(file));
+	return ::GetTextfile(type, GetContentInfoSubDir(ci.type), RustByteSpanView(file));
 }
 
 /** Whether the user accepted to enter external websites during this session. */
@@ -60,7 +61,7 @@ struct ContentTextfileWindow : public TextfileWindow {
 	{
 		this->ConstructWindow();
 
-		auto textfile = this->ci->GetTextfile(file_type);
+		auto textfile = ::GetTextfile(*this->ci, file_type);
 		this->LoadTextfile(textfile.value(), GetContentInfoSubDir(this->ci->type));
 	}
 
@@ -371,7 +372,7 @@ class NetworkContentListWindow : public Window, ContentCallback {
 
 			bool first = true;
 			for (const ContentInfo *ci : this->content) {
-				if (ci->state != ContentInfo::State::DoesNotExist) continue;
+				if (ci->state != ContentInfoState::DoesNotExist) continue;
 
 				if (!first) url.push_back(',');
 				first = false;
@@ -423,7 +424,7 @@ class NetworkContentListWindow : public Window, ContentCallback {
 		bool all_available = true;
 
 		for (const ContentInfo &ci : _network_content_client.Info()) {
-			if (ci.state == ContentInfo::State::DoesNotExist) all_available = false;
+			if (ci.state == ContentInfoState::DoesNotExist) all_available = false;
 			this->content.push_back(&ci);
 		}
 
@@ -476,7 +477,7 @@ class NetworkContentListWindow : public Window, ContentCallback {
 	/** Filter content by tags/name */
 	static bool TagNameFilter(const ContentInfo * const *a, ContentListFilterData &filter)
 	{
-		if ((*a)->state == ContentInfo::State::Selected || (*a)->state == ContentInfo::State::Autoselected) return true;
+		if ((*a)->state == ContentInfoState::Selected || (*a)->state == ContentInfoState::Autoselected) return true;
 
 		filter.string_filter.ResetState();
 		for (auto &tag : (*a)->tags) filter.string_filter.AddLine(tag);
@@ -490,7 +491,7 @@ class NetworkContentListWindow : public Window, ContentCallback {
 	{
 		if (filter.types.None()) return true;
 		if (filter.types.Test((*a)->type)) return true;
-		return ((*a)->state == ContentInfo::State::Selected || (*a)->state == ContentInfo::State::Autoselected);
+		return ((*a)->state == ContentInfoState::Selected || (*a)->state == ContentInfoState::Autoselected);
 	}
 
 	/** Filter the content list */
@@ -680,11 +681,11 @@ public:
 			SpriteID sprite;
 			SpriteID pal = PAL_NONE;
 			switch (ci->state) {
-				case ContentInfo::State::Unselected: sprite = SPR_BOX_EMPTY; break;
-				case ContentInfo::State::Selected: sprite = SPR_BOX_CHECKED; break;
-				case ContentInfo::State::Autoselected: sprite = SPR_BOX_CHECKED; break;
-				case ContentInfo::State::AlreadyHere: sprite = SPR_BLOT; pal = PALETTE_TO_GREEN; break;
-				case ContentInfo::State::DoesNotExist: sprite = SPR_BLOT; pal = PALETTE_TO_RED; break;
+				case ContentInfoState::Unselected: sprite = SPR_BOX_EMPTY; break;
+				case ContentInfoState::Selected: sprite = SPR_BOX_CHECKED; break;
+				case ContentInfoState::Autoselected: sprite = SPR_BOX_CHECKED; break;
+				case ContentInfoState::AlreadyHere: sprite = SPR_BLOT; pal = PALETTE_TO_GREEN; break;
+				case ContentInfoState::DoesNotExist: sprite = SPR_BLOT; pal = PALETTE_TO_RED; break;
 				default: NOT_REACHED();
 			}
 			DrawSpriteIgnorePadding(sprite, pal, checkbox.WithY(mr), SA_CENTER);
@@ -779,14 +780,14 @@ public:
 			tr.top = DrawStringMultiLine(tr, GetString(STR_CONTENT_DETAIL_TAGS, std::move(buf)));
 		}
 
-		if (this->selected->IsSelected()) {
+		if (IsSelected(*this->selected)) {
 			/* When selected show all manually selected content that depends on this */
 			ConstContentVector tree;
 			_network_content_client.ReverseLookupTreeDependency(tree, this->selected);
 
 			std::string buf;
 			for (const ContentInfo *ci : tree) {
-				if (ci == this->selected || ci->state != ContentInfo::State::Selected) continue;
+				if (ci == this->selected || ci->state != ContentInfoState::Selected) continue;
 
 				if (!buf.empty()) buf += list_separator;
 				buf += ci->name;
@@ -800,7 +801,7 @@ public:
 	void OnClick([[maybe_unused]] Point pt, WidgetID widget, [[maybe_unused]] int click_count) override
 	{
 		if (widget >= WID_NCL_TEXTFILE && widget < WID_NCL_TEXTFILE + TFT_CONTENT_END) {
-			if (this->selected == nullptr || this->selected->state != ContentInfo::State::AlreadyHere) return;
+			if (this->selected == nullptr || this->selected->state != ContentInfoState::AlreadyHere) return;
 
 			ShowContentTextfileWindow(this, (TextfileType)(widget - WID_NCL_TEXTFILE), this->selected);
 			return;
@@ -947,7 +948,7 @@ public:
 
 	void OnReceiveContentInfo(const ContentInfo &rci) override
 	{
-		if (this->auto_select && !rci.IsSelected()) _network_content_client.ToggleSelectedState(rci);
+		if (this->auto_select && !IsSelected(rci)) _network_content_client.ToggleSelectedState(rci);
 		this->content.ForceRebuild();
 		this->InvalidateData(0, false);
 	}
@@ -985,12 +986,12 @@ public:
 		bool show_select_upgrade = false;
 		for (const ContentInfo *ci : this->content) {
 			switch (ci->state) {
-				case ContentInfo::State::Selected:
-				case ContentInfo::State::Autoselected:
+				case ContentInfoState::Selected:
+				case ContentInfoState::Autoselected:
 					this->filesize_sum += ci->filesize;
 					break;
 
-				case ContentInfo::State::Unselected:
+				case ContentInfoState::Unselected:
 					show_select_all = true;
 					show_select_upgrade |= ci->upgrade;
 					break;
@@ -1007,7 +1008,7 @@ public:
 		this->SetWidgetDisabledState(WID_NCL_SELECT_UPDATE, !show_select_upgrade || !this->filter_data.string_filter.IsEmpty());
 		this->SetWidgetDisabledState(WID_NCL_OPEN_URL, this->selected == nullptr || this->selected->url.empty());
 		for (TextfileType tft = TFT_CONTENT_BEGIN; tft < TFT_CONTENT_END; tft++) {
-			this->SetWidgetDisabledState(WID_NCL_TEXTFILE + tft, this->selected == nullptr || this->selected->state != ContentInfo::State::AlreadyHere || !this->selected->GetTextfile(tft).has_value());
+			this->SetWidgetDisabledState(WID_NCL_TEXTFILE + tft, this->selected == nullptr || this->selected->state != ContentInfoState::AlreadyHere || !::GetTextfile(*this->selected, tft).has_value());
 		}
 	}
 };

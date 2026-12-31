@@ -20,17 +20,17 @@ void openttd_rust_content_clear() noexcept;
 void openttd_rust_content_close() noexcept;
 void openttd_rust_content_connect() noexcept;
 void openttd_rust_content_download(uint32_t *, uint32_t *, bool) noexcept;
-OpenTTDContentInfo *const *openttd_rust_content_infos(size_t *) noexcept;
+ContentInfo *const *openttd_rust_content_infos(size_t *) noexcept;
 void openttd_rust_content_remove_callback(ContentCallback *) noexcept;
 void openttd_rust_content_request_ids(const ContentID *, size_t) noexcept;
 void openttd_rust_content_request_type(uint8_t) noexcept;
 /** Takes the records that the client does not know, and leaves null in their places. */
-void openttd_rust_content_request_vector(OpenTTDContentInfo **infos, size_t count, bool send_md5sum) noexcept;
+void openttd_rust_content_request_vector(ContentInfo **infos, size_t count, bool send_md5sum) noexcept;
 void openttd_rust_content_select(ContentID) noexcept;
 void openttd_rust_content_select_all() noexcept;
 void openttd_rust_content_select_upgrade() noexcept;
-void openttd_rust_content_toggle(const OpenTTDContentInfo *) noexcept;
-void openttd_rust_content_tree(void *tree, const OpenTTDContentInfo *child, void (*push)(void *tree, const OpenTTDContentInfo *) noexcept) noexcept;
+void openttd_rust_content_toggle(const ContentInfo *) noexcept;
+void openttd_rust_content_tree(void *tree, const ContentInfo *child, void (*push)(void *tree, const ContentInfo *) noexcept) noexcept;
 void openttd_rust_content_unselect(ContentID) noexcept;
 void openttd_rust_content_unselect_all() noexcept;
 }

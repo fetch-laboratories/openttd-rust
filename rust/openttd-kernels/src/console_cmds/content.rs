@@ -14,7 +14,7 @@ use crate::byte_strings::{
 };
 use crate::console_func::iconsole_print;
 use crate::console_type::{CC_COMMAND, CC_DEFAULT, CC_ERROR, CC_INFO, CC_WHITE};
-use crate::debug::Bytes;
+use crate::debug::{Bytes, format};
 use crate::gfx_type::TextColour;
 use crate::md5::MD5_HASH_BYTES;
 use crate::network_content as client;
@@ -58,9 +58,11 @@ pub(crate) fn on_download_complete(cid: ContentID) {
     iconsole_print!(CC_DEFAULT, "Completed download of {}.", cid.base());
 }
 
-/// `OutputContentState`: outputs content state information to console.
-fn output_content_state(ci: &ContentInfo) {
-    const TYPES: [&str; 10] = [
+/// `OutputContentState`: the content state information that goes to the console, and its colour.
+fn content_state(ci: &ContentInfo) -> (TextColour, Vec<u8>) {
+    const TYPES: [&str;
+        (ContentType::CONTENT_TYPE_END.to_underlying()
+            - ContentType::CONTENT_TYPE_BEGIN.to_underlying()) as usize] = [
         "Base graphics",
         "NewGRF",
         "AI",
@@ -84,22 +86,30 @@ fn output_content_state(ci: &ContentInfo) {
     let state = usize::from(ci.state);
     let mut md5sum = [0; 2 * MD5_HASH_BYTES];
     format_array_as_hex(&ci.md5sum, &mut md5sum);
-    iconsole_print!(
-        STATE_TO_COLOUR[state],
+    let line = format(format_args!(
         "{}, {}, {}, {}, {:08X}, {}",
         ci.id,
-        TYPES[usize::from(ci.r#type) - 1],
+        TYPES[usize::from(ci.r#type - ContentType::CONTENT_TYPE_BEGIN.to_underlying())],
         STATES[state],
         Bytes(&ci.name),
         ci.unique_id,
         Bytes(&md5sum)
-    );
+    ));
+    (STATE_TO_COLOUR[state], line)
 }
 
-/// `_network_content_client.Info()`: the records in their order, looked up one by one, as a print
-/// can reach the network.
-fn infos() -> impl Iterator<Item = &'static ContentInfo> {
-    (0..).map_while(client::info_at)
+/// Print the state of each record that `is_listed` takes, in their order. No record is borrowed
+/// during a print, which can reach the network.
+fn list_content(is_listed: impl Fn(&ContentInfo) -> bool) {
+    iconsole_print(CC_WHITE, b"id, type, state, name");
+    let mut index = 0;
+    while let Some(state) = client::read_info(index, |ci| is_listed(ci).then(|| content_state(ci)))
+    {
+        index += 1;
+        if let Some((colour, line)) = state {
+            iconsole_print(colour, &line);
+        }
+    }
 }
 
 /// `ParseType<ContentID>`.
@@ -168,13 +178,9 @@ pub(super) fn con_content(argv: &[&[u8]]) -> bool {
     }
 
     if is(b"state") {
-        iconsole_print(CC_WHITE, b"id, type, state, name");
-        for ci in infos() {
-            if arg.is_some_and(|filter| !native_str_contains_ignore_case(&ci.name, filter)) {
-                continue;
-            }
-            output_content_state(ci);
-        }
+        list_content(|ci| {
+            arg.is_none_or(|filter| native_str_contains_ignore_case(&ci.name, filter))
+        });
         return true;
     }
 
@@ -197,15 +203,12 @@ pub(super) fn con_content(argv: &[&[u8]]) -> bool {
 fn select(arg: Option<&[u8]>) {
     let Some(arg) = arg else {
         /* List selected content */
-        iconsole_print(CC_WHITE, b"id, type, state, name");
-        for ci in infos() {
-            if ci.state() != ContentInfoState::Selected
-                && ci.state() != ContentInfoState::Autoselected
-            {
-                continue;
-            }
-            output_content_state(ci);
-        }
+        list_content(|ci| {
+            matches!(
+                ci.state(),
+                ContentInfoState::Selected | ContentInfoState::Autoselected
+            )
+        });
         return;
     };
     if native_str_equals_ignore_case(arg, b"all") {

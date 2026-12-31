@@ -148,8 +148,8 @@ const OpenTTDContentServices &GetRustContentServices() noexcept
 		.complete = [](ContentCallback *cb, ContentID cid) noexcept { cb->OnDownloadComplete(cid); },
 		.connect = [](ContentCallback *cb, bool success) noexcept { cb->OnConnect(success); },
 		.disconnect = [](ContentCallback *cb) noexcept { cb->OnDisconnect(); },
-		.progress = [](ContentCallback *cb, const OpenTTDContentInfo *ci, int bytes) noexcept { cb->OnDownloadProgress(static_cast<const ContentInfo &>(*ci), bytes); },
-		.receive = [](ContentCallback *cb, const OpenTTDContentInfo *ci) noexcept { cb->OnReceiveContentInfo(static_cast<const ContentInfo &>(*ci)); },
+		.progress = [](ContentCallback *cb, const ContentInfo *ci, int bytes) noexcept { cb->OnDownloadProgress(*ci, bytes); },
+		.receive = [](ContentCallback *cb, const ContentInfo *ci) noexcept { cb->OnReceiveContentInfo(*ci); },
 	};
 	return services;
 }

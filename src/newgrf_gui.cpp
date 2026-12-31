@@ -1519,7 +1519,7 @@ void ShowMissingContentWindow(const GRFConfigList &list)
 
 		auto ci = MakeContentInfo();
 		ci->type = CONTENT_TYPE_NEWGRF;
-		ci->state = ContentInfo::State::DoesNotExist;
+		ci->state = ContentInfoState::DoesNotExist;
 		ci->name = GetName(*c);
 		ci->unique_id = std::byteswap(c->ident.grfid);
 		ci->md5sum = c->flags.Test(GRFConfigFlag::Compatible) ? c->original_md5sum : c->ident.md5sum;

@@ -52,29 +52,19 @@ enum class ContentInfoState : uint8_t {
 	Invalid, ///< The content's invalid
 };
 
+/* ContentInfo: container for all important information about a piece of content, which Rust makes and frees. */
 #include "abi-record-content.h"
 
 extern "C" {
-void openttd_rust_content_info_delete(OpenTTDContentInfo *info) noexcept;
-OpenTTDContentInfo *openttd_rust_content_info_new() noexcept;
-uint8_t openttd_rust_content_is_selected(const OpenTTDContentInfo *info) noexcept;
-uint8_t openttd_rust_content_is_valid(const OpenTTDContentInfo *info) noexcept;
-OpenTTDByteSpan openttd_rust_content_main_file(const OpenTTDContentInfo *info) noexcept;
+void openttd_rust_content_info_delete(ContentInfo *info) noexcept;
+ContentInfo *openttd_rust_content_info_new() noexcept;
+uint8_t openttd_rust_content_is_selected(const ContentInfo *info) noexcept;
+OpenTTDByteSpan openttd_rust_content_main_file(const ContentInfo *info) noexcept;
 Subdirectory openttd_rust_content_sub_dir(uint8_t type) noexcept;
 }
 
-/** Container for all important information about a piece of content; Rust makes, frees and declares the record. */
-struct ContentInfo : OpenTTDContentInfo {
-	using State = ContentInfoState;
-
-	ContentInfo() = delete; ///< See MakeContentInfo.
-
-	bool IsSelected() const { return openttd_rust_content_is_selected(this) != 0; }
-	bool IsValid() const { return openttd_rust_content_is_valid(this) != 0; }
-	std::optional<std::string> GetTextfile(TextfileType type) const;
-};
-
-static_assert(sizeof(ContentInfo) == sizeof(OpenTTDContentInfo));
+/** Whether a content is selected, by the user or as a dependency, or already here. */
+inline bool IsSelected(const ContentInfo &ci) { return openttd_rust_content_is_selected(&ci) != 0; }
 
 /** Frees a content info Rust made. */
 struct ContentInfoDeleter {
@@ -84,7 +74,7 @@ struct ContentInfoDeleter {
 using ContentInfoPtr = std::unique_ptr<ContentInfo, ContentInfoDeleter>;
 
 /** std::make_unique<ContentInfo>(). */
-inline ContentInfoPtr MakeContentInfo() { return ContentInfoPtr(static_cast<ContentInfo *>(openttd_rust_content_info_new())); }
+inline ContentInfoPtr MakeContentInfo() { return ContentInfoPtr(openttd_rust_content_info_new()); }
 
 /** Helper to get the subdirectory a #ContentInfo is located in. */
 inline Subdirectory GetContentInfoSubDir(ContentType type) { return openttd_rust_content_sub_dir(type); }
