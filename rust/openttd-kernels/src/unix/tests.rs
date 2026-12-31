@@ -4,16 +4,13 @@
 use super::*;
 use crate::test_kit::TestDir;
 use std::ffi::c_int;
-use std::io::Read;
+use std::io::{Read, Write};
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::os::unix::fs::PermissionsExt;
 
 /// Checks that `write` writes `expected` to the standard error, when that is `end` and the test
 /// reads `other`.
-#[expect(
-    unsafe_code,
-    reason = "exchanges the descriptor of the standard error, and waits for text"
-)]
+#[expect(unsafe_code, reason = "exchanges the descriptor of the standard error")]
 fn assert_written(other: OwnedFd, end: OwnedFd, write: impl FnOnce(), expected: &[u8]) {
     // SAFETY: The descriptors are open, and the C stream has no buffer.
     let saved = unsafe {
@@ -27,25 +24,18 @@ fn assert_written(other: OwnedFd, end: OwnedFd, write: impl FnOnce(), expected: 
         libc::dup2(saved, libc::STDERR_FILENO);
         libc::close(saved);
     }
+    // A terminal hands a line over in parts, its end last, so the test reads up to a mark of its
+    // own. The other end stays open until then, as Linux drops what a closed terminal holds.
+    let mut end = std::fs::File::from(end);
+    end.write_all(b"|").expect("a mark");
     let mut other = std::fs::File::from(other);
     let mut text = Vec::new();
-    // A terminal hands a line over in parts, its end last. A text that stays short fails below.
-    while text.len() < expected.len() {
-        let mut ready = libc::pollfd {
-            fd: other.as_raw_fd(),
-            events: libc::POLLIN,
-            revents: 0,
-        };
-        // SAFETY: The call takes the one record, which outlives it.
-        if unsafe { libc::poll(&raw mut ready, 1, 10_000) } != 1 {
-            break;
-        }
+    while text.last() != Some(&b'|') {
         let mut part = [0; 200];
         let size = other.read(&mut part).expect("text");
         text.extend_from_slice(&part[..size]);
     }
-    // The other end stays open until here, as Linux drops what a closed terminal holds.
-    drop(end);
+    text.pop();
     assert_eq!(text, expected);
 }
 
