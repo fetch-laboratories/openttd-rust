@@ -1322,7 +1322,7 @@ def place(scene: Scene, rows: range) -> None:
     """Put these stations into another module's scene."""
     pool = Pool(scene.chunks, scene)
     singles(Board(scene, pool), every_second(rows[1:]), AMONG_TILES)
-    scene.stations = lambda data: with_airport_tiles(pool.save(data))
+    scene.additions.append(lambda data: with_airport_tiles(pool.save(data)))
 
 
 # What a scene shows by chance.

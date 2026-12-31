@@ -199,8 +199,8 @@ class Scene:
         self.waypoints: list[
             tuple[int, int, int]
         ] = []  # Northern tile, width and height.
-        # What stations of another module add to the save.
-        self.stations: Callable[[bytes], bytes] | None = None
+        # What the tiles of other modules add to the save.
+        self.additions: list[Callable[[bytes], bytes]] = []
 
     def arrays(self) -> dict[str, bytes]:
         return {
@@ -1496,9 +1496,17 @@ def stations_of_file(scene: Scene, part: Part) -> int:
     return part.rows.stop
 
 
-MIXED_WITH_STATIONS = (
-    Part(range(18, 25), "land"),
-    Part(range(25, 33), "stations", level=1, place=stations_of_file),
+def industries_of_file(scene: Scene, part: Part) -> int:
+    from . import drawn_industries
+
+    drawn_industries.place(scene, part.rows)
+    return part.rows.stop
+
+
+MIXED_WITH_BUILDINGS = (
+    Part(range(18, 21), "land"),
+    Part(range(21, 29), "industries", level=1, place=industries_of_file),
+    Part(range(29, 33), "stations", level=1, place=stations_of_file),
     *MIXED[1:],
 )
 TO_CATENARY = 7
@@ -1564,14 +1572,14 @@ SCENES: dict[str, Sight] = {
         seed=4,
     ),
     "draw-tiles-transparent": Sight(
-        MIXED_WITH_STATIONS,
+        MIXED_WITH_BUILDINGS,
         (*MIXED_CLAIMS, "bridge over lock"),
         debug_view(invisible=False),
         signals_left=True,
         newgrf=True,
     ),
     "draw-tiles-invisible": Sight(
-        MIXED_WITH_STATIONS,
+        MIXED_WITH_BUILDINGS,
         (*MIXED_CLAIMS, "bridge over lock"),
         debug_view(invisible=True),
         signals_left=True,
@@ -1690,10 +1698,13 @@ def desert_newgrf() -> bytes:
 
 
 def scene_files(sight: Sight) -> list[tuple[str, bytes, bytes]]:
-    """The scene's own NewGRF, and that of the stations beside it."""
+    """The scene's own NewGRF, and those of the buildings beside it."""
     files = [file] if (file := scene_file(sight)) else []
-    if any(part.kind == "stations" for part in sight.parts):
-        from . import drawn_stations
+    if any(part.place for part in sight.parts):
+        from . import drawn_industries, drawn_stations
+
+        name, grfid = drawn_industries.FILENAME, drawn_industries.GRFID
+        files.append((name, grfid, drawn_industries.newgrf()))
 
         name, grfid = drawn_stations.FILENAME, drawn_stations.GRFID
         files.append((name, grfid, drawn_stations.newgrf(with_tracks=False)))
@@ -1853,8 +1864,8 @@ def scene_save(
     data = savegame.set_map_arrays(data, scene.arrays())
     if scene.waypoints:
         data = with_waypoints(data, scene.waypoints)
-    if scene.stations:
-        data = scene.stations(data)
+    for add in scene.additions:
+        data = add(data)
     if files := scene_files(sight):
         rows_of_files = [
             savegame.NewGRFRow(filename, grfid, newgrf_drawing.md5sum(contents))
