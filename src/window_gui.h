@@ -227,9 +227,7 @@ static const int TIMEOUT_DURATION = 7; ///< The initial timeout value for Window
  * The actual location being shown is #scrollpos_x, #scrollpos_y.
  * @see InitializeViewport(), UpdateViewportPosition(), UpdateViewportCoordinates().
  */
-struct ViewportData : Viewport {
-	void CancelFollow(const Window &viewport_window);
-};
+struct ViewportData : Viewport {};
 
 struct QueryString;
 
@@ -1120,12 +1118,6 @@ inline Rect ScrollRect(Rect r, const Scrollbar &sb, int resize_step = 1)
 }
 
 /* The faces of `viewport/movement.rs` and `viewport/placing.rs` that take a window; the others are in viewport_func.h and tilehighlight_func.h. */
-
-/**
- * Cancel viewport vehicle following, and raise follow location widget if needed.
- * @param viewport_window Window of this viewport.
- */
-inline void ViewportData::CancelFollow(const Window &viewport_window) { openttd_rust_viewport_cancel_follow(this, viewport_window.window_class); }
 
 
 inline bool ScrollWindowTo(int x, int y, int z, Window *w, bool instant = false) { return openttd_rust_scroll_window_to(x, y, z, w, instant) != 0; }

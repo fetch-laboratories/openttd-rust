@@ -14,6 +14,7 @@ use crate::build_vehicle_gui::build_window::show_build_vehicle_window;
 use crate::dropdown::show_drop_down_list;
 use crate::group_gui::{show_company_group, show_company_group_for_vehicle};
 use crate::vehicle_gui::integer;
+use crate::vehicle_gui::view_window::show_vehicle_view_window;
 use crate::vehicle_gui_base::{
     ActionDropdownItem, BaseVehicleListWindow, GroupBy, ShownActions, VEHICLE_GROUP_BY_NAMES,
     for_type, get_cargo_filter_label, get_vehicle_list_height,
@@ -29,7 +30,7 @@ use openttd_kernels::gui_api::{
     WidgetType, WindowClass, WindowDefaultFlags, WindowHandler, WindowNumber, WindowPosition,
     WindowRef, World, allocate_window_desc_front, ctrl_pressed, debug, first_shared, get_string,
     is_station, is_valid_company, local_company, new_window, settings_client, show_orders_window,
-    show_vehicle_view_window, vehicle_clicked, vehicles_clicked,
+    vehicle_clicked, vehicles_clicked,
 };
 use openttd_kernels::services_assert::{native_assert, not_reached, shared};
 use openttd_kernels::station_type::StationID;

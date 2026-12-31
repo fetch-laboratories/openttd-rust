@@ -1,0 +1,38 @@
+[
+  {
+    "kind": "growth",
+    "counter": "tools_cpp",
+    "added": {
+      "tools/simulation/engine-record-fixture.hpp": 5,
+      "tools/simulation/orders-console.cpp": 2
+    },
+    "reason": "Two console adapters are compiled against the original's headers and against ours: engines-console.cpp asks whether an engine carries cargo, and orders-console.cpp whether a vehicle waits to unbunch. The refit and view windows were the last callers of Engine::CanCarryCargo and Vehicle::IsWaitingForUnbunching in the game, so the members go, and the adapters call the exports in our build.",
+    "existing_alternatives": "Keeping the members would leave C++ in the game that only fixtures call, which orphan-exports.py refuses.",
+    "retirement_condition": "When the two console adapters go.",
+    "retiring_owner": "#1448 (engines-console.cpp), #1501 (orders-console.cpp)"
+  },
+  {
+    "kind": "growth",
+    "counter": "callback_slots",
+    "added": {
+      "rust/expanded.rs | window_openers::Openers.show_timetable_window": 1
+    },
+    "reason": "ShowTimetableWindow (src/timetable_gui.cpp), which the Rust view window calls for a click with Ctrl on its orders button. The timetable window is still C++. The PR takes three other slots away, so their sum falls.",
+    "existing_alternatives": "None: the window has no Rust form, and the row executes the original's one call.",
+    "retirement_condition": "When the timetable window is Rust.",
+    "retiring_owner": "#1512 PR 4"
+  },
+  {
+    "kind": "growth",
+    "counter": "exports",
+    "added": {
+      "rust/expanded.rs | openttd_rust_show_vehicle_refit_window": 1,
+      "rust/expanded.rs | openttd_rust_show_vehicle_view_window": 1,
+      "rust/expanded.rs | openttd_rust_start_stop_vehicle": 1
+    },
+    "reason": "The three inline C++ faces of vehicle_gui.h over Rust: ShowVehicleRefitWindow for the orders window, ShowVehicleViewWindow for the news and depot windows, and StartStopVehicle for the depot window, which are still C++. The PR takes ten other exports away, so their sum falls.",
+    "existing_alternatives": "None: C++ windows call functions whose bodies are now Rust.",
+    "retirement_condition": "When the last of these C++ windows is Rust.",
+    "retiring_owner": "#1512 PR 5 (refit), the later of #1510 and #1511 PR 4 (view), #1511 PR 4 (start and stop)"
+  }
+]

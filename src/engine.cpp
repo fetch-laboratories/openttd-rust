@@ -73,16 +73,6 @@ uint32_t Engine::GetGRFID() const
 	return openttd_rust_engine_grfid(&GetRustEngineCapabilitiesServices(), RustEngine(this));
 }
 
-/**
- * Determines whether an engine can carry something.
- * A vehicle cannot carry anything if its capacity is zero, or none of the possible cargoes is available in the climate.
- * @return true if the vehicle can carry something.
- */
-bool Engine::CanCarryCargo() const
-{
-	return openttd_rust_engine_can_carry(&GetRustEngineCapabilitiesServices(), RustEngine(this));
-}
-
 
 /**
  * Return how much the running costs of this engine are.

@@ -110,7 +110,6 @@ constinit const OpenTTDVehicleServices _rust_vehicle_services{
 	.new_vehicle = VehicleSvcNew,
 	.newgrf = &_rust_vehicle_resolver_services,
 	.orders = VehicleOrders,
-	.stop_global_follow = [](OpenTTDVehicle *v) noexcept { StopGlobalFollowVehicle(VehicleOf(v)); },
 	.visits = RustVehicleVisits,
 };
 

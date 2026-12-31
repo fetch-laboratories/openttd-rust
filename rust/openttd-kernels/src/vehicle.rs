@@ -97,8 +97,6 @@ crate::abi::service_table! {
         pub newgrf: *const crate::newgrf_vehicle::Services,
         /// The same canonical orders table used by visits/refit.
         pub orders: extern "C" fn() -> *const crate::orders::Leaves,
-        /// `StopGlobalFollowVehicle(v)` (`vehicle_gui.cpp`).
-        pub stop_global_follow: extern "C" fn(VehicleRef),
         /// The static station and depot visit table (`vehicle/visits.rs`), resolved on use.
         pub visits: extern "C" fn() -> *const visits::Services,
     }
@@ -122,7 +120,7 @@ impl VehicleServices {
         table(self.visits)
     }
     /// The immutable process-wide orders services, shared by every controller.
-    pub(crate) fn orders(&self) -> &'static crate::orders::Leaves {
+    pub fn orders(&self) -> &'static crate::orders::Leaves {
         table(self.orders)
     }
     /// The immutable process-wide vehicle scheduler's table, which names each controller's.
@@ -350,10 +348,12 @@ pub(crate) fn get_direction_towards(v: VehicleRef, x: i32, y: i32) -> Direction 
     )
 }
 
-/// `Vehicle::IsWaitingForUnbunching`: check whether a vehicle inside a depot is waiting
-/// for unbunching. True if the vehicle must continue waiting, or false if it may try to
-/// leave the depot. `is_in_depot` is the vehicle type's `IsInDepot()`.
-pub(crate) fn is_waiting_for_unbunching(v: VehicleRef, is_in_depot: impl FnOnce() -> bool) -> bool {
+/// `Vehicle::IsWaitingForUnbunching`: check whether a vehicle inside a depot is waiting for
+/// unbunching.
+///
+/// True if the vehicle must continue waiting, or false if it may try to leave the depot.
+/// `is_in_depot` is the vehicle type's `IsInDepot()`.
+pub fn is_waiting_for_unbunching(v: VehicleRef, is_in_depot: impl FnOnce() -> bool) -> bool {
     native_assert!(is_in_depot());
     crate::orders::is_waiting_for_unbunching(v)
 }

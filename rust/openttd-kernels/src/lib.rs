@@ -100,6 +100,7 @@ mod dedicated;
 mod depot_base;
 mod depot_cmd;
 mod depot_func;
+mod depot_gui;
 mod depot_map;
 pub mod depot_type;
 mod direction_func;

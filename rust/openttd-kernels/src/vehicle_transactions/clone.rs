@@ -115,14 +115,14 @@ unsafe fn orders(
     );
 }
 /// `CmdCloneVehicle`'s arguments.
-#[derive(Clone, Copy)]
-pub(crate) struct CmdCloneVehicle {
+#[derive(Clone, Copy, Debug)]
+pub struct CmdCloneVehicle {
     /// Tile of the depot where the cloned vehicle is build.
-    pub(crate) tile: TileIndex,
+    pub tile: TileIndex,
     /// The original vehicle's index.
-    pub(crate) veh_id: VehicleID,
+    pub veh_id: VehicleID,
     /// Shared orders, else copied orders.
-    pub(crate) share_orders: bool,
+    pub share_orders: bool,
 }
 
 command_args!(CMD_CLONE_VEHICLE: CmdCloneVehicle { tile, veh_id, share_orders } -> (VehicleID,));

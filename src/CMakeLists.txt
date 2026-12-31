@@ -177,7 +177,6 @@ add_files(
     rust/highscore_ffi.h
     rust/news_table.h
     rust/string_sink_ffi.h
-    rust/texteff_ffi.h
     rust/services_constants.cpp
     rust/services_commands.cpp
     rust/services_process.cpp

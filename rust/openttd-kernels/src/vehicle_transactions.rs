@@ -101,12 +101,12 @@ unsafe fn owned_primary(
     Some((handle, owner))
 }
 /// `CmdRenameVehicle`'s arguments.
-#[derive(Clone, Copy)]
-pub(crate) struct CmdRenameVehicle<T = ByteSpan> {
+#[derive(Clone, Copy, Debug)]
+pub struct CmdRenameVehicle<T = ByteSpan> {
     /// Vehicle ID to name.
-    pub(crate) veh_id: VehicleID,
+    pub veh_id: VehicleID,
     /// The new name or an empty string when resetting to the default.
-    pub(crate) text: T,
+    pub text: T,
 }
 
 command_args!(CMD_RENAME_VEHICLE: for<'a> CmdRenameVehicle<&'a [u8]> { veh_id, text });
@@ -242,7 +242,7 @@ pub struct SelectionServices {
 
 /// `GetVehicleSet`: calculates the set of vehicles that will be affected by a
 /// given selection, emitting each vehicle's index.
-fn vehicle_set(v: VehicleRef, mut num_vehicles: u8, mut emit: impl FnMut(VehicleID)) {
+pub fn vehicle_set(v: VehicleRef, mut num_vehicles: u8, mut emit: impl FnMut(VehicleID)) {
     if v.r#type() != VehicleType::VEH_TRAIN {
         return;
     }
@@ -271,20 +271,6 @@ fn vehicle_set(v: VehicleRef, mut num_vehicles: u8, mut emit: impl FnMut(Vehicle
         }
         num_vehicles -= 1;
     }
-}
-/// # Safety
-/// A live vehicle and native selection set, with a synchronous include callback.
-/// The callback may allocate the native set but cannot mutate vehicles.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_vehicle_selection_set(
-    v: VehicleRef,
-    count: u8,
-    set: *mut (),
-    include: extern "C" fn(*mut (), u32),
-) {
-    vehicle_set(v, count, |id| {
-        include(set, id.base());
-    });
 }
 
 /// `BuildDepotVehicleList`'s selection: each vehicle of `vehicle_type` in the

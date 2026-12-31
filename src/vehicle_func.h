@@ -131,8 +131,6 @@ inline PaletteID GetEnginePalette(EngineID engine_type, CompanyID company) { ret
 extern const StringID _veh_sell_msg_table[];
 extern const StringID _veh_sell_all_msg_table[];
 extern const StringID _veh_autoreplace_msg_table[];
-extern const StringID _veh_refit_msg_table[];
-extern const StringID _send_to_depot_msg_table[];
 
 /* Functions to find the right command for certain vehicle type */
 inline StringID GetCmdSellVehMsg(VehicleType type)
@@ -155,33 +153,9 @@ inline StringID GetCmdAutoreplaceVehMsg(VehicleType type)
 	return _veh_autoreplace_msg_table[type];
 }
 
-inline StringID GetCmdRefitVehMsg(VehicleType type)
-{
-	return _veh_refit_msg_table[type];
-}
-
-inline StringID GetCmdRefitVehMsg(const BaseVehicle *v)
-{
-	return GetCmdRefitVehMsg(v->GetType());
-}
-
-inline StringID GetCmdSendToDepotMsg(VehicleType type)
-{
-	return _send_to_depot_msg_table[type];
-}
-
-inline StringID GetCmdSendToDepotMsg(const BaseVehicle *v)
-{
-	return GetCmdSendToDepotMsg(v->GetType());
-}
-
 CommandCost EnsureNoVehicleOnGround(TileIndex tile);
 
 bool CanVehicleUseStation(const Vehicle *v, const struct Station *st);
-
-
-typedef std::vector<VehicleID> VehicleSet;
-void GetVehicleSet(VehicleSet &set, Vehicle *v, uint8_t num_vehicles);
 
 
 bool VehiclesHaveSameEngineList(const Vehicle *v1, const Vehicle *v2);

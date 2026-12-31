@@ -36,8 +36,6 @@ public:
 	Engine(VehicleType type, uint16_t local_id);
 	bool IsEnabled() const;
 
-	bool CanCarryCargo() const;
-
 	Money GetRunningCost() const;
 	uint16_t GetRange() const;
 

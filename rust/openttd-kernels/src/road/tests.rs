@@ -1848,13 +1848,13 @@ mod controller {
             transaction: &crate::test_tables::FLEET_TRANSACTIONS,
         });
         crate::window::installed::install(&crate::window::installed::NO_WINDOWS);
+        crate::window_func::testing::open_main_window();
         let vehicle_services = crate::test_kit::leak(crate::vehicle::VehicleServices {
             visits,
             maintenance,
             orders,
             destroy: count_destroy,
             delete_depot_highlight: noop,
-            stop_global_follow: noop,
             ..crate::test_tables::VEHICLE
         });
         f.leaves = crate::test_kit::leak(Leaves {

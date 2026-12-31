@@ -137,7 +137,8 @@ pub(crate) fn start_sprite_picking(pos: Point) -> bool {
 
 /// `GetGrfSpecFeature(VehicleType)`: get the `GrfSpecFeature` associated with a `VehicleType`,
 /// or `GSF_INVALID`.
-pub(crate) fn get_grf_spec_feature(r#type: VehicleType) -> GrfSpecFeature {
+#[must_use]
+pub fn get_grf_spec_feature(r#type: VehicleType) -> GrfSpecFeature {
     match r#type {
         VehicleType::VEH_TRAIN => GrfSpecFeature::GSF_TRAINS,
         VehicleType::VEH_ROAD => GrfSpecFeature::GSF_ROADVEHICLES,

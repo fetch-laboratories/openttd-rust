@@ -17,7 +17,6 @@ use crate::geometry_type::Point;
 use crate::gfx_type::{Colours, DrawPixelInfo};
 use crate::landscape::remap_coords;
 use crate::openttd::GameMode;
-use crate::services::ByteSpan;
 use crate::services_assert::native_assert;
 use crate::session::{game_mode, pause_mode};
 use crate::settings_type::{settings_client, settings_game};
@@ -254,7 +253,7 @@ pub(crate) fn hide_filling_percent(v: VehicleRef) {
 }
 
 /// `AddTextEffect` of a text that rises over a world position for a day.
-fn add_rising_text(msg: EncodedString, pt: Point) {
+pub(crate) fn add_rising_text(msg: EncodedString, pt: Point) {
     let duration = u8::try_from(DAY_TICKS).expect("the constant is 74");
     add_text_effect(msg, pt.x, pt.y, duration, TextEffectMode::TE_RISING);
 }
@@ -326,18 +325,6 @@ pub(crate) fn update_filling_percent(te_id: TextEffectID, percent: u8, string: S
         te_id,
         get_encoded_string(string, &[Integer(percent.into())]),
     );
-}
-
-/// `AddTextEffect` of a text that rises for a day, for the vehicle windows.
-///
-/// # Safety
-/// `msg` is the live bytes of an encoded string.
-#[expect(unsafe_code, reason = "a C ABI export that copies the caller's text")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_add_rising_text(msg: ByteSpan, center: i32, y: i32) {
-    // SAFETY: This function's contract.
-    let msg = unsafe { msg.bytes() }.to_vec();
-    add_rising_text(EncodedString::from_encoded(msg), Point { x: center, y });
 }
 
 /// What a test sees of the text effects.

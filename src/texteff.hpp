@@ -10,8 +10,6 @@
 #ifndef TEXTEFF_HPP
 #define TEXTEFF_HPP
 
-#include "rust/texteff_ffi.h"
-
 using TextEffectID = uint16_t;
 
 static const TextEffectID INVALID_TE_ID = UINT16_MAX;

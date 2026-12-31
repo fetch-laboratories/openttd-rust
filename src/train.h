@@ -33,14 +33,6 @@ enum VehicleRailFlag : uint8_t {
 	Stuck = 8, ///< Train can't get a path reservation.
 	LeavingStation = 9, ///< Train is just leaving a station.
 };
-using VehicleRailFlags = EnumBitSet<VehicleRailFlag, uint16_t>;
-
-/** Modes for ignoring signals. */
-enum TrainForceProceeding : uint8_t {
-	TFP_NONE   = 0,    ///< Normal operation.
-	TFP_STUCK  = 1,    ///< Proceed till next signal, but ignore being stuck till then. This includes force leaving depots.
-	TFP_SIGNAL = 2,    ///< Ignore next signal, after the signal ignore being stuck.
-};
 
 /** Flags for Train::ConsistChanged */
 enum class ConsistChangeFlag : uint8_t {
@@ -67,11 +59,6 @@ public:
 
 	OpenTTDTrainState *GetRustState() const { return this->record->train; }
 
-	VehicleRailFlags GetTrainFlags() const
-	{
-		return VehicleRailFlags(this->record->train->flags);
-	}
-
 	RailTypes GetCompatibleRailTypes() const
 	{
 		return RailTypes(this->record->train->compatible_railtypes);
@@ -89,11 +76,6 @@ public:
 	void SetTrack(TrackBits value)
 	{
 		this->record->train->track = value;
-	}
-
-	TrainForceProceeding GetForceProceed() const
-	{
-		return static_cast<TrainForceProceeding>(this->record->train->force_proceed);
 	}
 
 	friend struct GroundVehicle<Train, VEH_TRAIN>; // GroundVehicle needs to use the acceleration functions defined at Train.

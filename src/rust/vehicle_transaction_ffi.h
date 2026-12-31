@@ -43,7 +43,6 @@ const OpenTTDVehicleMassServices &GetVehicleMassServices() noexcept;
 const OpenTTDVehicleSelectionServices &GetRustVehicleSelectionServices() noexcept;
 const OpenTTDVehicleTransactionServices &GetRustVehicleTransactionServices() noexcept;
 extern "C" {
-void openttd_rust_vehicle_selection_set(OpenTTDVehicle *, uint8_t, void *, void (*)(void *, uint32_t));
 void openttd_rust_vehicle_depot_list(const OpenTTDVehicleSelectionServices *, uint8_t, uint32_t, void *, void *, bool);
 }
 #endif /* RUST_VEHICLE_TRANSACTION_FFI_H */

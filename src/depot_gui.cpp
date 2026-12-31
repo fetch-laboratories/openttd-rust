@@ -117,20 +117,6 @@ static WindowDesc _aircraft_depot_desc(
 
 extern void DepotSortList(VehicleList *list);
 
-/**
- * This is the Callback method after the cloning attempt of a vehicle
- * @param result the result of the cloning command
- * @param veh_id cloned vehicle ID
- */
-void CcCloneVehicle(Commands, const CommandCost &result, VehicleID veh_id)
-{
-	if (result.Failed()) return;
-
-	const Vehicle *v = Vehicle::Get(veh_id);
-
-	ShowVehicleViewWindow(v);
-}
-
 static void TrainDepotMoveVehicle(const Vehicle *wagon, VehicleID sel, const Vehicle *head)
 {
 	const Vehicle *v = Vehicle::Get(sel);

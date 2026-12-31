@@ -14,16 +14,6 @@
 
 #include "safeguards.h"
 
-/**
- * Check whether the whole vehicle chain is in the depot.
- * @return true if and only if the whole chain is in the depot.
- */
-template <class T, VehicleType Type>
-bool GroundVehicle<T, Type>::IsChainInDepot() const
-{
-	return openttd_rust_ground_chain_in_depot(&GetRustGroundPhysicsServices(), this->record);
-}
-
 /* Instantiation for Train */
 template struct GroundVehicle<Train, VEH_TRAIN>;
 /* Instantiation for RoadVehicle */

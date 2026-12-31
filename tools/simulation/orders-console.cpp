@@ -283,7 +283,13 @@ static bool OrdersScenario(std::span<std::string_view> args)
 #else
 		v->LeaveUnbunchingDepot();
 #endif
-		fmt::print(stderr, "ORDERS waiting {} {}\n", v->IsWaitingForUnbunching(), peer->IsWaitingForUnbunching());
+#ifdef WITH_RUST
+		/* Vehicle::IsWaitingForUnbunching, whose body is Rust's. */
+		auto waiting = [](const Vehicle *u) { return openttd_rust_wait_unbunching(u->record) != 0; };
+#else
+		auto waiting = [](const Vehicle *u) { return u->IsWaitingForUnbunching(); };
+#endif
+		fmt::print(stderr, "ORDERS waiting {} {}\n", waiting(v), waiting(peer));
 		State("departure", v);
 		State("peer", peer);
 		FIXTURE_SET(v, VehStatus, vehstatus, FIXTURE_GET(v, VehStatus, vehstatus).Set(VehState::Stopped));

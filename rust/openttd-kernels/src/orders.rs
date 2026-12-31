@@ -861,7 +861,7 @@ impl OrderView<'_> {
     /// `Order::GetType`: get the type of order of this order.
     #[inline]
     #[expect(unsafe_code, reason = "field-sized read of a live order")]
-    pub(crate) fn get_type(self) -> OrderType {
+    pub fn get_type(self) -> OrderType {
         OrderType::from_underlying(gb_u8(read_field!(self.0, r#type), 0, 4))
     }
     /// `Order::IsGotoOrder`: is this a 'goto' order with a real destination? True if the type
@@ -936,7 +936,7 @@ impl OrderView<'_> {
     /// `Order::GetDepotActionType`: what are we going to do when in the depot.
     #[inline]
     #[expect(unsafe_code, reason = "field-sized read of a live order")]
-    pub(crate) fn get_depot_action_type(self) -> OrderDepotActionFlags {
+    pub fn get_depot_action_type(self) -> OrderDepotActionFlags {
         OrderDepotActionFlags::from_base(gb_u8(read_field!(self.0, flags), 3, 4))
     }
     /// `Order::GetConditionVariable`: what variable do we have to compare?
@@ -2137,7 +2137,7 @@ fn num_orders(list: Option<OrderListRef>) -> VehicleOrderID {
 }
 
 /// `GetNumManualOrders()` of a vehicle whose resolved list is `list`: 0 without one.
-pub(crate) fn num_manual_orders(list: Option<OrderListRef>) -> VehicleOrderID {
+pub fn num_manual_orders(list: Option<OrderListRef>) -> VehicleOrderID {
     list.map_or(
         VehicleOrderID::from_base(0),
         OrderListRef::get_num_manual_orders,
@@ -2950,15 +2950,13 @@ fn delete_order_warnings(v: VehicleRef) {
     crate::news_func::delete_vehicle_news(v.index(), AdviceType::Order);
 }
 
-/// `Order::GetLocation`: returns a tile somewhat representing the order destination (not
-/// suitable for pathfinding). `airport` gets the airport tile and not the station location
-/// for aircraft. Returns the destination of the order, or `INVALID_TILE` if none.
-pub(crate) fn get_location(
-    order: OrderView<'_>,
-    v: VehicleRef,
-    airport: bool,
-    s: &Leaves,
-) -> TileIndex {
+/// `Order::GetLocation`: returns a tile somewhat representing the order destination (not suitable
+/// for pathfinding).
+///
+/// `airport` gets the airport tile and not the station location for aircraft. Returns the
+/// destination of the order, or `INVALID_TILE` if none.
+#[must_use]
+pub fn get_location(order: OrderView<'_>, v: VehicleRef, airport: bool, s: &Leaves) -> TileIndex {
     match order.get_type() {
         OrderType::OT_GOTO_WAYPOINT | OrderType::OT_GOTO_STATION | OrderType::OT_IMPLICIT => {
             if airport && v.r#type() == VehicleType::VEH_AIRCRAFT {
@@ -5433,14 +5431,14 @@ pub(crate) fn cmd_clone_order(
 }
 
 /// `CmdOrderRefit`'s arguments.
-#[derive(Clone, Copy)]
-pub(crate) struct CmdOrderRefit {
+#[derive(Clone, Copy, Debug)]
+pub struct CmdOrderRefit {
     /// `VehicleIndex` of the vehicle having the order.
-    pub(crate) veh: VehicleID,
+    pub veh: VehicleID,
     /// Number of order to modify.
-    pub(crate) order_number: VehicleOrderID,
+    pub order_number: VehicleOrderID,
     /// `CargoType`.
-    pub(crate) cargo: CargoType,
+    pub cargo: CargoType,
 }
 
 command_args!(CMD_ORDER_REFIT: CmdOrderRefit { veh, order_number, cargo }, location);
@@ -6951,11 +6949,12 @@ pub extern "C" fn openttd_rust_delete_implicit(v: VehicleRef) {
 pub extern "C" fn openttd_rust_leave_unbunching(v: VehicleRef) {
     leave_unbunching_depot(v);
 }
-/// `Vehicle::IsWaitingForUnbunching`, after the facade's `assert(this->IsInDepot())`.
+/// `Vehicle::IsWaitingForUnbunching`, for the orders console's direct call of the Rust body.
 #[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_wait_unbunching(v: VehicleRef) -> u8 {
-    u8::from(is_waiting_for_unbunching(v))
+    let is_in_depot = || crate::vehicle_base::is_in_depot(v);
+    u8::from(crate::vehicle::is_waiting_for_unbunching(v, is_in_depot))
 }
 /// `InsertOrder`.
 #[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]

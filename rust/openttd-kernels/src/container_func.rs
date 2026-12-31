@@ -1,10 +1,11 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 //! Shared container helpers from `core/container_func.hpp`.
 
-/// `include`: append an item if it is not already contained. Returns whether
-/// the item was already present. The original container must support `emplace_back`;
-/// consider a set, unordered set or flat set in new code.
-pub(crate) fn include<T: PartialEq + Clone>(container: &mut Vec<T>, item: &T) -> bool {
+/// `include`: append an item if it is not already contained.
+///
+/// Returns whether the item was already present. The original container must support
+/// `emplace_back`; consider a set, unordered set or flat set in new code.
+pub fn include<T: PartialEq + Clone>(container: &mut Vec<T>, item: &T) -> bool {
     let is_member = container.contains(item);
     if !is_member {
         container.push(item.clone());

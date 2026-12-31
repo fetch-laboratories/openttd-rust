@@ -79,6 +79,15 @@ inline uint FixtureEngineCapacity(const Engine *engine)
 	return engine->DetermineCapacity(nullptr);
 #endif
 }
+/** Whether an engine can carry something. */
+inline bool FixtureEngineCanCarryCargo(const Engine *engine)
+{
+#ifdef WITH_RUST
+	return openttd_rust_engine_can_carry_abi(&GetRustEngineCapabilitiesServices(), &engine->Record()) != 0;
+#else
+	return engine->CanCarryCargo();
+#endif
+}
 /** The cost of a new engine. */
 inline Money FixtureEngineCost(const Engine *engine)
 {

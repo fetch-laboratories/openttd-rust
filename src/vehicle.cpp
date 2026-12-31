@@ -123,11 +123,6 @@ void ResetVehicleHash()
 	openttd_rust_occupancy_reset(&GetRustVehicleSchedulerServices());
 }
 
-int Vehicle::GetDisplaySpeed() const
-{
-	return openttd_rust_vehicle_display_speed(RustVehicle(this));
-}
-
 /**
  * List of vehicles that should check for autoreplace this tick.
  * Mapping of vehicle -> leave depot immediately after autoreplace.
@@ -262,15 +257,6 @@ void Vehicle::DeleteUnreachedImplicitOrders()
  */
 
 /**
- * Check whether a vehicle inside a depot is waiting for unbunching.
- * @return True if the vehicle must continue waiting, or false if it may try to leave the depot.
- */
-bool Vehicle::IsWaitingForUnbunching() const
-{
-	assert(this->IsInDepot()); return openttd_rust_wait_unbunching(this->record) != 0;
-};
-
-/**
  * Can this station be used by the given vehicle?
  * @param v the vehicle to test
  * @param st the station to test for
@@ -339,19 +325,6 @@ const uint16_t &Vehicle::GetGroundVehicleFlags() const
 	} else {
 		return RoadVehicle::From(this)->Record().ground->flags;
 	}
-}
-
-/**
- * Calculates the set of vehicles that will be affected by a given selection.
- * @param[in,out] set Set of affected vehicles.
- * @param v First vehicle of the selection.
- * @param num_vehicles Number of vehicles in the selection (not counting articulated parts).
- * @pre \a set must be empty.
- * @post \a set will contain the vehicles that will be refitted.
- */
-void GetVehicleSet(VehicleSet &set, Vehicle *v, uint8_t num_vehicles)
-{
-	openttd_rust_vehicle_selection_set(RustVehicle(v), num_vehicles, &set, [](void *set, uint32_t id) { include(*static_cast<VehicleSet *>(set), VehicleID(id)); });
 }
 
 /**

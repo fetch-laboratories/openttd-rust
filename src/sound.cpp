@@ -24,7 +24,6 @@ extern "C" {
 	void openttd_rust_snd_play_fx(uint16_t);
 	void openttd_rust_snd_play_tile_fx(const OpenTTDSharedServices *, uint16_t, uint32_t);
 	size_t openttd_rust_sound_pool_allocated_memory();
-	void openttd_rust_vehicle_play_leave_station_sound(const OpenTTDVehicleServices *, OpenTTDVehicle *, bool);
 }
 
 /**
@@ -43,9 +42,3 @@ void SndPlayTileFx(SoundID sound, TileIndex tile) { openttd_rust_snd_play_tile_f
 void SndPlayFx(SoundID sound) { openttd_rust_snd_play_fx(sound); }
 void SndClickBeep() { openttd_rust_snd_click_beep(); }
 void SndConfirmBeep() { openttd_rust_snd_confirm_beep(); }
-
-/**
- * Play the sound associated with leaving the station
- * @param force Should we play the sound even if sound effects are muted? (horn hotkey)
- */
-void Vehicle::PlayLeaveStationSound(bool force) const { openttd_rust_vehicle_play_leave_station_sound(&GetRustVehicleServices(), this->record, force); }

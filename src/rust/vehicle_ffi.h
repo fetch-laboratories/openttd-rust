@@ -41,7 +41,6 @@ extern "C" {
 void openttd_rust_occupancy_ground(const OpenTTDCommandServices *, OpenTTDCommandCost *, uint32_t);
 void openttd_rust_occupancy_update(const OpenTTDSharedServices *, OpenTTDVehicle *, bool);
 void openttd_rust_occupancy_reset(const OpenTTDVehicleSchedulerServices *);
-int32_t openttd_rust_vehicle_display_speed(OpenTTDVehicle *);
 void openttd_rust_vehicle_delete(OpenTTDVehicle *, const OpenTTDVehicleServices *);
 OpenTTDVehicleOnTile openttd_rust_occupancy_on_tile(const OpenTTDSharedServices *, uint32_t);
 void openttd_rust_occupancy_on_advance(OpenTTDVehicleOnTile *);

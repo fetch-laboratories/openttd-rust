@@ -329,7 +329,10 @@ macro_rules! callbacks {
 }
 callbacks! {
     NONE: (none);
-    CcBuildPrimaryVehicle: (native(VehicleID, u32, u16, CargoArray));
+    CcBuildPrimaryVehicle: ((VehicleID, u32, u16, CargoArray) => |reply, values| {
+        let (new_veh_id, _, _, _) = values;
+        crate::vehicle_gui::cc_build_primary_vehicle(reply.result, new_veh_id);
+    });
     CcBuildAirport: (tile => crate::airport_gui::cc_build_airport);
     CcBuildBridge: ((TileIndex, TileIndex, TransportType, u32, u8) => crate::bridge_gui::cc_build_bridge);
     CcPlaySound_CONSTRUCTION_WATER: (tile => crate::dock_gui::cc_play_sound_construction_water);
@@ -352,7 +355,7 @@ callbacks! {
     CcStation: (tile => crate::rail_gui::cc_station);
     CcTerraform: ((i64, TileIndex) => crate::terraform_gui::cc_terraform);
     CcAI: (native data);
-    CcCloneVehicle: (native(VehicleID));
+    CcCloneVehicle: ((VehicleID) => crate::depot_gui::cc_clone_vehicle);
     CcCreateGroup: ((GroupID, VehicleType, GroupID) => crate::group_gui::cc_create_group);
     CcFoundRandomTown: (native(i64, TownID));
     CcRoadStop: ((
@@ -369,7 +372,7 @@ callbacks! {
             spec_index,
         });
     });
-    CcStartStopVehicle: (native(VehicleID, bool));
+    CcStartStopVehicle: ((VehicleID, bool) => crate::vehicle_gui::cc_start_stop_vehicle);
     CcGame: (native data);
     CcAddVehicleNewGroup: ((GroupID, GroupID, VehicleID, bool, VehicleListIdentifier)
         => crate::group_gui::cc_add_vehicle_new_group);

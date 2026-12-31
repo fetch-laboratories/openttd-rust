@@ -759,7 +759,8 @@ pub fn get_range(s: &Services, e: EngineRef) -> u16 {
 
 /// `IsEngineRefittable`: check if an engine is refittable.
 /// Note: Likely you want to use [`is_articulated_vehicle_refittable`].
-pub(crate) fn is_engine_refittable(s: &Services, engine: EngineID) -> bool {
+#[must_use]
+pub fn is_engine_refittable(s: &Services, engine: EngineID) -> bool {
     /* check if it's an engine that is in the engine array */
     let Some(e) = get_if_valid(s, engine) else {
         return false;
@@ -1189,7 +1190,7 @@ pub extern "C" fn openttd_rust_engine_grfid(s: &Services, e: *const Lifecycle) -
     get_grfid(s, EngineRef::of(e))
 }
 
-/// [`can_carry_cargo`] for `Engine::CanCarryCargo`.
+/// [`can_carry_cargo`], for the engine fixture's call of `Engine::CanCarryCargo`.
 #[expect(unsafe_code, reason = "export attribute only")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_engine_can_carry_abi(_s: &Services, e: *const Lifecycle) -> u8 {

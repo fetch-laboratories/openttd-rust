@@ -3892,10 +3892,10 @@ pub(crate) fn set_road_dest_tile(v: VehicleRef, tile: TileIndex) {
     set_dest_tile(Part::of(v), tile);
 }
 /// `CmdTurnRoadVeh`'s arguments.
-#[derive(Clone, Copy)]
-pub(crate) struct CmdTurnRoadVeh {
+#[derive(Clone, Copy, Debug)]
+pub struct CmdTurnRoadVeh {
     /// Vehicle ID to turn.
-    pub(crate) veh_id: VehicleID,
+    pub veh_id: VehicleID,
 }
 
 command_args!(CMD_TURN_ROADVEH: CmdTurnRoadVeh { veh_id }, location);
