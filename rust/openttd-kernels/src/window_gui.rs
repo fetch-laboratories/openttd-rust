@@ -1636,6 +1636,11 @@ impl WindowRef {
         self.set_flags(self.flags().set(flag));
     }
 
+    /// `flags.Reset(flag)`.
+    pub fn reset_flag(self, flag: WindowFlag) {
+        self.set_flags(self.flags().reset(flag));
+    }
+
     /// `SetDirty`: mark entire window as dirty (in need of re-paint).
     pub fn set_dirty(self) {
         add_dirty_block(

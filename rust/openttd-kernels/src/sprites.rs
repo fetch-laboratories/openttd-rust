@@ -1945,3 +1945,23 @@ pub const SPR_IMG_VIEW_LOCATION: SpriteID = SPR_OPENTTD_BASE + 170;
 pub const SPR_IMG_GOAL_COMPLETED: SpriteID = SPR_OPENTTD_BASE + 172;
 /// `SPR_IMG_GOAL_BROKEN_REF`.
 pub const SPR_IMG_GOAL_BROKEN_REF: SpriteID = SPR_OPENTTD_BASE + 173;
+/// `SPR_UNREAD_NEWS`.
+pub const SPR_UNREAD_NEWS: SpriteID = SPR_OPENTTD_BASE + 158;
+/// `SPR_IMG_TRANSMITTER`.
+pub const SPR_IMG_TRANSMITTER: SpriteID = 4086;
+/// `SPR_IMG_SHOW_COUNTOURS`.
+pub const SPR_IMG_SHOW_COUNTOURS: SpriteID = 738;
+/// `SPR_IMG_SHOW_VEHICLES`.
+pub const SPR_IMG_SHOW_VEHICLES: SpriteID = 739;
+/// `SPR_OTTD_O`.
+pub const SPR_OTTD_O: SpriteID = 4842;
+/// `SPR_OTTD_P`.
+pub const SPR_OTTD_P: SpriteID = 4841;
+/// `SPR_OTTD_E`.
+pub const SPR_OTTD_E: SpriteID = SPR_OPENTTD_BASE + 12;
+/// `SPR_OTTD_D`.
+pub const SPR_OTTD_D: SpriteID = SPR_OPENTTD_BASE + 13;
+/// `SPR_OTTD_N`.
+pub const SPR_OTTD_N: SpriteID = 4839;
+/// `SPR_OTTD_T`.
+pub const SPR_OTTD_T: SpriteID = 4836;

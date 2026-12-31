@@ -10,8 +10,9 @@
 //! Contract: as [`crate::gfx_func`]'s. The windows and the settings read and write the variables
 //! in place, under the game-state mutex or at startup.
 
-use crate::bitmath_func::has_bit;
+use crate::bitmath_func::{gb, has_bit};
 use crate::game_state::GameState;
+use crate::gfx_func::screen::mark_whole_screen_dirty;
 use crate::openttd::{DisplayOptions, GameMode};
 use crate::session::game_mode;
 use crate::station_type::StationFacilities;
@@ -22,6 +23,7 @@ use openttd_core::base_bitset_type::{flip_u8, flip_u32, set_u32};
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TransparencyOption(u8);
+crate::enum_type::impl_underlying!(TransparencyOption, u8; from_underlying);
 impl TransparencyOption {
     /// signs
     pub const TO_SIGNS: Self = Self(0);
@@ -41,6 +43,8 @@ impl TransparencyOption {
     pub const TO_CATENARY: Self = Self(7);
     /// loading and cost/income text
     pub const TO_TEXT: Self = Self(8);
+    /// The end of the options.
+    const TO_END: Self = Self(9);
     /// `TO_INVALID`: no option.
     pub const TO_INVALID: Self = Self(10);
 
@@ -53,27 +57,17 @@ impl TransparencyOption {
 /// `TransparencyOptionBits`: transparency option bits
 pub(crate) type TransparencyOptionBits = u32;
 
-/// Declare the variables under their C++ names.
-macro_rules! globals {
-    ($($(#[$doc:meta])* $name:ident ($cpp:literal): $type:ty = $value:expr;)+) => {$(
-        $(#[$doc])*
-        #[unsafe(export_name = $cpp)]
-        #[expect(unsafe_code, reason = "exports the storage under its C++ name")]
-        pub(crate) static $name: GameState<$type> = GameState::new($value);
-    )+};
-}
-globals! {
-    /// The bits that should be transparent.
-    TRANSPARENCY_OPT ("_transparency_opt"): TransparencyOptionBits = 0;
-    /// Prevent these bits from flipping with X.
-    TRANSPARENCY_LOCK ("_transparency_lock"): TransparencyOptionBits = 0;
-    /// The bits that should be invisible.
-    INVISIBILITY_OPT ("_invisibility_opt"): TransparencyOptionBits = 0;
-    /// What do we want to draw/do?
-    DISPLAY_OPT ("_display_opt"): u8 = 0;
-    /// What station facilities to draw.
-    FACILITY_DISPLAY_OPT ("_facility_display_opt"): StationFacilities = StationFacilities::EMPTY;
-}
+/// `_transparency_opt`: the bits that should be transparent.
+pub(crate) static TRANSPARENCY_OPT: GameState<TransparencyOptionBits> = GameState::new(0);
+/// `_invisibility_opt`: the bits that should be invisible.
+pub(crate) static INVISIBILITY_OPT: GameState<TransparencyOptionBits> = GameState::new(0);
+/// `_display_opt`: what do we want to draw/do?
+pub(crate) static DISPLAY_OPT: GameState<u8> = GameState::new(0);
+/// `_facility_display_opt`: what station facilities to draw.
+pub(crate) static FACILITY_DISPLAY_OPT: GameState<StationFacilities> =
+    GameState::new(StationFacilities::EMPTY);
+/// `_transparency_lock`: prevent these bits from flipping with X.
+pub(crate) static TRANSPARENCY_LOCK: GameState<TransparencyOptionBits> = GameState::new(0);
 
 /// One load of a variable of this module.
 #[expect(unsafe_code, reason = "loads the module's static")]
@@ -87,11 +81,28 @@ pub(crate) fn transparency_opt() -> TransparencyOptionBits {
     load(&TRANSPARENCY_OPT)
 }
 
-/// `_transparency_opt = options`.
-#[expect(unsafe_code, reason = "a store to the module's static")]
-pub(crate) fn set_transparency_opt(options: TransparencyOptionBits) {
+/// One store to a variable of this module.
+#[expect(unsafe_code, reason = "stores the module's static")]
+fn store<T>(variable: &GameState<T>, value: T) {
     // SAFETY: The module's contract; one store.
-    unsafe { TRANSPARENCY_OPT.get().write(options) };
+    unsafe { variable.get().write(value) };
+}
+
+/// `_transparency_opt = options`.
+pub(crate) fn set_transparency_opt(options: TransparencyOptionBits) {
+    store(&TRANSPARENCY_OPT, options);
+}
+
+/// `HasBit(_transparency_lock, option)`.
+#[must_use]
+pub fn is_transparency_locked(to: TransparencyOption) -> bool {
+    has_bit(load(&TRANSPARENCY_LOCK), to.0)
+}
+
+/// `HasBit(_invisibility_opt, option)`, whether or not the option is transparent.
+#[must_use]
+pub fn has_invisibility_bit(to: TransparencyOption) -> bool {
+    has_bit(load(&INVISIBILITY_OPT), to.0)
 }
 
 /// `ToggleTransparency`: toggle the transparency option bit.
@@ -111,6 +122,43 @@ pub fn is_transparency_set(to: TransparencyOption) -> bool {
 pub(crate) fn is_invisibility_set(to: TransparencyOption) -> bool {
     has_bit(load(&TRANSPARENCY_OPT) & load(&INVISIBILITY_OPT), to.0)
         && game_mode() != GameMode::GM_MENU
+}
+
+/// `ToggleInvisibility`: toggle the invisibility option bit.
+pub fn toggle_invisibility(to: TransparencyOption) {
+    store(&INVISIBILITY_OPT, flip_u32(load(&INVISIBILITY_OPT), to.0));
+}
+
+/// `ToggleInvisibilityWithTransparency`: toggles between invisible and solid state. If object is
+/// transparent, then it is made invisible. Used by the keyboard shortcuts.
+pub fn toggle_invisibility_with_transparency(to: TransparencyOption) {
+    if is_invisibility_set(to) {
+        store(&INVISIBILITY_OPT, load(&INVISIBILITY_OPT) & !to.bit());
+        set_transparency_opt(transparency_opt() & !to.bit());
+    } else {
+        store(&INVISIBILITY_OPT, load(&INVISIBILITY_OPT) | to.bit());
+        set_transparency_opt(transparency_opt() | to.bit());
+    }
+}
+
+/// `ToggleTransparencyLock`: toggle the transparency lock bit.
+pub fn toggle_transparency_lock(to: TransparencyOption) {
+    store(&TRANSPARENCY_LOCK, flip_u32(load(&TRANSPARENCY_LOCK), to.0));
+}
+
+/// `ResetRestoreAllTransparency`: set or clear all non-locked transparency options.
+pub fn reset_restore_all_transparency() {
+    let lock = load(&TRANSPARENCY_LOCK);
+    // if none of the non-locked options are set
+    if transparency_opt() & !lock == 0 {
+        // set all non-locked options
+        set_transparency_opt(transparency_opt() | gb(!lock, 0, TransparencyOption::TO_END.0));
+    } else {
+        // clear all non-locked options
+        set_transparency_opt(transparency_opt() & lock);
+    }
+
+    mark_whole_screen_dirty();
 }
 
 /// `_facility_display_opt`.
@@ -148,11 +196,4 @@ pub fn is_displayed(option: DisplayOptions) -> bool {
 pub fn set_facility_display_opt(value: StationFacilities) {
     // SAFETY: The module's contract; one store.
     unsafe { FACILITY_DISPLAY_OPT.get().write(value) };
-}
-
-/// `ToggleTransparency`, for the C++ windows.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_toggle_transparency(to: u8) {
-    toggle_transparency(TransparencyOption(to));
 }

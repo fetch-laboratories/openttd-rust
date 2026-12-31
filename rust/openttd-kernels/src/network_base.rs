@@ -89,14 +89,15 @@ pub extern "C" fn openttd_rust_network_client_info_pool() -> *mut PoolCore {
 
 /// A live [`NetworkClientInfo`], read and written in place.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct ClientInfoRef(*mut NetworkClientInfo);
+pub struct ClientInfoRef(*mut NetworkClientInfo);
 
 impl ClientInfoRef {
     record_accessors! {
         self => self.0;
         get index: ClientPoolID;
         get client_id: ClientID;
-        both client_playas, set_client_playas: CompanyID;
+        /// As which company is this client playing (`CompanyID`).
+        @public both client_playas, set_client_playas: CompanyID;
         both join_date, set_join_date: EconomyDate;
     }
 
@@ -128,7 +129,7 @@ impl ClientInfoRef {
 
     /// `NetworkClientInfo::GetByClientID`: return the client info given its client-identifier, or
     /// `None` when not found.
-    pub(crate) fn get_by_client_id(client_id: ClientID) -> Option<Self> {
+    pub fn get_by_client_id(client_id: ClientID) -> Option<Self> {
         Self::iterate().find(|ci| ci.client_id() == client_id)
     }
 }

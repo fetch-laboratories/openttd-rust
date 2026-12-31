@@ -14,6 +14,7 @@ use crate::pool::PoolTypes;
 use crate::saveload::control::{do_exit_save, wait_till_saved};
 use crate::session::{Outcome, Session, game_mode};
 use crate::settings_type::settings_client;
+use crate::window::installed::ask_exit_game;
 
 /// `ShutdownGame`: uninitializes drivers, frees allocated memory, cleans pools, ... Generally,
 /// prepares the game for shutting down.
@@ -73,11 +74,15 @@ pub fn handle_exit_game_request() {
         set_exit_game(true);
     } else if settings_client().gui.autosave_on_exit.get() {
         do_exit_save();
-        (startup_services().transmit_survey)();
+        transmit_exit_survey();
         set_exit_game(true);
     } else {
-        (startup_services().ask_exit_game)();
+        ask_exit_game();
     }
+}
+/// `_survey.Transmit(NetworkSurveyHandler::Reason::EXIT, true)`.
+pub fn transmit_exit_survey() {
+    (startup_services().transmit_survey)();
 }
 /// [`handle_exit_game_request`] for `HandleExitGameRequest`.
 #[expect(unsafe_code, reason = "exports the shim under its C name")]

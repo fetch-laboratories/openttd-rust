@@ -15,5 +15,4 @@
 #include "../window_func.h"
 #include "../strings_func.h"
 #include "../error.h"
-inline void RustSetupColoursAndInitialWindow() noexcept { SetupColoursAndInitialWindow(); }
 #endif /* RUST_PRESENTATION_SERVICES_H */

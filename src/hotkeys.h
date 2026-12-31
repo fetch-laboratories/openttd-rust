@@ -22,7 +22,6 @@ typedef EventState (*GlobalHotkeyHandlerFunc)(int hotkey);
 #include "abi-record-hotkeys.h"
 extern "C" {
 void OPENTTD_RUST_CALL openttd_rust_hotkey_list_add(const OpenTTDHotkeyList &list, OpenTTDByteSpan name, int32_t num, const uint16_t *keycodes, size_t count);
-int32_t OPENTTD_RUST_CALL openttd_rust_hotkey_list_check_match(const OpenTTDHotkeyList &list, uint16_t keycode);
 size_t OPENTTD_RUST_CALL openttd_rust_hotkey_list_register(OpenTTDByteSpan ini_group, GlobalHotkeyHandlerFunc global_hotkey_handler);
 }
 
@@ -68,15 +67,10 @@ struct HotkeyList : OpenTTDHotkeyList {
 	}
 
 	HotkeyList(const HotkeyList &) = delete;
-
-	/**
-	 * Check if a keycode is bound to something.
-	 * @param keycode The keycode that was pressed.
-	 * @return The number of the matching hotkey or -1.
-	 */
-	int CheckMatch(uint16_t keycode) const { return openttd_rust_hotkey_list_check_match(*this, keycode); }
 };
 
-bool IsQuitKey(uint16_t keycode);
+extern "C" uint8_t OPENTTD_RUST_CALL openttd_rust_is_quit_key(uint16_t keycode);
+/** Whether the keycode is one of those bound to 'quit game' (openttd-gui, main_gui.rs). */
+inline bool IsQuitKey(uint16_t keycode) { return openttd_rust_is_quit_key(keycode) != 0; }
 
 #endif /* HOTKEYS_H */

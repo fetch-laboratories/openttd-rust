@@ -27,6 +27,7 @@ use crate::graph_gui::{
 };
 use crate::help_gui::show_help_window;
 use crate::house_picker_gui::show_build_house_picker;
+use crate::intro_gui::ask_exit_to_game_menu;
 use crate::league_gui::{
     show_first_league_table, show_performance_league_table, show_script_league_table,
 };
@@ -36,8 +37,10 @@ use crate::road_gui::{
     get_road_type_drop_down_list, get_scen_road_type_drop_down_list, show_build_road_scen_toolbar,
     show_build_road_toolbar,
 };
+use crate::screenshot_gui::show_screenshot_window;
 use crate::signs_gui::show_sign_list;
 use crate::story_gui::show_story_book;
+use crate::transparency_gui::show_transparency_toolbar;
 use crate::vehicle_gui::list_window::show_vehicle_list_window;
 use crate::viewport_gui::{
     show_extra_viewport_window, show_extra_viewport_window_for_tile_under_cursor,
@@ -65,20 +68,19 @@ use openttd_kernels::gui_api::{
     SPR_IMG_TRUCKLIST, SPR_IMG_ZOOMIN, SPR_IMG_ZOOMOUT, SPR_LOCK, SaveLoadOperation,
     ScreenshotType, TextStyle, TransparencyOption, VehicleType, WidgetData, WidgetID, WidgetRef,
     WidgetSize, WidgetType, WindowClass, WindowDefaultFlag, WindowDefaultFlags, WindowFlag,
-    WindowHandler, WindowNumber, WindowPosition, WindowRef, ZoomStateChange, ask_exit_to_game_menu,
-    change_game_speed, check_blitter, convert_ymd_to_date, ctrl_pressed, delete_all_messages,
-    do_zoom_in_out_window, draw_string, facility_display_opt, game_mode, game_speed,
-    get_company_palette, get_height, get_main_window, get_mask_for_road_tram_type,
-    get_num_league_tables, get_road_types, get_square_scaled_sprite_size, get_string,
-    get_string_bounding_box, handle_exit_game_request, handle_zoom_message,
-    invalidate_window_classes_data, is_displayed, is_transparency_set, iterate_league_tables,
-    league_table_with_number, local_company, make_drop_down_list_checked_item,
-    make_drop_down_list_divider_item, make_drop_down_list_icon_item,
-    make_drop_down_list_string_item, make_leaf, make_nwidgets, make_screenshot_with_confirm,
-    make_spacer, mark_whole_screen_dirty, maxdim, network_can_join_company,
-    network_client_request_move, network_server, network_server_do_move, networking, new_window,
-    num_goals, num_story_pages, parse_integer_clamped, pause_mode, place_proc_sign,
-    position_main_toolbar, reset_object_to_place, set_facility_display_opt,
+    WindowHandler, WindowNumber, WindowPosition, WindowRef, ZoomStateChange, change_game_speed,
+    check_blitter, convert_ymd_to_date, ctrl_pressed, delete_all_messages, do_zoom_in_out_window,
+    draw_string, facility_display_opt, game_mode, game_speed, get_company_palette, get_height,
+    get_main_window, get_mask_for_road_tram_type, get_num_league_tables, get_road_types,
+    get_square_scaled_sprite_size, get_string, get_string_bounding_box, handle_exit_game_request,
+    handle_zoom_message, invalidate_window_classes_data, is_displayed, is_transparency_set,
+    iterate_league_tables, league_table_with_number, local_company,
+    make_drop_down_list_checked_item, make_drop_down_list_divider_item,
+    make_drop_down_list_icon_item, make_drop_down_list_string_item, make_leaf, make_nwidgets,
+    make_screenshot_with_confirm, make_spacer, mark_whole_screen_dirty, maxdim,
+    network_can_join_company, network_client_request_move, network_server, network_server_do_move,
+    networking, new_window, num_goals, num_story_pages, parse_integer_clamped, pause_mode,
+    place_proc_sign, position_main_toolbar, reset_object_to_place, set_facility_display_opt,
     set_left_button_clicked, set_object_to_place, set_starting_year, settings_client,
     settings_game, show_ai_config_window, show_build_industry_window, show_build_trees_toolbar,
     show_cheat_window, show_client_list, show_company, show_company_finances,
@@ -86,11 +88,11 @@ use openttd_kernels::gui_api::{
     show_framerate_window, show_game_options, show_gs_config_window, show_highscore_table,
     show_industry_cargoes_window, show_industry_directory, show_last_news_message,
     show_link_graph_legend, show_message_history, show_music_window, show_newgrf_settings,
-    show_save_load_dialog, show_screenshot_window, show_script_debug_window, show_small_map,
-    show_sprite_aligner_window, show_subsidies_list, show_terraform_toolbar, show_town_directory,
-    show_transparency_toolbar, snd_click_beep, snd_confirm_beep, sprite_exists,
-    toggle_bounding_boxes, toggle_dirty_blocks, toggle_display_opt, toggle_transparency,
-    toggle_widget_outlines, toolbar_width, type_availability, user_is_allowed_to_change_newgrfs,
+    show_save_load_dialog, show_script_debug_window, show_small_map, show_sprite_aligner_window,
+    show_subsidies_list, show_terraform_toolbar, show_town_directory, snd_click_beep,
+    snd_confirm_beep, sprite_exists, toggle_bounding_boxes, toggle_dirty_blocks,
+    toggle_display_opt, toggle_transparency, toggle_widget_outlines, toolbar_width,
+    type_availability, user_is_allowed_to_change_newgrfs,
 };
 use openttd_kernels::network_type::ClientID;
 use openttd_kernels::openttd::{DisplayOptions, GameMode, PauseMode};
@@ -2825,7 +2827,7 @@ pub(crate) static TOOLB_SCEN_DESC: RustWindowDesc = RustWindowDesc::new(
 .with_hotkeys(&SCENARIO_EDITOR_TOOLBAR_HOTKEYS);
 
 /// `AllocateToolbar`: allocate the toolbar.
-fn allocate_toolbar() {
+pub(crate) fn allocate_toolbar() {
     // Clean old GUI values; railtype is (re)set by rail_gui.rs
     store(&LAST_BUILT_ROADTYPE, RoadType::ROADTYPE_ROAD);
     store(&LAST_BUILT_TRAMTYPE, RoadType::ROADTYPE_TRAM);
@@ -2835,13 +2837,6 @@ fn allocate_toolbar() {
     } else {
         MainToolbarWindow::open();
     }
-}
-
-/// `AllocateToolbar`, for the main window.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_allocate_toolbar() {
-    allocate_toolbar();
 }
 
 #[cfg(test)]

@@ -21,9 +21,11 @@ use crate::geometry_type::Rect;
 use crate::gfx_type::Colours;
 use crate::group_type::GroupID;
 use crate::industry_type::IndustryID;
+use crate::network_type::DestType;
 use crate::services::ByteSpan;
 use crate::station_gui::{StationCoverageType, StationPickerCaptures};
 use crate::station_type::StationID;
+use crate::strings_func::sink_into;
 use crate::tile_type::TileIndex;
 use crate::tilehighlight_type::ViewportDragDropSelectionProcess;
 use crate::town_type::TownID;
@@ -38,24 +40,24 @@ crate::abi::service_table! {
     fn abi_service_table;
     /// The functions of C++ windows.
     "OpenTTDWindowOpeners" ["window_openers"] => pub struct Openers {
-        /// `AskExitToGameMenu()`.
-        pub ask_exit_to_game_menu: extern "C" fn(),
         /// `CheckRedrawRailWaypointCoverage(w)`.
         pub check_redraw_rail_waypoint_coverage: extern "C" fn(*const WindowRecord),
         /// `CheckRedrawRoadWaypointCoverage(w)`.
         pub check_redraw_road_waypoint_coverage: extern "C" fn(*const WindowRecord),
         /// `CheckRedrawStationCoverage(w)`.
         pub check_redraw_station_coverage: extern "C" fn(*const WindowRecord),
-        /// `DoZoomInOutWindow(how, w)`.
-        pub do_zoom_in_out_window: extern "C" fn(u8, *mut WindowRecord) -> u8,
         /// `DrawCompanyManagerFace(cmf, colour, r)`.
         pub draw_company_manager_face: extern "C" fn(*const CompanyManagerFace, Colours, *const Rect),
         /// `DrawStationCoverageAreaText(r, sct, rad, supplies)`.
         pub draw_station_coverage_area_text: extern "C" fn(*const Rect, StationCoverageType, i32, bool) -> i32,
+        /// `GetStatusbarNews()`.
+        pub get_statusbar_news: extern "C" fn() -> *const NewsItem,
         /// `GetVehicleImageCellSize(type, image_type)`, into the last argument.
         pub get_vehicle_image_cell_size: extern "C" fn(VehicleType, EngineImageType, *mut VehicleCellSize),
         /// `GUIPlaceProcDragXY(proc, start_tile, end_tile)`.
         pub gui_place_proc_drag_xy: extern "C" fn(ViewportDragDropSelectionProcess, TileIndex, TileIndex),
+        /// `HideActiveNewsMessage()`.
+        pub hide_active_news_message: extern "C" fn() -> u8,
         /// `InitDepotWindowBlockSizes()`.
         pub init_depot_window_block_sizes: extern "C" fn(),
         /// `InitNewsItemStructs()`.
@@ -70,6 +72,10 @@ crate::abi::service_table! {
         pub network_init_chat_message: extern "C" fn(),
         /// `NetworkReInitChatBoxSize()`.
         pub network_reinit_chat_box_size: extern "C" fn(),
+        /// `ni->GetStatusText()`, whose bytes the sink gets while the string lives.
+        pub news_item_get_status_text: extern "C" fn(*const NewsItem, extern "C" fn(*mut c_void, *const u8, usize), *mut c_void),
+        /// The bytes of `ni->headline`, borrowed from the item.
+        pub news_item_headline: extern "C" fn(*const NewsItem) -> ByteSpan,
         /// `proc(parent, confirmed)` of a `QueryCallbackProc *`, which a C++ window gave a question.
         pub query_callback: extern "C" fn(*mut c_void, *mut WindowRecord, bool),
         /// `ShowAIConfigWindow()`.
@@ -102,6 +108,8 @@ crate::abi::service_table! {
         pub show_found_town_window: extern "C" fn(),
         /// `ShowGameOptions()`.
         pub show_game_options: extern "C" fn(),
+        /// `ShowGenerateLandscape()`.
+        pub show_generate_landscape: extern "C" fn(),
         /// `ShowGSConfigWindow()`.
         pub show_gs_config_window: extern "C" fn(),
         /// `ShowHighscoreTable()`.
@@ -122,6 +130,12 @@ crate::abi::service_table! {
         pub show_music_window: extern "C" fn(),
         /// `ShowNetworkAskRelay(server_connection_string, relay_connection_string, token)`.
         pub show_network_ask_relay: extern "C" fn(ByteSpan, ByteSpan, ByteSpan),
+        /// `ShowNetworkChatQueryWindow(type, dest)`.
+        pub show_network_chat_query_window: extern "C" fn(DestType, i32),
+        /// `ShowNetworkContentListWindow()`.
+        pub show_network_content_list_window: extern "C" fn(),
+        /// `ShowNetworkGameWindow()`.
+        pub show_network_game_window: extern "C" fn(),
         /// `ShowNewGRFInspectWindow(feature, index)`.
         pub show_newgrf_inspect_window: extern "C" fn(u8, u32),
         /// `ShowNewGRFSettings(editable, show_params, exec_changes, _grfconfig)`.
@@ -130,8 +144,6 @@ crate::abi::service_table! {
         pub show_orders_window: extern "C" fn(VehicleRef),
         /// `ShowSaveLoadDialog(abstract_filetype, fop)`.
         pub show_save_load_dialog: extern "C" fn(AbstractFileType, SaveLoadOperation),
-        /// `ShowScreenshotWindow()`.
-        pub show_screenshot_window: extern "C" fn(),
         /// `ShowScriptDebugWindow(show_company, new_window)`.
         pub show_script_debug_window: extern "C" fn(CompanyID, bool),
         /// `ShowSelectRailWaypointIfNeeded(TileArea(tile, w, h), proc)`, as the next.
@@ -155,12 +167,14 @@ crate::abi::service_table! {
         pub show_town_directory: extern "C" fn(),
         /// `ShowTownViewWindow(town)`.
         pub show_town_view_window: extern "C" fn(TownID),
-        /// `ShowTransparencyToolbar()`.
-        pub show_transparency_toolbar: extern "C" fn(),
         /// `ShowVehicleViewWindow(v)`.
         pub show_vehicle_view_window: extern "C" fn(VehicleRef),
         /// `SmallMapWindow::SmallMapCenterOnCurrentPos()` of the small map, if it is open.
         pub small_map_center_on_current_pos: extern "C" fn(),
+        /// `StartNewGameWithoutGUI(seed)`.
+        pub start_new_game_without_gui: extern "C" fn(u32),
+        /// `StartScenarioEditor()`.
+        pub start_scenario_editor: extern "C" fn(),
         /// `StartStopVehicle(v, texteffect)`.
         pub start_stop_vehicle: extern "C" fn(VehicleRef, bool),
     }
@@ -364,11 +378,6 @@ pub fn show_music_window() {
     (openers().show_music_window)();
 }
 
-/// `ShowScreenshotWindow` (`screenshot_gui.h`): open the screenshot window. It goes with #1509.
-pub fn show_screenshot_window() {
-    (openers().show_screenshot_window)();
-}
-
 /// `ShowScriptDebugWindow` (`script/script_gui.h`): open the script debug window and select the
 /// given company, or open a new window. It goes with #1518.
 pub fn show_script_debug_window(show_company: CompanyID, new_window: bool) {
@@ -390,14 +399,85 @@ pub fn show_town_directory() {
     (openers().show_town_directory)();
 }
 
-/// `ShowTransparencyToolbar` (`transparency_gui.h`): open the transparency toolbar. It goes with
-/// #1509.
-pub fn show_transparency_toolbar() {
-    (openers().show_transparency_toolbar)();
-}
-
 /// `InitNewsItemStructs` (`news_func.h`): initialize the news-items data structures. It goes with
 /// #1510.
 pub(crate) fn init_news_item_structs() {
     (openers().init_news_item_structs)();
+}
+
+/// `NewsItem`, which is C++ until #1510 ports the news.
+#[repr(C)]
+#[derive(Debug)]
+pub struct NewsItem {
+    _opaque: [u8; 0],
+}
+
+/// `GetStatusbarNews` (`news_func.h`): get pointer to the current status bar news item, which lives
+/// until the next change of the news. It enters no window, and goes with #1510.
+#[expect(unsafe_code, reason = "names what the pointer refers to")]
+#[must_use]
+pub fn get_statusbar_news<'a>() -> Option<&'a NewsItem> {
+    // SAFETY: Null, or an item of the list. The type has no bytes to alias.
+    unsafe { (table().get_statusbar_news)().as_ref() }
+}
+
+/// `NewsItem::GetStatusText` (`news_type.h`): gets the status bar message string for this news item.
+/// It enters no window, and goes with #1510.
+#[must_use]
+pub fn news_item_get_status_text(ni: &NewsItem) -> Vec<u8> {
+    let mut text = Vec::new();
+    let (sink, target) = sink_into(&mut text);
+    (table().news_item_get_status_text)(ni, sink, target);
+    text
+}
+
+/// `NewsItem::headline`. It goes with #1510.
+#[expect(unsafe_code, reason = "reads the bytes of the item's string")]
+#[must_use]
+pub fn news_item_headline(ni: &NewsItem) -> &[u8] {
+    // SAFETY: The item owns the bytes and lives as long as the borrow.
+    unsafe { (table().news_item_headline)(ni).bytes() }
+}
+
+/// `HideActiveNewsMessage` (`news_gui.h`): close active news message window. Returns whether there
+/// was one. It goes with #1510.
+#[expect(
+    clippy::must_use_candidate,
+    reason = "it closes the window in any case"
+)]
+pub fn hide_active_news_message() -> bool {
+    (openers().hide_active_news_message)() != 0
+}
+
+/// `ShowGenerateLandscape` (`gui.h`): start with a normal game. It goes with #1517.
+pub fn show_generate_landscape() {
+    (openers().show_generate_landscape)();
+}
+
+/// `StartScenarioEditor` (`genworld.h`): start with a scenario editor. It goes with #1517.
+pub fn start_scenario_editor() {
+    (openers().start_scenario_editor)();
+}
+
+/// `StartNewGameWithoutGUI` (`genworld.h`): start a normal game without the GUI. It goes with #1517.
+pub fn start_new_game_without_gui(seed: u32) {
+    (openers().start_new_game_without_gui)(seed);
+}
+
+/// `ShowNetworkGameWindow` (`network/network_gui.h`): open the list of network games. It goes with
+/// #1519.
+pub fn show_network_game_window() {
+    (openers().show_network_game_window)();
+}
+
+/// `ShowNetworkContentListWindow` (`network/network_content.h`) without a list: show the content
+/// list window with all types of content. It goes with #1519.
+pub fn show_network_content_list_window() {
+    (openers().show_network_content_list_window)();
+}
+
+/// `ShowNetworkChatQueryWindow` (`network/network_gui.h`): show the chat window. `dest` is the
+/// destination index, i.e. a company or a client, depending on `type`. It goes with #1519.
+pub fn show_network_chat_query_window(r#type: DestType, dest: i32) {
+    (openers().show_network_chat_query_window)(r#type, dest);
 }

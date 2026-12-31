@@ -112,7 +112,9 @@ use crate::void_cmd::draw_tile_void;
 use crate::water_cmd::draw::draw_tile_water;
 use crate::window::rust_window;
 use crate::window_func::get_main_window;
+use crate::window_gui::TooltipCloseCondition;
 use crate::window_gui::{WindowRecord, WindowRef};
+use crate::window_type::WidgetID;
 use crate::zoom_func::{scale_by_zoom, un_scale_by_zoom, un_scale_by_zoom_lower};
 use crate::zoom_type::{ZOOM_BASE, ZOOM_BASE_SHIFT, ZoomLevel};
 use sprites::ViewportDrawer;
@@ -125,8 +127,13 @@ crate::abi::service_table! {
         /// Draw the viewport's link graph overlay to an area in window coordinates, if it has
         /// one that shows anything.
         pub draw_overlay: extern "C" fn(*const Viewport, *mut DrawPixelInfo),
+        /// Give the viewport of the window a new link graph overlay without a cargo and a company:
+        /// `std::make_shared<LinkGraphOverlay>(w, widget, 0, CompanyMask{}, scale)`.
+        pub new_viewport_overlay: extern "C" fn(*mut WindowRecord, WidgetID, u32),
         /// `RebuildViewportOverlay(w)`: the overlay of the window's viewport changed its place.
         pub rebuild_viewport_overlay: extern "C" fn(*mut WindowRecord),
+        /// `w->viewport->overlay->ShowTooltip(pt, close_cond)`.
+        pub show_viewport_overlay_tooltip: extern "C" fn(*mut WindowRecord, Point, TooltipCloseCondition) -> u8,
     }
 }
 

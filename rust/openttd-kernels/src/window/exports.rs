@@ -17,13 +17,11 @@ use super::input::{
 use super::list::delete_closed_windows;
 use super::mouse::{handle_mouse_events, input_loop};
 use super::opening::{
-    bring_window_to_front_by_id, close_all_non_vital_windows, close_non_vital_windows,
-    re_init_all_windows,
+    bring_window_to_front_by_id, close_all_non_vital_windows, re_init_all_windows,
 };
 use super::placing::{
     get_main_view_bottom, get_main_view_top, get_toolbar_aligned_window_position,
-    position_network_chat_window, position_news_message, position_statusbar, relocate_all_windows,
-    resize_window,
+    position_network_chat_window, position_news_message, resize_window,
 };
 use super::update::update_windows;
 use crate::company_type::CompanyID;
@@ -347,13 +345,6 @@ pub extern "C" fn openttd_rust_bring_window_to_front_by_id(
     ))
 }
 
-/// `CloseNonVitalWindows`.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "export")]
-pub extern "C" fn openttd_rust_close_non_vital_windows() {
-    close_non_vital_windows();
-}
-
 /// `CloseAllNonVitalWindows`.
 #[unsafe(no_mangle)]
 #[expect(unsafe_code, reason = "export")]
@@ -473,25 +464,11 @@ pub extern "C" fn openttd_rust_window_set_shaded(w: *mut WindowRecord, make_shad
     WindowRef::new(w).set_shaded(make_shaded);
 }
 
-/// `RelocateAllWindows`.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "export")]
-pub extern "C" fn openttd_rust_relocate_all_windows(new_width: i32, new_height: i32) {
-    relocate_all_windows(new_width, new_height);
-}
-
 /// `Window::InitNested`.
 #[unsafe(no_mangle)]
 #[expect(unsafe_code, reason = "export")]
 pub extern "C" fn openttd_rust_window_init_nested(w: *mut WindowRecord, window_number: i32) {
     WindowRef::new(w).init_nested(WindowNumber::from_base(window_number));
-}
-
-/// `PositionStatusbar`.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "export")]
-pub extern "C" fn openttd_rust_position_statusbar(w: *mut WindowRecord) {
-    position_statusbar(WindowRef::from_ptr(w));
 }
 
 /// `PositionNetworkChatWindow`.

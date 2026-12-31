@@ -22,7 +22,6 @@
 #include "timer/timer_game_tick.h"
 #include "timer/timer_game_economy.h"
 #include "timer/timer_window.h"
-#include "date_gui.h"
 #include "vehicle_gui.h"
 #include "settings_type.h"
 #include "timetable_cmd.h"
@@ -637,11 +636,7 @@ struct TimetableWindow : Window {
 					this->change_timetable_all = _ctrl_pressed;
 					ShowQueryString({}, STR_TIMETABLE_START_SECONDS_QUERY, 6, this, CS_NUMERAL, QueryStringFlag::AcceptUnchanged);
 				} else {
-					ShowSetDateWindow(this, v->index.base(), TimerGameEconomy::date, TimerGameEconomy::year, TimerGameEconomy::year + MAX_TIMETABLE_START_YEARS,
-						[ctrl=_ctrl_pressed](const Window *w, TimerGameEconomy::Date date) {
-							Command<CMD_SET_TIMETABLE_START>::Post(STR_ERROR_CAN_T_TIMETABLE_VEHICLE, w->window_number, ctrl, GetStartTickFromDate(date));
-						}
-					);
+					openttd_rust_show_timetable_start_window(this, v->index.base(), _ctrl_pressed);
 				}
 				break;
 

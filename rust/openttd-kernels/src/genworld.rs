@@ -36,6 +36,7 @@ use crate::timer_game_tick::{set_tick_counter, tick_counter};
 use crate::viewport::mark_tile_dirty_by_tile;
 use crate::viewport::movement::scroll_main_window_to_tile;
 use crate::viewport::placing::{reset_object_to_place, set_object_to_place};
+use crate::window::installed::{setup_colours_and_initial_window, show_vital_windows};
 use crate::window::installed::{show_first_error, unshow_critical_error};
 use crate::window::opening::{close_all_non_vital_windows, reset_window_system};
 use crate::window_type::{WindowClass, WindowNumber};
@@ -272,14 +273,10 @@ crate::abi::service_table! {
         pub session_frame: extern "C" fn(*mut OpenTTDWorldFrame) -> *mut OpenTTDSessionFrame,
         /// `SetGeneratingWorldProgress(cls, total)`, in the frame; false when it threw.
         pub set_progress: extern "C" fn(*mut OpenTTDWorldFrame, GenWorldProgress, u32) -> bool,
-        /// `SetupColoursAndInitialWindow`.
-        pub setup_windows: extern "C" fn(),
         /// `ShowNewGRFError`.
         pub show_grf_error: extern "C" fn(),
         /// `ShowGenerateWorldProgress`.
         pub show_progress: extern "C" fn(),
-        /// `ShowVitalWindows`.
-        pub show_windows: extern "C" fn(),
         /// `GenerateTowns`' table.
         pub town: *const crate::town::founding::FoundingServices,
         /// Build `GenerateTowns`' native storage in the frame.
@@ -610,7 +607,7 @@ pub(crate) fn _generate_world(session: &crate::session::Session<'_>) -> crate::s
         set_current_company(info.lc.get());
         /* Show all vital windows again, because we have hidden them. */
         if crate::session::game_mode() != GameMode::GM_MENU {
-            (s.show_windows)();
+            show_vital_windows();
         }
 
         world.set_generating_world_progress(GenWorldProgress::GWP_GAME_START, 1)?;
@@ -850,7 +847,7 @@ pub(crate) fn generate_world(
     reset_window_system();
 
     /* Create toolbars */
-    (s.setup_windows)();
+    setup_colours_and_initial_window();
     place_cursor();
 
     unshow_critical_error();

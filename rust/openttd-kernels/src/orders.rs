@@ -5541,7 +5541,7 @@ pub(crate) fn cmd_order_refit(
     clippy::cast_sign_loss,
     reason = "the original's conversion to `TickCounter`"
 )]
-pub(crate) fn get_start_tick_from_date(start_date: EconomyDate) -> TickCounter {
+pub fn get_start_tick_from_date(start_date: EconomyDate) -> TickCounter {
     /* Calculate the offset in ticks from the current date. */
     let mut tick_offset: Ticks = (start_date - crate::timer_game_common::economy_date())
         .base()
@@ -5574,13 +5574,6 @@ pub(crate) fn get_date_from_start_tick(start_tick: TickCounter) -> EconomyDate {
 
     /* Return the current date plus the offset in days. */
     crate::timer_game_common::economy_date() + tick_offset / DAY_TICKS
-}
-
-/// `GetStartTickFromDate`, for the C++ callers.
-#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_orders_start_tick(start_date: i32) -> u64 {
-    get_start_tick_from_date(EconomyDate::from_base(start_date))
 }
 /// `GetDateFromStartTick`, for the C++ callers.
 #[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
@@ -6050,13 +6043,13 @@ fn vehicle_timetable_sorter(a: VehicleRef, b: VehicleRef) -> bool {
 
 /// `CmdSetTimetableStart`'s arguments.
 #[derive(Clone, Copy)]
-pub(crate) struct CmdSetTimetableStart {
+pub struct CmdSetTimetableStart {
     /// Vehicle ID.
-    pub(crate) veh_id: VehicleID,
+    pub veh_id: VehicleID,
     /// Set to set timetable start for all vehicles sharing this order.
-    pub(crate) timetable_all: bool,
+    pub timetable_all: bool,
     /// The `TimerGameTick::counter` tick when the timetable starts.
-    pub(crate) start_tick: TickCounter,
+    pub start_tick: TickCounter,
 }
 
 command_args!(CMD_SET_TIMETABLE_START: CmdSetTimetableStart { veh_id, timetable_all, start_tick });

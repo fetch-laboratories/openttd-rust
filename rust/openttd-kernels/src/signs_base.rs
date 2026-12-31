@@ -104,7 +104,7 @@ impl SignRef {
 
     /// `delete this`: destroy the sign, which is dead afterwards. Cleaning the pool closes
     /// no window.
-    pub(crate) fn delete(self) {
+    pub fn delete(self) {
         delete_rename_sign_window(self.index());
         self.free();
     }
@@ -119,7 +119,8 @@ impl SignRef {
         @public both x, set_x: i32;
         /// Where the sign stands.
         @public both y, set_y: i32;
-        both z, set_z: i32;
+        /// Where the sign stands.
+        @public both z, set_z: i32;
         /// The company that placed it, or another owner.
         @public both owner, set_owner: Owner;
         both sign, set_sign: TrackedViewportSign;

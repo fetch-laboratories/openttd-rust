@@ -18,6 +18,7 @@
 //! [`Failure`], for which [`crate::saveload::control`] does what `SlError` does. What was
 //! converted before it stays converted.
 
+use crate::window::installed::setup_colours_and_initial_window;
 use std::ffi::{CStr, c_char};
 use std::num::Wrapping;
 
@@ -268,7 +269,7 @@ fn identify_storage_owners(s: &Shared) {
 }
 
 /// `UpdateAllVirtCoords`: update the viewport coordinates of all signs.
-pub(crate) fn update_all_virt_coords(s: &Shared) {
+pub fn update_all_virt_coords(s: &Shared) {
     update_all_station_virt_coords(s);
     update_all_sign_virt_coords();
     update_all_town_virt_coords(s);
@@ -296,7 +297,7 @@ fn initialize_windows_and_caches(a: &Services) {
 
     /* Initialize windows */
     reset_window_system();
-    (world.setup_windows)();
+    setup_colours_and_initial_window();
 
     /* Update coordinates of the signs. */
     clear_all_cached_names(s);

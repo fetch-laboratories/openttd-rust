@@ -409,7 +409,7 @@ pub(crate) fn show_error_message(wl: WarningLevel, data: ErrorMessageData) {
 }
 
 /// `HideActiveErrorMessage`: close active error message window. Returns whether a window was closed.
-fn hide_active_error_message() -> bool {
+pub(crate) fn hide_active_error_message() -> bool {
     let Some(w) = error_window() else {
         return false;
     };
@@ -432,13 +432,6 @@ pub(crate) fn schedule_error_message(data: ErrorMessageData) {
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_clear_error_messages() {
     clear_error_messages();
-}
-
-/// `HideActiveErrorMessage`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_hide_active_error_message() -> u8 {
-    hide_active_error_message().into()
 }
 
 /// `ShowErrorMessage`, with the bytes of the three encoded strings.

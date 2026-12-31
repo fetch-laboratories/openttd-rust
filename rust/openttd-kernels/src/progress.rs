@@ -16,7 +16,7 @@ static IN_MODAL_PROGRESS: GameState<bool> = GameState::new(false);
 
 /// `HasModalProgress`: check if we are currently in a modal progress state.
 #[expect(unsafe_code, reason = "one load of the module's static")]
-pub(crate) fn has_modal_progress() -> bool {
+pub fn has_modal_progress() -> bool {
     // SAFETY: The contract of `game_state.rs`; the load takes no reference.
     unsafe { IN_MODAL_PROGRESS.get().read() }
 }

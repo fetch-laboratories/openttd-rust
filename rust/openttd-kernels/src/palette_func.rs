@@ -44,7 +44,7 @@ pub(crate) fn is_valid_colours(colours: Colours) -> bool {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct ColourShade(u8);
-crate::enum_type::impl_underlying!(ColourShade, u8; to_underlying);
+crate::enum_type::impl_underlying!(ColourShade, u8; to_underlying, from_underlying);
 impl ColourShade {
     /// `SHADE_DARKER`.
     pub const SHADE_DARKER: Self = Self(1);

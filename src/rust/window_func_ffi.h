@@ -18,12 +18,11 @@ enum TextColour : uint16_t;
 extern "C" {
 extern Window *_focused_window; ///< Window that currently has focus.
 
-void OPENTTD_RUST_CALL openttd_rust_delete_all_messages();
 Window *OPENTTD_RUST_CALL openttd_rust_bring_window_to_front_by_id(WindowClass cls, int32_t number);
 void OPENTTD_RUST_CALL openttd_rust_close_all_non_vital_windows();
+void OPENTTD_RUST_CALL openttd_rust_show_vital_windows();
 void OPENTTD_RUST_CALL openttd_rust_close_company_windows(uint8_t id);
 void OPENTTD_RUST_CALL openttd_rust_draw_company_icon(uint8_t c, int x, int y);
-void OPENTTD_RUST_CALL openttd_rust_close_non_vital_windows();
 void OPENTTD_RUST_CALL openttd_rust_close_window_by_class(WindowClass cls, int32_t data);
 void OPENTTD_RUST_CALL openttd_rust_close_window_by_id(WindowClass cls, int32_t number, bool force, int32_t data);
 void OPENTTD_RUST_CALL openttd_rust_delete_closed_windows();
@@ -41,9 +40,7 @@ void OPENTTD_RUST_CALL openttd_rust_invalidate_window_classes_data(WindowClass c
 void OPENTTD_RUST_CALL openttd_rust_invalidate_window_data(WindowClass cls, int32_t number, int32_t data, bool gui_scope);
 void OPENTTD_RUST_CALL openttd_rust_position_network_chat_window(OpenTTDWindow *w);
 void OPENTTD_RUST_CALL openttd_rust_position_news_message(OpenTTDWindow *w);
-void OPENTTD_RUST_CALL openttd_rust_position_statusbar(OpenTTDWindow *w);
 void OPENTTD_RUST_CALL openttd_rust_re_init_all_windows(bool zoom_changed);
-void OPENTTD_RUST_CALL openttd_rust_relocate_all_windows(int32_t neww, int32_t newh);
 void OPENTTD_RUST_CALL openttd_rust_resize_window(OpenTTDWindow *w, int32_t delta_x, int32_t delta_y, bool clamp_to_screen, bool schedule_resize);
 void OPENTTD_RUST_CALL openttd_rust_set_window_classes_dirty(WindowClass cls);
 void OPENTTD_RUST_CALL openttd_rust_set_window_dirty(WindowClass cls, int32_t number);

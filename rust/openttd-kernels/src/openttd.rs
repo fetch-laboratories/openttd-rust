@@ -79,7 +79,6 @@ use crate::settings_type::settings_client;
 use crate::timer_game_common::{
     ConsoleException, IntervalTimer, Priority, TPeriod, Trigger, economy_month,
 };
-use crate::window_openers::openers;
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -115,7 +114,7 @@ pub(crate) fn exit_game() -> bool {
     EXIT_GAME.load(Ordering::SeqCst)
 }
 /// `_exit_game = value`.
-pub(crate) fn set_exit_game(value: bool) {
+pub fn set_exit_game(value: bool) {
     EXIT_GAME.store(value, Ordering::SeqCst);
 }
 
@@ -125,8 +124,6 @@ crate::abi::service_table! {
     "OpenTTDStartupServices" ["startup"] => pub struct StartupServices {
         /// `ALLOW_INVALID_SIGNATURE`: whether the build loads plugins without a valid signature.
         pub(crate) allow_invalid_signature: bool,
-        /// `AskExitGame()`.
-        pub(crate) ask_exit_game: extern "C" fn(),
         /// `VideoDriver::GetInstance()->ClaimMousePointer()`.
         pub(crate) claim_mouse_pointer: extern "C" fn(),
         /// `PoolBase::Clean(pt)`, over the pools whose shells are C++.
@@ -417,12 +414,6 @@ impl PauseModes {
     pub const fn none(self) -> bool {
         self.0 == 0
     }
-}
-
-/// `AskExitToGameMenu` (`openttd.h`): ask whether to leave the game for the title screen. It goes
-/// with #1509.
-pub fn ask_exit_to_game_menu() {
-    (openers().ask_exit_to_game_menu)();
 }
 
 #[cfg(test)]

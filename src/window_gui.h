@@ -1085,14 +1085,12 @@ Twindow *AllocateWindowDescFront(WindowDesc &desc, WindowNumber window_number, T
 
 inline void PositionNetworkChatWindow(Window *w) { openttd_rust_position_network_chat_window(w); }
 inline void PositionNewsMessage(Window *w) { openttd_rust_position_news_message(w); }
-inline void PositionStatusbar(Window *w) { openttd_rust_position_statusbar(w); }
 
 /**
  * Relocate all windows to fit the new size of the game application screen
  * @param neww New width of the game application screen
  * @param newh New height of the game application screen.
  */
-inline void RelocateAllWindows(int neww, int newh) { openttd_rust_relocate_all_windows(neww, newh); }
 
 /**
  * Resize the window.
@@ -1141,7 +1139,6 @@ inline Rect ScrollRect(Rect r, const Scrollbar &sb, int resize_step = 1)
  */
 inline void ViewportData::CancelFollow(const Window &viewport_window) { openttd_rust_viewport_cancel_follow(this, viewport_window.window_class); }
 
-inline void ZoomInOrOutToCursorWindow(bool in, Window *w) { openttd_rust_zoom_in_or_out_to_cursor_window(in, w); }
 
 inline bool ScrollWindowTo(int x, int y, int z, Window *w, bool instant = false) { return openttd_rust_scroll_window_to(x, y, z, w, instant) != 0; }
 inline bool ScrollWindowToTile(TileIndex tile, Window *w, bool instant = false) { return openttd_rust_scroll_window_to_tile(tile.base(), w, instant) != 0; }
@@ -1156,6 +1153,5 @@ inline void SetObjectToPlaceWnd(CursorID icon, PaletteID pal, HighLightStyle mod
  * @return true if the button is clicked, false if it's unclicked.
  */
 inline bool HandlePlacePushButton(Window *w, WidgetID widget, CursorID cursor, HighLightStyle mode) { return openttd_rust_handle_place_push_button(w, widget, cursor, mode) != 0; }
-inline void UpdateViewportPosition(Window *w, uint32_t delta_ms) { openttd_rust_update_viewport_position(w, delta_ms); }
 
 #endif /* WINDOW_GUI_H */

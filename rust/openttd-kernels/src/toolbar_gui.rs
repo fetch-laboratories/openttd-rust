@@ -95,24 +95,3 @@ pub fn set_starting_year(year: CalendarYear) {
     // Only change the date after changing cached values above.
     timer_game_economy::set_date(new_economy_date, 0);
 }
-
-/// `ToggleBoundingBoxes`, for the main window.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_toggle_bounding_boxes() {
-    toggle_bounding_boxes();
-}
-
-/// `ToggleDirtyBlocks`, for the main window.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_toggle_dirty_blocks() {
-    toggle_dirty_blocks();
-}
-
-/// `ToggleWidgetOutlines`, for the main window.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_toggle_widget_outlines() {
-    toggle_widget_outlines();
-}

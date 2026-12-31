@@ -23,7 +23,6 @@ const OpenTTDSessionServices &GetRustSessionServices() noexcept
 		.disaster = &DisasterServices(),
 		.engines = &GetRustEngineLoadingServices(),
 		.failed = [](OpenTTDSessionFrame *f) noexcept { return f->exception != nullptr; },
-		.fix_title_zoom = []() noexcept { FixTitleGameZoom(); },
 		.leave_survey = []() noexcept { _survey.Transmit(NetworkSurveyHandler::Reason::LEAVE); },
 		.links = &GetRustStationLinks(),
 		.music = []() noexcept { MusicLoop(); },

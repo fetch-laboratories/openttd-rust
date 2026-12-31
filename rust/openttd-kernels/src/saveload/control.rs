@@ -171,8 +171,6 @@ pub(crate) fn set_savegame_type(savegame_type: SavegameType) {
 }
 
 /// `_do_autosave`: are we doing an autosave at the moment?
-#[unsafe(export_name = "_do_autosave")]
-#[expect(unsafe_code, reason = "a static C++ uses by its symbol")]
 static DO_AUTOSAVE: GameState<bool> = GameState::new(false);
 
 /// `_sl.saveinprogress`: whether there is currently a save in progress.
@@ -941,7 +939,8 @@ pub(crate) fn set_do_autosave(autosave: bool) {
 
 /// `_do_autosave`.
 #[expect(unsafe_code, reason = "a load of the serialized global")]
-pub(crate) fn do_autosave() -> bool {
+#[must_use]
+pub fn do_autosave() -> bool {
     // SAFETY: The module's contract.
     unsafe { *DO_AUTOSAVE.get() }
 }
@@ -1002,7 +1001,7 @@ pub(crate) fn do_auto_or_netsave(counter: &mut FiosNumberedSaveName) {
 }
 
 /// `DoExitSave`: do a save when exiting the game (`_settings_client.gui.autosave_on_exit`).
-pub(crate) fn do_exit_save() {
+pub fn do_exit_save() {
     save_game(b"exit.sav", Subdirectory::AUTOSAVE_DIR, true);
 }
 

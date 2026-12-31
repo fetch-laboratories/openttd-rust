@@ -23,7 +23,6 @@ inline Window *GetMainWindow() { return openttd_rust_get_main_window(); }
 inline int GetMainViewTop() { return openttd_rust_get_main_view_top(); }
 inline int GetMainViewBottom() { return openttd_rust_get_main_view_bottom(); }
 
-void SetupColoursAndInitialWindow();
 inline void InputLoop() { openttd_rust_input_loop(); }
 
 inline void InvalidateWindowData(WindowClass cls, WindowNumber number, int data = 0, bool gui_scope = false) { openttd_rust_invalidate_window_data(cls, number, data, gui_scope); }
@@ -31,11 +30,9 @@ void InvalidateWindowData(WindowClass cls, WindowNumber number, ConvertibleThrou
 inline void InvalidateWindowClassesData(WindowClass cls, int data = 0, bool gui_scope = false) { openttd_rust_invalidate_window_classes_data(cls, data, gui_scope); }
 void InvalidateWindowClassesData(WindowClass cls, ConvertibleThroughBase auto data, bool gui_scope = false) { InvalidateWindowClassesData(cls, data.base(), gui_scope); }
 
-inline void CloseNonVitalWindows() { openttd_rust_close_non_vital_windows(); }
 inline void CloseAllNonVitalWindows() { openttd_rust_close_all_non_vital_windows(); }
-inline void DeleteAllMessages() { openttd_rust_delete_all_messages(); }
 inline void HideVitalWindows() { openttd_rust_hide_vital_windows(); }
-void ShowVitalWindows();
+inline void ShowVitalWindows() { openttd_rust_show_vital_windows(); }
 
 /**
  * Re-initialize all windows.

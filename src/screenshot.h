@@ -24,7 +24,6 @@ enum ScreenshotType : uint8_t {
 	SC_MINIMAP,     ///< Minimap screenshot.
 };
 
-inline void MakeScreenshotWithConfirm(ScreenshotType t) { openttd_rust_make_screenshot_with_confirm(t); }
 
 extern "C" RustVector<uint8_t> _screenshot_format_name; ///< Extension of the current screenshot format: Rust's static (screenshot.rs).
 
