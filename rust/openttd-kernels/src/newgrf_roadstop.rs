@@ -1749,8 +1749,8 @@ impl RoadStopSpecRef {
     /// Whether the spec is for this kind of road: neither for the other one alone.
     fn is_for_road_type(self, roadtype: RoadType) -> bool {
         let flags = self.flags();
-        !(flags.test(RoadStopSpecFlag::RoadOnly) && !road_type_is_road(roadtype)
-            || flags.test(RoadStopSpecFlag::TramOnly) && !road_type_is_tram(roadtype))
+        (!flags.test(RoadStopSpecFlag::RoadOnly) || road_type_is_road(roadtype))
+            && (!flags.test(RoadStopSpecFlag::TramOnly) || road_type_is_tram(roadtype))
     }
 
     /// `GetIfStopIsForType`: checks if the given `RoadStopSpec` is compatible with the given

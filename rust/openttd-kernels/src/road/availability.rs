@@ -70,6 +70,7 @@ pub fn has_any_road_types_avail(s: &Services, company: CompanyID, rtt: RoadTramT
 }
 /// `ValParamRoadType`: validate functions for rail building; true if the current company may
 /// build the road.
+#[must_use]
 pub fn val_param_road_type(shared: &Shared, roadtype: RoadType) -> bool {
     roadtype < RoadType::ROADTYPE_END
         && has_road_type_avail(services(shared), current_company(), roadtype)

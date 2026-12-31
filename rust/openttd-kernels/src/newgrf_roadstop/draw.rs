@@ -50,9 +50,14 @@ pub(crate) fn get_road_stop_layout(
     Some((process_registers(group, None), register))
 }
 
-/// `DrawRoadStopTile`: draw representation of a road stop tile for GUI purposes. `x` and `y` are the
-/// position of the image, `roadtype` the `RoadType` of the underlying road, `spec` the road stop's
-/// spec, `type` its station type and `view` its view.
+/// `DrawRoadStopTile`: draw representation of a road stop tile for GUI purposes.
+///
+/// `x` and `y` are the position of the image, `roadtype` the `RoadType` of the underlying road,
+/// `spec` the road stop's spec, `type` its station type and `view` its view.
+///
+/// # Panics
+///
+/// Where `roadtype` is invalid, as the original asserts.
 pub fn draw_road_stop_tile(
     x: i32,
     y: i32,
