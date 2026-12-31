@@ -560,6 +560,26 @@ def pull_discussion(head: str) -> tuple[str, list[str], str]:
     return author[1] if author else "", discussion(prefix, number), head
 
 
+def accepted_below(base: str, pulls: Mapping[int, str]) -> list[dict[str, Any]]:
+    """The growth records that the PRs `pulls`, given with their heads, add against
+    `base`, each accepted in the discussion of one that holds it."""
+    repository = os.environ["GITHUB_REPOSITORY"]
+    found: list[dict[str, Any]] = []
+    for number, head in pulls.items():
+        prefix = f"repos/{repository}"
+        body = json.loads(gh("api", f"{prefix}/pulls/{number}"))["body"]
+        author = ATTRIBUTION.search(body or "")
+        comments = discussion(prefix, number)
+        found += [
+            record
+            for record in records_between(base, head)
+            if record["kind"] == "growth"
+            and record not in found
+            and reviewed(record, comments, author[1] if author else "")
+        ]
+    return found
+
+
 def discussion(prefix: str, number: int, run: Callable[..., str] = gh) -> list[str]:
     """Ordinary comments and submitted review bodies of one PR; `run` is the
     caller's gh, such as ci.py's, which retries a read."""

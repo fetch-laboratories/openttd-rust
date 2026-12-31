@@ -517,6 +517,118 @@ class HoldTests(Stack):
         self.assertEqual(self.gate("pull_request", self.upper, event, self.base), 1)
 
 
+class OpenBelowTests(Stack):
+    """The growth of a PR stacked on one that is only open, as `native` judges it:
+    #1683 on #1671, whose sum no single record matched (#1690)."""
+
+    LOWER = {"error-messages.hpp": 25}
+    OWN = {"network_protocol.cpp": 13, "sound.cpp": 12}
+
+    def record(self, name: str, added: dict[str, int], parent: str) -> str:
+        """A commit whose cleanup records propose the growth `added`."""
+        reasons = ("reason", "existing_alternatives", "retiring_owner")
+        proposal = {
+            "kind": "growth",
+            "counter": "tools_cpp",
+            "added": added,
+            **dict.fromkeys((*reasons, "retirement_condition"), "r"),
+        }
+        path = f"{cleanup_contract.RECORDS}/{name}.json"
+        (self.root / path).parent.mkdir(parents=True, exist_ok=True)
+        self.comments[name] = [
+            "Agent: /review | Model: m | Reasoning effort: high\n```cleanup-acceptance\n"
+            + json.dumps({"head": "a" * 40, "accept": [proposal]})
+            + "\n```"
+        ]
+        return self.commit(path, parent, json.dumps([proposal]))
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.comments: dict[str, list[str]] = {}
+        self.lower = self.record("1", self.LOWER, self.base)
+        self.upper = self.record("2", self.OWN, self.lower)
+        self.pull(1, self.lower)
+        self.pull(2, self.upper)
+        self.tested = self.merge(self.base, self.upper)
+        self.opened = (1, 2)
+
+    def github(self, *arguments: str, **_: object) -> str:
+        path = arguments[-1]
+        number = path.split("/")[4]
+        if path.endswith("/comments"):
+            return json.dumps([[{"body": b} for b in self.comments[number]]])
+        if path.endswith("/reviews"):
+            return "[[]]"
+        found = json.loads(self.gh(*arguments))
+        body = f"Agent: /impl{number} | Model: m | Reasoning effort: high"
+        return json.dumps({**found, "body": body, "head": {"sha": self.upper}})
+
+    def judge(
+        self, added: dict[str, int], event: str = "workflow_dispatch"
+    ) -> tuple[bool, str]:
+        """Whether the gate refuses the growth `added` of #2's test merge."""
+        delta = {"counter": "tools_cpp", "old": 0, "new": 1, "added": added}
+        printed = io.StringIO()
+        self.git("checkout", "-q", "--detach", self.tested)
+        with (
+            self.event(event, {"inputs": {"pr": "2"}}),
+            patch.object(GROWTH.METRICS, "git", self.git),
+            patch.object(vcs, "gh", self.github),
+            patch.object(cleanup_contract, "gh", self.github),
+            # Its default `run` was bound when it was defined.
+            patch.object(
+                cleanup_contract,
+                "discussion",
+                partial(cleanup_contract.discussion, run=self.github),
+            ),
+            patch.object(cleanup_contract, "git", self.git),
+            patch.object(cleanup_contract, "ROOT", self.root),
+            contextlib.redirect_stdout(printed),
+            contextlib.redirect_stderr(printed),
+        ):
+            contract = cleanup_contract.context(self.base)
+            below = partial(GROWTH.records_below, self.base, self.tested)
+            refused = GROWTH.unaccepted([delta], contract, event, below)
+        return refused, printed.getvalue()
+
+    def test_a_growth_is_the_prs_own_record_and_the_accepted_ones_below(self) -> None:
+        both = self.LOWER | self.OWN
+        refused, printed = self.judge(both)
+        self.assertFalse(refused, printed)
+        self.assertIn('"accepted_at"', printed)
+        self.comments["2"] = []
+        refused, printed = self.judge(both)
+        self.assertFalse(refused, printed)
+        self.assertIn("pending review: growth tools_cpp", printed)
+
+    def test_any_other_sum_is_refused(self) -> None:
+        both = self.LOWER | self.OWN
+        refused, printed = self.judge(both | {"sound.cpp": 13})
+        self.assertTrue(refused)
+        self.assertIn("has no proposal", printed)
+        # A merge group and a push judge each PR's own growth alone.
+        for event in ("merge_group", "push"):
+            self.assertTrue(self.judge(both, event)[0], event)
+        # The PR below is closed, or its head has moved on past the one held here.
+        self.opened = (2,)
+        self.assertTrue(self.judge(both)[0])
+        self.opened = (1, 2)
+        self.pull(1, self.commit("later", self.lower))
+        self.assertTrue(self.judge(both)[0])
+
+    def test_the_record_below_counts_only_once_accepted(self) -> None:
+        self.comments["1"] = []
+        self.assertTrue(self.judge(self.LOWER | self.OWN)[0])
+
+    def test_an_unread_github_asks_for_a_record_of_the_whole_growth(self) -> None:
+        with patch.object(
+            GROWTH, "accepted_below", side_effect=subprocess.CalledProcessError(1, "gh")
+        ):
+            refused, printed = self.judge(self.LOWER | self.OWN)
+        self.assertTrue(refused)
+        self.assertIn("not read", printed)
+
+
 class StaleMergeTests(Stack):
     """GitHub's test merge of a PR, kept while the base moved on (#1568)."""
 
