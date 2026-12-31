@@ -48,7 +48,7 @@
     },
     "reason": "The review of #1678 found that nothing hears the sound a command's callback plays. The fixture posts a rail, a depot, a station and a tunnel with their callbacks, in both games, and mixes the output: heard when built, silent when refused or when sound.confirm is off.",
     "existing_alternatives": "The gui-* scenarios compare frames, commands and configuration and run with the null sound driver; the rest of sound-playback plays sounds directly, without a command.",
-    "retirement_condition": "With sound-console.cpp, when the comparison no longer runs the original's C++.",
-    "retiring_owner": "#1505"
+    "retirement_condition": "With the mixer boundary of sound-console.cpp, once the sound drivers are Rust and the fixture no longer mixes through C++.",
+    "retiring_owner": "#1521 (sound drivers), then #736 (fixtures)"
   }
 ]
