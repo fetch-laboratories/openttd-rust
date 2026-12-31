@@ -370,7 +370,7 @@ pub use crate::waypoint_base::WaypointRef;
 pub use crate::widget::custom::{CustomWidgetClass, GivenPlace, make_custom_widget};
 pub use crate::widget::{
     CompanyButtonRows, get_scaled_sprite_size, get_square_scaled_sprite_size,
-    get_vertical_dimension, make_background, make_company_button_rows, make_leaf,
+    get_vertical_dimension, make_background, make_company_button_rows, make_horizontal, make_leaf,
     make_nwidget_tree, make_nwidgets, make_spacer, make_vertical, setting_button_size,
 };
 pub use crate::widget_type::stacked_zero_size_planes::{SZSP_HORIZONTAL, SZSP_NONE, SZSP_VERTICAL};

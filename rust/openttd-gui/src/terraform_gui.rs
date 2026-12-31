@@ -22,7 +22,7 @@ use openttd_kernels::gfx_type::{Colours, WindowKeyCodes};
 use openttd_kernels::gui_api::{
     ANIMCURSOR_DEMOLISH, ANIMCURSOR_LOWERLAND, ANIMCURSOR_RAISELAND, CmdBuildObjectArea,
     CmdClearArea, CmdLevelLand, CmdTerraformLand, CommandCallback, CompanyRef, CursorID,
-    EventState, GameState, HighLightStyle, Hotkey, HotkeyList, INVALID_WIDGET, LevelMode,
+    EventState, GameState, HighLightStyle, Hotkey, HotkeyList, INVALID_WIDGET, LevelMode, Map,
     NWidgetPart, PAL_NONE, Point, PostedCommand, QueryCallback, QueryCallbackProc, Rect,
     RustWindowDesc, SPR_ARROW_DOWN, SPR_ARROW_UP, SPR_CURSOR_BUY_LAND, SPR_CURSOR_DESERT,
     SPR_CURSOR_LEVEL_LAND, SPR_CURSOR_ROCKY_AREA, SPR_CURSOR_SIGN, SPR_IMG_BUY_LAND,
@@ -91,10 +91,10 @@ fn end_within_edges(end_tile: TileIndex) -> TileIndex {
     /* When end_tile is MP_VOID, the error tile will not be visible to the
      * user. This happens when terraforming at the southern border. */
     if map.tile_x(end_tile) == map.max_x() {
-        end_tile = map.tile_add_xy(end_tile, -1, 0);
+        end_tile += map.diff(-1, 0);
     }
-    if map.tile_y(end_tile) == world.size_y() - 1 {
-        end_tile = map.tile_add_xy(end_tile, 0, -1);
+    if map.tile_y(end_tile) == Map::max_y(world.size_y()) {
+        end_tile += map.diff(0, -1);
     }
     end_tile
 }
@@ -198,7 +198,9 @@ impl TerraformToolbarWindow {
 
 /// `key | WKC_GLOBAL_HOTKEY`.
 const fn global(key: u8) -> u16 {
-    key as u16 | WindowKeyCodes::WKC_GLOBAL_HOTKEY.to_underlying()
+    WindowKeyCodes::WKC_GLOBAL_HOTKEY
+        .with_character(key)
+        .to_underlying()
 }
 
 /// `TerraformToolbarWindow::hotkeys`.
@@ -753,8 +755,8 @@ impl WindowHandler for ScenarioEditorLandscapeGenerationWindow {
     }
 
     fn on_timeout(&self, w: WindowRef) {
-        /* The buttons of the tools stay, and the selector of the desert's button is none. The widget
-         * with the dots is never lowered. */
+        /* The original skips the buttons of the tools and, as its ID comes before the others, the
+         * selector of the desert's button. The widget with the dots is never lowered. */
         for widget in [
             WID_ETT_INCREASE_SIZE,
             WID_ETT_DECREASE_SIZE,

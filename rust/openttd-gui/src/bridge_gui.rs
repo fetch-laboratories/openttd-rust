@@ -17,13 +17,13 @@ use crate::dropdown::show_drop_down_menu;
 use openttd_core::strings_type::TextDirection;
 use openttd_kernels::gfx_type::{Colours, FontSize, StringAlignment};
 use openttd_kernels::gui_api::{
-    BridgeType, BuildBridgeData, CmdBuildBridge, CommandCallback, Dimension, EventState, GUIList,
-    GameState, Listing, NWidgetPart, Point, PostedCommand, Rect, RustWindowDesc, SortButtonState,
-    TextStyle, VehicleType, WidgetID, WidgetSize, WidgetType, WindowCell, WindowClass,
-    WindowDefaultFlag, WindowDefaultFlags, WindowHandler, WindowNumber, WindowPosition, WindowRef,
-    World, clamp, close_window_by_class, ctrl_pressed, cursor, draw_sprite_ignore_padding,
-    draw_string_multi_line_with_clipping, find_window_by_id, game_mode, get_bridge_spec,
-    get_main_view_bottom, get_main_view_top, get_scaled_sprite_size, get_string,
+    BridgeSpecRef, BridgeType, BuildBridgeData, CmdBuildBridge, CommandCallback, Dimension,
+    EventState, GUIList, GameState, Listing, NWidgetPart, Point, PostedCommand, Rect,
+    RustWindowDesc, SortButtonState, TextStyle, VehicleType, WidgetID, WidgetSize, WidgetType,
+    WindowCell, WindowClass, WindowDefaultFlag, WindowDefaultFlags, WindowHandler, WindowNumber,
+    WindowPosition, WindowRef, World, clamp, close_window_by_class, ctrl_pressed, cursor,
+    draw_sprite_ignore_padding, draw_string_multi_line_with_clipping, find_window_by_id, game_mode,
+    get_bridge_spec, get_main_view_bottom, get_main_view_top, get_scaled_sprite_size, get_string,
     get_string_bounding_box, get_string_id_bounding_box, get_string_list_bounding_box,
     get_tunnel_bridge_length, is_bridge_available, list_buildable_bridges, maxdim, new_window,
     pack_velocity, screen_size, sort_button_width, widget_dimensions,
@@ -180,10 +180,9 @@ impl BuildBridgeWindow {
     }
 
     /// `GetBridgeSelectString`: get the string to draw in the selection list.
-    fn get_bridge_select_string(&self, bridge_data: &BuildBridgeData) -> Vec<u8> {
-        let spec = get_bridge_spec(bridge_data.index);
-        let material = Integer(spec.material_string().base().into());
-        let cost = Integer(bridge_data.cost.cast_unsigned());
+    fn get_bridge_select_string(&self, spec: BridgeSpecRef, cost: i64) -> Vec<u8> {
+        let material = Integer(spec.material().base().into());
+        let cost = Integer(cost.cast_unsigned());
         let is_editor = game_mode() == GameMode::GM_EDITOR;
         /* If the bridge has no meaningful speed limit, don't display it. */
         if spec.speed() == u16::MAX {
@@ -238,8 +237,9 @@ impl WindowHandler for BuildBridgeWindow {
                 let none = Dimension::default();
                 let (sprite_dim, text_dim) = self.bridges.with(|bridges| {
                     bridges.iter().fold((none, none), |(sprite, text), data| {
-                        let icon = get_scaled_sprite_size(get_bridge_spec(data.index).sprite());
-                        let string = self.get_bridge_select_string(data);
+                        let spec = get_bridge_spec(data.index);
+                        let icon = get_scaled_sprite_size(spec.sprite());
+                        let string = self.get_bridge_select_string(spec, data.cost);
                         let string = get_string_bounding_box(&string, FontSize::FS_NORMAL);
                         (maxdim(sprite, icon), maxdim(text, string))
                     })
@@ -319,7 +319,7 @@ impl WindowHandler for BuildBridgeWindow {
                         );
                         let _ = draw_string_multi_line_with_clipping(
                             tr.indent(icon_width + dimensions.hsep_normal, rtl),
-                            &self.get_bridge_select_string(data),
+                            &self.get_bridge_select_string(b, data.cost),
                             TextStyle::DEFAULT,
                         );
                         tr = tr.translate(0, step_height);

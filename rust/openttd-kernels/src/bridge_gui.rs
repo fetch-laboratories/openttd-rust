@@ -20,6 +20,7 @@ use crate::economy_type::Price;
 use crate::endian_buffer::PackCommand;
 use crate::error::show_command_error;
 use crate::map_func::World;
+use crate::overflowsafe_type::{add_i64, mul_i64};
 use crate::rail::rail_build_cost;
 use crate::rail_type::RailType;
 use crate::road::availability::road_type_is_road;
@@ -109,17 +110,22 @@ fn infrastructure_cost(bridge: &CmdBuildBridge, length: u32) -> i64 {
                 tram_rt = roadtype;
             }
 
-            let pieces = i64::from(length.wrapping_mul(2));
-            [road_rt, tram_rt]
-                .into_iter()
-                .filter(|&rt| rt != RoadType::INVALID_ROADTYPE)
-                .fold(0, |cost: i64, rt| {
-                    cost.saturating_add(road_build_cost(rt).saturating_mul(pieces))
-                })
+            let pieces = length.wrapping_mul(2).cast_signed();
+            let mut infra_cost = 0;
+            for rt in [road_rt, tram_rt] {
+                if rt != RoadType::INVALID_ROADTYPE {
+                    let mut cost = road_build_cost(rt);
+                    mul_i64(&mut cost, pieces);
+                    add_i64(&mut infra_cost, cost);
+                }
+            }
+            infra_cost
         }
         TransportType::TRANSPORT_RAIL => {
             let railtype = RailType::from_underlying(bridge.road_rail_type);
-            rail_build_cost(railtype).saturating_mul(i64::from(length))
+            let mut infra_cost = rail_build_cost(railtype);
+            mul_i64(&mut infra_cost, length.cast_signed());
+            infra_cost
         }
         _ => 0,
     }
@@ -147,8 +153,7 @@ pub fn list_buildable_bridges(
             if !ret.failed() {
                 /* check which bridges can be built */
                 let length = bridge_len.wrapping_add(2);
-                let tot_bridgedata_len =
-                    calc_bridge_len_cost_factor(length.cast_signed()).cast_unsigned();
+                let tot_bridgedata_len = calc_bridge_len_cost_factor(length.cast_signed());
                 let infra_cost = infrastructure_cost(&bridge, length);
 
                 /* loop for all bridgetypes */
@@ -158,14 +163,12 @@ pub fn list_buildable_bridges(
                         /* bridge is accepted, add to list */
                         /* Add to terraforming & bulldozing costs the cost of the
                          * bridge itself (not computed with DoCommandFlag::QueryCost) */
-                        let itself = price(Price::PR_BUILD_BRIDGE)
-                            .saturating_mul(tot_bridgedata_len.into())
-                            .saturating_mul(get_bridge_spec(index).price().into())
-                            >> 8;
-                        let cost = ret
-                            .get_cost()
-                            .saturating_add(itself)
-                            .saturating_add(infra_cost);
+                        let mut itself = price(Price::PR_BUILD_BRIDGE);
+                        mul_i64(&mut itself, tot_bridgedata_len);
+                        mul_i64(&mut itself, get_bridge_spec(index).price().into());
+                        let mut cost = ret.get_cost();
+                        add_i64(&mut cost, itself >> 8);
+                        add_i64(&mut cost, infra_cost);
                         bl.push(BuildBridgeData { index, cost });
                     }
                 }

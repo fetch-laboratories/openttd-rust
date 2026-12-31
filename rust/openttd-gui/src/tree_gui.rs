@@ -8,7 +8,7 @@
 //! GUIs for building trees (`tree_gui.cpp`): the window that plants them. In the scenario editor it
 //! plants groups of them too, and trees all over the map.
 
-use openttd_kernels::gfx_type::{Colours, PaletteID, SpriteID};
+use openttd_kernels::gfx_type::Colours;
 use openttd_kernels::gui_api::{
     CmdPlantTree, CommandCallback, CompanyRef, Dimension, HighLightStyle, NWidContainerFlag,
     NWidContainerFlags, NWidgetPart, PAL_NONE, PALETTE_TO_GREEN, PALETTE_TO_PALE_GREEN,
@@ -18,13 +18,13 @@ use openttd_kernels::gui_api::{
     WidgetType, WindowClass, WindowDefaultFlag, WindowDefaultFlags, WindowHandler, WindowNumber,
     WindowPosition, WindowRef, allocate_window_desc_front, ceil_div, centre_bounds, ctrl_pressed,
     draw_sprite, game_mode, get_sprite_size, gui_zoom, interactive_random_range, local_company,
-    make_nwidget_tree, mark_whole_screen_dirty, new_window, plant_tree_group_around_tile,
-    plant_trees_randomly, reset_object_to_place, scale_gui_trad, set_object_to_place,
-    settings_game, snd_confirm_beep, tile_virt_xy, vp_select_tiles_with_method, vp_start_dragging,
-    vp_start_place_sizing,
+    make_background, make_horizontal, make_vertical, mark_whole_screen_dirty, new_window,
+    plant_tree_group_around_tile, plant_trees_randomly, reset_object_to_place, scale_gui_trad,
+    set_object_to_place, settings_game, snd_confirm_beep, tile_virt_xy,
+    vp_select_tiles_with_method, vp_start_dragging, vp_start_place_sizing,
 };
 use openttd_kernels::openttd::GameMode;
-use openttd_kernels::services_assert::{native_assert, shared};
+use openttd_kernels::services_assert::{native_assert, not_reached, shared};
 use openttd_kernels::strings_type::StringID;
 use openttd_kernels::table::strings::{
     STR_ERROR_CAN_T_PLANT_TREE_HERE, STR_PLANT_TREE_CAPTION, STR_PLANT_TREE_TOOLTIP,
@@ -38,7 +38,7 @@ use openttd_kernels::tile_type::TileIndex;
 use openttd_kernels::tree_map::TreeType;
 use openttd_kernels::widget::part_functions::{
     end_container, ncontainer, ncontainer_flags, nwidget, nwidget_function, nwidget_id, set_fill,
-    set_padding_all, set_pip, set_string_tip, set_tool_tip,
+    set_padding_all, set_pip, set_string_tip,
 };
 use openttd_kernels::widgets::{
     WID_BT_MANY_RANDOM, WID_BT_MODE_FOREST_LG, WID_BT_MODE_FOREST_SM, WID_BT_MODE_NORMAL,
@@ -46,24 +46,19 @@ use openttd_kernels::widgets::{
 };
 use std::cell::Cell;
 
-/// `{sprite, pal}`.
-const fn tree(sprite: SpriteID, pal: PaletteID) -> PalSpriteID {
-    PalSpriteID { sprite, pal }
-}
-
 /// `tree_sprites`: tree sprites with their palettes.
 #[rustfmt::skip] // The rows of the original.
 const TREE_SPRITES: [PalSpriteID; 41] = [
-    tree(1621, PAL_NONE), tree(1635, PAL_NONE), tree(1656, PAL_NONE), tree(1579, PAL_NONE),
-    tree(1607, PAL_NONE), tree(1593, PAL_NONE), tree(1614, PAL_NONE), tree(1586, PAL_NONE),
-    tree(1663, PAL_NONE), tree(1677, PAL_NONE), tree(1691, PAL_NONE), tree(1705, PAL_NONE),
-    tree(1711, PAL_NONE), tree(1746, PAL_NONE), tree(1753, PAL_NONE), tree(1732, PAL_NONE),
-    tree(1739, PAL_NONE), tree(1718, PAL_NONE), tree(1725, PAL_NONE), tree(1760, PAL_NONE),
-    tree(1838, PAL_NONE), tree(1844, PAL_NONE), tree(1866, PAL_NONE), tree(1871, PAL_NONE),
-    tree(1899, PAL_NONE), tree(1935, PAL_NONE), tree(1928, PAL_NONE), tree(1915, PAL_NONE),
-    tree(1887, PAL_NONE), tree(1908, PAL_NONE), tree(1824, PAL_NONE), tree(1943, PAL_NONE),
-    tree(1950, PAL_NONE), tree(1957, PALETTE_TO_GREEN), tree(1964, PALETTE_TO_RED), tree(1971, PAL_NONE),
-    tree(1978, PAL_NONE), tree(1985, PALETTE_TO_RED), tree(1992, PALETTE_TO_PALE_GREEN), tree(1999, PALETTE_TO_YELLOW), tree(2006, PALETTE_TO_RED),
+    PalSpriteID::new(1621, PAL_NONE), PalSpriteID::new(1635, PAL_NONE), PalSpriteID::new(1656, PAL_NONE), PalSpriteID::new(1579, PAL_NONE),
+    PalSpriteID::new(1607, PAL_NONE), PalSpriteID::new(1593, PAL_NONE), PalSpriteID::new(1614, PAL_NONE), PalSpriteID::new(1586, PAL_NONE),
+    PalSpriteID::new(1663, PAL_NONE), PalSpriteID::new(1677, PAL_NONE), PalSpriteID::new(1691, PAL_NONE), PalSpriteID::new(1705, PAL_NONE),
+    PalSpriteID::new(1711, PAL_NONE), PalSpriteID::new(1746, PAL_NONE), PalSpriteID::new(1753, PAL_NONE), PalSpriteID::new(1732, PAL_NONE),
+    PalSpriteID::new(1739, PAL_NONE), PalSpriteID::new(1718, PAL_NONE), PalSpriteID::new(1725, PAL_NONE), PalSpriteID::new(1760, PAL_NONE),
+    PalSpriteID::new(1838, PAL_NONE), PalSpriteID::new(1844, PAL_NONE), PalSpriteID::new(1866, PAL_NONE), PalSpriteID::new(1871, PAL_NONE),
+    PalSpriteID::new(1899, PAL_NONE), PalSpriteID::new(1935, PAL_NONE), PalSpriteID::new(1928, PAL_NONE), PalSpriteID::new(1915, PAL_NONE),
+    PalSpriteID::new(1887, PAL_NONE), PalSpriteID::new(1908, PAL_NONE), PalSpriteID::new(1824, PAL_NONE), PalSpriteID::new(1943, PAL_NONE),
+    PalSpriteID::new(1950, PAL_NONE), PalSpriteID::new(1957, PALETTE_TO_GREEN), PalSpriteID::new(1964, PALETTE_TO_RED), PalSpriteID::new(1971, PAL_NONE),
+    PalSpriteID::new(1978, PAL_NONE), PalSpriteID::new(1985, PALETTE_TO_RED), PalSpriteID::new(1992, PALETTE_TO_PALE_GREEN), PalSpriteID::new(1999, PALETTE_TO_YELLOW), PalSpriteID::new(2006, PALETTE_TO_RED),
 ];
 
 /// The first tree type of the landscape and the number of its types.
@@ -181,9 +176,10 @@ impl BuildTreesWindow {
         }
 
         w.lower_widget(match self.mode.get() {
+            PlantingMode::PM_NORMAL => WID_BT_MODE_NORMAL,
             PlantingMode::PM_FOREST_SM => WID_BT_MODE_FOREST_SM,
             PlantingMode::PM_FOREST_LG => WID_BT_MODE_FOREST_LG,
-            _ => WID_BT_MODE_NORMAL,
+            _ => not_reached(),
         });
 
         w.set_dirty();
@@ -373,7 +369,7 @@ const EQUAL_SIZE: NWidContainerFlags =
 ///
 /// This does not use a `NWID_MATRIX` or `WWT_MATRIX` control as those are more difficult to get
 /// producing the correct result than dynamically building the widgets is.
-fn make_tree_type_buttons() -> Option<WidgetRef> {
+fn make_tree_type_buttons() -> WidgetRef {
     let (type_base, type_count) = types_of_landscape();
 
     /* Toyland has 9 tree types, which look better in 3x3 than 4x3 */
@@ -381,33 +377,26 @@ fn make_tree_type_buttons() -> Option<WidgetRef> {
     let num_rows = ceil_div(type_count.into(), num_columns);
     let mut cur_type = type_base;
 
-    let mut parts = vec![
-        ncontainer_flags(WidgetType::NWID_VERTICAL, EQUAL_SIZE),
-        set_pip(0, 1, 0),
-    ];
+    let vstack = make_vertical(EQUAL_SIZE);
+    vstack.set_pip(0, 1, 0);
 
     for _row in 0..num_rows {
-        parts.push(ncontainer_flags(WidgetType::NWID_HORIZONTAL, EQUAL_SIZE));
-        parts.push(set_pip(0, 1, 0));
+        let hstack = make_horizontal(EQUAL_SIZE);
+        hstack.set_pip(0, 1, 0);
         for _col in 0..num_columns {
             if cur_type > type_base + type_count {
                 break;
             }
             let widget = WID_BT_TYPE_BUTTON_FIRST + WidgetID::from(cur_type);
-            parts.push(nwidget_id(
-                WidgetType::WWT_PANEL,
-                Colours::COLOUR_GREY,
-                widget,
-            ));
-            parts.push(set_tool_tip(STR_PLANT_TREE_TOOLTIP));
-            parts.push(end_container());
+            let button = make_background(WidgetType::WWT_PANEL, Colours::COLOUR_GREY, widget);
+            button.set_tool_tip(STR_PLANT_TREE_TOOLTIP);
+            hstack.add(button);
             cur_type += 1;
         }
-        parts.push(end_container());
+        vstack.add(hstack);
     }
-    parts.push(end_container());
 
-    make_nwidget_tree(&parts)
+    vstack
 }
 
 /// `_nested_build_trees_widgets`.
@@ -421,7 +410,7 @@ const NESTED_BUILD_TREES_WIDGETS: &[NWidgetPart] = &[
     end_container(),
     nwidget(WidgetType::WWT_PANEL, Colours::COLOUR_DARK_GREEN),
         ncontainer(WidgetType::NWID_VERTICAL), set_pip(0, 1, 0), set_padding_all(2),
-            nwidget_function(make_tree_type_buttons),
+            nwidget_function(|| Some(make_tree_type_buttons())),
             nwidget_id(WidgetType::WWT_TEXTBTN, Colours::COLOUR_GREY, WID_BT_TYPE_RANDOM), set_string_tip(STR_TREES_RANDOM_TYPE, STR_TREES_RANDOM_TYPE_TOOLTIP),
             nwidget_id(WidgetType::NWID_SELECTION, Colours::INVALID_COLOUR, WID_BT_SE_PANE),
                 ncontainer(WidgetType::NWID_VERTICAL), set_pip(0, 1, 0),

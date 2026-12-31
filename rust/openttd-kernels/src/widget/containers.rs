@@ -286,7 +286,7 @@ impl WidgetRef {
     /// container, at the left for the horizontal container), `pip_inter` the additional space
     /// between two child widgets, and `pip_post` the additional space after the last child widget
     /// (below for the vertical container, at the right for the horizontal container).
-    pub(super) fn set_pip(self, pip_pre: u8, pip_inter: u8, pip_post: u8) {
+    pub fn set_pip(self, pip_pre: u8, pip_inter: u8, pip_post: u8) {
         let container = self.pip_owner();
         container.set_uz_pip_pre(pip_pre);
         container.set_uz_pip_inter(pip_inter);

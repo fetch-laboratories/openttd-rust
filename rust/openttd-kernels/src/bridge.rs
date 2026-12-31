@@ -165,6 +165,8 @@ impl BridgeSpecRef {
         both price, set_price: u16;
         /// `BridgeSpec::speed`: maximum travel speed (1 unit = 1/1.6 mph = 1 km-ish/h).
         @public both speed, set_speed: u16;
+        /// `BridgeSpec::material`: the string that contains the bridge description.
+        @public get material: StringID;
         /// `BridgeSpec::sprite`: the sprite which is used in the GUI.
         @public get sprite: SpriteID;
         /// `BridgeSpec::pal`: the palette which is used in the GUI.
@@ -182,22 +184,15 @@ impl BridgeSpecRef {
 )]
 impl BridgeSpecRef {
     /// `&BridgeSpec::material`: the string that contains the bridge description.
-    pub(crate) fn material(self) -> *mut StringID {
+    pub(crate) fn material_slot(self) -> *mut StringID {
         // SAFETY: The module contract: a place in a live element.
         unsafe { &raw mut (*self.0).material }
-    }
-
-    /// `BridgeSpec::material`: the string that contains the bridge description.
-    #[must_use]
-    pub fn material_string(self) -> StringID {
-        // SAFETY: As for `material`.
-        unsafe { self.material().read() }
     }
 
     /// `&BridgeSpec::transport_name[index]`: description of the bridge, when built for road or
     /// rail.
     pub(crate) fn transport_name(self, index: usize) -> *mut StringID {
-        // SAFETY: As for `material`.
+        // SAFETY: As for `material_slot`.
         unsafe { &raw mut (*self.0).transport_name[index] }
     }
 
