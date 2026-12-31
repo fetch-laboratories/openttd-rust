@@ -311,6 +311,15 @@ def bring_along(build: Path, folder: Path, without: Iterable[str] = ()) -> None:
                 (folder / member).symlink_to(path)
 
 
+def linked_runtime(build: Path, folder: Path) -> Path:
+    """A folder with links to all that a game needs of a build when it runs."""
+    folder.mkdir(parents=True)
+    for name in core.RUNTIME_DIRECTORIES:
+        if (build / name).is_dir():
+            (folder / name).symlink_to(build / name)
+    return folder
+
+
 @dataclass(frozen=True)
 class Observation:
     """What one game did in a case."""

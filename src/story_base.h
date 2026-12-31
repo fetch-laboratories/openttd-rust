@@ -113,16 +113,6 @@ inline bool IsValidStoryPageButtonCursor(StoryPageButtonCursor cursor)
 	return cursor < SPBC_END;
 }
 
-/** Helper to construct packed "id" values for button-type StoryPageElement */
-struct StoryPageButtonData {
-	uint32_t referenced_id = 0;
-
-	Colours GetColour() const;
-	StoryPageButtonFlags GetFlags() const;
-	StoryPageButtonCursor GetCursor() const;
-	VehicleType GetVehicleType() const;
-};
-
 #include "abi-record-story_base.h"
 /* StoryPageElement and StoryPage, a page of the story book and one of its elements, are defined in Rust (story_base.rs). */
 

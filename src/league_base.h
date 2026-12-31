@@ -18,8 +18,7 @@
 #include "abi-record-league_base.h"
 /* LeagueTable and LeagueTableElement, a custom league table and one of its rows, are defined in Rust (league_base.rs). */
 
-/** The pools with all league tables and their elements: Rust's, read in place. */
+/** The pool with the elements of all league tables: Rust's, read in place. */
 inline const RustPoolView<LeagueTableElement, LeagueTableElementID> _league_table_element_pool{openttd_rust_league_table_element_pool()};
-inline const RustPoolView<LeagueTable, LeagueTableID> _league_table_pool{openttd_rust_league_table_pool()};
 
 #endif /* LEAGUE_BASE_H */

@@ -12,7 +12,6 @@
 #include "../highscore.h"
 #include "../house.h"
 #include "../industry_type.h"
-#include "../league_gui.h"
 #include "../linkgraph/linkgraph_gui.h"
 #include "../network/network_func.h"
 #include "../network/network_gui.h"
@@ -88,7 +87,6 @@ static const OpenTTDWindowOpeners _rust_window_openers{
 	.show_editor_terraform_toolbar = []() noexcept { ShowEditorTerraformToolbar(); },
 	.show_found_town_window = []() noexcept { ShowFoundTownWindow(); },
 	.show_game_options = []() noexcept { ShowGameOptions(); },
-	.show_goals_list = [](uint8_t company) noexcept { ShowGoalsList(CompanyID{company}); },
 	.show_gs_config_window = []() noexcept { ShowGSConfigWindow(); },
 	.show_highscore_table = []() noexcept { ShowHighscoreTable(); },
 	.show_industry_cargoes_window = []() noexcept { ShowIndustryCargoesWindow(); },
@@ -102,11 +100,9 @@ static const OpenTTDWindowOpeners _rust_window_openers{
 	.show_newgrf_inspect_window = [](uint8_t feature, uint32_t index) noexcept { ShowNewGRFInspectWindow(static_cast<GrfSpecFeature>(feature), index); },
 	.show_newgrf_settings = [](bool editable, bool show_params, bool exec_changes) noexcept { ShowNewGRFSettings(editable, show_params, exec_changes, _grfconfig); },
 	.show_orders_window = [](OpenTTDVehicle *v) noexcept { ShowOrdersWindow(Vehicle::FromRecord(v)); },
-	.show_performance_league_table = []() noexcept { ShowPerformanceLeagueTable(); },
 	.show_save_load_dialog = [](uint8_t abstract_filetype, uint8_t fop) noexcept { ShowSaveLoadDialog(static_cast<AbstractFileType>(abstract_filetype), static_cast<SaveLoadOperation>(fop)); },
 	.show_screenshot_window = []() noexcept { ShowScreenshotWindow(); },
 	.show_script_debug_window = [](uint8_t show_company, bool new_window) noexcept { ShowScriptDebugWindow(CompanyID{show_company}, new_window); },
-	.show_script_league_table = [](uint8_t table) noexcept { ShowScriptLeagueTable(LeagueTableID{table}); },
 	.show_select_rail_waypoint_if_needed = [](uint32_t tile, uint16_t w, uint16_t h, const StationPickerCaptures *captures, RustStationPickerCall *call) noexcept {
 		ShowSelectRailWaypointIfNeeded(TileArea(TileIndex{tile}, w, h), RustStationPickerCmdProc(*captures, call));
 	},
@@ -119,7 +115,6 @@ static const OpenTTDWindowOpeners _rust_window_openers{
 	.show_small_map = []() noexcept { ShowSmallMap(); },
 	.show_sprite_aligner_window = []() noexcept { ShowSpriteAlignerWindow(); },
 	.show_station_view_window = [](uint16_t station) noexcept { ShowStationViewWindow(StationID{station}); },
-	.show_story_book = [](uint8_t company, uint16_t page_id, bool centered) noexcept { ShowStoryBook(CompanyID{company}, StoryPageID{page_id}, centered); },
 	.show_subsidies_list = []() noexcept { ShowSubsidiesList(); },
 	.show_terraform_toolbar = [](OpenTTDWindow *link) noexcept { ShowTerraformToolbar(static_cast<Window *>(link)); },
 	.show_town_directory = []() noexcept { ShowTownDirectory(); },

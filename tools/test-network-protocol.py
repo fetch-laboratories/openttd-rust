@@ -3,6 +3,7 @@
 
 import contextlib
 import os
+import re
 import signal
 import socket
 import subprocess
@@ -144,6 +145,64 @@ class StepLimitTests(unittest.TestCase):
             peer.wait("up")
             error = network_protocol.failure(RuntimeError("missing marker"), [peer])
         self.assertIn("missing marker; cleanup: joiner: log still open", str(error))
+
+
+class LogViewTests(unittest.TestCase):
+    """A step reads a peer's log only as far as its own waits on that peer went (#1705)."""
+
+    LINES = ["one", "packet 10", "two", "packet 10", "three"]
+    SCRIPT = (
+        "import sys, time\n"
+        "print('\\n'.join(sys.argv[1:]), flush=True)\n"
+        "time.sleep(int(sys.stdin.readline() or 0))\n"
+    )
+
+    def start(self, peers: StubPeers, name: str) -> Peer:
+        peer = peers.start(name, "", [sys.executable, "-c", self.SCRIPT, *self.LINES])
+        # Every line is received before the first wait.
+        with peer.condition:
+            peer.condition.wait_for(lambda: len(peer.received) == len(self.LINES), 5)
+        return peer
+
+    def test_a_wait_shows_the_log_up_to_the_line_that_it_found(self) -> None:
+        with stubs() as peers:
+            peer = self.start(peers, "guest")
+            self.assertEqual(peer.lines, [])
+            self.assertEqual(peer.wait("packet 10"), 1)
+            self.assertEqual(peer.lines, self.LINES[:2])
+            # A count reads what was received, for a baseline, and shows nothing.
+            self.assertEqual(peer.count("packet 10"), 2)
+            self.assertEqual(peer.lines, self.LINES[:2])
+            self.assertEqual(peer.wait("packet 10", 2), 3)
+            self.assertEqual(peer.lines, self.LINES[:4])
+            # An earlier line leaves the log where it is.
+            self.assertEqual(peer.wait("one"), 0)
+            self.assertEqual(peer.lines, self.LINES[:4])
+
+    def test_a_wait_on_one_peer_shows_nothing_of_another(self) -> None:
+        with stubs() as peers:
+            server, guest = self.start(peers, "server"), self.start(peers, "guest")
+            server.wait("three")
+            self.assertEqual(server.lines, self.LINES)
+            self.assertEqual(guest.lines, [])
+
+    def test_a_dismissed_line_and_those_before_it_are_no_failure(self) -> None:
+        with stubs() as peers:
+            peer = self.start(peers, "server")
+            peer.dismiss("packet 10")
+            self.assertEqual(peer.checked, 2)
+            with self.assertRaisesRegex(RuntimeError, "server: packet 10 before three"):
+                peer.wait("three", failure=re.compile("packet"))
+
+    def test_the_whole_log_shows_once_joined_sees_the_reader_end(self) -> None:
+        with stubs() as peers:
+            peer = self.start(peers, "joiner")
+            assert peer.process.stdin is not None
+            peer.process.stdin.write("0\n")
+            peer.process.stdin.close()
+            peer.process.wait(5)
+            self.assertTrue(peer.joined())
+            self.assertEqual(peer.lines, self.LINES)
 
 
 class SessionTests(unittest.TestCase):

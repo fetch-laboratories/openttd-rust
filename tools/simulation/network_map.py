@@ -3,7 +3,6 @@ a client that leaves during its download while two others wait."""
 
 import re
 import struct
-import time
 from collections.abc import Callable
 from itertools import groupby
 from typing import TYPE_CHECKING, TypedDict
@@ -15,6 +14,8 @@ if TYPE_CHECKING:
 SERVER_WELCOME, SERVER_WAIT = 16, 19
 MAP_BEGIN, MAP_SIZE, MAP_DONE = 20, 21, 23
 CLIENT_QUIT = 40
+# What marks a received SERVER_WAIT in a peer's log.
+WAIT_PACKET = f" {SERVER_WAIT} {SERVER_WAIT:02x}"
 HELD = "NET574 save held"
 # How many saves `leave` holds, one after the other.
 HELD_SAVES = 3
@@ -51,17 +52,6 @@ def places(peer: "Peer") -> list[int]:
     return [place for place, _ in groupby(p[1] for p in received(peer, SERVER_WAIT))]
 
 
-def until(peer: "Peer", what: str, reached: Callable[[], bool]) -> None:
-    """Wait at most a step for something in the peer's log."""
-    deadline = time.monotonic() + peer.step
-    while not reached():
-        if time.monotonic() >= deadline or peer.ended:
-            raise RuntimeError(
-                f"{peer.folder.name}: missing {what}; last line: {peer.last()}"
-            )
-        time.sleep(0.02)
-
-
 def quit_line(server: "Peer") -> int | None:
     """The index of the leaver's quit packet, the only one that comes with a save held."""
     held = False
@@ -96,20 +86,25 @@ def leave(peers: list["Peer"], start: Callable[[], "Peer"]) -> None:
     server.wait(HELD)
     hold.touch()
     for waiting in (issuer, joiner):
-        waits = len(received(waiting, SERVER_WAIT))
+        waits = waiting.count(WAIT_PACKET)
         waiting.trigger("reconnect 1")
-        until(
-            waiting,
-            "its place in the queue",
-            lambda peer=waiting, count=waits: len(received(peer, SERVER_WAIT)) > count,
-        )
+        waiting.wait(WAIT_PACKET, waits + 1)
     leaver.finish()
     server.wait(AWAITED)
     server.release("save-1")
     # The issuer stays in its download until the joiner has heard that it is the next, and the
     # joiner in its own until the issuer has joined.
     server.wait(HELD, 2)
-    until(joiner, "its next place in the queue", lambda: places(joiner) == [2, 1])
+    heard: list[int] = []
+
+    def next_place(line: str) -> bool:
+        if WAIT_PACKET in line and line.startswith("NET574 packet "):
+            place = bytes.fromhex(line.split()[6])[1]
+            if heard[-1:] != [place]:
+                heard.append(place)
+        return heard == [2, 1]
+
+    joiner.wait_until("its next place in the queue", next_place)
     hold.touch()
     server.release("save-2")
     issuer.wait("NET574 ready issuer", 3)
