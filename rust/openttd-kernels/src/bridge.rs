@@ -137,7 +137,7 @@ pub(crate) fn reset_bridges() {
 
 /// A `BridgeSpec *`: an element of `_bridge`, which lives for the process, so that a handle may
 /// be kept across any call. What a member holds is read again at each call.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub struct BridgeSpecRef(*mut BridgeSpec);
 
 /// `&_bridge[id]`, which the original takes without a check.

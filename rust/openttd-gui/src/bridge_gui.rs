@@ -17,9 +17,9 @@ use crate::dropdown::show_drop_down_menu;
 use openttd_core::strings_type::TextDirection;
 use openttd_kernels::gfx_type::{Colours, FontSize, StringAlignment};
 use openttd_kernels::gui_api::{
-    BridgeType, BuildBridgeData, CmdBuildBridge, CommandCallback, EventState, GUIList, GameState,
-    Listing, NWidgetPart, Point, PostedCommand, Rect, RustWindowDesc, SortButtonState, TextStyle,
-    VehicleType, WidgetDimensions, WidgetID, WidgetSize, WidgetType, WindowCell, WindowClass,
+    BridgeType, BuildBridgeData, CmdBuildBridge, CommandCallback, Dimension, EventState, GUIList,
+    GameState, Listing, NWidgetPart, Point, PostedCommand, Rect, RustWindowDesc, SortButtonState,
+    TextStyle, VehicleType, WidgetID, WidgetSize, WidgetType, WindowCell, WindowClass,
     WindowDefaultFlag, WindowDefaultFlags, WindowHandler, WindowNumber, WindowPosition, WindowRef,
     World, clamp, close_window_by_class, ctrl_pressed, cursor, draw_sprite_ignore_padding,
     draw_string_multi_line_with_clipping, find_window_by_id, game_mode, get_bridge_spec,
@@ -235,7 +235,7 @@ impl WindowHandler for BuildBridgeWindow {
 
             WID_BBS_BRIDGE_LIST => {
                 /* Biggest bridge sprite dimension, and biggest text dimension */
-                let none = Default::default();
+                let none = Dimension::default();
                 let (sprite_dim, text_dim) = self.bridges.with(|bridges| {
                     bridges.iter().fold((none, none), |(sprite, text), data| {
                         let icon = get_scaled_sprite_size(get_bridge_spec(data.index).sprite());
@@ -303,7 +303,7 @@ impl WindowHandler for BuildBridgeWindow {
 
             WID_BBS_BRIDGE_LIST => {
                 let step_height = w.resize().step_height.cast_signed();
-                let dimensions: WidgetDimensions = widget_dimensions();
+                let dimensions = widget_dimensions();
                 let mut tr = r.with_height(step_height, false).shrink(dimensions.matrix);
                 let rtl = current_text_dir() == TextDirection::TD_RTL;
                 let icon_width = self.icon_width.get();

@@ -8,7 +8,7 @@
 //! GUIs for building trees (`tree_gui.cpp`): the window that plants them. In the scenario editor it
 //! plants groups of them too, and trees all over the map.
 
-use openttd_kernels::gfx_type::{Colours, SpriteID};
+use openttd_kernels::gfx_type::{Colours, PaletteID, SpriteID};
 use openttd_kernels::gui_api::{
     CmdPlantTree, CommandCallback, CompanyRef, Dimension, HighLightStyle, NWidContainerFlag,
     NWidContainerFlags, NWidgetPart, PAL_NONE, PALETTE_TO_GREEN, PALETTE_TO_PALE_GREEN,
@@ -47,7 +47,7 @@ use openttd_kernels::widgets::{
 use std::cell::Cell;
 
 /// `{sprite, pal}`.
-const fn tree(sprite: SpriteID, pal: u32) -> PalSpriteID {
+const fn tree(sprite: SpriteID, pal: PaletteID) -> PalSpriteID {
     PalSpriteID { sprite, pal }
 }
 

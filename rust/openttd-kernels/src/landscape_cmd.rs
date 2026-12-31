@@ -78,7 +78,7 @@ crate::abi::service_table! {
 }
 
 /// The arguments of `CmdClearArea`.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub struct CmdClearArea {
     /// End tile of area dragging.
     pub tile: TileIndex,
@@ -100,7 +100,7 @@ impl PostedCommand for CmdClearArea {
 }
 
 /// The arguments of `CmdTerraformLand`.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub struct CmdTerraformLand {
     /// Tile to terraform.
     pub tile: TileIndex,
@@ -120,7 +120,7 @@ impl PostedCommand for CmdTerraformLand {
 }
 
 /// The arguments of `CmdLevelLand`.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub struct CmdLevelLand {
     /// End tile of area-drag.
     pub tile: TileIndex,

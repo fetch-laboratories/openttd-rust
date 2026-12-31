@@ -40,7 +40,7 @@ use crate::tunnelbridge_cmd::{CmdBuildBridge, check_bridge_availability};
 
 /// `BuildBridgeData`: carriage for the data we need if we want to build a bridge. Its `BridgeSpec`
 /// is that of the index.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub struct BuildBridgeData {
     /// The type of the bridge.
     pub index: BridgeType,

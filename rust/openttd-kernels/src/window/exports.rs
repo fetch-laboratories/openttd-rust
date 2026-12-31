@@ -21,9 +21,8 @@ use super::opening::{
     re_init_all_windows,
 };
 use super::placing::{
-    get_toolbar_aligned_window_position,
-    position_network_chat_window, position_news_message, position_statusbar, relocate_all_windows,
-    resize_window,
+    get_toolbar_aligned_window_position, position_network_chat_window, position_news_message,
+    position_statusbar, relocate_all_windows, resize_window,
 };
 use super::update::{can_continue_realtime_tick, update_windows};
 use crate::company_type::CompanyID;

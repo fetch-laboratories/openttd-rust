@@ -143,7 +143,7 @@ pub struct TreeServices {
 }
 
 /// The parameters of `CmdPlantTree`, in the original's order.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub struct CmdPlantTree {
     /// End tile of area-drag.
     pub tile: TileIndex,
