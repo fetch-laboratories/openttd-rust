@@ -243,6 +243,18 @@ class BaseUpdateTests(unittest.TestCase):
         self.merge(resolved={path: "pub use crate::m::{\n    a, b, d,\n};\n"})
         self.assertEqual(self.classify().classification, base_update.NEEDS_REVIEW)
 
+    def test_names_that_the_sides_removed_from_one_wrapped_list_need_review(
+        self,
+    ) -> None:
+        path = "rust/openttd-kernels/src/gui_api.rs"
+
+        def listed(names: str) -> str:
+            return f"pub use crate::m::{{\n    {', '.join(names)},\n}};\n"
+
+        self.list_conflict(path, listed("abcde"), listed("abce"), listed("acde"))
+        self.merge(resolved={path: listed("ace")})
+        self.assertEqual(self.classify().classification, base_update.NEEDS_REVIEW)
+
     def test_an_import_becomes_a_line_for_each_name(self) -> None:
         text = (
             "//! What it is.\n\nuse b::{\n    self, C as D,\n    e::{F, g::*},\n};\n"
