@@ -20,6 +20,7 @@ use crate::clear_map::{
     get_industry_index_of_field, is_clear_ground, is_snow_tile, require_field,
 };
 use crate::direction_type::DiagDirection;
+use crate::error::WarningLevel;
 use crate::fileio_type::{DetailedFileType, SaveLoadOperation, Subdirectory};
 use crate::genworld::GWAbortProc;
 use crate::gfx_type::SpriteType;
@@ -29,6 +30,7 @@ use crate::movement::native_test_support::{MapLeafOracle, map_read_probe};
 use crate::openttd::GameMode;
 use crate::services::{ByteSpan, Services};
 use crate::session::LoadInput;
+use crate::strings_type::EncodedString;
 use crate::tile_type::{TileIndex, TileType};
 use crate::tree_map::{
     get_tree_count, get_tree_density, get_tree_ground, get_tree_growth, get_tree_type,
@@ -97,6 +99,38 @@ pub extern "C" fn openttd_test_observe_after_load(observer: extern "C" fn(u8)) {
 pub(crate) fn observe_after_load(entering: bool) {
     if let Some(observer) = AFTER_LOAD_OBSERVER.get() {
         observer(entering.into());
+    }
+}
+
+/// What [`observe_error_message`] calls with the level and the decoded summary and detail.
+static ERROR_MESSAGE_OBSERVER: OnceLock<extern "C" fn(WarningLevel, ByteSpan, ByteSpan)> =
+    OnceLock::new();
+
+/// Have every later `ShowErrorMessage` of the core call `observer`, for
+/// `error-messages-fixture.hpp`.
+#[unsafe(no_mangle)]
+#[expect(unsafe_code, reason = "an export the fixtures call by name")]
+pub extern "C" fn openttd_test_observe_error_messages(
+    observer: extern "C" fn(WarningLevel, ByteSpan, ByteSpan),
+) {
+    ERROR_MESSAGE_OBSERVER.get_or_init(|| observer);
+}
+
+/// Tell the observer, if any, of a message, before it is shown.
+pub(crate) fn observe_error_message(
+    wl: WarningLevel,
+    summary_msg: &EncodedString,
+    detailed_msg: &EncodedString,
+) {
+    if let Some(observer) = ERROR_MESSAGE_OBSERVER.get() {
+        let decoded = |message: &EncodedString| {
+            if message.is_empty() {
+                return Vec::new();
+            }
+            message.get_decoded_string()
+        };
+        let (summary, detail) = (decoded(summary_msg), decoded(detailed_msg));
+        observer(wl, ByteSpan::of(&summary), ByteSpan::of(&detail));
     }
 }
 

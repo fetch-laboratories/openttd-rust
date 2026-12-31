@@ -343,7 +343,7 @@ ASSERTION_STOP = (
 # The end of the log of `town-data-import` in each game: the original's ID was a town's.
 TOWN_LOG = (
     "TOWN data missing.json 0 0 1 4124395101 4171005426 12345 12345\n"
-    "TOWN data-error 13 Could not find valid location to found 1 town.\n"
+    "TOWN data-error 1 Could not find valid location to found 1 town. / \n"
     "TOWN data empty-spiral.json 0 0 1 4124395101 4171005426 12345 12345\n"
 )
 TOWN_RAN_ON = (

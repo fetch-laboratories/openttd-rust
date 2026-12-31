@@ -8,7 +8,6 @@
 /** @file objects-console.cpp Identical inputs to unchanged original and Rust-backed bodies. */
 #include "stdafx.h"
 #include "genworld.h"
-#include "network/network_admin.h" // For error-messages-fixture.hpp, before safeguards.h.
 void ObjectProbeSetProgress(GenWorldProgress, uint);
 void ObjectProbeIncreaseProgress(GenWorldProgress);
 #define SetGeneratingWorldProgress ObjectProbeSetProgress

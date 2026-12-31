@@ -14,7 +14,7 @@ from pathlib import Path
 RESOLVER_ORDER = ("_Z21NetworkBackgroundLoopv", "connect", "getaddrinfo", "sendto")
 # What an adapter that includes error-messages-fixture.hpp wraps.
 ERROR_MESSAGES = (
-    "_Z26NetworkServerSendAdminRcon6PoolIDIh10AdminIDTagLh16ELh255EE10TextColourSt17basic_string_viewIcSt11char_traitsIcEE",
+    "_Z16ShowErrorMessageO13EncodedStringS0_12WarningLeveliiS0_6PoolIDIh12CompanyIDTagLh15ELh255EE",
 )
 
 
