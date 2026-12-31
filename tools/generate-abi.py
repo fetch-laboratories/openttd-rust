@@ -63,7 +63,9 @@ TRANSPARENT = re.compile(
     r"\s*(?:pub(?:\s*\([^)]*\))?\s+)?([\w:]+|NonNull<[\w:]+>)\s*\)\s*;"
 )
 NON_NULL = re.compile(r"NonNull<([\w:]+)>")
-ALIAS = re.compile(r"\btype\s+(\w+)\s*=\s*([\w:]+)\s*;")
+ALIAS = re.compile(r"\btype\s+(\w+)\s*=\s*([\w:]+|NativeVec<\*mut [\w:]+>)\s*;")
+# An alias of a vector of records, which only a pointer brings to C++.
+VECTOR = re.compile(r"NativeVec<\*mut ([\w:]+)>")
 USE = re.compile(r"^\s*(?:pub(?:\s*\([^)]*\))?\s+)?use\s+([^;]+);", re.M)
 DECLARED_PREFIX = re.compile(
     r"\bdeclared_prefix!\s*[({]\s*(\w+)\s*\{\s*\w+\s*:\s*(\w+)\s*,?\s*\}\s*[)}]"
@@ -1180,6 +1182,13 @@ class _TypeLowerer:
             return f"{prefix}{opaque} *", tag
         if explicit_tag is not None:
             raise ValueError(f"pointee tag requires an opaque pointer: {written}")
+        alias = self.scalars.definition(module, written)
+        if alias is not None:
+            vector = VECTOR.fullmatch(self.scalars.types[alias[0]][alias[1]])
+            if vector is not None:
+                element = self.pointer_target(vector[1], alias[0], False)[0]
+                self.includes.add("rust_vector.h")
+                return f"{prefix}RustVector<{element}> *", None
         inner = self.native(written, module)
         if inner.endswith("*"):
             suffix = "const *" if is_const else "*"

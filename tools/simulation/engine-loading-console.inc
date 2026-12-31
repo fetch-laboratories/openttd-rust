@@ -152,7 +152,7 @@ static void RuntimeInspect()
 					Backup<Money> purchase(_price[build], Money{base}), upkeep(_price[running], Money{base});
 					file.price_base_multipliers[build] = 2; file.price_base_multipliers[running] = -2;
 					observer->calls = 0;
-					Money cost = e->GetCost();
+					Money cost = FixtureEngineCost(e);
 					LoadingRequire(cost == GetPrice(build, dynamic ? 32767 : 53, &file, -8) && observer->calls == 1 && observer->property == cost_prop, "runtime-build");
 					Money run = e->GetRunningCost();
 					LoadingRequire(run == GetPrice(running, dynamic ? 32767 : 29, &file, -8) && observer->calls == 2 && observer->property == run_prop, "runtime-running");

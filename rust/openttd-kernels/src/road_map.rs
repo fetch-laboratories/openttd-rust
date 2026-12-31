@@ -378,13 +378,15 @@ impl World<'_> {
 
     /// `GetRoadTypeRoad`. Requires `MayHaveRoad(t)`.
     #[inline]
-    pub(crate) fn get_road_type_road(&self, t: TileIndex) -> RoadType {
+    #[must_use]
+    pub fn get_road_type_road(&self, t: TileIndex) -> RoadType {
         self.asserted(move |m| get_road_type_road(m, t))
     }
 
     /// `GetRoadTypeTram`. Requires `MayHaveRoad(t)`.
     #[inline]
-    pub(crate) fn get_road_type_tram(&self, t: TileIndex) -> RoadType {
+    #[must_use]
+    pub fn get_road_type_tram(&self, t: TileIndex) -> RoadType {
         self.asserted(move |m| get_road_type_tram(m, t))
     }
 

@@ -38,6 +38,7 @@ use crate::viewport::movement::scroll_main_window_to_tile;
 use crate::viewport::placing::{reset_object_to_place, set_object_to_place};
 use crate::window::installed::{show_first_error, unshow_critical_error};
 use crate::window::opening::{close_all_non_vital_windows, reset_window_system};
+use crate::window_openers::openers;
 use crate::window_type::{WindowClass, WindowNumber};
 use std::cell::Cell;
 
@@ -985,6 +986,12 @@ crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDWorldTown" ["genworld"] => TownCall { frame, road, };
     "OpenTTDWorldObject" ["genworld"] => ObjectCall { out, tmp, aux, };
+}
+
+/// `StartNewGameWithoutGUI` (`genworld.h`): start a normal game without the GUI, with a seed for the
+/// new game. It goes with #1517.
+pub fn start_new_game_without_gui(seed: u32) {
+    (openers().start_new_game_without_gui)(seed);
 }
 
 #[cfg(test)]

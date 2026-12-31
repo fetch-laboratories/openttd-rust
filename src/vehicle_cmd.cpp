@@ -95,13 +95,6 @@ const OpenTTDVehicleMassServices &GetVehicleMassServices() noexcept
 #include "safeguards.h"
 
 /* Tables used in vehicle_func.h to find the right error message for a certain vehicle type */
-const StringID _veh_build_msg_table[] = {
-	STR_ERROR_CAN_T_BUY_TRAIN,
-	STR_ERROR_CAN_T_BUY_ROAD_VEHICLE,
-	STR_ERROR_CAN_T_BUY_SHIP,
-	STR_ERROR_CAN_T_BUY_AIRCRAFT,
-};
-
 const StringID _veh_sell_msg_table[] = {
 	STR_ERROR_CAN_T_SELL_TRAIN,
 	STR_ERROR_CAN_T_SELL_ROAD_VEHICLE,

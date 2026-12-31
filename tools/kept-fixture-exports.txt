@@ -19,6 +19,7 @@ openttd_rust_encoded_legacy | tools/migration/core-boundary-comparison.cpp | #73
 openttd_rust_encoded_negatives | tools/migration/core-boundary-comparison.cpp | #736
 openttd_rust_encoded_negatives | tools/migration/windows-abi.cpp | #1502
 openttd_rust_engine_capacity | tools/simulation/engine-record-fixture.hpp | #1448
+openttd_rust_engine_cost | tools/simulation/engine-record-fixture.hpp | #1448
 openttd_rust_engine_life_days | tools/simulation/engine-record-fixture.hpp | #1448
 openttd_rust_engine_mapping_get | tools/simulation/engine-loading-console.inc | #1448
 openttd_rust_engine_mappings | tools/simulation/engine-loading-console.inc | #1448
@@ -39,6 +40,12 @@ openttd_rust_industry_tile_triggers | tools/simulation/industries-console.cpp | 
 openttd_rust_leave_unbunching | tools/simulation/orders-console.cpp | #1501
 openttd_rust_list_token | tools/migration/script-list-comparison.cpp | #3
 openttd_rust_movement_pixel_z | src/tests/landscape_tile_loop.cpp | #1502
+openttd_rust_network_add_server | tools/simulation/network-game-fixture.hpp | #736
+openttd_rust_network_coordinator_get_listing | tools/simulation/network-game-fixture.hpp | #736
+openttd_rust_network_game_list_remove_item | tools/simulation/network-game-fixture.hpp | #736
+openttd_rust_network_query_server | tools/simulation/network-game-fixture.hpp | #736
+openttd_rust_network_rebuild_host_list | tools/simulation/network-game-fixture.hpp | #736
+openttd_rust_network_udp_search_game | tools/simulation/network-game-fixture.hpp | #736
 openttd_rust_object_indirectly_cleared_abi | tools/simulation/objects-console.cpp | #1501
 openttd_rust_object_random_bits | tools/simulation/objects-console.cpp | #1501
 openttd_rust_object_restore_first | tools/simulation/objects-console.cpp | #1501
@@ -50,6 +57,7 @@ openttd_rust_override_reset_mapping | tools/simulation/override-manager-fixture.
 openttd_rust_road_stop_leave | tools/simulation/cargo-pool-fixture.hpp | #1501
 openttd_rust_roadstop_cache | tools/simulation/station-spec-fixture.hpp | #1518
 openttd_rust_session_state_loop_abi | tools/simulation/session-console.cpp | #736
+openttd_rust_session_switch_abi | tools/simulation/session-console.cpp | #736
 openttd_rust_station_acceptance | tools/simulation/station-spec-fixture.hpp | #1518
 openttd_rust_station_airport_get_num_hangars | tools/simulation/vehicle-record-fixture.hpp | #1518
 openttd_rust_station_cargo_list_reserve | tools/simulation/orders-console.cpp | #1501

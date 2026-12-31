@@ -56,6 +56,7 @@ mod vehicle_gui_base;
 mod viewport_gui;
 mod waypoint_gui;
 
+use crate::build_vehicle_gui::build_window;
 use crate::vehicle_gui::list_window;
 use openttd_kernels::gui_api::RustWindowDesc;
 use openttd_kernels::gui_api::RustWindows;
@@ -83,6 +84,11 @@ static RUST_WINDOW_DESCS: &[(&str, u32, &RustWindowDesc)] = &[
         &autoreplace_gui::REPLACE_VEHICLE_DESC,
     ),
     ("bridge_gui.cpp", 0, &bridge_gui::BUILD_BRIDGE_DESC),
+    (
+        "build_vehicle_gui.cpp",
+        0,
+        &build_window::BUILD_VEHICLE_DESC,
+    ),
     ("console_gui.cpp", 0, &console_gui::CONSOLE_WINDOW_DESC),
     ("dock_gui.cpp", 0, &dock_gui::BUILD_DOCKS_TOOLBAR_DESC),
     ("dock_gui.cpp", 1, &dock_gui::BUILD_DOCKS_SCEN_TOOLBAR_DESC),
@@ -123,6 +129,26 @@ static RUST_WINDOW_DESCS: &[(&str, u32, &RustWindowDesc)] = &[
     ("misc_gui.cpp", 2, &misc_gui::TOOL_TIPS_DESC),
     ("misc_gui.cpp", 3, &misc_gui::QUERY_STRING_DESC),
     ("misc_gui.cpp", 4, &misc_gui::QUERY_DESC),
+    (
+        "network/network_gui.cpp",
+        0,
+        &network_gui::server_list::NETWORK_GAME_WINDOW_DESC,
+    ),
+    (
+        "network/network_gui.cpp",
+        1,
+        &network_gui::NETWORK_START_SERVER_WINDOW_DESC,
+    ),
+    (
+        "network/network_gui.cpp",
+        3,
+        &network_gui::NETWORK_JOIN_STATUS_WINDOW_DESC,
+    ),
+    (
+        "network/network_gui.cpp",
+        4,
+        &network_gui::NETWORK_ASK_RELAY_DESC,
+    ),
     ("object_gui.cpp", 0, &object_gui::BUILD_OBJECT_DESC),
     ("osk_gui.cpp", 0, &osk_gui::OSK_DESC),
     ("rail_gui.cpp", 0, &rail_gui::BUILD_RAIL_DESC),
@@ -206,6 +232,9 @@ static WINDOWS: RustWindows = RustWindows {
     show_error_message: error_gui::show_error_message,
     show_first_error: error_gui::show_first_error,
     show_goal_question: goal_gui::show_goal_question,
+    show_join_status_window: network_gui::show_join_status_window,
+    show_network_ask_relay: network_gui::show_network_ask_relay,
+    show_network_need_password: network_gui::show_network_need_password,
     show_on_screen_keyboard: osk_gui::show_on_screen_keyboard,
     show_query: misc_gui::show_query,
     show_story_book: story_gui::show_story_book,

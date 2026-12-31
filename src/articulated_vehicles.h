@@ -13,7 +13,6 @@
 #include "vehicle_type.h"
 #include "engine_type.h"
 
-CargoTypes GetUnionOfArticulatedRefitMasks(EngineID engine, bool include_initial_cargo_type);
 
 
 #endif /* ARTICULATED_VEHICLES_H */

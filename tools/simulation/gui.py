@@ -561,6 +561,8 @@ def available(vehicles: str, name: str) -> Step:
     )
 
 
+# The button of a purchase list that opens the menu of cargoes, beside a rail depot.
+PURCHASE_FILTER = (172, 196)
 # Shift and Ctrl together show the cargo of every vehicle in a window.
 SHOW_CARGO, HIDE_CARGO = hold_keys("show the icons of cargoes", "ctrl", "shift")
 # What the scenarios of vehicles change in the save: commands work while it is paused, wagons
@@ -1537,7 +1539,7 @@ LISTED = {
     "+TWIN2": Game(
         "Twin", clients=(7, 20), size=(512, 512), dates=(730000, 1), hours=6
     ),
-    "+FEWER": Game("Fewer places", clients=(7, 10), size=(1024, 256), hours=700),
+    "+FEWER": Game("With fewer places", clients=(7, 10), size=(1024, 256), hours=700),
     "+LOWER": Game("lower case", clients=(0, 10), dates=(700000, 690000), hours=0),
     "+UPPER": Game("Upper case", clients=(0, 10), dates=(740000, 690000), hours=0),
     "+LOCK1": Game("Locked", clients=(12, 25), password=True, hours=30),
@@ -2137,14 +2139,22 @@ SCRIPTS = {
                 )
             ),
             click("start server: cancel, which opens the list", 512, 502),
+            click("start a server again", 886, 725),
+            choose("start server: nobody can find it, for the game", (371, 359), 380),
+            click("start server: generate a game to play", 371, 441),
+            # The game that comes is a server's, which shows its list of clients.
+            replace(click("generate a game: play it", 511, 587), wait=60),
             settings={
                 # At this scale the paddings and widths grow and the font does not. The star that
                 # the original puts beside the button for a set password shows at none: the
                 # button's own area clips it.
                 "misc": {"resolution": "1024,768", "gui_scale": 175},
-                "network": {"server_name": ""},
+                "network": {"server_name": "", "server_port": 0},
+                "server_bind_addresses": {"127.0.0.1": ""},
+                "game_creation": {"map_x": 6, "map_y": 6},
             },
         ),
+        saveless=False,
         shows_folder=True,
     ),
     # Joining a server: each state that the window for it shows, and each way out of it.
@@ -5695,6 +5705,12 @@ industry_list = CTRL+SHIFT+J
         (
             key("open the trains", "shift+f1"),
             click("trains: open the available trains", 300, 249),
+            click("available trains: open the group of an engine", 633, 118),
+            click("available trains: choose it, beside its circle", 618, 118),
+            together(
+                "available trains: close the group, and open the configuration",
+                *(click("", 633, 118), click("", 358, 56)),
+            ),
             choose("trains: replace them", (110, 249), 262),
             click("trains: choose another engine in use", 520, 98),
             click("trains: open the group of an engine", 384, 82),
@@ -5786,6 +5802,160 @@ industry_list = CTRL+SHIFT+J
         save=newgrf_drawing.SAVE,
         newgrf_lookups=True,
         changes=REALISTIC,
+    ),
+    # Buying trains: a filter that nothing passes, engines alone and what carries nothing, wagons
+    # that join the train in the depot, one of them refitted and one of a group inside a group, a
+    # price that is only asked, hiding, names, and the sizes of the window. The trains on sale
+    # stand beside it and show the same groups.
+    "gui-purchase": Script(
+        "32bpp-optimized",
+        (
+            at_tile(click("main view: open the rail depot", 320, 240), 88, 98),
+            click("rail depot: open the new vehicles", 76, 155),
+            key("new vehicles: go to the filter by its key", "f"),
+            text("new vehicles: a name that none has", "zz"),
+            click("new vehicles: clear the filter", 278, 210),
+            choose("new vehicles: engines only", PURCHASE_FILTER, 218),
+            double_click("new vehicles: buy an engine", 140, 242),
+            choose("new vehicles: those that carry nothing", PURCHASE_FILTER, 228),
+            choose("new vehicles: for goods", PURCHASE_FILTER, 278),
+            click("new vehicles: choose the coal truck", 140, 274),
+            click("new vehicles: buy it with a refit", 68, 453),
+            click("new vehicles: choose a head that is not for goods", 140, 226),
+            choose("new vehicles: every cargo", PURCHASE_FILTER, 208),
+            wheel("new vehicles: scroll to the wagons", 140, 266, -9),
+            together(
+                "open the available trains",
+                *(key("", "shift+f1"), click("", 342, 388), click("", 8, 170)),
+            ),
+            wheel("available trains: scroll to the same group", 149, 110, -37),
+            click("new vehicles: open the group of the coal truck", 8, 242),
+            click("new vehicles: open the group inside it", 18, 274),
+            double_click("new vehicles: buy the wagon inside both", 140, 306),
+            click("new vehicles: close the outer group", 8, 242),
+            click("new vehicles: open it again", 8, 242),
+            with_held(
+                "shift",
+                double_click("new vehicles: only ask the price of another", 140, 258),
+            ),
+            click("message: close it", 8, 462),
+            choose("new vehicles: for wood", PURCHASE_FILTER, 369),
+            click("new vehicles: choose the head of the group", 140, 242),
+            click("new vehicles: hide it", 170, 453),
+            click("new vehicles: show what is hidden", 34, 196),
+            click("new vehicles: choose the hidden one", 140, 242),
+            click("new vehicles: show it again", 170, 453),
+            click("new vehicles: choose the wagon in the group", 140, 274),
+            click("new vehicles: choose an empty place", 140, 306),
+            together(
+                "new vehicles: choose the wagon again, and open its name",
+                *(click("", 140, 274), click("", 238, 453)),
+            ),
+            click("name: cancel", 319, 255),
+            together(
+                "new vehicles: rename it",
+                *(click("", 238, 453), text("", " II"), key("", "return")),
+            ),
+            together(
+                "new vehicles: rename it to the default",
+                *(click("", 238, 453), click("", 233, 255)),
+            ),
+            choose("new vehicles: every cargo again", PURCHASE_FILTER, 208),
+            click("new vehicles: scroll by the arrow", 280, 308),
+            drag("new vehicles: scroll by the bar", (280, 250), (280, 226)),
+            drag("new vehicles: make it larger", (282, 453), (380, 465)),
+            click("new vehicles: shade it", 351, 170),
+            click("new vehicles: unshade it", 351, 170),
+            drag("new vehicles: make it smaller", (380, 453), (100, 200)),
+            click("new vehicles: open the menu of cargoes", 160, 196),
+            click("new vehicles: close them with that menu open", 6, 170),
+        ),
+        (
+            *("CmdBuildVehicle", "CmdMoveRailVehicle"),
+            *("CmdSetVehicleVisibility", "CmdRenameEngine"),
+        ),
+        save=newgrf_drawing.SAVE,
+        newgrf_lookups=True,
+        files={**CLEAR_CONSOLE, **BADGE_COLUMNS},
+        changes={
+            **ENGINE_CHANGES,
+            "PATS": {
+                0: {
+                    "vehicle.train_acceleration_model": 1,
+                    "construction.command_pause_level": 3,
+                }
+            },
+        },
+    ),
+    # What the place of a depot changes in the list of what it sells: a rail depot and a tram depot
+    # that are converted while the list is open, and a hangar for helicopters alone, each beside the
+    # list of all vehicles of its type; and an order of road vehicles that ends with their
+    # realistic acceleration.
+    "gui-purchase-depots": Script(
+        "32bpp-optimized",
+        (
+            at_tile(tool("railways menu: open the toolbar", "railways", 33), 77, 36),
+            together(
+                "main view: build a rail depot",
+                *(click("", 431, 49), click("", 512, 368), key("", "escape")),
+            ),
+            click("main view: open the rail depot", 512, 368),
+            click("rail depot: open the new vehicles", 352, 196),
+            tool("railways menu: monorail", "railways", 73),
+            together(
+                "convert the depot, by its key", key("", "c"), click("", 512, 368)
+            ),
+            key("close the windows of trains", "shift+delete"),
+            tool("trams menu: open the toolbar", "trams", 33),
+            together(
+                "main view: build a tram depot", key("", "5"), click("", 576, 368)
+            ),
+            key("close the tram toolbar", "delete"),
+            click("main view: open the tram depot", 576, 368),
+            click("tram depot: open the new vehicles", 71, 113),
+            tool("trams menu: the second type", "trams", 53),
+            together(
+                "convert the tram depot, by its key",
+                *(key("", "c"), click("", 576, 368)),
+            ),
+            click("tram toolbar: close it", 359, 30),
+            key("open the road vehicles", "shift+f2"),
+            click("road vehicles: open the available vehicles", 355, 263),
+            drag("available vehicles: move them down", (100, 44), (100, 200)),
+            click("road vehicles: close them", 18, 44),
+            drag("available vehicles: sort by capacity", (169, 214), (169, 326)),
+            drag("new trams: sort by power for the cost", (497, 44), (497, 136)),
+            by_console(
+                "the original acceleration, which has neither order",
+                "setting roadveh_acceleration_model 0",
+            ),
+            click("available vehicles: close them", 18, 200),
+            together(
+                "open the available vehicles again, in the first order",
+                *(key("", "shift+f2"), click("", 355, 263)),
+            ),
+            key("close the windows of road vehicles", "shift+delete"),
+            tool("airports menu: open the toolbar", "airports", 33),
+            click("airport toolbar: choose the airport", 590, 49),
+            choose("airport picker: choose the heliports", (510, 91), 137),
+            click("airport picker: choose the one with a hangar", 510, 265),
+            click("main view: build it", 160, 60),
+            key("close the airport toolbar", "delete"),
+            click("main view: open the hangar", 128, 76),
+            click("hangar: open the new aircraft", 76, 147),
+            together(
+                "open the available aircraft",
+                *(key("", "shift+f4"), click("", 355, 275)),
+            ),
+        ),
+        (
+            *("CmdBuildTrainDepot", "CmdConvertRail", "CmdBuildRoadDepot"),
+            *("CmdConvertRoad", "CmdBuildAirport"),
+        ),
+        save=ROOT / "migration/saves/own-scripts-april.sav",
+        files=CLEAR_CONSOLE,
+        newgrf_trams=True,
+        changed_by=played_by(0),
     ),
     # A manufacturer's offers, one above the other. A click with Shift closes none of them, nor
     # does the key that closes other windows.

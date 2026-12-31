@@ -107,6 +107,8 @@ impl CargoFilterCriteria {
     pub const CF_ANY: CargoType = CargoType(CargoType::NUM_CARGO.0);
     /// Show only items which do not carry cargo (e.g. train engines)
     pub const CF_NONE: CargoType = CargoType(CargoType::NUM_CARGO.0 + 1);
+    /// Show only engines (for rail vehicles only)
+    pub const CF_ENGINES: CargoType = CargoType(CargoType::NUM_CARGO.0 + 2);
     /// Show only vehicles which carry any freight (non-passenger) cargo
     pub const CF_FREIGHT: CargoType = CargoType(CargoType::NUM_CARGO.0 + 3);
     /// Show items with no rating (station list)

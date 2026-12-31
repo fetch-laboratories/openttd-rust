@@ -9,7 +9,6 @@
 
 #include "stdafx.h"
 #include "rust/animation_ffi.h"
-#include "core/flatset_type.hpp"
 #include "aircraft.h"
 #include "viewport_func.h"
 #include "command_func.h"

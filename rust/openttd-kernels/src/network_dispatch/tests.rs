@@ -63,7 +63,6 @@ fn tables() -> (&'static Session, &'static Network) {
             }),
             ..tt::NETWORK_COMMAND
         }),
-        ..tt::NETWORK_FRAME
     });
     let session = leak(Session {
         console_exception,

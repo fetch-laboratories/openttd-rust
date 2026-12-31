@@ -1,7 +1,6 @@
 add_files(
     address.h
     config.h
-    network_game_info.h
     http.h
     os_abstraction.h
     tcp_content_type.h

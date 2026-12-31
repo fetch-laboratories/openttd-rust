@@ -531,7 +531,7 @@ fn log_registration(connection_type: ConnectionType) {
 ///  - `uint16_t`: amount of public servers in this packet.
 ///  - For each server:
 ///    - `string`: connection string for this server.
-///    - Serialized `NetworkGameInfo`. See `network_game_info.h` for details.
+///    - Serialized `NetworkGameInfo`. See `network_game_info.rs` for details.
 ///
 /// # Safety
 /// `p` is a live packet that nothing borrows.
@@ -894,7 +894,7 @@ pub(crate) unsafe fn receive_gc_turn_connect(p: *mut State) -> bool {
         UseRelayService::URS_ASK => {
             // A copy, as the borrow of the map ends before the call of the window.
             let invite_code = with(|c| c.connecter[token.as_slice()].0.clone());
-            crate::window_openers::show_network_ask_relay(&invite_code, &connection_string, &token);
+            crate::window::installed::show_network_ask_relay(invite_code, connection_string, token);
         }
 
         UseRelayService::URS_ALLOW => start_turn_connection(&token),
@@ -911,7 +911,7 @@ fn turn_handler(token: &[u8]) -> Option<*mut ClientNetworkTurnSocketHandler> {
 }
 
 /// `StartTurnConnection`.
-fn start_turn_connection(token: &[u8]) {
+pub fn start_turn_connection(token: &[u8]) {
     let Some(turn_handler) = turn_handler(token) else {
         return;
     };
@@ -1041,7 +1041,7 @@ fn send_server_update() {
 }
 
 /// `GetListing`: request a listing of all public servers.
-fn get_listing() {
+pub fn get_listing() {
     connect();
 
     network_gamelist::increment_network_game_list_version();
@@ -1123,7 +1123,7 @@ pub(crate) fn connect_to_server(invite_code: &[u8], connecter: Rc<Connecter>) {
 /// failed.
 /// - `token`: token of the connecter that failed.
 /// - `tracking_number`: tracking number of the connecter that failed.
-pub(crate) fn connect_failure(token: &[u8], tracking_number: u8) {
+pub fn connect_failure(token: &[u8], tracking_number: u8) {
     /* Connecter will destroy itself. */
     drop(with(|c| c.game_connecter.take()));
 
@@ -1533,31 +1533,6 @@ pub(crate) fn shutdown() {
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_network_coordinator_get_listing() {
     get_listing();
-}
-
-/// `_network_coordinator_client.ConnectFailure(token, tracking_number)` for C++.
-///
-/// # Safety
-/// `token` is readable for the call.
-#[expect(unsafe_code, reason = "exports the shim under its C name")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_network_coordinator_connect_failure(
-    token: ByteSpan,
-    tracking_number: u8,
-) {
-    // SAFETY: The caller's contract.
-    connect_failure(unsafe { token.bytes() }, tracking_number);
-}
-
-/// `_network_coordinator_client.StartTurnConnection(token)` for C++.
-///
-/// # Safety
-/// `token` is readable for the call.
-#[expect(unsafe_code, reason = "exports the shim under its C name")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_network_coordinator_start_turn_connection(token: ByteSpan) {
-    // SAFETY: The caller's contract.
-    start_turn_connection(unsafe { token.bytes() });
 }
 
 #[cfg(test)]

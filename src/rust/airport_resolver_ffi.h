@@ -18,8 +18,6 @@ struct OpenTTDAirportResolverServices;
 const OpenTTDAirportResolverServices &GetAirportResolverServices() noexcept;
 extern "C" {
 const OpenTTDAirportResolverServices *openttd_rust_airport_exchange(const OpenTTDAirportResolverServices *);
-uint8_t openttd_rust_can_engine_use_station_abi(uint16_t, const OpenTTDBaseStation *, const OpenTTDAirportResolverServices *);
-extern "C++" inline bool openttd_rust_can_engine_use_station(uint16_t a0, const OpenTTDBaseStation *a1, const OpenTTDAirportResolverServices *a2) { return openttd_rust_can_engine_use_station_abi(a0, a1, a2) != 0; }
 uint8_t openttd_rust_can_vehicle_use_station_abi(const OpenTTDVehicle *, const OpenTTDBaseStation *, const OpenTTDAirportResolverServices *);
 extern "C++" inline bool openttd_rust_can_vehicle_use_station(const OpenTTDVehicle *a0, const OpenTTDBaseStation *a1, const OpenTTDAirportResolverServices *a2) { return openttd_rust_can_vehicle_use_station_abi(a0, a1, a2) != 0; }
 uint8_t openttd_rust_is_hangar_abi(uint32_t, const OpenTTDAirportResolverServices *);

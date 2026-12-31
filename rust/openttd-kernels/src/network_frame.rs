@@ -71,8 +71,6 @@ crate::abi::service_table! {
     /// Native leaves of the frame protocol; `game` is a `NetworkGameSocketHandler *`, `socket` a
     /// `NetworkClientSocket *`, and packets are `Packet *` owned until `packet_send`.
     "OpenTTDNetworkFrameServices" ["network_frame"] => pub struct Services {
-        /// The client table.
-        pub client: &'static crate::network_client::Services = &crate::network_client::Services::TEST_TABLE,
         /// The network command table.
         pub command: &'static crate::network_command::Services = &crate::test_tables::NETWORK_COMMAND,
     }

@@ -6,16 +6,18 @@
  */
 
 //! `network/network_gui.h`: what the network code shares with the windows of `network_gui.cpp`,
-//! which are C++ (#1519).
+//! which are in `openttd-gui`.
 
 /// `NetworkRelayWindowCloseData`: values used for the data to the window that asks for the relay
 /// when it closes.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct NetworkRelayWindowCloseData(u8);
+pub struct NetworkRelayWindowCloseData(u8);
 crate::enum_type::impl_underlying!(NetworkRelayWindowCloseData, u8; to_underlying);
 
 impl NetworkRelayWindowCloseData {
+    /// Relay request is unhandled.
+    pub const NRWCD_UNHANDLED: Self = Self(0);
     /// Relay request is handled, either by user or by timeout.
-    pub(crate) const NRWCD_HANDLED: Self = Self(1);
+    pub const NRWCD_HANDLED: Self = Self(1);
 }

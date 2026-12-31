@@ -94,42 +94,12 @@ Money Engine::GetRunningCost() const
 }
 
 /**
- * Return how much a new engine costs.
- * @return Cost of the engine.
- */
-Money Engine::GetCost() const
-{
-	return openttd_rust_engine_cost(&GetRustEngineCapabilitiesServices(), RustEngine(this));
-}
-
-/**
- * Returns the power of the engine for display
- * and sorting purposes.
- * Only trains and road vehicles have power
- * @return power in display units hp
- */
-uint Engine::GetPower() const
-{
-	return openttd_rust_engine_power(&GetRustEngineCapabilitiesServices(), RustEngine(this));
-}
-
-/**
  * Get the range of an aircraft type.
  * @return Range of the aircraft type in tiles or 0 if unlimited range.
  */
 uint16_t Engine::GetRange() const
 {
 	return openttd_rust_engine_range(&GetRustEngineCapabilitiesServices(), RustEngine(this));
-}
-
-/**
- * Check whether the engine variant chain is hidden in the GUI for the given company.
- * @param c Company to check.
- * @return \c true iff the engine variant chain is hidden in the GUI for the given company.
- */
-bool Engine::IsVariantHidden(CompanyID c) const
-{
-	return openttd_rust_engine_variant_hidden(&EngineServices(), RustEngine(this), c.base());
 }
 
 /**
