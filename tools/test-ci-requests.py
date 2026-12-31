@@ -1547,9 +1547,7 @@ class RunWaitTests(unittest.TestCase):
         self.assertEqual(calls, [("pr", "ready", "170", "--repo", "example/fork")])
         self.assertIn("Conflicts with #171, which is finished too, in", output)
         self.assertIn("tools/a.py, tools/b.py", output)
-        self.assertIn(
-            "The PR whose re-check was accepted first lands first", output
-        )
+        self.assertIn("The PR whose re-check was accepted first lands first", output)
 
     def test_ready_wait_follows_the_head_it_marked(self) -> None:
         # A push lands between the ready mark and the wait: the wait stops.

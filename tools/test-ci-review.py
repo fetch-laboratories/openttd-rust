@@ -1138,9 +1138,7 @@ class StateTests(unittest.TestCase):
         self.assertEqual(
             clash, "Conflicts with #171, which is finished too, in tools/a.py"
         )
-        self.assertIn(
-            "The PR whose re-check was accepted first lands first", step
-        )
+        self.assertIn("The PR whose re-check was accepted first lands first", step)
         _, output, _ = self.state("state", "170", "--json")
         self.assertEqual(
             json.loads(output)["clashes"], [{"number": 171, "files": ["tools/a.py"]}]
