@@ -718,58 +718,61 @@ fn get_full_filename(ci: &ContentInfo, compressed: bool) -> Option<Vec<u8>> {
 }
 
 /// `GunzipFile`: gunzip a given file. `ci` is the container with the filename. Returns true if the
-/// gunzip completed.
-#[cfg(feature = "zlib")]
+/// gunzip completed. A game without zlib registers no `content` command, and downloads nothing.
+#[cfg_attr(
+    not(feature = "zlib"),
+    expect(unused_variables, reason = "the names of files that it does not open")
+)]
 fn gunzip_file(archive: &[u8], tar: &[u8]) -> bool {
-    use crate::zlib::{GzFile, Status};
+    #[cfg(not(feature = "zlib"))]
+    crate::services_assert::not_reached();
 
-    /* Need to open the file with fopen() to support non-ASCII on Windows. */
-    let Some(ftmp) = FileHandle::open(archive, b"rb") else {
-        return false;
-    };
-    /* Duplicate the handle, and close the FILE*, to avoid double-closing the handle later. */
-    let fin = GzFile::duplicate(&ftmp);
-    drop(ftmp);
+    #[cfg(feature = "zlib")]
+    {
+        use crate::zlib::{GzFile, Status};
 
-    let fout = FileHandle::open(tar, b"wb");
-
-    let (Some(mut fin), Some(mut fout)) = (fin, fout) else {
-        return false;
-    };
-    let mut buff = [0; 8192];
-    loop {
-        let read = fin.read(&mut buff);
-        if read == 0 {
-            /* If gzread() returns 0, either the end-of-file has been
-             * reached or an underlying read error has occurred.
-             *
-             * gzeof() can't be used, because:
-             * 1.2.5 - it is safe, 1 means 'everything was OK'
-             * 1.2.3.5, 1.2.4 - 0 or 1 is returned 'randomly'
-             * 1.2.3.3 - 1 is returned for truncated archive
-             *
-             * So we use gzerror(). When proper end of archive
-             * has been reached, then:
-             * errnum == Z_STREAM_END in 1.2.3.3,
-             * errnum == 0 in 1.2.4 and 1.2.5 */
-            return matches!(fin.error(), Status::OK | Status::STREAM_END);
-        }
-        /* If gzread() returns -1, there was an error in archive */
-        let Ok(read) = usize::try_from(read) else {
+        /* Need to open the file with fopen() to support non-ASCII on Windows. */
+        let Some(ftmp) = FileHandle::open(archive, b"rb") else {
             return false;
         };
-        if fout.write(&buff[..read]) != read {
-            return false;
-        }
-        /* DO NOT DO THIS! It will fail to detect broken archive with 1.2.3.3!
-         * if (read < sizeof(buff)) break; */
-    }
-}
+        /* Duplicate the handle, and close the FILE*, to avoid double-closing the handle later. */
+        let fin = GzFile::duplicate(&ftmp);
+        drop(ftmp);
 
-/// `GunzipFile` of a game without zlib, which registers no `content` command.
-#[cfg(not(feature = "zlib"))]
-fn gunzip_file(_: &[u8], _: &[u8]) -> bool {
-    crate::services_assert::not_reached()
+        let fout = FileHandle::open(tar, b"wb");
+
+        let (Some(mut fin), Some(mut fout)) = (fin, fout) else {
+            return false;
+        };
+        let mut buff = [0; 8192];
+        loop {
+            let read = fin.read(&mut buff);
+            if read == 0 {
+                /* If gzread() returns 0, either the end-of-file has been
+                 * reached or an underlying read error has occurred.
+                 *
+                 * gzeof() can't be used, because:
+                 * 1.2.5 - it is safe, 1 means 'everything was OK'
+                 * 1.2.3.5, 1.2.4 - 0 or 1 is returned 'randomly'
+                 * 1.2.3.3 - 1 is returned for truncated archive
+                 *
+                 * So we use gzerror(). When proper end of archive
+                 * has been reached, then:
+                 * errnum == Z_STREAM_END in 1.2.3.3,
+                 * errnum == 0 in 1.2.4 and 1.2.5 */
+                return matches!(fin.error(), Status::OK | Status::STREAM_END);
+            }
+            /* If gzread() returns -1, there was an error in archive */
+            let Ok(read) = usize::try_from(read) else {
+                return false;
+            };
+            if fout.write(&buff[..read]) != read {
+                return false;
+            }
+            /* DO NOT DO THIS! It will fail to detect broken archive with 1.2.3.3!
+             * if (read < sizeof(buff)) break; */
+        }
+    }
 }
 
 /// Gunzip the downloaded file, remove the archive, make its tar known and extract music, as
@@ -895,7 +898,6 @@ fn before_download() -> bool {
         let Some(filename) = get_full_filename(info(ci), true) else {
             return false;
         };
-        with(|c| c.cur_file = None);
         let file = FileHandle::open(&filename, b"wb");
         with(|c| c.cur_file = file);
         is_file_open()
@@ -1501,11 +1503,6 @@ pub unsafe extern "C" fn openttd_rust_content_request_vector(
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_content_download(files: &mut u32, bytes: &mut u32, fallback: bool) {
     download_selected_content(files, bytes, fallback);
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_content_request_queued() {
-    request_queued_content_info();
 }
 
 #[unsafe(no_mangle)]

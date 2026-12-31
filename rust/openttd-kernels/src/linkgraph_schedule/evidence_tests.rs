@@ -409,10 +409,6 @@ fn queue(graph: *mut GraphShell) {
     super::queue(services(), unsafe { (*graph).owner });
 }
 /// `OnTick_LinkGraph` at `date` and `fract`; `client` sets `_networking` without a server.
-#[allow(
-    unsafe_code,
-    reason = "reads or writes the fixture's native shells, records, pools or statics in place"
-)]
 fn tick(date: i32, fract: u16, client: bool) {
     set_economy_date(EconomyDate::from_base(date));
     set_economy_date_fract(fract);

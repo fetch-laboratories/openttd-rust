@@ -147,7 +147,6 @@ pub(crate) struct CoreTimeout {
     callback: fn(),
 }
 
-#[expect(unsafe_code, reason = "loads and stores of the timer's own statics")]
 impl CoreTimeout {
     /// `TimeoutTimer(timeout, callback)`: it starts aborted.
     pub(crate) const fn new(timeout: Milliseconds, callback: fn()) -> Self {
@@ -160,6 +159,7 @@ impl CoreTimeout {
     }
 
     /// `Reset()`: reset the timer, so it will fire again after the timeout.
+    #[expect(unsafe_code, reason = "stores to the timer's own storage")]
     pub(crate) fn reset(&self) {
         // SAFETY: The module's contract; two stores.
         unsafe {
@@ -169,6 +169,7 @@ impl CoreTimeout {
     }
 
     /// `Elapsed(delta)`.
+    #[expect(unsafe_code, reason = "loads and stores of the timer's own storage")]
     fn elapsed(&self, delta: Milliseconds) {
         // SAFETY: The module's contract; one load.
         if unsafe { self.fired.get().read() } {

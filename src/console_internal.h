@@ -49,7 +49,7 @@ struct IConsole
 	static void CmdRegister(const std::string &name, IConsoleCmdProc *proc, IConsoleHook *hook = nullptr);
 };
 
-/* console std lib (register the ingame commands that are left to C++) */
+/* console std lib (register the ingame commands of the harness; all others are Rust's) */
 void IConsoleStdLibRegister();
 
 #endif /* CONSOLE_INTERNAL_H */

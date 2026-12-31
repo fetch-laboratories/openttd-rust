@@ -712,13 +712,11 @@ fn network_sync_log() {
 
 /// `NetworkGameLoop`: the main loop called from the game loop; it also runs for a client that
 /// waits for the server. `Err` is a recorded exception.
-#[expect(unsafe_code, reason = "reads the process-lifetime company table")]
 pub(crate) fn game_loop(
     session: &crate::session::Services,
     s: &Services,
     frame: *mut Frame,
 ) -> Result<(), ()> {
-    // SAFETY: The session table's company services live for the process.
     if !networking() {
         return Ok(());
     }
