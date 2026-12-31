@@ -262,15 +262,14 @@ static void Construction()
 	if (company == nullptr) std::abort();
 	AutoRestoreBackup<CompanyID> local(_local_company, company->index);
 	AutoRestoreBackup<CompanyID> current(_current_company, company->index);
-	/* A flat field of 7 by 3 tiles for the rails, one for the roads and one for the canal and the airport, with each of the two settings. */
-	uint next = 0;
-	auto place = [&next]() {
+	/* A flat field of 7 by 3 tiles for the rails and one for the roads, and of 5 by 3 for a canal and an airport, with each of the two settings. */
+	auto place = [](uint width) {
 		auto free = [](TileIndex t) { return IsTileType(t, MP_CLEAR) && GetTileSlope(t) == SLOPE_FLAT; };
-		for (; next < Map::Size(); next++) {
+		for (uint next = 0; next < Map::Size(); next++) {
 			const TileIndex corner{next};
 			if (TileX(corner) < 2 || TileY(corner) < 2 || TileX(corner) + 8 > Map::MaxX() || TileY(corner) + 4 > Map::MaxY()) continue;
 			bool all = true;
-			for (uint x = 0; x < 7; x++) {
+			for (uint x = 0; x < width; x++) {
 				for (uint y = 0; y < 3; y++) all &= free(TileAddXY(corner, x, y));
 			}
 			if (all) return corner;
@@ -284,25 +283,24 @@ static void Construction()
 			output.Drain();
 			fmt::print(stderr, "SOUND build {} {} {} {}\n", name, on ? "on" : "off", done ? "built" : "failed", output.Text());
 		};
-		for (TransportType type : {TRANSPORT_RAIL, TRANSPORT_ROAD, TRANSPORT_WATER}) {
-			const TileIndex base = place();
-			if (base == INVALID_TILE) break;
-			const TileIndex tile = TileAddXY(base, 1, 1);
+		auto look_at = [&vp](TileIndex tile) {
 			const Point centre = RemapCoords(TileX(tile) * TILE_SIZE, TileY(tile) * TILE_SIZE, 0);
 			vp.virtual_left = centre.x - vp.virtual_width / 2;
 			vp.virtual_top = centre.y - vp.virtual_height / 2;
+		};
+		for (bool road : {false, true}) {
+			const TileIndex base = place(7);
+			if (base == INVALID_TILE) break;
+			const TileIndex tile = TileAddXY(base, 1, 1);
+			look_at(tile);
 			const TileIndex slope = TileAddXY(tile, 3, 0);
 			Command<CMD_TERRAFORM_LAND>::Post(STR_NULL, slope, SLOPE_SW, true);
 			play("nothing", GetTileSlope(slope) == SLOPE_SW);
-			/* The second round is refused, as the first has built there: a depot or a station only on the tunnel, not on its like. A buoy needs water, and an airport none. */
+			/* The second round is refused, as the first has built there: a depot or a station only on the tunnel, not on its like. */
 			for (bool again : {false, true}) {
 				const TileIndex depot = again ? slope : TileAddXY(tile, 1, 0);
 				const TileIndex station = again ? slope : TileAddXY(tile, 2, 0);
-				if (type == TRANSPORT_WATER) {
-					play("canal", Command<CMD_BUILD_CANAL>::Post(STR_NULL, CcPlaySound_CONSTRUCTION_WATER, tile, tile, WaterClass::Canal, false));
-					play("buoy", Command<CMD_BUILD_BUOY>::Post(STR_NULL, CcBuildDocks, again ? slope : tile));
-					play("airport", Command<CMD_BUILD_AIRPORT>::Post(STR_NULL, CcBuildAirport, again ? tile : station, AT_HELIPORT, 0, NEW_STATION, false));
-				} else if (type == TRANSPORT_ROAD) {
+				if (road) {
 					play("road", Command<CMD_BUILD_ROAD>::Post(STR_NULL, CcPlaySound_CONSTRUCTION_OTHER, tile, ROAD_X, ROADTYPE_ROAD, DRD_NONE, TownID::Invalid()));
 					play("road-depot", Command<CMD_BUILD_ROAD_DEPOT>::Post(STR_NULL, CcRoadDepot, depot, ROADTYPE_ROAD, DIAGDIR_NW));
 					play("road-stop", Command<CMD_BUILD_ROAD_STOP>::Post(STR_NULL, CcRoadStop, station, 1, 1, RoadStopType::Bus, false, DIAGDIR_NW, ROADTYPE_ROAD, ROADSTOP_CLASS_DFLT, 0, NEW_STATION, false));
@@ -314,6 +312,16 @@ static void Construction()
 					play("tunnel", Command<CMD_BUILD_TUNNEL>::Post(STR_NULL, CcBuildRailTunnel, slope, TRANSPORT_RAIL, RAILTYPE_RAIL));
 				}
 			}
+		}
+		const TileIndex canal = place(5);
+		if (canal == INVALID_TILE) break;
+		const TileIndex airport = TileAddXY(canal, 1, 0);
+		look_at(airport);
+		/* The second round is refused: each is there already, and a buoy needs water. */
+		for (bool again : {false, true}) {
+			play("canal", Command<CMD_BUILD_CANAL>::Post(STR_NULL, CcPlaySound_CONSTRUCTION_WATER, canal, canal, WaterClass::Canal, false));
+			play("buoy", Command<CMD_BUILD_BUOY>::Post(STR_NULL, CcBuildDocks, again ? airport : canal));
+			play("airport", Command<CMD_BUILD_AIRPORT>::Post(STR_NULL, CcBuildAirport, airport, AT_SMALL, 0, NEW_STATION, false));
 		}
 	}
 	_settings_client.sound.confirm = confirm;
