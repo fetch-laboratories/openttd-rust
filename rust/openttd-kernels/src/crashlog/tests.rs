@@ -134,6 +134,18 @@ fn windowless_driver() {
     crate::driver::testing::set_absent_video_driver();
 }
 
+/// Run `item` with stack in use above it, as the game's threads have. Windows takes the context in
+/// a dump to be as long as the processor's whole state, 11.5 KB with Intel's AMX, and reads that
+/// much from the `CONTEXT` that Breakpad and we keep on the stack. On such a machine the read ran
+/// past the end of a test thread's short stack, and the dump failed (#1690).
+#[inline(never)]
+fn below_used_stack<T>(item: impl FnOnce() -> T) -> T {
+    let used = std::hint::black_box([0_u8; 16 * 1024]);
+    let result = item();
+    std::hint::black_box(&used);
+    result
+}
+
 /// In the child of the test `name`, install the handler over `services` and run `crash`, which
 /// does not return. In the test itself, run the child and return its end.
 fn crashed(name: &'static str, services: impl FnOnce() -> Services, crash: fn()) -> End {
@@ -146,7 +158,7 @@ fn crashed(name: &'static str, services: impl FnOnce() -> Services, crash: fn())
         windowless_driver();
         super::SERVICES.exchange(leak(services()));
         initialise_crash_log();
-        crash();
+        below_used_stack(crash);
         std::process::exit(0);
     }
     let folder = TestDir::new();
@@ -496,12 +508,13 @@ fn a_dump_whose_name_is_taken_keeps_its_first_one() {
     let folder = TestDir::new();
     set_personal_dir(folder.path());
     let log = CrashLog::start(NO_CAUSE);
-    assert!(write_crash_dump(log));
+    let write = || below_used_stack(|| write_crash_dump(log));
+    assert!(write());
     let first = files(&folder, "dmp");
     assert_eq!(first.len(), 1);
     std::fs::write(&first[0], b"old").expect("the first dump");
 
-    assert!(write_crash_dump(log));
+    assert!(write());
     assert_eq!(std::fs::read(&first[0]).expect("the first dump"), b"old");
     let mut dumps = files(&folder, "dmp");
     dumps.retain(|dump| *dump != first[0]);
@@ -509,5 +522,5 @@ fn a_dump_whose_name_is_taken_keeps_its_first_one() {
     assert_eq!(dumps[0].file_stem().expect("a name").len(), 36);
 
     set_personal_dir(&folder.path().join("none"));
-    assert!(!write_crash_dump(log));
+    assert!(!write());
 }

@@ -48,6 +48,7 @@ from . import (
     newgrf_trams,
     preload,
     savegame,
+    text_files,
 )
 from .core import ROOT
 from .drawing import check_base_graphics, check_blitter, comparable_save
@@ -396,7 +397,7 @@ class Script:
     # Whether the scenario editor opens the save.
     editor: bool = False
     # Files by name that lie beside the configuration file when the game starts.
-    files: Mapping[str, str] = field(default_factory=dict)
+    files: Mapping[str, str | bytes] = field(default_factory=dict)
     # What the original must say about a NewGRF.
     complaints: tuple[str, ...] = ()
     # The files of screenshots that the original must write.
@@ -563,6 +564,18 @@ def details(
 def buy(label: str, engine: tuple[int, int], button: tuple[int, int]) -> Step:
     """Choose an engine in the purchase window, and buy it."""
     return together(label, click("", *engine), click("", *button))
+
+
+def chosen_script(script: str, y: int) -> tuple[Step, Step]:
+    """Choose a script for the company that the AI settings, in the corner, have chosen."""
+    return (
+        click(f"AI settings: list the AIs, for {script}", 78, 261),
+        together(
+            f"available AIs: choose {script}",
+            click("", 313, y),
+            click("", 313, 344),
+        ),
+    )
 
 
 # What each number key makes transparent, with Ctrl, or invisible, with Shift as well.
@@ -3688,13 +3701,17 @@ industry_list = CTRL+SHIFT+J
             key("close the factory with its graph", "delete"),
             choose("graphs menu: the performance", (367, 11), 58),
             click("performance: open the details", 115, 30),
+            key("close the performance and its details", "delete"),
+            choose("help menu: open the manual", (10, 11), 38),
+            click("manual: open the readme", 247, 226),
+            click("readme: do not wrap", 50, 29),
         ),
         ("CmdChangeSetting",),
         settings={
             "misc": {"language": "hebrew.lng"},
             "gui": {"settings_restriction_mode": 2, "graph_line_thickness": 5},
         },
-        files=CLEAR_CONSOLE,
+        files={**CLEAR_CONSOLE, **text_files.HELP_FILES},
     ),
     # Every key of an edit box, pasting, the caret in a text wider than its box, the keyboard on
     # the screen, a box for numbers, and what a new interface size does to a text. The caret may
@@ -5036,6 +5053,119 @@ industry_list = CTRL+SHIFT+J
         save=LATER_SAVE,
         files=CLEAR_CONSOLE,
     ),
+    # The manual's texts, whose window is the largest of the game: links of each type, the way
+    # back and forward, the headings, wrapping, and a text that is cut.
+    "gui-help-files": Script(
+        "32bpp-optimized",
+        (
+            tool("help menu: open the manual", "help", 38),
+            drag("manual: move it", (320, 192), (180, 385)),
+            unseen(click("manual: the known bugs, a file that is not there", 253, 435)),
+            click("manual: open the license", 253, 447),
+            click("license: close it", 11, 29),
+            click("manual: open the text on fonts", 253, 459),
+            click("fonts: close it", 11, 29),
+            click("manual: open the changelog", 253, 423),
+            drag("changelog: scroll to where it is cut", (616, 80), (616, 440)),
+            wheel("changelog: scroll back by the wheel", 300, 250, 2),
+            drag("changelog: move it off the button", (100, 29), (420, 29)),
+            click("manual: open the readme", 253, 411),
+            drag("readme: move it off the button", (100, 29), (420, 29)),
+            click("manual: open the readme again, beside the first", 253, 411),
+            move("readme: rest on a link to a part", 80, 106, 40),
+            move("readme: rest on a link to a site", 133, 166, 40),
+            move("readme: rest beside the links", 500, 166, 40),
+            click("readme: follow the link to a part", 80, 106),
+            wheel("readme: scroll on", 300, 250, -2),
+            click("readme: go back", 25, 29),
+            click("readme: go forward, to where it was left", 40, 29),
+            click("readme: go back again", 25, 29),
+            unseen(click("readme: a link to a missing part", 270, 116)),
+            unseen(click("readme: a link to a missing file", 140, 156)),
+            unseen(click("readme: a link to a picture", 240, 156)),
+            unseen(click("readme: a link above the folder, which is none", 330, 156)),
+            click("readme: a link whose text has a bracket", 130, 116),
+            click("readme: go back from there", 25, 29),
+            click("readme: a link to a part of another file", 225, 136),
+            click("fonts: a link beside that file", 110, 136),
+            click("more: go back to the fonts", 25, 29),
+            click("fonts: go back to the readme", 25, 29),
+            click("readme: the changes, in place of the way forward", 90, 136),
+            move("changelog: rest where the readme had a link", 80, 106, 40),
+            click("changelog: click where the readme had another", 510, 156),
+            click("loud text: go back to the changelog", 25, 29),
+            click("changelog: go back to the readme", 25, 29),
+            click("readme: a link with a missing part of a file", 190, 146),
+            click("fonts: go back to the readme from its start", 25, 29),
+            click("readme: open the headings", 300, 46),
+            click("readme: choose the third part", 300, 82),
+            click("readme: do not wrap, while scrolled", 553, 29),
+            drag("readme: scroll back to the wide line", (586, 380), (586, 60)),
+            drag("readme: scroll to the right", (60, 455), (75, 455)),
+            # A link answers where it would be without the scrolling.
+            click("readme: click where a link was before", 90, 136),
+            click("changelog: wrap", 548, 29),
+            click("changelog: go back, to the left edge", 25, 29),
+            drag("readme: make it smaller", (580, 455), (300, 250)),
+            click("readme: follow a link by its second row", 30, 166),
+            drag("fonts: make it larger", (300, 250), (630, 440)),
+        ),
+        additions=Additions(),
+        files=text_files.HELP_FILES,
+    ),
+    # The texts beside a script, a NewGRF and a base set, in a window that starts small.
+    "gui-text-files": Script(
+        "32bpp-optimized",
+        (
+            choose("settings menu: the AI settings", (52, 11), 38),
+            drag("AI settings: move them", (320, 114), (175, 34)),
+            click("AI settings: choose the second company", 168, 134),
+            *chosen_script("Reader", 158),
+            click("AI settings: open the readme, a text of no language", 281, 261),
+            drag("readme: move it down", (320, 146), (450, 300)),
+            click("AI settings: open the changelog of British English", 195, 273),
+            # A decompressor that stops early shows only here.
+            drag("changelog: scroll to its end", (494, 175), (494, 330)),
+            drag("changelog: scroll back by a page", (494, 300), (494, 150)),
+            wheel("changelog: scroll by the wheel", 320, 250, -3),
+            click("changelog: wrap, which reads the file again", 474, 147),
+            drag("changelog: move it off the button", (200, 146), (460, 60)),
+            click("AI settings: open the license", 281, 273),
+            click("license: wrap", 466, 147),
+            drag("license: scroll to its end", (498, 175), (498, 330)),
+            drag("license: move it off the button", (200, 146), (80, 320)),
+            click("AI settings: open the license again, in its place", 281, 273),
+            *chosen_script("Writer, which has only a changelog", 214),
+            *chosen_script("Silent, which has no text", 186),
+            *chosen_script("Reader again", 158),
+            click("AI settings: open the license once more", 281, 273),
+            click("AI settings: close them over the license", 6, 29),
+            choose("settings menu: the NewGRF settings", (52, 11), 58),
+            click("NewGRF settings: choose the one there is", 138, 288),
+            click("NewGRF settings: open its readme", 515, 370),
+            click("readme: a link to a part, which works untrusted", 300, 204),
+            click("readme: go back", 150, 147),
+            unseen(click("readme: a site, which is no link", 180, 214)),
+            move("readme: rest on a file, which is no link", 470, 214, 40),
+            drag("readme: move it down", (320, 146), (150, 320)),
+            click("NewGRF settings: open its license", 515, 382),
+            click("NewGRF settings: add it, which closes its texts", 158, 402),
+            click("NewGRF settings: choose the added one", 162, 119),
+            click("NewGRF settings: open its readme again", 515, 370),
+            click("NewGRF settings: close them over the readme", 78, 51),
+            choose("settings menu: the game options", (52, 11), 28),
+            click("game options: turn to sound", 318, 81),
+            click("game options: open the music's readme", 413, 325),
+            drag("readme: move it down", (320, 146), (330, 350)),
+            click("game options: close them over the readme", 121, 56),
+        ),
+        settings={
+            "gui": {"scenario_developer": "true"},
+            "misc": {"musicset": text_files.MUSIC},
+        },
+        additions=Additions(),
+        files=text_files.FILES,
+    ),
     # Without a graphics set the game asks whether to download one.
     "gui-bootstrap": Script(
         "32bpp-anim",
@@ -5756,8 +5886,11 @@ def install(scenario: Scenario, run_dir: Path) -> None:
     if script.pickers:
         newgrf_pickers.install_pickers(run_dir, script.pickers)
     for file, contents in script.files.items():
-        (run_dir / file).parent.mkdir(exist_ok=True)
-        (run_dir / file).write_text(contents)
+        target = run_dir / file
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(
+            contents if isinstance(contents, bytes) else contents.encode()
+        )
 
 
 def game_args(scenario: Scenario) -> list[str]:
