@@ -2,7 +2,7 @@
 
 A reviewed PR's base update needs only CI when `git show --remerge-diff` shows
 no conflict or merge-time edit under the guarded paths, or shows only removed
-conflict markers there, or the rows of both sides in one of the lists of
+conflict markers there, or the merge of the rows in one of the lists of
 `row_union.py`. Anything else, including output this module cannot
 parse with confidence, needs a reviewer.
 """
@@ -30,7 +30,7 @@ CLEAN, BOTH_SIDES, NEEDS_REVIEW, NOT_BASE = (
     "not a base update",
 )
 KEPT = "conflict resolved by keeping both sides"
-KEPT_ROWS = "conflict in a list resolved by keeping the rows of both sides"
+KEPT_ROWS = "a list that is the merge of its rows"
 EXIT_NEEDS_REVIEW = 3
 EXIT_NOT_BASE = 4
 # Headers git writes between `diff --git` and the first hunk.
@@ -267,23 +267,15 @@ def needs_reviewer(finding: Finding) -> bool:
 
 
 def classify_diffs(
-    diffs: list[FileDiff], kept_rows: Callable[[FileDiff], bool]
+    diffs: list[FileDiff], judged: Callable[[FileDiff], str]
 ) -> tuple[str, list[Finding]]:
-    findings: list[Finding] = []
-    resolved = False
-    for diff in diffs:
-        why = reason(diff)
-        inside = guarded(diff.paths)
-        if why is None:
-            resolved |= inside
-            why = KEPT
-        elif kept_rows(diff):
-            resolved |= inside
-            why = KEPT_ROWS
-        findings.append(Finding(" -> ".join(diff.paths), inside, why))
+    findings = [
+        Finding(" -> ".join(diff.paths), guarded(diff.paths), judged(diff))
+        for diff in diffs
+    ]
     if any(needs_reviewer(f) for f in findings):
         return NEEDS_REVIEW, findings
-    return (BOTH_SIDES if resolved else CLEAN), findings
+    return (BOTH_SIDES if any(f.guarded for f in findings) else CLEAN), findings
 
 
 def remerge(cwd: Path, sha: str) -> str:
@@ -313,25 +305,45 @@ def remerge(cwd: Path, sha: str) -> str:
     return result.stdout.decode(errors="surrogateescape")
 
 
-def kept_rows(cwd: Path, sha: str, parents: list[str], diff: FileDiff) -> bool:
-    """Whether the merge kept the rows of both sides in one of the known lists."""
-    content = all(m.startswith("CONFLICT (content)") for m in diff.messages)
-    if len(diff.paths) != 1 or not diff.messages or not content or diff.other:
-        return False
+def list_texts(
+    cwd: Path, sha: str, parents: list[str], diff: FileDiff
+) -> list[str] | None:
+    """One of the known lists at our side, the start of both, their side and the merge, or
+    None for another file or a merge that has no single start."""
     path = diff.paths[0]
     bases = git(cwd, "merge-base", "--all", *parents).split()
-    if path not in row_union.ROWS or len(bases) != 1:
-        return False
+    if len(diff.paths) != 1 or path not in row_union.ROWS or len(bases) != 1:
+        return None
     texts = []
     for commit in (parents[0], bases[0], parents[1], sha):
         shown = git_bytes(cwd, "show", f"{commit}:{path}")
-        if shown.returncode:
-            return False
         try:
             texts.append(shown.stdout.decode())
         except UnicodeDecodeError:
-            return False
-    return row_union.merged_rows(path, *texts)
+            return None
+        if shown.returncode:
+            return None
+    return texts
+
+
+def judge(cwd: Path, sha: str, parents: list[str], diff: FileDiff) -> str:
+    """Why this file needs a reviewer, or KEPT or KEPT_ROWS when it needs none."""
+    why = reason(diff)
+    content = all(m.startswith("CONFLICT (content)") for m in diff.messages)
+    if not content or diff.other:
+        return why or KEPT
+    texts = list_texts(cwd, sha, parents, diff)
+    if texts is None:
+        return why or KEPT
+    path = diff.paths[0]
+    if why is None:
+        # The markers show no import that a side changed elsewhere, and no attribute
+        # before the conflict, which goes with the first row alone.
+        clash = not row_union.merges_items(path, texts)
+        return (
+            "an import or an attribute that the markers do not show" if clash else KEPT
+        )
+    return KEPT_ROWS if row_union.merged_rows(path, texts) else why
 
 
 def classify(cwd: Path, sha: str, base: str) -> Merge:
@@ -348,7 +360,7 @@ def classify(cwd: Path, sha: str, base: str) -> Merge:
         return Merge(full, parents, NOT_BASE, [], detail)
     try:
         classification, findings = classify_diffs(
-            parse(remerge(cwd, full)), partial(kept_rows, cwd, full, parents)
+            parse(remerge(cwd, full)), partial(judge, cwd, full, parents)
         )
     except Unparseable as error:
         return Merge(full, parents, NEEDS_REVIEW, [], str(error), unclassified=True)
