@@ -55,8 +55,8 @@ fn a_song_may_end_without_a_delay() {
     );
     // Another channel of the same tick must still be whole.
     let channel = |data: &[u8]| {
-        let tracks = [&part(&[0, 0xC0, 0x7E, 1])[..], &[1], &part(data)].concat();
-        load(&[&[100, 0, 2, 0][..], &tracks].concat())
+        let applause = part(&[0, 0xC0, 0x7E, 1]);
+        load(&[&[100, 0, 2, 0][..], &applause, &[1], &part(data)].concat())
     };
     assert!(channel(&[0, 0xFF]).is_some());
     assert_eq!(channel(&[0, 0xFE, 0]), None);
