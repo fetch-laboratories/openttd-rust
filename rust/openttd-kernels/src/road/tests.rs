@@ -1848,6 +1848,7 @@ mod controller {
             transaction: &crate::test_tables::FLEET_TRANSACTIONS,
         });
         crate::window::installed::install(&crate::window::installed::NO_WINDOWS);
+        crate::window_func::testing::open_main_window();
         let vehicle_services = crate::test_kit::leak(crate::vehicle::VehicleServices {
             visits,
             maintenance,
