@@ -19,5 +19,5 @@ pub(super) fn rows() -> Vec<Row> {
 /// No row: the build has no libcurl.
 #[cfg(not(all(unix, feature = "curl")))]
 pub(super) const fn rows() -> Vec<Row> {
-    Vec::new()
+    vec![]
 }
