@@ -1565,11 +1565,11 @@ def found_town(x: int, y: int, right_to_left: bool = False) -> Step:
 
 
 def start_date(what: str, *choices: Step, ctrl: bool = False) -> tuple[Step, ...]:
-    """Set a date at which the timetable is to start."""
+    """Set a date at which the timetable is to start; with Ctrl for all that share its orders."""
     return (
-        click(f"timetable: ask for the start date, for {what}", 325, 397),
+        click(f"timetable: ask for the start date, for {what}", 325, 397, ctrl=ctrl),
         *choices,
-        click(f"date window: set {what}", 270, 360, ctrl=ctrl),
+        click(f"date window: set {what}", 270, 360),
     )
 
 
@@ -6320,7 +6320,10 @@ industry_list = CTRL+SHIFT+J
             ),
             key("close all but the pinned one", "delete"),
             key("close that one too", "shift+delete"),
-            unseen(key("draw the whole screen", "ctrl+r")),
+            # Its blocks change their colour at each redraw.
+            key("show what is drawn again", "ctrl+i"),
+            key("draw the whole screen", "ctrl+r"),
+            key("no longer show what is drawn again", "ctrl+i"),
             unseen(
                 together(
                     "the keys for chat, in a game without a network",
@@ -6351,7 +6354,11 @@ industry_list = CTRL+SHIFT+J
         ),
         commands=("CmdFoundTown",),
         settings={
-            "gui": {"autosave_on_exit": "false", "show_finances": "false"},
+            "gui": {
+                "autosave_on_exit": "false",
+                "newgrf_developer_tools": "true",
+                "show_finances": "false",
+            },
             "network": {"participate_survey": "no"},
             "news_display": {"open": "full", "acceptance": "off"},
         },
@@ -6416,8 +6423,11 @@ industry_list = CTRL+SHIFT+J
             pause("status bar: the news run to their end", 470),
             click("authority: choose the reconstruction of roads", 340, 195),
             click("authority: do it, of which a dot tells", 424, 299),
-            pause("status bar: the dot goes", 100),
+            pause("status bar: the dot goes by itself", 100),
             click("status bar: open the last news", 320, 474),
+            click("authority: choose the exclusive rights", 340, 225),
+            click("authority: do it, of which a dot tells too", 424, 299),
+            key("delete all messages, and with them the dot", "ctrl+delete", 30),
             click("status bar: open the finances", 570, 474),
             key("close all", "delete"),
             together(
@@ -6508,7 +6518,11 @@ industry_list = CTRL+SHIFT+J
         ),
         commands=("CmdSetTimetableStart",),
         settings={"gui": {"timetable_mode": "days"}},
-        changes={"PATS": {0: PAUSED_WORK}},
+        save=ROOT / "migration/saves/grok-159-001.sav",
+        # Ten lorries share the orders of the first, which get a complete timetable: their waits
+        # and their travels are no longer estimates.
+        changes={"ORDL": {0: {"orders[0]/flags": 0x88, "orders[1]/flags": 0x88}}},
+        changed_by=played_by(0),
     ),
     # Without a graphics set the game asks whether to download one.
     "gui-bootstrap": Script(
