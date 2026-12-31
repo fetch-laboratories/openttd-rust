@@ -433,10 +433,15 @@ impl GUIVehicleGroup {
         (self.num_vehicles() as u32).into()
     }
 
+    /// The ID of the vehicle that `GetSingleVehicle` gives.
+    fn single_vehicle_id(self, vehicles: &[VehicleID]) -> VehicleID {
+        native_assert!(self.num_vehicles() == 1);
+        vehicles[self.vehicles_begin]
+    }
+
     /// `GetSingleVehicle`.
     fn get_single_vehicle(self, vehicles: &[VehicleID]) -> VehicleRef {
-        native_assert!(self.num_vehicles() == 1);
-        VehicleRef::get(vehicles[self.vehicles_begin])
+        VehicleRef::get(self.single_vehicle_id(vehicles))
     }
 
     /// The sum of an amount of each vehicle, which stops at the limits as `Money` does.
@@ -1032,9 +1037,8 @@ impl BaseVehicleListWindow {
     /// since the list was built.
     pub(crate) fn live_single_vehicle(&self, place: usize) -> Option<VehicleRef> {
         self.vehicles.with(|list| {
-            let vehgroup = list.vehgroups[place];
-            native_assert!(vehgroup.num_vehicles() == 1);
-            VehicleRef::get_if_valid(list.vehicles[vehgroup.vehicles_begin])
+            let v = list.vehgroups[place].single_vehicle_id(&list.vehicles);
+            VehicleRef::get_if_valid(v)
         })
     }
 

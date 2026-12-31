@@ -342,13 +342,10 @@ pub fn draw_string(left: i32, right: i32, top: i32, str: &[u8], style: TextStyle
     draw_layout_line(line, top, left, right, style, true)
 }
 
-/// `DrawString(r, str, ..)`: [`draw_string`] at the top of a rectangle.
-#[expect(
-    clippy::must_use_candidate,
-    reason = "the original's callers ignore the result"
-)]
-pub fn draw_string_in(r: Rect, str: &[u8], style: TextStyle) -> i32 {
-    draw_string(r.left, r.right, r.top, str, style)
+/// `DrawString(r, str, ..)`: [`draw_string`] at the top of a rectangle. No caller needs the edge that
+/// the original returns.
+pub fn draw_string_in(r: Rect, str: &[u8], style: TextStyle) {
+    draw_string(r.left, r.right, r.top, str, style);
 }
 
 /// `GetStringHeight`: calculates height of string (in pixels). The string is changed to a
