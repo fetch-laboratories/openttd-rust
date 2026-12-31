@@ -8,13 +8,71 @@
 //! `network/core/network_game_info.h` and `.cpp`: convert [`NetworkGameInfo`] to a packet and back.
 //!
 //! Safety contract: the game-state mutex serializes every access to this module's statics and to
-//! a [`NetworkGameInfo`], which C++ reads in place. A pointer a caller passes names a live record
+//! a [`NetworkGameInfo`]. A pointer a caller passes names a live record
 //! or packet. No borrow of the server's own info spans a call that leaves this module, except of
 //! the packet writers and the readers of the configs, which reach none. Each `SAFETY` line below
 //! cites this contract.
 //!
-//! The game info has several revisions which we still need to support on the wire.
-//! `network_game_info.h` lists the version and size of each field.
+//! The game info has several revisions which we still need to support on the wire. The table below
+//! shows the version and size for each field of the serialized [`NetworkGameInfo`].
+//!
+//! ```text
+//! Version: Bytes:  Description:
+//!   all      1       the version of this packet's structure
+//!
+//!   7+       8       amount of ticks this game has been running unpaused.
+//!
+//!   6+       1       type of storage for the NewGRFs below:
+//!                      0 = NewGRF ID and MD5 checksum.
+//!                          Used as default for version 5 and below, and for
+//!                          later game updates to the Game Coordinator.
+//!                      1 = NewGRF ID, MD5 checksum and name.
+//!                          Used for direct requests and the first game
+//!                          update to Game Coordinator.
+//!                      2 = Index in NewGRF lookup table.
+//!                          Used for sending server listing from the Game
+//!                          Coordinator to the clients.
+//!
+//!   5+       4       version number of the Game Script (-1 is case none is selected).
+//!   5+       var     string with the name of the Game Script.
+//!
+//!   4+       1       number of GRFs attached (n).
+//!   4+       n * var identifiers for GRF files. Consists of:
+//!                    Note: the 'vN' refers to packet version and 'type'
+//!                    refers to the v6+ type of storage for the NewGRFs.
+//!                     - 4 byte variable with the GRF ID.
+//!                       For v4, v5, and v6+ in case of type 0 and/or type 1.
+//!                     - 16 bytes with the MD5 checksum of the GRF.
+//!                       For v4, v5, and v6+ in case of type 0 and/or type 1.
+//!                     - string with name of NewGRF.
+//!                       For v6+ in case of type 1.
+//!                     - 4 byte lookup table index.
+//!                       For v6+ in case of type 2.
+//!
+//!   3+       4       current calendar date in days since 1-1-0 (DMY)
+//!   3+       4       calendar start date in days since 1-1-0 (DMY)
+//!
+//!   2+       1       maximum number of companies allowed on the server
+//!   2+       1       number of companies on the server
+//!   2+       1       maximum number of spectators allowed on the server
+//!
+//!   1+       var     string with the name of the server
+//!   1+       var     string with the revision of the server
+//!   1 - 5    1       the language run on the server
+//!                    (0 = any, 1 = English, 2 = German, 3 = French)
+//!   1+       1       whether the server uses a password (0 = no, 1 = yes)
+//!   1+       1       maximum number of clients allowed on the server
+//!   1+       1       number of clients on the server
+//!   1+       1       number of spectators on the server
+//!   1 & 2    2       current game date in days since 1-1-1920 (DMY)
+//!   1 & 2    2       game introduction date in days since 1-1-1920 (DMY)
+//!   1 - 5    var     string with the name of the map
+//!   1+       2       width of the map in tiles
+//!   1+       2       height of the map in tiles
+//!   1+       1       type of map:
+//!                    (0 = temperate, 1 = arctic, 2 = desert, 3 = toyland)
+//!   1+       1       whether the server is dedicated (0 = no, 1 = yes)
+//! ```
 
 use crate::debug::{Bytes, debug};
 use crate::game_state::GameState;
@@ -168,9 +226,7 @@ impl NamedGRFIdentifier {
     }
 }
 
-/// `_network_game_info`: information about our game. C++ reads it in place.
-#[expect(unsafe_code, reason = "a static C++ reaches by its symbol")]
-#[unsafe(export_name = "_network_game_info")]
+/// `_network_game_info`: information about our game.
 static NETWORK_GAME_INFO: GameState<NetworkGameInfo> = GameState::new(NetworkGameInfo::new());
 
 /// `GameInfoNewGRFLookupTable`: lookup table for the `GameInfo` in case of `NST_LOOKUP_ID`.
@@ -427,7 +483,7 @@ pub(crate) fn serialize_current_network_game_info(
      * The parts must be read in the same order as they are sent!
      */
 
-    /* Update the documentation in game_info.h on changes
+    /* Update the documentation of this module on changes
      * to the NetworkGameInfo wire-protocol! */
 
     /* NETWORK_GAME_INFO_VERSION = 7 */
@@ -528,7 +584,7 @@ pub(crate) unsafe fn deserialize_network_game_info(
      * The parts must be read in the same order as they are sent!
      */
 
-    /* Update the documentation in game_info.h on changes
+    /* Update the documentation of this module on changes
      * to the NetworkGameInfo wire-protocol! */
 
     if (1..=7).contains(&game_info_version) {

@@ -31,7 +31,6 @@ use crate::station_type::StationID;
 use crate::tile_type::TileIndex;
 use crate::vehicle::VehicleRef;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
-use std::ffi::c_void;
 use std::ops::Bound;
 
 crate::abi::shared_records! {
@@ -2546,33 +2545,6 @@ pub unsafe extern "C" fn openttd_rust_cargo_list_action_count(
 pub unsafe extern "C" fn openttd_rust_cargo_list_stored(l: *const CargoList) -> u32 {
     // SAFETY: The caller's live vehicle list.
     unsafe { (*VehicleCargoList::of(l.cast_mut())).stored_count() }
-}
-/// `CargoList::Packets`: each packet to `output` in list order with its key, after each key
-/// whose packet list is empty with a null packet.
-///
-/// # Safety
-/// `l` is a live list; `output` writes only `context`.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "the exported symbol and the caller's list")]
-pub unsafe extern "C" fn openttd_rust_cargo_list_snapshot(
-    l: *const CargoList,
-    context: *mut c_void,
-    output: extern "C" fn(*mut c_void, u16, *mut CargoPacket),
-) {
-    // SAFETY: The caller's live list, which `output` does not change.
-    let l = unsafe { &*l };
-    for key in l
-        .keys
-        .iter()
-        .filter(|key| !l.destinations.contains_key(key))
-    {
-        output(context, key.base(), std::ptr::null_mut());
-    }
-    let mut it = l.front();
-    while let Some(current) = it {
-        it = l.after(current.token);
-        output(context, current.key.base(), current.cp);
-    }
 }
 /// `CargoList::InvalidateCache`.
 ///

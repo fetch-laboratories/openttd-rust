@@ -310,7 +310,7 @@ pub(crate) fn reset_window_system() {
 ///
 /// Non-vital windows are windows other than the game selection, main toolbar, status bar, toolbar
 /// menu, and tooltip windows. Stickied windows are also considered vital.
-pub(super) fn close_non_vital_windows() {
+pub fn close_non_vital_windows() {
     assert_none_borrowed();
     for w in windows_from_back() {
         if !w.window_desc().flags().test(WindowDefaultFlag::NoClose)
@@ -327,7 +327,7 @@ pub(super) fn close_non_vital_windows() {
 /// It is possible that a stickied window gets to a position where the 'close' button is outside
 /// the gaming area. You cannot close it then; except with this function. Note that standard
 /// windows (status bar, etc.) are not stickied, so these aren't affected.
-pub(crate) fn close_all_non_vital_windows() {
+pub fn close_all_non_vital_windows() {
     assert_none_borrowed();
     for w in windows_from_back() {
         if !w.window_desc().flags().test(WindowDefaultFlag::NoClose) {

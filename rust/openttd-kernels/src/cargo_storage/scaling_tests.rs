@@ -14,26 +14,14 @@
 use super::*;
 use crate::test_tables::{CARGO_STORAGE, SHARED};
 
-#[expect(
-    unsafe_code,
-    reason = "the fixture builds, reads or frees raw lists, packets and records"
-)]
-extern "C" fn collect(context: *mut c_void, _: u16, cp: *mut CargoPacket) {
-    if !cp.is_null() {
-        // SAFETY: `snapshot`'s own vector.
-        unsafe { (*context.cast::<Vec<*mut CargoPacket>>()).push(cp) };
-    }
-}
 #[cfg(test)]
 #[expect(
     unsafe_code,
     reason = "the fixture builds, reads or frees raw lists, packets and records"
 )]
 fn snapshot(list: *const CargoList) -> Vec<*mut CargoPacket> {
-    let mut packets = Vec::new();
-    // SAFETY: A live list; the callback writes only the local vector.
-    unsafe { openttd_rust_cargo_list_snapshot(list, (&raw mut packets).cast(), collect) };
-    packets
+    // SAFETY: A live list, which nothing changes meanwhile.
+    unsafe { &*list }.packets().collect()
 }
 /// A new packet of one piece of the pool.
 fn packet_aged(periods: u32) -> *mut CargoPacket {

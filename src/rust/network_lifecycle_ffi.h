@@ -5,7 +5,6 @@
 #include "network_frame_ffi.h"
 struct OpenTTDSessionServices;
 extern "C" {
-void openttd_rust_network_disconnect(const OpenTTDNetworkFrameServices *, bool close_admins);
 void openttd_rust_network_background_loop(const OpenTTDSessionServices *, OpenTTDSessionFrame *);
 void openttd_rust_network_sockets_shutdown();
 }

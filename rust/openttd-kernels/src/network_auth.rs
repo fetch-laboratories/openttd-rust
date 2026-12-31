@@ -20,6 +20,7 @@ use crate::packet::State;
 use crate::random_func::random_bytes_with_fallback;
 use crate::settings_type::settings_client;
 use crate::tcp_game::PacketGameType;
+use crate::window::installed::show_network_need_password;
 
 /// `ServerNetworkGameSocketHandler::SendAuthRequest`: request the game password.
 #[expect(
@@ -87,9 +88,9 @@ pub(crate) fn send_auth_request(f: &Services, socket: *mut GameSocket) -> Networ
 }
 
 /// `ClientNetworkGameSocketHandler::SendAuthResponse`: only the password method uses `password`,
-/// the game password as requested.
+/// the game password as requested. The original's always says `NETWORK_RECV_STATUS_OKAY`.
 #[expect(unsafe_code, reason = "writes the packet with the live handler")]
-pub(crate) fn send_auth_response(password: &[u8]) -> NetworkRecvStatus {
+pub fn send_auth_response(password: &[u8]) {
     debug!(net, 9, "Client::SendAuthResponse()");
 
     let my_client = client::my_client();
@@ -100,15 +101,13 @@ pub(crate) fn send_auth_response(password: &[u8]) -> NetworkRecvStatus {
         auth::send_response(owner, &raw mut p, password);
     }
     packet_send(my_client, p);
-
-    NetworkRecvStatus::NETWORK_RECV_STATUS_OKAY
 }
 
 /// `ClientGamePasswordRequestHandler::AskUserForPassword`.
-fn ask_user_for_password(f: &Services) {
+fn ask_user_for_password() {
     let server_password = client::join_server_password();
     if server_password.is_empty() {
-        (f.client.show_need_password)();
+        show_network_need_password();
     } else {
         send_auth_response(&server_password);
     }
@@ -120,7 +119,6 @@ fn ask_user_for_password(f: &Services) {
     reason = "reads the packet being handled with the live handler"
 )]
 pub(crate) fn receive_server_auth_request(
-    f: &Services,
     game: *mut GameSocket,
     p: *mut State,
 ) -> NetworkRecvStatus {
@@ -143,11 +141,14 @@ pub(crate) fn receive_server_auth_request(
     let owner = client::authentication_handler(game);
     // SAFETY: The module's contract: the socket's live handler, and the packet.
     match unsafe { auth::receive_request(owner, p) } {
-        RequestResult::ReadyForResponse => send_auth_response(b""),
+        RequestResult::ReadyForResponse => {
+            send_auth_response(b"");
+            NetworkRecvStatus::NETWORK_RECV_STATUS_OKAY
+        }
 
         RequestResult::AwaitUserInput => {
             // The original's handler asks where it reads the request, just before it answers this.
-            ask_user_for_password(f);
+            ask_user_for_password();
             NetworkRecvStatus::NETWORK_RECV_STATUS_OKAY
         }
 

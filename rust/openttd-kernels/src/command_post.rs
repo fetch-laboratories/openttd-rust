@@ -179,6 +179,11 @@ pub(crate) fn network_frame() -> &'static crate::network_frame::Services {
     ((services().network)().network)()
 }
 
+/// The session table.
+pub(crate) fn session() -> &'static crate::session::Services {
+    (services().session)()
+}
+
 /// The world generation table.
 pub(crate) fn world() -> &'static crate::genworld::WorldServices {
     named(((services().session)().world)())

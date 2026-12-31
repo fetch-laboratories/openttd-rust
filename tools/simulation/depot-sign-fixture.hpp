@@ -14,7 +14,7 @@ inline auto FixtureDepots() { return _depot_pool.Iterate(); }
 inline auto FixtureSigns() { return _sign_pool.Iterate(); }
 inline size_t FixtureSignCount() { return _sign_pool.GetNumItems(); }
 inline std::string_view FixtureName(const RustVector<uint8_t> &name) { return RustBytesView(name); }
-inline void FixtureDeleteSign(SignID id) { DeleteSign(_sign_pool.Get(id.base())); }
+inline void FixtureDeleteSign(SignID id) { openttd_rust_sign_delete(_sign_pool.Get(id.base())); }
 /** A depot in the lowest free slot, which is the one the original's new takes. */
 inline Depot *FixtureNewDepot(TileIndex tile)
 {

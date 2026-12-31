@@ -32,7 +32,8 @@ pub(crate) fn skip(src: &[u8], base: u8) -> usize {
 
 /// `ParseInteger<T>(arg, base)` for an integer of `width` bits: the number, with leading and
 /// trailing whitespace accepted, or `None` for any other text around it or no number.
-pub(crate) fn parse_integer(arg: &[u8], base: u8, width: u8, signed: bool) -> Option<u64> {
+#[must_use]
+pub fn parse_integer(arg: &[u8], base: u8, width: u8, signed: bool) -> Option<u64> {
     parse_whole(arg, base, width, signed, false)
 }
 
@@ -45,6 +46,16 @@ pub(crate) fn parse_integer(arg: &[u8], base: u8, width: u8, signed: bool) -> Op
 #[must_use]
 pub fn parse_integer_clamped(arg: &[u8], base: u8) -> Option<u32> {
     parse_whole(arg, base, 32, false, true).map(|value| value as u32)
+}
+
+/// `ParseInteger<int32_t>(arg, base, true)`, as [`parse_integer_clamped`].
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "the number is one of 32 bits already"
+)]
+#[must_use]
+pub fn parse_signed_integer_clamped(arg: &[u8], base: u8) -> Option<i32> {
+    parse_whole(arg, base, 32, true, true).map(|value| value as i32)
 }
 
 /// The body of `ParseInteger`.

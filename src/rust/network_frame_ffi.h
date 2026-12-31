@@ -5,7 +5,6 @@
 #include "service_defaults.hpp"
 #include "network_command_ffi.h"
 struct OpenTTDSessionFrame;
-struct OpenTTDNetworkClientServices;
 #include "../newgrf_badge_type.h"
 #include "abi-record-probe.h"
 /** The other network tables, for the frame protocol. */

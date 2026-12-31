@@ -27,6 +27,8 @@ impl WindowNumberEnum {
     pub const WN_NETWORK_WINDOW_GAME: Self = Self(0);
     /// Network join status.
     pub const WN_NETWORK_STATUS_WINDOW_JOIN: Self = Self(0);
+    /// `WN_NETWORK_WINDOW_START`: network start server.
+    pub const WN_NETWORK_WINDOW_START: Self = Self(2);
     /// Network content download status.
     pub const WN_NETWORK_STATUS_WINDOW_CONTENT_DOWNLOAD: Self = Self(1);
     /// Query popup confirm.
@@ -64,6 +66,14 @@ impl WindowClass {
     pub const WC_MAIN_WINDOW: Self = Self(0);
     /// No window, redirects to `WC_MAIN_WINDOW`.
     pub const WC_NONE: Self = Self(0);
+    /// Transparency toolbar; window number 0.
+    pub const WC_TRANSPARENCY_TOOLBAR: Self = Self(6);
+    /// Set date; window number is that of the vehicle whose timetable starts then.
+    pub const WC_SET_DATE: Self = Self(18);
+    /// Select game window; window number 0.
+    pub const WC_SELECT_GAME: Self = Self(63);
+    /// Screenshot window; window number 0.
+    pub const WC_SCREENSHOT: Self = Self(106);
     /// Build signal toolbar.
     pub const WC_BUILD_SIGNAL: Self = Self(7);
     /// Build bridge.

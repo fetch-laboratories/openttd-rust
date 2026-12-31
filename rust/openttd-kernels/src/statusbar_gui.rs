@@ -10,13 +10,17 @@
 /// `StatusBarInvalidate`: what of the statusbar must be invalidated?
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct StatusBarInvalidate(u8);
-crate::enum_type::impl_underlying!(StatusBarInvalidate, u8; to_underlying);
+pub struct StatusBarInvalidate(u8);
+crate::enum_type::impl_underlying!(StatusBarInvalidate, u8; to_underlying, from_underlying);
 impl StatusBarInvalidate {
     /// Started saving.
-    pub(crate) const SBI_SAVELOAD_START: Self = Self(0);
+    pub const SBI_SAVELOAD_START: Self = Self(0);
     /// Finished saving.
-    pub(crate) const SBI_SAVELOAD_FINISH: Self = Self(1);
+    pub const SBI_SAVELOAD_FINISH: Self = Self(1);
+    /// Start scrolling news.
+    pub const SBI_SHOW_TICKER: Self = Self(2);
+    /// Show a reminder (dot on the right side of the statusbar).
+    pub const SBI_SHOW_REMINDER: Self = Self(3);
     /// Abort current news display (active news were deleted).
-    pub(crate) const SBI_NEWS_DELETED: Self = Self(4);
+    pub const SBI_NEWS_DELETED: Self = Self(4);
 }

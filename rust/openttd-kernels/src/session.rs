@@ -57,6 +57,8 @@ use crate::table::strings::{
     STR_WARNING_FALLBACK_SOUNDSET,
 };
 use crate::textbuf_gui::{QueryCallback, QueryCallbackProc, show_query};
+use crate::viewport_func::fix_title_game_zoom;
+use crate::window::installed::setup_colours_and_initial_window;
 use crate::window::opening::reset_window_system;
 use crate::window_type::{WindowClass, WindowNumber};
 use std::mem::MaybeUninit;
@@ -150,8 +152,6 @@ crate::abi::service_table! {
         pub engines: *const crate::engine_loading::Services,
         /// Whether the frame holds an exception.
         pub failed: extern "C" fn(*mut OpenTTDSessionFrame) -> bool,
-        /// `FixTitleGameZoom()`.
-        pub fix_title_zoom: extern "C" fn(),
         /// `_survey.Transmit(NetworkSurveyHandler::Reason::LEAVE)`.
         pub leave_survey: extern "C" fn(),
         /// The station links of `OnTick_Station`.
@@ -178,7 +178,8 @@ crate::abi::service_table! {
         pub shared: *const crate::services::Services,
         /// Construct the state loop's nested frame in the storage.
         pub state_frame_begin: extern "C" fn(*mut FrameStorage) -> *mut OpenTTDSessionFrame,
-        /// Move the nested frame's exception to its parent and destroy it.
+        /// Move the nested frame's exception to its parent and destroy it. Without a parent the
+        /// exception ends the game.
         pub state_frame_end: extern "C" fn(*mut OpenTTDSessionFrame, *mut OpenTTDSessionFrame) -> bool,
         /// The stations' table of `OnTick_Station`.
         pub station: *const crate::station_service::World,
@@ -369,7 +370,7 @@ pub(crate) fn switch_mode() -> SwitchMode {
 }
 /// `_switch_mode = value`; one field-sized store.
 #[expect(unsafe_code, reason = "a store of the serialized global")]
-pub(crate) fn set_switch_mode(value: SwitchMode) {
+pub fn set_switch_mode(value: SwitchMode) {
     // SAFETY: As for the load.
     unsafe { SWITCH_MODE.get().write(value) }
 }
@@ -678,7 +679,7 @@ impl<'a> Session<'a> {
 
         /* Setup main window */
         reset_window_system();
-        (self.world().setup_windows)();
+        setup_colours_and_initial_window();
 
         /* Load the default opening screen savegame */
         let result = control::save_or_load(
@@ -696,7 +697,7 @@ impl<'a> Session<'a> {
             crate::company::set_local_company(s.company(), CompanyID::Begin);
         }
 
-        (s.fix_title_zoom)();
+        fix_title_game_zoom(0);
         set_pause_mode(PauseModes::default());
         cursor().fix_at.set(false);
 
@@ -1491,7 +1492,20 @@ pub(crate) fn state_game_loop(s: &Services, parent: *mut Frame) -> bool {
     completed
 }
 
-/// [`Session::switch_to_mode`] for `SwitchToMode`.
+/// `SwitchToMode`, for a window: at once, and not with the next game loop as after
+/// [`set_switch_mode`]. It frees all windows, the caller's too. An exception ends the game, as no
+/// click lets one pass.
+pub fn switch_to_mode(new_mode: SwitchMode) {
+    crate::window::rust_window::assert_none_borrowed();
+    let s = crate::command_post::session();
+    let mut storage = MaybeUninit::<FrameStorage>::uninit();
+    let frame = (s.state_frame_begin)(storage.as_mut_ptr());
+    // The frame itself tells its end whether there is an exception.
+    let _: Outcome = Session::new(s, frame).switch_to_mode(new_mode);
+    (s.state_frame_end)(std::ptr::null_mut(), frame);
+}
+
+/// [`Session::switch_to_mode`] for `SwitchToMode` of a fixture (`session-console.cpp`).
 #[expect(unsafe_code, reason = "exports the shim under its C name")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_session_switch_abi(

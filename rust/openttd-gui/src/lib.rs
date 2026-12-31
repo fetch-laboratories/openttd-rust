@@ -17,6 +17,7 @@ mod autoreplace_gui;
 mod bridge_gui;
 mod build_vehicle_gui;
 mod console_gui;
+mod date_gui;
 #[cfg(test)]
 mod desc_text;
 mod dock_gui;
@@ -29,7 +30,9 @@ mod group_gui;
 mod help_gui;
 mod house_picker_gui;
 mod industry_gui;
+mod intro_gui;
 mod league_gui;
+mod main_gui;
 mod misc_gui;
 mod network_content_gui;
 mod network_gui;
@@ -41,15 +44,20 @@ mod picker_gui;
 mod rail_gui;
 mod road_gui;
 mod roadveh_gui;
+mod screenshot_gui;
 mod script_gui;
 mod settings_gui;
 mod ship_gui;
 mod signs_gui;
+mod station_gui;
+mod statusbar_gui;
 mod story_gui;
 mod terraform_gui;
 mod textfile_gui;
+mod timetable_gui;
 mod toolbar_gui;
 mod train_gui;
+mod transparency_gui;
 mod tree_gui;
 mod vehicle_gui;
 mod vehicle_gui_base;
@@ -90,6 +98,7 @@ static RUST_WINDOW_DESCS: &[(&str, u32, &RustWindowDesc)] = &[
         &build_window::BUILD_VEHICLE_DESC,
     ),
     ("console_gui.cpp", 0, &console_gui::CONSOLE_WINDOW_DESC),
+    ("date_gui.cpp", 0, &date_gui::SET_DATE_DESC),
     ("dock_gui.cpp", 0, &dock_gui::BUILD_DOCKS_TOOLBAR_DESC),
     ("dock_gui.cpp", 1, &dock_gui::BUILD_DOCKS_SCEN_TOOLBAR_DESC),
     ("dock_gui.cpp", 2, &dock_gui::BUILD_DOCK_STATION_DESC),
@@ -129,13 +138,35 @@ static RUST_WINDOW_DESCS: &[(&str, u32, &RustWindowDesc)] = &[
         2,
         &industry_gui::INDUSTRY_DIRECTORY_DESC,
     ),
+    ("intro_gui.cpp", 0, &intro_gui::SELECT_GAME_DESC),
     ("league_gui.cpp", 0, &league_gui::PERFORMANCE_LEAGUE_DESC),
     ("league_gui.cpp", 1, &league_gui::SCRIPT_LEAGUE_DESC),
+    ("main_gui.cpp", 0, &main_gui::MAIN_WINDOW_DESC),
     ("misc_gui.cpp", 0, &misc_gui::LAND_INFO_DESC),
     ("misc_gui.cpp", 1, &misc_gui::ABOUT_DESC),
     ("misc_gui.cpp", 2, &misc_gui::TOOL_TIPS_DESC),
     ("misc_gui.cpp", 3, &misc_gui::QUERY_STRING_DESC),
     ("misc_gui.cpp", 4, &misc_gui::QUERY_DESC),
+    (
+        "network/network_gui.cpp",
+        0,
+        &network_gui::server_list::NETWORK_GAME_WINDOW_DESC,
+    ),
+    (
+        "network/network_gui.cpp",
+        1,
+        &network_gui::NETWORK_START_SERVER_WINDOW_DESC,
+    ),
+    (
+        "network/network_gui.cpp",
+        3,
+        &network_gui::NETWORK_JOIN_STATUS_WINDOW_DESC,
+    ),
+    (
+        "network/network_gui.cpp",
+        4,
+        &network_gui::NETWORK_ASK_RELAY_DESC,
+    ),
     ("object_gui.cpp", 0, &object_gui::BUILD_OBJECT_DESC),
     ("osk_gui.cpp", 0, &osk_gui::OSK_DESC),
     ("rail_gui.cpp", 0, &rail_gui::BUILD_RAIL_DESC),
@@ -151,8 +182,16 @@ static RUST_WINDOW_DESCS: &[(&str, u32, &RustWindowDesc)] = &[
     ("road_gui.cpp", 5, &road_gui::ROAD_STATION_PICKER_DESC),
     ("road_gui.cpp", 6, &road_gui::TRAM_STATION_PICKER_DESC),
     ("road_gui.cpp", 7, &road_gui::BUILD_ROAD_WAYPOINT_DESC),
+    (
+        "screenshot_gui.cpp",
+        0,
+        &screenshot_gui::SCREENSHOT_WINDOW_DESC,
+    ),
     ("signs_gui.cpp", 0, &signs_gui::SIGN_LIST_DESC),
     ("signs_gui.cpp", 1, &signs_gui::QUERY_SIGN_EDIT_DESC),
+    ("station_gui.cpp", 0, &station_gui::COMPANY_STATIONS_DESC),
+    ("station_gui.cpp", 1, &station_gui::STATION_VIEW_DESC),
+    ("statusbar_gui.cpp", 0, &statusbar_gui::MAIN_STATUS_DESC),
     ("story_gui.cpp", 0, &story_gui::STORY_BOOK_DESC),
     ("story_gui.cpp", 1, &story_gui::STORY_BOOK_GS_DESC),
     ("terraform_gui.cpp", 0, &terraform_gui::TERRAFORM_DESC),
@@ -165,6 +204,11 @@ static RUST_WINDOW_DESCS: &[(&str, u32, &RustWindowDesc)] = &[
     ("toolbar_gui.cpp", 0, &toolbar_gui::TOOLB_NORMAL_DESC),
     ("toolbar_gui.cpp", 1, &toolbar_gui::TOOLB_SCEN_DESC),
     ("town_gui.cpp", 5, &house_picker_gui::BUILD_HOUSE_DESC),
+    (
+        "transparency_gui.cpp",
+        0,
+        &transparency_gui::TRANSPARENCY_DESC,
+    ),
     ("tree_gui.cpp", 0, &tree_gui::BUILD_TREES_DESC),
     ("vehicle_gui.cpp", 1, &list_window::VEHICLE_LIST_DESC[0]),
     ("vehicle_gui.cpp", 2, &list_window::VEHICLE_LIST_DESC[1]),
@@ -187,6 +231,7 @@ static RUST_WINDOW_DESCS: &[(&str, u32, &RustWindowDesc)] = &[
 /// What the core gets of this crate.
 static WINDOWS: RustWindows = RustWindows {
     descs: RUST_WINDOW_DESCS,
+    ask_exit_game: intro_gui::ask_exit_game,
     cc_create_group: group_gui::cc_create_group,
     clear_error_messages: error_gui::clear_error_messages,
     delete_group_highlight_of_vehicle: group_gui::delete_group_highlight_of_vehicle,
@@ -213,14 +258,21 @@ static WINDOWS: RustWindows = RustWindows {
     reset_road_toolbar: road_gui::reset_road_toolbar,
     reset_signal_variant: rail_gui::reset_signal_variant,
     schedule_error_message: error_gui::schedule_error_message,
+    set_screenshot_window_visibility: screenshot_gui::set_screenshot_window_visibility,
+    setup_colours_and_initial_window: main_gui::setup_colours_and_initial_window,
     show_engine_preview_window: engine_gui::show_engine_preview_window,
     show_error_message: error_gui::show_error_message,
     show_first_error: error_gui::show_first_error,
     show_goal_question: goal_gui::show_goal_question,
     show_industry_view_window: industry_gui::show_industry_view_window,
+    show_join_status_window: network_gui::show_join_status_window,
+    show_network_ask_relay: network_gui::show_network_ask_relay,
+    show_network_need_password: network_gui::show_network_need_password,
     show_on_screen_keyboard: osk_gui::show_on_screen_keyboard,
     show_query: misc_gui::show_query,
     show_story_book: story_gui::show_story_book,
+    show_station_view_window: station_gui::show_station_view_window,
+    show_vital_windows: main_gui::show_vital_windows,
     show_waypoint_window: waypoint_gui::show_waypoint_window,
     unshow_critical_error: error_gui::unshow_critical_error,
 };

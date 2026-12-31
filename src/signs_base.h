@@ -22,7 +22,4 @@
 /** The pool with all signs: Rust's, read in place. */
 inline const RustPoolView<Sign, SignID> _sign_pool{openttd_rust_sign_pool()};
 
-/* For the intro game. */
-void DeleteSign(Sign *si);
-
 #endif /* SIGNS_BASE_H */

@@ -664,5 +664,26 @@ pub extern "C" fn openttd_rust_crash_log_init_thread() {
     init_thread();
 }
 
+#[cfg(any(test, feature = "native-debug"))]
+/// Crash by an access that the system forbids, as the system reports it.
+#[expect(unsafe_code, reason = "raises what a bad access raises")]
+pub fn access_violation() {
+    #[cfg(unix)]
+    // SAFETY: The handler of the signal takes it.
+    unsafe {
+        libc::raise(libc::SIGSEGV)
+    };
+    #[cfg(windows)]
+    // SAFETY: The exception has no arguments.
+    unsafe {
+        windows_sys::Win32::System::Diagnostics::Debug::RaiseException(
+            windows_sys::Win32::Foundation::EXCEPTION_ACCESS_VIOLATION.cast_unsigned(),
+            0,
+            0,
+            std::ptr::null(),
+        );
+    };
+}
+
 #[cfg(test)]
 mod tests;

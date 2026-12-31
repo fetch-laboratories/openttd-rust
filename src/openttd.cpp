@@ -73,13 +73,6 @@ void HandleExitGameRequest()
 	openttd_rust_handle_exit_game_request();
 }
 
-void SwitchToMode(SwitchMode new_mode)
-{
-	OpenTTDSessionFrame frame;
-	openttd_rust_session_switch(&GetRustSessionServices(), &frame, new_mode);
-	frame.Rethrow();
-}
-
 /**
  * Reset the interval of the autosave.
  *
@@ -139,7 +132,6 @@ static const OpenTTDStartupServices _rust_startup_services{
 #else
 	.allow_invalid_signature = false,
 #endif
-	.ask_exit_game = []() noexcept { AskExitGame(); },
 	.claim_mouse_pointer = []() noexcept { VideoDriver::GetInstance()->ClaimMousePointer(); },
 	.clean_pools = [](uint8_t pt) noexcept { PoolBase::Clean(PoolTypes{pt}); },
 	.handle_bootstrap = []() noexcept -> uint8_t { return HandleBootstrap(); },

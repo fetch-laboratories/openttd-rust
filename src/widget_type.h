@@ -475,7 +475,6 @@ public:
 		this->resize_y = resize_y;
 	}
 
-	bool UpdateMultilineWidgetSize(std::string_view str, int max_lines) { return openttd_rust_nwidget_update_multiline_widget_size(this, {reinterpret_cast<const uint8_t *>(str.data()), str.size()}, max_lines) != 0; }
 	bool UpdateVerticalSize(uint min_y) { return openttd_rust_nwidget_update_vertical_size(this, min_y) != 0; }
 
 protected:

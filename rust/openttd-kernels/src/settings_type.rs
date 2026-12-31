@@ -1031,7 +1031,8 @@ impl GameSettings {
     }
 
     /// `linkgraph.GetDistributionType(cargo)`.
-    pub(crate) fn distribution_type(&self, cargo: CargoType) -> DistributionType {
+    #[must_use]
+    pub fn distribution_type(&self, cargo: CargoType) -> DistributionType {
         self.linkgraph
             .get()
             .get_distribution_type(cargo_spec_get(cargo).classes())

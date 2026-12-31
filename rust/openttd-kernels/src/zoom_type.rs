@@ -58,6 +58,16 @@ impl ZoomLevel {
     /// All zoom levels above this will not show text effects.
     pub const TextEffect: Self = Self::Out2x;
 
+    /// `++zoom`: one level further out.
+    pub(crate) const fn incremented(self) -> Self {
+        Self(self.0.wrapping_add(1))
+    }
+
+    /// `--zoom`: one level further in.
+    pub(crate) const fn decremented(self) -> Self {
+        Self(self.0.wrapping_sub(1))
+    }
+
     /// `for (ZoomLevel i = first; i <= last; i++)`.
     pub fn range_inclusive(first: Self, last: Self) -> impl Iterator<Item = Self> {
         (first.0..=last.0).map(Self)

@@ -205,6 +205,50 @@ class LogViewTests(unittest.TestCase):
             self.assertEqual(peer.lines, self.LINES)
 
 
+class PacketWaitTests(unittest.TestCase):
+    """A packet is found by its type field, never by a part of its line (#1710)."""
+
+    # The issuer of merge-queue run 52207000361 (#1626), in this order: SERVER_MAP_BEGIN (20)
+    # in frame 32, which " 32 20" also matched, then the chat (32) that the step waited for.
+    LINES = [
+        "NET574 packet false 0 32 20 147b010000",
+        "NET574 packet false 0 416 26 1aa0010000a0010000",
+        "NET574 packet false 0 416 32 2003010000000073657276657220746f20616c6c00",
+    ]
+
+    def start(self, peers: StubPeers) -> Peer:
+        script = "import sys, time\nprint('\\n'.join(sys.argv[1:]), flush=True)\ntime.sleep(5)"
+        peer = peers.start("issuer", "", [sys.executable, "-c", script, *self.LINES])
+        with peer.condition:
+            peer.condition.wait_for(lambda: len(peer.received) == len(self.LINES), 5)
+        return peer
+
+    def test_a_packet_of_another_type_in_that_frame_is_not_counted(self) -> None:
+        with stubs() as peers:
+            peer = self.start(peers)
+            # The old marker counted two chats here, one of them the map's beginning.
+            self.assertEqual(sum(" 32 20" in line for line in self.LINES), 2)
+            self.assertEqual(peer.count_packets(32), 1)
+            self.assertEqual(peer.count_packets(20), 1)
+            self.assertEqual(peer.wait_packet(32), 2)
+            self.assertEqual(peer.lines, self.LINES)
+
+    def test_a_wait_or_count_by_a_packet_marker_is_refused(self) -> None:
+        with stubs() as peers:
+            peer = self.start(peers)
+            for marker in (" 32 20", "23 17"):
+                with self.assertRaisesRegex(ValueError, "use wait_packet"):
+                    peer.wait(marker)
+                with self.assertRaisesRegex(ValueError, "use wait_packet"):
+                    peer.count(marker)
+            self.assertEqual(peer.lines, [])
+
+    def test_the_line_of_another_kind_is_no_packet(self) -> None:
+        self.assertIsNone(Peer.kind_of("NET574 data 11 4096"))
+        self.assertIsNone(Peer.kind_of("NET574 action say 32 20"))
+        self.assertEqual(Peer.kind_of(self.LINES[0]), 20)
+
+
 class SessionTests(unittest.TestCase):
     def test_a_peer_that_never_connects_ends_the_session_cleanup_included(
         self,

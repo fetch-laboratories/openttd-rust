@@ -18,6 +18,7 @@ use crate::console_func::iconsole_print;
 use crate::console_type::{CC_DEFAULT, CC_ERROR, CC_HELP, CC_INFO};
 use crate::debug::Bytes;
 use crate::fileio_type::AbstractFileType;
+use crate::genworld::start_new_game_without_gui;
 use crate::integer::parse_integer;
 use crate::local_time::DateTime;
 use crate::map_func::World;
@@ -334,7 +335,7 @@ pub(super) fn con_new_game(argv: &[&[u8]]) -> bool {
         seed = param;
     }
 
-    (services().start_new_game_without_gui)(seed);
+    start_new_game_without_gui(seed);
     true
 }
 
@@ -361,9 +362,7 @@ pub(super) fn con_restart(argv: &[&[u8]]) -> bool {
     }
 
     if argv.len() == 1 || argv[1] == b"newgame" {
-        (services().start_new_game_without_gui)(
-            settings_game().game_creation.generation_seed.get(),
-        );
+        start_new_game_without_gui(settings_game().game_creation.generation_seed.get());
     } else {
         keep_map_size();
         set_switch_mode(SwitchMode::SM_RESTARTGAME);

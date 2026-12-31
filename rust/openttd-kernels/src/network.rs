@@ -53,7 +53,7 @@ pub(crate) fn set_network_server(value: bool) {
 }
 
 /// `_network_available`.
-pub(crate) fn network_available() -> bool {
+pub fn network_available() -> bool {
     NETWORK_AVAILABLE.load(Ordering::Relaxed)
 }
 
@@ -78,6 +78,6 @@ pub(crate) fn is_network_server() -> bool {
 }
 
 /// `_is_network_server = value`.
-pub(crate) fn set_is_network_server(value: bool) {
+pub fn set_is_network_server(value: bool) {
     IS_NETWORK_SERVER.store(value, Ordering::Relaxed);
 }

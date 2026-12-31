@@ -12,20 +12,20 @@ use super::cursor::{cursor, undraw_mouse_cursor, update_cursor_size};
 use super::load_string_width_table;
 use crate::backup_type::CurDpiBackup;
 use crate::blitter::{ScrollArea, current_blitter};
+use crate::driver::CUR_RESOLUTION;
 use crate::fontcache::clear_font_caches;
 use crate::game_state::GameState;
 use crate::geometry_type::{Rect, rect_height, rect_width};
 use crate::gfx_type::{DrawPixelInfo, FontSizes, Support8bpp};
 use crate::gfxinit;
 use crate::math::{ceil_div, clamp};
-use crate::raw_field::read_field;
-#[cfg(any(feature = "opengl", test))]
-use crate::raw_field::write_field;
+use crate::raw_field::{read_field, write_field};
 use crate::services_assert::native_assert;
 use crate::settings_type::settings_client;
 use crate::spritecache::gfx_clear_font_sprite_cache;
 use crate::window::draw_overlapped_window_for_all;
 use crate::window::opening::{re_init_all_windows, rescale_windows};
+use crate::window::placing::relocate_all_windows;
 use crate::window_gui::setup_widget_dimensions;
 use crate::zoom_func::scale_gui_trad;
 use crate::zoom_type::{MAX_INTERFACE_SCALE, MIN_INTERFACE_SCALE, ZoomLevel};
@@ -509,6 +509,26 @@ pub(crate) fn screen_size_changed() {
     if (gfxinit::services().has_video_driver)() != 0 && adjust_gui_zoom(true) {
         re_init_all_windows(true);
     }
+}
+
+/// `GameSizeChanged` (`main_gui.cpp`): size of the application screen changed. Adapt the game
+/// screen-size, re-allocate the open windows, and repaint everything.
+#[expect(unsafe_code, reason = "field-sized stores to the driver's static")]
+fn game_size_changed() {
+    let resolution = CUR_RESOLUTION.get();
+    write_field!(resolution, width, screen_size().0.cast_unsigned());
+    write_field!(resolution, height, screen_size().1.cast_unsigned());
+    screen_size_changed();
+    let (width, height) = screen_size();
+    relocate_all_windows(width, height);
+    mark_whole_screen_dirty();
+}
+
+/// `GameSizeChanged`, for the video drivers that are C++. It goes with #1522.
+#[expect(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_game_size_changed() {
+    game_size_changed();
 }
 
 /// `RedrawScreenRect`: repaints a specific rectangle of the screen.

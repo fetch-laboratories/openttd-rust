@@ -38,6 +38,8 @@ pub struct NativeVec<T> {
     capacity: usize,
 }
 impl<T> NativeVec<T> {
+    /// An empty vector.
+    #[must_use]
     pub const fn new() -> Self {
         Self {
             items: NonNull::dangling().as_ptr(),
@@ -45,6 +47,8 @@ impl<T> NativeVec<T> {
             capacity: 0,
         }
     }
+    /// The elements of a `Vec`.
+    #[must_use]
     pub fn from_vec(vec: Vec<T>) -> Self {
         let mut vec = std::mem::ManuallyDrop::new(vec);
         Self {
@@ -148,6 +152,8 @@ impl<T> NativeVec<T> {
     {
         self.edit(|vec| vec.resize(count, value));
     }
+    /// The elements.
+    #[must_use]
     pub fn as_slice(&self) -> &[T] {
         if self.count == 0 {
             &[]
@@ -156,9 +162,13 @@ impl<T> NativeVec<T> {
             unsafe { std::slice::from_raw_parts(self.items, self.count) }
         }
     }
+    /// The number of elements.
+    #[must_use]
     pub fn len(&self) -> usize {
         self.count
     }
+    /// Whether there are no elements.
+    #[must_use]
     pub fn is_empty(&self) -> bool {
         self.count == 0
     }
@@ -190,6 +200,7 @@ impl<T> NativeVec<T> {
     pub(crate) fn resize_with(&mut self, size: usize, make: impl FnMut() -> T) {
         self.edit(|vec| vec.resize_with(size, make));
     }
+    /// Add an element at the end.
     pub fn push(&mut self, value: T) {
         self.edit(|vec| vec.push(value));
     }

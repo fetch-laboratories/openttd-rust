@@ -48,9 +48,3 @@ pub fn draw_company_manager_face(cmf: &CompanyManagerFace, colour: Colours, r: R
 pub fn show_company_finances(company: CompanyID) {
     (openers().show_company_finances)(company);
 }
-
-/// `ShowCompanyStations` (`company_gui.h`): open the list of stations of a company. It goes with
-/// #1516.
-pub fn show_company_stations(company: CompanyID) {
-    (openers().show_company_stations)(company);
-}

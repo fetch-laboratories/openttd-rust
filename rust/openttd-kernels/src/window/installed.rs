@@ -39,6 +39,8 @@ pub struct RustWindows {
     /// The descriptions, sorted: the original's source file, the number of the description among
     /// those of that file, from 0, and the description.
     pub descs: &'static [(&'static str, u32, &'static RustWindowDesc)],
+    /// `AskExitGame`.
+    pub ask_exit_game: fn(),
     /// `CcCreateGroup(gid, veh_type)`.
     pub cc_create_group: fn(GroupID, VehicleType),
     /// `ClearErrorMessages`.
@@ -91,6 +93,10 @@ pub struct RustWindows {
     pub reset_signal_variant: fn(),
     /// `ScheduleErrorMessage`.
     pub schedule_error_message: fn(ErrorMessageData),
+    /// `SetScreenshotWindowVisibility`.
+    pub set_screenshot_window_visibility: fn(bool),
+    /// `SetupColoursAndInitialWindow`.
+    pub setup_colours_and_initial_window: fn(),
     /// `ShowEnginePreviewWindow`.
     pub show_engine_preview_window: fn(EngineID),
     /// `ShowErrorMessage`.
@@ -101,6 +107,12 @@ pub struct RustWindows {
     pub show_goal_question: fn(u16, GoalQuestionType, u32, EncodedString),
     /// `ShowIndustryViewWindow`.
     pub show_industry_view_window: fn(IndustryID),
+    /// `ShowJoinStatusWindow`.
+    pub show_join_status_window: fn(),
+    /// `ShowNetworkAskRelay`.
+    pub show_network_ask_relay: fn(Vec<u8>, Vec<u8>, Vec<u8>),
+    /// `ShowNetworkNeedPassword`.
+    pub show_network_need_password: fn(),
     /// `ShowOnScreenKeyboard`.
     pub show_on_screen_keyboard: fn(WindowRef, WidgetID),
     /// `ShowQuery`.
@@ -108,6 +120,10 @@ pub struct RustWindows {
         fn(EncodedString, EncodedString, Option<WindowRef>, Option<QueryCallbackProc>, bool),
     /// `ShowStoryBook`.
     pub show_story_book: fn(CompanyID, StoryPageID, bool),
+    /// `ShowStationViewWindow`.
+    pub show_station_view_window: fn(StationID),
+    /// `ShowVitalWindows`.
+    pub show_vital_windows: fn(),
     /// `ShowWaypointWindow`.
     pub show_waypoint_window: fn(StationID),
     /// `UnshowCriticalError`.
@@ -125,6 +141,11 @@ pub fn install(windows: &'static RustWindows) {
 pub(crate) fn rust_windows() -> &'static RustWindows {
     let windows = WINDOWS.get();
     windows.expect("openttd_rust_gui_bind runs before main")
+}
+
+/// `AskExitGame` (`openttd.h`): ask whether to leave the game for the system.
+pub(crate) fn ask_exit_game() {
+    (rust_windows().ask_exit_game)();
 }
 
 /// `CcCreateGroup(gid, veh_type)` (`group_gui.cpp`): opens a 'Rename group' window for newly created
@@ -255,6 +276,19 @@ pub(crate) fn reset_signal_variant() {
     (rust_windows().reset_signal_variant)();
 }
 
+/// `SetScreenshotWindowVisibility` (`screenshot_gui.h`): set the visibility of the screenshot
+/// window when taking a screenshot. `hide` is whether we are hiding the window or showing it again
+/// after the screenshot is taken.
+pub(crate) fn set_screenshot_window_visibility(hide: bool) {
+    (rust_windows().set_screenshot_window_visibility)(hide);
+}
+
+/// `SetupColoursAndInitialWindow` (`window_func.h`): initialise the default colours (remaps and the
+/// likes), and load the main windows.
+pub(crate) fn setup_colours_and_initial_window() {
+    (rust_windows().setup_colours_and_initial_window)();
+}
+
 /// `ShowFirstError` (`error.h`): show the first error of the queue.
 pub(crate) fn show_first_error() {
     (rust_windows().show_first_error)();
@@ -276,6 +310,34 @@ pub(crate) fn show_industry_view_window(industry: IndustryID) {
     (rust_windows().show_industry_view_window)(industry);
 }
 
+/// `ShowJoinStatusWindow` (`network_gui.h`): show the progress of joining a server.
+pub(crate) fn show_join_status_window() {
+    (rust_windows().show_join_status_window)();
+}
+
+/// `ShowNetworkAskRelay` (`network_gui.h`): show a modal confirmation window with "no" / "yes, once"
+/// / "yes, always" buttons.
+/// - `server_connection_string`: the server we want to connect to.
+/// - `relay_connection_string`: the relay server we want to connect to.
+/// - `token`: the token for this connection.
+pub(crate) fn show_network_ask_relay(
+    server_connection_string: Vec<u8>,
+    relay_connection_string: Vec<u8>,
+    token: Vec<u8>,
+) {
+    (rust_windows().show_network_ask_relay)(
+        server_connection_string,
+        relay_connection_string,
+        token,
+    );
+}
+
+/// `ShowNetworkNeedPassword` (`network_gui.h`): ask for the password of the server, over the window
+/// of the join.
+pub(crate) fn show_network_need_password() {
+    (rust_windows().show_network_need_password)();
+}
+
 /// `ShowOnScreenKeyboard` (`querystring_gui.h`): show the on-screen keyboard (osk) associated with a
 /// given textbox. `parent` is the window where this keyboard originated from, and `button` the
 /// widget number of parent's textbox.
@@ -286,6 +348,16 @@ pub(crate) fn show_on_screen_keyboard(parent: WindowRef, button: WidgetID) {
 /// `ShowStoryBook` (`gui.h`): raise or create the story book window for a company, at a page.
 pub(crate) fn show_story_book(company: CompanyID, page_id: StoryPageID, centered: bool) {
     (rust_windows().show_story_book)(company, page_id, centered);
+}
+
+/// `ShowStationViewWindow` (`station_gui.h`): opens the window of the given station.
+pub(crate) fn show_station_view_window(station: StationID) {
+    (rust_windows().show_station_view_window)(station);
+}
+
+/// `ShowVitalWindows` (`window_func.h`): show the vital in-game windows.
+pub(crate) fn show_vital_windows() {
+    (rust_windows().show_vital_windows)();
 }
 
 /// `ShowWaypointWindow` (`waypoint_func.h`): show the window for the given waypoint.
@@ -308,6 +380,7 @@ pub(crate) fn show_engine_preview_window(engine: EngineID) {
 #[cfg(test)]
 pub(crate) const NO_WINDOWS: RustWindows = RustWindows {
     descs: &[],
+    ask_exit_game: || {},
     cc_create_group: |_, _| {},
     clear_error_messages: || {},
     delete_group_highlight_of_vehicle: |_| {},
@@ -334,14 +407,21 @@ pub(crate) const NO_WINDOWS: RustWindows = RustWindows {
     reset_road_toolbar: || {},
     reset_signal_variant: || {},
     schedule_error_message: |_| {},
+    set_screenshot_window_visibility: |_| {},
+    setup_colours_and_initial_window: || {},
     show_engine_preview_window: |_| {},
     show_error_message: |_, _| {},
     show_first_error: || {},
     show_goal_question: |_, _, _, _| {},
     show_industry_view_window: |_| {},
+    show_join_status_window: || {},
+    show_network_ask_relay: |_, _, _| {},
+    show_network_need_password: || {},
     show_on_screen_keyboard: |_, _| {},
     show_query: |_, _, _, _, _| {},
     show_story_book: |_, _, _| {},
+    show_station_view_window: |_| {},
+    show_vital_windows: || {},
     show_waypoint_window: |_| {},
     unshow_critical_error: || {},
 };

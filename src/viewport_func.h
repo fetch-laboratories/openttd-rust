@@ -21,27 +21,8 @@
 
 static const int TILE_HEIGHT_STEP = 50; ///< One Z unit tile height difference is displayed as 50m.
 
-inline Point GetTileBelowCursor()
-{
-	Point pt;
-	openttd_rust_get_tile_below_cursor(&pt);
-	return pt;
-}
-
-
-bool DoZoomInOutWindow(ZoomStateChange how, Window *w);
-void FixTitleGameZoom(int zoom_adjust = 0);
-
-/**
- * Zoom a viewport as far as possible in the given direction.
- * @param how Zooming direction.
- * @param w   Window owning the viewport.
- * @pre \a how should not be #ZOOM_NONE.
- */
-inline void MaxZoomInOut(ZoomStateChange how, Window *w)
-{
-	while (DoZoomInOutWindow(how, w)) {};
-}
+/** Zoom the viewport of a window in or out (viewport_func.rs). */
+inline bool DoZoomInOutWindow(ZoomStateChange how, Window *w) { return openttd_rust_do_zoom_in_out_window(how, w) != 0; }
 
 /**
  * Highlight \a w by \a h tiles at the cursor.
@@ -65,9 +46,7 @@ struct Town;
 
 Point GetViewportStationMiddle(const Viewport &vp, const Station *st);
 void SetViewportCatchmentStation(const Station *st, bool sel);
-void SetViewportStationRect(const Station *st, bool sel);
 void SetViewportCatchmentWaypoint(const Waypoint *wp, bool sel);
-void SetViewportWaypointRect(const Waypoint *wp, bool sel);
 inline void SetViewportCatchmentTown(const Town *t, bool sel) { openttd_rust_set_viewport_catchment_town(t, sel); }
 
 template <class T>

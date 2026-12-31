@@ -411,7 +411,7 @@ impl ScrollbarRef {
     ///
     /// Returns `ES_NOT_HANDLED` when another key than the 6 specific keys was pressed, otherwise
     /// `ES_HANDLED`.
-    pub(crate) fn update_list_position_on_key_press(
+    pub fn update_list_position_on_key_press(
         self,
         list_position: &mut i32,
         keycode: WindowKeyCodes,

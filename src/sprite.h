@@ -11,7 +11,6 @@
 #define SPRITE_H
 
 #include "core/geometry_type.hpp"
-#include "transparency.h"
 
 #include "rust/call_ffi.h"
 #include "table/sprites.h"

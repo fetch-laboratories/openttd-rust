@@ -1,7 +1,6 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 /** @file screenshot_services.cpp What the screenshots of Rust (`screenshot.rs`) call in C++. */
 #include "../stdafx.h"
-#include "../screenshot_gui.h"
 #include "../smallmap_gui.h"
 #include "../tile_type.h"
 #include "../video/video_driver.hpp"
@@ -20,7 +19,6 @@ static const OpenTTDScreenshotServices _rust_screenshot_services{
 		std::string copy{RustByteSpanView(name)};
 		VideoDriver::GetInstance()->QueueOnMainThread([=] { openttd_rust_real_make_screenshot(t, RustByteSpan(copy), width, height); });
 	},
-	.set_screenshot_window_visibility = [](uint8_t hide) noexcept { SetScreenshotWindowVisibility(hide != 0); },
 	.small_map_owner_pixels = [](uint32_t tile, uint8_t type) noexcept -> uint32_t {
 		return GetSmallMapOwnerPixels(TileIndex{tile}, static_cast<TileType>(type), IncludeHeightmap::Never);
 	},

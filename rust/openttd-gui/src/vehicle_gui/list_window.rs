@@ -624,18 +624,6 @@ pub(crate) fn show_vehicle_list_window_of_station(
     });
 }
 
-/// `ShowVehicleListWindow(company, vehicle_type, station)`, for the C++ windows.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_show_vehicle_list_window_station(
-    company: u8,
-    vehicle_type: VehicleType,
-    station: u16,
-) {
-    let (company, station) = (CompanyID::from_base(company), StationID::from_base(station));
-    show_vehicle_list_window_of_station(company, vehicle_type, station);
-}
-
 /// `ShowVehicleListWindow(company, vehicle_type, depot_tile)`: open the list of the vehicles of a type
 /// that a company sends to the depot or hangar at a tile.
 fn show_vehicle_list_window_of_depot(

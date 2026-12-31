@@ -223,6 +223,7 @@ mod lrucache;
 mod lzma;
 #[cfg(feature = "lzo")]
 mod lzo;
+mod main_gui;
 mod map;
 mod map_func;
 mod map_type;
@@ -502,6 +503,7 @@ mod station_func;
 mod station_gui;
 mod station_lifecycle;
 mod station_map;
+pub(crate) mod station_ref;
 mod station_service;
 pub mod station_type;
 mod statusbar_gui;

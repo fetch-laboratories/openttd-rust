@@ -1048,6 +1048,15 @@ fn set_string_setting_value(sd: &SettingDesc, value: &[u8], force_newgame: bool)
     true
 }
 
+/// `SetSettingValue(GetSettingFromName(name)->AsStringSetting(), value)`.
+///
+/// # Panics
+/// There is no such setting.
+pub fn set_string_setting(name: &[u8], value: &[u8]) {
+    let sd = get_setting_from_name(name).expect("a setting of the game");
+    set_string_setting_value(sd, value, false);
+}
+
 /// `SetDefaultCompanySettings`: set the company settings for a new company to their default
 /// values. `settings` are the company's, in its record.
 pub(crate) fn set_default_company_settings(cid: CompanyID, settings: *mut CompanySettings) {

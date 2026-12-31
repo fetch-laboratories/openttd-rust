@@ -22,16 +22,6 @@
 #include "safeguards.h"
 
 /**
- * Get the TimerGameTick::TickCounter tick of a given date.
- * @param start_date The date when the timetable starts.
- * @return The first tick of this date.
- */
-TimerGameTick::TickCounter GetStartTickFromDate(TimerGameEconomy::Date start_date)
-{
-	return openttd_rust_orders_start_tick(start_date.base());
-}
-
-/**
  * Get a date from a given start tick of timetable.
  * @param start_tick The TimerGameTick::TickCounter when the timetable starts.
  * @return The date when we reach this tick.

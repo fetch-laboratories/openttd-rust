@@ -88,6 +88,12 @@ impl HotkeyList {
         }
     }
 
+    /// `HotkeyList::CheckMatch(keycode)`: the number of the matching hotkey, or -1.
+    #[must_use]
+    pub fn check_match(&'static self, keycode: u16) -> i32 {
+        self.record.check_match(keycode)
+    }
+
     /// What the description of the window points at.
     pub(crate) const fn record(&'static self) -> &'static HotkeyListRecord {
         &self.record
@@ -517,16 +523,6 @@ pub unsafe extern "C" fn openttd_rust_hotkey_list_add(
         keycodes: keycodes.iter().copied().collect(),
     };
     with_lists(|lists| lists[list.place].items.push(hotkey));
-}
-
-/// `HotkeyList::CheckMatch(keycode)`.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "export")]
-pub extern "C" fn openttd_rust_hotkey_list_check_match(
-    list: &HotkeyListRecord,
-    keycode: u16,
-) -> i32 {
-    list.check_match(keycode)
 }
 
 #[cfg(test)]

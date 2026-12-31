@@ -140,6 +140,5 @@ void SlScriptString(std::string_view view);
 
 
 extern "C" RustVector<uint8_t> _savegame_format; ///< How to compress savegames: Rust's static (saveload.rs).
-extern "C" bool _do_autosave; ///< Are we doing an autosave at the moment? Rust's static (saveload/control.rs).
 
 #endif /* SAVELOAD_H */

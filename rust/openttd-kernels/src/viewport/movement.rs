@@ -31,6 +31,7 @@ use crate::widgets::WID_VV_LOCATION;
 use crate::window::find_window_from_pt;
 use crate::window::list::{window_in_front_of, windows_from_back};
 use crate::window_func::{find_window_by_id, get_main_window};
+use crate::window_gui::TooltipCloseCondition;
 use crate::window_gui::{WindowRecord, WindowRef};
 use crate::window_openers::small_map_center_on_current_pos;
 use crate::window_type::{WidgetID, WindowClass, WindowNumber};
@@ -356,7 +357,7 @@ fn clamp_smooth_scroll(
 /// `UpdateViewportPosition`: update the viewport position being displayed. `w` owns the viewport,
 /// and `delta_ms` is the milliseconds since the last update.
 #[inline(never)] // Callgrind names it.
-pub(crate) fn update_viewport_position(w: WindowRef, delta_ms: u32) {
+pub fn update_viewport_position(w: WindowRef, delta_ms: u32) {
     let vp = w.viewport_data();
 
     if vp.follow_vehicle() != VehicleID::Invalid {
@@ -423,8 +424,31 @@ pub(crate) fn update_viewport_position(w: WindowRef, delta_ms: u32) {
 
     set_viewport_position(w, vp, scrollpos.x, scrollpos.y);
     if update_overlay {
-        (services().rebuild_viewport_overlay)(w.as_ptr());
+        rebuild_viewport_overlay(w);
     }
+}
+
+/// `RebuildViewportOverlay`: read the links of the overlay of the window's viewport again, if it
+/// shows any, and repaint the window.
+pub fn rebuild_viewport_overlay(w: WindowRef) {
+    (services().rebuild_viewport_overlay)(w.as_ptr());
+}
+
+/// `w->viewport->overlay = std::make_shared<LinkGraphOverlay>(w, widget, 0, CompanyMask{}, scale)`:
+/// give the viewport of a window an overlay that shows no links yet. It goes with #1516.
+pub fn new_viewport_overlay(w: WindowRef, widget: WidgetID, scale: u32) {
+    (services().new_viewport_overlay)(w.as_ptr(), widget, scale);
+}
+
+/// `LinkGraphOverlay::ShowTooltip` of the overlay of the window's viewport: show the tip of the link
+/// at `pt`. Returns whether there is one. It goes with #1516.
+#[must_use]
+pub fn show_viewport_overlay_tooltip(
+    w: WindowRef,
+    pt: Point,
+    close_cond: TooltipCloseCondition,
+) -> bool {
+    (services().show_viewport_overlay_tooltip)(w.as_ptr(), pt, close_cond) != 0
 }
 
 /// `ConstrainAllViewportsZoom`: bring the zoom of every viewport within the limits of the
@@ -493,7 +517,7 @@ pub(crate) fn scroll_window_to(x: i32, y: i32, mut z: i32, w: WindowRef, instant
     if instant {
         vp.set_scrollpos_x(pt.x);
         vp.set_scrollpos_y(pt.y);
-        (services().rebuild_viewport_overlay)(w.as_ptr());
+        rebuild_viewport_overlay(w);
     }
 
     vp.set_dest_scrollpos_x(pt.x);
@@ -512,7 +536,11 @@ fn corner_of(tile: TileIndex) -> Point {
 
 /// `ScrollMainWindowTo` (`smallmap_gui.cpp`): scrolls the main window to given coordinates. Use
 /// -1 for `z` to scroll to terrain height. Returns whether the viewport position changed.
-pub(crate) fn scroll_main_window_to(x: i32, y: i32, z: i32, instant: bool) -> bool {
+#[expect(
+    clippy::must_use_candidate,
+    reason = "the windows of openttd-gui ignore the result, as the original's do"
+)]
+pub fn scroll_main_window_to(x: i32, y: i32, z: i32, instant: bool) -> bool {
     let res = scroll_window_to(x, y, z, get_main_window(), instant);
 
     // If a user scrolls to a tile (via what way what so ever) and already is on that tile (e.g.:
@@ -615,16 +643,6 @@ pub unsafe extern "C" fn openttd_rust_viewport_cancel_follow(vp: *mut Viewport, 
     cancel_follow(viewport_ref(vp), WindowClass::from_underlying(window_class));
 }
 
-/// `GetTileBelowCursor`.
-///
-/// # Safety
-/// `pt` is writable.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_get_tile_below_cursor(pt: *mut Point) {
-    store_place(get_tile_below_cursor(), pt);
-}
-
 /// `GetViewportStationMiddle`.
 ///
 /// # Safety
@@ -683,19 +701,6 @@ pub unsafe extern "C" fn openttd_rust_scroll_window_to_tile(
     instant: bool,
 ) -> u8 {
     scroll_window_to_tile(TileIndex::from_base(tile), window_ref(w), instant).into()
-}
-
-/// `UpdateViewportPosition`.
-///
-/// # Safety
-/// `w` is a live window with a viewport.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_update_viewport_position(
-    w: *mut WindowRecord,
-    delta_ms: u32,
-) {
-    update_viewport_position(window_ref(w), delta_ms);
 }
 
 #[cfg(test)]

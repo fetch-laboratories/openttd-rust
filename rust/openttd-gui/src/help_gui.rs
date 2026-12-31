@@ -220,10 +220,3 @@ pub(crate) static HELPWIN_DESC: RustWindowDesc = RustWindowDesc::new(
 pub(crate) fn show_help_window() {
     allocate_window_desc_front(&HELPWIN_DESC, WindowNumber::from_base(0), HelpWindow::open);
 }
-
-/// [`show_help_window`] for the title menu, which is still C++.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_show_help_window() {
-    show_help_window();
-}

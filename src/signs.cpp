@@ -14,6 +14,3 @@
 
 /* The place in PoolBase's registration, for PoolBase::Clean. */
 static RustRecordPoolBase _sign_pool_base(PoolType::Normal, openttd_rust_sign_pool());
-
-/** Destroy a sign and free its slot. */
-void DeleteSign(Sign *si) { openttd_rust_sign_delete(si); }
