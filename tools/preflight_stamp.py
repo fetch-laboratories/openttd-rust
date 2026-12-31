@@ -132,3 +132,22 @@ def log_override(kind: str, subject: str, commit: str, reason: str) -> Path:
     with log.open("a") as handle:
         handle.write(json.dumps(entry) + "\n")
     return log
+
+
+def last_logged(
+    kinds: tuple[str, ...], subject: str, commit: str | None = None
+) -> dict[str, str] | None:
+    """The newest log entry of these kinds for a subject, at a commit or at any, or
+    None."""
+    log = common_local() / "overrides.log"
+    if not log.is_file():
+        return None
+    for line in reversed(log.read_text().splitlines()):
+        entry = json.loads(line)
+        if (
+            entry["subject"] == subject
+            and entry["kind"] in kinds
+            and commit in (None, entry["commit"])
+        ):
+            return entry
+    return None

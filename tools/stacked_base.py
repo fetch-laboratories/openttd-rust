@@ -251,6 +251,20 @@ def lower_heads(
     return heads, ", ".join(names)
 
 
+def open_below(run: Git, base: str, head: str) -> dict[int, str]:
+    """In a pull request's or a requested run's checks, the open PRs that `head`
+    holds beyond `base`, with their heads; elsewhere none. `gate_base` moves up to
+    the queued ones there, so these are the ones no queue tests yet."""
+    event = os.getenv("GITHUB_EVENT_NAME") or ""
+    if event not in ("pull_request", "workflow_dispatch"):
+        return {}
+    mine = commits(run, head, f"^{base}")
+    remote = read_remote(run)
+    own = own_heads(run, head, remote, event)
+    held = {n: s for n, s in remote.pulls.items() if s in mine and s not in own}
+    return {n: held[n] for n in open_pulls(held)}
+
+
 def gate_base(
     base_ref: str,
     head: str = "HEAD",

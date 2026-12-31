@@ -21,11 +21,7 @@ Each time an agent reports, look at the merge queue, the green PRs that are not 
 
 ### Merge stops
 
-A red [platform cadence](#cadences) or confirmed code regression on `rust-migration` stops merges. Root decides and dequeues each queued PR:
-
-```sh
-gh api graphql -f query='mutation($id:ID!){dequeuePullRequest(input:{id:$id}){mergeQueueEntry{id}}}' -f id="$(gh pr view N --json id --jq .id)"
-```
+A red [platform cadence](#cadences) or confirmed code regression on `rust-migration` stops merges. Root decides and takes each queued PR out with `python3 tools/ci.py dequeue PR 'REASON'`, which also cancels its group run and logs the reason. Use it for any PR that must leave the queue, never a raw GraphQL call: only a run that this command cancelled does not count as a failure of the queue ([removal](workflow.md#integration)).
 
 Queue nothing until lifted. Confirmed regressions also trigger [automatic rollback](#automatic-rollback-and-wind-down).
 
