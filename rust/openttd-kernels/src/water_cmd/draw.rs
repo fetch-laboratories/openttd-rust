@@ -322,11 +322,11 @@ pub(crate) fn draw_water_class_ground(world: &World<'_>, tile: TileIndex, tileh:
     }
 }
 
-/// Draw the ground sprite of a `NewGRF` layout on a tile that may stand on water.
+/// Draw the ground sprite of a `NewGRF` layout or of an industry tile, which may stand on water.
 ///
 /// If the ground sprite is the default flat water sprite, draw also canal/river borders. Do not do
 /// this if the tile's `WaterClass` is 'land'. `draw_water` does the same for another ground sprite.
-pub(crate) fn draw_newgrf_ground_sprite(
+pub(crate) fn draw_ground_sprite_or_water(
     world: &World<'_>,
     ti: &TileInfo,
     ground: PalSpriteID,
@@ -337,13 +337,6 @@ pub(crate) fn draw_newgrf_ground_sprite(
     } else {
         draw_tile_ground(ground.sprite, ground.pal);
     }
-}
-
-/// `DrawWaterClassGround`, for the C++ drawing.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_draw_water_class_ground(tile: TileIndex, tileh: Slope) {
-    draw_water_class_ground(&World::new(shared()), tile, tileh);
 }
 
 /// `DrawTile_Water`.

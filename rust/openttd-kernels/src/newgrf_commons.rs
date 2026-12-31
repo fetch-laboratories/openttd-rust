@@ -893,32 +893,10 @@ pub unsafe extern "C" fn openttd_rust_terrain_type(
     )
 }
 
-/// `ConvertBooleanCallback`, for the C++ facade the drawing builders call.
-///
-/// # Safety
-/// `shared` is the shared table and `grffile` a live file.
-#[expect(unsafe_code, reason = "export")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_convert_boolean_callback(
-    shared: *const crate::services::Services,
-    grffile: *const crate::newgrf::GRFFile,
-    cbid: u16,
-    cb_res: u16,
-) -> u8 {
-    // SAFETY: The facade passes the shared table and the callback's live file, which the
-    // original dereferences untested.
-    let grffile = unsafe { crate::newgrf::GRFFileRef::of(&*shared, grffile) };
-    u8::from(convert_boolean_callback(
-        grffile,
-        CallbackID::from_underlying(cbid),
-        cb_res,
-    ))
-}
-
 /// `Convert8bitBooleanCallback`, for the C++ facade the station and road stop windows call.
 ///
 /// # Safety
-/// As `openttd_rust_convert_boolean_callback`.
+/// `shared` is the shared table and `grffile` a live file.
 #[expect(unsafe_code, reason = "export")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_convert_8bit_boolean_callback(
@@ -927,7 +905,8 @@ pub unsafe extern "C" fn openttd_rust_convert_8bit_boolean_callback(
     cbid: u16,
     cb_res: u16,
 ) -> u8 {
-    // SAFETY: As `openttd_rust_convert_boolean_callback`.
+    // SAFETY: The facade passes the shared table and the callback's live file, which the
+    // original dereferences untested.
     let grffile = unsafe { crate::newgrf::GRFFileRef::of(&*shared, grffile) };
     u8::from(convert_8bit_boolean_callback(
         grffile,

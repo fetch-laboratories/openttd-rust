@@ -51,7 +51,6 @@
 #include "timer/timer_game_tick.h"
 
 #include "table/strings.h"
-#include "table/industry_land.h"
 
 #include "rust/industry_generation_adapter.hpp"
 #include "rust/subsidy_ffi.h"
@@ -127,148 +126,6 @@ const IndustryTileSpec *GetIndustryTileSpec(IndustryGfx gfx)
 	assert(gfx < NUM_INDUSTRYTILES);
 	return &openttd_rust_industry_tile_specs()[gfx];
 }
-
-static void IndustryDrawSugarMine(const TileInfo *ti)
-{
-	if (!IsIndustryCompleted(ti->tile)) return;
-
-	const DrawIndustryAnimationStruct *d = &_draw_industry_spec1[GetAnimationFrame(ti->tile)];
-
-	AddChildSpriteScreen(SPR_IT_SUGAR_MINE_SIEVE + d->image_1, PAL_NONE, d->x, 0);
-
-	if (d->image_2 != 0) {
-		AddChildSpriteScreen(SPR_IT_SUGAR_MINE_CLOUDS + d->image_2 - 1, PAL_NONE, 8, 41);
-	}
-
-	if (d->image_3 != 0) {
-		AddChildSpriteScreen(SPR_IT_SUGAR_MINE_PILE + d->image_3 - 1, PAL_NONE,
-			_drawtile_proc1[d->image_3 - 1].x, _drawtile_proc1[d->image_3 - 1].y);
-	}
-}
-
-static void IndustryDrawToffeeQuarry(const TileInfo *ti)
-{
-	uint8_t x = 0;
-
-	if (IsIndustryCompleted(ti->tile)) {
-		x = _industry_anim_offs_toffee[GetAnimationFrame(ti->tile)];
-		if (x == 0xFF) {
-			x = 0;
-		}
-	}
-
-	AddChildSpriteScreen(SPR_IT_TOFFEE_QUARRY_SHOVEL, PAL_NONE, 22 - x, 24 + x);
-	AddChildSpriteScreen(SPR_IT_TOFFEE_QUARRY_TOFFEE, PAL_NONE, 6, 14);
-}
-
-static void IndustryDrawBubbleGenerator( const TileInfo *ti)
-{
-	if (IsIndustryCompleted(ti->tile)) {
-		AddChildSpriteScreen(SPR_IT_BUBBLE_GENERATOR_BUBBLE, PAL_NONE, 5, _industry_anim_offs_bubbles[GetAnimationFrame(ti->tile)]);
-	}
-	AddChildSpriteScreen(SPR_IT_BUBBLE_GENERATOR_SPRING, PAL_NONE, 3, 67);
-}
-
-static void IndustryDrawToyFactory(const TileInfo *ti)
-{
-	const DrawIndustryAnimationStruct *d = &_industry_anim_offs_toys[GetAnimationFrame(ti->tile)];
-
-	if (d->image_1 != 0xFF) {
-		AddChildSpriteScreen(SPR_IT_TOY_FACTORY_CLAY, PAL_NONE, d->x, 96 + d->image_1);
-	}
-
-	if (d->image_2 != 0xFF) {
-		AddChildSpriteScreen(SPR_IT_TOY_FACTORY_ROBOT, PAL_NONE, 16 - d->image_2 * 2, 100 + d->image_2);
-	}
-
-	AddChildSpriteScreen(SPR_IT_TOY_FACTORY_STAMP, PAL_NONE, 7, d->image_3);
-	AddChildSpriteScreen(SPR_IT_TOY_FACTORY_STAMP_HOLDER, PAL_NONE, 0, 42);
-}
-
-static void IndustryDrawCoalPlantSparks(const TileInfo *ti)
-{
-	if (IsIndustryCompleted(ti->tile)) {
-		uint8_t image = GetAnimationFrame(ti->tile);
-
-		if (image != 0 && image < 7) {
-			AddChildSpriteScreen(image + SPR_IT_POWER_PLANT_TRANSFORMERS,
-				PAL_NONE,
-				_coal_plant_sparks[image - 1].x,
-				_coal_plant_sparks[image - 1].y
-			);
-		}
-	}
-}
-
-typedef void IndustryDrawTileProc(const TileInfo *ti);
-static IndustryDrawTileProc * const _industry_draw_tile_procs[5] = {
-	IndustryDrawSugarMine,
-	IndustryDrawToffeeQuarry,
-	IndustryDrawBubbleGenerator,
-	IndustryDrawToyFactory,
-	IndustryDrawCoalPlantSparks,
-};
-
-static void DrawTile_Industry(TileInfo *ti)
-{
-	IndustryGfx gfx = GetIndustryGfx(ti->tile);
-	Industry *ind = GetIndustryByTile(ti->tile);
-	const IndustryTileSpec *indts = GetIndustryTileSpec(gfx);
-
-	/* Retrieve pointer to the draw industry tile struct */
-	if (gfx >= NEW_INDUSTRYTILEOFFSET) {
-		/* Draw the tile using the specialized method of newgrf industrytile.
-		 * DrawNewIndustry will return false if ever the resolver could not
-		 * find any sprite to display.  So in this case, we will jump on the
-		 * substitute gfx instead. */
-		if (indts->grf_prop.HasSpriteGroups() && DrawNewIndustryTile(ti, ind, gfx, indts)) {
-			return;
-		} else {
-			/* No sprite group (or no valid one) found, meaning no graphics associated.
-			 * Use the substitute one instead */
-			if (indts->grf_prop.subst_id != INVALID_INDUSTRYTILE) {
-				gfx = indts->grf_prop.subst_id;
-				/* And point the industrytile spec accordingly */
-				indts = GetIndustryTileSpec(gfx);
-			}
-		}
-	}
-
-	const DrawBuildingsTileStruct *dits = &_industry_draw_tile_data[gfx << 2 | (indts->anim_state ?
-			GetAnimationFrame(ti->tile) & INDUSTRY_COMPLETED :
-			GetIndustryConstructionStage(ti->tile))];
-
-	SpriteID image = dits->ground.sprite;
-
-	/* DrawFoundation() modifies ti->z and ti->tileh */
-	if (ti->tileh != SLOPE_FLAT) DrawFoundation(ti, FOUNDATION_LEVELED);
-
-	/* If the ground sprite is the default flat water sprite, draw also canal/river borders.
-	 * Do not do this if the tile's WaterClass is 'land'. */
-	if (image == SPR_FLAT_WATER_TILE && IsTileOnWater(ti->tile)) {
-		DrawWaterClassGround(ti);
-	} else {
-		DrawGroundSprite(image, GroundSpritePaletteTransform(image, dits->ground.pal, GetColourPalette(ind->random_colour)));
-	}
-
-	/* If industries are transparent and invisible, do not draw the upper part */
-	if (IsInvisibilitySet(TO_INDUSTRIES)) return;
-
-	/* Add industry on top of the ground? */
-	image = dits->building.sprite;
-	if (image != 0) {
-		AddSortableSpriteToDraw(image, SpriteLayoutPaletteTransform(image, dits->building.pal, GetColourPalette(ind->random_colour)),
-			*ti, *dits, IsTransparencySet(TO_INDUSTRIES));
-
-		if (IsTransparencySet(TO_INDUSTRIES)) return;
-	}
-
-	{
-		int proc = dits->draw_proc - 1;
-		if (proc >= 0) _industry_draw_tile_procs[proc](ti);
-	}
-}
-
 
 const OpenTTDIndustryLoopServices &GetRustIndustryLoopServices() noexcept
 {
@@ -362,9 +219,6 @@ bool UsesOriginalEconomy(const IndustrySpec *spec)
 {
 	return openttd_rust_industry_original_economy(spec);
 }
-
-extern const TileTypeProcs _tile_type_industry_procs = { DrawTile_Industry };
-
 
 /** Industry world services with immediate effects. Script event services only enqueue
 	* events; construction, landscape clearing and industry destruction can reenter Rust.

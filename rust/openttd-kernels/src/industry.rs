@@ -64,6 +64,7 @@ use crate::window_func::{invalidate_window_data, set_window_dirty};
 use crate::window_type::{WindowClass, WindowNumber};
 use std::ptr;
 pub(crate) mod definitions;
+pub(crate) mod draw;
 pub(crate) mod record;
 pub use record::{AcceptedCargo, AcceptedHistory, Industry, ProducedCargo, ProducedHistory};
 pub(crate) use record::{
@@ -122,6 +123,12 @@ pub(crate) fn neutral_station(i: *const Industry) -> *mut BaseStation {
 pub(crate) fn town(i: *const Industry) -> *mut Town {
     // SAFETY: A live industry; one field-sized read.
     unsafe { (*i).town }
+}
+/// `Industry::random_colour`.
+#[expect(unsafe_code, reason = "a field-sized read of a live industry")]
+pub(crate) fn random_colour(i: *const Industry) -> crate::gfx_type::Colours {
+    // SAFETY: A live industry; one field-sized read.
+    unsafe { (*i).random_colour }
 }
 /// `Industry::location`.
 pub(crate) fn location(i: *const Industry) -> TileArea {

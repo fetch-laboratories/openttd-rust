@@ -106,6 +106,12 @@ impl ResolverServices {
     pub(crate) fn shared(&self) -> &crate::services::Services {
         unsafe { &*self.shared }
     }
+    /// The table of the industry tiles.
+    #[expect(unsafe_code, reason = "a reference to a process-lifetime table")]
+    pub(crate) fn tile_services(&self) -> &TileServices {
+        // SAFETY: The table lives for the process.
+        unsafe { &*self.tile }
+    }
     /// `ro.grffile`, the file of a resolver the original dereferences.
     fn resolver_grffile(&self, ro: *const ResolverObject) -> GRFFileRef<'_> {
         // SAFETY: The evaluating record; a resolver's file is live while it resolves.

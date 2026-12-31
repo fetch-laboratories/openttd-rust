@@ -28,7 +28,6 @@ enum class BridgeSpecControlFlag : uint8_t {
 using BridgeSpecControlFlags = EnumBitSet<BridgeSpecControlFlag, uint8_t>;
 
 #include "rust/rust_vector.h"
-#include "rust/viewport_ffi.h"
 #include "abi-record-bridge_spec.h"
 
 extern BridgeSpec (&_bridge)[MAX_BRIDGES];
@@ -43,8 +42,6 @@ inline const BridgeSpec *GetBridgeSpec(BridgeType i)
 	assert(i < lengthof(_bridge));
 	return &_bridge[i];
 }
-
-inline void DrawBridgeMiddle(const TileInfo *ti, BridgePillarFlags blocked_pillars) { openttd_rust_draw_bridge_middle(ti, blocked_pillars.base()); }
 
 CommandCost CheckBridgeAvailability(BridgeType bridge_type, uint bridge_len, DoCommandFlags flags = {});
 int CalcBridgeLenCostFactor(int x);

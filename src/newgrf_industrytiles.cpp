@@ -9,14 +9,11 @@
 
 #include "stdafx.h"
 #include "debug.h"
-#include "landscape.h"
 #include "newgrf_badge.h"
 #include "newgrf_industrytiles.h"
 #include "industry.h"
 #include "town.h"
 #include "command_func.h"
-#include "water.h"
-#include "viewport_func.h"
 #include "rust/services_newgrf.h"
 
 #include "table/strings.h"
@@ -59,59 +56,11 @@ uint32_t IndustryTileResolverObject::GetDebugID() const
 	return GetIndustryTileSpec(gfx)->grf_prop.local_id;
 }
 
-static void IndustryDrawTileLayout(const TileInfo *ti, const DrawTileSpriteSpan &dts, Colours rnd_colour, uint8_t stage)
-{
-	SpriteID image = dts.ground.sprite;
-	PaletteID pal = dts.ground.pal;
-
-	if (HasBit(image, SPRITE_MODIFIER_CUSTOM_SPRITE)) image += stage;
-	if (HasBit(pal, SPRITE_MODIFIER_CUSTOM_SPRITE)) pal += stage;
-
-	if (GB(image, 0, SPRITE_WIDTH) != 0) {
-		/* If the ground sprite is the default flat water sprite, draw also canal/river borders
-		 * Do not do this if the tile's WaterClass is 'land'. */
-		if (image == SPR_FLAT_WATER_TILE && IsTileOnWater(ti->tile)) {
-			DrawWaterClassGround(ti);
-		} else {
-			DrawGroundSprite(image, GroundSpritePaletteTransform(image, pal, GetColourPalette(rnd_colour)));
-		}
-	}
-
-	DrawNewGRFTileSeq(ti, &dts, TO_INDUSTRIES, stage, GetColourPalette(rnd_colour));
-}
-
 uint16_t GetIndustryTileCallback(CallbackID callback, uint32_t param1, uint32_t param2, IndustryGfx gfx_id, Industry *industry, TileIndex tile, std::span<int32_t> regs100)
 {
 	const OpenTTDIndustryTileResolverArgs args{gfx_id, tile.base(), industry, callback, param1, param2};
 	return openttd_rust_industry_tile_callback(&args, regs100.data(), regs100.size(), &GetIndustryResolverServices());
 }
-
-bool DrawNewIndustryTile(TileInfo *ti, Industry *i, IndustryGfx gfx, const IndustryTileSpec *inds)
-{
-	if (ti->tileh != SLOPE_FLAT) {
-		bool draw_old_one = true;
-		if (inds->callback_mask.Test(IndustryTileCallbackMask::DrawFoundations)) {
-			/* Called to determine the type (if any) of foundation to draw for industry tile */
-			uint32_t callback_res = GetIndustryTileCallback(CBID_INDTILE_DRAW_FOUNDATIONS, 0, 0, gfx, i, ti->tile);
-			if (callback_res != CALLBACK_FAILED) draw_old_one = ConvertBooleanCallback(inds->grf_prop.grffile, CBID_INDTILE_DRAW_FOUNDATIONS, callback_res);
-		}
-
-		if (draw_old_one) DrawFoundation(ti, FOUNDATION_LEVELED);
-	}
-
-	IndustryTileResolverObject object(gfx, ti->tile, i);
-
-	const auto *group = object.Resolve<TileLayoutSpriteGroup>();
-	if (group == nullptr) return false;
-
-	/* Limit the building stage to the number of stages supplied. */
-	uint8_t stage = GetIndustryConstructionStage(ti->tile);
-	auto processor = ProcessRegisters(*group, object, &stage);
-	auto dts = processor.GetLayout();
-	IndustryDrawTileLayout(ti, dts, i->random_colour, stage);
-	return true;
-}
-
 
 IndustryTileScopeResolver::IndustryTileScopeResolver(ResolverObject &ro, Industry *industry, TileIndex tile)
 	: ScopeResolver(ro)

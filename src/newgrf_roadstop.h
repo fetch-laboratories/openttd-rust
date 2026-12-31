@@ -24,7 +24,6 @@
 
 #include "rust/roadstop_resolver_ffi.h"
 
-struct TileInfo;
 
 static const uint32_t ROADSTOP_CLASS_LABEL_DEFAULT = 'DFLT';
 static const uint32_t ROADSTOP_CLASS_LABEL_WAYPOINT = 'WAYP';

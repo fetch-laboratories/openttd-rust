@@ -807,12 +807,11 @@ pub(crate) struct TerraformServices<'a> {
 }
 /// `GetFoundation_Industry`.
 pub(crate) fn get_foundation_industry(
-    shared: &crate::services::Services,
+    world: &World<'_>,
     tile_procs: &TileServices,
     tile: TileIndex,
     tileh: Slope,
 ) -> crate::slope_type::Foundation {
-    let world = World::new(shared);
     let gfx = world.get_industry_gfx(tile);
 
     /* For NewGRF industry tiles we might not be drawing a foundation. We need to
@@ -827,7 +826,7 @@ pub(crate) fn get_foundation_industry(
                 .test(IndustryTileCallbackMask::DrawFoundations)
         } {
             let callback_res = tile_procs.tile_callback(
-                &world,
+                world,
                 tile,
                 gfx,
                 CallbackID::CBID_INDTILE_DRAW_FOUNDATIONS,
@@ -837,7 +836,7 @@ pub(crate) fn get_foundation_industry(
                     // SAFETY: As above; the original dereferences the file untested.
                     unsafe {
                         crate::newgrf::GRFFileRef::of(
-                            shared,
+                            world.shared,
                             (*indts).grf_prop.props.grffile.cast(),
                         )
                     },
