@@ -199,6 +199,14 @@ impl<T: Copy> GUIList<T> {
         self.items.truncate(count);
     }
 
+    /// `clear`, a rebuild of the storage by `fill`, and `RebuildDone`: a rebuild whose items an
+    /// iterator cannot give, as those of a tree.
+    pub fn rebuild_with(&mut self, fill: impl FnOnce(&mut Vec<T>)) {
+        self.clear();
+        fill(&mut self.items);
+        self.rebuild_done();
+    }
+
     /// `RebuildDone`: notify the sortlist that the rebuild is done. This forces a resort.
     pub fn rebuild_done(&mut self) {
         self.flags = self.flags.reset(SortListFlag::Rebuild);

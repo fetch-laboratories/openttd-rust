@@ -86,6 +86,8 @@
     "generate-tgp-settings-2-128x256-777": 3.62,
     "generate-tgp-settings-3-256x128-31337": 3.662,
     "gui-airport-toolbar": 1.839,
+    "gui-autoreplace": 1.8,
+    "gui-autoreplace-right-to-left": 1.6,
     "gui-badge-filters": 0.872,
     "gui-bootstrap": 0.259,
     "gui-close-game": 0.602,

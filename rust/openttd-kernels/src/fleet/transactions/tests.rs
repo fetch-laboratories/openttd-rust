@@ -36,10 +36,17 @@ extern "C" fn renew_delete(_: *mut OpenTTDEngineRenew) {
 fn groups() -> &'static GroupServices {
     #[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
     thread_local! {
-        static TABLE: &'static GroupServices = Box::leak(Box::new(GroupServices {
-            renew_delete,
-            ..*table()
-        }));
+        static TABLE: &'static GroupServices = {
+            let shared = Box::leak(Box::new(crate::services::Services {
+                local_company,
+                ..SHARED_TABLE
+            }));
+            let groups = GroupServices {
+                renew_delete,
+                ..*table()
+            };
+            crate::test_kit::groups_with_engines(&groups, shared, capabilities_table())
+        };
     }
     TABLE.with(|t| *t)
 }
@@ -125,9 +132,6 @@ fn engine_records() -> crate::test_kit::TestEngines {
     }
     engines
 }
-extern "C" fn invalidate_autoreplace_window(e: u16, id_g: u16) {
-    call(format!("invalidate_autoreplace_window {e} {id_g}"));
-}
 
 /// The capability table over the engine pool.
 fn capabilities_table() -> &'static crate::engine_capabilities::Services {
@@ -158,7 +162,6 @@ fn services() -> Services {
     Services {
         capabilities: capabilities_table(),
         commands,
-        invalidate_autoreplace_window,
         ..crate::test_tables::FLEET_TRANSACTIONS
     }
 }
@@ -316,10 +319,9 @@ fn cmd_set_auto_replace_guards_and_windows() {
         WindowClass::WC_AIRCRAFT_LIST,
         WindowNumber::from_base((4 << 23) | (3 << 26)),
     );
-    let invalidate = format!(
-        "invalidate_autoreplace_window 1 {}",
-        GroupID::ALL_GROUP.base()
-    );
+    // `InvalidateAutoreplaceWindow`, as the company has no plane 1.
+    let invalidate =
+        Effect::InvalidateWindowData(WindowClass::WC_REPLACE_VEHICLE, aircraft, 1, false);
     let remove = |flags| {
         seed_rule();
         let rule = renewals();
@@ -332,7 +334,7 @@ fn cmd_set_auto_replace_guards_and_windows() {
         );
         let effects = calls()
             .into_iter()
-            .filter(|c| c == "renew_delete" || c.starts_with("invalidate"))
+            .filter(|c| c == "renew_delete")
             .collect::<Vec<_>>();
         // The list head after the command: null once the only rule is removed, else the rule.
         let head = renewals();
@@ -344,10 +346,11 @@ fn cmd_set_auto_replace_guards_and_windows() {
             None,
             false,
             true,
-            vec!["renew_delete".to_owned(), invalidate],
+            vec!["renew_delete".to_owned()],
             vec![
                 Effect::SetWindowDirty(WindowClass::WC_REPLACE_VEHICLE, aircraft),
                 group_list,
+                invalidate,
             ]
         )
     );

@@ -17,13 +17,6 @@ extern "C" void OPENTTD_RUST_CALL openttd_rust_reset_signal_variant();
 /** Updates the current signal variant used in the signal GUI to the one adequate to current year (openttd-gui, rail_gui.rs). */
 inline void ResetSignalVariant() { openttd_rust_reset_signal_variant(); }
 
-extern "C" void OPENTTD_RUST_CALL openttd_rust_show_rail_type_drop_down_list(OpenTTDWindow *w, bool for_replacement, int32_t selected, int32_t button, uint32_t width, uint8_t options);
-/**
- * Show a drop down list for all the rail types of the local company (openttd-gui, rail_gui.rs).
- * @param for_replacement Whether this list is for the replacement window, which has an 'all types' item too.
- */
-inline void ShowRailTypeDropDownList(Window *w, bool for_replacement, int selected, WidgetID button, uint width = 0, DropDownOptions options = {}) { openttd_rust_show_rail_type_drop_down_list(w, for_replacement, selected, button, width, options.base()); }
-
 /** Settings for which signals are shown by the signal GUI. */
 enum SignalGUISettings : uint8_t {
 	SIGNAL_GUI_PATH = 0, ///< Show path signals only.

@@ -2,7 +2,6 @@
 /** @file window_openers.cpp The functions of C++ windows that Rust calls (`window_openers.rs`). Each entry goes with its window. */
 #include "../stdafx.h"
 #include "../ai/ai_gui.hpp"
-#include "../autoreplace_gui.h"
 #include "../cheat_func.h"
 #include "../company_gui.h"
 #include "../company_manager_face.h"
@@ -106,7 +105,6 @@ static const OpenTTDWindowOpeners _rust_window_openers{
 	.show_newgrf_settings = [](bool editable, bool show_params, bool exec_changes) noexcept { ShowNewGRFSettings(editable, show_params, exec_changes, _grfconfig); },
 	.show_orders_window = [](OpenTTDVehicle *v) noexcept { ShowOrdersWindow(Vehicle::FromRecord(v)); },
 	.show_performance_league_table = []() noexcept { ShowPerformanceLeagueTable(); },
-	.show_replace_group_vehicle_window = [](uint16_t group, uint8_t vehicle_type) noexcept { ShowReplaceGroupVehicleWindow(GroupID{group}, static_cast<VehicleType>(vehicle_type)); },
 	.show_save_load_dialog = [](uint8_t abstract_filetype, uint8_t fop) noexcept { ShowSaveLoadDialog(static_cast<AbstractFileType>(abstract_filetype), static_cast<SaveLoadOperation>(fop)); },
 	.show_screenshot_window = []() noexcept { ShowScreenshotWindow(); },
 	.show_script_debug_window = [](uint8_t show_company, bool new_window) noexcept { ShowScriptDebugWindow(CompanyID{show_company}, new_window); },

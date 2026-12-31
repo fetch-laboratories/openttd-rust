@@ -10,12 +10,16 @@
 #ifndef AUTOREPLACE_GUI_H
 #define AUTOREPLACE_GUI_H
 
-#include "engine_type.h"
 #include "group_type.h"
 #include "vehicle_type.h"
+#include "rust/call_ffi.h"
 
-void AddRemoveEngineFromAutoreplaceAndBuildWindows(VehicleType type);
-void InvalidateAutoreplaceWindow(EngineID e, GroupID id_g);
-void ShowReplaceGroupVehicleWindow(GroupID group, VehicleType veh);
+extern "C" void OPENTTD_RUST_CALL openttd_rust_show_replace_group_vehicle_window(uint16_t id_g, VehicleType vehicletype);
+/**
+ * Show the autoreplace configuration window for a particular group (openttd-gui, autoreplace_gui.rs).
+ * @param id_g The group to replace the vehicles for.
+ * @param vehicletype The type of vehicles in the group.
+ */
+inline void ShowReplaceGroupVehicleWindow(GroupID id_g, VehicleType vehicletype) { openttd_rust_show_replace_group_vehicle_window(id_g.base(), vehicletype); }
 
 #endif /* AUTOREPLACE_GUI_H */

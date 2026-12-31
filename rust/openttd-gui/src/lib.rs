@@ -13,6 +13,7 @@
 
 mod aircraft_gui;
 mod airport_gui;
+mod autoreplace_gui;
 mod build_vehicle_gui;
 mod console_gui;
 #[cfg(test)]
@@ -57,6 +58,21 @@ use openttd_kernels::gui_api::{RustWindowDesc, RustWindows, install};
 static RUST_WINDOW_DESCS: &[(&str, u32, &RustWindowDesc)] = &[
     ("airport_gui.cpp", 0, &airport_gui::AIR_TOOLBAR_DESC),
     ("airport_gui.cpp", 1, &airport_gui::BUILD_AIRPORT_DESC),
+    (
+        "autoreplace_gui.cpp",
+        0,
+        &autoreplace_gui::REPLACE_RAIL_VEHICLE_DESC,
+    ),
+    (
+        "autoreplace_gui.cpp",
+        1,
+        &autoreplace_gui::REPLACE_ROAD_VEHICLE_DESC,
+    ),
+    (
+        "autoreplace_gui.cpp",
+        2,
+        &autoreplace_gui::REPLACE_VEHICLE_DESC,
+    ),
     ("console_gui.cpp", 0, &console_gui::CONSOLE_WINDOW_DESC),
     ("dock_gui.cpp", 0, &dock_gui::BUILD_DOCKS_TOOLBAR_DESC),
     ("dock_gui.cpp", 1, &dock_gui::BUILD_DOCKS_SCEN_TOOLBAR_DESC),

@@ -234,8 +234,8 @@ impl RectPadding {
 
     /// `Vertical`: get total vertical padding.
     #[must_use]
-    pub fn vertical(self) -> u32 {
-        u32::from(self.top) + u32::from(self.bottom)
+    pub const fn vertical(self) -> u32 {
+        self.top as u32 + self.bottom as u32
     }
 }
 

@@ -359,7 +359,9 @@ impl CompanyRef {
         get engine_renew: bool;
         get engine_renew_months: i16;
         get engine_renew_money: u32;
-        get renew_keep_length: bool;
+        /// `Company::settings.renew_keep_length`: sell some wagons if after autoreplace the train
+        /// is longer than before.
+        @public get renew_keep_length: bool;
     }
 }
 
