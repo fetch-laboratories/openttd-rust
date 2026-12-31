@@ -23,6 +23,7 @@ use crate::fileio_func::{fio_get_directory, fio_remove};
 use crate::fileio_type::{Searchpath, Subdirectory};
 use crate::fios::has_scenario;
 use crate::game_state::{GameState, ServiceSlot};
+use crate::gfx_type::TextColour;
 use crate::http::{self, HttpCallback};
 use crate::industrytype::NativeVec;
 use crate::misc::steady_clock_nanoseconds;
@@ -1627,18 +1628,9 @@ pub(crate) enum Listed<'a> {
     Named(&'a [u8]),
 }
 
-/// A copy of what the console says of a record.
-pub(crate) struct InfoState {
-    pub id: u32,
-    pub r#type: u8,
-    pub state: u8,
-    pub name: Vec<u8>,
-    pub unique_id: u32,
-    pub md5sum: [u8; crate::md5::MD5_HASH_BYTES],
-}
-
-/// The next listed record from this place on, which moves behind it.
-pub(crate) fn next_listed(place: &mut usize, listed: Listed<'_>) -> Option<InfoState> {
+/// The console's line, with its colour, for the next listed record from this place on, which moves
+/// behind it. The line is made here, so that no record is borrowed while it is printed.
+pub(crate) fn next_listed(place: &mut usize, listed: Listed<'_>) -> Option<(TextColour, Vec<u8>)> {
     with(|c| {
         while let Some(&ci) = c.infos.get(*place) {
             *place += 1;
@@ -1652,14 +1644,7 @@ pub(crate) fn next_listed(place: &mut usize, listed: Listed<'_>) -> Option<InfoS
                 Listed::Named(filter) => native_str_contains_ignore_case(&ci.name, filter),
             };
             if is_listed {
-                return Some(InfoState {
-                    id: ci.id,
-                    r#type: ci.r#type,
-                    state: ci.state,
-                    name: ci.name.to_vec(),
-                    unique_id: ci.unique_id,
-                    md5sum: ci.md5sum,
-                });
+                return Some(crate::console_cmds::content::content_state(ci));
             }
         }
         None

@@ -16,8 +16,8 @@ use crate::console_type::{CC_COMMAND, CC_DEFAULT, CC_ERROR, CC_INFO, CC_WHITE};
 use crate::debug::{Bytes, format};
 use crate::gfx_type::TextColour;
 use crate::md5::MD5_HASH_BYTES;
-use crate::network_content::{self as client, InfoState, Listed};
-use crate::tcp_content_type::{ContentID, ContentType};
+use crate::network_content::{self as client, Listed};
+use crate::tcp_content_type::{ContentID, ContentInfo, ContentType};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 /// `StringToContentType`: resolve a string to a content type.
@@ -58,7 +58,7 @@ pub(crate) fn on_download_complete(cid: ContentID) {
 }
 
 /// `OutputContentState`: the content state information that goes to the console, and its colour.
-fn content_state(ci: &InfoState) -> (TextColour, Vec<u8>) {
+pub(crate) fn content_state(ci: &ContentInfo) -> (TextColour, Vec<u8>) {
     const TYPES: [&str;
         (ContentType::CONTENT_TYPE_END.to_underlying()
             - ContentType::CONTENT_TYPE_BEGIN.to_underlying()) as usize] = [
@@ -101,8 +101,7 @@ fn content_state(ci: &InfoState) -> (TextColour, Vec<u8>) {
 fn list_content(listed: Listed<'_>) {
     iconsole_print(CC_WHITE, b"id, type, state, name");
     let mut place = 0;
-    while let Some(ci) = client::next_listed(&mut place, listed) {
-        let (colour, line) = content_state(&ci);
+    while let Some((colour, line)) = client::next_listed(&mut place, listed) {
         iconsole_print(colour, &line);
     }
 }
