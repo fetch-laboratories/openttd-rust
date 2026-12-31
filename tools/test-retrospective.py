@@ -226,7 +226,7 @@ class BaseUpdateTests(unittest.TestCase):
         code, out = self.cli()
         self.assertEqual(code, 0, out)
         self.assertIn("both-sides; needs only CI", out)
-        self.assertIn("keeping the rows of both sides", out)
+        self.assertIn("resolved as the merge of its rows", out)
 
     def test_names_that_a_list_in_braces_wraps_are_rows(self) -> None:
         path = "rust/openttd-kernels/src/gui_api.rs"
@@ -243,17 +243,49 @@ class BaseUpdateTests(unittest.TestCase):
         self.merge(resolved={path: "pub use crate::m::{\n    a, b, d,\n};\n"})
         self.assertEqual(self.classify().classification, base_update.NEEDS_REVIEW)
 
-    def test_names_that_the_sides_removed_from_one_wrapped_list_need_review(
-        self,
-    ) -> None:
+    def test_the_rows_of_a_table_are_merged_too(self) -> None:
+        path = "src/rust/window_openers.cpp"
+        a, b, c, d = (f"\t.{n} = []() noexcept {{ {n.upper()}(); }},\n" for n in "abcd")
+        other_b = b.replace("B()", "C()")
+        added, both = (a, f"{a}{b}", f"{a}{c}"), base_update.BOTH_SIDES
+        needs = base_update.NEEDS_REVIEW
+        cases = {
+            "the rows of both": (*added, f"{a}{b}{c}", both),
+            "a row that each removed": (f"{a}{b}{c}{d}", f"{a}{c}{d}", f"{a}{b}{d}", f"{a}{d}", both),
+            "a row left out": (*added, f"{a}{b}", needs),
+            "a row changed": (*added, f"{a}{other_b}{c}", needs),
+            "an edit before it": (*added, f"{d}{b}{c}", needs),
+            "an edit after it": (*added, f"{a}{b}{c}{d}", needs),
+            "one of two rows with a name": (a, f"{a}{b}", f"{a}{other_b}", f"{a}{b}", needs),
+            "one of two rows with a name, ours": (a, f"{a}{b}", f"{a}{other_b}", f"{a}{other_b}", needs),
+        }  # fmt: skip
+        begin = self.git("rev-parse", "HEAD")
+        for name, (start, base, main, resolved, classification) in cases.items():
+            with self.subTest(name):
+                self.git("reset", "-q", "--hard", begin)
+                self.git("branch", "-f", "base", begin)
+                self.list_conflict(path, start, base, main)
+                self.merge(resolved={path: resolved})
+                self.assertEqual(self.classify().classification, classification)
+
+    def test_a_row_that_one_side_removed_goes(self) -> None:
         path = "rust/openttd-kernels/src/gui_api.rs"
 
         def listed(names: str) -> str:
             return f"pub use crate::m::{{\n    {', '.join(names)},\n}};\n"
 
-        self.list_conflict(path, listed("abcde"), listed("abce"), listed("acde"))
-        self.merge(resolved={path: listed("ace")})
-        self.assertEqual(self.classify().classification, base_update.NEEDS_REVIEW)
+        self.list_conflict(path, listed("abcdf"), listed("abcf"), listed("acdef"))
+        head = self.git("rev-parse", "HEAD")
+        for names, classification in (
+            ("acef", base_update.BOTH_SIDES),
+            ("abcef", base_update.NEEDS_REVIEW),
+            ("acdef", base_update.NEEDS_REVIEW),
+            ("ace", base_update.NEEDS_REVIEW),
+        ):
+            with self.subTest(names):
+                self.git("reset", "-q", "--hard", head)
+                self.merge(resolved={path: listed(names)})
+                self.assertEqual(self.classify().classification, classification)
 
     def test_an_import_becomes_a_line_for_each_name(self) -> None:
         text = (
@@ -287,6 +319,9 @@ class BaseUpdateTests(unittest.TestCase):
             "a name that both define": (a, f"{a}{b}", f"{a}{other_b}", f"{a}{b}{other_b}"),
             "one of two that define a name": (a, f"{a}{b}", f"{a}{other_b}", f"{a}{b}"),
             "a name twice on one side": (a, f"{a}{b}{other_b}", f"{a}{c}", f"{a}{c}{other_b}"),
+            "a row that one side moved and the other removed": (f"{a}{b}", f"{a}{b.replace('m', 'l')}", f"{a}{c}", f"{a}{b.replace('m', 'l')}{c}"),
+            "a row that one changed and the other removed": (f"{a}{b}", f"{a}pub(crate) {b[4:]}", f"{a}{c}", f"{a}pub(crate) {b[4:]}{c}"),
+            "a row that both changed alike": (f"{a}{b}", f"{a}{other_b}", f"{a}{other_b}{d}", f"{a}{d}{other_b}"),
             "a row back that one side removed": (f"{a}{b}", a, f"{a}{b}{c}", f"{a}{c}{b}"),
             "a row that both changed": (f"{a}{b}", f"{a}{other_b}", f"{a}{c}", f"{a}{other_b}{c}"),
             "code": (a, f"{a}f();\n", f"{a}g();\n", f"{a}f();\ng();\n"),

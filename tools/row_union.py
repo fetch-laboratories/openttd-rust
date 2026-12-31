@@ -1,10 +1,12 @@
-"""Whether a conflict in a list of rows was resolved by keeping the rows of both sides.
+"""Whether a conflict in a list of rows was resolved as a merge of its rows.
 
 Every port of a window adds rows to the same few lists, so two ports conflict there
 although neither touches the other's rows (#1699). Their order says nothing, so rows put
-in their sorted places are as safe as one side after the other. A row is a whole item of
-the list, over as many lines as it takes. Code that is no such row, a row that a side
-removed or changed, and a name that both sides define are a reviewer's.
+in their sorted places are as safe as one side after the other, and a row that one side
+removed and the other left alone goes, as it does where no neighbour changed. A row is a
+whole item of the list, over as many lines as it takes. Code that is no such row, a row
+that both sides changed, or that one changed and the other removed, and a name that both
+define in two ways are a reviewer's.
 
 `one_name_a_line` writes imports so that each name is a row. rustfmt fills the lines of a
 list in braces, and one name more moves every name behind it.
@@ -17,6 +19,7 @@ import subprocess
 import tempfile
 from collections.abc import Iterable, Iterator
 from pathlib import Path
+from typing import TypeVar
 
 # What a row defines is its group `key`. Rows are matched with their line breaks and
 # indentation folded to one space.
@@ -41,6 +44,7 @@ ROWS = {
 STARTS = tuple(re.compile(rf"{re.escape(c)}{{7}}(?: .*)?") for c in "<|=>")
 
 
+Value = TypeVar("Value")
 Row = tuple[str, ...]  # Its lines, without their indentation.
 
 
@@ -165,25 +169,43 @@ def conflicted(ours: str, start: str, theirs: str) -> str:
     return merged.stdout
 
 
+def merged(
+    ours: dict[str, Value], start: dict[str, Value], theirs: dict[str, Value]
+) -> dict[str, Value]:
+    """What both sides made of the rows; ValueError if both changed one."""
+    result = {}
+    for key in ours | start | theirs:
+        mine, before, other = (rows.get(key) for rows in (ours, start, theirs))
+        if before is None:
+            clash = None not in (mine, other) and mine != other
+        else:
+            clash = before not in (mine, other) and (mine, other) != (None, None)
+        if clash:
+            raise ValueError(f"both sides changed {key}")
+        kept = other if mine == before else mine
+        if kept is not None:
+            result[key] = kept
+    return result
+
+
+def imports(text: str) -> dict[str, Row]:
+    """The imports of a file that has one a line. A change of an import moves it, so its
+    two places may lie in no conflict."""
+    return rows((line for line in text.splitlines() if USE.fullmatch(line)), (USE,))
+
+
 def merged_rows(path: str, ours: str, start: str, theirs: str, resolved: str) -> bool:
-    """Whether `resolved` is the merge of the two sides of one of the lists, with the rows
-    of both where they conflict, however each of the four wraps its imports."""
+    """Whether `resolved` is the merge of the two sides of one of the lists, row by row
+    where they conflict, however each of the four wraps its imports."""
     texts = [ours, start, theirs, resolved]
     if path.endswith(".rs"):
         try:
             texts = [one_name_a_line(text) for text in texts]
-            wrapped = list(sections(conflicted(ours, start, theirs).splitlines()))
+            names = [imports(text) for text in texts]
+            if merged(*names[:3]) != names[3]:
+                return False
         except ValueError:
             return False
-        # A name that one side removed may conflict in a wrapped list alone, and its
-        # removal is a reviewer's there as well.
-        sides = [line for _, parts in wrapped for part in parts for line in part]
-        names = set(re.findall(r"\w+", " ".join(sides)))
-        kept = set(texts[3].splitlines())
-        for row in {*texts[0].splitlines(), *texts[2].splitlines()} - kept:
-            use = USE.fullmatch(row)
-            if use and use["key"] in names:
-                return False
     left = conflicted(*texts[:3]).splitlines()
     return keeps_all(path, left, texts[3].splitlines())
 
@@ -193,22 +215,9 @@ def owns_next(line: str) -> bool:
     return line.lstrip().startswith(("#[", "//"))
 
 
-def union(parts: list[list[str]], forms: tuple[re.Pattern[str], ...]) -> dict[str, Row]:
-    """The rows of both sides of a conflict; ValueError if a side removed or changed a row,
-    or if both define a name in two ways."""
-    ours, start, theirs = (rows(part, forms) for part in parts)
-    both = ours | theirs
-    for side in (ours, theirs):
-        if any(both[key] != row for key, row in side.items()):
-            raise ValueError("a name that both sides define")
-        if any(side.get(key) != row for key, row in start.items()):
-            raise ValueError("a row that a side removed or changed")
-    return both
-
-
 def keeps_all(path: str, left: list[str], resolved: list[str]) -> bool:
-    """Whether `resolved`, the lines of the whole file, is `left` with the rows of both
-    sides in place of each conflict, and nothing else."""
+    """Whether `resolved`, the lines of the whole file, is `left` with the merge of the rows
+    in place of each conflict, and nothing else."""
     forms = ROWS[path]
     at = 0
     try:
@@ -219,7 +228,7 @@ def keeps_all(path: str, left: list[str], resolved: list[str]) -> bool:
                 return False
             at = end
             if parts:
-                both = union(parts, forms)
+                both = merged(*(rows(part, forms) for part in parts))
                 at += sum(map(len, both.values()))
                 if rows(resolved[end:at], forms) != both:
                     return False

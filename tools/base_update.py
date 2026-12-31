@@ -2,7 +2,7 @@
 
 A reviewed PR's base update needs only CI when `git show --remerge-diff` shows
 no conflict or merge-time edit under the guarded paths, or shows only removed
-conflict markers there, or the rows of both sides in one of the lists of
+conflict markers there, or the merge of the rows in one of the lists of
 `row_union.py`. Anything else, including output this module cannot
 parse with confidence, needs a reviewer.
 """
@@ -30,7 +30,7 @@ CLEAN, BOTH_SIDES, NEEDS_REVIEW, NOT_BASE = (
     "not a base update",
 )
 KEPT = "conflict resolved by keeping both sides"
-KEPT_ROWS = "conflict in a list resolved by keeping the rows of both sides"
+KEPT_ROWS = "conflict in a list resolved as the merge of its rows"
 EXIT_NEEDS_REVIEW = 3
 EXIT_NOT_BASE = 4
 # Headers git writes between `diff --git` and the first hunk.
@@ -314,7 +314,7 @@ def remerge(cwd: Path, sha: str) -> str:
 
 
 def kept_rows(cwd: Path, sha: str, parents: list[str], diff: FileDiff) -> bool:
-    """Whether the merge kept the rows of both sides in one of the known lists."""
+    """Whether the merge resolved one of the known lists as the merge of its rows."""
     content = all(m.startswith("CONFLICT (content)") for m in diff.messages)
     if len(diff.paths) != 1 or not diff.messages or not content or diff.other:
         return False

@@ -24,7 +24,7 @@ import json
 import subprocess
 import sys
 from pathlib import Path
-from typing import Any, TypeVar
+from typing import Any
 
 import row_union
 
@@ -35,7 +35,6 @@ SECONDS = "migration/ci-scenario-seconds"
 REMEDY = "run python3 tools/shared_lists.py"
 OURS, THEIRS = 2, 3
 Times = dict[str, float]
-Value = TypeVar("Value")
 
 
 def git(root: Path, *arguments: str) -> str:
@@ -101,21 +100,6 @@ def reshape(root: Path) -> None:
     write_budget(root, budget)
 
 
-def merged(
-    ours: dict[str, Value], start: dict[str, Value], theirs: dict[str, Value]
-) -> dict[str, Value]:
-    """What both sides made of the rows; ValueError if both changed one."""
-    result = {}
-    for key in ours | theirs:
-        mine, before, other = (rows.get(key) for rows in (ours, start, theirs))
-        if mine != other and before not in (mine, other):
-            raise ValueError(f"both sides changed {key}")
-        kept = other if mine == before else mine
-        if kept is not None:
-            result[key] = kept
-    return result
-
-
 def resolved_list(path: str, texts: list[str]) -> str:
     """The merge of ours, the start of both and theirs."""
     in_shape = shaped if path in RUST else str
@@ -128,7 +112,7 @@ def resolved_list(path: str, texts: list[str]) -> str:
         if parts:
             if before and row_union.owns_next(before[-1]):
                 raise ValueError(f"a conflict under {before[-1].strip()}")
-            rows = merged(*(row_union.rows(part, forms) for part in parts))
+            rows = row_union.merged(*(row_union.rows(part, forms) for part in parts))
             out += [line for key in sorted(rows) for line in rows[key]]
     return in_shape("\n".join(out) + "\n")
 
@@ -139,9 +123,9 @@ def resolve_times(root: Path, texts: list[str]) -> None:
     mine, before = ours.pop("seconds", {}), start.pop("seconds", {})
     if "seconds" in theirs or not mine:
         raise ValueError("both sides changed the budget or its measurement")
-    budget = merged(ours, start, theirs)
+    budget = row_union.merged(ours, start, theirs)
     now = scenario_times(root)
-    times = merged(mine, before, now)
+    times = row_union.merged(mine, before, now)
     for name in now.keys() - times.keys():
         (root / SECONDS / f"{name}.json").unlink()
     for name, seconds in times.items():
