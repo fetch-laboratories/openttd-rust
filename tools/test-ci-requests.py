@@ -1444,6 +1444,7 @@ class RunWaitTests(unittest.TestCase):
             ),
             patch.object(ci, "require_stamp"),
             patch.object(ci, "finished_clashes", return_value=self.clashes),
+            patch.object(ci, "two_base_notes", return_value=[]),
             patch.object(ci, "failure_logs"),
             patch.object(ci.time, "monotonic", side_effect=lambda: next(clock)),
             patch.object(ci.time, "sleep"),
@@ -1546,9 +1547,7 @@ class RunWaitTests(unittest.TestCase):
         self.assertEqual(calls, [("pr", "ready", "170", "--repo", "example/fork")])
         self.assertIn("Conflicts with #171, which is finished too, in", output)
         self.assertIn("tools/a.py, tools/b.py", output)
-        self.assertIn(
-            "The PR further along lands first unless root orders otherwise", output
-        )
+        self.assertIn("The PR whose re-check was accepted first lands first", output)
 
     def test_ready_wait_follows_the_head_it_marked(self) -> None:
         # A push lands between the ready mark and the wait: the wait stops.
@@ -2086,6 +2085,44 @@ class QueueWaitTests(unittest.TestCase):
         code, _, calls = self.run_main([queued, self.MERGED])
         self.assertEqual(code, 0)
         self.assertFalse([call for call in calls if call[0] == "pr"])
+
+    def test_land_wait_only_reads_and_outlasts_a_pr_not_queued_yet(self) -> None:
+        """#1442: `queue-wait` calls a PR that never queued removed, and acts on
+        one that conflicts; this waits for another agent's PR."""
+        waiting = {**self.QUEUED, "mergeQueueEntry": None}
+        clash = {**waiting, "mergeable": "CONFLICTING"}
+        argv = ["ci.py", "land-wait", "170", "--repo", "example/fork"]
+        argv += ["--interval", "15", "--timeout", "180"]
+        code, output, calls = self.run_main(
+            [waiting, waiting, clash, self.QUEUED, waiting, self.MERGED], argv=argv
+        )
+        self.assertEqual(code, 0)
+        self.assertIn("PR #170: not queued yet", output)
+        self.assertTrue(output.endswith(f"PR #170 merged: {MERGE}"))
+        self.assertEqual({call[:2] for call in calls}, {("api", "graphql")})
+        code, output, _ = self.run_main(
+            [waiting, {**waiting, "state": "CLOSED"}], argv=argv
+        )
+        self.assertEqual(code, 1)
+        # Several PRs: one after another, until the last has merged.
+        code, output, _ = self.run_main(
+            [self.MERGED, waiting, self.MERGED], argv=[*argv[:3], "171", *argv[3:]]
+        )
+        self.assertEqual(code, 0)
+        self.assertIn("PR #170 merged", output)
+        self.assertIn("PR #171 merged", output)
+        # A timeout resumes with every PR still to be waited for, and no other.
+        for states, left in (([waiting] * 9, "170 171"), ([self.MERGED], "171")):
+            code, output, _ = self.run_main(
+                states + [waiting] * 9, argv=[*argv[:3], "171", *argv[3:]]
+            )
+            self.assertEqual(code, 2)
+            self.assertIn(f"land-wait {left} --repo example/fork", output)
+        code, output, _ = self.run_main([waiting] * 9, argv=argv)
+        self.assertEqual(code, 2)
+        self.assertIn(
+            "resume with: python3 tools/ci.py land-wait 170 --repo example/fork", output
+        )
 
     def test_still_queued_times_out_with_resume_command(self) -> None:
         code, output, _ = self.run_main([self.QUEUED] * 5, "--timeout", "30")

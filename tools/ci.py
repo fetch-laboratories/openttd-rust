@@ -191,7 +191,13 @@ from ci_state import (
     TestedRun as TestedRun,
 )
 from ci_state import (
+    TwoBases as TwoBases,
+)
+from ci_state import (
     clash_lines as clash_lines,
+)
+from ci_state import (
+    land_wait_command as land_wait_command,
 )
 from ci_state import (
     mergeable_word as mergeable_word,
@@ -216,6 +222,9 @@ from ci_state import (
 )
 from ci_state import (
     state_lines as state_lines,
+)
+from ci_state import (
+    two_bases_lines as two_bases_lines,
 )
 
 PROFILES = ("rust", "native", "platform", "full")
@@ -900,7 +909,10 @@ def ready(args: argparse.Namespace) -> str:
 
 def ready_command(args: argparse.Namespace) -> None:
     head = ready(args)
-    for line in clash_lines(finished_clashes(repository_of(args.repo), args.pr, head)):
+    repository = repository_of(args.repo)
+    clashes = finished_clashes(repository, args.pr, head)
+    notes = two_base_notes(repository, args.pr, head, clashes)
+    for line in clash_lines(clashes) + two_bases_lines(notes, PROTECTED_REF):
         print(line, flush=True)
     if args.wait:
         quick_wait(repository_of(args.repo), args.pr, args.timeout, args.interval, head)
@@ -1919,9 +1931,27 @@ def queue_clash(repository: str, pr: int, head: str) -> str | None:
     number, files = found
     if number is None:
         return conflict("run enqueue again")
-    return (
+    clash = (
         f"PR #{pr} conflicts with PR #{number}, which is queued ahead of it, in "
-        f"{', '.join(files)}. Merge #{number}'s head {remote.pulls[number]} into its "
+        f"{', '.join(files)}. "
+    )
+    taken = stacked_base.drawn_merge(run, head, remote.pulls[number])
+    landing = [sha for _, sha in heads]
+    if stacked_base.bases_once_landed(run, remote.tip, taken, landing) > 1:
+        # Those whose head this one holds, too: see `two_base_notes`.
+        wait_for = [
+            n
+            for n, sha in heads
+            if n == number or stacked_base.contains(run, head, sha)
+        ]
+        return (
+            f"{clash}Its head would leave two merge bases once it lands (#1442): wait "
+            f"for the landing (`{land_wait_command(*wait_for)}`), then merge "
+            f"origin/{PROTECTED_REF} into the branch (docs/workflow.md, Integration, "
+            "step 1), push, wait for Quick and run enqueue again"
+        )
+    return (
+        f"{clash}Merge #{number}'s head {remote.pulls[number]} into its "
         "branch (docs/workflow.md, Integration, step 1), push, wait for Quick and "
         "run enqueue again"
     )
@@ -1948,6 +1978,62 @@ def finished_clashes(repository: str, pr: int, head: str) -> list[Clash]:
         ]
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
         print(f"open PRs not compared for conflicts: {error}", file=sys.stderr)
+        return []
+
+
+def two_base_notes(
+    repository: str, pr: int, head: str, clashes: Sequence[Clash]
+) -> list[TwoBases]:
+    """The open PRs whose landing would leave the head two merge bases (#1442):
+    each one whose commits it holds, as it stands or once it has taken the base,
+    and each finished one of `clashes`, once it has taken that PR's head. GitHub
+    reads such a head as conflicting, so each costs a merge, a preflight and a
+    Quick more. Advice, so a failed read is named and stops nothing."""
+    run = partial(vcs.git, cwd=CHECKOUT)
+    try:
+        listed = json.loads(
+            gh("api", f"repos/{repository}/pulls?state=open&per_page=100")
+        )
+        pulls = [
+            stacked_base.Pull(row["number"], row["head"]["sha"], row["head"]["ref"])
+            for row in listed
+        ]
+        heads = {pull.number: pull.head for pull in pulls}
+        branch = next((p.branch for p in pulls if p.number == pr), "")
+        remote, ahead = queued_ahead(repository, pr)
+        tip = remote.tip
+        own = stacked_base.Pull(pr, head, branch)
+        created = partial(stacked_base.branch_created, partial(gh, "api"), repository)
+        held = stacked_base.foreign_commits(run, own, pulls, tip, created)
+        # Each lands on the ones before it: two heads that are safe alone can leave
+        # two merge bases together. The queue's order first, then the rest.
+        order = [number for number, _ in ahead if number in heads]
+        order += sorted(held.keys() - order)
+        # The base may be taken once all of them have landed: one that lands after a
+        # base update lacks that base.
+        below = [number for number in order if number in held]
+        updated = stacked_base.drawn_merge(run, head, tip)
+        notes = []
+        for index, number in enumerate(order, 1):
+            if number not in held:
+                continue
+            landing = [heads[lower] for lower in order[:index]]
+            if stacked_base.bases_once_landed(run, tip, head, landing) > 1:
+                notes.append(TwoBases(number, "holds", below))
+            elif stacked_base.bases_once_landed(run, tip, updated, landing) > 1:
+                notes.append(TwoBases(number, "update", below))
+        for clash in clashes:
+            number = clash.number
+            if number in held or number not in heads:
+                continue
+            taken = stacked_base.drawn_merge(run, head, heads[number])
+            after = order if number in order else [*order, number]
+            landing = [heads[lower] for lower in after]
+            if stacked_base.bases_once_landed(run, tip, taken, landing) > 1:
+                notes.append(TwoBases(number, "take", [*below, number]))
+        return notes
+    except (OSError, ValueError, KeyError, subprocess.CalledProcessError) as error:
+        print(f"open PRs not compared for merge bases: {error}", file=sys.stderr)
         return []
 
 
@@ -3657,6 +3743,8 @@ def pull_state(repository: str, pr: int) -> PullState:
         if pull["state"] != "open"
         else finished_clashes(repository, pr, head),
     )
+    if pull["state"] == "open":
+        facts.two_bases = two_base_notes(repository, pr, head, facts.clashes)
     end = api(repository, f"pulls/{pr}")["head"]["sha"]
     if end != head:
         raise ValueError(
@@ -3922,6 +4010,40 @@ def wait_target(args: argparse.Namespace) -> Path:
     return Path(args.target)
 
 
+def land_wait(
+    repository: str, pr: int, timeout: int, interval: int, rest: Sequence[int] = ()
+) -> str:
+    """Block until another agent's PR merges, queued yet or not; return its merge
+    commit. Read-only, unlike `queue_wait`, which acts on a PR that cannot merge.
+    A timeout's resume command also names the `rest`, still to be waited for."""
+    deadline = time.monotonic() + timeout
+    previous = None
+    while True:
+        pull = queue_state(repository, pr)
+        if pull["state"] == "MERGED" and (commit := pull["mergeCommit"]):
+            return commit["oid"]
+        if pull["state"] == "CLOSED":
+            raise ValueError(f"PR #{pr} was closed without merging")
+        state = queue_position(pull) or "not queued yet"
+        if state != previous:
+            print(f"PR #{pr}: {state}", flush=True)
+            previous = state
+        if time.monotonic() >= deadline:
+            raise WaitTimeout(
+                f"PR #{pr} has not merged after {timeout} seconds; resume with: "
+                f"{land_wait_command(pr, *rest)} --repo {repository}"
+            )
+        time.sleep(min(interval, max(0, deadline - time.monotonic())))
+
+
+def land_waits(args: argparse.Namespace) -> None:
+    repository = repository_of(args.repo)
+    for index, pr in enumerate(args.pr, 1):
+        rest = args.pr[index:]
+        merge = land_wait(repository, pr, args.timeout, args.interval, rest)
+        print(f"PR #{pr} merged: {merge}", flush=True)
+
+
 def queue_wait_command(args: argparse.Namespace) -> None:
     repository = repository_of(args.repo)
     below: list[int] = []
@@ -3946,6 +4068,7 @@ HANDLERS = {
     "reviewer": lambda args: review_start.run(args, repository_of(args.repo)),
     "acceptances": acceptances_command,
     "queue-wait": queue_wait_command,
+    "land-wait": land_waits,
     "dequeue": dequeue_command,
     "ready": ready_command,
     "enqueue": lambda args: print(f"PR #{args.pr}: {enqueue(args)}"),
@@ -4170,6 +4293,14 @@ def pr_parsers(commands: argparse._SubParsersAction) -> None:
     queued.add_argument("--repo")
     queued.add_argument("--timeout", type=positive, default=QUEUE_TIMEOUT)
     queued.add_argument("--interval", type=positive, default=15)
+    landed = commands.add_parser(
+        "land-wait",
+        help="wait, reading only, until each of other PRs merges, queued yet or not",
+    )
+    landed.add_argument("pr", type=int, nargs="+")
+    landed.add_argument("--repo")
+    landed.add_argument("--timeout", type=positive, default=QUEUE_TIMEOUT)
+    landed.add_argument("--interval", type=positive, default=60)
 
 
 def main() -> int:

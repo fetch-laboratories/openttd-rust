@@ -184,6 +184,32 @@ def clashes(
     return found
 
 
+def drawn_merge(run: Git, first: str, second: str) -> str:
+    """A commit with the ancestry of a merge of `second` into `first`: one of them
+    where it contains the other, else a local commit with `first`'s tree. Merge
+    bases read the graph alone, and a merge that conflicts has no tree yet."""
+    if contains(run, first, second):
+        return first
+    if contains(run, second, first):
+        return second
+    identity = ("-c", "user.name=stacked base", "-c", f"user.email={JOINED}")
+    parents = ("-p", first, "-p", second)
+    tree = f"{first}^{{tree}}"
+    return run(*identity, "commit-tree", tree, *parents, "-m", "Drawn merge").strip()
+
+
+def bases_once_landed(run: Git, tip: str, branch: str, landing: Iterable[str]) -> int:
+    """How many merge bases `branch` has with the protected branch once the heads
+    `landing` have merged onto `tip`, each in a merge of its own as the queue lands
+    it. Two where the branch holds such a head beside base commits that head lacks:
+    GitHub then reads the branch as conflicting though Git finds no conflict, and
+    only one more merge of the protected branch queues it (#1442, #1675)."""
+    future = tip
+    for head in landing:
+        future = drawn_merge(run, future, head)
+    return len(run("merge-base", "--all", branch, future).split())
+
+
 def payload() -> dict[str, Any]:
     path = os.getenv("GITHUB_EVENT_PATH")
     return json.loads(Path(path).read_text()) if path else {}

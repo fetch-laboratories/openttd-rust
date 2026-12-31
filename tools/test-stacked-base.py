@@ -763,6 +763,15 @@ class EnqueueTests(Stack):
             "conflicts with PR #2, which is queued ahead of it, in shared.", reason
         )
         self.assertIn(f"Merge #2's head {queued} into its branch", reason)
+        # #1442: on a newer base than #2's, enqueue says to wait, as `state` does.
+        moved = self.commit("moved", self.base)
+        self.push(moved, TIP)
+        reason = self.clash(self.merge(ours, moved), [1, 2, 3])
+        assert reason is not None
+        self.assertIn("conflicts with PR #2, which is queued ahead of it", reason)
+        self.assertIn("python3 tools/ci.py land-wait 2", reason)
+        self.assertNotIn("Merge #2's head", reason)
+        self.push(self.base, TIP)
         # A conflict with the protected branch is not laid on a queued PR.
         self.push(self.commit("shared", self.base, "merged"), TIP)
         reason = self.clash(ours, [1])
@@ -807,9 +816,7 @@ class EnqueueTests(Stack):
         ready = {1: False, 2: False, 3: False, 9: False}
         text = self.finished_clashes(9, ours, ready)
         self.assertIn("Conflicts with #2, which is finished too, in shared\n", text)
-        self.assertIn(
-            "The PR further along lands first unless root orders otherwise", text
-        )
+        self.assertIn("The PR whose re-check was accepted first lands first", text)
         self.assertEqual(text.count("Conflicts with"), 1)
         # A draft counts once its head, or one that differs in docs only, is stamped.
         draft = self.commit("shared", self.base, "draft")
@@ -851,6 +858,156 @@ class EnqueueTests(Stack):
         with patch.object(stacked_base, "fetch", side_effect=ValueError("no remote")):
             self.assertEqual(self.finished_clashes(9, ours, ready), "")
         self.assertIn("not compared for conflicts: no remote", self.printed)
+
+    # The PRs whose branches GitHub knows the first push of, earliest first.
+    created: tuple[int, ...] = ()
+
+    def two_bases(
+        self,
+        pr: int,
+        head: str,
+        others: dict[int, str],
+        clash: int = 0,
+        queue: tuple[int, ...] = (),
+    ) -> str:
+        """What `state` and `ready` say of the merge bases of a PR at `head`, among
+        the open PRs `others` with their heads; `clash` is a finished PR it
+        conflicts with and `queue` the PRs queued ahead."""
+        listed = [
+            {"number": n, "head": {"sha": sha, "ref": f"t3/{n}"}}
+            for n, sha in {pr: head, **others}.items()
+        ]
+        clashes = [ci.Clash(clash, ["shared"])] if clash else []
+
+        def gh(*arguments: str) -> str:
+            if "/activity?" not in arguments[-1]:
+                return json.dumps(listed)
+            number = int(arguments[-1].split("refs/heads/t3/")[1].split("&")[0])
+            if number not in self.created:
+                return "[]"
+            day = self.created.index(number) + 1
+            return json.dumps([{"timestamp": f"2026-12-0{day}"}])
+
+        def ahead(*_: object) -> tuple[stacked_base.Remote, list[tuple[int, str]]]:
+            return stacked_base.read_remote(self.git), [(n, others[n]) for n in queue]
+
+        with (
+            patch.object(ci, "gh", gh),
+            patch.object(ci, "queued_ahead", ahead),
+            patch.object(ci, "CHECKOUT", self.root),
+            contextlib.redirect_stderr(io.StringIO()) as printed,
+        ):
+            found = ci.two_base_notes("example/fork", pr, head, clashes)
+        self.printed = printed.getvalue()
+        return "\n".join(ci.two_bases_lines(found, "rust-migration"))
+
+    def test_a_merge_that_leaves_two_merge_bases_is_named_before_it_is_made(
+        self,
+    ) -> None:
+        """#1442: ten clean merges of the base in merges 470 to 520 followed a
+        held head that landed after the branch had taken a newer base (#1674,
+        #1678, #1693, #1694, #1708 among them)."""
+        self.git("fetch", "-q", "origin")
+        theirs = self.commit("theirs", self.base)
+        own = self.commit("own", self.base)
+        moved = self.commit("moved", self.base)
+        self.push(moved, TIP)
+        updated = self.merge(own, moved)
+        # Taking a head whose base is older than one the branch took.
+        text = self.two_bases(9, updated, {2: theirs}, clash=2)
+        self.assertIn("Taking #2's head leaves two merge bases once #2 lands", text)
+        self.assertIn("once #2 has landed (`python3 tools/ci.py land-wait 2`)", text)
+        self.assertIn("docs/workflow.md, Integration, step 1", text)
+        # The branch took no newer base: the head lands as one merge base.
+        self.assertEqual(self.two_bases(9, own, {2: theirs}, clash=2), "")
+        # A head that took the base after the PR ahead did is safe to take.
+        current = self.merge(theirs, moved)
+        self.assertEqual(self.two_bases(9, updated, {2: current}, clash=2), "")
+        # Holding the head beside the newer base, as it stands.
+        holding = self.merge(updated, theirs)
+        text = self.two_bases(9, holding, {2: theirs})
+        self.assertIn("Holds commits of #2, which has not landed: once it lands", text)
+        self.assertIn("python3 tools/ci.py land-wait 2", text)
+        # Holding only the head: a base update before it lands would do the same.
+        stacked = self.merge(own, theirs)
+        text = self.two_bases(9, stacked, {2: theirs})
+        self.assertIn("a merge of origin/rust-migration before it lands", text)
+        # Once #2 has taken the base, its new head holds both: taking it is safe.
+        self.assertIn("#2", self.two_bases(9, stacked, {2: current}))
+        self.assertEqual(
+            self.two_bases(9, self.merge(stacked, current), {2: current}), ""
+        )
+        # Nothing held and nothing finished: silent; a failed read stops nothing.
+        self.assertEqual(self.two_bases(9, updated, {2: theirs}), "")
+        self.assertEqual(self.printed, "")
+        with patch.object(stacked_base, "fetch", side_effect=ValueError("no remote")):
+            self.assertEqual(self.two_bases(9, holding, {2: theirs}), "")
+        self.assertIn("not compared for merge bases: no remote", self.printed)
+
+    def test_heads_that_land_one_after_another_are_drawn_together(self) -> None:
+        """Each of two held heads is safe alone; the second to land is not."""
+        one, two = self.commit("one", self.base), self.commit("two", self.base)
+        both = self.merge(self.merge(self.commit("own", self.base), one), two)
+        others = {2: two, 3: one}
+        self.assertEqual(self.two_bases(9, both, {2: two}), "")
+        text = self.two_bases(9, both, others, queue=(3, 2))
+        self.assertIn("Holds commits of #2,", text)
+        self.assertNotIn("Holds commits of #3,", text)
+        # The queue's order decides which is the second, not the number.
+        text = self.two_bases(9, both, others, queue=(2, 3))
+        self.assertIn("Holds commits of #3,", text)
+        self.assertNotIn("Holds commits of #2,", text)
+        # A queued PR that is neither held nor in conflict is not named.
+        moved = self.commit("moved", self.base)
+        self.push(moved, TIP)
+        newer = self.merge(self.commit("own", self.base), moved)
+        self.assertEqual(self.two_bases(9, newer, others, queue=(3, 2)), "")
+        self.push(self.base, TIP)
+        # Git's own answer once both have landed.
+        landed = self.merge(self.merge(self.base, one), two)
+        self.assertEqual(len(self.git("merge-base", "--all", both, landed).split()), 2)
+        # Taking a second queued head beside a held one is named too.
+        holding = self.merge(self.commit("own", self.base), one)
+        text = self.two_bases(9, holding, others, 2, (3, 2))
+        self.assertIn("Taking #2's head leaves two merge bases", text)
+
+    def test_a_base_update_waits_for_every_held_head(self) -> None:
+        """#1733's re-check: a port holding #3 that waits only for the queued #2
+        takes a base that #3 lacks, and merges once more when #3 lands."""
+        held = self.commit("held", self.base)
+        theirs = self.commit("theirs", self.base)
+        head = self.merge(self.commit("own", self.base), held)
+        text = self.two_bases(9, head, {2: theirs, 3: held}, 2, (2,))
+        self.assertIn(
+            "once #3 and #2 have landed (`python3 tools/ci.py land-wait 3 2`)", text
+        )
+        # Git's answer to both: too early, then as advised.
+        first = self.merge(self.base, theirs)
+        both = self.merge(first, held)
+
+        def bases(branch: str) -> int:
+            return len(self.git("merge-base", "--all", branch, both).split())
+
+        self.assertEqual(bases(self.merge(head, first)), 2)
+        self.assertEqual(bases(self.merge(head, both)), 1)
+        # Two held heads, of which only the second is named, wait for both.
+        other = self.commit("other", self.base)
+        text = self.two_bases(9, self.merge(head, other), {3: held, 4: other})
+        self.assertNotIn("Holds commits of #3,", text)
+        self.assertIn("land-wait 3 4`), then merge origin/rust-migration", text)
+
+    def test_a_held_pr_opened_after_the_one_above_it_is_found(self) -> None:
+        """#1565 was opened after #1562, which had started from its branch."""
+        shared = self.commit("shared", self.base)
+        lower = self.commit("lower", shared)
+        moved = self.commit("moved", self.base)
+        self.push(moved, TIP)
+        upper = self.merge(self.commit("upper", shared), moved)
+        self.created = (2, 1)
+        text = self.two_bases(1, upper, {2: lower})
+        self.assertIn("Holds commits of #2,", text)
+        self.created = (1, 2)
+        self.assertEqual(self.two_bases(1, upper, {2: lower}), "")
 
     def test_the_compile_check_gets_the_queue_ahead_in_order(self) -> None:
         heads = [self.commit(name, self.base) for name in ("one", "two", "own")]

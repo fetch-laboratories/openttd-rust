@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 import ci_log
@@ -72,6 +72,20 @@ class Clash:
 
 
 @dataclass
+class TwoBases:
+    """An open PR whose landing leaves the head two merge bases with the protected
+    branch (#1442): `holds`, a PR whose commits the head holds, as it stands;
+    `update`, the same once the head has taken the base; `take`, a finished PR it
+    conflicts with, once the head has taken that PR's head. A base update is safe
+    only once all of `wait_for` have landed: each PR whose commits the head holds,
+    and the one it conflicts with."""
+
+    number: int
+    case: str
+    wait_for: list[int]
+
+
+@dataclass
 class PullState:
     """One PR's state as `state` shows it, all read at one head."""
 
@@ -89,6 +103,7 @@ class PullState:
     reports: list[review_report.ReviewReport]
     enqueue_checks: str
     clashes: list[Clash]
+    two_bases: list[TwoBases] = field(default_factory=list)
 
 
 @dataclass
@@ -169,10 +184,48 @@ def clash_lines(clashes: list[Clash]) -> list[str]:
             f"{', '.join(clash.files)}"
             for clash in clashes
         ),
-        "  The PR further along lands first unless root orders otherwise; the other "
-        "takes the base once it has queued or landed (docs/workflow.md, Integration, "
+        "  The PR whose re-check was accepted first lands first; the other takes "
+        "the base once it has queued or landed (docs/workflow.md, Integration, "
         "step 1)",
     ]
+
+
+def land_wait_command(*prs: int) -> str:
+    return " ".join(["python3 tools/ci.py land-wait", *map(str, prs)])
+
+
+def two_bases_lines(notes: list[TwoBases], protected: str) -> list[str]:
+    """What an agent reads of the merges that would leave its head two merge bases,
+    which GitHub reads as a conflict that only one more merge clears; nothing
+    without one."""
+    lines = []
+    for note in notes:
+        n = note.number
+        wait = land_wait_command(*note.wait_for)
+        landed = " and ".join(f"#{number}" for number in note.wait_for)
+        landed += " has landed" if len(note.wait_for) == 1 else " have landed"
+        if note.case == "holds":
+            lines.append(
+                f"Holds commits of #{n}, which has not landed: once it lands this "
+                f"head has two merge bases with {protected}, which GitHub reads as "
+                f"a conflict. Spend no full preflight or Quick until {landed} "
+                f"(`{wait}`), then merge origin/{protected} once"
+            )
+        elif note.case == "update":
+            lines.append(
+                f"Holds commits of #{n}, which has not landed: a merge of "
+                f"origin/{protected} before it lands leaves two merge bases once it "
+                f"does, and one more merge. Take the base once {landed} "
+                f"(`{wait}`)"
+            )
+        else:
+            lines.append(
+                f"Taking #{n}'s head leaves two merge bases once #{n} lands, and one "
+                f"more merge: take the base instead, once {landed} (`{wait}`)"
+            )
+    if lines:
+        lines.append("  (docs/workflow.md, Integration, step 1; #1442)")
+    return lines
 
 
 def state_lines(facts: PullState) -> list[str]:
@@ -204,7 +257,8 @@ def state_lines(facts: PullState) -> list[str]:
         links = ", ".join(report.url for report in older)
         lines.append(f"  {len(older)} older: {links}")
     lines.append(f"enqueue checks: {facts.enqueue_checks}")
-    return lines + clash_lines(facts.clashes)
+    lines += clash_lines(facts.clashes)
+    return lines + two_bases_lines(facts.two_bases, "rust-migration")
 
 
 def no_jobs(run: ci_log.Run, jobs: list[ci_log.Job], name: str | None) -> str:
