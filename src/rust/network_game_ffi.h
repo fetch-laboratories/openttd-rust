@@ -20,7 +20,6 @@ void openttd_rust_network_game_list_remove_item(const NetworkGame *) noexcept;
 void openttd_rust_network_newgrf_lookup_read(OpenTTDPacketState *, uint32_t index) noexcept;
 void openttd_rust_network_query_server(OpenTTDByteSpan connection_string) noexcept;
 void openttd_rust_network_rebuild_host_list() noexcept;
-OpenTTDByteSpan openttd_rust_network_revision_string() noexcept;
 uint8_t openttd_rust_network_spectator_count() noexcept;
 void openttd_rust_network_udp_search_game() noexcept;
 void openttd_rust_network_update_game_window() noexcept;

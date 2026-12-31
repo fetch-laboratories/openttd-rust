@@ -7,10 +7,8 @@
 //! increment without resetting across server restarts. The clients themselves are
 //! `network_base.rs`'s records, and what the server says to them is `network_server.rs`'s.
 //!
-//! `Services` (`OpenTTDNetworkConnectionServices`, declared by `crate::abi::service_table!`) wraps
-//! what the admins hear of the clients. The map is saved into `network_server::PacketWriter`, in
-//! the middle of `send_map`; a save reaches the scripts, so no borrow of game state spans
-//! `send_map` or a close.
+//! The map is saved into `network_server::PacketWriter`, in the middle of `send_map`; a save reaches
+//! the scripts, so no borrow of game state spans `send_map` or a close.
 //!
 //! Calls are serialized by the game-state mutex. The contract of `network_socket.rs` covers every
 //! pointer to a socket.
@@ -20,7 +18,10 @@ use crate::company_type::CompanyID;
 use crate::console_type::CC_DEFAULT;
 use crate::debug::{Bytes, SignedHex, debug};
 use crate::error_func::user_error;
-use crate::network_base::{ClientInfoRef, NetworkClientInfo};
+use crate::network_admin::{
+    network_admin_client_error, network_admin_client_info, network_admin_client_quit,
+};
+use crate::network_base::ClientInfoRef;
 use crate::network_frame::Services as FrameServices;
 use crate::network_frame::{packet_new, packet_recv_text, packet_send, packet_send_string};
 use crate::network_game_info;
@@ -44,27 +45,6 @@ use crate::tcp_game::PacketGameType;
 use crate::timer_game_common::{economy_date, economy_date_fract};
 use crate::window_func::invalidate_window_data;
 use crate::window_type::{WindowClass, WindowNumber};
-
-crate::abi::service_table! {
-    fn abi_service_table;
-    /// The admins' part in what happens to the server's clients.
-    #[expect(clippy::struct_field_names, reason = "every call left is one of the admins'")]
-    "OpenTTDNetworkConnectionServices" ["network_connection"] => pub struct Services {
-        /// `NetworkAdminChat(action, desttype, client_id, msg, data, from_admin)`, with the
-        /// message's bytes borrowed for the call.
-        pub admin_chat: extern "C" fn(u8, u8, u32, crate::services::ByteSpan, i64, bool),
-        /// `NetworkAdminClientUpdate(ci)`.
-        pub admin_client_update: extern "C" fn(*const NetworkClientInfo),
-        /// Tell the admins the error of the client with this ID.
-        pub admin_error: extern "C" fn(u32, u8),
-        /// Tell the admins that a server socket's client joined.
-        pub admin_joined: extern "C" fn(*const server::ServerNetworkGameSocketHandler),
-        /// Tell the admins that the client with this ID quit.
-        pub admin_quit: extern "C" fn(u32),
-        /// `NetworkAdminUpdate(freq)` of an `AdminUpdateFrequency`.
-        pub admin_update: extern "C" fn(u8),
-    }
-}
 
 /// Reset 'lag' counters: `last_frame = last_frame_server = _frame_counter`.
 pub(crate) fn reset_lag(socket: *mut socket::GameSocket) {
@@ -163,7 +143,6 @@ pub(crate) fn check_pause_on_join(_session: &crate::session::Services) {
 /// `ServerNetworkGameSocketHandler::SendWelcome`: send the client a welcome message with some
 /// basic information.
 pub(crate) fn send_welcome(
-    s: &Services,
     f: &FrameServices,
     socket: *mut socket::GameSocket,
 ) -> NetworkRecvStatus {
@@ -177,7 +156,6 @@ pub(crate) fn send_welcome(
     /* Invalid packet when status is anything but STATUS_NEWGRFS_CHECK. */
     if server::status(socket) != ClientStatus::STATUS_NEWGRFS_CHECK {
         return close_connection(
-            s,
             f,
             socket,
             NetworkRecvStatus::NETWORK_RECV_STATUS_MALFORMED_PACKET,
@@ -247,7 +225,6 @@ pub(crate) fn send_wait(socket: *mut socket::GameSocket) -> NetworkRecvStatus {
 
 /// `ServerNetworkGameSocketHandler::CheckNextClientToSendMap`.
 pub(crate) fn check_next_client_to_send_map(
-    s: &Services,
     f: &FrameServices,
     socket: *mut socket::GameSocket,
     ignore_cs: *mut socket::GameSocket,
@@ -281,7 +258,7 @@ pub(crate) fn check_next_client_to_send_map(
     if !best.is_null() {
         /* Let the first start joining. */
         server::set_status(best, ClientStatus::STATUS_AUTHORIZED);
-        send_map(s, f, best);
+        send_map(f, best);
 
         /* And update the rest. */
         for client in server::iterate() {
@@ -294,15 +271,10 @@ pub(crate) fn check_next_client_to_send_map(
 
 /// `ServerNetworkGameSocketHandler::SendMap`: this sends the map to the client.
 #[expect(unsafe_code, reason = "hands the save to the live socket")]
-pub(crate) fn send_map(
-    s: &Services,
-    f: &FrameServices,
-    socket: *mut socket::GameSocket,
-) -> NetworkRecvStatus {
+pub(crate) fn send_map(f: &FrameServices, socket: *mut socket::GameSocket) -> NetworkRecvStatus {
     if server::status(socket) < ClientStatus::STATUS_AUTHORIZED {
         /* Illegal call, return error and ignore the packet */
         return send_error(
-            s,
             f,
             socket,
             NetworkErrorCode::NETWORK_ERROR_NOT_AUTHORIZED,
@@ -370,14 +342,13 @@ pub(crate) fn send_map(
         );
         server::set_status(socket, ClientStatus::STATUS_DONE_MAP);
 
-        check_next_client_to_send_map(s, f, socket, std::ptr::null_mut());
+        check_next_client_to_send_map(f, socket, std::ptr::null_mut());
     }
     NetworkRecvStatus::NETWORK_RECV_STATUS_OKAY
 }
 
 /// `ServerNetworkGameSocketHandler::Receive_CLIENT_GETMAP`.
 pub(crate) fn receive_getmap(
-    s: &Services,
     f: &FrameServices,
     socket: *mut socket::GameSocket,
 ) -> NetworkRecvStatus {
@@ -387,7 +358,6 @@ pub(crate) fn receive_getmap(
         || crate::network_frame::socket_has_quit(socket)
     {
         return send_error(
-            s,
             f,
             socket,
             NetworkErrorCode::NETWORK_ERROR_NOT_AUTHORIZED,
@@ -418,13 +388,12 @@ pub(crate) fn receive_getmap(
     }
 
     /* We receive a request to upload the map.. give it to the client! */
-    send_map(s, f, socket)
+    send_map(f, socket)
 }
 
 /// `ServerNetworkGameSocketHandler::Receive_CLIENT_MAP_OK`.
 #[expect(unsafe_code, reason = "reads the live socket and tells the admins")]
 pub(crate) fn receive_map_ok(
-    s: &Services,
     f: &FrameServices,
     socket: *mut socket::GameSocket,
 ) -> NetworkRecvStatus {
@@ -495,7 +464,7 @@ pub(crate) fn receive_map_ok(
             }
         }
 
-        (s.admin_joined)(socket.cast());
+        network_admin_client_info(socket, true);
 
         /* also update the new client with our max values */
         return server::send_config_update(socket);
@@ -503,7 +472,6 @@ pub(crate) fn receive_map_ok(
 
     /* Wrong status for this packet, give a warning to client, and close connection */
     send_error(
-        s,
         f,
         socket,
         NetworkErrorCode::NETWORK_ERROR_NOT_EXPECTED,
@@ -517,7 +485,6 @@ pub(crate) fn receive_map_ok(
     reason = "reads the live configurations and writes the packet"
 )]
 pub(crate) fn send_newgrf_check(
-    s: &Services,
     f: &FrameServices,
     socket: *mut socket::GameSocket,
 ) -> NetworkRecvStatus {
@@ -531,7 +498,6 @@ pub(crate) fn send_newgrf_check(
     /* Invalid packet when status is anything but STATUS_IDENTIFY. */
     if server::status(socket) != ClientStatus::STATUS_IDENTIFY {
         return close_connection(
-            s,
             f,
             socket,
             NetworkRecvStatus::NETWORK_RECV_STATUS_MALFORMED_PACKET,
@@ -549,7 +515,7 @@ pub(crate) fn send_newgrf_check(
     let configs = crate::newgrf_config::grfconfig();
     if crate::newgrf_config::list_len(configs) == 0 {
         /* There are no NewGRFs, so they're welcome. */
-        return send_welcome(s, f, socket);
+        return send_welcome(f, socket);
     }
 
     // SAFETY: The live socket, which outlives its packet.
@@ -591,14 +557,12 @@ pub(crate) fn send_newgrf_check(
 
 /// `ServerNetworkGameSocketHandler::Receive_CLIENT_NEWGRFS_CHECKED`.
 pub(crate) fn receive_newgrfs_checked(
-    s: &Services,
     f: &FrameServices,
     socket: *mut socket::GameSocket,
 ) -> NetworkRecvStatus {
     if server::status(socket) != ClientStatus::STATUS_NEWGRFS_CHECK {
         /* Illegal call, return error and ignore the packet */
         return send_error(
-            s,
             f,
             socket,
             NetworkErrorCode::NETWORK_ERROR_NOT_EXPECTED,
@@ -613,7 +577,7 @@ pub(crate) fn receive_newgrfs_checked(
         socket::client_id(socket).to_underlying()
     );
 
-    send_welcome(s, f, socket)
+    send_welcome(f, socket)
 }
 
 /// `ServerNetworkGameSocketHandler::Receive_CLIENT_GAME_INFO`.
@@ -680,7 +644,6 @@ pub(crate) fn next_client_id() -> ClientID {
 /// `ServerNetworkGameSocketHandler::Receive_CLIENT_JOIN`.
 #[expect(unsafe_code, reason = "reads the packet being handled")]
 pub(crate) fn receive_join(
-    s: &Services,
     f: &FrameServices,
     socket: *mut socket::GameSocket,
     p: *mut PacketState,
@@ -688,7 +651,6 @@ pub(crate) fn receive_join(
     if server::status(socket) != ClientStatus::STATUS_INACTIVE {
         /* Illegal call, return error and ignore the packet */
         return send_error(
-            s,
             f,
             socket,
             NetworkErrorCode::NETWORK_ERROR_NOT_EXPECTED,
@@ -698,13 +660,7 @@ pub(crate) fn receive_join(
 
     if network_game_info::clients_on() >= settings_client().network.max_clients.get() {
         /* Turns out we are full. Inform the user about this. */
-        return send_error(
-            s,
-            f,
-            socket,
-            NetworkErrorCode::NETWORK_ERROR_FULL,
-            EMPTY_TEXT,
-        );
+        return send_error(f, socket, NetworkErrorCode::NETWORK_ERROR_FULL, EMPTY_TEXT);
     }
 
     let client_revision =
@@ -728,7 +684,6 @@ pub(crate) fn receive_join(
     {
         /* Different revisions!! */
         return send_error(
-            s,
             f,
             socket,
             NetworkErrorCode::NETWORK_ERROR_WRONG_REVISION,
@@ -742,14 +697,12 @@ pub(crate) fn receive_join(
 /// `ServerNetworkGameSocketHandler::Receive_CLIENT_IDENTIFY`.
 #[expect(unsafe_code, reason = "reads the packet being handled")]
 pub(crate) fn receive_identify(
-    s: &Services,
     f: &FrameServices,
     socket: *mut socket::GameSocket,
     p: *mut PacketState,
 ) -> NetworkRecvStatus {
     if server::status(socket) != ClientStatus::STATUS_IDENTIFY {
         return send_error(
-            s,
             f,
             socket,
             NetworkErrorCode::NETWORK_ERROR_NOT_EXPECTED,
@@ -780,13 +733,7 @@ pub(crate) fn receive_identify(
             if crate::company_base::get_num_items(f.command.company)
                 >= usize::from(settings_client().network.max_companies.get())
             {
-                return send_error(
-                    s,
-                    f,
-                    socket,
-                    NetworkErrorCode::NETWORK_ERROR_FULL,
-                    EMPTY_TEXT,
-                );
+                return send_error(f, socket, NetworkErrorCode::NETWORK_ERROR_FULL, EMPTY_TEXT);
             }
         }
         CompanyID::COMPANY_SPECTATOR => {} // Spectator
@@ -794,7 +741,6 @@ pub(crate) fn receive_identify(
             // Join another company (companies 1..MAX_COMPANIES (index 0..(MAX_COMPANIES-1)))
             if !crate::company_base::is_valid_human_id(f.command.company.shared, playas) {
                 return send_error(
-                    s,
                     f,
                     socket,
                     NetworkErrorCode::NETWORK_ERROR_COMPANY_MISMATCH,
@@ -816,7 +762,6 @@ pub(crate) fn receive_identify(
          * is valid before it is sent over the network, so something went horribly
          * wrong. This is probably someone trying to troll us. */
         return send_error(
-            s,
             f,
             socket,
             NetworkErrorCode::NETWORK_ERROR_INVALID_CLIENT_NAME,
@@ -828,7 +773,6 @@ pub(crate) fn receive_identify(
         // Change name if duplicate
         /* We could not create a name for this client */
         return send_error(
-            s,
             f,
             socket,
             NetworkErrorCode::NETWORK_ERROR_NAME_IN_USE,
@@ -860,7 +804,7 @@ pub(crate) fn receive_identify(
         c.set_months_empty(0);
     }
 
-    send_newgrf_check(s, f, socket)
+    send_newgrf_check(f, socket)
 }
 
 /// `ServerNetworkGameSocketHandler::SendError`: send an error to the client, and close its
@@ -868,7 +812,6 @@ pub(crate) fn receive_identify(
 /// specifies the reason for kicking the client.
 #[expect(unsafe_code, reason = "writes the packet")]
 pub(crate) fn send_error(
-    s: &Services,
     f: &FrameServices,
     socket: *mut socket::GameSocket,
     mut error: NetworkErrorCode,
@@ -941,10 +884,7 @@ pub(crate) fn send_error(
             }
         }
 
-        (s.admin_error)(
-            socket::client_id(socket).to_underlying(),
-            error.to_underlying(),
-        );
+        network_admin_client_error(socket::client_id(socket), error);
     } else {
         debug!(
             net,
@@ -957,7 +897,6 @@ pub(crate) fn send_error(
 
     /* The client made a mistake, so drop the connection now! */
     close_connection(
-        s,
         f,
         socket,
         NetworkRecvStatus::NETWORK_RECV_STATUS_SERVER_ERROR,
@@ -1058,7 +997,6 @@ pub(crate) fn send_new_game(socket: *mut socket::GameSocket) -> NetworkRecvStatu
 /// `ServerNetworkGameSocketHandler::Receive_CLIENT_ERROR`.
 #[expect(unsafe_code, reason = "reads the packet being handled")]
 pub(crate) fn receive_error(
-    s: &Services,
     f: &FrameServices,
     socket: *mut socket::GameSocket,
     p: *mut PacketState,
@@ -1081,7 +1019,6 @@ pub(crate) fn receive_error(
         || crate::network_frame::socket_has_quit(socket)
     {
         return close_connection(
-            s,
             f,
             socket,
             NetworkRecvStatus::NETWORK_RECV_STATUS_CLIENT_QUIT,
@@ -1114,13 +1051,9 @@ pub(crate) fn receive_error(
         }
     }
 
-    (s.admin_error)(
-        socket::client_id(socket).to_underlying(),
-        errorno.to_underlying(),
-    );
+    network_admin_client_error(socket::client_id(socket), errorno);
 
     close_connection(
-        s,
         f,
         socket,
         NetworkRecvStatus::NETWORK_RECV_STATUS_CLIENT_QUIT,
@@ -1129,7 +1062,6 @@ pub(crate) fn receive_error(
 
 /// `ServerNetworkGameSocketHandler::Receive_CLIENT_QUIT`.
 pub(crate) fn receive_quit(
-    s: &Services,
     f: &FrameServices,
     socket: *mut socket::GameSocket,
 ) -> NetworkRecvStatus {
@@ -1138,7 +1070,6 @@ pub(crate) fn receive_quit(
         || crate::network_frame::socket_has_quit(socket)
     {
         return close_connection(
-            s,
             f,
             socket,
             NetworkRecvStatus::NETWORK_RECV_STATUS_CLIENT_QUIT,
@@ -1169,10 +1100,9 @@ pub(crate) fn receive_quit(
         }
     }
 
-    (s.admin_quit)(socket::client_id(socket).to_underlying());
+    network_admin_client_quit(socket::client_id(socket));
 
     close_connection(
-        s,
         f,
         socket,
         NetworkRecvStatus::NETWORK_RECV_STATUS_CLIENT_QUIT,
@@ -1181,7 +1111,6 @@ pub(crate) fn receive_quit(
 
 /// `ServerNetworkGameSocketHandler::CloseConnection`.
 pub(crate) fn close_connection(
-    s: &Services,
     f: &FrameServices,
     socket: *mut socket::GameSocket,
     status: NetworkRecvStatus,
@@ -1235,12 +1164,12 @@ pub(crate) fn close_connection(
         /* Ensure the saving of the game is stopped too. */
         server::destroy_savegame(socket);
 
-        check_next_client_to_send_map(s, f, socket, socket);
+        check_next_client_to_send_map(f, socket, socket);
     }
 
-    (s.admin_error)(
-        socket::client_id(socket).to_underlying(),
-        NetworkErrorCode::NETWORK_ERROR_CONNECTION_LOST.to_underlying(),
+    network_admin_client_error(
+        socket::client_id(socket),
+        NetworkErrorCode::NETWORK_ERROR_CONNECTION_LOST,
     );
     debug!(
         net,

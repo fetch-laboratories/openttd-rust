@@ -19,7 +19,6 @@
 #include "network/network.h"
 #include "network/network_func.h"
 #include "network/network_base.h"
-#include "network/network_admin.h"
 #include "ai/ai.hpp"
 #include "ai/ai_instance.hpp"
 #include "rust/script_info_ffi.h"
@@ -211,25 +210,6 @@ CompanyNewsInformation::CompanyNewsInformation(StringID title, const Company *c,
 	this->colour = c->Record().colour;
 	this->face = c->Record().face;
 
-}
-
-/**
- * Called whenever company related information changes in order to notify admins.
- * @param company The company data changed of.
- */
-void CompanyAdminUpdate(const Company *company)
-{
-	if (_network_server) NetworkAdminCompanyUpdate(company);
-}
-
-/**
- * Called whenever a company is removed in order to notify admins.
- * @param company_id The company that was removed.
- * @param reason     The reason the company was removed.
- */
-void CompanyAdminRemove(CompanyID company_id, CompanyRemoveReason reason)
-{
-	if (_network_server) NetworkAdminCompanyRemove(company_id, (AdminCompanyRemoveReason)reason);
 }
 
 /**

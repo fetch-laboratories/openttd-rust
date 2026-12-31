@@ -20,9 +20,11 @@ use crate::console_type::CC_DEBUG;
 use crate::fileio_func::fio_fopen_file;
 use crate::fileio_type::Subdirectory;
 use crate::local_time::DateTime;
+use crate::network_admin::update_frequency;
 use crate::services::ByteSpan;
 use crate::settings_type::settings_client;
 use crate::stdio::{self, FileHandle};
+use crate::tcp_admin::{AdminUpdateFrequency, AdminUpdateType};
 use openttd_core::string_consumer::StringConsumer;
 use std::ffi::c_int;
 use std::fmt::{self, Write as _};
@@ -423,8 +425,7 @@ pub(crate) fn debug_send_remote_messages() {
 
     /* The lock is free here: both consumers may print debug messages of their own. */
     for item in &items {
-        let console = crate::console::services();
-        (console.admin_console)(ByteSpan::of(item.level), ByteSpan::of(&item.message));
+        crate::network_admin::network_admin_console(item.level, &item.message);
         if settings_client().gui.developer.get() >= 2 {
             crate::console_func::iconsole_print!(
                 CC_DEBUG,
@@ -445,8 +446,11 @@ pub(crate) fn debug_send_remote_messages() {
 ///
 /// This is to be called from the `GameLoop` thread.
 pub(crate) fn debug_reconsider_send_remote_messages() {
-    let console = crate::console::services();
-    let enable = settings_client().gui.developer.get() >= 2 || (console.admin_console_updates)();
+    let enable = settings_client().gui.developer.get() >= 2
+        || crate::network_admin::iterate_active().any(|admin| {
+            update_frequency(admin, AdminUpdateType::ADMIN_UPDATE_CONSOLE)
+                .test(AdminUpdateFrequency::Automatic)
+        });
 
     DEBUG_REMOTE_CONSOLE.store(enable, Ordering::SeqCst);
 }
@@ -468,13 +472,6 @@ pub unsafe extern "C" fn openttd_rust_debug_print(
     print_line(category, level, unsafe { message.bytes() });
 }
 
-/// `DebugReconsiderSendRemoteMessages`.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "export")]
-pub extern "C" fn openttd_rust_debug_reconsider_send_remote_messages() {
-    debug_reconsider_send_remote_messages();
-}
-
 #[cfg(test)]
 pub(crate) mod tests {
     use super::{
@@ -493,6 +490,8 @@ pub(crate) mod tests {
     thread_local! {
         static LINES: RefCell<Vec<(String, c_int, Vec<u8>)>> = const { RefCell::new(Vec::new()) };
         static OBSERVER: std::cell::Cell<Option<Observer>> = const { std::cell::Cell::new(None) };
+        /// The packets that an admin's socket queued.
+        static SENT: RefCell<Vec<Vec<u8>>> = const { RefCell::new(Vec::new()) };
     }
     extern "C" fn record(category: ByteSpan, level: c_int, message: ByteSpan) {
         let category = crate::news_func::testing::bytes(category);
@@ -569,21 +568,30 @@ pub(crate) mod tests {
     /// queue, once: the queue belongs to the process.
     #[test]
     fn a_line_of_another_thread_is_drained_here() {
-        use crate::news_func::testing;
-        testing::take();
+        use crate::network_tcp::{NetworkTCPSocketHandler, testing};
+        use crate::tcp_admin::{AdminUpdateFrequencies, AdminUpdateFrequency, AdminUpdateType};
+        #[expect(unsafe_code, reason = "reads the packet of the test")]
+        fn record_sent(_: *mut NetworkTCPSocketHandler, event: &testing::Event<'_>) {
+            if let testing::Event::Queued(p) = event {
+                // SAFETY: The live packet's initialized bytes, behind its size.
+                let packet = unsafe { std::slice::from_raw_parts(p.data, p.size) }[2..].to_vec();
+                SENT.with_borrow_mut(|sent| sent.push(packet));
+            }
+        }
+        crate::news_func::testing::take();
+        crate::network_admin::testing::admin(&[(
+            AdminUpdateType::ADMIN_UPDATE_CONSOLE,
+            AdminUpdateFrequencies::from_element(AdminUpdateFrequency::Automatic),
+        )]);
+        testing::observe(record_sent);
         DEBUG_REMOTE_CONSOLE.store(true, Ordering::SeqCst);
         std::thread::spawn(|| debug_print(ByteSpan::of(b"net"), 3, ByteSpan::of(b"from afar")))
             .join()
             .unwrap();
         super::debug_send_remote_messages();
         super::debug_send_remote_messages();
-        assert_eq!(
-            testing::take(),
-            [testing::Effect::NetworkAdminConsole(
-                b"net".to_vec(),
-                b"from afar".to_vec()
-            )]
-        );
+        // `ADMIN_PACKET_SERVER_CONSOLE`, the origin and the text.
+        assert_eq!(SENT.take(), [b"\x79net\0from afar\0"]);
     }
 
     #[test]

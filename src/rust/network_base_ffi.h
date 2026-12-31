@@ -7,6 +7,7 @@ struct NetworkClientInfo;
 struct NetworkCompanyStats;
 struct RustPoolCore;
 extern "C" {
+RustPoolCore *openttd_rust_network_admin_socket_pool();
 RustPoolCore *openttd_rust_network_client_info_pool();
 NetworkClientInfo *openttd_rust_network_client_info_by_id(uint32_t client_id);
 uint8_t openttd_rust_network_client_info_can_join(const NetworkClientInfo *info, uint8_t company_id);
@@ -34,7 +35,6 @@ void openttd_rust_network_server_kick_client(uint32_t client_id, OpenTTDByteSpan
 uint32_t openttd_rust_network_server_kick_or_ban_client_ip(uint32_t client_id, bool ban, OpenTTDByteSpan reason);
 uint32_t openttd_rust_network_server_kick_or_ban_ip(OpenTTDByteSpan ip, bool ban, OpenTTDByteSpan reason);
 void openttd_rust_network_server_send_chat(uint8_t action, uint8_t desttype, int32_t dest, OpenTTDByteSpan msg, uint32_t from_id, int64_t data, bool from_admin);
-void openttd_rust_network_server_send_external_chat(OpenTTDByteSpan source, uint16_t colour, OpenTTDByteSpan user, OpenTTDByteSpan msg);
 void openttd_rust_network_server_show_status();
 
 void openttd_rust_network_update_server_game_type();

@@ -61,16 +61,10 @@ extern "C" RustVector<uint8_t> _network_server_name; ///< The current name of th
 /** Query a server to fetch the game-info. */
 inline void NetworkQueryServer(std::string_view connection_string) { openttd_rust_network_query_server(RustByteSpan(connection_string)); }
 
-void GetBindAddresses(NetworkAddressList *addresses, uint16_t port);
 /** Adds the server to the game list, and queries it when nothing is known of it. */
 inline struct NetworkGame *NetworkAddServer(std::string_view connection_string, bool manually = true, bool never_expire = false) { return openttd_rust_network_add_server(RustByteSpan(connection_string), manually, never_expire); }
 inline void NetworkRebuildHostList() { openttd_rust_network_rebuild_host_list(); }
 inline void UpdateNetworkGameWindow() { openttd_rust_network_update_game_window(); }
-
-/* From network_command.cpp */
-
-void ShowNetworkError(StringID error_string);
-StringID GetNetworkErrorMsg(NetworkErrorCode err);
 
 
 #endif /* NETWORK_INTERNAL_H */
