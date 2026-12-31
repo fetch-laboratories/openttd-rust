@@ -965,10 +965,12 @@ def played_by(
 
 
 def replacing(
-    rules: tuple[tuple[int, int], ...], change: Callable[[Path], Path] | None = None
+    rules: tuple[tuple[int, int], ...],
+    change: Callable[[Path], Path] | None = None,
+    groups: Mapping[int, str] | None = None,
 ) -> Callable[[Path], Path]:
     """The save after another change, in which the first company replaces models of vehicles by
-    others, in all groups, and by nothing else."""
+    others, in all groups, and by nothing else, and some groups have another name."""
 
     def changed(save: Path) -> Path:
         target = save.with_name("replacing.sav")
@@ -986,9 +988,8 @@ def replacing(
             )
             for number, rule in enumerate(rules)
         }
-        target.write_bytes(
-            savegame.set_elements(target.read_bytes(), "ERNW", header, elements)
-        )
+        data = savegame.set_elements(target.read_bytes(), "ERNW", header, elements)
+        target.write_bytes(savegame.set_texts(data, "GRPS", "name", groups or {}))
         return target
 
     return changed
@@ -3783,7 +3784,12 @@ industry_list = CTRL+SHIFT+J
         # The company's own rule, and steam engines of which it has none, so that the list of
         # what is in use can scroll.
         changed_by=replacing(
-            ((26, 25), (1, 2), (3, 4), (5, 6), (7, 8), (8, 9)), played_by(0)
+            ((26, 25), (1, 2), (3, 4), (5, 6), (7, 8), (8, 9)),
+            played_by(0),
+            # Its title is wider than the window, which is measured before it knows the group.
+            {
+                1: "The group of all the trains that go from the one end of the world to the other"
+            },
         ),
     ),
     # The same window in a language that is read from right to left, with badges, groups of
