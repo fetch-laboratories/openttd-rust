@@ -348,9 +348,11 @@ pub(crate) fn get_direction_towards(v: VehicleRef, x: i32, y: i32) -> Direction 
     )
 }
 
-/// `Vehicle::IsWaitingForUnbunching`: check whether a vehicle inside a depot is waiting
-/// for unbunching. True if the vehicle must continue waiting, or false if it may try to
-/// leave the depot. `is_in_depot` is the vehicle type's `IsInDepot()`.
+/// `Vehicle::IsWaitingForUnbunching`: check whether a vehicle inside a depot is waiting for
+/// unbunching.
+///
+/// True if the vehicle must continue waiting, or false if it may try to leave the depot.
+/// `is_in_depot` is the vehicle type's `IsInDepot()`.
 pub fn is_waiting_for_unbunching(v: VehicleRef, is_in_depot: impl FnOnce() -> bool) -> bool {
     native_assert!(is_in_depot());
     crate::orders::is_waiting_for_unbunching(v)

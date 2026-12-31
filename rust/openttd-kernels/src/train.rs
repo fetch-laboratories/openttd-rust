@@ -277,6 +277,7 @@ impl Handle {
     }
     /// `Train::From(v)`: the handle of a vehicle that is a train, with `Train::From`'s type
     /// assertion.
+    #[must_use]
     pub fn from_vehicle(v: VehicleRef) -> Self {
         Self::assert_from(|| v.r#type());
         Self {
@@ -348,6 +349,7 @@ impl Handle {
     }
 
     /// `Train::flags`.
+    #[must_use]
     pub fn flags(self) -> VehicleRailFlags {
         read_field!(self.owner, flags)
     }
@@ -390,6 +392,7 @@ impl Handle {
         write_field!(self.owner, track, track);
     }
     /// `Train::force_proceed`.
+    #[must_use]
     pub fn force_proceed(self) -> TrainForceProceeding {
         read_field!(self.owner, force_proceed)
     }

@@ -325,9 +325,11 @@ pub(crate) fn is_chain_in_depot(
     }
 }
 
-/// Virtual `Vehicle::IsInDepot`: check whether the vehicle is in the depot; dispatched on the
-/// vehicle's type to `Train::IsInDepot`, `RoadVehicle::IsInDepot`, `Ship::IsInDepot` and
-/// `Aircraft::IsInDepot`, with the base class's false for the other types.
+/// Virtual `Vehicle::IsInDepot`: check whether the vehicle is in the depot.
+///
+/// Dispatched on the vehicle's type to `Train::IsInDepot`, `RoadVehicle::IsInDepot`,
+/// `Ship::IsInDepot` and `Aircraft::IsInDepot`, with the base class's false for the other types.
+#[must_use]
 pub fn is_in_depot(v: crate::vehicle::VehicleRef) -> bool {
     match v.r#type() {
         VehicleType::VEH_TRAIN | VehicleType::VEH_ROAD => crate::ground_vehicle::is_in_depot(v),
@@ -339,6 +341,7 @@ pub fn is_in_depot(v: crate::vehicle::VehicleRef) -> bool {
 
 /// `Vehicle::IsStoppedInDepot`: check whether the vehicle is in the depot *and* stopped.
 /// `physics` is the ground vehicle table [`is_chain_in_depot`] takes.
+#[must_use]
 pub fn is_stopped_in_depot(
     v: crate::vehicle::VehicleRef,
     physics: &crate::ground_vehicle::Services,
@@ -353,8 +356,11 @@ pub fn is_stopped_in_depot(
 }
 
 /// Virtual `Vehicle::GetDisplaySpeed`: gets the speed in km-ish/h that can be sent into string
-/// parameters for string processing; dispatched on the vehicle's type to `Train`,
-/// `RoadVehicle`, `Ship` and `Aircraft`, with the base class's 0 for the other types.
+/// parameters for string processing.
+///
+/// Dispatched on the vehicle's type to `Train`, `RoadVehicle`, `Ship` and `Aircraft`, with the
+/// base class's 0 for the other types.
+#[must_use]
 pub fn get_display_speed(v: crate::vehicle::VehicleRef) -> i32 {
     match v.r#type() {
         VehicleType::VEH_TRAIN => i32::from(v.gcache().last_speed()),
@@ -1109,6 +1115,9 @@ pub(crate) fn orders(v: *mut crate::vehicle_base::VehicleRecord) -> *mut crate::
 
 impl crate::vehicle::VehicleRef {
     /// `Vehicle::First`: get the first vehicle of this vehicle chain.
+    ///
+    /// # Panics
+    /// The record has no first link.
     #[must_use]
     pub fn first(self) -> Self {
         // The original dereferences `this->first` unchecked; every live record has one.
@@ -1383,6 +1392,7 @@ impl crate::vehicle::VehicleRef {
     /// `Vehicle::current_order`: the current order (+ status, like: loading),
     /// read in place.
     #[expect(unsafe_code, reason = "views the live record's current order")]
+    #[must_use]
     pub fn current_order(self) -> crate::orders::OrderView<'static> {
         // SAFETY: The record's current order, initialised with the record.
         unsafe { crate::orders::OrderView::of(self.current_order_pointer()) }

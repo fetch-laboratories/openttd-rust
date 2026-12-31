@@ -759,6 +759,7 @@ pub fn get_range(s: &Services, e: EngineRef) -> u16 {
 
 /// `IsEngineRefittable`: check if an engine is refittable.
 /// Note: Likely you want to use [`is_articulated_vehicle_refittable`].
+#[must_use]
 pub fn is_engine_refittable(s: &Services, engine: EngineID) -> bool {
     /* check if it's an engine that is in the engine array */
     let Some(e) = get_if_valid(s, engine) else {

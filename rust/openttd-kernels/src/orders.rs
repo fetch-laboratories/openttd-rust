@@ -2950,9 +2950,12 @@ fn delete_order_warnings(v: VehicleRef) {
     crate::news_func::delete_vehicle_news(v.index(), AdviceType::Order);
 }
 
-/// `Order::GetLocation`: returns a tile somewhat representing the order destination (not
-/// suitable for pathfinding). `airport` gets the airport tile and not the station location
-/// for aircraft. Returns the destination of the order, or `INVALID_TILE` if none.
+/// `Order::GetLocation`: returns a tile somewhat representing the order destination (not suitable
+/// for pathfinding).
+///
+/// `airport` gets the airport tile and not the station location for aircraft. Returns the
+/// destination of the order, or `INVALID_TILE` if none.
+#[must_use]
 pub fn get_location(order: OrderView<'_>, v: VehicleRef, airport: bool, s: &Leaves) -> TileIndex {
     match order.get_type() {
         OrderType::OT_GOTO_WAYPOINT | OrderType::OT_GOTO_STATION | OrderType::OT_IMPLICIT => {

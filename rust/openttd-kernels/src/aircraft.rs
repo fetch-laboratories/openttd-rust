@@ -313,6 +313,7 @@ impl Vehicle {
     }
     /// `Aircraft::From(v)`: the handle of a vehicle that is an aircraft, with
     /// `Aircraft::From`'s type assertion.
+    #[must_use]
     pub fn from_vehicle(v: VehicleRef) -> Self {
         native_assert!(v.r#type() == VehicleType::VEH_AIRCRAFT);
         Self::of(v)

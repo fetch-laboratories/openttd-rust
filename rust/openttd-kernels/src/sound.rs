@@ -350,9 +350,10 @@ pub fn snd_confirm_beep() {
     }
 }
 
-/// `Vehicle::PlayLeaveStationSound`: play the sound associated with leaving the station. `force`
-/// is whether we should play the sound even if sound effects are muted (horn hotkey). Only trains
-/// and ships have one.
+/// `Vehicle::PlayLeaveStationSound`: play the sound associated with leaving the station.
+///
+/// `force` is whether we should play the sound even if sound effects are muted (horn hotkey). Only
+/// trains and ships have one.
 pub fn play_leave_station_sound(vs: &VehicleServices, v: VehicleRef, force: bool) {
     let sound: fn(crate::vehicle::EngineRef) -> SoundID = match v.r#type() {
         VehicleType::VEH_TRAIN => |engine| {
