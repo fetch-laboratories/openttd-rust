@@ -73,7 +73,7 @@ unsafe fn nested_sell(s: &Services, cost: *mut CommandCost, flags: DoCommandFlag
     );
 }
 /// `CmdMassStartStopVehicle`'s arguments.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub struct CmdMassStartStopVehicle {
     /// Tile of the depot where the vehicles are started/stopped (only used for depots).
     pub tile: TileIndex,
@@ -433,7 +433,7 @@ unsafe fn send_all_vehicles_to_depot(
     }
 }
 /// `CmdSendVehicleToDepot`'s arguments.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub struct CmdSendVehicleToDepot {
     /// Vehicle ID to send to the depot.
     pub veh_id: VehicleID,

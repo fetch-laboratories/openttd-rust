@@ -818,7 +818,7 @@ impl Order {
 /// A live `Order` read in place, such as `Vehicle::current_order`: each getter loads only
 /// the members its `order_base.h` getter reads, when it is called. A view of a borrowed
 /// order lives no longer than the borrow.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub struct OrderView<'a>(*const Order, std::marker::PhantomData<&'a Order>);
 
 impl OrderView<'_> {
@@ -1151,7 +1151,7 @@ impl OrderView<'_> {
 
 /// A live `Order` written in place: a list's order or a vehicle's `current_order`. Each
 /// setter writes only the members its `order_base.h` or `order_cmd.cpp` setter writes.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub struct OrderRef(*mut Order);
 
 impl OrderRef {
@@ -1430,7 +1430,7 @@ impl OrderVectorRef {
 
 /// A live `OrderList`'s record, read and written in place. A vehicle's list is resolved once
 /// by an entry and again only after a call that can replace the vehicle's list.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct OrderListRef(*mut OrderList);
 
 impl OrderListRef {

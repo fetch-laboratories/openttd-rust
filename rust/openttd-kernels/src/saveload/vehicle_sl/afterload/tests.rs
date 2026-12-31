@@ -597,7 +597,7 @@ fn a_shared_chain_without_a_list_gets_one_empty_list() {
     };
     let list = orders::OrderListRef::of(list);
     for v in &trains[..3] {
-        assert!(orders::order_list(*v) == Some(list));
+        assert_eq!(orders::order_list(*v), Some(list));
     }
     assert!(orders::order_list(trains[3]).is_none());
     assert_eq!(list.get_first_shared_vehicle(), Some(trains[0]));

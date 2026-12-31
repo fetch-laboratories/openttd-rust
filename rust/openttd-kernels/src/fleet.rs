@@ -916,7 +916,7 @@ fn add_vehicle_to_group(w: &GroupServices, v: VehicleRef, new_g: GroupID) {
 }
 
 /// `CmdAddVehicleGroup`'s arguments.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub struct CmdAddVehicleGroup {
     /// Index of group.
     pub group_id: GroupID,
