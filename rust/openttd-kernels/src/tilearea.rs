@@ -124,6 +124,11 @@ impl OrthogonalTileArea {
         is_inside_bs(tile_x as usize, left as usize, usize::from(self.w))
             && is_inside_bs(tile_y as usize, top as usize, usize::from(self.h))
     }
+    /// `GetCenterTile`: get the center tile.
+    #[must_use]
+    pub fn get_center_tile(self, map: Map) -> TileIndex {
+        map.tile_add_xy(self.tile, (self.w / 2).into(), (self.h / 2).into())
+    }
     /// `Expand`: expand a tile area by `rad` tiles in each direction, keeping within map bounds.
     #[allow(
         clippy::cast_possible_truncation,

@@ -14,6 +14,7 @@
 //! entry. Exported predicates return `u8` 0 or 1 (see `command.rs`).
 
 use crate::company_func::set_current_company;
+use crate::network::networking;
 use std::collections::VecDeque;
 
 use crate::command_type::Commands;
@@ -665,7 +666,7 @@ fn do_command_prep(s: &Services) -> Prep {
     /* Should the command be executed asynchronously? */
     let asynchronous = get_do_command_async_mode() == MODE_EXEC;
 
-    let networking = (s.command.finance.networking)() && !crate::genworld::generating();
+    let networking = networking() && !crate::genworld::generating();
 
     if !script_companymode::is_deity() && !script_companymode::is_valid(s.command.shared) {
         set_last_error(ScriptErrorType::ERR_PRECONDITION_INVALID_COMPANY);
@@ -729,7 +730,7 @@ fn do_command_process_result(
         };
         return done(outcome, 0);
     }
-    if (s.command.finance.networking)() {
+    if networking() {
         /* Suspend the script till the command is really executed. */
         return done(
             Outcome::SUSPEND,

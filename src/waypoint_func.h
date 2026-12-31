@@ -16,6 +16,5 @@
 
 Axis GetAxisForNewRailWaypoint(TileIndex tile);
 Axis GetAxisForNewRoadWaypoint(TileIndex tile);
-void ShowWaypointWindow(const Waypoint *wp);
 
 #endif /* WAYPOINT_FUNC_H */

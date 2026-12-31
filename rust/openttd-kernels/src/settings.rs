@@ -30,6 +30,7 @@ use crate::gamelog_internal::GamelogActionType;
 use crate::industrytype::NativeVec;
 use crate::ini_type::{IniItem, IniLoadFile};
 use crate::math::{clamp, clamp_u};
+use crate::network::{network_server, networking};
 use crate::network_command::CommandCallback;
 use crate::network_internal::{NETWORK_BAN_LIST, NETWORK_BIND_LIST, NETWORK_HOST_LIST, StringList};
 use crate::openttd::{GameMode, save_config};
@@ -42,9 +43,7 @@ use crate::session::game_mode;
 use crate::settings_internal::{
     Body, SettingDesc, SettingFlag, SettingType, SettingValueParams, WindowPreferences,
 };
-use crate::settings_table::{
-    CmdChangeCompanySetting, CmdChangeSetting, Range, network_server, networking, services,
-};
+use crate::settings_table::{CmdChangeCompanySetting, CmdChangeSetting, Range, services};
 use crate::settings_type::{
     CompanySettings, GameSettings, settings_client, settings_game, settings_newgame,
 };

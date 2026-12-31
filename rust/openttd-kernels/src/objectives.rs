@@ -24,6 +24,7 @@ use crate::league_base::{
 };
 use crate::league_type::{LeagueTableElementID, LeagueTableID, Link, LinkTargetID, LinkType};
 use crate::map_func::World;
+use crate::network::{network_server, networking};
 use crate::network_base::ClientInfoRef;
 use crate::network_type::ClientID;
 use crate::owned_bytes;
@@ -610,7 +611,7 @@ pub(crate) fn cmd_goal_question(s: &Services, flags: DoCommandFlags, cmd: CmdGoa
          * testing and executing. In that case it is fine to just ignore the
          * fact the client is no longer here. */
         if !flags.test(DoCommandFlag::Execute)
-            && (s.company.network_server)()
+            && network_server()
             && ClientInfoRef::get_by_client_id(client).is_none()
         {
             return false;
@@ -690,7 +691,7 @@ pub(crate) fn cmd_goal_question_answer(
         return true;
     }
 
-    if (s.company.finance.networking)() && local_company(s.shared) == current_company() {
+    if networking() && local_company(s.shared) == current_company() {
         /* Somebody in the same company answered the question. Close the window */
         if flags.test(DoCommandFlag::Execute) {
             close_window_by_id(
@@ -700,7 +701,7 @@ pub(crate) fn cmd_goal_question_answer(
                 0,
             );
         }
-        if !(s.company.network_server)() {
+        if !network_server() {
             return true;
         }
     }

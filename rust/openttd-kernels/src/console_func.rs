@@ -78,7 +78,6 @@ pub fn iconsole_exec_typed(command_string: &[u8]) {
 /// activities are also logged. All lines to print are added to a temporary buffer which can be
 /// used as a history to print them onscreen.
 pub fn iconsole_print(colour_code: TextColour, string: &[u8]) {
-    let services = console::services();
     native_assert!(is_valid_console_colour(colour_code));
 
     let client = console::redirect_console_to_client();
@@ -98,7 +97,7 @@ pub fn iconsole_print(colour_code: TextColour, string: &[u8]) {
      * characters and (when applicable) assign it to the console buffer */
     let str = crate::string_validation::make_valid(string, StringValidationSettings::EMPTY);
 
-    if services.network_dedicated() {
+    if crate::network::network_dedicated() {
         crate::network_admin::network_admin_console(b"console", &str);
         let mut line = get_log_prefix(false).into_bytes();
         line.extend_from_slice(&str);

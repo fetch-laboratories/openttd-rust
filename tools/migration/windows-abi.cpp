@@ -24,6 +24,7 @@
 #include "industry.h"
 #include "misc/history_type.hpp"
 #include "network/core/address.h"
+#include "network/core/tcp_content_type.h"
 #include "network/network_gamelist.h"
 #include "table/strings.h"
 #include "cargotype.h"
@@ -52,9 +53,7 @@
 #include "random_access_file_type.h"
 #include "rust/fileio_ffi.h"
 #include "rust/math_ffi.h"
-#include "rust/network_server_ffi.h"
 #include "rust/orders_ffi.h"
-#include "rust/packet_ffi.h"
 #include "rust/rail_command_ffi.h"
 #include "rust/station_command_ffi.h"
 #include "rust/water_command_ffi.h"
@@ -298,30 +297,6 @@ static void Math()
 	std::printf("math int_sqrt and soft_clamp scalar high-bit, width and boundary calls passed\n");
 }
 
-static void PacketState()
-{
-	static_assert(sizeof(intptr_t) == sizeof(size_t));
-	OpenTTDNetworkSocketHandler socket{};
-	OpenTTDPacketState state;
-	openttd_rust_packet_init_outgoing(&state, &socket, 1, SIZE_MAX);
-	openttd_rust_packet_send_uint16(&state, 0x0201);
-	openttd_rust_packet_send_uint32(&state, 0x06050403);
-	openttd_rust_packet_prepare_to_send(&state);
-	CHECK(state.data[0] == 9 && state.data[1] == 0 && state.limit == SIZE_MAX && state.position == 0);
-	CHECK(openttd_rust_packet_get_type(&state) == 1);
-	CHECK(openttd_rust_packet_prepare_to_read(&state) && state.position == 2);
-	CHECK(openttd_rust_packet_recv_uint8(&state) == 1);
-	CHECK(openttd_rust_packet_recv_uint16(&state) == 0x0201);
-	CHECK(openttd_rust_packet_transfer_amount(&state, 2) == 2);
-	openttd_rust_packet_transfer_commit(&state, -1);
-	CHECK(state.position == 5);
-	openttd_rust_packet_transfer_commit(&state, 65537);
-	CHECK(state.position == 6);
-	CHECK(!openttd_rust_packet_can_read(&state, 4, true) && socket.has_quit);
-	openttd_rust_packet_destroy(&state);
-	std::printf("packet owned storage, typed binary reads and native cursor transitions passed\n");
-}
-
 static void StringValidation()
 {
 	static_assert(sizeof(char32_t) == sizeof(uint32_t));
@@ -412,7 +387,6 @@ int main()
 	Encoded();
 	Locale();
 	Math();
-	PacketState();
 	ScriptListControl();
 	StringValidation();
 	std::printf("ABI audit passed\n");

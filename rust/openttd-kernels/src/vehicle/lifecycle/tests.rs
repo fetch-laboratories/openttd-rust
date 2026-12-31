@@ -51,7 +51,6 @@ pub(crate) mod tables {
             _ => {}
         }
     }
-    extern "C" fn invalidate_autoreplace_window(_: u16, _: u16) {}
 
     /// What a test's tables build on.
     pub(crate) struct Parts {
@@ -102,10 +101,7 @@ pub(crate) mod tables {
                 company: parts.identity,
                 group: parts.groups,
                 shared: parts.shared,
-                transaction: leak(crate::fleet::transactions::Services {
-                    invalidate_autoreplace_window,
-                    ..tt::FLEET_TRANSACTIONS
-                }),
+                transaction: &tt::FLEET_TRANSACTIONS,
             }),
             orders,
             stop_global_follow,
@@ -263,6 +259,7 @@ const STATION: StationID = StationID::from_base(7);
 const TILE: TileIndex = TileIndex::from_base(100);
 const OWNER: CompanyID = CompanyID::from_base(1);
 const UNIT: u16 = 1;
+const MODEL: crate::engine_type::EngineID = crate::engine_type::EngineID::from_base(3);
 
 #[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
 thread_local! {
@@ -433,6 +430,9 @@ fn log_window(effect: &crate::window_func::testing::Effect) {
         W::InvalidateWindowData(cls, number, 0, false) => {
             format!("invalidate {} {}", cls.to_underlying(), number.base())
         }
+        W::InvalidateWindowData(cls, number, 1, false) => {
+            format!("rebuild {} {}", cls.to_underlying(), number.base())
+        }
         W::SetWindowClassesDirty(cls) => format!("classes {}", cls.to_underlying()),
         W::SetWindowDirty(cls, number) => {
             format!("dirty {} {}", cls.to_underlying(), number.base())
@@ -555,6 +555,11 @@ fn deletion_steps() -> Vec<String> {
         "= unpaid".into(),
         "= engine uncounted".into(),
         "= vehicle uncounted".into(),
+        // The company has no engine of its model any more.
+        format!(
+            "rebuild {} 1",
+            WindowClass::WC_REPLACE_VEHICLE.to_underlying()
+        ),
         "delete_group_highlight 5".into(),
         "= unit free".into(),
         "= stop left".into(),
@@ -653,19 +658,20 @@ fn a_deletion_runs_each_step_once_and_frees_the_shell_last() {
         pool: pool.descriptor_slot(),
         ..crate::vehicle::scheduler::SchedulerServices::TEST_TABLE
     };
+    let mut model = Box::new(crate::engine::Lifecycle::default());
+    model.r#type = road;
+    let models = crate::test_kit::TestEngines::one(MODEL, Box::into_raw(model));
+    let engines = leak(crate::engine_capabilities::TEST_TABLE.with_pool(models));
     let vs = tables::vehicles(&tables::Parts {
         identity,
-        groups: leak(crate::fleet::GroupServices {
-            shared,
-            ..tt::FLEET_GROUPS
-        }),
+        groups: crate::test_kit::groups_with_engines(&tt::FLEET_GROUPS, shared, engines),
         scheduler,
         ..tables::Parts::new(shared, log_slot)
     });
 
     for v in [front, part] {
         v.set_tile(TILE);
-        v.set_engine_type(crate::engine_type::EngineID::from_base(3));
+        v.set_engine_type(MODEL);
         v.set_direction(crate::direction_type::Direction::DIR_NE);
     }
     tables::link(front, part);

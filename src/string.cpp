@@ -157,17 +157,6 @@ std::string_view StrTrimView(std::string_view str, std::string_view characters_t
 }
 
 /**
- * Check whether the given string starts with the given prefix, ignoring case.
- * @param str    The string to look at.
- * @param prefix The prefix to look for.
- * @return True iff the begin of the string is the same as the prefix, ignoring case.
- */
-bool StrStartsWithIgnoreCase(std::string_view str, std::string_view prefix)
-{
-	return openttd_rust_str_starts_with_ignore_case(RustBytes(str), str.size(), RustBytes(prefix), prefix.size(), CHAR_MIN < 0) != 0;
-}
-
-/**
  * Check whether the given string ends with the given suffix, ignoring case.
  * @param str    The string to look at.
  * @param suffix The suffix to look for.
@@ -205,18 +194,6 @@ int StrCompareIgnoreCase(std::string_view str1, std::string_view str2)
 bool StrEqualsIgnoreCase(std::string_view str1, std::string_view str2)
 {
 	return openttd_rust_str_equals_ignore_case(RustBytes(str1), str1.size(), RustBytes(str2), str2.size(), CHAR_MIN < 0) != 0;
-}
-
-/**
- * Checks if a string is contained in another string, while ignoring the case of the characters.
- *
- * @param str The string to search in.
- * @param value The string to search for.
- * @return True if a match was found.
- */
-bool StrContainsIgnoreCase(std::string_view str, std::string_view value)
-{
-	return openttd_rust_str_contains_ignore_case(RustBytes(str), str.size(), RustBytes(value), value.size(), CHAR_MIN < 0) != 0;
 }
 
 /**

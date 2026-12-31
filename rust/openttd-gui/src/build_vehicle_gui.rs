@@ -7,8 +7,8 @@
 
 //! What the window for building vehicles and that for replacing them share (`build_vehicle_gui.cpp`):
 //! the orders of a list of engines, the tree of their variants, the drawing of the list, and the
-//! details of an engine. Both windows are still C++ (#1512) and come here through the inline
-//! functions of `engine_gui.h` and `vehicle_gui.h`.
+//! details of an engine. The window for building is still C++ (#1512 PR 3) and comes here through the
+//! inline functions of `engine_gui.h` and `vehicle_gui.h`.
 //!
 //! # Safety
 //! The statics of this module are read and written on the thread that holds the game state alone,
@@ -80,7 +80,7 @@ use openttd_kernels::zoom_func::scale_sprite_trad;
 
 /// `GetEngineListHeight`: get the height of a single 'entry' in the engine lists, for the vehicle
 /// type to get the height of.
-fn get_engine_list_height(r#type: VehicleType) -> u32 {
+pub(crate) fn get_engine_list_height(r#type: VehicleType) -> u32 {
     let text = get_height(FontSize::FS_NORMAL)
         .cast_unsigned()
         .wrapping_add(widget_dimensions().matrix.vertical());
@@ -99,6 +99,48 @@ static ENGINE_SORT_LAST_ORDER: GameState<[bool; 4]> = GameState::new([false; 4])
 #[unsafe(export_name = "_engine_sort_show_hidden_engines")]
 #[expect(unsafe_code, reason = "a static the C++ windows use by its symbol")]
 static ENGINE_SORT_SHOW_HIDDEN_ENGINES: GameState<[bool; 4]> = GameState::new([false; 4]);
+
+/// `_engine_sort_last_criteria[type]`.
+#[expect(unsafe_code, reason = "one load of the module's static")]
+pub(crate) fn engine_sort_last_criteria(r#type: VehicleType) -> u8 {
+    // SAFETY: The module's contract.
+    unsafe { (*ENGINE_SORT_LAST_CRITERIA.get())[place(r#type)] }
+}
+
+/// `_engine_sort_last_criteria[type] = criterion`.
+#[expect(unsafe_code, reason = "one store of the module's static")]
+pub(crate) fn set_engine_sort_last_criteria(r#type: VehicleType, criterion: u8) {
+    // SAFETY: The module's contract.
+    unsafe { (*ENGINE_SORT_LAST_CRITERIA.get())[place(r#type)] = criterion };
+}
+
+/// `_engine_sort_last_order[type]`.
+#[expect(unsafe_code, reason = "one load of the module's static")]
+pub(crate) fn engine_sort_last_order(r#type: VehicleType) -> bool {
+    // SAFETY: The module's contract.
+    unsafe { (*ENGINE_SORT_LAST_ORDER.get())[place(r#type)] }
+}
+
+/// `_engine_sort_last_order[type] = descending`.
+#[expect(unsafe_code, reason = "one store of the module's static")]
+pub(crate) fn set_engine_sort_last_order(r#type: VehicleType, descending: bool) {
+    // SAFETY: The module's contract.
+    unsafe { (*ENGINE_SORT_LAST_ORDER.get())[place(r#type)] = descending };
+}
+
+/// `_engine_sort_show_hidden_engines[type]`.
+#[expect(unsafe_code, reason = "one load of the module's static")]
+pub(crate) fn engine_sort_show_hidden_engines(r#type: VehicleType) -> bool {
+    // SAFETY: The module's contract.
+    unsafe { (*ENGINE_SORT_SHOW_HIDDEN_ENGINES.get())[place(r#type)] }
+}
+
+/// `_engine_sort_show_hidden_engines[type] = show`.
+#[expect(unsafe_code, reason = "one store of the module's static")]
+pub(crate) fn set_engine_sort_show_hidden_engines(r#type: VehicleType, show: bool) {
+    // SAFETY: The module's contract.
+    unsafe { (*ENGINE_SORT_SHOW_HIDDEN_ENGINES.get())[place(r#type)] = show };
+}
 
 /// Whether the first engine comes first, by how much its value is greater than the other's.
 const fn in_order(r: i32, direction: bool) -> bool {
@@ -890,7 +932,7 @@ fn show_additional_text(left: i32, right: i32, y: i32, engine: EngineID) -> i32 
 }
 
 /// `TestedEngineDetails::FillDefaultCapacities`.
-fn fill_default_capacities(this: &mut TestedEngineDetails, e: EngineRef) {
+pub(crate) fn fill_default_capacities(this: &mut TestedEngineDetails, e: EngineRef) {
     let at = |cargo: CargoType| usize::from(cargo.base());
     this.cargo = e.get_default_cargo_type();
     if e.r#type() == VehicleType::VEH_TRAIN || e.r#type() == VehicleType::VEH_ROAD {
@@ -921,7 +963,7 @@ fn feature_of(e: EngineRef) -> GrfSpecFeature {
 
 /// `DrawVehiclePurchaseInfo`: draw the purchase info details of a vehicle at a given location, the
 /// engine `engine_number`. Returns y after drawing all the text.
-fn draw_vehicle_purchase_info(
+pub(crate) fn draw_vehicle_purchase_info(
     left: i32,
     right: i32,
     y: i32,
@@ -1022,23 +1064,23 @@ fn draw_vehicle_purchase_info(
 }
 
 /// What [`draw_engine_list`] draws: the arguments of `DrawEngineList`.
-struct EngineList<'a> {
+pub(crate) struct EngineList<'a> {
     /// Type of vehicle (`VEH_*`)
-    r#type: VehicleType,
+    pub(crate) r#type: VehicleType,
     /// The Rect of the list
-    r: Rect,
+    pub(crate) r: Rect,
     /// What engines to draw
-    eng_list: &'a [GUIEngineListItem],
+    pub(crate) eng_list: &'a [GUIEngineListItem],
     /// Scrollbar of list.
-    sb: ScrollbarRef,
+    pub(crate) sb: ScrollbarRef,
     /// what engine to highlight as selected, if any
-    selected_id: EngineID,
+    pub(crate) selected_id: EngineID,
     /// Whether to show the amount of engines or not
-    show_count: bool,
+    pub(crate) show_count: bool,
     /// the group to list the engines of
-    selected_group: GroupID,
+    pub(crate) selected_group: GroupID,
     /// The classes of badges.
-    badge_classes: &'a GUIBadgeClasses,
+    pub(crate) badge_classes: &'a GUIBadgeClasses,
 }
 
 /// What is the same for each line of a list.
@@ -1086,7 +1128,7 @@ const SPRITE_Y_OFFSETS: [i8; VehicleType::VEH_COMPANY_END.to_underlying() as usi
     [0, 0, -1, -1];
 
 /// `DrawEngineList`: engine drawing loop
-fn draw_engine_list(list: &EngineList<'_>) {
+pub(crate) fn draw_engine_list(list: &EngineList<'_>) {
     let visible = &list.eng_list[list.sb.visible_range(list.eng_list.len())];
     let dim = widget_dimensions();
 
@@ -1355,7 +1397,7 @@ fn draw_engine_count(
 /// `DisplayVehicleSortDropDown`: display the dropdown for the vehicle sort criteria. `w` is the
 /// parent window (holds the dropdown button), `vehicle_type` the vehicle type being sorted,
 /// `selected` the currently selected sort criterium and `button` the widget button.
-fn display_vehicle_sort_drop_down(
+pub(crate) fn display_vehicle_sort_drop_down(
     w: WindowRef,
     vehicle_type: VehicleType,
     selected: i32,
@@ -1381,81 +1423,86 @@ fn display_vehicle_sort_drop_down(
     show_drop_down_menu(w, strings, selected, button, 0, hidden_mask, 0);
 }
 
-/// The tree of a list of engines while it is built, in storage that the caller gives.
-struct EngineTree<'a> {
-    /// The storage.
-    dst: &'a mut [GUIEngineListItem],
-    /// How many items it has.
-    len: usize,
+/// The recursive part of `GUIEngineListAddChildren`, for the current tree parent and the current
+/// tree indentation level. `push` is `dst.emplace_back(...)`.
+fn add_children(
+    push: &mut impl FnMut(GUIEngineListItem),
+    src: &[GUIEngineListItem],
+    parent: EngineID,
+    indent: u8,
+) {
+    for item in src {
+        if item.variant_id != parent || item.engine_id == parent {
+            continue;
+        }
+
+        let last_variant = EngineRef::get(item.engine_id).display_last_variant();
+        let mut flags = item.flags;
+        let mut shown = item.engine_id;
+        if last_variant != EngineID::Invalid {
+            flags = flags.reset(EngineDisplayFlag::Shaded);
+            shown = last_variant;
+        }
+        push(GUIEngineListItem::new(shown, item.engine_id, flags, indent));
+
+        // Add variants if not folded
+        if item.flags.test(EngineDisplayFlag::HasVariants)
+            && !item.flags.test(EngineDisplayFlag::IsFolded)
+        {
+            let level = indent.wrapping_add(1);
+            // Add this engine again as a child
+            if !item.flags.test(EngineDisplayFlag::Shaded) {
+                push(GUIEngineListItem::new(
+                    item.engine_id,
+                    item.engine_id,
+                    EngineDisplayFlags::EMPTY,
+                    level,
+                ));
+            }
+            add_children(push, src, item.engine_id, level);
+        }
+    }
 }
 
-impl EngineTree<'_> {
-    /// `dst.emplace_back(...)`. An item for which there is no room only counts.
-    fn push(&mut self, item: GUIEngineListItem) {
-        if let Some(place) = self.dst.get_mut(self.len) {
-            *place = item;
-        }
-        self.len += 1;
-    }
-
-    /// The recursive part of `GUIEngineListAddChildren`, for the current tree parent and the
-    /// current tree indentation level.
-    fn add_children(&mut self, src: &[GUIEngineListItem], parent: EngineID, indent: u8) {
-        for item in src {
-            if item.variant_id != parent || item.engine_id == parent {
-                continue;
-            }
-
-            let last_variant = EngineRef::get(item.engine_id).display_last_variant();
-            let mut flags = item.flags;
-            let mut shown = item.engine_id;
-            if last_variant != EngineID::Invalid {
-                flags = flags.reset(EngineDisplayFlag::Shaded);
-                shown = last_variant;
-            }
-            self.push(GUIEngineListItem::new(shown, item.engine_id, flags, indent));
-
-            // Add variants if not folded
-            if item.flags.test(EngineDisplayFlag::HasVariants)
-                && !item.flags.test(EngineDisplayFlag::IsFolded)
-            {
-                let level = indent.wrapping_add(1);
-                // Add this engine again as a child
-                if !item.flags.test(EngineDisplayFlag::Shaded) {
-                    self.push(GUIEngineListItem::new(
-                        item.engine_id,
-                        item.engine_id,
-                        EngineDisplayFlags::EMPTY,
-                        level,
-                    ));
-                }
-                self.add_children(src, item.engine_id, level);
-            }
-        }
+/// The end of `GUIEngineListAddChildren`: hierarchy is complete, traverse in reverse to find where
+/// indentation levels continue.
+fn continue_indentation_levels(tree: &mut [GUIEngineListItem]) {
+    let mut level_mask = 0_u16;
+    for index in (1..tree.len()).rev() {
+        let indent = tree[index].indent;
+        let continues = indent <= tree[index - 1].indent;
+        sb_u16(&mut level_mask, indent, 1, continues.into());
+        tree[index - 1].level_mask = level_mask;
     }
 }
 
 /// `GUIEngineListAddChildren`: add children to GUI engine list to build a hierarchical tree of the
-/// source list `src` in `dst`. Returns how many items it has.
+/// source list `src` in `dst`, which is empty.
+pub(crate) fn gui_engine_list_add_children(
+    dst: &mut Vec<GUIEngineListItem>,
+    src: &[GUIEngineListItem],
+) {
+    add_children(&mut |item| dst.push(item), src, EngineID::Invalid, 0);
+    continue_indentation_levels(dst);
+}
+
+/// [`gui_engine_list_add_children`] into the storage of a C++ list. Returns how many items the tree
+/// has.
 ///
 /// If `dst` has no room for all of them, its contents are of no use, and the caller comes again
 /// with more.
-fn gui_engine_list_add_children(dst: &mut [GUIEngineListItem], src: &[GUIEngineListItem]) -> usize {
-    let mut tree = EngineTree { dst, len: 0 };
-    tree.add_children(src, EngineID::Invalid, 0);
-    let len = tree.len;
-
-    if len > dst.len() {
-        return len;
-    }
-
-    // Hierarchy is complete, traverse in reverse to find where indentation levels continue.
-    let mut level_mask = 0_u16;
-    for index in (1..len).rev() {
-        let indent = dst[index].indent;
-        let continues = indent <= dst[index - 1].indent;
-        sb_u16(&mut level_mask, indent, 1, continues.into());
-        dst[index - 1].level_mask = level_mask;
+fn fill_engine_tree(dst: &mut [GUIEngineListItem], src: &[GUIEngineListItem]) -> usize {
+    let mut len = 0;
+    let mut push = |item| {
+        // An item for which there is no room only counts.
+        if let Some(place) = dst.get_mut(len) {
+            *place = item;
+        }
+        len += 1;
+    };
+    add_children(&mut push, src, EngineID::Invalid, 0);
+    if let Some(tree) = dst.get_mut(..len) {
+        continue_indentation_levels(tree);
     }
     len
 }
@@ -1468,7 +1515,7 @@ pub extern "C" fn openttd_rust_get_engine_list_height(r#type: VehicleType) -> u3
 }
 
 /// The function that sorts by a criterion.
-fn sort_function(r#type: VehicleType, criterion: u8) -> EngListSortTypeFunction {
+pub(crate) fn sort_function(r#type: VehicleType, criterion: u8) -> EngListSortTypeFunction {
     ENGINE_SORT_FUNCTIONS[place(r#type)][usize::from(criterion)]
 }
 
@@ -1513,10 +1560,15 @@ pub unsafe extern "C" fn openttd_rust_sort_train_engines_then_wagons(
 }
 
 /// `_engine_sort_listing[type][criterion]`.
+pub(crate) fn engine_sort_string(r#type: VehicleType, criterion: u8) -> StringID {
+    ENGINE_SORT_LISTING[place(r#type)][usize::from(criterion)]
+}
+
+/// [`engine_sort_string`].
 #[expect(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_engine_sort_string(r#type: VehicleType, criterion: u8) -> StringID {
-    ENGINE_SORT_LISTING[place(r#type)][usize::from(criterion)]
+    engine_sort_string(r#type, criterion)
 }
 
 /// `DisplayVehicleSortDropDown`.
@@ -1547,7 +1599,7 @@ pub unsafe extern "C" fn openttd_rust_gui_engine_list_add_children(
 ) -> usize {
     // SAFETY: This function's contract.
     let (dst, src) = unsafe { (ffi_slice_mut(dst, capacity), ffi_slice(src, count)) };
-    gui_engine_list_add_children(dst, src)
+    fill_engine_tree(dst, src)
 }
 
 /// `DrawEngineList`.

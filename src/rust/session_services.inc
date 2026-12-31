@@ -24,7 +24,6 @@ const OpenTTDSessionServices &GetRustSessionServices() noexcept
 		.engines = &GetRustEngineLoadingServices(),
 		.failed = [](OpenTTDSessionFrame *f) noexcept { return f->exception != nullptr; },
 		.fix_title_zoom = []() noexcept { FixTitleGameZoom(); },
-		.is_network_server = &_is_network_server,
 		.leave_survey = []() noexcept { _survey.Transmit(NetworkSurveyHandler::Reason::LEAVE); },
 		.links = &GetRustStationLinks(),
 		.music = []() noexcept { MusicLoop(); },

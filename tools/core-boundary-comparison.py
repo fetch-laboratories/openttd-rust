@@ -2,10 +2,9 @@
 """Run the #736 C++ calling-boundary sections against the original and the candidate.
 
 tools/migration/core-boundary-comparison.cpp keeps only fork C++ glue observations
-that Rust tests cannot make (#736 U and P). Each section builds once per label and must
+that Rust tests cannot make (#736 U). Each section builds once per label and must
 pass its pinned-original literals in both; the encoded assertion modes compare
-exit, stdout and normalized stderr between labels, and the packet section requires
-the candidate's stdout to equal the original's at -O0 and -O2 -DNDEBUG.
+exit, stdout and normalized stderr between labels.
 Linux only (GNU ld --wrap).
 """
 
@@ -64,15 +63,6 @@ ENCODED_MODES = {
     "ndebug": ["-DNDEBUG"],
     "ndebug-with-assert": ["-DNDEBUG", "-DWITH_ASSERT"],
 }
-PACKET_SOURCES = [
-    "network/core/packet.cpp",
-    "string.cpp",
-    "core/string_builder.cpp",
-    "core/string_consumer.cpp",
-    "core/string_inplace.cpp",
-    "core/utf8.cpp",
-]
-PACKET_MODES = {"O0": ["-O0"], "O2": ["-O2", "-DNDEBUG"]}
 SANITIZE = ["-fsanitize=address,undefined", "-fno-omit-frame-pointer", "-g", "-no-pie"]
 
 
@@ -150,14 +140,6 @@ class EncodedTask:
     scoped_source: Path
 
 
-@dataclass(frozen=True)
-class PacketTask:
-    mode: str
-    label: str
-    source: Path
-    flags: list[str]
-
-
 def _parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -228,20 +210,6 @@ def _run_encoded_sanitized(out: Path, scoped_source: Path) -> None:
         probe.execute([sanitized, argument], f"{sanitized}{argument}", env=env)
 
 
-def _run_packet(out: Path, task: PacketTask) -> tuple[str, str, bytes | None]:
-    sources = [task.source / "src" / name for name in PACKET_SOURCES]
-    binary = build(
-        out,
-        f"packet-{task.mode}",
-        task.label,
-        "PACKET",
-        [*task.flags, "-DUNIX", "-Werror=mismatched-tags", *sources],
-    )
-    if not probe.RUN:
-        return task.mode, task.label, None
-    return task.mode, task.label, probe.execute([binary], binary)
-
-
 def _check_encoded(
     results: list[tuple[str, str, list[tuple[int, bytes, bytes]] | None]],
 ) -> None:
@@ -251,20 +219,6 @@ def _check_encoded(
     for mode in ENCODED_MODES:
         if outcomes[(mode, "reference")] != outcomes[(mode, "candidate")]:
             raise RuntimeError(f"Encoded assertion outcomes differ in {mode}")
-
-
-def _check_packet(out: Path, results: list[tuple[str, str, bytes | None]]) -> None:
-    if not probe.RUN:
-        return
-    outputs = {(mode, label): value for mode, label, value in results}
-    for mode in PACKET_MODES:
-        reference = outputs[(mode, "reference")]
-        candidate = outputs[(mode, "candidate")]
-        if reference is None or not reference.endswith(b"packet boundary passed\n"):
-            raise RuntimeError(f"Packet boundary stream incomplete in {mode}")
-        if candidate is None:
-            raise RuntimeError(f"Packet boundary candidate output missing in {mode}")
-        probe.same(reference, candidate, f"packet-{mode}", out)
 
 
 def main() -> None:
@@ -284,11 +238,6 @@ def main() -> None:
         for mode, flags in ENCODED_MODES.items()
         for label, source in probe.LABELS
     ]
-    packet_tasks = [
-        PacketTask(mode, label, source, flags)
-        for mode, flags in PACKET_MODES.items()
-        for label, source in probe.LABELS
-    ]
     with ThreadPoolExecutor(max_workers=_worker_count(args.jobs)) as pool:
         section_futures = [
             pool.submit(_run_section, out, task) for task in section_tasks
@@ -299,14 +248,12 @@ def main() -> None:
         sanitized_future = pool.submit(
             _run_encoded_sanitized, out, scoped_sources["candidate"]
         )
-        packet_futures = [pool.submit(_run_packet, out, task) for task in packet_tasks]
     for future in section_futures:
         future.result()
     _check_encoded([future.result() for future in encoded_futures])
     sanitized_future.result()
-    _check_packet(out, [future.result() for future in packet_futures])
-    builds = len(section_tasks) + len(encoded_tasks) + 1 + len(packet_tasks)
-    probe.passed("Core boundary comparison", sections=len(SECTIONS) + 2, builds=builds)
+    builds = len(section_tasks) + len(encoded_tasks) + 1
+    probe.passed("Core boundary comparison", sections=len(SECTIONS) + 1, builds=builds)
 
 
 if __name__ == "__main__":

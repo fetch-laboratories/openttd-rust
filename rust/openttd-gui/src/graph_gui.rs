@@ -35,12 +35,12 @@ use openttd_kernels::gui_api::{
     centre_bounds, clamp, clamp_to_u32, draw_company_icon, draw_frame_rect, draw_string,
     draw_string_in, draw_string_multi_line_with_clipping, economy_month, economy_year,
     get_colour_gradient, get_currency, get_height, get_param_max_value, get_sprite_size,
-    get_string, get_string_bounding_box, get_transported_goods_income, gfx_draw_line,
-    gfx_fill_rect, grey_scale, gui_zoom, invalidate_window_data, is_inside_mm, is_valid_company,
-    iterate_sorted_cargo_specs, iterate_sorted_standard_cargo_specs, make_background,
-    make_company_button_rows, make_vertical, maxdim, new_window, scale_gui_trad, score_part,
-    set_window_dirty, settings_client, snd_click_beep, standard_cargo_mask, using_wallclock_units,
-    widget_dimensions,
+    get_string, get_string_bounding_box, get_string_id_bounding_box, get_transported_goods_income,
+    gfx_draw_line, gfx_fill_rect, grey_scale, gui_zoom, invalidate_window_data, is_inside_mm,
+    is_valid_company, iterate_sorted_cargo_specs, iterate_sorted_standard_cargo_specs,
+    make_background, make_company_button_rows, make_vertical, maxdim, new_window, scale_gui_trad,
+    score_part, set_window_dirty, settings_client, snd_click_beep, standard_cargo_mask,
+    using_wallclock_units, widget_dimensions,
 };
 use openttd_kernels::industry_type::IndustryID;
 use openttd_kernels::language::current_text_dir;
@@ -139,11 +139,6 @@ fn string(value: StringID) -> StringParameterData<'static> {
 /// `_current_text_dir == TD_RTL`.
 fn is_rtl() -> bool {
     current_text_dir() == TextDirection::TD_RTL
-}
-
-/// `GetStringBoundingBox` of a string without parameters.
-fn bounding_box_of(str: StringID, size: FontSize) -> Dimension {
-    get_string_bounding_box(&get_string(str, []), size)
 }
 
 /// `GfxFillRect(left, top, right, bottom, colour)`.
@@ -1111,7 +1106,10 @@ impl BaseGraphWindow {
         let rows = labels.len();
         size.size = Dimension::default();
         for str in labels {
-            size.size = maxdim(size.size, bounding_box_of(str, FontSize::FS_SMALL));
+            size.size = maxdim(
+                size.size,
+                get_string_id_bounding_box(str, FontSize::FS_SMALL),
+            );
         }
 
         let framerect = widget_dimensions().framerect;

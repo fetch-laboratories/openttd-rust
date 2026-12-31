@@ -1178,7 +1178,7 @@ impl BorderFlagPresets {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct UseRelayService(u8);
-crate::enum_type::impl_underlying!(UseRelayService, u8; to_underlying);
+crate::enum_type::impl_underlying!(UseRelayService, u8);
 impl UseRelayService {
     /// Never use the relay service.
     pub const URS_NEVER: Self = Self(0);

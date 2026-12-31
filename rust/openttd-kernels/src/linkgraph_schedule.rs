@@ -16,6 +16,7 @@ use crate::linkgraph::{
     job::{self, JOB_POOL, LinkGraphJob as Job},
     live::{self, LinkGraph as Graph},
 };
+use crate::network::{network_server, networking};
 use crate::openttd::PauseMode;
 use crate::services_assert::{native_assert, not_reached};
 use crate::settings_type::settings_game;
@@ -317,7 +318,7 @@ pub(crate) fn after_load_link_graph_pause_control() {
 /// `OnTick_LinkGraph`: spawn or join a link graph job or compress a link graph if any link
 /// graph is due to do so.
 #[allow(unsafe_code, reason = "the game loop's framerate statements")]
-pub(crate) fn on_tick_link_graph(s: &Services, company: &crate::company::Services) {
+pub(crate) fn on_tick_link_graph(s: &Services) {
     if u32::from(economy_date_fract()) != SPAWN_JOIN_TICK {
         return;
     }
@@ -325,7 +326,7 @@ pub(crate) fn on_tick_link_graph(s: &Services, company: &crate::company::Service
     if offset == 0 {
         spawn_next(s);
     } else if offset == recalc_interval_days() / 2 {
-        if !(company.finance.networking)() || (company.network_server)() {
+        if !networking() || network_server() {
             // SAFETY: The game loop's statement, serialized by the game-state mutex.
             unsafe {
                 PerformanceMeasurer::set_inactive(PerformanceElement::PFE_GL_LINKGRAPH);

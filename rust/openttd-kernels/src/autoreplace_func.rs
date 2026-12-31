@@ -13,11 +13,14 @@ use crate::engine_type::EngineID;
 use crate::group_type::GroupID;
 
 /// `EngineReplacementForCompany`: retrieve the engine replacement for the given company and
-/// original engine type. `group` is the group related to this replacement;
+/// original engine type.
+///
+/// `group` is the group related to this replacement;
 /// `replace_when_old` is set to true if the replacement should be done when old. Returns the
 /// engine type to replace with, or `EngineID::Invalid` if no replacement is in the list.
 #[allow(unsafe_code, reason = "the renewal list head crosses as a pointer")]
-pub(crate) fn engine_replacement_for_company(
+#[must_use]
+pub fn engine_replacement_for_company(
     c: CompanyRef,
     engine: EngineID,
     group: GroupID,
@@ -33,6 +36,19 @@ pub(crate) fn engine_replacement_for_company(
 #[must_use]
 pub fn engine_has_replacement_for_company(c: CompanyRef, engine: EngineID, group: GroupID) -> bool {
     engine_replacement_for_company(c, engine, group, None) != EngineID::Invalid
+}
+
+/// `EngineHasReplacementWhenOldForCompany`: check if a company has a replacement set up for the
+/// given engine when it gets old. `group` is the group related to this replacement.
+#[must_use]
+pub fn engine_has_replacement_when_old_for_company(
+    c: CompanyRef,
+    engine: EngineID,
+    group: GroupID,
+) -> bool {
+    let mut replace_when_old = false;
+    let _ = engine_replacement_for_company(c, engine, group, Some(&mut replace_when_old));
+    replace_when_old
 }
 
 /// `EngineReplacement` over a two-rule renewal list: a group's own rule, the `ALL_GROUP`

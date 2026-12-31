@@ -4,7 +4,7 @@
    "Admin conversion comparison passed: 30 O0 records, 30 O2 records"
   ],
   "core-boundary-comparison.py": [
-   "Core boundary comparison passed: 6 sections, 21 builds"
+   "Core boundary comparison passed: 5 sections, 17 builds"
   ],
   "generator-comparison.py": [
    "Generator comparison passed: 20 setting tables, 73 generated outputs, 4 malformed strgen pragmas",

@@ -1711,48 +1711,6 @@ pub unsafe extern "C" fn openttd_rust_fleet_renew_destroy(p: *mut Renew) {
     // SAFETY: This function's contract.
     unsafe { drop(Box::from_raw(p)) }
 }
-// The bodies' C++ callers.
-
-/// `GetGroupNumEngines`.
-#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_fleet_sum_engines(
-    w: &'static GroupServices,
-    company: u8,
-    id_g: u16,
-    id_e: u16,
-) -> u32 {
-    get_group_num_engines(
-        w,
-        CompanyID::from_base(company),
-        GroupID::from_base(id_g),
-        EngineID::from_base(id_e),
-    )
-}
-/// `EngineReplacement`; a null `replace_when_old` is not written.
-///
-/// # Safety
-/// `erl` is a live renewal list and a non-null `replace_when_old` is writable.
-#[expect(
-    unsafe_code,
-    reason = "exports an unmangled C ABI symbol and borrows the caller's flag"
-)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_fleet_replacement(
-    erl: EngineRenewList,
-    engine: u16,
-    group: u16,
-    replace_when_old: *mut bool,
-) -> u16 {
-    engine_replacement(
-        erl,
-        EngineID::from_base(engine),
-        GroupID::from_base(group),
-        // SAFETY: This function's contract; the caller's local is borrowed for the call.
-        unsafe { replace_when_old.as_mut() },
-    )
-    .base()
-}
 
 crate::abi::layouts! {
     fn abi_layout;

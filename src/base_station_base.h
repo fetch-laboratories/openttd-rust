@@ -87,11 +87,6 @@ struct BaseStation : StationPool::PoolItem<&_station_pool> {
 	 * @return the value stored in the corresponding variable
 	 */
 
-	/**
-	 * Update the coordinated of the sign (as shown in the viewport).
-	 */
-	void UpdateVirtCoord() { openttd_rust_station_update_virt_coord(this->record); }
-
 	/** The name of the station: its custom name, or its resolved name, which is cached. The view lasts until either changes. */
 	inline std::string_view GetCachedName() const
 	{

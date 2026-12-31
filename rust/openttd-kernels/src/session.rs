@@ -32,6 +32,10 @@ use crate::gfx_func::cursor::cursor;
 use crate::gfx_func::screen::mark_whole_screen_dirty;
 use crate::gfx_type::Colours;
 use crate::misc::steady_clock_nanoseconds;
+use crate::network::{
+    is_network_server, network_available, network_dedicated, network_server, networking,
+    set_is_network_server,
+};
 use crate::network_client::MapReader;
 use crate::network_command::CommandCallback;
 use crate::openttd::autosave::change_autosave_frequency;
@@ -148,8 +152,6 @@ crate::abi::service_table! {
         pub failed: extern "C" fn(*mut OpenTTDSessionFrame) -> bool,
         /// `FixTitleGameZoom()`.
         pub fix_title_zoom: extern "C" fn(),
-        /// `&_is_network_server`.
-        pub is_network_server: *mut bool,
         /// `_survey.Transmit(NetworkSurveyHandler::Reason::LEAVE)`.
         pub leave_survey: extern "C" fn(),
         /// The station links of `OnTick_Station`.
@@ -238,18 +240,6 @@ impl Services {
     pub(crate) fn engines(&self) -> &crate::engine_loading::Services {
         // SAFETY: As `company`.
         unsafe { &*self.engines }
-    }
-    /// `_is_network_server`; one field-sized load.
-    #[expect(unsafe_code, reason = "a load through the address C++ binds")]
-    fn is_network_server(&self) -> bool {
-        // SAFETY: The module's contract: the process-lifetime global, serialized.
-        unsafe { self.is_network_server.read() }
-    }
-    /// `_is_network_server = value`; one field-sized store.
-    #[expect(unsafe_code, reason = "a store through the address C++ binds")]
-    fn set_is_network_server(&self, value: bool) {
-        // SAFETY: The module's contract: the process-lifetime global, serialized.
-        unsafe { self.is_network_server.write(value) }
     }
 }
 
@@ -441,11 +431,7 @@ command_args!(CMD_PAUSE: CmdPause { mode, pause });
 
 impl PostedCommand for CmdPause {
     fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
-        out.succeed_if(cmd_pause(
-            (crate::command_post::services().session)(),
-            flags,
-            *self,
-        ));
+        out.succeed_if(cmd_pause(flags, *self));
     }
 }
 
@@ -465,11 +451,7 @@ static ASK_UNSAFE_UNPAUSE_CALLBACK: QueryCallback = QueryCallback(|_, confirmed|
 /// pause mode is zero the game is unpaused. A bitset is used instead of a boolean
 /// value/counter to have more control over the game when saving/loading, etc. Returns true
 /// where the original returns `CommandCost()` and false where it returns `CMD_ERROR`.
-pub(crate) fn cmd_pause(
-    s: &Services,
-    flags: crate::command_type::DoCommandFlags,
-    args: CmdPause,
-) -> bool {
+pub(crate) fn cmd_pause(flags: crate::command_type::DoCommandFlags, args: CmdPause) -> bool {
     let CmdPause { mode, pause } = args;
     match mode {
         PauseMode::SaveLoad
@@ -479,7 +461,7 @@ pub(crate) fn cmd_pause(
         | PauseMode::LinkGraph => {}
 
         PauseMode::Join | PauseMode::ActiveClients => {
-            if !(s.company().finance.networking)() {
+            if !networking() {
                 return false;
             }
         }
@@ -751,7 +733,7 @@ impl<'a> Session<'a> {
             },
         );
 
-        crate::network_lifecycle::on_game_start(s.network(), s);
+        crate::network_lifecycle::on_game_start(s.network());
 
         /* Execute the game-start script */
         self.exec_console(b"exec scripts/game_start.scr 0")
@@ -926,7 +908,7 @@ impl<'a> Session<'a> {
             return Ok(true);
         }
 
-        if (self.world().dedicated)() && ogm == GameMode::GM_MENU {
+        if network_dedicated() && ogm == GameMode::GM_MENU {
             /*
              * If we are a dedicated server *and* we just were in the menu, then we
              * are loading the first savegame. If that fails, not starting the
@@ -943,7 +925,7 @@ impl<'a> Session<'a> {
             return Ok(false);
         }
 
-        if (self.world().dedicated)() {
+        if network_dedicated() {
             /*
              * If we are a dedicated server, have already loaded/started a game,
              * and then loading the savegame fails in a manner that we need to
@@ -960,9 +942,9 @@ impl<'a> Session<'a> {
             return Ok(false);
         }
 
-        if (s.company().network_server)() {
+        if network_server() {
             /* We can't load the intro game as server, so disconnect first. */
-            crate::network_lifecycle::disconnect(s.network().lifecycle, s.network(), true);
+            crate::network_lifecycle::disconnect(s.network(), true);
         }
 
         if ogm == GameMode::GM_EDITOR {
@@ -988,20 +970,20 @@ impl<'a> Session<'a> {
         /* If we are saving something, the network stays in its current state */
         if new_mode != SwitchMode::SM_SAVE_GAME {
             /* If the network is active, make it not-active */
-            if (s.company().finance.networking)() {
-                if (s.company().network_server)()
+            if networking() {
+                if network_server()
                     && (new_mode == SwitchMode::SM_LOAD_GAME
                         || new_mode == SwitchMode::SM_NEWGAME
                         || new_mode == SwitchMode::SM_RESTARTGAME)
                 {
-                    crate::network_lifecycle::reboot(s.network().lifecycle, s.network(), s);
+                    crate::network_lifecycle::reboot(s.network());
                 } else {
-                    crate::network_lifecycle::disconnect(s.network().lifecycle, s.network(), true);
+                    crate::network_lifecycle::disconnect(s.network(), true);
                 }
             }
 
             /* If we are a server, we restart the server */
-            if s.is_network_server() {
+            if is_network_server() {
                 /* But not if we are going to the menu */
                 if new_mode != SwitchMode::SM_MENU {
                     /* check if we should reload the config */
@@ -1010,15 +992,10 @@ impl<'a> Session<'a> {
                         make_newgame_settings_live();
                         crate::newgrf_config::reset_grf_config(false);
                     }
-                    crate::network_lifecycle::server_start(
-                        s.network().lifecycle,
-                        s.network(),
-                        s,
-                        self.frame,
-                    )?;
+                    crate::network_lifecycle::server_start(s.network(), s, self.frame)?;
                 } else {
                     /* This client no longer wants to be a network-server */
-                    s.set_is_network_server(false);
+                    set_is_network_server(false);
                 }
             }
         }
@@ -1102,7 +1079,7 @@ impl<'a> Session<'a> {
                     if file_to_saveload_abstract() == AbstractFileType::FT_SCENARIO {
                         self.on_start_scenario();
                     }
-                    self.on_start_game((self.world().dedicated)())?;
+                    self.on_start_game(network_dedicated())?;
                     /* Decrease pause counter (was increased from opening load dialog) */
                     crate::session::CmdPause {
                         mode: PauseMode::SaveLoad,
@@ -1174,7 +1151,7 @@ impl<'a> Session<'a> {
             SwitchMode::SM_JOIN_GAME => {
                 // Join a multiplayer game
                 self.load_intro_game(true)?;
-                crate::network_lifecycle::join_game(s.network().lifecycle, s.network());
+                crate::network_lifecycle::join_game(s.network());
 
                 crate::social_integration::event_joining_multiplayer();
             }
@@ -1247,12 +1224,7 @@ impl<'a> Session<'a> {
     }
     /// `UpdateSocialIntegration(game_mode)`.
     fn update_social_integration(&self, game_mode: GameMode) {
-        let networking = self.s.company().finance.networking;
-        crate::social_integration::update_social_integration(
-            self.s.shared(),
-            networking,
-            game_mode,
-        );
+        crate::social_integration::update_social_integration(self.s.shared(), game_mode);
     }
 
     /// `RunVehicleCalendarDayProc`.
@@ -1290,7 +1262,7 @@ impl<'a> Session<'a> {
         framerate: &mut Option<PerformanceMeasurer<'f>>,
     ) -> Outcome {
         let s = self.s;
-        if !(s.company().finance.networking)() || (s.company().network_server)() {
+        if !networking() || network_server() {
             crate::linkgraph_schedule::state_game_loop_link_graph_pause_control();
         }
 
@@ -1425,7 +1397,7 @@ impl<'a> Session<'a> {
         let s = self.s;
         if game_mode() == GameMode::GM_BOOTSTRAP {
             /* Check for UDP stuff */
-            if crate::network_lifecycle::network_available() {
+            if network_available() {
                 crate::network_lifecycle::network_background_loop(s, self.frame)?;
             }
             return Ok(());
@@ -1469,20 +1441,20 @@ impl<'a> Session<'a> {
         crate::spritecache::increase_sprite_lru();
 
         /* Check for UDP stuff */
-        if crate::network_lifecycle::network_available() {
+        if network_available() {
             crate::network_lifecycle::network_background_loop(s, self.frame)?;
         }
 
         crate::debug::debug_send_remote_messages();
 
-        if (s.company().finance.networking)() && !crate::progress::has_modal_progress() {
+        if networking() && !crate::progress::has_modal_progress() {
             /* Multiplayer */
             crate::network_frame::game_loop(s, s.network(), self.frame)?;
         } else {
             if crate::network_lifecycle::reconnect_due() {
                 /* This means that we want to reconnect to the last host
                  * We do this here, because it means that the network is really closed */
-                crate::network_lifecycle::reconnect(s.network().lifecycle, s.network());
+                crate::network_lifecycle::reconnect(s.network());
             }
             /* Singleplayer */
             complete(state_game_loop(s, self.frame))?;
@@ -1555,7 +1527,7 @@ pub mod fixture {
     use crate::game_state::ServiceSlot;
     use crate::map::MapStorage;
     use crate::services::{CommandCost, CommandCostServices, CommandCostStorage, CommandServices};
-    use crate::test_tables::{const_false0, const_true1, noop1, noop2};
+    use crate::test_tables::{const_true1, noop1, noop2};
 
     static COMMANDS: ServiceSlot<CommandServices> = ServiceSlot::null();
 
@@ -1571,10 +1543,7 @@ pub mod fixture {
         };
         &SESSION
     }
-    const FINANCE: crate::company::FinanceServices = crate::company::FinanceServices {
-        networking: const_false0,
-        ..crate::test_tables::FINANCE
-    };
+    const FINANCE: crate::company::FinanceServices = crate::test_tables::FINANCE;
     const COMPANY: crate::company::Services = crate::company::Services {
         finance: &FINANCE,
         ..crate::test_tables::COMPANY

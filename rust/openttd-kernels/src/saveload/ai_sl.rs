@@ -212,11 +212,6 @@ fn debug_no_longer_available() {
     });
 }
 
-/// `_networking && !_network_server`.
-fn is_client() -> bool {
-    crate::ai::is_client(crate::command_post::company())
-}
-
 /// `Company::IsValidAiID(index)`.
 fn is_valid_ai_id(index: CompanyID) -> bool {
     crate::company_base::is_valid_ai_id(crate::command_post::company(), index)
@@ -363,7 +358,7 @@ impl RustChunkHandler for AiplChunkHandler {
             set_version(-1);
             sl_object(services, std::ptr::null_mut(), &slt)?;
 
-            if crate::session::game_mode() == GameMode::GM_MENU || is_client() {
+            if crate::session::game_mode() == GameMode::GM_MENU || crate::ai::is_client() {
                 Self::load_empty_row(services, index)?;
                 continue;
             }

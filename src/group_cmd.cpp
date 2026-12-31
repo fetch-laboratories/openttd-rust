@@ -13,7 +13,6 @@
 #include "vehiclelist.h"
 #include "vehicle_func.h"
 #include "autoreplace_base.h"
-#include "autoreplace_func.h"
 #include "string_func.h"
 #include "company_func.h"
 #include "order_backup.h"
@@ -26,19 +25,6 @@
 #include "safeguards.h"
 
 static RustRecordPoolBase _group_pool_base(PoolType::Normal, openttd_rust_group_pool());
-
-/**
- * Get the number of engines with EngineID id_e in the group with GroupID
- * id_g and its sub-groups.
- * @param company The company the group belongs to
- * @param id_g The GroupID of the group used
- * @param id_e The EngineID of the engine to count
- * @return The number of engines with EngineID id_e in the group
- */
-uint GetGroupNumEngines(CompanyID company, GroupID id_g, EngineID id_e)
-{
-	return openttd_rust_fleet_sum_engines(&FleetGroupServices(), company.base(), id_g.base(), id_e.base());
-}
 
 #include "rust/service_table_check.hpp"
 #include "abi-visit-OpenTTDFleetGroupServices.hpp"

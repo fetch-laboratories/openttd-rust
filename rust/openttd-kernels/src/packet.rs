@@ -16,7 +16,7 @@
 //!
 //! Shared packet ownership and direct typed packet operations.
 //!
-//! Calls are serialized. Native pointers identify live records; data spans expire before growth,
+//! Calls are serialized. Pointers identify live records; data spans expire before growth,
 //! destruction or a callback that may mutate the packet. No record or byte borrow spans a service.
 //! Assertion leaves follow native build policy and cannot mutate packet state.
 //! Panics and allocation failures abort; no C++ exception may cross a Rust frame.
@@ -46,24 +46,21 @@ pub const fn encoded_length_of_packet_type() -> usize {
     size_of::<PacketType>()
 }
 
-crate::abi::shared_records! {
-    fn abi_record;
-    /// Rust-owned allocation, accessed in place by the native Packet facade.
-    "OpenTTDPacketState" ["packet"] => pub struct State {
-        /// Initialized bytes, null only when capacity is zero.
-        pub data: *mut u8,
-        /// Packet byte count: bytes written so far when sending, allocated read size
-        /// before `PrepareToRead`, and the full packet size after `PrepareToRead`.
-        pub size: usize,
-        /// Rust allocation capacity.
-        pub capacity: usize,
-        /// Native-width packet limit.
-        pub limit: usize,
-        /// Persistently narrowed read/transfer cursor.
-        pub position: u16,
-        /// Associated socket; sending permits null.
-        pub socket: *mut NetworkSocketHandler,
-    }
+/// `Packet`: internal entity of a packet, which owns its bytes.
+pub struct State {
+    /// Initialized bytes, null only when capacity is zero.
+    pub data: *mut u8,
+    /// Packet byte count: bytes written so far when sending, allocated read size
+    /// before `PrepareToRead`, and the full packet size after `PrepareToRead`.
+    pub size: usize,
+    /// Rust allocation capacity.
+    pub capacity: usize,
+    /// Native-width packet limit.
+    pub limit: usize,
+    /// Persistently narrowed read/transfer cursor.
+    pub position: u16,
+    /// Associated socket; sending permits null.
+    pub socket: *mut NetworkSocketHandler,
 }
 
 impl State {
@@ -125,12 +122,6 @@ impl State {
     #[must_use]
     pub fn remaining(&self) -> usize {
         self.size.wrapping_sub(usize::from(self.position))
-    }
-
-    /// `TransferOutWithLimit`'s amount: the bytes left to transfer, up to `limit`.
-    #[must_use]
-    pub fn transfer_amount(&self, limit: usize) -> usize {
-        self.remaining().min(limit)
     }
 
     /// Commit a positive result to the live post-callback cursor.
@@ -667,268 +658,16 @@ pub unsafe fn prepare_to_read(state: *mut State) -> bool {
     }
 }
 
-/// Packet copy assignment leaves self-assignment untouched.
-/// # Safety
-/// Both records are live, and distinct records own disjoint initialized storage.
-pub unsafe fn assign(destination: *mut State, source: *const State) {
-    unsafe {
-        if !ptr::eq(destination, source) {
-            (&mut *destination).clone_from(&*source);
-        }
-    }
-}
-
-/// Native facade for the direct type lookup.
-/// # Safety
-/// Pointers follow this module's shared-record contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_packet_get_type(state: *const State) -> u8 {
-    unsafe { get_type(state) }
-}
-
-/// Native constructor using the same direct Rust entry as network callers.
-/// # Safety
-/// Socket and service pointers follow this module's shared-record contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_packet_init_outgoing(
-    state: *mut State,
-    socket: *mut NetworkSocketHandler,
-    packet_type: u8,
-    limit: usize,
-) {
-    unsafe {
-        state.write(new_outgoing(socket, packet_type, limit));
-    }
-}
-
-/// Native facade for `init_receive`.
-/// # Safety
-/// Record and service pointers follow this module's ownership and byte-span contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_packet_init_receive(
-    state: *mut State,
-    socket: *mut NetworkSocketHandler,
-    limit: usize,
-    initial: usize,
-) {
-    unsafe {
-        state.write(State::new_receive(limit, initial, socket));
-    }
-}
-
-/// Native facade for `clone`.
-/// # Safety
-/// Record and service pointers follow this module's ownership and byte-span contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_packet_clone(destination: *mut State, source: *const State) {
-    unsafe {
-        destination.write((&*source).clone());
-    }
-}
-
-/// Native facade for `assign`.
-/// # Safety
-/// Record and service pointers follow this module's ownership and byte-span contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_packet_assign(destination: *mut State, source: *const State) {
-    unsafe { assign(destination, source) }
-}
-
-/// Native facade for `destroy`.
-/// # Safety
-/// Record and service pointers follow this module's ownership and byte-span contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_packet_destroy(state: *mut State) {
-    unsafe {
-        ptr::drop_in_place(state);
-    }
-}
-
-/// Native facade for `can_read`.
-/// # Safety
-/// Record and service pointers follow this module's ownership and byte-span contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_packet_can_read_abi(
-    state: *mut State,
-    amount: usize,
-    close: bool,
-) -> u8 {
-    u8::from(unsafe { can_read(state, amount, close) })
-}
-
-/// Native facade for `transfer_amount`.
-/// # Safety
-/// Record and service pointers follow this module's ownership and byte-span contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_packet_transfer_amount(
-    state: *const State,
-    limit: usize,
-) -> usize {
-    unsafe { (&*state).transfer_amount(limit) }
-}
-
-/// Native facade for `transfer_commit`.
-/// # Safety
-/// Record and service pointers follow this module's ownership and byte-span contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_packet_transfer_commit(state: *mut State, amount: isize) {
-    unsafe {
-        (&mut *state).transfer_commit(amount);
-    }
-}
-
-/// Native facade for `prepare_to_send`.
-/// # Safety
-/// Record and service pointers follow this module's ownership and byte-span contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_packet_prepare_to_send(state: *mut State) {
-    unsafe {
-        prepare_to_send(state);
-    }
-}
-
-/// Native facade for `prepare_to_read`.
-/// # Safety
-/// Record and service pointers follow this module's ownership and byte-span contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_packet_prepare_to_read_abi(state: *mut State) -> u8 {
-    u8::from(unsafe { prepare_to_read(state) })
-}
-
-/// Native facade for `send_string`.
-/// # Safety
-/// Record and service pointers follow this module's ownership and byte-span contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_packet_send_string(
-    state: *mut State,
-    input: *const u8,
-    length: usize,
-) {
-    unsafe {
-        (&mut *state).send_string(crate::utf8::borrow(input, length));
-    }
-}
-
-/// Native facade for `send_bytes`.
-/// # Safety
-/// Record and service pointers follow this module's ownership and byte-span contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_packet_send_bytes(
-    state: *mut State,
-    input: *const u8,
-    length: usize,
-) -> usize {
-    unsafe {
-        length
-            - (&mut *state)
-                .send_bytes(crate::utf8::borrow(input, length))
-                .len()
-    }
-}
-
-/// Native facade for `recv_string`.
-/// # Safety
-/// Record and service pointers follow this module's ownership and byte-span contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_packet_recv_string(
-    state: *mut State,
-    length: usize,
-    settings: u8,
-    output: *mut std::ffi::c_void,
-    append: unsafe extern "C" fn(*mut std::ffi::c_void, *const u8, usize),
-) {
-    unsafe {
-        recv_string_into(
-            state,
-            length,
-            StringValidationSettings::from_base(settings),
-            |bytes| {
-                append(output, bytes.as_ptr(), bytes.len());
-            },
-        );
-    }
-}
-
-/// Native facade for `send_bool`.
-/// # Safety
-/// Record and service pointers follow this module's ownership and byte-span contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_packet_send_bool(state: *mut State, value: bool) {
-    unsafe {
-        (&mut *state).send_bool(value);
-    }
-}
-
-/// Native facade for `send_uint8`.
-/// # Safety
-/// Record and service pointers follow this module's ownership and byte-span contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_packet_send_uint8(state: *mut State, value: u8) {
-    unsafe {
-        (&mut *state).send_uint8(value);
-    }
-}
-
-/// Native facade for `send_uint16`.
-/// # Safety
-/// Record and service pointers follow this module's ownership and byte-span contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_packet_send_uint16(state: *mut State, value: u16) {
-    unsafe {
-        (&mut *state).send_uint16(value);
-    }
-}
-
-/// Native facade for `send_uint32`.
-/// # Safety
-/// Record and service pointers follow this module's ownership and byte-span contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_packet_send_uint32(state: *mut State, value: u32) {
-    unsafe {
-        (&mut *state).send_uint32(value);
-    }
-}
-
-/// Native facade for `recv_uint8`.
-/// # Safety
-/// Record and service pointers follow this module's ownership and byte-span contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_packet_recv_uint8(state: *mut State) -> u8 {
-    unsafe { recv_uint8(state) }
-}
-
-/// Native facade for `recv_uint16`.
-/// # Safety
-/// Record and service pointers follow this module's ownership and byte-span contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_packet_recv_uint16(state: *mut State) -> u16 {
-    unsafe { recv_uint16(state) }
-}
-
-/// Native facade for `recv_uint32`.
-/// # Safety
-/// Record and service pointers follow this module's ownership and byte-span contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_packet_recv_uint32(state: *mut State) -> u32 {
-    unsafe { recv_uint32(state) }
-}
-
 /// Observations of the retired `packet-comparison.cpp` probe (#736 P), frozen from the unchanged
-/// original only (`packet/comparison-oracle.txt`) and replayed on the production packet exports.
-///
-/// The `transfer` section mirrors packet.h's transfer templates around those exports, with `Err`
-/// standing for a C++ exception. The real C++ frames, exceptions, move operations and the base
-/// `MarkClosed` dispatch stay in `tools/migration/core-boundary-comparison.cpp`
-/// (`CORE_BOUNDARY_PACKET`).
+/// original only (`packet/comparison-oracle.txt`) and replayed on the production packet functions. In
+/// the `transfer` section `Err` stands for a C++ exception.
 #[cfg(test)]
 mod comparison_tests {
     use super::*;
     use crate::oracle;
     use crate::string_type::StringValidationSetting;
     use std::cell::UnsafeCell;
-    use std::ffi::c_void;
     use std::fmt::Write as _;
-    use std::mem::MaybeUninit;
 
     const ORACLE: &str = include_str!("packet/comparison-oracle.txt");
 
@@ -968,24 +707,11 @@ mod comparison_tests {
     }
 
     fn outgoing(socket: &Socket, packet_type: PacketType, limit: usize) -> State {
-        let mut state = MaybeUninit::uninit();
-        unsafe {
-            openttd_rust_packet_init_outgoing(
-                state.as_mut_ptr(),
-                socket.handle(),
-                packet_type,
-                limit,
-            );
-            state.assume_init()
-        }
+        unsafe { new_outgoing(socket.handle(), packet_type, limit) }
     }
 
     fn receive(socket: *mut NetworkSocketHandler, limit: usize, initial: usize) -> State {
-        let mut state = MaybeUninit::uninit();
-        unsafe {
-            openttd_rust_packet_init_receive(state.as_mut_ptr(), socket, limit, initial);
-            state.assume_init()
-        }
+        State::new_receive(limit, initial, socket)
     }
 
     /// The probe's `State`: size, remaining, has-size, quit, then the bytes one `TransferOut` of a
@@ -999,9 +725,7 @@ mod comparison_tests {
                 u8::from((*packet).has_packet_size_data()),
                 u8::from(socket.quit())
             );
-            let mut copy = MaybeUninit::uninit();
-            openttd_rust_packet_clone(copy.as_mut_ptr(), packet);
-            let mut copy = copy.assume_init();
+            let mut copy = (&*packet).clone();
             let _ = transfer_out_with_limit(
                 &raw mut copy,
                 |data, length| {
@@ -1025,7 +749,7 @@ mod comparison_tests {
                 ptr::copy_nonoverlapping(wire.as_ptr(), data, wire.len());
                 Ok::<_, Thrown>(wire.len().cast_signed())
             });
-            openttd_rust_packet_prepare_to_read_abi(p);
+            prepare_to_read(p);
         }
         packet
     }
@@ -1040,20 +764,13 @@ mod comparison_tests {
         }
     }
 
-    unsafe extern "C" fn append(output: *mut c_void, bytes: *const u8, length: usize) {
-        unsafe { (*output.cast::<Vec<u8>>()).extend_from_slice(span(bytes, length)) }
-    }
-
     unsafe fn recv_string(packet: *mut State, length: usize, settings: u8) -> Vec<u8> {
         let mut result = Vec::<u8>::new();
         unsafe {
-            openttd_rust_packet_recv_string(
-                packet,
-                length,
-                settings,
-                (&raw mut result).cast(),
-                append,
-            );
+            let settings = StringValidationSettings::from_base(settings);
+            recv_string_into(packet, length, settings, |bytes| {
+                result.extend_from_slice(bytes);
+            });
         }
         result
     }
@@ -1072,33 +789,31 @@ mod comparison_tests {
             let socket = Socket::new();
             let mut packet = outgoing(&socket, 7, 100);
             let mut assigned = outgoing(&socket, 0, 100);
-            let mut copy = MaybeUninit::uninit();
             let (p, a) = (&raw mut packet, &raw mut assigned);
             let output = unsafe {
-                openttd_rust_packet_send_bool(p, false);
-                openttd_rust_packet_send_bool(p, true);
-                openttd_rust_packet_send_uint8(p, 128);
-                openttd_rust_packet_send_uint8(p, value as u8);
-                openttd_rust_packet_send_uint16(p, value as u16);
-                openttd_rust_packet_send_uint32(p, value as u32);
+                (&mut *p).send_bool(false);
+                (&mut *p).send_bool(true);
+                (&mut *p).send_uint8(128);
+                (&mut *p).send_uint8(value as u8);
+                (&mut *p).send_uint16(value as u16);
+                (&mut *p).send_uint32(value as u32);
                 (&mut *p).send_uint64(value);
-                openttd_rust_packet_prepare_to_send(p);
+                prepare_to_send(p);
                 let wire = observe(p, &socket);
-                openttd_rust_packet_clone(copy.as_mut_ptr(), p);
-                let mut copy = copy.assume_init();
+                let mut copy = (&*p).clone();
                 let c = &raw mut copy;
-                openttd_rust_packet_assign(a, p);
-                openttd_rust_packet_prepare_to_read_abi(c);
-                openttd_rust_packet_prepare_to_read_abi(a);
+                (&mut *a).clone_from(&*p);
+                prepare_to_read(c);
+                prepare_to_read(a);
                 let values = format!(
                     "{} {} {} {} {} {} {} {}",
-                    openttd_rust_packet_recv_uint8(c),
+                    recv_uint8(c),
                     u8::from(recv_bool(c)),
                     u8::from(recv_bool(c)),
                     u8::from(recv_bool(c)),
-                    openttd_rust_packet_recv_uint8(c),
-                    openttd_rust_packet_recv_uint16(c),
-                    openttd_rust_packet_recv_uint32(c),
+                    recv_uint8(c),
+                    recv_uint16(c),
+                    recv_uint32(c),
                     recv_uint64(c)
                 );
                 [
@@ -1124,9 +839,9 @@ mod comparison_tests {
             let p = &raw mut packet;
             let output = unsafe {
                 (&mut *p).send_buffer(&bytes);
-                openttd_rust_packet_prepare_to_send(p);
-                openttd_rust_packet_prepare_to_read_abi(p);
-                openttd_rust_packet_recv_uint8(p);
+                prepare_to_send(p);
+                prepare_to_read(p);
+                recv_uint8(p);
                 let result = recv_buffer(p);
                 format!("{}/ | {}", hex(&result), observe(p, &socket))
             };
@@ -1143,7 +858,7 @@ mod comparison_tests {
             let mut packet = read(&socket, &bytes[..size]);
             let p = &raw mut packet;
             let output = unsafe {
-                openttd_rust_packet_recv_uint8(p);
+                recv_uint8(p);
                 let result = recv_buffer(p);
                 format!("{}/ | {}", hex(&result), observe(p, &socket))
             };
@@ -1160,7 +875,7 @@ mod comparison_tests {
             let mut packet = outgoing(&socket, 0, limit);
             let p = &raw mut packet;
             let output = unsafe {
-                let written = openttd_rust_packet_send_bytes(p, bytes.as_ptr(), bytes.len());
+                let written = bytes.len() - (&mut *p).send_bytes(&bytes).len();
                 let state = observe(p, &socket);
                 format!("{} {written} | {state}", bytes.len() - written)
             };
@@ -1185,13 +900,13 @@ mod comparison_tests {
                     let mut packet = outgoing(&socket, 1, 100);
                     let p = &raw mut packet;
                     let output = unsafe {
-                        openttd_rust_packet_send_string(p, input.as_ptr(), input.len());
-                        openttd_rust_packet_send_uint8(p, 0xED);
-                        openttd_rust_packet_prepare_to_send(p);
-                        openttd_rust_packet_prepare_to_read_abi(p);
-                        openttd_rust_packet_recv_uint8(p);
+                        (&mut *p).send_string(input);
+                        (&mut *p).send_uint8(0xED);
+                        prepare_to_send(p);
+                        prepare_to_read(p);
+                        recv_uint8(p);
                         let text = recv_string(p, length, setting(element));
-                        let next = openttd_rust_packet_recv_uint8(p);
+                        let next = recv_uint8(p);
                         format!(
                             "{}/{next} {} {}",
                             hex(&text),
@@ -1275,9 +990,9 @@ mod comparison_tests {
                     Ok::<_, Thrown>(65535)
                 });
                 let value = match width {
-                    1 => u64::from(openttd_rust_packet_recv_uint8(p)),
-                    2 => u64::from(openttd_rust_packet_recv_uint16(p)),
-                    4 => u64::from(openttd_rust_packet_recv_uint32(p)),
+                    1 => u64::from(recv_uint8(p)),
+                    2 => u64::from(recv_uint16(p)),
+                    4 => u64::from(recv_uint32(p)),
                     _ => recv_uint64(p),
                 };
                 format!("{value} {}", (*p).remaining())
@@ -1292,13 +1007,13 @@ mod comparison_tests {
         let mut packet = receive(socket.handle(), 10, 3);
         let p = &raw mut packet;
         let output = unsafe {
-            openttd_rust_packet_prepare_to_read_abi(p);
-            let wrapped = openttd_rust_packet_can_read_abi(p, usize::MAX, false);
-            let first = openttd_rust_packet_can_read_abi(p, 2, false);
+            prepare_to_read(p);
+            let wrapped = u8::from(can_read(p, usize::MAX, false));
+            let first = u8::from(can_read(p, 2, false));
             let first_closed = u8::from(socket.quit());
-            let second = openttd_rust_packet_can_read_abi(p, 2, true);
+            let second = u8::from(can_read(p, 2, true));
             let second_closed = u8::from(socket.quit());
-            let third = openttd_rust_packet_can_read_abi(p, 0, false);
+            let third = u8::from(can_read(p, 0, false));
             let state = observe(p, &socket);
             format!("{wrapped} {first} {first_closed} {second} {second_closed} {third} | {state}")
         };
@@ -1329,8 +1044,8 @@ mod comparison_tests {
         let p = &raw mut packet;
         let prefix = unsafe {
             (&mut *p).send_buffer(&bytes);
-            openttd_rust_packet_prepare_to_read_abi(p);
-            openttd_rust_packet_recv_uint8(p);
+            prepare_to_read(p);
+            recv_uint8(p);
             let result = recv_buffer(p);
             format!("{} {} {}", (*p).size, result.len(), (*p).remaining())
         };
@@ -1354,15 +1069,15 @@ mod comparison_tests {
         let mut packet = outgoing(&socket, 7, 1);
         let p = &raw mut packet;
         let writes = unsafe {
-            openttd_rust_packet_send_bool(p, true);
-            openttd_rust_packet_send_uint8(p, 0xAB);
-            openttd_rust_packet_send_uint16(p, 0x1234);
-            openttd_rust_packet_send_uint32(p, 0x5678_9ABC);
+            (&mut *p).send_bool(true);
+            (&mut *p).send_uint8(0xAB);
+            (&mut *p).send_uint16(0x1234);
+            (&mut *p).send_uint32(0x5678_9ABC);
             (&mut *p).send_uint64(0xFEDC_BA98_7654_3210);
-            openttd_rust_packet_send_string(p, b"release".as_ptr(), 7);
+            (&mut *p).send_string(b"release");
             (&mut *p).send_buffer(&[1, 2, 3]);
-            openttd_rust_packet_prepare_to_send(p);
-            openttd_rust_packet_prepare_to_send(p);
+            prepare_to_send(p);
+            prepare_to_send(p);
             observe(p, &socket)
         };
         cases.push((String::from("writes"), writes));
@@ -1403,8 +1118,8 @@ mod comparison_tests {
                         return Err(Thrown);
                     }
                     if mode == 4 || mode == 5 {
-                        openttd_rust_packet_prepare_to_read_abi(p);
-                        openttd_rust_packet_recv_uint8(p);
+                        prepare_to_read(p);
+                        recv_uint8(p);
                     }
                     if mode == 5 {
                         let mut other = receive(socket.handle(), 20, 4);

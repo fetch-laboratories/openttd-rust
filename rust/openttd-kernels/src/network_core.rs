@@ -8,25 +8,21 @@
 //! `network/core/core.cpp`: functions used to initialize/shut down the core network, and the base
 //! of every network socket (`network/core/core.h`).
 //!
-//! Safety contract: a pointer to a [`NetworkSocketHandler`] names a live socket, whose native
-//! object starts with the record or holds it as its base. The game-state mutex serializes its
+//! Safety contract: a pointer to a [`NetworkSocketHandler`] names a live socket. The game-state mutex serializes its
 //! use: the thread that saves a map for a client makes packets without a socket. The record owns
 //! both streams. Each `SAFETY` line below cites this contract.
 
 use crate::auth;
 use crate::raw_field::record_accessors;
 
-crate::abi::shared_records! {
-    fn abi_record;
-    /// `NetworkSocketHandler`: socket handler for all network sockets in `OpenTTD`.
-    "OpenTTDNetworkSocketHandler" ["packet"] => pub struct NetworkSocketHandler {
-        /// Whether the current client has quit/send a bad packet.
-        pub has_quit: bool,
-        /// `receive_encryption_handler`: the stream for decrypting received packets, or null.
-        pub receive_stream: *mut auth::Stream => "OpenTTDAuthStream *",
-        /// `send_encryption_handler`: the stream for encrypting sent packets, or null.
-        pub send_stream: *mut auth::Stream => "OpenTTDAuthStream *",
-    }
+/// `NetworkSocketHandler`: socket handler for all network sockets in `OpenTTD`.
+pub struct NetworkSocketHandler {
+    /// Whether the current client has quit/send a bad packet.
+    pub has_quit: bool,
+    /// `receive_encryption_handler`: the stream for decrypting received packets, or null.
+    pub receive_stream: *mut auth::Stream,
+    /// `send_encryption_handler`: the stream for encrypting sent packets, or null.
+    pub send_stream: *mut auth::Stream,
 }
 
 impl NetworkSocketHandler {
@@ -94,17 +90,6 @@ pub(crate) fn enable_encryption(
             unsafe { auth::destroy_stream(stream) };
         }
     }
-}
-
-/// `enable_encryption` for C++; two null streams free those of a socket that ends.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "an export C++ calls by name")]
-pub extern "C" fn openttd_rust_network_socket_enable_encryption(
-    socket: *mut NetworkSocketHandler,
-    receive: *mut auth::Stream,
-    send: *mut auth::Stream,
-) {
-    enable_encryption(socket, receive, send);
 }
 
 /// `NetworkCoreInitialize`: initializes the network core (as that is needed for some platforms);

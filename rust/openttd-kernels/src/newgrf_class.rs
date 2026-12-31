@@ -698,14 +698,6 @@ pub extern "C" fn openttd_rust_airport_class_count() -> u32 {
 pub extern "C" fn openttd_rust_airport_class_ui_count() -> u32 {
     NewGRFClass::<crate::newgrf_airport::AirportSpec>::get_ui_class_count()
 }
-/// `NewGRFClass::Specs` of the C++ class whose `Index()` is `class`.
-#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_airport_class_specs(
-    class: u16,
-) -> *const *mut crate::newgrf_airport::AirportSpec {
-    NewGRFClass::at(usize::from(class)).specs().0
-}
 /// `NewGRFClass::GetSpecCount` of the C++ class whose `Index()` is `class`.
 #[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
 #[unsafe(no_mangle)]

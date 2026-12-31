@@ -13,6 +13,7 @@
 //! over one. The list of groups names what the last paint showed: a click or a drop on a group that
 //! was deleted since does nothing.
 
+use crate::autoreplace_gui::show_replace_group_vehicle_window;
 use crate::dropdown::show_drop_down_list;
 use crate::misc_gui::{show_query, show_query_string};
 use crate::vehicle_gui::list_window::show_vehicle_list_window_of_shared_orders;
@@ -51,9 +52,9 @@ use openttd_kernels::gui_api::{
     group_list, group_statistics_get, groups, is_all_group_id, is_default_group_id,
     is_valid_company, local_company, maxdim, new_window, reset_object_to_place,
     set_object_to_place_wnd, show_build_vehicle_window, show_company_livery_window,
-    show_orders_window, show_replace_group_vehicle_window, show_vehicle_view_window,
-    special_mouse_mode, std_sort, str_natural_compare, using_wallclock_units, vehicle_clicked,
-    vehicles_clicked, widget_dimensions,
+    show_orders_window, show_vehicle_view_window, special_mouse_mode, std_sort,
+    str_natural_compare, using_wallclock_units, vehicle_clicked, vehicles_clicked,
+    widget_dimensions,
 };
 use openttd_kernels::language::current_text_dir;
 use openttd_kernels::services_assert::{native_assert, not_reached, shared};

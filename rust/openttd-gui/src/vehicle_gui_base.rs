@@ -36,8 +36,8 @@ use openttd_kernels::gui_api::{
     VehicleRef, VehicleType, WidgetID, WidgetSize, WindowCell, WindowRef, cargo_spec_get,
     clamp_to_i32, debug, draw_sprite, draw_string, first_shared, generate_vehicle_sort_list,
     get_height, get_largest_cargo_icon_size, get_param_max_digits, get_sprite_size, get_string,
-    get_string_bounding_box, get_string_list_width, gui_zoom, iterate_sorted_cargo_specs,
-    make_drop_down_list_divider_item, make_drop_down_list_icon_item,
+    get_string_bounding_box, get_string_id_bounding_box, get_string_list_width, gui_zoom,
+    iterate_sorted_cargo_specs, make_drop_down_list_divider_item, make_drop_down_list_icon_item,
     make_drop_down_list_string_item, maxdim, order_list, scale_gui_trad, settings_client,
     sort_button_width, str_natural_compare, using_wallclock_units, widget_dimensions,
 };
@@ -916,7 +916,7 @@ impl BaseVehicleListWindow {
     /// `GetActionDropdownSize`: compute the size for the Action dropdown. `show` is what the menu
     /// includes.
     fn get_action_dropdown_size(&self, show: ShownActions) -> Dimension {
-        let size = |text| get_string_bounding_box(&get_string(text, []), FontSize::FS_NORMAL);
+        let size = |text| get_string_id_bounding_box(text, FontSize::FS_NORMAL);
         let mut d = Dimension::default();
 
         if show.autoreplace {

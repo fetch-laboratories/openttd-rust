@@ -473,11 +473,18 @@ pub fn get_string_bounding_box(str: &[u8], start_fontsize: FontSize) -> Dimensio
     Dimension { width, height }
 }
 
+/// `GetStringBoundingBox(StringID, FontSize)`: [`get_string_bounding_box`] of a string without
+/// parameters.
+#[must_use]
+pub fn get_string_id_bounding_box(str: StringID, start_fontsize: FontSize) -> Dimension {
+    get_string_bounding_box(&get_string(str, []), start_fontsize)
+}
+
 /// `GetStringListWidth`: get maximum width of a list of strings.
 #[must_use]
 pub fn get_string_list_width(list: &[StringID], fontsize: FontSize) -> u32 {
     list.iter().fold(0, |width, &str| {
-        width.max(get_string_bounding_box(&get_string(str, []), fontsize).width)
+        width.max(get_string_id_bounding_box(str, fontsize).width)
     })
 }
 
@@ -486,7 +493,7 @@ pub fn get_string_list_width(list: &[StringID], fontsize: FontSize) -> u32 {
 #[must_use]
 pub fn get_string_list_bounding_box(list: &[StringID], fontsize: FontSize) -> Dimension {
     list.iter().fold(Dimension::default(), |d, &str| {
-        maxdim(d, get_string_bounding_box(&get_string(str, []), fontsize))
+        maxdim(d, get_string_id_bounding_box(str, fontsize))
     })
 }
 

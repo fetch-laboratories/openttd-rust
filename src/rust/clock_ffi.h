@@ -20,7 +20,6 @@ struct OpenTTDClockServices;
 struct OpenTTDCompanyServices;
 const OpenTTDClockServices &GetRustClockServices() noexcept;
 extern "C" {
-void openttd_rust_clock_economy_month(const OpenTTDCompanyServices &) noexcept;
 OpenTTDCalendarYMD openttd_rust_calendar_date_to_ymd(int32_t) noexcept;
 int32_t openttd_rust_calendar_ymd_to_date(int32_t, uint8_t, uint8_t) noexcept;
 OpenTTDCalendarYMD openttd_rust_economy_date_to_ymd(int32_t) noexcept;

@@ -5,104 +5,36 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-/** @file network_coordinator.h Part of the network protocol handling Game Coordinator requests. */
+/** @file network_coordinator.h The Game Coordinator's client, which is Rust's (network_coordinator.rs), for the windows (#1519). */
 
 #ifndef NETWORK_COORDINATOR_H
 #define NETWORK_COORDINATOR_H
 
-#include "core/tcp_coordinator.h"
-#include "network_stun.h"
-#include "network_turn.h"
+#include "../rust/owned_bytes.h"
+#include "../rust/string_services.h"
 
-/**
- * Game Coordinator communication.
- * For more detail about what the Game Coordinator does, please see
- * docs/game_coordinator.md.
- *
- * For servers:
- *  - Server sends SERVER_REGISTER.
- *  - Game Coordinator probes server to check if it can directly connect.
- *  - Game Coordinator sends GC_REGISTER_ACK with type of connection.
- *  - Server sends every 30 seconds SERVER_UPDATE.
- *
- * For clients (listing):
- *  - Client sends CLIENT_LISTING.
- *  - Game Coordinator returns the full list of public servers via GC_LISTING (multiple packets).
- *
- * For clients (connecting):
- *  - Client sends CLIENT_CONNECT.
- *  - Game Coordinator checks what type of connections the servers supports:
- *    1) Direct connect?
- *        - Send the client a GC_CONNECT with the peer address.
- *        - a) Client connects, client sends CLIENT_CONNECTED to Game Coordinator.
- *        - b) Client connect fails, client sends CLIENT_CONNECT_FAILED to Game Coordinator.
- *    2) STUN?
- *        - Game Coordinator sends GC_STUN_REQUEST to server/client (asking for both IPv4 and IPv6 STUN requests).
- *        - Game Coordinator collects what combination works and sends GC_STUN_CONNECT to server/client.
- *        - a) Server/client connect, client sends CLIENT_CONNECTED to Game Coordinator.
- *        - b) Server/client connect fails, both send SERCLI_CONNECT_FAILED to Game Coordinator.
- *        - Game Coordinator tries other combination if available.
- *    3) TURN?
- *        - Game Coordinator sends GC_TURN_CONNECT to server/client.
- *        - a) Server/client connect, client sends CLIENT_CONNECTED to Game Coordinator.
- *        - b) Server/client connect fails, both send SERCLI_CONNECT_FAILED to Game Coordinator.
- *  - If all fails, Game Coordinator sends GC_CONNECT_FAILED to indicate no connection is possible.
- */
-
-/** Class for handling the client side of the Game Coordinator connection. */
-class ClientNetworkCoordinatorSocketHandler : public NetworkCoordinatorSocketHandler {
-private:
-	std::chrono::steady_clock::time_point next_update; ///< When to send the next update (if server and public).
-	std::map<std::string, std::pair<std::string, TCPServerConnecter *>, std::less<>> connecter; ///< Based on tokens, the current (invite-code, connecter) that are pending.
-	std::map<std::string, TCPServerConnecter *, std::less<>> connecter_pre; ///< Based on invite codes, the current connecters that are pending.
-	std::map<std::string, std::map<int, std::unique_ptr<ClientNetworkStunSocketHandler>>, std::less<>> stun_handlers; ///< All pending STUN handlers, stored by token:family.
-	std::map<std::string, std::unique_ptr<ClientNetworkTurnSocketHandler>, std::less<>> turn_handlers; ///< Pending TURN handler (if any), stored by token.
-	TCPConnecterHandle game_connecter{}; ///< Pending connecter to the game server.
-
-	uint32_t newgrf_lookup_table_cursor = 0; ///< Last received cursor for the updates of Rust's NewGRF lookup table (network_game_info.rs).
-
-protected:
-	bool Receive_GC_ERROR(Packet &p) override;
-	bool Receive_GC_REGISTER_ACK(Packet &p) override;
-	bool Receive_GC_LISTING(Packet &p) override;
-	bool Receive_GC_CONNECTING(Packet &p) override;
-	bool Receive_GC_CONNECT_FAILED(Packet &p) override;
-	bool Receive_GC_DIRECT_CONNECT(Packet &p) override;
-	bool Receive_GC_STUN_REQUEST(Packet &p) override;
-	bool Receive_GC_STUN_CONNECT(Packet &p) override;
-	bool Receive_GC_NEWGRF_LOOKUP(Packet &p) override;
-	bool Receive_GC_TURN_CONNECT(Packet &p) override;
-
-public:
-	/** The idle timeout; when to close the connection because it's idle. */
-	static constexpr std::chrono::seconds IDLE_TIMEOUT = std::chrono::seconds(60);
-
-	std::chrono::steady_clock::time_point last_activity;  ///< The last time there was network activity.
-	bool connecting; ///< Are we connecting to the Game Coordinator?
-
-	ClientNetworkCoordinatorSocketHandler() : connecting(false) {}
-
-	NetworkRecvStatus CloseConnection(bool error = true) override;
-	void SendReceive();
-
-	void ConnectFailure(std::string_view token, uint8_t tracking_number);
-	void ConnectSuccess(std::string_view token, SOCKET sock, NetworkAddress &address);
-	void StunResult(std::string_view token, uint8_t family, bool result);
-
-	void Connect();
-	void CloseToken(std::string_view token);
-	void CloseAllConnections();
-	void CloseStunHandler(std::string_view token, uint8_t family = AF_UNSPEC);
-	void CloseTurnHandler(std::string_view token);
-
-	void Register();
-	void SendServerUpdate();
-	void GetListing();
-
-	void ConnectToServer(std::string_view invite_code, TCPServerConnecter *connecter);
-	void StartTurnConnection(std::string_view token);
+/** The type of connection the Game Coordinator can detect we have. */
+enum ConnectionType : uint8_t {
+	CONNECTION_TYPE_UNKNOWN,  ///< The Game Coordinator hasn't informed us yet what type of connection we have.
+	CONNECTION_TYPE_ISOLATED, ///< The Game Coordinator failed to find a way to connect to your server. Nobody will be able to join.
+	CONNECTION_TYPE_DIRECT,   ///< The Game Coordinator can directly connect to your server.
+	CONNECTION_TYPE_STUN,     ///< The Game Coordinator can connect to your server via a STUN request.
+	CONNECTION_TYPE_TURN,     ///< The Game Coordinator needs you to connect to a relay.
 };
 
-extern ClientNetworkCoordinatorSocketHandler _network_coordinator_client;
+extern "C" {
+extern ConnectionType _network_server_connection_type;       ///< What type of connection the Game Coordinator detected we are on; read in place.
+extern RustVector<uint8_t> _network_server_invite_code; ///< Our invite code as indicated by the Game Coordinator; read in place.
+void openttd_rust_network_coordinator_connect_failure(OpenTTDByteSpan token, uint8_t tracking_number) noexcept;
+void openttd_rust_network_coordinator_get_listing() noexcept;
+void openttd_rust_network_coordinator_start_turn_connection(OpenTTDByteSpan token) noexcept;
+}
+
+/** The connection to the Game Coordinator. */
+inline constexpr struct ClientNetworkCoordinatorSocketHandler {
+	void ConnectFailure(std::string_view token, uint8_t tracking_number) const { openttd_rust_network_coordinator_connect_failure(RustByteSpan(token), tracking_number); }
+	void GetListing() const { openttd_rust_network_coordinator_get_listing(); }
+	void StartTurnConnection(std::string_view token) const { openttd_rust_network_coordinator_start_turn_connection(RustByteSpan(token)); }
+} _network_coordinator_client;
 
 #endif /* NETWORK_COORDINATOR_H */

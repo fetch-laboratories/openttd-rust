@@ -141,7 +141,7 @@ fn installed(map: &TestMap) -> (Tables, Installed) {
 
 /// A large airport's spec whose default group is `group`.
 #[expect(unsafe_code, reason = "edits the installed specs")]
-fn spec_with(group: *const crate::newgrf_spritegroup::SpriteGroup) -> *const AirportSpec {
+fn spec_with(group: *const crate::newgrf_spritegroup::SpriteGroup) -> AirportSpecRef {
     let spec = AirportSpec::get_without_override(AirportTypes::AT_LARGE.to_underlying());
     // SAFETY: The installed specs, in a process with one test.
     unsafe {
@@ -152,7 +152,7 @@ fn spec_with(group: *const crate::newgrf_spritegroup::SpriteGroup) -> *const Air
             .grf_prop
             .set_sprite_group(crate::newgrf_commons::StandardSpriteGroup::Default, group);
     }
-    spec
+    AirportSpecRef::from_ptr(spec).unwrap()
 }
 
 /// `GetAirportTextCallback`: a failed callback and 0x400 have no text, 0x40F takes the string in
@@ -184,7 +184,7 @@ fn an_airport_s_text_and_preview_come_from_its_group() {
     );
     let lookup = |group| {
         let id = CallbackID::CBID_AIRPORT_LAYOUT_NAME;
-        get_airport_text_callback(spec_with(group), 0, id)
+        spec_with(group).get_airport_text_callback(0, id)
     };
     for (group, text) in [
         (ptr::null(), STR_UNDEFINED),
@@ -207,9 +207,9 @@ fn an_airport_s_text_and_preview_come_from_its_group() {
         },
     );
 
-    assert_eq!(get_custom_airport_sprite(spec_with(result(700, 1)), 0), 700);
-    assert_eq!(get_custom_airport_sprite(spec_with(result(700, 0)), 0), 50);
-    assert_eq!(get_custom_airport_sprite(spec_with(ptr::null()), 0), 50);
+    assert_eq!(spec_with(result(700, 1)).get_custom_airport_sprite(0), 700);
+    assert_eq!(spec_with(result(700, 0)).get_custom_airport_sprite(0), 50);
+    assert_eq!(spec_with(ptr::null()).get_custom_airport_sprite(0), 50);
 }
 
 /// `AirportResolverObject::GetTown` of an object built in Rust: the parent scope is the station's
@@ -228,7 +228,8 @@ fn a_rust_airport_object_reaches_its_town() {
     let spec = spec_with(calculated(parent, vec![read(0x41, 0)], callback(77)));
     for (st, answer) in [(st, 9), (ptr::null_mut(), 77)] {
         let id = CallbackID::CBID_AIRPORT_LAYOUT_NAME;
-        let mut object = AirportResolverObject::new(TileIndex::INVALID_TILE, st, spec, 0, id, 0, 0);
+        let mut object =
+            AirportResolverObject::new(TileIndex::INVALID_TILE, st, spec.as_ptr(), 0, id, 0, 0);
         assert_eq!(
             object.resolve_callback(RegisterSpan::from(&mut [0; 1][..])),
             answer

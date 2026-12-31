@@ -56,8 +56,6 @@ thread_local! {
     static POOL_OWNER: RefCell<Option<TestPool<VehicleID, VehicleRecord, c_void>>> =
         const { RefCell::new(None) };
     static LIST: Cell<*mut OrderList> = const { Cell::new(null_mut()) };
-    /// `_networking` and `_network_server`.
-    static NETWORK: Cell<(bool, bool)> = const { Cell::new((false, false)) };
 }
 
 /// The fixture pool's slot `index`.
@@ -69,19 +67,9 @@ fn newgrf() -> *const crate::newgrf_vehicle::Services {
     const TABLE: crate::newgrf_vehicle::Services = crate::newgrf_vehicle::TEST_TABLE;
     ptr::from_ref(&TABLE)
 }
-extern "C" fn networking() -> bool {
-    NETWORK.get().0
-}
-extern "C" fn network_server() -> bool {
-    NETWORK.get().1
-}
 extern "C" fn company_table() -> *const crate::company::Services {
     leak(crate::company::Services {
-        finance: leak(crate::company::FinanceServices {
-            networking,
-            ..crate::test_tables::FINANCE
-        }),
-        network_server,
+        finance: &crate::test_tables::FINANCE,
         ..crate::test_tables::COMPANY
     })
 }
@@ -110,9 +98,10 @@ pub(crate) fn set_name(index: usize, name: &[u8]) {
     VehicleRef::of(slot(index).record.cast()).set_name(ByteSpan::of(name));
 }
 
-/// `_networking` and `_network_server` for the orders tables this thread's fixtures make.
+/// Set `_networking` and `_network_server`.
 pub(crate) fn set_network(networking: bool, server: bool) {
-    NETWORK.set((networking, server));
+    crate::network::set_networking(networking);
+    crate::network::set_network_server(server);
 }
 
 /// The process-wide order backup pool for one test: the pool is emptied when it
@@ -215,7 +204,7 @@ pub(crate) fn leaves() -> Fixture {
         ..crate::vehicle::scheduler::SchedulerServices::TEST_TABLE
     });
     LIST.set(openttd_rust_order_list_new(0));
-    NETWORK.set((false, false));
+    set_network(false, false);
     // Check every vehicle's orders.
     crate::settings_type::settings_client()
         .gui

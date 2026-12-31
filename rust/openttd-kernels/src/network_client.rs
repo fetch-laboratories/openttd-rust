@@ -13,6 +13,7 @@ use crate::fios::FiosNumberedSaveName;
 use crate::game_state::GameState;
 use crate::gfx_type::TextColour;
 use crate::industrytype::NativeVec;
+use crate::network::{network_server, set_networking};
 use crate::network_base::ClientInfoRef;
 use crate::network_frame::Services as FrameServices;
 use crate::network_frame::{packet_new, packet_recv_text, packet_send, packet_send_string};
@@ -477,7 +478,7 @@ pub(crate) fn send_quit() -> NetworkRecvStatus {
 }
 
 /// `ClientNetworkGameSocketHandler::SendChat`: send a chat-packet over the network.
-fn send_chat(
+pub(crate) fn send_chat(
     action: NetworkAction,
     r#type: DestType,
     dest: i32,
@@ -521,7 +522,7 @@ fn send_set_name(name: &[u8]) -> NetworkRecvStatus {
 
 /// `ClientNetworkGameSocketHandler::SendRCon`: send a console command. `pass` is the password
 /// for the remote command and `command` the actual command.
-fn send_rcon(pass: &[u8], command: &[u8]) -> NetworkRecvStatus {
+pub(crate) fn send_rcon(pass: &[u8], command: &[u8]) -> NetworkRecvStatus {
     debug!(net, 9, "Client::SendRCon()");
 
     let my_client = self::my_client();
@@ -1595,7 +1596,7 @@ pub(crate) fn network_update_client_name(client_name: &[u8]) {
         return;
     }
 
-    if crate::command_post::network_server() {
+    if network_server() {
         /* Copy to a temporary buffer so no #n gets added after our name in the settings when there are duplicate names. */
         let mut temporary_name = client_name.to_vec();
         if network_make_client_name_unique(&mut temporary_name) {
@@ -1625,7 +1626,7 @@ fn network_client_prefer_team_chat(cio: ClientInfoRef) -> bool {
 /// server.
 #[expect(unsafe_code, reason = "a load of the serialized static")]
 fn network_max_companies_allowed() -> u32 {
-    if crate::command_post::network_server() {
+    if network_server() {
         return u32::from(settings_client().network.max_companies.get());
     }
     // SAFETY: The game-state mutex serializes the static.
@@ -1657,21 +1658,6 @@ pub unsafe extern "C" fn openttd_rust_network_client_send_chat(
     );
 }
 
-/// `NetworkClientSendRcon` for C++: send a remote console command.
-///
-/// # Safety
-/// The texts are readable for the call, and the client is connected.
-#[expect(unsafe_code, reason = "exports the shim under its C name")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_network_client_send_rcon(
-    password: ByteSpan,
-    command: ByteSpan,
-) {
-    // SAFETY: The caller's contract.
-    let (password, command) = unsafe { (password.bytes(), command.bytes()) };
-    send_rcon(password, command);
-}
-
 /// `NetworkClientRequestMove`: notify the server of this client wanting to be moved to another
 /// company.
 pub fn network_client_request_move(company_id: CompanyID) {
@@ -1684,17 +1670,6 @@ pub fn network_client_request_move(company_id: CompanyID) {
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_network_client_request_move(company_id: CompanyID) {
     network_client_request_move(company_id);
-}
-
-/// `NetworkIsValidClientName` for C++.
-///
-/// # Safety
-/// `client_name` is readable for the call.
-#[expect(unsafe_code, reason = "exports the shim under its C name")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_network_is_valid_client_name(client_name: ByteSpan) -> u8 {
-    // SAFETY: The caller's contract.
-    u8::from(network_is_valid_client_name(unsafe { client_name.bytes() }))
 }
 
 /// `NetworkValidateOurClientName` for C++.
@@ -1838,11 +1813,7 @@ pub(crate) fn close_connection(
 }
 
 /// `ClientNetworkGameSocketHandler::ClientError`: handle an error coming from the client side.
-pub(crate) fn client_error(
-    f: &FrameServices,
-    game: *mut socket::GameSocket,
-    res: NetworkRecvStatus,
-) {
+pub(crate) fn client_error(game: *mut socket::GameSocket, res: NetworkRecvStatus) {
     if socket::pending(game) {
         return;
     }
@@ -1854,7 +1825,7 @@ pub(crate) fn client_error(
     if res == NetworkRecvStatus::NETWORK_RECV_STATUS_CLOSE_QUERY {
         crate::network_core::mark_closed(socket::base(game));
         close_connection(game, res);
-        (f.lifecycle.set_networking)(false);
+        set_networking(false);
 
         crate::window_func::close_window_by_id(
             crate::window_type::WindowClass::WC_NETWORK_STATUS_WINDOW,
@@ -1909,7 +1880,7 @@ pub(crate) fn client_error(
     if crate::session::game_mode() != GameMode::GM_MENU {
         crate::session::set_switch_mode(SwitchMode::SM_MENU);
     }
-    (f.lifecycle.set_networking)(false);
+    set_networking(false);
 }
 
 /// `ClientNetworkGameSocketHandler::CheckConnection`: check the connection's state, i.e. is
@@ -2129,10 +2100,7 @@ mod tests {
         use crate::news_func::testing::take;
         extern "C" fn command() -> &'static crate::services::CommandServices {
             extern "C" fn company() -> *const crate::company::Services {
-                crate::test_kit::leak(crate::company::Services {
-                    network_server: crate::test_tables::const_false0,
-                    ..crate::test_tables::COMPANY
-                })
+                &crate::test_tables::COMPANY
             }
             crate::test_kit::leak(crate::services::CommandServices {
                 company,
@@ -2276,10 +2244,9 @@ mod tests {
     }
 }
 
-/// The client's socket for the tests, and for the fixtures in C++.
-#[cfg(any(test, feature = "native-test-support"))]
+/// The client's socket for the tests.
+#[cfg(test)]
 pub(crate) mod testing {
-    #[cfg(test)]
     use super::NETWORK_JOIN_WAITING;
     use super::{ServerStatus, Socket, my_client, socket::GameSocket};
 
@@ -2294,14 +2261,12 @@ pub(crate) mod testing {
     }
 
     /// `_network_join_waiting = value`.
-    #[cfg(test)]
     #[expect(unsafe_code, reason = "stores a process-wide counter")]
     pub(crate) fn set_join_waiting(value: u8) {
         // SAFETY: The test's own process.
         unsafe { NETWORK_JOIN_WAITING.get().write(value) };
     }
     /// `_network_join_waiting`.
-    #[cfg(test)]
     #[expect(unsafe_code, reason = "loads a process-wide counter")]
     pub(crate) fn join_waiting() -> u8 {
         // SAFETY: As above.

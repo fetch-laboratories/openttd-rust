@@ -19,6 +19,7 @@
 
 use super::{VehicleRef, VehicleServices, maintenance, visits};
 use crate::aircraft;
+use crate::autoreplace_gui::invalidate_autoreplace_window;
 use crate::base_consist::VehicleFlag;
 use crate::base_station_base::Station;
 use crate::cargo_payment::CargoPayment;
@@ -128,10 +129,7 @@ fn pre_destructor(v: VehicleRef, vs: &VehicleServices) {
         crate::fleet::update_autoreplace(groups, v.owner());
 
         if owner_is_local_company(v, visits.shared) {
-            (maintenance.transaction().invalidate_autoreplace_window)(
-                v.engine_type().base(),
-                v.group_id().base(),
-            );
+            invalidate_autoreplace_window(groups, v.engine_type(), v.group_id());
         }
         crate::window::installed::delete_group_highlight_of_vehicle(v);
     }

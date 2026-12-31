@@ -755,7 +755,7 @@ pub(crate) fn get_peer_address(sock: Socket) -> NetworkAddress {
 
 /// `GetSockAddress`: get the local address of a socket as `NetworkAddress`.
 #[expect(unsafe_code, reason = "a system call over a buffer of the caller")]
-fn get_sock_address(sock: Socket) -> NetworkAddress {
+pub(crate) fn get_sock_address(sock: Socket) -> NetworkAddress {
     address_from("socket", |addr, addr_len| {
         // SAFETY: The module's contract; `addr` is writable for `addr_len` bytes.
         unsafe { system::getsockname(sock.raw(), addr, addr_len) }
@@ -974,13 +974,6 @@ pub extern "C" fn openttd_rust_socket_type_as_string(socktype: c_int) -> ByteSpa
 #[expect(unsafe_code, reason = "an export C++ calls by name")]
 pub extern "C" fn openttd_rust_address_family_as_string(family: c_int) -> ByteSpan {
     ByteSpan::of(address_family_as_string(family).as_bytes())
-}
-
-/// `NetworkAddress::GetPeerAddress` for C++, stored in `address`, which holds none yet.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "an export C++ calls by name")]
-pub extern "C" fn openttd_rust_get_peer_address(sock: Socket, address: &mut NetworkAddress) {
-    *address = get_peer_address(sock);
 }
 
 /// `NetworkAddress::GetSockAddress` for C++, stored in `address`, which holds none yet.

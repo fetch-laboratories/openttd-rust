@@ -167,6 +167,12 @@ pub fn groups() -> &'static crate::fleet::GroupServices {
     vehicles().base.groups
 }
 
+/// The table of the autoreplace rules.
+#[must_use]
+pub fn fleet_transactions() -> &'static crate::fleet::transactions::Services {
+    vehicles().transactions
+}
+
 /// The network frame table, which names the other network tables.
 pub(crate) fn network_frame() -> &'static crate::network_frame::Services {
     ((services().network)().network)()
@@ -175,14 +181,4 @@ pub(crate) fn network_frame() -> &'static crate::network_frame::Services {
 /// The world generation table.
 pub(crate) fn world() -> &'static crate::genworld::WorldServices {
     named(((services().session)().world)())
-}
-
-/// `_networking`: are we in networking mode?
-pub(crate) fn networking() -> bool {
-    (company().finance.networking)()
-}
-
-/// `_network_server`: does this client host the network game?
-pub(crate) fn network_server() -> bool {
-    (company().network_server)()
 }

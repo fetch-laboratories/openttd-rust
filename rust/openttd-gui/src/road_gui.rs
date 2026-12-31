@@ -14,7 +14,6 @@
 //! The statics of this module are read and written on the thread that holds the game state alone, by
 //! one load or store of a member each.
 
-use crate::dropdown::show_drop_down_list;
 use crate::newgrf_badge_gui::{
     BadgedType, draw_badge_name_list, make_drop_down_list_badge_icon_item,
     make_drop_down_list_badge_item,
@@ -24,7 +23,7 @@ use crate::picker_gui::{
     PickerCallbacks, PickerTimers, PickerWindow, close_select_station_window,
     make_picker_class_widgets, make_picker_type_widgets, picker_window_base_close,
 };
-use crate::rail_gui::is_widget_inside;
+use crate::rail_gui::{area_between, is_widget_inside, pip, preview_size};
 use crate::toolbar_gui::{last_built_roadtype, last_built_tramtype};
 use openttd_kernels::command_type::{DoCommandFlag, DoCommandFlags};
 use openttd_kernels::direction_type::{Axis, DiagDirection};
@@ -33,8 +32,8 @@ use openttd_kernels::gui_api::{
     ANIMCURSOR_DEMOLISH, BUS_PICKER, BadgeSpan, CmdBuildLongRoad, CmdBuildRoadDepot,
     CmdBuildRoadStop, CmdBuildRoadWaypoint, CmdBuildTunnel, CmdConvertRoad,
     CmdRemoveFromRoadWaypoint, CmdRemoveLongRoad, CmdRemoveRoadStop, CommandCallback, CompanyRef,
-    Dimension, DropDownList, DropDownListItem, DropDownOptions, EventState, GUIBadgeClasses,
-    GameState, HighLightStyle, Hotkey, HotkeyList, INVALID_WIDGET, NWidgetPart, Picker, PickerItem,
+    Dimension, DropDownList, DropDownListItem, EventState, GUIBadgeClasses, GameState,
+    HighLightStyle, Hotkey, HotkeyList, INVALID_WIDGET, NWidgetPart, Picker, PickerItem,
     PickerItems, Point, PostedCommand, ROAD_WAYPOINT_PICKER, ROADSTOP_CLASS_ITEMS, Rect,
     RoadStopClassID, RoadStopClassRef, RoadStopSpecFlag, RoadStopSpecRef, RoadStopView,
     RustWindowDesc, SPR_CURSOR_BRIDGE, SPR_CURSOR_BUS_STATION, SPR_CURSOR_TRUCK_STATION,
@@ -45,7 +44,7 @@ use openttd_kernels::gui_api::{
     StationCoverageType, StationPickerCmd, THD, TRUCK_PICKER, TileArea, VehicleType,
     ViewportDragDropSelectionProcess, ViewportPlaceMethod, WidgetDimensions, WidgetID, WidgetSize,
     WidgetType, WindowClass, WindowDefaultFlag, WindowDefaultFlags, WindowHandler, WindowNumber,
-    WindowPosition, WindowRecord, WindowRef, World, add_date_introduced_road_types,
+    WindowPosition, WindowRef, World, add_date_introduced_road_types,
     align_initial_construction_toolbar, allocate_window_desc_front, calendar_date,
     can_build_vehicle_infrastructure, check_redraw_road_waypoint_coverage,
     check_redraw_station_coverage, close_window_by_class, close_window_by_id, ctrl_pressed,
@@ -57,7 +56,7 @@ use openttd_kernels::gui_api::{
     is_road_stop_available, is_road_stop_ever_available, is_valid_axis, local_company,
     make_drop_down_list_string_item, mark_tile_dirty_by_tile, maxdim, new_window, pack_velocity,
     place_proc_demolish_area, reset_object_to_place, road_build_cost, road_stop_class_index,
-    road_type_is_road, road_type_is_tram, scale_gui_trad, set_cur_roadtype, set_selection_red,
+    road_type_is_road, road_type_is_tram, set_cur_roadtype, set_selection_red,
     set_tile_select_big_size, set_tile_select_size, set_viewport_catchment_station,
     settings_client, settings_game, show_build_bridge_window, show_select_road_waypoint_if_needed,
     show_select_station_if_needed, show_terraform_toolbar, snd_click_beep,
@@ -218,12 +217,6 @@ const ROAD_WINDOW: WindowNumber =
 
 /// `CcPlaySound_CONSTRUCTION_OTHER`, with which most commands of this file are posted.
 const PLAY_SOUND: CommandCallback = CommandCallback::CcPlaySound_CONSTRUCTION_OTHER;
-
-/// `TileArea(start, end)`.
-fn area_between(start: TileIndex, end: TileIndex) -> TileArea {
-    let map = World::new(shared()).dimensions;
-    TileArea::from_corners(map, shared().map_size(), start, end)
-}
 
 /// An extent of an area, as the commands take it.
 #[expect(
@@ -1443,19 +1436,6 @@ pub(crate) fn show_build_road_scen_toolbar(roadtype: RoadType) -> Option<WindowR
     open_toolbar(desc)
 }
 
-/// The size of a button with a picture of this size.
-fn preview_size(width: i32, height: i32) -> Dimension {
-    let fullbevel = widget_dimensions().fullbevel;
-    Dimension {
-        width: scale_gui_trad(width)
-            .cast_unsigned()
-            .wrapping_add(fullbevel.horizontal()),
-        height: scale_gui_trad(height)
-            .cast_unsigned()
-            .wrapping_add(fullbevel.vertical()),
-    }
-}
-
 /// The button of the selected direction of a depot.
 fn selected_depot_widget() -> WidgetID {
     let orientation = road_gui().road_depot_orientation.get();
@@ -2052,16 +2032,6 @@ impl WindowHandler for BuildRoadStationWindow {
     }
 }
 
-/// A distance of `WidgetDimensions::unscaled`, as `SetPIP` takes it.
-#[expect(
-    clippy::cast_possible_truncation,
-    clippy::cast_sign_loss,
-    reason = "the original's conversion of the distance to uint8_t"
-)]
-const fn pip(distance: i32) -> u8 {
-    distance as u8
-}
-
 /// Widget definition of the build road station window.
 #[rustfmt::skip] // The indentation shows which container a widget is in, as in the original.
 const NESTED_ROAD_STATION_PICKER_WIDGETS: &[NWidgetPart] = &[
@@ -2573,24 +2543,4 @@ pub(crate) fn get_scen_road_type_drop_down_list(rtts: RoadTramTypes) -> DropDown
     }
 
     list
-}
-
-/// `ShowDropDownList(w, GetRoadTypeDropDownList(rtts, for_replacement, for_replacement), ...)`, for
-/// the C++ windows: the replacement window alone offers all types.
-///
-/// # Safety
-/// `w` is a live window.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_show_road_type_drop_down_list(
-    w: *mut WindowRecord,
-    rtts: RoadTramTypes,
-    for_replacement: bool,
-    selected: i32,
-    button: WidgetID,
-    width: u32,
-    options: DropDownOptions,
-) {
-    let list = get_road_type_drop_down_list(rtts, for_replacement, for_replacement);
-    show_drop_down_list(WindowRef::new(w), list, selected, button, width, options);
 }

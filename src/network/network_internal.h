@@ -10,8 +10,8 @@
 #ifndef NETWORK_INTERNAL_H
 #define NETWORK_INTERNAL_H
 
+#include "network_coordinator.h"
 #include "network_func.h"
-#include "core/tcp_coordinator.h"
 #include "core/tcp_game.h"
 
 #include "../command_type.h"
@@ -52,9 +52,6 @@ extern uint8_t _network_join_waiting; ///< The number of clients waiting in fron
 extern uint32_t _network_join_bytes; ///< The number of bytes we already downloaded.
 extern uint32_t _network_join_bytes_total; ///< The total number of bytes to download.
 }
-extern ConnectionType _network_server_connection_type;
-extern std::string _network_server_invite_code;
-
 /* Variable available for clients. */
 extern "C" RustVector<uint8_t> _network_server_name; ///< The current name of the server you are on; Rust's (network_client.rs), read in place.
 
@@ -64,7 +61,6 @@ inline void NetworkQueryServer(std::string_view connection_string) { openttd_rus
 /** Adds the server to the game list, and queries it when nothing is known of it. */
 inline struct NetworkGame *NetworkAddServer(std::string_view connection_string, bool manually = true, bool never_expire = false) { return openttd_rust_network_add_server(RustByteSpan(connection_string), manually, never_expire); }
 inline void NetworkRebuildHostList() { openttd_rust_network_rebuild_host_list(); }
-inline void UpdateNetworkGameWindow() { openttd_rust_network_update_game_window(); }
 
 
 #endif /* NETWORK_INTERNAL_H */

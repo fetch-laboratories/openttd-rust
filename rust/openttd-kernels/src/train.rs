@@ -17,6 +17,7 @@
     clippy::cast_sign_loss,
     clippy::too_many_lines
 )]
+use crate::network::networking;
 use crate::newgrf_engine::TRAININFO_DEFAULT_VEHICLE_WIDTH;
 use crate::sprite::SpriteBounds;
 use crate::vehicle::viewport::{update_place_on_viewport, update_viewport};
@@ -4248,7 +4249,7 @@ pub(crate) fn check_trains_lengths(vs: &VehicleServices) {
                         CompanyID::Invalid,
                     );
 
-                    if !crate::command_post::networking() && first {
+                    if !networking() && first {
                         first = false;
                         crate::session::CmdPause {
                             mode: PauseMode::Error,

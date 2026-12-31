@@ -69,6 +69,12 @@ void CcRoadStop(Commands, const CommandCost &, TileIndex, uint8_t, uint8_t, Road
 /** As above: both in `group_gui.rs`. */
 void CcCreateGroup(Commands, const CommandCost &, GroupID, VehicleType, GroupID) { NOT_REACHED(); }
 void CcAddVehicleNewGroup(Commands, const CommandCost &, GroupID, GroupID, VehicleID, bool, const VehicleListIdentifier &) { NOT_REACHED(); }
+/** As above: `cc_build_airport` in `airport_gui.rs`. */
+void CcBuildAirport(Commands, const CommandCost &, TileIndex) { NOT_REACHED(); }
+/** As above: `cc_build_docks` in `dock_gui.rs`. */
+void CcBuildDocks(Commands, const CommandCost &, TileIndex) { NOT_REACHED(); }
+/** As above: `cc_play_sound_construction_water` in `dock_gui.rs`. */
+void CcPlaySound_CONSTRUCTION_WATER(Commands, const CommandCost &, TileIndex) { NOT_REACHED(); }
 /** As above: `cc_move_station_name` in `station_cmd.rs`. */
 void CcMoveStationName(Commands, const CommandCost &, StationID) { NOT_REACHED(); }
 /** As above: `cc_move_waypoint_name` in `station_cmd/waypoint.rs`. */
@@ -217,7 +223,7 @@ const OpenTTDNetworkCommandServices &GetRustNetworkCommandServices() noexcept
  */
 void NetworkSendCommand(Commands cmd, StringID err_message, CommandCallback *callback, CompanyID company, const CommandDataBuffer &cmd_data)
 {
-	openttd_rust_network_send_command(&GetRustNetworkCommandServices(), cmd, err_message, GetNetworkCallbackIndex(callback), company.base(), {cmd_data.data(), cmd_data.size()});
+	openttd_rust_network_send_command(cmd, err_message, GetNetworkCallbackIndex(callback), company.base(), {cmd_data.data(), cmd_data.size()});
 }
 
 #include "../rust/service_table_check.hpp"

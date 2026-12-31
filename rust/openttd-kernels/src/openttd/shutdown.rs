@@ -8,6 +8,7 @@
 //! How `openttd.cpp` ends the game: `ShutdownGame`, `PostMainLoop` and `HandleExitGameRequest`.
 
 use super::{save_config, set_exit_game, startup_services};
+use crate::network::network_available;
 use crate::openttd::GameMode;
 use crate::pool::PoolTypes;
 use crate::saveload::control::{do_exit_save, wait_till_saved};
@@ -19,9 +20,9 @@ use crate::settings_type::settings_client;
 pub(crate) fn shutdown_game(session: &Session<'_>) -> Outcome {
     crate::console_func::iconsole_free();
 
-    if crate::network_lifecycle::network_available() {
+    if network_available() {
         let network = session.services().network();
-        crate::network_lifecycle::shut_down(network.lifecycle, network); // Shut down the network and close any open connections
+        crate::network_lifecycle::shut_down(network); // Shut down the network and close any open connections
     }
 
     crate::social_integration::shutdown();

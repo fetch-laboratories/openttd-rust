@@ -40,7 +40,7 @@ static std::string Dump(const ContentInfo &ci)
 {
 	std::string deps, tags;
 	for (ContentID d : ci.dependencies) deps += fmt::format("{},", d);
-	for (const std::string &tag : ci.tags) tags += Hex(tag) + ",";
+	for (std::string_view tag : ci.tags) tags += Hex(tag) + ",";
 	std::string md5;
 	for (uint8_t b : ci.md5sum) md5 += fmt::format("{:02x}", b);
 	return fmt::format("{} type={} state={} upgrade={} size={} uid={:08x} md5={} name={} version={} url={} desc={} file={} deps={} tags={}",
@@ -127,9 +127,13 @@ static const ContentInfo *Find(ContentID id)
 }
 
 /** Parse "type:uid:md5hex" stubs for the external-ID requests. */
-static std::unique_ptr<ContentInfo> Stub(std::string_view text)
+static auto Stub(std::string_view text)
 {
+#ifdef WITH_RUST
+	auto ci = MakeContentInfo();
+#else
 	auto ci = std::make_unique<ContentInfo>();
+#endif
 	auto first = text.find(':'), second = text.rfind(':');
 	ci->type = static_cast<ContentType>(ParseInteger<uint>(text.substr(0, first)).value_or(0));
 	ci->unique_id = ParseInteger<uint32_t>(text.substr(first + 1, second - first - 1), 16).value_or(0);
@@ -174,6 +178,22 @@ static void Fetch(std::string_view server, std::string_view path, std::string_vi
 	fmt::print(stderr, "CONTENT fetched {} {} {}\n", path, callback.end.empty() ? "timeout" : callback.end, callback.total);
 }
 
+/** The entry of the game list at the address, or \c nullptr. */
+static NetworkGame *FindGame(std::string_view address)
+{
+	for (const auto &item : _network_game_list) {
+		if (std::string_view(item->connection_string) == address) return &*item;
+	}
+	return nullptr;
+}
+
+#ifdef WITH_RUST
+extern "C" uint8_t openttd_test_coordinator_connecting() noexcept;
+static bool CoordinatorConnecting() { return openttd_test_coordinator_connecting() != 0; }
+#else
+static bool CoordinatorConnecting() { return _network_coordinator_client.connecting; }
+#endif
+
 /** Query the server the scenario gives under this name, as often as asked before the first answer, until the last
  * query and the Game Coordinator have theirs: a second query of one invite code fails at once. It says when a query
  * was given all of its 5 seconds: one that ends before them may lose an answer. */
@@ -182,9 +202,10 @@ static void Query(std::string_view server, int count)
 	std::string address = Environment(fmt::format("CONTENT_PROBE_{}", server).c_str());
 	const auto start = std::chrono::steady_clock::now();
 	for (int i = 0; i < count; i++) NetworkQueryServer(address);
-	const NetworkGame *item = NetworkGameListAddItem(address);
 	auto end = std::chrono::steady_clock::now() + std::chrono::seconds(10);
-	auto pending = [item]() { return item->refreshing || _network_coordinator_client.connecting; };
+	/* The query has made the item. */
+	const NetworkGame *item = FindGame(address);
+	auto pending = [item]() { return item->refreshing || CoordinatorConnecting(); };
 	while (pending() && std::chrono::steady_clock::now() < end) Pump();
 	if (std::chrono::steady_clock::now() - start >= std::chrono::seconds(5)) fmt::print(stderr, "CONTENT patient {}\n", server);
 	fmt::print(stderr, "CONTENT {} {} status={}\n", pending() ? "timeout" : "queried", server, static_cast<int>(item->status));
@@ -205,15 +226,6 @@ static void Await(std::string_view name)
 		}
 		Pump();
 	}
-}
-
-/** The entry of the game list at the address, or \c nullptr. */
-static NetworkGame *FindGame(std::string_view address)
-{
-	for (const auto &item : _network_game_list) {
-		if (std::string_view(item->connection_string) == address) return &*item;
-	}
-	return nullptr;
 }
 
 /** An entry of the game list: every field, and every NewGRF with its own. */
@@ -367,6 +379,12 @@ static bool ContentProbe(std::span<std::string_view> args)
 		Idle(ParseInteger<int>(args[2]).value_or(0));
 	} else if (op == "update" && args.size() == 3) {
 		_network_content_client.RequestContentList(static_cast<ContentType>(ParseInteger<uint>(args[2]).value_or(0)));
+	} else if (op == "address" && args.size() == 3) {
+		/* A stub takes new values in place: the window may hold its address. */
+		static const ContentInfo *known = nullptr;
+		const ContentInfo *now = Find(Id(args[2]));
+		if (known != nullptr) fmt::print(stderr, "CONTENT address {} same={}\n", args[2], now == known);
+		known = now;
 	} else if (op == "ids") {
 		std::vector<ContentID> ids;
 		for (auto arg : args.subspan(2)) ids.push_back(Id(arg));

@@ -15,6 +15,7 @@
 use crate::company_type::CompanyID;
 use crate::console::Threw;
 use crate::error::{WarningLevel, show_error_message};
+use crate::network::{network_server, networking, set_networking};
 use crate::network_base::{ClientInfoRef, NetworkClientInfo};
 use crate::network_client::my_client;
 use crate::network_command::CommandQueue;
@@ -27,32 +28,29 @@ use crate::services_assert::native_assert;
 use crate::strings_func::get_encoded_string;
 use crate::strings_type::EncodedString;
 use crate::table::strings::STR_NETWORK_ERROR_LOSTCONNECTION;
-crate::abi::shared_records! {
-    fn abi_record;
-    /// `NetworkGameSocketHandler`: base socket handler for all TCP sockets of the game.
-    ///
-    /// The destructor of a role releases its own fields and the incoming queue first; then the
-    /// TCP record closes the connection.
-    "OpenTTDNetworkGameSocket" ["network_server"] => pub struct GameSocket {
-        /// The base `NetworkTCPSocketHandler`.
-        pub tcp: NetworkTCPSocketHandler => "OpenTTDNetworkTCPSocketHandler",
-        /// The frames, the lag and the token of the connection.
-        pub sync: SocketSync => "OpenTTDNetworkSocketSync",
-        /// The command-queue awaiting handling, which only Rust reads.
-        pub incoming: CommandQueue => "std::array<uintptr_t, 3>",
-        /// Client identifier
-        pub client_id: ClientID => "ClientID",
-        /// Client info related to this socket, which its destruction deletes.
-        pub info: *mut NetworkClientInfo => "NetworkClientInfo *",
-        /// `last_packet`: time we received the last frame, in nanoseconds of the steady clock.
-        pub last_packet_ns: i64,
-        /// `is_pending_deletion`: whether this socket is pending deletion.
-        pub pending: bool,
-        /// Which class of socket this is, for the original's virtual calls.
-        pub role: u8,
-        /// The status, whose meaning depends on the role.
-        pub status: u8,
-    }
+/// `NetworkGameSocketHandler`: base socket handler for all TCP sockets of the game.
+///
+/// The destructor of a role releases its own fields and the incoming queue first; then the
+/// TCP record closes the connection.
+pub struct GameSocket {
+    /// The base `NetworkTCPSocketHandler`.
+    pub tcp: NetworkTCPSocketHandler,
+    /// The frames, the lag and the token of the connection.
+    pub sync: SocketSync,
+    /// The command-queue awaiting handling.
+    pub incoming: CommandQueue,
+    /// Client identifier
+    pub client_id: ClientID,
+    /// Client info related to this socket, which its destruction deletes.
+    pub info: *mut NetworkClientInfo,
+    /// `last_packet`: time we received the last frame, in nanoseconds of the steady clock.
+    pub last_packet_ns: i64,
+    /// `is_pending_deletion`: whether this socket is pending deletion.
+    pub pending: bool,
+    /// Which class of socket this is, for the original's virtual calls.
+    pub role: u8,
+    /// The status, whose meaning depends on the role.
+    pub status: u8,
 }
 impl GameSocket {
     /// Create a new socket for the game connection. `s` is the socket to connect with.
@@ -190,10 +188,10 @@ pub(crate) fn specialized_close(
 /// For servers: close connection and that is it.
 pub(crate) fn close_connection(s: &Services, socket: *mut GameSocket) -> NetworkRecvStatus {
     /* Clients drop back to the main menu */
-    if !(s.command.company.network_server)() && (s.command.company.finance.networking)() {
+    if !network_server() && networking() {
         crate::network_client::client_network_emergency_save();
         crate::session::set_switch_mode(crate::openttd::SwitchMode::SM_MENU);
-        (s.lifecycle.set_networking)(false);
+        set_networking(false);
         show_error_message(
             &get_encoded_string(STR_NETWORK_ERROR_LOSTCONNECTION, &[]),
             &EncodedString::default(),
@@ -233,7 +231,7 @@ pub(crate) fn send_closing(socket: *mut GameSocket) {
 
 /// `NetworkSend`: this sends all buffered commands (used by the server) or packets.
 pub(crate) fn send_all(s: &Services) {
-    if (s.command.company.network_server)() {
+    if network_server() {
         crate::network_admin::send();
         send_clients(s);
     } else {
@@ -267,7 +265,7 @@ pub(crate) fn receive_all(
     s: &Services,
     frame: *mut crate::session::Frame,
 ) -> Result<bool, ()> {
-    let result = if (s.command.company.network_server)() {
+    let result = if network_server() {
         crate::network_admin::receive(session, frame).map_err(|Threw| ())?;
         receive_clients(session, s, frame)?
     } else {
@@ -288,7 +286,7 @@ fn receive_clients(
     let okay = crate::tcp_listen::receive(&handler, |client| {
         crate::network_dispatch::receive_packets(session, s, client, frame).map(drop)
     })?;
-    Ok(okay && (s.command.company.finance.networking)())
+    Ok(okay && networking())
 }
 
 /// `ClientNetworkGameSocketHandler::Receive`: check whether we received/can send some data
@@ -305,20 +303,22 @@ fn receive_client(
         if res != NetworkRecvStatus::NETWORK_RECV_STATUS_OKAY {
             /* The client made an error of which we can not recover.
              * Close the connection and drop back to the main menu. */
-            crate::network_client::client_error(s, my_client(), res);
+            crate::network_client::client_error(my_client(), res);
             return Ok(false);
         }
     }
-    Ok((s.command.company.finance.networking)())
+    Ok(networking())
 }
 
 /// The destruction of the original's statics at exit, as no static of Rust is dropped: the
 /// connecters, the sockets that still wait for their deletion, and the queries that still wait
-/// for an answer.
+/// for an answer; then the content client.
 #[unsafe(no_mangle)]
 #[expect(unsafe_code, reason = "exports the shim under its C name")]
 pub extern "C" fn openttd_rust_network_sockets_shutdown() {
     crate::tcp_connect::kill_all();
     process_deferred();
     crate::network_query::shutdown();
+    crate::network_coordinator::shutdown();
+    crate::network_content::shutdown();
 }

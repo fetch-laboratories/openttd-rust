@@ -32,6 +32,4 @@ using GroupFlags = EnumBitSet<GroupFlag, uint8_t>;
 /** The pool of groups: Rust's, read in place. */
 inline const RustPoolView<Group, GroupID> _group_pool{openttd_rust_group_pool()};
 
-uint GetGroupNumEngines(CompanyID company, GroupID id_g, EngineID id_e);
-
 #endif /* GROUP_H */

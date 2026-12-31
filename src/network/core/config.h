@@ -14,23 +14,7 @@
 
 /* The connection strings that C++ still asks of Rust (network_config.rs), each appended to an empty std::string. */
 extern "C" {
-void openttd_rust_network_coordinator_connection_string(void *text) noexcept;
-void openttd_rust_network_stun_connection_string(void *text) noexcept;
 void openttd_rust_network_survey_uri_string(void *text) noexcept;
-}
-
-inline std::string NetworkCoordinatorConnectionString()
-{
-	std::string text;
-	openttd_rust_network_coordinator_connection_string(&text);
-	return text;
-}
-
-inline std::string NetworkStunConnectionString()
-{
-	std::string text;
-	openttd_rust_network_stun_connection_string(&text);
-	return text;
 }
 
 inline std::string NetworkSurveyUriString()
@@ -40,9 +24,6 @@ inline std::string NetworkSurveyUriString()
 	return text;
 }
 
-static const uint16_t NETWORK_COORDINATOR_SERVER_PORT = 3976;           ///< The default port of the Game Coordinator server (TCP)
-static const uint16_t NETWORK_STUN_SERVER_PORT        = 3975;           ///< The default port of the STUN server (TCP)
-static const uint16_t NETWORK_TURN_SERVER_PORT        = 3974;           ///< The default port of the TURN server (TCP)
 static const uint16_t NETWORK_CONTENT_SERVER_PORT     = 3978;           ///< The default port of the content server (TCP)
 static const uint16_t NETWORK_DEFAULT_PORT            = 3979;           ///< The default port of the game server (TCP & UDP)
 static const uint16_t NETWORK_ADMIN_PORT              = 3977;           ///< The default port for admin network
@@ -68,7 +49,6 @@ static const size_t TCP_MTU = 32767; ///< Number of bytes we can pack in a singl
 static const size_t COMPAT_MTU = 1460; ///< Number of bytes we can pack in a single packet for backward compatibility
 
 static const uint8_t NETWORK_GAME_INFO_VERSION         =    7;           ///< What version of game-info do we use?
-static const uint8_t NETWORK_COORDINATOR_VERSION       =    6;           ///< What version of game-coordinator-protocol do we use?
 static const uint8_t NETWORK_SURVEY_VERSION            =    2;           ///< What version of the survey do we use?
 
 static const uint NETWORK_NAME_LENGTH               =   80;           ///< The maximum length of the server name and map name, in bytes including '\0'
@@ -79,10 +59,8 @@ static const uint NETWORK_PASSWORD_LENGTH           =   33;           ///< The m
 static const uint NETWORK_CLIENT_NAME_LENGTH        =   25;           ///< The maximum length of a client's name, in bytes including '\0'
 static const uint NETWORK_RCONCOMMAND_LENGTH        =  500;           ///< The maximum length of a rconsole command, in bytes including '\0'
 static const uint NETWORK_CHAT_LENGTH               =  900;           ///< The maximum length of a chat message, in bytes including '\0'
-static const uint NETWORK_ERROR_DETAIL_LENGTH       =  100;           ///< The maximum length of the error detail, in bytes including '\0'.
 static const uint NETWORK_INVITE_CODE_LENGTH        =   64;           ///< The maximum length of the invite code, in bytes including '\0'.
 static const uint NETWORK_INVITE_CODE_SECRET_LENGTH =   80;           ///< The maximum length of the invite code secret, in bytes including '\0'.
-static const uint NETWORK_TOKEN_LENGTH              =   64;           ///< The maximum length of a token, in bytes including '\0'.
 
 static const uint NETWORK_GRF_NAME_LENGTH           =   80;           ///< Maximum length of the name of a GRF
 

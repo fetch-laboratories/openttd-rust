@@ -11,7 +11,6 @@ openttd_rust_badge_get_or_create | tools/simulation/grf-file-fixture.hpp | #1448
 openttd_rust_cargo_build_inverse | tools/simulation/cargo-registry-console.inc | #1448
 openttd_rust_cargo_finalise | tools/simulation/cargo-registry-console.inc | #1448
 openttd_rust_cargo_list_action_count | tools/simulation/orders-console.cpp | #1501
-openttd_rust_clock_economy_month | src/tests/company_economy.cpp | #1501
 openttd_rust_cursor_tick | tools/simulation/drawing-primitives-console.cpp | #736
 openttd_rust_depot_delete | tools/simulation/depot-sign-fixture.hpp | #1501
 openttd_rust_depot_new | tools/simulation/depot-sign-fixture.hpp | #1501
@@ -48,9 +47,6 @@ openttd_rust_occupancy_update | src/tests/vehicle_scheduler.cpp | #1502
 openttd_rust_override_add | tools/simulation/override-manager-fixture.hpp | #1448
 openttd_rust_override_get | tools/simulation/override-manager-fixture.hpp | #1448
 openttd_rust_override_reset_mapping | tools/simulation/override-manager-fixture.hpp | #1448
-openttd_rust_packet_get_type | tools/migration/windows-abi.cpp | #1502
-openttd_rust_packet_prepare_to_send | src/tests/network_connection.cpp | #668
-openttd_rust_packet_send_bytes | tools/migration/core-boundary-comparison.cpp | #730
 openttd_rust_road_stop_leave | tools/simulation/cargo-pool-fixture.hpp | #1501
 openttd_rust_roadstop_cache | tools/simulation/station-spec-fixture.hpp | #1447
 openttd_rust_session_state_loop_abi | tools/simulation/session-console.cpp | #736
@@ -70,9 +66,11 @@ openttd_rust_storage_industry | tools/simulation/storage-console.inc | #1447
 openttd_rust_storage_new | tools/simulation/storage-fixture.hpp | #1447
 openttd_rust_storage_store | tools/simulation/storage-fixture.hpp | #1447
 openttd_rust_story_storage | tools/simulation/objectives-console.cpp | #1501
+openttd_rust_str_contains_ignore_case | tools/migration/windows-abi.cpp | #736
+openttd_rust_str_starts_with_ignore_case | tools/migration/windows-abi.cpp | #736
 openttd_rust_town_scope_store | tools/simulation/storage-console.inc | #1447
 openttd_rust_train_reservation_free | src/tests/train.cpp | #3
 openttd_rust_tree_counter | tools/migration/windows-abi/trees.inc | #1502
 openttd_rust_vehicle_delete | tools/simulation/vehicle-record-fixture.hpp | #1447
 openttd_rust_vehicle_set_next | tools/simulation/vehicle-record-fixture.hpp | #1447
-openttd_rust_window_elapsed | tools/simulation/content_protocol-console.cpp | #730
+openttd_rust_window_elapsed | tools/simulation/content_protocol-console.cpp | #736

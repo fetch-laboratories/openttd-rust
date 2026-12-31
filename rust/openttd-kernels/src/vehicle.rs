@@ -31,6 +31,7 @@ use crate::direction_type::{DirDiff, Direction};
 use crate::engine::Lifecycle;
 use crate::engine_type::EngineID;
 use crate::map_func::Map;
+use crate::network::networking;
 use crate::newgrf_callbacks::CallbackID;
 use crate::newgrf_config::GRFBug;
 use crate::openttd::PauseMode;
@@ -221,7 +222,7 @@ pub(crate) fn show_newgrf_vehicle_error(
             &crate::strings_type::EncodedString::default(),
             crate::company_type::CompanyID::Invalid,
         );
-        if !crate::command_post::networking() {
+        if !networking() {
             let mode = if critical {
                 PauseMode::Error
             } else {

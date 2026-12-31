@@ -14,6 +14,7 @@ use crate::debug::{Bytes, SignedHex, debug};
 use crate::game_state::GameState;
 use crate::gfx_type::MILLISECONDS_PER_TICK;
 use crate::misc::steady_clock_nanoseconds;
+use crate::network::{network_server, networking};
 use crate::network_client::ServerStatus;
 use crate::network_core;
 use crate::network_internal::show_network_error;
@@ -74,10 +75,6 @@ crate::abi::service_table! {
         pub client: &'static crate::network_client::Services = &crate::network_client::Services::TEST_TABLE,
         /// The network command table.
         pub command: &'static crate::network_command::Services = &crate::test_tables::NETWORK_COMMAND,
-        /// The content client's table.
-        pub content: &'static crate::network_content::Services = &crate::network_content::Services::TEST_TABLE,
-        /// The network start and stop table.
-        pub lifecycle: &'static crate::network_lifecycle::Services = &crate::network_lifecycle::Services::TEST_TABLE,
     }
 }
 
@@ -436,7 +433,6 @@ fn client_game_loop(
                 );
                 debug!(net, 0, "Sync error detected");
                 crate::network_client::client_error(
-                    s,
                     crate::network_client::my_client(),
                     NetworkRecvStatus::NETWORK_RECV_STATUS_DESYNC,
                 );
@@ -714,14 +710,12 @@ fn network_sync_log() {
 
 /// `NetworkGameLoop`: the main loop called from the game loop; it also runs for a client that
 /// waits for the server. `Err` is a recorded exception.
-#[expect(unsafe_code, reason = "reads the process-lifetime company table")]
 pub(crate) fn game_loop(
     session: &crate::session::Services,
     s: &Services,
     frame: *mut Frame,
 ) -> Result<(), ()> {
-    // SAFETY: The session table's company services live for the process.
-    if !(unsafe { &*session.company }.finance.networking)() {
+    if !networking() {
         return Ok(());
     }
 
@@ -729,7 +723,7 @@ pub(crate) fn game_loop(
         return Ok(());
     }
 
-    if (s.command.company.network_server)() {
+    if network_server() {
         /* Log the sync state to check for in-syncedness of replays. */
         network_sync_log();
 
@@ -738,7 +732,7 @@ pub(crate) fn game_loop(
              * the commands so we don't send multiple pause/unpause commands when
              * the frame_freq is more than 1 tick. Same with distributing commands. */
             crate::network_connection::check_pause_on_join(session);
-            crate::network_connection::check_min_active_clients(session, s);
+            crate::network_connection::check_min_active_clients(s);
             crate::network_command::distribute_commands();
         }
 

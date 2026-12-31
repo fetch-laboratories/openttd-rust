@@ -20,6 +20,7 @@ use crate::endian_buffer::{EndianBufferReader, ReadArg};
 use crate::engine_type::EngineID;
 use crate::game_state::GameState;
 use crate::group_type::GroupID;
+use crate::network::network_server;
 use crate::network_base::ClientInfoRef;
 use crate::network_server::{self as server, ClientStatus};
 use crate::network_socket as socket;
@@ -329,10 +330,10 @@ macro_rules! callbacks {
 callbacks! {
     NONE: (none);
     CcBuildPrimaryVehicle: (native(VehicleID, u32, u16, CargoArray));
-    CcBuildAirport: (native tile);
+    CcBuildAirport: (tile => crate::airport_gui::cc_build_airport);
     CcBuildBridge: (native(TileIndex, TileIndex, TransportType, u32, u8));
-    CcPlaySound_CONSTRUCTION_WATER: (native tile);
-    CcBuildDocks: (native tile);
+    CcPlaySound_CONSTRUCTION_WATER: (tile => crate::dock_gui::cc_play_sound_construction_water);
+    CcBuildDocks: (tile => crate::dock_gui::cc_build_docks);
     CcFoundTown: (native tile);
     CcBuildRoadTunnel: (tile => crate::road_gui::cc_build_road_tunnel);
     CcBuildRailTunnel: (tile => crate::rail_gui::cc_build_rail_tunnel);
@@ -423,7 +424,6 @@ pub(crate) fn queued_for_test() -> Vec<CommandPacket> {
 /// `NetworkSendCommand` for the native command facade.
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_network_send_command(
-    s: &Services,
     cmd: u8,
     err_msg: u32,
     callback: CommandCallback,
@@ -433,7 +433,6 @@ pub extern "C" fn openttd_rust_network_send_command(
     // SAFETY: The caller's buffer is live for this entry.
     let data = unsafe { data.bytes() };
     send_command(
-        s,
         Commands::from_underlying(cmd),
         StringID::from_base(err_msg),
         callback,
@@ -448,7 +447,6 @@ pub extern "C" fn openttd_rust_network_send_command(
 /// company that wants to send the command and `cmd_data` the command proc arguments.
 #[expect(unsafe_code, reason = "borrows the process-wide queue")]
 pub(crate) fn send_command(
-    s: &Services,
     cmd: Commands,
     err_message: StringID,
     callback: CommandCallback,
@@ -465,7 +463,7 @@ pub(crate) fn send_command(
         my_cmd: false,
     };
 
-    if (s.company.network_server)() {
+    if network_server() {
         /* If we are the server, we queue the command in our 'special' queue.
          *   In theory, we could execute the command right away, but then the
          *   client on the server can do everything 1 tick faster than others.
@@ -515,7 +513,7 @@ pub(crate) fn execute_local_command_queue(session: &crate::session::Services, s:
     native_assert!(crate::company::is_local_company(session.shared()));
 
     let company = s.company;
-    let queue = if (company.network_server)() {
+    let queue = if network_server() {
         EXECUTION.get()
     } else {
         socket::incoming(crate::network_client::my_client())
@@ -677,11 +675,11 @@ fn commands() -> &'static crate::services::CommandServices {
 
 /// `SanitizeCmdStrings`: validate and sanitize strings in command data. `cmd` is the command
 /// this data belongs to.
-fn sanitize_cmd_strings(s: &Services, cmd: Commands, data: &[u8]) -> Vec<u8> {
+fn sanitize_cmd_strings(cmd: Commands, data: &[u8]) -> Vec<u8> {
     let flags = CommandFlags::from_base((commands().command_flags)(cmd.to_underlying()));
     let settings =
         StringValidationSettings::from_element(StringValidationSetting::ReplaceWithQuestionMark);
-    let settings = if !(s.company.network_server)() && flags.test(CommandFlag::StrCtrl) {
+    let settings = if !network_server() && flags.test(CommandFlag::StrCtrl) {
         settings.with(StringValidationSettings::from_element(
             StringValidationSetting::AllowControlCode,
         ))
@@ -770,13 +768,8 @@ fn client_send_command(cp: &CommandPacket) -> NetworkRecvStatus {
 /// command narrows to the native enum's u8 first. Returns an error message, or `None` when
 /// there has been no error.
 #[allow(clippy::cast_possible_truncation)] // Native Commands narrows the wire u16 to u8.
-fn receive_command(
-    f: &crate::network_frame::Services,
-    p: *mut crate::packet::State,
-    cp: &mut CommandPacket,
-) -> Option<&'static str> {
+fn receive_command(p: *mut crate::packet::State, cp: &mut CommandPacket) -> Option<&'static str> {
     use crate::packet;
-    let s = f.command;
     let commands = commands();
     unsafe {
         cp.company = CompanyID::from_base(packet::recv_uint8(p));
@@ -793,7 +786,7 @@ fn receive_command(
         let size = packet::recv_buffer_size(p);
         let mut bytes = vec![0; size];
         (*p).read_buffer_data(&mut bytes);
-        cp.data = CommandData::from_vec(sanitize_cmd_strings(s, cp.cmd, &bytes));
+        cp.data = CommandData::from_vec(sanitize_cmd_strings(cp.cmd, &bytes));
         drop(bytes);
 
         let callback = CommandCallback::from_index(packet::recv_uint8(p));
@@ -822,7 +815,6 @@ fn empty_packet() -> CommandPacket {
 /// `ClientNetworkGameSocketHandler::Receive_SERVER_COMMAND`.
 #[expect(unsafe_code, reason = "reads the packet being handled")]
 pub(crate) fn receive_server(
-    f: &crate::network_frame::Services,
     game: *mut socket::GameSocket,
     p: *mut crate::packet::State,
 ) -> NetworkRecvStatus {
@@ -832,7 +824,7 @@ pub(crate) fn receive_server(
     }
 
     let mut cp = empty_packet();
-    let err = receive_command(f, p, &mut cp);
+    let err = receive_command(p, &mut cp);
     // SAFETY: The live packet being handled.
     cp.frame = unsafe { crate::packet::recv_uint32(p) };
     // SAFETY: The live packet being handled.
@@ -907,7 +899,7 @@ pub(crate) fn receive_client(
     );
 
     let mut cp = empty_packet();
-    let err = receive_command(f, p, &mut cp);
+    let err = receive_command(p, &mut cp);
 
     if crate::network_frame::socket_has_quit(game) {
         return NetworkRecvStatus::NETWORK_RECV_STATUS_CLIENT_QUIT;
@@ -1103,6 +1095,7 @@ pub(crate) mod tests {
             // SAFETY: The leaked table lives for the process.
             POST.with(|t| unsafe { &*t.get() })
         }
+        crate::network::set_network_server(true);
         settings_client().network.max_commands_in_queue.set(16);
         // Company 3 is the only valid company.
         crate::test_kit::valid_companies(&[3]);
@@ -1113,7 +1106,6 @@ pub(crate) mod tests {
         }));
         let company = Box::leak(Box::new(crate::company::Services {
             shared,
-            network_server: crate::test_tables::const_true0,
             ..crate::test_tables::COMPANY
         }));
         let command = Box::leak(Box::new(Services {
@@ -1185,7 +1177,7 @@ pub(crate) mod tests {
     }
 
     /// Frame services whose one valid command, 0x34, is single-player only.
-    fn offline_command_services() -> crate::network_frame::Services {
+    fn offline_command_services() {
         extern "C" fn command_valid(cmd: u8) -> bool {
             assert_eq!(cmd, 0x34, "the wire's u16 narrows to the native command");
             true
@@ -1205,19 +1197,7 @@ pub(crate) mod tests {
             command,
             ..crate::test_tables::COMMAND_POST
         };
-        const COMPANY: crate::company::Services = crate::company::Services {
-            shared: &crate::test_tables::SHARED,
-            ..crate::test_tables::COMPANY
-        };
-        const NETWORK_COMMAND: Services = Services {
-            company: &COMPANY,
-            ..crate::test_tables::NETWORK_COMMAND
-        };
         crate::command_post::bind(&POST);
-        crate::network_frame::Services {
-            command: &NETWORK_COMMAND,
-            ..crate::test_tables::NETWORK_FRAME
-        }
     }
 
     /// A command packet for company 3 and the wire command 0x1234, followed by eight 0xAA.
@@ -1233,11 +1213,11 @@ pub(crate) mod tests {
     /// reading the company and the command and before reading anything else.
     #[test]
     fn receive_command_reports_a_single_player_only_command() {
-        let f = offline_command_services();
+        offline_command_services();
         let mut p = offline_command_packet();
         let mut cp = empty_packet();
         assert_eq!(
-            receive_command(&f, &raw mut p, &mut cp),
+            receive_command(&raw mut p, &mut cp),
             Some("single-player only command")
         );
         assert_eq!(
@@ -1250,14 +1230,14 @@ pub(crate) mod tests {
     /// prints the warning in the warning colour and reports a malformed packet.
     #[test]
     fn receive_server_warns_of_an_undecodable_command() {
-        let f = offline_command_services();
+        offline_command_services();
         let mut p = offline_command_packet();
         let game = crate::network_client::testing::client(
             crate::network_client::ServerStatus::STATUS_ACTIVE,
         );
         crate::news_func::testing::take();
         assert_eq!(
-            receive_server(&f, game, &raw mut p),
+            receive_server(game, &raw mut p),
             NetworkRecvStatus::NETWORK_RECV_STATUS_MALFORMED_PACKET
         );
         assert_eq!(p.position, 8);
@@ -1409,7 +1389,6 @@ pub(crate) mod tests {
     fn sanitizing_changes_a_string_and_no_encoded_string() {
         thread_local! {
             static KEEPS_CODES: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-            static SERVER: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
         }
         extern "C" fn command_flags(_: u8) -> u16 {
             if KEEPS_CODES.get() {
@@ -1417,9 +1396,6 @@ pub(crate) mod tests {
             } else {
                 0
             }
-        }
-        extern "C" fn network_server() -> bool {
-            SERVER.get()
         }
         const COMMANDS: crate::services::CommandServices = crate::services::CommandServices {
             command_flags,
@@ -1432,24 +1408,16 @@ pub(crate) mod tests {
             command,
             ..crate::test_tables::COMMAND_POST
         };
-        const COMPANY: crate::company::Services = crate::company::Services {
-            network_server,
-            ..crate::test_tables::COMPANY
-        };
         crate::command_post::bind(&POST);
-        let s = Services {
-            company: &COMPANY,
-            ..crate::test_tables::NETWORK_COMMAND
-        };
         // `SCC_ENCODED`, a line feed and an unprintable character around two letters.
         let text = b"a\xEE\x80\x80\n\x01b\0";
         let sanitize = |cmd, prefix: &[u8]| {
             let data = [prefix, text].concat();
-            sanitize_cmd_strings(&s, cmd, &data)[prefix.len()..].to_vec()
+            sanitize_cmd_strings(cmd, &data)[prefix.len()..].to_vec()
         };
         for (str_ctrl, server) in [(false, false), (false, true), (true, true), (true, false)] {
             KEEPS_CODES.set(str_ctrl);
-            SERVER.set(server);
+            crate::network::set_network_server(server);
             let expected: &[u8] = if str_ctrl && !server {
                 b"a\xEE\x80\x80??b\0"
             } else {

@@ -10,6 +10,7 @@
 #include "stdafx.h"
 
 #include "video/video_driver.hpp"
+#include "console_internal.h"
 #include "error_func.h"
 #include "fileio_func.h"
 #include "gui.h"
@@ -34,6 +35,9 @@
 
 void MusicLoop();
 bool HandleBootstrap();
+
+/** The commands are Rust's (console_cmds.rs). The harness wraps this function to add its own; that takes a call from another object. */
+void IConsoleStdLibRegister() {}
 
 /**
  * Error handling for fatal user errors.

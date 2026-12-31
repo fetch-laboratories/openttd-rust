@@ -747,13 +747,6 @@ pub extern "C" fn openttd_rust_vp_select_tiles_with_method(x: i32, y: i32, metho
     vp_select_tiles_with_method(x, y, Method::from_underlying(method));
 }
 
-/// `VpSetPresizeRange`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_vp_set_presize_range(from: u32, to: u32) {
-    vp_set_presize_range(TileIndex::from_base(from), TileIndex::from_base(to));
-}
-
 #[cfg(test)]
 mod tests {
     use super::super::highlight::THD;

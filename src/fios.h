@@ -13,7 +13,6 @@
 #include "landscape_type.h"
 #include "gfx_type.h"
 #include "newgrf_config.h"
-#include "network/core/tcp_content_type.h"
 #include "rust/fios_ffi.h"
 #include "timer/timer_game_calendar.h"
 #include "rust/owned_bytes.h"
@@ -92,6 +91,5 @@ std::string FiosMakeSavegameName(std::string_view name);
 
 
 void ScanScenarios();
-std::optional<std::string_view> FindScenario(const ContentInfo &ci, bool md5sum);
 
 #endif /* FIOS_H */

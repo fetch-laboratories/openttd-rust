@@ -626,12 +626,6 @@ fn live_stations() -> crate::test_kit::TestStations {
     });
     stations
 }
-extern "C" fn networking() -> bool {
-    true
-}
-extern "C" fn not_server() -> bool {
-    false
-}
 
 /// Before `SLV_191`, each node of a pooled graph and of a job's snapshot whose station is
 /// valid takes the station's location; a missing station or a waypoint leaves the node as it
@@ -663,15 +657,7 @@ fn old_saves_take_station_locations_before_jobs_spawn() {
     // SAFETY: As `queues`; the queue holds the job record itself.
     unsafe { (*linkgraph_schedule::instance()).running.push_back(record) };
 
-    let finance: &'static _ = Box::leak(Box::new(crate::company::FinanceServices {
-        networking,
-        ..crate::test_tables::FINANCE
-    }));
-    let company = crate::company::Services {
-        finance,
-        network_server: not_server,
-        ..crate::test_tables::COMPANY
-    };
+    crate::network::set_networking(true);
     let live = live_stations();
     let shared = crate::services::Services {
         station_pool: live.slot(),
@@ -681,7 +667,7 @@ fn old_saves_take_station_locations_before_jobs_spawn() {
         shared: &raw const shared,
         ..crate::test_tables::STATION_WORLD
     };
-    after_load_link_graphs(pools.schedule, &company, &stations);
+    after_load_link_graphs(pools.schedule, &stations);
     LinkGraphJob::join_thread(record);
 
     // SAFETY: The fixture's live graph.

@@ -115,19 +115,6 @@ std::string FiosMakeHeightmapName(std::string_view name)
 }
 
 /**
- * Find a given scenario based on its unique ID.
- * @param ci The content info to compare it to.
- * @param md5sum Whether to look at the md5sum or the id.
- * @return The filename of the file, else \c std::nullopt.
- */
-std::optional<std::string_view> FindScenario(const ContentInfo &ci, bool md5sum)
-{
-	OpenTTDByteSpan filename = openttd_rust_find_scenario(ci, md5sum);
-	if (filename.data == nullptr) return std::nullopt;
-	return RustByteSpanView(filename);
-}
-
-/**
  * Force a (re)scan of the scenarios.
  */
 void ScanScenarios()

@@ -21,7 +21,6 @@ use crate::network_game_info::NetworkGameInfo;
 use crate::network_internal::{network_rebuild_host_list, update_network_game_window};
 use crate::newgrf_config::{self, FindGRFConfigMode, GRFConfigFlag, GRFStatus};
 use crate::raw_field::record_accessors;
-use crate::services::ByteSpan;
 use crate::services_assert::native_assert;
 use crate::window_func::invalidate_window_classes_data;
 use crate::window_type::WindowClass;
@@ -75,11 +74,22 @@ record_accessors! {
 #[expect(unsafe_code, reason = "a static C++ reaches by its symbol")]
 #[unsafe(export_name = "_network_game_list")]
 static NETWORK_GAME_LIST: GameState<NativeVec<*mut NetworkGame>> = GameState::new(NativeVec::new());
-/// `_network_game_list_version`: current version of all items in the list. The Game Coordinator's
-/// client, which is C++'s, raises it.
-#[expect(unsafe_code, reason = "a static C++ reaches by its symbol")]
-#[unsafe(export_name = "_network_game_list_version")]
+/// `_network_game_list_version`: current version of all items in the list.
 static NETWORK_GAME_LIST_VERSION: GameState<i32> = GameState::new(0);
+
+/// `_network_game_list_version`.
+#[expect(unsafe_code, reason = "a load of a process-wide static")]
+pub(crate) fn network_game_list_version() -> i32 {
+    // SAFETY: The module's contract; one load.
+    unsafe { *NETWORK_GAME_LIST_VERSION.get() }
+}
+
+/// `_network_game_list_version++`.
+#[expect(unsafe_code, reason = "a store of a process-wide static")]
+pub(crate) fn increment_network_game_list_version() {
+    // SAFETY: The module's contract; one store.
+    unsafe { *NETWORK_GAME_LIST_VERSION.get() += 1 };
+}
 
 /// The item at `index`, or null behind the last.
 #[expect(unsafe_code, reason = "reads the process-wide list")]
@@ -114,15 +124,13 @@ pub(crate) fn network_game_list_add_item(connection_string: &[u8]) -> *mut Netwo
 
     let mut info = NetworkGameInfo::new();
     info.gamescript_version = -1;
-    // SAFETY: The module's contract; one load.
-    let version = unsafe { *NETWORK_GAME_LIST_VERSION.get() };
     let item = Box::into_raw(Box::new(NetworkGame {
         info,
         connection_string: NativeVec::from_vec(resolved_connection_string),
         status: NetworkGameStatus::NGLS_OFFLINE,
         manually: false,
         refreshing: false,
-        version,
+        version: network_game_list_version(),
     }));
     // SAFETY: The module's contract; the borrow ends with the statement.
     unsafe { (*NETWORK_GAME_LIST.get()).push(item) };
@@ -168,10 +176,10 @@ fn network_game_list_remove_item(remove: *const NetworkGame) {
 /// this after you received all the servers from the Game Coordinator, so the ones that are no
 /// longer listed are removed.
 #[expect(unsafe_code, reason = "reads the process-wide list's items")]
-fn network_game_list_remove_expired() {
+pub(crate) fn network_game_list_remove_expired() {
     // SAFETY: The module's contract; field-sized loads.
     remove_items(|item| unsafe {
-        !(*item).manually && (*item).version < *NETWORK_GAME_LIST_VERSION.get()
+        !(*item).manually && (*item).version < network_game_list_version()
     });
 
     update_network_game_window();
@@ -217,31 +225,11 @@ pub(crate) fn network_after_newgrf_scan() {
     invalidate_window_classes_data(WindowClass::WC_NETWORK_WINDOW, 0, false);
 }
 
-/// `NetworkGameListAddItem` for C++.
-///
-/// # Safety
-/// `connection_string` is readable for the call.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "an export C++ calls by name")]
-pub unsafe extern "C" fn openttd_rust_network_game_list_add_item(
-    connection_string: ByteSpan,
-) -> *mut NetworkGame {
-    // SAFETY: The caller's contract.
-    network_game_list_add_item(unsafe { connection_string.bytes() })
-}
-
 /// `NetworkGameListRemoveItem` for C++.
 #[unsafe(no_mangle)]
 #[expect(unsafe_code, reason = "an export C++ calls by name")]
 pub extern "C" fn openttd_rust_network_game_list_remove_item(remove: *const NetworkGame) {
     network_game_list_remove_item(remove);
-}
-
-/// `NetworkGameListRemoveExpired` for C++.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "an export C++ calls by name")]
-pub extern "C" fn openttd_rust_network_game_list_remove_expired() {
-    network_game_list_remove_expired();
 }
 
 #[cfg(test)]

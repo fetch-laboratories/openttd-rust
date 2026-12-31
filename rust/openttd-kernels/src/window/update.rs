@@ -14,12 +14,12 @@ use super::input::{decrease_window_counters, handle_autoscroll, handle_key_scrol
 use super::list::windows_from_back;
 use super::process_scheduled_events;
 use crate::company_func::refresh_company_windows;
-use crate::console::services as console;
 use crate::framerate_type::{PerformanceAccumulator, PerformanceElement, PerformanceMeasurer};
 use crate::game_state::GameState;
 use crate::gfx_func::cursor::{cursor_tick, draw_mouse_cursor};
 use crate::gfx_func::screen::draw_dirty_blocks;
 use crate::gfx_type::MILLISECONDS_PER_TICK;
+use crate::network::network_dedicated;
 use crate::newgrf_debug::end_sprite_picking;
 use crate::texteff::move_all_text_effects;
 use crate::timer_window::{CoreTimer, TIMER_BLINK_INTERVAL, elapsed};
@@ -82,7 +82,7 @@ fn advance_caret_timer() {
 
 /// The callback of `white_border_interval`.
 fn age_white_borders() {
-    if console().network_dedicated() {
+    if network_dedicated() {
         return;
     }
 
@@ -169,7 +169,7 @@ pub(super) fn update_windows() {
 
     // Skip the actual drawing on dedicated servers without screen. But still empty the
     // invalidation queues above.
-    if !console().network_dedicated() {
+    if !network_dedicated() {
         draw_windows(delta_ms as u32);
     }
     drop(framerate);
