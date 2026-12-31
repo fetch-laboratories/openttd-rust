@@ -1,5 +1,5 @@
-"""The objects, houses, stations, airports, road stops and waypoints of the picker scenarios (`gui.py`,
-#1513).
+"""The objects, houses, stations, airports, road stops and waypoints of the picker scenarios
+(`gui.py`).
 
 The first-party file `pickers()` has what the pickers of objects and houses tell apart: classes
 of which one offers nothing, one, two and four views, the four answers of the callback for a text,

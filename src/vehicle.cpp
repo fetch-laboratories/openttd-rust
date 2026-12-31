@@ -232,19 +232,6 @@ VehicleEnterTileStates VehicleEnterTile(Vehicle *v, TileIndex tile, int x, int y
 }
 
 /**
- * Check whether we can build infrastructure for the given
- * vehicle type. This to disable building stations etc. when
- * you are not allowed/able to have the vehicle type yet.
- * @param type the vehicle type to check this for
- * @return true if there is any reason why you may build
- *         the infrastructure for the given vehicle type
- */
-bool CanBuildVehicleInfrastructure(VehicleType type, uint8_t subtype)
-{
-	return openttd_rust_can_build_vehicle_infrastructure(type, subtype, &GetRustSharedServices()) != 0;
-}
-
-/**
  * Determines the #LiveryScheme for a vehicle.
  * @param engine_type Engine of the vehicle.
  * @param parent_engine_type Engine of the front vehicle, #EngineID::Invalid() if vehicle is at front itself.

@@ -48,13 +48,6 @@ Window::~Window()
 	delete this->viewport;
 }
 
-/* It goes with the last windows that derive from the class, those of airports and docks (#1513). */
-void PickerWindowBase::Close([[maybe_unused]] int data)
-{
-	ResetObjectToPlace();
-	this->Window::Close();
-}
-
 /* The entries of the handler table of every C++ window: each makes one virtual call. */
 
 static void CloseWindow(OpenTTDWindow *w, int32_t data) noexcept

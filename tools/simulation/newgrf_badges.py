@@ -1,4 +1,4 @@
-"""The badges of the `gui-badge-*` scenarios (`gui.py`, #1513).
+"""The badges of the `gui-badge-*` scenarios (`gui.py`).
 
 The first-party file `badges()` defines classes of badges and gives them to trains, stations, an
 industry and the original's own rail, road and tram types. Between them they reach each rule of
