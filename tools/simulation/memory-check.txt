@@ -149,3 +149,4 @@ gui-station-window
 gui-relay
 gui-story
 gui-linkgraph-overlay
+gui-smallmap-modes
