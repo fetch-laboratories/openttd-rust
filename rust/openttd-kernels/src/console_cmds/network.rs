@@ -693,7 +693,7 @@ fn say(action: NetworkAction, desttype: DestType, dest: u32, msg: &[u8]) {
             false,
         );
     } else {
-        send_chat(action, desttype, dest, msg, 0);
+        let _ = send_chat(action, desttype, dest, msg, 0);
     }
 }
 

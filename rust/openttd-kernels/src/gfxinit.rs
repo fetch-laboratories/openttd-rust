@@ -66,8 +66,6 @@ crate::abi::service_table! {
         /// `BlitterFactory::SelectBlitter(name) != nullptr`, which also makes the C++ object that
         /// forwards to the blitter.
         pub select_blitter: extern "C" fn(ByteSpan) -> u8,
-        /// `if (_networking) NetworkUndrawChatMessage()`.
-        pub undraw_chat_message: extern "C" fn(),
         /// `VideoDriver::GetInstance()->UseSystemCursor()`.
         pub use_system_cursor: extern "C" fn() -> u8,
     }

@@ -26,7 +26,6 @@ int32_t openttd_rust_setting_read(const OpenTTDSettingDesc &sd, const void *obje
 /** Null where no setting has the name. */
 const OpenTTDSettingDesc *openttd_rust_setting_from_name(OpenTTDByteSpan name);
 uint8_t openttd_rust_set_int_setting(const OpenTTDSettingDesc &sd, int32_t value, uint8_t force_newgame);
-uint8_t openttd_rust_set_string_setting(const OpenTTDSettingDesc &sd, OpenTTDByteSpan value, uint8_t force_newgame);
 /** Calls append(target, sd) for each setting with SettingFlag::Sandbox. */
 void openttd_rust_sandbox_settings(void *target, void (OPENTTD_RUST_CALL *append)(void *, const OpenTTDSettingDesc *) noexcept);
 /* The functions of settings_func.h. */

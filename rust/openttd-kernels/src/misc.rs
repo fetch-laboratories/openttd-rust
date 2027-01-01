@@ -181,7 +181,7 @@ pub(crate) fn initialize_game(
     crate::cheat::initialize_cheats();
 
     crate::texteff::init_text_effects();
-    (openers().network_init_chat_message)();
+    crate::network_chat_gui::network_init_chat_message();
     crate::animated_tile::initialize_animated_tiles();
 
     crate::company::initialize_economy();

@@ -14,9 +14,6 @@
 #include "core/format.hpp"
 #include "rust/console_ffi.h"
 
-/* console modes */
-extern "C" IConsoleModes _iconsole_mode; ///< Rust's static (console_gui.rs).
-
 /* console functions */
 
 /* console output */

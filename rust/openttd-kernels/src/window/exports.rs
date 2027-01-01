@@ -19,7 +19,7 @@ use super::mouse::{handle_mouse_events, input_loop};
 use super::opening::{
     bring_window_to_front_by_id, close_all_non_vital_windows, re_init_all_windows,
 };
-use super::placing::{position_network_chat_window, position_news_message, resize_window};
+use super::placing::{position_news_message, resize_window};
 use super::update::update_windows;
 use crate::company_type::CompanyID;
 use crate::geometry_type::Point;
@@ -442,13 +442,6 @@ pub extern "C" fn openttd_rust_window_set_shaded(w: *mut WindowRecord, make_shad
 #[expect(unsafe_code, reason = "export")]
 pub extern "C" fn openttd_rust_window_init_nested(w: *mut WindowRecord, window_number: i32) {
     WindowRef::new(w).init_nested(WindowNumber::from_base(window_number));
-}
-
-/// `PositionNetworkChatWindow`.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "export")]
-pub extern "C" fn openttd_rust_position_network_chat_window(w: *mut WindowRecord) {
-    position_network_chat_window(WindowRef::from_ptr(w));
 }
 
 /// `PositionNewsMessage`.

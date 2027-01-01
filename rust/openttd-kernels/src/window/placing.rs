@@ -663,7 +663,8 @@ pub(crate) fn position_news_message(w: Option<WindowRef>) -> i32 {
 }
 
 /// `PositionNetworkChatWindow`: (re)position network chat window at the screen.
-pub(crate) fn position_network_chat_window(w: Option<WindowRef>) -> i32 {
+#[must_use]
+pub fn position_network_chat_window(w: Option<WindowRef>) -> i32 {
     debug!(misc, 5, "Repositioning network chat window...");
     let setting = settings_client().gui.statusbar_pos.get();
     position_window(w, WindowClass::WC_SEND_NETWORK_MSG, setting)

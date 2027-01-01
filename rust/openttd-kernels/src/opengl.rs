@@ -21,6 +21,7 @@ mod gl;
 #[cfg(test)]
 mod tests;
 
+use crate::alloc_type::ReusableBuffer;
 use crate::bitmath_func::gb;
 use crate::blitter::current_blitter;
 use crate::debug::{Bytes, debug, level};
@@ -240,26 +241,23 @@ fn float(value: i32) -> f32 {
     f64::from(value) as f32
 }
 
-/// `Allocate` of a `ReusableBuffer`: `count` elements of a buffer that never shrinks.
-fn allocate<T: Clone + Default>(buffer: &mut Vec<T>, count: usize) -> &mut [T] {
-    if buffer.len() < count {
-        buffer.resize(count, T::default());
-    }
-    &mut buffer[..count]
-}
-
 /// `log_buf` of `VerifyShader`.
-static SHADER_LOG_BUF: GameState<Vec<u8>> = GameState::new(Vec::new());
+static SHADER_LOG_BUF: GameState<ReusableBuffer<u8>> = GameState::new(ReusableBuffer::new());
 /// `log_buf` of `VerifyProgram`.
-static PROGRAM_LOG_BUF: GameState<Vec<u8>> = GameState::new(Vec::new());
+static PROGRAM_LOG_BUF: GameState<ReusableBuffer<u8>> = GameState::new(ReusableBuffer::new());
 
 /// Output the log of a shader or a program, if there is one.
 #[expect(unsafe_code, reason = "borrows the buffer of the log")]
-fn output_log(log_buf: *mut Vec<u8>, log_len: GLint, valid: bool, get_log: impl FnOnce(&mut [u8])) {
+fn output_log(
+    log_buf: *mut ReusableBuffer<u8>,
+    log_len: GLint,
+    valid: bool,
+    get_log: impl FnOnce(&mut [u8]),
+) {
     if log_len > 0 {
         // SAFETY: The module's contract for its statics; printing the log does not come back here.
         let log_buf = unsafe { &mut *log_buf };
-        let log = allocate(log_buf, usize::try_from(log_len).unwrap_or_default());
+        let log = log_buf.allocate(usize::try_from(log_len).unwrap_or_default());
         get_log(log);
         let log = CStr::from_bytes_until_nul(log).unwrap_or_default();
         // Always print on failure.
@@ -1458,9 +1456,9 @@ static SPRITE_RESOURCES: GameState<SpriteResources> = GameState::new(SpriteResou
 });
 
 /// `buf_rgba` of `OpenGLSprite::Update`.
-static BUF_RGBA: GameState<Vec<Colour>> = GameState::new(Vec::new());
+static BUF_RGBA: GameState<ReusableBuffer<Colour>> = GameState::new(ReusableBuffer::new());
 /// `buf_pal` of `OpenGLSprite::Update`.
-static BUF_PAL: GameState<Vec<u8>> = GameState::new(Vec::new());
+static BUF_PAL: GameState<ReusableBuffer<u8>> = GameState::new(ReusableBuffer::new());
 
 impl OpenGLSprite {
     /// `Create`: create all common resources for sprite rendering. True if no error occurred.
@@ -1627,7 +1625,7 @@ impl OpenGLSprite {
         if self.tex[TEX_RGBA] != 0 {
             /* Unpack pixel data */
             // SAFETY: The module's contract; nothing that this calls comes back here.
-            let rgba = allocate(unsafe { &mut *BUF_RGBA.get() }, width * height);
+            let rgba = unsafe { &mut *BUF_RGBA.get() }.allocate(width * height);
             for (rgba, pixel) in rgba.iter_mut().zip(data) {
                 *rgba = Colour::new(pixel.r, pixel.g, pixel.b, pixel.a);
             }
@@ -1651,7 +1649,7 @@ impl OpenGLSprite {
             let pitch = align(width, 4);
 
             // SAFETY: As above.
-            let pal = allocate(unsafe { &mut *BUF_PAL.get() }, pitch * height);
+            let pal = unsafe { &mut *BUF_PAL.get() }.allocate(pitch * height);
             for y in 0..height {
                 let row = &data[y * width..][..width];
                 for (pal, pixel) in pal[y * pitch..].iter_mut().zip(row) {

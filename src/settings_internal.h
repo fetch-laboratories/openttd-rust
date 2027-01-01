@@ -92,14 +92,7 @@ struct SettingDesc : OpenTTDSettingDesc {
 	 */
 	bool IsIntSetting() const { return this->kind == OpenTTDSettingKind::Int || this->kind == OpenTTDSettingKind::Bool; }
 
-	/**
-	 * Check whether this setting is an string type setting.
-	 * @return True when the underlying type is a string.
-	 */
-	bool IsStringSetting() const { return this->kind == OpenTTDSettingKind::String; }
-
 	inline const struct IntSettingDesc *AsIntSetting() const;
-	inline const struct StringSettingDesc *AsStringSetting() const;
 };
 
 /** Base integer type, including boolean, settings. Only these are shown in the settings UI. */
@@ -127,9 +120,6 @@ struct IntSettingDesc : SettingDesc {
 	int32_t Read(const void *object) const { return openttd_rust_setting_read(*this, object); }
 };
 
-/** String settings. */
-struct StringSettingDesc : SettingDesc {};
-
 /**
  * Get the setting description of this setting as an integer setting.
  * @return The integer setting description.
@@ -140,19 +130,8 @@ inline const IntSettingDesc *SettingDesc::AsIntSetting() const
 	return static_cast<const IntSettingDesc *>(this);
 }
 
-/**
- * Get the setting description of this setting as a string setting.
- * @return The string setting description.
- */
-inline const StringSettingDesc *SettingDesc::AsStringSetting() const
-{
-	assert(this->IsStringSetting());
-	return static_cast<const StringSettingDesc *>(this);
-}
-
 /** Given a name of any setting, return any setting description of it, or \c nullptr. */
 inline const SettingDesc *GetSettingFromName(std::string_view name) { return static_cast<const SettingDesc *>(openttd_rust_setting_from_name(RustByteSpan(name))); }
 inline bool SetSettingValue(const IntSettingDesc *sd, int32_t value, bool force_newgame = false) { return openttd_rust_set_int_setting(*sd, value, force_newgame) != 0; }
-inline bool SetSettingValue(const StringSettingDesc *sd, std::string_view value, bool force_newgame = false) { return openttd_rust_set_string_setting(*sd, RustByteSpan(value), force_newgame) != 0; }
 
 #endif /* SETTINGS_INTERNAL_H */
