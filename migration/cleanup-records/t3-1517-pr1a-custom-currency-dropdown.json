@@ -1,0 +1,14 @@
+[
+  {
+    "kind": "growth",
+    "counter": "exports",
+    "added": {
+      "rust/expanded.rs | openttd_rust_draw_drop_down_button": 1,
+      "rust/expanded.rs | openttd_rust_show_cust_currency": 1
+    },
+    "reason": "Two inline C++ faces over Rust bodies ported in #1517 PR 1a: DrawDropDownButton (src/settings_gui.h, called by still-C++ settingentry_gui.cpp, cheat_gui.cpp, newgrf_gui.cpp, script_gui.cpp, and game_gui.cpp) and ShowCustCurrency (src/settings_gui.cpp, called by still-C++ GameOptionsWindow).",
+    "existing_alternatives": "None: still-C++ windows call DrawDropDownButton and ShowCustCurrency, whose implementations now live in Rust.",
+    "retirement_condition": "When GameOptionsWindow ports in #1517 PR 1b (openttd_rust_show_cust_currency) and when the last remaining C++ caller of DrawDropDownButton ports (openttd_rust_draw_drop_down_button).",
+    "retiring_owner": "#1517 PR 1b (ShowCustCurrency); the latest of #1510, #1518, and #1578 (DrawDropDownButton)"
+  }
+]
