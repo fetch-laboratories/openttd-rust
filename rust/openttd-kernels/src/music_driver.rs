@@ -72,6 +72,13 @@ pub(crate) fn factories() -> impl Iterator<Item = DriverFactory> {
     .into_iter()
 }
 
+/// Register music console commands needed at console startup (`dumpsmf` on non-dedicated Windows,
+/// where pinned `win32_m.cpp` / `dmusic.cpp` static `MidiFile`s registered it before `main`).
+pub(crate) fn register_startup_console_commands() {
+    #[cfg(all(windows, not(openttd_dedicated)))]
+    crate::midifile::reader::register_console_midi_commands();
+}
+
 /// `MusicDriver::GetInstance()`, where the original follows the pointer without a check.
 pub(crate) fn instance() -> &'static dyn MusicDriver {
     crate::driver::active_music_driver().expect("the start of the game selects a music driver")

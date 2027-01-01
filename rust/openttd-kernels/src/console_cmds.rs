@@ -1008,8 +1008,7 @@ pub(crate) fn iconsole_std_lib_register() {
     }
 
     /* Register `dumpsmf` at startup on Windows, where static driver `MidiFile`s did so before `main`. */
-    #[cfg(all(windows, not(openttd_dedicated)))]
-    crate::midifile::reader::register_console_midi_commands();
+    crate::music_driver::register_startup_console_commands();
 
     scripts::SCHEDULED_MONTHLY_TIMER.register_calendar();
 }
