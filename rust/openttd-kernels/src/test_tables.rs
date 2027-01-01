@@ -431,17 +431,6 @@ pub(crate) const VEHICLE_COMMON: crate::vehicle_transactions::CommonServices =
         orders: &ORDERS,
     };
 
-/// `crate::vehicle_transactions::SelectionServices` with every callback unreachable.
-pub(crate) const VEHICLE_SELECTION: crate::vehicle_transactions::SelectionServices =
-    crate::vehicle_transactions::SelectionServices {
-        groups: &FLEET_GROUPS,
-        transactions: &FLEET_TRANSACTIONS,
-        vehicles: &VEHICLE,
-        shared: &SHARED,
-        list_clear: unreachable1,
-        list_push: unreachable2,
-    };
-
 /// `crate::vehicle::GroundServices` for road vehicles, naming `GROUND_VEHICLE`.
 pub(crate) const ROAD_GROUND: crate::vehicle::GroundServices = crate::vehicle::GroundServices {
     physics: &GROUND_VEHICLE,
@@ -464,7 +453,7 @@ pub(crate) const VEHICLE_CONSTRUCT: crate::vehicle_transactions::construct::Serv
 pub(crate) const VEHICLE_MASS: crate::vehicle_transactions::mass::Services =
     crate::vehicle_transactions::mass::Services {
         common: &VEHICLE_COMMON,
-        selection: &VEHICLE_SELECTION,
+        selection: &crate::vehicle_transactions::SelectionServices::TEST_TABLE,
     };
 
 /// `crate::engine::Services` with every callback unreachable.

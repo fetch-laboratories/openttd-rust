@@ -27,7 +27,6 @@ struct OpenTTDCommandCost;
 const OpenTTDEngineServices &EngineServices() noexcept;
 extern "C" {
 uint8_t openttd_rust_engine_enabled_abi(const OpenTTDEngine *);
-extern "C++" inline bool openttd_rust_engine_enabled(const OpenTTDEngine *a1) { return openttd_rust_engine_enabled_abi(a1) != 0; }
 void openttd_rust_engine_reliability(const OpenTTDEngineServices *, const OpenTTDEngine *, bool);
 void openttd_rust_engine_aging_stops(const OpenTTDEngineServices *);
 void openttd_rust_engine_start_one(const OpenTTDEngineServices *, const OpenTTDEngine *, OpenTTDCalendarYMD, uint32_t);

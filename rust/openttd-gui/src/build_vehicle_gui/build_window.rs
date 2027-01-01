@@ -25,6 +25,7 @@ use super::{
     place, set_engine_sort_last_criteria, set_engine_sort_last_order,
     set_engine_sort_show_hidden_engines, sort_function, sort_train_engines_then_wagons,
 };
+use crate::depot_gui::get_vehicle_image_cell_size;
 use crate::dropdown::{replace_drop_down_list, show_drop_down_list};
 use crate::engine_gui::{eng_list_sort, eng_list_sort_partial};
 use crate::misc_gui::show_query_string;
@@ -55,8 +56,8 @@ use openttd_kernels::gui_api::{
     ctrl_pressed, current_company, engine_capabilities, engines, get_company_recolour_offset,
     get_cost, get_height, get_largest_cargo_icon_size, get_power, get_rail_type_info,
     get_road_type_info, get_string, get_string_id_bounding_box,
-    get_union_of_articulated_refit_masks, get_vehicle_image_cell_size, has_power_on_rail_types,
-    has_power_on_road, is_engine_buildable, is_valid_cargo_type, is_variant_hidden,
+    get_union_of_articulated_refit_masks, has_power_on_rail_types, has_power_on_road,
+    is_engine_buildable, is_valid_cargo_type, is_variant_hidden,
     iterate_sorted_standard_cargo_specs, local_company, make_drop_down_list_icon_item,
     make_drop_down_list_string_item, maxdim, network_server, networking, new_window,
     pack_engine_name_d_param, settings_game, sort_button_width, standard_cargo_mask,
@@ -1257,11 +1258,4 @@ pub(crate) fn show_build_vehicle_window(tile: TileIndex, r#type: VehicleType) {
     close_window_by_id(WindowClass::WC_BUILD_VEHICLE, num, true, 0);
 
     BuildVehicleWindow::open(tile, r#type, num);
-}
-
-/// `ShowBuildVehicleWindow`, for `depot_gui.cpp`. It goes with #1511.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_show_build_vehicle_window(tile: TileIndex, r#type: VehicleType) {
-    show_build_vehicle_window(tile, r#type);
 }

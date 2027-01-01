@@ -38,7 +38,16 @@ class Scenario(core.Scenario, total=False):
 
 Run = core.Run
 
-NEWGRF, AI, AI_LIBRARY, SCENARIO, HEIGHTMAP, SOUNDS, MUSIC = 2, 3, 4, 5, 6, 7, 8
+BASE_GRAPHICS, NEWGRF, AI, AI_LIBRARY, SCENARIO, HEIGHTMAP, SOUNDS, MUSIC = (
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+)
 GAME, GAME_LIBRARY = 9, 10
 SERVER_INFO, SERVER_CONTENT = 4, 6
 NULL_SOUNDS = int.from_bytes(b"NULL", "little")
@@ -541,6 +550,48 @@ def mirror_line(cid: int, url: str, size: int | str | None = None) -> str:
     return f"{cid},{SCENARIO},{len(FILES[cid]) if size is None else size},{url}\n"
 
 
+SURVEY_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} \(UTC\)$")
+
+
+def survey_summary(body: bytes) -> list[str]:
+    """Stable invariants of a `/survey` JSON payload without timestamps or secrets."""
+    payload = json.loads(body)
+    if not isinstance(payload, dict):
+        return [f"survey invalid-root {type(payload).__name__}"]
+    key = payload.get("key")
+    key_state = (
+        "empty"
+        if key == ""
+        else ("non-empty" if isinstance(key, str) else type(key).__name__)
+    )
+    date = payload.get("date")
+    date_valid = isinstance(date, str) and bool(SURVEY_DATE_RE.fullmatch(date))
+    session = payload.get("session")
+    info_section = payload.get("info")
+    game = payload.get("game")
+    openttd = info_section.get("openttd") if isinstance(info_section, dict) else None
+    config = (
+        info_section.get("configuration") if isinstance(info_section, dict) else None
+    )
+    return [
+        f"survey {sorted(payload)}",
+        (
+            f"survey-fields schema={payload.get('schema')!r} "
+            f"reason={payload.get('reason')!r} key={key_state} date_utc={date_valid}"
+        ),
+        f"survey-session {sorted(session) if isinstance(session, dict) else None}",
+        f"survey-info {sorted(info_section) if isinstance(info_section, dict) else None}",
+        f"survey-game {sorted(game) if isinstance(game, dict) else None}",
+        (
+            "survey-stable "
+            f"endian={openttd.get('endian') if isinstance(openttd, dict) else None!r} "
+            f"bits={openttd.get('bits') if isinstance(openttd, dict) else None!r} "
+            f"dedicated={openttd.get('dedicated_build') if isinstance(openttd, dict) else None!r} "
+            f"network={config.get('network') if isinstance(config, dict) else None!r}"
+        ),
+    ]
+
+
 def mirror_handler(log: list[str]) -> type[http.server.BaseHTTPRequestHandler]:
     class Mirror(Replies):
         def log_message(self, format: str, *args: Any) -> None:  # noqa: A002, ANN401
@@ -561,8 +612,8 @@ def mirror_handler(log: list[str]) -> type[http.server.BaseHTTPRequestHandler]:
             self.note()
             body = self.rfile.read(int(self.headers["Content-Length"]))
             if self.path == "/survey":
-                # A survey names the time and the machine, so only its form is kept.
-                log.append(f"survey {sorted(json.loads(body))}")
+                # A survey names the time, machine and compiler, so only stable invariants are kept.
+                log.extend(survey_summary(body))
                 return self.reply(200, b"")
             if self.path.startswith("/fetch/"):
                 log.append(f"fetch {body.decode()!r}")
@@ -981,6 +1032,11 @@ REQUIRED = (
     "fetch 'a=1'",
     "fetch '{1}'",
     "dbg: [net:1] Survey: survey results sent",
+    "survey ['date', 'game', 'info', 'key', 'reason', 'schema', 'session']",
+    "survey-fields schema=2 reason='exit' key=empty date_utc=True",
+    "survey-session ['id', 'savegame_size', 'seconds']",
+    "survey-info ['compiler', 'configuration', 'font', 'libraries', 'openttd', 'os', 'plugins']",
+    "survey-game ['companies', 'game_script', 'grfs', 'settings', 'timers']",
     "dbg: [net:3] Detected broadcast addresses:",
     "dbg: [net:3] Listening on 127.0.0.1:0 (IPv4)",
     "CONTENT event connect true",

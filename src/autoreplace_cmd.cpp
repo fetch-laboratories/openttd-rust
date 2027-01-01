@@ -19,7 +19,6 @@
 #include "vehiclelist.h"
 #include "road.h"
 #include "ai/ai.hpp"
-#include "news_func.h"
 #include "strings_func.h"
 #include "autoreplace_cmd.h"
 #include "group_cmd.h"
@@ -31,8 +30,6 @@
 
 #include "rust/vehicle_services.h"
 #include "safeguards.h"
-
-extern void ChangeVehicleNews(VehicleID from_index, VehicleID to_index);
 
 #include "rust/fleet_transaction_services.hpp"
 const OpenTTDFleetTransactionServices &FleetTransactionServices() { return _fleet_transaction_services; }

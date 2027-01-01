@@ -3451,7 +3451,7 @@ pub(crate) fn check_orders(v: VehicleRef, s: &Leaves) {
         let index = v.index();
         crate::news_func::add_vehicle_advice_news_item(
             AdviceType::Order,
-            &crate::strings_func::get_encoded_string(
+            crate::strings_func::get_encoded_string(
                 message,
                 &[crate::strings_type::StringParameterData::Integer(
                     u64::from(index.base()),
@@ -6672,7 +6672,7 @@ pub(crate) fn order_backup_reset_user(user: u32) {
 /// `OrderBackup::Reset`: reset the `OrderBackup`s from GUI/game logic. `t` is the tile of the
 /// order backup; `from_gui` says whether the call came from the GUI, i.e. whether it must be
 /// synced over the network.
-pub(crate) fn order_backup_reset(t: TileIndex, from_gui: bool) {
+pub fn order_backup_reset(t: TileIndex, from_gui: bool) {
     /* The user has CLIENT_ID_SERVER as default when network play is not active,
      * but compiled it. A network client has its own variable for the unique
      * client/user identifier. Finally if networking isn't compiled in the

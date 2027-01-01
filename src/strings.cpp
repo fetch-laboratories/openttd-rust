@@ -50,20 +50,6 @@ EncodedString GetEncodedStringWithArgs(StringID str, std::span<const StringParam
 }
 
 /**
- * Replace a parameter of this EncodedString.
- * @note If the string cannot be decoded for some reason, an empty EncodedString will be returned instead.
- * @param param Index of parameter to replace.
- * @param data New data for parameter.
- * @returns a new EncodedString with the parameter replaced.
- */
-EncodedString EncodedString::ReplaceParam(size_t param, StringParameter &&data) const
-{
-	auto result = OwnRustEncoded(openttd_rust_encoded_replace(reinterpret_cast<const uint8_t *>(this->string.data()), this->string.size(),
-		param, RustEncodedParameter(data), RUST_ENCODED_NUMERIC_ASSERTIONS, RUST_ENCODED_STRING_ASSERTIONS));
-	return EncodedString{CopyRustEncoded(result, this->string)};
-}
-
-/**
  * Decode the bytes of an encoded string.
  * @param encoded The encoded bytes.
  * @returns Decoded raw string.

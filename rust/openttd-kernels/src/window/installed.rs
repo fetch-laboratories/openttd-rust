@@ -21,12 +21,15 @@ use crate::gfx_type::TextColour;
 use crate::goal_type::GoalQuestionType;
 use crate::group_type::GroupID;
 use crate::industry_type::IndustryID;
+use crate::news_gui::NewsId;
+use crate::news_type::NewsStyle;
 use crate::signs_base::SignRef;
 use crate::signs_type::SignID;
 use crate::station_type::StationID;
 use crate::story_type::StoryPageID;
 use crate::strings_type::EncodedString;
 use crate::textbuf_gui::QueryCallbackProc;
+use crate::tile_type::TileIndex;
 use crate::vehicle::VehicleRef;
 use crate::vehicle_type::VehicleType;
 use crate::window_gui::{TooltipCloseCondition, WindowRef};
@@ -47,6 +50,8 @@ pub struct RustWindows {
     pub cc_create_group: fn(GroupID, VehicleType),
     /// `ClearErrorMessages`.
     pub clear_error_messages: fn(),
+    /// `DeleteDepotHighlightOfVehicle`.
+    pub delete_depot_highlight_of_vehicle: fn(VehicleRef),
     /// `DeleteGroupHighlightOfVehicle`.
     pub delete_group_highlight_of_vehicle: fn(VehicleRef),
     /// `DeleteRenameSignWindow`.
@@ -69,6 +74,8 @@ pub struct RustWindows {
     pub iconsole_gui_print: fn(TextColour, &[u8]),
     /// `IConsoleResize`.
     pub iconsole_resize: fn(WindowRef),
+    /// `InitDepotWindowBlockSizes`.
+    pub init_depot_window_block_sizes: fn(),
     /// `InitializeAirportGui`.
     pub initialize_airport_gui: fn(),
     /// `InitializeDockGui`.
@@ -79,12 +86,16 @@ pub struct RustWindows {
     pub initialize_gui: fn(),
     /// `InitializeObjectGui`.
     pub initialize_object_gui: fn(),
+    /// `IsNewsTickerShown`.
+    pub is_news_ticker_shown: fn() -> bool,
     /// `IsOSKOpenedFor`.
     pub is_osk_opened_for: fn(WindowRef, WidgetID) -> bool,
     /// `InitializeRailGui`.
     pub initialize_rail_gui: fn(),
     /// `InitializeRoadGui`.
     pub initialize_road_gui: fn(),
+    /// Open a `NewsWindow` for a news item (`ShowNewspaper`).
+    pub open_news_window: fn(NewsId, NewsStyle),
     /// `ReinitGuiAfterToggleElrail`.
     pub reinit_gui_after_toggle_elrail: fn(bool),
     /// `InitializeRailGUI`.
@@ -101,6 +112,8 @@ pub struct RustWindows {
     pub setup_colours_and_initial_window: fn(),
     /// `ShowClientList`.
     pub show_client_list: fn(),
+    /// `ShowDepotWindow`.
+    pub show_depot_window: fn(TileIndex, VehicleType),
     /// `ShowEnginePreviewWindow`.
     pub show_engine_preview_window: fn(EngineID),
     /// `ShowErrorMessage`.
@@ -174,6 +187,12 @@ pub(crate) fn clear_error_messages() {
     (rust_windows().clear_error_messages)();
 }
 
+/// `DeleteDepotHighlightOfVehicle` (`depot_gui.cpp`): removes the highlight of a vehicle in a
+/// depot window.
+pub(crate) fn delete_depot_highlight_of_vehicle(v: VehicleRef) {
+    (rust_windows().delete_depot_highlight_of_vehicle)(v);
+}
+
 /// `DeleteGroupHighlightOfVehicle` (`group_gui.h`): removes the highlight of a vehicle in a group
 /// window.
 pub(crate) fn delete_group_highlight_of_vehicle(v: VehicleRef) {
@@ -226,6 +245,12 @@ pub(crate) fn iconsole_resize(w: WindowRef) {
     (rust_windows().iconsole_resize)(w);
 }
 
+/// `InitDepotWindowBlockSizes` (`depot_gui.cpp`): set the size of the blocks in the depot window
+/// so they are big enough for the vehicle sprites in the current game.
+pub(crate) fn init_depot_window_block_sizes() {
+    (rust_windows().init_depot_window_block_sizes)();
+}
+
 /// `InitializeAirportGui`: forget the airport that was chosen.
 pub(crate) fn initialize_airport_gui() {
     (rust_windows().initialize_airport_gui)();
@@ -252,6 +277,11 @@ pub(crate) fn initialize_object_gui() {
     (rust_windows().initialize_object_gui)();
 }
 
+/// `IsNewsTickerShown` (`statusbar_gui.h`): checks whether the news ticker is currently being used.
+pub(crate) fn is_news_ticker_shown() -> bool {
+    (rust_windows().is_news_ticker_shown)()
+}
+
 /// `IsOSKOpenedFor` (`querystring_gui.h`): check whether the OSK is opened for a specific editbox:
 /// the editbox `button` of the window `w`.
 pub(crate) fn is_osk_opened_for(w: WindowRef, button: WidgetID) -> bool {
@@ -266,6 +296,11 @@ pub(crate) fn initialize_rail_gui() {
 /// `InitializeRoadGui`: initialize the settings of the pickers for roads.
 pub(crate) fn initialize_road_gui() {
     (rust_windows().initialize_road_gui)();
+}
+
+/// Open a `NewsWindow` for the news item `id` with `style` (`ShowNewspaper`).
+pub(crate) fn open_news_window(id: NewsId, style: NewsStyle) {
+    (rust_windows().open_news_window)(id, style);
 }
 
 /// `ReinitGuiAfterToggleElrail` (`rail_gui.h`): re-initialize rail-build toolbar after toggling
@@ -401,6 +436,11 @@ pub(crate) fn show_client_list() {
     (rust_windows().show_client_list)();
 }
 
+/// `ShowDepotWindow` (`depot_gui.cpp`): opens a depot window.
+pub(crate) fn show_depot_window(tile: TileIndex, r#type: VehicleType) {
+    (rust_windows().show_depot_window)(tile, r#type);
+}
+
 /// `UpdateNewGRFScanStatus` (`newgrf_config.h`): update the `NewGRF` scan status. `num` is the
 /// number of `NewGRF`s scanned so far and `name` is the name of the last scanned `NewGRF`.
 pub(crate) fn update_newgrf_scan_status(num: u32, name: Vec<u8>) {
@@ -420,6 +460,7 @@ pub(crate) const NO_WINDOWS: RustWindows = RustWindows {
     before_newgrf_scan: || {},
     cc_create_group: |_, _| {},
     clear_error_messages: || {},
+    delete_depot_highlight_of_vehicle: |_| {},
     delete_group_highlight_of_vehicle: |_| {},
     delete_rename_sign_window: |_| {},
     get_toolbar_maximal_image_size: Dimension::default,
@@ -431,14 +472,17 @@ pub(crate) const NO_WINDOWS: RustWindows = RustWindows {
     iconsole_gui_init: || {},
     iconsole_gui_print: |_, _| {},
     iconsole_resize: |_| {},
+    init_depot_window_block_sizes: || {},
     initialize_airport_gui: || {},
     initialize_dock_gui: || {},
     initialize_graph_gui: || {},
     initialize_gui: || {},
     initialize_object_gui: || {},
+    is_news_ticker_shown: || false,
     is_osk_opened_for: |_, _| false,
     initialize_rail_gui: || {},
     initialize_road_gui: || {},
+    open_news_window: |_, _| {},
     reinit_gui_after_toggle_elrail: |_| {},
     reset_rail_gui: || {},
     reset_road_toolbar: || {},
@@ -447,6 +491,7 @@ pub(crate) const NO_WINDOWS: RustWindows = RustWindows {
     set_screenshot_window_visibility: |_| {},
     setup_colours_and_initial_window: || {},
     show_client_list: || {},
+    show_depot_window: |_, _| {},
     show_engine_preview_window: |_| {},
     show_error_message: |_, _| {},
     show_first_error: || {},

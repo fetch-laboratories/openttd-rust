@@ -427,7 +427,7 @@ impl SettingDesc {
     }
 
     /// `IntSettingDesc::Write`: set the value of a setting.
-    fn write_int(&self, object: *mut c_void, val: i32) {
+    pub(crate) fn write_int(&self, object: *mut c_void, val: i32) {
         write_value(self.save.address(object), self.save.conv(), i64::from(val));
     }
 

@@ -410,7 +410,7 @@ pub fn draw_frame_rect(r: Rect, colour: Colours, flags: FrameFlags) {
 ///
 /// `r` is the rectangle of the bar, `colour` the colour of the window and `owner` its 'owner'. The
 /// text of the bar is `str`, drawn in `style`.
-pub(crate) fn draw_caption(r: Rect, colour: Colours, owner: Owner, str: &[u8], style: TextStyle) {
+pub fn draw_caption(r: Rect, colour: Colours, owner: Owner, str: &[u8], style: TextStyle) {
     let company_owned = owner.base() < MAX_COMPANIES;
     let scaled = widget_dimensions();
 
@@ -1774,24 +1774,6 @@ pub unsafe extern "C" fn openttd_rust_window_system_bind(services: *const Servic
     SERVICES.exchange(services);
 }
 
-/// `DrawCaption`.
-///
-/// # Safety
-/// `r` and `style` are live for the call, and `str` views live bytes.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "export over the caller's live objects")]
-pub unsafe extern "C" fn openttd_rust_draw_caption(
-    r: *const Rect,
-    colour: Colours,
-    owner: u8,
-    str: ByteSpan,
-    style: *const TextStyle,
-) {
-    // SAFETY: This function's contract.
-    let (r, str, style) = unsafe { (r.read(), str.bytes(), style.read()) };
-    draw_caption(r, colour, Owner::from_base(owner), str, style);
-}
-
 /// `DrawFrameRect`.
 #[unsafe(no_mangle)]
 #[expect(unsafe_code, reason = "export")]
@@ -1890,6 +1872,28 @@ pub unsafe extern "C" fn openttd_rust_window_get_row_from_widget(
     WindowRef::new(window.cast_mut()).get_row_from_widget(clickpos, widget, padding, line_height)
 }
 
+/// `AllEqual`: check if all elements of `items` are equal with respect to `pred`.
+///
+/// Tests adjacent pairs (`std::adjacent_find(..., std::not_fn(pred)) == end`), carrying each
+/// resolved item forward so every visited element is produced once and mismatches short-circuit.
+#[must_use]
+pub fn all_equal<T>(
+    items: impl IntoIterator<Item = T>,
+    mut pred: impl FnMut(&T, &T) -> bool,
+) -> bool {
+    let mut iter = items.into_iter();
+    let Some(mut left) = iter.next() else {
+        return true;
+    };
+    for right in iter {
+        if !pred(&left, &right) {
+            return false;
+        }
+        left = right;
+    }
+    true
+}
+
 #[cfg(test)]
 pub(crate) mod testing {
     //! What a test sets of the dimensions of widgets. Each test has a process of its own.
@@ -1901,5 +1905,32 @@ pub(crate) mod testing {
     pub(crate) fn install_unscaled_dimensions() {
         // SAFETY: The parent module's contract; the store takes no reference.
         unsafe { SCALED.get().write(WidgetDimensions::UNSCALED) };
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::all_equal;
+
+    #[test]
+    fn all_equal_tests_adjacent_pairs_once_per_visited_element() {
+        assert!(all_equal(std::iter::empty::<i32>(), |a, b| a == b));
+        assert!(all_equal([7], |a, b| a == b));
+
+        // Non-transitive predicate: adjacent pairs match even though first and last differ.
+        let mut visited = Vec::new();
+        assert!(all_equal(
+            [0_i32, 1, 2].into_iter().inspect(|&x| visited.push(x)),
+            |a, b| (b - a).abs() <= 1,
+        ));
+        assert_eq!(visited, [0, 1, 2]);
+
+        // Short-circuits on the first failing adjacent pair without visiting later elements.
+        let mut visited = Vec::new();
+        assert!(!all_equal(
+            [1_i32, 1, 4, 4].into_iter().inspect(|&x| visited.push(x)),
+            |a, b| a == b,
+        ));
+        assert_eq!(visited, [1, 1, 4]);
     }
 }

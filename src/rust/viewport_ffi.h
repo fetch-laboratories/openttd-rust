@@ -27,7 +27,6 @@ uint8_t OPENTTD_RUST_CALL openttd_rust_handle_place_push_button(OpenTTDWindow *w
 /** Reset the cursor and mouse mode handling back to default (normal cursor, only clicking in windows). */
 void OPENTTD_RUST_CALL openttd_rust_reset_object_to_place();
 /** The scrolls return whether the destination of the viewport was changed. A Z of -1 is the height of the map there. */
-uint8_t OPENTTD_RUST_CALL openttd_rust_scroll_main_window_to(int32_t x, int32_t y, int32_t z, bool instant);
 uint8_t OPENTTD_RUST_CALL openttd_rust_scroll_main_window_to_tile(uint32_t tile, bool instant);
 uint8_t OPENTTD_RUST_CALL openttd_rust_scroll_window_to(int32_t x, int32_t y, int32_t z, OpenTTDWindow *w, bool instant);
 uint8_t OPENTTD_RUST_CALL openttd_rust_scroll_window_to_tile(uint32_t tile, OpenTTDWindow *w, bool instant);

@@ -7,6 +7,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -301,6 +302,22 @@ def game_slot() -> Generator[None, None, None]:
         yield
 
 
+@contextlib.contextmanager
+def mask_stops() -> Generator[None, None, None]:
+    """Block SIGTERM/SIGHUP/SIGINT while starting a worker thread so the thread
+    atomically inherits that mask and process-directed stops always land on the
+    main thread (interrupting blocking syscalls instead of stranding it; #1742)."""
+    if not hasattr(signal, "pthread_sigmask"):
+        yield
+        return
+    blocked = (signal.SIGTERM, signal.SIGHUP, signal.SIGINT)
+    previous = signal.pthread_sigmask(signal.SIG_BLOCK, blocked)
+    try:
+        yield
+    finally:
+        signal.pthread_sigmask(signal.SIG_SETMASK, previous)
+
+
 def benchmark_run(
     command: list[str],
     *,
@@ -327,7 +344,8 @@ def benchmark_run(
 
         watchdog = threading.Timer(timeout, kill)
         try:
-            watchdog.start()
+            with mask_stops():
+                watchdog.start()
             code = child.wait()
         except BaseException:
             child.kill()

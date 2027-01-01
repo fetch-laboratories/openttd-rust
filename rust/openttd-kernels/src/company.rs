@@ -1947,9 +1947,9 @@ pub(crate) fn cmd_company_ctrl(
                 let cni = CompanyNewsInformation::new(STR_NEWS_COMPANY_BANKRUPT_TITLE, c, None);
                 let headline = get_encoded_string(
                     STR_NEWS_COMPANY_BANKRUPT_DESCRIPTION,
-                    &[StringParameterData::String(&cni.company_name())],
+                    &[StringParameterData::String(&cni.company_name)],
                 );
-                add_company_news_item(&headline, cni);
+                add_company_news_item(headline, cni);
 
                 // Remove the company
                 change_ownership_of_company_items(s, ownership, c.index(), Owner::INVALID_OWNER);
@@ -2970,9 +2970,9 @@ fn company_check_bankrupt(s: &Services, c: CompanyRef) {
             let cni = CompanyNewsInformation::new(STR_NEWS_COMPANY_IN_TROUBLE_TITLE, c, None);
             let headline = get_encoded_string(
                 STR_NEWS_COMPANY_IN_TROUBLE_DESCRIPTION,
-                &[StringParameterData::String(&cni.company_name())],
+                &[StringParameterData::String(&cni.company_name)],
             );
-            add_company_news_item(&headline, cni);
+            add_company_news_item(headline, cni);
             crate::ai::broadcast_new_event(
                 &ScriptEvent::company_in_trouble(c.index()),
                 CompanyID::Invalid,
@@ -3414,8 +3414,8 @@ fn handle_economy_fluctuations() {
             fluct,
             -(crate::bitmath_func::gb(random_func::random(), 0, 2) as i16)
         );
-        add_news_item(&AddNewsItemArgs::new(
-            &get_encoded_string(STR_NEWS_BEGIN_OF_RECESSION, &[]),
+        add_news_item(AddNewsItemArgs::new(
+            get_encoded_string(STR_NEWS_BEGIN_OF_RECESSION, &[]),
             NewsType::Economy,
             NewsStyle::Normal,
             NewsFlags::default(),
@@ -3426,8 +3426,8 @@ fn handle_economy_fluctuations() {
             fluct,
             (crate::bitmath_func::gb(random_func::random(), 0, 8) + 312) as i16
         );
-        add_news_item(&AddNewsItemArgs::new(
-            &get_encoded_string(STR_NEWS_END_OF_RECESSION, &[]),
+        add_news_item(AddNewsItemArgs::new(
+            get_encoded_string(STR_NEWS_END_OF_RECESSION, &[]),
             NewsType::Economy,
             NewsStyle::Normal,
             NewsFlags::default(),
@@ -3567,27 +3567,25 @@ fn do_acquire_company(
         c,
         Some(CompanyRef::get(s, current)),
     );
-    let company_name = cni.company_name();
-    let other_company_name = cni.other_company_name();
     let headline = if hostile_takeover {
         get_encoded_string(
             STR_NEWS_MERGER_TAKEOVER_TITLE,
             &[
-                StringParameterData::String(&company_name),
-                StringParameterData::String(&other_company_name),
+                StringParameterData::String(&cni.company_name),
+                StringParameterData::String(&cni.other_company_name),
             ],
         )
     } else {
         get_encoded_string(
             STR_NEWS_COMPANY_MERGER_DESCRIPTION,
             &[
-                StringParameterData::String(&company_name),
-                StringParameterData::String(&other_company_name),
+                StringParameterData::String(&cni.company_name),
+                StringParameterData::String(&cni.other_company_name),
                 Integer(read_field!(c.finances(), bankrupt_value).cast_unsigned()),
             ],
         )
     };
-    add_company_news_item(&headline, cni);
+    add_company_news_item(headline, cni);
     crate::ai::broadcast_new_event(
         &ScriptEvent::company_merger(ci, current),
         CompanyID::Invalid,

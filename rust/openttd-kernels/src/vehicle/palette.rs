@@ -125,15 +125,5 @@ pub fn get_vehicle_palette(v: VehicleRef) -> PaletteID {
     get_engine_colour_map(v.engine_type(), v.owner(), first_engine, Some(v))
 }
 
-/// `GetEnginePalette`, for the C++ windows.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_get_engine_palette(engine_type: u16, company: u8) -> PaletteID {
-    get_engine_palette(
-        EngineID::from_base(engine_type),
-        CompanyID::from_base(company),
-    )
-}
-
 #[cfg(test)]
 mod tests;

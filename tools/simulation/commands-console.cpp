@@ -8,7 +8,6 @@
 #include "core/backup_type.hpp"
 #include "core/random_func.hpp"
 #include "ground_vehicle.hpp"
-#include "news_gui.h"
 #include "signal_func.h"
 #include "string_func.h"
 #include "cargo-pool-fixture.hpp"
@@ -99,17 +98,6 @@ static void StepChain(uint32_t id)
 	}
 }
 
-static void StepNews()
-{
-	for (const NewsItem &item : GetNews()) {
-		if (item.advice_type != AdviceType::AutorenewFailed) continue;
-		std::string text = item.headline.GetDecodedString();
-		std::erase_if(text, [](char c) { return c != '\n' && (c < ' ' || c > '~'); });
-		std::ranges::replace(text, '\n', ' ');
-		fmt::print(stderr, "STEP news {} {}\n", std::get<VehicleID>(item.ref1), text);
-	}
-}
-
 static bool CommandSteps(std::span<std::string_view> args)
 {
 	if (args.size() != 2) return false;
@@ -122,7 +110,6 @@ static bool CommandSteps(std::span<std::string_view> args)
 		uint32_t id = 0;
 		in >> step;
 		if (step == "console") { IConsoleCmdExec(line.substr(step.size() + 1)); continue; }
-		if (step == "news") { StepNews(); continue; }
 		in >> id;
 		CommandNeed(!in.fail(), __LINE__);
 		if (step == "chain") { StepChain(id); continue; }

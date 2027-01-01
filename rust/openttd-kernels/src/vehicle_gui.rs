@@ -302,13 +302,6 @@ pub fn start_stop_vehicle(v: VehicleRef, texteffect: bool) {
     .post_at(v.tile(), message, callback);
 }
 
-/// `StartStopVehicle`, for the C++ depot window. It goes with #1511 PR 4.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_start_stop_vehicle(v: VehicleRef, texteffect: bool) {
-    start_stop_vehicle(v, texteffect);
-}
-
 /// `StopGlobalFollowVehicle`: the main view no longer follows a vehicle that goes.
 pub(crate) fn stop_global_follow_vehicle(v: VehicleRef) {
     #[cfg(test)]
@@ -367,13 +360,6 @@ pub fn vehicles_clicked(vehicles: &[VehicleID]) -> bool {
     }
 
     callback_wnd().on_vehicles_select(vehicles)
-}
-
-/// `VehicleClicked(v)`, for the C++ windows.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_vehicle_clicked(v: VehicleRef) -> u8 {
-    vehicle_clicked(v).into()
 }
 
 /// `GetWindowClassForVehicleType`: get the window class for the vehicle list of the given

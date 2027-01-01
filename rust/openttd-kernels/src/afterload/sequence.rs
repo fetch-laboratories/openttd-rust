@@ -112,8 +112,6 @@ crate::abi::service_table! {
     /// The tables, addresses and leaves of `AfterLoadGame` and `ReloadNewGRFData`. A leaf runs
     /// the one original call it names, into C++ that a later phase ports.
     "OpenTTDAfterLoadServices" ["afterload"] => pub struct Services {
-        /// `DeleteInvalidEngineNews()`.
-        pub delete_invalid_engine_news: extern "C" fn(),
         /// The road command table, for `UpdateNearestTownForRoadTiles`.
         pub road: *const RoadCommandServices,
         /// The session's table, which names the shared, company, town, station, link graph and
@@ -1933,7 +1931,7 @@ pub(crate) fn reload_newgrf_data(a: &Services) -> Result<(), &'static CStr> {
     /* Check and update house and town values */
     crate::town::house::update_houses_and_towns(a.town(), s);
     /* Delete news referring to no longer existing entities */
-    (a.delete_invalid_engine_news)();
+    crate::news_gui::delete_invalid_engine_news(vs);
     /* Update livery selection windows */
     let mut i = CompanyID::Begin;
     while i < MAX_COMPANIES {

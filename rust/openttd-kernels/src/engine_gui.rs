@@ -194,16 +194,13 @@ pub fn draw_vehicle_engine(picture: &EnginePicture) {
     }
 }
 
-/// `GetTrainSpriteSize`, `GetRoadVehSpriteSize`, `GetShipSpriteSize` or `GetAircraftSpriteSize`, by
-/// the engine's own type: get the size of the sprite of an engine heading west (used for lists).
-///
-/// `image_type` is the context the sprite is used in.
-#[must_use]
-pub fn get_engine_sprite_size(engine: EngineID, image_type: EngineImageType) -> EngineSpriteSize {
-    let s = vehicle_resolver();
-    let e = crate::engine_capabilities::get(s.capabilities, engine);
-
-    match e.r#type() {
+fn engine_sprite_size(
+    s: &crate::newgrf_vehicle::Services,
+    r#type: VehicleType,
+    engine: EngineID,
+    image_type: EngineImageType,
+) -> EngineSpriteSize {
+    match r#type {
         VehicleType::VEH_TRAIN => crate::train::get_train_sprite_size(s, engine, image_type),
         VehicleType::VEH_ROAD => crate::road::get_road_veh_sprite_size(s, engine, image_type),
         VehicleType::VEH_SHIP => crate::ship_control::get_ship_sprite_size(s, engine, image_type),
@@ -214,56 +211,26 @@ pub fn get_engine_sprite_size(engine: EngineID, image_type: EngineImageType) -> 
     }
 }
 
-/// `DrawVehicleEngine`, for the C++ windows.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_draw_vehicle_engine(
-    left: i32,
-    right: i32,
-    preferred_x: i32,
-    y: i32,
-    engine: u16,
-    pal: PaletteID,
-    image_type: EngineImageType,
-) {
-    draw_vehicle_engine(&EnginePicture {
-        left,
-        right,
-        preferred_x,
-        y,
-        engine: EngineID::from_base(engine),
-        pal,
-        image_type,
-    });
-}
-
-/// [`get_engine_sprite_size`], for the C++ windows, which need not initialize the results.
+/// Get the size of the sprite of an engine heading west (used for lists), for a known vehicle type.
 ///
-/// # Safety
-/// `width`, `height`, `xoffs` and `yoffs` are aligned and valid for writes.
-#[expect(unsafe_code, reason = "a C ABI export that stores its results")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_get_engine_sprite_size(
-    engine: u16,
-    width: *mut u32,
-    height: *mut u32,
-    xoffs: *mut i32,
-    yoffs: *mut i32,
+/// Dispatches to `GetTrainSpriteSize`, `GetRoadVehSpriteSize`, `GetShipSpriteSize` or
+/// `GetAircraftSpriteSize`. `image_type` is the context the sprite is used in.
+#[must_use]
+pub fn get_engine_sprite_size_for_type(
+    r#type: VehicleType,
+    engine: EngineID,
     image_type: EngineImageType,
-) {
-    let size = get_engine_sprite_size(EngineID::from_base(engine), image_type);
-    // SAFETY: The caller's contract.
-    unsafe {
-        width.write(size.width);
-        height.write(size.height);
-        xoffs.write(size.xoffs);
-        yoffs.write(size.yoffs);
-    }
+) -> EngineSpriteSize {
+    engine_sprite_size(vehicle_resolver(), r#type, engine, image_type)
 }
 
-/// `GetEngineCategoryName`, for `news_gui.cpp`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_get_engine_category_name(engine: u16) -> u32 {
-    get_engine_category_name(EngineID::from_base(engine)).base()
+/// `GetTrainSpriteSize`, `GetRoadVehSpriteSize`, `GetShipSpriteSize` or `GetAircraftSpriteSize`, by
+/// the engine's own type: get the size of the sprite of an engine heading west (used for lists).
+///
+/// `image_type` is the context the sprite is used in.
+#[must_use]
+pub fn get_engine_sprite_size(engine: EngineID, image_type: EngineImageType) -> EngineSpriteSize {
+    let s = vehicle_resolver();
+    let e = crate::engine_capabilities::get(s.capabilities, engine);
+    engine_sprite_size(s, e.r#type(), engine, image_type)
 }

@@ -13,7 +13,6 @@
 #include "error_func.h"
 #include "station_base.h"
 #include "train.h"
-#include "news_func.h"
 #include "company_func.h"
 #include "newgrf_text.h"
 #include "strings_func.h"

@@ -1851,13 +1851,6 @@ pub(crate) fn show_company_group_for_vehicle(v: VehicleRef) {
     show_company_group_internal(true, v.owner(), v.r#type(), v.group_id());
 }
 
-/// `ShowCompanyGroupForVehicle`, for the C++ windows.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_show_company_group_for_vehicle(v: VehicleRef) {
-    show_company_group_for_vehicle(v);
-}
-
 /// `FindVehicleGroupWindow`: finds a group list window determined by vehicle type and owner of
 /// groups. [`WindowRef::with_state`] is the original's cast.
 fn find_vehicle_group_window(vt: VehicleType, owner: Owner) -> Option<WindowRef> {

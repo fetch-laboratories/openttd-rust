@@ -9,7 +9,6 @@
 //!
 //! [`get_string`] formats in `strings.rs`, and [`get_encoded_string`] encodes in `encoded.rs`.
 
-use crate::control_codes::{SCC_ENCODED, SCC_ENCODED_INTERNAL, SCC_RECORD_SEPARATOR};
 use crate::encoded::{self, Descriptor};
 use crate::services_assert::{asserting, native_assert};
 use crate::strings::get_string_with_params;
@@ -103,14 +102,7 @@ fn encode<'t>(
     params: impl IntoIterator<Item = StringParameterData<'t>>,
 ) -> EncodedString {
     let result = encoded::get_encoded_string_with_args(id, params, asserting());
-    let view = result.view();
-    if view.assertion_kind != 0 {
-        let (len, c) = (view.assertion_length, view.assertion_codepoint);
-        native_assert!(
-            len == 0
-                || (c != SCC_ENCODED && c != SCC_ENCODED_INTERNAL && c != SCC_RECORD_SEPARATOR)
-        );
-    }
+    encoded::assert_encoded_result(&result);
     EncodedString::from_encoded(result.into_bytes())
 }
 
@@ -193,5 +185,25 @@ mod tests {
             (over, crate::services_assert::failure_count()),
             (StringID::from_base(655_360), 1)
         );
+    }
+
+    /// Where the build asserts, an encoded string parameter reaches the native assertion via both
+    /// `get_encoded_string` and `EncodedString::replace_param`.
+    #[test]
+    fn an_encoded_string_parameter_reaches_the_native_assertion() {
+        use super::get_encoded_string;
+        use crate::strings_type::StringParameterData;
+
+        crate::services_assert::isolate_test!(isolate_test_record);
+        let inner = get_encoded_string(StringID::from_base(1), &[]);
+        let _ = get_encoded_string(
+            StringID::from_base(2),
+            &[StringParameterData::String(inner.as_bytes())],
+        );
+        assert_eq!(crate::services_assert::failure_count(), 1);
+
+        let outer = get_encoded_string(StringID::from_base(2), &[StringParameterData::Integer(0)]);
+        let _ = outer.replace_param(0, StringParameterData::String(inner.as_bytes()));
+        assert_eq!(crate::services_assert::failure_count(), 2);
     }
 }

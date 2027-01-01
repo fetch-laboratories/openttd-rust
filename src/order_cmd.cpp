@@ -11,7 +11,6 @@
 #include "debug.h"
 #include "command_func.h"
 #include "company_func.h"
-#include "news_func.h"
 #include "strings_func.h"
 #include "timetable.h"
 #include "vehicle_func.h"

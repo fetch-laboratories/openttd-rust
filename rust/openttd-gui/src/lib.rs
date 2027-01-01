@@ -18,6 +18,7 @@ mod bridge_gui;
 mod build_vehicle_gui;
 mod console_gui;
 mod date_gui;
+mod depot_gui;
 #[cfg(test)]
 mod desc_text;
 mod dock_gui;
@@ -40,6 +41,7 @@ mod network_content_gui;
 mod network_gui;
 mod newgrf_badge_gui;
 mod newgrf_gui;
+mod news_gui;
 mod object_gui;
 mod osk_gui;
 mod picker_gui;
@@ -104,6 +106,10 @@ static RUST_WINDOW_DESCS: &[(&str, u32, &RustWindowDesc)] = &[
     ),
     ("console_gui.cpp", 0, &console_gui::CONSOLE_WINDOW_DESC),
     ("date_gui.cpp", 0, &date_gui::SET_DATE_DESC),
+    ("depot_gui.cpp", 0, &depot_gui::TRAIN_DEPOT_DESC),
+    ("depot_gui.cpp", 1, &depot_gui::ROAD_DEPOT_DESC),
+    ("depot_gui.cpp", 2, &depot_gui::SHIP_DEPOT_DESC),
+    ("depot_gui.cpp", 3, &depot_gui::AIRCRAFT_DEPOT_DESC),
     ("dock_gui.cpp", 0, &dock_gui::BUILD_DOCKS_TOOLBAR_DESC),
     ("dock_gui.cpp", 1, &dock_gui::BUILD_DOCKS_SCEN_TOOLBAR_DESC),
     ("dock_gui.cpp", 2, &dock_gui::BUILD_DOCK_STATION_DESC),
@@ -195,6 +201,12 @@ static RUST_WINDOW_DESCS: &[(&str, u32, &RustWindowDesc)] = &[
     ("newgrf_gui.cpp", 1, &newgrf_gui::settings::NEWGRF_DESC),
     ("newgrf_gui.cpp", 2, &newgrf_gui::preset::SAVE_PRESET_DESC),
     ("newgrf_gui.cpp", 3, &newgrf_gui::scan::SCAN_PROGRESS_DESC),
+    ("news_gui.cpp", 0, &news_gui::NORMAL_NEWS_DESC),
+    ("news_gui.cpp", 1, &news_gui::VEHICLE_NEWS_DESC),
+    ("news_gui.cpp", 2, &news_gui::COMPANY_NEWS_DESC),
+    ("news_gui.cpp", 3, &news_gui::THIN_NEWS_DESC),
+    ("news_gui.cpp", 4, &news_gui::SMALL_NEWS_DESC),
+    ("news_gui.cpp", 5, &news_gui::MESSAGE_HISTORY_DESC),
     ("object_gui.cpp", 0, &object_gui::BUILD_OBJECT_DESC),
     ("osk_gui.cpp", 0, &osk_gui::OSK_DESC),
     ("rail_gui.cpp", 0, &rail_gui::BUILD_RAIL_DESC),
@@ -272,6 +284,7 @@ static WINDOWS: RustWindows = RustWindows {
     before_newgrf_scan: newgrf_gui::settings::before_newgrf_scan,
     cc_create_group: group_gui::cc_create_group,
     clear_error_messages: error_gui::clear_error_messages,
+    delete_depot_highlight_of_vehicle: depot_gui::delete_depot_highlight_of_vehicle,
     delete_group_highlight_of_vehicle: group_gui::delete_group_highlight_of_vehicle,
     delete_rename_sign_window: signs_gui::delete_rename_sign_window,
     get_toolbar_maximal_image_size: toolbar_gui::get_toolbar_maximal_image_size,
@@ -283,14 +296,17 @@ static WINDOWS: RustWindows = RustWindows {
     iconsole_gui_init: console_gui::iconsole_gui_init,
     iconsole_gui_print: console_gui::iconsole_gui_print,
     iconsole_resize: console_gui::iconsole_resize,
+    init_depot_window_block_sizes: depot_gui::init_depot_window_block_sizes,
     initialize_airport_gui: airport_gui::initialize_airport_gui,
     initialize_dock_gui: dock_gui::initialize_dock_gui,
     initialize_graph_gui: graph_gui::initialize_graph_gui,
     initialize_gui: vehicle_gui_base::initialize_gui,
     initialize_object_gui: object_gui::initialize_object_gui,
+    is_news_ticker_shown: statusbar_gui::is_news_ticker_shown,
     is_osk_opened_for: osk_gui::is_osk_opened_for,
     initialize_rail_gui: rail_gui::initialize_rail_gui,
     initialize_road_gui: road_gui::initialize_road_gui,
+    open_news_window: news_gui::open_news_window,
     reinit_gui_after_toggle_elrail: rail_gui::reinit_gui_after_toggle_elrail,
     reset_rail_gui: rail_gui::reset_rail_gui,
     reset_road_toolbar: road_gui::reset_road_toolbar,
@@ -299,6 +315,7 @@ static WINDOWS: RustWindows = RustWindows {
     set_screenshot_window_visibility: screenshot_gui::set_screenshot_window_visibility,
     setup_colours_and_initial_window: main_gui::setup_colours_and_initial_window,
     show_client_list: network_gui::client_list::show_client_list,
+    show_depot_window: depot_gui::show_depot_window,
     show_engine_preview_window: engine_gui::show_engine_preview_window,
     show_error_message: error_gui::show_error_message,
     show_first_error: error_gui::show_first_error,

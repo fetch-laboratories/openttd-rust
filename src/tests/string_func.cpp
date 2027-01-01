@@ -198,30 +198,3 @@ TEST_CASE("StrTrimView") {
 		CHECK(StrTrimView(input, StringConsumer::WHITESPACE_NO_NEWLINE) == expected);
 	}
 }
-
-TEST_CASE("EncodedString::ReplaceParam - positive")
-{
-	/* Test that two encoded strings with different parameters are not the same. */
-	EncodedString string1 = GetEncodedString(STR_NULL, "Foo"sv, 10, "Bar"sv);
-	EncodedString string2 = GetEncodedString(STR_NULL, "Foo"sv, 15, "Bar"sv);
-	CHECK(string1 != string2);
-
-	/* Test that replacing parameter results in the same string. */
-	EncodedString string3 = string1.ReplaceParam(1, 15);
-	CHECK(string2 == string3);
-}
-
-TEST_CASE("EncodedString::ReplaceParam - negative")
-{
-	EncodedString string1 = GetEncodedString(STR_NULL, "Foo"sv, -1, "Bar"sv);
-	EncodedString string2 = GetEncodedString(STR_NULL, "Foo"sv, -2, "Bar"sv);
-	EncodedString string3 = GetEncodedString(STR_NULL, "Foo"sv, 0xFFFF'FFFF'FFFF'FFFF, "Bar"sv);
-	/* Test that two encoded strings with different parameters are not the same. */
-	CHECK(string1 != string2);
-	/* Test that signed values are stored as unsigned. */
-	CHECK(string1 == string3);
-
-	/* Test that replacing parameter results in the same string. */
-	EncodedString string4 = string1.ReplaceParam(1, -2);
-	CHECK(string2 == string4);
-}

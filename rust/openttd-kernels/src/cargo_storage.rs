@@ -2536,16 +2536,6 @@ pub unsafe extern "C" fn openttd_rust_cargo_list_action_count(
         (*VehicleCargoList::of(l.cast_mut())).action_count(MoveToAction::from_underlying(action))
     }
 }
-/// `VehicleCargoList::StoredCount`.
-///
-/// # Safety
-/// `l` is a live vehicle list.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "the exported symbol and the caller's list")]
-pub unsafe extern "C" fn openttd_rust_cargo_list_stored(l: *const CargoList) -> u32 {
-    // SAFETY: The caller's live vehicle list.
-    unsafe { (*VehicleCargoList::of(l.cast_mut())).stored_count() }
-}
 /// `CargoList::InvalidateCache`.
 ///
 /// # Safety

@@ -11,7 +11,6 @@
 #include "core/container_func.hpp"
 #include "company_func.h"
 #include "command_func.h"
-#include "news_func.h"
 #include "aircraft.h"
 #include "newgrf.h"
 #include "newgrf_engine.h"
@@ -21,7 +20,6 @@
 #include "string_func.h"
 #include "ai/ai.hpp"
 #include "core/pool_func.hpp"
-#include "engine_gui.h"
 #include "engine_func.h"
 #include "engine_base.h"
 #include "company_base.h"
@@ -52,15 +50,6 @@ Engine::Engine(VehicleType type, uint16_t local_id) : record(_engine_pool, this-
 {
 	this->record->index = this->index;
 	openttd_rust_engine_construct(this->record.get(), type, local_id);
-}
-
-/**
- * Checks whether the engine is a valid (non-articulated part of an) engine.
- * @return true if enabled
- */
-bool Engine::IsEnabled() const
-{
-	return openttd_rust_engine_enabled(RustEngine(this));
 }
 
 /**

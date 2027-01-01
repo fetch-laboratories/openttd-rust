@@ -34,7 +34,6 @@ public:
 	Engine(const Engine &) = delete;
 	Engine &operator=(const Engine &) = delete;
 	Engine(VehicleType type, uint16_t local_id);
-	bool IsEnabled() const;
 
 	Money GetRunningCost() const;
 	uint16_t GetRange() const;

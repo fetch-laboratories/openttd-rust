@@ -45,7 +45,8 @@ fn map(s: &Services) -> Map {
 }
 
 /// `RoadVehicle::IsBus`: check whether a roadvehicle is a bus.
-pub(crate) fn is_bus(v: VehicleRef) -> bool {
+#[must_use]
+pub fn is_bus(v: VehicleRef) -> bool {
     native_assert!(v.is_front_engine());
     is_cargo_in_class(
         v.cargo_type(),

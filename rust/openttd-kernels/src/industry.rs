@@ -1136,13 +1136,13 @@ fn change_industry_production_news(i: *mut Industry, str: StringID, closeit: boo
         let tile = location(i).tile;
         let diff = svc.shared().map().diff(1, 1);
         add_tile_news_item(
-            &headline,
+            headline,
             nt,
             tile + diff,
             crate::station_type::StationID::Invalid,
         );
     } else {
-        add_industry_news_item(&headline, nt, index);
+        add_industry_news_item(headline, nt, index);
     }
 }
 /// The news category of `WhoCanServiceIndustry`'s result.
@@ -1175,7 +1175,7 @@ fn report_news_production_change_industry(
     let nt = servicing_news_type(servicing(i, svc));
     let index = industry_index(i);
     add_industry_news_item(
-        &get_encoded_string(
+        get_encoded_string(
             if percent >= 0 {
                 STR_NEWS_INDUSTRY_PRODUCTION_INCREASE_SMOOTH
             } else {

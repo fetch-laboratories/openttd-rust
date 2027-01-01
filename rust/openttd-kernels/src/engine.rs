@@ -320,7 +320,8 @@ fn is_interactive_company(s: &Services, company: CompanyID) -> bool {
 
 /// `Engine::IsEnabled`: checks whether the engine is a valid (non-articulated part of an)
 /// engine.
-pub(crate) fn is_enabled(e: EngineRef) -> bool {
+#[must_use]
+pub fn is_enabled(e: EngineRef) -> bool {
     e.info().string_id() != STR_NEWGRF_INVALID_ENGINE && e.info().climates().test(landscape())
 }
 
@@ -1093,10 +1094,10 @@ fn new_vehicle_available(s: &Services, e: EngineRef) {
                 )),
             ],
         );
-        add_news_item(&AddNewsItemArgs {
-            ref1: NewsReference::Engine(index).record(),
+        add_news_item(AddNewsItemArgs {
+            ref1: NewsReference::Engine(index),
             ..AddNewsItemArgs::new(
-                &headline,
+                headline,
                 NewsType::NewVehicles,
                 NewsStyle::Vehicle,
                 NewsFlags::default(),

@@ -272,7 +272,7 @@ impl Handle {
     }
     /// `Train::From`'s type assertion, `assert(v->type == VEH_TRAIN)`, over the type
     /// `kind` reads.
-    pub(crate) fn assert_from(kind: impl FnOnce() -> VehicleType) {
+    pub fn assert_from(kind: impl FnOnce() -> VehicleType) {
         native_assert!(kind() == VehicleType::VEH_TRAIN);
     }
     /// `Train::From(v)`: the handle of a vehicle that is a train, with `Train::From`'s type
@@ -2347,7 +2347,7 @@ impl Game<'_> {
                 had | StationHadVehicleOfType::HVOT_TRAIN,
             );
             add_vehicle_news_item(
-                &get_encoded_string(
+                get_encoded_string(
                     STR_NEWS_FIRST_TRAIN_ARRIVAL,
                     &[Integer(u64::from(station.base()))],
                 ),
@@ -2640,7 +2640,7 @@ impl Game<'_> {
 
         crate::witness::hit(crate::witness::TRAIN_COLLISION);
         add_tile_news_item(
-            &get_encoded_string(STR_NEWS_TRAIN_CRASH, &[Integer(u64::from(num_victims))]),
+            get_encoded_string(STR_NEWS_TRAIN_CRASH, &[Integer(u64::from(num_victims))]),
             NewsType::Accident,
             v.vehicle().tile(),
             StationID::Invalid,
@@ -3750,7 +3750,7 @@ impl Game<'_> {
                     {
                         add_vehicle_advice_news_item(
                             AdviceType::TrainStuck,
-                            &get_encoded_string(
+                            get_encoded_string(
                                 STR_NEWS_TRAIN_IS_STUCK,
                                 &[Integer(u64::from(v.vehicle().index().base()))],
                             ),

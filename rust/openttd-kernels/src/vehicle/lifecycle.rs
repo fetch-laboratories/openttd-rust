@@ -195,7 +195,7 @@ fn pre_destructor(v: VehicleRef, vs: &VehicleServices) {
     // SAFETY: The live vehicle's cargo list, which nothing else borrows.
     unsafe { VehicleCargoList::truncate(v.cargo(), u32::MAX) };
     crate::orders::delete_vehicle_orders(v, false, true, vs.orders());
-    (vs.delete_depot_highlight)(v);
+    crate::window::installed::delete_depot_highlight_of_vehicle(v);
 
     stop_global_follow_vehicle(v);
 }
@@ -308,7 +308,7 @@ pub(crate) fn handle_pathfinding_result(v: VehicleRef, path_found: bool, vs: &Ve
     if settings_client().gui.lost_vehicle_warn.get() && owner_is_local_company(v, shared) {
         add_vehicle_advice_news_item(
             AdviceType::VehicleLost,
-            &get_encoded_string(
+            get_encoded_string(
                 STR_NEWS_VEHICLE_IS_LOST,
                 &[Integer(u64::from(v.index().base()))],
             ),
@@ -484,7 +484,7 @@ pub(crate) fn economy_vehicles_yearly(vs: &VehicleServices) {
                     };
                     add_vehicle_advice_news_item(
                         AdviceType::VehicleUnprofitable,
-                        &get_encoded_string(
+                        get_encoded_string(
                             str,
                             &[
                                 Integer(u64::from(v.index().base())),
