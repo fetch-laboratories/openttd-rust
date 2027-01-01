@@ -341,9 +341,13 @@ fn build_set_drop_down_list(kind: BaseSetKind) -> (DropDownList, i32) {
 }
 
 /// Build and show the `BaseMusic` set drop-down list under `widget` of `w`.
+///
+/// The pinned GCC build of `MusicTrackSelectionWindow::OnClick` (`src/music_gui.cpp`) evaluates
+/// `selected` (`0`) before `BuildSetDropDownList<BaseMusic>(&selected)` writes to it, so the
+/// drop-down always opens with item `0` selected (ADR 0002).
 fn show_music_set_drop_down_list(w: WindowRef, widget: WidgetID) {
-    let (list, selected) = build_set_drop_down_list(BaseSetKind::MUSIC);
-    show_drop_down_list(w, list, selected, widget, 0, DropDownOptions::EMPTY);
+    let (list, _selected) = build_set_drop_down_list(BaseSetKind::MUSIC);
+    show_drop_down_list(w, list, 0, widget, 0, DropDownOptions::EMPTY);
 }
 
 /// [`show_music_set_drop_down_list`] for `music_gui.cpp` (#1510 PR 2).
