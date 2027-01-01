@@ -113,7 +113,6 @@ macro_rules! standard_stream {
 }
 standard_stream!(
     /// `stdin`.
-    #[cfg(windows)]
     stdin,
     stdin,
     0
@@ -182,6 +181,17 @@ pub(crate) fn print(file: *mut c_void, text: &[u8]) -> bool {
         return true;
     }
     write_file(file, text) == text.len()
+}
+
+/// `fgetc(file)`: the next byte from `file`, or `None` at end of file or error.
+#[expect(unsafe_code, reason = "a C runtime call on an open file")]
+pub(crate) fn get_byte(file: *mut c_void) -> Option<u8> {
+    unsafe extern "C" {
+        fn fgetc(file: *mut c_void) -> c_int;
+    }
+    // SAFETY: The module's contract: `file` is open.
+    let byte = unsafe { fgetc(file) };
+    u8::try_from(byte).ok()
 }
 
 /// `fgets(buffer, sizeof(buffer), file)`: the next line, or as much of it as fits with a NUL

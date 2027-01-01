@@ -18,6 +18,7 @@ use crate::company_type::CompanyManagerFace;
 use crate::fileio_type::AbstractFileType;
 use crate::fileio_type::SaveLoadOperation;
 use crate::game_state::ServiceSlot;
+use crate::geometry_type::Point;
 use crate::geometry_type::Rect;
 use crate::gfx_type::Colours;
 use crate::group_type::GroupID;
@@ -34,6 +35,7 @@ use crate::town_type::TownID;
 use crate::vehicle::VehicleRef;
 use crate::window::rust_window::assert_none_borrowed;
 use crate::window_gui::WindowRecord;
+use crate::window_gui::WindowRef;
 use std::ffi::c_void;
 
 crate::abi::service_table! {
@@ -50,6 +52,8 @@ crate::abi::service_table! {
         pub draw_company_manager_face: extern "C" fn(*const CompanyManagerFace, Colours, *const Rect),
         /// `DrawStationCoverageAreaText(r, sct, rad, supplies)`.
         pub draw_station_coverage_area_text: extern "C" fn(*const Rect, StationCoverageType, i32, bool) -> i32,
+        /// `GetSmallMapStationMiddle(w, x, y)`, writing `x` and `y` into the last two arguments.
+        pub get_small_map_station_middle: extern "C" fn(*const WindowRecord, i32, i32, *mut i32, *mut i32),
         /// `GetStatusbarNews()`.
         pub get_statusbar_news: extern "C" fn() -> *const NewsItem,
         /// `HideActiveNewsMessage()`.
@@ -94,8 +98,6 @@ crate::abi::service_table! {
         pub show_industry_cargoes_window: extern "C" fn(IndustryType),
         /// `ShowLastNewsMessage()`.
         pub show_last_news_message: extern "C" fn(),
-        /// `ShowLinkGraphLegend()`.
-        pub show_link_graph_legend: extern "C" fn(),
         /// `ShowMessageHistory()`.
         pub show_message_history: extern "C" fn(),
         /// `ShowMissingContentWindow(list)`.
@@ -173,6 +175,16 @@ pub(crate) fn small_map_center_on_current_pos() {
     (openers().small_map_center_on_current_pos)();
 }
 
+/// `GetSmallMapStationMiddle` (`smallmap_gui.h`): remap a Rust-computed station tile centre
+/// `(x, y)` into smallmap screen coordinates. It enters no window, so `LinkGraphOverlay` may call
+/// it while drawing or rebuilding its cache. It goes with `#1516` PR 3.
+#[must_use]
+pub(crate) fn get_small_map_station_middle(w: WindowRef, x: i32, y: i32) -> Point {
+    let (mut out_x, mut out_y) = (0, 0);
+    (table().get_small_map_station_middle)(w.as_ptr(), x, y, &raw mut out_x, &raw mut out_y);
+    Point { x: out_x, y: out_y }
+}
+
 /// `ShowTownViewWindow` (`town.h`): opens the window of a town.
 pub(crate) fn show_town_view_window(town: TownID) {
     (openers().show_town_view_window)(town);
@@ -235,12 +247,6 @@ pub fn show_industry_cargoes_window(id: IndustryType) {
 /// `ShowLastNewsMessage` (`news_gui.h`): show the previous news message. It goes with #1510.
 pub fn show_last_news_message() {
     (openers().show_last_news_message)();
-}
-
-/// `ShowLinkGraphLegend` (`linkgraph/linkgraph_gui.h`): open the legend of the link graph overlay.
-/// It goes with #1516.
-pub fn show_link_graph_legend() {
-    (openers().show_link_graph_legend)();
 }
 
 /// `ShowMessageHistory` (`news_gui.h`): open the window with the message history. It goes with

@@ -192,6 +192,16 @@ impl Set for GraphicsSet {
 }
 
 impl GraphicsSet {
+    /// `GetExtraConfig`: parameters for extra GRF, or `None` where nothing asked for them yet.
+    #[expect(
+        unsafe_code,
+        reason = "returns a shared reference to the live config owned by the set"
+    )]
+    pub(crate) fn extra_config(&self) -> Option<&GRFConfig> {
+        // SAFETY: The set owns its extra config once created and never frees it while alive.
+        unsafe { self.extra_cfg.as_ref() }
+    }
+
     /// `CheckMD5`: calculate and check the MD5 hash of the supplied GRF, looked for in `subdir`:
     /// `CR_MATCH` if the MD5 hash matches, `CR_MISMATCH` if it does not and `CR_NO_FILE` if the
     /// file misses.

@@ -179,16 +179,17 @@ add_files(
     rust/settings_services.cpp
     rust/services.cpp
     rust/witness.cpp
-    rust/screenshot_ffi.h
     rust/screenshot_services.cpp
     rust/screenshot_table.h
+    rust/video_driver_ffi.h
+    rust/video_driver_table.h
     rust/vehicle_services.cpp
     rust/vehicle_services.h
     rust/vehicle_ffi.h
+    rust/linkgraph_overlay_ffi.h
     rust/viewport_ffi.h
     rust/rust_window.cpp
     rust/viewport_services.cpp
-    rust/viewport_table.h
     rust/window_adapter.cpp
     rust/window_openers.cpp
     rust/window_openers_table.h

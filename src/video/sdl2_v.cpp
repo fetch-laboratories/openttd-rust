@@ -52,7 +52,7 @@ static const Dimension default_resolutions[] = {
 
 static void FindResolutions()
 {
-	_resolutions.clear();
+	std::vector<Dimension> resolutions;
 
 	for (int display = 0; display < SDL_GetNumVideoDisplays(); display++) {
 		for (int i = 0; i < SDL_GetNumDisplayModes(display); i++) {
@@ -60,39 +60,41 @@ static void FindResolutions()
 			SDL_GetDisplayMode(display, i, &mode);
 
 			if (mode.w < 640 || mode.h < 480) continue;
-			if (std::ranges::find(_resolutions, Dimension(mode.w, mode.h)) != _resolutions.end()) continue;
-			_resolutions.emplace_back(mode.w, mode.h);
+			if (std::ranges::find(resolutions, Dimension(mode.w, mode.h)) != resolutions.end()) continue;
+			resolutions.emplace_back(mode.w, mode.h);
 		}
 	}
 
 	/* We have found no resolutions, show the default list */
-	if (_resolutions.empty()) {
-		_resolutions.assign(std::begin(default_resolutions), std::end(default_resolutions));
+	if (resolutions.empty()) {
+		resolutions.assign(std::begin(default_resolutions), std::end(default_resolutions));
 	}
 
-	SortResolutions();
+	SetResolutions(resolutions);
 }
 
 static void GetAvailableVideoMode(uint *w, uint *h)
 {
+	auto resolutions = GetResolutions();
+
 	/* All modes available? */
-	if (!_fullscreen || _resolutions.empty()) return;
+	if (!_fullscreen || resolutions.empty()) return;
 
 	/* Is the wanted mode among the available modes? */
-	if (std::ranges::find(_resolutions, Dimension(*w, *h)) != _resolutions.end()) return;
+	if (std::ranges::find(resolutions, Dimension(*w, *h)) != resolutions.end()) return;
 
 	/* Use the closest possible resolution */
 	uint best = 0;
-	uint delta = Delta(_resolutions[0].width, *w) * Delta(_resolutions[0].height, *h);
-	for (uint i = 1; i != _resolutions.size(); ++i) {
-		uint newdelta = Delta(_resolutions[i].width, *w) * Delta(_resolutions[i].height, *h);
+	uint delta = Delta(resolutions[0].width, *w) * Delta(resolutions[0].height, *h);
+	for (uint i = 1; i != resolutions.size(); ++i) {
+		uint newdelta = Delta(resolutions[i].width, *w) * Delta(resolutions[i].height, *h);
 		if (newdelta < delta) {
 			best = i;
 			delta = newdelta;
 		}
 	}
-	*w = _resolutions[best].width;
-	*h = _resolutions[best].height;
+	*w = resolutions[best].width;
+	*h = resolutions[best].height;
 }
 
 static uint FindStartupDisplay(uint startup_display)
@@ -219,15 +221,13 @@ void VideoDriver_SDL_Base::EditBoxLostFocus()
 	}
 }
 
-std::vector<int> VideoDriver_SDL_Base::GetListOfMonitorRefreshRates()
+void VideoDriver_SDL_Base::GetListOfMonitorRefreshRates(void (*push)(void *, int32_t) noexcept, void *target)
 {
-	std::vector<int> rates = {};
 	for (int i = 0; i < SDL_GetNumVideoDisplays(); i++) {
 		SDL_DisplayMode mode = {};
 		if (SDL_GetDisplayMode(i, 0, &mode) != 0) continue;
-		if (mode.refresh_rate != 0) rates.push_back(mode.refresh_rate);
+		if (mode.refresh_rate != 0) push(target, mode.refresh_rate);
 	}
-	return rates;
 }
 
 
@@ -687,7 +687,7 @@ bool VideoDriver_SDL_Base::AfterBlitterChange()
 Dimension VideoDriver_SDL_Base::GetScreenSize() const
 {
 	SDL_DisplayMode mode;
-	if (SDL_GetCurrentDisplayMode(this->startup_display, &mode) != 0) return VideoDriver::GetScreenSize();
+	if (SDL_GetCurrentDisplayMode(this->startup_display, &mode) != 0) return NativeVideoDriver::GetScreenSize();
 
 	return { static_cast<uint>(mode.w), static_cast<uint>(mode.h) };
 }

@@ -493,6 +493,8 @@ class Script:
     networked: bool = False
     # What a line of the original's traffic must hold, beside a message to each peer.
     sends: tuple[str, ...] = ()
+    # Non-default monitor refresh rate (Hz) reported for display 0 mode 0 (`SDL_GetDisplayMode`).
+    refresh_rate: int | None = None
     # The files beside the game's binary that it has to do without.
     without: tuple[str, ...] = ()
     # Whether the games draw through OpenGL: the environment of such a script beside `OPENGL`.
@@ -2506,6 +2508,25 @@ def neutral_stations(save: Path) -> Path:
         if kind >> 4 == 5 and number in (visited, unvisited):
             changed[tile] = owners[tile] & ~0x1F | nobody
     target.write_bytes(savegame.set_map_arrays(data, {"MAPO": bytes(changed)}))
+    return target
+
+
+def linkgraph_bankrupt(save: Path) -> Path:
+    """BUSY_SAVE with neutral stations, company 0 human, paused at the end of February 2013
+    with company 1 about to go bankrupt on the next month tick."""
+    debt = {"money": -1_000_000, "current_loan": 300_000, "max_loan": 300_000}
+    base = played_by(0)(neutral_stations(save))
+    target = save.with_name("linkgraph-bankrupt.sav")
+    changes = {
+        "PLYR": {
+            1: {**debt, "months_of_bankruptcy": 9, "is_ai": 0},
+            3: {"is_ai": 0},
+        },
+        "PATS": {0: {"difficulty.max_no_competitors": 0}},
+        **at_months_end(base, 4, 27),
+    }
+    core.patch(base, target, changes, ai="human")
+    target.write_bytes(core.set_ai_slots(target.read_bytes(), {3: savegame.EMPTY_AI}))
     return target
 
 
@@ -5096,7 +5117,11 @@ giant_screenshot = SHIFT+X
             click("game options: turn to sound again", 318, 81),
             click("game options: turn the effects down", 300, 126),
             drag("game options: turn the music up", (330, 154), (460, 154)),
+            click("game options: turn to graphics again", 240, 81),
+            click("game options: open the refresh rates", 410, 248),
+            click("game options: pick 165 Hz", 410, 330),
         ),
+        refresh_rate=165,
     ),
     # The settings tree of the game options: every page unfolded by click, expand and collapse
     # all, each restriction and type, all three hidden-result warnings, every kind of setting
@@ -11315,6 +11340,110 @@ industry_list = CTRL+SHIFT+J
         seed=1518,
         files=newgrf_settings.RTL_FILES,
     ),
+    # Link graph overlay and legend window: company/cargo filtering, tooltips (unidirectional,
+    # asymmetric bidirectional with back_time, bidirectional used, unused), neutral dashed links,
+    # colour schemes, smallmap SMT_LINKSTATS facade, and company bankruptcy invalidation.
+    "gui-linkgraph-overlay": Script(
+        "32bpp-optimized",
+        (
+            tool("map menu: open the cargo flow legend", "map", 48),
+            # Hover enabled company 0, disabled company 4, and cargo Passengers (OnTooltip).
+            move("legend: hover enabled company", 65, 46, 50),
+            move("legend: hover disabled company", 83, 60, 50),
+            move("legend: hover cargo passengers", 126, 46, 50),
+            # Toggle individual company and cargo, then None/All and close/reopen (SetOverlay).
+            click("legend: toggle company 0", 65, 46),
+            click("legend: toggle cargo passengers", 126, 46),
+            click("legend: close to test SetOverlay restore", 6, 30),
+            tool("map menu: reopen the cargo flow legend", "map", 48),
+            click("legend: companies none", 83, 129),
+            click("legend: cargoes none", 151, 129),
+            click("legend: companies all", 83, 117),
+            click("legend: cargoes all", 151, 117),
+            # Station 4 (101, 57): multi-cargo links, steep/shallow orientations, edge clipping.
+            together(
+                "jump to station 4",
+                by_console("", "scrollto 101 57"),
+                pause("", 60),
+            ),
+            # Filter to company 2 + mail and hover unidirectional 250 -> 4.
+            click("legend: companies none for mail", 83, 129),
+            click("legend: select company 2", 101, 46),
+            click("legend: cargoes none for mail", 151, 129),
+            click("legend: select mail", 126, 60),
+            move("main view: hover unidirectional 250 -> 4", 272, 157, 60),
+            # Restore All companies and All cargoes, then hover asymmetric 34 <-> 38.
+            click("legend: restore all companies", 83, 117),
+            click("legend: restore all cargoes", 151, 117),
+            move("main view: hover asymmetric 34 <-> 38", 505, 220, 60),
+            # Station 193 (28, 5): bidirectional used 193 <-> 255 (return + averaged time)
+            # and an unused link (no tooltip).
+            together(
+                "jump to station 193",
+                by_console("", "scrollto 28 5"),
+                pause("", 60),
+            ),
+            move("main view: hover bidirectional 193 <-> 255", 305, 227, 60),
+            move("main view: hover unused link (no tooltip)", 410, 340, 60),
+            # Station 46 (35, 61): neutral dashed link 46 -> 40 with only company 0 selected.
+            together(
+                "jump to station 46",
+                by_console("", "scrollto 35 61"),
+                pause("", 60),
+            ),
+            click("legend: companies none for neutral", 83, 129),
+            click("legend: select company 0 only", 65, 46),
+            click("legend: companies none hides neutral links and dots", 83, 129),
+            # Cycle gui.linkgraph_colours through schemes 1, 2, 3.
+            click("legend: companies all for schemes", 83, 117),
+            by_console("colour scheme 1", "set gui.linkgraph_colours 1"),
+            by_console("colour scheme 2", "set gui.linkgraph_colours 2"),
+            by_console("colour scheme 3", "set gui.linkgraph_colours 3"),
+            # Smallmap SMT_LINKSTATS facade: scroll, zoom, toggle legend cargo, change scheme.
+            key("open the small map", "f4"),
+            click("small map: switch to link stats", 407, 425),
+            drag("small map: scroll", (240, 270), (190, 240), button=RIGHT),
+            click("small map: zoom out", 363, 425),
+            click("small map: toggle passengers in legend", 40, 396),
+            by_console("colour scheme 0 for smallmap", "set gui.linkgraph_colours 0"),
+            click("close the small map", 6, 144),
+            # Bankruptcy: unpause across Feb 28 -> Mar 1 so company 1 goes bankrupt.
+            click("main toolbar: unpause for bankruptcy", 10, 11),
+            pause("company 1 goes bankrupt and legend disables its button", 180),
+        ),
+        commands=("CmdPause", "CmdCompanyCtrl"),
+        settings={"news_display": {"company_info": "off"}},
+        save=BUSY_SAVE,
+        files=CLEAR_CONSOLE,
+        changed_by=linkgraph_bankrupt,
+    ),
+    # Link graph overlay and legend in Hebrew (RTL) with wallclock units and left-hand traffic.
+    "gui-linkgraph-right-to-left": Script(
+        "32bpp-optimized",
+        (
+            choose("map menu: open the cargo flow legend", (545, 11), 48),
+            move("legend RTL: hover enabled company", 575, 46, 50),
+            move("legend RTL: hover cargo", 513, 46, 50),
+            click("legend RTL: select company 0", 575, 46),
+            click("legend RTL: all cargoes", 488, 117),
+            together(
+                "jump to station 193",
+                by_console("", "scrollto 28 5"),
+                pause("", 60),
+            ),
+            move("main view RTL: hover 193 <-> 255", 305, 227, 60),
+            click("legend RTL: close to test SetOverlay restore", 633, 30),
+            choose("map menu: reopen the cargo flow legend", (545, 11), 48),
+        ),
+        settings={
+            "misc": {"language": "hebrew.lng"},
+            "gui": {"linkgraph_colours": 2},
+        },
+        save=BUSY_SAVE,
+        files=CLEAR_CONSOLE,
+        changed_by=played_by(2),
+        changes={"PATS": {0: {"economy.timekeeping_units": 1, "vehicle.road_side": 0}}},
+    ),
 }
 
 
@@ -11568,6 +11697,11 @@ def game_environment(scenario: Scenario) -> dict[str, str]:
         **(
             {"FONTCONFIG_FILE": fonts_file}
             if (fonts_file := scenario.get("fonts_file"))
+            else {}
+        ),
+        **(
+            {"OPENTTD_GUI_REFRESH_RATE": str(script.refresh_rate)}
+            if script.refresh_rate is not None
             else {}
         ),
     }
@@ -11845,6 +11979,10 @@ def original_problems(name: str, run_dir: Path, mode: Mode) -> list[str]:
         problems += gui_network.unasked(
             gui_network.traffic(run_dir), peers, script.sends
         )
+    if script.refresh_rate is not None:
+        expected = f"openttd.cfg: refresh_rate = {script.refresh_rate}"
+        if expected not in configuration_lines(run_dir):
+            problems.append(f"the original did not persist {expected}")
     if mode == "snapshots":
         sent = command_lines(run_dir)
         problems += [

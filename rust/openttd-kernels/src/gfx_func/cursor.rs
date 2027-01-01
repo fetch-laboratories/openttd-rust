@@ -17,7 +17,6 @@ use crate::geometry_type::Point;
 use crate::gfx_type::{
     AnimCursor, CursorID, CursorSprite, CursorVarsRecord, PalSpriteID, PaletteID, SpriteType,
 };
-use crate::gfxinit;
 use crate::industrytype::NativeVec;
 use crate::services::ffi_slice;
 use crate::services_assert::native_assert;
@@ -129,12 +128,12 @@ pub fn move_cursor_sprites(offs: i32) {
 
 /// Whether the video driver draws the cursor.
 fn use_system_cursor() -> bool {
-    (gfxinit::services().use_system_cursor)() != 0
+    crate::video_driver::instance().use_system_cursor()
 }
 
 /// `VideoDriver::GetInstance()->MakeDirty` of the area of the cursor.
 fn make_cursor_dirty(pos: Point, size: Point) {
-    (crate::blitter::services().make_dirty)(pos.x, pos.y, size.x, size.y);
+    crate::video_driver::instance().make_dirty(pos.x, pos.y, size.x, size.y);
 }
 
 /// `UndrawMouseCursor`.

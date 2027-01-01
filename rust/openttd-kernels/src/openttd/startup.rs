@@ -34,7 +34,6 @@ use crate::network_internal::NETWORK_BIND_LIST;
 use crate::newgrf_config::{reset_grf_config, update_newgrf_config_palette};
 use crate::openttd::{GameMode, SwitchMode};
 use crate::raw_field::write_field;
-use crate::services::ByteSpan;
 use crate::session::{
     Outcome, Session, make_newgame_settings_live, set_game_mode, set_switch_mode, switch_mode,
 };
@@ -253,7 +252,7 @@ fn select_graphics_set(mut graphics_set: Vec<u8>) {
 /// - Use 8bpp blitter otherwise.
 #[expect(unsafe_code, reason = "reads the used set")]
 fn select_blitter(blitter: Vec<u8>) {
-    let select = |name: &[u8]| (crate::gfxinit::services().select_blitter)(ByteSpan::of(name)) != 0;
+    let select = |name: &[u8]| crate::blitter::select_blitter(name).is_some();
 
     debug!(misc, 1, "Loading blitter...");
     let blitter = option_or_ini(blitter, &INI_BLITTER);
@@ -414,7 +413,7 @@ fn run(session: &Session<'static>, arguments: &[&[u8]]) -> Outcome<i32> {
         return Ok(0);
     }
 
-    (startup.claim_mouse_pointer)();
+    crate::video_driver::instance().claim_mouse_pointer();
 
     select_audio_set(
         SoundsSet::media(),
@@ -446,7 +445,7 @@ fn run(session: &Session<'static>, arguments: &[&[u8]]) -> Outcome<i32> {
         move |session| scanner.on_newgrfs_scanned(session),
     ))));
 
-    (startup.main_loop)();
+    crate::video_driver::instance().main_loop(session)?;
 
     shutdown::post_main_loop(session)?;
     Ok(0)

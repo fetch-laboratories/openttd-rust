@@ -9,7 +9,7 @@
 
 #include "../stdafx.h"
 
-#include "../blitter/factory.hpp"
+#include "../rust/blitter_ffi.h"
 #include "../rust/call_ffi.h"
 #include "mock_spritecache.h"
 
@@ -20,7 +20,7 @@ extern "C" void OPENTTD_RUST_CALL openttd_test_load_mock_sprites();
 void MockGfxLoadSprites()
 {
 	/* Force blitter 'null', which loads no sprite's pixels. */
-	BlitterFactory::SelectBlitter("null");
+	openttd_rust_blitter_select({reinterpret_cast<const uint8_t *>("null"), 4});
 
 	openttd_test_load_mock_sprites();
 }

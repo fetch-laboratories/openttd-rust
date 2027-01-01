@@ -3,26 +3,14 @@
 #include "../stdafx.h"
 #include "../smallmap_gui.h"
 #include "../tile_type.h"
-#include "../video/video_driver.hpp"
-#include "screenshot_ffi.h"
 #include "screenshot_table.h"
 #include "service_table_check.hpp"
-#include "string_services.h"
 #include "../safeguards.h"
 
-static std::optional<VideoDriver::VideoBufferLocker> _video_buffer_lock; ///< The lock of a crash's screenshot.
-
 static const OpenTTDScreenshotServices _rust_screenshot_services{
-	.lock_video_buffer = []() noexcept { _video_buffer_lock.emplace(); },
-	.queue_screenshot = [](uint8_t t, OpenTTDByteSpan name, uint32_t width, uint32_t height) noexcept {
-		/* Capture by value to not break scope. */
-		std::string copy{RustByteSpanView(name)};
-		VideoDriver::GetInstance()->QueueOnMainThread([=] { openttd_rust_real_make_screenshot(t, RustByteSpan(copy), width, height); });
-	},
 	.small_map_owner_pixels = [](uint32_t tile, uint8_t type) noexcept -> uint32_t {
 		return GetSmallMapOwnerPixels(TileIndex{tile}, static_cast<TileType>(type), IncludeHeightmap::Never);
 	},
-	.unlock_video_buffer = []() noexcept { _video_buffer_lock.reset(); },
 };
 [[maybe_unused]] static const bool _rust_screenshot_bound = (openttd_rust_screenshot_bind(&_rust_screenshot_services), true);
 #include "abi-visit-OpenTTDScreenshotServices.hpp"

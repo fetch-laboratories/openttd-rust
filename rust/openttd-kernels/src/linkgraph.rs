@@ -10,6 +10,7 @@
 
 pub(crate) mod job;
 pub(crate) mod live;
+pub(crate) mod overlay;
 pub(crate) mod refresh;
 
 use crate::cargotype::{CargoClass, CargoClasses};

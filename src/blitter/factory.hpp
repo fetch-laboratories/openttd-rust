@@ -20,27 +20,11 @@
  * The registry of all blitters, which is in Rust, and the active blitter.
  */
 class BlitterFactory {
-private:
-	/**
-	 * Get the currently active blitter.
-	 * @return The currently active blitter.
-	 */
-	static std::unique_ptr<Blitter> &GetActiveBlitter()
-	{
-		static std::unique_ptr<Blitter> s_blitter = nullptr;
-		return s_blitter;
-	}
-
 public:
-	static Blitter *SelectBlitter(std::string_view name);
-
 	/**
-	 * Get the current active blitter (always set by calling SelectBlitter).
+	 * Get the current active blitter (always set by selecting one).
 	 */
-	static Blitter *GetCurrentBlitter()
-	{
-		return GetActiveBlitter().get();
-	}
+	static Blitter *GetCurrentBlitter();
 };
 
 #endif /* BLITTER_FACTORY_HPP */

@@ -41,6 +41,7 @@
 #define GFX_FUNC_H
 
 #include "gfx_type.h"
+#include "rust/driver_ffi.h"
 #include "rust/fontcache_ffi.h"
 #include "rust/gfx_ffi.h"
 #include "rust/string_services.h"
@@ -50,9 +51,6 @@
 
 void GameLoop();
 
-void CreateConsole();
-
-extern std::vector<Dimension> _resolutions;
 extern "C" Dimension _cur_resolution; ///< The current resolution: Rust's static (driver.rs).
 extern "C" Palette _cur_palette; ///< Current palette
 
@@ -563,10 +561,19 @@ inline void SetAnimatedMouseCursor(std::span<const AnimCursor> table) { openttd_
  */
 inline bool CursorVars::UpdateCursorPosition(int x, int y) { return openttd_rust_update_cursor_position(x, y) != 0; }
 
-/* driver.cpp */
-bool ChangeResInGame(int w, int h);
-void SortResolutions();
-bool ToggleFullScreen(bool fs);
+/* driver.rs */
+inline bool ChangeResInGame(int w, int h) { return openttd_rust_change_res_in_game(w, h) != 0; }
+inline bool ToggleFullScreen(bool fs) { return openttd_rust_toggle_full_screen(fs) != 0; }
+inline std::span<const Dimension> GetResolutions()
+{
+	size_t count = 0;
+	const Dimension *data = openttd_rust_resolutions(&count);
+	return {data, count};
+}
+inline void SetResolutions(std::span<const Dimension> resolutions)
+{
+	openttd_rust_set_resolutions(resolutions.data(), resolutions.size());
+}
 
 /**
  * Return width of character glyph.

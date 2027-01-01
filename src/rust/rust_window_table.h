@@ -5,7 +5,6 @@
 struct OpenTTDWindow;
 struct OpenTTDWindowDesc;
 struct OpenTTDWindowHandler;
-struct ViewportRecord;
 #include "abi-table-rust_window.h"
 extern "C" void openttd_rust_gui_bind();
 extern "C" void openttd_rust_rust_window_bind(const OpenTTDRustWindowServices *services);

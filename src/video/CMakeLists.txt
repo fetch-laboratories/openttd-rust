@@ -32,10 +32,6 @@ if(NOT OPTION_DEDICATED)
 endif()
 
 add_files(
-    dedicated_v.cpp
-    dedicated_v.h
-    null_v.cpp
-    null_v.h
     video_driver.cpp
     video_driver.hpp
 )

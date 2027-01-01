@@ -684,8 +684,9 @@ crate::abi::shared_records! {
         /// Selection widget (`NWID_SELECTION`) to use for shading the window. If null, window
         /// cannot shade.
         pub shade_select: *mut WidgetRecord => "NWidgetStacked *",
-        /// Pointer to viewport data, if present. C++ makes and frees it, for its member `overlay`.
-        pub viewport: *mut Viewport => "ViewportData *",
+        /// Pointer to viewport data, if present. Rust allocates and drops an `OwnedViewport`
+        /// whose `ViewportRecord` sits at offset 0.
+        pub viewport: *mut Viewport => "ViewportRecord *",
         /// `QueryString` associated to `WWT_EDITBOX` widgets.
         pub querystrings: QueryStrings => "QueryStrings",
         /// Data of scheduled `OnInvalidateData()` calls.
@@ -844,10 +845,6 @@ crate::abi::service_table! {
     }
     /// What the window system calls in C++, apart from windows.
     "OpenTTDWindowSystemServices" ["window_gui"] => pub struct Services {
-        /// `VideoDriver::GetInstance()->EditBoxGainedFocus()`.
-        pub edit_box_gained_focus: extern "C" fn(),
-        /// `VideoDriver::GetInstance()->EditBoxLostFocus()`.
-        pub edit_box_lost_focus: extern "C" fn(),
         /// Call the function of a part of type `WPT_FUNCTION`. Rust owns the widget that it
         /// returns, or gets null.
         pub make_function_widget: extern "C" fn(*const NWidgetPart) -> *mut WidgetRecord,
@@ -1839,8 +1836,8 @@ pub unsafe extern "C" fn openttd_rust_window_init(
     list::push_front(WindowRef::new(window));
 }
 
-/// The destructor of `Window`, but for the viewport: take the window out of the list, and free
-/// what it owns.
+/// The destructor of `Window`: take the window out of the list, and free what it owns, including
+/// its heap-allocated viewport (`OwnedViewport`).
 ///
 /// # Safety
 /// `window` is the record of a window under destruction, which nothing uses afterwards.
@@ -1852,15 +1849,20 @@ pub unsafe extern "C" fn openttd_rust_window_destroy(window: *mut WindowRecord) 
     native_assert!(w.closed());
     list::remove(w);
     let root = w.root();
+    let vp = w.viewport();
     // The lookup ends before the widgets that it names.
     // SAFETY: This function's contract; the window owns these members.
     unsafe {
+        (*window).viewport = std::ptr::null_mut();
         std::ptr::drop_in_place(&raw mut (*window).querystrings);
         std::ptr::drop_in_place(&raw mut (*window).scheduled_invalidation_data);
         std::ptr::drop_in_place(&raw mut (*window).widget_lookup);
     }
     if let Some(root) = root {
         root.delete();
+    }
+    if let Some(vp) = vp {
+        crate::viewport::destroy_window_viewport(vp);
     }
 }
 

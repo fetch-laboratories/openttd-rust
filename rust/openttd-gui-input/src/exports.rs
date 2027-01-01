@@ -855,6 +855,41 @@ extern "C" fn SDL_SetWindowFullscreen(window: *mut c_void, window_flags: u32) ->
     real(window, window_flags)
 }
 
+/// `SDL_DisplayMode`.
+#[repr(C)]
+struct DisplayMode {
+    format: u32,
+    width: c_int,
+    height: c_int,
+    refresh_rate: c_int,
+    driverdata: *mut c_void,
+}
+
+#[expect(unsafe_code, reason = "replaces SDL's function")]
+#[unsafe(no_mangle)]
+extern "C" fn SDL_GetDisplayMode(
+    display_index: c_int,
+    mode_index: c_int,
+    mode: *mut DisplayMode,
+) -> c_int {
+    type GetDisplayMode = extern "C" fn(c_int, c_int, *mut DisplayMode) -> c_int;
+    // SAFETY: SDL 2 declares the function with this type.
+    let real =
+        unsafe { std::mem::transmute::<*mut c_void, GetDisplayMode>(next(c"SDL_GetDisplayMode")) };
+    let result = real(display_index, mode_index, mode);
+    if result == 0
+        && display_index == 0
+        && mode_index == 0
+        && !mode.is_null()
+        && let Ok(rate) = std::env::var("OPENTTD_GUI_REFRESH_RATE")
+        && let Ok(rate) = rate.parse::<c_int>()
+    {
+        // SAFETY: SDL filled `mode` cleanly when returning 0.
+        unsafe { (*mode).refresh_rate = rate };
+    }
+    result
+}
+
 #[expect(unsafe_code, reason = "replaces SDL's function")]
 #[unsafe(no_mangle)]
 extern "C" fn SDL_GL_SetSwapInterval(interval: c_int) -> c_int {

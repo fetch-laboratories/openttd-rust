@@ -78,13 +78,26 @@ fn write_strings(out_dir: &Path) -> io::Result<()> {
 fn write_settings(out_dir: &Path) -> io::Result<()> {
     const SETTINGS: &str = "../../src/table/settings";
     const DEDICATED: &str = "OPENTTD_DEDICATED";
+    const SSE: &str = "OPENTTD_SSE";
     println!("cargo:rerun-if-changed={SETTINGS}");
     println!("cargo:rerun-if-changed=build");
     println!("cargo:rerun-if-env-changed={DEDICATED}");
+    println!("cargo:rerun-if-env-changed={SSE}");
     println!("cargo:rustc-check-cfg=cfg(openttd_dedicated)");
+    println!("cargo:rustc-check-cfg=cfg(openttd_sse)");
     let dedicated = env::var_os(DEDICATED).is_some();
     if dedicated {
         println!("cargo:rustc-cfg=openttd_dedicated");
+    }
+    let sse = match env::var_os(SSE) {
+        Some(value) => value == "1",
+        None => matches!(
+            env::var("CARGO_CFG_TARGET_ARCH").as_deref(),
+            Ok("x86" | "x86_64")
+        ),
+    };
+    if sse {
+        println!("cargo:rustc-cfg=openttd_sse");
     }
     let tables = settingsgen::tables(Path::new(SETTINGS), dedicated).map_err(io::Error::other)?;
     write_if_changed(&out_dir.join("settings.rs"), &tables)
@@ -138,6 +151,12 @@ fn main() -> io::Result<()> {
     println!("cargo:rerun-if-changed=src");
     // Set by tools/migration.py (RUST_SANITIZER_FLAGS) for the AddressSanitizer builds.
     println!("cargo:rustc-check-cfg=cfg(openttd_sanitized)");
+    // Set by cmake/Rust.cmake when C++ compiles with ThreadSanitizer.
+    println!("cargo:rerun-if-env-changed=OPENTTD_TSAN");
+    println!("cargo:rustc-check-cfg=cfg(openttd_tsan)");
+    if env::var_os("OPENTTD_TSAN").is_some() {
+        println!("cargo:rustc-cfg=openttd_tsan");
+    }
     let out_dir = env::var("OUT_DIR").expect("Cargo sets OUT_DIR for build scripts");
     write_strings(Path::new(&out_dir))?;
     write_settings(Path::new(&out_dir))?;

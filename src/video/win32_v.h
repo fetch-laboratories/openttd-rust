@@ -16,9 +16,9 @@
 #include <windows.h>
 
 /** Base class for Windows video drivers. */
-class VideoDriver_Win32Base : public VideoDriver {
+class VideoDriver_Win32Base : public NativeVideoDriver {
 public:
-	VideoDriver_Win32Base(bool uses_hardware_acceleration = false) : VideoDriver(uses_hardware_acceleration), main_wnd(nullptr), fullscreen(false), buffer_locked(false) {}
+	VideoDriver_Win32Base(bool uses_hardware_acceleration = false) : NativeVideoDriver(uses_hardware_acceleration), main_wnd(nullptr), fullscreen(false), buffer_locked(false) {}
 
 	void Stop() override;
 
@@ -34,7 +34,7 @@ public:
 
 	void EditBoxLostFocus() override;
 
-	std::vector<int> GetListOfMonitorRefreshRates() override;
+	void GetListOfMonitorRefreshRates(void (*push)(void *, int32_t) noexcept, void *target) override;
 
 protected:
 	HWND main_wnd;          ///< Handle to system window.

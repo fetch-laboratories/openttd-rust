@@ -1076,9 +1076,24 @@ ORIGINAL_STATICS = (
         "src/blitter/8bpp_optimized.cpp: temp_buffer",
     ),
     OriginalStatic(
+        f"{RUST}/linkgraph/overlay.rs",
+        "TOOLTIP_EXTENSION",
+        "src/linkgraph/linkgraph_gui.cpp: tooltip_extension",
+    ),
+    OriginalStatic(
         f"{RUST}/dedicated.rs",
         "LOG_FILE",
         "src/dedicated.cpp: _log_file",
+    ),
+    OriginalStatic(
+        f"{RUST}/dedicated_v.rs",
+        "WIN_CONSOLE_THREAD_BUFFER",
+        "src/video/dedicated_v.cpp: _win_console_thread_buffer",
+    ),
+    OriginalStatic(
+        f"{RUST}/driver.rs",
+        "RESOLUTIONS",
+        "src/driver.cpp: _resolutions",
     ),
     OriginalStatic(
         f"{RUST}/extmidi.rs",

@@ -343,7 +343,7 @@ pub extern "C" fn openttd_rust_get_param_max_value(
 mod tests {
     use super::*;
     use crate::fontcache::spritefontcache::set_unicode_glyph;
-    use crate::gfxinit::testing::{bind_blitters, install_default, select};
+    use crate::gfxinit::testing::{install_default, select};
     use crate::language::testing::{install_strings, set_right_to_left};
     use crate::news_func::testing::{Effect, take};
     use crate::strings_type::StringID;
@@ -363,7 +363,6 @@ mod tests {
     #[test]
     fn a_right_to_left_language_needs_icu() {
         install_default();
-        bind_blitters(false, false);
         select("8bpp-simple");
         set_unicode_glyph(FontSize::FS_NORMAL, u32::from(b'a'), 1);
         install_strings(&[(StringID::from_base(1), b"a".to_vec())]);

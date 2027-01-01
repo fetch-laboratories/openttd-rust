@@ -1,0 +1,54 @@
+[
+  {
+    "kind": "growth",
+    "counter": "exports",
+    "added": {
+      "rust/expanded.rs | openttd_rust_blitter_current": 1,
+      "rust/expanded.rs | openttd_rust_change_res_in_game": 1,
+      "rust/expanded.rs | openttd_rust_resolutions": 1,
+      "rust/expanded.rs | openttd_rust_set_resolutions": 1,
+      "rust/expanded.rs | openttd_rust_survey_configuration": 1,
+      "rust/expanded.rs | openttd_rust_toggle_full_screen": 1,
+      "rust/expanded.rs | openttd_rust_video_driver_bind": 1,
+      "rust/expanded.rs | openttd_rust_video_driver_drain_command_queue": 1,
+      "rust/expanded.rs | openttd_rust_video_driver_game_loop_pause": 1,
+      "rust/expanded.rs | openttd_rust_video_driver_has_instance": 1,
+      "rust/expanded.rs | openttd_rust_video_driver_info_string": 1,
+      "rust/expanded.rs | openttd_rust_video_driver_main_loop": 1,
+      "rust/expanded.rs | openttd_rust_video_driver_make_dirty": 1,
+      "rust/expanded.rs | openttd_rust_video_driver_monitor_refresh_rates": 1,
+      "rust/expanded.rs | openttd_rust_video_driver_queue_on_main_thread": 1,
+      "rust/expanded.rs | openttd_rust_video_driver_toggle_vsync": 1,
+      "rust/expanded.rs | openttd_rust_video_driver_update_auto_resolution": 1
+    },
+    "reason": "PR 2a moves the shared video driver face, auto-resolution helper, resolution list, blitter registry ownership, and SurveyConfiguration into Rust while the SDL2, Win32, and Allegro video drivers and a handful of C++ callers (settings_gui.cpp, bootstrap_gui.cpp, genworld_gui.cpp, network_chat_gui.cpp, network_survey.cpp via survey.cpp) remain C++. Six other exports retire in the same PR (openttd_rust_blitter_bind, openttd_rust_create_console, openttd_rust_do_exit_save, openttd_rust_driver_active_name, openttd_rust_real_change_blitter, openttd_rust_real_make_screenshot), and callback_slots is net zero (18 video-driver table slots replace 18 retired slots across 7 tables).",
+    "existing_alternatives": "None: C++ video drivers and remaining C++ GUI/survey callers must call into the Rust video-driver, resolution, blitter, and survey state, and threaded-console.cpp (#736) must enqueue work onto Rust's main-thread command queue.",
+    "retirement_condition": "Each export retires as its last C++ caller ports to Rust: video_driver_bind, video_driver_drain_command_queue, video_driver_update_auto_resolution, and set_resolutions when the last C++ video driver retires; change_res_in_game, toggle_full_screen, resolutions, toggle_vsync, monitor_refresh_rates, and info_string with settings_gui.cpp and the C++ video drivers; video_driver_main_loop with bootstrap_gui.cpp; video_driver_game_loop_pause with genworld_gui.cpp; video_driver_make_dirty with network_chat_gui.cpp; video_driver_has_instance when the last C++ VideoDriver::GetInstance() caller retires; survey_configuration when network_survey.cpp retires; blitter_current with the last C++ BlitterFactory caller; video_driver_queue_on_main_thread with threaded-console.cpp.",
+    "retiring_owner": "#1522 PRs 2b-4 (video drivers and face), #1517 PR 1b (settings_gui.cpp) and later PR (genworld_gui.cpp), #1519 PR 2 (network_chat_gui.cpp) and PR 3 (bootstrap_gui.cpp, network_survey.cpp), #736 / #1578 (threaded-console.cpp, last C++ BlitterFactory caller)"
+  },
+  {
+    "kind": "growth",
+    "counter": "tests_cpp",
+    "added": {
+      "src/tests/mock_spritecache.cpp": 1
+    },
+    "reason": "null_v.cpp and gfxinit.cpp were the last production C++ callers of BlitterFactory::SelectBlitter, so that uncalled C++ member retired and mock_spritecache.cpp now calls openttd_rust_blitter_select directly.",
+    "existing_alternatives": "Keeping BlitterFactory::SelectBlitter would leave a redundant fixture-only C++ facade.",
+    "retirement_condition": "When src/tests/mock_spritecache.cpp retires in phase 6.",
+    "retiring_owner": "#1502 / #1578"
+  },
+  {
+    "kind": "growth",
+    "counter": "tools_cpp",
+    "added": {
+      "tools/simulation/drawing-primitives-console.cpp": 33,
+      "tools/simulation/fonts-console.cpp": 1,
+      "tools/simulation/sprite-cache-console.cpp": 1,
+      "tools/simulation/threaded-console.cpp": 15
+    },
+    "reason": "VideoDriver_Null, VideoDriver::QueueOnMainThread, and BlitterFactory::SelectBlitter retired from C++ as part of PR 2a. The kept #736 simulation console adapters compile against both the original reference build and our candidate build: drawing-primitives-console.cpp defines NotingDriver over NativeVideoDriver under WITH_RUST, threaded-console.cpp calls openttd_rust_video_driver_queue_on_main_thread under WITH_RUST, and drawing-primitives/fonts/sprite-cache-console.cpp call openttd_rust_blitter_select under WITH_RUST.",
+    "existing_alternatives": "Keeping C++ VideoDriver_Null, VideoDriver::QueueOnMainThread, or BlitterFactory::SelectBlitter solely for fixtures would leave redundant fixture-only C++ facades.",
+    "retirement_condition": "When the kept #736 simulation console adapters retire in phase 6.",
+    "retiring_owner": "#736 / #1578"
+  }
+]

@@ -11,22 +11,8 @@
 
 #include "survey.h"
 
-#include "network/network.h"
-#include "settings_type.h"
-#include "3rdparty/fmt/ranges.h"
-
-#include "currency.h"
-#include "language.h"
-
-#include "video/video_driver.hpp"
-
-#include "base_media_base.h"
-#include "base_media_graphics.h"
-#include "base_media_music.h"
-#include "base_media_sounds.h"
-#include "blitter/factory.hpp"
-
 #include "rust/clock_ffi.h"
+#include "rust/services_ffi.h"
 #include "rust/survey_ffi.h"
 
 #include "safeguards.h"
@@ -71,40 +57,7 @@ void SurveyGameSession(JsonRef survey)
  */
 void SurveyConfiguration(JsonRef survey)
 {
-	survey["network"] = _networking ? (_network_server ? "server" : "client") : "no";
-	if (_current_language != nullptr) {
-		survey["language"]["filename"] = FS2OTTD(GetLanguageFile(*_current_language).filename().native());
-		survey["language"]["name"] = _current_language->header.name;
-		survey["language"]["isocode"] = _current_language->header.isocode;
-	}
-	if (BlitterFactory::GetCurrentBlitter() != nullptr) {
-		survey["blitter"] = BlitterFactory::GetCurrentBlitter()->GetName();
-	}
-	if (auto name = GetActiveDriverName(Driver::DT_MUSIC); name.has_value()) {
-		survey["music_driver"] = *name;
-	}
-	if (auto name = GetActiveDriverName(Driver::DT_SOUND); name.has_value()) {
-		survey["sound_driver"] = *name;
-	}
-	if (VideoDriver::GetInstance() != nullptr) {
-		survey["video_driver"] = VideoDriver::GetInstance()->GetName();
-		survey["video_info"] = VideoDriver::GetInstance()->GetInfoString();
-	}
-	if (BaseGraphics::GetUsedSet() != nullptr) {
-		survey["graphics_set"] = fmt::format("{}.{}", BaseGraphics::GetUsedSet()->Name(), fmt::join(BaseGraphics::GetUsedSet()->Version(), "."));
-		const GRFConfig *extra_cfg = BaseGraphics::GetUsedSet()->GetExtraConfig();
-		if (extra_cfg != nullptr && !extra_cfg->param.empty()) {
-			survey["graphics_set_parameters"] = std::span<const uint32_t>(extra_cfg->param);
-		} else {
-			survey["graphics_set_parameters"] = std::span<const uint32_t>();
-		}
-	}
-	if (BaseMusic::GetUsedSet() != nullptr) {
-		survey["music_set"] = fmt::format("{}.{}", BaseMusic::GetUsedSet()->Name(), fmt::join(BaseMusic::GetUsedSet()->Version(), "."));
-	}
-	if (BaseSounds::GetUsedSet() != nullptr) {
-		survey["sound_set"] = fmt::format("{}.{}", BaseSounds::GetUsedSet()->Name(), fmt::join(BaseSounds::GetUsedSet()->Version(), "."));
-	}
+	openttd_rust_survey_configuration(survey.Get());
 }
 
 /**
