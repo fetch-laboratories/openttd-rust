@@ -10,8 +10,9 @@
 //! # Contract
 //!
 //! All WGL context and [`crate::opengl`] calls run on the main thread under the contract of
-//! [`crate::win32_v`], [`crate::opengl`], and [`crate::video_driver`], except `dc` and `gl_rc` are
-//! atomic so any-thread fatal-error `Stop` handles them without a data race.
+//! [`crate::win32_v`], [`crate::opengl`], and [`crate::video_driver`]. `dc`, `gl_rc`, and
+//! `context_thread` are atomic so any-thread fatal-error `Stop` checks context ownership without a
+//! data race and skips [`crate::opengl`]/WGL teardown when invoked off the context-owning thread.
 
 use crate::blitter::{PaletteAnimation, current_blitter};
 use crate::debug::{debug, level};
@@ -36,7 +37,7 @@ use std::cell::{Cell, RefCell};
 use std::ffi::{CStr, c_char, c_int, c_void};
 use std::mem::MaybeUninit;
 use std::ptr::{null, null_mut};
-use std::sync::atomic::{AtomicPtr, Ordering};
+use std::sync::atomic::{AtomicPtr, AtomicU32, Ordering};
 use windows_sys::Win32::Foundation::{FARPROC, HWND, PROC};
 use windows_sys::Win32::Graphics::Gdi::{GetDC, HDC, ReleaseDC};
 use windows_sys::Win32::Graphics::OpenGL::{
@@ -46,6 +47,7 @@ use windows_sys::Win32::Graphics::OpenGL::{
     wglGetProcAddress, wglMakeCurrent,
 };
 use windows_sys::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
+use windows_sys::Win32::System::Threading::GetCurrentThreadId;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DestroyWindow, WS_OVERLAPPEDWINDOW,
 };
@@ -90,6 +92,10 @@ struct GlState {
     dc: AtomicPtr<c_void>,
     /// OpenGL context (`gl_rc`), atomic for any-thread fatal-error `Stop`.
     gl_rc: AtomicPtr<c_void>,
+    /// Win32 thread ID that owns the current WGL context and [`crate::opengl`] singleton (`0` when
+    /// none is active). Checked in [`VideoDriverWin32OpenGl::destroy_context`] so off-thread fatal
+    /// `Stop` never races with main-thread painting or calls `wglDeleteContext` from a non-owner.
+    context_thread: AtomicU32,
     /// Animation buffer from OpenGL back-end (`anim_buffer`).
     anim_buffer: Cell<*mut u8>,
     /// Information string about selected driver (`driver_info`).
@@ -99,6 +105,7 @@ struct GlState {
 static GL: GameState<GlState> = GameState::new(GlState {
     dc: AtomicPtr::new(null_mut()),
     gl_rc: AtomicPtr::new(null_mut()),
+    context_thread: AtomicU32::new(0),
     anim_buffer: Cell::new(null_mut()),
     driver_info: RefCell::new(Vec::new()),
 });
@@ -122,9 +129,11 @@ fn state() -> &'static Win32VideoState {
 }
 
 /// Borrow [`GL`].
-#[expect(unsafe_code, reason = "borrows the driver's main-thread OpenGL state")]
+#[expect(unsafe_code, reason = "borrows the driver's OpenGL state")]
 fn gl() -> &'static GlState {
-    // SAFETY: The module's contract: accessed only on the main thread.
+    // SAFETY: Main-thread calls access `anim_buffer` and `driver_info` under the module contract;
+    // any-thread fatal-error `Stop` accesses only the atomic `context_thread`, `gl_rc`, and `dc`
+    // fields.
     unsafe { &*GL.get() }
 }
 
@@ -310,6 +319,10 @@ impl VideoDriverWin32OpenGl {
     /// `VideoDriver_Win32OpenGL::AllocateContext`.
     #[expect(unsafe_code, reason = "creates and activates a WGL OpenGL context")]
     fn allocate_context(&self) -> Result<(), &'static str> {
+        // SAFETY: `GetCurrentThreadId` has no preconditions; records the context-owning thread
+        // before acquiring `dc`, creating `gl_rc`, or initializing `opengl::INSTANCE`.
+        gl().context_thread
+            .store(unsafe { GetCurrentThreadId() }, Ordering::Relaxed);
         // SAFETY: `main_wnd` is live on the main thread.
         let dc = unsafe { GetDC(state().main_wnd.load(Ordering::Relaxed)) };
         gl().dc.store(dc, Ordering::Relaxed);
@@ -357,16 +370,25 @@ impl VideoDriverWin32OpenGl {
         )
     }
 
-    /// `VideoDriver_Win32OpenGL::DestroyContext`.
+    /// `VideoDriver_Win32OpenGL::DestroyContext`: tears down [`crate::opengl`] and the WGL context
+    /// on the thread that created them. When no context is owned by the calling thread (including
+    /// off-thread fatal `Stop` from a worker thread), returns without touching [`crate::opengl`]
+    /// or WGL so it cannot race with main-thread painting or detach another thread's context.
     #[expect(unsafe_code, reason = "destroys the WGL context and releases the DC")]
     fn destroy_context() {
+        // SAFETY: `GetCurrentThreadId` has no preconditions (Windows thread IDs are non-zero).
+        let current = unsafe { GetCurrentThreadId() };
+        if gl().context_thread.load(Ordering::Relaxed) != current {
+            return;
+        }
+
         opengl::destroy();
 
-        // SAFETY: Detaches any current context on the main thread.
+        // SAFETY: Detaches any current context on the context-owning thread.
         unsafe { wglMakeCurrent(null_mut(), null_mut()) };
         let rc = gl().gl_rc.swap(null_mut(), Ordering::Relaxed);
         if !rc.is_null() {
-            // SAFETY: `rc` was created by `wglCreateContext*` and is no longer current.
+            // SAFETY: `rc` was created by `wglCreateContext*` on this thread and is no longer current.
             unsafe { wglDeleteContext(rc) };
         }
         let dc = gl().dc.swap(null_mut(), Ordering::Relaxed);
@@ -374,6 +396,7 @@ impl VideoDriverWin32OpenGl {
             // SAFETY: `dc` was acquired from `GetDC(main_wnd)`.
             unsafe { ReleaseDC(state().main_wnd.load(Ordering::Relaxed), dc) };
         }
+        gl().context_thread.store(0, Ordering::Relaxed);
     }
 }
 
@@ -519,6 +542,7 @@ impl VideoDriver for VideoDriverWin32OpenGl {
         state().reset();
         gl().dc.store(null_mut(), Ordering::Relaxed);
         gl().gl_rc.store(null_mut(), Ordering::Relaxed);
+        gl().context_thread.store(0, Ordering::Relaxed);
         gl().anim_buffer.set(null_mut());
         {
             let mut info = gl().driver_info.borrow_mut();

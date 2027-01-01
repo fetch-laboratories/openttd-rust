@@ -105,9 +105,10 @@ fn state() -> &'static Win32VideoState {
 }
 
 /// Borrow [`GDI`].
-#[expect(unsafe_code, reason = "borrows the driver's main-thread GDI handles")]
+#[expect(unsafe_code, reason = "borrows the driver's GDI handles")]
 fn gdi() -> &'static GdiState {
-    // SAFETY: The module's contract: every field is a `Cell` accessed on the main thread.
+    // SAFETY: Main-thread calls access `buffer_bits` under the module contract; any-thread
+    // fatal-error `Stop` reads only the atomic `dib_sect` and `gdi_palette` fields.
     unsafe { &*GDI.get() }
 }
 
@@ -273,8 +274,7 @@ impl Win32Backend for VideoDriverWin32Gdi {
 }
 
 impl VideoDriverWin32Gdi {
-    /// Paint the current DIB section and any pending palette update into `dc`, then clear
-    /// `dirty_rect`.
+    /// Paint the current DIB section and any pending palette update into `dc`.
     #[expect(
         unsafe_code,
         reason = "blits the DIB section and updates its palette on a live Win32 device context"
@@ -330,8 +330,6 @@ impl VideoDriverWin32Gdi {
             SelectObject(dc2, old_bmp);
             DeleteDC(dc2);
         }
-
-        state().dirty_rect.set(Rect::default());
     }
 }
 
@@ -379,6 +377,8 @@ impl GuiTick for VideoDriverWin32Gdi {
         Self::paint_to_dc(dc);
         // SAFETY: `dc` was acquired from `GetDC(wnd)`.
         unsafe { ReleaseDC(wnd, dc) };
+
+        state().dirty_rect.set(Rect::default());
     }
 
     fn unlock_video_buffer(&self) {
@@ -513,6 +513,7 @@ mod tests {
     )]
     fn create_32bpp_target(hwnd: HWND, w: i32, h: i32) -> (HDC, HBITMAP, *mut c_void, *mut u32) {
         let mut bi = BitmapInfo256 {
+            // SAFETY: `BITMAPINFOHEADER` is a POD C struct.
             header: unsafe { zeroed() },
             colors: [RGBQUAD {
                 rgbBlue: 0,
@@ -580,7 +581,6 @@ mod tests {
         VideoDriverWin32Gdi.make_dirty(0, 0, 65, 64);
         assert!(!is_empty_rect(&state().dirty_rect.get()));
         VideoDriverWin32Gdi::paint_to_dc(target_dc);
-        assert!(is_empty_rect(&state().dirty_rect.get()));
         assert_eq!(with_local_palette_ref(|local| local.count_dirty), 0);
 
         // Verify `SetDIBColorTable` uploaded palette entry 7 into the 8bpp DIB section.
@@ -679,10 +679,11 @@ mod tests {
         }
         VideoDriverWin32Gdi.make_dirty(0, 0, 101, 70);
         VideoDriverWin32Gdi::paint_to_dc(target_dc);
-        assert!(is_empty_rect(&state().dirty_rect.get()));
         // SAFETY: `target_bits` is the live 32bpp top-down DIB buffer.
         let painted_32bpp = unsafe { *target_bits } & 0x00FF_FFFF;
         assert_eq!(painted_32bpp, 0x00AA_BBCC);
+        VideoDriverWin32Gdi.paint();
+        assert!(is_empty_rect(&state().dirty_rect.get()));
 
         // Clean up target DC/bitmap, GDI handles, and window.
         let pal = gdi().gdi_palette.swap(null_mut(), Ordering::Relaxed);
