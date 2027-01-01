@@ -11,6 +11,7 @@
 #include "../strings_func.h"
 #include "network_gui.h"
 #include "network_survey.h"
+#include "core/config.h"
 #include "../window_func.h"
 #include "../gfx_func.h"
 #include "../settings_type.h"
