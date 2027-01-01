@@ -282,8 +282,6 @@ struct OrderList : OrderListPool::PoolItem<&_orderlist_pool> {
 	 */
 	inline uint GetNumVehicles() const { return this->record->num_vehicles; }
 
-	bool IsCompleteTimetable() const;
-
 	/**
 	 * Gets the known duration of the vehicles timetable even if the timetable is not complete.
 	 * @return known timetable duration

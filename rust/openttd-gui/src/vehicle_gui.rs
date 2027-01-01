@@ -633,7 +633,7 @@ struct VehicleDetailsWindow {
 }
 
 /// `Vehicle::Get(this->window_number)`.
-fn vehicle_of(w: WindowRef) -> VehicleRef {
+pub(crate) fn vehicle_of(w: WindowRef) -> VehicleRef {
     VehicleRef::get(VehicleID::from_base(
         w.window_number().base().cast_unsigned(),
     ))

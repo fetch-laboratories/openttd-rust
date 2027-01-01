@@ -8,6 +8,9 @@
 struct OpenTTDVehicle;
 struct OpenTTDWindow;
 extern "C" {
+/** Draws an order in the order GUI (`order_gui.cpp`, retires in #1512 PR 5). */
+void OPENTTD_RUST_CALL openttd_rust_draw_order_string(const OpenTTDVehicle *v, uint8_t order_index, int32_t y, bool selected, int32_t left, int32_t middle, int32_t right);
+void OPENTTD_RUST_CALL openttd_rust_show_timetable_window(const OpenTTDVehicle *v);
 void OPENTTD_RUST_CALL openttd_rust_show_vehicle_list_window_shared_orders(const OpenTTDVehicle *v);
 void OPENTTD_RUST_CALL openttd_rust_show_vehicle_refit_window(const OpenTTDVehicle *v, uint8_t order, OpenTTDWindow *parent, bool auto_refit);
 }
