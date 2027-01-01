@@ -41,9 +41,8 @@ use std::sync::atomic::{AtomicPtr, Ordering};
 use windows_sys::Win32::Foundation::HWND;
 use windows_sys::Win32::Graphics::Gdi::{
     BI_RGB, BITMAPINFOHEADER, BitBlt, CreateCompatibleDC, CreateDIBSection, CreatePalette,
-    DIB_RGB_COLORS, DeleteDC, DeleteObject, GetDC, GetWindowDC, HDC,
-    PALETTEENTRY, RGBQUAD, RealizePalette, ReleaseDC, SRCCOPY, SelectObject, SelectPalette,
-    SetDIBColorTable,
+    DIB_RGB_COLORS, DeleteDC, DeleteObject, GetDC, GetWindowDC, HDC, PALETTEENTRY, RGBQUAD,
+    RealizePalette, ReleaseDC, SRCCOPY, SelectObject, SelectPalette, SetDIBColorTable,
 };
 
 /// `VideoDriver_Win32GDI`: the GDI video driver for Windows.
@@ -271,6 +270,66 @@ impl Win32Backend for VideoDriverWin32Gdi {
     fn wnd_proc_target(&self) -> &'static WndProcTarget {
         &GDI_TARGET
     }
+    /// Paint the current DIB section and any pending palette update into `dc`, then clear
+    /// `dirty_rect`.
+    #[expect(
+        unsafe_code,
+        reason = "blits the DIB section and updates its palette on a live Win32 device context"
+    )]
+    fn paint_to_dc(&self, dc: HDC) {
+        // SAFETY: `dc`, `dib_sect`, and `gdi_palette` are live main-thread GDI handles.
+        let (dc2, old_bmp, old_palette) = unsafe {
+            let dc2 = CreateCompatibleDC(dc);
+            let old_bmp = SelectObject(dc2, gdi().dib_sect.load(Ordering::Relaxed));
+            let old_palette = SelectPalette(dc, gdi().gdi_palette.load(Ordering::Relaxed), 0);
+            (dc2, old_bmp, old_palette)
+        };
+
+        let (first_dirty, count_dirty) =
+            with_local_palette_ref(|local| (local.first_dirty, local.count_dirty));
+        if count_dirty != 0 {
+            let blitter = current_blitter();
+
+            match blitter.use_palette_animation() {
+                PaletteAnimation::VideoBackend => {
+                    Self::update_palette(
+                        dc2,
+                        first_dirty.cast_unsigned(),
+                        count_dirty.cast_unsigned(),
+                    );
+                }
+                PaletteAnimation::Blitter => {
+                    // End the `LOCAL_PALETTE` borrow before blitter dispatch, which may reenter
+                    // `VideoDriver::make_dirty` (for example in `bpp32_anim`).
+                    let palette = with_local_palette_ref(Clone::clone);
+                    blitter.palette_animate(&palette);
+                }
+                PaletteAnimation::None => {}
+                _ => not_reached(),
+            }
+            with_local_palette(|local| local.count_dirty = 0);
+        }
+
+        // SAFETY: Blits the DIB section into `dc` and restores/deletes temporary GDI state.
+        unsafe {
+            BitBlt(
+                dc,
+                0,
+                0,
+                state().width.get(),
+                state().height.get(),
+                dc2,
+                0,
+                0,
+                SRCCOPY,
+            );
+            SelectPalette(dc, old_palette, 1);
+            SelectObject(dc2, old_bmp);
+            DeleteDC(dc2);
+        }
+
+        state().dirty_rect.set(Rect::default());
+    }
 }
 
 impl GuiTick for VideoDriverWin32Gdi {
@@ -312,61 +371,11 @@ impl GuiTick for VideoDriverWin32Gdi {
         }
 
         let wnd = state().main_wnd.load(Ordering::Relaxed);
-        // SAFETY: `wnd`, `dib_sect`, and `gdi_palette` are live main-thread GDI handles.
-        let (dc, dc2, old_bmp, old_palette) = unsafe {
-            let dc = GetDC(wnd);
-            let dc2 = CreateCompatibleDC(dc);
-            let old_bmp = SelectObject(dc2, gdi().dib_sect.load(Ordering::Relaxed));
-            let old_palette = SelectPalette(dc, gdi().gdi_palette.load(Ordering::Relaxed), 0);
-            (dc, dc2, old_bmp, old_palette)
-        };
-
-        let (first_dirty, count_dirty) =
-            with_local_palette_ref(|local| (local.first_dirty, local.count_dirty));
-        if count_dirty != 0 {
-            let blitter = current_blitter();
-
-            match blitter.use_palette_animation() {
-                PaletteAnimation::VideoBackend => {
-                    Self::update_palette(
-                        dc2,
-                        first_dirty.cast_unsigned(),
-                        count_dirty.cast_unsigned(),
-                    );
-                }
-                PaletteAnimation::Blitter => {
-                    // End the `LOCAL_PALETTE` borrow before blitter dispatch, which may reenter
-                    // `VideoDriver::make_dirty` (for example in `bpp32_anim`).
-                    let palette = with_local_palette_ref(Clone::clone);
-                    blitter.palette_animate(&palette);
-                }
-                PaletteAnimation::None => {}
-                _ => not_reached(),
-            }
-            with_local_palette(|local| local.count_dirty = 0);
-        }
-
-        // SAFETY: Blits the DIB section into the window DC and releases GDI objects in order.
-        unsafe {
-            BitBlt(
-                dc,
-                0,
-                0,
-                state().width.get(),
-                state().height.get(),
-                dc2,
-                0,
-                0,
-                SRCCOPY,
-            );
-            SelectPalette(dc, old_palette, 1);
-            SelectObject(dc2, old_bmp);
-            DeleteDC(dc2);
-
-            ReleaseDC(wnd, dc);
-        }
-
-        state().dirty_rect.set(Rect::default());
+        // SAFETY: `wnd` is a live main-thread window handle; `dc` is released below.
+        let dc = unsafe { GetDC(wnd) };
+        self.paint_to_dc(dc);
+        // SAFETY: `dc` was acquired from `GetDC(wnd)`.
+        unsafe { ReleaseDC(wnd, dc) };
     }
 
     fn unlock_video_buffer(&self) {
@@ -476,8 +485,10 @@ mod tests {
     use crate::blitter::{BuildFeatures, select_blitter_with};
     use crate::driver::resolutions;
     use crate::gfx_func::screen::screen_pitch;
+    use crate::gfx_type::Colour;
     use crate::win32_v::{find_resolutions, register_wnd_class};
     use std::ptr::null;
+    use windows_sys::Win32::Graphics::Gdi::{GetDIBColorTable, HBITMAP};
     use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         CreateWindowExW, DestroyWindow, GWLP_USERDATA, GetWindowLongPtrW, WS_OVERLAPPEDWINDOW,
@@ -489,6 +500,117 @@ mod tests {
         with_opengl: false,
         with_sse: false,
     };
+
+    /// Create an off-screen 32bpp top-down DIB target DC so `BitBlt` output can be inspected
+    /// deterministically even on non-interactive Windows CI runners.
+    #[expect(
+        unsafe_code,
+        clippy::cast_possible_truncation,
+        reason = "creates a test memory DC and 32bpp DIB section"
+    )]
+    fn create_32bpp_target(hwnd: HWND, w: i32, h: i32) -> (HDC, HBITMAP, *mut c_void, *mut u32) {
+        let mut bi = BitmapInfo256 {
+            header: unsafe { zeroed() },
+            colors: [RGBQUAD {
+                rgbBlue: 0,
+                rgbGreen: 0,
+                rgbRed: 0,
+                rgbReserved: 0,
+            }; 256],
+        };
+        bi.header.biSize = size_of::<BITMAPINFOHEADER>() as u32;
+        bi.header.biWidth = w;
+        bi.header.biHeight = -h;
+        bi.header.biPlanes = 1;
+        bi.header.biBitCount = 32;
+        bi.header.biCompression = BI_RGB;
+
+        // SAFETY: `hwnd` is live; `bi` is initialized; `bits` is writable.
+        unsafe {
+            let wnd_dc = GetDC(hwnd);
+            let mem_dc = CreateCompatibleDC(wnd_dc);
+            let mut bits: *mut c_void = null_mut();
+            let bmp = CreateDIBSection(
+                mem_dc,
+                (&raw const bi).cast(),
+                DIB_RGB_COLORS,
+                &raw mut bits,
+                null_mut(),
+                0,
+            );
+            ReleaseDC(hwnd, wnd_dc);
+            assert!(!mem_dc.is_null() && !bmp.is_null() && !bits.is_null());
+            let old_bmp = SelectObject(mem_dc, bmp);
+            (mem_dc, bmp, old_bmp, bits.cast::<u32>())
+        }
+    }
+
+    /// Exercise 8bpp DIB allocation, `SetDIBColorTable` palette upload, and `BitBlt` pixel output.
+    #[expect(
+        unsafe_code,
+        reason = "writes test pixels and inspects GDI DIB colour table and blitted pixels"
+    )]
+    fn verify_8bpp_paint_and_palette(target_dc: HDC, target_bits: *mut u32) {
+        assert!(select_blitter_with(PLAIN, b"8bpp-optimized").is_some());
+        VideoDriverWin32Gdi::make_palette();
+        assert!(!gdi().gdi_palette.load(Ordering::Relaxed).is_null());
+
+        assert!(VideoDriverWin32Gdi.allocate_backing_store(65, 40, true));
+        assert_eq!(screen_size(), (65, 64));
+        assert_eq!(screen_pitch(), 68);
+        assert!(!gdi().dib_sect.load(Ordering::Relaxed).is_null());
+        let ptr_8bpp = VideoDriverWin32Gdi.get_video_pointer();
+        assert!(!ptr_8bpp.is_null());
+
+        // Write palette entry 7 and pixel index 7 at (0, 0), then paint into the off-screen target
+        // to observe both `SetDIBColorTable` and `BitBlt`.
+        with_local_palette(|local| {
+            local.palette[7] = Colour::new(0x12, 0x34, 0x56, 0xFF);
+            local.first_dirty = 7;
+            local.count_dirty = 1;
+        });
+        // SAFETY: `ptr_8bpp` is the live 68x64 8bpp DIB backing store; `target_bits` is 128x128x4.
+        unsafe {
+            *ptr_8bpp.cast::<u8>() = 7;
+            *target_bits = 0;
+        }
+        VideoDriverWin32Gdi.make_dirty(0, 0, 65, 64);
+        assert!(!is_empty_rect(&state().dirty_rect.get()));
+        VideoDriverWin32Gdi.paint_to_dc(target_dc);
+        assert!(is_empty_rect(&state().dirty_rect.get()));
+        assert_eq!(with_local_palette_ref(|local| local.count_dirty), 0);
+
+        // Verify `SetDIBColorTable` uploaded palette entry 7 into the 8bpp DIB section.
+        let mut uploaded = RGBQUAD {
+            rgbBlue: 0,
+            rgbGreen: 0,
+            rgbRed: 0,
+            rgbReserved: 0,
+        };
+        // SAFETY: Selects `dib_sect` into a temporary compatible DC to read its colour table.
+        let entries = unsafe {
+            let probe_dc = CreateCompatibleDC(target_dc);
+            let old = SelectObject(probe_dc, gdi().dib_sect.load(Ordering::Relaxed));
+            let n = GetDIBColorTable(probe_dc, 7, 1, &raw mut uploaded);
+            SelectObject(probe_dc, old);
+            DeleteDC(probe_dc);
+            n
+        };
+        assert_eq!(entries, 1);
+        assert_eq!(
+            (uploaded.rgbRed, uploaded.rgbGreen, uploaded.rgbBlue),
+            (0x12, 0x34, 0x56)
+        );
+        // Verify `BitBlt` transferred pixel (0, 0) through the updated palette into `target_bits`.
+        // SAFETY: `target_bits` is the live 32bpp top-down DIB buffer.
+        let painted_8bpp = unsafe { *target_bits } & 0x00FF_FFFF;
+        assert_eq!(painted_8bpp, 0x0012_3456);
+
+        // Also exercise `paint()` against the real hidden window DC.
+        VideoDriverWin32Gdi.make_dirty(0, 0, 65, 64);
+        VideoDriverWin32Gdi.paint();
+        assert!(is_empty_rect(&state().dirty_rect.get()));
+    }
 
     #[test]
     #[expect(
@@ -536,37 +658,37 @@ mod tests {
         );
         state().main_wnd.store(hwnd, Ordering::Relaxed);
 
-        // 8bpp backing store enforces Align(w, 4) pitch and clamps below 64x64.
-        assert!(select_blitter_with(PLAIN, b"8bpp-optimized").is_some());
-        VideoDriverWin32Gdi::make_palette();
-        assert!(!gdi().gdi_palette.load(Ordering::Relaxed).is_null());
+        let (target_dc, target_bmp, old_target_bmp, target_bits) =
+            create_32bpp_target(hwnd, 128, 128);
+        verify_8bpp_paint_and_palette(target_dc, target_bits);
 
-        assert!(VideoDriverWin32Gdi.allocate_backing_store(65, 40, true));
-        assert_eq!(screen_size(), (65, 64));
-        assert_eq!(screen_pitch(), 68);
-        assert!(!gdi().dib_sect.load(Ordering::Relaxed).is_null());
-        assert!(!VideoDriverWin32Gdi.get_video_pointer().is_null());
-
-        // Paint exercises UpdatePalette (8bpp VideoBackend) and BitBlt, then clears dirty_rect.
-        VideoDriverWin32Gdi.make_dirty(0, 0, 65, 64);
-        assert!(!is_empty_rect(&state().dirty_rect.get()));
-        VideoDriverWin32Gdi.paint();
-        assert!(is_empty_rect(&state().dirty_rect.get()));
-
-        // 32bpp backing store uses pitch == width.
+        // 32bpp backing store uses pitch == width and `BitBlt` copies the painted RGB pixel.
         assert!(select_blitter_with(PLAIN, b"32bpp-optimized").is_some());
         assert!(VideoDriverWin32Gdi.allocate_backing_store(101, 70, true));
         assert_eq!(screen_size(), (101, 70));
         assert_eq!(screen_pitch(), 101);
+        let ptr_32bpp = VideoDriverWin32Gdi.get_video_pointer();
+        assert!(!ptr_32bpp.is_null());
+        // SAFETY: `ptr_32bpp` is the live 101x70 32bpp DIB backing store.
+        unsafe {
+            *ptr_32bpp.cast::<u32>() = 0x00AA_BBCC;
+            *target_bits = 0;
+        }
         VideoDriverWin32Gdi.make_dirty(0, 0, 101, 70);
-        VideoDriverWin32Gdi.paint();
+        VideoDriverWin32Gdi.paint_to_dc(target_dc);
         assert!(is_empty_rect(&state().dirty_rect.get()));
+        // SAFETY: `target_bits` is the live 32bpp top-down DIB buffer.
+        let painted_32bpp = unsafe { *target_bits } & 0x00FF_FFFF;
+        assert_eq!(painted_32bpp, 0x00AA_BBCC);
 
-        // Clean up GDI handles and window.
+        // Clean up target DC/bitmap, GDI handles, and window.
         let pal = gdi().gdi_palette.swap(null_mut(), Ordering::Relaxed);
         let dib = gdi().dib_sect.swap(null_mut(), Ordering::Relaxed);
         // SAFETY: Handles are live and created above.
         unsafe {
+            SelectObject(target_dc, old_target_bmp);
+            DeleteDC(target_dc);
+            DeleteObject(target_bmp);
             DeleteObject(pal);
             DeleteObject(dib);
             DestroyWindow(state().main_wnd.swap(null_mut(), Ordering::Relaxed));
