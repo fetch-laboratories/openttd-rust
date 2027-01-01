@@ -407,11 +407,16 @@ def serve(name: str, *packets: bytes, idle: bool = False) -> str:
     return f"serve {name} {b''.join(packets).hex()}{' idle' if idle else ''}"
 
 
-def serve_rounds(name: str, *rounds: bytes, idle: bool = False) -> tuple[str, ...]:
-    """Emit one `serve` order per round so round boundaries are preserved."""
-    return tuple(
-        serve(name, chunk, idle=idle or index > 0) for index, chunk in enumerate(rounds)
-    )
+def serve_rounds(
+    name: str, *rounds: bytes, idle: bool = False, between: int = 2
+) -> tuple[str, ...]:
+    """Emit one `serve` order per round with `round` ticks between chunks."""
+    orders: list[str] = []
+    for index, chunk in enumerate(rounds):
+        if index > 0:
+            orders.append(f"round {between}")
+        orders.append(serve(name, chunk, idle=idle or index > 0))
+    return tuple(orders)
 
 
 def unseen(step: Step) -> Step:
@@ -12170,7 +12175,7 @@ def bootstrap_graphics_archive(build: Path) -> bytes:
     """Build a project-authored `.obg` descriptor referencing the runtime's graphics files."""
     folder = build / "baseset/opengfx"
     md5_lines = [
-        f"{filename} = {base_sets.md5((folder / filename).read_bytes())}"
+        f"{filename} = {newgrf_drawing.md5sum((folder / filename).read_bytes()).hex()}"
         for _, filename in BOOTSTRAP_GRAPHICS_FILES
     ]
     descriptor = (
