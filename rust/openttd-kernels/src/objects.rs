@@ -105,7 +105,7 @@ fn object_spec_sprite_group(
 
 /// `ObjectSpec::GetByTile`: get the specification associated with a tile.
 fn spec_get_by_tile(map: &World<'_>, tile: TileIndex) -> *const ObjectSpec {
-    ObjectSpec::get(get_object_type(map, tile))
+    ObjectSpecRef::get_by_tile(map, tile).as_ptr()
 }
 
 /// Store `value` at the address of a live company's or town's member.

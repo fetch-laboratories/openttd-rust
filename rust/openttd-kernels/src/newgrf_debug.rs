@@ -25,33 +25,35 @@ use crate::gfx_type::SpriteID;
 use crate::house::HouseSpecRef;
 use crate::industry::record::INDUSTRY_POOL;
 use crate::industry::resolver::{
-    IndustriesResolverArgs, IndustriesResolverObject, IndustryTileResolverArgs,
-    IndustryTileResolverObject,
+    IndustriesResolverArgs, IndustriesResolverObject, IndustryAnimationBase,
+    IndustryTileResolverArgs, IndustryTileResolverObject,
 };
 use crate::industry_type::IndustryID;
 use crate::industrytype::{IndustrySpecRef, NativeVec, get_industry_tile_spec};
 use crate::map_func::World;
 use crate::newgrf::GrfSpecFeature;
 use crate::newgrf_airport::{
-    AirportResolverObject, AirportSpec, AirportSpecRef, AirportTileResolverObject, AirportTileSpec,
+    AirportResolverObject, AirportSpec, AirportSpecRef, AirportTileAnimationBase,
+    AirportTileResolverObject, AirportTileSpec,
 };
+use crate::newgrf_animation_base::AnimationBase;
 use crate::newgrf_callbacks::CallbackID;
+use crate::newgrf_class::ClassSpec;
 use crate::newgrf_object::ObjectSpecRef;
 use crate::newgrf_railtype::inspect_rail_type;
 use crate::newgrf_roadstop::{
-    RoadStopResolverObject, RoadStopScopeResolver, RoadStopSpecRef, get_road_stop_spec,
-    road_stop_spec_of,
+    RoadStopAnimationBase, RoadStopResolverObject, RoadStopScopeResolver, RoadStopSpecRef,
+    get_road_stop_spec, road_stop_spec_of,
 };
 use crate::newgrf_roadtype::inspect_road_type;
 use crate::newgrf_specs::BadgeSpan;
 use crate::newgrf_spritegroup::{ResolverObject, ResolverObjectMethods};
 use crate::newgrf_station::{
-    StationResolverObject, StationSpecRef, get_station_spec, station_spec_of,
+    StationAnimationBase, StationResolverObject, StationSpecRef, get_station_spec, station_spec_of,
 };
 use crate::newgrf_storage::PersistentStorageRef;
 use crate::newgrf_vehicle::{VehicleResolverObject, WagonOverride};
 use crate::object_base::ObjectRef;
-use crate::object_map::get_object_type;
 use crate::objects::{ObjectResolverArgs, ObjectResolverObject};
 use crate::rail::get_rail_type_info;
 use crate::raw_field::{read_field, write_field};
@@ -387,7 +389,7 @@ fn helper_is_inspectable(feature: InspectFeature, index: u32) -> bool {
         InspectFeature::IndustryTile => {
             let world = World::new(s);
             let spec = get_industry_tile_spec(world.get_industry_gfx(TileIndex::from_base(index)));
-            !read_field!(spec, grf_prop.props.grffile).is_null()
+            !IndustryAnimationBase::grffile(spec).is_null()
         }
         InspectFeature::Industry => {
             let ind = INDUSTRY_POOL.get(industry_id(index));
@@ -400,7 +402,7 @@ fn helper_is_inspectable(feature: InspectFeature, index: u32) -> bool {
         }
         InspectFeature::Object => {
             let world = World::new(s);
-            ObjectSpecRef::get(get_object_type(&world, TileIndex::from_base(index))).has_grf_file()
+            ObjectSpecRef::get_by_tile(&world, TileIndex::from_base(index)).has_grf_file()
         }
         InspectFeature::RailType | InspectFeature::RoadType | InspectFeature::TramType => true,
         InspectFeature::AirportTile => {
@@ -408,7 +410,7 @@ fn helper_is_inspectable(feature: InspectFeature, index: u32) -> bool {
                 TileIndex::from_base(index),
                 crate::newgrf_airport::runtime(),
             );
-            !read_field!(spec, grf_prop.props.grffile).is_null()
+            !AirportTileAnimationBase::grffile(spec).is_null()
         }
         InspectFeature::RoadStop => !get_road_stop_spec(TileIndex::from_base(index)).is_null(),
         InspectFeature::Town => crate::town::record::is_valid_id(index),
@@ -591,7 +593,6 @@ pub fn inspect_name(feature: InspectFeature, index: u32) -> Vec<u8> {
 }
 
 /// `NIHelper::GetGRFID`: GRFID of the file that includes this item, or 0 if not inspectable.
-#[expect(unsafe_code, reason = "field-sized loads of live specs")]
 #[must_use]
 pub fn inspect_grfid(feature: InspectFeature, index: u32) -> u32 {
     let s = shared();
@@ -605,25 +606,21 @@ pub fn inspect_grfid(feature: InspectFeature, index: u32) -> u32 {
             if spec.is_null() {
                 0
             } else {
-                read_field!(spec, grf_prop.grfid)
+                StationAnimationBase::grfid(spec)
             }
         }
         InspectFeature::House => {
             let world = World::new(s);
             let hs = HouseSpecRef::get(world.get_house_type(TileIndex::from_base(index)));
-            if hs.has_grf_file() {
-                read_field!(hs.as_ptr(), grf_prop.props.grfid)
-            } else {
-                0
-            }
+            if hs.has_grf_file() { hs.grfid() } else { 0 }
         }
         InspectFeature::IndustryTile => {
             let world = World::new(s);
             let spec = get_industry_tile_spec(world.get_industry_gfx(TileIndex::from_base(index)));
-            if read_field!(spec, grf_prop.props.grffile).is_null() {
+            if IndustryAnimationBase::grffile(spec).is_null() {
                 0
             } else {
-                read_field!(spec, grf_prop.props.grfid)
+                IndustryAnimationBase::grfid(spec)
             }
         }
         InspectFeature::Industry => {
@@ -632,17 +629,16 @@ pub fn inspect_grfid(feature: InspectFeature, index: u32) -> u32 {
             if spec.has_grf_file() { spec.grfid() } else { 0 }
         }
         InspectFeature::Airport => {
-            let st = Station::get(s, station_id(index));
-            let spec = AirportSpec::get(Airport::r#type(st));
-            if read_field!(spec, grf_prop.props.grffile).is_null() {
-                0
+            if helper_is_inspectable(InspectFeature::Airport, index) {
+                let st = Station::get(s, station_id(index));
+                <AirportSpec as ClassSpec>::grfid(AirportSpec::get(Airport::r#type(st)))
             } else {
-                read_field!(spec, grf_prop.props.grfid)
+                0
             }
         }
         InspectFeature::Object => {
             let world = World::new(s);
-            let spec = ObjectSpecRef::get(get_object_type(&world, TileIndex::from_base(index)));
+            let spec = ObjectSpecRef::get_by_tile(&world, TileIndex::from_base(index));
             if spec.has_grf_file() { spec.grfid() } else { 0 }
         }
         InspectFeature::AirportTile => {
@@ -650,10 +646,10 @@ pub fn inspect_grfid(feature: InspectFeature, index: u32) -> u32 {
                 TileIndex::from_base(index),
                 crate::newgrf_airport::runtime(),
             );
-            if read_field!(spec, grf_prop.props.grffile).is_null() {
+            if AirportTileAnimationBase::grffile(spec).is_null() {
                 0
             } else {
-                read_field!(spec, grf_prop.props.grfid)
+                AirportTileAnimationBase::grfid(spec)
             }
         }
         InspectFeature::RoadStop => {
@@ -661,7 +657,7 @@ pub fn inspect_grfid(feature: InspectFeature, index: u32) -> u32 {
             if spec.is_null() {
                 0
             } else {
-                read_field!(spec, grf_prop.grfid)
+                RoadStopAnimationBase::grfid(spec)
             }
         }
         InspectFeature::RailType
@@ -705,7 +701,7 @@ pub fn inspect_badges(feature: InspectFeature, index: u32) -> BadgeSpan {
         }
         InspectFeature::Object => {
             let world = World::new(s);
-            ObjectSpecRef::get(get_object_type(&world, TileIndex::from_base(index))).badges()
+            ObjectSpecRef::get_by_tile(&world, TileIndex::from_base(index)).badges()
         }
         InspectFeature::RailType => {
             let world = World::new(s);
@@ -778,8 +774,9 @@ fn inspect_resolve_tile_feature(
             ro.resolve_self_variable(var, param, avail)
         }
         InspectFeature::Object => {
-            let spec = ObjectSpecRef::get(get_object_type(&world, tile)).as_ptr();
-            let args = ObjectResolverArgs::new(spec, ObjectRef::get_by_tile(&world, tile).0, tile);
+            let obj = ObjectRef::get_by_tile(&world, tile);
+            let spec = ObjectSpecRef::get(obj.r#type()).as_ptr();
+            let args = ObjectResolverArgs::new(spec, obj.0, tile);
             let mut ro = ObjectResolverObject::new(&args);
             ro.resolve_self_variable(var, param, avail)
         }
@@ -952,10 +949,6 @@ pub fn inspect_psa(
 }
 
 /// Read the callback mask bits of the spec for `(feature, index)` once per panel draw.
-#[expect(
-    unsafe_code,
-    reason = "field-sized load of a live spec's callback_mask"
-)]
 #[must_use]
 pub fn inspect_callback_mask(feature: InspectFeature, index: u32) -> u32 {
     let s = shared();
@@ -971,17 +964,17 @@ pub fn inspect_callback_mask(feature: InspectFeature, index: u32) -> u32 {
         }
         InspectFeature::Station => {
             let spec = get_station_spec(s, TileIndex::from_base(index));
-            u32::from(read_field!(spec, callback_mask).base())
+            u32::from(StationAnimationBase::callback_mask(spec).base())
         }
         InspectFeature::House => {
             let world = World::new(s);
             let hs = HouseSpecRef::get(world.get_house_type(TileIndex::from_base(index)));
-            u32::from(read_field!(hs.as_ptr(), callback_mask).base())
+            u32::from(hs.callback_mask().base())
         }
         InspectFeature::IndustryTile => {
             let world = World::new(s);
             let spec = get_industry_tile_spec(world.get_industry_gfx(TileIndex::from_base(index)));
-            u32::from(read_field!(spec, callback_mask))
+            u32::from(IndustryAnimationBase::callback_mask(spec).base())
         }
         InspectFeature::Industry => {
             let ind = INDUSTRY_POOL.get(industry_id(index));
@@ -994,7 +987,7 @@ pub fn inspect_callback_mask(feature: InspectFeature, index: u32) -> u32 {
         InspectFeature::Object => {
             let world = World::new(s);
             u32::from(
-                ObjectSpecRef::get(get_object_type(&world, TileIndex::from_base(index)))
+                ObjectSpecRef::get_by_tile(&world, TileIndex::from_base(index))
                     .callback_mask()
                     .base(),
             )
@@ -1004,11 +997,11 @@ pub fn inspect_callback_mask(feature: InspectFeature, index: u32) -> u32 {
                 TileIndex::from_base(index),
                 crate::newgrf_airport::runtime(),
             );
-            u32::from(read_field!(spec, callback_mask).base())
+            u32::from(AirportTileAnimationBase::callback_mask(spec).base())
         }
         InspectFeature::RoadStop => {
             let spec = get_road_stop_spec(TileIndex::from_base(index));
-            u32::from(read_field!(spec, callback_mask).base())
+            u32::from(RoadStopAnimationBase::callback_mask(spec).base())
         }
         InspectFeature::Airport
         | InspectFeature::RailType

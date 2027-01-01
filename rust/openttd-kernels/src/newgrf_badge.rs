@@ -138,7 +138,7 @@ impl BadgeRef {
 
     /// Run `f` on the label of the badge. `f` creates or resets no badge.
     #[expect(unsafe_code, reason = "a borrow of the live badge's label")]
-    pub(crate) fn with_label<R>(self, f: impl FnOnce(&[u8]) -> R) -> R {
+    fn with_label<R>(self, f: impl FnOnce(&[u8]) -> R) -> R {
         // SAFETY: The module's contract: the badge is live, and so is its label during `f`.
         f(unsafe { &(*self.as_ptr()).label }.as_slice())
     }
@@ -147,6 +147,16 @@ impl BadgeRef {
     #[must_use]
     pub fn valid_label(self) -> Vec<u8> {
         self.with_label(openttd_core::string_validation::str_make_valid)
+    }
+
+    /// Owned copy of the badge's label bytes.
+    pub(crate) fn label_bytes(self) -> Vec<u8> {
+        self.with_label(<[u8]>::to_vec)
+    }
+
+    /// Whether the badge's label equals `other`.
+    pub(crate) fn label_eq(self, other: &[u8]) -> bool {
+        self.with_label(|label| label == other)
     }
 
     /// The order of the labels of two badges.

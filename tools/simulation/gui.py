@@ -12672,7 +12672,7 @@ industry_list = CTRL+SHIFT+J
             wheel("train inspect: scroll back to top", 200, 180, 20),
             click("train inspect: open var 0x60 query child", 120, 261),
             click("train inspect: close window with query open", 19, 44),
-            # 1b. Raise max_train_length above 7.0 tiles, buy a Steel Truck (attaching at
+            # 1b. Raise max_train_length above 7.0 tiles, buy a Mail Van (attaching at
             # chain_index 14 of Train #2), inspect it, detach it in the depot while the lead
             # engine's inspector stays open, and verify ValidateChainIndex resets to 0 (disabling
             # Previous) and Next still navigates cleanly.

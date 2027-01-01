@@ -55,14 +55,14 @@ impl BadgeClassConfigItem {
     /// The item of a class that no player has arranged yet.
     fn of(class_badge: BadgeRef) -> Self {
         Self {
-            label: class_badge.with_label(<[u8]>::to_vec),
+            label: class_badge.label_bytes(),
             display: BadgeClassDisplay::DEFAULT,
         }
     }
 
     /// Whether this is the item of a class.
     fn is_of(&self, class_badge: BadgeRef) -> bool {
-        class_badge.with_label(|label| self.label == label)
+        class_badge.label_eq(&self.label)
     }
 }
 
