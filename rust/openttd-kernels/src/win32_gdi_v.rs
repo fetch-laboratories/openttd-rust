@@ -18,7 +18,7 @@ use crate::driver::{
     DriverFactory, cur_resolution_height, cur_resolution_width, get_driver_param_bool,
 };
 use crate::error_func::user_error;
-use crate::framerate_type::PerformanceMeasurer;
+use crate::framerate_type::{PerformanceElement, PerformanceMeasurer};
 use crate::game_state::GameState;
 use crate::geometry_func::is_empty_rect;
 use crate::geometry_type::Rect;
@@ -35,7 +35,7 @@ use crate::win32_v::{
 use std::borrow::Cow;
 use std::cell::Cell;
 use std::ffi::c_void;
-use std::mem::{MaybeUninit, zeroed};
+use std::mem::zeroed;
 use std::ptr::null_mut;
 use std::sync::atomic::{AtomicPtr, Ordering};
 use windows_sys::Win32::Foundation::HWND;
@@ -354,18 +354,10 @@ impl GuiTick for VideoDriverWin32Gdi {
 
     #[expect(
         unsafe_code,
-        reason = "records PFE_VIDEO measurement and blits the DIB section to the Win32 window"
+        reason = "blits the DIB section to the Win32 window"
     )]
     fn paint(&self) {
-        let mut measurer_storage = MaybeUninit::uninit();
-        // SAFETY: Running on the main thread; when `is_game_threaded` is true, `new_video` defers
-        // publication to the next draw tick under the game-state mutex.
-        let _framerate = unsafe {
-            PerformanceMeasurer::new_video(
-                &mut measurer_storage,
-                state().base().is_game_threaded.get(),
-            )
-        };
+        let _framerate = PerformanceMeasurer::new(PerformanceElement::PFE_VIDEO);
 
         if is_empty_rect(&state().dirty_rect.get()) {
             return;

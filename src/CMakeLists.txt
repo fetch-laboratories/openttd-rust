@@ -117,8 +117,6 @@ add_files(
     fios.h
     fios_gui.cpp
     fontcache.h
-    framerate_gui.cpp
-    framerate_type.h
     genworld.cpp
     genworld.h
     genworld_gui.cpp

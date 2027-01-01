@@ -288,6 +288,10 @@ impl WindowClass {
     pub const WC_LINKGRAPH_LEGEND: Self = Self(102);
     /// Save preset.
     pub const WC_SAVE_PRESET: Self = Self(103);
+    /// Framerate display.
+    pub const WC_FRAMERATE_DISPLAY: Self = Self(104);
+    /// Frametime graph.
+    pub const WC_FRAMETIME_GRAPH: Self = Self(105);
     /// Help and manuals window.
     pub const WC_HELPWIN: Self = Self(107);
     /// Invalid window.

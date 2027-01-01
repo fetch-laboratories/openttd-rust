@@ -15,7 +15,7 @@
 use crate::blitter::{PaletteAnimation, current_blitter};
 use crate::debug::level;
 use crate::driver::DriverFactory;
-use crate::framerate_type::PerformanceMeasurer;
+use crate::framerate_type::{PerformanceElement, PerformanceMeasurer};
 use crate::game_state::GameState;
 use crate::geometry_type::Rect;
 use crate::gfx_func::screen::{screen_address, screen_dst_ptr};
@@ -29,7 +29,6 @@ use crate::video_driver::{GuiTick, VideoDriver, video_vsync};
 use std::borrow::Cow;
 use std::cell::Cell;
 use std::ffi::{c_char, c_void};
-use std::mem::MaybeUninit;
 use std::ptr::null_mut;
 
 /// `VideoDriver_SDL_OpenGL`: the OpenGL video driver for SDL2.
@@ -210,18 +209,10 @@ impl GuiTick for VideoDriverSdlOpenGL {
 
     #[expect(
         unsafe_code,
-        reason = "records PFE_VIDEO measurement and swaps the OpenGL window buffer"
+        reason = "swaps the OpenGL window buffer"
     )]
     fn paint(&self) {
-        let mut measurer_storage = MaybeUninit::uninit();
-        // SAFETY: Running on the main thread; when `is_game_threaded` is true, `new_video` defers
-        // publication to the next draw tick under the game-state mutex.
-        let _framerate = unsafe {
-            PerformanceMeasurer::new_video(
-                &mut measurer_storage,
-                state().base().is_game_threaded.get(),
-            )
-        };
+        let _framerate = PerformanceMeasurer::new(PerformanceElement::PFE_VIDEO);
 
         let count_dirty = state().with_local_palette_ref(|local| local.count_dirty);
         if count_dirty != 0 {

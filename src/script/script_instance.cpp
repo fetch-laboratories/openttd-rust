@@ -115,6 +115,7 @@ static const OpenTTDScriptInstanceServices _rust_script_instance_services{
 	.game_initialize = [](ScriptUnwind *unwind, ScriptInstance *instance, ScriptInfo *info) noexcept { return RustScriptLeaf(unwind, [=] { static_cast<GameInstance *>(instance)->Initialize(static_cast<GameInfo *>(info)); }); },
 	.game_loop = [](ScriptUnwind *unwind, ScriptInstance *instance) noexcept { return RustScriptLeaf(unwind, [=] { instance->GameLoop(); }); },
 	.game_new = RustNewInstance<GameInstance>,
+	.get_allocated_memory = [](const ScriptInstance *instance) noexcept { return instance->GetAllocatedMemory(); },
 	.instance_delete = [](ScriptInstance *instance) noexcept { delete instance; },
 	.load_on_stack = [](ScriptUnwind *unwind, ScriptInstance *instance, OpenTTDScriptData *data) noexcept { return RustScriptLeaf(unwind, [=] { instance->LoadOnStack(data); }); },
 	.save = [](ScriptUnwind *unwind, ScriptInstance *instance) noexcept { return RustScriptLeaf(unwind, [=] { instance->Save(); }); },

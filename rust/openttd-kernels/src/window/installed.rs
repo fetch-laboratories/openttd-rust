@@ -128,6 +128,8 @@ pub struct RustWindows {
     pub show_error_message: fn(WarningLevel, ErrorMessageData),
     /// `ShowFirstError`.
     pub show_first_error: fn(),
+    /// `ShowFramerateWindow`.
+    pub show_framerate_window: fn(),
     /// `ShowGoalQuestion`.
     pub show_goal_question: fn(u16, GoalQuestionType, u32, EncodedString),
     /// `ShowIndustryViewWindow`.
@@ -492,6 +494,11 @@ pub(crate) fn show_engine_preview_window(engine: EngineID) {
     (rust_windows().show_engine_preview_window)(engine);
 }
 
+/// `ShowFramerateWindow` (`framerate_gui.cpp`): open the general framerate window.
+pub(crate) fn show_framerate_window() {
+    (rust_windows().show_framerate_window)();
+}
+
 /// No windows, for the tests of the core.
 #[cfg(test)]
 pub(crate) const NO_WINDOWS: RustWindows = RustWindows {
@@ -539,6 +546,7 @@ pub(crate) const NO_WINDOWS: RustWindows = RustWindows {
     show_engine_preview_window: |_| {},
     show_error_message: |_, _| {},
     show_first_error: || {},
+    show_framerate_window: || {},
     show_goal_question: |_, _, _, _| {},
     show_industry_view_window: |_| {},
     show_join_status_window: || {},

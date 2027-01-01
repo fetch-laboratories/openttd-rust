@@ -115,7 +115,6 @@ use crate::window_gui::WindowRef;
 use crate::zoom_func::{scale_by_zoom, un_scale_by_zoom, un_scale_by_zoom_lower};
 use crate::zoom_type::{ZOOM_BASE, ZOOM_BASE_SHIFT, ZoomLevel};
 use sprites::ViewportDrawer;
-use std::mem::MaybeUninit;
 
 /// Maximum left   extent of tile relative to north corner.
 const MAX_TILE_EXTENT_LEFT: i32 = ZOOM_BASE * TILE_PIXELS;
@@ -756,10 +755,7 @@ fn viewport_draw(w: WindowRef, viewport: *const Viewport, area: Rect) {
     reason = "moves the corner of the area that `_cur_dpi` points at"
 )]
 pub(crate) fn draw_window_viewport(w: WindowRef, viewport: *const Viewport, corner: Point) {
-    let mut storage = MaybeUninit::uninit();
-    // SAFETY: The storage outlives the measurement and is used by it alone.
-    let _framerate =
-        unsafe { PerformanceAccumulator::new(&mut storage, PerformanceElement::PFE_DRAWWORLD) };
+    let _framerate = PerformanceAccumulator::new(PerformanceElement::PFE_DRAWWORLD);
 
     let dpi = cur_dpi_address();
     write_field!(dpi, left, read_field!(dpi, left).wrapping_add(corner.x));

@@ -32,7 +32,6 @@
 #include "company_func.h"
 #include "company_gui.h"
 #include "saveload/saveload.h"
-#include "framerate_type.h"
 #include "landscape_cmd.h"
 #include "terraform_cmd.h"
 #include "station_func.h"

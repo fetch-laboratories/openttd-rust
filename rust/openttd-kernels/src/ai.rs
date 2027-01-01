@@ -20,7 +20,6 @@
 
 use crate::network::{network_dedicated, network_server, networking};
 use crate::settings_type::settings_game;
-use std::mem::MaybeUninit;
 
 use crate::backup_type::CompanyBackup;
 use crate::bitmath_func::gb;
@@ -232,11 +231,7 @@ pub(crate) fn game_loop(unwind: *mut ScriptUnwind) -> Unwound {
     crate::company_identity::companies(s.identity, |c| {
         let index = c.index();
         if c.is_ai() {
-            let mut storage = MaybeUninit::uninit();
-            // SAFETY: The game loop's thread, under the game-state mutex, which also drops
-            // the guard at the end of this iteration or on a raise.
-            let _framerate =
-                unsafe { PerformanceMeasurer::new(&mut storage, PerformanceElement::ai(index)) };
+            let _framerate = PerformanceMeasurer::new(PerformanceElement::ai(index));
             cur_company.change(index);
             result = completed((l.game_loop)(unwind, shell(instance(index))));
             if result.is_err() {
@@ -255,8 +250,7 @@ pub(crate) fn game_loop(unwind: *mut ScriptUnwind) -> Unwound {
                 }
             }
         } else {
-            // SAFETY: As above.
-            unsafe { PerformanceMeasurer::set_inactive(PerformanceElement::ai(index)) };
+            PerformanceMeasurer::set_inactive(PerformanceElement::ai(index));
         }
         true
     });
@@ -266,14 +260,12 @@ pub(crate) fn game_loop(unwind: *mut ScriptUnwind) -> Unwound {
 }
 
 /// `AI::Stop`: stop a company to be controlled by an AI.
-#[expect(unsafe_code, reason = "the framerate call's contract")]
 pub(crate) fn stop(company: CompanyID) {
     let l = services();
     if is_client() {
         return;
     }
-    // SAFETY: Under the game-state mutex, on the thread that runs the original's statement.
-    unsafe { PerformanceMeasurer::set_inactive(PerformanceElement::ai(company)) };
+    PerformanceMeasurer::set_inactive(PerformanceElement::ai(company));
 
     let cur_company = CompanyBackup::with(company);
     assert_company_get(company);

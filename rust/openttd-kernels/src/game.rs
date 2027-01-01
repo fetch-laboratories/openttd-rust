@@ -15,7 +15,6 @@
 //! Rust, so the core is read and written through raw places that no borrow spans across a
 //! leaf; a body re-reads a field after a leaf where the original re-reads its static.
 
-use std::mem::MaybeUninit;
 
 use crate::backup_type::CompanyBackup;
 use crate::company_type::CompanyID;
@@ -94,24 +93,19 @@ fn is_client() -> bool {
 }
 
 /// `Game::GameLoop`: called every game-tick to let Game do something.
-#[expect(unsafe_code, reason = "the process-wide core and the framerate guard")]
+#[expect(unsafe_code, reason = "the process-wide core")]
 pub(crate) fn game_loop(unwind: *mut ScriptUnwind) -> Unwound {
     let l = services();
     if is_client() {
-        // SAFETY: The game loop's thread, under the game-state mutex.
-        unsafe { PerformanceMeasurer::set_inactive(PerformanceElement::PFE_GAMESCRIPT) };
+        PerformanceMeasurer::set_inactive(PerformanceElement::PFE_GAMESCRIPT);
         return Ok(());
     }
     if instance().is_null() {
-        // SAFETY: As above.
-        unsafe { PerformanceMeasurer::set_inactive(PerformanceElement::PFE_GAMESCRIPT) };
+        PerformanceMeasurer::set_inactive(PerformanceElement::PFE_GAMESCRIPT);
         return Ok(());
     }
 
-    let mut storage = MaybeUninit::uninit();
-    // SAFETY: As above; the guard drops at the end of this body or on a raise.
-    let _framerate =
-        unsafe { PerformanceMeasurer::new(&mut storage, PerformanceElement::PFE_GAMESCRIPT) };
+    let _framerate = PerformanceMeasurer::new(PerformanceElement::PFE_GAMESCRIPT);
 
     let core = CORE.get();
     // SAFETY: The module's contract; field-sized reads and writes.

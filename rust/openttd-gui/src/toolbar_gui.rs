@@ -228,7 +228,6 @@ use openttd_kernels::gui_api::show_ai_config_window;
 use openttd_kernels::gui_api::show_company;
 use openttd_kernels::gui_api::show_company_finances;
 use openttd_kernels::gui_api::show_found_town_window;
-use openttd_kernels::gui_api::show_framerate_window;
 use openttd_kernels::gui_api::show_gs_config_window;
 use openttd_kernels::gui_api::show_highscore_table;
 use openttd_kernels::gui_api::show_industry_cargoes_window;
@@ -1802,7 +1801,7 @@ fn menu_click_help(index: i32) -> CallBackFunction {
         2 => iconsole_switch(),
         3 => show_script_debug_window(CompanyID::Invalid, ctrl_pressed()),
         4 => show_screenshot_window(),
-        5 => show_framerate_window(),
+        5 => crate::framerate_gui::show_framerate_window(),
         6 => show_about_window(),
         7 => show_sprite_aligner_window(),
         8 => toggle_bounding_boxes(),

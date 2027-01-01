@@ -119,7 +119,6 @@ use crate::vehicle_func::{CustomVehicleSpriteNum, is_custom_vehicle_sprite_num};
 use crate::vehicle_type::EngineImageType;
 use crate::vehicle_type::{AccelerationModel, VEHICLE_LENGTH, VehicleID, VehicleType};
 use crate::zoom_func::scale_sprite_trad;
-use std::mem::MaybeUninit;
 use std::ptr::NonNull;
 
 /// Roadtype flags (`road.h`), as bit numbers, retaining every underlying byte.
@@ -3339,13 +3338,7 @@ impl<'a> Game<'a> {
     /// `RoadVehicle::Tick`.
     #[inline]
     fn tick(&self, v: Part) -> bool {
-        let mut storage = MaybeUninit::uninit();
-        // SAFETY: The scheduler's `Tick` runs in the game loop, serialized by the game-state
-        // mutex; the guard drops when this body returns, after a `RoadVehController` that
-        // deleted the vehicle, and holds no reference to it.
-        let _framerate = unsafe {
-            PerformanceAccumulator::new(&mut storage, PerformanceElement::PFE_GL_ROADVEHS)
-        };
+        let _framerate = PerformanceAccumulator::new(PerformanceElement::PFE_GL_ROADVEHS);
 
         v.v.set_tick_counter(v.v.tick_counter().wrapping_add(1));
 

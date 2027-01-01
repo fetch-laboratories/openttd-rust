@@ -14,7 +14,10 @@ use super::input::{decrease_window_counters, handle_autoscroll, handle_key_scrol
 use super::list::windows_from_back;
 use super::process_scheduled_events;
 use crate::company_func::refresh_company_windows;
-use crate::framerate_type::{PerformanceAccumulator, PerformanceElement, PerformanceMeasurer};
+use crate::framerate_type::{
+    PerformanceAccumulator, PerformanceElement, PerformanceMeasurer,
+    process_pending_performance_measurements,
+};
 use crate::game_state::GameState;
 use crate::gfx_func::cursor::{cursor_tick, draw_mouse_cursor};
 use crate::gfx_func::screen::draw_dirty_blocks;
@@ -27,10 +30,9 @@ use crate::timer_window::{CoreTimer, TIMER_BLINK_INTERVAL, elapsed};
 use crate::viewport::movement::update_viewport_position;
 use crate::window_func::invalidate_window_data;
 use crate::window_gui::{
-    WindowFlag, services, set_window_highlight_colour, window_highlight_colour,
+    WindowFlag, set_window_highlight_colour, window_highlight_colour,
 };
 use crate::window_type::{WindowClass, WindowNumber};
-use std::mem::MaybeUninit;
 use std::time::Instant;
 
 /// `_caret_timer`: the clock of the blinking caret.
@@ -144,10 +146,9 @@ fn milliseconds_passed() -> i64 {
 /// `UpdateWindows`: update the continuously changing contents of the windows, such as the
 /// viewports.
 #[expect(
-    unsafe_code,
     clippy::cast_possible_truncation,
     clippy::cast_sign_loss,
-    reason = "the contract of the measurements; the original passes the count on as a uint"
+    reason = "the original passes the count on as a uint"
 )]
 #[inline(never)] // Callgrind names it.
 pub(crate) fn update_windows() {
@@ -156,14 +157,10 @@ pub(crate) fn update_windows() {
         return;
     }
 
-    let mut storage = MaybeUninit::uninit();
-    // SAFETY: The thread of the original's statement, with the game-state mutex.
-    let framerate =
-        unsafe { PerformanceMeasurer::new(&mut storage, PerformanceElement::PFE_DRAWING) };
-    // SAFETY: As above.
-    unsafe { PerformanceAccumulator::reset(PerformanceElement::PFE_DRAWWORLD) };
+    let framerate = PerformanceMeasurer::new(PerformanceElement::PFE_DRAWING);
+    PerformanceAccumulator::reset(PerformanceElement::PFE_DRAWWORLD);
 
-    (services().process_pending_performance_measurements)();
+    process_pending_performance_measurements();
 
     elapsed(delta_ms);
     call_window_realtime_tick_event(delta_ms as u32);

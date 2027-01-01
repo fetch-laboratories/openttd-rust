@@ -5,10 +5,9 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-/** @file services_process.cpp Process-lifetime encoded-string, news, script-event, script-object and framerate tables bound once for Rust. */
+/** @file services_process.cpp Process-lifetime encoded-string, news, script-event and script-object tables bound once for Rust. */
 #include "../stdafx.h"
 #include "encoded_adapter.hpp"
-#include "framerate_ffi.h"
 #include "news_ffi.h"
 #include "owned_bytes.h"
 #include "script_object_table.h"
@@ -20,7 +19,6 @@
 #include "../debug.h"
 #include "../error.h"
 #include "../error_func.h"
-#include "../framerate_type.h"
 #include "../gfx_type.h"
 #include "../network/network_func.h"
 #include "../network/network_internal.h"
@@ -151,28 +149,5 @@ static_assert(VIWD_CONSIST_CHANGED == -3);
 static_assert(WID_SV_CLOSE_AIRPORT == 11);
 static_assert(WID_VV_START_STOP == 2 && WID_VV_LOCATION == 4 && WID_VV_REFIT == 7);
 
-static_assert(PFE_GAMELOOP == 0 && PFE_GL_ECONOMY == 1 && PFE_GL_TRAINS == 2 && PFE_GL_ROADVEHS == 3 && PFE_GL_SHIPS == 4 && PFE_GL_AIRCRAFT == 5 && PFE_GL_LANDSCAPE == 6 && PFE_GL_LINKGRAPH == 7 && PFE_DRAWING == 8 && PFE_DRAWWORLD == 9 && PFE_VIDEO == 10 && PFE_SOUND == 11 && PFE_ALLSCRIPTS == 12 && PFE_GAMESCRIPT == 13 && PFE_AI0 == 14);
-static_assert(sizeof(PerformanceMeasurer) == sizeof(OpenTTDPerformanceMeasurer) && alignof(PerformanceMeasurer) == alignof(OpenTTDPerformanceMeasurer));
-static_assert(sizeof(PerformanceAccumulator) == sizeof(OpenTTDPerformanceAccumulator) && alignof(PerformanceAccumulator) == alignof(OpenTTDPerformanceAccumulator));
-
-extern void ConPrintFramerate(); // framerate_gui.cpp
-
-static const OpenTTDFramerateServices _rust_framerate_services{
-	.accumulator_begin = [](OpenTTDPerformanceAccumulator *storage, uint8_t elem) noexcept { new (storage) PerformanceAccumulator(static_cast<PerformanceElement>(elem)); },
-	.accumulator_end = [](OpenTTDPerformanceAccumulator *storage) noexcept { reinterpret_cast<PerformanceAccumulator *>(storage)->~PerformanceAccumulator(); },
-	.accumulator_reset = [](uint8_t elem) noexcept { PerformanceAccumulator::Reset(static_cast<PerformanceElement>(elem)); },
-	.con_print_framerate = []() noexcept { ConPrintFramerate(); },
-	.measurer_begin = [](OpenTTDPerformanceMeasurer *storage, uint8_t elem) noexcept { new (storage) PerformanceMeasurer(static_cast<PerformanceElement>(elem)); },
-	.measurer_end = [](OpenTTDPerformanceMeasurer *storage) noexcept { reinterpret_cast<PerformanceMeasurer *>(storage)->~PerformanceMeasurer(); },
-	.measurer_end_video_deferred = [](OpenTTDPerformanceMeasurer *storage) noexcept { reinterpret_cast<PerformanceMeasurer *>(storage)->EndDeferredVideo(); },
-	.measurer_paused = [](uint8_t elem) noexcept { PerformanceMeasurer::Paused(static_cast<PerformanceElement>(elem)); },
-	.measurer_set_expected_rate = [](OpenTTDPerformanceMeasurer *storage, double rate) noexcept { reinterpret_cast<PerformanceMeasurer *>(storage)->SetExpectedRate(rate); },
-	.measurer_set_inactive = [](uint8_t elem) noexcept { PerformanceMeasurer::SetInactive(static_cast<PerformanceElement>(elem)); },
-	.process_pending_video_measurements = []() noexcept { ProcessPendingVideoPerformanceMeasurements(); },
-	.show_framerate_window = []() noexcept { ShowFramerateWindow(); },
-};
-const OpenTTDFramerateServices &GetRustFramerateServices() noexcept { return _rust_framerate_services; }
-[[maybe_unused]] static const bool _rust_framerate_bound = (openttd_rust_framerate_bind(&_rust_framerate_services), true);
-#include "abi-visit-OpenTTDFramerateServices.hpp"
 /** The tables bound once for the process. */
-bool CheckAbi_process() { return AbiServicesComplete(_rust_framerate_services) && AbiServicesComplete(_rust_script_event_services) && AbiServicesComplete(_rust_script_object_services); }
+bool CheckAbi_process() { return AbiServicesComplete(_rust_script_event_services) && AbiServicesComplete(_rust_script_object_services); }
