@@ -5,13 +5,24 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-//! The GUI for stations (`station_gui.cpp`): the list of a company's stations, and the window of a
-//! station. What the construction toolbars call of that file is still C++ (#1516).
+//! The GUI for stations (`station_gui.cpp`): the list of a company's stations, the window of a
+//! station, station coverage area texts and highlight redraw checks, and the station/waypoint join
+//! window (`SelectStationWindow`).
 //!
-//! Both windows name stations by their IDs, where the original's hold `const Station *`. The list
-//! can name a deleted station from a command until the next paint, so a click looks it up.
+//! Both list and view windows name stations by their IDs, where the original's hold
+//! `const Station *`. The list can name a deleted station from a command until the next paint, so a
+//! click looks it up.
 
 mod cargo_data;
+mod join;
+
+pub(crate) use join::{
+    SELECT_STATION_DESC, StationCoverageType, StationPickerCmd,
+    check_redraw_rail_waypoint_coverage, check_redraw_road_waypoint_coverage,
+    check_redraw_station_coverage, draw_station_coverage_area_text,
+    show_select_rail_waypoint_if_needed, show_select_road_waypoint_if_needed,
+    show_select_station_if_needed,
+};
 
 use crate::dropdown::{replace_drop_down_list, show_drop_down_list, show_drop_down_menu};
 use crate::misc_gui::show_query_string;
@@ -1982,7 +1993,7 @@ impl WindowHandler for StationViewWindow {
             close_window_by_id(list, vehicles.to_window_number(), false, 0);
         }
 
-        set_viewport_catchment_station(Some(here), false);
+        set_viewport_catchment_station(Some(StationRef::get(here)), false);
         w.base_close();
     }
 
@@ -2117,7 +2128,10 @@ impl WindowHandler for StationViewWindow {
             }
 
             WID_SV_CATCHMENT => {
-                set_viewport_catchment_station(Some(here), !w.is_widget_lowered(WID_SV_CATCHMENT));
+                set_viewport_catchment_station(
+                    Some(StationRef::get(here)),
+                    !w.is_widget_lowered(WID_SV_CATCHMENT),
+                );
 
                 // Only `on_paint` changes the button, so it still stands as before the click.
                 if let Some(query) = query

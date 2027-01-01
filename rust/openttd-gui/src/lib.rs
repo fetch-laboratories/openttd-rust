@@ -251,6 +251,7 @@ static RUST_WINDOW_DESCS: &[(&str, u32, &RustWindowDesc)] = &[
     ("signs_gui.cpp", 1, &signs_gui::QUERY_SIGN_EDIT_DESC),
     ("station_gui.cpp", 0, &station_gui::COMPANY_STATIONS_DESC),
     ("station_gui.cpp", 1, &station_gui::STATION_VIEW_DESC),
+    ("station_gui.cpp", 2, &station_gui::SELECT_STATION_DESC),
     ("statusbar_gui.cpp", 0, &statusbar_gui::MAIN_STATUS_DESC),
     ("story_gui.cpp", 0, &story_gui::STORY_BOOK_DESC),
     ("story_gui.cpp", 1, &story_gui::STORY_BOOK_GS_DESC),

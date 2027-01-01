@@ -15,9 +15,13 @@
 //! `_pf_data` is unsynchronised, as in the original, so each entry point is `unsafe`: its
 //! caller runs on the thread that runs the original's statement (the game loop's, or world
 //! generation's for the tile loop), serialized with every other framerate call by the
-//! game-state mutex. `PFE_SOUND` alone is measured on the mixing thread, once at a time: its
+//! game-state mutex. `PFE_SOUND` is measured on the mixing thread, once at a time: its
 //! measurements are queued under a lock of `framerate_gui.cpp`, and only that thread stores its
-//! expected rate. A guard ends on the thread that
+//! expected rate. `PFE_VIDEO` is measured on the main thread during painting outside the
+//! game-state lock when the game thread is active: [`PerformanceMeasurer::new_video`] queues its
+//! end measurement under a lock of `framerate_gui.cpp` and [`process_pending_video_measurements`]
+//! drains it into `_pf_data` at the start of the next draw tick under the game-state lock (without
+//! a game thread, `measurer_end` adds it directly). A guard ends on the thread that
 //! began it, so neither guard is `Send` or `Sync`; its contract covers its drop. A guard's native object is constructed
 //! in, and destroyed from, storage that the caller keeps at one address until the guard drops;
 //! the guard itself holds only references and may move.
@@ -53,6 +57,9 @@ impl PerformanceElement {
     pub const PFE_DRAWING: Self = Self(8);
     /// Time spent drawing world viewports in GUI
     pub const PFE_DRAWWORLD: Self = Self(9);
+    /// Speed of painting drawn video buffer.
+    #[cfg(all(feature = "sdl2", not(openttd_dedicated)))]
+    pub const PFE_VIDEO: Self = Self(10);
     /// Speed of mixing audio samples
     pub const PFE_SOUND: Self = Self(11);
     /// Sum of all GS/AI scripts
@@ -95,12 +102,17 @@ crate::abi::service_table! {
         pub measurer_begin: extern "C" fn(*mut PerformanceMeasurerStorage, u8),
         /// `~PerformanceMeasurer()` on the object in `storage`.
         pub measurer_end: extern "C" fn(*mut PerformanceMeasurerStorage),
+        /// Queue a `PFE_VIDEO` sample from `storage` under the video framerate lock (without
+        /// touching `_pf_data` outside the game-state mutex).
+        pub measurer_end_video_deferred: extern "C" fn(*mut PerformanceMeasurerStorage),
         /// `PerformanceMeasurer::Paused(elem)`.
         pub measurer_paused: extern "C" fn(u8),
         /// `SetExpectedRate(rate)` of the object in `storage`.
         pub measurer_set_expected_rate: extern "C" fn(*mut PerformanceMeasurerStorage, f64),
         /// `PerformanceMeasurer::SetInactive(elem)`.
         pub measurer_set_inactive: extern "C" fn(u8),
+        /// Drain queued `PFE_VIDEO` samples into `_pf_data` under the game-state mutex.
+        pub process_pending_video_measurements: extern "C" fn(),
         /// `ShowFramerateWindow()`.
         pub show_framerate_window: extern "C" fn(),
     }
@@ -125,9 +137,11 @@ static DISCARD: Services = Services {
     con_print_framerate: discard,
     measurer_begin: discard_begin,
     measurer_end: discard_storage,
+    measurer_end_video_deferred: discard_storage,
     measurer_paused: discard_element,
     measurer_set_expected_rate: discard_rate,
     measurer_set_inactive: discard_element,
+    process_pending_video_measurements: discard,
     show_framerate_window: discard,
 };
 static SERVICES: AtomicPtr<Services> = AtomicPtr::new((&raw const DISCARD).cast_mut());
@@ -173,6 +187,19 @@ pub fn show_framerate_window() {
     (services().show_framerate_window)();
 }
 
+/// Drain deferred `PFE_VIDEO` measurements into `_pf_data`.
+///
+/// # Safety
+/// Called on the main thread while holding the game-state mutex.
+#[cfg(all(feature = "sdl2", not(openttd_dedicated)))]
+#[expect(
+    unsafe_code,
+    reason = "the entry point's serialized-access contract on unsynchronised `_pf_data`"
+)]
+pub(crate) unsafe fn process_pending_video_measurements() {
+    (services().process_pending_video_measurements)();
+}
+
 /// RAII class for measuring simple elements of performance (`PerformanceMeasurer`).
 /// Construct an object with the appropriate element parameter when processing begins,
 /// time is automatically taken when the object goes out of scope again.
@@ -183,18 +210,21 @@ pub(crate) struct PerformanceMeasurer<'a> {
     storage: &'a mut MaybeUninit<PerformanceMeasurerStorage>,
     /// The table its begin used; its end uses the same.
     services: &'static Services,
+    /// When true, `Drop` queues the `PFE_VIDEO` measurement under a lock instead of writing
+    /// `_pf_data` directly outside the game-state mutex.
+    deferred_video: bool,
     thread: PhantomData<*const ()>,
 }
-#[allow(
-    unsafe_code,
-    reason = "the entry points' serialized-access contract on unsynchronised `_pf_data`"
-)]
 impl<'a> PerformanceMeasurer<'a> {
     /// Begin a cycle of a measured element.
     ///
     /// # Safety
     /// Called on the thread that runs the original's statement, serialized with every other
     /// framerate call by the game-state mutex, which also drops the guard.
+    #[expect(
+        unsafe_code,
+        reason = "the entry point's serialized-access contract on unsynchronised `_pf_data`"
+    )]
     pub(crate) unsafe fn new(
         storage: &'a mut MaybeUninit<PerformanceMeasurerStorage>,
         elem: PerformanceElement,
@@ -204,6 +234,36 @@ impl<'a> PerformanceMeasurer<'a> {
         Self {
             storage,
             services,
+            deferred_video: false,
+            thread: PhantomData,
+        }
+    }
+    /// Begin a `PFE_VIDEO` measurement on the main thread during `Paint`. When `is_game_threaded`
+    /// is true, dropping the guard queues `(start, end)` under the video framerate lock instead of
+    /// mutating `_pf_data` concurrently with the game thread; when false, no game thread exists
+    /// and `measurer_end` records directly.
+    ///
+    /// # Safety
+    /// Called and dropped on the main thread. When `is_game_threaded` is false, no other thread
+    /// may access `_pf_data` concurrently.
+    #[cfg(all(feature = "sdl2", not(openttd_dedicated)))]
+    #[expect(
+        unsafe_code,
+        reason = "the entry point's serialized-access contract on `_pf_data` or deferred video queue"
+    )]
+    pub(crate) unsafe fn new_video(
+        storage: &'a mut MaybeUninit<PerformanceMeasurerStorage>,
+        is_game_threaded: bool,
+    ) -> Self {
+        let services = services();
+        (services.measurer_begin)(
+            storage.as_mut_ptr(),
+            PerformanceElement::PFE_VIDEO.to_underlying(),
+        );
+        Self {
+            storage,
+            services,
+            deferred_video: is_game_threaded,
             thread: PhantomData,
         }
     }
@@ -212,6 +272,10 @@ impl<'a> PerformanceMeasurer<'a> {
     /// # Safety
     /// Called on the thread that runs the original's statement, serialized with every other
     /// framerate call by the game-state mutex.
+    #[expect(
+        unsafe_code,
+        reason = "the entry point's serialized-access contract on unsynchronised `_pf_data`"
+    )]
     pub(crate) unsafe fn set_inactive(elem: PerformanceElement) {
         (services().measurer_set_inactive)(elem.to_underlying());
     }
@@ -220,6 +284,10 @@ impl<'a> PerformanceMeasurer<'a> {
     /// # Safety
     /// Called on the thread that runs the original's statement, serialized with every other
     /// framerate call by the game-state mutex.
+    #[expect(
+        unsafe_code,
+        reason = "the entry point's serialized-access contract on unsynchronised `_pf_data`"
+    )]
     pub(crate) unsafe fn paused(elem: PerformanceElement) {
         (services().measurer_paused)(elem.to_underlying());
     }
@@ -233,7 +301,11 @@ impl PerformanceMeasurer<'_> {
 impl Drop for PerformanceMeasurer<'_> {
     /// Finish a cycle of a measured element and store the measurement taken.
     fn drop(&mut self) {
-        (self.services.measurer_end)(self.storage.as_mut_ptr());
+        if self.deferred_video {
+            (self.services.measurer_end_video_deferred)(self.storage.as_mut_ptr());
+        } else {
+            (self.services.measurer_end)(self.storage.as_mut_ptr());
+        }
     }
 }
 
@@ -392,9 +464,11 @@ pub(crate) mod testing {
         con_print_framerate: super::discard,
         measurer_begin,
         measurer_end,
+        measurer_end_video_deferred: measurer_end,
         measurer_paused,
         measurer_set_expected_rate,
         measurer_set_inactive,
+        process_pending_video_measurements: super::discard,
         show_framerate_window: super::discard,
     };
 

@@ -19,15 +19,4 @@
 inline void SetObjectToPlace(CursorID icon, PaletteID pal, HighLightStyle mode, WindowClass window_class, WindowNumber window_num) { openttd_rust_set_object_to_place(icon, pal, mode, window_class, window_num); }
 inline void ResetObjectToPlace() { openttd_rust_reset_object_to_place(); }
 
-
-inline void UpdateTileSelection() { openttd_rust_update_tile_selection(); }
-
-extern "C" TileHighlightData _thd;
-
-/**
- * Get the window that started the current highlighting.
- * @return The window that requested the current tile highlighting, or \c nullptr if not available.
- */
-inline Window *TileHighlightData::GetCallbackWnd() { return FindWindowById(this->window_class, this->window_number); }
-
 #endif /* TILEHIGHLIGHT_FUNC_H */

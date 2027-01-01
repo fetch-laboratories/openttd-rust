@@ -18,7 +18,7 @@
 pub(crate) mod desc;
 mod exports;
 pub(crate) mod handler;
-mod input;
+pub(crate) mod input;
 pub(crate) mod installed;
 pub(crate) mod list;
 pub(crate) mod mouse;

@@ -190,65 +190,62 @@ impl ViewportDragDropSelectionProcess {
     pub const DDSP_CONVERT_ROAD: Self = Self(25);
 }
 
-crate::abi::shared_records! {
-    fn abi_record;
-    /// `TileHighlightData`: metadata about the current highlighting.
-    #[derive(Debug)]
-    "TileHighlightRecord" ["tilehighlight"] => pub struct TileHighlightData {
-        /// Location, in tile "units", of the northern tile of the selected area.
-        pub pos: Point => "Point",
-        /// Size, in tile "units", of the white/red selection area.
-        pub size: Point => "Point",
-        /// Offset, in tile "units", for the blue coverage area from the selected area's northern
-        /// tile.
-        pub offs: Point => "Point",
-        /// Size, in tile "units", of the blue coverage area excluding the side of the selected
-        /// area.
-        pub outersize: Point => "Point",
-        /// Whether the dragged area is a 45 degrees rotated rectangle.
-        pub diagonal: bool,
+/// `TileHighlightData`: metadata about the current highlighting.
+#[derive(Debug)]
+pub(crate) struct TileHighlightData {
+    /// Location, in tile "units", of the northern tile of the selected area.
+    pub(crate) pos: Point,
+    /// Size, in tile "units", of the white/red selection area.
+    pub(crate) size: Point,
+    /// Offset, in tile "units", for the blue coverage area from the selected area's northern
+    /// tile.
+    pub(crate) offs: Point,
+    /// Size, in tile "units", of the blue coverage area excluding the side of the selected
+    /// area.
+    pub(crate) outersize: Point,
+    /// Whether the dragged area is a 45 degrees rotated rectangle.
+    pub(crate) diagonal: bool,
 
-        /// Freeze highlight in place.
-        pub freeze: bool,
+    /// Freeze highlight in place.
+    pub(crate) freeze: bool,
 
-        /// New value for `pos`; used to determine whether to redraw the selection.
-        pub new_pos: Point => "Point",
-        /// New value for `size`; used to determine whether to redraw the selection.
-        pub new_size: Point => "Point",
-        /// New value for `outersize`; used to determine whether to redraw the selection.
-        pub new_outersize: Point => "Point",
-        /// Whether the build station window needs to redraw due to the changed selection.
-        pub dirty: u8,
+    /// New value for `pos`; used to determine whether to redraw the selection.
+    pub(crate) new_pos: Point,
+    /// New value for `size`; used to determine whether to redraw the selection.
+    pub(crate) new_size: Point,
+    /// New value for `outersize`; used to determine whether to redraw the selection.
+    pub(crate) new_outersize: Point,
+    /// Whether the build station window needs to redraw due to the changed selection.
+    pub(crate) dirty: u8,
 
-        /// The location where the dragging started.
-        pub selstart: Point => "Point",
-        /// The location where the drag currently ends.
-        pub selend: Point => "Point",
-        /// Whether the selection is limited in length, and what the maximum length is.
-        pub sizelimit: u8,
+    /// The location where the dragging started.
+    pub(crate) selstart: Point,
+    /// The location where the drag currently ends.
+    pub(crate) selend: Point,
+    /// Whether the selection is limited in length, and what the maximum length is.
+    pub(crate) sizelimit: u8,
 
-        /// Lower bits 0-3 are reserved for detailed highlight information.
-        pub drawstyle: HighLightStyle => "HighLightStyle",
-        /// Queued, but not yet drawn style.
-        pub next_drawstyle: HighLightStyle => "HighLightStyle",
+    /// Lower bits 0-3 are reserved for detailed highlight information.
+    pub(crate) drawstyle: HighLightStyle,
+    /// Queued, but not yet drawn style.
+    pub(crate) next_drawstyle: HighLightStyle,
 
-        /// Method which is used to place the selection.
-        pub place_mode: HighLightStyle => "HighLightStyle",
-        /// The `WindowClass` of the window that is responsible for the selection mode.
-        pub window_class: WindowClass => "WindowClass",
-        /// The `WindowNumber` of the window that is responsible for the selection mode.
-        pub window_number: WindowNumber => "WindowNumber",
+    /// Method which is used to place the selection.
+    pub(crate) place_mode: HighLightStyle,
+    /// The `WindowClass` of the window that is responsible for the selection mode.
+    pub(crate) window_class: WindowClass,
+    /// The `WindowNumber` of the window that is responsible for the selection mode.
+    pub(crate) window_number: WindowNumber,
 
-        /// Whether to give a tile a red selection.
-        pub make_square_red: bool,
-        /// The tile that has to get a red selection.
-        pub redsq: TileIndex => "TileIndex",
+    /// Whether to give a tile a red selection.
+    pub(crate) make_square_red: bool,
+    /// The tile that has to get a red selection.
+    pub(crate) redsq: TileIndex,
 
-        /// The method which governs how tiles are selected.
-        pub select_method: ViewportPlaceMethod => "ViewportPlaceMethod",
-        /// The procedure that has to be called when the selection is done.
-        pub select_proc: ViewportDragDropSelectionProcess => "ViewportDragDropSelectionProcess",
-    }
+    /// The method which governs how tiles are selected.
+    pub(crate) select_method: ViewportPlaceMethod,
+    /// The procedure that has to be called when the selection is done.
+    pub(crate) select_proc: ViewportDragDropSelectionProcess,
 }
 
 impl TileHighlightData {

@@ -246,7 +246,7 @@ fn line_drawstyle(pt: Point) -> Style {
 /// `_thd.pos` and `_thd.size`. Also `drawstyle` is determined. Uses `_thd.new_*` as a buffer and
 /// calls [`set_selection_tiles_dirty`] twice, once for the old and once for the new selection.
 #[inline(never)] // Callgrind names it.
-pub(crate) fn update_tile_selection() {
+pub fn update_tile_selection() {
     let tile_corner = |pt: Point| Point {
         x: pt.x & !UNIT_MASK,
         y: pt.y & !UNIT_MASK,
@@ -797,13 +797,6 @@ pub fn set_tile_select_big_size(offs: Point, size: Point) {
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_set_tile_select_size(w: i32, h: i32) {
     set_tile_select_size(w, h);
-}
-
-/// `UpdateTileSelection`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_update_tile_selection() {
-    update_tile_selection();
 }
 
 /// `VpSetPlaceSizingLimit`: limit the selection of an area to `limit` tiles each way. The callers'

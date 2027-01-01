@@ -43,6 +43,7 @@ if __name__ == "__main__":
 
 from . import (
     base_sets,
+    community_ai,
     content_protocol,
     core,
     drawn_industries,
@@ -303,6 +304,26 @@ def wheel(label: str, x: int, y: int, notches: int, wait: int = 10) -> Step:
     )
 
 
+def wheel_precise(
+    label: str,
+    at: tuple[int, int],
+    notches: tuple[int, int],
+    precise: tuple[float, float],
+    wait: int = 10,
+) -> Step:
+    """Turn the wheel with distinct integer and precise SDL deltas."""
+    x, y = at
+    dx, dy = notches
+    precise_x, precise_y = precise
+    return Step(
+        label,
+        f"wheel {dx},{dy} ({precise_x},{precise_y}) at {x},{y}",
+        (f"motion {x} {y}", f"round {SETTLING}"),
+        (f"wheel {dx} {dy} {precise_x} {precise_y}", "round 1"),
+        wait,
+    )
+
+
 def key(label: str, name: str, wait: int = 10, held: int = 1) -> Step:
     """Press a key, such as `f2` or `ctrl+d`, for a number of rounds."""
     *modifiers, last = name.split("+")
@@ -497,6 +518,12 @@ class Script:
     changed_by: "Callable[[Path], Path] | None" = None
     # The folder in `tools/` of a game script that the save starts, and the script's name.
     game_script: tuple[str, str] | None = None
+    # Content installed via `community_ai.install_content` (e.g. own AI / GameScript).
+    content: tuple[str, ...] = ()
+    # Additional saves patched from `save` and written relative to the run directory.
+    extra_saves: Mapping[str, Mapping[str, Mapping[int, Mapping[str, Any]]]] = field(
+        default_factory=dict
+    )
     # The seed of a small map to generate, in place of a save.
     seed: int | None = None
     # Whether the game loads the save, or else starts at the title screen.
@@ -530,6 +557,9 @@ class Script:
     bootstrap_graphics: bool = False
     # Lines that must appear in `configuration_lines` for the original run.
     expected_config: tuple[str, ...] = ()
+    # Whether `clock_gettime(CLOCK_REALTIME)` advances deterministically on each read so
+    # framerate measurements record nonzero, varying durations under the controlled clock.
+    perf_clock: bool = False
 
 
 # The main toolbar's buttons that open a menu, by the middle of each.
@@ -779,6 +809,20 @@ def by_console(label: str, command: str) -> Step:
         text("", command, 1),
         key("", "return", 2),
         text("", "`", 2),
+    )
+
+
+def newgame_with_same_tick_resize() -> Step:
+    """Trigger a pending mode switch and clamped resize (`40x200` -> `64x200`) in one draw tick
+    so `UpdateWindows` is skipped, `anim_buf` keeps its water pixels at `64x200`, and only
+    `32bpp-anim` `PaletteAnimate` marks the screen dirty before `Paint`."""
+    down_ret, round_1, up_ret = key("", "return").act
+    return Step(
+        "console: new game with same-tick resize",
+        "newgame 1 with clamped resize 40x200 in the same draw tick",
+        (*key("", "backquote").act, "round 2", *text("", "newgame 1").act, "round 1"),
+        (down_ret, "resize 40 200", "system", round_1, up_ret, "round 2"),
+        10,
     )
 
 
@@ -2291,7 +2335,7 @@ def guest_chat_steps(
             serve("server", keepalive_console, idle=True),
             after=2,
         ),
-        # Newspaper above chat window: open moves newspaper up, close moves it down again (#1510).
+        # Newspaper above chat window: open moves newspaper up, close moves it down again.
         unseen(
             answers(
                 "server: send a newspaper item",
@@ -2826,6 +2870,97 @@ def from_title(what: str, y: int, x: int, top: int) -> tuple[Step, Step]:
         click(f"title menu: {what}", 319, y, 20),
         click(f"close what it opened: {what}", x, top),
     )
+
+
+def _music_set_files() -> dict[str, bytes]:
+    """Two synthetic multi-song `.obm` sets with distinct tracks across all classes."""
+    alpha_songs = {
+        "theme": "theme.mid",
+        "old_0": "old0.mid",
+        "old_1": "old1.mid",
+        "old_2": "old2.mid",
+        "new_0": "new0.mid",
+        "new_1": "new1.mid",
+        "ezy_0": "ezy0.mid",
+        "ezy_1": "ezy1.mid",
+    }
+    alpha_names = (
+        "[names]\n"
+        "theme.mid = Alpha Theme\n"
+        "old0.mid = Ragtime One\n"
+        "old1.mid = Ragtime Two\n"
+        "old2.mid = Ragtime Three\n"
+        "new0.mid = Synth One\n"
+        "new1.mid = Synth Two\n"
+        "ezy0.mid = Smooth One\n"
+        "ezy1.mid = Smooth Two\n"
+    )
+    beta_songs = {
+        "theme": "b_theme.mid",
+        "old_0": "b_old0.mid",
+        "new_0": "b_new0.mid",
+        "ezy_0": "b_ezy0.mid",
+    }
+    beta_names = (
+        "[names]\n"
+        "b_theme.mid = Beta Theme\n"
+        "b_old0.mid = Brass March Extended\n"
+        "b_new0.mid = Electric Pulse\n"
+        "b_ezy0.mid = Velvet Lounge\n"
+    )
+    digest = base_sets.md5(base_sets.DATA).encode()
+    wrong = base_sets.WRONG.encode()
+    out: dict[str, bytes] = {
+        "baseset/jukebox_a/jukebox_a.obm": base_sets.music(
+            "Alpha Tunes", "ALPA", alpha_songs, alpha_names
+        ).replace(wrong, digest),
+        "baseset/jukebox_b/jukebox_b.obm": base_sets.music(
+            "Beta Beats", "BETA", beta_songs, beta_names
+        ).replace(wrong, digest),
+    }
+    for fname in alpha_songs.values():
+        out[f"baseset/jukebox_a/{fname}"] = base_sets.DATA
+    for fname in beta_songs.values():
+        out[f"baseset/jukebox_b/{fname}"] = base_sets.DATA
+    return out
+
+
+def _with_mountain_hill(save: Path) -> Path:
+    """Raise a smooth height-18 pyramid on clear/tree tiles at (90, 130) in `road-crossing.sav`."""
+    data = savegame.uncompressed(save.read_bytes())
+    chunks = savegame.parse_save(data, save.name)
+    maps = savegame.decode_element(chunks["MAPS"], chunks["MAPS"]["elements"][0][1])
+    assert maps is not None
+    dx, dy = int(maps["dim_x"]), int(maps["dim_y"])
+    heights = bytearray(chunks["MAPH"]["raw"])
+    assert len(heights) == dx * dy
+    cx, cy, peak = 90, 130, 18
+    for oy in range(-peak, peak + 1):
+        for ox in range(-peak, peak + 1):
+            height = peak - max(abs(ox), abs(oy))
+            if height <= 0:
+                continue
+            pos = (cy + oy) * dx + (cx + ox)
+            if height > heights[pos]:
+                heights[pos] = height
+    target = save.with_name("mountain.sav")
+    target.write_bytes(savegame.set_map_arrays(data, {"MAPH": heights}))
+    return target
+
+
+def _highscore_dat(entries: Mapping[int, tuple[tuple[str, int], ...]]) -> bytes:
+    """Build an `hs.dat` file for the 4 saved difficulty profiles (5 slots each)."""
+    out = bytearray()
+    for profile in range(4):
+        slots = list(entries.get(profile, ()))
+        slots.extend([("", 0)] * (5 - len(slots)))
+        for name, score in slots[:5]:
+            raw = name.encode("utf-8")[:255]
+            out.append(len(raw))
+            out.extend(raw)
+            out.extend(struct.pack("<H", score))
+            out.extend(b"  ")
+    return bytes(out)
 
 
 SCRIPTS = {
@@ -4590,6 +4725,142 @@ giant_screenshot = SHIFT+X
         settings={"gui": {"newgrf_developer_tools": "true"}},
         files={**CLEAR_CONSOLE, "favs.cfg": favourites("waypoints", "504B3133|4")},
     ),
+    # Station coverage texts (passengers/non-passengers/all), highlight redraw checks,
+    # waypoint coverage adjacency, and SelectStationWindow interactions (hover, scroll,
+    # resize, defsize, deleted station inside area and strict spread limit, abort/reopen,
+    # unbuildable tile, and distant_join_stations disabled).
+    "gui-station-join": Script(
+        "32bpp-optimized",
+        (
+            together(
+                "main view: zoom in, without trees",
+                wheel("", 450, 200, 1),
+                key("", "ctrl+shift+2"),
+            ),
+            # Coverage texts over a tile near town houses and a steel mill: accepts & supplies
+            # both passengers and non-passengers.
+            at_tile(key("open the road toolbar by autoroad's key", "j"), 65, 31),
+            key("road toolbar: choose the bus station", "6"),
+            move("bus picker: hover over town and industry", *tile_at(2, 0)),
+            key("road toolbar: choose the lorry station", "7"),
+            move("lorry picker: hover beside the industry", *tile_at(2, 1)),
+            key("open the rail toolbar by autorail's key", "a"),
+            key("rail toolbar: choose the station", "9"),
+            move("rail picker: hover over town and industry", *tile_at(2, 0)),
+            # Build 5 split rail stations, a rail waypoint, and a road waypoint on the plateau.
+            at_tile(
+                together(
+                    "main view: build 5 split stations and lines for waypoints",
+                    click("", *tile_at(4, 0)),
+                    click("", *tile_at(6, 0)),
+                    click("", *tile_at(4, 2)),
+                    click("", *tile_at(6, 2)),
+                    click("", *tile_at(2, -2)),
+                    key("", "a"),
+                    drag("", tile_at(5, 3), tile_at(8, 3)),
+                    key("", "8"),
+                    click("", *tile_at(6, 3)),
+                    key("", "j"),
+                    drag("", tile_at(1, 3), tile_at(4, 3)),
+                    key("", "9"),
+                    click("", *tile_at(2, 3)),
+                ),
+                77,
+                36,
+            ),
+            # Road waypoint hover on road (max_c=1) vs off road (max_c=0).
+            move("road waypoint: hover on adjacent road", *tile_at(3, 3)),
+            move("road waypoint: hover off road beside waypoint", *tile_at(2, 4)),
+            # Rail waypoint hover on rail (max_c=1) vs off rail (max_c=0).
+            key("open the rail toolbar", "a"),
+            key("rail toolbar: choose the waypoint", "8"),
+            move("rail waypoint: hover on adjacent rail", *tile_at(7, 3)),
+            move("rail waypoint: hover off rail beside waypoint", *tile_at(6, 4)),
+            # Station coverage highlight: on station tile, adjacent to 1, adjacent to 2, Ctrl.
+            key("rail toolbar: choose the station", "9"),
+            click("rail picker: show the coverage", 390, 222),
+            move("rail picker: hover over existing station", *tile_at(4, 0)),
+            move("rail picker: hover adjacent to one station", *tile_at(3, 0)),
+            move("rail picker: hover between two stations", *tile_at(5, 0)),
+            move("rail picker: return adjacent to one station", *tile_at(3, 0)),
+            *hold_keys("rail picker: hold Ctrl adjacent to one station", "ctrl"),
+            # SelectStationWindow with 6 rows (NEW_STATION + 5 stations): hover, resize, defsize,
+            # scroll (when resized shorter than 6 rows), and click scrolled row.
+            with_ctrl(click("main view: open join window with 6 rows", *tile_at(5, 1))),
+            move("join window: hover a station row", 90, 56),
+            move("join window: hover NEW_STATION row", 90, 42),
+            move("join window: hover window caption", 90, 28),
+            drag(
+                "join window: resize smaller to overflow scrollbar",
+                (193, 195),
+                (193, 85),
+            ),
+            wheel("join window: scroll down", 90, 56, -1),
+            click("join window: scroll up via scrollbar", 193, 42),
+            drag("join window: resize larger", (193, 85), (193, 215)),
+            click("join window: reset to default size", 193, 28),
+            drag("join window: resize smaller again", (193, 201), (193, 70)),
+            wheel("join window: scroll down to bottom", 90, 56, -2),
+            click("join window: join scrolled station", 90, 74),
+            # Build station F at (0,-2) after E at (2,-2) and demolish both so they are !IsInUse().
+            # A 3x1 proposal at (0,-2)..(2,-2) visits F before E in footprint tile order, while
+            # BaseStation::Iterate() visits E (older ID) before F and adds E first via IsInsideBS.
+            click("main view: build station F after E", *tile_at(0, -2)),
+            key("rail toolbar: choose dynamite", "6"),
+            together(
+                "main view: demolish stations E and F",
+                click("", *tile_at(2, -2)),
+                click("", *tile_at(0, -2)),
+            ),
+            key("rail toolbar: choose the station", "9"),
+            click("rail picker: choose length 3", 345, 185),
+            with_ctrl(
+                click(
+                    "main view: 3x1 proposal covering deleted stations F and E",
+                    *tile_at(0, -2),
+                )
+            ),
+            # With join window still open (no picker click in between), Ctrl+click a second 3x1
+            # proposal extending away from E: tests abort + UpdateTileSelection + reopen.
+            with_ctrl(
+                click(
+                    "main view: replace open join window with 3x1 proposal away from E",
+                    *tile_at(4, -2),
+                )
+            ),
+            # Corner distances to deleted station E are 2 and 4; spiral radius 3 still reaches it,
+            # so spread 4 drops it (testing strict < vs <= and OnInvalidateData).
+            by_console(
+                "reduce station spread to 4", "setting station.station_spread 4"
+            ),
+            click("join window: close via closebox", 6, 28),
+            # Unbuildable tile with Ctrl: proc(true) fails, no join window opens.
+            click("rail picker: choose length 1", 315, 185),
+            with_ctrl(
+                click("main view: Ctrl+click existing station tile", *tile_at(4, 0))
+            ),
+            # distant_join_stations = 0: Ctrl+click builds directly without join window.
+            by_console(
+                "disable distant join", "setting station.distant_join_stations 0"
+            ),
+            with_ctrl(
+                click("main view: build directly with distant join off", *tile_at(3, 0))
+            ),
+        ),
+        (
+            "CmdBuildRailStation",
+            "CmdBuildRailWaypoint",
+            "CmdBuildRoadWaypoint",
+            "CmdClearArea",
+        ),
+        save=LATER_SAVE,
+        additions=Additions(),
+        changes={"PATS": {0: {"construction.command_pause_level": 3}}},
+        files={
+            **CLEAR_CONSOLE,
+            "hotkeys.cfg": "[roadtoolbar]\nautoroad = 3,GLOBAL+J\n",
+        },
+    ),
     # The signal window and what is built with and without it, until a new year gives it the other
     # kind of signal.
     "gui-rail-signals": Script(
@@ -5224,6 +5495,8 @@ giant_screenshot = SHIFT+X
         "32bpp-optimized",
         (
             key("open the airport picker by its global key", "j"),
+            click("airport picker: show the coverage", 571, 356),
+            at_tile(move("airport picker: hover the map edge at x=0", 320, 26), 0, 2),
             by_console("no aircraft any more", "setting max_aircraft 0"),
             move("airport toolbar: why there is no airport", 585, 49, 60),
             key("open the ship depot picker by its global key", "k"),
@@ -5864,10 +6137,15 @@ giant_screenshot = SHIFT+X
             click("game options: turn to graphics", 240, 81),
             click("game options: double the interface size", 283, 127, 30),
             move("move the large cursor", 200, 400),
+            key("close the game options", "delete"),
+            WATER,
+            resize("shrink window to 64 by 200 over water", 64, 200),
+            newgame_with_same_tick_resize(),
         ),
         ("CmdBuildTrainDepot", "CmdBuildVehicle", "CmdMoveRailVehicle"),
         settings={"gui": {"newgrf_developer_tools": "true"}},
         save=LATER_SAVE,
+        files=CLEAR_CONSOLE,
     ),
     # What the back-end of `opengl.rs` draws, by each of its three programs. This one has a
     # buffer of its own for the colours that the palette animates, and both stay mapped. The
@@ -5955,13 +6233,20 @@ giant_screenshot = SHIFT+X
             resize("resize the window back to 640 by 480 again", 640, 480),
             with_system(click("game options: turn full screen on", 143, 262)),
             key("close the game options", "delete"),
+            wheel_precise(
+                "scroll map by precise wheel deltas", (320, 240), (0, 0), (1.5, -2.5)
+            ),
             key("end the pause", "f1"),
             key("fast forward by holding Tab", "tab", wait=10, held=30),
         ),
         ("CmdPause",),
         settings={
             "misc": {"rightclick_emulate": "true"},
-            "gui": {"fast_forward_speed_limit": 300, "scroll_mode": 0},
+            "gui": {
+                "fast_forward_speed_limit": 300,
+                "scroll_mode": 0,
+                "scrollwheel_scrolling": 1,
+            },
         },
         video_params=("no_mouse_capture",),
     ),
@@ -11275,6 +11560,283 @@ industry_list = CTRL+SHIFT+J
             )
         ),
     ),
+    # The livery colour scheme window: initial open with gui.liveries = 0, setting toggled via
+    # console, every vehicle class, trains scrolling/resizing/multi-selection/no selection, both
+    # primary and secondary colour dropdowns (including default, Ctrl, and masked competitor
+    # colour), and both lists disabled for a competitor via sandbox company switch.
+    "gui-livery": Script(
+        "32bpp-optimized",
+        (
+            choose("companies menu: open company 0", (MENUS["companies"], 11), 28),
+            click("company view: open colour scheme", 156, 193),
+            click("livery: rail class works before gui.liveries invalidation", 33, 226),
+            by_console("set gui.liveries to 2", "setting gui.liveries 2"),
+            by_console(
+                "set gui.liveries to 0: disables vehicle classes and falls back to general",
+                "setting gui.liveries 0",
+            ),
+            by_console(
+                "set gui.liveries back to 2: re-enables vehicle classes",
+                "setting gui.liveries 2",
+            ),
+            click(
+                "general: open primary colour list (competitor's red masked)", 197, 314
+            ),
+            click("general: choose dark blue as primary colour", 197, 150),
+            click("general: open secondary colour list (red not masked)", 288, 314),
+            click("general: choose red as secondary colour", 288, 190),
+            click("livery: road class", 55, 226),
+            click("livery: ship class", 77, 226),
+            click("livery: aircraft class", 99, 226),
+            click("livery: rail class", 33, 226),
+            wheel("trains: scroll down by wheel", 167, 272, -3),
+            drag("trains: scroll up by scrollbar", (341, 268), (341, 245)),
+            drag("trains: make window larger", (341, 314), (380, 384)),
+            click("trains: select second row", 167, 258),
+            click("trains: add third row with Ctrl", 167, 272, ctrl=True),
+            click("trains: deselect second row with Ctrl", 167, 258, ctrl=True),
+            click(
+                "trains: deselect third row with Ctrl, leaving none selected",
+                167,
+                272,
+                ctrl=True,
+            ),
+            click("trains: select first row again", 167, 244),
+            click("trains: open primary colour list (red not masked)", 236, 384),
+            click("trains: choose red as primary colour", 236, 260),
+            click("trains: open primary colour list for default", 236, 384),
+            click("trains: choose default primary colour", 236, 210),
+            click("trains: open secondary colour list", 327, 384),
+            with_ctrl(
+                hold("trains: choose green for all rail schemes with Ctrl", 327, 280, 8)
+            ),
+            click("trains: open secondary colour list for default", 327, 384),
+            click("trains: choose default secondary colour", 327, 210),
+            key("open sandbox options while livery window is open", "ctrl+alt+c"),
+            click("sandbox options: switch to competitor company 1", 316, 62),
+            click(
+                "sandbox options: close to observe competitor's disabled livery lists",
+                302,
+                29,
+            ),
+        ),
+        ("CmdSetCompanyColour",),
+        settings={"gui": {"liveries": 0}},
+        save=COMPANIES_SAVE,
+        drawn_industries=True,
+        changes={**PAUSED, "DATE": {0: {"pause_mode": 1}}},
+        files=CLEAR_CONSOLE,
+    ),
+    # Livery groups and manager face window in Hebrew (right-to-left): four-level lorry group tree
+    # with parent group 3 given its own colour, child's default entry, group with/without parent,
+    # empty train groups, opening from group window for distant/second groups, group create/delete
+    # while open, and RTL manager face style/part arrows.
+    "gui-livery-right-to-left": Script(
+        "32bpp-optimized",
+        (
+            key("open the groups of road vehicles", "shift+f2"),
+            wheel("groups: scroll down to a distant group", 502, 128, -10),
+            click("groups: select a distant group", 502, 128),
+            click("groups: open livery window for that distant group", 566, 245),
+            click("groups: select a second middle group while livery is open", 502, 92),
+            click("groups: update open livery window to the second group", 566, 245),
+            wheel("groups: scroll back to the top", 502, 128, 20),
+            click("groups: select group 14 (child of group 3)", 502, 80),
+            click("groups: jump open livery window to group 14", 566, 245),
+            click(
+                "livery: open colour list for child of group 3 (default shows parent's red)",
+                64,
+                371,
+            ),
+            click("livery: give child of group 3 green", 64, 267),
+            click("livery: open colour list for child of group 3 again", 64, 371),
+            click("livery: restore child of group 3 to parent default", 64, 197),
+            wheel("livery: scroll lorry groups down by wheel", 153, 329, -6),
+            click("livery: select a top-level group without a parent", 153, 301),
+            click(
+                "livery: open colour list for top-level group (company default)",
+                64,
+                371,
+            ),
+            click("livery: give top-level group blue", 64, 287),
+            click("livery: open colour list for top-level group again", 64, 371),
+            click("livery: restore top-level group to company default", 64, 197),
+            drag(
+                "livery: scroll lorry groups back up by scrollbar", (9, 322), (9, 304)
+            ),
+            click("livery: train groups show empty text", 170, 283),
+            click("livery: return to lorry groups", 148, 283),
+            together(
+                "groups: create a new group while livery window is open",
+                click("", 629, 245),
+                key("", "escape"),
+            ),
+            click("groups: select group 14 in the open livery window", 566, 245),
+            together(
+                "groups: delete the selected group while livery window is open",
+                click("", 607, 245),
+                click("", 273, 160),
+            ),
+            choose("companies menu: open company 1", (431, 11), 38),
+            click("company view: open manager face", 590, 427),
+            drag("face: move window left so advanced view fits", (584, 29), (320, 29)),
+            click("face: toggle to advanced view", 272, 29),
+            click("face: next style (right arrow)", 395, 45),
+            click("face: previous style (left arrow)", 382, 45),
+            click("face: next hair part (right arrow)", 395, 63),
+            click("face: previous hair part (left arrow)", 382, 63),
+        ),
+        ("CmdSetGroupLivery", "CmdCreateGroup", "CmdDeleteGroup"),
+        settings={
+            "misc": {"language": "hebrew.lng"},
+            "gui": {"advanced_vehicle_list": 2},
+        },
+        save=ROOT / "migration/saves/community-arctic-1970.sav",
+        changes={
+            "GRPS": {
+                **GROUP_TREE["GRPS"],
+                3: {"livery.in_use": 1, "livery.colour1": 4},
+            }
+        },
+        changed_by=played_by(1),
+    ),
+    # The company manager face window: simple/advanced toggle by both buttons, all four styles,
+    # every part of one style up and down past both ends, toggle showing/hiding parts, click
+    # beside buttons, scrolling parts, random new face twice, load empty, save/change/load,
+    # face codes (valid, legacy numeric, invalid, cancelled), Cancel, and OK.
+    "gui-face": Script(
+        "32bpp-optimized",
+        (
+            choose("companies menu: open company 0", (MENUS["companies"], 11), 28),
+            click("company view: open manager face", 52, 193),
+            drag("face: move window clear of message popups", (468, 29), (52, 227)),
+            click("face: open advanced view by title button", 97, 227),
+            click("face: return to simple view by bottom button", 50, 379),
+            click("face: open advanced view by bottom button", 51, 379),
+            click("face: return to simple view by title button", 246, 227),
+            click("face: open advanced view again", 51, 379),
+            click("face: style 2 (right arrow)", 118, 243),
+            click("face: style 3 (right arrow)", 118, 243),
+            click("face: style 4 (right arrow)", 118, 243),
+            click("face: wrap to style 1 (right arrow)", 118, 243),
+            together(
+                "face: wrap style left to 4 and back right to 1",
+                click("", 108, 243),
+                click("", 118, 243),
+            ),
+            unseen(click("face: click beside part buttons", 170, 261)),
+            together(
+                "face: Hair and Eyebrows down past 0 and up past max",
+                *(
+                    step
+                    for y in (261, 279)
+                    for step in (
+                        click("", 108, y),
+                        click("", 118, y),
+                        click("", 118, y),
+                    )
+                ),
+            ),
+            together(
+                "face: Eye colour palette down past 0 and up past max",
+                click("", 108, 297),
+                click("", 118, 297),
+                click("", 118, 297),
+            ),
+            together(
+                "face: Nose and Lips down past 0 and up past max",
+                *(
+                    step
+                    for y in (333, 351)
+                    for step in (
+                        click("", 108, y),
+                        click("", 118, y),
+                        click("", 118, y),
+                    )
+                ),
+            ),
+            click(
+                "face: toggle moustache on (hides nose/lips, shows moustache)",
+                113,
+                315,
+            ),
+            together(
+                "face: Moustache down past 0 and up past max",
+                click("", 108, 333),
+                click("", 108, 333),
+                click("", 118, 333),
+                click("", 118, 333),
+                click("", 118, 333),
+            ),
+            click("face: toggle moustache off (restores nose/lips)", 113, 315),
+            together(
+                "face: Chin, Jacket, Collar and Tie down past 0 and up past max",
+                *(
+                    step
+                    for y in (369, 387, 405, 423)
+                    for step in (
+                        click("", 108, y),
+                        click("", 118, y),
+                        click("", 118, y),
+                    )
+                ),
+            ),
+            wheel("face: scroll parts down to glasses toggle", 170, 342, -2),
+            click("face: toggle glasses on (adds glasses style row)", 113, 423),
+            wheel("face: scroll parts down to glasses style", 170, 342, -2),
+            together(
+                "face: Glasses down past 0 and up past max",
+                click("", 108, 423),
+                click("", 118, 423),
+                click("", 118, 423),
+            ),
+            drag("face: scroll parts back up by scrollbar", (245, 378), (245, 278)),
+            click("face: random new face (first)", 50, 365),
+            click("face: random new face (second)", 50, 365),
+            click("face: load with nothing saved", 50, 398),
+            click("face: save face to config", 50, 422),
+            click("face: change style after save", 118, 243),
+            click("face: load saved face back", 50, 398),
+            together(
+                "face: type valid face code",
+                click("", 50, 410),
+                key("", "ctrl+u"),
+                text("", "default/face2:12345"),
+                key("", "return"),
+            ),
+            together(
+                "face: type legacy numeric face code",
+                click("", 50, 410),
+                key("", "ctrl+u"),
+                text("", "123456789"),
+                key("", "return"),
+            ),
+            together(
+                "face: type invalid face code",
+                click("", 50, 410),
+                key("", "ctrl+u"),
+                text("", "not-a-face"),
+                key("", "return"),
+            ),
+            together(
+                "face: type a valid face code and cancel",
+                click("", 50, 410),
+                key("", "ctrl+u"),
+                text("", "default/face4:12345"),
+                key("", "escape"),
+            ),
+            click("face: cancel without applying", 59, 439),
+            click("company view: reopen manager face", 52, 193),
+            together(
+                "face: random new face and accept",
+                click("", 467, 167),
+                click("", 493, 197),
+            ),
+        ),
+        ("CmdSetCompanyManagerFace",),
+        save=SAVE,
+        changes=PAUSED,
+    ),
     # NewGRF settings from the world generation window: filter, keys, wheel and scrollbars,
     # adding, moving and removing by button, double click and drag, a duplicate GRF ID,
     # presets saved, chosen, overwritten and deleted, two and three columns, and closing.
@@ -12383,6 +12945,304 @@ industry_list = CTRL+SHIFT+J
         debug_grf="inspect",
         files=CLEAR_CONSOLE,
     ),
+    # Music jukebox & track selection (#1510 PR 2-s): toolbar/hotkey opening, transport controls,
+    # volume sliders, shuffle toggle, all 6 playlists, custom playlist add/remove/clear (shuffled
+    # and unshuffled), music-set dropdown switching, and title-menu disabled widgets.
+    "gui-music": Script(
+        "32bpp-optimized",
+        (
+            choose("sound menu: open jukebox", (MENUS["sound"], 11), 29),
+            click("jukebox: close by close box", 6, 28),
+            key("reopen jukebox by Shift+F12", "shift+f12"),
+            click("jukebox: play", 77, 49),
+            click("jukebox: next track", 33, 49),
+            click("jukebox: prev track", 11, 49),
+            click("jukebox: stop", 55, 49),
+            click("jukebox: play again", 77, 49),
+            drag("jukebox: drag music volume slider", (127, 52), (150, 52)),
+            drag("jukebox: drag effects volume slider", (200, 52), (175, 52)),
+            click("jukebox: enable shuffle", 31, 70),
+            click("jukebox: next track while shuffled", 33, 49),
+            click("jukebox: disable shuffle", 31, 70),
+            click("jukebox: select Old Style playlist", 60, 85),
+            click("jukebox: select New Style playlist", 100, 85),
+            click("jukebox: select Ezy Street playlist", 140, 85),
+            click("jukebox: select Custom 1 playlist", 180, 85),
+            click("jukebox: select Custom 2 playlist", 220, 85),
+            click("jukebox: select All playlist", 20, 85),
+            click("jukebox: open track selection", 209, 70),
+            unseen(
+                click("track selection: Clear is disabled on All playlist", 216, 201)
+            ),
+            click("track selection: switch to Custom 1", 216, 169),
+            # Add tracks unshuffled (Custom 1).
+            click("track selection: add Ragtime One unshuffled", 92, 119),
+            click("track selection: add Ragtime Two unshuffled", 92, 125),
+            click("track selection: add Synth One unshuffled", 92, 137),
+            # Remove a track unshuffled.
+            click("track selection: remove second track unshuffled", 340, 119),
+            # Enable shuffle on jukebox, then add & remove tracks while shuffled.
+            click("jukebox: enable shuffle for custom playlist", 31, 70),
+            click("track selection: add Ragtime Three shuffled", 92, 131),
+            click("track selection: add Smooth One shuffled", 92, 149),
+            click("track selection: remove first track shuffled", 340, 113),
+            # Clear Custom 1, then add one track so custom_1 is saved in openttd.cfg.
+            click("track selection: clear Custom 1", 216, 201),
+            click("track selection: add Alpha Theme to Custom 1", 92, 113),
+            # Switch music set via WID_MTS_MUSICSET dropdown (triggers caption update & ReInit).
+            click("track selection: open music set dropdown", 393, 96),
+            click("track selection: choose Beta Beats", 393, 109),
+            # Abandon to title screen and open jukebox from Game Options -> Sound to verify
+            # title-menu disabled widgets (only Play/Stop enabled in GM_MENU).
+            key("abandon game to title screen", "ctrl+w"),
+            click("abandon dialog: confirm yes", 367, 260, 60),
+            click("title menu: open game options", 319, 274),
+            click("game options: turn to sound tab", 319, 82),
+            click("game options: open jukebox on title menu", 497, 304),
+            click("title menu: close game options", 121, 57),
+            drag("title jukebox: move fully into view", (200, 434), (200, 100)),
+            click("title jukebox: stop theme", 170, 121),
+            click("title jukebox: play theme", 192, 121),
+        ),
+        settings={
+            "misc": {"musicset": "Alpha Tunes"},
+            "gui": {"autosave_on_exit": "false"},
+            "network": {"participate_survey": "no"},
+            "music": {
+                "playing": "false",
+                "shuffle": "false",
+                "playlist": 0,
+                "music_vol": 64,
+                "effect_vol": 64,
+            },
+        },
+        expected_config=(
+            'openttd.cfg: musicset = "Beta Beats"',
+            "openttd.cfg: music_vol = 110",
+            "openttd.cfg: effect_vol = 14",
+            "openttd.cfg: custom_1 = 1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0",
+        ),
+        files=_music_set_files(),
+        changes=PAUSED,
+        networked=True,
+        saveless=True,
+    ),
+    # Cheat window (#1510 PR 2-s): Ctrl+Alt+C and Settings menu opening, money cheat, company
+    # switch, all 5 bool cheats, max height limit rejection & success, date cheat (arrows + query),
+    # sandbox setting (infinite_money toggle + tooltip), closing with query open, and CHTS save.
+    "gui-cheats": Script(
+        "32bpp-optimized",
+        (
+            key("open cheats by Ctrl+Alt+C", "ctrl+alt+c"),
+            click("cheats: close by close box", 6, 28),
+            choose("settings menu: open sandbox options", (MENUS["settings"], 11), 68),
+            click("cheats: add money (+)", 17, 47),
+            click("cheats: subtract money (-)", 7, 47),
+            click("cheats: switch to next company (+)", 17, 63),
+            click("cheats: switch back to previous company (-)", 7, 63),
+            click("cheats: toggle magic bulldozer", 12, 79),
+            click("cheats: toggle crossing tunnels", 12, 95),
+            click("cheats: toggle no jet crash", 12, 111),
+            click("cheats: toggle setup production", 12, 127),
+            click("cheats: toggle station rating", 12, 143),
+            # Keep Contours SmallMap open during height-limit edits to verify WC_SMALLMAP refresh.
+            key("open smallmap (contours) for height-limit refresh", "f4"),
+            click("cheats: open max height limit query", 120, 159),
+            together(
+                "max height query: enter 15 (too low for height-18 hill)",
+                key("", "backspace", 1),
+                key("", "backspace", 1),
+                text("", "15", 1),
+                key("", "return", 6),
+            ),
+            click("dismiss too-high-mountain error", 188, 220),
+            click("cheats: lower max height limit to 19 (-)", 7, 159),
+            click("cheats: lower max height limit to 18 (exact peak height)", 7, 159),
+            click("cheats: raise max height limit to 19 (+)", 17, 159),
+            click("cheats: raise max height limit to 20 (+)", 17, 159),
+            click("cheats: raise max height limit to 21 (+)", 17, 159),
+            click("cheats: advance year (+)", 17, 175),
+            click("cheats: revert year (-)", 7, 175),
+            click("cheats: open change date query", 120, 175),
+            together(
+                "change date query: set year 1960",
+                key("", "backspace", 1),
+                key("", "backspace", 1),
+                key("", "backspace", 1),
+                key("", "backspace", 1),
+                text("", "1960", 1),
+                key("", "return", 6),
+            ),
+            click("sandbox settings: toggle infinite money on", 12, 191),
+            move("sandbox settings: hover for tooltip", 120, 191, 25),
+            click("sandbox settings: toggle infinite money off", 12, 191),
+            click("cheats: reopen date query before closing parent", 120, 175),
+            click("cheats: close window while query child is open", 6, 28),
+        ),
+        commands=("CmdMoneyCheat", "CmdChangeSetting"),
+        settings={"gui": {"hover_delay_ms": 50}},
+        save=COMPANIES_SAVE,
+        changes={
+            "PATS": {
+                0: {
+                    "construction.command_pause_level": 3,
+                    "construction.map_height_limit": 20,
+                }
+            },
+            "DATE": {0: {"pause_mode": 1}},
+        },
+        changed_by=_with_mountain_hill,
+    ),
+    # Framerate & frametime graph windows (#1510 PR 2-s): live WorldTycoon AI and WorldDirector
+    # GameScript under the controlled clock, Help menu & fps_wnd opening, console fps output,
+    # resize/scroll, shade/unshade, graph windows, and 100ms/500ms timer ticks.
+    "gui-framerate": Script(
+        "32bpp-optimized",
+        (
+            pause("run unpaused ticks for framerate data", 65),
+            by_console("open framerate window via fps_wnd", "fps_wnd"),
+            key("close framerate window opened by fps_wnd", "delete"),
+            choose("help menu: open framerate window", (MENUS["help"], 11), 89),
+            key("open console", "backquote", 2),
+            together(
+                "console: print framerate via fps",
+                text("", "fps", 1),
+                key("", "return", 4),
+            ),
+            text("close console", "`", 2),
+            drag(
+                "framerate: resize smaller to activate scrollbar",
+                (333, 249),
+                (333, 180),
+            ),
+            wheel("framerate: scroll down via wheel", 56, 130, -3),
+            # Click visible row 6 while scrolled down by 3 -> opens AI 1 WorldTycoon (not World ticks).
+            click(
+                "framerate: open AI 1 WorldTycoon graph from scrolled row (Names column)",
+                56,
+                167,
+            ),
+            together(
+                "framerate: scroll back up via scrollbar up arrow",
+                *(click("", 333, 90, 2),) * 3,
+            ),
+            drag("framerate: resize larger to show all rows", (333, 190), (333, 250)),
+            click("framerate: shade window (small caption)", 318, 30),
+            pause("framerate: wait 100ms timer while shaded", 10),
+            click("framerate: unshade window", 318, 30),
+            click("framerate: open Game loop graph (Current column)", 145, 107),
+            click(
+                "framerate: open Graphics rendering graph (Average column)", 216, 207
+            ),
+            pause("step past 100ms and 500ms framerate timers", 35),
+        ),
+        save=ROOT / "migration/saves/own-scripts-april.sav",
+        content=("WorldTycoon", "WorldDirector"),
+        files=CLEAR_CONSOLE,
+        perf_clock=True,
+    ),
+    # High score & end-game windows (#1510 PR 2-s): pre-populated hs.dat, opening paused (stays
+    # paused on close) vs unpaused (CmdPause round-trip + swallowed key + Space dismiss), normal
+    # EndGameWindow and SCORE_MAX EndGameWindow via _check_end_game, and TC_RED highlight.
+    "gui-highscore": Script(
+        "32bpp-optimized",
+        (
+            choose(
+                "league menu: open high scores while paused", (MENUS["league"], 11), 48
+            ),
+            click("high scores: close by click (stays paused)", 320, 240),
+            click("main toolbar: unpause game", 10, 11),
+            choose(
+                "league menu: open high scores while unpaused",
+                (MENUS["league"], 11),
+                48,
+            ),
+            unseen(key("high scores: unhandled backquote swallowed", "backquote")),
+            key("high scores: close by Space (unpauses)", "space"),
+            pause("advance across 1996 -> 1997 for normal end-game chart", 150),
+            key("end game (normal): dismiss into high scores", "return"),
+            key("high scores: dismiss by Escape", "escape"),
+            by_console("load scoremax save", "load scoremax.sav"),
+            pause("advance across 1996 -> 1997 for SCORE_MAX end-game chart", 60),
+            click("end game (SCORE_MAX): dismiss into high scores", 320, 240),
+            key("high scores: dismiss after SCORE_MAX", "space"),
+        ),
+        commands=("CmdPause",),
+        settings={"news_display": {"new_vehicles": "off"}},
+        save=SAVE,
+        changes={
+            "PATS": {0: {"game_creation.ending_year": 1996}},
+            "DATE": {
+                0: {
+                    "date": 729389,
+                    "date_fract": 10,
+                    "economy_date": 729388,
+                    "pause_mode": 1,
+                }
+            },
+        },
+        extra_saves={
+            "save/scoremax.sav": {
+                "PATS": {0: {"game_creation.ending_year": 1996}},
+                "DATE": {
+                    0: {
+                        "date": 729389,
+                        "date_fract": 60,
+                        "economy_date": 729388,
+                        "pause_mode": 0,
+                    }
+                },
+                "PLYR": {0: {"old_economy[0]/performance_history": 1000}},
+            }
+        },
+        files={
+            **CLEAR_CONSOLE,
+            "hs.dat": _highscore_dat(
+                {
+                    3: (
+                        ("Champion Rail", 900),
+                        ("Silver Transit", 500),
+                        ("Bronze Express", 100),
+                        ("Starter Lines", 50),
+                    )
+                }
+            ),
+        },
+    ),
+    # Music, cheat, and framerate windows in Hebrew RTL (#1510 PR 2-s): swapped Prev/Next/Play
+    # sprites and mirrored sliders, RTL cheat button/icon layout, and RTL framerate columns.
+    "gui-misc-windows-right-to-left": Script(
+        "32bpp-optimized",
+        (
+            pause("collect framerate samples in RTL", 25),
+            click("main toolbar RTL: pause", 629, 11),
+            key("open music window RTL", "shift+f12"),
+            click("jukebox RTL: play", 563, 49),
+            drag("jukebox RTL: drag music volume slider", (494, 52), (465, 52)),
+            click("jukebox RTL: open track selection", 359, 70),
+            key("close track selection RTL", "delete"),
+            key("open cheat window RTL", "ctrl+alt+c"),
+            click("cheats RTL: switch company", 633, 63),
+            click("cheats RTL: toggle magic bulldozer", 628, 79),
+            by_console("open framerate window RTL", "fps_wnd"),
+            click("main toolbar RTL: unpause for framerate update", 629, 11),
+            pause("framerate RTL: wait for 100ms refresh", 15),
+        ),
+        commands=("CmdPause",),
+        save=ROOT / "migration/saves/own-scripts-april.sav",
+        content=("WorldTycoon", "WorldDirector"),
+        settings={
+            "misc": {"language": "hebrew.lng", "musicset": "Alpha Tunes"},
+            "music": {
+                "playing": "false",
+                "shuffle": "false",
+                "playlist": 0,
+                "music_vol": 80,
+                "effect_vol": 40,
+            },
+        },
+        files={**CLEAR_CONSOLE, **_music_set_files()},
+    ),
 }
 
 
@@ -12681,6 +13541,8 @@ def install(scenario: Scenario, run_dir: Path) -> None:
     if script.game_script:
         folder = script.game_script[0]
         shutil.copytree(ROOT / "tools" / folder, run_dir / "game" / folder)
+    if script.content:
+        community_ai.install_content(script.content, run_dir)
     if script.title_signs:
         title = savegame.uncompressed(TITLE_GAME.read_bytes())
         target = run_dir / "baseset" / TITLE_GAME.name
@@ -12694,6 +13556,10 @@ def install(scenario: Scenario, run_dir: Path) -> None:
         target.write_bytes(
             contents if isinstance(contents, bytes) else contents.encode()
         )
+    for file, changes in script.extra_saves.items():
+        target = run_dir / file
+        target.parent.mkdir(parents=True, exist_ok=True)
+        core.patch(script.save, target, changes)
 
 
 def game_args(scenario: Scenario) -> list[str]:
@@ -12743,6 +13609,7 @@ def game_environment(scenario: Scenario) -> dict[str, str]:
             if script.refresh_rate is not None
             else {}
         ),
+        **({"OPENTTD_GUI_PERF_CLOCK": "1"} if script.perf_clock else {}),
     }
 
 

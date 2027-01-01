@@ -41,12 +41,4 @@ enum HighLightStyle : uint16_t {
 };
 DECLARE_ENUM_AS_BIT_SET(HighLightStyle)
 
-
-#include "abi-record-tilehighlight.h"
-
-/** Metadata about the current highlighting. */
-struct TileHighlightData : TileHighlightRecord {
-	Window *GetCallbackWnd();
-};
-
 #endif /* TILEHIGHLIGHT_TYPE_H */
