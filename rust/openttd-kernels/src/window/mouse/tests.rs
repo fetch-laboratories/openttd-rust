@@ -25,7 +25,7 @@ use crate::vehicle::VehicleRef;
 use crate::vehicle::lifecycle::tests::tables;
 use crate::vehicle_base::VehicleRecord;
 use crate::vehicle_type::VehicleType;
-use crate::viewport::testing::{bind_shared, bind_viewport_services, install_map, view};
+use crate::viewport::testing::{bind_shared, install_map, view};
 use crate::widget_type::WidgetRecord;
 use crate::window_func::testing::open_window;
 use crate::window_gui::{ResizeInfo, WindowHandlerTable, WindowRecord};
@@ -134,7 +134,6 @@ const TOWN: WindowClass = WindowClass::WC_TOWN_VIEW;
 /// A map with these vehicles, a screen without a size, on which nothing is drawn, and the company
 /// of the player at work in a game.
 fn install(vehicles: impl IntoIterator<Item = VehicleRef>) {
-    bind_viewport_services();
     let shared = leak(Services {
         local_company: const_default0,
         vehicle_pool: TestVehicles::leaked(vehicles),

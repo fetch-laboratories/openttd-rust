@@ -16,15 +16,6 @@
 #include "abi-record-viewport.h"
 #include "abi-record-viewport_sign.h"
 
-class LinkGraphOverlay;
-
-/**
- * Data structure for viewport, display of a part of the world
- */
-struct Viewport : ViewportRecord {
-	std::shared_ptr<LinkGraphOverlay> overlay;
-};
-
 /**
  * Directions of zooming.
  * @see DoZoomInOutWindow

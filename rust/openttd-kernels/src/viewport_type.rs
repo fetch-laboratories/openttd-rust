@@ -7,6 +7,7 @@
 
 //! Types related to viewports (`viewport_type.h`).
 
+use crate::linkgraph::overlay::SharedLinkGraphOverlay;
 use crate::raw_field::record_accessors;
 use crate::vehicle_type::VehicleID;
 use crate::zoom_type::ZoomLevel;
@@ -114,6 +115,42 @@ crate::abi::shared_records! {
         pub base: ViewportSign,
         /// Are the sign data valid for use with the `_viewport_sign_kdtree`?
         pub kdtree_valid: bool,
+    }
+}
+
+/// Heap-allocated window viewport (`Viewport` record at offset 0 followed by Rust-owned overlay).
+///
+/// Mirrors C++ `struct Viewport : ViewportRecord`, so `*mut OwnedViewport` and `*mut Viewport`
+/// share the same address. Allocated by [`crate::viewport::alloc_window_viewport`] and freed by
+/// [`crate::viewport::destroy_window_viewport`].
+#[repr(C)]
+pub(crate) struct OwnedViewport {
+    /// The shared `ViewportRecord` fields read by both Rust and C++.
+    pub base: Viewport,
+    /// Link graph overlay attached to this window's viewport, if any.
+    pub overlay: Option<SharedLinkGraphOverlay>,
+}
+
+impl OwnedViewport {
+    /// Create a window viewport with no overlay yet.
+    pub(crate) const fn new(base: Viewport) -> Self {
+        Self {
+            base,
+            overlay: None,
+        }
+    }
+
+    /// Recover the owning [`OwnedViewport`] address from its offset-0 [`Viewport`] base pointer.
+    ///
+    /// Valid only for window viewports allocated via [`crate::viewport::alloc_window_viewport`],
+    /// which satisfy [`OwnedViewport`]'s alignment.
+    pub(crate) const fn from_base(vp: *const Viewport) -> *const Self {
+        vp.cast::<std::ffi::c_void>().cast::<Self>()
+    }
+
+    /// Mutable variant of [`Self::from_base`].
+    pub(crate) const fn from_base_mut(vp: *mut Viewport) -> *mut Self {
+        vp.cast::<std::ffi::c_void>().cast::<Self>()
     }
 }
 

@@ -604,19 +604,6 @@ impl FlowStatMap {
     }
 }
 
-/// `FlowStatMap::GetFlowVia`.
-/// # Safety
-/// `map` is a live map.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "the exported symbol and the caller's map")]
-pub unsafe extern "C" fn openttd_rust_flow_map_get_flow_via(
-    map: *const FlowStatMap,
-    via: u16,
-) -> u32 {
-    // SAFETY: The caller's live map.
-    unsafe { &*map }.get_flow_via(StationID::from_base(via))
-}
-
 /// `LinkGraphJob::EraseFlows`: erase all flows originating at a specific station.
 #[expect(
     unsafe_code,

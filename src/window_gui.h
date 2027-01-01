@@ -220,15 +220,6 @@ using WindowFlags = EnumBitSet<WindowFlag, uint16_t>;
 
 static const int TIMEOUT_DURATION = 7; ///< The initial timeout value for WindowFlag::Timeout.
 
-/**
- * Data structure for a window viewport.
- * A viewport is either following a vehicle (its id in then in #follow_vehicle), or it aims to display a specific
- * location #dest_scrollpos_x, #dest_scrollpos_y (#follow_vehicle is then #VehicleID::Invalid()).
- * The actual location being shown is #scrollpos_x, #scrollpos_y.
- * @see InitializeViewport(), UpdateViewportPosition(), UpdateViewportCoordinates().
- */
-struct ViewportData : Viewport {};
-
 struct QueryString;
 
 /* misc_gui.cpp */

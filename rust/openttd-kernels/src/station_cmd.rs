@@ -915,6 +915,11 @@ pub(crate) fn monthly_supply(st: *mut BaseStation, cargo: CargoType) -> u32 {
     unsafe { lg.as_ref() }.map_or(0, |lg| lg.monthly(lg.nodes[node].supply))
 }
 
+/// The process-bound live link-graph services (`_link_graph_pool`).
+pub(crate) fn link_graph_services() -> &'static crate::linkgraph::live::Services {
+    Ctx::of_tables().links().graphs
+}
+
 impl Ctx<'_> {
     fn world(&self) -> &World {
         unsafe { &*self.s.station }

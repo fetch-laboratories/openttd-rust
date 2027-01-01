@@ -16,9 +16,6 @@
 #include "rust/airport_resolver_ffi.h"
 #include "bitmap_type.h"
 
-
-#include "rust/cargo_flow.hpp"
-
 /** The status of a cargo at a station; the cargo's stats, packets and flows are the record's (`station_base.rs`). */
 struct GoodsEntry {
 	using State = GoodsEntryState; ///< Status of this cargo for the station.
@@ -39,16 +36,6 @@ inline StationCargoList GetCargo(const OpenTTDGoodsEntry &ge)
 {
 	assert(HasData(ge));
 	return StationCargoList(openttd_rust_goods_entry_cargo(&ge));
-}
-
-/**
- * View the planned flows through the station.
- * @pre HasData(ge)
- */
-inline FlowStatMap GetFlows(const OpenTTDGoodsEntry &ge)
-{
-	assert(HasData(ge));
-	return FlowStatMap(openttd_rust_goods_entry_flows(&ge));
 }
 
 /**

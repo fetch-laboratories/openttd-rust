@@ -214,8 +214,8 @@ static void Music()
 /** Where a tile's sound is heard: its box in and beside the view, at the edges of the map and at each zoom level. */
 static void Places()
 {
-	Viewport &vp = *GetMainWindow()->viewport;
-	const Viewport saved = vp;
+	auto &vp = *GetMainWindow()->viewport;
+	const auto saved = vp;
 	const uint x = Map::MaxX(), y = Map::MaxY();
 	const TileIndex tiles[] = {TileXY(20, 30), TileXY(0, 0), TileXY(x, 0), TileXY(0, y), TileXY(x, y), TileXY(x - 1, y - 1), TileXY(1, 1)};
 	for (ZoomLevel zoom = ZoomLevel::Begin; zoom != ZoomLevel::End; zoom++) {
@@ -252,8 +252,8 @@ extern Company *DoStartupNewCompany(bool, CompanyID);
 /** The sound of each command that builds rails, roads, airports or waterways, which its callback plays: not if it is off, nor for a command that fails. */
 static void Construction()
 {
-	Viewport &vp = *GetMainWindow()->viewport;
-	const Viewport saved = vp;
+	auto &vp = *GetMainWindow()->viewport;
+	const auto saved = vp;
 	const bool confirm = _settings_client.sound.confirm;
 	/* The commands need a company, and the game starts without one. */
 	const Company *company = DoStartupNewCompany(false, CompanyID::Invalid());

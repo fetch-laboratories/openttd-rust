@@ -188,10 +188,10 @@ add_files(
     rust/vehicle_services.cpp
     rust/vehicle_services.h
     rust/vehicle_ffi.h
+    rust/linkgraph_overlay_ffi.h
     rust/viewport_ffi.h
     rust/rust_window.cpp
     rust/viewport_services.cpp
-    rust/viewport_table.h
     rust/window_adapter.cpp
     rust/window_openers.cpp
     rust/window_openers_table.h

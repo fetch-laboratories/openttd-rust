@@ -20,7 +20,6 @@ struct OpenTTDBaseStation;
 #include "../timer/timer_game_economy.h"
 #include "rust_vector.h"
 #include <atomic>
-struct OpenTTDCargoFlowMap;
 struct RustPoolDescriptor;
 #include "abi-record-linkgraph_settings.h"
 #include "abi-record-station_service.h"
@@ -40,7 +39,6 @@ void openttd_rust_live_graph_init(OpenTTDLiveGraph *, uint32_t);
 void openttd_rust_live_graph_shift(OpenTTDLiveGraph *, int32_t);
 void openttd_rust_live_graph_compress(OpenTTDLiveGraph *);
 uint32_t openttd_rust_live_graph_scale(uint32_t, int32_t, int32_t);
-uint32_t openttd_rust_live_graph_monthly(const OpenTTDLiveGraph *, uint32_t);
 void openttd_rust_live_node_update_supply(OpenTTDLiveGraph *, uint16_t, uint32_t);
 void openttd_rust_live_node_update_edge(OpenTTDLiveGraph *, uint16_t, uint16_t, uint32_t, uint32_t, uint32_t, uint8_t);
 void openttd_rust_live_node_add_edge(OpenTTDLiveGraph *, uint16_t, uint16_t, uint32_t, uint32_t, uint32_t, uint8_t);

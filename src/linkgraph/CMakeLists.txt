@@ -2,7 +2,6 @@ add_files(
     linkgraph.cpp
     linkgraph.h
     linkgraph_base.h
-    linkgraph_gui.cpp
     linkgraph_gui.h
     linkgraph_type.h
     linkgraphschedule.cpp

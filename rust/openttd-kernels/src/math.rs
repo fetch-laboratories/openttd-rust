@@ -70,7 +70,8 @@ pub const fn ceil_div(a: u32, b: u32) -> u32 {
 
 /// `Ceil`: computes ceil(a / b) * b for non-negative a and b, wrapping as the original's `uint`
 /// arithmetic does.
-pub(crate) const fn ceil(a: u32, b: u32) -> u32 {
+#[must_use]
+pub const fn ceil(a: u32, b: u32) -> u32 {
     ceil_div(a, b).wrapping_mul(b)
 }
 

@@ -669,19 +669,6 @@ pub extern "C" fn openttd_rust_live_graph_scale(val: u32, target_age: i32, orig_
         EconomyDate::from_base(orig_age),
     )
 }
-/// `LinkGraph::Monthly`.
-///
-/// # Safety
-/// The module's contract.
-#[allow(unsafe_code, reason = "the module's contract over a live graph")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_live_graph_monthly(
-    graph: *const LinkGraph,
-    base: u32,
-) -> u32 {
-    // SAFETY: This function's contract.
-    unsafe { &*graph }.monthly(base)
-}
 /// `BaseNode::UpdateSupply`, for the `stations` scenario's graph probe.
 ///
 /// # Safety
