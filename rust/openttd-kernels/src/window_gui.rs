@@ -1308,6 +1308,10 @@ impl WindowRef {
     /// `OnKeyPress`: a key has been pressed. `key` is the Unicode value of the key, and `keycode`
     /// the untranslated key code including shift state. Returns `ES_HANDLED` if the key press has
     /// been handled and no other window should receive the event.
+    #[cfg(all(
+        not(openttd_dedicated),
+        any(windows, feature = "sdl2", feature = "allegro")
+    ))]
     pub(crate) fn on_key_press(self, key: u32, keycode: u16) -> EventState {
         (self.callbacks().on_key_press)(self.as_ptr(), key, keycode)
     }
@@ -1319,6 +1323,10 @@ impl WindowRef {
     }
 
     /// `OnCTRLStateChange`: the state of the control key has changed.
+    #[cfg(all(
+        not(openttd_dedicated),
+        any(windows, feature = "sdl2", feature = "allegro")
+    ))]
     pub(crate) fn on_ctrl_state_change(self) -> EventState {
         (self.callbacks().on_ctrl_state_change)(self.as_ptr())
     }

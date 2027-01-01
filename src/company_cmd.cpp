@@ -103,15 +103,6 @@ void Company::PostDestructor(size_t index)
 }
 
 /**
- * Calculate the max allowed loan for this company.
- * @return the max loan amount.
- */
-Money Company::GetMaxLoan() const
-{
-	return openttd_rust_company_max_loan(&this->Finances());
-}
-
-/**
  * Sets the local company and updates the settings that are set on a
  * per-company basis to reflect the core's state in the GUI.
  * @param new_company the new company
@@ -185,18 +176,3 @@ Company *DoStartupNewCompany(bool is_ai, CompanyID company = CompanyID::Invalid(
 
 
 /** Called every tick for updating some company info. */
-
-
-/**
- * Get total sum of all owned road bits.
- * @param rtt RoadTramType to get total for.
- * @return Combined total road road bits.
- */
-uint32_t CompanyInfrastructure::GetRoadTramTotal(RoadTramType rtt) const
-{
-	uint32_t total = 0;
-	for (RoadType rt : GetMaskForRoadTramType(rtt)) {
-		total += this->road[rt];
-	}
-	return total;
-}

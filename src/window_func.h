@@ -20,9 +20,6 @@ inline Window *FindWindowById(WindowClass cls, WindowNumber number) { return ope
 inline Window *FindWindowByClass(WindowClass cls) { return openttd_rust_find_window_by_class(cls); }
 inline Window *GetMainWindow() { return openttd_rust_get_main_window(); }
 
-
-inline void InputLoop() { openttd_rust_input_loop(); }
-
 inline void InvalidateWindowData(WindowClass cls, WindowNumber number, int data = 0, bool gui_scope = false) { openttd_rust_invalidate_window_data(cls, number, data, gui_scope); }
 void InvalidateWindowData(WindowClass cls, WindowNumber number, ConvertibleThroughBase auto data, bool gui_scope = false) { InvalidateWindowData(cls, number, data.base(), gui_scope); }
 inline void InvalidateWindowClassesData(WindowClass cls, int data = 0, bool gui_scope = false) { openttd_rust_invalidate_window_classes_data(cls, data, gui_scope); }

@@ -27,7 +27,6 @@
 #include "newgrf_roadstop.h"
 #include "company_base.h"
 #include "water.h"
-#include "company_gui.h"
 #include "waypoint_cmd.h"
 #include "landscape_cmd.h"
 

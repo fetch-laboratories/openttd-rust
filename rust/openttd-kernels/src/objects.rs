@@ -72,7 +72,7 @@ use crate::town::Town;
 use crate::town::resolver::{RustTownHolder, TownHolder};
 use crate::viewport::mark_tile_dirty_by_tile;
 use crate::water_map::WaterClass;
-use crate::window_openers::show_company;
+use crate::window::installed::show_company;
 use crate::window_type::{WindowClass, WindowNumber};
 use std::ffi::c_void;
 use std::ptr;
@@ -607,7 +607,7 @@ pub(crate) fn build_object(
             unsafe {
                 CompanyInfrastructure::add_water(CompanyInfrastructure::get(c.shared, owner), 1);
             }
-            (c.commands().infrastructure_dirty)(owner.base());
+            crate::company_gui::dirty_company_infrastructure_windows(owner);
         }
         let remove = map.is_docking_tile(t);
         let index = o.index();
@@ -1095,14 +1095,14 @@ fn cmd_build_object(c: Ctx<'_>, costs: Costs<'_>, flags: DoCommandFlags, args: &
         ObjectType::OBJECT_HQ => {
             let company = c.company_get(current_company());
             let location_of_hq = company.location_of_hq();
-            if load(location_of_hq) != TileIndex::INVALID_TILE {
+            if location_of_hq != TileIndex::INVALID_TILE {
                 // Don't relocate HQ on the same location.
-                if load(location_of_hq) == tile {
+                if location_of_hq == tile {
                     return cost.error(STR_ERROR_ALREADY_BUILT);
                 }
                 // We need to persuade a bit harder to remove the old HQ.
                 set_current_company(Owner::OWNER_WATER);
-                clear_tile_object(c, tmp, aux, load(location_of_hq), flags);
+                clear_tile_object(c, tmp, aux, location_of_hq, flags);
                 set_current_company(company.index());
                 cost.add_cost_from(tmp);
                 crate::witness::hit(crate::witness::OBJECT_HQ_RELOCATE);
@@ -1112,7 +1112,7 @@ fn cmd_build_object(c: Ctx<'_>, costs: Costs<'_>, flags: DoCommandFlags, args: &
                 hq_score =
                     crate::company::update_company_rating_and_value(c.company(), company, false)
                         .cast_unsigned();
-                store(location_of_hq, tile);
+                company.set_location_of_hq(tile);
                 crate::window_func::set_window_dirty(
                     WindowClass::WC_COMPANY,
                     WindowNumber::from(company.index()),
@@ -1402,7 +1402,7 @@ fn clear_tile_object(
             let company = c.company_get(map.owner(tile));
             if flags.test(DoCommandFlag::Execute) {
                 // reset HQ position
-                store(company.location_of_hq(), TileIndex::INVALID_TILE);
+                company.set_location_of_hq(TileIndex::INVALID_TILE);
                 crate::window_func::set_window_dirty(
                     WindowClass::WC_COMPANY,
                     WindowNumber::from(company.index()),

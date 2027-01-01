@@ -4,7 +4,7 @@
 use super::*;
 use crate::error::ErrorMessageData;
 use crate::fileio_func::fixture::TestSearchPaths;
-use crate::news_func::Sink;
+use crate::session::{Outcome, Session};
 use crate::test_kit::{TestDir, leak};
 use crate::window::installed::{NO_WINDOWS, RustWindows, install};
 use std::path::Path;
@@ -56,39 +56,63 @@ fn take() -> Vec<String> {
     std::mem::take(&mut *CALLS.lock().unwrap())
 }
 
-/// The C++ factories of the test, by aligned address: one with hardware acceleration, whose driver
-/// does not start, and one without.
-const ACCELERATED: usize = 8;
-const PLAIN: usize = 24;
+/// The name of the active video driver as published atomically, or `"none"`.
+fn active_name() -> &'static str {
+    active_video_driver().map_or("none", VideoDriver::get_name)
+}
 
-/// The address of the active video driver, as published atomically.
-fn active() -> usize {
-    ACTIVE_VIDEO_INSTANCE.load(Ordering::Acquire).addr()
+/// A Rust video driver stub that records its lifecycle calls alongside the active video driver.
+struct StubVideoDriver {
+    name: &'static str,
+    fail_start: bool,
 }
-extern "C" fn create_instance(factory: *const c_void) -> *mut c_void {
-    std::ptr::without_provenance_mut(factory.addr() + 8)
-}
-extern "C" fn destroy(driver: *mut c_void) {
-    record(format!("destroy {} beside {}", driver.addr(), active()));
-}
-extern "C" fn start(
-    driver: *mut c_void,
-    _: *const ByteSpan,
-    count: usize,
-    sink: Sink,
-    target: *mut c_void,
-) -> u8 {
-    record(format!("start {} beside {}", driver.addr(), active()));
-    assert_eq!(count, 0);
-    if driver.addr() == ACCELERATED + 8 {
-        sink(target, b"no".as_ptr(), 2);
-        return 0;
+
+impl VideoDriver for StubVideoDriver {
+    fn start(&self, parm: &[&[u8]]) -> Result<(), Cow<'static, [u8]>> {
+        record(format!("start {} beside {}", self.name, active_name()));
+        assert_eq!(parm, [&b""[..]; 0]);
+        if self.fail_start {
+            return Err(Cow::Borrowed(b"no"));
+        }
+        Ok(())
     }
-    1
+
+    fn stop(&self) {}
+
+    fn destroy(&self) {
+        record(format!("destroy {} beside {}", self.name, active_name()));
+    }
+
+    fn make_dirty(&self, _left: i32, _top: i32, _width: i32, _height: i32) {}
+
+    fn main_loop(&self, _session: &Session<'_>) -> Outcome {
+        Ok(())
+    }
+
+    fn change_resolution(&self, _w: i32, _h: i32) -> bool {
+        false
+    }
+
+    fn toggle_fullscreen(&self, _fullscreen: bool) -> bool {
+        false
+    }
+
+    fn get_name(&self) -> &'static str {
+        self.name
+    }
 }
-extern "C" fn uses_hardware_acceleration(factory: *const c_void) -> u8 {
-    (factory.addr() == ACCELERATED).into()
-}
+
+static FAST_VIDEO: StubVideoDriver = StubVideoDriver {
+    name: "fast",
+    fail_start: true,
+};
+static FAST_SLOT: &dyn VideoDriver = &FAST_VIDEO;
+
+static PLAIN_VIDEO: StubVideoDriver = StubVideoDriver {
+    name: "plain",
+    fail_start: false,
+};
+static PLAIN_SLOT: &dyn VideoDriver = &PLAIN_VIDEO;
 
 /// The encoded string of a message.
 fn encoded(id: crate::strings_type::StringID) -> Vec<u8> {
@@ -110,7 +134,7 @@ fn schedule(data: &ErrorMessageData) {
     };
     record(format!(
         "{reason}, critical: {is_critical}, beside {}",
-        active()
+        active_name()
     ));
 }
 
@@ -132,25 +156,15 @@ fn hardware_acceleration_ends_with_a_critical_message() {
     reset_drivers_empty();
     let dir = TestDir::new();
     let _paths = TestSearchPaths::new(&[&dir]);
-    SERVICES.exchange(leak(Services {
-        create_instance,
-        destroy,
-        start,
-        uses_hardware_acceleration,
-        ..Services::TEST_TABLE
-    }));
     install(leak(RustWindows {
         schedule_error_message: |data| schedule(&data),
         ..NO_WINDOWS
     }));
-    for (factory, name, priority) in [(ACCELERATED, "fast", 9), (PLAIN, "plain", 8)] {
-        let factory = || DriverFactory {
-            r#type: DriverType::DT_VIDEO,
-            priority,
-            name: name.as_bytes(),
-            description: name.as_bytes(),
-            maker: Maker::Native(std::ptr::without_provenance(factory)),
-        };
+    for (slot, name, priority, accel) in [
+        (&FAST_SLOT, "fast", 9, true),
+        (&PLAIN_SLOT, "plain", 8, false),
+    ] {
+        let factory = || crate::video_driver::factory(priority, name, name, slot, accel);
         assert!(register(factory()));
         assert!(!register(factory()));
     }
@@ -159,10 +173,10 @@ fn hardware_acceleration_ends_with_a_critical_message() {
     assert_eq!(
         calls,
         [
-            "start 16 beside 0",
-            "failure, critical: true, beside 0",
-            "destroy 16 beside 0",
-            "start 32 beside 0",
+            "start fast beside none",
+            "failure, critical: true, beside none",
+            "destroy fast beside none",
+            "start plain beside none",
         ]
     );
     assert!(marked);
@@ -172,9 +186,9 @@ fn hardware_acceleration_ends_with_a_critical_message() {
     assert_eq!(
         calls,
         [
-            "crash, critical: true, beside 32",
-            "start 32 beside 0",
-            "destroy 32 beside 32",
+            "crash, critical: true, beside plain",
+            "start plain beside none",
+            "destroy plain beside plain",
         ]
     );
     assert!(!marked);
@@ -183,17 +197,18 @@ fn hardware_acceleration_ends_with_a_critical_message() {
     assert_eq!(
         calls,
         [
-            "start 16 beside 0",
-            "failure, critical: true, beside 32",
-            "destroy 16 beside 32",
-            "start 32 beside 0",
-            "destroy 32 beside 32",
+            "start fast beside none",
+            "failure, critical: true, beside plain",
+            "destroy fast beside plain",
+            "start plain beside none",
+            "destroy plain beside plain",
         ]
     );
 }
 
-/// The end of the process destroys the active drivers from the last type to the first, each while
-/// C++ still sees it, including Rust music drivers' `destroy()` hook (`DirectMusic`).
+/// The end of the process destroys the active drivers from the last type to the first (video,
+/// sound, music), each while the active video slot still holds it, firing both `VideoDriver::destroy`
+/// and `MusicDriver::destroy` (`DirectMusic`).
 #[test]
 fn the_end_of_the_process_destroys_video_before_music() {
     struct DestroyRecordingMusic;
@@ -203,7 +218,7 @@ fn the_end_of_the_process_destroys_video_before_music() {
         }
         fn stop(&self) {}
         fn destroy(&self) {
-            record(format!("destroy music beside {}", active()));
+            record(format!("destroy music beside {}", active_name()));
         }
         fn play_song(&self, _: &crate::base_media_music::MusicSongInfo) {}
         fn stop_song(&self) {}
@@ -212,12 +227,16 @@ fn the_end_of_the_process_destroys_video_before_music() {
         }
         fn set_volume(&self, _: u8) {}
     }
+    struct NoopSound;
+    impl SoundDriver for NoopSound {
+        fn start(&self, _: &[&[u8]]) -> Result<(), Cow<'static, [u8]>> {
+            Ok(())
+        }
+        fn stop(&self) {}
+    }
     static TEST_MUSIC: DestroyRecordingMusic = DestroyRecordingMusic;
+    static TEST_SOUND: NoopSound = NoopSound;
 
-    SERVICES.exchange(leak(Services {
-        destroy,
-        ..Services::TEST_TABLE
-    }));
     exchange_active_driver(
         DriverType::DT_MUSIC,
         Some(Active {
@@ -226,20 +245,30 @@ fn the_end_of_the_process_destroys_video_before_music() {
         }),
     );
     exchange_active_driver(
-        DriverType::DT_VIDEO,
+        DriverType::DT_SOUND,
         Some(Active {
-            driver: Driver::Native(std::ptr::without_provenance_mut(16)),
+            driver: Driver::Sound(&TEST_SOUND),
             name: b"test",
         }),
     );
-    openttd_rust_driver_destroy_active();
-    assert_eq!(take(), ["destroy 16 beside 16", "destroy music beside 0"]);
+    exchange_active_driver(
+        DriverType::DT_VIDEO,
+        Some(Active {
+            driver: Driver::Video(&PLAIN_SLOT),
+            name: b"plain",
+        }),
+    );
+    destroy_active_drivers();
+    assert_eq!(
+        take(),
+        ["destroy plain beside plain", "destroy music beside none"]
+    );
     assert!(
         DriverType::ALL
             .into_iter()
             .all(|t| active_driver(t).is_none())
     );
-    openttd_rust_driver_destroy_active();
+    destroy_active_drivers();
     assert_eq!(take(), [""; 0]);
 }
 

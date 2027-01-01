@@ -234,7 +234,7 @@ impl RoadTypeInfoRef {
     record_accessors! {
         self => self.0, strings;
         /// `RoadTypeInfo::strings.name`: name of this rail type.
-        get name: StringID;
+        @public get name: StringID;
         /// `RoadTypeInfo::strings.toolbar_caption`: caption in the construction toolbar GUI for this
         /// rail type.
         @public get toolbar_caption: StringID;

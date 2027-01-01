@@ -112,17 +112,6 @@ const OpenTTDStationCatchmentServices &GetRustStationCatchmentServices() noexcep
 	return services;
 }
 
-/**
- * Calculates the maintenance cost of all airports of a company.
- * @param owner Company.
- * @return Total cost.
- */
-Money AirportMaintenanceCost(Owner owner)
-{
-	return Money(openttd_rust_station_airport_maintenance(&GetRustStationLifecycleServices(), owner.base()));
-}
-
-
 const OpenTTDStationLifecycleServices &GetRustStationLifecycleServices() noexcept
 {
 	static const OpenTTDStationLifecycleServices services{

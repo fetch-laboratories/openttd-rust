@@ -281,10 +281,7 @@ pub(crate) fn get_monthly_infrastructure_costs(
         }
 
         Infrastructure::INFRASTRUCTURE_AIRPORT => {
-            // SAFETY: The station command table and the lifecycle table it names live for
-            // the process.
-            let lifecycle = unsafe { &*(*(shared.station_commands)()).lifecycle };
-            crate::station_lifecycle::airport_maintenance_cost(lifecycle, index)
+            crate::station_lifecycle::airport_maintenance_cost_with(shared, index)
         }
 
         _ => 0,

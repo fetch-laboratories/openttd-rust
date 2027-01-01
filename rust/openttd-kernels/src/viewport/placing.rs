@@ -792,13 +792,6 @@ pub fn set_tile_select_big_size(offs: Point, size: Point) {
     THD.set_new_outersize(in_units(size));
 }
 
-/// `SetTileSelectSize`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_set_tile_select_size(w: i32, h: i32) {
-    set_tile_select_size(w, h);
-}
-
 /// `VpSetPlaceSizingLimit`: limit the selection of an area to `limit` tiles each way. The callers'
 /// -1, for no limit, becomes 255.
 #[expect(

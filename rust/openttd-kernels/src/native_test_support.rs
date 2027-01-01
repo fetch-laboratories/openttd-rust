@@ -917,3 +917,89 @@ extern "C" fn openttd_test_sounds()
 -> *mut crate::industrytype::NativeVec<crate::sound_type::SoundEntry> {
     crate::newgrf_sound::sounds()
 }
+
+/// Callbacks supplied by `tools/simulation/drawing-primitives-console.cpp` for its `"drawing"`
+/// null video driver.
+struct DrawingDriverCallbacks {
+    make_dirty: extern "C" fn(i32, i32, i32, i32),
+    use_system_cursor: extern "C" fn() -> u8,
+    destroyed: extern "C" fn(),
+}
+
+static DRAWING_DRIVER_CALLBACKS: OnceLock<DrawingDriverCallbacks> = OnceLock::new();
+
+/// Null-backed video driver forwarding `MakeDirty`, `UseSystemCursor`, and `destroy` to the
+/// `drawing-primitives` console fixture.
+struct DrawingVideoDriver;
+
+static DRAWING_VIDEO_DRIVER: &dyn crate::video_driver::VideoDriver = &DrawingVideoDriver;
+
+impl crate::video_driver::VideoDriver for DrawingVideoDriver {
+    fn start(&self, parm: &[&[u8]]) -> Result<(), std::borrow::Cow<'static, [u8]>> {
+        crate::null_v::driver().start(parm)
+    }
+
+    fn stop(&self) {
+        crate::null_v::driver().stop();
+    }
+
+    fn destroy(&self) {
+        if let Some(cb) = DRAWING_DRIVER_CALLBACKS.get() {
+            (cb.destroyed)();
+        }
+    }
+
+    fn make_dirty(&self, left: i32, top: i32, width: i32, height: i32) {
+        if let Some(cb) = DRAWING_DRIVER_CALLBACKS.get() {
+            (cb.make_dirty)(left, top, width, height);
+        }
+    }
+
+    fn main_loop(&self, session: &crate::session::Session<'_>) -> crate::session::Outcome {
+        crate::null_v::driver().main_loop(session)
+    }
+
+    fn change_resolution(&self, w: i32, h: i32) -> bool {
+        crate::null_v::driver().change_resolution(w, h)
+    }
+
+    fn toggle_fullscreen(&self, fullscreen: bool) -> bool {
+        crate::null_v::driver().toggle_fullscreen(fullscreen)
+    }
+
+    fn use_system_cursor(&self) -> bool {
+        DRAWING_DRIVER_CALLBACKS
+            .get()
+            .is_some_and(|cb| (cb.use_system_cursor)() != 0)
+    }
+
+    fn has_gui(&self) -> bool {
+        false
+    }
+
+    fn get_name(&self) -> &'static str {
+        "drawing"
+    }
+}
+
+/// Register the `"drawing"` video driver for `tools/simulation/drawing-primitives-console.cpp`.
+#[expect(unsafe_code, reason = "an export the fixtures call by name")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_test_register_drawing_driver(
+    make_dirty: extern "C" fn(i32, i32, i32, i32),
+    use_system_cursor: extern "C" fn() -> u8,
+    destroyed: extern "C" fn(),
+) {
+    let _ = DRAWING_DRIVER_CALLBACKS.set(DrawingDriverCallbacks {
+        make_dirty,
+        use_system_cursor,
+        destroyed,
+    });
+    let _ = crate::driver::register(crate::video_driver::factory(
+        0,
+        "drawing",
+        "Null Video Driver that notes its calls",
+        &DRAWING_VIDEO_DRIVER,
+        false,
+    ));
+}
