@@ -2,7 +2,11 @@
 /** @file drawing-primitives-console.cpp What both games draw with the functions of gfx_func.h, pixel by pixel, and which areas they repaint. */
 #include "stdafx.h"
 #include "console_internal.h"
+#ifdef WITH_RUST
+#include "blitter/base.hpp"
+#else
 #include "blitter/factory.hpp"
+#endif
 #include "core/backup_type.hpp"
 #include "core/utf8.hpp"
 #include "fontcache.h"
@@ -80,7 +84,16 @@ public:
 static NotingDriverFactory _noting_driver_factory;
 #endif
 
+#ifdef WITH_RUST
+static Blitter *Blit()
+{
+	static std::optional<Blitter> blitter;
+	blitter.emplace(openttd_rust_blitter_current());
+	return &*blitter;
+}
+#else
 static Blitter *Blit() { return BlitterFactory::GetCurrentBlitter(); }
+#endif
 static size_t PixelSize() { return Blit()->GetScreenDepth() / 8; }
 
 /** FNV-1a, by words of eight bytes; the high half of each product goes back into the low one. */
