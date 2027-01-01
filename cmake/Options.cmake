@@ -104,10 +104,6 @@ function(add_definitions_based_on_options)
         add_definitions(-DNDEBUG)
     endif()
 
-    if(OPTION_SURVEY_KEY)
-        add_definitions(-DSURVEY_KEY="${OPTION_SURVEY_KEY}")
-    endif()
-
     if(OPTION_ALLOW_INVALID_SIGNATURE)
         add_definitions(-DALLOW_INVALID_SIGNATURE)
     endif()

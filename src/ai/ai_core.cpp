@@ -64,11 +64,6 @@
 	return AI::GetScannerLibrary()->FindLibrary(library, version);
 }
 
-/* static */ void AI::Rescan()
-{
-	RustScriptFrame([](ScriptUnwind *unwind) { openttd_rust_ai_rescan(unwind); });
-}
-
 /* static */ AIScannerInfo *AI::GetScannerInfo()
 {
 	return static_cast<AIScannerInfo *>(RustAICore().scanner_info);

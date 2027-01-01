@@ -89,7 +89,4 @@ std::optional<uint64_t> FiosGetDiskFreeSpace(const std::string &path);
 std::string FiosMakeHeightmapName(std::string_view name);
 std::string FiosMakeSavegameName(std::string_view name);
 
-
-void ScanScenarios();
-
 #endif /* FIOS_H */

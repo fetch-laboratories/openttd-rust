@@ -113,11 +113,3 @@ std::string FiosMakeHeightmapName(std::string_view name)
 	openttd_rust_fios_make_heightmap_name(RustByteSpan(name), RustStringAppend, &filename);
 	return filename;
 }
-
-/**
- * Force a (re)scan of the scenarios.
- */
-void ScanScenarios()
-{
-	openttd_rust_scan_scenarios();
-}
