@@ -11,7 +11,6 @@
 #include "ship.h"
 #include "landscape.h"
 #include "timetable.h"
-#include "news_func.h"
 #include "company_func.h"
 #include "depot_base.h"
 #include "station_base.h"

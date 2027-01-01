@@ -275,6 +275,11 @@ fn raise(status: Status) -> Result<(), Threw> {
     })
 }
 
+/// `SlErrorCorrupt(msg)`: record a corrupt-savegame error and stop any active gamelog action.
+pub(crate) fn sl_error_corrupt(msg: &[u8]) {
+    sl_error(SaveLoadError::corrupt(msg));
+}
+
 /// `SlErrorCorrupt` for its C++ caller, which throws once this has returned.
 ///
 /// # Safety
@@ -283,7 +288,7 @@ fn raise(status: Status) -> Result<(), Threw> {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_saveload_error_corrupt(msg: ByteSpan) {
     // SAFETY: This function's contract.
-    sl_error(SaveLoadError::corrupt(unsafe { msg.bytes() }));
+    sl_error_corrupt(unsafe { msg.bytes() });
 }
 
 /// `ShowErrorMessage(summary_msg, detailed_msg, wl)`.

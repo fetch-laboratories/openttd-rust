@@ -533,7 +533,7 @@ impl WidgetRef {
     /// `Draw`: draw the widgets of the tree. The function calls [`WindowRef::draw_widget`] of the
     /// window `w`, which owns the tree, for each widget with a non-negative index, after the
     /// widget itself is painted.
-    pub(crate) fn draw(self, w: WindowRef) {
+    pub fn draw(self, w: WindowRef) {
         if let Some(custom) = self.custom_table() {
             (custom.draw)(self.as_ptr(), w.as_ptr());
         } else {
@@ -807,10 +807,10 @@ impl WidgetRef {
                 to_backup
                     & (TransparencyOption::TO_SIGNS.bit() | TransparencyOption::TO_TEXT.bit()),
             );
-            draw_window_viewport(viewport.as_ptr(), corner);
+            draw_window_viewport(w, viewport.as_ptr(), corner);
             set_transparency_opt(to_backup);
         } else {
-            draw_window_viewport(viewport.as_ptr(), corner);
+            draw_window_viewport(w, viewport.as_ptr(), corner);
         }
 
         // Optionally shade the viewport.

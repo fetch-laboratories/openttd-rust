@@ -16,6 +16,7 @@
 
 use crate::company_type::{CompanyID, Owner};
 use crate::game_state::ServiceSlot;
+use crate::news_gui::init_news_item_structs;
 use crate::services_assert::native_assert;
 use crate::statusbar_gui::StatusBarInvalidate;
 use crate::vehicle_gui::VehicleInvalidateWindowData;
@@ -25,7 +26,6 @@ use crate::viewport_type::{Viewport, ViewportRef};
 use crate::window::list::windows_from_back;
 use crate::window::rust_window::assert_none_borrowed;
 use crate::window_gui::{WindowFlag, WindowRef};
-use crate::window_openers::init_news_item_structs;
 use crate::window_type::{WidgetID, WindowClass, WindowNumber};
 #[cfg(test)]
 use testing::{Effect, note};
@@ -429,7 +429,6 @@ pub(crate) mod testing {
         vtable: usize,
         /// What the code under test sees.
         record: WindowRecord,
-        viewport: Option<Viewport>,
     }
     thread_local! {
         /// What is called where a walk over the viewports begins.
@@ -475,16 +474,12 @@ pub(crate) mod testing {
             window_class: cls,
             ..WindowRecord::new(handler, Box::leak(Box::new(description(cls))))
         };
-        let window = Box::into_raw(Box::new(TestWindow {
-            vtable: 0,
-            record,
-            viewport,
-        }));
+        let window = Box::into_raw(Box::new(TestWindow { vtable: 0, record }));
         // SAFETY: The window is not freed, and only the code under test changes it, through the
         // addresses taken here.
         let w = unsafe {
-            (*window).record.viewport = match &mut (*window).viewport {
-                Some(viewport) => viewport,
+            (*window).record.viewport = match viewport {
+                Some(viewport) => crate::viewport::alloc_window_viewport(viewport),
                 None => std::ptr::null_mut(),
             };
             WindowRef::new(&raw mut (*window).record)

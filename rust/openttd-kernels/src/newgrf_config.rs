@@ -36,7 +36,6 @@ use crate::stdio::{FileHandle, SEEK_SET, position_to_size};
 use crate::strings_type::StringID;
 use crate::textfile_gui::get_textfile;
 use crate::textfile_type::TextfileType;
-use crate::window_openers::openers;
 use crate::window_type::{
     GameOptionsInvalidationData, WindowClass, WindowNumber, WindowNumberEnum,
 };
@@ -135,7 +134,7 @@ impl GRFListCompatibility {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct GRFPalette(u8);
-crate::enum_type::impl_underlying!(GRFPalette, u8);
+crate::enum_type::impl_underlying!(GRFPalette, u8; to_underlying, from_underlying);
 impl GRFPalette {
     /// The bit used for storing the palette to use.
     pub const GRFP_USE_BIT: Self = Self(0);
@@ -171,6 +170,8 @@ crate::enum_type::impl_underlying!(GRFParameterType, u8; to_underlying, from_und
 impl GRFParameterType {
     /// The parameter allows a range of numbers, each of which can have a special name
     pub const PTYPE_UINT_ENUM: Self = Self(0);
+    /// The parameter is either 0 or 1
+    pub const PTYPE_BOOL: Self = Self(1);
     /// Invalid parameter type
     pub const PTYPE_END: Self = Self(2);
 }
@@ -321,7 +322,7 @@ impl GRFIdentifier {
     /// Does the identification match the provided values? `md5sum` may be `None`, in which
     /// case it is not checked.
     #[must_use]
-    pub(crate) fn has_grf_identifier(&self, grfid: u32, md5sum: Option<&MD5Hash>) -> bool {
+    pub fn has_grf_identifier(&self, grfid: u32, md5sum: Option<&MD5Hash>) -> bool {
         if self.grfid != grfid {
             return false;
         }
@@ -398,7 +399,7 @@ impl GRFParameterInfo {
     /// `GRFParameterInfo(nr)`: create a new empty `GRFParameterInfo` object, for the newgrf
     /// parameter `nr` that is changed.
     #[must_use]
-    pub(crate) const fn new(nr: u8) -> Self {
+    pub const fn new(nr: u8) -> Self {
         Self {
             name: GRFTextList::new(),
             desc: GRFTextList::new(),
@@ -475,7 +476,7 @@ impl GRFConfig {
     /// `IsCompatible`: return whether this `NewGRF` can replace an older version of the same
     /// `NewGRF`.
     #[must_use]
-    pub(crate) const fn is_compatible(&self, old_version: u32) -> bool {
+    pub const fn is_compatible(&self, old_version: u32) -> bool {
         self.min_loadable_version <= old_version && old_version <= self.version
     }
 
@@ -488,7 +489,7 @@ impl GRFConfig {
     }
 
     /// `CopyParams`: copy the parameter information from the `src` config.
-    pub(crate) fn copy_params(&mut self, src: &Self) {
+    pub fn copy_params(&mut self, src: &Self) {
         self.param.clone_from(&src.param);
     }
 
@@ -503,6 +504,20 @@ impl GRFConfig {
         }
     }
 
+    /// `GetDescription`: get the grf info, if any. A raw span, live until the info's shared list
+    /// next changes or its storage is destroyed.
+    #[must_use]
+    pub fn get_description(&self) -> Option<ByteSpan> {
+        get_grf_string_from_grf_text_wrapper(&self.info)
+    }
+
+    /// `GetURL`: get the grf url, if any. A raw span, live until the url's shared list next
+    /// changes or its storage is destroyed.
+    #[must_use]
+    pub fn get_url(&self) -> Option<ByteSpan> {
+        get_grf_string_from_grf_text_wrapper(&self.url)
+    }
+
     /// `GetTextfile`: search a textfile file next to this `NewGRF`. `r#type` is the type of the
     /// textfile to search for. Returns the filename for the textfile.
     #[must_use]
@@ -512,7 +527,7 @@ impl GRFConfig {
 
     /// `GetValue`: get the value of the given user-changeable parameter.
     #[must_use]
-    pub(crate) fn get_value(&self, info: &GRFParameterInfo) -> u32 {
+    pub fn get_value(&self, info: &GRFParameterInfo) -> u32 {
         // If the parameter is not set then it must be 0.
         if usize::from(info.param_nr) >= self.param.len() {
             return 0;
@@ -597,7 +612,8 @@ impl Clone for GRFConfig {
 
 /// `std::make_unique<GRFConfig>(config)`: a config the caller owns, freed by
 /// [`delete_config`] or by the list that takes it.
-pub(crate) fn new_config(config: GRFConfig) -> *mut GRFConfig {
+#[must_use]
+pub fn new_config(config: GRFConfig) -> *mut GRFConfig {
     #[cfg(test)]
     tests::LIVE_CONFIGS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     Box::into_raw(Box::new(config))
@@ -616,41 +632,29 @@ pub(crate) fn delete_config(config: *mut GRFConfig) {
     drop(unsafe { Box::from_raw(config) });
 }
 
-/// `SetValue`: set the value of the given user-changeable parameter. `info` may name an
-/// element of the config's own `param_info`, so both are reached through raw pointers.
-#[expect(
-    unsafe_code,
-    reason = "a live config and a live parameter info (the module's contract)"
-)]
-pub(crate) fn set_value(config: *mut GRFConfig, info: *const GRFParameterInfo, value: u32) {
-    // SAFETY: The module's contract: both are live; each read ends with its statement and no
-    // reference spans a write.
-    let (min_value, max_value, param_nr, first_bit, num_bit) = unsafe {
-        (
-            (*info).min_value,
-            (*info).max_value,
-            usize::from((*info).param_nr),
-            (*info).first_bit,
-            (*info).num_bit,
-        )
-    };
+/// Write a parameter value into `param` using the parameter's bounds and bit layout, then mark
+/// the `NewGRF` settings window dirty.
+fn set_value_in_params(
+    param: &mut NativeVec<u32>,
+    min_value: u32,
+    max_value: u32,
+    param_nr: usize,
+    first_bit: u8,
+    num_bit: u8,
+    value: u32,
+) {
     let value = crate::math::clamp(value, min_value, max_value);
 
-    {
-        // SAFETY: As above: the parameters are not the info, and the borrow ends before the
-        // window call.
-        let param = unsafe { &mut (*config).param };
-        // Allocate the new parameter if it's not already present.
-        if param_nr >= param.len() {
-            param.resize(param_nr + 1, 0);
-        }
+    // Allocate the new parameter if it's not already present.
+    if param_nr >= param.len() {
+        param.resize(param_nr + 1, 0);
+    }
 
-        // SB doesn't work correctly with nbits == 32, so handle that case here.
-        if num_bit == 32 {
-            param[param_nr] = value;
-        } else {
-            sb(&mut param[param_nr], first_bit, num_bit, value);
-        }
+    // SB doesn't work correctly with nbits == 32, so handle that case here.
+    if num_bit == 32 {
+        param[param_nr] = value;
+    } else {
+        sb(&mut param[param_nr], first_bit, num_bit, value);
     }
 
     crate::window_func::set_window_dirty(
@@ -659,32 +663,88 @@ pub(crate) fn set_value(config: *mut GRFConfig, info: *const GRFParameterInfo, v
     );
 }
 
+impl GRFConfig {
+    /// `HasParameterInfo`: test whether an Action 14 parameter descriptor exists for row `nr`.
+    #[must_use]
+    pub fn has_parameter_info(&self, nr: u32) -> bool {
+        let idx = nr as usize;
+        idx < self.param_info.len() && self.param_info[idx].has_value
+    }
+
+    /// `GetParameterInfo`: borrow the Action 14 descriptor for row `nr`, or a default
+    /// [`GRFParameterInfo::new`] (truncating `nr` to `u8`, matching `GetDummyParameterInfo`)
+    /// when none is defined.
+    pub fn with_parameter_info<R>(&self, nr: u32, f: impl FnOnce(&GRFParameterInfo) -> R) -> R {
+        if self.has_parameter_info(nr) {
+            f(&self.param_info[nr as usize].value)
+        } else {
+            let dummy = GRFParameterInfo::new(nr.to_le_bytes()[0]);
+            f(&dummy)
+        }
+    }
+
+    /// `SetValue`: set the value of parameter row `index` using [`Self::with_parameter_info`].
+    pub fn set_param_value_at(&mut self, index: u32, value: u32) {
+        let (min_value, max_value, param_nr, first_bit, num_bit) =
+            self.with_parameter_info(index, |info| {
+                (
+                    info.min_value,
+                    info.max_value,
+                    usize::from(info.param_nr),
+                    info.first_bit,
+                    info.num_bit,
+                )
+            });
+        set_value_in_params(
+            &mut self.param,
+            min_value,
+            max_value,
+            param_nr,
+            first_bit,
+            num_bit,
+            value,
+        );
+    }
+
+    /// `SetParameterDefaults`: set the default value for all parameters as specified by action14.
+    pub fn set_parameter_defaults(&mut self) {
+        self.param.clear();
+        if !self.has_param_defaults {
+            return;
+        }
+        let mut index = 0;
+        while index < self.param_info.len() {
+            if self.param_info[index].has_value {
+                let info = &self.param_info[index].value;
+                let (min_value, max_value, param_nr, first_bit, num_bit, def_value) = (
+                    info.min_value,
+                    info.max_value,
+                    usize::from(info.param_nr),
+                    info.first_bit,
+                    info.num_bit,
+                    info.def_value,
+                );
+                set_value_in_params(
+                    &mut self.param,
+                    min_value,
+                    max_value,
+                    param_nr,
+                    first_bit,
+                    num_bit,
+                    def_value,
+                );
+            }
+            index += 1;
+        }
+    }
+}
+
 /// `SetParameterDefaults`: set the default value for all parameters as specified by
 /// action14.
 #[expect(unsafe_code, reason = "a live config (the module's contract)")]
 pub(crate) fn set_parameter_defaults(config: *mut GRFConfig) {
-    // SAFETY: The module's contract; each borrow ends with its statement.
-    unsafe { (*config).param.clear() };
-
-    // SAFETY: As above.
-    if !unsafe { (*config).has_param_defaults } {
-        return;
-    }
-
-    let mut index = 0;
-    // SAFETY: As above; `set_value` changes only `param`, so the info stays in place.
-    while index < unsafe { (*config).param_info.len() } {
-        // SAFETY: As above.
-        let info = unsafe { (*config).param_info.as_mut_ptr().add(index) };
-        // SAFETY: As above: the element is live, and its address is taken without a borrow.
-        if unsafe { (*info).has_value } {
-            // SAFETY: The module's contract; the access ends with its statement.
-            let info = unsafe { &raw const (*info).value };
-            // SAFETY: As above.
-            set_value(config, info, unsafe { (*info).def_value });
-        }
-        index += 1;
-    }
+    // SAFETY: The module's contract; `config` is live.
+    unsafe { &mut *config }.set_parameter_defaults();
 }
 
 /// `_all_grfs`: first item in list of all scanned `NewGRFs`.
@@ -696,6 +756,27 @@ static GRFCONFIG_NEWGAME: GameState<GRFConfigList> = GameState::new(NativeVec::n
 /// `_grfconfig_static`: first item in list of static GRF set up.
 static GRFCONFIG_STATIC: GameState<GRFConfigList> = GameState::new(NativeVec::new());
 
+/// `&_all_grfs`.
+#[must_use]
+pub fn all_grfs() -> *mut GRFConfigList {
+    ALL_GRFS.get()
+}
+
+/// Walk the config pointers of `list` one at a time without holding a borrow of the list across
+/// `visit`.
+pub fn walk_grf_config_list<B>(
+    list: *const GRFConfigList,
+    mut visit: impl FnMut(*mut GRFConfig) -> std::ops::ControlFlow<B>,
+) -> Option<B> {
+    let count = list_len(list);
+    for index in 0..count {
+        if let std::ops::ControlFlow::Break(value) = visit(list_at(list, index)) {
+            return Some(value);
+        }
+    }
+    None
+}
+
 /// `&_grfconfig`.
 #[must_use]
 pub fn grfconfig() -> *mut GRFConfigList {
@@ -703,7 +784,8 @@ pub fn grfconfig() -> *mut GRFConfigList {
 }
 
 /// `&_grfconfig_newgame`.
-pub(crate) fn grfconfig_newgame() -> *mut GRFConfigList {
+#[must_use]
+pub fn grfconfig_newgame() -> *mut GRFConfigList {
     GRFCONFIG_NEWGAME.get()
 }
 
@@ -714,6 +796,7 @@ pub(crate) fn grfconfig_static() -> *mut GRFConfigList {
 
 /// The number of configs in a live list.
 #[expect(unsafe_code, reason = "a live list (the module's contract)")]
+#[must_use]
 pub(crate) fn list_len(list: *const GRFConfigList) -> usize {
     // SAFETY: The module's contract; the borrow ends with the statement.
     unsafe { (*list).len() }
@@ -721,6 +804,7 @@ pub(crate) fn list_len(list: *const GRFConfigList) -> usize {
 
 /// The config at `index` of a live list, which the caller keeps below its length.
 #[expect(unsafe_code, reason = "a live list (the module's contract)")]
+#[must_use]
 pub(crate) fn list_at(list: *const GRFConfigList, index: usize) -> *mut GRFConfig {
     // SAFETY: The module's contract; the borrow ends with the statement.
     unsafe { (&*list)[index] }
@@ -755,7 +839,7 @@ pub(crate) fn update_newgrf_config_palette() {
 
 /// `ClearGRFConfigList`: clear a GRF Config list, freeing all nodes. The list keeps its
 /// buffer, as `std::vector::clear` does.
-pub(crate) fn clear_grf_config_list(config: *mut GRFConfigList) {
+pub fn clear_grf_config_list(config: *mut GRFConfigList) {
     edit_list(config, |configs| {
         for config in configs.drain(..) {
             delete_config(config);
@@ -783,11 +867,7 @@ fn append_grf_config_list(dst: *mut GRFConfigList, src: *const GRFConfigList, in
 
 /// `CopyGRFConfigList`: copy a GRF Config list; the copied GRF will be processed up to
 /// `GLS_INIT` when `init_only`.
-pub(crate) fn copy_grf_config_list(
-    dst: *mut GRFConfigList,
-    src: *const GRFConfigList,
-    init_only: bool,
-) {
+pub fn copy_grf_config_list(dst: *mut GRFConfigList, src: *const GRFConfigList, init_only: bool) {
     // Clear destination as it will be overwritten
     clear_grf_config_list(dst);
     append_grf_config_list(dst, src, init_only);
@@ -795,11 +875,21 @@ pub(crate) fn copy_grf_config_list(
 
 /// `dst = std::move(src)` of two distinct live lists: `dst`'s configs and buffer are freed, `dst`
 /// takes `src`'s buffer and `src` is left empty.
-#[expect(unsafe_code, reason = "two live lists (the module's contract)")]
-pub(crate) fn move_grf_config_list(dst: *mut GRFConfigList, src: *mut GRFConfigList) {
+pub fn move_grf_config_list(dst: &mut GRFConfigList, src: &mut GRFConfigList) {
     clear_grf_config_list(dst);
-    // SAFETY: This function's contract; the two borrows are of distinct lists.
-    unsafe { *dst = std::mem::take(&mut *src) };
+    *dst = std::mem::take(src);
+}
+
+/// Replace `_grfconfig_newgame` and `_grfconfig_static` with freshly loaded configuration lists.
+#[expect(
+    unsafe_code,
+    reason = "borrows the global newgame and static GRF config lists (the module's contract)"
+)]
+pub(crate) fn set_startup_grf_configs(newgame: &mut GRFConfigList, statics: &mut GRFConfigList) {
+    // SAFETY: The module's contract; both globals are live and distinct from the caller's locals.
+    move_grf_config_list(unsafe { &mut *GRFCONFIG_NEWGAME.get() }, newgame);
+    // SAFETY: As above.
+    move_grf_config_list(unsafe { &mut *GRFCONFIG_STATIC.get() }, statics);
 }
 
 /// `RemoveDuplicatesFromGRFConfigList`: removes duplicates from lists of `GRFConfigs`. These
@@ -853,13 +943,14 @@ pub(crate) fn append_to_grf_config_list(dst: *mut GRFConfigList, el: *mut GRFCon
 }
 
 /// `ResetGRFConfig`: reset the current GRF Config to either blank or newgame settings.
-pub(crate) fn reset_grf_config(defaults: bool) {
+pub fn reset_grf_config(defaults: bool) {
     copy_grf_config_list(GRFCONFIG.get(), GRFCONFIG_NEWGAME.get(), !defaults);
     append_static_grf_configs(GRFCONFIG.get());
 }
 
 /// `FormatArrayAsHex` of a checksum.
-pub(crate) fn format_md5sum(md5sum: &MD5Hash) -> [u8; 2 * crate::md5::MD5_HASH_BYTES] {
+#[must_use]
+pub fn format_md5sum(md5sum: &MD5Hash) -> [u8; 2 * crate::md5::MD5_HASH_BYTES] {
     let mut hex = [0; 2 * crate::md5::MD5_HASH_BYTES];
     crate::byte_strings::format_array_as_hex(md5sum, &mut hex);
     hex
@@ -968,7 +1059,8 @@ pub(crate) fn is_good_grf_config_list(grfconfig: *mut GRFConfigList) -> GRFListC
 /// expected MD5 sum and the requested version. Returns the matching grf, if it exists in
 /// `_all_grfs`, else null.
 #[expect(unsafe_code, reason = "the scanned configs (the module's contract)")]
-pub(crate) fn find_grf_config(
+#[must_use]
+pub fn find_grf_config(
     grfid: u32,
     mode: FindGRFConfigMode,
     md5sum: Option<&MD5Hash>,
@@ -1168,13 +1260,22 @@ fn add_file(s: &crate::newgrf_loading::Services, filename: &[u8], num_scanned: &
 
     *num_scanned += 1;
 
-    s.update_newgrf_scan_status(*num_scanned, grfconfig);
+    update_scan_status(*num_scanned, grfconfig);
     crate::video_driver::instance().game_loop_pause();
 
     if !added {
         delete_config(grfconfig);
     }
     added
+}
+
+/// `UpdateNewGRFScanStatus(num, config->GetName())`.
+#[expect(unsafe_code, reason = "a live config (the module's contract)")]
+fn update_scan_status(num: u32, config: *const GRFConfig) {
+    // SAFETY: The module's contract: the config is live; its name is copied before opening or
+    // updating the progress window.
+    let name = unsafe { (*config).get_name().bytes() }.to_vec();
+    crate::window::installed::update_newgrf_scan_status(num, name);
 }
 
 /// `c->ident.grfid == gc->ident.grfid && c->ident.md5sum == gc->ident.md5sum`.
@@ -1186,12 +1287,18 @@ fn same_grf(c: *const GRFConfig, gc: *const GRFConfig) -> bool {
 
 /// The config of a live list `position`, which the list takes, inserted before the element at
 /// `position`.
-pub(crate) fn insert_grf_config(list: *mut GRFConfigList, position: usize, config: *mut GRFConfig) {
+pub fn insert_grf_config(list: *mut GRFConfigList, position: usize, config: *mut GRFConfig) {
     edit_list(list, |list| list.insert(position, config));
 }
 
+/// `list[position] = std::move(config)`: the displaced config is freed.
+pub fn replace_grf_config(list: *mut GRFConfigList, position: usize, config: *mut GRFConfig) {
+    let old = edit_list(list, |list| std::mem::replace(&mut list[position], config));
+    delete_config(old);
+}
+
 /// `list.erase(list.begin() + first, list.begin() + end)`: the erased configs are freed.
-pub(crate) fn erase_grf_configs(list: *mut GRFConfigList, first: usize, end: usize) {
+pub fn erase_grf_configs(list: *mut GRFConfigList, first: usize, end: usize) {
     edit_list(list, |list| {
         for config in list.drain(first..end) {
             delete_config(config);
@@ -1200,7 +1307,8 @@ pub(crate) fn erase_grf_configs(list: *mut GRFConfigList, first: usize, end: usi
 }
 
 /// `GRFBuildParamList`: build a string containing space separated parameter values.
-pub(crate) fn grf_build_param_list(c: &GRFConfig) -> String {
+#[must_use]
+pub fn grf_build_param_list(c: &GRFConfig) -> String {
     let values: Vec<_> = c.param.iter().map(u32::to_string).collect();
     values.join(" ")
 }
@@ -1251,76 +1359,6 @@ pub unsafe extern "C" fn openttd_rust_grf_config_name(config: *const GRFConfig) 
     unsafe { &*config }.get_name()
 }
 
-/// Whether [`GRFConfig::get_textfile`] finds one.
-///
-/// # Safety
-/// `config` names a live config.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "export over the caller's live config")]
-pub unsafe extern "C" fn openttd_rust_grf_config_has_textfile(
-    config: *const GRFConfig,
-    r#type: TextfileType,
-) -> u8 {
-    // SAFETY: This function's contract.
-    unsafe { &*config }.get_textfile(r#type).is_some().into()
-}
-
-/// `GRFConfig::CopyParams`.
-///
-/// # Safety
-/// `config` and `src` name live, distinct configs.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "export over the caller's live configs")]
-pub unsafe extern "C" fn openttd_rust_grf_config_copy_params(
-    config: *mut GRFConfig,
-    src: *const GRFConfig,
-) {
-    // SAFETY: This function's contract.
-    unsafe { &mut *config }.copy_params(unsafe { &*src });
-}
-
-/// `GRFConfig::IsCompatible`.
-///
-/// # Safety
-/// `config` names a live config.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "export over the caller's live config")]
-pub unsafe extern "C" fn openttd_rust_grf_config_is_compatible(
-    config: *const GRFConfig,
-    old_version: u32,
-) -> u8 {
-    // SAFETY: This function's contract.
-    u8::from(unsafe { &*config }.is_compatible(old_version))
-}
-
-/// `GRFConfig::GetValue`.
-///
-/// # Safety
-/// `config` and `info` name live records.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "export over the caller's live records")]
-pub unsafe extern "C" fn openttd_rust_grf_config_get_value(
-    config: *const GRFConfig,
-    info: *const GRFParameterInfo,
-) -> u32 {
-    // SAFETY: This function's contract; both are only read.
-    unsafe { &*config }.get_value(unsafe { &*info })
-}
-
-/// `GRFConfig::SetValue`.
-///
-/// # Safety
-/// `config` and `info` name live records.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "export over the caller's live records")]
-pub unsafe extern "C" fn openttd_rust_grf_config_set_value(
-    config: *mut GRFConfig,
-    info: *const GRFParameterInfo,
-    value: u32,
-) {
-    set_value(config, info, value);
-}
-
 /// `GRFConfig::SetParameterDefaults`.
 ///
 /// # Safety
@@ -1329,40 +1367,6 @@ pub unsafe extern "C" fn openttd_rust_grf_config_set_value(
 #[expect(unsafe_code, reason = "export over the caller's live config")]
 pub unsafe extern "C" fn openttd_rust_grf_config_set_parameter_defaults(config: *mut GRFConfig) {
     set_parameter_defaults(config);
-}
-
-/// `GRFConfig::param.emplace_back(0)`, for the parameter window.
-///
-/// # Safety
-/// `config` names a live config.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "export over the caller's live config")]
-pub unsafe extern "C" fn openttd_rust_grf_config_param_push_zero(config: *mut GRFConfig) {
-    // SAFETY: This function's contract.
-    unsafe { &mut *config }.param.push(0);
-}
-
-/// `GRFConfig::param.pop_back()`, for the parameter window, which never pops an empty vector.
-///
-/// # Safety
-/// `config` names a live config.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "export over the caller's live config")]
-pub unsafe extern "C" fn openttd_rust_grf_config_param_pop(config: *mut GRFConfig) {
-    // SAFETY: This function's contract.
-    unsafe { &mut *config }.param.pop();
-}
-
-/// `GRFParameterInfo(nr)` into the caller's storage, for the parameter window's dummy info,
-/// whose lists stay empty and need no drop.
-///
-/// # Safety
-/// `info` names writable storage for an info.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "export writing the caller's storage")]
-pub unsafe extern "C" fn openttd_rust_grf_parameter_info_init(info: *mut GRFParameterInfo, nr: u8) {
-    // SAFETY: This function's contract.
-    unsafe { info.write(GRFParameterInfo::new(nr)) };
 }
 
 /// `&_all_grfs`.
@@ -1408,22 +1412,6 @@ pub unsafe extern "C" fn openttd_rust_grf_config_list_insert(
     insert_grf_config(list, position, config);
 }
 
-/// `list[position] = std::move(config)`: the displaced config is freed.
-///
-/// # Safety
-/// `list` names a live list, `position` is below its length, and `config` is an owned config
-/// the list takes.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "export over the caller's live list")]
-pub unsafe extern "C" fn openttd_rust_grf_config_list_replace(
-    list: *mut GRFConfigList,
-    position: usize,
-    config: *mut GRFConfig,
-) {
-    let old = edit_list(list, |list| std::mem::replace(&mut list[position], config));
-    delete_config(old);
-}
-
 /// `list.erase(list.begin() + first, list.begin() + end)`: the erased configs are freed.
 ///
 /// # Safety
@@ -1446,46 +1434,6 @@ pub unsafe extern "C" fn openttd_rust_grf_config_list_erase(
 #[expect(unsafe_code, reason = "export over the caller's live list")]
 pub unsafe extern "C" fn openttd_rust_grf_config_list_clear(list: *mut GRFConfigList) {
     clear_grf_config_list(list);
-}
-
-/// [`move_grf_config_list`] for C++.
-///
-/// # Safety
-/// `dst` and `src` name live, distinct lists.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "export over the caller's live lists")]
-pub unsafe extern "C" fn openttd_rust_grf_config_list_move(
-    dst: *mut GRFConfigList,
-    src: *mut GRFConfigList,
-) {
-    move_grf_config_list(dst, src);
-}
-
-/// The destructor of a list C++ owns: its configs and buffer are freed, and the list is left
-/// empty.
-///
-/// # Safety
-/// `list` names a live list.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "export over the caller's live list")]
-pub unsafe extern "C" fn openttd_rust_grf_config_list_free(list: *mut GRFConfigList) {
-    clear_grf_config_list(list);
-    // SAFETY: This function's contract.
-    drop(std::mem::take(unsafe { &mut *list }));
-}
-
-/// `CopyGRFConfigList`.
-///
-/// # Safety
-/// `dst` and `src` name live lists.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "export over the caller's live lists")]
-pub unsafe extern "C" fn openttd_rust_grf_config_list_copy(
-    dst: *mut GRFConfigList,
-    src: *const GRFConfigList,
-    init_only: bool,
-) {
-    copy_grf_config_list(dst, src, init_only);
 }
 
 /// `AppendStaticGRFConfigs`.
@@ -1541,18 +1489,6 @@ pub unsafe extern "C" fn openttd_rust_fill_grf_details(
     subdir: Subdirectory,
 ) -> u8 {
     u8::from(fill_grf_details(s, config, is_static, subdir))
-}
-
-/// `GRFBuildParamList`.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "export")]
-pub extern "C" fn openttd_rust_grf_build_param_list(
-    c: &GRFConfig,
-    sink: crate::news_func::Sink,
-    target: *mut std::ffi::c_void,
-) {
-    let result = grf_build_param_list(c);
-    sink(target, result.as_ptr(), result.len());
 }
 
 /// `_skip_all_newgrf_scanning`: set this flag to prevent any `NewGRF` scanning from being done, 1
@@ -1648,6 +1584,9 @@ pub(crate) fn scan_newgrf_files(on_scanned: Option<impl FnOnce() -> bool>) -> bo
     // other windows hidden!.
     mark_whole_screen_dirty();
 
+    // Retire window references and textfiles backed by `_all_grfs` before freeing the list or
+    // yielding the game-state mutex during the scan.
+    crate::window::installed::before_newgrf_scan();
     clear_grf_config_list(ALL_GRFS.get());
     tar_scanner_do_scan(TarScannerModes::from_element(TarScannerMode::NewGRF));
 
@@ -1680,16 +1619,4 @@ pub(crate) fn scan_newgrf_files(on_scanned: Option<impl FnOnce() -> bool>) -> bo
     crate::progress::set_modal_progress(false);
     mark_whole_screen_dirty();
     true
-}
-
-/// `ShowNewGRFSettings` (`newgrf_config.h`): open the window of the `NewGRF` settings, over the
-/// configuration `config`, which it stores to if the player changes and applies it. It goes with
-/// #1518.
-pub fn show_newgrf_settings(
-    editable: bool,
-    show_params: bool,
-    exec_changes: bool,
-    config: *mut GRFConfigList,
-) {
-    (openers().show_newgrf_settings)(editable, show_params, exec_changes, config);
 }

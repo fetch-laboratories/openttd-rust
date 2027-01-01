@@ -410,7 +410,7 @@ pub fn draw_frame_rect(r: Rect, colour: Colours, flags: FrameFlags) {
 ///
 /// `r` is the rectangle of the bar, `colour` the colour of the window and `owner` its 'owner'. The
 /// text of the bar is `str`, drawn in `style`.
-pub(crate) fn draw_caption(r: Rect, colour: Colours, owner: Owner, str: &[u8], style: TextStyle) {
+pub fn draw_caption(r: Rect, colour: Colours, owner: Owner, str: &[u8], style: TextStyle) {
     let company_owned = owner.base() < MAX_COMPANIES;
     let scaled = widget_dimensions();
 
@@ -684,8 +684,9 @@ crate::abi::shared_records! {
         /// Selection widget (`NWID_SELECTION`) to use for shading the window. If null, window
         /// cannot shade.
         pub shade_select: *mut WidgetRecord => "NWidgetStacked *",
-        /// Pointer to viewport data, if present. C++ makes and frees it, for its member `overlay`.
-        pub viewport: *mut Viewport => "ViewportData *",
+        /// Pointer to viewport data, if present. Rust allocates and drops an `OwnedViewport`
+        /// whose `ViewportRecord` sits at offset 0.
+        pub viewport: *mut Viewport => "ViewportRecord *",
         /// `QueryString` associated to `WWT_EDITBOX` widgets.
         pub querystrings: QueryStrings => "QueryStrings",
         /// Data of scheduled `OnInvalidateData()` calls.
@@ -1773,24 +1774,6 @@ pub unsafe extern "C" fn openttd_rust_window_system_bind(services: *const Servic
     SERVICES.exchange(services);
 }
 
-/// `DrawCaption`.
-///
-/// # Safety
-/// `r` and `style` are live for the call, and `str` views live bytes.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "export over the caller's live objects")]
-pub unsafe extern "C" fn openttd_rust_draw_caption(
-    r: *const Rect,
-    colour: Colours,
-    owner: u8,
-    str: ByteSpan,
-    style: *const TextStyle,
-) {
-    // SAFETY: This function's contract.
-    let (r, str, style) = unsafe { (r.read(), str.bytes(), style.read()) };
-    draw_caption(r, colour, Owner::from_base(owner), str, style);
-}
-
 /// `DrawFrameRect`.
 #[unsafe(no_mangle)]
 #[expect(unsafe_code, reason = "export")]
@@ -1835,8 +1818,8 @@ pub unsafe extern "C" fn openttd_rust_window_init(
     list::push_front(WindowRef::new(window));
 }
 
-/// The destructor of `Window`, but for the viewport: take the window out of the list, and free
-/// what it owns.
+/// The destructor of `Window`: take the window out of the list, and free what it owns, including
+/// its heap-allocated viewport (`OwnedViewport`).
 ///
 /// # Safety
 /// `window` is the record of a window under destruction, which nothing uses afterwards.
@@ -1848,15 +1831,20 @@ pub unsafe extern "C" fn openttd_rust_window_destroy(window: *mut WindowRecord) 
     native_assert!(w.closed());
     list::remove(w);
     let root = w.root();
+    let vp = w.viewport();
     // The lookup ends before the widgets that it names.
     // SAFETY: This function's contract; the window owns these members.
     unsafe {
+        (*window).viewport = std::ptr::null_mut();
         std::ptr::drop_in_place(&raw mut (*window).querystrings);
         std::ptr::drop_in_place(&raw mut (*window).scheduled_invalidation_data);
         std::ptr::drop_in_place(&raw mut (*window).widget_lookup);
     }
     if let Some(root) = root {
         root.delete();
+    }
+    if let Some(vp) = vp {
+        crate::viewport::destroy_window_viewport(vp);
     }
 }
 

@@ -392,8 +392,8 @@ pub(crate) fn check_switch_to_euro() {
     let to_euro = current_currency_spec().to_euro();
     if to_euro != CF_NOEURO && to_euro != CF_ISEURO && calendar_year() >= to_euro {
         settings_game().locale.currency.set(2); // this is the index of euro above.
-        add_news_item(&AddNewsItemArgs::new(
-            &get_encoded_string(STR_NEWS_EURO_INTRODUCTION, &[]),
+        add_news_item(AddNewsItemArgs::new(
+            get_encoded_string(STR_NEWS_EURO_INTRODUCTION, &[]),
             NewsType::Economy,
             NewsStyle::Normal,
             NewsFlags::new(&[]),
@@ -434,4 +434,93 @@ pub extern "C" fn openttd_rust_get_mask_of_allowed_currencies() -> u64 {
 #[expect(unsafe_code, reason = "the exported symbol")]
 pub extern "C" fn openttd_rust_reset_currencies(preserve_custom: bool) {
     reset_currencies(preserve_custom);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Currencies, check_switch_to_euro, reset_currencies};
+    use crate::news_func::testing::{Effect, take};
+    use crate::news_type::{NewsFlags, NewsReference, NewsStyle, NewsType};
+    use crate::settings_type::settings_game;
+    use crate::strings_func::get_encoded_string;
+    use crate::table::strings::STR_NEWS_EURO_INTRODUCTION;
+    use crate::timer_game_calendar::{CalendarYear, convert_ymd_to_date, set_date};
+
+    /// `check_switch_to_euro` switches to Euro and posts `STR_NEWS_EURO_INTRODUCTION` only when
+    /// the active currency has a Euro conversion year and the calendar has reached it; earlier
+    /// years and non-converting currencies produce no news.
+    #[test]
+    fn check_switch_to_euro_only_converts_and_announces_at_currency_euro_year() {
+        reset_currencies(false);
+        let cases = [
+            (
+                2001,
+                Currencies::CURRENCY_DEM,
+                Currencies::CURRENCY_DEM,
+                false,
+            ),
+            (
+                2001,
+                Currencies::CURRENCY_CHF,
+                Currencies::CURRENCY_CHF,
+                false,
+            ),
+            (
+                2001,
+                Currencies::CURRENCY_EUR,
+                Currencies::CURRENCY_EUR,
+                false,
+            ),
+            (
+                2002,
+                Currencies::CURRENCY_CHF,
+                Currencies::CURRENCY_CHF,
+                false,
+            ),
+            (
+                2002,
+                Currencies::CURRENCY_EUR,
+                Currencies::CURRENCY_EUR,
+                false,
+            ),
+            (
+                2002,
+                Currencies::CURRENCY_DEM,
+                Currencies::CURRENCY_EUR,
+                true,
+            ),
+        ];
+        for (year, before, after, announces) in cases {
+            settings_game().locale.currency.set(before.to_underlying());
+            set_date(convert_ymd_to_date(CalendarYear::from_base(year), 0, 1), 0);
+            take();
+            check_switch_to_euro();
+            assert_eq!(settings_game().locale.currency.get(), after.to_underlying());
+            let effects = take();
+            if announces {
+                assert_eq!(
+                    effects,
+                    [Effect::News {
+                        headline: get_encoded_string(STR_NEWS_EURO_INTRODUCTION, &[])
+                            .as_bytes()
+                            .to_vec(),
+                        r#type: NewsType::Economy,
+                        style: NewsStyle::Normal,
+                        flags: NewsFlags::new(&[]),
+                        ref1: NewsReference::None,
+                        ref2: NewsReference::None,
+                        data: None,
+                        advice_type: crate::news_type::AdviceType::Invalid,
+                    }]
+                );
+            } else {
+                assert_eq!(
+                    effects,
+                    Vec::new(),
+                    "year={year} before={}",
+                    before.to_underlying()
+                );
+            }
+        }
+    }
 }

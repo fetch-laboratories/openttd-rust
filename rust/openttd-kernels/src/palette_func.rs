@@ -48,6 +48,8 @@ crate::enum_type::impl_underlying!(ColourShade, u8; to_underlying, from_underlyi
 impl ColourShade {
     /// `SHADE_BEGIN`, which is `SHADE_DARKEST`.
     pub const SHADE_BEGIN: Self = Self(0);
+    /// `SHADE_DARKEST`.
+    pub const SHADE_DARKEST: Self = Self::SHADE_BEGIN;
     /// `SHADE_DARKER`.
     pub const SHADE_DARKER: Self = Self(1);
     /// `SHADE_DARK`.
@@ -72,6 +74,10 @@ pub const fn grey_scale(level: u8) -> PixelColour {
 
 /// Black palette colour.
 pub const PC_BLACK: PixelColour = grey_scale(1);
+/// Dark grey palette colour.
+pub const PC_DARK_GREY: PixelColour = grey_scale(6);
+/// Dark blue palette colour.
+pub const PC_DARK_BLUE: PixelColour = PixelColour { p: 0x9D };
 /// Light yellow palette colour.
 pub const PC_LIGHT_YELLOW: PixelColour = PixelColour { p: 0x44 };
 /// Dark red palette colour.

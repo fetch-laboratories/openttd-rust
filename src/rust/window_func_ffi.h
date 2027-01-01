@@ -34,7 +34,6 @@ void OPENTTD_RUST_CALL openttd_rust_hide_vital_windows();
 void OPENTTD_RUST_CALL openttd_rust_input_loop();
 void OPENTTD_RUST_CALL openttd_rust_invalidate_window_classes_data(WindowClass cls, int32_t data, bool gui_scope);
 void OPENTTD_RUST_CALL openttd_rust_invalidate_window_data(WindowClass cls, int32_t number, int32_t data, bool gui_scope);
-void OPENTTD_RUST_CALL openttd_rust_position_news_message(OpenTTDWindow *w);
 void OPENTTD_RUST_CALL openttd_rust_re_init_all_windows(bool zoom_changed);
 void OPENTTD_RUST_CALL openttd_rust_resize_window(OpenTTDWindow *w, int32_t delta_x, int32_t delta_y, bool clamp_to_screen, bool schedule_resize);
 void OPENTTD_RUST_CALL openttd_rust_set_window_classes_dirty(WindowClass cls);

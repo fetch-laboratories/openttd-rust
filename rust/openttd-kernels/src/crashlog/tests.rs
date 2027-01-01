@@ -34,15 +34,6 @@ struct End {
     folder: TestDir,
 }
 
-/// The value that a slot is to fill.
-#[expect(unsafe_code, reason = "the caller's live value")]
-fn value<'a>(survey: *mut c_void) -> &'a mut Value {
-    // SAFETY: The table's contract.
-    unsafe { &mut *survey.cast() }
-}
-extern "C" fn fill(survey: *mut c_void) {
-    *value(survey) = FILLED.into();
-}
 extern "C" fn revision() -> *const RevisionVariables {
     const TEXT: ByteSpan = ByteSpan::of(FILLED.as_bytes());
     &RevisionVariables {
@@ -56,9 +47,6 @@ extern "C" fn revision() -> *const RevisionVariables {
         revision_tagged: 1,
     }
 }
-extern "C" fn abort_slot(_: *mut c_void) {
-    abort();
-}
 /// `GetRustCompanyIdentityServices`, which the section of the companies calls first.
 extern "C" fn panic_identity() -> *const crate::company_identity::Services {
     panic!("a panic inside a section");
@@ -67,9 +55,9 @@ extern "C" fn abort_company() -> u8 {
     abort();
 }
 
-/// A windowless video driver whose `GetInfoString` triggers an access violation, so the
+/// A windowless video driver whose `GetInfoString` runs a fault callback, so the
 /// `info.configuration` survey section crashes during a test.
-struct CrashingVideoDriver;
+struct CrashingVideoDriver(fn());
 impl crate::video_driver::VideoDriver for CrashingVideoDriver {
     fn start(&self, _parm: &[&[u8]]) -> Result<(), std::borrow::Cow<'static, [u8]>> {
         Ok(())
@@ -92,7 +80,7 @@ impl crate::video_driver::VideoDriver for CrashingVideoDriver {
         false
     }
     fn with_info_string(&self, _sink: &mut dyn FnMut(&[u8])) {
-        access_violation();
+        (self.0)();
     }
 }
 
@@ -100,10 +88,7 @@ extern "C" fn company() -> u8 {
     3
 }
 
-const SERVICES: Services = Services {
-    survey_recent_news: fill,
-    ..Services::TEST_TABLE
-};
+const SERVICES: Services = Services::TEST_TABLE;
 
 /// The shared table of a game without companies.
 const SHARED: Shared = Shared {
@@ -314,36 +299,45 @@ fn a_panic_is_a_crash_whose_reason_is_its_text() {
     assert!(place.contains("src/crashlog/tests.rs:"), "{place}");
 }
 
-/// The crash itself aborts too: on Windows the runtime then forgets the handler of the signal,
-/// and an abort inside a section would end the process.
-#[test]
-fn a_section_that_crashes_is_marked_and_the_others_follow() {
-    fn item() {}
-    static CRASHING_DRIVER: CrashingVideoDriver = CrashingVideoDriver;
+/// Shared check for a section crashing via `driver` alongside a panicking `game.companies` section.
+fn check_section_crash(name: &'static str, driver: &'static CrashingVideoDriver) {
     let services = || {
-        crate::driver::testing::set_video_driver(&CRASHING_DRIVER);
-        Services {
-            survey_recent_news: abort_slot,
-            ..with_shared(
-                &SERVICES,
-                &Shared {
-                    company_identity: panic_identity,
-                    ..SHARED
-                },
-            )
-        }
+        crate::driver::testing::set_video_driver(driver);
+        with_shared(
+            &SERVICES,
+            &Shared {
+                company_identity: panic_identity,
+                ..SHARED
+            },
+        )
     };
-    let end = crashed(test_name(item), services, || abort());
+    let end = crashed(name, services, || abort());
     assert_eq!(end.code, Some(2));
     let log = end.log.expect("a log");
     assert_eq!(
         crashed_sections(&log),
-        ["game.companies", "game.news", "info.configuration"]
+        ["game.companies", "info.configuration"]
     );
     let version = log.at("info").at("openttd").at("version");
     assert_eq!(version.at("revision").string(), FILLED.as_bytes());
     let company = log.at("game").at("local_company");
     assert!(matches!(company, Value::NumberUnsigned(3)));
+}
+
+/// The crash itself aborts too: on Windows the runtime then forgets the handler of the signal,
+/// and an abort inside a section would end the process.
+#[test]
+fn a_section_that_crashes_is_marked_and_the_others_follow() {
+    fn item() {}
+    static DRIVER: CrashingVideoDriver = CrashingVideoDriver(access_violation);
+    check_section_crash(test_name(item), &DRIVER);
+}
+
+#[test]
+fn a_section_that_aborts_is_marked_and_the_others_follow() {
+    fn item() {}
+    static DRIVER: CrashingVideoDriver = CrashingVideoDriver(|| abort());
+    check_section_crash(test_name(item), &DRIVER);
 }
 
 /// The local company is read between two sections.
@@ -370,12 +364,12 @@ fn a_crash_outside_every_section_ends_the_handler() {
 #[test]
 fn a_crash_of_another_thread_inside_a_section_ends_the_handler() {
     fn item() {}
-    extern "C" fn crash_elsewhere(_: *mut c_void) {
+    static DRIVER: CrashingVideoDriver = CrashingVideoDriver(|| {
         let _ = std::thread::spawn(access_violation).join();
-    }
-    let services = || Services {
-        survey_recent_news: crash_elsewhere,
-        ..with_shared(&SERVICES, &SHARED)
+    });
+    let services = || {
+        crate::driver::testing::set_video_driver(&DRIVER);
+        with_shared(&SERVICES, &SHARED)
     };
     let end = crashed(test_name(item), services, || abort());
     assert_eq!(end.code, Some(SERIOUSLY_WRONG));

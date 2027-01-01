@@ -308,7 +308,7 @@ pub(crate) fn handle_pathfinding_result(v: VehicleRef, path_found: bool, vs: &Ve
     if settings_client().gui.lost_vehicle_warn.get() && owner_is_local_company(v, shared) {
         add_vehicle_advice_news_item(
             AdviceType::VehicleLost,
-            &get_encoded_string(
+            get_encoded_string(
                 STR_NEWS_VEHICLE_IS_LOST,
                 &[Integer(u64::from(v.index().base()))],
             ),
@@ -484,7 +484,7 @@ pub(crate) fn economy_vehicles_yearly(vs: &VehicleServices) {
                     };
                     add_vehicle_advice_news_item(
                         AdviceType::VehicleUnprofitable,
-                        &get_encoded_string(
+                        get_encoded_string(
                             str,
                             &[
                                 Integer(u64::from(v.index().base())),

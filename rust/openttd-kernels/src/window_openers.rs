@@ -19,17 +19,16 @@ use crate::engine_gui::VehicleCellSize;
 use crate::fileio_type::AbstractFileType;
 use crate::fileio_type::SaveLoadOperation;
 use crate::game_state::ServiceSlot;
+use crate::geometry_type::Point;
 use crate::geometry_type::Rect;
 use crate::gfx_type::Colours;
 use crate::group_type::GroupID;
 use crate::industry_type::IndustryType;
-use crate::newgrf_config::GRFConfigList;
-use crate::news_type::NewsItem;
-use crate::services::ByteSpan;
 use crate::station_gui::StationCoverageType;
 use crate::station_gui::StationPickerCaptures;
 use crate::station_type::StationID;
-use crate::strings_func::sink_into;
+use crate::tcp_content_type::ContentInfo;
+use crate::tcp_content_type::ContentType;
 use crate::tile_type::TileIndex;
 use crate::town_type::TownID;
 use crate::vehicle::VehicleRef;
@@ -37,6 +36,7 @@ use crate::vehicle_type::EngineImageType;
 use crate::vehicle_type::VehicleType;
 use crate::window::rust_window::assert_none_borrowed;
 use crate::window_gui::WindowRecord;
+use crate::window_gui::WindowRef;
 use std::ffi::c_void;
 
 crate::abi::service_table! {
@@ -53,26 +53,18 @@ crate::abi::service_table! {
         pub draw_company_manager_face: extern "C" fn(*const CompanyManagerFace, Colours, *const Rect),
         /// `DrawStationCoverageAreaText(r, sct, rad, supplies)`.
         pub draw_station_coverage_area_text: extern "C" fn(*const Rect, StationCoverageType, i32, bool) -> i32,
-        /// `GetStatusbarNews()`.
-        pub get_statusbar_news: extern "C" fn() -> *const NewsItem,
+        /// `GetSmallMapStationMiddle(w, x, y)`, writing `x` and `y` into the last two arguments.
+        pub get_small_map_station_middle: extern "C" fn(*const WindowRecord, i32, i32, *mut i32, *mut i32),
         /// `GetVehicleImageCellSize(type, image_type)`, into the last argument.
         pub get_vehicle_image_cell_size: extern "C" fn(VehicleType, EngineImageType, *mut VehicleCellSize),
-        /// `HideActiveNewsMessage()`.
-        pub hide_active_news_message: extern "C" fn() -> u8,
         /// `InitDepotWindowBlockSizes()`.
         pub init_depot_window_block_sizes: extern "C" fn(),
-        /// `InitNewsItemStructs()`.
-        pub init_news_item_structs: extern "C" fn(),
         /// `InitializeMusic()`.
         pub initialize_music: extern "C" fn(),
         /// `InitializeScriptGui()`.
         pub initialize_script_gui: extern "C" fn(),
         /// `IsNewGRFInspectable(feature, index)`.
         pub is_newgrf_inspectable: extern "C" fn(u8, u32) -> u8,
-        /// `ni->GetStatusText()`, whose bytes the sink gets while the string lives.
-        pub news_item_get_status_text: extern "C" fn(*const NewsItem, extern "C" fn(*mut c_void, *const u8, usize), *mut c_void),
-        /// The bytes of `ni->headline`, borrowed from the item.
-        pub news_item_headline: extern "C" fn(*const NewsItem) -> ByteSpan,
         /// `proc(parent, confirmed)` of a `QueryCallbackProc *`, which a C++ window gave a question.
         pub query_callback: extern "C" fn(*mut c_void, *mut WindowRecord, bool),
         /// `ShowAIConfigWindow()`.
@@ -101,22 +93,14 @@ crate::abi::service_table! {
         pub show_highscore_table: extern "C" fn(),
         /// `ShowIndustryCargoesWindow(id)`.
         pub show_industry_cargoes_window: extern "C" fn(IndustryType),
-        /// `ShowLastNewsMessage()`.
-        pub show_last_news_message: extern "C" fn(),
-        /// `ShowLinkGraphLegend()`.
-        pub show_link_graph_legend: extern "C" fn(),
-        /// `ShowMessageHistory()`.
-        pub show_message_history: extern "C" fn(),
-        /// `ShowMissingContentWindow(list)`.
-        pub show_missing_content_window: extern "C" fn(*const GRFConfigList),
         /// `ShowMusicWindow()`.
         pub show_music_window: extern "C" fn(),
-        /// `ShowNetworkContentListWindow()`.
-        pub show_network_content_list_window: extern "C" fn(),
+        /// `ShowNetworkContentListWindow(cv, type1, type2)`. Each pointer in `infos[..count]` came
+        /// from `Box::into_raw(Box::new(ContentInfo))` and is adopted into a `ContentVector` (or
+        /// `nullptr` when `count == 0`).
+        pub show_network_content_list_window: extern "C" fn(*const *mut ContentInfo, usize, ContentType, ContentType),
         /// `ShowNewGRFInspectWindow(feature, index)`.
         pub show_newgrf_inspect_window: extern "C" fn(u8, u32),
-        /// `ShowNewGRFSettings(editable, show_params, exec_changes, config)`.
-        pub show_newgrf_settings: extern "C" fn(bool, bool, bool, *mut GRFConfigList),
         /// `ShowOrdersWindow(v)`.
         pub show_orders_window: extern "C" fn(VehicleRef),
         /// `ShowSaveLoadDialog(abstract_filetype, fop)`.
@@ -180,6 +164,16 @@ pub unsafe extern "C" fn openttd_rust_window_openers_bind(openers: *const Opener
 /// current center of the viewport, if it is open.
 pub(crate) fn small_map_center_on_current_pos() {
     (openers().small_map_center_on_current_pos)();
+}
+
+/// `GetSmallMapStationMiddle` (`smallmap_gui.h`): remap a Rust-computed station tile centre
+/// `(x, y)` into smallmap screen coordinates. It enters no window, so `LinkGraphOverlay` may call
+/// it while drawing or rebuilding its cache. It goes with `#1516` PR 3.
+#[must_use]
+pub(crate) fn get_small_map_station_middle(w: WindowRef, x: i32, y: i32) -> Point {
+    let (mut out_x, mut out_y) = (0, 0);
+    (table().get_small_map_station_middle)(w.as_ptr(), x, y, &raw mut out_x, &raw mut out_y);
+    Point { x: out_x, y: out_y }
 }
 
 /// `GetVehicleImageCellSize` (`vehicle_gui.h`): get the GUI cell size for a vehicle image. It enters
@@ -258,23 +252,6 @@ pub fn show_industry_cargoes_window(id: IndustryType) {
     (openers().show_industry_cargoes_window)(id);
 }
 
-/// `ShowLastNewsMessage` (`news_gui.h`): show the previous news message. It goes with #1510.
-pub fn show_last_news_message() {
-    (openers().show_last_news_message)();
-}
-
-/// `ShowLinkGraphLegend` (`linkgraph/linkgraph_gui.h`): open the legend of the link graph overlay.
-/// It goes with #1516.
-pub fn show_link_graph_legend() {
-    (openers().show_link_graph_legend)();
-}
-
-/// `ShowMessageHistory` (`news_gui.h`): open the window with the message history. It goes with
-/// #1510.
-pub fn show_message_history() {
-    (openers().show_message_history)();
-}
-
 /// `ShowMusicWindow` (`gui.h`): open the music window. It goes with #1510.
 pub fn show_music_window() {
     (openers().show_music_window)();
@@ -307,56 +284,18 @@ pub fn show_town_directory() {
     (openers().show_town_directory)();
 }
 
-/// `InitNewsItemStructs` (`news_func.h`): initialize the news-items data structures. It goes with
-/// #1510.
-pub(crate) fn init_news_item_structs() {
-    (openers().init_news_item_structs)();
-}
-
-/// `const NewsItem *` of the C++ list: live until the next change of the news.
-#[derive(Clone, Copy, Debug)]
-pub struct NewsItemRef(*const NewsItem);
-
-/// `GetStatusbarNews` (`news_func.h`): get the current status bar news item. It enters no window,
-/// and goes with #1510.
-#[must_use]
-pub fn get_statusbar_news() -> Option<NewsItemRef> {
-    let ni = (table().get_statusbar_news)();
-    (!ni.is_null()).then_some(NewsItemRef(ni))
-}
-
-impl NewsItemRef {
-    /// `NewsItem::GetStatusText` (`news_type.h`): gets the status bar message string for this news
-    /// item. It enters no window, and goes with #1510.
-    #[must_use]
-    pub fn get_status_text(self) -> Vec<u8> {
-        let mut text = Vec::new();
-        let (sink, target) = sink_into(&mut text);
-        (table().news_item_get_status_text)(self.0, sink, target);
-        text
-    }
-
-    /// `NewsItem::headline`, whose bytes live as long as the item. It goes with #1510.
-    #[must_use]
-    pub fn headline(self) -> ByteSpan {
-        (table().news_item_headline)(self.0)
-    }
-}
-
-/// `HideActiveNewsMessage` (`news_gui.h`): close active news message window. Returns whether there
-/// was one. It goes with #1510.
-#[must_use]
-pub fn hide_active_news_message() -> bool {
-    (openers().hide_active_news_message)() != 0
-}
-
 /// `StartScenarioEditor` (`genworld.h`): start with a scenario editor. It goes with #1517.
 pub fn start_scenario_editor() {
     (openers().start_scenario_editor)();
 }
 
-/// `ShowNetworkContentListWindow` (`network/network_content.h`) without a list: show the content
-/// list window with all types of content. It goes with #1519.
-pub fn show_network_content_list_window() {
-    (openers().show_network_content_list_window)();
+/// `ShowNetworkContentListWindow` (`network/network_content.h`): show the content list window
+/// with the given records (empty to search by `type1` and `type2` instead). It goes with #1519.
+pub fn show_network_content_list_window(
+    content: Vec<Box<ContentInfo>>,
+    type1: ContentType,
+    type2: ContentType,
+) {
+    let infos: Vec<*mut ContentInfo> = content.into_iter().map(Box::into_raw).collect();
+    (openers().show_network_content_list_window)(infos.as_ptr(), infos.len(), type1, type2);
 }

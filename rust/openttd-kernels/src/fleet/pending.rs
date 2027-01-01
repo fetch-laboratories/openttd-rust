@@ -212,7 +212,7 @@ pub(crate) unsafe fn drain(w: &TransactionServices, g: &GroupServices) {
 
                 crate::news_func::add_vehicle_advice_news_item(
                     AdviceType::AutorenewFailed,
-                    &headline,
+                    headline,
                     id,
                 );
             });

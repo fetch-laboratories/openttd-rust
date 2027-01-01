@@ -15,13 +15,6 @@
 #include "sortlist_type.h"
 #include "vehicle_type.h"
 #include "rust/vehicle_gui_ffi.h"
-#include "rust/vehicle_services.h"
-
-/**
- * Show the group window for the given vehicle.
- * @param v The vehicle to show the window for.
- */
-inline void ShowCompanyGroupForVehicle(const Vehicle *v) { openttd_rust_show_company_group_for_vehicle(RustVehicle(v)); }
 
 struct GUIGroupListItem {
 	const Group *group;

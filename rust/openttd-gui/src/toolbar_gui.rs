@@ -40,6 +40,8 @@ use crate::misc_gui::show_about_window;
 use crate::misc_gui::show_land_info;
 use crate::misc_gui::show_query_string;
 use crate::network_gui::client_list::show_client_list;
+use crate::newgrf_gui::settings::show_newgrf_settings;
+use crate::news_gui::show_message_history;
 use crate::rail_gui::get_rail_type_drop_down_list;
 use crate::rail_gui::show_build_rail_toolbar;
 use crate::road_gui::get_road_type_drop_down_list;
@@ -229,10 +231,7 @@ use openttd_kernels::gui_api::show_gs_config_window;
 use openttd_kernels::gui_api::show_highscore_table;
 use openttd_kernels::gui_api::show_industry_cargoes_window;
 use openttd_kernels::gui_api::show_last_news_message;
-use openttd_kernels::gui_api::show_link_graph_legend;
-use openttd_kernels::gui_api::show_message_history;
 use openttd_kernels::gui_api::show_music_window;
-use openttd_kernels::gui_api::show_newgrf_settings;
 use openttd_kernels::gui_api::show_save_load_dialog;
 use openttd_kernels::gui_api::show_script_debug_window;
 use openttd_kernels::gui_api::show_small_map;
@@ -1129,7 +1128,7 @@ fn menu_click_map(index: i32) -> CallBackFunction {
         Some(MapMenuEntries::MME_SHOW_EXTRAVIEWPORTS) => {
             show_extra_viewport_window(TileIndex::INVALID_TILE);
         }
-        Some(MapMenuEntries::MME_SHOW_LINKGRAPH) => show_link_graph_legend(),
+        Some(MapMenuEntries::MME_SHOW_LINKGRAPH) => crate::linkgraph_gui::show_link_graph_legend(),
         Some(MapMenuEntries::MME_SHOW_SIGNLISTS) => {
             show_sign_list();
         }

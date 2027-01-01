@@ -115,7 +115,6 @@ add_files(
     engine_base.h
     engine_cmd.h
     engine_func.h
-    engine_gui.h
     engine_type.h
     error.h
     error.cpp
@@ -129,7 +128,6 @@ add_files(
     fontcache.h
     framerate_gui.cpp
     framerate_type.h
-    gamelog.h
     genworld.cpp
     genworld.h
     genworld_gui.cpp
@@ -173,7 +171,6 @@ add_files(
     rust/console_services.cpp
     rust/console_table.h
     rust/highscore_ffi.h
-    rust/news_table.h
     rust/string_sink_ffi.h
     rust/services_constants.cpp
     rust/services_commands.cpp
@@ -188,10 +185,10 @@ add_files(
     rust/vehicle_services.cpp
     rust/vehicle_services.h
     rust/vehicle_ffi.h
+    rust/linkgraph_overlay_ffi.h
     rust/viewport_ffi.h
     rust/rust_window.cpp
     rust/viewport_services.cpp
-    rust/viewport_table.h
     rust/window_adapter.cpp
     rust/window_openers.cpp
     rust/window_openers_table.h
@@ -257,7 +254,6 @@ add_files(
     newgrf_engine.h
     newgrf_generic.cpp
     newgrf_generic.h
-    newgrf_gui.cpp
     newgrf_house.cpp
     newgrf_house.h
     newgrf_industries.cpp
@@ -294,9 +290,6 @@ add_files(
     newgrf_townname.cpp
     newgrf_townname.h
     news_cmd.h
-    news_func.h
-    news_gui.cpp
-    news_gui.h
     news_type.h
     object.h
     object_base.h
@@ -386,7 +379,6 @@ add_files(
     station_kdtree.h
     station_map.h
     station_type.h
-    statusbar_gui.h
     stdafx.h
     story.cpp
     story_base.h

@@ -362,13 +362,13 @@ fn show_reject_or_accept_news(st: *mut BaseStation, cargoes: CargoTypes, reject:
         msg,
         &[Integer(u64::from(index.base())), Integer(cargoes.base())],
     );
-    add_news_item(&AddNewsItemArgs {
-        ref1: NewsReference::Station(index).record(),
+    add_news_item(AddNewsItemArgs {
+        ref1: NewsReference::Station(index),
         ..AddNewsItemArgs::new(
-            &headline,
+            headline,
             NewsType::Acceptance,
             NewsStyle::Small,
-            NewsFlag::InColour.into(),
+            crate::news_type::NewsFlags::from_element(NewsFlag::InColour),
         )
     });
 }

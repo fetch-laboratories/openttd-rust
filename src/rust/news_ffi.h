@@ -5,12 +5,11 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-/** @file news_ffi.h The records of news items and script events, and the script event entries that Rust calls, bound once for the process. */
+/** @file news_ffi.h The records of script events, and the script event entries that Rust calls, bound once for the process. */
 #ifndef RUST_NEWS_FFI_H
 #define RUST_NEWS_FFI_H
 #include <cstddef>
 #include <cstdint>
-#include "abi-record-news.h"
 #include "abi-record-script_event.h"
 #include "byte_span_ffi.h"
 #include "encoded_ffi.h"

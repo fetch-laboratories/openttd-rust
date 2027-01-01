@@ -40,12 +40,11 @@ use crate::newgrf_badge_config::{badge_class_load_config, badge_class_save_confi
 use crate::newgrf_config::{
     self, FindGRFConfigMode, GRFConfig, GRFConfigFlag, GRFConfigList, GRFStatus, delete_config,
     fill_grf_details, find_grf_config, grf_build_param_list, insert_grf_config, list_at, list_len,
-    move_grf_config_list, new_config,
+    new_config, set_startup_grf_configs,
 };
 use crate::owned_record::Owned;
 use crate::picker_gui::{picker_load_config, picker_save_config};
 use crate::script_config::{ScriptConfig, ScriptSettingSource, with_record};
-use crate::services::ByteSpan;
 use crate::settings_table::services;
 use crate::settings_type::{RightClickClose, UseRelayService, settings_client, settings_newgame};
 use crate::strings_func::get_encoded_string;
@@ -62,7 +61,6 @@ use crate::timer_game_calendar::CalendarTime;
 use crate::window::installed::show_first_error;
 use crate::window_func::find_window_by_id;
 use crate::window_type::{WindowClass, WindowNumber};
-use std::ffi::c_void;
 
 /// `_config_file`: configuration file of `OpenTTD`. C++ reaches it in place.
 #[expect(unsafe_code, reason = "a static C++ reaches by its symbol")]
@@ -764,9 +762,8 @@ pub(crate) fn load_from_config(startup: bool) {
         convert_old_settings(&generic_ini, generic_version);
 
         let mut newgame = grf_load_config(&generic_ini, b"newgrf", false);
-        move_grf_config_list(newgrf_config::grfconfig_newgame(), &raw mut newgame);
         let mut statics = grf_load_config(&generic_ini, b"newgrf-static", true);
-        move_grf_config_list(newgrf_config::grfconfig_static(), &raw mut statics);
+        set_startup_grf_configs(&mut newgame, &mut statics);
         ai_load_config(&generic_ini, b"ai_players");
         game_load_config(&generic_ini, b"game_scripts");
         picker_load_config(&favs_ini);
@@ -896,7 +893,7 @@ pub(crate) fn save_to_config() {
 }
 
 /// `GetGRFPresetList`: the list of known `NewGRF` presets, each passed to `append`.
-fn get_grf_preset_list(mut append: impl FnMut(&[u8])) {
+pub fn get_grf_preset_list(mut append: impl FnMut(&[u8])) {
     let ini = config_ini_file(&file_name(&CONFIG_FILE));
     for group in ini.groups.iter().map(Owned::get) {
         if let Some(name) = group.name.strip_prefix(b"preset-") {
@@ -911,13 +908,14 @@ fn preset_section(config_name: &[u8]) -> Vec<u8> {
 }
 
 /// `LoadGRFPresetFromConfig`: load a `NewGRF` configuration by preset-name.
-fn load_grf_preset_from_config(config_name: &[u8]) -> GRFConfigList {
+#[must_use]
+pub fn load_grf_preset_from_config(config_name: &[u8]) -> GRFConfigList {
     let ini = config_ini_file(&file_name(&CONFIG_FILE));
     grf_load_config(&ini, &preset_section(config_name), false)
 }
 
 /// `SaveGRFPresetToConfig`: save a `NewGRF` configuration with a preset name.
-fn save_grf_preset_to_config(config_name: &[u8], config: *const GRFConfigList) {
+pub fn save_grf_preset_to_config(config_name: &[u8], config: *const GRFConfigList) {
     let config_file = file_name(&CONFIG_FILE);
     let mut ini = config_ini_file(&config_file);
     grf_save_config(&mut ini, &preset_section(config_name), config);
@@ -925,7 +923,7 @@ fn save_grf_preset_to_config(config_name: &[u8], config: *const GRFConfigList) {
 }
 
 /// `DeleteGRFPresetFromConfig`: delete a `NewGRF` configuration by preset name.
-fn delete_grf_preset_from_config(config_name: &[u8]) {
+pub fn delete_grf_preset_from_config(config_name: &[u8]) {
     let config_file = file_name(&CONFIG_FILE);
     let mut ini = config_ini_file(&config_file);
     ini.remove_group(&preset_section(config_name));
@@ -939,56 +937,6 @@ fn delete_grf_preset_from_config(config_name: &[u8]) {
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_save_to_config() {
     save_to_config();
-}
-
-/// `GetGRFPresetList`: passes `target` and each name to `append`.
-#[expect(unsafe_code, reason = "exports the function under a C name")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_get_grf_preset_list(
-    target: *mut c_void,
-    append: extern "C" fn(*mut c_void, ByteSpan),
-) {
-    get_grf_preset_list(|name| append(target, ByteSpan::of(name)));
-}
-
-/// `LoadGRFPresetFromConfig` into `list`, whose configurations are freed.
-///
-/// # Safety
-/// `config_name` denotes live bytes for this call, and `list` is a live list.
-#[expect(unsafe_code, reason = "exports the function under a C name")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_load_grf_preset_from_config(
-    config_name: ByteSpan,
-    list: *mut GRFConfigList,
-) {
-    // SAFETY: This function's contract.
-    let mut config = load_grf_preset_from_config(unsafe { config_name.bytes() });
-    move_grf_config_list(list, &raw mut config);
-}
-
-/// `SaveGRFPresetToConfig`.
-///
-/// # Safety
-/// `config_name` denotes live bytes for this call, and `config` is a live list.
-#[expect(unsafe_code, reason = "exports the function under a C name")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_save_grf_preset_to_config(
-    config_name: ByteSpan,
-    config: *const GRFConfigList,
-) {
-    // SAFETY: This function's contract.
-    save_grf_preset_to_config(unsafe { config_name.bytes() }, config);
-}
-
-/// `DeleteGRFPresetFromConfig`.
-///
-/// # Safety
-/// `config_name` denotes live bytes for this call.
-#[expect(unsafe_code, reason = "exports the function under a C name")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_delete_grf_preset_from_config(config_name: ByteSpan) {
-    // SAFETY: This function's contract.
-    delete_grf_preset_from_config(unsafe { config_name.bytes() });
 }
 
 #[cfg(test)]

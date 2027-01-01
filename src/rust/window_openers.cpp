@@ -13,13 +13,9 @@
 #include "../highscore.h"
 #include "../house.h"
 #include "../industry_type.h"
-#include "../linkgraph/linkgraph_gui.h"
 #include "../network/network_content.h"
 #include "../newgrf_config.h"
 #include "../newgrf_debug.h"
-#include "../news_func.h"
-#include "../news_gui.h"
-#include "../news_type.h"
 #include "../openttd.h"
 #include "../script/script_gui.h"
 #include "../smallmap_gui.h"
@@ -56,19 +52,16 @@ static const OpenTTDWindowOpeners _rust_window_openers{
 	.check_redraw_station_coverage = [](const OpenTTDWindow *w) noexcept { CheckRedrawStationCoverage(static_cast<const Window *>(w)); },
 	.draw_company_manager_face = [](const CompanyManagerFace *cmf, uint8_t colour, const Rect *r) noexcept { DrawCompanyManagerFace(*cmf, static_cast<Colours>(colour), *r); },
 	.draw_station_coverage_area_text = [](const Rect *r, uint8_t sct, int32_t rad, bool supplies) noexcept -> int32_t { return DrawStationCoverageAreaText(*r, static_cast<StationCoverageType>(sct), rad, supplies); },
-	.get_statusbar_news = []() noexcept { return GetStatusbarNews(); },
+	.get_small_map_station_middle = [](const OpenTTDWindow *w, int32_t x, int32_t y, int32_t *out_x, int32_t *out_y) noexcept {
+		Point pt = GetSmallMapStationMiddle(static_cast<const Window *>(w), x, y);
+		*out_x = pt.x;
+		*out_y = pt.y;
+	},
 	.get_vehicle_image_cell_size = [](uint8_t type, uint8_t image_type, VehicleCellSize *size) noexcept { *size = GetVehicleImageCellSize(static_cast<VehicleType>(type), static_cast<EngineImageType>(image_type)); },
-	.hide_active_news_message = []() noexcept -> uint8_t { return HideActiveNewsMessage() ? 1 : 0; },
 	.init_depot_window_block_sizes = []() noexcept { InitDepotWindowBlockSizes(); },
-	.init_news_item_structs = []() noexcept { InitNewsItemStructs(); },
 	.initialize_music = []() noexcept { InitializeMusic(); },
 	.initialize_script_gui = []() noexcept { InitializeScriptGui(); },
 	.is_newgrf_inspectable = [](uint8_t feature, uint32_t index) noexcept -> uint8_t { return IsNewGRFInspectable(static_cast<GrfSpecFeature>(feature), index) ? 1 : 0; },
-	.news_item_get_status_text = [](const NewsItem *ni, OpenTTDRustStringSink sink, void *target) noexcept {
-		const std::string text = ni->GetStatusText();
-		sink(target, reinterpret_cast<const uint8_t *>(text.data()), text.size());
-	},
-	.news_item_headline = [](const NewsItem *ni) noexcept { return RustByteSpan(RustEncodedBytes(ni->headline)); },
 	.query_callback = [](void *proc, OpenTTDWindow *parent, bool confirmed) noexcept { reinterpret_cast<QueryCallbackProc *>(proc)(static_cast<Window *>(parent), confirmed); },
 	.show_ai_config_window = []() noexcept { ShowAIConfigWindow(); },
 	.show_cheat_window = []() noexcept { ShowCheatWindow(); },
@@ -83,14 +76,14 @@ static const OpenTTDWindowOpeners _rust_window_openers{
 	.show_gs_config_window = []() noexcept { ShowGSConfigWindow(); },
 	.show_highscore_table = []() noexcept { ShowHighscoreTable(); },
 	.show_industry_cargoes_window = [](uint8_t id) noexcept { ShowIndustryCargoesWindow(id); },
-	.show_last_news_message = []() noexcept { ShowLastNewsMessage(); },
-	.show_link_graph_legend = []() noexcept { ShowLinkGraphLegend(); },
-	.show_message_history = []() noexcept { ShowMessageHistory(); },
-	.show_missing_content_window = [](const GRFConfigList *list) noexcept { ShowMissingContentWindow(*list); },
 	.show_music_window = []() noexcept { ShowMusicWindow(); },
-	.show_network_content_list_window = []() noexcept { ShowNetworkContentListWindow(); },
+	.show_network_content_list_window = [](ContentInfo *const *infos, size_t count, uint8_t type1, uint8_t type2) noexcept {
+		ContentVector cv;
+		cv.reserve(count);
+		for (size_t i = 0; i < count; i++) cv.emplace_back(infos[i]);
+		ShowNetworkContentListWindow(cv.empty() ? nullptr : &cv, static_cast<ContentType>(type1), static_cast<ContentType>(type2));
+	},
 	.show_newgrf_inspect_window = [](uint8_t feature, uint32_t index) noexcept { ShowNewGRFInspectWindow(static_cast<GrfSpecFeature>(feature), index); },
-	.show_newgrf_settings = [](bool editable, bool show_params, bool exec_changes, GRFConfigList *config) noexcept { ShowNewGRFSettings(editable, show_params, exec_changes, *config); },
 	.show_orders_window = [](OpenTTDVehicle *v) noexcept { ShowOrdersWindow(Vehicle::FromRecord(v)); },
 	.show_save_load_dialog = [](uint8_t abstract_filetype, uint8_t fop) noexcept { ShowSaveLoadDialog(static_cast<AbstractFileType>(abstract_filetype), static_cast<SaveLoadOperation>(fop)); },
 	.show_script_debug_window = [](uint8_t show_company, bool new_window) noexcept { ShowScriptDebugWindow(CompanyID{show_company}, new_window); },

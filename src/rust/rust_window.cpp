@@ -99,7 +99,6 @@ struct RustWindow final : Window {
 static const OpenTTDRustWindowServices _rust_window_services{
 	.delete_window = [](OpenTTDWindow *w) noexcept { delete static_cast<RustWindow *>(w); },
 	.new_rust_window = [](OpenTTDWindowDesc *desc, const OpenTTDWindowHandler *handler) noexcept -> OpenTTDWindow * { return new RustWindow(*desc, handler); },
-	.new_viewport_data = []() noexcept -> ViewportRecord * { return new ViewportData(); },
 };
 /* Bound before main, as the other tables are. */
 [[maybe_unused]] static const bool _rust_window_bound = (openttd_rust_rust_window_bind(&_rust_window_services), openttd_rust_gui_bind(), true);

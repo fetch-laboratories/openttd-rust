@@ -158,7 +158,7 @@ pub(crate) fn cmd_industry_set_production(
                 EncodedString::from_encoded(custom_news.to_vec())
             };
 
-            add_industry_news_item(&headline, nt, index);
+            add_industry_news_item(headline, nt, index);
         }
     }
     true

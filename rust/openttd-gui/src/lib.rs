@@ -32,6 +32,7 @@ mod house_picker_gui;
 mod industry_gui;
 mod intro_gui;
 mod league_gui;
+mod linkgraph_gui;
 mod main_gui;
 mod misc_gui;
 mod network_chat_gui;
@@ -39,6 +40,7 @@ mod network_content_gui;
 mod network_gui;
 mod newgrf_badge_gui;
 mod newgrf_gui;
+mod news_gui;
 mod object_gui;
 mod osk_gui;
 mod picker_gui;
@@ -144,6 +146,11 @@ static RUST_WINDOW_DESCS: &[(&str, u32, &RustWindowDesc)] = &[
     ("intro_gui.cpp", 0, &intro_gui::SELECT_GAME_DESC),
     ("league_gui.cpp", 0, &league_gui::PERFORMANCE_LEAGUE_DESC),
     ("league_gui.cpp", 1, &league_gui::SCRIPT_LEAGUE_DESC),
+    (
+        "linkgraph/linkgraph_gui.cpp",
+        0,
+        &linkgraph_gui::LINKGRAPH_LEGEND_DESC,
+    ),
     ("main_gui.cpp", 0, &main_gui::MAIN_WINDOW_DESC),
     ("misc_gui.cpp", 0, &misc_gui::LAND_INFO_DESC),
     ("misc_gui.cpp", 1, &misc_gui::ABOUT_DESC),
@@ -180,6 +187,20 @@ static RUST_WINDOW_DESCS: &[(&str, u32, &RustWindowDesc)] = &[
         4,
         &network_gui::NETWORK_ASK_RELAY_DESC,
     ),
+    (
+        "newgrf_gui.cpp",
+        0,
+        &newgrf_gui::parameters::NEWGRF_PARAMETERS_DESC,
+    ),
+    ("newgrf_gui.cpp", 1, &newgrf_gui::settings::NEWGRF_DESC),
+    ("newgrf_gui.cpp", 2, &newgrf_gui::preset::SAVE_PRESET_DESC),
+    ("newgrf_gui.cpp", 3, &newgrf_gui::scan::SCAN_PROGRESS_DESC),
+    ("news_gui.cpp", 0, &news_gui::NORMAL_NEWS_DESC),
+    ("news_gui.cpp", 1, &news_gui::VEHICLE_NEWS_DESC),
+    ("news_gui.cpp", 2, &news_gui::COMPANY_NEWS_DESC),
+    ("news_gui.cpp", 3, &news_gui::THIN_NEWS_DESC),
+    ("news_gui.cpp", 4, &news_gui::SMALL_NEWS_DESC),
+    ("news_gui.cpp", 5, &news_gui::MESSAGE_HISTORY_DESC),
     ("object_gui.cpp", 0, &object_gui::BUILD_OBJECT_DESC),
     ("osk_gui.cpp", 0, &osk_gui::OSK_DESC),
     ("rail_gui.cpp", 0, &rail_gui::BUILD_RAIL_DESC),
@@ -253,6 +274,7 @@ static RUST_WINDOW_DESCS: &[(&str, u32, &RustWindowDesc)] = &[
 static WINDOWS: RustWindows = RustWindows {
     descs: RUST_WINDOW_DESCS,
     ask_exit_game: intro_gui::ask_exit_game,
+    before_newgrf_scan: newgrf_gui::settings::before_newgrf_scan,
     cc_create_group: group_gui::cc_create_group,
     clear_error_messages: error_gui::clear_error_messages,
     delete_group_highlight_of_vehicle: group_gui::delete_group_highlight_of_vehicle,
@@ -271,9 +293,11 @@ static WINDOWS: RustWindows = RustWindows {
     initialize_graph_gui: graph_gui::initialize_graph_gui,
     initialize_gui: vehicle_gui_base::initialize_gui,
     initialize_object_gui: object_gui::initialize_object_gui,
+    is_news_ticker_shown: statusbar_gui::is_news_ticker_shown,
     is_osk_opened_for: osk_gui::is_osk_opened_for,
     initialize_rail_gui: rail_gui::initialize_rail_gui,
     initialize_road_gui: road_gui::initialize_road_gui,
+    open_news_window: news_gui::open_news_window,
     reinit_gui_after_toggle_elrail: rail_gui::reinit_gui_after_toggle_elrail,
     reset_rail_gui: rail_gui::reset_rail_gui,
     reset_road_toolbar: road_gui::reset_road_toolbar,
@@ -290,6 +314,7 @@ static WINDOWS: RustWindows = RustWindows {
     show_join_status_window: network_gui::show_join_status_window,
     show_network_ask_relay: network_gui::show_network_ask_relay,
     show_network_need_password: network_gui::show_network_need_password,
+    show_newgrf_error: newgrf_gui::show_newgrf_error,
     show_on_screen_keyboard: osk_gui::show_on_screen_keyboard,
     show_query: misc_gui::show_query,
     show_story_book: story_gui::show_story_book,
@@ -298,6 +323,7 @@ static WINDOWS: RustWindows = RustWindows {
     show_vital_windows: main_gui::show_vital_windows,
     show_waypoint_window: waypoint_gui::show_waypoint_window,
     unshow_critical_error: error_gui::unshow_critical_error,
+    update_newgrf_scan_status: newgrf_gui::scan::update_newgrf_scan_status,
 };
 
 /// Give the core the windows. `src/rust/rust_window.cpp` calls it before `main`.

@@ -203,7 +203,8 @@ pub(crate) fn add_grf_text_to_wrapper(
 
 /// `GetGRFStringFromGRFText(const GRFTextList &)`: the text of the current language or the
 /// default, borrowed from the list.
-pub(crate) fn get_grf_string_from_grf_text_list(list: &GRFTextList) -> Option<&[u8]> {
+#[must_use]
+pub fn get_grf_string_from_grf_text_list(list: &GRFTextList) -> Option<&[u8]> {
     get_grf_string_from_grf_text(list.iter().map(|text| text.langid))
         .map(|index| list[index].text.as_slice())
 }

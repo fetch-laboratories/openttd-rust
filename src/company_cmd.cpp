@@ -14,7 +14,6 @@
 #include "object.h"
 #include "core/backup_type.hpp"
 #include "town.h"
-#include "news_func.h"
 #include "command_func.h"
 #include "network/network.h"
 #include "network/network_func.h"
@@ -189,28 +188,6 @@ Company *DoStartupNewCompany(bool is_ai, CompanyID company = CompanyID::Invalid(
 
 /** Called every tick for updating some company info. */
 
-
-/**
- * Fill the CompanyNewsInformation struct with the required data.
- * @param c the current company.
- * @param other the other company (use \c nullptr if not relevant).
- */
-CompanyNewsInformation::CompanyNewsInformation(StringID title, const Company *c, const Company *other)
-{
-	this->company_name = GetString(STR_COMPANY_NAME, c->index);
-
-	if (other != nullptr) {
-		this->other_company_name = GetString(STR_COMPANY_NAME, other->index);
-		c = other;
-	}
-
-	this->president_name = GetString(STR_PRESIDENT_NAME_MANAGER, c->index);
-
-	this->title = title;
-	this->colour = c->Record().colour;
-	this->face = c->Record().face;
-
-}
 
 /**
  * Get total sum of all owned road bits.

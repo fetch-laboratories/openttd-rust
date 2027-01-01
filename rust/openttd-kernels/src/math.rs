@@ -70,12 +70,14 @@ pub const fn ceil_div(a: u32, b: u32) -> u32 {
 
 /// `Ceil`: computes ceil(a / b) * b for non-negative a and b, wrapping as the original's `uint`
 /// arithmetic does.
-pub(crate) const fn ceil(a: u32, b: u32) -> u32 {
+#[must_use]
+pub const fn ceil(a: u32, b: u32) -> u32 {
     ceil_div(a, b).wrapping_mul(b)
 }
 
 /// `std::lcm` of two `uint`s: their least common multiple, which is 0 if one of them is 0.
-pub(crate) const fn lcm(m: u32, n: u32) -> u32 {
+#[must_use]
+pub const fn lcm(m: u32, n: u32) -> u32 {
     if m == 0 || n == 0 {
         return 0;
     }

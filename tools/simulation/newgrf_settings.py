@@ -206,6 +206,15 @@ PARAM_ROWS = (
     savegame.NewGRFRow("params-plain.grf", b"NP00", md5sum(PARAMS_PLAIN)),
 )
 
+# Action 0, feature 0x03 (aircraft), 1 prop, 1 engine, local ID 0x18 (24 -> AirTaxi A34-1000,
+# engine 239), prop 0x06 (climates available) = 0x00 (disabled).
+DISABLE_AIRTAXI_GRF = make_grf(
+    b"NENG",
+    b"Disable AirTaxi",
+    b"Disables AirTaxi A34-1000",
+    after=(b"\x00\x03\x01\x01\x18\x06\x00",),
+)
+
 
 # --- gui-newgrf-apply ---
 

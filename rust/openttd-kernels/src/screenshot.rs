@@ -310,7 +310,7 @@ fn large_world_callback(vp: &Viewport, buf: *mut c_void, y: u32, pitch: u32, n: 
                 right: across(left),
                 bottom: down(y + n),
             },
-            false,
+            None,
         );
     }
 }

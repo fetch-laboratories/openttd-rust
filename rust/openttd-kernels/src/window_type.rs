@@ -47,12 +47,20 @@ impl WindowNumberEnum {
 /// `NewGRF` windows.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct GameOptionsInvalidationData(u8);
-crate::enum_type::impl_underlying!(GameOptionsInvalidationData, u8; to_underlying);
+pub struct GameOptionsInvalidationData(u8);
+crate::enum_type::impl_underlying!(GameOptionsInvalidationData, u8; to_underlying, from_underlying);
 
 impl GameOptionsInvalidationData {
+    /// Default invalidation data.
+    pub const GOID_DEFAULT: Self = Self(0);
     /// `NewGRFs` were just rescanned.
-    pub(crate) const GOID_NEWGRF_RESCANNED: Self = Self(1);
+    pub const GOID_NEWGRF_RESCANNED: Self = Self(1);
+    /// The current list of active `NewGRF` has been loaded.
+    pub const GOID_NEWGRF_CURRENT_LOADED: Self = Self(2);
+    /// List of active `NewGRFs` is being edited.
+    pub const GOID_NEWGRF_LIST_EDITED: Self = Self(3);
+    /// Changes have been made to a given `NewGRF` either through the palette or its parameters.
+    pub const GOID_NEWGRF_CHANGES_MADE: Self = Self(4);
 }
 
 /// Native `WindowClass`, retaining every underlying `u16` value.

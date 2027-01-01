@@ -1947,7 +1947,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
             newstype = NewsType::AccidentOther;
         }
 
-        Self::call(|| add_tile_news_item(&headline, newstype, vt, station));
+        Self::call(|| add_tile_news_item(headline, newstype, vt, station));
 
         crate::station::spatial::modify_station_rating_around(self.ss, vt, b.owner(), -160, 30);
         if settings_client().sound.disaster.get() {
@@ -2021,7 +2021,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
             let local = owner == Self::call(|| (self.ss.local_company)());
             Self::call(|| {
                 add_vehicle_news_item(
-                    &get_encoded_string(
+                    get_encoded_string(
                         STR_NEWS_FIRST_AIRCRAFT_ARRIVAL,
                         &[Integer(u64::from(st.base()))],
                     ),
@@ -2792,7 +2792,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
                     Self::call(|| {
                         add_vehicle_advice_news_item(
                             AdviceType::AircraftDestinationTooFar,
-                            &get_encoded_string(
+                            get_encoded_string(
                                 STR_NEWS_AIRCRAFT_DEST_TOO_FAR,
                                 &[Integer(u64::from(v.index().base()))],
                             ),

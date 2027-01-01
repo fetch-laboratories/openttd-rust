@@ -9,12 +9,10 @@
 #ifndef RUST_VIEWPORT_FFI_H
 #define RUST_VIEWPORT_FFI_H
 #include <cstdint>
-#include "../core/geometry_type.hpp"
 #include "call_ffi.h"
 struct OpenTTDBaseStation;
 struct OpenTTDWindow;
 struct Town;
-struct ViewportRecord;
 
 extern "C" {
 extern bool _draw_bounding_boxes;
@@ -25,14 +23,12 @@ void OPENTTD_RUST_CALL openttd_rust_rebuild_viewport_kdtree();
 /** Update the position of the signs of all stations, waypoints, signs and towns, and that of the text effects. */
 void OPENTTD_RUST_CALL openttd_rust_update_all_virt_coords();
 
-void OPENTTD_RUST_CALL openttd_rust_get_viewport_station_middle(const ViewportRecord *vp, const OpenTTDBaseStation *st, Point *pt);
 /** Press or release the button of a window that places something: whether it is pressed now. */
 uint8_t OPENTTD_RUST_CALL openttd_rust_handle_place_push_button(OpenTTDWindow *w, int32_t widget, uint32_t cursor, uint16_t mode);
 /** Update the status of the zoom-buttons according to the zoom-level of the viewport. */
 /** Reset the cursor and mouse mode handling back to default (normal cursor, only clicking in windows). */
 void OPENTTD_RUST_CALL openttd_rust_reset_object_to_place();
 /** The scrolls return whether the destination of the viewport was changed. A Z of -1 is the height of the map there. */
-uint8_t OPENTTD_RUST_CALL openttd_rust_scroll_main_window_to(int32_t x, int32_t y, int32_t z, bool instant);
 uint8_t OPENTTD_RUST_CALL openttd_rust_scroll_main_window_to_tile(uint32_t tile, bool instant);
 uint8_t OPENTTD_RUST_CALL openttd_rust_scroll_window_to(int32_t x, int32_t y, int32_t z, OpenTTDWindow *w, bool instant);
 uint8_t OPENTTD_RUST_CALL openttd_rust_scroll_window_to_tile(uint32_t tile, OpenTTDWindow *w, bool instant);

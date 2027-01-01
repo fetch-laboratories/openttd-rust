@@ -20,7 +20,6 @@
 #include "waypoint_base.h"
 #include "station_kdtree.h"
 #include "company_base.h"
-#include "news_func.h"
 #include "error.h"
 #include "object.h"
 #include "genworld.h"
