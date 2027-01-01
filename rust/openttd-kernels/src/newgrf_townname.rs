@@ -215,15 +215,29 @@ pub(crate) unsafe fn get_grf_town_name_list() -> &'static [StringID] {
     unsafe { &*GRF_TOWNNAME_NAMES.get() }
 }
 
-/// Copy of `GetGRFTownNameList()` for GUI dropdown builders; ends the global borrow immediately.
+/// Build the sorted `NewGRF` prefix of `BuildTownNameDropDown` directly from
+/// [`get_grf_town_name_list`] without an intermediate copy.
 #[expect(
     unsafe_code,
-    reason = "copies the process-wide list via get_grf_town_name_list"
+    reason = "enumerates the process-wide list via get_grf_town_name_list without copying"
 )]
 #[must_use]
-pub fn grf_town_name_list() -> Vec<StringID> {
-    // SAFETY: The module's contract; the borrow ends before returning.
-    unsafe { get_grf_town_name_list() }.to_vec()
+pub fn build_grf_town_name_drop_down() -> crate::dropdown_type::DropDownList {
+    let mut list = crate::dropdown_type::DropDownList::new();
+    // SAFETY: The module's contract; `get_string` and `make_drop_down_list_string_item`
+    // do not load NewGRFs or mutate `GRF_TOWNNAME_NAMES`, and the borrow ends before sorting.
+    for (i, &name) in (0_u32..).zip(unsafe { get_grf_town_name_list() }) {
+        list.push(crate::dropdown_func::make_drop_down_list_string_item(
+            crate::strings_func::get_string(name, []),
+            crate::strings_type::BUILTIN_TOWNNAME_GENERATOR_COUNT
+                .wrapping_add(i)
+                .cast_signed(),
+            false,
+            false,
+        ));
+    }
+    list.sort_naturally(0);
+    list
 }
 
 /// `GetGRFTownNameName`: return the `StringID` for `NewGRF` town-name generator `gen`, or

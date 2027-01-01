@@ -27,17 +27,17 @@ use openttd_kernels::gui_api::{
     SPR_SELECT_TEMPERATE, SPR_SELECT_TOYLAND, TextStyle, WidgetDimensions, WidgetID, WidgetSize,
     WidgetType, WindowCell, WindowClass, WindowDefaultFlag, WindowDefaultFlags, WindowFlag,
     WindowHandler, WindowNumber, WindowNumberEnum, WindowPosition, WindowRef,
-    abort_generating_world, allocate_window_desc_front, bring_window_to_front_by_id, clamp,
-    close_window_by_class, convert_ymd_to_date, current_text_dir, draw_frame_rect, draw_string,
-    draw_string_in, file_to_saveload_heightmap_dimensions, file_to_saveload_title, game_mode,
-    gen_world_status, get_encoded_string, get_grf_town_name_name, get_height, get_param_max_value,
-    get_string, get_string_bounding_box, get_string_list_bounding_box, grf_town_name_list,
-    grfconfig_newgame, has_modal_progress, interactive_random, invalidate_window_classes_data,
-    is_generating_world_aborted, make_drop_down_list_divider_item, make_drop_down_list_string_item,
-    maxdim, new_window, parse_signed_integer_clamped, set_left_button_clicked, set_mouse_cursor,
-    set_mouse_cursor_busy, set_window_dirty, settings_newgame, show_ai_config_window,
-    show_gs_config_window, snd_click_beep, start_generating_landscape, town_pool_num_items,
-    widget_dimensions,
+    abort_generating_world, allocate_window_desc_front, bring_window_to_front_by_id,
+    build_grf_town_name_drop_down, clamp, close_window_by_class, convert_ymd_to_date,
+    current_text_dir, draw_frame_rect, draw_string, draw_string_in,
+    file_to_saveload_heightmap_dimensions, file_to_saveload_title, game_mode, gen_world_status,
+    get_encoded_string, get_grf_town_name_name, get_height, get_param_max_value, get_string,
+    get_string_bounding_box, get_string_list_bounding_box, grfconfig_newgame, has_modal_progress,
+    interactive_random, invalidate_window_classes_data, is_generating_world_aborted,
+    make_drop_down_list_divider_item, make_drop_down_list_string_item, maxdim, new_window,
+    parse_signed_integer_clamped, set_left_button_clicked, set_mouse_cursor, set_mouse_cursor_busy,
+    set_window_dirty, settings_newgame, show_ai_config_window, show_gs_config_window,
+    snd_click_beep, start_generating_landscape, town_pool_num_items, widget_dimensions,
 };
 use openttd_kernels::industry_type::IndustryID;
 use openttd_kernels::landscape_type::{BORDERFLAGS_ALL, BorderFlag, BorderFlags, LandscapeType};
@@ -425,25 +425,9 @@ fn build_mapsize_drop_down() -> DropDownList {
     list
 }
 
-#[expect(
-    clippy::cast_possible_truncation,
-    reason = "NewGRF townname indices fit in u16/u32 as in BuildTownNameDropDown"
-)]
 fn build_town_name_drop_down() -> DropDownList {
-    let mut list = DropDownList::new();
-
     /* Add and sort newgrf townnames generators */
-    for (i, name) in grf_town_name_list().into_iter().enumerate() {
-        list.push(make_drop_down_list_string_item(
-            get_string(name, []),
-            BUILTIN_TOWNNAME_GENERATOR_COUNT
-                .wrapping_add(i as u32)
-                .cast_signed(),
-            false,
-            false,
-        ));
-    }
-    list.sort_naturally(0);
+    let mut list = build_grf_town_name_drop_down();
 
     let mut newgrf_size = list.len();
     /* Insert newgrf_names at the top of the list */
