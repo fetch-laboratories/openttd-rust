@@ -240,25 +240,21 @@ impl GroupRef {
         @public both parent, set_parent: GroupID;
         /// Per-company group number.
         @public both number, set_number: u16;
+        /// Group livery.
+        @public get livery: Livery;
     }
 }
 
 #[expect(unsafe_code, reason = "field-sized access to a live group")]
 impl GroupRef {
     /// `&livery`.
-    pub(crate) fn livery(self) -> *mut Livery {
+    pub(crate) fn livery_ptr(self) -> *mut Livery {
         // SAFETY: A place of the live record; no reference is made.
         unsafe { &raw mut (*self.0).livery }
     }
-    /// `g->livery`: a copy of the group's livery.
-    #[must_use]
-    pub fn read_livery(self) -> Livery {
-        // SAFETY: `self.livery()` points to the live record's livery field.
-        unsafe { self.livery().read() }
-    }
     /// `statistics`.
     pub(crate) fn statistics(self) -> GroupStatisticsRef {
-        // SAFETY: As `livery`.
+        // SAFETY: As `livery_ptr`.
         GroupStatisticsRef(unsafe { &raw mut (*self.0).statistics })
     }
     /// `FlatSet<GroupID> children = g->children`.

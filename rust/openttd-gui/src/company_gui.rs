@@ -33,16 +33,17 @@ use openttd_kernels::gui_api::{
     SPR_LARGE_SMALL_WINDOW, SPR_SQUARE, SZSP_HORIZONTAL, SZSP_NONE, TextStyle, VehicleType,
     WarningLevel, WidgetDimensions, WidgetID, WidgetSize, WidgetType, WindowCell, WindowClass,
     WindowDefaultFlag, WindowDefaultFlags, WindowHandler, WindowPosition, WindowRecord, WindowRef,
-    bring_window_to_front_by_id, company_manager_face, ctrl_pressed, draw_arrow_buttons,
-    draw_bool_button, draw_company_manager_face, draw_sprite, draw_string, draw_string_in,
+    bring_window_to_front_by_id, ctrl_pressed, draw_arrow_buttons, draw_bool_button,
+    draw_company_manager_face, draw_sprite, draw_string, draw_string_in,
     format_company_manager_face_code, get_active_face_vars, get_colour_palette,
     get_company_manager_face_vars, get_encoded_string, get_height,
     get_num_company_manager_face_styles, get_param_max_value, get_scaled_sprite_size,
     get_sprite_size, get_string, get_string_bounding_box, get_string_id_bounding_box, gui_zoom,
     has_2cc, is_inside_bs, local_company, make_drop_down_list_icon_item, maxdim, new_window,
-    parse_company_manager_face_code, randomise_company_manager_face_interactive,
-    scale_all_company_manager_face_bits, set_company_manager_face, set_company_manager_face_style,
-    setting_button_size, settings_client, std_sort, used_liveries, widget_dimensions,
+    parse_company_manager_face_code, parse_saved_company_manager_face,
+    randomise_company_manager_face_interactive, scale_all_company_manager_face_bits,
+    set_company_manager_face, set_company_manager_face_style, setting_button_size, settings_client,
+    std_sort, used_liveries, widget_dimensions,
 };
 use openttd_kernels::language::current_text_dir;
 use openttd_kernels::services_assert::{native_assert, not_reached, shared};
@@ -115,16 +116,6 @@ const LIVERY_CLASS: [LiveryClass; LiveryScheme::LS_END.to_underlying() as usize]
 fn livery_schemes() -> impl Iterator<Item = LiveryScheme> {
     (LiveryScheme::LS_BEGIN.to_underlying()..LiveryScheme::LS_END.to_underlying())
         .map(LiveryScheme::from_underlying)
-}
-
-/// The company a window of this file displays: its `window_number` is a `CompanyID`.
-#[expect(
-    clippy::cast_possible_truncation,
-    clippy::cast_sign_loss,
-    reason = "window_number holds a CompanyID (0..MAX_COMPANIES)"
-)]
-fn window_company(w: WindowRef) -> CompanyID {
-    CompanyID::from_base(w.window_number().base() as u8)
 }
 
 /// The `LiveryClass` of a scheme.
@@ -264,7 +255,7 @@ impl SelectCompanyLiveryWindow {
             }
         }
 
-        let c = CompanyRef::from_id(window_company(w));
+        let c = CompanyRef::from_id(w.company_number());
 
         let (livery, default_livery): (Livery, Option<Livery>) =
             if livery_class < LiveryClass::LC_GROUP_RAIL {
@@ -280,9 +271,9 @@ impl SelectCompanyLiveryWindow {
                 let default_livery = if g.parent() == GroupID::Invalid {
                     c.read_livery(LiveryScheme::LS_DEFAULT)
                 } else {
-                    GroupRef::get(g.parent()).read_livery()
+                    GroupRef::get(g.parent()).livery()
                 };
-                (g.read_livery(), Some(default_livery))
+                (g.livery(), Some(default_livery))
             };
 
         let mut list = DropDownList::new();
@@ -600,7 +591,7 @@ impl WindowHandler for SelectCompanyLiveryWindow {
     }
 
     fn on_paint(&self, w: WindowRef) {
-        let company = window_company(w);
+        let company = w.company_number();
         let local = company == local_company(shared());
 
         // Disable dropdown controls if no scheme is selected
@@ -629,7 +620,7 @@ impl WindowHandler for SelectCompanyLiveryWindow {
             ),
 
             WID_SCL_PRI_COL_DROPDOWN | WID_SCL_SEC_COL_DROPDOWN => {
-                let c = CompanyRef::from_id(window_company(w));
+                let c = CompanyRef::from_id(w.company_number());
                 let primary = widget == WID_SCL_PRI_COL_DROPDOWN;
                 let flag = if primary {
                     LiveryFlag::Primary
@@ -656,7 +647,7 @@ impl WindowHandler for SelectCompanyLiveryWindow {
                     }
                 } else if sel != u32::from(GroupID::Invalid.base()) {
                     let g = GroupRef::get(GroupID::from_base(sel as u16));
-                    let livery = g.read_livery();
+                    let livery = g.livery();
                     if livery.in_use.test(flag) {
                         let col = if primary {
                             livery.colour1
@@ -686,7 +677,7 @@ impl WindowHandler for SelectCompanyLiveryWindow {
 
         let mut y = ir.top;
         let line_height = self.line_height.get().cast_signed();
-        let company = CompanyRef::from_id(window_company(w));
+        let company = CompanyRef::from_id(w.company_number());
         let livery_class = self.livery_class.get();
         let vscroll = w.scrollbar(WID_SCL_MATRIX_SCROLLBAR);
         let sel = self.sel.get();
@@ -725,7 +716,7 @@ impl WindowHandler for SelectCompanyLiveryWindow {
                     cols.draw_row(
                         y,
                         &label,
-                        group.read_livery(),
+                        group.livery(),
                         sel == u32::from(group.index().base()),
                         false,
                         i32::from(item.indent) * dims.hsep_indent,
@@ -799,7 +790,7 @@ impl WindowHandler for SelectCompanyLiveryWindow {
                 } else {
                     self.sel.set(u32::from(GroupID::Invalid.base()));
                     self.groups.with_mut(GUIList::force_rebuild);
-                    self.build_group_list(window_company(w));
+                    self.build_group_list(w.company_number());
 
                     let first = self
                         .groups
@@ -878,7 +869,7 @@ impl WindowHandler for SelectCompanyLiveryWindow {
         reason = "dropdown index narrows to `Colours` (`uint8_t`) and `sel` holds a `GroupID`"
     )]
     fn on_dropdown_select(&self, w: WindowRef, widget: WidgetID, index: i32, _click_result: i32) {
-        if window_company(w) != local_company(shared()) {
+        if w.company_number() != local_company(shared()) {
             return;
         }
 
@@ -921,7 +912,7 @@ impl WindowHandler for SelectCompanyLiveryWindow {
             return;
         }
 
-        let company = window_company(w);
+        let company = w.company_number();
         if data != -1 {
             // data contains a VehicleType, rebuild list if it displayed
             if i32::from(self.livery_class.get().to_underlying())
@@ -1134,7 +1125,7 @@ impl SelectCompanyManagerFaceWindow {
                 Self::select_display_planes(w, this.advanced.get());
                 w.finish_init_nested(parent.window_number());
                 w.set_parent(Some(parent));
-                let company = window_company(w);
+                let company = w.company_number();
                 w.set_owner(company);
                 this.face.set(CompanyRef::from_id(company).face());
 
@@ -1489,7 +1480,7 @@ impl WindowHandler for SelectCompanyManagerFaceWindow {
             WID_SCMF_FACE => {
                 draw_company_manager_face(
                     &self.face.get(),
-                    CompanyRef::from_id(window_company(w)).colour(),
+                    CompanyRef::from_id(w.company_number()).colour(),
                     r,
                 );
             }
@@ -1530,7 +1521,7 @@ impl WindowHandler for SelectCompanyManagerFaceWindow {
 
             // Load button
             WID_SCMF_LOAD => {
-                if let Some(cmf) = parse_company_manager_face_code(&company_manager_face()) {
+                if let Some(cmf) = parse_saved_company_manager_face() {
                     self.face.set(cmf);
                 }
                 show_info_message(STR_FACE_LOAD_DONE);

@@ -1004,6 +1004,17 @@ impl WindowRef {
         self.0.as_ptr()
     }
 
+    /// `static_cast<CompanyID>(this->window_number)`: the company this window displays.
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "static_cast<CompanyID>(this->window_number)"
+    )]
+    #[must_use]
+    pub fn company_number(self) -> CompanyID {
+        CompanyID::from_base(self.window_number().base() as u8)
+    }
+
     record_accessors! {
         self => self.0.as_ptr();
         /// x position of left edge of the window

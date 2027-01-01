@@ -27,11 +27,9 @@ use crate::company_base::COMPANY_MAX_LOAN_DEFAULT;
 use crate::company_base::CompanyPoolSource;
 use crate::company_func::{
     current_company, get_draw_string_company_colour, invalidate_company_windows, local_company,
-    set_current_company,
+    parse_saved_company_manager_face, set_current_company,
 };
-use crate::company_manager_face::{
-    parse_company_manager_face_code, randomise_company_manager_face,
-};
+use crate::company_manager_face::randomise_company_manager_face;
 /// Opaque native `Company`, valid while its pool shell lives.
 pub use crate::company_type::OpenTTDCompany;
 use crate::company_type::{
@@ -364,6 +362,17 @@ impl CompanyRef {
         /// is longer than before.
         @public get renew_keep_length: bool;
     }
+
+    /// `c->livery[scheme]`: a copy of the company's livery for `scheme`.
+    #[must_use]
+    #[expect(
+        unsafe_code,
+        reason = "field-sized load of a live company's livery slot"
+    )]
+    pub fn read_livery(self, scheme: crate::livery::LiveryScheme) -> crate::livery::Livery {
+        // SAFETY: `self.livery(scheme)` points to the live record's livery slot for `scheme`.
+        unsafe { self.livery(scheme).read() }
+    }
 }
 
 /// The finances' counts of the company cleaning.
@@ -458,12 +467,6 @@ impl CompanyRef {
                 .cast::<crate::livery::Livery>()
                 .add(usize::from(scheme.to_underlying()))
         }
-    }
-    /// `c->livery[scheme]`: a copy of the company's livery for `scheme`.
-    #[must_use]
-    pub fn read_livery(self, scheme: crate::livery::LiveryScheme) -> crate::livery::Livery {
-        // SAFETY: `self.livery(scheme)` points to the live record's livery slot for `scheme`.
-        unsafe { self.livery(scheme).read() }
     }
     /// `&c->RenewalList()`: the head of the company's engine renewal list.
     pub(crate) fn renewal_head(self) -> *mut crate::fleet::EngineRenewList {
@@ -1255,12 +1258,6 @@ pub extern "C" fn openttd_rust_company_check_ownership(
     check_ownership(s, Cost(out, s.cost), owner, tile);
 }
 
-/// `ParseCompanyManagerFaceCode(_company_manager_face)`: the favourite company manager face,
-/// when one is set and its code is valid.
-fn favourite_face() -> Option<CompanyManagerFace> {
-    parse_company_manager_face_code(&crate::company_func::company_manager_face())
-}
-
 /// `DoStartupNewCompany`: create a new company and sets all company variables default values.
 /// `is_ai` is an AI company?, `company` the `CompanyID` to use for the new company. Returns the
 /// record of the company created, or null; `Err` when `AI::StartNew` raised into `unwind`,
@@ -1326,7 +1323,7 @@ pub(crate) fn do_startup_new_company(
     let mut randomise_face = true;
     if !is_ai
         && !networking()
-        && let Some(cmf) = favourite_face()
+        && let Some(cmf) = parse_saved_company_manager_face()
     {
         randomise_face = false;
         c.edit_face(|face| *face = cmf);
@@ -1871,7 +1868,7 @@ pub(crate) fn cmd_company_ctrl(
                         // over the network, only the client knows its configuration and we are
                         // currently in the execution of a command, we have to circumvent the
                         // normal ::Post logic for commands and just send the command.
-                        if let Some(cmf) = favourite_face() {
+                        if let Some(cmf) = parse_saved_company_manager_face() {
                             crate::company_identity::CmdSetCompanyManagerFace {
                                 style: cmf.style,
                                 bits: cmf.bits,

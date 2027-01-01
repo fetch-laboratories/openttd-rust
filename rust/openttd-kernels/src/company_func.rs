@@ -192,12 +192,15 @@ pub fn set_company_manager_face(value: &[u8]) {
     unsafe { NativeVec::assign(COMPANY_MANAGER_FACE.get(), value.as_ptr(), value.len()) };
 }
 
-/// `_company_manager_face`: a copy of the setting's bytes.
+/// `ParseCompanyManagerFaceCode(_company_manager_face)`: the saved company manager face, when one
+/// is set and its code is valid.
 #[expect(unsafe_code, reason = "reads a string that the settings table shares")]
 #[must_use]
-pub fn company_manager_face() -> Vec<u8> {
-    // SAFETY: The module's contract; the borrow ends with the copy.
-    unsafe { &*COMPANY_MANAGER_FACE.get() }.to_vec()
+pub fn parse_saved_company_manager_face() -> Option<crate::company_type::CompanyManagerFace> {
+    // SAFETY: The module's contract; `parse_company_manager_face_code` makes no calls out, so the
+    // borrow of `COMPANY_MANAGER_FACE` ends before this function returns.
+    let bytes = unsafe { (*COMPANY_MANAGER_FACE.get()).as_slice() };
+    crate::company_manager_face::parse_company_manager_face_code(bytes)
 }
 
 /// What tests see of the companies whose windows wait for a refresh.
