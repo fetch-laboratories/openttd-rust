@@ -12,7 +12,6 @@
 #include "command_func.h"
 #include "company_func.h"
 #include "strings_func.h"
-#include "timetable.h"
 #include "vehicle_func.h"
 #include "aircraft.h"
 #include "roadveh.h"
@@ -164,18 +163,6 @@ void OrderList::InsertOrderAt(Order &&order, VehicleOrderID index)
 {
 	openttd_rust_list_insert(this->record.get(), &order, index, &_rust_orders_leaves);
 }
-
-
-/**
- * Checks whether all orders of the list have a filled timetable.
- * @return whether all orders have a filled timetable.
- */
-bool OrderList::IsCompleteTimetable() const
-{
-	return openttd_rust_list_complete(this->record.get()) != 0;
-}
-
-
 
 /**
  * Returns a tile somewhat representing the order destination (not suitable for pathfinding).

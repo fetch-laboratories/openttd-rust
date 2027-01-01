@@ -28,6 +28,8 @@
 #include "rust/vehicle_services.h"
 
 inline void ShowVehicleRefitWindow(const Vehicle *v, VehicleOrderID order, Window *parent, bool auto_refit = false) { openttd_rust_show_vehicle_refit_window(RustVehicle(v), order, parent, auto_refit); }
+inline void ShowTimetableWindow(const Vehicle *v) { openttd_rust_show_timetable_window(RustVehicle(v)); }
+inline void DrawOrderString(const Vehicle *v, VehicleOrderID order_index, int y, bool selected, int left, int middle, int right) { openttd_rust_draw_order_string(RustVehicle(v), order_index, y, selected, left, middle, right); }
 
 /** Special values for vehicle-related windows for the data parameter of #InvalidateWindowData. */
 enum VehicleInvalidateWindowData : int {

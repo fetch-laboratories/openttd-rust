@@ -256,6 +256,13 @@ pub(crate) fn can_vehicle_use_station(
     can_engine_use_station(v.engine_type(), st, s)
 }
 
+/// `CanVehicleUseStation(const Vehicle *, const Station *)` for GUI callers taking a live
+/// [`crate::station_ref::StationRef`].
+#[must_use]
+pub fn vehicle_can_use_station(v: VehicleRef, st: crate::station_ref::StationRef) -> bool {
+    can_vehicle_use_station(v, st.0, crate::newgrf_airport::runtime())
+}
+
 /// `GetVehicleCannotUseStationReason`: get reason string why this station can't be used by the
 /// given vehicle. Returns the string explaining why the vehicle cannot use the station.
 pub(crate) fn get_vehicle_cannot_use_station_reason(

@@ -278,7 +278,8 @@ fn get_velocity_units(r#type: VehicleType) -> Units {
     clippy::cast_sign_loss,
     reason = "the original's conversion of the int64_t result to uint"
 )]
-fn convert_speed_to_display_speed(speed: u32, r#type: VehicleType) -> u32 {
+#[must_use]
+pub fn convert_speed_to_display_speed(speed: u32, r#type: VehicleType) -> u32 {
     /* For historical reasons we don't want to mess with the
      * conversion for speed. So, don't round it and keep the
      * original conversion factors instead of the real ones. */
@@ -305,7 +306,8 @@ fn convert_display_speed_to_speed(speed: u32, r#type: VehicleType) -> u32 {
     clippy::cast_sign_loss,
     reason = "the original's conversion of the int64_t result to uint"
 )]
-fn convert_kmhish_speed_to_display_speed(speed: u32, r#type: VehicleType) -> u32 {
+#[must_use]
+pub fn convert_kmhish_speed_to_display_speed(speed: u32, r#type: VehicleType) -> u32 {
     (get_velocity_units(r#type)
         .c
         .to_display(i64::from(speed.wrapping_mul(10)), false)
@@ -318,7 +320,8 @@ fn convert_kmhish_speed_to_display_speed(speed: u32, r#type: VehicleType) -> u32
     clippy::cast_sign_loss,
     reason = "the original's conversion of the int64_t result to uint"
 )]
-fn convert_display_speed_to_kmhish_speed(speed: u32, r#type: VehicleType) -> u32 {
+#[must_use]
+pub fn convert_display_speed_to_kmhish_speed(speed: u32, r#type: VehicleType) -> u32 {
     get_velocity_units(r#type)
         .c
         .internal_from_display(i64::from(speed.wrapping_mul(16)), 10) as u32

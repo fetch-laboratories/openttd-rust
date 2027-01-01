@@ -10837,6 +10837,554 @@ industry_list = CTRL+SHIFT+J
         changes={"ORDL": {0: {"orders[0]/flags": 0x88, "orders[1]/flags": 0x88}}},
         changed_by=played_by(0),
     ),
+    # The timetable window in Days mode: late and early arrivals, expected vs scheduled toggle,
+    # wait/travel time and speed edits (single and Ctrl-bulk), autofill, reset lateness, shared
+    # order list, child query closing, shared-order invalidations, and pinned remove-all.
+    "gui-timetable": Script(
+        "32bpp-optimized",
+        (
+            # 1. Capture late lorry (veh 3, +222 ticks) before any reset/clear/start, toggling Expected/Scheduled.
+            together(
+                "open the timetable of the first (late) lorry",
+                *(key("", "shift+f2"), click("", 440, 75), click("", 6, 30)),
+                click("", 241, 317, ctrl=True),
+            ),
+            click("late timetable: show scheduled times", 450, 411),
+            click("late timetable: show expected times again", 450, 411),
+            # 2. Capture early lorry (veh 7, -222 ticks) before any reset/clear/start, toggling Expected/Scheduled.
+            together(
+                "close late lorry and open early lorry's timetable",
+                *(click("", 6, 264), key("", "shift+f2"), click("", 440, 219)),
+                *(click("", 6, 30), click("", 241, 317, ctrl=True)),
+            ),
+            click("early timetable: show scheduled times", 450, 411),
+            click("early timetable: show expected times again", 450, 411),
+            # 2b. Capture loading lorry (veh 8, OT_LOADING with non-stop bits, -222 ticks) to cover
+            # BuildArrivalDepartureList's loading branch (!travelling suppresses green early arrival).
+            together(
+                "close early lorry and open loading lorry's timetable",
+                *(
+                    click("", 6, 264),
+                    key("", "shift+f2"),
+                    wheel("", 440, 150, -1),
+                    click("", 440, 219),
+                ),
+                *(click("", 6, 30), click("", 241, 317, ctrl=True)),
+            ),
+            # 3. Reopen first lorry's timetable and exercise wait-row controls (speed buttons stay disabled).
+            together(
+                "close loading lorry and reopen first lorry's timetable",
+                *(click("", 6, 264), key("", "shift+f2"), click("", 440, 75)),
+                *(click("", 6, 30), click("", 241, 317, ctrl=True)),
+            ),
+            click("timetable: select station 0 wait row", 100, 293),
+            unseen(
+                click("timetable: change speed stays disabled on wait row", 200, 397)
+            ),
+            unseen(
+                click("timetable: clear speed stays disabled on wait row", 200, 411)
+            ),
+            together(
+                "timetable: set wait time to 5 days",
+                *(
+                    click("", 75, 397),
+                    key("", "backspace"),
+                    text("", "5"),
+                    key("", "return"),
+                ),
+            ),
+            # AcceptUnchanged query: submitting the prefilled wait time without editing still posts CmdChangeTimetable.
+            together(
+                "wait query: submit prefilled value unchanged",
+                click("", 75, 397),
+                key("", "return"),
+            ),
+            together(
+                "timetable: Ctrl+set wait time to 3 days for all orders",
+                click("", 75, 397, ctrl=True),
+                *(key("", "backspace"), text("", "3"), key("", "return")),
+            ),
+            click("timetable: clear wait time", 75, 411),
+            click("timetable: Ctrl+clear wait time for all orders", 75, 411, ctrl=True),
+            # 4. Select travel row (row 1) and exercise time + speed (single and Ctrl-bulk),
+            # non-AcceptUnchanged submission, and 64-bit parsing (4294967296 -> u32 wrap to 0).
+            click("timetable: select travel row 1", 100, 303),
+            together(
+                "timetable: set travel time to 10 days",
+                click("", 75, 397),
+                *(
+                    key("", "backspace"),
+                    key("", "backspace"),
+                    text("", "10"),
+                    key("", "return"),
+                ),
+            ),
+            together(
+                "timetable: set max speed to 40",
+                *(click("", 200, 397), text("", "40"), key("", "return")),
+            ),
+            click("timetable: reopen speed query to verify prefilled speed", 200, 397),
+            # Non-AcceptUnchanged query: pressing Return without editing closes without sending a command.
+            key("speed query: submit prefilled value unchanged", "return"),
+            # 64-bit parsing vs 32-bit clamping: 4294967296 (2^32) parses as u64 and narrows to 0 as u32.
+            together(
+                "timetable: submit 4294967296 to distinguish 64-bit parse from 32-bit clamp",
+                click("", 200, 397),
+                *(
+                    key("", "backspace"),
+                    key("", "backspace"),
+                    text("", "4294967296"),
+                    key("", "return"),
+                ),
+            ),
+            together(
+                "timetable: Ctrl+set max speed to 50 for all orders",
+                click("", 200, 397, ctrl=True),
+                *(
+                    key("", "backspace"),
+                    key("", "backspace"),
+                    text("", "50"),
+                    key("", "return"),
+                ),
+            ),
+            click("timetable: clear max speed", 200, 411),
+            click(
+                "timetable: Ctrl+clear max speed for all orders", 200, 411, ctrl=True
+            ),
+            # 5. Reset Lateness (normal + Ctrl) BEFORE Autofill clears TimetableStarted; then Autofill & Shared Order List.
+            click("timetable: reset lateness", 325, 411),
+            click(
+                "timetable: Ctrl+reset lateness for shared vehicles",
+                325,
+                411,
+                ctrl=True,
+            ),
+            click("timetable: enable autofill", 450, 397),
+            click("timetable: Ctrl+toggle autofill", 450, 397, ctrl=True),
+            click("timetable: open shared order vehicle list", 520, 397),
+            click("shared order list: close it", 271, 32),
+            # 6. Child query interactions: click another row, click same row (deselect), close with child open.
+            click("timetable: open wait query on row 1", 75, 397),
+            click("timetable: click row 0 while child query open", 100, 293),
+            click("timetable: click row 0 again to deselect", 100, 293),
+            click("timetable: select row 3 (order 0 travel row)", 100, 323),
+            click("timetable: open query then close timetable", 75, 397),
+            click("timetable: close with child query open", 19, 278),
+            # 7. Shared-order invalidations via second lorry (veh 7) while first lorry's timetable is open on row 3.
+            together(
+                "reopen first lorry timetable, select order 0 travel row",
+                click("", 241, 317, ctrl=True),
+                click("", 100, 323),
+            ),
+            together(
+                "open fifth lorry's orders window at top for shared-order edits",
+                *(key("", "shift+f2"), click("", 440, 219), click("", 6, 30)),
+                click("", 254, 97),
+            ),
+            # Insert a nearest-depot order in fifth lorry's orders: wraps order-0 travel selection in first lorry's timetable!
+            choose("fifth lorry orders: insert nearest depot order", (478, 147), 172),
+            # Move the inserted depot order (order 2) onto order 0: shifts selection in first lorry's timetable.
+            drag("fifth lorry orders: move order 2 to order 0", (100, 93), (100, 73)),
+            # Select row 0 and open a child query on first lorry's timetable, then delete order 0 via fifth lorry's orders
+            # so OnInvalidateData closes the child query and resets sel_index to -1.
+            together(
+                "first lorry timetable: select row 0 and open child query",
+                click("", 100, 293),
+                click("", 75, 397),
+            ),
+            together(
+                "fifth lorry orders: delete order 0 (closes first timetable's child query)",
+                click("", 100, 73),
+                click("", 255, 147),
+            ),
+            # Close fifth lorry's orders and vehicle windows.
+            together(
+                "close fifth lorry windows",
+                click("", 32, 58),
+                click("", 19, 44),
+            ),
+            # 8. Pin (sticky) first lorry's timetable, open first lorry's OWN orders window via
+            # WID_VT_ORDER_VIEW (sticky preserves timetable across CloseWindowById(..., false)),
+            # move orders up, select row 0 with a child query open in timetable, and stop sharing
+            # so VIWD_REMOVE_ALL_ORDERS hits this lorry's open timetable directly.
+            together(
+                "pin first timetable and open same lorry's orders (sticky keeps timetable)",
+                click("", 520, 278),
+                click("", 456, 278),
+                drag("", (200, 278), (200, 58)),
+            ),
+            together(
+                "first timetable: select row 0 and open child query",
+                click("", 100, 293),
+                click("", 75, 397),
+            ),
+            together(
+                "first lorry orders: select End of Shared Orders and stop sharing (VIWD_REMOVE_ALL_ORDERS)",
+                click("", 100, 93),
+                click("", 242, 147),
+            ),
+            # 9. Close orders, unpin timetable, switch to orders via WID_VT_ORDER_VIEW, then back via ShowTimetableWindow.
+            click("first lorry orders: close them", 19, 58),
+            click("first timetable: unpin sticky box", 520, 278),
+            click("first timetable: switch to orders view", 456, 278),
+            click("first orders: switch back to timetable view", 418, 278),
+        ),
+        commands=(
+            "CmdChangeTimetable",
+            "CmdBulkChangeTimetable",
+            "CmdSetVehicleOnTime",
+            "CmdAutofillTimetable",
+            "CmdInsertOrder",
+            "CmdMoveOrder",
+            "CmdDeleteOrder",
+            "CmdCloneOrder",
+        ),
+        settings={"gui": {"timetable_mode": 0, "timetable_arrival_departure": "true"}},
+        save=ROOT / "migration/saves/grok-159-001.sav",
+        changes={
+            "ORDL": {0: {"orders[0]/flags": 0x88, "orders[1]/flags": 0x88}},
+            "VEHS": {
+                3: {"roadveh[0]/common[0]/lateness_counter": 222},
+                7: {"roadveh[0]/common[0]/lateness_counter": -222},
+                8: {
+                    "roadveh[0]/common[0]/current_order.type": 0xC3,
+                    "roadveh[0]/common[0]/lateness_counter": -222,
+                },
+            },
+        },
+        changed_by=played_by(0),
+    ),
+    # The timetable window under wallclock units (constructor forces Seconds mode), start countdown
+    # repainted by WindowTickTimer, hiding arrival/departure via VIWD_MODIFY_ORDERS and reopening
+    # fresh with it off, and closing the window past another full tick period.
+    "gui-timetable-seconds": Script(
+        "32bpp-optimized",
+        (
+            together(
+                "open the timetable of the early lorry under wallclock units",
+                *(key("", "shift+f2"), click("", 440, 219), click("", 6, 30)),
+                click("", 241, 317, ctrl=True),
+            ),
+            together(
+                "timetable: set start in 10 seconds",
+                *(click("", 301, 397), text("", "10"), key("", "return")),
+            ),
+            together(
+                "timetable: Ctrl+set start in 20 seconds for all shared vehicles",
+                *(click("", 301, 397, ctrl=True), text("", "20"), key("", "return")),
+            ),
+            # Switch to solo Road Vehicle #2 (veh 4, unshared ORDL[1], current_order_time=12) and
+            # shade its vehicle view so neither shared-order arrivals nor the vehicle viewport dirty
+            # the timetable while unpaused, strictly isolating WindowTickTimer's redraw_interval.
+            together(
+                "switch to solo lorry #2, set start in 20s, and shade its vehicle view",
+                *(click("", 6, 264), key("", "shift+f2"), click("", 440, 111)),
+                *(click("", 6, 30), click("", 241, 317, ctrl=True)),
+                *(click("", 301, 397), text("", "20"), key("", "return")),
+                click("", 213, 264),
+            ),
+            # Unpause past TICKS_PER_SECOND (37) ticks so WindowTickTimer repaints relative seconds.
+            click(
+                "main toolbar: unpause for >37 ticks so redraw_interval fires",
+                10,
+                11,
+                70,
+            ),
+            click("main toolbar: pause again", 10, 11),
+            # Hide arrival/departure panel via VIWD_MODIFY_ORDERS, then close and reopen fresh with it off.
+            by_console(
+                "hide arrival/departure panel via setting",
+                "setting gui.timetable_arrival_departure false",
+            ),
+            click("timetable: close it with arrival/departure off", 19, 278),
+            together(
+                "unshade lorry window and reopen timetable fresh with arrival/departure off",
+                click("", 213, 264),
+                click("", 241, 317, ctrl=True),
+            ),
+            # Close timetable, let it delete, and run past another full period (>37 ticks) to test Drop.
+            click("timetable: close it to unregister WindowTickTimer", 19, 278),
+            click("main toolbar: unpause past another full tick period", 10, 11, 70),
+            click("main toolbar: pause at end", 10, 11),
+        ),
+        commands=("CmdSetTimetableStart",),
+        settings={"gui": {"timetable_mode": 0, "timetable_arrival_departure": "true"}},
+        save=ROOT / "migration/saves/grok-159-001.sav",
+        files=CLEAR_CONSOLE,
+        changes={
+            "PATS": {0: {"economy.timekeeping_units": 1}},
+            "ORDL": {0: {"orders[0]/flags": 0x88, "orders[1]/flags": 0x88}},
+            "VEHS": {
+                7: {"roadveh[0]/common[0]/lateness_counter": -222},
+            },
+        },
+        changed_by=played_by(0),
+    ),
+    # Long order list (>8 orders), all DrawOrderString variants (station valid/unusable, load/unload,
+    # refit, non-stop, train stop location, depot specific/nearest/hangar/service/halt/refit/unbunch,
+    # waypoint normal/non-stop, conditional unconditional/max-speed/bool/numeric with wait, implicit,
+    # dummy), short-range aircraft out-of-range check, and Ticks timetable mode.
+    "gui-timetable-orders": Script(
+        "32bpp-optimized",
+        (
+            # 1. Ship 5 (veh 70, 14 orders): wheel, scrollbar drag, resize down & up, then switch to Orders.
+            together(
+                "open ship 5's timetable (14 orders, Ticks mode)",
+                *(key("", "shift+f3"), wheel("", 480, 150, -1), click("", 480, 224)),
+                *(click("", 6, 30), click("", 241, 329, ctrl=True)),
+            ),
+            wheel("ship timetable: scroll down with wheel", 200, 330, -4),
+            drag("ship timetable: drag scrollbar to bottom", (520, 335), (520, 370)),
+            drag("ship timetable: move up for room to resize", (200, 290), (200, 50)),
+            drag("ship timetable: resize larger", (520, 184), (620, 324)),
+            drag("ship timetable: resize smaller", (620, 324), (520, 184)),
+            click("ship timetable: switch to orders view", 456, 50),
+            wheel("ship orders: scroll to middle orders (7..12)", 200, 330, -6),
+            wheel(
+                "ship orders: scroll to last orders (implicit + dummy)", 200, 330, -4
+            ),
+            key("close ship windows", "shift+delete"),
+            # 2. Train 1 (veh 5): non-stop and non-default train stop_location.
+            together(
+                "open train 1's orders (non-stop + stop location)",
+                *(key("", "shift+f1"), click("", 480, 80), click("", 6, 30)),
+                click("", 241, 335),
+            ),
+            click("train 1 orders: switch to timetable view", 418, 278),
+            key("close train windows", "shift+delete"),
+            # 3. Aircraft 4 (veh 44, nearest hangar) and Aircraft 12 (veh 7, engine 235 range 80 < 122.6).
+            together(
+                "open aircraft 4's orders (nearest hangar) and switch to timetable",
+                *(key("", "shift+f4"), click("", 480, 224), click("", 6, 30)),
+                click("", 241, 329),
+            ),
+            click("aircraft 4 orders: switch to timetable view", 418, 290),
+            key("close aircraft 4 windows", "shift+delete"),
+            together(
+                "open aircraft 12's orders (short range 80 -> out of range)",
+                *(key("", "shift+f4"), wheel("", 480, 150, -8), click("", 480, 224)),
+                *(click("", 6, 30), click("", 241, 329)),
+            ),
+            click("aircraft 12 orders: switch to timetable view", 418, 290),
+            click("aircraft 12 timetable: select travel row 1", 100, 315),
+            unseen(
+                click("aircraft 12 timetable: change speed stays disabled", 200, 409)
+            ),
+            unseen(
+                click("aircraft 12 timetable: clear speed stays disabled", 200, 423)
+            ),
+            together(
+                "aircraft 12 timetable: set travel time to 150 ticks",
+                *(
+                    click("", 75, 409),
+                    key("", "backspace"),
+                    key("", "backspace"),
+                    key("", "backspace"),
+                    key("", "backspace"),
+                ),
+                *(text("", "150"), key("", "return")),
+            ),
+        ),
+        commands=("CmdChangeTimetable",),
+        settings={
+            "gui": {
+                "timetable_mode": 2,
+                "timetable_arrival_departure": "true",
+                "stop_location": 2,
+            }
+        },
+        save=newgrf_drawing.SAVE,
+        newgrf_lookups=True,
+        files=CLEAR_CONSOLE,
+        changes={
+            **PAUSED,
+            "ORDL": {
+                16: {
+                    # 0: valid dock 0, FullLoad (0x20) + wait/travel timetabled (0x88)
+                    "orders[0]/type": 1,
+                    "orders[0]/flags": 0xA8,
+                    "orders[0]/dest": 0,
+                    "orders[0]/refit_cargo": 254,
+                    "orders[0]/wait_time": 74,
+                    "orders[0]/travel_time": 222,
+                    "orders[0]/max_speed": 65535,
+                    # 1: unusable truck station 4, Unload (1) + auto-refit (253), estimated times + speed
+                    "orders[1]/type": 1,
+                    "orders[1]/flags": 0x01,
+                    "orders[1]/dest": 4,
+                    "orders[1]/refit_cargo": 253,
+                    "orders[1]/wait_time": 111,
+                    "orders[1]/travel_time": 333,
+                    "orders[1]/max_speed": 20,
+                    # 2: valid dock 1, Transfer (2) + NoLoad (0x40) + travel timetabled (0x80) + speed
+                    "orders[2]/type": 1,
+                    "orders[2]/flags": 0xC2,
+                    "orders[2]/dest": 1,
+                    "orders[2]/refit_cargo": 254,
+                    "orders[2]/wait_time": 0,
+                    "orders[2]/travel_time": 148,
+                    "orders[2]/max_speed": 16,
+                    # 3: valid dock 0, NoUnload (4) + FullLoadAny (0x30) + refit cargo 0, speed only
+                    "orders[3]/type": 1,
+                    "orders[3]/flags": 0x34,
+                    "orders[3]/dest": 0,
+                    "orders[3]/refit_cargo": 0,
+                    "orders[3]/wait_time": 0,
+                    "orders[3]/travel_time": 0,
+                    "orders[3]/max_speed": 24,
+                    # 4: specific depot 0, Service (1) + PartOfOrders (2) + Unbunch (0x20)
+                    "orders[4]/type": 2,
+                    "orders[4]/flags": 0x23,
+                    "orders[4]/dest": 0,
+                    "orders[4]/refit_cargo": 254,
+                    "orders[4]/wait_time": 0,
+                    "orders[4]/travel_time": 100,
+                    "orders[4]/max_speed": 65535,
+                    # 5: nearest depot (0x10) + Halt (0x08) + PartOfOrders (2) + refit cargo 0
+                    "orders[5]/type": 2,
+                    "orders[5]/flags": 0x1A,
+                    "orders[5]/dest": 0,
+                    "orders[5]/refit_cargo": 0,
+                    "orders[5]/wait_time": 0,
+                    "orders[5]/travel_time": 0,
+                    "orders[5]/max_speed": 65535,
+                    # 6: specific depot 0, PartOfOrders (2) + refit cargo 0 (without Halt)
+                    "orders[6]/type": 2,
+                    "orders[6]/flags": 0x02,
+                    "orders[6]/dest": 0,
+                    "orders[6]/refit_cargo": 0,
+                    "orders[6]/wait_time": 0,
+                    "orders[6]/travel_time": 0,
+                    "orders[6]/max_speed": 65535,
+                    # 7: normal waypoint 43
+                    "orders[7]/type": 6,
+                    "orders[7]/flags": 0,
+                    "orders[7]/dest": 43,
+                    "orders[7]/refit_cargo": 254,
+                    "orders[7]/wait_time": 0,
+                    "orders[7]/travel_time": 0,
+                    "orders[7]/max_speed": 65535,
+                    # 8: non-stop waypoint 44
+                    "orders[8]/type": 6 | 0x40,
+                    "orders[8]/flags": 0,
+                    "orders[8]/dest": 44,
+                    "orders[8]/refit_cargo": 254,
+                    "orders[8]/wait_time": 0,
+                    "orders[8]/travel_time": 0,
+                    "orders[8]/max_speed": 65535,
+                    # 9: conditional Unconditionally (var=5), skip to order 0, timetabled wait
+                    "orders[9]/type": 7,
+                    "orders[9]/flags": 0,
+                    "orders[9]/dest": 5 << 11,
+                    "orders[9]/refit_cargo": 254,
+                    "orders[9]/wait_time": 74,
+                    "orders[9]/travel_time": 0,
+                    "orders[9]/max_speed": 65535,
+                    # 10: conditional MaxSpeed (var=2) == 20, skip to order 1
+                    "orders[10]/type": 7,
+                    "orders[10]/flags": 1,
+                    "orders[10]/dest": (2 << 11) | 20,
+                    "orders[10]/refit_cargo": 254,
+                    "orders[10]/wait_time": 0,
+                    "orders[10]/travel_time": 0,
+                    "orders[10]/max_speed": 65535,
+                    # 11: conditional RequiresService (var=4) IsTrue (occ=6), skip to order 2
+                    "orders[11]/type": 7 | (6 << 5),
+                    "orders[11]/flags": 2,
+                    "orders[11]/dest": 4 << 11,
+                    "orders[11]/refit_cargo": 254,
+                    "orders[11]/wait_time": 0,
+                    "orders[11]/travel_time": 0,
+                    "orders[11]/max_speed": 65535,
+                    # 12: implicit order at dock 0
+                    "orders[12]/type": 8,
+                    "orders[12]/flags": 0,
+                    "orders[12]/dest": 0,
+                    "orders[12]/refit_cargo": 254,
+                    "orders[12]/wait_time": 0,
+                    "orders[12]/travel_time": 0,
+                    "orders[12]/max_speed": 65535,
+                    # 13: dummy order
+                    "orders[13]/type": 5,
+                    "orders[13]/flags": 0,
+                    "orders[13]/dest": 0,
+                    "orders[13]/refit_cargo": 254,
+                    "orders[13]/wait_time": 0,
+                    "orders[13]/travel_time": 0,
+                    "orders[13]/max_speed": 65535,
+                },
+                # Train 1 (veh 5, orders_ref=4 -> ORDL[3]): non-stop + NearEnd stop location, and via + Middle
+                3: {
+                    "orders[0]/type": 1 | 0x40 | (0 << 4),
+                    "orders[0]/flags": 0x00,
+                    "orders[1]/type": 1 | 0x80 | (1 << 4),
+                    "orders[1]/flags": 0x00,
+                },
+                # Aircraft 4 (veh 44): order 2 = nearest hangar + service
+                27: {
+                    "orders[2]/type": 2,
+                    "orders[2]/flags": 0x13,
+                    "orders[2]/dest": 0,
+                    "orders[2]/refit_cargo": 254,
+                    "orders[2]/wait_time": 0,
+                },
+            },
+            "VEHS": {
+                # Ship 5: TimetableStarted, real=0, implicit=12, lateness=50 (< DAY_TICKS, > 0)
+                70: {
+                    "ship[0]/common[0]/vehicle_flags": 8,
+                    "ship[0]/common[0]/cur_real_order_index": 0,
+                    "ship[0]/common[0]/cur_implicit_order_index": 12,
+                    "ship[0]/common[0]/lateness_counter": 50,
+                },
+            },
+        },
+    ),
+    # Right-to-left layout for Timetable and Orders windows (with active real + implicit orders
+    # showing mirrored arrow sprites, order-index alignment, and travel strings) plus a competitor
+    # vehicle whose timetable disables all eight editing buttons.
+    "gui-timetable-right-to-left": Script(
+        "32bpp-optimized",
+        (
+            together(
+                "open company 0 train 1's timetable in RTL",
+                *(key("", "shift+f1"), click("", 160, 80), click("", 633, 30)),
+                click("", 11, 335, ctrl=True),
+            ),
+            click("train 1: switch to orders view in RTL", 69, 278),
+            key("close train windows", "shift+delete"),
+            click("main toolbar: open the road vehicles menu", 293, 11),
+            click("road vehicles menu: open those of a competitor", 250, 38),
+            click("competitor lorries: open the first", 560, 80),
+            click("competitor lorry: open its timetable", 41, 83, ctrl=True),
+            click(
+                "competitor timetable: select row 0 (all edit buttons disabled)",
+                400,
+                70,
+            ),
+        ),
+        settings={
+            "misc": {"language": "hebrew.lng"},
+            "gui": {"timetable_mode": 0, "timetable_arrival_departure": "true"},
+        },
+        save=ROOT / "migration/saves/community-arctic-1970.sav",
+        files=CLEAR_CONSOLE,
+        changes={
+            "ORDL": {
+                16: {
+                    "orders[1]/type": 8,
+                    "orders[1]/flags": 0,
+                }
+            },
+            "VEHS": {
+                39: {
+                    "train[0]/common[0]/cur_real_order_index": 0,
+                    "train[0]/common[0]/cur_implicit_order_index": 1,
+                }
+            },
+        },
+        changed_by=played_by(0),
+    ),
     # Without a graphics set the game asks whether to download one.
     "gui-bootstrap": Script(
         "32bpp-anim",

@@ -256,6 +256,11 @@ impl OrderNonStopFlags {
     pub const fn any(self) -> bool {
         self.0 != 0
     }
+    /// Native `BaseBitSet::None`: whether no element is set.
+    #[must_use]
+    pub const fn none(self) -> bool {
+        self.0 == 0
+    }
 }
 
 impl OrderDepotTypeFlags {

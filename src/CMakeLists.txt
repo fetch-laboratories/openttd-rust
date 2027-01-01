@@ -395,9 +395,7 @@ add_files(
     tilehighlight_func.h
     tilehighlight_type.h
     timetable.h
-    timetable_cmd.cpp
     timetable_cmd.h
-    timetable_gui.cpp
     toolbar_gui.h
     town.h
     town_cmd.cpp
