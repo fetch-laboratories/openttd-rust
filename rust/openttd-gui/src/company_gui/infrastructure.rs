@@ -349,13 +349,9 @@ impl WindowHandler for CompanyInfrastructureWindow {
                 .wrapping_sub(widget_dimensions().framerect.vertical())
                 / line_height.cast_unsigned())
             .cast_signed();
-            #[expect(
-                clippy::cast_possible_truncation,
-                clippy::cast_possible_wrap,
-                reason = "static_cast<int>(std::size(this->list)) in CompanyInfrastructureWindow::FindWindowPlacementAndResize (company_gui.cpp)"
-            )]
-            let list_len = self.list.with(Vec::len) as i32;
-            let delta = list_len.min(20) - rows;
+            let list_len =
+                i32::try_from(self.list.with(Vec::len).min(20)).expect("clamped list length fits");
+            let delta = list_len - rows;
             def_height = w.height() + delta * line_height;
         }
 

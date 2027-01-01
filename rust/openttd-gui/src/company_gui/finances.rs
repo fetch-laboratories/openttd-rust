@@ -92,13 +92,10 @@ struct ExpensesList {
 }
 
 impl ExpensesList {
-    #[expect(
-        clippy::cast_possible_truncation,
-        reason = "static_cast<uint>(this->items.size()) in ExpensesList::GetHeight (company_gui.cpp)"
-    )]
     fn get_height(&self) -> u32 {
         // Add up the height of all the lines.
-        (self.items.len() as u32) * get_height(FontSize::FS_NORMAL).cast_unsigned()
+        u32::try_from(self.items.len()).expect("expense list fits in u32")
+            * get_height(FontSize::FS_NORMAL).cast_unsigned()
     }
 
     /// Compute width of the expenses categories in pixels.
@@ -389,11 +386,8 @@ fn draw_year_column(
     draw_price(sum, r.left, r.right, y, TextColour::TC_WHITE);
 }
 
-#[expect(
-    clippy::cast_possible_truncation,
-    reason = "WidgetDimensions::UNSCALED.vsep_normal is 2, which fits in i16"
-)]
-const BALANCE_LINE_HEIGHT: i16 = WidgetDimensions::UNSCALED.vsep_normal as i16;
+const BALANCE_LINE_HEIGHT: i16 =
+    i16::from_le_bytes([pip(WidgetDimensions::UNSCALED.vsep_normal), 0]);
 
 #[rustfmt::skip] // The indentation shows which container a widget is in, as in the original.
 const NESTED_COMPANY_FINANCES_WIDGETS: &[NWidgetPart] = &[
@@ -497,16 +491,12 @@ impl CompanyFinancesWindow {
     }
 
     fn refresh_visible_columns(&self, w: WindowRef) {
-        for period in 0..usize::from(self.first_visible.get()) {
+        for period in 0..self.first_visible.get() {
             let c = CompanyRef::from_id(w.company_number());
-            let expenses = c.yearly_expenses(NUM_PERIODS - period - 1);
+            let expenses = c.yearly_expenses(NUM_PERIODS - usize::from(period) - 1);
             // Show expenses column if it has any non-zero value in it.
             if expenses.iter().any(|&value| value != 0) {
-                #[expect(
-                    clippy::cast_possible_truncation,
-                    reason = "period < NUM_PERIODS (3) fits in uint8_t (company_gui.cpp)"
-                )]
-                self.first_visible.set(period as u8);
+                self.first_visible.set(period);
                 break;
             }
         }
@@ -621,12 +611,11 @@ impl WindowHandler for CompanyFinancesWindow {
                 let c = CompanyRef::from_id(w.company_number());
                 let offset = NUM_PERIODS - period - 1;
                 let expenses = c.yearly_expenses(offset);
-                #[expect(
-                    clippy::cast_possible_truncation,
-                    clippy::cast_possible_wrap,
-                    reason = "offset < NUM_PERIODS (3) fits in int32_t (company_gui.cpp)"
-                )]
-                draw_year_column(r, economy_year() - offset as i32, &expenses);
+                draw_year_column(
+                    r,
+                    economy_year() - i32::try_from(offset).expect("offset fits in i32"),
+                    &expenses,
+                );
             }
             WID_CF_BALANCE_LINE => {
                 gfx_fill_rect(
@@ -748,11 +737,9 @@ pub(crate) fn show_company_finances(company: CompanyID) {
         &COMPANY_FINANCES_DESC,
         |w| CompanyFinancesWindow {
             small: Cell::new(false),
-            #[expect(
-                clippy::cast_possible_truncation,
-                reason = "NUM_PERIODS - 1 (2) fits in uint8_t (company_gui.cpp)"
-            )]
-            first_visible: Cell::new((NUM_PERIODS - 1) as u8),
+            first_visible: Cell::new(
+                u8::try_from(NUM_PERIODS - 1).expect("NUM_PERIODS fits in u8"),
+            ),
             _rescale_interval: IntervalTimer::new(w, 3000, |this: &CompanyFinancesWindow, w, _| {
                 let c = CompanyRef::from_id(w.company_number());
                 let max_money = max_money_cell();
