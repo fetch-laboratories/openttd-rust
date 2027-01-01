@@ -409,11 +409,12 @@ def field_spans(body: Buffer, header: list[Field]) -> dict[str, tuple[int, int, 
     def visit(fields: list[Field], prefix: str) -> None:
         for field in fields:
             kind, path = field["type"], prefix + field["key"]
+            begin = reader.pos
             if kind & 15 == FILE_STRUCT:
                 for index in range(reader.gamma()):
                     visit(field["fields"], f"{path}[{index}]/")
+                spans[path] = (begin, reader.pos, kind)
             else:
-                begin = reader.pos
                 if kind & 15 == FILE_STRING:
                     reader.take(reader.gamma())
                 else:
@@ -559,6 +560,23 @@ def set_texts(data: Buffer, cid: str, key: str, texts: Mapping[int, str]) -> byt
             (body[:begin], gamma(len(contents)), contents, body[end:])
         )
     return set_elements(data, cid, header, changed)
+
+
+def set_allow_list(data: Buffer, keys: Mapping[int, Sequence[str]]) -> bytes:
+    """Replace `allow_list` on named `PLYR` companies with the given public-key strings."""
+    chunk = parse_save(data)["PLYR"]
+    header, elements = cast(list[Field], chunk["header"]), dict(chunk["elements"])
+    changed = {}
+    for index, allowed in keys.items():
+        body = elements[index]
+        begin, end, kind = field_spans(body, header)["allow_list"]
+        if kind & 15 != FILE_STRUCT:
+            raise RuntimeError("PLYR.allow_list is not a struct list")
+        encoded = gamma(len(allowed)) + b"".join(
+            gamma(len(raw)) + raw for raw in (key.encode() for key in allowed)
+        )
+        changed[index] = bytes(body[:begin]) + encoded + bytes(body[end:])
+    return set_elements(data, "PLYR", header, changed)
 
 
 def set_map_arrays(data: Buffer, arrays: Mapping[str, Buffer]) -> bytes:

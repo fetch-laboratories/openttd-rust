@@ -26,6 +26,7 @@ import re
 import shutil
 import struct
 import sys
+import tempfile
 from collections.abc import Callable, Generator, Iterator, Mapping
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -1749,6 +1750,634 @@ def downloading(server: gui_network.Admission) -> tuple[Step, Step]:
     )
 
 
+def join_peer(
+    name: str,
+    player: gui_network.Player,
+    display: str,
+    company: int = gui_network.COMPANY_SPECTATOR,
+) -> Step:
+    """Connect a scripted player to the game's server and advance it to `STATUS_PRE_ACTIVE`."""
+    return together(
+        f"player {display!r} joins",
+        answers("", f"join {name}", after=1),
+        answers("", serve(name, player.join(), idle=True), after=6),
+        answers("", serve(name, player.auth_response()), after=6),
+        answers("", serve(name, player.identify(display, company)), after=6),
+        answers("", serve(name, player.get_map()), after=6),
+        answers("", serve(name, player.map_ok()), after=10),
+    )
+
+
+def guest_companies_map() -> bytes:
+    """`COMPANIES_SAVE`, paused, with company 0 human, company 1 AI, and both allowing the guest."""
+    key = gui_network.Admission.GUEST_KEY
+    with tempfile.TemporaryDirectory() as folder:
+        patched = Path(folder) / "patched.sav"
+        packed = Path(folder) / "packed.sav"
+        core.patch(
+            COMPANIES_SAVE,
+            patched,
+            {
+                "DATE": {0: {"pause_mode": 1}},
+                "PLYR": {0: {"is_ai": 0}, 1: {"is_ai": 1}},
+            },
+        )
+        data = savegame.set_allow_list(patched.read_bytes(), {0: (key,), 1: (key,)})
+        savegame.compress_ottx(data, packed)
+        return packed.read_bytes()
+
+
+def enter_guest_game(
+    server: gui_network.Admission,
+    compressed: bytes,
+    clients: tuple[tuple[int, int, str, str], ...],
+    server_name: str = "Peer server",
+    max_companies: int = 15,
+) -> tuple[Step, ...]:
+    """From the title screen, join `server` on port 4001, load `compressed`, and enter the game."""
+    welcome = server.welcome(2)
+    infos = b"".join(server.client_info(*entry) for entry in clients)
+    rounds = server.map_rounds(compressed)
+    first_frame = server.frame(0, 0, token=1)
+    config = server.config_update(max_companies, server_name)
+    transfer = [
+        answers("server: map part 1", serve("server", rounds[0]), after=6),
+        *(
+            answers(
+                f"server: map part {index}",
+                serve("server", chunk, idle=True),
+                after=4,
+            )
+            for index, chunk in enumerate(rounds[1:], 2)
+        ),
+    ]
+    return (
+        played(
+            click("title menu: open the server list", 319, 244),
+            serve("server", JOINABLE.answer()),
+        ),
+        played(
+            click("list: join the server", 465, 430),
+            serve("server", server.ask()),
+        ),
+        unseen(answers("server: admit", serve("server", server.admit()), after=6)),
+        unseen(
+            answers(
+                "server: welcome and initial clients",
+                serve("server", welcome, infos),
+                after=6,
+            )
+        ),
+        *transfer,
+        answers(
+            "server: first frame and configuration",
+            serve("server", first_frame, config),
+            after=20,
+        ),
+    )
+
+
+def guest_chat_steps(
+    server: gui_network.Admission,
+    compressed: bytes,
+) -> tuple[Step, ...]:
+    """Steps for `gui-chat`: four chat keys, sending, Tab completion, colours/wrap/expiry,
+    scroll/drag/cursor/full-console, newspaper moving up and down, and interface scale."""
+    welcome = server.welcome(2)
+    infos = b"".join(
+        (
+            server.client_info(1, gui_network.COMPANY_SPECTATOR, "ServerHost"),
+            server.client_info(2, 0, "Guest", server.GUEST_KEY),
+            server.client_info(3, 0, "Paddler"),
+            server.client_info(4, gui_network.COMPANY_SPECTATOR, "Padton"),
+        )
+    )
+    rounds = server.map_rounds(compressed)
+    enter = (
+        played(
+            click("title menu: open the server list", 319, 244),
+            serve("server", JOINABLE.answer()),
+        ),
+        played(
+            click("list: join the server", 465, 430),
+            serve("server", server.ask()),
+        ),
+        unseen(answers("server: admit", serve("server", server.admit()), after=6)),
+        unseen(
+            answers(
+                "server: welcome and initial clients",
+                serve("server", welcome, infos),
+                after=6,
+            )
+        ),
+        answers("server: map part 1", serve("server", rounds[0]), after=6),
+        *(
+            answers(
+                f"server: map part {index}",
+                serve("server", chunk, idle=True),
+                after=4,
+            )
+            for index, chunk in enumerate(rounds[1:], 2)
+        ),
+        answers(
+            "server: enter company 0",
+            serve(
+                "server",
+                server.move(2, 0),
+                server.frame(0, 0, token=1),
+                server.config_update(15, "Chat server"),
+            ),
+            after=20,
+        ),
+    )
+    move_teammate = (
+        server.client_info(3, gui_network.COMPANY_SPECTATOR, "Paddler"),
+        server.frame(0, 0),
+    )
+    keepalive_tab = server.frame(0, 0)
+    lines_batch = (
+        server.frame(0, 0),
+        server.chat(gui_network.ACTION_CHAT, 1, "Public line from host"),
+        server.chat(gui_network.ACTION_CHAT_COMPANY, 2, "Company chat line"),
+        server.chat(gui_network.ACTION_SERVER_MESSAGE, 1, "Server notice line"),
+        server.external_chat("IRC", 12, "Bot", "White external message"),
+        server.external_chat(
+            "IRC",
+            14,
+            "Bot",
+            "A long yellow external chat message that wraps onto more than one line inside the box",
+        ),
+        server.external_chat("IRC", 10, "Bot", "Sixth line pushes the first one off"),
+    )
+    keepalive_expire = server.frame(0, 0)
+    fresh_batch = (
+        server.frame(0, 0),
+        server.chat(gui_network.ACTION_CHAT, 4, "Fresh line over the map"),
+        server.external_chat("IRC", 13, "Relay", "Second fresh line for undraw"),
+    )
+    keepalive_console = server.frame(0, 0)
+    news_packet = server.custom_news("Railway newspaper headline for chat test!", 1)
+    news_frame = server.frame(1, 1)
+    scale_batch = (
+        server.frame(1, 1),
+        server.chat(gui_network.ACTION_CHAT, 1, "Line before interface scale change"),
+        server.external_chat("IRC", 14, "Bot", "Second line shown while rescaling"),
+    )
+    return (
+        *enter,
+        key("close the client list", "delete"),
+        # Four chat keys while Guest has a team member (Client 3 in Company 0).
+        together(
+            "chat keys with a team member: Return opens team chat",
+            key("", "return"),
+            key("", "escape"),
+        ),
+        together(
+            "chat keys with a team member: Shift, Ctrl, Ctrl+Shift",
+            key("", "shift+return"),
+            key("", "escape"),
+            key("", "ctrl+return"),
+            key("", "escape"),
+            key("", "ctrl+shift+return"),
+            key("", "escape"),
+        ),
+        # Move teammate out of Company 0: Return opens All chat; Ctrl and Ctrl+Shift still open
+        # Company and Server chat for a lone player.
+        unseen(
+            answers(
+                "server: teammate moves to spectators",
+                serve("server", *move_teammate, idle=True),
+            )
+        ),
+        together(
+            "Ctrl+Return without a team member opens company chat",
+            key("", "ctrl+return"),
+            key("", "escape"),
+        ),
+        together(
+            "Ctrl+Shift+Return without a team member opens server chat",
+            key("", "ctrl+shift+return"),
+            key("", "escape"),
+        ),
+        key("Return without a team member opens All chat", "return"),
+        together(
+            "chat: send by the Send button",
+            text("", "Hello button"),
+            click("", 609, 461),
+        ),
+        together(
+            "chat: send by Return",
+            key("", "shift+return"),
+            text("", "Hello return"),
+            key("", "return"),
+        ),
+        together(
+            "chat: sending empty text sends nothing",
+            key("", "shift+return"),
+            key("", "return"),
+        ),
+        played(
+            together(
+                "chat: cancel with close button sends nothing",
+                key("", "shift+return"),
+                text("", "Not sent"),
+                click("", 6, 461),
+            ),
+            serve("server", keepalive_tab, idle=True),
+            after=1,
+        ),
+        # Tab completion: clients before towns, start of line `: `, after word ` `, wrap, reset.
+        key("chat: open for Tab completion", "shift+return"),
+        text("chat: type prefix matching players and town", "Pad"),
+        key("chat: Tab completes first player with colon", "tab"),
+        key("chat: Tab completes second player", "tab"),
+        key("chat: Tab completes town after players", "tab"),
+        key("chat: Tab wraps back to initial text", "tab"),
+        key("chat: Tab cycles back to first player", "tab"),
+        together(
+            "chat: after a word, Tab appends space and typing resets",
+            key("", "ctrl+u"),
+            text("", "hi Pad"),
+            key("", "tab"),
+            text("", "x"),
+            key("", "tab"),
+        ),
+        key("chat: close after Tab completion", "escape"),
+        # Coloured, wrapped, overflowing lines; expiry; reappear when chat window opens.
+        answers(
+            "server: six coloured and wrapped chat lines",
+            serve("server", *lines_batch, idle=True),
+        ),
+        answers(
+            "wait until chat lines expire",
+            serve("server", keepalive_expire, idle=True),
+            after=200,
+        ),
+        key("chat: open window brings expired lines back", "shift+return"),
+        key("chat: close window hides expired lines again", "escape"),
+        # Over scrolling view, window dragged across it, cursor on it, full-screen console.
+        answers(
+            "server: fresh lines over the map",
+            serve("server", *fresh_batch, idle=True),
+        ),
+        move("move cursor onto the chat box", 80, 420),
+        drag(
+            "scroll the main view behind the chat box",
+            (320, 240),
+            (220, 180),
+            button=RIGHT,
+        ),
+        together(
+            "drag town directory across the chat box and close it",
+            key("", "f5"),
+            drag("", (100, 30), (80, 360)),
+            key("", "delete"),
+        ),
+        together(
+            "open console to full size, hiding the chat box",
+            key("", "backquote"),
+            key("", "ctrl+return"),
+        ),
+        played(
+            text("close console, chat box redraws", "`"),
+            serve("server", keepalive_console, idle=True),
+            after=2,
+        ),
+        # Newspaper above chat window: open moves newspaper up, close moves it down again (#1510).
+        unseen(
+            answers(
+                "server: send a newspaper item",
+                serve("server", news_packet, news_frame, idle=True),
+            )
+        ),
+        tool("messages menu: show the newspaper", "messages", 28, 100),
+        key("chat: open while newspaper is shown moves newspaper up", "shift+return"),
+        key("chat: close moves newspaper down again", "escape"),
+        key("close the newspaper", "space"),
+        # Change interface scale from game options while chat lines show.
+        answers(
+            "server: lines shown before scaling",
+            serve("server", *scale_batch, idle=True),
+        ),
+        together(
+            "game options: double interface scale while chat lines show",
+            *GRAPHICS_OPTIONS,
+            click("", 283, 127, 30),
+        ),
+    )
+
+
+def guest_rtl_steps(
+    server: gui_network.Admission,
+    compressed: bytes,
+) -> tuple[Step, ...]:
+    """Steps for `gui-chat-right-to-left`: RTL client list, tooltips, chat window, and a
+    taller-than-screen chat box at 175% interface scale."""
+    welcome = server.welcome(2)
+    infos = b"".join(
+        (
+            server.client_info(1, 0, "Host"),
+            server.client_info(
+                2, gui_network.COMPANY_SPECTATOR, "Guest", server.GUEST_KEY
+            ),
+            server.client_info(3, 1, "BotPeer"),
+        )
+    )
+    rounds = server.map_rounds(compressed)
+    first_frame = server.frame(0, 0, token=1)
+    config = server.config_update(15, "RTL Server")
+    keepalive_rtl = server.frame(0, 0)
+    lines = (
+        server.frame(0, 0),
+        server.chat(gui_network.ACTION_CHAT, 1, "RTL line from host"),
+        server.external_chat(
+            "IRC",
+            14,
+            "Bot",
+            "A wrapped line inside a chat box taller than the 1024x768 screen at 175 percent scale",
+        ),
+        server.external_chat("IRC", 12, "Bot", "Third line in the tall chat box"),
+    )
+    keepalive = server.frame(0, 0)
+    return (
+        played(
+            click("title menu: open the server list", 511, 388),
+            serve("server", JOINABLE.answer()),
+        ),
+        played(
+            click("list: join the server", 290, 690),
+            serve("server", server.ask()),
+        ),
+        unseen(answers("server: admit", serve("server", server.admit()), after=6)),
+        unseen(
+            answers(
+                "server: welcome and initial clients",
+                serve("server", welcome, infos),
+                after=6,
+            )
+        ),
+        answers("server: map part 1", serve("server", rounds[0]), after=6),
+        *(
+            answers(
+                f"server: map part {index}",
+                serve("server", chunk, idle=True),
+                after=4,
+            )
+            for index, chunk in enumerate(rounds[1:], 2)
+        ),
+        answers(
+            "server: first frame and configuration",
+            serve("server", first_frame, config),
+            after=20,
+        ),
+        # RTL client list buttons, icons and tooltips, plus opening the RTL chat window from a button.
+        move("RTL tooltip: company join button", 706, 221, 25),
+        move("RTL tooltip: client chat button", 678, 245, 25),
+        move("RTL tooltip: host player icon", 1013, 245, 25),
+        move("RTL tooltip: self player icon", 1013, 341, 25),
+        played(
+            together(
+                "RTL client list: chat to Host and send",
+                click("", 678, 245),
+                text("", "Hello RTL"),
+                key("", "return"),
+            ),
+            serve("server", keepalive_rtl),
+            after=4,
+        ),
+        answers(
+            "server: chat lines into taller-than-screen box",
+            serve("server", *lines, idle=True),
+        ),
+        move("move cursor over the tall chat box", 500, 500),
+        drag("scroll view behind tall chat box", (500, 350), (400, 280), button=RIGHT),
+        answers(
+            "wait until tall chat box lines expire",
+            serve("server", keepalive, idle=True),
+            after=200,
+        ),
+        key("chat: open RTL chat window to bring expired lines back", "shift+return"),
+    )
+
+
+def host_client_list_steps() -> tuple[Step, ...]:
+    """Steps for `gui-client-list-host`: Ctrl+Generate server, rename, visibility and all GC
+    connection types, three joined players, chat, authorize, modal admin queries, reset, and
+    company join/found."""
+    p1, p2, p3 = (gui_network.Player(seed) for seed in (0x33, 0x34, 0x35))
+    gc_types = (
+        ("direct", gui_network.DIRECT),
+        ("STUN", gui_network.STUN_TYPE),
+        ("TURN", gui_network.TURN_TYPE),
+    )
+    return (
+        click("title menu: open the server list", 319, 244),
+        click("start a server", 560, 450),
+        together(
+            "start server by Ctrl+Generate and pause",
+            replace(click("", 240, 270, ctrl=True), wait=60),
+            click("", 10, 11),
+        ),
+        # Bind a scripted listener AFTER the game is already listening, exercising the own-bind
+        # guard in `exports::listen` before GC connects and players join the game's listener.
+        unseen(
+            answers(
+                "listen for the Game Coordinator while server listens",
+                f"listen gc {gui_network.COORDINATOR}",
+                after=1,
+            )
+        ),
+        # Server and player name queries: cancel and accept each.
+        together(
+            "server name: open and cancel",
+            click("", 204, 61),
+            key("", "escape"),
+        ),
+        type_in("server name: rename server", (204, 61), "Renamed host"),
+        together(
+            "player name: open and cancel",
+            click("", 204, 132),
+            key("", "escape"),
+        ),
+        type_in("player name: rename host", (204, 132), "HostTwo"),
+        # Visibility to each value and every Game Coordinator connection type.
+        played(
+            choose("visibility: public, GC answers Isolated", (174, 75), 97),
+            serve("gc", gui_network.registered("+HOST1", gui_network.ISOLATED)),
+        ),
+        *(
+            answers(
+                f"GC: connection type {label}",
+                serve("gc", gui_network.registered("+HOST1", kind), idle=True),
+            )
+            for label, kind in gc_types
+        ),
+        played(
+            choose("visibility: invite-only, GC answers Unlisted", (174, 75), 107),
+            serve("gc", gui_network.registered("+HOST1", gui_network.UNLISTED)),
+        ),
+        choose("visibility: back to local", (174, 75), 87),
+        # Three players join and advance to `STATUS_PRE_ACTIVE` on distinct loopback IPs.
+        join_peer("p1", p1, "Alice"),
+        join_peer("p2", p2, "Bob"),
+        join_peer("p3", p3, "Cara"),
+        # Tooltips of every button kind and self player icon (hover).
+        move("tooltip: company admin button", 198, 155, 25),
+        move("tooltip: company chat button", 183, 155, 25),
+        move("tooltip: spectators chat button", 183, 185, 25),
+        move("tooltip: spectators join button", 167, 185, 25),
+        move("tooltip: remote client admin button", 198, 200, 25),
+        move("tooltip: client chat button", 183, 200, 25),
+        move("tooltip: client authorize button", 167, 200, 25),
+        move("tooltip: self player icon", 7, 170, 25),
+        # Disabled buttons do nothing.
+        unseen(click("self admin button is disabled", 198, 170)),
+        unseen(click("spectators admin button is disabled", 198, 185)),
+        # Chat to company, spectators (delivers to Alice, Bob, Cara), and Alice alone.
+        together(
+            "chat to company",
+            click("", 183, 155),
+            text("", "Hi team"),
+            key("", "return"),
+        ),
+        together(
+            "chat to spectators",
+            click("", 183, 185),
+            text("", "Hi specs"),
+            key("", "return"),
+        ),
+        together(
+            "chat to Alice",
+            click("", 183, 200),
+            text("", "Hi Alice"),
+            key("", "return"),
+        ),
+        # Authorize Alice (spectator).
+        click("authorize Alice for company 0", 167, 200),
+        # Company admin menu: Reset is disabled while company has clients; close outside.
+        carry(
+            "company admin menu: reset disabled, close outside",
+            (198, 155),
+            (198, 165, 6),
+            (300, 200, 2),
+        ),
+        # Kick second player (Bob, row 4, y=215) while Alice, Bob, Cara are live.
+        drag(
+            "Bob: open admin menu and choose Kick",
+            (198, 215),
+            (198, 224),
+        ),
+        click("click Cara admin while modal question is open", 198, 230),
+        click("kick Bob: answer No", 72, 187),
+        drag(
+            "Bob: choose Kick again",
+            (198, 215),
+            (198, 224),
+        ),
+        click("kick Bob: answer Yes", 167, 187),
+        # Ban Cara (now row 4, y=215, on 127.0.0.4): Alice (127.0.0.2) remains connected.
+        drag(
+            "Cara: choose Ban",
+            (198, 215),
+            (198, 236),
+        ),
+        click("ban Cara: answer Yes", 167, 187),
+        together(
+            "chat to Alice after banning Cara proves Alice remains connected",
+            click("", 183, 200),
+            text("", "Still here Alice"),
+            key("", "return"),
+        ),
+        # Become spectator, hover New Company, rejoin company 0, leave, found company 1,
+        # leave company 1, then reset nonzero company 1 (No, Yes) while company 0 survives.
+        click("become a spectator", 167, 185),
+        move("tooltip: new company button", 197, 155, 25),
+        click("rejoin existing company 0", 167, 170),
+        click("become a spectator again", 167, 185),
+        click("found a second company (company 1)", 197, 155),
+        click("become a spectator from company 1", 167, 200),
+        drag("company 1: choose Reset (nonzero company)", (198, 185), (198, 194)),
+        click("reset company 1: answer No", 72, 187),
+        drag("company 1: choose Reset again", (198, 185), (198, 194)),
+        click("reset company 1: answer Yes", 167, 187),
+    )
+
+
+def guest_client_list_steps(server: gui_network.Admission) -> tuple[Step, ...]:
+    """Steps for `gui-client-list-guest`: 15 clients, disabled AI join, scroll/hover/resize,
+    move, peer rename/move/quit, and chat window closing when its target leaves."""
+    clients = (
+        (1, 0, "Host", ""),
+        (2, gui_network.COMPANY_SPECTATOR, "Guest", server.GUEST_KEY),
+        *((cid, 0, f"Human {cid:02}", "") for cid in range(3, 8)),
+        *((cid, 1, f"AI {cid:02}", "") for cid in range(8, 11)),
+        *(
+            (cid, gui_network.COMPANY_SPECTATOR, f"Spec {cid:02}", "")
+            for cid in range(11, 16)
+        ),
+    )
+    enter = enter_guest_game(
+        server,
+        guest_companies_map(),
+        clients,
+        server_name="Guest target",
+        max_companies=10,
+    )
+    renamed_self = (
+        server.client_info(
+            2, gui_network.COMPANY_SPECTATOR, "GuestTwo", server.GUEST_KEY
+        ),
+        server.frame(0, 0),
+    )
+    keepalive = server.frame(0, 0)
+    moved_self = (
+        server.move(2, 0),
+        server.client_info(2, 0, "GuestTwo", server.GUEST_KEY),
+        server.frame(0, 0),
+    )
+    peer_updates = (
+        server.client_info(3, 0, "Renamed03"),
+        server.client_info(4, gui_network.COMPANY_SPECTATOR, "Human 04"),
+        server.quit(15),
+        server.frame(0, 0),
+    )
+    quit_chat_target = (server.quit(3), server.frame(0, 0))
+    return (
+        *enter,
+        unseen(click("guest cannot rename the server", 204, 61)),
+        played(
+            type_in("guest renames itself", (204, 94), "GuestTwo"),
+            serve("server", *renamed_self),
+        ),
+        move("hover over a row in the list", 80, 147),
+        move("tooltip: host player icon", 7, 147, 25),
+        wheel("scroll list down by wheel", 80, 200, -4),
+        drag("scroll list back by scrollbar", (213, 250), (213, 130)),
+        unseen(click("AI company join button is disabled", 180, 237)),
+        move("tooltip: disabled AI join button", 180, 237, 25),
+        played(
+            drag("make the list as small as it gets", (213, 312), (100, 150)),
+            serve("server", keepalive, idle=True),
+            after=1,
+        ),
+        drag("make the list larger", (187, 192), (280, 380)),
+        played(
+            click("ask to join human company 0", 248, 132),
+            serve("server", *moved_self),
+        ),
+        move("tooltip: self player icon", 7, 147, 25),
+        answers(
+            "server: rename client 3, move client 4, remove client 15",
+            serve("server", *peer_updates, idle=True),
+        ),
+        click("open chat window to Renamed03", 265, 162),
+        answers(
+            "server: Renamed03 leaves, closing the chat window",
+            serve("server", *quit_chat_target, idle=True),
+        ),
+    )
+
+
 # A server that the player can join, and one for each reason against it.
 JOINABLE = Game("Joinable", hours=100)
 SERVERS = {
@@ -2532,6 +3161,89 @@ SCRIPTS = {
             "misc": {**LARGE_SCREEN["misc"], "language": "hebrew.lng"},
             "network": {"last_joined": "127.0.0.1:4001", "client_name": "Guest"},
         },
+    ),
+    # Client list on a server started by Ctrl+Generate: renames, visibility and GC connection
+    # types, joined players, chat, authorize, modal admin menus, reset, and joining/founding.
+    "gui-client-list-host": replace(
+        at_title(
+            {},
+            *host_client_list_steps(),
+            settings={
+                "network": {
+                    "server_name": "Host server",
+                    "server_port": 0,
+                    "client_name": "Host",
+                    "max_init_time": 32000,
+                    "max_join_time": 32000,
+                    "server_game_type": "local",
+                },
+                "gui": {"threaded_saves": "false"},
+                "server_bind_addresses": {"127.0.0.1": ""},
+                "game_creation": {"map_x": 6, "map_y": 6},
+            },
+        ),
+        commands=("CmdCompanyAllowListCtrl", "CmdCompanyCtrl"),
+        saveless=False,
+    ),
+    # Client list as a guest with 15 clients, a human company and an AI company, hover/scroll/
+    # resize, move, peer updates, and a chat window closing when its target leaves.
+    "gui-client-list-guest": replace(
+        at_title(
+            {"server": 4001},
+            *guest_client_list_steps(gui_network.Admission()),
+            settings={
+                "network": {
+                    "last_joined": "127.0.0.1:4001",
+                    "client_name": "Guest",
+                }
+            },
+        ),
+        saveless=False,
+    ),
+    # Chat window and chat box as a guest: all four chat keys, sending, Tab completion, colours,
+    # wrapping, expiry and return, scrolling/drag/cursor/full console, newspaper, and rescaling.
+    "gui-chat": replace(
+        at_title(
+            {"server": 4001},
+            *guest_chat_steps(gui_network.Admission(), SAVE.read_bytes()),
+            settings={
+                "network": {
+                    "last_joined": "127.0.0.1:4001",
+                    "client_name": "Guest",
+                },
+                "gui": {
+                    "network_chat_timeout": 2,
+                    "network_chat_box_height": 5,
+                    "network_chat_box_width_pct": 60,
+                },
+            },
+        ),
+        files=CLEAR_CONSOLE,
+        saveless=False,
+    ),
+    # Client list and chat box from right to left at 175% scale, with a box taller than screen.
+    "gui-chat-right-to-left": replace(
+        at_title(
+            {"server": 4001},
+            *guest_rtl_steps(gui_network.Admission(), guest_companies_map()),
+            settings={
+                "misc": {
+                    "resolution": "1024,768",
+                    "gui_scale": 175,
+                    "language": "hebrew.lng",
+                },
+                "network": {
+                    "last_joined": "127.0.0.1:4001",
+                    "client_name": "Guest",
+                },
+                "gui": {
+                    "network_chat_timeout": 2,
+                    "network_chat_box_height": 255,
+                    "network_chat_box_width_pct": 100,
+                },
+            },
+        ),
+        saveless=False,
     ),
     "gui-toolbar": Script(
         "32bpp-anim",
@@ -10586,14 +11298,16 @@ def original_problems(name: str, run_dir: Path, mode: Mode) -> list[str]:
         if not any(hint in line for line in recorded):
             problems.append(f"the original did not call {hint}")
     if script.networked:
-        listeners = [
-            line.split(" ")[1]
-            for step in script.steps
-            for line in step.act
-            if line.startswith("listen ")
-        ]
+        peers = list(
+            dict.fromkeys(
+                line.split(" ")[1]
+                for step in script.steps
+                for line in step.act
+                if line.startswith(("listen ", "join "))
+            )
+        )
         problems += gui_network.unasked(
-            gui_network.traffic(run_dir), listeners, script.sends
+            gui_network.traffic(run_dir), peers, script.sends
         )
     if mode == "snapshots":
         sent = command_lines(run_dir)
