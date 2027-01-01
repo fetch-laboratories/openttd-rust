@@ -1755,6 +1755,37 @@ class SpeedPassTests(unittest.TestCase):
                     hold.release()
             kill.assert_called_once_with(123, speed.signal.SIGCONT)
 
+    @unittest.skipUnless(sys.platform == "linux", "Linux /proc task signal masks")
+    def test_hold_blocks_stop_signals_on_watch_thread(self) -> None:
+        """Stop signals must land on the main thread, never the watch thread (#1742)."""
+        from simulation import speed
+
+        def blocked_mask(tid: int) -> int:
+            status = Path(f"/proc/self/task/{tid}/status").read_text()
+            match = re.search(r"^SigBlk:\s*([0-9a-fA-F]+)$", status, re.M)
+            assert match is not None
+            return int(match.group(1), 16)
+
+        with tempfile.TemporaryDirectory() as directory:
+            hold = speed.Hold(Path(directory) / "observations.jsonl")
+            before_main = signal.pthread_sigmask(signal.SIG_BLOCK, ())
+            with patch.object(hold, "scan", return_value={}):
+                hold.start()
+                try:
+                    self.assertEqual(
+                        signal.pthread_sigmask(signal.SIG_BLOCK, ()), before_main
+                    )
+                    assert hold.thread is not None
+                    assert hold.thread.native_id is not None
+                    watch_mask = blocked_mask(hold.thread.native_id)
+                    for sig in (*speed.STOPS, signal.SIGINT):
+                        self.assertTrue(
+                            watch_mask & (1 << (int(sig) - 1)),
+                            f"watch thread did not block {sig.name}",
+                        )
+                finally:
+                    hold.release()
+
     @unittest.skipUnless(sys.platform == "linux", "Linux process states")
     def test_a_stop_from_outside_releases_the_held_processes(self) -> None:
         """The real collector, whose first timed game never ends, holds one

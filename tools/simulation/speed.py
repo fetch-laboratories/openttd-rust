@@ -372,8 +372,20 @@ class Hold:
             except Exception as error:
                 self.error = error
 
-        self.thread = threading.Thread(target=watch, daemon=True)
-        self.thread.start()
+        # Block stop signals before pthread_create so watch inherits that mask
+        # and the kernel always delivers SIGTERM/SIGHUP/SIGINT to the main
+        # thread (interrupting blocking syscalls instead of stranding it; #1742).
+        thread = threading.Thread(target=watch, daemon=True)
+        if hasattr(signal, "pthread_sigmask"):
+            previous = signal.pthread_sigmask(signal.SIG_BLOCK, (*STOPS, signal.SIGINT))
+            try:
+                thread.start()
+                self.thread = thread
+            finally:
+                signal.pthread_sigmask(signal.SIG_SETMASK, previous)
+        else:
+            thread.start()
+            self.thread = thread
 
     def release(self) -> None:
         if self.done.is_set():
