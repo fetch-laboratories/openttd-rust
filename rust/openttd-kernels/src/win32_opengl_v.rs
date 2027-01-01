@@ -481,19 +481,19 @@ impl GuiTick for VideoDriverWin32OpenGl {
         let count_dirty = with_local_palette_ref(|local| local.count_dirty);
         if count_dirty != 0 {
             let blitter = current_blitter();
-            with_local_palette_ref(|local| {
-                let first = local.first_dirty.cast_unsigned();
-                let count = local.count_dirty.cast_unsigned();
+            // End the `LOCAL_PALETTE` borrow before OpenGL and blitter dispatch.
+            let local = with_local_palette_ref(Clone::clone);
+            let first = local.first_dirty.cast_unsigned();
+            let count = local.count_dirty.cast_unsigned();
 
-                // Always push a changed palette to OpenGL.
-                opengl::update_palette(
-                    &local.palette[first as usize..(first + count) as usize],
-                    first,
-                );
-                if blitter.use_palette_animation() == PaletteAnimation::Blitter {
-                    blitter.palette_animate(local);
-                }
-            });
+            // Always push a changed palette to OpenGL.
+            opengl::update_palette(
+                &local.palette[first as usize..(first + count) as usize],
+                first,
+            );
+            if blitter.use_palette_animation() == PaletteAnimation::Blitter {
+                blitter.palette_animate(&local);
+            }
 
             with_local_palette(|local| local.count_dirty = 0);
         }

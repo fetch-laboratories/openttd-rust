@@ -335,7 +335,10 @@ impl GuiTick for VideoDriverWin32Gdi {
                     );
                 }
                 PaletteAnimation::Blitter => {
-                    with_local_palette_ref(|local| blitter.palette_animate(local));
+                    // End the `LOCAL_PALETTE` borrow before blitter dispatch, which may reenter
+                    // `VideoDriver::make_dirty` (for example in `bpp32_anim`).
+                    let palette = with_local_palette_ref(Clone::clone);
+                    blitter.palette_animate(&palette);
                 }
                 PaletteAnimation::None => {}
                 _ => not_reached(),

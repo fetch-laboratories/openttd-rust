@@ -2268,34 +2268,29 @@ mod platform {
             let focused = self.has_focus.get();
 
             // SAFETY: `GetAsyncKeyState` takes virtual-key constants with no preconditions.
-            let (ctrl, shift, tab, alt, left, up, right, down) = unsafe {
-                (
-                    GetAsyncKeyState(i32::from(VK_CONTROL)) < 0,
-                    GetAsyncKeyState(i32::from(VK_SHIFT)) < 0,
-                    GetAsyncKeyState(i32::from(VK_TAB)) < 0,
-                    GetAsyncKeyState(i32::from(VK_MENU)) < 0,
-                    GetAsyncKeyState(i32::from(VK_LEFT)) < 0,
-                    GetAsyncKeyState(i32::from(VK_UP)) < 0,
-                    GetAsyncKeyState(i32::from(VK_RIGHT)) < 0,
-                    GetAsyncKeyState(i32::from(VK_DOWN)) < 0,
-                )
-            };
-
-            set_ctrl_pressed(focused && ctrl);
-            set_shift_pressed(focused && shift);
+            set_ctrl_pressed(focused && unsafe { GetAsyncKeyState(i32::from(VK_CONTROL)) } < 0);
+            // SAFETY: `GetAsyncKeyState` takes virtual-key constants with no preconditions.
+            set_shift_pressed(focused && unsafe { GetAsyncKeyState(i32::from(VK_SHIFT)) } < 0);
 
             // Speedup when pressing tab, except when using ALT+TAB
             // to switch to another application.
-            self.base()
-                .fast_forward_key_pressed
-                .set(focused && tab && !alt);
+            self.base().fast_forward_key_pressed.set(
+                focused
+                    // SAFETY: `GetAsyncKeyState` takes virtual-key constants with no preconditions.
+                    && unsafe { GetAsyncKeyState(i32::from(VK_TAB)) } < 0
+                    // SAFETY: `GetAsyncKeyState` takes virtual-key constants with no preconditions.
+                    && unsafe { GetAsyncKeyState(i32::from(VK_MENU)) } >= 0,
+            );
 
             // Determine which directional keys are down.
             if focused {
-                let dirkeys = u8::from(left)
-                    | (u8::from(up) << 1)
-                    | (u8::from(right) << 2)
-                    | (u8::from(down) << 3);
+                // SAFETY: `GetAsyncKeyState` takes virtual-key constants with no preconditions.
+                let dirkeys = unsafe {
+                    u8::from(GetAsyncKeyState(i32::from(VK_LEFT)) < 0)
+                        + (u8::from(GetAsyncKeyState(i32::from(VK_UP)) < 0) << 1)
+                        + (u8::from(GetAsyncKeyState(i32::from(VK_RIGHT)) < 0) << 2)
+                        + (u8::from(GetAsyncKeyState(i32::from(VK_DOWN)) < 0) << 3)
+                };
                 set_dirkeys(dirkeys);
             } else {
                 set_dirkeys(0);
