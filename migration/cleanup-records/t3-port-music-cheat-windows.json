@@ -1,0 +1,14 @@
+[
+  {
+    "kind": "growth",
+    "counter": "tools_cpp",
+    "added": {
+      "tools/simulation/clocks-native.cpp": 10,
+      "tools/simulation/engines-console.cpp": 1
+    },
+    "reason": "Deleted TimerGameCalendar::SetDate and TimerGameEconomy::SetDate from src/timer/timer_game_{calendar,economy}.{h,cpp} after cheat_gui.cpp retired; routed the remaining dual-role simulation fixture calls in tools/simulation/clocks-native.cpp (openttd_rust_{calendar,economy}_set_date) and tools/simulation/engines-console.cpp (openttd_rust_calendar_set_date) directly to the kept exports under #ifdef WITH_RUST while keeping the original static methods for the reference build.",
+    "existing_alternatives": "Keeping TimerGameCalendar::SetDate and TimerGameEconomy::SetDate in production C++ solely for dual-role fixtures fails orphan-exports.py and retains dead production C++; routing through the existing exports under #ifdef WITH_RUST matches FixtureEngineEnabled and openttd_rust_backup_tile_clear in the same fixture suite.",
+    "retirement_condition": "When clocks-native.cpp (#736) and engines-console.cpp (#1448) retire.",
+    "retiring_owner": "#736, #1448"
+  }
+]
