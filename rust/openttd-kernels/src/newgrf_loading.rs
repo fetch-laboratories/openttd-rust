@@ -329,8 +329,6 @@ crate::abi::service_table! {
         pub(crate) generic: *const crate::newgrf_generic::Services,
         /// The house resolver table.
         pub(crate) houses: *const crate::town::resolver::ResolverServices,
-        /// `BuildIndustriesLegend` (`smallmap_gui.cpp`).
-        pub(crate) industry_legend: extern "C" fn(),
         /// `BuildLinkStatsLegend` (`smallmap_gui.cpp`).
         pub(crate) linkstats_legend: extern "C" fn(),
         /// The object table.
@@ -2828,7 +2826,7 @@ fn after_load_grfs(s: &Services) {
     crate::industry_gui::sort_industry_types();
 
     // Create dynamic list of industry legends for smallmap_gui.cpp
-    (s.industry_legend)();
+    crate::window_openers::build_industries_legend();
 
     // Build the routemap legend, based on the available cargos
     (s.linkstats_legend)();

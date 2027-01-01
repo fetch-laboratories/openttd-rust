@@ -70,7 +70,4 @@ void ShowDropDownListAt(Window *w, DropDownList &&list, int selected, WidgetID b
 
 void ShowDropDownList(Window *w, DropDownList &&list, int selected, WidgetID button, uint width = 0, DropDownOptions options = {});
 
-Dimension GetDropDownListDimension(const DropDownList &list);
-
-
 #endif /* DROPDOWN_TYPE_H */

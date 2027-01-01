@@ -104,6 +104,13 @@ use std::convert::Infallible;
 #[unsafe(export_name = "_config_language_file")]
 pub(crate) static CONFIG_LANGUAGE_FILE: GameState<NativeVec<u8>> = GameState::new(NativeVec::new());
 
+/// `_config_language_file = name`.
+#[expect(unsafe_code, reason = "assigns a string that C++ shares")]
+pub(crate) fn set_config_language_file(name: &[u8]) {
+    // SAFETY: The static's contract, and `name` is live for the call.
+    unsafe { NativeVec::assign(CONFIG_LANGUAGE_FILE.get(), name.as_ptr(), name.len()) };
+}
+
 /// `_scan_for_gender_data`: are we scanning for the gender of the current string? (instead of
 /// formatting it)
 static SCAN_FOR_GENDER_DATA: GameState<bool> = GameState::new(false);

@@ -992,7 +992,8 @@ pub fn settings_game() -> &'static GameSettings {
 }
 /// `_settings_newgame`.
 #[expect(unsafe_code, reason = "borrows the process-wide settings")]
-pub(crate) fn settings_newgame() -> &'static GameSettings {
+#[must_use]
+pub fn settings_newgame() -> &'static GameSettings {
     // SAFETY: As `settings_game`.
     unsafe { &*SETTINGS_NEWGAME.get() }
 }
@@ -1303,10 +1304,6 @@ impl ParticipateSurvey {
     /// Ask whether the user wants to participate.
     pub const PS_ASK: Self = Self(0);
     /// Do not participate.
-    #[allow(
-        dead_code,
-        reason = "Retain the canonical PS_NO setting value while ParticipateSurvey is reproduced."
-    )]
     pub const PS_NO: Self = Self(1);
     /// Participate in the survey.
     pub const PS_YES: Self = Self(2);

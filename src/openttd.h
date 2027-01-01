@@ -82,6 +82,5 @@ void HandleExitGameRequest();
 bool RequestNewGRFScan(struct NewGRFScanCallback *callback = nullptr);
 
 void OpenBrowser(const std::string &url);
-void ChangeAutosaveFrequency(bool reset);
 
 #endif /* OPENTTD_H */

@@ -73,9 +73,16 @@ impl SettingFlags {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SettingCategory(pub(crate) u8);
+crate::enum_type::impl_underlying!(SettingCategory, u8; to_underlying);
 impl SettingCategory {
     /// No category.
     pub const SC_NONE: Self = Self(0);
+    /// Settings displayed in the list of basic settings.
+    pub const SC_BASIC_LIST: Self = Self(1 << 0);
+    /// Settings displayed in the list of advanced settings.
+    pub const SC_ADVANCED_LIST: Self = Self(1 << 1);
+    /// Settings displayed in the list of expert settings.
+    pub const SC_EXPERT_LIST: Self = Self(1 << 2);
     /// Basic settings are part of all lists.
     pub const SC_BASIC: Self = Self(1 << 0 | 1 << 1 | 1 << 2);
     /// Advanced settings are part of advanced and expert list.
@@ -88,6 +95,7 @@ impl SettingCategory {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SettingType(u8);
+crate::enum_type::impl_underlying!(SettingType, u8; to_underlying, from_underlying);
 impl SettingType {
     /// Game setting.
     pub const ST_GAME: Self = Self(0);
@@ -95,6 +103,8 @@ impl SettingType {
     pub const ST_COMPANY: Self = Self(1);
     /// Client setting.
     pub const ST_CLIENT: Self = Self(2);
+    /// Used in setting filter to match all types.
+    pub const ST_ALL: Self = Self(3);
 }
 
 /// The class of a descriptor, for C++.
@@ -253,6 +263,16 @@ pub struct SettingDesc {
     pub(crate) body: Body,
 }
 
+impl core::fmt::Debug for SettingDesc {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("SettingDesc")
+            .field("name", &self.name())
+            .field("record", &self.record)
+            .field("startup", &self.startup)
+            .finish_non_exhaustive()
+    }
+}
+
 impl SettingDesc {
     /// A row of a table.
     pub(crate) const fn new(
@@ -294,8 +314,33 @@ impl SettingDesc {
     }
 
     /// `flags.Test(flag)`.
-    pub(crate) fn test(&self, flag: SettingFlag) -> bool {
+    #[must_use]
+    pub fn test(&self, flag: SettingFlag) -> bool {
         self.record.flags.test(flag)
+    }
+
+    /// Assigned categories of the setting (`cat`).
+    #[must_use]
+    pub const fn cat(&self) -> SettingCategory {
+        self.record.cat
+    }
+
+    /// The class of the descriptor (`kind`).
+    #[must_use]
+    pub const fn kind(&self) -> SettingKind {
+        self.record.kind
+    }
+
+    /// The interval to use between settings in the settings window (`interval`).
+    #[must_use]
+    pub const fn interval(&self) -> i32 {
+        self.record.interval
+    }
+
+    /// `IsBoolSetting`: check whether this setting is a boolean type setting.
+    #[must_use]
+    pub fn is_bool_setting(&self) -> bool {
+        self.record.kind == SettingKind::Bool
     }
 
     /// `GetVarMemType(save.conv)`.
@@ -329,6 +374,14 @@ impl SettingDesc {
         native_assert!(self.int().is_some());
         self.int()
             .unwrap_or_else(|| crate::services_assert::not_reached())
+    }
+
+    /// `AsIntSetting`: verify this descriptor is an integer-like setting (running the native
+    /// assertion) and return it.
+    #[must_use]
+    pub fn as_int_setting_ref(&self) -> &Self {
+        let _ = self.as_int_setting();
+        self
     }
 
     /// `AsStringSetting`: get the setting description of this setting as a string setting.
