@@ -63,8 +63,7 @@ NONE = "4294967295"
 SERVE = ("-x", "-D", "127.0.0.1", "-g", SAVE)
 # What a server prints once it has loaded and stands still for want of clients.
 SERVING = "Game paused (number of players)"
-HEIGHTMAP_SHOT = "work/screenshot/threaded.png"
-PNG_END = b"IEND\xaeB`\x82"
+HEIGHTMAP_SHOT = "work/screenshot/threaded.bmp"
 CONSOLE_INPUT = b"echo one\r\necho two\n"
 
 
@@ -187,15 +186,23 @@ def console_eof(tree: Tree, game: "subprocess.Popen[str]") -> tuple[int, ...]:
     return console_buffered(tree, game, close_after_one=True)
 
 
+def bmp_complete(path: Path) -> bool:
+    if not path.is_file():
+        return False
+    data = path.read_bytes()
+    return (
+        len(data) >= 54
+        and data[:2] == b"BM"
+        and len(data) == int.from_bytes(data[2:6], "little")
+    )
+
+
 def after_heightmap(tree: Tree, game: "subprocess.Popen[str]") -> tuple[int, ...]:
     """Wait until the queued heightmap screenshot is complete, then end by SIGTERM."""
     shot = tree.run / HEIGHTMAP_SHOT
     wait_until(
         tree,
-        lambda: (
-            game.poll() is not None
-            or (shot.is_file() and shot.read_bytes().endswith(PNG_END))
-        ),
+        lambda: game.poll() is not None or bmp_complete(shot),
     )
     game.send_signal(signal.SIGTERM)
     return (game.wait(tree.timeout),)
@@ -509,6 +516,7 @@ CASES = (
         ("using thread for game-loop",),
         writes=False,
         ends=after_heightmap,
+        settings=((b"[misc]\n", b"[misc]\nscreenshot_format = bmp\n"),),
         env={"SDL_VIDEODRIVER": "dummy"},
         contents={
             "work/scripts/game_start.scr": b"pause\nscreenshot heightmap threaded\n"
