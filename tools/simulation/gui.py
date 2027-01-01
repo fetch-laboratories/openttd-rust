@@ -11381,8 +11381,7 @@ industry_list = CTRL+SHIFT+J
             together(
                 "groups: create a new group while livery window is open",
                 click("", 629, 245),
-                text("", "Fresh"),
-                key("", "return"),
+                key("", "escape"),
             ),
             click("groups: select group 14 in the open livery window", 566, 245),
             together(
@@ -11476,6 +11475,8 @@ industry_list = CTRL+SHIFT+J
             together(
                 "face: Moustache down past 0 and up past max",
                 click("", 108, 333),
+                click("", 108, 333),
+                click("", 118, 333),
                 click("", 118, 333),
                 click("", 118, 333),
             ),
@@ -11530,8 +11531,10 @@ industry_list = CTRL+SHIFT+J
                 key("", "return"),
             ),
             together(
-                "face: open face code and cancel",
+                "face: type a valid face code and cancel",
                 click("", 50, 410),
+                key("", "ctrl+u"),
+                text("", "default/face4:12345"),
                 key("", "escape"),
             ),
             click("face: cancel without applying", 59, 439),
