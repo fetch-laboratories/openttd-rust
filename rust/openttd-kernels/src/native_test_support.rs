@@ -959,6 +959,7 @@ impl crate::video_driver::VideoDriver for DrawingVideoDriver {
 }
 
 /// Register the `"drawing"` video driver for `tools/simulation/drawing-primitives-console.cpp`.
+#[expect(unsafe_code, reason = "an export the fixtures call by name")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_test_register_drawing_driver(
     make_dirty: extern "C" fn(i32, i32, i32, i32),

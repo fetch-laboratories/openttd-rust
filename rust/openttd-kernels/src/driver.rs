@@ -257,6 +257,22 @@ pub(crate) fn resolutions() -> Vec<Dimension> {
     with_resolutions(<[Dimension]>::to_vec)
 }
 
+/// Clear `_resolutions` in place without releasing its capacity.
+#[cfg(all(not(openttd_dedicated), feature = "allegro"))]
+pub(crate) fn clear_resolutions() {
+    with_resolutions_mut(Vec::clear);
+}
+
+/// Append `dim` to `_resolutions` in place if it is not already present.
+#[cfg(all(not(openttd_dedicated), feature = "allegro"))]
+pub(crate) fn push_resolution_unique(dim: Dimension) {
+    with_resolutions_mut(|resolutions| {
+        if !resolutions.contains(&dim) {
+            resolutions.push(dim);
+        }
+    });
+}
+
 /// `SortResolutions`: sort `_resolutions` and remove any duplicates from the list.
 #[cfg(any(
     test,
@@ -514,13 +530,10 @@ static ACTIVE_VIDEO_INSTANCE: AtomicPtr<&'static dyn VideoDriver> = AtomicPtr::n
     reason = "registers process-exit driver cleanup via ISO C atexit"
 )]
 fn ensure_atexit_registered() {
-    unsafe extern "C" {
-        fn atexit(func: extern "C" fn()) -> std::ffi::c_int;
-    }
     if !ATEXIT_REGISTERED.swap(true, Ordering::AcqRel) {
         // SAFETY: `destroy_active_drivers_at_exit` is a plain `extern "C" fn()` living for the
         // process.
-        unsafe { atexit(destroy_active_drivers_at_exit) };
+        unsafe { libc::atexit(destroy_active_drivers_at_exit) };
     }
 }
 

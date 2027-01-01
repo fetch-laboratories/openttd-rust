@@ -39,9 +39,9 @@ static bool UpdateCursorPosition(int x, int y) { return _cursor.UpdateCursorPosi
 /** The null video driver, which also notes what it is asked to show. It is selected with "-v drawing". */
 #ifdef WITH_RUST
 extern "C" void openttd_test_register_drawing_driver(
-	void (*make_dirty)(int32_t, int32_t, int32_t, int32_t),
-	uint8_t (*use_system_cursor)(),
-	void (*destroyed)()
+	void (*make_dirty)(int32_t, int32_t, int32_t, int32_t) noexcept,
+	uint8_t (*use_system_cursor)() noexcept,
+	void (*destroyed)() noexcept
 );
 
 struct NotingDriver {
@@ -51,11 +51,11 @@ struct NotingDriver {
 
 [[maybe_unused]] static const bool _noting_driver_registered = (
 	openttd_test_register_drawing_driver(
-		[](int32_t left, int32_t top, int32_t width, int32_t height) {
+		[](int32_t left, int32_t top, int32_t width, int32_t height) noexcept {
 			format_append(NotingDriver::notes, " show {},{} {}x{}", left, top, width, height);
 		},
-		[]() -> uint8_t { return NotingDriver::has_system_cursor; },
-		[]() { fmt::print(stderr, "DRAW destroyed\n"); }
+		[]() noexcept -> uint8_t { return NotingDriver::has_system_cursor; },
+		[]() noexcept { fmt::print(stderr, "DRAW destroyed\n"); }
 	),
 	true
 );

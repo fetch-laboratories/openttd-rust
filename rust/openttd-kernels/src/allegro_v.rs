@@ -24,7 +24,7 @@ use crate::bitmath_func::{clr_bit, find_first_bit, has_bit};
 use crate::geometry_type::PointDimension;
 use crate::gfx_type::{Colour, WindowKeyCodes};
 use crate::math::is_inside_bs;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 #[cfg(feature = "allegro")]
 use crate::allegro::{self, allegro_functions};
@@ -34,9 +34,9 @@ use crate::blitter::{PaletteAnimation, current_blitter};
 use crate::debug::{Bytes, debug};
 #[cfg(feature = "allegro")]
 use crate::driver::{
-    DEFAULT_RESOLUTIONS, DriverFactory, cur_resolution_height, cur_resolution_width,
-    find_closest_resolution, get_driver_param_bool, resolution_count, rightclick_emulate,
-    set_resolutions, toggle_full_screen,
+    DEFAULT_RESOLUTIONS, DriverFactory, clear_resolutions, cur_resolution_height,
+    cur_resolution_width, find_closest_resolution, get_driver_param_bool, push_resolution_unique,
+    resolution_count, rightclick_emulate, set_resolutions, sort_resolutions, toggle_full_screen,
 };
 #[cfg(feature = "allegro")]
 use crate::error_func::user_error;
@@ -431,13 +431,29 @@ const fn wheel_delta(prev_mouse_z: i32, cur_mouse_z: i32) -> Option<i32> {
 /// next tick.
 static CLOSE_REQUESTS: AtomicUsize = AtomicUsize::new(0);
 
-/// Record one close request from Allegro's callback.
+/// Whether the process-lived Allegro close callback should record incoming close requests.
+///
+/// Allegro 4's X11 `set_close_button_callback` writes its callback pointer without taking the
+/// dispatcher lock, so `Stop` leaves the callback installed (matching pinned `VideoDriver_Allegro`)
+/// and disarms delivery atomically here instead.
+static CLOSE_CALLBACK_ARMED: AtomicBool = AtomicBool::new(false);
+
+/// Record one close request from Allegro's callback while armed.
 fn record_close_request() {
-    CLOSE_REQUESTS.fetch_add(1, Ordering::Release);
+    if CLOSE_CALLBACK_ARMED.load(Ordering::Acquire) {
+        CLOSE_REQUESTS.fetch_add(1, Ordering::Release);
+    }
 }
 
-/// Clear any stale close requests on driver start/stop.
-fn reset_close_requests() {
+/// Clear stale close requests and arm delivery for an active driver session.
+fn arm_close_requests() {
+    CLOSE_REQUESTS.store(0, Ordering::Release);
+    CLOSE_CALLBACK_ARMED.store(true, Ordering::Release);
+}
+
+/// Atomically disarm close request delivery and discard any pending requests.
+fn disarm_close_requests() {
+    CLOSE_CALLBACK_ARMED.store(false, Ordering::Release);
     CLOSE_REQUESTS.store(0, Ordering::Release);
 }
 
@@ -447,6 +463,50 @@ fn drain_close_requests_with(mut handle: impl FnMut()) {
     for _ in 0..count {
         handle();
     }
+}
+
+/// Production `VideoDriverAllegro::main_loop` control flow.
+///
+/// Drains pending close requests before starting the game thread so a close queued during startup
+/// (including bootstrap entry) exits before the worker runs its first tick, and drains again before
+/// each GUI tick and before each sleep.
+fn run_main_loop<E>(
+    mut exit_game: impl FnMut() -> bool,
+    mut drain_closes: impl FnMut(),
+    mut start_game_thread: impl FnMut(),
+    mut stop_game_thread: impl FnMut(),
+    mut tick_gui: impl FnMut() -> Result<(), E>,
+    mut sleep_till_next_tick: impl FnMut(),
+) -> Result<(), E> {
+    drain_closes();
+    if exit_game() {
+        return Ok(());
+    }
+
+    start_game_thread();
+
+    loop {
+        drain_closes();
+        if exit_game() {
+            break;
+        }
+
+        let result = tick_gui();
+        if result.is_err() {
+            stop_game_thread();
+            return result;
+        }
+
+        drain_closes();
+        if exit_game() {
+            break;
+        }
+
+        sleep_till_next_tick();
+    }
+
+    stop_game_thread();
+    Ok(())
 }
 
 #[cfg(feature = "allegro")]
@@ -609,18 +669,33 @@ mod ffi {
         unsafe { keypressed() != 0 }
     }
 
-    /// Volatile read of Allegro's `(mouse_x, mouse_y, mouse_z, mouse_b)`.
-    #[expect(unsafe_code, reason = "volatile reads of Allegro's mouse globals")]
-    pub(super) fn read_mouse_state() -> (i32, i32, i32, i32) {
-        // SAFETY: Allegro declares all four mouse globals as `volatile int`.
+    /// Volatile read of Allegro's `mouse_b`.
+    #[expect(unsafe_code, reason = "volatile read of Allegro's mouse_b global")]
+    pub(super) fn read_mouse_buttons() -> i32 {
+        // SAFETY: Allegro declares `mouse_b` as `volatile int`.
+        unsafe { (&raw const mouse_b).read_volatile() }
+    }
+
+    /// Volatile reads of Allegro's `(mouse_x, mouse_y)`.
+    #[expect(
+        unsafe_code,
+        reason = "volatile reads of Allegro's mouse_x and mouse_y globals"
+    )]
+    pub(super) fn read_mouse_pos() -> (i32, i32) {
+        // SAFETY: Allegro declares `mouse_x` and `mouse_y` as `volatile int`.
         unsafe {
             (
                 (&raw const mouse_x).read_volatile(),
                 (&raw const mouse_y).read_volatile(),
-                (&raw const mouse_z).read_volatile(),
-                (&raw const mouse_b).read_volatile(),
             )
         }
+    }
+
+    /// Volatile read of Allegro's `mouse_z`.
+    #[expect(unsafe_code, reason = "volatile read of Allegro's mouse_z global")]
+    pub(super) fn read_mouse_wheel() -> i32 {
+        // SAFETY: Allegro declares `mouse_z` as `volatile int`.
+        unsafe { (&raw const mouse_z).read_volatile() }
     }
 }
 
@@ -781,14 +856,14 @@ fn get_video_modes() {
     // SAFETY: Main thread with Allegro initialized.
     unsafe { ffi::set_gfx_mode(card, 640, 480, 0, 0) };
 
-    let mut resolutions = Vec::new();
-
     // SAFETY: `gfx_driver` is set by `set_gfx_mode`; `mode_list` is checked for null.
     let mode_list = unsafe { ffi::get_gfx_mode_list((*ffi::gfx_driver).id) };
     if mode_list.is_null() {
         set_resolutions(&DEFAULT_RESOLUTIONS);
         return;
     }
+
+    clear_resolutions();
 
     // SAFETY: `mode_list` is non-null and `mode` is terminated by an entry with `bpp == 0`.
     unsafe {
@@ -802,19 +877,16 @@ fn get_video_modes() {
             let w = mode.width.cast_unsigned();
             let h = mode.height.cast_unsigned();
             if w >= 640 && h >= 480 {
-                let dim = Dimension {
+                push_resolution_unique(Dimension {
                     width: w,
                     height: h,
-                };
-                if !resolutions.contains(&dim) {
-                    resolutions.push(dim);
-                }
+                });
             }
             i += 1;
         }
     }
 
-    set_resolutions(&resolutions);
+    sort_resolutions();
 
     // SAFETY: `mode_list` came from `get_gfx_mode_list` and is non-null.
     unsafe { ffi::destroy_gfx_mode_list(mode_list) };
@@ -892,7 +964,7 @@ fn create_main_surface(mut w: u32, mut h: u32) -> bool {
     // Set the mouse at the place where we expect it
     // SAFETY: Main thread with mouse installed.
     unsafe { ffi::poll_mouse() };
-    let (mx, my, _, _) = ffi::read_mouse_state();
+    let (mx, my) = ffi::read_mouse_pos();
     cursor().pos.set(Point { x: mx, y: my });
 
     current_blitter().post_resize();
@@ -947,14 +1019,14 @@ impl GuiTick for VideoDriverAllegro {
         unsafe { ffi::poll_mouse() };
 
         let mut mouse_action = false;
-        let (mx, my, cur_z, cur_b) = ffi::read_mouse_state();
-        let shifts = ffi::read_key_shifts();
 
         // Mouse buttons
+        let cur_b = ffi::read_mouse_buttons();
         // SAFETY: `PREV_BUTTON_STATE` is accessed only on the main thread.
         let prev_button_slot = unsafe { &*PREV_BUTTON_STATE.get() };
         let prev_b = prev_button_slot.get();
         if prev_b != cur_b {
+            let shifts = ffi::read_key_shifts();
             let mut buttons = MouseButtons {
                 left: ButtonState {
                     down: crate::gfx_func::screen::left_button_down(),
@@ -982,6 +1054,7 @@ impl GuiTick for VideoDriverAllegro {
         }
 
         // Mouse movement
+        let (mx, my) = ffi::read_mouse_pos();
         if update_cursor_position(mx, my) {
             let pos = cursor().pos.get();
             // SAFETY: Main thread with Allegro mouse installed.
@@ -992,6 +1065,9 @@ impl GuiTick for VideoDriverAllegro {
             mouse_action = true;
         }
 
+        // Read `mouse_z` after `position_mouse`, which calls `update_mouse` and can publish wheel
+        // changes in the same poll.
+        let cur_z = ffi::read_mouse_wheel();
         // SAFETY: `PREV_MOUSE_Z` is accessed only on the main thread.
         let prev_z_slot = unsafe { &*PREV_MOUSE_Z.get() };
         if let Some(wheel) = wheel_delta(prev_z_slot.get(), cur_z) {
@@ -1114,7 +1190,7 @@ impl VideoDriver for VideoDriverAllegro {
         reason = "initializes Allegro subsystems, debug signal handlers, and close callback"
     )]
     fn start(&self, parm: &[&[u8]]) -> Result<(), Cow<'static, [u8]>> {
-        reset_close_requests();
+        disarm_close_requests();
         base().reset();
         allegro::install_core().map_err(|e| Cow::Borrowed(e.as_bytes()))?;
 
@@ -1142,7 +1218,8 @@ impl VideoDriver for VideoDriverAllegro {
             return Err(Cow::Borrowed(b"Failed to set up Allegro video"));
         }
         mark_whole_screen_dirty();
-        // SAFETY: `close_button_callback` is a valid `extern "C" fn()`.
+        arm_close_requests();
+        // SAFETY: `close_button_callback` is a process-lived `extern "C" fn()`.
         unsafe { ffi::set_close_button_callback(Some(close_button_callback)) };
 
         base().is_game_threaded.set(
@@ -1153,14 +1230,11 @@ impl VideoDriver for VideoDriverAllegro {
         Ok(())
     }
 
-    #[expect(
-        unsafe_code,
-        reason = "unregisters the Allegro close callback before uninstalling Allegro"
-    )]
     fn stop(&self) {
-        // SAFETY: Unregister the callback before tearing down Allegro so no late X11 event fires.
-        unsafe { ffi::set_close_button_callback(None) };
-        reset_close_requests();
+        // Leave the process-lived callback registered (matching pinned `VideoDriver_Allegro::Stop`
+        // and avoiding Allegro X11's unlocked callback pointer write during shutdown) and disarm
+        // request delivery atomically before tearing down Allegro.
+        disarm_close_requests();
         allegro::uninstall();
     }
 
@@ -1169,30 +1243,14 @@ impl VideoDriver for VideoDriverAllegro {
     }
 
     fn main_loop(&self, session: &Session<'_>) -> Outcome {
-        VideoDriverBase::start_game_thread(&BASE);
-
-        loop {
-            Self::drain_pending_close_requests();
-            if crate::openttd::exit_game() {
-                break;
-            }
-
-            let result = base().tick_gui(session, self);
-            if result.is_err() {
-                base().stop_game_thread();
-                return result;
-            }
-
-            Self::drain_pending_close_requests();
-            if crate::openttd::exit_game() {
-                break;
-            }
-
-            base().sleep_till_next_tick();
-        }
-
-        base().stop_game_thread();
-        Ok(())
+        run_main_loop(
+            crate::openttd::exit_game,
+            Self::drain_pending_close_requests,
+            || VideoDriverBase::start_game_thread(&BASE),
+            || base().stop_game_thread(),
+            || base().tick_gui(session, self),
+            || base().sleep_till_next_tick(),
+        )
     }
 
     fn change_resolution(&self, w: i32, h: i32) -> bool {
@@ -1413,31 +1471,70 @@ mod tests {
     }
 
     #[test]
-    fn close_requests_preserve_multiplicity_reset_and_drain_before_tick() {
-        reset_close_requests();
-        record_close_request();
+    fn close_requests_preserve_multiplicity_arm_disarm_and_drain_in_production_loop() {
+        // 1. A close queued during startup exits before the game thread starts.
+        arm_close_requests();
         record_close_request();
         record_close_request();
 
-        let mut events = Vec::new();
-        let mut exited = false;
-        // Simulate main_loop edge: drain runs before the exit check and before tick_gui.
-        drain_close_requests_with(|| {
-            events.push("close");
-            exited = true;
-        });
-        if !exited {
-            events.push("tick");
-        }
-        assert_eq!(events, ["close", "close", "close"]);
+        let events = std::cell::RefCell::new(Vec::new());
+        let exited = std::cell::Cell::new(false);
+        let result: Result<(), ()> = run_main_loop(
+            || exited.get(),
+            || {
+                drain_close_requests_with(|| {
+                    events.borrow_mut().push("close");
+                    exited.set(true);
+                });
+            },
+            || events.borrow_mut().push("start"),
+            || events.borrow_mut().push("stop"),
+            || {
+                events.borrow_mut().push("tick");
+                Ok(())
+            },
+            || events.borrow_mut().push("sleep"),
+        );
+        assert_eq!(result, Ok(()));
+        assert_eq!(*events.borrow(), ["close", "close"]);
 
-        // Second drain is empty; reset discards queued requests on Start/Stop.
+        // 2. A close queued during sleep drains before the next due tick and preserves
+        // multiplicity.
+        arm_close_requests();
+        events.borrow_mut().clear();
+        exited.set(false);
+        let result: Result<(), ()> = run_main_loop(
+            || exited.get(),
+            || {
+                drain_close_requests_with(|| {
+                    events.borrow_mut().push("close");
+                    exited.set(true);
+                });
+            },
+            || events.borrow_mut().push("start"),
+            || events.borrow_mut().push("stop"),
+            || {
+                events.borrow_mut().push("tick");
+                Ok(())
+            },
+            || {
+                events.borrow_mut().push("sleep");
+                record_close_request();
+                record_close_request();
+                record_close_request();
+            },
+        );
+        assert_eq!(result, Ok(()));
+        assert_eq!(
+            *events.borrow(),
+            ["start", "tick", "sleep", "close", "close", "close", "stop"]
+        );
+
+        // 3. Disarming discards pending requests and suppresses late callbacks during shutdown.
+        record_close_request();
+        disarm_close_requests();
+        record_close_request();
         let mut again = 0;
-        drain_close_requests_with(|| again += 1);
-        assert_eq!(again, 0);
-
-        record_close_request();
-        reset_close_requests();
         drain_close_requests_with(|| again += 1);
         assert_eq!(again, 0);
     }
