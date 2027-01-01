@@ -331,6 +331,16 @@ impl ScrollbarRef {
         self.set_position(self.pos().wrapping_add(difference))
     }
 
+    /// `IsVisible`: checks whether the given position is within the visible range of the scrollbar.
+    #[expect(
+        clippy::cast_sign_loss,
+        reason = "IsInsideBS takes the int position and capacity as size_t (core/math_func.hpp)"
+    )]
+    #[must_use]
+    pub fn is_visible(self, pos: i32) -> bool {
+        crate::math::is_inside_bs(pos as usize, self.pos() as usize, self.cap() as usize)
+    }
+
     /// `ScrollTowards`: scroll towards the given position; if the item is visible nothing happens,
     /// otherwise it will be shown either at the bottom or top of the window depending on where in
     /// the list it was.

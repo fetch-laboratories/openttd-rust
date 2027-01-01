@@ -45,6 +45,8 @@ pub const SPR_IMG_DELETE_RIGHT: SpriteID = SPR_OPENTTD_BASE + 167;
 pub const SPR_WINDOW_DEFSIZE: SpriteID = SPR_OPENTTD_BASE + 168;
 /// `SPR_CLOSEBOX`.
 pub const SPR_CLOSEBOX: SpriteID = 143;
+/// `SPR_SQUARE`: coloured square (used for newgrf compatibility).
+pub const SPR_SQUARE: SpriteID = SPR_OPENTTD_BASE + 38;
 /// `SPR_CIRCLE_FOLDED`: (+) icon.
 pub const SPR_CIRCLE_FOLDED: SpriteID = SPR_OPENTTD_BASE + 147;
 /// `SPR_CIRCLE_UNFOLDED`: (-) icon.

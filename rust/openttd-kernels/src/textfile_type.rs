@@ -11,9 +11,11 @@
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TextfileType(u8);
-crate::enum_type::impl_underlying!(TextfileType, u8; to_underlying);
+crate::enum_type::impl_underlying!(TextfileType, u8; to_underlying, from_underlying);
 
 impl TextfileType {
+    /// First content textfile type
+    pub const TFT_CONTENT_BEGIN: Self = Self(0);
     /// Content readme
     pub const TFT_README: Self = Self(0);
     /// Content changelog

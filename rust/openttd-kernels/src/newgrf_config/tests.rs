@@ -327,31 +327,13 @@ fn parameter_values_and_defaults() {
     past.def_value = 77;
 
     // A parameter past the vector's end reads 0, and a write grows the vector to it.
-    // SAFETY: The test owns the config.
-    let value = move |info: &GRFParameterInfo| unsafe { (*c).get_value(info) };
-    let param = move || {
-        // SAFETY: The test owns the config, and the slice is copied before the next write.
-        unsafe { (*c).param.to_vec() }
-    };
-    assert_eq!(value(&full), 0);
-    take();
-    set_value(c, &raw const full, 1);
-    assert_eq!(param(), [5]);
-    set_value(c, &raw const full, 1000);
-    assert_eq!(value(&full), 100);
-    set_value(c, &raw const bits, 0xFF);
-    // 0xFF clamps to nothing above max_value (u32::MAX); SB writes it over three bits at 4.
-    assert_eq!(param(), [100, 0, 0xFF0]);
-    assert_eq!(value(&bits), 7);
-    // Each write dirties the options window's NewGRF state, and nothing else.
-    let dirty = Effect::SetWindowDirty(
-        WindowClass::WC_GAME_OPTIONS,
-        WindowNumber::from(WindowNumberEnum::WN_GAME_OPTIONS_NEWGRF_STATE),
-    );
-    assert_eq!(take(), [dirty; 3]);
-
-    // Defaults clear the parameters first, then apply only with has_param_defaults.
+    // Place `full` at row 0 and mapped bitfield `bits` (param_nr = 2 != row 1) at row 1,
+    // with an absent descriptor at row 2 (falling back to `GRFParameterInfo::new(2)`).
     let infos = [
+        OptionalGRFParameterInfo {
+            has_value: true,
+            value: full.clone(),
+        },
         OptionalGRFParameterInfo {
             has_value: true,
             value: bits.clone(),
@@ -366,12 +348,46 @@ fn parameter_values_and_defaults() {
         // SAFETY: The test owns the config, and no body runs during the push.
         unsafe { (*c).param_info.push(info) };
     }
+    // SAFETY: The test owns the config.
+    let value = move |info: &GRFParameterInfo| unsafe { (*c).get_value(info) };
+    let param = move || {
+        // SAFETY: The test owns the config, and the slice is copied before the next write.
+        unsafe { (*c).param.to_vec() }
+    };
+    assert_eq!(value(&full), 0);
+    take();
+    // SAFETY: The test owns the config.
+    unsafe { (*c).set_param_value_at(0, 1) };
+    assert_eq!(param(), [5]);
+    // SAFETY: The test owns the config.
+    unsafe { (*c).set_param_value_at(0, 1000) };
+    assert_eq!(value(&full), 100);
+    // Row 1 maps to param_nr 2 (not 1); 0xFF clamps to nothing above max_value (u32::MAX) and
+    // SB writes it over three bits at bit 4 of param[2], leaving param[1] untouched.
+    // SAFETY: The test owns the config.
+    unsafe { (*c).set_param_value_at(1, 0xFF) };
+    assert_eq!(param(), [100, 0, 0xFF0]);
+    assert_eq!(value(&bits), 7);
+    // Row 2 has no descriptor and falls back to `GRFParameterInfo::new(2)` (full 32-bit word).
+    // SAFETY: The test owns the config.
+    unsafe { (*c).set_param_value_at(2, 0x1234_5678) };
+    assert_eq!(param(), [100, 0, 0x1234_5678]);
+    // Each write dirties the options window's NewGRF state, and nothing else.
+    let dirty = Effect::SetWindowDirty(
+        WindowClass::WC_GAME_OPTIONS,
+        WindowNumber::from(WindowNumberEnum::WN_GAME_OPTIONS_NEWGRF_STATE),
+    );
+    assert_eq!(take(), [dirty; 4]);
+
+    // Defaults clear the parameters first, then apply only with has_param_defaults.
+    // Row 0 (`full`, def_value 0) clamps to min_value 5; row 1 (`bits`, def_value 6) writes
+    // 0x60 into param[2]; row 3 (`past`, def_value 77) writes 77 into param[6].
     set_parameter_defaults(c);
     assert_eq!(param(), Vec::<u32>::new());
     // SAFETY: As above.
     unsafe { (*c).has_param_defaults = true };
     set_parameter_defaults(c);
-    assert_eq!(param(), [0, 0, 0x60, 0, 0, 0, 77]);
+    assert_eq!(param(), [5, 0, 0x60, 0, 0, 0, 77]);
     delete_config(c);
 }
 

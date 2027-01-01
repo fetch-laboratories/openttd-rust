@@ -191,7 +191,8 @@ impl<T> NativeVec<T> {
         *self = Self::from_vec(vec);
         result
     }
-    pub(crate) fn pop(&mut self) -> Option<T> {
+    /// Remove and return the last element, or `None` if the vector is empty.
+    pub fn pop(&mut self) -> Option<T> {
         self.edit(Vec::pop)
     }
     pub(crate) fn insert(&mut self, index: usize, value: T) {

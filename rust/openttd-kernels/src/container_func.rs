@@ -20,7 +20,8 @@ pub fn include<T: PartialEq + Clone>(container: &mut Vec<T>, item: &T) -> bool {
     clippy::cast_possible_wrap,
     reason = "find_index returns the iterator distance as int"
 )]
-pub(crate) fn find_index<T: PartialEq>(container: &[T], item: &T) -> i32 {
+#[must_use]
+pub fn find_index<T: PartialEq>(container: &[T], item: &T) -> i32 {
     container
         .iter()
         .position(|value| value == item)
@@ -29,12 +30,7 @@ pub(crate) fn find_index<T: PartialEq>(container: &[T], item: &T) -> i32 {
 
 /// `Slide`: move elements between `first` and `last` to a new `position`, rotating elements
 /// in between as necessary. Returns the first and last indices after being moved.
-pub(crate) fn slide<T>(
-    container: &mut [T],
-    first: usize,
-    last: usize,
-    position: usize,
-) -> (usize, usize) {
+pub fn slide<T>(container: &mut [T], first: usize, last: usize, position: usize) -> (usize, usize) {
     if last < position {
         container[first..position].rotate_left(last - first);
         return (position - (last - first), position);

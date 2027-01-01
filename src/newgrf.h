@@ -155,6 +155,4 @@ inline std::span<const GRFFile> GetAllGRFFiles()
 	return {files.data, files.size};
 }
 
-void ShowNewGRFError();
-
 #endif /* NEWGRF_H */

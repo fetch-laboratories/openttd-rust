@@ -388,7 +388,7 @@ pub(crate) fn rescale_windows(automatic: bool, old_scale: i32, old_gui_zoom: Zoo
 }
 
 /// `ReInitAllWindows`: re-initialize all windows.
-pub(crate) fn re_init_all_windows(zoom_changed: bool) {
+pub fn re_init_all_windows(zoom_changed: bool) {
     #[cfg(test)]
     note(Effect::ReInitAllWindows(zoom_changed));
     setup_dimensions();

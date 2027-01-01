@@ -36,7 +36,7 @@ use crate::newgrf_config::{
 use crate::raw_field::{read_field, write_field};
 use crate::rev::{RevisionVariables, revision};
 use crate::saveload::{SaveLoadVersion, SavegameType};
-use crate::services::{ByteSpan, Services};
+use crate::services::Services;
 use crate::services_assert::{native_assert, not_reached};
 
 /// `Gamelog`: the log and the action in progress. The action's changes go to the last action of
@@ -100,7 +100,7 @@ fn get_gamelog_revision_string(rev: &RevisionVariables) -> Vec<u8> {
 /// `StartAction`: stores information about new action, but doesn't allocate it. Action is
 /// allocated only when there is at least one change.
 #[expect(unsafe_code, reason = "a store of the serialized global")]
-pub(crate) fn start_action(at: GamelogActionType) {
+pub fn start_action(at: GamelogActionType) {
     // do not allow starting new action without stopping the previous first
     native_assert!(action_type() == GamelogActionType::GLAT_NONE);
     write_field!(GAMELOG.get(), action_type, at);
@@ -108,7 +108,7 @@ pub(crate) fn start_action(at: GamelogActionType) {
 
 /// `StopAction`: stops logging of any changes.
 #[expect(unsafe_code, reason = "accesses of the serialized global")]
-pub(crate) fn stop_action() {
+pub fn stop_action() {
     // nobody should try to stop if there is no action in progress
     native_assert!(action_type() != GamelogActionType::GLAT_NONE);
 
@@ -699,7 +699,7 @@ pub(crate) fn grf_add_list(newg: *const GRFConfigList) {
     clippy::cast_possible_wrap,
     reason = "GRFMove takes the int of a uint distance within a list of configs"
 )]
-fn grf_update(oldc: *const GRFConfigList, newc: *const GRFConfigList) {
+pub fn grf_update(oldc: *const GRFConfigList, newc: *const GRFConfigList) {
     // `GenerateGRFList`.
     let generate = |grfc| configs(grfc).filter(|g| is_loggable_grf_config(g));
     let ol: Vec<&GRFConfig> = generate(oldc).collect();
@@ -833,51 +833,6 @@ pub(crate) fn get_overridden_identifier(c: &GRFConfig) -> &GRFIdentifier {
     }
 
     &c.ident
-}
-
-/// `_gamelog.StartAction(at)`.
-#[expect(unsafe_code, reason = "exports the entry under its C name")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_gamelog_start_action(at: GamelogActionType) {
-    start_action(at);
-}
-
-/// `_gamelog.StopAction()`.
-#[expect(unsafe_code, reason = "exports the entry under its C name")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_gamelog_stop_action() {
-    stop_action();
-}
-
-/// `_gamelog.StopAnyAction()`.
-#[expect(unsafe_code, reason = "exports the entry under its C name")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_gamelog_stop_any_action() {
-    stop_any_action();
-}
-
-/// `_gamelog.Setting(name, oldval, newval)`.
-///
-/// # Safety
-/// `name` spans readable bytes for the call.
-#[expect(unsafe_code, reason = "an export over the caller's bytes")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_gamelog_setting(name: ByteSpan, oldval: i32, newval: i32) {
-    // SAFETY: The caller's contract.
-    setting(unsafe { name.bytes() }, oldval, newval);
-}
-
-/// `_gamelog.GRFUpdate(oldc, newc)`.
-///
-/// # Safety
-/// Both are live config lists that nothing changes for the call.
-#[expect(unsafe_code, reason = "an export over live lists")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_gamelog_grf_update(
-    oldc: *const GRFConfigList,
-    newc: *const GRFConfigList,
-) {
-    grf_update(oldc, newc);
 }
 
 #[cfg(test)]

@@ -125,27 +125,6 @@ constexpr int Clamp(const int a, const int min, const int max)
 }
 
 /**
- * Clamp an unsigned integer between an interval.
- *
- * This function returns a value which is between the given interval of
- * min and max. If the given value is in this interval the value itself
- * is returned otherwise the border of the interval is returned, according
- * which side of the interval was 'left'.
- *
- * @note The min value must be less or equal of max or you get some
- *       unexpected results.
- * @param a The value to clamp/truncate.
- * @param min The minimum of the interval.
- * @param max the maximum of the interval.
- * @returns A value between min and max which is closest to a.
- * @see Clamp(int, int, int)
- */
-constexpr uint ClampU(const uint a, const uint min, const uint max)
-{
-	return Clamp<uint>(a, min, max);
-}
-
-/**
  * Clamp the given value down to lie within the requested type.
  *
  * For example ClampTo<uint8_t> will return a value clamped to the range of 0

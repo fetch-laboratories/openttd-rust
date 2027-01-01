@@ -4,10 +4,8 @@
 #define RUST_SETTINGS_FFI_H
 #include "byte_span_ffi.h"
 #include "call_ffi.h"
-#include "rust_vector.h"
 #include "../strings_type.h"
 #include "abi-record-setting_value_params.h"
-struct GRFConfig;
 struct OpenTTDIniLoadFile;
 struct OpenTTDSettingDesc;
 struct OpenTTDWindowPreferences;
@@ -30,11 +28,5 @@ uint8_t openttd_rust_set_int_setting(const OpenTTDSettingDesc &sd, int32_t value
 void openttd_rust_sandbox_settings(void *target, void (OPENTTD_RUST_CALL *append)(void *, const OpenTTDSettingDesc *) noexcept);
 /* The functions of settings_func.h. */
 void openttd_rust_save_to_config();
-/** Calls append(target, name) for each preset. */
-void openttd_rust_get_grf_preset_list(void *target, void (OPENTTD_RUST_CALL *append)(void *, OpenTTDByteSpan) noexcept);
-/** Replaces the configurations of the live `list`. */
-void openttd_rust_load_grf_preset_from_config(OpenTTDByteSpan config_name, RustVector<GRFConfig *> *list);
-void openttd_rust_save_grf_preset_to_config(OpenTTDByteSpan config_name, const RustVector<GRFConfig *> *config);
-void openttd_rust_delete_grf_preset_from_config(OpenTTDByteSpan config_name);
 }
 #endif /* RUST_SETTINGS_FFI_H */

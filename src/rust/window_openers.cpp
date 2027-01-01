@@ -85,11 +85,14 @@ static const OpenTTDWindowOpeners _rust_window_openers{
 	.show_industry_cargoes_window = [](uint8_t id) noexcept { ShowIndustryCargoesWindow(id); },
 	.show_last_news_message = []() noexcept { ShowLastNewsMessage(); },
 	.show_message_history = []() noexcept { ShowMessageHistory(); },
-	.show_missing_content_window = [](const GRFConfigList *list) noexcept { ShowMissingContentWindow(*list); },
 	.show_music_window = []() noexcept { ShowMusicWindow(); },
-	.show_network_content_list_window = []() noexcept { ShowNetworkContentListWindow(); },
+	.show_network_content_list_window = [](ContentInfo *const *infos, size_t count, uint8_t type1, uint8_t type2) noexcept {
+		ContentVector cv;
+		cv.reserve(count);
+		for (size_t i = 0; i < count; i++) cv.emplace_back(infos[i]);
+		ShowNetworkContentListWindow(cv.empty() ? nullptr : &cv, static_cast<ContentType>(type1), static_cast<ContentType>(type2));
+	},
 	.show_newgrf_inspect_window = [](uint8_t feature, uint32_t index) noexcept { ShowNewGRFInspectWindow(static_cast<GrfSpecFeature>(feature), index); },
-	.show_newgrf_settings = [](bool editable, bool show_params, bool exec_changes, GRFConfigList *config) noexcept { ShowNewGRFSettings(editable, show_params, exec_changes, *config); },
 	.show_orders_window = [](OpenTTDVehicle *v) noexcept { ShowOrdersWindow(Vehicle::FromRecord(v)); },
 	.show_save_load_dialog = [](uint8_t abstract_filetype, uint8_t fop) noexcept { ShowSaveLoadDialog(static_cast<AbstractFileType>(abstract_filetype), static_cast<SaveLoadOperation>(fop)); },
 	.show_script_debug_window = [](uint8_t show_company, bool new_window) noexcept { ShowScriptDebugWindow(CompanyID{show_company}, new_window); },

@@ -4,6 +4,7 @@
 use super::*;
 use crate::industrytype::NativeVec;
 use crate::newgrf_config::{clear_grf_config_list, new_config};
+use crate::services::ByteSpan;
 
 /// Empty the log and end any action.
 #[expect(unsafe_code, reason = "the log, which the test has to itself")]

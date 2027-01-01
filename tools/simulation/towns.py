@@ -7,7 +7,7 @@ import struct
 from pathlib import Path
 from typing import Any, Literal, NotRequired, TypedDict, cast
 
-from . import core
+from . import core, newgrf_callbacks, savegame
 from .core import (
     ROOT,
     SNAPSHOT_TICKS,
@@ -25,6 +25,7 @@ class Scenario(core.Scenario):
     growth_assignments: NotRequired[dict[int, str]]
     town_founding: NotRequired[str]
     house_definition_dir: NotRequired[str]
+    watched_cargo: NotRequired[bool]
 
 
 TOWN_STYLES = (
@@ -939,10 +940,156 @@ def scenarios(soak: bool) -> list[Scenario]:
             "short_checkpoint": True,
             "ticks": 1,
         },
+        {
+            "name": "town-house-watched-cargo",
+            "kind": "save",
+            "save": str(ROOT / "migration/saves/padhattan-ridge-1996.sav"),
+            "watched_cargo": True,
+            "short_checkpoint": True,
+            "ticks": 600,
+            "console": ["setting difficulty.disasters 0", "unpause"],
+        },
     ]
 
 
+def _prepare_watched_cargo(
+    scenario: Scenario, job: core.Job, result: core.Result
+) -> Scenario:
+    folder = job.out / scenario["name"] / "input"
+    normalized, record = core.normalize(Path(scenario["save"]), folder / "normalized")
+    data = normalized.read_bytes()
+    chunks = savegame.parse_save(data, normalized.name)
+    width = core.rows(chunks, "MAPS")[0]["dim_x"]
+    mapt = chunks["MAPT"]["raw"]
+    map8 = bytearray(chunks["MAP8"]["raw"])
+    map7 = bytearray(chunks["MAP7"]["raw"])
+    stations = [
+        (tile % width, tile // width) for tile, b in enumerate(mapt) if b >> 4 == 5
+    ]
+    rewritten: list[int] = []
+    for tile, kind in enumerate(mapt):
+        if kind >> 4 != 3:
+            continue
+        raw = int.from_bytes(map8[2 * tile : 2 * tile + 2], "big")
+        if raw & 0xFFF != 6:
+            continue
+        x, y = tile % width, tile // width
+        if any(max(abs(x - sx), abs(y - sy)) <= 5 for sx, sy in stations):
+            struct.pack_into(
+                ">H", map8, 2 * tile, (raw & 0xF000) | newgrf_callbacks.NEW_HOUSE_OFFSET
+            )
+            map7[tile] = 0
+            rewritten.append(tile)
+    if len(rewritten) != 35:
+        raise RuntimeError(
+            f"expected 35 house-6 tiles near stations, found {len(rewritten)}"
+        )
+    data = savegame.set_map_arrays(data, {"MAP8": bytes(map8), "MAP7": bytes(map7)})
+    grf_bytes = newgrf_callbacks.house_watched_cargo_grf()
+    row = savegame.NewGRFRow(
+        newgrf_callbacks.HOUSE_FILENAME,
+        newgrf_callbacks.HOUSE_GRFID,
+        newgrf_callbacks.md5sum(grf_bytes),
+    )
+    data = savegame.set_newgrfs(data, [row])
+    header: list[savegame.Field] = [
+        {"type": 6, "key": "grfid"},
+        {"type": 4, "key": "entity_id"},
+        {"type": 4, "key": "substitute_id"},
+    ]
+    houses = {
+        i: struct.pack(">IHH", 0, 0, 0)
+        for i in range(newgrf_callbacks.NEW_HOUSE_OFFSET)
+    }
+    houses[newgrf_callbacks.NEW_HOUSE_OFFSET] = struct.pack(
+        ">IHH", int.from_bytes(newgrf_callbacks.HOUSE_GRFID, "little"), 0, 6
+    )
+    data = savegame.set_elements(data, "HIDS", header, houses)
+    target = folder / "watched-cargo-input.sav"
+    target.write_bytes(data)
+    core.findings(result)["watched_cargo_input"] = {
+        **record,
+        "rewritten_tiles": len(rewritten),
+    }
+    return {**scenario, "save": str(target)}
+
+
+def _check_watched_cargo(
+    scenario: Scenario,
+    run: core.Run,
+    mode: core.Mode | Literal["capture"],
+    role: core.Role,
+    result: core.Result,
+) -> None:
+    if run["exit"] or not run["snapshots"]:
+        raise RuntimeError(f"{mode}/{role}: town-house-watched-cargo failed")
+    faults = (f"[{newgrf_callbacks.HOUSE_FILENAME}:", "FinaliseHouseArray")
+    for line in run["log"]:
+        if any(fault in line for fault in faults):
+            raise RuntimeError(f"{mode}/{role}: NewGRF error: {line}")
+    initial = read_save(Path(scenario["save"]))
+    final = read_save(run["snapshots"][-1])
+    watched = [
+        tile
+        for tile, kind in enumerate(initial["MAPT"]["raw"])
+        if kind >> 4 == 3
+        and int.from_bytes(initial["MAP8"]["raw"][2 * tile : 2 * tile + 2], "big")
+        & 0xFFF
+        == newgrf_callbacks.NEW_HOUSE_OFFSET
+    ]
+    if len(watched) != 35:
+        raise RuntimeError(
+            f"{mode}/{role}: expected 35 watched house tiles, got {len(watched)}"
+        )
+    animated = [
+        (tile, final["MAP7"]["raw"][tile])
+        for tile in watched
+        if final["MAPT"]["raw"][tile] >> 4 == 3
+        and int.from_bytes(final["MAP8"]["raw"][2 * tile : 2 * tile + 2], "big") & 0xFFF
+        == newgrf_callbacks.NEW_HOUSE_OFFSET
+        and final["MAP7"]["raw"][tile] > 0
+    ]
+    if not animated:
+        raise RuntimeError(
+            f"{mode}/{role}: no watched house-110 tile advanced its MAP7 animation frame"
+        )
+    core.findings(result)[f"{mode}_{role}_watched_cargo"] = {
+        "watched_tiles": len(watched),
+        "animated_tiles": len(animated),
+    }
+
+
+def _check_houses_founding(
+    scenario: Scenario,
+    run: core.Run,
+    mode: core.Mode | Literal["capture"],
+    role: core.Role,
+    result: core.Result,
+) -> None:
+    if counts := branch_witnesses(scenario, run, role, "house", HOUSE_BRANCHES):
+        core.findings(result)[mode + "_house_branches"] = counts
+    markers = (
+        "parent-readonly-null true",
+        "construction-production-var44-var64-var65 true",
+    )
+    if any("HOUSE_RESOLVER " + marker not in run["log"] for marker in markers):
+        raise RuntimeError("house resolver mandatory semantic marker missing")
+    if not any(line.startswith("TOWN house-done ") for line in run["log"]):
+        raise RuntimeError("house command witness missing")
+    overrides = [
+        line.split() for line in run["log"] if line.startswith("TOWN house-override ")
+    ]
+    if (
+        len(overrides) != 12
+        or {int(line[3]) for line in overrides} != {1, 2, 4}
+        or any(not any(word.startswith("rng=") for word in line) for line in overrides)
+    ):
+        raise RuntimeError("overridden-house placement/RNG trace missing")
+
+
 def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
+    if scenario.get("watched_cargo"):
+        return _prepare_watched_cargo(scenario, job, result)
     if "town_founding" in scenario:
         return prepare_founding(scenario, job, result)
     if "town_growth" in scenario:
@@ -971,6 +1118,9 @@ def check(
     role: core.Role,
     result: core.Result,
 ) -> None:
+    if scenario.get("watched_cargo"):
+        _check_watched_cargo(scenario, run, mode, role, result)
+        return
     if scenario.get("town_founding") == "data":
         check_town_data(run)
     elif scenario.get("town_founding") == "definitions" and not run["exit"]:
@@ -1005,29 +1155,7 @@ def check(
         if any("TOWN " + marker not in run["log"] for marker in markers):
             raise RuntimeError("town authority/deletion witness missing")
     elif scenario.get("town_founding") == "houses" and not run["exit"]:
-        if counts := branch_witnesses(scenario, run, role, "house", HOUSE_BRANCHES):
-            core.findings(result)[mode + "_house_branches"] = counts
-        markers = (
-            "parent-readonly-null true",
-            "construction-production-var44-var64-var65 true",
-        )
-        if any("HOUSE_RESOLVER " + marker not in run["log"] for marker in markers):
-            raise RuntimeError("house resolver mandatory semantic marker missing")
-        if not any(line.startswith("TOWN house-done ") for line in run["log"]):
-            raise RuntimeError("house command witness missing")
-        overrides = [
-            line.split()
-            for line in run["log"]
-            if line.startswith("TOWN house-override ")
-        ]
-        if (
-            len(overrides) != 12
-            or {int(line[3]) for line in overrides} != {1, 2, 4}
-            or any(
-                not any(word.startswith("rng=") for word in line) for line in overrides
-            )
-        ):
-            raise RuntimeError("overridden-house placement/RNG trace missing")
+        _check_houses_founding(scenario, run, mode, role, result)
     elif "town_founding" in scenario and not run["exit"] and run["snapshots"]:
         counts = branch_witnesses(scenario, run, role, "town", FOUNDING_BRANCHES)
         if counts:
@@ -1054,6 +1182,12 @@ def check(
 
 
 def install(scenario: Scenario, run_dir: Path) -> None:
+    if scenario.get("watched_cargo"):
+        newgrf_callbacks.install_file(
+            run_dir,
+            newgrf_callbacks.HOUSE_FILENAME,
+            newgrf_callbacks.house_watched_cargo_grf(),
+        )
     if scenario.get("town_founding") == "data":
         (run_dir / "town-data").mkdir(exist_ok=True)
         for name, text, *_ in TOWN_DATA_INPUTS:

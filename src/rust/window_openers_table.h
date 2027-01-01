@@ -4,6 +4,7 @@
 #define RUST_WINDOW_OPENERS_TABLE_H
 #include "abi-record-station_gui.h"
 #include "byte_span_ffi.h"
+struct ContentInfo;
 struct OpenTTDVehicle;
 struct OpenTTDWindow;
 #include "abi-table-window_openers.h"
