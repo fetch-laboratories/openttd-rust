@@ -14,7 +14,7 @@ from pathlib import Path
 from . import crypto_peer
 from .admin_protocol import text, u8, u16, u32
 from .console_adapter import console_adapter
-from .content_protocol import REVISION, fixture_revision, packet
+from .content_protocol import REVISION, SERVER_CONTENT, fixture_revision, packet
 from .coordinator_protocol import (
     DIRECT,
     GC_CONNECT_FAILED,
@@ -75,6 +75,7 @@ def environment() -> dict[str, str]:
         "OTTD_CONTENT_SERVER_CS": f"127.0.0.1:{CONTENT}",
         "OTTD_CONTENT_MIRROR_URI": "http://127.0.0.1:9/bananas",
         "OTTD_SURVEY_URI": "http://127.0.0.1:9/survey",
+        "OPENTTD_GUI_NO_CERTS": "1",
     }
 
 
@@ -226,6 +227,60 @@ def relayed() -> bytes:
     return packet(TURN_CONNECTED, text("127.0.0.1"))
 
 
+def content_download_metadata(
+    kind: int, cid: int, filename: str | bytes, total_size: int
+) -> bytes:
+    """The opening `SERVER_CONTENT` metadata packet of a TCP content download."""
+    raw_name = filename.encode() if isinstance(filename, str) else filename
+    return packet(
+        SERVER_CONTENT, u8(kind) + u32(cid) + u32(total_size) + raw_name + b"\0"
+    )
+
+
+def content_download_chunk(data: bytes) -> bytes:
+    """One data chunk packet of a TCP content download."""
+    return packet(SERVER_CONTENT, data)
+
+
+def content_download_end() -> bytes:
+    """The empty terminating `SERVER_CONTENT` packet of a TCP content download."""
+    return packet(SERVER_CONTENT)
+
+
+def _pack_rounds(packets: list[bytes]) -> list[bytes]:
+    """Pack wire packets into serve rounds under the library's 32 KiB buffer limit."""
+    rounds: list[bytes] = []
+    current = bytearray()
+    for wire in packets:
+        if current and len(current) + len(wire) > MAP_ROUND_BYTES:
+            rounds.append(bytes(current))
+            current = bytearray()
+        current += wire
+    if current:
+        rounds.append(bytes(current))
+    return rounds
+
+
+def content_download(
+    kind: int,
+    cid: int,
+    filename: str | bytes,
+    data: bytes,
+    *,
+    chunk_size: int = MAP_PACKET_BYTES,
+) -> list[bytes]:
+    """A full TCP content download split into serve rounds under `MAP_ROUND_BYTES`."""
+    packets = [
+        content_download_metadata(kind, cid, filename, len(data)),
+        *(
+            content_download_chunk(data[offset : offset + chunk_size])
+            for offset in range(0, len(data), chunk_size)
+        ),
+        content_download_end(),
+    ]
+    return _pack_rounds(packets)
+
+
 def _encrypted_packet(
     cipher: crypto_peer.Aead, kind: int, payload: bytes = b""
 ) -> bytes:
@@ -294,16 +349,7 @@ class Admission:
             ),
             self.map_done(),
         ]
-        rounds: list[bytes] = []
-        current = bytearray()
-        for wire in packets:
-            if current and len(current) + len(wire) > MAP_ROUND_BYTES:
-                rounds.append(bytes(current))
-                current = bytearray()
-            current += wire
-        if current:
-            rounds.append(bytes(current))
-        return rounds
+        return _pack_rounds(packets)
 
     def frame(
         self, counter: int, counter_max: int | None = None, token: int | None = None
