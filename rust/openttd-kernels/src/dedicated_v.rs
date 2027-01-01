@@ -39,9 +39,10 @@ struct VideoDriverDedicated;
 static DRIVER: &dyn VideoDriver = &VideoDriverDedicated;
 
 /// `_dedicated_video_mem`: backing pixel buffer when the selected blitter has non-zero depth.
-/// Stored as `Vec<u32>` so the allocation is 4-byte aligned for 32bpp pixels and its raw pointer
-/// derived after installation remains valid without `Box` move aliasing until `Stop`.
-static DEDICATED_VIDEO_MEM: GameState<Vec<u32>> = GameState::new(Vec::new());
+/// Stored as `Option<Box<[u32]>>` so the allocation is 4-byte aligned for 32bpp pixels, matches
+/// the original's fixed-size `std::unique_ptr<uint8_t[]>`, and its raw pointer is derived after
+/// installation in place so no `Box` move invalidates it before `Stop`.
+static DEDICATED_VIDEO_MEM: GameState<Option<Box<[u32]>>> = GameState::new(None);
 
 /// Base loop state for `VideoDriver_Dedicated`.
 static BASE: GameState<VideoDriverBase> = GameState::new(VideoDriverBase::new());
@@ -353,16 +354,17 @@ impl VideoDriver for VideoDriverDedicated {
         let dst_ptr = if bpp != 0 {
             let bytes = (width as usize) * (height as usize) * (bpp / 8);
             let words = bytes.div_ceil(size_of::<u32>());
-            // SAFETY: Single-threaded driver lifecycle; the vector is installed before deriving
-            // `_screen.dst_ptr` and stays untouched until `Stop`, so no aliasing violation occurs.
+            // SAFETY: Single-threaded driver lifecycle; the boxed slice is installed into
+            // `DEDICATED_VIDEO_MEM` before deriving `_screen.dst_ptr` and stays untouched until
+            // `Stop`, so no move invalidates the pointer.
             unsafe {
                 let mem = &mut *DEDICATED_VIDEO_MEM.get();
-                *mem = vec![0u32; words];
-                mem.as_mut_ptr().cast()
+                let buf = mem.insert(vec![0u32; words].into_boxed_slice());
+                buf.as_mut_ptr().cast()
             }
         } else {
             // SAFETY: Single-threaded driver lifecycle; no screen buffer is active.
-            unsafe { *DEDICATED_VIDEO_MEM.get() = Vec::new() };
+            unsafe { *DEDICATED_VIDEO_MEM.get() = None };
             std::ptr::null_mut()
         };
 
@@ -389,7 +391,7 @@ impl VideoDriver for VideoDriverDedicated {
         #[cfg(windows)]
         platform::close_windows_console_thread();
         // SAFETY: The module's contract: single-threaded driver lifecycle.
-        unsafe { *DEDICATED_VIDEO_MEM.get() = Vec::new() };
+        unsafe { *DEDICATED_VIDEO_MEM.get() = None };
     }
 
     fn make_dirty(&self, _left: i32, _top: i32, _width: i32, _height: i32) {}

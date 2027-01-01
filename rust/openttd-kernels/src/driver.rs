@@ -896,7 +896,9 @@ pub(crate) mod testing {
     use crate::session::{Outcome, Session};
 
     /// A no-op Rust video driver for unit tests that need an active driver without C++ tables.
-    pub(crate) struct TestVideoDriver;
+    pub(crate) struct TestVideoDriver {
+        has_gui: bool,
+    }
 
     impl VideoDriver for TestVideoDriver {
         fn start(&self, _parm: &[&[u8]]) -> Result<(), &'static str> {
@@ -917,7 +919,7 @@ pub(crate) mod testing {
             "test"
         }
         fn has_gui(&self) -> bool {
-            false
+            self.has_gui
         }
     }
 
@@ -931,16 +933,20 @@ pub(crate) mod testing {
         exchange_active_driver(DriverType::DT_VIDEO, Some(active));
     }
 
-    /// Make a no-op windowless Rust video driver the active video driver of the test's process.
-    pub(crate) fn set_test_video_driver() {
-        static DRIVER: TestVideoDriver = TestVideoDriver;
+    /// Make a no-op windowless Rust video driver (`has_gui() == false`) the active video driver of
+    /// the test's process.
+    #[cfg(test)]
+    pub(crate) fn set_windowless_test_video_driver() {
+        static DRIVER: TestVideoDriver = TestVideoDriver { has_gui: false };
         set_video_driver(&DRIVER);
     }
 
-    /// Install a no-op windowless Rust video driver if no video driver is active yet.
+    /// Install a no-op GUI Rust video driver (`has_gui() == true`) if no video driver is active
+    /// yet.
     pub(crate) fn ensure_test_video_driver() {
+        static DRIVER: TestVideoDriver = TestVideoDriver { has_gui: true };
         if crate::video_driver::active().is_none() {
-            set_test_video_driver();
+            set_video_driver(&DRIVER);
         }
     }
 

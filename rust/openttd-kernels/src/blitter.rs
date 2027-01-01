@@ -36,6 +36,7 @@ mod bpp8_optimized;
 mod bpp8_simple;
 mod common;
 mod null;
+mod opengl_feature;
 #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
 mod sse;
 
@@ -183,7 +184,7 @@ impl BuildFeatures {
     /// What this build has.
     pub(crate) const CURRENT: Self = Self {
         with_dedicated: cfg!(openttd_dedicated),
-        with_opengl: cfg!(feature = "opengl"),
+        with_opengl: opengl_feature::WITH_OPENGL,
         with_sse: cfg!(openttd_sse),
     };
 }

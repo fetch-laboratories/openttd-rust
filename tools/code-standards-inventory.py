@@ -1077,11 +1077,6 @@ ORIGINAL_STATICS = (
     ),
     OriginalStatic(
         f"{RUST}/dedicated_v.rs",
-        "DEDICATED_VIDEO_MEM",
-        "src/video/dedicated_v.cpp: _dedicated_video_mem",
-    ),
-    OriginalStatic(
-        f"{RUST}/dedicated_v.rs",
         "WIN_CONSOLE_THREAD_BUFFER",
         "src/video/dedicated_v.cpp: _win_console_thread_buffer",
     ),

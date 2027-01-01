@@ -1,0 +1,14 @@
+/*
+ * This file is part of OpenTTD.
+ * OpenTTD is free software; you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation, version 2.
+ * OpenTTD is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+ * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
+ */
+
+//! Whether the crate was built with OpenGL support (`WITH_OPENGL`).
+//!
+//! Kept in its own file so the `opengl` feature gate stays independent of the build-script
+//! configuration checks in the parent module.
+
+/// Whether the `opengl` feature is enabled.
+pub(super) const WITH_OPENGL: bool = cfg!(feature = "opengl");

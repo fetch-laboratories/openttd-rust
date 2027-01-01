@@ -133,7 +133,7 @@ fn with_shared(services: &Services, shared: &Shared) -> Services {
 /// A video driver without a window: with one, or with no driver at all, the handler of Windows
 /// opens the window of the crash log.
 fn windowless_driver() {
-    crate::driver::testing::set_test_video_driver();
+    crate::driver::testing::set_windowless_test_video_driver();
 }
 
 /// Run `item` with stack in use above it, as the game's threads have. Windows takes the context in
