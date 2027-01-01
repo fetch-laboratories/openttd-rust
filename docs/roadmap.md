@@ -83,7 +83,7 @@ Planned and reviewed; each waits only for a slot unless its line says otherwise 
 
 Each needs its plan (most wait on nothing; scenarios can be written any time; list builders need not wait for other owners, #1513):
 - **Later PRs of #1510, #1517 and #1518**, after each one's PR 1 (#1518 ends with PR 2: the `script`/`ai`/`game` windows, ~1,436 lines, are not ported and wait on #1578).
-- **#1039** (seven random draws that no scenario makes, where a wrong port can desync multiplayer; scenarios only, one PR; any time).
+- **#1039** (ten gaps in random draws, which no scenario makes and where a wrong port can desync multiplayer; scenarios only, one PR; any time). The ordinary-play gaps of #156's "Worth doing first" are not ranked yet.
 - **#1511 PR 4** (depot; 3,600–4,000; any time). **#1512 PR 4** (timetable; any time), then **PR 5** (orders).
 - **#1514 PRs 2** (industry chain, subsidies) **and 3** (towns), any time. **#1515 PR 4** (company view, finances) after PR 3.
 - **#1516 PRs 1b** (coverage texts, join window; any time), **2** (link graph; any time) and **3** (small map) after PR 2. **#1519 PR 3** (content, bootstrap, survey; 4,400; any time).
@@ -109,7 +109,7 @@ Active changes & items for the next steering to judge:
 ## Trackers and exclusions
 
 Active trackers (details live on each issue):
-- **Coverage & verification:** #156 (sub-issues #1038, #1039, #1040, #1126, #1041, #1042, #1043; only #1039 was checked after the test overhauls, so check any other entry against coverage before planning from it), #736 (test-evidence retirement). Give a port its evidence in [porting's order](porting.md#evidence).
+- **Coverage & verification:** #156 (sub-issues #1038, #1039, #1040, #1126, #1041, #1042, #1043; all checked against coverage on 2027-01-01, #1734), #736 (test-evidence retirement). Give a port its evidence in [porting's order](porting.md#evidence).
 - **Speed, CI & host:** #275 (speed), #1719 (next tools batch).
 - **Phase 5's open owners:** #1510, #1511, #1512, #1514, #1515, #1516, #1517, #1518 and #1519 start from the window crate (#1595); #1448, #1501, #1502, #1521 and #1522 ([#1505](https://github.com/fetch-laboratories/openttd-rust/issues/1505)).
 - **Process & maintenance:** #1067 (fathom tracker; open: #1661, #1442, #1727, #1729, #1728, #1705, #1710), #939 (rules-to-checks candidates).
@@ -129,5 +129,5 @@ Live state is on [#3](https://github.com/fetch-laboratories/openttd-rust/issues/
 
 Retained state for `tools/housekeeping.py` (remove entries once their owning work closes):
 - Speed & stocktake: `.local/stocktake-516/`, `.local/stocktake-442/`, `.local/stocktake-430/`, `.local/worktrees/root-stocktake-430`, `.local/worktrees/root-speed-anchors-236`, `.local/speed-pass/20261219-merge235-674fbd1`, `.local/speed-pass/20261210-merge179-764d26e`, `.local/speed-pass/20261123-hardware-f80cbaf`.
-- Coverage of 2026-12-31, until #156's lists are checked: `.local/coverage/`, `.local/build-reference-coverage/`.
+- Coverage of 2027-01-01, which `coverage.py --show` reads: `.local/coverage/20270101T002710.162137Z/`.
 - Steering evidence: `.local/steering-48/`, `.local/steering-49/`, `.local/steering-50/`.
