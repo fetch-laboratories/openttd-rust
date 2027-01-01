@@ -58,6 +58,12 @@ pub fn parse_signed_integer_clamped(arg: &[u8], base: u8) -> Option<i32> {
     parse_whole(arg, base, 32, true, true).map(|value| value as i32)
 }
 
+/// `ParseInteger<int64_t>(arg, base, true)`, as [`parse_integer_clamped`].
+#[must_use]
+pub fn parse_signed_integer_clamped_i64(arg: &[u8], base: u8) -> Option<i64> {
+    parse_whole(arg, base, 64, true, true).map(u64::cast_signed)
+}
+
 /// `ParseInteger<uint64_t>(arg, base, true)`, as [`parse_integer_clamped`].
 #[must_use]
 pub fn parse_u64_clamped(arg: &[u8], base: u8) -> Option<u64> {

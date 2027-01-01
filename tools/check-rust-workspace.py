@@ -56,7 +56,7 @@ UNPAIRED = frozenset({"test-kit"})
 # The feature sets that CI checks of each crate that has features. Each set is one
 # `cargo check` in every PR's Quick and every merge group: #1669 took them from 32 to
 # 75 unnoticed, by naming ten features in one file, and cost each merge 5 minutes (#1675).
-FEATURE_SETS = {"openttd-gui": 2, "openttd-kernels": 41}
+FEATURE_SETS = {"openttd-gui": 4, "openttd-kernels": 41}
 # A feature named in a gate, an expression or in code that a build script writes.
 FEATURE_NAME = re.compile(r'\bfeature\s*=\s*\\?"([^"\\]+)\\?"')
 # A `mod name;` item with the attributes before it.

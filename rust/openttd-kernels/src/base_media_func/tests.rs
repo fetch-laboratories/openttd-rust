@@ -328,7 +328,7 @@ fn a_replaced_graphics_set_hands_on_its_use_and_an_incompatible_config() {
     reason = "reads and changes the set of the test's process"
 )]
 fn a_set_is_configurable_by_its_extra_grf() {
-    use crate::base_media_graphics::openttd_rust_graphics_set_is_configurable as configurable;
+    use crate::base_media_graphics::is_configurable as configurable;
     install_default();
     let mut set = graphics(PLAIN);
     set.base.files[crate::base_media_graphics::GraphicsFileType::GFT_EXTRA.index()].filename =
@@ -336,10 +336,10 @@ fn a_set_is_configurable_by_its_extra_grf() {
     let set = GraphicsSet::media().add_new_set(set);
     // SAFETY: The set lives for the process, and nothing else reaches it.
     unsafe {
-        assert_eq!(configurable(set), 0);
+        assert!(!configurable(set));
         let mut info = crate::newgrf_config::OptionalGRFParameterInfo::none();
         info.value = GRFParameterInfo::new(0);
         (*(*set).extra_cfg).param_info.push(info);
-        assert_eq!(configurable(set), 1);
+        assert!(configurable(set));
     }
 }

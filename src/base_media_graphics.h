@@ -23,12 +23,7 @@ enum BlitterType : uint8_t {
 #include "abi-record-base_media_graphics.h"
 
 /** All data of a graphics set. */
-struct GraphicsSet : BaseSet<OpenTTDGraphicsSet> {
-	/** Return configuration for the extra GRF, or lazily create it. */
-	GRFConfig &GetOrCreateExtraConfig() const { return *openttd_rust_graphics_set_extra_config(this); }
-	/** Whether the extra GRF has parameters. */
-	bool IsConfigurable() const { return openttd_rust_graphics_set_is_configurable(this) != 0; }
-};
+struct GraphicsSet : BaseSet<OpenTTDGraphicsSet> {};
 
 /** All data/functions related with replacing the base graphics. */
 class BaseGraphics : public BaseMedia<GraphicsSet, OpenTTDBaseSetKind::Graphics> {};
