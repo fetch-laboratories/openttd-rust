@@ -16,6 +16,7 @@ struct OpenTTDWorldObject { OpenTTDCommandCost *out, *tmp, *aux; };
 /* All calls are serialized by the game-state mutex. Progress may yield; no map
  * descriptor or owner borrow spans it. Ordinary native exceptions stay in the
  * call-local frame; Rust returns before a non-abort exception is rethrown. */
+struct OpenTTDWorldServices;
 #include "abi-table-genworld.h"
 const OpenTTDWorldServices &GetRustWorldServices() noexcept;
 extern "C" {
