@@ -407,6 +407,21 @@ pub(crate) const fn build_wgl_context_attribs(
     ]
 }
 
+/// `CO_E_NOTINITIALIZED` (`0x800401F0`): COM/WinRT apartment is not initialized on this thread.
+const CO_E_NOTINITIALIZED: i32 = 0x8004_01F0_u32.cast_signed();
+
+/// Retry a `WinRT` activation call once after acquiring process MTA usage when the first attempt
+/// fails with `CO_E_NOTINITIALIZED`, matching C++/WinRT's `get_activation_factory` path.
+fn activate_with_mta_retry<T>(
+    mut activate: impl FnMut() -> Result<T, i32>,
+    mut ensure_mta: impl FnMut() -> bool,
+) -> Result<T, i32> {
+    match activate() {
+        Err(CO_E_NOTINITIALIZED) if ensure_mta() => activate(),
+        result => result,
+    }
+}
+
 /// Try creating an OpenGL 4.5 context via `try_create`, falling back to 3.2 on failure.
 #[cfg(any(
     test,
@@ -437,9 +452,9 @@ mod platform {
         VK_NUMPAD0_CODE, VK_NUMPAD9_CODE, VK_PAUSE_CODE, VK_PRIOR_CODE, VK_RETURN_CODE,
         VK_SPACE_CODE, VK_SUBTRACT_CODE, VK_TAB_CODE, WMSZ_BOTTOM_CODE, WMSZ_BOTTOMLEFT_CODE,
         WMSZ_BOTTOMRIGHT_CODE, WMSZ_LEFT_CODE, WMSZ_RIGHT_CODE, WMSZ_TOP_CODE, WMSZ_TOPLEFT_CODE,
-        WMSZ_TOPRIGHT_CODE, apply_sizing_edge, clamped_client_size, horizontal_wheel_delta,
-        ime_caret_utf8_offset, is_foreground_light, map_windows_key_with_mods, resolve_utf16_char,
-        vertical_wheel_delta,
+        WMSZ_TOPRIGHT_CODE, activate_with_mta_retry, apply_sizing_edge, clamped_client_size,
+        horizontal_wheel_delta, ime_caret_utf8_offset, is_foreground_light,
+        map_windows_key_with_mods, resolve_utf16_char, vertical_wheel_delta,
     };
     use crate::bitmath_func::{gb, has_bit};
     use crate::blitter::current_blitter;
@@ -980,11 +995,15 @@ mod platform {
         factory: *mut *mut c_void,
     ) -> HRESULT;
 
+    /// `CoIncrementMTAUsage` signature from `combase.dll` / `ole32.dll`.
+    type CoIncrementMtaUsageFn = unsafe extern "system" fn(cookie: *mut *mut c_void) -> HRESULT;
+
     /// Cached `WinRT` entry points loaded dynamically from `combase.dll` so older Windows versions
     /// never fail at load time.
     struct CombaseProcs {
         create_string_reference: WindowsCreateStringReferenceFn,
         get_activation_factory: RoGetActivationFactoryFn,
+        increment_mta_usage: Option<CoIncrementMtaUsageFn>,
     }
 
     /// Process-wide cache of `combase.dll` `WinRT` entry points.
@@ -1001,7 +1020,11 @@ mod platform {
                 let dll = open_library(b"combase.dll").ok()?;
                 let create_sym = get_symbol(dll, b"WindowsCreateStringReference").ok()?;
                 let factory_sym = get_symbol(dll, b"RoGetActivationFactory").ok()?;
-                // SAFETY: `combase.dll` exports these symbols with the WinRT `system` ABI.
+                let mta_sym = get_symbol(dll, b"CoIncrementMTAUsage").ok().or_else(|| {
+                    let ole = open_library(b"ole32.dll").ok()?;
+                    get_symbol(ole, b"CoIncrementMTAUsage").ok()
+                });
+                // SAFETY: `combase.dll`/`ole32.dll` export these symbols with the WinRT `system` ABI.
                 unsafe {
                     Some(CombaseProcs {
                         create_string_reference: std::mem::transmute::<
@@ -1012,6 +1035,9 @@ mod platform {
                             *mut c_void,
                             RoGetActivationFactoryFn,
                         >(factory_sym.as_ptr()),
+                        increment_mta_usage: mta_sym.map(|sym| {
+                            std::mem::transmute::<*mut c_void, CoIncrementMtaUsageFn>(sym.as_ptr())
+                        }),
                     })
                 }
             })
@@ -1086,19 +1112,34 @@ mod platform {
             return false;
         }
 
-        let mut raw_factory: *mut c_void = null_mut();
-        // SAFETY: `class_id` is a valid fast-pass HSTRING and `IID_IACTIVATION_FACTORY` is static.
-        let hr = unsafe {
-            (procs.get_activation_factory)(
-                class_id,
-                &raw const IID_IACTIVATION_FACTORY,
-                &raw mut raw_factory,
-            )
-        };
-        if hr < 0 || raw_factory.is_null() {
+        let Ok(factory) = activate_with_mta_retry(
+            || {
+                let mut raw_factory: *mut c_void = null_mut();
+                // SAFETY: `class_id` is a valid fast-pass HSTRING and `IID_IACTIVATION_FACTORY` is static.
+                let hr = unsafe {
+                    (procs.get_activation_factory)(
+                        class_id,
+                        &raw const IID_IACTIVATION_FACTORY,
+                        &raw mut raw_factory,
+                    )
+                };
+                if hr < 0 || raw_factory.is_null() {
+                    Err(hr)
+                } else {
+                    Ok(ComPtr(raw_factory))
+                }
+            },
+            || {
+                let Some(increment_mta) = procs.increment_mta_usage else {
+                    return false;
+                };
+                let mut cookie: *mut c_void = null_mut();
+                // SAFETY: `cookie` is writable; MTA usage stays active for the process as in C++/WinRT.
+                unsafe { increment_mta(&raw mut cookie) >= 0 }
+            },
+        ) else {
             return false;
-        }
-        let factory = ComPtr(raw_factory);
+        };
 
         let mut raw_instance: *mut c_void = null_mut();
         // SAFETY: `IActivationFactory::ActivateInstance` is vtable slot 6.
@@ -2661,6 +2702,54 @@ mod tests {
         // Green carries weight 5.
         assert!(is_foreground_light(0, 205, 0));
         assert!(!is_foreground_light(0, 204, 0));
+    }
+
+    #[test]
+    fn winrt_activation_retries_once_after_co_e_notinitialized() {
+        // First call returns CO_E_NOTINITIALIZED; acquiring MTA usage lets the retry succeed.
+        let mut attempts = 0;
+        let mut mta_calls = 0;
+        let res = activate_with_mta_retry(
+            || {
+                attempts += 1;
+                if attempts == 1 {
+                    Err(CO_E_NOTINITIALIZED)
+                } else {
+                    Ok(42_u32)
+                }
+            },
+            || {
+                mta_calls += 1;
+                true
+            },
+        );
+        assert_eq!(res, Ok(42));
+        assert_eq!(attempts, 2);
+        assert_eq!(mta_calls, 1);
+
+        // If MTA initialization fails, no second activation attempt is made.
+        let mut attempts = 0;
+        let res: Result<u32, i32> = activate_with_mta_retry(
+            || {
+                attempts += 1;
+                Err(CO_E_NOTINITIALIZED)
+            },
+            || false,
+        );
+        assert_eq!(res, Err(CO_E_NOTINITIALIZED));
+        assert_eq!(attempts, 1);
+
+        // Direct success never requests MTA usage.
+        let mut mta_calls = 0;
+        let res = activate_with_mta_retry(
+            || Ok(7_u32),
+            || {
+                mta_calls += 1;
+                true
+            },
+        );
+        assert_eq!(res, Ok(7));
+        assert_eq!(mta_calls, 0);
     }
 
     #[test]
