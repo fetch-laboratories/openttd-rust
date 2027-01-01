@@ -685,20 +685,6 @@ pub(crate) trait GuiTick {
     fn unlock_video_buffer(&self);
 }
 
-/// Guard holding [`VideoDriverBase::game_state_mutex`] while tracking that the lock is held.
-#[cfg(all(feature = "sdl2", not(openttd_dedicated)))]
-struct GameStateLockGuard<'a> {
-    base: &'a VideoDriverBase,
-    _guard: VideoMutexGuard<'a, ()>,
-}
-
-#[cfg(all(feature = "sdl2", not(openttd_dedicated)))]
-impl Drop for GameStateLockGuard<'_> {
-    fn drop(&mut self) {
-        self.base.game_state_locked.store(false, Ordering::Relaxed);
-    }
-}
-
 /// RAII guard that removes and drops the game thread's mutex guard from [`VideoDriverBase`] when
 /// `GameLoop` finishes (normally or on error), ensuring `game_state_mutex` is always released.
 #[cfg(all(feature = "sdl2", not(openttd_dedicated)))]
@@ -733,12 +719,6 @@ pub(crate) struct VideoDriverBase {
     /// `game_thread`: running game-loop thread, if any (main thread only).
     #[cfg(all(feature = "sdl2", not(openttd_dedicated)))]
     game_thread: Cell<Option<JoinHandle<()>>>,
-    /// Whether `ottd:game` is currently running.
-    #[cfg(all(feature = "sdl2", not(openttd_dedicated)))]
-    game_thread_running: AtomicBool,
-    /// Whether `game_state_mutex` is currently held by a [`GameStateLockGuard`].
-    #[cfg(all(feature = "sdl2", not(openttd_dedicated)))]
-    game_state_locked: AtomicBool,
     /// `game_state_mutex`: serializes game state between `ottd:game` and the draw tick.
     #[cfg(all(feature = "sdl2", not(openttd_dedicated)))]
     game_state_mutex: VideoMutex<()>,
@@ -750,7 +730,7 @@ pub(crate) struct VideoDriverBase {
     /// [`Self::game_loop_pause`]. Only accessed while holding `game_state_mutex` or before
     /// `ottd:game` starts.
     #[cfg(all(feature = "sdl2", not(openttd_dedicated)))]
-    game_loop_guard: Cell<Option<GameStateLockGuard<'static>>>,
+    game_loop_guard: Cell<Option<VideoMutexGuard<'static, ()>>>,
 }
 
 impl VideoDriverBase {
@@ -781,31 +761,10 @@ impl VideoDriverBase {
             is_game_threaded: Cell::new(true),
             uses_hardware_acceleration,
             game_thread: Cell::new(None),
-            game_thread_running: AtomicBool::new(false),
-            game_state_locked: AtomicBool::new(false),
             game_state_mutex: VideoMutex::new(()),
             game_thread_wait_mutex: VideoMutex::new(()),
             game_loop_guard: Cell::new(None),
         }
-    }
-
-    /// Acquire `game_state_mutex` and mark it held for [`Self::is_game_state_serialized`].
-    #[cfg(all(feature = "sdl2", not(openttd_dedicated)))]
-    fn lock_game_state(&self) -> GameStateLockGuard<'_> {
-        let guard = self.game_state_mutex.lock();
-        self.game_state_locked.store(true, Ordering::Relaxed);
-        GameStateLockGuard {
-            base: self,
-            _guard: guard,
-        }
-    }
-
-    /// Whether game state is currently serialized (either no game thread is running or
-    /// `game_state_mutex` is held).
-    #[cfg(all(feature = "sdl2", not(openttd_dedicated)))]
-    pub(crate) fn is_game_state_serialized(&self) -> bool {
-        !self.game_thread_running.load(Ordering::Acquire)
-            || self.game_state_locked.load(Ordering::Relaxed)
     }
 
     /// Reset to `VideoDriver`'s constructor defaults on `Start`.
@@ -817,9 +776,7 @@ impl VideoDriverBase {
             self.fast_forward_key_pressed.set(false);
             self.fast_forward_via_key.set(false);
             drop(self.game_thread.take());
-            self.game_thread_running.store(false, Ordering::Release);
             drop(self.game_loop_guard.take());
-            self.game_state_locked.store(false, Ordering::Relaxed);
         }
         self.is_game_threaded.set(true);
     }
@@ -884,12 +841,12 @@ impl VideoDriverBase {
         self.advance_game_tick();
 
         if on_game_thread {
-            let guard = self.lock_game_state();
+            let guard = self.game_state_mutex.lock();
             self.game_loop_guard.set(Some(guard));
             let _slot = GameLoopGuardSlot(self);
             session.game_loop()
         } else {
-            let _guard = self.lock_game_state();
+            let _guard = self.game_state_mutex.lock();
             session.game_loop()
         }
     }
@@ -940,7 +897,6 @@ impl VideoDriverBase {
         // SAFETY: Called on the main thread before `ottd:game` runs.
         let base = unsafe { &*base_slot.get() };
         if base.is_game_threaded.get() {
-            base.game_thread_running.store(true, Ordering::Release);
             let handle = crate::thread::start_new_thread("ottd:game", move || {
                 // SAFETY: While `ottd:game` runs, only it accesses `next_game_tick`, both
                 // mutexes are `Sync`, and `game_loop_guard` is accessed only while holding
@@ -948,11 +904,7 @@ impl VideoDriverBase {
                 let base = unsafe { &*base_slot.get() };
                 base.game_thread_body(crate::command_post::session());
             });
-            let started = handle.is_some();
-            if !started {
-                base.game_thread_running.store(false, Ordering::Release);
-            }
-            base.is_game_threaded.set(started);
+            base.is_game_threaded.set(handle.is_some());
             base.game_thread.set(handle);
         }
 
@@ -978,7 +930,6 @@ impl VideoDriverBase {
         if let Some(handle) = self.game_thread.take() {
             let _ = handle.join();
         }
-        self.game_thread_running.store(false, Ordering::Release);
     }
 
     /// `VideoDriver::GameLoopPause`: pause the game-loop for a bit, releasing the game-state lock.
@@ -997,7 +948,7 @@ impl VideoDriverBase {
             let _wait = self.game_thread_wait_mutex.lock();
         }
 
-        self.game_loop_guard.set(Some(self.lock_game_state()));
+        self.game_loop_guard.set(Some(self.game_state_mutex.lock()));
     }
 
     /// `VideoDriver::Tick` for drivers without a GUI (no draw tick).
@@ -1041,7 +992,7 @@ impl VideoDriverBase {
             {
                 // Tell the game-thread to stop so we can have a go.
                 let _lock_wait = self.game_thread_wait_mutex.lock();
-                let _lock_state = self.lock_game_state();
+                let _lock_state = self.game_state_mutex.lock();
 
                 // Publish deferred PFE_VIDEO measurements from the previous paint into `_pf_data`
                 // while holding the game-state lock, before any window or command reads it.

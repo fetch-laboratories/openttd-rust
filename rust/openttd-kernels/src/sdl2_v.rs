@@ -25,8 +25,8 @@
 use crate::blitter::current_blitter;
 use crate::debug::{Bytes, debug};
 use crate::driver::{
-    cur_resolution_height, cur_resolution_width, get_driver_param_bool, get_driver_param_int,
-    rightclick_emulate, set_resolutions, toggle_full_screen, with_resolutions,
+    cur_resolution_height, cur_resolution_width, find_closest_resolution, get_driver_param_bool,
+    get_driver_param_int, rightclick_emulate, set_resolutions, toggle_full_screen,
 };
 use crate::fileio_func::fio_find_full_path;
 use crate::fileio_type::Subdirectory;
@@ -41,7 +41,7 @@ use crate::gfx_func::screen::{
     set_shift_pressed,
 };
 use crate::gfx_type::{Colour, Palette, WindowKeyCodes};
-use crate::math::{delta, is_inside_bs};
+use crate::math::is_inside_bs;
 use crate::openttd::shutdown::handle_exit_game_request;
 use crate::palette::copy_palette;
 use crate::raw_field::write_field;
@@ -379,33 +379,7 @@ fn get_available_video_mode(w: &mut u32, h: &mut u32) {
         return;
     }
 
-    with_resolutions(|resolutions| {
-        if resolutions.is_empty() {
-            return;
-        }
-
-        // Is the wanted mode among the available modes?
-        if resolutions.contains(&Dimension {
-            width: *w,
-            height: *h,
-        }) {
-            return;
-        }
-
-        // Use the closest possible resolution
-        let mut best = 0;
-        let mut best_delta =
-            delta(resolutions[0].width, *w).wrapping_mul(delta(resolutions[0].height, *h));
-        for (i, res) in resolutions.iter().enumerate().skip(1) {
-            let newdelta = delta(res.width, *w).wrapping_mul(delta(res.height, *h));
-            if newdelta < best_delta {
-                best = i;
-                best_delta = newdelta;
-            }
-        }
-        *w = resolutions[best].width;
-        *h = resolutions[best].height;
-    });
+    find_closest_resolution(w, h);
 }
 
 /// `FindStartupDisplay`: select the monitor to open the main window on.
@@ -757,8 +731,7 @@ impl SdlVideoState {
     /// `VideoDriver_SDL_Base::EditBoxGainedFocus`: this is called to indicate that an edit box has
     /// gained focus, text input mode should be enabled.
     #[expect(unsafe_code, reason = "calls SDL_StartTextInput")]
-    pub(crate) fn edit_box_gained_focus(&'static self) {
-        native_assert!(self.base().is_game_state_serialized());
+    pub(crate) fn edit_box_gained_focus(&self) {
         if !self.edit_box_focused.load(Ordering::Relaxed) {
             // SAFETY: Serialized by `game_state_mutex` while `ottd:game` runs, with SDL video
             // initialized.
@@ -770,8 +743,7 @@ impl SdlVideoState {
     /// `VideoDriver_SDL_Base::EditBoxLostFocus`: this is called to indicate that an edit box has
     /// lost focus, text input mode should be disabled.
     #[expect(unsafe_code, reason = "calls SDL_StopTextInput")]
-    pub(crate) fn edit_box_lost_focus(&'static self) {
-        native_assert!(self.base().is_game_state_serialized());
+    pub(crate) fn edit_box_lost_focus(&self) {
         if self.edit_box_focused.load(Ordering::Relaxed) {
             // SAFETY: Serialized by `game_state_mutex` while `ottd:game` runs (including when
             // `ottd:game` closes a focused edit box during `reset_window_system`), with SDL video

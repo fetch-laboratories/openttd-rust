@@ -777,6 +777,20 @@ def by_console(label: str, command: str) -> Step:
     )
 
 
+def newgame_with_same_tick_resize() -> Step:
+    """Trigger a pending mode switch and clamped resize (`40x200` -> `64x200`) in one draw tick
+    so `UpdateWindows` is skipped, `anim_buf` keeps its water pixels at `64x200`, and only
+    `32bpp-anim` `PaletteAnimate` marks the screen dirty before `Paint`."""
+    down_ret, round_1, up_ret = key("", "return").act
+    return Step(
+        "console: new game with same-tick resize",
+        "newgame 1 with clamped resize 40x200 in the same draw tick",
+        (*key("", "backquote").act, "round 2", *text("", "newgame 1").act, "round 1"),
+        (down_ret, "resize 40 200", "system", round_1, up_ret, "round 2"),
+        10,
+    )
+
+
 def land_info(tiles: Mapping[str, tuple[int, int]]) -> tuple[Step, ...]:
     """Take the tool that describes land, and click one tile after another with it."""
     return (
@@ -5646,6 +5660,8 @@ giant_screenshot = SHIFT+X
             move("move the large cursor", 200, 400),
             key("close the game options", "delete"),
             WATER,
+            resize("shrink window to 64 by 200 over water", 64, 200),
+            newgame_with_same_tick_resize(),
         ),
         ("CmdBuildTrainDepot", "CmdBuildVehicle", "CmdMoveRailVehicle"),
         settings={"gui": {"newgrf_developer_tools": "true"}},

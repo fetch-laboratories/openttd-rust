@@ -296,12 +296,8 @@ impl GuiTick for VideoDriverSdlDefault {
             state().with_local_palette(|local| local.count_dirty = 0);
         }
 
-        // Check if we need to redraw the screen (re-read after palette animation, which may
-        // expand `dirty_rect` via `make_dirty`).
+        // Re-read `dirty_rect` after palette animation, which may expand it via `make_dirty`.
         let dirty = state().dirty_rect();
-        if is_empty_rect(&dirty) {
-            return;
-        }
 
         let mut r = sdl2::Rect {
             x: dirty.left,

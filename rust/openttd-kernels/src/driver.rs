@@ -39,6 +39,8 @@ use crate::game_state::{GameState, ServiceSlot};
 use crate::geometry_type::Dimension;
 use crate::industrytype::NativeVec;
 use crate::integer::parse_integer;
+#[cfg(all(feature = "sdl2", not(openttd_dedicated)))]
+use crate::math::delta;
 use crate::music_driver::MusicDriver;
 use crate::services::{ByteSpan, ffi_slice};
 use crate::sound_driver::SoundDriver;
@@ -130,9 +132,41 @@ pub(crate) fn set_cur_resolution_height(height: u32) {
 
 /// Use `_resolutions` without letting a borrow escape.
 #[expect(unsafe_code, reason = "borrows the serialized resolution list")]
-pub(crate) fn with_resolutions<R>(body: impl FnOnce(&mut Vec<Dimension>) -> R) -> R {
+fn with_resolutions<R>(body: impl FnOnce(&mut Vec<Dimension>) -> R) -> R {
     // SAFETY: The module's contract; `body` calls nothing that reenters here.
     body(unsafe { &mut *RESOLUTIONS.get() })
+}
+
+/// Clamp `(w, h)` to the closest available resolution in `_resolutions` without allocating.
+#[cfg(all(feature = "sdl2", not(openttd_dedicated)))]
+pub(crate) fn find_closest_resolution(w: &mut u32, h: &mut u32) {
+    with_resolutions(|resolutions| {
+        if resolutions.is_empty() {
+            return;
+        }
+
+        // Is the wanted mode among the available modes?
+        if resolutions.contains(&Dimension {
+            width: *w,
+            height: *h,
+        }) {
+            return;
+        }
+
+        // Use the closest possible resolution
+        let mut best = 0;
+        let mut best_delta =
+            delta(resolutions[0].width, *w).wrapping_mul(delta(resolutions[0].height, *h));
+        for (i, res) in resolutions.iter().enumerate().skip(1) {
+            let newdelta = delta(res.width, *w).wrapping_mul(delta(res.height, *h));
+            if newdelta < best_delta {
+                best = i;
+                best_delta = newdelta;
+            }
+        }
+        *w = resolutions[best].width;
+        *h = resolutions[best].height;
+    });
 }
 
 /// `_resolutions`: a copy of the available resolutions.
