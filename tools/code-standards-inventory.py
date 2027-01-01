@@ -1136,11 +1136,6 @@ ORIGINAL_STATICS = (
         "src/newgrf_badge_config.cpp: features",
     ),
     OriginalStatic(
-        "rust/openttd-gui/src/settings_gui/game_options.rs",
-        "REFRESH_RATES",
-        "src/settings_gui.cpp: _refresh_rates",
-    ),
-    OriginalStatic(
         "rust/openttd-gui/src/signs_gui.rs",
         "DEFAULT_NAME",
         "src/signs_gui.cpp: default_name",
