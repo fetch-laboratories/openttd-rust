@@ -13,6 +13,8 @@ crate-type = ["staticlib"]
 workspace = true
 
 [features]
+# FreeType support (`WITH_FREETYPE`), which adds the TrueType font controls on Unix.
+freetype = ["openttd-kernels/freetype"]
 # The debug build of the game (`_DEBUG`), with the hotkeys that only it has.
 native-debug = ["openttd-kernels/native-debug"]
 

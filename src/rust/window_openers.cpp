@@ -88,7 +88,6 @@ static const OpenTTDWindowOpeners _rust_window_openers{
 	.show_create_scenario = []() noexcept { ShowCreateScenario(); },
 	.show_depot_window = [](uint32_t tile, uint8_t type) noexcept { ShowDepotWindow(TileIndex{tile}, static_cast<VehicleType>(type)); },
 	.show_found_town_window = []() noexcept { ShowFoundTownWindow(); },
-	.show_game_options = []() noexcept { ShowGameOptions(); },
 	.show_generate_landscape = []() noexcept { ShowGenerateLandscape(); },
 	.show_gs_config_window = []() noexcept { ShowGSConfigWindow(); },
 	.show_highscore_table = []() noexcept { ShowHighscoreTable(); },

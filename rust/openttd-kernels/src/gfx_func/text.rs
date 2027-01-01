@@ -377,7 +377,8 @@ pub fn get_string_multi_line_bounding_box(str: &[u8], suggestion: Dimension) -> 
     clippy::cast_possible_wrap,
     reason = "the original's conversion of the number of lines to `uint` and `int`"
 )]
-pub(crate) fn get_string_line_count(str: &[u8], max_w: i32) -> i32 {
+#[must_use]
+pub fn get_string_line_count(str: &[u8], max_w: i32) -> i32 {
     Layouter::new(str, max_w, FontSize::FS_NORMAL).lines().len() as i32
 }
 

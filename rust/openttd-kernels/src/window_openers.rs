@@ -102,8 +102,6 @@ crate::abi::service_table! {
         pub show_depot_window: extern "C" fn(TileIndex, VehicleType),
         /// `ShowFoundTownWindow()`.
         pub show_found_town_window: extern "C" fn(),
-        /// `ShowGameOptions()`.
-        pub show_game_options: extern "C" fn(),
         /// `ShowGenerateLandscape()`.
         pub show_generate_landscape: extern "C" fn(),
         /// `ShowGSConfigWindow()`.
@@ -258,11 +256,6 @@ pub fn show_create_scenario() {
 /// `ShowFoundTownWindow` (`gui.h`): open the window to found a town. It goes with #1514.
 pub fn show_found_town_window() {
     (openers().show_found_town_window)();
-}
-
-/// `ShowGameOptions` (`gui.h`): open the game options window. It goes with #1517.
-pub fn show_game_options() {
-    (openers().show_game_options)();
 }
 
 /// `ShowGSConfigWindow` (`game/game_gui.hpp`): open the game script config window. It goes with
