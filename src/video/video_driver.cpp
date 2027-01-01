@@ -218,7 +218,7 @@ const OpenTTDVideoDriverServices &GetRustVideoDriverServices() noexcept
 		.game_loop_pause = [](void *driver) noexcept { GetVideoDriver(driver).GameLoopPause(); },
 		.get_anim_buffer = [](void *driver) noexcept -> uint8_t * { return GetVideoDriver(driver).GetAnimBuffer(); },
 		.get_info_string = [](void *driver) noexcept -> OpenTTDByteSpan { return RustByteSpan(GetVideoDriver(driver).GetInfoString()); },
-		.get_list_of_monitor_refresh_rates = [](void *driver, void (*push)(void *, int32_t), void *target) noexcept {
+		.get_list_of_monitor_refresh_rates = [](void *driver, void (*push)(void *, int32_t) noexcept, void *target) noexcept {
 			for (int rate : GetVideoDriver(driver).GetListOfMonitorRefreshRates()) {
 				push(target, rate);
 			}

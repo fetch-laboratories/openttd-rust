@@ -174,6 +174,10 @@ pub(crate) trait VideoDriver: Sync {
     }
 
     /// `HasGUI`: whether the driver has a graphical user interface with the end user.
+    /// Or in other words, whether we should spawn a thread for world generation and `NewGRF`
+    /// scanning so the graphical updates can keep coming. Otherwise progress has to be shown on
+    /// the console, which uses by definition another thread/process for display purposes.
+    /// Returns `true` for all drivers except null and dedicated.
     fn has_gui(&self) -> bool {
         true
     }
@@ -433,7 +437,26 @@ impl Instance {
         }
     }
 
-    /// `GetListOfMonitorRefreshRates`.
+    /// `GetListOfMonitorRefreshRates`, forwarding each rate directly to `push` without an
+    /// intermediate allocation on the native path.
+    pub(crate) fn write_monitor_refresh_rates(
+        self,
+        push: extern "C" fn(*mut c_void, i32),
+        target: *mut c_void,
+    ) {
+        match self {
+            Self::Rust(driver) => {
+                for rate in driver.get_list_of_monitor_refresh_rates() {
+                    push(target, rate);
+                }
+            }
+            Self::Native(driver) => {
+                (services().get_list_of_monitor_refresh_rates)(driver, push, target);
+            }
+        }
+    }
+
+    /// `GetListOfMonitorRefreshRates`, collected into a `Vec` for Rust callers.
     pub(crate) fn get_list_of_monitor_refresh_rates(self) -> Vec<i32> {
         #[expect(unsafe_code, reason = "sink pushes into the caller's local Vec")]
         extern "C" fn push(target: *mut c_void, rate: i32) {
@@ -442,30 +465,35 @@ impl Instance {
         }
         match self {
             Self::Rust(driver) => driver.get_list_of_monitor_refresh_rates(),
-            Self::Native(driver) => {
+            Self::Native(_) => {
                 let mut rates = Vec::new();
-                (services().get_list_of_monitor_refresh_rates)(
-                    driver,
-                    push,
-                    (&raw mut rates).cast(),
-                );
+                self.write_monitor_refresh_rates(push, (&raw mut rates).cast());
                 rates
             }
         }
     }
 
-    /// `GetInfoString`.
-    #[expect(unsafe_code, reason = "copies the native driver's live info string")]
-    pub(crate) fn get_info_string(self) -> Vec<u8> {
+    /// `GetInfoString`, lending the live bytes to `body` without an intermediate allocation on the
+    /// native path.
+    #[expect(unsafe_code, reason = "borrows the native driver's live info string")]
+    pub(crate) fn with_info_string<R>(self, body: impl FnOnce(&[u8]) -> R) -> R {
         match self {
-            Self::Rust(driver) => driver.get_info_string().into_owned(),
+            Self::Rust(driver) => {
+                let info = driver.get_info_string();
+                body(&info)
+            }
             Self::Native(driver) => {
                 let span = (services().get_info_string)(driver);
                 // SAFETY: The native driver returns a view into its own live `driver_info` or
-                // static name, which outlives this copy.
-                unsafe { span.bytes() }.to_vec()
+                // static name, which outlives this call.
+                body(unsafe { span.bytes() })
             }
         }
+    }
+
+    /// `GetInfoString`, owned for Rust callers.
+    pub(crate) fn get_info_string(self) -> Vec<u8> {
+        self.with_info_string(<[u8]>::to_vec)
     }
 
     /// `GameLoopPause`.
@@ -679,25 +707,24 @@ impl VideoDriverBase {
 }
 
 /// `VideoDriver::UpdateAutoResolution`: apply resolution auto-detection and clamp to sensible
-/// defaults.
-pub(crate) fn update_auto_resolution(screen_size: Dimension) {
-    let cur = crate::driver::cur_resolution();
-    if cur.width == 0 || cur.height == 0 {
+/// defaults. Calls `get_screen_size` only when either current dimension is zero.
+pub(crate) fn update_auto_resolution(get_screen_size: impl FnOnce() -> Dimension) {
+    if crate::driver::cur_resolution_width() == 0 || crate::driver::cur_resolution_height() == 0 {
         // Auto-detect a good resolution. We aim for 75% of the screen size.
         // Limit width times height times bytes per pixel to fit a 32 bit
         // integer, This way all internal drawing routines work correctly.
+        let res = get_screen_size();
         let limit = u32::from(u16::MAX) / 2;
-        let width = crate::math::clamp_u(
-            screen_size.width.wrapping_mul(3) / 4,
+        crate::driver::set_cur_resolution_width(crate::math::clamp_u(
+            res.width.wrapping_mul(3) / 4,
             DEFAULT_WINDOW_WIDTH,
             limit,
-        );
-        let height = crate::math::clamp_u(
-            screen_size.height.wrapping_mul(3) / 4,
+        ));
+        crate::driver::set_cur_resolution_height(crate::math::clamp_u(
+            res.height.wrapping_mul(3) / 4,
             DEFAULT_WINDOW_HEIGHT,
             limit,
-        );
-        crate::driver::set_cur_resolution(Dimension { width, height });
+        ));
     }
 }
 
@@ -767,9 +794,7 @@ pub extern "C" fn openttd_rust_video_driver_monitor_refresh_rates(
     push: extern "C" fn(*mut c_void, i32),
     target: *mut c_void,
 ) {
-    for rate in get_list_of_monitor_refresh_rates() {
-        push(target, rate);
-    }
+    instance().write_monitor_refresh_rates(push, target);
 }
 
 /// `VideoDriver::GetInfoString`.
@@ -779,8 +804,21 @@ pub extern "C" fn openttd_rust_video_driver_info_string(
     sink: crate::news_func::Sink,
     target: *mut c_void,
 ) {
-    let info = get_info_string();
-    sink(target, info.as_ptr(), info.len());
+    instance().with_info_string(|info| sink(target, info.as_ptr(), info.len()));
+}
+
+/// `NativeVideoDriver::UpdateAutoResolution`.
+#[expect(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_video_driver_update_auto_resolution(
+    get_screen_size: extern "C" fn(*mut c_void, *mut Dimension),
+    driver: *mut c_void,
+) {
+    update_auto_resolution(|| {
+        let mut size = Dimension::default();
+        get_screen_size(driver, &raw mut size);
+        size
+    });
 }
 
 /// `NativeVideoDriver::DrainCommandQueue`.

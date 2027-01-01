@@ -185,7 +185,9 @@ pub(crate) fn survey_configuration(survey: &mut Value) {
         if let Some(name) = active_driver_name(DriverType::DT_VIDEO) {
             survey.set("video_driver", Value::String(name.to_vec()));
         }
-        survey.set("video_info", Value::String(video.get_info_string()));
+        video.with_info_string(|info| {
+            survey.set("video_info", Value::String(info.to_vec()));
+        });
     }
     let graphics = GraphicsSet::media().get_used_set();
     if !graphics.is_null() {
@@ -195,16 +197,9 @@ pub(crate) fn survey_configuration(survey: &mut Value) {
             "graphics_set",
             Value::String(format_base_set(&graphics.base)),
         );
-        let extra_cfg = graphics.extra_cfg;
-        let params = if extra_cfg.is_null() {
-            Vec::new()
-        } else {
-            // SAFETY: The set owns its extra config once created, and never frees it.
-            unsafe { &(*extra_cfg).param }
-                .iter()
-                .map(|&v| v.into())
-                .collect()
-        };
+        let params = graphics.extra_config().map_or_else(Vec::new, |cfg| {
+            cfg.param.iter().map(|&v| v.into()).collect()
+        });
         survey.set("graphics_set_parameters", Value::Array(params));
     }
     if let Some(music) = MusicSet::media().used_base_set() {

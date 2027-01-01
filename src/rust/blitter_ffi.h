@@ -26,6 +26,7 @@ enum class OpenTTDBlitterKind : uint8_t {
 	Bpp8Optimized,
 	Bpp8Simple,
 	Null,
+	Count,          ///< Number of valid blitter kinds.
 	Invalid = 0xFF, ///< No blitter.
 };
 

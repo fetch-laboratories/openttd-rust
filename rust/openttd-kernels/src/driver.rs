@@ -81,18 +81,44 @@ pub(crate) static INI_BLITTER: GameState<NativeVec<u8>> = GameState::new(NativeV
 /// `_resolutions`: list of resolutions.
 static RESOLUTIONS: GameState<Vec<Dimension>> = GameState::new(Vec::new());
 
-/// `_cur_resolution`.
-#[expect(unsafe_code, reason = "one load of the serialized resolution")]
-pub(crate) fn cur_resolution() -> Dimension {
+/// `_cur_resolution.width`.
+#[expect(
+    unsafe_code,
+    reason = "one field-sized load of the serialized resolution"
+)]
+pub(crate) fn cur_resolution_width() -> u32 {
     // SAFETY: The module's contract.
-    unsafe { CUR_RESOLUTION.get().read() }
+    unsafe { (&raw const (*CUR_RESOLUTION.get()).width).read() }
 }
 
-/// `_cur_resolution = resolution`.
-#[expect(unsafe_code, reason = "one store of the serialized resolution")]
-pub(crate) fn set_cur_resolution(resolution: Dimension) {
+/// `_cur_resolution.height`.
+#[expect(
+    unsafe_code,
+    reason = "one field-sized load of the serialized resolution"
+)]
+pub(crate) fn cur_resolution_height() -> u32 {
     // SAFETY: The module's contract.
-    unsafe { CUR_RESOLUTION.get().write(resolution) };
+    unsafe { (&raw const (*CUR_RESOLUTION.get()).height).read() }
+}
+
+/// `_cur_resolution.width = width`.
+#[expect(
+    unsafe_code,
+    reason = "one field-sized store of the serialized resolution"
+)]
+pub(crate) fn set_cur_resolution_width(width: u32) {
+    // SAFETY: The module's contract.
+    unsafe { (&raw mut (*CUR_RESOLUTION.get()).width).write(width) };
+}
+
+/// `_cur_resolution.height = height`.
+#[expect(
+    unsafe_code,
+    reason = "one field-sized store of the serialized resolution"
+)]
+pub(crate) fn set_cur_resolution_height(height: u32) {
+    // SAFETY: The module's contract.
+    unsafe { (&raw mut (*CUR_RESOLUTION.get()).height).write(height) };
 }
 
 /// Use `_resolutions` without letting a borrow escape.
@@ -108,21 +134,10 @@ pub fn resolutions() -> Vec<Dimension> {
     with_resolutions(|resolutions| resolutions.clone())
 }
 
-/// `Dimension::operator<`: compare widths by the sign of the wrapped difference, as the original
-/// does (`core/geometry_type.hpp`), then heights.
-fn cmp_dimension(a: Dimension, b: Dimension) -> std::cmp::Ordering {
-    let x = a.width.wrapping_sub(b.width).cast_signed();
-    if x != 0 {
-        x.cmp(&0)
-    } else {
-        a.height.cmp(&b.height)
-    }
-}
-
 /// `SortResolutions`: sort `_resolutions` and remove any duplicates from the list.
 pub(crate) fn sort_resolutions() {
     with_resolutions(|resolutions| {
-        resolutions.sort_by(|&a, &b| cmp_dimension(a, b));
+        resolutions.sort_by(|&a, &b| a.cmp_original(b));
         resolutions.dedup();
     });
 }
@@ -397,13 +412,19 @@ impl Active {
 /// `GetActiveDriver`: the active driver of each type.
 static ACTIVE_DRIVERS: GameState<[Option<Active>; DriverType::ALL.len()]> =
     GameState::new([None; DriverType::ALL.len()]);
+/// Bit 0 marks a Rust video driver slot (`&'static &'static dyn VideoDriver`) in
+/// [`ACTIVE_VIDEO_INSTANCE`]; both static slots and C++ `NativeVideoDriver` objects are
+/// pointer-aligned, so bit 0 is always 0 on real pointers.
+const RUST_VIDEO_TAG: usize = 1;
+
 /// The active video driver where it is a C++ object, which `win32_v.cpp` reads in place.
 #[expect(unsafe_code, reason = "a static C++ reads by its symbol")]
 #[unsafe(export_name = "_active_video_driver")]
 static ACTIVE_VIDEO_DRIVER: AtomicPtr<c_void> = AtomicPtr::new(null_mut());
-/// The active video driver where it is a Rust driver: a thin pointer to a static
-/// `&'static dyn VideoDriver`, published by one atomic store so any thread may read it.
-static ACTIVE_RUST_VIDEO_DRIVER: AtomicPtr<&'static dyn VideoDriver> = AtomicPtr::new(null_mut());
+/// The discriminated active video driver for Rust dispatch, published in one atomic so any thread
+/// reads it in one load: null for none, bit 0 set for a static `&'static &'static dyn VideoDriver`,
+/// bit 0 clear for a C++ `NativeVideoDriver *`.
+static ACTIVE_VIDEO_INSTANCE: AtomicPtr<c_void> = AtomicPtr::new(null_mut());
 
 /// `GetActiveDriver(type)`: get the active driver for the given type.
 #[expect(unsafe_code, reason = "copies a value of the serialized state")]
@@ -419,12 +440,22 @@ fn exchange_active_driver(r#type: DriverType, active: Option<Active>) -> Option<
     let old =
         unsafe { std::mem::replace(&mut (*ACTIVE_DRIVERS.get())[usize::from(r#type.0)], active) };
     if r#type == DriverType::DT_VIDEO {
-        let (rust, native) = match active.map(|active| active.driver) {
-            Some(Driver::Video(driver)) => (std::ptr::from_ref(driver).cast_mut(), null_mut()),
-            Some(Driver::Native(driver)) => (null_mut(), driver),
+        const { assert!(align_of::<&'static dyn VideoDriver>() >= 2) };
+        let (instance, native) = match active.map(|active| active.driver) {
+            Some(Driver::Video(driver)) => (
+                std::ptr::from_ref(driver)
+                    .cast::<c_void>()
+                    .cast_mut()
+                    .map_addr(|addr| addr | RUST_VIDEO_TAG),
+                null_mut(),
+            ),
+            Some(Driver::Native(driver)) => {
+                crate::services_assert::native_assert!(driver.addr() & RUST_VIDEO_TAG == 0);
+                (driver, driver)
+            }
             _ => (null_mut(), null_mut()),
         };
-        ACTIVE_RUST_VIDEO_DRIVER.store(rust, Ordering::Release);
+        ACTIVE_VIDEO_INSTANCE.store(instance, Ordering::Release);
         ACTIVE_VIDEO_DRIVER.store(native, Ordering::Release);
     }
     old
@@ -452,22 +483,26 @@ pub(crate) fn active_sound_driver() -> Option<&'static dyn SoundDriver> {
     }
 }
 
-/// `VideoDriver::GetInstance`: the published active video driver, readable on any thread.
+/// `VideoDriver::GetInstance`: the published active video driver, readable on any thread in one
+/// atomic load.
 #[expect(
     unsafe_code,
     reason = "reads the static `&'static dyn VideoDriver` published by `exchange_active_driver`"
 )]
 pub(crate) fn active_video_driver() -> Option<crate::video_driver::Instance> {
-    let rust = ACTIVE_RUST_VIDEO_DRIVER.load(Ordering::Acquire);
-    if !rust.is_null() {
-        // SAFETY: `exchange_active_driver` stores only null or a `&'static &'static dyn VideoDriver`.
-        return Some(crate::video_driver::Instance::Rust(unsafe { *rust }));
+    let tagged = ACTIVE_VIDEO_INSTANCE.load(Ordering::Acquire);
+    if tagged.is_null() {
+        return None;
     }
-    let native = ACTIVE_VIDEO_DRIVER.load(Ordering::Acquire);
-    if !native.is_null() {
-        return Some(crate::video_driver::Instance::Native(native));
+    if tagged.addr() & RUST_VIDEO_TAG != 0 {
+        let slot = tagged
+            .map_addr(|addr| addr & !RUST_VIDEO_TAG)
+            .cast::<&'static dyn VideoDriver>();
+        // SAFETY: `exchange_active_driver` tagged a `&'static &'static dyn VideoDriver` with
+        // `RUST_VIDEO_TAG`.
+        return Some(crate::video_driver::Instance::Rust(unsafe { *slot }));
     }
-    None
+    Some(crate::video_driver::Instance::Native(tagged))
 }
 
 /// `GetDriverParam`: get a string parameter the list of parameters. `parm` holds the parameters
@@ -836,13 +871,8 @@ pub unsafe extern "C" fn openttd_rust_resolutions(count: *mut usize) -> *const D
 #[expect(unsafe_code, reason = "export over the caller's live resolution list")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_set_resolutions(data: *const Dimension, count: usize) {
-    let list = if count == 0 {
-        &[]
-    } else {
-        // SAFETY: This function's contract.
-        unsafe { std::slice::from_raw_parts(data, count) }
-    };
-    set_resolutions(list);
+    // SAFETY: This function's contract.
+    set_resolutions(unsafe { ffi_slice(data, count) });
 }
 
 /// [`parameter_value`]: a view into the parameter `p`, or a null pointer if it is not of the name.

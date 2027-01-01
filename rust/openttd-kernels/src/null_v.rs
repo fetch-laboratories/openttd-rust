@@ -13,7 +13,9 @@
 //! [`crate::driver`].
 
 use crate::debug::debug;
-use crate::driver::{DriverFactory, cur_resolution, get_driver_param_int};
+use crate::driver::{
+    DriverFactory, cur_resolution_height, cur_resolution_width, get_driver_param_int,
+};
 use crate::game_state::GameState;
 use crate::gfx_func::screen::{screen_address, screen_size_changed};
 use crate::raw_field::write_field;
@@ -53,14 +55,14 @@ impl VideoDriver for VideoDriverNull {
         #[cfg(windows)]
         crate::video_driver::disable_msvc_assert_dialog();
 
-        update_auto_resolution(DEFAULT_SCREEN_SIZE);
+        update_auto_resolution(|| DEFAULT_SCREEN_SIZE);
 
         ticks().set(get_driver_param_int(parm, b"ticks", 1000).cast_unsigned());
-        let cur = cur_resolution();
+        let (width, height) = (cur_resolution_width(), cur_resolution_height());
         let screen = screen_address();
-        write_field!(screen, width, cur.width as i32);
-        write_field!(screen, pitch, cur.width as i32);
-        write_field!(screen, height, cur.height as i32);
+        write_field!(screen, width, width as i32);
+        write_field!(screen, pitch, width as i32);
+        write_field!(screen, height, height as i32);
         write_field!(screen, dst_ptr, std::ptr::null_mut());
         screen_size_changed();
 

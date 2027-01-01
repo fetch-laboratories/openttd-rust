@@ -19,6 +19,7 @@
 #include "../zoom_type.h"
 #include "../network/network_func.h"
 #include "../rust/owned_bytes.h"
+#include "../rust/string_services.h"
 #include "../rust/video_driver_ffi.h"
 #include <atomic>
 #include <chrono>
@@ -188,14 +189,10 @@ protected:
 	 */
 	void UpdateAutoResolution()
 	{
-		if (_cur_resolution.width == 0 || _cur_resolution.height == 0) {
-			/* Auto-detect a good resolution. We aim for 75% of the screen size.
-			 * Limit width times height times bytes per pixel to fit a 32 bit
-			 * integer, This way all internal drawing routines work correctly. */
-			Dimension res = this->GetScreenSize();
-			_cur_resolution.width  = ClampU(res.width  * 3 / 4, DEFAULT_WINDOW_WIDTH, UINT16_MAX / 2);
-			_cur_resolution.height = ClampU(res.height * 3 / 4, DEFAULT_WINDOW_HEIGHT, UINT16_MAX / 2);
-		}
+		openttd_rust_video_driver_update_auto_resolution(
+			[](void *driver, Dimension *out) noexcept { *out = static_cast<NativeVideoDriver *>(driver)->GetScreenSize(); },
+			this
+		);
 	}
 
 	/**
@@ -326,7 +323,7 @@ public:
 	{
 		std::vector<int> rates;
 		openttd_rust_video_driver_monitor_refresh_rates(
-			[](void *target, int32_t rate) { static_cast<std::vector<int> *>(target)->push_back(rate); },
+			[](void *target, int32_t rate) noexcept { static_cast<std::vector<int> *>(target)->push_back(rate); },
 			&rates
 		);
 		return rates;
@@ -335,12 +332,7 @@ public:
 	std::string GetInfoString() const
 	{
 		std::string info;
-		openttd_rust_video_driver_info_string(
-			[](void *target, const uint8_t *bytes, size_t length) {
-				static_cast<std::string *>(target)->append(reinterpret_cast<const char *>(bytes), length);
-			},
-			&info
-		);
+		openttd_rust_video_driver_info_string(RustStringAppend, &info);
 		return info;
 	}
 

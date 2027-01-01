@@ -19,7 +19,7 @@
 
 use crate::company_type::CompanyID;
 use crate::debug::debug;
-use crate::driver::{DriverFactory, cur_resolution};
+use crate::driver::{DriverFactory, cur_resolution_height, cur_resolution_width};
 use crate::game_state::GameState;
 use crate::genworld::GENERATE_NEW_SEED;
 use crate::gfx_func::screen::{screen_address, screen_size_changed};
@@ -39,7 +39,9 @@ struct VideoDriverDedicated;
 static DRIVER: &dyn VideoDriver = &VideoDriverDedicated;
 
 /// `_dedicated_video_mem`: backing pixel buffer when the selected blitter has non-zero depth.
-static DEDICATED_VIDEO_MEM: GameState<Option<Box<[u8]>>> = GameState::new(None);
+/// Stored as `Vec<u32>` so the allocation is 4-byte aligned for 32bpp pixels and its raw pointer
+/// derived after installation remains valid without `Box` move aliasing until `Stop`.
+static DEDICATED_VIDEO_MEM: GameState<Vec<u32>> = GameState::new(Vec::new());
 
 /// Base loop state for `VideoDriver_Dedicated`.
 static BASE: GameState<VideoDriverBase> = GameState::new(VideoDriverBase::new());
@@ -344,27 +346,30 @@ impl VideoDriver for VideoDriverDedicated {
     )]
     fn start(&self, _parm: &[&[u8]]) -> Result<(), &'static str> {
         base().reset();
-        update_auto_resolution(DEFAULT_SCREEN_SIZE);
+        update_auto_resolution(|| DEFAULT_SCREEN_SIZE);
 
-        let cur = cur_resolution();
+        let (width, height) = (cur_resolution_width(), cur_resolution_height());
         let bpp = usize::from(crate::blitter::current_blitter().screen_depth());
         let dst_ptr = if bpp != 0 {
-            let size = (cur.width as usize) * (cur.height as usize) * (bpp / 8);
-            let mut mem = vec![0u8; size].into_boxed_slice();
-            let ptr = mem.as_mut_ptr();
-            // SAFETY: The module's contract: single-threaded driver lifecycle.
-            unsafe { *DEDICATED_VIDEO_MEM.get() = Some(mem) };
-            ptr.cast()
+            let bytes = (width as usize) * (height as usize) * (bpp / 8);
+            let words = bytes.div_ceil(size_of::<u32>());
+            // SAFETY: Single-threaded driver lifecycle; the vector is installed before deriving
+            // `_screen.dst_ptr` and stays untouched until `Stop`, so no aliasing violation occurs.
+            unsafe {
+                let mem = &mut *DEDICATED_VIDEO_MEM.get();
+                *mem = vec![0u32; words];
+                mem.as_mut_ptr().cast()
+            }
         } else {
-            // SAFETY: The module's contract: single-threaded driver lifecycle.
-            unsafe { *DEDICATED_VIDEO_MEM.get() = None };
+            // SAFETY: Single-threaded driver lifecycle; no screen buffer is active.
+            unsafe { *DEDICATED_VIDEO_MEM.get() = Vec::new() };
             std::ptr::null_mut()
         };
 
         let screen = screen_address();
-        write_field!(screen, width, cur.width as i32);
-        write_field!(screen, pitch, cur.width as i32);
-        write_field!(screen, height, cur.height as i32);
+        write_field!(screen, width, width as i32);
+        write_field!(screen, pitch, width as i32);
+        write_field!(screen, height, height as i32);
         write_field!(screen, dst_ptr, dst_ptr);
         screen_size_changed();
         crate::blitter::current_blitter().post_resize();
@@ -384,7 +389,7 @@ impl VideoDriver for VideoDriverDedicated {
         #[cfg(windows)]
         platform::close_windows_console_thread();
         // SAFETY: The module's contract: single-threaded driver lifecycle.
-        unsafe { *DEDICATED_VIDEO_MEM.get() = None };
+        unsafe { *DEDICATED_VIDEO_MEM.get() = Vec::new() };
     }
 
     fn make_dirty(&self, _left: i32, _top: i32, _width: i32, _height: i32) {}

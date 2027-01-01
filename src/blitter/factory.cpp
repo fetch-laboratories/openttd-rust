@@ -21,13 +21,12 @@ static Blitter *GetBlitter(OpenTTDBlitterKind kind)
 {
 	if (kind == OpenTTDBlitterKind::Invalid) return nullptr;
 
-	static constexpr size_t BLITTER_COUNT = 12;
+	static constexpr size_t BLITTER_COUNT = to_underlying(OpenTTDBlitterKind::Count);
 	static std::array<std::atomic<Blitter *>, BLITTER_COUNT> cache{};
 	static std::array<std::optional<Blitter>, BLITTER_COUNT> storage{};
 	static std::mutex mutex;
 
 	const size_t index = to_underlying(kind);
-	assert(index < BLITTER_COUNT);
 	if (Blitter *b = cache[index].load(std::memory_order_acquire); b != nullptr) return b;
 
 	std::lock_guard<std::mutex> lock(mutex);

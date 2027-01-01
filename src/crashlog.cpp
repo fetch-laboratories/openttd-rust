@@ -9,6 +9,7 @@
 
 #include "stdafx.h"
 #include "crashlog.h"
+#include "survey.h"
 #include "thread.h"
 #include "network/network_survey.h"
 #include "news_func.h"

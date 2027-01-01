@@ -184,8 +184,7 @@ impl BuildFeatures {
     pub(crate) const CURRENT: Self = Self {
         with_dedicated: cfg!(openttd_dedicated),
         with_opengl: cfg!(feature = "opengl"),
-        // `FindSSE.cmake` always succeeds on x86/x86_64 with the compilers we support.
-        with_sse: cfg!(any(target_arch = "x86", target_arch = "x86_64")),
+        with_sse: cfg!(openttd_sse),
     };
 }
 

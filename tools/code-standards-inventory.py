@@ -1070,6 +1070,21 @@ ORIGINAL_STATICS = (
         "src/dedicated.cpp: _log_file",
     ),
     OriginalStatic(
+        f"{RUST}/dedicated_v.rs",
+        "DEDICATED_VIDEO_MEM",
+        "src/video/dedicated_v.cpp: _dedicated_video_mem",
+    ),
+    OriginalStatic(
+        f"{RUST}/dedicated_v.rs",
+        "WIN_CONSOLE_THREAD_BUFFER",
+        "src/video/dedicated_v.cpp: _win_console_thread_buffer",
+    ),
+    OriginalStatic(
+        f"{RUST}/driver.rs",
+        "RESOLUTIONS",
+        "src/driver.cpp: _resolutions",
+    ),
+    OriginalStatic(
         f"{RUST}/extmidi.rs",
         "COMMAND_TOKENS",
         "src/music/extmidi.h: command_tokens",
