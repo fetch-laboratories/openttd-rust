@@ -699,6 +699,7 @@ pub use crate::orders::get_order_distance;
 pub use crate::orders::get_start_tick_from_date;
 pub use crate::orders::next_shared;
 pub use crate::orders::num_manual_orders;
+pub use crate::orders::num_orders;
 pub use crate::orders::order_backup_reset;
 pub use crate::orders::order_list;
 pub use crate::orders::previous_shared;

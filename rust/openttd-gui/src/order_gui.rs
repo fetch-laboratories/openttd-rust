@@ -39,9 +39,9 @@ use openttd_kernels::gui_api::{
     get_param_max_value, get_sprite_size, get_string, get_string_bounding_box,
     get_string_id_bounding_box, get_string_list_bounding_box, gfx_fill_rect, gui_zoom,
     is_engine_refittable, is_inside_bs, local_company, make_drop_down_list_string_item, maxdim,
-    networking, new_window, next_shared, order_list, parse_integer_clamped, previous_shared,
-    reset_object_to_place, scroll_main_window_to_tile, set_object_to_place_wnd, settings_client,
-    vehicle_can_use_station, vehicles_have_same_order_list, widget_dimensions,
+    networking, new_window, next_shared, num_orders, order_list, parse_integer_clamped,
+    previous_shared, reset_object_to_place, scroll_main_window_to_tile, set_object_to_place_wnd,
+    settings_client, vehicle_can_use_station, vehicles_have_same_order_list, widget_dimensions,
 };
 use openttd_kernels::language::current_text_dir;
 use openttd_kernels::order_type::{
@@ -1025,17 +1025,21 @@ impl OrdersWindow {
         )
     }
 
-    /// `OrderGetSel`: return the memorised selected order if valid, else the number of orders.
-    fn order_get_sel(&self, v: VehicleRef) -> VehicleOrderID {
+    /// `OrderGetSel` with a precomputed order count.
+    fn order_get_sel_in(&self, count: VehicleOrderID) -> VehicleOrderID {
         let num = self.selected_order.get();
-        let num_orders = get_num_orders(v);
         if let Ok(idx) = u8::try_from(num)
-            && idx < num_orders.base()
+            && idx < count.base()
         {
             VehicleOrderID::from_base(idx)
         } else {
-            num_orders
+            count
         }
+    }
+
+    /// `OrderGetSel`: return the memorised selected order if valid, else the number of orders.
+    fn order_get_sel(&self, v: VehicleRef) -> VehicleOrderID {
+        self.order_get_sel_in(get_num_orders(v))
     }
 
     /// `GetOrderFromPt`: calculate the selected order from a window-relative Y coordinate.
@@ -1315,9 +1319,9 @@ impl OrdersWindow {
     fn order_click_stop_sharing(&self, w: WindowRef, v: VehicleRef) {
         let list = order_list(v);
         let shared_orders = list.is_some_and(OrderListRef::is_shared);
-        let num_orders = list.map_or(VehicleOrderID::from_base(0), OrderListRef::get_num_orders);
+        let count = num_orders(list);
         // Don't try to stop sharing orders if 'End of Shared Orders' isn't selected.
-        if !shared_orders || self.selected_order.get() != i32::from(num_orders.base()) {
+        if !shared_orders || self.selected_order.get() != i32::from(count.base()) {
             return;
         }
         // If Ctrl is pressed, delete the order list as if we clicked the 'Delete' button.
@@ -1578,23 +1582,17 @@ impl OrdersWindow {
 
         let list = order_list(v);
         let shared_orders = list.is_some_and(OrderListRef::is_shared);
-        let num_orders = list.map_or(VehicleOrderID::from_base(0), OrderListRef::get_num_orders);
+        let count = num_orders(list);
         let selected = self.selected_order.get();
-        let sel = if let Ok(idx) = u8::try_from(selected)
-            && idx < num_orders.base()
-        {
-            VehicleOrderID::from_base(idx)
-        } else {
-            num_orders
-        };
+        let sel = self.order_get_sel_in(count);
         let order = list.and_then(|l| l.get_order_at(sel)).map(OrderRef::view);
 
         // Second row.
         // skip
-        w.set_widget_disabled_state(WID_O_SKIP, num_orders.base() <= 1);
+        w.set_widget_disabled_state(WID_O_SKIP, count.base() <= 1);
 
         // delete / stop sharing
-        if shared_orders && selected == i32::from(num_orders.base()) {
+        if shared_orders && selected == i32::from(count.base()) {
             // The 'End of Shared Orders' order is selected, show the 'stop sharing' button.
             w.set_displayed_plane(
                 WID_O_SEL_BOTTOM_MIDDLE,
@@ -1606,8 +1604,8 @@ impl OrdersWindow {
                 WID_O_SEL_BOTTOM_MIDDLE,
                 i32::from(DisplayPane::DP_BOTTOM_MIDDLE_DELETE.0),
             );
-            let disabled = (u32::from(num_orders.base())
-                + u32::from(shared_orders || num_orders.base() != 0))
+            let disabled = (u32::from(count.base())
+                + u32::from(shared_orders || count.base() != 0))
                 <= selected.cast_unsigned();
             w.set_widget_disabled_state(WID_O_DELETE, disabled);
 
@@ -1615,7 +1613,7 @@ impl OrdersWindow {
             // 'End of Orders' order or a regular order is selected.
             let nwi = w.core_widget(WID_O_DELETE);
             nwi.set_string(STR_ORDERS_DELETE_BUTTON);
-            if selected == i32::from(num_orders.base()) {
+            if selected == i32::from(count.base()) {
                 nwi.set_tool_tip(STR_ORDERS_DELETE_ALL_TOOLTIP);
             } else {
                 nwi.set_tool_tip(STR_ORDERS_DELETE_TOOLTIP);
@@ -2115,8 +2113,8 @@ impl WindowHandler for OrdersWindow {
         let dims = widget_dimensions();
         let ir = r.shrink_across(dims.frametext, dims.framerect);
         let rtl = current_text_dir() == TextDirection::TD_RTL;
-        let num_orders = list.map_or(VehicleOrderID::from_base(0), OrderListRef::get_num_orders);
-        let max_value = get_param_max_value(u64::from(num_orders.base()), 2, FontSize::FS_NORMAL);
+        let count = num_orders(list);
+        let max_value = get_param_max_value(u64::from(count.base()), 2, FontSize::FS_NORMAL);
         let arrow_sprite = if rtl { SPR_ARROW_RIGHT } else { SPR_ARROW_LEFT };
         let index_w = get_string_bounding_box(
             &get_string(STR_ORDER_INDEX, [Integer(max_value)]),
@@ -2142,7 +2140,7 @@ impl WindowHandler for OrdersWindow {
             .cast_signed();
 
         let vscroll = w.scrollbar(WID_O_SCROLLBAR);
-        let num_orders_u8 = num_orders.base();
+        let num_orders_u8 = count.base();
         let selected_order = self.selected_order.get();
         let order_over = self.order_over.get();
 

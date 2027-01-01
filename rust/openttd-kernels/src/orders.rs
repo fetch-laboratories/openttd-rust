@@ -2200,7 +2200,8 @@ pub(crate) fn iterate_lists(s: &Leaves) -> impl Iterator<Item = OrderListRef> {
 }
 
 /// `GetNumOrders()` of a vehicle whose resolved list is `list`: 0 without one.
-fn num_orders(list: Option<OrderListRef>) -> VehicleOrderID {
+#[must_use]
+pub fn num_orders(list: Option<OrderListRef>) -> VehicleOrderID {
     list.map_or(VehicleOrderID::from_base(0), OrderListRef::get_num_orders)
 }
 
