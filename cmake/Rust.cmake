@@ -223,6 +223,11 @@ if(OPTION_DEDICATED)
     list(APPEND RUST_BUILD_ENV "OPENTTD_DEDICATED=1")
     string(APPEND RUST_CONFIGURATION "dedicated\n")
 endif()
+if(CMAKE_CXX_FLAGS MATCHES "(^|[ \t])-fsanitize=([^ \t]*,)?thread(,|$|[ \t])")
+    # VideoMutex calls __tsan_acquire / __tsan_release so TSan sees Rust locks around C++ state.
+    list(APPEND RUST_BUILD_ENV "OPENTTD_TSAN=1")
+    string(APPEND RUST_CONFIGURATION "tsan\n")
+endif()
 set(RUST_CONFIGURATION_ENV RUSTFLAGS CARGO_ENCODED_RUSTFLAGS RUSTC_WRAPPER
     RUSTC_WORKSPACE_WRAPPER CARGO_BUILD_RUSTFLAGS
     "CARGO_TARGET_${RUST_TARGET_ENV}_RUSTFLAGS" "CARGO_TARGET_${RUST_TARGET_ENV}_LINKER"
