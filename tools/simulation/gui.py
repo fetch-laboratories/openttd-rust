@@ -11020,9 +11020,7 @@ industry_list = CTRL+SHIFT+J
             ),
             wheel("ship timetable: scroll down with wheel", 200, 330, -4),
             drag("ship timetable: drag scrollbar to bottom", (520, 335), (520, 370)),
-            drag(
-                "ship timetable: move up for room to resize", (200, 290), (200, 50)
-            ),
+            drag("ship timetable: move up for room to resize", (200, 290), (200, 50)),
             drag("ship timetable: resize larger", (520, 184), (620, 324)),
             drag("ship timetable: resize smaller", (620, 324), (520, 184)),
             click("ship timetable: switch to orders view", 456, 50),
