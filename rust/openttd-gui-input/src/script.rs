@@ -24,6 +24,7 @@
 //! | `clipboard TEXT` | The clipboard gets this text, in which `\n` is a line break and `\\` a backslash |
 //! | `quit` | The window is closed |
 //! | `listen NAME PORT` | A peer of this name listens for `127.0.0.1:PORT` ([`peer`](crate::peer)) |
+//! | `join NAME` | A peer of this name connects to the game's listening socket ([`peer`](crate::peer)) |
 //! | `serve NAME HEX` | It sends these bytes, if any, on the game's last connection to it, on which the game must have sent something since the last such line |
 //! | `serve NAME HEX idle` | The same, whether the game sent something or not |
 //! | `hang up NAME` | It closes that connection |
@@ -219,6 +220,9 @@ fn instruction(line: &str) -> Option<Instruction> {
             name: name.to_owned(),
             port: port.parse().ok()?,
         }),
+        ["join", name] => Instruction::Peer(Order::Join {
+            name: name.to_owned(),
+        }),
         ["serve", name, digits, ref rest @ ..] => Instruction::Peer(Order::Serve {
             name: name.to_owned(),
             bytes: from_hex(digits)?,
@@ -399,16 +403,20 @@ mod tests {
 
     #[test]
     fn the_peers_get_their_orders_before_the_game_goes_on() {
-        let mut player =
-            Player::new("listen gc 3976\nround 1\nserve gc 00fF idle\nserve gc \nhang up gc")
-                .expect("a script");
+        let mut player = Player::new(
+            "listen gc 3976\njoin guest\nround 1\nserve gc 00fF idle\nserve gc \nhang up gc",
+        )
+        .expect("a script");
         let gc = || "gc".to_owned();
         assert_eq!(player.poll(), Ok(None));
         let listen = Order::Listen {
             name: gc(),
             port: 3976,
         };
-        assert_eq!(std::mem::take(&mut player.orders), [listen]);
+        let join = Order::Join {
+            name: "guest".to_owned(),
+        };
+        assert_eq!(std::mem::take(&mut player.orders), [listen, join]);
         assert_eq!(player.poll(), Ok(None));
         let serve = |bytes, idle| Order::Serve {
             name: gc(),
@@ -480,6 +488,8 @@ mod tests {
             "round 0",
             "key down 512 0 0",
             "listen gc 65536",
+            "join",
+            "join a b",
             "serve gc",
             "serve gc 123",
             "serve gc 0x",

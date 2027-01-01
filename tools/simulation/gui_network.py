@@ -16,11 +16,21 @@ from .admin_protocol import text, u8, u16, u32
 from .console_adapter import console_adapter
 from .content_protocol import REVISION, fixture_revision, packet
 from .coordinator_protocol import (
+    DIRECT,
     GC_CONNECT_FAILED,
     GC_CONNECTING,
     GC_LISTING,
+    GC_REGISTER_ACK,
     GC_TURN_CONNECT,
+    ISOLATED,
     TURN_CONNECTED,
+    UNLISTED,
+)
+from .coordinator_protocol import (
+    STUN as STUN_TYPE,
+)
+from .coordinator_protocol import (
+    TURN as TURN_TYPE,
 )
 
 # The version of the original's release for NewGRFs.
@@ -78,7 +88,7 @@ def unasked(lines: list[str], peers: Iterable[str], sends: Iterable[str]) -> lis
     asked = {
         peer
         for _, _, peer, what in (line.split(" ", 3) for line in lines)
-        if what not in ("connected", "closed", "refused")
+        if what not in ("connected", "joined", "closed", "refused")
     }
     return [
         *(
@@ -94,16 +104,33 @@ def unasked(lines: list[str], peers: Iterable[str], sends: Iterable[str]) -> lis
     ]
 
 
-# PacketGameType, as far as a server answers a game that is no player yet.
-SERVER_FULL, SERVER_BANNED, _, SERVER_ERROR = range(4)
+# PacketGameType.
+SERVER_FULL, SERVER_BANNED, CLIENT_JOIN, SERVER_ERROR = range(4)
 SERVER_GAME_INFO = 6
-SERVER_AUTH_REQUEST, _, SERVER_ENABLE_ENCRYPTION = range(10, 13)
-SERVER_CHECK_NEWGRFS, _, SERVER_WELCOME = range(14, 17)
+SERVER_AUTH_REQUEST, CLIENT_AUTH_RESPONSE, SERVER_ENABLE_ENCRYPTION = range(10, 13)
+CLIENT_IDENTIFY, SERVER_CHECK_NEWGRFS = 13, 14
+SERVER_WELCOME, SERVER_CLIENT_INFO, CLIENT_GETMAP = 16, 17, 18
 SERVER_WAIT, SERVER_MAP_BEGIN, SERVER_MAP_SIZE, SERVER_MAP_DATA = range(19, 23)
+SERVER_MAP_DONE, CLIENT_MAP_OK, SERVER_JOIN, SERVER_FRAME = 23, 24, 25, 26
+SERVER_COMMAND, SERVER_CHAT, SERVER_EXTERNAL_CHAT = 30, 32, 33
+SERVER_MOVE, SERVER_CONFIG_UPDATE, SERVER_QUIT = 37, 39, 41
 # NetworkErrorCode.
 NOT_EXPECTED, WRONG_PASSWORD = 7, 10
 # NetworkAuthenticationMethod.
 KEY_EXCHANGE_ONLY, PASSWORD = 0, 1
+# CompanyID and Owner constants.
+OWNER_DEITY, COMPANY_NEW_COMPANY, COMPANY_SPECTATOR = 0x12, 0xFE, 0xFF
+# NetworkAction.
+ACTION_JOIN, ACTION_LEAVE, ACTION_SERVER_MESSAGE = 0, 1, 2
+ACTION_CHAT, ACTION_CHAT_COMPANY, ACTION_CHAT_CLIENT = 3, 4, 5
+# Commands::CustomNewsItem and NewsType::General (`command_type.h`, `news_type.h`).
+CMD_CUSTOM_NEWS_ITEM, NEWS_GENERAL = 92, 15
+# `STR_JUST_RAW_STRING` (`table/strings.h`) and `SCC_ENCODED_*` (`table/control_codes.h`).
+STR_JUST_RAW_STRING = 0x883F
+# ConnectionType values re-exported for host scenarios.
+CONNECTION_TYPES = (ISOLATED, DIRECT, STUN_TYPE, TURN_TYPE, UNLISTED)
+# Each encrypted packet fits inside SEND_MTU (1460) and each serve round fits under 32 KiB.
+MAP_PACKET_BYTES, MAP_ROUND_BYTES = 1400, 28_000
 TICKS_PER_HOUR = 60 * 60 * 1000 // 27
 
 
@@ -189,9 +216,22 @@ def connect_failed(token: str) -> bytes:
     return packet(GC_CONNECT_FAILED, text(token))
 
 
+def registered(code: str, connection_type: int, secret: str = "secret") -> bytes:
+    """The Game Coordinator acknowledges a server's registration with an invite code and type."""
+    return packet(GC_REGISTER_ACK, text(code, secret) + u8(connection_type))
+
+
 def relayed() -> bytes:
     """The relay has the server at its other end, whose address it names."""
     return packet(TURN_CONNECTED, text("127.0.0.1"))
+
+
+def _encrypted_packet(
+    cipher: crypto_peer.Aead, kind: int, payload: bytes = b""
+) -> bytes:
+    """Frame and encrypt one game-protocol packet with `cipher`."""
+    hidden, mac = cipher.write(u8(kind) + payload)
+    return u16(2 + len(mac) + len(hidden)) + mac + hidden
 
 
 class Admission:
@@ -199,6 +239,8 @@ class Admission:
     bytes, so what the server encrypts can be written beforehand, in the order it is sent."""
 
     SECRET, NONCE = bytes([0x33]) * 32, bytes([0x44]) * 24
+    # Public key hex of a game whose client secret comes from `getrandom` (all 0x5A bytes).
+    GUEST_KEY = crypto_peer.public_key(bytes([0x5A]) * 32).hex()
 
     def __init__(self, password: str = "") -> None:
         client = crypto_peer.public_key(bytes([0x5A]) * 32)
@@ -220,11 +262,143 @@ class Admission:
         return packet(SERVER_ENABLE_ENCRYPTION, self.NONCE)
 
     def packet(self, kind: int, payload: bytes = b"") -> bytes:
-        hidden, mac = self.cipher.write(u8(kind) + payload)
-        return u16(2 + len(mac) + len(hidden)) + mac + hidden
+        return _encrypted_packet(self.cipher, kind, payload)
 
-    def welcome(self) -> bytes:
-        """The server has no NewGRFs, and makes the game its second client."""
+    def welcome(self, client_id: int = 2) -> bytes:
+        """The server has no NewGRFs, and gives the game its client ID."""
         return self.packet(SERVER_CHECK_NEWGRFS, u8(0)) + self.packet(
-            SERVER_WELCOME, u32(2)
+            SERVER_WELCOME, u32(client_id)
         )
+
+    def client_info(
+        self, client_id: int, playas: int, name: str, key: str = ""
+    ) -> bytes:
+        """Inform the guest about a client's company, name and public key."""
+        return self.packet(
+            SERVER_CLIENT_INFO, u32(client_id) + u8(playas) + text(name, key)
+        )
+
+    def map_done(self) -> bytes:
+        return self.packet(SERVER_MAP_DONE)
+
+    def map_rounds(self, compressed: bytes, frame: int = 0) -> list[bytes]:
+        """Split a compressed save into serve rounds under the library's 32 KiB buffer limit."""
+        packets = [
+            self.packet(SERVER_MAP_BEGIN, u32(frame)),
+            self.packet(SERVER_MAP_SIZE, u32(len(compressed))),
+            *(
+                self.packet(
+                    SERVER_MAP_DATA, compressed[offset : offset + MAP_PACKET_BYTES]
+                )
+                for offset in range(0, len(compressed), MAP_PACKET_BYTES)
+            ),
+            self.map_done(),
+        ]
+        rounds: list[bytes] = []
+        current = bytearray()
+        for wire in packets:
+            if current and len(current) + len(wire) > MAP_ROUND_BYTES:
+                rounds.append(bytes(current))
+                current = bytearray()
+            current += wire
+        if current:
+            rounds.append(bytes(current))
+        return rounds
+
+    def frame(
+        self, counter: int, counter_max: int | None = None, token: int | None = None
+    ) -> bytes:
+        """Allow the guest to progress to `counter_max`, optionally carrying a sync token."""
+        end = counter if counter_max is None else counter_max
+        payload = u32(counter) + u32(end) + (b"" if token is None else u8(token))
+        return self.packet(SERVER_FRAME, payload)
+
+    def chat(
+        self,
+        action: int,
+        client_id: int,
+        message: str,
+        *,
+        self_send: bool = False,
+        data: int = 0,
+    ) -> bytes:
+        """Deliver a chat message from or to `client_id`."""
+        payload = (
+            u8(action)
+            + u32(client_id)
+            + u8(int(self_send))
+            + text(message)
+            + data.to_bytes(8, "little", signed=True)
+        )
+        return self.packet(SERVER_CHAT, payload)
+
+    def external_chat(self, source: str, colour: int, user: str, message: str) -> bytes:
+        """Deliver an external chat message with an explicit console `TextColour`."""
+        payload = text(source) + u16(colour) + text(user, message)
+        return self.packet(SERVER_EXTERNAL_CHAT, payload)
+
+    def quit(self, client_id: int) -> bytes:
+        """Tell the guest that `client_id` has left."""
+        return self.packet(SERVER_QUIT, u32(client_id))
+
+    def move(self, client_id: int, company_id: int) -> bytes:
+        """Tell the guest that `client_id` moved to `company_id`."""
+        return self.packet(SERVER_MOVE, u32(client_id) + u8(company_id))
+
+    def config_update(self, max_companies: int, server_name: str) -> bytes:
+        """Update the guest's view of the server's name and company limit."""
+        return self.packet(SERVER_CONFIG_UPDATE, u8(max_companies) + text(server_name))
+
+    def custom_news(self, message: str, frame: int) -> bytes:
+        """Queue `CmdCustomNewsItem` as `OWNER_DEITY` so the guest shows a newspaper."""
+        encoded = f"\ue001{STR_JUST_RAW_STRING:x}\x1e\ue003{message}".encode()
+        args = bytes((NEWS_GENERAL, COMPANY_SPECTATOR, 0)) + encoded + b"\0"
+        payload = (
+            u8(OWNER_DEITY)
+            + u16(CMD_CUSTOM_NEWS_ITEM)
+            + u16(0)
+            + u16(len(args))
+            + args
+            + u8(0)
+            + u32(frame)
+            + u8(0)
+        )
+        return self.packet(SERVER_COMMAND, payload)
+
+
+class Player:
+    """The client's side of a join against a game acting as server. The server's secret and
+    nonces come from the input library's random bytes (all 0x5A), so every encrypted packet
+    the player sends can be prepared beforehand."""
+
+    SERVER_SECRET, SERVER_NONCE = bytes([0x5A]) * 32, bytes([0x5A]) * 24
+
+    def __init__(self, seed: int = 0x33, password: str = "") -> None:
+        self.secret = bytes([seed]) * 32
+        self.public = crypto_peer.public_key(self.secret)
+        server_public = crypto_peer.public_key(self.SERVER_SECRET)
+        self._auth, (key, _) = crypto_peer.auth_response(
+            self.secret, server_public, self.SERVER_NONCE, password.encode()
+        )
+        self.cipher = crypto_peer.Aead(key, self.SERVER_NONCE)
+
+    def join(self) -> bytes:
+        return packet(CLIENT_JOIN, text(REVISION.decode()) + u32(NEWGRF_VERSION))
+
+    def auth_response(self) -> bytes:
+        return packet(CLIENT_AUTH_RESPONSE, self._auth)
+
+    def packet(self, kind: int, payload: bytes = b"") -> bytes:
+        return _encrypted_packet(self.cipher, kind, payload)
+
+    def identify(self, name: str, company: int = COMPANY_SPECTATOR) -> bytes:
+        """Identify the player; without NewGRFs the server welcomes it straight away."""
+        return self.packet(CLIENT_IDENTIFY, text(name) + u8(company))
+
+    def get_map(self) -> bytes:
+        """Ask the server for the map dump so the client can advance past authorization."""
+        return self.packet(CLIENT_GETMAP)
+
+    def map_ok(self) -> bytes:
+        """Acknowledge the map so the server promotes the client to `STATUS_PRE_ACTIVE`."""
+        return self.packet(CLIENT_MAP_OK)

@@ -189,6 +189,11 @@ static RUST_WINDOW_DESCS: &[(&str, u32, &RustWindowDesc)] = &[
         0,
         &screenshot_gui::SCREENSHOT_WINDOW_DESC,
     ),
+    (
+        "settings_gui.cpp",
+        1,
+        &settings_gui::custom_currency::CUST_CURRENCY_DESC,
+    ),
     ("signs_gui.cpp", 0, &signs_gui::SIGN_LIST_DESC),
     ("signs_gui.cpp", 1, &signs_gui::QUERY_SIGN_EDIT_DESC),
     ("station_gui.cpp", 0, &station_gui::COMPANY_STATIONS_DESC),
