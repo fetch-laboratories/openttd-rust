@@ -16,7 +16,8 @@ use crate::economy_type::Price;
     clippy::cast_possible_wrap,
     reason = "OverflowSafeInt::operator*(uint)'s conversion of its factor to operator*=(const int)"
 )]
-pub(crate) fn station_maintenance_cost(num: u32) -> i64 {
+#[must_use]
+pub fn station_maintenance_cost(num: u32) -> i64 {
     // 7 bits scaling.
     crate::company::price(Price::PR_INFRASTRUCTURE_STATION)
         .saturating_mul(i64::from(num as i32))

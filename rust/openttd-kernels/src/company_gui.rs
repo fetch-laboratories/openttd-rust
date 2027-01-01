@@ -22,7 +22,19 @@ use crate::sprite::get_colour_palette;
 use crate::sprites::{
     PAL_NONE, PALETTE_TO_BLUE, PALETTE_TO_BROWN, PALETTE_TO_GREEN, SPR_COMPANY_ICON, SPR_GRADIENT,
 };
+use crate::window_func::set_window_dirty;
 use crate::window_openers::openers;
+use crate::window_type::{WindowClass, WindowNumber};
+
+/// `DirtyCompanyInfrastructureWindows` (`company_gui.h`): mark the company and company
+/// infrastructure windows of `company` dirty.
+pub(crate) fn dirty_company_infrastructure_windows(company: CompanyID) {
+    set_window_dirty(WindowClass::WC_COMPANY, WindowNumber::from(company));
+    set_window_dirty(
+        WindowClass::WC_COMPANY_INFRASTRUCTURE,
+        WindowNumber::from(company),
+    );
+}
 
 /// `DrawCompanyIcon` (`company_cmd.cpp`): draw the icon of company `c` at `x` and `y`.
 pub fn draw_company_icon(c: CompanyID, x: i32, y: i32) {

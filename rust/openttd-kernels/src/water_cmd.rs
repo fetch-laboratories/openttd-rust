@@ -273,7 +273,7 @@ impl<'a> Ctx<'a> {
     }
     /// `DirtyCompanyInfrastructureWindows`.
     fn dirty_company_infrastructure_windows(&self, company: CompanyID) {
-        (self.command.infrastructure_dirty)(company.base());
+        crate::company_gui::dirty_company_infrastructure_windows(company);
     }
     /// `MakeRiver(t, random_bits)`.
     #[allow(

@@ -36,7 +36,6 @@
 #include "services_objectives.h"
 #include "services_station.h"
 #include "settings_table_ffi.h"
-#include "station_lifecycle_ffi.h"
 #include "subsidy_ffi.h"
 #include "vehicle_services.h"
 #include "../safeguards.h"
@@ -80,7 +79,6 @@ const OpenTTDCompanyServices &GetRustCompanyServices() noexcept
 		.objectives = RustObjectivesServices,
 		.shared = &GetRustSharedServices(),
 		.show_buy_company_dialog = [](uint8_t company, bool hostile_takeover) noexcept { ShowBuyCompanyDialog(CompanyID(company), hostile_takeover); },
-		.station_lifecycle = RustStationLifecycleServices,
 	};
 	return services;
 }

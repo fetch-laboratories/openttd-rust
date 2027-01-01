@@ -220,7 +220,6 @@ impl Commands {
             cost,
             company,
             landscape_commands,
-            infrastructure_dirty: tables::noop1,
             ..tables::COMMANDS
         });
         let company = leak(crate::company::Services {

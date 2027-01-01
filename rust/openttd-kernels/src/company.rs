@@ -259,8 +259,6 @@ crate::abi::service_table! {
         pub shared: &'static crate::services::Services = &crate::test_tables::SHARED,
         /// `ShowBuyCompanyDialog(company, hostile_takeover)`.
         pub show_buy_company_dialog: extern "C" fn(CompanyID, bool),
-        /// The station lifecycle table, resolved at the call.
-        pub station_lifecycle: extern "C" fn() -> *const crate::station_lifecycle::Services,
     }
 }
 
@@ -339,9 +337,13 @@ impl CompanyRef {
         @public both colour, set_colour: crate::gfx_type::Colours;
         /// `CompanyProperties::is_ai`: whether this company is controlled by an AI.
         @public both is_ai, set_is_ai: bool;
+        /// `CompanyProperties::location_of_HQ`: northern tile of HQ, or `INVALID_TILE`.
+        @public both location_of_hq, set_location_of_hq: TileIndex;
         both last_build_coordinate, set_last_build_coordinate: TileIndex;
-        both inaugurated_year, set_inaugurated_year: crate::timer_game_economy::EconomyYear;
-        set inaugurated_year_calendar, set_inaugurated_year_calendar:
+        /// `CompanyProperties::inaugurated_year`: economy year of starting the company.
+        @public both inaugurated_year, set_inaugurated_year: crate::timer_game_economy::EconomyYear;
+        /// `CompanyProperties::inaugurated_year_calendar`: calendar year of starting the company.
+        @public both inaugurated_year_calendar, set_inaugurated_year_calendar:
             crate::timer_game_calendar::CalendarYear;
         /// `Company::avail_railtypes`: rail types available to this company.
         @public both avail_railtypes, set_avail_railtypes: crate::rail_type::RailTypes;
@@ -381,9 +383,144 @@ impl CompanyRef {
         self => self.0, finances;
         /// `CompanyProperties::money`: money owned by the company.
         @public get money: i64;
+        /// `CompanyProperties::current_loan`: amount of money borrowed from the bank.
+        @public get current_loan: i64;
+        /// `CompanyProperties::bankrupt_value`: offer price when bankrupt.
+        @public get bankrupt_value: i64;
         both months_empty, set_months_empty: u8;
         /// `Finances().num_valid_stat_ent`: number of valid statistical entries in `old_economy`.
         @public get num_valid_stat_ent: u8;
+    }
+
+    /// `c->Finances().yearly_expenses[period]`: expenses of one of the last three years.
+    #[must_use]
+    #[expect(
+        unsafe_code,
+        reason = "field-sized load of a live company's yearly expenses row"
+    )]
+    pub fn yearly_expenses(
+        self,
+        period: usize,
+    ) -> [i64; ExpensesType::EXPENSES_END.to_underlying() as usize] {
+        read_field!(self.finances(), yearly_expenses[period])
+    }
+
+    /// `c->GetMaxLoan()`: maximum allowed loan for this company.
+    #[must_use]
+    pub fn max_loan(self) -> i64 {
+        get_max_loan(self.finances())
+    }
+
+    /// `CalculateCompanyValue(c)`: value of this company including its loan, for the windows.
+    #[must_use]
+    pub fn company_value(self) -> i64 {
+        calculate_company_value(crate::command_post::company(), self, true)
+    }
+
+    /// `CalculateHostileTakeoverValue(c)`: cost to buy this company in a hostile takeover.
+    #[must_use]
+    pub fn hostile_takeover_value(self) -> i64 {
+        calculate_hostile_takeover_value(crate::command_post::company(), self)
+    }
+
+    /// `c->infrastructure.rail[rt]`: rail pieces of `rt` owned by this company.
+    #[must_use]
+    #[expect(
+        unsafe_code,
+        reason = "field-sized load of a live company's rail infrastructure count"
+    )]
+    pub fn infrastructure_rail(self, rt: crate::rail_type::RailType) -> u32 {
+        read_field!(self.infrastructure(), rail[usize::from(rt.to_underlying())])
+    }
+
+    /// `c->infrastructure.road[rt]`: road or tram pieces of `rt` owned by this company.
+    #[must_use]
+    #[expect(
+        unsafe_code,
+        reason = "field-sized load of a live company's road infrastructure count"
+    )]
+    pub fn infrastructure_road(self, rt: crate::road_type::RoadType) -> u32 {
+        read_field!(self.infrastructure(), road[usize::from(rt.to_underlying())])
+    }
+
+    /// `c->infrastructure.signal`: number of signals owned by this company.
+    #[must_use]
+    #[expect(
+        unsafe_code,
+        reason = "field-sized load of a live company's signal count"
+    )]
+    pub fn infrastructure_signal(self) -> u32 {
+        read_field!(self.infrastructure(), signal)
+    }
+
+    /// `c->infrastructure.water`: number of canal tiles owned by this company.
+    #[must_use]
+    #[expect(
+        unsafe_code,
+        reason = "field-sized load of a live company's water infrastructure count"
+    )]
+    pub fn infrastructure_water(self) -> u32 {
+        read_field!(self.infrastructure(), water)
+    }
+
+    /// `c->infrastructure.station`: number of station tiles owned by this company.
+    #[must_use]
+    #[expect(
+        unsafe_code,
+        reason = "field-sized load of a live company's station infrastructure count"
+    )]
+    pub fn infrastructure_station(self) -> u32 {
+        read_field!(self.infrastructure(), station)
+    }
+
+    /// `c->infrastructure.airport`: number of airports owned by this company.
+    #[must_use]
+    #[expect(
+        unsafe_code,
+        reason = "field-sized load of a live company's airport count"
+    )]
+    pub fn infrastructure_airport(self) -> u32 {
+        read_field!(self.infrastructure(), airport)
+    }
+
+    /// `c->infrastructure.GetRailTotal()`: total rail pieces across all rail types.
+    #[must_use]
+    #[expect(
+        unsafe_code,
+        reason = "sums live company's rail infrastructure counts under company_base contract"
+    )]
+    pub fn infrastructure_rail_total(self) -> u32 {
+        // SAFETY: `self.infrastructure()` points to the live record's infrastructure member.
+        unsafe { crate::company_base::CompanyInfrastructure::get_rail_total(self.infrastructure()) }
+    }
+
+    /// `c->infrastructure.GetRoadTotal()`: total road pieces across road types.
+    #[must_use]
+    #[expect(
+        unsafe_code,
+        reason = "sums live company's road infrastructure counts under company_base contract"
+    )]
+    pub fn infrastructure_road_total(self) -> u32 {
+        // SAFETY: As `infrastructure_rail_total`.
+        unsafe { crate::company_base::CompanyInfrastructure::get_road_total(self.infrastructure()) }
+    }
+
+    /// `c->infrastructure.GetTramTotal()`: total tram pieces across tram types.
+    #[must_use]
+    #[expect(
+        unsafe_code,
+        reason = "sums live company's tram infrastructure counts under company_base contract"
+    )]
+    pub fn infrastructure_tram_total(self) -> u32 {
+        // SAFETY: As `infrastructure_rail_total`.
+        unsafe { crate::company_base::CompanyInfrastructure::get_tram_total(self.infrastructure()) }
+    }
+
+    /// `c->infrastructure.GetRoadTotal() + c->infrastructure.GetTramTotal()`.
+    #[must_use]
+    pub fn infrastructure_all_road_total(self) -> u32 {
+        self.infrastructure_road_total()
+            .wrapping_add(self.infrastructure_tram_total())
     }
 }
 
@@ -473,11 +610,6 @@ impl CompanyRef {
     pub(crate) fn renewal_head(self) -> *mut crate::fleet::EngineRenewList {
         // SAFETY: As `finances`.
         unsafe { &raw mut (*self.0).renewal_head }
-    }
-    /// `&c->location_of_HQ`.
-    pub(crate) fn location_of_hq(self) -> *mut TileIndex {
-        // SAFETY: As `finances`.
-        unsafe { &raw mut (*self.0).location_of_hq }
     }
     /// `&c->group_all[type]`: statistics of all the company's vehicles of a type.
     #[must_use]
@@ -2110,7 +2242,7 @@ pub(crate) fn company_service_interval(c: Option<CompanyRef>, kind: VehicleType)
 
 /// Arguments of `CmdGiveMoney`, in command order.
 #[derive(Clone, Copy)]
-pub(crate) struct CmdGiveMoney {
+pub struct CmdGiveMoney {
     /// The amount of money to transfer; max 20.000.000.
     pub money: i64,
     /// The company to transfer the money to.
@@ -2510,8 +2642,7 @@ pub(crate) fn update_company_rating_and_value(s: &Services, c: CompanyRef, updat
         crate::objects::update_company_hq(
             // SAFETY: The installed object table lives for the process.
             unsafe { &*(s.identity.objects)() },
-            // SAFETY: The member address of a live company.
-            unsafe { c.location_of_hq().read() },
+            c.location_of_hq(),
             score.cast_unsigned(),
         );
         let value = calculate_company_value(s, c, true);
@@ -3111,9 +3242,8 @@ fn companies_gen_statistics(s: &Services) {
                 infrastructure,
                 station
             )));
-            // SAFETY: The process-lifetime station lifecycle table.
-            cost = cost.saturating_add(crate::station_lifecycle::airport_maintenance_cost(
-                unsafe { &*(s.station_lifecycle)() },
+            cost = cost.saturating_add(crate::station_lifecycle::airport_maintenance_cost_with(
+                s.shared,
                 c.index(),
             ));
 
@@ -3618,7 +3748,7 @@ fn do_acquire_company(
 
 /// Arguments of `CmdBuyCompany`, in command order.
 #[derive(Clone, Copy)]
-pub(crate) struct CmdBuyCompany {
+pub struct CmdBuyCompany {
     /// Company to buy up.
     pub target_company: CompanyID,
     /// Whether to buy up the company even if it is not bankrupt.
@@ -3718,7 +3848,7 @@ pub(crate) fn cmd_buy_company(
 
 /// Arguments of `CmdIncreaseLoan`, in command order.
 #[derive(Clone, Copy)]
-pub(crate) struct CmdIncreaseLoan {
+pub struct CmdIncreaseLoan {
     /// How the amount is chosen: one `LOAN_INTERVAL`, the maximum permitting money (press
     /// CTRL), or `amount`.
     pub cmd: LoanCommand,
@@ -3737,7 +3867,7 @@ impl PostedCommand for CmdIncreaseLoan {
 
 /// Arguments of `CmdDecreaseLoan`, in command order.
 #[derive(Clone, Copy)]
-pub(crate) struct CmdDecreaseLoan {
+pub struct CmdDecreaseLoan {
     /// How the amount is chosen: one `LOAN_INTERVAL`, the maximum permitting money (press
     /// CTRL), or `amount`.
     pub cmd: LoanCommand,

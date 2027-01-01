@@ -12,9 +12,7 @@
 #include "../company_func.h"
 #include "../company_base.h"
 #include "company_ffi.h"
-#include "../company_gui.h"
 #include "../vehicle_base.h"
 
-inline void RustInfrastructureDirty(uint8_t owner) noexcept { DirtyCompanyInfrastructureWindows(CompanyID(owner)); }
 inline uint8_t RustLocalCompanyID() noexcept { return _local_company.base(); }
 #endif /* RUST_COMPANY_SERVICES_H */

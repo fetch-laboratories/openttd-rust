@@ -988,7 +988,7 @@ impl Ctx<'_> {
         station_type: StationType,
     ) {
         update_virt_coord(self.shared, st);
-        (self.command.infrastructure_dirty)(base_station_base::owner(st).base());
+        crate::company_gui::dirty_company_infrastructure_windows(base_station_base::owner(st));
         if adding {
             self.recompute_catchment(st, false);
             crate::viewport::highlight::mark_catchment_tiles_dirty();
@@ -2479,7 +2479,7 @@ impl Ctx<'_> {
                 u32::MAX,
             );
         };
-        (self.command.infrastructure_dirty)(owner.base());
+        crate::company_gui::dirty_company_infrastructure_windows(owner);
         self.after_remove_tile(st, tile);
         self.signals()
             .add_track_to_signal_buffer(tile, track, owner);
@@ -3661,7 +3661,7 @@ impl Ctx<'_> {
                     u32::MAX,
                 );
             };
-            (self.command.infrastructure_dirty)(owner.base());
+            crate::company_gui::dirty_company_infrastructure_windows(owner);
             let specindex = world.get_custom_road_stop_spec_index(tile);
             crate::newgrf_debug::delete_newgrf_inspect_window(
                 crate::newgrf::GrfSpecFeature::GSF_ROADSTOPS,
@@ -3779,7 +3779,7 @@ impl Ctx<'_> {
                     u32::MAX,
                 );
             };
-            (self.command.infrastructure_dirty)(owner.base());
+            crate::company_gui::dirty_company_infrastructure_windows(owner);
             let specindex = road_world.get_custom_road_stop_spec_index(tile);
             crate::newgrf_debug::delete_newgrf_inspect_window(
                 crate::newgrf::GrfSpecFeature::GSF_ROADSTOPS,

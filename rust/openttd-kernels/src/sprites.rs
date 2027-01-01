@@ -105,6 +105,8 @@ pub const SPR_GROUP_REPLACE_ACTIVE: SpriteID = SPR_OPENTTD_BASE + 161;
 pub const SPR_GOTO_LOCATION: SpriteID = SPR_OPENTTD_BASE + 185;
 /// `SPR_COMPANY_ICON`.
 pub const SPR_COMPANY_ICON: SpriteID = 747;
+/// `SPR_VEH_BUS_SW_VIEW`: bus vehicle sprite in SW direction (company view icon).
+pub const SPR_VEH_BUS_SW_VIEW: SpriteID = 3097;
 /// `OPENTTD_SPRITE_COUNT`.
 pub const OPENTTD_SPRITE_COUNT: u16 = 192;
 

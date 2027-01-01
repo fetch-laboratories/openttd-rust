@@ -612,7 +612,7 @@ impl<'a> Ctx<'a> {
     }
     /// `DirtyCompanyInfrastructureWindows`.
     fn dirty_company_infrastructure_windows(&self, company: CompanyID) {
-        (self.command.infrastructure_dirty)(company.base());
+        crate::company_gui::dirty_company_infrastructure_windows(company);
     }
     /// `MarkTileDirtyByTile`.
     fn mark_tile_dirty_by_tile(&self, tile: TileIndex) {
