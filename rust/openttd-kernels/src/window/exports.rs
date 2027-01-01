@@ -20,7 +20,7 @@ use crate::services::ByteSpan;
 use crate::window_func::{
     close_company_windows, close_window_by_class, close_window_by_id, find_window_by_class,
     find_window_by_id, get_main_window, hide_vital_windows, invalidate_window_classes_data,
-    invalidate_window_data, set_window_dirty,
+    invalidate_window_data,
 };
 use crate::window_gui::{NativeWindow, WindowRecord, WindowRef};
 use crate::window_type::{EventState, WidgetID, WindowClass, WindowNumber};
@@ -107,13 +107,6 @@ pub extern "C" fn openttd_rust_invalidate_window_data(
     gui_scope: bool,
 ) {
     invalidate_window_data(cls, WindowNumber::from_base(number), data, gui_scope);
-}
-
-/// `SetWindowDirty`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_set_window_dirty(cls: WindowClass, number: i32) {
-    set_window_dirty(cls, WindowNumber::from_base(number));
 }
 
 /// `Window::CloseChildWindows`.
