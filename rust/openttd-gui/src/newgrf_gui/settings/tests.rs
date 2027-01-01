@@ -118,6 +118,17 @@ fn rescan_retires_available_pointers_before_free_and_restores_viewport_position(
         assert_eq!(this.avail_pos.get(), 2);
     });
 
+    // Mid-scan keyboard navigation while `avails` is cleared and `vscroll2` still reports the
+    // pre-scan count must neither panic nor disturb the saved `avail_pos`.
+    let mid_scan_key = w.with_state(|this: &NewGRFWindow| {
+        this.on_key_press(w, 0, WindowKeyCodes::WKC_DOWN.to_underlying())
+    });
+    assert_eq!(mid_scan_key, Some(EventState::ES_HANDLED));
+    w.with_state(|this: &NewGRFWindow| {
+        assert_eq!(this.avail_sel.get(), None);
+        assert_eq!(this.avail_pos.get(), 2);
+    });
+
     // `GOID_NEWGRF_RESCANNED` calls `update_scroll_bars`, scrolling `vscroll2` back to row 2, and
     // clears `avail_pos` immediately afterward so callbackless scans do not leave a stale index.
     w.with_state(|this: &NewGRFWindow| this.handle_rescanned(w));

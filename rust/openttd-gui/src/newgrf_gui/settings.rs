@@ -1775,20 +1775,27 @@ impl WindowHandler for NewGRFWindow {
         {
             return EventState::ES_NOT_HANDLED;
         }
-        self.avail_pos.set(pos);
-
         if pos >= 0 {
+            let Some(item) = self
+                .avails
+                .with(|avails| avails.get(pos.cast_unsigned() as usize).copied())
+            else {
+                // `before_newgrf_scan` cleared `avails` while preserving `vscroll2`'s count and
+                // `avail_pos` for `GOID_NEWGRF_RESCANNED`; ignore mid-scan arrow navigation until
+                // the scan finishes.
+                return EventState::ES_HANDLED;
+            };
+            self.avail_pos.set(pos);
             self.active_sel.set(None);
             close_window_by_class(WindowClass::WC_GRF_PARAMETERS, 0);
-            let item = self
-                .avails
-                .with(|avails| avails[pos.cast_unsigned() as usize]);
             if self.avail_sel.get() != Some(item) {
                 w.close_child_windows(WindowClass::WC_TEXTFILE);
             }
             self.avail_sel.set(Some(item));
             vscroll2.scroll_towards(pos);
             w.invalidate_data(0, true);
+        } else {
+            self.avail_pos.set(pos);
         }
 
         EventState::ES_HANDLED
