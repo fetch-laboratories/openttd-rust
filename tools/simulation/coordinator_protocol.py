@@ -121,22 +121,21 @@ def received_len(peer: Peer) -> int:
         return len(peer.received)
 
 
-def bind_collision_in_lines(
+def _attempt_window(
     lines: list[str],
     token: str,
     tracking: int,
-    local_endpoint: tuple[str, int],
     *,
     bounded_from_end: bool = False,
-) -> bool:
-    """Whether `lines` proves EADDRINUSE on `local_endpoint` for `(token, tracking)`."""
+) -> list[str] | None:
+    """Slice of `lines` covering the attempt ending at `(token, tracking)`."""
     marker = connect_failure_line(token, tracking)
     failure_idx = next(
         (idx for idx in range(len(lines) - 1, -1, -1) if marker in lines[idx]),
         None,
     )
     if failure_idx is None:
-        return False
+        return None
     start = 0
     if bounded_from_end:
         for idx in range(failure_idx - 1, -1, -1):
@@ -146,11 +145,54 @@ def bind_collision_in_lines(
             ):
                 start = idx + 1
                 break
+    return lines[start : failure_idx + 1]
+
+
+def bind_collision_in_lines(
+    lines: list[str],
+    token: str,
+    tracking: int,
+    local_endpoint: tuple[str, int],
+    *,
+    bounded_from_end: bool = False,
+) -> bool:
+    """Whether `lines` proves EADDRINUSE on `local_endpoint` for `(token, tracking)`."""
+    window = _attempt_window(lines, token, tracking, bounded_from_end=bounded_from_end)
+    if window is None:
+        return False
     pattern = re.compile(
         rf"Could not bind socket on {re.escape(format_endpoint(local_endpoint))}"
         r"(?: \([^)]*\))?: .*Address already in use"
     )
-    return any(pattern.search(line) for line in lines[start : failure_idx + 1])
+    return any(pattern.search(line) for line in window)
+
+
+def _failure_details(
+    lines: list[str],
+    token: str | None = None,
+    tracking: int | None = None,
+    *,
+    bounded_from_end: bool = False,
+) -> tuple[str, ...]:
+    """Relevant game diagnostic lines from `lines` for an aborted attempt or early exit."""
+    scope = lines
+    if token is not None and tracking is not None:
+        window = _attempt_window(
+            lines, token, tracking, bounded_from_end=bounded_from_end
+        )
+        if window is not None:
+            scope = window
+    details = tuple(
+        line
+        for line in scope
+        if "Could not bind socket on " in line
+        or "Coordinator::SendConnectFailure(" in line
+        or "Could not connect" in line
+    )
+    if details:
+        return details
+    non_empty = [line for line in scope if line.strip()]
+    return tuple(non_empty[-3:])
 
 
 def _gc_aborted(gc: "Connection | None", failure_packet: bytes | None) -> str | None:
@@ -241,13 +283,7 @@ def _raise_accept_failure(
                     break
                 peer.condition.wait(remaining)
         slice_lines = list(peer.received[start:])
-    details = tuple(
-        line
-        for line in slice_lines
-        if "Could not bind socket on " in line
-        or "Coordinator::SendConnectFailure(" in line
-        or "Could not connect" in line
-    )
+    details = _failure_details(slice_lines, token, tracking)
     suffix = f" ({'; '.join(details[-3:])})" if details else ""
     if (
         token is not None
@@ -1428,6 +1464,13 @@ def _look_once(
             try:
                 script.result()
             except ConnectFailure as error:
+                details = _failure_details(
+                    run["log"], error.token, error.tracking, bounded_from_end=True
+                )
+                notes = list(details[-3:])
+                if run["exit"]:
+                    notes.append(f"exit {run['exit']}")
+                suffix = f" ({'; '.join(notes)})" if notes else ""
                 if (
                     error.token is not None
                     and error.tracking is not None
@@ -1441,10 +1484,19 @@ def _look_once(
                     )
                 ):
                     raise PortCollision(
-                        f"{error} ({format_endpoint(error.local_endpoint)}: Address already in use)",
+                        f"{error}{suffix}",
                         token=error.token,
                         tracking=error.tracking,
                         local_endpoint=error.local_endpoint,
+                        details=details,
+                    ) from error
+                if suffix:
+                    raise ConnectFailure(
+                        f"{error}{suffix}",
+                        token=error.token,
+                        tracking=error.tracking,
+                        local_endpoint=error.local_endpoint,
+                        details=details,
                     ) from error
                 raise
     finally:

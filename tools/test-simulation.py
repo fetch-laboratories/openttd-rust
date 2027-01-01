@@ -2498,6 +2498,16 @@ class LandscapeControlComparisonTests(unittest.TestCase):
 class CoordinatorProtocolWatchTests(unittest.TestCase):
     """Scoped fail-fast accept, STUN setup watches, and bounded collision retry (#1719)."""
 
+    # Independently captured OpenTTD 15.3 reference outputs:
+    # - Negative STUN_RESULT packets from `client_no_stun` in CI run 53087590120
+    #   (`coordinator-protocol-observations.json`, token="nostun", AF_INET6=10 / AF_INET=2).
+    CAPTURED_STUN_FAIL_V6 = bytes.fromhex("0d066e6f7374756e000a00")
+    CAPTURED_STUN_FAIL_V4 = bytes.fromhex("0d066e6f7374756e000200")
+    # - Bind diagnostics captured directly from pinned OpenTTD 15.3 (`build-reference/openttd -D -d net=9`).
+    CAPTURED_BIND_V4 = "[2027-01-01 05:15:28] dbg: [net:0] Could not bind socket on 127.0.0.1:59285 (IPv4): Address already in use"
+    CAPTURED_BIND_V6 = "[2027-01-01 05:15:28] dbg: [net:0] Could not bind socket on [::1]:53145 (IPv6): Address already in use"
+    CAPTURED_BIND_EACCES = "[2027-01-01 05:15:37] dbg: [net:0] Could not bind socket on 127.0.0.1:1 (IPv4): Permission denied"
+
     @staticmethod
     def fake_peer() -> network_protocol.Peer:
         return cast(
@@ -2534,7 +2544,9 @@ class CoordinatorProtocolWatchTests(unittest.TestCase):
                 gc_b.recv(4096)
                 # Delayed stderr line from an earlier expected refusal (e.g. refused, 7).
                 with peer.condition:
-                    peer.received.append("Coordinator::SendConnectFailure(refused, 7)")
+                    peer.received.append(
+                        "[2027-01-01 04:24:50] dbg: [net:9] Coordinator::SendConnectFailure(refused, 7)"
+                    )
                     peer.condition.notify_all()
                 time.sleep(0.05)
                 s6 = socket.create_connection(("::1", cp.port_of(network.stun6)))
@@ -2542,13 +2554,10 @@ class CoordinatorProtocolWatchTests(unittest.TestCase):
                 try:
                     s6.sendall(self.frame(cp.u8(cp.SERCLI_STUN)))
                     s4.sendall(self.frame(cp.u8(cp.SERCLI_STUN)))
+                    # Captured positive STUN_RESULT packets for token "stun" (CI run 53087590120).
                     gc_b.sendall(
-                        self.frame(
-                            cp.stun_result("stun", socket.AF_INET6, succeeded=True)
-                        )
-                        + self.frame(
-                            cp.stun_result("stun", socket.AF_INET, succeeded=True)
-                        )
+                        self.frame(bytes.fromhex("0d067374756e000a01"))
+                        + self.frame(bytes.fromhex("0d067374756e000201"))
                     )
                     time.sleep(0.1)
                 finally:
@@ -2573,7 +2582,7 @@ class CoordinatorProtocolWatchTests(unittest.TestCase):
 
         from simulation import coordinator_protocol as cp
 
-        # Live negative STUN_RESULT while waiting on stun6.
+        # Live negative STUN_RESULT (independently captured OpenTTD 15.3 bytes) while waiting on stun6.
         network = cp.Network()
         gc_a, gc_b = socket.socketpair()
         try:
@@ -2583,15 +2592,13 @@ class CoordinatorProtocolWatchTests(unittest.TestCase):
                 gc_b.settimeout(2.0)
                 gc_b.recv(4096)
                 time.sleep(0.03)
-                gc_b.sendall(
-                    self.frame(cp.stun_result("live", socket.AF_INET6, succeeded=False))
-                )
+                gc_b.sendall(self.frame(self.CAPTURED_STUN_FAIL_V6))
 
             t = threading.Thread(target=fail_live, daemon=True)
             t.start()
             started = time.monotonic()
             with self.assertRaises(cp.ConnectFailure):
-                network.stun_request(gc, "live", "server")
+                network.stun_request(gc, "nostun", "server")
             self.assertLess(time.monotonic() - started, 2.0)
             t.join(2.0)
         finally:
@@ -2599,12 +2606,12 @@ class CoordinatorProtocolWatchTests(unittest.TestCase):
             gc_b.close()
             network.close()
 
-        # Pre-buffered negative STUN_RESULT already sitting in gc.packets[gc.taken:].
+        # Pre-buffered negative STUN_RESULT (captured OpenTTD 15.3 bytes) already in gc.packets[gc.taken:].
         network = cp.Network()
         gc_a, gc_b = socket.socketpair()
         try:
             gc = cp.Connection("server/first", gc_a)
-            gc.packets.append(cp.stun_result("prebuf", socket.AF_INET, succeeded=False))
+            gc.packets.append(self.CAPTURED_STUN_FAIL_V4)
             started = time.monotonic()
             with self.assertRaises(cp.ConnectFailure):
                 network.accept(
@@ -2613,7 +2620,7 @@ class CoordinatorProtocolWatchTests(unittest.TestCase):
                     cp.AcceptWatch(
                         gc=gc,
                         failure_packet=cp.stun_result(
-                            "prebuf", socket.AF_INET, succeeded=False
+                            "nostun", socket.AF_INET, succeeded=False
                         ),
                     ),
                 )
@@ -2631,30 +2638,11 @@ class CoordinatorProtocolWatchTests(unittest.TestCase):
         from simulation import coordinator_protocol as cp
 
         for label, endpoint, bind_line, expect_collision in (
-            (
-                "ipv4-collision",
-                ("127.0.0.1", 43210),
-                "Could not bind socket on 127.0.0.1:43210: Address already in use",
-                True,
-            ),
-            (
-                "ipv6-collision",
-                ("::1", 43211),
-                "Could not bind socket on [::1]:43211 (os error 98): Address already in use",
-                True,
-            ),
-            (
-                "wrong-port",
-                ("127.0.0.1", 43210),
-                "Could not bind socket on 127.0.0.1:432101: Address already in use",
-                False,
-            ),
-            (
-                "other-error",
-                ("127.0.0.1", 43210),
-                "Could not bind socket on 127.0.0.1:43210: Permission denied",
-                False,
-            ),
+            ("ipv4-collision", ("127.0.0.1", 59285), self.CAPTURED_BIND_V4, True),
+            ("ipv6-collision", ("::1", 53145), self.CAPTURED_BIND_V6, True),
+            # Prefix port 5928 must not match captured bind error on port 59285.
+            ("wrong-port", ("127.0.0.1", 5928), self.CAPTURED_BIND_V4, False),
+            ("other-error", ("127.0.0.1", 1), self.CAPTURED_BIND_EACCES, False),
         ):
             with self.subTest(label=label):
                 network = cp.Network()
@@ -2675,7 +2663,7 @@ class CoordinatorProtocolWatchTests(unittest.TestCase):
                         with target.condition:
                             target.received.append(line)
                             target.received.append(
-                                "Coordinator::SendConnectFailure(stun, 1)"
+                                "[2027-01-01 04:24:50] dbg: [net:9] Coordinator::SendConnectFailure(stun, 1)"
                             )
                             target.condition.notify_all()
 
@@ -2694,6 +2682,7 @@ class CoordinatorProtocolWatchTests(unittest.TestCase):
                         isinstance(raised.exception, cp.PortCollision),
                         expect_collision,
                     )
+                    self.assertIn(bind_line, str(raised.exception))
                     self.assertEqual(peer.lines, [])
                 finally:
                     gc_a.close()
@@ -2706,42 +2695,98 @@ class CoordinatorProtocolWatchTests(unittest.TestCase):
         from simulation import coordinator_protocol as cp
 
         log = [
-            "Could not bind socket on [::1]:45000: Address already in use",
-            "Coordinator::SendConnectFailure(all, 2)",
-            "Stun::OnConnect(): family=10",
-            "Coordinator::SendConnectFailure(stun, 1)",
+            self.CAPTURED_BIND_V6,
+            "[2027-01-01 04:24:50] dbg: [net:9] Coordinator::SendConnectFailure(all, 2)",
+            "[2027-01-01 04:24:50] dbg: [net:9] Stun::OnConnect(): family=10",
+            "[2027-01-01 04:24:50] dbg: [net:9] Coordinator::SendConnectFailure(stun, 1)",
         ]
         self.assertFalse(
             cp.bind_collision_in_lines(
-                log, "stun", 1, ("::1", 45000), bounded_from_end=True
+                log, "stun", 1, ("::1", 53145), bounded_from_end=True
             )
         )
         log_matching = [
             *log[:-1],
-            "Could not bind socket on [::1]:45000: Address already in use",
-            "Coordinator::SendConnectFailure(stun, 1)",
+            self.CAPTURED_BIND_V6,
+            "[2027-01-01 04:24:50] dbg: [net:9] Coordinator::SendConnectFailure(stun, 1)",
         ]
         self.assertTrue(
             cp.bind_collision_in_lines(
-                log_matching, "stun", 1, ("::1", 45000), bounded_from_end=True
+                log_matching, "stun", 1, ("::1", 53145), bounded_from_end=True
             )
         )
 
-    def test_early_exit_unblocks_client_awaited_and_accept(self) -> None:
+    def test_look_reports_early_client_exit_promptly(self) -> None:
         from simulation import coordinator_protocol as cp
 
         with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            job = simulate.Job({}, {}, root, 10, {})
+
+            # Case 1: client exits before reaching await 0 (production look() path).
+            def exit_before_await(*_args: object, **_kwargs: object) -> dict[str, Any]:
+                time.sleep(0.03)
+                return {
+                    "exit": 1,
+                    "log": [
+                        "[2027-01-01 05:15:37] dbg: [net:0] Fatal startup error before coordinator connect"
+                    ],
+                }
+
+            started = time.monotonic()
+            with (
+                patch.object(cp.core, "run_game", side_effect=exit_before_await),
+                self.assertRaises(cp.ConnectFailure) as raised,
+            ):
+                cp.look(
+                    cast(Any, {"name": cp.NAME}),
+                    root / "bin",
+                    root,
+                    root / "early-await/session",
+                    job,
+                )
+            self.assertLess(time.monotonic() - started, 2.0)
+            self.assertIn(
+                "Fatal startup error before coordinator connect", str(raised.exception)
+            )
+            self.assertIn("exit 1", str(raised.exception))
+
+            # Case 2: client reaches await 0 then exits before connecting to coordinator.
+            def exit_before_connect(
+                _s: object,
+                _b: object,
+                _bd: object,
+                _folder: Path,
+                _timeout: int,
+                env: dict[str, str],
+                *_args: object,
+                **_kwargs: object,
+            ) -> dict[str, Any]:
+                (Path(env["CONTENT_PROBE_SIGNALS"]) / "awaits-0").touch()
+                time.sleep(0.04)
+                return {"exit": 2, "log": ["client crashed before coordinator socket"]}
+
+            started = time.monotonic()
+            with (
+                patch.object(cp.core, "run_game", side_effect=exit_before_connect),
+                self.assertRaises(cp.ConnectFailure) as raised,
+            ):
+                cp.look(
+                    cast(Any, {"name": cp.NAME}),
+                    root / "bin",
+                    root,
+                    root / "early-connect/session",
+                    job,
+                )
+            self.assertLess(time.monotonic() - started, 2.0)
+            self.assertIn(
+                "client crashed before coordinator socket", str(raised.exception)
+            )
+            self.assertIn("exit 2", str(raised.exception))
+
+            # Peer-side early exit also unblocks Network.accept immediately.
             network = cp.Network()
             try:
-                client = cp.Client(network, Path(tmp))
-                threading.Timer(0.03, client.aborted.set).start()
-                started = time.monotonic()
-                with self.assertRaises(cp.ConnectFailure):
-                    client.awaited("0")
-                self.assertLess(time.monotonic() - started, 1.0)
-                with self.assertRaises(cp.ConnectFailure):
-                    client.connected("client/first")
-
                 peer = self.fake_peer()
 
                 def exit_peer() -> None:
@@ -2758,6 +2803,78 @@ class CoordinatorProtocolWatchTests(unittest.TestCase):
                 self.assertLess(time.monotonic() - started, 1.0)
             finally:
                 network.close()
+
+    def test_look_attaches_client_log_diagnostic_on_non_collision_failure(
+        self,
+    ) -> None:
+        import socket
+
+        from simulation import coordinator_protocol as cp
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            job = simulate.Job({}, {}, root, 10, {})
+
+            def fail_direct_connect(
+                _s: object,
+                _b: object,
+                _bd: object,
+                _folder: Path,
+                _timeout: int,
+                env: dict[str, str],
+                *_args: object,
+                **_kwargs: object,
+            ) -> dict[str, Any]:
+                signals = Path(env["CONTENT_PROBE_SIGNALS"])
+                (signals / "awaits-0").touch()
+                host, port_text = env["OTTD_COORDINATOR_CS"].rsplit(":", 1)
+                with socket.create_connection(
+                    (host, int(port_text)), timeout=2.0
+                ) as sock:
+                    sock.settimeout(2.0)
+                    sock.sendall(
+                        self.frame(
+                            cp.u8(cp.CLIENT_CONNECT) + cp.u8(6) + cp.text("+direct")
+                        )
+                    )
+                    # Receive GC_CONNECTING and GC_DIRECT_CONNECT, then reply CONNECT_FAILED.
+                    sock.recv(4096)
+                    sock.sendall(self.frame(cp.failure("direct", 1)))
+                    deadline = time.monotonic() + 2.0
+                    while (
+                        not (signals / "given-up").exists()
+                        and time.monotonic() < deadline
+                    ):
+                        time.sleep(0.01)
+                return {
+                    "exit": 0,
+                    "log": [
+                        "[2027-01-01 05:15:37] dbg: [net:1] Could not connect to 127.0.0.1:3979",
+                        "[2027-01-01 05:15:37] dbg: [net:9] Coordinator::SendConnectFailure(direct, 1)",
+                    ],
+                }
+
+            started = time.monotonic()
+            with (
+                patch.object(cp.core, "run_game", side_effect=fail_direct_connect),
+                self.assertRaises(cp.ConnectFailure) as raised,
+            ):
+                cp.look(
+                    cast(Any, {"name": cp.NAME}),
+                    root / "bin",
+                    root,
+                    root / "direct-fail/session",
+                    job,
+                )
+            self.assertLess(time.monotonic() - started, 2.0)
+            self.assertNotIsInstance(raised.exception, cp.PortCollision)
+            self.assertIn(
+                "Could not connect to 127.0.0.1:3979",
+                str(raised.exception),
+            )
+            self.assertIn(
+                "Coordinator::SendConnectFailure(direct, 1)", str(raised.exception)
+            )
 
     def test_retry_bounds_fresh_folders_and_cleanup_gate(self) -> None:
         from simulation import coordinator_protocol as cp
