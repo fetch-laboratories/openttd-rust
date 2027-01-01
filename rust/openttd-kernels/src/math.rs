@@ -190,7 +190,7 @@ pub fn clamp_to_u16(a: i64) -> u16 {
 
 /// `ClampTo<uint16_t>` of an unsigned 64-bit value: clamp it down to lie within the
 /// `uint16_t` range.
-#[allow(
+#[expect(
     clippy::cast_possible_truncation,
     reason = "ClampTo's static_cast<To> of the clamped value"
 )]

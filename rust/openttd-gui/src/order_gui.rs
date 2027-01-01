@@ -532,8 +532,10 @@ pub(crate) fn draw_order_string(
     }
 
     // Check range for aircraft.
-    if v.r#type() == VehicleType::VEH_AIRCRAFT && aircraft_range(v) > 0 && order.is_goto_order() {
-        if get_order_distance(
+    if v.r#type() == VehicleType::VEH_AIRCRAFT
+        && aircraft_range(v) > 0
+        && order.is_goto_order()
+        && get_order_distance(
             order_index,
             list.get_next(order_index),
             v,
@@ -541,9 +543,8 @@ pub(crate) fn draw_order_string(
             0,
             shared().vehicles().orders(),
         ) > AircraftRef::from_vehicle(v).cached_max_range_sqr()
-        {
-            append_get_string(&mut line, STR_ORDER_OUT_OF_RANGE, []);
-        }
+    {
+        append_get_string(&mut line, STR_ORDER_OUT_OF_RANGE, []);
     }
 
     draw_string(
