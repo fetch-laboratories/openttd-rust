@@ -107,6 +107,8 @@ mod direction_func;
 pub mod direction_type;
 mod disaster;
 mod disaster_vehicle;
+#[cfg(all(not(openttd_dedicated), any(windows, test)))]
+mod dmusic;
 mod dock_gui;
 mod driver;
 mod dropdown_common_type;
@@ -232,6 +234,7 @@ mod math;
 mod md5;
 #[cfg(not(openttd_dedicated))]
 mod midi;
+#[cfg(not(openttd_dedicated))]
 mod midifile;
 mod misc;
 mod misc_cmd;
@@ -625,6 +628,8 @@ mod widget_type;
 pub mod widgets;
 #[cfg(windows)]
 mod win32;
+#[cfg(all(not(openttd_dedicated), any(windows, test)))]
+mod win32_m;
 #[cfg(any(windows, test))]
 mod win32_main;
 #[cfg(all(windows, not(openttd_dedicated)))]
