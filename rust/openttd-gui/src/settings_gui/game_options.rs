@@ -16,9 +16,9 @@ use crate::newgrf_gui::GrfConfigRef;
 use crate::newgrf_gui::parameters::open_grf_parameter_window;
 use crate::rail_gui::pip;
 use crate::settingentry_gui::{
-    BaseSettingEntry, DrawParams, PressedButton, RestrictionMode, SettingEntry, SettingFilter,
-    get_settings_tree, line_height, resolve_object, set_circle_size, set_line_height,
-    value_param_data,
+    BaseSettingEntry, DrawParams, RestrictionMode, SettingEntry, SettingEntryFlag,
+    SettingEntryFlags, SettingFilter, get_settings_tree, line_height, resolve_object,
+    set_circle_size, set_line_height, value_param_data,
 };
 use openttd_core::bitmath_func::has_bit64;
 use openttd_core::strings_type::TextDirection;
@@ -38,7 +38,7 @@ use openttd_kernels::gui_api::{
     WindowDefaultFlags, WindowFlag, WindowHandler, WindowNumber, WindowNumberEnum, WindowPosition,
     WindowRecord, WindowRef, adjust_gui_zoom, base_set, ceil_div, change_autosave_frequency,
     change_music_set, change_res_in_game, change_sound_set, check_blitter,
-    check_for_missing_glyphs, clamp, clear_all_cached_names, click_slider_widget,
+    check_for_missing_glyphs, clamp_to_i32, clear_all_cached_names, click_slider_widget,
     close_window_by_class, close_window_by_id, ctrl_pressed, currency_spec, current_language,
     current_language_isocode, current_text_dir, draw_slider_widget, draw_string,
     draw_string_multi_line, draw_string_multi_line_with_clipping, fill_draw_pixel_info, fullscreen,
@@ -49,15 +49,15 @@ use openttd_kernels::gui_api::{
     gui_zoom, is_reasonably_finished, is_released_version, languages, left_button_down,
     make_custom_widget, make_drop_down_list_divider_item, make_drop_down_list_string_item,
     make_nwidgets, maxdim, music_driver, network_available, new_window, open_browser,
-    parse_signed_integer_clamped_i64, re_init_all_windows, read_language_pack, resolutions,
-    screen_size, set_effect_volume, set_graphics_set_by_index, set_gui_scale_cfg,
-    set_int_setting_value, set_left_button_clicked, set_switch_mode, set_video_hw_accel,
-    set_video_vsync, set_window_classes_dirty, setting_button_size, settings_client,
-    settings_newgame, setup_widget_dimensions, show_music_window, show_network_content_list_window,
+    parse_signed_integer_clamped_i64, re_init_all_windows, read_language_pack, screen_size,
+    set_effect_volume, set_graphics_set_by_index, set_gui_scale_cfg, set_int_setting_value,
+    set_left_button_clicked, set_switch_mode, set_video_hw_accel, set_video_vsync,
+    set_window_classes_dirty, setting_button_size, settings_client, settings_newgame,
+    setup_widget_dimensions, show_music_window, show_network_content_list_window,
     show_survey_result_textfile_window, snd_click_beep, toggle_full_screen, toggle_vsync,
     update_all_virt_coords, used_base_set, used_graphics_set_extra_config,
     used_graphics_set_is_configurable, video_hw_accel, video_vsync, widget_dimensions,
-    with_cur_dpi,
+    with_cur_dpi, with_resolutions,
 };
 #[cfg(any(windows, feature = "freetype"))]
 use openttd_kernels::gui_api::{
@@ -193,7 +193,8 @@ const AUTOSAVE_DROPDOWN_TO_MINUTES: [u32; 5] = [
 ];
 
 /// `_game_settings_restrict_dropdown`.
-const GAME_SETTINGS_RESTRICT_DROPDOWN: [StringID; RestrictionMode::ALL.len()] = [
+const GAME_SETTINGS_RESTRICT_DROPDOWN: [StringID;
+    RestrictionMode::RM_END.to_underlying() as usize] = [
     STR_CONFIG_SETTING_RESTRICT_BASIC,                   // RM_BASIC
     STR_CONFIG_SETTING_RESTRICT_ADVANCED,                // RM_ADVANCED
     STR_CONFIG_SETTING_RESTRICT_ALL,                     // RM_ALL
@@ -659,17 +660,18 @@ fn make_nwidget_social_plugins() -> WidgetRef {
 }
 
 /// Warnings about hidden search results (`WarnHiddenResult`).
-#[derive(Clone, Copy, PartialEq, Eq)]
-#[repr(u32)]
-enum WarnHiddenResult {
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct WarnHiddenResult(u32);
+impl WarnHiddenResult {
     /// Nothing was filtering matches away.
-    None = 0,
+    const WHR_NONE: Self = Self(0);
     /// Category setting filtered matches away.
-    Category = 1,
+    const WHR_CATEGORY: Self = Self(1);
     /// Type setting filtered matches away.
-    Type = 2,
+    const WHR_TYPE: Self = Self(2);
     /// Both category and type settings filtered matches away.
-    CategoryType = 3,
+    const WHR_CATEGORY_TYPE: Self = Self(3);
 }
 
 /// `ResetAllSettingsConfirmationCallback`: callback function for the reset all settings button.
@@ -723,10 +725,10 @@ impl GameOptionsWindow {
                 add_custom_refresh_rates();
 
                 let mut filter = SettingFilter::new();
-                filter.mode = RestrictionMode::from_index(
+                filter.mode = RestrictionMode::from_underlying(
                     settings_client().gui.settings_restriction_mode.get(),
                 );
-                filter.min_cat = RestrictionMode::All;
+                filter.min_cat = RestrictionMode::RM_ALL;
                 filter.r#type = SettingType::ST_ALL;
                 filter.type_hides = false;
 
@@ -742,7 +744,7 @@ impl GameOptionsWindow {
                     filter: WindowCell::new(filter),
                     filter_editbox: QueryString::new(50, u16::MAX.into()),
                     manually_changed_folding: Cell::new(false),
-                    warn_missing: Cell::new(WarnHiddenResult::None),
+                    warn_missing: Cell::new(WarnHiddenResult::WHR_NONE),
                     warn_lines: Cell::new(0),
                     reload: Cell::new(false),
                     gui_scale_changed: Cell::new(false),
@@ -951,24 +953,25 @@ impl GameOptionsWindow {
 
             WID_GO_RESOLUTION_DROPDOWN => {
                 // Setup resolution dropdown
-                let resolutions = resolutions();
-                if resolutions.is_empty() {
-                    return (list, selected_index);
-                }
+                with_resolutions(|resolutions| {
+                    if resolutions.is_empty() {
+                        return;
+                    }
 
-                selected_index = get_current_resolution_index(&resolutions) as i32;
-                for (i, res) in resolutions.iter().enumerate() {
-                    let text = get_string(
-                        STR_GAME_OPTIONS_RESOLUTION_ITEM,
-                        [
-                            int_param(i64::from(res.width)),
-                            int_param(i64::from(res.height)),
-                        ],
-                    );
-                    list.push(make_drop_down_list_string_item(
-                        text, i as i32, false, false,
-                    ));
-                }
+                    selected_index = get_current_resolution_index(resolutions) as i32;
+                    for (i, res) in resolutions.iter().enumerate() {
+                        let text = get_string(
+                            STR_GAME_OPTIONS_RESOLUTION_ITEM,
+                            [
+                                int_param(i64::from(res.width)),
+                                int_param(i64::from(res.height)),
+                            ],
+                        );
+                        list.push(make_drop_down_list_string_item(
+                            text, i as i32, false, false,
+                        ));
+                    }
+                });
             }
 
             WID_GO_REFRESH_RATE_DROPDOWN => {
@@ -995,15 +998,15 @@ impl GameOptionsWindow {
             WID_GO_BASE_MUSIC_DROPDOWN => return build_set_drop_down_list(BaseSetKind::MUSIC),
 
             WID_GO_RESTRICT_DROPDOWN => {
-                for mode in RestrictionMode::ALL {
+                for mode in 0..RestrictionMode::RM_END.to_underlying() {
                     // If we are in adv. settings screen for the new game's settings,
                     // we don't want to allow comparing with new game's settings.
-                    let disabled = mode == RestrictionMode::ChangedAgainstNew
+                    let disabled = mode == RestrictionMode::RM_CHANGED_AGAINST_NEW.to_underlying()
                         && std::ptr::eq(self.settings_ptr, settings_newgame());
 
                     list.push(make_drop_down_list_string_item(
-                        get_string(GAME_SETTINGS_RESTRICT_DROPDOWN[mode.index()], []),
-                        i32::from(mode as u8),
+                        get_string(GAME_SETTINGS_RESTRICT_DROPDOWN[usize::from(mode)], []),
+                        i32::from(mode),
                         disabled,
                         false,
                     ));
@@ -1091,15 +1094,13 @@ impl GameOptionsWindow {
     /// `OptionsPanelClick`: handle a click inside `WID_GO_OPTIONSPANEL`.
     fn options_panel_click(&self, w: WindowRef, pt: Point) {
         let scaled = widget_dimensions();
-        let mut btn = w
-            .scrollbar(WID_GO_OPTIONSPANEL)
-            .get_scrolled_row_from_widget(
-                pt.y,
-                w,
-                WID_GO_OPTIONSPANEL,
-                i32::from(scaled.framerect.top),
-                -1,
-            );
+        let mut btn = w.scrollbar(WID_GO_SCROLLBAR).get_scrolled_row_from_widget(
+            pt.y,
+            w,
+            WID_GO_OPTIONSPANEL,
+            i32::from(scaled.framerect.top),
+            -1,
+        );
         let warn_lines = self.warn_lines.get();
         if btn == i32::MAX || btn < warn_lines {
             return;
@@ -1188,11 +1189,11 @@ impl GameOptionsWindow {
             w.close_child_windows(WindowClass::WC_DROPDOWN_MENU);
             self.closing_dropdown.set(false);
             if let Some(entry) = self.valuedropdown_entry.take() {
-                entry.set_buttons(PressedButton::None);
+                entry.set_buttons(SettingEntryFlags::EMPTY);
             }
         } else {
             if let Some(entry) = self.valuedropdown_entry.get() {
-                entry.set_buttons(PressedButton::None);
+                entry.set_buttons(SettingEntryFlags::EMPTY);
             }
             self.closing_dropdown.set(false);
 
@@ -1220,7 +1221,9 @@ impl GameOptionsWindow {
             // be above the just opening dropdown
             if pt.y >= wi_rect.top && pt.y <= wi_rect.bottom {
                 self.valuedropdown_entry.set(Some(pe));
-                pe.set_buttons(PressedButton::Left);
+                pe.set_buttons(SettingEntryFlags::from_element(
+                    SettingEntryFlag::LeftDepressed,
+                ));
 
                 let mut list = DropDownList::new();
                 let mut i = min_val;
@@ -1314,15 +1317,15 @@ impl GameOptionsWindow {
             if value != oldvalue {
                 if let Some(prev) = self.clicked_entry.get() {
                     // Release previous buttons if any
-                    prev.set_buttons(PressedButton::None);
+                    prev.set_buttons(SettingEntryFlags::EMPTY);
                 }
                 self.clicked_entry.set(Some(pe));
-                let button = if (x >= button_width / 2) == rtl {
-                    PressedButton::Left
+                let flag = if (x >= button_width / 2) == rtl {
+                    SettingEntryFlag::LeftDepressed
                 } else {
-                    PressedButton::Right
+                    SettingEntryFlag::RightDepressed
                 };
-                pe.set_buttons(button);
+                pe.set_buttons(SettingEntryFlags::from_element(flag));
                 w.set_timeout();
                 set_left_button_clicked(false);
             }
@@ -1912,7 +1915,7 @@ impl GameOptionsWindow {
                     show_drop_down_list(
                         w,
                         list,
-                        i32::from(mode as u8),
+                        i32::from(mode.to_underlying()),
                         widget,
                         0,
                         DropDownOptions::EMPTY,
@@ -1948,11 +1951,11 @@ impl GameOptionsWindow {
     fn select_settings_dropdown(&self, w: WindowRef, widget: WidgetID, index: i32) {
         match widget {
             WID_GO_RESTRICT_DROPDOWN => {
-                let mode = RestrictionMode::from_index(index as u8);
+                let mode = RestrictionMode::from_underlying(index as u8);
                 let expand = self.filter.with_mut(|filter| {
                     filter.mode = mode;
-                    if mode == RestrictionMode::ChangedAgainstDefault
-                        || mode == RestrictionMode::ChangedAgainstNew
+                    if mode == RestrictionMode::RM_CHANGED_AGAINST_DEFAULT
+                        || mode == RestrictionMode::RM_CHANGED_AGAINST_NEW
                     {
                         if !self.manually_changed_folding.get() {
                             // Expand all when selecting 'changes'. Update the filter state first,
@@ -1965,7 +1968,7 @@ impl GameOptionsWindow {
                         settings_client()
                             .gui
                             .settings_restriction_mode
-                            .set(mode as u8);
+                            .set(mode.to_underlying());
                     }
                     false
                 });
@@ -2141,9 +2144,8 @@ impl WindowHandler for GameOptionsWindow {
                     settings_client().gui.refresh_rate.get(),
                 ))],
             ),
-            WID_GO_RESOLUTION_DROPDOWN => {
-                let resolutions = resolutions();
-                let current_resolution = get_current_resolution_index(&resolutions);
+            WID_GO_RESOLUTION_DROPDOWN => with_resolutions(|resolutions| {
+                let current_resolution = get_current_resolution_index(resolutions);
 
                 if current_resolution == resolutions.len() {
                     get_string(STR_GAME_OPTIONS_RESOLUTION_OTHER, [])
@@ -2157,7 +2159,7 @@ impl WindowHandler for GameOptionsWindow {
                         ],
                     )
                 }
-            }
+            }),
 
             WID_GO_SOCIAL_PLUGIN_TITLE
             | WID_GO_SOCIAL_PLUGIN_PLATFORM
@@ -2165,7 +2167,10 @@ impl WindowHandler for GameOptionsWindow {
 
             WID_GO_RESTRICT_DROPDOWN => {
                 let mode = self.filter.with(|filter| filter.mode);
-                get_string(GAME_SETTINGS_RESTRICT_DROPDOWN[mode.index()], [])
+                get_string(
+                    GAME_SETTINGS_RESTRICT_DROPDOWN[usize::from(mode.to_underlying())],
+                    [],
+                )
             }
 
             WID_GO_TYPE_DROPDOWN => {
@@ -2390,7 +2395,7 @@ impl WindowHandler for GameOptionsWindow {
             let entry = self.valuedropdown_entry.take();
             native_assert!(entry.is_some());
             if let Some(entry) = entry {
-                entry.set_buttons(PressedButton::None);
+                entry.set_buttons(SettingEntryFlags::EMPTY);
             }
         }
 
@@ -2406,15 +2411,17 @@ impl WindowHandler for GameOptionsWindow {
             STR_CONFIG_SETTING_CATEGORY_HIDES
                 .base()
                 .wrapping_sub(1)
-                .wrapping_add(warn_missing as u32),
+                .wrapping_add(warn_missing.0),
         );
         let min_cat = self.filter.with(|filter| filter.min_cat);
-        let new_warn_lines = if warn_missing == WarnHiddenResult::None {
+        let new_warn_lines = if warn_missing == WarnHiddenResult::WHR_NONE {
             0
         } else {
             let text = get_string(
                 warn_str,
-                [str_param(GAME_SETTINGS_RESTRICT_DROPDOWN[min_cat.index()])],
+                [str_param(
+                    GAME_SETTINGS_RESTRICT_DROPDOWN[usize::from(min_cat.to_underlying())],
+                )],
             );
             get_string_line_count(&text, panel.width())
         };
@@ -2433,10 +2440,12 @@ impl WindowHandler for GameOptionsWindow {
         w.draw_widgets();
 
         // Draw the 'some search results are hidden' notice.
-        if warn_missing != WarnHiddenResult::None {
+        if warn_missing != WarnHiddenResult::WHR_NONE {
             let text = get_string(
                 warn_str,
-                [str_param(GAME_SETTINGS_RESTRICT_DROPDOWN[min_cat.index()])],
+                [str_param(
+                    GAME_SETTINGS_RESTRICT_DROPDOWN[usize::from(min_cat.to_underlying())],
+                )],
             );
             let _ = draw_string_multi_line_with_clipping(
                 panel.with_height(
@@ -2533,15 +2542,11 @@ impl WindowHandler for GameOptionsWindow {
     fn on_timeout(&self, w: WindowRef) {
         if let Some(entry) = self.clicked_entry.take() {
             // On timeout, release any depressed buttons
-            entry.set_buttons(PressedButton::None);
+            entry.set_buttons(SettingEntryFlags::EMPTY);
             w.set_dirty();
         }
     }
 
-    #[expect(
-        clippy::cast_possible_truncation,
-        reason = "clamped to i32::MIN..=i32::MAX before casting to i32"
-    )]
     fn on_query_text_finished(&self, w: WindowRef, str: Option<&[u8]>) {
         // The user pressed cancel
         let Some(str) = str else {
@@ -2566,7 +2571,7 @@ impl WindowHandler for GameOptionsWindow {
                 llvalue /= i64::from(get_currency().rate());
             }
 
-            clamp(llvalue, i64::from(i32::MIN), i64::from(i32::MAX)) as i32
+            clamp_to_i32(llvalue)
         };
 
         let _ = set_int_setting_value(sd, value, false);
@@ -2627,13 +2632,10 @@ impl WindowHandler for GameOptionsWindow {
 
             WID_GO_RESOLUTION_DROPDOWN => {
                 // Change resolution
-                let resolutions = resolutions();
                 let idx = index.cast_unsigned() as usize;
-                if idx < resolutions.len()
-                    && change_res_in_game(
-                        resolutions[idx].width.cast_signed(),
-                        resolutions[idx].height.cast_signed(),
-                    )
+                let selected = with_resolutions(|resolutions| resolutions.get(idx).copied());
+                if let Some(res) = selected
+                    && change_res_in_game(res.width.cast_signed(), res.height.cast_signed())
                 {
                     w.set_dirty();
                 }
@@ -2713,27 +2715,27 @@ impl WindowHandler for GameOptionsWindow {
 
         // Update which settings are to be visible.
         let warn_missing = self.filter.with_mut(|filter| {
-            let min_level = if filter.mode <= RestrictionMode::All {
+            let min_level = if filter.mode <= RestrictionMode::RM_ALL {
                 filter.mode
             } else {
-                RestrictionMode::Basic
+                RestrictionMode::RM_BASIC
             };
             filter.min_cat = min_level;
             filter.type_hides = false;
             get_settings_tree().update_filter_state(filter, false);
 
             if filter.string.is_empty() {
-                WarnHiddenResult::None
+                WarnHiddenResult::WHR_NONE
             } else if min_level < filter.min_cat {
                 if filter.type_hides {
-                    WarnHiddenResult::CategoryType
+                    WarnHiddenResult::WHR_CATEGORY_TYPE
                 } else {
-                    WarnHiddenResult::Category
+                    WarnHiddenResult::WHR_CATEGORY
                 }
             } else if filter.type_hides {
-                WarnHiddenResult::Type
+                WarnHiddenResult::WHR_TYPE
             } else {
-                WarnHiddenResult::None
+                WarnHiddenResult::WHR_NONE
             }
         });
         self.warn_missing.set(warn_missing);

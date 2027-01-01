@@ -231,34 +231,36 @@ pub(crate) const fn fcsettings() -> *mut FontCacheSettings {
     FCSETTINGS.get()
 }
 
+impl FontCacheSettings {
+    crate::raw_field::record_accessors! {
+        settings: Self => settings;
+        /// `_fcsettings.prefer_sprite`.
+        @private both prefer_sprite, set_prefer_sprite: bool;
+        /// `_fcsettings.global_aa`.
+        @private both global_aa, set_global_aa: bool;
+    }
+}
+
 /// `_fcsettings.prefer_sprite`.
-#[expect(unsafe_code, reason = "one load of a setting")]
 #[must_use]
 pub fn prefer_sprite() -> bool {
-    // SAFETY: The module's contract.
-    unsafe { (*fcsettings()).prefer_sprite }
+    FontCacheSettings::prefer_sprite(fcsettings())
 }
 
 /// `_fcsettings.prefer_sprite = value`.
-#[expect(unsafe_code, reason = "one store of a setting")]
 pub fn set_prefer_sprite(value: bool) {
-    // SAFETY: The module's contract.
-    unsafe { (*fcsettings()).prefer_sprite = value };
+    FontCacheSettings::set_prefer_sprite(fcsettings(), value);
 }
 
 /// `_fcsettings.global_aa`.
-#[expect(unsafe_code, reason = "one load of a setting")]
 #[must_use]
 pub fn global_aa() -> bool {
-    // SAFETY: The module's contract.
-    unsafe { (*fcsettings()).global_aa }
+    FontCacheSettings::global_aa(fcsettings())
 }
 
 /// `_fcsettings.global_aa = value`.
-#[expect(unsafe_code, reason = "one store of a setting")]
 pub fn set_global_aa(value: bool) {
-    // SAFETY: The module's contract.
-    unsafe { (*fcsettings()).global_aa = value };
+    FontCacheSettings::set_global_aa(fcsettings(), value);
 }
 
 /// `GetFontCacheSubSetting`: get the settings of a given font size.

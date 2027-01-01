@@ -366,6 +366,14 @@ impl SettingDesc {
             .unwrap_or_else(|| crate::services_assert::not_reached())
     }
 
+    /// `AsIntSetting`: verify this descriptor is an integer-like setting (running the native
+    /// assertion) and return it.
+    #[must_use]
+    pub fn as_int_setting_ref(&self) -> &Self {
+        let _ = self.as_int_setting();
+        self
+    }
+
     /// `AsStringSetting`: get the setting description of this setting as a string setting.
     pub(crate) fn as_string_setting(&self) -> &StringSettingDesc {
         native_assert!(self.string().is_some());

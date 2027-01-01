@@ -120,22 +120,29 @@ pub(crate) fn set_cur_resolution_height(height: u32) {
     unsafe { (&raw mut (*CUR_RESOLUTION.get()).height).write(height) };
 }
 
-/// Use `_resolutions` without letting a borrow escape.
+/// Mutate `_resolutions` without letting a borrow escape.
 #[expect(unsafe_code, reason = "borrows the serialized resolution list")]
-fn with_resolutions<R>(body: impl FnOnce(&mut Vec<Dimension>) -> R) -> R {
+fn with_resolutions_mut<R>(body: impl FnOnce(&mut Vec<Dimension>) -> R) -> R {
     // SAFETY: The module's contract; `body` calls nothing that reenters here.
     body(unsafe { &mut *RESOLUTIONS.get() })
 }
 
-/// `_resolutions`: a copy of the available resolutions.
-#[must_use]
-pub fn resolutions() -> Vec<Dimension> {
-    with_resolutions(|resolutions| resolutions.clone())
+/// Read `_resolutions` in place without cloning; the borrow ends before returning.
+#[expect(unsafe_code, reason = "borrows the serialized resolution list")]
+pub fn with_resolutions<R>(body: impl FnOnce(&[Dimension]) -> R) -> R {
+    // SAFETY: The module's contract; `body` calls nothing that mutates `_resolutions`.
+    body(unsafe { &*RESOLUTIONS.get() })
+}
+
+/// `_resolutions`: a copy of the available resolutions (tests).
+#[cfg(test)]
+pub(crate) fn resolutions() -> Vec<Dimension> {
+    with_resolutions(<[Dimension]>::to_vec)
 }
 
 /// `SortResolutions`: sort `_resolutions` and remove any duplicates from the list.
 pub(crate) fn sort_resolutions() {
-    with_resolutions(|resolutions| {
+    with_resolutions_mut(|resolutions| {
         resolutions.sort_by(|&a, &b| a.cmp_original(b));
         resolutions.dedup();
     });
@@ -143,7 +150,7 @@ pub(crate) fn sort_resolutions() {
 
 /// Replace `_resolutions` with `list` and sort and deduplicate it.
 pub(crate) fn set_resolutions(list: &[Dimension]) {
-    with_resolutions(|resolutions| {
+    with_resolutions_mut(|resolutions| {
         resolutions.clear();
         resolutions.extend_from_slice(list);
     });
@@ -162,7 +169,7 @@ pub fn change_res_in_game(width: i32, height: i32) -> bool {
 #[must_use]
 pub fn toggle_full_screen(fs: bool) -> bool {
     let result = crate::video_driver::instance().toggle_fullscreen(fs);
-    if crate::gfx_func::screen::fullscreen() != fs && with_resolutions(|r| r.is_empty()) {
+    if crate::gfx_func::screen::fullscreen() != fs && with_resolutions(<[Dimension]>::is_empty) {
         debug!(driver, 0, "Could not find a suitable fullscreen resolution");
     }
     result

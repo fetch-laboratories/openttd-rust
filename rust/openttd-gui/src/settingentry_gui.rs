@@ -22,8 +22,8 @@ use openttd_kernels::gui_api::{
     SettingFlag, SettingType, StringFilter, TextStyle, current_text_dir, draw_arrow_buttons,
     draw_bool_button, draw_drop_down_button, draw_sprite, draw_string, game_mode,
     get_colour_gradient, get_game_settings, get_height, get_setting_from_name, get_string,
-    get_string_height, gfx_draw_line, local_company, set_int_setting_value, setting_button_size,
-    settings_client, settings_newgame, widget_dimensions,
+    get_string_height, gfx_draw_line, gui_zoom, local_company, set_int_setting_value,
+    setting_button_size, settings_client, settings_newgame, widget_dimensions,
 };
 use openttd_kernels::openttd::GameMode;
 use openttd_kernels::services_assert::{native_assert, shared};
@@ -42,86 +42,86 @@ use openttd_kernels::table::strings::{
     STR_CONFIG_SETTING_VEHICLES_ORDERS, STR_CONFIG_SETTING_VEHICLES_PHYSICS,
     STR_CONFIG_SETTING_VEHICLES_ROUTING, STR_EMPTY,
 };
-use openttd_kernels::zoom_type::ZoomLevel;
-use std::cell::Cell;
+use std::cell::{Cell, OnceCell};
 use std::ffi::c_void;
 
-/// Depressed button state of a [`SettingEntry`].
+/// Flags for [`SettingEntry`].
 ///
-/// The discriminant matches the `state` parameter of [`draw_arrow_buttons`] (0 = none,
-/// 1 = left depressed, 2 = right depressed).
-#[repr(u8)]
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) enum PressedButton {
-    #[default]
-    None = 0,
+/// [`SEF_BUTTONS_MASK`] matches expectations of the formal parameter `state` of
+/// [`draw_arrow_buttons`].
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct SettingEntryFlag(u8);
+impl SettingEntryFlag {
     /// Of a numeric setting entry, the left button is depressed.
-    Left = 1,
+    pub(crate) const LeftDepressed: Self = Self(0);
     /// Of a numeric setting entry, the right button is depressed.
-    Right = 2,
+    pub(crate) const RightDepressed: Self = Self(1);
+    /// This entry is the last one in a (sub-)page.
+    pub(crate) const LastField: Self = Self(2);
+    /// Entry is hidden by the string filter.
+    pub(crate) const Filtered: Self = Self(3);
 }
 
-/// Display flags for a [`SettingEntry`] or [`SettingsPage`] (`SettingEntryFlags`).
+/// Bitset of [`SettingEntryFlag`].
+#[repr(transparent)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-struct EntryFlags {
-    buttons: PressedButton,
-    /// This entry is the last one in a (sub-)page.
-    last_field: bool,
-    /// Entry is hidden by the string filter.
-    filtered: bool,
+pub(crate) struct SettingEntryFlags(u8);
+openttd_core::impl_enum_bitset!(
+    SettingEntryFlags,
+    SettingEntryFlag,
+    u8;
+    EMPTY,
+    from_element,
+    test,
+    set,
+    reset
+);
+impl SettingEntryFlags {
+    /// Underlying bitmask integer (`base()`).
+    pub(crate) const fn base(self) -> u8 {
+        self.0
+    }
+
+    /// Bitwise intersection (`a & b`).
+    pub(crate) const fn intersect(self, other: Self) -> Self {
+        Self(self.0 & other.0)
+    }
+
+    /// Set or clear `element` according to `value`.
+    const fn with_flag(self, element: SettingEntryFlag, value: bool) -> Self {
+        if value {
+            self.set(element)
+        } else {
+            self.reset(element)
+        }
+    }
 }
+
+/// Mask for button flags (`SEF_BUTTONS_MASK`).
+pub(crate) const SEF_BUTTONS_MASK: SettingEntryFlags = SettingEntryFlags::EMPTY
+    .set(SettingEntryFlag::LeftDepressed)
+    .set(SettingEntryFlag::RightDepressed);
 
 /// How the list of advanced settings is filtered (`RestrictionMode`).
-#[repr(u8)]
+#[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub(crate) enum RestrictionMode {
-    /// Display settings associated to the "basic" list.
-    Basic = 0,
-    /// Display settings associated to the "advanced" list.
-    Advanced = 1,
-    /// List all settings regardless of the default/newgame/... values.
-    All = 2,
-    /// Show only settings which are different compared to default values.
-    ChangedAgainstDefault = 3,
-    /// Show only settings which are different compared to the user's new game setting values.
-    ChangedAgainstNew = 4,
-}
-
+pub(crate) struct RestrictionMode(u8);
+openttd_core::impl_underlying!(RestrictionMode, u8; from_underlying, to_underlying);
+openttd_core::impl_increment!(RestrictionMode, u8; increment);
 impl RestrictionMode {
-    /// All restriction modes in dropdown order.
-    pub(crate) const ALL: [Self; 5] = [
-        Self::Basic,
-        Self::Advanced,
-        Self::All,
-        Self::ChangedAgainstDefault,
-        Self::ChangedAgainstNew,
-    ];
-
-    /// Convert a raw setting or dropdown index into a [`RestrictionMode`].
-    pub(crate) const fn from_index(value: u8) -> Self {
-        match value {
-            0 => Self::Basic,
-            1 => Self::Advanced,
-            2 => Self::All,
-            3 => Self::ChangedAgainstDefault,
-            _ => Self::ChangedAgainstNew,
-        }
-    }
-
-    /// Index in [`Self::ALL`] and `GAME_SETTINGS_RESTRICT_DROPDOWN`.
-    pub(crate) const fn index(self) -> usize {
-        self as usize
-    }
-
-    /// Increment mode along the basic -> advanced -> all ladder (`++mode`).
-    const fn next(self) -> Self {
-        match self {
-            Self::Basic => Self::Advanced,
-            Self::Advanced => Self::All,
-            Self::All => Self::ChangedAgainstDefault,
-            Self::ChangedAgainstDefault | Self::ChangedAgainstNew => Self::ChangedAgainstNew,
-        }
-    }
+    /// Display settings associated to the "basic" list.
+    pub(crate) const RM_BASIC: Self = Self(0);
+    /// Display settings associated to the "advanced" list.
+    pub(crate) const RM_ADVANCED: Self = Self(1);
+    /// List all settings regardless of the default/newgame/... values.
+    pub(crate) const RM_ALL: Self = Self(2);
+    /// Show only settings which are different compared to default values.
+    pub(crate) const RM_CHANGED_AGAINST_DEFAULT: Self = Self(3);
+    /// Show only settings which are different compared to the user's new game setting values.
+    pub(crate) const RM_CHANGED_AGAINST_NEW: Self = Self(4);
+    /// End for iteration.
+    pub(crate) const RM_END: Self = Self(5);
 }
 
 /// Filter for settings list (`SettingFilter`).
@@ -144,9 +144,9 @@ impl SettingFilter {
     pub(crate) const fn new() -> Self {
         Self {
             string: StringFilter::new(None, true),
-            min_cat: RestrictionMode::Basic,
+            min_cat: RestrictionMode::RM_BASIC,
             type_hides: false,
-            mode: RestrictionMode::Basic,
+            mode: RestrictionMode::RM_BASIC,
             r#type: SettingType::ST_GAME,
         }
     }
@@ -232,7 +232,7 @@ pub(crate) fn resolve_object(settings_ptr: &'static GameSettings, sd: &SettingDe
 /// Standard setting (`SettingEntry`).
 pub(crate) struct SettingEntry {
     /// Flags of the setting entry.
-    flags: Cell<EntryFlags>,
+    flags: Cell<SettingEntryFlags>,
     /// Nesting level of this setting entry.
     pub(crate) level: u8,
     /// Setting description of the setting.
@@ -242,7 +242,7 @@ pub(crate) struct SettingEntry {
 /// Data structure describing one page of settings in the settings window (`SettingsPage`).
 pub(crate) struct SettingsPage {
     /// Flags of the setting entry.
-    flags: Cell<EntryFlags>,
+    flags: Cell<SettingEntryFlags>,
     /// Nesting level of this setting entry.
     pub(crate) level: u8,
     /// Title of the sub-page.
@@ -277,7 +277,7 @@ impl BaseSettingEntry {
     }
 
     /// Flags cell of this entry.
-    fn flags_cell(&self) -> &Cell<EntryFlags> {
+    fn flags_cell(&self) -> &Cell<SettingEntryFlags> {
         match self {
             Self::Setting(entry) => &entry.flags,
             Self::Page(page) => &page.flags,
@@ -286,15 +286,16 @@ impl BaseSettingEntry {
 
     /// Check whether an entry is hidden due to filters (`IsFiltered`).
     fn is_filtered(&self) -> bool {
-        self.flags_cell().get().filtered
+        self.flags_cell().get().test(SettingEntryFlag::Filtered)
     }
 
     /// Set whether this is the last visible entry of the parent node (`SetLastField`).
     fn set_last_field(&self, last_field: bool) {
         let cell = self.flags_cell();
-        let mut flags = cell.get();
-        flags.last_field = last_field;
-        cell.set(flags);
+        cell.set(
+            cell.get()
+                .with_flag(SettingEntryFlag::LastField, last_field),
+        );
     }
 
     /// Reset this entry (or sub-page) to default values (`ResetAll`).
@@ -397,7 +398,7 @@ impl BaseSettingEntry {
         if let Self::Page(page) = self
             && !page.folded.get()
         {
-            if page.flags.get().last_field {
+            if page.flags.get().test(SettingEntryFlag::LastField) {
                 native_assert!(usize::from(page.level) < 8 * size_of_val(&parent_last));
                 set_bit(&mut parent_last, page.level); // Add own last-field state
             }
@@ -448,7 +449,7 @@ impl BaseSettingEntry {
             }
             // draw own |- prefix
             let halfway_y = y.wrapping_add(lh / 2);
-            let bottom_y = if self.flags_cell().get().last_field {
+            let bottom_y = if self.flags_cell().get().test(SettingEntryFlag::LastField) {
                 halfway_y
             } else {
                 y.wrapping_add(lh).wrapping_sub(1)
@@ -501,7 +502,7 @@ impl BaseSettingEntry {
 impl SettingEntry {
     /// Check whether this entry is hidden due to filters.
     fn is_filtered(&self) -> bool {
-        self.flags.get().filtered
+        self.flags.get().test(SettingEntryFlag::Filtered)
     }
 
     /// Sets the given setting entry to its default value (`ResetAll`).
@@ -509,10 +510,22 @@ impl SettingEntry {
         let _ = set_int_setting_value(self.setting, self.setting.get_default_value(), false);
     }
 
-    /// Set the button-depressed state (`SetButtons`).
-    pub(crate) fn set_buttons(&self, buttons: PressedButton) {
-        let mut flags = self.flags.get();
-        flags.buttons = buttons;
+    /// Set the button-depressed flags (`LeftDepressed` and `RightDepressed`) to a specified value
+    /// (`SetButtons`).
+    pub(crate) fn set_buttons(&self, new_val: SettingEntryFlags) {
+        // Should not touch any flags outside the buttons
+        native_assert!(new_val.intersect(SEF_BUTTONS_MASK) == new_val);
+        let flags = self
+            .flags
+            .get()
+            .with_flag(
+                SettingEntryFlag::LeftDepressed,
+                new_val.test(SettingEntryFlag::LeftDepressed),
+            )
+            .with_flag(
+                SettingEntryFlag::RightDepressed,
+                new_val.test(SettingEntryFlag::RightDepressed),
+            );
         self.flags.set(flags);
     }
 
@@ -532,17 +545,17 @@ impl SettingEntry {
     /// (`IsVisibleByRestrictionMode`).
     fn is_visible_by_restriction_mode(&self, mode: RestrictionMode) -> bool {
         // There shall not be any restriction, i.e. all settings shall be visible.
-        if mode == RestrictionMode::All {
+        if mode == RestrictionMode::RM_ALL {
             return true;
         }
 
         let sd = self.setting;
 
-        if mode == RestrictionMode::Basic {
+        if mode == RestrictionMode::RM_BASIC {
             return (sd.cat().to_underlying() & SettingCategory::SC_BASIC_LIST.to_underlying())
                 != 0;
         }
-        if mode == RestrictionMode::Advanced {
+        if mode == RestrictionMode::RM_ADVANCED {
             return (sd.cat().to_underlying() & SettingCategory::SC_ADVANCED_LIST.to_underlying())
                 != 0;
         }
@@ -550,13 +563,13 @@ impl SettingEntry {
         // Read the current value.
         let object = resolve_object(get_game_settings(), sd);
         let current_value = sd.read_int(object);
-        let filter_value = if mode == RestrictionMode::ChangedAgainstDefault {
+        let filter_value = if mode == RestrictionMode::RM_CHANGED_AGAINST_DEFAULT {
             // This entry shall only be visible, if the value deviates from its default value.
 
             // Read the default value.
             sd.get_default_value()
         } else {
-            native_assert!(mode == RestrictionMode::ChangedAgainstNew);
+            native_assert!(mode == RestrictionMode::RM_CHANGED_AGAINST_NEW);
             // This entry shall only be visible, if the value deviates from
             // its value as used when starting a new game.
 
@@ -572,9 +585,8 @@ impl SettingEntry {
 
     /// Update the filter state (`UpdateFilterState`).
     fn update_filter_state(&self, filter: &mut SettingFilter, force_visible: bool) -> bool {
-        let mut flags = self.flags.get();
-        flags.filtered = false;
-        self.flags.set(flags);
+        self.flags
+            .set(self.flags.get().reset(SettingEntryFlag::Filtered));
 
         let mut visible = true;
 
@@ -600,20 +612,19 @@ impl SettingEntry {
                 visible = false;
             }
             if !self.is_visible_by_restriction_mode(filter.mode) {
-                while filter.min_cat < RestrictionMode::All
+                while filter.min_cat < RestrictionMode::RM_ALL
                     && (filter.min_cat == filter.mode
                         || !self.is_visible_by_restriction_mode(filter.min_cat))
                 {
-                    filter.min_cat = filter.min_cat.next();
+                    filter.min_cat.increment();
                 }
                 visible = false;
             }
         }
 
         if !visible {
-            let mut flags = self.flags.get();
-            flags.filtered = true;
-            self.flags.set(flags);
+            self.flags
+                .set(self.flags.get().set(SettingEntryFlag::Filtered));
         }
         visible
     }
@@ -628,7 +639,7 @@ impl SettingEntry {
         highlight: bool,
     ) {
         let sd = self.setting;
-        let state = self.flags.get().buttons as u8;
+        let state = self.flags.get().intersect(SEF_BUTTONS_MASK).base();
 
         let button = setting_button_size();
         let button_width = button.width.cast_signed();
@@ -726,7 +737,7 @@ impl SettingEntry {
 impl SettingsPage {
     /// Check whether this page is hidden due to filters.
     fn is_filtered(&self) -> bool {
-        self.flags.get().filtered
+        self.flags.get().test(SettingEntryFlag::Filtered)
     }
 
     /// Resets all settings to their default values (`ResetAll`).
@@ -787,9 +798,11 @@ impl SettingsPage {
         }
 
         let visible = update_container_filter_state(&self.entries, filter, force_visible);
-        let mut flags = self.flags.get();
-        flags.filtered = !visible;
-        self.flags.set(flags);
+        self.flags.set(
+            self.flags
+                .get()
+                .with_flag(SettingEntryFlag::Filtered, !visible),
+        );
         visible
     }
 
@@ -837,7 +850,7 @@ impl SettingsPage {
             if rtl { right.wrapping_sub(cw) } else { left },
             y.wrapping_add(lh.wrapping_sub(ch) / 2),
             None,
-            ZoomLevel::Normal,
+            gui_zoom(),
         );
         let text = get_string(self.title, []);
         draw_string(
@@ -1335,15 +1348,16 @@ fn build_entries(specs: &[TreeSpec], level: u8) -> Vec<BaseSettingEntry> {
         .map(|spec| match *spec {
             TreeSpec::Setting(name) => {
                 let setting = get_setting_from_name(name.as_bytes())
-                    .expect("every setting in the settings tree exists");
+                    .expect("every setting in the settings tree exists")
+                    .as_int_setting_ref();
                 BaseSettingEntry::Setting(SettingEntry {
-                    flags: Cell::new(EntryFlags::default()),
+                    flags: Cell::new(SettingEntryFlags::EMPTY),
                     level,
                     setting,
                 })
             }
             TreeSpec::Page(title, children) => BaseSettingEntry::Page(SettingsPage {
-                flags: Cell::new(EntryFlags::default()),
+                flags: Cell::new(SettingEntryFlags::EMPTY),
                 level,
                 title,
                 folded: Cell::new(true),
@@ -1354,23 +1368,23 @@ fn build_entries(specs: &[TreeSpec], level: u8) -> Vec<BaseSettingEntry> {
 }
 
 /// Process-wide settings tree built once on first call (`GetSettingsTree`).
-static SETTINGS_TREE: GameState<Option<SettingsContainer>> = GameState::new(None);
+static SETTINGS_TREE: GameState<OnceCell<SettingsContainer>> = GameState::new(OnceCell::new());
 
 /// `GetSettingsTree`: construct (once per session) and return the settings tree.
 #[expect(
     unsafe_code,
-    reason = "initializes the process-wide settings tree once and lends it as &'static"
+    reason = "borrows the serialized process-wide OnceCell by shared reference only"
 )]
 pub(crate) fn get_settings_tree() -> &'static SettingsContainer {
-    // SAFETY: The contract of `GameState`; initialized once and never replaced or mutated through
-    // `&mut` afterwards (mutable display fields use `Cell`).
-    let slot = unsafe { &mut *SETTINGS_TREE.get() };
-    if slot.is_none() {
+    // SAFETY: The contract of `GameState`; only shared references are ever formed to the
+    // `OnceCell`, and once initialized its `SettingsContainer` is never moved or replaced
+    // (mutable display fields use `Cell`).
+    let cell = unsafe { &*SETTINGS_TREE.get() };
+    cell.get_or_init(|| {
         // Build up the dynamic settings-array only once per OpenTTD session from the static
         // `SETTINGS_TREE_SPEC` table (which carries the `scrollwheel_scrolling` note).
-        *slot = Some(SettingsContainer {
+        SettingsContainer {
             entries: build_entries(SETTINGS_TREE_SPEC, 0),
-        });
-    }
-    slot.as_ref().expect("the settings tree was initialized")
+        }
+    })
 }
