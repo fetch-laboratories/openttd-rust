@@ -79,28 +79,42 @@ impl MidiController {
 }
 
 /// `MidiSysexMessage`: well-known MIDI system exclusive message values for use with
-/// [`midi_get_standard_sysex_message`] (`ResetGS` and `ResetXG` from `midi.h` have no callers).
+/// [`midi_get_standard_sysex_message`] (`midi.h`).
 #[cfg(any(windows, test))]
+#[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum MidiSysexMessage {
+pub(crate) struct MidiSysexMessage(u8);
+#[cfg(any(windows, test))]
+impl MidiSysexMessage {
     /// Reset device to General MIDI defaults
-    ResetGm,
+    pub(crate) const RESET_GM: Self = Self(0);
+    /// Reset device to (Roland) General Standard defaults
+    pub(crate) const RESET_GS: Self = Self(1);
+    /// Reset device to (Yamaha) XG defaults
+    pub(crate) const RESET_XG: Self = Self(2);
     /// Set up Roland `SoundCanvas` reverb room as TTD does
-    RolandSetReverb,
+    pub(crate) const ROLAND_SET_REVERB: Self = Self(3);
 }
 
 /// `MidiGetStandardSysexMessage`: retrieve a well-known MIDI system exclusive message.
 #[cfg(any(windows, test))]
 pub(crate) fn midi_get_standard_sysex_message(msg: MidiSysexMessage) -> &'static [u8] {
     static RESET_GM_SYSEX: [u8; 6] = [0xF0, 0x7E, 0x7F, 0x09, 0x01, 0xF7];
+    static RESET_GS_SYSEX: [u8; 11] = [
+        0xF0, 0x41, 0x10, 0x42, 0x12, 0x40, 0x00, 0x7F, 0x00, 0x41, 0xF7,
+    ];
+    static RESET_XG_SYSEX: [u8; 9] = [0xF0, 0x43, 0x10, 0x4C, 0x00, 0x00, 0x7E, 0x00, 0xF7];
     static ROLAND_REVERB_SYSEX: [u8; 17] = [
         0xF0, 0x41, 0x10, 0x42, 0x12, 0x40, 0x01, 0x30, 0x02, 0x04, 0x00, 0x40, 0x40, 0x00, 0x00,
         0x09, 0xF7,
     ];
 
     match msg {
-        MidiSysexMessage::ResetGm => &RESET_GM_SYSEX,
-        MidiSysexMessage::RolandSetReverb => &ROLAND_REVERB_SYSEX,
+        MidiSysexMessage::RESET_GM => &RESET_GM_SYSEX,
+        MidiSysexMessage::RESET_GS => &RESET_GS_SYSEX,
+        MidiSysexMessage::RESET_XG => &RESET_XG_SYSEX,
+        MidiSysexMessage::ROLAND_SET_REVERB => &ROLAND_REVERB_SYSEX,
+        _ => crate::services_assert::not_reached(),
     }
 }
 
@@ -126,60 +140,62 @@ pub(crate) struct PlaybackSegment {
 
 /// One decoded event yielded by [`dispatch_block`].
 #[cfg(any(windows, test))]
-pub(crate) enum MidiEvent<'a> {
+pub(crate) enum MidiEvent {
     /// A 2- or 3-byte channel message (`status`, `p1`, `p2`).
     Channel(u8, u8, u8),
-    /// A `SysEx` payload slice starting after `MIDIST_SYSEX` (`0xF0`) through `MIDIST_ENDSYSEX`.
-    Sysex(&'a [u8]),
+    /// Byte range within the block data starting after `MIDIST_SYSEX` (`0xF0`) through
+    /// `MIDIST_ENDSYSEX`.
+    Sysex(std::ops::Range<usize>),
 }
 
 /// Decode and dispatch every MIDI event in `data` (`win32_m.cpp:243–309`, `dmusic.cpp:727–793`).
 ///
 /// Updates `channel_volumes` and scales `MIDICT_CHANVOLUME` messages by `current_volume`.
-/// For `MIDIST_SYSEX`, yields the slice after the `0xF0` status byte up to and including
+/// For `MIDIST_SYSEX`, yields the byte range after the `0xF0` status byte up to and including
 /// `MIDIST_ENDSYSEX` (bounded to the remaining slice to prevent out-of-bounds reads on malformed
 /// escape sequences).
 #[cfg(any(windows, test))]
-pub(crate) fn dispatch_block<'a>(
-    mut data: &'a [u8],
+pub(crate) fn dispatch_block(
+    data: &[u8],
     channel_volumes: &mut [u8; 16],
     current_volume: u8,
-    mut emit: impl FnMut(MidiEvent<'a>),
+    mut emit: impl FnMut(MidiEvent),
 ) {
+    let mut pos = 0_usize;
     let mut last_status = 0_u8;
-    while !data.is_empty() {
+    while pos < data.len() {
         /* MidiFile ought to have converted everything out of running status,
          * but handle it anyway just to be safe */
-        let mut status = data[0];
+        let mut status = data[pos];
         if status & 0x80 != 0 {
             last_status = status;
-            data = &data[1..];
+            pos += 1;
         } else {
             status = last_status;
         }
         match MidiStatus(status).message() {
             MidiStatus::MIDIST_PROGCHG | MidiStatus::MIDIST_CHANPRESS => {
                 /* 2 byte channel messages */
-                let Some((&p1, rest)) = data.split_first() else {
+                let Some(&p1) = data.get(pos) else {
                     break;
                 };
                 emit(MidiEvent::Channel(status, p1, 0));
-                data = rest;
+                pos += 1;
             }
             MidiStatus::MIDIST_NOTEOFF
             | MidiStatus::MIDIST_NOTEON
             | MidiStatus::MIDIST_POLYPRESS
             | MidiStatus::MIDIST_PITCHBEND => {
                 /* 3 byte channel messages */
-                let Some((&[p1, p2], rest)) = data.split_first_chunk::<2>() else {
+                let Some(&[p1, p2]) = data.get(pos..pos + 2) else {
                     break;
                 };
                 emit(MidiEvent::Channel(status, p1, p2));
-                data = rest;
+                pos += 2;
             }
             MidiStatus::MIDIST_CONTROLLER => {
                 /* controller change */
-                let Some((&[p1, p2], rest)) = data.split_first_chunk::<2>() else {
+                let Some(&[p1, p2]) = data.get(pos..pos + 2) else {
                     break;
                 };
                 if p1 == MidiController::MIDICT_CHANVOLUME.0 {
@@ -191,28 +207,28 @@ pub(crate) fn dispatch_block<'a>(
                     /* handle other controllers normally */
                     emit(MidiEvent::Channel(status, p1, p2));
                 }
-                data = rest;
+                pos += 2;
             }
             MidiStatus::MIDIST_SYSEX => {
                 /* system messages */
                 match MidiStatus(status) {
                     MidiStatus::MIDIST_SYSEX => {
                         /* system exclusive: find end of message, including sysex end byte */
-                        let end = data
+                        let start = pos;
+                        let end = data[start..]
                             .iter()
                             .position(|&b| b == MidiStatus::MIDIST_ENDSYSEX.0)
-                            .map_or(data.len(), |pos| pos + 1);
-                        let (sysex, rest) = data.split_at(end);
-                        emit(MidiEvent::Sysex(sysex));
-                        data = rest;
+                            .map_or(data.len(), |off| start + off + 1);
+                        emit(MidiEvent::Sysex(start..end));
+                        pos = end;
                     }
                     MidiStatus::MIDIST_TC_QFRAME | MidiStatus::MIDIST_SONGSEL => {
                         /* time code quarter frame / song select */
-                        data = data.get(1..).unwrap_or_default();
+                        pos = pos.saturating_add(1).min(data.len());
                     }
                     MidiStatus::MIDIST_SONGPOSPTR => {
                         /* song position pointer */
-                        data = data.get(2..).unwrap_or_default();
+                        pos = pos.saturating_add(2).min(data.len());
                     }
                     _ => { /* remaining have no data bytes */ }
                 }

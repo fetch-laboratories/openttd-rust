@@ -12,9 +12,9 @@ use crate::midi::PlaybackSegment;
 use crate::midifile::{DataBlock, MidiFile, MidiFileData};
 use crate::oracle;
 use crate::test_kit::TestDir;
-use crate::win32_m::playback::{Win32MidiCore, Win32MidiOutput};
+use crate::win32_m::playback::{OwnedSysex, Win32MidiCore, Win32MidiOutput};
 use std::fmt::Write as _;
-use std::sync::Arc;
+use std::mem::MaybeUninit;
 
 const ORACLE: &str = include_str!("win32-music-oracle.txt");
 
@@ -85,8 +85,8 @@ impl Win32MidiOutput for MockWin32Out {
     fn short_msg(&mut self, msg: u32) {
         self.events.push(format!("SHORT:{msg:06x}"));
     }
-    fn sysex(&mut self, data: &[u8], _owner: Option<&Arc<MidiFileData>>) {
-        self.events.push(format!("SYSEX:{}", hex(data)));
+    fn sysex(&mut self, msg: OwnedSysex) {
+        self.events.push(format!("SYSEX:{}", hex(msg.as_bytes())));
     }
     fn kill_timer(&mut self, timer_id: u32) {
         self.events.push(format!("KILL:{timer_id}"));
@@ -452,6 +452,15 @@ fn make_dls_sample() -> Vec<u8> {
     chunk(*b"RIFF", &dls_body)
 }
 
+#[expect(
+    unsafe_code,
+    reason = "reads test buffer pre-filled with MaybeUninit::new(0xCC) before packing"
+)]
+fn initialized_bytes(buf: &[MaybeUninit<u8>]) -> Vec<u8> {
+    // SAFETY: every element was initialized to `0xCC` before calling the packer.
+    buf.iter().map(|b| unsafe { b.assume_init() }).collect()
+}
+
 #[test]
 fn dls_parser_and_packer_match_original_oracle() {
     let sections = oracle::parse(ORACLE);
@@ -470,18 +479,18 @@ fn dls_parser_and_packer_match_original_oracle() {
         let mut bufs: Vec<Vec<u8>> = Vec::new();
         for (i, wave) in dls.waves.iter().enumerate() {
             let size = wave_download_alloc_size(wave, app);
-            let mut buf = vec![0xCC_u8; size];
+            let mut buf = vec![MaybeUninit::new(0xCC_u8); size];
             pack_wave_download(
                 &mut buf,
                 wave,
                 dlid_wave + u32::try_from(i).unwrap(),
                 u32::try_from(size).unwrap(),
             );
-            bufs.push(buf);
+            bufs.push(initialized_bytes(&buf));
         }
         for i in 0..dls.instruments.len() {
             let (offsets, size) = instrument_download_size(&dls, i);
-            let mut buf = vec![0xCC_u8; size];
+            let mut buf = vec![MaybeUninit::new(0xCC_u8); size];
             pack_instrument_download(
                 &mut buf,
                 &dls,
@@ -491,7 +500,7 @@ fn dls_parser_and_packer_match_original_oracle() {
                 offsets,
                 u32::try_from(size).unwrap(),
             );
-            bufs.push(buf);
+            bufs.push(initialized_bytes(&buf));
         }
         let mut line = format!("valid_app{app} 0 {}", bufs.len());
         for buf in &bufs {
@@ -610,6 +619,9 @@ impl DMusicOutput for MockDMusicOut {
     }
     fn sleep(&mut self, ms: u32) {
         self.events.push(format!("SLEEP:{ms}"));
+    }
+    fn release_clock(&mut self) {
+        self.events.push("CLOCK_REL".to_owned());
     }
     fn is_shutdown(&self) -> bool {
         self.flags.shutdown
@@ -754,8 +766,6 @@ fn dmusic_playback_matches_original_oracle() {
     };
 
     run_playback_loop(&mut out);
-    // `midi_thread_proc` releases `clock` right after `run_playback_loop`.
-    out.events.push("CLOCK_REL".to_owned());
 
     let actual = out
         .events

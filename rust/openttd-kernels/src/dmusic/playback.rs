@@ -39,6 +39,8 @@ pub(crate) trait DMusicOutput {
     fn play_and_flush(&mut self);
     /// `Sleep(ms)`.
     fn sleep(&mut self, ms: u32);
+    /// `clock->Release()` at thread exit (`dmusic.cpp:794`).
+    fn release_clock(&mut self);
 
     /// Shared playback flags and handoff.
     fn is_shutdown(&self) -> bool;
@@ -88,6 +90,10 @@ fn transmit_standard_sysex(out: &mut impl DMusicOutput, rt: i64, msg: MidiSysexM
 /// `TransmitNotesOff`: transmit 'Note off' messages to all MIDI channels, reset GM and reverb,
 /// flush, and wait until message time has passed.
 #[expect(
+    clippy::cast_possible_truncation,
+    reason = "clamped to 5..=1000 before cast to DWORD (dmusic.cpp:571)"
+)]
+#[expect(
     clippy::cast_sign_loss,
     reason = "clamped to 5..=1000 before cast to DWORD (dmusic.cpp:571)"
 )]
@@ -117,11 +123,11 @@ fn transmit_notes_off(out: &mut impl DMusicOutput, block_time: i64, cur_time: i6
     }
 
     /* Performing a GM reset stops all sound and resets all parameters. */
-    transmit_standard_sysex(out, block_time.wrapping_add(20), MidiSysexMessage::ResetGm);
+    transmit_standard_sysex(out, block_time.wrapping_add(20), MidiSysexMessage::RESET_GM);
     transmit_standard_sysex(
         out,
         block_time.wrapping_add(30),
-        MidiSysexMessage::RolandSetReverb,
+        MidiSysexMessage::ROLAND_SET_REVERB,
     );
 
     /* Explicitly flush buffer to make sure the messages are processed,
@@ -129,26 +135,30 @@ fn transmit_notes_off(out: &mut impl DMusicOutput, block_time: i64, cur_time: i6
     out.play_and_flush();
 
     /* Wait until message time has passed. */
-    let wait_ms = (block_time.wrapping_sub(cur_time) / MS_TO_REFTIME).clamp(5, 1000) as u32;
+    let wait_ms =
+        crate::math::clamp(block_time.wrapping_sub(cur_time) / MS_TO_REFTIME, 5, 1000) as u32;
     out.sleep(wait_ms);
 }
 
-/// Mutable state owned by the `DirectMusic` playback worker loop.
+/// Mutable state owned by the `DirectMusic` playback worker loop (`dmusic.cpp:581–587`).
 struct PlaybackLoopState {
+    /// timestamp of the last block sent to the port
     block_time: i64,
+    /// timestamp current file began playback
     playback_start_time: i64,
+    /// segment info for current playback
     current_segment: PlaybackSegment,
+    /// next block index to send
     current_block: usize,
+    /// current effective volume setting
     current_volume: u8,
+    /// last seen volume controller values in raw data
     channel_volumes: [u8; 16],
+    /// wait timeout until the next event
     next_timeout: u32,
 }
 
 /// Skip the beginning of a song to `state.current_segment.start`.
-#[expect(
-    clippy::cast_precision_loss,
-    reason = "block.realtime / 1000.0 debug formatting matches C++ double division (dmusic.cpp)"
-)]
 fn apply_start_segment(blocks: &[crate::midifile::DataBlock], state: &mut PlaybackLoopState) {
     /* find first block after start time and pretend playback started earlier
      * this is to allow all blocks prior to the actual start to still affect playback,
@@ -157,14 +167,18 @@ fn apply_start_segment(blocks: &[crate::midifile::DataBlock], state: &mut Playba
     for (bl, block) in blocks.iter().enumerate() {
         preload_bytes += block.data.len();
         if block.ticktime >= state.current_segment.start {
+            let sign = if block.realtime < 0 { "-" } else { "" };
+            let abs_us = block.realtime.unsigned_abs();
             if state.current_segment.r#loop {
                 debug!(
                     driver,
                     2,
-                    "DMusic: timer: loop from block {} (ticktime {}, realtime {:.3}, bytes {})",
+                    "DMusic: timer: loop from block {} (ticktime {}, realtime {}{}.{:03}, bytes {})",
                     bl,
                     block.ticktime,
-                    block.realtime as f64 / 1000.0,
+                    sign,
+                    abs_us / 1000,
+                    abs_us % 1000,
                     preload_bytes
                 );
                 state.current_segment.start_block = bl;
@@ -176,10 +190,12 @@ fn apply_start_segment(blocks: &[crate::midifile::DataBlock], state: &mut Playba
             debug!(
                 driver,
                 2,
-                "DMusic: timer: start from block {} (ticktime {}, realtime {:.3}, bytes {})",
+                "DMusic: timer: start from block {} (ticktime {}, realtime {}{}.{:03}, bytes {})",
                 bl,
                 block.ticktime,
-                block.realtime as f64 / 1000.0,
+                sign,
+                abs_us / 1000,
+                abs_us % 1000,
                 preload_bytes
             );
             state.playback_start_time = state
@@ -191,6 +207,10 @@ fn apply_start_segment(blocks: &[crate::midifile::DataBlock], state: &mut Playba
 }
 
 /// Stream every block within the `3 * preload_time` lookahead window.
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "next_timeout is clamped to 0..=1000 before cast to DWORD (dmusic.cpp:718)"
+)]
 #[expect(
     clippy::cast_sign_loss,
     reason = "next_timeout is clamped to 0..=1000 before cast to DWORD (dmusic.cpp:718)"
@@ -226,8 +246,11 @@ fn stream_due_blocks(
             > playback_time.wrapping_add(3_i64.wrapping_mul(preload).wrapping_mul(MS_TO_REFTIME))
         {
             /* Stop the thread loop until we are at the preload time of the next block. */
-            state.next_timeout = (block_rt.wrapping_sub(playback_time) / MS_TO_REFTIME - preload)
-                .clamp(0, 1000) as u32;
+            state.next_timeout = crate::math::clamp(
+                block_rt.wrapping_sub(playback_time) / MS_TO_REFTIME - preload,
+                0,
+                1000,
+            ) as u32;
             debug!(
                 driver,
                 9,
@@ -259,7 +282,7 @@ fn stream_due_blocks(
                 MidiEvent::Channel(status, p1, p2) => {
                     transmit_channel_msg(out, ts, status, p1, p2);
                 }
-                MidiEvent::Sysex(sysex) => transmit_sysex(out, ts, sysex),
+                MidiEvent::Sysex(range) => transmit_sysex(out, ts, &block.data[range]),
             },
         );
 
@@ -395,4 +418,5 @@ pub(crate) fn run_playback_loop(out: &mut impl DMusicOutput) {
     let cur_time = out.get_time();
     transmit_notes_off(out, state.block_time, cur_time);
     out.sleep(out.preload_time().wrapping_mul(4).cast_unsigned());
+    out.release_clock();
 }

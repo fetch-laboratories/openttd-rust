@@ -542,6 +542,15 @@ impl MidiFileData {
     }
 }
 
+/// Shared empty [`MidiFileData`] snapshot so [`MidiFile::new`] and [`MidiFile::move_from`] perform
+/// no heap allocation on song handoff.
+#[cfg(any(windows, test))]
+fn empty_data() -> Arc<MidiFileData> {
+    static EMPTY: std::sync::LazyLock<Arc<MidiFileData>> =
+        std::sync::LazyLock::new(|| Arc::new(MidiFileData::default()));
+    Arc::clone(&EMPTY)
+}
+
 #[cfg(any(windows, test))]
 impl MidiFile {
     /// Construct an empty `MidiFile`. Does not touch the console registry so worker threads can
@@ -549,7 +558,7 @@ impl MidiFile {
     pub(crate) fn new() -> Self {
         Self {
             id: NEXT_MIDIFILE_ID.fetch_add(1, Ordering::Relaxed),
-            data: Arc::new(MidiFileData::default()),
+            data: empty_data(),
         }
     }
 
@@ -583,8 +592,15 @@ impl MidiFile {
     /// `MidiFile::LoadFile`: clear, publish at entry, load outside the lock, and refresh if still
     /// published.
     pub(crate) fn load_file(&mut self, filename: &[u8]) -> bool {
-        self.data = Arc::new(MidiFileData::default());
+        self.load_file_with(filename, || {})
+    }
+
+    /// Core of [`Self::load_file`] with a zero-cost hook between entry publication and file I/O
+    /// so tests can deterministically interleave a superseding [`Self::move_from`].
+    fn load_file_with(&mut self, filename: &[u8], after_publish: impl FnOnce()) -> bool {
+        self.data = empty_data();
         self.publish_entry();
+        after_publish();
         let mut working = MidiFileData::default();
         let loaded = working.load_file(filename).is_some();
         self.data = Arc::new(working);
@@ -616,7 +632,7 @@ impl MidiFile {
 
     /// `MidiFile::MoveFrom`: move data from `other` to `self`, clear `other`, and publish `self`.
     pub(crate) fn move_from(&mut self, other: &mut Self) {
-        self.data = std::mem::take(&mut other.data);
+        self.data = std::mem::replace(&mut other.data, empty_data());
         *lock_instance() = Some((self.id, Arc::clone(&self.data)));
     }
 }

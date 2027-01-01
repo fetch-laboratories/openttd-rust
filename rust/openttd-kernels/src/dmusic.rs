@@ -41,6 +41,7 @@ mod driver_impl {
     use crate::midifile::MidiFile;
     use crate::music_driver::MusicDriver;
     use std::ffi::c_void;
+    use std::mem::MaybeUninit;
     use std::ptr::{null, null_mut};
     use std::sync::atomic::{AtomicBool, AtomicI32, AtomicPtr, AtomicU8, Ordering};
     use std::sync::{LazyLock, Mutex, PoisonError};
@@ -66,16 +67,31 @@ mod driver_impl {
     const CLSCTX_INPROC: u32 = CLSCTX_INPROC_SERVER | CLSCTX_INPROC_HANDLER;
     /// `DMUS_PC_OUTPUTCLASS`.
     const DMUS_PC_OUTPUTCLASS: u32 = 0x1;
-    /// `DMUS_PC_DLS`.
-    const DMUS_PC_DLS: u32 = 0x0000_0001;
-    /// `DMUS_PC_GMINHARDWARE`.
-    const DMUS_PC_GMINHARDWARE: u32 = 0x0000_0010;
-    /// `DMUS_PC_DLS2`.
-    const DMUS_PC_DLS2: u32 = 0x0000_0200;
     /// `DMUS_PORTPARAMS_CHANNELGROUPS`.
     const DMUS_PORTPARAMS_CHANNELGROUPS: u32 = 0x0000_0002;
     /// `DMUS_MAX_DESCRIPTION`.
     const DMUS_MAX_DESCRIPTION: usize = 128;
+
+    /// Typed `DMUS_PC_*` capability flag positions (`dmusicc.h`, pinned in `services_constants.cpp`).
+    #[repr(transparent)]
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    struct DMusPortCapFlag(u8);
+    crate::enum_type::impl_underlying!(DMusPortCapFlag, u8; to_underlying);
+    impl DMusPortCapFlag {
+        /// `DMUS_PC_DLS` (`0x0000_0001`).
+        const DLS: Self = Self(0);
+        /// `DMUS_PC_GMINHARDWARE` (`0x0000_0010`).
+        const GM_IN_HARDWARE: Self = Self(4);
+        /// `DMUS_PC_DLS2` (`0x0000_0200`).
+        const DLS2: Self = Self(9);
+    }
+
+    /// Typed `DMUS_PORTCAPS::dwFlags` bitset (`dmusicc.h`).
+    #[repr(transparent)]
+    #[derive(Clone, Copy, Default)]
+    struct DMusPortCapFlags(u32);
+    crate::base_bitset_type::impl_enum_bitset!(DMusPortCapFlags, DMusPortCapFlag, u32; test);
+    const _: () = assert!(size_of::<DMusPortCapFlags>() == size_of::<u32>());
 
     /// `CLSID_DirectMusic`: `{636b9f10-0c7d-11d1-95b2-0020afdc7421}`.
     static CLSID_DIRECT_MUSIC: GUID = GUID::from_u128(0x636b_9f10_0c7d_11d1_95b2_0020_afdc_7421);
@@ -93,7 +109,7 @@ mod driver_impl {
     #[derive(Clone, Copy)]
     struct DMusPortCaps {
         dw_size: u32,
-        dw_flags: u32,
+        dw_flags: DMusPortCapFlags,
         guid_port: GUID,
         dw_class: u32,
         dw_type: u32,
@@ -113,7 +129,7 @@ mod driver_impl {
         fn default() -> Self {
             Self {
                 dw_size: size_of::<Self>() as u32,
-                dw_flags: 0,
+                dw_flags: DMusPortCapFlags::default(),
                 guid_port: GUID::from_u128(0),
                 dw_class: 0,
                 dw_type: 0,
@@ -468,6 +484,16 @@ mod driver_impl {
             unsafe { Sleep(ms) };
         }
 
+        #[expect(unsafe_code, reason = "COM IReferenceClock::Release on thread exit")]
+        fn release_clock(&mut self) {
+            if !self.clock.is_null() {
+                let clock = self.clock;
+                self.clock = null_mut();
+                // SAFETY: `clock` was acquired in `midi_thread_proc` and is released once.
+                unsafe { ((*(*clock).vtbl).release)(clock) };
+            }
+        }
+
         fn is_shutdown(&self) -> bool {
             SHUTDOWN.load(Ordering::Acquire)
         }
@@ -519,7 +545,7 @@ mod driver_impl {
     }
 
     /// Entry point of the `ottd:dmusic` playback thread.
-    #[expect(unsafe_code, reason = "acquires and releases IReferenceClock")]
+    #[expect(unsafe_code, reason = "acquires IReferenceClock for the playback loop")]
     fn midi_thread_proc(handles: ThreadHandles) {
         /* Get pointer to the reference clock of our output port. */
         let mut clock: *mut IReferenceClock = null_mut();
@@ -534,9 +560,6 @@ mod driver_impl {
             clock,
         };
         run_playback_loop(&mut out);
-
-        // SAFETY: `clock` was acquired above and is released once on thread exit.
-        unsafe { ((*(*clock).vtbl).release)(clock) };
     }
 
     /// Load the DLS collection from `user_dls`, the `DirectMusic` registry key, or `%windir%\System32\drivers\gm.dls`.
@@ -573,9 +596,10 @@ mod driver_impl {
             )
         } == ERROR_SUCCESS
         {
-            let mut dls_path = [0_u16; MAX_PATH as usize];
-            let mut buf_size = size_of_val(&dls_path) as u32; // Buffer size has to be given in bytes!
-            // SAFETY: `hk_dm` is open; `dls_path` is writable for `buf_size` bytes.
+            let mut dls_path = [0_u16; MAX_PATH as usize + 1];
+            let mut buf_size = (MAX_PATH as usize * size_of::<u16>()) as u32; // Buffer size has to be given in bytes!
+            // SAFETY: `hk_dm` is open; `dls_path` has `MAX_PATH + 1` elements so `RegQueryValueExW`
+            // writes at most the first `MAX_PATH` UTF-16 code units, leaving `dls_path[MAX_PATH] == 0`.
             if unsafe {
                 RegQueryValueExW(
                     hk_dm,
@@ -588,7 +612,9 @@ mod driver_impl {
             } == ERROR_SUCCESS
             {
                 let mut expand_path = [0_u16; (MAX_PATH as usize) * 2];
-                // SAFETY: `dls_path` is zero-initialized and `expand_path` is writable for its length.
+                // SAFETY: `dls_path[MAX_PATH]` was never written by `RegQueryValueExW` and remains
+                // `0`, guaranteeing a UTF-16 NUL terminator even on a full-buffer registry value;
+                // `expand_path` is writable for `expand_path.len()` UTF-16 code units.
                 unsafe {
                     ExpandEnvironmentStringsW(
                         dls_path.as_ptr(),
@@ -668,9 +694,13 @@ mod driver_impl {
                 return Err("Can't get wave download buffer");
             }
 
-            // SAFETY: `GetBuffer` returned a writable buffer of `wave_size` bytes.
+            // SAFETY: `GetBuffer` returned writable (possibly uninitialized) storage of
+            // `wave_size` bytes; `MaybeUninit<u8>` requires no prior initialization.
             let buf = unsafe {
-                std::slice::from_raw_parts_mut(wave_ptr.cast::<u8>(), wave_size as usize)
+                std::slice::from_raw_parts_mut(
+                    wave_ptr.cast::<MaybeUninit<u8>>(),
+                    wave_size as usize,
+                )
             };
             pack_wave_download(buf, wave, dlid_wave.wrapping_add(i as u32), wave_size);
 
@@ -728,9 +758,13 @@ mod driver_impl {
                 return Err("Can't get instrument download buffer");
             }
 
-            // SAFETY: `GetBuffer` returned a writable buffer of `inst_size` bytes.
+            // SAFETY: `GetBuffer` returned writable (possibly uninitialized) storage of
+            // `inst_size` bytes; `MaybeUninit<u8>` requires no prior initialization.
             let buf = unsafe {
-                std::slice::from_raw_parts_mut(inst_ptr.cast::<u8>(), inst_size as usize)
+                std::slice::from_raw_parts_mut(
+                    inst_ptr.cast::<MaybeUninit<u8>>(),
+                    inst_size as usize,
+                )
             };
             pack_instrument_download(buf, dls_file, i, dlid_wave, dlid_inst, offsets, inst_size);
 
@@ -761,8 +795,8 @@ mod driver_impl {
         unsafe { ((*(*port).vtbl).get_caps)(port, &raw mut caps) };
 
         /* Nothing to do unless it is a synth with instrument download that doesn't come with GM voices by default. */
-        if (caps.dw_flags & (DMUS_PC_DLS | DMUS_PC_DLS2)) == 0
-            || (caps.dw_flags & DMUS_PC_GMINHARDWARE) != 0
+        if (!caps.dw_flags.test(DMusPortCapFlag::DLS) && !caps.dw_flags.test(DMusPortCapFlag::DLS2))
+            || caps.dw_flags.test(DMusPortCapFlag::GM_IN_HARDWARE)
         {
             return Ok(());
         }

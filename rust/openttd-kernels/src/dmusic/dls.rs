@@ -14,6 +14,7 @@ use crate::debug::{Bytes, Char, debug};
 use crate::services_assert::native_assert;
 use crate::stdio::{FileHandle, SEEK_CUR};
 use std::ffi::c_long;
+use std::mem::MaybeUninit;
 
 const FOURCC_RIFF: u32 = u32::from_le_bytes(*b"RIFF");
 const FOURCC_LIST: u32 = u32::from_le_bytes(*b"LIST");
@@ -844,23 +845,23 @@ impl DlsFile {
     }
 }
 
-fn put_u16(buf: &mut [u8], off: usize, val: u16) {
-    buf[off..off + 2].copy_from_slice(&val.to_le_bytes());
+fn put_u16(buf: &mut [MaybeUninit<u8>], off: usize, val: u16) {
+    buf[off..off + 2].write_copy_of_slice(&val.to_le_bytes());
 }
 
-fn put_i16(buf: &mut [u8], off: usize, val: i16) {
-    buf[off..off + 2].copy_from_slice(&val.to_le_bytes());
+fn put_i16(buf: &mut [MaybeUninit<u8>], off: usize, val: i16) {
+    buf[off..off + 2].write_copy_of_slice(&val.to_le_bytes());
 }
 
-fn put_u32(buf: &mut [u8], off: usize, val: u32) {
-    buf[off..off + 4].copy_from_slice(&val.to_le_bytes());
+fn put_u32(buf: &mut [MaybeUninit<u8>], off: usize, val: u32) {
+    buf[off..off + 4].write_copy_of_slice(&val.to_le_bytes());
 }
 
-fn put_i32(buf: &mut [u8], off: usize, val: i32) {
-    buf[off..off + 4].copy_from_slice(&val.to_le_bytes());
+fn put_i32(buf: &mut [MaybeUninit<u8>], off: usize, val: i32) {
+    buf[off..off + 4].write_copy_of_slice(&val.to_le_bytes());
 }
 
-fn write_wsmpl(buf: &mut [u8], off: usize, wsmp: &Wsmpl) {
+fn write_wsmpl(buf: &mut [MaybeUninit<u8>], off: usize, wsmp: &Wsmpl) {
     put_u32(buf, off, wsmp.cb_size);
     put_u16(buf, off + 4, wsmp.us_unity_note);
     put_i16(buf, off + 6, wsmp.s_fine_tune);
@@ -869,7 +870,7 @@ fn write_wsmpl(buf: &mut [u8], off: usize, wsmp: &Wsmpl) {
     put_u32(buf, off + 16, wsmp.c_sample_loops);
 }
 
-fn write_wloop(buf: &mut [u8], off: usize, lp: &Wloop) {
+fn write_wloop(buf: &mut [MaybeUninit<u8>], off: usize, lp: &Wloop) {
     put_u32(buf, off, lp.cb_size);
     put_u32(buf, off + 4, lp.ul_type);
     put_u32(buf, off + 8, lp.ul_start);
@@ -883,7 +884,7 @@ fn write_wloop(buf: &mut [u8], off: usize, lp: &Wloop) {
     reason = "CONNECTION_LIST_SIZE and artic.len() fit in ULONG (dmusic.cpp:836)"
 )]
 fn write_articulation_data(
-    buf: &mut [u8],
+    buf: &mut [MaybeUninit<u8>],
     mut pos: usize,
     base_offset: u32,
     artic: &[Connection],
@@ -924,9 +925,14 @@ pub(crate) fn wave_download_alloc_size(wave: &DlsWave, dw_append: u32) -> usize 
     clippy::cast_possible_truncation,
     reason = "wave data length cast to DWORD (dmusic.cpp:913)"
 )]
-pub(crate) fn pack_wave_download(buf: &mut [u8], wave: &DlsWave, dlid: u32, wave_size: u32) {
+pub(crate) fn pack_wave_download(
+    buf: &mut [MaybeUninit<u8>],
+    wave: &DlsWave,
+    dlid: u32,
+    wave_size: u32,
+) {
     /* Fill download data: `*wave = {}`. */
-    buf[..WAVE_DOWNLOAD_SIZE].fill(0);
+    buf[..WAVE_DOWNLOAD_SIZE].fill(MaybeUninit::new(0));
 
     /* DMUS_DOWNLOADINFO */
     put_u32(buf, 0, DMUS_DOWNLOADINFO_WAVE);
@@ -956,7 +962,7 @@ pub(crate) fn pack_wave_download(buf: &mut [u8], wave: &DlsWave, dlid: u32, wave
         wave.data.len() as u32,
     );
     buf[WAVE_DOWNLOAD_BY_DATA_OFFSET..WAVE_DOWNLOAD_BY_DATA_OFFSET + wave.data.len()]
-        .copy_from_slice(&wave.data);
+        .write_copy_of_slice(&wave.data);
 }
 
 /// Compute `(offset_table_entries, buffer_byte_size)` for an instrument download (`dmusic.cpp:924–952`).
@@ -1008,7 +1014,7 @@ pub(crate) fn instrument_download_size(dls: &DlsFile, inst_idx: usize) -> (u32, 
     reason = "buffer offsets and sizes fit in ULONG/DWORD (dmusic.cpp:960–1018)"
 )]
 pub(crate) fn pack_instrument_download(
-    buf: &mut [u8],
+    buf: &mut [MaybeUninit<u8>],
     dls: &DlsFile,
     inst_idx: usize,
     dlid_wave: u32,
@@ -1017,7 +1023,7 @@ pub(crate) fn pack_instrument_download(
     inst_size: u32,
 ) {
     fn push_offset(
-        buf: &mut [u8],
+        buf: &mut [MaybeUninit<u8>],
         offset_table_base: usize,
         last_offset: &mut u32,
         byte_off: usize,
@@ -1043,7 +1049,7 @@ pub(crate) fn pack_instrument_download(
 
     /* Instrument header. */
     let inst_data_pos = pos;
-    buf[inst_data_pos..inst_data_pos + DMUS_INSTRUMENT_SIZE].fill(0);
+    buf[inst_data_pos..inst_data_pos + DMUS_INSTRUMENT_SIZE].fill(MaybeUninit::new(0));
     push_offset(buf, offset_table_base, &mut last_offset, inst_data_pos);
     let ul_patch = (inst.hdr.locale.ul_bank & F_INSTRUMENT_DRUMS)
         | ((inst.hdr.locale.ul_bank & 0x7F7F) << 8)

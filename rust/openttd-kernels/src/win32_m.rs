@@ -24,7 +24,7 @@ pub(crate) mod playback;
 
 #[cfg(windows)]
 mod driver_impl {
-    use super::playback::{Win32MidiCore, Win32MidiOutput};
+    use super::playback::{OwnedSysex, Win32MidiCore, Win32MidiOutput};
     use crate::base_media_music::MusicSongInfo;
     use crate::debug::{Bytes, debug, level};
     use crate::driver::{DriverFactory, get_driver_param, get_driver_param_int};
@@ -142,18 +142,32 @@ mod driver_impl {
             clippy::cast_possible_truncation,
             reason = "static_cast<DWORD>(msg_end - msg_start) (win32_m.cpp)"
         )]
-        fn sysex(&mut self, data: &[u8], owner: Option<&Arc<MidiFileData>>) {
+        fn sysex(&mut self, msg: OwnedSysex) {
+            let (ptr, len, keep_alive) = match msg {
+                OwnedSysex::Static(bytes) => (bytes.as_ptr(), bytes.len(), None),
+                OwnedSysex::SongBlock {
+                    file,
+                    block_index,
+                    range,
+                } => {
+                    let slice = &file.blocks[block_index].data[range];
+                    (slice.as_ptr(), slice.len(), Some(file))
+                }
+            };
             /* prepare header */
             let hdr = MIDIHDR {
-                lpData: data.as_ptr().cast_mut(),
-                dwBufferLength: data.len() as u32,
+                lpData: ptr.cast_mut(),
+                dwBufferLength: len as u32,
                 ..MIDIHDR::default()
             };
             let raw = Box::into_raw(Box::new(SysexHeader {
                 hdr,
-                _keep_alive: owner.map(Arc::clone),
+                _keep_alive: keep_alive,
             }));
             // SAFETY: `raw` is a valid heap-allocated `SysexHeader` with `MIDIHDR` at offset 0.
+            // `ptr` points either into static memory (`OwnedSysex::Static`) or into the heap buffer
+            // of `keep_alive: Arc<MidiFileData>` moved into `SysexHeader._keep_alive`, which stays
+            // live and immutable until `midi_out_proc` reclaims `raw` on `MM_MOM_DONE`.
             // Accesses to `MIDIHDR` fields use raw pointers only (`MIDIHDR` is `packed(1)`). If
             // `midiOutPrepareHeader` succeeds, ownership passes unconditionally to `midiOutLongMsg`
             // (matching `win32_m.cpp:87–91`) and is reclaimed on `MM_MOM_DONE` in `midi_out_proc`.
@@ -283,7 +297,7 @@ mod driver_impl {
             }
 
             let devid = if port == u32::MAX { MIDI_MAPPER } else { port };
-            let resolution = resolution.clamp(1, 20).cast_unsigned();
+            let resolution = crate::math::clamp(resolution, 1, 20).cast_unsigned();
 
             let mut midi_out: HMIDIOUT = null_mut();
             // SAFETY: `midi_out` is writable; `midi_out_proc` has the WinMM callback signature.

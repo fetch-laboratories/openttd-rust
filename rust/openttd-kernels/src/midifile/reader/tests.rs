@@ -504,7 +504,7 @@ fn refused_midi_py_songs_b() -> Vec<(&'static str, Vec<u8>)> {
     delta_no_ev.push(5);
     let mut half_delta = events(&[(0, note(1, 0))]);
     half_delta.push(0x81);
-    let trk = |raw: Vec<u8>| smf(&[chunk_with(&raw, *b"MTrk", None)], 0, 96, None);
+    let trk = |bytes: Vec<u8>| smf(&[chunk_with(&bytes, *b"MTrk", None)], 0, 96, None);
 
     vec![
         (
@@ -823,16 +823,21 @@ fn publication_survives_missing_cat_and_superseded_failed_load() {
     assert!(is_published(&current));
     assert_eq!(current.data().blocks.len(), 1);
 
-    // Simulate WinMM timer step 4 publishing `active` while `temp` is mid-load:
-    // `temp` publishes at entry, `active.move_from` supersedes it, then `temp`'s refresh and drop
-    // must NOT overwrite or clear `active`.
+    // Simulate WinMM timer step 4 publishing `active` while `temp` is mid-`load_file`:
+    // `temp` publishes at entry, `active.move_from` supersedes it, then `temp`'s failing load
+    // completes and drops without overwriting or clearing `active`'s published snapshot.
     let mut active = MidiFile::new();
-    let temp = MidiFile::new();
-    temp.publish_entry();
-    assert!(is_published(&temp));
-    active.move_from(&mut current);
-    assert!(is_published(&active));
-    temp.refresh_published();
+    let mut temp = MidiFile::new();
+    let temp_id = temp.id;
+    assert!(!temp.load_file_with(b"no-such-file.mid", || {
+        assert!(
+            lock_instance()
+                .as_ref()
+                .is_some_and(|(id, _)| *id == temp_id)
+        );
+        active.move_from(&mut current);
+        assert!(is_published(&active));
+    }));
     assert!(is_published(&active));
     drop(temp);
     assert!(is_published(&active));
@@ -846,6 +851,60 @@ fn publication_survives_missing_cat_and_superseded_failed_load() {
     assert!(lock_instance().is_none());
 }
 
+fn console_texts() -> Vec<(u16, String)> {
+    take_effects()
+        .into_iter()
+        .filter_map(|e| match e {
+            Effect::IConsolePrint(colour, text) => {
+                Some((colour, String::from_utf8_lossy(&text).into_owned()))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+fn assert_dumpsmf_arg_errors(dumpsmf: fn(&[&[u8]]) -> bool) {
+    take_effects();
+    assert!(dumpsmf(&[]));
+    assert_eq!(
+        console_texts(),
+        [(
+            CC_HELP.to_underlying(),
+            "Write the current song to a Standard MIDI File. Usage: 'dumpsmf <filename>'."
+                .to_owned()
+        )]
+    );
+
+    assert!(!dumpsmf(&[b"dumpsmf"]));
+    assert_eq!(
+        console_texts(),
+        [(
+            CC_WARNING.to_underlying(),
+            "You must specify a filename to write MIDI data to.".to_owned()
+        )]
+    );
+
+    assert!(!dumpsmf(&[b"dumpsmf", b"two", b"names.mid"]));
+    assert_eq!(
+        console_texts(),
+        [(
+            CC_WARNING.to_underlying(),
+            "You must specify a filename to write MIDI data to.".to_owned()
+        )]
+    );
+
+    assert!(!dumpsmf(&[b"dumpsmf", b"late.mid"]));
+    assert_eq!(
+        console_texts(),
+        [(
+            CC_ERROR.to_underlying(),
+            "There is no MIDI file loaded currently, make sure music is playing, \
+             and you're using a driver that works with raw MIDI."
+                .to_owned()
+        )]
+    );
+}
+
 /// `dumpsmf` command arguments (help, missing/extra args, no song, live write, failing write)
 /// and console-registry registration (Unix lazy on first conversion vs Windows startup).
 #[test]
@@ -855,18 +914,6 @@ fn dumpsmf_command_and_console_registration() {
     let _paths = TestSearchPaths::new(&dirs);
     std::fs::create_dir_all(dir.path().join("screenshot")).unwrap();
     console::bind(leak(ConsoleServices::TEST_TABLE));
-
-    let console_texts = || {
-        take_effects()
-            .into_iter()
-            .filter_map(|e| match e {
-                Effect::IConsolePrint(colour, text) => {
-                    Some((colour, String::from_utf8_lossy(&text).into_owned()))
-                }
-                _ => None,
-            })
-            .collect::<Vec<_>>()
-    };
 
     #[cfg(unix)]
     {
@@ -891,51 +938,25 @@ fn dumpsmf_command_and_console_registration() {
         assert!(console::cmd_get(b"dumpsmf", |_| ()).is_some());
     }
 
-    // 0 args (help), 1 arg (missing filename), 3 args (extra filename), no song loaded.
-    take_effects();
-    assert!(cmd_dump_smf(&[]));
-    assert_eq!(
-        console_texts(),
-        [(
-            CC_HELP.to_underlying(),
-            "Write the current song to a Standard MIDI File. Usage: 'dumpsmf <filename>'."
-                .to_owned()
-        )]
-    );
+    let Some(IConsoleCmdProc::Rust(dumpsmf)) = console::cmd_get(b"dumpsmf", |cmd| cmd.proc) else {
+        panic!("expected Rust dumpsmf command");
+    };
 
-    assert!(!cmd_dump_smf(&[b"dumpsmf"]));
-    assert_eq!(
-        console_texts(),
-        [(
-            CC_WARNING.to_underlying(),
-            "You must specify a filename to write MIDI data to.".to_owned()
-        )]
-    );
+    assert_dumpsmf_arg_errors(dumpsmf);
 
-    assert!(!cmd_dump_smf(&[b"dumpsmf", b"two", b"names.mid"]));
-    assert_eq!(
-        console_texts(),
-        [(
-            CC_WARNING.to_underlying(),
-            "You must specify a filename to write MIDI data to.".to_owned()
-        )]
-    );
+    let sections = oracle::parse(ORACLE);
+    let oracle_smf_expect = |case_index: usize| -> (usize, u64) {
+        let row = sections["song"].case(case_index).unwrap();
+        let cols: Vec<&str> = row.split_whitespace().collect();
+        let len = cols[cols.len() - 2].parse::<usize>().unwrap();
+        let hash = u64::from_str_radix(cols[cols.len() - 1], 16).unwrap();
+        (len, hash)
+    };
 
-    assert!(!cmd_dump_smf(&[b"dumpsmf", b"late.mid"]));
-    assert_eq!(
-        console_texts(),
-        [(
-            CC_ERROR.to_underlying(),
-            "There is no MIDI file loaded currently, make sure music is playing, \
-             and you're using a driver that works with raw MIDI."
-                .to_owned()
-        )]
-    );
-
-    // Live song: successful write and failing write (nonexistent subdirectory).
+    // Live DOS song (`load_mps_data`, case 39): dumped SMF bytes must match the pinned original.
     let mut mf = MidiFile::new();
     assert!(mf.load_mps_data(&build_dos_song()));
-    assert!(cmd_dump_smf(&[b"dumpsmf", b"dumped.mid"]));
+    assert!(dumpsmf(&[b"dumpsmf", b"dumped_dos.mid"]));
     let msgs = console_texts();
     assert_eq!(msgs.len(), 2);
     assert_eq!(msgs[0].0, CC_INFO.to_underlying());
@@ -947,9 +968,40 @@ fn dumpsmf_command_and_console_registration() {
             "File written successfully.".to_owned()
         )
     );
-    assert!(dir.path().join("screenshot/dumped.mid").exists());
+    let dos_dumped = std::fs::read(dir.path().join("screenshot/dumped_dos.mid")).unwrap();
+    assert_eq!(
+        (
+            dos_dumped.len(),
+            fnv_bytes(0xCBF2_9CE4_8422_2325, &dos_dumped)
+        ),
+        oracle_smf_expect(39)
+    );
 
-    assert!(!cmd_dump_smf(&[b"dumpsmf", b"no_such_dir/fail.mid"]));
+    // Live SMF song (`load_file`, case 0): dumped SMF bytes must match the pinned original.
+    let (_, smf_bytes, _) = loaded_midi_py_songs_a().into_iter().next().unwrap();
+    dir.write("baseset/live_smf.mid", &smf_bytes);
+    assert!(mf.load_file(b"live_smf.mid"));
+    assert!(dumpsmf(&[b"dumpsmf", b"dumped_smf.mid"]));
+    let msgs = console_texts();
+    assert_eq!(msgs.len(), 2);
+    assert_eq!(msgs[0].0, CC_INFO.to_underlying());
+    assert_eq!(
+        msgs[1],
+        (
+            CC_INFO.to_underlying(),
+            "File written successfully.".to_owned()
+        )
+    );
+    let smf_dumped = std::fs::read(dir.path().join("screenshot/dumped_smf.mid")).unwrap();
+    assert_eq!(
+        (
+            smf_dumped.len(),
+            fnv_bytes(0xCBF2_9CE4_8422_2325, &smf_dumped)
+        ),
+        oracle_smf_expect(0)
+    );
+
+    assert!(!dumpsmf(&[b"dumpsmf", b"no_such_dir/fail.mid"]));
     let msgs = console_texts();
     assert_eq!(msgs.len(), 2);
     assert_eq!(

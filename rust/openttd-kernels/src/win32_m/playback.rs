@@ -18,6 +18,33 @@ use crate::midi::{
 use crate::midifile::{MidiFile, MidiFileData};
 use std::sync::Arc;
 
+/// `SysEx` payload whose backing memory is guaranteed to outlive asynchronous `WinMM` submission.
+pub(crate) enum OwnedSysex {
+    /// Static standard `SysEx` message (e.g. `RESET_GM`, `ROLAND_SET_REVERB`).
+    Static(&'static [u8]),
+    /// Byte range within a retained `MidiFileData` block (`blocks[block_index].data[range]`).
+    SongBlock {
+        file: Arc<MidiFileData>,
+        block_index: usize,
+        range: std::ops::Range<usize>,
+    },
+}
+
+#[cfg(test)]
+impl OwnedSysex {
+    /// View the underlying `SysEx` bytes in tests.
+    pub(crate) fn as_bytes(&self) -> &[u8] {
+        match self {
+            Self::Static(bytes) => bytes,
+            Self::SongBlock {
+                file,
+                block_index,
+                range,
+            } => &file.blocks[*block_index].data[range.clone()],
+        }
+    }
+}
+
 /// Output and clock interface for [`Win32MidiCore`].
 pub(crate) trait Win32MidiOutput {
     /// `timeGetTime()`.
@@ -26,8 +53,8 @@ pub(crate) trait Win32MidiOutput {
     fn reset(&mut self);
     /// `midiOutShortMsg`.
     fn short_msg(&mut self, msg: u32);
-    /// `TransmitSysex` for `data`, optionally keeping `owner` alive until `MOM_DONE`.
-    fn sysex(&mut self, data: &[u8], owner: Option<&Arc<MidiFileData>>);
+    /// `TransmitSysex` for an owned static or song-backed `SysEx` payload.
+    fn sysex(&mut self, msg: OwnedSysex);
     /// `timeKillEvent`.
     fn kill_timer(&mut self, timer_id: u32);
 }
@@ -112,20 +139,18 @@ impl Win32MidiCore {
             return true;
         } else if self.do_start == 2 {
             /* Reset the device to General MIDI defaults */
-            out.sysex(
-                midi_get_standard_sysex_message(MidiSysexMessage::ResetGm),
-                None,
-            );
+            out.sysex(OwnedSysex::Static(midi_get_standard_sysex_message(
+                MidiSysexMessage::RESET_GM,
+            )));
             self.playback_start_time = out.time_get_time();
             self.do_start = 3;
 
             return true;
         } else if self.do_start == 3 {
             /* Set up device-specific effects */
-            out.sysex(
-                midi_get_standard_sysex_message(MidiSysexMessage::RolandSetReverb),
-                None,
-            );
+            out.sysex(OwnedSysex::Static(midi_get_standard_sysex_message(
+                MidiSysexMessage::ROLAND_SET_REVERB,
+            )));
             self.playback_start_time = out.time_get_time();
             self.do_start = 4;
 
@@ -158,10 +183,6 @@ impl Win32MidiCore {
         clippy::cast_sign_loss,
         reason = "block.realtime / 1000 converts to DWORD wrapping mod 2^32 (win32_m.cpp)"
     )]
-    #[expect(
-        clippy::cast_precision_loss,
-        reason = "block.realtime / 1000.0 debug formatting matches C++ double division (win32_m.cpp)"
-    )]
     fn apply_start_segment(&mut self) {
         /* find first block after start time and pretend playback started earlier
          * this is to allow all blocks prior to the actual start to still affect playback,
@@ -170,14 +191,18 @@ impl Win32MidiCore {
         for (bl, block) in self.current_file.data().blocks.iter().enumerate() {
             preload_bytes += block.data.len();
             if block.ticktime >= self.current_segment.start {
+                let sign = if block.realtime < 0 { "-" } else { "" };
+                let abs_us = block.realtime.unsigned_abs();
                 if self.current_segment.r#loop {
                     debug!(
                         driver,
                         2,
-                        "Win32-MIDI: timer: loop from block {} (ticktime {}, realtime {:.3}, bytes {})",
+                        "Win32-MIDI: timer: loop from block {} (ticktime {}, realtime {}{}.{:03}, bytes {})",
                         bl,
                         block.ticktime,
-                        block.realtime as f64 / 1000.0,
+                        sign,
+                        abs_us / 1000,
+                        abs_us % 1000,
                         preload_bytes
                     );
                     self.current_segment.start_block = bl;
@@ -191,10 +216,12 @@ impl Win32MidiCore {
                 debug!(
                     driver,
                     2,
-                    "Win32-MIDI: timer: start from block {} (ticktime {}, realtime {:.3}, bytes {})",
+                    "Win32-MIDI: timer: start from block {} (ticktime {}, realtime {}{}.{:03}, bytes {})",
                     bl,
                     block.ticktime,
-                    block.realtime as f64 / 1000.0,
+                    sign,
+                    abs_us / 1000,
+                    abs_us % 1000,
                     preload_bytes
                 );
                 let block_ms = (block.realtime / 1000) as u32;
@@ -295,6 +322,7 @@ impl Win32MidiCore {
                 break;
             }
 
+            let block_index = self.current_block;
             dispatch_block(
                 &block.data,
                 &mut self.channel_volumes,
@@ -303,7 +331,11 @@ impl Win32MidiCore {
                     MidiEvent::Channel(status, p1, p2) => {
                         transmit_channel_msg(out, status, p1, p2);
                     }
-                    MidiEvent::Sysex(sysex) => out.sysex(sysex, Some(&file_data)),
+                    MidiEvent::Sysex(range) => out.sysex(OwnedSysex::SongBlock {
+                        file: Arc::clone(&file_data),
+                        block_index,
+                        range,
+                    }),
                 },
             );
 
