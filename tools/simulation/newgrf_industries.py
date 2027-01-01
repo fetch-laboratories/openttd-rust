@@ -26,8 +26,14 @@ from .newgrf_drawing import (
 from .newgrf_loading import change, dword, grf, grf_property, info, sprite_binding, word
 
 INDUSTRIES = 10  # GrfSpecFeature.
+HOUSES = 7  # GrfSpecFeature.
 OLD_GRFID, NEW_GRFID = b"IO14", b"IN14"
 OLD_FILENAME, NEW_FILENAME = "newgrf-industries-7.grf", "newgrf-industries-8.grf"
+CHAIN_HOUSE_GRFID = b"IH14"
+CHAIN_HOUSE_FILENAME = "newgrf-chain-house.grf"
+# HouseZone::ClimateToyland | HouseZone::TownEdge: enabled in the spec table, but unavailable
+# in Temperate so `HousesCanAccept` must filter by `GetClimateMaskForLandscape()`.
+TOYLAND_EDGE = (1 << 15) | (1 << 0)
 
 # CallbackID, and the bit of each in the two properties of the callback mask.
 PROBABILITY, SUFFIX, FUND_TEXT, WINDOW_TEXT, REFUSE = 0x22, 0x37, 0x38, 0x3A, 0x3D
@@ -263,3 +269,45 @@ def industry_save(save: Path, folder: Path) -> Path:
 def install_industries(run_dir: Path) -> None:
     for name, _, made in FILES:
         install_file(run_dir, name, made())
+
+
+def chain_house_file() -> bytes:
+    """One enabled Toyland-only house accepting Oil (`#1514` PR 2-s climate-filter check)."""
+    file = File([info(CHAIN_HOUSE_GRFID)])
+    file.add(change(GLOBAL, 0, 1, [(0x09, b"OIL_")]))
+    for prop, value in (
+        (0x08, bytes((6,))),  # Substitute single-tile house (`enabled = true`).
+        (0x09, bytes((1,))),  # BuildingFlag::Size1x1.
+        (0x0D, bytes((8,))),  # cargo_acceptance[0] = 8.
+        (0x13, word(TOYLAND_EDGE)),  # Toyland-only availability mask.
+        (0x1E, bytes((0, 0xFF, 0xFF, 0xFF))),  # accepts_cargo[0] = Oil (slot 0).
+        (0x21, word(0)),
+        (0x22, word(0xFFFF)),
+    ):
+        file.add(grf_property(HOUSES, 0, prop, value))
+    # Minimal Action 2 house tile using original bare-land and building sprites.
+    tile = (
+        bytes((2, HOUSES, 0, 0))
+        + word(0xF54)
+        + word(0)
+        + word(0x58F)
+        + word(0)
+        + bytes((2, 2, 12, 12, 20))
+    )
+    file.add(tile)
+    file.add(sprite_binding(HOUSES, [0], [], 0))
+    return grf(file.actions, 2)
+
+
+def chain_house_save(save: Path, folder: Path) -> Path:
+    """The save with `CHAIN_HOUSE_FILENAME` loaded so Temperate tests `HousesCanAccept`."""
+    row = savegame.NewGRFRow(
+        CHAIN_HOUSE_FILENAME, CHAIN_HOUSE_GRFID, md5sum(chain_house_file())
+    )
+    target = folder / "chain-house.sav"
+    target.write_bytes(savegame.set_newgrfs(save.read_bytes(), [row]))
+    return target
+
+
+def install_chain_house(run_dir: Path) -> None:
+    install_file(run_dir, CHAIN_HOUSE_FILENAME, chain_house_file())

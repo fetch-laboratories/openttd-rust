@@ -494,6 +494,8 @@ class Script:
     newgrf_income: bool = False
     # Whether the save has those of `newgrf_industries.py`.
     newgrf_industries: bool = False
+    # Whether the save has the climate-filtered house of `newgrf_industries.py`.
+    newgrf_chain_house: bool = False
     # Whether the save has the seasonal snowline of `newgrf_snowline.py`.
     newgrf_snowline: bool = False
     # What the save has of the first-party NewGRF of `newgrf_pickers.py`.
@@ -4625,6 +4627,369 @@ giant_screenshot = SHIFT+X
             "DATE": {0: {"pause_mode": 1}},
             "INDY": TRANSPORTED,
         },
+    ),
+    # Industry chain window (#1514 PR 2-s): Temperate industry/cargo modes, 3-cargo Factory
+    # diagonal/vertical/label clicks, tooltips (shown & suppressed), Farm num_cargoes == 0 &
+    # Steel other_accepted stub, Oil Rig absent Passengers stub, Notify smallmap & break link,
+    # and reopen from toolbar while open.
+    "gui-industry-chain": Script(
+        "32bpp-optimized",
+        (
+            menu("industries"),
+            click("industries menu: open industry chains", MENUS["industries"], 38),
+            # Choose Factory (3 accepted cargoes: Grain, Livestock, Steel; Houses customer).
+            choose("industry chain: select Factory", (350, 179), 213),
+            # Scroll by wheel and scrollbar while at default 2-row height, then resize larger
+            # to 3 rows and back down/up.
+            wheel("industry chain: scroll down by wheel", 240, 100, -1),
+            wheel("industry chain: scroll up by wheel", 240, 100, 1),
+            drag("industry chain: scroll down by scrollbar", (490, 90), (490, 140)),
+            drag("industry chain: scroll up by scrollbar", (490, 140), (490, 70)),
+            drag("industry chain: resize larger to 3 rows", (490, 179), (490, 240)),
+            drag("industry chain: resize smaller to 2 rows", (490, 229), (490, 170)),
+            drag(
+                "industry chain: resize larger again to 3 rows", (490, 179), (490, 240)
+            ),
+            # Tooltips while Factory is central: supplier shown, central Factory suppressed,
+            # Houses suppressed, cargo line shown.
+            right_click("industry chain: tooltip on supplier Farm (shown)", 75, 90, 10),
+            unseen(
+                right_click(
+                    "industry chain: tooltip on central Factory (suppressed)",
+                    250,
+                    140,
+                    10,
+                )
+            ),
+            unseen(
+                right_click(
+                    "industry chain: tooltip on Houses (suppressed)", 415, 90, 10
+                )
+            ),
+            right_click(
+                "industry chain: tooltip on Grain cargo bar (shown)", 153, 118, 10
+            ),
+            # Interior diagonal clicks in Factory's 3-cargo column (col 1, between bars 0 & 1):
+            # (1) row=1, col=1 (row == col boundary): supp_cargoes[1]=0, cust_cargoes[1]=1 -> no-op.
+            unseen(
+                click(
+                    "industry chain: interior diagonal row==col on Steel Mill/Factory (no-op)",
+                    157,
+                    141,
+                )
+            ),
+            # (2) row=0, col=1 (row < col customer side): cust_cargoes[0]=1, supp_cargoes[0]=0 -> Grain.
+            click(
+                "industry chain: interior diagonal row<col customer click (Grain)",
+                157,
+                128,
+            ),
+            # Click Factory in Grain cargo mode to return to Factory.
+            click("industry chain: click Factory from Grain cargo view", 390, 90),
+            # (3) row=2, col=1 (row >= col supplying side): supp_cargoes[2]=1 -> Steel.
+            click(
+                "industry chain: interior diagonal row>=col supplier click (Steel)",
+                157,
+                154,
+            ),
+            # Return to Factory via dropdown, then click vertical Livestock bar and Goods label.
+            choose("industry chain: select Factory again", (350, 229), 263),
+            click("industry chain: click vertical Livestock bar", 162, 118),
+            choose("industry chain: select Factory for label click", (350, 229), 263),
+            click(
+                "industry chain: click Goods cargo label (CFT_CARGO_LABEL)", 260, 178
+            ),
+            # Return to Factory, click Farm (0 accepted cargoes -> num_cargoes == 0; Factory
+            # customer has Steel other_accepted stub), then click the Steel stub -> Steel cargo mode.
+            choose("industry chain: select Factory for Farm click", (350, 229), 263),
+            click("industry chain: click supplier Farm (num_cargoes == 0)", 75, 90),
+            click("industry chain: click Factory other_accepted Steel stub", 352, 104),
+            # In Steel cargo mode: right-click tooltip on current cargo is suppressed.
+            unseen(
+                right_click(
+                    "industry chain: tooltip on current Steel cargo (suppressed)",
+                    245,
+                    90,
+                    10,
+                )
+            ),
+            # Cargo dropdown -> Oil (item 7 after Passengers, Mail, Coal, Goods, Grain, Iron Ore, Livestock):
+            # verify Oil Rig's Passengers stub is absent (INVALID_CARGO popped first by HasBit).
+            choose("industry chain: select Oil from cargo dropdown", (441, 229), 314),
+            # Toggle Link to smallmap (opens smallmap in Industries mode), bring chain window
+            # above smallmap (leaving smallmap legend and buttons visible below), switch to
+            # Power Station (updates smallmap and tests 0 produced cargoes), then click None
+            # in smallmap to break the link (raises WID_IC_NOTIFY).
+            click("industry chain: enable Link to smallmap", 44, 229),
+            click("industry chain: raise above smallmap", 235, 30),
+            choose(
+                "industry chain: select Power Station (updates smallmap)",
+                (350, 229),
+                333,
+            ),
+            click("smallmap: click None to break industry chain link", 45, 344),
+            # Reopen Industry Chains from toolbar while already open (BringWindowToFrontById + InvalidateData).
+            choose(
+                "industries menu: reopen chain window while open",
+                (MENUS["industries"], 11),
+                38,
+            ),
+        ),
+        settings={"gui": {"hover_delay_ms": 0}},
+        save=LATER_SAVE,
+        newgrf_chain_house=True,
+    ),
+    # Industry chain window in Hebrew RTL (#1514 PR 2-s) on Arctic climate: Food Processing Plant
+    # and Printing Works (Arctic houses via ClimateSubarctic*), RTL column order, legend blob,
+    # stubs, clicks, tooltip, and Notify smallmap.
+    "gui-industry-chain-rtl": Script(
+        "32bpp-optimized",
+        (
+            click("main toolbar RTL: open industries menu", 325, 11, 4),
+            click("industries menu RTL: open industry chains", 325, 38),
+            # Select Food Processing Plant (item 9: Livestock + Wheat -> Food -> Houses).
+            choose("industry chain RTL: select Food Processing Plant", (359, 190), 294),
+            # Right-click tooltip on supplier (shown) and central industry (suppressed) in RTL.
+            right_click("industry chain RTL: tooltip on supplier (shown)", 575, 84, 10),
+            unseen(
+                right_click(
+                    "industry chain RTL: tooltip on central industry (suppressed)",
+                    440,
+                    121,
+                    10,
+                )
+            ),
+            # Click supplier Farm on the right in RTL (shows other_accepted stub on left).
+            click("industry chain RTL: click supplier Farm", 575, 84),
+            # Return to Food Processing Plant, click Livestock vertical cargo line in RTL.
+            choose(
+                "industry chain RTL: select Food Processing Plant again",
+                (359, 190),
+                294,
+            ),
+            click("industry chain RTL: click Wheat cargo bar in RTL", 509, 120),
+            # Select Printing Works (Houses accept Goods) and click Goods cargo label in RTL.
+            choose("industry chain RTL: select Printing Works", (359, 190), 213),
+            click("industry chain RTL: click Goods cargo label in RTL", 440, 152),
+            choose("industry chain RTL: select Printing Works again", (359, 190), 213),
+            # Enable Link to smallmap in RTL, drag smallmap down and raise chain window above it,
+            # switch to Food Processing Plant (updates smallmap), then click Disable all to break link.
+            click("industry chain RTL: enable Link to smallmap", 587, 190),
+            drag("smallmap RTL: drag down below industry chain", (398, 30), (398, 160)),
+            click("industry chain RTL: raise above smallmap", 444, 30),
+            choose(
+                "industry chain RTL: select Food Processing Plant (updates smallmap)",
+                (359, 190),
+                294,
+            ),
+            click("smallmap RTL: click Disable all to break link", 530, 459),
+        ),
+        settings={"misc": {"language": "hebrew.lng"}, "gui": {"hover_delay_ms": 0}},
+        save=ROOT / "migration/saves/community-arctic-1970.sav",
+        changes={"DATE": {0: {"pause_mode": 1}}},
+    ),
+    # Industry chain window on Tropic climate (#1514 PR 2-s): Water Tower, Food Processing Plant,
+    # Factory (12 cargoes, Tropic ClimateSubtropic houses accepting Food/Goods), and cargo dropdown.
+    "gui-industry-chain-tropic": Script(
+        "32bpp-optimized",
+        (
+            key("pause", "f1"),
+            choose(
+                "industries menu: open industry chains", (MENUS["industries"], 11), 38
+            ),
+            choose("industry chain tropic: select Water Tower", (333, 179), 313),
+            choose(
+                "industry chain tropic: select Food Processing Plant", (333, 179), 243
+            ),
+            drag("industry chain tropic: resize larger", (490, 179), (490, 240)),
+            choose("industry chain tropic: select Factory", (333, 229), 273),
+            click("industry chain tropic: open cargo dropdown", 441, 229),
+            click("industry chain tropic: choose Water from cargo dropdown", 441, 353),
+        ),
+        settings={"game_creation": {"landscape": "tropic"}},
+        seed=1514,
+    ),
+    # Industry chain window on Toyland climate (#1514 PR 2-s): Toy Factory, Sweet Factory,
+    # Fizzy Drink Factory (Toyland ClimateToyland houses accepting Sweets/Fizzy Drinks,
+    # multi-cargo connections & stubs).
+    "gui-industry-chain-toyland": Script(
+        "32bpp-optimized",
+        (
+            key("pause", "f1"),
+            choose(
+                "industries menu: open industry chains", (MENUS["industries"], 11), 38
+            ),
+            choose("industry chain toyland: select Toy Factory", (337, 179), 283),
+            drag("industry chain toyland: resize larger", (490, 179), (490, 240)),
+            choose("industry chain toyland: select Sweet Factory", (337, 229), 313),
+            choose(
+                "industry chain toyland: select Fizzy Drink Factory", (337, 229), 283
+            ),
+            choose(
+                "industry chain toyland: select Cola from cargo dropdown",
+                (440, 229),
+                295,
+            ),
+        ),
+        settings={"game_creation": {"landscape": "toyland"}},
+        seed=1514,
+    ),
+    # Subsidies window (#1514 PR 2-s): calendar expiry, Industry/Town source combinations,
+    # offered & awarded scrolling/resizing, header/blank no-ops, src->dst click fallback,
+    # Ctrl+click two viewports, and live month-rollover expiry to "None" with num == 0 click.
+    "gui-subsidies": Script(
+        "32bpp-optimized",
+        (
+            menu("subsidies"),
+            click("subsidies menu: open subsidies list", MENUS["subsidies"], 28),
+            # Cover with town directory, then raise subsidies via F6 hotkey.
+            key("open town directory over subsidies", "f5"),
+            key("raise subsidies window by F6", "f6"),
+            # Resize to minimum (5 lines) so scrollbar is active, scroll by wheel & scrollbar,
+            # then resize larger to show all 9 lines.
+            drag("subsidies: resize to minimum height", (493, 133), (493, 60)),
+            wheel("subsidies: scroll down by wheel", 240, 65, -3),
+            wheel("subsidies: scroll up by wheel", 240, 65, 2),
+            drag("subsidies: scroll down by scrollbar", (493, 60), (493, 78)),
+            drag("subsidies: scroll back to top by scrollbar", (493, 78), (493, 50)),
+            drag("subsidies: resize larger to show all rows", (493, 84), (493, 155)),
+            # Click headers and blank line (no-ops).
+            unseen(click("subsidies: click offered header (no-op)", 120, 45)),
+            unseen(click("subsidies: click blank separator line (no-op)", 120, 75)),
+            unseen(click("subsidies: click subsidised header (no-op)", 120, 85)),
+            # Click offered Industry->Town row twice: scrolls to src (Industry), then dst (Town).
+            click("subsidies: click offered Industry->Town (scroll to src)", 120, 55),
+            click(
+                "subsidies: click offered Industry->Town again (scroll to dst)",
+                120,
+                55,
+            ),
+            # Click awarded Industry->Industry row twice: scrolls to src, then dst.
+            click(
+                "subsidies: click awarded Industry->Industry (scroll to src)", 120, 95
+            ),
+            click(
+                "subsidies: click awarded Industry->Industry again (scroll to dst)",
+                120,
+                95,
+            ),
+            # Ctrl+click an offered Town->Town row: opens two extra viewports (src, then dst).
+            with_ctrl(
+                click("subsidies: Ctrl+click Town->Town opens two viewports", 120, 65)
+            ),
+            click("close second extra viewport", 19, 43),
+            click("close first extra viewport", 346, 207),
+            # Shrink to 7 visible rows (below the 9-row count) before month rollover so
+            # OnInvalidateData must update the scrollbar count from 9 to 7 (full thumb).
+            drag(
+                "subsidies: shrink to 7 rows before rollover",
+                (493, 154),
+                (493, 104),
+            ),
+            # Unpause across month boundary (Jan 31 -> Feb 1): both offered subsidies and one
+            # awarded subsidy expire (OnInvalidateData from game thread).
+            key("unpause across month rollover", "f1", wait=12),
+            key("pause after month rollover", "f1"),
+            # Click "None" under Offered (no-op), then click first awarded row under "None"
+            # (exercises num == 0 branch in OnClick).
+            unseen(click("subsidies: click None under offered (no-op)", 120, 55)),
+            click("subsidies: click awarded row below None (num == 0 branch)", 120, 85),
+        ),
+        commands=("CmdPause",),
+        save=ROOT / "migration/saves/grok-159-001.sav",
+        changed_by=played_by(0),
+        changes={
+            "DATE": {
+                0: {
+                    "date": 727959,
+                    "economy_date": 727959,
+                    "date_fract": 72,
+                    "economy_date_fract": 72,
+                    "pause_mode": 1,
+                }
+            },
+            "PATS": {
+                0: {
+                    "linkgraph.distribution_pax": 1,
+                    "linkgraph.distribution_mail": 1,
+                    "linkgraph.distribution_armoured": 1,
+                    "linkgraph.distribution_default": 1,
+                }
+            },
+            "SUBS": {
+                0: {
+                    "cargo_type": 1,
+                    "remaining": 8,
+                    "awarded": 0,
+                    "src_type": 0,
+                    "dst_type": 0,
+                    "src": 0,
+                    "dst": 1,
+                },
+                1: {
+                    "cargo_type": 0,
+                    "remaining": 1,
+                    "awarded": 0,
+                    "src_type": 1,
+                    "dst_type": 1,
+                    "src": 14,
+                    "dst": 1,
+                },
+                2: {
+                    "cargo_type": 5,
+                    "remaining": 3,
+                    "awarded": 0,
+                    "src_type": 0,
+                    "dst_type": 1,
+                    "src": 5,
+                    "dst": 2,
+                },
+                3: {
+                    "cargo_type": 5,
+                    "remaining": 1,
+                    "awarded": 255,
+                    "src_type": 0,
+                    "dst_type": 1,
+                    "src": 5,
+                    "dst": 15,
+                },
+                4: {
+                    "cargo_type": 0,
+                    "remaining": 7,
+                    "awarded": 0,
+                    "src_type": 1,
+                    "dst_type": 1,
+                    "src": 9,
+                    "dst": 13,
+                },
+                5: {
+                    "cargo_type": 2,
+                    "remaining": 1,
+                    "awarded": 255,
+                    "src_type": 1,
+                    "dst_type": 1,
+                    "src": 11,
+                    "dst": 13,
+                },
+            },
+        },
+    ),
+    # Subsidies window in wallclock units and Hebrew RTL (#1514 PR 2-s).
+    "gui-subsidies-wallclock": Script(
+        "32bpp-optimized",
+        (
+            key("open subsidies by F6", "f6"),
+            click("subsidies RTL: click offered Industry->Industry (src)", 400, 55),
+            click(
+                "subsidies RTL: click offered Industry->Industry again (dst)", 400, 55
+            ),
+            click("subsidies RTL: click awarded Town->Town (src)", 400, 85),
+            click("subsidies RTL: click awarded Town->Town again (dst)", 400, 85),
+            with_ctrl(click("subsidies RTL: Ctrl+click offered row", 400, 55)),
+        ),
+        settings={"misc": {"language": "hebrew.lng"}},
+        save=LATER_SAVE,
+        changes={"PATS": {0: {"economy.timekeeping_units": 1}}},
     ),
     # The station picker, first by its key without a toolbar, with the stations of the first-party
     # file: their sizes, corrected in each way there is, names that need a larger window, filters,
@@ -15165,6 +15530,7 @@ def prepared_save(scenario: Scenario, script: Script, job: core.Job) -> Path:
         (script.newgrf_cursor, newgrf_cursor.cursor_save),
         (script.newgrf_income, newgrf_income.income_save),
         (script.newgrf_industries, newgrf_industries.industry_save),
+        (script.newgrf_chain_house, newgrf_industries.chain_house_save),
         (script.newgrf_snowline, newgrf_snowline.snowline_save),
         (script.drawn_stations, drawn_stations.picker_save),
     ):
@@ -15392,6 +15758,7 @@ def install(scenario: Scenario, run_dir: Path) -> None:
         (script.debug_grf, newgrf_debug.install_debug),
         (script.newgrf_income, newgrf_income.install_income),
         (script.newgrf_industries, newgrf_industries.install_industries),
+        (script.newgrf_chain_house, newgrf_industries.install_chain_house),
         (script.newgrf_snowline, newgrf_snowline.install_snowline),
         (script.drawn_stations, drawn_stations.install_pickers),
     ):
@@ -15428,6 +15795,7 @@ def game_args(scenario: Scenario) -> list[str]:
         or script.debug_grf
         or script.newgrf_income
         or script.newgrf_industries
+        or script.newgrf_chain_house
         or script.newgrf_snowline
     )
     levels = "driver=1,grf=1" if has_newgrf else "driver=1"
@@ -15960,6 +16328,7 @@ def check(scenario: Scenario, run: Run, mode: Mode, role: Role, result: Result) 
         or script.debug_grf
         or script.newgrf_income
         or script.newgrf_industries
+        or script.newgrf_chain_house
         or script.newgrf_snowline
     ):
         newgrf_drawing.check_loaded(run)
