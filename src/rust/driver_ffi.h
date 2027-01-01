@@ -5,7 +5,6 @@
 #include "byte_span_ffi.h"
 #include "string_sink_ffi.h"
 struct Dimension;
-struct MusicSongInfo;
 extern "C" {
 void openttd_rust_driver_destroy_active();
 void openttd_rust_driver_mark_video_operational();
@@ -20,10 +19,5 @@ uint8_t openttd_rust_driver_unregister(uint8_t type, OpenTTDByteSpan name);
 const Dimension *openttd_rust_resolutions(size_t *count);
 void openttd_rust_set_resolutions(const Dimension *data, size_t count);
 uint8_t openttd_rust_toggle_full_screen(uint8_t fs);
-/* The active music driver (`music_driver.rs`). */
-uint8_t openttd_rust_music_driver_is_song_playing();
-void openttd_rust_music_driver_play_song(const MusicSongInfo *song);
-void openttd_rust_music_driver_set_volume(uint8_t vol);
-void openttd_rust_music_driver_stop_song();
 }
 #endif /* RUST_DRIVER_FFI_H */

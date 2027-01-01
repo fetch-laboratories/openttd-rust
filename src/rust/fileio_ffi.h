@@ -28,7 +28,6 @@ FILE *openttd_rust_fio_fopen_file(OpenTTDByteSpan filename, OpenTTDByteSpan mode
 void openttd_rust_fio_get_directory(Searchpath sp, Subdirectory subdir, OpenTTDPathSink sink, void *target);
 uint8_t openttd_rust_fio_remove(OpenTTDByteSpan filename);
 uint8_t openttd_rust_read_file_to_mem(OpenTTDByteSpan filename, size_t *length, size_t maxsize, OpenTTDAllocate allocate, void *target);
-uint32_t openttd_rust_tar_scanner_do_scan(uint8_t modes, OpenTTDScanFailed failed, void *target);
 }
 /** What a scan raised, kept in the frame of the facade that started it, because no exception crosses Rust. */
 struct ScanException {

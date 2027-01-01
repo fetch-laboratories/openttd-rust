@@ -1056,6 +1056,11 @@ ORIGINAL_STATICS = (
         "src/depot_gui.cpp: details",
     ),
     OriginalStatic(
+        "rust/openttd-gui/src/network_content_gui.rs",
+        "CONTENT_TYPE_STRS",
+        "src/network/network_content_gui.cpp: content_type_strs",
+    ),
+    OriginalStatic(
         "rust/openttd-gui/src/station_gui/join.rs",
         "DELETED_STATIONS_NEARBY",
         "src/station_gui.cpp: _deleted_stations_nearby",

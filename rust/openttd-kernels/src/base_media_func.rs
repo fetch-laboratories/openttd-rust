@@ -774,14 +774,12 @@ pub fn base_set(kind: BaseSetKind, index: i32) -> &'static BaseSet {
     })
 }
 
-/* Exports for the C++ classes of base_media_base.h. */
-
-/// `BaseMedia::FindSets`.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "export")]
-pub extern "C" fn openttd_rust_base_media_find_sets(kind: BaseSetKind) -> u32 {
-    of_kind!(kind, |media| media.find_sets())
+/// `BaseMedia::FindSets` for a kind of base set.
+pub fn base_media_find_sets(kind: BaseSetKind) {
+    let _ = of_kind!(kind, |media| media.find_sets());
 }
+
+/* Exports for the C++ classes of base_media_base.h. */
 
 /// `BaseMedia::GetIndexOfUsedSet`.
 #[unsafe(no_mangle)]
@@ -822,21 +820,6 @@ pub unsafe extern "C" fn openttd_rust_base_media_set_set(
     set: *const BaseSet,
 ) -> u8 {
     u8::from(of_kind!(kind, |media| media.set_set(set.cast())))
-}
-
-/// `BaseMedia::SetSetByName`.
-///
-/// # Safety
-/// `name` views live bytes.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "export over the caller's live bytes")]
-pub unsafe extern "C" fn openttd_rust_base_media_set_set_by_name(
-    kind: BaseSetKind,
-    name: ByteSpan,
-) -> u8 {
-    // SAFETY: This function's contract.
-    let name = unsafe { name.bytes() };
-    u8::from(of_kind!(kind, |media| media.set_set_by_name(name)))
 }
 
 /// `BaseMedia::TryGetBaseSetFile`: check whether there's an available base set matching some

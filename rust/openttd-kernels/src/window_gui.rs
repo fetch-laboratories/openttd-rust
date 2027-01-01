@@ -1124,6 +1124,13 @@ impl WindowRef {
         WidgetRef::from_ptr(read_field!(self.as_ptr(), nested_focus).cast_mut())
     }
 
+    /// `IsWidgetFocused`: check if the given widget has focus within this window.
+    #[must_use]
+    pub fn is_widget_focused(self, widget: WidgetID) -> bool {
+        self.nested_focus()
+            .is_some_and(|focused| focused.index() == widget)
+    }
+
     /// `w->nested_focus = widget`.
     #[expect(unsafe_code, reason = "a field-sized store to the live record")]
     pub(crate) fn set_nested_focus(self, widget: Option<WidgetRef>) {

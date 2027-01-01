@@ -21,6 +21,5 @@ void openttd_rust_fios_get_savegame_list_callback(SaveLoadOperation fop, OpenTTD
 void openttd_rust_fios_make_heightmap_name(OpenTTDByteSpan name, OpenTTDRustStringSink sink, void *target);
 void openttd_rust_fios_make_savegame_name(OpenTTDByteSpan name, OpenTTDRustStringSink sink, void *target);
 void openttd_rust_fios_sort(FiosItem *items, size_t count);
-void openttd_rust_scan_scenarios();
 }
 #endif /* RUST_FIOS_FFI_H */

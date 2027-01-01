@@ -1202,9 +1202,7 @@ pub unsafe extern "C" fn openttd_rust_fios_get_savegame_list_callback(
 }
 
 /// `ScanScenarios`: force a (re)scan of the scenarios.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "export")]
-pub extern "C" fn openttd_rust_scan_scenarios() {
+pub fn rescan_scenarios() {
     scan_scenarios(true);
 }
 

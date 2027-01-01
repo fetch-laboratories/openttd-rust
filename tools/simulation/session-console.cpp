@@ -12,6 +12,9 @@
 #include "core/random_func.hpp"
 #include "timer/timer.h"
 #include "timer/timer_game_calendar.h"
+#ifdef WITH_RUST
+#include "rust/clock_ffi.h"
+#endif
 #include "timer/timer_game_economy.h"
 #include "timer/timer_game_tick.h"
 #include "saveload/saveload.h"
@@ -158,7 +161,11 @@ static void SessionExceptions()
 	for (int phase : {1, 2}) {
 		FixtureFreeStorage storage;
 		session_storage = &storage; session_failure = phase;
+#ifdef WITH_RUST
+		openttd_rust_calendar_set_date(C::ConvertYMDToDate(C::Year{2000}, 0, 31).base(), phase == 1 ? 73 : 1);
+#else
 		C::SetDate(C::ConvertYMDToDate(C::Year{2000}, 0, 31), phase == 1 ? 73 : 1);
+#endif
 		E::date_fract = 5;
 		std::optional<IntervalTimer<C>> throwing;
 		if (phase == 1) {

@@ -503,12 +503,16 @@ def kept_fixture_file() -> tuple[KeptFixture, ...]:
     return kept_fixtures(path.read_text()) if path.exists() else ()
 
 
-def _fixture_references(files: dict[str, str], path: str) -> set[str]:
-    """Export names used (not merely declared) in a fixture or probe source."""
+def _fixture_declarations_and_references(
+    files: dict[str, str], path: str
+) -> tuple[set[str], set[str]]:
+    """Export names declared and used (not merely declared) in a fixture or probe source."""
     fixture = without_comments(files.get(path, ""), path, strings=True)
     fixture = re.sub(r'\bextern\s+"C"\s*\{', ";", fixture)
-    fixture = FIXTURE_DECLARATION.sub("", re.sub(r"\bextern\s+(?=\w)", "", fixture))
-    return set(re.findall(NAME, fixture))
+    fixture = re.sub(r"\bextern\s+(?=\w)", "", fixture)
+    declared_names = set(FIXTURE_DECLARATION.findall(fixture))
+    refs = set(re.findall(NAME, FIXTURE_DECLARATION.sub("", fixture)))
+    return declared_names, refs
 
 
 def apply_kept_fixtures(
@@ -517,15 +521,23 @@ def apply_kept_fixtures(
     """Clear each listed export whose kept fixture still uses it; flag stale rows.
 
     A declaration in the fixture is not a use: it is stripped as the production
-    scan strips declarations.
+    scan strips declarations. When a kept fixture also declares the export
+    itself (so no production `src/rust/*_ffi.h` header remains), that satisfies
+    the declaration requirement too.
     """
     for row in kept:
         if not re.search(r"#\d+", row.owner):
             result[f"kept fixture row names no owner issue | {row.export}"] = set()
-        elif row.export not in _fixture_references(files, row.fixture):
-            result[f"kept fixture no longer uses its export | {row.export}"] = set()
         else:
-            result.pop(f"no production user | {row.export}", None)
+            fixture_decls, fixture_refs = _fixture_declarations_and_references(
+                files, row.fixture
+            )
+            if row.export not in fixture_refs:
+                result[f"kept fixture no longer uses its export | {row.export}"] = set()
+            else:
+                result.pop(f"no production user | {row.export}", None)
+                if row.export in fixture_decls:
+                    result.pop(f"no declaration | {row.export}", None)
 
 
 def _extra_fixture_files(

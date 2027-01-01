@@ -14,10 +14,8 @@
 
 #include "../../fileio_type.h"
 #include "../../md5_type.h"
-#include "../../rust/byte_span_ffi.h"
 #include "../../rust/owned_bytes.h"
 #include "../../string_type.h"
-#include "../../textfile_type.h"
 
 /** The values in the enum are important; they are used as database 'keys' */
 enum ContentType : uint8_t {
@@ -35,7 +33,6 @@ enum ContentType : uint8_t {
 	CONTENT_TYPE_END,               ///< Helper to mark the end of the types
 	INVALID_CONTENT_TYPE       = 0xFF, ///< Invalid/uninitialized content
 };
-using ContentTypes = EnumBitSet<ContentType, uint16_t, CONTENT_TYPE_END>;
 
 /** Unique identifier for the content. */
 using ContentID = uint32_t;
@@ -54,28 +51,5 @@ enum class ContentInfoState : uint8_t {
 
 /* ContentInfo: container for all important information about a piece of content, which Rust makes and frees. */
 #include "abi-record-content.h"
-
-extern "C" {
-void openttd_rust_content_info_delete(ContentInfo *info) noexcept;
-ContentInfo *openttd_rust_content_info_new() noexcept;
-uint8_t openttd_rust_content_is_selected(const ContentInfo *info) noexcept;
-uint8_t openttd_rust_content_has_textfile(const ContentInfo *info, uint8_t type) noexcept;
-}
-
-/** Whether a content is selected, by the user or as a dependency, or already here. */
-inline bool IsSelected(const ContentInfo &ci) { return openttd_rust_content_is_selected(&ci) != 0; }
-
-/** Whether a textfile file of the type is next to the file of a content. */
-inline bool HasTextfile(const ContentInfo &ci, TextfileType type) { return openttd_rust_content_has_textfile(&ci, type) != 0; }
-
-/** Frees a content info Rust made. */
-struct ContentInfoDeleter {
-	void operator()(ContentInfo *ci) const noexcept { openttd_rust_content_info_delete(ci); }
-};
-/** An owned content info. */
-using ContentInfoPtr = std::unique_ptr<ContentInfo, ContentInfoDeleter>;
-
-/** std::make_unique<ContentInfo>(). */
-inline ContentInfoPtr MakeContentInfo() { return ContentInfoPtr(openttd_rust_content_info_new()); }
 
 #endif /* NETWORK_CORE_TCP_CONTENT_TYPE_H */

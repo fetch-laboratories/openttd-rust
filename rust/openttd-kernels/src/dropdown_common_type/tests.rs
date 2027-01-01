@@ -11,10 +11,10 @@ use crate::dropdown_type::DropDownList;
 use crate::fontcache::spritefontcache::set_unicode_glyph;
 use crate::gfx_func::load_string_width_table;
 use crate::gfx_func::screen::{replace_cur_dpi, screen_address};
-use crate::gfx_type::{DrawPixelInfo, FontSizes, SpriteType};
+use crate::gfx_type::{DrawPixelInfo, FontSizes, PixelColour, SpriteType};
 use crate::gfxinit::testing::{install_default, select};
 use crate::language::testing::{install_strings, set_right_to_left};
-use crate::palette::openttd_rust_set_colour_gradient;
+use crate::palette::set_colour_gradient;
 use crate::spritecache::testing::set_sprite;
 use crate::sprites::{PAL_NONE, SPR_ARROW_LEFT, SPR_ARROW_RIGHT};
 use crate::window::installed::{NO_WINDOWS, install as install_windows};
@@ -90,7 +90,13 @@ fn install() {
             ColourShade::SHADE_LIGHTER,
             ColourShade::SHADE_LIGHTEST,
         ] {
-            openttd_rust_set_colour_gradient(colour, s, shade(colour, s));
+            set_colour_gradient(
+                colour,
+                s,
+                PixelColour {
+                    p: shade(colour, s),
+                },
+            );
         }
     }
 }

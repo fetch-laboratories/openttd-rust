@@ -33,6 +33,7 @@ GameSettings _settings_game{}, _settings_newgame{};
 #endif
 #ifdef WITH_RUST
 #include "clock-relay.hpp"
+#include "rust/clock_ffi.h"
 #include "rust/clock_table.h"
 #include "rust/linkgraph_table.h"
 #include "rust/pool_ffi.h"
@@ -76,7 +77,7 @@ static void Check(const char *name, bool valid)
 }
 static void CalendarEnd(int year = 1999)
 {
-	TimerGameCalendar::SetDate(TimerGameCalendar::ConvertYMDToDate(TimerGameCalendar::Year{year}, 11, 31), 73);
+	FixtureCalendarSetDate(TimerGameCalendar::ConvertYMDToDate(TimerGameCalendar::Year{year}, 11, 31), 73);
 }
 static void CalendarDay()
 {
@@ -132,7 +133,7 @@ static void LiveEconomy()
 	IntervalTimer<E> quarterly({E::QUARTER, E::NONE}, [&](auto) { quarter++; });
 	int year = 2000;
 	while ((E::ConvertYMDToDate(E::Year{year}, 2, 1).base() % 7) == 3) year++;
-	E::SetDate(E::ConvertYMDToDate(E::Year{year}, 2, 1) - 1, 73);
+	FixtureEconomySetDate(E::ConvertYMDToDate(E::Year{year}, 2, 1) - 1, 73);
 	FixtureClockElapsed<E>();
 	Check("live-week-quarter", week == 1 && quarter == 1 && E::days_since_last_month == 0);
 }
@@ -153,7 +154,7 @@ static void ThreadsAndAliases()
 	std::thread second([] { FixtureClockElapsed<C>(); }); second.join();
 	Check("thread-clock", C::date_fract == 1);
 	TimerGameEconomy::days_since_last_month = 123;
-	TimerGameEconomy::SetDate(TimerGameEconomy::Date{3}, 71);
+	FixtureEconomySetDate(TimerGameEconomy::Date{3}, 71);
 	Check("setdate-retains-fields", TimerGameEconomy::days_since_last_month == 123);
 #ifdef WITH_RUST
 	auto &state = GetRustClockState();
@@ -196,7 +197,7 @@ int main(int argc, char **argv)
 		return 0;
 	}
 	/* SetDate asserts its fraction; without assertions it stores the fraction. */
-	if (mode == "setdate-calendar") { TimerGameCalendar::SetDate(TimerGameCalendar::Date{3}, Ticks::DAY_TICKS); return TimerGameCalendar::date_fract == Ticks::DAY_TICKS ? 0 : 2; }
-	if (mode == "setdate-economy") { TimerGameEconomy::SetDate(TimerGameEconomy::Date{3}, Ticks::DAY_TICKS); return TimerGameEconomy::date_fract == Ticks::DAY_TICKS ? 0 : 2; }
+	if (mode == "setdate-calendar") { FixtureCalendarSetDate(TimerGameCalendar::Date{3}, Ticks::DAY_TICKS); return TimerGameCalendar::date_fract == Ticks::DAY_TICKS ? 0 : 2; }
+	if (mode == "setdate-economy") { FixtureEconomySetDate(TimerGameEconomy::Date{3}, Ticks::DAY_TICKS); return TimerGameEconomy::date_fract == Ticks::DAY_TICKS ? 0 : 2; }
 	Subscriptions(); Timeouts(); LiveEconomy(); ThreadsAndAliases(); Exceptions();
 }

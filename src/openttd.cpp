@@ -21,17 +21,12 @@
 #include "linkgraph/linkgraphschedule.h"
 #include "network/network.h"
 #include "network/network_func.h"
-#include "network/network_gui.h"
-#include "network/network_survey.h"
 
 #include "rust/session_native.hpp"
 #include "abi-record-path_setup.h"
 #include "rust/startup_table.h"
 
 #include "safeguards.h"
-
-void MusicLoop();
-bool HandleBootstrap();
 
 /** The commands are Rust's (console_cmds.rs). The harness wraps this function to add its own; that takes a call from another object. */
 void IConsoleStdLibRegister() {}
@@ -117,10 +112,8 @@ static const OpenTTDStartupServices _rust_startup_services{
 	.allow_invalid_signature = false,
 #endif
 	.clean_pools = [](uint8_t pt) noexcept { PoolBase::Clean(PoolTypes{pt}); },
-	.handle_bootstrap = []() noexcept -> uint8_t { return HandleBootstrap(); },
 	.initialize_language_packs = []() noexcept { InitializeLanguagePacks(); },
 	.path_setup = &_rust_path_setup,
-	.transmit_survey = []() noexcept { _survey.Transmit(NetworkSurveyHandler::Reason::EXIT, true); },
 };
 [[maybe_unused]] static const bool _rust_startup_bound = (openttd_rust_startup_bind(&_rust_startup_services), true);
 #include "abi-visit-OpenTTDStartupServices.hpp"
