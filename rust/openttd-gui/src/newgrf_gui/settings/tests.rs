@@ -8,11 +8,11 @@
 
 use super::{EDITBOX_MAX_SIZE, NewGRFWindow, OwnedGRFConfigList, before_newgrf_scan};
 use crate::newgrf_gui::GrfConfigRef;
-use openttd_kernels::gfx_type::Colours;
+use openttd_kernels::gfx_type::{Colours, WindowKeyCodes};
 use openttd_kernels::gui_api::{
-    GUIList, NWidgetPart, QueryString, RustWindowDesc, StringFilter, WidgetType, WindowCell,
-    WindowClass, WindowDefaultFlags, WindowNumber, WindowNumberEnum, WindowPosition,
-    install_missing_sprite, install_windows, new_window,
+    EventState, GUIList, NWidgetPart, QueryString, RustWindowDesc, StringFilter, WidgetType,
+    WindowCell, WindowClass, WindowDefaultFlags, WindowHandler, WindowNumber, WindowNumberEnum,
+    WindowPosition, install_missing_sprite, install_windows, new_window,
 };
 use openttd_kernels::widget::part_functions::{
     end_container, ncontainer, nwidget_id, set_minimal_size,
@@ -118,11 +118,27 @@ fn rescan_retires_available_pointers_before_free_and_restores_viewport_position(
         assert_eq!(this.avail_pos.get(), 2);
     });
 
-    // `GOID_NEWGRF_RESCANNED` calls `update_scroll_bars`, scrolling `vscroll2` back to row 2.
+    // `GOID_NEWGRF_RESCANNED` calls `update_scroll_bars`, scrolling `vscroll2` back to row 2, and
+    // clears `avail_pos` immediately afterward so callbackless scans do not leave a stale index.
     w.with_state(|this: &NewGRFWindow| this.handle_rescanned(w));
     assert_eq!(w.scrollbar(WID_NS_SCROLL2BAR).pos(), 2);
+    w.with_state(|this: &NewGRFWindow| {
+        assert_eq!(this.avail_sel.get(), None);
+        assert_eq!(this.avail_pos.get(), -1);
+    });
 
-    // The window's scan callback then resets `avail_pos` to `-1`.
+    // Without calling `on_newgrfs_scanned` (console `rescan_newgrf` / content download), filtering
+    // the available list to zero rows and pressing Down must not index the empty list.
+    w.scrollbar(WID_NS_SCROLL2BAR).set_count(0);
+    let state = w.with_state(|this: &NewGRFWindow| {
+        this.on_key_press(w, 0, WindowKeyCodes::WKC_DOWN.to_underlying())
+    });
+    assert_eq!(state, Some(EventState::ES_HANDLED));
+    w.with_state(|this: &NewGRFWindow| {
+        assert_eq!(this.avail_pos.get(), -1);
+    });
+
+    // The window's scan callback leaves both selection fields cleared.
     w.with_state(|this: &NewGRFWindow| this.on_newgrfs_scanned(w));
     w.with_state(|this: &NewGRFWindow| {
         assert_eq!(this.avail_sel.get(), None);

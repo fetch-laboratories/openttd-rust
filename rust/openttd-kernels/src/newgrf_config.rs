@@ -756,27 +756,18 @@ static GRFCONFIG_NEWGAME: GameState<GRFConfigList> = GameState::new(NativeVec::n
 /// `_grfconfig_static`: first item in list of static GRF set up.
 static GRFCONFIG_STATIC: GameState<GRFConfigList> = GameState::new(NativeVec::new());
 
-/// Walk the config pointers of `_all_grfs` one at a time without holding a borrow of the list
-/// across `visit`.
-pub fn walk_all_grfs<B>(
-    mut visit: impl FnMut(*mut GRFConfig) -> std::ops::ControlFlow<B>,
-) -> Option<B> {
-    let list = ALL_GRFS.get();
-    let count = list_len(list);
-    for index in 0..count {
-        if let std::ops::ControlFlow::Break(value) = visit(list_at(list, index)) {
-            return Some(value);
-        }
-    }
-    None
+/// `&_all_grfs`.
+#[must_use]
+pub fn all_grfs() -> *mut GRFConfigList {
+    ALL_GRFS.get()
 }
 
-/// Walk the config pointers of `_grfconfig` one at a time without holding a borrow of the list
-/// across `visit`.
-pub fn walk_grfconfig<B>(
+/// Walk the config pointers of `list` one at a time without holding a borrow of the list across
+/// `visit`.
+pub fn walk_grf_config_list<B>(
+    list: *const GRFConfigList,
     mut visit: impl FnMut(*mut GRFConfig) -> std::ops::ControlFlow<B>,
 ) -> Option<B> {
-    let list = GRFCONFIG.get();
     let count = list_len(list);
     for index in 0..count {
         if let std::ops::ControlFlow::Break(value) = visit(list_at(list, index)) {

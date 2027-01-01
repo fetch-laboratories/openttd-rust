@@ -33,8 +33,8 @@ use openttd_kernels::gui_api::{
     ContentInfo, ContentInfoState, ContentType, ErrorMessageData, GRFConfig, GRFConfigFlag,
     GRFConfigList, GRFPalette, GRFStatus, NativeVec, Point, Rect, Subdirectory, TextStyle,
     TextfileType, WarningLevel, WindowRef, draw_string_multi_line, format_md5sum, game_mode,
-    get_encoded_string, get_string, grf_build_param_list, settings_client,
-    show_network_content_list_window, terminate_thrown, walk_grfconfig, widget_dimensions,
+    get_encoded_string, get_string, grf_build_param_list, grfconfig, settings_client,
+    show_network_content_list_window, terminate_thrown, walk_grf_config_list, widget_dimensions,
 };
 use openttd_kernels::openttd::GameMode;
 use openttd_kernels::strings_type::{EncodedString, StringID, StringParameterData};
@@ -127,54 +127,55 @@ const fn multiline_style(colour: TextColour) -> TextStyle {
 }
 
 /// `ShowNewGRFError`: show the first `NewGRF` error we can find.
-#[expect(unsafe_code, reason = "reads the live global _grfconfig list")]
 pub(crate) fn show_newgrf_error() {
     // Do not show errors when entering the main screen
     if game_mode() == GameMode::GM_MENU {
         return;
     }
 
-    let found = walk_grfconfig(|ptr| {
-        // SAFETY: The module's contract: `_grfconfig` elements are live, and the borrow ends
-        // before `show_error_message`.
-        let c = unsafe { &*ptr };
-        // Only show Fatal and Error level messages
-        let Some(error) = c.errors.last() else {
+    let found = walk_grf_config_list(grfconfig(), |ptr| {
+        let Some(c) = GrfConfigRef::new(ptr) else {
             return ControlFlow::Continue(());
         };
-        if error.severity != STR_NEWGRF_ERROR_MSG_FATAL
-            && error.severity != STR_NEWGRF_ERROR_MSG_ERROR
-        {
-            return ControlFlow::Continue(());
-        }
+        c.with(|c| {
+            // Only show Fatal and Error level messages
+            let Some(error) = c.errors.last() else {
+                return ControlFlow::Continue(());
+            };
+            if error.severity != STR_NEWGRF_ERROR_MSG_FATAL
+                && error.severity != STR_NEWGRF_ERROR_MSG_ERROR
+            {
+                return ControlFlow::Continue(());
+            }
 
-        let message_id = if error.message == STR_NULL {
-            STR_JUST_RAW_STRING
-        } else {
-            error.message
-        };
-        let params = [
-            StringParameterData::String(config_name(c)),
-            StringParameterData::Integer(u64::from(message_id.base())),
-            StringParameterData::String(&error.custom_message),
-            StringParameterData::String(&c.filename),
-            StringParameterData::String(&error.data),
-            StringParameterData::Integer(u64::from(error.param_value[0])),
-            StringParameterData::Integer(u64::from(error.param_value[1])),
-        ];
+            let message_id = if error.message == STR_NULL {
+                STR_JUST_RAW_STRING
+            } else {
+                error.message
+            };
+            let params = [
+                StringParameterData::String(config_name(c)),
+                StringParameterData::Integer(u64::from(message_id.base())),
+                StringParameterData::String(&error.custom_message),
+                StringParameterData::String(&c.filename),
+                StringParameterData::String(&error.data),
+                StringParameterData::Integer(u64::from(error.param_value[0])),
+                StringParameterData::Integer(u64::from(error.param_value[1])),
+            ];
 
-        let result = if error.severity == STR_NEWGRF_ERROR_MSG_FATAL {
-            (
-                WarningLevel::WL_CRITICAL,
-                get_encoded_string(STR_NEWGRF_ERROR_FATAL_POPUP, &params),
-            )
-        } else {
-            (
-                WarningLevel::WL_ERROR,
-                get_encoded_string(STR_NEWGRF_ERROR_POPUP, &params),
-            )
-        };
-        ControlFlow::Break(result)
+            let result = if error.severity == STR_NEWGRF_ERROR_MSG_FATAL {
+                (
+                    WarningLevel::WL_CRITICAL,
+                    get_encoded_string(STR_NEWGRF_ERROR_FATAL_POPUP, &params),
+                )
+            } else {
+                (
+                    WarningLevel::WL_ERROR,
+                    get_encoded_string(STR_NEWGRF_ERROR_POPUP, &params),
+                )
+            };
+            ControlFlow::Break(result)
+        })
     });
 
     if let Some((wl, summary_msg)) = found {
@@ -360,34 +361,34 @@ pub(crate) fn show_newgrf_info(c: &GRFConfig, r: Rect, show_params: bool) {
 
 /// `ShowMissingContentWindow`: show the content list window with all missing grfs from the given
 /// list.
-#[expect(unsafe_code, reason = "reads the configs of a live GRFConfigList")]
 pub(crate) fn show_missing_content_window(list: *const GRFConfigList) {
     // Only show the things in the current list, or everything when nothing's selected
     let mut cv = Vec::new();
-    // SAFETY: The module's contract: `list` is live, and each borrow ends before
-    // `show_network_content_list_window`.
-    let count = unsafe { (&*list).len() };
-    for index in 0..count {
-        // SAFETY: The module's contract: every element of `list` is live.
-        let c = unsafe { &*(&*list)[index] };
-        if c.status != GRFStatus::GCS_NOT_FOUND && !c.flags.test(GRFConfigFlag::Compatible) {
-            continue;
-        }
+    let _ = walk_grf_config_list(list, |ptr| {
+        if let Some(c) = GrfConfigRef::new(ptr) {
+            c.with(|c| {
+                if c.status != GRFStatus::GCS_NOT_FOUND && !c.flags.test(GRFConfigFlag::Compatible)
+                {
+                    return;
+                }
 
-        let mut ci = Box::new(ContentInfo {
-            r#type: ContentType::CONTENT_TYPE_NEWGRF.to_underlying(),
-            name: NativeVec::from_vec(config_name(c).to_vec()),
-            unique_id: c.ident.grfid.swap_bytes(),
-            md5sum: if c.flags.test(GRFConfigFlag::Compatible) {
-                c.original_md5sum
-            } else {
-                c.ident.md5sum
-            },
-            ..ContentInfo::default()
-        });
-        ci.set_state(ContentInfoState::DoesNotExist);
-        cv.push(ci);
-    }
+                let mut ci = Box::new(ContentInfo {
+                    r#type: ContentType::CONTENT_TYPE_NEWGRF.to_underlying(),
+                    name: NativeVec::from_vec(config_name(c).to_vec()),
+                    unique_id: c.ident.grfid.swap_bytes(),
+                    md5sum: if c.flags.test(GRFConfigFlag::Compatible) {
+                        c.original_md5sum
+                    } else {
+                        c.ident.md5sum
+                    },
+                    ..ContentInfo::default()
+                });
+                ci.set_state(ContentInfoState::DoesNotExist);
+                cv.push(ci);
+            });
+        }
+        ControlFlow::<()>::Continue(())
+    });
     show_network_content_list_window(
         cv,
         ContentType::CONTENT_TYPE_NEWGRF,

@@ -25,10 +25,13 @@
 //!   download runs without the window's callback and frees `_all_grfs`). Before replacing an active
 //!   config in `upgrade_current` or `GOID_NEWGRF_RESCANNED`, the port checks every child
 //!   `WC_TEXTFILE` window by its source address (without dereferencing) and closes any whose config
-//!   is being replaced. At the start of `GOID_NEWGRF_RESCANNED`, before allocating any new config,
-//!   it also closes every child `WC_TEXTFILE` window whose source address is not among `actives`
-//!   (the scan already freed `_all_grfs`). A textfile window whose config still lives stays open
-//!   with a caption that follows language changes.
+//!   is being replaced. Before a scan frees `_all_grfs` or yields the game-state mutex, the
+//!   pre-scan hook [`before_newgrf_scan`] calls `retire_available_configs`, closing every child
+//!   `WC_TEXTFILE` window whose source address is not among `actives` and clearing `avail_sel` and
+//!   `avails` while keeping numeric `avail_pos` until `GOID_NEWGRF_RESCANNED` finishes
+//!   `update_scroll_bars` (and then resets `avail_pos` to `-1` for callbackless scans too). A
+//!   textfile window whose config still lives stays open with a caption that follows language
+//!   changes.
 
 use super::display::newgrf_display;
 use super::parameters::open_grf_parameter_window;
@@ -56,9 +59,9 @@ use openttd_kernels::gui_api::{
     SPR_CURSOR_MOUSE, SPR_SQUARE, SPR_WARNING_SIGN, SZSP_HORIZONTAL, SZSP_VERTICAL, StringFilter,
     TextStyle, TextfileType, WarningLevel, WidgetDimensions, WidgetID, WidgetSize, WidgetType,
     WindowCell, WindowClass, WindowDefaultFlags, WindowHandler, WindowNumber, WindowNumberEnum,
-    WindowPosition, WindowRef, centre_bounds, clear_grf_config_list, close_window_by_class,
-    copy_grf_config_list, delete_grf_preset_from_config, draw_sprite, draw_string,
-    erase_grf_configs, exit_game, find_grf_config, find_index, find_window_by_id,
+    WindowPosition, WindowRef, all_grfs, centre_bounds, clear_grf_config_list,
+    close_window_by_class, copy_grf_config_list, delete_grf_preset_from_config, draw_sprite,
+    draw_string, erase_grf_configs, exit_game, find_grf_config, find_index, find_window_by_id,
     gamelog_grf_update, gamelog_start_action, gamelog_stop_action, get_colour_gradient,
     get_encoded_string, get_grf_preset_list, get_height, get_scaled_sprite_size, get_sprite_size,
     get_string, get_string_bounding_box, gfx_fill_rect, grfconfig, gui_zoom, insert_grf_config,
@@ -66,7 +69,7 @@ use openttd_kernels::gui_api::{
     move_grf_config_list, network_available, new_config, new_window, open_browser,
     re_init_all_windows, reload_newgrf_data_from_gui, replace_grf_config, request_newgrf_scan_with,
     reset_grf_config, reset_object_to_place, save_grf_preset_to_config, set_object_to_place_wnd,
-    settings_client, slide, str_natural_compare, walk_all_grfs, widget_dimensions,
+    settings_client, slide, str_natural_compare, walk_grf_config_list, widget_dimensions,
 };
 use openttd_kernels::language::current_text_dir;
 use openttd_kernels::services_assert::{native_assert, not_reached};
@@ -559,7 +562,7 @@ impl NewGRFWindow {
     /// with the available `NewGRF`s.
     fn can_upgrade_current(&self) -> bool {
         let grfid_map = self.actives.with(|actives| fill_grfid_map(&actives.0));
-        walk_all_grfs(|ptr| {
+        walk_grf_config_list(all_grfs(), |ptr| {
             let Some(a) = GrfConfigRef::new(ptr) else {
                 return ControlFlow::Continue(());
             };
@@ -578,7 +581,7 @@ impl NewGRFWindow {
     fn upgrade_current(&self, w: WindowRef) {
         let mut grfid_map = self.actives.with(|actives| fill_grfid_map(&actives.0));
 
-        let _ = walk_all_grfs(|ptr| {
+        let _ = walk_grf_config_list(all_grfs(), |ptr| {
             let Some(a) = GrfConfigRef::new(ptr) else {
                 return ControlFlow::<()>::Continue(());
             };
@@ -650,7 +653,7 @@ impl NewGRFWindow {
         let show_old = settings_client().gui.newgrf_show_old_versions.get();
         let count = self.avails.with_mut(|avails| {
             avails.rebuild_with(|items| {
-                let _ = walk_all_grfs(|ptr| {
+                let _ = walk_grf_config_list(all_grfs(), |ptr| {
                     let Some(c) = GrfConfigRef::new(ptr) else {
                         return ControlFlow::<()>::Continue(());
                     };
@@ -1200,6 +1203,10 @@ impl NewGRFWindow {
 
         self.modified.set(false);
         self.update_scroll_bars(w);
+        // Clear the saved numeric position once `update_scroll_bars` has consumed it, so a
+        // callbackless scan (console `rescan_newgrf` or content download) cannot leave a stale
+        // `avail_pos` behind for `on_key_press` when the list is later filtered empty.
+        self.avail_pos.set(-1);
     }
 
     /// Update disabled states and download button captions after invalidation.
