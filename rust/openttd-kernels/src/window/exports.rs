@@ -10,14 +10,11 @@
 //!
 //! The safety contract is that of `window_gui.rs`: each window is alive.
 
-use super::input::{handle_ctrl_changed, handle_keypress};
 use super::list::delete_closed_windows;
-use super::mouse::{handle_mouse_events, input_loop};
 use super::opening::{
     bring_window_to_front_by_id, close_all_non_vital_windows, re_init_all_windows,
 };
 use super::placing::resize_window;
-use super::update::update_windows;
 use crate::company_type::CompanyID;
 use crate::geometry_type::Point;
 use crate::gfx_type::TextColour;
@@ -394,39 +391,4 @@ pub extern "C" fn openttd_rust_window_set_shaded(w: *mut WindowRecord, make_shad
 #[expect(unsafe_code, reason = "export")]
 pub extern "C" fn openttd_rust_window_init_nested(w: *mut WindowRecord, window_number: i32) {
     WindowRef::new(w).init_nested(WindowNumber::from_base(window_number));
-}
-
-/// `HandleCtrlChanged`.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "export")]
-pub extern "C" fn openttd_rust_handle_ctrl_changed() {
-    handle_ctrl_changed();
-}
-
-/// `HandleMouseEvents`.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "export")]
-pub extern "C" fn openttd_rust_handle_mouse_events() {
-    handle_mouse_events();
-}
-
-/// `InputLoop`.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "export")]
-pub extern "C" fn openttd_rust_input_loop() {
-    input_loop();
-}
-
-/// `HandleKeypress`.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "export")]
-pub extern "C" fn openttd_rust_handle_keypress(keycode: u32, key: u32) {
-    handle_keypress(keycode, key);
-}
-
-/// `UpdateWindows`.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "export")]
-pub extern "C" fn openttd_rust_update_windows() {
-    update_windows();
 }

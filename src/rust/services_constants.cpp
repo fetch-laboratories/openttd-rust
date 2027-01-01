@@ -287,9 +287,31 @@ static_assert(offsetof(SDL_Surface, format) == 4 && offsetof(SDL_Surface, w) == 
 #endif /* WITH_SDL2 */
 
 #ifdef WITH_ALLEGRO
-/* The library's values and variables of allegro_s.rs. */
+/* The library's values, variables, and layouts of allegro.rs, allegro_s.rs, and allegro_v.rs. */
 static_assert(SYSTEM_AUTODETECT == 0 && DIGI_AUTODETECT == -1 && DIGI_NONE == 0 && MIDI_AUTODETECT == -1);
 static_assert(ALLEGRO_ERROR_SIZE == 256 && std::is_same_v<decltype(allegro_error), char[]> && std::is_same_v<decltype(digi_card), int>);
+static_assert(GFX_AUTODETECT_FULLSCREEN == 1 && GFX_AUTODETECT_WINDOWED == 2);
+static_assert(MOUSE_CURSOR_NONE == 0 && MOUSE_CURSOR_ARROW == 2);
+static_assert(KB_SHIFT_FLAG == 0x0001 && KB_CTRL_FLAG == 0x0002 && KB_ALT_FLAG == 0x0004 && KEY_MAX == 127);
+static_assert(KEY_A == 1 && KEY_F == 6 && KEY_Z == 26 && KEY_0 == 27 && KEY_9 == 36 && KEY_0_PAD == 37 && KEY_9_PAD == 46);
+static_assert(KEY_F1 == 47 && KEY_F12 == 58 && KEY_ESC == 59 && KEY_TILDE == 60 && KEY_MINUS == 61 && KEY_EQUALS == 62);
+static_assert(KEY_BACKSPACE == 63 && KEY_TAB == 64 && KEY_OPENBRACE == 65 && KEY_CLOSEBRACE == 66 && KEY_ENTER == 67);
+static_assert(KEY_QUOTE == 69 && KEY_BACKSLASH == 70 && KEY_COMMA == 72 && KEY_STOP == 73 && KEY_SLASH == 74 && KEY_SPACE == 75);
+static_assert(KEY_INSERT == 76 && KEY_DEL == 77 && KEY_HOME == 78 && KEY_END == 79 && KEY_PGUP == 80 && KEY_PGDN == 81);
+static_assert(KEY_LEFT == 82 && KEY_RIGHT == 83 && KEY_UP == 84 && KEY_DOWN == 85 && KEY_SLASH_PAD == 86 && KEY_ASTERISK == 87);
+static_assert(KEY_MINUS_PAD == 88 && KEY_PLUS_PAD == 89 && KEY_DEL_PAD == 90 && KEY_ENTER_PAD == 91 && KEY_PAUSE == 93 && KEY_SEMICOLON == 105);
+static_assert(std::is_same_v<decltype(mouse_x), volatile int> && std::is_same_v<decltype(mouse_y), volatile int>);
+static_assert(std::is_same_v<decltype(mouse_z), volatile int> && std::is_same_v<decltype(mouse_b), volatile int>);
+static_assert(std::is_same_v<decltype(key_shifts), volatile int> && std::is_same_v<decltype(screen), BITMAP *> && std::is_same_v<decltype(gfx_driver), GFX_DRIVER *>);
+static_assert(sizeof(RGB) == 4 && offsetof(RGB, r) == 0 && offsetof(RGB, g) == 1 && offsetof(RGB, b) == 2 && offsetof(RGB, filler) == 3);
+static_assert(offsetof(GFX_DRIVER, id) == 0);
+static_assert(sizeof(GFX_MODE) == 12 && offsetof(GFX_MODE, width) == 0 && offsetof(GFX_MODE, height) == 4 && offsetof(GFX_MODE, bpp) == 8);
+static_assert(offsetof(BITMAP, w) == 0 && offsetof(BITMAP, h) == 4 && offsetof(BITMAP, cl) == 12 && offsetof(BITMAP, cr) == 16 && offsetof(BITMAP, ct) == 20 && offsetof(BITMAP, cb) == 24);
+#	if UINTPTR_MAX == UINT64_MAX
+static_assert(sizeof(GFX_MODE_LIST) == 16 && offsetof(GFX_MODE_LIST, mode) == 8 && offsetof(BITMAP, line) == 96);
+#	elif UINTPTR_MAX == UINT32_MAX
+static_assert(sizeof(GFX_MODE_LIST) == 8 && offsetof(GFX_MODE_LIST, mode) == 4 && offsetof(BITMAP, line) == 64);
+#	endif
 #endif /* WITH_ALLEGRO */
 
 #ifdef WITH_HARFBUZZ

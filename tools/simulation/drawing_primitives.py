@@ -53,7 +53,9 @@ def scenarios(_soak: bool) -> list[Scenario]:
 
 
 def adapter(build: Path, folder: Path, env: dict[str, str]) -> Path:
-    return console_adapter(build, folder, env, ADAPTER, "drawing_primitives")
+    return console_adapter(
+        build, folder, env, ADAPTER, "drawing_primitives", native_test_support=True
+    )
 
 
 # The parts of the command, by the first part of the names of their steps.

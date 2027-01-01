@@ -2,7 +2,12 @@
 /** @file fonts-console.cpp What both games measure, render and look up in the same fonts, and which fallback fonts they find. */
 #include "stdafx.h"
 #include "console_internal.h"
+#ifdef WITH_RUST
+#include "blitter/base.hpp"
+#else
 #include "blitter/factory.hpp"
+#endif
+#include "core/format.hpp"
 #include "fontcache.h"
 #include "gfx_func.h"
 #include "language.h"
@@ -77,6 +82,12 @@ static constexpr Range EVERY[] = {
 static constexpr Range FEW[] = {{'?', 'C'}, {'g', 'g'}, {0xE9, 0xE9}, {0x5D0, 0x5D0}, {0x627, 0x627}, {0xE2A0, 0xE2A0}, {0xF8FF, 0xF8FF}};
 
 /** FNV-1a over the header and the pixels of a sprite of a simple blitter. */
+#ifdef WITH_RUST
+static uint8_t CurrentBlitterDepth() { return Blitter(openttd_rust_blitter_current()).GetScreenDepth(); }
+#else
+static uint8_t CurrentBlitterDepth() { return BlitterFactory::GetCurrentBlitter()->GetScreenDepth(); }
+#endif
+
 static uint64_t Digest(const Sprite *sprite)
 {
 	uint64_t value = 0xCBF29CE484222325;
@@ -86,7 +97,7 @@ static uint64_t Digest(const Sprite *sprite)
 		add(GB(number, 8, 8));
 	}
 	/* 32bpp-simple stores six bytes for a pixel, 8bpp-simple one. */
-	const size_t pixel_size = BlitterFactory::GetCurrentBlitter()->GetScreenDepth() == 32 ? 6 : 1;
+	const size_t pixel_size = CurrentBlitterDepth() == 32 ? 6 : 1;
 	const uint8_t *data = reinterpret_cast<const uint8_t *>(sprite) + sizeof(Sprite);
 	for (size_t i = 0; i < pixel_size * sprite->width * sprite->height; i++) add(data[i]);
 	return value;
@@ -170,7 +181,7 @@ static void Fonts()
 			for (bool global_aa : {false, true}) {
 				SetAntiAliasing(global_aa);
 				/* Without 32 bits per pixel the setting has no effect, which one scale shows. */
-				const bool is_brief = global_aa && (prefer_sprite || BlitterFactory::GetCurrentBlitter()->GetScreenDepth() != 32);
+				const bool is_brief = global_aa && (prefer_sprite || CurrentBlitterDepth() != 32);
 				for (int scale : {100, 125, 200, 300, 500}) {
 					if (is_brief && scale != 125) continue;
 					SetScale(scale);

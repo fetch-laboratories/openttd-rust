@@ -373,7 +373,7 @@ impl BlitterKind {
     fn is_usable(self) -> bool {
         self != Self::BPP40_ANIM
             || crate::video_driver::active()
-                .is_none_or(crate::video_driver::Instance::has_anim_buffer)
+                .is_none_or(crate::video_driver::VideoDriver::has_anim_buffer)
     }
 
     /// The blitters this build and computer have, in the original registry's order.

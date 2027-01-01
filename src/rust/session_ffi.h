@@ -40,7 +40,6 @@ uint8_t openttd_rust_session_game_loop_abi(const OpenTTDSessionServices *, OpenT
 extern "C++" inline bool openttd_rust_session_game_loop(const OpenTTDSessionServices *a0, OpenTTDSessionFrame *a1) { return openttd_rust_session_game_loop_abi(a0, a1) != 0; }
 [[noreturn]]
 void openttd_rust_fatal_error(OpenTTDByteSpan message);
-void openttd_rust_handle_exit_game_request();
 void openttd_rust_open_browser(OpenTTDByteSpan url);
 [[noreturn]]
 void openttd_rust_user_error(OpenTTDByteSpan message);

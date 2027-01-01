@@ -650,13 +650,6 @@ pub extern "C" fn openttd_rust_crash_log_bind(services: &'static Services) {
     SERVICES.exchange(services);
 }
 
-/// [`init_thread`], for the threads that C++ starts.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "an export")]
-pub extern "C" fn openttd_rust_crash_log_init_thread() {
-    init_thread();
-}
-
 #[cfg(any(test, feature = "native-debug"))]
 /// Crash by an access that the system forbids, as the system reports it.
 #[expect(unsafe_code, reason = "raises what a bad access raises")]

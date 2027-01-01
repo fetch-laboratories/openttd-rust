@@ -9,7 +9,6 @@
 #include "byte_span_ffi.h"
 #include "call_ffi.h"
 extern "C" {
-extern uint8_t _dirkeys;            ///< 1 = left, 2 = up, 4 = right, 8 = down
 extern bool _fullscreen;
 extern uint8_t _support8bpp;
 extern CursorVars _cursor;
@@ -18,8 +17,6 @@ extern bool _shift_pressed;         ///< Is Shift pressed?
 extern uint16_t _game_speed;        ///< Current game-speed; 100 is 1x, 0 is infinite.
 extern bool _left_button_down;      ///< Is left mouse button pressed?
 extern bool _left_button_clicked;   ///< Is left mouse button clicked?
-extern bool _right_button_down;     ///< Is right mouse button pressed?
-extern bool _right_button_clicked;  ///< Is right mouse button clicked?
 extern DrawPixelInfo _screen;
 extern bool _screen_disable_anim;   ///< Disable palette animation (important for 32bpp-anim blitter during giant screenshot)
 extern DrawPixelInfo *_cur_dpi;
@@ -52,9 +49,6 @@ void OPENTTD_RUST_CALL openttd_rust_gfx_draw_line(int32_t x, int32_t y, int32_t 
 void OPENTTD_RUST_CALL openttd_rust_gfx_fill_polygon(const Point *shape, size_t count, uint32_t colour, uint8_t mode);
 void OPENTTD_RUST_CALL openttd_rust_gfx_fill_rect(int32_t left, int32_t top, int32_t right, int32_t bottom, uint32_t colour, uint8_t mode);
 void OPENTTD_RUST_CALL openttd_rust_gfx_scroll(int32_t left, int32_t top, int32_t width, int32_t height, int32_t xo, int32_t yo);
-void OPENTTD_RUST_CALL openttd_rust_handle_ctrl_changed();
-void OPENTTD_RUST_CALL openttd_rust_handle_keypress(uint32_t keycode, uint32_t key);
-void OPENTTD_RUST_CALL openttd_rust_handle_mouse_events();
 void OPENTTD_RUST_CALL openttd_rust_mark_whole_screen_dirty();
 void OPENTTD_RUST_CALL openttd_rust_redraw_screen_rect(int32_t left, int32_t top, int32_t right, int32_t bottom);
 void OPENTTD_RUST_CALL openttd_rust_screen_size_changed();
@@ -64,8 +58,6 @@ void OPENTTD_RUST_CALL openttd_rust_set_mouse_cursor(uint32_t sprite, uint32_t p
 void OPENTTD_RUST_CALL openttd_rust_set_mouse_cursor_busy(bool busy);
 void OPENTTD_RUST_CALL openttd_rust_undraw_mouse_cursor();
 uint8_t OPENTTD_RUST_CALL openttd_rust_update_cursor_position(int32_t x, int32_t y);
-void OPENTTD_RUST_CALL openttd_rust_game_size_changed();
 void OPENTTD_RUST_CALL openttd_rust_update_gui_zoom();
-void OPENTTD_RUST_CALL openttd_rust_update_windows();
 }
 #endif /* RUST_GFX_FFI_H */
