@@ -20,6 +20,7 @@
 use std::ffi::{CStr, CString, c_char, c_int, c_long, c_uint, c_void};
 use std::fs::File;
 use std::io::Write;
+use std::mem::MaybeUninit;
 use std::net::{Ipv4Addr, SocketAddrV4};
 use std::os::unix::ffi::OsStringExt;
 use std::path::PathBuf;
@@ -652,26 +653,44 @@ fn resize_window(width: i32, height: i32) {
 }
 
 /// `SDL_Event` storage matching its size (56 bytes) and alignment (8 bytes on x86-64, since the
-/// C union contains pointer members).
+/// C union contains pointer members), kept in `MaybeUninit` because SDL leaves inactive union
+/// tail bytes uninitialized when copying an `SDL_WindowEvent`.
 #[repr(C, align(8))]
-struct AlignedEvent(EventBytes);
+struct RawEvent([MaybeUninit<u8>; 56]);
 
-/// Pull the next `SDL_WINDOWEVENT` from SDL's own event queue, dropping other system events.
-#[expect(unsafe_code, reason = "calls SDL's function")]
-fn poll_system_window_event() -> Option<EventBytes> {
-    type PollEvent = extern "C" fn(*mut AlignedEvent) -> c_int;
+/// Pull the next `SDL_WINDOWEVENT` from SDL's own event queue directly into `place` via a raw
+/// byte copy, dropping other system events without materializing uninitialized tail bytes as `u8`.
+#[expect(
+    unsafe_code,
+    reason = "calls SDL's function and copies raw SDL_Event bytes"
+)]
+unsafe fn poll_system_window_event(place: *mut EventBytes) -> bool {
+    type PollEvent = unsafe extern "C" fn(*mut RawEvent) -> c_int;
     const SDL_WINDOWEVENT: u32 = 0x200;
     // SAFETY: SDL 2 declares `SDL_PollEvent(SDL_Event *)` taking an 8-byte-aligned 56-byte union,
-    // which `AlignedEvent` matches on Linux x86-64.
+    // which `RawEvent` matches on Linux x86-64.
     let real = unsafe { std::mem::transmute::<*mut c_void, PollEvent>(next(c"SDL_PollEvent")) };
-    let mut raw = AlignedEvent([0; 56]);
-    while real(&raw mut raw) != 0 {
-        let kind = u32::from_le_bytes([raw.0[0], raw.0[1], raw.0[2], raw.0[3]]);
+    let mut raw = RawEvent([MaybeUninit::uninit(); 56]);
+    // SAFETY: `raw` is 8-byte aligned and 56 bytes, valid for SDL to write an `SDL_Event`.
+    while unsafe { real(&raw mut raw) } != 0 {
+        // SAFETY: Every `SDL_Event` returned by `SDL_PollEvent` initializes its leading
+        // `Uint32 type` discriminant at offset 0, and `raw` is 8-byte aligned.
+        let kind = unsafe { (&raw const raw).cast::<u32>().read() };
         if kind == SDL_WINDOWEVENT {
-            return Some(raw.0);
+            // SAFETY: Caller guarantees `place` is a live writable 56-byte `SDL_Event` slot that
+            // does not overlap the local `raw`; copying `MaybeUninit<u8>` preserves uninitialized
+            // tail bytes without creating an initialized `[u8; 56]` in Rust.
+            unsafe {
+                std::ptr::copy_nonoverlapping(
+                    (&raw const raw).cast::<MaybeUninit<u8>>(),
+                    place.cast::<MaybeUninit<u8>>(),
+                    std::mem::size_of::<EventBytes>(),
+                );
+            }
+            return true;
         }
     }
-    None
+    false
 }
 
 /// Record the call, then create the window and remember it.
@@ -825,9 +844,8 @@ extern "C" fn SDL_GL_SetSwapInterval(interval: c_int) -> c_int {
 extern "C" fn SDL_PollEvent(place: *mut EventBytes) -> c_int {
     loop {
         if Session::lock().draining_system {
-            if let Some(raw) = poll_system_window_event() {
-                // SAFETY: The module's contract; the games pass a place for the event.
-                unsafe { place.write(raw) };
+            // SAFETY: The module's contract; the games pass a live writable `SDL_Event` slot.
+            if unsafe { poll_system_window_event(place) } {
                 return 1;
             }
             Session::lock().draining_system = false;
