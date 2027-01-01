@@ -25,6 +25,7 @@ use crate::industry_type::IndustryID;
 use crate::news_func::AddNewsItemArgs;
 use crate::news_type::{
     AdviceType, NewsDisplay, NewsFlag, NewsItem, NewsReference, NewsStyle, NewsType, NewsTypeData,
+    format_news_status_text,
 };
 use crate::openttd::GameMode;
 use crate::services_assert::{native_assert, not_reached};
@@ -34,9 +35,7 @@ use crate::sound::snd_play_fx;
 use crate::sound_type::SoundFx;
 use crate::station_type::StationID;
 use crate::statusbar_gui::StatusBarInvalidate;
-use crate::strings_func::get_string;
 use crate::strings_type::{EncodedString, StringID, StringParameterData};
-use crate::table::strings::STR_MESSAGE_NEWS_FORMAT;
 use crate::timer_game_calendar::CalendarDate;
 use crate::timer_game_common::{Month, economy_date, economy_month};
 use crate::vehicle_type::VehicleID;
@@ -120,18 +119,7 @@ impl SurveyNewsEntry {
 
     /// Format the item text as `NewsItem::GetStatusText` does for `SurveyRecentNews`.
     pub(crate) fn get_status_text(&self) -> Vec<u8> {
-        let headline = self.headline.get_decoded_string();
-        if let Some(title) = self.company_title {
-            get_string(
-                STR_MESSAGE_NEWS_FORMAT,
-                [
-                    StringParameterData::Integer(title.base().into()),
-                    StringParameterData::String(&headline),
-                ],
-            )
-        } else {
-            headline
-        }
+        format_news_status_text(&self.headline, self.company_title)
     }
 }
 

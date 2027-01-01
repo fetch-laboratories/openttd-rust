@@ -390,18 +390,26 @@ impl NewsItem {
     /// `NewsItem::GetStatusText` (`news_gui.cpp`): get the formatted status-bar / history text.
     #[must_use]
     pub fn get_status_text(&self) -> Vec<u8> {
-        if let Some(cni) = self.data.as_deref() {
-            // CompanyNewsInformation is the only type of additional data used.
-            let decoded = self.headline.get_decoded_string();
-            return get_string(
-                STR_MESSAGE_NEWS_FORMAT,
-                [
-                    StringParameterData::Integer(cni.title.base().into()),
-                    StringParameterData::String(&decoded),
-                ],
-            );
-        }
-
-        self.headline.get_decoded_string()
+        format_news_status_text(&self.headline, self.data.as_deref().map(|cni| cni.title))
     }
+}
+
+/// Shared body of `NewsItem::GetStatusText` (`news_gui.cpp`), used by both [`NewsItem`] and the
+/// crash-survey snapshot in `news_gui.rs`.
+pub(crate) fn format_news_status_text(
+    headline: &EncodedString,
+    company_title: Option<StringID>,
+) -> Vec<u8> {
+    let decoded = headline.get_decoded_string();
+    if let Some(title) = company_title {
+        // CompanyNewsInformation is the only type of additional data used.
+        return get_string(
+            STR_MESSAGE_NEWS_FORMAT,
+            [
+                StringParameterData::Integer(title.base().into()),
+                StringParameterData::String(&decoded),
+            ],
+        );
+    }
+    decoded
 }

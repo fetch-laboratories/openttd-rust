@@ -16,7 +16,7 @@ use crate::news_type::{CompanyNewsInformation, NewsFlags};
 use crate::session::set_game_mode;
 use crate::settings::get_setting_from_name;
 use crate::strings_func::get_encoded_string;
-use crate::table::strings::STR_JUST_RAW_STRING;
+use crate::table::strings::{STR_JUST_RAW_STRING, STR_MESSAGE_NEWS_FORMAT};
 use crate::tile_type::TileIndex;
 use crate::timer_game_calendar::{CalendarYear, convert_ymd_to_date};
 use crate::timer_game_economy::{EconomyDate, EconomyYear, convert_ymd_to_date as econ_ymd};
