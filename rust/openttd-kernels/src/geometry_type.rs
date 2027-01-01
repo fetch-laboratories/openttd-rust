@@ -113,7 +113,12 @@ impl Rect {
     /// `Shrink(h, v)`: copy and shrink `Rect` by `h` horizontal and `v` vertical pixels.
     #[must_use]
     pub const fn shrink_by(self, h: i32, v: i32) -> Self {
-        self.shrink_sides(h, v, h, v)
+        Self {
+            left: self.left.wrapping_add(h),
+            top: self.top.wrapping_add(v),
+            right: self.right.wrapping_sub(h),
+            bottom: self.bottom.wrapping_sub(v),
+        }
     }
 
     /// `Shrink(left, top, right, bottom)`: copy and shrink `Rect` by different amounts on each
