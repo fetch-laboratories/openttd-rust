@@ -88,7 +88,10 @@ extern "C" fn get_ogl_proc_address_callback(proc: *const c_char) -> opengl::OGLP
 
 impl VideoDriverSdlOpenGL {
     /// `VideoDriver_SDL_OpenGL::AllocateContext`.
-    #[expect(unsafe_code, reason = "sets SDL GL attributes and creates the GL context")]
+    #[expect(
+        unsafe_code,
+        reason = "sets SDL GL attributes and creates the GL context"
+    )]
     fn allocate_context(&self) -> Result<(), &'static str> {
         // SAFETY: Main thread with initialized SDL video subsystem and live `sdl_window`.
         let context = unsafe {
@@ -139,7 +142,10 @@ impl SdlBackend for VideoDriverSdlOpenGL {
         "sdl-opengl"
     }
 
-    #[expect(unsafe_code, reason = "calls SDL_GL_SwapWindow during backing store resize")]
+    #[expect(
+        unsafe_code,
+        reason = "calls SDL_GL_SwapWindow during backing store resize"
+    )]
     fn allocate_backing_store(&self, w: i32, h: i32, force: bool) -> bool {
         if gl().gl_context.get().is_null() {
             return false;
@@ -253,7 +259,10 @@ impl GuiTick for VideoDriverSdlOpenGL {
 }
 
 impl VideoDriver for VideoDriverSdlOpenGL {
-    #[expect(unsafe_code, reason = "queries SDL window size after creating the GL context")]
+    #[expect(
+        unsafe_code,
+        reason = "queries SDL window size after creating the GL context"
+    )]
     fn start(&self, parm: &[&[u8]]) -> Result<(), Cow<'static, [u8]>> {
         gl().gl_context.set(null_mut());
         gl().anim_buffer.set(null_mut());

@@ -71,7 +71,10 @@ fn state() -> &'static SdlVideoState {
 }
 
 /// Borrow [`SURFACES`].
-#[expect(unsafe_code, reason = "borrows the driver's main-thread SDL surface pointers")]
+#[expect(
+    unsafe_code,
+    reason = "borrows the driver's main-thread SDL surface pointers"
+)]
 fn surfaces() -> &'static SdlSurfaces {
     // SAFETY: The module's contract: every field is a `Cell` accessed on the main thread.
     unsafe { &*SURFACES.get() }
@@ -85,10 +88,7 @@ impl VideoDriverSdlDefault {
         let (first_dirty, count_dirty) = state().with_local_palette(|local| {
             let first = local.first_dirty.cast_unsigned() as usize;
             let count = local.count_dirty.cast_unsigned() as usize;
-            for (dst, c) in pal
-                .iter_mut()
-                .zip(&local.palette[first..first + count])
-            {
+            for (dst, c) in pal.iter_mut().zip(&local.palette[first..first + count]) {
                 *dst = sdl2::Color {
                     r: c.r,
                     g: c.g,
@@ -103,7 +103,12 @@ impl VideoDriverSdlDefault {
         // SAFETY: `palette` and `surface` are live SDL handles on the main thread; `pal` holds at
         // least `count_dirty` entries.
         unsafe {
-            sdl2::SDL_SetPaletteColors(surfaces.palette.get(), pal.as_ptr(), first_dirty, count_dirty);
+            sdl2::SDL_SetPaletteColors(
+                surfaces.palette.get(),
+                pal.as_ptr(),
+                first_dirty,
+                count_dirty,
+            );
             sdl2::SDL_SetSurfacePalette(surfaces.surface.get(), surfaces.palette.get());
         }
     }
@@ -160,7 +165,10 @@ impl SdlBackend for VideoDriverSdlDefault {
         "sdl"
     }
 
-    #[expect(unsafe_code, reason = "allocates SDL surfaces and reads their dimensions")]
+    #[expect(
+        unsafe_code,
+        reason = "allocates SDL surfaces and reads their dimensions"
+    )]
     fn allocate_backing_store(&self, w: i32, h: i32, force: bool) -> bool {
         let bpp = i32::from(current_blitter().screen_depth());
         let surfaces = surfaces();
@@ -224,7 +232,10 @@ impl SdlBackend for VideoDriverSdlDefault {
         true
     }
 
-    #[expect(unsafe_code, reason = "reads the pixels pointer of the live SDL_Surface")]
+    #[expect(
+        unsafe_code,
+        reason = "reads the pixels pointer of the live SDL_Surface"
+    )]
     fn get_video_pointer(&self) -> *mut c_void {
         // SAFETY: `surface` is live after `allocate_backing_store`.
         unsafe { (*surfaces().surface.get()).pixels }

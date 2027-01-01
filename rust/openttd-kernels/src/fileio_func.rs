@@ -537,23 +537,6 @@ pub unsafe extern "C" fn openttd_rust_file_exists(filename: ByteSpan) -> u8 {
     u8::from(file_exists(unsafe { filename.bytes() }))
 }
 
-/// `FioFindFullPath`.
-///
-/// # Safety
-/// `filename` views live bytes.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "export over the caller's live bytes")]
-pub unsafe extern "C" fn openttd_rust_fio_find_full_path(
-    subdir: Subdirectory,
-    filename: ByteSpan,
-    sink: Sink,
-    target: *mut c_void,
-) {
-    // SAFETY: This function's contract.
-    let path = fio_find_full_path(subdir, unsafe { filename.bytes() });
-    sink_path(&path, sink, target);
-}
-
 /// `FioGetDirectory`.
 #[unsafe(no_mangle)]
 #[expect(unsafe_code, reason = "export")]

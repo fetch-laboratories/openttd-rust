@@ -52,6 +52,7 @@ impl ViewportAutoscrolling {
 }
 
 /// `FocusedWindowIsConsole`: check if a console is focused.
+#[cfg(all(feature = "sdl2", not(openttd_dedicated)))]
 pub(crate) fn focused_window_is_console() -> bool {
     focused_window().is_some_and(|w| w.window_class() == WindowClass::WC_CONSOLE)
 }

@@ -57,7 +57,7 @@ use crate::window::mouse::handle_mouse_events;
 use crate::window_func::invalidate_window_classes_data;
 use crate::window_type::WindowClass;
 use std::borrow::Cow;
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::ffi::{CStr, c_void};
 use std::ptr::null_mut;
 
@@ -483,13 +483,13 @@ pub(crate) struct SdlVideoState {
     /// Main SDL window (`sdl_window`).
     sdl_window: Cell<*mut sdl2::Window>,
     /// Current palette to use for drawing (`local_palette`).
-    local_palette: GameState<Palette>,
+    local_palette: RefCell<Palette>,
     /// Video buffer was locked by the main thread (`buffer_locked`).
     buffer_locked: Cell<bool>,
     /// Rectangle encompassing the dirty area of the video buffer (`dirty_rect`).
     dirty_rect: Cell<Rect>,
     /// Information string about selected driver (`driver_info`).
-    driver_info: GameState<Vec<u8>>,
+    driver_info: RefCell<Vec<u8>>,
     /// True to indicate that keyboard input is in text input mode, and `SDL_TEXTINPUT` events are
     /// enabled (`edit_box_focused`).
     edit_box_focused: Cell<bool>,
@@ -503,7 +503,7 @@ impl SdlVideoState {
         Self {
             base: GameState::new(VideoDriverBase::new_with_accel(uses_hardware_acceleration)),
             sdl_window: Cell::new(null_mut()),
-            local_palette: GameState::new(EMPTY_PALETTE),
+            local_palette: RefCell::new(EMPTY_PALETTE),
             buffer_locked: Cell::new(false),
             dirty_rect: Cell::new(Rect {
                 left: 0,
@@ -511,7 +511,7 @@ impl SdlVideoState {
                 right: 0,
                 bottom: 0,
             }),
-            driver_info: GameState::new(Vec::new()),
+            driver_info: RefCell::new(Vec::new()),
             edit_box_focused: Cell::new(false),
             startup_display: Cell::new(0),
         }
@@ -525,16 +525,13 @@ impl SdlVideoState {
     }
 
     /// Reset all base fields on `Start`, matching a fresh `VideoDriver_SDL_Base` instance.
-    #[expect(unsafe_code, reason = "resets main-thread-only driver fields on Start")]
     fn reset(&'static self) {
         self.base().reset();
         self.sdl_window.set(null_mut());
-        // SAFETY: Main thread only; no other borrow is active.
-        unsafe { *self.local_palette.get() = EMPTY_PALETTE };
+        *self.local_palette.borrow_mut() = EMPTY_PALETTE;
         self.buffer_locked.set(false);
         self.dirty_rect.set(Rect::default());
-        // SAFETY: Main thread only; no other borrow is active.
-        unsafe { (*self.driver_info.get()).clear() };
+        self.driver_info.borrow_mut().clear();
         self.edit_box_focused.set(false);
         self.startup_display.set(0);
     }
@@ -555,28 +552,19 @@ impl SdlVideoState {
     }
 
     /// Access `local_palette` without holding a borrow across external calls.
-    #[expect(
-        unsafe_code,
-        reason = "borrows main-thread-only local_palette for one operation"
-    )]
     pub(crate) fn with_local_palette<R>(&self, f: impl FnOnce(&mut Palette) -> R) -> R {
-        // SAFETY: Main thread only; `f` makes no reentrant call back into `local_palette`.
-        f(unsafe { &mut *self.local_palette.get() })
+        f(&mut self.local_palette.borrow_mut())
     }
 
     /// Append bytes to `driver_info`.
     #[cfg(feature = "opengl")]
-    #[expect(unsafe_code, reason = "appends to main-thread-only driver_info")]
     pub(crate) fn push_driver_info(&self, bytes: &[u8]) {
-        // SAFETY: Main thread only; no borrow escapes.
-        unsafe { (*self.driver_info.get()).extend_from_slice(bytes) };
+        self.driver_info.borrow_mut().extend_from_slice(bytes);
     }
 
     /// Copy `driver_info` for `GetInfoString`.
-    #[expect(unsafe_code, reason = "copies main-thread-only driver_info")]
     pub(crate) fn driver_info(&self) -> Cow<'_, [u8]> {
-        // SAFETY: Main thread only (or crash handler after stopping); copy ends borrow immediately.
-        Cow::Owned(unsafe { (*self.driver_info.get()).clone() })
+        Cow::Owned(self.driver_info.borrow().clone())
     }
 
     /// `VideoDriver_SDL_Base::MakeDirty`.
@@ -617,7 +605,13 @@ impl SdlVideoState {
 
     /// `VideoDriver_SDL_Base::ClientSizeChanged`: indicate to the driver the client-side might
     /// have changed.
-    pub(crate) fn client_size_changed(&self, backend: &impl SdlBackend, w: i32, h: i32, force: bool) {
+    pub(crate) fn client_size_changed(
+        &self,
+        backend: &impl SdlBackend,
+        w: i32,
+        h: i32,
+        force: bool,
+    ) {
         // Allocate backing store of the new size.
         if backend.allocate_backing_store(w, h, force) {
             self.with_local_palette(|pal| copy_palette(pal, true));
@@ -717,7 +711,9 @@ impl SdlVideoState {
         }
         if resize {
             // SAFETY: `sdl_window` is live (guaranteed by `create_main_window` returning true).
-            unsafe { sdl2::SDL_SetWindowSize(self.sdl_window.get(), w.cast_signed(), h.cast_signed()) };
+            unsafe {
+                sdl2::SDL_SetWindowSize(self.sdl_window.get(), w.cast_signed(), h.cast_signed())
+            };
         }
         self.client_size_changed(backend, w.cast_signed(), h.cast_signed(), true);
 
@@ -782,8 +778,8 @@ impl SdlVideoState {
 
     /// `SDL_MOUSEWHEEL` branch of [`Self::poll_event`].
     #[expect(
-        clippy::cast_precision_loss,
-        reason = "SDL_MOUSEWHEEL pre-2.18 casts int wheel delta to float"
+        clippy::cast_possible_truncation,
+        reason = "SDL_MOUSEWHEEL pre-2.18 casts int wheel delta to float via f64"
     )]
     fn handle_mouse_wheel(wheel: sdl2::MouseWheelEvent) {
         // Handle 2D scrolling.
@@ -805,11 +801,11 @@ impl SdlVideoState {
         } else {
             cursor().v_wheel.set(
                 cursor().v_wheel.get()
-                    - (wheel.y as f32 * SCROLL_BUILTIN_MULTIPLIER * multiplier),
+                    - (f64::from(wheel.y) as f32 * SCROLL_BUILTIN_MULTIPLIER * multiplier),
             );
             cursor().h_wheel.set(
                 cursor().h_wheel.get()
-                    + (wheel.x as f32 * SCROLL_BUILTIN_MULTIPLIER * multiplier),
+                    + (f64::from(wheel.x) as f32 * SCROLL_BUILTIN_MULTIPLIER * multiplier),
             );
         }
         cursor().wheel_moved.set(true);
@@ -1088,9 +1084,8 @@ impl SdlVideoState {
         };
         debug!(driver, 1, "SDL2: using driver '{}'", Bytes(dname));
 
-        // SAFETY: Main thread only; no other borrow is active.
-        unsafe {
-            let info = &mut *self.driver_info.get();
+        {
+            let mut info = self.driver_info.borrow_mut();
             info.clear();
             info.extend_from_slice(backend.name().as_bytes());
             info.extend_from_slice(b" (");
@@ -1154,10 +1149,8 @@ impl SdlVideoState {
             .set(tab && (mod_ & sdl2::KMOD_ALT) == 0);
 
         // Determine which directional keys are down.
-        let dirkeys = u8::from(left)
-            | (u8::from(up) << 1)
-            | (u8::from(right) << 2)
-            | (u8::from(down) << 3);
+        let dirkeys =
+            u8::from(left) | (u8::from(up) << 1) | (u8::from(right) << 2) | (u8::from(down) << 3);
         set_dirkeys(dirkeys);
 
         if old_ctrl_pressed != ctrl_pressed() {
@@ -1178,7 +1171,11 @@ impl SdlVideoState {
     }
 
     /// `VideoDriver_SDL_Base::MainLoop`.
-    pub(crate) fn main_loop(&'static self, session: &Session<'_>, driver: &impl GuiTick) -> Outcome {
+    pub(crate) fn main_loop(
+        &'static self,
+        session: &Session<'_>,
+        driver: &impl GuiTick,
+    ) -> Outcome {
         VideoDriverBase::start_game_thread(&self.base);
 
         while !crate::openttd::exit_game() {
@@ -1195,7 +1192,10 @@ impl SdlVideoState {
     }
 
     /// `VideoDriver_SDL_Base::ToggleFullscreen`.
-    #[expect(unsafe_code, reason = "queries display mode and toggles SDL fullscreen")]
+    #[expect(
+        unsafe_code,
+        reason = "queries display mode and toggles SDL fullscreen"
+    )]
     pub(crate) fn toggle_fullscreen(&self, fullscreen: bool) -> bool {
         // Remember current window size
         let (mut w, mut h) = (0, 0);

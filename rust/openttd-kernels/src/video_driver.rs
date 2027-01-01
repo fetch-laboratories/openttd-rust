@@ -800,7 +800,12 @@ impl VideoDriverBase {
         if video_vsync() && self.uses_hardware_acceleration {
             return 0;
         }
-        let refresh_rate = i64::from(crate::settings_type::settings_client().gui.refresh_rate.get());
+        let refresh_rate = i64::from(
+            crate::settings_type::settings_client()
+                .gui
+                .refresh_rate
+                .get(),
+        );
         (1_000_000 / refresh_rate) * 1_000
     }
 

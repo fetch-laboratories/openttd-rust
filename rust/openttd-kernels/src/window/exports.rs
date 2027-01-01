@@ -11,9 +11,7 @@
 //! The safety contract is that of `window_gui.rs`: each window is alive.
 
 use super::edit_box_in_global_focus;
-use super::input::{
-    focused_window_is_console, handle_ctrl_changed, handle_keypress, handle_text_input,
-};
+use super::input::{handle_ctrl_changed, handle_keypress, handle_text_input};
 use super::list::delete_closed_windows;
 use super::mouse::{handle_mouse_events, input_loop};
 use super::opening::{
@@ -449,13 +447,6 @@ pub extern "C" fn openttd_rust_window_init_nested(w: *mut WindowRecord, window_n
 #[expect(unsafe_code, reason = "export")]
 pub extern "C" fn openttd_rust_position_news_message(w: *mut WindowRecord) {
     position_news_message(WindowRef::from_ptr(w));
-}
-
-/// `FocusedWindowIsConsole`.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "export")]
-pub extern "C" fn openttd_rust_focused_window_is_console() -> u8 {
-    focused_window_is_console().into()
 }
 
 /// `HandleCtrlChanged`.

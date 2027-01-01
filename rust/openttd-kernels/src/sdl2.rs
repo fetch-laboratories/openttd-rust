@@ -312,7 +312,8 @@ pub(crate) struct RWops {
 #[cfg(not(openttd_dedicated))]
 #[repr(C)]
 pub(crate) struct Surface {
-    pub(crate) flags: u32,
+    /// `SDL_Surface::flags` (unread).
+    _reserved: u32,
     pub(crate) format: *const PixelFormat,
     pub(crate) w: c_int,
     pub(crate) h: c_int,
@@ -464,7 +465,7 @@ pub(crate) struct MouseWheelEvent {
     pub(crate) which: u32,
     pub(crate) x: i32,
     pub(crate) y: i32,
-    pub(crate) direction: u32,
+    _wheel_direction: u32,
     pub(crate) precise_x: f32,
     pub(crate) precise_y: f32,
     pub(crate) mouse_x: i32,
@@ -680,7 +681,9 @@ pub(crate) fn version() -> [u8; 3] {
 #[expect(unsafe_code, reason = "copies SDL's current error string")]
 pub(crate) fn get_error() -> Vec<u8> {
     // SAFETY: `SDL_GetError` always returns a valid NUL-terminated string until the next SDL error.
-    unsafe { CStr::from_ptr(SDL_GetError()) }.to_bytes().to_vec()
+    unsafe { CStr::from_ptr(SDL_GetError()) }
+        .to_bytes()
+        .to_vec()
 }
 
 /// `SDL_LoadBMP(file)` macro (`SDL_surface.h`): `SDL_LoadBMP_RW(SDL_RWFromFile(file, "rb"), 1)`.
