@@ -47,7 +47,6 @@
 #include "rust/string_services.h"
 #include "rust/town_founding_ffi.h"
 #include "abi-table-town_founding.h"
-#include "rust/generation_services.hpp"
 #include "rust/house_ffi.h"
 #include "rust/town_command_ffi.h"
 #include "rust/town_table.h"
@@ -145,8 +144,6 @@ const OpenTTDTownFoundingServices &GetRustTownFoundingServices() noexcept
 		.commands = []() noexcept { return &GetRustTownCommandServices(); },
 		.cost = &GetRustCommandCostServices(),
 		.growth = &GetRustTownServices(),
-		.increase_progress = [](void *frame) noexcept { return RunGenerationProgress(static_cast<OpenTTDTownFoundingFrame *>(frame), [] { RustIncreaseGeneratingWorldProgress(GWP_TOWN); }); },
-		.set_progress = [](void *frame, uint32_t total) noexcept { return RunGenerationProgress(static_cast<OpenTTDTownFoundingFrame *>(frame), [total] { RustSetGeneratingWorldProgress(GWP_TOWN, total); }); },
 		.shared = &GetRustSharedServices(),
 	};
 	return services;
@@ -158,11 +155,8 @@ uint GetDefaultTownsForMapSize()
 }
 bool GenerateTowns(TownLayout layout, std::optional<uint> number)
 {
-	OpenTTDTownFoundingFrame frame;
-	bool result;
 	RustRoadCommandContext road;
-	if (!openttd_rust_town_generate(&GetRustTownFoundingServices(), &road.view, &frame, layout, number.has_value(), number.value_or(0), &result)) std::rethrow_exception(frame.cancellation);
-	return result;
+	return openttd_rust_town_generate(&GetRustTownFoundingServices(), &road.view, layout, number.has_value(), number.value_or(0));
 }
 
 

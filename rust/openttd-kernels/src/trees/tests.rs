@@ -257,23 +257,25 @@ pub(crate) fn shared() -> &'static Services {
 extern "C" fn trig(value: f32) -> f32 {
     value
 }
-extern "C" fn progress() -> bool {
-    log(Event::Progress);
+extern "C" fn observe_tree_progress(is_set: u8, stage: u8, total: u32) -> u8 {
+    assert_eq!(
+        crate::genworld::GenWorldProgress::from_underlying(stage),
+        crate::genworld::GenWorldProgress::GWP_TREE
+    );
+    if is_set != 0 {
+        log(Event::Total(total));
+    } else {
+        log(Event::Progress);
+    }
     PROGRESS.set(PROGRESS.get() + 1);
-    PROGRESS.get() == ABORT_AT.get()
-}
-extern "C" fn progress_total(total: u32) -> bool {
-    log(Event::Total(total));
-    PROGRESS.set(PROGRESS.get() + 1);
-    PROGRESS.get() == ABORT_AT.get()
+    u8::from(PROGRESS.get() == ABORT_AT.get())
 }
 pub(crate) fn services() -> &'static TreeServices {
     crate::window_func::testing::take();
     crate::window_func::testing::observe(Some(window_call));
+    crate::genworld::set_progress_observer(Some(observe_tree_progress));
     Box::leak(Box::new(TreeServices {
         cos: trig,
-        progress,
-        progress_total,
         sin: trig,
     }))
 }

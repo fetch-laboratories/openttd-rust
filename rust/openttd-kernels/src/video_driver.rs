@@ -961,13 +961,6 @@ pub extern "C" fn openttd_rust_video_driver_has_instance() -> u8 {
     has_instance().into()
 }
 
-/// `VideoDriver::GameLoopPause`, for `genworld_gui.cpp`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_video_driver_game_loop_pause() {
-    instance().game_loop_pause();
-}
-
 /// Send wrapper for a raw pointer handed from a native fixture to the main-thread queue.
 struct SendPtr(*mut c_void);
 #[expect(

@@ -5,10 +5,10 @@
 //! `FlowRiver` calls is `yapf_river_builder.rs`.
 //!
 //! Entry contract: the game-state mutex is held, except inside a progress call, which
-//! may yield it; the tables a [`GenerationServices`] names are live for the call; `frame`
-//! is the native frame of this call; a [`Template`]'s `data` holds `width * height` bytes
-//! for the life of its sprite cache entry, which no call in `generate_terrain` evicts. Each
-//! body takes the map view once, and again after every progress call.
+//! may yield it; the tables a [`GenerationServices`] names are live for the call; a
+//! [`Template`]'s `data` holds `width * height` bytes for the life of its sprite cache entry,
+//! which no call in `generate_terrain` evicts. Each body takes the map view once, and again
+//! after every progress call.
 use crate::clear_map::{ClearGround, ClearTile};
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::direction_func::{change_diag_dir, diag_dir_to_axis, reverse_diag_dir};
@@ -42,11 +42,6 @@ use crate::water_cmd::make_river_and_modify_desert_zone_around;
 use crate::water_map::WaterClass;
 use crate::witness as w;
 
-/// The native frame of one generation call.
-#[repr(C)]
-pub struct OpenTTDGenerationFrame {
-    _private: [u8; 0],
-}
 /// The native tile loop frame of one `RunTileLoop`.
 #[repr(C)]
 pub struct Loop {
@@ -70,12 +65,8 @@ crate::abi::service_table! {
         pub begin_loop: extern "C" fn(*mut LoopStorage) -> *const Loop,
         /// Destroy the storage's native tile loop.
         pub end_loop: extern "C" fn(*mut LoopStorage),
-        /// `IncreaseGeneratingWorldProgress`; false when the progress call aborted generation.
-        pub increase_progress: extern "C" fn(*mut OpenTTDGenerationFrame, GenWorldProgress) -> bool,
         /// `CMD_TERRAFORM_LAND`'s tables.
         pub landscape_commands: *const crate::landscape_cmd::LandscapeServices,
-        /// `SetGeneratingWorldProgress`; false when the progress call aborted generation.
-        pub set_progress: extern "C" fn(*mut OpenTTDGenerationFrame, GenWorldProgress, u32) -> bool,
         /// The shared table.
         pub shared: *const Services,
         /// `PlaceTree`'s tables.
@@ -116,23 +107,6 @@ impl<'a> World<'a> {
     fn landscape_commands(&self) -> &'a crate::landscape_cmd::LandscapeServices {
         // SAFETY: The module's entry contract.
         unsafe { &*self.a.landscape_commands }
-    }
-    /// `IncreaseGeneratingWorldProgress(stage)`; false when it aborted generation.
-    pub(crate) fn increase_progress(
-        &self,
-        frame: *mut OpenTTDGenerationFrame,
-        stage: GenWorldProgress,
-    ) -> bool {
-        (self.a.increase_progress)(frame, stage)
-    }
-    /// `SetGeneratingWorldProgress(stage, total)`; false when it aborted generation.
-    fn set_progress(
-        &self,
-        frame: *mut OpenTTDGenerationFrame,
-        stage: GenWorldProgress,
-        total: u32,
-    ) -> bool {
-        (self.a.set_progress)(frame, stage, total)
     }
     /// The two loops the original writes wherever freeform edges void the map's north
     /// edges: `MakeVoid(TileXY(x, 0))` along x, then `MakeVoid(TileXY(0, y))` along y.
@@ -409,12 +383,11 @@ impl World<'_> {
         }
     }
 
-    /// `CreateDesertOrRainForest`; false when a progress call aborted generation.
+    /// `CreateDesertOrRainForest`.
     fn create_desert_or_rain_forest(
         &self,
-        frame: *mut OpenTTDGenerationFrame,
         desert_tropic_line: u32,
-    ) -> bool {
+    ) -> Result<(), crate::genworld::Failure> {
         let mut view = self.view();
         // `Map::Size() / 4` and each `Map::Iterate()`'s end are read where each loop
         // starts; the neighbours' wraps read the dimensions again after each progress call.
@@ -423,9 +396,9 @@ impl World<'_> {
 
         for tile in Map::iterate(view.types.count()) {
             if (tile.base() % update_freq) == 0 {
-                if !self.increase_progress(frame, GenWorldProgress::GWP_LANDSCAPE) {
-                    return false;
-                }
+                crate::genworld::increase_generating_world_progress(
+                    GenWorldProgress::GWP_LANDSCAPE,
+                )?;
                 view = self.view();
                 (map, size_y) = (view.dimensions, view.size_y());
             }
@@ -450,8 +423,10 @@ impl World<'_> {
         }
 
         for i in 0..TILE_UPDATE_FREQUENCY {
-            if (i % 64) == 0 && !self.increase_progress(frame, GenWorldProgress::GWP_LANDSCAPE) {
-                return false;
+            if (i % 64) == 0 {
+                crate::genworld::increase_generating_world_progress(
+                    GenWorldProgress::GWP_LANDSCAPE,
+                )?;
             }
 
             run_tile_loop(self.a);
@@ -461,9 +436,9 @@ impl World<'_> {
         (map, size_y) = (view.dimensions, view.size_y());
         for tile in Map::iterate(view.types.count()) {
             if (tile.base() % update_freq) == 0 {
-                if !self.increase_progress(frame, GenWorldProgress::GWP_LANDSCAPE) {
-                    return false;
-                }
+                crate::genworld::increase_generating_world_progress(
+                    GenWorldProgress::GWP_LANDSCAPE,
+                )?;
                 view = self.view();
                 (map, size_y) = (view.dimensions, view.size_y());
             }
@@ -486,7 +461,7 @@ impl World<'_> {
                 w::hit(w::GENERATION_RAINFOREST);
             }
         }
-        true
+        Ok(())
     }
 
     /// `FindSpring`: find the spring of a river. `tile` is the tile to consider for being
@@ -1083,12 +1058,11 @@ impl World<'_> {
         (found, main_river)
     }
 
-    /// `CreateRivers`: actually (try to) create some rivers. False when a progress call
-    /// aborted generation.
-    fn create_rivers(&self, frame: *mut OpenTTDGenerationFrame) -> bool {
+    /// `CreateRivers`: actually (try to) create some rivers.
+    fn create_rivers(&self) -> Result<(), crate::genworld::Failure> {
         let amount = i32::from(settings_game().game_creation.amount_of_rivers.get());
         if amount == 0 {
-            return true;
+            return Ok(());
         }
 
         let view = self.view();
@@ -1102,20 +1076,15 @@ impl World<'_> {
         );
         let num_short_rivers = wells.wrapping_sub(1_u32.max(wells / 10));
         // Include the tile loop calls below.
-        if !self.set_progress(
-            frame,
+        crate::genworld::set_generating_world_progress(
             GenWorldProgress::GWP_RIVER,
             wells + TILE_UPDATE_FREQUENCY / 64,
-        ) {
-            return false;
-        }
+        )?;
 
         /* Try to create long rivers. */
         while wells > num_short_rivers {
             w::hit(w::GENERATION_LONG_ATTEMPT);
-            if !self.increase_progress(frame, GenWorldProgress::GWP_RIVER) {
-                return false;
-            }
+            crate::genworld::increase_generating_world_progress(GenWorldProgress::GWP_RIVER)?;
             let view = self.view();
             let (map, size_y) = (view.dimensions, view.size_y());
             let mut done = false;
@@ -1143,9 +1112,7 @@ impl World<'_> {
         /* Try to create short rivers. */
         while wells != 0 {
             w::hit(w::GENERATION_SHORT_ATTEMPT);
-            if !self.increase_progress(frame, GenWorldProgress::GWP_RIVER) {
-                return false;
-            }
+            crate::genworld::increase_generating_world_progress(GenWorldProgress::GWP_RIVER)?;
             let view = self.view();
             let (map, size_y) = (view.dimensions, view.size_y());
             let mut done = false;
@@ -1175,12 +1142,12 @@ impl World<'_> {
 
         /* Run tile loop to update the ground density. */
         for i in 0..TILE_UPDATE_FREQUENCY {
-            if i % 64 == 0 && !self.increase_progress(frame, GenWorldProgress::GWP_RIVER) {
-                return false;
+            if i % 64 == 0 {
+                crate::genworld::increase_generating_world_progress(GenWorldProgress::GWP_RIVER)?;
             }
             run_tile_loop(self.a);
         }
-        true
+        Ok(())
     }
 
     /// `CalculateCoverageLine`: calculate what height would be needed to cover N% of the
@@ -1325,13 +1292,13 @@ impl World<'_> {
         ) as u8
     }
 
-    /// `GenerateLandscape`; false when loading the heightmap failed or a progress call
-    /// aborted generation.
+    /// `GenerateLandscape`; `Ok(false)` when loading the heightmap failed, `Err` when a progress
+    /// call aborted generation.
     #[allow(
         clippy::too_many_lines,
         reason = "the original's body, with its comments"
     )]
-    fn generate_landscape(&self, frame: *mut OpenTTDGenerationFrame, mode: GenWorldMode) -> bool {
+    fn generate_landscape(&self, mode: GenWorldMode) -> Result<bool, crate::genworld::Failure> {
         /* Number of steps of landscape generation */
         /// Loading a heightmap
         const GLS_HEIGHTMAP: u32 = 3;
@@ -1350,42 +1317,33 @@ impl World<'_> {
         };
 
         if mode == GenWorldMode::GWM_HEIGHTMAP {
-            if !self.set_progress(
-                frame,
+            crate::genworld::set_generating_world_progress(
                 GenWorldProgress::GWP_LANDSCAPE,
                 steps + GLS_HEIGHTMAP,
-            ) {
-                return false;
-            }
+            )?;
             // `LoadHeightmap`'s first argument, read after the progress call returns.
             let (dft, filename) = crate::saveload::control::file_to_saveload(|file| {
                 (file.ftype.detailed, file.name.as_slice().to_vec())
             });
             if !self.load_heightmap(dft, &filename) {
-                return false;
+                return Ok(false);
             }
-            if !self.increase_progress(frame, GenWorldProgress::GWP_LANDSCAPE) {
-                return false;
-            }
+            crate::genworld::increase_generating_world_progress(GenWorldProgress::GWP_LANDSCAPE)?;
         } else if settings_game().game_creation.land_generator.get()
             == LandscapeGenerator::LG_TERRAGENESIS
         {
             w::hit(w::GENERATION_TGP);
-            if !self.set_progress(
-                frame,
+            crate::genworld::set_generating_world_progress(
                 GenWorldProgress::GWP_LANDSCAPE,
                 steps + GLS_TERRAGENESIS,
-            ) {
-                return false;
-            }
-            if !crate::tgp::generate_terrain_perlin(self, frame) {
-                return false;
-            }
+            )?;
+            crate::tgp::generate_terrain_perlin(self)?;
         } else {
             w::hit(w::GENERATION_ORIGINAL);
-            if !self.set_progress(frame, GenWorldProgress::GWP_LANDSCAPE, steps + GLS_ORIGINAL) {
-                return false;
-            }
+            crate::genworld::set_generating_world_progress(
+                GenWorldProgress::GWP_LANDSCAPE,
+                steps + GLS_ORIGINAL,
+            )?;
             if settings_game().construction.freeform_edges.get() {
                 self.void_top_edges();
             }
@@ -1464,15 +1422,11 @@ impl World<'_> {
          * it allows screen redraw. Drawing of broken slopes crashes the game */
         self.fix_slopes();
         mark_whole_screen_dirty();
-        if !self.increase_progress(frame, GenWorldProgress::GWP_LANDSCAPE) {
-            return false;
-        }
+        crate::genworld::increase_generating_world_progress(GenWorldProgress::GWP_LANDSCAPE)?;
 
         self.convert_ground_tiles_into_water_tiles();
         mark_whole_screen_dirty();
-        if !self.increase_progress(frame, GenWorldProgress::GWP_LANDSCAPE) {
-            return false;
-        }
+        crate::genworld::increase_generating_world_progress(GenWorldProgress::GWP_LANDSCAPE)?;
 
         match settings_game().game_creation.landscape.get() {
             LandscapeType::Arctic => {
@@ -1482,15 +1436,14 @@ impl World<'_> {
 
             LandscapeType::Tropic => {
                 let desert_tropic_line = u32::from(self.calculate_desert_line());
-                if !self.create_desert_or_rain_forest(frame, desert_tropic_line) {
-                    return false;
-                }
+                self.create_desert_or_rain_forest(desert_tropic_line)?;
             }
 
             _ => {}
         }
 
-        self.create_rivers(frame)
+        self.create_rivers()?;
+        Ok(true)
     }
 }
 
@@ -2044,18 +1997,17 @@ pub(crate) fn run_tile_loop(a: &GenerationServices) {
     unsafe { crate::tile_loop::run(input.settings, input.services) };
     (a.end_loop)(storage.as_mut_ptr());
 }
-/// `GenerateLandscape(mode)`; false when the original returns false or a progress call aborted
-/// generation.
+/// `GenerateLandscape(mode)`; `Ok(false)` when loading the heightmap failed, `Err` when a
+/// progress call aborted generation.
 /// # Safety
 /// The module's entry contract.
-#[allow(unsafe_code, reason = "the module's entry contract")]
+#[expect(unsafe_code, reason = "the module's entry contract")]
 pub(crate) unsafe fn generate_landscape(
     a: *const GenerationServices,
-    frame: *mut OpenTTDGenerationFrame,
     mode: GenWorldMode,
-) -> bool {
+) -> Result<bool, crate::genworld::Failure> {
     // SAFETY: The module's entry contract.
-    unsafe { World::new(&*a) }.generate_landscape(frame, mode)
+    unsafe { World::new(&*a) }.generate_landscape(mode)
 }
 /// `FlatEmptyWorld(tile_height)`.
 /// # Safety

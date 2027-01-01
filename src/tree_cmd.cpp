@@ -27,14 +27,11 @@
 
 #include "rust/command_cost_services.h"
 #include "rust/command_services_ffi.h"
-#include "rust/generation_services.hpp"
 #include "rust/landscape_loop_ffi.h"
 #include "rust/services_ffi.h"
 #include "rust/services_landscape.h"
 #include "rust/town_ffi.h"
 #include "rust/trees_ffi.h"
-#include <exception>
-#include <utility>
 
 #include "safeguards.h"
 
@@ -48,36 +45,13 @@ static_assert(to_underlying(TreeGrowthStage::Growing1) == 0 && to_underlying(Tre
 static_assert(SND_42_RAINFOREST_1 == 66 && SND_43_RAINFOREST_2 == 67 && SND_44_RAINFOREST_3 == 68 && SND_48_RAINFOREST_4 == 72 && SND_34_ARCTIC_SNOW_1 == 52 && SND_39_ARCTIC_SNOW_2 == 57);
 static_assert(DIR_N == 0 && DIR_NW == 7);
 
-/** The AbortGenerateWorldSignal thrown by a progress update, held until the Rust entry returns. */
-static std::exception_ptr _tree_generation_abort;
-
-/** Run one progress update; on world-generation abort keep the exception and return true. */
-template <typename Update>
-static bool TreeProgress(Update update) noexcept
-{
-	try {
-		update();
-	} catch (...) {
-		_tree_generation_abort = std::current_exception();
-		return true;
-	}
-	return false;
-}
-
 static const OpenTTDTreeServices &TreeServices() noexcept
 {
 	static const OpenTTDTreeServices services{
 		.cos = [](float v) noexcept { return cosf(v); },
-		.progress = []() noexcept { return TreeProgress([] { RustIncreaseGeneratingWorldProgress(GWP_TREE); }); },
-		.progress_total = [](uint32_t total) noexcept { return TreeProgress([total] { RustSetGeneratingWorldProgress(GWP_TREE, total); }); },
 		.sin = [](float v) noexcept { return sinf(v); },
 	};
 	return services;
-}
-
-std::exception_ptr TakeTreeGenerationException() noexcept
-{
-	return std::exchange(_tree_generation_abort, nullptr);
 }
 
 const OpenTTDTreeServices &GetRustTreeServices() noexcept { return TreeServices(); }

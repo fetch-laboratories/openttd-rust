@@ -1793,24 +1793,23 @@ fn border_water_tiles(c: Ctx<'_>) -> u32 {
     num_water_tiles
 }
 
-/// `GenerateObjects`, for the world generation `world` and the kept objects fixture: `out`,
-/// `tmp` and `aux` are the native results of its `CmdBuildObject` calls. Returns false when a
-/// progress call threw into the generation's frame.
+/// `GenerateObjects`, for world generation and the kept objects fixture: `out`,
+/// `tmp` and `aux` are the native results of its `CmdBuildObject` calls. Returns `Err(Failure::Abort)`
+/// when a progress call aborted generation.
 ///
 /// # Safety
-/// `s` is the installed table, and the results and the frame are the caller's live records.
+/// `s` is the installed table, and the results are the caller's live records.
 #[allow(
     clippy::cast_possible_truncation,
     reason = "ObjectSpec::Count() as uint, the spec's index as ObjectType and uint16_t amount, as the original"
 )]
-#[allow(unsafe_code, reason = "the caller's live table")]
+#[expect(unsafe_code, reason = "the caller's live table")]
 pub(crate) unsafe fn generate_objects(
     s: *const ObjectServices,
-    world: &crate::genworld::GenWorld<'_>,
     out: *mut CommandCost,
     tmp: *mut CommandCost,
     aux: *mut CommandCost,
-) -> bool {
+) -> Result<(), crate::genworld::Failure> {
     // SAFETY: The caller's contract.
     let c = Ctx::new(unsafe { &*s });
     let costs = Costs {
@@ -1819,12 +1818,10 @@ pub(crate) unsafe fn generate_objects(
         aux: c.cost(aux),
     };
     // Set a guestimate on how much we progress
-    if world
-        .set_generating_world_progress(GenWorldProgress::GWP_OBJECT, ObjectSpec::count() as u32)
-        .is_err()
-    {
-        return false;
-    }
+    crate::genworld::set_generating_world_progress(
+        GenWorldProgress::GWP_OBJECT,
+        ObjectSpec::count() as u32,
+    )?;
 
     // Each map view lives between two progress calls, which can yield the game-state mutex.
     let num_water_tiles = border_water_tiles(c);
@@ -1906,15 +1903,10 @@ pub(crate) unsafe fn generate_objects(
             }
             j -= 1;
         }
-        if world
-            .increase_generating_world_progress(GenWorldProgress::GWP_OBJECT)
-            .is_err()
-        {
-            return false;
-        }
+        crate::genworld::increase_generating_world_progress(GenWorldProgress::GWP_OBJECT)?;
     }
     crate::witness::hit(crate::witness::OBJECT_GENERATE);
-    true
+    Ok(())
 }
 
 /// `ChangeTileOwner_Object`, entered from the shared ownership dispatcher.

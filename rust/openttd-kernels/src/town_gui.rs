@@ -29,7 +29,6 @@ use crate::town::record::TownRef;
 use crate::town_type::{TownID, TownLayout};
 use crate::viewport::movement::scroll_main_window_to_tile;
 use crate::viewport::placing::reset_object_to_place;
-use std::ptr;
 
 /// `CcFoundTown`.
 pub(crate) fn cc_found_town(_: Commands, result: Cost<'_>, tile: TileIndex) {
@@ -56,23 +55,18 @@ pub(crate) fn cc_found_random_town(_: Commands, result: Cost<'_>, _: i64, town_i
 /// generate `number` random towns in the scenario editor under `_generating_world`.
 #[expect(
     unsafe_code,
-    reason = "calls generate_towns over process-lifetime tables with a null progress frame"
+    reason = "calls generate_towns over process-lifetime tables and call-local road context"
 )]
 pub fn generate_many_random_towns(layout: TownLayout, number: u32) {
     while_generating(|| {
         update_nearest_town_for_road_tiles(roads(), true);
-        let mut result = false;
-        with_context(command().cost, |road| {
+        let result = with_context(command().cost, |road| {
             let context = FoundTownContext {
                 s: town_founding(),
                 road,
             };
-            // SAFETY: Process-lifetime tables and call-local road context. Without a modal
-            // progress window, the progress callbacks return immediately without writing to the
-            // frame or throwing.
-            unsafe {
-                generate_towns(context, ptr::null_mut(), layout, Some(number), &mut result);
-            }
+            // SAFETY: Process-lifetime tables and call-local road context.
+            unsafe { generate_towns(context, layout, Some(number)) }.unwrap_or(false)
         });
         if !result {
             show_error_message(

@@ -215,6 +215,43 @@ pub(crate) unsafe fn get_grf_town_name_list() -> &'static [StringID] {
     unsafe { &*GRF_TOWNNAME_NAMES.get() }
 }
 
+/// Build the sorted `NewGRF` prefix of `BuildTownNameDropDown` directly from
+/// [`get_grf_town_name_list`] without an intermediate copy.
+#[expect(
+    unsafe_code,
+    reason = "enumerates the process-wide list via get_grf_town_name_list without copying"
+)]
+#[must_use]
+pub fn build_grf_town_name_drop_down() -> crate::dropdown_type::DropDownList {
+    let mut list = crate::dropdown_type::DropDownList::new();
+    // SAFETY: The module's contract; `get_string` and `make_drop_down_list_string_item`
+    // do not load NewGRFs or mutate `GRF_TOWNNAME_NAMES`, and the borrow ends before sorting.
+    for (i, &name) in (0_u32..).zip(unsafe { get_grf_town_name_list() }) {
+        list.push(crate::dropdown_func::make_drop_down_list_string_item(
+            crate::strings_func::get_string(name, []),
+            crate::strings_type::BUILTIN_TOWNNAME_GENERATOR_COUNT
+                .wrapping_add(i)
+                .cast_signed(),
+            false,
+            false,
+        ));
+    }
+    list.sort_naturally(0);
+    list
+}
+
+/// `GetGRFTownNameName`: return the `StringID` for `NewGRF` town-name generator `gen`, or
+/// `STR_UNDEFINED` if out of range.
+#[expect(unsafe_code, reason = "reads one element via get_grf_town_name_list")]
+#[must_use]
+pub fn get_grf_town_name_name(gen_: u16) -> StringID {
+    // SAFETY: The module's contract; the borrow ends here.
+    unsafe { get_grf_town_name_list() }
+        .get(usize::from(gen_))
+        .copied()
+        .unwrap_or(STR_UNDEFINED)
+}
+
 /// `CleanUpGRFTownNames`.
 ///
 /// # Safety

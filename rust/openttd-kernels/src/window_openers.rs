@@ -33,10 +33,6 @@ crate::abi::service_table! {
         pub query_callback: extern "C" fn(*mut c_void, *mut WindowRecord, bool),
         /// `ShowAIConfigWindow()`.
         pub show_ai_config_window: extern "C" fn(),
-        /// `ShowCreateScenario()`.
-        pub show_create_scenario: extern "C" fn(),
-        /// `ShowGenerateLandscape()`.
-        pub show_generate_landscape: extern "C" fn(),
         /// `ShowGSConfigWindow()`.
         pub show_gs_config_window: extern "C" fn(),
         /// `ShowHighscoreTable()`.
@@ -51,10 +47,6 @@ crate::abi::service_table! {
         pub show_script_debug_window: extern "C" fn(CompanyID, bool),
         /// `ShowSubsidiesList()`.
         pub show_subsidies_list: extern "C" fn(),
-        /// `StartNewGameWithoutGUI(seed)`.
-        pub start_new_game_without_gui: extern "C" fn(u32),
-        /// `StartScenarioEditor()`.
-        pub start_scenario_editor: extern "C" fn(),
     }
 }
 
@@ -93,11 +85,6 @@ pub fn show_orders_window(v: VehicleRef) {
     (openers().show_orders_window)(v);
 }
 
-/// `ShowCreateScenario` (`genworld.h`): show the window to create a scenario. It goes with #1517.
-pub fn show_create_scenario() {
-    (openers().show_create_scenario)();
-}
-
 /// `ShowGSConfigWindow` (`game/game_gui.hpp`): open the game script config window. It goes with
 /// #1578.
 pub fn show_gs_config_window() {
@@ -119,9 +106,4 @@ pub fn show_script_debug_window(show_company: CompanyID, new_window: bool) {
 /// `ShowSubsidiesList` (`gui.h`): open the list of subsidies. It goes with #1514.
 pub fn show_subsidies_list() {
     (openers().show_subsidies_list)();
-}
-
-/// `StartScenarioEditor` (`genworld.h`): start with a scenario editor. It goes with #1517.
-pub fn start_scenario_editor() {
-    (openers().start_scenario_editor)();
 }
