@@ -651,18 +651,24 @@ fn resize_window(width: i32, height: i32) {
     set_size(window, width, height);
 }
 
+/// `SDL_Event` storage matching its size (56 bytes) and alignment (8 bytes on x86-64, since the
+/// C union contains pointer members).
+#[repr(C, align(8))]
+struct AlignedEvent(EventBytes);
+
 /// Pull the next `SDL_WINDOWEVENT` from SDL's own event queue, dropping other system events.
 #[expect(unsafe_code, reason = "calls SDL's function")]
 fn poll_system_window_event() -> Option<EventBytes> {
-    type PollEvent = extern "C" fn(*mut EventBytes) -> c_int;
+    type PollEvent = extern "C" fn(*mut AlignedEvent) -> c_int;
     const SDL_WINDOWEVENT: u32 = 0x200;
-    // SAFETY: SDL 2 declares the function with this type.
+    // SAFETY: SDL 2 declares `SDL_PollEvent(SDL_Event *)` taking an 8-byte-aligned 56-byte union,
+    // which `AlignedEvent` matches on Linux x86-64.
     let real = unsafe { std::mem::transmute::<*mut c_void, PollEvent>(next(c"SDL_PollEvent")) };
-    let mut raw: EventBytes = [0; 56];
+    let mut raw = AlignedEvent([0; 56]);
     while real(&raw mut raw) != 0 {
-        let kind = u32::from_le_bytes([raw[0], raw[1], raw[2], raw[3]]);
+        let kind = u32::from_le_bytes([raw.0[0], raw.0[1], raw.0[2], raw.0[3]]);
         if kind == SDL_WINDOWEVENT {
-            return Some(raw);
+            return Some(raw.0);
         }
     }
     None
