@@ -7,7 +7,7 @@
 
 //! `town.h`: base of the town class. The town pool's items are the [`Town`] records themselves;
 //! no C++ shell exists, and the generated declaration is C++'s `Town`, which C++ reads in place
-//! through a view of the pool. C++'s windows alone write `show_zone`.
+//! through a view of the pool. Windows alone write `show_zone`.
 //!
 //! Contract: every access runs with the game-state mutex held. A town is live from the lookup or
 //! allocation that returns it until its deletion. Services, resolvers and commands can revisit
@@ -17,17 +17,23 @@
 use super::commands::CommandServices;
 use super::{NUM_TAE, TownFlags};
 use crate::cargo_type::CargoType;
+use crate::cargotype::TownAcceptanceEffect;
 use crate::company_type::{CompanyID, CompanyMask, MAX_COMPANIES};
 use crate::history::fill_from_history;
-use crate::history_type::{HISTORY_RECORDS, HistoryData, HistoryRange, ValidHistoryMask};
+use crate::history_type::{
+    HISTORY_RECORDS, HistoryData, HistoryRange, LAST_MONTH, ValidHistoryMask,
+};
 use crate::house::NUM_HOUSE_ZONES;
 use crate::industrytype::NativeVec;
 use crate::map_func::World;
 use crate::newgrf_storage::PersistentStorage;
 use crate::pool::{PoolCore, RecordPool, pool_record};
-use crate::raw_field::record_accessors;
+use crate::raw_field::{read_field, record_accessors};
 use crate::services::ByteSpan;
 use crate::station::StationList;
+use crate::string_func::str_natural_compare;
+use crate::stringfilter_type::StringFilter;
+use crate::strings_type::EncodedStr;
 use crate::subsidy_type::PartsOfSubsidy;
 use crate::tile_type::TileIndex;
 use crate::town_type::{TownID, TownLayout, TransportedCargoStat};
@@ -243,9 +249,96 @@ impl TownRef {
     }
 
     record_accessors! {
+        self => self.0, cache;
+        /// `cache.num_houses`: amount of houses.
+        @public get num_houses: u32;
+        /// `cache.population`: current population of people.
+        @public get population: u32;
+    }
+
+    record_accessors! {
         self => self.0, cache.sign.base;
         /// `cache.sign.base.width_small`: the width of the town's sign when zoomed out (small font).
         @public get width_small: u16;
+    }
+
+    /// `ratings[company]`: rating of `company` for this town.
+    #[must_use]
+    #[expect(
+        unsafe_code,
+        reason = "field-sized load of a live town's ratings array"
+    )]
+    pub fn rating(self, company: CompanyID) -> i16 {
+        read_field!(self.0, ratings[usize::from(company.base())])
+    }
+
+    /// `goal[effect]`: amount of cargo required for the town to grow.
+    #[must_use]
+    #[expect(unsafe_code, reason = "field-sized load of a live town's goal array")]
+    pub fn goal(self, effect: TownAcceptanceEffect) -> u32 {
+        read_field!(self.0, goal[usize::from(effect.to_underlying())])
+    }
+
+    /// `received[effect].old_act`: cargo actually transported last month for this acceptance effect.
+    #[must_use]
+    #[expect(
+        unsafe_code,
+        reason = "field-sized load of a live town's received array"
+    )]
+    pub fn received_old_act(self, effect: TownAcceptanceEffect) -> u16 {
+        read_field!(
+            self.0,
+            received[usize::from(effect.to_underlying())].old_act
+        )
+    }
+
+    /// `GetCargoSupplied(town, cargo)->history[LAST_MONTH]`, or `None` when not supplied.
+    #[must_use]
+    #[expect(unsafe_code, reason = "reads the supplied cargo slot of a live town")]
+    pub fn supplied_last_month(self, cargo: CargoType) -> Option<SuppliedHistory> {
+        // SAFETY: The module's contract; `self.0` is a live town and no borrow escapes.
+        unsafe { super::supplied_history(self.0, cargo, LAST_MONTH) }
+    }
+
+    /// `MaxTownNoise(town)`: maximum noise level the town will tolerate.
+    #[must_use]
+    #[expect(
+        unsafe_code,
+        reason = "computes max noise from a live town's population"
+    )]
+    pub fn max_town_noise(self) -> u16 {
+        // SAFETY: The module's contract; `self.0` is a live town.
+        unsafe { super::max_town_noise(self.0) }
+    }
+
+    /// `text.GetDecodedString()`: general text with additional information, if there is any.
+    #[must_use]
+    #[expect(unsafe_code, reason = "borrows the live town's text")]
+    pub fn decoded_text(self) -> Option<Vec<u8>> {
+        // SAFETY: The module's contract; the borrow ends with formatting, which changes no text.
+        let text: &[u8] = unsafe { &(*self.0).text };
+        (!text.is_empty()).then(|| EncodedStr(text).get_decoded_string())
+    }
+
+    /// `StrNaturalCompare(GetTownCachedName(a), GetTownCachedName(b))`.
+    #[must_use]
+    #[expect(unsafe_code, reason = "borrows the caches of two live towns")]
+    pub fn compare_cached_names(self, other: Self) -> i32 {
+        // SAFETY: Live items of the pool. Both caches are filled before either is borrowed, and
+        // the comparison changes neither.
+        unsafe {
+            let (a, b) = (get_cached_name(self.0), get_cached_name(other.0));
+            str_natural_compare(a.bytes(), b.bytes(), false)
+        }
+    }
+
+    /// Whether `string_filter` passes the town's cached name.
+    #[expect(unsafe_code, reason = "borrows the cache of a live town")]
+    pub fn passes_filter(self, string_filter: &mut StringFilter) -> bool {
+        string_filter.reset_state();
+        // SAFETY: A live item of the pool; the borrow ends with the call, which changes no name.
+        string_filter.add_line(unsafe { get_cached_name(self.0).bytes() });
+        string_filter.get_state()
     }
 
     /// The cargo of each row of `supplied`, in order. Each is copied before the visit.
@@ -275,13 +368,33 @@ impl TownRef {
         self => self.0;
         /// `PoolItem::index`: the town's slot.
         @public get index: TownID;
+        /// `flags`: town flags.
+        @public get flags: TownFlags;
+        /// `noise_reached`: level of noise that all the airports are generating.
+        @public get noise_reached: u16;
+        /// `have_ratings`: which companies have a rating.
+        @public get have_ratings: CompanyMask;
         /// Mask of valid history records.
         @private get valid_history: ValidHistoryMask;
         /// `exclusivity`: which company has exclusivity.
         @public get exclusivity: CompanyID;
         /// `exclusive_counter`: months till the exclusivity expires.
         @public get exclusive_counter: u8;
+        /// `growth_rate`: town growth rate.
+        @public get growth_rate: u16;
+        /// `fund_buildings_months`: fund buildings program in action?
+        @public get fund_buildings_months: u8;
+        /// `larger_town`: if this is a larger town and should grow more quickly.
+        @public get larger_town: bool;
+        /// `show_zone`: mark town to show the local authority zone in the viewports.
+        @public both show_zone, set_show_zone: bool;
     }
+}
+
+/// `Town::GetNumItems()`: the number of live towns.
+#[must_use]
+pub fn town_count() -> usize {
+    TOWN_POOL.num_items()
 }
 
 /// `_town_pool`, for C++'s view of it and its place in `PoolBase::Clean`.

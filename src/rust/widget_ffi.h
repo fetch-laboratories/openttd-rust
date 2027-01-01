@@ -45,7 +45,6 @@ void OPENTTD_RUST_CALL openttd_rust_nwidget_draw(OpenTTDNWidget *nwid, const Ope
 void OPENTTD_RUST_CALL openttd_rust_nwidget_fill_widget_lookup(OpenTTDNWidget *nwid, WidgetLookup *widget_lookup);
 OpenTTDNWidget *OPENTTD_RUST_CALL openttd_rust_nwidget_get_widget_from_pos(OpenTTDNWidget *nwid, int32_t x, int32_t y);
 OpenTTDNWidget *OPENTTD_RUST_CALL openttd_rust_nwidget_get_widget_of_type(OpenTTDNWidget *nwid, WidgetType tp);
-void OPENTTD_RUST_CALL openttd_rust_nwidget_initialize_viewport(OpenTTDNWidget *nwid, Window *w, bool follows_vehicle, uint32_t focus, int8_t zoom);
 uint8_t OPENTTD_RUST_CALL openttd_rust_nwidget_leaf_button_hit(OpenTTDNWidget *nwid, const Point *pt);
 void OPENTTD_RUST_CALL openttd_rust_nwidget_leaf_invalidate_dimension_cache();
 void OPENTTD_RUST_CALL openttd_rust_nwidget_matrix_set_clicked(OpenTTDNWidget *nwid, int32_t clicked);
@@ -55,7 +54,6 @@ uint8_t OPENTTD_RUST_CALL openttd_rust_nwidget_set_displayed_plane(OpenTTDNWidge
 void OPENTTD_RUST_CALL openttd_rust_nwidget_set_pip(OpenTTDNWidget *nwid, uint8_t pip_pre, uint8_t pip_inter, uint8_t pip_post);
 void OPENTTD_RUST_CALL openttd_rust_nwidget_setup_smallest_size(OpenTTDNWidget *nwid, OpenTTDWindow *w);
 uint8_t OPENTTD_RUST_CALL openttd_rust_nwidget_update_vertical_size(OpenTTDNWidget *nwid, uint32_t min_y);
-void OPENTTD_RUST_CALL openttd_rust_nwidget_update_viewport_coordinates(OpenTTDNWidget *nwid, Window *w);
 
 /* The trees that parts describe, which the caller owns. */
 uint8_t OPENTTD_RUST_CALL openttd_rust_is_container_widget_type(WidgetType tp);

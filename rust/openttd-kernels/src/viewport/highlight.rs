@@ -41,8 +41,9 @@ use crate::tile_type::{TILE_HEIGHT, TILE_UNIT_MASK, TileIndex, TileType};
 use crate::tilehighlight_type::{
     HighLightStyle, TileHighlightData, ViewportDragDropSelectionProcess, ViewportPlaceMethod,
 };
+use crate::town::record::{self, TownRef};
 use crate::town::spatial::{closest_town_from_tile_in, nearest_shown_town, shows_local_authority};
-use crate::town::{Town, record, stations_near};
+use crate::town::{Town, stations_near};
 use crate::waypoint_base::WaypointRef;
 use crate::window_func::{find_window_by_id, set_window_dirty};
 use crate::window_gui::WindowRef;
@@ -139,9 +140,7 @@ static HIGHLIGHT_STATION_RECT: Selected<BaseStation> = GameState::new(std::ptr::
 static HIGHLIGHT_WAYPOINT: Selected<BaseStation> = GameState::new(std::ptr::null_mut());
 /// Currently selected waypoint for rectangle highlight
 static HIGHLIGHT_WAYPOINT_RECT: Selected<BaseStation> = GameState::new(std::ptr::null_mut());
-/// Currently selected town for coverage area highlight, which its window reads.
-#[expect(unsafe_code, reason = "exports the storage under its C++ name")]
-#[unsafe(export_name = "_viewport_highlight_town")]
+/// Currently selected town for coverage area highlight.
 static HIGHLIGHT_TOWN: Selected<Town> = GameState::new(std::ptr::null_mut());
 
 /// The selected record of a highlight, or `None`.
@@ -675,7 +674,7 @@ fn set_viewport_station(
 
 /// `SetViewportCatchmentTown`: select or deselect a town, or null, for coverage area highlight.
 /// Selecting a town will deselect a station.
-fn set_viewport_catchment_town(t: *mut Town, sel: bool) {
+fn set_viewport_catchment_town_ptr(t: *mut Town, sel: bool) {
     set_window_dirty_for_viewport_catchment();
     let is_selected = selected(&HIGHLIGHT_TOWN).unwrap_or(std::ptr::null_mut()) == t;
     if sel && !is_selected {
@@ -750,14 +749,17 @@ pub fn is_viewport_catchment_waypoint(wp: WaypointRef) -> bool {
     selected(&HIGHLIGHT_WAYPOINT) == Some(wp.0)
 }
 
-/// `SetViewportCatchmentTown`.
-///
-/// # Safety
-/// `t` is a live town or null.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_set_viewport_catchment_town(t: *mut Town, sel: bool) {
-    set_viewport_catchment_town(t, sel);
+/// `SetViewportCatchmentTown`: select or deselect a town for coverage area highlight, or clear the
+/// highlight for no town. Selecting a town will deselect a station.
+pub fn set_viewport_catchment_town(town: Option<TownRef>, sel: bool) {
+    let t = town.map_or(std::ptr::null_mut(), |town| town.0);
+    set_viewport_catchment_town_ptr(t, sel);
+}
+
+/// `_viewport_highlight_town == town`: whether a town has its coverage highlighted.
+#[must_use]
+pub fn is_viewport_catchment_town(town: TownRef) -> bool {
+    selected(&HIGHLIGHT_TOWN) == Some(town.0)
 }
 
 #[cfg(test)]

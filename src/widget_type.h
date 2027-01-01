@@ -755,14 +755,6 @@ public:
 
 	/** Only the parser of parts makes one. */
 	NWidgetViewport() = delete;
-
-	inline void InitializeViewport(Window *w, std::variant<TileIndex, VehicleID> focus, ZoomLevel zoom);
-
-	/**
-	 * Update the position and size of the viewport (after eg a resize).
-	 * @param w Window owning the viewport.
-	 */
-	void UpdateViewportCoordinates(Window *w) { openttd_rust_nwidget_update_viewport_coordinates(this, w); }
 };
 
 /**

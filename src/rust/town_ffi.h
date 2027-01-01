@@ -18,7 +18,6 @@ struct Town;
 struct TownSuppliedCargo;
 struct PersistentStorage;
 struct RustPoolCore;
-struct CargoSpec;
 struct OpenTTDHouseServices;
 using OpenTTDTownStationActivity = OpenTTDStationActivity;
 struct OpenTTDTownLeaves;
@@ -29,12 +28,8 @@ struct OpenTTDTownCommandServices;
 
 extern "C" {
 Town *openttd_rust_town_closest(const OpenTTDSharedServices *, uint32_t, uint32_t);
-const CargoSpec *openttd_rust_town_first_cargo(uint8_t);
 uint16_t openttd_rust_town_climate_mask(uint8_t);
-uint32_t openttd_rust_town_world_population();
 RustPoolCore *openttd_rust_town_pool();
-/** Show the zone of a town's local authority, or hide it. */
-void openttd_rust_town_show_local_authority(uint16_t index, bool shown);
 OpenTTDByteSpan openttd_rust_town_cached_name(Town *);
 void openttd_rust_town_clear_cached_names();
 }

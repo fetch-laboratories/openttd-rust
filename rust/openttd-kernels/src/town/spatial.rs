@@ -205,11 +205,8 @@ pub unsafe extern "C" fn openttd_rust_town_closest(
 }
 
 /// `_town_local_authority_kdtree.Insert(index)` or `Remove(index)`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_town_show_local_authority(index: u16, shown: bool) {
+pub fn show_local_authority(index: TownID, shown: bool) {
     let shared = crate::services_assert::shared();
-    let index = TownID::from_base(index);
     if shown {
         insert_into(&LOCAL_AUTHORITY_TREE, shared, index);
     } else {

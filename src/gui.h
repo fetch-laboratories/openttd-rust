@@ -31,10 +31,6 @@ void ShowOrdersWindow(const Vehicle *v);
 void ShowGenerateLandscape();
 void ShowHeightmapLoad();
 
-/* town_gui.cpp */
-void ShowTownDirectory();
-void ShowFoundTownWindow();
-
 /* industry_gui.cpp */
 void ShowIndustryCargoesWindow(IndustryType id);
 

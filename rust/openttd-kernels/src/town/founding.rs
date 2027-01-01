@@ -370,10 +370,9 @@ impl<'a> Founding<'a> {
             (*town).exclusive_counter = 0;
             (*town).statues = CompanyMask::EMPTY;
         }
-        // SAFETY: The game-state mutex serializes the `NewGRF` town-name list.
-        let parameters = unsafe {
-            crate::townname_type::TownNameParams::new(settings_game().game_creation.town_name.get())
-        };
+        let parameters = crate::townname_type::TownNameParams::new(
+            settings_game().game_creation.town_name.get(),
+        );
         // SAFETY: The town just allocated; field writes, with no callback between.
         unsafe {
             (*town).townnamegrfid = parameters.grfid;
@@ -546,10 +545,9 @@ impl<'a> Founding<'a> {
         scratch: *mut crate::townname_type::TownNames,
         result: *mut u32,
     ) -> bool {
-        // SAFETY: The game-state mutex serializes the `NewGRF` town-name list.
-        let parameters = unsafe {
-            crate::townname_type::TownNameParams::new(settings_game().game_creation.town_name.get())
-        };
+        let parameters = crate::townname_type::TownNameParams::new(
+            settings_game().game_creation.town_name.get(),
+        );
         // SAFETY: The caller's contract; the live scratch and result.
         unsafe {
             names::generate_town_name(
@@ -578,6 +576,14 @@ unsafe fn initialize_layout(state: *mut Town, layout: TownLayout, map: crate::ma
         (*state).layout = result;
     }
 }
+/// `GetDefaultTownsForMapSize`, for the windows.
+#[must_use]
+#[expect(unsafe_code, reason = "reads the process-lifetime town founding table")]
+pub fn default_towns_for_map_size() -> u32 {
+    // SAFETY: Process-lifetime table.
+    unsafe { Founding::new(crate::command_post::town_founding()) }.get_default_towns_for_map_size()
+}
+
 /// `town_cmd.cpp::GetDefaultTownsForMapSize`.
 /// # Safety
 /// The immutable native tables and their pointed-to services remain live for this synchronous call.
@@ -593,14 +599,21 @@ pub(crate) struct FoundTownContext {
     pub road: *const crate::road_cmd::CommandContext,
 }
 /// Gameplay arguments of `town_cmd.cpp::CmdFoundTown`, in command order.
-#[derive(Clone, Copy)]
-pub(crate) struct CmdFoundTown<T = ByteSpan> {
+#[derive(Clone, Copy, Debug)]
+pub struct CmdFoundTown<T = ByteSpan> {
+    /// Tile to found the town at (ignored when `random_location` is true).
     pub tile: TileIndex,
+    /// Initial size of the town.
     pub size: TownSize,
+    /// Whether to found a city.
     pub city: bool,
+    /// Road layout of the town.
     pub layout: TownLayout,
+    /// Whether to pick a random location.
     pub random_location: bool,
+    /// Encoded town name parts.
     pub townnameparts: u32,
+    /// Custom town name, or empty to use `townnameparts`.
     pub text: T,
 }
 command_args!(CMD_FOUND_TOWN: for<'a> CmdFoundTown<&'a [u8]> {
@@ -659,10 +672,8 @@ pub(crate) unsafe fn cmd_found_town(
     let execute = flags.test(DoCommandFlag::Execute);
     let mut f = unsafe { Founding::new(&*s) };
     f.road = road;
-    // SAFETY: The game-state mutex serializes the `NewGRF` town-name list.
-    let par = unsafe {
-        crate::townname_type::TownNameParams::new(settings_game().game_creation.town_name.get())
-    };
+    let par =
+        crate::townname_type::TownNameParams::new(settings_game().game_creation.town_name.get());
     let out = crate::services::Cost(result, f.cost);
     crate::command_func::cmd_error(out);
     if size >= TownSize::TSZ_END || layout >= TownLayout::NUM_TLS {
@@ -952,9 +963,11 @@ pub(crate) unsafe fn generate_towns(
 }
 
 /// Gameplay arguments of `town_cmd.cpp::CmdRenameTown`, in command order.
-#[derive(Clone, Copy)]
-pub(crate) struct CmdRenameTown<T = ByteSpan> {
+#[derive(Clone, Copy, Debug)]
+pub struct CmdRenameTown<T = ByteSpan> {
+    /// Town to rename.
     pub town_id: TownID,
+    /// New town name, or empty to reset to default.
     pub text: T,
 }
 command_args!(CMD_RENAME_TOWN: for<'a> CmdRenameTown<&'a [u8]> { town_id, text });

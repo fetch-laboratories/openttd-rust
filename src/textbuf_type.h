@@ -19,13 +19,11 @@
 
 extern "C" {
 void OPENTTD_RUST_CALL openttd_rust_textbuf_assign(OpenTTDTextbuf *textbuf, OpenTTDByteSpan text);
-void OPENTTD_RUST_CALL openttd_rust_textbuf_delete_all(OpenTTDTextbuf *textbuf);
 }
 
 /** Helper/buffer for input fields, which is a member of a QueryString. */
 struct Textbuf : OpenTTDTextbuf {
 	void Assign(std::string_view text) { openttd_rust_textbuf_assign(this, RustByteSpan(text)); }
-	void DeleteAll() { openttd_rust_textbuf_delete_all(this); }
 	std::string_view GetText() const { return this->buf; }
 };
 static_assert(sizeof(Textbuf) == sizeof(OpenTTDTextbuf));

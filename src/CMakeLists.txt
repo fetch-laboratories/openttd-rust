@@ -129,7 +129,6 @@ add_files(
     goal_base.h
     goal_cmd.h
     goal_type.h
-    graph_gui.h
     rust/ground_vehicle_services.cpp
     rust/ground_vehicle_ffi.h
     rust/vehicle_gui_ffi.h
@@ -389,7 +388,6 @@ add_files(
     town.h
     town_cmd.cpp
     town_cmd.h
-    town_gui.cpp
     town_map.h
     town_type.h
     townname.cpp

@@ -621,15 +621,22 @@ impl<'a> Commands<'a> {
     }
 }
 /// Get cost factors for a `TownAction` (`GetTownActionCost`).
-fn get_town_action_cost(action: TownAction) -> u8 {
+#[must_use]
+pub fn get_town_action_cost(action: TownAction) -> u8 {
     // Factor in the cost of each town action.
     const TOWN_ACTION_COSTS: [u8; TownAction::End.to_underlying() as usize] =
         [2, 4, 9, 35, 48, 53, 117, 175];
     TOWN_ACTION_COSTS[usize::from(action.to_underlying())]
 }
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_town_action_cost(action: u8) -> u8 {
-    get_town_action_cost(TownAction::from_underlying(action))
+/// `GetMaskOfTownActions`, for the windows.
+#[must_use]
+#[expect(
+    unsafe_code,
+    reason = "calls get_mask_of_town_actions over process-lifetime command tables"
+)]
+pub fn town_action_mask(cid: CompanyID, town: super::record::TownRef) -> TownActions {
+    // SAFETY: Process-lifetime command tables and live town.
+    unsafe { get_mask_of_town_actions(crate::command_post::town_commands(), cid, town.0) }
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_town_action_mask(
@@ -890,10 +897,13 @@ pub(crate) unsafe fn cmd_town_rating(
 }
 
 /// Gameplay arguments of `town_cmd.cpp::CmdExpandTown`, in command order.
-#[derive(Clone, Copy)]
-pub(crate) struct CmdExpandTown {
+#[derive(Clone, Copy, Debug)]
+pub struct CmdExpandTown {
+    /// Town to expand.
     pub town_id: TownID,
+    /// Number of houses to grow (`0` for default).
     pub grow_amount: u32,
+    /// Which parts of the town to expand.
     pub modes: crate::town_type::TownExpandModes,
 }
 command_args!(CMD_EXPAND_TOWN: CmdExpandTown { town_id, grow_amount, modes });
@@ -956,8 +966,9 @@ pub(crate) unsafe fn cmd_expand_town(
 }
 
 /// Gameplay arguments of `town_cmd.cpp::CmdDeleteTown`, in command order.
-#[derive(Clone, Copy)]
-pub(crate) struct CmdDeleteTown {
+#[derive(Clone, Copy, Debug)]
+pub struct CmdDeleteTown {
+    /// Town to delete.
     pub town_id: TownID,
 }
 
@@ -997,9 +1008,11 @@ pub(crate) unsafe fn cmd_delete_town(
 }
 
 /// Gameplay arguments of `town_cmd.cpp::CmdDoTownAction`, in command order.
-#[derive(Clone, Copy)]
-pub(crate) struct CmdDoTownAction {
+#[derive(Clone, Copy, Debug)]
+pub struct CmdDoTownAction {
+    /// Town to act in.
     pub town_id: TownID,
+    /// Action to perform.
     pub action: TownAction,
 }
 command_args!(CMD_DO_TOWN_ACTION: CmdDoTownAction { town_id, action }, location);

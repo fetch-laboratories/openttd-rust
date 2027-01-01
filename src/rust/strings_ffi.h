@@ -8,7 +8,6 @@
 #include "../vehicle_type.h"
 struct GRFFile;
 struct Town;
-struct TownNameParams;
 extern "C" {
 uint8_t openttd_rust_build_cargo_acceptance_string(const CargoArray &acceptance, uint32_t label, std::string *result);
 uint32_t openttd_rust_convert_display_speed_to_kmhish_speed(uint32_t speed, VehicleType type);
@@ -21,6 +20,5 @@ OpenTTDByteSpan openttd_rust_get_string_ptr(uint32_t string);
 /** `params` is aligned for its type. Each parameter gets the type that the string gives it. */
 void openttd_rust_get_string_with_args(uint32_t string, OpenTTDRustEncodedParameter *params, size_t count, std::string *result);
 void openttd_rust_get_town_name(const Town *t, std::string *result);
-void openttd_rust_get_town_name_with_params(const TownNameParams *par, uint32_t townnameparts, std::string *result);
 }
 #endif /* RUST_STRINGS_FFI_H */

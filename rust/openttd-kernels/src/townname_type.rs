@@ -12,6 +12,7 @@ pub type TownNames = std::collections::BTreeSet<Vec<u8>>;
 /// Struct holding parameters used to generate town name.
 /// Speeds things up a bit because these values are computed only once per name generation.
 #[repr(C)]
+#[derive(Debug)]
 pub struct TownNameParams {
     /// newgrf ID (0 if not used)
     pub grfid: u32,
@@ -22,15 +23,16 @@ pub struct TownNameParams {
 impl TownNameParams {
     /// Initializes this struct from language ID
     /// @param `town_name` town name 'language' ID
-    #[allow(
+    #[must_use]
+    #[expect(
         unsafe_code,
         reason = "Reads the NewGRF town-name list, which the game-state mutex serializes"
     )]
-    #[allow(
+    #[expect(
         clippy::cast_possible_truncation,
         reason = "TownNameParams(uint8_t) stores the uint16_t type (townname_type.h)"
     )]
-    pub(crate) unsafe fn new(town_name: u8) -> Self {
+    pub fn new(town_name: u8) -> Self {
         if u32::from(town_name) >= BUILTIN_TOWNNAME_GENERATOR_COUNT {
             let gen_ = u16::from(town_name) - BUILTIN_TOWNNAME_GENERATOR_COUNT as u16;
             Self {

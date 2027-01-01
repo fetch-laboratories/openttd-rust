@@ -69,6 +69,7 @@ mod terraform_gui;
 mod textfile_gui;
 mod timetable_gui;
 mod toolbar_gui;
+mod town_gui;
 mod train_gui;
 mod transparency_gui;
 mod tree_gui;
@@ -339,6 +340,11 @@ static RUST_WINDOW_DESCS: &[(&str, u32, &RustWindowDesc)] = &[
     ("timetable_gui.cpp", 0, &timetable_gui::TIMETABLE_DESC),
     ("toolbar_gui.cpp", 0, &toolbar_gui::TOOLB_NORMAL_DESC),
     ("toolbar_gui.cpp", 1, &toolbar_gui::TOOLB_SCEN_DESC),
+    ("town_gui.cpp", 0, &town_gui::TOWN_AUTHORITY_DESC),
+    ("town_gui.cpp", 1, &town_gui::TOWN_GAME_VIEW_DESC),
+    ("town_gui.cpp", 2, &town_gui::TOWN_EDITOR_VIEW_DESC),
+    ("town_gui.cpp", 3, &town_gui::TOWN_DIRECTORY_DESC),
+    ("town_gui.cpp", 4, &town_gui::FOUND_TOWN_DESC),
     ("town_gui.cpp", 5, &house_picker_gui::BUILD_HOUSE_DESC),
     (
         "transparency_gui.cpp",
@@ -430,6 +436,7 @@ static WINDOWS: RustWindows = RustWindows {
     show_query: misc_gui::show_query,
     show_story_book: story_gui::show_story_book,
     show_station_view_window: station_gui::show_station_view_window,
+    show_town_view_window: town_gui::show_town_view_window,
     show_vehicle_view_window: view_window::show_vehicle_view_window,
     show_vital_windows: main_gui::show_vital_windows,
     show_waypoint_window: waypoint_gui::show_waypoint_window,

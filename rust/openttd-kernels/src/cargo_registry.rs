@@ -470,8 +470,15 @@ impl TownProductionCargoes {
     }
 
     /// `size()`.
-    pub(crate) fn len(self) -> usize {
+    #[must_use]
+    pub fn len(self) -> usize {
         list_parts(town_production_list(self.tpe)).1
+    }
+
+    /// `empty()`.
+    #[must_use]
+    pub fn is_empty(self) -> bool {
+        self.len() == 0
     }
 
     /// `operator[]`, unchecked as the original's is: an index at or past [`Self::len`] reads
@@ -804,7 +811,8 @@ pub(crate) fn get_cargo_callback(
 
 /// `FindFirstCargoWithTownAcceptanceEffect`: determines the first cargo with a certain town
 /// effect. Returns the first active cargo slot with that effect.
-pub(crate) fn find_first_cargo_with_town_acceptance_effect(
+#[must_use]
+pub fn find_first_cargo_with_town_acceptance_effect(
     effect: TownAcceptanceEffect,
 ) -> Option<CargoSpecRef> {
     iterate().find(|cs| cs.town_acceptance_effect() == effect)

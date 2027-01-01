@@ -47,16 +47,6 @@ inline int UnScaleGUI(int value)
 }
 
 /**
- * Scale zoom level relative to GUI zoom.
- * @param value zoom level to scale
- * @return scaled zoom level
- */
-inline ZoomLevel ScaleZoomGUI(ZoomLevel value)
-{
-	return std::clamp(value + (_gui_zoom - ZoomLevel::Normal), ZoomLevel::Min, ZoomLevel::Max);
-}
-
-/**
  * Scale traditional pixel dimensions to GUI zoom level, for drawing sprites.
  * @param value Pixel amount at #ZOOM_BASE (traditional "normal" interface size).
  * @return Pixel amount at current interface size.

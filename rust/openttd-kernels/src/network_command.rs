@@ -235,9 +235,6 @@ macro_rules! callback {
     (none) => {
         Callback { form: CallbackForm::None, function: |_, _| {} }
     };
-    (native tile) => {
-        Callback { form: CallbackForm::Tile, function: native }
-    };
     (native data) => {
         Callback { form: CallbackForm::Data, function: native }
     };
@@ -337,7 +334,7 @@ callbacks! {
     CcBuildBridge: ((TileIndex, TileIndex, TransportType, u32, u8) => crate::bridge_gui::cc_build_bridge);
     CcPlaySound_CONSTRUCTION_WATER: (tile => crate::dock_gui::cc_play_sound_construction_water);
     CcBuildDocks: (tile => crate::dock_gui::cc_build_docks);
-    CcFoundTown: (native tile);
+    CcFoundTown: (tile => crate::town_gui::cc_found_town);
     CcBuildRoadTunnel: (tile => crate::road_gui::cc_build_road_tunnel);
     CcBuildRailTunnel: (tile => crate::rail_gui::cc_build_rail_tunnel);
     CcBuildWagon: ((
@@ -357,7 +354,7 @@ callbacks! {
     CcAI: (native data);
     CcCloneVehicle: ((VehicleID) => crate::depot_gui::cc_clone_vehicle);
     CcCreateGroup: ((GroupID, VehicleType, GroupID) => crate::group_gui::cc_create_group);
-    CcFoundRandomTown: (native(i64, TownID));
+    CcFoundRandomTown: ((i64, TownID) => crate::town_gui::cc_found_random_town);
     CcRoadStop: ((
         TileIndex, u8, u8, RoadStopType, bool, DiagDirection, RoadType, RoadStopClassID, u16,
         StationID, bool

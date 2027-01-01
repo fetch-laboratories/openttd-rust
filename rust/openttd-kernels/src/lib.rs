@@ -590,6 +590,7 @@ mod timer_window;
 mod timetable;
 mod toolbar_gui;
 mod town;
+mod town_gui;
 mod town_map;
 pub mod town_type;
 mod townname;

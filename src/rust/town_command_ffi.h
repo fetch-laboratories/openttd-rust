@@ -12,7 +12,6 @@ struct OpenTTDBaseStation;
  * Save/load decoding stays native and commits partially decoded encoded text. */
 const OpenTTDTownCommandServices &GetRustTownCommandServices() noexcept;
 extern "C" {
-uint8_t openttd_rust_town_action_cost(uint8_t);
 uint8_t openttd_rust_town_action_mask(const OpenTTDTownCommandServices *, uint8_t, const Town *);
 }
 #endif /* RUST_TOWN_COMMAND_FFI_H */

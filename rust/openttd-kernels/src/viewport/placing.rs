@@ -656,21 +656,6 @@ pub fn handle_place_push_button(
     true
 }
 
-/// `HandlePlacePushButton`.
-///
-/// # Safety
-/// `w` is a live window.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_handle_place_push_button(
-    w: *mut WindowRecord,
-    widget: WidgetID,
-    cursor: CursorID,
-    mode: Style,
-) -> u8 {
-    handle_place_push_button(WindowRef::new(w), widget, cursor, mode).into()
-}
-
 /// `_thd.place_mode`: what the mouse places or selects.
 pub(crate) fn place_mode() -> Style {
     THD.place_mode()

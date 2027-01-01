@@ -18,7 +18,6 @@ use crate::fileio_type::AbstractFileType;
 use crate::fileio_type::SaveLoadOperation;
 use crate::game_state::ServiceSlot;
 use crate::industry_type::IndustryType;
-use crate::town_type::TownID;
 use crate::vehicle::VehicleRef;
 use crate::window::rust_window::assert_none_borrowed;
 use crate::window_gui::WindowRecord;
@@ -36,8 +35,6 @@ crate::abi::service_table! {
         pub show_ai_config_window: extern "C" fn(),
         /// `ShowCreateScenario()`.
         pub show_create_scenario: extern "C" fn(),
-        /// `ShowFoundTownWindow()`.
-        pub show_found_town_window: extern "C" fn(),
         /// `ShowGenerateLandscape()`.
         pub show_generate_landscape: extern "C" fn(),
         /// `ShowGSConfigWindow()`.
@@ -54,10 +51,6 @@ crate::abi::service_table! {
         pub show_script_debug_window: extern "C" fn(CompanyID, bool),
         /// `ShowSubsidiesList()`.
         pub show_subsidies_list: extern "C" fn(),
-        /// `ShowTownDirectory()`.
-        pub show_town_directory: extern "C" fn(),
-        /// `ShowTownViewWindow(town)`.
-        pub show_town_view_window: extern "C" fn(TownID),
         /// `StartNewGameWithoutGUI(seed)`.
         pub start_new_game_without_gui: extern "C" fn(u32),
         /// `StartScenarioEditor()`.
@@ -90,11 +83,6 @@ pub unsafe extern "C" fn openttd_rust_window_openers_bind(openers: *const Opener
     OPENERS.exchange(openers);
 }
 
-/// `ShowTownViewWindow` (`town.h`): opens the window of a town.
-pub(crate) fn show_town_view_window(town: TownID) {
-    (openers().show_town_view_window)(town);
-}
-
 /// `ShowAIConfigWindow` (`ai/ai_gui.hpp`): open the AI config window. It goes with #1578.
 pub fn show_ai_config_window() {
     (openers().show_ai_config_window)();
@@ -108,11 +96,6 @@ pub fn show_orders_window(v: VehicleRef) {
 /// `ShowCreateScenario` (`genworld.h`): show the window to create a scenario. It goes with #1517.
 pub fn show_create_scenario() {
     (openers().show_create_scenario)();
-}
-
-/// `ShowFoundTownWindow` (`gui.h`): open the window to found a town. It goes with #1514.
-pub fn show_found_town_window() {
-    (openers().show_found_town_window)();
 }
 
 /// `ShowGSConfigWindow` (`game/game_gui.hpp`): open the game script config window. It goes with
@@ -136,11 +119,6 @@ pub fn show_script_debug_window(show_company: CompanyID, new_window: bool) {
 /// `ShowSubsidiesList` (`gui.h`): open the list of subsidies. It goes with #1514.
 pub fn show_subsidies_list() {
     (openers().show_subsidies_list)();
-}
-
-/// `ShowTownDirectory` (`gui.h`): open the town directory. It goes with #1514.
-pub fn show_town_directory() {
-    (openers().show_town_directory)();
 }
 
 /// `StartScenarioEditor` (`genworld.h`): start with a scenario editor. It goes with #1517.

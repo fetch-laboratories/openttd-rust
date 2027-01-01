@@ -991,19 +991,6 @@ inline void NWidgetBase::SetupSmallestSize(Window *w) { openttd_rust_nwidget_set
 inline void NWidgetBase::SetDirty(const Window *w) const { openttd_rust_nwidget_set_dirty(this, w); }
 
 /**
- * Initialize the viewport of the window.
- * @param w            Window owning the viewport.
- * @param focus        Either the tile index or vehicle ID to focus.
- * @param zoom         Zoom level.
- */
-inline void NWidgetViewport::InitializeViewport(Window *w, std::variant<TileIndex, VehicleID> focus, ZoomLevel zoom)
-{
-	const bool follows_vehicle = std::holds_alternative<VehicleID>(focus);
-	const uint32_t target = follows_vehicle ? std::get<VehicleID>(focus).base() : std::get<TileIndex>(focus).base();
-	openttd_rust_nwidget_initialize_viewport(this, w, follows_vehicle, target, to_underlying(zoom));
-}
-
-/**
  * Set capacity of visible elements from the size and resize properties of a widget.
  * @param w       Window.
  * @param widget  Widget with size and resize properties.
@@ -1085,20 +1072,8 @@ inline Rect ScrollRect(Rect r, const Scrollbar &sb, int resize_step = 1)
 	return r;
 }
 
-/* The faces of `viewport/movement.rs` and `viewport/placing.rs` that take a window; the others are in viewport_func.h and tilehighlight_func.h. */
+/* The faces of `viewport/placing.rs` that take a window; the others are in viewport_func.h and tilehighlight_func.h. */
 
-
-inline bool ScrollWindowToTile(TileIndex tile, Window *w, bool instant = false) { return openttd_rust_scroll_window_to_tile(tile.base(), w, instant) != 0; }
 inline void SetObjectToPlaceWnd(CursorID icon, PaletteID pal, HighLightStyle mode, Window *w) { openttd_rust_set_object_to_place_wnd(icon, pal, mode, w); }
-
-/**
- * Handle the pressing of a button (to build things), with the playing of the click sound.
- * @param w Window which called the function.
- * @param widget ID of the widget (=button) that called this function.
- * @param cursor How should the cursor image change? E.g. cursor with depot image in it.
- * @param mode Tile highlighting mode, e.g. drawing a rectangle or a dot on the ground.
- * @return true if the button is clicked, false if it's unclicked.
- */
-inline bool HandlePlacePushButton(Window *w, WidgetID widget, CursorID cursor, HighLightStyle mode) { return openttd_rust_handle_place_push_button(w, widget, cursor, mode) != 0; }
 
 #endif /* WINDOW_GUI_H */

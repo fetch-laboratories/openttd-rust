@@ -260,23 +260,6 @@ constexpr uint CeilDiv(uint a, uint b)
 	return (a + b - 1) / b;
 }
 
-/**
- * Computes round(a / b) for signed a and unsigned b.
- * @param a Numerator
- * @param b Denominator
- * @return Quotient, rounded to nearest
- */
-constexpr int RoundDivSU(int a, uint b)
-{
-	if (a > 0) {
-		/* 0.5 is rounded to 1 */
-		return (a + static_cast<int>(b) / 2) / static_cast<int>(b);
-	} else {
-		/* -0.5 is rounded to 0 */
-		return (a - (static_cast<int>(b) - 1) / 2) / static_cast<int>(b);
-	}
-}
-
 uint32_t IntSqrt(uint32_t num);
 
 #endif /* MATH_FUNC_HPP */
