@@ -82,7 +82,7 @@ HELICOPTER_ENGINE = 39  # engine 254 (Aircraft 3)
 ARTICULATED_ENGINE = 0x16
 
 # Badges: class `dbg`, valid label `dbg/ok`, and invalid UTF-8 byte `dbg/raw\xfftag`
-# (`StrMakeValid` replaces `\xff` with `?`).
+# (`StrMakeValid` skips the invalid UTF-8 byte, producing `dbg/rawtag`).
 BADGE_ROWS = (
     (b"dbg", b"Debug"),
     (b"dbg/ok", b"Debug OK"),
@@ -179,7 +179,7 @@ def _world_features(file: File) -> None:
         grf_property(AIRPORTS, 0, 0x08, bytes((3,))),
         grf_property(AIRPORTS, 0, 0x12, badge_list(BADGE_OK)),
         grf_property(AIRPORTTILES, 0, 0x08, bytes((1,))),
-        grf_property(AIRPORTTILES, 0, 0x0E, b"\x01"),  # DrawFoundations
+        grf_property(AIRPORTTILES, 0, 0x0E, b"\x01"),  # AnimationNextFrame
         grf_property(AIRPORTTILES, 0, 0x12, badge_list(BADGE_OK)),
     )
 

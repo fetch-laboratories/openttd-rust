@@ -12050,7 +12050,8 @@ industry_list = CTRL+SHIFT+J
             # Click non-0x60 variable row (line 1: var 0x40 at y = 73 + 2 + 1*12 + 6 = 93) -> no query.
             unseen(click("train inspect: click non-0x60 variable row", 120, 93)),
             # Click 0x60+x variable row (line 15: var 0x60 at y = 73 + 2 + 15*12 + 6 = 261):
-            # invalid hex ("zz") is ignored; valid hex ("1a") updates var60params[0][0].
+            # invalid hex ("zz") is ignored; valid hex ("3a" = MAIL_VAN) returns 7 remaining
+            # mail vans in the consist (proving the resolver receives the parameter).
             together(
                 "train inspect: var 0x60 invalid hex ignored",
                 click("", 120, 261, 4),
@@ -12058,9 +12059,9 @@ industry_list = CTRL+SHIFT+J
                 key("", "return", 6),
             ),
             together(
-                "train inspect: var 0x60 set hex param 1a",
+                "train inspect: var 0x60 set hex param 3a",
                 click("", 120, 261, 4),
-                text("", "1a", 2),
+                text("", "3a", 2),
                 key("", "return", 6),
             ),
             # Scroll down with wheel & scrollbar to view Badges (StrMakeValid) & unmasked Callbacks.
@@ -12099,6 +12100,14 @@ industry_list = CTRL+SHIFT+J
             click("ship window: open NewGRF inspect", 202, 276),
             unseen(click("ship inspect: click parent (self)", 353, 44)),
             key("close ship windows", "shift+delete"),
+            # 3b. Aircraft 3 (aircraft resolver var 0x44 = 00000101 vs ship's ffffffff).
+            together(
+                "open Aircraft 3 window",
+                key("", "shift+f4", 4),
+                click("", 400, 180, 6),
+            ),
+            click("aircraft window: open NewGRF inspect", 202, 276),
+            key("close aircraft windows", "shift+delete"),
             # 4. Industry tile (70, 71) -> Parent -> Factory industry (all 5 sections) -> Parent no-op.
             *land_info({"industry tile": (70, 71)}),
             click("land info: open industry tile inspect", 203, 30),
@@ -12186,14 +12195,21 @@ industry_list = CTRL+SHIFT+J
             click("sprite aligner: previous wraps across 0", 50, 52),
             click("sprite aligner: next wraps to start", 216, 52),
             click("sprite aligner: next sprite", 216, 52),
-            # Goto: recolour sprite 775 skips to normal Action A sprite, Action 5 (4900),
-            # No-Action (6280), and out-of-range (999999) wrapping to 0.
+            # Goto: recolour sprite 775 skips to normal Action A sprite 805; Previous and Next
+            # skip across the recolour range (805 -> 774 -> 805); In4x clips 805 at panel edges;
+            # then Action 5 (4900), No-Action (6280), and out-of-range (999999) wrapping to 0.
             together(
-                "sprite aligner: goto 775 (skips recolour to Action A)",
+                "sprite aligner: goto 775 (skips recolour to Action A 805)",
                 click("", 133, 52, 4),
                 text("", "775", 2),
                 key("", "return", 6),
             ),
+            click("sprite aligner: previous skips recolour to 774", 50, 52),
+            click("sprite aligner: next skips recolour to 805", 216, 52),
+            click(
+                "sprite aligner: zoom In4x clips sprite 805 at panel edges", 327, 282
+            ),
+            click("sprite aligner: restore Normal zoom", 327, 306),
             together(
                 "sprite aligner: goto 4900 (Action 5)",
                 click("", 133, 52, 4),
@@ -12227,8 +12243,7 @@ industry_list = CTRL+SHIFT+J
             click("sprite aligner: toggle crosshair off", 216, 342),
             click("sprite aligner: toggle centre on", 50, 342),
             click("sprite aligner: toggle crosshair on", 216, 342),
-            # Zoom buttons (In4x..Out8x) and offset nudging with/without Ctrl.
-            click("sprite aligner: zoom In4x", 327, 282),
+            # Zoom buttons (In2x..Out8x; In4x/Normal tested on clipped sprite 805 above) and nudging.
             click("sprite aligner: zoom In2x", 327, 294),
             click("sprite aligner: zoom Out2x", 327, 318),
             click("sprite aligner: nudge up", 133, 67),
