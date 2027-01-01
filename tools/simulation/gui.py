@@ -66,6 +66,9 @@ from . import (
     savegame,
     text_files,
 )
+from . import (
+    screenshots as screenshot_tools,
+)
 from .console_adapter import prepared_console
 from .core import ROOT
 from .drawing import check_base_graphics, check_blitter, comparable_save
@@ -516,6 +519,8 @@ class Script:
     complaints: tuple[str, ...] = ()
     # The files of screenshots that the original must write.
     screenshots: tuple[str, ...] = ()
+    # Relative paths under the run directory that both games must export identically.
+    exported_files: tuple[str, ...] = ()
     # What changes the save where fields alone do not do: it writes a copy and returns its path.
     changed_by: "Callable[[Path], Path] | None" = None
     # The folder in `tools/` of a game script that the save starts, and the script's name.
@@ -526,6 +531,8 @@ class Script:
     extra_saves: Mapping[str, Mapping[str, Mapping[int, Mapping[str, Any]]]] = field(
         default_factory=dict
     )
+    # Explicit modification times (Unix seconds) applied after writing `files` and `extra_saves`.
+    file_mtimes: Mapping[str, int] = field(default_factory=dict)
     # The seed of a small map to generate, in place of a save.
     seed: int | None = None
     # Whether the game loads the save, or else starts at the title screen.
@@ -2912,18 +2919,21 @@ def _music_set_files() -> dict[str, bytes]:
     )
     digest = base_sets.md5(base_sets.DATA).encode()
     wrong = base_sets.WRONG.encode()
+    # Place Beta Beats in `gm/` (`OLD_GM_DIR`, scanned before `baseset/`) and Alpha Tunes in
+    # `baseset/` (`BASESET_DIR`) so dropdown order is deterministic (0 = Beta Beats, 1 = Alpha
+    # Tunes) regardless of filesystem `readdir` order inside `baseset/`.
     out: dict[str, bytes] = {
         "baseset/jukebox_a/jukebox_a.obm": base_sets.music(
             "Alpha Tunes", "ALPA", alpha_songs, alpha_names
         ).replace(wrong, digest),
-        "baseset/jukebox_b/jukebox_b.obm": base_sets.music(
+        "gm/jukebox_b/jukebox_b.obm": base_sets.music(
             "Beta Beats", "BETA", beta_songs, beta_names
         ).replace(wrong, digest),
     }
     for fname in alpha_songs.values():
         out[f"baseset/jukebox_a/{fname}"] = base_sets.DATA
     for fname in beta_songs.values():
-        out[f"baseset/jukebox_b/{fname}"] = base_sets.DATA
+        out[f"gm/jukebox_b/{fname}"] = base_sets.DATA
     return out
 
 
@@ -14168,11 +14178,17 @@ industry_list = CTRL+SHIFT+J
                 click("track selection: Clear is disabled on All playlist", 216, 201)
             ),
             click("track selection: switch to Custom 1", 216, 169),
-            # Add tracks unshuffled (Custom 1).
+            # Add two tracks unshuffled, play the second, remove the first so playlist_position
+            # stays at the old last index, then drag the jukebox to force a repaint before wrapping.
             click("track selection: add Ragtime One unshuffled", 92, 119),
             click("track selection: add Ragtime Two unshuffled", 92, 125),
+            click("jukebox: advance to second custom track", 33, 49),
+            click("track selection: remove first track while playing second", 340, 113),
+            drag("jukebox: drag to repaint stale current slot", (120, 28), (140, 28)),
+            drag("jukebox: drag back to original position", (140, 28), (120, 28)),
+            click("jukebox: next wraps out of stale slot", 33, 49),
+            # Add another track and remove unshuffled.
             click("track selection: add Synth One unshuffled", 92, 137),
-            # Remove a track unshuffled.
             click("track selection: remove second track unshuffled", 340, 119),
             # Enable shuffle on jukebox, then add & remove tracks while shuffled.
             click("jukebox: enable shuffle for custom playlist", 31, 70),
@@ -14226,6 +14242,30 @@ industry_list = CTRL+SHIFT+J
     "gui-cheats": Script(
         "32bpp-optimized",
         (
+            # Exercise the wallclock-economy date-cheat guard first (calendar year changes while
+            # Finances keeps the unchanged economy year), then reload the calendar-economy save so
+            # the exit save still verifies all CHTS flags and calendar/economy date synchronization.
+            by_console("save calendar start", "save cal-start"),
+            by_console("load wallclock economy save", "load wallclock.sav"),
+            key("open cheats in wallclock mode", "ctrl+alt+c"),
+            click("cheats (wallclock): advance year (+)", 17, 175),
+            click("cheats (wallclock): open change date query", 120, 175),
+            together(
+                "change date query (wallclock): set year 1960",
+                key("", "backspace", 1),
+                key("", "backspace", 1),
+                key("", "backspace", 1),
+                key("", "backspace", 1),
+                text("", "1960", 1),
+                key("", "return", 6),
+            ),
+            click("cheats (wallclock): close by close box", 6, 28),
+            choose(
+                "finances menu: open company finances in wallclock mode",
+                (MENUS["finances"], 11),
+                29,
+            ),
+            by_console("reload calendar start save", "load cal-start.sav"),
             key("open cheats by Ctrl+Alt+C", "ctrl+alt+c"),
             click("cheats: close by close box", 6, 28),
             choose("settings menu: open sandbox options", (MENUS["settings"], 11), 68),
@@ -14275,6 +14315,13 @@ industry_list = CTRL+SHIFT+J
         commands=("CmdMoneyCheat", "CmdChangeSetting"),
         settings={"gui": {"hover_delay_ms": 50}},
         save=COMPANIES_SAVE,
+        files=CLEAR_CONSOLE,
+        extra_saves={
+            "save/wallclock.sav": {
+                "PATS": {0: {"economy.timekeeping_units": 1}},
+                "DATE": {0: {"pause_mode": 1}},
+            }
+        },
         changes={
             "PATS": {
                 0: {
@@ -14435,6 +14482,571 @@ industry_list = CTRL+SHIFT+J
             },
         },
         files={**CLEAR_CONSOLE, **_music_set_files()},
+    ),
+    # World generation window (`GenerateLandscapeWindow`, GLWM_GENERATE) from the title screen.
+    "gui-genworld": Script(
+        "32bpp-optimized",
+        (
+            click("title menu: open New Game", 319, 118, 20),
+            # Switch through all 4 climates (snow/desert/spacer NWID_SELECTION planes).
+            click("genworld: select Arctic climate", 267, 148),
+            click("genworld: decrease snow coverage", 430, 189),
+            click("genworld: increase snow coverage", 535, 189),
+            together(
+                "genworld: query snow coverage to 50",
+                click("", 482, 189),
+                *(key("", "backspace", 1),) * 4,
+                text("", "50", 1),
+                key("", "return"),
+            ),
+            together(
+                "genworld: query snow coverage empty reverts to default",
+                click("", 482, 189),
+                *(key("", "backspace", 1),) * 4,
+                key("", "return"),
+            ),
+            click("genworld: select Tropic climate", 373, 148),
+            click("genworld: decrease desert coverage", 430, 189),
+            click("genworld: increase desert coverage", 535, 189),
+            together(
+                "genworld: query desert coverage to 45",
+                click("", 482, 189),
+                *(key("", "backspace", 1),) * 4,
+                text("", "45", 1),
+                key("", "return"),
+            ),
+            together(
+                "genworld: query desert coverage empty reverts to default",
+                click("", 482, 189),
+                *(key("", "backspace", 1),) * 4,
+                key("", "return"),
+            ),
+            click("genworld: select Toyland climate", 479, 148),
+            click("genworld: select Temperate climate", 161, 148),
+            # Mapsize X and Y to 64x64 (item 0).
+            choose("genworld: set mapsize X to 64", (232, 189), 202),
+            choose("genworld: set mapsize Y to 64", (299, 189), 202),
+            # Terrain type: Custom (item 5) -> empty default, then valid value.
+            together(
+                "genworld: terrain type Custom empty reverts to minimum",
+                choose("", (266, 205), 268),
+                *(key("", "backspace", 1),) * 4,
+                key("", "return"),
+            ),
+            together(
+                "genworld: terrain type Custom typed 20",
+                choose("", (266, 205), 268),
+                *(key("", "backspace", 1),) * 4,
+                text("", "20", 1),
+                key("", "return"),
+            ),
+            # Variety, smoothness, rivers.
+            choose("genworld: variety distribution High", (266, 221), 274),
+            choose("genworld: smoothness Rough", (266, 237), 270),
+            choose("genworld: rivers Lot", (266, 253), 296),
+            # Borders presets: Random -> Manual -> toggle NW/NE/SE/SW -> Infinite water.
+            choose("genworld: borders preset Manual", (266, 269), 292),
+            click("genworld: toggle NW water border", 264, 289),
+            click("genworld: toggle NE water border", 374, 289),
+            click("genworld: toggle SE water border", 374, 301),
+            click("genworld: toggle SW water border", 264, 301),
+            choose("genworld: borders preset Infinite water", (266, 269), 302),
+            # Sea level: Custom (item 4) -> typed 12.
+            together(
+                "genworld: sea level Custom typed 12",
+                choose("", (482, 269), 322),
+                *(key("", "backspace", 1),) * 4,
+                text("", "12", 1),
+                key("", "return"),
+            ),
+            # Start date down/up + query (cancel, typed, empty default).
+            click("genworld: decrease start year", 430, 205),
+            click("genworld: increase start year", 535, 205),
+            click("genworld: open start year query", 482, 205),
+            key("genworld: cancel start year query", "escape"),
+            together(
+                "genworld: query start year typed 1975",
+                click("", 482, 205),
+                *(key("", "backspace", 1),) * 6,
+                text("", "1975", 1),
+                key("", "return"),
+            ),
+            together(
+                "genworld: query start year empty reverts to default",
+                click("", 482, 205),
+                *(key("", "backspace", 1),) * 6,
+                key("", "return"),
+            ),
+            # Naturally sorted town names, plus custom towns & industries.
+            choose("genworld: choose naturally sorted town name", (482, 221), 244),
+            together(
+                "genworld: towns Custom typed 8",
+                choose("", (482, 237), 290),
+                *(key("", "backspace", 1),) * 5,
+                text("", "8", 1),
+                key("", "return"),
+            ),
+            together(
+                "genworld: industries Custom typed 6",
+                choose("", (482, 253), 326),
+                *(key("", "backspace", 1),) * 5,
+                text("", "6", 1),
+                key("", "return"),
+            ),
+            # Open/close AI, GS, and NewGRF configuration buttons.
+            click("genworld: open AI Settings", 172, 325),
+            click("genworld: close AI Settings", 159, 108),
+            click("genworld: open Game Script Settings", 319, 325),
+            click("genworld: close Game Script Settings", 76, 72),
+            click("genworld: open NewGRF Settings", 467, 325),
+            click("genworld: close NewGRF Settings", 82, 52),
+            # Generate 64x64 world (exit save verifies seed, settings, and progress init).
+            click("genworld: generate 64x64 world", 320, 358, 40),
+        ),
+        settings={
+            "network": {"participate_survey": "no"},
+        },
+        networked=True,
+        loads=False,
+    ),
+    # Heightmap load dialog (`GLWM_HEIGHTMAP`): corrupt PNG before valid PNG to observe
+    # InteractiveRandom() before GetHeightmapDimensions, rotation swap, borders, aspect warning.
+    "gui-genworld-heightmap": Script(
+        "32bpp-optimized",
+        (
+            click("title menu: open Play Heightmap", 319, 142, 20),
+            click("heightmap browser: select corrupt.png", 260, 161),
+            click(
+                "heightmap browser: load corrupt.png (draws seed, fails)", 373, 385, 20
+            ),
+            click("dismiss corrupt heightmap error", 188, 211),
+            click("title menu: reopen Play Heightmap", 319, 142, 20),
+            click("heightmap browser: select wide.png", 260, 171),
+            click("heightmap browser: load wide.png", 373, 385, 20),
+            # Rotation dropdown: CCW (64x16) -> CW (16x64) -> CCW (64x16).
+            choose("heightmap: rotate Clockwise (swaps dimensions)", (264, 246), 269),
+            choose("heightmap: rotate Counter clockwise", (264, 246), 259),
+            # Heightmap height down/up + query + empty default.
+            click("heightmap: decrease heightmap height", 213, 262),
+            click("heightmap: increase heightmap height", 316, 262),
+            together(
+                "heightmap: query heightmap height to 25",
+                click("", 264, 262),
+                *(key("", "backspace", 1),) * 4,
+                text("", "25", 1),
+                key("", "return"),
+            ),
+            together(
+                "heightmap: query heightmap height empty reverts to default",
+                click("", 264, 262),
+                *(key("", "backspace", 1),) * 4,
+                key("", "return"),
+            ),
+            # Borders dropdown: open visibly (verifying Random is hidden), pick Infinite water.
+            click("heightmap: open borders dropdown (Random hidden)", 264, 294),
+            click("heightmap: choose Infinite water border preset", 264, 317),
+            # Mapsize 64x64 triggers aspect-ratio warning for 64x16 heightmap.
+            choose("heightmap: set mapsize X to 64", (233, 230), 243),
+            choose("heightmap: set mapsize Y to 64", (296, 230), 243),
+            click(
+                "heightmap: click Generate (triggers aspect-ratio warning)", 320, 351
+            ),
+            click("aspect-ratio warning: cancel (No)", 272, 268),
+            click("heightmap: click Generate again", 320, 351),
+            click("aspect-ratio warning: confirm (Yes, generates world)", 367, 268, 40),
+        ),
+        settings={
+            "network": {"participate_survey": "no"},
+        },
+        files={
+            "scenario/heightmap/corrupt.png": b"\x89PNG\r\n\x1a\nCORRUPT",
+            "scenario/heightmap/wide.png": png_file(
+                64,
+                16,
+                8,
+                0,
+                [
+                    [64 if 4 <= x < 60 and 2 <= y < 14 else 0 for x in range(64)]
+                    for y in range(16)
+                ],
+            ),
+        },
+        file_mtimes={
+            "scenario/heightmap/corrupt.png": 1_700_000_200,
+            "scenario/heightmap/wide.png": 1_700_000_100,
+        },
+        shows_folder=True,
+        networked=True,
+        loads=False,
+    ),
+    # Scenario editor world generation (`CreateScenarioWindow` and `GenerateLandscapeWindow`
+    # under `GM_EDITOR` + `LG_ORIGINAL`).
+    "gui-genworld-scenario": Script(
+        "32bpp-optimized",
+        (
+            key("editor: open land generation toolbar", "f4"),
+            click("land generation: open Create Scenario", 82, 112),
+            # Switch through all 4 climates in CreateScenarioWindow.
+            click("create scenario: select Arctic climate", 279, 221),
+            click("create scenario: select Tropic climate", 361, 221),
+            click("create scenario: select Toyland climate", 443, 221),
+            click("create scenario: select Temperate climate", 197, 221),
+            # Mapsize 64x64.
+            choose("create scenario: set mapsize X to 64", (377, 262), 275),
+            choose("create scenario: set mapsize Y to 64", (450, 262), 275),
+            # Start date down/up + query + empty string (must NOT revert in CreateScenarioWindow).
+            click("create scenario: decrease start year", 353, 278),
+            click("create scenario: increase start year", 475, 278),
+            together(
+                "create scenario: query start year to 1980",
+                click("", 414, 278),
+                *(key("", "backspace", 1),) * 6,
+                text("", "1980", 1),
+                key("", "return"),
+            ),
+            together(
+                "create scenario: open start year query and clear text",
+                click("", 414, 278),
+                *(key("", "backspace", 1),) * 6,
+            ),
+            key("create scenario: accept empty start year (does not revert)", "return"),
+            # Flat land height up/down + query.
+            click("create scenario: increase flat land height", 475, 294),
+            click("create scenario: decrease flat land height", 353, 294),
+            together(
+                "create scenario: query flat land height to 3",
+                click("", 414, 294),
+                *(key("", "backspace", 1),) * 4,
+                text("", "3", 1),
+                key("", "return"),
+            ),
+            # Generate flat world (`SM_EDITOR`), then reopen -> Random land (`GM_EDITOR` + `LG_ORIGINAL`).
+            click("create scenario: generate flat land", 201, 266, 30),
+            key("editor: reopen land generation toolbar", "f4"),
+            click("land generation: reopen Create Scenario", 82, 112),
+            click(
+                "create scenario: open Random land (GM_EDITOR, LG_ORIGINAL)", 201, 290
+            ),
+            # Terrain pulldown hides Alpinist/Custom under LG_ORIGINAL.
+            click(
+                "genworld editor: open terrain pulldown (Alpinist/Custom hidden)",
+                266,
+                205,
+            ),
+            click("genworld editor: select Hilly terrain", 266, 238),
+            # Sea level pulldown hides Custom under LG_ORIGINAL.
+            click("genworld editor: open sea level pulldown (Custom hidden)", 482, 269),
+            click("genworld editor: select Low sea level", 482, 292),
+            # Arctic and Tropic disable terrain/water under LG_ORIGINAL; Temperate re-enables them.
+            click("genworld editor: select Arctic (disables terrain/water)", 267, 148),
+            click("genworld editor: select Tropic (disables terrain/water)", 373, 148),
+            click(
+                "genworld editor: select Temperate (re-enables terrain/water)", 161, 148
+            ),
+            click("genworld editor: generate 64x64 random map", 320, 358, 40),
+        ),
+        settings={
+            "game_creation": {"land_generator": 0},
+            "network": {"participate_survey": "no"},
+        },
+        save=SAVE,
+        editor=True,
+    ),
+    # World generation and scenario creation windows in Hebrew RTL.
+    "gui-genworld-right-to-left": Script(
+        "32bpp-optimized",
+        (
+            click("title menu RTL: open Scenario Editor", 319, 322, 30),
+            key("editor RTL: open land generation toolbar", "f4"),
+            click("land generation RTL: open Create Scenario", 558, 112),
+            click("create scenario RTL: select Arctic climate", 361, 221),
+            click("create scenario RTL: select Temperate climate", 443, 221),
+            key("create scenario RTL: close window", "delete"),
+            key("editor RTL: abandon scenario to title", "ctrl+w"),
+            click("abandon query RTL: confirm Yes", 272, 260, 40),
+            click("title menu RTL: open New Game", 319, 118, 20),
+            click("genworld RTL: select Arctic climate (snow panel)", 371, 148),
+            click("genworld RTL: select Tropic climate (desert panel)", 269, 148),
+            click("genworld RTL: select Temperate climate", 473, 148),
+            choose("genworld RTL: set mapsize X to 64", (432, 189), 202),
+            choose("genworld RTL: set mapsize Y to 64", (364, 189), 202),
+            choose("genworld RTL: borders preset Manual", (398, 269), 292),
+            click("genworld RTL: toggle NW water border", 372, 289),
+            click("genworld RTL: toggle NE water border", 267, 289),
+            click("genworld RTL: toggle SE water border", 267, 301),
+            click("genworld RTL: toggle SW water border", 372, 301),
+            click("genworld RTL: generate 64x64 world", 319, 358, 40),
+        ),
+        settings={
+            "misc": {"language": "hebrew.lng"},
+            "network": {"participate_survey": "no"},
+        },
+        networked=True,
+        loads=False,
+    ),
+    # Save/Load dialog in load mode (`SaveLoadWindow`, FT_SAVEGAME, SLO_LOAD).
+    "gui-fios-load": Script(
+        "32bpp-optimized",
+        (
+            unseen(
+                Step(
+                    "the content peer listens",
+                    "listen",
+                    (),
+                    (f"listen content {gui_network.CONTENT}",),
+                    1,
+                )
+            ),
+            choose("save menu: open Load Game", (MENUS["save"], 11), 38),
+            move("load dialog: hover over toyland_company.sav row", 180, 214),
+            click("load dialog: select toyland_company.sav", 180, 214),
+            click("load dialog: select legacy.sv1", 180, 224),
+            click("load dialog: select missing_grf.sav", 180, 234),
+            click("load dialog: open read-only NewGRF info", 379, 374),
+            click("load dialog: close NewGRF info", 82, 52),
+            played(
+                click("load dialog: find missing NewGRFs online", 445, 361),
+                serve(
+                    "content",
+                    content_protocol.info(
+                        content_protocol.NEWGRF,
+                        1,
+                        100,
+                        b"Missing Fixture GRF",
+                        uid=int.from_bytes(b"FMS1", "big"),
+                        md5=b"\x22" * 16,
+                    ),
+                ),
+                "hang up content",
+            ),
+            click("load dialog: close content window", 11, 29),
+            click("load dialog: select titled.sav (Custom Titled Game)", 180, 244),
+            click("load dialog: select corrupt.sav (red error)", 180, 254),
+            by_console(
+                "enable scenario_developer to allow loading missing NewGRF",
+                "setting scenario_developer true",
+            ),
+            click("load dialog: reselect missing_grf.sav (Load now enabled)", 180, 234),
+            # Sort Name asc/desc, Date asc/desc.
+            click("load dialog: sort by name ascending", 129, 149),
+            click("load dialog: sort by name descending", 129, 149),
+            click("load dialog: sort by date ascending", 248, 149),
+            click("load dialog: sort by date descending", 248, 149),
+            # Filter editbox: filter out selected item, then clear filter.
+            together(
+                "load dialog: filter by Custom (clears selection)",
+                click("", 216, 136),
+                text("", "Custom"),
+            ),
+            together(
+                "load dialog: clear filter editbox",
+                *(key("", "backspace", 1),) * 6,
+            ),
+            # Scrollbar and wheel.
+            wheel("load dialog: wheel down file list", 180, 220, -3),
+            click("load dialog: scrollbar down arrow", 313, 374),
+            wheel("load dialog: wheel back up file list", 180, 220, 4),
+            # Rescan reusing capacity: sub/ (5 items <= 32) keeps hover slot at index 4.
+            click("load dialog: enter sub directory (reuses storage)", 180, 204),
+            move("load dialog: hover empty row below sub files", 180, 244),
+            click("load dialog: click nested_1.sav in sub", 180, 174),
+            click("load dialog: click .. to go up", 180, 164),
+            # Rescan reallocating capacity with filter and cursor over empty row:
+            # big_z/ (71 items > 32) puts big_match.sav at index 3 (visible row 0) while
+            # cursor stays on empty row 1, so stale hover index must not highlight row 0.
+            together(
+                "load dialog: filter by big",
+                click("", 216, 136),
+                text("", "big"),
+            ),
+            click("load dialog: enter big_z directory (reallocates storage)", 180, 174),
+            together(
+                "load dialog: return home and clear big filter",
+                click("", 314, 149),
+                click("", 216, 136),
+                *(key("", "backspace", 1),) * 3,
+            ),
+            # Resize dialog larger, then Escape closes (unpauses PauseMode::SaveLoad).
+            drag("load dialog: resize larger", (564, 375), (600, 415)),
+            key("load dialog: Escape closes and unpauses", "escape"),
+            # Reopen and double-click to load a valid save.
+            choose("save menu: reopen Load Game", (MENUS["save"], 11), 38),
+            double_click("load dialog: double-click titled.sav to load", 180, 244, 30),
+        ),
+        commands=("CmdPause",),
+        settings={
+            "network": {"participate_survey": "no"},
+        },
+        save=COMPANIES_SAVE,
+        changes={"DATE": {0: {"pause_mode": 1}}},
+        extra_saves={
+            "save/titled.sav": {},
+            "save/toyland_company.sav": {
+                "PATS": {0: {"game_creation.landscape": 3}},
+                "PLYR": {0: {"name_1": 0x70E6, "name_2": 0x00010000}},
+            },
+            "save/sub/nested_1.sav": {},
+            "save/sub/nested_2.sav": {},
+            "save/sub/nested_3.sav": {},
+            "save/sub/nested_4.sav": {},
+            **{f"save/pad_{i:02d}.sav": {} for i in range(1, 20)},
+        },
+        files={
+            **CLEAR_CONSOLE,
+            "save/titled.sav.title": b"Custom Titled Game",
+            "save/corrupt.sav": b"OTTXcorrupt-save-data",
+            "save/legacy.sv1": b"Legacy TTD Save".ljust(49, b"\x00"),
+            "save/missing_grf.sav": savegame.set_newgrfs(
+                savegame.uncompressed(SAVE.read_bytes()),
+                (savegame.NewGRFRow("missing.grf", b"FMS1", b"\x22" * 16),),
+            ),
+            "save/big_a/placeholder.sav": b"",
+            "save/big_z/big_match.sav": b"",
+            **{f"save/big_z/fill_{i:02d}.sav": b"" for i in range(1, 70)},
+        },
+        file_mtimes={
+            "save/titled.sav": 1_700_000_500,
+            "save/toyland_company.sav": 1_700_000_900,
+            "save/corrupt.sav": 1_700_000_200,
+            "save/legacy.sv1": 1_700_000_800,
+            "save/missing_grf.sav": 1_700_000_600,
+            "save/sub/nested_1.sav": 1_700_000_400,
+            "save/sub/nested_2.sav": 1_700_000_390,
+            "save/sub/nested_3.sav": 1_700_000_380,
+            "save/sub/nested_4.sav": 1_700_000_370,
+            "save/big_a/placeholder.sav": 1_700_000_050,
+            "save/big_z/fill_01.sav": 1_700_000_900,
+            "save/big_z/fill_02.sav": 1_700_000_890,
+            "save/big_z/big_match.sav": 1_700_000_880,
+            **{
+                f"save/big_z/fill_{i:02d}.sav": 1_700_000_870 - (i - 3) * 5
+                for i in range(3, 70)
+            },
+            **{f"save/pad_{i:02d}.sav": 1_700_000_100 + i * 5 for i in range(1, 20)},
+        },
+        shows_folder=True,
+        networked=True,
+        # PACKET_CONTENT_CLIENT_INFO_EXTID_MD5 (0x03), count 1, CONTENT_TYPE_NEWGRF (0x02),
+        # byteswapped GRFID b"FMS1" (0x464d5331 LE -> 31534d46), md5 (0x22 * 16).
+        sends=("content 190003010231534d46" + "22" * 16,),
+    ),
+    # Save/Load dialog in save mode plus editor scenario/heightmap/town-data dialogs.
+    "gui-fios-save": Script(
+        "32bpp-optimized",
+        (
+            choose("save menu: open Save Game", (MENUS["save"], 11), 28),
+            click(
+                "save dialog: click existing_b.sav (copies title, enables Delete)",
+                180,
+                184,
+            ),
+            together(
+                "save dialog: focus editbox and type suffix (clears selection, disables Delete)",
+                click("", 195, 359),
+                *(key("", "backspace", 1),) * 4,
+                text("", "_new", 1),
+            ),
+            click("save dialog: save new file", 259, 373, 25),
+            choose(
+                "save menu: reopen Save Game for overwrite", (MENUS["save"], 11), 28
+            ),
+            click("save dialog: click existing_b.sav", 180, 194),
+            click("save dialog: click Save for overwrite query", 259, 373, 15),
+            click("overwrite query: cancel (No)", 272, 257),
+            click("save dialog: click Save again for overwrite query", 259, 373, 15),
+            click("overwrite query: confirm (Yes)", 367, 257, 25),
+            choose("save menu: reopen Save Game for delete", (MENUS["save"], 11), 28),
+            click("save dialog: click existing_a.sav", 180, 204),
+            click("save dialog: click Delete for delete query", 134, 373, 15),
+            click("delete query: cancel (No)", 272, 257),
+            click("save dialog: click Delete again for delete query", 134, 373, 15),
+            click(
+                "delete query: confirm (Yes, rescans & regenerates name)", 367, 257, 15
+            ),
+            key("save dialog: close by Escape", "escape"),
+            # Switch to Scenario Editor via title screen.
+            key("abandon game to title", "ctrl+w"),
+            click("abandon query: confirm Yes", 367, 260, 40),
+            click("title menu: open Scenario Editor", 319, 322, 30),
+            choose("editor save menu: open Save Scenario", (91, 11), 28),
+            click("save scenario: click Save (UNNAMED, StartupEngines)", 259, 373, 25),
+            choose("editor save menu: open Load Scenario", (91, 11), 38),
+            click("load scenario: select UNNAMED.scn", 170, 184),
+            click("load scenario: click Load", 488, 376, 30),
+            choose("editor save menu: open Save Heightmap", (91, 11), 48),
+            click("save heightmap: click Save", 259, 373, 25),
+            choose("editor towns menu: open Found Town", (433, 11), 28),
+            click("found town: open Load Town Data dialog", 70, 89),
+            click("load town data: select towns.json", 260, 161),
+            click("load town data: click Load", 373, 385, 25),
+        ),
+        commands=("CmdPause",),
+        settings={
+            "network": {"participate_survey": "no"},
+        },
+        changes={"DATE": {0: {"pause_mode": 1}}},
+        extra_saves={
+            "save/existing_a.sav": {},
+            "save/existing_b.sav": {},
+        },
+        files={
+            "scenario/heightmap/towns.json": json.dumps(
+                [
+                    {
+                        "name": "Import Alpha",
+                        "population": 200,
+                        "city": False,
+                        "x": 0.4,
+                        "y": 0.4,
+                    },
+                    {
+                        "name": "Import Beta",
+                        "population": 500,
+                        "city": True,
+                        "x": 0.65,
+                        "y": 0.55,
+                    },
+                ]
+            ),
+        },
+        file_mtimes={
+            "save/existing_a.sav": 1_700_000_100,
+            "save/existing_b.sav": 1_700_000_200,
+            "scenario/heightmap/towns.json": 1_700_000_300,
+        },
+        exported_files=("scenario/heightmap/UNNAMED.png",),
+        shows_folder=True,
+        networked=True,
+    ),
+    # Save/Load dialogs in Hebrew RTL.
+    "gui-fios-right-to-left": Script(
+        "32bpp-optimized",
+        (
+            choose("save menu RTL: open Load Game", (563, 11), 38),
+            click("load dialog RTL: select rtl_01.sav", 450, 184),
+            click("load dialog RTL: sort by name ascending", 510, 149),
+            click("load dialog RTL: sort by date descending", 391, 149),
+            wheel("load dialog RTL: wheel down list", 450, 220, -3),
+            click("load dialog RTL: scrollbar down arrow", 327, 374),
+            drag("load dialog RTL: resize larger", (76, 375), (40, 415)),
+            key("load dialog RTL: close by Escape", "escape"),
+            choose("save menu RTL: open Save Game", (563, 11), 28),
+            click("save dialog RTL: select rtl_01.sav", 450, 184),
+            key("save dialog RTL: close by Escape", "escape"),
+        ),
+        commands=("CmdPause",),
+        settings={
+            "misc": {"language": "hebrew.lng"},
+            "network": {"participate_survey": "no"},
+        },
+        changes={"DATE": {0: {"pause_mode": 1}}},
+        extra_saves={
+            **{f"save/rtl_{i:02d}.sav": {} for i in range(1, 25)},
+        },
+        file_mtimes={
+            f"save/rtl_{i:02d}.sav": 1_700_000_100 + (25 - i) * 10 for i in range(1, 25)
+        },
+        shows_folder=True,
     ),
 }
 
@@ -14706,6 +15318,22 @@ def runtime_without(
     return folder / "openttd"
 
 
+def _install_staged_files(script: Script, run_dir: Path) -> None:
+    """Write staged `files` and `extra_saves`, then apply any pinned `file_mtimes`."""
+    for file, contents in script.files.items():
+        target = run_dir / file
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(
+            contents if isinstance(contents, bytes) else contents.encode()
+        )
+    for file, changes in script.extra_saves.items():
+        target = run_dir / file
+        target.parent.mkdir(parents=True, exist_ok=True)
+        core.patch(script.save, target, changes)
+    for file, timestamp in script.file_mtimes.items():
+        os.utime(run_dir / file, (timestamp, timestamp))
+
+
 def install(scenario: Scenario, run_dir: Path) -> None:
     (run_dir / SCRIPT).write_text(
         script_text(scenario["gui"], scenario.get("script_replacements"))
@@ -14745,16 +15373,7 @@ def install(scenario: Scenario, run_dir: Path) -> None:
         target.write_bytes(
             savegame.set_texts(title, "SIGN", "name", script.title_signs)
         )
-    for file, contents in script.files.items():
-        target = run_dir / file
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_bytes(
-            contents if isinstance(contents, bytes) else contents.encode()
-        )
-    for file, changes in script.extra_saves.items():
-        target = run_dir / file
-        target.parent.mkdir(parents=True, exist_ok=True)
-        core.patch(script.save, target, changes)
+    _install_staged_files(script, run_dir)
 
 
 def game_args(scenario: Scenario) -> list[str]:
@@ -15039,6 +15658,55 @@ def screenshot_problem(reference: Path, candidate: Path) -> str | None:
     return None
 
 
+def window_revision(run_dir: Path) -> bytes:
+    """The build revision recorded in `SDL_CreateWindow "OpenTTD <REVISION>"`."""
+    for line in (run_dir / CALLS).read_text().splitlines():
+        if match := re.search(r'SDL_CreateWindow "OpenTTD ([^"]+)"', line):
+            return match.group(1).encode()
+    raise RuntimeError(f"{run_dir / CALLS}: no OpenTTD revision in SDL_CreateWindow")
+
+
+def _normalized_export(run_dir: Path, rel: str) -> bytes:
+    """Read an exported file, validating and stripping a PNG's `Software` revision."""
+    data = (run_dir / rel).read_bytes()
+    if rel.lower().endswith(".png"):
+        return screenshot_tools.without_revision(data, window_revision(run_dir))
+    return data
+
+
+def _exported_file_problems(script: Script, run_dir: Path) -> list[str]:
+    """Files named in `exported_files` that the original did not write validly."""
+    found: list[str] = []
+    for rel in script.exported_files:
+        path = run_dir / rel
+        if not path.is_file() or path.stat().st_size == 0:
+            found.append(f"the original did not write {rel}")
+            continue
+        try:
+            _normalized_export(run_dir, rel)
+        except RuntimeError as error:
+            found.append(f"{rel}: {error}")
+    return found
+
+
+def exported_file_problem(
+    exported: tuple[str, ...], reference: Path, candidate: Path
+) -> str | None:
+    """The first exported file missing from either game or differing in normalized bytes."""
+    for rel in exported:
+        a, b = reference / rel, candidate / rel
+        if not a.is_file() or not b.is_file():
+            return f"{rel}: {a.is_file()} -> {b.is_file()}"
+        try:
+            ref_bytes = _normalized_export(reference, rel)
+            cand_bytes = _normalized_export(candidate, rel)
+        except RuntimeError as error:
+            return f"{rel}: {error}"
+        if ref_bytes != cand_bytes:
+            return f"{rel}: {len(ref_bytes)} -> {len(cand_bytes)} bytes differ"
+    return None
+
+
 def _config_problems(script: Script, run_dir: Path) -> list[str]:
     """Configuration lines that the original must persist."""
     expected = list(script.expected_config)
@@ -15097,6 +15765,7 @@ def original_problems(name: str, run_dir: Path, mode: Mode) -> list[str]:
             gui_network.traffic(run_dir), peers, script.sends
         )
     problems += _config_problems(script, run_dir)
+    problems += _exported_file_problems(script, run_dir)
     if mode == "snapshots":
         sent = command_lines(run_dir)
         problems += [
@@ -15143,6 +15812,10 @@ def compare_roles(
         )
     if SCRIPTS[name].screenshots:
         parts["screenshots"] = screenshot_problem(reference, candidate)
+    if SCRIPTS[name].exported_files:
+        parts["exported_files"] = exported_file_problem(
+            SCRIPTS[name].exported_files, reference, candidate
+        )
     return parts
 
 

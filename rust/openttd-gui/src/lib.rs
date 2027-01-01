@@ -14,8 +14,11 @@
 mod aircraft_gui;
 mod airport_gui;
 mod autoreplace_gui;
+#[cfg(any(windows, feature = "freetype"))]
+mod bootstrap_gui;
 mod bridge_gui;
 mod build_vehicle_gui;
+mod cheat_gui;
 mod company_gui;
 mod console_gui;
 mod date_gui;
@@ -37,6 +40,7 @@ mod league_gui;
 mod linkgraph_gui;
 mod main_gui;
 mod misc_gui;
+mod music_gui;
 mod network_chat_gui;
 mod network_content_gui;
 mod network_gui;
@@ -102,12 +106,29 @@ static RUST_WINDOW_DESCS: &[(&str, u32, &RustWindowDesc)] = &[
         2,
         &autoreplace_gui::REPLACE_VEHICLE_DESC,
     ),
+    #[cfg(any(windows, feature = "freetype"))]
+    ("bootstrap_gui.cpp", 0, &bootstrap_gui::BACKGROUND_DESC),
+    #[cfg(any(windows, feature = "freetype"))]
+    (
+        "bootstrap_gui.cpp",
+        1,
+        &bootstrap_gui::BOOTSTRAP_ERRMSG_DESC,
+    ),
+    #[cfg(any(windows, feature = "freetype"))]
+    (
+        "bootstrap_gui.cpp",
+        2,
+        &bootstrap_gui::BOOTSTRAP_DOWNLOAD_STATUS_WINDOW_DESC,
+    ),
+    #[cfg(any(windows, feature = "freetype"))]
+    ("bootstrap_gui.cpp", 3, &bootstrap_gui::BOOTSTRAP_QUERY_DESC),
     ("bridge_gui.cpp", 0, &bridge_gui::BUILD_BRIDGE_DESC),
     (
         "build_vehicle_gui.cpp",
         0,
         &build_window::BUILD_VEHICLE_DESC,
     ),
+    ("cheat_gui.cpp", 0, &cheat_gui::CHEATS_DESC),
     (
         "company_gui.cpp",
         1,
@@ -177,10 +198,22 @@ static RUST_WINDOW_DESCS: &[(&str, u32, &RustWindowDesc)] = &[
     ("misc_gui.cpp", 2, &misc_gui::TOOL_TIPS_DESC),
     ("misc_gui.cpp", 3, &misc_gui::QUERY_STRING_DESC),
     ("misc_gui.cpp", 4, &misc_gui::QUERY_DESC),
+    ("music_gui.cpp", 0, &music_gui::MUSIC_TRACK_SELECTION_DESC),
+    ("music_gui.cpp", 1, &music_gui::MUSIC_WINDOW_DESC),
     (
         "network/network_chat_gui.cpp",
         0,
         &network_chat_gui::CHAT_WINDOW_DESC,
+    ),
+    (
+        "network/network_content_gui.cpp",
+        0,
+        &network_content_gui::download::NETWORK_CONTENT_DOWNLOAD_STATUS_WINDOW_DESC,
+    ),
+    (
+        "network/network_content_gui.cpp",
+        1,
+        &network_content_gui::NETWORK_CONTENT_LIST_DESC,
     ),
     (
         "network/network_gui.cpp",
@@ -206,6 +239,11 @@ static RUST_WINDOW_DESCS: &[(&str, u32, &RustWindowDesc)] = &[
         "network/network_gui.cpp",
         4,
         &network_gui::NETWORK_ASK_RELAY_DESC,
+    ),
+    (
+        "network/network_gui.cpp",
+        5,
+        &network_gui::NETWORK_ASK_SURVEY_DESC,
     ),
     (
         "newgrf_debug_gui.cpp",
@@ -314,6 +352,7 @@ static WINDOWS: RustWindows = RustWindows {
     descs: RUST_WINDOW_DESCS,
     ask_exit_game: intro_gui::ask_exit_game,
     before_newgrf_scan: newgrf_gui::settings::before_newgrf_scan,
+    build_content_type_string_list: network_content_gui::build_content_type_string_list,
     cc_create_group: group_gui::cc_create_group,
     center_small_map_on_current_pos: smallmap_gui::center_small_map_on_current_pos,
     clear_error_messages: error_gui::clear_error_messages,
@@ -348,6 +387,10 @@ static WINDOWS: RustWindows = RustWindows {
     schedule_error_message: error_gui::schedule_error_message,
     set_screenshot_window_visibility: screenshot_gui::set_screenshot_window_visibility,
     setup_colours_and_initial_window: main_gui::setup_colours_and_initial_window,
+    #[cfg(any(windows, feature = "freetype"))]
+    show_bootstrap_windows: bootstrap_gui::show_bootstrap_windows,
+    #[cfg(not(any(windows, feature = "freetype")))]
+    show_bootstrap_windows: || openttd_kernels::services_assert::not_reached(),
     show_client_list: network_gui::client_list::show_client_list,
     show_depot_window: depot_gui::show_depot_window,
     show_engine_preview_window: engine_gui::show_engine_preview_window,
@@ -357,6 +400,7 @@ static WINDOWS: RustWindows = RustWindows {
     show_industry_view_window: industry_gui::show_industry_view_window,
     show_join_status_window: network_gui::show_join_status_window,
     show_network_ask_relay: network_gui::show_network_ask_relay,
+    show_network_ask_survey: network_gui::show_network_ask_survey,
     show_network_need_password: network_gui::show_network_need_password,
     show_newgrf_error: newgrf_gui::show_newgrf_error,
     show_on_screen_keyboard: osk_gui::show_on_screen_keyboard,

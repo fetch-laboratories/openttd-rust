@@ -18,33 +18,22 @@ use crate::fileio_type::AbstractFileType;
 use crate::fileio_type::SaveLoadOperation;
 use crate::game_state::ServiceSlot;
 use crate::industry_type::IndustryType;
-use crate::tcp_content_type::ContentInfo;
-use crate::tcp_content_type::ContentType;
 use crate::town_type::TownID;
 use crate::vehicle::VehicleRef;
 use crate::window::rust_window::assert_none_borrowed;
 use crate::window_gui::WindowRecord;
-use crate::window_gui::WindowRef;
 use std::ffi::c_void;
 
 crate::abi::service_table! {
     fn abi_service_table;
     /// The functions of C++ windows.
     "OpenTTDWindowOpeners" ["window_openers"] => pub struct Openers {
-        /// `BuildContentTypeStringList()`.
-        pub build_content_type_string_list: extern "C" fn(),
-        /// `ChangeMusicSet(index)`.
-        pub change_music_set: extern "C" fn(i32),
-        /// `InitializeMusic()`.
-        pub initialize_music: extern "C" fn(),
         /// `InitializeScriptGui()`.
         pub initialize_script_gui: extern "C" fn(),
         /// `proc(parent, confirmed)` of a `QueryCallbackProc *`, which a C++ window gave a question.
         pub query_callback: extern "C" fn(*mut c_void, *mut WindowRecord, bool),
         /// `ShowAIConfigWindow()`.
         pub show_ai_config_window: extern "C" fn(),
-        /// `ShowCheatWindow()`.
-        pub show_cheat_window: extern "C" fn(),
         /// `ShowCompany(company)`.
         pub show_company: extern "C" fn(CompanyID),
         /// `ShowCompanyFinances(company)`.
@@ -61,12 +50,6 @@ crate::abi::service_table! {
         pub show_highscore_table: extern "C" fn(),
         /// `ShowIndustryCargoesWindow(id)`.
         pub show_industry_cargoes_window: extern "C" fn(IndustryType),
-        /// `ShowMusicWindow()`.
-        pub show_music_window: extern "C" fn(),
-        /// `ShowNetworkContentListWindow(cv, type1, type2)`. Each pointer in `infos[..count]` came
-        /// from `Box::into_raw(Box::new(ContentInfo))` and is adopted into a `ContentVector` (or
-        /// `nullptr` when `count == 0`).
-        pub show_network_content_list_window: extern "C" fn(*const *mut ContentInfo, usize, ContentType, ContentType),
         /// `ShowOrdersWindow(v)`.
         pub show_orders_window: extern "C" fn(VehicleRef),
         /// `ShowSaveLoadDialog(abstract_filetype, fop)`.
@@ -75,8 +58,6 @@ crate::abi::service_table! {
         pub show_script_debug_window: extern "C" fn(CompanyID, bool),
         /// `ShowSubsidiesList()`.
         pub show_subsidies_list: extern "C" fn(),
-        /// `ShowSurveyResultTextfileWindow(parent)`.
-        pub show_survey_result_textfile_window: extern "C" fn(*mut WindowRecord),
         /// `ShowTownDirectory()`.
         pub show_town_directory: extern "C" fn(),
         /// `ShowTownViewWindow(town)`.
@@ -134,11 +115,6 @@ pub fn show_orders_window(v: VehicleRef) {
     (openers().show_orders_window)(v);
 }
 
-/// `ShowCheatWindow` (`cheat_func.h`): open the cheat window. It goes with #1510.
-pub fn show_cheat_window() {
-    (openers().show_cheat_window)();
-}
-
 /// `ShowCreateScenario` (`genworld.h`): show the window to create a scenario. It goes with #1517.
 pub fn show_create_scenario() {
     (openers().show_create_scenario)();
@@ -161,11 +137,6 @@ pub fn show_industry_cargoes_window(id: IndustryType) {
     (openers().show_industry_cargoes_window)(id);
 }
 
-/// `ShowMusicWindow` (`gui.h`): open the music window. It goes with #1510.
-pub fn show_music_window() {
-    (openers().show_music_window)();
-}
-
 /// `ShowScriptDebugWindow` (`script/script_gui.h`): open the script debug window and select the
 /// given company, or open a new window. It goes with #1578.
 pub fn show_script_debug_window(show_company: CompanyID, new_window: bool) {
@@ -185,33 +156,4 @@ pub fn show_town_directory() {
 /// `StartScenarioEditor` (`genworld.h`): start with a scenario editor. It goes with #1517.
 pub fn start_scenario_editor() {
     (openers().start_scenario_editor)();
-}
-
-/// `ShowNetworkContentListWindow` (`network/network_content.h`): show the content list window
-/// with the given records (empty to search by `type1` and `type2` instead). It goes with #1519.
-pub fn show_network_content_list_window(
-    content: Vec<Box<ContentInfo>>,
-    type1: ContentType,
-    type2: ContentType,
-) {
-    let infos: Vec<*mut ContentInfo> = content.into_iter().map(Box::into_raw).collect();
-    (openers().show_network_content_list_window)(infos.as_ptr(), infos.len(), type1, type2);
-}
-
-/// `BuildContentTypeStringList` (`network/network_content_gui.h`): update the content-type string
-/// list after a language change. It goes with #1519 PR 3.
-pub(crate) fn build_content_type_string_list() {
-    (openers().build_content_type_string_list)();
-}
-
-/// `ChangeMusicSet` (`settings_gui.h`): switch to the music set at `index`. It goes with #1510
-/// PR 2.
-pub fn change_music_set(index: i32) {
-    (openers().change_music_set)(index);
-}
-
-/// `ShowSurveyResultTextfileWindow` (`network/network_gui.h`): show the preview of the survey
-/// result. It goes with #1519 PR 3.
-pub fn show_survey_result_textfile_window(parent: WindowRef) {
-    (openers().show_survey_result_textfile_window)(parent.as_ptr());
 }

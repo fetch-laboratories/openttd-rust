@@ -25,6 +25,8 @@ pub struct WindowNumberEnum(u8);
 impl WindowNumberEnum {
     /// Network game window.
     pub const WN_NETWORK_WINDOW_GAME: Self = Self(0);
+    /// Network content list.
+    pub const WN_NETWORK_WINDOW_CONTENT_LIST: Self = Self(1);
     /// Network join status.
     pub const WN_NETWORK_STATUS_WINDOW_JOIN: Self = Self(0);
     /// `WN_NETWORK_WINDOW_START`: network start server.
@@ -33,6 +35,8 @@ impl WindowNumberEnum {
     pub const WN_NETWORK_STATUS_WINDOW_CONTENT_DOWNLOAD: Self = Self(1);
     /// Query popup confirm.
     pub const WN_CONFIRM_POPUP_QUERY: Self = Self(0);
+    /// Query popup confirm for bootstrap.
+    pub const WN_CONFIRM_POPUP_QUERY_BOOTSTRAP: Self = Self(1);
     /// Query string.
     pub const WN_QUERY_STRING: Self = Self(0);
     /// About window.
@@ -224,6 +228,8 @@ impl WindowClass {
     pub const WC_NETWORK_STATUS_WINDOW: Self = Self(69);
     /// Network ask relay window.
     pub const WC_NETWORK_ASK_RELAY: Self = Self(70);
+    /// Network ask survey window.
+    pub const WC_NETWORK_ASK_SURVEY: Self = Self(71);
     /// Chatbox.
     pub const WC_SEND_NETWORK_MSG: Self = Self(72);
     /// Industry cargoes chain.
@@ -260,6 +266,8 @@ impl WindowClass {
     pub const WC_ENGINE_PREVIEW: Self = Self(88);
     /// Music window.
     pub const WC_MUSIC_WINDOW: Self = Self(89);
+    /// `WC_MUSIC_TRACK_SELECTION`: music track selection window.
+    pub const WC_MUSIC_TRACK_SELECTION: Self = Self(90);
     /// Extra viewport; window numbers ascend from 0.
     pub const WC_EXTRA_VIEWPORT: Self = Self(94);
     /// Game options window.

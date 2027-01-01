@@ -7,13 +7,7 @@ add_files(
     network_base.h
     network_command.cpp
     network_content.h
-    network_content_gui.cpp
-    network_content_gui.h
     network_func.h
-    network_gui.cpp
-    network_gui.h
     network_internal.h
-    network_survey.cpp
-    network_survey.h
     network_type.h
 )

@@ -72,12 +72,6 @@ public:
 	/** Wrapper function for AIScanner::FindLibrary */
 	static class AILibrary *FindLibrary(const std::string &library, int version);
 
-	/**
-	 * Rescans all searchpaths for available AIs. If a used AI is no longer
-	 * found it is removed from the config.
-	 */
-	static void Rescan();
-
 	/** Gets the ScriptScanner instance that is used to find AIs */
 	static AIScannerInfo *GetScannerInfo();
 	/** Gets the ScriptScanner instance that is used to find AI Libraries */

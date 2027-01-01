@@ -122,7 +122,6 @@ def build_native_probes(
                     for prefix, function in (
                         (f"TimerGame{clock}::YearMonthDay ", "ConvertDateToYMD"),
                         (f"TimerGame{clock}::Date ", "ConvertYMDToDate"),
-                        ("void ", "SetDate"),
                     ):
                         bodies.append(
                             probe.body(text, f"{prefix}TimerGame{clock}::{function}")

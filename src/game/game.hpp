@@ -55,8 +55,6 @@ public:
 	 */
 	static class GameInfo *GetInfo();
 
-	static void Rescan();
-
 	/** Wrapper function for GameScanner::GetInfoList */
 	static const ScriptInfoList *GetInfoList();
 	/** Wrapper function for GameScanner::GetUniqueInfoList */

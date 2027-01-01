@@ -16,16 +16,13 @@ std::string_view RustEncodedBytes(const EncodedString &string) noexcept
 const OpenTTDSessionServices &GetRustSessionServices() noexcept
 {
 	static const OpenTTDSessionServices services{
-		.ask_survey = []() noexcept { ShowNetworkAskSurvey(); },
 		.clock = &GetRustClockServices(),
 		.company = &GetRustCompanyServices(),
 		.console_exception = [](OpenTTDSessionFrame *f) noexcept { return reinterpret_cast<OpenTTDConsoleException *>(&f->exception); },
 		.disaster = &DisasterServices(),
 		.engines = &GetRustEngineLoadingServices(),
 		.failed = [](OpenTTDSessionFrame *f) noexcept { return f->exception != nullptr; },
-		.leave_survey = []() noexcept { _survey.Transmit(NetworkSurveyHandler::Reason::LEAVE); },
 		.links = &GetRustStationLinks(),
-		.music = []() noexcept { MusicLoop(); },
 		.network = &GetRustNetworkFrameServices(),
 		.newgrfs_scanned = [](OpenTTDSessionFrame *f, NewGRFScanCallback *callback) noexcept { return SessionException(f, [=] { callback->OnNewGRFsScanned(); }); },
 		.road_begin = [](OpenTTDSessionFrame *f) noexcept -> const OpenTTDRoadCommandContext * { return &f->road.emplace().view; },

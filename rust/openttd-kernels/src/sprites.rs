@@ -33,6 +33,8 @@ pub const SPR_PIN_UP: SpriteID = SPR_OPENTTD_BASE + 51;
 pub const SPR_PIN_DOWN: SpriteID = SPR_OPENTTD_BASE + 52;
 /// Resize icon to the left (`SPR_WINDOW_RESIZE_LEFT`).
 pub const SPR_WINDOW_RESIZE_LEFT: SpriteID = SPR_OPENTTD_BASE + 149;
+/// Play music button, for RTL users (`SPR_IMG_PLAY_MUSIC_RTL`).
+pub const SPR_IMG_PLAY_MUSIC_RTL: SpriteID = SPR_OPENTTD_BASE + 150;
 /// Shade the window icon (`SPR_WINDOW_SHADE`).
 pub const SPR_WINDOW_SHADE: SpriteID = SPR_OPENTTD_BASE + 151;
 /// Unshade the window icon (`SPR_WINDOW_UNSHADE`).
@@ -51,6 +53,10 @@ pub const SPR_CLOSEBOX: SpriteID = 143;
 pub const SPR_LARGE_SMALL_WINDOW: SpriteID = 682;
 /// `SPR_SQUARE`: coloured square (used for newgrf compatibility).
 pub const SPR_SQUARE: SpriteID = SPR_OPENTTD_BASE + 38;
+/// `SPR_BOX_EMPTY`: empty checkbox.
+pub const SPR_BOX_EMPTY: SpriteID = SPR_OPENTTD_BASE + 41;
+/// `SPR_BOX_CHECKED`: checked checkbox.
+pub const SPR_BOX_CHECKED: SpriteID = SPR_OPENTTD_BASE + 42;
 /// `SPR_CIRCLE_FOLDED`: (+) icon.
 pub const SPR_CIRCLE_FOLDED: SpriteID = SPR_OPENTTD_BASE + 147;
 /// `SPR_CIRCLE_UNFOLDED`: (-) icon.
@@ -1481,6 +1487,14 @@ pub const SPR_IMG_BUILD_RIVER: SpriteID = SPR_OPENTTD_BASE + 136;
 pub const SPR_IMG_SHIP_DEPOT: SpriteID = 748;
 /// `SPR_IMG_SHIP_DOCK`.
 pub const SPR_IMG_SHIP_DOCK: SpriteID = 746;
+/// `SPR_IMG_SKIP_TO_PREV`.
+pub const SPR_IMG_SKIP_TO_PREV: SpriteID = 709;
+/// `SPR_IMG_SKIP_TO_NEXT`.
+pub const SPR_IMG_SKIP_TO_NEXT: SpriteID = 710;
+/// `SPR_IMG_STOP_MUSIC`.
+pub const SPR_IMG_STOP_MUSIC: SpriteID = 711;
+/// `SPR_IMG_PLAY_MUSIC`.
+pub const SPR_IMG_PLAY_MUSIC: SpriteID = 712;
 /// `SPR_RENAME`.
 pub const SPR_RENAME: SpriteID = SPR_OPENTTD_BASE + 184;
 /// `SPR_CHAT`.

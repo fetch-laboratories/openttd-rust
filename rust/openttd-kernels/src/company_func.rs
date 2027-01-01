@@ -224,7 +224,8 @@ mod tests {
     use super::*;
     use crate::geometry_type::Rect;
     use crate::gfx_func::testing::{take_invalid_rect, watch_screen_of};
-    use crate::palette::openttd_rust_set_colour_gradient;
+    use crate::gfx_type::PixelColour;
+    use crate::palette::set_colour_gradient;
     use crate::test_kit::{company_identity, valid_companies};
     use crate::widget_type::{NWidgetClass, WidgetRecord, WidgetRef, WidgetType};
     use crate::window_func::testing::{Effect, NO_HANDLER, open_window, set_open, take};
@@ -351,10 +352,12 @@ mod tests {
                 ColourShade::SHADE_NORMAL,
                 ColourShade::SHADE_LIGHT,
             ] {
-                openttd_rust_set_colour_gradient(
+                set_colour_gradient(
                     Colours::from_underlying(colour),
                     shade,
-                    colour * 8 + shade.to_underlying(),
+                    PixelColour {
+                        p: colour * 8 + shade.to_underlying(),
+                    },
                 );
             }
         }

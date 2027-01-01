@@ -915,11 +915,6 @@ crate::abi::service_table! {
     reason = "dereferences the table's process-lifetime links"
 )]
 impl ClockServices {
-    /// The shared table.
-    pub(crate) fn shared(&self) -> &crate::services::Services {
-        // SAFETY: The link names a process-lifetime table.
-        unsafe { &*self.shared }
-    }
     /// The vehicle scheduler's table.
     pub(crate) fn scheduler(&self) -> &crate::vehicle::scheduler::SchedulerServices {
         // SAFETY: The link names a process-lifetime table.

@@ -14,7 +14,7 @@ use super::parts::{
 };
 use super::{get_scaled_sprite_size, invalidate_leaf_dimension_cache, scrollbar};
 use crate::geometry_type::{Dimension, Point, Rect};
-use crate::gfx_type::{Colours, SpriteID, WindowKeyCodes};
+use crate::gfx_type::{Colours, SpriteID};
 use crate::services::ffi_slice;
 use crate::strings_type::StringID;
 use crate::tile_type::TileIndex;
@@ -25,7 +25,7 @@ use crate::widget_type::{
     WidgetLookup, WidgetRecord, WidgetRef, WidgetType,
 };
 use crate::window_gui::{NativeWindow, SortButtonState, WindowRecord, WindowRef};
-use crate::window_type::{EventState, WidgetID};
+use crate::window_type::WidgetID;
 use crate::zoom_type::ZoomLevel;
 use std::mem::MaybeUninit;
 
@@ -718,22 +718,6 @@ pub unsafe extern "C" fn openttd_rust_scrollbar_get_scrolled_row_from_widget(
         padding,
         line_height,
     )
-}
-
-/// `Scrollbar::UpdateListPositionOnKeyPress`.
-///
-/// # Safety
-/// `sb` is a live scrollbar widget, and `list_position` is writable.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "export over the caller's live objects")]
-pub unsafe extern "C" fn openttd_rust_scrollbar_update_list_position_on_key_press(
-    sb: *const WidgetRecord,
-    list_position: *mut i32,
-    keycode: WindowKeyCodes,
-) -> EventState {
-    // SAFETY: This function's contract; the borrow ends with the call, which enters no other code.
-    let list_position = unsafe { &mut *list_position };
-    scrollbar_of(sb.cast_mut()).update_list_position_on_key_press(list_position, keycode)
 }
 
 /// `ScrollRect`, in place.

@@ -29,7 +29,6 @@ public:
 
 
 	static const OpenTTDScheduleServices services;
-	void ShiftDates(TimerGameEconomy::Date interval);
 };
 
 #endif /* LINKGRAPHSCHEDULE_H */
