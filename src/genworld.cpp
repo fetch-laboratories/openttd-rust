@@ -98,7 +98,7 @@ const OpenTTDWorldServices &GetRustWorldServices() noexcept
 		.session_end = [](OpenTTDWorldFrame *f) noexcept { f->cancellation = f->session->exception; f->session.reset(); return !f->cancellation; },
 		.session_frame = [](OpenTTDWorldFrame *f) noexcept { return &f->session.emplace(); },
 		.town = &GetRustTownFoundingServices(),
-		.town_begin = [](OpenTTDWorldFrame *f) noexcept { return &f->town_road.emplace().view; },
+		.town_begin = [](OpenTTDWorldFrame *f) noexcept -> const OpenTTDRoadCommandContext * { return &f->town_road.emplace().view; },
 		.town_end = [](OpenTTDWorldFrame *f) noexcept { f->town_road.reset(); },
 	};
 	return services;
