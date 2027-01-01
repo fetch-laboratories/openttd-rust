@@ -13,6 +13,7 @@ use crate::error_gui::hide_active_error_message;
 use crate::intro_gui::ask_exit_to_game_menu;
 use crate::intro_gui::show_select_game_window;
 use crate::network_chat_gui::show_network_chat_query_window;
+use crate::news_gui::hide_active_news_message;
 use crate::statusbar_gui::show_status_bar;
 use crate::toolbar_gui::allocate_toolbar;
 use crate::transparency_gui::show_transparency_toolbar;
@@ -28,9 +29,9 @@ use openttd_kernels::gui_api::{
     WindowRef, ZoomStateChange, close_all_non_vital_windows, close_non_vital_windows,
     delete_all_messages, do_exit_save, do_zoom_in_out_window, draw_sprite, draw_string, game_mode,
     get_height, get_sprite_size, get_string, get_tile_below_cursor, gui_zoom,
-    handle_exit_game_request, has_modal_progress, hide_active_news_message, invalidate_window_data,
-    mark_whole_screen_dirty, max_zoom_in_out, network_client_prefer_team_chat, network_server,
-    networking, new_viewport_overlay, new_window, own_client_id, rebuild_viewport_overlay,
+    handle_exit_game_request, has_modal_progress, invalidate_window_data, mark_whole_screen_dirty,
+    max_zoom_in_out, network_client_prefer_team_chat, network_server, networking,
+    new_viewport_overlay, new_window, own_client_id, rebuild_viewport_overlay,
     reset_object_to_place, reset_restore_all_transparency, resize_window, scale_gui_trad,
     screen_size, scroll_main_window_to, set_switch_mode, settings_client, setup_colour_gradients,
     show_viewport_overlay_tooltip, toggle_bounding_boxes, toggle_dirty_blocks,

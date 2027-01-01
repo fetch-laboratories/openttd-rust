@@ -162,8 +162,6 @@ crate::abi::service_table! {
         pub network: *const crate::network_frame::Services,
         /// `callback->OnNewGRFsScanned()` in the frame.
         pub newgrfs_scanned: extern "C" fn(*mut OpenTTDSessionFrame, *mut NewGRFScanCallback) -> bool,
-        /// `NewsLoop()`.
-        pub news: extern "C" fn(),
         /// The road command context of `OnTick_Town`, built in the frame.
         pub road_begin: extern "C" fn(*mut OpenTTDSessionFrame) -> *const crate::road_cmd::CommandContext,
         /// Release the frame's road command context.
@@ -1325,7 +1323,7 @@ impl<'a> Session<'a> {
             crate::company::update_landscaping_limits(s.company());
 
             crate::window_func::call_window_game_tick_event();
-            (s.news)();
+            crate::news_gui::news_loop();
         } else {
             if crate::debug::level(|l| l.desync) > 2
                 && crate::timer_game_common::economy_date_fract() == 0
@@ -1375,7 +1373,7 @@ impl<'a> Session<'a> {
             crate::company::update_landscaping_limits(s.company());
 
             crate::window_func::call_window_game_tick_event();
-            (s.news)();
+            crate::news_gui::news_loop();
             cur_company.restore();
         }
 

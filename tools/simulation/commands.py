@@ -114,11 +114,6 @@ def cargo(vehicle: int, amount: int, station: int) -> Step:
     return Step(f"cargo {vehicle} {amount} {station}")
 
 
-def news(vehicle: int, headline: str) -> Step:
-    """Print the advice news of failed renewals, which is this one item."""
-    return Step("news", f"{vehicle} {headline}")
-
-
 def console(line: str) -> Step:
     return Step(f"console {line}")
 
@@ -130,13 +125,10 @@ def step_outcomes(steps: list[Step], lines: list[str]) -> list[str]:
     row = next(records, None)
     for number, step in enumerate(steps, 1):
         kind = step.line.split()[0]
-        if kind not in ("do", "chain", "news"):
+        if kind not in ("do", "chain"):
             continue
         found: object = None
-        if kind == "news" and row is not None and row[0] == "news":
-            found = " ".join(row[1:])
-            row = next(records, None)
-        elif kind == "do" and row is not None and row[0] not in ("chain", "news"):
+        if kind == "do" and row is not None and row[0] != "chain":
             succeeded, cost, error = row[2] == "true", int(row[3]), int(row[4])
             found = cost if succeeded else Failure(error, cost)
             row = next(records, None)

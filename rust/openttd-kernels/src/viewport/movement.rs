@@ -658,13 +658,6 @@ fn window_ref(w: *mut WindowRecord) -> WindowRef {
     WindowRef::from_ptr(w).expect("a live window")
 }
 
-/// `ScrollMainWindowTo`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_scroll_main_window_to(x: i32, y: i32, z: i32, instant: bool) -> u8 {
-    scroll_main_window_to(x, y, z, instant).into()
-}
-
 /// `ScrollMainWindowToTile`.
 #[expect(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]

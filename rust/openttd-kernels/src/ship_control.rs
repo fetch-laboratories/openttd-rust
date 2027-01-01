@@ -648,7 +648,7 @@ fn ship_arrives_at(t: &Tables<'_>, v: VehicleRef, st: *mut BaseStation) {
         );
 
         add_vehicle_news_item(
-            &get_encoded_string(
+            get_encoded_string(
                 STR_NEWS_FIRST_SHIP_ARRIVAL,
                 &[Integer(u64::from(index.base()))],
             ),

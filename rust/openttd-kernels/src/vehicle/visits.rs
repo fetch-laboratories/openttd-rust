@@ -1253,7 +1253,7 @@ fn depot_halt(v: VehicleRef, index: VehicleID, s: &Services) {
     if owner_is_local_company(v, s) {
         add_vehicle_advice_news_item(
             AdviceType::VehicleWaiting,
-            &get_encoded_string(
+            get_encoded_string(
                 StringID::from_base(
                     STR_NEWS_TRAIN_IS_WAITING.base() + u32::from(v.r#type().to_underlying()),
                 ),
@@ -1341,7 +1341,7 @@ fn depot_refit_result(
             /* Notify the user that we stopped the vehicle */
             add_vehicle_advice_news_item(
                 AdviceType::RefitFailed,
-                &get_encoded_string(
+                get_encoded_string(
                     STR_NEWS_ORDER_REFIT_FAILED,
                     &[Integer(u64::from(index.base()))],
                 ),

@@ -9938,11 +9938,11 @@ industry_list = CTRL+SHIFT+J
                 "advice": "full",
                 "open": "full",
                 "general": "full",
+                "economy": "full",
                 "arrival_player": "off",
                 "accident": "off",
                 "company_info": "off",
                 "close": "off",
-                "economy": "off",
                 "production_player": "off",
                 "production_other": "off",
                 "production_nobody": "off",
@@ -9953,7 +9953,14 @@ industry_list = CTRL+SHIFT+J
         },
         changes={
             "DATE": {0: {"pause_mode": 1}},
-            "PATS": {0: {**PAUSED_WORK, "economy.found_town": 1}},
+            "PATS": {
+                0: {
+                    **PAUSED_WORK,
+                    "economy.found_town": 1,
+                    # Crosses 2000-12-31 -> 2001-01-01 in DEM without Euro conversion or news.
+                    "locale.currency": 8,
+                }
+            },
             "PLYR": {
                 0: {
                     "money": 186_634_126,
@@ -9995,12 +10002,31 @@ industry_list = CTRL+SHIFT+J
             click("main toolbar: end the pause for company newspaper", 10, 11),
             pause("company exclusive-rights newspaper slides in", 120),
             click("main toolbar: pause on company newspaper", 10, 11),
+            key("close company newspaper", "space"),
+            choose(
+                "messages menu: open message history before NewGRF reload",
+                (MENUS["messages"], 11),
+                38,
+            ),
+            choose("settings menu: open NewGRF settings", (52, 11), 58),
+            click("available: select Disable AirTaxi", 150, 290),
+            click("available: add Disable AirTaxi", 158, 402),
+            click("apply changes: open confirmation", 516, 408),
+            click("confirmation: answer Yes to reload NewGRFs", 367, 275),
+            click("NewGRF settings: close after reload", 78, 52),
         ),
         commands=("CmdFoundTown", "CmdPause", "CmdDoTownAction"),
         save=LATER_SAVE,
-        files=CLEAR_CONSOLE,
+        files={
+            **CLEAR_CONSOLE,
+            "newgrf/disable-airtaxi.grf": newgrf_settings.DISABLE_AIRTAXI_GRF,
+        },
         settings={
-            "gui": {"coloured_news_year": 2002, "show_finances": "false"},
+            "gui": {
+                "coloured_news_year": 2002,
+                "show_finances": "false",
+                "scenario_developer": "true",
+            },
             "news_display": {
                 "open": "full",
                 "economy": "full",
@@ -10151,7 +10177,7 @@ industry_list = CTRL+SHIFT+J
                 "accident": "off",
                 "company_info": "off",
                 "close": "off",
-                "economy": "off",
+                "economy": "full",
                 "production_player": "off",
                 "production_other": "off",
                 "production_nobody": "off",
@@ -10162,8 +10188,16 @@ industry_list = CTRL+SHIFT+J
             },
         },
         changes={
-            "DATE": {0: {"pause_mode": 1}},
-            "PATS": {0: PAUSED_WORK},
+            # Crosses 2001-12-31 -> 2002-01-01 in CHF (non-converting) without Euro news.
+            "DATE": {
+                0: {
+                    "date": 730846 + 365,
+                    "economy_date": 730846 + 365,
+                    "pause_mode": 1,
+                }
+            },
+            "ENGN": {239: {"flags": 1}},
+            "PATS": {0: {**PAUSED_WORK, "locale.currency": 6}},
             "PLYR": {
                 0: {
                     "money": 100_000,

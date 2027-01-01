@@ -1676,7 +1676,7 @@ impl<'a> Game<'a> {
             NewsType::AccidentOther
         };
 
-        add_tile_news_item(&headline, newstype, v.v.tile(), StationID::Invalid);
+        add_tile_news_item(headline, newstype, v.v.tile(), StationID::Invalid);
 
         crate::station::spatial::modify_station_rating_around(
             self.ss,
@@ -1865,7 +1865,7 @@ impl<'a> Game<'a> {
                         | StationHadVehicleOfType::HVOT_BUS,
                 );
                 add_vehicle_news_item(
-                    &get_encoded_string(
+                    get_encoded_string(
                         if road_type_is_road(v.v.roadtype()) {
                             STR_NEWS_FIRST_BUS_ARRIVAL
                         } else {
@@ -1901,7 +1901,7 @@ impl<'a> Game<'a> {
                         | StationHadVehicleOfType::HVOT_TRUCK,
                 );
                 add_vehicle_news_item(
-                    &get_encoded_string(
+                    get_encoded_string(
                         if road_type_is_road(v.v.roadtype()) {
                             STR_NEWS_FIRST_TRUCK_ARRIVAL
                         } else {

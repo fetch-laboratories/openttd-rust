@@ -1018,9 +1018,9 @@ impl WidgetRef {
         /// Colour of highlight.
         get highlight_colour: TextColour;
         /// Colour of text within widget.
-        both text_colour, set_text_colour: TextColour;
+        @public both text_colour, set_text_colour: TextColour;
         /// Size of text within widget.
-        both text_size, set_text_size: FontSize;
+        @public both text_size, set_text_size: FontSize;
         /// Alignment of text/image within widget.
         both align, set_align: StringAlignment;
     }

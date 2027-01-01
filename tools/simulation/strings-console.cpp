@@ -16,7 +16,6 @@
 #include "group_cmd.h"
 #include "industry.h"
 #include "language.h"
-#include "news_gui.h"
 #include "openttd.h"
 #include "rev.h"
 #include "settings_type.h"
@@ -653,16 +652,9 @@ static void CurrencyChanges()
 	for (int year : {2000, 2001}) {
 		for (uint8_t currency : {CURRENCY_DEM, CURRENCY_CHF, CURRENCY_EUR}) {
 			_settings_game.locale.currency = currency;
-			/* The day's other timers may announce a vehicle too. */
-			auto economy_news = [] { return std::ranges::count(GetNews(), NewsType::Economy, &NewsItem::type); };
-			const auto news = economy_news();
 			C::SetDate(C::ConvertYMDToDate(C::Year{year}, 11, 31), Ticks::DAY_TICKS - 1);
 			FixtureClockElapsed<C>();
-			const bool added = economy_news() != news;
-			fmt::print(stderr, "STRINGS new-year {} {} {} {}\n", C::year, currency, _settings_game.locale.currency, added);
-			if (!added) continue;
-			auto item = std::ranges::find(GetNews(), NewsType::Economy, &NewsItem::type);
-			fmt::print(stderr, "STRINGS news {} {}\n", static_cast<int>(item->style), Hex(item->GetStatusText()));
+			fmt::print(stderr, "STRINGS new-year {} {} {}\n", C::year, currency, _settings_game.locale.currency);
 		}
 	}
 }

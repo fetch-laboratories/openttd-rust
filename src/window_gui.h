@@ -125,13 +125,6 @@ inline void DrawFrameRect(const Rect &r, Colours colour, FrameFlags flags)
 	DrawFrameRect(r.left, r.top, r.right, r.bottom, colour, flags);
 }
 
-/** Draw a caption bar in the colour of the window, whose 'owner' may give it another one. */
-inline void DrawCaption(const Rect &r, Colours colour, Owner owner, TextColour text_colour, std::string_view str, StringAlignment align, FontSize fs)
-{
-	const TextStyle style{text_colour, align, false, fs};
-	openttd_rust_draw_caption(&r, colour, owner.base(), {reinterpret_cast<const uint8_t *>(str.data()), str.size()}, &style);
-}
-
 /** How do we the window to be placed? */
 enum WindowPosition : uint8_t {
 	WDP_MANUAL,        ///< Manually align the window (so no automatic location finding)
@@ -1059,8 +1052,6 @@ Twindow *AllocateWindowDescFront(WindowDesc &desc, WindowNumber window_number, T
 	if (w != nullptr) return Treturn_existing ? w : nullptr;
 	return new Twindow(desc, window_number, std::forward<Targs>(extra_arguments)...);
 }
-
-inline void PositionNewsMessage(Window *w) { openttd_rust_position_news_message(w); }
 
 /**
  * Relocate all windows to fit the new size of the game application screen

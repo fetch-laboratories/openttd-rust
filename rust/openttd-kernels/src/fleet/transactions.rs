@@ -72,8 +72,6 @@ crate::abi::service_table! {
         pub(crate) build: extern "C" fn() -> &'static build::Services,
         /// The engine capabilities table.
         pub(crate) capabilities: &'static crate::engine_capabilities::Services = &crate::engine_capabilities::TEST_TABLE,
-        /// `ChangeVehicleNews(from_index, to_index)` (`news_gui.cpp`).
-        pub(crate) change_vehicle_news: extern "C" fn(u32, u32),
         /// The command table.
         pub(crate) commands: *const CommandServices,
         /// The base vehicle table.
@@ -568,7 +566,7 @@ fn build_replacement_vehicle(
 
         crate::news_func::add_vehicle_advice_news_item(
             AdviceType::AutorenewFailed,
-            &headline,
+            headline,
             old_veh_id,
         );
         cost.zero();
@@ -885,7 +883,7 @@ fn copy_head_specific_things(
         /* Switch vehicle windows/news to the new vehicle, so they are not closed/deleted when the old vehicle is sold */
         crate::window_func::change_vehicle_viewports(old_head.index(), new_head.index());
         crate::window_func::change_vehicle_view_window(old_head.index(), new_head.index());
-        (w.change_vehicle_news)(old_head.index().base(), new_head.index().base());
+        crate::news_gui::change_vehicle_news(old_head.index(), new_head.index());
     }
 }
 

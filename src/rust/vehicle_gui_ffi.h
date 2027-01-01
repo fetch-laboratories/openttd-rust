@@ -17,7 +17,6 @@ void OPENTTD_RUST_CALL openttd_rust_build_gui_group_list(void *list, bool fold, 
 void OPENTTD_RUST_CALL openttd_rust_draw_vehicle_image(const OpenTTDVehicle *v, const Rect *r, uint32_t selection, EngineImageType image_type, int32_t skip, uint32_t drag_dest);
 void OPENTTD_RUST_CALL openttd_rust_set_mouse_cursor_vehicle(const OpenTTDVehicle *v, EngineImageType image_type);
 uint8_t OPENTTD_RUST_CALL openttd_rust_show_cargo_icon_overlay();
-void OPENTTD_RUST_CALL openttd_rust_show_company_group_for_vehicle(const OpenTTDVehicle *v);
 void OPENTTD_RUST_CALL openttd_rust_show_vehicle_list_window_depot(uint8_t company, uint8_t vehicle_type, uint32_t depot_tile);
 void OPENTTD_RUST_CALL openttd_rust_show_vehicle_list_window_shared_orders(const OpenTTDVehicle *v);
 void OPENTTD_RUST_CALL openttd_rust_show_vehicle_refit_window(const OpenTTDVehicle *v, uint8_t order, OpenTTDWindow *parent, bool auto_refit);

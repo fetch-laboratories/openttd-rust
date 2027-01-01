@@ -579,7 +579,7 @@ fn disaster_tick_zeppeliner(t: &Tables<'_>, v: DisasterVehicle) -> bool {
             reset_age(v.v);
 
             add_tile_news_item(
-                &get_encoded_string(
+                get_encoded_string(
                     STR_NEWS_DISASTER_ZEPPELIN,
                     &[Integer(u64::from(
                         world.get_station_index(v.v.tile()).base(),
@@ -798,7 +798,7 @@ fn disaster_tick_ufo(t: &Tables<'_>, ufo: DisasterVehicle) -> bool {
             unsafe { crate::road::set_disaster_vehicle(road, VehicleID::Invalid) };
 
             add_tile_news_item(
-                &get_encoded_string(STR_NEWS_DISASTER_SMALL_UFO, &[]),
+                get_encoded_string(STR_NEWS_DISASTER_SMALL_UFO, &[]),
                 NewsType::Accident,
                 target.tile(),
                 StationID::Invalid,
@@ -927,7 +927,7 @@ fn disaster_tick_aircraft(
             destruct_industry(t, i);
 
             add_industry_news_item(
-                &get_encoded_string(
+                get_encoded_string(
                     news_message,
                     &[Integer(u64::from(crate::industry::town_index(i).base()))],
                 ),
@@ -1070,7 +1070,7 @@ fn disaster_tick_big_ufo(t: &Tables<'_>, v: DisasterVehicle) -> bool {
         let town =
             crate::town::spatial::closest_town_from_tile(t.shared, v.v.dest_tile(), u32::MAX);
         add_tile_news_item(
-            &get_encoded_string(
+            get_encoded_string(
                 STR_NEWS_DISASTER_BIG_UFO,
                 &[Integer(u64::from(crate::town::index(town).base()))],
             ),
@@ -1583,7 +1583,7 @@ fn disaster_coal_mine_init(t: &Tables<'_>) {
                 let world = t.world();
                 let map = world.dimensions;
                 add_tile_news_item(
-                    &get_encoded_string(
+                    get_encoded_string(
                         STR_NEWS_DISASTER_COAL_MINE_SUBSIDENCE,
                         &[Integer(u64::from(crate::industry::town_index(i).base()))],
                     ),
