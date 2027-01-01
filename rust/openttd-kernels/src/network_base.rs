@@ -23,6 +23,8 @@ use crate::network_type::{ClientID, ClientPoolID, DestType};
 use crate::pool::{PoolCore, RecordPool, pool_record};
 use crate::raw_field::record_accessors;
 use crate::services::ByteSpan;
+use crate::strings_func::{get_encoded_string, get_string};
+use crate::strings_type::{EncodedString, StringID, StringParameterData};
 use crate::timer_game_economy::EconomyDate;
 use crate::window_func::invalidate_window_data;
 use crate::window_type::{WindowClass, WindowNumber};
@@ -170,6 +172,26 @@ impl ClientInfoRef {
     pub fn copy_name(self) -> Vec<u8> {
         // SAFETY: The module's contract; the borrow ends with the copy.
         unsafe { self.client_name().bytes() }.to_vec()
+    }
+
+    /// `GetString(string, ci->client_name)`: format `string` with this client's name as its
+    /// sole string parameter, without copying the name first.
+    #[must_use]
+    pub fn format_name(self, string: StringID) -> Vec<u8> {
+        // SAFETY: The module's contract; `get_string` changes no client, and the borrow ends
+        // before returning.
+        let name = unsafe { self.client_name().bytes() };
+        get_string(string, [StringParameterData::String(name)])
+    }
+
+    /// `GetEncodedString(string, ci->client_name)`: encode `string` with this client's name as
+    /// its sole string parameter, without copying the name first.
+    #[must_use]
+    pub fn encode_name(self, string: StringID) -> EncodedString {
+        // SAFETY: The module's contract; `get_encoded_string` changes no client, and the borrow
+        // ends before returning.
+        let name = unsafe { self.client_name().bytes() };
+        get_encoded_string(string, &[StringParameterData::String(name)])
     }
 
     /// A copy of `client_name` when it starts with `prefix`.

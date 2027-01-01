@@ -31,7 +31,7 @@ use openttd_kernels::gui_api::{
     TextStyle, TooltipCloseCondition, WidgetDimensions, WidgetID, WidgetSize, WidgetType,
     WindowCell, WindowClass, WindowDefaultFlags, WindowHandler, WindowNumber, WindowPosition,
     WindowRef, allocate_window_desc_front, draw_frame_rect, draw_sprite_ignore_padding,
-    draw_string, get_colour_gradient, get_company_palette, get_encoded_string, get_height,
+    draw_string_in, get_colour_gradient, get_company_palette, get_encoded_string, get_height,
     get_scaled_sprite_size, get_string, gfx_fill_rect, grey_scale, make_drop_down_list_string_item,
     mark_whole_screen_dirty, maxdim, network_client_request_move, network_company_has_clients,
     network_max_companies_allowed, network_max_companies_reached, network_server,
@@ -120,9 +120,19 @@ fn set_admin_company_id(id: CompanyID) {
 
 /// The possible entries in a `DropDown` for an admin (`DropDownAdmin`).
 /// Client and companies are mixed; they just have to be unique.
-const DD_CLIENT_ADMIN_KICK: i32 = 0;
-const DD_CLIENT_ADMIN_BAN: i32 = 1;
-const DD_COMPANY_ADMIN_RESET: i32 = 2;
+#[repr(transparent)]
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct DropDownAdmin(u8);
+
+impl DropDownAdmin {
+    const DD_CLIENT_ADMIN_KICK: Self = Self(0);
+    const DD_CLIENT_ADMIN_BAN: Self = Self(1);
+    const DD_COMPANY_ADMIN_RESET: Self = Self(2);
+
+    const fn to_underlying(self) -> u8 {
+        self.0
+    }
+}
 
 /// `AdminClientKickCallback`: callback function for admin command to kick client.
 static ADMIN_CLIENT_KICK_CALLBACK: QueryCallback = QueryCallback(|_, confirmed| {
@@ -358,10 +368,8 @@ impl ButtonLine {
                 TextColour::TC_SILVER,
             )
         };
-        draw_string(
-            tr.left,
-            tr.right,
-            tr.top,
+        draw_string_in(
+            tr,
             &text,
             TextStyle {
                 colour,
@@ -401,12 +409,9 @@ impl ButtonLine {
             tr = tr.indent(d.width.cast_signed().wrapping_add(hsep), rtl);
         }
 
-        let name = ci.copy_name();
-        draw_string(
-            tr.left,
-            tr.right,
-            tr.top,
-            &get_string(STR_JUST_RAW_STRING, [String(&name)]),
+        draw_string_in(
+            tr,
+            &ci.format_name(STR_JUST_RAW_STRING),
             TextStyle {
                 colour: TextColour::TC_BLACK,
                 ..TextStyle::DEFAULT
@@ -565,13 +570,13 @@ impl NetworkClientListWindow {
                 let mut list = DropDownList::new();
                 list.push(make_drop_down_list_string_item(
                     get_string(STR_NETWORK_CLIENT_LIST_ADMIN_CLIENT_KICK, []),
-                    DD_CLIENT_ADMIN_KICK,
+                    DropDownAdmin::DD_CLIENT_ADMIN_KICK.to_underlying().into(),
                     false,
                     false,
                 ));
                 list.push(make_drop_down_list_string_item(
                     get_string(STR_NETWORK_CLIENT_LIST_ADMIN_CLIENT_BAN, []),
-                    DD_CLIENT_ADMIN_BAN,
+                    DropDownAdmin::DD_CLIENT_ADMIN_BAN.to_underlying().into(),
                     false,
                     false,
                 ));
@@ -582,9 +587,9 @@ impl NetworkClientListWindow {
                 let mut list = DropDownList::new();
                 list.push(make_drop_down_list_string_item(
                     get_string(STR_NETWORK_CLIENT_LIST_ADMIN_COMPANY_RESET, []),
-                    DD_COMPANY_ADMIN_RESET,
-                    false,
+                    DropDownAdmin::DD_COMPANY_ADMIN_RESET.to_underlying().into(),
                     network_company_has_clients(company_id),
+                    false,
                 ));
                 self.dd_company_id.set(company_id);
                 Self::show_admin_dropdown(w, pt, list);
@@ -779,19 +784,19 @@ impl WindowHandler for NetworkClientListWindow {
     fn update_widget_size(&self, _w: WindowRef, widget: WidgetID, size: &mut WidgetSize) {
         match widget {
             WID_CL_SERVER_NAME | WID_CL_CLIENT_NAME => {
-                let name = if widget == WID_CL_SERVER_NAME {
-                    if network_server() {
+                let str = if widget == WID_CL_SERVER_NAME {
+                    let name = if network_server() {
                         setting_text(&settings_client().network.server_name)
                     } else {
                         network_server_name()
-                    }
+                    };
+                    get_string(STR_JUST_RAW_STRING, [String(&name)])
+                } else if let Some(own_ci) = ClientInfoRef::get_by_client_id(own_client_id()) {
+                    own_ci.format_name(STR_JUST_RAW_STRING)
                 } else {
-                    ClientInfoRef::get_by_client_id(own_client_id()).map_or_else(
-                        || setting_text(&settings_client().network.client_name),
-                        ClientInfoRef::copy_name,
-                    )
+                    let name = setting_text(&settings_client().network.client_name);
+                    get_string(STR_JUST_RAW_STRING, [String(&name)])
                 };
-                let str = get_string(STR_JUST_RAW_STRING, [String(&name)]);
                 size.size = bounding_box(&str);
                 // By default, don't open the window too wide.
                 size.size.width = size.size.width.min(scale_gui_trad(200).cast_unsigned());
@@ -1046,38 +1051,30 @@ impl WindowHandler for NetworkClientListWindow {
             }
 
             WID_CL_MATRIX => {
-                let query = match index {
-                    DD_CLIENT_ADMIN_KICK => {
+                let query = match u8::try_from(index).map(DropDownAdmin) {
+                    Ok(DropDownAdmin::DD_CLIENT_ADMIN_KICK) => {
                         let client_id = self.dd_client_id.get();
                         set_admin_client_id(client_id);
                         ClientInfoRef::get_by_client_id(client_id).map(|ci| {
-                            let name = ci.copy_name();
                             (
                                 &ADMIN_CLIENT_KICK_CALLBACK,
-                                get_encoded_string(
-                                    STR_NETWORK_CLIENT_LIST_ASK_CLIENT_KICK,
-                                    &[String(&name)],
-                                ),
+                                ci.encode_name(STR_NETWORK_CLIENT_LIST_ASK_CLIENT_KICK),
                             )
                         })
                     }
 
-                    DD_CLIENT_ADMIN_BAN => {
+                    Ok(DropDownAdmin::DD_CLIENT_ADMIN_BAN) => {
                         let client_id = self.dd_client_id.get();
                         set_admin_client_id(client_id);
                         ClientInfoRef::get_by_client_id(client_id).map(|ci| {
-                            let name = ci.copy_name();
                             (
                                 &ADMIN_CLIENT_BAN_CALLBACK,
-                                get_encoded_string(
-                                    STR_NETWORK_CLIENT_LIST_ASK_CLIENT_BAN,
-                                    &[String(&name)],
-                                ),
+                                ci.encode_name(STR_NETWORK_CLIENT_LIST_ASK_CLIENT_BAN),
                             )
                         })
                     }
 
-                    DD_COMPANY_ADMIN_RESET => {
+                    Ok(DropDownAdmin::DD_COMPANY_ADMIN_RESET) => {
                         let company_id = self.dd_company_id.get();
                         set_admin_company_id(company_id);
                         Some((

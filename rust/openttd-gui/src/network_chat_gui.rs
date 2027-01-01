@@ -21,7 +21,7 @@ use openttd_kernels::gui_api::{
 use openttd_kernels::network_type::{ClientID, DestType, NetworkAction};
 use openttd_kernels::services_assert::native_assert;
 use openttd_kernels::strings_type::StringID;
-use openttd_kernels::strings_type::StringParameterData::{Integer, String};
+use openttd_kernels::strings_type::StringParameterData::Integer;
 use openttd_kernels::table::strings::{
     STR_NETWORK_CHAT_ALL_CAPTION, STR_NETWORK_CHAT_CLIENT_CAPTION,
     STR_NETWORK_CHAT_COMPANY_CAPTION, STR_NETWORK_CHAT_OSKTITLE, STR_NETWORK_CHAT_SEND, STR_NULL,
@@ -211,8 +211,7 @@ impl WindowHandler for NetworkChatWindow {
                 self.dest.cast_unsigned(),
             ))
             .expect("client exists while chat window is open");
-            let name = ci.copy_name();
-            return get_string(STR_NETWORK_CHAT_CLIENT_CAPTION, [String(&name)]);
+            return ci.format_name(STR_NETWORK_CHAT_CLIENT_CAPTION);
         }
 
         get_string(CHAT_CAPTIONS[dtype], [])

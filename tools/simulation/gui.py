@@ -1925,6 +1925,12 @@ def guest_chat_steps(
     )
     return (
         *enter,
+        together(
+            "chat: send company chat to spectators (nonzero destination) from client list",
+            click("", 198, 177),
+            text("", "Hello team"),
+            key("", "return"),
+        ),
         key("close the client list", "delete"),
         # Four chat keys while Guest has a team member (Client 3 in Company 0).
         together(
@@ -2254,7 +2260,15 @@ def host_client_list_steps() -> tuple[Step, ...]:
         ),
         # Authorize Alice (spectator).
         click("authorize Alice for company 0", 167, 200),
-        # Company admin menu: Reset is disabled while company has clients; close outside.
+        # Company admin menu: Reset is disabled while company has clients; clicking it does
+        # nothing, and closing outside takes no action.
+        unseen(
+            drag(
+                "company admin menu: clicking disabled reset does nothing",
+                (198, 155),
+                (198, 165),
+            )
+        ),
         carry(
             "company admin menu: reset disabled, close outside",
             (198, 155),
