@@ -215,21 +215,24 @@ pub(crate) unsafe fn get_grf_town_name_list() -> &'static [StringID] {
     unsafe { &*GRF_TOWNNAME_NAMES.get() }
 }
 
-/// `GetGRFTownNameList().size()`.
-#[expect(unsafe_code, reason = "reads the length of the process-wide list")]
+/// Copy of `GetGRFTownNameList()` for GUI dropdown builders; ends the global borrow immediately.
+#[expect(
+    unsafe_code,
+    reason = "copies the process-wide list via get_grf_town_name_list"
+)]
 #[must_use]
-pub fn grf_town_name_count() -> usize {
-    // SAFETY: The module's contract; the borrow ends here.
-    unsafe { (*GRF_TOWNNAME_NAMES.get()).len() }
+pub fn grf_town_name_list() -> Vec<StringID> {
+    // SAFETY: The module's contract; the borrow ends before returning.
+    unsafe { get_grf_town_name_list() }.to_vec()
 }
 
 /// `GetGRFTownNameName`: return the `StringID` for `NewGRF` town-name generator `gen`, or
 /// `STR_UNDEFINED` if out of range.
-#[expect(unsafe_code, reason = "copies one element of the process-wide list")]
+#[expect(unsafe_code, reason = "reads one element via get_grf_town_name_list")]
 #[must_use]
 pub fn get_grf_town_name_name(gen_: u16) -> StringID {
     // SAFETY: The module's contract; the borrow ends here.
-    unsafe { &*GRF_TOWNNAME_NAMES.get() }
+    unsafe { get_grf_town_name_list() }
         .get(usize::from(gen_))
         .copied()
         .unwrap_or(STR_UNDEFINED)

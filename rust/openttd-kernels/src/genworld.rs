@@ -1189,9 +1189,11 @@ pub fn start_new_game_without_gui(seed: u32) {
 #[cfg(test)]
 mod tests {
     use super::{
-        Failure, GENERATE_NEW_SEED, GWAbortProc, GenWorldInfo, GenWorldMode,
-        abort_generating_world, generate_world, generate_world_set_abort_callback,
-        handle_generating_world_abortion, is_generating_world_aborted, store_automatic_settings,
+        Failure, GENERATE_NEW_SEED, GWAbortProc, GenWorldInfo, GenWorldMode, GenWorldProgress,
+        abort_generating_world, gen_world_status, generate_world,
+        generate_world_set_abort_callback, handle_generating_world_abortion,
+        increase_generating_world_progress, is_generating_world_aborted, last_dedicated_percent,
+        prepare_generate_world_progress, set_generating_world_progress, store_automatic_settings,
     };
     use crate::company_func::set_current_company;
     use crate::company_type::CompanyID;
@@ -1335,5 +1337,51 @@ mod tests {
             assert_eq!(RAN.get(), ran);
             assert_eq!(crate::session::switch_mode(), switch);
         }
+    }
+
+    /// `_SetGeneratingWorldProgress` computes `percent` from completed tasks (`current - 1`),
+    /// throttles dedicated-server output to >=5% steps (or multiples of 5% with >2% delta), and
+    /// resets `last_dedicated_percent` when a later world drops below it.
+    #[test]
+    fn dedicated_progress_uses_completed_tasks_and_resets_between_worlds() {
+        crate::services_assert::isolate_test!(isolate_test_record);
+        crate::progress::set_modal_progress(true);
+        crate::network::set_network_dedicated(true);
+        prepare_generate_world_progress();
+        last_dedicated_percent().set(0);
+
+        // GWP_TOWN spans [20, 40); total=10 => each completed task adds 2%.
+        set_generating_world_progress(GenWorldProgress::GWP_TOWN, 10).unwrap();
+        assert_eq!(gen_world_status().0, 20);
+        assert_eq!(last_dedicated_percent().get(), 20);
+
+        // current=1 => completed=0 => still 20% (not > last_percent + 2).
+        increase_generating_world_progress(GenWorldProgress::GWP_TOWN).unwrap();
+        assert_eq!(gen_world_status().0, 20);
+        assert_eq!(last_dedicated_percent().get(), 20);
+
+        // current=2 => completed=1 => 22% (not multiple of 5 and <= 25).
+        increase_generating_world_progress(GenWorldProgress::GWP_TOWN).unwrap();
+        assert_eq!(gen_world_status().0, 22);
+        assert_eq!(last_dedicated_percent().get(), 20);
+
+        // current=3 => completed=2 => 24% (still <= 25).
+        increase_generating_world_progress(GenWorldProgress::GWP_TOWN).unwrap();
+        assert_eq!(gen_world_status().0, 24);
+        assert_eq!(last_dedicated_percent().get(), 20);
+
+        // current=4 => completed=3 => 26% (> 25, emits 26).
+        increase_generating_world_progress(GenWorldProgress::GWP_TOWN).unwrap();
+        assert_eq!(gen_world_status().0, 26);
+        assert_eq!(last_dedicated_percent().get(), 26);
+
+        // Starting a new world at GWP_LANDSCAPE (5% < 26%) resets last_dedicated_percent to 0
+        // and records 5%.
+        set_generating_world_progress(GenWorldProgress::GWP_LANDSCAPE, 3).unwrap();
+        assert_eq!(gen_world_status().0, 5);
+        assert_eq!(last_dedicated_percent().get(), 5);
+
+        crate::progress::set_modal_progress(false);
+        crate::network::set_network_dedicated(false);
     }
 }

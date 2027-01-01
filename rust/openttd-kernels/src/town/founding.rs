@@ -814,6 +814,7 @@ fn found_town_news(current: CompanyID, town: TownID, tile: Tile) {
 }
 /// # Safety
 /// As `generate_towns`.
+#[expect(unsafe_code, reason = "C ABI export calling generate_towns")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_town_generate_abi(
     s: *const FoundingServices,
@@ -824,6 +825,7 @@ pub unsafe extern "C" fn openttd_rust_town_generate_abi(
 ) -> u8 {
     let context = FoundTownContext { s, road };
     let number = has_number.then_some(number);
+    // SAFETY: This function's contract; `s` and `road` remain live for the call.
     u8::from(unsafe { generate_towns(context, layout, number) }.unwrap_or(false))
 }
 /// Generate towns for the Scenario Editor Random Towns button or world generation.

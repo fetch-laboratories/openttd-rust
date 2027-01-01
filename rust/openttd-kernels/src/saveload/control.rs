@@ -98,10 +98,16 @@ static FILE_TO_SAVELOAD: GameState<FileToSaveLoad> = GameState::new(FileToSaveLo
 
 /// `_file_to_saveload`, for one access.
 #[expect(unsafe_code, reason = "a borrow of the serialized global")]
-pub fn file_to_saveload<R>(f: impl FnOnce(&mut FileToSaveLoad) -> R) -> R {
+pub(crate) fn file_to_saveload<R>(f: impl FnOnce(&mut FileToSaveLoad) -> R) -> R {
     // SAFETY: The module's contract; the borrow is local to `f`, which calls nothing that
     // reaches the global.
     f(unsafe { &mut *FILE_TO_SAVELOAD.get() })
+}
+
+/// The encoded title of `_file_to_saveload`.
+#[must_use]
+pub fn file_to_saveload_title() -> crate::strings_type::EncodedString {
+    file_to_saveload(|file| crate::strings_type::EncodedString::from_native(file.title.as_slice()))
 }
 
 impl FileToSaveLoad {

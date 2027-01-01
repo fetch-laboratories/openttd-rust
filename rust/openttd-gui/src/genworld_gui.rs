@@ -11,6 +11,7 @@ use crate::dropdown::{show_drop_down_list, show_drop_down_menu};
 use crate::misc_gui::{show_query, show_query_string};
 use crate::newgrf_gui::settings::show_newgrf_settings;
 use crate::rail_gui::pip;
+use openttd_core::bitmath_func::set_bit;
 use openttd_core::strings_type::TextDirection;
 use openttd_kernels::gfx_type::{Colours, FontSize, StringAlignment, TextColour};
 use openttd_kernels::gui_api::{
@@ -26,12 +27,12 @@ use openttd_kernels::gui_api::{
     SPR_SELECT_TEMPERATE, SPR_SELECT_TOYLAND, TextStyle, WidgetDimensions, WidgetID, WidgetSize,
     WidgetType, WindowCell, WindowClass, WindowDefaultFlag, WindowDefaultFlags, WindowFlag,
     WindowHandler, WindowNumber, WindowNumberEnum, WindowPosition, WindowRef,
-    abort_generating_world, allocate_window_desc_front, bring_window_to_front_by_id, centre_bounds,
-    clamp, close_window_by_class, convert_ymd_to_date, current_text_dir, draw_frame_rect,
-    draw_string, file_to_saveload, game_mode, gen_world_status, get_encoded_string,
-    get_grf_town_name_name, get_height, get_heightmap_dimensions, get_param_max_value, get_string,
-    get_string_bounding_box, get_string_list_bounding_box, grf_town_name_count, grfconfig_newgame,
-    has_modal_progress, interactive_random, invalidate_window_classes_data,
+    abort_generating_world, allocate_window_desc_front, bring_window_to_front_by_id, clamp,
+    close_window_by_class, convert_ymd_to_date, current_text_dir, draw_frame_rect, draw_string,
+    draw_string_in, file_to_saveload_heightmap_dimensions, file_to_saveload_title, game_mode,
+    gen_world_status, get_encoded_string, get_grf_town_name_name, get_height, get_param_max_value,
+    get_string, get_string_bounding_box, get_string_list_bounding_box, grf_town_name_list,
+    grfconfig_newgame, has_modal_progress, interactive_random, invalidate_window_classes_data,
     is_generating_world_aborted, make_drop_down_list_divider_item, make_drop_down_list_string_item,
     maxdim, new_window, parse_signed_integer_clamped, set_left_button_clicked, set_mouse_cursor,
     set_mouse_cursor_busy, set_window_dirty, settings_newgame, show_ai_config_window,
@@ -141,8 +142,8 @@ fn get_map_height_limit() -> u32 {
 /// Changes landscape type and sets genworld window dirty (`SetNewLandscapeType`).
 fn set_new_landscape_type(landscape: LandscapeType) {
     settings_newgame().game_creation.landscape.set(landscape);
-    invalidate_window_classes_data(WindowClass::WC_SELECT_GAME, 0, true);
-    invalidate_window_classes_data(WindowClass::WC_GENERATE_LANDSCAPE, 0, true);
+    invalidate_window_classes_data(WindowClass::WC_SELECT_GAME, 0, false);
+    invalidate_window_classes_data(WindowClass::WC_GENERATE_LANDSCAPE, 0, false);
 }
 
 const ASPECT_UP_DOWN: AspectFlags = AspectFlags::from_element(AspectFlag::ResizeX);
@@ -432,9 +433,7 @@ fn build_town_name_drop_down() -> DropDownList {
     let mut list = DropDownList::new();
 
     /* Add and sort newgrf townnames generators */
-    let count = grf_town_name_count();
-    for i in 0..count {
-        let name = get_grf_town_name_name(i as u16);
+    for (i, name) in grf_town_name_list().into_iter().enumerate() {
         list.push(make_drop_down_list_string_item(
             get_string(name, []),
             BUILTIN_TOWNNAME_GENERATOR_COUNT
@@ -640,15 +639,267 @@ impl GenerateLandscapeWindow {
             },
         )
     }
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "town_name minus BUILTIN_TOWNNAME_GENERATOR_COUNT fits in u16"
+    )]
+    fn difficulty_dropdown_string(widget: WidgetID) -> Option<Vec<u8>> {
+        let settings = settings_newgame();
+        match widget {
+            WID_GL_TOWN_PULLDOWN => {
+                if game_mode() == GameMode::GM_EDITOR {
+                    return Some(get_string(STR_CONFIG_SETTING_OFF, []));
+                }
+                if u32::from(settings.difficulty.number_towns.get())
+                    == CUSTOM_TOWN_NUMBER_DIFFICULTY
+                {
+                    return Some(get_string(
+                        STR_NUM_CUSTOM_NUMBER,
+                        [Integer(u64::from(
+                            settings.game_creation.custom_town_number.get(),
+                        ))],
+                    ));
+                }
+                Some(get_string(
+                    NUM_TOWNS[usize::from(settings.difficulty.number_towns.get())],
+                    [],
+                ))
+            }
+            WID_GL_TOWNNAME_DROPDOWN => {
+                let gen_ = u32::from(settings.game_creation.town_name.get());
+                let name = if gen_ < BUILTIN_TOWNNAME_GENERATOR_COUNT {
+                    StringID::from_base(STR_MAPGEN_TOWN_NAME_ORIGINAL_ENGLISH.base() + gen_)
+                } else {
+                    get_grf_town_name_name((gen_ - BUILTIN_TOWNNAME_GENERATOR_COUNT) as u16)
+                };
+                Some(get_string(name, []))
+            }
+            WID_GL_INDUSTRY_PULLDOWN => {
+                if game_mode() == GameMode::GM_EDITOR {
+                    return Some(get_string(STR_CONFIG_SETTING_OFF, []));
+                }
+                let density = settings.difficulty.industry_density.get();
+                if density == IndustryDensity::ID_CUSTOM {
+                    return Some(get_string(
+                        STR_NUM_CUSTOM_NUMBER,
+                        [Integer(u64::from(
+                            settings.game_creation.custom_industry_number.get(),
+                        ))],
+                    ));
+                }
+                Some(get_string(
+                    NUM_INDS[usize::from(density.to_underlying())],
+                    [],
+                ))
+            }
+            WID_GL_TERRAIN_PULLDOWN => {
+                let terrain = settings.difficulty.terrain_type.get();
+                if u32::from(terrain) == CUSTOM_TERRAIN_TYPE_NUMBER_DIFFICULTY {
+                    return Some(get_string(
+                        STR_TERRAIN_TYPE_CUSTOM_VALUE,
+                        [Integer(u64::from(
+                            settings.game_creation.custom_terrain_type.get(),
+                        ))],
+                    ));
+                }
+                Some(get_string(ELEVATIONS[usize::from(terrain)], []))
+            }
+            WID_GL_WATER_PULLDOWN => {
+                let sea = settings.difficulty.quantity_sea_lakes.get();
+                if u32::from(sea) == CUSTOM_SEA_LEVEL_NUMBER_DIFFICULTY {
+                    return Some(get_string(
+                        STR_SEA_LEVEL_CUSTOM_PERCENTAGE,
+                        [Integer(u64::from(
+                            settings.game_creation.custom_sea_level.get(),
+                        ))],
+                    ));
+                }
+                Some(get_string(SEA_LAKES[usize::from(sea)], []))
+            }
+            _ => None,
+        }
+    }
+
+    fn on_click_generate(&self, w: WindowRef) {
+        let settings = settings_newgame();
+        /* Get rotated map size. */
+        let (map_x, map_y) =
+            if settings.game_creation.heightmap_rotation.get() == HeightmapRotation::HM_CLOCKWISE {
+                (self.y.get(), self.x.get())
+            } else {
+                (self.x.get(), self.y.get())
+            };
+        let mode = self.mode.get();
+        if mode == GenerateLandscapeWindowMode::GLWM_HEIGHTMAP
+            && (map_x.wrapping_mul(2)
+                < (1_u32.wrapping_shl(u32::from(settings.game_creation.map_x.get())))
+                || map_x / 2 > (1_u32.wrapping_shl(u32::from(settings.game_creation.map_x.get())))
+                || map_y.wrapping_mul(2)
+                    < (1_u32.wrapping_shl(u32::from(settings.game_creation.map_y.get())))
+                || map_y / 2 > (1_u32.wrapping_shl(u32::from(settings.game_creation.map_y.get()))))
+        {
+            show_query(
+                get_encoded_string(STR_WARNING_HEIGHTMAP_SCALE_CAPTION, &[]),
+                get_encoded_string(STR_WARNING_HEIGHTMAP_SCALE_MESSAGE, &[]),
+                Some(w),
+                Some(QueryCallbackProc::Rust(&LANDSCAPE_GENERATION_CALLBACK)),
+                false,
+            );
+        } else {
+            start_generating_landscape(mode);
+        }
+    }
+
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "CUSTOM_SEA_LEVEL_NUMBER_DIFFICULTY fits in u8 bit index"
+    )]
+    fn on_click_dropdown(&self, w: WindowRef, widget: WidgetID) -> bool {
+        let settings = settings_newgame();
+        let menu = |strings: &[StringID], selected: u8, hidden: u32| {
+            show_drop_down_menu(w, strings, i32::from(selected), widget, 0, hidden, 0);
+        };
+        match widget {
+            WID_GL_MAPSIZE_X_PULLDOWN | WID_GL_MAPSIZE_Y_PULLDOWN => {
+                let selected = if widget == WID_GL_MAPSIZE_X_PULLDOWN {
+                    settings.game_creation.map_x.get()
+                } else {
+                    settings.game_creation.map_y.get()
+                };
+                show_drop_down_list(
+                    w,
+                    build_mapsize_drop_down(),
+                    i32::from(selected),
+                    widget,
+                    0,
+                    DropDownOptions::EMPTY,
+                );
+            }
+            WID_GL_TOWN_PULLDOWN => menu(&NUM_TOWNS, settings.difficulty.number_towns.get(), 0),
+            WID_GL_TOWNNAME_DROPDOWN => show_drop_down_list(
+                w,
+                build_town_name_drop_down(),
+                i32::from(settings.game_creation.town_name.get()),
+                widget,
+                0,
+                DropDownOptions::EMPTY,
+            ),
+            WID_GL_INDUSTRY_PULLDOWN => menu(
+                &NUM_INDS,
+                settings.difficulty.industry_density.get().to_underlying(),
+                0,
+            ),
+            WID_GL_HEIGHTMAP_ROTATION_PULLDOWN => menu(
+                &ROTATION,
+                settings
+                    .game_creation
+                    .heightmap_rotation
+                    .get()
+                    .to_underlying(),
+                0,
+            ),
+            WID_GL_TERRAIN_PULLDOWN => {
+                /* For the original map generation only the first four are valid. */
+                let hidden_mask = if settings.game_creation.land_generator.get()
+                    == LandscapeGenerator::LG_ORIGINAL
+                {
+                    !0xF_u32
+                } else {
+                    0
+                };
+                menu(
+                    &ELEVATIONS,
+                    settings.difficulty.terrain_type.get(),
+                    hidden_mask,
+                );
+            }
+            WID_GL_WATER_PULLDOWN => {
+                let mut hidden_mask = 0_u32;
+                /* Disable custom water level when the original map generator is active. */
+                if settings.game_creation.land_generator.get() == LandscapeGenerator::LG_ORIGINAL {
+                    set_bit(&mut hidden_mask, CUSTOM_SEA_LEVEL_NUMBER_DIFFICULTY as u8);
+                }
+                menu(
+                    &SEA_LAKES,
+                    settings.difficulty.quantity_sea_lakes.get(),
+                    hidden_mask,
+                );
+            }
+            WID_GL_RIVER_PULLDOWN => {
+                menu(&RIVERS, settings.game_creation.amount_of_rivers.get(), 0);
+            }
+            WID_GL_SMOOTHNESS_PULLDOWN => {
+                menu(&SMOOTHNESS, settings.game_creation.tgen_smoothness.get(), 0);
+            }
+            WID_GL_VARIETY_PULLDOWN => menu(&VARIETY, settings.game_creation.variety.get(), 0),
+            WID_GL_BORDERS_PULLDOWN => {
+                /* When loading a heightmap, hide the first option "Random". */
+                let hidden_mask = if self.mode.get() == GenerateLandscapeWindowMode::GLWM_HEIGHTMAP
+                {
+                    1_u32 << 0
+                } else {
+                    0
+                };
+                menu(
+                    &BORDERS,
+                    settings.game_creation.water_border_presets.get(),
+                    hidden_mask,
+                );
+            }
+            _ => return false,
+        }
+        true
+    }
+    fn on_click_query(&self, w: WindowRef, widget: WidgetID) -> bool {
+        let settings = settings_newgame();
+        let flags = QueryStringFlags::EMPTY.set(QueryStringFlag::EnableDefault);
+        let (value, caption, max_len, beep) = match widget {
+            WID_GL_HEIGHTMAP_HEIGHT_TEXT => (
+                u64::from(settings.game_creation.heightmap_height.get()),
+                STR_MAPGEN_HEIGHTMAP_HEIGHT_QUERY_CAPT,
+                4,
+                true,
+            ),
+            WID_GL_START_DATE_TEXT => (
+                u64::from(
+                    settings
+                        .game_creation
+                        .starting_year
+                        .get()
+                        .base()
+                        .cast_unsigned(),
+                ),
+                STR_MAPGEN_START_DATE_QUERY_CAPT,
+                8,
+                false,
+            ),
+            WID_GL_SNOW_COVERAGE_TEXT => (
+                u64::from(settings.game_creation.snow_coverage.get()),
+                STR_MAPGEN_SNOW_COVERAGE_QUERY_CAPT,
+                4,
+                true,
+            ),
+            WID_GL_DESERT_COVERAGE_TEXT => (
+                u64::from(settings.game_creation.desert_coverage.get()),
+                STR_MAPGEN_DESERT_COVERAGE_QUERY_CAPT,
+                4,
+                true,
+            ),
+            _ => return false,
+        };
+        self.show_number_query(w, widget, value, caption, max_len, flags);
+        if beep {
+            snd_click_beep();
+        }
+        true
+    }
 }
 
 impl WindowHandler for GenerateLandscapeWindow {
-    #[expect(
-        clippy::cast_possible_truncation,
-        clippy::too_many_lines,
-        reason = "the original's GetWidgetString switch; town_name minus BUILTIN_TOWNNAME_GENERATOR_COUNT fits in u16"
-    )]
     fn get_widget_string(&self, _w: WindowRef, widget: WidgetID, stringid: StringID) -> Vec<u8> {
+        if let Some(text) = Self::difficulty_dropdown_string(widget) {
+            return text;
+        }
         let settings = settings_newgame();
         let border_string = |flag| {
             let borders = settings.game_creation.water_borders.get();
@@ -690,73 +941,6 @@ impl WindowHandler for GenerateLandscapeWindow {
                     settings.game_creation.desert_coverage.get(),
                 ))],
             ),
-            WID_GL_TOWN_PULLDOWN => {
-                if game_mode() == GameMode::GM_EDITOR {
-                    return get_string(STR_CONFIG_SETTING_OFF, []);
-                }
-                if u32::from(settings.difficulty.number_towns.get())
-                    == CUSTOM_TOWN_NUMBER_DIFFICULTY
-                {
-                    return get_string(
-                        STR_NUM_CUSTOM_NUMBER,
-                        [Integer(u64::from(
-                            settings.game_creation.custom_town_number.get(),
-                        ))],
-                    );
-                }
-                get_string(
-                    NUM_TOWNS[usize::from(settings.difficulty.number_towns.get())],
-                    [],
-                )
-            }
-            WID_GL_TOWNNAME_DROPDOWN => {
-                let gen_ = u32::from(settings.game_creation.town_name.get());
-                let name = if gen_ < BUILTIN_TOWNNAME_GENERATOR_COUNT {
-                    StringID::from_base(STR_MAPGEN_TOWN_NAME_ORIGINAL_ENGLISH.base() + gen_)
-                } else {
-                    get_grf_town_name_name((gen_ - BUILTIN_TOWNNAME_GENERATOR_COUNT) as u16)
-                };
-                get_string(name, [])
-            }
-            WID_GL_INDUSTRY_PULLDOWN => {
-                if game_mode() == GameMode::GM_EDITOR {
-                    return get_string(STR_CONFIG_SETTING_OFF, []);
-                }
-                let density = settings.difficulty.industry_density.get();
-                if density == IndustryDensity::ID_CUSTOM {
-                    return get_string(
-                        STR_NUM_CUSTOM_NUMBER,
-                        [Integer(u64::from(
-                            settings.game_creation.custom_industry_number.get(),
-                        ))],
-                    );
-                }
-                get_string(NUM_INDS[usize::from(density.to_underlying())], [])
-            }
-            WID_GL_TERRAIN_PULLDOWN => {
-                let terrain = settings.difficulty.terrain_type.get();
-                if u32::from(terrain) == CUSTOM_TERRAIN_TYPE_NUMBER_DIFFICULTY {
-                    return get_string(
-                        STR_TERRAIN_TYPE_CUSTOM_VALUE,
-                        [Integer(u64::from(
-                            settings.game_creation.custom_terrain_type.get(),
-                        ))],
-                    );
-                }
-                get_string(ELEVATIONS[usize::from(terrain)], [])
-            }
-            WID_GL_WATER_PULLDOWN => {
-                let sea = settings.difficulty.quantity_sea_lakes.get();
-                if u32::from(sea) == CUSTOM_SEA_LEVEL_NUMBER_DIFFICULTY {
-                    return get_string(
-                        STR_SEA_LEVEL_CUSTOM_PERCENTAGE,
-                        [Integer(u64::from(
-                            settings.game_creation.custom_sea_level.get(),
-                        ))],
-                    );
-                }
-                get_string(SEA_LAKES[usize::from(sea)], [])
-            }
             WID_GL_HEIGHTMAP_NAME_TEXT => self.name.with(EncodedString::get_decoded_string),
             WID_GL_RIVER_PULLDOWN => get_string(
                 RIVERS[usize::from(settings.game_creation.amount_of_rivers.get())],
@@ -1022,11 +1206,22 @@ impl WindowHandler for GenerateLandscapeWindow {
     #[expect(
         clippy::cast_possible_truncation,
         clippy::cast_sign_loss,
-        clippy::too_many_lines,
-        reason = "the original's OnClick switch with clamped integer setting updates"
+        reason = "clamped integer setting updates fit in u8"
     )]
     fn on_click(&self, w: WindowRef, _pt: Point, widget: WidgetID, _click_count: i32) {
+        if self.on_click_dropdown(w, widget) || self.on_click_query(w, widget) {
+            return;
+        }
         let settings = settings_newgame();
+        let step_setting = |update: &mut dyn FnMut()| {
+            /* Don't allow too fast scrolling */
+            if !w.flags().test(WindowFlag::Timeout) || w.timeout_timer() <= 1 {
+                w.handle_button_click(widget);
+                update();
+                w.invalidate_data(0, true);
+            }
+            set_left_button_clicked(false);
+        };
         match widget {
             WID_GL_TEMPERATE | WID_GL_ARCTIC | WID_GL_TROPICAL | WID_GL_TOYLAND => {
                 set_new_landscape_type(LandscapeType::from_underlying(
@@ -1034,430 +1229,62 @@ impl WindowHandler for GenerateLandscapeWindow {
                 ));
                 snd_click_beep();
             }
-
-            WID_GL_MAPSIZE_X_PULLDOWN => {
-                // Mapsize X
-                show_drop_down_list(
-                    w,
-                    build_mapsize_drop_down(),
-                    i32::from(settings.game_creation.map_x.get()),
-                    WID_GL_MAPSIZE_X_PULLDOWN,
-                    0,
-                    DropDownOptions::EMPTY,
-                );
-            }
-
-            WID_GL_MAPSIZE_Y_PULLDOWN => {
-                // Mapsize Y
-                show_drop_down_list(
-                    w,
-                    build_mapsize_drop_down(),
-                    i32::from(settings.game_creation.map_y.get()),
-                    WID_GL_MAPSIZE_Y_PULLDOWN,
-                    0,
-                    DropDownOptions::EMPTY,
-                );
-            }
-
-            WID_GL_TOWN_PULLDOWN => {
-                // Number of towns
-                show_drop_down_menu(
-                    w,
-                    &NUM_TOWNS,
-                    i32::from(settings.difficulty.number_towns.get()),
-                    WID_GL_TOWN_PULLDOWN,
-                    0,
-                    0,
-                    0,
-                );
-            }
-
-            WID_GL_TOWNNAME_DROPDOWN => {
-                // Townname generator
-                show_drop_down_list(
-                    w,
-                    build_town_name_drop_down(),
-                    i32::from(settings.game_creation.town_name.get()),
-                    WID_GL_TOWNNAME_DROPDOWN,
-                    0,
-                    DropDownOptions::EMPTY,
-                );
-            }
-
-            WID_GL_INDUSTRY_PULLDOWN => {
-                // Number of industries
-                show_drop_down_menu(
-                    w,
-                    &NUM_INDS,
-                    i32::from(settings.difficulty.industry_density.get().to_underlying()),
-                    WID_GL_INDUSTRY_PULLDOWN,
-                    0,
-                    0,
-                    0,
-                );
-            }
-
-            WID_GL_GENERATE_BUTTON => {
-                // Generate
-                /* Get rotated map size. */
-                let (map_x, map_y) = if settings.game_creation.heightmap_rotation.get()
-                    == HeightmapRotation::HM_CLOCKWISE
-                {
-                    (self.y.get(), self.x.get())
-                } else {
-                    (self.x.get(), self.y.get())
-                };
-                let mode = self.mode.get();
-                if mode == GenerateLandscapeWindowMode::GLWM_HEIGHTMAP
-                    && (map_x.wrapping_mul(2)
-                        < (1_u32.wrapping_shl(u32::from(settings.game_creation.map_x.get())))
-                        || map_x / 2
-                            > (1_u32.wrapping_shl(u32::from(settings.game_creation.map_x.get())))
-                        || map_y.wrapping_mul(2)
-                            < (1_u32.wrapping_shl(u32::from(settings.game_creation.map_y.get())))
-                        || map_y / 2
-                            > (1_u32.wrapping_shl(u32::from(settings.game_creation.map_y.get()))))
-                {
-                    show_query(
-                        get_encoded_string(STR_WARNING_HEIGHTMAP_SCALE_CAPTION, &[]),
-                        get_encoded_string(STR_WARNING_HEIGHTMAP_SCALE_MESSAGE, &[]),
-                        Some(w),
-                        Some(QueryCallbackProc::Rust(&LANDSCAPE_GENERATION_CALLBACK)),
-                        false,
-                    );
-                } else {
-                    start_generating_landscape(mode);
-                }
-            }
-
-            WID_GL_HEIGHTMAP_HEIGHT_DOWN | WID_GL_HEIGHTMAP_HEIGHT_UP => {
-                // Height level buttons
-                /* Don't allow too fast scrolling */
-                if !w.flags().test(WindowFlag::Timeout) || w.timeout_timer() <= 1 {
-                    w.handle_button_click(widget);
-
-                    let next = i32::from(settings.game_creation.heightmap_height.get())
-                        + (widget - WID_GL_HEIGHTMAP_HEIGHT_TEXT);
-                    settings.game_creation.heightmap_height.set(clamp(
-                        next,
-                        MIN_HEIGHTMAP_HEIGHT.cast_signed(),
-                        get_map_height_limit().cast_signed(),
-                    ) as u8);
-                    w.invalidate_data(0, true);
-                }
-                set_left_button_clicked(false);
-            }
-
-            WID_GL_HEIGHTMAP_HEIGHT_TEXT => {
-                // Height level text
-                self.widget_id.set(WID_GL_HEIGHTMAP_HEIGHT_TEXT);
-                show_query_string(
-                    &get_string(
-                        STR_JUST_INT,
-                        [Integer(u64::from(
-                            settings.game_creation.heightmap_height.get(),
-                        ))],
-                    ),
-                    STR_MAPGEN_HEIGHTMAP_HEIGHT_QUERY_CAPT,
-                    4,
-                    w,
-                    CharSetFilter::CS_NUMERAL,
-                    QueryStringFlags::EMPTY.set(QueryStringFlag::EnableDefault),
-                );
-                snd_click_beep();
-            }
-
-            WID_GL_START_DATE_DOWN | WID_GL_START_DATE_UP => {
-                // Year buttons
-                /* Don't allow too fast scrolling */
-                if !w.flags().test(WindowFlag::Timeout) || w.timeout_timer() <= 1 {
-                    w.handle_button_click(widget);
-
-                    let next = CalendarYear::from_base(
-                        settings
-                            .game_creation
-                            .starting_year
-                            .get()
-                            .base()
-                            .wrapping_add(widget - WID_GL_START_DATE_TEXT),
-                    );
-                    settings.game_creation.starting_year.set(clamp(
-                        next,
-                        CalendarTime::MIN_YEAR,
-                        CalendarTime::MAX_YEAR,
-                    ));
-                    w.invalidate_data(0, true);
-                }
-                set_left_button_clicked(false);
-            }
-
-            WID_GL_START_DATE_TEXT => {
-                // Year text
-                self.widget_id.set(WID_GL_START_DATE_TEXT);
-                show_query_string(
-                    &get_string(
-                        STR_JUST_INT,
-                        [Integer(u64::from(
-                            settings
-                                .game_creation
-                                .starting_year
-                                .get()
-                                .base()
-                                .cast_unsigned(),
-                        ))],
-                    ),
-                    STR_MAPGEN_START_DATE_QUERY_CAPT,
-                    8,
-                    w,
-                    CharSetFilter::CS_NUMERAL,
-                    QueryStringFlags::EMPTY.set(QueryStringFlag::EnableDefault),
-                );
-            }
-
-            WID_GL_SNOW_COVERAGE_DOWN | WID_GL_SNOW_COVERAGE_UP => {
-                // Snow coverage buttons
-                /* Don't allow too fast scrolling */
-                if !w.flags().test(WindowFlag::Timeout) || w.timeout_timer() <= 1 {
-                    w.handle_button_click(widget);
-
-                    let next = i32::from(settings.game_creation.snow_coverage.get())
-                        + (widget - WID_GL_SNOW_COVERAGE_TEXT) * 10;
+            WID_GL_GENERATE_BUTTON => self.on_click_generate(w),
+            WID_GL_HEIGHTMAP_HEIGHT_DOWN | WID_GL_HEIGHTMAP_HEIGHT_UP => step_setting(&mut || {
+                let next = i32::from(settings.game_creation.heightmap_height.get())
+                    + (widget - WID_GL_HEIGHTMAP_HEIGHT_TEXT);
+                settings.game_creation.heightmap_height.set(clamp(
+                    next,
+                    MIN_HEIGHTMAP_HEIGHT.cast_signed(),
+                    get_map_height_limit().cast_signed(),
+                ) as u8);
+            }),
+            WID_GL_START_DATE_DOWN | WID_GL_START_DATE_UP => step_setting(&mut || {
+                let next = CalendarYear::from_base(
                     settings
                         .game_creation
-                        .snow_coverage
-                        .set(clamp(next, 0, 100) as u8);
-                    w.invalidate_data(0, true);
-                }
-                set_left_button_clicked(false);
-            }
-
-            WID_GL_SNOW_COVERAGE_TEXT => {
-                // Snow coverage text
-                self.widget_id.set(WID_GL_SNOW_COVERAGE_TEXT);
-                show_query_string(
-                    &get_string(
-                        STR_JUST_INT,
-                        [Integer(u64::from(
-                            settings.game_creation.snow_coverage.get(),
-                        ))],
-                    ),
-                    STR_MAPGEN_SNOW_COVERAGE_QUERY_CAPT,
-                    4,
-                    w,
-                    CharSetFilter::CS_NUMERAL,
-                    QueryStringFlags::EMPTY.set(QueryStringFlag::EnableDefault),
+                        .starting_year
+                        .get()
+                        .base()
+                        .wrapping_add(widget - WID_GL_START_DATE_TEXT),
                 );
-                snd_click_beep();
-            }
-
-            WID_GL_DESERT_COVERAGE_DOWN | WID_GL_DESERT_COVERAGE_UP => {
-                // Desert coverage buttons
-                /* Don't allow too fast scrolling */
-                if !w.flags().test(WindowFlag::Timeout) || w.timeout_timer() <= 1 {
-                    w.handle_button_click(widget);
-
-                    let next = i32::from(settings.game_creation.desert_coverage.get())
-                        + (widget - WID_GL_DESERT_COVERAGE_TEXT) * 10;
-                    settings
-                        .game_creation
-                        .desert_coverage
-                        .set(clamp(next, 0, 100) as u8);
-                    w.invalidate_data(0, true);
-                }
-                set_left_button_clicked(false);
-            }
-
-            WID_GL_DESERT_COVERAGE_TEXT => {
-                // Desert line text
-                self.widget_id.set(WID_GL_DESERT_COVERAGE_TEXT);
-                show_query_string(
-                    &get_string(
-                        STR_JUST_INT,
-                        [Integer(u64::from(
-                            settings.game_creation.desert_coverage.get(),
-                        ))],
-                    ),
-                    STR_MAPGEN_DESERT_COVERAGE_QUERY_CAPT,
-                    4,
-                    w,
-                    CharSetFilter::CS_NUMERAL,
-                    QueryStringFlags::EMPTY.set(QueryStringFlag::EnableDefault),
-                );
-                snd_click_beep();
-            }
-
-            WID_GL_HEIGHTMAP_ROTATION_PULLDOWN => {
-                // Heightmap rotation
-                show_drop_down_menu(
-                    w,
-                    &ROTATION,
-                    i32::from(
-                        settings
-                            .game_creation
-                            .heightmap_rotation
-                            .get()
-                            .to_underlying(),
-                    ),
-                    WID_GL_HEIGHTMAP_ROTATION_PULLDOWN,
-                    0,
-                    0,
-                    0,
-                );
-            }
-
-            WID_GL_TERRAIN_PULLDOWN => {
-                // Terrain type
-                /* For the original map generation only the first four are valid. */
-                let hidden_mask = if settings.game_creation.land_generator.get()
-                    == LandscapeGenerator::LG_ORIGINAL
-                {
-                    !0xF_u32
-                } else {
-                    0
+                settings.game_creation.starting_year.set(clamp(
+                    next,
+                    CalendarTime::MIN_YEAR,
+                    CalendarTime::MAX_YEAR,
+                ));
+            }),
+            WID_GL_SNOW_COVERAGE_DOWN | WID_GL_SNOW_COVERAGE_UP => step_setting(&mut || {
+                let next = i32::from(settings.game_creation.snow_coverage.get())
+                    + (widget - WID_GL_SNOW_COVERAGE_TEXT) * 10;
+                settings
+                    .game_creation
+                    .snow_coverage
+                    .set(clamp(next, 0, 100) as u8);
+            }),
+            WID_GL_DESERT_COVERAGE_DOWN | WID_GL_DESERT_COVERAGE_UP => step_setting(&mut || {
+                let next = i32::from(settings.game_creation.desert_coverage.get())
+                    + (widget - WID_GL_DESERT_COVERAGE_TEXT) * 10;
+                settings
+                    .game_creation
+                    .desert_coverage
+                    .set(clamp(next, 0, 100) as u8);
+            }),
+            WID_GL_WATER_NW | WID_GL_WATER_NE | WID_GL_WATER_SE | WID_GL_WATER_SW => {
+                let flag = match widget {
+                    WID_GL_WATER_NW => BorderFlag::NorthWest,
+                    WID_GL_WATER_NE => BorderFlag::NorthEast,
+                    WID_GL_WATER_SE => BorderFlag::SouthEast,
+                    _ => BorderFlag::SouthWest,
                 };
-                show_drop_down_menu(
-                    w,
-                    &ELEVATIONS,
-                    i32::from(settings.difficulty.terrain_type.get()),
-                    WID_GL_TERRAIN_PULLDOWN,
-                    0,
-                    hidden_mask,
-                    0,
-                );
-            }
-
-            WID_GL_WATER_PULLDOWN => {
-                // Water quantity
-                let mut hidden_mask = 0_u32;
-                /* Disable custom water level when the original map generator is active. */
-                if settings.game_creation.land_generator.get() == LandscapeGenerator::LG_ORIGINAL {
-                    hidden_mask |= 1_u32 << CUSTOM_SEA_LEVEL_NUMBER_DIFFICULTY;
-                }
-                show_drop_down_menu(
-                    w,
-                    &SEA_LAKES,
-                    i32::from(settings.difficulty.quantity_sea_lakes.get()),
-                    WID_GL_WATER_PULLDOWN,
-                    0,
-                    hidden_mask,
-                    0,
-                );
-            }
-
-            WID_GL_RIVER_PULLDOWN => {
-                // Amount of rivers
-                show_drop_down_menu(
-                    w,
-                    &RIVERS,
-                    i32::from(settings.game_creation.amount_of_rivers.get()),
-                    WID_GL_RIVER_PULLDOWN,
-                    0,
-                    0,
-                    0,
-                );
-            }
-
-            WID_GL_SMOOTHNESS_PULLDOWN => {
-                // Map smoothness
-                show_drop_down_menu(
-                    w,
-                    &SMOOTHNESS,
-                    i32::from(settings.game_creation.tgen_smoothness.get()),
-                    WID_GL_SMOOTHNESS_PULLDOWN,
-                    0,
-                    0,
-                    0,
-                );
-            }
-
-            WID_GL_VARIETY_PULLDOWN => {
-                // Map variety
-                show_drop_down_menu(
-                    w,
-                    &VARIETY,
-                    i32::from(settings.game_creation.variety.get()),
-                    WID_GL_VARIETY_PULLDOWN,
-                    0,
-                    0,
-                    0,
-                );
-            }
-
-            /* Map borders */
-            WID_GL_BORDERS_PULLDOWN => {
-                /* When loading a heightmap, hide the first option "Random". */
-                let hidden_mask = if self.mode.get() == GenerateLandscapeWindowMode::GLWM_HEIGHTMAP
-                {
-                    1_u32 << 0
-                } else {
-                    0
-                };
-                show_drop_down_menu(
-                    w,
-                    &BORDERS,
-                    i32::from(settings.game_creation.water_border_presets.get()),
-                    WID_GL_BORDERS_PULLDOWN,
-                    0,
-                    hidden_mask,
-                    0,
-                );
-            }
-
-            WID_GL_WATER_NW => {
                 let borders = settings.game_creation.water_borders.get();
-                settings
-                    .game_creation
-                    .water_borders
-                    .set(borders.flip(BorderFlag::NorthWest));
+                settings.game_creation.water_borders.set(borders.flip(flag));
                 snd_click_beep();
                 w.invalidate_data(0, true);
             }
-
-            WID_GL_WATER_NE => {
-                let borders = settings.game_creation.water_borders.get();
-                settings
-                    .game_creation
-                    .water_borders
-                    .set(borders.flip(BorderFlag::NorthEast));
-                snd_click_beep();
-                w.invalidate_data(0, true);
-            }
-
-            WID_GL_WATER_SE => {
-                let borders = settings.game_creation.water_borders.get();
-                settings
-                    .game_creation
-                    .water_borders
-                    .set(borders.flip(BorderFlag::SouthEast));
-                snd_click_beep();
-                w.invalidate_data(0, true);
-            }
-
-            WID_GL_WATER_SW => {
-                let borders = settings.game_creation.water_borders.get();
-                settings
-                    .game_creation
-                    .water_borders
-                    .set(borders.flip(BorderFlag::SouthWest));
-                snd_click_beep();
-                w.invalidate_data(0, true);
-            }
-
-            WID_GL_AI_BUTTON => {
-                // AI Settings
-                show_ai_config_window();
-            }
-
-            WID_GL_GS_BUTTON => {
-                // Game Script Settings
-                show_gs_config_window();
-            }
-
-            WID_GL_NEWGRF_BUTTON => {
-                // NewGRF Settings
-                show_newgrf_settings(true, true, false, grfconfig_newgame());
-            }
-
+            WID_GL_AI_BUTTON => show_ai_config_window(),
+            WID_GL_GS_BUTTON => show_gs_config_window(),
+            WID_GL_NEWGRF_BUTTON => show_newgrf_settings(true, true, false, grfconfig_newgame()),
             _ => {}
         }
     }
@@ -1737,7 +1564,6 @@ pub(crate) static HEIGHTMAP_LOAD_DESC: RustWindowDesc = RustWindowDesc::new(
 fn show_generate_landscape_mode(mode: GenerateLandscapeWindowMode) {
     let mut x = 0_u32;
     let mut y = 0_u32;
-    let mut title = EncodedString::default();
 
     close_window_by_class(WindowClass::WC_GENERATE_LANDSCAPE, 0);
 
@@ -1748,20 +1574,12 @@ fn show_generate_landscape_mode(mode: GenerateLandscapeWindowMode) {
         .set(interactive_random());
 
     if mode == GenerateLandscapeWindowMode::GLWM_HEIGHTMAP {
-        let (dft, filename, file_title) = file_to_saveload(|file| {
-            (
-                file.ftype.detailed,
-                file.name.as_slice().to_vec(),
-                EncodedString::from_native(file.title.as_slice()),
-            )
-        });
         /* If the function returns None, it means there was a problem loading the heightmap */
-        let Some((hx, hy)) = get_heightmap_dimensions(dft, &filename) else {
+        let Some((hx, hy)) = file_to_saveload_heightmap_dimensions() else {
             return;
         };
         x = hx;
         y = hy;
-        title = file_title;
     }
 
     let desc = if mode == GenerateLandscapeWindowMode::GLWM_HEIGHTMAP {
@@ -1775,6 +1593,7 @@ fn show_generate_landscape_mode(mode: GenerateLandscapeWindowMode) {
     if mode == GenerateLandscapeWindowMode::GLWM_HEIGHTMAP
         && let Some(w) = w
     {
+        let title = file_to_saveload_title();
         w.with_state(|this: &GenerateLandscapeWindow| {
             this.x.set(x);
             this.y.set(y);
@@ -2318,10 +2137,8 @@ impl WindowHandler for GenerateProgressWindow {
                     Colours::COLOUR_MAUVE,
                     FrameFlags::EMPTY,
                 );
-                draw_string(
-                    br.left,
-                    br.right,
-                    centre_bounds(br.top, br.bottom, get_height(FontSize::FS_NORMAL)),
+                draw_string_in(
+                    br.centre_to_height(get_height(FontSize::FS_NORMAL)),
                     &get_string(STR_GENERATION_PROGRESS, [Integer(u64::from(percent))]),
                     style,
                 );

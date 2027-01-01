@@ -375,6 +375,7 @@ pub extern "C" fn openttd_test_world_set_abort_callback(callback: Option<GWAbort
 }
 
 /// Observe world-generation progress updates (`is_set`, `cls`, `total`) and optionally abort (1).
+#[expect(unsafe_code, reason = "fixture C ABI export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_test_observe_generation_progress(
     observer: Option<crate::genworld::ProgressObserver>,
@@ -382,13 +383,15 @@ pub extern "C" fn openttd_test_observe_generation_progress(
     crate::genworld::set_progress_observer(observer);
 }
 
-/// `HandleGeneratingWorldAbortion`, for `generation-console.hpp` abort cancellation probes.
+/// `AbortGeneratingWorld`, for `generation-console.hpp` abort cancellation probes.
+#[expect(unsafe_code, reason = "fixture C ABI export")]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_test_handle_generating_world_abortion() {
-    let _ = crate::genworld::handle_generating_world_abortion();
+pub extern "C" fn openttd_test_abort_generating_world() {
+    crate::genworld::abort_generating_world();
 }
 
 /// `SetGeneratingWorldProgress`, for fixtures that restore the enclosing progress stage.
+#[expect(unsafe_code, reason = "fixture C ABI export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_test_set_generating_world_progress(cls: u8, total: u32) {
     let _ = crate::genworld::set_generating_world_progress(
@@ -495,6 +498,7 @@ pub unsafe extern "C" fn openttd_test_grf_text_dump(
 }
 
 /// Exercise production object generation through native fixture storage.
+#[expect(unsafe_code, reason = "fixture C ABI export calling generate_objects")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_test_object_generate(
     s: *const crate::objects::ObjectServices,
@@ -502,15 +506,18 @@ pub unsafe extern "C" fn openttd_test_object_generate(
     tmp: *mut crate::services::CommandCost,
     aux: *mut crate::services::CommandCost,
 ) -> u8 {
+    // SAFETY: This module's contract: `s` and the three costs are live for the call.
     u8::from(unsafe { crate::objects::generate_objects(s, out, tmp, aux) }.is_ok())
 }
 
 /// Exercise production tree generation with native fixture callbacks. Returns 1 when aborted.
+#[expect(unsafe_code, reason = "fixture C ABI export calling trees::generate")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_test_trees_generate(
     services: *const crate::trees::TreeServices,
     shared: *const Services,
 ) -> u8 {
+    // SAFETY: This module's contract: `services` and `shared` are live for the call.
     u8::from(unsafe { crate::trees::generate(services, shared) }.is_err())
 }
 

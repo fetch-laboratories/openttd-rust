@@ -1499,6 +1499,7 @@ pub(crate) unsafe fn tick(services: *const TreeServices, shared: *const Services
 /// aborted.
 /// # Safety
 /// Tables are live and immutable; game thread only. Services are `noexcept`.
+#[expect(unsafe_code, reason = "constructs Trees over caller's live tables")]
 pub(crate) unsafe fn generate(
     services: *const TreeServices,
     shared: *const Services,
