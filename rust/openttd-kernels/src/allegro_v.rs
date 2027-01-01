@@ -1146,10 +1146,7 @@ impl GuiTick for VideoDriverAllegro {
         }
     }
 
-    #[expect(
-        unsafe_code,
-        reason = "blits dirty rectangles to Allegro's screen"
-    )]
+    #[expect(unsafe_code, reason = "blits dirty rectangles to Allegro's screen")]
     fn paint(&self) {
         let _framerate = PerformanceMeasurer::new(PerformanceElement::PFE_VIDEO);
 

@@ -29,9 +29,7 @@ use crate::texteff::move_all_text_effects;
 use crate::timer_window::{CoreTimer, TIMER_BLINK_INTERVAL, elapsed};
 use crate::viewport::movement::update_viewport_position;
 use crate::window_func::invalidate_window_data;
-use crate::window_gui::{
-    WindowFlag, set_window_highlight_colour, window_highlight_colour,
-};
+use crate::window_gui::{WindowFlag, set_window_highlight_colour, window_highlight_colour};
 use crate::window_type::{WindowClass, WindowNumber};
 use std::time::Instant;
 

@@ -21,8 +21,8 @@ use crate::gfx_type::TextColour;
 use crate::services::ByteSpan;
 use crate::window_func::{
     close_company_windows, close_window_by_class, close_window_by_id, find_window_by_class,
-    find_window_by_id, get_main_window, invalidate_window_classes_data,
-    invalidate_window_data, set_window_dirty,
+    find_window_by_id, get_main_window, invalidate_window_classes_data, invalidate_window_data,
+    set_window_dirty,
 };
 use crate::window_gui::{NativeWindow, WindowRecord, WindowRef};
 use crate::window_type::{EventState, WidgetID, WindowClass, WindowNumber};

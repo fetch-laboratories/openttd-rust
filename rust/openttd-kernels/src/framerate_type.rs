@@ -329,11 +329,11 @@ impl PerformanceData {
         let mut i = first_point;
         while i < first_point + count {
             let d = self.durations[(i % NUM_FRAMERATE_POINTS as i32) as usize];
-            if d != INVALID_DURATION {
-                sumtime += timing_to_f64(d);
-            } else {
+            if d == INVALID_DURATION {
                 // Don't count the invalid durations
                 count -= 1;
+            } else {
+                sumtime += timing_to_f64(d);
             }
             i += 1;
         }
@@ -401,35 +401,35 @@ const GL_RATE: f64 = 1000.0 / MILLISECONDS_PER_TICK as f64;
 
 /// Initial expected rates (cycles per second) per [`PerformanceElement`].
 const INITIAL_EXPECTED_RATES: [f64; PFE_MAX_COUNT] = [
-    GL_RATE,                 // PFE_GAMELOOP
-    1.0,                     // PFE_GL_ECONOMY
-    1.0,                     // PFE_GL_TRAINS
-    1.0,                     // PFE_GL_ROADVEHS
-    1.0,                     // PFE_GL_SHIPS
-    1.0,                     // PFE_GL_AIRCRAFT
-    1.0,                     // PFE_GL_LANDSCAPE
-    1.0,                     // PFE_GL_LINKGRAPH
-    1000.0 / 30.0,           // PFE_DRAWING
-    1.0,                     // PFE_DRAWWORLD
-    60.0,                    // PFE_VIDEO
+    GL_RATE,                   // PFE_GAMELOOP
+    1.0,                       // PFE_GL_ECONOMY
+    1.0,                       // PFE_GL_TRAINS
+    1.0,                       // PFE_GL_ROADVEHS
+    1.0,                       // PFE_GL_SHIPS
+    1.0,                       // PFE_GL_AIRCRAFT
+    1.0,                       // PFE_GL_LANDSCAPE
+    1.0,                       // PFE_GL_LINKGRAPH
+    1000.0 / 30.0,             // PFE_DRAWING
+    1.0,                       // PFE_DRAWWORLD
+    60.0,                      // PFE_VIDEO
     1000.0 * 8192.0 / 44100.0, // PFE_SOUND
-    1.0,                     // PFE_ALLSCRIPTS
-    1.0,                     // PFE_GAMESCRIPT
-    1.0,                     // PFE_AI0
-    1.0,                     // PFE_AI1
-    1.0,                     // PFE_AI2
-    1.0,                     // PFE_AI3
-    1.0,                     // PFE_AI4
-    1.0,                     // PFE_AI5
-    1.0,                     // PFE_AI6
-    1.0,                     // PFE_AI7
-    1.0,                     // PFE_AI8
-    1.0,                     // PFE_AI9
-    1.0,                     // PFE_AI10
-    1.0,                     // PFE_AI11
-    1.0,                     // PFE_AI12
-    1.0,                     // PFE_AI13
-    1.0,                     // PFE_AI14
+    1.0,                       // PFE_ALLSCRIPTS
+    1.0,                       // PFE_GAMESCRIPT
+    1.0,                       // PFE_AI0
+    1.0,                       // PFE_AI1
+    1.0,                       // PFE_AI2
+    1.0,                       // PFE_AI3
+    1.0,                       // PFE_AI4
+    1.0,                       // PFE_AI5
+    1.0,                       // PFE_AI6
+    1.0,                       // PFE_AI7
+    1.0,                       // PFE_AI8
+    1.0,                       // PFE_AI9
+    1.0,                       // PFE_AI10
+    1.0,                       // PFE_AI11
+    1.0,                       // PFE_AI12
+    1.0,                       // PFE_AI13
+    1.0,                       // PFE_AI14
 ];
 
 /// Expected cycles per second for every element, stored atomically (`f64::to_bits`) so the mixer
@@ -852,7 +852,10 @@ pub(crate) fn con_print_framerate() {
     }
 
     if !printed_anything {
-        iconsole_print(CC_ERROR, b"No performance measurements have been taken yet.");
+        iconsole_print(
+            CC_ERROR,
+            b"No performance measurements have been taken yet.",
+        );
     }
 }
 
@@ -868,8 +871,8 @@ pub(crate) fn process_pending_performance_measurements() {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         with_performance_data_mut(PerformanceElement::PFE_SOUND, |pf| {
-            for pair in queue.chunks_exact(2) {
-                pf.add(pair[0], pair[1]);
+            for &[start, end] in queue.as_chunks::<2>().0 {
+                pf.add(start, end);
             }
         });
         queue.clear();

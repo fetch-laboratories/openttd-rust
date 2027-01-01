@@ -262,10 +262,7 @@ impl GuiTick for VideoDriverSdlDefault {
         state().check_palette_anim();
     }
 
-    #[expect(
-        unsafe_code,
-        reason = "blits/updates the SDL window surface"
-    )]
+    #[expect(unsafe_code, reason = "blits/updates the SDL window surface")]
     fn paint(&self) {
         let _framerate = PerformanceMeasurer::new(PerformanceElement::PFE_VIDEO);
 

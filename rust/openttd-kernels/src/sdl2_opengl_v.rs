@@ -207,10 +207,7 @@ impl GuiTick for VideoDriverSdlOpenGL {
         state().check_palette_anim();
     }
 
-    #[expect(
-        unsafe_code,
-        reason = "swaps the OpenGL window buffer"
-    )]
+    #[expect(unsafe_code, reason = "swaps the OpenGL window buffer")]
     fn paint(&self) {
         let _framerate = PerformanceMeasurer::new(PerformanceElement::PFE_VIDEO);
 

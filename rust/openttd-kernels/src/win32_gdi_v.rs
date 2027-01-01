@@ -352,10 +352,7 @@ impl GuiTick for VideoDriverWin32Gdi {
         state().check_palette_anim();
     }
 
-    #[expect(
-        unsafe_code,
-        reason = "blits the DIB section to the Win32 window"
-    )]
+    #[expect(unsafe_code, reason = "blits the DIB section to the Win32 window")]
     fn paint(&self) {
         let _framerate = PerformanceMeasurer::new(PerformanceElement::PFE_VIDEO);
 

@@ -27,8 +27,8 @@ use openttd_kernels::table::strings::{
     STR_FRAMERATE_CAPTION_SMALL, STR_FRAMERATE_CURRENT, STR_FRAMERATE_DATA_POINTS,
     STR_FRAMERATE_FPS_BAD, STR_FRAMERATE_FPS_GOOD, STR_FRAMERATE_FPS_WARN, STR_FRAMERATE_GAMELOOP,
     STR_FRAMERATE_GRAPH_MILLISECONDS, STR_FRAMERATE_GRAPH_SECONDS, STR_FRAMERATE_MEMORYUSE,
-    STR_FRAMERATE_MS_BAD, STR_FRAMERATE_MS_GOOD, STR_FRAMERATE_MS_WARN,
-    STR_FRAMERATE_RATE_BLITTER, STR_FRAMERATE_RATE_BLITTER_TOOLTIP, STR_FRAMERATE_RATE_GAMELOOP,
+    STR_FRAMERATE_MS_BAD, STR_FRAMERATE_MS_GOOD, STR_FRAMERATE_MS_WARN, STR_FRAMERATE_RATE_BLITTER,
+    STR_FRAMERATE_RATE_BLITTER_TOOLTIP, STR_FRAMERATE_RATE_GAMELOOP,
     STR_FRAMERATE_RATE_GAMELOOP_TOOLTIP, STR_FRAMERATE_SPEED_FACTOR,
     STR_FRAMERATE_SPEED_FACTOR_TOOLTIP, STR_FRAMETIME_CAPTION_AI, STR_FRAMETIME_CAPTION_GAMELOOP,
 };
@@ -146,8 +146,29 @@ impl CachedDecimal {
     }
 
     /// Number of decimal places (`GetDecimals`).
-    const fn get_decimals(self) -> u64 {
-        2
+    const DECIMALS: u64 = 2;
+}
+
+/// Measure the bounding box of one performance element's label in `FramerateWindow`.
+fn element_name_bounding_box(e: PerformanceElement) -> Dimension {
+    if e.to_underlying() < PerformanceElement::PFE_AI0.to_underlying() {
+        get_string_id_bounding_box(
+            StringID::from_base(STR_FRAMERATE_GAMELOOP.base() + u32::from(e.to_underlying())),
+            FontSize::FS_NORMAL,
+        )
+    } else {
+        let ai_idx = e.to_underlying() - PerformanceElement::PFE_AI0.to_underlying();
+        let name = get_ai_name(ai_idx);
+        get_string_bounding_box(
+            &get_string(
+                STR_FRAMERATE_AI,
+                [
+                    StringParameterData::Integer(u64::from(ai_idx) + 1),
+                    StringParameterData::String(&name),
+                ],
+            ),
+            FontSize::FS_NORMAL,
+        )
     }
 }
 
@@ -300,7 +321,7 @@ impl FramerateWindow {
                         entry.strid,
                         [
                             StringParameterData::Integer(entry.get_value()),
-                            StringParameterData::Integer(entry.get_decimals()),
+                            StringParameterData::Integer(CachedDecimal::DECIMALS),
                         ],
                     ),
                     value_style,
@@ -354,6 +375,8 @@ impl FramerateWindow {
                         ),
                         value_style,
                     );
+                } else {
+                    // skip non-script
                 }
                 y += get_height(FontSize::FS_NORMAL);
                 drawable -= 1;
@@ -380,9 +403,9 @@ impl WindowHandler for FramerateWindow {
                     [
                         StringParameterData::Integer(u64::from(rate.strid.base())),
                         StringParameterData::Integer(rate.get_value()),
-                        StringParameterData::Integer(rate.get_decimals()),
+                        StringParameterData::Integer(CachedDecimal::DECIMALS),
                         StringParameterData::Integer(speed.get_value()),
-                        StringParameterData::Integer(speed.get_decimals()),
+                        StringParameterData::Integer(CachedDecimal::DECIMALS),
                     ],
                 )
             }
@@ -394,7 +417,7 @@ impl WindowHandler for FramerateWindow {
                     [
                         StringParameterData::Integer(u64::from(rate.strid.base())),
                         StringParameterData::Integer(rate.get_value()),
-                        StringParameterData::Integer(rate.get_decimals()),
+                        StringParameterData::Integer(CachedDecimal::DECIMALS),
                     ],
                 )
             }
@@ -406,7 +429,7 @@ impl WindowHandler for FramerateWindow {
                     [
                         StringParameterData::Integer(u64::from(rate.strid.base())),
                         StringParameterData::Integer(rate.get_value()),
-                        StringParameterData::Integer(rate.get_decimals()),
+                        StringParameterData::Integer(CachedDecimal::DECIMALS),
                     ],
                 )
             }
@@ -417,7 +440,7 @@ impl WindowHandler for FramerateWindow {
                     STR_FRAMERATE_SPEED_FACTOR,
                     [
                         StringParameterData::Integer(speed.get_value()),
-                        StringParameterData::Integer(speed.get_decimals()),
+                        StringParameterData::Integer(CachedDecimal::DECIMALS),
                     ],
                 )
             }
@@ -436,50 +459,35 @@ impl WindowHandler for FramerateWindow {
         reason = "MIN_ELEMENTS (5), widget offsets, and font metrics are non-negative"
     )]
     fn update_widget_size(&self, _w: WindowRef, widget: WidgetID, size: &mut WidgetSize) {
-        let max_digits = get_param_max_digits(6, FontSize::FS_NORMAL);
+        let max_digits = StringParameterData::Integer(get_param_max_digits(6, FontSize::FS_NORMAL));
+        let decimals = StringParameterData::Integer(CachedDecimal::DECIMALS);
+        let fps_good = StringParameterData::Integer(u64::from(STR_FRAMERATE_FPS_GOOD.base()));
+        let char_h = get_height(FontSize::FS_NORMAL).cast_unsigned();
+        let vsep = widget_dimensions().vsep_normal.cast_unsigned();
         match widget {
             WID_FRW_RATE_GAMELOOP => {
                 size.size = get_string_bounding_box(
                     &get_string(
                         STR_FRAMERATE_RATE_GAMELOOP,
-                        [
-                            StringParameterData::Integer(u64::from(STR_FRAMERATE_FPS_GOOD.base())),
-                            StringParameterData::Integer(max_digits),
-                            StringParameterData::Integer(2),
-                        ],
+                        [fps_good, max_digits, decimals],
                     ),
                     FontSize::FS_NORMAL,
                 );
             }
             WID_FRW_RATE_DRAWING => {
                 size.size = get_string_bounding_box(
-                    &get_string(
-                        STR_FRAMERATE_RATE_BLITTER,
-                        [
-                            StringParameterData::Integer(u64::from(STR_FRAMERATE_FPS_GOOD.base())),
-                            StringParameterData::Integer(max_digits),
-                            StringParameterData::Integer(2),
-                        ],
-                    ),
+                    &get_string(STR_FRAMERATE_RATE_BLITTER, [fps_good, max_digits, decimals]),
                     FontSize::FS_NORMAL,
                 );
             }
             WID_FRW_RATE_FACTOR => {
                 size.size = get_string_bounding_box(
-                    &get_string(
-                        STR_FRAMERATE_SPEED_FACTOR,
-                        [
-                            StringParameterData::Integer(max_digits),
-                            StringParameterData::Integer(2),
-                        ],
-                    ),
+                    &get_string(STR_FRAMERATE_SPEED_FACTOR, [max_digits, decimals]),
                     FontSize::FS_NORMAL,
                 );
             }
 
             WID_FRW_TIMES_NAMES => {
-                let char_h = get_height(FontSize::FS_NORMAL).cast_unsigned();
-                let vsep = widget_dimensions().vsep_normal.cast_unsigned();
                 size.size.width = 0;
                 size.size.height = char_h + vsep + (MIN_ELEMENTS as u32) * char_h;
                 size.resize.width = 0;
@@ -489,29 +497,7 @@ impl WindowHandler for FramerateWindow {
                     if framerate_num_valid(e) == 0 {
                         continue;
                     }
-                    let line_size = if e.to_underlying() < PerformanceElement::PFE_AI0.to_underlying()
-                    {
-                        get_string_id_bounding_box(
-                            StringID::from_base(
-                                STR_FRAMERATE_GAMELOOP.base() + u32::from(e.to_underlying()),
-                            ),
-                            FontSize::FS_NORMAL,
-                        )
-                    } else {
-                        let ai_idx =
-                            e.to_underlying() - PerformanceElement::PFE_AI0.to_underlying();
-                        let name = get_ai_name(ai_idx);
-                        get_string_bounding_box(
-                            &get_string(
-                                STR_FRAMERATE_AI,
-                                [
-                                    StringParameterData::Integer(u64::from(ai_idx) + 1),
-                                    StringParameterData::String(&name),
-                                ],
-                            ),
-                            FontSize::FS_NORMAL,
-                        )
-                    };
+                    let line_size = element_name_bounding_box(e);
                     size.size.width = size.size.width.max(line_size.width);
                 }
             }
@@ -522,18 +508,10 @@ impl WindowHandler for FramerateWindow {
                 );
                 size.size = get_string_id_bounding_box(heading, FontSize::FS_NORMAL);
                 let item_size = get_string_bounding_box(
-                    &get_string(
-                        STR_FRAMERATE_MS_GOOD,
-                        [
-                            StringParameterData::Integer(max_digits),
-                            StringParameterData::Integer(2),
-                        ],
-                    ),
+                    &get_string(STR_FRAMERATE_MS_GOOD, [max_digits, decimals]),
                     FontSize::FS_NORMAL,
                 );
                 size.size.width = size.size.width.max(item_size.width);
-                let char_h = get_height(FontSize::FS_NORMAL).cast_unsigned();
-                let vsep = widget_dimensions().vsep_normal.cast_unsigned();
                 size.size.height += char_h * (MIN_ELEMENTS as u32) + vsep;
                 size.resize.width = 0;
                 size.fill.height = char_h;
@@ -552,7 +530,8 @@ impl WindowHandler for FramerateWindow {
                 let mut skip = sb.pos();
                 let mut drawable = self.num_displayed.get();
                 // First line contains headings in the value columns
-                let mut y = r.top + get_height(FontSize::FS_NORMAL) + widget_dimensions().vsep_normal;
+                let mut y =
+                    r.top + get_height(FontSize::FS_NORMAL) + widget_dimensions().vsep_normal;
                 for e in DISPLAY_ORDER_PFE {
                     if framerate_num_valid(e) == 0 {
                         continue;
@@ -560,7 +539,8 @@ impl WindowHandler for FramerateWindow {
                     if skip > 0 {
                         skip -= 1;
                     } else {
-                        let label = if e.to_underlying() < PerformanceElement::PFE_AI0.to_underlying()
+                        let label = if e.to_underlying()
+                            < PerformanceElement::PFE_AI0.to_underlying()
                         {
                             get_string(
                                 StringID::from_base(
@@ -698,14 +678,6 @@ fn select_horizontal_scale(
     mut range: TimingMeasurement,
     current: i32,
 ) -> i32 {
-    // 60 Hz graphical drawing results in a value of approximately TIMESTAMP_PRECISION,
-    // this lands exactly on the scale = 2 vs scale = 4 boundary.
-    // To avoid excessive switching of the horizontal scale, bias these performance
-    // categories away from this scale boundary.
-    if element == PerformanceElement::PFE_DRAWING || element == PerformanceElement::PFE_DRAWWORLD {
-        range = range.wrapping_add(range / 2);
-    }
-
     // Determine horizontal scale based on period covered by 60 points
     // (slightly less than 2 seconds at full game speed)
     const HSCALES: [(TimingMeasurement, i32); 5] = [
@@ -715,6 +687,15 @@ fn select_horizontal_scale(
         (TIMESTAMP_PRECISION * 3, 4),
         (TIMESTAMP_PRECISION, 2),
     ];
+
+    // 60 Hz graphical drawing results in a value of approximately TIMESTAMP_PRECISION,
+    // this lands exactly on the scale = 2 vs scale = 4 boundary.
+    // To avoid excessive switching of the horizontal scale, bias these performance
+    // categories away from this scale boundary.
+    if element == PerformanceElement::PFE_DRAWING || element == PerformanceElement::PFE_DRAWWORLD {
+        range = range.wrapping_add(range / 2);
+    }
+
     let mut scale = current;
     for &(threshold, candidate) in &HSCALES {
         if range < threshold {
@@ -904,7 +885,7 @@ impl WindowHandler for FrametimeGraphWindow {
                 ),
                 FontSize::FS_NORMAL,
             );
-            let size_s_label = get_string_bounding_box(
+            let size_sec_label = get_string_bounding_box(
                 &get_string(
                     STR_FRAMERATE_GRAPH_SECONDS,
                     [StringParameterData::Integer(100)],
@@ -926,7 +907,7 @@ impl WindowHandler for FrametimeGraphWindow {
             self.graph_size.set(graph_size);
             size.size = Dimension {
                 width: graph_size.width + size_ms_label.width + hsep,
-                height: graph_size.height + size_s_label.height + vsep,
+                height: graph_size.height + size_sec_label.height + vsep,
             };
         }
     }
@@ -935,51 +916,107 @@ impl WindowHandler for FrametimeGraphWindow {
         w.set_dirty();
     }
 
-    #[expect(
-        clippy::cast_possible_truncation,
-        clippy::cast_possible_wrap,
-        clippy::cast_sign_loss,
-        reason = "matches integer scaling and Scinterlate<int64_t> casts in framerate_gui.cpp"
-    )]
     fn draw_widget(&self, _w: WindowRef, r: Rect, widget: WidgetID) {
         if widget != WID_FGW_GRAPH {
             return;
         }
+        let geom = GraphGeometry::new(
+            r,
+            self.graph_size.get(),
+            self.horizontal_scale.get(),
+            self.vertical_scale.get(),
+        );
+        geom.draw_axes();
 
-        let graph_size = self.graph_size.get();
-        let vertical_scale = self.vertical_scale.get();
-        let horizontal_scale = self.horizontal_scale.get();
+        // Compute graphed polyline and peak inside the data borrow, ending it before drawing.
+        let mut points = [Point { x: 0, y: 0 }; NUM_FRAMERATE_POINTS];
+        let stats = self.collect_graph_points(&geom, &mut points);
 
-        let x_zero = r.right - graph_size.width.cast_signed();
-        let x_max = r.right;
-        let y_zero = r.top + graph_size.height.cast_signed();
-        let y_max = r.top;
+        for seg in points[..stats.num_points].windows(2) {
+            gfx_draw_line(seg[0].x, seg[0].y, seg[1].x, seg[1].y, PC_BLACK, 1, 0);
+        }
+
+        // If the peak value is significantly larger than the average, mark and label it
+        if should_highlight_peak(stats.points_drawn, stats.peak_value, stats.value_sum) {
+            geom.draw_peak(stats.peak_value, stats.peak_point);
+        }
+    }
+}
+
+/// Geometry and scales for one paint of `FrametimeGraphWindow`.
+struct GraphGeometry {
+    r: Rect,
+    graph_size: Dimension,
+    x_zero: i32,
+    x_max: i32,
+    y_zero: i32,
+    y_max: i32,
+    horizontal_scale: i32,
+    vertical_scale: i32,
+    draw_horz_scale: TimingMeasurement,
+    draw_vert_scale: TimingMeasurement,
+}
+
+/// Polyline and peak statistics collected from `_pf_data` before drawing.
+struct GraphPoints {
+    num_points: usize,
+    points_drawn: i32,
+    peak_value: TimingMeasurement,
+    peak_point: Point,
+    value_sum: TimingMeasurement,
+}
+
+impl GraphGeometry {
+    #[expect(clippy::cast_sign_loss, reason = "scales are strictly positive")]
+    const fn new(
+        r: Rect,
+        graph_size: Dimension,
+        horizontal_scale: i32,
+        vertical_scale: i32,
+    ) -> Self {
+        Self {
+            r,
+            graph_size,
+            x_zero: r.right - graph_size.width.cast_signed(),
+            x_max: r.right,
+            y_zero: r.top + graph_size.height.cast_signed(),
+            y_max: r.top,
+            horizontal_scale,
+            vertical_scale,
+            draw_horz_scale: horizontal_scale as TimingMeasurement * TIMESTAMP_PRECISION / 2,
+            draw_vert_scale: vertical_scale as TimingMeasurement,
+        }
+    }
+
+    const LABEL_RIGHT: TextStyle = TextStyle {
+        colour: TextColour::TC_GREY,
+        align: StringAlignment::SA_RIGHT.with(StringAlignment::SA_FORCE),
+        underline: false,
+        fontsize: FontSize::FS_SMALL,
+    };
+
+    const LABEL_LEFT: TextStyle = TextStyle {
+        colour: TextColour::TC_GREY,
+        align: StringAlignment::SA_LEFT.with(StringAlignment::SA_FORCE),
+        underline: false,
+        fontsize: FontSize::FS_SMALL,
+    };
+
+    /// Draw vertical and horizontal grid lines and axis labels.
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "matches integer scaling and Scinterlate casts in framerate_gui.cpp"
+    )]
+    fn draw_axes(&self) {
         let c_grid = PC_DARK_GREY;
-        let c_lines = PC_BLACK;
-        let c_peak = PC_DARK_RED;
-
-        let draw_horz_scale = horizontal_scale as TimingMeasurement * TIMESTAMP_PRECISION / 2;
-        let draw_vert_scale = vertical_scale as TimingMeasurement;
-
         // Number of `horizontal_scale` units in each horizontal division
-        let horz_div_scl: u32 = if horizontal_scale <= 20 { 1 } else { 10 };
+        let horz_div_scl: u32 = if self.horizontal_scale <= 20 { 1 } else { 10 };
         // Number of divisions of the horizontal axis
-        let horz_divisions: u32 = horizontal_scale as u32 / horz_div_scl;
+        let horz_divisions: u32 = self.horizontal_scale as u32 / horz_div_scl;
         // Number of divisions of the vertical axis
         let vert_divisions: u32 = 10;
 
-        let label_right = TextStyle {
-            colour: TextColour::TC_GREY,
-            align: StringAlignment::SA_RIGHT.with(StringAlignment::SA_FORCE),
-            underline: false,
-            fontsize: FontSize::FS_SMALL,
-        };
-        let label_left = TextStyle {
-            colour: TextColour::TC_GREY,
-            align: StringAlignment::SA_LEFT.with(StringAlignment::SA_FORCE),
-            underline: false,
-            fontsize: FontSize::FS_SMALL,
-        };
         let small_h = get_height(FontSize::FS_SMALL);
         let hsep = widget_dimensions().hsep_normal;
         let vsep = widget_dimensions().vsep_normal;
@@ -987,19 +1024,19 @@ impl WindowHandler for FrametimeGraphWindow {
         // Draw division lines and labels for the vertical axis
         for division in 0..vert_divisions {
             let y = scinterlate(
-                i64::from(y_zero),
-                i64::from(y_max),
+                i64::from(self.y_zero),
+                i64::from(self.y_max),
                 0,
                 i64::from(vert_divisions),
                 i64::from(division),
             ) as i32;
-            gfx_draw_line(x_zero, y, x_max, y, c_grid, 1, 0);
+            gfx_draw_line(self.x_zero, y, self.x_max, y, c_grid, 1, 0);
             if division % 2 == 0 {
-                let label = if vertical_scale as TimingMeasurement > TIMESTAMP_PRECISION {
+                let label = if self.vertical_scale as TimingMeasurement > TIMESTAMP_PRECISION {
                     get_string(
                         STR_FRAMERATE_GRAPH_SECONDS,
                         [StringParameterData::Integer(
-                            u64::from(vertical_scale as u32) * u64::from(division)
+                            u64::from(self.vertical_scale as u32) * u64::from(division)
                                 / 10
                                 / TIMESTAMP_PRECISION,
                         )],
@@ -1008,176 +1045,198 @@ impl WindowHandler for FrametimeGraphWindow {
                     get_string(
                         STR_FRAMERATE_GRAPH_MILLISECONDS,
                         [StringParameterData::Integer(
-                            u64::from(vertical_scale as u32) * u64::from(division) / 10 * 1000
+                            u64::from(self.vertical_scale as u32) * u64::from(division) / 10 * 1000
                                 / TIMESTAMP_PRECISION,
                         )],
                     )
                 };
-                draw_string(r.left, x_zero - hsep, y - small_h, &label, label_right);
+                draw_string(
+                    self.r.left,
+                    self.x_zero - hsep,
+                    y - small_h,
+                    &label,
+                    Self::LABEL_RIGHT,
+                );
             }
         }
 
         // Draw division lines and labels for the horizontal axis
         for division in (1..=horz_divisions).rev() {
             let x = scinterlate(
-                i64::from(x_zero),
-                i64::from(x_max),
+                i64::from(self.x_zero),
+                i64::from(self.x_max),
                 0,
                 i64::from(horz_divisions),
                 i64::from(horz_divisions - division),
             ) as i32;
-            gfx_draw_line(x, y_max, x, y_zero, c_grid, 1, 0);
+            gfx_draw_line(x, self.y_max, x, self.y_zero, c_grid, 1, 0);
             if division % 2 == 0 {
                 draw_string(
                     x,
-                    x_max,
-                    y_zero + vsep,
+                    self.x_max,
+                    self.y_zero + vsep,
                     &get_string(
                         STR_FRAMERATE_GRAPH_SECONDS,
                         [StringParameterData::Integer(u64::from(
                             division * horz_div_scl / 2,
                         ))],
                     ),
-                    label_left,
+                    Self::LABEL_LEFT,
                 );
             }
         }
+    }
 
-        // Compute graphed polyline and peak inside the data borrow, ending it before drawing.
-        let mut points = [Point { x: 0, y: 0 }; NUM_FRAMERATE_POINTS];
-        let (num_points, points_drawn, peak_value, peak_point, value_sum) =
-            with_performance_data(self.element, |pf| {
-                let durations = pf.durations();
-                let timestamps = pf.timestamps();
-                let mut point = pf.prev_index();
+    /// Draw the red marker and millisecond label for a significant peak.
+    fn draw_peak(&self, peak_value: TimingMeasurement, peak_point: Point) {
+        let c_peak = PC_DARK_RED;
+        let tc_peak = c_peak.to_text_colour();
+        gfx_fill_rect(
+            Rect {
+                left: peak_point.x - 1,
+                top: peak_point.y - 1,
+                right: peak_point.x + 1,
+                bottom: peak_point.y + 1,
+            },
+            Fill::Opaque(c_peak),
+        );
+        let value = peak_value * 1000 / TIMESTAMP_PRECISION;
+        let small_h = get_height(FontSize::FS_SMALL);
+        let hsep = widget_dimensions().hsep_normal;
+        let label_y = self.y_max.max(peak_point.y - small_h);
+        let label = get_string(
+            STR_FRAMERATE_GRAPH_MILLISECONDS,
+            [StringParameterData::Integer(value)],
+        );
+        if peak_point.x - self.x_zero > self.graph_size.width.cast_signed() / 2 {
+            draw_string(
+                self.x_zero,
+                peak_point.x - hsep,
+                label_y,
+                &label,
+                TextStyle {
+                    colour: tc_peak,
+                    ..Self::LABEL_RIGHT
+                },
+            );
+        } else {
+            draw_string(
+                peak_point.x + hsep,
+                self.x_max,
+                label_y,
+                &label,
+                TextStyle {
+                    colour: tc_peak,
+                    ..Self::LABEL_LEFT
+                },
+            );
+        }
+    }
+}
 
-                // Position of last rendered data point
-                let mut lastpoint = Point {
-                    x: x_max,
-                    y: scinterlate(
-                        i64::from(y_zero),
-                        i64::from(y_max),
-                        0,
-                        i64::from(vertical_scale),
-                        durations[point as usize].cast_signed(),
-                    ) as i32,
-                };
-                points[0] = lastpoint;
-                let mut num_points = 1_usize;
+impl FrametimeGraphWindow {
+    /// Collect polyline vertices and peak statistics from `_pf_data` into `points`.
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_possible_wrap,
+        clippy::cast_sign_loss,
+        reason = "matches integer circular indexing and Scinterlate<int64_t> casts in framerate_gui.cpp"
+    )]
+    fn collect_graph_points(
+        &self,
+        geom: &GraphGeometry,
+        points: &mut [Point; NUM_FRAMERATE_POINTS],
+    ) -> GraphPoints {
+        with_performance_data(self.element, |pf| {
+            let durations = pf.durations();
+            let timestamps = pf.timestamps();
+            let mut point = pf.prev_index();
 
-                // Timestamp of last rendered data point
-                let mut lastts = timestamps[point as usize];
+            // Position of last rendered data point
+            let mut lastpoint = Point {
+                x: geom.x_max,
+                y: scinterlate(
+                    i64::from(geom.y_zero),
+                    i64::from(geom.y_max),
+                    0,
+                    i64::from(geom.vertical_scale),
+                    durations[point as usize].cast_signed(),
+                ) as i32,
+            };
+            points[0] = lastpoint;
+            let mut num_points = 1_usize;
 
-                let mut peak_value: TimingMeasurement = 0;
-                let mut peak_point = Point { x: 0, y: 0 };
-                let mut value_sum: TimingMeasurement = 0;
-                let mut time_sum: TimingMeasurement = 0;
-                let mut points_drawn = 0_i32;
+            // Timestamp of last rendered data point
+            let mut lastts = timestamps[point as usize];
 
-                for _ in 1..NUM_FRAMERATE_POINTS {
-                    point -= 1;
-                    if point < 0 {
-                        point = NUM_FRAMERATE_POINTS as i32 - 1;
-                    }
+            let mut peak_value: TimingMeasurement = 0;
+            let mut peak_point = Point { x: 0, y: 0 };
+            let mut value_sum: TimingMeasurement = 0;
+            let mut time_sum: TimingMeasurement = 0;
+            let mut points_drawn = 0_i32;
 
-                    let value = durations[point as usize];
-                    if value == INVALID_DURATION {
-                        // Skip gaps in measurements, pretend the data points on each side are continuous
-                        lastts = timestamps[point as usize];
-                        continue;
-                    }
-
-                    // Use total time period covered for value along horizontal axis
-                    time_sum =
-                        time_sum.wrapping_add(lastts.wrapping_sub(timestamps[point as usize]));
-                    lastts = timestamps[point as usize];
-                    // Stop if past the width of the graph
-                    if time_sum > draw_horz_scale {
-                        break;
-                    }
-
-                    // Draw line from previous point to new point
-                    let newpoint = Point {
-                        x: scinterlate(
-                            i64::from(x_zero),
-                            i64::from(x_max),
-                            0,
-                            draw_horz_scale.cast_signed(),
-                            draw_horz_scale.wrapping_sub(time_sum).cast_signed(),
-                        ) as i32,
-                        y: scinterlate(
-                            i64::from(y_zero),
-                            i64::from(y_max),
-                            0,
-                            draw_vert_scale.cast_signed(),
-                            value.cast_signed(),
-                        ) as i32,
-                    };
-                    if newpoint.x > lastpoint.x {
-                        continue; // don't draw backwards
-                    }
-                    points[num_points] = newpoint;
-                    num_points += 1;
-                    lastpoint = newpoint;
-
-                    // Record peak and average value across graphed data
-                    value_sum = value_sum.wrapping_add(value);
-                    points_drawn += 1;
-                    if value > peak_value {
-                        peak_value = value;
-                        peak_point = newpoint;
-                    }
+            for _ in 1..NUM_FRAMERATE_POINTS {
+                point -= 1;
+                if point < 0 {
+                    point = NUM_FRAMERATE_POINTS as i32 - 1;
                 }
 
-                (num_points, points_drawn, peak_value, peak_point, value_sum)
-            });
+                let value = durations[point as usize];
+                if value == INVALID_DURATION {
+                    // Skip gaps in measurements, pretend the data points on each side are continuous
+                    lastts = timestamps[point as usize];
+                    continue;
+                }
 
-        for seg in points[..num_points].windows(2) {
-            gfx_draw_line(seg[0].x, seg[0].y, seg[1].x, seg[1].y, c_lines, 1, 0);
-        }
+                // Use total time period covered for value along horizontal axis
+                time_sum = time_sum.wrapping_add(lastts.wrapping_sub(timestamps[point as usize]));
+                lastts = timestamps[point as usize];
+                // Stop if past the width of the graph
+                if time_sum > geom.draw_horz_scale {
+                    break;
+                }
 
-        // If the peak value is significantly larger than the average, mark and label it
-        if should_highlight_peak(points_drawn, peak_value, value_sum) {
-            let tc_peak = c_peak.to_text_colour();
-            gfx_fill_rect(
-                Rect {
-                    left: peak_point.x - 1,
-                    top: peak_point.y - 1,
-                    right: peak_point.x + 1,
-                    bottom: peak_point.y + 1,
-                },
-                Fill::Opaque(c_peak),
-            );
-            let value = peak_value * 1000 / TIMESTAMP_PRECISION;
-            let label_y = y_max.max(peak_point.y - small_h);
-            let label = get_string(
-                STR_FRAMERATE_GRAPH_MILLISECONDS,
-                [StringParameterData::Integer(value)],
-            );
-            if peak_point.x - x_zero > graph_size.width.cast_signed() / 2 {
-                draw_string(
-                    x_zero,
-                    peak_point.x - hsep,
-                    label_y,
-                    &label,
-                    TextStyle {
-                        colour: tc_peak,
-                        ..label_right
-                    },
-                );
-            } else {
-                draw_string(
-                    peak_point.x + hsep,
-                    x_max,
-                    label_y,
-                    &label,
-                    TextStyle {
-                        colour: tc_peak,
-                        ..label_left
-                    },
-                );
+                // Draw line from previous point to new point
+                let newpoint = Point {
+                    x: scinterlate(
+                        i64::from(geom.x_zero),
+                        i64::from(geom.x_max),
+                        0,
+                        geom.draw_horz_scale.cast_signed(),
+                        geom.draw_horz_scale.wrapping_sub(time_sum).cast_signed(),
+                    ) as i32,
+                    y: scinterlate(
+                        i64::from(geom.y_zero),
+                        i64::from(geom.y_max),
+                        0,
+                        geom.draw_vert_scale.cast_signed(),
+                        value.cast_signed(),
+                    ) as i32,
+                };
+                if newpoint.x > lastpoint.x {
+                    continue; // don't draw backwards
+                }
+                points[num_points] = newpoint;
+                num_points += 1;
+                lastpoint = newpoint;
+
+                // Record peak and average value across graphed data
+                value_sum = value_sum.wrapping_add(value);
+                points_drawn += 1;
+                if value > peak_value {
+                    peak_value = value;
+                    peak_point = newpoint;
+                }
             }
-        }
+
+            GraphPoints {
+                num_points,
+                points_drawn,
+                peak_value,
+                peak_point,
+                value_sum,
+            }
+        })
     }
 }
 
@@ -1278,7 +1337,7 @@ mod tests {
         cd.set_rate(96.0, 100.0);
         assert_eq!(cd.strid, STR_FRAMERATE_FPS_GOOD);
         assert_eq!(cd.get_value(), 9600);
-        assert_eq!(cd.get_decimals(), 2);
+        assert_eq!(CachedDecimal::DECIMALS, 2);
 
         // Exact boundary 0.95 is not > 0.95 -> WARN.
         cd.set_rate(95.0, 100.0);

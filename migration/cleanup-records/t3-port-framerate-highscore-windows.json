@@ -1,0 +1,25 @@
+[
+  {
+    "kind": "suppression",
+    "tool": "rust",
+    "site": "rust/openttd-kernels/src/framerate_type.rs | fn timing_to_f64 | allow clippy::cast_precision_loss",
+    "operation": "TimingMeasurement (uint64_t) durations and elapsed totals converted to double in PerformanceData::GetAverageDurationMilliseconds and PerformanceData::GetRate",
+    "source_contract": "src/framerate_gui.cpp:138-145 and 183 convert TimingMeasurement (uint64_t) values to double for millisecond average and fps rate division.",
+    "reason": "Preserve exact original uint64_t-to-double conversion semantics in PerformanceData average duration and rate calculations.",
+    "retiring_owner": "Permanent (original OpenTTD 15.3 specification, ADR 0002)",
+    "retirement_condition": "Never under ADR 0002; only if upstream or a deferred improvement changes PerformanceData arithmetic.",
+    "before": 0,
+    "after": 1
+  },
+  {
+    "kind": "growth",
+    "counter": "callback_slots",
+    "added": {
+      "rust/expanded.rs | script_instance::Services.get_allocated_memory": 1
+    },
+    "reason": "Leaf slot calling ScriptInstance::GetAllocatedMemory() (src/script/script_instance.cpp:784) over the C++ Squirrel VM for FramerateWindow::DrawElementAllocationsColumn. The PR removes fourteen other callback slots (twelve in OpenTTDFramerateServices, one in OpenTTDWindowSystemServices, one in OpenTTDWindowOpeners), so net callback_slots drops by thirteen.",
+    "existing_alternatives": "None: Squirrel and ScriptInstance::engine remain in C++ until phase 6 (#1780, ADR 0006).",
+    "retirement_condition": "When Squirrel and C++ script instances retire in #1780.",
+    "retiring_owner": "#1780"
+  }
+]

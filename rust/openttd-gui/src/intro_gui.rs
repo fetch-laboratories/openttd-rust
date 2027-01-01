@@ -32,9 +32,8 @@ use openttd_kernels::gui_api::{
     game_mode, get_encoded_string, get_main_window, get_string, handle_exit_game_request,
     is_released_version, missing_extra_graphics, network_available, new_window, parse_integer,
     remap_coords, set_exit_game, set_is_network_server, set_switch_mode, settings_client,
-    show_generate_landscape, show_query, show_save_load_dialog,
-    start_new_game_without_gui, start_scenario_editor, std_sort, transmit_exit_survey,
-    update_viewport_position,
+    show_generate_landscape, show_query, show_save_load_dialog, start_new_game_without_gui,
+    start_scenario_editor, std_sort, transmit_exit_survey, update_viewport_position,
 };
 use openttd_kernels::openttd::{GameMode, SwitchMode};
 use openttd_kernels::services_assert::not_reached;

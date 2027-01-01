@@ -37,16 +37,6 @@ inline int UnScaleByZoom(int value, ZoomLevel zoom)
 }
 
 /**
- * Short-hand to apply GUI zoom level.
- * @param value Pixel amount at #ZoomLevel::Min (full zoom in).
- * @return Pixel amount at current interface size.
- */
-inline int UnScaleGUI(int value)
-{
-	return UnScaleByZoom(value, _gui_zoom);
-}
-
-/**
  * Scale zoom level relative to GUI zoom.
  * @param value zoom level to scale
  * @return scaled zoom level

@@ -5,7 +5,7 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-//! `highscore_gui.cpp`: definition of the HighScore and EndGame windows.
+//! `highscore_gui.cpp`: definition of the `HighScore` and `EndGame` windows.
 
 use openttd_kernels::company_type::CompanyID;
 use openttd_kernels::economy_type::SCORE_MAX;
@@ -216,7 +216,7 @@ impl EndGameWindow {
                 if local_company(shared()) != CompanyID::COMPANY_SPECTATOR {
                     let c = CompanyRef::from_valid_id(local_company(shared()))
                         .expect("non-spectator local company is valid");
-                    if c.old_economy(0).performance_history() == i32::from(SCORE_MAX) {
+                    if c.old_economy(0).performance_history() == SCORE_MAX {
                         this.base.background_img.set(SPR_TYCOON_IMG2_BEGIN);
                     }
                 }

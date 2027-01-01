@@ -15,7 +15,6 @@
 //! Rust, so the core is read and written through raw places that no borrow spans across a
 //! leaf; a body re-reads a field after a leaf where the original re-reads its static.
 
-
 use crate::backup_type::CompanyBackup;
 use crate::company_type::CompanyID;
 use crate::fileio_func::tar::tar_scanner_do_scan;
