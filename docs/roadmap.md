@@ -20,7 +20,7 @@ The fork is at merge 528 (`33bad6c88c`, #1735; merges 529 #1737 and 530 #1736 la
 
 - **Pace, merges 516–528:** 12 merges in 11.2 running hours (`1.07/h`, 60 m gap; 12.4 h wall), retiring +5,207 original lines (+466/h) and −5,727 fork C++ (−513/h), including 5 fathom/tools PRs (#1730–#1734) and 3 scenario PRs (#1722, #1723, #1735). `found-by`: 33/38 post-report commits carried the trailer (5 without across #1718, #1733, #1725, #1731, #1734).
 - **Closed cleanup inventories (m528; m520 in brackets):** 252 (252) missing comment lines, 60 (60) bare-integer sites outside export shims (one false hit: `midi.rs` track count) and 289 (289) in them, 10 (10) export-only >7-param functions. The rule corpus is 3,388 lines / 44,924 words.
-- **Issues (`docs/skills/steer/issues.py`):** `54 open: 0 unplaced, 1 excluded, 0 roadmap exclusions without an issue` (`#513` return condition not yet met).
+- **Issues (`docs/skills/steer/issues.py`):** `54 open: 0 unplaced, 1 excluded, 0 roadmap exclusions without an issue` (return condition not yet met).
 - **Counting commands:** `python3 tools/port-metrics.py --whole-fork`, `python3 tools/code-standards-inventory.py`, and rule-corpus lines/words via `cat AGENTS.md $(git ls-files 'docs/*.md' 'docs/**/*.md' | grep -v -E '^docs/(roadmap.md|history/|workflow-lessons/)') | wc -lw`.
 - **Coverage & deep checks:** new gaps go on #156's sub-issues (#1038, #1039, #1040, #1126, #1041, #1042, #1043); deep checks run only on user request ([deep checks](deep-checks.md#policy)).
 
