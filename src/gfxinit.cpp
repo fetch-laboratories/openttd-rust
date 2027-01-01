@@ -30,9 +30,3 @@ static const OpenTTDGfxInitServices _rust_gfxinit_services{
 [[maybe_unused]] static const bool _rust_gfxinit_bound = (openttd_rust_gfxinit_bind(&_rust_gfxinit_services), true);
 #include "abi-visit-OpenTTDGfxInitServices.hpp"
 bool CheckAbi_gfxinit() { return AbiServicesComplete(_rust_gfxinit_services); }
-
-/** Check whether we still use the right blitter, or use another (better) one. */
-void CheckBlitter()
-{
-	openttd_rust_check_blitter();
-}

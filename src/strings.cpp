@@ -192,14 +192,6 @@ uint ConvertDisplaySpeedToKmhishSpeed(uint speed, VehicleType type)
 }
 
 /**
- * Check whether a translation is sufficiently finished to offer it to the public.
- */
-bool LanguagePackHeader::IsReasonablyFinished() const
-{
-	return openttd_rust_language_is_reasonably_finished(*this) != 0;
-}
-
-/**
  * Read a particular language.
  * @param lang The metadata about the language.
  * @return Whether the loading went okay or not.

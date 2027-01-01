@@ -749,10 +749,11 @@ pub(crate) fn update_gui_zoom() {
     unsafe { GUI_ZOOM.get().write(new_zoom) };
 }
 
-/// `AdjustGUIZoom`: resolve GUI zoom level and adjust GUI to new zoom, if auto-suggestion is
-/// requested. `automatic` is set if the change is occurring due to OS DPI scaling being changed.
-/// Returns true when the zoom level has changed, caller must call `ReInitAllWindows(true)` after
-/// resizing the application's window/buffer.
+/// `AdjustGUIZoom`: resolve GUI zoom level and adjust GUI to new zoom.
+///
+/// `automatic` is set if the change is occurring due to OS DPI scaling being changed. Returns true
+/// when the zoom level has changed; the caller must call `ReInitAllWindows(true)` after resizing
+/// the application's window/buffer.
 #[must_use]
 pub fn adjust_gui_zoom(automatic: bool) -> bool {
     if !crate::video_driver::has_instance() {

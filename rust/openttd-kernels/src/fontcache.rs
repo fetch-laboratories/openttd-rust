@@ -232,7 +232,6 @@ pub(crate) const fn fcsettings() -> *mut FontCacheSettings {
 }
 
 /// `_fcsettings.prefer_sprite`.
-#[cfg(any(windows, feature = "freetype"))]
 #[expect(unsafe_code, reason = "one load of a setting")]
 #[must_use]
 pub fn prefer_sprite() -> bool {
@@ -241,7 +240,6 @@ pub fn prefer_sprite() -> bool {
 }
 
 /// `_fcsettings.prefer_sprite = value`.
-#[cfg(any(windows, feature = "freetype"))]
 #[expect(unsafe_code, reason = "one store of a setting")]
 pub fn set_prefer_sprite(value: bool) {
     // SAFETY: The module's contract.
@@ -249,7 +247,6 @@ pub fn set_prefer_sprite(value: bool) {
 }
 
 /// `_fcsettings.global_aa`.
-#[cfg(any(windows, feature = "freetype"))]
 #[expect(unsafe_code, reason = "one load of a setting")]
 #[must_use]
 pub fn global_aa() -> bool {
@@ -258,7 +255,6 @@ pub fn global_aa() -> bool {
 }
 
 /// `_fcsettings.global_aa = value`.
-#[cfg(any(windows, feature = "freetype"))]
 #[expect(unsafe_code, reason = "one store of a setting")]
 pub fn set_global_aa(value: bool) {
     // SAFETY: The module's contract.

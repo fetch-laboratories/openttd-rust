@@ -15,14 +15,11 @@ use crate::gfx_func::text::{TextStyle, draw_string, get_string_bounding_box};
 use crate::gfx_type::{Colours, Fill, FontSize, StringAlignment, TextColour};
 use crate::language::current_text_dir;
 use crate::math::clamp;
-use crate::news_func::Sink;
 use crate::palette::get_colour_gradient;
 use crate::palette_func::ColourShade;
-use crate::strings_func::sink_into;
 use crate::window_gui::{FrameFlags, draw_frame_rect, widget_dimensions};
 use crate::zoom_func::scale_gui_trad;
 use openttd_core::strings_type::TextDirection;
-use std::ffi::c_void;
 
 const SLIDER_WIDTH: i32 = 3;
 
@@ -171,13 +168,7 @@ pub fn draw_slider_widget(slider: &Slider, mark_func: Option<SliderMarkFunc<'_>>
 /// displayed. The value is rounded to the nearest mark, counted from zero and not from
 /// `min_value`, as in the original.
 #[must_use]
-pub fn click_slider_widget(
-    r: Rect,
-    pt: Point,
-    min_value: i32,
-    max_value: i32,
-    nmarks: i32,
-) -> i32 {
+pub fn click_slider_widget(r: Rect, pt: Point, min_value: i32, max_value: i32, nmarks: i32) -> i32 {
     let max_value = max_value.wrapping_sub(min_value);
 
     let sw = scale_gui_trad(SLIDER_WIDTH);
@@ -197,33 +188,16 @@ pub fn click_slider_widget(
     new_value
 }
 
-/// A C++ `SliderMarkFunc`: from its context, `nmarks`, `mark` and `value` it gives the text to the
-/// sink, and returns whether there is a mark.
-type NativeMarkFunc = extern "C" fn(*const c_void, i32, i32, i32, Sink, *mut c_void) -> u8;
-
-/// `DrawSliderWidget`. `mark_func` is null if the marks have no names.
+/// `DrawSliderWidget` (unmarked face for C++ `music_gui.cpp`; goes with `#1510`).
 ///
 /// # Safety
-/// `slider` is live for the call, and so is the context that `mark_func` takes.
+/// `slider` is live for the call.
 #[unsafe(no_mangle)]
 #[expect(unsafe_code, reason = "a C ABI export that reads its record")]
-pub unsafe extern "C" fn openttd_rust_draw_slider_widget(
-    slider: *const Slider,
-    mark_func: Option<NativeMarkFunc>,
-    context: *const c_void,
-) {
+pub unsafe extern "C" fn openttd_rust_draw_slider_widget(slider: *const Slider) {
     // SAFETY: This function's contract.
     let slider = unsafe { slider.read() };
-    let Some(mark_func) = mark_func else {
-        draw_slider_widget(&slider, None);
-        return;
-    };
-    let text = |nmarks: i32, mark: i32, value: i32| {
-        let mut text = Vec::new();
-        let (sink, target) = sink_into(&mut text);
-        (mark_func(context, nmarks, mark, value, sink, target) != 0).then_some(text)
-    };
-    draw_slider_widget(&slider, Some(&text));
+    draw_slider_widget(&slider, None);
 }
 
 /// `ClickSliderWidget`: returns the new value.

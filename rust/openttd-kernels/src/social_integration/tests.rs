@@ -255,7 +255,7 @@ fn a_plugin_has_the_state_of_the_step_that_failed() {
         // SAFETY: The module's contract.
         let plugin = unsafe { &*plugin };
         [&plugin.social_platform, &plugin.name, &plugin.version]
-            .map(|text| String::from_utf8(text.to_vec()).expect("UTF-8"))
+            .map(|text| String::from_utf8(text.clone()).expect("UTF-8"))
     };
     assert_eq!(texts(1), ["sTEAM", "A name", "1.2"]);
     assert_eq!(texts(4), ["unknown", "", ""]);

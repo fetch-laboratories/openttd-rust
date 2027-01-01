@@ -217,9 +217,10 @@ if(OPTION_RUST_SHARED_TEST_ARCHIVE AND NOT OPTION_TOOLS_ONLY)
     set(RUST_SHARED_TEST_ARCHIVE ON)
     list(APPEND RUST_FEATURES "native-test-support")
 endif()
-# The archive is that of openttd-gui, whose one feature enables that of openttd-kernels.
+# The archive is that of openttd-gui, whose features enable those of openttd-kernels.
 list(TRANSFORM RUST_FEATURES PREPEND "openttd-kernels/")
 list(TRANSFORM RUST_FEATURES REPLACE "^openttd-kernels/native-debug$" "native-debug")
+list(TRANSFORM RUST_FEATURES REPLACE "^openttd-kernels/freetype$" "freetype")
 string(REPLACE ";" "," RUST_FEATURES "${RUST_FEATURES}")
 if(RUST_FEATURES)
     string(APPEND RUST_CONFIGURATION "features=${RUST_FEATURES}\n")

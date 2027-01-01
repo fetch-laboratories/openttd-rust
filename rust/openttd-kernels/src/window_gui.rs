@@ -1812,13 +1812,6 @@ pub extern "C" fn openttd_rust_draw_frame_rect(
     draw_frame_rect(r, colour, flags);
 }
 
-/// `SetupWidgetDimensions`.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "export")]
-pub extern "C" fn openttd_rust_setup_widget_dimensions() {
-    setup_widget_dimensions();
-}
-
 /// The constructor of `Window`: write the record and put the window in front of all others.
 ///
 /// # Safety

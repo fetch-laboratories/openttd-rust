@@ -16,13 +16,15 @@ use crate::newgrf_gui::GrfConfigRef;
 use crate::newgrf_gui::parameters::open_grf_parameter_window;
 use crate::rail_gui::pip;
 use crate::settingentry_gui::{
-    BaseSettingEntry, DrawParams, RestrictionMode, SettingEntry, SettingEntryFlag,
-    SettingEntryFlags, SettingFilter, get_settings_tree, line_height, resolve_object,
-    set_circle_size, set_line_height, value_param_data,
+    BaseSettingEntry, DrawParams, PressedButton, RestrictionMode, SettingEntry, SettingFilter,
+    get_settings_tree, line_height, resolve_object, set_circle_size, set_line_height,
+    value_param_data,
 };
 use openttd_core::bitmath_func::has_bit64;
 use openttd_core::strings_type::TextDirection;
 use openttd_kernels::company_type::CompanyID;
+#[cfg(any(windows, feature = "freetype"))]
+use openttd_kernels::gfx_type::FontSizes;
 use openttd_kernels::gfx_type::{Colours, FontSize, StringAlignment, TextColour};
 use openttd_kernels::gui_api::{
     BaseSet, BaseSetKind, ContentType, Currencies, CustomWidgetClass, DropDownList,
@@ -42,22 +44,21 @@ use openttd_kernels::gui_api::{
     draw_string_multi_line, draw_string_multi_line_with_clipping, fill_draw_pixel_info, fullscreen,
     game_mode, get_currency, get_encoded_string, get_game_settings, get_height,
     get_index_of_used_set, get_info_string, get_list_of_monitor_refresh_rates,
-    get_mask_of_allowed_currencies, get_num_sets, get_or_create_extra_config, get_social_plugins,
-    get_sprite_size, get_string, get_string_bounding_box, get_string_height, get_string_line_count,
-    gui_scale, gui_scale_cfg, gui_zoom, is_configurable, is_reasonably_finished,
-    is_released_version, languages, left_button_down, make_custom_widget,
-    make_drop_down_list_divider_item, make_drop_down_list_string_item, make_nwidgets, maxdim,
-    music_driver, network_available, new_window, open_browser, parse_signed_integer_clamped_i64,
-    re_init_all_windows, read_language_pack, resolutions, screen_size, set_effect_volume,
-    set_graphics_set_by_index, set_gui_scale_cfg, set_int_setting_value, set_left_button_clicked,
-    set_switch_mode, set_video_hw_accel, set_video_vsync, set_window_classes_dirty,
-    setting_button_size, settings_client, settings_newgame, setup_widget_dimensions,
-    show_music_window, show_network_content_list_window, show_survey_result_textfile_window,
-    snd_click_beep, toggle_full_screen, toggle_vsync, update_all_virt_coords, used_base_set,
-    used_graphics_set, video_hw_accel, video_vsync, widget_dimensions, with_cur_dpi,
+    get_mask_of_allowed_currencies, get_num_sets, get_social_plugins, get_sprite_size, get_string,
+    get_string_bounding_box, get_string_height, get_string_line_count, gui_scale, gui_scale_cfg,
+    gui_zoom, is_reasonably_finished, is_released_version, languages, left_button_down,
+    make_custom_widget, make_drop_down_list_divider_item, make_drop_down_list_string_item,
+    make_nwidgets, maxdim, music_driver, network_available, new_window, open_browser,
+    parse_signed_integer_clamped_i64, re_init_all_windows, read_language_pack, resolutions,
+    screen_size, set_effect_volume, set_graphics_set_by_index, set_gui_scale_cfg,
+    set_int_setting_value, set_left_button_clicked, set_switch_mode, set_video_hw_accel,
+    set_video_vsync, set_window_classes_dirty, setting_button_size, settings_client,
+    settings_newgame, setup_widget_dimensions, show_music_window, show_network_content_list_window,
+    show_survey_result_textfile_window, snd_click_beep, toggle_full_screen, toggle_vsync,
+    update_all_virt_coords, used_base_set, used_graphics_set_extra_config,
+    used_graphics_set_is_configurable, video_hw_accel, video_vsync, widget_dimensions,
+    with_cur_dpi,
 };
-#[cfg(any(windows, feature = "freetype"))]
-use openttd_kernels::gfx_type::FontSizes;
 #[cfg(any(windows, feature = "freetype"))]
 use openttd_kernels::gui_api::{
     clear_font_caches, global_aa, load_font_caches, mark_whole_screen_dirty, prefer_sprite,
@@ -155,9 +156,10 @@ use openttd_kernels::widgets::{
     WID_GO_BASE_MUSIC_DROPDOWN, WID_GO_BASE_MUSIC_JUKEBOX, WID_GO_BASE_MUSIC_OPEN_URL,
     WID_GO_BASE_MUSIC_TEXTFILE, WID_GO_BASE_MUSIC_VOLUME, WID_GO_BASE_SFX_CONTENT_DOWNLOAD,
     WID_GO_BASE_SFX_DESCRIPTION, WID_GO_BASE_SFX_DROPDOWN, WID_GO_BASE_SFX_OPEN_URL,
-    WID_GO_BASE_SFX_TEXTFILE, WID_GO_BASE_SFX_VOLUME, WID_GO_COLLAPSE_ALL, WID_GO_CURRENCY_DROPDOWN, WID_GO_EXPAND_ALL, WID_GO_FILTER,
-    WID_GO_FULLSCREEN_BUTTON, WID_GO_FULLSCREEN_TEXT, WID_GO_GUI_FONT_AA, WID_GO_GUI_FONT_AA_TEXT,
-    WID_GO_GUI_FONT_SPRITE, WID_GO_GUI_FONT_SPRITE_TEXT, WID_GO_GUI_SCALE, WID_GO_GUI_SCALE_AUTO,
+    WID_GO_BASE_SFX_TEXTFILE, WID_GO_BASE_SFX_VOLUME, WID_GO_COLLAPSE_ALL,
+    WID_GO_CURRENCY_DROPDOWN, WID_GO_EXPAND_ALL, WID_GO_FILTER, WID_GO_FULLSCREEN_BUTTON,
+    WID_GO_FULLSCREEN_TEXT, WID_GO_GUI_FONT_AA, WID_GO_GUI_FONT_AA_TEXT, WID_GO_GUI_FONT_SPRITE,
+    WID_GO_GUI_FONT_SPRITE_TEXT, WID_GO_GUI_SCALE, WID_GO_GUI_SCALE_AUTO,
     WID_GO_GUI_SCALE_AUTO_TEXT, WID_GO_GUI_SCALE_BEVEL_BUTTON, WID_GO_GUI_SCALE_BEVEL_TEXT,
     WID_GO_HELP_TEXT, WID_GO_HELP_TEXT_SCROLL, WID_GO_LANG_DROPDOWN, WID_GO_OPTIONSPANEL,
     WID_GO_REFRESH_RATE_DROPDOWN, WID_GO_RESET_ALL, WID_GO_RESOLUTION_DROPDOWN,
@@ -191,7 +193,7 @@ const AUTOSAVE_DROPDOWN_TO_MINUTES: [u32; 5] = [
 ];
 
 /// `_game_settings_restrict_dropdown`.
-const GAME_SETTINGS_RESTRICT_DROPDOWN: [StringID; RestrictionMode::RM_END.to_underlying() as usize] = [
+const GAME_SETTINGS_RESTRICT_DROPDOWN: [StringID; RestrictionMode::ALL.len()] = [
     STR_CONFIG_SETTING_RESTRICT_BASIC,                   // RM_BASIC
     STR_CONFIG_SETTING_RESTRICT_ADVANCED,                // RM_ADVANCED
     STR_CONFIG_SETTING_RESTRICT_ALL,                     // RM_ALL
@@ -362,30 +364,30 @@ fn add_custom_refresh_rates() {
 }
 
 /// `ScaleMarkFunc`: mark labels for the interface scale slider.
-fn scale_mark_func(_nmarks: i32, _mark: i32, value: i32) -> Option<Vec<u8>> {
+fn scale_mark_func(_nmarks: i32, _mark: i32, value: i32) -> Vec<u8> {
     // Label only every 100% mark.
     if value % 100 != 0 {
-        return Some(Vec::new());
+        return Vec::new();
     }
 
-    Some(get_string(
+    get_string(
         STR_GAME_OPTIONS_GUI_SCALE_MARK,
         [int_param(i64::from(value / 100)), int_param(0)],
-    ))
+    )
 }
 
 /// `VolumeMarkFunc`: mark labels for the volume sliders.
-fn volume_mark_func(_nmarks: i32, mark: i32, value: i32) -> Option<Vec<u8>> {
+fn volume_mark_func(_nmarks: i32, mark: i32, value: i32) -> Vec<u8> {
     // Label only every other mark.
     if mark % 2 != 0 {
-        return Some(Vec::new());
+        return Vec::new();
     }
 
     // 0-127 does not map nicely to 0-100. Dividing first gives us nice round numbers.
-    Some(get_string(
+    get_string(
         STR_GAME_OPTIONS_VOLUME_MARK,
         [int_param(i64::from((value / 31) * 25))],
-    ))
+    )
 }
 
 /// Show an error or info popup message with no detailed/extra text or company face.
@@ -635,7 +637,7 @@ impl CustomWidgetClass for NWidgetSocialPlugins {
 
 /// `MakeNWidgetSocialPlugins`: construct nested container widget for managing the list of social
 /// plugins.
-fn make_nwidget_social_plugins() -> Option<WidgetRef> {
+fn make_nwidget_social_plugins() -> WidgetRef {
     let widget = make_custom_widget(
         NWidgetClass::Vertical,
         WidgetType::NWID_VERTICAL,
@@ -653,7 +655,7 @@ fn make_nwidget_social_plugins() -> Option<WidgetRef> {
     }
 
     widget.set_pip(0, pip(WidgetDimensions::UNSCALED.vsep_wide), 0);
-    Some(widget)
+    widget
 }
 
 /// Warnings about hidden search results (`WarnHiddenResult`).
@@ -721,10 +723,10 @@ impl GameOptionsWindow {
                 add_custom_refresh_rates();
 
                 let mut filter = SettingFilter::new();
-                filter.mode = RestrictionMode::from_underlying(
+                filter.mode = RestrictionMode::from_index(
                     settings_client().gui.settings_restriction_mode.get(),
                 );
-                filter.min_cat = RestrictionMode::RM_ALL;
+                filter.min_cat = RestrictionMode::All;
                 filter.r#type = SettingType::ST_ALL;
                 filter.type_hides = false;
 
@@ -762,71 +764,166 @@ impl GameOptionsWindow {
 
                 this.on_invalidate_data(w, 0, true);
 
-                this.set_tab(w, active_tab());
+                Self::set_tab(w, active_tab());
             },
         );
     }
 
     /// `BuildDropDownList`: build the dropdown list for a specific widget and its selected index
     /// (`-1` if none).
+    /// Format the label of currency `index` (name alone, or name with ISO code).
     #[expect(
         unsafe_code,
+        reason = "borrows the static `_currency_specs` code bytes while formatting"
+    )]
+    fn format_currency_label(index: u8) -> Vec<u8> {
+        let currency = currency_spec(usize::from(index));
+        let code = currency.code();
+        // SAFETY: `code` borrows the static `_currency_specs` entry while formatting.
+        let code_bytes = unsafe { code.bytes() };
+        if code_bytes.is_empty() {
+            get_string(currency.name(), [])
+        } else {
+            get_string(
+                STR_GAME_OPTIONS_CURRENCY_CODE,
+                [
+                    str_param(currency.name()),
+                    StringParameterData::String(code_bytes),
+                ],
+            )
+        }
+    }
+
+    fn build_currency_dropdown(&self) -> (DropDownList, i32) {
+        let mut list = DropDownList::new();
+        let selected_index = i32::from(self.settings_ptr.locale.currency.get());
+        let disabled = if game_mode() == GameMode::GM_MENU {
+            0_u64
+        } else {
+            !get_mask_of_allowed_currencies()
+        };
+
+        // Add non-custom currencies; sorted naturally
+        for i in 0..Currencies::CURRENCY_END.to_underlying() {
+            if i == Currencies::CURRENCY_CUSTOM.to_underlying() {
+                continue;
+            }
+            list.push(make_drop_down_list_string_item(
+                Self::format_currency_label(i),
+                i32::from(i),
+                has_bit64(disabled, i),
+                false,
+            ));
+        }
+        list.sort_naturally(0);
+
+        // Append custom currency at the end
+        list.push(make_drop_down_list_divider_item()); // separator line
+        let custom = Currencies::CURRENCY_CUSTOM.to_underlying();
+        list.push(make_drop_down_list_string_item(
+            get_string(STR_GAME_OPTIONS_CURRENCY_CUSTOM, []),
+            i32::from(custom),
+            has_bit64(disabled, custom),
+            false,
+        ));
+        (list, selected_index)
+    }
+
+    /// Build the setting-type filter dropdown (`WID_GO_TYPE_DROPDOWN`).
+    fn build_type_dropdown() -> DropDownList {
+        let mut list = DropDownList::new();
+        let menu = game_mode() == GameMode::GM_MENU;
+        for (str_id, st) in [
+            (STR_CONFIG_SETTING_TYPE_DROPDOWN_ALL, SettingType::ST_ALL),
+            (
+                if menu {
+                    STR_CONFIG_SETTING_TYPE_DROPDOWN_GAME_MENU
+                } else {
+                    STR_CONFIG_SETTING_TYPE_DROPDOWN_GAME_INGAME
+                },
+                SettingType::ST_GAME,
+            ),
+            (
+                if menu {
+                    STR_CONFIG_SETTING_TYPE_DROPDOWN_COMPANY_MENU
+                } else {
+                    STR_CONFIG_SETTING_TYPE_DROPDOWN_COMPANY_INGAME
+                },
+                SettingType::ST_COMPANY,
+            ),
+            (
+                STR_CONFIG_SETTING_TYPE_DROPDOWN_CLIENT,
+                SettingType::ST_CLIENT,
+            ),
+        ] {
+            list.push(make_drop_down_list_string_item(
+                get_string(str_id, []),
+                i32::from(st.to_underlying()),
+                false,
+                false,
+            ));
+        }
+        list
+    }
+
+    #[expect(
         clippy::cast_possible_truncation,
         clippy::cast_possible_wrap,
-        reason = "reads live currency codes and matches original index conversions"
+        reason = "language indices match original i32 dropdown results"
+    )]
+    fn build_lang_dropdown() -> (DropDownList, i32) {
+        let mut list = DropDownList::new();
+        let mut selected_index = -1;
+        let released = is_released_version();
+        let threshold = u16::from(settings_client().gui.missing_strings_threshold.get());
+        let current = current_language();
+        for (i, lang) in languages().iter().enumerate() {
+            let hide_language = released && !is_reasonably_finished(&lang.header);
+            if hide_language {
+                continue;
+            }
+            let hide_percentage = released || lang.header.missing < threshold;
+            let name = if current.is_some_and(|cur| std::ptr::eq(lang, cur)) {
+                selected_index = i as i32;
+                header_bytes(&lang.header.own_name)
+            } else {
+                // Especially with sprite-fonts, not all localized names can be rendered.
+                // So instead, we use the international names for anything but the current
+                // selected language. This avoids showing a few ???? entries in the
+                // dropdown list.
+                header_bytes(&lang.header.name)
+            };
+            let text = if hide_percentage {
+                name.to_vec()
+            } else {
+                let percentage = (LANGUAGE_TOTAL_STRINGS - u32::from(lang.header.missing)) * 100
+                    / LANGUAGE_TOTAL_STRINGS;
+                get_string(
+                    STR_GAME_OPTIONS_LANGUAGE_PERCENTAGE,
+                    [
+                        StringParameterData::String(name),
+                        int_param(i64::from(percentage)),
+                    ],
+                )
+            };
+            list.push(make_drop_down_list_string_item(
+                text, i as i32, false, false,
+            ));
+        }
+        list.sort_naturally(0);
+        (list, selected_index)
+    }
+
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_possible_wrap,
+        reason = "autosave/resolution/refresh indices fit in i32 dropdown results"
     )]
     fn build_drop_down_list(&self, widget: WidgetID) -> (DropDownList, i32) {
         let mut list = DropDownList::new();
         let mut selected_index = -1;
         match widget {
-            WID_GO_CURRENCY_DROPDOWN => {
-                // Setup currencies dropdown
-                selected_index = i32::from(self.settings_ptr.locale.currency.get());
-                let disabled = if game_mode() == GameMode::GM_MENU {
-                    0_u64
-                } else {
-                    !get_mask_of_allowed_currencies()
-                };
-
-                // Add non-custom currencies; sorted naturally
-                for i in 0..Currencies::CURRENCY_END.to_underlying() {
-                    if i == Currencies::CURRENCY_CUSTOM.to_underlying() {
-                        continue;
-                    }
-                    let currency = currency_spec(usize::from(i));
-                    let code = currency.code();
-                    // SAFETY: `code` borrows the static `_currency_specs` entry while formatting.
-                    let code_bytes = unsafe { code.bytes() };
-                    let text = if code_bytes.is_empty() {
-                        get_string(currency.name(), [])
-                    } else {
-                        get_string(
-                            STR_GAME_OPTIONS_CURRENCY_CODE,
-                            [
-                                str_param(currency.name()),
-                                StringParameterData::String(code_bytes),
-                            ],
-                        )
-                    };
-                    list.push(make_drop_down_list_string_item(
-                        text,
-                        i32::from(i),
-                        has_bit64(disabled, i),
-                        false,
-                    ));
-                }
-                list.sort_naturally(0);
-
-                // Append custom currency at the end
-                list.push(make_drop_down_list_divider_item()); // separator line
-                let custom = Currencies::CURRENCY_CUSTOM.to_underlying();
-                list.push(make_drop_down_list_string_item(
-                    get_string(STR_GAME_OPTIONS_CURRENCY_CUSTOM, []),
-                    i32::from(custom),
-                    has_bit64(disabled, custom),
-                    false,
-                ));
-            }
+            WID_GO_CURRENCY_DROPDOWN => return self.build_currency_dropdown(),
 
             WID_GO_AUTOSAVE_DROPDOWN => {
                 // Setup autosave dropdown
@@ -850,45 +947,7 @@ impl GameOptionsWindow {
                 }
             }
 
-            WID_GO_LANG_DROPDOWN => {
-                // Setup interface language dropdown
-                let released = is_released_version();
-                let threshold = u16::from(settings_client().gui.missing_strings_threshold.get());
-                let current = current_language();
-                for (i, lang) in languages().iter().enumerate() {
-                    let hide_language = released && !is_reasonably_finished(&lang.header);
-                    if hide_language {
-                        continue;
-                    }
-                    let hide_percentage = released || lang.header.missing < threshold;
-                    let name = if current.is_some_and(|cur| std::ptr::eq(lang, cur)) {
-                        selected_index = i as i32;
-                        header_bytes(&lang.header.own_name)
-                    } else {
-                        // Especially with sprite-fonts, not all localized names can be rendered.
-                        // So instead, we use the international names for anything but the current
-                        // selected language. This avoids showing a few ???? entries in the
-                        // dropdown list.
-                        header_bytes(&lang.header.name)
-                    };
-                    let text = if hide_percentage {
-                        name.to_vec()
-                    } else {
-                        let percentage =
-                            (LANGUAGE_TOTAL_STRINGS - u32::from(lang.header.missing)) * 100
-                                / LANGUAGE_TOTAL_STRINGS;
-                        get_string(
-                            STR_GAME_OPTIONS_LANGUAGE_PERCENTAGE,
-                            [
-                                StringParameterData::String(name),
-                                int_param(i64::from(percentage)),
-                            ],
-                        )
-                    };
-                    list.push(make_drop_down_list_string_item(text, i as i32, false, false));
-                }
-                list.sort_naturally(0);
-            }
+            WID_GO_LANG_DROPDOWN => return Self::build_lang_dropdown(),
 
             WID_GO_RESOLUTION_DROPDOWN => {
                 // Setup resolution dropdown
@@ -906,7 +965,9 @@ impl GameOptionsWindow {
                             int_param(i64::from(res.height)),
                         ],
                     );
-                    list.push(make_drop_down_list_string_item(text, i as i32, false, false));
+                    list.push(make_drop_down_list_string_item(
+                        text, i as i32, false, false,
+                    ));
                 }
             }
 
@@ -929,75 +990,27 @@ impl GameOptionsWindow {
                 });
             }
 
-            WID_GO_BASE_GRF_DROPDOWN => {
-                return build_set_drop_down_list(BaseSetKind::GRAPHICS);
-            }
-
-            WID_GO_BASE_SFX_DROPDOWN => {
-                return build_set_drop_down_list(BaseSetKind::SOUNDS);
-            }
-
-            WID_GO_BASE_MUSIC_DROPDOWN => {
-                return build_set_drop_down_list(BaseSetKind::MUSIC);
-            }
+            WID_GO_BASE_GRF_DROPDOWN => return build_set_drop_down_list(BaseSetKind::GRAPHICS),
+            WID_GO_BASE_SFX_DROPDOWN => return build_set_drop_down_list(BaseSetKind::SOUNDS),
+            WID_GO_BASE_MUSIC_DROPDOWN => return build_set_drop_down_list(BaseSetKind::MUSIC),
 
             WID_GO_RESTRICT_DROPDOWN => {
-                for mode in 0..RestrictionMode::RM_END.to_underlying() {
+                for mode in RestrictionMode::ALL {
                     // If we are in adv. settings screen for the new game's settings,
                     // we don't want to allow comparing with new game's settings.
-                    let disabled = mode == RestrictionMode::RM_CHANGED_AGAINST_NEW.to_underlying()
+                    let disabled = mode == RestrictionMode::ChangedAgainstNew
                         && std::ptr::eq(self.settings_ptr, settings_newgame());
 
                     list.push(make_drop_down_list_string_item(
-                        get_string(GAME_SETTINGS_RESTRICT_DROPDOWN[usize::from(mode)], []),
-                        i32::from(mode),
+                        get_string(GAME_SETTINGS_RESTRICT_DROPDOWN[mode.index()], []),
+                        i32::from(mode as u8),
                         disabled,
                         false,
                     ));
                 }
             }
 
-            WID_GO_TYPE_DROPDOWN => {
-                let menu = game_mode() == GameMode::GM_MENU;
-                list.push(make_drop_down_list_string_item(
-                    get_string(STR_CONFIG_SETTING_TYPE_DROPDOWN_ALL, []),
-                    i32::from(SettingType::ST_ALL.to_underlying()),
-                    false,
-                    false,
-                ));
-                list.push(make_drop_down_list_string_item(
-                    get_string(
-                        if menu {
-                            STR_CONFIG_SETTING_TYPE_DROPDOWN_GAME_MENU
-                        } else {
-                            STR_CONFIG_SETTING_TYPE_DROPDOWN_GAME_INGAME
-                        },
-                        [],
-                    ),
-                    i32::from(SettingType::ST_GAME.to_underlying()),
-                    false,
-                    false,
-                ));
-                list.push(make_drop_down_list_string_item(
-                    get_string(
-                        if menu {
-                            STR_CONFIG_SETTING_TYPE_DROPDOWN_COMPANY_MENU
-                        } else {
-                            STR_CONFIG_SETTING_TYPE_DROPDOWN_COMPANY_INGAME
-                        },
-                        [],
-                    ),
-                    i32::from(SettingType::ST_COMPANY.to_underlying()),
-                    false,
-                    false,
-                ));
-                list.push(make_drop_down_list_string_item(
-                    get_string(STR_CONFIG_SETTING_TYPE_DROPDOWN_CLIENT, []),
-                    i32::from(SettingType::ST_CLIENT.to_underlying()),
-                    false,
-                    false,
-                ));
-            }
+            WID_GO_TYPE_DROPDOWN => return (Self::build_type_dropdown(), selected_index),
 
             _ => {}
         }
@@ -1045,7 +1058,7 @@ impl GameOptionsWindow {
     }
 
     /// `SetTab`.
-    fn set_tab(&self, w: WindowRef, widget: WidgetID) {
+    fn set_tab(w: WindowRef, widget: WidgetID) {
         w.set_widgets_lowered_state(
             false,
             &[
@@ -1076,19 +1089,17 @@ impl GameOptionsWindow {
     }
 
     /// `OptionsPanelClick`: handle a click inside `WID_GO_OPTIONSPANEL`.
-    #[expect(
-        clippy::too_many_lines,
-        reason = "mirrors GameOptionsWindow::OptionsPanelClick step by step"
-    )]
     fn options_panel_click(&self, w: WindowRef, pt: Point) {
         let scaled = widget_dimensions();
-        let mut btn = w.scrollbar(WID_GO_OPTIONSPANEL).get_scrolled_row_from_widget(
-            pt.y,
-            w,
-            WID_GO_OPTIONSPANEL,
-            i32::from(scaled.framerect.top),
-            -1,
-        );
+        let mut btn = w
+            .scrollbar(WID_GO_OPTIONSPANEL)
+            .get_scrolled_row_from_widget(
+                pt.y,
+                w,
+                WID_GO_OPTIONSPANEL,
+                i32::from(scaled.framerect.top),
+                -1,
+            );
         let warn_lines = self.warn_lines.get();
         if btn == i32::MAX || btn < warn_lines {
             return;
@@ -1137,205 +1148,928 @@ impl GameOptionsWindow {
             return;
         }
 
-        let (min_val, max_val) = sd.get_range();
-        let mut value = sd.read_int(resolve_object(self.settings_ptr, sd));
-        let button = setting_button_size();
-        let button_width = button.width.cast_signed();
-        let button_height = button.height.cast_signed();
+        let button_width = setting_button_size().width.cast_signed();
 
         // clicked on the icon on the left side. Either scroller, bool on/off or dropdown
         if x < button_width && sd.test(SettingFlag::GuiDropdown) {
-            self.set_displayed_help_text(w, Some(pe));
+            self.click_setting_dropdown(w, wid, pt, x, rtl, pe);
+        } else if x < button_width {
+            self.click_setting_button(w, x, rtl, pe);
+        } else {
+            self.open_setting_value_query(w, pe);
+        }
+    }
 
-            if self
-                .valuedropdown_entry
-                .get()
-                .is_some_and(|entry| std::ptr::eq(entry, pe))
-            {
-                // unclick the dropdown
-                w.close_child_windows(WindowClass::WC_DROPDOWN_MENU);
-                self.closing_dropdown.set(false);
-                if let Some(entry) = self.valuedropdown_entry.take() {
-                    entry.set_buttons(SettingEntryFlags::EMPTY);
-                }
-            } else {
-                if let Some(entry) = self.valuedropdown_entry.get() {
-                    entry.set_buttons(SettingEntryFlags::EMPTY);
-                }
-                self.closing_dropdown.set(false);
+    /// Toggle or open the dropdown list for a dropdown setting entry.
+    fn click_setting_dropdown(
+        &self,
+        w: WindowRef,
+        wid: WidgetRef,
+        pt: Point,
+        x: i32,
+        rtl: bool,
+        pe: &'static SettingEntry,
+    ) {
+        let scaled = widget_dimensions();
+        let sd = pe.setting;
+        let (min_val, max_val) = sd.get_range();
+        let value = sd.read_int(resolve_object(self.settings_ptr, sd));
+        let button = setting_button_size();
+        let button_width = button.width.cast_signed();
+        let button_height = button.height.cast_signed();
+        self.set_displayed_help_text(w, Some(pe));
 
-                let rel_y = pt
-                    .y
-                    .wrapping_sub(wid.pos_y())
+        if self
+            .valuedropdown_entry
+            .get()
+            .is_some_and(|entry| std::ptr::eq(entry, pe))
+        {
+            // unclick the dropdown
+            w.close_child_windows(WindowClass::WC_DROPDOWN_MENU);
+            self.closing_dropdown.set(false);
+            if let Some(entry) = self.valuedropdown_entry.take() {
+                entry.set_buttons(PressedButton::None);
+            }
+        } else {
+            if let Some(entry) = self.valuedropdown_entry.get() {
+                entry.set_buttons(PressedButton::None);
+            }
+            self.closing_dropdown.set(false);
+
+            let rel_y =
+                pt.y.wrapping_sub(wid.pos_y())
                     .wrapping_sub(i32::from(scaled.framerect.top))
                     % wid.resize_y().cast_signed();
 
-                let wi_left = pt.x.wrapping_sub(if rtl {
-                    button_width.wrapping_sub(1).wrapping_sub(x)
-                } else {
-                    x
-                });
-                let wi_top = pt
-                    .y
-                    .wrapping_sub(rel_y)
+            let wi_left = pt.x.wrapping_sub(if rtl {
+                button_width.wrapping_sub(1).wrapping_sub(x)
+            } else {
+                x
+            });
+            let wi_top =
+                pt.y.wrapping_sub(rel_y)
                     .wrapping_add(line_height().wrapping_sub(button_height) / 2);
-                let wi_rect = Rect {
-                    left: wi_left,
-                    top: wi_top,
-                    right: wi_left.wrapping_add(button_width).wrapping_sub(1),
-                    bottom: wi_top.wrapping_add(button_height).wrapping_sub(1),
-                };
+            let wi_rect = Rect {
+                left: wi_left,
+                top: wi_top,
+                right: wi_left.wrapping_add(button_width).wrapping_sub(1),
+                bottom: wi_top.wrapping_add(button_height).wrapping_sub(1),
+            };
 
-                // For dropdowns we also have to check the y position thoroughly, the mouse may not
-                // be above the just opening dropdown
-                if pt.y >= wi_rect.top && pt.y <= wi_rect.bottom {
-                    self.valuedropdown_entry.set(Some(pe));
-                    pe.set_buttons(SettingEntryFlags::from_element(
-                        SettingEntryFlag::LeftDepressed,
+            // For dropdowns we also have to check the y position thoroughly, the mouse may not
+            // be above the just opening dropdown
+            if pt.y >= wi_rect.top && pt.y <= wi_rect.bottom {
+                self.valuedropdown_entry.set(Some(pe));
+                pe.set_buttons(PressedButton::Left);
+
+                let mut list = DropDownList::new();
+                let mut i = min_val;
+                loop {
+                    let (param1, param2) = value_param_data(sd.get_value_params(i));
+                    list.push(make_drop_down_list_string_item(
+                        get_string(STR_JUST_STRING1, [param1, param2]),
+                        i,
+                        false,
+                        false,
                     ));
-
-                    let mut list = DropDownList::new();
-                    let mut i = min_val;
-                    loop {
-                        let (param1, param2) = value_param_data(sd.get_value_params(i));
-                        list.push(make_drop_down_list_string_item(
-                            get_string(STR_JUST_STRING1, [param1, param2]),
-                            i,
-                            false,
-                            false,
-                        ));
-                        if i == max_val.cast_signed() {
-                            break;
-                        }
-                        i = i.wrapping_add(1);
+                    if i == max_val.cast_signed() {
+                        break;
                     }
+                    i = i.wrapping_add(1);
+                }
 
-                    show_drop_down_list_at(
+                show_drop_down_list_at(
+                    w,
+                    list,
+                    value,
+                    DropDownButton {
+                        widget: WID_GO_SETTING_DROPDOWN,
+                        rect: wi_rect,
+                        colour: Colours::COLOUR_ORANGE,
+                    },
+                    DropDownOptions::EMPTY,
+                );
+            }
+        }
+        w.set_dirty();
+    }
+
+    /// Handle a click on a boolean toggle or numeric `<`/`>` scroller button.
+    fn click_setting_button(&self, w: WindowRef, x: i32, rtl: bool, pe: &'static SettingEntry) {
+        let sd = pe.setting;
+        let (min_val, max_val) = sd.get_range();
+        let mut value = sd.read_int(resolve_object(self.settings_ptr, sd));
+        let button_width = setting_button_size().width.cast_signed();
+        self.set_displayed_help_text(w, Some(pe));
+        let oldvalue = value;
+
+        if sd.is_bool_setting() {
+            value ^= 1;
+        } else {
+            // Add a dynamic step-size to the scroller. In a maximum of
+            // 50-steps you should be able to get from min to max,
+            // unless specified otherwise in the 'interval' variable
+            // of the current setting.
+            let mut step = if sd.interval() == 0 {
+                max_val.wrapping_sub(min_val.cast_unsigned()) / 50
+            } else {
+                sd.interval().cast_unsigned()
+            };
+            if step == 0 {
+                step = 1;
+            }
+
+            // don't allow too fast scrolling
+            if w.flags().test(WindowFlag::Timeout) && w.timeout_timer() > 1 {
+                set_left_button_clicked(false);
+                return;
+            }
+
+            // Increase or decrease the value and clamp it to extremes
+            if x >= button_width / 2 {
+                value = value.wrapping_add(step.cast_signed());
+                if min_val < 0 {
+                    native_assert!(max_val.cast_signed() >= 0);
+                    if value > max_val.cast_signed() {
+                        value = max_val.cast_signed();
+                    }
+                } else if value.cast_unsigned() > max_val {
+                    value = max_val.cast_signed();
+                }
+                if value < min_val {
+                    value = min_val; // skip between "disabled" and minimum
+                }
+            } else {
+                value = value.wrapping_sub(step.cast_signed());
+                if value < min_val {
+                    value = if sd.test(SettingFlag::GuiZeroIsSpecial) {
+                        0
+                    } else {
+                        min_val
+                    };
+                }
+            }
+
+            // Set up scroller timeout for numeric values
+            if value != oldvalue {
+                if let Some(prev) = self.clicked_entry.get() {
+                    // Release previous buttons if any
+                    prev.set_buttons(PressedButton::None);
+                }
+                self.clicked_entry.set(Some(pe));
+                let button = if (x >= button_width / 2) == rtl {
+                    PressedButton::Left
+                } else {
+                    PressedButton::Right
+                };
+                pe.set_buttons(button);
+                w.set_timeout();
+                set_left_button_clicked(false);
+            }
+        }
+
+        if value != oldvalue {
+            let _ = set_int_setting_value(sd, value, false);
+            w.set_dirty();
+        }
+    }
+
+    /// Open a numeric query string dialog when a numeric setting row is clicked twice.
+    fn open_setting_value_query(&self, w: WindowRef, pe: &'static SettingEntry) {
+        let sd = pe.setting;
+        let (min_val, _) = sd.get_range();
+        let value = sd.read_int(resolve_object(self.settings_ptr, sd));
+        // Only open editbox if clicked for the second time, and only for types where it is
+        // sensible for.
+        if self
+            .last_clicked
+            .get()
+            .is_some_and(|entry| std::ptr::eq(entry, pe))
+            && !sd.is_bool_setting()
+            && !sd.test(SettingFlag::GuiDropdown)
+        {
+            let mut value64 = i64::from(value);
+            // Show the correct currency-translated value
+            if sd.test(SettingFlag::GuiCurrency) {
+                value64 = value64.wrapping_mul(i64::from(get_currency().rate()));
+            }
+
+            // default, only numeric input allowed; special case, also allow '-' sign for
+            // negative input
+            let charset_filter = if min_val < 0 {
+                CharSetFilter::CS_NUMERAL_SIGNED
+            } else {
+                CharSetFilter::CS_NUMERAL
+            };
+
+            self.valuewindow_entry.set(Some(pe));
+            // Limit string length to 14 so that MAX_INT32 * max currency rate doesn't exceed
+            // MAX_INT64.
+            let text = get_string(STR_JUST_INT, [int_param(value64)]);
+            show_query_string(
+                &text,
+                STR_CONFIG_SETTING_QUERY_CAPTION,
+                15,
+                w,
+                charset_filter,
+                QueryStringFlags::EMPTY.set(QueryStringFlag::EnableDefault),
+            );
+        }
+        self.set_displayed_help_text(w, Some(pe));
+    }
+
+    /// Handle clicks on display, scaling, and survey widgets.
+    fn click_display_or_survey(&self, w: WindowRef, pt: Point, widget: WidgetID, click_count: i32) {
+        match widget {
+            WID_GO_SURVEY_PARTICIPATE_BUTTON => {
+                let cell = &settings_client().network.participate_survey;
+                match cell.get() {
+                    ParticipateSurvey::PS_ASK | ParticipateSurvey::PS_NO => {
+                        cell.set(ParticipateSurvey::PS_YES);
+                    }
+                    ParticipateSurvey::PS_YES => {
+                        cell.set(ParticipateSurvey::PS_NO);
+                    }
+                    _ => {}
+                }
+
+                w.set_widget_lowered_state(
+                    WID_GO_SURVEY_PARTICIPATE_BUTTON,
+                    cell.get() == ParticipateSurvey::PS_YES,
+                );
+                w.set_widget_dirty(WID_GO_SURVEY_PARTICIPATE_BUTTON);
+                w.set_widget_dirty(WID_GO_SURVEY_PARTICIPATE_TEXT);
+            }
+
+            WID_GO_SURVEY_LINK_BUTTON => {
+                open_browser(NETWORK_SURVEY_DETAILS_LINK);
+            }
+
+            WID_GO_SURVEY_PREVIEW_BUTTON => {
+                show_survey_result_textfile_window(w);
+            }
+
+            WID_GO_FULLSCREEN_BUTTON => {
+                // try to toggle full-screen on/off
+                if !toggle_full_screen(!fullscreen()) {
+                    show_simple_error(STR_ERROR_FULLSCREEN_FAILED, WarningLevel::WL_ERROR);
+                }
+                w.set_widget_lowered_state(WID_GO_FULLSCREEN_BUTTON, fullscreen());
+                w.set_widget_dirty(WID_GO_FULLSCREEN_BUTTON);
+                w.set_widget_dirty(WID_GO_FULLSCREEN_TEXT);
+            }
+
+            WID_GO_VIDEO_ACCEL_BUTTON => {
+                let accel = !video_hw_accel();
+                set_video_hw_accel(accel);
+                show_simple_error(
+                    STR_GAME_OPTIONS_VIDEO_ACCELERATION_RESTART,
+                    WarningLevel::WL_INFO,
+                );
+                w.set_widget_lowered_state(WID_GO_VIDEO_ACCEL_BUTTON, accel);
+                w.set_widget_dirty(WID_GO_VIDEO_ACCEL_BUTTON);
+                w.set_widget_dirty(WID_GO_VIDEO_ACCEL_TEXT);
+                w.set_widget_lowered_state(WID_GO_VIDEO_VSYNC_BUTTON, accel && video_vsync());
+                w.set_widget_disabled_state(WID_GO_VIDEO_VSYNC_BUTTON, !accel);
+                w.set_widget_dirty(WID_GO_VIDEO_VSYNC_BUTTON);
+                w.set_widget_dirty(WID_GO_VIDEO_VSYNC_TEXT);
+            }
+
+            WID_GO_VIDEO_VSYNC_BUTTON => {
+                if !video_hw_accel() {
+                    return;
+                }
+
+                let vsync = !video_vsync();
+                set_video_vsync(vsync);
+                toggle_vsync(vsync);
+
+                w.set_widget_lowered_state(WID_GO_VIDEO_VSYNC_BUTTON, vsync);
+                w.set_widget_dirty(WID_GO_VIDEO_VSYNC_BUTTON);
+                w.set_widget_dirty(WID_GO_VIDEO_VSYNC_TEXT);
+                w.set_widget_disabled_state(WID_GO_REFRESH_RATE_DROPDOWN, vsync);
+                w.set_widget_dirty(WID_GO_REFRESH_RATE_DROPDOWN);
+            }
+
+            WID_GO_GUI_SCALE_BEVEL_BUTTON => {
+                let cell = &settings_client().gui.scale_bevels;
+                let bevels = !cell.get();
+                cell.set(bevels);
+
+                w.set_widget_lowered_state(WID_GO_GUI_SCALE_BEVEL_BUTTON, bevels);
+                w.set_dirty();
+
+                setup_widget_dimensions();
+                re_init_all_windows(true);
+            }
+
+            WID_GO_GUI_SCALE | WID_GO_GUI_SCALE_AUTO => {
+                self.click_gui_scale(w, pt, widget, click_count);
+            }
+
+            _ => {}
+        }
+    }
+
+    /// Handle clicks on the interface scale slider and auto-scale toggle.
+    fn click_gui_scale(&self, w: WindowRef, pt: Point, widget: WidgetID, click_count: i32) {
+        if widget == WID_GO_GUI_SCALE {
+            // Any click on the slider deactivates automatic interface scaling, setting it to
+            // the current value before being adjusted.
+            if gui_scale_cfg() == -1 {
+                set_gui_scale_cfg(self.gui_scale.get());
+                w.set_widget_lowered_state(WID_GO_GUI_SCALE_AUTO, false);
+                w.set_widget_dirty(WID_GO_GUI_SCALE_AUTO);
+                w.set_widget_dirty(WID_GO_GUI_SCALE_AUTO_TEXT);
+            }
+
+            let rect = w
+                .widget(widget)
+                .expect("gui scale slider exists")
+                .get_current_rect();
+            let new_scale = click_slider_widget(
+                rect,
+                pt,
+                MIN_INTERFACE_SCALE,
+                MAX_INTERFACE_SCALE,
+                if ctrl_pressed() { 0 } else { SCALE_NMARKS },
+            );
+            if new_scale != self.gui_scale.get() {
+                self.gui_scale.set(new_scale);
+                self.gui_scale_changed.set(true);
+                w.set_widget_dirty(widget);
+            }
+
+            if click_count > 0 {
+                w.set_mouse_capture_widget(widget);
+            }
+        } else {
+            if gui_scale_cfg() == -1 {
+                set_gui_scale_cfg(previous_gui_scale()); // Load the previous GUI scale
+                w.set_widget_lowered_state(WID_GO_GUI_SCALE_AUTO, false);
+            } else {
+                set_previous_gui_scale(gui_scale()); // Set the previous GUI scale value as the current one
+                set_gui_scale_cfg(-1);
+                w.set_widget_lowered_state(WID_GO_GUI_SCALE_AUTO, true);
+            }
+            if adjust_gui_zoom(false) {
+                re_init_all_windows(true);
+            }
+            self.gui_scale.set(gui_scale());
+            w.set_widget_dirty(widget);
+            w.set_widget_dirty(WID_GO_GUI_SCALE_AUTO_TEXT);
+        }
+    }
+
+    /// Handle clicks on font toggles (`WITH_FREETYPE || _WIN32`).
+    #[cfg(any(windows, feature = "freetype"))]
+    fn click_font_option(w: WindowRef, widget: WidgetID) {
+        match widget {
+            WID_GO_GUI_FONT_SPRITE => {
+                let sprite = !prefer_sprite();
+                set_prefer_sprite(sprite);
+
+                w.set_widget_lowered_state(WID_GO_GUI_FONT_SPRITE, sprite);
+                w.set_widget_disabled_state(WID_GO_GUI_FONT_AA, sprite);
+                w.set_dirty();
+
+                load_font_caches(FontSizes::ALL);
+                clear_font_caches(FontSizes::ALL);
+                check_for_missing_glyphs(None);
+                setup_widget_dimensions();
+                update_all_virt_coords(shared());
+                re_init_all_windows(true);
+            }
+
+            WID_GO_GUI_FONT_AA => {
+                let aa = !global_aa();
+                set_global_aa(aa);
+
+                w.set_widget_lowered_state(WID_GO_GUI_FONT_AA, aa);
+                mark_whole_screen_dirty();
+
+                clear_font_caches(FontSizes::ALL);
+            }
+
+            _ => {}
+        }
+    }
+
+    /// Handle clicks on base-set actions and sound/music volume sliders.
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "slider volume is clamped to 0..=127"
+    )]
+    fn click_base_set_or_audio(&self, w: WindowRef, pt: Point, widget: WidgetID, click_count: i32) {
+        match widget {
+            WID_GO_BASE_GRF_PARAMETERS => {
+                if !used_graphics_set_is_configurable() {
+                    return;
+                }
+                let Some(extra_cfg) = used_graphics_set_extra_config().and_then(GrfConfigRef::new)
+                else {
+                    return;
+                };
+                extra_cfg.with_mut(|cfg| {
+                    if cfg.param.is_empty() {
+                        cfg.set_parameter_defaults();
+                    }
+                });
+                open_grf_parameter_window(true, extra_cfg, game_mode() == GameMode::GM_MENU);
+                if game_mode() == GameMode::GM_MENU {
+                    self.reload.set(true);
+                }
+            }
+
+            WID_GO_BASE_SFX_VOLUME | WID_GO_BASE_MUSIC_VOLUME => {
+                let cell = if widget == WID_GO_BASE_MUSIC_VOLUME {
+                    &settings_client().music.music_vol
+                } else {
+                    &settings_client().music.effect_vol
+                };
+                let rect = w
+                    .widget(widget)
+                    .expect("volume slider exists")
+                    .get_current_rect();
+                let new_vol =
+                    click_slider_widget(rect, pt, 0, i32::from(i8::MAX), 0).cast_unsigned() as u8;
+                if new_vol != cell.get() {
+                    cell.set(new_vol);
+                    if widget == WID_GO_BASE_MUSIC_VOLUME {
+                        music_driver().set_volume(new_vol);
+                    } else {
+                        set_effect_volume(new_vol);
+                    }
+                    w.set_widget_dirty(widget);
+                    set_window_classes_dirty(WindowClass::WC_MUSIC_WINDOW);
+                }
+
+                if click_count > 0 {
+                    w.set_mouse_capture_widget(widget);
+                }
+            }
+
+            WID_GO_BASE_MUSIC_JUKEBOX => {
+                show_music_window();
+            }
+
+            WID_GO_BASE_GRF_OPEN_URL | WID_GO_BASE_SFX_OPEN_URL | WID_GO_BASE_MUSIC_OPEN_URL => {
+                let kind = match widget {
+                    WID_GO_BASE_GRF_OPEN_URL => BaseSetKind::GRAPHICS,
+                    WID_GO_BASE_SFX_OPEN_URL => BaseSetKind::SOUNDS,
+                    _ => BaseSetKind::MUSIC,
+                };
+                let Some(used_set) = used_base_set(kind) else {
+                    return;
+                };
+                let url = used_set.url();
+                if url.is_empty() {
+                    return;
+                }
+                open_browser(url);
+            }
+
+            WID_GO_BASE_GRF_CONTENT_DOWNLOAD => {
+                show_network_content_list_window(
+                    Vec::new(),
+                    ContentType::CONTENT_TYPE_BASE_GRAPHICS,
+                    ContentType::CONTENT_TYPE_END,
+                );
+            }
+
+            WID_GO_BASE_SFX_CONTENT_DOWNLOAD => {
+                show_network_content_list_window(
+                    Vec::new(),
+                    ContentType::CONTENT_TYPE_BASE_SOUNDS,
+                    ContentType::CONTENT_TYPE_END,
+                );
+            }
+
+            WID_GO_BASE_MUSIC_CONTENT_DOWNLOAD => {
+                show_network_content_list_window(
+                    Vec::new(),
+                    ContentType::CONTENT_TYPE_BASE_MUSIC,
+                    ContentType::CONTENT_TYPE_END,
+                );
+            }
+
+            _ => {}
+        }
+    }
+
+    /// Format the on/off text for any toggle label widget.
+    fn get_toggle_widget_string(w: WindowRef, widget: WidgetID) -> Vec<u8> {
+        let (stringid, state_widget) = match widget {
+            WID_GO_SURVEY_PARTICIPATE_TEXT => (
+                STR_GAME_OPTIONS_PARTICIPATE_SURVEY,
+                WID_GO_SURVEY_PARTICIPATE_BUTTON,
+            ),
+            WID_GO_GUI_SCALE_AUTO_TEXT => (STR_GAME_OPTIONS_GUI_SCALE_AUTO, WID_GO_GUI_SCALE_AUTO),
+            WID_GO_GUI_SCALE_BEVEL_TEXT => (
+                STR_GAME_OPTIONS_GUI_SCALE_BEVELS,
+                WID_GO_GUI_SCALE_BEVEL_BUTTON,
+            ),
+            WID_GO_GUI_FONT_SPRITE_TEXT => {
+                (STR_GAME_OPTIONS_GUI_FONT_SPRITE, WID_GO_GUI_FONT_SPRITE)
+            }
+            WID_GO_GUI_FONT_AA_TEXT => (STR_GAME_OPTIONS_GUI_FONT_AA, WID_GO_GUI_FONT_AA),
+            WID_GO_FULLSCREEN_TEXT => (STR_GAME_OPTIONS_FULLSCREEN, WID_GO_FULLSCREEN_BUTTON),
+            WID_GO_VIDEO_ACCEL_TEXT => (
+                STR_GAME_OPTIONS_VIDEO_ACCELERATION,
+                WID_GO_VIDEO_ACCEL_BUTTON,
+            ),
+            _ => (STR_GAME_OPTIONS_VIDEO_VSYNC, WID_GO_VIDEO_VSYNC_BUTTON),
+        };
+        Self::get_toggle_string(w, stringid, state_widget)
+    }
+
+    /// Draw the GUI scale, sound volume, or music volume slider.
+    fn draw_slider(&self, r: Rect, widget: WidgetID) {
+        let (min_value, max_value, nmarks, value, is_scale) = match widget {
+            WID_GO_GUI_SCALE => (
+                MIN_INTERFACE_SCALE,
+                MAX_INTERFACE_SCALE,
+                SCALE_NMARKS,
+                self.gui_scale.get(),
+                true,
+            ),
+            WID_GO_BASE_SFX_VOLUME => (
+                0,
+                i32::from(i8::MAX),
+                VOLUME_NMARKS,
+                i32::from(settings_client().music.effect_vol.get()),
+                false,
+            ),
+            _ => (
+                0,
+                i32::from(i8::MAX),
+                VOLUME_NMARKS,
+                i32::from(settings_client().music.music_vol.get()),
+                false,
+            ),
+        };
+        let slider = Slider {
+            r,
+            min_value,
+            max_value,
+            nmarks,
+            value,
+            text_colour: TextColour::TC_BLACK,
+            wedge_colour: GAME_OPTIONS_BACKGROUND,
+            handle_colour: GAME_OPTIONS_BUTTON,
+        };
+        let scale_marks = |n, m, v| Some(scale_mark_func(n, m, v));
+        let volume_marks = |n, m, v| Some(volume_mark_func(n, m, v));
+        if is_scale {
+            draw_slider_widget(&slider, Some(&scale_marks));
+        } else {
+            draw_slider_widget(&slider, Some(&volume_marks));
+        }
+    }
+
+    /// Draw the settings tree panel (`WID_GO_OPTIONSPANEL`).
+    fn draw_options_panel(&self, w: WindowRef, r: Rect) {
+        let scaled = widget_dimensions();
+        let mut tr = r.shrink_across(scaled.frametext, scaled.framerect);
+        let warn_lines = self.warn_lines.get();
+        tr.top = tr.top.wrapping_add(warn_lines.wrapping_mul(line_height()));
+        let sb = w.scrollbar(WID_GO_SCROLLBAR);
+        let first_row = sb.pos().cast_unsigned();
+        let last_row = sb
+            .pos()
+            .wrapping_add(sb.cap())
+            .wrapping_sub(warn_lines)
+            .cast_unsigned();
+        let next_row = get_settings_tree().draw(&DrawParams {
+            settings_ptr: self.settings_ptr,
+            left: tr.left,
+            right: tr.right,
+            y: tr.top,
+            first_row,
+            max_row: last_row,
+            selected: self.last_clicked.get(),
+        });
+        if next_row == 0 {
+            let text = get_string(STR_CONFIG_SETTINGS_NONE, []);
+            draw_string(
+                tr.left,
+                tr.right,
+                tr.top,
+                &text,
+                TextStyle {
+                    colour: TextColour::TC_FROMSTRING,
+                    align: StringAlignment::SA_LEFT,
+                    underline: false,
+                    fontsize: FontSize::FS_NORMAL,
+                },
+            );
+        }
+    }
+
+    /// Draw the type and default value of the selected setting (`WID_GO_SETTING_PROPERTIES`).
+    fn draw_setting_properties(&self, r: Rect) {
+        let Some(entry) = self.last_clicked.get() else {
+            return;
+        };
+        let sd = entry.setting;
+        let mut tr = r;
+        let menu = game_mode() == GameMode::GM_MENU;
+        let type_str = match sd.get_type() {
+            SettingType::ST_COMPANY => {
+                if menu {
+                    STR_CONFIG_SETTING_TYPE_COMPANY_MENU
+                } else {
+                    STR_CONFIG_SETTING_TYPE_COMPANY_INGAME
+                }
+            }
+            SettingType::ST_CLIENT => STR_CONFIG_SETTING_TYPE_CLIENT,
+            SettingType::ST_GAME => {
+                if menu {
+                    STR_CONFIG_SETTING_TYPE_GAME_MENU
+                } else {
+                    STR_CONFIG_SETTING_TYPE_GAME_INGAME
+                }
+            }
+            _ => not_reached(),
+        };
+        let style = TextStyle {
+            colour: TextColour::TC_FROMSTRING,
+            align: StringAlignment::SA_LEFT,
+            underline: false,
+            fontsize: FontSize::FS_NORMAL,
+        };
+        let str = get_string(STR_CONFIG_SETTING_TYPE, [str_param(type_str)]);
+        draw_string(tr.left, tr.right, tr.top, &str, style);
+        tr.top = tr.top.wrapping_add(get_height(FontSize::FS_NORMAL));
+
+        let (param1, param2) = value_param_data(sd.get_value_params(sd.get_default_value()));
+        let def_str = get_string(STR_CONFIG_SETTING_DEFAULT_VALUE, [param1, param2]);
+        draw_string(tr.left, tr.right, tr.top, &def_str, style);
+    }
+
+    /// Draw the scrollable help text for the selected setting (`WID_GO_HELP_TEXT`).
+    fn draw_help_text(&self, w: WindowRef, r: Rect) {
+        let Some(entry) = self.last_clicked.get() else {
+            return;
+        };
+        let sd = entry.setting;
+        if let Some(tmp_dpi) = fill_draw_pixel_info(r) {
+            with_cur_dpi(tmp_dpi, || {
+                let scrolls_pos = w
+                    .scrollbar(WID_GO_HELP_TEXT_SCROLL)
+                    .pos()
+                    .wrapping_mul(get_height(FontSize::FS_NORMAL));
+                let help = get_string(sd.get_help(), []);
+                draw_string_multi_line(
+                    Rect {
+                        left: 0,
+                        top: scrolls_pos.wrapping_neg(),
+                        right: r.width().wrapping_sub(1),
+                        bottom: r.height().wrapping_sub(1),
+                    },
+                    &help,
+                    TextStyle {
+                        colour: TextColour::TC_WHITE,
+                        align: StringAlignment::SA_LEFT,
+                        underline: false,
+                        fontsize: FontSize::FS_NORMAL,
+                    },
+                );
+            });
+        }
+    }
+
+    /// Handle clicks on any base-set readme/changelog/license button.
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "textfile widget offset fits in TextfileType (u8)"
+    )]
+    fn click_base_set_textfile(w: WindowRef, widget: WidgetID) -> bool {
+        let tft_end = i32::from(TextfileType::TFT_CONTENT_END.to_underlying());
+        for (base_wid, kind, content_type) in [
+            (
+                WID_GO_BASE_GRF_TEXTFILE,
+                BaseSetKind::GRAPHICS,
+                STR_CONTENT_TYPE_BASE_GRAPHICS,
+            ),
+            (
+                WID_GO_BASE_SFX_TEXTFILE,
+                BaseSetKind::SOUNDS,
+                STR_CONTENT_TYPE_BASE_SOUNDS,
+            ),
+            (
+                WID_GO_BASE_MUSIC_TEXTFILE,
+                BaseSetKind::MUSIC,
+                STR_CONTENT_TYPE_BASE_MUSIC,
+            ),
+        ] {
+            if widget >= base_wid && widget < base_wid + tft_end {
+                if let Some(used_set) = used_base_set(kind) {
+                    let file_type =
+                        TextfileType::from_underlying((widget - base_wid).cast_unsigned() as u8);
+                    show_base_set_textfile_window(w, file_type, used_set, content_type);
+                }
+                return true;
+            }
+        }
+        false
+    }
+
+    /// Handle clicks on settings tree controls (expand/collapse/reset/filter dropdowns).
+    fn click_settings_control(&self, w: WindowRef, widget: WidgetID) {
+        match widget {
+            WID_GO_EXPAND_ALL => {
+                self.manually_changed_folding.set(true);
+                get_settings_tree().unfold_all();
+                w.invalidate_data(0, true);
+            }
+
+            WID_GO_COLLAPSE_ALL => {
+                self.manually_changed_folding.set(true);
+                get_settings_tree().fold_all();
+                w.invalidate_data(0, true);
+            }
+
+            WID_GO_RESET_ALL => {
+                show_query(
+                    get_encoded_string(
+                        STR_CONFIG_SETTING_RESET_ALL_CONFIRMATION_DIALOG_CAPTION,
+                        &[],
+                    ),
+                    get_encoded_string(STR_CONFIG_SETTING_RESET_ALL_CONFIRMATION_DIALOG_TEXT, &[]),
+                    Some(w),
+                    Some(QueryCallbackProc::Rust(
+                        &RESET_ALL_SETTINGS_CONFIRMATION_CALLBACK,
+                    )),
+                    false,
+                );
+            }
+
+            WID_GO_RESTRICT_DROPDOWN => {
+                let (list, _) = self.build_drop_down_list(widget);
+                if !list.is_empty() {
+                    let mode = self.filter.with(|filter| filter.mode);
+                    show_drop_down_list(
                         w,
                         list,
-                        value,
-                        DropDownButton {
-                            widget: WID_GO_SETTING_DROPDOWN,
-                            rect: wi_rect,
-                            colour: Colours::COLOUR_ORANGE,
-                        },
+                        i32::from(mode as u8),
+                        widget,
+                        0,
                         DropDownOptions::EMPTY,
                     );
                 }
             }
-            w.set_dirty();
-        } else if x < button_width {
-            self.set_displayed_help_text(w, Some(pe));
-            let oldvalue = value;
 
-            if sd.is_bool_setting() {
-                value ^= 1;
-            } else {
-                // Add a dynamic step-size to the scroller. In a maximum of
-                // 50-steps you should be able to get from min to max,
-                // unless specified otherwise in the 'interval' variable
-                // of the current setting.
-                let mut step = if sd.interval() == 0 {
-                    max_val.wrapping_sub(min_val.cast_unsigned()) / 50
-                } else {
-                    sd.interval().cast_unsigned()
-                };
-                if step == 0 {
-                    step = 1;
-                }
-
-                // don't allow too fast scrolling
-                if w.flags().test(WindowFlag::Timeout) && w.timeout_timer() > 1 {
-                    set_left_button_clicked(false);
-                    return;
-                }
-
-                // Increase or decrease the value and clamp it to extremes
-                if x >= button_width / 2 {
-                    value = value.wrapping_add(step.cast_signed());
-                    if min_val < 0 {
-                        native_assert!(max_val.cast_signed() >= 0);
-                        if value > max_val.cast_signed() {
-                            value = max_val.cast_signed();
-                        }
-                    } else if value.cast_unsigned() > max_val {
-                        value = max_val.cast_signed();
-                    }
-                    if value < min_val {
-                        value = min_val; // skip between "disabled" and minimum
-                    }
-                } else {
-                    value = value.wrapping_sub(step.cast_signed());
-                    if value < min_val {
-                        value = if sd.test(SettingFlag::GuiZeroIsSpecial) {
-                            0
-                        } else {
-                            min_val
-                        };
-                    }
-                }
-
-                // Set up scroller timeout for numeric values
-                if value != oldvalue {
-                    if let Some(prev) = self.clicked_entry.get() {
-                        // Release previous buttons if any
-                        prev.set_buttons(SettingEntryFlags::EMPTY);
-                    }
-                    self.clicked_entry.set(Some(pe));
-                    let flag = if (x >= button_width / 2) != rtl {
-                        SettingEntryFlag::RightDepressed
-                    } else {
-                        SettingEntryFlag::LeftDepressed
-                    };
-                    pe.set_buttons(SettingEntryFlags::from_element(flag));
-                    w.set_timeout();
-                    set_left_button_clicked(false);
+            WID_GO_TYPE_DROPDOWN => {
+                let (list, _) = self.build_drop_down_list(widget);
+                if !list.is_empty() {
+                    let filter_type = self.filter.with(|filter| filter.r#type);
+                    show_drop_down_list(
+                        w,
+                        list,
+                        i32::from(filter_type.to_underlying()),
+                        widget,
+                        0,
+                        DropDownOptions::EMPTY,
+                    );
                 }
             }
 
-            if value != oldvalue {
-                set_int_setting_value(sd, value, false);
+            _ => {}
+        }
+    }
+
+    /// Handle dropdown selection on settings filter and per-setting dropdowns.
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "dropdown indices match RestrictionMode / SettingType u8 values"
+    )]
+    fn select_settings_dropdown(&self, w: WindowRef, widget: WidgetID, index: i32) {
+        match widget {
+            WID_GO_RESTRICT_DROPDOWN => {
+                let mode = RestrictionMode::from_index(index as u8);
+                let expand = self.filter.with_mut(|filter| {
+                    filter.mode = mode;
+                    if mode == RestrictionMode::ChangedAgainstDefault
+                        || mode == RestrictionMode::ChangedAgainstNew
+                    {
+                        if !self.manually_changed_folding.get() {
+                            // Expand all when selecting 'changes'. Update the filter state first,
+                            // in case it becomes less restrictive in some cases.
+                            get_settings_tree().update_filter_state(filter, false);
+                            return true;
+                        }
+                    } else {
+                        // Non-'changes' filter. Save as default.
+                        settings_client()
+                            .gui
+                            .settings_restriction_mode
+                            .set(mode as u8);
+                    }
+                    false
+                });
+                if expand {
+                    get_settings_tree().unfold_all();
+                }
+                w.invalidate_data(0, true);
+            }
+
+            WID_GO_TYPE_DROPDOWN => {
+                self.filter
+                    .with_mut(|filter| filter.r#type = SettingType::from_underlying(index as u8));
+                w.invalidate_data(0, true);
+            }
+
+            WID_GO_SETTING_DROPDOWN => {
+                // Deal with drop down boxes on the panel.
+                let entry = self
+                    .valuedropdown_entry
+                    .get()
+                    .expect("valuedropdown_entry is set");
+                let sd = entry.setting;
+                native_assert!(sd.test(SettingFlag::GuiDropdown));
+
+                let _ = set_int_setting_value(sd, index, false);
                 w.set_dirty();
             }
-        } else {
-            // Only open editbox if clicked for the second time, and only for types where it is
-            // sensible for.
-            if self
-                .last_clicked
-                .get()
-                .is_some_and(|entry| std::ptr::eq(entry, pe))
-                && !sd.is_bool_setting()
-                && !sd.test(SettingFlag::GuiDropdown)
+
+            _ => {}
+        }
+    }
+
+    /// Update lowered and disabled states for non-tree option widgets during `OnInvalidateData`.
+    fn update_option_widget_states(w: WindowRef) {
+        w.set_widget_lowered_state(
+            WID_GO_SURVEY_PARTICIPATE_BUTTON,
+            settings_client().network.participate_survey.get() == ParticipateSurvey::PS_YES,
+        );
+        w.set_widget_lowered_state(WID_GO_FULLSCREEN_BUTTON, fullscreen());
+        let accel = video_hw_accel();
+        let vsync = video_vsync();
+        w.set_widget_lowered_state(WID_GO_VIDEO_ACCEL_BUTTON, accel);
+        w.set_widget_disabled_state(WID_GO_REFRESH_RATE_DROPDOWN, vsync);
+
+        w.set_widget_lowered_state(WID_GO_VIDEO_VSYNC_BUTTON, accel && vsync);
+        w.set_widget_disabled_state(WID_GO_VIDEO_VSYNC_BUTTON, !accel);
+
+        w.set_widget_lowered_state(WID_GO_GUI_SCALE_AUTO, gui_scale_cfg() == -1);
+        w.set_widget_lowered_state(
+            WID_GO_GUI_SCALE_BEVEL_BUTTON,
+            settings_client().gui.scale_bevels.get(),
+        );
+        #[cfg(any(windows, feature = "freetype"))]
+        {
+            let sprite = prefer_sprite();
+            w.set_widget_lowered_state(WID_GO_GUI_FONT_SPRITE, sprite);
+            w.set_widget_lowered_state(WID_GO_GUI_FONT_AA, global_aa());
+            w.set_widget_disabled_state(WID_GO_GUI_FONT_AA, sprite);
+        }
+
+        w.set_widget_disabled_state(WID_GO_BASE_GRF_DROPDOWN, game_mode() != GameMode::GM_MENU);
+        w.set_widget_disabled_state(
+            WID_GO_BASE_GRF_PARAMETERS,
+            !used_graphics_set_is_configurable(),
+        );
+
+        for (url_wid, textfile_wid, kind) in [
+            (
+                WID_GO_BASE_GRF_OPEN_URL,
+                WID_GO_BASE_GRF_TEXTFILE,
+                BaseSetKind::GRAPHICS,
+            ),
+            (
+                WID_GO_BASE_SFX_OPEN_URL,
+                WID_GO_BASE_SFX_TEXTFILE,
+                BaseSetKind::SOUNDS,
+            ),
+            (
+                WID_GO_BASE_MUSIC_OPEN_URL,
+                WID_GO_BASE_MUSIC_TEXTFILE,
+                BaseSetKind::MUSIC,
+            ),
+        ] {
+            let used = used_base_set(kind);
+            w.set_widget_disabled_state(url_wid, used.is_none_or(|set| set.url().is_empty()));
+            for tft in TextfileType::TFT_CONTENT_BEGIN.to_underlying()
+                ..TextfileType::TFT_CONTENT_END.to_underlying()
             {
-                let mut value64 = i64::from(value);
-                // Show the correct currency-translated value
-                if sd.test(SettingFlag::GuiCurrency) {
-                    value64 = value64.wrapping_mul(i64::from(get_currency().rate()));
-                }
-
-                // default, only numeric input allowed; special case, also allow '-' sign for
-                // negative input
-                let charset_filter = if min_val < 0 {
-                    CharSetFilter::CS_NUMERAL_SIGNED
-                } else {
-                    CharSetFilter::CS_NUMERAL
-                };
-
-                self.valuewindow_entry.set(Some(pe));
-                // Limit string length to 14 so that MAX_INT32 * max currency rate doesn't exceed
-                // MAX_INT64.
-                let text = get_string(STR_JUST_INT, [int_param(value64)]);
-                show_query_string(
-                    &text,
-                    STR_CONFIG_SETTING_QUERY_CAPTION,
-                    15,
-                    w,
-                    charset_filter,
-                    QueryStringFlags::EMPTY.set(QueryStringFlag::EnableDefault),
+                let file_type = TextfileType::from_underlying(tft);
+                w.set_widget_disabled_state(
+                    textfile_wid + i32::from(tft),
+                    used.is_none_or(|set| set.get_textfile(file_type).is_none()),
                 );
             }
-            self.set_displayed_help_text(w, Some(pe));
         }
+
+        w.set_widgets_disabled_state(
+            !network_available(),
+            &[
+                WID_GO_BASE_GRF_CONTENT_DOWNLOAD,
+                WID_GO_BASE_SFX_CONTENT_DOWNLOAD,
+                WID_GO_BASE_MUSIC_CONTENT_DOWNLOAD,
+            ],
+        );
     }
 }
 
@@ -1370,28 +2104,10 @@ impl WindowHandler for GameOptionsWindow {
         w.base_close();
     }
 
-    #[expect(
-        unsafe_code,
-        reason = "borrows a live currency code while formatting the dropdown text"
-    )]
     fn get_widget_string(&self, w: WindowRef, widget: WidgetID, stringid: StringID) -> Vec<u8> {
         match widget {
             WID_GO_CURRENCY_DROPDOWN => {
-                let currency = currency_spec(usize::from(self.settings_ptr.locale.currency.get()));
-                let code = currency.code();
-                // SAFETY: `code` borrows the static `_currency_specs` entry while formatting.
-                let code_bytes = unsafe { code.bytes() };
-                if code_bytes.is_empty() {
-                    get_string(currency.name(), [])
-                } else {
-                    get_string(
-                        STR_GAME_OPTIONS_CURRENCY_CODE,
-                        [
-                            str_param(currency.name()),
-                            StringParameterData::String(code_bytes),
-                        ],
-                    )
-                }
+                Self::format_currency_label(self.settings_ptr.locale.currency.get())
             }
 
             WID_GO_AUTOSAVE_DROPDOWN => {
@@ -1449,10 +2165,7 @@ impl WindowHandler for GameOptionsWindow {
 
             WID_GO_RESTRICT_DROPDOWN => {
                 let mode = self.filter.with(|filter| filter.mode);
-                get_string(
-                    GAME_SETTINGS_RESTRICT_DROPDOWN[usize::from(mode.to_underlying())],
-                    [],
-                )
+                get_string(GAME_SETTINGS_RESTRICT_DROPDOWN[mode.index()], [])
             }
 
             WID_GO_TYPE_DROPDOWN => {
@@ -1479,45 +2192,14 @@ impl WindowHandler for GameOptionsWindow {
                 get_string(str, [])
             }
 
-            WID_GO_SURVEY_PARTICIPATE_TEXT => Self::get_toggle_string(
-                w,
-                STR_GAME_OPTIONS_PARTICIPATE_SURVEY,
-                WID_GO_SURVEY_PARTICIPATE_BUTTON,
-            ),
-
-            WID_GO_GUI_SCALE_AUTO_TEXT => {
-                Self::get_toggle_string(w, STR_GAME_OPTIONS_GUI_SCALE_AUTO, WID_GO_GUI_SCALE_AUTO)
-            }
-
-            WID_GO_GUI_SCALE_BEVEL_TEXT => Self::get_toggle_string(
-                w,
-                STR_GAME_OPTIONS_GUI_SCALE_BEVELS,
-                WID_GO_GUI_SCALE_BEVEL_BUTTON,
-            ),
-
-            WID_GO_GUI_FONT_SPRITE_TEXT => Self::get_toggle_string(
-                w,
-                STR_GAME_OPTIONS_GUI_FONT_SPRITE,
-                WID_GO_GUI_FONT_SPRITE,
-            ),
-
-            WID_GO_GUI_FONT_AA_TEXT => {
-                Self::get_toggle_string(w, STR_GAME_OPTIONS_GUI_FONT_AA, WID_GO_GUI_FONT_AA)
-            }
-
-            WID_GO_FULLSCREEN_TEXT => {
-                Self::get_toggle_string(w, STR_GAME_OPTIONS_FULLSCREEN, WID_GO_FULLSCREEN_BUTTON)
-            }
-
-            WID_GO_VIDEO_ACCEL_TEXT => Self::get_toggle_string(
-                w,
-                STR_GAME_OPTIONS_VIDEO_ACCELERATION,
-                WID_GO_VIDEO_ACCEL_BUTTON,
-            ),
-
-            WID_GO_VIDEO_VSYNC_TEXT => {
-                Self::get_toggle_string(w, STR_GAME_OPTIONS_VIDEO_VSYNC, WID_GO_VIDEO_VSYNC_BUTTON)
-            }
+            WID_GO_SURVEY_PARTICIPATE_TEXT
+            | WID_GO_GUI_SCALE_AUTO_TEXT
+            | WID_GO_GUI_SCALE_BEVEL_TEXT
+            | WID_GO_GUI_FONT_SPRITE_TEXT
+            | WID_GO_GUI_FONT_AA_TEXT
+            | WID_GO_FULLSCREEN_TEXT
+            | WID_GO_VIDEO_ACCEL_TEXT
+            | WID_GO_VIDEO_VSYNC_TEXT => Self::get_toggle_widget_string(w, widget),
 
             _ => WindowRef::base_get_widget_string(stringid),
         }
@@ -1547,20 +2229,8 @@ impl WindowHandler for GameOptionsWindow {
                 draw_string_multi_line(r, &text, normal_selected);
             }
 
-            WID_GO_GUI_SCALE => {
-                draw_slider_widget(
-                    &Slider {
-                        r,
-                        min_value: MIN_INTERFACE_SCALE,
-                        max_value: MAX_INTERFACE_SCALE,
-                        nmarks: SCALE_NMARKS,
-                        value: self.gui_scale.get(),
-                        text_colour: TextColour::TC_BLACK,
-                        wedge_colour: GAME_OPTIONS_BACKGROUND,
-                        handle_colour: GAME_OPTIONS_BUTTON,
-                    },
-                    Some(&scale_mark_func),
-                );
+            WID_GO_GUI_SCALE | WID_GO_BASE_SFX_VOLUME | WID_GO_BASE_MUSIC_VOLUME => {
+                self.draw_slider(r, widget);
             }
 
             WID_GO_VIDEO_DRIVER_INFO => {
@@ -1572,145 +2242,9 @@ impl WindowHandler for GameOptionsWindow {
                 draw_string_multi_line(r, &text, normal_selected);
             }
 
-            WID_GO_BASE_SFX_VOLUME => {
-                draw_slider_widget(
-                    &Slider {
-                        r,
-                        min_value: 0,
-                        max_value: i32::from(i8::MAX),
-                        nmarks: VOLUME_NMARKS,
-                        value: i32::from(settings_client().music.effect_vol.get()),
-                        text_colour: TextColour::TC_BLACK,
-                        wedge_colour: GAME_OPTIONS_BACKGROUND,
-                        handle_colour: GAME_OPTIONS_BUTTON,
-                    },
-                    Some(&volume_mark_func),
-                );
-            }
-
-            WID_GO_BASE_MUSIC_VOLUME => {
-                draw_slider_widget(
-                    &Slider {
-                        r,
-                        min_value: 0,
-                        max_value: i32::from(i8::MAX),
-                        nmarks: VOLUME_NMARKS,
-                        value: i32::from(settings_client().music.music_vol.get()),
-                        text_colour: TextColour::TC_BLACK,
-                        wedge_colour: GAME_OPTIONS_BACKGROUND,
-                        handle_colour: GAME_OPTIONS_BUTTON,
-                    },
-                    Some(&volume_mark_func),
-                );
-            }
-
-            WID_GO_OPTIONSPANEL => {
-                let scaled = widget_dimensions();
-                let mut tr = r.shrink_across(scaled.frametext, scaled.framerect);
-                let warn_lines = self.warn_lines.get();
-                tr.top = tr.top.wrapping_add(warn_lines.wrapping_mul(line_height()));
-                let sb = w.scrollbar(WID_GO_SCROLLBAR);
-                let first_row = sb.pos().cast_unsigned();
-                let last_row = sb
-                    .pos()
-                    .wrapping_add(sb.cap())
-                    .wrapping_sub(warn_lines)
-                    .cast_unsigned();
-                let next_row = get_settings_tree().draw(&DrawParams {
-                    settings_ptr: self.settings_ptr,
-                    left: tr.left,
-                    right: tr.right,
-                    y: tr.top,
-                    first_row,
-                    max_row: last_row,
-                    selected: self.last_clicked.get(),
-                });
-                if next_row == 0 {
-                    let text = get_string(STR_CONFIG_SETTINGS_NONE, []);
-                    draw_string(
-                        tr.left,
-                        tr.right,
-                        tr.top,
-                        &text,
-                        TextStyle {
-                            colour: TextColour::TC_FROMSTRING,
-                            align: StringAlignment::SA_LEFT,
-                            underline: false,
-                            fontsize: FontSize::FS_NORMAL,
-                        },
-                    );
-                }
-            }
-
-            WID_GO_SETTING_PROPERTIES => {
-                if let Some(entry) = self.last_clicked.get() {
-                    let sd = entry.setting;
-                    let mut tr = r;
-                    let menu = game_mode() == GameMode::GM_MENU;
-                    let type_str = match sd.get_type() {
-                        SettingType::ST_COMPANY => {
-                            if menu {
-                                STR_CONFIG_SETTING_TYPE_COMPANY_MENU
-                            } else {
-                                STR_CONFIG_SETTING_TYPE_COMPANY_INGAME
-                            }
-                        }
-                        SettingType::ST_CLIENT => STR_CONFIG_SETTING_TYPE_CLIENT,
-                        SettingType::ST_GAME => {
-                            if menu {
-                                STR_CONFIG_SETTING_TYPE_GAME_MENU
-                            } else {
-                                STR_CONFIG_SETTING_TYPE_GAME_INGAME
-                            }
-                        }
-                        _ => not_reached(),
-                    };
-                    let style = TextStyle {
-                        colour: TextColour::TC_FROMSTRING,
-                        align: StringAlignment::SA_LEFT,
-                        underline: false,
-                        fontsize: FontSize::FS_NORMAL,
-                    };
-                    let str = get_string(STR_CONFIG_SETTING_TYPE, [str_param(type_str)]);
-                    draw_string(tr.left, tr.right, tr.top, &str, style);
-                    tr.top = tr.top.wrapping_add(get_height(FontSize::FS_NORMAL));
-
-                    let (param1, param2) =
-                        value_param_data(sd.get_value_params(sd.get_default_value()));
-                    let def_str = get_string(STR_CONFIG_SETTING_DEFAULT_VALUE, [param1, param2]);
-                    draw_string(tr.left, tr.right, tr.top, &def_str, style);
-                }
-            }
-
-            WID_GO_HELP_TEXT => {
-                if let Some(entry) = self.last_clicked.get() {
-                    let sd = entry.setting;
-                    if let Some(tmp_dpi) = fill_draw_pixel_info(r) {
-                        with_cur_dpi(tmp_dpi, || {
-                            let scrolls_pos = w
-                                .scrollbar(WID_GO_HELP_TEXT_SCROLL)
-                                .pos()
-                                .wrapping_mul(get_height(FontSize::FS_NORMAL));
-                            let help = get_string(sd.get_help(), []);
-                            draw_string_multi_line(
-                                Rect {
-                                    left: 0,
-                                    top: scrolls_pos.wrapping_neg(),
-                                    right: r.width().wrapping_sub(1),
-                                    bottom: r.height().wrapping_sub(1),
-                                },
-                                &help,
-                                TextStyle {
-                                    colour: TextColour::TC_WHITE,
-                                    align: StringAlignment::SA_LEFT,
-                                    underline: false,
-                                    fontsize: FontSize::FS_NORMAL,
-                                },
-                            );
-                        });
-                    }
-                }
-            }
+            WID_GO_OPTIONSPANEL => self.draw_options_panel(w, r),
+            WID_GO_SETTING_PROPERTIES => self.draw_setting_properties(r),
+            WID_GO_HELP_TEXT => self.draw_help_text(w, r),
 
             _ => {}
         }
@@ -1733,7 +2267,9 @@ impl WindowHandler for GameOptionsWindow {
             (WID_GO_BASE_SFX_DESCRIPTION, BaseSetKind::SOUNDS),
             (WID_GO_BASE_MUSIC_DESCRIPTION, BaseSetKind::MUSIC),
         ] {
-            let wid = w.widget(widget).expect("base set description widget exists");
+            let wid = w
+                .widget(widget)
+                .expect("base set description widget exists");
             let mut y = 0_i32;
             for i in 0..get_num_sets(kind) {
                 let desc = base_set(kind, i).get_description(isocode);
@@ -1818,7 +2354,8 @@ impl WindowHandler for GameOptionsWindow {
                         .wrapping_add(size.padding.width);
                     size.size.width = size.size.width.max(w);
                 }
-                size.size.height = 2_u32.wrapping_mul(get_height(FontSize::FS_NORMAL).cast_unsigned());
+                size.size.height =
+                    2_u32.wrapping_mul(get_height(FontSize::FS_NORMAL).cast_unsigned());
             }
 
             WID_GO_HELP_TEXT => {
@@ -1853,7 +2390,7 @@ impl WindowHandler for GameOptionsWindow {
             let entry = self.valuedropdown_entry.take();
             native_assert!(entry.is_some());
             if let Some(entry) = entry {
-                entry.set_buttons(SettingEntryFlags::EMPTY);
+                entry.set_buttons(PressedButton::None);
             }
         }
 
@@ -1877,9 +2414,7 @@ impl WindowHandler for GameOptionsWindow {
         } else {
             let text = get_string(
                 warn_str,
-                [str_param(
-                    GAME_SETTINGS_RESTRICT_DROPDOWN[usize::from(min_cat.to_underlying())],
-                )],
+                [str_param(GAME_SETTINGS_RESTRICT_DROPDOWN[min_cat.index()])],
             );
             get_string_line_count(&text, panel.width())
         };
@@ -1901,9 +2436,7 @@ impl WindowHandler for GameOptionsWindow {
         if warn_missing != WarnHiddenResult::None {
             let text = get_string(
                 warn_str,
-                [str_param(
-                    GAME_SETTINGS_RESTRICT_DROPDOWN[usize::from(min_cat.to_underlying())],
-                )],
+                [str_param(GAME_SETTINGS_RESTRICT_DROPDOWN[min_cat.index()])],
             );
             let _ = draw_string_multi_line_with_clipping(
                 panel.with_height(
@@ -1923,300 +2456,46 @@ impl WindowHandler for GameOptionsWindow {
         }
     }
 
-    #[expect(
-        clippy::cast_possible_truncation,
-        clippy::too_many_lines,
-        reason = "mirrors GameOptionsWindow::OnClick dispatch and clamps slider volume to 0..=127"
-    )]
     fn on_click(&self, w: WindowRef, pt: Point, widget: WidgetID, click_count: i32) {
-        let tft_end = i32::from(TextfileType::TFT_CONTENT_END.to_underlying());
-        for (base_wid, kind, content_type) in [
-            (
-                WID_GO_BASE_GRF_TEXTFILE,
-                BaseSetKind::GRAPHICS,
-                STR_CONTENT_TYPE_BASE_GRAPHICS,
-            ),
-            (
-                WID_GO_BASE_SFX_TEXTFILE,
-                BaseSetKind::SOUNDS,
-                STR_CONTENT_TYPE_BASE_SOUNDS,
-            ),
-            (
-                WID_GO_BASE_MUSIC_TEXTFILE,
-                BaseSetKind::MUSIC,
-                STR_CONTENT_TYPE_BASE_MUSIC,
-            ),
-        ] {
-            if widget >= base_wid && widget < base_wid + tft_end {
-                let Some(used_set) = used_base_set(kind) else {
-                    return;
-                };
-                let file_type = TextfileType::from_underlying((widget - base_wid) as u8);
-                show_base_set_textfile_window(w, file_type, used_set, content_type);
-                return;
-            }
+        if Self::click_base_set_textfile(w, widget) {
+            return;
         }
 
         match widget {
-            WID_GO_TAB_GENERAL
-            | WID_GO_TAB_GRAPHICS
-            | WID_GO_TAB_SOUND
-            | WID_GO_TAB_ADVANCED
+            WID_GO_TAB_GENERAL | WID_GO_TAB_GRAPHICS | WID_GO_TAB_SOUND | WID_GO_TAB_ADVANCED
             | WID_GO_TAB_SOCIAL => {
                 snd_click_beep();
-                self.set_tab(w, widget);
+                Self::set_tab(w, widget);
             }
 
-            WID_GO_SURVEY_PARTICIPATE_BUTTON => {
-                let cell = &settings_client().network.participate_survey;
-                match cell.get() {
-                    ParticipateSurvey::PS_ASK | ParticipateSurvey::PS_NO => {
-                        cell.set(ParticipateSurvey::PS_YES);
-                    }
-                    ParticipateSurvey::PS_YES => {
-                        cell.set(ParticipateSurvey::PS_NO);
-                    }
-                    _ => {}
-                }
-
-                w.set_widget_lowered_state(
-                    WID_GO_SURVEY_PARTICIPATE_BUTTON,
-                    cell.get() == ParticipateSurvey::PS_YES,
-                );
-                w.set_widget_dirty(WID_GO_SURVEY_PARTICIPATE_BUTTON);
-                w.set_widget_dirty(WID_GO_SURVEY_PARTICIPATE_TEXT);
-            }
-
-            WID_GO_SURVEY_LINK_BUTTON => {
-                open_browser(NETWORK_SURVEY_DETAILS_LINK);
-            }
-
-            WID_GO_SURVEY_PREVIEW_BUTTON => {
-                show_survey_result_textfile_window(w);
-            }
-
-            WID_GO_FULLSCREEN_BUTTON => {
-                // try to toggle full-screen on/off
-                if !toggle_full_screen(!fullscreen()) {
-                    show_simple_error(STR_ERROR_FULLSCREEN_FAILED, WarningLevel::WL_ERROR);
-                }
-                w.set_widget_lowered_state(WID_GO_FULLSCREEN_BUTTON, fullscreen());
-                w.set_widget_dirty(WID_GO_FULLSCREEN_BUTTON);
-                w.set_widget_dirty(WID_GO_FULLSCREEN_TEXT);
-            }
-
-            WID_GO_VIDEO_ACCEL_BUTTON => {
-                let accel = !video_hw_accel();
-                set_video_hw_accel(accel);
-                show_simple_error(
-                    STR_GAME_OPTIONS_VIDEO_ACCELERATION_RESTART,
-                    WarningLevel::WL_INFO,
-                );
-                w.set_widget_lowered_state(WID_GO_VIDEO_ACCEL_BUTTON, accel);
-                w.set_widget_dirty(WID_GO_VIDEO_ACCEL_BUTTON);
-                w.set_widget_dirty(WID_GO_VIDEO_ACCEL_TEXT);
-                w.set_widget_lowered_state(WID_GO_VIDEO_VSYNC_BUTTON, accel && video_vsync());
-                w.set_widget_disabled_state(WID_GO_VIDEO_VSYNC_BUTTON, !accel);
-                w.set_widget_dirty(WID_GO_VIDEO_VSYNC_BUTTON);
-                w.set_widget_dirty(WID_GO_VIDEO_VSYNC_TEXT);
-            }
-
-            WID_GO_VIDEO_VSYNC_BUTTON => {
-                if !video_hw_accel() {
-                    return;
-                }
-
-                let vsync = !video_vsync();
-                set_video_vsync(vsync);
-                toggle_vsync(vsync);
-
-                w.set_widget_lowered_state(WID_GO_VIDEO_VSYNC_BUTTON, vsync);
-                w.set_widget_dirty(WID_GO_VIDEO_VSYNC_BUTTON);
-                w.set_widget_dirty(WID_GO_VIDEO_VSYNC_TEXT);
-                w.set_widget_disabled_state(WID_GO_REFRESH_RATE_DROPDOWN, vsync);
-                w.set_widget_dirty(WID_GO_REFRESH_RATE_DROPDOWN);
-            }
-
-            WID_GO_GUI_SCALE_BEVEL_BUTTON => {
-                let cell = &settings_client().gui.scale_bevels;
-                let bevels = !cell.get();
-                cell.set(bevels);
-
-                w.set_widget_lowered_state(WID_GO_GUI_SCALE_BEVEL_BUTTON, bevels);
-                w.set_dirty();
-
-                setup_widget_dimensions();
-                re_init_all_windows(true);
+            WID_GO_SURVEY_PARTICIPATE_BUTTON
+            | WID_GO_SURVEY_LINK_BUTTON
+            | WID_GO_SURVEY_PREVIEW_BUTTON
+            | WID_GO_FULLSCREEN_BUTTON
+            | WID_GO_VIDEO_ACCEL_BUTTON
+            | WID_GO_VIDEO_VSYNC_BUTTON
+            | WID_GO_GUI_SCALE_BEVEL_BUTTON
+            | WID_GO_GUI_SCALE
+            | WID_GO_GUI_SCALE_AUTO => {
+                self.click_display_or_survey(w, pt, widget, click_count);
             }
 
             #[cfg(any(windows, feature = "freetype"))]
-            WID_GO_GUI_FONT_SPRITE => {
-                let sprite = !prefer_sprite();
-                set_prefer_sprite(sprite);
-
-                w.set_widget_lowered_state(WID_GO_GUI_FONT_SPRITE, sprite);
-                w.set_widget_disabled_state(WID_GO_GUI_FONT_AA, sprite);
-                w.set_dirty();
-
-                load_font_caches(FontSizes::ALL);
-                clear_font_caches(FontSizes::ALL);
-                check_for_missing_glyphs(None);
-                setup_widget_dimensions();
-                update_all_virt_coords(shared());
-                re_init_all_windows(true);
+            WID_GO_GUI_FONT_SPRITE | WID_GO_GUI_FONT_AA => {
+                Self::click_font_option(w, widget);
             }
 
-            #[cfg(any(windows, feature = "freetype"))]
-            WID_GO_GUI_FONT_AA => {
-                let aa = !global_aa();
-                set_global_aa(aa);
-
-                w.set_widget_lowered_state(WID_GO_GUI_FONT_AA, aa);
-                mark_whole_screen_dirty();
-
-                clear_font_caches(FontSizes::ALL);
-            }
-
-            WID_GO_GUI_SCALE => {
-                // Any click on the slider deactivates automatic interface scaling, setting it to
-                // the current value before being adjusted.
-                if gui_scale_cfg() == -1 {
-                    set_gui_scale_cfg(self.gui_scale.get());
-                    w.set_widget_lowered_state(WID_GO_GUI_SCALE_AUTO, false);
-                    w.set_widget_dirty(WID_GO_GUI_SCALE_AUTO);
-                    w.set_widget_dirty(WID_GO_GUI_SCALE_AUTO_TEXT);
-                }
-
-                let rect = w
-                    .widget(widget)
-                    .expect("gui scale slider exists")
-                    .get_current_rect();
-                let new_scale = click_slider_widget(
-                    rect,
-                    pt,
-                    MIN_INTERFACE_SCALE,
-                    MAX_INTERFACE_SCALE,
-                    if ctrl_pressed() { 0 } else { SCALE_NMARKS },
-                );
-                if new_scale != self.gui_scale.get() {
-                    self.gui_scale.set(new_scale);
-                    self.gui_scale_changed.set(true);
-                    w.set_widget_dirty(widget);
-                }
-
-                if click_count > 0 {
-                    w.set_mouse_capture_widget(widget);
-                }
-            }
-
-            WID_GO_GUI_SCALE_AUTO => {
-                if gui_scale_cfg() == -1 {
-                    set_gui_scale_cfg(previous_gui_scale()); // Load the previous GUI scale
-                    w.set_widget_lowered_state(WID_GO_GUI_SCALE_AUTO, false);
-                    if adjust_gui_zoom(false) {
-                        re_init_all_windows(true);
-                    }
-                    self.gui_scale.set(gui_scale());
-                } else {
-                    set_previous_gui_scale(gui_scale()); // Set the previous GUI scale value as the current one
-                    set_gui_scale_cfg(-1);
-                    w.set_widget_lowered_state(WID_GO_GUI_SCALE_AUTO, true);
-                    if adjust_gui_zoom(false) {
-                        re_init_all_windows(true);
-                    }
-                    self.gui_scale.set(gui_scale());
-                }
-                w.set_widget_dirty(widget);
-                w.set_widget_dirty(WID_GO_GUI_SCALE_AUTO_TEXT);
-            }
-
-            WID_GO_BASE_GRF_PARAMETERS => {
-                let used_set = used_graphics_set();
-                if used_set.is_null() || !is_configurable(used_set) {
-                    return;
-                }
-                let extra_cfg = GrfConfigRef::new(get_or_create_extra_config(used_set))
-                    .expect("extra config is live");
-                extra_cfg.with_mut(|cfg| {
-                    if cfg.param.is_empty() {
-                        cfg.set_parameter_defaults();
-                    }
-                });
-                open_grf_parameter_window(true, extra_cfg, game_mode() == GameMode::GM_MENU);
-                if game_mode() == GameMode::GM_MENU {
-                    self.reload.set(true);
-                }
-            }
-
-            WID_GO_BASE_SFX_VOLUME | WID_GO_BASE_MUSIC_VOLUME => {
-                let cell = if widget == WID_GO_BASE_MUSIC_VOLUME {
-                    &settings_client().music.music_vol
-                } else {
-                    &settings_client().music.effect_vol
-                };
-                let rect = w
-                    .widget(widget)
-                    .expect("volume slider exists")
-                    .get_current_rect();
-                let new_vol = click_slider_widget(rect, pt, 0, i32::from(i8::MAX), 0) as u8;
-                if new_vol != cell.get() {
-                    cell.set(new_vol);
-                    if widget == WID_GO_BASE_MUSIC_VOLUME {
-                        music_driver().set_volume(new_vol);
-                    } else {
-                        set_effect_volume(new_vol);
-                    }
-                    w.set_widget_dirty(widget);
-                    set_window_classes_dirty(WindowClass::WC_MUSIC_WINDOW);
-                }
-
-                if click_count > 0 {
-                    w.set_mouse_capture_widget(widget);
-                }
-            }
-
-            WID_GO_BASE_MUSIC_JUKEBOX => {
-                show_music_window();
-            }
-
-            WID_GO_BASE_GRF_OPEN_URL | WID_GO_BASE_SFX_OPEN_URL | WID_GO_BASE_MUSIC_OPEN_URL => {
-                let kind = match widget {
-                    WID_GO_BASE_GRF_OPEN_URL => BaseSetKind::GRAPHICS,
-                    WID_GO_BASE_SFX_OPEN_URL => BaseSetKind::SOUNDS,
-                    _ => BaseSetKind::MUSIC,
-                };
-                let Some(used_set) = used_base_set(kind) else {
-                    return;
-                };
-                let url = used_set.url();
-                if url.is_empty() {
-                    return;
-                }
-                open_browser(url);
-            }
-
-            WID_GO_BASE_GRF_CONTENT_DOWNLOAD => {
-                show_network_content_list_window(
-                    Vec::new(),
-                    ContentType::CONTENT_TYPE_BASE_GRAPHICS,
-                    ContentType::CONTENT_TYPE_END,
-                );
-            }
-
-            WID_GO_BASE_SFX_CONTENT_DOWNLOAD => {
-                show_network_content_list_window(
-                    Vec::new(),
-                    ContentType::CONTENT_TYPE_BASE_SOUNDS,
-                    ContentType::CONTENT_TYPE_END,
-                );
-            }
-
-            WID_GO_BASE_MUSIC_CONTENT_DOWNLOAD => {
-                show_network_content_list_window(
-                    Vec::new(),
-                    ContentType::CONTENT_TYPE_BASE_MUSIC,
-                    ContentType::CONTENT_TYPE_END,
-                );
+            WID_GO_BASE_GRF_PARAMETERS
+            | WID_GO_BASE_SFX_VOLUME
+            | WID_GO_BASE_MUSIC_VOLUME
+            | WID_GO_BASE_MUSIC_JUKEBOX
+            | WID_GO_BASE_GRF_OPEN_URL
+            | WID_GO_BASE_SFX_OPEN_URL
+            | WID_GO_BASE_MUSIC_OPEN_URL
+            | WID_GO_BASE_GRF_CONTENT_DOWNLOAD
+            | WID_GO_BASE_SFX_CONTENT_DOWNLOAD
+            | WID_GO_BASE_MUSIC_CONTENT_DOWNLOAD => {
+                self.click_base_set_or_audio(w, pt, widget, click_count);
             }
 
             WID_GO_CURRENCY_DROPDOWN
@@ -2235,61 +2514,12 @@ impl WindowHandler for GameOptionsWindow {
                 }
             }
 
-            WID_GO_EXPAND_ALL => {
-                self.manually_changed_folding.set(true);
-                get_settings_tree().unfold_all();
-                w.invalidate_data(0, true);
-            }
-
-            WID_GO_COLLAPSE_ALL => {
-                self.manually_changed_folding.set(true);
-                get_settings_tree().fold_all();
-                w.invalidate_data(0, true);
-            }
-
-            WID_GO_RESET_ALL => {
-                show_query(
-                    get_encoded_string(
-                        STR_CONFIG_SETTING_RESET_ALL_CONFIRMATION_DIALOG_CAPTION,
-                        &[],
-                    ),
-                    get_encoded_string(STR_CONFIG_SETTING_RESET_ALL_CONFIRMATION_DIALOG_TEXT, &[]),
-                    Some(w),
-                    Some(QueryCallbackProc::Rust(
-                        &RESET_ALL_SETTINGS_CONFIRMATION_CALLBACK,
-                    )),
-                    false,
-                );
-            }
-
-            WID_GO_RESTRICT_DROPDOWN => {
-                let (list, _) = self.build_drop_down_list(widget);
-                if !list.is_empty() {
-                    let mode = self.filter.with(|filter| filter.mode);
-                    show_drop_down_list(
-                        w,
-                        list,
-                        i32::from(mode.to_underlying()),
-                        widget,
-                        0,
-                        DropDownOptions::EMPTY,
-                    );
-                }
-            }
-
-            WID_GO_TYPE_DROPDOWN => {
-                let (list, _) = self.build_drop_down_list(widget);
-                if !list.is_empty() {
-                    let filter_type = self.filter.with(|filter| filter.r#type);
-                    show_drop_down_list(
-                        w,
-                        list,
-                        i32::from(filter_type.to_underlying()),
-                        widget,
-                        0,
-                        DropDownOptions::EMPTY,
-                    );
-                }
+            WID_GO_EXPAND_ALL
+            | WID_GO_COLLAPSE_ALL
+            | WID_GO_RESET_ALL
+            | WID_GO_RESTRICT_DROPDOWN
+            | WID_GO_TYPE_DROPDOWN => {
+                self.click_settings_control(w, widget);
             }
 
             WID_GO_OPTIONSPANEL => {
@@ -2303,7 +2533,7 @@ impl WindowHandler for GameOptionsWindow {
     fn on_timeout(&self, w: WindowRef) {
         if let Some(entry) = self.clicked_entry.take() {
             // On timeout, release any depressed buttons
-            entry.set_buttons(SettingEntryFlags::EMPTY);
+            entry.set_buttons(PressedButton::None);
             w.set_dirty();
         }
     }
@@ -2324,7 +2554,9 @@ impl WindowHandler for GameOptionsWindow {
             .expect("valuewindow_entry is set when query finishes");
         let sd = entry.setting;
 
-        let value = if !str.is_empty() {
+        let value = if str.is_empty() {
+            sd.get_default_value()
+        } else {
             let Some(mut llvalue) = parse_signed_integer_clamped_i64(str, 10) else {
                 return;
             };
@@ -2335,11 +2567,9 @@ impl WindowHandler for GameOptionsWindow {
             }
 
             clamp(llvalue, i64::from(i32::MIN), i64::from(i32::MAX)) as i32
-        } else {
-            sd.get_default_value()
         };
 
-        set_int_setting_value(sd, value, false);
+        let _ = set_int_setting_value(sd, value, false);
         w.set_dirty();
     }
 
@@ -2410,7 +2640,12 @@ impl WindowHandler for GameOptionsWindow {
             }
 
             WID_GO_REFRESH_RATE_DROPDOWN => {
-                let rate = with_refresh_rates(|rates| *rates.iter().nth(index as usize).expect("refresh rate index is valid"));
+                let rate = with_refresh_rates(|rates| {
+                    *rates
+                        .iter()
+                        .nth(index as usize)
+                        .expect("refresh rate index is valid")
+                });
                 settings_client().gui.refresh_rate.set(rate as u16);
                 if rate > 60 {
                     // Show warning to the user that this refresh rate might not be suitable on
@@ -2422,7 +2657,7 @@ impl WindowHandler for GameOptionsWindow {
             WID_GO_BASE_GRF_DROPDOWN => {
                 if game_mode() == GameMode::GM_MENU {
                     close_window_by_class(WindowClass::WC_GRF_PARAMETERS, 0);
-                    set_graphics_set_by_index(index);
+                    let _ = set_graphics_set_by_index(index);
                     self.reload.set(true);
                     w.invalidate_data(0, true);
                 }
@@ -2436,51 +2671,8 @@ impl WindowHandler for GameOptionsWindow {
                 change_music_set(index);
             }
 
-            WID_GO_RESTRICT_DROPDOWN => {
-                let mode = RestrictionMode::from_underlying(index as u8);
-                let expand = self.filter.with_mut(|filter| {
-                    filter.mode = mode;
-                    if mode == RestrictionMode::RM_CHANGED_AGAINST_DEFAULT
-                        || mode == RestrictionMode::RM_CHANGED_AGAINST_NEW
-                    {
-                        if !self.manually_changed_folding.get() {
-                            // Expand all when selecting 'changes'. Update the filter state first,
-                            // in case it becomes less restrictive in some cases.
-                            get_settings_tree().update_filter_state(filter, false);
-                            return true;
-                        }
-                    } else {
-                        // Non-'changes' filter. Save as default.
-                        settings_client()
-                            .gui
-                            .settings_restriction_mode
-                            .set(mode.to_underlying());
-                    }
-                    false
-                });
-                if expand {
-                    get_settings_tree().unfold_all();
-                }
-                w.invalidate_data(0, true);
-            }
-
-            WID_GO_TYPE_DROPDOWN => {
-                self.filter
-                    .with_mut(|filter| filter.r#type = SettingType::from_underlying(index as u8));
-                w.invalidate_data(0, true);
-            }
-
-            WID_GO_SETTING_DROPDOWN => {
-                // Deal with drop down boxes on the panel.
-                let entry = self
-                    .valuedropdown_entry
-                    .get()
-                    .expect("valuedropdown_entry is set");
-                let sd = entry.setting;
-                native_assert!(sd.test(SettingFlag::GuiDropdown));
-
-                set_int_setting_value(sd, index, false);
-                w.set_dirty();
+            WID_GO_RESTRICT_DROPDOWN | WID_GO_TYPE_DROPDOWN | WID_GO_SETTING_DROPDOWN => {
+                self.select_settings_dropdown(w, widget, index);
             }
 
             _ => {}
@@ -2496,13 +2688,7 @@ impl WindowHandler for GameOptionsWindow {
         click_result: i32,
         instant_close: bool,
     ) {
-        if widget != WID_GO_SETTING_DROPDOWN {
-            // Normally the default implementation of OnDropdownClose() takes care of
-            // a few things. We want that behaviour here too, but only for
-            // "normal" dropdown boxes. The special dropdown boxes added for every
-            // setting that needs one can't have this call.
-            w.base_on_dropdown_close(pt, widget, index, click_result, instant_close);
-        } else {
+        if widget == WID_GO_SETTING_DROPDOWN {
             // We cannot raise the dropdown button just yet. OnClick needs some hint, whether
             // the same dropdown button was clicked again, and then not open the dropdown again.
             // So, we only remember that it was closed, and process it on the next OnPaint, which
@@ -2510,6 +2696,12 @@ impl WindowHandler for GameOptionsWindow {
             native_assert!(self.valuedropdown_entry.get().is_some());
             self.closing_dropdown.set(true);
             w.set_dirty();
+        } else {
+            // Normally the default implementation of OnDropdownClose() takes care of
+            // a few things. We want that behaviour here too, but only for
+            // "normal" dropdown boxes. The special dropdown boxes added for every
+            // setting that needs one can't have this call.
+            w.base_on_dropdown_close(pt, widget, index, click_result, instant_close);
         }
     }
 
@@ -2517,85 +2709,14 @@ impl WindowHandler for GameOptionsWindow {
         if !gui_scope {
             return;
         }
-        w.set_widget_lowered_state(
-            WID_GO_SURVEY_PARTICIPATE_BUTTON,
-            settings_client().network.participate_survey.get() == ParticipateSurvey::PS_YES,
-        );
-        w.set_widget_lowered_state(WID_GO_FULLSCREEN_BUTTON, fullscreen());
-        let accel = video_hw_accel();
-        let vsync = video_vsync();
-        w.set_widget_lowered_state(WID_GO_VIDEO_ACCEL_BUTTON, accel);
-        w.set_widget_disabled_state(WID_GO_REFRESH_RATE_DROPDOWN, vsync);
-
-        w.set_widget_lowered_state(WID_GO_VIDEO_VSYNC_BUTTON, accel && vsync);
-        w.set_widget_disabled_state(WID_GO_VIDEO_VSYNC_BUTTON, !accel);
-
-        w.set_widget_lowered_state(WID_GO_GUI_SCALE_AUTO, gui_scale_cfg() == -1);
-        w.set_widget_lowered_state(
-            WID_GO_GUI_SCALE_BEVEL_BUTTON,
-            settings_client().gui.scale_bevels.get(),
-        );
-        #[cfg(any(windows, feature = "freetype"))]
-        {
-            let sprite = prefer_sprite();
-            w.set_widget_lowered_state(WID_GO_GUI_FONT_SPRITE, sprite);
-            w.set_widget_lowered_state(WID_GO_GUI_FONT_AA, global_aa());
-            w.set_widget_disabled_state(WID_GO_GUI_FONT_AA, sprite);
-        }
-
-        w.set_widget_disabled_state(WID_GO_BASE_GRF_DROPDOWN, game_mode() != GameMode::GM_MENU);
-
-        let used_grf = used_graphics_set();
-        w.set_widget_disabled_state(
-            WID_GO_BASE_GRF_PARAMETERS,
-            used_grf.is_null() || !is_configurable(used_grf),
-        );
-
-        for (url_wid, textfile_wid, kind) in [
-            (
-                WID_GO_BASE_GRF_OPEN_URL,
-                WID_GO_BASE_GRF_TEXTFILE,
-                BaseSetKind::GRAPHICS,
-            ),
-            (
-                WID_GO_BASE_SFX_OPEN_URL,
-                WID_GO_BASE_SFX_TEXTFILE,
-                BaseSetKind::SOUNDS,
-            ),
-            (
-                WID_GO_BASE_MUSIC_OPEN_URL,
-                WID_GO_BASE_MUSIC_TEXTFILE,
-                BaseSetKind::MUSIC,
-            ),
-        ] {
-            let used = used_base_set(kind);
-            w.set_widget_disabled_state(url_wid, used.is_none_or(|set| set.url().is_empty()));
-            for tft in TextfileType::TFT_CONTENT_BEGIN.to_underlying()
-                ..TextfileType::TFT_CONTENT_END.to_underlying()
-            {
-                let file_type = TextfileType::from_underlying(tft);
-                w.set_widget_disabled_state(
-                    textfile_wid + i32::from(tft),
-                    used.is_none_or(|set| set.get_textfile(file_type).is_none()),
-                );
-            }
-        }
-
-        w.set_widgets_disabled_state(
-            !network_available(),
-            &[
-                WID_GO_BASE_GRF_CONTENT_DOWNLOAD,
-                WID_GO_BASE_SFX_CONTENT_DOWNLOAD,
-                WID_GO_BASE_MUSIC_CONTENT_DOWNLOAD,
-            ],
-        );
+        Self::update_option_widget_states(w);
 
         // Update which settings are to be visible.
         let warn_missing = self.filter.with_mut(|filter| {
-            let min_level = if filter.mode <= RestrictionMode::RM_ALL {
+            let min_level = if filter.mode <= RestrictionMode::All {
                 filter.mode
             } else {
-                RestrictionMode::RM_BASIC
+                RestrictionMode::Basic
             };
             filter.min_cat = min_level;
             filter.type_hides = false;
@@ -2852,7 +2973,7 @@ macro_rules! game_options_widgets {
 
                     // Social tab
                     ncontainer(WidgetType::NWID_VERTICAL), set_padding_rect(WidgetDimensions::UNSCALED.sparse_resize),
-                        nwidget_function(make_nwidget_social_plugins),
+                        nwidget_function(|| Some(make_nwidget_social_plugins())),
                         ncontainer(WidgetType::NWID_SPACER), set_fill(1, 1), set_resize(1, 1), // Allows this pane to resize
                     end_container(),
 
@@ -2921,7 +3042,7 @@ pub(crate) static GAME_OPTIONS_DESC: RustWindowDesc = RustWindowDesc::new(
 );
 
 /// Full-font `_game_options_desc` built from the same parts for `desc_text`, which compares
-/// against the FreeType oracle even when `cargo test` runs without `freetype`.
+/// against the `FreeType` oracle even when `cargo test` runs without `freetype`.
 #[cfg(test)]
 pub(crate) static GAME_OPTIONS_DESC_WITH_FONTS: RustWindowDesc = RustWindowDesc::new(
     WindowPosition::WDP_CENTER,

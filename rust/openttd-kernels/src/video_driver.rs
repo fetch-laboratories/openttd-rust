@@ -467,25 +467,6 @@ impl Instance {
         }
     }
 
-    /// `GetListOfMonitorRefreshRates`, forwarding each rate directly to `push` without an
-    /// intermediate allocation on the native path.
-    pub(crate) fn write_monitor_refresh_rates(
-        self,
-        push: extern "C" fn(*mut c_void, i32),
-        target: *mut c_void,
-    ) {
-        match self {
-            Self::Rust(driver) => {
-                for rate in driver.get_list_of_monitor_refresh_rates() {
-                    push(target, rate);
-                }
-            }
-            Self::Native(driver) => {
-                (services().get_list_of_monitor_refresh_rates)(driver, push, target);
-            }
-        }
-    }
-
     /// `GetListOfMonitorRefreshRates`, collected into a `Vec` for Rust callers.
     pub(crate) fn get_list_of_monitor_refresh_rates(self) -> Vec<i32> {
         #[expect(unsafe_code, reason = "sink pushes into the caller's local Vec")]
@@ -495,25 +476,14 @@ impl Instance {
         }
         match self {
             Self::Rust(driver) => driver.get_list_of_monitor_refresh_rates(),
-            Self::Native(_) => {
-                let mut rates = Vec::new();
-                self.write_monitor_refresh_rates(push, (&raw mut rates).cast());
-                rates
-            }
-        }
-    }
-
-    /// `GetInfoString`, forwarding the live bytes directly to a synchronous C string sink without
-    /// constructing a Rust slice across an arbitrary callback.
-    pub(crate) fn write_info_string(self, sink: crate::news_func::Sink, target: *mut c_void) {
-        match self {
-            Self::Rust(driver) => {
-                let info = driver.get_info_string();
-                sink(target, info.as_ptr(), info.len());
-            }
             Self::Native(driver) => {
-                let span = (services().get_info_string)(driver);
-                sink(target, span.data, span.size);
+                let mut rates = Vec::new();
+                (services().get_list_of_monitor_refresh_rates)(
+                    driver,
+                    push,
+                    (&raw mut rates).cast(),
+                );
+                rates
             }
         }
     }
@@ -814,33 +784,6 @@ pub extern "C" fn openttd_rust_video_driver_main_loop(
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_video_driver_game_loop_pause() {
     instance().game_loop_pause();
-}
-
-/// `VideoDriver::ToggleVsync`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_video_driver_toggle_vsync(vsync: u8) {
-    toggle_vsync(vsync != 0);
-}
-
-/// `VideoDriver::GetListOfMonitorRefreshRates`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_video_driver_monitor_refresh_rates(
-    push: extern "C" fn(*mut c_void, i32),
-    target: *mut c_void,
-) {
-    instance().write_monitor_refresh_rates(push, target);
-}
-
-/// `VideoDriver::GetInfoString`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_video_driver_info_string(
-    sink: crate::news_func::Sink,
-    target: *mut c_void,
-) {
-    instance().write_info_string(sink, target);
 }
 
 /// `NativeVideoDriver::UpdateAutoResolution`.

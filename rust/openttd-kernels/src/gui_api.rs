@@ -35,10 +35,9 @@ pub use crate::base_media_func::base_set;
 pub use crate::base_media_func::get_index_of_used_set;
 pub use crate::base_media_func::get_num_sets;
 pub use crate::base_media_func::used_base_set;
-pub use crate::base_media_graphics::get_or_create_extra_config;
-pub use crate::base_media_graphics::is_configurable;
 pub use crate::base_media_graphics::set_graphics_set_by_index;
-pub use crate::base_media_graphics::used_graphics_set;
+pub use crate::base_media_graphics::used_graphics_set_extra_config;
+pub use crate::base_media_graphics::used_graphics_set_is_configurable;
 pub use crate::base_station_base::Station;
 pub use crate::base_station_base::is_station;
 pub use crate::bridge::BridgeSpecRef;
@@ -220,14 +219,10 @@ pub use crate::fleet::transactions::CmdSetAutoReplace;
 pub use crate::fleet::transactions::check_autoreplace_validity;
 pub use crate::fontcache::clear_font_caches;
 pub use crate::fontcache::get_height;
-#[cfg(any(windows, feature = "freetype"))]
 pub use crate::fontcache::global_aa;
 pub use crate::fontcache::load_font_caches;
-#[cfg(any(windows, feature = "freetype"))]
 pub use crate::fontcache::prefer_sprite;
-#[cfg(any(windows, feature = "freetype"))]
 pub use crate::fontcache::set_global_aa;
-#[cfg(any(windows, feature = "freetype"))]
 pub use crate::fontcache::set_prefer_sprite;
 pub use crate::framerate_type::show_framerate_window;
 pub use crate::game_config::get_config as get_game_config;

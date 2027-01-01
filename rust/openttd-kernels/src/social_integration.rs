@@ -21,7 +21,6 @@ use crate::debug::{Bytes, debug};
 use crate::fileio_func::scan::{FileScanner, Scan};
 use crate::fileio_type::Subdirectory;
 use crate::game_state::GameState;
-use crate::industrytype::NativeVec;
 use crate::library_loader::{close_library, get_symbol, open_library};
 use crate::map_func::World;
 use crate::network::networking;
@@ -80,23 +79,20 @@ impl State {
     pub(crate) const UNLISTED: Self = Self(7);
 }
 
-crate::abi::shared_records! {
-    fn abi_record;
-    /// `SocialIntegrationPlugin`: information of the plugin to be used by other parts of the
-    /// codebase.
-    #[derive(Debug)]
-    "OpenTTDSocialIntegrationPlugin" ["social_integration"] => pub struct SocialIntegrationPlugin {
-        /// Base path of the plugin.
-        pub basepath: NativeVec<u8> => "RustVector<uint8_t>",
-        /// Social platform this plugin is for.
-        pub social_platform: NativeVec<u8> => "RustVector<uint8_t>",
-        /// Name of the plugin.
-        pub name: NativeVec<u8> => "RustVector<uint8_t>",
-        /// Version of the plugin.
-        pub version: NativeVec<u8> => "RustVector<uint8_t>",
-        /// Result of the plugin's init function.
-        pub state: State,
-    }
+/// `SocialIntegrationPlugin`: information of the plugin to be used by other parts of the
+/// codebase.
+#[derive(Debug)]
+pub struct SocialIntegrationPlugin {
+    /// Base path of the plugin.
+    pub basepath: Vec<u8>,
+    /// Social platform this plugin is for.
+    pub social_platform: Vec<u8>,
+    /// Name of the plugin.
+    pub name: Vec<u8>,
+    /// Version of the plugin.
+    pub version: Vec<u8>,
+    /// Result of the plugin's init function.
+    pub state: State,
 }
 
 /// A loaded library (`std::unique_ptr<LibraryLoader>` without an error), closed when dropped.
@@ -219,10 +215,10 @@ impl InternalPlugin {
             },
             library: None,
             external: SocialIntegrationPlugin {
-                basepath: NativeVec::from_vec(basepath.to_vec()),
-                social_platform: NativeVec::from_vec(b"unknown".to_vec()),
-                name: NativeVec::new(),
-                version: NativeVec::new(),
+                basepath: basepath.to_vec(),
+                social_platform: b"unknown".to_vec(),
+                name: Vec::new(),
+                version: Vec::new(),
                 state: State::FAILED,
             },
         };
@@ -304,9 +300,9 @@ fn start_plugin(plugin: *mut InternalPlugin, basepath: &[u8]) -> bool {
     {
         // SAFETY: The module's contract; the borrow ends with the block.
         let external = unsafe { &mut (*plugin).external };
-        external.social_platform = NativeVec::from_vec(plugin_string(plugin_info.social_platform));
-        external.name = NativeVec::from_vec(plugin_string(plugin_info.name));
-        external.version = NativeVec::from_vec(plugin_string(plugin_info.version));
+        external.social_platform = plugin_string(plugin_info.social_platform);
+        external.name = plugin_string(plugin_info.name);
+        external.version = plugin_string(plugin_info.version);
     }
 
     /* Lowercase the string for comparison. */
@@ -562,16 +558,6 @@ pub(crate) fn update_social_integration(shared: &Shared, game_mode: GameMode) {
 /// `SocialIntegration::Initialize`, with the plugins of this system.
 pub(crate) fn initialize_plugins(shared: &'static Shared, allow_invalid_signature: bool) {
     initialize(shared, &SYSTEM_LOADER, allow_invalid_signature);
-}
-
-/// The plugin at an index of `SocialIntegration::GetPlugins()`, or null past the last one. It
-/// lives until [`shutdown`].
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "an export")]
-pub extern "C" fn openttd_rust_social_integration_plugin(
-    index: usize,
-) -> *mut SocialIntegrationPlugin {
-    get_plugins().nth(index).unwrap_or(std::ptr::null_mut())
 }
 
 #[cfg(test)]

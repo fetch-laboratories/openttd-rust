@@ -78,12 +78,6 @@ pub fn change_autosave_frequency(reset: bool) {
     };
     AUTOSAVE_INTERVAL.set_interval(interval, reset);
 }
-/// [`change_autosave_frequency`] for `ChangeAutosaveFrequency`.
-#[expect(unsafe_code, reason = "exports the shim under its C name")]
-#[unsafe(no_mangle)]
-extern "C" fn openttd_rust_change_autosave_frequency(reset: bool) {
-    change_autosave_frequency(reset);
-}
 
 #[cfg(test)]
 mod tests {

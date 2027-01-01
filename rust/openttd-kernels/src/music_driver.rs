@@ -16,7 +16,10 @@ use crate::driver::{DriverFactory, DriverType, Maker};
 
 /// `MusicDriver`: driver for all music playback.
 pub trait MusicDriver: Sync {
-    /// `Start`: start this driver with the parameters passed to it, or an error message.
+    /// `Start`: start this driver with the parameters passed to it.
+    ///
+    /// # Errors
+    /// Returns a static error message if the driver cannot be started.
     fn start(&self, parm: &[&[u8]]) -> Result<(), &'static str>;
 
     /// `Stop`: stop this driver.

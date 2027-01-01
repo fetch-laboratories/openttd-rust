@@ -13,11 +13,8 @@
 #include "../gfx_type.h"
 #include "abi-record-slider.h"
 #include "call_ffi.h"
-#include "string_sink_ffi.h"
 extern "C" {
-/** Names a mark of a slider through the sink, and returns whether there is one. */
-using OpenTTDSliderMark = uint8_t (*)(const void *context, int32_t nmarks, int32_t mark, int32_t value, OpenTTDRustStringSink sink, void *target) noexcept;
 int32_t OPENTTD_RUST_CALL openttd_rust_click_slider_widget(const Rect *r, Point pt, int32_t min_value, int32_t max_value, int32_t nmarks);
-void OPENTTD_RUST_CALL openttd_rust_draw_slider_widget(const OpenTTDSlider *slider, OpenTTDSliderMark mark_func, const void *context);
+void OPENTTD_RUST_CALL openttd_rust_draw_slider_widget(const OpenTTDSlider *slider);
 }
 #endif /* RUST_SLIDER_FFI_H */

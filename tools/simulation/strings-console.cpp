@@ -44,15 +44,18 @@ extern uint ConvertSpeedToDisplaySpeed(uint speed, VehicleType type);
 extern uint ConvertDisplaySpeedToSpeed(uint speed, VehicleType type);
 
 #ifdef WITH_RUST
+#include "rust/language_ffi.h"
 static const LanguagePackHeader &Header(const LanguageMetadata &lang) { return lang.header; }
 static std::string_view Text(const RustVector<uint8_t> &text) { return RustBytesView(text); }
 static void Assign(RustVector<uint8_t> &text, std::string_view value) { RustBytesAssign(text, value); }
 extern "C" LoadedLanguagePack _langpack;
 static std::string_view GetEllipsis() { return RustBytesView(_langpack.ellipsis); }
+static bool IsReasonablyFinished(const LanguagePackHeader &header) { return openttd_rust_language_is_reasonably_finished(header) != 0; }
 #else
 static const LanguagePackHeader &Header(const LanguageMetadata &lang) { return lang; }
 static std::string_view Text(const std::string &text) { return text; }
 static void Assign(std::string &text, std::string_view value) { text = value; }
+static bool IsReasonablyFinished(const LanguagePackHeader &header) { return header.IsReasonablyFinished(); }
 #endif
 
 static std::string Hex(std::string_view text)
@@ -595,7 +598,7 @@ static void Languages()
 		const std::string_view iso = header.isocode;
 		fmt::print(stderr, "STRINGS language {} {} {} {} {} {} {} {} {} {:04x} {} {} {} {}\n", iso, Hex(header.name), Hex(header.own_name), Hex(header.digit_group_separator),
 			Hex(header.digit_group_separator_currency), Hex(header.digit_decimal_separator), header.missing, header.plural_form, header.text_dir, header.winlangid, header.newgrflangid,
-			header.num_genders, header.num_cases, header.IsReasonablyFinished());
+			header.num_genders, header.num_cases, IsReasonablyFinished(header));
 		for (const auto &gender : header.genders) if (*gender != '\0') fmt::print(stderr, "STRINGS gender {} {}\n", iso, Hex(gender));
 		for (const auto &grammar_case : header.cases) if (*grammar_case != '\0') fmt::print(stderr, "STRINGS case {} {}\n", iso, Hex(grammar_case));
 		if (GetLanguage(header.newgrflangid) != lang) fmt::print(stderr, "STRINGS shadowed {}\n", iso);

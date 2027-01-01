@@ -49,9 +49,9 @@ const CF_ISEURO: CalendarYear = CalendarYear::from_base(1);
 /// `MIN_EURO_YEAR`: the earliest year custom currencies may switch to the Euro.
 pub const MIN_EURO_YEAR: CalendarYear = CalendarYear::from_base(2000);
 
-/// `Currencies`: this enum gives the currencies a unique id which must be maintained for
-/// savegame compatibility and in order to refer to them quickly, especially for referencing
-/// the custom one. The currencies no Rust code names are left out.
+/// `Currencies`: unique currency ids for savegame compatibility.
+///
+/// The currencies no Rust code names are left out.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Currencies(u8);

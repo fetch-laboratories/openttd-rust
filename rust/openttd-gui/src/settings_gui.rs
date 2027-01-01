@@ -17,9 +17,9 @@ use openttd_kernels::gui_api::{
 };
 use openttd_kernels::strings_type::{StringID, StringParameterData};
 
-pub(crate) use game_options::{GAME_OPTIONS_DESC, show_game_options};
 #[cfg(test)]
 pub(crate) use game_options::GAME_OPTIONS_DESC_WITH_FONTS;
+pub(crate) use game_options::{GAME_OPTIONS_DESC, show_game_options};
 
 /// `BaseSetTextfileWindow`: window for displaying the textfile of a `BaseSet`.
 #[derive(Debug)]

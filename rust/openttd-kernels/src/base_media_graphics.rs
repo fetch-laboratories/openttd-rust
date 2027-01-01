@@ -217,17 +217,22 @@ impl GraphicsSet {
     }
 }
 
-/// `BaseGraphics::GetUsedSet()`.
+/// `BaseGraphics::GetUsedSet()->IsConfigurable()`, or `false` if no graphics set is active.
 #[must_use]
-pub fn used_graphics_set() -> *const GraphicsSet {
-    MEDIA.get_used_set()
+pub fn used_graphics_set_is_configurable() -> bool {
+    let used = MEDIA.get_used_set();
+    !used.is_null() && is_configurable(used)
+}
+
+/// `BaseGraphics::GetUsedSet()->GetOrCreateExtraConfig()`, or `None` if no graphics set is active.
+#[must_use]
+pub fn used_graphics_set_extra_config() -> Option<*mut GRFConfig> {
+    let used = MEDIA.get_used_set();
+    (!used.is_null()).then(|| get_or_create_extra_config(used))
 }
 
 /// `BaseGraphics::SetSet(BaseGraphics::GetSet(index))`.
-#[expect(
-    clippy::must_use_candidate,
-    reason = "settings_gui ignores the return value of BaseGraphics::SetSet"
-)]
+#[must_use]
 pub fn set_graphics_set_by_index(index: i32) -> bool {
     let set = MEDIA.get_set(index);
     MEDIA.set_set(set)
@@ -236,8 +241,7 @@ pub fn set_graphics_set_by_index(index: i32) -> bool {
 /// `GetOrCreateExtraConfig`: return configuration for the extra GRF, or lazily create it. `set`
 /// is a live set that no borrow reaches.
 #[expect(unsafe_code, reason = "a live set and the config it owns")]
-#[must_use]
-pub fn get_or_create_extra_config(set: *const GraphicsSet) -> *mut GRFConfig {
+pub(crate) fn get_or_create_extra_config(set: *const GraphicsSet) -> *mut GRFConfig {
     // SAFETY: This function's contract; the load ends with its statement.
     let extra_cfg = unsafe { (*set).extra_cfg };
     if !extra_cfg.is_null() {
@@ -269,33 +273,10 @@ pub fn get_or_create_extra_config(set: *const GraphicsSet) -> *mut GRFConfig {
 
 /// `IsConfigurable`. `set` is as in [`get_or_create_extra_config`].
 #[expect(unsafe_code, reason = "the config the set owns")]
-#[must_use]
-pub fn is_configurable(set: *const GraphicsSet) -> bool {
+pub(crate) fn is_configurable(set: *const GraphicsSet) -> bool {
     let cfg = get_or_create_extra_config(set);
     // This check is more strict than the one for NewGRF Settings.
     // There are no legacy basesets with parameters, but without Action14
     // SAFETY: The set owns its live config; the borrow ends with the statement.
     !unsafe { (*cfg).param_info.is_empty() }
-}
-
-/// [`get_or_create_extra_config`] for C++.
-///
-/// # Safety
-/// `set` is a live set of the list.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "export over the caller's live set")]
-pub unsafe extern "C" fn openttd_rust_graphics_set_extra_config(
-    set: *const GraphicsSet,
-) -> *mut GRFConfig {
-    get_or_create_extra_config(set)
-}
-
-/// [`is_configurable`] for C++.
-///
-/// # Safety
-/// As [`openttd_rust_graphics_set_extra_config`].
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "export over the caller's live set")]
-pub unsafe extern "C" fn openttd_rust_graphics_set_is_configurable(set: *const GraphicsSet) -> u8 {
-    u8::from(is_configurable(set))
 }

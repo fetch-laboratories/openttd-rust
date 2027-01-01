@@ -824,13 +824,6 @@ pub extern "C" fn openttd_rust_driver_mark_video_operational() {
     mark_video_driver_operational();
 }
 
-/// `ChangeResInGame`.
-#[expect(unsafe_code, reason = "export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_change_res_in_game(width: i32, height: i32) -> u8 {
-    change_res_in_game(width, height).into()
-}
-
 /// `ToggleFullScreen`.
 #[expect(unsafe_code, reason = "export")]
 #[unsafe(no_mangle)]

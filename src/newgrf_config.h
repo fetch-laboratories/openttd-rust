@@ -122,7 +122,6 @@ void openttd_rust_reset_grf_config(bool defaults);
 const GRFConfig *openttd_rust_find_grf_config(uint32_t grfid, FindGRFConfigMode mode, const MD5Hash *md5sum, uint32_t desired_version);
 GRFConfig *openttd_rust_get_grf_config(uint32_t grfid, uint32_t mask);
 void openttd_rust_show_newgrf_settings(bool editable, bool show_params, bool exec_changes, GRFConfigList *config);
-void openttd_rust_open_grf_parameter_window(bool is_baseset, GRFConfig *c, bool editable);
 }
 
 /** Frees a config Rust made, as the original's std::unique_ptr<GRFConfig> deletes it. */
@@ -190,14 +189,10 @@ struct NewGRFScanCallback {
 
 bool FillGRFDetails(GRFConfig &config, bool is_static, Subdirectory subdir = NEWGRF_DIR);
 
-/* Rust windows in openttd-gui (`newgrf_gui/settings.rs`, `newgrf_gui/parameters.rs`). */
+/* Rust window in openttd-gui (`newgrf_gui/settings.rs`). */
 inline void ShowNewGRFSettings(bool editable, bool show_params, bool exec_changes, GRFConfigList &config)
 {
 	openttd_rust_show_newgrf_settings(editable, show_params, exec_changes, &config);
-}
-inline void OpenGRFParameterWindow(bool is_baseset, GRFConfig &c, bool editable)
-{
-	openttd_rust_open_grf_parameter_window(is_baseset, &c, editable);
 }
 
 #endif /* NEWGRF_CONFIG_H */

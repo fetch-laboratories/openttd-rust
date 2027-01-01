@@ -429,9 +429,9 @@ fn survey_plugin(survey: &mut Value, plugin: &SocialIntegrationPlugin) {
     let Some(entry) = platform.push_back(Value::Null) else {
         return;
     };
-    entry.set("name", Value::String(plugin.name.to_vec()));
-    entry.set("version", Value::String(plugin.version.to_vec()));
-    entry.set("basepath", Value::String(plugin.basepath.to_vec()));
+    entry.set("name", Value::String(plugin.name.clone()));
+    entry.set("version", Value::String(plugin.version.clone()));
+    entry.set("basepath", Value::String(plugin.basepath.clone()));
     entry.set("state", plugin_state_to_string(plugin.state).into());
 }
 

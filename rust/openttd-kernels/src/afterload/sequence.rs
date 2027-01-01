@@ -277,13 +277,6 @@ pub fn update_all_virt_coords(s: &Shared) {
     rebuild_viewport_kdtree(s);
 }
 
-/// `UpdateAllVirtCoords`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_update_all_virt_coords() {
-    update_all_virt_coords(crate::services_assert::shared());
-}
-
 /// `InitializeWindowsAndCaches`: initialization of the windows and several kinds of caches.
 /// This is not done directly in [`after_load_game`] because these functions require that all
 /// saveload conversions have been done. As people tend to add savegame conversion stuff after

@@ -987,10 +987,7 @@ pub fn get_setting_from_name(name: &[u8]) -> Option<&'static SettingDesc> {
 
 /// `SetSettingValue(sd, value, force_newgame)`: top function to save the new value of an element
 /// of the Settings struct. `force_newgame` forces the newgame settings.
-#[expect(
-    clippy::must_use_candidate,
-    reason = "callers of SetSettingValue in settings_gui ignore the return value"
-)]
+#[must_use]
 pub fn set_int_setting_value(sd: &SettingDesc, value: i32, force_newgame: bool) -> bool {
     let s = services();
     let menu = game_mode() == GameMode::GM_MENU;
@@ -1148,7 +1145,7 @@ pub(crate) fn iconsole_set_int_setting(name: &[u8], value: i32) {
     let sd = get_setting_from_name(name);
     native_assert!(sd.is_some());
     if let Some(sd) = sd {
-        set_int_setting_value(sd, value, false);
+        let _ = set_int_setting_value(sd, value, false);
     }
 }
 

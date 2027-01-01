@@ -30,10 +30,10 @@ use crate::table::strings::{
     LANGUAGE_MAX_PLURAL, LANGUAGE_PACK_VERSION, LANGUAGE_TOTAL_STRINGS, STR_LIST_SEPARATOR,
     STR_TRUNCATION_ELLIPSIS,
 };
-use crate::window_func::invalidate_window_classes_data;
-use crate::window_type::WindowClass;
 #[cfg(windows)]
 use crate::win32::get_current_locale;
+use crate::window_func::invalidate_window_classes_data;
+use crate::window_type::WindowClass;
 use openttd_core::strings_type::{TEXT_TAB_END, TextDirection};
 use std::ffi::{CStr, OsStr};
 use std::path::Path;

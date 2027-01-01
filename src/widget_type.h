@@ -1290,17 +1290,6 @@ constexpr NWidgetPart SetResizeWidgetTypeTip(ResizeWidgetValues widget_type, Str
 }
 
 /**
- * Widget part function for setting the alternate colour and tooltip.
- * @param colour Alternate colour of the widget.
- * @param tip Tooltip of the widget.
- * @ingroup NestedWidgetParts
- */
-constexpr NWidgetPart SetAlternateColourTip(Colours colour, StringID tip)
-{
-	return NWidgetPart{WPT_DATATIP, NWidgetPartDataTip{{.alternate_colour = colour}, tip}};
-}
-
-/**
  * Widget part function for setting the data and tooltip of WWT_MATRIX widgets
  * @param cols Number of columns. \c 0 means to use draw columns with width according to the resize step size.
  * @param rows Number of rows. \c 0 means to use draw rows with height according to the resize step size.
@@ -1493,8 +1482,5 @@ inline std::unique_ptr<NWidgetBase> MakeCompanyButtonRows(WidgetID widget_first,
 {
 	return std::unique_ptr<NWidgetBase>{static_cast<NWidgetBase *>(openttd_rust_make_company_button_rows(widget_first, widget_last, button_colour, max_length, button_tooltip, resizable))};
 }
-
-/** Set up pre-scaled versions of Widget Dimensions. */
-inline void SetupWidgetDimensions() { openttd_rust_setup_widget_dimensions(); }
 
 #endif /* WIDGET_TYPE_H */

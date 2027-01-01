@@ -20,8 +20,6 @@ extern bool _draw_bounding_boxes;
 extern const Town *_viewport_highlight_town; ///< Currently selected town for coverage area highlight
 
 void OPENTTD_RUST_CALL openttd_rust_rebuild_viewport_kdtree();
-/** Update the position of the signs of all stations, waypoints, signs and towns, and that of the text effects. */
-void OPENTTD_RUST_CALL openttd_rust_update_all_virt_coords();
 
 /** Press or release the button of a window that places something: whether it is pressed now. */
 uint8_t OPENTTD_RUST_CALL openttd_rust_handle_place_push_button(OpenTTDWindow *w, int32_t widget, uint32_t cursor, uint16_t mode);
