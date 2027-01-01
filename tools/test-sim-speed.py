@@ -1757,7 +1757,8 @@ class SpeedPassTests(unittest.TestCase):
 
     @unittest.skipUnless(sys.platform == "linux", "Linux /proc task signal masks")
     def test_hold_blocks_stop_signals_on_watch_thread(self) -> None:
-        """Stop signals must land on the main thread, never the watch thread (#1742)."""
+        """Stop signals must land on the main thread, never the watch or
+        benchmark watchdog threads (#1742)."""
         from simulation import speed
 
         def blocked_mask(tid: int) -> int:
@@ -1786,15 +1787,53 @@ class SpeedPassTests(unittest.TestCase):
                 finally:
                     hold.release()
 
+            # Real benchmark_run() watchdog must also block stop signals.
+            existing = {entry.name for entry in Path("/proc/self/task").iterdir()}
+            probe = (
+                "import os, re, sys, time\n"
+                "from pathlib import Path\n"
+                "known = set(sys.argv[1:])\n"
+                "tasks = Path(f'/proc/{os.getppid()}/task')\n"
+                "limit = time.monotonic() + 10\n"
+                "while time.monotonic() < limit:\n"
+                "    extra = [p for p in tasks.iterdir() if p.name not in known]\n"
+                "    if extra:\n"
+                "        status = (extra[0] / 'status').read_text()\n"
+                "        match = re.search(r'^SigBlk:\\s*([0-9a-fA-F]+)$', status, re.M)\n"
+                "        assert match is not None\n"
+                "        print(match.group(1), flush=True)\n"
+                "        sys.exit(0)\n"
+                "    time.sleep(0.005)\n"
+                "sys.exit(1)\n"
+            )
+            out = Path(directory) / "watchdog.out"
+            with out.open("wb") as handle:
+                completed = game_module.benchmark_run(
+                    [sys.executable, "-c", probe, *sorted(existing)],
+                    timeout=30,
+                    cwd=Path(directory),
+                    env=os.environ,
+                    stdout=handle,
+                    stderr=subprocess.STDOUT,
+                )
+            self.assertEqual(completed.returncode, 0, out.read_text())
+            self.assertEqual(signal.pthread_sigmask(signal.SIG_BLOCK, ()), before_main)
+            watchdog_mask = int(out.read_text().strip(), 16)
+            for sig in (*speed.STOPS, signal.SIGINT):
+                self.assertTrue(
+                    watchdog_mask & (1 << (int(sig) - 1)),
+                    f"benchmark watchdog did not block {sig.name}",
+                )
+
     @unittest.skipUnless(sys.platform == "linux", "Linux process states")
     def test_a_stop_from_outside_releases_the_held_processes(self) -> None:
         """The real collector, whose first timed game never ends, holds one
         harmless process; the stop must leave that process running."""
         code = (
-            "import signal, sys, time\n"
+            "import os, signal, sys\n"
             "signal.signal(signal.SIGHUP, signal.SIG_DFL)  # nohup's is kept\n"
             "from pathlib import Path\n"
-            "from simulation import core, speed\n"
+            "from simulation import core, game, speed\n"
             "held = int(sys.argv[2])\n"
             "real = speed.processes\n"
             "speed.processes = lambda: {\n"
@@ -1803,11 +1842,14 @@ class SpeedPassTests(unittest.TestCase):
             "}\n"
             "core.prepare_game = lambda *args, **kwargs: None\n"
             "def play(plan):\n"
-            "    print('playing', flush=True)\n"
-            "    while True:\n"
-            "        # Short slices hit JUMP_BACKWARD's eval-breaker check if\n"
-            "        # the signal arrives between print() and clock_nanosleep.\n"
-            "        time.sleep(0.05)\n"
+            "    game.benchmark_run(\n"
+            "        [sys.executable, '-c', \"import time; print('playing', flush=True); time.sleep(600)\"],\n"
+            "        timeout=600,\n"
+            "        cwd=Path(sys.argv[1]),\n"
+            "        env=os.environ,\n"
+            "        stdout=sys.stdout,\n"
+            "        stderr=sys.stderr,\n"
+            "    )\n"
             "core.execute_game = play\n"
             "roles = {role: Path(role) for role in speed.ROLES}\n"
             "speed.collect_games(Path(sys.argv[1]), [{'name': 'a'}], roles, roles, {})\n"
