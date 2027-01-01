@@ -27,7 +27,6 @@ void OPENTTD_RUST_CALL openttd_rust_draw_company_icon(uint8_t c, int x, int y);
 void OPENTTD_RUST_CALL openttd_rust_close_window_by_class(WindowClass cls, int32_t data);
 void OPENTTD_RUST_CALL openttd_rust_close_window_by_id(WindowClass cls, int32_t number, bool force, int32_t data);
 void OPENTTD_RUST_CALL openttd_rust_delete_closed_windows();
-uint8_t OPENTTD_RUST_CALL openttd_rust_edit_box_in_global_focus();
 Window *OPENTTD_RUST_CALL openttd_rust_find_window_by_class(WindowClass cls);
 Window *OPENTTD_RUST_CALL openttd_rust_find_window_by_id(WindowClass cls, int32_t number);
 Window *OPENTTD_RUST_CALL openttd_rust_get_main_window();
@@ -55,7 +54,6 @@ void OPENTTD_RUST_CALL openttd_rust_window_close_child_windows(const OpenTTDWind
 void OPENTTD_RUST_CALL openttd_rust_window_create_nested_tree(OpenTTDWindow *w);
 void OPENTTD_RUST_CALL openttd_rust_window_disable_all_widget_highlight(OpenTTDWindow *w);
 void OPENTTD_RUST_CALL openttd_rust_window_finish_init_nested(OpenTTDWindow *w, int32_t window_number);
-void OPENTTD_RUST_CALL openttd_rust_window_get_caret_position(const OpenTTDWindow *w, Point *pt);
 void OPENTTD_RUST_CALL openttd_rust_window_handle_button_click(OpenTTDWindow *w, int32_t widget);
 void OPENTTD_RUST_CALL openttd_rust_window_init_nested(OpenTTDWindow *w, int32_t window_number);
 void OPENTTD_RUST_CALL openttd_rust_window_invalidate_data(OpenTTDWindow *w, int32_t data, bool gui_scope);

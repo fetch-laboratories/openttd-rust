@@ -1,6 +1,5 @@
 add_files(
     win32.cpp
-    win32.h
     CONDITION WIN32
 )
 

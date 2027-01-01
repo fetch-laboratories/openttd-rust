@@ -8,6 +8,8 @@
 //! The screen and the area that is drawn to, the blocks of the screen that need a repaint, the
 //! interface scale, and the state of the keys and the mouse buttons.
 
+pub(crate) mod opengl;
+
 use super::cursor::{cursor, undraw_mouse_cursor, update_cursor_size};
 use super::load_string_width_table;
 use crate::backup_type::CurDpiBackup;
@@ -165,7 +167,7 @@ pub(crate) fn set_left_button_down(down: bool) {
 }
 
 /// `_right_button_down = down`.
-#[cfg(all(feature = "sdl2", not(openttd_dedicated)))]
+#[cfg(all(not(openttd_dedicated), any(windows, feature = "sdl2")))]
 #[expect(unsafe_code, reason = "one store of a variable of this module")]
 pub(crate) fn set_right_button_down(down: bool) {
     // SAFETY: The contract of `gfx_func`; the store takes no reference.
@@ -180,7 +182,7 @@ pub(crate) fn set_right_button_clicked(clicked: bool) {
 }
 
 /// `_ctrl_pressed = pressed`.
-#[cfg(all(feature = "sdl2", not(openttd_dedicated)))]
+#[cfg(all(not(openttd_dedicated), any(windows, feature = "sdl2")))]
 #[expect(unsafe_code, reason = "one store of a variable of this module")]
 pub(crate) fn set_ctrl_pressed(pressed: bool) {
     // SAFETY: The contract of `gfx_func`; the store takes no reference.
@@ -188,7 +190,7 @@ pub(crate) fn set_ctrl_pressed(pressed: bool) {
 }
 
 /// `_dirkeys = dirkeys`.
-#[cfg(all(feature = "sdl2", not(openttd_dedicated)))]
+#[cfg(all(not(openttd_dedicated), any(windows, feature = "sdl2")))]
 #[expect(unsafe_code, reason = "one store of a variable of this module")]
 pub(crate) fn set_dirkeys(dirkeys: u8) {
     // SAFETY: The contract of `gfx_func`; the store takes no reference.
@@ -196,7 +198,7 @@ pub(crate) fn set_dirkeys(dirkeys: u8) {
 }
 
 /// `_fullscreen = fullscreen`.
-#[cfg(all(feature = "sdl2", not(openttd_dedicated)))]
+#[cfg(all(not(openttd_dedicated), any(windows, feature = "sdl2")))]
 #[expect(unsafe_code, reason = "one store of a variable of this module")]
 pub(crate) fn set_fullscreen(fullscreen: bool) {
     // SAFETY: The contract of `gfx_func`; the store takes no reference.
@@ -226,7 +228,7 @@ pub(crate) fn press_right_button(down: bool) {
 }
 
 /// `_shift_pressed = pressed`.
-#[cfg(any(test, all(feature = "sdl2", not(openttd_dedicated))))]
+#[cfg(any(test, all(not(openttd_dedicated), any(windows, feature = "sdl2"))))]
 #[expect(unsafe_code, reason = "one store of a variable of this module")]
 pub(crate) fn set_shift_pressed(pressed: bool) {
     // SAFETY: The contract of `gfx_func`; the store takes no reference.
@@ -256,17 +258,6 @@ pub(crate) fn screen_pitch() -> i32 {
 #[expect(unsafe_code, reason = "a field-sized load of this module's variable")]
 pub(crate) fn screen_dst_ptr() -> *mut std::ffi::c_void {
     read_field!(SCREEN.get(), dst_ptr)
-}
-
-/// Give `_screen` another size, for which the driver has yet to lock a buffer.
-#[cfg(any(feature = "opengl", test))]
-#[expect(unsafe_code, reason = "field-sized stores to this module's variable")]
-pub(crate) fn set_screen_size(width: i32, height: i32, pitch: i32) {
-    let screen = SCREEN.get();
-    write_field!(screen, height, height);
-    write_field!(screen, width, width);
-    write_field!(screen, pitch, pitch);
-    write_field!(screen, dst_ptr, std::ptr::null_mut());
 }
 
 /// A copy of `*_cur_dpi`.

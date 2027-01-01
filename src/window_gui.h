@@ -292,17 +292,6 @@ public:
 	inline Scrollbar *GetScrollbar(WidgetID widnum);
 
 	/**
-	 * Get the current caret position if an edit box has the focus.
-	 * @return Top-left location of the caret, relative to the window.
-	 */
-	Point GetCaretPosition() const
-	{
-		Point pt;
-		openttd_rust_window_get_caret_position(this, &pt);
-		return pt;
-	}
-
-	/**
 	 * Perform complete initialization of the #Window with nested widgets, to allow use.
 	 * @param number Number of the new window.
 	 */
