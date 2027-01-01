@@ -452,16 +452,11 @@ fn make_dls_sample() -> Vec<u8> {
     chunk(*b"RIFF", &dls_body)
 }
 
+#[test]
 #[expect(
     unsafe_code,
-    reason = "reads test buffer pre-filled with MaybeUninit::new(0xCC) before packing"
+    reason = "reads test buffers that this test pre-fills with MaybeUninit::new(0xCC) before packing"
 )]
-fn initialized_bytes(buf: &[MaybeUninit<u8>]) -> Vec<u8> {
-    // SAFETY: every element was initialized to `0xCC` before calling the packer.
-    buf.iter().map(|b| unsafe { b.assume_init() }).collect()
-}
-
-#[test]
 fn dls_parser_and_packer_match_original_oracle() {
     let sections = oracle::parse(ORACLE);
     let dir = TestDir::new();
@@ -486,7 +481,9 @@ fn dls_parser_and_packer_match_original_oracle() {
                 dlid_wave + u32::try_from(i).unwrap(),
                 u32::try_from(size).unwrap(),
             );
-            bufs.push(initialized_bytes(&buf));
+            // SAFETY: `buf` was initialized with `0xCC` above, and `pack_wave_download` only
+            // writes initialized bytes into it.
+            bufs.push(buf.iter().map(|b| unsafe { b.assume_init() }).collect());
         }
         for i in 0..dls.instruments.len() {
             let (offsets, size) = instrument_download_size(&dls, i);
@@ -500,7 +497,9 @@ fn dls_parser_and_packer_match_original_oracle() {
                 offsets,
                 u32::try_from(size).unwrap(),
             );
-            bufs.push(initialized_bytes(&buf));
+            // SAFETY: `buf` was initialized with `0xCC` above, and `pack_instrument_download`
+            // only writes initialized bytes into it.
+            bufs.push(buf.iter().map(|b| unsafe { b.assume_init() }).collect());
         }
         let mut line = format!("valid_app{app} 0 {}", bufs.len());
         for buf in &bufs {
