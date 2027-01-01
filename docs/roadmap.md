@@ -4,38 +4,38 @@ Root selects here; `AGENTS.md` and the docs in its routing table define process.
 
 ## Where the fork stands
 
-The fork is at merge 528 (`33bad6c88c`, #1735; merges 529 #1737 and 530 #1736 landed scenario-only PRs right after). Phase 5 is current; phases 1, 2 (#716, #1533), 3 and 4 (#1393) have exited.
+The fork is at merge 540 (`4e71beacc3`, #1752, closing #1039; merges 541 #1747 and 542 #1756 landed right after). Phase 5 is current; phases 1, 2 (#716, #1533), 3 and 4 (#1393) have exited.
 
-| Metric (`port-metrics.py --whole-fork`, v5) | Merge 528 |
+| Metric (`port-metrics.py --whole-fork`, v5) | Merge 540 |
 | --- | ---: |
-| Original C++ remaining / retired | 81,466 / 202,889 (71.35%) |
-| Fork source glue (incl. generated records) | 18,146 |
-| Tracked `tools/` C++ / ABI non-record C++ | 12,821 / 1,638 |
-| Measured fork C++ series | 114,071 |
+| Original C++ remaining / retired | 78,119 / 206,236 (72.53%) |
+| Fork source glue (incl. generated records) | 18,036 |
+| Tracked `tools/` C++ / ABI non-record C++ | 12,851 / 1,609 |
+| Measured fork C++ series | 110,615 |
 | Candidate-compiled embedded C++ (`COMMAND_SOURCE`) | 639 |
-| Candidate C++ upper bound | 114,710 |
-| Rust `.rs` code / oracle text | 452,924 / 36,877 |
-| Tooling code lines | 148,523 |
-| Exports / callback slots | 1,877 / 396 |
+| Candidate C++ upper bound | 111,254 |
+| Rust `.rs` code / oracle text | 461,587 / 37,260 |
+| Tooling code lines | 154,700 |
+| Exports / callback slots | 1,875 / 380 |
 
-- **Pace, merges 516–528:** 12 merges in 11.2 running hours (`1.07/h`, 60 m gap; 12.4 h wall), retiring +5,207 original lines (+466/h) and −5,727 fork C++ (−513/h), including 5 fathom/tools PRs (#1730–#1734) and 3 scenario PRs (#1722, #1723, #1735). `found-by`: 33/38 post-report commits carried the trailer (5 without across #1718, #1733, #1725, #1731, #1734).
-- **Closed cleanup inventories (m528; m520 in brackets):** 252 (252) missing comment lines, 60 (60) bare-integer sites outside export shims (one false hit: `midi.rs` track count) and 289 (289) in them, 10 (10) export-only >7-param functions. The rule corpus is 3,388 lines / 44,924 words.
-- **Issues (`docs/skills/steer/issues.py`):** `54 open: 0 unplaced, 1 excluded, 0 roadmap exclusions without an issue` (return condition not yet met).
+- **Pace, merges 528–540:** 12 merges in 5.10 running hours (`2.35/h`, 60 m gap; 5.10 h wall), retiring +3,347 original lines (+656/h) and −3,456 fork C++ (−678/h), including 2 tools PRs (#1741, #1745), 5 scenario PRs (#1737, #1736, #1739, #1749, #1752), and 5 ownership ports (#1738, #1740, #1746, #1743, #1750), closing #1521, #1039, and #1719. `found-by`: 18/21 post-report commits carried the trailer (3 without across #1739, #1740, #1746; 7/7 after #1741 added the enqueue gate).
+- **Closed cleanup inventories (m540; m528 in brackets):** 256 (252) missing comment lines, 60 (60) bare-integer sites outside export shims and 291 (289) in them, 10 (10) export-only >7-param functions. The rule corpus is 3,388 lines / 44,932 words.
+- **Issues (`docs/skills/steer/issues.py`):** `53 open: 0 unplaced, 1 excluded, 0 roadmap exclusions without an issue` (return condition not yet met).
 - **Counting commands:** `python3 tools/port-metrics.py --whole-fork`, `python3 tools/code-standards-inventory.py`, and rule-corpus lines/words via `cat AGENTS.md $(git ls-files 'docs/*.md' 'docs/**/*.md' | grep -v -E '^docs/(roadmap.md|history/|workflow-lessons/)') | wc -lw`.
-- **Coverage & deep checks:** new gaps go on #156's sub-issues (#1038, #1039, #1040, #1126, #1041, #1042, #1043); deep checks run only on user request ([deep checks](deep-checks.md#policy)).
+- **Coverage & deep checks:** new gaps go on #156's sub-issues (#1038, #1040, #1126, #1041, #1042, #1043); deep checks run only on user request ([deep checks](deep-checks.md#policy)).
 
 ### Speed
 
-Counted at merge 528 (`33bad6c88c`, `.local/stocktake-528/`), seven of seven scenarios equal (six anchored + `draw-padhattan-ridge-1996-giant` at `0.983x` original). All six anchored scenarios sit `5.32%` to `9.75%` below the merge-235 anchors (`+0.00%` to `+0.35%` vs m520, well inside compiler layout noise) and no speed pass is owed. The anchors (merge 235, `674fbd1dbc`, #1274) are stale through `openttd.cfg`/Padhattan inputs and `libcurl`, so profile with `--stale-anchor`, and re-anchor when a record nears its band ([policy](speed.md#policy)).
+Counted at merge 540 (`4e71beacc3`, `.local/stocktake-540/`), seven of seven scenarios equal (six anchored + `draw-padhattan-ridge-1996-giant` at `0.963x` original). All six anchored scenarios sit `6.11%` to `10.41%` below the merge-235 anchors (`−0.44%` to `−0.83%` vs m528; `draw-padhattan-ridge-1996-giant` `−2.08%`) and no speed pass is owed. The anchors (merge 235, `674fbd1dbc`, #1274) are stale through `openttd.cfg`/Padhattan inputs and `libcurl`, so profile with `--stale-anchor`, and re-anchor when a record nears its band ([policy](speed.md#policy)).
 
-| Scenario | Anchor Ir (m235) | Merge 528 Ir | Change | Against the original | Pass mean | Band starts |
+| Scenario | Anchor Ir (m235) | Merge 540 Ir | Change | Against the original | Pass mean | Band starts |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| TGP | 2,636,486,014 | 2,496,177,687 | −5.32% | 1.102 | 1.1501x | 1.235x |
-| Opus | 24,596,402,227 | 22,199,441,608 | −9.75% | 1.020 | 1.2096x | 1.52x |
-| Grok | 23,562,970,531 | 21,359,662,228 | −9.35% | 1.019 | 1.2224x | 1.52x |
-| P1996 | 4,223,936,386 | 3,901,244,437 | −7.64% | 1.083 | 1.2587x | 1.52x |
-| P2000 | 6,963,032,665 | 6,424,116,127 | −7.74% | 1.052 | 1.2984x | 1.52x |
-| P2016 | 12,909,209,661 | 11,668,588,231 | −9.61% | 1.035 | 1.2562x | 1.52x |
+| TGP | 2,636,486,014 | 2,475,349,610 | −6.11% | 1.093 | 1.1501x | 1.235x |
+| Opus | 24,596,402,227 | 22,034,997,082 | −10.41% | 1.012 | 1.2096x | 1.52x |
+| Grok | 23,562,970,531 | 21,212,615,311 | −9.97% | 1.012 | 1.2224x | 1.52x |
+| P1996 | 4,223,936,386 | 3,877,376,873 | −8.20% | 1.077 | 1.2587x | 1.52x |
+| P2000 | 6,963,032,665 | 6,390,408,951 | −8.22% | 1.046 | 1.2984x | 1.52x |
+| P2016 | 12,909,209,661 | 11,617,353,990 | −10.01% | 1.030 | 1.2562x | 1.52x |
 
 "Against the original" is a ratio of instructions; the pass mean is a ratio of wall time. On #275, `get_slope_pixel_z` is at parity (`+0.03%` Opus/Grok); the largest unowned single net cost against the original is `train_loco_handler` (`train.rs:3624`, `+3.17%` P2000 at m469), followed by `road::tick` (`+1.30%..+2.04%`) and `tile_loop_trees` (`+1.96%` TGP).
 
@@ -43,28 +43,28 @@ Counted at merge 528 (`33bad6c88c`, `.local/stocktake-528/`), seven of seven sce
 
 Execution order: phase 5, then phase 6 ([goal and phases](planning.md#goal-and-phases)). Rate history and verdicts live in [navigation log](history/navigation.md).
 
-| Area (merge 528) | Original | Remaining | Fork glue | Removed by |
+| Area (merge 540) | Original | Remaining | Fork glue | Removed by |
 | --- | ---: | ---: | ---: | --- |
-| Simulation logic | 47,424 | 1,082 | 1,122 | Phase 5: facades (#1448, #1501), NewGRF debug resolvers (#1518); console callers in phase 6 (#736) |
-| Simulation storage | 13,724 | 5,097 | 835 | Phase 5: headers and pool shells (#1502), command headers (#1501); script-included headers in phase 6 |
-| Save/load | 13,388 | 93 | 66 | Faces left by #1406, with their last C++ callers (#1502, phase 6) |
-| Script API | 14,908 | 6,877 | 1,488 | GUI (#1518) in phase 5; script declarations, `ai/`/`game/` and VM shims (6,001 orig + 1,488 glue) in phase 6 |
-| Network | 12,713 | 2,054 | 395 | Networking is Rust; multiplayer windows (#1519) in phase 5; script-kept headers in phase 6 |
-| NewGRF | 10,785 | 674 | 282 | GUI and its resolvers in phase 5 (#1518) |
-| Support | 21,617 | 4,462 | 977 | Phase 5 platform and GUI callers (#1448, #1519, #1521–#1522); script/console-kept headers in phase 6 |
-| Graphics and viewport | 10,985 | 591 | 336 | Phase 5 drivers (#1522) and window headers (#1448) |
+| Simulation logic | 47,424 | 1,082 | 1,119 | Phase 5: facades (#1448, #1501), NewGRF debug resolvers (#1518); console callers in phase 6 (#736) |
+| Simulation storage | 13,724 | 5,092 | 823 | Phase 5: headers and pool shells (#1502), command headers (#1501); script-included headers in phase 6 |
+| Save/load | 13,388 | 93 | 65 | Faces left by #1406, with their last C++ callers (#1502, phase 6) |
+| Script API | 14,908 | 6,877 | 1,488 | Script declarations, `ai/`/`game/` and VM shims (6,001 orig + 1,488 glue) + script windows in phase 6 (#1578) |
+| Network | 12,713 | 1,244 | 338 | Networking is Rust; content/bootstrap/survey windows (#1519 PR 3) in phase 5; script-kept headers in phase 6 |
+| NewGRF | 10,785 | 674 | 282 | Debug GUI and its resolvers in phase 5 (#1518 PR 2) |
+| Support | 21,617 | 4,347 | 955 | Phase 5 platform and GUI callers (#1448, #1519, #1522); script/console-kept headers in phase 6 |
+| Graphics and viewport | 10,985 | 565 | 336 | Phase 5 drivers (#1522) and window headers (#1448) |
 | Data tables | 17,295 | 1,593 | 47 | Phase 5 (#1448, #1516, #1518, #1522) |
-| GUI | 52,179 | 21,286 | 1,133 | Phase 5 (#1510–#1519); `src/widgets/*.h` (393) and `window_type.h` (156) in phase 6 |
-| Platform | 11,941 | 4,199 | 202 | Phase 5 (#1521–#1522); `main`/`WinMain` exception frame in phase 6 (#1578) |
+| GUI | 52,179 | 20,501 | 1,137 | Phase 5 (#1510–#1519); `src/widgets/*.h` (393) and `window_type.h` (156) in phase 6 |
+| Platform | 11,941 | 2,594 | 282 | Phase 5 (#1522); `main`/`WinMain` exception frame in phase 6 (#1578) |
 | Vendored | 55,148 | 32,323 | 0 | `fmt` (12,020) and `catch2` (11,529) with their last C++ user in phase 6; Squirrel (8,774) in phase 6 ([ADR 0006](adr/0006-bundled-libraries-and-squirrel.md)) |
-| Upstream tests & fork test glue | 2,248 | 1,135 | 1,149 | Phase 6 (#736); Catch2 retires with the last C++ test |
-| Boundary layer | 0 | 0 | 10,114 | Each side's owner in phase 5; final exit in phase 6 |
-| **Source total** | **284,355** | **81,466** | **18,146** | **99,612 compiled (+14,459 tools/ABI + 639 `COMMAND_SOURCE` = 114,710; plus 14,432 build-generated non-ABI C++)** |
+| Upstream tests & fork test glue | 2,248 | 1,134 | 1,150 | Phase 6 (#736); Catch2 retires with the last C++ test |
+| Boundary layer | 0 | 0 | 10,014 | Each side's owner in phase 5; final exit in phase 6 |
+| **Source total** | **284,355** | **78,119** | **18,036** | **96,155 compiled (+14,460 tools/ABI + 639 `COMMAND_SOURCE` = 111,254; plus 14,432 build-generated non-ABI C++)** |
 
 | Order | Stage | Remaining scope | Exit criterion | Status |
 | ---: | --- | --- | --- | --- |
-| 1 | Phase 5: GUI, drawing, networking, platform ([#1505](https://github.com/fetch-laboratories/openttd-rust/issues/1505)) | 25 owners / ~93 port PRs (65 port PRs + 21 scenario PRs merged at m530; ~22 unstarted/in-flight window/driver PRs + 7 cleanup PRs in `#1501`/`#1502`/`#1448`, ~25–30 running hours). Closed: `#1506`, `#1520`, `#1507`, `#1199`, `#1447`, `#730`, `#668`, `#1513`, `#1508`, `#1509`, `#1523`. Merged or under way: `#1501 PRs 1–2`, `#1448 PR 1`, `#1510 PR 1`, `#1511 PRs 1–3`, `#1512 PRs 1–3`, `#1514 PRs 1 and 4`, `#1515 PRs 1–2`, `#1516 PR 1a`, `#1517 PR 1a`, `#1518 PR 1-s`, `#1519 PRs 1–2s`, `#1521 PRs 1–2b`, `#1522 PRs 1–2a`; not yet started: `#1502` | Per [planning](planning.md#goal-and-phases) | **Current** |
-| 2 | Phase 6: `#736` evidence, Squirrel & final retirement ([#1578](https://github.com/fetch-laboratories/openttd-rust/issues/1578)) | ~55–65k C++ lines in two tracks: (a) Squirrel-independent `#736` evidence (`12,814` `tools/` C++ + `639` `COMMAND_SOURCE` + `2,297` `src/tests/` + `11,529` `catch2` + `1,644` ABI checks = `28,923`); (b) Squirrel (`8,774`), script/`ai/`/`game/` (`7,489`), `src/widgets/` (`393`), `fmt` (`12,020`), script-kept headers, `main`/`WinMain`, `ottdres.rc.in` and final boundary + `14,432` build-generated C++ | Zero C++; native candidate targets removed ([ADR 0001](adr/0001-full-rust-rewrite.md)) | Plan when phase 5 nears its last wave, from [#1578](https://github.com/fetch-laboratories/openttd-rust/issues/1578); Squirrel is dropped last ([ADR 0006](adr/0006-bundled-libraries-and-squirrel.md)) |
+| 1 | Phase 5: GUI, drawing, networking, platform ([#1505](https://github.com/fetch-laboratories/openttd-rust/issues/1505)) | 25 owners / ~93 port PRs (71 port PRs + 26 scenario PRs merged at m541; ~17 unstarted/in-flight window/driver PRs + 7 cleanup PRs in `#1501`/`#1502`/`#1448`, ~12–18 running hours). Closed: `#1506`, `#1520`, `#1507`, `#1199`, `#1447`, `#730`, `#668`, `#1513`, `#1508`, `#1509`, `#1523`, `#1521`. Merged or under way: `#1501 PRs 1–2`, `#1448 PR 1`, `#1510 PR 1`, `#1511 PRs 1–4`, `#1512 PRs 1–3`, `#1514 PRs 1 and 4`, `#1515 PRs 1–2`, `#1516 PRs 1a, 1b, 2`, `#1517 PRs 1a, 1b`, `#1518 PR 1`, `#1519 PRs 1–3s`, `#1522 PRs 1–2b`; not yet started: `#1502` | Per [planning](planning.md#goal-and-phases) | **Current** |
+| 2 | Phase 6: `#736` evidence, Squirrel & final retirement ([#1578](https://github.com/fetch-laboratories/openttd-rust/issues/1578)) | ~55–65k C++ lines in two tracks: (a) Squirrel-independent `#736` evidence (`12,851` `tools/` C++ + `639` `COMMAND_SOURCE` + `2,284` `src/tests/` + `11,529` `catch2` + `1,609` ABI checks = `28,912`); (b) Squirrel (`8,774`), script/`ai/`/`game/` (`7,489`), `src/widgets/` (`393`), `fmt` (`12,020`), script-kept headers, `main`/`WinMain`, `ottdres.rc.in` and final boundary + `14,432` build-generated C++ | Zero C++; native candidate targets removed ([ADR 0001](adr/0001-full-rust-rewrite.md)) | Plan when phase 5 nears its last wave, from [#1578](https://github.com/fetch-laboratories/openttd-rust/issues/1578); Squirrel is dropped last ([ADR 0006](adr/0006-bundled-libraries-and-squirrel.md)) |
 
 *(Phase 2 [#716](https://github.com/fetch-laboratories/openttd-rust/issues/716) exited at merge 368; phase 4 [#1393](https://github.com/fetch-laboratories/openttd-rust/issues/1393) exited at merge 430. `COMMAND_SOURCE` (639 lines in `tools/simulation/stations.py`) retires with `#736` in phase 6.)*
 
@@ -74,29 +74,27 @@ Undispatched work orders ([team](team.md#ready-queue-and-pipelining)); open PRs 
 
 - **Unread plan corrections:** no reviewer has read the last plan corrections below, so name them to each PR's behaviour reviewer.
 
-Planned and reviewed; each waits only for a slot unless its line says otherwise (five wait on nothing right now: #1518 PR 1, #1515 PR 3-s, #1514 PR 2-s, #1512 PR 4-s, #1511 PR 4-s; live in-flight PRs for #1522 PR 2a, #1510 PR 1, #1517 PR 1a, #1519 PR 2-s, #1521 PR 2b and #1719 are tracked on GitHub):
-- **#1518 PR 1** (`newgrf_gui.cpp`, 5,300; PR 1-s merged as #1736; best right after #1738 / #1517 PR 1a lands `DrawDropDownButton`). Unread corrections: all three of its [plan review](https://github.com/fetch-laboratories/openttd-rust/issues/1518#issuecomment-8266407659).
-- **#1522 PR 2b** (SDL drivers, draw tick, game thread; 3,600; waits on #1522 PR 2a in flight). Unread corrections: decisions 4, 7 and 12 of its [plan review](https://github.com/fetch-laboratories/openttd-rust/issues/1522#issuecomment-8254329718) plus Steering 50's [decision-6 correction](https://github.com/fetch-laboratories/openttd-rust/issues/1522#issuecomment-8263156815) (run the game-thread error slot before `state_frame_end`). `simulate --threaded` runs before and after 2b.
-- **#1517 PR 1b** (game options with settings tree, 6,500; takes tail of `ReadLanguagePack` from #1448 PR 4; waits on #1738 / 1a and best after #1522 PR 2a). Unread corrections: all five of its [plan review](https://github.com/fetch-laboratories/openttd-rust/issues/1517#issuecomment-8266423645).
-- **#1519 PR 2** (client list, chat; 3,300; waits on #1739 / 2-s). Unread corrections: all six of its [plan review](https://github.com/fetch-laboratories/openttd-rust/issues/1519#issuecomment-8257999079). Of it and #1510 PR 1, the second to land deletes `OpenTTDNewsServices`.
+Planned and reviewed; each waits only for a slot unless its line says otherwise (six wait on nothing right now: #1518 PR 2-s, #1516 PR 3-s, #1515 PR 3-s, #1514 PR 2-s, #1514 PR 3-s, #1512 PR 4-s; live in-flight work for #1510 PR 1, #1511 PR 4, #1516 PR 1b, #1517 PR 1b, #1519 PR 3-s and #1522 PR 2b is tracked on GitHub):
+- **#1519 PR 3** (content, bootstrap and survey windows; closes #1519; waits on #1757 / 3-s in flight; shares `openttd-gui/freetype` with #1517 PR 1b). Unread corrections: all ten of its [plan review](https://github.com/fetch-laboratories/openttd-rust/issues/1519#issuecomment-8275730442).
+- **#1518 PR 2** (NewGRF debug & inspector windows; closes #1518), as 2-s (waits on nothing) and 2 (after 2-s). Unread corrections: all five of its [plan review](https://github.com/fetch-laboratories/openttd-rust/issues/1518#issuecomment-8278844832).
+- **#1516 PR 3** (small map window; closes #1516 once PR 1b also merges), as 3-s (four `gui-smallmap-*` scenarios, waits on nothing) and 3 (after 3-s). Unread corrections: all five of its [plan review](https://github.com/fetch-laboratories/openttd-rust/issues/1516#issuecomment-8278141136).
 - **#1515 PR 3** (livery and manager face windows), as 3-s (waits on nothing) and 3 (after 3-s). Unread corrections: no rows in `kept-fixture-exports.txt`, and the three functions stay; one parent group with a colour of its own, and the competitor's livery view by switching company while the window is open; `FaceVar::GetSprite` with its assertion and `ASPECT_TOGGLE_SIZE`; drop `DrawArrowButtons` (already ported in `#1724`, [Steering 50 correction](https://github.com/fetch-laboratories/openttd-rust/issues/1515#issuecomment-8263157158)).
 - **#1514 PR 2** (industry chain and subsidies), as 2-s (six scenarios, waits on nothing) and 2 (after 2-s). Unread corrections: all five of its [plan review](https://github.com/fetch-laboratories/openttd-rust/issues/1514#issuecomment-8272246118).
+- **#1514 PR 3** (town windows; closes #1514 once PR 2 also merges), as 3-s (waits on nothing) and 3 (after 3-s). Unread corrections: all six of its [plan review](https://github.com/fetch-laboratories/openttd-rust/issues/1514#issuecomment-8275687607).
 - **#1512 PR 4** (timetable window and `DrawOrderString`), as 4-s (waits on nothing) and 4 (after 4-s). Unread corrections: all six of its [plan review](https://github.com/fetch-laboratories/openttd-rust/issues/1512#issuecomment-8272313367).
-- **#1511 PR 4** (depot window; closes #1511), as 4-s (three `gui-depot-*` scenarios, ~350–450, waits on nothing) and 4 (~3,750–4,050, after 4-s). Unread corrections: all four of its [plan review](https://github.com/fetch-laboratories/openttd-rust/issues/1511#issuecomment-8272371082).
 
-Each needs its plan (most wait on nothing; scenarios can be written any time; list builders need not wait for other owners, #1513):
-- **Being planned now:** **#1516 PR 2** (link graph) and **#1039** (ten gaps in random draws; scenarios only, one PR).
-- **Later PRs of #1510, #1517 and #1518**, after each one's PR 1 (#1518 ends with PR 2: the `script`/`ai`/`game` windows, ~1,436 lines, are not ported and wait on #1578).
-- **#1512 PR 5** (orders) after PR 4. **#1514 PR 3** (towns; any time). **#1515 PR 4** (company view, finances) after PR 3.
-- **#1516 PRs 1b** (coverage texts, join window; any time) and **3** (small map) after PR 2. **#1519 PR 3** (content, bootstrap, survey; 4,400; any time).
-- **#1522 PRs 3–4** (Windows, Allegro) after PR 2b/2a.
+Each needs its plan (most wait on an in-flight predecessor; scenarios can be written any time; list builders need not wait for other owners, #1513):
+- **#1510 PR 2** (music, performance, high score, cheat) after #1510 PR 1 (#1748).
+- **#1512 PR 5** (orders) after PR 4. **#1515 PR 4** (company view, finances) after PR 3.
+- **#1517 PRs 2–3** (world generation, save/load dialogs) after #1517 PR 1b.
+- **#1522 PRs 3–4** (Windows, Allegro) after #1522 PR 2b (#1754).
 - **End-of-phase C++ cleanup:** **#1501 PR 3**, **#1502** (7 pool shells left, `LinkGraphJob` already done), and **#1448 PRs 2–4** (wait on the last C++ window/driver readers).
 
 **Windows are observed** since merge 364 (#1506): the `gui-*` scenarios drive both games with the same input and compare every frame, command and configuration file.
 
 Phase plans & standing maintenance:
 - Full phase plans: [#1505](https://github.com/fetch-laboratories/openttd-rust/issues/1505) (phase 5). The network itself is Rust; its windows are #1519.
-- **#736 test evidence:** a fixture retires along the way whenever a Rust test or scenario observes the same behaviour ([delete freely](porting.md#evidence)). All remaining C++ console adapters, `COMMAND_SOURCE`, `src/tests/` and `Catch2` (`28,923` code lines at merge 520) retire in phase 6 ([#1578](https://github.com/fetch-laboratories/openttd-rust/issues/1578#issuecomment-8262160505)) as its Squirrel-independent track.
+- **#736 test evidence:** a fixture retires along the way whenever a Rust test or scenario observes the same behaviour ([delete freely](porting.md#evidence)). All remaining C++ console adapters, `COMMAND_SOURCE`, `src/tests/` and `Catch2` (`28,912` code lines at merge 540) retire in phase 6 ([#1578](https://github.com/fetch-laboratories/openttd-rust/issues/1578#issuecomment-8262160505)) as its Squirrel-independent track.
 
 ## Latest steering actions
 
@@ -111,9 +109,9 @@ Active changes & items for the next steering to judge:
 ## Trackers and exclusions
 
 Active trackers (details live on each issue):
-- **Coverage & verification:** #156 (sub-issues #1038, #1039, #1040, #1126, #1041, #1042, #1043; all checked against coverage on 2027-01-01, #1734), #736 (test-evidence retirement). Give a port its evidence in [porting's order](porting.md#evidence).
-- **Speed, CI & host:** #275 (speed), #1719 (current tools batch, in flight as #1741), #1742 (next tools batch after merge 528).
-- **Phase 5's open owners:** #1510, #1511, #1512, #1514, #1515, #1516, #1517, #1518 and #1519 start from the window crate (#1595); #1448, #1501, #1502, #1521 and #1522 ([#1505](https://github.com/fetch-laboratories/openttd-rust/issues/1505)).
+- **Coverage & verification:** #156 (sub-issues #1038, #1040, #1126, #1041, #1042, #1043; #1039 closed by #1752; all checked against coverage on 2027-01-01, #1734), #736 (test-evidence retirement). Give a port its evidence in [porting's order](porting.md#evidence).
+- **Speed, CI & host:** #275 (speed), #1755 (next tools batch after merge 540; #1742 closed by #1756).
+- **Phase 5's open owners:** #1510, #1511, #1512, #1514, #1515, #1516, #1517, #1518 and #1519 start from the window crate (#1595); #1448, #1501, #1502 and #1522 ([#1505](https://github.com/fetch-laboratories/openttd-rust/issues/1505)).
 - **Process & maintenance:** #1067 (fathom tracker; open: #1661, #1442, #1727, #1729, #1728, #1705, #1710), #939 (rules-to-checks candidates).
 
 Exclusions (return condition not yet met: near-full Rust reproduction):
@@ -126,10 +124,10 @@ Live state is on [#3](https://github.com/fetch-laboratories/openttd-rust/issues/
 
 | Item | State | Next action |
 | --- | --- | --- |
-| Cadences | Platform passed at 521 ([53043615054](https://github.com/fetch-laboratories/openttd-rust/actions/runs/53043615054)); session-start housekeeping done at 527; stocktake done at 528 (`.local/stocktake-528/`) | Platform & housekeeping at 531 (next merge), stocktake at 540 |
-| Tools batch (holds no port slot) | [#1719](https://github.com/fetch-laboratories/openttd-rust/issues/1719) in flight as #1741; next batch collecting on [#1742](https://github.com/fetch-laboratories/openttd-rust/issues/1742) | Pick #1742 items at merge-540 stocktake |
+| Cadences | Platform passed at 541 ([53123288732](https://github.com/fetch-laboratories/openttd-rust/actions/runs/53123288732)); housekeeping done at 541 (151.3G removed, 3.1T free); stocktake done at 540 (`.local/stocktake-540/`) | Housekeeping at 546, platform & housekeeping at 551, stocktake at 552 |
+| Tools batch (holds no port slot) | [#1742](https://github.com/fetch-laboratories/openttd-rust/issues/1742) closed by #1756 (merge 542); next batch collecting on [#1755](https://github.com/fetch-laboratories/openttd-rust/issues/1755) | Pick #1755 items at merge-552 stocktake |
 
 Retained state for `tools/housekeeping.py` (remove entries once their owning work closes):
-- Speed & stocktake: `.local/stocktake-528/`, `.local/stocktake-516/`, `.local/stocktake-442/`, `.local/stocktake-430/`, `.local/worktrees/root-stocktake-430`, `.local/worktrees/root-speed-anchors-236`, `.local/speed-pass/20261219-merge235-674fbd1`, `.local/speed-pass/20261210-merge179-764d26e`, `.local/speed-pass/20261123-hardware-f80cbaf`.
+- Speed & stocktake: `.local/stocktake-540/`, `.local/stocktake-528/`, `.local/stocktake-516/`, `.local/stocktake-442/`, `.local/stocktake-430/`, `.local/worktrees/root-stocktake-430`, `.local/worktrees/root-speed-anchors-236`, `.local/speed-pass/20261219-merge235-674fbd1`, `.local/speed-pass/20261210-merge179-764d26e`, `.local/speed-pass/20261123-hardware-f80cbaf`.
 - Coverage of 2027-01-01, which `coverage.py --show` reads: `.local/coverage/20270101T002710.162137Z/`.
 - Steering evidence: `.local/steering-48/`, `.local/steering-49/`, `.local/steering-50/`.
