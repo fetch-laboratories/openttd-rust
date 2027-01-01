@@ -474,12 +474,15 @@ CASES = (
         exit=1,
         env=DUMMY_VIDEO,
     ),
+    # With `SDL_MOUSE_AUTO_CAPTURE=1` in the environment, `SDL_SetHint(..., "0")` returns false
+    # and the driver refuses to start; omitting `:no_mouse_capture` succeeds. The passing hint call
+    # itself is also observed in `gui-window`'s `gui-calls.txt`.
     Case(
         "video-no-mouse-capture",
         ("-vsdl:no_mouse_capture", "-snull", "-mnull", *GAME),
-        ("Successfully loaded video driver 'sdl'",),
-        env=DUMMY_VIDEO,
-        contents={"work/scripts/game_start.scr": EXIT_SCRIPT},
+        ("Unable to load driver 'sdl'. The error was: ",),
+        exit=1,
+        env={**DUMMY_VIDEO, "SDL_MOUSE_AUTO_CAPTURE": "1"},
     ),
     Case(
         "video-null-blitter",

@@ -497,6 +497,8 @@ class Script:
     without: tuple[str, ...] = ()
     # Whether the games draw through OpenGL: the environment of such a script beside `OPENGL`.
     opengl: Mapping[str, str] | None = None
+    # Extra driver parameters beside `no_threads` (e.g. `no_mouse_capture`).
+    video_params: tuple[str, ...] = ()
     # The blitters that the original must take by itself, in this order, in place of `blitter`.
     chooses: tuple[str, ...] = ()
 
@@ -4458,41 +4460,47 @@ giant_screenshot = SHIFT+X
             "misc": {"rightclick_emulate": "true"},
             "gui": {"fast_forward_speed_limit": 300, "scroll_mode": 0},
         },
+        video_params=("no_mouse_capture",),
     ),
-    # Every key of SDL's `_vk_mapping` that no other script presses, bound to one visible toggle,
-    # plus toggling VSync in the game options under `sdl-opengl` (#1522).
+    # Every key of SDL's `_vk_mapping` that no other script presses, each bound to a distinct
+    # window-opening hotkey so swapping any two keys changes the screen, plus toggling VSync in
+    # the game options under `sdl-opengl` (#1522).
     "gui-sdl-keys": Script(
         "32bpp-optimized",
         (
             *(
-                key(f"toggle transparency with {name}", name, wait=2)
-                for name in (
-                    "0",
-                    "y",
-                    "numpad 0",
-                    "numpad 1",
-                    "numpad 2",
-                    "numpad 3",
-                    "numpad 4",
-                    "numpad 5",
-                    "numpad 6",
-                    "numpad 7",
-                    "numpad 8",
-                    "numpad 9",
-                    "numpad divide",
-                    "numpad multiply",
-                    "numpad minus",
-                    "numpad plus",
-                    "numpad enter",
-                    "numpad period",
-                    "slash",
-                    "semicolon",
-                    "left bracket",
-                    "backslash",
-                    "right bracket",
-                    "quote",
-                    "comma",
-                    "period",
+                step
+                for name, action in (
+                    ("0", "smallmap"),
+                    ("numpad 0", "smallmap"),
+                    ("numpad 1", "town_list"),
+                    ("numpad 2", "subsidies"),
+                    ("numpad 3", "station_list"),
+                    ("numpad 4", "finances"),
+                    ("numpad 5", "companies"),
+                    ("numpad 6", "story_book"),
+                    ("numpad 7", "goal_list"),
+                    ("numpad 8", "graphs"),
+                    ("numpad 9", "league"),
+                    ("y", "industry_list"),
+                    ("numpad divide", "train_list"),
+                    ("numpad multiply", "roadveh_list"),
+                    ("numpad minus", "ship_list"),
+                    ("numpad plus", "aircraft_list"),
+                    ("numpad enter", "build_rail"),
+                    ("numpad period", "build_road"),
+                    ("slash", "build_docks"),
+                    ("semicolon", "build_airport"),
+                    ("left bracket", "build_trees"),
+                    ("backslash", "music"),
+                    ("right bracket", "ai_debug"),
+                    ("quote", "terraform"),
+                    ("comma", "extra_viewport"),
+                    ("period", "sign_list"),
+                )
+                for step in (
+                    key(f"open {action} with {name}", name, wait=2),
+                    key(f"close {action}", "delete", wait=2),
                 )
             ),
             *GRAPHICS_OPTIONS,
@@ -4500,13 +4508,36 @@ giant_screenshot = SHIFT+X
             click("game options: turn vsync off", 143, 294, wait=10),
         ),
         files={
-            "hotkeys.cfg": (
-                "[global]\n"
-                "toggle_transparency = 0,1,2,3,4,5,6,7,8,9,Y,"
-                "NUM_DIV,NUM_MUL,NUM_MINUS,NUM_PLUS,NUM_ENTER,NUM_DOT,"
-                "SLASH,SEMICOLON,L_BRACKET,BACKSLASH,R_BRACKET,"
-                "SINGLEQUOTE,COMMA,PERIOD\n"
-            )
+            "hotkeys.cfg": """\
+[maintoolbar]
+smallmap = 0
+town_list = 1
+subsidies = 2
+station_list = 3
+finances = 4
+companies = 5
+story_book = 6
+goal_list = 7
+graphs = 8
+league = 9
+industry_list = Y
+train_list = NUM_DIV
+roadveh_list = NUM_MUL
+ship_list = NUM_MINUS
+aircraft_list = NUM_PLUS
+zoomin =
+zoomout =
+build_rail = NUM_ENTER
+build_road = NUM_DOT
+build_docks = SLASH
+build_airport = SEMICOLON
+build_trees = L_BRACKET
+music = BACKSLASH
+ai_debug = R_BRACKET
+terraform = SINGLEQUOTE
+extra_viewport = COMMA
+sign_list = PERIOD
+"""
         },
         opengl={},
     ),
@@ -8897,9 +8928,10 @@ def scenarios(soak: bool) -> list[Scenario]:
             **({"saveless": True} if script.saveless else {}),
             **({"gameless": True} if script.gameless else {}),
             "save_config": True,
-            "video": "-vsdl:no_threads"
-            if script.opengl is None
-            else "-vsdl-opengl:no_threads",
+            "video": (
+                f"-v{'sdl' if script.opengl is None else 'sdl-opengl'}:"
+                + ",".join(("no_threads", *script.video_params))
+            ),
             "ticks": 1,
             "short_checkpoint": True,
             **({"settings": script.settings} if script.settings else {}),
@@ -9388,6 +9420,11 @@ def original_problems(name: str, run_dir: Path, mode: Mode) -> list[str]:
         if not any(complaint in line for line in said)
     ]
     script = SCRIPTS[name]
+    if "no_mouse_capture" in script.video_params:
+        recorded = calls(run_dir)
+        hint = 'SDL_SetHint "SDL_MOUSE_AUTO_CAPTURE" "0"'
+        if not any(hint in line for line in recorded):
+            problems.append(f"the original did not call {hint}")
     if script.networked:
         listeners = [
             line.split(" ")[1]
