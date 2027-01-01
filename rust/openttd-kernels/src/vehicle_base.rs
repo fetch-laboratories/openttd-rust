@@ -1445,7 +1445,8 @@ impl crate::vehicle::VehicleRef {
         }
     }
     /// `Vehicle::cur_implicit_order_index`: the index to the current implicit order.
-    pub(crate) fn cur_implicit_order_index(self) -> crate::order_type::VehicleOrderID {
+    #[must_use]
+    pub fn cur_implicit_order_index(self) -> crate::order_type::VehicleOrderID {
         crate::orders::consist(self).cur_implicit_order_index()
     }
     /// `Vehicle::lateness_counter`: how many ticks late (or early if negative) this vehicle is.
@@ -1453,8 +1454,15 @@ impl crate::vehicle::VehicleRef {
     pub fn lateness_counter(self) -> i32 {
         crate::orders::consist(self).lateness_counter()
     }
+    /// `Vehicle::timetable_start`: at what tick of `TimerGameTick::counter` the vehicle should
+    /// start its timetable.
+    #[must_use]
+    pub fn timetable_start(self) -> crate::timer_game_tick::TickCounter {
+        crate::orders::consist(self).timetable_start()
+    }
     /// `Vehicle::current_order_time`: how many ticks have passed since this order started.
-    pub(crate) fn current_order_time(self) -> i32 {
+    #[must_use]
+    pub fn current_order_time(self) -> i32 {
         crate::orders::consist(self).current_order_time()
     }
     pub(crate) fn set_current_order_time(self, value: i32) {

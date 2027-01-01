@@ -18,8 +18,6 @@
 void RemoveOrderFromAllVehicles(OrderType type, DestinationID destination, bool hangar = false);
 uint GetOrderDistance(VehicleOrderID prev, VehicleOrderID cur, const Vehicle *v, int conditional_depth = 0);
 
-void DrawOrderString(const Vehicle *v, const Order *order, VehicleOrderID order_index, int y, bool selected, bool timetable, int left, int middle, int right);
-
 static const uint DEF_SERVINT_DAYS_TRAINS   = 150;
 static const uint DEF_SERVINT_DAYS_ROADVEH  = 150;
 static const uint DEF_SERVINT_DAYS_AIRCRAFT = 100;

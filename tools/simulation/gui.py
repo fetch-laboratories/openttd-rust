@@ -66,6 +66,9 @@ from . import (
     savegame,
     text_files,
 )
+from . import (
+    screenshots as screenshot_tools,
+)
 from .console_adapter import prepared_console
 from .core import ROOT
 from .drawing import check_base_graphics, check_blitter, comparable_save
@@ -514,6 +517,8 @@ class Script:
     complaints: tuple[str, ...] = ()
     # The files of screenshots that the original must write.
     screenshots: tuple[str, ...] = ()
+    # Relative paths under the run directory that both games must export identically.
+    exported_files: tuple[str, ...] = ()
     # What changes the save where fields alone do not do: it writes a copy and returns its path.
     changed_by: "Callable[[Path], Path] | None" = None
     # The folder in `tools/` of a game script that the save starts, and the script's name.
@@ -524,6 +529,8 @@ class Script:
     extra_saves: Mapping[str, Mapping[str, Mapping[int, Mapping[str, Any]]]] = field(
         default_factory=dict
     )
+    # Explicit modification times (Unix seconds) applied after writing `files` and `extra_saves`.
+    file_mtimes: Mapping[str, int] = field(default_factory=dict)
     # The seed of a small map to generate, in place of a save.
     seed: int | None = None
     # Whether the game loads the save, or else starts at the title screen.
@@ -10837,6 +10844,554 @@ industry_list = CTRL+SHIFT+J
         changes={"ORDL": {0: {"orders[0]/flags": 0x88, "orders[1]/flags": 0x88}}},
         changed_by=played_by(0),
     ),
+    # The timetable window in Days mode: late and early arrivals, expected vs scheduled toggle,
+    # wait/travel time and speed edits (single and Ctrl-bulk), autofill, reset lateness, shared
+    # order list, child query closing, shared-order invalidations, and pinned remove-all.
+    "gui-timetable": Script(
+        "32bpp-optimized",
+        (
+            # 1. Capture late lorry (veh 3, +222 ticks) before any reset/clear/start, toggling Expected/Scheduled.
+            together(
+                "open the timetable of the first (late) lorry",
+                *(key("", "shift+f2"), click("", 440, 75), click("", 6, 30)),
+                click("", 241, 317, ctrl=True),
+            ),
+            click("late timetable: show scheduled times", 450, 411),
+            click("late timetable: show expected times again", 450, 411),
+            # 2. Capture early lorry (veh 7, -222 ticks) before any reset/clear/start, toggling Expected/Scheduled.
+            together(
+                "close late lorry and open early lorry's timetable",
+                *(click("", 6, 264), key("", "shift+f2"), click("", 440, 219)),
+                *(click("", 6, 30), click("", 241, 317, ctrl=True)),
+            ),
+            click("early timetable: show scheduled times", 450, 411),
+            click("early timetable: show expected times again", 450, 411),
+            # 2b. Capture loading lorry (veh 8, OT_LOADING with non-stop bits, -222 ticks) to cover
+            # BuildArrivalDepartureList's loading branch (!travelling suppresses green early arrival).
+            together(
+                "close early lorry and open loading lorry's timetable",
+                *(
+                    click("", 6, 264),
+                    key("", "shift+f2"),
+                    wheel("", 440, 150, -1),
+                    click("", 440, 219),
+                ),
+                *(click("", 6, 30), click("", 241, 317, ctrl=True)),
+            ),
+            # 3. Reopen first lorry's timetable and exercise wait-row controls (speed buttons stay disabled).
+            together(
+                "close loading lorry and reopen first lorry's timetable",
+                *(click("", 6, 264), key("", "shift+f2"), click("", 440, 75)),
+                *(click("", 6, 30), click("", 241, 317, ctrl=True)),
+            ),
+            click("timetable: select station 0 wait row", 100, 293),
+            unseen(
+                click("timetable: change speed stays disabled on wait row", 200, 397)
+            ),
+            unseen(
+                click("timetable: clear speed stays disabled on wait row", 200, 411)
+            ),
+            together(
+                "timetable: set wait time to 5 days",
+                *(
+                    click("", 75, 397),
+                    key("", "backspace"),
+                    text("", "5"),
+                    key("", "return"),
+                ),
+            ),
+            # AcceptUnchanged query: submitting the prefilled wait time without editing still posts CmdChangeTimetable.
+            together(
+                "wait query: submit prefilled value unchanged",
+                click("", 75, 397),
+                key("", "return"),
+            ),
+            together(
+                "timetable: Ctrl+set wait time to 3 days for all orders",
+                click("", 75, 397, ctrl=True),
+                *(key("", "backspace"), text("", "3"), key("", "return")),
+            ),
+            click("timetable: clear wait time", 75, 411),
+            click("timetable: Ctrl+clear wait time for all orders", 75, 411, ctrl=True),
+            # 4. Select travel row (row 1) and exercise time + speed (single and Ctrl-bulk),
+            # non-AcceptUnchanged submission, and 64-bit parsing (4294967296 -> u32 wrap to 0).
+            click("timetable: select travel row 1", 100, 303),
+            together(
+                "timetable: set travel time to 10 days",
+                click("", 75, 397),
+                *(
+                    key("", "backspace"),
+                    key("", "backspace"),
+                    text("", "10"),
+                    key("", "return"),
+                ),
+            ),
+            together(
+                "timetable: set max speed to 40",
+                *(click("", 200, 397), text("", "40"), key("", "return")),
+            ),
+            click("timetable: reopen speed query to verify prefilled speed", 200, 397),
+            # Non-AcceptUnchanged query: pressing Return without editing closes without sending a command.
+            key("speed query: submit prefilled value unchanged", "return"),
+            # 64-bit parsing vs 32-bit clamping: 4294967296 (2^32) parses as u64 and narrows to 0 as u32.
+            together(
+                "timetable: submit 4294967296 to distinguish 64-bit parse from 32-bit clamp",
+                click("", 200, 397),
+                *(
+                    key("", "backspace"),
+                    key("", "backspace"),
+                    text("", "4294967296"),
+                    key("", "return"),
+                ),
+            ),
+            together(
+                "timetable: Ctrl+set max speed to 50 for all orders",
+                click("", 200, 397, ctrl=True),
+                *(
+                    key("", "backspace"),
+                    key("", "backspace"),
+                    text("", "50"),
+                    key("", "return"),
+                ),
+            ),
+            click("timetable: clear max speed", 200, 411),
+            click(
+                "timetable: Ctrl+clear max speed for all orders", 200, 411, ctrl=True
+            ),
+            # 5. Reset Lateness (normal + Ctrl) BEFORE Autofill clears TimetableStarted; then Autofill & Shared Order List.
+            click("timetable: reset lateness", 325, 411),
+            click(
+                "timetable: Ctrl+reset lateness for shared vehicles",
+                325,
+                411,
+                ctrl=True,
+            ),
+            click("timetable: enable autofill", 450, 397),
+            click("timetable: Ctrl+toggle autofill", 450, 397, ctrl=True),
+            click("timetable: open shared order vehicle list", 520, 397),
+            click("shared order list: close it", 271, 32),
+            # 6. Child query interactions: click another row, click same row (deselect), close with child open.
+            click("timetable: open wait query on row 1", 75, 397),
+            click("timetable: click row 0 while child query open", 100, 293),
+            click("timetable: click row 0 again to deselect", 100, 293),
+            click("timetable: select row 3 (order 0 travel row)", 100, 323),
+            click("timetable: open query then close timetable", 75, 397),
+            click("timetable: close with child query open", 19, 278),
+            # 7. Shared-order invalidations via second lorry (veh 7) while first lorry's timetable is open on row 3.
+            together(
+                "reopen first lorry timetable, select order 0 travel row",
+                click("", 241, 317, ctrl=True),
+                click("", 100, 323),
+            ),
+            together(
+                "open fifth lorry's orders window at top for shared-order edits",
+                *(key("", "shift+f2"), click("", 440, 219), click("", 6, 30)),
+                click("", 254, 97),
+            ),
+            # Insert a nearest-depot order in fifth lorry's orders: wraps order-0 travel selection in first lorry's timetable!
+            choose("fifth lorry orders: insert nearest depot order", (478, 147), 172),
+            # Move the inserted depot order (order 2) onto order 0: shifts selection in first lorry's timetable.
+            drag("fifth lorry orders: move order 2 to order 0", (100, 93), (100, 73)),
+            # Select row 0 and open a child query on first lorry's timetable, then delete order 0 via fifth lorry's orders
+            # so OnInvalidateData closes the child query and resets sel_index to -1.
+            together(
+                "first lorry timetable: select row 0 and open child query",
+                click("", 100, 293),
+                click("", 75, 397),
+            ),
+            together(
+                "fifth lorry orders: delete order 0 (closes first timetable's child query)",
+                click("", 100, 73),
+                click("", 255, 147),
+            ),
+            # Close fifth lorry's orders and vehicle windows.
+            together(
+                "close fifth lorry windows",
+                click("", 32, 58),
+                click("", 19, 44),
+            ),
+            # 8. Pin (sticky) first lorry's timetable, open first lorry's OWN orders window via
+            # WID_VT_ORDER_VIEW (sticky preserves timetable across CloseWindowById(..., false)),
+            # move orders up, select row 0 with a child query open in timetable, and stop sharing
+            # so VIWD_REMOVE_ALL_ORDERS hits this lorry's open timetable directly.
+            together(
+                "pin first timetable and open same lorry's orders (sticky keeps timetable)",
+                click("", 520, 278),
+                click("", 456, 278),
+                drag("", (200, 278), (200, 58)),
+            ),
+            together(
+                "first timetable: select row 0 and open child query",
+                click("", 100, 293),
+                click("", 75, 397),
+            ),
+            together(
+                "first lorry orders: select End of Shared Orders and stop sharing (VIWD_REMOVE_ALL_ORDERS)",
+                click("", 100, 93),
+                click("", 242, 147),
+            ),
+            # 9. Close orders, unpin timetable, switch to orders via WID_VT_ORDER_VIEW, then back via ShowTimetableWindow.
+            click("first lorry orders: close them", 19, 58),
+            click("first timetable: unpin sticky box", 520, 278),
+            click("first timetable: switch to orders view", 456, 278),
+            click("first orders: switch back to timetable view", 418, 278),
+        ),
+        commands=(
+            "CmdChangeTimetable",
+            "CmdBulkChangeTimetable",
+            "CmdSetVehicleOnTime",
+            "CmdAutofillTimetable",
+            "CmdInsertOrder",
+            "CmdMoveOrder",
+            "CmdDeleteOrder",
+            "CmdCloneOrder",
+        ),
+        settings={"gui": {"timetable_mode": 0, "timetable_arrival_departure": "true"}},
+        save=ROOT / "migration/saves/grok-159-001.sav",
+        changes={
+            "ORDL": {0: {"orders[0]/flags": 0x88, "orders[1]/flags": 0x88}},
+            "VEHS": {
+                3: {"roadveh[0]/common[0]/lateness_counter": 222},
+                7: {"roadveh[0]/common[0]/lateness_counter": -222},
+                8: {
+                    "roadveh[0]/common[0]/current_order.type": 0xC3,
+                    "roadveh[0]/common[0]/lateness_counter": -222,
+                },
+            },
+        },
+        changed_by=played_by(0),
+    ),
+    # The timetable window under wallclock units (constructor forces Seconds mode), start countdown
+    # repainted by WindowTickTimer, hiding arrival/departure via VIWD_MODIFY_ORDERS and reopening
+    # fresh with it off, and closing the window past another full tick period.
+    "gui-timetable-seconds": Script(
+        "32bpp-optimized",
+        (
+            together(
+                "open the timetable of the early lorry under wallclock units",
+                *(key("", "shift+f2"), click("", 440, 219), click("", 6, 30)),
+                click("", 241, 317, ctrl=True),
+            ),
+            together(
+                "timetable: set start in 10 seconds",
+                *(click("", 301, 397), text("", "10"), key("", "return")),
+            ),
+            together(
+                "timetable: Ctrl+set start in 20 seconds for all shared vehicles",
+                *(click("", 301, 397, ctrl=True), text("", "20"), key("", "return")),
+            ),
+            # Switch to solo Road Vehicle #2 (veh 4, unshared ORDL[1], current_order_time=12) and
+            # shade its vehicle view so neither shared-order arrivals nor the vehicle viewport dirty
+            # the timetable while unpaused, strictly isolating WindowTickTimer's redraw_interval.
+            together(
+                "switch to solo lorry #2, set start in 20s, and shade its vehicle view",
+                *(click("", 6, 264), key("", "shift+f2"), click("", 440, 111)),
+                *(click("", 6, 30), click("", 241, 317, ctrl=True)),
+                *(click("", 301, 397), text("", "20"), key("", "return")),
+                click("", 213, 264),
+            ),
+            # Unpause past TICKS_PER_SECOND (37) ticks so WindowTickTimer repaints relative seconds.
+            click(
+                "main toolbar: unpause for >37 ticks so redraw_interval fires",
+                10,
+                11,
+                70,
+            ),
+            click("main toolbar: pause again", 10, 11),
+            # Hide arrival/departure panel via VIWD_MODIFY_ORDERS, then close and reopen fresh with it off.
+            by_console(
+                "hide arrival/departure panel via setting",
+                "setting gui.timetable_arrival_departure false",
+            ),
+            click("timetable: close it with arrival/departure off", 19, 278),
+            together(
+                "unshade lorry window and reopen timetable fresh with arrival/departure off",
+                click("", 213, 264),
+                click("", 241, 317, ctrl=True),
+            ),
+            # Close timetable, let it delete, and run past another full period (>37 ticks) to test Drop.
+            click("timetable: close it to unregister WindowTickTimer", 19, 278),
+            click("main toolbar: unpause past another full tick period", 10, 11, 70),
+            click("main toolbar: pause at end", 10, 11),
+        ),
+        commands=("CmdSetTimetableStart",),
+        settings={"gui": {"timetable_mode": 0, "timetable_arrival_departure": "true"}},
+        save=ROOT / "migration/saves/grok-159-001.sav",
+        files=CLEAR_CONSOLE,
+        changes={
+            "PATS": {0: {"economy.timekeeping_units": 1}},
+            "ORDL": {0: {"orders[0]/flags": 0x88, "orders[1]/flags": 0x88}},
+            "VEHS": {
+                7: {"roadveh[0]/common[0]/lateness_counter": -222},
+            },
+        },
+        changed_by=played_by(0),
+    ),
+    # Long order list (>8 orders), all DrawOrderString variants (station valid/unusable, load/unload,
+    # refit, non-stop, train stop location, depot specific/nearest/hangar/service/halt/refit/unbunch,
+    # waypoint normal/non-stop, conditional unconditional/max-speed/bool/numeric with wait, implicit,
+    # dummy), short-range aircraft out-of-range check, and Ticks timetable mode.
+    "gui-timetable-orders": Script(
+        "32bpp-optimized",
+        (
+            # 1. Ship 5 (veh 70, 14 orders): wheel, scrollbar drag, resize down & up, then switch to Orders.
+            together(
+                "open ship 5's timetable (14 orders, Ticks mode)",
+                *(key("", "shift+f3"), wheel("", 480, 150, -1), click("", 480, 224)),
+                *(click("", 6, 30), click("", 241, 329, ctrl=True)),
+            ),
+            wheel("ship timetable: scroll down with wheel", 200, 330, -4),
+            drag("ship timetable: drag scrollbar to bottom", (520, 335), (520, 370)),
+            drag("ship timetable: move up for room to resize", (200, 290), (200, 50)),
+            drag("ship timetable: resize larger", (520, 184), (620, 324)),
+            drag("ship timetable: resize smaller", (620, 324), (520, 184)),
+            click("ship timetable: switch to orders view", 456, 50),
+            wheel("ship orders: scroll to middle orders (7..12)", 200, 330, -6),
+            wheel(
+                "ship orders: scroll to last orders (implicit + dummy)", 200, 330, -4
+            ),
+            key("close ship windows", "shift+delete"),
+            # 2. Train 1 (veh 5): non-stop and non-default train stop_location.
+            together(
+                "open train 1's orders (non-stop + stop location)",
+                *(key("", "shift+f1"), click("", 480, 80), click("", 6, 30)),
+                click("", 241, 335),
+            ),
+            click("train 1 orders: switch to timetable view", 418, 278),
+            key("close train windows", "shift+delete"),
+            # 3. Aircraft 4 (veh 44, nearest hangar) and Aircraft 12 (veh 7, engine 235 range 80 < 122.6).
+            together(
+                "open aircraft 4's orders (nearest hangar) and switch to timetable",
+                *(key("", "shift+f4"), click("", 480, 224), click("", 6, 30)),
+                click("", 241, 329),
+            ),
+            click("aircraft 4 orders: switch to timetable view", 418, 290),
+            key("close aircraft 4 windows", "shift+delete"),
+            together(
+                "open aircraft 12's orders (short range 80 -> out of range)",
+                *(key("", "shift+f4"), wheel("", 480, 150, -8), click("", 480, 224)),
+                *(click("", 6, 30), click("", 241, 329)),
+            ),
+            click("aircraft 12 orders: switch to timetable view", 418, 290),
+            click("aircraft 12 timetable: select travel row 1", 100, 315),
+            unseen(
+                click("aircraft 12 timetable: change speed stays disabled", 200, 409)
+            ),
+            unseen(
+                click("aircraft 12 timetable: clear speed stays disabled", 200, 423)
+            ),
+            together(
+                "aircraft 12 timetable: set travel time to 150 ticks",
+                *(
+                    click("", 75, 409),
+                    key("", "backspace"),
+                    key("", "backspace"),
+                    key("", "backspace"),
+                    key("", "backspace"),
+                ),
+                *(text("", "150"), key("", "return")),
+            ),
+        ),
+        commands=("CmdChangeTimetable",),
+        settings={
+            "gui": {
+                "timetable_mode": 2,
+                "timetable_arrival_departure": "true",
+                "stop_location": 2,
+            }
+        },
+        save=newgrf_drawing.SAVE,
+        newgrf_lookups=True,
+        files=CLEAR_CONSOLE,
+        changes={
+            **PAUSED,
+            "ORDL": {
+                16: {
+                    # 0: valid dock 0, FullLoad (0x20) + wait/travel timetabled (0x88)
+                    "orders[0]/type": 1,
+                    "orders[0]/flags": 0xA8,
+                    "orders[0]/dest": 0,
+                    "orders[0]/refit_cargo": 254,
+                    "orders[0]/wait_time": 74,
+                    "orders[0]/travel_time": 222,
+                    "orders[0]/max_speed": 65535,
+                    # 1: unusable truck station 4, Unload (1) + auto-refit (253), estimated times + speed
+                    "orders[1]/type": 1,
+                    "orders[1]/flags": 0x01,
+                    "orders[1]/dest": 4,
+                    "orders[1]/refit_cargo": 253,
+                    "orders[1]/wait_time": 111,
+                    "orders[1]/travel_time": 333,
+                    "orders[1]/max_speed": 20,
+                    # 2: valid dock 1, Transfer (2) + NoLoad (0x40) + travel timetabled (0x80) + speed
+                    "orders[2]/type": 1,
+                    "orders[2]/flags": 0xC2,
+                    "orders[2]/dest": 1,
+                    "orders[2]/refit_cargo": 254,
+                    "orders[2]/wait_time": 0,
+                    "orders[2]/travel_time": 148,
+                    "orders[2]/max_speed": 16,
+                    # 3: valid dock 0, NoUnload (4) + FullLoadAny (0x30) + refit cargo 0, speed only
+                    "orders[3]/type": 1,
+                    "orders[3]/flags": 0x34,
+                    "orders[3]/dest": 0,
+                    "orders[3]/refit_cargo": 0,
+                    "orders[3]/wait_time": 0,
+                    "orders[3]/travel_time": 0,
+                    "orders[3]/max_speed": 24,
+                    # 4: specific depot 0, Service (1) + PartOfOrders (2) + Unbunch (0x20)
+                    "orders[4]/type": 2,
+                    "orders[4]/flags": 0x23,
+                    "orders[4]/dest": 0,
+                    "orders[4]/refit_cargo": 254,
+                    "orders[4]/wait_time": 0,
+                    "orders[4]/travel_time": 100,
+                    "orders[4]/max_speed": 65535,
+                    # 5: nearest depot (0x10) + Halt (0x08) + PartOfOrders (2) + refit cargo 0
+                    "orders[5]/type": 2,
+                    "orders[5]/flags": 0x1A,
+                    "orders[5]/dest": 0,
+                    "orders[5]/refit_cargo": 0,
+                    "orders[5]/wait_time": 0,
+                    "orders[5]/travel_time": 0,
+                    "orders[5]/max_speed": 65535,
+                    # 6: specific depot 0, PartOfOrders (2) + refit cargo 0 (without Halt)
+                    "orders[6]/type": 2,
+                    "orders[6]/flags": 0x02,
+                    "orders[6]/dest": 0,
+                    "orders[6]/refit_cargo": 0,
+                    "orders[6]/wait_time": 0,
+                    "orders[6]/travel_time": 0,
+                    "orders[6]/max_speed": 65535,
+                    # 7: normal waypoint 43
+                    "orders[7]/type": 6,
+                    "orders[7]/flags": 0,
+                    "orders[7]/dest": 43,
+                    "orders[7]/refit_cargo": 254,
+                    "orders[7]/wait_time": 0,
+                    "orders[7]/travel_time": 0,
+                    "orders[7]/max_speed": 65535,
+                    # 8: non-stop waypoint 44
+                    "orders[8]/type": 6 | 0x40,
+                    "orders[8]/flags": 0,
+                    "orders[8]/dest": 44,
+                    "orders[8]/refit_cargo": 254,
+                    "orders[8]/wait_time": 0,
+                    "orders[8]/travel_time": 0,
+                    "orders[8]/max_speed": 65535,
+                    # 9: conditional Unconditionally (var=5), skip to order 0, timetabled wait
+                    "orders[9]/type": 7,
+                    "orders[9]/flags": 0,
+                    "orders[9]/dest": 5 << 11,
+                    "orders[9]/refit_cargo": 254,
+                    "orders[9]/wait_time": 74,
+                    "orders[9]/travel_time": 0,
+                    "orders[9]/max_speed": 65535,
+                    # 10: conditional MaxSpeed (var=2) == 20, skip to order 1
+                    "orders[10]/type": 7,
+                    "orders[10]/flags": 1,
+                    "orders[10]/dest": (2 << 11) | 20,
+                    "orders[10]/refit_cargo": 254,
+                    "orders[10]/wait_time": 0,
+                    "orders[10]/travel_time": 0,
+                    "orders[10]/max_speed": 65535,
+                    # 11: conditional RequiresService (var=4) IsTrue (occ=6), skip to order 2
+                    "orders[11]/type": 7 | (6 << 5),
+                    "orders[11]/flags": 2,
+                    "orders[11]/dest": 4 << 11,
+                    "orders[11]/refit_cargo": 254,
+                    "orders[11]/wait_time": 0,
+                    "orders[11]/travel_time": 0,
+                    "orders[11]/max_speed": 65535,
+                    # 12: implicit order at dock 0
+                    "orders[12]/type": 8,
+                    "orders[12]/flags": 0,
+                    "orders[12]/dest": 0,
+                    "orders[12]/refit_cargo": 254,
+                    "orders[12]/wait_time": 0,
+                    "orders[12]/travel_time": 0,
+                    "orders[12]/max_speed": 65535,
+                    # 13: dummy order
+                    "orders[13]/type": 5,
+                    "orders[13]/flags": 0,
+                    "orders[13]/dest": 0,
+                    "orders[13]/refit_cargo": 254,
+                    "orders[13]/wait_time": 0,
+                    "orders[13]/travel_time": 0,
+                    "orders[13]/max_speed": 65535,
+                },
+                # Train 1 (veh 5, orders_ref=4 -> ORDL[3]): non-stop + NearEnd stop location, and via + Middle
+                3: {
+                    "orders[0]/type": 1 | 0x40 | (0 << 4),
+                    "orders[0]/flags": 0x00,
+                    "orders[1]/type": 1 | 0x80 | (1 << 4),
+                    "orders[1]/flags": 0x00,
+                },
+                # Aircraft 4 (veh 44): order 2 = nearest hangar + service
+                27: {
+                    "orders[2]/type": 2,
+                    "orders[2]/flags": 0x13,
+                    "orders[2]/dest": 0,
+                    "orders[2]/refit_cargo": 254,
+                    "orders[2]/wait_time": 0,
+                },
+            },
+            "VEHS": {
+                # Ship 5: TimetableStarted, real=0, implicit=12, lateness=50 (< DAY_TICKS, > 0)
+                70: {
+                    "ship[0]/common[0]/vehicle_flags": 8,
+                    "ship[0]/common[0]/cur_real_order_index": 0,
+                    "ship[0]/common[0]/cur_implicit_order_index": 12,
+                    "ship[0]/common[0]/lateness_counter": 50,
+                },
+            },
+        },
+    ),
+    # Right-to-left layout for Timetable and Orders windows (with active real + implicit orders
+    # showing mirrored arrow sprites, order-index alignment, and travel strings) plus a competitor
+    # vehicle whose timetable disables all eight editing buttons.
+    "gui-timetable-right-to-left": Script(
+        "32bpp-optimized",
+        (
+            together(
+                "open company 0 train 1's timetable in RTL",
+                *(key("", "shift+f1"), click("", 160, 80), click("", 633, 30)),
+                click("", 11, 335, ctrl=True),
+            ),
+            click("train 1: switch to orders view in RTL", 69, 278),
+            key("close train windows", "shift+delete"),
+            click("main toolbar: open the road vehicles menu", 293, 11),
+            click("road vehicles menu: open those of a competitor", 250, 38),
+            click("competitor lorries: open the first", 560, 80),
+            click("competitor lorry: open its timetable", 41, 83, ctrl=True),
+            click(
+                "competitor timetable: select row 0 (all edit buttons disabled)",
+                400,
+                70,
+            ),
+        ),
+        settings={
+            "misc": {"language": "hebrew.lng"},
+            "gui": {"timetable_mode": 0, "timetable_arrival_departure": "true"},
+        },
+        save=ROOT / "migration/saves/community-arctic-1970.sav",
+        files=CLEAR_CONSOLE,
+        changes={
+            "ORDL": {
+                16: {
+                    "orders[1]/type": 8,
+                    "orders[1]/flags": 0,
+                }
+            },
+            "VEHS": {
+                39: {
+                    "train[0]/common[0]/cur_real_order_index": 0,
+                    "train[0]/common[0]/cur_implicit_order_index": 1,
+                }
+            },
+        },
+        changed_by=played_by(0),
+    ),
     # Without a graphics set the game asks whether to download one.
     "gui-bootstrap": Script(
         "32bpp-anim",
@@ -13560,6 +14115,571 @@ industry_list = CTRL+SHIFT+J
         },
         files={**CLEAR_CONSOLE, **_music_set_files()},
     ),
+    # World generation window (`GenerateLandscapeWindow`, GLWM_GENERATE) from the title screen.
+    "gui-genworld": Script(
+        "32bpp-optimized",
+        (
+            click("title menu: open New Game", 319, 118, 20),
+            # Switch through all 4 climates (snow/desert/spacer NWID_SELECTION planes).
+            click("genworld: select Arctic climate", 267, 148),
+            click("genworld: decrease snow coverage", 430, 189),
+            click("genworld: increase snow coverage", 535, 189),
+            together(
+                "genworld: query snow coverage to 50",
+                click("", 482, 189),
+                *(key("", "backspace", 1),) * 4,
+                text("", "50", 1),
+                key("", "return"),
+            ),
+            together(
+                "genworld: query snow coverage empty reverts to default",
+                click("", 482, 189),
+                *(key("", "backspace", 1),) * 4,
+                key("", "return"),
+            ),
+            click("genworld: select Tropic climate", 373, 148),
+            click("genworld: decrease desert coverage", 430, 189),
+            click("genworld: increase desert coverage", 535, 189),
+            together(
+                "genworld: query desert coverage to 45",
+                click("", 482, 189),
+                *(key("", "backspace", 1),) * 4,
+                text("", "45", 1),
+                key("", "return"),
+            ),
+            together(
+                "genworld: query desert coverage empty reverts to default",
+                click("", 482, 189),
+                *(key("", "backspace", 1),) * 4,
+                key("", "return"),
+            ),
+            click("genworld: select Toyland climate", 479, 148),
+            click("genworld: select Temperate climate", 161, 148),
+            # Mapsize X and Y to 64x64 (item 0).
+            choose("genworld: set mapsize X to 64", (232, 189), 202),
+            choose("genworld: set mapsize Y to 64", (299, 189), 202),
+            # Terrain type: Custom (item 5) -> empty default, then valid value.
+            together(
+                "genworld: terrain type Custom empty reverts to minimum",
+                choose("", (266, 205), 268),
+                *(key("", "backspace", 1),) * 4,
+                key("", "return"),
+            ),
+            together(
+                "genworld: terrain type Custom typed 20",
+                choose("", (266, 205), 268),
+                *(key("", "backspace", 1),) * 4,
+                text("", "20", 1),
+                key("", "return"),
+            ),
+            # Variety, smoothness, rivers.
+            choose("genworld: variety distribution High", (266, 221), 274),
+            choose("genworld: smoothness Rough", (266, 237), 270),
+            choose("genworld: rivers Lot", (266, 253), 296),
+            # Borders presets: Random -> Manual -> toggle NW/NE/SE/SW -> Infinite water.
+            choose("genworld: borders preset Manual", (266, 269), 292),
+            click("genworld: toggle NW water border", 264, 289),
+            click("genworld: toggle NE water border", 374, 289),
+            click("genworld: toggle SE water border", 374, 301),
+            click("genworld: toggle SW water border", 264, 301),
+            choose("genworld: borders preset Infinite water", (266, 269), 302),
+            # Sea level: Custom (item 4) -> typed 12.
+            together(
+                "genworld: sea level Custom typed 12",
+                choose("", (482, 269), 322),
+                *(key("", "backspace", 1),) * 4,
+                text("", "12", 1),
+                key("", "return"),
+            ),
+            # Start date down/up + query (cancel, typed, empty default).
+            click("genworld: decrease start year", 430, 205),
+            click("genworld: increase start year", 535, 205),
+            click("genworld: open start year query", 482, 205),
+            key("genworld: cancel start year query", "escape"),
+            together(
+                "genworld: query start year typed 1975",
+                click("", 482, 205),
+                *(key("", "backspace", 1),) * 6,
+                text("", "1975", 1),
+                key("", "return"),
+            ),
+            together(
+                "genworld: query start year empty reverts to default",
+                click("", 482, 205),
+                *(key("", "backspace", 1),) * 6,
+                key("", "return"),
+            ),
+            # Naturally sorted town names, plus custom towns & industries.
+            choose("genworld: choose naturally sorted town name", (482, 221), 244),
+            together(
+                "genworld: towns Custom typed 8",
+                choose("", (482, 237), 290),
+                *(key("", "backspace", 1),) * 5,
+                text("", "8", 1),
+                key("", "return"),
+            ),
+            together(
+                "genworld: industries Custom typed 6",
+                choose("", (482, 253), 326),
+                *(key("", "backspace", 1),) * 5,
+                text("", "6", 1),
+                key("", "return"),
+            ),
+            # Open/close AI, GS, and NewGRF configuration buttons.
+            click("genworld: open AI Settings", 172, 325),
+            click("genworld: close AI Settings", 159, 108),
+            click("genworld: open Game Script Settings", 319, 325),
+            click("genworld: close Game Script Settings", 76, 72),
+            click("genworld: open NewGRF Settings", 467, 325),
+            click("genworld: close NewGRF Settings", 82, 52),
+            # Generate 64x64 world (exit save verifies seed, settings, and progress init).
+            click("genworld: generate 64x64 world", 320, 358, 40),
+        ),
+        settings={
+            "network": {"participate_survey": "no"},
+        },
+        networked=True,
+        loads=False,
+    ),
+    # Heightmap load dialog (`GLWM_HEIGHTMAP`): corrupt PNG before valid PNG to observe
+    # InteractiveRandom() before GetHeightmapDimensions, rotation swap, borders, aspect warning.
+    "gui-genworld-heightmap": Script(
+        "32bpp-optimized",
+        (
+            click("title menu: open Play Heightmap", 319, 142, 20),
+            click("heightmap browser: select corrupt.png", 260, 161),
+            click(
+                "heightmap browser: load corrupt.png (draws seed, fails)", 373, 385, 20
+            ),
+            click("dismiss corrupt heightmap error", 188, 211),
+            click("title menu: reopen Play Heightmap", 319, 142, 20),
+            click("heightmap browser: select wide.png", 260, 171),
+            click("heightmap browser: load wide.png", 373, 385, 20),
+            # Rotation dropdown: CCW (64x16) -> CW (16x64) -> CCW (64x16).
+            choose("heightmap: rotate Clockwise (swaps dimensions)", (264, 246), 269),
+            choose("heightmap: rotate Counter clockwise", (264, 246), 259),
+            # Heightmap height down/up + query + empty default.
+            click("heightmap: decrease heightmap height", 213, 262),
+            click("heightmap: increase heightmap height", 316, 262),
+            together(
+                "heightmap: query heightmap height to 25",
+                click("", 264, 262),
+                *(key("", "backspace", 1),) * 4,
+                text("", "25", 1),
+                key("", "return"),
+            ),
+            together(
+                "heightmap: query heightmap height empty reverts to default",
+                click("", 264, 262),
+                *(key("", "backspace", 1),) * 4,
+                key("", "return"),
+            ),
+            # Borders dropdown: open visibly (verifying Random is hidden), pick Infinite water.
+            click("heightmap: open borders dropdown (Random hidden)", 264, 294),
+            click("heightmap: choose Infinite water border preset", 264, 317),
+            # Mapsize 64x64 triggers aspect-ratio warning for 64x16 heightmap.
+            choose("heightmap: set mapsize X to 64", (233, 230), 243),
+            choose("heightmap: set mapsize Y to 64", (296, 230), 243),
+            click(
+                "heightmap: click Generate (triggers aspect-ratio warning)", 320, 351
+            ),
+            click("aspect-ratio warning: cancel (No)", 272, 268),
+            click("heightmap: click Generate again", 320, 351),
+            click("aspect-ratio warning: confirm (Yes, generates world)", 367, 268, 40),
+        ),
+        settings={
+            "network": {"participate_survey": "no"},
+        },
+        files={
+            "scenario/heightmap/corrupt.png": b"\x89PNG\r\n\x1a\nCORRUPT",
+            "scenario/heightmap/wide.png": png_file(
+                64,
+                16,
+                8,
+                0,
+                [
+                    [64 if 4 <= x < 60 and 2 <= y < 14 else 0 for x in range(64)]
+                    for y in range(16)
+                ],
+            ),
+        },
+        file_mtimes={
+            "scenario/heightmap/corrupt.png": 1_700_000_200,
+            "scenario/heightmap/wide.png": 1_700_000_100,
+        },
+        shows_folder=True,
+        networked=True,
+        loads=False,
+    ),
+    # Scenario editor world generation (`CreateScenarioWindow` and `GenerateLandscapeWindow`
+    # under `GM_EDITOR` + `LG_ORIGINAL`).
+    "gui-genworld-scenario": Script(
+        "32bpp-optimized",
+        (
+            key("editor: open land generation toolbar", "f4"),
+            click("land generation: open Create Scenario", 82, 112),
+            # Switch through all 4 climates in CreateScenarioWindow.
+            click("create scenario: select Arctic climate", 279, 221),
+            click("create scenario: select Tropic climate", 361, 221),
+            click("create scenario: select Toyland climate", 443, 221),
+            click("create scenario: select Temperate climate", 197, 221),
+            # Mapsize 64x64.
+            choose("create scenario: set mapsize X to 64", (377, 262), 275),
+            choose("create scenario: set mapsize Y to 64", (450, 262), 275),
+            # Start date down/up + query + empty string (must NOT revert in CreateScenarioWindow).
+            click("create scenario: decrease start year", 353, 278),
+            click("create scenario: increase start year", 475, 278),
+            together(
+                "create scenario: query start year to 1980",
+                click("", 414, 278),
+                *(key("", "backspace", 1),) * 6,
+                text("", "1980", 1),
+                key("", "return"),
+            ),
+            together(
+                "create scenario: open start year query and clear text",
+                click("", 414, 278),
+                *(key("", "backspace", 1),) * 6,
+            ),
+            key("create scenario: accept empty start year (does not revert)", "return"),
+            # Flat land height up/down + query.
+            click("create scenario: increase flat land height", 475, 294),
+            click("create scenario: decrease flat land height", 353, 294),
+            together(
+                "create scenario: query flat land height to 3",
+                click("", 414, 294),
+                *(key("", "backspace", 1),) * 4,
+                text("", "3", 1),
+                key("", "return"),
+            ),
+            # Generate flat world (`SM_EDITOR`), then reopen -> Random land (`GM_EDITOR` + `LG_ORIGINAL`).
+            click("create scenario: generate flat land", 201, 266, 30),
+            key("editor: reopen land generation toolbar", "f4"),
+            click("land generation: reopen Create Scenario", 82, 112),
+            click(
+                "create scenario: open Random land (GM_EDITOR, LG_ORIGINAL)", 201, 290
+            ),
+            # Terrain pulldown hides Alpinist/Custom under LG_ORIGINAL.
+            click(
+                "genworld editor: open terrain pulldown (Alpinist/Custom hidden)",
+                266,
+                205,
+            ),
+            click("genworld editor: select Hilly terrain", 266, 238),
+            # Sea level pulldown hides Custom under LG_ORIGINAL.
+            click("genworld editor: open sea level pulldown (Custom hidden)", 482, 269),
+            click("genworld editor: select Low sea level", 482, 292),
+            # Arctic and Tropic disable terrain/water under LG_ORIGINAL; Temperate re-enables them.
+            click("genworld editor: select Arctic (disables terrain/water)", 267, 148),
+            click("genworld editor: select Tropic (disables terrain/water)", 373, 148),
+            click(
+                "genworld editor: select Temperate (re-enables terrain/water)", 161, 148
+            ),
+            click("genworld editor: generate 64x64 random map", 320, 358, 40),
+        ),
+        settings={
+            "game_creation": {"land_generator": 0},
+            "network": {"participate_survey": "no"},
+        },
+        save=SAVE,
+        editor=True,
+    ),
+    # World generation and scenario creation windows in Hebrew RTL.
+    "gui-genworld-right-to-left": Script(
+        "32bpp-optimized",
+        (
+            click("title menu RTL: open Scenario Editor", 319, 322, 30),
+            key("editor RTL: open land generation toolbar", "f4"),
+            click("land generation RTL: open Create Scenario", 558, 112),
+            click("create scenario RTL: select Arctic climate", 361, 221),
+            click("create scenario RTL: select Temperate climate", 443, 221),
+            key("create scenario RTL: close window", "delete"),
+            key("editor RTL: abandon scenario to title", "ctrl+w"),
+            click("abandon query RTL: confirm Yes", 272, 260, 40),
+            click("title menu RTL: open New Game", 319, 118, 20),
+            click("genworld RTL: select Arctic climate (snow panel)", 371, 148),
+            click("genworld RTL: select Tropic climate (desert panel)", 269, 148),
+            click("genworld RTL: select Temperate climate", 473, 148),
+            choose("genworld RTL: set mapsize X to 64", (432, 189), 202),
+            choose("genworld RTL: set mapsize Y to 64", (364, 189), 202),
+            choose("genworld RTL: borders preset Manual", (398, 269), 292),
+            click("genworld RTL: toggle NW water border", 372, 289),
+            click("genworld RTL: toggle NE water border", 267, 289),
+            click("genworld RTL: toggle SE water border", 267, 301),
+            click("genworld RTL: toggle SW water border", 372, 301),
+            click("genworld RTL: generate 64x64 world", 319, 358, 40),
+        ),
+        settings={
+            "misc": {"language": "hebrew.lng"},
+            "network": {"participate_survey": "no"},
+        },
+        networked=True,
+        loads=False,
+    ),
+    # Save/Load dialog in load mode (`SaveLoadWindow`, FT_SAVEGAME, SLO_LOAD).
+    "gui-fios-load": Script(
+        "32bpp-optimized",
+        (
+            unseen(
+                Step(
+                    "the content peer listens",
+                    "listen",
+                    (),
+                    (f"listen content {gui_network.CONTENT}",),
+                    1,
+                )
+            ),
+            choose("save menu: open Load Game", (MENUS["save"], 11), 38),
+            move("load dialog: hover over toyland_company.sav row", 180, 214),
+            click("load dialog: select toyland_company.sav", 180, 214),
+            click("load dialog: select legacy.sv1", 180, 224),
+            click("load dialog: select missing_grf.sav", 180, 234),
+            click("load dialog: open read-only NewGRF info", 379, 374),
+            click("load dialog: close NewGRF info", 82, 52),
+            played(
+                click("load dialog: find missing NewGRFs online", 445, 361),
+                serve(
+                    "content",
+                    content_protocol.info(
+                        content_protocol.NEWGRF,
+                        1,
+                        100,
+                        b"Missing Fixture GRF",
+                        uid=int.from_bytes(b"FMS1", "big"),
+                        md5=b"\x22" * 16,
+                    ),
+                ),
+                "hang up content",
+            ),
+            click("load dialog: close content window", 11, 29),
+            click("load dialog: select titled.sav (Custom Titled Game)", 180, 244),
+            click("load dialog: select corrupt.sav (red error)", 180, 254),
+            by_console(
+                "enable scenario_developer to allow loading missing NewGRF",
+                "setting scenario_developer true",
+            ),
+            click("load dialog: reselect missing_grf.sav (Load now enabled)", 180, 234),
+            # Sort Name asc/desc, Date asc/desc.
+            click("load dialog: sort by name ascending", 129, 149),
+            click("load dialog: sort by name descending", 129, 149),
+            click("load dialog: sort by date ascending", 248, 149),
+            click("load dialog: sort by date descending", 248, 149),
+            # Filter editbox: filter out selected item, then clear filter.
+            together(
+                "load dialog: filter by Custom (clears selection)",
+                click("", 216, 136),
+                text("", "Custom"),
+            ),
+            together(
+                "load dialog: clear filter editbox",
+                *(key("", "backspace", 1),) * 6,
+            ),
+            # Scrollbar and wheel.
+            wheel("load dialog: wheel down file list", 180, 220, -3),
+            click("load dialog: scrollbar down arrow", 313, 374),
+            wheel("load dialog: wheel back up file list", 180, 220, 4),
+            # Rescan reusing capacity: sub/ (5 items <= 32) keeps hover slot at index 4.
+            click("load dialog: enter sub directory (reuses storage)", 180, 204),
+            move("load dialog: hover empty row below sub files", 180, 244),
+            click("load dialog: click nested_1.sav in sub", 180, 174),
+            click("load dialog: click .. to go up", 180, 164),
+            # Rescan reallocating capacity with filter and cursor over empty row:
+            # big_z/ (71 items > 32) puts big_match.sav at index 3 (visible row 0) while
+            # cursor stays on empty row 1, so stale hover index must not highlight row 0.
+            together(
+                "load dialog: filter by big",
+                click("", 216, 136),
+                text("", "big"),
+            ),
+            click("load dialog: enter big_z directory (reallocates storage)", 180, 174),
+            together(
+                "load dialog: return home and clear big filter",
+                click("", 314, 149),
+                click("", 216, 136),
+                *(key("", "backspace", 1),) * 3,
+            ),
+            # Resize dialog larger, then Escape closes (unpauses PauseMode::SaveLoad).
+            drag("load dialog: resize larger", (564, 375), (600, 415)),
+            key("load dialog: Escape closes and unpauses", "escape"),
+            # Reopen and double-click to load a valid save.
+            choose("save menu: reopen Load Game", (MENUS["save"], 11), 38),
+            double_click("load dialog: double-click titled.sav to load", 180, 244, 30),
+        ),
+        commands=("CmdPause",),
+        settings={
+            "network": {"participate_survey": "no"},
+        },
+        save=COMPANIES_SAVE,
+        changes={"DATE": {0: {"pause_mode": 1}}},
+        extra_saves={
+            "save/titled.sav": {},
+            "save/toyland_company.sav": {
+                "PATS": {0: {"game_creation.landscape": 3}},
+                "PLYR": {0: {"name_1": 0x70E6, "name_2": 0x00010000}},
+            },
+            "save/sub/nested_1.sav": {},
+            "save/sub/nested_2.sav": {},
+            "save/sub/nested_3.sav": {},
+            "save/sub/nested_4.sav": {},
+            **{f"save/pad_{i:02d}.sav": {} for i in range(1, 20)},
+        },
+        files={
+            **CLEAR_CONSOLE,
+            "save/titled.sav.title": b"Custom Titled Game",
+            "save/corrupt.sav": b"OTTXcorrupt-save-data",
+            "save/legacy.sv1": b"Legacy TTD Save".ljust(49, b"\x00"),
+            "save/missing_grf.sav": savegame.set_newgrfs(
+                savegame.uncompressed(SAVE.read_bytes()),
+                (savegame.NewGRFRow("missing.grf", b"FMS1", b"\x22" * 16),),
+            ),
+            "save/big_a/placeholder.sav": b"",
+            "save/big_z/big_match.sav": b"",
+            **{f"save/big_z/fill_{i:02d}.sav": b"" for i in range(1, 70)},
+        },
+        file_mtimes={
+            "save/titled.sav": 1_700_000_500,
+            "save/toyland_company.sav": 1_700_000_900,
+            "save/corrupt.sav": 1_700_000_200,
+            "save/legacy.sv1": 1_700_000_800,
+            "save/missing_grf.sav": 1_700_000_600,
+            "save/sub/nested_1.sav": 1_700_000_400,
+            "save/sub/nested_2.sav": 1_700_000_390,
+            "save/sub/nested_3.sav": 1_700_000_380,
+            "save/sub/nested_4.sav": 1_700_000_370,
+            "save/big_a/placeholder.sav": 1_700_000_050,
+            "save/big_z/fill_01.sav": 1_700_000_900,
+            "save/big_z/fill_02.sav": 1_700_000_890,
+            "save/big_z/big_match.sav": 1_700_000_880,
+            **{
+                f"save/big_z/fill_{i:02d}.sav": 1_700_000_870 - (i - 3) * 5
+                for i in range(3, 70)
+            },
+            **{f"save/pad_{i:02d}.sav": 1_700_000_100 + i * 5 for i in range(1, 20)},
+        },
+        shows_folder=True,
+        networked=True,
+        # PACKET_CONTENT_CLIENT_INFO_EXTID_MD5 (0x03), count 1, CONTENT_TYPE_NEWGRF (0x02),
+        # byteswapped GRFID b"FMS1" (0x464d5331 LE -> 31534d46), md5 (0x22 * 16).
+        sends=("content 190003010231534d46" + "22" * 16,),
+    ),
+    # Save/Load dialog in save mode plus editor scenario/heightmap/town-data dialogs.
+    "gui-fios-save": Script(
+        "32bpp-optimized",
+        (
+            choose("save menu: open Save Game", (MENUS["save"], 11), 28),
+            click(
+                "save dialog: click existing_b.sav (copies title, enables Delete)",
+                180,
+                184,
+            ),
+            together(
+                "save dialog: focus editbox and type suffix (clears selection, disables Delete)",
+                click("", 195, 359),
+                *(key("", "backspace", 1),) * 4,
+                text("", "_new", 1),
+            ),
+            click("save dialog: save new file", 259, 373, 25),
+            choose(
+                "save menu: reopen Save Game for overwrite", (MENUS["save"], 11), 28
+            ),
+            click("save dialog: click existing_b.sav", 180, 194),
+            click("save dialog: click Save for overwrite query", 259, 373, 15),
+            click("overwrite query: cancel (No)", 272, 257),
+            click("save dialog: click Save again for overwrite query", 259, 373, 15),
+            click("overwrite query: confirm (Yes)", 367, 257, 25),
+            choose("save menu: reopen Save Game for delete", (MENUS["save"], 11), 28),
+            click("save dialog: click existing_a.sav", 180, 204),
+            click("save dialog: click Delete for delete query", 134, 373, 15),
+            click("delete query: cancel (No)", 272, 257),
+            click("save dialog: click Delete again for delete query", 134, 373, 15),
+            click(
+                "delete query: confirm (Yes, rescans & regenerates name)", 367, 257, 15
+            ),
+            key("save dialog: close by Escape", "escape"),
+            # Switch to Scenario Editor via title screen.
+            key("abandon game to title", "ctrl+w"),
+            click("abandon query: confirm Yes", 367, 260, 40),
+            click("title menu: open Scenario Editor", 319, 322, 30),
+            choose("editor save menu: open Save Scenario", (91, 11), 28),
+            click("save scenario: click Save (UNNAMED, StartupEngines)", 259, 373, 25),
+            choose("editor save menu: open Load Scenario", (91, 11), 38),
+            click("load scenario: select UNNAMED.scn", 170, 184),
+            click("load scenario: click Load", 488, 376, 30),
+            choose("editor save menu: open Save Heightmap", (91, 11), 48),
+            click("save heightmap: click Save", 259, 373, 25),
+            choose("editor towns menu: open Found Town", (433, 11), 28),
+            click("found town: open Load Town Data dialog", 70, 89),
+            click("load town data: select towns.json", 260, 161),
+            click("load town data: click Load", 373, 385, 25),
+        ),
+        commands=("CmdPause",),
+        settings={
+            "network": {"participate_survey": "no"},
+        },
+        changes={"DATE": {0: {"pause_mode": 1}}},
+        extra_saves={
+            "save/existing_a.sav": {},
+            "save/existing_b.sav": {},
+        },
+        files={
+            "scenario/heightmap/towns.json": json.dumps(
+                [
+                    {
+                        "name": "Import Alpha",
+                        "population": 200,
+                        "city": False,
+                        "x": 0.4,
+                        "y": 0.4,
+                    },
+                    {
+                        "name": "Import Beta",
+                        "population": 500,
+                        "city": True,
+                        "x": 0.65,
+                        "y": 0.55,
+                    },
+                ]
+            ),
+        },
+        file_mtimes={
+            "save/existing_a.sav": 1_700_000_100,
+            "save/existing_b.sav": 1_700_000_200,
+            "scenario/heightmap/towns.json": 1_700_000_300,
+        },
+        exported_files=("scenario/heightmap/UNNAMED.png",),
+        shows_folder=True,
+        networked=True,
+    ),
+    # Save/Load dialogs in Hebrew RTL.
+    "gui-fios-right-to-left": Script(
+        "32bpp-optimized",
+        (
+            choose("save menu RTL: open Load Game", (563, 11), 38),
+            click("load dialog RTL: select rtl_01.sav", 450, 184),
+            click("load dialog RTL: sort by name ascending", 510, 149),
+            click("load dialog RTL: sort by date descending", 391, 149),
+            wheel("load dialog RTL: wheel down list", 450, 220, -3),
+            click("load dialog RTL: scrollbar down arrow", 327, 374),
+            drag("load dialog RTL: resize larger", (76, 375), (40, 415)),
+            key("load dialog RTL: close by Escape", "escape"),
+            choose("save menu RTL: open Save Game", (563, 11), 28),
+            click("save dialog RTL: select rtl_01.sav", 450, 184),
+            key("save dialog RTL: close by Escape", "escape"),
+        ),
+        commands=("CmdPause",),
+        settings={
+            "misc": {"language": "hebrew.lng"},
+            "network": {"participate_survey": "no"},
+        },
+        changes={"DATE": {0: {"pause_mode": 1}}},
+        extra_saves={
+            **{f"save/rtl_{i:02d}.sav": {} for i in range(1, 25)},
+        },
+        file_mtimes={
+            f"save/rtl_{i:02d}.sav": 1_700_000_100 + (25 - i) * 10 for i in range(1, 25)
+        },
+        shows_folder=True,
+    ),
 }
 
 
@@ -13829,6 +14949,22 @@ def runtime_without(
     return folder / "openttd"
 
 
+def _install_staged_files(script: Script, run_dir: Path) -> None:
+    """Write staged `files` and `extra_saves`, then apply any pinned `file_mtimes`."""
+    for file, contents in script.files.items():
+        target = run_dir / file
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(
+            contents if isinstance(contents, bytes) else contents.encode()
+        )
+    for file, changes in script.extra_saves.items():
+        target = run_dir / file
+        target.parent.mkdir(parents=True, exist_ok=True)
+        core.patch(script.save, target, changes)
+    for file, timestamp in script.file_mtimes.items():
+        os.utime(run_dir / file, (timestamp, timestamp))
+
+
 def install(scenario: Scenario, run_dir: Path) -> None:
     (run_dir / SCRIPT).write_text(
         script_text(scenario["gui"], scenario.get("script_replacements"))
@@ -13867,16 +15003,7 @@ def install(scenario: Scenario, run_dir: Path) -> None:
         target.write_bytes(
             savegame.set_texts(title, "SIGN", "name", script.title_signs)
         )
-    for file, contents in script.files.items():
-        target = run_dir / file
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_bytes(
-            contents if isinstance(contents, bytes) else contents.encode()
-        )
-    for file, changes in script.extra_saves.items():
-        target = run_dir / file
-        target.parent.mkdir(parents=True, exist_ok=True)
-        core.patch(script.save, target, changes)
+    _install_staged_files(script, run_dir)
 
 
 def game_args(scenario: Scenario) -> list[str]:
@@ -14160,6 +15287,55 @@ def screenshot_problem(reference: Path, candidate: Path) -> str | None:
     return None
 
 
+def window_revision(run_dir: Path) -> bytes:
+    """The build revision recorded in `SDL_CreateWindow "OpenTTD <REVISION>"`."""
+    for line in (run_dir / CALLS).read_text().splitlines():
+        if match := re.search(r'SDL_CreateWindow "OpenTTD ([^"]+)"', line):
+            return match.group(1).encode()
+    raise RuntimeError(f"{run_dir / CALLS}: no OpenTTD revision in SDL_CreateWindow")
+
+
+def _normalized_export(run_dir: Path, rel: str) -> bytes:
+    """Read an exported file, validating and stripping a PNG's `Software` revision."""
+    data = (run_dir / rel).read_bytes()
+    if rel.lower().endswith(".png"):
+        return screenshot_tools.without_revision(data, window_revision(run_dir))
+    return data
+
+
+def _exported_file_problems(script: Script, run_dir: Path) -> list[str]:
+    """Files named in `exported_files` that the original did not write validly."""
+    found: list[str] = []
+    for rel in script.exported_files:
+        path = run_dir / rel
+        if not path.is_file() or path.stat().st_size == 0:
+            found.append(f"the original did not write {rel}")
+            continue
+        try:
+            _normalized_export(run_dir, rel)
+        except RuntimeError as error:
+            found.append(f"{rel}: {error}")
+    return found
+
+
+def exported_file_problem(
+    exported: tuple[str, ...], reference: Path, candidate: Path
+) -> str | None:
+    """The first exported file missing from either game or differing in normalized bytes."""
+    for rel in exported:
+        a, b = reference / rel, candidate / rel
+        if not a.is_file() or not b.is_file():
+            return f"{rel}: {a.is_file()} -> {b.is_file()}"
+        try:
+            ref_bytes = _normalized_export(reference, rel)
+            cand_bytes = _normalized_export(candidate, rel)
+        except RuntimeError as error:
+            return f"{rel}: {error}"
+        if ref_bytes != cand_bytes:
+            return f"{rel}: {len(ref_bytes)} -> {len(cand_bytes)} bytes differ"
+    return None
+
+
 def _config_problems(script: Script, run_dir: Path) -> list[str]:
     """Configuration lines that the original must persist."""
     expected = list(script.expected_config)
@@ -14218,6 +15394,7 @@ def original_problems(name: str, run_dir: Path, mode: Mode) -> list[str]:
             gui_network.traffic(run_dir), peers, script.sends
         )
     problems += _config_problems(script, run_dir)
+    problems += _exported_file_problems(script, run_dir)
     if mode == "snapshots":
         sent = command_lines(run_dir)
         problems += [
@@ -14264,6 +15441,10 @@ def compare_roles(
         )
     if SCRIPTS[name].screenshots:
         parts["screenshots"] = screenshot_problem(reference, candidate)
+    if SCRIPTS[name].exported_files:
+        parts["exported_files"] = exported_file_problem(
+            SCRIPTS[name].exported_files, reference, candidate
+        )
     return parts
 
 
