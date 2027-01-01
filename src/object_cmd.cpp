@@ -29,7 +29,6 @@
 #include "newgrf_config.h"
 #include "newgrf_object.h"
 #include "timer/timer_game_calendar.h"
-#include "newgrf_debug.h"
 #include "vehicle_func.h"
 #include "station_func.h"
 #include "object_cmd.h"

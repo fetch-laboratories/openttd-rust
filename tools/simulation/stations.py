@@ -351,7 +351,7 @@ static void RoadResolverQueries(BaseStation *st, TileIndex tile, bool waypoint)
 		RoadStopResolverObject ro(spec, owner, tile, ROADTYPE_ROAD, GetStationType(tile), GetStationGfx(tile));
 		for (bool incoming : {false, true}) for (uint8_t var : {0x40, 0x41, 0x42, 0x43, 0x44, 0x45, 0x46, 0x47, 0x49, 0x50, 0x60, 0x61, 0x62, 0x63, 0x64, 0x65, 0x66, 0x67, 0x68, 0x69, 0x6A, 0x6B, 0x7A, 0xF0, 0xFA, 0xFF}) for (uint32_t parameter : {0U, 1U, 0x101U, 0xFFU}) {
 			if (owner == nullptr && (var == 0x49 || var == 0x66 || var == 0x68 || var == 0x6B)) continue;
-			bool available = incoming; auto value = ro.roadstop_scope.GetVariable(var, parameter, available);
+			bool available = incoming; auto value = FixtureGetVariable(ro.roadstop_scope, var, parameter, available);
 			fmt::print(stderr, "STCMD resolver-variable {} {} {} {} {} {} {}\n", waypoint, owner != nullptr, var, parameter, incoming, available, value);
 		}
 		StationNeed(ro.GetTown() == ro.GetTown(), __LINE__);

@@ -1186,6 +1186,12 @@ impl crate::vehicle::VehicleRef {
         }
         v
     }
+    /// `Vehicle::Move(n)`: get the vehicle at offset `n` of this vehicle chain, or `None` if the
+    /// offset is out of bounds.
+    #[must_use]
+    pub fn move_in_chain(self, n: i32) -> Option<Self> {
+        Self::of_nullable(Self::move_by(self.0.as_ptr(), n))
+    }
     /// `Vehicle::IsPrimaryVehicle`: whether this is the primary vehicle in the chain. Each
     /// override reads only `subtype`: `Train` and `RoadVehicle` return `IsFrontEngine()`,
     /// `Ship` `true`, `Aircraft` `IsNormalAircraft()`, and `Vehicle` itself `false`.

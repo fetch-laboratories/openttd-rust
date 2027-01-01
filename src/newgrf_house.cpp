@@ -77,11 +77,6 @@ uint32_t HouseResolverObject::GetDebugID() const
 }
 
 
-uint32_t HouseScopeResolver::GetVariable(uint8_t variable, uint32_t parameter, bool &available) const
-{
-	return openttd_rust_house_variable(&GetHouseResolverServices(), &this->context, this->ro.CommonState(), variable, parameter, &available);
-}
-
 uint16_t GetHouseCallback(CallbackID callback, uint32_t param1, uint32_t param2, HouseID house_id, Town *town, TileIndex tile, std::span<int32_t> regs100,
 		bool not_yet_constructed, uint8_t initial_random_bits, CargoTypes watched_cargo_triggers, int view)
 {

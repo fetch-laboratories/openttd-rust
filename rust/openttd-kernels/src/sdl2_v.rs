@@ -25,8 +25,9 @@
 use crate::blitter::current_blitter;
 use crate::debug::{Bytes, debug};
 use crate::driver::{
-    cur_resolution_height, cur_resolution_width, find_closest_resolution, get_driver_param_bool,
-    get_driver_param_int, rightclick_emulate, set_resolutions, toggle_full_screen,
+    DEFAULT_RESOLUTIONS, cur_resolution_height, cur_resolution_width, find_closest_resolution,
+    get_driver_param_bool, get_driver_param_int, rightclick_emulate, set_resolutions,
+    toggle_full_screen,
 };
 use crate::fileio_func::fio_find_full_path;
 use crate::fileio_type::Subdirectory;
@@ -68,54 +69,6 @@ use std::ffi::{CStr, c_char, c_int, c_void};
 use std::mem::MaybeUninit;
 use std::ptr::null_mut;
 use std::sync::atomic::{AtomicBool, Ordering};
-
-/// Default list of resolutions when SDL reports none (`default_resolutions`).
-const DEFAULT_RESOLUTIONS: [Dimension; 11] = [
-    Dimension {
-        width: 640,
-        height: 480,
-    },
-    Dimension {
-        width: 800,
-        height: 600,
-    },
-    Dimension {
-        width: 1024,
-        height: 768,
-    },
-    Dimension {
-        width: 1152,
-        height: 864,
-    },
-    Dimension {
-        width: 1280,
-        height: 800,
-    },
-    Dimension {
-        width: 1280,
-        height: 960,
-    },
-    Dimension {
-        width: 1280,
-        height: 1024,
-    },
-    Dimension {
-        width: 1400,
-        height: 1050,
-    },
-    Dimension {
-        width: 1600,
-        height: 1200,
-    },
-    Dimension {
-        width: 1680,
-        height: 1050,
-    },
-    Dimension {
-        width: 1920,
-        height: 1200,
-    },
-];
 
 /// `SDLVkMapping`: one range mapping from SDL keycodes to `OpenTTD` [`WindowKeyCodes`].
 struct SdlVkMapping {

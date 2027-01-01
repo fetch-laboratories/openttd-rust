@@ -119,8 +119,6 @@ struct ScopeResolver {
 
 	ScopeResolver(ResolverObject &ro) : ro(ro) {}
 	virtual ~ScopeResolver() = default;
-
-	virtual uint32_t GetVariable(uint8_t variable, [[maybe_unused]] uint32_t parameter, bool &available) const;
 };
 
 /**

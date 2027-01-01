@@ -18,7 +18,6 @@
 #include "roadveh.h"
 #include "industry.h"
 #include "newgrf_cargo.h"
-#include "newgrf_debug.h"
 #include "newgrf_station.h"
 #include "water.h"
 #include "tilehighlight_func.h"

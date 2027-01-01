@@ -288,6 +288,15 @@ impl ObjectSpecRef {
         spec.expect("an index past the specs gives the empty one")
     }
 
+    /// `ObjectSpec::GetByTile`: get the specification associated with a tile.
+    #[must_use]
+    pub(crate) fn get_by_tile(
+        map: &crate::map_func::World<'_>,
+        tile: crate::tile_type::TileIndex,
+    ) -> Self {
+        Self::get(crate::object_map::get_object_type(map, tile))
+    }
+
     /// `ObjectClass::Get(cls_id)->GetSpec(id)`, which is none past the specs of the class.
     #[must_use]
     pub fn of_class(cls_id: i32, id: i32) -> Option<Self> {

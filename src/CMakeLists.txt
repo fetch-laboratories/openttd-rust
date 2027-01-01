@@ -213,7 +213,6 @@ add_files(
     league_cmd.h
     league_cmd.cpp
     league_type.h
-    library_loader.h
     livery.h
     map.cpp
     map_func.h
@@ -224,7 +223,6 @@ add_files(
     music_gui.cpp
     newgrf.cpp
     newgrf.h
-    newgrf_act5.h
     newgrf_airport.cpp
     newgrf_airport.h
     newgrf_airporttiles.cpp
@@ -244,7 +242,6 @@ add_files(
     newgrf_config.cpp
     newgrf_config.h
     newgrf_debug.h
-    newgrf_debug_gui.cpp
     newgrf_engine.cpp
     newgrf_engine.h
     newgrf_generic.cpp

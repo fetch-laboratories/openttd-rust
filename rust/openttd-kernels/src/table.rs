@@ -23,7 +23,13 @@ pub(crate) mod engines;
 pub(crate) mod industry_land;
 pub(crate) mod landscape_sprite;
 pub(crate) mod object_land;
-#[cfg(any(feature = "opengl", test))]
+#[cfg(all(
+    not(openttd_dedicated),
+    any(
+        all(feature = "sdl2", feature = "opengl"),
+        all(windows, any(feature = "opengl", test))
+    )
+))]
 pub(crate) mod opengl_shader;
 pub(crate) mod palette_convert;
 pub(crate) mod palettes;

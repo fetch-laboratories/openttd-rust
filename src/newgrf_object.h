@@ -84,7 +84,6 @@ inline const ObjectSpec *GetObjectSpec(ObjectType index)
 	if (index >= storage->specs.size()) return &storage->empty;
 	return &storage->specs.begin()[index];
 }
-const ObjectSpec *GetObjectSpecByTile(TileIndex tile);
 
 /** Object scope resolver. */
 struct ObjectScopeResolver : public ScopeResolver {
@@ -102,8 +101,6 @@ struct ObjectScopeResolver : public ScopeResolver {
 	{
 		openttd_rust_object_scope_init(&this->context, obj, spec, tile.base(), view);
 	}
-
-	uint32_t GetVariable(uint8_t variable, [[maybe_unused]] uint32_t parameter, bool &available) const override;
 };
 
 /** A resolver object to be used with feature 0F spritegroups. */

@@ -100,6 +100,8 @@ impl WindowClass {
     pub const WC_FOUND_TOWN: Self = Self(61);
     /// Cheats.
     pub const WC_CHEATS: Self = Self(93);
+    /// `NewGRF` inspect (debug).
+    pub const WC_NEWGRF_INSPECT: Self = Self(100);
     /// Sprite aligner (debug).
     pub const WC_SPRITE_ALIGNER: Self = Self(101);
     /// Build object.

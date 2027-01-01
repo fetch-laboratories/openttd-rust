@@ -312,22 +312,6 @@ pub(crate) fn get_vehicle_image_cell_size(
     }
 }
 
-/// `GetVehicleImageCellSize`, for `newgrf_debug_gui.cpp` (#1518).
-///
-/// # Safety
-/// `out` is aligned and valid for writes.
-#[expect(unsafe_code, reason = "a C ABI export that stores its result")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_get_vehicle_image_cell_size(
-    r#type: VehicleType,
-    image_type: EngineImageType,
-    out: *mut VehicleCellSize,
-) {
-    let size = get_vehicle_image_cell_size(r#type, image_type);
-    // SAFETY: The caller's contract.
-    unsafe { out.write(size) };
-}
-
 /// `InitBlocksizeForVehicles`: compute the bounding box for all enabled engines of `type` and
 /// `image_type`.
 #[expect(

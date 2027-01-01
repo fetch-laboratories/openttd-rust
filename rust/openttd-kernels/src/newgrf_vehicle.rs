@@ -1961,6 +1961,27 @@ impl VehicleResolverObject {
         unsafe { ResolverObject::resolve_callback(common, ro, regs100) }
     }
 
+    /// `ResolverObject::GetScope(VSG_SCOPE_SELF)->GetVariable(variable, parameter, available)`.
+    #[expect(unsafe_code, reason = "the object's own record")]
+    pub(crate) fn resolve_self_variable(
+        &mut self,
+        s: &Services,
+        variable: u8,
+        parameter: u32,
+        available: &mut bool,
+    ) -> u32 {
+        let common = s.shared.sprite_groups();
+        let ro = self.bind();
+        // SAFETY: The object is this caller's, its engine's file and groups are live, and its
+        // self scope was just bound above.
+        unsafe {
+            (*ro)
+                .scopes
+                .self_scope
+                .get_variable(common, ro, variable, parameter, available)
+        }
+    }
+
     /// `ResolverObject::Resolve<ResultSpriteGroup>`: the result sprite group, or null.
     #[expect(unsafe_code, reason = "the object's own record")]
     fn resolve_result_sprite_group(&mut self, s: &Services) -> *const SpriteGroup {

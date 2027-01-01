@@ -1,4 +1,4 @@
-"""First-party NewGRFs for the `gui-newgrf-*` scenarios (`gui.py`, #1518)."""
+"""First-party NewGRFs for the `gui-newgrf-*` scenarios (`gui.py`)."""
 
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
