@@ -5,7 +5,6 @@
 #include "../cheat_func.h"
 #include "../company_gui.h"
 #include "../company_manager_face.h"
-#include "../depot_func.h"
 #include "../fios.h"
 #include "../game/game_gui.hpp"
 #include "../genworld.h"
@@ -57,8 +56,6 @@ static const OpenTTDWindowOpeners _rust_window_openers{
 		*out_x = pt.x;
 		*out_y = pt.y;
 	},
-	.get_vehicle_image_cell_size = [](uint8_t type, uint8_t image_type, VehicleCellSize *size) noexcept { *size = GetVehicleImageCellSize(static_cast<VehicleType>(type), static_cast<EngineImageType>(image_type)); },
-	.init_depot_window_block_sizes = []() noexcept { InitDepotWindowBlockSizes(); },
 	.initialize_music = []() noexcept { InitializeMusic(); },
 	.initialize_script_gui = []() noexcept { InitializeScriptGui(); },
 	.is_newgrf_inspectable = [](uint8_t feature, uint32_t index) noexcept -> uint8_t { return IsNewGRFInspectable(static_cast<GrfSpecFeature>(feature), index) ? 1 : 0; },
@@ -69,7 +66,6 @@ static const OpenTTDWindowOpeners _rust_window_openers{
 	.show_company_finances = [](uint8_t company) noexcept { ShowCompanyFinances(CompanyID{company}); },
 	.show_company_livery_window = [](uint8_t company, uint16_t group) noexcept { ShowCompanyLiveryWindow(CompanyID{company}, GroupID{group}); },
 	.show_create_scenario = []() noexcept { ShowCreateScenario(); },
-	.show_depot_window = [](uint32_t tile, uint8_t type) noexcept { ShowDepotWindow(TileIndex{tile}, static_cast<VehicleType>(type)); },
 	.show_found_town_window = []() noexcept { ShowFoundTownWindow(); },
 	.show_game_options = []() noexcept { ShowGameOptions(); },
 	.show_generate_landscape = []() noexcept { ShowGenerateLandscape(); },

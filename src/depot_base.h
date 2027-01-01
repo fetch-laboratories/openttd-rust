@@ -21,11 +21,4 @@
 /** All our depots tucked away in a pool: Rust's, read in place. */
 inline const RustPoolView<Depot, DepotID> _depot_pool{openttd_rust_depot_pool()};
 
-/**
- * Get the depot of a depot tile (Depot::GetByTile).
- * @param tile The tile to fetch the depot for.
- * @return The depot.
- */
-inline Depot *GetDepotByTile(TileIndex tile) { return _depot_pool.Get(GetDepotIndex(tile).base()); }
-
 #endif /* DEPOT_BASE_H */

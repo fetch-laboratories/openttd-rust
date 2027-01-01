@@ -195,7 +195,7 @@ fn pre_destructor(v: VehicleRef, vs: &VehicleServices) {
     // SAFETY: The live vehicle's cargo list, which nothing else borrows.
     unsafe { VehicleCargoList::truncate(v.cargo(), u32::MAX) };
     crate::orders::delete_vehicle_orders(v, false, true, vs.orders());
-    (vs.delete_depot_highlight)(v);
+    crate::window::installed::delete_depot_highlight_of_vehicle(v);
 
     stop_global_follow_vehicle(v);
 }

@@ -27,7 +27,7 @@ void CalendarEnginesMonthlyLoop();
 static Engine *UnusedEngine(EngineID except = EngineID::Invalid())
 {
 	for (Engine *e : Engine::IterateType(VEH_TRAIN)) {
-		if (e->index == except || e->VehInfo<RailVehicleInfo>().railveh_type == RAILVEH_WAGON || !e->IsEnabled()) continue;
+		if (e->index == except || e->VehInfo<RailVehicleInfo>().railveh_type == RAILVEH_WAGON || !FixtureEngineEnabled(e)) continue;
 		bool used = false;
 		for (Vehicle *v : Vehicle::Iterate()) if (FIXTURE_GET(v, EngineType, engine_type) == e->index) used = true;
 		if (!used) return e;

@@ -85,8 +85,6 @@ add_files(
     depot_base.h
     depot_cmd.cpp
     depot_cmd.h
-    depot_func.h
-    depot_gui.cpp
     depot_map.h
     depot_type.h
     direction_func.h
@@ -449,7 +447,6 @@ add_files(
     vehicle_cmd.cpp
     vehicle_cmd.h
     vehicle_func.h
-    vehicle_gui.cpp
     vehicle_gui.h
     vehicle_type.h
     vehiclelist.cpp

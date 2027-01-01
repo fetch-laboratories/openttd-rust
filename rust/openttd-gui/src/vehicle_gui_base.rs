@@ -197,7 +197,7 @@ fn before(r: i32, a: VehicleRef, b: VehicleRef) -> bool {
 }
 
 /// `VehicleNumberSorter`: sort vehicles by their number
-fn vehicle_number_sorter(a: VehicleRef, b: VehicleRef) -> bool {
+pub(crate) fn vehicle_number_sorter(a: VehicleRef, b: VehicleRef) -> bool {
     a.unitnumber() < b.unitnumber()
 }
 
@@ -536,7 +536,7 @@ fn sorters(grouping: GroupBy) -> usize {
 }
 
 /// `CountDigitsForAllocatingSpace`: get the number of digits of space required for the given number.
-const fn count_digits_for_allocating_space(number: usize) -> u32 {
+pub(crate) const fn count_digits_for_allocating_space(number: usize) -> u32 {
     if number >= 10000 {
         return 5;
     }

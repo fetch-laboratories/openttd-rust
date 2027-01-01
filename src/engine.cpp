@@ -53,15 +53,6 @@ Engine::Engine(VehicleType type, uint16_t local_id) : record(_engine_pool, this-
 }
 
 /**
- * Checks whether the engine is a valid (non-articulated part of an) engine.
- * @return true if enabled
- */
-bool Engine::IsEnabled() const
-{
-	return openttd_rust_engine_enabled(RustEngine(this));
-}
-
-/**
  * Retrieve the GRF ID of the NewGRF the engine is tied to.
  * This is the GRF providing the Action 3.
  * @return GRF ID of the associated NewGRF.

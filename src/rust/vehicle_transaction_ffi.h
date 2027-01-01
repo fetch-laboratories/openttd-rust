@@ -19,14 +19,6 @@ struct Order;
 struct OpenTTDVehicle;
 struct OpenTTDVehicleServices;
 #include "abi-table-vehicle_transaction.h"
-struct OpenTTDVehicleSelectionServices {
-	const OpenTTDFleetGroupServices *groups;
-	const OpenTTDFleetTransactionServices *transactions;
-	const OpenTTDVehicleServices *vehicles;
-	const OpenTTDSharedServices *shared;
-	void (*list_clear)(void *) noexcept OPENTTD_SERVICE_DEFAULT(list_clear);
-	void (*list_push)(void *, OpenTTDVehicle *) noexcept OPENTTD_SERVICE_DEFAULT(list_push);
-};
 struct OpenTTDOrdersLeaves;
 struct OpenTTDVehicleCommonServices {
 	const OpenTTDVehicleTransactionServices *base;
@@ -42,7 +34,4 @@ const OpenTTDVehicleCommonServices &GetRustVehicleCommonServices() noexcept;
 const OpenTTDVehicleMassServices &GetVehicleMassServices() noexcept;
 const OpenTTDVehicleSelectionServices &GetRustVehicleSelectionServices() noexcept;
 const OpenTTDVehicleTransactionServices &GetRustVehicleTransactionServices() noexcept;
-extern "C" {
-void openttd_rust_vehicle_depot_list(const OpenTTDVehicleSelectionServices *, uint8_t, uint32_t, void *, void *, bool);
-}
 #endif /* RUST_VEHICLE_TRANSACTION_FFI_H */

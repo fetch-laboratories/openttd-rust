@@ -14,7 +14,6 @@ use crate::geometry_type::Rect;
 use crate::gfx_type::SpriteID;
 use crate::strings_type::EncodedString;
 use crate::test_kit::leak;
-use crate::test_tables::noop0;
 use crate::tile_cmd::TileInfo;
 use crate::tile_type::TileIndex;
 use crate::vehicle_type::VehicleID;
@@ -75,7 +74,6 @@ static WINDOWS: RustWindows = RustWindows {
 };
 extern "C" fn small_map_center_on_current_pos() {}
 static OPENERS: Openers = Openers {
-    init_depot_window_block_sizes: noop0,
     small_map_center_on_current_pos,
     ..Openers::TEST_TABLE
 };

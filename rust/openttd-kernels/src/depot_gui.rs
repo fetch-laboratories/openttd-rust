@@ -5,8 +5,7 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-//! The GUI for depots (`depot_gui.cpp`): the callback of the command that clones a vehicle. The
-//! window is C++ until #1511 PR 4.
+//! The GUI for depots (`depot_gui.cpp`): the callback of the command that clones a vehicle.
 
 use crate::command_type::Commands;
 use crate::services::Cost;

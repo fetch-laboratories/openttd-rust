@@ -93,29 +93,6 @@ const OpenTTDVehicleMassServices &GetVehicleMassServices() noexcept
 
 #include "safeguards.h"
 
-/* Tables used in vehicle_func.h to find the right error message for a certain vehicle type */
-const StringID _veh_sell_msg_table[] = {
-	STR_ERROR_CAN_T_SELL_TRAIN,
-	STR_ERROR_CAN_T_SELL_ROAD_VEHICLE,
-	STR_ERROR_CAN_T_SELL_SHIP,
-	STR_ERROR_CAN_T_SELL_AIRCRAFT,
-};
-
-const StringID _veh_sell_all_msg_table[] = {
-	STR_ERROR_CAN_T_SELL_ALL_TRAIN,
-	STR_ERROR_CAN_T_SELL_ALL_ROAD_VEHICLE,
-	STR_ERROR_CAN_T_SELL_ALL_SHIP,
-	STR_ERROR_CAN_T_SELL_ALL_AIRCRAFT,
-};
-
-const StringID _veh_autoreplace_msg_table[] = {
-	STR_ERROR_CAN_T_AUTOREPLACE_TRAIN,
-	STR_ERROR_CAN_T_AUTOREPLACE_ROAD_VEHICLE,
-	STR_ERROR_CAN_T_AUTOREPLACE_SHIP,
-	STR_ERROR_CAN_T_AUTOREPLACE_AIRCRAFT,
-};
-
-
 /**
  * Helper to run the refit cost callback.
  * @param v The vehicle we are refitting, can be nullptr.

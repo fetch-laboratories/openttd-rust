@@ -27,12 +27,12 @@ crate::abi::service_table! {
 }
 
 /// `CmdRenameDepot`'s arguments.
-#[derive(Clone, Copy)]
-pub(crate) struct CmdRenameDepot<T = ByteSpan> {
+#[derive(Clone, Copy, Debug)]
+pub struct CmdRenameDepot<T = ByteSpan> {
     /// Id of depot.
-    pub(crate) depot_id: DepotID,
+    pub depot_id: DepotID,
     /// The new name or an empty string when resetting to the default.
-    pub(crate) text: T,
+    pub text: T,
 }
 
 command_args!(CMD_RENAME_DEPOT: for<'a> CmdRenameDepot<&'a [u8]> { depot_id, text });
