@@ -2507,7 +2507,13 @@ class CoordinatorProtocolWatchTests(unittest.TestCase):
     CAPTURED_BIND_V4 = "[2027-01-01 05:15:28] dbg: [net:0] Could not bind socket on 127.0.0.1:59285 (IPv4): Address already in use"
     CAPTURED_BIND_V6 = "[2027-01-01 05:15:28] dbg: [net:0] Could not bind socket on [::1]:53145 (IPv6): Address already in use"
     CAPTURED_BIND_EACCES = "[2027-01-01 05:15:37] dbg: [net:0] Could not bind socket on 127.0.0.1:1 (IPv4): Permission denied"
-    CAPTURED_CONNECT_REFUSED = "[2027-01-01 05:24:59] dbg: [net:1] Could not connect to 127.0.0.1:55231 (IPv4): Connection refused"
+    # - Direct-connect refusal triplet captured directly from pinned OpenTTD 15.3
+    #   (`build-reference/openttd -D -d net=9` receiving `GC_DIRECT_CONNECT(direct, 1)` to a refusing port).
+    CAPTURED_DIRECT_REFUSAL = (
+        "[2027-01-01 05:31:39] dbg: [net:9] Coordinator::Receive_GC_DIRECT_CONNECT(direct, 1, 127.0.0.1, 46125)",
+        "[2027-01-01 05:31:39] dbg: [net:1] Could not connect to 127.0.0.1:46125 (IPv4): Connection refused",
+        "[2027-01-01 05:31:39] dbg: [net:9] Coordinator::SendConnectFailure(direct, 1)",
+    )
     CAPTURED_EARLY_EXIT_DRIVER = "Error: No such video driver: nonexistent-driver"
     CAPTURED_EARLY_EXIT_LOAD = "[2027-01-01 05:24:27] dbg: [net:0] Loading requested map failed; closing server."
 
@@ -2857,10 +2863,7 @@ class CoordinatorProtocolWatchTests(unittest.TestCase):
                         time.sleep(0.01)
                 return {
                     "exit": 0,
-                    "log": [
-                        self.CAPTURED_CONNECT_REFUSED,
-                        "[2027-01-01 05:24:59] dbg: [net:9] Coordinator::SendConnectFailure(direct, 1)",
-                    ],
+                    "log": list(self.CAPTURED_DIRECT_REFUSAL),
                 }
 
             started = time.monotonic()
@@ -2877,10 +2880,8 @@ class CoordinatorProtocolWatchTests(unittest.TestCase):
                 )
             self.assertLess(time.monotonic() - started, 2.0)
             self.assertNotIsInstance(raised.exception, cp.PortCollision)
-            self.assertIn(self.CAPTURED_CONNECT_REFUSED, str(raised.exception))
-            self.assertIn(
-                "Coordinator::SendConnectFailure(direct, 1)", str(raised.exception)
-            )
+            self.assertIn(self.CAPTURED_DIRECT_REFUSAL[1], str(raised.exception))
+            self.assertIn(self.CAPTURED_DIRECT_REFUSAL[2], str(raised.exception))
 
     def test_retry_bounds_fresh_folders_and_cleanup_gate(self) -> None:
         from simulation import coordinator_protocol as cp
