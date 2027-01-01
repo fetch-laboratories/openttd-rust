@@ -5,9 +5,17 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-//! Company related GUIs (`company_gui.cpp`): the company livery window and the company manager face
-//! selection window. The finances, infrastructure, company view and buy company windows stay in C++
-//! until #1515 PR 4.
+//! Company related GUIs (`company_gui.cpp`): company finances, livery, manager face selection,
+//! infrastructure, company overview and buy company confirmation windows.
+
+pub(crate) mod buy_company;
+pub(crate) mod company_view;
+pub(crate) mod finances;
+pub(crate) mod infrastructure;
+
+pub(crate) use buy_company::show_buy_company_dialog;
+pub(crate) use company_view::show_company;
+pub(crate) use finances::show_company_finances;
 
 use crate::dropdown::show_drop_down_list;
 use crate::error_gui::show_error_message;
@@ -32,7 +40,7 @@ use openttd_kernels::gui_api::{
     SPR_IMG_COMPANY_GENERAL, SPR_IMG_SHIPLIST, SPR_IMG_TRAINLIST, SPR_IMG_TRUCKLIST,
     SPR_LARGE_SMALL_WINDOW, SPR_SQUARE, SZSP_HORIZONTAL, SZSP_NONE, TextStyle, VehicleType,
     WarningLevel, WidgetDimensions, WidgetID, WidgetSize, WidgetType, WindowCell, WindowClass,
-    WindowDefaultFlag, WindowDefaultFlags, WindowHandler, WindowPosition, WindowRecord, WindowRef,
+    WindowDefaultFlag, WindowDefaultFlags, WindowHandler, WindowPosition, WindowRef,
     bring_window_to_front_by_id, ctrl_pressed, draw_arrow_buttons, draw_bool_button,
     draw_company_manager_face, draw_sprite, draw_string, draw_string_in,
     format_company_manager_face_code, get_active_face_vars, get_colour_palette,
@@ -1036,13 +1044,6 @@ pub(crate) fn show_company_livery_window(company: CompanyID, group: GroupID) {
     }
 }
 
-/// `ShowCompanyLiveryWindow`, for `company_gui.cpp` until #1515 PR 4.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_show_company_livery_window(company: u8, group: u16) {
-    show_company_livery_window(CompanyID::from_base(company), GroupID::from_base(group));
-}
-
 /// `_nested_select_company_manager_face_widgets`: nested widget description for the company
 /// manager face selection dialog.
 #[rustfmt::skip]
@@ -1629,14 +1630,4 @@ pub(crate) fn do_select_company_manager_face(parent: WindowRef) {
         return;
     }
     SelectCompanyManagerFaceWindow::open(parent);
-}
-
-/// `DoSelectCompanyManagerFace`, for `company_gui.cpp` until #1515 PR 4.
-///
-/// # Safety
-/// `parent` is a live `Window`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_do_select_company_manager_face(parent: *mut WindowRecord) {
-    do_select_company_manager_face(WindowRef::new(parent));
 }

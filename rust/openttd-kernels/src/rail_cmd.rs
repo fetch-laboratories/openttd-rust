@@ -27,7 +27,8 @@ use crate::command::{PostedCommand, with_costs};
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company_base::CompanyInfrastructure;
 use crate::company_func::{current_company, set_current_company};
-use crate::company_type::{CompanyID, Owner};
+use crate::company_gui::dirty_company_infrastructure_windows;
+use crate::company_type::Owner;
 use crate::container_func::include;
 use crate::depot_base::{DEPOT_POOL, DepotRef};
 use crate::depot_func::can_build_depot_by_tileh;
@@ -610,10 +611,6 @@ impl<'a> Ctx<'a> {
     fn try_path_reserve(&self, v: Handle, mark_as_stuck: bool) {
         crate::train_reservation::try_path_reserve(&self.reservation(), v, mark_as_stuck, false);
     }
-    /// `DirtyCompanyInfrastructureWindows`.
-    fn dirty_company_infrastructure_windows(&self, company: CompanyID) {
-        crate::company_gui::dirty_company_infrastructure_windows(company);
-    }
     /// `MarkTileDirtyByTile`.
     fn mark_tile_dirty_by_tile(&self, tile: TileIndex) {
         mark_tile_dirty_by_tile(self.shared, tile);
@@ -920,7 +917,7 @@ impl<'a> Ctx<'a> {
                                 pieces(bits | trackbit),
                             );
                         }
-                        self.dirty_company_infrastructure_windows(self.world.owner(tile));
+                        dirty_company_infrastructure_windows(self.world.owner(tile));
                     }
                     break 'switch;
                 }
@@ -1061,7 +1058,7 @@ impl<'a> Ctx<'a> {
                                         LEVELCROSSING_TRACKBIT_FACTOR,
                                     );
                                 }
-                                self.dirty_company_infrastructure_windows(current_company());
+                                dirty_company_infrastructure_windows(current_company());
                                 if num_new_road_pieces > 0
                                     && crate::company_base::is_valid_id(self.shared, road_owner)
                                 {
@@ -1073,7 +1070,7 @@ impl<'a> Ctx<'a> {
                                             num_new_road_pieces,
                                         );
                                     }
-                                    self.dirty_company_infrastructure_windows(road_owner);
+                                    dirty_company_infrastructure_windows(road_owner);
                                 }
                                 if num_new_tram_pieces > 0
                                     && crate::company_base::is_valid_id(self.shared, tram_owner)
@@ -1086,7 +1083,7 @@ impl<'a> Ctx<'a> {
                                             num_new_tram_pieces,
                                         );
                                     }
-                                    self.dirty_company_infrastructure_windows(tram_owner);
+                                    dirty_company_infrastructure_windows(tram_owner);
                                 }
                             }
                             break 'switch;
@@ -1149,7 +1146,7 @@ impl<'a> Ctx<'a> {
                         1,
                     );
                 }
-                self.dirty_company_infrastructure_windows(current_company());
+                dirty_company_infrastructure_windows(current_company());
             }
         }
 
@@ -1238,7 +1235,7 @@ impl<'a> Ctx<'a> {
                             LEVELCROSSING_TRACKBIT_FACTOR.wrapping_neg(),
                         );
                     }
-                    self.dirty_company_infrastructure_windows(owner);
+                    dirty_company_infrastructure_windows(owner);
                     self.world.make_road_normal(
                         tile,
                         MakeRoadNormal {
@@ -1322,7 +1319,7 @@ impl<'a> Ctx<'a> {
                             pieces(present),
                         );
                     }
-                    self.dirty_company_infrastructure_windows(owner);
+                    dirty_company_infrastructure_windows(owner);
 
                     if present == TrackBits::TRACK_BIT_NONE {
                         let tileh = self.world.tile_slope(tile);
@@ -1649,7 +1646,7 @@ impl<'a> Ctx<'a> {
                         1,
                     );
                 }
-                self.dirty_company_infrastructure_windows(current_company());
+                dirty_company_infrastructure_windows(current_company());
             }
 
             self.mark_tile_dirty_by_tile(tile);
@@ -1907,7 +1904,7 @@ impl<'a> Ctx<'a> {
                 self.world.get_present_signals(tile).count_ones(),
             );
         }
-        self.dirty_company_infrastructure_windows(self.world.owner(tile));
+        dirty_company_infrastructure_windows(self.world.owner(tile));
 
         if is_pbs_signal(sigtype) {
             w::hit(w::RAIL_CMD_SIGNAL_PBS_STATE);
@@ -2490,7 +2487,7 @@ impl<'a> Ctx<'a> {
                     self.world.get_present_signals(tile).count_ones(),
                 );
             }
-            self.dirty_company_infrastructure_windows(self.world.owner(tile));
+            dirty_company_infrastructure_windows(self.world.owner(tile));
 
             /* removed last signal from tile? */
             if self.world.get_present_signals(tile) == 0 {
@@ -2667,7 +2664,7 @@ impl<'a> Ctx<'a> {
                                 );
                                 CompanyInfrastructure::add_rail(c, totype, num_pieces);
                             }
-                            self.dirty_company_infrastructure_windows(owner);
+                            dirty_company_infrastructure_windows(owner);
                         }
 
                         self.world.set_rail_type(tile, totype);
@@ -2805,7 +2802,7 @@ impl<'a> Ctx<'a> {
                                 );
                                 CompanyInfrastructure::add_rail(c, totype, num_pieces);
                             }
-                            self.dirty_company_infrastructure_windows(owner);
+                            dirty_company_infrastructure_windows(owner);
 
                             self.world.set_rail_type(tile, totype);
                             self.world.set_rail_type(endtile, totype);
@@ -2920,7 +2917,7 @@ impl<'a> Ctx<'a> {
                     1_u32.wrapping_neg(),
                 );
             }
-            self.dirty_company_infrastructure_windows(owner);
+            dirty_company_infrastructure_windows(owner);
 
             DepotRef::get_by_tile(self.shared, tile).delete(self.s.orders());
             crate::ground::do_clear_square(tile, self.shared);

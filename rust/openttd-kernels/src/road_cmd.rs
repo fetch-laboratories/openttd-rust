@@ -22,6 +22,7 @@ use crate::command_func::cmd_error;
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company_base::CompanyInfrastructure;
 use crate::company_func::current_company;
+use crate::company_gui::dirty_company_infrastructure_windows;
 use crate::company_type::{CompanyID, MAX_COMPANIES, Owner};
 use crate::container_func::include;
 use crate::depot_base::{DEPOT_POOL, DepotRef};
@@ -584,10 +585,6 @@ impl<'a> Ctx<'a> {
     fn set_disallowed_road_directions(&self, tile: TileIndex, drd: DisallowedRoadDirections) {
         self.world.set_disallowed_road_directions(tile, drd);
     }
-    /// `DirtyCompanyInfrastructureWindows`.
-    fn dirty_company_infrastructure_windows(&self, company: CompanyID) {
-        crate::company_gui::dirty_company_infrastructure_windows(company);
-    }
     /// `CheckOwnership(owner, tile)` into `out`.
     fn check_ownership(&self, out: Cost<'_>, owner: Owner, tile: TileIndex) {
         crate::company::check_ownership(self.company(), out, owner, tile);
@@ -680,7 +677,7 @@ impl<'a> Ctx<'a> {
         let c = CompanyRef::new(o);
 
         self.add_road_infrastructure(&c, rt, count.cast_unsigned());
-        self.dirty_company_infrastructure_windows(c.id);
+        dirty_company_infrastructure_windows(c.id);
     }
 
     /// `CheckAllowRemoveRoad`: is it allowed to remove the given road bits from the given
@@ -1141,7 +1138,7 @@ impl<'a> Ctx<'a> {
                                 self.world.get_rail_type(tile),
                                 (LEVELCROSSING_TRACKBIT_FACTOR - 1).wrapping_neg(),
                             );
-                            self.dirty_company_infrastructure_windows(c.id);
+                            dirty_company_infrastructure_windows(c.id);
                         }
                     } else {
                         self.world
@@ -1504,7 +1501,7 @@ impl<'a> Ctx<'a> {
                                 self.world.get_rail_type(tile),
                                 LEVELCROSSING_TRACKBIT_FACTOR - 1,
                             );
-                            self.dirty_company_infrastructure_windows(c.id);
+                            dirty_company_infrastructure_windows(c.id);
                         }
 
                         /* Always add road to the roadtypes (can't draw without it) */
@@ -2224,7 +2221,7 @@ impl<'a> Ctx<'a> {
                     rt = self.world.get_road_type_tram(tile);
                 }
                 self.add_road_infrastructure(&c, rt, ROAD_DEPOT_TRACKBIT_FACTOR.wrapping_neg());
-                self.dirty_company_infrastructure_windows(c.id);
+                dirty_company_infrastructure_windows(c.id);
             }
 
             DepotRef::get_by_tile(self.shared, tile).delete(self.r.orders());
@@ -2565,7 +2562,7 @@ impl<'a> Ctx<'a> {
             let c = CompanyRef::new(owner);
             self.add_road_infrastructure(&c, from_type, num_pieces.wrapping_neg());
             self.add_road_infrastructure(&c, to_type, num_pieces);
-            self.dirty_company_infrastructure_windows(c.id);
+            dirty_company_infrastructure_windows(c.id);
         }
     }
 

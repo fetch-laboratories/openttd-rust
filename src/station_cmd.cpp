@@ -39,7 +39,6 @@
 #include "newgrf_airporttiles.h"
 #include "order_backup.h"
 #include "newgrf_house.h"
-#include "company_gui.h"
 #include "linkgraph/linkgraph_base.h"
 #include "tunnelbridge_map.h"
 #include "station_cmd.h"

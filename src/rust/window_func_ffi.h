@@ -22,7 +22,6 @@ Window *OPENTTD_RUST_CALL openttd_rust_bring_window_to_front_by_id(WindowClass c
 void OPENTTD_RUST_CALL openttd_rust_close_all_non_vital_windows();
 void OPENTTD_RUST_CALL openttd_rust_show_vital_windows();
 void OPENTTD_RUST_CALL openttd_rust_close_company_windows(uint8_t id);
-void OPENTTD_RUST_CALL openttd_rust_do_select_company_manager_face(OpenTTDWindow *parent);
 void OPENTTD_RUST_CALL openttd_rust_draw_company_icon(uint8_t c, int x, int y);
 void OPENTTD_RUST_CALL openttd_rust_close_window_by_class(WindowClass cls, int32_t data);
 void OPENTTD_RUST_CALL openttd_rust_close_window_by_id(WindowClass cls, int32_t number, bool force, int32_t data);
@@ -38,7 +37,6 @@ void OPENTTD_RUST_CALL openttd_rust_re_init_all_windows(bool zoom_changed);
 void OPENTTD_RUST_CALL openttd_rust_resize_window(OpenTTDWindow *w, int32_t delta_x, int32_t delta_y, bool clamp_to_screen, bool schedule_resize);
 void OPENTTD_RUST_CALL openttd_rust_set_window_classes_dirty(WindowClass cls);
 void OPENTTD_RUST_CALL openttd_rust_set_window_dirty(WindowClass cls, int32_t number);
-void OPENTTD_RUST_CALL openttd_rust_show_company_livery_window(uint8_t company, uint16_t group);
 
 /* The methods of a window. "base" marks the body of Window itself, which its classes override. */
 void OPENTTD_RUST_CALL openttd_rust_window_base_close(OpenTTDWindow *w);

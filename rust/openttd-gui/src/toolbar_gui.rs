@@ -16,6 +16,8 @@
 mod arrangement;
 
 use crate::airport_gui::show_build_air_toolbar;
+use crate::company_gui::show_company;
+use crate::company_gui::show_company_finances;
 use crate::console_gui::iconsole_switch;
 use crate::dock_gui::show_build_docks_scen_toolbar;
 use crate::dock_gui::show_build_docks_toolbar;
@@ -224,8 +226,6 @@ use openttd_kernels::gui_api::settings_client;
 use openttd_kernels::gui_api::settings_game;
 use openttd_kernels::gui_api::show_ai_config_window;
 use openttd_kernels::gui_api::show_cheat_window;
-use openttd_kernels::gui_api::show_company;
-use openttd_kernels::gui_api::show_company_finances;
 use openttd_kernels::gui_api::show_found_town_window;
 use openttd_kernels::gui_api::show_framerate_window;
 use openttd_kernels::gui_api::show_gs_config_window;

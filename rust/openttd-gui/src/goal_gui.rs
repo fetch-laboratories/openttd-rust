@@ -7,6 +7,7 @@
 
 //! GUI for goals (`goal_gui.cpp`): the list of goals, and the questions of a game script.
 
+use crate::company_gui::show_company;
 use crate::league_gui::{company_of, go_to_tile};
 use crate::story_gui::show_story_book;
 use openttd_core::bitmath_func::SetBitIterator;
@@ -21,7 +22,7 @@ use openttd_kernels::gui_api::{
     WindowClass, WindowDefaultFlag, WindowDefaultFlags, WindowHandler, WindowNumber,
     WindowPosition, WindowRef, World, allocate_window_desc_front, draw_string,
     draw_string_multi_line, get_height, get_string, get_string_bounding_box, get_string_height,
-    is_inside_mm, is_valid_company, iterate_goals, local_company, maxdim, new_window, show_company,
+    is_inside_mm, is_valid_company, iterate_goals, local_company, maxdim, new_window,
     widget_dimensions,
 };
 use openttd_kernels::language::current_text_dir;

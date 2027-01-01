@@ -215,11 +215,11 @@ impl Commands {
         });
         let cost = &FAKE_COMMAND_COSTS;
         let commands = leak(CommandServices {
-            shared,
-            finance,
-            cost,
             company,
+            cost,
+            finance,
             landscape_commands,
+            shared,
             ..tables::COMMANDS
         });
         let company = leak(crate::company::Services {

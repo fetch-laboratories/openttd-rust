@@ -21,6 +21,7 @@ use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company::CompanyRef;
 use crate::company_base::CompanyInfrastructure;
 use crate::company_func::current_company;
+use crate::company_gui::dirty_company_infrastructure_windows;
 use crate::company_type::{CompanyID, Owner};
 use crate::depot_base::{DEPOT_POOL, DepotRef};
 use crate::direction_func::{is_valid_axis, reverse_diag_dir};
@@ -271,10 +272,6 @@ impl<'a> Ctx<'a> {
     fn mark_tile_dirty_by_tile(&self, tile: TileIndex) {
         mark_tile_dirty_by_tile(self.shared, tile);
     }
-    /// `DirtyCompanyInfrastructureWindows`.
-    fn dirty_company_infrastructure_windows(&self, company: CompanyID) {
-        crate::company_gui::dirty_company_infrastructure_windows(company);
-    }
     /// `MakeRiver(t, random_bits)`.
     #[allow(
         clippy::cast_possible_truncation,
@@ -413,7 +410,7 @@ impl<'a> Ctx<'a> {
             }
 
             self.add_water_infrastructure(current_company, new_water_infra);
-            self.dirty_company_infrastructure_windows(current_company);
+            dirty_company_infrastructure_windows(current_company);
 
             world.make_ship_depot(
                 tile,
@@ -479,7 +476,7 @@ impl<'a> Ctx<'a> {
                     if do_clear && world.get_water_class(tile) == WaterClass::Canal {
                         Self::add_water(infrastructure, u32::MAX);
                     }
-                    self.dirty_company_infrastructure_windows(c.index());
+                    dirty_company_infrastructure_windows(c.index());
                 }
 
                 if !do_clear {
@@ -618,7 +615,7 @@ impl<'a> Ctx<'a> {
                 }
                 /* Count for the lock itself. */
                 Self::add_water(infrastructure, 3 * LOCK_DEPOT_TILE_FACTOR); // Lock is three tiles.
-                self.dirty_company_infrastructure_windows(current_company());
+                dirty_company_infrastructure_windows(current_company());
             }
 
             world.make_lock(tile, current_company(), dir, wc_lower, wc_upper, wc_middle);
@@ -676,7 +673,7 @@ impl<'a> Ctx<'a> {
                         c.infrastructure(),
                         (3 * LOCK_DEPOT_TILE_FACTOR).wrapping_neg(),
                     ); // three parts of the lock.
-                    self.dirty_company_infrastructure_windows(c.index());
+                    dirty_company_infrastructure_windows(c.index());
                 }
 
                 if world.get_water_class(tile) == WaterClass::River {
@@ -804,7 +801,7 @@ impl<'a> Ctx<'a> {
                         let owner = world.owner(current_tile);
                         if self.company_is_valid_id(owner) {
                             self.add_water_infrastructure(owner, u32::MAX);
-                            self.dirty_company_infrastructure_windows(owner);
+                            dirty_company_infrastructure_windows(owner);
                         }
                     }
 
@@ -836,7 +833,7 @@ impl<'a> Ctx<'a> {
                             );
                             if self.company_is_valid_id(current_company()) {
                                 self.add_water_infrastructure(current_company(), 1);
-                                self.dirty_company_infrastructure_windows(current_company());
+                                dirty_company_infrastructure_windows(current_company());
                             }
                         }
                     }
@@ -899,7 +896,7 @@ impl<'a> Ctx<'a> {
                     if flags.test(DoCommandFlag::Execute) {
                         if world.is_canal(tile) && self.company_is_valid_id(owner) {
                             self.add_water_infrastructure(owner, u32::MAX);
-                            self.dirty_company_infrastructure_windows(owner);
+                            dirty_company_infrastructure_windows(owner);
                         }
                         self.do_clear_square(tile);
                         self.flood().mark_canals_and_rivers_around_dirty(tile);

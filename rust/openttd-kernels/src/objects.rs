@@ -72,7 +72,7 @@ use crate::town::Town;
 use crate::town::resolver::{RustTownHolder, TownHolder};
 use crate::viewport::mark_tile_dirty_by_tile;
 use crate::water_map::WaterClass;
-use crate::window_openers::show_company;
+use crate::window::installed::show_company;
 use crate::window_type::{WindowClass, WindowNumber};
 use std::ffi::c_void;
 use std::ptr;

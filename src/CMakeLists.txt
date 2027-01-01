@@ -69,7 +69,6 @@ add_files(
     company_cmd.cpp
     company_cmd.h
     company_func.h
-    company_gui.cpp
     company_gui.h
     company_manager_face.h
     company_type.h

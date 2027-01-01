@@ -660,11 +660,6 @@ pub unsafe extern "C" fn openttd_rust_station_destruct(s: &Services, st: *mut Ba
     unsafe { station_destruct(s, st) };
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_station_airport_maintenance(s: &Services, owner: u8) -> i64 {
-    airport_maintenance_cost_with(s.shared, CompanyID::from_base(owner))
-}
-
 /// `AirportMaintenanceCost`: the maintenance cost of all airports of a company, for the windows,
 /// which have no table.
 #[must_use]

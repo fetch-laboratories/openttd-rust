@@ -257,8 +257,6 @@ crate::abi::service_table! {
         pub objectives: extern "C" fn() -> &'static crate::objectives::Services,
         /// The shared table.
         pub shared: &'static crate::services::Services = &crate::test_tables::SHARED,
-        /// `ShowBuyCompanyDialog(company, hostile_takeover)`.
-        pub show_buy_company_dialog: extern "C" fn(CompanyID, bool),
     }
 }
 
@@ -992,19 +990,6 @@ pub(crate) fn get_max_loan(c: *const Finances) -> i64 {
     read_field!(c, max_loan)
 }
 
-/// `Company::GetMaxLoan`, for the native member.
-///
-/// # Safety
-/// `p` is a live finance record.
-#[unsafe(no_mangle)]
-#[expect(
-    unsafe_code,
-    reason = "the native export and its conversion of the native arguments"
-)]
-pub unsafe extern "C" fn openttd_rust_company_max_loan(p: *const Finances) -> i64 {
-    get_max_loan(p)
-}
-
 /// `SetLocalCompany`: sets the local company and updates the settings that are set on a
 /// per-company basis to reflect the core's state in the GUI. `new_company` is a valid
 /// company, `COMPANY_SPECTATOR` or `OWNER_NONE`.
@@ -1697,7 +1682,7 @@ fn handle_bankruptcy_takeover(s: &Services, c: CompanyRef) {
     );
     // `IsInteractiveCompany(best->index)`.
     if best == CompanyID::from_base((s.shared.local_company)()) {
-        (s.show_buy_company_dialog)(c.index(), false);
+        crate::window::installed::show_buy_company_dialog(c.index(), false);
     }
 }
 
@@ -1862,7 +1847,7 @@ pub(crate) fn economy_companies_yearly(s: &Services) {
     let settings = settings_client();
     let local_company = CompanyID::from_base((s.shared.local_company)());
     if settings.gui.show_finances.get() && local_company != CompanyID::COMPANY_SPECTATOR {
-        crate::company_gui::show_company_finances(local_company);
+        crate::window::installed::show_company_finances(local_company);
         let c = CompanyRef::get(s.identity, local_company).finances();
         if read_field!(c, num_valid_stat_ent) > 5
             && read_field!(c, old_economy[0].performance_history)
@@ -2241,7 +2226,7 @@ pub(crate) fn company_service_interval(c: Option<CompanyRef>, kind: VehicleType)
 }
 
 /// Arguments of `CmdGiveMoney`, in command order.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub struct CmdGiveMoney {
     /// The amount of money to transfer; max 20.000.000.
     pub money: i64,
@@ -2408,20 +2393,6 @@ pub(crate) fn calculate_company_value(s: &Services, c: CompanyRef, including_loa
     value.max(1)
 }
 
-/// `CalculateCompanyValue`, for the native function.
-#[unsafe(no_mangle)]
-#[expect(
-    unsafe_code,
-    reason = "the native export and its conversion of the native arguments"
-)]
-pub extern "C" fn openttd_rust_company_value(
-    s: &Services,
-    c: *mut crate::company_base::Company,
-    including_loan: bool,
-) -> i64 {
-    calculate_company_value(s, CompanyRef(c), including_loan)
-}
-
 /// `CalculateHostileTakeoverValue`: calculate what you have to pay to take over a company.
 ///
 /// This is different from bankruptcy and company value, and involves a few more parameters
@@ -2457,19 +2428,6 @@ fn calculate_hostile_takeover_value(s: &Services, c: CompanyRef) -> i64 {
     }
 
     value.max(1)
-}
-
-/// `CalculateHostileTakeoverValue`, for the native function.
-#[unsafe(no_mangle)]
-#[expect(
-    unsafe_code,
-    reason = "the native export and its conversion of the native arguments"
-)]
-pub extern "C" fn openttd_rust_company_hostile_takeover_value(
-    s: &Services,
-    c: *mut crate::company_base::Company,
-) -> i64 {
-    calculate_hostile_takeover_value(s, CompanyRef(c))
 }
 
 /// `UpdateCompanyRatingAndValue`: if `update` is set to true, the economy is updated with
@@ -3747,7 +3705,7 @@ fn do_acquire_company(
 }
 
 /// Arguments of `CmdBuyCompany`, in command order.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub struct CmdBuyCompany {
     /// Company to buy up.
     pub target_company: CompanyID,
@@ -3847,7 +3805,7 @@ pub(crate) fn cmd_buy_company(
 }
 
 /// Arguments of `CmdIncreaseLoan`, in command order.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub struct CmdIncreaseLoan {
     /// How the amount is chosen: one `LOAN_INTERVAL`, the maximum permitting money (press
     /// CTRL), or `amount`.
@@ -3866,7 +3824,7 @@ impl PostedCommand for CmdIncreaseLoan {
 }
 
 /// Arguments of `CmdDecreaseLoan`, in command order.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub struct CmdDecreaseLoan {
     /// How the amount is chosen: one `LOAN_INTERVAL`, the maximum permitting money (press
     /// CTRL), or `amount`.
