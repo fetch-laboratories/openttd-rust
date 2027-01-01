@@ -565,12 +565,12 @@ pub unsafe extern "C" fn openttd_rust_get_current_locale(
 }
 
 /// Test-only: a current language for one test.
-#[cfg(any(test, feature = "test-kit"))]
+#[cfg(test)]
 pub(crate) mod testing {
-    use super::{ByteSpan, LANGPACK, NativeVec, TAB_SIZE};
-    #[cfg(test)]
-    use super::{CURRENT_LANGUAGE, CURRENT_TEXT_DIR, LanguageMetadata, NO_HEADER, TextDirection};
-    #[cfg(test)]
+    use super::{
+        ByteSpan, CURRENT_LANGUAGE, CURRENT_TEXT_DIR, LANGPACK, LanguageMetadata, NO_HEADER,
+        NativeVec, TAB_SIZE, TextDirection,
+    };
     use crate::control_codes::SCC_NUM;
     use crate::strings_type::StringID;
 
@@ -596,7 +596,7 @@ pub(crate) mod testing {
 
     /// Load a pack of empty strings, unless the test has loaded one.
     #[expect(unsafe_code, reason = "a load of the static of the test's own process")]
-    pub fn install_empty_strings() {
+    pub(crate) fn install_empty_strings() {
         // SAFETY: Each test has its own process, and nothing loads a pack now.
         if unsafe { (*LANGPACK.get()).strings.is_empty() } {
             install_strings(&[]);

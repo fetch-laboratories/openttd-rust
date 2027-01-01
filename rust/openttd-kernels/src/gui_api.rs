@@ -87,7 +87,10 @@ pub use crate::console_type::IConsoleModes;
 pub use crate::container_func::include;
 #[cfg(feature = "native-debug")]
 pub use crate::crashlog::access_violation;
+pub use crate::currency::CF_NOEURO;
+pub use crate::currency::MIN_EURO_YEAR;
 pub use crate::currency::get_currency;
+pub use crate::currency::get_custom_currency;
 #[doc(hidden)] // For the macro alone.
 pub use crate::debug::debug;
 #[doc(hidden)] // For the macro alone.
@@ -543,8 +546,10 @@ pub use crate::session::set_switch_mode;
 pub use crate::session::switch_to_mode;
 pub use crate::settings::set_string_setting;
 pub use crate::settings_gui::ArrowButtons;
+pub use crate::settings_gui::DropDownButton;
 pub use crate::settings_gui::UpDownButtons;
 pub use crate::settings_gui::draw_arrow_buttons;
+pub use crate::settings_gui::draw_drop_down_button;
 pub use crate::settings_gui::draw_up_down_buttons;
 pub use crate::settings_table::CmdChangeCompanySetting;
 pub use crate::settings_type::GUISettings;
@@ -1152,8 +1157,6 @@ pub mod train {
 
 // For the tests of windows alone.
 #[cfg(feature = "test-kit")]
-pub use crate::console::install_console;
-#[cfg(feature = "test-kit")]
 pub use crate::dropdown_type::DropDownListItemRecord;
 #[cfg(feature = "test-kit")]
 pub use crate::dropdown_type::Services as DropDownItemServices;
@@ -1164,8 +1167,6 @@ pub use crate::engine_capabilities::fixture::Train;
 #[cfg(any(test, feature = "test-kit"))]
 pub use crate::engine_capabilities::fixture::install_trains;
 #[cfg(any(test, feature = "test-kit"))]
-pub use crate::language::testing::install_empty_strings;
-#[cfg(any(test, feature = "test-kit"))]
 pub use crate::services_assert::bind_test_services;
 #[cfg(any(test, feature = "test-kit"))]
 pub use crate::session::fixture::install_pausing;
@@ -1175,14 +1176,10 @@ pub use crate::session::set_game_mode;
 pub use crate::signs_base::fixture::TestSigns;
 #[cfg(any(test, feature = "test-kit"))]
 pub use crate::sound::beeps::beeps_of;
-#[cfg(feature = "test-kit")]
-pub use crate::spritecache::testing::install_missing_sprite;
 #[cfg(any(test, feature = "test-kit"))]
 pub use crate::test_tables::SHARED;
 #[cfg(any(test, feature = "test-kit"))]
 pub use crate::transparency::set_display_opt;
-#[cfg(feature = "test-kit")]
-pub use crate::viewport::placing::forget_red_error_square;
 #[cfg(feature = "test-kit")]
 pub use crate::window::list::delete_closed_windows;
 #[cfg(feature = "test-kit")]

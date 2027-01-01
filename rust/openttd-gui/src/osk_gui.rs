@@ -557,7 +557,7 @@ fn get_keyboard_layout() {
 /// `parent` is the window where this keyboard originated from, and `button` the widget number of
 /// parent's textbox.
 pub(crate) fn show_on_screen_keyboard(parent: WindowRef, button: WidgetID) {
-    close_window_by_id(WindowClass::WC_OSK, WindowNumber::from_base(0), false, 0);
+    close_window_by_id(WindowClass::WC_OSK, WindowNumber::from_base(0), true, 0);
 
     get_keyboard_layout();
     OskWindow::open(parent, button);

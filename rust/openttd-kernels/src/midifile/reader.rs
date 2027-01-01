@@ -16,8 +16,12 @@ mod mps;
 #[cfg(test)]
 mod tests;
 
-use super::{DataBlock, MidiFile, TempoChange};
-use crate::base_media_music::{MusicSongInfo, MusicTrackType};
+#[cfg(any(windows, test))]
+use super::MidiFile;
+use super::{DataBlock, MidiFileData, TempoChange};
+use crate::base_media_music::MusicSongInfo;
+#[cfg(any(unix, windows, test))]
+use crate::base_media_music::MusicTrackType;
 use crate::console::{IConsoleCmdProc, cmd_register};
 use crate::console_func::iconsole_print;
 use crate::console_type::{CC_ERROR, CC_HELP, CC_INFO, CC_WARNING};
@@ -33,28 +37,27 @@ use crate::fileio_func::{fio_fopen_file, fios_get_screenshot_dir};
 #[cfg(unix)]
 use crate::fileio_type::Searchpath;
 use crate::fileio_type::Subdirectory;
-use crate::industrytype::NativeVec;
-use crate::midi::{MidiStatus, SMFHeader};
+use crate::midi::MidiStatus;
+#[cfg(any(windows, test))]
+use crate::midi::SMFHeader;
 use crate::music::get_music_cat_entry_data;
+#[cfg(any(windows, test))]
 use crate::services_assert::not_reached;
 use crate::std_sort;
 use crate::stdio::{FileHandle, SEEK_SET, position_to_size};
-use std::ptr::null_mut;
-use std::sync::{Mutex, MutexGuard, Once, PoisonError};
+#[cfg(any(windows, test))]
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, Once, PoisonError};
 
-/// The address of a live [`MidiFile`], or null.
-struct Published(*mut MidiFile);
-// SAFETY: The module's contract: whoever holds the lock around it may use the object, whichever
-// thread that is.
-#[expect(unsafe_code, reason = "an address that a lock guards with its object")]
-unsafe impl Send for Published {}
+/// Monotonic ID generator for [`MidiFile`] instances.
+#[cfg(any(windows, test))]
+static NEXT_MIDIFILE_ID: AtomicU64 = AtomicU64::new(1);
 
-/// `_midifile_instance`: the current song, which `dumpsmf` writes.
-static MIDIFILE_INSTANCE: Mutex<Published> = Mutex::new(Published(null_mut()));
+/// `_midifile_instance`: the published song snapshot, which `dumpsmf` writes.
+static MIDIFILE_INSTANCE: Mutex<Option<(u64, Arc<MidiFileData>)>> = Mutex::new(None);
 
-/// The lock of [`MIDIFILE_INSTANCE`] and of every change of an object. A panic aborts, so it is
-/// never poisoned.
-fn lock_instance() -> MutexGuard<'static, Published> {
+/// The lock of [`MIDIFILE_INSTANCE`]. A panic aborts, so it is never poisoned.
+fn lock_instance() -> MutexGuard<'static, Option<(u64, Arc<MidiFileData>)>> {
     MIDIFILE_INSTANCE
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
@@ -66,22 +69,24 @@ impl DataBlock {
         Self {
             ticktime,
             realtime: 0,
-            data: NativeVec::new(),
+            data: Vec::new(),
         }
     }
 
     /// Append `bytes` to the data.
     fn append(&mut self, bytes: &[u8]) {
-        self.data.edit(|data| data.extend_from_slice(bytes));
+        self.data.extend_from_slice(bytes);
     }
 }
 
 /// `ByteBuffer`: owning byte buffer readable as a stream.
+#[cfg(any(windows, test))]
 struct ByteBuffer {
     buf: Vec<u8>,
     pos: usize,
 }
 
+#[cfg(any(windows, test))]
 impl ByteBuffer {
     /// Construct buffer from `len` bytes of a file at its current position. `None` if the file
     /// does not have sufficient bytes available, or if there are none to read.
@@ -134,7 +139,8 @@ impl ByteBuffer {
 }
 
 /// Read a track of a standard MIDI file into `target`. `None` where the file breaks the format.
-fn read_track_chunk(file: &mut FileHandle, target: &mut MidiFile) -> Option<()> {
+#[cfg(any(windows, test))]
+fn read_track_chunk(file: &mut FileHandle, target: &mut MidiFileData) -> Option<()> {
     let mut buf = [0; 4];
 
     if file.read(&mut buf) != buf.len() || buf != *b"MTrk" {
@@ -154,17 +160,16 @@ fn read_track_chunk(file: &mut FileHandle, target: &mut MidiFile) -> Option<()> 
 
     let mut chunk = ByteBuffer::new(file, chunk_length as usize)?;
 
-    target.blocks.edit(|blocks| {
-        blocks.push(DataBlock::at(0));
-        read_events(&mut chunk, blocks, &mut target.tempos)
-    })
+    target.blocks.push(DataBlock::at(0));
+    read_events(&mut chunk, &mut target.blocks, &mut target.tempos)
 }
 
 /// Read the events of a track into the last of `blocks` and new ones after it.
+#[cfg(any(windows, test))]
 fn read_events(
     chunk: &mut ByteBuffer,
     blocks: &mut Vec<DataBlock>,
-    tempos: &mut NativeVec<TempoChange>,
+    tempos: &mut Vec<TempoChange>,
 ) -> Option<()> {
     let mut last_status = 0;
     let mut running_sysex = false;
@@ -245,6 +250,7 @@ fn read_events(
 }
 
 /// Read the data of the channel message `status` into `block`.
+#[cfg(any(windows, test))]
 fn read_channel_message(chunk: &mut ByteBuffer, block: &mut DataBlock, status: u8) -> Option<()> {
     let length = match MidiStatus(status).message() {
         /* 3 byte messages */
@@ -283,7 +289,7 @@ fn sort_blocks(blocks: &mut [DataBlock]) {
 }
 
 /// `FixupMidiData`: sort, merge and time the events that a file or a song gave.
-fn fixup_midi_data(target: &mut MidiFile) {
+fn fixup_midi_data(target: &mut MidiFileData) {
     /* Sort all tempo changes and events */
     std_sort::sort(&mut target.tempos, |a, b| a.ticktime < b.ticktime);
     sort_blocks(&mut target.blocks);
@@ -303,7 +309,7 @@ fn fixup_midi_data(target: &mut MidiFile) {
 
     /* Merge blocks with identical tick times */
     let mut merged_blocks: Vec<DataBlock> = Vec::new();
-    for block in std::mem::take(&mut target.blocks).into_vec() {
+    for block in std::mem::take(&mut target.blocks) {
         if block.data.is_empty() {
             continue;
         }
@@ -336,12 +342,13 @@ fn fixup_midi_data(target: &mut MidiFile) {
         }
         block.realtime = last_realtime;
     }
-    target.blocks = NativeVec::from_vec(merged_blocks);
+    target.blocks = merged_blocks;
 }
 
 /// `MidiFile::ReadSMFHeader`: read the header of a standard MIDI file.
 /// The function will consume 14 bytes from the current file pointer position.
 /// `None` where no header in correct format could be read from the file.
+#[cfg(any(windows, test))]
 fn read_smf_header(file: &mut FileHandle) -> Option<SMFHeader> {
     /* Try to read header, fixed size */
     let mut buffer = [0; 14];
@@ -385,10 +392,11 @@ fn write_variable_len(f: &mut FileHandle, value: u32) {
     f.write(&tb[tb.len() - length..]);
 }
 
-impl MidiFile {
+impl MidiFileData {
     /// `MidiFile::LoadFile`: load a standard MIDI file. `None` where it cannot be opened or breaks
     /// the format.
-    fn load_file(&mut self, filename: &[u8]) -> Option<()> {
+    #[cfg(any(windows, test))]
+    pub(crate) fn load_file(&mut self, filename: &[u8]) -> Option<()> {
         self.blocks.clear();
         self.tempos.clear();
         self.tickdiv = 0;
@@ -420,8 +428,9 @@ impl MidiFile {
     }
 
     /// `MidiFile::LoadMpsData`: create MIDI data from song data for the original Microprose music
-    /// drivers. `None` where the data is damaged.
-    fn load_mps_data(&mut self, data: &[u8]) -> Option<()> {
+    /// drivers. Appends into `self` without clearing, matching `midifile.cpp:830`. `None` where
+    /// the data is damaged.
+    pub(crate) fn load_mps_data(&mut self, data: &[u8]) -> Option<()> {
         mps::MpsMachine::new(data, self)?.play_into()?;
         fixup_midi_data(self);
         Some(())
@@ -429,7 +438,7 @@ impl MidiFile {
 
     /// `MidiFile::WriteSMF`: write a Standard MIDI File containing the decoded music to the file
     /// `filename`. Returns true if the file was written to completion.
-    fn write_smf(&self, filename: &[u8]) -> bool {
+    pub(crate) fn write_smf(&self, filename: &[u8]) -> bool {
         let of = fio_fopen_file(filename, b"wb", Subdirectory::NO_DIRECTORY, None);
         of.and_then(|mut f| self.write_smf_to(&mut f)).is_some()
     }
@@ -533,6 +542,118 @@ impl MidiFile {
     }
 }
 
+/// Shared empty [`MidiFileData`] snapshot so [`MidiFile::new`] and [`MidiFile::move_from`] perform
+/// no heap allocation on song handoff.
+#[cfg(any(windows, test))]
+fn empty_data() -> Arc<MidiFileData> {
+    static EMPTY: std::sync::LazyLock<Arc<MidiFileData>> =
+        std::sync::LazyLock::new(|| Arc::new(MidiFileData::default()));
+    Arc::clone(&EMPTY)
+}
+
+#[cfg(any(windows, test))]
+impl MidiFile {
+    /// Construct an empty `MidiFile`. Does not touch the console registry so worker threads can
+    /// safely construct instances.
+    pub(crate) fn new() -> Self {
+        Self {
+            id: NEXT_MIDIFILE_ID.fetch_add(1, Ordering::Relaxed),
+            data: empty_data(),
+        }
+    }
+
+    /// Construct a `MidiFile` from pre-built [`MidiFileData`] for playback oracle tests.
+    #[cfg(test)]
+    pub(crate) fn from_data_for_test(data: MidiFileData) -> Self {
+        Self {
+            id: NEXT_MIDIFILE_ID.fetch_add(1, Ordering::Relaxed),
+            data: Arc::new(data),
+        }
+    }
+
+    /// The current decoded song data snapshot.
+    pub(crate) const fn data(&self) -> &Arc<MidiFileData> {
+        &self.data
+    }
+
+    /// Publish this `MidiFile`'s current snapshot at load entry (`midifile.cpp:454,832`).
+    fn publish_entry(&self) {
+        *lock_instance() = Some((self.id, Arc::clone(&self.data)));
+    }
+
+    /// Refresh the published snapshot on load completion only if this instance is still published.
+    fn refresh_published(&self) {
+        let mut instance = lock_instance();
+        if instance.as_ref().is_some_and(|(id, _)| *id == self.id) {
+            *instance = Some((self.id, Arc::clone(&self.data)));
+        }
+    }
+
+    /// `MidiFile::LoadFile`: clear, publish at entry, load outside the lock, and refresh if still
+    /// published.
+    pub(crate) fn load_file(&mut self, filename: &[u8]) -> bool {
+        self.load_file_with(filename, || {})
+    }
+
+    /// Core of [`Self::load_file`] with a zero-cost hook between entry publication and file I/O
+    /// so tests can deterministically interleave a superseding [`Self::move_from`].
+    fn load_file_with(&mut self, filename: &[u8], after_publish: impl FnOnce()) -> bool {
+        self.data = empty_data();
+        self.publish_entry();
+        after_publish();
+        let mut working = MidiFileData::default();
+        let loaded = working.load_file(filename).is_some();
+        self.data = Arc::new(working);
+        self.refresh_published();
+        loaded
+    }
+
+    /// `MidiFile::LoadMpsData`: publish at entry, append outside the lock (without clearing,
+    /// matching `midifile.cpp:830`), and refresh if still published.
+    pub(crate) fn load_mps_data(&mut self, data: &[u8]) -> bool {
+        self.publish_entry();
+        let loaded = Arc::make_mut(&mut self.data).load_mps_data(data).is_some();
+        self.refresh_published();
+        loaded
+    }
+
+    /// `MidiFile::LoadSong`. A song whose CAT entry is missing returns `false` without touching
+    /// `self` or the published song.
+    pub(crate) fn load_song(&mut self, song: &MusicSongInfo) -> bool {
+        match song.filetype {
+            MusicTrackType::MTT_STANDARDMIDI => self.load_file(&song.filename),
+            MusicTrackType::MTT_MPSMIDI => match song_data(song) {
+                Some(songdata) => self.load_mps_data(&songdata),
+                None => false,
+            },
+            _ => not_reached(),
+        }
+    }
+
+    /// `MidiFile::MoveFrom`: move data from `other` to `self`, clear `other`, and publish `self`.
+    pub(crate) fn move_from(&mut self, other: &mut Self) {
+        self.data = std::mem::replace(&mut other.data, empty_data());
+        *lock_instance() = Some((self.id, Arc::clone(&self.data)));
+    }
+}
+
+#[cfg(any(windows, test))]
+impl Default for MidiFile {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+#[cfg(any(windows, test))]
+impl Drop for MidiFile {
+    fn drop(&mut self) {
+        let mut instance = lock_instance();
+        if instance.as_ref().is_some_and(|(id, _)| *id == self.id) {
+            *instance = None;
+        }
+    }
+}
+
 /// The data of a song in a CAT file.
 #[expect(
     clippy::cast_sign_loss,
@@ -585,7 +706,7 @@ pub(crate) fn get_smf_file(song: &MusicSongInfo) -> Option<Vec<u8>> {
     let songdata = song_data(song)?;
 
     register_console_midi_commands();
-    let mut midifile = MidiFile::default();
+    let mut midifile = MidiFileData::default();
     midifile.load_mps_data(&songdata)?;
     midifile
         .write_smf(&output_filename)
@@ -593,7 +714,6 @@ pub(crate) fn get_smf_file(song: &MusicSongInfo) -> Option<Vec<u8>> {
 }
 
 /// `CmdDumpSMF`: write the current song to a file.
-#[expect(unsafe_code, reason = "reads the published song under its lock")]
 fn cmd_dump_smf(argv: &[&[u8]]) -> bool {
     if argv.is_empty() {
         iconsole_print(
@@ -610,10 +730,7 @@ fn cmd_dump_smf(argv: &[&[u8]]) -> bool {
         return false;
     };
 
-    let instance = lock_instance();
-    // SAFETY: The module's contract: a published object is live, and does not change while the
-    // lock is held.
-    let Some(midifile) = (unsafe { instance.0.as_ref() }) else {
+    let Some(midifile) = lock_instance().as_ref().map(|(_, data)| Arc::clone(data)) else {
         iconsole_print(
             CC_ERROR,
             b"There is no MIDI file loaded currently, make sure music is playing, \
@@ -634,95 +751,10 @@ fn cmd_dump_smf(argv: &[&[u8]]) -> bool {
     }
 }
 
-/// `RegisterConsoleMidiCommands`: the first `MidiFile` registers the command, which on Windows a
-/// static object does before `main`. Later ones may be made on a playback thread, which must not
-/// reach the console's list.
-fn register_console_midi_commands() {
+/// `RegisterConsoleMidiCommands`: register `dumpsmf` once. On Windows this runs during console
+/// startup (`console_cmds::iconsole_std_lib_register`), matching the original's pre-`main` static
+/// `MidiFile` objects; on Unix it runs lazily on the first `get_smf_file` conversion.
+pub(crate) fn register_console_midi_commands() {
     static REGISTERED: Once = Once::new();
     REGISTERED.call_once(|| cmd_register(b"dumpsmf", IConsoleCmdProc::Rust(cmd_dump_smf), None));
-}
-
-/* Exports for the C++ `MidiFile` (midifile.hpp). They retire with the music drivers of Windows,
- * #1521 PR 2b. */
-
-/// `MidiFile::MidiFile`.
-///
-/// # Safety
-/// `this` is storage for an object, which starts to live.
-#[expect(unsafe_code, reason = "an export over the caller's storage")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_midi_file_construct(this: *mut MidiFile) {
-    // SAFETY: This function's contract.
-    unsafe { this.write(MidiFile::default()) };
-    register_console_midi_commands();
-}
-
-/// `MidiFile::~MidiFile`.
-///
-/// # Safety
-/// `this` is a live object, whose life ends.
-#[expect(unsafe_code, reason = "an export over the caller's object")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_midi_file_destroy(this: *mut MidiFile) {
-    let mut instance = lock_instance();
-    if instance.0 == this {
-        instance.0 = null_mut();
-    }
-    // SAFETY: This function's contract.
-    unsafe { this.drop_in_place() };
-}
-
-/// `MidiFile::LoadSong`. A song that its CAT file lacks leaves the object and the published song as
-/// they are, as nothing starts to load. The song is read outside the lock, so that a playback thread need not
-/// wait for the file: until it is there, a dump finds an empty song.
-///
-/// # Safety
-/// `this` is a live object, and `song` a live song that nothing changes meanwhile.
-#[expect(unsafe_code, reason = "an export over the caller's objects")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_midi_file_load_song(
-    this: *mut MidiFile,
-    song: *const MusicSongInfo,
-) -> u8 {
-    // SAFETY: This function's contract.
-    let song = unsafe { &*song };
-    let songdata = match song.filetype {
-        MusicTrackType::MTT_STANDARDMIDI => None,
-        MusicTrackType::MTT_MPSMIDI => match song_data(song) {
-            Some(songdata) => Some(songdata),
-            None => return 0,
-        },
-        _ => not_reached(),
-    };
-
-    let mut midifile = {
-        let mut instance = lock_instance();
-        instance.0 = this;
-        // SAFETY: This function's contract, under the lock.
-        unsafe { this.replace(MidiFile::default()) }
-    };
-    let loaded = match songdata {
-        Some(songdata) => midifile.load_mps_data(&songdata),
-        None => midifile.load_file(&song.filename),
-    };
-    let _instance = lock_instance();
-    // SAFETY: This function's contract, under the lock.
-    unsafe { *this = midifile };
-    loaded.is_some().into()
-}
-
-/// `MidiFile::MoveFrom`: move data from other to this, and clears other.
-///
-/// # Safety
-/// `this` and `other` are two live objects.
-#[expect(unsafe_code, reason = "an export over the caller's objects")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_midi_file_move_from(
-    this: *mut MidiFile,
-    other: *mut MidiFile,
-) {
-    let mut instance = lock_instance();
-    // SAFETY: This function's contract, under the lock.
-    unsafe { *this = other.replace(MidiFile::default()) };
-    instance.0 = this;
 }

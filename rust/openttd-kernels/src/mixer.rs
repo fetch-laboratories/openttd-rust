@@ -375,8 +375,8 @@ pub(crate) fn mx_initialize(rate: u32) {
     *music_stream = None; // rate may have changed, any music source is now invalid
 }
 
-/* Exports for the C++ music driver, the volume sliders and the sound console (mixer.h). They
- * retire with their callers: #1521 PR 2, #1448 and #736. */
+/* Exports for the volume sliders and the sound console (mixer.h). They retire with their callers:
+ * #1448 and #736. */
 
 /// [`mx_mix_samples`].
 ///

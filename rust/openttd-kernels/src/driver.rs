@@ -8,10 +8,10 @@
 //! Base for all driver handling (`driver.cpp`, `driver.h`), with the settings that `driver.cpp`
 //! defines: the drivers' names, the resolution and the emulated right click.
 //!
-//! Rust owns the map of the drivers' factories and the active driver of each type. The sound
-//! drivers, most music drivers, and the null and dedicated video drivers are Rust's; the
-//! remaining video drivers and the music drivers of Windows are C++ objects behind [`Services`]
-//! and [`crate::video_driver::Services`], until #1522 and #1521 PR 2b port them.
+//! Rust owns the map of the drivers' factories and the active driver of each type. All sound and
+//! music drivers and the null and dedicated video drivers are Rust's; the remaining video drivers
+//! are C++ objects behind [`Services`] and [`crate::video_driver::Services`], until #1522 ports
+//! them.
 //!
 //! # Contract
 //!
@@ -28,7 +28,6 @@
 //! - C++ reads and writes the settings in place. The game-state mutex serializes every access,
 //!   and a view of a string ends before the next assignment.
 
-use crate::base_media_music::MusicSongInfo;
 use crate::byte_strings::native_str_equals_ignore_case;
 use crate::debug::{Bytes, debug, format};
 use crate::error::schedule_error_message;
@@ -40,7 +39,7 @@ use crate::game_state::{GameState, ServiceSlot};
 use crate::geometry_type::Dimension;
 use crate::industrytype::NativeVec;
 use crate::integer::parse_integer;
-use crate::music_driver::{Instance, MusicDriver};
+use crate::music_driver::MusicDriver;
 use crate::services::{ByteSpan, ffi_slice};
 use crate::sound_driver::SoundDriver;
 use crate::strings_func::get_encoded_string;
@@ -181,19 +180,11 @@ crate::abi::service_table! {
         pub create_instance: extern "C" fn(*const c_void) -> *mut c_void,
         /// `delete driver`.
         pub destroy: extern "C" fn(*mut c_void),
-        /// `NativeMusicDriver::IsSongPlaying()`.
-        pub is_song_playing: extern "C" fn(*mut c_void) -> u8,
-        /// `NativeMusicDriver::PlaySong(song)`.
-        pub play_song: extern "C" fn(*mut c_void, *const MusicSongInfo),
-        /// `NativeMusicDriver::SetVolume(vol)`.
-        pub set_volume: extern "C" fn(*mut c_void, u8),
         /// `driver->Start(parm)` with the parameters at the pointer: whether the driver
         /// started. The sink takes the error message of one that did not.
         pub start: extern "C" fn(*mut c_void, *const ByteSpan, usize, extern "C" fn(*mut c_void, *const u8, usize), *mut c_void) -> u8,
         /// `driver->Stop()`.
         pub stop: extern "C" fn(*mut c_void),
-        /// `NativeMusicDriver::StopSong()`.
-        pub stop_song: extern "C" fn(*mut c_void),
         /// `factory->UsesHardwareAcceleration()`.
         pub uses_hardware_acceleration: extern "C" fn(*const c_void) -> u8,
     }
@@ -335,10 +326,11 @@ impl Driver {
         }
     }
 
-    /// `~Driver`. Those of Rust have none.
+    /// `~Driver`.
     fn destroy(self) {
         match self {
-            Self::Music(_) | Self::Sound(_) | Self::Video(_) => {}
+            Self::Music(driver) => driver.destroy(),
+            Self::Sound(_) | Self::Video(_) => {}
             Self::Native(driver) => (services().destroy)(driver),
         }
     }
@@ -464,11 +456,10 @@ pub(crate) fn active_driver_name(r#type: DriverType) -> Option<&'static [u8]> {
 }
 
 /// `MusicDriver::GetInstance`: the currently active instance of the music driver.
-pub(crate) fn active_music_driver() -> Option<Instance> {
+pub(crate) fn active_music_driver() -> Option<&'static dyn MusicDriver> {
     match active_driver(DriverType::DT_MUSIC)?.driver {
-        Driver::Music(driver) => Some(Instance::Rust(driver)),
-        Driver::Native(driver) => Some(Instance::Native(driver)),
-        Driver::Sound(_) | Driver::Video(_) => None,
+        Driver::Music(driver) => Some(driver),
+        _ => None,
     }
 }
 
@@ -751,8 +742,8 @@ pub(crate) fn get_drivers_info() -> Vec<u8> {
     output
 }
 
-/* Exports for the C++ drivers, their factories and the start and end of the game (driver.h). They
- * retire with their callers: #1521 PR 2b and #1522. */
+/* Exports for the C++ video drivers, their factories and the start and end of the game (driver.h).
+ * They retire with their callers: #1522. */
 
 /// Bind the table for the process.
 #[expect(unsafe_code, reason = "exports the binding under its C name")]

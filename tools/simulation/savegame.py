@@ -409,11 +409,12 @@ def field_spans(body: Buffer, header: list[Field]) -> dict[str, tuple[int, int, 
     def visit(fields: list[Field], prefix: str) -> None:
         for field in fields:
             kind, path = field["type"], prefix + field["key"]
+            begin = reader.pos
             if kind & 15 == FILE_STRUCT:
                 for index in range(reader.gamma()):
                     visit(field["fields"], f"{path}[{index}]/")
+                spans[path] = (begin, reader.pos, kind)
             else:
-                begin = reader.pos
                 if kind & 15 == FILE_STRING:
                     reader.take(reader.gamma())
                 else:
@@ -561,6 +562,23 @@ def set_texts(data: Buffer, cid: str, key: str, texts: Mapping[int, str]) -> byt
     return set_elements(data, cid, header, changed)
 
 
+def set_allow_list(data: Buffer, keys: Mapping[int, Sequence[str]]) -> bytes:
+    """Replace `allow_list` on named `PLYR` companies with the given public-key strings."""
+    chunk = parse_save(data)["PLYR"]
+    header, elements = cast(list[Field], chunk["header"]), dict(chunk["elements"])
+    changed = {}
+    for index, allowed in keys.items():
+        body = elements[index]
+        begin, end, kind = field_spans(body, header)["allow_list"]
+        if kind & 15 != FILE_STRUCT:
+            raise RuntimeError("PLYR.allow_list is not a struct list")
+        encoded = gamma(len(allowed)) + b"".join(
+            gamma(len(raw)) + raw for raw in (key.encode() for key in allowed)
+        )
+        changed[index] = bytes(body[:begin]) + encoded + bytes(body[end:])
+    return set_elements(data, "PLYR", header, changed)
+
+
 def set_map_arrays(data: Buffer, arrays: Mapping[str, Buffer]) -> bytes:
     """Replace raw chunks by ones of the same size; other chunks keep every byte."""
     chunks = parse_save(data)
@@ -603,24 +621,28 @@ def set_game_script(data: Buffer, name: bytes) -> bytes:
 
 @dataclass(frozen=True)
 class NewGRFRow:
-    """A NewGRF of a save, without parameters: its file, GRF ID and MD5 sum."""
+    """A NewGRF of a save: its file, GRF ID, MD5 sum, version, parameters and palette."""
 
     filename: str
     grfid: bytes
     md5sum: bytes
+    version: int = 0
+    params: tuple[int, ...] = ()
+    palette: int = 0
 
     def element(self) -> bytes:
         name = self.filename.encode()
+        padded = (*self.params, *((0,) * (128 - len(self.params))))
         return (
             gamma(len(name))
             + name
             + struct.pack(">I", int.from_bytes(self.grfid, "little"))
             + gamma(len(self.md5sum))
             + self.md5sum
-            + struct.pack(">I", 0)
+            + struct.pack(">I", self.version)
             + gamma(128)
-            + bytes(4 * 128)
-            + bytes((0, 0))  # No parameter is used; the DOS palette.
+            + struct.pack(">128I", *padded)
+            + bytes((len(self.params), self.palette))
         )
 
 

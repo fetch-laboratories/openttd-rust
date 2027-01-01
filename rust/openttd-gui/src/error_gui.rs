@@ -461,6 +461,3 @@ pub unsafe extern "C" fn openttd_rust_show_error_message(
     };
     show_error_message(wl, data);
 }
-
-#[cfg(test)]
-mod tests;

@@ -72,6 +72,10 @@ for name in names:
         passed += 1
         print("observed: no device", file=sys.stderr)
         print("other output")
+    elif what == "observes_prefixed":
+        passed += 1
+        print(f"test {name} ... observed: prefixed device", file=sys.stderr)
+        print("other output")
     elif what == "death":
         passed += 1
         print("test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 9 filtered out; finished in 0.00s")
@@ -124,9 +128,12 @@ class TestProcessesTests(unittest.TestCase):
         return [call for call in calls if "--list" not in call["args"]]
 
     def test_a_passed_test_shows_only_what_it_observed(self) -> None:
-        code, shown, _ = self.run_runner({"a::one": "observes", "a::two": "ok"})
+        code, shown, _ = self.run_runner(
+            {"a::one": "observes", "a::prefixed": "observes_prefixed", "a::two": "ok"}
+        )
         self.assertEqual(code, 0)
         self.assertIn("test a::one ... ok\nobserved: no device\n", shown)
+        self.assertIn("test a::prefixed ... ok\nobserved: prefixed device\n", shown)
         self.assertNotIn("other output", shown)
 
     def test_each_selected_test_runs_in_a_process_of_its_own(self) -> None:

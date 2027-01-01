@@ -8,8 +8,8 @@
 //! The creation of screenshots! (`screenshot.h`, `screenshot.cpp`)
 //!
 //! Everything here runs under the game-state mutex. A picture is taken on the main thread, or by
-//! the handler of a crash. C++ reads and writes `_screenshot_format_name` in place; a view of a
-//! string ends before the next assignment.
+//! the handler of a crash. Settings bind [`SCREENSHOT_FORMAT_NAME`] in place; a view of a string
+//! ends before the next assignment.
 //!
 //! An encoder has the game draw some lines at a time to a [`LineBuffer`]. While it draws, C++ and
 //! the blitter reach the buffer through `_screen` and `_cur_dpi`, so the function that draws
@@ -105,8 +105,6 @@ const SCREENSHOT_NAME: &[u8] = b"screenshot";
 const HEIGHTMAP_NAME: &[u8] = b"heightmap";
 
 /// `_screenshot_format_name`: extension of the current screenshot format.
-#[expect(unsafe_code, reason = "a static C++ reaches by its symbol")]
-#[unsafe(export_name = "_screenshot_format_name")]
 pub(crate) static SCREENSHOT_FORMAT_NAME: GameState<NativeVec<u8>> =
     GameState::new(NativeVec::new());
 

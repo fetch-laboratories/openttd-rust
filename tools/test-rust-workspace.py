@@ -543,9 +543,16 @@ class CheckRustWorkspaceTests(unittest.TestCase):
         crate = MODULE.CrateInfo("demo", "rust/demo", {})
         combos = [(), ("a",), ("b",), ("a", "b"), ("c",), ("a", "c")]
 
-        def run_all(ci: str, cores: int) -> tuple[list[str], list[str], int]:
+        def run_all(
+            ci: str,
+            cores: int,
+            *,
+            root: Path = Path("/none"),
+            env: dict[str, str] | None = None,
+        ) -> tuple[list[str], list[str], int, set[Path]]:
             lock = threading.Lock()
             busy: set[str] = set()
+            used: set[Path] = set()
             seen: list[str] = []
             most = 0
             # The first checks wait for each other, so that they do run at once.
@@ -560,6 +567,7 @@ class CheckRustWorkspaceTests(unittest.TestCase):
                 with lock:
                     self.assertNotIn(folder, busy)
                     busy.add(folder)
+                    used.add(Path(folder))
                     seen.append(combo)
                     most = max(most, len(busy))
                     first = len(seen) <= together.parties
@@ -570,23 +578,54 @@ class CheckRustWorkspaceTests(unittest.TestCase):
                 failed = combo in ("b", "a,c")
                 return subprocess.CompletedProcess(cmd, int(failed), "", "broken")
 
+            call_env = {"CARGO_TARGET_DIR": "/none/target"} if env is None else env
             with (
                 patch.dict(MODULE.os.environ, {"CI": ci, "GITHUB_ACTIONS": ci}),
                 patch.object(MODULE.os, "cpu_count", return_value=cores),
                 patch.object(MODULE.subprocess, "run", side_effect=fake_run),
             ):
-                errors = MODULE.cargo_check_features(
-                    Path("/none"), crate, combos, {"CARGO_TARGET_DIR": "/none/target"}
-                )
-            return errors, sorted(seen), most
+                errors = MODULE.cargo_check_features(root, crate, combos, call_env)
+            return errors, sorted(seen), most, used
 
         every = sorted(",".join(combo) for combo in combos)
         expected = [
             f"demo failed feature combination [{name}]:\nbroken"
             for name in ("b", "a,c")
         ]
-        self.assertEqual(run_all("true", 3), (expected, every, 3))
-        self.assertEqual(run_all("", 3), (expected, every, 1))
+        parallel_folders = {
+            Path("/none/target"),
+            Path("/none/target-features-1"),
+            Path("/none/target-features-2"),
+        }
+        self.assertEqual(run_all("true", 3), (expected, every, 3, parallel_folders))
+        self.assertFalse(
+            any(
+                a != b and a.is_relative_to(b)
+                for a in parallel_folders
+                for b in parallel_folders
+            )
+        )
+        self.assertEqual(run_all("", 3), (expected, every, 1, {Path("/none/target")}))
+        # Empty/unset CARGO_TARGET_DIR falls back to root/target siblings, and
+        # trailing slashes or dot paths still produce sibling target folders.
+        self.assertEqual(
+            run_all("true", 2, env={})[3],
+            {Path("/none/target"), Path("/none/target-features-1")},
+        )
+        self.assertEqual(
+            run_all("true", 2, env={"CARGO_TARGET_DIR": ""})[3],
+            {Path("/none/target"), Path("/none/target-features-1")},
+        )
+        self.assertEqual(
+            run_all("true", 2, env={"CARGO_TARGET_DIR": "/none/target/"})[3],
+            {Path("/none/target"), Path("/none/target-features-1")},
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            resolved = Path(tmp).resolve()
+            self.assertEqual(
+                run_all("true", 2, root=resolved, env={"CARGO_TARGET_DIR": "."})[3],
+                {resolved, resolved.with_name(f"{resolved.name}-features-1")},
+            )
 
     def test_feature_powerset_skips_locally_unless_feature_surface_changes(
         self,

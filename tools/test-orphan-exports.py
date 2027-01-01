@@ -289,6 +289,7 @@ class OrphanTests(unittest.TestCase):
                 {
                     "rust/lib.rs": export("orphan"),
                     "src/rust/ffi.h": "void openttd_rust_orphan();\n",
+                    "src/app.cpp": '#include "rust/ffi.h"\n',
                     ORPHANS.BASELINE: "no production user | openttd_rust_orphan\n",
                 },
             )
@@ -330,7 +331,7 @@ class OrphanTests(unittest.TestCase):
                 {
                     "rust/lib.rs": export("kept"),
                     "src/rust/ffi.h": "void openttd_rust_kept();\n",
-                    "tools/probe.inc": "void Probe() { openttd_rust_kept(); }\n",
+                    "tools/probe.inc": '#include "rust/ffi.h"\nvoid Probe() { openttd_rust_kept(); }\n',
                     ORPHANS.KEPT_FIXTURES: "openttd_rust_kept | tools/probe.inc | #736\n",
                     ORPHANS.BASELINE: "",
                 },
@@ -346,7 +347,9 @@ class OrphanTests(unittest.TestCase):
                     return ORPHANS.main()
 
             self.assertEqual(check(), 0)
-            (root / "tools/probe.inc").write_text("void Probe() {}\n")
+            (root / "tools/probe.inc").write_text(
+                '#include "rust/ffi.h"\nvoid Probe() {}\n'
+            )
             self.assertEqual(check(), 1)
 
     def test_uncalled_baseline_only_shrinks(self) -> None:
@@ -639,6 +642,77 @@ class OrphanTests(unittest.TestCase):
         uncalled, test_only, _ = ORPHANS.uncalled_free_functions(files)
         self.assertEqual(uncalled, {})
         self.assertEqual(test_only, {})
+
+    def test_unincluded_headers_rejects_dead_headers_and_ignores_comments(self) -> None:
+        files = {
+            "src/dead.h": '#include "dead.h"\n',
+            "src/commented.h": "#pragma once\n",
+            "src/raw_str.h": "#pragma once\n",
+            "src/live.h": "#pragma once\n",
+            "src/sub/rel.hpp": "#pragma once\n",
+            "src/sub/spliced.h": "#pragma once\n",
+            "src/tool_only.h": "#pragma once\n",
+            "src/py_only.h": "#pragma once\n",
+            "src/backslashes.h": "#pragma once\n",
+            "src/3rdparty/vendor.h": "#pragma once\n",
+            "src/tests/fixture.hpp": "#pragma once\n",
+            "src/widgets/example_widget.h": "#pragma once\n",
+            "src/script/api/script_foo.hpp": "#pragma once\n",
+            "src/user.cpp": (
+                '// #include "commented.h"\n'
+                '/* #include "commented.h" */\n'
+                'const char *s = R"(\n#include "raw_str.h"\n)";\n'
+                '#include "live.h"\n'
+                '#include "sub\\backslashes.h"\n'
+                '#in\\\nclude "sub/spliced.h"\n'
+            ),
+            "src/other/caller.cpp": '#include "../sub/rel.hpp"\n',
+            "tools/simulation/probe.inc": '#include "../../src/tool_only.h"\n',
+            "tools/simulation/driver.py": "CODE = '#include \"py_only.h\"\\n'\n",
+        }
+        self.assertEqual(
+            ORPHANS.unincluded_headers(files),
+            {
+                "no includer | src/commented.h",
+                "no includer | src/dead.h",
+                "no includer | src/raw_str.h",
+            },
+        )
+
+    def test_unincluded_headers_relative_include_does_not_save_sibling_dir(
+        self,
+    ) -> None:
+        files = {
+            "src/a/target.h": "#pragma once\n",
+            "src/b/target.h": "#pragma once\n",
+            "src/a/sub/user.cpp": '#include "../target.h"\n',
+        }
+        self.assertEqual(
+            ORPHANS.unincluded_headers(files),
+            {"no includer | src/b/target.h"},
+        )
+
+    def test_cli_rejects_unincluded_header(self) -> None:
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            patch.object(ORPHANS, "ROOT", Path(directory)),
+        ):
+            root = Path(directory)
+            initialize(
+                root,
+                {
+                    "src/dead.h": "#pragma once\n",
+                    ORPHANS.BASELINE: "",
+                },
+            )
+            out = io.StringIO()
+            with (
+                patch.object(sys, "argv", ["orphan-exports.py", "--base-ref", "HEAD"]),
+                contextlib.redirect_stdout(out),
+            ):
+                code = ORPHANS.main()
+            self.assertEqual(code, 1)
+            self.assertIn("no includer | src/dead.h", out.getvalue())
 
     def test_real_orphan_export_baseline_is_empty(self) -> None:
         self.assertEqual((ORPHANS.ROOT / ORPHANS.BASELINE).read_bytes(), b"")

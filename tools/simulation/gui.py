@@ -18,7 +18,6 @@ import argparse
 import array
 import contextlib
 import filecmp
-import itertools
 import json
 import math
 import os
@@ -26,6 +25,7 @@ import re
 import shutil
 import struct
 import sys
+import tempfile
 from collections.abc import Callable, Generator, Iterator, Mapping
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -38,6 +38,8 @@ if __name__ == "__main__":
     sys.exit(gui.main())
 
 from . import (
+    base_sets,
+    content_protocol,
     core,
     drawn_industries,
     drawn_stations,
@@ -51,6 +53,7 @@ from . import (
     newgrf_income,
     newgrf_industries,
     newgrf_pickers,
+    newgrf_settings,
     newgrf_trams,
     objective_records,
     preload,
@@ -485,9 +488,6 @@ class Script:
     gameless: bool = False
     # Names of the title game's signs, by which its view moves, in place of their own.
     title_signs: Mapping[int, str] = field(default_factory=dict)
-    # How many steps from the first on show the title screen, whose frames are not compared: it names
-    # the build, and only that of an unreleased one counts missing sprites, above lower buttons.
-    title_steps: int = 0
     # Whether it is played over the network: both games have one revision, and the packets they
     # send are compared.
     networked: bool = False
@@ -503,6 +503,8 @@ class Script:
     video_params: tuple[str, ...] = ()
     # The blitters that the original must take by itself, in this order, in place of `blitter`.
     chooses: tuple[str, ...] = ()
+    # Whether the game skips its first scan of NewGRF files (`-Q`).
+    skip_newgrf_scan: bool = False
 
 
 # The main toolbar's buttons that open a menu, by the middle of each.
@@ -1746,6 +1748,634 @@ def downloading(server: gui_network.Admission) -> tuple[Step, Step]:
     )
 
 
+def join_peer(
+    name: str,
+    player: gui_network.Player,
+    display: str,
+    company: int = gui_network.COMPANY_SPECTATOR,
+) -> Step:
+    """Connect a scripted player to the game's server and advance it to `STATUS_PRE_ACTIVE`."""
+    return together(
+        f"player {display!r} joins",
+        answers("", f"join {name}", after=1),
+        answers("", serve(name, player.join(), idle=True), after=6),
+        answers("", serve(name, player.auth_response()), after=6),
+        answers("", serve(name, player.identify(display, company)), after=6),
+        answers("", serve(name, player.get_map()), after=6),
+        answers("", serve(name, player.map_ok()), after=10),
+    )
+
+
+def guest_companies_map() -> bytes:
+    """`COMPANIES_SAVE`, paused, with company 0 human, company 1 AI, and both allowing the guest."""
+    key = gui_network.Admission.GUEST_KEY
+    with tempfile.TemporaryDirectory() as folder:
+        patched = Path(folder) / "patched.sav"
+        packed = Path(folder) / "packed.sav"
+        core.patch(
+            COMPANIES_SAVE,
+            patched,
+            {
+                "DATE": {0: {"pause_mode": 1}},
+                "PLYR": {0: {"is_ai": 0}, 1: {"is_ai": 1}},
+            },
+        )
+        data = savegame.set_allow_list(patched.read_bytes(), {0: (key,), 1: (key,)})
+        savegame.compress_ottx(data, packed)
+        return packed.read_bytes()
+
+
+def enter_guest_game(
+    server: gui_network.Admission,
+    compressed: bytes,
+    clients: tuple[tuple[int, int, str, str], ...],
+    server_name: str = "Peer server",
+    max_companies: int = 15,
+) -> tuple[Step, ...]:
+    """From the title screen, join `server` on port 4001, load `compressed`, and enter the game."""
+    welcome = server.welcome(2)
+    infos = b"".join(server.client_info(*entry) for entry in clients)
+    rounds = server.map_rounds(compressed)
+    first_frame = server.frame(0, 0, token=1)
+    config = server.config_update(max_companies, server_name)
+    transfer = [
+        answers("server: map part 1", serve("server", rounds[0]), after=6),
+        *(
+            answers(
+                f"server: map part {index}",
+                serve("server", chunk, idle=True),
+                after=4,
+            )
+            for index, chunk in enumerate(rounds[1:], 2)
+        ),
+    ]
+    return (
+        played(
+            click("title menu: open the server list", 319, 244),
+            serve("server", JOINABLE.answer()),
+        ),
+        played(
+            click("list: join the server", 465, 430),
+            serve("server", server.ask()),
+        ),
+        unseen(answers("server: admit", serve("server", server.admit()), after=6)),
+        unseen(
+            answers(
+                "server: welcome and initial clients",
+                serve("server", welcome, infos),
+                after=6,
+            )
+        ),
+        *transfer,
+        answers(
+            "server: first frame and configuration",
+            serve("server", first_frame, config),
+            after=20,
+        ),
+    )
+
+
+def guest_chat_steps(
+    server: gui_network.Admission,
+    compressed: bytes,
+) -> tuple[Step, ...]:
+    """Steps for `gui-chat`: four chat keys, sending, Tab completion, colours/wrap/expiry,
+    scroll/drag/cursor/full-console, newspaper moving up and down, and interface scale."""
+    welcome = server.welcome(2)
+    infos = b"".join(
+        (
+            server.client_info(1, gui_network.COMPANY_SPECTATOR, "ServerHost"),
+            server.client_info(2, 0, "Guest", server.GUEST_KEY),
+            server.client_info(3, 0, "Paddler"),
+            server.client_info(4, gui_network.COMPANY_SPECTATOR, "Padton"),
+        )
+    )
+    rounds = server.map_rounds(compressed)
+    enter = (
+        played(
+            click("title menu: open the server list", 319, 244),
+            serve("server", JOINABLE.answer()),
+        ),
+        played(
+            click("list: join the server", 465, 430),
+            serve("server", server.ask()),
+        ),
+        unseen(answers("server: admit", serve("server", server.admit()), after=6)),
+        unseen(
+            answers(
+                "server: welcome and initial clients",
+                serve("server", welcome, infos),
+                after=6,
+            )
+        ),
+        answers("server: map part 1", serve("server", rounds[0]), after=6),
+        *(
+            answers(
+                f"server: map part {index}",
+                serve("server", chunk, idle=True),
+                after=4,
+            )
+            for index, chunk in enumerate(rounds[1:], 2)
+        ),
+        answers(
+            "server: enter company 0",
+            serve(
+                "server",
+                server.move(2, 0),
+                server.frame(0, 0, token=1),
+                server.config_update(15, "Chat server"),
+            ),
+            after=20,
+        ),
+    )
+    move_teammate = (
+        server.client_info(3, gui_network.COMPANY_SPECTATOR, "Paddler"),
+        server.frame(0, 0),
+    )
+    keepalive_tab = server.frame(0, 0)
+    lines_batch = (
+        server.frame(0, 0),
+        server.chat(gui_network.ACTION_CHAT, 1, "Public line from host"),
+        server.chat(gui_network.ACTION_CHAT_COMPANY, 2, "Company chat line"),
+        server.chat(gui_network.ACTION_SERVER_MESSAGE, 1, "Server notice line"),
+        server.external_chat("IRC", 12, "Bot", "White external message"),
+        server.external_chat(
+            "IRC",
+            14,
+            "Bot",
+            "A long yellow external chat message that wraps onto more than one line inside the box",
+        ),
+        server.external_chat("IRC", 10, "Bot", "Sixth line pushes the first one off"),
+    )
+    keepalive_expire = server.frame(0, 0)
+    fresh_batch = (
+        server.frame(0, 0),
+        server.chat(gui_network.ACTION_CHAT, 4, "Fresh line over the map"),
+        server.external_chat("IRC", 13, "Relay", "Second fresh line for undraw"),
+    )
+    keepalive_console = server.frame(0, 0)
+    news_packet = server.custom_news("Railway newspaper headline for chat test!", 1)
+    news_frame = server.frame(1, 1)
+    scale_batch = (
+        server.frame(1, 1),
+        server.chat(gui_network.ACTION_CHAT, 1, "Line before interface scale change"),
+        server.external_chat("IRC", 14, "Bot", "Second line shown while rescaling"),
+    )
+    return (
+        *enter,
+        key("close the client list", "delete"),
+        # Four chat keys while Guest has a team member (Client 3 in Company 0).
+        together(
+            "chat keys with a team member: Return opens team chat",
+            key("", "return"),
+            key("", "escape"),
+        ),
+        together(
+            "chat keys with a team member: Shift, Ctrl, Ctrl+Shift",
+            key("", "shift+return"),
+            key("", "escape"),
+            key("", "ctrl+return"),
+            key("", "escape"),
+            key("", "ctrl+shift+return"),
+            key("", "escape"),
+        ),
+        # Move teammate out of Company 0: Return opens All chat; Ctrl and Ctrl+Shift still open
+        # Company and Server chat for a lone player.
+        unseen(
+            answers(
+                "server: teammate moves to spectators",
+                serve("server", *move_teammate, idle=True),
+            )
+        ),
+        together(
+            "Ctrl+Return without a team member opens company chat",
+            key("", "ctrl+return"),
+            key("", "escape"),
+        ),
+        together(
+            "Ctrl+Shift+Return without a team member opens server chat",
+            key("", "ctrl+shift+return"),
+            key("", "escape"),
+        ),
+        key("Return without a team member opens All chat", "return"),
+        together(
+            "chat: send by the Send button",
+            text("", "Hello button"),
+            click("", 609, 461),
+        ),
+        together(
+            "chat: send by Return",
+            key("", "shift+return"),
+            text("", "Hello return"),
+            key("", "return"),
+        ),
+        together(
+            "chat: sending empty text sends nothing",
+            key("", "shift+return"),
+            key("", "return"),
+        ),
+        played(
+            together(
+                "chat: cancel with close button sends nothing",
+                key("", "shift+return"),
+                text("", "Not sent"),
+                click("", 6, 461),
+            ),
+            serve("server", keepalive_tab, idle=True),
+            after=1,
+        ),
+        # Tab completion: clients before towns, start of line `: `, after word ` `, wrap, reset.
+        key("chat: open for Tab completion", "shift+return"),
+        text("chat: type prefix matching players and town", "Pad"),
+        key("chat: Tab completes first player with colon", "tab"),
+        key("chat: Tab completes second player", "tab"),
+        key("chat: Tab completes town after players", "tab"),
+        key("chat: Tab wraps back to initial text", "tab"),
+        key("chat: Tab cycles back to first player", "tab"),
+        together(
+            "chat: after a word, Tab appends space and typing resets",
+            key("", "ctrl+u"),
+            text("", "hi Pad"),
+            key("", "tab"),
+            text("", "x"),
+            key("", "tab"),
+        ),
+        key("chat: close after Tab completion", "escape"),
+        # Coloured, wrapped, overflowing lines; expiry; reappear when chat window opens.
+        answers(
+            "server: six coloured and wrapped chat lines",
+            serve("server", *lines_batch, idle=True),
+        ),
+        answers(
+            "wait until chat lines expire",
+            serve("server", keepalive_expire, idle=True),
+            after=200,
+        ),
+        key("chat: open window brings expired lines back", "shift+return"),
+        key("chat: close window hides expired lines again", "escape"),
+        # Over scrolling view, window dragged across it, cursor on it, full-screen console.
+        answers(
+            "server: fresh lines over the map",
+            serve("server", *fresh_batch, idle=True),
+        ),
+        move("move cursor onto the chat box", 80, 420),
+        drag(
+            "scroll the main view behind the chat box",
+            (320, 240),
+            (220, 180),
+            button=RIGHT,
+        ),
+        together(
+            "drag town directory across the chat box and close it",
+            key("", "f5"),
+            drag("", (100, 30), (80, 360)),
+            key("", "delete"),
+        ),
+        together(
+            "open console to full size, hiding the chat box",
+            key("", "backquote"),
+            key("", "ctrl+return"),
+        ),
+        played(
+            text("close console, chat box redraws", "`"),
+            serve("server", keepalive_console, idle=True),
+            after=2,
+        ),
+        # Newspaper above chat window: open moves newspaper up, close moves it down again (#1510).
+        unseen(
+            answers(
+                "server: send a newspaper item",
+                serve("server", news_packet, news_frame, idle=True),
+            )
+        ),
+        tool("messages menu: show the newspaper", "messages", 28, 100),
+        key("chat: open while newspaper is shown moves newspaper up", "shift+return"),
+        key("chat: close moves newspaper down again", "escape"),
+        key("close the newspaper", "space"),
+        # Change interface scale from game options while chat lines show.
+        answers(
+            "server: lines shown before scaling",
+            serve("server", *scale_batch, idle=True),
+        ),
+        together(
+            "game options: double interface scale while chat lines show",
+            *GRAPHICS_OPTIONS,
+            click("", 283, 127, 30),
+        ),
+    )
+
+
+def guest_rtl_steps(
+    server: gui_network.Admission,
+    compressed: bytes,
+) -> tuple[Step, ...]:
+    """Steps for `gui-chat-right-to-left`: RTL client list, tooltips, chat window, and a
+    taller-than-screen chat box at 175% interface scale."""
+    welcome = server.welcome(2)
+    infos = b"".join(
+        (
+            server.client_info(1, 0, "Host"),
+            server.client_info(
+                2, gui_network.COMPANY_SPECTATOR, "Guest", server.GUEST_KEY
+            ),
+            server.client_info(3, 1, "BotPeer"),
+        )
+    )
+    rounds = server.map_rounds(compressed)
+    first_frame = server.frame(0, 0, token=1)
+    config = server.config_update(15, "RTL Server")
+    keepalive_rtl = server.frame(0, 0)
+    lines = (
+        server.frame(0, 0),
+        server.chat(gui_network.ACTION_CHAT, 1, "RTL line from host"),
+        server.external_chat(
+            "IRC",
+            14,
+            "Bot",
+            "A wrapped line inside a chat box taller than the 1024x768 screen at 175 percent scale",
+        ),
+        server.external_chat("IRC", 12, "Bot", "Third line in the tall chat box"),
+    )
+    keepalive = server.frame(0, 0)
+    return (
+        played(
+            click("title menu: open the server list", 511, 388),
+            serve("server", JOINABLE.answer()),
+        ),
+        played(
+            click("list: join the server", 290, 690),
+            serve("server", server.ask()),
+        ),
+        unseen(answers("server: admit", serve("server", server.admit()), after=6)),
+        unseen(
+            answers(
+                "server: welcome and initial clients",
+                serve("server", welcome, infos),
+                after=6,
+            )
+        ),
+        answers("server: map part 1", serve("server", rounds[0]), after=6),
+        *(
+            answers(
+                f"server: map part {index}",
+                serve("server", chunk, idle=True),
+                after=4,
+            )
+            for index, chunk in enumerate(rounds[1:], 2)
+        ),
+        answers(
+            "server: first frame and configuration",
+            serve("server", first_frame, config),
+            after=20,
+        ),
+        # RTL client list buttons, icons and tooltips, plus opening the RTL chat window from a button.
+        move("RTL tooltip: company join button", 706, 221, 25),
+        move("RTL tooltip: client chat button", 678, 245, 25),
+        move("RTL tooltip: host player icon", 1013, 245, 25),
+        move("RTL tooltip: self player icon", 1013, 341, 25),
+        played(
+            together(
+                "RTL client list: chat to Host and send",
+                click("", 678, 245),
+                text("", "Hello RTL"),
+                key("", "return"),
+            ),
+            serve("server", keepalive_rtl),
+            after=4,
+        ),
+        answers(
+            "server: chat lines into taller-than-screen box",
+            serve("server", *lines, idle=True),
+        ),
+        move("move cursor over the tall chat box", 500, 500),
+        drag("scroll view behind tall chat box", (500, 350), (400, 280), button=RIGHT),
+        answers(
+            "wait until tall chat box lines expire",
+            serve("server", keepalive, idle=True),
+            after=200,
+        ),
+        key("chat: open RTL chat window to bring expired lines back", "shift+return"),
+    )
+
+
+def host_client_list_steps() -> tuple[Step, ...]:
+    """Steps for `gui-client-list-host`: Ctrl+Generate server, rename, visibility and all GC
+    connection types, three joined players, chat, authorize, modal admin queries, reset, and
+    company join/found."""
+    p1, p2, p3 = (gui_network.Player(seed) for seed in (0x33, 0x34, 0x35))
+    gc_types = (
+        ("direct", gui_network.DIRECT),
+        ("STUN", gui_network.STUN_TYPE),
+        ("TURN", gui_network.TURN_TYPE),
+    )
+    return (
+        click("title menu: open the server list", 319, 244),
+        click("start a server", 560, 450),
+        together(
+            "start server by Ctrl+Generate and pause",
+            replace(click("", 240, 270, ctrl=True), wait=60),
+            click("", 10, 11),
+        ),
+        # Bind a scripted listener AFTER the game is already listening, exercising the own-bind
+        # guard in `exports::listen` before GC connects and players join the game's listener.
+        unseen(
+            answers(
+                "listen for the Game Coordinator while server listens",
+                f"listen gc {gui_network.COORDINATOR}",
+                after=1,
+            )
+        ),
+        # Server and player name queries: cancel and accept each.
+        together(
+            "server name: open and cancel",
+            click("", 204, 61),
+            key("", "escape"),
+        ),
+        type_in("server name: rename server", (204, 61), "Renamed host"),
+        together(
+            "player name: open and cancel",
+            click("", 204, 132),
+            key("", "escape"),
+        ),
+        type_in("player name: rename host", (204, 132), "HostTwo"),
+        # Visibility to each value and every Game Coordinator connection type.
+        played(
+            choose("visibility: public, GC answers Isolated", (174, 75), 97),
+            serve("gc", gui_network.registered("+HOST1", gui_network.ISOLATED)),
+        ),
+        *(
+            answers(
+                f"GC: connection type {label}",
+                serve("gc", gui_network.registered("+HOST1", kind), idle=True),
+            )
+            for label, kind in gc_types
+        ),
+        played(
+            choose("visibility: invite-only, GC answers Unlisted", (174, 75), 107),
+            serve("gc", gui_network.registered("+HOST1", gui_network.UNLISTED)),
+        ),
+        choose("visibility: back to local", (174, 75), 87),
+        # Three players join and advance to `STATUS_PRE_ACTIVE` on distinct loopback IPs.
+        join_peer("p1", p1, "Alice"),
+        join_peer("p2", p2, "Bob"),
+        join_peer("p3", p3, "Cara"),
+        # Tooltips of every button kind and self player icon (hover).
+        move("tooltip: company admin button", 198, 155, 25),
+        move("tooltip: company chat button", 183, 155, 25),
+        move("tooltip: spectators chat button", 183, 185, 25),
+        move("tooltip: spectators join button", 167, 185, 25),
+        move("tooltip: remote client admin button", 198, 200, 25),
+        move("tooltip: client chat button", 183, 200, 25),
+        move("tooltip: client authorize button", 167, 200, 25),
+        move("tooltip: self player icon", 7, 170, 25),
+        # Disabled buttons do nothing.
+        unseen(click("self admin button is disabled", 198, 170)),
+        unseen(click("spectators admin button is disabled", 198, 185)),
+        # Chat to company, spectators (delivers to Alice, Bob, Cara), and Alice alone.
+        together(
+            "chat to company",
+            click("", 183, 155),
+            text("", "Hi team"),
+            key("", "return"),
+        ),
+        together(
+            "chat to spectators",
+            click("", 183, 185),
+            text("", "Hi specs"),
+            key("", "return"),
+        ),
+        together(
+            "chat to Alice",
+            click("", 183, 200),
+            text("", "Hi Alice"),
+            key("", "return"),
+        ),
+        # Authorize Alice (spectator).
+        click("authorize Alice for company 0", 167, 200),
+        # Company admin menu: Reset is disabled while company has clients; close outside.
+        carry(
+            "company admin menu: reset disabled, close outside",
+            (198, 155),
+            (198, 165, 6),
+            (300, 200, 2),
+        ),
+        # Kick second player (Bob, row 4, y=215) while Alice, Bob, Cara are live.
+        drag(
+            "Bob: open admin menu and choose Kick",
+            (198, 215),
+            (198, 224),
+        ),
+        click("click Cara admin while modal question is open", 198, 230),
+        click("kick Bob: answer No", 72, 187),
+        drag(
+            "Bob: choose Kick again",
+            (198, 215),
+            (198, 224),
+        ),
+        click("kick Bob: answer Yes", 167, 187),
+        # Ban Cara (now row 4, y=215, on 127.0.0.4): Alice (127.0.0.2) remains connected.
+        drag(
+            "Cara: choose Ban",
+            (198, 215),
+            (198, 236),
+        ),
+        click("ban Cara: answer Yes", 167, 187),
+        together(
+            "chat to Alice after banning Cara proves Alice remains connected",
+            click("", 183, 200),
+            text("", "Still here Alice"),
+            key("", "return"),
+        ),
+        # Become spectator, hover New Company, rejoin company 0, leave, found company 1,
+        # leave company 1, then reset nonzero company 1 (No, Yes) while company 0 survives.
+        click("become a spectator", 167, 185),
+        move("tooltip: new company button", 197, 155, 25),
+        click("rejoin existing company 0", 167, 170),
+        click("become a spectator again", 167, 185),
+        click("found a second company (company 1)", 197, 155),
+        click("become a spectator from company 1", 167, 200),
+        drag("company 1: choose Reset (nonzero company)", (198, 185), (198, 194)),
+        click("reset company 1: answer No", 72, 187),
+        drag("company 1: choose Reset again", (198, 185), (198, 194)),
+        click("reset company 1: answer Yes", 167, 187),
+    )
+
+
+def guest_client_list_steps(server: gui_network.Admission) -> tuple[Step, ...]:
+    """Steps for `gui-client-list-guest`: 15 clients, disabled AI join, scroll/hover/resize,
+    move, peer rename/move/quit, and chat window closing when its target leaves."""
+    clients = (
+        (1, 0, "Host", ""),
+        (2, gui_network.COMPANY_SPECTATOR, "Guest", server.GUEST_KEY),
+        *((cid, 0, f"Human {cid:02}", "") for cid in range(3, 8)),
+        *((cid, 1, f"AI {cid:02}", "") for cid in range(8, 11)),
+        *(
+            (cid, gui_network.COMPANY_SPECTATOR, f"Spec {cid:02}", "")
+            for cid in range(11, 16)
+        ),
+    )
+    enter = enter_guest_game(
+        server,
+        guest_companies_map(),
+        clients,
+        server_name="Guest target",
+        max_companies=10,
+    )
+    renamed_self = (
+        server.client_info(
+            2, gui_network.COMPANY_SPECTATOR, "GuestTwo", server.GUEST_KEY
+        ),
+        server.frame(0, 0),
+    )
+    keepalive = server.frame(0, 0)
+    moved_self = (
+        server.move(2, 0),
+        server.client_info(2, 0, "GuestTwo", server.GUEST_KEY),
+        server.frame(0, 0),
+    )
+    peer_updates = (
+        server.client_info(3, 0, "Renamed03"),
+        server.client_info(4, gui_network.COMPANY_SPECTATOR, "Human 04"),
+        server.quit(15),
+        server.frame(0, 0),
+    )
+    quit_chat_target = (server.quit(3), server.frame(0, 0))
+    return (
+        *enter,
+        unseen(click("guest cannot rename the server", 204, 61)),
+        played(
+            type_in("guest renames itself", (204, 94), "GuestTwo"),
+            serve("server", *renamed_self),
+        ),
+        move("hover over a row in the list", 80, 147),
+        move("tooltip: host player icon", 7, 147, 25),
+        wheel("scroll list down by wheel", 80, 200, -4),
+        drag("scroll list back by scrollbar", (213, 250), (213, 130)),
+        unseen(click("AI company join button is disabled", 180, 237)),
+        move("tooltip: disabled AI join button", 180, 237, 25),
+        played(
+            drag("make the list as small as it gets", (213, 312), (100, 150)),
+            serve("server", keepalive, idle=True),
+            after=1,
+        ),
+        drag("make the list larger", (187, 192), (280, 380)),
+        played(
+            click("ask to join human company 0", 248, 132),
+            serve("server", *moved_self),
+        ),
+        move("tooltip: self player icon", 7, 147, 25),
+        answers(
+            "server: rename client 3, move client 4, remove client 15",
+            serve("server", *peer_updates, idle=True),
+        ),
+        click("open chat window to Renamed03", 265, 162),
+        answers(
+            "server: Renamed03 leaves, closing the chat window",
+            serve("server", *quit_chat_target, idle=True),
+        ),
+    )
+
+
 # A server that the player can join, and one for each reason against it.
 JOINABLE = Game("Joinable", hours=100)
 SERVERS = {
@@ -2529,6 +3159,89 @@ SCRIPTS = {
             "misc": {**LARGE_SCREEN["misc"], "language": "hebrew.lng"},
             "network": {"last_joined": "127.0.0.1:4001", "client_name": "Guest"},
         },
+    ),
+    # Client list on a server started by Ctrl+Generate: renames, visibility and GC connection
+    # types, joined players, chat, authorize, modal admin menus, reset, and joining/founding.
+    "gui-client-list-host": replace(
+        at_title(
+            {},
+            *host_client_list_steps(),
+            settings={
+                "network": {
+                    "server_name": "Host server",
+                    "server_port": 0,
+                    "client_name": "Host",
+                    "max_init_time": 32000,
+                    "max_join_time": 32000,
+                    "server_game_type": "local",
+                },
+                "gui": {"threaded_saves": "false"},
+                "server_bind_addresses": {"127.0.0.1": ""},
+                "game_creation": {"map_x": 6, "map_y": 6},
+            },
+        ),
+        commands=("CmdCompanyAllowListCtrl", "CmdCompanyCtrl"),
+        saveless=False,
+    ),
+    # Client list as a guest with 15 clients, a human company and an AI company, hover/scroll/
+    # resize, move, peer updates, and a chat window closing when its target leaves.
+    "gui-client-list-guest": replace(
+        at_title(
+            {"server": 4001},
+            *guest_client_list_steps(gui_network.Admission()),
+            settings={
+                "network": {
+                    "last_joined": "127.0.0.1:4001",
+                    "client_name": "Guest",
+                }
+            },
+        ),
+        saveless=False,
+    ),
+    # Chat window and chat box as a guest: all four chat keys, sending, Tab completion, colours,
+    # wrapping, expiry and return, scrolling/drag/cursor/full console, newspaper, and rescaling.
+    "gui-chat": replace(
+        at_title(
+            {"server": 4001},
+            *guest_chat_steps(gui_network.Admission(), SAVE.read_bytes()),
+            settings={
+                "network": {
+                    "last_joined": "127.0.0.1:4001",
+                    "client_name": "Guest",
+                },
+                "gui": {
+                    "network_chat_timeout": 2,
+                    "network_chat_box_height": 5,
+                    "network_chat_box_width_pct": 60,
+                },
+            },
+        ),
+        files=CLEAR_CONSOLE,
+        saveless=False,
+    ),
+    # Client list and chat box from right to left at 175% scale, with a box taller than screen.
+    "gui-chat-right-to-left": replace(
+        at_title(
+            {"server": 4001},
+            *guest_rtl_steps(gui_network.Admission(), guest_companies_map()),
+            settings={
+                "misc": {
+                    "resolution": "1024,768",
+                    "gui_scale": 175,
+                    "language": "hebrew.lng",
+                },
+                "network": {
+                    "last_joined": "127.0.0.1:4001",
+                    "client_name": "Guest",
+                },
+                "gui": {
+                    "network_chat_timeout": 2,
+                    "network_chat_box_height": 255,
+                    "network_chat_box_width_pct": 100,
+                },
+            },
+        ),
+        saveless=False,
     ),
     "gui-toolbar": Script(
         "32bpp-anim",
@@ -4373,6 +5086,478 @@ giant_screenshot = SHIFT+X
         ),
         refresh_rate=165,
     ),
+    # The settings tree of the game options: every page unfolded by click, expand and collapse
+    # all, each restriction and type, all three hidden-result warnings, every kind of setting
+    # control (switch, both arrows to both limits, special zero, typed money value and Default,
+    # dropdown closed by its own button, uneditable setting with scrolling help text), and reset
+    # all refused then confirmed.
+    "gui-options-settings": Script(
+        "32bpp-optimized",
+        (
+            together(
+                "open the game options on the advanced tab and make them tall",
+                menu("settings"),
+                click("", 80, 28),
+                click("", 475, 82),
+                drag("", (320, 56), (320, 28)),
+                drag("", (518, 396), (518, 466)),
+            ),
+            # Unfold every page by click (bottom to top so earlier rows keep their places;
+            # panel rows are 16 px high starting at y=125, so row r has middle 133 + 16*r).
+            together(
+                "settings tree: unfold network, competitors, environment and its subpages",
+                click("", 200, 341),  # Network (row 13)
+                click("", 200, 325),  # Competitors (row 12)
+                click("", 200, 341),  # Computer players (row 13)
+                click("", 200, 309),  # Environment (row 11)
+                wheel(
+                    "", 250, 200, -4
+                ),  # Scroll down 4 rows so Environment's 6 subpages sit at rows 8..13
+                click("", 200, 341),  # Trees (visible row 13)
+                click("", 200, 325),  # Cargo distribution (visible row 12)
+                click("", 200, 309),  # Industries (visible row 11)
+                click("", 200, 293),  # Towns (visible row 10)
+                click("", 200, 277),  # Authorities (visible row 9)
+                click("", 200, 261),  # Time (visible row 8)
+                wheel("", 250, 200, 4),  # Scroll back to row 0
+            ),
+            together(
+                "settings tree: unfold world generation, disasters, limitations and vehicles",
+                click("", 200, 293),  # World generation (row 10)
+                click("", 200, 277),  # Disasters (row 9)
+                click("", 200, 261),  # Limitations (row 8)
+                click("", 200, 245),  # Vehicles (row 7)
+                click("", 200, 293),  # Orders (row 10)
+                click("", 200, 277),  # Routing (row 9)
+                click("", 200, 261),  # Physics (row 8)
+            ),
+            together(
+                "settings tree: unfold accounting, company, advisors and interface",
+                click("", 200, 229),  # Accounting (row 6)
+                click("", 200, 213),  # Company (row 5)
+                click("", 200, 197),  # Advisors (row 4)
+                click("", 200, 181),  # Interface (row 3)
+                click("", 200, 229),  # Construction (row 6)
+                click("", 200, 213),  # Viewports (row 5)
+                click("", 200, 197),  # General (row 4)
+            ),
+            together(
+                "settings tree: unfold sound, graphics and localisation",
+                click("", 200, 165),  # Sound (row 2)
+                click("", 200, 149),  # Graphics (row 1)
+                click("", 200, 133),  # Localisation (row 0)
+            ),
+            click("settings tree: collapse all", 319, 360),
+            click("settings tree: expand all", 189, 360),
+            together(
+                "settings tree: filter for feeder payment share",
+                click("", 338, 114),
+                text("", "feeder", 10),
+            ),
+            click("settings tree: raise feeder payment share (game setting)", 169, 149),
+            choose(
+                "settings tree: restrict to basic (category warning)", (348, 86), 98
+            ),
+            choose(
+                "settings tree: type client (category and type warning)",
+                (348, 100),
+                142,
+            ),
+            choose("settings tree: restrict to all (type warning)", (348, 86), 118),
+            choose("settings tree: restrict to advanced", (348, 86), 108),
+            choose(
+                "settings tree: restrict to changed against default", (348, 86), 128
+            ),
+            choose("settings tree: restrict to changed against new", (348, 86), 138),
+            choose("settings tree: type game", (348, 100), 122),
+            choose("settings tree: type company", (348, 100), 132),
+            together(
+                "settings tree: show all categories and types",
+                choose("", (348, 86), 118),
+                choose("", (348, 100), 112),
+            ),
+            together(
+                "settings tree: filter for autorenew settings",
+                click("", 338, 114),
+                key("", "ctrl+u"),
+                text("", "autorenew", 10),
+            ),
+            click("settings tree: toggle autorenew switch (company setting)", 162, 149),
+            together(
+                "settings tree: open money query for autorenew money",
+                click("", 260, 181),
+                click("", 260, 181),
+            ),
+            together(
+                "settings tree: type money value in USD",
+                key("", "ctrl+u"),
+                text("", "500000", 5),
+                key("", "return"),
+            ),
+            together(
+                "settings tree: reset autorenew money via Default button",
+                click("", 260, 181),
+                click("", 230, 260),
+            ),
+            together(
+                "settings tree: filter for graph line thickness",
+                click("", 338, 114),
+                key("", "ctrl+u"),
+                text("", "graph line", 10),
+            ),
+            together(
+                "settings tree: step graph line thickness down to minimum",
+                click("", 158, 149, 15),
+                click("", 158, 149, 15),
+            ),
+            together(
+                "settings tree: step graph line thickness up to maximum",
+                click("", 169, 149, 15),
+                click("", 169, 149, 15),
+                click("", 169, 149, 15),
+                click("", 169, 149, 15),
+            ),
+            together(
+                "settings tree: filter for hover delay (special zero)",
+                click("", 338, 114),
+                key("", "ctrl+u"),
+                text("", "hover", 10),
+            ),
+            click("settings tree: step hover delay down to special zero", 169, 165, 15),
+            click("settings tree: step hover delay up past special zero", 181, 165, 15),
+            together(
+                "settings tree: filter for smallmap land colour dropdown",
+                click("", 338, 114),
+                key("", "ctrl+u"),
+                text("", "smallmap", 10),
+            ),
+            click("settings tree: open smallmap land colour dropdown", 162, 149),
+            click(
+                "settings tree: close smallmap land colour dropdown by its own button",
+                162,
+                149,
+            ),
+            together(
+                "settings tree: filter for uneditable timekeeping units",
+                click("", 338, 114),
+                key("", "ctrl+u"),
+                text("", "timekeeping", 10),
+            ),
+            click(
+                "settings tree: click uneditable setting to show long help text",
+                175,
+                165,
+            ),
+            click("settings tree: scroll help text down", 507, 438),
+            together(
+                "settings tree: clear filter and click reset all",
+                click("", 338, 114),
+                key("", "ctrl+u"),
+                click("", 449, 360),
+            ),
+            click("reset all confirmation: refuse", 271, 269),
+            click("settings tree: click reset all again", 449, 360),
+            click("reset all confirmation: confirm", 366, 269),
+        ),
+        ("CmdChangeSetting", "CmdChangeCompanySetting"),
+        settings={
+            "gui": {"settings_restriction_mode": 2, "hover_delay_ms": 50},
+            "locale": {"currency": "USD"},
+        },
+        changes=PAUSED,
+    ),
+    # General, graphics and sound tabs of the game options: autosave, survey switch, refresh rate
+    # with its warning, chunky bevels, both font switches, sound and music sets, the jukebox,
+    # automatic scale on and off, and scale slider dragged with and without Ctrl.
+    "gui-options-tabs": Script(
+        "32bpp-optimized",
+        (
+            menu("settings"),
+            click("settings menu: open the game options", 80, 28),
+            click("game options: open autosave choices", 319, 166),
+            click("game options: choose autosave every 30 minutes", 319, 196),
+            click("game options: enable survey participation", 143, 245),
+            click("game options: disable survey participation", 143, 245),
+            click("game options: turn to sound", 319, 82),
+            click("game options: open sound sets", 283, 202),
+            click("game options: choose NoSound sound set", 283, 224),
+            click("game options: open music sets", 283, 283),
+            click("game options: choose NoMusic music set", 283, 305),
+            click("game options: open the jukebox", 497, 304),
+            click("close the jukebox", 6, 28),
+            click("game options: turn to graphics", 241, 82),
+            click("game options: toggle chunky bevels off", 143, 166),
+            click("game options: toggle font anti-aliasing", 143, 198),
+            click(
+                "game options: enable sprite font (disables anti-aliasing)", 143, 182
+            ),
+            click("game options: disable sprite font", 143, 182),
+            click("game options: open refresh rates", 414, 252),
+            click("game options: choose 75 Hz (shows warning)", 414, 286),
+            click("dismiss refresh rate warning", 188, 220),
+            click("game options: turn automatic scale on", 143, 150),
+            click("game options: turn automatic scale off", 143, 150),
+            drag(
+                "game options: drag scale slider without Ctrl (snaps to 125%)",
+                (215, 131),
+                (228, 131),
+                20,
+            ),
+            with_ctrl(
+                drag(
+                    "game options: drag scale slider with Ctrl (smooth)",
+                    (228, 131),
+                    (255, 131),
+                    20,
+                )
+            ),
+        ),
+        files={
+            "baseset/quiet/quiet.obs": (
+                b"[metadata]\nname = Quiet\nshortname = QIET\nversion = 1\n"
+                b"description = Quiet test sound set\n[files]\nsamples =\n[md5s]\n[origin]\ndefault = Harness\n"
+            ),
+            "baseset/texts/texts.obm": base_sets.music(
+                text_files.MUSIC,
+                "TXTS",
+                {"theme": "theme.mid"},
+                "[names]\ntheme.mid = Theme\n",
+            ).replace(base_sets.WRONG.encode(), base_sets.md5(base_sets.DATA).encode()),
+            "baseset/texts/theme.mid": base_sets.DATA,
+        },
+        changes=PAUSED,
+    ),
+    # The game options opened from the title screen: menu-specific setting type names, "changed
+    # against new" disabled, a new-game setting written to openttd.cfg, and choosing a base
+    # graphics set again so closing reloads the title menu.
+    "gui-options-title": Script(
+        "32bpp-optimized",
+        (
+            click("title menu: open the game options", 319, 274),
+            click("game options: turn to advanced", 475, 82),
+            click("game options: open setting types (menu names)", 348, 128),
+            click("game options: choose game settings", 348, 150),
+            click(
+                "game options: open restrictions (changed against new greyed out)",
+                348,
+                114,
+            ),
+            click("game options: choose all settings", 348, 146),
+            click("game options: unfold accounting", 200, 193),
+            click("game options: select inflation (shows menu type label)", 240, 225),
+            click("game options: toggle inflation for new games", 162, 225),
+            click("game options: turn to graphics", 241, 82),
+            click("game options: open base graphics sets", 238, 351),
+            click("game options: choose OpenGFX again (marks reload)", 238, 365),
+            click("game options: close to reload the title menu", 121, 56, 40),
+        ),
+        settings={
+            "gui": {"autosave_on_exit": "false", "settings_restriction_mode": 2},
+            "network": {"participate_survey": "no"},
+        },
+        networked=True,
+        loads=False,
+        saveless=True,
+    ),
+    # The custom currency window: every button to both limits, each text typed, cancelled and
+    # emptied, a rate and a year outside their range, and closing game options over it.
+    "gui-custom-currency": Script(
+        "32bpp-optimized",
+        (
+            menu("settings"),
+            click("settings menu: open the game options", 80, 28),
+            click("game options: open the currencies", 319, 205),
+            wheel("currencies: scroll to the bottom", 300, 300, -30),
+            click("currencies: choose custom currency", 250, 455),
+            drag("custom currency: move window off centre", (320, 184), (320, 290)),
+            together(
+                "game options: reselect custom currency (closes moved window and reopens centred)",
+                click("", 319, 205),
+                wheel("", 300, 300, -30),
+                click("", 250, 455),
+            ),
+            click("custom currency: raise rate to 2", 212, 206),
+            click("custom currency: lower rate back to 1 (disables down)", 200, 206),
+            together(
+                "custom currency: open rate query and cancel it",
+                click("", 335, 206),
+                key("", "escape"),
+            ),
+            together(
+                "custom currency: submit empty rate (refused)",
+                click("", 335, 206),
+                key("", "ctrl+u"),
+                key("", "return"),
+            ),
+            together(
+                "custom currency: type rate above UINT16_MAX (clamps to 65535)",
+                click("", 335, 206),
+                key("", "ctrl+u"),
+                text("", "99999", 5),
+                key("", "return"),
+            ),
+            click("custom currency: lower rate from 65535 to 65534", 200, 206),
+            click("custom currency: raise rate back to 65535 (disables up)", 212, 206),
+            together(
+                "custom currency: type rate 0 (clamps to 1)",
+                click("", 335, 206),
+                key("", "ctrl+u"),
+                text("", "0", 5),
+                key("", "return"),
+            ),
+            together(
+                "custom currency: type rate 42",
+                click("", 335, 206),
+                key("", "ctrl+u"),
+                text("", "42", 5),
+                key("", "return"),
+            ),
+            together(
+                "custom currency: edit separator past 7-byte limit via button",
+                click("", 206, 222),
+                key("", "ctrl+u"),
+                text("", "123456789", 5),
+                key("", "return"),
+            ),
+            together(
+                "custom currency: open separator via text and cancel",
+                click("", 335, 222),
+                key("", "escape"),
+            ),
+            together(
+                "custom currency: empty separator",
+                click("", 335, 222),
+                key("", "ctrl+u"),
+                key("", "return"),
+            ),
+            together(
+                "custom currency: edit prefix past 15-byte limit via button",
+                click("", 206, 238),
+                key("", "ctrl+u"),
+                text("", "PREFIX_1234567890", 5),
+                key("", "return"),
+            ),
+            together(
+                "custom currency: open prefix via text and cancel",
+                click("", 335, 238),
+                key("", "escape"),
+            ),
+            together(
+                "custom currency: empty prefix",
+                click("", 335, 238),
+                key("", "ctrl+u"),
+                key("", "return"),
+            ),
+            together(
+                "custom currency: edit suffix past 15-byte limit via button",
+                click("", 206, 254),
+                key("", "ctrl+u"),
+                text("", "SUFFIX_1234567890", 5),
+                key("", "return"),
+            ),
+            together(
+                "custom currency: open suffix via text and cancel",
+                click("", 335, 254),
+                key("", "escape"),
+            ),
+            together(
+                "custom currency: empty suffix",
+                click("", 335, 254),
+                key("", "ctrl+u"),
+                key("", "return"),
+            ),
+            click("custom currency: raise euro year from never to 2000", 212, 270),
+            click("custom currency: raise euro year to 2001", 212, 270),
+            click("custom currency: lower euro year back to 2000", 200, 270),
+            click(
+                "custom currency: lower euro year to never (disables down)", 200, 270
+            ),
+            together(
+                "custom currency: type euro year below 2000 (clamps to 2000)",
+                click("", 335, 270),
+                key("", "ctrl+u"),
+                text("", "1999", 5),
+                key("", "return"),
+            ),
+            together(
+                "custom currency: type euro year above MAX_YEAR (clamps to 5000000)",
+                click("", 335, 270),
+                key("", "ctrl+u"),
+                text("", "9999999", 5),
+                key("", "return"),
+            ),
+            click("custom currency: lower euro year from 5000000", 200, 270),
+            click(
+                "custom currency: raise euro year back to 5000000 (disables up)",
+                212,
+                270,
+            ),
+            together(
+                "custom currency: open euro year query and cancel",
+                click("", 335, 270),
+                key("", "escape"),
+            ),
+            together(
+                "custom currency: empty euro year (sets never)",
+                click("", 335, 270),
+                key("", "ctrl+u"),
+                key("", "return"),
+            ),
+            together(
+                "custom currency: set non-empty prefix and suffix for config",
+                click("", 206, 238),
+                text("", "Q", 5),
+                key("", "return"),
+                click("", 206, 254),
+                text("", "z", 5),
+                key("", "return"),
+            ),
+            unseen(
+                click("custom currency: click preview (non-button click)", 320, 290)
+            ),
+            click("game options: close over custom currency window", 121, 56),
+        ),
+        changes=PAUSED,
+    ),
+    # The game options and custom currency window in Hebrew (right to left): currency window,
+    # settings tree, arrows, a setting's dropdown list, and the GUI scale slider.
+    "gui-options-right-to-left": Script(
+        "32bpp-optimized",
+        (
+            click("main toolbar: open the settings menu", 588, 11, 4),
+            click("settings menu: open the game options", 560, 28),
+            click("game options: open the currencies", 319, 205),
+            wheel("currencies: scroll to the bottom", 300, 300, -30),
+            click("currencies: choose custom currency", 350, 455),
+            click("custom currency: raise rate", 421, 206),
+            click("custom currency: lower rate", 433, 206),
+            click("custom currency: raise euro year", 421, 270),
+            click("custom currency: lower euro year", 433, 270),
+            click("custom currency: close window", 443, 184),
+            click("game options: turn to advanced", 125, 82),
+            click("settings tree: unfold graphics page", 440, 177),
+            click("settings tree: lower graph line thickness in RTL", 511, 273, 15),
+            click("settings tree: raise graph line thickness in RTL", 499, 273, 15),
+            click("settings tree: unfold localisation page", 440, 161),
+            click("settings tree: open velocity units dropdown in RTL", 505, 177),
+            click("settings tree: pick a velocity unit in RTL", 450, 201),
+            click("settings tree: open velocity units dropdown again in RTL", 505, 177),
+            click(
+                "settings tree: close velocity units dropdown by its own button in RTL",
+                505,
+                177,
+            ),
+            click("settings tree: expand all", 480, 324),
+            click("settings tree: collapse all", 319, 324),
+            click("game options: turn to graphics", 416, 82),
+            drag("game options: drag scale slider in RTL", (476, 131), (450, 131), 20),
+        ),
+        settings={
+            "misc": {"language": "hebrew.lng"},
+            "gui": {"settings_restriction_mode": 2},
+        },
+        changes=PAUSED,
+    ),
     "gui-drawing": Script(
         "32bpp-anim",
         (
@@ -5324,7 +6509,7 @@ sign_list = PERIOD
     "gui-spectator": Script(
         "32bpp-optimized",
         (
-            click("title: open the multiplayer window", 319, 234, 40),
+            click("title: open the multiplayer window", 319, 244, 40),
             together(
                 "multiplayer: type the player's name",
                 click("", 554, 28),
@@ -5367,7 +6552,7 @@ sign_list = PERIOD
         loads=False,
         files={**CLEAR_CONSOLE, "save/played.sav": COMPANIES_SAVE.read_bytes()},
         shows_folder=True,
-        title_steps=7,
+        networked=True,
     ),
     # The list of windows (`window.rs`, `window/list.rs`): their order, what closes with a
     # window, where the focus goes, and the news that waits for a frame.
@@ -7149,16 +8334,6 @@ industry_list = CTRL+SHIFT+J
             click("ships menu: open the list of a competitor", 420, 58),
             click("ships: open the menu of orders, which has no length", 457, 56),
             key("close the lists", "delete"),
-            click(
-                "main toolbar: end the pause, which opens a window of scripts", 10, 11
-            ),
-            key("close it", "delete"),
-            unseen(
-                move("main view: leave the button, whose tip is in the way", 320, 300)
-            ),
-            key("open the road vehicles once more", "shift+f2"),
-            sort_vehicles("profit this year", 3),
-            pause("road vehicles: sorted again after ten days", 1500),
         ),
         settings={"gui": {"advanced_vehicle_list": 0}},
         save=ROOT / "migration/saves/community-arctic-1970.sav",
@@ -7561,9 +8736,11 @@ industry_list = CTRL+SHIFT+J
             click("the question: answer no", 270, 271),
             click("screenshot window: ask for the view zoomed in", 70, 67),
             click("the question: answer yes", 367, 271),
+            tool("help menu: open the console", "help", 58, 20),
         ),
         settings={"misc": {"screenshot_format": "bmp"}},
         save=ROOT / "migration/saves/road-flooding.sav",
+        files=CLEAR_CONSOLE,
         screenshots=(
             "Unnamed, 1955-06-08.bmp",
             *(f"Unnamed, 1955-06-08#{serial}.bmp" for serial in range(1, 5)),
@@ -7784,6 +8961,12 @@ industry_list = CTRL+SHIFT+J
             click("lorry window: open its orders", 252, 317),
             click("orders: choose where to go", 396, 367),
             at_tile(click("orders: fail on a bus stop", 544, 320), 79, 178),
+            by_console(
+                "refuse dynamic_engines change with existing vehicles",
+                "setting vehicle.dynamic_engines 0",
+            ),
+            key("close the dynamic engines error", "f8"),
+            tool("help menu: open the console", "help", 58, 20),
         ),
         ("CmdBuildSingleRail",),
         save=ROOT / "migration/saves/community-arctic-1970.sav",
@@ -9225,6 +10408,345 @@ industry_list = CTRL+SHIFT+J
             )
         ),
     ),
+    # NewGRF settings from the world generation window: filter, keys, wheel and scrollbars,
+    # adding, moving and removing by button, double click and drag, a duplicate GRF ID,
+    # presets saved, chosen, overwritten and deleted, two and three columns, and closing.
+    "gui-newgrf-settings": Script(
+        "32bpp-optimized",
+        (
+            click("title menu: open world generation", 511, 262),
+            click("world generation: open NewGRF settings", 659, 469),
+            text("filter: type Versioned to check version order", "Versioned"),
+            click("available: select first Versioned (0xFFFFFFFF before 1)", 350, 434),
+            key("available: move down to second Versioned", "down"),
+            click("filter: clear with cancel button", 562, 410),
+            click("available: select Alpha Trains", 350, 434),
+            key("available: down to Bravo Wagons (no description)", "down"),
+            key("available: page down", "page down"),
+            key("available: end to Zulu Signals", "end"),
+            key("available: up from last", "up"),
+            key("available: page up", "page up"),
+            key("available: home to Alpha Trains", "home"),
+            wheel("available: scroll down by wheel", 350, 470, -3),
+            drag("available: scroll by scrollbar", (562, 465), (562, 510)),
+            wheel("available: scroll back up by wheel", 350, 470, 8),
+            click("available: add Alpha Trains by button", 353, 546),
+            click(
+                "active: select Alpha Trains to inspect default parameters", 350, 266
+            ),
+            double_click("available: add Bravo Wagons by double click", 350, 434),
+            drag(
+                "available: drag Charlie Roads to empty last active row",
+                (350, 434),
+                (350, 290),
+                wait=40,
+            ),
+            drag(
+                "available: drag Delta Ships to middle of active list",
+                (360, 434),
+                (350, 278),
+            ),
+            click("available: add Duplicate Alpha by button", 353, 546),
+            click("available: try adding Duplicate Beta (duplicate GRF ID)", 353, 546),
+            click("close duplicate GRF ID error", 380, 369),
+            key("available: end to last file (Zulu Signals)", "end"),
+            click("available: add last file (selects previous)", 353, 546),
+            key("available: home to top", "home"),
+            double_click("available: add Echo Planes", 350, 446),
+            double_click("available: add Foxtrot Stations", 350, 446),
+            wheel("active: scroll down by wheel", 350, 295, -2),
+            drag("active: scroll by scrollbar", (562, 295), (562, 265)),
+            click("active: select Delta Ships (row 1)", 350, 278),
+            click("active: move up by button", 425, 348),
+            click("active: move down by button", 425, 360),
+            drag("active: drag row 1 down to row 4", (350, 278), (350, 314)),
+            drag("active: drag row 4 up to row 2", (350, 314), (350, 290)),
+            wheel("active: scroll to show empty last row", 350, 295, -3),
+            drag("active: drag onto empty last row", (350, 302), (350, 326)),
+            click("active: select middle item to remove", 350, 278),
+            click("active: remove middle item by button", 328, 354),
+            double_click("active: remove item by double click", 350, 266),
+            drag(
+                "active: remove by dragging over available list", (350, 266), (350, 470)
+            ),
+            click("active: select last item", 350, 314),
+            click("active: remove last item (selects previous)", 328, 354),
+            click("presets: open save preset for first", 351, 229),
+            together(
+                "save preset: type first and save",
+                text("", "first"),
+                click("", 505, 432),
+            ),
+            double_click("available: add Golf Bridges", 350, 446),
+            click("presets: open save preset for second", 351, 229),
+            together(
+                "save preset: type second and save",
+                text("", "second"),
+                click("", 505, 432),
+            ),
+            choose("presets: choose None (clear active list)", (465, 217), 229),
+            choose("presets: choose first", (465, 217), 241),
+            click("presets: open save preset to overwrite second", 351, 229),
+            click("save preset: select second in list", 490, 362),
+            click("save preset: overwrite second", 505, 432),
+            choose(
+                "presets: choose None before checking overwritten second",
+                (465, 217),
+                229,
+            ),
+            choose("presets: reload overwritten second", (465, 217), 253),
+            click("presets: delete second", 500, 229),
+            together(
+                "filter: type Invalid to inspect incompatible file",
+                click("", 444, 410),
+                text("", "Invalid"),
+            ),
+            click("available: select Invalid Version", 350, 434),
+            click("filter: clear filter", 562, 410),
+            drag(
+                "NewGRF settings: move left to make room for three columns",
+                (511, 196),
+                (260, 196),
+            ),
+            drag(
+                "NewGRF settings: resize wide for three columns", (498, 571), (980, 620)
+            ),
+            drag(
+                "NewGRF settings: resize small for two columns", (973, 613), (300, 400)
+            ),
+            click("NewGRF settings: close (applies to newgame config)", 22, 196),
+        ),
+        settings={
+            **LARGE_SCREEN,
+            "gui": {"newgrf_show_old_versions": "true"},
+            "network": {"participate_survey": "no"},
+        },
+        loads=False,
+        saveless=True,
+        networked=True,
+        without=("baseset/opntitle.dat",),
+        files=newgrf_settings.SETTINGS_FILES,
+    ),
+    # NewGRF parameter window with Action 14 metadata and without, then read-only.
+    "gui-newgrf-parameters": Script(
+        "32bpp-optimized",
+        (
+            choose("settings menu: NewGRF settings", (52, 11), 58),
+            click("NewGRF settings: select Action 14 file", 150, 122),
+            click("NewGRF settings: set parameters (Action 14)", 427, 402),
+            click("parameters: toggle bool switch", 85, 159),
+            click("parameters: open full choice dropdown", 85, 177),
+            click("parameters: close dropdown by its own button", 85, 177),
+            click("parameters: reopen full choice dropdown", 85, 177),
+            click("parameters: choose Fast from dropdown", 85, 210),
+            click("parameters: increase partial range arrow", 90, 195, wait=2),
+            pause("parameters: arrow raised by its timer", 15),
+            click("parameters: decrease partial range arrow", 80, 195),
+            double_click("parameters: open query string for partial range", 180, 195),
+            together(
+                "parameters: type a number too large and accept",
+                key("", "ctrl+a"),
+                text("", "999999999"),
+                key("", "return"),
+            ),
+            click("parameters: select dummy unnamed parameter 4", 180, 213),
+            click("parameters: increase dummy parameter 4", 90, 213),
+            click("parameters: reset Action 14 parameters", 87, 335),
+            click("parameters: toggle bool on before read-only check", 85, 159),
+            click("parameters: increase partial range before read-only check", 90, 195),
+            click("parameters: close Action 14 parameter window", 76, 143),
+            click("NewGRF settings: select plain file", 150, 134),
+            click("NewGRF settings: set parameters (plain)", 427, 402),
+            click("plain parameters: increase parameter count to 1", 92, 161),
+            click("plain parameters: increase parameter count to 2", 92, 161),
+            click("plain parameters: increase parameter 1 value", 90, 181),
+            double_click(
+                "plain parameters: open query string for parameter 2", 180, 199
+            ),
+            together(
+                "plain parameters: type 42 for parameter 2",
+                key("", "ctrl+a"),
+                text("", "42"),
+                key("", "return"),
+            ),
+            click("plain parameters: decrease parameter count to 1", 80, 161),
+            click("plain parameters: reset parameters", 87, 323),
+            click("plain parameters: increase parameter count to 1 again", 92, 161),
+            click("plain parameters: close plain parameter window", 76, 143),
+            click("NewGRF settings: apply parameter changes", 516, 408),
+            click("confirmation: accept parameter changes", 367, 275),
+            click("NewGRF settings: close editable window", 78, 52),
+            by_console(
+                "disable scenario developer for read-only view",
+                "setting scenario_developer false",
+            ),
+            choose("settings menu: reopen NewGRF settings read-only", (52, 11), 58),
+            click("read-only: select Action 14 file", 150, 122),
+            click("read-only: view Action 14 parameters", 472, 408),
+            unseen(click("read-only: bool ignores click", 85, 159)),
+            unseen(click("read-only: reset ignores click", 87, 335)),
+            click("read-only: close Action 14 parameters", 76, 143),
+            click("read-only: select plain file", 150, 134),
+            click("read-only: view plain parameters", 472, 408),
+            unseen(click("read-only: numpar inc ignores click", 92, 161)),
+            click("read-only: close plain parameters", 76, 143),
+            click("read-only: close NewGRF settings", 78, 52),
+        ),
+        settings={"gui": {"scenario_developer": "true"}},
+        changed_by=newgrf_settings.save_with_newgrfs(newgrf_settings.PARAM_ROWS),
+        files={**CLEAR_CONSOLE, **newgrf_settings.PARAM_FILES},
+    ),
+    # Applying NewGRF changes in a game: startup error, upgrade, compatible match,
+    # palette toggle, missing content without a network, Close without applying, No then Yes.
+    "gui-newgrf-apply": Script(
+        "32bpp-optimized",
+        (
+            unseen(
+                Step(
+                    "the content peer listens",
+                    "listen",
+                    (),
+                    (f"listen content {gui_network.CONTENT}",),
+                    1,
+                )
+            ),
+            click("close startup compatible NewGRF notice", 188, 225),
+            click("close startup fatal NewGRF error", 188, 215),
+            choose("settings menu: NewGRF settings", (52, 11), 58),
+            click("active: select Error Report", 150, 122),
+            click("active: select Upgradeable (32bpp, v1, param 42)", 150, 134),
+            click("active: select Breaking Upgrade (v1, param 33)", 150, 146),
+            click("active: select Compatible Match", 150, 158),
+            click("active: select Upgradeable to toggle palette", 150, 134),
+            click("toggle 32bpp palette before closing without apply", 427, 414),
+            click("NewGRF settings: close without applying", 78, 52),
+            choose("settings menu: reopen NewGRF settings", (52, 11), 58),
+            click("active: select Upgradeable (palette unchanged)", 150, 134),
+            played(
+                click("find missing content online", 304, 408),
+                serve(
+                    "content",
+                    content_protocol.info(
+                        content_protocol.NEWGRF,
+                        1,
+                        100,
+                        b"Compatible Match",
+                        uid=int.from_bytes(b"NACP", "big"),
+                        md5=b"\x11" * 16,
+                    ),
+                ),
+                "hang up content",
+            ),
+            click("close content window", 11, 29),
+            click("upgrade active NewGRFs", 328, 210),
+            click("active: inspect upgraded Upgradeable (32bpp, param kept)", 150, 134),
+            click("toggle upgraded 32bpp palette to Default 32bpp", 427, 414),
+            click("active: inspect upgraded Breaking Upgrade (param reset)", 150, 146),
+            click("active: select Error Report to remove", 150, 122),
+            click("active: remove Error Report", 133, 210),
+            click("available: select Added Later", 150, 290),
+            click("available: add Added Later", 158, 402),
+            click("apply changes: open confirmation", 516, 408),
+            click("confirmation: answer No", 272, 275),
+            click("apply changes: open confirmation again", 516, 408),
+            click("confirmation: answer Yes", 367, 275),
+            click("NewGRF settings: close after apply", 78, 52),
+        ),
+        settings={
+            "gui": {"scenario_developer": "true"},
+            "network": {"participate_survey": "no"},
+        },
+        changed_by=newgrf_settings.save_with_newgrfs(newgrf_settings.APPLY_ROWS),
+        files=newgrf_settings.APPLY_FILES,
+        networked=True,
+        # PACKET_CONTENT_CLIENT_INFO_EXTID_MD5 (0x03), count 1, CONTENT_TYPE_NEWGRF (0x02),
+        # byteswapped GRFID b"NACP" (0x4e414350 LE -> 5043414e), original_md5sum (0x11 * 16).
+        sends=("content 19000301025043414e" + "11" * 16,),
+    ),
+    # Rescanning NewGRFs after `-Q`: first scan with nothing selected, second scan closing
+    # an active readme after clicking below the filtered available list, then 255-file preset + 1.
+    "gui-newgrf-rescan": Script(
+        "32bpp-optimized",
+        (
+            click("close startup missing-NewGRF error", 188, 225),
+            choose("settings menu: NewGRF settings", (52, 11), 58),
+            click("first rescan with nothing selected", 304, 396),
+            together(
+                "filter: type Zebra to leave one available file",
+                click("", 249, 266),
+                text("", "Zebra"),
+            ),
+            click("active: select Found Alpha", 150, 122),
+            click("active: open Found Alpha readme", 515, 370),
+            drag(
+                "readme: move to top-right above NewGRF settings", (320, 187), (500, 32)
+            ),
+            click(
+                "available: click below last row (clears active_sel, keeps readme)",
+                150,
+                350,
+            ),
+            click("second rescan (callback closes readme)", 304, 396),
+            click("filter: clear with cancel button", 367, 266),
+            choose("presets: load 254-file preset", (270, 73), 97),
+            click("available: select 255th file (Found Alpha)", 150, 290),
+            click("available: add 255th file (succeeds at limit)", 158, 402),
+            click("available: try adding 256th file (too many NewGRFs)", 158, 402),
+            click("close too-many-NewGRFs error", 188, 225),
+            click("NewGRF settings: close", 78, 52),
+        ),
+        settings={
+            "gui": {"scenario_developer": "true"},
+            "preset-full": newgrf_settings.RESCAN_PRESET,
+        },
+        changed_by=newgrf_settings.save_with_newgrfs(newgrf_settings.RESCAN_ROWS),
+        files=newgrf_settings.RESCAN_FILES,
+        skip_newgrf_scan=True,
+    ),
+    # NewGRF settings and parameters in Hebrew (RTL): two and three columns, warning sign,
+    # and parameter arrows/limits from right to left.
+    "gui-newgrf-right-to-left": Script(
+        "32bpp-optimized",
+        (
+            key("pause the game", "pause"),
+            click("close startup RTL NewGRF error", 643, 359),
+            choose("settings menu: NewGRF settings", (803, 11), 58),
+            click("active: select Warning GRF in two-column RTL", 630, 266),
+            drag(
+                "NewGRF settings: move right for three columns", (512, 196), (750, 196)
+            ),
+            drag(
+                "NewGRF settings: resize wide for three-column RTL",
+                (506, 571),
+                (40, 620),
+            ),
+            click("available: select Available RTL in three-column RTL", 800, 254),
+            click("active: select RTL Parameters in three-column RTL", 510, 278),
+            click("NewGRF settings: open parameters in RTL", 290, 594),
+            click("RTL parameters: toggle bool switch", 746, 303),
+            click("RTL parameters: open Choice dropdown", 746, 321),
+            click("RTL parameters: choose Third from dropdown", 746, 354),
+            click("RTL parameters: decrease Arrows to 1", 750, 339, wait=2),
+            pause("RTL parameters: decrease arrow raised by timer", 15),
+            click("RTL parameters: decrease Arrows to minimum", 750, 339),
+            click("RTL parameters: increase Arrows to 1", 740, 339, wait=2),
+            pause("RTL parameters: increase arrow raised by timer", 15),
+            click("RTL parameters: increase Arrows to 2", 740, 339),
+            click("RTL parameters: increase Arrows to maximum", 740, 339),
+            click("RTL parameters: close parameters window", 755, 287),
+            drag(
+                "NewGRF settings: resize back to two-column RTL", (40, 620), (506, 571)
+            ),
+            click("NewGRF settings: close in RTL", 993, 196),
+        ),
+        settings={
+            "misc": {**LARGE_SCREEN["misc"], "language": "hebrew.lng"},
+            "gui": {"scenario_developer": "true"},
+            "newgrf": {"rtl-warn.grf": "", "rtl-params.grf": "0 1 2"},
+        },
+        seed=1518,
+        files=newgrf_settings.RTL_FILES,
+    ),
 }
 
 
@@ -9456,11 +10978,12 @@ def game_args(scenario: Scenario) -> list[str]:
     levels = "driver=1,grf=1" if has_newgrf else "driver=1"
     # `-e` after `-g`, which stands before these.
     editor = ["-e"] if script.editor else []
+    no_scan = ["-Q"] if script.skip_newgrf_scan else []
     # The last `-c` counts.
     folder = scenario.get("folder")
     config = ["-c", f"{folder}/openttd.cfg"] if folder else []
     blitter = [] if script.chooses else ["-b", script.blitter]
-    return [*blitter, "-d", levels, *editor, *config]
+    return [*blitter, "-d", levels, *editor, *no_scan, *config]
 
 
 def game_environment(scenario: Scenario) -> dict[str, str]:
@@ -9651,38 +11174,6 @@ def frame_problem(name: str, reference: Path, candidate: Path) -> str | None:
     return f"{where}: {difference} -> {shown_path(path)}"
 
 
-def later_frame_problem(
-    name: str, title_steps: int, reference: Path, candidate: Path
-) -> str | None:
-    """Where the frames after the steps on the title screen part. Whole screens are compared, as a
-    record holds what changed since the frame before, which may be one of the title screen."""
-    games = [
-        (
-            (entry, screen)
-            for entry, screen in Record(run_dir).screens()
-            if entry.mark // 2 > title_steps
-        )
-        for run_dir in (reference, candidate)
-    ]
-    for ours in itertools.zip_longest(*games):
-        if None in ours:
-            return "one game drew more frames than the other"
-        (a_entry, a), (b_entry, b) = ours
-        where = f"{described(name, a_entry.mark)}, round {a_entry.round}"
-        if (a_entry.round, a_entry.mark, a.size) != (
-            b_entry.round,
-            b_entry.mark,
-            b.size,
-        ):
-            return f"{where}: the other game drew in {described(name, b_entry.mark)}, round {b_entry.round}"
-        if a.pixels != b.pixels:
-            path = candidate.parent / f"step-{a_entry.mark // 2}.png"
-            difference = changed(a, b)
-            write_comparison(path, a, b, difference)
-            return f"{where}: {difference} -> {shown_path(path)}"
-    return None
-
-
 def first_change(reference: list[str], candidate: list[str]) -> str | None:
     if reference == candidate:
         return None
@@ -9780,14 +11271,16 @@ def original_problems(name: str, run_dir: Path, mode: Mode) -> list[str]:
         if not any(hint in line for line in recorded):
             problems.append(f"the original did not call {hint}")
     if script.networked:
-        listeners = [
-            line.split(" ")[1]
-            for step in script.steps
-            for line in step.act
-            if line.startswith("listen ")
-        ]
+        peers = list(
+            dict.fromkeys(
+                line.split(" ")[1]
+                for step in script.steps
+                for line in step.act
+                if line.startswith(("listen ", "join "))
+            )
+        )
         problems += gui_network.unasked(
-            gui_network.traffic(run_dir), listeners, script.sends
+            gui_network.traffic(run_dir), peers, script.sends
         )
     if script.refresh_rate is not None:
         expected = f"openttd.cfg: refresh_rate = {script.refresh_rate}"
@@ -9823,11 +11316,7 @@ def compare_roles(
     name: str, reference: Path, candidate: Path, mode: Mode
 ) -> dict[str, str | None]:
     """Compare one mode's GUI outputs between `reference` and `candidate`."""
-    parts: dict[str, str | None] = {}
-    if title_steps := SCRIPTS[name].title_steps:
-        parts["frames"] = later_frame_problem(name, title_steps, reference, candidate)
-    else:
-        parts["frames"] = frame_problem(name, reference, candidate)
+    parts: dict[str, str | None] = {"frames": frame_problem(name, reference, candidate)}
     if mode == "snapshots":  # The other mode writes no command log.
         parts["commands"] = first_change(
             command_lines(reference), command_lines(candidate)
@@ -9876,8 +11365,7 @@ def recheck_reference(
     differently across runs of identical input. Only if the original disagrees
     with itself in `frames` alone and the candidate matches the second original
     run do we clear the GUI frames-only mismatch and record an explicit note.
-    They match when their frames are equal byte for byte, or, for a script with
-    `title_steps`, when the whole screens after those steps are. `runs["reference"]`
+    They match when their frames are equal byte for byte. `runs["reference"]`
     stays unchanged so save-state, snapshot, log, and stdout comparisons still run
     against the initial reference run.
     Otherwise the scenario still fails, naming any self-disagreement of the
@@ -9908,13 +11396,7 @@ def recheck_reference(
     )
     if (
         frames_only
-        # `compare_roles` leaves out the frames of the title screen, which names the build.
-        and (
-            SCRIPTS[name].title_steps
-            or filecmp.cmp(
-                recheck["dir"] / RECORD, candidate_dir / RECORD, shallow=False
-            )
-        )
+        and filecmp.cmp(recheck["dir"] / RECORD, candidate_dir / RECORD, shallow=False)
         and not any(compare_roles(name, recheck["dir"], candidate_dir, mode).values())
     ):
         result["problems"] = [

@@ -5,6 +5,7 @@ import json
 import sys
 import unittest
 from pathlib import Path
+from types import ModuleType
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -71,6 +72,133 @@ class Masks(unittest.TestCase):
         # A library elsewhere in the log, or without a version, stays.
         kept = ['        "png": "1.6.43",', '            "png": "",']
         self.assertEqual(crash_log.without_libpng(kept), kept)
+
+
+class CrashDumpVerificationTests(unittest.TestCase):
+    """Synthetic Breakpad AMD64 minidump checks in tools/check-crash-dump.py (#1719)."""
+
+    @staticmethod
+    def load_checker() -> ModuleType:
+        import importlib.util
+
+        spec = importlib.util.spec_from_file_location(
+            "check_crash_dump", Path(__file__).with_name("check-crash-dump.py")
+        )
+        assert spec and spec.loader
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        return mod
+
+    @staticmethod
+    def build_minidump(checker: ModuleType, **overrides: int | bool) -> bytes:
+        import struct
+
+        pid = int(overrides.get("pid", 1234))
+        exception_address = int(overrides.get("exception_address", 0x401234))
+        context_rip = int(overrides.get("context_rip", 0x401234))
+        module_base = int(overrides.get("module_base", 0x400000))
+        module_size = int(overrides.get("module_size", 0x10000))
+        context_size = int(overrides.get("context_size", 0x100))
+        truncate_context = bool(overrides.get("truncate_context", False))
+
+        streams = sorted(checker.STREAMS)
+        buf = bytearray(32)  # header
+        dir_offset = len(buf)
+        buf.extend(b"\x00" * (12 * len(streams)))
+
+        def add_blob(blob: bytes) -> int:
+            rva = len(buf)
+            buf.extend(blob)
+            return rva
+
+        # UTF-16-LE module name string
+        name_bytes = "/usr/bin/openttd-rust".encode("utf-16-le")
+        name_rva = add_blob(struct.pack("<I", len(name_bytes)) + name_bytes)
+
+        # AMD64 thread context
+        ctx = bytearray(max(context_size, 0x100))
+        struct.pack_into("<Q", ctx, 0xF8, context_rip)
+        actual_ctx = bytes(ctx[:context_size])
+        ctx_rva = add_blob(actual_ctx)
+
+        entries: list[tuple[int, int, int]] = []
+        for kind in streams:
+            if kind == checker.THREADS:
+                thread = bytearray(48)
+                struct.pack_into("<I", thread, 0, pid)
+                payload = struct.pack("<I", 1) + bytes(thread)
+            elif kind == checker.MODULES:
+                module = bytearray(108)
+                struct.pack_into("<QI", module, 0, module_base, module_size)
+                struct.pack_into("<I", module, 20, name_rva)
+                payload = struct.pack("<I", 1) + bytes(module)
+            elif kind == checker.EXCEPTION:
+                exc = bytearray(168)
+                struct.pack_into("<3I", exc, 0, pid, 0, checker.DUMP_REQUESTED)
+                struct.pack_into("<Q", exc, 24, exception_address)
+                struct.pack_into(
+                    "<2I",
+                    exc,
+                    160,
+                    context_size,
+                    0xFFFF_F000 if truncate_context else ctx_rva,
+                )
+                payload = bytes(exc)
+            else:
+                payload = b"\x00\x00\x00\x00"
+            rva = add_blob(payload)
+            entries.append((kind, len(payload), rva))
+
+        struct.pack_into("<4s3I", buf, 0, b"MDMP", 0, len(entries), dir_offset)
+        for i, (kind, size, rva) in enumerate(entries):
+            struct.pack_into("<3I", buf, dir_offset + 12 * i, kind, size, rva)
+        return bytes(buf)
+
+    def test_valid_minidump_passes_rip_and_module_checks(self) -> None:
+        checker = self.load_checker()
+        data = self.build_minidump(checker)
+        dump = checker.Dump(data)
+        self.assertEqual(dump.module_ranges(), [(0x400000, 0x10000, "openttd-rust")])
+        self.assertEqual(dump.exception_addresses(), (0x401234, 0x401234))
+        self.assertEqual(checker.dump_problems(dump, 1234, "openttd-rust"), [])
+
+    def test_rejects_zero_mismatched_outside_and_truncated_context(self) -> None:
+        checker = self.load_checker()
+        dump_cls = checker.Dump
+        dump_problems = checker.dump_problems
+
+        zero = dump_cls(
+            self.build_minidump(checker, exception_address=0, context_rip=0)
+        )
+        self.assertTrue(
+            any("zero" in p for p in dump_problems(zero, 1234, "openttd-rust"))
+        )
+
+        mismatch = dump_cls(
+            self.build_minidump(
+                checker, exception_address=0x401234, context_rip=0x402000
+            )
+        )
+        self.assertTrue(
+            any("disagrees" in p for p in dump_problems(mismatch, 1234, "openttd-rust"))
+        )
+
+        outside = dump_cls(
+            self.build_minidump(
+                checker, exception_address=0x900000, context_rip=0x900000
+            )
+        )
+        self.assertTrue(
+            any("outside" in p for p in dump_problems(outside, 1234, "openttd-rust"))
+        )
+
+        short_ctx = dump_cls(self.build_minidump(checker, context_size=0x40))
+        with self.assertRaisesRegex(RuntimeError, "invalid AMD64 thread context"):
+            short_ctx.exception_addresses()
+
+        eof_ctx = dump_cls(self.build_minidump(checker, truncate_context=True))
+        with self.assertRaisesRegex(RuntimeError, "invalid AMD64 thread context"):
+            eof_ctx.exception_addresses()
 
 
 if __name__ == "__main__":

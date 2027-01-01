@@ -357,6 +357,9 @@ def comment_lines(body: Node, data: bytes) -> int:
     return len(lines)
 
 
+ENDIF_LINE = re.compile(rb"^\s*#\s*endif\b")
+
+
 def remarks(root: Node, data: bytes) -> list[Remark]:
     """The whole comments under a node, in source order."""
     groups: list[list[str]] = []
@@ -364,10 +367,13 @@ def remarks(root: Node, data: bytes) -> list[Remark]:
     for node in walk(root):
         if node.type not in COMMENTS:
             continue
+        before = data[data.rfind(b"\n", 0, node.start_byte) + 1 : node.start_byte]
+        if ENDIF_LINE.match(before):
+            below = None
+            continue
         contents = list(comment_contents(node, data).values())
         row, column = node.start_point[0], node.start_point[1]
         line_comment = text(node, data).startswith("//")
-        before = data[data.rfind(b"\n", 0, node.start_byte) + 1 : node.start_byte]
         if line_comment and below == (row, column) and not before.strip():
             groups[-1] += contents
         else:

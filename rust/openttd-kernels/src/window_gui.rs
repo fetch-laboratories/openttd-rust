@@ -1659,6 +1659,11 @@ impl WindowRef {
         self.set_widget_disabled_state(widget_index, true);
     }
 
+    /// `EnableWidget`: sets a widget to enabled.
+    pub fn enable_widget(self, widget_index: WidgetID) {
+        self.set_widget_disabled_state(widget_index, false);
+    }
+
     /// `IsWidgetDisabled`: gets the enabled/disabled status of a widget.
     #[must_use]
     pub fn is_widget_disabled(self, widget_index: WidgetID) -> bool {

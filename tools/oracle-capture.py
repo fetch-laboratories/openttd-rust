@@ -379,9 +379,85 @@ class Recipe:
     # A script of tools/oracle-recipes/ that gdb runs on the reference build, in place of a
     # program: it reads what the original holds when `main` begins.
     debugger: str | None = None
+    # Optional hook run before compiling to generate input headers in `out`.
+    prepare: Callable[[Path], None] | None = None
+
+
+def prepare_midi_songs(out: Path) -> None:
+    """Emit all 41 songs of `tools/simulation/midi.py` plus `APPLAUDED` as C++ byte tables."""
+    from simulation import midi
+
+    songs = [
+        *[(s.name, s.data, False) for s in midi.LOADED],
+        *[(s.name, s.data, False) for s in midi.REFUSED],
+        ("a DOS song", midi.DOS_SONG, True),
+        ("an endless DOS song", midi.ENDLESS_SONG, True),
+    ]
+    lines = ["#pragma once", "#include <cstddef>", "#include <cstdint>"]
+    for index, (_, data, _) in enumerate(songs):
+        hex_bytes = ", ".join(f"0x{b:02x}" for b in data)
+        lines.append(f"static const uint8_t MIDI_SONG_{index}[] = {{ {hex_bytes} }};")
+    applauded = ", ".join(f"0x{b:02x}" for b in midi.APPLAUDED)
+    lines.append(f"static const uint8_t MIDI_DOS_APPLAUDED[] = {{ {applauded} }};")
+    lines.append(
+        "struct MidiSongCase { const char *name; const uint8_t *data; size_t len; bool is_dos; };"
+    )
+    lines.append("static const MidiSongCase MIDI_SONGS[] = {")
+    for index, (name, data, is_dos) in enumerate(songs):
+        flag = "true" if is_dos else "false"
+        lines.append(f'\t{{ "{name}", MIDI_SONG_{index}, {len(data)}, {flag} }},')
+    lines.append("};")
+    (out / "midi-songs.inc").write_text("\n".join(lines) + "\n")
 
 
 RECIPE: dict[str, Recipe] = {
+    "midi_file": Recipe(
+        oracle="midifile/reader/midi-file-oracle.txt",
+        fixture=None,
+        convert=by_stream,
+        extract=(
+            (
+                "midifile-original.inc",
+                "src/music/midifile.cpp",
+                "static MidiFile *_midifile_instance = nullptr;",
+                "\nstd::string MidiFile::GetSMFFile(",
+            ),
+        ),
+        prepare=prepare_midi_songs,
+        flags=("-DUNIX",),
+    ),
+    "win32_music": Recipe(
+        oracle="dmusic/win32-music-oracle.txt",
+        fixture=None,
+        convert=by_stream,
+        extract=(
+            (
+                "win32-m-original.inc",
+                "src/music/win32_m.cpp",
+                "struct PlaybackSegment {",
+                "\nstatic FMusicDriver_Win32",
+            ),
+            (
+                "win32-m-original.inc",
+                "src/music/win32_m.cpp",
+                "static uint8_t ScaleVolume(",
+                "\nvoid MusicDriver_Win32::PlaySong(",
+            ),
+            (
+                "dmusic-original.inc",
+                "src/music/dmusic.cpp",
+                "static constexpr REFERENCE_TIME MS_TO_REFTIME",
+                "\nstatic FMusicDriver_DMusic",
+            ),
+            (
+                "dmusic-original.inc",
+                "src/music/dmusic.cpp",
+                "bool DLSFile::ReadDLSArticulation(",
+                "\nstd::optional<std::string_view> MusicDriver_DMusic::Start(",
+            ),
+        ),
+        flags=("-DUNIX",),
+    ),
     "command_arguments": Recipe(
         oracle="endian_buffer/command-arguments-oracle.txt",
         fixture=None,
@@ -1061,6 +1137,8 @@ def program(name: str, recipe: Recipe, out: Path) -> Path:
         includes.setdefault(include, []).append(body)
     for include, bodies in includes.items():
         (out / include).write_text("\n\n".join(bodies) + "\n")
+    if recipe.prepare is not None:
+        recipe.prepare(out)
     return out / "capture.cpp"
 
 
@@ -1102,10 +1180,15 @@ def compiled(name: str, recipe: Recipe, out: Path) -> list[str]:
     """What the recipe's program prints at each level of optimization."""
     source = program(name, recipe, out)
     printed = []
+    compiler = probe.compiler(
+        probe.BUILD
+        if (probe.BUILD / "CMakeCache.txt").exists()
+        else probe.migration.REFERENCE_BUILD
+    )
     for level in (["-O0"], ["-O2", "-DNDEBUG"]):
         binary = out / ("capture" + "".join(level).replace("-", "_"))
         command = [
-            probe.compiler(),
+            compiler,
             "-std=c++20",
             *level,
             *recipe.flags,
