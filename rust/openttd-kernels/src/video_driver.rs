@@ -473,27 +473,33 @@ impl Instance {
         }
     }
 
-    /// `GetInfoString`, lending the live bytes to `body` without an intermediate allocation on the
-    /// native path.
-    #[expect(unsafe_code, reason = "borrows the native driver's live info string")]
-    pub(crate) fn with_info_string<R>(self, body: impl FnOnce(&[u8]) -> R) -> R {
+    /// `GetInfoString`, forwarding the live bytes directly to a synchronous C string sink without
+    /// constructing a Rust slice across an arbitrary callback.
+    pub(crate) fn write_info_string(self, sink: crate::news_func::Sink, target: *mut c_void) {
         match self {
             Self::Rust(driver) => {
                 let info = driver.get_info_string();
-                body(&info)
+                sink(target, info.as_ptr(), info.len());
             }
             Self::Native(driver) => {
                 let span = (services().get_info_string)(driver);
-                // SAFETY: The native driver returns a view into its own live `driver_info` or
-                // static name, which outlives this call.
-                body(unsafe { span.bytes() })
+                sink(target, span.data, span.size);
             }
         }
     }
 
-    /// `GetInfoString`, owned for Rust callers.
+    /// `GetInfoString`, copied directly into an owned buffer for Rust callers before returning.
+    #[expect(unsafe_code, reason = "copies the native driver's live info string")]
     pub(crate) fn get_info_string(self) -> Vec<u8> {
-        self.with_info_string(<[u8]>::to_vec)
+        match self {
+            Self::Rust(driver) => driver.get_info_string().into_owned(),
+            Self::Native(driver) => {
+                let span = (services().get_info_string)(driver);
+                // SAFETY: The native driver returns a view into its live `driver_info` or static
+                // name, copied immediately before any callback can replace the driver.
+                unsafe { span.bytes() }.to_vec()
+            }
+        }
     }
 
     /// `GameLoopPause`.
@@ -804,7 +810,7 @@ pub extern "C" fn openttd_rust_video_driver_info_string(
     sink: crate::news_func::Sink,
     target: *mut c_void,
 ) {
-    instance().with_info_string(|info| sink(target, info.as_ptr(), info.len()));
+    instance().write_info_string(sink, target);
 }
 
 /// `NativeVideoDriver::UpdateAutoResolution`.

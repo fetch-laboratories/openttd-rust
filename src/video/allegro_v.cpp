@@ -236,14 +236,10 @@ bool VideoDriver_Allegro::ClaimMousePointer()
 	return true;
 }
 
-std::vector<int> VideoDriver_Allegro::GetListOfMonitorRefreshRates()
+void VideoDriver_Allegro::GetListOfMonitorRefreshRates(void (*push)(void *, int32_t) noexcept, void *target)
 {
-	std::vector<int> rates = {};
-
 	int refresh_rate = get_refresh_rate();
-	if (refresh_rate != 0) rates.push_back(refresh_rate);
-
-	return rates;
+	if (refresh_rate != 0) push(target, refresh_rate);
 }
 
 struct AllegroVkMapping {

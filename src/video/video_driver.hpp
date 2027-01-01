@@ -161,13 +161,9 @@ public:
 	virtual void EditBoxGainedFocus() {}
 
 	/**
-	 * Get a list of refresh rates of each available monitor.
-	 * @return A vector of the refresh rates of all available monitors.
+	 * Report the refresh rates of each available monitor.
 	 */
-	virtual std::vector<int> GetListOfMonitorRefreshRates()
-	{
-		return {};
-	}
+	virtual void GetListOfMonitorRefreshRates([[maybe_unused]] void (*push)(void *, int32_t) noexcept, [[maybe_unused]] void *target) {}
 
 	virtual std::string_view GetInfoString() const
 	{

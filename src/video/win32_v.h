@@ -34,7 +34,7 @@ public:
 
 	void EditBoxLostFocus() override;
 
-	std::vector<int> GetListOfMonitorRefreshRates() override;
+	void GetListOfMonitorRefreshRates(void (*push)(void *, int32_t) noexcept, void *target) override;
 
 protected:
 	HWND main_wnd;          ///< Handle to system window.

@@ -219,9 +219,7 @@ const OpenTTDVideoDriverServices &GetRustVideoDriverServices() noexcept
 		.get_anim_buffer = [](void *driver) noexcept -> uint8_t * { return GetVideoDriver(driver).GetAnimBuffer(); },
 		.get_info_string = [](void *driver) noexcept -> OpenTTDByteSpan { return RustByteSpan(GetVideoDriver(driver).GetInfoString()); },
 		.get_list_of_monitor_refresh_rates = [](void *driver, void (*push)(void *, int32_t) noexcept, void *target) noexcept {
-			for (int rate : GetVideoDriver(driver).GetListOfMonitorRefreshRates()) {
-				push(target, rate);
-			}
+			GetVideoDriver(driver).GetListOfMonitorRefreshRates(push, target);
 		},
 		.has_anim_buffer = [](void *driver) noexcept -> uint8_t { return GetVideoDriver(driver).HasAnimBuffer(); },
 		.has_gui = [](void *driver) noexcept -> uint8_t { return GetVideoDriver(driver).HasGUI(); },
@@ -238,3 +236,4 @@ const OpenTTDVideoDriverServices &GetRustVideoDriverServices() noexcept
 /* Bound before main. */
 [[maybe_unused]] static const bool _rust_video_driver_bound = (openttd_rust_video_driver_bind(&GetRustVideoDriverServices()), true);
 bool CheckAbi_video_driver() { return AbiServicesComplete(GetRustVideoDriverServices()); }
+static_assert(alignof(NativeVideoDriver) >= 2);

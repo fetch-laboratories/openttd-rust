@@ -1054,9 +1054,14 @@ void VideoDriver_Win32Base::EditBoxLostFocus()
 	SetCandidatePos(this->main_wnd);
 }
 
+struct MonitorRateSink {
+	void (*push)(void *, int32_t) noexcept;
+	void *target;
+};
+
 static BOOL CALLBACK MonitorEnumProc(HMONITOR hMonitor, HDC, LPRECT, LPARAM data)
 {
-	auto &list = *reinterpret_cast<std::vector<int>*>(data);
+	const auto &sink = *reinterpret_cast<MonitorRateSink *>(data);
 
 	MONITORINFOEX monitorInfo = {};
 	monitorInfo.cbSize = sizeof(MONITORINFOEX);
@@ -1067,15 +1072,14 @@ static BOOL CALLBACK MonitorEnumProc(HMONITOR hMonitor, HDC, LPRECT, LPARAM data
 	devMode.dmDriverExtra = 0;
 	EnumDisplaySettings(monitorInfo.szDevice, ENUM_CURRENT_SETTINGS, &devMode);
 
-	if (devMode.dmDisplayFrequency != 0) list.push_back(devMode.dmDisplayFrequency);
+	if (devMode.dmDisplayFrequency != 0) sink.push(sink.target, devMode.dmDisplayFrequency);
 	return true;
 }
 
-std::vector<int> VideoDriver_Win32Base::GetListOfMonitorRefreshRates()
+void VideoDriver_Win32Base::GetListOfMonitorRefreshRates(void (*push)(void *, int32_t) noexcept, void *target)
 {
-	std::vector<int> rates = {};
-	EnumDisplayMonitors(nullptr, nullptr, MonitorEnumProc, reinterpret_cast<LPARAM>(&rates));
-	return rates;
+	MonitorRateSink sink{push, target};
+	EnumDisplayMonitors(nullptr, nullptr, MonitorEnumProc, reinterpret_cast<LPARAM>(&sink));
 }
 
 Dimension VideoDriver_Win32Base::GetScreenSize() const

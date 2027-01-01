@@ -185,9 +185,7 @@ pub(crate) fn survey_configuration(survey: &mut Value) {
         if let Some(name) = active_driver_name(DriverType::DT_VIDEO) {
             survey.set("video_driver", Value::String(name.to_vec()));
         }
-        video.with_info_string(|info| {
-            survey.set("video_info", Value::String(info.to_vec()));
-        });
+        survey.set("video_info", Value::String(video.get_info_string()));
     }
     let graphics = GraphicsSet::media().get_used_set();
     if !graphics.is_null() {

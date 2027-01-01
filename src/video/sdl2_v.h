@@ -39,7 +39,7 @@ public:
 
 	void EditBoxLostFocus() override;
 
-	std::vector<int> GetListOfMonitorRefreshRates() override;
+	void GetListOfMonitorRefreshRates(void (*push)(void *, int32_t) noexcept, void *target) override;
 
 	std::string_view GetInfoString() const override { return this->driver_info; }
 

@@ -449,10 +449,7 @@ fn exchange_active_driver(r#type: DriverType, active: Option<Active>) -> Option<
                     .map_addr(|addr| addr | RUST_VIDEO_TAG),
                 null_mut(),
             ),
-            Some(Driver::Native(driver)) => {
-                crate::services_assert::native_assert!(driver.addr() & RUST_VIDEO_TAG == 0);
-                (driver, driver)
-            }
+            Some(Driver::Native(driver)) => (driver, driver),
             _ => (null_mut(), null_mut()),
         };
         ACTIVE_VIDEO_INSTANCE.store(instance, Ordering::Release);
