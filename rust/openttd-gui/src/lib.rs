@@ -18,6 +18,7 @@ mod autoreplace_gui;
 mod bootstrap_gui;
 mod bridge_gui;
 mod build_vehicle_gui;
+mod cheat_gui;
 mod company_gui;
 mod console_gui;
 mod date_gui;
@@ -39,6 +40,7 @@ mod league_gui;
 mod linkgraph_gui;
 mod main_gui;
 mod misc_gui;
+mod music_gui;
 mod network_chat_gui;
 mod network_content_gui;
 mod network_gui;
@@ -126,6 +128,7 @@ static RUST_WINDOW_DESCS: &[(&str, u32, &RustWindowDesc)] = &[
         0,
         &build_window::BUILD_VEHICLE_DESC,
     ),
+    ("cheat_gui.cpp", 0, &cheat_gui::CHEATS_DESC),
     (
         "company_gui.cpp",
         1,
@@ -195,6 +198,8 @@ static RUST_WINDOW_DESCS: &[(&str, u32, &RustWindowDesc)] = &[
     ("misc_gui.cpp", 2, &misc_gui::TOOL_TIPS_DESC),
     ("misc_gui.cpp", 3, &misc_gui::QUERY_STRING_DESC),
     ("misc_gui.cpp", 4, &misc_gui::QUERY_DESC),
+    ("music_gui.cpp", 0, &music_gui::MUSIC_TRACK_SELECTION_DESC),
+    ("music_gui.cpp", 1, &music_gui::MUSIC_WINDOW_DESC),
     (
         "network/network_chat_gui.cpp",
         0,

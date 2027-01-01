@@ -19,6 +19,9 @@
 #include "vehicle_base.h"
 #include "settings_type.h"
 #include "timer/timer_game_calendar.h"
+#ifdef WITH_RUST
+#include "rust/clock_ffi.h"
+#endif
 #include "saveload/saveload.h"
 #include "console_func.h"
 
@@ -91,7 +94,11 @@ static bool EnginesScenario(std::span<std::string_view> args)
 		EngineFields(other).info.base_intro = TimerGameCalendar::ConvertYMDToDate(TimerGameCalendar::Year{1980}, 0, 1);
 	}
 	SetYearEngineAgingStops();
+#ifdef WITH_RUST
+	openttd_rust_calendar_set_date(TimerGameCalendar::ConvertYMDToDate(TimerGameCalendar::Year{2050}, 0, 1).base(), 0);
+#else
 	TimerGameCalendar::SetDate(TimerGameCalendar::ConvertYMDToDate(TimerGameCalendar::Year{2050}, 0, 1), 0);
+#endif
 	int32_t age = EngineFields(e).age;
 	CalendarEnginesMonthlyLoop();
 	fmt::print(stderr, "ENGINE cutoff {}\n", EngineFields(e).age == age);

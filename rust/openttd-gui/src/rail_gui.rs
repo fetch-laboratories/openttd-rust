@@ -2728,13 +2728,6 @@ pub(crate) fn reset_rail_gui() {
     reset_signal_variant();
 }
 
-/// `ResetSignalVariant`, for the cheat window, which is C++ (#1510).
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_reset_signal_variant() {
-    reset_signal_variant();
-}
-
 /// `GetRailTypeDropDownList`: create a drop down list for all the rail types of the local company.
 ///
 /// `for_replacement` is whether this list is for the replacement window, and `all_option` whether to

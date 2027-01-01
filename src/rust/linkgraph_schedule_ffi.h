@@ -12,6 +12,5 @@ struct OpenTTDStationServices;
 extern "C" {
 void openttd_rust_linkgraph_job_pool_clean();
 void openttd_rust_schedule_clear();
-void openttd_rust_schedule_shift(const OpenTTDScheduleServices *, int32_t);
 }
 #endif /* RUST_LINKGRAPH_SCHEDULE_FFI_H */
