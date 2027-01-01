@@ -15,7 +15,7 @@ use crate::base_media_music::MusicSongInfo;
 use crate::driver::{DriverFactory, DriverType, Maker};
 
 /// `MusicDriver`: driver for all music playback.
-pub(crate) trait MusicDriver: Sync {
+pub trait MusicDriver: Sync {
     /// `Start`: start this driver with the parameters passed to it, or an error message.
     fn start(&self, parm: &[&[u8]]) -> Result<(), &'static str>;
 
@@ -80,7 +80,11 @@ pub(crate) fn register_startup_console_commands() {
 }
 
 /// `MusicDriver::GetInstance()`, where the original follows the pointer without a check.
-pub(crate) fn instance() -> &'static dyn MusicDriver {
+///
+/// # Panics
+/// No music driver is active, which the start of the game ensures.
+#[must_use]
+pub fn instance() -> &'static dyn MusicDriver {
     crate::driver::active_music_driver().expect("the start of the game selects a music driver")
 }
 

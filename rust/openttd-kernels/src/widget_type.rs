@@ -953,7 +953,7 @@ impl WidgetRef {
         /// Type of the widget / nested widget.
         @public get r#type: WidgetType;
         /// Index of the nested widget (`INVALID_WIDGET` means 'not used').
-        @public get index: WidgetID;
+        @public both index, set_index: WidgetID;
         @private both parent, set_parent: *mut WidgetRecord;
         /// Window's widget lookup, updated when a stacked widget changes its plane.
         both widget_lookup, set_widget_lookup: *mut WidgetLookup;

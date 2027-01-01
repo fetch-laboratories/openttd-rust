@@ -53,7 +53,7 @@ pub const MIN_EURO_YEAR: CalendarYear = CalendarYear::from_base(2000);
 /// savegame compatibility and in order to refer to them quickly, especially for referencing
 /// the custom one. The currencies no Rust code names are left out.
 #[repr(transparent)]
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Currencies(u8);
 crate::enum_type::impl_underlying!(Currencies, u8; to_underlying);
 
@@ -281,7 +281,8 @@ pub struct CurrencySpecRef(*mut CurrencySpec);
 
 /// `_currency_specs[index]`, for an index below `CURRENCY_END`.
 #[expect(unsafe_code, reason = "the address of the static's element")]
-pub(crate) fn currency_spec(index: usize) -> CurrencySpecRef {
+#[must_use]
+pub fn currency_spec(index: usize) -> CurrencySpecRef {
     // SAFETY: The static is live, and only an address is taken; an index past the end stops the
     // program.
     CurrencySpecRef(unsafe { &raw mut (*CURRENCY_SPECS.get())[index] })
@@ -321,12 +322,19 @@ impl CurrencySpecRef {
         /// `CurrencySpec::to_euro`: year of switching to the Euro.
         @public both to_euro, set_to_euro: CalendarYear;
         both symbol_pos, set_symbol_pos: u8;
-        set name, set_name: StringID;
+        /// `CurrencySpec::name`: display name string of the currency.
+        @public both name, set_name: StringID;
     }
 }
 
 #[expect(unsafe_code, reason = "views and assigns a text of the live record")]
 impl CurrencySpecRef {
+    /// `code`, until it is assigned.
+    #[must_use]
+    pub fn code(self) -> ByteSpan {
+        // SAFETY: The module's contract; the borrow ends with the call.
+        ByteSpan::of(unsafe { (*self.0).code.as_slice() })
+    }
     /// `separator`, until it is assigned.
     #[must_use]
     pub fn separator(self) -> ByteSpan {
@@ -368,7 +376,8 @@ impl CurrencySpecRef {
 }
 
 /// `GetMaskOfAllowedCurrencies`: get a mask of the allowed currencies depending on the year.
-fn get_mask_of_allowed_currencies() -> u64 {
+#[must_use]
+pub fn get_mask_of_allowed_currencies() -> u64 {
     let mut mask = 0;
 
     for i in 0..Currencies::CURRENCY_END.to_underlying() {

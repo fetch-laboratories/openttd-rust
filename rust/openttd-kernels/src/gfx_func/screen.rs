@@ -106,12 +106,20 @@ loads! {
     pub,
     /// `_ctrl_pressed`: is Ctrl pressed?
     ctrl_pressed: bool = CTRL_PRESSED;
+    /// `_fullscreen`.
+    fullscreen: bool = FULLSCREEN;
+    /// `_gui_scale`: GUI scale, 100 is 100%.
+    gui_scale: i32 = GUI_SCALE;
+    /// `_gui_scale_cfg`: GUI scale in config.
+    gui_scale_cfg: i32 = GUI_SCALE_CFG;
     /// `_gui_zoom`: GUI zoom level.
     gui_zoom: ZoomLevel = GUI_ZOOM;
     /// `_shift_pressed`: is Shift pressed?
     shift_pressed: bool = SHIFT_PRESSED;
     /// `_left_button_clicked`: is left mouse button clicked?
     left_button_clicked: bool = LEFT_BUTTON_CLICKED;
+    /// `_left_button_down`: is left mouse button pressed?
+    left_button_down: bool = LEFT_BUTTON_DOWN;
     /// `_right_button_down`: is right mouse button pressed?
     right_button_down: bool = RIGHT_BUTTON_DOWN;
 }
@@ -123,12 +131,6 @@ loads! {
     dirty_block_colour: u32 = DIRTY_BLOCK_COLOUR;
     /// `_font_zoom`: sprite font zoom level (not clamped).
     font_zoom: ZoomLevel = FONT_ZOOM;
-    /// `_fullscreen`.
-    fullscreen: bool = FULLSCREEN;
-    /// `_gui_scale`: GUI scale, 100 is 100%.
-    gui_scale: i32 = GUI_SCALE;
-    /// `_left_button_down`: is left mouse button pressed?
-    left_button_down: bool = LEFT_BUTTON_DOWN;
     /// `_right_button_clicked`: is right mouse button clicked?
     right_button_clicked: bool = RIGHT_BUTTON_CLICKED;
     /// A copy of `_screen`, for the thread that draws alone, which also stores its `dst_ptr`.
@@ -137,6 +139,13 @@ loads! {
     screen_disable_anim: bool = SCREEN_DISABLE_ANIM;
     /// `_support8bpp`.
     support8bpp: Support8bpp = SUPPORT8BPP;
+}
+
+/// `_gui_scale_cfg = value`.
+#[expect(unsafe_code, reason = "one store of a variable of this module")]
+pub fn set_gui_scale_cfg(value: i32) {
+    // SAFETY: The contract of `gfx_func`; the store takes no reference.
+    unsafe { GUI_SCALE_CFG.get().write(value) };
 }
 
 /// `_left_button_clicked = clicked`.
@@ -744,7 +753,8 @@ pub(crate) fn update_gui_zoom() {
 /// requested. `automatic` is set if the change is occurring due to OS DPI scaling being changed.
 /// Returns true when the zoom level has changed, caller must call `ReInitAllWindows(true)` after
 /// resizing the application's window/buffer.
-pub(crate) fn adjust_gui_zoom(automatic: bool) -> bool {
+#[must_use]
+pub fn adjust_gui_zoom(automatic: bool) -> bool {
     if !crate::video_driver::has_instance() {
         return false;
     }

@@ -231,6 +231,40 @@ pub(crate) const fn fcsettings() -> *mut FontCacheSettings {
     FCSETTINGS.get()
 }
 
+/// `_fcsettings.prefer_sprite`.
+#[cfg(any(windows, feature = "freetype"))]
+#[expect(unsafe_code, reason = "one load of a setting")]
+#[must_use]
+pub fn prefer_sprite() -> bool {
+    // SAFETY: The module's contract.
+    unsafe { (*fcsettings()).prefer_sprite }
+}
+
+/// `_fcsettings.prefer_sprite = value`.
+#[cfg(any(windows, feature = "freetype"))]
+#[expect(unsafe_code, reason = "one store of a setting")]
+pub fn set_prefer_sprite(value: bool) {
+    // SAFETY: The module's contract.
+    unsafe { (*fcsettings()).prefer_sprite = value };
+}
+
+/// `_fcsettings.global_aa`.
+#[cfg(any(windows, feature = "freetype"))]
+#[expect(unsafe_code, reason = "one load of a setting")]
+#[must_use]
+pub fn global_aa() -> bool {
+    // SAFETY: The module's contract.
+    unsafe { (*fcsettings()).global_aa }
+}
+
+/// `_fcsettings.global_aa = value`.
+#[cfg(any(windows, feature = "freetype"))]
+#[expect(unsafe_code, reason = "one store of a setting")]
+pub fn set_global_aa(value: bool) {
+    // SAFETY: The module's contract.
+    unsafe { (*fcsettings()).global_aa = value };
+}
+
 /// `GetFontCacheSubSetting`: get the settings of a given font size.
 #[expect(unsafe_code, reason = "the address of a field of the module's static")]
 pub(crate) fn get_font_cache_sub_setting(fs: FontSize) -> *mut FontCacheSubSetting {
@@ -339,7 +373,7 @@ fn unload_upper(fs: FontSize) {
 
 /// `FontCache::LoadFontCaches`: (re)initialize the font cache related things, i.e. load the
 /// non-sprite fonts.
-pub(crate) fn load_font_caches(fontsizes: FontSizes) {
+pub fn load_font_caches(fontsizes: FontSizes) {
     initialize_font_caches();
 
     for fs in fontsizes.iter() {
@@ -356,7 +390,7 @@ pub(crate) fn load_font_caches(fontsizes: FontSizes) {
 }
 
 /// `FontCache::ClearFontCaches`: clear cached information for the specified font caches.
-pub(crate) fn clear_font_caches(fontsizes: FontSizes) {
+pub fn clear_font_caches(fontsizes: FontSizes) {
     for fs in fontsizes.iter() {
         if !truetypefontcache::clear_font_cache(fs) {
             reset_font_cache(fs);

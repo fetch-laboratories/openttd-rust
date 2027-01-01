@@ -30,6 +30,8 @@ use crate::table::strings::{
     LANGUAGE_MAX_PLURAL, LANGUAGE_PACK_VERSION, LANGUAGE_TOTAL_STRINGS, STR_LIST_SEPARATOR,
     STR_TRUNCATION_ELLIPSIS,
 };
+use crate::window_func::invalidate_window_classes_data;
+use crate::window_type::WindowClass;
 #[cfg(windows)]
 use crate::win32::get_current_locale;
 use openttd_core::strings_type::{TEXT_TAB_END, TextDirection};
@@ -146,7 +148,8 @@ const NO_HEADER: LanguagePackHeader = LanguagePackHeader {
 
 /// `_languages`.
 #[expect(unsafe_code, reason = "a borrow of the static's elements")]
-fn languages() -> &'static [LanguageMetadata] {
+#[must_use]
+pub fn languages() -> &'static [LanguageMetadata] {
     // SAFETY: The module's contract: the list does not change after startup filled it, and
     // `fill_language_list` holds no element while it adds one.
     unsafe { &*LANGUAGES.get() }.as_slice()
@@ -154,7 +157,8 @@ fn languages() -> &'static [LanguageMetadata] {
 
 /// `_current_language`, or `None` before a pack is loaded.
 #[expect(unsafe_code, reason = "a borrow of a listed language")]
-pub(crate) fn current_language() -> Option<&'static LanguageMetadata> {
+#[must_use]
+pub fn current_language() -> Option<&'static LanguageMetadata> {
     // SAFETY: The module's contract: null or an element of the list, which lives for the process.
     unsafe { (*CURRENT_LANGUAGE.get()).as_ref() }
 }
@@ -211,6 +215,14 @@ pub(crate) unsafe fn get_current_language_iso_code<'a>() -> &'a [u8] {
     isocode(unsafe { &langpack().header }).to_bytes()
 }
 
+/// A copy of `_langpack.header.isocode`, so callers can pass it without borrowing `_langpack`.
+#[expect(unsafe_code, reason = "copies the 16-byte ISO code from the static")]
+#[must_use]
+pub fn current_language_isocode() -> [u8; 16] {
+    // SAFETY: The module's contract; the borrow ends with the copy.
+    unsafe { langpack().header.isocode }
+}
+
 /// `LanguagePackHeader::IsValid`: check whether the header is a valid header for `OpenTTD`.
 fn is_valid(header: &LanguagePackHeader) -> bool {
     header.ident == LanguagePackHeader::IDENT
@@ -230,7 +242,8 @@ fn is_valid(header: &LanguagePackHeader) -> bool {
 
 /// `LanguagePackHeader::IsReasonablyFinished`: check whether a translation is sufficiently
 /// finished to offer it to the public.
-fn is_reasonably_finished(header: &LanguagePackHeader) -> bool {
+#[must_use]
+pub fn is_reasonably_finished(header: &LanguagePackHeader) -> bool {
     /* "Less than 25% missing" is "sufficiently finished". */
     4 * u32::from(header.missing) < LANGUAGE_TOTAL_STRINGS
 }
@@ -304,11 +317,11 @@ fn parse_language_pack(lang_pack: &[u8]) -> Option<ParsedPack> {
     })
 }
 
-/// `ReadLanguagePack` up to the collator: read a particular language, make it the current one
-/// and open its collator. Returns whether the loading went okay or not. The C++ facade does what
-/// follows.
+/// `ReadLanguagePack`: read a particular language, make it the current one, open its collator
+/// and refresh all language-dependent lists and windows. Returns whether the loading went okay
+/// or not.
 #[expect(unsafe_code, reason = "stores to the module's statics")]
-fn read_language_pack(lang: &'static LanguageMetadata) -> bool {
+pub fn read_language_pack(lang: &'static LanguageMetadata) -> bool {
     /* Current language pack */
     let Some(mut lang_pack) = read_file_to_vec(&lang.file, 1 << 20) else {
         return false;
@@ -352,6 +365,22 @@ fn read_language_pack(lang: &'static LanguageMetadata) -> bool {
 
     #[cfg(windows)]
     crate::win32::win32_set_current_locale_name(isocode(&lang.header).to_bytes());
+
+    crate::strings::set_config_language_file(&filename(lang));
+
+    /* Some lists need to be sorted again after a language change. */
+    crate::game_text::reconsider_game_script_language();
+    crate::cargo_registry::initialize_sorted_cargo_specs(crate::services_assert::shared());
+    crate::industry_gui::sort_industry_types();
+    crate::window_openers::build_industries_legend();
+    crate::window_openers::build_content_type_string_list();
+    invalidate_window_classes_data(WindowClass::WC_BUILD_VEHICLE, 0, true); // Build vehicle window.
+    invalidate_window_classes_data(WindowClass::WC_TRAINS_LIST, 0, true); // Train group window.
+    invalidate_window_classes_data(WindowClass::WC_ROADVEH_LIST, 0, true); // Road vehicle group window.
+    invalidate_window_classes_data(WindowClass::WC_SHIPS_LIST, 0, true); // Ship group window.
+    invalidate_window_classes_data(WindowClass::WC_AIRCRAFT_LIST, 0, true); // Aircraft group window.
+    invalidate_window_classes_data(WindowClass::WC_INDUSTRY_DIRECTORY, 0, true); // Industry directory window.
+    invalidate_window_classes_data(WindowClass::WC_STATION_LIST, 0, true); // Station list window.
 
     true
 }
@@ -512,7 +541,7 @@ pub extern "C" fn openttd_rust_language_is_reasonably_finished(header: &Language
     u8::from(is_reasonably_finished(header))
 }
 
-/// `ReadLanguagePack` up to the collator, for an element of `_languages`.
+/// `ReadLanguagePack`, for an element of `_languages`.
 #[unsafe(no_mangle)]
 #[expect(unsafe_code, reason = "the exported symbol")]
 pub extern "C" fn openttd_rust_read_language_pack(lang: &'static LanguageMetadata) -> u8 {

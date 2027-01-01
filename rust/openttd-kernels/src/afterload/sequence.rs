@@ -232,7 +232,7 @@ fn update_rail_type(rt: RailType, min: RailType) -> RailType {
 }
 
 /// `ClearAllCachedNames`.
-fn clear_all_cached_names(s: &Shared) {
+pub fn clear_all_cached_names(s: &Shared) {
     crate::base_station_base::clear_all_station_cached_names(s);
     crate::town::record::clear_all_town_cached_names();
     crate::industry::record::clear_all_industry_cached_names();

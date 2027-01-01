@@ -217,10 +217,27 @@ impl GraphicsSet {
     }
 }
 
+/// `BaseGraphics::GetUsedSet()`.
+#[must_use]
+pub fn used_graphics_set() -> *const GraphicsSet {
+    MEDIA.get_used_set()
+}
+
+/// `BaseGraphics::SetSet(BaseGraphics::GetSet(index))`.
+#[expect(
+    clippy::must_use_candidate,
+    reason = "settings_gui ignores the return value of BaseGraphics::SetSet"
+)]
+pub fn set_graphics_set_by_index(index: i32) -> bool {
+    let set = MEDIA.get_set(index);
+    MEDIA.set_set(set)
+}
+
 /// `GetOrCreateExtraConfig`: return configuration for the extra GRF, or lazily create it. `set`
 /// is a live set that no borrow reaches.
 #[expect(unsafe_code, reason = "a live set and the config it owns")]
-pub(crate) fn get_or_create_extra_config(set: *const GraphicsSet) -> *mut GRFConfig {
+#[must_use]
+pub fn get_or_create_extra_config(set: *const GraphicsSet) -> *mut GRFConfig {
     // SAFETY: This function's contract; the load ends with its statement.
     let extra_cfg = unsafe { (*set).extra_cfg };
     if !extra_cfg.is_null() {
@@ -252,7 +269,8 @@ pub(crate) fn get_or_create_extra_config(set: *const GraphicsSet) -> *mut GRFCon
 
 /// `IsConfigurable`. `set` is as in [`get_or_create_extra_config`].
 #[expect(unsafe_code, reason = "the config the set owns")]
-fn is_configurable(set: *const GraphicsSet) -> bool {
+#[must_use]
+pub fn is_configurable(set: *const GraphicsSet) -> bool {
     let cfg = get_or_create_extra_config(set);
     // This check is more strict than the one for NewGRF Settings.
     // There are no legacy basesets with parameters, but without Action14

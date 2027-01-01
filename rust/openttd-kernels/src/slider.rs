@@ -52,10 +52,10 @@ crate::abi::shared_records! {
 
 /// `SliderMarkFunc`: the text to draw on a mark, of which there are `nmarks`, from `nmarks`, `mark`
 /// and `value`. There is no mark if there is no text, and a mark alone if the text is empty.
-pub(crate) type SliderMarkFunc<'a> = &'a dyn Fn(i32, i32, i32) -> Option<Vec<u8>>;
+pub type SliderMarkFunc<'a> = &'a dyn Fn(i32, i32, i32) -> Option<Vec<u8>>;
 
 /// `DrawSliderWidget`: draw a slider widget with knob at given value.
-pub(crate) fn draw_slider_widget(slider: &Slider, mark_func: Option<SliderMarkFunc<'_>>) {
+pub fn draw_slider_widget(slider: &Slider, mark_func: Option<SliderMarkFunc<'_>>) {
     let mut r = slider.r;
     let scaled = widget_dimensions();
     if mark_func.is_some() {
@@ -170,7 +170,8 @@ pub(crate) fn draw_slider_widget(slider: &Slider, mark_func: Option<SliderMarkFu
 /// `r` is the rectangle of the widget, `pt` the clicked point, and `nmarks` the number of marks
 /// displayed. The value is rounded to the nearest mark, counted from zero and not from
 /// `min_value`, as in the original.
-pub(crate) fn click_slider_widget(
+#[must_use]
+pub fn click_slider_widget(
     r: Rect,
     pt: Point,
     min_value: i32,

@@ -135,7 +135,8 @@ impl BaseSet {
     }
 
     /// `GetNumInvalid`: get the number of invalid files. A missing file is invalid too!
-    pub(crate) fn get_num_invalid(&self) -> i32 {
+    #[must_use]
+    pub fn get_num_invalid(&self) -> i32 {
         self.files_but(self.valid_files)
     }
 
@@ -143,6 +144,12 @@ impl BaseSet {
     #[must_use]
     pub fn name(&self) -> &[u8] {
         &self.name
+    }
+
+    /// `Url`: URL for information about the base set.
+    #[must_use]
+    pub fn url(&self) -> &[u8] {
+        &self.url
     }
 
     /// `GetTextfile`: search a textfile file next to this base media. `r#type` is the type of the
@@ -177,7 +184,11 @@ impl BaseSet {
     /// `GetDescription`: get the description for the given ISO code. It falls back to the first
     /// two characters of the ISO code in case no match could be made with the full ISO code. If
     /// even then the matching fails the default is returned.
-    pub(crate) fn get_description(&self, isocode: &[u8]) -> &[u8] {
+    ///
+    /// # Panics
+    /// The set lacks the default empty-ISO-code description that loading requires.
+    #[must_use]
+    pub fn get_description(&self, isocode: &[u8]) -> &[u8] {
         if !isocode.is_empty() {
             // First the full ISO code
             if let Some(description) = self.find_description(isocode) {

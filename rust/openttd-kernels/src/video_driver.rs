@@ -54,6 +54,36 @@ pub(crate) static VIDEO_HW_ACCEL: GameState<bool> = GameState::new(false);
 #[expect(unsafe_code, reason = "a static C++ reaches by its symbol")]
 #[unsafe(export_name = "_video_vsync")]
 pub(crate) static VIDEO_VSYNC: GameState<bool> = GameState::new(false);
+
+/// `_video_hw_accel`.
+#[expect(unsafe_code, reason = "one load of the serialized static")]
+#[must_use]
+pub fn video_hw_accel() -> bool {
+    // SAFETY: The module's contract.
+    unsafe { VIDEO_HW_ACCEL.get().read() }
+}
+
+/// `_video_hw_accel = value`.
+#[expect(unsafe_code, reason = "one store of the serialized static")]
+pub fn set_video_hw_accel(value: bool) {
+    // SAFETY: The module's contract.
+    unsafe { VIDEO_HW_ACCEL.get().write(value) };
+}
+
+/// `_video_vsync`.
+#[expect(unsafe_code, reason = "one load of the serialized static")]
+#[must_use]
+pub fn video_vsync() -> bool {
+    // SAFETY: The module's contract.
+    unsafe { VIDEO_VSYNC.get().read() }
+}
+
+/// `_video_vsync = value`.
+#[expect(unsafe_code, reason = "one store of the serialized static")]
+pub fn set_video_vsync(value: bool) {
+    // SAFETY: The module's contract.
+    unsafe { VIDEO_VSYNC.get().write(value) };
+}
 /// `_window_maximize`: whether the game starts in a maximized window.
 #[cfg(windows)]
 #[expect(unsafe_code, reason = "a static C++ reaches by its symbol")]

@@ -14,6 +14,8 @@
 #include "../house.h"
 #include "../industry_type.h"
 #include "../network/network_content.h"
+#include "../network/network_content_gui.h"
+#include "../network/network_gui.h"
 #include "../newgrf_config.h"
 #include "../newgrf_debug.h"
 #include "../news_func.h"
@@ -21,6 +23,7 @@
 #include "../news_type.h"
 #include "../openttd.h"
 #include "../script/script_gui.h"
+#include "../settings_gui.h"
 #include "../smallmap_gui.h"
 #include "../station_func.h"
 #include "../station_gui.h"
@@ -50,6 +53,9 @@ static StationPickerCmdProc RustStationPickerCmdProc(const StationPickerCaptures
 }
 
 static const OpenTTDWindowOpeners _rust_window_openers{
+	.build_content_type_string_list = []() noexcept { BuildContentTypeStringList(); },
+	.build_industries_legend = []() noexcept { BuildIndustriesLegend(); },
+	.change_music_set = [](int32_t index) noexcept { ChangeMusicSet(index); },
 	.check_redraw_rail_waypoint_coverage = [](const OpenTTDWindow *w) noexcept { CheckRedrawRailWaypointCoverage(static_cast<const Window *>(w)); },
 	.check_redraw_road_waypoint_coverage = [](const OpenTTDWindow *w) noexcept { CheckRedrawRoadWaypointCoverage(static_cast<const Window *>(w)); },
 	.check_redraw_station_coverage = [](const OpenTTDWindow *w) noexcept { CheckRedrawStationCoverage(static_cast<const Window *>(w)); },
@@ -112,6 +118,7 @@ static const OpenTTDWindowOpeners _rust_window_openers{
 	.show_small_map = []() noexcept { ShowSmallMap(); },
 	.show_sprite_aligner_window = []() noexcept { ShowSpriteAlignerWindow(); },
 	.show_subsidies_list = []() noexcept { ShowSubsidiesList(); },
+	.show_survey_result_textfile_window = [](OpenTTDWindow *parent) noexcept { ShowSurveyResultTextfileWindow(static_cast<Window *>(parent)); },
 	.show_timetable_window = [](OpenTTDVehicle *v) noexcept { ShowTimetableWindow(Vehicle::FromRecord(v)); },
 	.show_town_directory = []() noexcept { ShowTownDirectory(); },
 	.show_town_view_window = [](uint16_t town) noexcept { ShowTownViewWindow(TownID{town}); },

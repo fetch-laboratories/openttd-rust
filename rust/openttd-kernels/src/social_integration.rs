@@ -62,19 +62,19 @@ static SYSTEM_LOADER: Loader = Loader {
 pub struct State(u8);
 impl State {
     /// The plugin is successfully loaded and running.
-    pub(crate) const RUNNING: Self = Self(0);
+    pub const RUNNING: Self = Self(0);
     /// The plugin failed to initialize.
-    pub(crate) const FAILED: Self = Self(1);
+    pub const FAILED: Self = Self(1);
     /// The plugin failed to initialize because the Social Platform is not running.
-    pub(crate) const PLATFORM_NOT_RUNNING: Self = Self(2);
+    pub const PLATFORM_NOT_RUNNING: Self = Self(2);
     /// The plugin is unloaded upon request.
-    pub(crate) const UNLOADED: Self = Self(3);
+    pub const UNLOADED: Self = Self(3);
     /// Another plugin of the same Social Platform is already loaded.
-    pub(crate) const DUPLICATE: Self = Self(4);
+    pub const DUPLICATE: Self = Self(4);
     /// The plugin does not support the current API version.
-    pub(crate) const UNSUPPORTED_API: Self = Self(5);
+    pub const UNSUPPORTED_API: Self = Self(5);
     /// The signature of the plugin is invalid.
-    pub(crate) const INVALID_SIGNATURE: Self = Self(6);
+    pub const INVALID_SIGNATURE: Self = Self(6);
     /// A value outside the enumeration.
     #[cfg(test)]
     pub(crate) const UNLISTED: Self = Self(7);
@@ -154,7 +154,7 @@ fn plugins() -> impl Iterator<Item = *mut InternalPlugin> {
 
 /// `SocialIntegration::GetPlugins`: the list of loaded social integration plugins.
 #[expect(unsafe_code, reason = "the address of a live plugin's member")]
-pub(crate) fn get_plugins() -> impl Iterator<Item = *mut SocialIntegrationPlugin> {
+pub fn get_plugins() -> impl Iterator<Item = *mut SocialIntegrationPlugin> {
     // SAFETY: The module's contract: each plugin of the list is live.
     plugins().map(|plugin| unsafe { &raw mut (*plugin).external })
 }

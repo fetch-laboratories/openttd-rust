@@ -46,6 +46,12 @@ crate::abi::service_table! {
     fn abi_service_table;
     /// The functions of C++ windows.
     "OpenTTDWindowOpeners" ["window_openers"] => pub struct Openers {
+        /// `BuildContentTypeStringList()`.
+        pub build_content_type_string_list: extern "C" fn(),
+        /// `BuildIndustriesLegend()`.
+        pub build_industries_legend: extern "C" fn(),
+        /// `ChangeMusicSet(index)`.
+        pub change_music_set: extern "C" fn(i32),
         /// `CheckRedrawRailWaypointCoverage(w)`.
         pub check_redraw_rail_waypoint_coverage: extern "C" fn(*const WindowRecord),
         /// `CheckRedrawRoadWaypointCoverage(w)`.
@@ -137,6 +143,8 @@ crate::abi::service_table! {
         pub show_sprite_aligner_window: extern "C" fn(),
         /// `ShowSubsidiesList()`.
         pub show_subsidies_list: extern "C" fn(),
+        /// `ShowSurveyResultTextfileWindow(parent)`.
+        pub show_survey_result_textfile_window: extern "C" fn(*mut WindowRecord),
         /// `ShowTimetableWindow(v)`.
         pub show_timetable_window: extern "C" fn(VehicleRef),
         /// `ShowTownDirectory()`.
@@ -369,4 +377,28 @@ pub fn show_network_content_list_window(
 ) {
     let infos: Vec<*mut ContentInfo> = content.into_iter().map(Box::into_raw).collect();
     (openers().show_network_content_list_window)(infos.as_ptr(), infos.len(), type1, type2);
+}
+
+/// `BuildContentTypeStringList` (`network/network_content_gui.h`): update the content-type string
+/// list after a language change. It goes with #1519 PR 3.
+pub(crate) fn build_content_type_string_list() {
+    (openers().build_content_type_string_list)();
+}
+
+/// `BuildIndustriesLegend` (`smallmap_gui.h`): update the industry legend for the small map. It
+/// goes with #1516 PR 3.
+pub(crate) fn build_industries_legend() {
+    (openers().build_industries_legend)();
+}
+
+/// `ChangeMusicSet` (`settings_gui.h`): switch to the music set at `index`. It goes with #1510
+/// PR 2.
+pub fn change_music_set(index: i32) {
+    (openers().change_music_set)(index);
+}
+
+/// `ShowSurveyResultTextfileWindow` (`network/network_gui.h`): show the preview of the survey
+/// result. It goes with #1519 PR 3.
+pub fn show_survey_result_textfile_window(parent: WindowRef) {
+    (openers().show_survey_result_textfile_window)(parent.as_ptr());
 }
