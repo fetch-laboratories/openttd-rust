@@ -490,6 +490,8 @@ class Script:
     newgrf_income: bool = False
     # Whether the save has those of `newgrf_industries.py`.
     newgrf_industries: bool = False
+    # Whether the save has the climate-filtered house of `newgrf_industries.py`.
+    newgrf_chain_house: bool = False
     # What the save has of the first-party NewGRF of `newgrf_pickers.py`.
     pickers: newgrf_pickers.Contents | None = None
     # Whether the save has that of `drawn_industries.py`.
@@ -4622,6 +4624,7 @@ giant_screenshot = SHIFT+X
         ),
         settings={"gui": {"hover_delay_ms": 0}},
         save=LATER_SAVE,
+        newgrf_chain_house=True,
     ),
     # Industry chain window in Hebrew RTL (#1514 PR 2-s) on Arctic climate: Food Processing Plant
     # and Printing Works (Arctic houses via ClimateSubarctic*), RTL column order, legend blob,
@@ -4673,7 +4676,7 @@ giant_screenshot = SHIFT+X
         changes={"DATE": {0: {"pause_mode": 1}}},
     ),
     # Industry chain window on Tropic climate (#1514 PR 2-s): Water Tower, Food Processing Plant,
-    # Factory (12 cargoes, Tropic ClimateSubtropic houses accepting Water/Food), and cargo dropdown.
+    # Factory (12 cargoes, Tropic ClimateSubtropic houses accepting Food/Goods), and cargo dropdown.
     "gui-industry-chain-tropic": Script(
         "32bpp-optimized",
         (
@@ -4763,6 +4766,13 @@ giant_screenshot = SHIFT+X
             ),
             click("close second extra viewport", 19, 43),
             click("close first extra viewport", 346, 207),
+            # Shrink to 7 visible rows (below the 9-row count) before month rollover so
+            # OnInvalidateData must update the scrollbar count from 9 to 7 (full thumb).
+            drag(
+                "subsidies: shrink to 7 rows before rollover",
+                (493, 154),
+                (493, 104),
+            ),
             # Unpause across month boundary (Jan 31 -> Feb 1): both offered subsidies and one
             # awarded subsidy expire (OnInvalidateData from game thread).
             key("unpause across month rollover", "f1", wait=12),
@@ -14505,6 +14515,7 @@ def prepared_save(scenario: Scenario, script: Script, job: core.Job) -> Path:
         (script.newgrf_cursor, newgrf_cursor.cursor_save),
         (script.newgrf_income, newgrf_income.income_save),
         (script.newgrf_industries, newgrf_industries.industry_save),
+        (script.newgrf_chain_house, newgrf_industries.chain_house_save),
         (script.drawn_stations, drawn_stations.picker_save),
     ):
         if wanted:
@@ -14715,6 +14726,7 @@ def install(scenario: Scenario, run_dir: Path) -> None:
         (script.debug_grf, newgrf_debug.install_debug),
         (script.newgrf_income, newgrf_income.install_income),
         (script.newgrf_industries, newgrf_industries.install_industries),
+        (script.newgrf_chain_house, newgrf_industries.install_chain_house),
         (script.drawn_stations, drawn_stations.install_pickers),
     ):
         if wanted:
@@ -14759,6 +14771,7 @@ def game_args(scenario: Scenario) -> list[str]:
         or script.debug_grf
         or script.newgrf_income
         or script.newgrf_industries
+        or script.newgrf_chain_house
     )
     levels = "driver=1,grf=1" if has_newgrf else "driver=1"
     # `-e` after `-g`, which stands before these.
@@ -15236,6 +15249,7 @@ def check(scenario: Scenario, run: Run, mode: Mode, role: Role, result: Result) 
         or script.debug_grf
         or script.newgrf_income
         or script.newgrf_industries
+        or script.newgrf_chain_house
     ):
         newgrf_drawing.check_loaded(run)
     if role == "reference":
