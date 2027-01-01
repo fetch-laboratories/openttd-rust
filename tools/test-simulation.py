@@ -2503,10 +2503,13 @@ class CoordinatorProtocolWatchTests(unittest.TestCase):
     #   (`coordinator-protocol-observations.json`, token="nostun", AF_INET6=10 / AF_INET=2).
     CAPTURED_STUN_FAIL_V6 = bytes.fromhex("0d066e6f7374756e000a00")
     CAPTURED_STUN_FAIL_V4 = bytes.fromhex("0d066e6f7374756e000200")
-    # - Bind diagnostics captured directly from pinned OpenTTD 15.3 (`build-reference/openttd -D -d net=9`).
+    # - Bind and refusal diagnostics captured directly from pinned OpenTTD 15.3 (`build-reference/openttd`).
     CAPTURED_BIND_V4 = "[2027-01-01 05:15:28] dbg: [net:0] Could not bind socket on 127.0.0.1:59285 (IPv4): Address already in use"
     CAPTURED_BIND_V6 = "[2027-01-01 05:15:28] dbg: [net:0] Could not bind socket on [::1]:53145 (IPv6): Address already in use"
     CAPTURED_BIND_EACCES = "[2027-01-01 05:15:37] dbg: [net:0] Could not bind socket on 127.0.0.1:1 (IPv4): Permission denied"
+    CAPTURED_CONNECT_REFUSED = "[2027-01-01 05:24:59] dbg: [net:1] Could not connect to 127.0.0.1:55231 (IPv4): Connection refused"
+    CAPTURED_EARLY_EXIT_DRIVER = "Error: No such video driver: nonexistent-driver"
+    CAPTURED_EARLY_EXIT_LOAD = "[2027-01-01 05:24:27] dbg: [net:0] Loading requested map failed; closing server."
 
     @staticmethod
     def fake_peer() -> network_protocol.Peer:
@@ -2728,9 +2731,7 @@ class CoordinatorProtocolWatchTests(unittest.TestCase):
                 time.sleep(0.03)
                 return {
                     "exit": 1,
-                    "log": [
-                        "[2027-01-01 05:15:37] dbg: [net:0] Fatal startup error before coordinator connect"
-                    ],
+                    "log": [self.CAPTURED_EARLY_EXIT_DRIVER, ""],
                 }
 
             started = time.monotonic()
@@ -2746,12 +2747,11 @@ class CoordinatorProtocolWatchTests(unittest.TestCase):
                     job,
                 )
             self.assertLess(time.monotonic() - started, 2.0)
-            self.assertIn(
-                "Fatal startup error before coordinator connect", str(raised.exception)
-            )
+            self.assertIn(self.CAPTURED_EARLY_EXIT_DRIVER, str(raised.exception))
             self.assertIn("exit 1", str(raised.exception))
 
-            # Case 2: client reaches await 0 then exits before connecting to coordinator.
+            # Case 2: client reaches await 0 then exits after earlier expected refusals;
+            # unscoped early exit must report the current tail, not stale earlier refusals.
             def exit_before_connect(
                 _s: object,
                 _b: object,
@@ -2764,7 +2764,17 @@ class CoordinatorProtocolWatchTests(unittest.TestCase):
             ) -> dict[str, Any]:
                 (Path(env["CONTENT_PROBE_SIGNALS"]) / "awaits-0").touch()
                 time.sleep(0.04)
-                return {"exit": 2, "log": ["client crashed before coordinator socket"]}
+                return {
+                    "exit": 2,
+                    "log": [
+                        "[2027-01-01 04:24:50] dbg: [net:9] Coordinator::SendConnectFailure(all, 1)",
+                        "[2027-01-01 04:24:50] dbg: [net:9] Coordinator::SendConnectFailure(all, 2)",
+                        "[2027-01-01 04:24:50] dbg: [net:9] Coordinator::SendConnectFailure(all, 3)",
+                        "[2027-01-01 04:24:50] dbg: [net:9] Stun::OnConnect(): family=10",
+                        self.CAPTURED_EARLY_EXIT_LOAD,
+                        "[2027-01-01 05:24:27] dbg: [net:3] Shutting down network",
+                    ],
+                }
 
             started = time.monotonic()
             with (
@@ -2779,9 +2789,8 @@ class CoordinatorProtocolWatchTests(unittest.TestCase):
                     job,
                 )
             self.assertLess(time.monotonic() - started, 2.0)
-            self.assertIn(
-                "client crashed before coordinator socket", str(raised.exception)
-            )
+            self.assertIn(self.CAPTURED_EARLY_EXIT_LOAD, str(raised.exception))
+            self.assertNotIn("SendConnectFailure(all,", str(raised.exception))
             self.assertIn("exit 2", str(raised.exception))
 
             # Peer-side early exit also unblocks Network.accept immediately.
@@ -2849,8 +2858,8 @@ class CoordinatorProtocolWatchTests(unittest.TestCase):
                 return {
                     "exit": 0,
                     "log": [
-                        "[2027-01-01 05:15:37] dbg: [net:1] Could not connect to 127.0.0.1:3979",
-                        "[2027-01-01 05:15:37] dbg: [net:9] Coordinator::SendConnectFailure(direct, 1)",
+                        self.CAPTURED_CONNECT_REFUSED,
+                        "[2027-01-01 05:24:59] dbg: [net:9] Coordinator::SendConnectFailure(direct, 1)",
                     ],
                 }
 
@@ -2868,10 +2877,7 @@ class CoordinatorProtocolWatchTests(unittest.TestCase):
                 )
             self.assertLess(time.monotonic() - started, 2.0)
             self.assertNotIsInstance(raised.exception, cp.PortCollision)
-            self.assertIn(
-                "Could not connect to 127.0.0.1:3979",
-                str(raised.exception),
-            )
+            self.assertIn(self.CAPTURED_CONNECT_REFUSED, str(raised.exception))
             self.assertIn(
                 "Coordinator::SendConnectFailure(direct, 1)", str(raised.exception)
             )

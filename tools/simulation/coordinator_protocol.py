@@ -175,24 +175,24 @@ def _failure_details(
     bounded_from_end: bool = False,
 ) -> tuple[str, ...]:
     """Relevant game diagnostic lines from `lines` for an aborted attempt or early exit."""
-    scope = lines
     if token is not None and tracking is not None:
         window = _attempt_window(
             lines, token, tracking, bounded_from_end=bounded_from_end
         )
         if window is not None:
-            scope = window
-    details = tuple(
-        line
-        for line in scope
-        if "Could not bind socket on " in line
-        or "Coordinator::SendConnectFailure(" in line
-        or "Could not connect" in line
-    )
-    if details:
-        return details
-    non_empty = [line for line in scope if line.strip()]
-    return tuple(non_empty[-3:])
+            details = tuple(
+                line
+                for line in window
+                if "Could not bind socket on " in line
+                or "Coordinator::SendConnectFailure(" in line
+                or "Could not connect" in line
+            )
+            if details:
+                return details
+            return tuple(line for line in window if line.strip())[-3:]
+    # Without a matching attempt marker, report the current log tail instead of
+    # scanning back into earlier expected refusals (e.g. client_all).
+    return tuple(line for line in lines if line.strip())[-3:]
 
 
 def _gc_aborted(gc: "Connection | None", failure_packet: bytes | None) -> str | None:
