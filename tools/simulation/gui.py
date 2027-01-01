@@ -11575,9 +11575,10 @@ industry_list = CTRL+SHIFT+J
         ),
     ),
     # The livery colour scheme window: initial open with gui.liveries = 0, setting toggled via
-    # console, every vehicle class, trains scrolling/resizing/multi-selection/no selection, both
-    # primary and secondary colour dropdowns (including default, Ctrl, and masked competitor
-    # colour), and both lists disabled for a competitor via sandbox company switch.
+    # console (0, 1, 2), every vehicle class, trains scrolling/resizing/multi-selection/no
+    # selection, both primary and secondary colour dropdowns (including default, Ctrl, masked
+    # competitor colour, and a group's secondary colour), and own-company-only fallback to general
+    # with both lists disabled for a competitor via sandbox company switch.
     "gui-livery": Script(
         "32bpp-optimized",
         (
@@ -11626,6 +11627,20 @@ industry_list = CTRL+SHIFT+J
             ),
             click("trains: open secondary colour list for default", 327, 384),
             click("trains: choose default secondary colour", 327, 210),
+            together(
+                "create a road group and close groups",
+                key("", "shift+f2"),
+                click("", 23, 259),
+                key("", "escape"),
+                click("", 18, 44),
+            ),
+            click("livery: road groups class", 143, 226),
+            click("road group: open secondary colour list", 327, 384),
+            click("road group: choose red as secondary colour", 327, 260),
+            click("livery: return to rail class before gui.liveries = 1", 33, 226),
+            by_console(
+                "set gui.liveries to 1: own company only", "setting gui.liveries 1"
+            ),
             key("open sandbox options while livery window is open", "ctrl+alt+c"),
             click("sandbox options: switch to competitor company 1", 316, 62),
             click(
@@ -11634,7 +11649,7 @@ industry_list = CTRL+SHIFT+J
                 29,
             ),
         ),
-        ("CmdSetCompanyColour",),
+        ("CmdSetCompanyColour", "CmdCreateGroup", "CmdSetGroupLivery"),
         settings={"gui": {"liveries": 0}},
         save=COMPANIES_SAVE,
         drawn_industries=True,
@@ -11644,7 +11659,7 @@ industry_list = CTRL+SHIFT+J
     # Livery groups and manager face window in Hebrew (right-to-left): four-level lorry group tree
     # with parent group 3 given its own colour, child's default entry, group with/without parent,
     # empty train groups, opening from group window for distant/second groups, group create/delete
-    # while open, and RTL manager face style/part arrows.
+    # while open, RTL manager face style/part arrows, and closing parent company view closing face.
     "gui-livery-right-to-left": Script(
         "32bpp-optimized",
         (
@@ -11699,6 +11714,9 @@ industry_list = CTRL+SHIFT+J
             click("face: previous style (left arrow)", 382, 45),
             click("face: next hair part (right arrow)", 395, 63),
             click("face: previous hair part (left arrow)", 382, 63),
+            click(
+                "company view: close parent window (also closes face editor)", 633, 264
+            ),
         ),
         ("CmdSetGroupLivery", "CmdCreateGroup", "CmdDeleteGroup"),
         settings={

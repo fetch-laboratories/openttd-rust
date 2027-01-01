@@ -723,8 +723,8 @@ fn engine_livery_walks_the_groups_parents() {
         )
     };
     let default = c.livery(LiveryScheme::LS_DEFAULT);
-    assert_eq!(livery(child.index(), LIT_ALL), top.livery());
-    assert_eq!(livery(own.index(), LIT_ALL), own.livery());
+    assert_eq!(livery(child.index(), LIT_ALL), top.livery_ptr());
+    assert_eq!(livery(own.index(), LIT_ALL), own.livery_ptr());
     assert_eq!(livery(plain_child.index(), LIT_ALL), default);
     assert_eq!(livery(GroupID::DEFAULT_GROUP, LIT_ALL), default);
     assert_eq!(livery(child.index(), LIT_COMPANY), default);
