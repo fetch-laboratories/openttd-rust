@@ -116,6 +116,12 @@ static_assert(sizeof(OpenTTDWindow) == offsetof(OpenTTDWindow, unused) + sizeof(
 #include <unicode/ubrk.h>
 #include <unicode/uscript.h>
 #endif /* WITH_ICU_I18N */
+#if defined(_WIN32) && !defined(DEDICATED)
+#include <objbase.h>
+#include <mmsystem.h>
+#include <dmksctrl.h>
+#include <dmusicc.h>
+#endif /* defined(_WIN32) && !defined(DEDICATED) */
 #include "../table/sprites.h"
 #include "../safeguards.h"
 
@@ -263,3 +269,23 @@ static_assert(sizeof(hb_glyph_position_t) == 20 && offsetof(hb_glyph_position_t,
 static_assert(UBRK_LINE == 2 && UBIDI_LTR == 0 && UBIDI_RTL == 1 && std::is_same_v<UBiDiLevel, uint8_t>);
 static_assert(USCRIPT_COMMON == 0 && USCRIPT_INHERITED == 1 && sizeof(UScriptCode) == 4);
 #endif /* WITH_ICU_I18N */
+
+#if defined(_WIN32) && !defined(DEDICATED)
+/* WinMM, DirectMusic, and DLS values and layouts of win32_m.rs, dmusic.rs, and dmusic/dls.rs. */
+static_assert(MIDI_MAPPER == UINT32_MAX && CLSCTX_INPROC == (CLSCTX_INPROC_SERVER | CLSCTX_INPROC_HANDLER));
+static_assert(DMUS_PC_OUTPUTCLASS == 1 && DMUS_PC_DLS == 0x1 && DMUS_PC_GMINHARDWARE == 0x10 && DMUS_PC_DLS2 == 0x200 && DMUS_PORTPARAMS_CHANNELGROUPS == 2 && DMUS_MAX_DESCRIPTION == 128);
+static_assert(DMUS_DOWNLOADINFO_WAVE == 2 && DMUS_DOWNLOADINFO_INSTRUMENT2 == 3 && F_INSTRUMENT_DRUMS == 0x80000000U && DMUS_MIN_DATA_SIZE == 4);
+static_assert(FOURCC_RIFF == mmioFOURCC('R', 'I', 'F', 'F') && FOURCC_LIST == mmioFOURCC('L', 'I', 'S', 'T') && FOURCC_DLS == mmioFOURCC('D', 'L', 'S', ' ') && FOURCC_COLH == mmioFOURCC('c', 'o', 'l', 'h') && FOURCC_LINS == mmioFOURCC('l', 'i', 'n', 's') && FOURCC_INS == mmioFOURCC('i', 'n', 's', ' ') && FOURCC_INSH == mmioFOURCC('i', 'n', 's', 'h') && FOURCC_LRGN == mmioFOURCC('l', 'r', 'g', 'n') && FOURCC_RGN == mmioFOURCC('r', 'g', 'n', ' ') && FOURCC_RGNH == mmioFOURCC('r', 'g', 'n', 'h'));
+static_assert(FOURCC_LART == mmioFOURCC('l', 'a', 'r', 't') && FOURCC_ART1 == mmioFOURCC('a', 'r', 't', '1') && FOURCC_WLNK == mmioFOURCC('w', 'l', 'n', 'k') && FOURCC_WSMP == mmioFOURCC('w', 's', 'm', 'p') && FOURCC_WVPL == mmioFOURCC('w', 'v', 'p', 'l') && FOURCC_wave == mmioFOURCC('w', 'a', 'v', 'e') && FOURCC_PTBL == mmioFOURCC('p', 't', 'b', 'l'));
+PACK_N(struct DMusicChunkHeader { FOURCC type; DWORD length; }, 2);
+PACK_N(struct DMusicWaveDownload { DMUS_DOWNLOADINFO dlInfo; ULONG ulOffsetTable[2]; DMUS_WAVE dmWave; DMUS_WAVEDATA dmWaveData; }, 2);
+static_assert(sizeof(DMusicChunkHeader) == 8 && sizeof(DMusicWaveDownload) == 64 && offsetof(DMusicWaveDownload, dmWave) == 24 && offsetof(DMusicWaveDownload, dmWaveData) == 56);
+static_assert(sizeof(DLSHEADER) == 4 && sizeof(RGNHEADER) == 12 && sizeof(INSTHEADER) == 12 && sizeof(WAVELINK) == 12 && sizeof(WSMPL) == 20 && sizeof(WLOOP) == 16 && sizeof(CONNECTION) == 12 && sizeof(CONNECTIONLIST) == 8 && sizeof(POOLTABLE) == 8 && sizeof(POOLCUE) == 4 && sizeof(PCMWAVEFORMAT) == 16);
+static_assert(sizeof(DMUS_DOWNLOADINFO) == 16 && sizeof(DMUS_WAVE) == 32 && offsetof(DMUS_WAVE, WaveformatEx) == 12 && sizeof(DMUS_WAVEDATA) == 8 && offsetof(DMUS_WAVEDATA, byData) == 4);
+static_assert(sizeof(DMUS_INSTRUMENT) == 24 && offsetof(DMUS_INSTRUMENT, ulFirstRegionIdx) == 4 && offsetof(DMUS_INSTRUMENT, ulGlobalArtIdx) == 8);
+static_assert(sizeof(DMUS_REGION) == 72 && offsetof(DMUS_REGION, ulRegionArtIdx) == 12 && offsetof(DMUS_REGION, ulNextRegionIdx) == 16 && offsetof(DMUS_REGION, WaveLink) == 24 && offsetof(DMUS_REGION, WSMP) == 36 && offsetof(DMUS_REGION, WLOOP) == 56);
+static_assert(sizeof(DMUS_ARTICULATION2) == 12);
+static_assert(sizeof(DMUS_PORTCAPS) == 308 && offsetof(DMUS_PORTCAPS, guidPort) == 8 && offsetof(DMUS_PORTCAPS, dwClass) == 24 && offsetof(DMUS_PORTCAPS, wszDescription) == 52);
+static_assert(sizeof(DMUS_PORTPARAMS) == 36 && offsetof(DMUS_PORTPARAMS, dwChannelGroups) == 12);
+static_assert(sizeof(DMUS_BUFFERDESC) == 28 && offsetof(DMUS_BUFFERDESC, guidBufferFormat) == 8 && offsetof(DMUS_BUFFERDESC, cbBuffer) == 24);
+#endif /* defined(_WIN32) && !defined(DEDICATED) */

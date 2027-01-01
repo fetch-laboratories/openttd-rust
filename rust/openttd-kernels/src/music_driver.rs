@@ -7,14 +7,12 @@
 
 //! Base for all music playback (`music/music_driver.hpp`).
 //!
-//! The state of a Rust driver is in statics of its module. The main thread starts and stops it,
-//! and the game's side makes every other call, one at a time; a crash stops it on the thread that
-//! crashed. The drivers of Windows are C++ objects until #1521 PR 2b, behind the table of
-//! [`crate::driver`].
+//! All music drivers are Rust objects whose state lives in module statics. The main thread starts
+//! and stops the active driver, and the game's side makes every other call, one at a time; a crash
+//! stops it on the thread that crashed.
 
 use crate::base_media_music::MusicSongInfo;
-use crate::driver::{DriverFactory, DriverType, Maker, services};
-use std::ffi::c_void;
+use crate::driver::{DriverFactory, DriverType, Maker};
 
 /// `MusicDriver`: driver for all music playback.
 pub(crate) trait MusicDriver: Sync {
@@ -23,6 +21,9 @@ pub(crate) trait MusicDriver: Sync {
 
     /// `Stop`: stop this driver.
     fn stop(&self);
+
+    /// `~MusicDriver`: exit-time or failed-probe cleanup (default no-op; `dmusic` calls `stop`).
+    fn destroy(&self) {}
 
     /// `PlaySong`: play a particular song.
     fn play_song(&self, song: &MusicSongInfo);
@@ -58,60 +59,28 @@ pub(crate) fn factories() -> impl Iterator<Item = DriverFactory> {
     [
         #[cfg(feature = "allegro")]
         crate::allegro_m::factory(),
+        #[cfg(all(windows, not(openttd_dedicated)))]
+        crate::dmusic::factory(),
         #[cfg(all(unix, not(openttd_dedicated)))]
         crate::extmidi::factory(),
         #[cfg(feature = "fluidsynth")]
         crate::fluidsynth::factory(),
         crate::null_m::factory(),
+        #[cfg(all(windows, not(openttd_dedicated)))]
+        crate::win32_m::factory(),
     ]
     .into_iter()
 }
 
-/// The active music driver.
-#[derive(Clone, Copy)]
-pub(crate) enum Instance {
-    /// One of Rust's.
-    Rust(&'static dyn MusicDriver),
-    /// A C++ `NativeMusicDriver`, by the address of its `Driver`.
-    Native(*mut c_void),
-}
-
-impl Instance {
-    /// `PlaySong`.
-    fn play_song(self, song: &MusicSongInfo) {
-        match self {
-            Self::Rust(driver) => driver.play_song(song),
-            Self::Native(driver) => (services().play_song)(driver, song),
-        }
-    }
-
-    /// `StopSong`.
-    fn stop_song(self) {
-        match self {
-            Self::Rust(driver) => driver.stop_song(),
-            Self::Native(driver) => (services().stop_song)(driver),
-        }
-    }
-
-    /// `IsSongPlaying`.
-    fn is_song_playing(self) -> bool {
-        match self {
-            Self::Rust(driver) => driver.is_song_playing(),
-            Self::Native(driver) => (services().is_song_playing)(driver) != 0,
-        }
-    }
-
-    /// `SetVolume`.
-    pub(crate) fn set_volume(self, vol: u8) {
-        match self {
-            Self::Rust(driver) => driver.set_volume(vol),
-            Self::Native(driver) => (services().set_volume)(driver, vol),
-        }
-    }
+/// Register music console commands needed at console startup (`dumpsmf` on non-dedicated Windows,
+/// where pinned `win32_m.cpp` / `dmusic.cpp` static `MidiFile`s registered it before `main`).
+pub(crate) fn register_startup_console_commands() {
+    #[cfg(all(windows, not(openttd_dedicated)))]
+    crate::midifile::reader::register_console_midi_commands();
 }
 
 /// `MusicDriver::GetInstance()`, where the original follows the pointer without a check.
-pub(crate) fn instance() -> Instance {
+pub(crate) fn instance() -> &'static dyn MusicDriver {
     crate::driver::active_music_driver().expect("the start of the game selects a music driver")
 }
 

@@ -239,7 +239,6 @@ add_files(
     newgrf_animation_type.h
     newgrf_badge.cpp
     newgrf_badge.h
-    newgrf_badge_gui.h
     newgrf_badge_type.h
     newgrf_callbacks.h
     newgrf_canal.h
@@ -341,7 +340,6 @@ add_files(
     roadveh_cmd.cpp
     roadveh_cmd.h
     safeguards.h
-    screenshot.h
     settingentry_gui.cpp
     settingentry_gui.h
     settings_cmd.h

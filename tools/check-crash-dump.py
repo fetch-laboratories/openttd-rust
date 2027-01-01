@@ -29,6 +29,12 @@ STREAMS = {THREADS, MODULES, 5, EXCEPTION, 7} | {
 # MD_EXCEPTION_CODE_LIN_DUMP_REQUESTED: the game asks for the dump, and no signal does.
 DUMP_REQUESTED = 0xFFFFFFFF
 THREAD_SIZE, MODULE_SIZE = 48, 108
+# MDRawExceptionStream offsets (Breakpad minidump_format.h): exception_address and thread_context.
+EXCEPTION_ADDRESS_OFFSET = 24
+EXCEPTION_CONTEXT_OFFSET = 160
+# MDRawContextAMD64.rip offset and minimum context size covering it.
+AMD64_RIP_OFFSET = 0xF8
+AMD64_RIP_END = 0x100
 
 
 class Dump:
@@ -57,20 +63,37 @@ class Dump:
             for at in self.records(THREADS, THREAD_SIZE)
         ]
 
-    def modules(self) -> list[str]:
-        """The names of the modules, without their folders."""
-        names = []
+    def module_ranges(self) -> list[tuple[int, int, str]]:
+        """Each module's `(base_of_image, size_of_image, basename)`."""
+        found: list[tuple[int, int, str]] = []
         for at in self.records(MODULES, MODULE_SIZE):
+            base, size = struct.unpack_from("<QI", self.data, at)
             (name,) = struct.unpack_from("<I", self.data, at + 20)
             (length,) = struct.unpack_from("<I", self.data, name)
             text = self.data[name + 4 : name + 4 + length].decode("utf-16-le")
-            names.append(Path(text).name)
-        return names
+            found.append((base, size, Path(text).name))
+        return found
 
     def exception(self) -> tuple[int, int]:
         """The thread of the exception, and its code."""
         thread, _, code = struct.unpack_from("<3I", self.data, self.streams[EXCEPTION])
         return thread, code
+
+    def exception_addresses(self) -> tuple[int, int]:
+        """`(exception_address, MDRawContextAMD64.rip)` from the exception stream."""
+        start = self.streams[EXCEPTION]
+        (exception_address,) = struct.unpack_from(
+            "<Q", self.data, start + EXCEPTION_ADDRESS_OFFSET
+        )
+        data_size, rva = struct.unpack_from(
+            "<2I", self.data, start + EXCEPTION_CONTEXT_OFFSET
+        )
+        if data_size < AMD64_RIP_END or rva + data_size > len(self.data):
+            raise RuntimeError(
+                f"invalid AMD64 thread context (size={data_size}, rva={rva:#x})"
+            )
+        (context_rip,) = struct.unpack_from("<Q", self.data, rva + AMD64_RIP_OFFSET)
+        return exception_address, context_rip
 
 
 def crash(
@@ -102,6 +125,31 @@ def crash(
     return server.process.pid, code, server.lines
 
 
+def dump_problems(dump: Dump, pid: int, binary_name: str) -> list[str]:
+    """Verify the minidump streams, exception thread/code, and RIP inside a module."""
+    if missing := STREAMS - dump.streams.keys():
+        return [f"the dump lacks the streams {sorted(map(hex, missing))}"]
+    thread, exception = dump.exception()
+    exception_address, context_rip = dump.exception_addresses()
+    ranges = dump.module_ranges()
+    checks = {
+        f"the exception is {exception:#x}": exception == DUMP_REQUESTED,
+        "the exception is not the main thread's": thread == pid,
+        "the main thread is not in the list": pid in dump.threads(),
+        "the game is not among the modules": any(
+            name == binary_name for _, _, name in ranges
+        ),
+        f"exception address {exception_address:#x} disagrees with context RIP {context_rip:#x}": (
+            exception_address == context_rip
+        ),
+        "context RIP is zero": context_rip != 0,
+        f"context RIP {context_rip:#x} is outside listed modules": any(
+            base <= context_rip < base + size for base, size, _ in ranges
+        ),
+    }
+    return [problem for problem, holds in checks.items() if not holds]
+
+
 def problems(binary: Path, baseset: Path | None, folder: Path) -> list[str]:
     """What is wrong with the dump, without a path or a value of this machine."""
     pid, code, lines = crash(binary, baseset, folder)
@@ -114,17 +162,10 @@ def problems(binary: Path, baseset: Path | None, folder: Path) -> list[str]:
         ]
     dump = Dump((folder / dumps[0]).read_bytes())
     print(f"streams {sorted(map(hex, dump.streams))}, {len(dump.threads())} threads")
-    if missing := STREAMS - dump.streams.keys():
-        return [f"the dump lacks the streams {sorted(map(hex, missing))}"]
-    thread, exception = dump.exception()
-    checks = {
-        f"the exception is {exception:#x}": exception == DUMP_REQUESTED,
-        "the exception is not the main thread's": thread == pid,
-        "the main thread is not in the list": pid in dump.threads(),
-        "the game is not among the modules": binary.name in dump.modules(),
-        "the save is missing": len(list(folder.glob("crash*.sav"))) == 1,
-    }
-    return [problem for problem, holds in checks.items() if not holds]
+    found = dump_problems(dump, pid, binary.name)
+    if len(list(folder.glob("crash*.sav"))) != 1:
+        found.append("the save is missing")
+    return found
 
 
 def main() -> None:
