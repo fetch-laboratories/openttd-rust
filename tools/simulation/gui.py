@@ -14948,6 +14948,7 @@ industry_list = CTRL+SHIFT+J
         settings={"misc": {"language": "hebrew.lng"}},
         save=ROOT / "migration/saves/community-arctic-1970.sav",
         newgrf_snowline=True,
+        files=CLEAR_CONSOLE,
         changes={
             "PATS": {
                 0: {
@@ -15011,6 +15012,7 @@ industry_list = CTRL+SHIFT+J
         commands=("CmdFoundTown",),
         save=LATER_SAVE,
         settings={"gui": {"persistent_buildingtools": "false", "osk_activation": 1}},
+        files=CLEAR_CONSOLE,
         changes={
             "DATE": {0: {"pause_mode": 1}},
             "PATS": {0: {**PAUSED_WORK, "economy.found_town": 2}},
@@ -15072,6 +15074,7 @@ industry_list = CTRL+SHIFT+J
         save=LATER_SAVE,
         editor=True,
         shows_folder=True,
+        files=CLEAR_CONSOLE,
         changes={
             "PATS": {0: {"game_creation.landscape": 2}},
             "CITY": {
