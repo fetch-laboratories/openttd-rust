@@ -126,11 +126,6 @@ enum VarTypes : uint16_t {
 
 typedef uint32_t VarType;
 
-/** @return The value of a setting of a type, which can be a non-clean type, as it is parsed. */
-inline int64_t ReadValue(const void *ptr, VarType conv) { return openttd_rust_saveload_read_value(ptr, conv); }
-/** Write the value of a setting. */
-inline void WriteValue(void *ptr, VarType conv, int64_t val) { openttd_rust_saveload_write_value(ptr, conv, val); }
-
 void SlScriptSaveEmpty();
 void SlScriptByte(uint8_t script_sl_byte);
 void SlScriptInteger(int64_t value);

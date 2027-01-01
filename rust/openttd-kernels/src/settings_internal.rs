@@ -331,6 +331,18 @@ impl SettingDesc {
         self.record.kind
     }
 
+    /// Minimum value (`min`).
+    #[must_use]
+    pub const fn min(&self) -> i32 {
+        self.record.min
+    }
+
+    /// Maximum value (`max`).
+    #[must_use]
+    pub const fn max(&self) -> u32 {
+        self.record.max
+    }
+
     /// The interval to use between settings in the settings window (`interval`).
     #[must_use]
     pub const fn interval(&self) -> i32 {

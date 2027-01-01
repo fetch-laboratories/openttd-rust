@@ -51,11 +51,5 @@ inline void DrawDropDownButton(int x, int y, Colours button_colour, bool state, 
  */
 inline void DrawBoolButton(int x, int y, Colours button_colour, Colours background, bool state, bool clickable) { openttd_rust_draw_bool_button(x, y, button_colour, background, state, clickable); }
 
-/** Show the music set drop down list on a window (Rust: `settings_gui/game_options.rs`, #1510). */
-inline void ShowMusicSetDropDownList(OpenTTDWindow *w, WidgetID widget) { openttd_rust_show_music_set_drop_down_list(w, widget); }
-
-/* Actually implemented in music_gui.cpp */
-void ChangeMusicSet(int index);
-
 #endif /* SETTING_GUI_H */
 

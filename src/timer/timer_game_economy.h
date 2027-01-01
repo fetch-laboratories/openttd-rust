@@ -41,7 +41,6 @@ public:
 
 	static YearMonthDay ConvertDateToYMD(Date date);
 	static Date ConvertYMDToDate(Year year, Month month, Day day);
-	static void SetDate(Date date, DateFract fract);
 	static bool UsingWallclockUnits(bool newgame = false);
 };
 

@@ -90,38 +90,3 @@ pub(crate) fn register_startup_console_commands() {
 pub fn instance() -> &'static dyn MusicDriver {
     crate::driver::active_music_driver().expect("the start of the game selects a music driver")
 }
-
-/* Exports for `MusicDriver` of C++ (music_driver.hpp). They retire with its callers: the music
- * window (#1510) and the volume slider of the game options (#1517). */
-
-/// `MusicDriver::PlaySong`.
-///
-/// # Safety
-/// `song` is a live song, which nothing changes meanwhile.
-#[expect(unsafe_code, reason = "an export over the caller's song")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_music_driver_play_song(song: *const MusicSongInfo) {
-    // SAFETY: This function's contract.
-    instance().play_song(unsafe { &*song });
-}
-
-/// `MusicDriver::StopSong`.
-#[expect(unsafe_code, reason = "export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_music_driver_stop_song() {
-    instance().stop_song();
-}
-
-/// `MusicDriver::IsSongPlaying`.
-#[expect(unsafe_code, reason = "export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_music_driver_is_song_playing() -> u8 {
-    instance().is_song_playing().into()
-}
-
-/// `MusicDriver::SetVolume`.
-#[expect(unsafe_code, reason = "export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_music_driver_set_volume(vol: u8) {
-    instance().set_volume(vol);
-}

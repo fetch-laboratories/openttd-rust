@@ -28,8 +28,6 @@
 
 #include "safeguards.h"
 
-void MusicLoop();
-
 /** The commands are Rust's (console_cmds.rs). The harness wraps this function to add its own; that takes a call from another object. */
 void IConsoleStdLibRegister() {}
 

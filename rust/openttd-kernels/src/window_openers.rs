@@ -28,18 +28,12 @@ crate::abi::service_table! {
     fn abi_service_table;
     /// The functions of C++ windows.
     "OpenTTDWindowOpeners" ["window_openers"] => pub struct Openers {
-        /// `ChangeMusicSet(index)`.
-        pub change_music_set: extern "C" fn(i32),
-        /// `InitializeMusic()`.
-        pub initialize_music: extern "C" fn(),
         /// `InitializeScriptGui()`.
         pub initialize_script_gui: extern "C" fn(),
         /// `proc(parent, confirmed)` of a `QueryCallbackProc *`, which a C++ window gave a question.
         pub query_callback: extern "C" fn(*mut c_void, *mut WindowRecord, bool),
         /// `ShowAIConfigWindow()`.
         pub show_ai_config_window: extern "C" fn(),
-        /// `ShowCheatWindow()`.
-        pub show_cheat_window: extern "C" fn(),
         /// `ShowCompany(company)`.
         pub show_company: extern "C" fn(CompanyID),
         /// `ShowCompanyFinances(company)`.
@@ -52,8 +46,6 @@ crate::abi::service_table! {
         pub show_highscore_table: extern "C" fn(),
         /// `ShowIndustryCargoesWindow(id)`.
         pub show_industry_cargoes_window: extern "C" fn(IndustryType),
-        /// `ShowMusicWindow()`.
-        pub show_music_window: extern "C" fn(),
         /// `ShowOrdersWindow(v)`.
         pub show_orders_window: extern "C" fn(VehicleRef),
         /// `ShowSaveLoadDialog(abstract_filetype, fop)`.
@@ -115,11 +107,6 @@ pub fn show_orders_window(v: VehicleRef) {
     (openers().show_orders_window)(v);
 }
 
-/// `ShowCheatWindow` (`cheat_func.h`): open the cheat window. It goes with #1510.
-pub fn show_cheat_window() {
-    (openers().show_cheat_window)();
-}
-
 /// `ShowFoundTownWindow` (`gui.h`): open the window to found a town. It goes with #1514.
 pub fn show_found_town_window() {
     (openers().show_found_town_window)();
@@ -137,11 +124,6 @@ pub fn show_industry_cargoes_window(id: IndustryType) {
     (openers().show_industry_cargoes_window)(id);
 }
 
-/// `ShowMusicWindow` (`gui.h`): open the music window. It goes with #1510.
-pub fn show_music_window() {
-    (openers().show_music_window)();
-}
-
 /// `ShowScriptDebugWindow` (`script/script_gui.h`): open the script debug window and select the
 /// given company, or open a new window. It goes with #1578.
 pub fn show_script_debug_window(show_company: CompanyID, new_window: bool) {
@@ -156,10 +138,4 @@ pub fn show_subsidies_list() {
 /// `ShowTownDirectory` (`gui.h`): open the town directory. It goes with #1514.
 pub fn show_town_directory() {
     (openers().show_town_directory)();
-}
-
-/// `ChangeMusicSet` (`settings_gui.h`): switch to the music set at `index`. It goes with #1510
-/// PR 2.
-pub fn change_music_set(index: i32) {
-    (openers().change_music_set)(index);
 }
