@@ -137,3 +137,9 @@ gui-config-errors
 gui-signs
 gui-newgrf-lookups
 gui-right-to-left
+gui-group-vehicles
+gui-vehicle-view-depots
+gui-autoreplace
+gui-station-window
+gui-relay
+gui-story
