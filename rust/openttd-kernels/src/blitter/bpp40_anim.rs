@@ -20,7 +20,7 @@ use super::bpp32_optimized::{self, BLITTER as PARENT, Target, for_each_run, rema
 use super::common::{copy_rows, count, draw_line_generic, for_each_pixel, pixel, scroll_buffer};
 use super::{
     Blitter, BlitterMode, BlitterParams, Line, PaletteAnimation, ScrollArea, is_on_screen,
-    screen_dst_ptr, screen_pitch, services,
+    screen_dst_ptr, screen_pitch,
 };
 use crate::gfx_func::screen::screen_disable_anim;
 use crate::gfx_type::{Colour, Palette, PaletteID, PixelColour, SpriteType};
@@ -41,7 +41,7 @@ const BLACK_COLOUR: Colour = Colour::new(0, 0, 0, 0xFF);
 
 /// `VideoDriver::GetInstance()->GetAnimBuffer()`.
 fn anim_buffer() -> *mut u8 {
-    (services().get_anim_buffer)()
+    crate::video_driver::instance().get_anim_buffer()
 }
 
 /// The place in `anim_buf` of the screen's pixel at `video`.

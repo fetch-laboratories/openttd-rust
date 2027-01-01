@@ -56,17 +56,17 @@ fn take() -> Vec<String> {
     std::mem::take(&mut *CALLS.lock().unwrap())
 }
 
-/// The C++ factories of the test, by address: one with hardware acceleration, whose driver does
-/// not start, and one without.
+/// The C++ factories of the test, by aligned address: one with hardware acceleration, whose driver
+/// does not start, and one without.
 const ACCELERATED: usize = 8;
-const PLAIN: usize = 16;
+const PLAIN: usize = 24;
 
 /// The address of the active video driver, as C++ reads it.
 fn active() -> usize {
     ACTIVE_VIDEO_DRIVER.load(Ordering::Acquire).addr()
 }
 extern "C" fn create_instance(factory: *const c_void) -> *mut c_void {
-    std::ptr::without_provenance_mut(factory.addr() + 1)
+    std::ptr::without_provenance_mut(factory.addr() + 8)
 }
 extern "C" fn destroy(driver: *mut c_void) {
     record(format!("destroy {} beside {}", driver.addr(), active()));
@@ -80,7 +80,7 @@ extern "C" fn start(
 ) -> u8 {
     record(format!("start {} beside {}", driver.addr(), active()));
     assert_eq!(count, 0);
-    if driver.addr() == ACCELERATED + 1 {
+    if driver.addr() == ACCELERATED + 8 {
         sink(target, b"no".as_ptr(), 2);
         return 0;
     }
@@ -158,10 +158,10 @@ fn hardware_acceleration_ends_with_a_critical_message() {
     assert_eq!(
         calls,
         [
-            "start 9 beside 0",
+            "start 16 beside 0",
             "failure, critical: true, beside 0",
-            "destroy 9 beside 0",
-            "start 17 beside 0",
+            "destroy 16 beside 0",
+            "start 32 beside 0",
         ]
     );
     assert!(marked);
@@ -171,9 +171,9 @@ fn hardware_acceleration_ends_with_a_critical_message() {
     assert_eq!(
         calls,
         [
-            "crash, critical: true, beside 17",
-            "start 17 beside 0",
-            "destroy 17 beside 17",
+            "crash, critical: true, beside 32",
+            "start 32 beside 0",
+            "destroy 32 beside 32",
         ]
     );
     assert!(!marked);
@@ -182,11 +182,11 @@ fn hardware_acceleration_ends_with_a_critical_message() {
     assert_eq!(
         calls,
         [
-            "start 9 beside 0",
-            "failure, critical: true, beside 17",
-            "destroy 9 beside 17",
-            "start 17 beside 0",
-            "destroy 17 beside 17",
+            "start 16 beside 0",
+            "failure, critical: true, beside 32",
+            "destroy 16 beside 32",
+            "start 32 beside 0",
+            "destroy 32 beside 32",
         ]
     );
 }
@@ -227,12 +227,12 @@ fn the_end_of_the_process_destroys_video_before_music() {
     exchange_active_driver(
         DriverType::DT_VIDEO,
         Some(Active {
-            driver: Driver::Native(std::ptr::without_provenance_mut(7)),
+            driver: Driver::Native(std::ptr::without_provenance_mut(16)),
             name: b"test",
         }),
     );
     openttd_rust_driver_destroy_active();
-    assert_eq!(take(), ["destroy 7 beside 7", "destroy music beside 0"]);
+    assert_eq!(take(), ["destroy 16 beside 16", "destroy music beside 0"]);
     assert!(
         DriverType::ALL
             .into_iter()
@@ -240,4 +240,65 @@ fn the_end_of_the_process_destroys_video_before_music() {
     );
     openttd_rust_driver_destroy_active();
     assert_eq!(take(), [""; 0]);
+}
+
+/// `SortResolutions` deduplicates entries and orders widths by the signed wrapped difference,
+/// matching `Dimension::operator<` (`core/geometry_type.hpp`), then heights.
+#[test]
+fn sort_resolutions_deduplicates_and_uses_wrapped_width_difference() {
+    set_resolutions(&[
+        Dimension {
+            width: 1024,
+            height: 768,
+        },
+        Dimension {
+            width: 800,
+            height: 600,
+        },
+        Dimension {
+            width: 800,
+            height: 480,
+        },
+        Dimension {
+            width: 800,
+            height: 600,
+        },
+        Dimension {
+            width: u32::MAX,
+            height: 100,
+        },
+        Dimension {
+            width: 0,
+            height: 50,
+        },
+        Dimension {
+            width: u32::MAX,
+            height: 100,
+        },
+    ]);
+    assert_eq!(
+        resolutions(),
+        [
+            Dimension {
+                width: u32::MAX,
+                height: 100,
+            },
+            Dimension {
+                width: 0,
+                height: 50,
+            },
+            Dimension {
+                width: 800,
+                height: 480,
+            },
+            Dimension {
+                width: 800,
+                height: 600,
+            },
+            Dimension {
+                width: 1024,
+                height: 768,
+            },
+        ]
+    );
 }

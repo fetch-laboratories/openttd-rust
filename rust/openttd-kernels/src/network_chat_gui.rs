@@ -243,7 +243,7 @@ pub(crate) fn network_undraw_chat_message() {
             rect.height,
         );
         // And make sure it is updated next time
-        (crate::blitter::services().make_dirty)(rect.x, rect.y, rect.width, rect.height);
+        crate::video_driver::instance().make_dirty(rect.x, rect.y, rect.width, rect.height);
 
         with_chat_box(|chat| {
             chat.dirty_time = steady_clock_nanoseconds();
@@ -391,7 +391,7 @@ pub(crate) fn network_draw_chat_message() {
     });
 
     // Make sure the data is updated next flush
-    (crate::blitter::services().make_dirty)(rect.x, rect.y, rect.width, rect.height);
+    crate::video_driver::instance().make_dirty(rect.x, rect.y, rect.width, rect.height);
 
     with_chat_box(|chat| {
         chat.visible = true;

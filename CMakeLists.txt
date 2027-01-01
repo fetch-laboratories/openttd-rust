@@ -136,6 +136,8 @@ if(NOT OPTION_TOOLS_ONLY AND NOT WIN32)
     find_package(unofficial-breakpad NO_MODULE)
 endif()
 
+find_package(SSE)
+
 include(Rust)
 
 if(OPTION_TOOLS_ONLY)
@@ -154,8 +156,6 @@ find_package(Threads REQUIRED)
 if(MSVC)
     find_package(Editbin REQUIRED)
 endif()
-
-find_package(SSE)
 
 find_package(Grfcodec)
 

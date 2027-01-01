@@ -11,7 +11,6 @@
 #include "crashlog.h"
 #include "survey.h"
 #include "thread.h"
-#include "video/video_driver.hpp"
 #include "network/network_survey.h"
 #include "news_func.h"
 #include "news_gui.h"
@@ -62,7 +61,6 @@ static JsonRef SurveyValue(void *survey)
 
 static const OpenTTDCrashLogServices _rust_crash_log_services{
 	.shared = &GetRustSharedServices(),
-	.survey_configuration = [](void *survey) noexcept { SurveyConfiguration(SurveyValue(survey)); },
 	.survey_recent_news = [](void *survey) noexcept { SurveyRecentNews(SurveyValue(survey)); },
 	.transmit_survey = []() noexcept { _survey.Transmit(NetworkSurveyHandler::Reason::CRASH, true); },
 };

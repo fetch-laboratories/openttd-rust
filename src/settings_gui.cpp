@@ -90,8 +90,9 @@ static const uint32_t _autosave_dropdown_to_minutes[] = {
  */
 static uint GetCurrentResolutionIndex()
 {
-	auto it = std::ranges::find(_resolutions, Dimension(_screen.width, _screen.height));
-	return std::distance(_resolutions.begin(), it);
+	auto resolutions = GetResolutions();
+	auto it = std::ranges::find(resolutions, Dimension(_screen.width, _screen.height));
+	return std::distance(resolutions.begin(), it);
 }
 
 /** Open custom currency window. */
@@ -520,14 +521,16 @@ struct GameOptionsWindow : Window {
 				break;
 			}
 
-			case WID_GO_RESOLUTION_DROPDOWN: // Setup resolution dropdown
-				if (_resolutions.empty()) break;
+			case WID_GO_RESOLUTION_DROPDOWN: { // Setup resolution dropdown
+				auto resolutions = GetResolutions();
+				if (resolutions.empty()) break;
 
 				*selected_index = GetCurrentResolutionIndex();
-				for (uint i = 0; i < _resolutions.size(); i++) {
-					list.push_back(MakeDropDownListStringItem(GetString(STR_GAME_OPTIONS_RESOLUTION_ITEM, _resolutions[i].width, _resolutions[i].height), i));
+				for (uint i = 0; i < resolutions.size(); i++) {
+					list.push_back(MakeDropDownListStringItem(GetString(STR_GAME_OPTIONS_RESOLUTION_ITEM, resolutions[i].width, resolutions[i].height), i));
 				}
 				break;
+			}
 
 			case WID_GO_REFRESH_RATE_DROPDOWN: // Setup refresh rate dropdown
 				for (auto it = _refresh_rates.begin(); it != _refresh_rates.end(); it++) {
@@ -599,12 +602,13 @@ struct GameOptionsWindow : Window {
 			case WID_GO_BASE_MUSIC_DROPDOWN:   return GetListLabel(BaseMusic::GetUsedSet());
 			case WID_GO_REFRESH_RATE_DROPDOWN: return GetString(STR_GAME_OPTIONS_REFRESH_RATE_ITEM, _settings_client.gui.refresh_rate);
 			case WID_GO_RESOLUTION_DROPDOWN: {
+				auto resolutions = GetResolutions();
 				auto current_resolution = GetCurrentResolutionIndex();
 
-				if (current_resolution == _resolutions.size()) {
+				if (current_resolution == resolutions.size()) {
 					return GetString(STR_GAME_OPTIONS_RESOLUTION_OTHER);
 				}
-				return GetString(STR_GAME_OPTIONS_RESOLUTION_ITEM, _resolutions[current_resolution].width, _resolutions[current_resolution].height);
+				return GetString(STR_GAME_OPTIONS_RESOLUTION_ITEM, resolutions[current_resolution].width, resolutions[current_resolution].height);
 			}
 
 			case WID_GO_SOCIAL_PLUGIN_TITLE:
@@ -1413,11 +1417,13 @@ struct GameOptionsWindow : Window {
 				ReInitAllWindows(false);
 				break;
 
-			case WID_GO_RESOLUTION_DROPDOWN: // Change resolution
-				if ((uint)index < _resolutions.size() && ChangeResInGame(_resolutions[index].width, _resolutions[index].height)) {
+			case WID_GO_RESOLUTION_DROPDOWN: { // Change resolution
+				auto resolutions = GetResolutions();
+				if ((uint)index < resolutions.size() && ChangeResInGame(resolutions[index].width, resolutions[index].height)) {
 					this->SetDirty();
 				}
 				break;
+			}
 
 			case WID_GO_REFRESH_RATE_DROPDOWN: {
 				_settings_client.gui.refresh_rate = *std::next(_refresh_rates.begin(), index);

@@ -124,22 +124,16 @@ crate::abi::service_table! {
     "OpenTTDStartupServices" ["startup"] => pub struct StartupServices {
         /// `ALLOW_INVALID_SIGNATURE`: whether the build loads plugins without a valid signature.
         pub(crate) allow_invalid_signature: bool,
-        /// `VideoDriver::GetInstance()->ClaimMousePointer()`.
-        pub(crate) claim_mouse_pointer: extern "C" fn(),
         /// `PoolBase::Clean(pt)`, over the pools whose shells are C++.
         pub(crate) clean_pools: extern "C" fn(PoolTypes),
         /// `HandleBootstrap()`.
         pub(crate) handle_bootstrap: extern "C" fn() -> u8,
         /// `InitializeLanguagePacks()`.
         pub(crate) initialize_language_packs: extern "C" fn(),
-        /// `VideoDriver::GetInstance()->MainLoop()`.
-        pub(crate) main_loop: extern "C" fn(),
         /// The folders of the build, which `DeterminePaths` uses.
         pub(crate) path_setup: *const crate::fileio_func::paths::PathSetup,
         /// `_survey.Transmit(NetworkSurveyHandler::Reason::EXIT, true)`.
         pub(crate) transmit_survey: extern "C" fn(),
-        /// `VideoDriver::GetInstance()->HasGUI()`.
-        pub(crate) video_has_gui: extern "C" fn(*mut c_void) -> u8,
     }
 }
 static STARTUP_SERVICES: ServiceSlot<StartupServices> = ServiceSlot::null();
@@ -149,11 +143,6 @@ static STARTUP_SERVICES: ServiceSlot<StartupServices> = ServiceSlot::null();
 pub(crate) fn startup_services() -> &'static StartupServices {
     // SAFETY: C++ binds its table before `main`, for the process.
     unsafe { STARTUP_SERVICES.table() }
-}
-/// Bind `services` for a test's process.
-#[cfg(test)]
-pub(crate) fn bind_startup_services_for_test(services: &'static StartupServices) {
-    STARTUP_SERVICES.exchange(services);
 }
 /// The folders of the build.
 #[expect(unsafe_code, reason = "borrows the table's constant record")]
@@ -169,6 +158,12 @@ fn path_setup() -> &'static crate::fileio_func::paths::PathSetup {
 #[expect(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_startup_bind(services: *const StartupServices) {
+    STARTUP_SERVICES.exchange(services);
+}
+
+/// Bind a leaked startup table in a unit test.
+#[cfg(test)]
+pub(crate) fn bind_startup_services_for_test(services: &'static StartupServices) {
     STARTUP_SERVICES.exchange(services);
 }
 

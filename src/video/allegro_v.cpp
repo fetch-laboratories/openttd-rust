@@ -137,11 +137,11 @@ static void GetVideoModes()
 	 * cards ourselves... and we need a card to get the modes. */
 	set_gfx_mode(_fullscreen ? GFX_AUTODETECT_FULLSCREEN : GFX_AUTODETECT_WINDOWED, 640, 480, 0, 0);
 
-	_resolutions.clear();
+	std::vector<Dimension> resolutions;
 
 	GFX_MODE_LIST *mode_list = get_gfx_mode_list(gfx_driver->id);
 	if (mode_list == nullptr) {
-		_resolutions.assign(std::begin(default_resolutions), std::end(default_resolutions));
+		SetResolutions(default_resolutions);
 		return;
 	}
 
@@ -151,35 +151,37 @@ static void GetVideoModes()
 		uint w = modes[i].width;
 		uint h = modes[i].height;
 		if (w < 640 || h < 480) continue;
-		if (std::ranges::find(_resolutions, Dimension(w, h)) != _resolutions.end()) continue;
-		_resolutions.emplace_back(w, h);
+		if (std::ranges::find(resolutions, Dimension(w, h)) != resolutions.end()) continue;
+		resolutions.emplace_back(w, h);
 	}
 
-	SortResolutions();
+	SetResolutions(resolutions);
 
 	destroy_gfx_mode_list(mode_list);
 }
 
 static void GetAvailableVideoMode(uint *w, uint *h)
 {
+	auto resolutions = GetResolutions();
+
 	/* No video modes, so just try it and see where it ends */
-	if (_resolutions.empty()) return;
+	if (resolutions.empty()) return;
 
 	/* is the wanted mode among the available modes? */
-	if (std::ranges::find(_resolutions, Dimension(*w, *h)) != _resolutions.end()) return;
+	if (std::ranges::find(resolutions, Dimension(*w, *h)) != resolutions.end()) return;
 
 	/* use the closest possible resolution */
 	uint best = 0;
-	uint delta = Delta(_resolutions[0].width, *w) * Delta(_resolutions[0].height, *h);
-	for (uint i = 1; i != _resolutions.size(); ++i) {
-		uint newdelta = Delta(_resolutions[i].width, *w) * Delta(_resolutions[i].height, *h);
+	uint delta = Delta(resolutions[0].width, *w) * Delta(resolutions[0].height, *h);
+	for (uint i = 1; i != resolutions.size(); ++i) {
+		uint newdelta = Delta(resolutions[i].width, *w) * Delta(resolutions[i].height, *h);
 		if (newdelta < delta) {
 			best = i;
 			delta = newdelta;
 		}
 	}
-	*w = _resolutions[best].width;
-	*h = _resolutions[best].height;
+	*w = resolutions[best].width;
+	*h = resolutions[best].height;
 }
 
 static bool CreateMainSurface(uint w, uint h)
@@ -234,14 +236,10 @@ bool VideoDriver_Allegro::ClaimMousePointer()
 	return true;
 }
 
-std::vector<int> VideoDriver_Allegro::GetListOfMonitorRefreshRates()
+void VideoDriver_Allegro::GetListOfMonitorRefreshRates(void (*push)(void *, int32_t) noexcept, void *target)
 {
-	std::vector<int> rates = {};
-
 	int refresh_rate = get_refresh_rate();
-	if (refresh_rate != 0) rates.push_back(refresh_rate);
-
-	return rates;
+	if (refresh_rate != 0) push(target, refresh_rate);
 }
 
 struct AllegroVkMapping {
@@ -501,7 +499,7 @@ bool VideoDriver_Allegro::ToggleFullscreen(bool fullscreen)
 {
 	_fullscreen = fullscreen;
 	GetVideoModes(); // get the list of available video modes
-	if (_resolutions.empty() || !this->ChangeResolution(_cur_resolution.width, _cur_resolution.height)) {
+	if (GetResolutions().empty() || !this->ChangeResolution(_cur_resolution.width, _cur_resolution.height)) {
 		/* switching resolution failed, put back full_screen to original status */
 		_fullscreen ^= true;
 		return false;

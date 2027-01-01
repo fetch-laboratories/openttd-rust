@@ -3,7 +3,7 @@
 //! scan: it records its calls, and every call no test expects is unreachable.
 
 use super::{ServiceSlot, Services};
-use crate::blitter::{BlitterKind, openttd_rust_blitter_bind};
+use crate::blitter::{BuildFeatures, select_blitter_with};
 use crate::gfx_type::{FontSize, font_size_to_name};
 use crate::services::ByteSpan;
 use crate::settings_type::settings_client;
@@ -38,9 +38,6 @@ fn window_call(effect: &Effect) {
     }
 }
 
-extern "C" fn queue_real_change_blitter(name: ByteSpan) {
-    record(format!("queue {}", text(name)));
-}
 /// Record each reset of the text layout.
 pub(crate) fn record_layout_resets() {
     crate::gfx_layout::testing::observe_resets(|fs: FontSize| {
@@ -57,16 +54,13 @@ extern "C" fn grf() -> *const crate::newgrf_loading::Services {
 
 /// The table with the recording entries.
 pub(crate) fn table() -> Services {
-    Services {
-        queue_real_change_blitter,
-        ..Services::TEST_TABLE
-    }
+    Services::TEST_TABLE
 }
 
 /// Bind `services` for the test's process, over a loader's table that `edit` completes and a
 /// shared table with `shared`'s entries. The default palette is the Windows one.
 pub(crate) fn install(
-    services: &Services,
+    _services: &Services,
     shared: &crate::services::Services,
     edit: impl FnOnce(&mut crate::newgrf_loading::Services),
 ) {
@@ -82,7 +76,7 @@ pub(crate) fn install(
     observe_infos(|message| {
         record(format!("info {}", String::from_utf8_lossy(message)));
     });
-    super::SERVICES.exchange(leak(Services { grf, ..*services }));
+    super::SERVICES.exchange(leak(Services { grf }));
 }
 
 /// [`install`] of the recording table alone.
@@ -90,27 +84,15 @@ pub(crate) fn install_default() {
     install(&table(), &crate::test_tables::SHARED, |_| {});
 }
 
-extern "C" fn has_anim_buffer() -> u8 {
-    1
-}
-/// Make the blitter the current one.
-#[expect(unsafe_code, reason = "the registry's export over a live name")]
+/// Make the blitter the current one under a plain build.
 pub(crate) fn select(name: &str) {
-    // SAFETY: The name lives for the call.
-    let kind =
-        unsafe { crate::blitter::openttd_rust_blitter_select(ByteSpan::of(name.as_bytes())) };
-    assert_ne!(kind, BlitterKind::INVALID, "{name}");
-}
-
-/// Bind a build of the blitters with or without the optional ones.
-#[expect(unsafe_code, reason = "binds a leaked table")]
-pub(crate) fn bind_blitters(with_opengl: bool, with_sse: bool) {
-    let services = leak(crate::blitter::Services {
-        has_anim_buffer,
-        with_opengl,
-        with_sse,
-        ..crate::blitter::Services::TEST_TABLE
-    });
-    // SAFETY: The table is leaked.
-    unsafe { openttd_rust_blitter_bind(services) };
+    const PLAIN: BuildFeatures = BuildFeatures {
+        with_dedicated: false,
+        with_opengl: false,
+        with_sse: false,
+    };
+    assert!(
+        select_blitter_with(PLAIN, name.as_bytes()).is_some(),
+        "{name}"
+    );
 }

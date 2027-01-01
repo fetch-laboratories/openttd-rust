@@ -571,13 +571,6 @@ pub extern "C" fn openttd_rust_my_show_cursor(show: bool, toggle: bool) -> u8 {
     my_show_cursor(show, toggle).into()
 }
 
-/// `CreateConsole`.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "a C ABI export")]
-pub extern "C" fn openttd_rust_create_console() {
-    create_console();
-}
-
 /// The function that [`guard`] enters: it calls `body(data)` and returns 0, or
 /// the code of a structured exception that no frame below handled and that ended the call, with
 /// bit 32 set. The scope entry and its filter, the

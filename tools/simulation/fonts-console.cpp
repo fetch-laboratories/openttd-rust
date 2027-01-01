@@ -119,7 +119,11 @@ static void Print(std::string_view name, std::span<const Range> ranges)
 /** The caches hold sprites of the blitter before. */
 static void SelectBlitter(std::string_view name)
 {
+#ifdef WITH_RUST
+	if (openttd_rust_blitter_select({reinterpret_cast<const uint8_t *>(name.data()), name.size()}) == OpenTTDBlitterKind::Invalid) std::abort();
+#else
 	if (BlitterFactory::SelectBlitter(name) == nullptr) std::abort();
+#endif
 	GfxClearSpriteCache();
 	FontCache::ClearFontCaches(FONTSIZES_ALL);
 }

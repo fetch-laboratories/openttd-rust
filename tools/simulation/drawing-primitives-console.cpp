@@ -17,7 +17,12 @@
 #include "table/control_codes.h"
 #include "table/sprites.h"
 #include "table/strings.h"
+#ifdef WITH_RUST
+#include "saveload/saveload.h"
+#include "video/video_driver.hpp"
+#else
 #include "video/null_v.h"
+#endif
 #include "viewport_type.h"
 #include "window_func.h"
 #include "window_gui.h"
@@ -26,13 +31,50 @@
 #ifdef WITH_RUST
 static void CursorTick() { openttd_rust_cursor_tick(); }
 static void DrawMouseCursor() { openttd_rust_draw_mouse_cursor(); }
+static bool SelectBlitter(std::string_view name) { return openttd_rust_blitter_select({reinterpret_cast<const uint8_t *>(name.data()), name.size()}) != OpenTTDBlitterKind::Invalid; }
 #else
 extern uint _dirty_block_colour;
+static bool SelectBlitter(std::string_view name) { return BlitterFactory::SelectBlitter(name) != nullptr; }
 #endif
 
 /** The null video driver, which also notes what it is asked to show. It is selected with "-v drawing". */
+#ifdef WITH_RUST
+class NotingDriver : public NativeVideoDriver {
+private:
+	uint ticks = 0;
+
+public:
+	std::optional<std::string_view> Start(const StringList &parm) override
+	{
+		this->UpdateAutoResolution();
+		this->ticks = GetDriverParamInt(parm, "ticks", 1000);
+		_screen.width = _screen.pitch = _cur_resolution.width;
+		_screen.height = _cur_resolution.height;
+		_screen.dst_ptr = nullptr;
+		ScreenSizeChanged();
+		Debug(misc, 1, "Forcing blitter 'null'...");
+		SelectBlitter("null");
+		return std::nullopt;
+	}
+	void Stop() override {}
+	void MainLoop() override
+	{
+		for (uint i = 0; i < this->ticks; i++) {
+			::GameLoop();
+			::InputLoop();
+			::UpdateWindows();
+		}
+		if (_settings_client.gui.autosave_on_exit) {
+			SaveOrLoad("exit.sav", SLO_SAVE, DFT_GAME_FILE, AUTOSAVE_DIR, true);
+		}
+	}
+	bool ChangeResolution(int, int) override { return false; }
+	bool ToggleFullscreen(bool) override { return false; }
+	bool HasGUI() const override { return false; }
+#else
 class NotingDriver : public VideoDriver_Null {
 public:
+#endif
 	static inline std::string notes; ///< The calls since the step began.
 	static inline bool has_system_cursor = false; ///< Whether the driver draws the mouse cursor by itself.
 
@@ -1491,7 +1533,7 @@ static bool DrawingPrimitivesScenario(std::span<std::string_view> args)
 	if (AdjustGUIZoom(false)) ReInitAllWindows(true);
 
 	/* The caches hold sprites of the blitter before. */
-	if (BlitterFactory::SelectBlitter(args[1]) == nullptr) std::abort();
+	if (!SelectBlitter(args[1])) std::abort();
 	GfxClearSpriteCache();
 	FontCache::ClearFontCaches(FONTSIZES_ALL);
 	fmt::print(stderr, "DRAW blitter {}\n", Blit()->GetName());
@@ -1518,7 +1560,7 @@ static bool DrawingPrimitivesScenario(std::span<std::string_view> args)
 	}
 
 	/* What the null driver had. */
-	if (BlitterFactory::SelectBlitter("null") == nullptr) std::abort();
+	if (!SelectBlitter("null")) std::abort();
 	GfxClearSpriteCache();
 	FontCache::ClearFontCaches(FONTSIZES_ALL);
 	_screen = screen;

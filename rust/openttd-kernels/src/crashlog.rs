@@ -79,8 +79,6 @@ crate::abi::service_table! {
     "OpenTTDCrashLogServices" ["crash_log"] => pub struct Services {
         /// The shared table.
         pub shared: &'static Shared = &crate::test_tables::SHARED,
-        /// `SurveyConfiguration`.
-        pub survey_configuration: extern "C" fn(*mut c_void),
         /// `SurveyRecentNews`.
         pub survey_recent_news: extern "C" fn(*mut c_void),
         /// `_survey.Transmit(NetworkSurveyHandler::Reason::CRASH, true)`.
@@ -230,9 +228,7 @@ static STEPS: &[Step] = &[
     survey("info", "openttd", |survey| {
         survey::survey_openttd(survey, services().shared);
     }),
-    survey("info", "configuration", |survey| {
-        (services().survey_configuration)(std::ptr::from_mut(survey).cast());
-    }),
+    survey("info", "configuration", survey::survey_configuration),
     survey("info", "font", survey::survey_font),
     survey("info", "compiler", survey::survey_compiler),
     survey("info", "libraries", survey::survey_libraries),

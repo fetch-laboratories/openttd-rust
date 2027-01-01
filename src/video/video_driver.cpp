@@ -19,11 +19,16 @@
 #include "../rev.h"
 #include "../thread.h"
 #include "../window_func.h"
+#include "../rust/service_table_check.hpp"
+#include "../rust/session_native.hpp"
+#include "../rust/string_services.h"
+#include "../rust/video_driver_table.h"
 #include "video_driver.hpp"
+#include "abi-visit-OpenTTDVideoDriverServices.hpp"
 
 #include "../safeguards.h"
 
-void VideoDriver::GameLoop()
+void NativeVideoDriver::GameLoop()
 {
 	this->next_game_tick += this->GetGameInterval();
 
@@ -38,7 +43,7 @@ void VideoDriver::GameLoop()
 	}
 }
 
-void VideoDriver::GameThread()
+void NativeVideoDriver::GameThread()
 {
 	while (!_exit_game) {
 		this->GameLoop();
@@ -61,7 +66,7 @@ void VideoDriver::GameThread()
  * Pause the game-loop for a bit, releasing the game-state lock. This allows,
  * if the draw-tick requested this, the drawing to happen.
  */
-void VideoDriver::GameLoopPause()
+void NativeVideoDriver::GameLoopPause()
 {
 	/* If we are not called from the game-thread, ignore this request. */
 	if (std::this_thread::get_id() != this->game_thread.get_id()) return;
@@ -76,28 +81,28 @@ void VideoDriver::GameLoopPause()
 	this->game_state_mutex.lock();
 }
 
-/* static */ void VideoDriver::GameThreadThunk(VideoDriver *drv)
+/* static */ void NativeVideoDriver::GameThreadThunk(NativeVideoDriver *drv)
 {
 	drv->GameThread();
 }
 
-void VideoDriver::StartGameThread()
+void NativeVideoDriver::StartGameThread()
 {
 	if (this->is_game_threaded) {
-		this->is_game_threaded = StartNewThread(&this->game_thread, "ottd:game", &VideoDriver::GameThreadThunk, this);
+		this->is_game_threaded = StartNewThread(&this->game_thread, "ottd:game", &NativeVideoDriver::GameThreadThunk, this);
 	}
 
 	Debug(driver, 1, "using {}thread for game-loop", this->is_game_threaded ? "" : "no ");
 }
 
-void VideoDriver::StopGameThread()
+void NativeVideoDriver::StopGameThread()
 {
 	if (!this->is_game_threaded) return;
 
 	this->game_thread.join();
 }
 
-void VideoDriver::Tick()
+void NativeVideoDriver::Tick()
 {
 	if (!this->is_game_threaded && std::chrono::steady_clock::now() >= this->next_game_tick) {
 		this->GameLoop();
@@ -166,7 +171,7 @@ void VideoDriver::Tick()
 	}
 }
 
-void VideoDriver::SleepTillNextTick()
+void NativeVideoDriver::SleepTillNextTick()
 {
 	auto next_tick = this->next_draw_tick;
 	auto now = std::chrono::steady_clock::now();
@@ -180,6 +185,13 @@ void VideoDriver::SleepTillNextTick()
 	}
 }
 
+void VideoDriver::MainLoop()
+{
+	OpenTTDSessionFrame frame;
+	openttd_rust_video_driver_main_loop(&GetRustSessionServices(), &frame);
+	frame.Rethrow();
+}
+
 /**
  * Get the caption to use for the game's title bar.
  * @return The caption.
@@ -188,3 +200,40 @@ void VideoDriver::SleepTillNextTick()
 {
 	return fmt::format("OpenTTD {}", _openttd_revision);
 }
+
+/** The video driver at the address of a Driver. */
+static NativeVideoDriver &GetVideoDriver(void *driver)
+{
+	return *static_cast<NativeVideoDriver *>(static_cast<Driver *>(driver));
+}
+
+const OpenTTDVideoDriverServices &GetRustVideoDriverServices() noexcept
+{
+	static const OpenTTDVideoDriverServices services{
+		.after_blitter_change = [](void *driver) noexcept -> uint8_t { return GetVideoDriver(driver).AfterBlitterChange(); },
+		.change_resolution = [](void *driver, int32_t w, int32_t h) noexcept -> uint8_t { return GetVideoDriver(driver).ChangeResolution(w, h); },
+		.claim_mouse_pointer = [](void *driver) noexcept -> uint8_t { return GetVideoDriver(driver).ClaimMousePointer(); },
+		.edit_box_gained_focus = [](void *driver) noexcept { GetVideoDriver(driver).EditBoxGainedFocus(); },
+		.edit_box_lost_focus = [](void *driver) noexcept { GetVideoDriver(driver).EditBoxLostFocus(); },
+		.game_loop_pause = [](void *driver) noexcept { GetVideoDriver(driver).GameLoopPause(); },
+		.get_anim_buffer = [](void *driver) noexcept -> uint8_t * { return GetVideoDriver(driver).GetAnimBuffer(); },
+		.get_info_string = [](void *driver) noexcept -> OpenTTDByteSpan { return RustByteSpan(GetVideoDriver(driver).GetInfoString()); },
+		.get_list_of_monitor_refresh_rates = [](void *driver, void (*push)(void *, int32_t) noexcept, void *target) noexcept {
+			GetVideoDriver(driver).GetListOfMonitorRefreshRates(push, target);
+		},
+		.has_anim_buffer = [](void *driver) noexcept -> uint8_t { return GetVideoDriver(driver).HasAnimBuffer(); },
+		.has_gui = [](void *driver) noexcept -> uint8_t { return GetVideoDriver(driver).HasGUI(); },
+		.lock_video_buffer = [](void *driver) noexcept -> uint8_t { return GetVideoDriver(driver).LockVideoBuffer(); },
+		.main_loop = [](void *driver) noexcept { GetVideoDriver(driver).MainLoop(); },
+		.make_dirty = [](void *driver, int32_t left, int32_t top, int32_t width, int32_t height) noexcept { GetVideoDriver(driver).MakeDirty(left, top, width, height); },
+		.toggle_fullscreen = [](void *driver, uint8_t fullscreen) noexcept -> uint8_t { return GetVideoDriver(driver).ToggleFullscreen(fullscreen != 0); },
+		.toggle_vsync = [](void *driver, uint8_t vsync) noexcept { GetVideoDriver(driver).ToggleVsync(vsync != 0); },
+		.unlock_video_buffer = [](void *driver) noexcept { GetVideoDriver(driver).UnlockVideoBuffer(); },
+		.use_system_cursor = [](void *driver) noexcept -> uint8_t { return GetVideoDriver(driver).UseSystemCursor(); },
+	};
+	return services;
+}
+/* Bound before main. */
+[[maybe_unused]] static const bool _rust_video_driver_bound = (openttd_rust_video_driver_bind(&GetRustVideoDriverServices()), true);
+bool CheckAbi_video_driver() { return AbiServicesComplete(GetRustVideoDriverServices()); }
+static_assert(alignof(NativeVideoDriver) >= 2);

@@ -13,10 +13,7 @@
 
 use crate::game_state::GameState;
 
-/// `_dedicated_forks`: whether the dedicated server goes on in the background. The dedicated video
-/// driver reads it by this name.
-#[expect(unsafe_code, reason = "a static C++ reaches by its symbol")]
-#[unsafe(export_name = "_dedicated_forks")]
+/// `_dedicated_forks`: whether the dedicated server goes on in the background.
 static DEDICATED_FORKS: GameState<bool> = GameState::new(false);
 
 /// `_dedicated_forks`.

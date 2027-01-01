@@ -12,7 +12,7 @@ use crate::fontcache::spritefontcache::set_unicode_glyph;
 use crate::gfx_func::load_string_width_table;
 use crate::gfx_func::screen::{replace_cur_dpi, screen_address};
 use crate::gfx_type::{DrawPixelInfo, FontSizes, SpriteType};
-use crate::gfxinit::testing::{bind_blitters, install_default, select};
+use crate::gfxinit::testing::{install_default, select};
 use crate::language::testing::{install_strings, set_right_to_left};
 use crate::palette::openttd_rust_set_colour_gradient;
 use crate::spritecache::testing::set_sprite;
@@ -58,7 +58,6 @@ fn shade(colour: Colours, shade: ColourShade) -> u8 {
 #[expect(unsafe_code, reason = "stores to the process-wide screen")]
 fn install() {
     install_default();
-    bind_blitters(false, false);
     select("8bpp-simple");
     // Rectangles go by the pitch of the screen, sprites by that of what is drawn on.
     // SAFETY: One test uses the screen of its process, and no borrow of it exists.
