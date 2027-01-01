@@ -407,7 +407,7 @@ impl NewGRFInspectWindow {
             }
             i += 1;
             native_assert!(psa.len().is_multiple_of(4));
-            for (chunk_idx, row) in psa.chunks_exact(4).enumerate() {
+            for (chunk_idx, row) in psa.as_chunks::<4>().0.iter().enumerate() {
                 let j = chunk_idx * 4;
                 let line = format!("  {j}: {} {} {} {}", row[0], row[1], row[2], row[3]);
                 Self::draw_line(w, r, i, line.as_bytes());

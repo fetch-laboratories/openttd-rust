@@ -944,11 +944,11 @@ pub fn inspect_psa(
     grfid: u32,
 ) -> Option<[i32; PersistentStorageRef::SIZE as usize]> {
     let psa = inspect_psa_ref(feature, index, grfid)?;
-    #[expect(
-        clippy::cast_possible_truncation,
-        reason = "i < PersistentStorageRef::SIZE (256)"
-    )]
-    Some(std::array::from_fn(|i| psa.get_value(i as u32)))
+    let mut storage = [0_i32; PersistentStorageRef::SIZE as usize];
+    for i in 0..PersistentStorageRef::SIZE {
+        storage[i as usize] = psa.get_value(i);
+    }
+    Some(storage)
 }
 
 /// Read the callback mask bits of the spec for `(feature, index)` once per panel draw.
