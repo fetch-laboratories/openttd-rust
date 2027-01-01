@@ -416,12 +416,19 @@ class GuiTests(unittest.TestCase):
         loaded = "dbg: [driver:1] Successfully loaded blitter '32bpp-simple'\n"
         (folder / "stderr.log").write_text(loaded)
         (folder / gui.gui_network.TRAFFIC).write_text("")
-        (folder / gui.CALLS).write_text(
-            f'0 0 SDL_CreateWindow "OpenTTD {role}" 192 72 640 480 0x24\n'
-        )
+        (folder / gui.CALLS).write_text("".join(f"{line}\n" for line in self.CALLS))
         return {"dir": folder, "exit": 0, "log": ["the last words"]}
 
     FRAMES = ((1, 1, {0: [9] * 8}), (33, 3, {2: [5]}))
+    # What the original wrote to `gui-calls.txt` in `gui-drawing`.
+    CALLS = (
+        '0 0 SDL_SetHint "SDL_APP_NAME" "OpenTTD"',
+        '0 0 SDL_CreateWindow "OpenTTD 15.3" 192 72 640 480 0x24',
+        "0 0 SDL_SetWindowIcon window 32x32",
+        "0 0 SDL_StopTextInput",
+        "0 0 SDL_ShowCursor 0",
+        "0 1 SDL_SetRelativeMouseMode 0",
+    )
 
     def problems(
         self, run: dict[str, Any], hook: str = "check", mode: str = "snapshots"
@@ -518,19 +525,13 @@ class GuiTests(unittest.TestCase):
 
     def test_sdl_calls_are_compared_with_the_title_revision_masked(self) -> None:
         runs = [self.game(role, self.FRAMES) for role in ("reference", "candidate")]
-        self.write_calls(
-            runs[0],
-            (
-                '0 0 SDL_CreateWindow "OpenTTD 15.3" 192 72 640 480 0x24',
-                "0 0 SDL_ShowCursor 0",
-            ),
-        )
-        # A different OpenTTD revision in the window caption still matches.
+        # A different OpenTTD revision in the captured window caption still matches.
         self.write_calls(
             runs[1],
             (
-                '0 0 SDL_CreateWindow "OpenTTD 15.3-rust-abc" 192 72 640 480 0x24',
-                "0 0 SDL_ShowCursor 0",
+                self.CALLS[0],
+                self.CALLS[1].replace("15.3", "20270101-rust-g12345678"),
+                *self.CALLS[2:],
             ),
         )
         self.assertEqual(self.problems(runs[1]), [])
@@ -538,13 +539,14 @@ class GuiTests(unittest.TestCase):
         self.write_calls(
             runs[1],
             (
-                '0 0 SDL_CreateWindow "OpenTTD 15.3-rust-abc" 192 72 640 480 0x24',
-                "0 0 SDL_ShowCursor 1",
+                *self.CALLS[:4],
+                self.CALLS[4].replace("SDL_ShowCursor 0", "SDL_ShowCursor 1"),
+                *self.CALLS[5:],
             ),
         )
         self.assertEqual(
             self.problems(runs[1])[0],
-            "snapshots/calls: line 2: '0 0 SDL_ShowCursor 0' -> '0 0 SDL_ShowCursor 1'",
+            "snapshots/calls: line 5: '0 0 SDL_ShowCursor 0' -> '0 0 SDL_ShowCursor 1'",
         )
 
     # What the original did in `gui-server-list`, and at the end of `gui-server-list-sorting`.
