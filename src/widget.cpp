@@ -101,7 +101,6 @@ void NWidgetCustom<Base>::Draw(const Window *w)
 	openttd_rust_nwidget_base_draw(this, w);
 }
 
-template class NWidgetCustom<NWidgetBase>;
 template class NWidgetCustom<NWidgetContainer>;
 template class NWidgetCustom<NWidgetVertical>;
 
@@ -119,4 +118,4 @@ static bool IsQueryStringAtItsRecord()
 	alignas(QueryString) static uint8_t place[sizeof(QueryString)];
 	return static_cast<void *>(static_cast<OpenTTDQueryString *>(reinterpret_cast<QueryString *>(place))) == place;
 }
-bool CheckAbi_widget() { return AbiServicesComplete(_rust_window_system_services) && AbiServicesComplete(NWidgetCustom<NWidgetBase>::table) && IsQueryStringAtItsRecord(); }
+bool CheckAbi_widget() { return AbiServicesComplete(_rust_window_system_services) && AbiServicesComplete(NWidgetCustom<NWidgetContainer>::table) && IsQueryStringAtItsRecord(); }

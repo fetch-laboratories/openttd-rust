@@ -15,6 +15,8 @@
 
 use super::setting_text;
 use crate::misc_gui::show_query_string;
+use crate::newgrf_gui::settings::show_newgrf_settings;
+use crate::newgrf_gui::show_missing_content_window;
 use crate::rail_gui::pip;
 use openttd_core::strings_type::TextDirection;
 use openttd_kernels::company_type::{CompanyID, MAX_COMPANIES};
@@ -36,8 +38,8 @@ use openttd_kernels::gui_api::{
     get_vertical_dimension, gfx_fill_rect, make_custom_widget, make_leaf, maxdim,
     network_add_server, network_client_connect_game, network_game_list_remove_item,
     network_host_list, network_query_server, network_rebuild_host_list, network_udp_search_game,
-    new_window, scale_gui_trad, settings_client, show_missing_content_window, show_newgrf_settings,
-    sort_button_width, str_natural_compare, widget_dimensions,
+    new_window, scale_gui_trad, settings_client, sort_button_width, str_natural_compare,
+    widget_dimensions,
 };
 use openttd_kernels::language::current_text_dir;
 use openttd_kernels::network_type::MAX_CLIENTS;

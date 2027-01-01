@@ -127,6 +127,7 @@ inline constexpr ClientNetworkContentSocketHandler _network_content_client;
 
 void ShowNetworkContentListWindow(ContentVector *cv = nullptr, ContentType type1 = CONTENT_TYPE_END, ContentType type2 = CONTENT_TYPE_END);
 
-void ShowMissingContentWindow(const GRFConfigList &list);
+extern "C" void openttd_rust_show_missing_content_window(const GRFConfigList *list);
+inline void ShowMissingContentWindow(const GRFConfigList &list) { openttd_rust_show_missing_content_window(&list); }
 
 #endif /* NETWORK_CONTENT_H */

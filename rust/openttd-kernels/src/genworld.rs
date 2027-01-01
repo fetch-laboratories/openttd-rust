@@ -283,8 +283,6 @@ crate::abi::service_table! {
         pub session_frame: extern "C" fn(*mut OpenTTDWorldFrame) -> *mut OpenTTDSessionFrame,
         /// `SetGeneratingWorldProgress(cls, total)`, in the frame; false when it threw.
         pub set_progress: extern "C" fn(*mut OpenTTDWorldFrame, GenWorldProgress, u32) -> bool,
-        /// `ShowNewGRFError`.
-        pub show_grf_error: extern "C" fn(),
         /// `ShowGenerateWorldProgress`.
         pub show_progress: extern "C" fn(),
         /// `GenerateTowns`' table.
@@ -635,7 +633,7 @@ pub(crate) fn _generate_world(session: &crate::session::Session<'_>) -> crate::s
 
         cleanup_generation();
 
-        (s.show_grf_error)();
+        crate::window::installed::show_newgrf_error();
 
         if network_dedicated() {
             debug!(net, 3, "Map generated, starting game");

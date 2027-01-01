@@ -41,6 +41,8 @@ pub struct RustWindows {
     pub descs: &'static [(&'static str, u32, &'static RustWindowDesc)],
     /// `AskExitGame`.
     pub ask_exit_game: fn(),
+    /// Retire `NewGRF` window references to `_all_grfs` before a scan frees the list.
+    pub before_newgrf_scan: fn(),
     /// `CcCreateGroup(gid, veh_type)`.
     pub cc_create_group: fn(GroupID, VehicleType),
     /// `ClearErrorMessages`.
@@ -115,6 +117,8 @@ pub struct RustWindows {
     pub show_network_ask_relay: fn(Vec<u8>, Vec<u8>, Vec<u8>),
     /// `ShowNetworkNeedPassword`.
     pub show_network_need_password: fn(),
+    /// `ShowNewGRFError`.
+    pub show_newgrf_error: fn(),
     /// `ShowOnScreenKeyboard`.
     pub show_on_screen_keyboard: fn(WindowRef, WidgetID),
     /// `ShowQuery`.
@@ -132,6 +136,8 @@ pub struct RustWindows {
     pub show_waypoint_window: fn(StationID),
     /// `UnshowCriticalError`.
     pub unshow_critical_error: fn(),
+    /// `UpdateNewGRFScanStatus`.
+    pub update_newgrf_scan_status: fn(u32, Vec<u8>),
 }
 
 static WINDOWS: OnceLock<&'static RustWindows> = OnceLock::new();
@@ -150,6 +156,11 @@ pub(crate) fn rust_windows() -> &'static RustWindows {
 /// `AskExitGame` (`openttd.h`): ask whether to leave the game for the system.
 pub(crate) fn ask_exit_game() {
     (rust_windows().ask_exit_game)();
+}
+
+/// Retire `NewGRF` window references to `_all_grfs` before a scan frees the list.
+pub(crate) fn before_newgrf_scan() {
+    (rust_windows().before_newgrf_scan)();
 }
 
 /// `CcCreateGroup(gid, veh_type)` (`group_gui.cpp`): opens a 'Rename group' window for newly created
@@ -342,6 +353,11 @@ pub(crate) fn show_network_need_password() {
     (rust_windows().show_network_need_password)();
 }
 
+/// `ShowNewGRFError` (`newgrf.h`): show the first `NewGRF` error we can find.
+pub(crate) fn show_newgrf_error() {
+    (rust_windows().show_newgrf_error)();
+}
+
 /// `ShowOnScreenKeyboard` (`querystring_gui.h`): show the on-screen keyboard (osk) associated with a
 /// given textbox. `parent` is the window where this keyboard originated from, and `button` the
 /// widget number of parent's textbox.
@@ -385,6 +401,12 @@ pub(crate) fn show_client_list() {
     (rust_windows().show_client_list)();
 }
 
+/// `UpdateNewGRFScanStatus` (`newgrf_config.h`): update the `NewGRF` scan status. `num` is the
+/// number of `NewGRF`s scanned so far and `name` is the name of the last scanned `NewGRF`.
+pub(crate) fn update_newgrf_scan_status(num: u32, name: Vec<u8>) {
+    (rust_windows().update_newgrf_scan_status)(num, name);
+}
+
 /// `ShowEnginePreviewWindow`: offer an engine to the local company.
 pub(crate) fn show_engine_preview_window(engine: EngineID) {
     (rust_windows().show_engine_preview_window)(engine);
@@ -395,6 +417,7 @@ pub(crate) fn show_engine_preview_window(engine: EngineID) {
 pub(crate) const NO_WINDOWS: RustWindows = RustWindows {
     descs: &[],
     ask_exit_game: || {},
+    before_newgrf_scan: || {},
     cc_create_group: |_, _| {},
     clear_error_messages: || {},
     delete_group_highlight_of_vehicle: |_| {},
@@ -432,6 +455,7 @@ pub(crate) const NO_WINDOWS: RustWindows = RustWindows {
     show_join_status_window: || {},
     show_network_ask_relay: |_, _, _| {},
     show_network_need_password: || {},
+    show_newgrf_error: || {},
     show_on_screen_keyboard: |_, _| {},
     show_query: |_, _, _, _, _| {},
     show_story_book: |_, _, _| {},
@@ -440,4 +464,5 @@ pub(crate) const NO_WINDOWS: RustWindows = RustWindows {
     show_vital_windows: || {},
     show_waypoint_window: |_| {},
     unshow_critical_error: || {},
+    update_newgrf_scan_status: |_, _| {},
 };

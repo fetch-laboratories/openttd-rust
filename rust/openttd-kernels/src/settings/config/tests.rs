@@ -10,6 +10,7 @@ use crate::newgrf_config::tests::LIVE_CONFIGS;
 use crate::rev::RevisionVariables;
 use crate::script_config::tests::registry;
 use crate::script_info::ScriptInfoKind;
+use crate::services::ByteSpan;
 use crate::settings_table::{SERVICES, Services};
 use crate::stdio::ottd2fs;
 use crate::test_kit::{TestDir, leak};

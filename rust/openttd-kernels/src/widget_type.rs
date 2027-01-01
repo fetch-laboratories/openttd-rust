@@ -152,6 +152,8 @@ impl WidgetType {
     pub const NWID_HSCROLLBAR: Self = Self(33);
     /// Vertical scrollbar
     pub const NWID_VSCROLLBAR: Self = Self(34);
+    /// General Custom widget.
+    pub const NWID_CUSTOM: Self = Self(35);
 
     /// Begin marker for attribute `NWidgetPart` types.
     pub const WPT_ATTRIBUTE_BEGIN: Self = Self(36);
@@ -328,6 +330,8 @@ pub mod stacked_zero_size_planes {
 pub struct NWidgetClass(u8);
 
 impl NWidgetClass {
+    /// `NWidgetBase`, of a class in a window file that does not inherit `NWidgetContainer`.
+    pub const Base: Self = Self(0);
     /// `NWidgetContainer`, of a class in a window file.
     pub const Container: Self = Self(1);
     /// `NWidgetStacked`.
@@ -1248,7 +1252,8 @@ impl WidgetRef {
     }
 
     /// `GetHorizontalStepSize`: get the horizontal sizing step for a type of resize.
-    pub(crate) fn get_horizontal_step_size(self, sizing: SizingType) -> u32 {
+    #[must_use]
+    pub fn get_horizontal_step_size(self, sizing: SizingType) -> u32 {
         if sizing == SizingType::ST_RESIZE {
             self.resize_x()
         } else {
@@ -1257,7 +1262,8 @@ impl WidgetRef {
     }
 
     /// `GetVerticalStepSize`: get the vertical sizing step for a type of resize.
-    pub(crate) fn get_vertical_step_size(self, sizing: SizingType) -> u32 {
+    #[must_use]
+    pub fn get_vertical_step_size(self, sizing: SizingType) -> u32 {
         if sizing == SizingType::ST_RESIZE {
             self.resize_y()
         } else {

@@ -21,21 +21,21 @@ use openttd_core::strings_type::TextDirection;
 
 /// The arguments of `DrawBoolButton`.
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct BoolButton {
+pub struct BoolButton {
     /// The position to draw.
-    pub(crate) corner: Point,
+    pub corner: Point,
     /// The colour of the button.
-    pub(crate) button_colour: Colours,
+    pub button_colour: Colours,
     /// Background colour.
-    pub(crate) background: Colours,
+    pub background: Colours,
     /// true = lowered
-    pub(crate) state: bool,
+    pub state: bool,
     /// Is the button clickable?
-    pub(crate) clickable: bool,
+    pub clickable: bool,
 }
 
 /// `DrawBoolButton`: draw a toggle button.
-pub(crate) fn draw_bool_button(button: BoolButton) {
+pub fn draw_bool_button(button: BoolButton) {
     let size = setting_button_size();
     let (width, height) = (size.width.cast_signed(), size.height.cast_signed());
     let Point { x, y } = button.corner;

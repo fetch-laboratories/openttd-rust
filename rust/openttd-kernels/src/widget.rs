@@ -202,7 +202,8 @@ fn get_text_size(w: WindowRef, nwid: WidgetRef) -> Dimension {
 
 /// `ComputeMaxSize`: return the biggest possible size of a nested widget, assuming that `base`, its
 /// size, may only be incremented by `step` size steps within `max_space`.
-fn compute_max_size(base: u32, max_space: u32, step: u32) -> u32 {
+#[must_use]
+pub const fn compute_max_size(base: u32, max_space: u32, step: u32) -> u32 {
     if base >= max_space || step == 0 {
         return base;
     }
@@ -614,7 +615,7 @@ impl WidgetRef {
 
     /// Free the widget and all widgets below it. Nothing uses them afterwards.
     #[expect(unsafe_code, reason = "frees the widget its owner gives up")]
-    pub(crate) fn delete(self) {
+    pub fn delete(self) {
         if let Some(custom) = self.custom_table() {
             // The C++ destructor clears the record.
             (custom.destroy)(self.as_ptr());
@@ -733,7 +734,8 @@ impl WidgetRef {
         clippy::cast_sign_loss,
         reason = "IsInsideBS takes the int coordinates as size_t (core/math_func.hpp)"
     )]
-    fn contains(self, x: i32, y: i32) -> bool {
+    #[must_use]
+    pub fn contains(self, x: i32, y: i32) -> bool {
         is_inside_bs(x as usize, self.pos_x() as usize, self.current_x() as usize)
             && is_inside_bs(y as usize, self.pos_y() as usize, self.current_y() as usize)
     }
@@ -828,7 +830,7 @@ impl WidgetRef {
     }
 
     /// `StoreSizePosition`: store size and position.
-    fn store_size_position(
+    pub fn store_size_position(
         self,
         sizing: SizingType,
         x: i32,
@@ -968,7 +970,7 @@ impl WidgetRef {
     }
 
     /// `FillWidgetLookup`: fill the lookup of the window with this widget and the widgets below it.
-    pub(crate) fn fill_widget_lookup(self, widget_lookup: *mut WidgetLookup) {
+    pub fn fill_widget_lookup(self, widget_lookup: *mut WidgetLookup) {
         if let Some(custom) = self.custom_table() {
             (custom.fill_widget_lookup)(self.as_ptr(), widget_lookup);
         } else {
@@ -997,7 +999,8 @@ impl WidgetRef {
     /// `GetWidgetFromPos`: retrieve a widget by its position, relative to the left and the top edge
     /// of the window. Returns the deepest nested widget that covers the given position, or none if
     /// no widget can be found.
-    pub(crate) fn get_widget_from_pos(self, x: i32, y: i32) -> Option<Self> {
+    #[must_use]
+    pub fn get_widget_from_pos(self, x: i32, y: i32) -> Option<Self> {
         if let Some(custom) = self.custom_table() {
             Self::from_ptr((custom.get_widget_from_pos)(self.as_ptr(), x, y))
         } else {
