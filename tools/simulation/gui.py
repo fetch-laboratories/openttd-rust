@@ -557,6 +557,9 @@ class Script:
     bootstrap_graphics: bool = False
     # Lines that must appear in `configuration_lines` for the original run.
     expected_config: tuple[str, ...] = ()
+    # Whether `clock_gettime(CLOCK_REALTIME)` advances deterministically on each read so
+    # framerate measurements record nonzero, varying durations under the controlled clock.
+    perf_clock: bool = False
 
 
 # The main toolbar's buttons that open a menu, by the middle of each.
@@ -12583,6 +12586,8 @@ industry_list = CTRL+SHIFT+J
             click("cheats: toggle no jet crash", 12, 111),
             click("cheats: toggle setup production", 12, 127),
             click("cheats: toggle station rating", 12, 143),
+            # Keep Contours SmallMap open during height-limit edits to verify WC_SMALLMAP refresh.
+            key("open smallmap (contours) for height-limit refresh", "f4"),
             click("cheats: open max height limit query", 120, 159),
             together(
                 "max height query: enter 15 (too low for height-18 hill)",
@@ -12593,6 +12598,8 @@ industry_list = CTRL+SHIFT+J
             ),
             click("dismiss too-high-mountain error", 188, 220),
             click("cheats: lower max height limit to 19 (-)", 7, 159),
+            click("cheats: lower max height limit to 18 (exact peak height)", 7, 159),
+            click("cheats: raise max height limit to 19 (+)", 17, 159),
             click("cheats: raise max height limit to 20 (+)", 17, 159),
             click("cheats: raise max height limit to 21 (+)", 17, 159),
             click("cheats: advance year (+)", 17, 175),
@@ -12649,14 +12656,22 @@ industry_list = CTRL+SHIFT+J
                 (333, 249),
                 (333, 180),
             ),
-            wheel("framerate: scroll down", 56, 130, -3),
-            wheel("framerate: scroll up", 56, 130, 3),
+            wheel("framerate: scroll down via wheel", 56, 130, -3),
+            # Click visible row 6 while scrolled down by 3 -> opens AI 1 WorldTycoon (not World ticks).
+            click(
+                "framerate: open AI 1 WorldTycoon graph from scrolled row (Names column)",
+                56,
+                167,
+            ),
+            together(
+                "framerate: scroll back up via scrollbar up arrow",
+                *(click("", 333, 90, 2),) * 3,
+            ),
             drag("framerate: resize larger to show all rows", (333, 190), (333, 250)),
             click("framerate: shade window (small caption)", 318, 30),
             pause("framerate: wait 100ms timer while shaded", 10),
             click("framerate: unshade window", 318, 30),
             click("framerate: open Game loop graph (Current column)", 145, 107),
-            click("framerate: open AI 1 WorldTycoon graph (Names column)", 56, 197),
             click(
                 "framerate: open Graphics rendering graph (Average column)", 216, 207
             ),
@@ -12665,6 +12680,7 @@ industry_list = CTRL+SHIFT+J
         save=ROOT / "migration/saves/own-scripts-april.sav",
         content=("WorldTycoon", "WorldDirector"),
         files=CLEAR_CONSOLE,
+        perf_clock=True,
     ),
     # High score & end-game windows (#1510 PR 2-s): pre-populated hs.dat, opening paused (stays
     # paused on close) vs unpaused (CmdPause round-trip + swallowed key + Space dismiss), normal
@@ -12682,7 +12698,7 @@ industry_list = CTRL+SHIFT+J
                 (MENUS["league"], 11),
                 48,
             ),
-            unseen(key("high scores: unhandled F4 swallowed", "f4")),
+            unseen(key("high scores: unhandled backquote swallowed", "backquote")),
             key("high scores: close by Space (unpauses)", "space"),
             pause("advance across 1996 -> 1997 for normal end-game chart", 150),
             key("end game (normal): dismiss into high scores", "return"),
@@ -13134,6 +13150,7 @@ def game_environment(scenario: Scenario) -> dict[str, str]:
             if script.refresh_rate is not None
             else {}
         ),
+        **({"OPENTTD_GUI_PERF_CLOCK": "1"} if script.perf_clock else {}),
     }
 
 

@@ -7,7 +7,7 @@
 
 //! One clock for every clock the game reads. Reading it does not move it.
 
-use std::sync::atomic::{AtomicI64, AtomicU32, Ordering::Relaxed};
+use std::sync::atomic::{AtomicI64, AtomicU32, AtomicU64, Ordering::Relaxed};
 
 /// Nanoseconds in a second.
 pub const SECOND: i64 = 1_000_000_000;
@@ -18,10 +18,22 @@ const START: i64 = 1_767_225_600 * SECOND;
 /// Reads without a sleep after which the game must be waiting for a clock that stands still.
 const READ_LIMIT: u32 = 1_000_000;
 
+/// Deterministic varying microsecond steps for `OPENTTD_GUI_PERF_CLOCK=1`, in nanoseconds.
+const REALTIME_STEPS_NS: [i64; 8] = [
+    80_000, 220_000, 140_000, 310_000, 170_000, 420_000, 110_000, 260_000,
+];
+/// Period (in `CLOCK_REALTIME` reads) at which a synthetic >10 ms spike is injected so
+/// `FrametimeGraphWindow` exercises peak highlighting (`peak > 10 ms && 2 * peak > 3 * avg`).
+const REALTIME_SPIKE_PERIOD: u64 = 127;
+const REALTIME_SPIKE_PHASE: u64 = 63;
+const REALTIME_SPIKE_NS: i64 = 12_000_000;
+
 /// The clock and the reads since it last moved.
 pub struct Clock {
     now: AtomicI64,
     reads: AtomicU32,
+    realtime_steps: AtomicU64,
+    realtime_offset: AtomicI64,
 }
 
 impl Clock {
@@ -30,12 +42,30 @@ impl Clock {
         Self {
             now: AtomicI64::new(START),
             reads: AtomicU32::new(0),
+            realtime_steps: AtomicU64::new(0),
+            realtime_offset: AtomicI64::new(0),
         }
     }
 
     /// The time in nanoseconds, or `None` once the game reads it without ever sleeping.
     pub fn read(&self) -> Option<i64> {
         (self.reads.fetch_add(1, Relaxed) < READ_LIMIT).then(|| self.now.load(Relaxed))
+    }
+
+    /// A monotonically increasing `CLOCK_REALTIME` reading with deterministic varying deltas
+    /// between consecutive reads (used only when `OPENTTD_GUI_PERF_CLOCK=1`).
+    pub fn read_realtime_stepped(&self) -> Option<i64> {
+        let base = self.read()?;
+        let step_index = self.realtime_steps.fetch_add(1, Relaxed);
+        let base_step =
+            REALTIME_STEPS_NS[usize::try_from(step_index).unwrap_or(0) % REALTIME_STEPS_NS.len()];
+        let spike = if step_index % REALTIME_SPIKE_PERIOD == REALTIME_SPIKE_PHASE {
+            REALTIME_SPIKE_NS
+        } else {
+            0
+        };
+        let offset = self.realtime_offset.fetch_add(base_step + spike, Relaxed) + base_step + spike;
+        Some(base + offset)
     }
 
     /// Sleep for a time.
@@ -76,5 +106,25 @@ mod tests {
         assert_eq!(clock.read(), None);
         clock.sleep(1);
         assert_eq!(clock.read(), Some(START + 1));
+    }
+
+    #[test]
+    fn stepped_realtime_advances_deterministically_with_varying_deltas_and_spikes() {
+        let clock = Clock::new();
+        let mut prev = clock.read_realtime_stepped().unwrap();
+        let mut deltas = Vec::new();
+        for _ in 1..=REALTIME_SPIKE_PERIOD {
+            let next = clock.read_realtime_stepped().unwrap();
+            assert!(next > prev);
+            deltas.push(next - prev);
+            prev = next;
+        }
+        assert!(deltas.iter().any(|&d| d >= REALTIME_SPIKE_NS));
+        assert!(deltas.iter().any(|&d| d != deltas[0]));
+        // Plain `read()` remains sleep-driven and unaffected by the realtime offset.
+        assert_eq!(clock.read(), Some(START));
+        clock.sleep(5_000);
+        let after_sleep = clock.read_realtime_stepped().unwrap();
+        assert!(after_sleep > prev);
     }
 }
