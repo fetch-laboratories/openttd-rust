@@ -460,7 +460,7 @@ pub(crate) fn get_parent_livery(w: &GroupServices, g: GroupRef) -> *mut Livery {
     }
 
     let pg = GroupRef::get(g.parent());
-    pg.livery()
+    pg.livery_ptr()
 }
 
 /// `PropagateChildLivery`: propagate a livery change to a group's children, and optionally
@@ -486,10 +486,10 @@ fn propagate_child_livery(w: &GroupServices, g: GroupRef, reset_cache: bool) {
         }
     }
 
-    let livery = g.livery();
+    let livery = g.livery_ptr();
     for childgroup in g.children() {
         let cg = GroupRef::get(childgroup);
-        let child = cg.livery();
+        let child = cg.livery_ptr();
         if !read_field!(child, in_use).test(LiveryFlag::Primary) {
             write_field!(child, colour1, read_field!(livery, colour1));
         }
@@ -511,7 +511,7 @@ pub(crate) fn update_company_group_liveries(w: &GroupServices, c: CompanyRef) {
     let default = default_livery(c);
     for g in GroupRef::iterate() {
         if g.owner() == index && g.parent() == GroupID::Invalid {
-            let livery = g.livery();
+            let livery = g.livery_ptr();
             if !read_field!(livery, in_use).test(LiveryFlag::Primary) {
                 write_field!(livery, colour1, read_field!(default, colour1));
             }
@@ -587,10 +587,10 @@ pub(crate) fn cmd_create_group(
         let c = CompanyRef::get(w.company(), g.owner());
         let freegroups = c.freegroups();
         g.set_number(freegroups.use_id(freegroups.next_id()));
-        let livery = g.livery();
+        let livery = g.livery_ptr();
         if let Some(pg) = pg {
             g.set_parent(pg.index());
-            let parent = pg.livery();
+            let parent = pg.livery_ptr();
             write_field!(livery, colour1, read_field!(parent, colour1));
             write_field!(livery, colour2, read_field!(parent, colour2));
             g.set_flags(pg.flags());
@@ -829,7 +829,7 @@ pub(crate) fn cmd_alter_group(
 
             update_autoreplace(w, g.owner());
 
-            let livery = g.livery();
+            let livery = g.livery_ptr();
             if !read_field!(livery, in_use).all(
                 LiveryFlags::from_element(LiveryFlag::Primary)
                     | LiveryFlags::from_element(LiveryFlag::Secondary),
@@ -1197,14 +1197,14 @@ pub(crate) fn cmd_remove_all_vehicles_group(
 }
 
 /// `CmdSetGroupLivery`'s arguments.
-#[derive(Clone, Copy)]
-pub(crate) struct CmdSetGroupLivery {
+#[derive(Clone, Copy, Debug)]
+pub struct CmdSetGroupLivery {
     /// Group ID.
-    pub(crate) group_id: GroupID,
+    pub group_id: GroupID,
     /// Set primary instead of secondary colour.
-    pub(crate) primary: bool,
+    pub primary: bool,
     /// Colour.
-    pub(crate) colour: Colours,
+    pub colour: Colours,
 }
 
 command_args!(CMD_SET_GROUP_LIVERY: CmdSetGroupLivery { group_id, primary, colour });
@@ -1244,7 +1244,7 @@ pub(crate) fn cmd_set_group_livery(
     }
 
     if flags.test(DoCommandFlag::Execute) {
-        let livery = g.livery();
+        let livery = g.livery_ptr();
         let mut in_use = read_field!(livery, in_use);
         if primary {
             in_use.set_to(LiveryFlag::Primary, colour != Colours::INVALID_COLOUR);

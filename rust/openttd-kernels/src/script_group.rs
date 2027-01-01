@@ -492,7 +492,7 @@ fn livery_colour(
     colour: impl FnOnce(*const Livery) -> GameColours,
 ) -> Colours {
     enforce_valid_group(s, group_id)
-        .map(|g| g.livery().cast_const())
+        .map(|g| g.livery_ptr().cast_const())
         .filter(|&livery| read_field!(livery, in_use).test(in_use))
         .map_or(Colours::COLOUR_INVALID, |livery| {
             Colours::from_game(colour(livery))

@@ -73,19 +73,9 @@ const fn is_visible(pos: i32, cap: i32) -> bool {
 /// `GoalListWindow`: window for displaying goals. Its number is the company whose goals it shows.
 struct GoalListWindow;
 
-/// The company that is the number of a window for goals or for a story book.
-#[expect(
-    clippy::cast_possible_truncation,
-    clippy::cast_sign_loss,
-    reason = "static_cast<CompanyID>(this->window_number) (goal_gui.cpp)"
-)]
-pub(crate) fn company_of_window(w: WindowRef) -> CompanyID {
-    CompanyID::from_base(w.window_number().base() as u8)
-}
-
 /// The goals that a window shows.
 fn goals_of(w: WindowRef) -> impl Iterator<Item = GoalRef> {
-    let company = company_of_window(w);
+    let company = w.company_number();
     iterate_goals().filter(move |s| s.company() == company)
 }
 
@@ -109,7 +99,7 @@ impl GoalListWindow {
             |this, w| {
                 w.create_nested_tree();
                 w.finish_init_nested(window_number);
-                let company = company_of_window(w);
+                let company = w.company_number();
                 w.set_owner(Owner::from_base(company.base()));
                 let plane = i32::from(company == CompanyID::Invalid);
                 w.set_displayed_plane(WID_GOAL_SELECT_BUTTONS, plane);
@@ -155,7 +145,7 @@ impl GoalListWindow {
                     return;
                 }
 
-                show_story_book(company_of_window(w), page.index(), false);
+                show_story_book(w.company_number(), page.index(), false);
                 return;
             }
 
@@ -240,7 +230,7 @@ impl WindowHandler for GoalListWindow {
             return WindowRef::base_get_widget_string(stringid);
         }
 
-        let company = company_of_window(w);
+        let company = w.company_number();
         if company == CompanyID::Invalid {
             return get_string(STR_GOALS_SPECTATOR_CAPTION, []);
         }

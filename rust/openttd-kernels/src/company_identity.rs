@@ -357,7 +357,7 @@ pub(crate) fn reset_company_livery(c: CompanyRef) {
 
     for g in GroupRef::iterate() {
         if g.owner() == c.index() {
-            let l = g.livery();
+            let l = g.livery_ptr();
             // `g->livery.in_use.Reset()`, through one field-sized load and store.
             let mut in_use = read_field!(l, in_use);
             in_use.reset_all();
@@ -386,8 +386,8 @@ pub(crate) fn update_company_liveries(s: &Services, c: CompanyRef) {
 }
 
 /// Arguments of `CmdSetCompanyManagerFace`, in command order.
-#[derive(Clone, Copy)]
-pub(crate) struct CmdSetCompanyManagerFace {
+#[derive(Clone, Copy, Debug)]
+pub struct CmdSetCompanyManagerFace {
     /// The style of the company manager face.
     pub style: u32,
     /// The bits of company manager face.
@@ -432,8 +432,8 @@ pub(crate) fn cmd_set_company_manager_face(
 }
 
 /// Arguments of `CmdSetCompanyColour`, in command order.
-#[derive(Clone, Copy)]
-pub(crate) struct CmdSetCompanyColour {
+#[derive(Clone, Copy, Debug)]
+pub struct CmdSetCompanyColour {
     /// Scheme to set.
     pub scheme: LiveryScheme,
     /// Set first/second colour.
@@ -961,11 +961,11 @@ pub(crate) fn get_engine_livery(
             && let Some(mut g) = GroupRef::get_if_valid(v.first().group_id())
         {
             // Traverse parents until we find a livery or reach the top
-            while !in_use(g.livery()) && g.parent() != GroupID::Invalid {
+            while !in_use(g.livery_ptr()) && g.parent() != GroupID::Invalid {
                 g = GroupRef::get(g.parent());
             }
-            if in_use(g.livery()) {
-                return g.livery();
+            if in_use(g.livery_ptr()) {
+                return g.livery_ptr();
             }
         }
 

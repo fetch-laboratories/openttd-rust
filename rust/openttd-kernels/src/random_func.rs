@@ -144,6 +144,20 @@ pub(crate) unsafe fn with_random_stream<R>(draw: impl FnOnce(&mut Randomizer) ->
     draw(unsafe { &mut *random_stream() })
 }
 
+/// `draw(_interactive_random)`.
+///
+/// # Safety
+/// `draw` reaches the stream only through its argument: it calls nothing that draws from,
+/// seeds or reads `_interactive_random` by another way.
+#[expect(unsafe_code, reason = "one borrow of the process-wide stream")]
+pub(crate) unsafe fn with_interactive_random_stream<R>(
+    draw: impl FnOnce(&mut Randomizer) -> R,
+) -> R {
+    // SAFETY: The module's contract and this function's: the borrow is the only one, and
+    // ends with `draw`.
+    draw(unsafe { &mut *interactive_random_stream() })
+}
+
 /// `SetRandomSeed`: (re)set the state of the random number generators.
 #[expect(unsafe_code, reason = "stores to the process-wide streams")]
 pub(crate) fn set_random_seed(seed: u32) {
