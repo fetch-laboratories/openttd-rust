@@ -32,6 +32,7 @@ from simulation import (
     console_settings,
     engines,
     load_errors,
+    network_protocol,
     newgrf_loading,
     reference_stops,
     registry,
@@ -2491,6 +2492,357 @@ class LandscapeControlComparisonTests(unittest.TestCase):
             self.assertEqual(
                 seen,
                 [("reference", False, False), ("candidate", True, False)],
+            )
+
+
+class CoordinatorProtocolWatchTests(unittest.TestCase):
+    """Scoped fail-fast accept, STUN setup watches, and bounded collision retry (#1719)."""
+
+    @staticmethod
+    def fake_peer() -> network_protocol.Peer:
+        return cast(
+            network_protocol.Peer,
+            SimpleNamespace(
+                condition=threading.Condition(),
+                received=[],
+                lines=[],
+                ended=False,
+                process=SimpleNamespace(poll=lambda: None),
+            ),
+        )
+
+    @staticmethod
+    def frame(payload: bytes) -> bytes:
+        import struct
+
+        return struct.pack("<H", len(payload) + 2) + payload
+
+    def test_delayed_expected_refusal_does_not_abort_healthy_stun_setup(self) -> None:
+        import socket
+
+        from simulation import coordinator_protocol as cp
+
+        network = cp.Network()
+        gc_a, gc_b = socket.socketpair()
+        peer = self.fake_peer()
+        try:
+            gc = cp.Connection("server/first", gc_a)
+
+            def drive() -> None:
+                # Drain GC_STUN_REQUEST from gc_b.
+                gc_b.settimeout(2.0)
+                gc_b.recv(4096)
+                # Delayed stderr line from an earlier expected refusal (e.g. refused, 7).
+                with peer.condition:
+                    peer.received.append("Coordinator::SendConnectFailure(refused, 7)")
+                    peer.condition.notify_all()
+                time.sleep(0.05)
+                s6 = socket.create_connection(("::1", cp.port_of(network.stun6)))
+                s4 = socket.create_connection(("127.0.0.1", cp.port_of(network.stun4)))
+                try:
+                    s6.sendall(self.frame(cp.u8(cp.SERCLI_STUN)))
+                    s4.sendall(self.frame(cp.u8(cp.SERCLI_STUN)))
+                    gc_b.sendall(
+                        self.frame(
+                            cp.stun_result("stun", socket.AF_INET6, succeeded=True)
+                        )
+                        + self.frame(
+                            cp.stun_result("stun", socket.AF_INET, succeeded=True)
+                        )
+                    )
+                    time.sleep(0.1)
+                finally:
+                    s6.close()
+                    s4.close()
+
+            t = threading.Thread(target=drive, daemon=True)
+            t.start()
+            stun6, stun4 = network.stun_request(gc, "stun", "server", peer=peer)
+            t.join(2.0)
+            self.assertEqual(stun6.label, "server/stun6")
+            self.assertEqual(stun4.label, "server/stun4")
+            # Happy path never reveals peer.lines (#1705 prefix invariant).
+            self.assertEqual(peer.lines, [])
+        finally:
+            gc_a.close()
+            gc_b.close()
+            network.close()
+
+    def test_live_and_prebuffered_negative_stun_result_abort_immediately(self) -> None:
+        import socket
+
+        from simulation import coordinator_protocol as cp
+
+        # Live negative STUN_RESULT while waiting on stun6.
+        network = cp.Network()
+        gc_a, gc_b = socket.socketpair()
+        try:
+            gc = cp.Connection("server/first", gc_a)
+
+            def fail_live() -> None:
+                gc_b.settimeout(2.0)
+                gc_b.recv(4096)
+                time.sleep(0.03)
+                gc_b.sendall(
+                    self.frame(cp.stun_result("live", socket.AF_INET6, succeeded=False))
+                )
+
+            t = threading.Thread(target=fail_live, daemon=True)
+            t.start()
+            started = time.monotonic()
+            with self.assertRaises(cp.ConnectFailure):
+                network.stun_request(gc, "live", "server")
+            self.assertLess(time.monotonic() - started, 2.0)
+            t.join(2.0)
+        finally:
+            gc_a.close()
+            gc_b.close()
+            network.close()
+
+        # Pre-buffered negative STUN_RESULT already sitting in gc.packets[gc.taken:].
+        network = cp.Network()
+        gc_a, gc_b = socket.socketpair()
+        try:
+            gc = cp.Connection("server/first", gc_a)
+            gc.packets.append(cp.stun_result("prebuf", socket.AF_INET, succeeded=False))
+            started = time.monotonic()
+            with self.assertRaises(cp.ConnectFailure):
+                network.accept(
+                    network.stun4,
+                    "server/stun4",
+                    cp.AcceptWatch(
+                        gc=gc,
+                        failure_packet=cp.stun_result(
+                            "prebuf", socket.AF_INET, succeeded=False
+                        ),
+                    ),
+                )
+            self.assertLess(time.monotonic() - started, 1.0)
+        finally:
+            gc_a.close()
+            gc_b.close()
+            network.close()
+
+    def test_connect_failed_waits_for_bind_line_and_classifies_only_matching_collision(
+        self,
+    ) -> None:
+        import socket
+
+        from simulation import coordinator_protocol as cp
+
+        for label, endpoint, bind_line, expect_collision in (
+            (
+                "ipv4-collision",
+                ("127.0.0.1", 43210),
+                "Could not bind socket on 127.0.0.1:43210: Address already in use",
+                True,
+            ),
+            (
+                "ipv6-collision",
+                ("::1", 43211),
+                "Could not bind socket on [::1]:43211 (os error 98): Address already in use",
+                True,
+            ),
+            (
+                "wrong-port",
+                ("127.0.0.1", 43210),
+                "Could not bind socket on 127.0.0.1:432101: Address already in use",
+                False,
+            ),
+            (
+                "other-error",
+                ("127.0.0.1", 43210),
+                "Could not bind socket on 127.0.0.1:43210: Permission denied",
+                False,
+            ),
+        ):
+            with self.subTest(label=label):
+                network = cp.Network()
+                gc_a, gc_b = socket.socketpair()
+                peer = self.fake_peer()
+                try:
+                    gc = cp.Connection("server/first", gc_a)
+
+                    def send_failure(
+                        line: str = bind_line,
+                        sock: socket.socket = gc_b,
+                        target: network_protocol.Peer = peer,
+                    ) -> None:
+                        time.sleep(0.02)
+                        # CONNECT_FAILED arrives over TCP before stderr catches up.
+                        sock.sendall(self.frame(cp.failure("stun", 1)))
+                        time.sleep(0.04)
+                        with target.condition:
+                            target.received.append(line)
+                            target.received.append(
+                                "Coordinator::SendConnectFailure(stun, 1)"
+                            )
+                            target.condition.notify_all()
+
+                    t = threading.Thread(target=send_failure, daemon=True)
+                    t.start()
+                    with self.assertRaises(cp.ConnectFailure) as raised:
+                        network.accept(
+                            network.game,
+                            "server/reused",
+                            cp.AcceptWatch(gc=gc, peer=peer, log_start=0).for_attempt(
+                                "stun", 1, endpoint
+                            ),
+                        )
+                    t.join(2.0)
+                    self.assertEqual(
+                        isinstance(raised.exception, cp.PortCollision),
+                        expect_collision,
+                    )
+                    self.assertEqual(peer.lines, [])
+                finally:
+                    gc_a.close()
+                    gc_b.close()
+                    network.close()
+
+    def test_earlier_client_all_collision_cannot_excuse_later_stun_failure(
+        self,
+    ) -> None:
+        from simulation import coordinator_protocol as cp
+
+        log = [
+            "Could not bind socket on [::1]:45000: Address already in use",
+            "Coordinator::SendConnectFailure(all, 2)",
+            "Stun::OnConnect(): family=10",
+            "Coordinator::SendConnectFailure(stun, 1)",
+        ]
+        self.assertFalse(
+            cp.bind_collision_in_lines(
+                log, "stun", 1, ("::1", 45000), bounded_from_end=True
+            )
+        )
+        log_matching = [
+            *log[:-1],
+            "Could not bind socket on [::1]:45000: Address already in use",
+            "Coordinator::SendConnectFailure(stun, 1)",
+        ]
+        self.assertTrue(
+            cp.bind_collision_in_lines(
+                log_matching, "stun", 1, ("::1", 45000), bounded_from_end=True
+            )
+        )
+
+    def test_early_exit_unblocks_client_awaited_and_accept(self) -> None:
+        from simulation import coordinator_protocol as cp
+
+        with tempfile.TemporaryDirectory() as tmp:
+            network = cp.Network()
+            try:
+                client = cp.Client(network, Path(tmp))
+                threading.Timer(0.03, client.aborted.set).start()
+                started = time.monotonic()
+                with self.assertRaises(cp.ConnectFailure):
+                    client.awaited("0")
+                self.assertLess(time.monotonic() - started, 1.0)
+                with self.assertRaises(cp.ConnectFailure):
+                    client.connected("client/first")
+
+                peer = self.fake_peer()
+
+                def exit_peer() -> None:
+                    with peer.condition:
+                        peer.ended = True
+                        peer.condition.notify_all()
+
+                threading.Timer(0.03, exit_peer).start()
+                started = time.monotonic()
+                with self.assertRaises(cp.ConnectFailure):
+                    network.accept(
+                        network.coordinator, "server/first", cp.AcceptWatch(peer=peer)
+                    )
+                self.assertLess(time.monotonic() - started, 1.0)
+            finally:
+                network.close()
+
+    def test_retry_bounds_fresh_folders_and_cleanup_gate(self) -> None:
+        from simulation import coordinator_protocol as cp
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            seen_folders: list[str] = []
+
+            def flaky_serve(
+                _binary: Path, folder: Path, _timeout: int, _env: dict[str, str]
+            ) -> dict[str, Any]:
+                seen_folders.append(folder.name)
+                if len(seen_folders) < 2:
+                    raise cp.PortCollision("collision")
+                return {"server": {}, "joiner": {}}
+
+            with patch.object(cp, "_serve_once", side_effect=flaky_serve):
+                result = cp.serve(root / "bin", root / "sess", 10, {})
+            self.assertEqual(seen_folders, ["attempt-0", "attempt-1"])
+            self.assertIn("server", result)
+
+            # Plain ConnectFailure is never retried.
+            seen_folders.clear()
+
+            def non_collision(*_args: object) -> dict[str, Any]:
+                seen_folders.append("called")
+                raise cp.ConnectFailure("broken")
+
+            with (
+                patch.object(cp, "_serve_once", side_effect=non_collision),
+                self.assertRaises(cp.ConnectFailure),
+            ):
+                cp.serve(root / "bin", root / "sess2", 10, {})
+            self.assertEqual(seen_folders, ["called"])
+
+            # Cleanup failure inside _serve_once raises StepExpired and prevents retry.
+            seen_folders.clear()
+
+            def stuck_cleanup(_peers: object) -> list[str]:
+                return ["peer still running"]
+
+            with (
+                patch.object(cp.core, "game_slot", contextlib.nullcontext),
+                patch.object(
+                    cp,
+                    "start_server",
+                    side_effect=cp.PortCollision("collision"),
+                ),
+                patch.object(cp, "clean_up", side_effect=stuck_cleanup),
+                self.assertRaisesRegex(cp.StepExpired, "cleanup: peer still running"),
+            ):
+                cp.serve(root / "bin", root / "sess3", 10, {})
+
+            # look() uses fresh attempt folders and bounds retries to MAX_COLLISION_RETRIES.
+            look_attempts: list[tuple[str, str]] = []
+
+            def always_collide(
+                _s: object,
+                _b: object,
+                _bd: object,
+                dirs: tuple[Path, Path],
+                _j: object,
+            ) -> dict[str, Any]:
+                folder, signals = dirs
+                look_attempts.append((folder.name, signals.name))
+                raise cp.PortCollision("still colliding")
+
+            with (
+                patch.object(cp, "_look_once", side_effect=always_collide),
+                self.assertRaises(cp.PortCollision),
+            ):
+                cp.look(
+                    cast(Any, {}),
+                    root / "bin",
+                    root,
+                    root / "client/session",
+                    cast(Any, None),
+                )
+            self.assertEqual(
+                look_attempts,
+                [
+                    ("attempt-0", "attempt-0"),
+                    ("attempt-1", "attempt-1"),
+                    ("attempt-2", "attempt-2"),
+                ],
             )
 
 

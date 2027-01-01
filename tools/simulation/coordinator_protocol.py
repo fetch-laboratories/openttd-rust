@@ -14,6 +14,7 @@ import contextlib
 import hashlib
 import json
 import re
+import selectors
 import signal
 import socket
 import threading
@@ -33,6 +34,8 @@ NAME = "coordinator-protocol"
 HOST = "127.0.0.2"  # The game's server; the scripted ones use 127.0.0.1.
 BANNED = "127.0.0.3"
 STEP_LIMIT = 60
+MAX_COLLISION_RETRIES = 2
+DIAGNOSTIC_WAIT = 5.0
 _PORTS = threading.Lock()
 
 # PacketCoordinatorType (network/core/tcp_coordinator.h).
@@ -73,6 +76,244 @@ FAMILY = re.compile(r"Stun::On\w+\(\): family=(\d+)|SendStunResult\(.*, (\d+), \
 
 class Scenario(core.Scenario, total=False):
     coordinator_protocol: bool
+
+
+class ConnectFailure(RuntimeError):
+    """A connection attempt failed or the game exited before connecting."""
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        token: str | None = None,
+        tracking: int | None = None,
+        local_endpoint: tuple[str, int] | None = None,
+        details: tuple[str, ...] = (),
+    ) -> None:
+        super().__init__(message)
+        self.token = token
+        self.tracking = tracking
+        self.local_endpoint = local_endpoint
+        self.details = details
+
+
+class PortCollision(ConnectFailure):
+    """Proven EADDRINUSE local-port collision on a STUN peer bind."""
+
+
+def format_endpoint(endpoint: tuple[str, int]) -> str:
+    """Format `(host, port)` as `NetworkAddress::GetAddressAsString(true)` does."""
+    host, port = endpoint
+    return f"[{host}]:{port}" if ":" in host else f"{host}:{port}"
+
+
+def connect_failure_line(token: str, tracking: int) -> str:
+    return f"Coordinator::SendConnectFailure({token}, {tracking})"
+
+
+def stun_result(token: str, family: int, *, succeeded: bool) -> bytes:
+    return u8(STUN_RESULT) + u8(6) + text(token) + u8(family) + u8(succeeded)
+
+
+def received_len(peer: Peer) -> int:
+    """Snapshot the number of collected lines without advancing `peer.lines`."""
+    with peer.condition:
+        return len(peer.received)
+
+
+def bind_collision_in_lines(
+    lines: list[str],
+    token: str,
+    tracking: int,
+    local_endpoint: tuple[str, int],
+    *,
+    bounded_from_end: bool = False,
+) -> bool:
+    """Whether `lines` proves EADDRINUSE on `local_endpoint` for `(token, tracking)`."""
+    marker = connect_failure_line(token, tracking)
+    failure_idx = next(
+        (idx for idx in range(len(lines) - 1, -1, -1) if marker in lines[idx]),
+        None,
+    )
+    if failure_idx is None:
+        return False
+    start = 0
+    if bounded_from_end:
+        for idx in range(failure_idx - 1, -1, -1):
+            if (
+                "Coordinator::SendConnectFailure(" in lines[idx]
+                or "Stun::" in lines[idx]
+            ):
+                start = idx + 1
+                break
+    pattern = re.compile(
+        rf"Could not bind socket on {re.escape(format_endpoint(local_endpoint))}"
+        r"(?: \([^)]*\))?: .*Address already in use"
+    )
+    return any(pattern.search(line) for line in lines[start : failure_idx + 1])
+
+
+def _gc_aborted(gc: "Connection | None", failure_packet: bytes | None) -> str | None:
+    """Whether `gc` already shows the scoped failure packet or closed."""
+    if gc is None:
+        return None
+    if failure_packet is not None and failure_packet in gc.packets[gc.taken :]:
+        return "failure packet"
+    if gc.closed:
+        return "GC connection closed"
+    return None
+
+
+def _peer_aborted(peer: Peer, start: int, failure_line: str | None) -> str | None:
+    """Check `peer.received[start:]` and exit state without revealing `peer.lines`."""
+    with peer.condition:
+        if failure_line is not None and any(
+            failure_line in line for line in peer.received[start:]
+        ):
+            return failure_line
+        if peer.ended or peer.process.poll() is not None:
+            return "game exited before connection"
+    return None
+
+
+@dataclass(frozen=True)
+class AcceptWatch:
+    """Scoped failure / early-exit watch context for `Network.accept`."""
+
+    gc: "Connection | None" = None
+    peer: Peer | None = None
+    abort_event: threading.Event | None = None
+    failure_packet: bytes | None = None
+    failure_line: str | None = None
+    expect_attempt: tuple[str, int, tuple[str, int] | None] | None = None
+    log_start: int | None = None
+
+    def for_attempt(
+        self,
+        token: str,
+        tracking: int,
+        local_endpoint: tuple[str, int] | None = None,
+    ) -> "AcceptWatch":
+        """Scope this watch to a direct, STUN-connect or TURN attempt."""
+        return AcceptWatch(
+            gc=self.gc,
+            peer=self.peer,
+            abort_event=self.abort_event,
+            failure_packet=failure(token, tracking),
+            failure_line=connect_failure_line(token, tracking),
+            expect_attempt=(token, tracking, local_endpoint),
+            log_start=self.log_start,
+        )
+
+
+def _raise_accept_failure(
+    label: str,
+    reason: str,
+    watch: AcceptWatch,
+    start: int,
+    deadline: float,
+) -> None:
+    expect_attempt = watch.expect_attempt
+    peer = watch.peer
+    token = expect_attempt[0] if expect_attempt is not None else None
+    tracking = expect_attempt[1] if expect_attempt is not None else None
+    local_endpoint = expect_attempt[2] if expect_attempt is not None else None
+    if peer is None:
+        raise ConnectFailure(
+            f"{label}: {reason}",
+            token=token,
+            tracking=tracking,
+            local_endpoint=local_endpoint,
+        )
+    marker = (
+        connect_failure_line(token, tracking)
+        if token is not None and tracking is not None
+        else None
+    )
+    wait_until = min(deadline, time.monotonic() + DIAGNOSTIC_WAIT)
+    with peer.condition:
+        if marker is not None:
+            while not peer.ended and not any(
+                marker in line for line in peer.received[start:]
+            ):
+                remaining = wait_until - time.monotonic()
+                if remaining <= 0:
+                    break
+                peer.condition.wait(remaining)
+        slice_lines = list(peer.received[start:])
+    details = tuple(
+        line
+        for line in slice_lines
+        if "Could not bind socket on " in line
+        or "Coordinator::SendConnectFailure(" in line
+        or "Could not connect" in line
+    )
+    suffix = f" ({'; '.join(details[-3:])})" if details else ""
+    if (
+        token is not None
+        and tracking is not None
+        and local_endpoint is not None
+        and bind_collision_in_lines(slice_lines, token, tracking, local_endpoint)
+    ):
+        raise PortCollision(
+            f"{label}: {reason}{suffix}",
+            token=token,
+            tracking=tracking,
+            local_endpoint=local_endpoint,
+            details=details,
+        )
+    raise ConnectFailure(
+        f"{label}: {reason}{suffix}",
+        token=token,
+        tracking=tracking,
+        local_endpoint=local_endpoint,
+        details=details,
+    )
+
+
+def _watch_abort_reason(watch: AcceptWatch, start: int) -> str | None:
+    if reason := _gc_aborted(watch.gc, watch.failure_packet):
+        return reason
+    if watch.abort_event is not None and watch.abort_event.is_set():
+        return "game exited before connection"
+    if watch.peer is not None:
+        return _peer_aborted(watch.peer, start, watch.failure_line)
+    return None
+
+
+def _wait_accept(
+    listener: socket.socket,
+    label: str,
+    watch: AcceptWatch,
+    start: int,
+    limit: int,
+) -> tuple[socket.socket, tuple[Any, ...]]:
+    deadline = time.monotonic() + limit
+    if reason := _watch_abort_reason(watch, start):
+        _raise_accept_failure(label, reason, watch, start, deadline)
+    gc = watch.gc
+    with selectors.DefaultSelector() as selector:
+        selector.register(listener, selectors.EVENT_READ, "listener")
+        gc_registered = gc is not None and not gc.closed and gc.sock.fileno() >= 0
+        if gc_registered:
+            assert gc is not None
+            selector.register(gc.sock, selectors.EVENT_READ, "gc")
+        while True:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise StepExpired(f"no connection {label} within {limit} s")
+            events = selector.select(min(0.05, remaining))
+            if any(key.data == "listener" for key, _ in events):
+                listener.settimeout(max(0.05, remaining))
+                return listener.accept()
+            if gc_registered and any(key.data == "gc" for key, _ in events):
+                assert gc is not None
+                gc.pump(min(deadline, time.monotonic() + 0.05))
+                if gc.closed:
+                    selector.unregister(gc.sock)
+                    gc_registered = False
+            if reason := _watch_abort_reason(watch, start):
+                _raise_accept_failure(label, reason, watch, start, deadline)
 
 
 class Observation(TypedDict):
@@ -191,17 +432,30 @@ class Network:
             "OTTD_SURVEY_URI": f"http://{refused}/survey",
         }
 
-    def accept(self, listener: socket.socket, label: str) -> Connection:
-        """The next connection to the listener, under a name of its own."""
+    def accept(
+        self,
+        listener: socket.socket,
+        label: str,
+        watch: AcceptWatch | None = None,
+    ) -> Connection:
+        """The next connection to the listener, under a name of its own.
+
+        Multiplexes `listener` with `watch.gc.sock` (when open) and checks scoped
+        failure signals / early game exit so failures abort immediately instead
+        of waiting out STEP_LIMIT. Never advances `peer.lines` on success.
+        """
         if any(connection.label == label for connection in self.connections):
             raise RuntimeError(f"two connections {label}")
-        limit = patient(STEP_LIMIT)
-        listener.settimeout(limit)
-        try:
-            sock, peer = listener.accept()
-        except TimeoutError:
-            raise StepExpired(f"no connection {label} within {limit} s") from None
-        connection = Connection(label, sock, peer=peer[:2])
+        active = watch or AcceptWatch()
+        start = (
+            active.log_start
+            if active.log_start is not None
+            else (received_len(active.peer) if active.peer is not None else 0)
+        )
+        sock, peer_addr = _wait_accept(
+            listener, label, active, start, patient(STEP_LIMIT)
+        )
+        connection = Connection(label, sock, peer=peer_addr[:2])
         self.connections.append(connection)
         return connection
 
@@ -240,13 +494,37 @@ class Network:
         return said
 
     def stun_request(
-        self, gc: Connection, token: str, label: str
+        self,
+        gc: Connection,
+        token: str,
+        label: str,
+        *,
+        peer: Peer | None = None,
+        abort_event: threading.Event | None = None,
     ) -> tuple[Connection, Connection]:
         """The STUN sessions of both families, once the game has reported on both."""
         gc.send(GC_STUN_REQUEST, text(token))
         sessions = (
-            self.accept(self.stun6, f"{label}/stun6"),
-            self.accept(self.stun4, f"{label}/stun4"),
+            self.accept(
+                self.stun6,
+                f"{label}/stun6",
+                AcceptWatch(
+                    gc=gc,
+                    peer=peer,
+                    abort_event=abort_event,
+                    failure_packet=stun_result(token, socket.AF_INET6, succeeded=False),
+                ),
+            ),
+            self.accept(
+                self.stun4,
+                f"{label}/stun4",
+                AcceptWatch(
+                    gc=gc,
+                    peer=peer,
+                    abort_event=abort_event,
+                    failure_packet=stun_result(token, socket.AF_INET, succeeded=False),
+                ),
+            ),
         )
         for session in sessions:
             session.next(SERCLI_STUN)
@@ -275,9 +553,14 @@ class Network:
         payload = text(token) + u8(tracking) + text(ticket, f"127.0.0.1:{port}")
         gc.send(GC_TURN_CONNECT, payload)
 
-    def turn_session(self, token: str, label: str) -> Connection:
+    def turn_session(
+        self,
+        token: str,
+        label: str,
+        watch: AcceptWatch | None = None,
+    ) -> Connection:
         """The game's connection to the TURN server, which has given its ticket."""
-        session = self.accept(self.turn, label)
+        session = self.accept(self.turn, label, watch)
         ticket = session.next(TURN_SERCLI_CONNECT)
         if not ticket.endswith(text(f"ticket-{token}")):
             raise RuntimeError(f"{label}: ticket {ticket.hex()}")
@@ -349,7 +632,9 @@ class Server:
     ) -> Connection:
         """The server's next connection to the Game Coordinator, which has asked for a
         registration with this invite code and its secret."""
-        gc = self.network.accept(self.network.coordinator, label)
+        gc = self.network.accept(
+            self.network.coordinator, label, AcceptWatch(peer=self.peer)
+        )
         packet = gc.next(SERVER_REGISTER)
         port = u16(self.port)
         if packet[3:5] != port:
@@ -413,29 +698,60 @@ def visit(server: Server, peer: Connection, address: str = "127.0.0.1") -> None:
 def server_connections(server: Server, gc: Connection) -> None:
     """Each way to connect the server with a client, to success and to failure."""
     network = server.network
+    log_start = received_len(server.peer)
     network.direct(gc, "direct", 1, network.game)
-    visit(server, network.accept(network.game, "server/direct"))
+    visit(
+        server,
+        network.accept(
+            network.game,
+            "server/direct",
+            AcceptWatch(gc=gc, peer=server.peer, log_start=log_start).for_attempt(
+                "direct", 1
+            ),
+        ),
+    )
     network.direct(gc, "refused", 7, network.refused)
     failed(gc, "refused", 7)
 
     # The server refuses a client by its address, and keeps the token's STUN sessions.
-    stun6, stun4 = network.stun_request(gc, "stun", "server")
+    stun6, stun4 = network.stun_request(gc, "stun", "server", peer=server.peer)
     server.step(0, f"ban {BANNED}")
+    log_start = received_len(server.peer)
     network.stun_connect(gc, "stun", 1, network.banned)
-    banned = network.accept(network.banned, "server/banned")
+    banned = network.accept(
+        network.banned,
+        "server/banned",
+        AcceptWatch(gc=gc, peer=server.peer, log_start=log_start).for_attempt(
+            "stun", 1, stun4.peer
+        ),
+    )
     same_port(banned, stun4)
     banned.next(SERVER_BANNED)
     banned.wait_closed()
+    log_start = received_len(server.peer)
     network.stun_connect(gc, "stun", 2, network.game)
-    peer = network.accept(network.game, "server/reused")
+    peer = network.accept(
+        network.game,
+        "server/reused",
+        AcceptWatch(gc=gc, peer=server.peer, log_start=log_start).for_attempt(
+            "stun", 2, stun4.peer
+        ),
+    )
     same_port(peer, stun4)
     visit(server, peer)
     stun6.wait_closed()
     stun4.wait_closed()
 
     # A server connects to the relay without a question.
+    log_start = received_len(server.peer)
     network.turn_connect(gc, "turn", 3)
-    relay = network.turn_session("turn", "server/turn")
+    relay = network.turn_session(
+        "turn",
+        "server/turn",
+        AcceptWatch(gc=gc, peer=server.peer, log_start=log_start).for_attempt(
+            "turn", 3
+        ),
+    )
     relay.send(TURN_SERCLI_CONNECT)
     relay.send(TURN_UNKNOWN)
     relay.send(TURN_CONNECTED, text("203.0.113.9"))
@@ -503,13 +819,27 @@ def handover(server: Server, gc: Connection, launch: Callable[[], Peer]) -> None
     """A real client joins the server by its invite code, through the relay."""
     network = server.network
     client = launch()
-    asks = network.accept(network.coordinator, "joiner")
+    asks = network.accept(network.coordinator, "joiner", AcceptWatch(peer=client))
     asks.next(CLIENT_CONNECT)
     asks.send(GC_CONNECTING, text("join", "+served"))
+    server_start = received_len(server.peer)
     network.turn_connect(gc, "join", 1)
-    served = network.turn_session("join", "server/relay")
+    served = network.turn_session(
+        "join",
+        "server/relay",
+        AcceptWatch(gc=gc, peer=server.peer, log_start=server_start).for_attempt(
+            "join", 1
+        ),
+    )
+    joiner_start = received_len(client)
     network.turn_connect(asks, "join", 1)
-    joins = network.turn_session("join", "joiner/relay")
+    joins = network.turn_session(
+        "join",
+        "joiner/relay",
+        AcceptWatch(gc=asks, peer=client, log_start=joiner_start).for_attempt(
+            "join", 1
+        ),
+    )
     served.send(TURN_CONNECTED, text("203.0.113.10"))
     server.line("Client connected from 203.0.113.10")
     joins.send(TURN_CONNECTED, text("203.0.113.11"))
@@ -601,10 +931,10 @@ def start_client(binary: Path, folder: Path, timeout: int, env: dict[str, str]) 
     return admin_protocol.launch(binary, folder, arguments, timeout, env)
 
 
-def serve(
+def _serve_once(
     binary: Path, folder: Path, timeout: int, base_env: dict[str, str]
 ) -> dict[str, Observation]:
-    """The run of the server and of the client that joins it."""
+    """One attempt of the server and the client that joins it."""
     network = Network()
     env = base_env | network.environment()
     peers: list[Peer] = []
@@ -641,13 +971,27 @@ def serve(
     finally:
         network.close()
         problems = clean_up(peers)
-    if problems:
-        raise StepExpired("cleanup: " + "; ".join(problems))
+        if problems:
+            raise StepExpired("cleanup: " + "; ".join(problems))
     names = network.names | {port: "server"}
     return {
         "server": observe(peers[0].lines, network, names, ("server/",)),
         "joiner": observe(peers[1].lines, network, names, ("joiner",)),
     }
+
+
+def serve(
+    binary: Path, folder: Path, timeout: int, base_env: dict[str, str]
+) -> dict[str, Observation]:
+    """The run of the server and of the client that joins it, retrying proven
+    STUN local-port bind collisions in fresh per-attempt folders."""
+    for attempt in range(MAX_COLLISION_RETRIES + 1):
+        try:
+            return _serve_once(binary, folder / f"attempt-{attempt}", timeout, base_env)
+        except PortCollision:
+            if attempt == MAX_COLLISION_RETRIES:
+                raise
+    raise AssertionError("unreachable")
 
 
 # --- The game that looks for servers ---------------------------------------------
@@ -660,6 +1004,7 @@ class Client:
 
     network: Network
     signals: Path
+    aborted: threading.Event = field(default_factory=threading.Event)
     gc: Connection = field(init=False)
 
     def reached(self, name: str) -> None:
@@ -669,13 +1014,17 @@ class Client:
         """Wait until the game has done the steps before its `await` of this name."""
         limit = time.monotonic() + patient(STEP_LIMIT)
         while not (self.signals / f"awaits-{name}").exists():
+            if self.aborted.is_set():
+                raise ConnectFailure(f"client: exited before await {name}")
             if time.monotonic() >= limit:
                 raise StepExpired(f"client: not at its await {name}")
             time.sleep(0.01)
 
     def connected(self, label: str) -> None:
         """The game's next connection to the Game Coordinator."""
-        self.gc = self.network.accept(self.network.coordinator, label)
+        self.gc = self.network.accept(
+            self.network.coordinator, label, AcceptWatch(abort_event=self.aborted)
+        )
 
     def asked(self, code: str, token: str) -> None:
         """The game asks for a server by its invite code, and learns the token."""
@@ -702,7 +1051,15 @@ def client_direct(client: Client) -> None:
     client.connected("client/first")
     client.asked("+direct", "direct")
     network.direct(client.gc, "direct", 1, network.game)
-    client.queried(network.accept(network.game, "client/direct"))
+    client.queried(
+        network.accept(
+            network.game,
+            "client/direct",
+            AcceptWatch(gc=client.gc, abort_event=client.aborted).for_attempt(
+                "direct", 1
+            ),
+        )
+    )
 
 
 def client_all(client: Client) -> None:
@@ -711,7 +1068,9 @@ def client_all(client: Client) -> None:
     client.asked("+all", "all")
     network.direct(gc, "all", 1, network.refused)
     failed(gc, "all", 1)
-    stun6, stun4 = network.stun_request(gc, "all", "client/all")
+    stun6, stun4 = network.stun_request(
+        gc, "all", "client/all", abort_event=client.aborted
+    )
     network.stun_connect(gc, "all", 2, network.refused6)
     failed(gc, "all", 2)
     stun6.wait_closed()
@@ -719,7 +1078,11 @@ def client_all(client: Client) -> None:
     failed(gc, "all", 3)
     stun4.wait_closed()
     network.turn_connect(gc, "all", 4)
-    relay = network.turn_session("all", "client/all/turn")
+    relay = network.turn_session(
+        "all",
+        "client/all/turn",
+        AcceptWatch(gc=gc, abort_event=client.aborted).for_attempt("all", 4),
+    )
     relay.send(TURN_SERCLI_CONNECT)
     relay.send(TURN_UNKNOWN)
     relay.send(TURN_CONNECTED, text("203.0.113.12"))
@@ -730,12 +1093,20 @@ def client_stun(client: Client) -> None:
     """The peer is reached from the port of a STUN session."""
     network, gc = client.network, client.gc
     client.asked("+stun", "stun")
-    stun6, stun4 = network.stun_request(gc, "stun", "client")
+    stun6, stun4 = network.stun_request(
+        gc, "stun", "client", abort_event=client.aborted
+    )
     # A family and a token that the game has no session for.
     gc.send(GC_STUN_CONNECT, text("stun") + u8(1) + u8(3) + text("127.0.0.1") + u16(1))
     gc.send(GC_STUN_CONNECT, text("none") + u8(1) + u8(2) + text("127.0.0.1") + u16(1))
     network.stun_connect(gc, "stun", 1, network.game6)
-    peer = network.accept(network.game6, "client/reused")
+    peer = network.accept(
+        network.game6,
+        "client/reused",
+        AcceptWatch(gc=gc, abort_event=client.aborted).for_attempt(
+            "stun", 1, stun6.peer
+        ),
+    )
     same_port(peer, stun6)
     client.queried(peer)
     stun6.wait_closed()
@@ -779,13 +1150,21 @@ def client_turn(client: Client) -> None:
     network.turn_connect(gc, "turn", 1, network.refused)
     failed(gc, "turn", 1)
     network.turn_connect(gc, "turn", 2)
-    relay = network.turn_session("turn", "client/turn-error")
+    relay = network.turn_session(
+        "turn",
+        "client/turn-error",
+        AcceptWatch(gc=gc, abort_event=client.aborted).for_attempt("turn", 2),
+    )
     relay.send(TURN_ERROR)
     failed(gc, "turn", 2)
     network.turn_connect(gc, "turn", 3)
     # The new session takes the place of the old one.
     relay.wait_closed()
-    network.turn_session("turn", "client/turn-hangup").leave()
+    network.turn_session(
+        "turn",
+        "client/turn-hangup",
+        AcceptWatch(gc=gc, abort_event=client.aborted).for_attempt("turn", 3),
+    ).leave()
     network.settle(gc, "hangup")
     client.gave_up("turn")
     network.turn_connect(gc, "stranger", 5)
@@ -830,9 +1209,15 @@ def client_pending(client: Client) -> None:
     for code, token in (("+one", "b"), ("+two", "c"), ("+three", "a")):
         client.asked(code, token)
     gc.next(CLIENT_CONNECT)
-    stun6, stun4 = network.stun_request(gc, "c", "client/pending")
+    stun6, stun4 = network.stun_request(
+        gc, "c", "client/pending", abort_event=client.aborted
+    )
     network.turn_connect(gc, "b", 1)
-    relay = network.turn_session("b", "client/pending/turn")
+    relay = network.turn_session(
+        "b",
+        "client/pending/turn",
+        AcceptWatch(gc=gc, abort_event=client.aborted).for_attempt("b", 1),
+    )
     gc.leave()
     for session in (stun6, stun4, relay):
         session.wait_closed()
@@ -846,7 +1231,15 @@ def client_after(client: Client) -> None:
         failed(client.gc, token, 0)
     client.asked("+after", "after")
     network.direct(client.gc, "after", 1, network.game)
-    client.queried(network.accept(network.game, "client/after/direct"))
+    client.queried(
+        network.accept(
+            network.game,
+            "client/after/direct",
+            AcceptWatch(gc=client.gc, abort_event=client.aborted).for_attempt(
+                "after", 1
+            ),
+        )
+    )
 
 
 @dataclass(frozen=True)
@@ -995,13 +1388,16 @@ def run_client(client: Client) -> None:
         raise
 
 
-def look(
-    scenario: Scenario, binary: Path, build: Path, folder: Path, job: core.Job
+def _look_once(
+    scenario: Scenario,
+    binary: Path,
+    build: Path,
+    dirs: tuple[Path, Path],
+    job: core.Job,
 ) -> dict[str, Observation]:
-    """The run of the client that looks for servers."""
+    """One attempt of the client that looks for servers."""
+    folder, signals = dirs
     network = Network()
-    # Beside the game's folder, which starts empty.
-    signals = folder.with_name("signals")
     signals.mkdir(parents=True)
     client = Client(network, signals)
     env = network.environment()
@@ -1016,22 +1412,67 @@ def look(
     try:
         with ThreadPoolExecutor(1) as pool:
             script = pool.submit(run_client, client)
-            run = core.run_game(
-                capture,
-                binary,
-                build,
-                folder,
-                job.timeout,
-                job.env | env,
-                False,
-                native_threads=True,
-            )
-            script.result()
+            try:
+                run = core.run_game(
+                    capture,
+                    binary,
+                    build,
+                    folder,
+                    job.timeout,
+                    job.env | env,
+                    False,
+                    native_threads=True,
+                )
+            finally:
+                client.aborted.set()
+            try:
+                script.result()
+            except ConnectFailure as error:
+                if (
+                    error.token is not None
+                    and error.tracking is not None
+                    and error.local_endpoint is not None
+                    and bind_collision_in_lines(
+                        run["log"],
+                        error.token,
+                        error.tracking,
+                        error.local_endpoint,
+                        bounded_from_end=True,
+                    )
+                ):
+                    raise PortCollision(
+                        f"{error} ({format_endpoint(error.local_endpoint)}: Address already in use)",
+                        token=error.token,
+                        tracking=error.tracking,
+                        local_endpoint=error.local_endpoint,
+                    ) from error
+                raise
     finally:
         network.close()
     if run["exit"]:
         raise RuntimeError(f"client: exit {run['exit']}")
     return {"client": observe(run["log"], network, network.names, ("client/",))}
+
+
+def look(
+    scenario: Scenario, binary: Path, build: Path, folder: Path, job: core.Job
+) -> dict[str, Observation]:
+    """The run of the client that looks for servers, retrying proven STUN
+    local-port bind collisions in fresh per-attempt folders."""
+    signals_root = folder.with_name("signals")
+    for attempt in range(MAX_COLLISION_RETRIES + 1):
+        try:
+            return _look_once(
+                scenario,
+                binary,
+                build,
+                (folder / f"attempt-{attempt}", signals_root / f"attempt-{attempt}"),
+                job,
+            )
+        except PortCollision:
+            if attempt == MAX_COLLISION_RETRIES:
+                raise
+    raise AssertionError("unreachable")
 
 
 # --- The comparison --------------------------------------------------------------
