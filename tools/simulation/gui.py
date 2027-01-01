@@ -2927,25 +2927,24 @@ def _music_set_files() -> dict[str, bytes]:
 
 def _with_mountain_hill(save: Path) -> Path:
     """Raise a smooth height-18 pyramid on clear/tree tiles at (90, 130) in `road-crossing.sav`."""
-    data = bytearray(savegame.uncompressed(save.read_bytes()))
+    data = savegame.uncompressed(save.read_bytes())
     chunks = savegame.parse_save(data, save.name)
     maps = savegame.decode_element(chunks["MAPS"], chunks["MAPS"]["elements"][0][1])
     assert maps is not None
     dx, dy = int(maps["dim_x"]), int(maps["dim_y"])
-    maph = chunks["MAPH"]
-    assert maph["kind"] == 0 and len(maph["raw"]) == dx * dy
-    base = maph["span"][0] + 8
+    heights = bytearray(chunks["MAPH"]["raw"])
+    assert len(heights) == dx * dy
     cx, cy, peak = 90, 130, 18
     for oy in range(-peak, peak + 1):
         for ox in range(-peak, peak + 1):
             height = peak - max(abs(ox), abs(oy))
             if height <= 0:
                 continue
-            pos = base + (cy + oy) * dx + (cx + ox)
-            if height > data[pos]:
-                data[pos] = height
+            pos = (cy + oy) * dx + (cx + ox)
+            if height > heights[pos]:
+                heights[pos] = height
     target = save.with_name("mountain.sav")
-    target.write_bytes(data)
+    target.write_bytes(savegame.set_map_arrays(data, {"MAPH": heights}))
     return target
 
 

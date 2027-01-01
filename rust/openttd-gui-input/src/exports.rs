@@ -227,6 +227,10 @@ fn set_clipboard(text: &str) {
 /// Linux `CLOCK_REALTIME` (`time.h`), used by libstdc++'s `high_resolution_clock`.
 const CLOCK_REALTIME: c_int = 0;
 
+/// Cached per-process opt-in for deterministic stepped `CLOCK_REALTIME` reads (`OPENTTD_GUI_PERF_CLOCK=1`).
+static PERF_CLOCK: LazyLock<bool> =
+    LazyLock::new(|| std::env::var_os("OPENTTD_GUI_PERF_CLOCK").is_some_and(|value| value == "1"));
+
 fn now() -> i64 {
     CLOCK
         .read()
@@ -234,9 +238,7 @@ fn now() -> i64 {
 }
 
 fn now_for(clock: c_int) -> i64 {
-    if clock == CLOCK_REALTIME
-        && std::env::var_os("OPENTTD_GUI_PERF_CLOCK").is_some_and(|value| value == "1")
-    {
+    if clock == CLOCK_REALTIME && *PERF_CLOCK {
         CLOCK
             .read_realtime_stepped()
             .unwrap_or_else(|| stop("the game reads the clock without ever sleeping"))

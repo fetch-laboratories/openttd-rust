@@ -5,7 +5,8 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-//! One clock for every clock the game reads. Reading it does not move it.
+//! One clock for every clock the game reads. Plain reads do not move it; opt-in stepped
+//! `CLOCK_REALTIME` reads (`OPENTTD_GUI_PERF_CLOCK=1`) add a deterministic per-read offset.
 
 use std::sync::atomic::{AtomicI64, AtomicU32, AtomicU64, Ordering::Relaxed};
 
