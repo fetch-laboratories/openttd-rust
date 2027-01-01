@@ -38,6 +38,7 @@ mod network_content_gui;
 mod network_gui;
 mod newgrf_badge_gui;
 mod newgrf_gui;
+mod news_gui;
 mod object_gui;
 mod osk_gui;
 mod picker_gui;
@@ -169,6 +170,12 @@ static RUST_WINDOW_DESCS: &[(&str, u32, &RustWindowDesc)] = &[
         4,
         &network_gui::NETWORK_ASK_RELAY_DESC,
     ),
+    ("news_gui.cpp", 0, &news_gui::NORMAL_NEWS_DESC),
+    ("news_gui.cpp", 1, &news_gui::VEHICLE_NEWS_DESC),
+    ("news_gui.cpp", 2, &news_gui::COMPANY_NEWS_DESC),
+    ("news_gui.cpp", 3, &news_gui::THIN_NEWS_DESC),
+    ("news_gui.cpp", 4, &news_gui::SMALL_NEWS_DESC),
+    ("news_gui.cpp", 5, &news_gui::MESSAGE_HISTORY_DESC),
     ("object_gui.cpp", 0, &object_gui::BUILD_OBJECT_DESC),
     ("osk_gui.cpp", 0, &osk_gui::OSK_DESC),
     ("rail_gui.cpp", 0, &rail_gui::BUILD_RAIL_DESC),
@@ -255,9 +262,11 @@ static WINDOWS: RustWindows = RustWindows {
     initialize_graph_gui: graph_gui::initialize_graph_gui,
     initialize_gui: vehicle_gui_base::initialize_gui,
     initialize_object_gui: object_gui::initialize_object_gui,
+    is_news_ticker_shown: statusbar_gui::is_news_ticker_shown,
     is_osk_opened_for: osk_gui::is_osk_opened_for,
     initialize_rail_gui: rail_gui::initialize_rail_gui,
     initialize_road_gui: road_gui::initialize_road_gui,
+    open_news_window: news_gui::open_news_window,
     reinit_gui_after_toggle_elrail: rail_gui::reinit_gui_after_toggle_elrail,
     reset_rail_gui: rail_gui::reset_rail_gui,
     reset_road_toolbar: road_gui::reset_road_toolbar,

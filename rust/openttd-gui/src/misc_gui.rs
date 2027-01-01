@@ -1200,7 +1200,7 @@ impl WindowHandler for QueryWindow {
         }
 
         let message = self.message.get_decoded_string();
-        size.size = get_string_multi_line_bounding_box(&message, size.size);
+        size.size = get_string_multi_line_bounding_box(&message, size.size, FontSize::FS_NORMAL);
     }
 
     fn draw_widget(&self, _w: WindowRef, r: Rect, widget: WidgetID) {
