@@ -809,10 +809,55 @@ impl Order {
         OrderRef(ptr::from_mut(self))
     }
     /// This order, read in place for as long as it is borrowed.
+    #[must_use]
     #[expect(unsafe_code, reason = "views a borrowed order")]
-    pub(crate) fn view(&self) -> OrderView<'_> {
+    pub fn view(&self) -> OrderView<'_> {
         // SAFETY: The borrow keeps the order live and unchanged for the view's lifetime.
         unsafe { OrderView::of(ptr::from_ref(self)) }
+    }
+    /// `Order::Free`: 'Free' the order.
+    pub fn free(&mut self) {
+        self.edit().free();
+    }
+    /// `Order::MakeGoToStation`: makes this order a Go To Station order.
+    pub fn make_go_to_station(&mut self, destination: StationID) {
+        self.edit().make_go_to_station(destination);
+    }
+    /// `Order::MakeGoToDepot`: makes this order a Go To Depot order.
+    pub fn make_go_to_depot(
+        &mut self,
+        destination: DestinationID,
+        order: OrderDepotTypeFlags,
+        non_stop_type: OrderNonStopFlags,
+        action: OrderDepotActionFlags,
+        cargo: CargoType,
+    ) {
+        self.edit()
+            .make_go_to_depot(destination, order, non_stop_type, action, cargo);
+    }
+    /// `Order::MakeGoToWaypoint`: makes this order a Go To Waypoint order.
+    pub fn make_go_to_waypoint(&mut self, destination: StationID) {
+        self.edit().make_go_to_waypoint(destination);
+    }
+    /// `Order::MakeConditional`: makes this order a conditional order.
+    pub fn make_conditional(&mut self, order: VehicleOrderID) {
+        self.edit().make_conditional(order);
+    }
+    /// `Order::SetLoadType`: set how the consist must be loaded.
+    pub fn set_load_type(&mut self, load_type: OrderLoadType) {
+        self.edit().set_load_type(load_type);
+    }
+    /// `Order::SetNonStopType`: set whether we must stop at stations or not.
+    pub fn set_non_stop_type(&mut self, non_stop_type: OrderNonStopFlags) {
+        self.edit().set_non_stop_type(non_stop_type);
+    }
+    /// `Order::SetStopLocation`: set where we must stop at the platform.
+    pub fn set_stop_location(&mut self, stop_location: OrderStopLocation) {
+        self.edit().set_stop_location(stop_location);
+    }
+    /// `Order::SetDepotActionType`: set what we are going to do in the depot.
+    pub fn set_depot_action_type(&mut self, depot_service_type: OrderDepotActionFlags) {
+        self.edit().set_depot_action_type(depot_service_type);
     }
 }
 
@@ -2234,20 +2279,22 @@ pub(crate) fn set_order_list(v: VehicleRef, list: Option<OrderListRef>) {
 }
 
 /// `Vehicle::NextShared`: get the next vehicle of the shared vehicle chain.
+#[must_use]
 #[expect(
     unsafe_code,
     reason = "field-sized read of a vehicle's shared-order link"
 )]
-pub(crate) fn next_shared(v: VehicleRef) -> Option<VehicleRef> {
+pub fn next_shared(v: VehicleRef) -> Option<VehicleRef> {
     ptr::NonNull::new(read_field!(vehicle_orders(v), next_shared)).map(VehicleRef)
 }
 
 /// `Vehicle::PreviousShared`: get the previous vehicle of the shared vehicle chain.
+#[must_use]
 #[expect(
     unsafe_code,
     reason = "field-sized read of a vehicle's shared-order link"
 )]
-pub(crate) fn previous_shared(v: VehicleRef) -> Option<VehicleRef> {
+pub fn previous_shared(v: VehicleRef) -> Option<VehicleRef> {
     ptr::NonNull::new(read_field!(vehicle_orders(v), previous_shared)).map(VehicleRef)
 }
 
@@ -2259,13 +2306,13 @@ pub fn first_shared(v: VehicleRef) -> Option<VehicleRef> {
 
 /// `Vehicle::GetNumOrders`: get the number of orders this vehicle has.
 #[must_use]
-pub(crate) fn get_num_orders(v: VehicleRef) -> VehicleOrderID {
+pub fn get_num_orders(v: VehicleRef) -> VehicleOrderID {
     num_orders(order_list(v))
 }
 
 /// `Vehicle::GetOrder`: returns order `index` of a vehicle or `None` when it doesn't exists.
 #[must_use]
-pub(crate) fn get_order(v: VehicleRef, index: VehicleOrderID) -> Option<OrderRef> {
+pub fn get_order(v: VehicleRef, index: VehicleOrderID) -> Option<OrderRef> {
     order_list(v)?.get_order_at(index)
 }
 
@@ -4048,14 +4095,14 @@ fn ship_station_tile(st: StationID, s: &Leaves) -> TileIndex {
 
 /// `CmdInsertOrder`'s arguments.
 #[derive(Clone, Copy)]
-pub(crate) struct CmdInsertOrder {
+pub struct CmdInsertOrder {
     /// ID of the vehicle.
-    pub(crate) veh: VehicleID,
+    pub veh: VehicleID,
     /// The selected order (if any). If the last order is given, the order will be inserted
     /// before that one; the maximum vehicle order id is 254.
-    pub(crate) sel_ord: VehicleOrderID,
+    pub sel_ord: VehicleOrderID,
     /// Order to insert.
-    pub(crate) new_order: Order,
+    pub new_order: Order,
 }
 
 command_args!(CMD_INSERT_ORDER: CmdInsertOrder { veh, sel_ord, new_order }, location);
@@ -4485,11 +4532,11 @@ pub(crate) fn cmd_insert_order(
 
 /// `CmdDeleteOrder`'s arguments.
 #[derive(Clone, Copy)]
-pub(crate) struct CmdDeleteOrder {
+pub struct CmdDeleteOrder {
     /// The ID of the vehicle.
-    pub(crate) veh_id: VehicleID,
+    pub veh_id: VehicleID,
     /// The order to delete (max 255).
-    pub(crate) sel_ord: VehicleOrderID,
+    pub sel_ord: VehicleOrderID,
 }
 
 command_args!(CMD_DELETE_ORDER: CmdDeleteOrder { veh_id, sel_ord }, location);
@@ -4535,11 +4582,11 @@ pub(crate) fn cmd_delete_order(
 
 /// `CmdSkipToOrder`'s arguments.
 #[derive(Clone, Copy)]
-pub(crate) struct CmdSkipToOrder {
+pub struct CmdSkipToOrder {
     /// The ID of the vehicle which order is skipped.
-    pub(crate) veh_id: VehicleID,
+    pub veh_id: VehicleID,
     /// The selected order to which we want to skip.
-    pub(crate) sel_ord: VehicleOrderID,
+    pub sel_ord: VehicleOrderID,
 }
 
 command_args!(CMD_SKIP_TO_ORDER: CmdSkipToOrder { veh_id, sel_ord }, location);
@@ -4602,13 +4649,13 @@ pub(crate) fn cmd_skip_to_order(
 
 /// `CmdMoveOrder`'s arguments.
 #[derive(Clone, Copy)]
-pub(crate) struct CmdMoveOrder {
+pub struct CmdMoveOrder {
     /// The ID of the vehicle.
-    pub(crate) veh: VehicleID,
+    pub veh: VehicleID,
     /// The order to move.
-    pub(crate) moving_order: VehicleOrderID,
+    pub moving_order: VehicleOrderID,
     /// The target order.
-    pub(crate) target_order: VehicleOrderID,
+    pub target_order: VehicleOrderID,
 }
 
 command_args!(CMD_MOVE_ORDER: CmdMoveOrder { veh, moving_order, target_order }, location);
@@ -4732,16 +4779,16 @@ pub(crate) fn cmd_move_order(
 
 /// `CmdModifyOrder`'s arguments.
 #[derive(Clone, Copy)]
-pub(crate) struct CmdModifyOrder {
+pub struct CmdModifyOrder {
     /// ID of the vehicle.
-    pub(crate) veh: VehicleID,
+    pub veh: VehicleID,
     /// The selected order (if any). If the last order is given, the order will be inserted
     /// before that one; the maximum vehicle order id is 254.
-    pub(crate) sel_ord: VehicleOrderID,
+    pub sel_ord: VehicleOrderID,
     /// What data to modify (`ModifyOrderFlags`).
-    pub(crate) mof: ModifyOrderFlags,
+    pub mof: ModifyOrderFlags,
     /// The data to modify.
-    pub(crate) data: u16,
+    pub data: u16,
 }
 
 command_args!(CMD_MODIFY_ORDER: CmdModifyOrder { veh, sel_ord, mof, data }, location);
@@ -5204,13 +5251,13 @@ pub(crate) fn cmd_modify_order(
 
 /// `CmdCloneOrder`'s arguments.
 #[derive(Clone, Copy)]
-pub(crate) struct CmdCloneOrder {
+pub struct CmdCloneOrder {
     /// Action to perform.
-    pub(crate) action: CloneOptions,
+    pub action: CloneOptions,
     /// Destination vehicle to clone orders to.
-    pub(crate) veh_dst: VehicleID,
+    pub veh_dst: VehicleID,
     /// Source vehicle to clone orders from, if any (none for `CO_UNSHARE`).
-    pub(crate) veh_src: VehicleID,
+    pub veh_src: VehicleID,
 }
 
 command_args!(CMD_CLONE_ORDER: CmdCloneOrder { action, veh_dst, veh_src }, location);

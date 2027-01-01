@@ -401,6 +401,20 @@ impl IndustryRef {
         INDUSTRY_POOL.get_if_valid(index).map(Self)
     }
 
+    /// `Industry::GetByTile(tile)`.
+    #[must_use]
+    pub fn get_by_tile(world: &World<'_>, tile: TileIndex) -> Self {
+        Self(get_by_tile(&world.types, tile))
+    }
+
+    /// `i->neutral_station`.
+    #[must_use]
+    #[expect(unsafe_code, reason = "reads the neutral station pointer of a live industry")]
+    pub fn neutral_station(self) -> Option<crate::station_ref::StationRef> {
+        let st = read_field!(self.0, neutral_station);
+        (!st.is_null()).then_some(crate::station_ref::StationRef(st))
+    }
+
     /// `location.tile`: the industry's northern tile.
     #[must_use]
     pub fn location_tile(self) -> TileIndex {
