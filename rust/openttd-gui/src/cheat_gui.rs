@@ -168,21 +168,6 @@ fn read_map_height_limit() -> i32 {
     i32::from(settings_game().construction.map_height_limit.get())
 }
 
-/// Read `TimerGameCalendar::year.base()`.
-fn read_calendar_year() -> i32 {
-    calendar_year().base()
-}
-
-/// Adapter matching `CheckButtonClick` for `change_max_hl_cheat`.
-fn click_change_max_hl_cheat(new_value: i32, _change_direction: i32) -> i32 {
-    change_max_hl_cheat(new_value)
-}
-
-/// Adapter matching `CheckButtonClick` for `change_date_cheat`.
-fn click_change_date_cheat(new_value: i32, _change_direction: i32) -> i32 {
-    change_date_cheat(new_value)
-}
-
 /// The available cheats (`_cheats_ui`). Order matches with the values of [`CheatNumbers`].
 const CHEATS_UI: [CheatEntry; CheatNumbers::CHT_NUM_CHEATS] = [
     CheatEntry {
@@ -259,7 +244,7 @@ const CHEATS_UI: [CheatEntry; CheatNumbers::CHT_NUM_CHEATS] = [
         set_been_used: set_edit_max_hl_been_used,
         kind: CheatKind::Integer {
             read: read_map_height_limit,
-            proc: click_change_max_hl_cheat,
+            proc: |new_value, _| change_max_hl_cheat(new_value),
         },
     },
     CheatEntry {
@@ -267,8 +252,8 @@ const CHEATS_UI: [CheatEntry; CheatNumbers::CHT_NUM_CHEATS] = [
         str: STR_CHEAT_CHANGE_DATE,
         set_been_used: set_change_date_been_used,
         kind: CheatKind::Integer {
-            read: read_calendar_year,
-            proc: click_change_date_cheat,
+            read: || calendar_year().base(),
+            proc: |new_value, _| change_date_cheat(new_value),
         },
     },
 ];
