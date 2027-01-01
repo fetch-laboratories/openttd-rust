@@ -3,13 +3,12 @@
     "kind": "growth",
     "counter": "tools_cpp",
     "added": {
-      "tools/simulation/clock-fixture.hpp": 12,
-      "tools/simulation/engines-console.cpp": 2,
-      "tools/simulation/newgrf-loading-console.cpp": 1
+      "tools/simulation/clock-date-fixture.hpp": 6,
+      "tools/simulation/clock-fixture.hpp": 6
     },
-    "reason": "Deleted TimerGameCalendar::ConvertDateToYMD and TimerGameEconomy::ConvertDateToYMD from src/timer/timer_game_{calendar,economy}.{h,cpp} after src/subsidy_gui.cpp retired; routed the remaining dual-role simulation fixture calls via shared FixtureCalendarDateToYMD/FixtureEconomyDateToYMD helpers in tools/simulation/clock-fixture.hpp (used by tools/simulation/clocks-console.cpp) plus one direct WITH_RUST call each in tools/simulation/engines-console.cpp and tools/simulation/newgrf-loading-console.cpp to the kept openttd_rust_{calendar,economy}_date_to_ymd exports while keeping the original static methods for the reference build.",
-    "existing_alternatives": "Keeping TimerGameCalendar::ConvertDateToYMD and TimerGameEconomy::ConvertDateToYMD in production C++ solely for dual-role fixtures fails orphan-exports.py and retains dead production C++; routing through the existing exports under #ifdef WITH_RUST matches FixtureCalendarSetDate/FixtureEconomySetDate in the same fixture suite.",
-    "retirement_condition": "When clock-fixture.hpp, engines-console.cpp, and newgrf-loading-console.cpp retire under #1776 (https://github.com/fetch-laboratories/openttd-rust/issues/1776#issuecomment-8292648746).",
+    "reason": "Deleted TimerGameCalendar::ConvertDateToYMD and TimerGameEconomy::ConvertDateToYMD from src/timer/timer_game_{calendar,economy}.{h,cpp} after src/subsidy_gui.cpp retired; routed the remaining dual-role simulation fixture calls via shared FixtureCalendarDateToYMD in tools/simulation/clock-date-fixture.hpp (included by clock-fixture.hpp, engines-console.cpp, and newgrf-loading-console.cpp) and FixtureEconomyDateToYMD in tools/simulation/clock-fixture.hpp (used by clocks-console.cpp) to the kept openttd_rust_{calendar,economy}_date_to_ymd exports while keeping the original static methods for the reference build.",
+    "existing_alternatives": "Keeping TimerGameCalendar::ConvertDateToYMD and TimerGameEconomy::ConvertDateToYMD in production C++ solely for dual-role fixtures fails orphan-exports.py and retains dead production C++; routing through one shared helper per clock under #ifdef WITH_RUST matches FixtureCalendarSetDate/FixtureEconomySetDate in the same fixture suite.",
+    "retirement_condition": "When clock-date-fixture.hpp and clock-fixture.hpp retire with clocks-console.cpp, engines-console.cpp, and newgrf-loading-console.cpp under #1776 (https://github.com/fetch-laboratories/openttd-rust/issues/1776#issuecomment-8292648746).",
     "retiring_owner": "#1776"
   }
 ]
