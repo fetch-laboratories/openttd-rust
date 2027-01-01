@@ -50,7 +50,9 @@ def main() -> None:
         )
         resource.setrlimit(resource.RLIMIT_STACK, (stack, hard))
     if prefix := os.environ.get("OPENTTD_COVERAGE_PREFIX"):
+        # As `game.coverage_environment`.
         os.environ["GCOV_PREFIX"] = os.path.join(prefix, uuid.uuid4().hex)
+        os.makedirs(os.environ["GCOV_PREFIX"])
         os.environ["GCOV_PREFIX_STRIP"] = "0"
         os.environ["GCOV_EXIT_AT_ERROR"] = "1"
     # Set only here: this program must not itself run with the game's libraries.

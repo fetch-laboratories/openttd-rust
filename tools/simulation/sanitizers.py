@@ -8,6 +8,7 @@ the compared debug log here. A report key keeps the file, function and message k
 not line numbers or values, which differ between the reference and candidate trees.
 """
 
+import os
 import re
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -157,12 +158,17 @@ class ReferenceStop:
             )
         log = folder / "stdout.log"
         return log.is_file() and any(
-            SOURCE_PATH.sub("src/", line.strip()) == self.line
+            SOURCE_PATH.sub(below_src, line.strip()) == self.line
             for line in log.read_text(errors="replace").splitlines()
         )
 
 
-SOURCE_PATH = re.compile(r"(?<= )\S*/src/")
+SOURCE_PATH = re.compile(r"(?<= )\S*/src/([^\s:]*)")
+
+
+def below_src(path: re.Match[str]) -> str:
+    """A header's path holds the way to it from the file that includes it: `script/api/../..`."""
+    return "src/" + os.path.normpath(path[1])
 
 
 def asan_stop(text: str, kind: str, function: str) -> bool:

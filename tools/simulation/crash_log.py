@@ -265,14 +265,17 @@ def compare_host(name: str, logs: dict[str, dict[str, Any]]) -> None:
 
 
 # Not `check`: the scenario runner calls a family's `check` as a hook.
-def compare(name: str, logs: dict[str, str], crash: Crash) -> None:
+def compare(
+    name: str, logs: dict[str, str], crash: Crash, original_twice: bool = False
+) -> None:
     parsed = {role: json.loads(log) for role, log in logs.items()}
     for role, log in parsed.items():
         if found := problems(name, log, crash):
             raise RuntimeError(f"{role} crash log of {name}: " + "; ".join(found))
     compare_host(name, parsed)
     reference, candidate = (masked(logs[role]) for role in core.ROLES)
-    reference = without_libpng(reference)
+    if not original_twice:
+        reference = without_libpng(reference)
     if reference != candidate:
         first = core.first_difference(reference, candidate)
         raise RuntimeError(f"the crash logs of {name} differ: {first}")
@@ -581,7 +584,12 @@ def crash_both(
         for role in core.ROLES
     }
     given = SCRIPTS if name == SCRIPTS else VEHICLES
-    compare(given, {role: left.log for role, left in crashed.items()}, how)
+    compare(
+        given,
+        {role: left.log for role, left in crashed.items()},
+        how,
+        job.original_twice(),
+    )
     compare_summaries(name, {r: left.summary for r, left in crashed.items()}, how)
     compare_emergencies(name, {role: left.save for role, left in crashed.items()})
     return crashed

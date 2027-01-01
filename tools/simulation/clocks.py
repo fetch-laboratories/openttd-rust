@@ -93,7 +93,7 @@ def policy_cases(target: Path, label: str, policy: str, env: dict[str, str]) -> 
 
 
 def build_native_probes(
-    folder: Path, env: dict[str, str]
+    folder: Path, env: dict[str, str], original_alone: bool = False
 ) -> Iterator[tuple[str, str, Path]]:
     """Compile each native clock probe in turn, yielding its label, policy
     and folder before compiling the next, so the scenario runs each as it is
@@ -101,8 +101,16 @@ def build_native_probes(
     import probe
 
     out = probe.output("clock-native", folder)
+    # Without a Rust build there is no configuration to read these from.
+    toolchain = (
+        ["c++", "-DPOINTER_IS_64BIT"]
+        if original_alone
+        else [probe.compiler(), *probe.target_flags()]
+    )
     for policy, defines in POLICIES:
         for label, source in probe.LABELS:
+            if original_alone and label != "reference":
+                continue
             target = out / f"{label}-{policy}"
             target.mkdir(exist_ok=True)
             bodies = []
@@ -136,13 +144,12 @@ def build_native_probes(
                     bodies.append(text[text.index(start) :])
             (target / "clock-bodies.inc").write_text("\n".join(bodies))
             command = [
-                probe.compiler(),
+                *toolchain,
                 "-std=c++20",
                 # The probes observe subscription and exception semantics and each
                 # policy's assertions, none of which needs optimized code, and
                 # they compile much faster without it.
                 "-O0",
-                *probe.target_flags(),
                 *defines,
                 # `src/error.cpp`'s `FatalError` formats with fmt, which the probe
                 # compiles header-only, as the comparison tools do.
@@ -172,12 +179,15 @@ def probes(build: Path, folder: Path, env: dict[str, str]) -> None:
         pass
 
 
-def native_probes(folder: Path, env: dict[str, str]) -> None:
-    """Native aliases, registration threads and exceptions do not appear in saves."""
+def native_probes(
+    folder: Path, env: dict[str, str], original_alone: bool = False
+) -> None:
+    """Native aliases, registration threads and exceptions do not appear in saves.
+    `original_alone` needs no Rust build."""
     import probe
 
     expected: bytes | None = None
-    for label, policy, target in build_native_probes(folder, env):
+    for label, policy, target in build_native_probes(folder, env, original_alone):
         output = probe.execute([target / "probe"], target / "run", env=env)
         if expected is None:
             expected = output
@@ -193,7 +203,7 @@ def prepare(scenario: Scenario, job: core.Job, result: Result) -> Scenario:
     folder = job.out / scenario["name"] / "input"
     normalized, _ = core.normalize(Path(scenario["save"]), folder / "source")
     scenario = {**scenario, "save": str(normalized)}
-    native_probes(folder / "native", job.env)
+    native_probes(folder / "native", job.env, job.original_twice())
     executables = job.prepared_console("clocks", adapter, folder)
     saves = {role: folder / role / "fractions.sav" for role in executables}
 

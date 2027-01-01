@@ -977,7 +977,7 @@ def build_options(execution: Execution) -> tuple[dict[str, Path], list[str]]:
             "-DCMAKE_CXX_FLAGS=--coverage",
             "-DCMAKE_C_FLAGS_RELWITHDEBINFO=-O0 -g -DNDEBUG",
             "-DCMAKE_CXX_FLAGS_RELWITHDEBINFO=-O0 -g -DNDEBUG",
-            "-DCMAKE_EXE_LINKER_FLAGS=--coverage",
+            f"-DCMAKE_EXE_LINKER_FLAGS=--coverage -Wl,--wrap=_exit {COVERAGE_EXIT}",
             "-DBUILD_TESTING=OFF",
         ]
     common.extend(compiler_cache_options(execution.cache_executable))
@@ -1020,6 +1020,18 @@ def games_built(
     return True
 
 
+# The object that writes a crashed game's counters, linked into the coverage build.
+COVERAGE_EXIT = LOCAL / "coverage-exit.o"
+
+
+def build_coverage_exit(execution: Execution) -> None:
+    """Compile `tools/simulation/coverage-exit.rs`, before CMake links its first test with it."""
+    command = ["rustc", "--edition", "2024", "--crate-name", "coverage_exit", "-O"]
+    command += ["--crate-type", "lib", "-C", "panic=abort", "--emit", "obj"]
+    source = ROOT / "tools/simulation/coverage-exit.rs"
+    execution.run("coverage-exit", [*command, source, "-o", COVERAGE_EXIT])
+
+
 def build_games(execution: Execution) -> None:
     """Configure and build each game under a build slot, taken before the
     build locks; a caller's games run after the slot is released. Games that
@@ -1031,6 +1043,8 @@ def build_games(execution: Execution) -> None:
     with build_slot(f"migration.py {execution.args.action}"):
         execution.choose_jobs()
         args = execution.args
+        if args.action == "coverage":
+            build_coverage_exit(execution)
         for name, build in builds.items():
             if name == "reference" and args.action != "coverage":
                 build_reference(execution, build, common)
@@ -1168,7 +1182,7 @@ def command_coverage(execution: Execution) -> None:
             "--build",
             str(builds["reference"]),
             "--jobs",
-            str(max(1, args.jobs // 2)),
+            str(args.jobs),
             *simulate_args,
         ],
     )
@@ -1627,7 +1641,7 @@ def arguments(
         type=int,
         help=(
             "default: the free cores, and in a build slot at least its share, read "
-            "once the run has its slot; simulate and coverage give the games half, "
+            "once the run has its slot; simulate gives the games half, "
             "a scenario's two games running in turn"
         ),
     )

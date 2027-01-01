@@ -221,6 +221,7 @@ OTHER_PROGRAMS = {
     "clocks.policy_cases": "a native probe of the clock",
     "console_adapter": "compilers",
     "content_protocol.certificate": "openssl",
+    "coverage.gcov": "gcov and gcov-tool",
     "downloads.download": "curl",
     "instructions": "ar, ldd and Valgrind's version",
     "multiplayer.session": "`simulate --multiplayer`, which is no scenario",
