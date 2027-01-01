@@ -15,8 +15,6 @@
 #include "../industry_type.h"
 #include "../linkgraph/linkgraph_gui.h"
 #include "../network/network_content.h"
-#include "../network/network_func.h"
-#include "../network/network_gui.h"
 #include "../newgrf_config.h"
 #include "../newgrf_debug.h"
 #include "../news_func.h"
@@ -66,8 +64,6 @@ static const OpenTTDWindowOpeners _rust_window_openers{
 	.initialize_music = []() noexcept { InitializeMusic(); },
 	.initialize_script_gui = []() noexcept { InitializeScriptGui(); },
 	.is_newgrf_inspectable = [](uint8_t feature, uint32_t index) noexcept -> uint8_t { return IsNewGRFInspectable(static_cast<GrfSpecFeature>(feature), index) ? 1 : 0; },
-	.network_init_chat_message = []() noexcept { NetworkInitChatMessage(); },
-	.network_reinit_chat_box_size = []() noexcept { NetworkReInitChatBoxSize(); },
 	.news_item_get_status_text = [](const NewsItem *ni, OpenTTDRustStringSink sink, void *target) noexcept {
 		const std::string text = ni->GetStatusText();
 		sink(target, reinterpret_cast<const uint8_t *>(text.data()), text.size());
@@ -76,7 +72,6 @@ static const OpenTTDWindowOpeners _rust_window_openers{
 	.query_callback = [](void *proc, OpenTTDWindow *parent, bool confirmed) noexcept { reinterpret_cast<QueryCallbackProc *>(proc)(static_cast<Window *>(parent), confirmed); },
 	.show_ai_config_window = []() noexcept { ShowAIConfigWindow(); },
 	.show_cheat_window = []() noexcept { ShowCheatWindow(); },
-	.show_client_list = []() noexcept { ShowClientList(); },
 	.show_company = [](uint8_t company) noexcept { ShowCompany(CompanyID{company}); },
 	.show_company_finances = [](uint8_t company) noexcept { ShowCompanyFinances(CompanyID{company}); },
 	.show_company_livery_window = [](uint8_t company, uint16_t group) noexcept { ShowCompanyLiveryWindow(CompanyID{company}, GroupID{group}); },
@@ -92,7 +87,6 @@ static const OpenTTDWindowOpeners _rust_window_openers{
 	.show_link_graph_legend = []() noexcept { ShowLinkGraphLegend(); },
 	.show_message_history = []() noexcept { ShowMessageHistory(); },
 	.show_music_window = []() noexcept { ShowMusicWindow(); },
-	.show_network_chat_query_window = [](uint8_t type, int32_t dest) noexcept { ShowNetworkChatQueryWindow(static_cast<DestType>(type), dest); },
 	.show_network_content_list_window = [](ContentInfo *const *infos, size_t count, uint8_t type1, uint8_t type2) noexcept {
 		ContentVector cv;
 		cv.reserve(count);

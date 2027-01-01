@@ -67,8 +67,34 @@ extern "C" fn abort_company() -> u8 {
     abort();
 }
 
-extern "C" fn access_violation_slot(_: *mut c_void) {
-    access_violation();
+/// A windowless video driver whose `GetInfoString` triggers an access violation, so the
+/// `info.configuration` survey section crashes during a test.
+struct CrashingVideoDriver;
+impl crate::video_driver::VideoDriver for CrashingVideoDriver {
+    fn start(&self, _parm: &[&[u8]]) -> Result<(), &'static str> {
+        Ok(())
+    }
+    fn stop(&self) {}
+    fn make_dirty(&self, _left: i32, _top: i32, _width: i32, _height: i32) {}
+    fn main_loop(&self, _session: &crate::session::Session<'_>) -> crate::session::Outcome {
+        Ok(())
+    }
+    fn change_resolution(&self, _w: i32, _h: i32) -> bool {
+        false
+    }
+    fn toggle_fullscreen(&self, _fullscreen: bool) -> bool {
+        false
+    }
+    fn get_name(&self) -> &'static str {
+        "crash-test"
+    }
+    fn has_gui(&self) -> bool {
+        false
+    }
+    fn get_info_string(&self) -> std::borrow::Cow<'_, [u8]> {
+        access_violation();
+        std::borrow::Cow::Borrowed(b"")
+    }
 }
 
 extern "C" fn company() -> u8 {
@@ -76,7 +102,6 @@ extern "C" fn company() -> u8 {
 }
 
 const SERVICES: Services = Services {
-    survey_configuration: fill,
     survey_recent_news: fill,
     ..Services::TEST_TABLE
 };
@@ -108,11 +133,7 @@ fn with_shared(services: &Services, shared: &Shared) -> Services {
 /// A video driver without a window: with one, or with no driver at all, the handler of Windows
 /// opens the window of the crash log.
 fn windowless_driver() {
-    crate::openttd::bind_startup_services_for_test(leak(crate::openttd::StartupServices {
-        video_has_gui: crate::test_tables::const_default1,
-        ..crate::openttd::StartupServices::TEST_TABLE
-    }));
-    crate::driver::testing::set_absent_video_driver();
+    crate::driver::testing::set_windowless_test_video_driver();
 }
 
 /// Run `item` with stack in use above it, as the game's threads have. Windows takes the context in
@@ -299,16 +320,19 @@ fn a_panic_is_a_crash_whose_reason_is_its_text() {
 #[test]
 fn a_section_that_crashes_is_marked_and_the_others_follow() {
     fn item() {}
-    let services = || Services {
-        survey_configuration: access_violation_slot,
-        survey_recent_news: abort_slot,
-        ..with_shared(
-            &SERVICES,
-            &Shared {
-                company_identity: panic_identity,
-                ..SHARED
-            },
-        )
+    static CRASHING_DRIVER: CrashingVideoDriver = CrashingVideoDriver;
+    let services = || {
+        crate::driver::testing::set_video_driver(&CRASHING_DRIVER);
+        Services {
+            survey_recent_news: abort_slot,
+            ..with_shared(
+                &SERVICES,
+                &Shared {
+                    company_identity: panic_identity,
+                    ..SHARED
+                },
+            )
+        }
     };
     let end = crashed(test_name(item), services, || abort());
     assert_eq!(end.code, Some(2));
@@ -351,7 +375,7 @@ fn a_crash_of_another_thread_inside_a_section_ends_the_handler() {
         let _ = std::thread::spawn(access_violation).join();
     }
     let services = || Services {
-        survey_configuration: crash_elsewhere,
+        survey_recent_news: crash_elsewhere,
         ..with_shared(&SERVICES, &SHARED)
     };
     let end = crashed(test_name(item), services, || abort());

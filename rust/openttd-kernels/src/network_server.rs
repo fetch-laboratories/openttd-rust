@@ -620,7 +620,7 @@ pub(crate) fn company_or_spectators(f: &FrameServices, company: CompanyID) -> Ve
 /// - `from_id`: the origin of the message.
 /// - `data`: arbitrary data.
 /// - `from_admin`: whether the origin is an admin or not.
-pub(crate) fn network_server_send_chat(
+pub fn network_server_send_chat(
     action: NetworkAction,
     desttype: DestType,
     dest: i32,
@@ -1895,7 +1895,10 @@ pub fn network_server_do_move(client_id: ClientID, company_id: CompanyID) {
 /// `NetworkServerKickClient`: kick a single client.
 /// - `client_id`: the client to kick.
 /// - `reason`: in case of kicking a client, specifies the reason for kicking the client.
-pub(crate) fn network_server_kick_client(client_id: ClientID, reason: &[u8]) {
+///
+/// # Panics
+/// Panics if `client_id` is neither [`ClientID::CLIENT_ID_SERVER`] nor a live client socket.
+pub fn network_server_kick_client(client_id: ClientID, reason: &[u8]) {
     if client_id == ClientID::CLIENT_ID_SERVER {
         return;
     }
@@ -1913,12 +1916,12 @@ pub(crate) fn network_server_kick_client(client_id: ClientID, reason: &[u8]) {
 /// - `client_id`: the client to check for.
 /// - `ban`: whether to ban or kick.
 /// - `reason`: in case of kicking a client, specifies the reason for kicking the client.
+///
+/// # Panics
+/// Panics if `client_id` is not a live client socket.
 #[expect(unsafe_code, reason = "copies a live socket's address")]
-pub(crate) fn network_server_kick_or_ban_client_ip(
-    client_id: ClientID,
-    ban: bool,
-    reason: &[u8],
-) -> u32 {
+#[must_use]
+pub fn network_server_kick_or_ban_client_ip(client_id: ClientID, ban: bool, reason: &[u8]) -> u32 {
     let cs = get_by_client_id(client_id).expect("the callers ban a client that they know");
     // The walk asks this same address for its hostname.
     // SAFETY: The live socket's address, copied at once.
@@ -1989,7 +1992,8 @@ pub(crate) fn network_server_send_rcon(
 
 /// `NetworkCompanyHasClients`: check whether a particular company has clients. Returns whether at
 /// least one client is joined to the company.
-pub(crate) fn network_company_has_clients(company: CompanyID) -> bool {
+#[must_use]
+pub fn network_company_has_clients(company: CompanyID) -> bool {
     ClientInfoRef::iterate().any(|ci| ci.client_playas() == company)
 }
 
@@ -2095,33 +2099,6 @@ pub(crate) fn network_get_public_key_of_client(client_id: ClientID) -> Vec<u8> {
 
 /* Exports for the C++ faces of network_func.h. */
 
-/// `NetworkServerSendChat` for C++.
-///
-/// # Safety
-/// `msg` is readable for the call.
-#[expect(unsafe_code, reason = "exports the shim under its C name")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_network_server_send_chat(
-    action: u8,
-    desttype: u8,
-    dest: i32,
-    msg: ByteSpan,
-    from_id: u32,
-    data: i64,
-    from_admin: bool,
-) {
-    network_server_send_chat(
-        NetworkAction::from_underlying(action),
-        DestType::from_underlying(desttype),
-        dest,
-        // SAFETY: The caller's contract.
-        unsafe { msg.bytes() },
-        ClientID::from_underlying(from_id),
-        data,
-        from_admin,
-    );
-}
-
 /// `NetworkServerDoMove` for C++.
 #[expect(unsafe_code, reason = "exports the shim under its C name")]
 #[unsafe(no_mangle)]
@@ -2129,62 +2106,11 @@ pub extern "C" fn openttd_rust_network_server_do_move(client_id: u32, company_id
     network_server_do_move(ClientID::from_underlying(client_id), company_id);
 }
 
-/// `NetworkCompanyHasClients` for C++.
-#[expect(unsafe_code, reason = "exports the shim under its C name")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_network_company_has_clients(company: CompanyID) -> u8 {
-    u8::from(network_company_has_clients(company))
-}
-
 /// `NetworkGetCompanyStats` for C++, into its caller's array.
 #[expect(unsafe_code, reason = "exports the shim under its C name")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_network_company_stats(stats: &mut NetworkCompanyStatsArray) {
     *stats = network_get_company_stats();
-}
-
-/// `NetworkServerKickClient` for C++.
-///
-/// # Safety
-/// `reason` is readable for the call.
-#[expect(unsafe_code, reason = "exports the shim under its C name")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_network_server_kick_client(client_id: u32, reason: ByteSpan) {
-    // SAFETY: The caller's contract.
-    let reason = unsafe { reason.bytes() };
-    network_server_kick_client(ClientID::from_underlying(client_id), reason);
-}
-
-/// `NetworkServerKickOrBanIP` of a client's address for C++.
-///
-/// # Safety
-/// `reason` is readable for the call.
-#[expect(unsafe_code, reason = "exports the shim under its C name")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_network_server_kick_or_ban_client_ip(
-    client_id: u32,
-    ban: bool,
-    reason: ByteSpan,
-) -> u32 {
-    // SAFETY: The caller's contract.
-    let reason = unsafe { reason.bytes() };
-    network_server_kick_or_ban_client_ip(ClientID::from_underlying(client_id), ban, reason)
-}
-
-/// `NetworkServerKickOrBanIP` of an address for C++.
-///
-/// # Safety
-/// `ip` and `reason` are readable for the call, and neither lies in the ban list.
-#[expect(unsafe_code, reason = "exports the shim under its C name")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_network_server_kick_or_ban_ip(
-    ip: ByteSpan,
-    ban: bool,
-    reason: ByteSpan,
-) -> u32 {
-    // SAFETY: The caller's contract.
-    let (ip, reason) = unsafe { (ip.bytes(), reason.bytes()) };
-    network_server_kick_or_ban_ip(ip, ban, reason)
 }
 
 /// Sockets of the pool for the tests, and for the fixtures in C++.

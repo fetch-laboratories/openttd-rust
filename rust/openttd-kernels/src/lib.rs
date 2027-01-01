@@ -29,6 +29,7 @@ mod allegro;
 mod allegro_m;
 #[cfg(feature = "allegro")]
 mod allegro_s;
+mod alloc_type;
 mod alternating;
 mod animated_tile;
 mod animated_tile_map;
@@ -97,6 +98,7 @@ mod currency;
 mod dbg_helpers;
 mod debug;
 mod dedicated;
+mod dedicated_v;
 mod depot_base;
 mod depot_cmd;
 mod depot_func;
@@ -107,6 +109,8 @@ mod direction_func;
 pub mod direction_type;
 mod disaster;
 mod disaster_vehicle;
+#[cfg(all(not(openttd_dedicated), any(windows, test)))]
+mod dmusic;
 mod dock_gui;
 mod driver;
 mod dropdown_common_type;
@@ -232,6 +236,7 @@ mod math;
 mod md5;
 #[cfg(not(openttd_dedicated))]
 mod midi;
+#[cfg(not(openttd_dedicated))]
 mod midifile;
 mod misc;
 mod misc_cmd;
@@ -245,6 +250,7 @@ mod network;
 mod network_admin;
 mod network_auth;
 pub mod network_base;
+mod network_chat_gui;
 mod network_client;
 mod network_command;
 mod network_config;
@@ -331,6 +337,7 @@ mod node_hash;
 mod nodelist;
 mod null_m;
 mod null_s;
+mod null_v;
 mod object_base;
 mod object_map;
 pub mod object_type;
@@ -625,6 +632,8 @@ mod widget_type;
 pub mod widgets;
 #[cfg(windows)]
 mod win32;
+#[cfg(all(not(openttd_dedicated), any(windows, test)))]
+mod win32_m;
 #[cfg(any(windows, test))]
 mod win32_main;
 #[cfg(all(windows, not(openttd_dedicated)))]

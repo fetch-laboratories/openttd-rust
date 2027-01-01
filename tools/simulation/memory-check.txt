@@ -142,3 +142,9 @@ gui-options-tabs
 gui-options-title
 gui-custom-currency
 gui-options-right-to-left
+gui-group-vehicles
+gui-vehicle-view-depots
+gui-autoreplace
+gui-station-window
+gui-relay
+gui-story

@@ -24,8 +24,6 @@ enum BlitterType : uint8_t {
 
 /** All data of a graphics set. */
 struct GraphicsSet : BaseSet<OpenTTDGraphicsSet> {
-	/** Parameters for extra GRF, or \c nullptr where nothing asked for them yet. */
-	const GRFConfig *GetExtraConfig() const { return this->extra_cfg; }
 	/** Return configuration for the extra GRF, or lazily create it. */
 	GRFConfig &GetOrCreateExtraConfig() const { return *openttd_rust_graphics_set_extra_config(this); }
 	/** Whether the extra GRF has parameters. */

@@ -1261,7 +1261,7 @@ fn add_file(s: &crate::newgrf_loading::Services, filename: &[u8], num_scanned: &
     *num_scanned += 1;
 
     update_scan_status(*num_scanned, grfconfig);
-    s.game_loop_pause();
+    crate::video_driver::instance().game_loop_pause();
 
     if !added {
         delete_config(grfconfig);

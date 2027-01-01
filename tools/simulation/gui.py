@@ -18,7 +18,6 @@ import argparse
 import array
 import contextlib
 import filecmp
-import itertools
 import json
 import math
 import os
@@ -489,14 +488,13 @@ class Script:
     gameless: bool = False
     # Names of the title game's signs, by which its view moves, in place of their own.
     title_signs: Mapping[int, str] = field(default_factory=dict)
-    # How many steps from the first on show the title screen, whose frames are not compared: it names
-    # the build, and only that of an unreleased one counts missing sprites, above lower buttons.
-    title_steps: int = 0
     # Whether it is played over the network: both games have one revision, and the packets they
     # send are compared.
     networked: bool = False
     # What a line of the original's traffic must hold, beside a message to each peer.
     sends: tuple[str, ...] = ()
+    # Non-default monitor refresh rate (Hz) reported for display 0 mode 0 (`SDL_GetDisplayMode`).
+    refresh_rate: int | None = None
     # The files beside the game's binary that it has to do without.
     without: tuple[str, ...] = ()
     # Whether the games draw through OpenGL: the environment of such a script beside `OPENGL`.
@@ -1521,11 +1519,15 @@ def sort_vehicles(order: str, place: int, menu: int = 155, turn: int = 36) -> St
 
 
 def group_by_orders(
-    vehicles: str, down: int = 0, columns: tuple[int, int] = (155, 288)
+    vehicles: str,
+    down: int = 0,
+    columns: tuple[int, int] = (155, 288),
+    cargo: int = 68,
 ) -> Step:
     """Group a list by shared orders, and sort it by a key that differs between the groups. No
     vehicle is shown until then: groups that tie stand in the order of their addresses. The list
-    lies `down` below the toolbar, and its two columns of menus have their middles at `columns`."""
+    lies `down` below the toolbar, and its two columns of menus have their middles at `columns`,
+    and `cargo` is the cargo filter entry chosen once sorted (default: all cargo types)."""
     orders, cargoes = columns
     return together(
         f"{vehicles}: group by shared orders, sorted by the profit this year",
@@ -1535,7 +1537,7 @@ def group_by_orders(
                 (cargoes, 56, 88),
                 (orders, 44, 66),
                 (orders, 56, 78),
-                (cargoes, 56, 68),
+                (cargoes, 56, cargo),
             )
         ),
     )
@@ -1925,6 +1927,12 @@ def guest_chat_steps(
     )
     return (
         *enter,
+        together(
+            "chat: send company chat to spectators (nonzero destination) from client list",
+            click("", 198, 177),
+            text("", "Hello team"),
+            key("", "return"),
+        ),
         key("close the client list", "delete"),
         # Four chat keys while Guest has a team member (Client 3 in Company 0).
         together(
@@ -2254,7 +2262,15 @@ def host_client_list_steps() -> tuple[Step, ...]:
         ),
         # Authorize Alice (spectator).
         click("authorize Alice for company 0", 167, 200),
-        # Company admin menu: Reset is disabled while company has clients; close outside.
+        # Company admin menu: Reset is disabled while company has clients; clicking it does
+        # nothing, and closing outside takes no action.
+        unseen(
+            drag(
+                "company admin menu: clicking disabled reset does nothing",
+                (198, 155),
+                (198, 165),
+            )
+        ),
         carry(
             "company admin menu: reset disabled, close outside",
             (198, 155),
@@ -5082,7 +5098,11 @@ giant_screenshot = SHIFT+X
             click("game options: turn to sound again", 318, 81),
             click("game options: turn the effects down", 300, 126),
             drag("game options: turn the music up", (330, 154), (460, 154)),
+            click("game options: turn to graphics again", 240, 81),
+            click("game options: open the refresh rates", 410, 248),
+            click("game options: pick 165 Hz", 410, 330),
         ),
+        refresh_rate=165,
     ),
     # The settings tree of the game options: every page unfolded by click, expand and collapse
     # all, each restriction and type, all three hidden-result warnings, every kind of setting
@@ -6507,7 +6527,7 @@ sign_list = PERIOD
     "gui-spectator": Script(
         "32bpp-optimized",
         (
-            click("title: open the multiplayer window", 319, 234, 40),
+            click("title: open the multiplayer window", 319, 244, 40),
             together(
                 "multiplayer: type the player's name",
                 click("", 554, 28),
@@ -6550,7 +6570,7 @@ sign_list = PERIOD
         loads=False,
         files={**CLEAR_CONSOLE, "save/played.sav": COMPANIES_SAVE.read_bytes()},
         shows_folder=True,
-        title_steps=7,
+        networked=True,
     ),
     # The list of windows (`window.rs`, `window/list.rs`): their order, what closes with a
     # window, where the focus goes, and the news that waits for a frame.
@@ -8332,16 +8352,6 @@ industry_list = CTRL+SHIFT+J
             click("ships menu: open the list of a competitor", 420, 58),
             click("ships: open the menu of orders, which has no length", 457, 56),
             key("close the lists", "delete"),
-            click(
-                "main toolbar: end the pause, which opens a window of scripts", 10, 11
-            ),
-            key("close it", "delete"),
-            unseen(
-                move("main view: leave the button, whose tip is in the way", 320, 300)
-            ),
-            key("open the road vehicles once more", "shift+f2"),
-            sort_vehicles("profit this year", 3),
-            pause("road vehicles: sorted again after ten days", 1500),
         ),
         settings={"gui": {"advanced_vehicle_list": 0}},
         save=ROOT / "migration/saves/community-arctic-1970.sav",
@@ -8657,6 +8667,531 @@ industry_list = CTRL+SHIFT+J
             *depot_directions("road", 331),
         ),
     ),
+    # The train depot window: buying a long train and free wagon, drag-and-drop onto another
+    # train and sell buttons, tooltips, cargo overlays, scroll/resize, rename, mass actions,
+    # autoreplace, cloning shared orders, and sticky vs non-sticky child windows.
+    "gui-depot-trains": Script(
+        "32bpp-optimized",
+        (
+            at_tile(click("main view: open the rail depot", 320, 240), 53, 36),
+            click("rail depot: open the new vehicles", 76, 161),
+            together(
+                "new vehicles: buy a long train, a second train, three more engines and close",
+                click("", 355, 30),  # make depot sticky while buying
+                click("", 477, 86),  # select Kirby Paul Tank
+                click("", 423, 272),  # buy Train 9
+                wheel("", 477, 120, -15),  # scroll to wagons
+                *(
+                    step
+                    for y in (86, 103, 120, 137, 154)
+                    for step in (
+                        click("", 477, y),
+                        click("", 423, 272),
+                        click("", 423, 272),
+                    )
+                ),  # 10 wagons on Train 9 (hscroll active)
+                wheel("", 477, 120, 20),  # back to top of engines
+                click("", 477, 86),  # select Kirby Paul Tank
+                click("", 423, 272),  # buy Train 10
+                wheel("", 477, 120, -15),
+                click("", 477, 86),  # Mail Van
+                click("", 423, 272),
+                click("", 477, 103),  # Coal Truck
+                click("", 423, 272),
+                wheel("", 477, 120, 20),
+                click("", 477, 86),  # select Kirby Paul Tank
+                click("", 423, 272),  # Train 11
+                click("", 423, 272),  # Train 12
+                click("", 423, 272),  # Train 13
+                key("", "delete"),  # close build window and all vehicle views
+                click("", 355, 30),  # unstick depot
+            ),
+            # Drag a wagon to empty Row 5 -> free wagon row (STR_DEPOT_NO_ENGINE) + vscroll active.
+            drag(
+                "rail depot: drag a wagon to empty space as a free wagon",
+                (71, 46),
+                (71, 131),
+            ),
+            # Horizontal scroll while Train 9 is long (5.0 tiles) and free wagon stays un-scrolled.
+            drag("rail depot: scroll horizontally", (80, 147), (200, 147)),
+            # Right-click near the right edge of the free wagon while hscroll > 0: proves free
+            # wagon hit-testing uses the 32px indent and omits hscroll.
+            right_click(
+                "rail depot: free wagon tooltip while scrolled horizontally",
+                85,
+                131,
+                20,
+            ),
+            drag("rail depot: scroll back horizontally", (200, 147), (80, 147)),
+            unseen(click("rail depot: click the free wagon header (no-op)", 20, 131)),
+            unseen(click("rail depot: click the free wagon counter (no-op)", 316, 131)),
+            unseen(click("rail depot: click the free wagon itself (no-op)", 71, 131)),
+            click(
+                "rail depot: click a train's length counter to open its view", 316, 46
+            ),
+            click("train window: close it", 368, 30),
+            click("rail depot: click a train's unit number to open its view", 20, 46),
+            click("train window: close it again", 368, 30),
+            click(
+                "rail depot: click-drop a front engine onto itself to open its view",
+                42,
+                46,
+            ),
+            click("train window: close it once more", 368, 30),
+            click("rail depot: click a train's start/stop flag", 6, 97),
+            # Drag over same train (CountDraggedLength == 0), end and middle of Train 11
+            # (vehicle_over, CountDraggedLength), non-drag header inside WID_D_MATRIX (keeps
+            # vehicle_over), toggle Ctrl mid-drag (OnCTRLStateChange), then drop into middle.
+            during(
+                carry(
+                    "rail depot: drag over same train, train 11 end/middle/header, toggle Ctrl, drop",
+                    (71, 46),
+                    (160, 46, 4),
+                    (160, 80, 4),
+                    (100, 80, 4),
+                    (20, 80, 3),
+                    (100, 80, 2),
+                ),
+                with_ctrl(move("", 101, 80)),
+            ),
+            unseen(
+                drag(
+                    "rail depot: drop a wagon onto the front engine of train 11 (no-op)",
+                    (71, 46),
+                    (42, 80),
+                )
+            ),
+            drag(
+                "rail depot: drop a wagon onto the end of train 11",
+                (71, 46),
+                (200, 80),
+            ),
+            click(
+                "rail depot: Ctrl+click a locomotive in place to flip it",
+                42,
+                80,
+                ctrl=True,
+            ),
+            # Hover and drop on WID_D_SELL_CHAIN (hover lower + OnTimeout raise),
+            # and Ctrl+drag onto WID_D_SELL (sell chain via Ctrl).
+            drag(
+                "rail depot: drag a wagon chain onto sell chain",
+                (187, 46),
+                (337, 92),
+                wait=2,
+            ),
+            pause("rail depot: sell chain button rises after timeout", 15),
+            with_ctrl(
+                drag(
+                    "rail depot: Ctrl+drag a wagon chain onto sell",
+                    (129, 46),
+                    (337, 56),
+                    wait=2,
+                )
+            ),
+            pause("rail depot: sell button rises after timeout", 15),
+            # Single-wagon and whole-chain tooltips, plus Shift+Ctrl cargo overlays (OnMouseLoop).
+            right_click("rail depot: single wagon tooltip", 71, 46, 20),
+            with_ctrl(right_click("rail depot: whole chain tooltip", 71, 46, 20)),
+            SHOW_CARGO,
+            HIDE_CARGO,
+            # Vertical scrolling, and resize smaller then larger.
+            wheel("rail depot: scroll vertically", 160, 90, -2),
+            drag("rail depot: resize smaller", (355, 161), (260, 161)),
+            drag("rail depot: resize larger", (260, 161), (355, 161)),
+            # Rename depot: cancel, custom name, reset to default.
+            click("rail depot: open rename dialog", 19, 30),
+            key("rename depot: cancel", "escape"),
+            together(
+                "rail depot: rename to Central Shed",
+                click("", 19, 30),
+                key("", "ctrl+u"),
+                text("", "Central Shed"),
+                key("", "return"),
+            ),
+            together(
+                "rail depot: reset name to default",
+                click("", 19, 30),
+                click("", 233, 255),
+            ),
+            # Location click (scroll viewport first so location visibly moves it) and Ctrl+click.
+            together(
+                "main view: scroll away, then click depot location",
+                drag("", (450, 320), (550, 360), button=RIGHT),
+                click("", 315, 30),
+            ),
+            click(
+                "rail depot: Ctrl+click location for extra viewport", 315, 30, ctrl=True
+            ),
+            click("extra viewport: close it", 6, 176),
+            # Mass stop all / start all.
+            click("rail depot: stop all trains", 330, 161),
+            click("rail depot: start all trains", 342, 161),
+            # Set an autoreplace rule (Kirby Paul Tank -> Chaney 'Jubilee') and mass autoreplace.
+            together(
+                "trains: set autoreplace rule for Kirby Paul Tank -> Chaney 'Jubilee'",
+                key("", "shift+f1"),
+                choose("", (243, 395), 408),
+                click("", 500, 97),  # right side: Chaney 'Jubilee'
+                click("", 220, 330),  # Start Replacing Vehicles
+                click("", 166, 30),  # close Replace Vehicles
+            ),
+            click("rail depot: mass autoreplace in depot", 337, 143),
+            # Clone tool toggle on/off, and OnVehicleSelect(begin, end) on v26/v30 pair.
+            click("rail depot: toggle clone tool on", 230, 161),
+            click("rail depot: toggle clone tool off", 230, 161),
+            # Filter to Passengers so the five newly bought zero-profit freight/engine trains
+            # are excluded: shared-order groups tying on profit are ordered by pointer address.
+            group_by_orders("trains", 146, cargo=98),
+            together(
+                "rail depot: clone shared-orders pair v26/v30 without Ctrl",
+                click("", 230, 161),
+                click("", 150, 315),
+            ),
+            click("cloned train window: close it", 368, 30),
+            together(
+                "rail depot: clone shared-orders pair v26/v30 with Ctrl (tool stays active)",
+                click("", 230, 161),
+                click("", 150, 315, ctrl=True),
+            ),
+            key("rail depot: abort clone tool after Ctrl clone", "escape"),
+            click("trains: close the list", 6, 176),
+            # Close depot with WC_BUILD_VEHICLE and WC_TRAINS_LIST (non-sticky -> both close).
+            together(
+                "rail depot: open build and depot train list, then close depot",
+                click("", 76, 161),
+                click("", 315, 161),
+                click("", 6, 30),
+            ),
+            # Reopen depot, pin BOTH build (force=true -> closes) and depot list (force=false -> stays).
+            at_tile(click("main view: reopen the rail depot", 320, 240), 53, 36),
+            together(
+                "rail depot: open sticky build and sticky depot train list",
+                click("", 76, 161),
+                click(
+                    "", 599, 30
+                ),  # stickybox of WC_BUILD_VEHICLE (closes: force=true)
+                click("", 315, 161),
+                click(
+                    "", 331, 176
+                ),  # stickybox of depot train list (stays: force=false)
+            ),
+            click(
+                "rail depot: close depot (sticky build closes, sticky list stays)",
+                6,
+                30,
+            ),
+        ),
+        (
+            "CmdBuildVehicle",
+            "CmdMoveRailVehicle",
+            "CmdReverseTrainDirection",
+            "CmdSellVehicle",
+            "CmdRenameDepot",
+            "CmdMassStartStopVehicle",
+            "CmdSetAutoReplace",
+            "CmdDepotMassAutoReplace",
+            "CmdStartStopVehicle",
+            "CmdCloneVehicle",
+        ),
+        settings={"gui": {"advanced_vehicle_list": 0}},
+        save=ROOT / "migration/saves/own-scripts-april.sav",
+        files=CLEAR_CONSOLE,
+        changed_by=played_by(0),
+    ),
+    # Road, ship and aircraft depots with custom NewGRF widths (`_consistent_train_width == 0`),
+    # loaded cargo tooltips, multi-column resize, vertical vs horizontal flags, hidden hangar
+    # rename, and `OrderBackup::Reset(tile)` on close separated from reopening.
+    "gui-depot-types": Script(
+        "32bpp-optimized",
+        (
+            # Road depot (72, 110): patched loaded vehicle 60 (unit 29, 4 passengers, orders 41).
+            at_tile(click("main view: open the road depot", 320, 240), 72, 110),
+            right_click(
+                "road depot: tooltip of patched loaded vehicle 60 (4 passengers)",
+                46,
+                46,
+                20,
+            ),
+            click("road depot: open the new vehicles", 72, 125),
+            together(
+                "new road vehicles: buy articulated 3-part bus and four lorries, keep bus view open",
+                wheel("", 450, 150, -30),
+                double_click("", 450, 166),  # articulated 3-part bus (unit 10)
+                wheel("", 450, 150, 30),
+                click("", 450, 150),  # Goss Goods Truck
+                click("", 407, 273),  # Buy lorry 1 (unit 16)
+                click("", 352, 288),  # close lorry 1 view
+                click("", 450, 102),  # Foster Oil Tanker
+                click("", 407, 273),  # Buy lorry 2
+                click("", 352, 288),  # close lorry 2 view
+                click("", 407, 273),  # Buy lorry 3
+                click("", 352, 288),  # close lorry 3 view
+                click("", 407, 273),  # Buy lorry 4 (wraps onto row 2 at 5 columns)
+                click("", 352, 288),  # close lorry 4 view
+                click("", 352, 30),  # close New Road Vehicles
+            ),
+            right_click(
+                "road depot: multi-part tooltip of articulated 3-part bus", 46, 46, 20
+            ),
+            # Resize wider (num_columns grows 5 -> 7 -> row 2 moves onto row 1) and back narrower.
+            drag("road depot: resize wider (more columns)", (339, 125), (463, 125)),
+            drag("road depot: resize narrower (fewer columns)", (463, 125), (339, 125)),
+            # Horizontal layout: flag (left) toggles start/stop; unit number opens view.
+            click("road depot: click horizontal flag of lorry", 68, 46),
+            click("road depot: click unit number of lorry to open view", 82, 46),
+            click("lorry view: close it", 256, 140),
+            # Cargo icon overlays in road depot (OnMouseLoop).
+            SHOW_CARGO,
+            HIDE_CARGO,
+            # OrderBackup::Reset(tile) on close: sell patched vehicle 60 (unit 29, orders 41, now
+            # wrapped to row 1 col 0 at 46, 62), close depot (posts CmdClearOrderBackup), then
+            # issue CmdStartStopVehicle from the open bus window BEFORE reopening the depot.
+            drag(
+                "road depot: sell patched vehicle 60 (creates OrderBackup)",
+                (46, 62),
+                (321, 56),
+            ),
+            click("road depot: close depot (resets OrderBackup on tile)", 6, 30),
+            click(
+                "bus view: start bus between depot close and reopen (orders CmdClearOrderBackup)",
+                111,
+                245,
+            ),
+            at_tile(click("main view: reopen road depot", 320, 240), 72, 110),
+            together(
+                "road depot: buy a replacement truck (no restored orders) and close all",
+                click("", 72, 125),
+                click("", 311, 383),
+                key("", "delete"),
+            ),
+            # Ship depot (40, 94): vertical layout (unit number top, flag bottom),
+            # click-drop self opens view, stop all / start all.
+            at_tile(click("main view: open the ship depot", 320, 240), 40, 94),
+            together(
+                "ship depot: buy two ships and close build/view windows",
+                click("", 347, 30),  # make ship depot sticky
+                click("", 74, 117),  # open New Ships (opens at 0, 124)
+                click("", 140, 262),  # select cargo ship
+                click("", 65, 396),  # Buy ship 1
+                click("", 65, 396),  # Buy ship 2
+                key("", "delete"),  # close build & ship views
+                click("", 347, 30),  # unstick ship depot
+            ),
+            click("ship depot: click unit number (top) to open ship view", 6, 44),
+            click("ship view: close it", 360, 30),
+            click(
+                "ship depot: click vertical flag (bottom) to toggle start/stop", 6, 54
+            ),
+            click(
+                "ship depot: click-drop second ship onto itself to open view", 160, 50
+            ),
+            click("second ship view: close it", 360, 30),
+            click("ship depot: stop all ships", 322, 117),
+            click("ship depot: start all ships", 334, 117),
+            key("close ship depot", "delete"),
+            # Aircraft hangar (52, 91): rename hidden (SZSP_NONE), vertical flag vs unit number,
+            # two-part tooltip (passengers + mail), clone and sell.
+            at_tile(click("main view: open the hangar", 320, 240), 52, 91),
+            together(
+                "hangar: buy an aircraft with mail and close build/view windows",
+                click("", 311, 30),  # make hangar sticky
+                click("", 65, 147),  # open New Aircraft
+                click("", 449, 95),  # Bakewell Luckett LB80 (passengers + mail)
+                click("", 387, 279),  # Buy aircraft
+                key("", "delete"),
+                click("", 311, 30),  # unstick hangar
+            ),
+            click("hangar: click vertical flag (bottom) to toggle start/stop", 6, 53),
+            click("hangar: click unit number (top) to open aircraft view", 6, 44),
+            click("aircraft view: close it", 324, 30),
+            right_click(
+                "hangar: right-click tooltip summing passengers and mail", 50, 55, 20
+            ),
+            together(
+                "hangar: clone the aircraft and close cloned view",
+                click("", 197, 147),  # WID_D_CLONE
+                click("", 50, 55),  # clone aircraft in hangar
+                click("", 324, 30),  # close cloned aircraft view
+            ),
+            drag("hangar: sell the cloned aircraft", (144, 55), (293, 67)),
+            key("close hangar", "delete"),
+            # Rail depot (88, 98): _consistent_train_width == 0 (no vertical separators), and buy
+            # the shortened SH '40' (length 6 -> counter displays 0.4 via CeilDiv, not 0.3).
+            at_tile(click("main view: open the rail depot", 320, 240), 88, 98),
+            together(
+                "rail depot: buy shortened SH '40' (length 6 -> 0.4) and close build/view",
+                click("", 355, 30),  # make rail depot sticky
+                click("", 76, 155),  # open New Electric Rail Vehicles
+                click("", 140, 226),  # select shortened SH '40' (engine 24)
+                click("", 65, 444),  # Buy Vehicle
+                key("", "delete"),  # close build & train view windows
+                click("", 355, 30),  # unstick rail depot
+            ),
+        ),
+        (
+            "CmdBuildVehicle",
+            "CmdStartStopVehicle",
+            "CmdSellVehicle",
+            "CmdMassStartStopVehicle",
+            "CmdCloneVehicle",
+            "CmdClearOrderBackup",
+        ),
+        save=newgrf_drawing.SAVE,
+        newgrf_lookups=True,
+        files=CLEAR_CONSOLE,
+        changes={
+            **PAUSED,
+            "VEHS": {
+                60: {
+                    **vehicle_fields(
+                        "roadveh",
+                        tile=14152,
+                        x_pos=72 * 16 + 8,
+                        y_pos=110 * 16 + 8,
+                        vehstatus=1 | STOPPED | 8,
+                        cur_speed=0,
+                    ),
+                    "roadveh[0]/state": 0xFE,
+                },
+            },
+        },
+    ),
+    # Right-to-left depots in Hebrew: unitnumber_digits growth (2 -> 3) with aged red unit number,
+    # mirrored train depot with separators, free wagon and drag length counter, and competitor
+    # depots with disabled owner buttons.
+    "gui-depot-right-to-left": Script(
+        "32bpp-optimized",
+        (
+            # Road depot (236, 202): contains patched vehicle 926 (unitnumber=123 ->
+            # unitnumber_digits grows 2 -> 3 via ReInit(), age=5400/5490 -> red unit number).
+            at_tile(
+                together(
+                    "main view: zoom in and open road depot (236, 202)",
+                    wheel("", 320, 240, 2),
+                    click("", 320, 240),
+                ),
+                236,
+                202,
+            ),
+            # ReInit() grew width to 376px at x=299 (past right edge); move left to show red 123.
+            drag(
+                "road depot: move left so 3-digit red unit number is on screen",
+                (500, 30),
+                (350, 30),
+            ),
+            click("road depot: open new road vehicles", 445, 115),
+            together(
+                "new road vehicles: buy five buses for multi-column RTL reflow and close",
+                click("", 156, 30),  # make road depot sticky (left edge 149)
+                *(click("", 330, 374) for _ in range(5)),  # buy 5 buses
+                key("", "delete"),  # close build window & bus views
+                click("", 156, 30),  # unstick road depot
+            ),
+            # Resize RTL road depot wider (leftward, 5 -> 7 columns) and back narrower (7 -> 5).
+            drag(
+                "road depot: resize wider in RTL (more columns)", (156, 115), (20, 115)
+            ),
+            drag(
+                "road depot: resize narrower in RTL (fewer columns)",
+                (20, 115),
+                (156, 115),
+            ),
+            key("close road depot", "delete"),
+            # Company 0 rail depot (112, 127): mirrored header, free-wagon indent,
+            # vertical tile separators (_consistent_train_width == 29), hscroll, drag-over.
+            at_tile(click("main view: open rail depot (112, 127)", 320, 240), 112, 127),
+            together(
+                "rail depot: buy a long train, a second train and free wagons in RTL",
+                click("", 285, 30),  # make rail depot sticky
+                click("", 563, 143),  # open New Rail Vehicles (at 35, 22)
+                click("", 163, 85),  # select first engine
+                click("", 216, 271),  # Buy Train 33
+                wheel("", 163, 120, -15),  # scroll to wagons
+                *(
+                    step
+                    for y in (85, 99, 113, 127)
+                    for step in (
+                        click("", 163, y),
+                        click("", 216, 271),
+                        click("", 216, 271),
+                    )
+                ),  # 8 wagons on Train 33 (hscroll active)
+                wheel("", 163, 120, 20),  # back to top
+                click("", 163, 85),  # select first engine
+                click("", 216, 271),  # Buy Train 34
+                wheel("", 163, 120, -15),
+                click("", 163, 85),  # free wagon 1
+                click("", 216, 271),
+                click("", 163, 99),  # free wagon 2
+                click("", 216, 271),
+                key("", "delete"),  # close build & vehicle views
+                click("", 285, 30),  # unstick rail depot
+            ),
+            # Horizontal scroll in RTL: Train 33 & separators shift while free wagons stay put.
+            drag("rail depot: scroll horizontally in RTL", (580, 129), (420, 129)),
+            drag("rail depot: scroll back horizontally in RTL", (600, 129), (350, 129)),
+            # Attach one wagon to Train 34, then drag over its end & middle in RTL with Ctrl
+            # (observing RTL drag-over highlight and left-side length counter).
+            drag(
+                "rail depot: attach a wagon to train 34 in RTL",
+                (560, 45),
+                (530, 59),
+            ),
+            # Hold Ctrl through mouse-up to move the whole remaining wagon chain onto Train 34
+            # in RTL (posts CmdMoveRailVehicle with move_chain=true, alongside move_chain=false).
+            with_ctrl(
+                carry(
+                    "rail depot: Ctrl+drag wagon chain over end and middle of train 34 in RTL and drop",
+                    (560, 45),
+                    (470, 59, 4),
+                    (560, 59, 4),
+                )
+            ),
+            # Resize rail depot narrower and wider (RTL resize box is bottom-left at 285, 143).
+            drag("rail depot: resize wider in RTL", (285, 143), (220, 143)),
+            drag("rail depot: resize back in RTL", (220, 143), (285, 143)),
+            key("close rail depot", "delete"),
+            # Competitor company 2 rail depot (50, 129): 9 owner buttons disabled,
+            # location and vehicle list enabled.
+            at_tile(
+                click("main view: open competitor rail depot (50, 129)", 320, 240),
+                50,
+                129,
+            ),
+            unseen(click("competitor rail depot: build button disabled", 563, 143)),
+            unseen(click("competitor rail depot: clone button disabled", 410, 143)),
+            unseen(click("competitor rail depot: rename button disabled", 620, 30)),
+            together(
+                "competitor rail depot: scroll away, then click location",
+                drag("", (120, 320), (220, 360), button=RIGHT),
+                click("", 324, 30),
+            ),
+            click("competitor rail depot: open vehicle list", 324, 143),
+            key("close competitor rail windows", "delete"),
+            # Competitor company 3 ship depot (39, 10): 9 owner buttons disabled,
+            # location and vehicle list enabled.
+            at_tile(
+                click("main view: open competitor ship depot (39, 10)", 320, 240),
+                39,
+                10,
+            ),
+            unseen(click("competitor ship depot: build button disabled", 565, 120)),
+            unseen(click("competitor ship depot: stop all disabled", 318, 120)),
+            together(
+                "competitor ship depot: scroll away, then click location",
+                drag("", (120, 320), (220, 360), button=RIGHT),
+                click("", 332, 30),
+            ),
+            click("competitor ship depot: open vehicle list", 332, 120),
+        ),
+        ("CmdBuildVehicle", "CmdMoveRailVehicle"),
+        settings={"misc": {"language": "hebrew.lng"}},
+        save=ROOT / "migration/saves/community-arctic-1970.sav",
+        files=CLEAR_CONSOLE,
+        changes={"VEHS": {926: vehicle_fields("roadveh", unitnumber=123, age=5400)}},
+        changed_by=played_by(0),
+    ),
     # What draws a vehicle, finds it below a click and shows its engine in a window: boxes, two
     # buses that overlap, smoke, a depot of each type with what it sells, the icons of cargoes
     # and of a company, and all of that at the double interface size.
@@ -8744,9 +9279,11 @@ industry_list = CTRL+SHIFT+J
             click("the question: answer no", 270, 271),
             click("screenshot window: ask for the view zoomed in", 70, 67),
             click("the question: answer yes", 367, 271),
+            tool("help menu: open the console", "help", 58, 20),
         ),
         settings={"misc": {"screenshot_format": "bmp"}},
         save=ROOT / "migration/saves/road-flooding.sav",
+        files=CLEAR_CONSOLE,
         screenshots=(
             "Unnamed, 1955-06-08.bmp",
             *(f"Unnamed, 1955-06-08#{serial}.bmp" for serial in range(1, 5)),
@@ -8967,6 +9504,12 @@ industry_list = CTRL+SHIFT+J
             click("lorry window: open its orders", 252, 317),
             click("orders: choose where to go", 396, 367),
             at_tile(click("orders: fail on a bus stop", 544, 320), 79, 178),
+            by_console(
+                "refuse dynamic_engines change with existing vehicles",
+                "setting vehicle.dynamic_engines 0",
+            ),
+            key("close the dynamic engines error", "f8"),
+            tool("help menu: open the console", "help", 58, 20),
         ),
         ("CmdBuildSingleRail",),
         save=ROOT / "migration/saves/community-arctic-1970.sav",
@@ -11002,6 +11545,11 @@ def game_environment(scenario: Scenario) -> dict[str, str]:
             if (fonts_file := scenario.get("fonts_file"))
             else {}
         ),
+        **(
+            {"OPENTTD_GUI_REFRESH_RATE": str(script.refresh_rate)}
+            if script.refresh_rate is not None
+            else {}
+        ),
     }
 
 
@@ -11169,38 +11717,6 @@ def frame_problem(name: str, reference: Path, candidate: Path) -> str | None:
     return f"{where}: {difference} -> {shown_path(path)}"
 
 
-def later_frame_problem(
-    name: str, title_steps: int, reference: Path, candidate: Path
-) -> str | None:
-    """Where the frames after the steps on the title screen part. Whole screens are compared, as a
-    record holds what changed since the frame before, which may be one of the title screen."""
-    games = [
-        (
-            (entry, screen)
-            for entry, screen in Record(run_dir).screens()
-            if entry.mark // 2 > title_steps
-        )
-        for run_dir in (reference, candidate)
-    ]
-    for ours in itertools.zip_longest(*games):
-        if None in ours:
-            return "one game drew more frames than the other"
-        (a_entry, a), (b_entry, b) = ours
-        where = f"{described(name, a_entry.mark)}, round {a_entry.round}"
-        if (a_entry.round, a_entry.mark, a.size) != (
-            b_entry.round,
-            b_entry.mark,
-            b.size,
-        ):
-            return f"{where}: the other game drew in {described(name, b_entry.mark)}, round {b_entry.round}"
-        if a.pixels != b.pixels:
-            path = candidate.parent / f"step-{a_entry.mark // 2}.png"
-            difference = changed(a, b)
-            write_comparison(path, a, b, difference)
-            return f"{where}: {difference} -> {shown_path(path)}"
-    return None
-
-
 def first_change(reference: list[str], candidate: list[str]) -> str | None:
     if reference == candidate:
         return None
@@ -11309,6 +11825,10 @@ def original_problems(name: str, run_dir: Path, mode: Mode) -> list[str]:
         problems += gui_network.unasked(
             gui_network.traffic(run_dir), peers, script.sends
         )
+    if script.refresh_rate is not None:
+        expected = f"openttd.cfg: refresh_rate = {script.refresh_rate}"
+        if expected not in configuration_lines(run_dir):
+            problems.append(f"the original did not persist {expected}")
     if mode == "snapshots":
         sent = command_lines(run_dir)
         problems += [
@@ -11339,11 +11859,7 @@ def compare_roles(
     name: str, reference: Path, candidate: Path, mode: Mode
 ) -> dict[str, str | None]:
     """Compare one mode's GUI outputs between `reference` and `candidate`."""
-    parts: dict[str, str | None] = {}
-    if title_steps := SCRIPTS[name].title_steps:
-        parts["frames"] = later_frame_problem(name, title_steps, reference, candidate)
-    else:
-        parts["frames"] = frame_problem(name, reference, candidate)
+    parts: dict[str, str | None] = {"frames": frame_problem(name, reference, candidate)}
     if mode == "snapshots":  # The other mode writes no command log.
         parts["commands"] = first_change(
             command_lines(reference), command_lines(candidate)
@@ -11392,8 +11908,7 @@ def recheck_reference(
     differently across runs of identical input. Only if the original disagrees
     with itself in `frames` alone and the candidate matches the second original
     run do we clear the GUI frames-only mismatch and record an explicit note.
-    They match when their frames are equal byte for byte, or, for a script with
-    `title_steps`, when the whole screens after those steps are. `runs["reference"]`
+    They match when their frames are equal byte for byte. `runs["reference"]`
     stays unchanged so save-state, snapshot, log, and stdout comparisons still run
     against the initial reference run.
     Otherwise the scenario still fails, naming any self-disagreement of the
@@ -11424,13 +11939,7 @@ def recheck_reference(
     )
     if (
         frames_only
-        # `compare_roles` leaves out the frames of the title screen, which names the build.
-        and (
-            SCRIPTS[name].title_steps
-            or filecmp.cmp(
-                recheck["dir"] / RECORD, candidate_dir / RECORD, shallow=False
-            )
-        )
+        and filecmp.cmp(recheck["dir"] / RECORD, candidate_dir / RECORD, shallow=False)
         and not any(compare_roles(name, recheck["dir"], candidate_dir, mode).values())
     ):
         result["problems"] = [

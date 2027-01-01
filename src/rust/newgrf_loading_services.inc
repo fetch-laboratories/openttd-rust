@@ -12,7 +12,6 @@
 #include "services_newgrf.h"
 #include "environment_services.h"
 #include "service_table_check.hpp"
-#include "../video/video_driver.hpp"
 /** Each parser catches exactly the DecodeSpecialSprite domain, retaining partial effects. */
 static_assert(GLS_FILESCAN == 0 && GLS_SAFETYSCAN == 1 && GLS_LABELSCAN == 2 && GLS_INIT == 3 && GLS_RESERVE == 4 && GLS_ACTIVATION == 5);
 static_assert(BASESET_DIR == 7 && NEWGRF_DIR == 8);
@@ -22,7 +21,6 @@ const OpenTTDGrfLoadingServices &GetRustGrfLoadingServices() noexcept
 	static const OpenTTDGrfLoadingServices services{
 		.engine = &GetRustEngineLoadingServices(),
 		.engines = &EngineServices(),
-		.game_loop_pause = []() noexcept { VideoDriver::GetInstance()->GameLoopPause(); },
 		.generic = &GetRustGenericServices(),
 		.houses = &GetHouseResolverServices(),
 		.industry_legend = []() noexcept { BuildIndustriesLegend(); },

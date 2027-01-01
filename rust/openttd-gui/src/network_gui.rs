@@ -7,9 +7,10 @@
 
 //! Implementation of the Network related GUIs (`network_gui.cpp`): the windows to start a server and
 //! to join one, the question about the relay, and the window that previews the survey. The list of
-//! servers is in [`server_list`]. The client list and the question about the survey are still C++
-//! (#1519).
+//! servers is in [`server_list`], and the client list in [`client_list`]. The question about the
+//! survey is still C++ (#1519).
 
+pub(crate) mod client_list;
 pub(crate) mod server_list;
 
 use crate::dropdown::show_drop_down_list;

@@ -3,7 +3,7 @@
 //! test has a process of its own.
 
 use super::{SERVICES, Services};
-use crate::blitter::{Services as BlitterServices, select_blitter};
+use crate::blitter::{BuildFeatures, select_blitter_with};
 use crate::gfx_func::screen::{resize_dirty_blocks, screen_address};
 use crate::services_assert::native_check;
 use crate::window::desc::WindowDesc;
@@ -31,26 +31,12 @@ extern "C" fn delete_window(w: *mut WindowRecord) {
     unsafe { openttd_rust_window_destroy(w) };
 }
 
-extern "C" fn no_edit_box() {}
-
 static WINDOWS: Services = Services {
     delete_window,
     new_rust_window,
     ..Services::TEST_TABLE
 };
-static SYSTEM: SystemServices = SystemServices {
-    edit_box_gained_focus: no_edit_box,
-    edit_box_lost_focus: no_edit_box,
-    ..SystemServices::TEST_TABLE
-};
-
-extern "C" fn no_anim_buffer() -> u8 {
-    0
-}
-static BLITTERS: BlitterServices = BlitterServices {
-    has_anim_buffer: no_anim_buffer,
-    ..BlitterServices::TEST_TABLE
-};
+static SYSTEM: SystemServices = SystemServices::TEST_TABLE;
 
 /// Bind what a window needs to open and to close, and give the screen a size and a blitter that draws
 /// nothing.
@@ -59,9 +45,15 @@ static BLITTERS: BlitterServices = BlitterServices {
 /// There is no such blitter.
 #[expect(unsafe_code, reason = "stores to the process-wide screen")]
 pub fn install_windows(width: i32, height: i32) {
+    const PLAIN: BuildFeatures = BuildFeatures {
+        with_dedicated: false,
+        with_opengl: false,
+        with_sse: false,
+    };
     SERVICES.exchange(&raw const WINDOWS);
     SYSTEM_SERVICES.exchange(&raw const SYSTEM);
-    native_check!(select_blitter(&BLITTERS, b"null").is_some());
+    crate::driver::testing::ensure_test_video_driver();
+    native_check!(select_blitter_with(PLAIN, b"null").is_some());
     // SAFETY: One test uses the screen of its process, and no borrow of it exists.
     unsafe { ((*screen_address()).width, (*screen_address()).height) = (width, height) };
     resize_dirty_blocks();

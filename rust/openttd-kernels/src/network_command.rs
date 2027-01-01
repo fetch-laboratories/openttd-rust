@@ -643,6 +643,7 @@ unsafe fn distribute_queue(queue: *mut CommandQueue, owner: *const socket::GameS
 #[expect(unsafe_code, reason = "borrows each live socket's queue")]
 pub(crate) fn distribute_commands() {
     /* First send the server's commands. */
+    // SAFETY: The server's own wait queue, serialized on the main thread; nothing else borrows it.
     unsafe { distribute_queue(WAIT.get(), std::ptr::null()) };
 
     /* Then send the queues of the others. */

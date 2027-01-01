@@ -693,7 +693,7 @@ fn say(action: NetworkAction, desttype: DestType, dest: u32, msg: &[u8]) {
             false,
         );
     } else {
-        send_chat(action, desttype, dest, msg, 0);
+        let _ = send_chat(action, desttype, dest, msg, 0);
     }
 }
 
@@ -813,9 +813,9 @@ enum KeyOwner {
     Company(CompanyRef),
 }
 
-#[expect(unsafe_code, reason = "borrows of the serialized lists")]
 impl KeyOwner {
     /// `authorized_keys->Contains(authorized_key)`.
+    #[expect(unsafe_code, reason = "borrows of the serialized lists")]
     fn contains(self, key: &[u8]) -> bool {
         match self {
             // SAFETY: The live setting, serialized; the borrow ends with the search.
@@ -837,6 +837,7 @@ impl KeyOwner {
     }
 
     /// `authorized_keys->Add(authorized_key)`.
+    #[expect(unsafe_code, reason = "borrows of the serialized lists")]
     fn add(self, key: &[u8]) {
         match self {
             Self::Setting(keys) => {
@@ -848,6 +849,7 @@ impl KeyOwner {
     }
 
     /// `authorized_keys->Remove(authorized_key)`.
+    #[expect(unsafe_code, reason = "borrows of the serialized lists")]
     fn remove(self, key: &[u8]) {
         match self {
             Self::Setting(keys) => {

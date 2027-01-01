@@ -20,7 +20,6 @@ use super::{
 use crate::company_type::Owner;
 use crate::geometry_type::Dimension;
 use crate::gfx_func::screen::{gui_scale, gui_zoom, mark_whole_screen_dirty, screen_size};
-use crate::gfxinit;
 use crate::math::clamp;
 use crate::services_assert::native_assert;
 use crate::settings_type::settings_client;
@@ -410,8 +409,8 @@ pub fn re_init_all_windows(zoom_changed: bool) {
         }
     }
 
-    (gfxinit::services().undraw_chat_message)();
-    (openers().network_reinit_chat_box_size)();
+    crate::network_chat_gui::network_undraw_chat_message_if_networking();
+    crate::network_chat_gui::network_reinit_chat_box_size();
 
     // Make sure essential parts of all windows are visible
     let (width, height) = screen_size();

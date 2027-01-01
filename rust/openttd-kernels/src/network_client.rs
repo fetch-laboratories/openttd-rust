@@ -33,7 +33,6 @@ use crate::os_abstraction::Socket;
 use crate::packet::{self, State as PacketState};
 use crate::saveload::control::{do_auto_or_netsave, file_to_saveload};
 use crate::saveload::saveload_filter::{LoadFilter, SaveLoadError};
-use crate::services::ByteSpan;
 use crate::services_assert::{native_assert, native_check};
 use crate::settings_type::settings_client;
 use crate::string_type::{StringValidationSetting, StringValidationSettings};
@@ -381,10 +380,16 @@ pub(crate) fn set_own_client_id(client_id: ClientID) {
 }
 /// `_network_server_max_companies`: maximum number of companies of the currently joined server.
 static NETWORK_SERVER_MAX_COMPANIES: GameState<u8> = GameState::new(0);
-/// `_network_server_name`: the current name of the server you are on. C++ reads it in place.
-#[expect(unsafe_code, reason = "a static C++ reaches by its symbol")]
-#[unsafe(export_name = "_network_server_name")]
+/// `_network_server_name`: the current name of the server you are on.
 static NETWORK_SERVER_NAME: GameState<NativeVec<u8>> = GameState::new(NativeVec::new());
+
+/// A copy of `_network_server_name`.
+#[expect(unsafe_code, reason = "a copy of the serialized static")]
+#[must_use]
+pub fn network_server_name() -> Vec<u8> {
+    // SAFETY: The game-state mutex serializes the static; the borrow ends with the copy.
+    unsafe { (&*NETWORK_SERVER_NAME.get()).to_vec() }
+}
 /// A packet of `kind` with no payload, sent to the server.
 fn send_empty(kind: PacketGameType) -> NetworkRecvStatus {
     let my_client = self::my_client();
@@ -484,7 +489,8 @@ pub(crate) fn send_quit() -> NetworkRecvStatus {
 }
 
 /// `ClientNetworkGameSocketHandler::SendChat`: send a chat-packet over the network.
-pub(crate) fn send_chat(
+#[must_use]
+pub fn send_chat(
     action: NetworkAction,
     r#type: DestType,
     dest: i32,
@@ -1001,7 +1007,7 @@ pub(crate) fn receive_server_map_done(
     /* As we skipped switch-mode, update the time we "switched". */
     crate::session::reset_session_stats();
 
-    crate::window_openers::show_client_list();
+    crate::window::installed::show_client_list();
 
     /* New company/spectator (invalid company) or company we want to join is not active
      * Switch local company to spectator and await the server's judgement */
@@ -1635,7 +1641,8 @@ pub fn network_client_prefer_team_chat(cio: ClientInfoRef) -> bool {
 /// `NetworkMaxCompaniesAllowed`: get the maximum number of companies that are allowed by the
 /// server.
 #[expect(unsafe_code, reason = "a load of the serialized static")]
-fn network_max_companies_allowed() -> u32 {
+#[must_use]
+pub fn network_max_companies_allowed() -> u32 {
     if network_server() {
         return u32::from(settings_client().network.max_companies.get());
     }
@@ -1643,30 +1650,15 @@ fn network_max_companies_allowed() -> u32 {
     u32::from(unsafe { NETWORK_SERVER_MAX_COMPANIES.get().read() })
 }
 
-/* Exports for the C++ faces of network_func.h. */
-
-/// `NetworkClientSendChat` for C++: send a chat message.
-///
-/// # Safety
-/// `msg` is readable for the call, and the client is connected.
-#[expect(unsafe_code, reason = "exports the shim under its C name")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_network_client_send_chat(
-    action: u8,
-    r#type: u8,
-    dest: i32,
-    msg: ByteSpan,
-    data: i64,
-) {
-    send_chat(
-        NetworkAction::from_underlying(action),
-        DestType::from_underlying(r#type),
-        dest,
-        // SAFETY: The caller's contract.
-        unsafe { msg.bytes() },
-        data,
-    );
+/// `NetworkMaxCompaniesReached`: check if `max_companies` has been reached on the server (local
+/// check only). Returns whether the max value has been reached or exceeded.
+#[must_use]
+pub fn network_max_companies_reached() -> bool {
+    let companies = crate::company_base::get_num_items(crate::command_post::company());
+    companies >= network_max_companies_allowed() as usize
 }
+
+/* Exports for the C++ faces of network_func.h. */
 
 /// `NetworkClientRequestMove`: notify the server of this client wanting to be moved to another
 /// company.
@@ -1695,22 +1687,6 @@ pub fn network_can_join_company(company_id: CompanyID) -> bool {
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_network_can_join_company(company_id: CompanyID) -> u8 {
     network_can_join_company(company_id).into()
-}
-
-/// `NetworkMaxCompaniesReached` for C++: check if `max_companies` has been reached on the server
-/// (local check only). Returns whether the max value has been reached or exceeded.
-#[expect(unsafe_code, reason = "exports the shim under its C name")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_network_max_companies_reached() -> u8 {
-    let companies = crate::company_base::get_num_items(crate::command_post::company());
-    u8::from(companies >= network_max_companies_allowed() as usize)
-}
-
-/// `NetworkMaxCompaniesAllowed` for C++.
-#[expect(unsafe_code, reason = "exports the shim under its C name")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_network_max_companies_allowed() -> u32 {
-    network_max_companies_allowed()
 }
 
 /// `ClientNetworkGameSocketHandler::Receive_SERVER_SHUTDOWN`.

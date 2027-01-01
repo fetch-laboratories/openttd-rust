@@ -839,12 +839,18 @@ def cargo_check_features(
 
     One check keeps about one core busy, and the pairs grow with the square of the
     features (#1594). Cargo locks a target folder for a whole command, so each check
-    that runs beside another has a folder of its own. The first is the usual one."""
+    that runs beside another has a sibling target folder of its own: nesting one
+    inside another races with Cargo's atomic target-folder creation (#1742). The
+    first is the usual one."""
     workers = min(os.cpu_count() or 1, len(combos)) if running_in_ci() else 1
-    target = Path(env.get("CARGO_TARGET_DIR", root / "target"))
+    target = Path(env.get("CARGO_TARGET_DIR") or root / "target")
+    if target.name in ("", ".."):
+        target = (root / target).resolve()
     folders: SimpleQueue[Path] = SimpleQueue()
     for number in range(workers):
-        folders.put(target / f"features-{number}" if number else target)
+        folders.put(
+            target.with_name(f"{target.name}-features-{number}") if number else target
+        )
 
     def check(combo: tuple[str, ...]) -> str | None:
         cmd = [

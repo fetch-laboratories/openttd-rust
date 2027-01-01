@@ -37,8 +37,6 @@ add_files(
     animated_tile_map.h
     articulated_vehicles.cpp
     articulated_vehicles.h
-    autocompletion.cpp
-    autocompletion.h
     autoreplace.cpp
     autoreplace_base.h
     autoreplace_cmd.cpp
@@ -182,9 +180,10 @@ add_files(
     rust/settings_services.cpp
     rust/services.cpp
     rust/witness.cpp
-    rust/screenshot_ffi.h
     rust/screenshot_services.cpp
     rust/screenshot_table.h
+    rust/video_driver_ffi.h
+    rust/video_driver_table.h
     rust/vehicle_services.cpp
     rust/vehicle_services.h
     rust/vehicle_ffi.h
@@ -240,7 +239,6 @@ add_files(
     newgrf_animation_type.h
     newgrf_badge.cpp
     newgrf_badge.h
-    newgrf_badge_gui.h
     newgrf_badge_type.h
     newgrf_callbacks.h
     newgrf_canal.h
@@ -341,7 +339,6 @@ add_files(
     roadveh_cmd.cpp
     roadveh_cmd.h
     safeguards.h
-    screenshot.h
     settingentry_gui.cpp
     settingentry_gui.h
     settings_cmd.h

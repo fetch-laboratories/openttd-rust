@@ -360,7 +360,6 @@ pub(crate) mod testing {
     use crate::newgrf::GrfSpecFeature;
     use crate::services::ByteSpan;
     use crate::settings_internal::WindowPreferences;
-    use crate::test_tables::noop0;
     use crate::vehicle_type::VehicleID;
     use crate::viewport_type::Viewport;
     use crate::window::desc::{WindowDefaultFlags, WindowDesc, WindowPosition};
@@ -569,11 +568,7 @@ pub(crate) mod testing {
     };
 
     /// The window system's calls to C++ do nothing.
-    static SYSTEM: SystemServices = SystemServices {
-        edit_box_gained_focus: noop0,
-        edit_box_lost_focus: noop0,
-        ..SystemServices::TEST_TABLE
-    };
+    static SYSTEM: SystemServices = SystemServices::TEST_TABLE;
 
     /// Bind the recording table, and one for what the bodies of this module call in C++.
     #[expect(unsafe_code, reason = "binds tables that live for the process")]
@@ -583,6 +578,7 @@ pub(crate) mod testing {
             openttd_rust_window_bind(&raw const WINDOWS);
             openttd_rust_window_system_bind(&raw const SYSTEM);
         }
+        crate::driver::testing::ensure_test_video_driver();
         crate::viewport::testing::bind_window_openers();
     }
 

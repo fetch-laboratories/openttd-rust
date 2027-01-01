@@ -325,8 +325,6 @@ crate::abi::service_table! {
         pub(crate) engine: *const crate::engine_loading::Services,
         /// The engine table, for `SetYearEngineAgingStops`.
         pub(crate) engines: *const crate::engine::Services,
-        /// `VideoDriver::GetInstance()->GameLoopPause()` (`video/video_driver.cpp`).
-        pub(crate) game_loop_pause: extern "C" fn(),
         /// The generic callbacks' table.
         pub(crate) generic: *const crate::newgrf_generic::Services,
         /// The house resolver table.
@@ -341,11 +339,6 @@ crate::abi::service_table! {
 }
 
 impl Services {
-    /// `VideoDriver::GetInstance()->GameLoopPause()`.
-    pub(crate) fn game_loop_pause(&self) {
-        (self.game_loop_pause)();
-    }
-
     /// The shared table.
     #[expect(
         unsafe_code,

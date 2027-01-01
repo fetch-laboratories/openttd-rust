@@ -100,7 +100,6 @@ static const OpenTTDNewsServices _rust_news_services{
 	.delete_industry_news = [](uint16_t industry) noexcept { DeleteIndustryNews(IndustryID{industry}); },
 	.delete_station_news = [](uint16_t station) noexcept { DeleteStationNews(StationID{station}); },
 	.delete_vehicle_news = [](uint32_t vehicle, uint8_t advice_type) noexcept { DeleteVehicleNews(VehicleID{vehicle}, static_cast<AdviceType>(advice_type)); },
-	.network_add_chat_message = [](uint16_t colour, uint32_t duration, OpenTTDByteSpan message) noexcept { NetworkAddChatMessage(static_cast<TextColour>(colour), duration, RustByteSpanView(message)); },
 };
 [[maybe_unused]] static const bool _rust_news_bound = (openttd_rust_news_bind(&_rust_news_services), true);
 #include "abi-visit-OpenTTDNewsServices.hpp"

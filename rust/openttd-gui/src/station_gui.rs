@@ -1008,7 +1008,7 @@ const NESTED_COMPANY_STATIONS_WIDGETS: &[NWidgetPart] = &[
     end_container(),
     ncontainer(WidgetType::NWID_HORIZONTAL),
         nwidget_id(WidgetType::WWT_PUSHTXTBTN, Colours::COLOUR_GREY, WID_STL_SORTBY), set_minimal_size(81, 12), set_string_tip(STR_BUTTON_SORT_BY, STR_TOOLTIP_SORT_ORDER),
-        nwidget_id(WidgetType::WWT_DROPDOWN, Colours::COLOUR_GREY, WID_STL_SORTDROPBTN), set_minimal_size(163, 12), set_string_tip(STR_SORT_BY_NAME, STR_TOOLTIP_SORT_CRITERIA),
+        nwidget_id(WidgetType::WWT_DROPDOWN, Colours::COLOUR_GREY, WID_STL_SORTDROPBTN), set_minimal_size(163, 12), set_string_tip(STR_SORT_BY_NAME, STR_TOOLTIP_SORT_CRITERIA), // widget_data gets overwritten.
         nwidget(WidgetType::WWT_PANEL, Colours::COLOUR_GREY), set_resize(1, 0), set_fill(1, 1), end_container(),
     end_container(),
     ncontainer(WidgetType::NWID_HORIZONTAL),

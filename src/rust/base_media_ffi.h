@@ -24,7 +24,6 @@ const OpenTTDBaseSet *openttd_rust_base_media_get_set(uint8_t kind, int32_t inde
 const OpenTTDBaseSet *openttd_rust_base_media_get_used_set(uint8_t kind);
 uint8_t openttd_rust_base_media_set_set(uint8_t kind, const OpenTTDBaseSet *set);
 uint8_t openttd_rust_base_media_set_set_by_name(uint8_t kind, OpenTTDByteSpan name);
-/** The name of the first file, or null data where no available set matches. */
 OpenTTDByteSpan openttd_rust_base_set_get_description(const OpenTTDBaseSet &set, OpenTTDByteSpan isocode);
 uint8_t openttd_rust_base_set_has_textfile(const OpenTTDBaseSet &set, uint8_t type);
 GRFConfig *openttd_rust_graphics_set_extra_config(const OpenTTDGraphicsSet *set);

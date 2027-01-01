@@ -5,14 +5,10 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-/** @file pathfinder_type.h General types related to pathfinders. */
+//! Whether the crate was built with OpenGL support (`WITH_OPENGL`).
+//!
+//! Kept in its own file so the `opengl` feature gate stays independent of the build-script
+//! configuration checks in the parent module.
 
-#ifndef PATHFINDER_TYPE_H
-#define PATHFINDER_TYPE_H
-
-#include "../tile_type.h"
-
-/** Length (penalty) of one tile with YAPF */
-static const int YAPF_TILE_LENGTH = 100;
-
-#endif /* PATHFINDER_TYPE_H */
+/// Whether the `opengl` feature is enabled.
+pub(super) const WITH_OPENGL: bool = cfg!(feature = "opengl");

@@ -76,7 +76,6 @@ static WINDOWS: RustWindows = RustWindows {
 extern "C" fn small_map_center_on_current_pos() {}
 static OPENERS: Openers = Openers {
     init_depot_window_block_sizes: noop0,
-    network_reinit_chat_box_size: noop0,
     small_map_center_on_current_pos,
     ..Openers::TEST_TABLE
 };

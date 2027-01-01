@@ -844,15 +844,9 @@ crate::abi::service_table! {
     }
     /// What the window system calls in C++, apart from windows.
     "OpenTTDWindowSystemServices" ["window_gui"] => pub struct Services {
-        /// `VideoDriver::GetInstance()->EditBoxGainedFocus()`.
-        pub edit_box_gained_focus: extern "C" fn(),
-        /// `VideoDriver::GetInstance()->EditBoxLostFocus()`.
-        pub edit_box_lost_focus: extern "C" fn(),
         /// Call the function of a part of type `WPT_FUNCTION`. Rust owns the widget that it
         /// returns, or gets null.
         pub make_function_widget: extern "C" fn(*const NWidgetPart) -> *mut WidgetRecord,
-        /// `NetworkDrawChatMessage()`.
-        pub network_draw_chat_message: extern "C" fn(),
         /// `ProcessPendingPerformanceMeasurements()`.
         pub process_pending_performance_measurements: extern "C" fn(),
     }

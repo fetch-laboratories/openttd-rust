@@ -54,6 +54,34 @@ pub struct Dimension {
     pub height: u32,
 }
 
+impl Dimension {
+    /// `Dimension::operator<`: compare widths by the sign of the wrapped difference, as the
+    /// original does (`core/geometry_type.hpp`), then heights.
+    #[must_use]
+    pub(crate) fn cmp_original(self, other: Self) -> std::cmp::Ordering {
+        let x = self.width.wrapping_sub(other.width).cast_signed();
+        if x != 0 {
+            x.cmp(&0)
+        } else {
+            self.height.cmp(&other.height)
+        }
+    }
+}
+
+/// `PointDimension`: specification of a rectangle with an absolute top-left coordinate and a
+/// (relative) width/height.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct PointDimension {
+    /// X coordinate.
+    pub(crate) x: i32,
+    /// Y coordinate.
+    pub(crate) y: i32,
+    /// Width.
+    pub(crate) width: i32,
+    /// Height.
+    pub(crate) height: i32,
+}
+
 /// `Rect`: specification of a rectangle with absolute coordinates of all edges
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

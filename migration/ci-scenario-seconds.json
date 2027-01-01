@@ -1,4 +1,4 @@
 {
-  "measurement": "Median scenario wall seconds across 5 passing CI runs of ci-request.yml: 52727961862, 52748939358 and 52771775119 (merge queue `full`), 52746384513 and 52764815565 (`native`), each with `--frozen-runtimes`, 7 shards and `--jobs 4` on `ubuntu-24.04`, at commits that contain 6f399f5d2d, across all 207 default scenarios. `budget` is the most they may add up to on CI (docs/porting.md#evidence).",
+  "measurement": "Median scenario wall seconds across 5 passing CI runs of ci-request.yml: 53087590120, 53074410267 and 53045676567 (merge queue `full`), 53086227507 and 53071654363 (`native`), each with `--frozen-runtimes`, 7 shards and `--jobs 4` on `ubuntu-24.04`, at post-#1725 commits across 288 scenarios (preserving #1735 timings for driver-selection, gui-sdl-keys and gui-window). `budget` is the most they may add up to on CI (docs/porting.md#evidence).",
   "budget": 2300
 }

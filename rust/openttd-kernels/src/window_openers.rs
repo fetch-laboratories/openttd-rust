@@ -23,7 +23,6 @@ use crate::geometry_type::Rect;
 use crate::gfx_type::Colours;
 use crate::group_type::GroupID;
 use crate::industry_type::IndustryType;
-use crate::network_type::DestType;
 use crate::news_type::NewsItem;
 use crate::services::ByteSpan;
 use crate::station_gui::StationCoverageType;
@@ -71,10 +70,6 @@ crate::abi::service_table! {
         pub initialize_script_gui: extern "C" fn(),
         /// `IsNewGRFInspectable(feature, index)`.
         pub is_newgrf_inspectable: extern "C" fn(u8, u32) -> u8,
-        /// `NetworkInitChatMessage()`.
-        pub network_init_chat_message: extern "C" fn(),
-        /// `NetworkReInitChatBoxSize()`.
-        pub network_reinit_chat_box_size: extern "C" fn(),
         /// `ni->GetStatusText()`, whose bytes the sink gets while the string lives.
         pub news_item_get_status_text: extern "C" fn(*const NewsItem, extern "C" fn(*mut c_void, *const u8, usize), *mut c_void),
         /// The bytes of `ni->headline`, borrowed from the item.
@@ -85,8 +80,6 @@ crate::abi::service_table! {
         pub show_ai_config_window: extern "C" fn(),
         /// `ShowCheatWindow()`.
         pub show_cheat_window: extern "C" fn(),
-        /// `ShowClientList()`.
-        pub show_client_list: extern "C" fn(),
         /// `ShowCompany(company)`.
         pub show_company: extern "C" fn(CompanyID),
         /// `ShowCompanyFinances(company)`.
@@ -117,8 +110,6 @@ crate::abi::service_table! {
         pub show_message_history: extern "C" fn(),
         /// `ShowMusicWindow()`.
         pub show_music_window: extern "C" fn(),
-        /// `ShowNetworkChatQueryWindow(type, dest)`.
-        pub show_network_chat_query_window: extern "C" fn(DestType, i32),
         /// `ShowNetworkContentListWindow(cv, type1, type2)`. Each pointer in `infos[..count]` came
         /// from `Box::into_raw(Box::new(ContentInfo))` and is adopted into a `ContentVector` (or
         /// `nullptr` when `count == 0`).
@@ -237,12 +228,6 @@ pub fn show_orders_window(v: VehicleRef) {
 /// `ShowCheatWindow` (`cheat_func.h`): open the cheat window. It goes with #1510.
 pub fn show_cheat_window() {
     (openers().show_cheat_window)();
-}
-
-/// `ShowClientList` (`network/network_gui.h`): open the list of clients and companies. It goes with
-/// #1519.
-pub fn show_client_list() {
-    (openers().show_client_list)();
 }
 
 /// `ShowCreateScenario` (`genworld.h`): show the window to create a scenario. It goes with #1517.
@@ -378,10 +363,4 @@ pub fn show_network_content_list_window(
 ) {
     let infos: Vec<*mut ContentInfo> = content.into_iter().map(Box::into_raw).collect();
     (openers().show_network_content_list_window)(infos.as_ptr(), infos.len(), type1, type2);
-}
-
-/// `ShowNetworkChatQueryWindow` (`network/network_gui.h`): show the chat window. `dest` is the
-/// destination index, i.e. a company or a client, depending on `type`. It goes with #1519.
-pub fn show_network_chat_query_window(r#type: DestType, dest: i32) {
-    (openers().show_network_chat_query_window)(r#type, dest);
 }

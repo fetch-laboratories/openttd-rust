@@ -5,49 +5,15 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-/** @file driver.cpp The C++ side of the driver handling of Rust (driver.rs), and what changes the screen. */
+/** @file driver.cpp The C++ side of the driver handling of Rust (driver.rs). */
 
 #include "stdafx.h"
-#include "debug.h"
 #include "driver.h"
-#include "music/music_driver.hpp"
-#include "video/video_driver.hpp"
 #include "rust/driver_table.h"
 #include "rust/service_table_check.hpp"
 #include "abi-visit-OpenTTDDriverServices.hpp"
 
 #include "safeguards.h"
-
-std::vector<Dimension> _resolutions; ///< List of resolutions.
-
-/**
- * Change the resolution of the screen, unless it is this one already.
- * @param width The new width.
- * @param height The new height.
- * @return Whether the screen has the resolution.
- */
-bool ChangeResInGame(int width, int height)
-{
-	return (_screen.width == width && _screen.height == height) || VideoDriver::GetInstance()->ChangeResolution(width, height);
-}
-
-bool ToggleFullScreen(bool fs)
-{
-	bool result = VideoDriver::GetInstance()->ToggleFullscreen(fs);
-	if (_fullscreen != fs && _resolutions.empty()) {
-		Debug(driver, 0, "Could not find a suitable fullscreen resolution");
-	}
-	return result;
-}
-
-void SortResolutions()
-{
-	std::sort(_resolutions.begin(), _resolutions.end());
-
-	/* Remove any duplicates from the list. */
-	auto last = std::unique(_resolutions.begin(), _resolutions.end());
-	_resolutions.erase(last, _resolutions.end());
-}
 
 /**
  * Get a string parameter the list of parameters.
@@ -115,12 +81,6 @@ struct ActiveDriversOwner {
 	~ActiveDriversOwner() { openttd_rust_driver_destroy_active(); }
 };
 
-/** The music driver at the address of a Driver. */
-static NativeMusicDriver &GetMusicDriver(void *driver)
-{
-	return *static_cast<NativeMusicDriver *>(static_cast<Driver *>(driver));
-}
-
 /* static */ const OpenTTDDriverServices &DriverFactoryBase::GetRustServices() noexcept
 {
 	static const OpenTTDDriverServices services{
@@ -129,9 +89,6 @@ static NativeMusicDriver &GetMusicDriver(void *driver)
 			return static_cast<const DriverFactoryBase *>(factory)->CreateInstance().release();
 		},
 		.destroy = [](void *driver) noexcept { delete static_cast<Driver *>(driver); },
-		.is_song_playing = [](void *driver) noexcept -> uint8_t { return GetMusicDriver(driver).IsSongPlaying(); },
-		.play_song = [](void *driver, const MusicSongInfo *song) noexcept { GetMusicDriver(driver).PlaySong(*song); },
-		.set_volume = [](void *driver, uint8_t vol) noexcept { GetMusicDriver(driver).SetVolume(vol); },
 		.start = [](void *driver, const OpenTTDByteSpan *parm, size_t count, OpenTTDRustStringSink sink, void *target) noexcept -> uint8_t {
 			StringList list;
 			for (const auto &p : std::span(parm, count)) list.emplace_back(RustByteSpanView(p));
@@ -142,7 +99,6 @@ static NativeMusicDriver &GetMusicDriver(void *driver)
 			return false;
 		},
 		.stop = [](void *driver) noexcept { static_cast<Driver *>(driver)->Stop(); },
-		.stop_song = [](void *driver) noexcept { GetMusicDriver(driver).StopSong(); },
 		.uses_hardware_acceleration = [](const void *factory) noexcept -> uint8_t { return static_cast<const DriverFactoryBase *>(factory)->UsesHardwareAcceleration(); },
 	};
 	return services;

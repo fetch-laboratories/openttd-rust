@@ -357,6 +357,9 @@ def comment_lines(body: Node, data: bytes) -> int:
     return len(lines)
 
 
+ENDIF_LINE = re.compile(rb"^\s*#\s*endif\b")
+
+
 def remarks(root: Node, data: bytes) -> list[Remark]:
     """The whole comments under a node, in source order."""
     groups: list[list[str]] = []
@@ -364,10 +367,13 @@ def remarks(root: Node, data: bytes) -> list[Remark]:
     for node in walk(root):
         if node.type not in COMMENTS:
             continue
+        before = data[data.rfind(b"\n", 0, node.start_byte) + 1 : node.start_byte]
+        if ENDIF_LINE.match(before):
+            below = None
+            continue
         contents = list(comment_contents(node, data).values())
         row, column = node.start_point[0], node.start_point[1]
         line_comment = text(node, data).startswith("//")
-        before = data[data.rfind(b"\n", 0, node.start_byte) + 1 : node.start_byte]
         if line_comment and below == (row, column) and not before.strip():
             groups[-1] += contents
         else:
@@ -1070,6 +1076,16 @@ ORIGINAL_STATICS = (
         "src/dedicated.cpp: _log_file",
     ),
     OriginalStatic(
+        f"{RUST}/dedicated_v.rs",
+        "WIN_CONSOLE_THREAD_BUFFER",
+        "src/video/dedicated_v.cpp: _win_console_thread_buffer",
+    ),
+    OriginalStatic(
+        f"{RUST}/driver.rs",
+        "RESOLUTIONS",
+        "src/driver.cpp: _resolutions",
+    ),
+    OriginalStatic(
         f"{RUST}/extmidi.rs",
         "COMMAND_TOKENS",
         "src/music/extmidi.h: command_tokens",
@@ -1238,7 +1254,13 @@ def residue(path: str, source: str) -> list[Site]:
     ]
     # Neither a path nor a name the file gives to a `Vec` type hides a pool (#1411), nor does an
     # array of them.
-    vectors = "|".join(["Vec\\s*<", *(rf"{n}\s*>" for n in VEC_ALIAS.findall(source))])
+    vectors = "|".join(
+        [
+            "Vec\\s*<",
+            "ReusableBuffer\\s*<",
+            *(rf"{n}\s*>" for n in VEC_ALIAS.findall(source)),
+        ]
+    )
     pool = re.compile(rf"(?:\w+::)*GameState\s*<\s*\[?\s*(?:\w+::)*(?:{vectors})")
     for node in walk(PARSERS["rust"].parse(data).root_node):
         line = node.start_point[0] + 1

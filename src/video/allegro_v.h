@@ -13,7 +13,7 @@
 #include "video_driver.hpp"
 
 /** The allegro video driver. */
-class VideoDriver_Allegro : public VideoDriver {
+class VideoDriver_Allegro : public NativeVideoDriver {
 public:
 	std::optional<std::string_view> Start(const StringList &param) override;
 
@@ -31,7 +31,7 @@ public:
 
 	bool ClaimMousePointer() override;
 
-	std::vector<int> GetListOfMonitorRefreshRates() override;
+	void GetListOfMonitorRefreshRates(void (*push)(void *, int32_t) noexcept, void *target) override;
 
 	std::string_view GetName() const override { return "allegro"; }
 

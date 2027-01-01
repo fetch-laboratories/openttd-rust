@@ -3441,54 +3441,133 @@ class FailureCountTests(unittest.TestCase):
     def test_count_leaves_out_control_branches_unless_asked(self) -> None:
         runs = [
             {
+                "id": 1,
                 "html_url": "u1",
                 "name": "Quick validation",
                 "event": "pull_request",
                 "head_branch": "control/900-x",
+                "conclusion": "failure",
+                "run_attempt": 1,
             },
             {
+                "id": 2,
                 "html_url": "u2",
                 "name": "Requested validation",
                 "event": "workflow_dispatch",
                 "head_branch": "rust-migration",
                 "display_title": "CI native PR 901 r " + HEAD,
+                "conclusion": "failure",
+                "run_attempt": 1,
             },
             {
+                "id": 3,
                 "html_url": "u3",
                 "name": "Requested validation",
                 "event": "merge_group",
                 "head_branch": f"gh-readonly-queue/rust-migration/pr-902-{BASE}",
+                "conclusion": "failure",
+                "run_attempt": 1,
             },
             {
+                "id": 4,
                 "html_url": "u4",
                 "name": "Quick validation",
                 "event": "pull_request",
                 "head_branch": "tools/1-x",
+                "conclusion": "failure",
+                "run_attempt": 1,
+            },
+            {
+                "id": 5,
+                "html_url": "u5",
+                "name": "Quick validation",
+                "event": "workflow_dispatch",
+                "head_branch": "rust-migration",
+                "display_title": "CI native PR 999 r " + HEAD,
+                "conclusion": "success",
+                "run_attempt": 1,
             },
         ]
         refs = {"pulls/901": "control/901-y", "pulls/902": "tools/902-z"}
 
         def gh(*args: str) -> str:
-            return json.dumps(
-                [{"workflow_runs": runs if "status=failure" in args[-1] else []}]
-            )
+            self.assertIn("actions/runs?created=", args[-1])
+            return json.dumps([{"workflow_runs": runs}])
 
         for controls, expected in (
-            (False, "2 failed runs since 2026-11-10, leaving out 2 on control/"),
-            (True, "4 failed runs since 2026-11-10"),
+            (False, "2 failed attempts since 2026-11-10, leaving out 2 on control/"),
+            (True, "4 failed attempts since 2026-11-10"),
         ):
             args = argparse.Namespace(
                 repo="example/fork", since="2026-11-10", controls=controls
             )
+            api_calls: list[str] = []
+
+            def fake_api(_: str, path: str, calls: list[str] = api_calls) -> dict:
+                calls.append(path)
+                return {"head": {"ref": refs[path]}}
+
             with (
                 patch.object(ci, "gh", side_effect=gh),
-                patch.object(
-                    ci, "api", side_effect=lambda _, path: {"head": {"ref": refs[path]}}
-                ),
+                patch.object(ci, "api", side_effect=fake_api),
                 patch("builtins.print") as printed,
             ):
                 ci.failures(args)
             self.assertEqual(printed.call_args.args[0], expected)
+            # Passing attempt-1 run (#999) never queries pulls/999.
+            self.assertNotIn("pulls/999", api_calls)
+
+    def test_count_reads_failed_prior_attempts_of_passed_and_in_progress_reruns(
+        self,
+    ) -> None:
+        runs = [
+            {
+                "id": 10,
+                "html_url": "https://example/runs/10",
+                "name": "Requested validation",
+                "display_title": "CI native PR 10",
+                "event": "pull_request",
+                "head_branch": "tools/10",
+                "status": "completed",
+                "conclusion": "success",
+                "run_attempt": 2,
+            },
+            {
+                "id": 11,
+                "html_url": "https://example/runs/11",
+                "name": "Quick validation",
+                "display_title": "In progress rerun",
+                "event": "pull_request",
+                "head_branch": "tools/11",
+                "status": "in_progress",
+                "conclusion": None,
+                "run_attempt": 3,
+            },
+        ]
+        attempts = {
+            "actions/runs/10/attempts/1": {"conclusion": "failure"},
+            "actions/runs/11/attempts/1": {"conclusion": "timed_out"},
+            "actions/runs/11/attempts/2": {"conclusion": "failure"},
+        }
+        args = argparse.Namespace(
+            repo="example/fork", since="2026-11-10", controls=False
+        )
+        with (
+            patch.object(ci, "gh", return_value=json.dumps([{"workflow_runs": runs}])),
+            patch.object(ci, "api", side_effect=lambda _, path: attempts[path]),
+            patch("builtins.print") as printed,
+        ):
+            ci.failures(args)
+        lines = [call.args[0] for call in printed.call_args_list]
+        self.assertEqual(
+            lines,
+            [
+                "https://example/runs/10/attempts/1 Requested validation: CI native PR 10",
+                "https://example/runs/11/attempts/1 Quick validation: In progress rerun",
+                "https://example/runs/11/attempts/2 Quick validation: In progress rerun",
+                "3 failed attempts (2 runs) since 2026-11-10, leaving out 0 on control/",
+            ],
+        )
 
 
 def pr_review(

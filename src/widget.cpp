@@ -10,9 +10,7 @@
 #include "stdafx.h"
 #include "window_gui.h"
 #include "framerate_type.h"
-#include "network/network.h"
 #include "querystring_gui.h"
-#include "video/video_driver.hpp"
 
 #include "rust/service_table_check.hpp"
 #include "rust/widget_table.h"
@@ -107,10 +105,7 @@ template class NWidgetCustom<NWidgetContainer>;
 template class NWidgetCustom<NWidgetVertical>;
 
 static const OpenTTDWindowSystemServices _rust_window_system_services{
-	.edit_box_gained_focus = []() noexcept { VideoDriver::GetInstance()->EditBoxGainedFocus(); },
-	.edit_box_lost_focus = []() noexcept { VideoDriver::GetInstance()->EditBoxLostFocus(); },
 	.make_function_widget = [](const NWidgetPart *part) noexcept -> OpenTTDNWidget * { return part->u.func_ptr().release(); },
-	.network_draw_chat_message = []() noexcept { NetworkDrawChatMessage(); },
 	.process_pending_performance_measurements = []() noexcept { ProcessPendingPerformanceMeasurements(); },
 };
 /* Bound before main, as the other tables are. */

@@ -1,5 +1,4 @@
 add_files(
-    alloc_type.hpp
     backup_type.hpp
     base_bitset_type.hpp
     bitmath_func.hpp

@@ -20,6 +20,7 @@ use crate::gfx_func::cursor::{cursor_tick, draw_mouse_cursor};
 use crate::gfx_func::screen::draw_dirty_blocks;
 use crate::gfx_type::MILLISECONDS_PER_TICK;
 use crate::network::network_dedicated;
+use crate::network_chat_gui::{expire_chat_messages, network_draw_chat_message};
 use crate::newgrf_debug::end_sprite_picking;
 use crate::texteff::move_all_text_effects;
 use crate::timer_window::{CoreTimer, TIMER_BLINK_INTERVAL, elapsed};
@@ -43,7 +44,7 @@ static LAST_TIME: GameState<Option<Instant>> = GameState::new(None);
 
 /// The timers of the window system. The original's set sorts timers of one period by address:
 /// those of its own static timers rise in this order.
-pub(crate) static CORE_TIMERS: [CoreTimer; 5] = [
+pub(crate) static CORE_TIMERS: [CoreTimer; 6] = [
     // `invalidate_company_windows_interval`, the only one with its period.
     CoreTimer::new(1, |_| refresh_company_windows()),
     // `move_all_text_effects_interval`: slowly move text effects upwards.
@@ -63,6 +64,8 @@ pub(crate) static CORE_TIMERS: [CoreTimer; 5] = [
         handle_autoscroll();
         decrease_window_counters();
     }),
+    // `network_message_expired_interval`: check if a chat message is expired on a regular interval.
+    CoreTimer::new(1000, |_| expire_chat_messages()),
 ];
 
 /// `_caret_timer`.
@@ -147,7 +150,7 @@ fn milliseconds_passed() -> i64 {
     reason = "the contract of the measurements; the original passes the count on as a uint"
 )]
 #[inline(never)] // Callgrind names it.
-pub(super) fn update_windows() {
+pub(crate) fn update_windows() {
     let delta_ms = milliseconds_passed();
     if delta_ms == 0 {
         return;
@@ -186,7 +189,7 @@ fn draw_windows(delta_ms: u32) {
             update_viewport_position(w, delta_ms);
         }
     }
-    (services().network_draw_chat_message)();
+    network_draw_chat_message();
     // Redraw mouse cursor in case it was hidden
     draw_mouse_cursor();
 

@@ -8,9 +8,10 @@
 //! Base for all driver handling (`driver.cpp`, `driver.h`), with the settings that `driver.cpp`
 //! defines: the drivers' names, the resolution and the emulated right click.
 //!
-//! Rust owns the map of the drivers' factories and the active driver of each type. The sound
-//! drivers and most music drivers are Rust's; the video drivers and the music drivers of Windows
-//! are C++ objects behind [`Services`], until #1522 and #1521 PR 2b port them.
+//! Rust owns the map of the drivers' factories and the active driver of each type. All sound and
+//! music drivers and the null and dedicated video drivers are Rust's; the remaining video drivers
+//! are C++ objects behind [`Services`] and [`crate::video_driver::Services`], until #1522 ports
+//! them.
 //!
 //! # Contract
 //!
@@ -27,7 +28,6 @@
 //! - C++ reads and writes the settings in place. The game-state mutex serializes every access,
 //!   and a view of a string ends before the next assignment.
 
-use crate::base_media_music::MusicSongInfo;
 use crate::byte_strings::native_str_equals_ignore_case;
 use crate::debug::{Bytes, debug, format};
 use crate::error::schedule_error_message;
@@ -39,7 +39,7 @@ use crate::game_state::{GameState, ServiceSlot};
 use crate::geometry_type::Dimension;
 use crate::industrytype::NativeVec;
 use crate::integer::parse_integer;
-use crate::music_driver::{Instance, MusicDriver};
+use crate::music_driver::MusicDriver;
 use crate::services::{ByteSpan, ffi_slice};
 use crate::sound_driver::SoundDriver;
 use crate::strings_func::get_encoded_string;
@@ -47,7 +47,7 @@ use crate::table::strings::{
     STR_VIDEO_DRIVER_ERROR, STR_VIDEO_DRIVER_ERROR_HARDWARE_ACCELERATION_CRASH,
     STR_VIDEO_DRIVER_ERROR_NO_HARDWARE_ACCELERATION,
 };
-use crate::video_driver::VIDEO_HW_ACCEL;
+use crate::video_driver::{VIDEO_HW_ACCEL, VideoDriver};
 use openttd_core::string_consumer::StringConsumer;
 use std::borrow::Cow;
 use std::collections::BTreeMap;
@@ -77,6 +77,97 @@ pub(crate) static INI_MUSICDRIVER: GameState<NativeVec<u8>> = GameState::new(Nat
 /// `_ini_blitter`: the blitter as stored in the configuration file.
 pub(crate) static INI_BLITTER: GameState<NativeVec<u8>> = GameState::new(NativeVec::new());
 
+/// `_resolutions`: list of resolutions.
+static RESOLUTIONS: GameState<Vec<Dimension>> = GameState::new(Vec::new());
+
+/// `_cur_resolution.width`.
+#[expect(
+    unsafe_code,
+    reason = "one field-sized load of the serialized resolution"
+)]
+pub(crate) fn cur_resolution_width() -> u32 {
+    // SAFETY: The module's contract.
+    unsafe { (&raw const (*CUR_RESOLUTION.get()).width).read() }
+}
+
+/// `_cur_resolution.height`.
+#[expect(
+    unsafe_code,
+    reason = "one field-sized load of the serialized resolution"
+)]
+pub(crate) fn cur_resolution_height() -> u32 {
+    // SAFETY: The module's contract.
+    unsafe { (&raw const (*CUR_RESOLUTION.get()).height).read() }
+}
+
+/// `_cur_resolution.width = width`.
+#[expect(
+    unsafe_code,
+    reason = "one field-sized store of the serialized resolution"
+)]
+pub(crate) fn set_cur_resolution_width(width: u32) {
+    // SAFETY: The module's contract.
+    unsafe { (&raw mut (*CUR_RESOLUTION.get()).width).write(width) };
+}
+
+/// `_cur_resolution.height = height`.
+#[expect(
+    unsafe_code,
+    reason = "one field-sized store of the serialized resolution"
+)]
+pub(crate) fn set_cur_resolution_height(height: u32) {
+    // SAFETY: The module's contract.
+    unsafe { (&raw mut (*CUR_RESOLUTION.get()).height).write(height) };
+}
+
+/// Use `_resolutions` without letting a borrow escape.
+#[expect(unsafe_code, reason = "borrows the serialized resolution list")]
+fn with_resolutions<R>(body: impl FnOnce(&mut Vec<Dimension>) -> R) -> R {
+    // SAFETY: The module's contract; `body` calls nothing that reenters here.
+    body(unsafe { &mut *RESOLUTIONS.get() })
+}
+
+/// `_resolutions`: a copy of the available resolutions.
+#[must_use]
+pub fn resolutions() -> Vec<Dimension> {
+    with_resolutions(|resolutions| resolutions.clone())
+}
+
+/// `SortResolutions`: sort `_resolutions` and remove any duplicates from the list.
+pub(crate) fn sort_resolutions() {
+    with_resolutions(|resolutions| {
+        resolutions.sort_by(|&a, &b| a.cmp_original(b));
+        resolutions.dedup();
+    });
+}
+
+/// Replace `_resolutions` with `list` and sort and deduplicate it.
+pub(crate) fn set_resolutions(list: &[Dimension]) {
+    with_resolutions(|resolutions| {
+        resolutions.clear();
+        resolutions.extend_from_slice(list);
+    });
+    sort_resolutions();
+}
+
+/// `ChangeResInGame`: change the resolution of the screen, unless it is this one already.
+#[must_use]
+pub fn change_res_in_game(width: i32, height: i32) -> bool {
+    let (screen_w, screen_h) = crate::gfx_func::screen::screen_size();
+    (screen_w == width && screen_h == height)
+        || crate::video_driver::instance().change_resolution(width, height)
+}
+
+/// `ToggleFullScreen`.
+#[must_use]
+pub fn toggle_full_screen(fs: bool) -> bool {
+    let result = crate::video_driver::instance().toggle_fullscreen(fs);
+    if crate::gfx_func::screen::fullscreen() != fs && with_resolutions(|r| r.is_empty()) {
+        debug!(driver, 0, "Could not find a suitable fullscreen resolution");
+    }
+    result
+}
+
 /// Filename to test if we crashed last time we tried to use hardware acceleration.
 const HWACCELERATION_TEST_FILE: &[u8] = b"hwaccel.dat";
 
@@ -89,19 +180,11 @@ crate::abi::service_table! {
         pub create_instance: extern "C" fn(*const c_void) -> *mut c_void,
         /// `delete driver`.
         pub destroy: extern "C" fn(*mut c_void),
-        /// `NativeMusicDriver::IsSongPlaying()`.
-        pub is_song_playing: extern "C" fn(*mut c_void) -> u8,
-        /// `NativeMusicDriver::PlaySong(song)`.
-        pub play_song: extern "C" fn(*mut c_void, *const MusicSongInfo),
-        /// `NativeMusicDriver::SetVolume(vol)`.
-        pub set_volume: extern "C" fn(*mut c_void, u8),
         /// `driver->Start(parm)` with the parameters at the pointer: whether the driver
         /// started. The sink takes the error message of one that did not.
         pub start: extern "C" fn(*mut c_void, *const ByteSpan, usize, extern "C" fn(*mut c_void, *const u8, usize), *mut c_void) -> u8,
         /// `driver->Stop()`.
         pub stop: extern "C" fn(*mut c_void),
-        /// `NativeMusicDriver::StopSong()`.
-        pub stop_song: extern "C" fn(*mut c_void),
         /// `factory->UsesHardwareAcceleration()`.
         pub uses_hardware_acceleration: extern "C" fn(*const c_void) -> u8,
     }
@@ -157,6 +240,11 @@ pub(crate) enum Maker {
     Music(&'static dyn MusicDriver),
     /// Likewise.
     Sound(&'static dyn SoundDriver),
+    /// Likewise, behind a thin static slot so any thread can publish and load it atomically.
+    Video {
+        driver: &'static &'static dyn VideoDriver,
+        uses_hardware_acceleration: bool,
+    },
     /// A C++ `DriverFactoryBase`.
     Native(*const c_void),
 }
@@ -167,6 +255,7 @@ impl DriverFactory {
         match self.maker {
             Maker::Music(driver) => Driver::Music(driver),
             Maker::Sound(driver) => Driver::Sound(driver),
+            Maker::Video { driver, .. } => Driver::Video(driver),
             Maker::Native(factory) => Driver::Native((services().create_instance)(factory)),
         }
     }
@@ -175,6 +264,10 @@ impl DriverFactory {
     fn uses_hardware_acceleration(&self) -> bool {
         match self.maker {
             Maker::Music(_) | Maker::Sound(_) => false,
+            Maker::Video {
+                uses_hardware_acceleration,
+                ..
+            } => uses_hardware_acceleration,
             Maker::Native(factory) => (services().uses_hardware_acceleration)(factory) != 0,
         }
     }
@@ -187,6 +280,8 @@ enum Driver {
     Music(&'static dyn MusicDriver),
     /// Likewise.
     Sound(&'static dyn SoundDriver),
+    /// Likewise, behind a thin static slot.
+    Video(&'static &'static dyn VideoDriver),
     /// A C++ `Driver`, which its holder destroys.
     Native(*mut c_void),
 }
@@ -205,6 +300,9 @@ impl Driver {
                 .start(parm)
                 .map_err(|error| error.as_bytes().to_vec()),
             Self::Sound(driver) => driver.start(parm).map_err(Cow::into_owned),
+            Self::Video(driver) => driver
+                .start(parm)
+                .map_err(|error| error.as_bytes().to_vec()),
             Self::Native(driver) => {
                 let parm: Vec<ByteSpan> = parm.iter().map(|parm| ByteSpan::of(parm)).collect();
                 let mut error = Vec::new();
@@ -223,14 +321,16 @@ impl Driver {
         match self {
             Self::Music(driver) => driver.stop(),
             Self::Sound(driver) => driver.stop(),
+            Self::Video(driver) => driver.stop(),
             Self::Native(driver) => (services().stop)(driver),
         }
     }
 
-    /// `~Driver`. Those of Rust have none.
+    /// `~Driver`.
     fn destroy(self) {
         match self {
-            Self::Music(_) | Self::Sound(_) => {}
+            Self::Music(driver) => driver.destroy(),
+            Self::Sound(_) | Self::Video(_) => {}
             Self::Native(driver) => (services().destroy)(driver),
         }
     }
@@ -252,6 +352,7 @@ fn with_drivers<R>(body: impl FnOnce(&mut Drivers) -> R) -> R {
     body(drivers.get_or_insert_with(|| {
         crate::sound_driver::factories()
             .chain(crate::music_driver::factories())
+            .chain(crate::video_driver::factories())
             .map(|factory| (typed_name(factory.r#type, factory.name), Rc::new(factory)))
             .collect()
     }))
@@ -303,11 +404,19 @@ impl Active {
 /// `GetActiveDriver`: the active driver of each type.
 static ACTIVE_DRIVERS: GameState<[Option<Active>; DriverType::ALL.len()]> =
     GameState::new([None; DriverType::ALL.len()]);
-/// The active video driver where it is a C++ object, which `VideoDriver::GetInstance` reads in
-/// place, the drawing thread's calls included: every store comes before that thread starts.
+/// Bit 0 marks a Rust video driver slot (`&'static &'static dyn VideoDriver`) in
+/// [`ACTIVE_VIDEO_INSTANCE`]; both static slots and C++ `NativeVideoDriver` objects are
+/// pointer-aligned, so bit 0 is always 0 on real pointers.
+const RUST_VIDEO_TAG: usize = 1;
+
+/// The active video driver where it is a C++ object, which `win32_v.cpp` reads in place.
 #[expect(unsafe_code, reason = "a static C++ reads by its symbol")]
 #[unsafe(export_name = "_active_video_driver")]
 static ACTIVE_VIDEO_DRIVER: AtomicPtr<c_void> = AtomicPtr::new(null_mut());
+/// The discriminated active video driver for Rust dispatch, published in one atomic so any thread
+/// reads it in one load: null for none, bit 0 set for a static `&'static &'static dyn VideoDriver`,
+/// bit 0 clear for a C++ `NativeVideoDriver *`.
+static ACTIVE_VIDEO_INSTANCE: AtomicPtr<c_void> = AtomicPtr::new(null_mut());
 
 /// `GetActiveDriver(type)`: get the active driver for the given type.
 #[expect(unsafe_code, reason = "copies a value of the serialized state")]
@@ -323,10 +432,19 @@ fn exchange_active_driver(r#type: DriverType, active: Option<Active>) -> Option<
     let old =
         unsafe { std::mem::replace(&mut (*ACTIVE_DRIVERS.get())[usize::from(r#type.0)], active) };
     if r#type == DriverType::DT_VIDEO {
-        let native = match active.map(|active| active.driver) {
-            Some(Driver::Native(driver)) => driver,
-            _ => null_mut(),
+        const { assert!(align_of::<&'static dyn VideoDriver>() >= 2) };
+        let (instance, native) = match active.map(|active| active.driver) {
+            Some(Driver::Video(driver)) => (
+                std::ptr::from_ref(driver)
+                    .cast::<c_void>()
+                    .cast_mut()
+                    .map_addr(|addr| addr | RUST_VIDEO_TAG),
+                null_mut(),
+            ),
+            Some(Driver::Native(driver)) => (driver, driver),
+            _ => (null_mut(), null_mut()),
         };
+        ACTIVE_VIDEO_INSTANCE.store(instance, Ordering::Release);
         ACTIVE_VIDEO_DRIVER.store(native, Ordering::Release);
     }
     old
@@ -338,11 +456,10 @@ pub(crate) fn active_driver_name(r#type: DriverType) -> Option<&'static [u8]> {
 }
 
 /// `MusicDriver::GetInstance`: the currently active instance of the music driver.
-pub(crate) fn active_music_driver() -> Option<Instance> {
+pub(crate) fn active_music_driver() -> Option<&'static dyn MusicDriver> {
     match active_driver(DriverType::DT_MUSIC)?.driver {
-        Driver::Music(driver) => Some(Instance::Rust(driver)),
-        Driver::Native(driver) => Some(Instance::Native(driver)),
-        Driver::Sound(_) => None,
+        Driver::Music(driver) => Some(driver),
+        _ => None,
     }
 }
 
@@ -354,9 +471,30 @@ pub(crate) fn active_sound_driver() -> Option<&'static dyn SoundDriver> {
     }
 }
 
+/// `VideoDriver::GetInstance`: the published active video driver, readable on any thread in one
+/// atomic load.
+#[expect(
+    unsafe_code,
+    reason = "reads the static `&'static dyn VideoDriver` published by `exchange_active_driver`"
+)]
+pub(crate) fn active_video_driver() -> Option<crate::video_driver::Instance> {
+    let tagged = ACTIVE_VIDEO_INSTANCE.load(Ordering::Acquire);
+    if tagged.is_null() {
+        return None;
+    }
+    if tagged.addr() & RUST_VIDEO_TAG != 0 {
+        let slot = tagged
+            .map_addr(|addr| addr & !RUST_VIDEO_TAG)
+            .cast::<&'static dyn VideoDriver>();
+        // SAFETY: `exchange_active_driver` tagged a `&'static &'static dyn VideoDriver` with
+        // `RUST_VIDEO_TAG`.
+        return Some(crate::video_driver::Instance::Rust(unsafe { *slot }));
+    }
+    Some(crate::video_driver::Instance::Native(tagged))
+}
+
 /// `GetDriverParam`: get a string parameter the list of parameters. `parm` holds the parameters
 /// and `name` is the parameter name we're looking for. Returns the parameter value.
-#[cfg(any(test, not(openttd_dedicated)))]
 pub(crate) fn get_driver_param<'a>(parm: &[&'a [u8]], name: &[u8]) -> Option<&'a [u8]> {
     parm.iter().find_map(|p| parameter_value(p, name))
 }
@@ -373,12 +511,6 @@ fn parameter_value<'a>(p: &'a [u8], name: &[u8]) -> Option<&'a [u8]> {
 /// `GetDriverParamInt`: get an integer parameter the list of parameters. `parm` holds the
 /// parameters, `name` is the parameter name we're looking for and `def` the default value if the
 /// parameter doesn't exist. Returns the parameter value.
-#[cfg(any(
-    test,
-    feature = "allegro",
-    feature = "sdl2",
-    all(windows, not(openttd_dedicated))
-))]
 pub(crate) fn get_driver_param_int(parm: &[&[u8]], name: &[u8], def: i32) -> i32 {
     get_driver_param(parm, name).map_or(def, |p| integer_value(name, p))
 }
@@ -562,17 +694,10 @@ fn load_driver(name: &[u8], r#type: DriverType) {
     )));
 }
 
-/// `VideoDriver::GetInstance()`: the published C++ object, or null. Any thread may ask, a fatal
-/// error's and the crash handler's included.
-pub(crate) fn video_driver() -> *mut c_void {
-    ACTIVE_VIDEO_DRIVER.load(Ordering::Acquire)
-}
-
 /// `if (VideoDriver::GetInstance() != nullptr) VideoDriver::GetInstance()->Stop()`, on any thread.
 pub(crate) fn stop_video_driver() {
-    let driver = video_driver();
-    if !driver.is_null() {
-        (services().stop)(driver);
+    if let Some(driver) = active_video_driver() {
+        driver.stop();
     }
 }
 
@@ -617,8 +742,8 @@ pub(crate) fn get_drivers_info() -> Vec<u8> {
     output
 }
 
-/* Exports for the C++ drivers, their factories and the start and end of the game (driver.h). They
- * retire with their callers: #1521 PR 2b and #1522. */
+/* Exports for the C++ video drivers, their factories and the start and end of the game (driver.h).
+ * They retire with their callers: #1522. */
 
 /// Bind the table for the process.
 #[expect(unsafe_code, reason = "exports the binding under its C name")]
@@ -699,14 +824,43 @@ pub extern "C" fn openttd_rust_driver_mark_video_operational() {
     mark_video_driver_operational();
 }
 
-/// [`active_driver_name`], which lives for the process; a null pointer without an active driver.
-///
-/// # Safety
-/// `type` is a `Driver::Type`.
+/// `ChangeResInGame`.
 #[expect(unsafe_code, reason = "export")]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_driver_active_name(r#type: u8) -> ByteSpan {
-    active_driver_name(DriverType(r#type)).map_or(ByteSpan::EMPTY, ByteSpan::of)
+pub extern "C" fn openttd_rust_change_res_in_game(width: i32, height: i32) -> u8 {
+    change_res_in_game(width, height).into()
+}
+
+/// `ToggleFullScreen`.
+#[expect(unsafe_code, reason = "export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_toggle_full_screen(fs: u8) -> u8 {
+    toggle_full_screen(fs != 0).into()
+}
+
+/// `_resolutions`, as a pointer and count valid until the next resolution update.
+///
+/// # Safety
+/// `count` is writable.
+#[expect(unsafe_code, reason = "export returning the live resolution slice")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_rust_resolutions(count: *mut usize) -> *const Dimension {
+    with_resolutions(|resolutions| {
+        // SAFETY: This function's contract.
+        unsafe { count.write(resolutions.len()) };
+        resolutions.as_ptr()
+    })
+}
+
+/// Replace `_resolutions` from a C++ video driver's list, sorting and deduplicating it.
+///
+/// # Safety
+/// `data` holds `count` readable `Dimension` values (or is null when `count == 0`).
+#[expect(unsafe_code, reason = "export over the caller's live resolution list")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_rust_set_resolutions(data: *const Dimension, count: usize) {
+    // SAFETY: This function's contract.
+    set_resolutions(unsafe { ffi_slice(data, count) });
 }
 
 /// [`parameter_value`]: a view into the parameter `p`, or a null pointer if it is not of the name.
@@ -734,28 +888,70 @@ pub unsafe extern "C" fn openttd_rust_driver_param_int(name: ByteSpan, p: ByteSp
 }
 
 /// What the tests of other modules need of the drivers.
-#[cfg(test)]
+#[cfg(any(test, feature = "test-kit"))]
 pub(crate) mod testing {
-    use super::{
-        Active, Driver, DriverType, SERVICES, Services, SoundDriver, exchange_active_driver,
-    };
+    #[cfg(test)]
+    use super::SoundDriver;
+    use super::{Active, Driver, DriverType, VideoDriver, exchange_active_driver};
+    use crate::session::{Outcome, Session};
 
-    /// Make a C++ object that is not there the active video driver of the test's process, whose
-    /// stop does nothing.
-    pub(crate) fn set_absent_video_driver() {
-        SERVICES.exchange(crate::test_kit::leak(Services {
-            stop: crate::test_tables::noop1,
-            ..Services::TEST_TABLE
-        }));
-        let driver = std::ptr::NonNull::dangling().as_ptr();
+    /// A no-op Rust video driver for unit tests that need an active driver without C++ tables.
+    pub(crate) struct TestVideoDriver {
+        has_gui: bool,
+    }
+
+    impl VideoDriver for TestVideoDriver {
+        fn start(&self, _parm: &[&[u8]]) -> Result<(), &'static str> {
+            Ok(())
+        }
+        fn stop(&self) {}
+        fn make_dirty(&self, _left: i32, _top: i32, _width: i32, _height: i32) {}
+        fn main_loop(&self, _session: &Session<'_>) -> Outcome {
+            Ok(())
+        }
+        fn change_resolution(&self, _w: i32, _h: i32) -> bool {
+            false
+        }
+        fn toggle_fullscreen(&self, _fullscreen: bool) -> bool {
+            false
+        }
+        fn get_name(&self) -> &'static str {
+            "test"
+        }
+        fn has_gui(&self) -> bool {
+            self.has_gui
+        }
+    }
+
+    /// Make `driver` the active video driver of the test's process, without starting it.
+    pub(crate) fn set_video_driver(driver: &'static dyn VideoDriver) {
+        let slot: &'static &'static dyn VideoDriver = Box::leak(Box::new(driver));
         let active = Active {
-            driver: Driver::Native(driver),
-            name: b"absent",
+            driver: Driver::Video(slot),
+            name: driver.get_name().as_bytes(),
         };
         exchange_active_driver(DriverType::DT_VIDEO, Some(active));
     }
 
+    /// Make a no-op windowless Rust video driver (`has_gui() == false`) the active video driver of
+    /// the test's process.
+    #[cfg(test)]
+    pub(crate) fn set_windowless_test_video_driver() {
+        static DRIVER: TestVideoDriver = TestVideoDriver { has_gui: false };
+        set_video_driver(&DRIVER);
+    }
+
+    /// Install a no-op GUI Rust video driver (`has_gui() == true`) if no video driver is active
+    /// yet.
+    pub(crate) fn ensure_test_video_driver() {
+        static DRIVER: TestVideoDriver = TestVideoDriver { has_gui: true };
+        if crate::video_driver::active().is_none() {
+            set_video_driver(&DRIVER);
+        }
+    }
+
     /// Make `driver` the active sound driver of the test's process, without starting it.
+    #[cfg(test)]
     pub(crate) fn set_sound_driver(driver: &'static dyn SoundDriver) {
         let active = Active {
             driver: Driver::Sound(driver),

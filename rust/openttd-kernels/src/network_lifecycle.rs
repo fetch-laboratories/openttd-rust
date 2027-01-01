@@ -377,8 +377,9 @@ pub fn network_validate_server_name(server_name: &mut Vec<u8>) -> bool {
 }
 
 /// `NetworkUpdateServerGameType`: the setting `server_game_type` was updated; possibly we need to
+/// `NetworkUpdateServerGameType`: check if the server game type changed and if so,
 /// take some action.
-pub(crate) fn network_update_server_game_type() {
+pub fn network_update_server_game_type() {
     if !networking() {
         return;
     }
@@ -390,13 +391,6 @@ pub(crate) fn network_update_server_game_type() {
         }
         _ => crate::services_assert::not_reached(),
     }
-}
-
-/// `NetworkUpdateServerGameType` for C++.
-#[expect(unsafe_code, reason = "exports the shim under its C name")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_network_update_server_game_type() {
-    network_update_server_game_type();
 }
 
 /// `NetworkServerStart`: start a server, which false says it did not. `Err` is a recorded script
@@ -488,7 +482,7 @@ pub(crate) fn on_game_start(f: &FrameServices) {
                 crate::network_server::new_company(company, Some(ci));
             }
         }
-        crate::window_openers::show_client_list();
+        crate::window::installed::show_client_list();
     }
 }
 

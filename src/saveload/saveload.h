@@ -45,8 +45,6 @@ inline SaveOrLoadResult SaveOrLoad(std::string_view filename, SaveLoadOperation 
 {
 	return static_cast<SaveOrLoadResult>(openttd_rust_save_or_load({reinterpret_cast<const uint8_t *>(filename.data()), filename.size()}, fop, dft, sb, threaded));
 }
-/** Do a save when exiting the game (_settings_client.gui.autosave_on_exit) */
-inline void DoExitSave() { openttd_rust_do_exit_save(); }
 
 /**
  * VarTypes is the general bitmasked magic type that tells us

@@ -1010,13 +1010,6 @@ pub fn do_exit_save() {
     save_game(b"exit.sav", Subdirectory::AUTOSAVE_DIR, true);
 }
 
-/// [`do_exit_save`] for its C++ callers.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_do_exit_save() {
-    do_exit_save();
-}
-
 /// `GenerateDefaultSaveName`: get the default name for a savegame *or* screenshot.
 pub(crate) fn generate_default_save_name() -> Vec<u8> {
     let s = services().shared();

@@ -17,7 +17,8 @@ use std::panic::Location;
 /// `Backup<CompanyID> cur_company(_current_company, ...)`. Dropped while still valid, as when
 /// an exception unwinds, it prints the original's line at `Debug(misc, 0)` with its own site,
 /// then restores.
-pub(crate) struct CompanyBackup {
+#[derive(Debug)]
+pub struct CompanyBackup {
     /// The backed-up value.
     original_value: CompanyID,
     /// The construction's source location.
@@ -39,7 +40,8 @@ impl CompanyBackup {
 
     /// `Backup(original, new_value)`: backup variable and switch to new value.
     #[track_caller]
-    pub(crate) fn with(new_value: CompanyID) -> Self {
+    #[must_use]
+    pub fn with(new_value: CompanyID) -> Self {
         let backup = Self::new();
         set_current_company(new_value);
         backup
@@ -76,7 +78,7 @@ impl CompanyBackup {
     }
 
     /// `Restore`: restore the variable.
-    pub(crate) fn restore(mut self) {
+    pub fn restore(mut self) {
         self.restore_in_place();
     }
 

@@ -99,6 +99,8 @@ pub struct RustWindows {
     pub set_screenshot_window_visibility: fn(bool),
     /// `SetupColoursAndInitialWindow`.
     pub setup_colours_and_initial_window: fn(),
+    /// `ShowClientList`.
+    pub show_client_list: fn(),
     /// `ShowEnginePreviewWindow`.
     pub show_engine_preview_window: fn(EngineID),
     /// `ShowErrorMessage`.
@@ -394,6 +396,11 @@ pub(crate) fn unshow_critical_error() {
     (rust_windows().unshow_critical_error)();
 }
 
+/// `ShowClientList` (`network/network_gui.h`): open the list of clients and companies.
+pub(crate) fn show_client_list() {
+    (rust_windows().show_client_list)();
+}
+
 /// `UpdateNewGRFScanStatus` (`newgrf_config.h`): update the `NewGRF` scan status. `num` is the
 /// number of `NewGRF`s scanned so far and `name` is the name of the last scanned `NewGRF`.
 pub(crate) fn update_newgrf_scan_status(num: u32, name: Vec<u8>) {
@@ -439,6 +446,7 @@ pub(crate) const NO_WINDOWS: RustWindows = RustWindows {
     schedule_error_message: |_| {},
     set_screenshot_window_visibility: |_| {},
     setup_colours_and_initial_window: || {},
+    show_client_list: || {},
     show_engine_preview_window: |_| {},
     show_error_message: |_, _| {},
     show_first_error: || {},

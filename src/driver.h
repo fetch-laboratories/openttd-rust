@@ -57,22 +57,10 @@ extern "C" {
 extern Driver *_active_video_driver; ///< The active video driver.
 }
 
-/**
- * Get the name of the active driver of a type.
- * @param type The type of driver.
- * @return The name, or std::nullopt without an active driver.
- */
-inline std::optional<std::string_view> GetActiveDriverName(Driver::Type type)
-{
-	OpenTTDByteSpan name = openttd_rust_driver_active_name(type);
-	if (name.data == nullptr) return std::nullopt;
-	return RustByteSpanView(name);
-}
-
 /** Base for the factories of the drivers that are C++ objects. Rust (driver.rs) keeps them, selects the drivers and stops them. */
 class DriverFactoryBase {
 private:
-	friend class VideoDriver;
+	friend class NativeVideoDriver;
 
 	Driver::Type type;       ///< The type of driver.
 	std::string_view name;        ///< The name of the drivers of this factory.

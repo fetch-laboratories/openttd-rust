@@ -757,7 +757,7 @@ pub unsafe extern "C" fn openttd_rust_set_object_to_place_wnd(
 }
 
 /// `InitializeGame`'s `_thd.redsq = INVALID_TILE`: the map that had the square is gone.
-pub fn forget_red_error_square() {
+pub(crate) fn forget_red_error_square() {
     THD.set_redsq(TileIndex::INVALID_TILE);
 }
 
