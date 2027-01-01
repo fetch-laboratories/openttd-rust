@@ -82,11 +82,14 @@ use test_sdk_consts::{
 };
 
 /// `SCROLL_BUILTIN_MULTIPLIER`: `14.0f / WHEEL_DELTA`.
-#[expect(
-    clippy::cast_precision_loss,
-    reason = "WHEEL_DELTA is 120, exact in f32"
-)]
-const SCROLL_BUILTIN_MULTIPLIER: f32 = 14.0 / (WHEEL_DELTA as f32);
+fn scroll_builtin_multiplier() -> f32 {
+    const DELTA: u16 = {
+        let [b0, b1, b2, b3] = WHEEL_DELTA.to_le_bytes();
+        let () = [()][(b2 != 0 || b3 != 0) as usize];
+        u16::from_le_bytes([b0, b1])
+    };
+    14.0 / f32::from(DELTA)
+}
 
 /// What `wglext.h` of the OpenGL registry declares and `win32_opengl_v` uses.
 #[cfg(any(
@@ -391,8 +394,9 @@ pub(crate) fn vertical_wheel_delta(delta: i32, scrollwheel_multiplier: u8) -> (i
         std::cmp::Ordering::Greater => -1,
         std::cmp::Ordering::Equal => 0,
     };
-    let dv =
-        -(f64::from(delta) as f32) * SCROLL_BUILTIN_MULTIPLIER * f32::from(scrollwheel_multiplier);
+    let dv = -(f64::from(delta) as f32)
+        * scroll_builtin_multiplier()
+        * f32::from(scrollwheel_multiplier);
     (step, dv)
 }
 
@@ -402,7 +406,7 @@ pub(crate) fn vertical_wheel_delta(delta: i32, scrollwheel_multiplier: u8) -> (i
     reason = "`static_cast<float>(delta)` of an `int` wheel delta (`win32_v.cpp`)"
 )]
 pub(crate) fn horizontal_wheel_delta(delta: i32, scrollwheel_multiplier: u8) -> f32 {
-    (f64::from(delta) as f32) * SCROLL_BUILTIN_MULTIPLIER * f32::from(scrollwheel_multiplier)
+    (f64::from(delta) as f32) * scroll_builtin_multiplier() * f32::from(scrollwheel_multiplier)
 }
 
 /// Build the `wglCreateContextAttribsARB` attribute array for `(major, minor)`.
