@@ -1897,6 +1897,28 @@ pub unsafe extern "C" fn openttd_rust_window_get_row_from_widget(
     WindowRef::new(window.cast_mut()).get_row_from_widget(clickpos, widget, padding, line_height)
 }
 
+/// `AllEqual`: check if all elements of `items` are equal with respect to `pred`.
+///
+/// Tests adjacent pairs (`std::adjacent_find(..., std::not_fn(pred)) == end`), carrying each
+/// resolved item forward so every visited element is produced once and mismatches short-circuit.
+#[must_use]
+pub fn all_equal<T>(
+    items: impl IntoIterator<Item = T>,
+    mut pred: impl FnMut(&T, &T) -> bool,
+) -> bool {
+    let mut iter = items.into_iter();
+    let Some(mut left) = iter.next() else {
+        return true;
+    };
+    for right in iter {
+        if !pred(&left, &right) {
+            return false;
+        }
+        left = right;
+    }
+    true
+}
+
 #[cfg(test)]
 pub(crate) mod testing {
     //! What a test sets of the dimensions of widgets. Each test has a process of its own.
@@ -1908,5 +1930,32 @@ pub(crate) mod testing {
     pub(crate) fn install_unscaled_dimensions() {
         // SAFETY: The parent module's contract; the store takes no reference.
         unsafe { SCALED.get().write(WidgetDimensions::UNSCALED) };
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::all_equal;
+
+    #[test]
+    fn all_equal_tests_adjacent_pairs_once_per_visited_element() {
+        assert!(all_equal(std::iter::empty::<i32>(), |a, b| a == b));
+        assert!(all_equal([7], |a, b| a == b));
+
+        // Non-transitive predicate: adjacent pairs match even though first and last differ.
+        let mut visited = Vec::new();
+        assert!(all_equal(
+            [0_i32, 1, 2].into_iter().inspect(|&x| visited.push(x)),
+            |a, b| (b - a).abs() <= 1,
+        ));
+        assert_eq!(visited, [0, 1, 2]);
+
+        // Short-circuits on the first failing adjacent pair without visiting later elements.
+        let mut visited = Vec::new();
+        assert!(!all_equal(
+            [1_i32, 1, 4, 4].into_iter().inspect(|&x| visited.push(x)),
+            |a, b| a == b,
+        ));
+        assert_eq!(visited, [1, 1, 4]);
     }
 }

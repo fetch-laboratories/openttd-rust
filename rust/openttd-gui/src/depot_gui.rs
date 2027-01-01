@@ -45,17 +45,18 @@ use openttd_kernels::gui_api::{
     TooltipCloseCondition, VEHICLEINFO_FULL_VEHICLE_WIDTH, VehState, VehicleCellSize, VehicleID,
     VehicleRef, VehicleType, WarningLevel, WidgetDimensions, WidgetID, WidgetSize, WidgetType,
     WindowCell, WindowClass, WindowDefaultFlags, WindowHandler, WindowNumber, WindowPosition,
-    WindowRef, World, append_get_string, bring_window_to_front_by_id, build_depot_vehicle_list,
-    ceil_div, close_window_by_id, ctrl_pressed, cursor, draw_sprite_ignore_padding, draw_string,
-    draw_string_in, find_window_by_id, first_shared, get_cmd_autoreplace_veh_msg,
-    get_cmd_sell_all_veh_msg, get_cmd_sell_veh_msg, get_colour_gradient, get_encoded_string,
-    get_engine_sprite_size_for_type, get_height, get_param_max_digits, get_param_max_value,
-    get_scaled_sprite_size, get_string, get_string_bounding_box, get_window_class_for_vehicle_type,
-    gfx_draw_line, is_custom_vehicle_sprite_num, is_enabled, is_free_wagon,
-    iterate_sorted_cargo_specs, local_company, maxdim, new_window, order_backup_reset,
-    reset_object_to_place, scale_gui_trad, scroll_main_window_to_tile, set_object_to_place_wnd,
-    snd_click_beep, special_mouse_mode, start_stop_vehicle, std_sort, train, vehicle_clicked,
-    vehicles_have_same_engine_list, vehicles_have_same_order_list, widget_dimensions,
+    WindowRef, World, all_equal, append_get_string, bring_window_to_front_by_id,
+    build_depot_vehicle_list, ceil_div, close_window_by_id, ctrl_pressed, cursor,
+    draw_sprite_ignore_padding, draw_string, draw_string_in, find_window_by_id, first_shared,
+    get_cmd_autoreplace_veh_msg, get_cmd_sell_all_veh_msg, get_cmd_sell_veh_msg,
+    get_colour_gradient, get_encoded_string, get_engine_sprite_size_for_type, get_height,
+    get_param_max_digits, get_param_max_value, get_scaled_sprite_size, get_string,
+    get_string_bounding_box, get_window_class_for_vehicle_type, gfx_draw_line,
+    is_custom_vehicle_sprite_num, is_enabled, is_free_wagon, iterate_sorted_cargo_specs,
+    local_company, maxdim, new_window, order_backup_reset, reset_object_to_place, scale_gui_trad,
+    scroll_main_window_to_tile, set_object_to_place_wnd, snd_click_beep, special_mouse_mode,
+    start_stop_vehicle, std_sort, train, vehicle_clicked, vehicles_have_same_engine_list,
+    vehicles_have_same_order_list, widget_dimensions,
 };
 use openttd_kernels::language::current_text_dir;
 use openttd_kernels::network_type::ClientID;
@@ -453,14 +454,6 @@ impl DepotGUIAction {
     const MODE_DRAG_VEHICLE: Self = Self(1);
     const MODE_SHOW_VEHICLE: Self = Self(2);
     const MODE_START_STOP: Self = Self(3);
-}
-
-/// `AllEqual`: checks if all elements of `vehicles` are equal with respect to `pred`,
-/// testing adjacent pairs as `std::adjacent_find(..., std::not_fn(pred)) == end` does.
-fn all_equal(vehicles: &[VehicleID], pred: impl Fn(VehicleRef, VehicleRef) -> bool) -> bool {
-    vehicles
-        .windows(2)
-        .all(|pair| pred(VehicleRef::get(pair[0]), VehicleRef::get(pair[1])))
 }
 
 /// `DepotSellAllConfirmationCallback`: sell all vehicles in the depot if confirmed.
@@ -1698,12 +1691,15 @@ impl WindowHandler for DepotWindow {
         let Some(&first_id) = vehicles.first() else {
             return true;
         };
-        let same_engines = all_equal(vehicles, vehicles_have_same_engine_list);
+        let resolved = || vehicles.iter().copied().map(VehicleRef::get);
+        let same_engines = all_equal(resolved(), |&v1, &v2| {
+            vehicles_have_same_engine_list(v1, v2)
+        });
 
         if ctrl_pressed() {
             // If CTRL is pressed: If all the vehicles in this list share orders, then copy orders
             if same_engines {
-                if all_equal(vehicles, |v1, v2| first_shared(v1) == first_shared(v2)) {
+                if all_equal(resolved(), |&v1, &v2| first_shared(v1) == first_shared(v2)) {
                     self.on_vehicle_select(w, first_id);
                 } else {
                     Self::show_list_clone_error(
@@ -1720,7 +1716,7 @@ impl WindowHandler for DepotWindow {
         } else {
             // If CTRL is not pressed: If all the vehicles in this list have the same orders, then copy orders
             if same_engines {
-                if all_equal(vehicles, vehicles_have_same_order_list) {
+                if all_equal(resolved(), |&v1, &v2| vehicles_have_same_order_list(v1, v2)) {
                     self.on_vehicle_select(w, first_id);
                 } else {
                     Self::show_list_clone_error(

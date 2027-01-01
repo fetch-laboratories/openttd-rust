@@ -1209,6 +1209,7 @@ pub use crate::window_gui::WidgetSize;
 pub use crate::window_gui::WindowFlag;
 pub use crate::window_gui::WindowRecord;
 pub use crate::window_gui::WindowRef;
+pub use crate::window_gui::all_equal;
 pub use crate::window_gui::draw_frame_rect;
 pub use crate::window_gui::gui_show_tooltips;
 pub use crate::window_gui::sort_button_width;
