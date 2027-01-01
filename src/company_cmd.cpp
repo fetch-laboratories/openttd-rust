@@ -21,7 +21,6 @@
 #include "ai/ai.hpp"
 #include "ai/ai_instance.hpp"
 #include "rust/script_info_ffi.h"
-#include "company_manager_face.h"
 #include "window_func.h"
 #include "strings_func.h"
 #include "sound_func.h"
@@ -201,27 +200,4 @@ uint32_t CompanyInfrastructure::GetRoadTramTotal(RoadTramType rtt) const
 		total += this->road[rt];
 	}
 	return total;
-}
-
-/**
- * Get a face code representation of a company manager face.
- * @param cmf The company manager face.
- * @return String containing face code.
- */
-std::string FormatCompanyManagerFaceCode(const CompanyManagerFace &cmf)
-{
-	uint32_t masked_face_bits = openttd_rust_face_mask(&cmf, openttd_rust_face_vars(cmf.style));
-	return fmt::format("{}:{}", std::string_view{reinterpret_cast<const char *>(cmf.style_label.data), cmf.style_label.size}, masked_face_bits);
-}
-
-/**
- * Parse a face code into a company manager face.
- * @param str Face code to parse.
- * @return Company manager face, or std::nullopt if it could not be parsed.
- */
-std::optional<CompanyManagerFace> ParseCompanyManagerFaceCode(std::string_view str)
-{
-	CompanyManagerFace cmf{};
-	if (openttd_rust_face_parse_code({reinterpret_cast<const uint8_t *>(str.data()), str.size()}, &cmf) == 0) return std::nullopt;
-	return cmf;
 }

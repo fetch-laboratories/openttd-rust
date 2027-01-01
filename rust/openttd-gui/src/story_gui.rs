@@ -12,7 +12,7 @@
 //! then what is deleted is left out where the original would read it.
 
 use crate::dropdown::show_drop_down_list;
-use crate::goal_gui::{company_of_window, show_goals_list};
+use crate::goal_gui::show_goals_list;
 use crate::league_gui::go_to_tile;
 use openttd_kernels::company_type::{CompanyID, Owner};
 use openttd_kernels::gfx_type::{
@@ -182,7 +182,7 @@ impl StoryBookWindow {
                 // story_page_elements will get built by set_selected_page
 
                 w.finish_init_nested(window_number);
-                w.set_owner(Owner::from_base(company_of_window(w).base()));
+                w.set_owner(Owner::from_base(w.company_number().base()));
 
                 // Initialize selected vars.
                 this.selected_generic_title.with_mut(Vec::clear);
@@ -230,7 +230,7 @@ impl StoryBookWindow {
 
     /// `IsPageAvailable`: checks if a given page should be visible in the story book.
     fn is_page_available(w: WindowRef, page: StoryPageRef) -> bool {
-        page.company() == CompanyID::Invalid || page.company() == company_of_window(w)
+        page.company() == CompanyID::Invalid || page.company() == w.company_number()
     }
 
     /// `GetSelPage`: get instance of selected page, or none if no page is selected.
@@ -718,7 +718,7 @@ impl StoryBookWindow {
                 go_to_tile(TileIndex::from_base(pe.referenced_id()));
             }
 
-            StoryPageElementType::SPET_GOAL => show_goals_list(company_of_window(w)),
+            StoryPageElementType::SPET_GOAL => show_goals_list(w.company_number()),
 
             StoryPageElementType::SPET_BUTTON_PUSH => {
                 if self.active_button_id.get() != StoryPageElementID::Invalid {
@@ -821,7 +821,7 @@ impl WindowHandler for StoryBookWindow {
             }
 
             WID_SB_CAPTION => {
-                let company = company_of_window(w);
+                let company = w.company_number();
                 if company == CompanyID::Invalid {
                     return get_string(STR_STORY_BOOK_SPECTATOR_CAPTION, []);
                 }

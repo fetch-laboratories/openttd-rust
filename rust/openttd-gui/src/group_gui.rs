@@ -15,6 +15,7 @@
 
 use crate::autoreplace_gui::show_replace_group_vehicle_window;
 use crate::build_vehicle_gui::build_window::show_build_vehicle_window;
+use crate::company_gui::show_company_livery_window;
 use crate::dropdown::show_drop_down_list;
 use crate::misc_gui::{show_query, show_query_string};
 use crate::vehicle_gui::list_window::show_vehicle_list_window_of_shared_orders;
@@ -30,7 +31,6 @@ use openttd_kernels::company_type::{CompanyID, Owner};
 use openttd_kernels::gfx_type::{
     Colours, FontSize, PaletteID, SpriteID, StringAlignment, TextColour,
 };
-use openttd_kernels::group::Group;
 use openttd_kernels::group_type::{GroupID, MAX_LENGTH_GROUP_NAME_CHARS};
 use openttd_kernels::gui_api::{
     AlterGroupMode, AspectFlag, AspectFlags, CmdAddSharedVehicleGroup, CmdAddVehicleGroup,
@@ -54,9 +54,8 @@ use openttd_kernels::gui_api::{
     get_window_class_for_vehicle_type, gfx_draw_line, gfx_fill_rect, group_list,
     group_statistics_get, groups, is_all_group_id, is_default_group_id, is_valid_company,
     local_company, maxdim, new_window, reset_object_to_place, set_object_to_place_wnd,
-    show_company_livery_window, show_orders_window, special_mouse_mode, std_sort,
-    str_natural_compare, using_wallclock_units, vehicle_clicked, vehicles_clicked,
-    widget_dimensions,
+    show_orders_window, special_mouse_mode, std_sort, str_natural_compare, using_wallclock_units,
+    vehicle_clicked, vehicles_clicked, widget_dimensions,
 };
 use openttd_kernels::language::current_text_dir;
 use openttd_kernels::services_assert::{native_assert, not_reached, shared};
@@ -97,7 +96,6 @@ use openttd_kernels::widgets::{
     WID_GL_SORT_BY_DROPDOWN, WID_GL_SORT_BY_ORDER, WID_GL_START_ALL, WID_GL_STOP_ALL,
 };
 use std::cell::Cell;
-use std::ffi::c_void;
 use std::ops::{Index, IndexMut};
 
 /// The buttons of a column are equally high.
@@ -211,10 +209,10 @@ const fn group_desc(ini_key: &'static str, width: i16, cls: WindowClass) -> Rust
 
 /// `GUIGroupListItem`.
 #[derive(Clone, Copy, Debug)]
-struct GUIGroupListItem {
-    group: GroupID,
+pub(crate) struct GUIGroupListItem {
+    pub(crate) group: GroupID,
     /// Display indentation level.
-    indent: u8,
+    pub(crate) indent: u8,
     /// Bitmask of indentation continuation.
     level_mask: u16,
 }
@@ -251,73 +249,11 @@ fn sort_gui_group_list(list: &mut [GUIGroupListItem]) {
     });
 }
 
-/// The list that `BuildGuiGroupList` fills.
-trait GroupTree {
-    /// `emplace_back(group, indent)`.
-    fn push(&mut self, group: GroupRef, indent: u8);
-    /// `size()`.
-    fn count(&self) -> usize;
-    /// `indent` of the item at a place.
-    fn indent(&self, place: usize) -> u8;
-    /// `level_mask = mask` of the item at a place.
-    fn set_level_mask(&mut self, place: usize, mask: u16);
-}
-
-impl GroupTree for GUIList<GUIGroupListItem> {
-    fn push(&mut self, group: GroupRef, indent: u8) {
-        self.push(GUIGroupListItem::new(group.index(), indent));
-    }
-
-    fn count(&self) -> usize {
-        self.len()
-    }
-
-    fn indent(&self, place: usize) -> u8 {
-        self[place].indent
-    }
-
-    fn set_level_mask(&mut self, place: usize, mask: u16) {
-        let item = GUIGroupListItem {
-            level_mask: mask,
-            ..self[place]
-        };
-        self.set_item(place, item);
-    }
-}
-
-/// The empty `GUIGroupList` of a C++ window, by the functions that fill it.
-struct NativeGroupTree {
-    list: *mut c_void,
-    count: usize,
-    push: extern "C" fn(*mut c_void, *const Group, u8),
-    indent: extern "C" fn(*const c_void, usize) -> u8,
-    set_level_mask: extern "C" fn(*mut c_void, usize, u16),
-}
-
-impl GroupTree for NativeGroupTree {
-    fn push(&mut self, group: GroupRef, indent: u8) {
-        (self.push)(self.list, group.as_ptr(), indent);
-        self.count += 1;
-    }
-
-    fn count(&self) -> usize {
-        self.count
-    }
-
-    fn indent(&self, place: usize) -> u8 {
-        (self.indent)(self.list, place)
-    }
-
-    fn set_level_mask(&mut self, place: usize, mask: u16) {
-        (self.set_level_mask)(self.list, place, mask);
-    }
-}
-
 /// `list.emplace_back(item)` and `GuiGroupListAddChildren`: add a group and its children to GUI group
 /// list to build a hierarchical tree. `fold` is whether to handle group folding/hiding.
-fn gui_group_list_add(list: &mut impl GroupTree, item: GUIGroupListItem, fold: bool) {
+fn gui_group_list_add(list: &mut GUIList<GUIGroupListItem>, item: GUIGroupListItem, fold: bool) {
     let group = GroupRef::get(item.group);
-    list.push(group, item.indent);
+    list.push(GUIGroupListItem::new(group.index(), item.indent));
 
     let no_children = group.children().next().is_none();
     if fold && group.folded() {
@@ -343,8 +279,8 @@ fn gui_group_list_add(list: &mut impl GroupTree, item: GUIGroupListItem, fold: b
 
 /// `BuildGuiGroupList`: build GUI group list, a sorted hierarchical list of groups for owner and
 /// vehicle type. `fold` is whether to handle group folding/hiding.
-fn build_gui_group_list(
-    list: &mut impl GroupTree,
+pub(crate) fn build_gui_group_list(
+    list: &mut GUIList<GUIGroupListItem>,
     fold: bool,
     owner: Owner,
     veh_type: VehicleType,
@@ -365,35 +301,15 @@ fn build_gui_group_list(
 
     // Hierarchy is complete, traverse in reverse to find where indentation levels continue.
     let mut level_mask = 0;
-    for place in (1..list.count()).rev() {
-        let (indent, next_indent) = (list.indent(place), list.indent(place - 1));
+    for place in (1..list.len()).rev() {
+        let (indent, next_indent) = (list[place].indent, list[place - 1].indent);
         assign_bit16(&mut level_mask, indent, indent <= next_indent);
-        list.set_level_mask(place - 1, level_mask);
+        let item = GUIGroupListItem {
+            level_mask,
+            ..list[place - 1]
+        };
+        list.set_item(place - 1, item);
     }
-}
-
-/// `BuildGuiGroupList`, for the window of liveries: fill its empty list by the functions that add a
-/// group with its indentation level, read that level at a place, and store the bitmask of where the
-/// levels continue there.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_build_gui_group_list(
-    list: *mut c_void,
-    fold: bool,
-    owner: u8,
-    veh_type: VehicleType,
-    push: extern "C" fn(*mut c_void, *const Group, u8),
-    indent: extern "C" fn(*const c_void, usize) -> u8,
-    set_level_mask: extern "C" fn(*mut c_void, usize, u16),
-) {
-    let mut list = NativeGroupTree {
-        list,
-        count: 0,
-        push,
-        indent,
-        set_level_mask,
-    };
-    build_gui_group_list(&mut list, fold, Owner::from_base(owner), veh_type);
 }
 
 // The window

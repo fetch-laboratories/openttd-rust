@@ -541,15 +541,9 @@ pub(crate) fn draw_newgrf_tile_seq_in_gui(
 }
 
 /// `GetColourPalette`: get recolour palette for a colour.
-pub(crate) fn get_colour_palette(colour: Colours) -> PaletteID {
+#[must_use]
+pub fn get_colour_palette(colour: Colours) -> PaletteID {
     PALETTE_RECOLOUR_START + PaletteID::from(colour.to_underlying())
-}
-
-/// `GetColourPalette`, for the C++ windows.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_get_colour_palette(colour: Colours) -> PaletteID {
-    get_colour_palette(colour)
 }
 
 crate::abi::layouts! {
