@@ -725,15 +725,15 @@ pub fn set_viewport_waypoint_rect(wp: StationID, sel: bool) {
 
 /// `SetViewportCatchmentStation`: select or deselect station for coverage area highlight, or clear
 /// the highlight for no station. Selecting a station will deselect a town.
-pub fn set_viewport_catchment_station(st: Option<StationID>, sel: bool) {
-    let st = st.map_or(std::ptr::null_mut(), |st| Station::get(shared(), st));
+pub fn set_viewport_catchment_station(st: Option<StationRef>, sel: bool) {
+    let st = st.map_or(std::ptr::null_mut(), |st| st.0);
     set_viewport_station(&HIGHLIGHT_STATION, WindowClass::WC_STATION_VIEW, st, sel);
 }
 
 /// `SetViewportCatchmentWaypoint`: select or deselect waypoint for coverage area highlight, or clear
 /// the highlight for no waypoint. Selecting a waypoint will deselect a town.
-pub fn set_viewport_catchment_waypoint(wp: Option<StationID>, sel: bool) {
-    let wp = wp.map_or(std::ptr::null_mut(), |wp| Waypoint::get(shared(), wp));
+pub fn set_viewport_catchment_waypoint(wp: Option<WaypointRef>, sel: bool) {
+    let wp = wp.map_or(std::ptr::null_mut(), |wp| wp.0);
     set_viewport_station(&HIGHLIGHT_WAYPOINT, WindowClass::WC_WAYPOINT_VIEW, wp, sel);
 }
 

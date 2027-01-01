@@ -947,20 +947,30 @@ pub(crate) fn production_around_tiles(
     produced
 }
 /// `GetProductionAroundTiles`: get the cargo types being produced around the
-/// tile (in a rectangle).
+/// tile (in a rectangle), reusing the caller's map view.
 #[must_use]
-pub fn get_production_around_tiles(north_tile: TileIndex, w: i32, h: i32, rad: i32) -> CargoArray {
-    let world = crate::map_func::World::new(crate::services_assert::shared());
-    let c = Ctx::from_world(&world);
-    production_around_tiles(north_tile, w, h, rad, &c, &world)
+pub fn get_production_around_tiles(
+    world: &crate::map_func::World<'_>,
+    north_tile: TileIndex,
+    w: i32,
+    h: i32,
+    rad: i32,
+) -> CargoArray {
+    let c = Ctx::from_world(world);
+    production_around_tiles(north_tile, w, h, rad, &c, world)
 }
 /// `GetAcceptanceAroundTiles`: get the acceptance of cargoes around the tile
-/// in 1/8.
+/// in 1/8, reusing the caller's map view.
 #[must_use]
-pub fn get_acceptance_around_tiles(center_tile: TileIndex, w: i32, h: i32, rad: i32) -> CargoArray {
-    let world = crate::map_func::World::new(crate::services_assert::shared());
-    let c = Ctx::from_world(&world);
-    acceptance_around_tiles(center_tile, w, h, rad, std::ptr::null_mut(), &c, &world)
+pub fn get_acceptance_around_tiles(
+    world: &crate::map_func::World<'_>,
+    center_tile: TileIndex,
+    w: i32,
+    h: i32,
+    rad: i32,
+) -> CargoArray {
+    let c = Ctx::from_world(world);
+    acceptance_around_tiles(center_tile, w, h, rad, std::ptr::null_mut(), &c, world)
 }
 /// `GetAcceptanceAroundTiles`: get the acceptance of cargoes around the tile
 /// in 1/8.

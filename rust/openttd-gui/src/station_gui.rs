@@ -1993,7 +1993,7 @@ impl WindowHandler for StationViewWindow {
             close_window_by_id(list, vehicles.to_window_number(), false, 0);
         }
 
-        set_viewport_catchment_station(Some(here), false);
+        set_viewport_catchment_station(Some(StationRef::get(here)), false);
         w.base_close();
     }
 
@@ -2128,7 +2128,10 @@ impl WindowHandler for StationViewWindow {
             }
 
             WID_SV_CATCHMENT => {
-                set_viewport_catchment_station(Some(here), !w.is_widget_lowered(WID_SV_CATCHMENT));
+                set_viewport_catchment_station(
+                    Some(StationRef::get(here)),
+                    !w.is_widget_lowered(WID_SV_CATCHMENT),
+                );
 
                 // Only `on_paint` changes the button, so it still stands as before the click.
                 if let Some(query) = query

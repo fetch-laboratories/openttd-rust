@@ -74,6 +74,15 @@ enum JoinKind {
     RoadWaypoint,
 }
 
+/// Resolved live handle for a station or waypoint passed straight to viewport catchment setters.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum MatchedBaseStation {
+    /// A live regular station.
+    Station(StationRef),
+    /// A live rail or road waypoint.
+    Waypoint(WaypointRef),
+}
+
 impl JoinKind {
     /// `T::IsWaypoint()`.
     const fn is_waypoint(self) -> bool {
@@ -103,24 +112,47 @@ impl JoinKind {
         }
     }
 
-    /// `T::StationType::GetByTile(tile)` filtered by `T::IsValidBaseStation(st)`.
-    fn get_matching_by_tile(self, world: &World<'_>, tile: TileIndex) -> Option<StationID> {
+    /// `T::StationType::Get(id)`.
+    fn get_by_id(self, id: StationID) -> MatchedBaseStation {
         match self {
-            Self::Station => StationRef::get_by_tile(world, tile).map(StationRef::index),
+            Self::Station => MatchedBaseStation::Station(StationRef::get(id)),
+            Self::RailWaypoint | Self::RoadWaypoint => {
+                MatchedBaseStation::Waypoint(WaypointRef::get(id))
+            }
+        }
+    }
+
+    /// `T::StationType::GetByTile(tile)` filtered by `T::IsValidBaseStation(st)`.
+    fn get_matching_by_tile(
+        self,
+        world: &World<'_>,
+        tile: TileIndex,
+    ) -> Option<MatchedBaseStation> {
+        match self {
+            Self::Station => StationRef::get_by_tile(world, tile).map(MatchedBaseStation::Station),
             Self::RailWaypoint => WaypointRef::get_by_tile(world, tile)
                 .filter(|wp| !wp.is_road())
-                .map(WaypointRef::index),
+                .map(MatchedBaseStation::Waypoint),
             Self::RoadWaypoint => WaypointRef::get_by_tile(world, tile)
                 .filter(|wp| wp.is_road())
-                .map(WaypointRef::index),
+                .map(MatchedBaseStation::Waypoint),
         }
     }
 
     /// `SetViewportCatchmentSpecializedStation<T::StationType>(st, sel)`.
-    fn set_catchment(self, id: Option<StationID>, sel: bool) {
-        match self {
-            Self::Station => set_viewport_catchment_station(id, sel),
-            Self::RailWaypoint | Self::RoadWaypoint => set_viewport_catchment_waypoint(id, sel),
+    fn set_catchment(self, matched: Option<MatchedBaseStation>, sel: bool) {
+        match (self, matched) {
+            (Self::Station, Some(MatchedBaseStation::Station(st))) => {
+                set_viewport_catchment_station(Some(st), sel);
+            }
+            (Self::Station, None) => set_viewport_catchment_station(None, sel),
+            (Self::RailWaypoint | Self::RoadWaypoint, Some(MatchedBaseStation::Waypoint(wp))) => {
+                set_viewport_catchment_waypoint(Some(wp), sel);
+            }
+            (Self::RailWaypoint | Self::RoadWaypoint, None) => {
+                set_viewport_catchment_waypoint(None, sel);
+            }
+            _ => not_reached(),
         }
     }
 }
@@ -165,9 +197,9 @@ pub(crate) fn draw_station_coverage_area_text(
         let w = size.x / tile_size;
         let h = size.y / tile_size;
         let cargoes = if supplies {
-            get_production_around_tiles(tile, w, h, rad)
+            get_production_around_tiles(&world, tile, w, h, rad)
         } else {
-            get_acceptance_around_tiles(tile, w, h, rad)
+            get_acceptance_around_tiles(&world, tile, w, h, rad)
         };
 
         /* Convert cargo counts to a set of cargo bits, and draw the result. */
@@ -263,7 +295,7 @@ fn find_stations_around_selection(kind: JoinKind) {
         map.tile_xy(max_x, max_y),
     );
 
-    let mut adjacent: Option<StationID> = None;
+    let mut adjacent: Option<MatchedBaseStation> = None;
 
     /* Direct loop instead of ForAllStationsAroundTiles as we are not interested in catchment area */
     for tile in ta.tiles(map) {
@@ -338,60 +370,109 @@ pub(crate) fn check_redraw_road_waypoint_coverage(_w: WindowRef) {
     check_redraw_waypoint_coverage(JoinKind::RoadWaypoint);
 }
 
-/// `AddNearbyStation`: add station on `tile` to `_stations_nearby_list` if it's fully within the
-/// station spread.
-fn add_nearby_station(
-    world: &World<'_>,
+/// Shared search state carried across `FindStationsNearby` and `AddNearbyStation`.
+struct NearbySearch<'a> {
+    world: &'a World<'a>,
     kind: JoinKind,
-    tile: TileIndex,
     ctx: TileArea,
     local: CompanyID,
-    nearby: &mut Vec<StationID>,
-    deleted: &mut Vec<TileAndStation>,
-) {
-    /* First check if there were deleted stations here */
-    deleted.retain(|entry| {
-        if entry.tile == tile {
-            nearby.push(entry.station);
-            false
-        } else {
-            /* Keep unmatched entries in place for later tiles */
-            true
-        }
-    });
+    nearby: Vec<StationID>,
+    deleted: Vec<TileAndStation>,
+}
 
-    /* Check if own station and if we stay within station spread */
-    if !world.is_tile_type(tile, TileType::MP_STATION) {
-        return;
+impl NearbySearch<'_> {
+    /// `AddNearbyStation`: add station on `tile` to `_stations_nearby_list` if it's fully within
+    /// the station spread.
+    fn add_nearby_station(&mut self, tile: TileIndex) {
+        /* First check if there were deleted stations here */
+        self.deleted.retain(|entry| {
+            if entry.tile == tile {
+                self.nearby.push(entry.station);
+                false
+            } else {
+                /* Keep unmatched entries in place for later tiles */
+                true
+            }
+        });
+
+        /* Check if own station and if we stay within station spread */
+        if !self.world.is_tile_type(tile, TileType::MP_STATION) {
+            return;
+        }
+
+        let sid = self.world.get_station_index(tile);
+
+        /* This station is (likely) a waypoint */
+        match self.kind {
+            JoinKind::Station => {
+                let Some(st) = StationRef::get_if_valid(sid) else {
+                    return;
+                };
+                if st.owner() != self.local || self.nearby.contains(&sid) {
+                    return;
+                }
+                if st.can_add_rect(
+                    self.world,
+                    self.ctx.tile,
+                    i32::from(self.ctx.w),
+                    i32::from(self.ctx.h),
+                ) {
+                    self.nearby.push(sid);
+                }
+            }
+            JoinKind::RailWaypoint | JoinKind::RoadWaypoint => {
+                let Some(wp) = WaypointRef::get_if_valid(sid) else {
+                    return;
+                };
+                if wp.is_road() != self.kind.is_road_waypoint()
+                    || wp.owner() != self.local
+                    || self.nearby.contains(&sid)
+                {
+                    return;
+                }
+                if wp.can_add_rect(
+                    self.world,
+                    self.ctx.tile,
+                    i32::from(self.ctx.w),
+                    i32::from(self.ctx.h),
+                ) {
+                    self.nearby.push(sid);
+                }
+            }
+        }
     }
 
-    let sid = world.get_station_index(tile);
+    /// Record a deleted candidate if within station spread, and add it immediately when its sign
+    /// lies inside the proposed footprint.
+    fn check_deleted(&mut self, xy: TileIndex, id: StationID, spread: u32) {
+        let map = self.world.dimensions;
+        let far_corner = map.tile_add_xy(
+            self.ctx.tile,
+            i32::from(self.ctx.w) - 1,
+            i32::from(self.ctx.h) - 1,
+        );
+        /* Include only within station spread (yes, it is strictly less than) */
+        if map
+            .distance_max(self.ctx.tile, xy)
+            .max(map.distance_max(far_corner, xy))
+            < spread
+        {
+            self.deleted.push(TileAndStation {
+                tile: xy,
+                station: id,
+            });
 
-    /* This station is (likely) a waypoint */
-    match kind {
-        JoinKind::Station => {
-            let Some(st) = StationRef::get_if_valid(sid) else {
-                return;
-            };
-            if st.owner() != local || nearby.contains(&sid) {
-                return;
-            }
-            if st.can_add_rect(world, ctx.tile, i32::from(ctx.w), i32::from(ctx.h)) {
-                nearby.push(sid);
-            }
-        }
-        JoinKind::RailWaypoint | JoinKind::RoadWaypoint => {
-            let Some(wp) = WaypointRef::get_if_valid(sid) else {
-                return;
-            };
-            if wp.is_road() != kind.is_road_waypoint()
-                || wp.owner() != local
-                || nearby.contains(&sid)
-            {
-                return;
-            }
-            if wp.can_add_rect(world, ctx.tile, i32::from(ctx.w), i32::from(ctx.h)) {
-                nearby.push(sid);
+            /* Add the station when it's within where we're going to build */
+            if is_inside_bs(
+                map.tile_x(xy) as usize,
+                map.tile_x(self.ctx.tile) as usize,
+                usize::from(self.ctx.w),
+            ) && is_inside_bs(
+                map.tile_y(xy) as usize,
+                map.tile_y(self.ctx.tile) as usize,
+                usize::from(self.ctx.h),
+            ) {
+                self.add_nearby_station(xy);
             }
         }
     }
@@ -404,7 +485,6 @@ fn add_nearby_station(
 /// With `distant_join` false, search for adjacent stations; with true, search for stations fully
 /// within station spread.
 fn find_stations_nearby(kind: JoinKind, ta: TileArea, distant_join: bool) {
-    let ctx = ta;
     let world = World::new(shared());
     let map = world.dimensions;
     let local = local_company(shared());
@@ -416,32 +496,13 @@ fn find_stations_nearby(kind: JoinKind, ta: TileArea, distant_join: bool) {
     let mut deleted = DELETED_STATIONS_NEARBY.take();
     deleted.clear();
 
-    let mut check_deleted = |xy: TileIndex, id: StationID| {
-        let far_corner = map.tile_add_xy(ta.tile, i32::from(ta.w) - 1, i32::from(ta.h) - 1);
-        /* Include only within station spread (yes, it is strictly less than) */
-        if map
-            .distance_max(ta.tile, xy)
-            .max(map.distance_max(far_corner, xy))
-            < spread
-        {
-            deleted.push(TileAndStation {
-                tile: xy,
-                station: id,
-            });
-
-            /* Add the station when it's within where we're going to build */
-            if is_inside_bs(
-                map.tile_x(xy) as usize,
-                map.tile_x(ctx.tile) as usize,
-                usize::from(ctx.w),
-            ) && is_inside_bs(
-                map.tile_y(xy) as usize,
-                map.tile_y(ctx.tile) as usize,
-                usize::from(ctx.h),
-            ) {
-                add_nearby_station(&world, kind, xy, ctx, local, &mut nearby, &mut deleted);
-            }
-        }
+    let mut search = NearbySearch {
+        world: &world,
+        kind,
+        ctx: ta,
+        local,
+        nearby,
+        deleted,
     };
 
     /* Look for deleted stations */
@@ -449,7 +510,7 @@ fn find_stations_nearby(kind: JoinKind, ta: TileArea, distant_join: bool) {
         JoinKind::Station => {
             for st in StationRef::iterate() {
                 if !st.is_in_use() && st.owner() == local {
-                    check_deleted(st.xy(), st.index());
+                    search.check_deleted(st.xy(), st.index(), spread);
                 }
             }
         }
@@ -457,7 +518,7 @@ fn find_stations_nearby(kind: JoinKind, ta: TileArea, distant_join: bool) {
             let is_road = kind.is_road_waypoint();
             for wp in WaypointRef::iterate() {
                 if wp.is_road() == is_road && !wp.is_in_use() && wp.owner() == local {
-                    check_deleted(wp.sign_tile(), wp.index());
+                    search.check_deleted(wp.sign_tile(), wp.index(), spread);
                 }
             }
         }
@@ -465,7 +526,7 @@ fn find_stations_nearby(kind: JoinKind, ta: TileArea, distant_join: bool) {
 
     /* Add stations that are within station tile area. Stations do not have to occupy all tiles */
     for t in ta.tiles(map) {
-        add_nearby_station(&world, kind, t, ctx, local, &mut nearby, &mut deleted);
+        search.add_nearby_station(t);
     }
 
     /* Only search tiles where we have a chance to stay within the station spread.
@@ -477,17 +538,17 @@ fn find_stations_nearby(kind: JoinKind, ta: TileArea, distant_join: bool) {
 
         for tile in spiral_tile_sequence_hole(
             &world,
-            map.tile_add_by_dir(ctx.tile, Direction::DIR_N),
+            map.tile_add_by_dir(ta.tile, Direction::DIR_N),
             max_dist,
             u32::from(ta.w),
             u32::from(ta.h),
         ) {
-            add_nearby_station(&world, kind, tile, ctx, local, &mut nearby, &mut deleted);
+            search.add_nearby_station(tile);
         }
     }
 
-    STATIONS_NEARBY_LIST.put(nearby);
-    DELETED_STATIONS_NEARBY.put(deleted);
+    STATIONS_NEARBY_LIST.put(search.nearby);
+    DELETED_STATIONS_NEARBY.put(search.deleted);
 }
 
 #[rustfmt::skip]
@@ -666,6 +727,10 @@ impl<C: StationPickerCmd> WindowHandler for SelectStationWindow<C> {
         );
     }
 
+    /// Some data on this window has become invalid.
+    ///
+    /// When not in GUI scope, return immediately: rebuilding the nearby list and updating the
+    /// scrollbar are GUI-scope work only (see `InvalidateWindowData`).
     fn on_invalidate_data(&self, w: WindowRef, _data: i32, gui_scope: bool) {
         if !gui_scope {
             return;
@@ -699,7 +764,8 @@ impl<C: StationPickerCmd> WindowHandler for SelectStationWindow<C> {
             .map(|index| nearby[index])
             .filter(|&st| st != StationID::NEW_STATION);
         STATIONS_NEARBY_LIST.put(nearby);
-        self.kind.set_catchment(hovered, true);
+        self.kind
+            .set_catchment(hovered.map(|id| self.kind.get_by_id(id)), true);
     }
 }
 
@@ -710,8 +776,8 @@ fn station_joiner_needed<C: StationPickerCmd>(proc: C) -> bool {
         return false;
     }
 
-    /* If a window is already opened and we didn't ctrl-click,
-     * return true (i.e. just flash the old window) */
+    /* If a join window is already open, close it and refresh the tile selection before
+     * checking Ctrl, so any pending distant-join is aborted before a new one starts. */
     if let Some(selection_window) =
         find_window_by_id(WindowClass::WC_SELECT_STATION, WindowNumber::from_base(0))
     {
