@@ -646,7 +646,7 @@ mod win32_gdi_v;
 mod win32_m;
 #[cfg(any(windows, test))]
 mod win32_main;
-#[cfg(all(windows, feature = "opengl", not(openttd_dedicated)))]
+#[cfg(all(windows, not(openttd_dedicated), any(feature = "opengl", test)))]
 mod win32_opengl_v;
 #[cfg(all(windows, not(openttd_dedicated)))]
 mod win32_s;

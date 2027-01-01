@@ -407,6 +407,28 @@ pub(crate) const fn build_wgl_context_attribs(
     ]
 }
 
+/// Try creating an OpenGL 4.5 context via `try_create`, falling back to 3.2 on failure.
+#[cfg(any(
+    test,
+    all(windows, not(openttd_dedicated), any(feature = "opengl", test))
+))]
+pub(crate) fn try_create_wgl_context<T>(
+    debug_level: i32,
+    has_profile: bool,
+    mut try_create: impl FnMut(&[i32; 9]) -> Option<T>,
+) -> Option<T> {
+    // Try for OpenGL 4.5 first.
+    let mut attribs = build_wgl_context_attribs(4, 5, debug_level, has_profile);
+    if let Some(rc) = try_create(&attribs) {
+        return Some(rc);
+    }
+
+    // Try again for a 3.2 context.
+    attribs[1] = 3;
+    attribs[3] = 2;
+    try_create(&attribs)
+}
+
 #[cfg(windows)]
 mod platform {
     use super::{
@@ -2661,11 +2683,51 @@ mod tests {
 
     #[test]
     fn wgl_context_attribs_match_profile_debug_and_version_fallback() {
-        // 4.5 with profile extension and debug < 8.
-        let attribs = build_wgl_context_attribs(4, 5, 0, true);
+        // Production 4.5 -> 3.2 fallback when 4.5 fails.
+        let mut attempts = Vec::new();
+        let chosen = try_create_wgl_context(8, false, |attribs| {
+            attempts.push(*attribs);
+            (attribs[1] == 3 && attribs[3] == 2).then_some("ctx-3.2")
+        });
+        assert_eq!(chosen, Some("ctx-3.2"));
         assert_eq!(
-            attribs,
-            [
+            attempts,
+            vec![
+                [
+                    WGL_CONTEXT_MAJOR_VERSION_ARB,
+                    4,
+                    WGL_CONTEXT_MINOR_VERSION_ARB,
+                    5,
+                    WGL_CONTEXT_FLAGS_ARB,
+                    WGL_CONTEXT_DEBUG_BIT_ARB,
+                    0,
+                    WGL_CONTEXT_CORE_PROFILE_BIT_ARB,
+                    0,
+                ],
+                [
+                    WGL_CONTEXT_MAJOR_VERSION_ARB,
+                    3,
+                    WGL_CONTEXT_MINOR_VERSION_ARB,
+                    2,
+                    WGL_CONTEXT_FLAGS_ARB,
+                    WGL_CONTEXT_DEBUG_BIT_ARB,
+                    0,
+                    WGL_CONTEXT_CORE_PROFILE_BIT_ARB,
+                    0,
+                ],
+            ]
+        );
+
+        // Production path stops after 4.5 when 4.5 succeeds, requesting core profile when present.
+        let mut first_only = Vec::new();
+        let chosen = try_create_wgl_context(0, true, |attribs| {
+            first_only.push(*attribs);
+            Some("ctx-4.5")
+        });
+        assert_eq!(chosen, Some("ctx-4.5"));
+        assert_eq!(
+            first_only,
+            vec![[
                 WGL_CONTEXT_MAJOR_VERSION_ARB,
                 4,
                 WGL_CONTEXT_MINOR_VERSION_ARB,
@@ -2675,24 +2737,7 @@ mod tests {
                 WGL_CONTEXT_PROFILE_MASK_ARB,
                 WGL_CONTEXT_CORE_PROFILE_BIT_ARB,
                 0,
-            ]
-        );
-
-        // 3.2 fallback without profile extension and debug >= 8.
-        let fallback = build_wgl_context_attribs(3, 2, 8, false);
-        assert_eq!(
-            fallback,
-            [
-                WGL_CONTEXT_MAJOR_VERSION_ARB,
-                3,
-                WGL_CONTEXT_MINOR_VERSION_ARB,
-                2,
-                WGL_CONTEXT_FLAGS_ARB,
-                WGL_CONTEXT_DEBUG_BIT_ARB,
-                0,
-                WGL_CONTEXT_CORE_PROFILE_BIT_ARB,
-                0,
-            ]
+            ]]
         );
     }
 }

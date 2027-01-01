@@ -95,7 +95,13 @@ fn sprite(index: usize) -> Option<CursorSprite> {
 }
 
 /// `_cursor.sprites`, each copied as the caller comes to it.
-#[cfg(all(not(openttd_dedicated), feature = "opengl"))]
+#[cfg(all(
+    not(openttd_dedicated),
+    any(
+        all(feature = "sdl2", feature = "opengl"),
+        all(windows, any(feature = "opengl", test))
+    )
+))]
 pub(crate) fn cursor_sprites() -> impl Iterator<Item = CursorSprite> {
     (0..).map_while(sprite)
 }

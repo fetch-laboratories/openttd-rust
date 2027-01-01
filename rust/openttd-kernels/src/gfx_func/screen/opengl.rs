@@ -11,7 +11,13 @@
 //! alongside non-GL video driver features.
 
 /// Give `_screen` another size, for which the driver has yet to lock a buffer.
-#[cfg(all(not(openttd_dedicated), feature = "opengl"))]
+#[cfg(all(
+    not(openttd_dedicated),
+    any(
+        all(feature = "sdl2", feature = "opengl"),
+        all(windows, any(feature = "opengl", test))
+    )
+))]
 #[expect(unsafe_code, reason = "field-sized stores to `_screen`")]
 pub(crate) fn set_screen_size(width: i32, height: i32, pitch: i32) {
     let screen = super::SCREEN.get();

@@ -27,7 +27,7 @@ use crate::services_assert::native_assert;
 use crate::session::{Outcome, Session};
 use crate::video_driver::{GuiTick, VideoDriver, video_vsync};
 use crate::win32_v::{
-    Win32Backend, Win32VideoState, WndProcTarget, build_wgl_context_attribs, with_local_palette,
+    Win32Backend, Win32VideoState, WndProcTarget, try_create_wgl_context, with_local_palette,
     with_local_palette_ref,
 };
 use std::borrow::Cow;
@@ -146,13 +146,12 @@ extern "C" fn get_ogl_proc_address_callback(proc: *const c_char) -> opengl::OGLP
     }
 }
 
-/// `SelectPixelFormat`: set the pixel format of a window.
+/// Construct the `PIXELFORMATDESCRIPTOR` requested for OpenGL windows.
 #[expect(
-    unsafe_code,
     clippy::cast_possible_truncation,
-    reason = "calls ChoosePixelFormat and SetPixelFormat; sizeof(PIXELFORMATDESCRIPTOR) fits in u16"
+    reason = "sizeof(PIXELFORMATDESCRIPTOR) is 40, fits in u16"
 )]
-fn select_pixel_format(dc: HDC) -> Result<(), &'static str> {
+fn opengl_pixel_format_descriptor() -> PIXELFORMATDESCRIPTOR {
     let mut pfd = PIXELFORMATDESCRIPTOR {
         nSize: size_of::<PIXELFORMATDESCRIPTOR>() as u16, // Size of this struct.
         nVersion: 1,                                      // Version of this struct.
@@ -191,6 +190,15 @@ fn select_pixel_format(dc: HDC) -> Result<(), &'static str> {
     };
 
     pfd.dwFlags |= PFD_SUPPORT_COMPOSITION; // Make OpenTTD compatible with Aero.
+    pfd
+}
+
+/// `SelectPixelFormat`: set the pixel format of a window.
+#[expect(unsafe_code, reason = "calls ChoosePixelFormat and SetPixelFormat")]
+fn select_pixel_format(dc: HDC) -> Result<(), &'static str> {
+    // Request a 24 bpp double-buffered RGBA OpenGL window pixel format with no
+    // accumulation, depth/stencil, or auxiliary buffers, and Aero composition enabled.
+    let pfd = opengl_pixel_format_descriptor();
 
     // Choose a suitable pixel format.
     // SAFETY: `dc` is a live window DC and `pfd` is initialized.
@@ -315,17 +323,13 @@ impl VideoDriverWin32OpenGl {
             // SAFETY: The module's contract: main thread only.
             let has_profile = unsafe { &*HAS_WGL_ARB_CREATE_CONTEXT_PROFILE.get() }.get();
             let debug_level = level(|l| l.driver);
-            // Try for OpenGL 4.5 first.
-            let mut attribs = build_wgl_context_attribs(4, 5, debug_level, has_profile);
-            // SAFETY: `dc` has a valid pixel format and `attribs` is 0-terminated.
-            rc = unsafe { wgl_create_context_attribs_arb(dc, null_mut(), attribs.as_ptr()) };
-
-            if rc.is_null() {
-                // Try again for a 3.2 context.
-                attribs[1] = 3;
-                attribs[3] = 2;
+            if let Some(created) = try_create_wgl_context(debug_level, has_profile, |attribs| {
                 // SAFETY: `dc` has a valid pixel format and `attribs` is 0-terminated.
-                rc = unsafe { wgl_create_context_attribs_arb(dc, null_mut(), attribs.as_ptr()) };
+                let ctx =
+                    unsafe { wgl_create_context_attribs_arb(dc, null_mut(), attribs.as_ptr()) };
+                (!ctx.is_null()).then_some(ctx)
+            }) {
+                rc = created;
             }
         }
 
@@ -664,10 +668,25 @@ mod tests {
     use super::*;
 
     #[test]
-    fn factory_metadata_matches_original() {
+    fn factory_metadata_and_pixel_format_descriptor() {
         let f = factory();
         assert_eq!(f.priority, 10);
         assert_eq!(f.name, b"win32-opengl");
         assert_eq!(f.description, b"Win32 OpenGL Video Driver");
+
+        let pfd = opengl_pixel_format_descriptor();
+        assert_eq!(usize::from(pfd.nSize), size_of::<PIXELFORMATDESCRIPTOR>());
+        assert_eq!(pfd.nVersion, 1);
+        assert_eq!(
+            pfd.dwFlags,
+            PFD_DRAW_TO_WINDOW
+                | PFD_SUPPORT_OPENGL
+                | PFD_DOUBLEBUFFER
+                | PFD_DEPTH_DONTCARE
+                | PFD_SUPPORT_COMPOSITION
+        );
+        assert_eq!(pfd.iPixelType, PFD_TYPE_RGBA);
+        assert_eq!(pfd.cColorBits, 24);
+        assert_eq!(pfd.iLayerType, PFD_MAIN_PLANE as u8);
     }
 }

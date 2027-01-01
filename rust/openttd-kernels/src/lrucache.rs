@@ -122,14 +122,32 @@ impl<K: Clone + Eq + Hash, V> LRUCache<K, V> {
     }
 
     /// `Contains`: test if a key is already contained in the cache.
-    #[cfg(any(test, all(not(openttd_dedicated), feature = "opengl")))]
+    #[cfg(any(
+        test,
+        all(
+            not(openttd_dedicated),
+            any(
+                all(feature = "sdl2", feature = "opengl"),
+                all(windows, any(feature = "opengl", test))
+            )
+        )
+    ))]
     pub(crate) fn contains(&self, key: &K) -> bool {
         self.lookup.contains_key(key)
     }
 
     /// `Insert`: insert a new data item with a specified key, or replace the item that the key
     /// has, which stays where it is in the order of use.
-    #[cfg(any(test, all(not(openttd_dedicated), feature = "opengl")))]
+    #[cfg(any(
+        test,
+        all(
+            not(openttd_dedicated),
+            any(
+                all(feature = "sdl2", feature = "opengl"),
+                all(windows, any(feature = "opengl", test))
+            )
+        )
+    ))]
     pub(crate) fn insert(&mut self, key: K, item: V) {
         if let Some(&index) = self.lookup.get(&key) {
             /* Replace old value. */
@@ -142,7 +160,16 @@ impl<K: Clone + Eq + Hash, V> LRUCache<K, V> {
 
     /// `Get`: get an item from the cache, and make it the one used last. The original throws if
     /// it has none; its callers ask first.
-    #[cfg(any(test, all(not(openttd_dedicated), feature = "opengl")))]
+    #[cfg(any(
+        test,
+        all(
+            not(openttd_dedicated),
+            any(
+                all(feature = "sdl2", feature = "opengl"),
+                all(windows, any(feature = "opengl", test))
+            )
+        )
+    ))]
     pub(crate) fn get(&mut self, key: &K) -> Option<&mut V> {
         let index = *self.lookup.get(key)?;
         /* Move to front if needed. */
