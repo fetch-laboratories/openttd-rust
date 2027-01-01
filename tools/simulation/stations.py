@@ -1270,7 +1270,7 @@ def prepare_commands(
         definition_grfs(folder / "grfs")
         scenario = {**scenario, "station_definition_dir": str(folder / "grfs")}
     executables = job.prepared_console("stations", adapter, folder)
-    if job.binaries["candidate"] == job.binaries["reference"]:
+    if job.original_twice():
         executables["candidate"] = executables["reference"]
     scenario = {**scenario, "save": str(source), "executables": executables}
     extra = f' "{folder / "grfs"}"' if "station_definition_dir" in scenario else ""

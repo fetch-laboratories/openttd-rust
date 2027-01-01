@@ -1168,7 +1168,7 @@ def command_coverage(execution: Execution) -> None:
             "--build",
             str(builds["reference"]),
             "--jobs",
-            str(max(1, args.jobs // 2)),
+            str(args.jobs),
             *simulate_args,
         ],
     )
@@ -1627,7 +1627,7 @@ def arguments(
         type=int,
         help=(
             "default: the free cores, and in a build slot at least its share, read "
-            "once the run has its slot; simulate and coverage give the games half, "
+            "once the run has its slot; simulate gives the games half, "
             "a scenario's two games running in turn"
         ),
     )

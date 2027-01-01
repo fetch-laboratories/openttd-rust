@@ -397,12 +397,16 @@ class Job:
     env: dict[str, str]
     benchmark: bool = False
 
+    def original_twice(self) -> bool:
+        """Whether the original plays both roles, as in `--self` and a coverage run."""
+        return (
+            self.binaries.get("candidate") == self.binaries.get("reference")
+            and self.env.get(CANDIDATE_BOTH) != "1"
+        )
+
     def counts_witnesses(self) -> bool:
         """Whether this job records and requires candidate branch witnesses."""
-        return not self.benchmark and (
-            self.binaries.get("candidate") != self.binaries.get("reference")
-            or self.env.get(CANDIDATE_BOTH) == "1"
-        )
+        return not self.benchmark and not self.original_twice()
 
     def reference(
         self,

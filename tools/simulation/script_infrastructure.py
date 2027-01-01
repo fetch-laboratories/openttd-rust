@@ -186,7 +186,9 @@ def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
         reason = re.search(
             rb"Reason: NOT_REACHED triggered at line \d+ of ([^\r\n]+)", run["stdout"]
         )
-        original = role == "reference" and job.env.get(CANDIDATE_BOTH) != "1"
+        original = job.original_twice() or (
+            role == "reference" and job.env.get(CANDIDATE_BOTH) != "1"
+        )
         site = b"slope_func.h" if original else b"script_road.rs"
         if reason is None or not reason.group(1).endswith(site):
             raise RuntimeError(f"{role} NOT_REACHED does not name {site.decode()}")

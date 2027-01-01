@@ -1,63 +1,52 @@
-"""Measure the default corpus on the pinned original; this is guidance, not evidence."""
+"""Measure what the default scenarios execute of the pinned original; this is guidance, not evidence.
+
+`coverage.py --show FILE:LINES...` lists the scenarios of the newest run that reach lines of the
+original, such as `station_cmd.cpp:5040` or `economy.cpp:550-640`."""
 
 import argparse
 import concurrent.futures
-import importlib.util
 import json
-import re
+import multiprocessing
 import shutil
+import subprocess
 import sys
 from collections.abc import Iterable, Mapping
+from dataclasses import dataclass
 from datetime import datetime, timezone
+from itertools import zip_longest
 from pathlib import Path
 from typing import Any, NotRequired, TypedDict, cast
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from validation_execution import run_logged  # noqa: E402
-
 import migration  # noqa: E402
 from simulation import core  # noqa: E402
+from simulation.sanitizers import REFERENCE_STOPS  # noqa: E402
 
-GCOVR = [
-    "uvx",
-    "--from",
-    "gcovr==8.4",
-    "gcovr",
-    "--no-markers",
-    "--no-exclude-noncode-lines",
-    "--include-internal-functions",
-    # Long cache-check games exceed gcovr's default 32-bit count heuristic.
-    "--gcov-suspicious-hits-threshold",
-    str(2**63),
-]
-
-
-class Branch(TypedDict):
-    count: int
+# Runs of a scenario in which the original stops by itself, by chance, until it does not.
+ATTEMPTS = 5
 
 
 class Line(TypedDict):
     line_number: int
+    function_name: str
     count: int
-    branches: list[Branch]
-    function_name: NotRequired[str]
+    branches: list[int]
 
 
 class Function(TypedDict):
-    name: NotRequired[str]
-    demangled_name: NotRequired[str]
-    lineno: int
+    name: str
+    demangled_name: str
+    start_line: int
     execution_count: int
 
 
 class Source(TypedDict):
-    file: str
     lines: list[Line]
     functions: list[Function]
 
 
-class Trace(TypedDict):
-    files: list[Source]
+# The sources of the original, by path below `src/`.
+Trace = dict[str, Source]
 
 
 class Counts(TypedDict):
@@ -81,8 +70,7 @@ class Report(TypedDict):
     files: list[FileSummary]
     unique_lines: dict[str, list[tuple[str, int]]]
     baseline: NotRequired[dict[str, Any]]
-    scenarios: NotRequired[list[str]]
-    uninstrumented_sources: NotRequired[list[str]]
+    failed: NotRequired[dict[str, str]]
 
 
 def counts(lines: list[Line]) -> Counts:
@@ -90,35 +78,51 @@ def counts(lines: list[Line]) -> Counts:
         lines=len({line["line_number"] for line in lines}),
         lines_covered=len({line["line_number"] for line in lines if line["count"]}),
         branches=sum(len(line["branches"]) for line in lines),
-        branches_covered=sum(
-            bool(b["count"]) for line in lines for b in line["branches"]
-        ),
+        branches_covered=sum(bool(b) for line in lines for b in line["branches"]),
     )
 
 
-def source_filters(inventory: list[str], root: Path) -> list[str]:
-    # gcovr detects absolute filters by their leading slash, before parsing regex.
-    # It reports resolved source paths, so the filter names the resolved root.
-    return [
-        "--filter",
-        re.escape(str(root.resolve()))
-        + "/(?:"
-        + "|".join(re.escape(path) for path in inventory)
-        + ")$",
-    ]
-
-
-def read_trace(path: Path) -> Trace:
-    trace: Trace = json.loads(path.read_text())
-    if not trace["files"] or not any(source["functions"] for source in trace["files"]):
-        raise RuntimeError(f"Empty original coverage: {path}")
-    return trace
+def merge(traces: Iterable[Trace]) -> Trace:
+    """Add counts up by line and function: a header's line has one entry in each object
+    that includes it, and a template's line one for each instance."""
+    lines: dict[str, dict[tuple[int, str], Line]] = {}
+    functions: dict[str, dict[str, Function]] = {}
+    for trace in traces:
+        for file, source in trace.items():
+            known_lines = lines.setdefault(file, {})
+            for line in source["lines"]:
+                key = (line["line_number"], line["function_name"])
+                if (old := known_lines.get(key)) is None:
+                    known_lines[key] = Line(**line)
+                else:
+                    old["count"] += line["count"]
+                    old["branches"] = [
+                        x + y
+                        for x, y in zip_longest(
+                            old["branches"], line["branches"], fillvalue=0
+                        )
+                    ]
+            known_functions = functions.setdefault(file, {})
+            for function in source["functions"]:
+                if (seen := known_functions.get(function["name"])) is None:
+                    known_functions[function["name"]] = Function(**function)
+                else:
+                    seen["execution_count"] += function["execution_count"]
+    return {
+        file: Source(
+            lines=[lines[file][key] for key in sorted(lines[file])],
+            functions=sorted(
+                functions[file].values(), key=lambda f: (f["start_line"], f["name"])
+            ),
+        )
+        for file in sorted(lines)
+    }
 
 
 def reached(trace: Trace) -> set[tuple[str, int]]:
     return {
-        (source["file"], line["line_number"])
-        for source in trace["files"]
+        (file, line["line_number"])
+        for file, source in trace.items()
         for line in source["lines"]
         if line["count"]
     }
@@ -127,24 +131,20 @@ def reached(trace: Trace) -> set[tuple[str, int]]:
 def summarize(merged: Trace, scenarios: Iterable[tuple[str, Trace]]) -> Report:
     """Keep physical lines unique across template instances; retain compiler branches."""
     files: list[FileSummary] = []
-    for source in merged["files"]:
-        functions = [
-            FunctionSummary(
-                **function,
-                **counts(
-                    [
-                        line
-                        for line in source["lines"]
-                        if line.get("function_name")
-                        == function.get("name", function.get("demangled_name"))
-                    ]
-                ),
-            )
-            for function in source["functions"]
-        ]
+    for file, source in merged.items():
+        by_function: dict[str, list[Line]] = {}
+        for line in source["lines"]:
+            by_function.setdefault(line["function_name"], []).append(line)
         files.append(
             FileSummary(
-                file=source["file"], **counts(source["lines"]), functions=functions
+                file=file,
+                **counts(source["lines"]),
+                functions=[
+                    FunctionSummary(
+                        **function, **counts(by_function.get(function["name"], []))
+                    )
+                    for function in source["functions"]
+                ],
             )
         )
     owners: dict[tuple[str, int], str | None] = {}
@@ -198,6 +198,13 @@ def markdown(report: Report) -> str:
         for f in files[:20]
     ]
     zero = [name for name, lines in report["unique_lines"].items() if not lines]
+    if failed := report.get("failed"):
+        text += [
+            "",
+            f"## Scenarios left out, which failed ({len(failed)})",
+            "",
+            *[f"- `{name}`: {reason}" for name, reason in failed.items()],
+        ]
     text += [
         "",
         f"## Scenarios with no unique original line ({len(zero)} of {len(report['unique_lines'])})",
@@ -208,71 +215,113 @@ def markdown(report: Report) -> str:
     return "\n".join(text)
 
 
-def checked(command: list[str], log: Path, env: dict[str, str]) -> None:
-    if run_logged(command, cwd=core.ROOT, env=env, log=log, phase=log.stem):
-        raise RuntimeError(f"Coverage command failed; see {log}")
+def original_path(name: str, folder: Path) -> str | None:
+    """The path below the original's `src/` of a source as gcov names it, or None: from the
+    compile's folder, or from the original's own folder, which `gcov -s` cuts off."""
+    sources = (migration.REFERENCE / "src").resolve()
+    for start in (folder, migration.REFERENCE):
+        path = (start / name).resolve()
+        if path.is_relative_to(sources) and path.is_file():
+            return str(path.relative_to(sources))
+    return None
 
 
-def collect(
-    prefix: Path, output: Path, build: Path, filters: list[str], env: dict[str, str]
-) -> None:
-    """Merge process trees before gcovr, retaining the absolute object-path layout."""
-    processes = sorted(prefix.iterdir())
-    if not processes or any(not list(process.rglob("*.gcda")) for process in processes):
-        raise RuntimeError(f"Missing process coverage in {prefix}")
-    merged = prefix / "merged"
-    shutil.move(processes[0], merged)
-    for process in processes[1:]:
-        temporary = prefix / "merge-next"
-        checked(
-            ["gcov-tool", "merge", str(merged), str(process), "-o", str(temporary)],
-            prefix / "merge.log",
-            env,
-        )
-        shutil.rmtree(merged)
-        shutil.rmtree(process)
-        temporary.rename(merged)
-    for data in merged.rglob("*.gcda"):
-        original = Path("/") / data.relative_to(merged)
-        notes = original.with_suffix(".gcno")
+def read_counters(tree: Path) -> Trace:
+    """Read a tree of `.gcda` files with gcov itself. It prints to a pipe, so runs side by
+    side share no file, as gcovr's did in the one object directory (#1719)."""
+    # gcov looks for an object's notes beside its counters.
+    for data in (objects := sorted(tree.rglob("*.gcda"))):
+        notes = (Path("/") / data.relative_to(tree)).with_suffix(".gcno")
         if not notes.is_file():
             raise RuntimeError(f"Missing instrumentation notes: {notes}")
         data.with_suffix(".gcno").symlink_to(notes)
-    checked(
-        [
-            *GCOVR,
-            "--root",
-            str(migration.REFERENCE),
-            "--object-directory",
-            str(build),
-            *filters,
-            "--json",
-            str(output),
-            str(merged),
-        ],
-        output.with_suffix(".log"),
-        env,
-    )
+    command = ["gcov", "--json-format", "--stdout", "--branch-probabilities"]
+    # Only the original's sources: the system headers are four fifths of the output.
+    command += ["--relative-only", "--source-prefix", str(migration.REFERENCE)]
+    output = subprocess.run(
+        [*command, *map(str, objects)], cwd=tree, capture_output=True, check=True
+    ).stdout
+    paths: dict[tuple[str, str], str | None] = {}
+
+    def traces() -> Iterable[Trace]:
+        for document in filter(None, output.splitlines()):
+            compiled = json.loads(document)
+            folder = compiled["current_working_directory"]
+            for source in compiled["files"]:
+                key = (folder, source["file"])
+                if key not in paths:
+                    paths[key] = original_path(source["file"], Path(folder))
+                if (path := paths[key]) is None or path.startswith("3rdparty/"):
+                    continue
+                yield {
+                    path: Source(
+                        lines=[
+                            Line(
+                                line_number=line["line_number"],
+                                function_name=line.get("function_name", ""),
+                                count=line["count"],
+                                branches=[b["count"] for b in line["branches"]],
+                            )
+                            for line in source["lines"]
+                        ],
+                        functions=[
+                            Function(
+                                name=function["name"],
+                                demangled_name=function["demangled_name"],
+                                start_line=function["start_line"],
+                                execution_count=function["execution_count"],
+                            )
+                            for function in source["functions"]
+                        ],
+                    )
+                }
+
+    return merge(traces())
+
+
+def collect(prefix: Path, output: Path) -> None:
+    """Merge the counters of a scenario's games, read them and drop them."""
+    processes = sorted(prefix.iterdir())
+    if not processes or any(not list(process.rglob("*.gcda")) for process in processes):
+        raise RuntimeError(f"Missing process coverage in {prefix}")
+    merged = processes[0]
+    for number, process in enumerate(processes[1:]):
+        target = prefix / f"merged-{number}"
+        subprocess.run(
+            ["gcov-tool", "merge", str(merged), str(process), "-o", str(target)],
+            check=True,
+            capture_output=True,
+        )
+        shutil.rmtree(merged)
+        shutil.rmtree(process)
+        merged = target
+    trace = read_counters(merged)
+    if not reached(trace):
+        raise RuntimeError(f"Empty original coverage: {output}")
+    output.write_text(json.dumps(trace))
     shutil.rmtree(prefix)
 
 
-def measure(
-    scenario: Mapping[str, Any],
-    binary: Path,
-    runtime: Path,
-    out: Path,
-    build: Path,
-    filters: list[str],
-    timeout: int,
-) -> str:
+@dataclass(frozen=True)
+class Original:
+    """The instrumented original of a run, and the run's folder."""
+
+    binary: Path
+    runtime: Path
+    out: Path
+    timeout: int
+
+
+def measure(scenario: Mapping[str, Any], original: Original) -> None:
+    """Run a scenario on the instrumented original and leave its counters in `profiles/`."""
     name = scenario["name"]
-    folder = out / "runs" / name
+    folder = original.out / "runs" / name
     folder.mkdir(parents=True)
-    prefix = out / "profiles" / name
+    prefix = original.out / "profiles" / name
     prefix.mkdir(parents=True)
     env = dict(migration.environment(), OPENTTD_COVERAGE_PREFIX=str(prefix))
-    binaries = dict(reference=binary, candidate=binary)
-    builds = dict(reference=runtime, candidate=runtime)
+    binaries = dict(reference=original.binary, candidate=original.binary)
+    builds = dict(reference=original.runtime, candidate=original.runtime)
     last = cast(core.Run, {})
 
     def reference_game(
@@ -303,7 +352,7 @@ def measure(
             builds,
             folder,
             20,
-            timeout,
+            original.timeout,
             env,
             game_runner=reference_game,
         )
@@ -315,36 +364,106 @@ def measure(
         raise RuntimeError(
             f"Reference scenario failed: {name}; see {folder / 'result.json'}"
         )
-    output = out / "traces" / f"{name}.json"
-    collect(prefix, output, build, filters, env)
     shutil.rmtree(folder)
-    return name
 
 
-def main() -> None:
+def measure_all(
+    scenarios: list[core.Scenario], original: Original, jobs: int
+) -> dict[str, str]:
+    """Measure every scenario, and return why each that failed did: one failure ends no other."""
+    failed: dict[str, str] = {}
+    out = original.out
+
+    def one(scenario: core.Scenario) -> None:
+        name = scenario["name"]
+        profiles = out / "profiles" / name
+        # The original may stop by chance here, as a sanitized run expects it to.
+        attempts = ATTEMPTS if name in REFERENCE_STOPS else 1
+        try:
+            for attempt in range(1, attempts + 1):
+                try:
+                    measure(scenario, original)
+                    break
+                except RuntimeError:
+                    if attempt == attempts:
+                        raise
+                    shutil.rmtree(out / "runs" / name)
+                    shutil.rmtree(profiles)
+            # A process of its own: reading the counters is Python work.
+            reader.submit(collect, profiles, out / "traces" / f"{name}.json").result()
+        except Exception as error:  # noqa: BLE001
+            failed[name] = f"{type(error).__name__}: {error}"
+            print(f"coverage {name}: left out, {failed[name]}", flush=True)
+
+    with (
+        concurrent.futures.ProcessPoolExecutor(
+            jobs, mp_context=multiprocessing.get_context("spawn")
+        ) as reader,
+        concurrent.futures.ThreadPoolExecutor(jobs) as pool,
+    ):
+        list(pool.map(one, scenarios))
+    return dict(sorted(failed.items()))
+
+
+def read_trace(path: Path) -> Trace:
+    return cast(Trace, json.loads(path.read_text()))
+
+
+def show(run: Path, places: list[str]) -> list[str]:
+    """Each executable line of `FILE:LINE` or `FILE:FIRST-LAST`, with the scenarios that reach it."""
+    wanted: dict[str, set[int]] = {}
+    for place in places:
+        file, _, numbers = place.removeprefix("src/").rpartition(":")
+        first, _, last = numbers.partition("-")
+        wanted.setdefault(file, set()).update(range(int(first), int(last or first) + 1))
+    hits: dict[tuple[str, int], dict[str, int]] = {}
+    for path in sorted((run / "traces").glob("*.json")):
+        trace = read_trace(path)
+        for file, lines in wanted.items():
+            if file not in trace:
+                raise SystemExit(f"{file} is no measured source of the original")
+            for line in trace[file]["lines"]:
+                if line["line_number"] in lines:
+                    found = hits.setdefault((file, line["line_number"]), {})
+                    if line["count"]:
+                        found[path.stem] = found.get(path.stem, 0) + line["count"]
+    text = []
+    for (file, number), found in sorted(hits.items()):
+        source = (migration.REFERENCE / "src" / file).read_text().splitlines()
+        most = sorted(found, key=lambda name: (-found[name], name))[:5]
+        text += [
+            f"{file}:{number}: {source[number - 1].strip()}",
+            f"    {len(found)} scenarios"
+            + "".join(f", {name} {found[name]}" for name in most),
+        ]
+    return text
+
+
+def newest_run() -> Path:
+    reports = sorted((migration.LOCAL / "coverage").glob("*/report.json"))
+    if not reports:
+        raise SystemExit(
+            "No finished run: start one with `python3 tools/migration.py coverage`."
+        )
+    return reports[-1].parent
+
+
+def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--build", type=Path, required=True)
+    parser.add_argument("--build", type=Path)
     parser.add_argument("--jobs", type=int, default=1)
-    parser.add_argument("--timeout", type=int, default=600)
+    parser.add_argument("--timeout", type=int, default=1800)
+    parser.add_argument("--show", nargs="+", metavar="FILE:LINES")
     args = parser.parse_args()
+    if args.show:
+        run = newest_run()
+        print(f"{run.name}:", *show(run, args.show), sep="\n")
+        return 0
+    if args.build is None:
+        parser.error("--build is required to measure")
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S.%fZ")
     out = migration.LOCAL / "coverage" / stamp
-    out.mkdir(parents=True)
-    (out / "traces").mkdir()
-    spec = importlib.util.spec_from_file_location(
-        "port_metrics", core.ROOT / "tools/port-metrics.py"
-    )
-    assert spec is not None and spec.loader is not None
-    metrics = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(metrics)
-    inventory = [
-        path
-        for path in migration.git(
-            "ls-files", "src", cwd=migration.REFERENCE
-        ).splitlines()
-        if metrics.simulation_source(path)
-    ]
-    filters = source_filters(inventory, migration.REFERENCE)
+    (out / "traces").mkdir(parents=True)
     env = migration.environment()
     runtime = out / "reference-runtime"
     with migration.candidate_lock(args.build, shared=True):
@@ -353,25 +472,6 @@ def main() -> None:
         for module in core.adapter_modules():
             kind = module.__name__.rsplit(".", 1)[1]
             module.adapter(args.build, runtime / kind, env)
-        for data in args.build.rglob("*.gcda"):
-            data.unlink()
-        checked(
-            [
-                *GCOVR,
-                "--root",
-                str(migration.REFERENCE),
-                "--object-directory",
-                str(args.build),
-                *filters,
-                "--json",
-                str(out / "traces/zero.json"),
-                str(args.build),
-                str(runtime),
-            ],
-            out / "zero.log",
-            env,
-        )
-        read_trace(out / "traces/zero.json")
         scenarios = core.scenario_list(False)
         for module in core.scenario_modules():
             if hasattr(module, "AI_FOLDER"):
@@ -380,51 +480,26 @@ def main() -> None:
                 for scenario in scenarios:
                     if module.uses_ai(scenario):
                         scenario["scenario_ai"] = str(frozen)
-        with concurrent.futures.ThreadPoolExecutor(args.jobs) as pool:
-            futures = [
-                pool.submit(
-                    measure, s, binary, runtime, out, args.build, filters, args.timeout
-                )
-                for s in scenarios
-            ]
-            try:
-                names = sorted(
-                    future.result()
-                    for future in concurrent.futures.as_completed(futures)
-                )
-            except Exception:
-                for future in futures:
-                    future.cancel()
-                raise
-        checked(
-            [
-                *GCOVR,
-                "--root",
-                str(migration.REFERENCE),
-                "--json-add-tracefile",
-                str(out / "traces/*.json"),
-                "--json",
-                str(out / "merged.json"),
-            ],
-            out / "merge.log",
-            env,
+        failed = measure_all(
+            scenarios, Original(binary, runtime, out, args.timeout), args.jobs
         )
+        traces = sorted((out / "traces").glob("*.json"))
+        if not traces:
+            raise RuntimeError("No scenario was measured")
         report = summarize(
-            read_trace(out / "merged.json"),
-            ((name, read_trace(out / "traces" / f"{name}.json")) for name in names),
+            merge(map(read_trace, traces)),
+            ((path.stem, read_trace(path)) for path in traces),
         )
-        report.update(
-            baseline=migration.BASELINE,
-            scenarios=names,
-            uninstrumented_sources=sorted(
-                set(inventory) - {f["file"] for f in report["files"]}
-            ),
-        )
+        report.update(baseline=migration.BASELINE, failed=failed)
         (out / "report.json").write_text(json.dumps(report, indent=2) + "\n")
         (out / "summary.md").write_text(markdown(report))
         migration.ensure_reference()
+        # The adapters are games of half a gigabyte each.
+        shutil.rmtree(runtime)
+        shutil.rmtree(out / "profiles")
     print(f"Coverage report: {out / 'summary.md'}", flush=True)
+    return int(bool(failed))
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())
