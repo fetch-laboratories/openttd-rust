@@ -19,7 +19,6 @@
 #include <utility>
 #include "../rust/linkgraph_ffi.h"
 #include "../rust/services_ffi.h"
-#include <span>
 
 class LinkGraph;
 
@@ -45,7 +44,6 @@ public:
 	struct BaseEdge : OpenTTDLiveEdge {
 		BaseEdge(NodeID dest_node = INVALID_NODE) { openttd_rust_live_edge_init(this, dest_node); }
 	};
-	static uint32_t EdgeTravelTime(const OpenTTDLiveEdge &edge) { return static_cast<uint32_t>(edge.travel_time_sum / edge.capacity); }
 
 	/**
 	 * Node of the link graph. contains all relevant information from the associated
@@ -56,15 +54,9 @@ public:
 	struct BaseNode {
 		OpenTTDLiveGraph *owner;
 		NodeID id;
-		const OpenTTDLiveNode &Record() const { return this->owner->nodes[this->id]; }
-		uint Supply() const { return this->Record().supply; }
-		StationID Station() const { return StationID(this->Record().station); }
 		void UpdateSupply(uint supply) { openttd_rust_live_node_update_supply(this->owner, this->id, supply); }
 		void UpdateEdge(NodeID to, uint capacity, uint usage, uint32_t time, EdgeUpdateModes modes) { openttd_rust_live_node_update_edge(this->owner, this->id, to, capacity, usage, time, modes.base()); }
 		void AddEdge(NodeID to, uint capacity, uint usage, uint32_t time, EdgeUpdateModes modes) { openttd_rust_live_node_add_edge(this->owner, this->id, to, capacity, usage, time, modes.base()); }
-		bool HasEdgeTo(NodeID to) const { const auto &edges = this->Record().edges; auto it = std::ranges::lower_bound(edges, to, {}, &OpenTTDLiveEdge::dest_node); return it != edges.end() && it->dest_node == to; }
-		const OpenTTDLiveEdge &operator[](NodeID to) const { const auto &edges = this->Record().edges; auto it = std::ranges::lower_bound(edges, to, {}, &OpenTTDLiveEdge::dest_node); assert(it != edges.end() && it->dest_node == to); return *it; }
-		std::span<const OpenTTDLiveEdge> Edges() const { return this->Record().edges; }
 	};
 
 	/**
@@ -125,16 +117,6 @@ public:
 	 * @return Cargo type.
 	 */
 	inline CargoType Cargo() const { return this->Record().cargo; }
-
-	/**
-	 * Scale a value to its monthly equivalent, based on last compression.
-	 * @param base Value to be scaled.
-	 * @return Scaled value.
-	 */
-	inline uint Monthly(uint base) const
-	{
-		return openttd_rust_live_graph_monthly(this->owner, base);
-	}
 
 	NodeID AddNode(::Station *st) { return openttd_rust_live_graph_add_station(this->owner, &st->Record()); }
 	void RemoveNode(NodeID id) { openttd_rust_live_graph_remove(this->owner, id, &GetRustLiveGraphServices()); }

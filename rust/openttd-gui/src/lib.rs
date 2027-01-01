@@ -32,6 +32,7 @@ mod house_picker_gui;
 mod industry_gui;
 mod intro_gui;
 mod league_gui;
+mod linkgraph_gui;
 mod main_gui;
 mod misc_gui;
 mod network_chat_gui;
@@ -145,6 +146,11 @@ static RUST_WINDOW_DESCS: &[(&str, u32, &RustWindowDesc)] = &[
     ("intro_gui.cpp", 0, &intro_gui::SELECT_GAME_DESC),
     ("league_gui.cpp", 0, &league_gui::PERFORMANCE_LEAGUE_DESC),
     ("league_gui.cpp", 1, &league_gui::SCRIPT_LEAGUE_DESC),
+    (
+        "linkgraph/linkgraph_gui.cpp",
+        0,
+        &linkgraph_gui::LINKGRAPH_LEGEND_DESC,
+    ),
     ("main_gui.cpp", 0, &main_gui::MAIN_WINDOW_DESC),
     ("misc_gui.cpp", 0, &misc_gui::LAND_INFO_DESC),
     ("misc_gui.cpp", 1, &misc_gui::ABOUT_DESC),

@@ -807,10 +807,10 @@ impl WidgetRef {
                 to_backup
                     & (TransparencyOption::TO_SIGNS.bit() | TransparencyOption::TO_TEXT.bit()),
             );
-            draw_window_viewport(viewport.as_ptr(), corner);
+            draw_window_viewport(w, viewport.as_ptr(), corner);
             set_transparency_opt(to_backup);
         } else {
-            draw_window_viewport(viewport.as_ptr(), corner);
+            draw_window_viewport(w, viewport.as_ptr(), corner);
         }
 
         // Optionally shade the viewport.

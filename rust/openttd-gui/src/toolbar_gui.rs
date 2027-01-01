@@ -230,7 +230,6 @@ use openttd_kernels::gui_api::show_gs_config_window;
 use openttd_kernels::gui_api::show_highscore_table;
 use openttd_kernels::gui_api::show_industry_cargoes_window;
 use openttd_kernels::gui_api::show_last_news_message;
-use openttd_kernels::gui_api::show_link_graph_legend;
 use openttd_kernels::gui_api::show_music_window;
 use openttd_kernels::gui_api::show_newgrf_settings;
 use openttd_kernels::gui_api::show_save_load_dialog;
@@ -1129,7 +1128,7 @@ fn menu_click_map(index: i32) -> CallBackFunction {
         Some(MapMenuEntries::MME_SHOW_EXTRAVIEWPORTS) => {
             show_extra_viewport_window(TileIndex::INVALID_TILE);
         }
-        Some(MapMenuEntries::MME_SHOW_LINKGRAPH) => show_link_graph_legend(),
+        Some(MapMenuEntries::MME_SHOW_LINKGRAPH) => crate::linkgraph_gui::show_link_graph_legend(),
         Some(MapMenuEntries::MME_SHOW_SIGNLISTS) => {
             show_sign_list();
         }

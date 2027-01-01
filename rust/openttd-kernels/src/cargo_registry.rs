@@ -483,7 +483,19 @@ impl TownProductionCargoes {
 
 /// `_sorted_cargo_specs`, in order.
 pub fn iterate_sorted_cargo_specs() -> impl Iterator<Item = CargoSpecRef> {
-    (0..list_parts(sorted_cargo_specs()).1).map(|index| list_at(sorted_cargo_specs(), index))
+    (0..sorted_cargo_specs_len()).map(sorted_cargo_spec)
+}
+
+/// `_sorted_cargo_specs.size()`.
+#[must_use]
+pub fn sorted_cargo_specs_len() -> usize {
+    list_parts(sorted_cargo_specs()).1
+}
+
+/// `_sorted_cargo_specs[index]`.
+#[must_use]
+pub fn sorted_cargo_spec(index: usize) -> CargoSpecRef {
+    list_at(sorted_cargo_specs(), index)
 }
 
 /// `_sorted_standard_cargo_specs`, in order.

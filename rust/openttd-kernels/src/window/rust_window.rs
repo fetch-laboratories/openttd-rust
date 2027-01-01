@@ -274,7 +274,6 @@ use super::opening::bring_window_to_front_by_id;
 use crate::game_state::ServiceSlot;
 use crate::services_assert::native_assert;
 use crate::timer_window::WindowState;
-use crate::viewport_type::Viewport;
 use crate::window_gui::{WindowHandlerTable, WindowRecord, WindowRef};
 use crate::window_type::WindowNumber;
 use std::any::TypeId;
@@ -289,8 +288,6 @@ crate::abi::service_table! {
         pub delete_window: extern "C" fn(*mut WindowRecord),
         /// `new RustWindow(desc, handler)`: a window without data, in front of all others.
         pub new_rust_window: extern "C" fn(*mut WindowDesc, *const WindowHandlerTable) -> *mut WindowRecord,
-        /// `new ViewportData()`. The window that gets it frees it.
-        pub new_viewport_data: extern "C" fn() -> *mut Viewport,
     }
 }
 

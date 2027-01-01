@@ -34,7 +34,6 @@ extern "C" fn delete_window(w: *mut WindowRecord) {
 static WINDOWS: Services = Services {
     delete_window,
     new_rust_window,
-    ..Services::TEST_TABLE
 };
 static SYSTEM: SystemServices = SystemServices::TEST_TABLE;
 

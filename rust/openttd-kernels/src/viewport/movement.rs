@@ -12,12 +12,15 @@
 //! of a window or its viewport is borrowed over them: every member is loaded where the original
 //! reads it.
 
-use super::{SIZE, map_xyz_to_viewport, services};
+use super::{SIZE, map_xyz_to_viewport};
 use crate::base_station_base::{self, BaseStation};
+use crate::cargo_type::CargoTypes;
+use crate::company_type::CompanyMask;
 use crate::geometry_type::Point;
 use crate::gfx_func::cursor::cursor;
 use crate::gfx_func::screen::{gfx_scroll, redraw_screen_rect, screen_size};
 use crate::landscape::{inverse_remap_coords2, remap_coords, remap_coords2};
+use crate::linkgraph::overlay::SharedLinkGraphOverlay;
 use crate::map_func::{Map, World};
 use crate::math::{clamp, is_inside_bs, is_inside_mm};
 use crate::movement;
@@ -26,7 +29,7 @@ use crate::settings_type::settings_client;
 use crate::tile_type::{TILE_PIXELS, TILE_SIZE, TileIndex};
 use crate::vehicle_type::VehicleID;
 use crate::viewport_func::do_zoom_in_out_window;
-use crate::viewport_type::{Viewport, ViewportRef, ZoomStateChange};
+use crate::viewport_type::{OwnedViewport, ViewportRef, ZoomStateChange};
 use crate::widgets::WID_VV_LOCATION;
 use crate::window::find_window_from_pt;
 use crate::window::list::{window_in_front_of, windows_from_back};
@@ -428,27 +431,61 @@ pub fn update_viewport_position(w: WindowRef, delta_ms: u32) {
     }
 }
 
+/// `w->viewport->overlay`: clone the link graph overlay attached to `w`'s viewport, if any.
+#[must_use]
+#[expect(
+    unsafe_code,
+    reason = "reads the overlay handle behind a live window viewport record"
+)]
+pub fn viewport_overlay(w: WindowRef) -> Option<SharedLinkGraphOverlay> {
+    let vp = w.viewport()?;
+    // SAFETY: A window's viewport is an `OwnedViewport` allocated by `alloc_window_viewport`
+    // with `base` at offset 0.
+    unsafe { (*OwnedViewport::from_base(vp.as_ptr())).overlay.clone() }
+}
+
 /// `RebuildViewportOverlay`: read the links of the overlay of the window's viewport again, if it
 /// shows any, and repaint the window.
 pub fn rebuild_viewport_overlay(w: WindowRef) {
-    (services().rebuild_viewport_overlay)(w.as_ptr());
+    let Some(overlay) = viewport_overlay(w) else {
+        return;
+    };
+    if overlay.company_mask().any() && overlay.cargo_mask().base() != 0 {
+        overlay.set_dirty();
+        w.set_dirty();
+    }
 }
 
 /// `w->viewport->overlay = std::make_shared<LinkGraphOverlay>(w, widget, 0, CompanyMask{}, scale)`:
-/// give the viewport of a window an overlay that shows no links yet. It goes with #1516.
+/// give the viewport of a window an overlay that shows no links yet.
+#[expect(
+    unsafe_code,
+    reason = "stores the overlay handle behind a live window viewport record"
+)]
 pub fn new_viewport_overlay(w: WindowRef, widget: WidgetID, scale: u32) {
-    (services().new_viewport_overlay)(w.as_ptr(), widget, scale);
+    let vp = w.viewport_data();
+    let overlay =
+        SharedLinkGraphOverlay::new(widget, CargoTypes::from_base(0), CompanyMask::EMPTY, scale);
+    // SAFETY: A window's viewport is an `OwnedViewport` allocated by `alloc_window_viewport`
+    // with `base` at offset 0, accessed serially under the game-state mutex.
+    unsafe {
+        (*OwnedViewport::from_base_mut(vp.as_ptr())).overlay = Some(overlay);
+    }
 }
 
 /// `LinkGraphOverlay::ShowTooltip` of the overlay of the window's viewport: show the tip of the link
-/// at `pt`. Returns whether there is one. It goes with #1516.
+/// at `pt`. Returns whether there is one.
+///
+/// # Panics
+/// Panics if `w` does not have a viewport with an attached overlay.
 #[must_use]
 pub fn show_viewport_overlay_tooltip(
     w: WindowRef,
     pt: Point,
     close_cond: TooltipCloseCondition,
 ) -> bool {
-    (services().show_viewport_overlay_tooltip)(w.as_ptr(), pt, close_cond) != 0
+    let overlay = viewport_overlay(w).expect("window viewport has an overlay");
+    overlay.show_tooltip(w, pt, close_cond)
 }
 
 /// `ConstrainAllViewportsZoom`: bring the zoom of every viewport within the limits of the
@@ -583,7 +620,7 @@ pub fn scroll_window_to_tile(tile: TileIndex, w: WindowRef, instant: bool) -> bo
 }
 
 /// `GetViewportStationMiddle`: where on the screen the place of a station's sign is.
-fn get_viewport_station_middle(vp: &Viewport, st: *const BaseStation) -> Point {
+pub(crate) fn get_viewport_station_middle(vp: ViewportRef, st: *const BaseStation) -> Point {
     let world = World::new(shared());
     let (size_x, size_y) = world.size();
     let last = |size: u32| size.cast_signed() * SIZE - 1;
@@ -596,9 +633,10 @@ fn get_viewport_station_middle(vp: &Viewport, st: *const BaseStation) -> Point {
     );
 
     let p = remap_coords(x, y, z);
+    let zoom = vp.zoom();
     Point {
-        x: un_scale_by_zoom(p.x.wrapping_sub(vp.virtual_left), vp.zoom).wrapping_add(vp.left),
-        y: un_scale_by_zoom(p.y.wrapping_sub(vp.virtual_top), vp.zoom).wrapping_add(vp.top),
+        x: un_scale_by_zoom(p.x.wrapping_sub(vp.virtual_left()), zoom).wrapping_add(vp.left()),
+        y: un_scale_by_zoom(p.y.wrapping_sub(vp.virtual_top()), zoom).wrapping_add(vp.top()),
     }
 }
 
@@ -618,30 +656,6 @@ pub(crate) fn main_view() -> Option<(Point, ZoomLevel)> {
 /// The window that C++ passed, which is live.
 fn window_ref(w: *mut WindowRecord) -> WindowRef {
     WindowRef::from_ptr(w).expect("a live window")
-}
-
-/// Store a place on the map, whose coordinates the original leaves at -1 where there is none.
-#[expect(unsafe_code, reason = "stores to the caller's point")]
-fn store_place(place: Option<Point>, pt: *mut Point) {
-    let place = place.unwrap_or(Point { x: -1, y: -1 });
-    // SAFETY: Each export that calls this has a writable `pt`.
-    unsafe { pt.write(place) };
-}
-
-/// `GetViewportStationMiddle`.
-///
-/// # Safety
-/// `vp` and `st` are live, and `pt` is writable.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_get_viewport_station_middle(
-    vp: *const Viewport,
-    st: *const BaseStation,
-    pt: *mut Point,
-) {
-    // SAFETY: This function's contract; the copy ends the read.
-    let vp = unsafe { vp.read() };
-    store_place(Some(get_viewport_station_middle(&vp, st)), pt);
 }
 
 /// `ScrollMainWindowToTile`.
