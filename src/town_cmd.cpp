@@ -23,7 +23,6 @@
 #include "error.h"
 #include "object.h"
 #include "genworld.h"
-#include "newgrf_debug.h"
 #include "newgrf_house.h"
 #include "newgrf_text.h"
 #include "tunnelbridge_map.h"

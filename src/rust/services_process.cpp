@@ -5,7 +5,7 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-/** @file services_process.cpp Process-lifetime encoded-string, news, script-event, script-object, window and framerate tables bound once for Rust. */
+/** @file services_process.cpp Process-lifetime encoded-string, news, script-event, script-object and framerate tables bound once for Rust. */
 #include "../stdafx.h"
 #include "encoded_adapter.hpp"
 #include "framerate_ffi.h"
@@ -15,7 +15,6 @@
 #include "service_table_check.hpp"
 #include "session_ffi.h"
 #include "string_services.h"
-#include "window_ffi.h"
 #include "../console_func.h"
 #include "../console_type.h"
 #include "../debug.h"
@@ -26,7 +25,6 @@
 #include "../network/network_func.h"
 #include "../network/network_internal.h"
 #include "../network/network_type.h"
-#include "../newgrf_debug.h"
 #include "../script/api/script_event_types.hpp"
 #include "../strings_func.h"
 #include "../tilehighlight_func.h"
@@ -142,7 +140,7 @@ static_assert(WC_COMPANY_COLOUR == 28 && WC_SELECT_STATION == 30 && WC_TOWN_DIRE
 static_assert(WC_STATION_LIST == 40 && WC_TRAINS_LIST == 41 && WC_ROADVEH_LIST == 42 && WC_SHIPS_LIST == 43 && WC_AIRCRAFT_LIST == 44 && WC_TOWN_VIEW == 45);
 static_assert(WC_VEHICLE_VIEW == 46 && WC_STATION_VIEW == 47 && WC_VEHICLE_DEPOT == 48 && WC_INDUSTRY_VIEW == 50 && WC_COMPANY == 51 && WC_BUILD_VEHICLE == 54);
 static_assert(WC_BUILD_TOOLBAR == 3 && WC_REPLACE_VEHICLE == 26);
-static_assert(WC_BUILD_SIGNAL == 7 && WC_BUILD_STATION == 56 && WC_FOUND_TOWN == 61 && WC_CHEATS == 93 && WC_SPRITE_ALIGNER == 101);
+static_assert(WC_BUILD_SIGNAL == 7 && WC_BUILD_STATION == 56 && WC_FOUND_TOWN == 61 && WC_CHEATS == 93 && WC_NEWGRF_INSPECT == 100 && WC_SPRITE_ALIGNER == 101);
 static_assert(WC_SCRIPT_SETTINGS == 19 && WC_SCRIPT_LIST == 37 && WC_CONSOLE == 95 && WC_SCRIPT_DEBUG == 99);
 static_assert(WC_MAIN_TOOLBAR == 1 && WC_BUILD_INDUSTRY == 62 && WC_CLIENT_LIST == 68 && WC_NETWORK_STATUS_WINDOW == 69 && WC_SEND_NETWORK_MSG == 72 && WC_COMPANY_LEAGUE == 81);
 static_assert(WC_INDUSTRY_PRODUCTION == 84 && WC_TOWN_CARGO_GRAPH == 85 && WC_ENGINE_PREVIEW == 88 && WC_GAME_OPTIONS == 91 && WN_NETWORK_STATUS_WINDOW_JOIN == 0);
@@ -153,12 +151,6 @@ static_assert(VIWD_CONSIST_CHANGED == -3);
 static_assert(WID_SV_CLOSE_AIRPORT == 11);
 static_assert(WID_VV_START_STOP == 2 && WID_VV_LOCATION == 4 && WID_VV_REFIT == 7);
 
-static const OpenTTDWindowServices _rust_window_services{
-	.delete_newgrf_inspect_window = [](uint8_t feature, uint32_t index) noexcept { DeleteNewGRFInspectWindow(static_cast<GrfSpecFeature>(feature), index); },
-	.invalidate_newgrf_inspect_window = [](uint8_t feature, uint32_t index) noexcept { InvalidateNewGRFInspectWindow(static_cast<GrfSpecFeature>(feature), index); },
-};
-[[maybe_unused]] static const bool _rust_window_bound = (openttd_rust_window_bind(&_rust_window_services), true);
-#include "abi-visit-OpenTTDWindowServices.hpp"
 static_assert(PFE_GAMELOOP == 0 && PFE_GL_ECONOMY == 1 && PFE_GL_TRAINS == 2 && PFE_GL_ROADVEHS == 3 && PFE_GL_SHIPS == 4 && PFE_GL_AIRCRAFT == 5 && PFE_GL_LANDSCAPE == 6 && PFE_GL_LINKGRAPH == 7 && PFE_DRAWING == 8 && PFE_DRAWWORLD == 9 && PFE_SOUND == 11 && PFE_ALLSCRIPTS == 12 && PFE_GAMESCRIPT == 13 && PFE_AI0 == 14);
 static_assert(sizeof(PerformanceMeasurer) == sizeof(OpenTTDPerformanceMeasurer) && alignof(PerformanceMeasurer) == alignof(OpenTTDPerformanceMeasurer));
 static_assert(sizeof(PerformanceAccumulator) == sizeof(OpenTTDPerformanceAccumulator) && alignof(PerformanceAccumulator) == alignof(OpenTTDPerformanceAccumulator));
@@ -181,4 +173,4 @@ const OpenTTDFramerateServices &GetRustFramerateServices() noexcept { return _ru
 [[maybe_unused]] static const bool _rust_framerate_bound = (openttd_rust_framerate_bind(&_rust_framerate_services), true);
 #include "abi-visit-OpenTTDFramerateServices.hpp"
 /** The tables bound once for the process. */
-bool CheckAbi_process() { return AbiServicesComplete(_rust_framerate_services) && AbiServicesComplete(_rust_script_event_services) && AbiServicesComplete(_rust_script_object_services) && AbiServicesComplete(_rust_window_services); }
+bool CheckAbi_process() { return AbiServicesComplete(_rust_framerate_services) && AbiServicesComplete(_rust_script_event_services) && AbiServicesComplete(_rust_script_object_services); }

@@ -14,7 +14,6 @@
 #include "../industry_type.h"
 #include "../network/network_content.h"
 #include "../newgrf_config.h"
-#include "../newgrf_debug.h"
 #include "../openttd.h"
 #include "../script/script_gui.h"
 #include "../smallmap_gui.h"
@@ -58,7 +57,6 @@ static const OpenTTDWindowOpeners _rust_window_openers{
 	},
 	.initialize_music = []() noexcept { InitializeMusic(); },
 	.initialize_script_gui = []() noexcept { InitializeScriptGui(); },
-	.is_newgrf_inspectable = [](uint8_t feature, uint32_t index) noexcept -> uint8_t { return IsNewGRFInspectable(static_cast<GrfSpecFeature>(feature), index) ? 1 : 0; },
 	.query_callback = [](void *proc, OpenTTDWindow *parent, bool confirmed) noexcept { reinterpret_cast<QueryCallbackProc *>(proc)(static_cast<Window *>(parent), confirmed); },
 	.show_ai_config_window = []() noexcept { ShowAIConfigWindow(); },
 	.show_cheat_window = []() noexcept { ShowCheatWindow(); },
@@ -79,7 +77,6 @@ static const OpenTTDWindowOpeners _rust_window_openers{
 		for (size_t i = 0; i < count; i++) cv.emplace_back(infos[i]);
 		ShowNetworkContentListWindow(cv.empty() ? nullptr : &cv, static_cast<ContentType>(type1), static_cast<ContentType>(type2));
 	},
-	.show_newgrf_inspect_window = [](uint8_t feature, uint32_t index) noexcept { ShowNewGRFInspectWindow(static_cast<GrfSpecFeature>(feature), index); },
 	.show_orders_window = [](OpenTTDVehicle *v) noexcept { ShowOrdersWindow(Vehicle::FromRecord(v)); },
 	.show_save_load_dialog = [](uint8_t abstract_filetype, uint8_t fop) noexcept { ShowSaveLoadDialog(static_cast<AbstractFileType>(abstract_filetype), static_cast<SaveLoadOperation>(fop)); },
 	.show_script_debug_window = [](uint8_t show_company, bool new_window) noexcept { ShowScriptDebugWindow(CompanyID{show_company}, new_window); },
@@ -93,7 +90,6 @@ static const OpenTTDWindowOpeners _rust_window_openers{
 		ShowSelectStationIfNeeded(TileArea(TileIndex{tile}, w, h), RustStationPickerCmdProc(*captures, call));
 	},
 	.show_small_map = []() noexcept { ShowSmallMap(); },
-	.show_sprite_aligner_window = []() noexcept { ShowSpriteAlignerWindow(); },
 	.show_subsidies_list = []() noexcept { ShowSubsidiesList(); },
 	.show_timetable_window = [](OpenTTDVehicle *v) noexcept { ShowTimetableWindow(Vehicle::FromRecord(v)); },
 	.show_town_directory = []() noexcept { ShowTownDirectory(); },

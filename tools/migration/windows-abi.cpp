@@ -74,7 +74,6 @@
 #include "league_base.h"
 #include "signs_base.h"
 #include "story_base.h"
-#include "newgrf_act5.h"
 #include "rust/string_validation_ffi.h"
 #include "rust/town_founding_ffi.h"
 #include "abi-table-town_founding.h"
