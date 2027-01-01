@@ -11,6 +11,7 @@
 //! | --- | --- |
 //! | `step N` | Step `N` of the scenario begins |
 //! | `round N` | End this round and the next `N - 1` without an event |
+//! | `wait PATH` | End rounds without events until `PATH` exists |
 //! | `enter` | The mouse enters the window |
 //! | `leave` | The mouse leaves the window |
 //! | `exposed` | The window must be redrawn |
@@ -155,6 +156,7 @@ pub enum Action {
 enum Instruction {
     Step(u32),
     Round(u32),
+    WaitFile(String),
     Clipboard(String),
     Peer(Order),
     Resize { width: i32, height: i32 },
@@ -191,6 +193,7 @@ fn instruction(line: &str) -> Option<Instruction> {
     Some(match words[..] {
         ["step", number] => Instruction::Step(number.parse().ok()?),
         ["round", count] => Instruction::Round(count.parse().ok().filter(|&count| count > 0)?),
+        ["wait", path] if !path.is_empty() => Instruction::WaitFile(path.to_owned()),
         ["enter"] => Instruction::Event(Event::Enter),
         ["leave"] => Instruction::Event(Event::Leave),
         ["exposed"] => Instruction::Event(Event::Exposed),
@@ -341,6 +344,12 @@ impl Player {
                         self.script.push_front(Instruction::Round(count - 1));
                     }
                     break;
+                }
+                Some(Instruction::WaitFile(path)) => {
+                    if !std::path::Path::new(&path).exists() {
+                        self.script.push_front(Instruction::WaitFile(path));
+                        break;
+                    }
                 }
                 None => {
                     self.after_end += 1;
@@ -519,6 +528,8 @@ mod tests {
             "system 1",
             "leave 1",
             "exposed 1",
+            "wait",
+            "wait a b",
         ] {
             assert_eq!(
                 Player::new(&format!("enter\n{line}\nquit"))
@@ -569,5 +580,20 @@ mod tests {
         assert_eq!((word(&leave, 0), leave[12]), (0x200, 11));
         let exposed = Event::Exposed.bytes();
         assert_eq!((word(&exposed, 0), exposed[12]), (0x200, 3));
+    }
+
+    #[test]
+    fn wait_holds_rounds_until_path_exists() {
+        let dir = std::env::temp_dir();
+        let marker = dir.join(format!("openttd-gui-input-wait-{}", std::process::id()));
+        let _ = std::fs::remove_file(&marker);
+        let script = format!("wait {}\nenter\nquit", marker.display());
+        let mut player = Player::new(&script).expect("wait script");
+        assert_eq!(player.poll(), Ok(None));
+        assert_eq!(player.round, 1);
+        std::fs::write(&marker, b"").expect("create marker");
+        let next = player.poll();
+        let _ = std::fs::remove_file(&marker);
+        assert_eq!(next, Ok(Some(Action::Event(Event::Enter))));
     }
 }

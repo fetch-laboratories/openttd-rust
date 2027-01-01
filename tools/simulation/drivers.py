@@ -29,8 +29,9 @@ from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
 from pathlib import Path
 
-from . import core, files, gui, ini_files, midi
+from . import core, files, gui, ini_files, midi, preload
 from .base_sets import cat, music
+from .registry import sanitized
 
 NAME = "driver-selection"
 CONFIG_FILE = "work/openttd.cfg"
@@ -104,6 +105,11 @@ class Case:
     # Lower bound on each game's wall time in seconds, or 0 for none.
     min_seconds: float = 0.0
     music: Music | None = None
+    # Optional `gui-script.txt` run through `openttd_gui_input` when the case sends UI input.
+    gui_script: str = ""
+    # Substrings that must appear in strictly increasing line order on the original's `stderr`.
+    print_order: tuple[str, ...] = ()
+
 
 
 def sound(
@@ -185,6 +191,27 @@ kill -TERM $PPID
 STOPPED_PLAYER = player(
     2, f"""trap '' TERM; case "$1" in */theme.mid) ;; *) {GO_ON};; esac"""
 )
+# Ignores INT and TERM before signalling `player.ready`, so clicking Stop on the jukebox must
+# trigger `extmidi`'s hard-stop path immediately rather than waiting for game shutdown.
+STOP_BUTTON_PLAYER = f"""#!/bin/sh
+unset LD_PRELOAD
+echo $$ > player.pid
+trap '' INT TERM
+{{ printf '[%s]' "$@"; echo; }} >> played.log
+touch player.ready
+{GO_ON}
+""".encode()
+
+
+def gui_steps(*steps: gui.Step, wait_for: str = "") -> str:
+    """Render a short `gui-script.txt` from `gui.py` steps, optionally waiting for a file."""
+    lines = [f"wait {wait_for}"] if wait_for else []
+    for index, step in enumerate(steps):
+        if step.approach:
+            lines += [f"step {2 * index}", *step.approach]
+        lines += [f"step {2 * index + 1}", *step.act, f"round {step.wait}"]
+    lines.append("quit")
+    return "".join(f"{line}\n" for line in lines)
 
 MIDI_FILE = midi.smf(midi.ONE_NOTE)
 SONG_SETS = {
@@ -345,6 +372,40 @@ MUSIC_CASES = (
         prints=(
             EXTMIDI,
             "extmidi: gracefully stopping failed, trying the hard way",
+        ),
+    ),
+    # Clicking Stop in the jukebox stops an active extmidi player before later jukebox actions and
+    # before game exit (the hard-stop line appears before the post-Stop volume slider line).
+    replace(
+        playing(
+            "music-stop",
+            STOP_BUTTON_PLAYER,
+            Music(b"playlist = 0\nplaying = true", (FIRST,)),
+        ),
+        options=(
+            ONE_THREAD,
+            "-snull",
+            "-mextmidi",
+            "-b",
+            "32bpp-optimized",
+            *GAME[2:],
+        ),
+        prints=(
+            EXTMIDI,
+            "extmidi: gracefully stopping failed, trying the hard way",
+            "extmidi: set volume not implemented",
+        ),
+        print_order=(
+            "extmidi: set volume not implemented",
+            "extmidi: gracefully stopping failed, trying the hard way",
+            "extmidi: set volume not implemented",
+        ),
+        writes=b"playing = false",
+        gui_script=gui_steps(
+            gui.key("open jukebox", "shift+f12"),
+            gui.click("jukebox: stop", 55, 49),
+            gui.drag("jukebox: music volume", (127, 52), (150, 52)),
+            wait_for="player.ready",
         ),
     ),
     # A song that is played is first converted, which music that is off never does.
@@ -580,7 +641,9 @@ def end_player(run: Path) -> bool:
     return True
 
 
-def start(role: str, case: Case, run: Path, job: core.Job) -> Observation:
+def start(
+    role: str, case: Case, run: Path, job: core.Job, gui_preload: str
+) -> Observation:
     build, binary = job.builds[role], job.binaries[role]
     game = files.personal_name(run, binary, job.timeout, job.env)
     songs = case.music or Music(b"")
@@ -596,6 +659,9 @@ def start(role: str, case: Case, run: Path, job: core.Job) -> Observation:
     for name, data in contents.items():
         if data.startswith(b"#!"):
             (run / name).chmod(0o755)
+    if case.gui_script:
+        (run / "home").mkdir(parents=True, exist_ok=True)
+        (run / "home" / gui.SCRIPT).write_text(case.gui_script)
     # Beside the game's binary it looks for what a build brings along.
     for name in ("baseset", "lang"):
         (run / "bin" / name).symlink_to(build / name)
@@ -605,6 +671,7 @@ def start(role: str, case: Case, run: Path, job: core.Job) -> Observation:
         "HOME": str(run / "home"),
         "XDG_DATA_HOME": str(run / "data"),
         "XDG_CONFIG_HOME": str(run / "config"),
+        **({"LD_PRELOAD": gui_preload} if case.gui_script else {}),
         **case.env,
     }
     started = time.monotonic()
@@ -663,17 +730,36 @@ def music_blind_spots(music: Music, original: Observation) -> list[str]:
     return missing
 
 
-def run_case(case: Case, folder: Path, job: core.Job) -> tuple[int, list[str]]:
+def _print_order_problems(case: Case, lines: list[str]) -> list[str]:
+    cursor = -1
+    for text in case.print_order:
+        found = next(
+            (i for i in range(cursor + 1, len(lines)) if text in lines[i]),
+            None,
+        )
+        if found is None:
+            return [
+                f"{case.name}: the original did not print {case.print_order!r} in order"
+            ]
+        cursor = found
+    return []
+
+
+def run_case(
+    case: Case, folder: Path, job: core.Job, gui_preload: str
+) -> tuple[int, list[str]]:
     """Both games on one case: the lines of the original, and every departure."""
     with ThreadPoolExecutor() as pool:
         reference, candidate = pool.map(
-            lambda role: start(role, case, folder / case.name / role, job), core.ROLES
+            lambda role: start(role, case, folder / case.name / role, job, gui_preload),
+            core.ROLES,
         )
     problems = [
         f"{case.name}: the original did not print {text!r}"
         for text in case.prints
         if not any(text in line for line in reference.lines)
     ]
+    problems += _print_order_problems(case, reference.lines)
     if reference.exit != case.exit:
         problems.append(f"{case.name}: the original exits {reference.exit}")
     if case.writes and case.writes + b"\n" not in reference.configuration:
@@ -723,6 +809,16 @@ def run_case(case: Case, folder: Path, job: core.Job) -> tuple[int, list[str]]:
 def prepare(scenario: Scenario, job: core.Job, result: Result) -> Scenario:
     if not scenario.get("drivers"):
         return scenario
+    libraries = [
+        str(
+            preload.library(
+                gui.LIBRARY_SOURCE, "openttd_gui_input", job.out / "gui-input", job.env
+            )
+        )
+    ]
+    if sanitized():
+        libraries.insert(0, preload.address_sanitizer(job.env))
+    gui_preload = ":".join(libraries)
     folder = job.out / scenario["name"] / "input"
     observed: dict[str, int] = {}
     problems: list[str] = []
@@ -730,7 +826,7 @@ def prepare(scenario: Scenario, job: core.Job, result: Result) -> Scenario:
     with ThreadPoolExecutor(4) as pool:
         for case, (lines, found) in zip(
             CASES,
-            pool.map(lambda case: run_case(case, folder, job), CASES),
+            pool.map(lambda case: run_case(case, folder, job, gui_preload), CASES),
             strict=True,
         ):
             observed[case.name] = lines

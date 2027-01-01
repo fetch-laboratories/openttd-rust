@@ -13194,11 +13194,19 @@ industry_list = CTRL+SHIFT+J
                 click("track selection: Clear is disabled on All playlist", 216, 201)
             ),
             click("track selection: switch to Custom 1", 216, 169),
-            # Add tracks unshuffled (Custom 1).
+            # Add two tracks unshuffled, play the second, remove the first so playlist_position
+            # stays at the old last index, then drag the jukebox to force a repaint before wrapping.
             click("track selection: add Ragtime One unshuffled", 92, 119),
             click("track selection: add Ragtime Two unshuffled", 92, 125),
+            click("jukebox: advance to second custom track", 33, 49),
+            click(
+                "track selection: remove first track while playing second", 340, 113
+            ),
+            drag("jukebox: drag to repaint stale current slot", (120, 28), (140, 28)),
+            drag("jukebox: drag back to original position", (140, 28), (120, 28)),
+            click("jukebox: next wraps out of stale slot", 33, 49),
+            # Add another track and remove unshuffled.
             click("track selection: add Synth One unshuffled", 92, 137),
-            # Remove a track unshuffled.
             click("track selection: remove second track unshuffled", 340, 119),
             # Enable shuffle on jukebox, then add & remove tracks while shuffled.
             click("jukebox: enable shuffle for custom playlist", 31, 70),
@@ -13252,6 +13260,30 @@ industry_list = CTRL+SHIFT+J
     "gui-cheats": Script(
         "32bpp-optimized",
         (
+            # Exercise the wallclock-economy date-cheat guard first (calendar year changes while
+            # Finances keeps the unchanged economy year), then reload the calendar-economy save so
+            # the exit save still verifies all CHTS flags and calendar/economy date synchronization.
+            by_console("save calendar start", "save cal-start"),
+            by_console("load wallclock economy save", "load wallclock.sav"),
+            key("open cheats in wallclock mode", "ctrl+alt+c"),
+            click("cheats (wallclock): advance year (+)", 17, 175),
+            click("cheats (wallclock): open change date query", 120, 175),
+            together(
+                "change date query (wallclock): set year 1960",
+                key("", "backspace", 1),
+                key("", "backspace", 1),
+                key("", "backspace", 1),
+                key("", "backspace", 1),
+                text("", "1960", 1),
+                key("", "return", 6),
+            ),
+            click("cheats (wallclock): close by close box", 6, 28),
+            choose(
+                "finances menu: open company finances in wallclock mode",
+                (MENUS["finances"], 11),
+                29,
+            ),
+            by_console("reload calendar start save", "load cal-start.sav"),
             key("open cheats by Ctrl+Alt+C", "ctrl+alt+c"),
             click("cheats: close by close box", 6, 28),
             choose("settings menu: open sandbox options", (MENUS["settings"], 11), 68),
@@ -13301,6 +13333,13 @@ industry_list = CTRL+SHIFT+J
         commands=("CmdMoneyCheat", "CmdChangeSetting"),
         settings={"gui": {"hover_delay_ms": 50}},
         save=COMPANIES_SAVE,
+        files=CLEAR_CONSOLE,
+        extra_saves={
+            "save/wallclock.sav": {
+                "PATS": {0: {"economy.timekeeping_units": 1}},
+                "DATE": {0: {"pause_mode": 1}},
+            }
+        },
         changes={
             "PATS": {
                 0: {
