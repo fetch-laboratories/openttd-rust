@@ -104,52 +104,8 @@ public:
 	}
 };
 
-/**
- * Drop down icon component.
- * @tparam TBase Base component.
- * @tparam TEnd Position icon at end if true, or start if false.
- */
-template <class TBase, bool TEnd = false>
-class DropDownIcon : public TBase {
-	SpriteID sprite; ///< Sprite ID to be drawn.
-	PaletteID palette; ///< Palette ID to use.
-	Dimension dsprite; ///< Bounding box dimensions of sprite.
-	Dimension dbounds; ///< Bounding box dimensions of bounds.
-public:
-	template <typename... Args>
-	explicit DropDownIcon(SpriteID sprite, PaletteID palette, Args&&... args) : TBase(std::forward<Args>(args)...), sprite(sprite), palette(palette)
-	{
-		this->dsprite = GetSpriteSize(this->sprite);
-		this->dbounds = this->dsprite;
-	}
-
-	template <typename... Args>
-	explicit DropDownIcon(const Dimension &dim, SpriteID sprite, PaletteID palette, Args&&... args) : TBase(std::forward<Args>(args)...), sprite(sprite), palette(palette), dbounds(dim)
-	{
-		this->dsprite = GetSpriteSize(this->sprite);
-	}
-
-	uint Height() const override { return std::max(this->dbounds.height, this->TBase::Height()); }
-	uint Width() const override { return this->dbounds.width + WidgetDimensions::scaled.hsep_normal + this->TBase::Width(); }
-
-	int OnClick(const Rect &r, const Point &pt) const override
-	{
-		bool rtl = TEnd ^ (_current_text_dir == TD_RTL);
-		return this->TBase::OnClick(r.Indent(this->dbounds.width + WidgetDimensions::scaled.hsep_normal, rtl), pt);
-	}
-
-	void Draw(const Rect &full, const Rect &r, bool sel, int click_result, Colours bg_colour) const override
-	{
-		bool rtl = TEnd ^ (_current_text_dir == TD_RTL);
-		Rect ir = r.WithWidth(this->dbounds.width, rtl);
-		DrawSprite(this->sprite, this->palette, CentreBounds(ir.left, ir.right, this->dsprite.width), CentreBounds(r.top, r.bottom, this->dsprite.height));
-		this->TBase::Draw(full, r.Indent(this->dbounds.width + WidgetDimensions::scaled.hsep_normal, rtl), sel, click_result, bg_colour);
-	}
-};
-
 /* Commonly used drop down list items. */
 using DropDownListDividerItem = DropDownDivider<DropDownListItem>;
 using DropDownListStringItem = DropDownString<DropDownListItem>;
-using DropDownListIconItem = DropDownIcon<DropDownString<DropDownListItem>>;
 
 #endif /* DROPDOWN_COMMON_TYPE_H */

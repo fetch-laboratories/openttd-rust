@@ -186,7 +186,7 @@ pub fn cargo_spec_get(index: CargoType) -> CargoSpecRef {
 
 /// `CargoSpec::Iterate`: each valid spec in cargo order. Each slot is looked up and tested
 /// with `IsValid` as the iteration advances, as `Iterator::ValidateIndex` does.
-pub(crate) fn iterate() -> impl Iterator<Item = CargoSpecRef> {
+pub fn iterate() -> impl Iterator<Item = CargoSpecRef> {
     (0..CargoType::NUM_CARGO.base())
         .map(|index| cargo_spec_get(CargoType::from_base(index)))
         .filter(|cs| cs.is_valid())
@@ -306,7 +306,8 @@ impl CargoSpecRef {
     }
 
     /// `CargoSpec::town_production_effect`: the effect on town cargo production.
-    pub(crate) fn town_production_effect(self) -> TownProductionEffect {
+    #[must_use]
+    pub fn town_production_effect(self) -> TownProductionEffect {
         read_field!(self.0, town_production_effect)
     }
 
@@ -506,20 +507,6 @@ pub fn get_largest_cargo_icon_size() -> Dimension {
         size = maxdim(size, icon);
     }
     size
-}
-
-/// `CargoSpec::GetCargoIcon`, for the C++ windows.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_cargo_icon(cs: *const CargoSpec) -> SpriteID {
-    CargoSpecRef::of(cs).get_cargo_icon()
-}
-
-/// `GetLargestCargoIconSize`, for the C++ windows.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_largest_cargo_icon_size(size: &mut Dimension) {
-    *size = get_largest_cargo_icon_size();
 }
 
 /// `IsCargoInClass`: does cargo `cargo` have cargo class `cc`?

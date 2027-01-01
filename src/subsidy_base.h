@@ -22,11 +22,4 @@
 /** The pool with all subsidies: Rust's, read in place. */
 inline const RustPoolView<Subsidy, SubsidyID> _subsidy_pool{openttd_rust_subsidy_pool()};
 
-/**
- * Tests whether this subsidy has been awarded to someone
- * @param s The subsidy.
- * @return is this subsidy awarded?
- */
-inline bool IsAwarded(const Subsidy *s) { return s->awarded != CompanyID::Invalid(); }
-
 #endif /* SUBSIDY_BASE_H */

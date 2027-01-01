@@ -120,7 +120,6 @@ def build_native_probes(
                         source / f"src/timer/timer_game_{clock.lower()}.cpp"
                     ).read_text()
                     for prefix, function in (
-                        (f"TimerGame{clock}::YearMonthDay ", "ConvertDateToYMD"),
                         (f"TimerGame{clock}::Date ", "ConvertYMDToDate"),
                     ):
                         bodies.append(

@@ -36,11 +36,6 @@
 #include "../safeguards.h"
 
 
-TimerGameEconomy::YearMonthDay TimerGameEconomy::ConvertDateToYMD(Date date)
-{
-	auto ymd = openttd_rust_economy_date_to_ymd(date.base());
-	return {Year{ymd.year}, ymd.month, ymd.day};
-}
 TimerGameEconomy::Date TimerGameEconomy::ConvertYMDToDate(Year year, Month month, Day day)
 {
 	return Date{openttd_rust_economy_ymd_to_date(year.base(), month, day)};

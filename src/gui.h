@@ -35,12 +35,6 @@ void ShowHeightmapLoad();
 void ShowTownDirectory();
 void ShowFoundTownWindow();
 
-/* industry_gui.cpp */
-void ShowIndustryCargoesWindow(IndustryType id);
-
-/* subsidy_gui.cpp */
-void ShowSubsidiesList();
-
 /* viewport_gui.rs */
 
 /**

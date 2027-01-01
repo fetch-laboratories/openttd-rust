@@ -30,7 +30,6 @@ struct OpenTTDTownCommandServices;
 extern "C" {
 Town *openttd_rust_town_closest(const OpenTTDSharedServices *, uint32_t, uint32_t);
 const CargoSpec *openttd_rust_town_first_cargo(uint8_t);
-uint16_t openttd_rust_town_climate_mask(uint8_t);
 uint32_t openttd_rust_town_world_population();
 RustPoolCore *openttd_rust_town_pool();
 /** Show the zone of a town's local authority, or hide it. */

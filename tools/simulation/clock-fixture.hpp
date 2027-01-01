@@ -91,4 +91,22 @@ inline void FixtureEconomySetDate(TimerGameEconomy::Date date, TimerGameEconomy:
 	TimerGameEconomy::SetDate(date, fract);
 #endif
 }
+inline TimerGameCalendar::YearMonthDay FixtureCalendarDateToYMD(TimerGameCalendar::Date date)
+{
+#ifdef WITH_RUST
+	auto ymd = openttd_rust_calendar_date_to_ymd(date.base());
+	return {TimerGameCalendar::Year{ymd.year}, ymd.month, ymd.day};
+#else
+	return TimerGameCalendar::ConvertDateToYMD(date);
+#endif
+}
+inline TimerGameEconomy::YearMonthDay FixtureEconomyDateToYMD(TimerGameEconomy::Date date)
+{
+#ifdef WITH_RUST
+	auto ymd = openttd_rust_economy_date_to_ymd(date.base());
+	return {TimerGameEconomy::Year{ymd.year}, ymd.month, ymd.day};
+#else
+	return TimerGameEconomy::ConvertDateToYMD(date);
+#endif
+}
 #endif

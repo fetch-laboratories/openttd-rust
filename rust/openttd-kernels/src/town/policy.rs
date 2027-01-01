@@ -116,14 +116,6 @@ pub extern "C" fn openttd_rust_town_first_cargo(effect: u8) -> *const CargoSpec 
     .map_or(std::ptr::null(), CargoSpecRef::as_ptr)
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_town_climate_mask(landscape: u8) -> u16 {
-    crate::house::get_climate_mask_for_landscape(
-        crate::landscape_type::LandscapeType::from_underlying(landscape),
-    )
-    .base()
-}
-
 #[cfg(test)]
 mod tests {
     use crate::news_func::testing::{Param, encoded, error_message, take};

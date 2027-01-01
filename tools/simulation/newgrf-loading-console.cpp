@@ -35,6 +35,9 @@ struct OpenTTDByteSpan { const uint8_t *data; size_t size; };
 #include "landscape.h"
 #include "timer/timer_game_calendar.h"
 #ifdef WITH_RUST
+#include "rust/clock_ffi.h"
+#endif
+#ifdef WITH_RUST
 #include "tests/world_generation_probe.hpp"
 #endif
 #include "tile_map.h"
@@ -756,7 +759,11 @@ static void SeasonalSnow(const char *phase, bool loaded)
 		auto end = TimerGameCalendar::ConvertYMDToDate(TimerGameCalendar::Year{year + 1}, 0, 1);
 		for (auto date = first; date < end; ++date) {
 			TimerGameCalendar::date = date;
+#ifdef WITH_RUST
+			auto ymd = openttd_rust_calendar_date_to_ymd(date.base());
+#else
 			auto ymd = TimerGameCalendar::ConvertDateToYMD(date);
+#endif
 			fmt::print(stderr, "LOADING snow {} {} {} {} {} {} {} {} {} {} {} {} {} {} {}\n", phase, year, ymd.month, ymd.day, IsSnowLineSet(), GetSnowLine(), SeasonalHighest(), LowestSnowLine(), file == nullptr ? 0 : file->grf_version, _settings_game.construction.map_height_limit, _settings_game.game_creation.snow_line_height, _random.state[0], _random.state[1], _interactive_random.state[0], _interactive_random.state[1]);
 		}
 	}

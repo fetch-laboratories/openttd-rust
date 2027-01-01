@@ -171,14 +171,6 @@ bool GenerateTowns(TownLayout layout, std::optional<uint> number)
 	return result;
 }
 
-
-HouseZones GetClimateMaskForLandscape()
-{
-	return HouseZones{openttd_rust_town_climate_mask(to_underlying(_settings_game.game_creation.landscape))};
-}
-
-
-
 /**
  * Determines the first cargo with a certain town effect
  * @param effect Town effect of interest

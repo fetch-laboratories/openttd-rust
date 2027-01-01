@@ -40,20 +40,6 @@
 
 static RustRecordPoolBase _subsidy_pool_base(PoolType::Normal, openttd_rust_subsidy_pool());
 
-/**
- * Get the format string for a subsidy Source.
- * @returns The format string.
- */
-StringID Source::GetFormat() const
-{
-	switch (this->type) {
-		case SourceType::Industry: return STR_INDUSTRY_NAME;
-		case SourceType::Town: return STR_TOWN_NAME;
-		default: NOT_REACHED();
-	}
-}
-
-
 const OpenTTDSubsidyServices &GetRustSubsidyServices() noexcept
 {
 	static const OpenTTDSubsidyServices services = {

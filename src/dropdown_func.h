@@ -42,6 +42,5 @@ inline void ShowDropDownMenu(Window *w, std::span<const StringID> strings, int s
 std::unique_ptr<DropDownListItem> MakeDropDownListDividerItem();
 std::unique_ptr<DropDownListItem> MakeDropDownListStringItem(StringID str, int value, bool masked = false, bool shaded = false);
 std::unique_ptr<DropDownListItem> MakeDropDownListStringItem(std::string &&str, int value, bool masked = false, bool shaded = false);
-std::unique_ptr<DropDownListItem> MakeDropDownListIconItem(const Dimension &dim, SpriteID sprite, PaletteID palette, StringID str, int value, bool masked = false, bool shaded = false);
 
 #endif /* DROPDOWN_FUNC_H */

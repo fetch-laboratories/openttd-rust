@@ -15,6 +15,9 @@ openttd_rust_blitter_select | src/tests/mock_spritecache.cpp | #1502
 openttd_rust_blitter_select | tools/simulation/drawing-primitives-console.cpp | #736
 openttd_rust_blitter_select | tools/simulation/fonts-console.cpp | #736
 openttd_rust_blitter_select | tools/simulation/sprite-cache-console.cpp | #736
+openttd_rust_calendar_date_to_ymd | tools/simulation/clock-fixture.hpp | #736
+openttd_rust_calendar_date_to_ymd | tools/simulation/engines-console.cpp | #1448
+openttd_rust_calendar_date_to_ymd | tools/simulation/newgrf-loading-console.cpp | #1448
 openttd_rust_calendar_set_date | tools/simulation/clock-fixture.hpp | #736
 openttd_rust_calendar_set_date | tools/simulation/engines-console.cpp | #1448
 openttd_rust_calendar_set_date | tools/simulation/session-console.cpp | #736
@@ -45,6 +48,7 @@ openttd_rust_cursor_tick | tools/simulation/drawing-primitives-console.cpp | #73
 openttd_rust_depot_delete | tools/simulation/depot-sign-fixture.hpp | #1501
 openttd_rust_depot_new | tools/simulation/depot-sign-fixture.hpp | #1501
 openttd_rust_draw_mouse_cursor | tools/simulation/drawing-primitives-console.cpp | #736
+openttd_rust_economy_date_to_ymd | tools/simulation/clock-fixture.hpp | #736
 openttd_rust_economy_set_date | tools/simulation/clock-fixture.hpp | #736
 openttd_rust_encoded_legacy | tools/migration/core-boundary-comparison.cpp | #736
 openttd_rust_encoded_negatives | tools/migration/core-boundary-comparison.cpp | #736

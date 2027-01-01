@@ -1058,10 +1058,6 @@ Twindow *AllocateWindowDescFront(WindowDesc &desc, WindowNumber window_number, T
  */
 inline void ResizeWindow(Window *w, int delta_x, int delta_y, bool clamp_to_screen = true, bool schedule_resize = true) { openttd_rust_resize_window(w, delta_x, delta_y, clamp_to_screen, schedule_resize); }
 
-extern "C" void OPENTTD_RUST_CALL openttd_rust_gui_show_tooltips(OpenTTDWindow *parent, OpenTTDByteSpan text, uint8_t close_tooltip);
-/** The face of `misc_gui.rs`. */
-inline void GuiShowTooltips(Window *parent, EncodedString &&text, TooltipCloseCondition close_tooltip) { openttd_rust_gui_show_tooltips(parent, RustByteSpan(RustEncodedBytes(text)), close_tooltip); }
-
 /** Mouse modes. */
 enum SpecialMouseMode : uint8_t {
 	WSM_NONE,     ///< No special mouse mode.

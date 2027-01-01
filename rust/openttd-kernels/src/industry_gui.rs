@@ -53,22 +53,31 @@ use crate::tile_type::{TileIndex, TileType};
 use crate::town::TOWN_POOL;
 use std::ptr;
 
-/// `_sorted_industry_types`: industry types sorted by name. C++ reads it in place.
-#[expect(unsafe_code, reason = "exports the storage under its C++ name")]
-#[unsafe(export_name = "_sorted_industry_types")]
+/// `_sorted_industry_types`: industry types sorted by name.
 static SORTED_INDUSTRY_TYPES: GameState<[IndustryType; NUM_INDUSTRYTYPES]> =
     GameState::new([IndustryType::from_base(0); NUM_INDUSTRYTYPES]);
 
 /// `_displayed_industries`: communication from the industry chain window to the smallmap window
-/// about what industries to display. C++ `src/industry_gui.cpp` writes it in place until `#1514`
-/// PR 2 ports the industry chain window.
-#[expect(unsafe_code, reason = "exports the storage under its C++ name")]
-#[unsafe(export_name = "_displayed_industries")]
+/// about what industries to display.
 static DISPLAYED_INDUSTRIES: GameState<[bool; NUM_INDUSTRYTYPES]> =
     GameState::new([false; NUM_INDUSTRYTYPES]);
 
 /// `NUM_INDUSTRYTYPES`, as the bound of a C array.
 const NUM_INDUSTRYTYPES: usize = IndustryType::NUM_INDUSTRYTYPES.base() as usize;
+
+/// Clear `_displayed_industries` (mark no industry type displayed).
+#[expect(unsafe_code, reason = "stores to the module's static")]
+pub fn reset_displayed_industries() {
+    // SAFETY: The module's contract; one store, no reference survives.
+    unsafe { DISPLAYED_INDUSTRIES.get().write([false; NUM_INDUSTRYTYPES]) };
+}
+
+/// Mark industry type `it` as displayed in `_displayed_industries`.
+#[expect(unsafe_code, reason = "writes one entry of the module's static")]
+pub fn set_displayed_industry(it: IndustryType) {
+    // SAFETY: The module's contract; single element store, no reference survives.
+    unsafe { (*DISPLAYED_INDUSTRIES.get())[usize::from(it.base())] = true };
+}
 
 /// Whether industry type `it` is marked displayed in `_displayed_industries`.
 #[must_use]
