@@ -67,7 +67,6 @@ use crate::saveload::control::save_game;
 use crate::screenshot::{ScreenshotType, full_screenshot_path, make_screenshot};
 use crate::services::Services as Shared;
 use crate::{gamelog, stdio, survey};
-use std::ffi::c_void;
 use std::panic::PanicHookInfo;
 use std::ptr::null_mut;
 use std::sync::atomic::{AtomicBool, AtomicPtr, AtomicUsize, Ordering};
@@ -75,12 +74,10 @@ use std::sync::atomic::{AtomicBool, AtomicPtr, AtomicUsize, Ordering};
 crate::abi::service_table! {
     fn abi_service_table;
     /// What the crash log asks of C++. Each slot runs one body of the original, on the thread
-    /// that crashed. A survey slot fills the live null [`Value`] it is given.
+    /// that crashed.
     "OpenTTDCrashLogServices" ["crash_log"] => pub struct Services {
         /// The shared table.
         pub shared: &'static Shared = &crate::test_tables::SHARED,
-        /// `SurveyConfiguration`.
-        pub survey_configuration: extern "C" fn(*mut c_void),
         /// `_survey.Transmit(NetworkSurveyHandler::Reason::CRASH, true)`.
         pub transmit_survey: extern "C" fn(),
     }
@@ -228,9 +225,7 @@ static STEPS: &[Step] = &[
     survey("info", "openttd", |survey| {
         survey::survey_openttd(survey, services().shared);
     }),
-    survey("info", "configuration", |survey| {
-        (services().survey_configuration)(std::ptr::from_mut(survey).cast());
-    }),
+    survey("info", "configuration", survey::survey_configuration),
     survey("info", "font", survey::survey_font),
     survey("info", "compiler", survey::survey_compiler),
     survey("info", "libraries", survey::survey_libraries),

@@ -18,7 +18,10 @@ use crate::base_media_graphics::{
     BlitterType, GraphicsFileType, GraphicsSet, get_or_create_extra_config,
 };
 use crate::base_media_sounds::SoundsSet;
-use crate::blitter::{BlitterKind, blitter_of, get_blitter_factory, get_current_blitter};
+use crate::blitter::{
+    BlitterKind, BuildFeatures, blitter_of, get_blitter_factory, get_current_blitter,
+    select_blitter_with,
+};
 use crate::debug::{Bytes, debug, format};
 use crate::error_func::user_error;
 use crate::fileio_type::Subdirectory;
@@ -36,7 +39,6 @@ use crate::newgrf_config::{
 };
 use crate::openttd::DisplayOptions;
 use crate::palette::gfx_init_palettes;
-use crate::services::ByteSpan;
 use crate::services_assert::{native_assert, not_reached};
 use crate::settings_type::settings_game;
 use crate::sprite_file_type::SpriteFileRef;
@@ -54,20 +56,8 @@ crate::abi::service_table! {
     fn abi_service_table;
     /// The original bodies that loading the graphics calls and that are still C++.
     "OpenTTDGfxInitServices" ["gfxinit"] => pub struct Services {
-        /// `VideoDriver::GetInstance()->AfterBlitterChange()`.
-        pub after_blitter_change: extern "C" fn() -> u8,
         /// The `NewGRF` loader's table, whose sprite file calls this module shares.
         pub grf: extern "C" fn() -> *const crate::newgrf_loading::Services,
-        /// `VideoDriver::GetInstance() != nullptr`.
-        pub has_video_driver: extern "C" fn() -> u8,
-        /// `VideoDriver::GetInstance()->QueueOnMainThread` of
-        /// [`openttd_rust_real_change_blitter`] with the name, which lives for the process.
-        pub queue_real_change_blitter: extern "C" fn(ByteSpan),
-        /// `BlitterFactory::SelectBlitter(name) != nullptr`, which also makes the C++ object that
-        /// forwards to the blitter.
-        pub select_blitter: extern "C" fn(ByteSpan) -> u8,
-        /// `VideoDriver::GetInstance()->UseSystemCursor()`.
-        pub use_system_cursor: extern "C" fn() -> u8,
     }
 }
 
@@ -373,9 +363,8 @@ fn clear_caches() {
     crate::window::opening::re_init_all_windows(false);
 }
 
-/// `RealChangeBlitter`.
-fn real_change_blitter(repl_blitter: &[u8]) {
-    let s = services();
+/// `RealChangeBlitter` with explicit [`BuildFeatures`].
+fn real_change_blitter_with(build: BuildFeatures, repl_blitter: &[u8]) {
     let cur_blitter = current_blitter().name();
     if cur_blitter.as_bytes() == repl_blitter {
         return;
@@ -387,7 +376,7 @@ fn real_change_blitter(repl_blitter: &[u8]) {
         "Switching blitter from '{cur_blitter}' to '{}'... ",
         Bytes(repl_blitter)
     );
-    if (s.select_blitter)(ByteSpan::of(repl_blitter)) == 0 {
+    if select_blitter_with(build, repl_blitter).is_none() {
         not_reached();
     }
     debug!(
@@ -397,10 +386,10 @@ fn real_change_blitter(repl_blitter: &[u8]) {
         Bytes(repl_blitter)
     );
 
-    if (s.after_blitter_change)() == 0 {
+    if !crate::video_driver::instance().after_blitter_change() {
         // Failed to switch blitter, let's hope we can return to the old one.
-        if (s.select_blitter)(ByteSpan::of(cur_blitter.as_bytes())) == 0
-            || (s.after_blitter_change)() == 0
+        if select_blitter_with(build, cur_blitter.as_bytes()).is_none()
+            || !crate::video_driver::instance().after_blitter_change()
         {
             user_error(
                 b"Failed to reinitialize video driver. Specify a fixed blitter in the config",
@@ -410,6 +399,11 @@ fn real_change_blitter(repl_blitter: &[u8]) {
 
     clear_system_sprites();
     clear_caches();
+}
+
+/// `RealChangeBlitter`.
+fn real_change_blitter(repl_blitter: &[u8]) {
+    real_change_blitter_with(BuildFeatures::CURRENT, repl_blitter);
 }
 
 /// A blitter that may replace the current one.
@@ -486,6 +480,13 @@ fn get_depth_wanted_by_grf() -> u8 {
 /// `SwitchNewGRFBlitter`: check blitter needed by `NewGRF` config and switch if needed. Returns
 /// false when nothing changed, true otherwise.
 fn switch_new_grf_blitter() -> bool {
+    switch_new_grf_blitter_with(BuildFeatures::CURRENT, |name| {
+        crate::video_driver::queue_on_main_thread(move || real_change_blitter(name));
+    })
+}
+
+/// `SwitchNewGRFBlitter` with explicit [`BuildFeatures`] and queue hook.
+fn switch_new_grf_blitter_with(blitters: BuildFeatures, queue: impl FnOnce(&'static [u8])) -> bool {
     // Never switch if the blitter was specified by the user.
     if !crate::driver::blitter_autodetected() {
         return false;
@@ -511,7 +512,6 @@ fn switch_new_grf_blitter() -> bool {
 
     let animation_wanted = is_displayed(DisplayOptions::DO_FULL_ANIMATION);
     let cur_blitter = current_blitter().name();
-    let blitters = crate::blitter::services();
 
     // Search the best blitter.
     for replacement_blitter in &REPLACEMENT_BLITTERS {
@@ -544,7 +544,7 @@ fn switch_new_grf_blitter() -> bool {
         }
 
         // Inform the video driver we want to switch blitter as soon as possible.
-        (services().queue_real_change_blitter)(ByteSpan::of(name));
+        queue(name);
         break;
     }
 
@@ -605,17 +605,6 @@ pub unsafe extern "C" fn openttd_rust_gfxinit_bind(services: *const Services) {
 #[expect(unsafe_code, reason = "export")]
 pub extern "C" fn openttd_rust_check_blitter() {
     check_blitter();
-}
-
-/// `RealChangeBlitter`, from the video driver's queue.
-///
-/// # Safety
-/// `repl_blitter` views live bytes.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "export over the caller's live bytes")]
-pub unsafe extern "C" fn openttd_rust_real_change_blitter(repl_blitter: ByteSpan) {
-    // SAFETY: This function's contract.
-    real_change_blitter(unsafe { repl_blitter.bytes() });
 }
 
 #[cfg(test)]

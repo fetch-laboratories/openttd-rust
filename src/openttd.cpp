@@ -9,7 +9,6 @@
 
 #include "stdafx.h"
 
-#include "video/video_driver.hpp"
 #include "console_internal.h"
 #include "error_func.h"
 #include "fileio_func.h"
@@ -131,14 +130,11 @@ static const OpenTTDStartupServices _rust_startup_services{
 #else
 	.allow_invalid_signature = false,
 #endif
-	.claim_mouse_pointer = []() noexcept { VideoDriver::GetInstance()->ClaimMousePointer(); },
 	.clean_pools = [](uint8_t pt) noexcept { PoolBase::Clean(PoolTypes{pt}); },
 	.handle_bootstrap = []() noexcept -> uint8_t { return HandleBootstrap(); },
 	.initialize_language_packs = []() noexcept { InitializeLanguagePacks(); },
-	.main_loop = []() noexcept { VideoDriver::GetInstance()->MainLoop(); },
 	.path_setup = &_rust_path_setup,
 	.transmit_survey = []() noexcept { _survey.Transmit(NetworkSurveyHandler::Reason::EXIT, true); },
-	.video_has_gui = [](void *driver) noexcept -> uint8_t { return static_cast<VideoDriver *>(driver)->HasGUI(); },
 };
 [[maybe_unused]] static const bool _rust_startup_bound = (openttd_rust_startup_bind(&_rust_startup_services), true);
 #include "abi-visit-OpenTTDStartupServices.hpp"

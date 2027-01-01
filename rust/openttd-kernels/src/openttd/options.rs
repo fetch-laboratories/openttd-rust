@@ -367,7 +367,9 @@ fn show_help(session: &Session<'_>) -> Outcome {
     str.extend(crate::driver::get_drivers_info());
 
     /* List the blitters */
-    str.extend(crate::blitter::get_blitters_info(crate::blitter::services()).into_bytes());
+    str.extend(
+        crate::blitter::get_blitters_info(crate::blitter::BuildFeatures::CURRENT).into_bytes(),
+    );
 
     /* List the debug facilities. */
     str.extend(dump_debug_facility_names().into_bytes());

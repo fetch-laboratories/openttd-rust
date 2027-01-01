@@ -493,6 +493,8 @@ class Script:
     networked: bool = False
     # What a line of the original's traffic must hold, beside a message to each peer.
     sends: tuple[str, ...] = ()
+    # Non-default monitor refresh rate (Hz) reported for display 0 mode 0 (`SDL_GetDisplayMode`).
+    refresh_rate: int | None = None
     # The files beside the game's binary that it has to do without.
     without: tuple[str, ...] = ()
     # Whether the games draw through OpenGL: the environment of such a script beside `OPENGL`.
@@ -5096,7 +5098,11 @@ giant_screenshot = SHIFT+X
             click("game options: turn to sound again", 318, 81),
             click("game options: turn the effects down", 300, 126),
             drag("game options: turn the music up", (330, 154), (460, 154)),
+            click("game options: turn to graphics again", 240, 81),
+            click("game options: open the refresh rates", 410, 248),
+            click("game options: pick 165 Hz", 410, 330),
         ),
+        refresh_rate=165,
     ),
     # The settings tree of the game options: every page unfolded by click, expand and collapse
     # all, each restriction and type, all three hidden-result warnings, every kind of setting
@@ -11573,6 +11579,11 @@ def game_environment(scenario: Scenario) -> dict[str, str]:
             if (fonts_file := scenario.get("fonts_file"))
             else {}
         ),
+        **(
+            {"OPENTTD_GUI_REFRESH_RATE": str(script.refresh_rate)}
+            if script.refresh_rate is not None
+            else {}
+        ),
     }
 
 
@@ -11848,6 +11859,10 @@ def original_problems(name: str, run_dir: Path, mode: Mode) -> list[str]:
         problems += gui_network.unasked(
             gui_network.traffic(run_dir), peers, script.sends
         )
+    if script.refresh_rate is not None:
+        expected = f"openttd.cfg: refresh_rate = {script.refresh_rate}"
+        if expected not in configuration_lines(run_dir):
+            problems.append(f"the original did not persist {expected}")
     if mode == "snapshots":
         sent = command_lines(run_dir)
         problems += [

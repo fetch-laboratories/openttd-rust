@@ -9,9 +9,7 @@
 
 #include "stdafx.h"
 #include "crashlog.h"
-#include "survey.h"
 #include "thread.h"
-#include "video/video_driver.hpp"
 #include "network/network_survey.h"
 #include "fileio_type.h"
 
@@ -30,15 +28,8 @@ void openttd_rust_crash_log_bind(const OpenTTDCrashLogServices *services);
 void openttd_rust_set_current_thread_name(OpenTTDByteSpan name);
 }
 
-/** The value that Rust gives a survey slot to fill. */
-static JsonRef SurveyValue(void *survey)
-{
-	return JsonRef{static_cast<OpenTTDRustJson *>(survey)};
-}
-
 static const OpenTTDCrashLogServices _rust_crash_log_services{
 	.shared = &GetRustSharedServices(),
-	.survey_configuration = [](void *survey) noexcept { SurveyConfiguration(SurveyValue(survey)); },
 	.transmit_survey = []() noexcept { _survey.Transmit(NetworkSurveyHandler::Reason::CRASH, true); },
 };
 [[maybe_unused]] static const bool _rust_crash_log_bound = (openttd_rust_crash_log_bind(&_rust_crash_log_services), true);

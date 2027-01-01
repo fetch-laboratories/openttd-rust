@@ -145,6 +145,14 @@ if(OPENGL_FOUND)
     list(APPEND RUST_FEATURES "opengl")
     add_compile_definitions(OPENTTD_RUST_OPENGL)
 endif()
+# And whether SSE blitters are enabled (WITH_SSE from find_package(SSE)).
+if(SSE_FOUND)
+    list(APPEND RUST_BUILD_ENV "OPENTTD_SSE=1")
+    string(APPEND RUST_CONFIGURATION "sse=1\n")
+else()
+    list(APPEND RUST_BUILD_ENV "OPENTTD_SSE=0")
+    string(APPEND RUST_CONFIGURATION "sse=0\n")
+endif()
 if(Fluidsynth_FOUND)
     list(APPEND RUST_FEATURES "fluidsynth")
     add_compile_definitions(OPENTTD_RUST_FLUIDSYNTH)
@@ -222,6 +230,11 @@ if(OPTION_DEDICATED)
     # The [pre-amble] conditions of the setting tables read it.
     list(APPEND RUST_BUILD_ENV "OPENTTD_DEDICATED=1")
     string(APPEND RUST_CONFIGURATION "dedicated\n")
+endif()
+if(CMAKE_CXX_FLAGS MATCHES "(^|[ \t])-fsanitize=([^ \t]*,)?thread(,|$|[ \t])")
+    # VideoMutex calls __tsan_acquire / __tsan_release so TSan sees Rust locks around C++ state.
+    list(APPEND RUST_BUILD_ENV "OPENTTD_TSAN=1")
+    string(APPEND RUST_CONFIGURATION "tsan\n")
 endif()
 set(RUST_CONFIGURATION_ENV RUSTFLAGS CARGO_ENCODED_RUSTFLAGS RUSTC_WRAPPER
     RUSTC_WORKSPACE_WRAPPER CARGO_BUILD_RUSTFLAGS

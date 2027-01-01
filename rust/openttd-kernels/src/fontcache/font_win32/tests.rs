@@ -9,7 +9,7 @@ use crate::fontcache::{SPRITE_GLYPH, clear_font_caches, get_ascender, get_font_n
 use crate::gfx_layout::Layouter;
 use crate::gfx_layout::testing::{cached_paragraphs, observe_resets};
 use crate::gfx_type::{FontSizes, SpriteType};
-use crate::gfxinit::testing::{bind_blitters, install_default, record, select, take};
+use crate::gfxinit::testing::{install_default, record, select, take};
 use crate::language::testing::install_winlangid;
 use crate::palette::gfx_init_palettes;
 use crate::spritecache::get_sprite;
@@ -22,7 +22,6 @@ const GLYPH: GlyphID = 68;
 
 fn install() {
     install_default();
-    bind_blitters(false, false);
     select("32bpp-simple");
     // The blitter stores the colours of the palette with each pixel.
     gfx_init_palettes();

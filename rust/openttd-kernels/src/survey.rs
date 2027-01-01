@@ -17,8 +17,13 @@ mod libraries;
 
 pub(crate) use libraries::survey_libraries;
 
+use crate::base_media_base::{BaseSet, Set};
+use crate::base_media_graphics::GraphicsSet;
+use crate::base_media_music::MusicSet;
+use crate::base_media_sounds::SoundsSet;
 use crate::company::CompanyRef;
 use crate::company_base::CompanyInfrastructure;
+use crate::driver::{DriverType, active_driver_name};
 use crate::fontcache::get_font_name;
 use crate::gfx_type::FontSize;
 use crate::json::Value;
@@ -121,6 +126,85 @@ pub(crate) fn survey_game_session(survey: &mut Value) {
     );
     if let Some(savegame_size) = crate::session::savegame_size() {
         survey.set("savegame_size", Value::NumberUnsigned(savegame_size as u64));
+    }
+}
+
+/// `fmt::format("{}.{}", set.name, fmt::join(set.version, "."))`.
+fn format_base_set(set: &BaseSet) -> Vec<u8> {
+    let mut out = set.name.to_vec();
+    out.push(b'.');
+    for (index, part) in set.version.iter().enumerate() {
+        if index != 0 {
+            out.push(b'.');
+        }
+        out.extend_from_slice(part.to_string().as_bytes());
+    }
+    out
+}
+
+/// `SurveyConfiguration`: convert generic game information to JSON.
+#[expect(
+    unsafe_code,
+    reason = "reads the used graphics set and its optional extra config in place"
+)]
+pub(crate) fn survey_configuration(survey: &mut Value) {
+    let network = if crate::network::networking() {
+        if crate::network::network_server() {
+            "server"
+        } else {
+            "client"
+        }
+    } else {
+        "no"
+    };
+    survey.set("network", network.into());
+
+    if let Some(lang) = crate::language::current_language()
+        && let Some(language) = survey.member(b"language")
+    {
+        language.set("filename", Value::String(crate::language::filename(lang)));
+        language.set(
+            "name",
+            Value::String(crate::stdio::until_nul(&lang.header.name).to_vec()),
+        );
+        language.set(
+            "isocode",
+            Value::String(crate::stdio::until_nul(&lang.header.isocode).to_vec()),
+        );
+    }
+    if let Some(blitter) = crate::blitter::get_current_blitter() {
+        survey.set("blitter", blitter.name().into());
+    }
+    if let Some(name) = active_driver_name(DriverType::DT_MUSIC) {
+        survey.set("music_driver", Value::String(name.to_vec()));
+    }
+    if let Some(name) = active_driver_name(DriverType::DT_SOUND) {
+        survey.set("sound_driver", Value::String(name.to_vec()));
+    }
+    if let Some(video) = crate::video_driver::active() {
+        if let Some(name) = active_driver_name(DriverType::DT_VIDEO) {
+            survey.set("video_driver", Value::String(name.to_vec()));
+        }
+        survey.set("video_info", Value::String(video.get_info_string()));
+    }
+    let graphics = GraphicsSet::media().get_used_set();
+    if !graphics.is_null() {
+        // SAFETY: The module's contract: a set in a list is never freed.
+        let graphics = unsafe { &*graphics };
+        survey.set(
+            "graphics_set",
+            Value::String(format_base_set(&graphics.base)),
+        );
+        let params = graphics.extra_config().map_or_else(Vec::new, |cfg| {
+            cfg.param.iter().map(|&v| v.into()).collect()
+        });
+        survey.set("graphics_set_parameters", Value::Array(params));
+    }
+    if let Some(music) = MusicSet::media().used_base_set() {
+        survey.set("music_set", Value::String(format_base_set(music)));
+    }
+    if let Some(sounds) = SoundsSet::media().used_base_set() {
+        survey.set("sound_set", Value::String(format_base_set(sounds)));
     }
 }
 
@@ -536,6 +620,17 @@ pub unsafe extern "C" fn openttd_rust_survey_companies(
 ) {
     // SAFETY: The module's contract.
     survey_companies(unsafe { &mut *survey }, services.shared());
+}
+
+/// `SurveyConfiguration`.
+///
+/// # Safety
+/// The module's contract.
+#[unsafe(no_mangle)]
+#[expect(unsafe_code, reason = "an export over a live value")]
+pub unsafe extern "C" fn openttd_rust_survey_configuration(survey: *mut Value) {
+    // SAFETY: The module's contract.
+    survey_configuration(unsafe { &mut *survey });
 }
 
 /// `SurveyCompiler`.

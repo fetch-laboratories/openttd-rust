@@ -150,7 +150,7 @@ fn milliseconds_passed() -> i64 {
     reason = "the contract of the measurements; the original passes the count on as a uint"
 )]
 #[inline(never)] // Callgrind names it.
-pub(super) fn update_windows() {
+pub(crate) fn update_windows() {
     let delta_ms = milliseconds_passed();
     if delta_ms == 0 {
         return;

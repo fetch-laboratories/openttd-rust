@@ -29,7 +29,7 @@ use super::bpp32_optimized::{Optimized, Run, Target, for_each_run, remap_of};
 use super::common::{copy_rows, count, draw_line_generic, pixel, scroll_buffer};
 use super::{
     Blitter, BlitterMode, BlitterParams, Line, PaletteAnimation, ScrollArea, is_on_screen,
-    screen_dst_ptr, screen_pitch, services,
+    screen_dst_ptr, screen_pitch,
 };
 use crate::debug::debug;
 use crate::game_state::GameState;
@@ -587,7 +587,7 @@ impl<T: AnimSprites> Blitter for Blitter32bppAnim<T> {
             // Make sure the backend redraws the whole screen
             let screen = screen_address();
             let (width, height) = (read_field!(screen, width), read_field!(screen, height));
-            (services().make_dirty)(0, 0, width, height);
+            crate::video_driver::instance().make_dirty(0, 0, width, height);
         }
     }
 
