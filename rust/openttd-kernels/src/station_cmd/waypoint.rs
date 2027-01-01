@@ -750,7 +750,10 @@ impl Ctx<'_> {
             mark_tile_dirty_by_tile(self.shared, tile);
             crate::station_association::deallocate(self.shared, wp, old_specindex);
             if spec.is_null() {
-                (self.s.close_station_inspect)(tile.base());
+                crate::newgrf_debug::delete_newgrf_inspect_window(
+                    crate::newgrf::GrfSpecFeature::GSF_STATIONS,
+                    tile.base(),
+                );
             }
             crate::rail_yapf::yapf_notify_track_layout_change(tile, track);
             tile = tile + offset;

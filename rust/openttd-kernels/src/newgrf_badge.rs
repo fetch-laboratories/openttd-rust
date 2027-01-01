@@ -138,7 +138,7 @@ impl BadgeRef {
 
     /// Run `f` on the label of the badge. `f` creates no badge.
     #[expect(unsafe_code, reason = "a borrow of the live badge's label")]
-    pub(crate) fn with_label<R>(self, f: impl FnOnce(&[u8]) -> R) -> R {
+    pub fn with_label<R>(self, f: impl FnOnce(&[u8]) -> R) -> R {
         // SAFETY: The module's contract: the badge is live, and so is its label during `f`.
         f(unsafe { &(*self.as_ptr()).label }.as_slice())
     }

@@ -66,7 +66,6 @@ fn an_unknown_rail_type_variable_is_unavailable() {
 /// The inspect window asks about a tile without a rail type or a file: a depot's build date and
 /// the untranslated track types.
 #[test]
-#[expect(unsafe_code, reason = "calls the export with the test's own flag")]
 fn the_inspect_window_reads_a_tile_without_a_rail_type() {
     let depots = crate::depot_base::fixture::TestDepots::new();
     depots.add_at(4, |d| d.build_date = CalendarDate::from_base(1234));
@@ -90,10 +89,7 @@ fn the_inspect_window_reads_a_tile_without_a_rail_type() {
         (0x46, u32::MAX, false),
     ] {
         let mut available = true;
-        // SAFETY: The test's own flag.
-        let answer = unsafe {
-            openttd_rust_inspect_rail_type(TILE, variable, NonNull::from(&mut available))
-        };
+        let answer = inspect_rail_type(TILE, variable, &mut available);
         assert_eq!((answer, available), (value, exists), "{variable:#x}");
     }
 }

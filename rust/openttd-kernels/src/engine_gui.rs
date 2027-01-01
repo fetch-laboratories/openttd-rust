@@ -30,18 +30,15 @@ use crate::vehicle_base::VehicleSpriteSeq;
 use crate::vehicle_type::{EngineImageType, VehicleType};
 use crate::zoom_func::un_scale_gui;
 
-crate::abi::shared_records! {
-    fn abi_record;
-    /// `VehicleCellSize`: dimensions of a cell in the purchase/depot windows.
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-    "VehicleCellSize" ["vehicle_gui"] => pub struct VehicleCellSize {
-        /// Vehicle cell height.
-        pub height: u32,
-        /// Extend of the cell to the left.
-        pub extend_left: u32,
-        /// Extend of the cell to the right.
-        pub extend_right: u32,
-    }
+/// `VehicleCellSize`: dimensions of a cell in the purchase/depot windows.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct VehicleCellSize {
+    /// Vehicle cell height.
+    pub height: u32,
+    /// Extend of the cell to the left.
+    pub extend_left: u32,
+    /// Extend of the cell to the right.
+    pub extend_right: u32,
 }
 
 /// `GUIEngineListItem`: an engine in a list of engines.

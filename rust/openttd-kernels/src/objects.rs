@@ -104,7 +104,7 @@ fn object_spec_sprite_group(
 }
 
 /// `ObjectSpec::GetByTile`: get the specification associated with a tile.
-fn spec_get_by_tile(map: &World<'_>, tile: TileIndex) -> *const ObjectSpec {
+pub(crate) fn spec_get_by_tile(map: &World<'_>, tile: TileIndex) -> *const ObjectSpec {
     ObjectSpec::get(get_object_type(map, tile))
 }
 
@@ -2899,7 +2899,7 @@ impl ObjectResolverObject {
         unsafe_code,
         reason = "field-sized loads and stores of a live spec (the module contract)"
     )]
-    fn new(args: &ObjectResolverArgs) -> Self {
+    pub(crate) fn new(args: &ObjectResolverArgs) -> Self {
         let mut object = Self {
             base: ResolverObject::new(
                 read_field!(args.spec, grf_prop.grffile).cast(),

@@ -272,8 +272,6 @@ crate::abi::service_table! {
     "OpenTTDStationCommandServices" ["station_command"] => pub struct CommandServicesTable {
         pub aircraft: *const crate::aircraft::Leaves,
         pub airport_runtime: *const crate::newgrf_airport::Services,
-        pub close_station_inspect: extern "C" fn(u32),
-        pub close_stop_inspect: extern "C" fn(u32),
         pub command: *const CommandServices,
         pub cost: *const CommandCostServices,
         pub lifecycle: *const crate::station_lifecycle::Services,
@@ -2290,7 +2288,10 @@ impl Ctx<'_> {
                 /* Free the spec if we overbuild something */
                 crate::station_association::deallocate(self.shared, st, old_specindex);
                 if statspec.is_null() {
-                    (self.s.close_station_inspect)(tile.base());
+                    crate::newgrf_debug::delete_newgrf_inspect_window(
+                        crate::newgrf::GrfSpecFeature::GSF_STATIONS,
+                        tile.base(),
+                    );
                 }
                 world.set_custom_station_spec_index(tile, specindex.value);
                 world.set_station_tile_random_bits(tile, gb(random_func::random(), 0, 4) as u8);
@@ -2455,7 +2456,10 @@ impl Ctx<'_> {
             };
         }
         crate::ground::do_clear_square(tile, self.shared);
-        (self.s.close_station_inspect)(tile.base());
+        crate::newgrf_debug::delete_newgrf_inspect_window(
+            crate::newgrf::GrfSpecFeature::GSF_STATIONS,
+            tile.base(),
+        );
         if build_rail {
             world.make_rail_normal(
                 tile,
@@ -3659,7 +3663,10 @@ impl Ctx<'_> {
             };
             (self.command.infrastructure_dirty)(owner.base());
             let specindex = world.get_custom_road_stop_spec_index(tile);
-            (self.s.close_stop_inspect)(tile.base());
+            crate::newgrf_debug::delete_newgrf_inspect_window(
+                crate::newgrf::GrfSpecFeature::GSF_ROADSTOPS,
+                tile.base(),
+            );
             if world.is_drive_through_stop_tile(tile) {
                 /* Clears the tile for us */
                 clear_drive_through(self.shared, cur_stop);
@@ -3774,7 +3781,10 @@ impl Ctx<'_> {
             };
             (self.command.infrastructure_dirty)(owner.base());
             let specindex = road_world.get_custom_road_stop_spec_index(tile);
-            (self.s.close_stop_inspect)(tile.base());
+            crate::newgrf_debug::delete_newgrf_inspect_window(
+                crate::newgrf::GrfSpecFeature::GSF_ROADSTOPS,
+                tile.base(),
+            );
             crate::ground::do_clear_square(tile, self.shared);
             self.after_remove_tile(wp, tile);
             base_station_base::remove_road_stop_tile_data(wp, tile);

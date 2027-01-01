@@ -51,6 +51,12 @@ impl SpriteFile {
     pub(crate) fn get_filename(&self) -> &[u8] {
         self.file.filename.as_slice()
     }
+
+    /// `GetSimplifiedFilename`: the simplified lowercase name of the opened file, without path or
+    /// extension.
+    pub(crate) fn get_simplified_filename(&self) -> &[u8] {
+        self.file.simplified_filename.as_slice()
+    }
 }
 
 /// `GetGRFContainerVersion`: the container version of the currently opened GRF file, or 0 if the

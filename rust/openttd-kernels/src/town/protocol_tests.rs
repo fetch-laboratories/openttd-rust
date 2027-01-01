@@ -769,9 +769,23 @@ fn check_rebuilds(owner: *mut Town, leaves: &Leaves, services: *const Services) 
             false,
         )),
         Presentation::ClearSquare(2080),
-        Presentation::Window(Effect::DeleteNewGRFInspectWindow(
-            crate::newgrf::GrfSpecFeature::GSF_HOUSES,
-            2080,
+        Presentation::Window(Effect::CloseWindowById(
+            WindowClass::WC_NEWGRF_INSPECT,
+            WindowNumber::from_base(
+                crate::newgrf_debug::get_inspect_window_number(
+                    crate::newgrf::GrfSpecFeature::GSF_HOUSES,
+                    2080,
+                )
+                .cast_signed(),
+            ),
+            true,
+            0,
+        )),
+        Presentation::Window(Effect::InvalidateWindowData(
+            WindowClass::WC_LAND_INFO,
+            WindowNumber::from_base(0),
+            1,
+            false,
         )),
     ];
     assert_eq!(
