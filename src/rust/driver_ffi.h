@@ -7,7 +7,6 @@
 struct Dimension;
 struct MusicSongInfo;
 extern "C" {
-uint8_t openttd_rust_change_res_in_game(int32_t width, int32_t height);
 void openttd_rust_driver_destroy_active();
 void openttd_rust_driver_mark_video_operational();
 /** A view of the value in the parameter p, or a null pointer if it is not of the name. */

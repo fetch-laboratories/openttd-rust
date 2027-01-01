@@ -105,7 +105,7 @@ fn plugins_are_listed_by_platform_with_the_text_of_their_state() {
     survey_plugins(&mut survey);
     assert_eq!(text(&survey), "null");
 
-    let bytes = |text: &str| NativeVec::from_vec(text.into());
+    let bytes = |text: &str| text.as_bytes().to_vec();
     let states = [
         State::RUNNING,
         State::FAILED,

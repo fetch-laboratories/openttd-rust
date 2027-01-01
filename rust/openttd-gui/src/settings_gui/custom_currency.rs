@@ -408,10 +408,3 @@ pub(crate) fn show_cust_currency() {
     );
     CustomCurrencyWindow::open();
 }
-
-/// [`show_cust_currency`] for `GameOptionsWindow`, which is still C++ (#1517 PR 1b).
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_show_cust_currency() {
-    show_cust_currency();
-}

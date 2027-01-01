@@ -507,8 +507,6 @@ inline void AddDirtyBlock(int left, int top, int right, int bottom) { openttd_ru
  */
 inline void MarkWholeScreenDirty() { openttd_rust_mark_whole_screen_dirty(); }
 
-void CheckBlitter();
-
 /**
  * Set up a clipping area for only drawing into a certain area. To do this,
  * Fill a DrawPixelInfo object with the supplied relative rectangle, backup
@@ -562,7 +560,6 @@ inline void SetAnimatedMouseCursor(std::span<const AnimCursor> table) { openttd_
 inline bool CursorVars::UpdateCursorPosition(int x, int y) { return openttd_rust_update_cursor_position(x, y) != 0; }
 
 /* driver.rs */
-inline bool ChangeResInGame(int w, int h) { return openttd_rust_change_res_in_game(w, h) != 0; }
 inline bool ToggleFullScreen(bool fs) { return openttd_rust_toggle_full_screen(fs) != 0; }
 inline std::span<const Dimension> GetResolutions()
 {

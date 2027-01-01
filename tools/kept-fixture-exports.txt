@@ -47,6 +47,7 @@ openttd_rust_industry_delete | tools/simulation/industry-pool-fixture.hpp | #151
 openttd_rust_industry_file_badge_abi | tools/simulation/industry-definitions-console.hpp | #1448
 openttd_rust_industry_tile_random | tools/simulation/industries-console.cpp | #1518
 openttd_rust_industry_tile_triggers | tools/simulation/industries-console.cpp | #1518
+openttd_rust_language_is_reasonably_finished | tools/simulation/strings-console.cpp | #736
 openttd_rust_leave_unbunching | tools/simulation/orders-console.cpp | #1501
 openttd_rust_list_token | tools/migration/script-list-comparison.cpp | #1578
 openttd_rust_movement_pixel_z | src/tests/landscape_tile_loop.cpp | #1502

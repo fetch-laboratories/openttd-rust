@@ -311,28 +311,6 @@ public:
 		openttd_rust_video_driver_game_loop_pause();
 	}
 
-	void ToggleVsync(bool vsync)
-	{
-		openttd_rust_video_driver_toggle_vsync(vsync);
-	}
-
-	std::vector<int> GetListOfMonitorRefreshRates()
-	{
-		std::vector<int> rates;
-		openttd_rust_video_driver_monitor_refresh_rates(
-			[](void *target, int32_t rate) noexcept { static_cast<std::vector<int> *>(target)->push_back(rate); },
-			&rates
-		);
-		return rates;
-	}
-
-	std::string GetInfoString() const
-	{
-		std::string info;
-		openttd_rust_video_driver_info_string(RustStringAppend, &info);
-		return info;
-	}
-
 	/**
 	 * Get the currently active instance of the video driver.
 	 */

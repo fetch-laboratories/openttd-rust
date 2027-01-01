@@ -5,16 +5,21 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-//! GUI for settings (`settings_gui.cpp`): the window of a readme, a changelog or a license beside a
-//! base set, and the custom currency window. `GameOptionsWindow` is still C++ (#1517).
+//! GUI for settings (`settings_gui.cpp`): the game options window, the custom currency window,
+//! and the window of a readme, a changelog or a license beside a base set.
 
 pub(crate) mod custom_currency;
+pub(crate) mod game_options;
 
 use crate::textfile_gui::{TextfileSource, TextfileWindow, close_textfile_of};
 use openttd_kernels::gui_api::{
-    BaseSet, Subdirectory, TextfileType, WindowRecord, WindowRef, get_string, terminate_thrown,
+    BaseSet, Subdirectory, TextfileType, WindowRef, get_string, terminate_thrown,
 };
 use openttd_kernels::strings_type::{StringID, StringParameterData};
+
+#[cfg(test)]
+pub(crate) use game_options::GAME_OPTIONS_DESC_WITH_FONTS;
+pub(crate) use game_options::{GAME_OPTIONS_DESC, show_game_options};
 
 /// `BaseSetTextfileWindow`: window for displaying the textfile of a `BaseSet`.
 #[derive(Debug)]
@@ -36,7 +41,7 @@ impl TextfileSource for BaseSetTextfile {
 /// `ShowBaseSetTextfileWindow`: open the `BaseSet` version of the textfile window. `file_type` is
 /// the type of textfile to display, `baseset` the `BaseSet` to use, and `content_type`
 /// `STR_CONTENT_TYPE_xxx` for title.
-fn show_base_set_textfile_window(
+pub(crate) fn show_base_set_textfile_window(
     parent: WindowRef,
     file_type: TextfileType,
     baseset: &BaseSet,
@@ -53,17 +58,4 @@ fn show_base_set_textfile_window(
     TextfileWindow::open(Some(parent), file_type, source, |this, w| {
         this.load_textfile(w, &textfile, Subdirectory::BASESET_DIR);
     });
-}
-
-/// [`show_base_set_textfile_window`] for the window of the game options, which is still C++.
-/// `parent` is a live window.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_show_base_set_textfile_window(
-    parent: *mut WindowRecord,
-    file_type: TextfileType,
-    baseset: &BaseSet,
-    content_type: StringID,
-) {
-    show_base_set_textfile_window(WindowRef::new(parent), file_type, baseset, content_type);
 }

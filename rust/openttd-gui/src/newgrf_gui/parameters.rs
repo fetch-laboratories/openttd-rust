@@ -797,19 +797,3 @@ pub(crate) fn open_grf_parameter_window(is_baseset: bool, c: GrfConfigRef, edita
     close_window_by_class(WindowClass::WC_GRF_PARAMETERS, 0);
     NewGRFParametersWindow::open(is_baseset, c, editable);
 }
-
-/// [`open_grf_parameter_window`] for C++ callers (`settings_gui.cpp`, #1517).
-///
-/// # Safety
-/// `c` names a live `GRFConfig` that outlives the parameter window.
-#[expect(unsafe_code, reason = "a C ABI export over the caller's live config")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_open_grf_parameter_window(
-    is_baseset: bool,
-    c: *mut GRFConfig,
-    editable: bool,
-) {
-    if let Some(c) = GrfConfigRef::new(c) {
-        open_grf_parameter_window(is_baseset, c, editable);
-    }
-}

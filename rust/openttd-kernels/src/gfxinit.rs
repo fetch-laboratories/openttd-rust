@@ -600,13 +600,6 @@ pub unsafe extern "C" fn openttd_rust_gfxinit_bind(services: *const Services) {
     SERVICES.exchange(services);
 }
 
-/// `CheckBlitter`.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "export")]
-pub extern "C" fn openttd_rust_check_blitter() {
-    check_blitter();
-}
-
 #[cfg(test)]
 pub(crate) mod testing;
 #[cfg(test)]

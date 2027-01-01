@@ -2945,14 +2945,23 @@ class OrdinaryRustTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             (root / "src").mkdir()
-            # The empty table stops Cargo from looking for a workspace above it (#1528).
+            (root / "openttd-gui/src").mkdir(parents=True)
+            # The workspace table stops Cargo from looking for a workspace above it (#1528),
+            # and names the minimal openttd-gui member whose freetype feature clippy_command enables.
             (root / "Cargo.toml").write_text(
-                '[workspace]\n[package]\nname="openttd-kernels"\nversion="0.1.0"\nedition="2024"\n'
+                '[workspace]\nmembers = [".", "openttd-gui"]\n'
+                '[package]\nname="openttd-kernels"\nversion="0.1.0"\nedition="2024"\n'
                 "[features]\nnative-test-support = []\nicu-i18n = []\n"
                 "freetype = []\nfontconfig = []\nharfbuzz = []\nbreakpad = []\nopusfile = []\ncurl = []\n"
                 "liblzma = []\nlzo = []\nopengl = []\nzlib = []\nsdl2 = []\nallegro = []\nfluidsynth = []\n"
             )
             (root / "src/lib.rs").write_text("")
+            (root / "openttd-gui/Cargo.toml").write_text(
+                '[package]\nname="openttd-gui"\nversion="0.1.0"\nedition="2024"\n'
+                '[dependencies]\nopenttd-kernels = { path = ".." }\n'
+                '[features]\nfreetype = ["openttd-kernels/freetype"]\n'
+            )
+            (root / "openttd-gui/src/lib.rs").write_text("")
             lock = subprocess.run(
                 ["cargo", "generate-lockfile", "--offline"],
                 cwd=root,

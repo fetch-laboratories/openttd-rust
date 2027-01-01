@@ -494,7 +494,7 @@ impl GameStrings {
 }
 
 /// `ReconsiderGameScriptLanguage`: reconsider the game script language, so we use the right one.
-fn reconsider_game_script_language() {
+pub(crate) fn reconsider_game_script_language() {
     let language = current_language_stem();
     edit_current(|current| {
         if let Some(gs) = current {

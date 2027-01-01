@@ -41,22 +41,6 @@ std::unique_ptr<DropDownListItem> MakeDropDownListIconItem(const Dimension &dim,
 	return std::make_unique<DropDownListIconItem>(dim, sprite, palette, GetString(str), value, masked, shaded);
 }
 
-/**
- * Determine width and height required to fully display a DropDownList
- * @param list The list.
- * @return Dimension required to display the list.
- */
-Dimension GetDropDownListDimension(const DropDownList &list)
-{
-	Dimension dim{};
-	for (const auto &item : list) {
-		dim.height += item->Height();
-		dim.width = std::max(dim.width, item->Width());
-	}
-	dim.width += WidgetDimensions::scaled.dropdowntext.Horizontal();
-	return dim;
-}
-
 /** Give up the items of a list to Rust, which owns them from the call on. */
 static OpenTTDDropDownItems HandOver(DropDownList &&list)
 {

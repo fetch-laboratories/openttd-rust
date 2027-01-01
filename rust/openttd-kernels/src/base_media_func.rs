@@ -28,7 +28,6 @@ use crate::md5::{MD5_HASH_BYTES, MD5Hash, md5_of_file};
 use crate::owned_record::Owned;
 use crate::services::ByteSpan;
 use crate::tcp_content_type::ContentInfo;
-use crate::textfile_type::TextfileType;
 use openttd_core::string_consumer::StringConsumer;
 use std::ops::ControlFlow;
 
@@ -746,6 +745,35 @@ pub(crate) fn has_set(kind: BaseSetKind, ci: &ContentInfo, md5sum: bool) -> bool
     of_kind!(kind, |media| media.has_set(ci, md5sum))
 }
 
+/// `BaseMedia::GetNumSets` of the kind.
+#[must_use]
+pub fn get_num_sets(kind: BaseSetKind) -> i32 {
+    of_kind!(kind, |media| media.get_num_sets())
+}
+
+/// `BaseMedia::GetIndexOfUsedSet` of the kind.
+#[must_use]
+pub fn get_index_of_used_set(kind: BaseSetKind) -> i32 {
+    of_kind!(kind, |media| media.get_index_of_used_set())
+}
+
+/// `BaseMedia::GetUsedSet()` of the kind, to read what every kind of set has.
+#[must_use]
+pub fn used_base_set(kind: BaseSetKind) -> Option<&'static BaseSet> {
+    of_kind!(kind, |media| media.used_base_set())
+}
+
+/// `BaseMedia::GetSet(index)` of the kind, to read what every kind of set has.
+#[expect(unsafe_code, reason = "a borrow of a set in the static list")]
+#[must_use]
+pub fn base_set(kind: BaseSetKind, index: i32) -> &'static BaseSet {
+    of_kind!(kind, |media| {
+        // SAFETY: `get_set` returns a set in the list, which lives for the process and whose
+        // `BaseSet` fields never change.
+        unsafe { &*media.get_set(index) }.base()
+    })
+}
+
 /* Exports for the C++ classes of base_media_base.h. */
 
 /// `BaseMedia::FindSets`.
@@ -818,27 +846,6 @@ pub(crate) fn try_get_file(kind: BaseSetKind, ci: &ContentInfo) -> Option<ByteSp
     of_kind!(kind, |media| {
         try_get_base_set_file(ci, true, media.get_available_sets()).map(ByteSpan::of)
     })
-}
-
-/// Whether [`BaseSet::get_textfile`] finds one.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "an export C++ calls by name")]
-pub extern "C" fn openttd_rust_base_set_has_textfile(set: &BaseSet, r#type: TextfileType) -> u8 {
-    set.get_textfile(r#type).is_some().into()
-}
-
-/// `BaseSet::GetDescription`: bytes of the set, which live as long as the process.
-///
-/// # Safety
-/// `isocode` views live bytes.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "export over the caller's live bytes")]
-pub unsafe extern "C" fn openttd_rust_base_set_get_description(
-    set: &BaseSet,
-    isocode: ByteSpan,
-) -> ByteSpan {
-    // SAFETY: This function's contract.
-    ByteSpan::of(set.get_description(unsafe { isocode.bytes() }))
 }
 
 #[cfg(test)]

@@ -1,0 +1,38 @@
+[
+  {
+    "kind": "growth",
+    "counter": "callback_slots",
+    "added": {
+      "rust/expanded.rs | window_openers::Openers.build_content_type_string_list": 1,
+      "rust/expanded.rs | window_openers::Openers.build_industries_legend": 1,
+      "rust/expanded.rs | window_openers::Openers.change_music_set": 1,
+      "rust/expanded.rs | window_openers::Openers.show_survey_result_textfile_window": 1
+    },
+    "reason": "Temporary OpenTTDWindowOpeners callback slots needed by the ReadLanguagePack tail (rust/openttd-kernels/src/language.rs) and GameOptionsWindow (rust/openttd-gui/src/settings_gui/game_options.rs) to call still-C++ handlers in src/network/network_content_gui.cpp, src/smallmap_gui.cpp, src/music_gui.cpp, and src/network/network_gui.cpp (net +2 callback slots after retiring newgrf_loading::Services.industry_legend and window_openers::Openers.show_game_options).",
+    "existing_alternatives": "None: those four callees remain in C++ until their owning windows port to Rust; Rust cannot invoke them directly without temporary service-table slots.",
+    "retirement_condition": "When src/music_gui.cpp (#1510), src/smallmap_gui.cpp (#1516), and src/network/{network_content_gui,network_gui}.cpp (#1519) port to Rust.",
+    "retiring_owner": "#1510, #1516, #1519"
+  },
+  {
+    "kind": "growth",
+    "counter": "outside_cpp",
+    "added": {
+      "generated/abi-visit-OpenTTDWindowOpeners.hpp": 3
+    },
+    "reason": "Generated ABI visitor lines for the 4 temporary OpenTTDWindowOpeners slots above minus the retired show_game_options slot (+3 lines in abi-visit-OpenTTDWindowOpeners.hpp, partially offset by -1 in abi-layout-social_integration.inc and -1 in abi-visit-OpenTTDGrfLoadingServices.hpp for net +1 outside_cpp).",
+    "existing_alternatives": "None: abi::service_table! generates abi-visit-OpenTTDWindowOpeners.hpp automatically from OpenTTDWindowOpeners.",
+    "retirement_condition": "When the 4 temporary OpenTTDWindowOpeners slots retire under #1510, #1516, and #1519.",
+    "retiring_owner": "#1510, #1516, #1519"
+  },
+  {
+    "kind": "growth",
+    "counter": "tools_cpp",
+    "added": {
+      "tools/simulation/strings-console.cpp": 2
+    },
+    "reason": "Retired LanguagePackHeader::IsReasonablyFinished from production C++ after GameOptionsWindow ported to Rust; routed the sole remaining dual-role console fixture call in tools/simulation/strings-console.cpp through openttd_rust_language_is_reasonably_finished under #ifdef WITH_RUST while keeping the original method call for the reference build.",
+    "existing_alternatives": "Keeping LanguagePackHeader::IsReasonablyFinished in production C++ solely for tools/simulation/strings-console.cpp fails orphan-exports.py and retains dead production C++; routing under #ifdef WITH_RUST matches the adjacent RustVector/LoadedLanguagePack helpers in strings-console.cpp.",
+    "retirement_condition": "When tools/simulation/strings-console.cpp retires in #736.",
+    "retiring_owner": "#736"
+  }
+]

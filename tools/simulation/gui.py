@@ -5861,6 +5861,18 @@ giant_screenshot = SHIFT+X
                     20,
                 )
             ),
+            drag(
+                "game options: drag scale slider to 200% (2x sprite zoom)",
+                (240, 195),
+                (265, 195),
+                20,
+            ),
+            click("game options: turn to advanced at 2x sprite zoom", 585, 102),
+            drag(
+                "game options: move window right to show 2x fold markers",
+                (200, 58),
+                (340, 58),
+            ),
         ),
         files={
             "baseset/quiet/quiet.obs": (
