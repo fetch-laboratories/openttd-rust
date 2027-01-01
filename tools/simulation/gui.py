@@ -60,6 +60,7 @@ from . import (
     newgrf_industries,
     newgrf_pickers,
     newgrf_settings,
+    newgrf_snowline,
     newgrf_trams,
     objective_records,
     preload,
@@ -493,6 +494,8 @@ class Script:
     newgrf_income: bool = False
     # Whether the save has those of `newgrf_industries.py`.
     newgrf_industries: bool = False
+    # Whether the save has the seasonal snowline of `newgrf_snowline.py`.
+    newgrf_snowline: bool = False
     # What the save has of the first-party NewGRF of `newgrf_pickers.py`.
     pickers: newgrf_pickers.Contents | None = None
     # Whether the save has that of `drawn_industries.py`.
@@ -2971,6 +2974,106 @@ def _highscore_dat(entries: Mapping[int, tuple[tuple[str, int], ...]]) -> bytes:
             out.extend(struct.pack("<H", score))
             out.extend(b"  ")
     return bytes(out)
+
+
+def _authority_nine_companies(save: Path) -> Path:
+    """`own-scripts-april.sav` with human company 0 at exact Medium Advertising cost (11,718),
+    nine companies (`0..=8`) so `DrawRatings` overflows and resizes, all eight rating bands
+    plus unrated exclusive company 8 on town 4, and a delivered numeric cargo goal on town 3."""
+    base = played_by(0)(save)
+    data = savegame.uncompressed(base.read_bytes())
+    chunks = savegame.parse_save(data, base.name)
+    plyr = chunks["PLYR"]
+    template = dict(plyr["elements"])[1]
+    data = savegame.set_elements(
+        data,
+        "PLYR",
+        cast(list[savegame.Field], plyr["header"]),
+        {cid: template for cid in range(2, 9)},
+    )
+    expanded = save.with_name("authority-expanded.sav")
+    expanded.write_bytes(data)
+    target = save.with_name("authority-nine.sav")
+    # `PR_TOWN_ACTION` in `own-scripts-april.sav` is 750,000 (`construction_cost = 0`,
+    # `inflation_prices = 65536`): Small = 5,859 (< 11,718), Medium = 11,718 (== 11,718),
+    # Large = 26,367 (> 11,718).
+    medium_cost = (750_000 * 4) >> 8
+    ratings = (
+        -400,
+        -200,
+        0,
+        200,
+        400,
+        600,
+        800,
+        1000,
+        500,
+        500,
+        500,
+        500,
+        500,
+        500,
+        500,
+    )
+    changes = {
+        "PLYR": {
+            0: {"money": medium_cost},
+            **{cid: {"colour": cid, "is_ai": 0} for cid in range(2, 9)},
+        },
+        "CITY": {
+            # Town 3: numeric goal 20 already met (25 >= 20 -> DELIVERED).
+            3: {"goal": (0, 20, 0, 0, 0, 0), "received[1]/old_act": 25},
+            # Town 4: 8 rated companies spanning every rating band + unrated exclusive company 8.
+            4: {
+                "have_ratings": 0xFF,
+                "ratings": ratings,
+                "exclusivity": 8,
+                "exclusive_counter": 10,
+            },
+        },
+    }
+    core.patch(expanded, target, changes)
+    return target
+
+
+def _arctic_human_paused(save: Path) -> Path:
+    """`community-arctic-1970.sav` paused two ticks before 17 January with all four companies
+    human (so no AI acts during the day rollover) and exclusivity on town 0."""
+    target = save.with_name("arctic-human.sav")
+    changes = {
+        "DATE": {
+            0: {
+                "date": 719543,
+                "date_fract": 72,
+                "economy_date": 719543,
+                "economy_date_fract": 72,
+                "pause_mode": 1,
+            }
+        },
+        "PLYR": {cid: {"is_ai": 0} for cid in range(4)},
+        "CITY": {0: {"exclusivity": 1, "exclusive_counter": 10}},
+    }
+    core.patch(save, target, changes)
+    target.write_bytes(
+        core.set_ai_slots(
+            target.read_bytes(), {cid: savegame.EMPTY_AI for cid in range(4)}
+        )
+    )
+    return target
+
+
+def _editor_desert_town(save: Path) -> Path:
+    """`LATER_SAVE` with town 0's centre tile marked `TROPICZONE_DESERT` (`MAPT` bits 0..2 = 1)."""
+    data = savegame.uncompressed(save.read_bytes())
+    chunks = savegame.parse_save(data, save.name)
+    town0 = savegame.decode_element(chunks["CITY"], dict(chunks["CITY"]["elements"])[0])
+    assert town0 is not None
+    xy = int(town0["xy"])
+    mapt = bytearray(chunks["MAPT"]["raw"])
+    mapt[xy] = (mapt[xy] & ~0x3) | 1  # `TROPICZONE_DESERT`.
+    target = save.with_name("editor-desert.sav")
+    target.write_bytes(savegame.set_map_arrays(data, {"MAPT": bytes(mapt)}))
+    return target
 
 
 SCRIPTS = {
@@ -14683,6 +14786,294 @@ industry_list = CTRL+SHIFT+J
         },
         shows_folder=True,
     ),
+    # Town directory: all four rating icons (including boundary values), Name/Population/Rating
+    # sorts asc & desc (rated above unrated, unrated ascending by name in both directions),
+    # F hotkey, matching + empty (`STR_TOWN_DIRECTORY_NONE`) filter, Escape clear, wheel/scrollbar,
+    # resize smaller/larger, click to scroll and Ctrl+click extra viewport.
+    "gui-town-directory": Script(
+        "32bpp-optimized",
+        (
+            key("open the town directory by F5", "f5"),
+            click("town directory: sort Name descending", 36, 44),
+            click("town directory: sort Name ascending", 36, 44),
+            choose("town directory: sort by Population", (109, 44), 65),
+            click("town directory: sort Population descending", 36, 44),
+            choose("town directory: sort by Rating", (109, 44), 75),
+            click("town directory: toggle Rating sort order", 36, 44),
+            click("town directory: toggle Rating sort order back", 36, 44),
+            choose("town directory: sort by Name again", (109, 44), 55),
+            key("town directory: focus filter by F hotkey", "f"),
+            text("town directory: filter matching towns", "an"),
+            text("town directory: filter to zero matches (NONE)", "zzzz"),
+            key("town directory: clear filter with Escape (ACTION_CLEAR)", "escape"),
+            wheel("town directory: scroll down with wheel", 97, 126, -3),
+            drag("town directory: drag scrollbar thumb down", (201, 80), (201, 150)),
+            drag("town directory: resize smaller to minimum", (201, 209), (201, 100)),
+            drag("town directory: resize larger", (201, 110), (280, 300)),
+            click("town directory: click a town row to scroll main view", 97, 56),
+            click(
+                "town directory: Ctrl+click a town row for extra viewport",
+                97,
+                68,
+                ctrl=True,
+            ),
+        ),
+        save=COMPANIES_SAVE,
+        changes={
+            "DATE": {0: {"pause_mode": 1}},
+            "CITY": {
+                # Boundary values for directory rating icons: <= -200 appalling,
+                # -199..400 mediocre, > 400 good; plus tie (401 on two towns).
+                0: {"have_ratings": 1, "ratings": (-200, *([500] * 14))},
+                1: {"have_ratings": 1, "ratings": (-199, *([500] * 14))},
+                2: {"have_ratings": 1, "ratings": (400, *([500] * 14))},
+                3: {"have_ratings": 1, "ratings": (401, *([500] * 14))},
+                4: {"have_ratings": 1, "ratings": (401, *([500] * 14))},
+            },
+        },
+    ),
+    # Town view + local authority: GS text, station noise, numeric cargo goals (required &
+    # delivered), viewport wheel zoom, resize re-centre, centre view + Ctrl viewport, catchment
+    # toggle and close cleanup, 9-company DrawRatings overflow resize across all 8 rating bands
+    # + unrated exclusive company, zone toggle, strict `<` affordability (`avail == cost`),
+    # double-click guard on unavailable action, double-click fallthrough and Do It button.
+    "gui-town-authority": Script(
+        "32bpp-optimized",
+        (
+            at_tile(
+                click("open town 1 view (numeric required goal)", 320, 205), 84, 100
+            ),
+            click("town 1 view: close it", 6, 29),
+            at_tile(
+                click("open town 3 view (numeric delivered goal)", 320, 205), 39, 34
+            ),
+            click("town 3 view: close it", 6, 29),
+            at_tile(click("open town 4 view (GS text, noise)", 320, 205), 80, 36),
+            wheel("town 4 view: wheel-zoom viewport in", 133, 84, -1),
+            wheel("town 4 view: wheel-zoom viewport out", 133, 84, 1),
+            drag(
+                "town 4 view: resize larger (OnResize re-centre)",
+                (259, 199),
+                (320, 260),
+            ),
+            drag("town 4 view: resize back to minimum", (320, 260), (259, 199)),
+            click("town 4 view: centre main view", 219, 30),
+            click("town 4 view: Ctrl+centre opens extra viewport", 219, 30, ctrl=True),
+            click("extra viewport: close it", 272, 29),
+            click("town 4 view: toggle catchment on", 126, 199),
+            click("town 4 view: toggle catchment off", 126, 199),
+            click("town 4 view: toggle catchment on before authority", 126, 199),
+            click("town 4 view: open Local Authority (9-company overflow)", 42, 199),
+            click("local authority: toggle Zone on (show_zone kdtree)", 532, 30),
+            click("local authority: toggle Zone off", 532, 30),
+            click(
+                "local authority: select Small advertising (avail > cost -> yellow)",
+                431,
+                177,
+            ),
+            click(
+                "local authority: select Medium advertising (avail == cost -> red, enabled)",
+                431,
+                187,
+            ),
+            click(
+                "local authority: select Large advertising (avail < cost -> red, disabled)",
+                431,
+                197,
+            ),
+            unseen(
+                double_click(
+                    "local authority: double-click unavailable Large (no command)",
+                    431,
+                    197,
+                )
+            ),
+            double_click(
+                "local authority: double-click affordable Small (fallthrough)", 431, 177
+            ),
+            click("local authority: single-click Do It for second Small", 424, 311),
+            click("local authority: close it", 272, 29),
+            click("town 4 view: close with catchment active (clears highlight)", 6, 29),
+        ),
+        commands=("CmdDoTownAction",),
+        save=ROOT / "migration/saves/own-scripts-april.sav",
+        changes={"PATS": {0: {**PAUSED_WORK, "economy.station_noise_level": 1}}},
+        changed_by=_authority_nine_companies,
+    ),
+    # Arctic climate + Hebrew RTL + wallclock + seasonal snowline NewGRF crossing a town's
+    # altitude across a day boundary (`REQUIRED_WINTER` -> `REQUIRED_GENERAL` via daily timer),
+    # delivered winter goal, RTL directory & authority with disabled actions (`GetNthSetBit`).
+    "gui-town-climates-rtl": Script(
+        "32bpp-optimized",
+        (
+            key("open town directory in RTL by F5", "f5"),
+            click("town directory RTL: close it", 633, 30),
+            at_tile(
+                click("open town 2 view (delivered winter, growing)", 345, 208), 59, 100
+            ),
+            at_tile(
+                click("open town 0 view (REQUIRED_WINTER before day tick)", 355, 205),
+                69,
+                75,
+            ),
+            click(
+                "main toolbar RTL: unpause across 16->17 Jan day boundary", 629, 11, 20
+            ),
+            click("main toolbar RTL: pause again after snowline drop", 629, 11),
+            click("town 0 view RTL: open Local Authority", 339, 209),
+            click("local authority RTL: select row 0 (Small advertising)", 474, 165),
+            click(
+                "local authority RTL: select row 3 (Build statue via GetNthSetBit)",
+                474,
+                195,
+            ),
+            click(
+                "local authority RTL: select row 5 (Buy rights wallclock minutes)",
+                474,
+                215,
+            ),
+            click("local authority RTL: toggle Zone on", 374, 30),
+            click("local authority RTL: toggle Zone off", 374, 30),
+        ),
+        commands=("CmdPause",),
+        settings={"misc": {"language": "hebrew.lng"}},
+        save=ROOT / "migration/saves/community-arctic-1970.sav",
+        newgrf_snowline=True,
+        changes={
+            "PATS": {
+                0: {
+                    **PAUSED_WORK,
+                    "economy.timekeeping_units": 1,
+                    "economy.fund_roads": 0,
+                    "economy.bribe": 0,
+                    "economy.station_noise_level": 1,
+                }
+            }
+        },
+        changed_by=_arctic_human_paused,
+    ),
+    # In-game Found Town with `TF_CUSTOM_LAYOUT`: hidden editor panes (`SZSP_HORIZONTAL`/
+    # `SZSP_VERTICAL`), size/city/layout buttons, double-click OSK mode 1 + `UpdateOSKOriginalText`
+    # on randomize + OSK cancel, custom name, Shift cost estimate (no rerandomize), place town
+    # (`CmdFoundTown` + `CcFoundTown` tool reset), Escape abort, and closing with child OSK open.
+    "gui-town-found-game": Script(
+        "32bpp-optimized",
+        (
+            choose("towns menu: open Found Town", (MENUS["towns"], 11), 38),
+            click("found town: select Small size", 36, 113),
+            click("found town: select Random size", 70, 125),
+            click("found town: select Medium size", 103, 113),
+            click("found town: toggle City on", 70, 139),
+            click("found town: toggle City off", 70, 139),
+            click("found town: select Original road layout", 36, 165),
+            click("found town: select 2x2 grid road layout", 36, 177),
+            click("found town: select 3x3 grid road layout", 103, 177),
+            click("found town: select Random road layout", 70, 189),
+            click("found town: select Better roads layout", 103, 165),
+            at_tile(click("found town: activate New Town tool", 70, 47), 98, 97),
+            double_click(
+                "found town: double-click editbox to open OSK (mode 1)", 70, 73
+            ),
+            drag("OSK: move clear of centre tile", (320, 178), (480, 330)),
+            with_held(
+                "shift",
+                click("main view: Shift+click tile for cost estimate", 320, 240),
+            ),
+            click(
+                "main view: found town while OSK open (CcFoundTown + UpdateOSKOriginalText)",
+                320,
+                240,
+            ),
+            click("OSK: type letter to dirty editbox", 390, 403),
+            click("OSK: cancel (restores updated random name)", 408, 369),
+            at_tile(click("found town: randomize town name", 70, 87), 30, 15),
+            together(
+                "found town: type custom town name",
+                click("", 129, 73),
+                text("", "Newville"),
+            ),
+            click("found town: activate New Town tool for custom name", 70, 47),
+            click("main view: place custom-named town", 320, 240),
+            click("found town: activate New Town tool before Escape", 70, 47),
+            key("found town: abort placement with Escape", "escape"),
+            double_click("found town: reopen OSK before closing parent", 70, 73),
+            click("found town: close with child OSK open", 6, 29),
+        ),
+        commands=("CmdFoundTown",),
+        save=LATER_SAVE,
+        settings={"gui": {"persistent_buildingtools": "false", "osk_activation": 1}},
+        changes={
+            "DATE": {0: {"pause_mode": 1}},
+            "PATS": {0: {**PAUSED_WORK, "economy.found_town": 2}},
+            "PLYR": {0: {"money": 10**9}},
+        },
+    ),
+    # Scenario editor Found Town, Town Directory (`SPR_TOWN_RATING_NA`) and desert Town View
+    # (`_town_editor_view_desc`, `TOWN_GROWTH_DESERT`): Large + 2x2 layout, Random town
+    # (`CcFoundRandomTown`), Many random towns (`GenerateTowns`), Load from file (`shows_folder`),
+    # Expand All + persistent static `expand_modes`, editor view Expand/Buildings/Roads/Catchment/
+    # Delete (`CmdDeleteTown`).
+    "gui-town-editor": Script(
+        "32bpp-optimized",
+        (
+            choose("editor toolbar: open Found Town", (433, 11), 28),
+            click("editor found town: select Large size", 36, 167),
+            click("editor found town: select 2x2 grid layout", 36, 219),
+            click("editor found town: create Random Town (CcFoundRandomTown)", 70, 61),
+            together(
+                "editor found town: create 3 many random towns (GenerateTowns)",
+                click("", 70, 75),
+                key("", "backspace"),
+                key("", "backspace"),
+                key("", "backspace"),
+                text("", "3"),
+                key("", "return"),
+            ),
+            click("editor found town: open Load from file dialog", 70, 89),
+            click("load town data dialog: close it", 197, 87),
+            click("editor found town: toggle Expand Roads off", 103, 271),
+            click("editor found town: Expand All Towns (Buildings only)", 70, 257),
+            click("editor found town: toggle Expand Buildings off", 36, 271),
+            click("editor found town: toggle Expand Roads on", 103, 271),
+            click("editor found town: close to test static expand_modes", 6, 29),
+            choose(
+                "editor toolbar: reopen Found Town (expand_modes persisted)",
+                (433, 11),
+                28,
+            ),
+            click("editor found town: close it", 6, 29),
+            choose("editor: open Town Directory (SPR_TOWN_RATING_NA)", (333, 11), 58),
+            click("editor town directory: close it", 6, 29),
+            click("open generated town editor view for clean Delete", 320, 224),
+            click(
+                "generated town editor view: Delete town (CmdDeleteTown succeeds)",
+                57,
+                191,
+            ),
+            at_tile(
+                click("open town 0 editor view (TOWN_GROWTH_DESERT)", 352, 224), 41, 87
+            ),
+            click("town 0 editor view: Expand Buildings", 114, 208),
+            click("town 0 editor view: Expand Roads", 214, 208),
+            click("town 0 editor view: Expand (Buildings+Roads)", 30, 208),
+            click("town 0 editor view: toggle Catchment on", 180, 221),
+            click("town 0 editor view: close with catchment active", 6, 29),
+        ),
+        commands=("CmdFoundTown", "CmdExpandTown", "CmdDeleteTown"),
+        save=LATER_SAVE,
+        editor=True,
+        shows_folder=True,
+        changes={
+            "PATS": {0: {"game_creation.landscape": 2}},
+            "CITY": {
+                0: {
+                    "goal": (0, 0, 0, 0, 0xFFFFFFFF, 0xFFFFFFFF),
+                    "received[5]/old_act": 5,
+                }
+            },
+        },
+        changed_by=_editor_desert_town,
+    ),
 }
 
 
@@ -14762,6 +15153,7 @@ def prepared_save(scenario: Scenario, script: Script, job: core.Job) -> Path:
         (script.newgrf_cursor, newgrf_cursor.cursor_save),
         (script.newgrf_income, newgrf_income.income_save),
         (script.newgrf_industries, newgrf_industries.industry_save),
+        (script.newgrf_snowline, newgrf_snowline.snowline_save),
         (script.drawn_stations, drawn_stations.picker_save),
     ):
         if wanted:
@@ -14988,6 +15380,7 @@ def install(scenario: Scenario, run_dir: Path) -> None:
         (script.debug_grf, newgrf_debug.install_debug),
         (script.newgrf_income, newgrf_income.install_income),
         (script.newgrf_industries, newgrf_industries.install_industries),
+        (script.newgrf_snowline, newgrf_snowline.install_snowline),
         (script.drawn_stations, drawn_stations.install_pickers),
     ):
         if wanted:
@@ -15023,6 +15416,7 @@ def game_args(scenario: Scenario) -> list[str]:
         or script.debug_grf
         or script.newgrf_income
         or script.newgrf_industries
+        or script.newgrf_snowline
     )
     levels = "driver=1,grf=1" if has_newgrf else "driver=1"
     # `-e` after `-g`, which stands before these.
@@ -15554,6 +15948,7 @@ def check(scenario: Scenario, run: Run, mode: Mode, role: Role, result: Result) 
         or script.debug_grf
         or script.newgrf_income
         or script.newgrf_industries
+        or script.newgrf_snowline
     ):
         newgrf_drawing.check_loaded(run)
     if role == "reference":
