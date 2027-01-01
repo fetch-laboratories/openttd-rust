@@ -4,7 +4,6 @@
 #include "../ai/ai_gui.hpp"
 #include "../cheat_func.h"
 #include "../company_gui.h"
-#include "../company_manager_face.h"
 #include "../fios.h"
 #include "../game/game_gui.hpp"
 #include "../genworld.h"
@@ -40,7 +39,6 @@ static const OpenTTDWindowOpeners _rust_window_openers{
 	.build_content_type_string_list = []() noexcept { BuildContentTypeStringList(); },
 	.build_industries_legend = []() noexcept { BuildIndustriesLegend(); },
 	.change_music_set = [](int32_t index) noexcept { ChangeMusicSet(index); },
-	.draw_company_manager_face = [](const CompanyManagerFace *cmf, uint8_t colour, const Rect *r) noexcept { DrawCompanyManagerFace(*cmf, static_cast<Colours>(colour), *r); },
 	.get_small_map_station_middle = [](const OpenTTDWindow *w, int32_t x, int32_t y, int32_t *out_x, int32_t *out_y) noexcept {
 		Point pt = GetSmallMapStationMiddle(static_cast<const Window *>(w), x, y);
 		*out_x = pt.x;
@@ -53,7 +51,6 @@ static const OpenTTDWindowOpeners _rust_window_openers{
 	.show_cheat_window = []() noexcept { ShowCheatWindow(); },
 	.show_company = [](uint8_t company) noexcept { ShowCompany(CompanyID{company}); },
 	.show_company_finances = [](uint8_t company) noexcept { ShowCompanyFinances(CompanyID{company}); },
-	.show_company_livery_window = [](uint8_t company, uint16_t group) noexcept { ShowCompanyLiveryWindow(CompanyID{company}, GroupID{group}); },
 	.show_create_scenario = []() noexcept { ShowCreateScenario(); },
 	.show_found_town_window = []() noexcept { ShowFoundTownWindow(); },
 	.show_generate_landscape = []() noexcept { ShowGenerateLandscape(); },

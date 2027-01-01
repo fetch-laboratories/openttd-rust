@@ -4,14 +4,10 @@
 #define RUST_VEHICLE_GUI_FFI_H
 #include "call_ffi.h"
 #include "../vehicle_type.h"
-#include <cstddef>
 #include <cstdint>
-struct Group;
 struct OpenTTDVehicle;
 struct OpenTTDWindow;
 extern "C" {
-/** Fills the empty tree of groups `list` by functions that add a group with its indentation level, read that level at a place, and store the bitmask of where the levels continue there. */
-void OPENTTD_RUST_CALL openttd_rust_build_gui_group_list(void *list, bool fold, uint8_t owner, uint8_t veh_type, void (*push)(void *list, const Group *group, uint8_t indent) noexcept, uint8_t (*indent)(const void *list, size_t place) noexcept, void (*set_level_mask)(void *list, size_t place, uint16_t level_mask) noexcept);
 void OPENTTD_RUST_CALL openttd_rust_show_vehicle_list_window_shared_orders(const OpenTTDVehicle *v);
 void OPENTTD_RUST_CALL openttd_rust_show_vehicle_refit_window(const OpenTTDVehicle *v, uint8_t order, OpenTTDWindow *parent, bool auto_refit);
 }

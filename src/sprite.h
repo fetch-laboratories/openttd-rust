@@ -12,7 +12,6 @@
 
 #include "core/geometry_type.hpp"
 
-#include "rust/call_ffi.h"
 #include "table/sprites.h"
 
 struct SpriteBounds {
@@ -29,14 +28,5 @@ struct SpriteBounds {
 struct DrawTileSeqStruct : SpriteBounds {
 	PalSpriteID image;
 };
-
-extern "C" PaletteID OPENTTD_RUST_CALL openttd_rust_get_colour_palette(Colours colour);
-
-/**
- * Get recolour palette for a colour.
- * @param colour Colour.
- * @return Recolour palette.
- */
-inline PaletteID GetColourPalette(Colours colour) { return openttd_rust_get_colour_palette(colour); }
 
 #endif /* SPRITE_H */
