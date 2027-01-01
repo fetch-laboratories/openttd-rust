@@ -8,29 +8,13 @@
 /** @file strings.cpp Handling of translated strings. */
 
 #include "stdafx.h"
-#include "fileio_func.h"
-#include "error.h"
 #include "error_func.h"
 #include "strings_func.h"
 #include "language.h"
-#include "string_func.h"
-#include "smallmap_gui.h"
-#include "window_func.h"
-#include "debug.h"
-#include "network/network_content_gui.h"
-#include "core/string_builder.hpp"
-#include "core/utf8.hpp"
-#include "cargotype.h"
-#include "industrytype.h"
-#include "industry.h"
 
 #include "table/strings.h"
-#include "table/control_codes.h"
-#include "3rdparty/fmt/std.h"
 
 #include "rust/encoded_adapter.hpp"
-#include "rust/game_text_ffi.h"
-
 #include "rust/language_ffi.h"
 #include "rust/owned_bytes.h"
 #include "rust/string_services.h"
@@ -194,40 +178,13 @@ uint ConvertDisplaySpeedToKmhishSpeed(uint speed, VehicleType type)
 }
 
 /**
- * Check whether a translation is sufficiently finished to offer it to the public.
- */
-bool LanguagePackHeader::IsReasonablyFinished() const
-{
-	return openttd_rust_language_is_reasonably_finished(*this) != 0;
-}
-
-/**
  * Read a particular language.
  * @param lang The metadata about the language.
  * @return Whether the loading went okay or not.
  */
 bool ReadLanguagePack(const LanguageMetadata *lang)
 {
-	/* Rust reads and publishes the pack and sets the collation of the language. */
-	if (openttd_rust_read_language_pack(*lang) == 0) return false;
-
-	RustBytesAssign(_config_language_file, FS2OTTD(GetLanguageFile(*_current_language).filename().native()));
-
-	/* Some lists need to be sorted again after a language change. */
-	openttd_rust_game_text_reconsider_language();
-	InitializeSortedCargoSpecs();
-	SortIndustryTypes();
-	BuildIndustriesLegend();
-	BuildContentTypeStringList();
-	InvalidateWindowClassesData(WC_BUILD_VEHICLE);      // Build vehicle window.
-	InvalidateWindowClassesData(WC_TRAINS_LIST);        // Train group window.
-	InvalidateWindowClassesData(WC_ROADVEH_LIST);       // Road vehicle group window.
-	InvalidateWindowClassesData(WC_SHIPS_LIST);         // Ship group window.
-	InvalidateWindowClassesData(WC_AIRCRAFT_LIST);      // Aircraft group window.
-	InvalidateWindowClassesData(WC_INDUSTRY_DIRECTORY); // Industry directory window.
-	InvalidateWindowClassesData(WC_STATION_LIST);       // Station list window.
-
-	return true;
+	return openttd_rust_read_language_pack(*lang) != 0;
 }
 
 /**

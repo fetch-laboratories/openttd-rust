@@ -34,7 +34,6 @@ inline void SetTileSelectSize(int w, int h) { openttd_rust_set_tile_select_size(
 
 inline bool ScrollMainWindowToTile(TileIndex tile, bool instant = false) { return openttd_rust_scroll_main_window_to_tile(tile.base(), instant) != 0; }
 
-inline void UpdateAllVirtCoords() { openttd_rust_update_all_virt_coords(); }
 inline void RebuildViewportKdtree() { openttd_rust_rebuild_viewport_kdtree(); }
 void ClearAllCachedNames();
 

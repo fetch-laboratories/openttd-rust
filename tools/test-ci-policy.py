@@ -126,8 +126,14 @@ class PolicyTests(unittest.TestCase):
             commands[name] = step
         paid, free = commands["windows"], commands["rust"]
         self.assertEqual(paid["env"]["LEFT_OUT"], "--exclude openttd-gui")
+        # Cargo rejects --features openttd-gui/freetype when --exclude openttd-gui deselects
+        # openttd-gui, so the paid runner enables openttd-kernels/freetype directly (#1517).
         self.assertEqual(
-            paid["run"].replace(" $LEFT_OUT ", " "), free["run"], "same commands"
+            paid["run"]
+            .replace(" $LEFT_OUT ", " ")
+            .replace("openttd-kernels/freetype", "openttd-gui/freetype"),
+            free["run"],
+            "same commands",
         )
         self.assertNotIn("LEFT_OUT", free["run"])
         self.assertNotIn("if", free)
@@ -1201,18 +1207,26 @@ printf '%s|%s|%s|%s\\n' "$STEP" "$CARGO_TARGET_DIR" "$CARGO_BUILD_TARGET" "$(bas
         directory = "${{ github.workspace }}/" + migration.CLIPPY_CONFIGURATION
         for filename, name, target in (
             ("ci-build.yml", "rust-32bit", '"$RUST_TARGET"'),
+            ("ci-windows.yml", "rust", '"$RUST_TARGET"'),
             ("ci-windows.yml", "windows", '"$RUST_TARGET"'),
         ):
-            with self.subTest(filename):
+            with self.subTest(f"{filename}:{name}"):
                 expected = " ".join(migration.clippy_command("--target", target))
                 (step,) = [
                     step
                     for step in job(filename, name)["steps"]
                     if "cargo clippy" in step.get("run", "")
                 ]
-                # The paid Windows runner leaves a crate out, which another test checks.
+                # The paid Windows runner leaves openttd-gui out, so it names
+                # openttd-kernels/freetype directly instead of openttd-gui/freetype.
                 lines = [
-                    line.strip().replace(" $LEFT_OUT ", " ")
+                    (
+                        line.strip()
+                        .replace(" $LEFT_OUT ", " ")
+                        .replace("openttd-kernels/freetype", "openttd-gui/freetype")
+                        if name == "windows"
+                        else line.strip()
+                    )
                     for line in step["run"].splitlines()
                     if "cargo clippy" in line
                 ]

@@ -13,9 +13,12 @@
 #include "../house.h"
 #include "../industry_type.h"
 #include "../network/network_content.h"
+#include "../network/network_content_gui.h"
+#include "../network/network_gui.h"
 #include "../newgrf_config.h"
 #include "../openttd.h"
 #include "../script/script_gui.h"
+#include "../settings_gui.h"
 #include "../smallmap_gui.h"
 #include "../station_func.h"
 #include "../strings_type.h"
@@ -34,6 +37,9 @@
 void InitializeMusic();
 
 static const OpenTTDWindowOpeners _rust_window_openers{
+	.build_content_type_string_list = []() noexcept { BuildContentTypeStringList(); },
+	.build_industries_legend = []() noexcept { BuildIndustriesLegend(); },
+	.change_music_set = [](int32_t index) noexcept { ChangeMusicSet(index); },
 	.draw_company_manager_face = [](const CompanyManagerFace *cmf, uint8_t colour, const Rect *r) noexcept { DrawCompanyManagerFace(*cmf, static_cast<Colours>(colour), *r); },
 	.get_small_map_station_middle = [](const OpenTTDWindow *w, int32_t x, int32_t y, int32_t *out_x, int32_t *out_y) noexcept {
 		Point pt = GetSmallMapStationMiddle(static_cast<const Window *>(w), x, y);
@@ -50,7 +56,6 @@ static const OpenTTDWindowOpeners _rust_window_openers{
 	.show_company_livery_window = [](uint8_t company, uint16_t group) noexcept { ShowCompanyLiveryWindow(CompanyID{company}, GroupID{group}); },
 	.show_create_scenario = []() noexcept { ShowCreateScenario(); },
 	.show_found_town_window = []() noexcept { ShowFoundTownWindow(); },
-	.show_game_options = []() noexcept { ShowGameOptions(); },
 	.show_generate_landscape = []() noexcept { ShowGenerateLandscape(); },
 	.show_gs_config_window = []() noexcept { ShowGSConfigWindow(); },
 	.show_highscore_table = []() noexcept { ShowHighscoreTable(); },
@@ -67,6 +72,7 @@ static const OpenTTDWindowOpeners _rust_window_openers{
 	.show_script_debug_window = [](uint8_t show_company, bool new_window) noexcept { ShowScriptDebugWindow(CompanyID{show_company}, new_window); },
 	.show_small_map = []() noexcept { ShowSmallMap(); },
 	.show_subsidies_list = []() noexcept { ShowSubsidiesList(); },
+	.show_survey_result_textfile_window = [](OpenTTDWindow *parent) noexcept { ShowSurveyResultTextfileWindow(static_cast<Window *>(parent)); },
 	.show_timetable_window = [](OpenTTDVehicle *v) noexcept { ShowTimetableWindow(Vehicle::FromRecord(v)); },
 	.show_town_directory = []() noexcept { ShowTownDirectory(); },
 	.show_town_view_window = [](uint16_t town) noexcept { ShowTownViewWindow(TownID{town}); },

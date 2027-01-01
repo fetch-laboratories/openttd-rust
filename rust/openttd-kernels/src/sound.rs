@@ -233,7 +233,7 @@ pub(crate) fn snd_copy_to_pool() {
 /// `ChangeSoundSet`: change the configured sound set and reset sounds. `index` is the index of
 /// the sound set to switch to.
 #[expect(unsafe_code, reason = "a borrow of the name of a set in the list")]
-fn change_sound_set(index: i32) {
+pub fn change_sound_set(index: i32) {
     let media = SoundsSet::media();
     if media.get_index_of_used_set() == index {
         return;

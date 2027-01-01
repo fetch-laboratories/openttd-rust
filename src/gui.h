@@ -24,9 +24,6 @@ struct Window;
 
 /* main_gui.cpp */
 
-/* settings_gui.cpp */
-void ShowGameOptions();
-
 /* train_gui.cpp */
 void ShowOrdersWindow(const Vehicle *v);
 

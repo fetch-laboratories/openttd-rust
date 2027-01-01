@@ -226,7 +226,12 @@ fn the_descriptions_are_those_of_the_original() {
     assert_eq!(blocks.len(), 163);
 
     assert!(RUST_WINDOW_DESCS.is_sorted_by(|a, b| (a.0, a.1) < (b.0, b.1)));
-    for (file, place, desc) in RUST_WINDOW_DESCS {
+    for &(file, place, desc) in RUST_WINDOW_DESCS {
+        let desc = if (file, place) == ("settings_gui.cpp", 0) {
+            &crate::settings_gui::GAME_OPTIONS_DESC_WITH_FONTS
+        } else {
+            desc
+        };
         let name = format!("{file} {place}");
         let block = blocks.get(name.as_str());
         let expected = *block.unwrap_or_else(|| panic!("the original has no {name}"));
