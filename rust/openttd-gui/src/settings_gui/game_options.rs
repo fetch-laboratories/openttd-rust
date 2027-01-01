@@ -55,11 +55,10 @@ use openttd_kernels::gui_api::{
     resolution_count, screen_size, set_effect_volume, set_graphics_set_by_index, set_gui_scale_cfg,
     set_int_setting_value, set_left_button_clicked, set_switch_mode, set_video_hw_accel,
     set_video_vsync, set_window_classes_dirty, setting_button_size, settings_client,
-    settings_newgame, setup_widget_dimensions, show_music_window,
-    snd_click_beep, toggle_full_screen, toggle_vsync,
-    update_all_virt_coords, used_base_set, used_graphics_set_extra_config,
-    used_graphics_set_is_configurable, video_hw_accel, video_vsync, widget_dimensions,
-    with_cur_dpi,
+    settings_newgame, setup_widget_dimensions, show_music_window, snd_click_beep,
+    toggle_full_screen, toggle_vsync, update_all_virt_coords, used_base_set,
+    used_graphics_set_extra_config, used_graphics_set_is_configurable, video_hw_accel, video_vsync,
+    widget_dimensions, with_cur_dpi,
 };
 #[cfg(any(windows, feature = "freetype"))]
 use openttd_kernels::gui_api::{

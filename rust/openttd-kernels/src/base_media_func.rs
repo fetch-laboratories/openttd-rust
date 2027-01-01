@@ -775,8 +775,8 @@ pub fn base_set(kind: BaseSetKind, index: i32) -> &'static BaseSet {
 }
 
 /// `BaseMedia::FindSets` for a kind of base set.
-pub fn base_media_find_sets(kind: BaseSetKind) -> u32 {
-    of_kind!(kind, |media| media.find_sets())
+pub fn base_media_find_sets(kind: BaseSetKind) {
+    let _ = of_kind!(kind, |media| media.find_sets());
 }
 
 /* Exports for the C++ classes of base_media_base.h. */

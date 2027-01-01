@@ -156,7 +156,4 @@ inline bool GetDrawGlyphShadow(FontSize size)
 	return FontCache::Get(size)->GetDrawGlyphShadow();
 }
 
-/** Initialize the glyph map. */
-inline void InitializeUnicodeGlyphMap() { openttd_rust_initialize_unicode_glyph_map(); }
-
 #endif /* FONTCACHE_H */

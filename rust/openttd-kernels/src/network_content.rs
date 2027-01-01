@@ -695,10 +695,13 @@ fn request_content_list_vector(infos: &mut [*mut ContentInfo], send_md5sum: bool
     }
 }
 
-/// `RequestContentList(cv, send_md5sum)` for Rust callers passing owned [`ContentInfo`] boxes.
+/// `RequestContentList(cv, send_md5sum)` for Rust callers passing owned [`ContentInfo`] records.
 /// The client takes records it does not know and drops any remaining duplicates.
-pub fn request_content_list_boxes(infos: Vec<Box<ContentInfo>>, send_md5sum: bool) {
-    let mut raw: Vec<*mut ContentInfo> = infos.into_iter().map(Box::into_raw).collect();
+pub fn request_content_list_infos(infos: Vec<ContentInfo>, send_md5sum: bool) {
+    let mut raw: Vec<*mut ContentInfo> = infos
+        .into_iter()
+        .map(|ci| Box::into_raw(Box::new(ci)))
+        .collect();
     request_content_list_vector(&mut raw, send_md5sum);
     for ptr in raw {
         if !ptr.is_null() {

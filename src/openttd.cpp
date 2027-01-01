@@ -29,7 +29,6 @@
 #include "safeguards.h"
 
 void MusicLoop();
-bool HandleBootstrap();
 
 /** The commands are Rust's (console_cmds.rs). The harness wraps this function to add its own; that takes a call from another object. */
 void IConsoleStdLibRegister() {}
@@ -115,7 +114,6 @@ static const OpenTTDStartupServices _rust_startup_services{
 	.allow_invalid_signature = false,
 #endif
 	.clean_pools = [](uint8_t pt) noexcept { PoolBase::Clean(PoolTypes{pt}); },
-	.handle_bootstrap = []() noexcept -> uint8_t { return HandleBootstrap(); },
 	.initialize_language_packs = []() noexcept { InitializeLanguagePacks(); },
 	.path_setup = &_rust_path_setup,
 };

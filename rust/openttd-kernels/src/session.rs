@@ -418,8 +418,8 @@ pub(crate) fn request_newgrf_scan(callback: Option<ScanRequest>) -> bool {
     true
 }
 /// `RequestNewGRFScan()` without a callback, for Rust windows.
-pub fn request_newgrf_scan_default() -> bool {
-    request_newgrf_scan(None)
+pub fn request_newgrf_scan_default() {
+    let _ = request_newgrf_scan(None);
 }
 
 /// `RequestNewGRFScan` with a Rust callback that runs on the game thread once the scan completes.

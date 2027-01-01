@@ -210,11 +210,7 @@ fn reason(log: &Value) -> String {
 #[test]
 fn a_crash_by_abort_leaves_the_whole_log() {
     fn item() {}
-    let end = crashed(
-        test_name(item),
-        || with_shared(&SHARED),
-        || abort(),
-    );
+    let end = crashed(test_name(item), || with_shared(&SHARED), || abort());
     assert_eq!(end.code, Some(2));
     // The system writes the dump on Windows, and no test is built with Breakpad.
     let dumps = files(&end.folder, "dmp");
@@ -298,12 +294,10 @@ fn a_panic_is_a_crash_whose_reason_is_its_text() {
 fn check_section_crash(name: &'static str, driver: &'static CrashingVideoDriver) {
     let services = || {
         crate::driver::testing::set_video_driver(driver);
-        with_shared(
-            &Shared {
-                company_identity: panic_identity,
-                ..SHARED
-            },
-        )
+        with_shared(&Shared {
+            company_identity: panic_identity,
+            ..SHARED
+        })
     };
     let end = crashed(name, services, || abort());
     assert_eq!(end.code, Some(2));

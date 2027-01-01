@@ -204,6 +204,7 @@ pub use crate::engine_type::pack_engine_name_d_param;
 pub use crate::error::ErrorMessageData;
 pub use crate::error::WarningLevel;
 pub use crate::error_func::terminate_thrown;
+pub use crate::error_func::user_error;
 pub use crate::fileio_func::PATHSEPCHAR;
 pub use crate::fileio_func::TarScannerMode;
 pub use crate::fileio_func::TarScannerModes;
@@ -436,7 +437,7 @@ pub use crate::network_content::clear as content_clear;
 pub use crate::network_content::connect as content_connect;
 pub use crate::network_content::download_selected_content as content_download_selected_content;
 pub use crate::network_content::remove_window_callback as content_remove_window_callback;
-pub use crate::network_content::request_content_list_boxes as content_request_list_boxes;
+pub use crate::network_content::request_content_list_infos as content_request_list_infos;
 pub use crate::network_content::request_content_list_type as content_request_list_type;
 pub use crate::network_content::reverse_lookup_tree_dependency_const as content_reverse_lookup_tree_dependency;
 pub use crate::network_content::select as content_select;
@@ -687,6 +688,7 @@ pub use crate::session::request_newgrf_scan_default;
 pub use crate::session::request_newgrf_scan_with;
 pub use crate::session::rescan_ai;
 pub use crate::session::rescan_game;
+pub use crate::session::set_game_mode;
 pub use crate::session::set_switch_mode;
 pub use crate::session::switch_to_mode;
 pub use crate::settings::config::delete_grf_preset_from_config;
@@ -1382,8 +1384,6 @@ pub use crate::engine_capabilities::fixture::install_trains;
 pub use crate::services_assert::bind_test_services;
 #[cfg(any(test, feature = "test-kit"))]
 pub use crate::session::fixture::install_pausing;
-#[cfg(any(test, feature = "test-kit"))]
-pub use crate::session::set_game_mode;
 #[cfg(any(test, feature = "test-kit"))]
 pub use crate::signs_base::fixture::TestSigns;
 #[cfg(any(test, feature = "test-kit"))]

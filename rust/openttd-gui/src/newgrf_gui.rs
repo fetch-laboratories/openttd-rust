@@ -373,7 +373,7 @@ pub(crate) fn show_missing_content_window(list: *const GRFConfigList) {
                     return;
                 }
 
-                let mut ci = Box::new(ContentInfo {
+                let mut ci = ContentInfo {
                     r#type: ContentType::CONTENT_TYPE_NEWGRF.to_underlying(),
                     name: NativeVec::from_vec(config_name(c).to_vec()),
                     unique_id: c.ident.grfid.swap_bytes(),
@@ -383,7 +383,7 @@ pub(crate) fn show_missing_content_window(list: *const GRFConfigList) {
                         c.ident.md5sum
                     },
                     ..ContentInfo::default()
-                });
+                };
                 ci.set_state(ContentInfoState::DoesNotExist);
                 cv.push(ci);
             });

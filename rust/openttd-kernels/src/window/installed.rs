@@ -112,6 +112,8 @@ pub struct RustWindows {
     pub set_screenshot_window_visibility: fn(bool),
     /// `SetupColoursAndInitialWindow`.
     pub setup_colours_and_initial_window: fn(),
+    /// Open `BootstrapBackground` and `BootstrapAskForDownloadWindow`.
+    pub show_bootstrap_windows: fn(),
     /// `ShowClientList`.
     pub show_client_list: fn(),
     /// `ShowDepotWindow`.
@@ -447,6 +449,12 @@ pub(crate) fn unshow_critical_error() {
     (rust_windows().unshow_critical_error)();
 }
 
+/// Open `BootstrapBackground` and `BootstrapAskForDownloadWindow` (`bootstrap_gui.cpp`).
+#[cfg(any(windows, all(feature = "freetype", feature = "fontconfig")))]
+pub(crate) fn show_bootstrap_windows() {
+    (rust_windows().show_bootstrap_windows)();
+}
+
 /// `ShowClientList` (`network/network_gui.h`): open the list of clients and companies.
 pub(crate) fn show_client_list() {
     (rust_windows().show_client_list)();
@@ -507,6 +515,7 @@ pub(crate) const NO_WINDOWS: RustWindows = RustWindows {
     schedule_error_message: |_| {},
     set_screenshot_window_visibility: |_| {},
     setup_colours_and_initial_window: || {},
+    show_bootstrap_windows: || {},
     show_client_list: || {},
     show_depot_window: |_, _| {},
     show_engine_preview_window: |_| {},

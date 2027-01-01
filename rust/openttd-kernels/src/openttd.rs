@@ -127,8 +127,6 @@ crate::abi::service_table! {
         pub(crate) allow_invalid_signature: bool,
         /// `PoolBase::Clean(pt)`, over the pools whose shells are C++.
         pub(crate) clean_pools: extern "C" fn(PoolTypes),
-        /// `HandleBootstrap()`.
-        pub(crate) handle_bootstrap: extern "C" fn() -> u8,
         /// `InitializeLanguagePacks()`.
         pub(crate) initialize_language_packs: extern "C" fn(),
         /// The folders of the build, which `DeterminePaths` uses.

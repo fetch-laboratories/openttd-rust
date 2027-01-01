@@ -40,7 +40,7 @@ use openttd_kernels::gui_api::{
     WindowDefaultFlags, WindowHandler, WindowNumber, WindowNumberEnum, WindowPosition, WindowRef,
     append_list_separator, array_as_hex, bring_window_to_front_by_id, close_window_by_id,
     content_add_window_callback, content_clear, content_remove_window_callback,
-    content_request_list_boxes, content_request_list_type, content_reverse_lookup_tree_dependency,
+    content_request_list_infos, content_request_list_type, content_reverse_lookup_tree_dependency,
     content_select_all, content_select_upgrade, content_toggle_selected_state,
     content_unselect_all, content_with_infos, draw_sprite_ignore_padding, draw_string,
     draw_string_multi_line, find_window_by_id, get_colour_gradient, get_content_info_sub_dir,
@@ -125,7 +125,8 @@ pub(crate) fn build_content_type_string_list() {
     for i in ContentType::CONTENT_TYPE_BEGIN.to_underlying()
         ..ContentType::CONTENT_TYPE_END.to_underlying()
     {
-        strs[usize::from(i)] = get_string(content_type_string_id(ContentType::from_underlying(i)), []);
+        strs[usize::from(i)] =
+            get_string(content_type_string_id(ContentType::from_underlying(i)), []);
     }
 }
 
@@ -329,7 +330,7 @@ impl NetworkContentListWindow {
 
     /// `BuildContentList`: (re)build the content list as its amount has changed.
     fn build_content_list(&self, w: WindowRef) {
-        if !self.content.with(|c| c.need_rebuild()) {
+        if !self.content.with(GUIList::need_rebuild) {
             return;
         }
 
@@ -369,14 +370,21 @@ impl NetworkContentListWindow {
     }
 
     /// `TypeSorter`: sort content by localized type string (case-sensitive), then name.
-    #[expect(unsafe_code, reason = "reads the serialized cached content-type strings")]
+    #[expect(
+        unsafe_code,
+        reason = "reads the serialized cached content-type strings"
+    )]
     fn type_sorter(a: &*const ContentInfo, b: &*const ContentInfo) -> bool {
         let (ai, bi) = (Self::info(*a), Self::info(*b));
         let mut r = 0;
         if ai.r#type != bi.r#type {
             // SAFETY: Serialized on the main thread; `CONTENT_TYPE_STRS` is not mutated during sort.
             let strs = unsafe { &*CONTENT_TYPE_STRS.get() };
-            r = str_natural_compare(&strs[usize::from(ai.r#type)], &strs[usize::from(bi.r#type)], false);
+            r = str_natural_compare(
+                &strs[usize::from(ai.r#type)],
+                &strs[usize::from(bi.r#type)],
+                false,
+            );
         }
         if r == 0 {
             return Self::name_sorter(a, b);
@@ -468,6 +476,7 @@ impl NetworkContentListWindow {
             return;
         }
 
+        // Apply filters.
         let mut changed = false;
         let has_text_filter = self.string_filter.with(|sf| !sf.is_empty());
         if has_text_filter {
@@ -551,13 +560,13 @@ impl NetworkContentListWindow {
                 .wrapping_sub(scaled.matrix.vertical())
                 .wrapping_sub(get_height(FontSize::FS_NORMAL).cast_unsigned())
                 / 2)
-                .cast_signed();
+            .cast_signed();
         let version_y_offset = i32::from(scaled.matrix.top)
             + (step_height
                 .wrapping_sub(scaled.matrix.vertical())
                 .wrapping_sub(get_height(FontSize::FS_SMALL).cast_unsigned())
                 / 2)
-                .cast_signed();
+            .cast_signed();
 
         let selected = self.selected.get();
         let mut mr = r.with_height(step_height.cast_signed(), false);
@@ -706,6 +715,12 @@ impl NetworkContentListWindow {
         // Also show the total download size, so keep some space from the bottom.
         tr.bottom -= get_height(FontSize::FS_NORMAL) + scaled.vsep_wide;
 
+        tr = Self::draw_details_metadata(selected, tr, scaled.vsep_wide);
+        Self::draw_details_relations(selected_ptr, selected, tr);
+    }
+
+    /// Draw the update, name, version, description, URL, type, and filesize lines of `DrawDetails`.
+    fn draw_details_metadata(selected: &ContentInfo, mut tr: Rect, vsep_wide: i32) -> Rect {
         if selected.upgrade {
             let type_str = Integer(content_type_string_id(selected.r#type()).base().into());
             tr.top = draw_string_multi_line(
@@ -713,7 +728,7 @@ impl NetworkContentListWindow {
                 &get_string(STR_CONTENT_DETAIL_UPDATE, [type_str]),
                 TextStyle::DEFAULT,
             );
-            tr.top += scaled.vsep_wide;
+            tr.top += vsep_wide;
         }
 
         tr.top = draw_string_multi_line(
@@ -759,7 +774,7 @@ impl NetworkContentListWindow {
             TextStyle::DEFAULT,
         );
 
-        tr.top += scaled.vsep_wide;
+        tr.top += vsep_wide;
         tr.top = draw_string_multi_line(
             tr,
             &get_string(
@@ -768,7 +783,15 @@ impl NetworkContentListWindow {
             ),
             TextStyle::DEFAULT,
         );
+        tr
+    }
 
+    /// Draw the dependencies, tags, and reverse-dependency lines of `DrawDetails`.
+    fn draw_details_relations(
+        selected_ptr: *const ContentInfo,
+        selected: &ContentInfo,
+        mut tr: Rect,
+    ) {
         if !selected.dependencies.is_empty() {
             // List dependencies.
             let mut buf = Vec::new();
@@ -836,6 +859,53 @@ impl NetworkContentListWindow {
         }
     }
 
+    /// Handle a click inside `WID_NCL_MATRIX`.
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_possible_wrap,
+        reason = "list_pos is an i32 index into the content list, as in the original"
+    )]
+    fn on_click_matrix(&self, w: WindowRef, pt: Point, click_count: i32) {
+        let clicked = self.content.with(|content| {
+            let place = w.scrollbar(WID_NCL_SCROLLBAR).scrolled_item(
+                content.len(),
+                pt.y,
+                w,
+                WID_NCL_MATRIX,
+                0,
+                -1,
+            )?;
+            Some((place, content[place]))
+        });
+        let Some((idx, ci)) = clicked else {
+            return; // click out of bounds
+        };
+
+        let checkbox = w.widget(WID_NCL_CHECKBOX).expect("checkbox header widget");
+        if click_count > 1
+            || is_inside_bs(
+                pt.x.cast_unsigned() as usize,
+                checkbox.pos_x().cast_unsigned() as usize,
+                checkbox.current_x() as usize,
+            )
+        {
+            content_toggle_selected_state(ci);
+            self.content.with_mut(|c| {
+                c.force_resort();
+                c.force_rebuild();
+            });
+        } else {
+            self.selected.set(ci);
+            self.list_pos.set(idx as i32);
+        }
+
+        if self.filter_types.is_any() {
+            self.content.with_mut(GUIList::force_rebuild);
+        }
+
+        w.invalidate_data(0, true);
+    }
+
     /// `NetworkContentListWindow::OnReceiveContentInfo`.
     fn on_receive_content_info(w: WindowRef, rci: *const ContentInfo) {
         let auto_select = w
@@ -898,12 +968,8 @@ impl WindowHandler for NetworkContentListWindow {
     fn update_widget_size(&self, _w: WindowRef, widget: WidgetID, size: &mut WidgetSize) {
         match widget {
             WID_NCL_CHECKBOX => {
-                size.size.width = self
-                    .checkbox_size
-                    .get()
-                    .width
-                    .max(sort_button_width())
-                    + size.padding.width;
+                size.size.width =
+                    self.checkbox_size.get().width.max(sort_button_width()) + size.padding.width;
             }
 
             WID_NCL_TYPE => {
@@ -953,19 +1019,19 @@ impl WindowHandler for NetworkContentListWindow {
     }
 
     fn on_paint(&self, w: WindowRef) {
-        let arrow = if self.content.with(|c| c.is_desc_sort_order()) {
+        let arrow = if self.content.with(GUIList::is_desc_sort_order) {
             SortButtonState::SBS_DOWN
         } else {
             SortButtonState::SBS_UP
         };
 
-        if self.content.with(|c| c.need_rebuild()) {
+        if self.content.with(GUIList::need_rebuild) {
             self.build_content_list(w);
         }
 
         w.draw_widgets();
 
-        match self.content.with(|c| c.sort_type()) {
+        match self.content.with(GUIList::sort_type) {
             0 => w.draw_sort_button_state(WID_NCL_CHECKBOX, arrow),
             1 => w.draw_sort_button_state(WID_NCL_TYPE, arrow),
             2 => w.draw_sort_button_state(WID_NCL_NAME, arrow),
@@ -976,7 +1042,7 @@ impl WindowHandler for NetworkContentListWindow {
     #[expect(
         clippy::cast_possible_truncation,
         clippy::cast_possible_wrap,
-        reason = "list_pos, sort_type and textfile offsets match the original i32/u8 ranges"
+        reason = "list_pos matches the original i32 index"
     )]
     fn on_click(&self, w: WindowRef, pt: Point, widget: WidgetID, click_count: i32) {
         let tft_end = WID_NCL_TEXTFILE + i32::from(TextfileType::TFT_CONTENT_END.to_underlying());
@@ -985,57 +1051,21 @@ impl WindowHandler for NetworkContentListWindow {
             if selected.is_null() || Self::info(selected).state() != ContentInfoState::AlreadyHere {
                 return;
             }
-            let file_type = TextfileType::from_underlying((widget - WID_NCL_TEXTFILE) as u8);
+            let Ok(offset) = u8::try_from(widget - WID_NCL_TEXTFILE) else {
+                not_reached();
+            };
+            let file_type = TextfileType::from_underlying(offset);
             show_content_textfile_window(w, file_type, selected);
             return;
         }
 
         match widget {
-            WID_NCL_MATRIX => {
-                let clicked = self.content.with(|content| {
-                    let place = w.scrollbar(WID_NCL_SCROLLBAR).scrolled_item(
-                        content.len(),
-                        pt.y,
-                        w,
-                        WID_NCL_MATRIX,
-                        0,
-                        -1,
-                    )?;
-                    Some((place, content[place]))
-                });
-                let Some((idx, ci)) = clicked else {
-                    return; // click out of bounds
-                };
-
-                let checkbox = w
-                    .widget(WID_NCL_CHECKBOX)
-                    .expect("checkbox header widget");
-                if click_count > 1
-                    || is_inside_bs(
-                        pt.x.cast_unsigned() as usize,
-                        checkbox.pos_x().cast_unsigned() as usize,
-                        checkbox.current_x() as usize,
-                    )
-                {
-                    content_toggle_selected_state(ci);
-                    self.content.with_mut(|c| {
-                        c.force_resort();
-                        c.force_rebuild();
-                    });
-                } else {
-                    self.selected.set(ci);
-                    self.list_pos.set(idx as i32);
-                }
-
-                if self.filter_types.is_any() {
-                    self.content.with_mut(GUIList::force_rebuild);
-                }
-
-                w.invalidate_data(0, true);
-            }
+            WID_NCL_MATRIX => self.on_click_matrix(w, pt, click_count),
 
             WID_NCL_CHECKBOX | WID_NCL_TYPE | WID_NCL_NAME => {
-                let clicked_sort = (widget - WID_NCL_CHECKBOX) as u8;
+                let Ok(clicked_sort) = u8::try_from(widget - WID_NCL_CHECKBOX) else {
+                    not_reached();
+                };
                 let same_sort = self.content.with(|c| c.sort_type() == clicked_sort);
                 if same_sort {
                     let new_pos = self.content.with_mut(|content| {
@@ -1083,9 +1113,7 @@ impl WindowHandler for NetworkContentListWindow {
             WID_NCL_DOWNLOAD => {
                 if bring_window_to_front_by_id(
                     WindowClass::WC_NETWORK_STATUS_WINDOW,
-                    WindowNumber::from(
-                        WindowNumberEnum::WN_NETWORK_STATUS_WINDOW_CONTENT_DOWNLOAD,
-                    ),
+                    WindowNumber::from(WindowNumberEnum::WN_NETWORK_STATUS_WINDOW_CONTENT_DOWNLOAD),
                 )
                 .is_none()
                 {
@@ -1101,7 +1129,9 @@ impl WindowHandler for NetworkContentListWindow {
                         get_encoded_string(STR_CONTENT_SEARCH_EXTERNAL_DISCLAIMER_CAPTION, &[]),
                         get_encoded_string(STR_CONTENT_SEARCH_EXTERNAL_DISCLAIMER, &[]),
                         Some(w),
-                        Some(QueryCallbackProc::Rust(&EXTERNAL_SEARCH_DISCLAIMER_CALLBACK)),
+                        Some(QueryCallbackProc::Rust(
+                            &EXTERNAL_SEARCH_DISCLAIMER_CALLBACK,
+                        )),
                         false,
                     );
                 }
@@ -1120,7 +1150,8 @@ impl WindowHandler for NetworkContentListWindow {
         {
             match key_enum {
                 WindowKeyCodes::WKC_SPACE | WindowKeyCodes::WKC_RETURN => {
-                    if key_enum == WindowKeyCodes::WKC_RETURN || !w.is_widget_focused(WID_NCL_FILTER)
+                    if key_enum == WindowKeyCodes::WKC_RETURN
+                        || !w.is_widget_focused(WID_NCL_FILTER)
                     {
                         let selected = self.selected.get();
                         if !selected.is_null() {
@@ -1186,7 +1217,7 @@ impl WindowHandler for NetworkContentListWindow {
         if !gui_scope {
             return;
         }
-        if self.content.with(|c| c.need_rebuild()) {
+        if self.content.with(GUIList::need_rebuild) {
             self.build_content_list(w);
         }
 
@@ -1337,15 +1368,17 @@ pub(crate) static NETWORK_CONTENT_LIST_DESC: RustWindowDesc = RustWindowDesc::ne
 /// `ShowNetworkContentListWindow`: show the content list window with a given set of content
 /// (`cv` empty when it has to search by `type1`/`type2` itself).
 pub(crate) fn show_network_content_list_window(
-    cv: Vec<Box<ContentInfo>>,
+    cv: Vec<ContentInfo>,
     type1: ContentType,
     type2: ContentType,
 ) {
     if CONTENT_HAS_ZLIB {
-        let mut types = ContentTypes::EMPTY;
+        let mut filter_types = ContentTypes::EMPTY;
         let auto_select = !cv.is_empty();
         content_clear();
-        if !auto_select {
+        if auto_select {
+            content_request_list_infos(cv, true);
+        } else {
             native_assert!(
                 type1 != ContentType::CONTENT_TYPE_END || type2 == ContentType::CONTENT_TYPE_END
             );
@@ -1355,13 +1388,11 @@ pub(crate) fn show_network_content_list_window(
                 content_request_list_type(type2);
             }
             if type1 != ContentType::CONTENT_TYPE_END {
-                types = types.set(type1);
+                filter_types = filter_types.set(type1);
             }
             if type2 != ContentType::CONTENT_TYPE_END {
-                types = types.set(type2);
+                filter_types = filter_types.set(type2);
             }
-        } else {
-            content_request_list_boxes(cv, true);
         }
 
         close_window_by_id(
@@ -1377,7 +1408,7 @@ pub(crate) fn show_network_content_list_window(
                 auto_select,
                 filter_state: Cell::new(false),
                 string_filter: WindowCell::new(StringFilter::new(None, true)),
-                filter_types: types,
+                filter_types,
                 filter_editbox: QueryString::new(EDITBOX_MAX_SIZE, EDITBOX_MAX_SIZE),
                 checkbox_size: Cell::new(Dimension::default()),
                 selected: Cell::new(std::ptr::null()),

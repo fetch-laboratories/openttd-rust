@@ -171,13 +171,6 @@ pub(super) fn map_char_to_glyph(fs: FontSize, key: u32) -> GlyphID {
     SPRITE_GLYPH | sprite
 }
 
-/// `InitializeUnicodeGlyphMap`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_initialize_unicode_glyph_map() {
-    initialize_unicode_glyph_map();
-}
-
 /// `SpriteFontCache::MapCharToGlyph`, for the platform fonts and the console fixture, which ask
 /// the sprite font itself.
 #[expect(unsafe_code, reason = "a C ABI export")]

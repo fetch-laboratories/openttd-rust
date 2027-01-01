@@ -84,13 +84,13 @@ impl BaseDownloadStatus {
     }
 
     /// `BaseNetworkContentDownloadStatusWindow::Close`.
-    pub(crate) fn close(&self, w: WindowRef) {
+    pub(crate) fn close(w: WindowRef) {
         content_remove_window_callback(w);
         w.base_close();
     }
 
     /// `BaseNetworkContentDownloadStatusWindow::UpdateWidgetSize`.
-    pub(crate) fn update_widget_size(&self, widget: WidgetID, size: &mut WidgetSize) {
+    pub(crate) fn update_widget_size(widget: WidgetID, size: &mut WidgetSize) {
         let scaled = widget_dimensions();
         match widget {
             WID_NCDS_PROGRESS_BAR => {
@@ -101,19 +101,13 @@ impl BaseDownloadStatus {
                 );
                 size.size = get_string_bounding_box(&text, FontSize::FS_NORMAL);
                 // We need some spacing for the 'border' (original swaps horizontal and vertical).
-                size.size.height = size
-                    .size
-                    .height
-                    .wrapping_add(scaled.frametext.horizontal());
-                size.size.width = size
-                    .size
-                    .width
-                    .wrapping_add(scaled.frametext.vertical());
+                size.size.height = size.size.height.wrapping_add(scaled.frametext.horizontal());
+                size.size.width = size.size.width.wrapping_add(scaled.frametext.vertical());
             }
 
             WID_NCDS_PROGRESS_TEXT => {
-                size.size.height =
-                    get_height(FontSize::FS_NORMAL).cast_unsigned() * 2 + scaled.vsep_normal.cast_unsigned();
+                size.size.height = get_height(FontSize::FS_NORMAL).cast_unsigned() * 2
+                    + scaled.vsep_normal.cast_unsigned();
             }
 
             _ => {}
@@ -221,8 +215,11 @@ impl BaseDownloadStatus {
         if bytes < 0 {
             self.downloaded_bytes.set(0);
         } else {
-            self.downloaded_bytes
-                .set(self.downloaded_bytes.get().wrapping_add(bytes.cast_unsigned()));
+            self.downloaded_bytes.set(
+                self.downloaded_bytes
+                    .get()
+                    .wrapping_add(bytes.cast_unsigned()),
+            );
         }
 
         w.set_dirty();
@@ -253,16 +250,15 @@ const NESTED_NETWORK_CONTENT_DOWNLOAD_STATUS_WINDOW_WIDGETS: &[NWidgetPart] = &[
 ];
 
 /// Window description for the download window (`_network_content_download_status_window_desc`).
-pub(crate) static NETWORK_CONTENT_DOWNLOAD_STATUS_WINDOW_DESC: RustWindowDesc =
-    RustWindowDesc::new(
-        WindowPosition::WDP_CENTER,
-        "",
-        (0, 0),
-        WindowClass::WC_NETWORK_STATUS_WINDOW,
-        WindowClass::WC_NONE,
-        WindowDefaultFlags::from_element(WindowDefaultFlag::Modal),
-        NESTED_NETWORK_CONTENT_DOWNLOAD_STATUS_WINDOW_WIDGETS,
-    );
+pub(crate) static NETWORK_CONTENT_DOWNLOAD_STATUS_WINDOW_DESC: RustWindowDesc = RustWindowDesc::new(
+    WindowPosition::WDP_CENTER,
+    "",
+    (0, 0),
+    WindowClass::WC_NETWORK_STATUS_WINDOW,
+    WindowClass::WC_NONE,
+    WindowDefaultFlags::from_element(WindowDefaultFlag::Modal),
+    NESTED_NETWORK_CONTENT_DOWNLOAD_STATUS_WINDOW_WIDGETS,
+);
 
 /// `NetworkContentDownloadStatusWindow`: window for showing the download status of content.
 struct NetworkContentDownloadStatusWindow {
@@ -379,11 +375,11 @@ impl WindowHandler for NetworkContentDownloadStatusWindow {
             false,
         );
 
-        self.base.close(w);
+        BaseDownloadStatus::close(w);
     }
 
     fn update_widget_size(&self, _w: WindowRef, widget: WidgetID, size: &mut WidgetSize) {
-        self.base.update_widget_size(widget, size);
+        BaseDownloadStatus::update_widget_size(widget, size);
     }
 
     fn draw_widget(&self, _w: WindowRef, r: Rect, widget: WidgetID) {
@@ -392,10 +388,7 @@ impl WindowHandler for NetworkContentDownloadStatusWindow {
 
     fn on_click(&self, w: WindowRef, _pt: Point, widget: WidgetID, _click_count: i32) {
         if widget == WID_NCDS_CANCELOK {
-            if self.base.downloaded_bytes() != self.base.total_bytes() {
-                content_cancel();
-                w.close(0);
-            } else {
+            if self.base.downloaded_bytes() == self.base.total_bytes() {
                 // If downloading succeeded, close the online content window. This will close
                 // the current window as well.
                 close_window_by_id(
@@ -404,6 +397,9 @@ impl WindowHandler for NetworkContentDownloadStatusWindow {
                     true,
                     0,
                 );
+            } else {
+                content_cancel();
+                w.close(0);
             }
         }
     }

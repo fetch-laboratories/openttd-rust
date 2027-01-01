@@ -14,6 +14,8 @@
 mod aircraft_gui;
 mod airport_gui;
 mod autoreplace_gui;
+#[cfg(any(windows, feature = "freetype"))]
+mod bootstrap_gui;
 mod bridge_gui;
 mod build_vehicle_gui;
 mod console_gui;
@@ -98,6 +100,22 @@ static RUST_WINDOW_DESCS: &[(&str, u32, &RustWindowDesc)] = &[
         2,
         &autoreplace_gui::REPLACE_VEHICLE_DESC,
     ),
+    #[cfg(any(windows, feature = "freetype"))]
+    ("bootstrap_gui.cpp", 0, &bootstrap_gui::BACKGROUND_DESC),
+    #[cfg(any(windows, feature = "freetype"))]
+    (
+        "bootstrap_gui.cpp",
+        1,
+        &bootstrap_gui::BOOTSTRAP_ERRMSG_DESC,
+    ),
+    #[cfg(any(windows, feature = "freetype"))]
+    (
+        "bootstrap_gui.cpp",
+        2,
+        &bootstrap_gui::BOOTSTRAP_DOWNLOAD_STATUS_WINDOW_DESC,
+    ),
+    #[cfg(any(windows, feature = "freetype"))]
+    ("bootstrap_gui.cpp", 3, &bootstrap_gui::BOOTSTRAP_QUERY_DESC),
     ("bridge_gui.cpp", 0, &bridge_gui::BUILD_BRIDGE_DESC),
     (
         "build_vehicle_gui.cpp",
@@ -331,6 +349,10 @@ static WINDOWS: RustWindows = RustWindows {
     schedule_error_message: error_gui::schedule_error_message,
     set_screenshot_window_visibility: screenshot_gui::set_screenshot_window_visibility,
     setup_colours_and_initial_window: main_gui::setup_colours_and_initial_window,
+    #[cfg(any(windows, feature = "freetype"))]
+    show_bootstrap_windows: bootstrap_gui::show_bootstrap_windows,
+    #[cfg(not(any(windows, feature = "freetype")))]
+    show_bootstrap_windows: || openttd_kernels::services_assert::not_reached(),
     show_client_list: network_gui::client_list::show_client_list,
     show_depot_window: depot_gui::show_depot_window,
     show_engine_preview_window: engine_gui::show_engine_preview_window,

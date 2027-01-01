@@ -49,7 +49,6 @@ add_files(
     base_media_sounds.h
     base_station_base.h
     bitmap_type.h
-    bootstrap_gui.cpp
     bridge.h
     bridge_map.h
     bridge_type.h

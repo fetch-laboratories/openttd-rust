@@ -297,6 +297,84 @@ fn select_audio_set<T: Set>(
     }
 }
 
+/// `HandleBootstrap` (`bootstrap_gui.cpp`): handle all procedures for bootstrapping `OpenTTD`
+/// without a base graphics set.
+///
+/// Returns `Ok(true)` if a base set exists, otherwise `Ok(false)` (or terminates via
+/// [`user_error`] when bootstrapping cannot run or fails to probe a graphics set).
+fn handle_bootstrap(session: &Session<'_>) -> Outcome<bool> {
+    if !GraphicsSet::media().get_used_set().is_null() {
+        return Ok(true);
+    }
+
+    /* No user interface, bail out with an error. */
+    if crate::blitter::current_blitter().screen_depth() != 0 {
+        /* If there is no network or no non-sprite font, then there is nothing we can do. Go straight to failure. */
+        #[cfg(any(windows, all(feature = "freetype", feature = "fontconfig")))]
+        if network_available() {
+            use crate::gfx_type::{Colours, PixelColour};
+            use crate::palette_func::ColourShade;
+            const OFFSETS: [u8; 16] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x80, 0, 0, 0, 0x04, 0x08];
+
+            /* First tell the game we're bootstrapping. */
+            set_game_mode(GameMode::GM_BOOTSTRAP);
+
+            /* Initialise the font cache. */
+            crate::fontcache::spritefontcache::initialize_unicode_glyph_map();
+            /* Next "force" finding a suitable non-sprite font as the local font is missing. */
+            crate::strings::glyphs::check_for_missing_glyphs(None);
+
+            /* Initialise the palette. The biggest step is 'faking' some recolour sprites.
+             * This way the mauve and gray colours work and we can show the user interface. */
+            crate::palette::gfx_init_palettes();
+            for i in Colours::COLOUR_BEGIN.to_underlying()..Colours::COLOUR_END.to_underlying() {
+                let offset = OFFSETS[usize::from(i)];
+                let colour = Colours::from_underlying(i);
+                for j in
+                    ColourShade::SHADE_BEGIN.to_underlying()..ColourShade::SHADE_END.to_underlying()
+                {
+                    crate::palette::set_colour_gradient(
+                        colour,
+                        ColourShade::from_underlying(j),
+                        PixelColour {
+                            p: offset.wrapping_add(j),
+                        },
+                    );
+                }
+            }
+
+            /* Finally ask the question. */
+            crate::window::installed::show_bootstrap_windows();
+
+            /* Process the user events. */
+            crate::video_driver::instance().main_loop(session)?;
+
+            /* _exit_game is used to get out of the video driver's main loop.
+             * In case GM_BOOTSTRAP is still set we did not exit it via the
+             * "download complete" event, so it was a manual exit. Obey it. */
+            let exited = crate::session::game_mode() == GameMode::GM_BOOTSTRAP;
+            crate::openttd::set_exit_game(exited);
+            if exited {
+                return Ok(false);
+            }
+
+            /* Try to probe the graphics. Should work this time. */
+            if GraphicsSet::media().set_set(std::ptr::null()) {
+                /* Finally we can continue heading for the menu. */
+                set_game_mode(GameMode::GM_MENU);
+                return Ok(true);
+            }
+        }
+        #[cfg(not(any(windows, all(feature = "freetype", feature = "fontconfig"))))]
+        let _ = session;
+    }
+
+    /* Failure to get enough working to get a graphics set. */
+    user_error(
+        b"Failed to find a graphics set. Please acquire a graphics set for OpenTTD. See section 1.4 of README.md.",
+    );
+}
+
 /// `openttd_main`: main entry point for this lovely game. `arguments` are the command line
 /// arguments passed to the application, one or more. Returns 0 when there is no error, and where a
 /// script or a load raised or a map save interrupts the shutdown: the owner of the native `frame`,
@@ -408,7 +486,7 @@ fn run(session: &Session<'static>, arguments: &[&[u8]]) -> Outcome<i32> {
     crate::social_integration::initialize_plugins(s.shared(), startup.allow_invalid_signature);
     crate::network_lifecycle::start_up(s.network()); // initialize network-core
 
-    if (startup.handle_bootstrap)() == 0 {
+    if !handle_bootstrap(session)? {
         shutdown::shutdown_game(session)?;
         return Ok(0);
     }

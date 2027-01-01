@@ -28,22 +28,4 @@ inline bool include(Container &container, typename Container::const_reference &i
 	return is_member;
 }
 
-/**
- * Helper function to get the index of an item
- * Consider using std::set, std::unordered_set or std::flat_set in new code.
- *
- * @param container A reference to the container to be searched.
- * @param item Reference to the item to be search for
- *
- * @return Index of element if found, otherwise -1
- */
-template <typename Container>
-int find_index(Container const &container, typename Container::const_reference item)
-{
-	auto const it = std::ranges::find(container, item);
-	if (it != container.end()) return std::distance(container.begin(), it);
-
-	return -1;
-}
-
 #endif /* CONTAINER_FUNC_HPP */
