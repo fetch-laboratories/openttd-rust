@@ -8003,9 +8003,44 @@ industry_list = CTRL+SHIFT+J
             click("small newspaper: click its caption to open the vehicle", 318, 386),
             click("small newspaper: click its group button", 451, 386),
             click("small newspaper: click its body to scroll to the vehicle", 320, 456),
-            click("small newspaper: close by its close box", 186, 386),
+            click("group window: close it", 18, 30),
+            together(
+                "vehicle view: turn Road Vehicle #17 around and send it to depot",
+                click("", 241, 65, 2),
+                click("", 241, 47, 2),
+                click("", 6, 30, 2),
+            ),
+            together(
+                "queue newer full news: road reconstruction in Prutown",
+                at_tile(click("", 320, 225, 4), 36, 26),
+                click("", 42, 179, 4),
+                click("", 340, 195, 4),
+                click("", 424, 299, 4),
+                click("", 272, 30, 2),
+                click("", 6, 30, 2),
+            ),
+            click(
+                "main toolbar: end the pause so the vehicle enters the depot", 10, 11
+            ),
+            pause("wait for Road Vehicle #17 to enter the depot", 280),
+            click("main toolbar: pause once the vehicle is in the depot", 10, 11),
+            at_tile(click("main view: open road depot", 320, 240), 45, 84),
+            drag(
+                "depot: sell Road Vehicle #17 so the newer road-rebuilding news follows",
+                (28, 45),
+                (316, 51),
+                140,
+            ),
+            click("road-rebuilding newspaper: close by its close box", 117, 314),
         ),
-        commands=("CmdFoundTown", "CmdPause"),
+        commands=(
+            "CmdFoundTown",
+            "CmdPause",
+            "CmdTurnRoadVeh",
+            "CmdSendVehicleToDepot",
+            "CmdDoTownAction",
+            "CmdSellVehicle",
+        ),
         save=LATER_SAVE,
         files=CLEAR_CONSOLE,
         settings={
@@ -8013,6 +8048,7 @@ industry_list = CTRL+SHIFT+J
             "news_display": {
                 "advice": "full",
                 "open": "full",
+                "general": "full",
                 "arrival_player": "off",
                 "accident": "off",
                 "company_info": "off",
@@ -8024,7 +8060,6 @@ industry_list = CTRL+SHIFT+J
                 "new_vehicles": "off",
                 "acceptance": "off",
                 "subsidies": "off",
-                "general": "off",
             },
         },
         changes={
@@ -8032,8 +8067,9 @@ industry_list = CTRL+SHIFT+J
             "PATS": {0: {**PAUSED_WORK, "economy.found_town": 1}},
             "PLYR": {
                 0: {
-                    "money": 184_884_126,
+                    "money": 186_634_126,
                     "settings[0]/settings.engine_renew": 1,
+                    "settings[0]/settings.engine_renew_money": 2_000_000,
                 }
             },
             "VEHS": {12: {"roadveh[0]/common[0]/age": 5490 + 366}},
@@ -8133,29 +8169,33 @@ industry_list = CTRL+SHIFT+J
             wheel("message history: scroll down by wheel", 193, 99, -2),
             drag("message history: drag the scrollbar down", (393, 75), (393, 125)),
             drag("message history: resize slightly larger", (393, 153), (470, 165)),
+            click(
+                "message history: open exclusive rights from scrolled list",
+                193,
+                58,
+                140,
+            ),
             together(
-                "found a town while message history is open and scrolled",
+                "found a town while message history and forced newspaper are open",
                 choose("", (MENUS["towns"], 11), 38, 4),
                 click("", 543, 47, 2),
                 at_tile(click("", 320, 240, 2), 84, 50),
                 click("", 483, 30, 2),
             ),
-            click("message history: click an entry to open it", 193, 58, 120),
-            click("forced newspaper: close by close box", 112, 344),
             choose(
-                "messages menu: show last message (exclusive rights)",
+                "messages menu: show last message steps past insertion to road reconstruction",
                 (MENUS["messages"], 11),
                 28,
                 140,
             ),
             choose(
-                "messages menu: show last message (road reconstruction)",
+                "messages menu: show last message wraps past oldest to exclusive rights",
                 (MENUS["messages"], 11),
                 28,
                 140,
             ),
             choose(
-                "messages menu: show last message (wraps past oldest to newest)",
+                "messages menu: show last message steps to road reconstruction again",
                 (MENUS["messages"], 11),
                 28,
                 140,
