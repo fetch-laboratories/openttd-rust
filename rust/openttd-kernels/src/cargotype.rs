@@ -305,12 +305,6 @@ impl CargoSpecRef {
         read_field!(self.0, town_acceptance_effect)
     }
 
-    /// `CargoSpec::town_production_effect`: the effect on town cargo production.
-    #[must_use]
-    pub fn town_production_effect(self) -> TownProductionEffect {
-        read_field!(self.0, town_production_effect)
-    }
-
     /// `CargoSpec::town_production_multiplier`: town production multiplier, if commanded by
     /// `TownProductionEffect`.
     pub(crate) fn town_production_multiplier(self) -> u16 {
@@ -411,11 +405,6 @@ impl CargoSpecRef {
         write_field!(self.0, town_acceptance_effect, town_acceptance_effect);
     }
 
-    /// Store `CargoSpec::town_production_effect`.
-    pub(crate) fn set_town_production_effect(self, town_production_effect: TownProductionEffect) {
-        write_field!(self.0, town_production_effect, town_production_effect);
-    }
-
     /// Store `CargoSpec::town_production_multiplier`.
     pub(crate) fn set_town_production_multiplier(self, town_production_multiplier: u16) {
         write_field!(
@@ -469,6 +458,10 @@ impl CargoSpecRef {
 impl CargoSpecRef {
     record_accessors! {
         self => self.0;
+        /// `CargoSpec::town_production_effect`: the effect on town cargo production.
+        @public get town_production_effect: TownProductionEffect;
+        /// Store `CargoSpec::town_production_effect`.
+        set town_production_effect, set_town_production_effect: TownProductionEffect;
         /// `CargoSpec::sprite`: icon to display this cargo type, may be 0xFFFF (which means to
         /// resolve an action123 chain).
         both sprite, set_sprite: SpriteID;

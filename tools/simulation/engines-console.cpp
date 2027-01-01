@@ -19,6 +19,7 @@
 #include "vehicle_base.h"
 #include "settings_type.h"
 #include "timer/timer_game_calendar.h"
+#include "clock-date-fixture.hpp"
 #ifdef WITH_RUST
 #include "rust/clock_ffi.h"
 #endif
@@ -64,12 +65,7 @@ static bool EnginesScenario(std::span<std::string_view> args)
 	_settings_game.vehicle.never_expire_vehicles = false;
 	/* Exercise the native Calendar::Year domain beyond byte-sized NewGRF inputs. */
 	EngineFields(e).info.base_life = TimerGameCalendar::Year{511};
-#ifdef WITH_RUST
-	auto ymd = openttd_rust_calendar_date_to_ymd(TimerGameCalendar::date.base());
-	StartupOneEngine(e, {TimerGameCalendar::Year{ymd.year}, ymd.month, ymd.day}, 0);
-#else
-	StartupOneEngine(e, TimerGameCalendar::ConvertDateToYMD(TimerGameCalendar::date), 0);
-#endif
+	StartupOneEngine(e, FixtureCalendarDateToYMD(TimerGameCalendar::date), 0);
 	fmt::print(stderr, "ENGINE startup-life {}\n", EngineFields(e).duration_phase_2 > 5000);
 	EngineFields(e).age = 60;
 	EngineFields(e).duration_phase_1 = 10;

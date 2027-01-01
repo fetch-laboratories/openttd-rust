@@ -117,6 +117,7 @@ impl CargoesFieldType {
 
 /// `MAX_CARGOES`: maximum number of cargoes carried in a `CFT_CARGO` field in [`CargoesField`].
 const MAX_CARGOES: usize = 16;
+const MAX_CARGOES_U8: u8 = 16;
 
 /// `Cargoes`: bitmask of horizontal cargo connections in a [`CargoesField`].
 type Cargoes = u16;
@@ -237,6 +238,17 @@ enum CargoesFieldData {
     Header(StringID),
 }
 
+/// `CargoesField::cargo_border.height + (GetCharacterHeight(FS_NORMAL) - CargoesField::cargo_line.height) / 2`,
+/// preserving C++'s unsigned subtraction and division when `char_height < cargo_line.height`.
+const fn cargo_row_vertical_offset(
+    char_height: i32,
+    cargo_border_height: u32,
+    cargo_line_height: u32,
+) -> i32 {
+    let half = char_height.cast_unsigned().wrapping_sub(cargo_line_height) / 2;
+    cargo_border_height.wrapping_add(half).cast_signed()
+}
+
 /// `CargoesField`: data about a single field in the [`IndustryCargoesWindow`] panel.
 #[derive(Clone, Copy)]
 struct CargoesField {
@@ -258,49 +270,49 @@ impl CargoesField {
         data: CargoesFieldData::Empty,
     };
 
-    /// Cargo payload reference, asserting `CFT_CARGO`.
+    /// Cargo payload reference.
     fn cargo(&self) -> &CargoFieldData {
-        native_assert!(self.r#type == CargoesFieldType::CFT_CARGO);
-        let CargoesFieldData::Cargo(cargo) = &self.data else {
-            not_reached();
-        };
-        cargo
+        match &self.data {
+            CargoesFieldData::Cargo(cargo) => Some(cargo),
+            _ => None,
+        }
+        .expect("CargoesField tag matches payload")
     }
 
-    /// Mutable cargo payload reference, asserting `CFT_CARGO`.
+    /// Mutable cargo payload reference.
     fn cargo_mut(&mut self) -> &mut CargoFieldData {
-        native_assert!(self.r#type == CargoesFieldType::CFT_CARGO);
-        let CargoesFieldData::Cargo(cargo) = &mut self.data else {
-            not_reached();
-        };
-        cargo
+        match &mut self.data {
+            CargoesFieldData::Cargo(cargo) => Some(cargo),
+            _ => None,
+        }
+        .expect("CargoesField tag matches payload")
     }
 
-    /// Industry payload reference, asserting `CFT_INDUSTRY`.
+    /// Industry payload reference.
     fn industry(&self) -> &IndustryFieldData {
-        native_assert!(self.r#type == CargoesFieldType::CFT_INDUSTRY);
-        let CargoesFieldData::Industry(industry) = &self.data else {
-            not_reached();
-        };
-        industry
+        match &self.data {
+            CargoesFieldData::Industry(industry) => Some(industry),
+            _ => None,
+        }
+        .expect("CargoesField tag matches payload")
     }
 
-    /// Mutable industry payload reference, asserting `CFT_INDUSTRY`.
+    /// Mutable industry payload reference.
     fn industry_mut(&mut self) -> &mut IndustryFieldData {
-        native_assert!(self.r#type == CargoesFieldType::CFT_INDUSTRY);
-        let CargoesFieldData::Industry(industry) = &mut self.data else {
-            not_reached();
-        };
-        industry
+        match &mut self.data {
+            CargoesFieldData::Industry(industry) => Some(industry),
+            _ => None,
+        }
+        .expect("CargoesField tag matches payload")
     }
 
-    /// Cargo label payload reference, asserting `CFT_CARGO_LABEL`.
+    /// Cargo label payload reference.
     fn cargo_label(&self) -> &CargoLabelFieldData {
-        native_assert!(self.r#type == CargoesFieldType::CFT_CARGO_LABEL);
-        let CargoesFieldData::CargoLabel(label) = &self.data else {
-            not_reached();
-        };
-        label
+        match &self.data {
+            CargoesFieldData::CargoLabel(label) => Some(label),
+            _ => None,
+        }
+        .expect("CargoesField tag matches payload")
     }
 
     /// `MakeEmpty`: make one of the empty fields (`CFT_EMPTY` or `CFT_SMALL_EMPTY`).
@@ -324,6 +336,7 @@ impl CargoesField {
     /// `producer` is true if the cargo is produced, false if accepted.
     /// Returns the horizontal connection index, or `None` if not accepted at all.
     fn connect_cargo(&mut self, cargo: CargoType, producer: bool) -> Option<usize> {
+        native_assert!(self.r#type == CargoesFieldType::CFT_CARGO);
         let field = self.cargo_mut();
         if !is_valid_cargo_type(cargo) {
             return None;
@@ -331,31 +344,27 @@ impl CargoesField {
 
         /* Find the vertical cargo column carrying the cargo. */
         let mut column = None;
-        for i in 0..usize::from(field.num_cargoes) {
-            if cargo == field.vertical_cargoes[i] {
+        for i in 0..field.num_cargoes {
+            if cargo == field.vertical_cargoes[usize::from(i)] {
                 column = Some(i);
                 break;
             }
         }
         let column = column?;
 
-        #[expect(
-            clippy::cast_possible_truncation,
-            reason = "column < num_cargoes <= MAX_CARGOES (16)"
-        )]
-        let bit = column as u8;
         if producer {
-            native_assert!(!has_bit(field.supp_cargoes, bit));
-            set_bit16(&mut field.supp_cargoes, bit);
+            native_assert!(!has_bit(field.supp_cargoes, column));
+            set_bit16(&mut field.supp_cargoes, column);
         } else {
-            native_assert!(!has_bit(field.cust_cargoes, bit));
-            set_bit16(&mut field.cust_cargoes, bit);
+            native_assert!(!has_bit(field.cust_cargoes, column));
+            set_bit16(&mut field.cust_cargoes, column);
         }
-        Some(column)
+        Some(usize::from(column))
     }
 
     /// `HasConnection`: does this `CFT_CARGO` field have a horizontal connection?
     fn has_connection(&self) -> bool {
+        native_assert!(self.r#type == CargoesFieldType::CFT_CARGO);
         let field = self.cargo();
         field.supp_cargoes != 0 || field.cust_cargoes != 0
     }
@@ -366,21 +375,17 @@ impl CargoesField {
         self.r#type = CargoesFieldType::CFT_CARGO;
         native_assert!(cargoes.len() <= MAX_CARGOES);
         let mut vertical_cargoes = [CargoType::INVALID_CARGO; MAX_CARGOES];
-        let mut count = 0usize;
+        let mut num_cargoes = 0u8;
         for &c in cargoes {
             if is_valid_cargo_type(c) {
-                vertical_cargoes[count] = c;
-                count += 1;
+                vertical_cargoes[usize::from(num_cargoes)] = c;
+                num_cargoes += 1;
             }
         }
-        #[expect(
-            clippy::cast_possible_truncation,
-            reason = "count <= cargoes.len() <= MAX_CARGOES (16)"
-        )]
-        let num_cargoes = count as u8;
-        std_sort(&mut vertical_cargoes[..count], |&lhs, &rhs| {
-            cargo_type_comparator(lhs, rhs).is_lt()
-        });
+        std_sort(
+            &mut vertical_cargoes[..usize::from(num_cargoes)],
+            |&lhs, &rhs| cargo_type_comparator(lhs, rhs).is_lt(),
+        );
         self.data = CargoesFieldData::Cargo(CargoFieldData {
             vertical_cargoes,
             supp_cargoes: 0,
@@ -413,6 +418,7 @@ impl CargoesField {
     /// `GetCargoBase`: for a `CFT_CARGO`, compute the left position of the left-most vertical
     /// cargo connection.
     fn get_cargo_base(&self, xpos: i32, m: &CargoesFieldMetrics) -> i32 {
+        native_assert!(self.r#type == CargoesFieldType::CFT_CARGO);
         let n = u32::from(self.cargo().num_cargoes);
         // Original C++ mixes `uint` (`Dimension::width`) with `int n`: when `n == 0`,
         // `n - 1` wraps to `UINT_MAX` and the sum divides by 2 as `uint`.
@@ -581,8 +587,12 @@ impl CargoesField {
         };
         let line_h = m.cargo_line.height.cast_signed();
         let stub_w = m.cargo_stub.width.cast_signed();
-        ypos1 +=
-            m.cargo_border.height.cast_signed() + (get_height(FontSize::FS_NORMAL) - line_h) / 2;
+        let char_h = get_height(FontSize::FS_NORMAL);
+        ypos1 = ypos1.wrapping_add(cargo_row_vertical_offset(
+            char_h,
+            m.cargo_border.height,
+            m.cargo_line.height,
+        ));
         for i in 0..m.max_cargoes as usize {
             if is_valid_cargo_type(other_right[i]) {
                 let csp = cargo_spec_get(other_right[i]);
@@ -592,7 +602,7 @@ impl CargoesField {
                     xp,
                     ypos1,
                     xp,
-                    ypos1 + line_h - 1,
+                    ypos1.wrapping_add(line_h - 1),
                     Self::CARGO_LINE_COLOUR,
                     1,
                     0,
@@ -606,18 +616,18 @@ impl CargoesField {
                     xp,
                     ypos1,
                     xp,
-                    ypos1 + line_h - 1,
+                    ypos1.wrapping_add(line_h - 1),
                     Self::CARGO_LINE_COLOUR,
                     1,
                     0,
                 );
             }
-            ypos1 += get_height(FontSize::FS_NORMAL) + m.cargo_space.height.cast_signed();
+            ypos1 = ypos1.wrapping_add(char_h.wrapping_add(m.cargo_space.height.cast_signed()));
         }
     }
 
     /// `CFT_CARGO` branch of `CargoesField::Draw`.
-    fn draw_cargo(&self, xpos: i32, mut ypos: i32, m: &CargoesFieldMetrics) {
+    fn draw_cargo(&self, xpos: i32, ypos: i32, m: &CargoesFieldMetrics) {
         let cargo = self.cargo();
         let cargo_base = self.get_cargo_base(xpos, m);
         let top = ypos
@@ -676,17 +686,34 @@ impl CargoesField {
             colpos += 1 + space_w;
         }
 
+        Self::draw_cargo_horizontal_connections(cargo, xpos, ypos, cargo_base, m);
+    }
+
+    /// Draw horizontal cargo connections in a `CFT_CARGO` field.
+    fn draw_cargo_horizontal_connections(
+        cargo: &CargoFieldData,
+        xpos: i32,
+        mut ypos: i32,
+        cargo_base: i32,
+        m: &CargoesFieldMetrics,
+    ) {
+        let line_w = m.cargo_line.width.cast_signed();
+        let space_w = m.cargo_space.width.cast_signed();
         let (hor_left, hor_right) = if current_text_dir() == TextDirection::TD_RTL {
             (cargo.cust_cargoes, cargo.supp_cargoes)
         } else {
             (cargo.supp_cargoes, cargo.cust_cargoes)
         };
-        ypos += m.cargo_border.height.cast_signed()
-            + m.vert_inter_industry_space / 2
-            + (get_height(FontSize::FS_NORMAL) - m.cargo_line.height.cast_signed()) / 2;
-        for i in 0..MAX_CARGOES {
-            #[expect(clippy::cast_possible_truncation, reason = "i < MAX_CARGOES (16)")]
-            let bit = i as u8;
+        let char_h = get_height(FontSize::FS_NORMAL);
+        ypos = ypos
+            .wrapping_add(m.vert_inter_industry_space / 2)
+            .wrapping_add(cargo_row_vertical_offset(
+                char_h,
+                m.cargo_border.height,
+                m.cargo_line.height,
+            ));
+        for bit in 0..MAX_CARGOES_U8 {
+            let i = usize::from(bit);
             if has_bit(hor_left, bit) {
                 let mut col = i32::from(bit);
                 let mut dx = 0;
@@ -717,7 +744,7 @@ impl CargoesField {
                     m,
                 );
             }
-            ypos += get_height(FontSize::FS_NORMAL) + m.cargo_space.height.cast_signed();
+            ypos = ypos.wrapping_add(char_h.wrapping_add(m.cargo_space.height.cast_signed()));
         }
     }
 
@@ -730,6 +757,7 @@ impl CargoesField {
         pt: Point,
         m: &CargoesFieldMetrics,
     ) -> CargoType {
+        native_assert!(self.r#type == CargoesFieldType::CFT_CARGO);
         let cargo = self.cargo();
 
         /* Vertical matching. */
@@ -750,26 +778,29 @@ impl CargoesField {
         /* col = 0 -> left of first col, 1 -> left of 2nd col, ... cargo.num_cargoes right of last-col. */
 
         let line_h = m.cargo_line.height.cast_signed();
-        let mut vpos = (m.vert_inter_industry_space / 2)
-            + m.cargo_border.height.cast_signed()
-            + (get_height(FontSize::FS_NORMAL) - line_h) / 2;
-        let mut row = 0usize;
-        while row < MAX_CARGOES {
+        let char_h = get_height(FontSize::FS_NORMAL);
+        let mut vpos = (m.vert_inter_industry_space / 2).wrapping_add(cargo_row_vertical_offset(
+            char_h,
+            m.cargo_border.height,
+            m.cargo_line.height,
+        ));
+        let mut row = 0u8;
+        while row < MAX_CARGOES_U8 {
             if pt.y < vpos {
                 return CargoType::INVALID_CARGO;
             }
-            if pt.y < vpos + line_h {
+            if pt.y < vpos.wrapping_add(line_h) {
                 break;
             }
-            vpos += get_height(FontSize::FS_NORMAL) + m.cargo_space.height.cast_signed();
+            vpos = vpos.wrapping_add(char_h.wrapping_add(m.cargo_space.height.cast_signed()));
             row += 1;
         }
-        if row == MAX_CARGOES {
+        if row == MAX_CARGOES_U8 {
             return CargoType::INVALID_CARGO;
         }
 
-        #[expect(clippy::cast_possible_truncation, reason = "row < MAX_CARGOES (16)")]
-        let row_bit = row as u8;
+        let row_bit = row;
+        let row = usize::from(row);
         /* row = 0 -> at first horizontal row, row = 1 -> second horizontal row, 2 = 3rd horizontal row. */
         if col == 0 {
             if has_bit(cargo.supp_cargoes, row_bit) {
@@ -822,6 +853,7 @@ impl CargoesField {
 
     /// `CargoLabelClickedAt`: decide what cargo the user clicked in the cargo label field.
     fn cargo_label_clicked_at(&self, pt: Point, m: &CargoesFieldMetrics) -> CargoType {
+        native_assert!(self.r#type == CargoesFieldType::CFT_CARGO_LABEL);
         let label = self.cargo_label();
 
         let mut vpos = m.vert_inter_industry_space / 2 + m.cargo_border.height.cast_signed();
@@ -855,17 +887,17 @@ impl CargoesField {
         gfx_fill_rect(
             Rect {
                 left,
-                top: top + 1,
+                top: top.wrapping_add(1),
                 right,
-                bottom: top + line_h - 2,
+                bottom: top.wrapping_add(line_h - 2),
             },
             Fill::Opaque(csp.legend_colour()),
         );
         gfx_draw_line(
             left,
-            top + line_h - 1,
+            top.wrapping_add(line_h - 1),
             right,
-            top + line_h - 1,
+            top.wrapping_add(line_h - 1),
             Self::CARGO_LINE_COLOUR,
             1,
             0,
@@ -913,15 +945,11 @@ impl CargoesRow {
 
             /* Allocate other cargoes in the empty holes of the horizontal cargo connections. */
             let supp_cargoes = cargo_fld.cargo().supp_cargoes;
-            for i in 0..max_cargoes {
-                if other_count == 0 {
+            for bit in 0..MAX_CARGOES_U8 {
+                let i = usize::from(bit);
+                if i >= max_cargoes || other_count == 0 {
                     break;
                 }
-                #[expect(
-                    clippy::cast_possible_truncation,
-                    reason = "i < max_cargoes <= MAX_CARGOES (16)"
-                )]
-                let bit = i as u8;
                 if has_bit(supp_cargoes, bit) {
                     other_count -= 1;
                     ind.other_produced[i] = others[other_count];
@@ -995,15 +1023,11 @@ impl CargoesRow {
 
             /* Allocate other cargoes in the empty holes of the horizontal cargo connections. */
             let cust_cargoes = cargo_fld.cargo().cust_cargoes;
-            for i in 0..max_cargoes {
-                if other_count == 0 {
+            for bit in 0..MAX_CARGOES_U8 {
+                let i = usize::from(bit);
+                if i >= max_cargoes || other_count == 0 {
                     break;
                 }
-                #[expect(
-                    clippy::cast_possible_truncation,
-                    reason = "i < max_cargoes <= MAX_CARGOES (16)"
-                )]
-                let bit = i as u8;
                 if !has_bit(cust_cargoes, bit) {
                     other_count -= 1;
                     ind.other_accepted[i] = others[other_count];
@@ -1056,6 +1080,29 @@ enum ChainTooltip {
 ///
 /// The main display is constructed from 'fields', rectangles that contain an industry, piece of
 /// the cargo connection, cargo labels, or headers.
+/// For a nice display, the following should be kept in mind:
+/// - A `CFT_HEADER` is always at the top of a column of `CFT_INDUSTRY` fields.
+/// - A `CFT_CARGO_LABEL` field is also always put in a column of `CFT_INDUSTRY` fields.
+/// - The top row contains `CFT_HEADER` and `CFT_SMALL_EMPTY` fields.
+/// - Cargo connections have a column of their own (`CFT_CARGO` fields).
+/// - Cargo accepted or produced by an industry, but not carried in a cargo connection, is drawn in
+///   the space of a cargo column attached to the industry. The information however is part of the
+///   industry.
+///
+/// This results in the following invariants:
+/// - Width of a `CFT_INDUSTRY` column is large enough to hold all industry type labels, all cargo
+///   labels, and all header texts.
+/// - Height of a `CFT_INDUSTRY` is large enough to hold a header line, or an industry type line,
+///   `N` cargo labels (where `N` is the maximum number of cargoes connected between industries),
+///   `N` connections of cargo types, and space between two industry types (1/2 above it, and 1/2
+///   underneath it).
+/// - Width of a cargo field (`CFT_CARGO`) is large enough to hold `N` vertical columns (one for
+///   each type of cargo). Also, space is needed between an industry and the leftmost/rightmost
+///   column to draw the non-carried cargoes.
+/// - Height of a `CFT_CARGO` field is equally high as the height of the `CFT_INDUSTRY`.
+/// - A field at the top (`CFT_HEADER` or `CFT_SMALL_EMPTY`) matches the width of the fields below
+///   them (`CFT_INDUSTRY` respectively `CFT_CARGO`), the height should be sufficient to display
+///   the header text.
 ///
 /// When displaying the cargoes around an industry type, five columns are needed (supplying
 /// industries, accepted cargoes, the industry, produced cargoes, customer industries). Displaying
@@ -1421,7 +1468,7 @@ impl IndustryCargoesWindow {
         num_fields: usize,
         m: &CargoesFieldMetrics,
     ) -> Option<(usize, usize, Point)> {
-        let nw = w.widget(WID_IC_PANEL)?;
+        let nw = w.widget(WID_IC_PANEL).expect("the window has a panel");
         pt.x -= nw.pos_x();
         pt.y -= nw.pos_y();
 
@@ -1433,12 +1480,11 @@ impl IndustryCargoesWindow {
         }
 
         let row = (pt.y - vpos) / m.normal_height; // row is relative to row 1.
-        let row_usize = usize::try_from(row).ok()?;
-        if row_usize + 1 >= num_fields {
+        let field_row = (row + 1).cast_unsigned() as usize; // rebase row to match index of self.fields.
+        if field_row >= num_fields {
             return None;
         }
         vpos = pt.y - vpos - row * m.normal_height; // Position in the row + 1 field
-        let field_row = row_usize + 1; // rebase row to match index of self.fields.
 
         let ind_cargo = self.ind_cargo.get();
         let mut xpos = 2 * i32::from(wd.frametext.left)
@@ -1580,24 +1626,14 @@ impl WindowHandler for IndustryCargoesWindow {
                 ind_textsize,
                 get_string_id_bounding_box(indsp.name(), FontSize::FS_NORMAL),
             );
-            #[expect(
-                clippy::cast_possible_truncation,
-                reason = "count of valid cargoes <= INDUSTRY_NUM_INPUTS/OUTPUTS (16)"
-            )]
             let accepted_count = indsp
                 .accepted_cargoes()
                 .into_iter()
-                .filter(|&c| is_valid_cargo_type(c))
-                .count() as u32;
-            #[expect(
-                clippy::cast_possible_truncation,
-                reason = "count of valid cargoes <= INDUSTRY_NUM_INPUTS/OUTPUTS (16)"
-            )]
+                .fold(0u32, |n, c| n + u32::from(is_valid_cargo_type(c)));
             let produced_count = indsp
                 .produced_cargoes()
                 .into_iter()
-                .filter(|&c| is_valid_cargo_type(c))
-                .count() as u32;
+                .fold(0u32, |n, c| n + u32::from(is_valid_cargo_type(c)));
             m.max_cargoes = m.max_cargoes.max(accepted_count).max(produced_count);
         }
         d.width = d.width.max(ind_textsize.width);
@@ -1695,6 +1731,10 @@ impl WindowHandler for IndustryCargoesWindow {
         }
     }
 
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "ind_cargo narrows to IndustryType (< 240) or CargoType (u8) as in the original"
+    )]
     fn get_widget_string(&self, _w: WindowRef, widget: WidgetID, stringid: StringID) -> Vec<u8> {
         if widget != WID_IC_CAPTION {
             return WindowRef::base_get_widget_string(stringid);
@@ -1702,20 +1742,12 @@ impl WindowHandler for IndustryCargoesWindow {
 
         let ind_cargo = self.ind_cargo.get();
         if ind_cargo < NUM_INDUSTRYTYPES_U32 {
-            #[expect(
-                clippy::cast_possible_truncation,
-                reason = "ind_cargo < NUM_INDUSTRYTYPES (64)"
-            )]
             let indsp = IndustrySpecRef::get(IndustryType::from_base(ind_cargo as u8));
             get_string(
                 STR_INDUSTRY_CARGOES_INDUSTRY_CAPTION,
                 [Integer(u64::from(indsp.name().base()))],
             )
         } else {
-            #[expect(
-                clippy::cast_possible_truncation,
-                reason = "ind_cargo - NUM_INDUSTRYTYPES is a valid CargoType (u8)"
-            )]
             let csp = cargo_spec_get(CargoType::from_base(
                 (ind_cargo - NUM_INDUSTRYTYPES_U32) as u8,
             ));
@@ -1729,6 +1761,14 @@ impl WindowHandler for IndustryCargoesWindow {
     /// Some data on this window has become invalid:
     /// - `data = 0 .. NUM_INDUSTRYTYPES - 1`: display the chain around the given industry.
     /// - `data = NUM_INDUSTRYTYPES`: stop sending updates to the smallmap window.
+    ///
+    /// `gui_scope`: whether the call is done from GUI scope. You may not do everything when not in
+    /// GUI scope. See `InvalidateWindowData()` for details.
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "data is asserted to be in 0..NUM_INDUSTRYTYPES (240) before narrowing to u8"
+    )]
     fn on_invalidate_data(&self, w: WindowRef, data: i32, gui_scope: bool) {
         if !gui_scope {
             return;
@@ -1739,11 +1779,6 @@ impl WindowHandler for IndustryCargoesWindow {
         }
 
         native_assert!(data >= 0 && data < i32::from(IndustryType::NUM_INDUSTRYTYPES.base()));
-        #[expect(
-            clippy::cast_possible_truncation,
-            clippy::cast_sign_loss,
-            reason = "data is asserted to be in 0..NUM_INDUSTRYTYPES"
-        )]
         self.compute_industry_display(w, IndustryType::from_base(data as u8));
     }
 
@@ -1757,9 +1792,7 @@ impl WindowHandler for IndustryCargoesWindow {
         let Some(tmp_dpi) = fill_draw_pixel_info(ir) else {
             return;
         };
-        let Some(nwp) = w.widget(WID_IC_PANEL) else {
-            return;
-        };
+        let nwp = w.widget(WID_IC_PANEL).expect("the window has a panel");
 
         let m = cargoes_field_metrics().get();
         let ind_cargo = self.ind_cargo.get();
@@ -1789,11 +1822,7 @@ impl WindowHandler for IndustryCargoesWindow {
                             (0, 1)
                         };
                         while col >= 0 && col <= last_column {
-                            #[expect(
-                                clippy::cast_sign_loss,
-                                reason = "col is bounded to 0..=last_column"
-                            )]
-                            let col_idx = col as usize;
+                            let col_idx = col.cast_unsigned() as usize;
                             field.columns[col_idx].draw(xpos, vpos, &m);
                             xpos += if (col & 1) != 0 {
                                 m.cargo_field_width
@@ -1897,16 +1926,16 @@ impl WindowHandler for IndustryCargoesWindow {
         }
     }
 
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "dropdown indices are CargoType / IndustryType base u8 values"
+    )]
     fn on_dropdown_select(&self, w: WindowRef, widget: WidgetID, index: i32, _click_result: i32) {
         if index < 0 {
             return;
         }
 
-        #[expect(
-            clippy::cast_possible_truncation,
-            clippy::cast_sign_loss,
-            reason = "dropdown indices are CargoType / IndustryType base u8 values"
-        )]
         let value = index as u8;
         match widget {
             WID_IC_CARGO_DROPDOWN => self.compute_cargo_display(w, CargoType::from_base(value)),
@@ -2037,3 +2066,6 @@ pub(crate) fn show_industry_cargoes_window(mut id: IndustryType) {
         },
     );
 }
+
+#[cfg(test)]
+mod tests;

@@ -71,9 +71,14 @@ impl Subsidy {
         }
     }
 
+    /// Shared predicate of `Subsidy::IsAwarded`: tests whether `awarded` names a company.
+    pub(crate) fn is_awarded_company(awarded: CompanyID) -> bool {
+        awarded != CompanyID::Invalid
+    }
+
     /// `Subsidy::IsAwarded`: tests whether this subsidy has been awarded to someone.
     pub(crate) fn is_awarded(&self) -> bool {
-        self.awarded != CompanyID::Invalid
+        Self::is_awarded_company(self.awarded)
     }
 }
 
@@ -116,7 +121,7 @@ impl SubsidyRef {
     /// `Subsidy::IsAwarded`: tests whether this subsidy has been awarded to someone.
     #[must_use]
     pub fn is_awarded(self) -> bool {
-        self.awarded() != CompanyID::Invalid
+        Subsidy::is_awarded_company(self.awarded())
     }
 }
 

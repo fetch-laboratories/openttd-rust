@@ -17,8 +17,8 @@ use openttd_kernels::gui_api::{
     WindowPosition, WindowRef, allocate_window_desc_front, cargo_spec_get, centre_bounds,
     ctrl_pressed, draw_sprite, draw_string, economy_date, economy_date_to_ymd, get_height,
     get_largest_cargo_icon_size, get_sprite_size, get_string, get_string_id_bounding_box, gui_zoom,
-    iterate_subsidies, maxdim, new_window, scroll_main_window_to_tile, using_wallclock_units,
-    widget_dimensions,
+    is_inside_mm, iterate_subsidies, maxdim, new_window, scroll_main_window_to_tile,
+    using_wallclock_units, widget_dimensions,
 };
 use openttd_kernels::language::current_text_dir;
 use openttd_kernels::services_assert::not_reached;
@@ -68,6 +68,15 @@ pub(crate) static SUBSIDIES_LIST_DESC: RustWindowDesc = RustWindowDesc::new(
     WindowDefaultFlags::EMPTY,
     NESTED_SUBSIDIES_LIST_WIDGETS,
 );
+
+/// `IsInsideMM(pos, 0, cap)`, for a line of the list.
+#[expect(
+    clippy::cast_sign_loss,
+    reason = "IsInsideMM takes the int pos and cap as size_t (core/math_func.hpp)"
+)]
+const fn is_visible(pos: i32, cap: i32) -> bool {
+    is_inside_mm(pos as usize, 0, cap as usize)
+}
 
 /// `SubsidyListWindow`: list of offered and awarded subsidies.
 struct SubsidyListWindow {
@@ -327,7 +336,7 @@ impl WindowHandler for SubsidyListWindow {
         let cap = vscroll.cap();
 
         /* Section for drawing the offered subsidies */
-        if (0..cap).contains(&pos) {
+        if is_visible(pos, cap) {
             draw_string(
                 tr.left,
                 tr.right,
@@ -341,7 +350,7 @@ impl WindowHandler for SubsidyListWindow {
         let mut num = 0u32;
         for s in iterate_subsidies() {
             if !s.is_awarded() {
-                if (0..cap).contains(&pos) {
+                if is_visible(pos, cap) {
                     self.draw_subsidy_row(s, tr, sr, pos * char_h, date_minus_day);
                 }
                 pos += 1;
@@ -350,7 +359,7 @@ impl WindowHandler for SubsidyListWindow {
         }
 
         if num == 0 {
-            if (0..cap).contains(&pos) {
+            if is_visible(pos, cap) {
                 draw_string(
                     tr.left,
                     tr.right,
@@ -364,7 +373,7 @@ impl WindowHandler for SubsidyListWindow {
 
         /* Section for drawing the already granted subsidies */
         pos += 1;
-        if (0..cap).contains(&pos) {
+        if is_visible(pos, cap) {
             draw_string(
                 tr.left,
                 tr.right,
@@ -378,7 +387,7 @@ impl WindowHandler for SubsidyListWindow {
 
         for s in iterate_subsidies() {
             if s.is_awarded() {
-                if (0..cap).contains(&pos) {
+                if is_visible(pos, cap) {
                     self.draw_subsidy_row(s, tr, sr, pos * char_h, date_minus_day);
                 }
                 pos += 1;
@@ -386,7 +395,7 @@ impl WindowHandler for SubsidyListWindow {
             }
         }
 
-        if num == 0 && (0..cap).contains(&pos) {
+        if num == 0 && is_visible(pos, cap) {
             draw_string(
                 tr.left,
                 tr.right,
@@ -406,6 +415,9 @@ impl WindowHandler for SubsidyListWindow {
     }
 
     /// Some data on this window has become invalid.
+    ///
+    /// `gui_scope`: whether the call is done from GUI scope. You may not do everything when not in
+    /// GUI scope. See `InvalidateWindowData()` for details.
     fn on_invalidate_data(&self, w: WindowRef, _data: i32, gui_scope: bool) {
         if !gui_scope {
             return;

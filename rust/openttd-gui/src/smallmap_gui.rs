@@ -1604,7 +1604,7 @@ pub(crate) fn show_small_map() {
     );
 }
 
-/// `ShowSmallMap`, for C++ (`tools/simulation/widget-layout-console.cpp` until `#736` / `#1776`).
+/// `ShowSmallMap`, for C++ (`tools/simulation/widget-layout-console.cpp` until `#736` / `#1777`).
 #[expect(unsafe_code, reason = "C ABI export for src/smallmap_gui.h")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_show_small_map() {
