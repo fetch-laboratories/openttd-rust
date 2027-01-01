@@ -10,7 +10,8 @@
 //! # Contract
 //!
 //! All Win32 GDI calls and fields of [`GdiState`] run on the main thread under the contract of
-//! [`crate::win32_v`] and [`crate::video_driver`].
+//! [`crate::win32_v`] and [`crate::video_driver`], except `dib_sect` and `gdi_palette` are atomic
+//! so any-thread fatal-error `Stop` reads them without a data race.
 
 use crate::blitter::{PaletteAnimation, current_blitter};
 use crate::driver::{
@@ -36,10 +37,11 @@ use std::cell::Cell;
 use std::ffi::c_void;
 use std::mem::{MaybeUninit, zeroed};
 use std::ptr::null_mut;
+use std::sync::atomic::{AtomicPtr, Ordering};
 use windows_sys::Win32::Foundation::HWND;
 use windows_sys::Win32::Graphics::Gdi::{
     BI_RGB, BITMAPINFOHEADER, BitBlt, CreateCompatibleDC, CreateDIBSection, CreatePalette,
-    DIB_RGB_COLORS, DeleteDC, DeleteObject, GetDC, GetWindowDC, HBITMAP, HDC, HPALETTE,
+    DIB_RGB_COLORS, DeleteDC, DeleteObject, GetDC, GetWindowDC, HDC,
     PALETTEENTRY, RGBQUAD, RealizePalette, ReleaseDC, SRCCOPY, SelectObject, SelectPalette,
     SetDIBColorTable,
 };
@@ -61,17 +63,18 @@ static GDI_TARGET: WndProcTarget = WndProcTarget {
 
 /// GDI-specific state of `VideoDriver_Win32GDI`.
 struct GdiState {
-    /// System bitmap object referencing our rendering buffer (`dib_sect`).
-    dib_sect: Cell<HBITMAP>,
-    /// Palette object for 8bpp blitter (`gdi_palette`).
-    gdi_palette: Cell<HPALETTE>,
+    /// System bitmap object referencing our rendering buffer (`dib_sect`), atomic for any-thread
+    /// fatal-error `Stop`.
+    dib_sect: AtomicPtr<c_void>,
+    /// Palette object for 8bpp blitter (`gdi_palette`), atomic for any-thread fatal-error `Stop`.
+    gdi_palette: AtomicPtr<c_void>,
     /// Internal rendering buffer (`buffer_bits`).
     buffer_bits: Cell<*mut c_void>,
 }
 
 static GDI: GameState<GdiState> = GameState::new(GdiState {
-    dib_sect: Cell::new(null_mut()),
-    gdi_palette: Cell::new(null_mut()),
+    dib_sect: AtomicPtr::new(null_mut()),
+    gdi_palette: AtomicPtr::new(null_mut()),
     buffer_bits: Cell::new(null_mut()),
 });
 
@@ -137,7 +140,7 @@ impl VideoDriverWin32Gdi {
 
         // SAFETY: `LogPalette256` has the exact layout of `LOGPALETTE` with 256 entries.
         let handle = unsafe { CreatePalette((&raw const pal).cast()) };
-        gdi().gdi_palette.set(handle);
+        gdi().gdi_palette.store(handle, Ordering::Relaxed);
         if handle.is_null() {
             user_error(b"CreatePalette failed!\n");
         }
@@ -201,7 +204,7 @@ impl Win32Backend for VideoDriverWin32Gdi {
         bi.header.biBitCount = u16::from(bpp);
         bi.header.biCompression = BI_RGB;
 
-        let old_dib = gdi().dib_sect.get();
+        let old_dib = gdi().dib_sect.load(Ordering::Relaxed);
         if !old_dib.is_null() {
             // SAFETY: `old_dib` was allocated by `CreateDIBSection` and is no longer selected.
             unsafe { DeleteObject(old_dib) };
@@ -221,7 +224,7 @@ impl Win32Backend for VideoDriverWin32Gdi {
                 0,
             )
         };
-        gdi().dib_sect.set(dib);
+        gdi().dib_sect.store(dib, Ordering::Relaxed);
         gdi().buffer_bits.set(bits);
         if dib.is_null() {
             user_error(b"CreateDIBSection failed");
@@ -252,7 +255,7 @@ impl Win32Backend for VideoDriverWin32Gdi {
         // SAFETY: `hwnd` is a live window handle and `gdi_palette` is the driver's palette.
         let changed = unsafe {
             let h_dc = GetWindowDC(hwnd);
-            let h_old_palette = SelectPalette(h_dc, gdi().gdi_palette.get(), 0);
+            let h_old_palette = SelectPalette(h_dc, gdi().gdi_palette.load(Ordering::Relaxed), 0);
             let n_changed = RealizePalette(h_dc);
 
             SelectPalette(h_dc, h_old_palette, 1);
@@ -308,13 +311,13 @@ impl GuiTick for VideoDriverWin32Gdi {
             return;
         }
 
-        let wnd = state().main_wnd.get();
+        let wnd = state().main_wnd.load(Ordering::Relaxed);
         // SAFETY: `wnd`, `dib_sect`, and `gdi_palette` are live main-thread GDI handles.
         let (dc, dc2, old_bmp, old_palette) = unsafe {
             let dc = GetDC(wnd);
             let dc2 = CreateCompatibleDC(dc);
-            let old_bmp = SelectObject(dc2, gdi().dib_sect.get());
-            let old_palette = SelectPalette(dc, gdi().gdi_palette.get(), 0);
+            let old_bmp = SelectObject(dc2, gdi().dib_sect.load(Ordering::Relaxed));
+            let old_palette = SelectPalette(dc, gdi().gdi_palette.load(Ordering::Relaxed), 0);
             (dc, dc2, old_bmp, old_palette)
         };
 
@@ -375,8 +378,8 @@ impl VideoDriver for VideoDriverWin32Gdi {
         }
 
         state().reset();
-        gdi().dib_sect.set(null_mut());
-        gdi().gdi_palette.set(null_mut());
+        gdi().dib_sect.store(null_mut(), Ordering::Relaxed);
+        gdi().gdi_palette.store(null_mut(), Ordering::Relaxed);
         gdi().buffer_bits.set(null_mut());
 
         state().initialize(self);
@@ -401,14 +404,13 @@ impl VideoDriver for VideoDriverWin32Gdi {
 
     #[expect(unsafe_code, reason = "deletes GDI palette and DIB section handles")]
     fn stop(&self) {
-        let pal = gdi().gdi_palette.replace(null_mut());
-        let dib = gdi().dib_sect.replace(null_mut());
-        // SAFETY: `DeleteObject(nullptr)` is a safe Win32 no-op; live handles are deleted once.
+        let pal = gdi().gdi_palette.load(Ordering::Relaxed);
+        let dib = gdi().dib_sect.load(Ordering::Relaxed);
+        // SAFETY: Matches original read-only `Stop`; `DeleteObject(nullptr)` is a Win32 no-op.
         unsafe {
             DeleteObject(pal);
             DeleteObject(dib);
         }
-        gdi().buffer_bits.set(null_mut());
 
         state().stop();
     }
@@ -529,17 +531,17 @@ mod tests {
             stored.cast_unsigned(),
             std::ptr::from_ref(&GDI_TARGET).expose_provenance()
         );
-        state().main_wnd.set(hwnd);
+        state().main_wnd.store(hwnd, Ordering::Relaxed);
 
         // 8bpp backing store enforces Align(w, 4) pitch and clamps below 64x64.
         assert!(select_blitter_with(PLAIN, b"8bpp-optimized").is_some());
         VideoDriverWin32Gdi::make_palette();
-        assert!(!gdi().gdi_palette.get().is_null());
+        assert!(!gdi().gdi_palette.load(Ordering::Relaxed).is_null());
 
         assert!(VideoDriverWin32Gdi.allocate_backing_store(65, 40, true));
         assert_eq!(screen_size(), (65, 64));
         assert_eq!(screen_pitch(), 68);
-        assert!(!gdi().dib_sect.get().is_null());
+        assert!(!gdi().dib_sect.load(Ordering::Relaxed).is_null());
         assert!(!VideoDriverWin32Gdi.get_video_pointer().is_null());
 
         // Paint exercises UpdatePalette (8bpp VideoBackend) and BitBlt, then clears dirty_rect.
@@ -558,13 +560,13 @@ mod tests {
         assert!(is_empty_rect(&state().dirty_rect.get()));
 
         // Clean up GDI handles and window.
-        let pal = gdi().gdi_palette.replace(null_mut());
-        let dib = gdi().dib_sect.replace(null_mut());
+        let pal = gdi().gdi_palette.swap(null_mut(), Ordering::Relaxed);
+        let dib = gdi().dib_sect.swap(null_mut(), Ordering::Relaxed);
         // SAFETY: Handles are live and created above.
         unsafe {
             DeleteObject(pal);
             DeleteObject(dib);
-            DestroyWindow(state().main_wnd.replace(null_mut()));
+            DestroyWindow(state().main_wnd.swap(null_mut(), Ordering::Relaxed));
         }
     }
 }

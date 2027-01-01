@@ -10,7 +10,8 @@
 //! # Contract
 //!
 //! All WGL context and [`crate::opengl`] calls run on the main thread under the contract of
-//! [`crate::win32_v`], [`crate::opengl`], and [`crate::video_driver`].
+//! [`crate::win32_v`], [`crate::opengl`], and [`crate::video_driver`], except `dc` and `gl_rc` are
+//! atomic so any-thread fatal-error `Stop` handles them without a data race.
 
 use crate::blitter::{PaletteAnimation, current_blitter};
 use crate::debug::{debug, level};
@@ -35,6 +36,7 @@ use std::cell::{Cell, RefCell};
 use std::ffi::{CStr, c_char, c_int, c_void};
 use std::mem::MaybeUninit;
 use std::ptr::{null, null_mut};
+use std::sync::atomic::{AtomicPtr, Ordering};
 use windows_sys::Win32::Foundation::{FARPROC, HWND, PROC};
 use windows_sys::Win32::Graphics::Gdi::{GetDC, HDC, ReleaseDC};
 use windows_sys::Win32::Graphics::OpenGL::{
@@ -84,10 +86,10 @@ static OPENGL_TARGET: WndProcTarget = WndProcTarget {
 
 /// OpenGL-specific state of `VideoDriver_Win32OpenGL`.
 struct GlState {
-    /// Window device context (`dc`).
-    dc: Cell<HDC>,
-    /// OpenGL context (`gl_rc`).
-    gl_rc: Cell<HGLRC>,
+    /// Window device context (`dc`), atomic for any-thread fatal-error `Stop`.
+    dc: AtomicPtr<c_void>,
+    /// OpenGL context (`gl_rc`), atomic for any-thread fatal-error `Stop`.
+    gl_rc: AtomicPtr<c_void>,
     /// Animation buffer from OpenGL back-end (`anim_buffer`).
     anim_buffer: Cell<*mut u8>,
     /// Information string about selected driver (`driver_info`).
@@ -95,8 +97,8 @@ struct GlState {
 }
 
 static GL: GameState<GlState> = GameState::new(GlState {
-    dc: Cell::new(null_mut()),
-    gl_rc: Cell::new(null_mut()),
+    dc: AtomicPtr::new(null_mut()),
+    gl_rc: AtomicPtr::new(null_mut()),
     anim_buffer: Cell::new(null_mut()),
     driver_info: RefCell::new(Vec::new()),
 });
@@ -309,8 +311,8 @@ impl VideoDriverWin32OpenGl {
     #[expect(unsafe_code, reason = "creates and activates a WGL OpenGL context")]
     fn allocate_context(&self) -> Result<(), &'static str> {
         // SAFETY: `main_wnd` is live on the main thread.
-        let dc = unsafe { GetDC(state().main_wnd.get()) };
-        gl().dc.set(dc);
+        let dc = unsafe { GetDC(state().main_wnd.load(Ordering::Relaxed)) };
+        gl().dc.store(dc, Ordering::Relaxed);
 
         select_pixel_format(dc)?;
 
@@ -348,7 +350,7 @@ impl VideoDriverWin32OpenGl {
 
         self.toggle_vsync(video_vsync());
 
-        gl().gl_rc.set(rc);
+        gl().gl_rc.store(rc, Ordering::Relaxed);
         opengl::create(
             get_ogl_proc_address_callback,
             Win32VideoState::get_screen_size(),
@@ -362,15 +364,15 @@ impl VideoDriverWin32OpenGl {
 
         // SAFETY: Detaches any current context on the main thread.
         unsafe { wglMakeCurrent(null_mut(), null_mut()) };
-        let rc = gl().gl_rc.replace(null_mut());
+        let rc = gl().gl_rc.swap(null_mut(), Ordering::Relaxed);
         if !rc.is_null() {
             // SAFETY: `rc` was created by `wglCreateContext*` and is no longer current.
             unsafe { wglDeleteContext(rc) };
         }
-        let dc = gl().dc.replace(null_mut());
+        let dc = gl().dc.swap(null_mut(), Ordering::Relaxed);
         if !dc.is_null() {
             // SAFETY: `dc` was acquired from `GetDC(main_wnd)`.
-            unsafe { ReleaseDC(state().main_wnd.get(), dc) };
+            unsafe { ReleaseDC(state().main_wnd.load(Ordering::Relaxed), dc) };
         }
     }
 }
@@ -394,7 +396,7 @@ impl Win32Backend for VideoDriverWin32OpenGl {
         state().width.set(w);
         state().height.set(h);
 
-        if gl().gl_rc.get().is_null() {
+        if gl().gl_rc.load(Ordering::Relaxed).is_null() {
             return false;
         }
 
@@ -405,7 +407,7 @@ impl Win32Backend for VideoDriverWin32OpenGl {
         state().dirty_rect.set(Rect::default());
         let res = opengl::resize(w, h, force);
         // SAFETY: `dc` has the active OpenGL context on the main thread.
-        unsafe { SwapBuffers(gl().dc.get()) };
+        unsafe { SwapBuffers(gl().dc.load(Ordering::Relaxed)) };
         write_field!(screen_address(), dst_ptr, self.get_video_pointer());
 
         res
@@ -500,7 +502,7 @@ impl GuiTick for VideoDriverWin32OpenGl {
         opengl::draw_mouse_cursor();
 
         // SAFETY: `dc` has the active OpenGL context on the main thread.
-        unsafe { SwapBuffers(gl().dc.get()) };
+        unsafe { SwapBuffers(gl().dc.load(Ordering::Relaxed)) };
     }
 
     fn unlock_video_buffer(&self) {
@@ -515,8 +517,8 @@ impl VideoDriver for VideoDriverWin32OpenGl {
         }
 
         state().reset();
-        gl().dc.set(null_mut());
-        gl().gl_rc.set(null_mut());
+        gl().dc.store(null_mut(), Ordering::Relaxed);
+        gl().gl_rc.store(null_mut(), Ordering::Relaxed);
         gl().anim_buffer.set(null_mut());
         {
             let mut info = gl().driver_info.borrow_mut();

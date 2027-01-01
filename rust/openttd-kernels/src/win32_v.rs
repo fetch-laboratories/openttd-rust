@@ -11,7 +11,8 @@
 //!
 //! - Every Win32 window, GDI, IME, and message-pump call and every field of [`Win32VideoState`]
 //!   (other than [`VideoDriverBase`]'s game-thread fields, whose concurrency contract lives in
-//!   [`crate::video_driver`]) is accessed on the main thread only.
+//!   [`crate::video_driver`], and the atomic `main_wnd`/`fullscreen` fields read by any-thread
+//!   fatal-error teardown in [`Win32VideoState::stop`]) is accessed on the main thread only.
 //! - File-scope and function-static Win32 driver state (`LOCAL_PALETTE`, `IME_UTF8_BUF`,
 //!   `BCK_RESOLUTION`, `IMM_PROPS`, `PREV_CHAR`, `WNDPROC_KEYCODE`, `WNDPROC_CONSOLE`,
 //!   `WND_CLASS_REGISTERED`) lives in process-wide [`GameState`] statics (never `thread_local!`)
@@ -526,6 +527,7 @@ mod platform {
     use std::mem::zeroed;
     use std::ptr::{null, null_mut};
     use std::sync::OnceLock;
+    use std::sync::atomic::{AtomicBool, AtomicPtr, Ordering};
     use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, S_OK, WPARAM};
     use windows_sys::Win32::Graphics::Gdi::{
         CDS_FULLSCREEN, CDS_TEST, ChangeDisplaySettingsW, ClientToScreen, DEVMODEW,
@@ -1435,7 +1437,7 @@ mod platform {
         {
             let active = u32::from(loword(wparam)) != WA_INACTIVE;
             let minimized = hiword(wparam) != 0;
-            if (target.state)().fullscreen.get() {
+            if (target.state)().fullscreen.load(Ordering::Relaxed) {
                 if active && minimized {
                     // Restore the game window
                     let d = bck_resolution(); // Save current non-fullscreen window size as it will be overwritten by ShowWindow.
@@ -1598,7 +1600,8 @@ mod platform {
                     VK_RETURN | 0x46 /* 'F' */ => {
                         // Full Screen on ALT + ENTER/F
                         if let Some(target) = target {
-                            let _ = toggle_full_screen(!(target.state)().fullscreen.get());
+                            let _ =
+                                toggle_full_screen(!(target.state)().fullscreen.load(Ordering::Relaxed));
                         }
                         return Some(0);
                     }
@@ -1907,10 +1910,12 @@ mod platform {
     pub(crate) struct Win32VideoState {
         /// Shared `VideoDriver` loop, timing, and game-thread state.
         pub(crate) base: GameState<VideoDriverBase>,
-        /// Handle to system window (`main_wnd`).
-        pub(crate) main_wnd: Cell<HWND>,
-        /// Whether to use (true) fullscreen mode (`fullscreen`).
-        pub(crate) fullscreen: Cell<bool>,
+        /// Handle to system window (`main_wnd`), atomic so any-thread fatal-error `Stop` reads it
+        /// without a data race.
+        pub(crate) main_wnd: AtomicPtr<c_void>,
+        /// Whether to use (true) fullscreen mode (`fullscreen`), atomic so any-thread `Stop` reads
+        /// it without a data race.
+        pub(crate) fullscreen: AtomicBool,
         /// Does our window have system focus? (`has_focus`).
         pub(crate) has_focus: Cell<bool>,
         /// Region of the screen that needs redrawing (`dirty_rect`).
@@ -1932,8 +1937,8 @@ mod platform {
         pub(crate) const fn new(uses_hardware_acceleration: bool) -> Self {
             Self {
                 base: GameState::new(VideoDriverBase::new_with_accel(uses_hardware_acceleration)),
-                main_wnd: Cell::new(null_mut()),
-                fullscreen: Cell::new(false),
+                main_wnd: AtomicPtr::new(null_mut()),
+                fullscreen: AtomicBool::new(false),
                 has_focus: Cell::new(false),
                 dirty_rect: Cell::new(Rect {
                     left: 0,
@@ -1959,8 +1964,8 @@ mod platform {
         /// Reset all base fields on `Start`, matching a fresh `VideoDriver_Win32Base` instance.
         pub(crate) fn reset(&'static self) {
             self.base().reset();
-            self.main_wnd.set(null_mut());
-            self.fullscreen.set(false);
+            self.main_wnd.store(null_mut(), Ordering::Relaxed);
+            self.fullscreen.store(false, Ordering::Relaxed);
             self.has_focus.set(false);
             self.dirty_rect.set(Rect::default());
             self.width.set(0);
@@ -2045,7 +2050,7 @@ mod platform {
                     self.make_window(backend, false, resize); // don't care about the result
                     return Some(false); // the request failed
                 }
-            } else if self.fullscreen.get() {
+            } else if self.fullscreen.load(Ordering::Relaxed) {
                 // restore display?
                 // SAFETY: Null restores the default display settings.
                 unsafe { ChangeDisplaySettingsW(null(), 0) };
@@ -2074,8 +2079,10 @@ mod platform {
             set_fullscreen(full_screen);
 
             // recreate window?
-            if full_screen != self.fullscreen.get() && !self.main_wnd.get().is_null() {
-                let wnd = self.main_wnd.replace(null_mut());
+            if full_screen != self.fullscreen.load(Ordering::Relaxed)
+                && !self.main_wnd.load(Ordering::Relaxed).is_null()
+            {
+                let wnd = self.main_wnd.swap(null_mut(), Ordering::Relaxed);
                 // SAFETY: `wnd` is a live window created by this driver.
                 unsafe { DestroyWindow(wnd) };
             }
@@ -2086,7 +2093,7 @@ mod platform {
 
             let mut rect: RECT = unsafe { zeroed() };
             let mut showstyle = SW_SHOWNORMAL;
-            self.fullscreen.set(full_screen);
+            self.fullscreen.store(full_screen, Ordering::Relaxed);
             let style = if full_screen {
                 // SAFETY: `rect` is writable.
                 unsafe {
@@ -2114,12 +2121,12 @@ mod platform {
             let win_w = rect.right.wrapping_sub(rect.left);
             let win_h = rect.bottom.wrapping_sub(rect.top);
 
-            if self.main_wnd.get().is_null() {
+            if self.main_wnd.load(Ordering::Relaxed).is_null() {
                 let mut x = 0;
                 let mut y = 0;
 
                 // For windowed mode, center on the workspace of the primary display.
-                if !self.fullscreen.get() {
+                if !self.fullscreen.load(Ordering::Relaxed) {
                     let mut mi: MONITORINFO = unsafe { zeroed() };
                     mi.cbSize = size_of::<MONITORINFO>() as u32;
                     // SAFETY: `mi` is writable.
@@ -2164,7 +2171,7 @@ mod platform {
                         std::ptr::from_ref(target).cast(),
                     )
                 };
-                self.main_wnd.set(wnd);
+                self.main_wnd.store(wnd, Ordering::Relaxed);
                 if wnd.is_null() {
                     user_error(b"CreateWindow failed");
                 }
@@ -2174,7 +2181,7 @@ mod platform {
                 // SAFETY: `main_wnd` is live.
                 unsafe {
                     SetWindowPos(
-                        self.main_wnd.get(),
+                        self.main_wnd.load(Ordering::Relaxed),
                         null_mut(),
                         0,
                         0,
@@ -2215,18 +2222,19 @@ mod platform {
             );
         }
 
-        /// `VideoDriver_Win32Base::Stop`.
+        /// `VideoDriver_Win32Base::Stop`: may also be reached from any thread via `user_error` ->
+        /// `driver::stop_video_driver`, so it only performs relaxed atomic reads of `main_wnd` and
+        /// `fullscreen` matching the original read-only teardown.
         #[expect(
             unsafe_code,
             reason = "destroys Win32 window and restores display mode"
         )]
         pub(crate) fn stop(&self) {
-            let wnd = self.main_wnd.replace(null_mut());
-            // SAFETY: `DestroyWindow(nullptr)` is a safe Win32 no-op, and a live handle is
-            // destroyed once.
+            let wnd = self.main_wnd.load(Ordering::Relaxed);
+            // SAFETY: `DestroyWindow(nullptr)` is a safe Win32 no-op.
             unsafe { DestroyWindow(wnd) };
 
-            if self.fullscreen.get() {
+            if self.fullscreen.load(Ordering::Relaxed) {
                 // SAFETY: Null restores the default display settings.
                 unsafe { ChangeDisplaySettingsW(null(), 0) };
             }
@@ -2357,7 +2365,7 @@ mod platform {
         pub(crate) fn change_resolution(&self, backend: &dyn Win32Backend, w: i32, h: i32) -> bool {
             if window_maximize() {
                 // SAFETY: `main_wnd` is the driver's window handle.
-                unsafe { ShowWindow(self.main_wnd.get(), SW_SHOWNORMAL) };
+                unsafe { ShowWindow(self.main_wnd.load(Ordering::Relaxed), SW_SHOWNORMAL) };
             }
 
             self.width.set(w);
@@ -2383,7 +2391,7 @@ mod platform {
 
         /// `VideoDriver_Win32Base::EditBoxLostFocus`.
         pub(crate) fn edit_box_lost_focus(&self) {
-            let wnd = self.main_wnd.get();
+            let wnd = self.main_wnd.load(Ordering::Relaxed);
             cancel_ime_composition(wnd);
             set_composition_pos(wnd);
             set_candidate_pos(wnd);
