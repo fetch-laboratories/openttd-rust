@@ -96,7 +96,7 @@ pub(crate) fn set_window_widget_dirty(
 
 /// `SetWindowClassesDirty`: mark all windows of a particular class as dirty (in need of
 /// repainting).
-pub(crate) fn set_window_classes_dirty(cls: WindowClass) {
+pub fn set_window_classes_dirty(cls: WindowClass) {
     #[cfg(test)]
     note(Effect::SetWindowClassesDirty(cls));
     for w in windows_by_class(cls) {

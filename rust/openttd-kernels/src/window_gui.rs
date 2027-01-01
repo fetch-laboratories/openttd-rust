@@ -307,7 +307,7 @@ pub(crate) fn scale_gui_trad_padding(r: RectPadding) -> RectPadding {
 
 /// `SetupWidgetDimensions`: set up pre-scaled versions of Widget Dimensions.
 #[expect(unsafe_code, reason = "stores to this module's variables")]
-pub(crate) fn setup_widget_dimensions() {
+pub fn setup_widget_dimensions() {
     let unscaled = WidgetDimensions::UNSCALED;
     let scale = scale_gui_trad_padding;
     let scaled = WidgetDimensions {
@@ -1792,13 +1792,6 @@ pub extern "C" fn openttd_rust_draw_frame_rect(
         bottom,
     };
     draw_frame_rect(r, colour, flags);
-}
-
-/// `SetupWidgetDimensions`.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "export")]
-pub extern "C" fn openttd_rust_setup_widget_dimensions() {
-    setup_widget_dimensions();
 }
 
 /// The constructor of `Window`: write the record and put the window in front of all others.

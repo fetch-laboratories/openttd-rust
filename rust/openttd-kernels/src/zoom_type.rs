@@ -139,6 +139,6 @@ pub(crate) const ZOOM_BASE_SHIFT: i32 = ZoomLevel::Normal.0 as i32;
 pub const ZOOM_BASE: i32 = 1 << ZOOM_BASE_SHIFT;
 
 /// `MIN_INTERFACE_SCALE`.
-pub(crate) const MIN_INTERFACE_SCALE: i32 = 100;
+pub const MIN_INTERFACE_SCALE: i32 = 100;
 /// `MAX_INTERFACE_SCALE`.
-pub(crate) const MAX_INTERFACE_SCALE: i32 = 500;
+pub const MAX_INTERFACE_SCALE: i32 = 500;

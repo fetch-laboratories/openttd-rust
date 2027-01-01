@@ -670,13 +670,6 @@ pub fn build_industries_legend() {
     });
 }
 
-/// `BuildIndustriesLegend`, for C++ (`src/strings.cpp` until `#1517` PR 1b).
-#[expect(unsafe_code, reason = "C ABI export for src/smallmap_gui.h")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_build_industries_legend() {
-    build_industries_legend();
-}
-
 /// `BuildLinkStatsLegend`: populate legend table for the link stat view.
 #[expect(
     clippy::cast_possible_truncation,

@@ -11,7 +11,6 @@
 #define BASE_MEDIA_BASE_H
 
 #include "fileio_func.h"
-#include "textfile_type.h"
 #include "rust/base_media_ffi.h"
 #include "rust/string_services.h"
 
@@ -27,33 +26,8 @@ struct BaseSet : Record {
 
 	/** The name of the base set. */
 	std::string_view Name() const { return RustBytesView(this->base.name); }
-	/** URL for information about the base set. */
-	std::string_view Url() const { return RustBytesView(this->base.url); }
 	/** The version of this base set. */
 	std::span<const uint32_t> Version() const { return this->base.version; }
-
-	/**
-	 * Get the number of invalid files.
-	 * @note a missing file is invalid too!
-	 * @return the number
-	 */
-	int GetNumInvalid() const { return static_cast<int>(this->base.files.size() - this->base.valid_files); }
-
-	/**
-	 * Get the description for the given ISO code.
-	 * It falls back to the first two characters of the ISO code in case
-	 * no match could be made with the full ISO code. If even then the
-	 * matching fails the default is returned.
-	 * @param isocode the isocode to search for
-	 * @return the description
-	 */
-	std::string_view GetDescription(std::string_view isocode) const { return RustByteSpanView(openttd_rust_base_set_get_description(this->base, RustByteSpan(isocode))); }
-
-	/**
-	 * Whether a textfile file is next to this base media.
-	 * @param type The type of the textfile to search for.
-	 */
-	bool HasTextfile(TextfileType type) const { return openttd_rust_base_set_has_textfile(this->base, type) != 0; }
 };
 
 /**

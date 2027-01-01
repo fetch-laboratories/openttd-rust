@@ -50,6 +50,7 @@ mod road_gui;
 mod roadveh_gui;
 mod screenshot_gui;
 mod script_gui;
+mod settingentry_gui;
 mod settings_gui;
 mod ship_gui;
 mod signs_gui;
@@ -227,6 +228,7 @@ static RUST_WINDOW_DESCS: &[(&str, u32, &RustWindowDesc)] = &[
         0,
         &screenshot_gui::SCREENSHOT_WINDOW_DESC,
     ),
+    ("settings_gui.cpp", 0, &settings_gui::GAME_OPTIONS_DESC),
     (
         "settings_gui.cpp",
         1,

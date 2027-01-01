@@ -328,11 +328,8 @@ add_files(
     roadveh_cmd.cpp
     roadveh_cmd.h
     safeguards.h
-    settingentry_gui.cpp
-    settingentry_gui.h
     settings_cmd.h
     settings_func.h
-    settings_gui.cpp
     settings_gui.h
     settings_internal.h
     settings_type.h
@@ -352,8 +349,6 @@ add_files(
     slope_func.h
     slope_type.h
     smallmap_gui.h
-    social_integration.cpp
-    social_integration.h
     sortlist_type.h
     sound.cpp
     sound_func.h

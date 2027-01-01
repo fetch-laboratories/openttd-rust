@@ -117,13 +117,6 @@ pub(crate) fn sort_industry_types() {
     unsafe { SORTED_INDUSTRY_TYPES.get().write(types) };
 }
 
-/// `SortIndustryTypes`, for C++.
-#[expect(unsafe_code, reason = "the exported symbol")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_sort_industry_types() {
-    sort_industry_types();
-}
-
 /// `CargoSuffixType`: cargo suffix type (for which window is it requested).
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

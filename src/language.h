@@ -52,8 +52,6 @@ struct LanguagePackHeader {
 
 	char genders[MAX_NUM_GENDERS][CASE_GENDER_LEN]; ///< the genders used by this translation
 	char cases[MAX_NUM_CASES][CASE_GENDER_LEN]; ///< the cases used by this translation
-
-	bool IsReasonablyFinished() const;
 };
 /** Make sure the size is right. */
 static_assert(sizeof(LanguagePackHeader) % 4 == 0);
@@ -66,9 +64,6 @@ extern "C" {
 extern RustVector<LanguageMetadata> _languages; ///< The actual list of language meta data.
 extern const LanguageMetadata *_current_language; ///< The currently loaded language.
 }
-
-/** The path of the file a language was read from. */
-inline std::filesystem::path GetLanguageFile(const LanguageMetadata &lang) { return OTTD2FS(RustBytesView(lang.file)); }
 
 bool ReadLanguagePack(const LanguageMetadata *lang);
 const LanguageMetadata *GetLanguage(uint8_t newgrflangid);

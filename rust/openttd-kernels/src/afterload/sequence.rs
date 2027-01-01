@@ -230,7 +230,7 @@ fn update_rail_type(rt: RailType, min: RailType) -> RailType {
 }
 
 /// `ClearAllCachedNames`.
-fn clear_all_cached_names(s: &Shared) {
+pub fn clear_all_cached_names(s: &Shared) {
     crate::base_station_base::clear_all_station_cached_names(s);
     crate::town::record::clear_all_town_cached_names();
     crate::industry::record::clear_all_industry_cached_names();
@@ -273,13 +273,6 @@ pub fn update_all_virt_coords(s: &Shared) {
     update_all_town_virt_coords(s);
     update_all_text_effect_virt_coords();
     rebuild_viewport_kdtree(s);
-}
-
-/// `UpdateAllVirtCoords`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_update_all_virt_coords() {
-    update_all_virt_coords(crate::services_assert::shared());
 }
 
 /// `InitializeWindowsAndCaches`: initialization of the windows and several kinds of caches.

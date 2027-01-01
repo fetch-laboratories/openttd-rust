@@ -133,7 +133,8 @@ fn client_company() -> *mut c_void {
 
 /// `GetGameSettings()`: the settings-object applicable for the current situation: the newgame
 /// settings when we're in the main menu and otherwise the settings of the current game.
-fn get_game_settings() -> &'static GameSettings {
+#[must_use]
+pub fn get_game_settings() -> &'static GameSettings {
     if game_mode() == GameMode::GM_MENU {
         settings_newgame()
     } else {
@@ -295,13 +296,15 @@ fn text(str: &[u8]) -> StringParameterData<'_> {
 impl SettingDesc {
     /// `GetTitle`: get the title of the setting. The string should include a `{STRING2}` to show
     /// the current value.
-    fn get_title(&self) -> StringID {
+    #[must_use]
+    pub fn get_title(&self) -> StringID {
         let int = self.as_int_setting();
         int.get_title_cb.map_or(int.str, |callback| callback(int))
     }
 
     /// `GetHelp`: get the help text of the setting.
-    fn get_help(&self) -> StringID {
+    #[must_use]
+    pub fn get_help(&self) -> StringID {
         let int = self.as_int_setting();
         int.get_help_cb
             .map_or(int.str_help, |callback| callback(int))
@@ -312,7 +315,8 @@ impl SettingDesc {
         clippy::cast_sign_loss,
         reason = "`StringID + int` converts the number to `uint32_t`"
     )]
-    fn get_value_params(&self, value: i32) -> (StringID, Option<i32>) {
+    #[must_use]
+    pub fn get_value_params(&self, value: i32) -> (StringID, Option<i32>) {
         let int = self.as_int_setting();
         if let Some(callback) = int.get_value_params_cb {
             return callback(int, value);
@@ -342,13 +346,15 @@ impl SettingDesc {
     }
 
     /// `GetDefaultValue`: get the default value of the setting.
-    pub(crate) fn get_default_value(&self) -> i32 {
+    #[must_use]
+    pub fn get_default_value(&self) -> i32 {
         let int = self.as_int_setting();
         int.get_def_cb.map_or(int.def, |callback| callback(int))
     }
 
     /// `GetRange`: get the min/max range for the setting.
-    fn get_range(&self) -> (i32, u32) {
+    #[must_use]
+    pub fn get_range(&self) -> (i32, u32) {
         let int = self.as_int_setting();
         int.get_range_cb
             .map_or((self.record.min, self.record.max), |callback| callback(int))
@@ -430,7 +436,8 @@ impl SettingDesc {
         clippy::cast_possible_truncation,
         reason = "`(int32_t)ReadValue(ptr, conv)`"
     )]
-    pub(crate) fn read_int(&self, object: *mut c_void) -> i32 {
+    #[must_use]
+    pub fn read_int(&self, object: *mut c_void) -> i32 {
         read_value(self.save.address(object), self.save.conv()) as i32
     }
 
@@ -726,7 +733,8 @@ impl SettingDesc {
 
     /// `IsEditable`: check whether the setting is editable in the current gamemode. `do_command`
     /// is true if this is about checking a command from the server.
-    pub(crate) fn is_editable(&self, do_command: bool) -> bool {
+    #[must_use]
+    pub fn is_editable(&self, do_command: bool) -> bool {
         let mode = game_mode();
         if !do_command
             && !self.test(SettingFlag::NoNetworkSync)
@@ -758,7 +766,8 @@ impl SettingDesc {
     }
 
     /// `GetType`: return the type of the setting.
-    fn get_type(&self) -> SettingType {
+    #[must_use]
+    pub fn get_type(&self) -> SettingType {
         if self.test(SettingFlag::PerCompany) {
             return SettingType::ST_COMPANY;
         }
@@ -966,7 +975,8 @@ pub(crate) fn get_company_setting_from_name(name: &[u8]) -> Option<&'static Sett
 }
 
 /// `GetSettingFromName`: given a name of any setting, return any setting description of it.
-pub(crate) fn get_setting_from_name(name: &[u8]) -> Option<&'static SettingDesc> {
+#[must_use]
+pub fn get_setting_from_name(name: &[u8]) -> Option<&'static SettingDesc> {
     GENERIC_SETTING_TABLES
         .into_iter()
         .chain(PRIVATE_SETTING_TABLES)
@@ -977,7 +987,8 @@ pub(crate) fn get_setting_from_name(name: &[u8]) -> Option<&'static SettingDesc>
 
 /// `SetSettingValue(sd, value, force_newgame)`: top function to save the new value of an element
 /// of the Settings struct. `force_newgame` forces the newgame settings.
-fn set_int_setting_value(sd: &SettingDesc, value: i32, force_newgame: bool) -> bool {
+#[must_use]
+pub fn set_int_setting_value(sd: &SettingDesc, value: i32, force_newgame: bool) -> bool {
     let s = services();
     let menu = game_mode() == GameMode::GM_MENU;
     if sd.test(SettingFlag::PerCompany) {
@@ -1134,7 +1145,7 @@ pub(crate) fn iconsole_set_int_setting(name: &[u8], value: i32) {
     let sd = get_setting_from_name(name);
     native_assert!(sd.is_some());
     if let Some(sd) = sd {
-        set_int_setting_value(sd, value, false);
+        let _ = set_int_setting_value(sd, value, false);
     }
 }
 

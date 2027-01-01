@@ -436,7 +436,8 @@ impl CompanyRef {
         unsafe { &raw mut (*self.0).infrastructure }
     }
     /// `&c->settings`.
-    pub(crate) fn settings(self) -> *mut crate::settings_type::CompanySettings {
+    #[must_use]
+    pub fn settings(self) -> *mut crate::settings_type::CompanySettings {
         // SAFETY: As `finances`.
         unsafe { &raw mut (*self.0).settings }
     }

@@ -6,7 +6,6 @@
 struct OpenTTDGrfLoadingServices;
 #include "abi-table-gfxinit.h"
 extern "C" {
-void openttd_rust_check_blitter();
 void openttd_rust_gfxinit_bind(const OpenTTDGfxInitServices *services);
 }
 #endif /* RUST_GFXINIT_TABLE_H */

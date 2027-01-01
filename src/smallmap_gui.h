@@ -13,11 +13,9 @@
 #include "rust/call_ffi.h"
 
 extern "C" {
-void OPENTTD_RUST_CALL openttd_rust_build_industries_legend();
 void OPENTTD_RUST_CALL openttd_rust_show_small_map();
 }
 
-inline void BuildIndustriesLegend() { openttd_rust_build_industries_legend(); }
 inline void ShowSmallMap() { openttd_rust_show_small_map(); }
 
 #endif /* SMALLMAP_GUI_H */
