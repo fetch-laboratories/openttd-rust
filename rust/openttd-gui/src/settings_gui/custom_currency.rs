@@ -18,7 +18,6 @@ use openttd_kernels::gui_api::{
     get_custom_currency, get_string, get_string_bounding_box, mark_whole_screen_dirty, maxdim,
     new_window, parse_integer_clamped, setting_button_size,
 };
-use openttd_kernels::services::ByteSpan;
 use openttd_kernels::string_type::CharSetFilter;
 use openttd_kernels::strings_type::{StringID, StringParameterData};
 use openttd_kernels::table::strings::{
@@ -50,15 +49,29 @@ fn int_param(value: i32) -> StringParameterData<'static> {
     StringParameterData::Integer(i64::from(value).cast_unsigned())
 }
 
+/// One of the three editable text fields of the custom currency.
+#[derive(Clone, Copy)]
+enum CurrencyText {
+    Separator,
+    Prefix,
+    Suffix,
+}
+
 /// Format a string whose sole raw-string parameter is a field of the custom currency.
 #[expect(
     unsafe_code,
     reason = "borrows a live custom currency text while formatting it"
 )]
-fn format_currency_text(id: StringID, text: ByteSpan) -> Vec<u8> {
-    // SAFETY: `currency.rs` keeps `_currency_specs` live under the game-state mutex, and
-    // `get_string` reads the slice without assigning any currency field.
-    let bytes = unsafe { text.bytes() };
+fn format_currency_text(id: StringID, field: CurrencyText) -> Vec<u8> {
+    let custom = get_custom_currency();
+    let span = match field {
+        CurrencyText::Separator => custom.separator(),
+        CurrencyText::Prefix => custom.prefix(),
+        CurrencyText::Suffix => custom.suffix(),
+    };
+    // SAFETY: `span` comes directly from `get_custom_currency()` under `currency.rs`'s
+    // game-state contract, and `get_string` reads the slice without mutating `_currency_specs`.
+    let bytes = unsafe { span.bytes() };
     get_string(id, [StringParameterData::String(bytes)])
 }
 
@@ -67,10 +80,16 @@ fn format_currency_text(id: StringID, text: ByteSpan) -> Vec<u8> {
     unsafe_code,
     reason = "copies a live custom currency text before opening a query"
 )]
-fn copy_currency_text(text: ByteSpan) -> Vec<u8> {
-    // SAFETY: `currency.rs` keeps `_currency_specs` live under the game-state mutex; the borrow
-    // ends with `to_vec`.
-    unsafe { text.bytes() }.to_vec()
+fn copy_currency_text(field: CurrencyText) -> Vec<u8> {
+    let custom = get_custom_currency();
+    let span = match field {
+        CurrencyText::Separator => custom.separator(),
+        CurrencyText::Prefix => custom.prefix(),
+        CurrencyText::Suffix => custom.suffix(),
+    };
+    // SAFETY: `span` comes directly from `get_custom_currency()` under `currency.rs`'s
+    // game-state contract, and the borrow ends with `to_vec`.
+    unsafe { span.bytes() }.to_vec()
 }
 
 /// `CustomCurrencyWindow`.
@@ -106,14 +125,15 @@ impl CustomCurrencyWindow {
 
 impl WindowHandler for CustomCurrencyWindow {
     fn get_widget_string(&self, _w: WindowRef, widget: WidgetID, stringid: StringID) -> Vec<u8> {
-        let custom = get_custom_currency();
         match widget {
             WID_CC_RATE => get_string(STR_CURRENCY_EXCHANGE_RATE, [int_param(1), int_param(1)]),
-            WID_CC_SEPARATOR => format_currency_text(STR_CURRENCY_SEPARATOR, custom.separator()),
-            WID_CC_PREFIX => format_currency_text(STR_CURRENCY_PREFIX, custom.prefix()),
-            WID_CC_SUFFIX => format_currency_text(STR_CURRENCY_SUFFIX, custom.suffix()),
+            WID_CC_SEPARATOR => {
+                format_currency_text(STR_CURRENCY_SEPARATOR, CurrencyText::Separator)
+            }
+            WID_CC_PREFIX => format_currency_text(STR_CURRENCY_PREFIX, CurrencyText::Prefix),
+            WID_CC_SUFFIX => format_currency_text(STR_CURRENCY_SUFFIX, CurrencyText::Suffix),
             WID_CC_YEAR => {
-                let to_euro = custom.to_euro();
+                let to_euro = get_custom_currency().to_euro();
                 let str_id = if to_euro == CF_NOEURO {
                     STR_CURRENCY_SWITCH_TO_EURO_NEVER
                 } else {
@@ -166,9 +186,9 @@ impl WindowHandler for CustomCurrencyWindow {
         let mut str = Vec::new();
         let mut afilter = CharSetFilter::CS_ALPHANUMERAL;
 
-        let custom = get_custom_currency();
         match widget {
             WID_CC_RATE_DOWN => {
+                let custom = get_custom_currency();
                 if custom.rate() > 1 {
                     custom.set_rate(custom.rate() - 1);
                 }
@@ -179,6 +199,7 @@ impl WindowHandler for CustomCurrencyWindow {
             }
 
             WID_CC_RATE_UP => {
+                let custom = get_custom_currency();
                 if custom.rate() < u16::MAX {
                     custom.set_rate(custom.rate() + 1);
                 }
@@ -189,6 +210,7 @@ impl WindowHandler for CustomCurrencyWindow {
             }
 
             WID_CC_RATE => {
+                let custom = get_custom_currency();
                 str = get_string(
                     STR_JUST_INT,
                     [StringParameterData::Integer(u64::from(custom.rate()))],
@@ -199,24 +221,25 @@ impl WindowHandler for CustomCurrencyWindow {
             }
 
             WID_CC_SEPARATOR_EDIT | WID_CC_SEPARATOR => {
-                str = copy_currency_text(custom.separator());
+                str = copy_currency_text(CurrencyText::Separator);
                 len = 7;
                 line = WID_CC_SEPARATOR;
             }
 
             WID_CC_PREFIX_EDIT | WID_CC_PREFIX => {
-                str = copy_currency_text(custom.prefix());
+                str = copy_currency_text(CurrencyText::Prefix);
                 len = 15;
                 line = WID_CC_PREFIX;
             }
 
             WID_CC_SUFFIX_EDIT | WID_CC_SUFFIX => {
-                str = copy_currency_text(custom.suffix());
+                str = copy_currency_text(CurrencyText::Suffix);
                 len = 15;
                 line = WID_CC_SUFFIX;
             }
 
             WID_CC_YEAR_DOWN => {
+                let custom = get_custom_currency();
                 let to_euro = if custom.to_euro() <= MIN_EURO_YEAR {
                     CF_NOEURO
                 } else {
@@ -230,6 +253,7 @@ impl WindowHandler for CustomCurrencyWindow {
             }
 
             WID_CC_YEAR_UP => {
+                let custom = get_custom_currency();
                 custom.set_to_euro(clamp(
                     custom.to_euro() + 1,
                     MIN_EURO_YEAR,
@@ -242,6 +266,7 @@ impl WindowHandler for CustomCurrencyWindow {
             }
 
             WID_CC_YEAR => {
+                let custom = get_custom_currency();
                 str = get_string(STR_JUST_INT, [int_param(custom.to_euro().base())]);
                 len = 7;
                 line = WID_CC_YEAR;

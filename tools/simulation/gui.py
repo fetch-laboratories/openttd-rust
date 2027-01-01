@@ -4586,6 +4586,13 @@ giant_screenshot = SHIFT+X
             click("game options: open the currencies", 319, 205),
             wheel("currencies: scroll to the bottom", 300, 300, -30),
             click("currencies: choose custom currency", 250, 455),
+            drag("custom currency: move window off centre", (320, 184), (320, 290)),
+            together(
+                "game options: reselect custom currency (closes moved window and reopens centred)",
+                click("", 319, 205),
+                wheel("", 300, 300, -30),
+                click("", 250, 455),
+            ),
             click("custom currency: raise rate to 2", 212, 206),
             click("custom currency: lower rate back to 1 (disables down)", 200, 206),
             together(
@@ -4623,10 +4630,10 @@ giant_screenshot = SHIFT+X
                 key("", "return"),
             ),
             together(
-                "custom currency: edit separator via button",
+                "custom currency: edit separator past 7-byte limit via button",
                 click("", 206, 222),
                 key("", "ctrl+u"),
-                text("", ":", 5),
+                text("", "123456789", 5),
                 key("", "return"),
             ),
             together(
@@ -4641,10 +4648,10 @@ giant_screenshot = SHIFT+X
                 key("", "return"),
             ),
             together(
-                "custom currency: edit prefix via button",
+                "custom currency: edit prefix past 15-byte limit via button",
                 click("", 206, 238),
                 key("", "ctrl+u"),
-                text("", "CR ", 5),
+                text("", "PREFIX_1234567890", 5),
                 key("", "return"),
             ),
             together(
@@ -4659,10 +4666,10 @@ giant_screenshot = SHIFT+X
                 key("", "return"),
             ),
             together(
-                "custom currency: edit suffix via button",
+                "custom currency: edit suffix past 15-byte limit via button",
                 click("", 206, 254),
                 key("", "ctrl+u"),
-                text("", " Z", 5),
+                text("", "SUFFIX_1234567890", 5),
                 key("", "return"),
             ),
             together(
