@@ -94,8 +94,6 @@ crate::abi::service_table! {
     /// What the setting callbacks and commands reach: the owners' tables, and the original
     /// bodies that are still C++.
     "OpenTTDSettingServices" ["settings_services"] => pub struct Services {
-        /// `BuildLandLegend()`.
-        pub build_land_legend: extern "C" fn(),
         /// The clocks' table.
         pub clock: &'static crate::timer_game_common::ClockServices = &crate::test_tables::CLOCK,
         /// The company table.
@@ -277,14 +275,14 @@ pub(crate) fn v_position_statusbar(_: i32) {
 /// `RedrawSmallmap`: redraw the smallmap after a colour scheme change.
 pub(crate) fn redraw_smallmap(_: i32) {
     let s = services();
-    (s.build_land_legend)();
-    (s.company.identity.build_owner_legend)();
+    crate::smallmap_gui::build_land_legend();
+    crate::smallmap_gui::build_owner_legend_with(s.company.identity);
     set_window_classes_dirty(WindowClass::WC_SMALLMAP);
 }
 
 /// `UpdateLinkgraphColours`: redraw linkgraph links after a colour scheme change.
 pub(crate) fn update_linkgraph_colours(_: i32) {
-    (crate::gfxinit::grf_services().linkstats_legend)();
+    crate::smallmap_gui::build_link_stats_legend();
     mark_whole_screen_dirty();
 }
 

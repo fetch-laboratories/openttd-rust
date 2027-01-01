@@ -505,17 +505,6 @@ pub unsafe extern "C" fn openttd_rust_tile_area_expand(
     let w = unsafe { entry(shared) };
     unsafe { (*area).expand(radius, w.dimensions, w.size_y()) };
 }
-/// Native `OrthogonalTileArea::ClampToMap`.
-/// # Safety
-/// `area` is a live native area with no other borrow; `shared` is the live shared table.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_tile_area_clamp_to_map(
-    area: *mut TileArea,
-    shared: *const crate::services::Services,
-) {
-    let w = unsafe { entry(shared) };
-    unsafe { (*area).clamp_to_map(w.dimensions, w.types.count()) };
-}
 
 #[cfg(test)]
 mod tests {

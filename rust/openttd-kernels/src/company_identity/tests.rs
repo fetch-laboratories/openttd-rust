@@ -75,9 +75,6 @@ fn text(bytes: &[u8]) -> std::string::String {
 use crate::gfx_func::testing::{take_whole_screen_dirty, watch_screen};
 use crate::test_kit::leak;
 
-extern "C" fn build_owner_legend() {
-    trace("BuildOwnerLegend");
-}
 /// The colour map the fixture's vehicle holds until `ResetVehicleColourMap`.
 const COLOURED_MAP: crate::gfx_type::PaletteID = 0x305;
 /// Whether `ResetVehicleColourMap` ran on the fixture's vehicle.
@@ -221,7 +218,6 @@ fn services(companies: Vec<Record>, current: u8) -> &'static Services {
     s.commands = commands;
     s.groups = leak(groups);
     s.capabilities = capabilities(shared);
-    s.build_owner_legend = build_owner_legend;
     s.objects = object_services;
     s.pool = pool.slot();
     let s = leak(s);
@@ -480,11 +476,19 @@ fn set_company_colour_invalidates_in_order() {
             graph(WindowClass::WC_PERFORMANCE_HISTORY),
             graph(WindowClass::WC_COMPANY_VALUE),
             graph(WindowClass::WC_LINKGRAPH_LEGEND),
-            "BuildOwnerLegend".to_owned(),
             format!(
                 "InvalidateWindowData {} 0 1 false",
                 WindowClass::WC_SMALLMAP.to_underlying()
             ),
+        ]
+    );
+    let light =
+        |c| crate::palette::get_colour_gradient(c, crate::palette_func::ColourShade::SHADE_LIGHT);
+    assert_eq!(
+        crate::smallmap_gui::owner_legend_entries(),
+        [
+            (CompanyID::from_base(0), light(Colours::COLOUR_BLUE)),
+            (CompanyID::from_base(1), light(Colours::COLOUR_GREEN)),
         ]
     );
     // Only the current company's vehicles lose their caches, and its objects take its colour.

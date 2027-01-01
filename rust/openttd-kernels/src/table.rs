@@ -20,6 +20,7 @@ pub(crate) mod clear_land;
 pub(crate) mod company_face;
 pub(crate) mod elrail_data;
 pub(crate) mod engines;
+pub(crate) mod heightmap_colours;
 pub(crate) mod industry_land;
 pub(crate) mod landscape_sprite;
 pub(crate) mod object_land;

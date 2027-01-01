@@ -4,7 +4,6 @@ add_files(
     bitmath_func.hpp
     container_func.hpp
     convertible_through_base.hpp
-    endian_func.hpp
     enum_type.hpp
     format.hpp
     geometry_func.cpp

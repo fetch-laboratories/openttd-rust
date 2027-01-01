@@ -52,8 +52,6 @@ struct OrthogonalTileArea {
 
 	OrthogonalTileArea &Expand(int rad);
 
-	void ClampToMap();
-
 	/**
 	 * Get the center tile.
 	 * @return The tile at the center, or just north of it.

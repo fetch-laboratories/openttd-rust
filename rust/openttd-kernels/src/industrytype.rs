@@ -616,7 +616,7 @@ impl IndustrySpecRef {
         /// entity still available (by default true).newgrf can disable it, though
         @public get enabled: bool;
         /// This is also known as Industry production flag, in newgrf specs
-        @private get life_type: IndustryLifeTypes as base;
+        get life_type: IndustryLifeTypes as base;
         /// colour used for the small map
         @public get map_colour: u8;
         /// Displayed name of the industry

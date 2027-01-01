@@ -412,11 +412,16 @@ impl IndustryRef {
         self.0
     }
 
+    /// `location.GetCenterTile()`: the center tile of the industry, using an existing `Map`.
+    #[must_use]
+    pub fn location_center_tile_in(self, map: crate::map_func::Map) -> TileIndex {
+        self.location().get_center_tile(map)
+    }
+
     /// `location.GetCenterTile()`: the center tile of the industry.
     #[must_use]
     pub fn location_center_tile(self) -> TileIndex {
-        self.location()
-            .get_center_tile(World::new(shared()).dimensions)
+        self.location_center_tile_in(World::new(shared()).dimensions)
     }
 
     /// `StrNaturalCompare(a->GetCachedName(), b->GetCachedName())`.
