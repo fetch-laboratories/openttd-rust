@@ -157,16 +157,6 @@ uint32_t Vehicle::GetGRFID() const
 	return this->GetEngine()->GetGRFID();
 }
 
-/**
- * Shift all dates by given interval.
- * This is useful if the date has been modified with the cheat menu.
- * @param interval Number of days to be added or subtracted.
- */
-void Vehicle::ShiftDates(TimerGameEconomy::Date interval)
-{
-	openttd_rust_vehicle_shift_dates(this->record, interval.base());
-}
-
 /** Rust runs the original's destructor bodies before it frees the shell; a cleaned pool deletes the shells without them. */
 Vehicle::~Vehicle()
 {

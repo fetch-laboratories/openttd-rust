@@ -256,6 +256,8 @@ impl WindowClass {
     pub const WC_ENGINE_PREVIEW: Self = Self(88);
     /// Music window.
     pub const WC_MUSIC_WINDOW: Self = Self(89);
+    /// `WC_MUSIC_TRACK_SELECTION`: music track selection window.
+    pub const WC_MUSIC_TRACK_SELECTION: Self = Self(90);
     /// Extra viewport; window numbers ascend from 0.
     pub const WC_EXTRA_VIEWPORT: Self = Self(94);
     /// Game options window.

@@ -30,7 +30,6 @@
 
 #include "safeguards.h"
 
-void MusicLoop();
 bool HandleBootstrap();
 
 /** The commands are Rust's (console_cmds.rs). The harness wraps this function to add its own; that takes a call from another object. */

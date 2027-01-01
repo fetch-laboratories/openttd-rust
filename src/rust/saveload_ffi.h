@@ -26,8 +26,6 @@ uint8_t openttd_rust_save_or_load(OpenTTDByteSpan filename, SaveLoadOperation fo
 void openttd_rust_saveload_bind(const OpenTTDSaveLoadServices *services);
 /** What SlError does for a corrupt savegame; the caller then throws. */
 void openttd_rust_saveload_error_corrupt(OpenTTDByteSpan msg);
-int64_t openttd_rust_saveload_read_value(const void *ptr, uint32_t conv);
-void openttd_rust_saveload_write_value(void *ptr, uint32_t conv, int64_t val);
 
 /* The data of ScriptInstance::Save. */
 void openttd_rust_script_instance_save_byte(const OpenTTDSaveLoadServices *services, uint8_t script_sl_byte);

@@ -13,10 +13,6 @@
 #include "rail_type.h"
 #include "dropdown_type.h"
 
-extern "C" void OPENTTD_RUST_CALL openttd_rust_reset_signal_variant();
-/** Updates the current signal variant used in the signal GUI to the one adequate to current year (openttd-gui, rail_gui.rs). */
-inline void ResetSignalVariant() { openttd_rust_reset_signal_variant(); }
-
 /** Settings for which signals are shown by the signal GUI. */
 enum SignalGUISettings : uint8_t {
 	SIGNAL_GUI_PATH = 0, ///< Show path signals only.

@@ -82,7 +82,6 @@ void OPENTTD_RUST_CALL openttd_rust_draw_arrow_buttons(int32_t x, int32_t y, Col
 void OPENTTD_RUST_CALL openttd_rust_draw_bool_button(int32_t x, int32_t y, Colours button_colour, Colours background, bool state, bool clickable);
 void OPENTTD_RUST_CALL openttd_rust_draw_drop_down_button(int32_t x, int32_t y, Colours button_colour, bool state, bool clickable);
 void OPENTTD_RUST_CALL openttd_rust_draw_frame_rect(int32_t left, int32_t top, int32_t right, int32_t bottom, Colours colour, uint8_t flags);
-void OPENTTD_RUST_CALL openttd_rust_show_music_set_drop_down_list(OpenTTDWindow *w, WidgetID widget);
 void OPENTTD_RUST_CALL openttd_rust_window_destroy(OpenTTDWindow *window);
 void OPENTTD_RUST_CALL openttd_rust_window_draw_sort_button_state(const OpenTTDWindow *w, WidgetID widget, uint8_t state);
 void OPENTTD_RUST_CALL openttd_rust_window_draw_widgets(const OpenTTDWindow *w);

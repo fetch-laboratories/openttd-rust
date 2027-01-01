@@ -45,10 +45,6 @@ TimerGameEconomy::Date TimerGameEconomy::ConvertYMDToDate(Year year, Month month
 {
 	return Date{openttd_rust_economy_ymd_to_date(year.base(), month, day)};
 }
-void TimerGameEconomy::SetDate(Date date, DateFract fract)
-{
-	openttd_rust_economy_set_date(date.base(), fract);
-}
 bool TimerGameEconomy::UsingWallclockUnits(bool newgame)
 {
 	return (newgame ? _settings_newgame : _settings_game).economy.timekeeping_units == TKU_WALLCLOCK;

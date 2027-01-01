@@ -158,8 +158,6 @@ crate::abi::service_table! {
         pub leave_survey: extern "C" fn(),
         /// The station links of `OnTick_Station`.
         pub links: *const crate::station_service::Links,
-        /// `MusicLoop()`.
-        pub music: extern "C" fn(),
         /// The network game loop's table.
         pub network: *const crate::network_frame::Services,
         /// `callback->OnNewGRFsScanned()` in the frame.
@@ -725,7 +723,7 @@ impl<'a> Session<'a> {
 
         check_for_missing_glyphs(None);
 
-        (s.music)(); // ensure music is correct
+        crate::music_gui::music_loop(); // ensure music is correct
         Ok(())
     }
 
@@ -1490,7 +1488,7 @@ impl<'a> Session<'a> {
         }
 
         crate::sound_driver::instance().main_loop();
-        (s.music)();
+        crate::music_gui::music_loop();
         crate::social_integration::run_callbacks();
         Ok(())
     }

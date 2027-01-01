@@ -824,21 +824,6 @@ pub unsafe extern "C" fn openttd_rust_base_media_set_set(
     u8::from(of_kind!(kind, |media| media.set_set(set.cast())))
 }
 
-/// `BaseMedia::SetSetByName`.
-///
-/// # Safety
-/// `name` views live bytes.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "export over the caller's live bytes")]
-pub unsafe extern "C" fn openttd_rust_base_media_set_set_by_name(
-    kind: BaseSetKind,
-    name: ByteSpan,
-) -> u8 {
-    // SAFETY: This function's contract.
-    let name = unsafe { name.bytes() };
-    u8::from(of_kind!(kind, |media| media.set_set_by_name(name)))
-}
-
 /// `BaseMedia::TryGetBaseSetFile`: check whether there's an available base set matching some
 /// information, its checksum included. Returns the filename of the first file of the base set,
 /// which lives as long as the process.

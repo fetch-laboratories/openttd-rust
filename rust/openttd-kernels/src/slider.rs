@@ -5,8 +5,8 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-//! Implementation of the horizontal slider widget (`slider.cpp`). The windows that have one are
-//! still C++. The safety contract is that of `gfx_func`.
+//! Implementation of the horizontal slider widget (`slider.cpp`). The safety contract is that
+//! of `gfx_func`.
 
 use crate::fontcache::get_height;
 use crate::geometry_type::{Point, Rect};
@@ -23,28 +23,25 @@ use openttd_core::strings_type::TextDirection;
 
 const SLIDER_WIDTH: i32 = 3;
 
-crate::abi::shared_records! {
-    fn abi_record;
-    /// The arguments of `DrawSliderWidget`, except for the function that names the marks.
-    #[derive(Clone, Copy, Debug)]
-    "OpenTTDSlider" ["slider"] => pub struct Slider {
-        /// Rectangle to draw the widget in.
-        pub r: Rect => "Rect",
-        /// Minimum value of slider.
-        pub min_value: i32,
-        /// Maximum value of slider.
-        pub max_value: i32,
-        /// Number of marks to display (when they have names).
-        pub nmarks: i32,
-        /// Value to put the slider at.
-        pub value: i32,
-        /// Colour of text.
-        pub text_colour: TextColour => "TextColour",
-        /// Colour to draw wedge.
-        pub wedge_colour: Colours => "Colours",
-        /// Colour to draw handle.
-        pub handle_colour: Colours => "Colours",
-    }
+/// The arguments of `DrawSliderWidget`, except for the function that names the marks.
+#[derive(Clone, Copy, Debug)]
+pub struct Slider {
+    /// Rectangle to draw the widget in.
+    pub r: Rect,
+    /// Minimum value of slider.
+    pub min_value: i32,
+    /// Maximum value of slider.
+    pub max_value: i32,
+    /// Number of marks to display (when they have names).
+    pub nmarks: i32,
+    /// Value to put the slider at.
+    pub value: i32,
+    /// Colour of text.
+    pub text_colour: TextColour,
+    /// Colour to draw wedge.
+    pub wedge_colour: Colours,
+    /// Colour to draw handle.
+    pub handle_colour: Colours,
 }
 
 /// `SliderMarkFunc`: the text to draw on a mark, of which there are `nmarks`, from `nmarks`, `mark`
@@ -186,33 +183,4 @@ pub fn click_slider_widget(r: Rect, pt: Point, min_value: i32, max_value: i32, n
     }
 
     new_value
-}
-
-/// `DrawSliderWidget` (unmarked face for C++ `music_gui.cpp`; goes with `#1510`).
-///
-/// # Safety
-/// `slider` is live for the call.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "a C ABI export that reads its record")]
-pub unsafe extern "C" fn openttd_rust_draw_slider_widget(slider: *const Slider) {
-    // SAFETY: This function's contract.
-    let slider = unsafe { slider.read() };
-    draw_slider_widget(&slider, None);
-}
-
-/// `ClickSliderWidget`: returns the new value.
-///
-/// # Safety
-/// `r` is live for the call.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "a C ABI export that reads its record")]
-pub unsafe extern "C" fn openttd_rust_click_slider_widget(
-    r: *const Rect,
-    pt: Point,
-    min_value: i32,
-    max_value: i32,
-    nmarks: i32,
-) -> i32 {
-    // SAFETY: This function's contract.
-    click_slider_widget(unsafe { r.read() }, pt, min_value, max_value, nmarks)
 }

@@ -193,8 +193,6 @@ public:
 	 */
 	virtual bool IsInDepot() const { return false; }
 
-	void ShiftDates(TimerGameEconomy::Date interval);
-
 	/**
 	 * Returns the Trackdir on which the vehicle is currently located.
 	 * Works for trains and ships.

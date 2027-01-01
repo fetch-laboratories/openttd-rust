@@ -349,11 +349,5 @@ pub(crate) fn on_tick_link_graph(s: &Services) {
 extern "C" fn openttd_rust_schedule_clear() {
     clear();
 }
-/// [`shift_dates`] for `LinkGraphSchedule::ShiftDates`.
-#[allow(unsafe_code, reason = "exports the shim under its C name")]
-#[unsafe(no_mangle)]
-extern "C" fn openttd_rust_schedule_shift(s: &Services, interval: i32) {
-    shift_dates(s, EconomyDate::from_base(interval));
-}
 #[cfg(test)]
 mod evidence_tests;

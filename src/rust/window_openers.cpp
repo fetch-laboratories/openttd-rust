@@ -2,7 +2,6 @@
 /** @file window_openers.cpp The functions of C++ windows that Rust calls (`window_openers.rs`). Each entry goes with its window. */
 #include "../stdafx.h"
 #include "../ai/ai_gui.hpp"
-#include "../cheat_func.h"
 #include "../company_gui.h"
 #include "../fios.h"
 #include "../game/game_gui.hpp"
@@ -33,24 +32,18 @@
 #include "window_openers_table.h"
 #include "../safeguards.h"
 
-/* The resets of windows by a new game, which have no header. */
-void InitializeMusic();
-
 static const OpenTTDWindowOpeners _rust_window_openers{
 	.build_content_type_string_list = []() noexcept { BuildContentTypeStringList(); },
 	.build_industries_legend = []() noexcept { BuildIndustriesLegend(); },
-	.change_music_set = [](int32_t index) noexcept { ChangeMusicSet(index); },
 	.get_small_map_station_middle = [](const OpenTTDWindow *w, int32_t x, int32_t y, int32_t *out_x, int32_t *out_y) noexcept {
 		Point pt = GetSmallMapStationMiddle(static_cast<const Window *>(w), x, y);
 		*out_x = pt.x;
 		*out_y = pt.y;
 	},
-	.initialize_music = []() noexcept { InitializeMusic(); },
 	.initialize_script_gui = []() noexcept { InitializeScriptGui(); },
 	.is_newgrf_inspectable = [](uint8_t feature, uint32_t index) noexcept -> uint8_t { return IsNewGRFInspectable(static_cast<GrfSpecFeature>(feature), index) ? 1 : 0; },
 	.query_callback = [](void *proc, OpenTTDWindow *parent, bool confirmed) noexcept { reinterpret_cast<QueryCallbackProc *>(proc)(static_cast<Window *>(parent), confirmed); },
 	.show_ai_config_window = []() noexcept { ShowAIConfigWindow(); },
-	.show_cheat_window = []() noexcept { ShowCheatWindow(); },
 	.show_company = [](uint8_t company) noexcept { ShowCompany(CompanyID{company}); },
 	.show_company_finances = [](uint8_t company) noexcept { ShowCompanyFinances(CompanyID{company}); },
 	.show_create_scenario = []() noexcept { ShowCreateScenario(); },
@@ -59,7 +52,6 @@ static const OpenTTDWindowOpeners _rust_window_openers{
 	.show_gs_config_window = []() noexcept { ShowGSConfigWindow(); },
 	.show_highscore_table = []() noexcept { ShowHighscoreTable(); },
 	.show_industry_cargoes_window = [](uint8_t id) noexcept { ShowIndustryCargoesWindow(id); },
-	.show_music_window = []() noexcept { ShowMusicWindow(); },
 	.show_network_content_list_window = [](ContentInfo *const *infos, size_t count, uint8_t type1, uint8_t type2) noexcept {
 		ContentVector cv;
 		cv.reserve(count);

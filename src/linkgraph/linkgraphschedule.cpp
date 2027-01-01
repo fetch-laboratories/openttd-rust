@@ -43,7 +43,6 @@ const OpenTTDScheduleServices LinkGraphSchedule::services = {
 	.stations = &GetRustStationServices(),
 };
 void LinkGraphSchedule::Clear() { openttd_rust_schedule_clear(); }
-void LinkGraphSchedule::ShiftDates(TimerGameEconomy::Date interval) { openttd_rust_schedule_shift(&services, interval.base()); }
 
 
 LinkGraphSchedule::LinkGraphSchedule() = default;

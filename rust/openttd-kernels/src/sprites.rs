@@ -31,6 +31,8 @@ pub const SPR_PIN_UP: SpriteID = SPR_OPENTTD_BASE + 51;
 pub const SPR_PIN_DOWN: SpriteID = SPR_OPENTTD_BASE + 52;
 /// Resize icon to the left (`SPR_WINDOW_RESIZE_LEFT`).
 pub const SPR_WINDOW_RESIZE_LEFT: SpriteID = SPR_OPENTTD_BASE + 149;
+/// Play music button, for RTL users (`SPR_IMG_PLAY_MUSIC_RTL`).
+pub const SPR_IMG_PLAY_MUSIC_RTL: SpriteID = SPR_OPENTTD_BASE + 150;
 /// Shade the window icon (`SPR_WINDOW_SHADE`).
 pub const SPR_WINDOW_SHADE: SpriteID = SPR_OPENTTD_BASE + 151;
 /// Unshade the window icon (`SPR_WINDOW_UNSHADE`).
@@ -1479,6 +1481,14 @@ pub const SPR_IMG_BUILD_RIVER: SpriteID = SPR_OPENTTD_BASE + 136;
 pub const SPR_IMG_SHIP_DEPOT: SpriteID = 748;
 /// `SPR_IMG_SHIP_DOCK`.
 pub const SPR_IMG_SHIP_DOCK: SpriteID = 746;
+/// `SPR_IMG_SKIP_TO_PREV`.
+pub const SPR_IMG_SKIP_TO_PREV: SpriteID = 709;
+/// `SPR_IMG_SKIP_TO_NEXT`.
+pub const SPR_IMG_SKIP_TO_NEXT: SpriteID = 710;
+/// `SPR_IMG_STOP_MUSIC`.
+pub const SPR_IMG_STOP_MUSIC: SpriteID = 711;
+/// `SPR_IMG_PLAY_MUSIC`.
+pub const SPR_IMG_PLAY_MUSIC: SpriteID = 712;
 /// `SPR_RENAME`.
 pub const SPR_RENAME: SpriteID = SPR_OPENTTD_BASE + 184;
 /// `SPR_CHAT`.

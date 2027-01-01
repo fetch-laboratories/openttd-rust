@@ -14,7 +14,6 @@ add_subdirectory(game)
 add_subdirectory(lang)
 add_subdirectory(linkgraph)
 add_subdirectory(misc)
-add_subdirectory(music)
 add_subdirectory(network)
 add_subdirectory(newgrf)
 add_subdirectory(os)
@@ -58,8 +57,6 @@ add_files(
     cargopacket.h
     cargotype.cpp
     cargotype.h
-    cheat_func.h
-    cheat_gui.cpp
     cheat_type.h
     clear_map.h
     command.cpp
@@ -222,7 +219,6 @@ add_files(
     md5_type.h
     misc_cmd.h
     mixer.h
-    music_gui.cpp
     newgrf.cpp
     newgrf.h
     newgrf_act5.h
@@ -347,7 +343,6 @@ add_files(
     signs_cmd.h
     signs_func.h
     signs_type.h
-    slider_func.h
     slope_func.h
     slope_type.h
     smallmap_gui.cpp

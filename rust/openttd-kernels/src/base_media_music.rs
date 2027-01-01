@@ -13,11 +13,13 @@ use crate::game_state::GameState;
 use crate::industrytype::NativeVec;
 
 /// Maximum number of songs in the 'class' playlists.
-const NUM_SONGS_CLASS: usize = 10;
+pub const NUM_SONGS_CLASS: usize = 10;
 /// Number of classes for songs
 const NUM_SONG_CLASSES: usize = 3;
 /// Maximum number of songs in the full playlist; theme song + the classes
 pub const NUM_SONGS_AVAILABLE: usize = 1 + NUM_SONG_CLASSES * NUM_SONGS_CLASS;
+/// Maximum number of songs in the (custom) playlist
+pub const NUM_SONGS_PLAYLIST: usize = 32;
 
 /// `MusicTrackType`.
 #[repr(transparent)]
@@ -30,17 +32,24 @@ impl MusicTrackType {
     pub const MTT_MPSMIDI: Self = Self(1);
 }
 
-/// `BaseMusic::ini_set`: the set as saved in the config file. C++ reads and writes it in place, under
-/// the game-state mutex.
-#[expect(unsafe_code, reason = "a static C++ reaches by its symbol")]
-#[unsafe(export_name = "_base_music_ini_set")]
+/// `BaseMusic::ini_set`: the set as saved in the config file.
 pub(crate) static BASE_MUSIC_INI_SET: GameState<NativeVec<u8>> = GameState::new(NativeVec::new());
+
+/// `BaseMusic::ini_set = name`.
+#[expect(
+    unsafe_code,
+    reason = "assigns the serialized static under the module contract"
+)]
+pub(crate) fn set_ini_set(name: &[u8]) {
+    // SAFETY: The static's contract, and `name` is live for the call.
+    unsafe { NativeVec::assign(BASE_MUSIC_INI_SET.get(), name.as_ptr(), name.len()) };
+}
 
 crate::abi::shared_records! {
     fn abi_record;
     /// `MusicSongInfo`: metadata about a music track. C++ copies one with its views of the
     /// texts, which live as long as the set does.
-    #[derive(Debug)]
+    #[derive(Clone, Debug)]
     "MusicSongInfo" ["base_media_music"] => pub struct MusicSongInfo {
         /// name of song displayed in UI
         pub songname: NativeVec<u8> => "RustVector<uint8_t>",
