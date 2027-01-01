@@ -13,6 +13,8 @@ use crate::dropdown::{DropDownButton, show_drop_down_list, show_drop_down_list_a
 use crate::error_gui::show_error_message;
 use crate::misc_gui::{show_query, show_query_string};
 use crate::music_gui::show_music_window;
+use crate::network_content_gui::show_network_content_list_window;
+use crate::network_gui::show_survey_result_textfile_window;
 use crate::newgrf_gui::GrfConfigRef;
 use crate::newgrf_gui::parameters::open_grf_parameter_window;
 use crate::rail_gui::pip;
@@ -54,10 +56,10 @@ use openttd_kernels::gui_api::{
     set_effect_volume, set_graphics_set_by_index, set_gui_scale_cfg, set_int_setting_value,
     set_left_button_clicked, set_switch_mode, set_video_hw_accel, set_video_vsync,
     set_window_classes_dirty, setting_button_size, settings_client, settings_newgame,
-    setup_widget_dimensions, show_network_content_list_window, show_survey_result_textfile_window,
-    snd_click_beep, toggle_full_screen, toggle_vsync, update_all_virt_coords, used_base_set,
-    used_graphics_set_extra_config, used_graphics_set_is_configurable, video_hw_accel, video_vsync,
-    widget_dimensions, with_cur_dpi,
+    setup_widget_dimensions, snd_click_beep, toggle_full_screen, toggle_vsync,
+    update_all_virt_coords, used_base_set, used_graphics_set_extra_config,
+    used_graphics_set_is_configurable, video_hw_accel, video_vsync, widget_dimensions,
+    with_cur_dpi,
 };
 #[cfg(any(windows, feature = "freetype"))]
 use openttd_kernels::gui_api::{

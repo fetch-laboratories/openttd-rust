@@ -10,9 +10,6 @@
 #include "../highscore.h"
 #include "../house.h"
 #include "../industry_type.h"
-#include "../network/network_content.h"
-#include "../network/network_content_gui.h"
-#include "../network/network_gui.h"
 #include "../newgrf_config.h"
 #include "../openttd.h"
 #include "../script/script_gui.h"
@@ -30,7 +27,6 @@
 #include "../safeguards.h"
 
 static const OpenTTDWindowOpeners _rust_window_openers{
-	.build_content_type_string_list = []() noexcept { BuildContentTypeStringList(); },
 	.initialize_script_gui = []() noexcept { InitializeScriptGui(); },
 	.query_callback = [](void *proc, OpenTTDWindow *parent, bool confirmed) noexcept { reinterpret_cast<QueryCallbackProc *>(proc)(static_cast<Window *>(parent), confirmed); },
 	.show_ai_config_window = []() noexcept { ShowAIConfigWindow(); },
@@ -42,17 +38,10 @@ static const OpenTTDWindowOpeners _rust_window_openers{
 	.show_gs_config_window = []() noexcept { ShowGSConfigWindow(); },
 	.show_highscore_table = []() noexcept { ShowHighscoreTable(); },
 	.show_industry_cargoes_window = [](uint8_t id) noexcept { ShowIndustryCargoesWindow(id); },
-	.show_network_content_list_window = [](ContentInfo *const *infos, size_t count, uint8_t type1, uint8_t type2) noexcept {
-		ContentVector cv;
-		cv.reserve(count);
-		for (size_t i = 0; i < count; i++) cv.emplace_back(infos[i]);
-		ShowNetworkContentListWindow(cv.empty() ? nullptr : &cv, static_cast<ContentType>(type1), static_cast<ContentType>(type2));
-	},
 	.show_orders_window = [](OpenTTDVehicle *v) noexcept { ShowOrdersWindow(Vehicle::FromRecord(v)); },
 	.show_save_load_dialog = [](uint8_t abstract_filetype, uint8_t fop) noexcept { ShowSaveLoadDialog(static_cast<AbstractFileType>(abstract_filetype), static_cast<SaveLoadOperation>(fop)); },
 	.show_script_debug_window = [](uint8_t show_company, bool new_window) noexcept { ShowScriptDebugWindow(CompanyID{show_company}, new_window); },
 	.show_subsidies_list = []() noexcept { ShowSubsidiesList(); },
-	.show_survey_result_textfile_window = [](OpenTTDWindow *parent) noexcept { ShowSurveyResultTextfileWindow(static_cast<Window *>(parent)); },
 	.show_town_directory = []() noexcept { ShowTownDirectory(); },
 	.show_town_view_window = [](uint16_t town) noexcept { ShowTownViewWindow(TownID{town}); },
 	.start_new_game_without_gui = [](uint32_t seed) noexcept { StartNewGameWithoutGUI(seed); },

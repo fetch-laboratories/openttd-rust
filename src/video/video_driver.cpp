@@ -20,7 +20,6 @@
 #include "../thread.h"
 #include "../window_func.h"
 #include "../rust/service_table_check.hpp"
-#include "../rust/session_native.hpp"
 #include "../rust/string_services.h"
 #include "../rust/video_driver_table.h"
 #include "video_driver.hpp"
@@ -183,13 +182,6 @@ void NativeVideoDriver::SleepTillNextTick()
 	if (next_tick > now) {
 		std::this_thread::sleep_for(next_tick - now);
 	}
-}
-
-void VideoDriver::MainLoop()
-{
-	OpenTTDSessionFrame frame;
-	openttd_rust_video_driver_main_loop(&GetRustSessionServices(), &frame);
-	frame.Rethrow();
 }
 
 /**

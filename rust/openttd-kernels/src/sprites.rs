@@ -53,6 +53,10 @@ pub const SPR_CLOSEBOX: SpriteID = 143;
 pub const SPR_LARGE_SMALL_WINDOW: SpriteID = 682;
 /// `SPR_SQUARE`: coloured square (used for newgrf compatibility).
 pub const SPR_SQUARE: SpriteID = SPR_OPENTTD_BASE + 38;
+/// `SPR_BOX_EMPTY`: empty checkbox.
+pub const SPR_BOX_EMPTY: SpriteID = SPR_OPENTTD_BASE + 41;
+/// `SPR_BOX_CHECKED`: checked checkbox.
+pub const SPR_BOX_CHECKED: SpriteID = SPR_OPENTTD_BASE + 42;
 /// `SPR_CIRCLE_FOLDED`: (+) icon.
 pub const SPR_CIRCLE_FOLDED: SpriteID = SPR_OPENTTD_BASE + 147;
 /// `SPR_CIRCLE_UNFOLDED`: (-) icon.

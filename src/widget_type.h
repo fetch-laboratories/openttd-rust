@@ -786,7 +786,6 @@ public:
 	inline bool SetPosition(size_type position);
 	inline void ScrollTowards(size_type position);
 	inline size_type GetScrolledRowFromWidget(int clickpos, const Window * const w, WidgetID widget, int padding = 0, int line_height = -1) const;
-	inline EventState UpdateListPositionOnKeyPress(int &list_position, uint16_t keycode) const;
 
 	/**
 	 * Checks whether given current item is visible in the list
@@ -893,8 +892,6 @@ inline void Scrollbar::SetCapacity(size_t capacity) { openttd_rust_scrollbar_set
 inline bool Scrollbar::SetPosition(size_type position) { return openttd_rust_scrollbar_set_position(this->Widget(), position) != 0; }
 /** Scroll towards the given position. */
 inline void Scrollbar::ScrollTowards(size_type position) { openttd_rust_scrollbar_scroll_towards(this->Widget(), position); }
-/** Update the given list position as if it were on this scroll bar when the given keycode was pressed. */
-inline EventState Scrollbar::UpdateListPositionOnKeyPress(int &list_position, uint16_t keycode) const { return openttd_rust_scrollbar_update_list_position_on_key_press(this->Widget(), &list_position, keycode); }
 
 /**
  * Assign a scrollbar to this matrix.

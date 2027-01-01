@@ -48,11 +48,6 @@
 	return info == nullptr ? nullptr : static_cast<GameInfo *>(info->shell);
 }
 
-/* static */ void Game::Rescan()
-{
-	RustScriptFrame([](ScriptUnwind *unwind) { openttd_rust_game_rescan(unwind); });
-}
-
 /* static */ const ScriptInfoList *Game::GetInfoList()
 {
 	return Game::GetScannerInfo()->GetInfoList();

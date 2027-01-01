@@ -494,13 +494,6 @@ pub(crate) fn rescan(unwind: *mut ScriptUnwind) -> Unwound {
     Ok(())
 }
 
-/// [`rescan`] for its native callers.
-#[expect(unsafe_code, reason = "the exported symbol")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_ai_rescan(unwind: *mut ScriptUnwind) {
-    let _ = rescan(unwind);
-}
-
 /// `AI::NewEvent(company, event)`: queue a new event for an AI. The caller holds a
 /// reference to `event`, as the original's `ScriptObjectRef counter` does.
 pub(crate) fn new_native_event(company: CompanyID, event: *mut crate::script_host::ScriptEvent) {

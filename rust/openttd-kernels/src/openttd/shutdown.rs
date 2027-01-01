@@ -7,7 +7,7 @@
 
 //! How `openttd.cpp` ends the game: `ShutdownGame`, `PostMainLoop` and `HandleExitGameRequest`.
 
-use super::{save_config, set_exit_game, startup_services};
+use super::{save_config, set_exit_game};
 use crate::network::network_available;
 use crate::openttd::GameMode;
 use crate::pool::PoolTypes;
@@ -82,7 +82,11 @@ pub fn handle_exit_game_request() {
 }
 /// `_survey.Transmit(NetworkSurveyHandler::Reason::EXIT, true)`.
 pub fn transmit_exit_survey() {
-    (startup_services().transmit_survey)();
+    crate::network_survey::transmit(
+        crate::services_assert::shared(),
+        crate::network_survey::Reason::EXIT,
+        true,
+    );
 }
 /// [`handle_exit_game_request`] for `HandleExitGameRequest`.
 #[expect(unsafe_code, reason = "exports the shim under its C name")]

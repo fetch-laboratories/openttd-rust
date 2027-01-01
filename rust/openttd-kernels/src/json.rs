@@ -7,14 +7,6 @@
 //! unchecked, and only writing it fails. Members are ordered by the bytes of their keys.
 //! [`dtoa`] writes the floating-point numbers.
 //!
-//! # Handles
-//!
-//! C++ holds values through `src/rust/json.hpp`: a root it owns, and pointers to the values
-//! inside. The exports' contract: every pointer is to a live value of a root that nothing else
-//! accesses during the call; every span is readable for the call. A member stays where it is
-//! while its object gains others; appending to an array moves its elements, as
-//! `std::vector` does. No borrow outlives its export.
-//!
 //! # Licence
 //!
 //! The parser and the writer are ported from the library, whose licence is:
@@ -45,7 +37,6 @@ mod dtoa;
 
 use crate::error_func::terminate;
 use crate::news_func::Sink;
-use crate::services::ByteSpan;
 use crate::services_assert::native_assert;
 use std::collections::BTreeMap;
 use std::ffi::c_void;
@@ -604,136 +595,6 @@ impl Lexer<'_> {
         }
         (self.position != start).then_some(())
     }
-}
-
-/// A pointer to the value for C++, or null.
-fn pointer(value: Option<&mut Value>) -> *mut Value {
-    value.map_or(std::ptr::null_mut(), std::ptr::from_mut)
-}
-
-/// A null value for C++ to own.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "an export")]
-pub extern "C" fn openttd_rust_json_create() -> *mut Value {
-    Box::into_raw(Box::default())
-}
-
-/// Destroy a value that [`openttd_rust_json_create`] made.
-///
-/// # Safety
-/// The module's contract; this ends the root's life.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "an export that takes back its root")]
-pub unsafe extern "C" fn openttd_rust_json_destroy(root: *mut Value) {
-    // SAFETY: This function's contract.
-    drop(unsafe { Box::from_raw(root) });
-}
-
-/// `operator[](key)` of a mutable value: the member, made if it is absent, or null when the
-/// value is neither null nor an object.
-///
-/// # Safety
-/// The module's contract.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "an export over a live value")]
-pub unsafe extern "C" fn openttd_rust_json_member(value: *mut Value, key: ByteSpan) -> *mut Value {
-    // SAFETY: The module's contract.
-    pointer(unsafe { (*value).member(key.bytes()) })
-}
-
-/// `push_back` of a null value: the new element, or null when the value is neither null nor an
-/// array.
-///
-/// # Safety
-/// The module's contract.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "an export over a live value")]
-pub unsafe extern "C" fn openttd_rust_json_append(value: *mut Value) -> *mut Value {
-    // SAFETY: The module's contract.
-    pointer(unsafe { (*value).push_back(Value::Null) })
-}
-
-/// Assign `nlohmann::json::array()`.
-///
-/// # Safety
-/// The module's contract.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "an export over a live value")]
-pub unsafe extern "C" fn openttd_rust_json_set_array(value: *mut Value) {
-    // SAFETY: The module's contract.
-    unsafe { *value = Value::Array(Vec::new()) };
-}
-
-/// Assign a boolean.
-///
-/// # Safety
-/// The module's contract.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "an export over a live value")]
-pub unsafe extern "C" fn openttd_rust_json_set_boolean(value: *mut Value, boolean: bool) {
-    // SAFETY: The module's contract.
-    unsafe { *value = Value::Boolean(boolean) };
-}
-
-/// Assign a signed integer.
-///
-/// # Safety
-/// The module's contract.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "an export over a live value")]
-pub unsafe extern "C" fn openttd_rust_json_set_integer(value: *mut Value, integer: i64) {
-    // SAFETY: The module's contract.
-    unsafe { *value = Value::NumberInteger(integer) };
-}
-
-/// Assign an unsigned integer.
-///
-/// # Safety
-/// The module's contract.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "an export over a live value")]
-pub unsafe extern "C" fn openttd_rust_json_set_unsigned(value: *mut Value, integer: u64) {
-    // SAFETY: The module's contract.
-    unsafe { *value = Value::NumberUnsigned(integer) };
-}
-
-/// Assign a string.
-///
-/// # Safety
-/// The module's contract.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "an export over a live value")]
-pub unsafe extern "C" fn openttd_rust_json_set_string(value: *mut Value, string: ByteSpan) {
-    // SAFETY: The module's contract.
-    unsafe { *value = Value::String(string.bytes().to_vec()) };
-}
-
-/// `type_name()`, in static storage.
-///
-/// # Safety
-/// The module's contract.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "an export over a live value")]
-pub unsafe extern "C" fn openttd_rust_json_type_name(value: *const Value) -> ByteSpan {
-    // SAFETY: The module's contract.
-    ByteSpan::of(unsafe { &*value }.type_name().as_bytes())
-}
-
-/// `dump(indent)`: 1 with the text written to `sink`, or 0 with the message of the exception
-/// that the caller throws.
-///
-/// # Safety
-/// The module's contract; `sink` appends to `target` during the call.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "an export over a live value")]
-pub unsafe extern "C" fn openttd_rust_json_dump(
-    value: *const Value,
-    indent: i32,
-    sink: Sink,
-    target: *mut c_void,
-) -> u8 {
-    // SAFETY: The module's contract.
-    write_dump(unsafe { &*value }, indent, sink, target)
 }
 
 /// [`Value::dump`] into a native string: its text and 1, or its error's message and 0.

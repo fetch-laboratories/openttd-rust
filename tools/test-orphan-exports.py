@@ -113,6 +113,22 @@ class OrphanTests(unittest.TestCase):
             "kept fixture row names no owner issue | openttd_rust_kept",
             ORPHANS.violations(files, kept=unowned),
         )
+        # A fixture outside src/ may own its own extern "C" declaration too.
+        fixture_owned = {
+            "rust/lib.rs": export("kept"),
+            "tools/simulation/kept-fixture.hpp": 'extern "C" {\nvoid openttd_rust_kept() noexcept;\n}\ninline void Call() { openttd_rust_kept(); }\n',
+        }
+        fixture_kept = ORPHANS.kept_fixtures(
+            "openttd_rust_kept | tools/simulation/kept-fixture.hpp | #736\n"
+        )
+        self.assertEqual(ORPHANS.violations(fixture_owned, kept=fixture_kept), set())
+        fixture_owned["tools/simulation/kept-fixture.hpp"] = (
+            "inline void Call() { openttd_rust_kept(); }\n"
+        )
+        self.assertEqual(
+            ORPHANS.violations(fixture_owned, kept=fixture_kept),
+            {"no declaration | openttd_rust_kept"},
+        )
 
     def test_uncalled_free_functions_and_the_exports_they_hold(self) -> None:
         files = {

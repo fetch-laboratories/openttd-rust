@@ -272,6 +272,7 @@ mod network_query;
 mod network_server;
 mod network_socket;
 mod network_stun;
+mod network_survey;
 mod network_tcp;
 mod network_turn;
 pub mod network_type;

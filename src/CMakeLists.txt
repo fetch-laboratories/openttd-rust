@@ -48,7 +48,6 @@ add_files(
     base_media_sounds.h
     base_station_base.h
     bitmap_type.h
-    bootstrap_gui.cpp
     bridge.h
     bridge_map.h
     bridge_type.h
@@ -375,8 +374,6 @@ add_files(
     subsidy_func.h
     subsidy_gui.cpp
     subsidy_type.h
-    survey.cpp
-    survey.h
     terraform_cmd.h
     textbuf_gui.h
     textbuf_type.h
