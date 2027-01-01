@@ -18,14 +18,9 @@ struct OpenTTDTreeLoopSettings {
 	uint32_t size_x;
 	bool ambient_callback;
 };
-/* The same-named tree_map.h/clear_map.h writers, the native sinf/cosf, and the generation
- * progress updates. progress/progress_total return true when world generation was aborted: the
- * C++ wrapper keeps the exception, Rust returns without another draw or write, and the entry's
- * caller rethrows it. */
+/* The native sinf/cosf that keep grove shapes identical across platforms. */
 struct OpenTTDTreeServices {
 	float (*cos)(float) noexcept OPENTTD_SERVICE_DEFAULT(cos);
-	bool (*progress)() noexcept OPENTTD_SERVICE_DEFAULT(progress);
-	bool (*progress_total)(uint32_t total) noexcept OPENTTD_SERVICE_DEFAULT(progress_total);
 	float (*sin)(float) noexcept OPENTTD_SERVICE_DEFAULT(sin);
 };
 

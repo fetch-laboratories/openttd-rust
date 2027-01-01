@@ -21,11 +21,6 @@
 
 #include "safeguards.h"
 
-std::unique_ptr<DropDownListItem> MakeDropDownListDividerItem()
-{
-	return std::make_unique<DropDownListDividerItem>(-1);
-}
-
 std::unique_ptr<DropDownListItem> MakeDropDownListStringItem(StringID str, int value, bool masked, bool shaded)
 {
 	return MakeDropDownListStringItem(GetString(str), value, masked, shaded);

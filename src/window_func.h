@@ -28,7 +28,6 @@ void InvalidateWindowData(WindowClass cls, WindowNumber number, ConvertibleThrou
 inline void InvalidateWindowClassesData(WindowClass cls, int data = 0, bool gui_scope = false) { openttd_rust_invalidate_window_classes_data(cls, data, gui_scope); }
 void InvalidateWindowClassesData(WindowClass cls, ConvertibleThroughBase auto data, bool gui_scope = false) { InvalidateWindowClassesData(cls, data.base(), gui_scope); }
 
-inline void CloseAllNonVitalWindows() { openttd_rust_close_all_non_vital_windows(); }
 inline void HideVitalWindows() { openttd_rust_hide_vital_windows(); }
 inline void ShowVitalWindows() { openttd_rust_show_vital_windows(); }
 

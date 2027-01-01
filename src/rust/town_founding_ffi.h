@@ -5,7 +5,7 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-/** @file town_founding_ffi.h Synchronous founding policy and native exception frame. */
+/** @file town_founding_ffi.h Synchronous founding policy boundary. */
 #ifndef RUST_TOWN_FOUNDING_FFI_H
 #define RUST_TOWN_FOUNDING_FFI_H
 #include "service_defaults.hpp"
@@ -15,16 +15,10 @@
 #include "../tree_map.h"
 #include "../cargotype.h"
 #include "../command_type.h"
-#include <exception>
 struct OpenTTDRoadCommandContext;
 struct OpenTTDTownCommandServices;
-struct OpenTTDTownFoundingFrame {
-	std::exception_ptr cancellation;
-};
-/** Only set_progress/increase_progress can signal ordinary cancellation. Each
- * catches AbortGenerateWorldSignal in the native frame; Rust drops scratch and
- * returns before C++ rethrows. All other services are direct noexcept calls.
- * World reentry may mutate any owner; Rust retains no owner borrow across it. */
+/** All services are direct noexcept calls. World reentry may mutate any owner;
+ * Rust retains no owner borrow across it. */
 /** Strong native IDs cross only as their documented wire representations:
  * TileIndex uint32_t, TownID uint16_t, CompanyID uint8_t. Native wrappers
  * explicitly construct IDs and expose .base(); enums retain their native type. */
@@ -33,7 +27,7 @@ struct OpenTTDTownFoundingServices;
 const OpenTTDTownFoundingServices &GetRustTownFoundingServices() noexcept;
 extern "C" {
 uint openttd_rust_town_default_number(const OpenTTDTownFoundingServices *);
-uint8_t openttd_rust_town_generate_abi(const OpenTTDTownFoundingServices *, const OpenTTDRoadCommandContext *, OpenTTDTownFoundingFrame *, TownLayout, bool, uint, bool *);
-extern "C++" inline bool openttd_rust_town_generate(const OpenTTDTownFoundingServices *a0, const OpenTTDRoadCommandContext *a1, OpenTTDTownFoundingFrame *a2, TownLayout a3, bool a4, uint a5, bool *a6) { return openttd_rust_town_generate_abi(a0, a1, a2, a3, a4, a5, a6) != 0; }
+uint8_t openttd_rust_town_generate_abi(const OpenTTDTownFoundingServices *, const OpenTTDRoadCommandContext *, TownLayout, bool, uint);
+extern "C++" inline bool openttd_rust_town_generate(const OpenTTDTownFoundingServices *a0, const OpenTTDRoadCommandContext *a1, TownLayout a2, bool a3, uint a4) { return openttd_rust_town_generate_abi(a0, a1, a2, a3, a4) != 0; }
 }
 #endif /* RUST_TOWN_FOUNDING_FFI_H */

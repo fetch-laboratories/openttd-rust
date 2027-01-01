@@ -14,6 +14,7 @@
 //! The static of this module is read and written on the thread that holds the game state alone, by
 //! one load or store each.
 
+use crate::genworld_gui::show_create_scenario;
 use crate::misc_gui::show_query;
 use crate::object_gui::show_build_object_picker;
 use crate::tree_gui::show_build_trees_toolbar;
@@ -36,8 +37,7 @@ use openttd_kernels::gui_api::{
     get_toolbar_aligned_window_position, gui_zoom, handle_place_push_button, is_inside_mm,
     local_company, new_window, object_class_ui_count, place_proc_demolish_area, place_proc_sign,
     play_terraform_sound, reset_landscape, round_div_su, scale_gui_trad, set_tile_select_size,
-    settings_client, settings_game, show_create_scenario, vp_select_tiles_with_method,
-    vp_start_place_sizing,
+    settings_client, settings_game, vp_select_tiles_with_method, vp_start_place_sizing,
 };
 use openttd_kernels::landscape_type::LandscapeType;
 use openttd_kernels::language::current_text_dir;

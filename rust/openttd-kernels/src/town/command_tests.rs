@@ -96,7 +96,6 @@ pub(super) struct Fixture {
 }
 impl Fixture {
     /// The tables, with `stations` as the station pool.
-    #[expect(unsafe_code, reason = "copies the deletion fixture's leaked tables")]
     pub(super) fn new(stations: &TestStations) -> Self {
         set_current_company(COMPANY);
         LOCAL.set(true);
@@ -192,16 +191,13 @@ impl Fixture {
             shared,
             towns: growth,
         });
-        let base = deletion_commands(shared);
-        // SAFETY: The deletion fixture's leaked tables; each copy ends here.
-        let founding = unsafe { &*base.founding };
+        let _ = deletion_commands(shared);
         let founding: &'static FoundingServices = leak(FoundingServices {
             shared,
             growth,
             cost: &FAKE_COMMAND_COSTS,
             command,
             commands,
-            ..*founding
         });
         let commands = leak(CommandServices {
             founding,

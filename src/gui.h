@@ -27,9 +27,9 @@ struct Window;
 /* train_gui.cpp */
 void ShowOrdersWindow(const Vehicle *v);
 
-/* tgp_gui.cpp */
-void ShowGenerateLandscape();
-void ShowHeightmapLoad();
+/* genworld_gui.rs */
+extern "C" void openttd_rust_show_heightmap_load();
+inline void ShowHeightmapLoad() { openttd_rust_show_heightmap_load(); }
 
 /* town_gui.cpp */
 void ShowTownDirectory();

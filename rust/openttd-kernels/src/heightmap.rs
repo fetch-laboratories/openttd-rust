@@ -31,12 +31,12 @@ use crate::table::strings::{STR_ERROR_PNGMAP, STR_ERROR_PNGMAP_MISC};
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct HeightmapRotation(u8);
-crate::enum_type::impl_underlying!(HeightmapRotation, u8; from_underlying);
+crate::enum_type::impl_underlying!(HeightmapRotation, u8; from_underlying, to_underlying);
 impl HeightmapRotation {
     /// Rotate the map counter clockwise 45 degrees.
-    pub(crate) const HM_COUNTER_CLOCKWISE: Self = Self(0);
+    pub const HM_COUNTER_CLOCKWISE: Self = Self(0);
     /// Rotate the map clockwise 45 degrees.
-    pub(crate) const HM_CLOCKWISE: Self = Self(1);
+    pub const HM_CLOCKWISE: Self = Self(1);
 }
 
 /// Maximum number of pixels for one dimension of a heightmap image.
@@ -264,7 +264,8 @@ pub(crate) fn read_height_map(
 
 /// `GetHeightmapDimensions`: get the dimensions of a heightmap of type `dft`. `None` if
 /// loading of the image failed.
-fn get_heightmap_dimensions(dft: DetailedFileType, filename: &[u8]) -> Option<(u32, u32)> {
+#[must_use]
+pub fn get_heightmap_dimensions(dft: DetailedFileType, filename: &[u8]) -> Option<(u32, u32)> {
     read_height_map(dft, filename, false).map(|image| (image.width, image.height))
 }
 

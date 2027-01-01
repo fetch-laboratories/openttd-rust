@@ -1140,13 +1140,6 @@ pub extern "C" fn openttd_rust_video_driver_main_loop(
     let _ = instance().main_loop(&Session::new(s, frame));
 }
 
-/// `VideoDriver::GameLoopPause`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_video_driver_game_loop_pause() {
-    instance().game_loop_pause();
-}
-
 /// `NativeVideoDriver::UpdateAutoResolution`.
 #[expect(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]

@@ -8,7 +8,6 @@ struct OpenTTDSessionFrame;
 struct OpenTTDSessionServices;
 extern "C" {
 void openttd_rust_video_driver_drain_command_queue();
-void openttd_rust_video_driver_game_loop_pause();
 uint8_t openttd_rust_video_driver_has_instance();
 void openttd_rust_video_driver_main_loop(const OpenTTDSessionServices *services, OpenTTDSessionFrame *frame);
 void openttd_rust_video_driver_make_dirty(int32_t left, int32_t top, int32_t width, int32_t height);

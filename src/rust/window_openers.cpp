@@ -6,7 +6,6 @@
 #include "../company_gui.h"
 #include "../fios.h"
 #include "../game/game_gui.hpp"
-#include "../genworld.h"
 #include "../gui.h"
 #include "../highscore.h"
 #include "../house.h"
@@ -44,9 +43,7 @@ static const OpenTTDWindowOpeners _rust_window_openers{
 	.show_cheat_window = []() noexcept { ShowCheatWindow(); },
 	.show_company = [](uint8_t company) noexcept { ShowCompany(CompanyID{company}); },
 	.show_company_finances = [](uint8_t company) noexcept { ShowCompanyFinances(CompanyID{company}); },
-	.show_create_scenario = []() noexcept { ShowCreateScenario(); },
 	.show_found_town_window = []() noexcept { ShowFoundTownWindow(); },
-	.show_generate_landscape = []() noexcept { ShowGenerateLandscape(); },
 	.show_gs_config_window = []() noexcept { ShowGSConfigWindow(); },
 	.show_highscore_table = []() noexcept { ShowHighscoreTable(); },
 	.show_industry_cargoes_window = [](uint8_t id) noexcept { ShowIndustryCargoesWindow(id); },
@@ -64,8 +61,6 @@ static const OpenTTDWindowOpeners _rust_window_openers{
 	.show_survey_result_textfile_window = [](OpenTTDWindow *parent) noexcept { ShowSurveyResultTextfileWindow(static_cast<Window *>(parent)); },
 	.show_town_directory = []() noexcept { ShowTownDirectory(); },
 	.show_town_view_window = [](uint16_t town) noexcept { ShowTownViewWindow(TownID{town}); },
-	.start_new_game_without_gui = [](uint32_t seed) noexcept { StartNewGameWithoutGUI(seed); },
-	.start_scenario_editor = []() noexcept { StartScenarioEditor(); },
 };
 [[maybe_unused]] static const bool _rust_window_openers_bound = (openttd_rust_window_openers_bind(&_rust_window_openers), true);
 #include "abi-visit-OpenTTDWindowOpeners.hpp"

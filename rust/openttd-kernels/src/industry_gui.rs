@@ -412,10 +412,6 @@ fn no_town_exists(summary: impl FnOnce() -> EncodedString, pt: Point) -> bool {
 
 /// The confirmed half of `AskManyRandomIndustriesCallback`: create random industries in the scenario
 /// editor.
-#[expect(
-    unsafe_code,
-    reason = "the process-lifetime tables of the generation, without its frame"
-)]
 pub fn create_many_random_industries() {
     let summary = || get_encoded_string(STR_ERROR_CAN_T_GENERATE_INDUSTRIES, &[]);
     if no_town_exists(summary, Point { x: 0, y: 0 }) {
@@ -424,16 +420,7 @@ pub fn create_many_random_industries() {
     while_generating(|| {
         switch_mode(PersistentStorageMode::PSM_ENTER_GAMELOOP, false);
         let world = crate::command_post::world();
-        // SAFETY: Both tables live for the process. C++ writes to the frame only when the player
-        // aborts a generation. Its progress calls return at once without modal progress, during
-        // which no window can be clicked, so there is no frame and nothing is aborted.
-        unsafe {
-            generate_industries(
-                ptr::null_mut(),
-                &*world.industry,
-                &*world.industry_generation,
-            );
-        }
+        let _ = generate_industries(world.industry());
         switch_mode(PersistentStorageMode::PSM_LEAVE_GAMELOOP, false);
     });
 }

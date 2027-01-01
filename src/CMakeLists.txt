@@ -128,7 +128,6 @@ add_files(
     framerate_type.h
     genworld.cpp
     genworld.h
-    genworld_gui.cpp
     gfx_func.h
     gfx_layout.h
     gfx_type.h

@@ -1957,7 +1957,7 @@ pub(crate) fn show_newgrf_settings(
     NewGRFWindow::open(editable, show_params, exec_changes, config);
 }
 
-/// [`show_newgrf_settings`] for C++ callers (`fios_gui.cpp`, `genworld_gui.cpp`, #1517;
+/// [`show_newgrf_settings`] for C++ callers (`fios_gui.cpp`, #1517;
 /// `widget-layout-console.cpp`, #736).
 ///
 /// # Safety

@@ -13,9 +13,7 @@
 use super::input::{handle_ctrl_changed, handle_keypress};
 use super::list::delete_closed_windows;
 use super::mouse::{handle_mouse_events, input_loop};
-use super::opening::{
-    bring_window_to_front_by_id, close_all_non_vital_windows, re_init_all_windows,
-};
+use super::opening::{bring_window_to_front_by_id, re_init_all_windows};
 use super::placing::resize_window;
 use super::update::update_windows;
 use crate::company_type::CompanyID;
@@ -299,13 +297,6 @@ pub extern "C" fn openttd_rust_bring_window_to_front_by_id(
         cls,
         WindowNumber::from_base(number),
     ))
-}
-
-/// `CloseAllNonVitalWindows`.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "export")]
-pub extern "C" fn openttd_rust_close_all_non_vital_windows() {
-    close_all_non_vital_windows();
 }
 
 /// `ReInitAllWindows`.

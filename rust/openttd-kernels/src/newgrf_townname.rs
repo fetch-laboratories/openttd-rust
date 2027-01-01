@@ -215,6 +215,26 @@ pub(crate) unsafe fn get_grf_town_name_list() -> &'static [StringID] {
     unsafe { &*GRF_TOWNNAME_NAMES.get() }
 }
 
+/// `GetGRFTownNameList().size()`.
+#[expect(unsafe_code, reason = "reads the length of the process-wide list")]
+#[must_use]
+pub fn grf_town_name_count() -> usize {
+    // SAFETY: The module's contract; the borrow ends here.
+    unsafe { (*GRF_TOWNNAME_NAMES.get()).len() }
+}
+
+/// `GetGRFTownNameName`: return the `StringID` for `NewGRF` town-name generator `gen`, or
+/// `STR_UNDEFINED` if out of range.
+#[expect(unsafe_code, reason = "copies one element of the process-wide list")]
+#[must_use]
+pub fn get_grf_town_name_name(gen_: u16) -> StringID {
+    // SAFETY: The module's contract; the borrow ends here.
+    unsafe { &*GRF_TOWNNAME_NAMES.get() }
+        .get(usize::from(gen_))
+        .copied()
+        .unwrap_or(STR_UNDEFINED)
+}
+
 /// `CleanUpGRFTownNames`.
 ///
 /// # Safety

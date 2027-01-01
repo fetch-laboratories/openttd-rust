@@ -14,6 +14,7 @@ pub(crate) mod client_list;
 pub(crate) mod server_list;
 
 use crate::dropdown::show_drop_down_list;
+use crate::genworld_gui::show_generate_landscape;
 use crate::misc_gui::show_query_string;
 use crate::rail_gui::pip;
 use crate::textfile_gui::{TextfileSource, TextfileWindow, close_textfile_of};
@@ -35,8 +36,8 @@ use openttd_kernels::gui_api::{
     network_disconnect, network_validate_our_client_name, network_validate_server_name, new_window,
     parse_signed_integer_clamped, screen_size, send_auth_response, set_is_network_server,
     set_left_button_clicked, set_string_setting, setting_span, settings_client,
-    show_generate_landscape, show_save_load_dialog, start_new_game_without_gui,
-    start_turn_connection, switch_to_mode, widget_dimensions,
+    show_save_load_dialog, start_new_game_without_gui, start_turn_connection, switch_to_mode,
+    widget_dimensions,
 };
 use openttd_kernels::language::current_text_dir;
 use openttd_kernels::network_internal::NetworkJoinStatus;

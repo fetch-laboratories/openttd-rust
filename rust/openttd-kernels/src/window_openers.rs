@@ -49,12 +49,8 @@ crate::abi::service_table! {
         pub show_company: extern "C" fn(CompanyID),
         /// `ShowCompanyFinances(company)`.
         pub show_company_finances: extern "C" fn(CompanyID),
-        /// `ShowCreateScenario()`.
-        pub show_create_scenario: extern "C" fn(),
         /// `ShowFoundTownWindow()`.
         pub show_found_town_window: extern "C" fn(),
-        /// `ShowGenerateLandscape()`.
-        pub show_generate_landscape: extern "C" fn(),
         /// `ShowGSConfigWindow()`.
         pub show_gs_config_window: extern "C" fn(),
         /// `ShowHighscoreTable()`.
@@ -81,10 +77,6 @@ crate::abi::service_table! {
         pub show_town_directory: extern "C" fn(),
         /// `ShowTownViewWindow(town)`.
         pub show_town_view_window: extern "C" fn(TownID),
-        /// `StartNewGameWithoutGUI(seed)`.
-        pub start_new_game_without_gui: extern "C" fn(u32),
-        /// `StartScenarioEditor()`.
-        pub start_scenario_editor: extern "C" fn(),
     }
 }
 
@@ -139,11 +131,6 @@ pub fn show_cheat_window() {
     (openers().show_cheat_window)();
 }
 
-/// `ShowCreateScenario` (`genworld.h`): show the window to create a scenario. It goes with #1517.
-pub fn show_create_scenario() {
-    (openers().show_create_scenario)();
-}
-
 /// `ShowFoundTownWindow` (`gui.h`): open the window to found a town. It goes with #1514.
 pub fn show_found_town_window() {
     (openers().show_found_town_window)();
@@ -180,11 +167,6 @@ pub fn show_subsidies_list() {
 /// `ShowTownDirectory` (`gui.h`): open the town directory. It goes with #1514.
 pub fn show_town_directory() {
     (openers().show_town_directory)();
-}
-
-/// `StartScenarioEditor` (`genworld.h`): start with a scenario editor. It goes with #1517.
-pub fn start_scenario_editor() {
-    (openers().start_scenario_editor)();
 }
 
 /// `ShowNetworkContentListWindow` (`network/network_content.h`): show the content list window

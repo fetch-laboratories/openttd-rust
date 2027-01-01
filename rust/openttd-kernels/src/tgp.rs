@@ -147,7 +147,7 @@ use crate::game_state::GameState;
 use crate::genworld::{
     CUSTOM_SEA_LEVEL_NUMBER_DIFFICULTY, CUSTOM_TERRAIN_TYPE_NUMBER_DIFFICULTY, GenWorldProgress,
 };
-use crate::landscape_generation::{OpenTTDGenerationFrame, World};
+use crate::landscape_generation::World;
 use crate::landscape_type::{BORDERFLAGS_ALL, BorderFlag, BorderFlags, LandscapeType};
 use crate::map_type::MIN_MAP_SIZE_BITS;
 use crate::random_func;
@@ -383,8 +383,8 @@ fn alloc_height_map(hm: &mut HeightMap, s: &Services) {
 /// `FreeHeightMap`: free height map. It is the abort callback of generation's progress, so
 /// it runs inside a cancelled `IncreaseGeneratingWorldProgress` too, and keeps the vector's
 /// capacity as `std::vector::clear` does.
-#[allow(unsafe_code)]
-extern "C-unwind" fn free_height_map() {
+#[expect(unsafe_code, reason = "clears the process-wide height map")]
+extern "C" fn free_height_map() {
     // SAFETY: The module's contract: this runs from a cancelled progress call or at the end
     // of `generate_terrain_perlin`, where none of its borrows is alive.
     unsafe { &mut *HEIGHT_MAP.get() }.h.clear();
@@ -1209,11 +1209,11 @@ fn tgen_set_tile_height(view: &crate::map_func::World<'_>, tile: TileIndex, heig
     clippy::cast_sign_loss,
     reason = "GenerateTerrainPerlin's non-negative int coordinates passed to TileXY and HeightMap::height as uint"
 )]
-#[allow(unsafe_code)]
-pub(crate) fn generate_terrain_perlin(
-    world: &World<'_>,
-    frame: *mut OpenTTDGenerationFrame,
-) -> bool {
+#[expect(
+    unsafe_code,
+    reason = "borrows the process-wide height map outside progress calls"
+)]
+pub(crate) fn generate_terrain_perlin(world: &World<'_>) -> Result<(), crate::genworld::Failure> {
     let s = world.s;
     {
         // SAFETY: The module's contract; this borrow ends before the progress call.
@@ -1224,9 +1224,7 @@ pub(crate) fn generate_terrain_perlin(
         height_map_generate(hm, s);
     }
 
-    if !world.increase_progress(frame, GenWorldProgress::GWP_LANDSCAPE) {
-        return false;
-    }
+    crate::genworld::increase_generating_world_progress(GenWorldProgress::GWP_LANDSCAPE)?;
 
     {
         // SAFETY: As above; this borrow ends before the progress call.
@@ -1234,9 +1232,7 @@ pub(crate) fn generate_terrain_perlin(
         height_map_normalize(hm, s);
     }
 
-    if !world.increase_progress(frame, GenWorldProgress::GWP_LANDSCAPE) {
-        return false;
-    }
+    crate::genworld::increase_generating_world_progress(GenWorldProgress::GWP_LANDSCAPE)?;
 
     // First make sure the tiles at the north border are void tiles if needed.
     if settings_game().construction.freeform_edges.get() {
@@ -1261,7 +1257,7 @@ pub(crate) fn generate_terrain_perlin(
 
     free_height_map();
     crate::genworld::generate_world_set_abort_callback(None);
-    true
+    Ok(())
 }
 
 #[cfg(test)]
@@ -1366,10 +1362,8 @@ mod tests {
     #[test]
     #[expect(unsafe_code, reason = "drives generation over the test's own tables")]
     fn a_cancelled_generation_frees_the_height_map() {
-        use crate::genworld::{GenWorldMode, GenWorldProgress, abortp};
-        use crate::landscape_generation::{
-            GenerationServices, OpenTTDGenerationFrame, generate_landscape,
-        };
+        use crate::genworld::{GenWorldMode, GenWorldProgress, abortp, set_progress_observer};
+        use crate::landscape_generation::{GenerationServices, generate_landscape};
         use crate::test_tables::unreachable1;
         use std::cell::Cell;
         thread_local! {
@@ -1383,10 +1377,15 @@ mod tests {
             // SAFETY: No generation borrows the height map across a progress call.
             unsafe { &*super::HEIGHT_MAP.get() }.h.len()
         }
-        fn progress() -> bool {
+        extern "C" fn observe(is_set: u8, stage: u8, total: u32) -> u8 {
+            let stage = GenWorldProgress::from_underlying(stage);
+            assert_eq!(stage, GenWorldProgress::GWP_LANDSCAPE);
+            if is_set != 0 {
+                assert_eq!(total, 4);
+            }
             if LEFT.get() > 0 {
                 LEFT.set(LEFT.get() - 1);
-                return true;
+                return 0;
             }
             let before = heights();
             let callback = abortp();
@@ -1394,22 +1393,7 @@ mod tests {
                 callback();
             }
             CANCELLED.set(Some((callback.is_some(), before, heights())));
-            false
-        }
-        extern "C" fn set_progress(
-            _: *mut OpenTTDGenerationFrame,
-            stage: GenWorldProgress,
-            total: u32,
-        ) -> bool {
-            assert!(stage == GenWorldProgress::GWP_LANDSCAPE && total == 4);
-            progress()
-        }
-        extern "C" fn increase_progress(
-            _: *mut OpenTTDGenerationFrame,
-            stage: GenWorldProgress,
-        ) -> bool {
-            assert!(stage == GenWorldProgress::GWP_LANDSCAPE);
-            progress()
+            1
         }
         crate::services_assert::isolate_test!(isolate_test_record);
         let map = map_to_generate();
@@ -1418,11 +1402,10 @@ mod tests {
             trees: std::ptr::null(),
             landscape_commands: std::ptr::null(),
             water_commands: std::ptr::null(),
-            set_progress,
-            increase_progress,
             begin_loop: unreachable1,
             end_loop: unreachable1,
         };
+        set_progress_observer(Some(observe));
         for (call, cancelled) in [
             (0, (false, 0, 0)),
             (1, (true, 65 * 65, 0)),
@@ -1430,12 +1413,10 @@ mod tests {
         ] {
             crate::genworld::generate_world_set_abort_callback(None);
             LEFT.set(call);
-            // SAFETY: The test's own live tables; no native frame is dereferenced.
-            let generated = unsafe {
-                let mode = GenWorldMode::GWM_NEWGAME;
-                generate_landscape(&raw const table, std::ptr::null_mut(), mode)
-            };
-            assert!(!generated);
+            // SAFETY: The test's own live tables.
+            let generated =
+                unsafe { generate_landscape(&raw const table, GenWorldMode::GWM_NEWGAME) };
+            assert_eq!(generated, Err(crate::genworld::Failure::Abort));
             assert_eq!(CANCELLED.take(), Some(cancelled));
             map.with_world(|w| {
                 for tile in 0..64 * 64 {

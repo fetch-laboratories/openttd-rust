@@ -374,6 +374,29 @@ pub extern "C" fn openttd_test_world_set_abort_callback(callback: Option<GWAbort
     crate::genworld::generate_world_set_abort_callback(callback);
 }
 
+/// Observe world-generation progress updates (`is_set`, `cls`, `total`) and optionally abort (1).
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_test_observe_generation_progress(
+    observer: Option<crate::genworld::ProgressObserver>,
+) {
+    crate::genworld::set_progress_observer(observer);
+}
+
+/// `HandleGeneratingWorldAbortion`, for `generation-console.hpp` abort cancellation probes.
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_test_handle_generating_world_abortion() {
+    let _ = crate::genworld::handle_generating_world_abortion();
+}
+
+/// `SetGeneratingWorldProgress`, for fixtures that restore the enclosing progress stage.
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_test_set_generating_world_progress(cls: u8, total: u32) {
+    let _ = crate::genworld::set_generating_world_progress(
+        crate::genworld::GenWorldProgress::from_underlying(cls),
+        total,
+    );
+}
+
 /// `LoadHeightmap`, which has no production caller beside `GenerateLandscape`.
 /// # Safety
 /// As `landscape_generation::load_heightmap`; `filename` views live bytes.
@@ -471,30 +494,24 @@ pub unsafe extern "C" fn openttd_test_grf_text_dump(
     unsafe { crate::newgrf_text::visit(context, visitor) }
 }
 
-/// Exercise production object generation through native fixture storage, with the
-/// fixture's progress calls in `world` and no world frame.
+/// Exercise production object generation through native fixture storage.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_test_object_generate(
     s: *const crate::objects::ObjectServices,
-    world: &crate::genworld::WorldServices,
     out: *mut crate::services::CommandCost,
     tmp: *mut crate::services::CommandCost,
     aux: *mut crate::services::CommandCost,
 ) -> u8 {
-    let world = crate::genworld::GenWorld {
-        s: world,
-        frame: std::ptr::null_mut(),
-    };
-    u8::from(unsafe { crate::objects::generate_objects(s, &world, out, tmp, aux) })
+    u8::from(unsafe { crate::objects::generate_objects(s, out, tmp, aux) }.is_ok())
 }
 
-/// Exercise production tree generation with native fixture callbacks.
+/// Exercise production tree generation with native fixture callbacks. Returns 1 when aborted.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_test_trees_generate(
     services: *const crate::trees::TreeServices,
     shared: *const Services,
 ) -> u8 {
-    u8::from(unsafe { crate::trees::generate(services, shared) })
+    u8::from(unsafe { crate::trees::generate(services, shared) }.is_err())
 }
 
 /// `RecursiveCommandCounter` construction for the console fixtures, which hold the counter

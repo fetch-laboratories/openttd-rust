@@ -29,6 +29,12 @@
 #include "sprite-group-fixture.hpp"
 #include "tile_cmd.h"
 #include "genworld.h"
+#ifdef WITH_RUST
+extern "C" void openttd_test_set_generating_world_progress(uint8_t, uint32_t);
+static void RestoreGameStartProgress() { openttd_test_set_generating_world_progress(GWP_GAME_START, 1); }
+#else
+static void RestoreGameStartProgress() { SetGeneratingWorldProgress(GWP_GAME_START, 1); }
+#endif
 #include "strings_func.h"
 #include "error-messages-fixture.hpp"
 #include "table/strings.h"
@@ -348,7 +354,7 @@ static bool CommandsScenario()
 	auto [reused, extra, reused_id] = CommandProc<CMD_FOUND_TOWN>::Run(DoCommandFlag::Execute, Site(), TSZ_SMALL, false, TL_ORIGINAL, false, 0, "Reused town");
 	Cost("delete-reuse", reused, extra, reused_id); fmt::print(stderr, "TOWN deletion-reuse {}\n", reused.Succeeded() && reused_id == removed);
 	mode.Restore(); money.Restore(); other_money.Restore(); owner.Restore(); roads.Restore(); buildings.Restore(); rights.Restore(); bribes.Restore();
-	SetGeneratingWorldProgress(GWP_GAME_START, 1);
+	RestoreGameStartProgress();
 	Backup<GameMode> cleanup_mode(_game_mode, GM_EDITOR); Backup<CompanyID> cleanup_owner(_current_company, OWNER_DEITY);
 	while (Towns().GetNumItems() != 0) {
 		TownID last = (*Towns().Iterate().begin())->index;
@@ -603,7 +609,7 @@ static bool TownsScenario(std::span<std::string_view> args)
 		Backup<uint8_t> density(_settings_game.difficulty.number_towns, 0); Backup<uint16_t> custom(_settings_newgame.game_creation.custom_town_number, 65535);
 		for (uint8_t d = 0; d < 5; ++d) { density.Change(d); fmt::print(stderr, "TOWN default {} {}\n", d, GetDefaultTownsForMapSize()); } density.Restore(); custom.Restore();
 	}
-	mode.Restore(); money.Restore(); owner.Restore(); setting.Restore(); SetGeneratingWorldProgress(GWP_GAME_START, 1);
+	mode.Restore(); money.Restore(); owner.Restore(); setting.Restore(); RestoreGameStartProgress();
 	return true;
 }
 extern "C" void __real__Z22IConsoleStdLibRegisterv();

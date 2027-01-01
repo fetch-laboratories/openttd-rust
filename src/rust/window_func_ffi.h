@@ -19,7 +19,6 @@ extern "C" {
 extern Window *_focused_window; ///< Window that currently has focus.
 
 Window *OPENTTD_RUST_CALL openttd_rust_bring_window_to_front_by_id(WindowClass cls, int32_t number);
-void OPENTTD_RUST_CALL openttd_rust_close_all_non_vital_windows();
 void OPENTTD_RUST_CALL openttd_rust_show_vital_windows();
 void OPENTTD_RUST_CALL openttd_rust_close_company_windows(uint8_t id);
 void OPENTTD_RUST_CALL openttd_rust_do_select_company_manager_face(OpenTTDWindow *parent);

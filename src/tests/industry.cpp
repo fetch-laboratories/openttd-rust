@@ -10,7 +10,6 @@
 #include "../3rdparty/catch2/catch.hpp"
 #include "../industry.h"
 #include "abi_layout.hpp"
-#include "../rust/industry_generation_adapter.hpp"
 #include "../rust/industry_table.h"
 #include "../rust/industry_definition_ffi.h"
 #include "../rust/industry_resolver_ffi.h"
@@ -45,18 +44,6 @@ TEST_CASE("Industry - canonical native layouts")
 	REQUIRE(HISTORY_RECORDS == 61);
 	REQUIRE(sizeof(IndustryProducedHistory) == 4);
 	REQUIRE(sizeof(IndustryAcceptedHistory) == 4);
-}
-TEST_CASE("Industry - native generation handoff retains named cancellation")
-{
-	OpenTTDIndustryGenerationContext context;
-	CHECK(RunGenerationProgress(&context, [] { }));
-	CHECK(context.cancellation == nullptr);
-	CHECK_FALSE(RunGenerationProgress(&context, [] { throw AbortGenerateWorldSignal(); }));
-	REQUIRE(context.cancellation != nullptr);
-	bool aborted = false;
-	try { std::rethrow_exception(context.cancellation); }
-	catch (AbortGenerateWorldSignal &) { aborted = true; }
-	CHECK(aborted);
 }
 
 TEST_CASE("NewGRF sprite group records", "[industry]")

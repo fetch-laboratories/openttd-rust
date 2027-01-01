@@ -124,6 +124,8 @@ pub struct RustWindows {
     pub show_error_message: fn(WarningLevel, ErrorMessageData),
     /// `ShowFirstError`.
     pub show_first_error: fn(),
+    /// `ShowGenerateWorldProgress`.
+    pub show_generate_world_progress: fn(),
     /// `ShowGoalQuestion`.
     pub show_goal_question: fn(u16, GoalQuestionType, u32, EncodedString),
     /// `ShowIndustryViewWindow`.
@@ -360,6 +362,12 @@ pub(crate) fn show_first_error() {
     (rust_windows().show_first_error)();
 }
 
+/// `ShowGenerateWorldProgress` (`genworld.h`): show the window where a user can follow the
+/// process of the map generation.
+pub(crate) fn show_generate_world_progress() {
+    (rust_windows().show_generate_world_progress)();
+}
+
 /// `ShowGoalQuestion` (`gui.h`): display a goal question. `id` is the window number to use, `type`
 /// the type of question, and `button_mask` the buttons to display.
 pub(crate) fn show_goal_question(
@@ -513,6 +521,7 @@ pub(crate) const NO_WINDOWS: RustWindows = RustWindows {
     show_engine_preview_window: |_| {},
     show_error_message: |_, _| {},
     show_first_error: || {},
+    show_generate_world_progress: || {},
     show_goal_question: |_, _, _, _| {},
     show_industry_view_window: |_| {},
     show_join_status_window: || {},
