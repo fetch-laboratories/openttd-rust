@@ -4,7 +4,7 @@
 //! Every access runs under the game-state mutex, or at startup; each is a field-sized load or
 //! store that creates no reference and ends before the next call.
 use crate::afterload::sequence::reload_newgrf_data_from_gui;
-use crate::cheat_type::Cheats;
+use crate::cheat_type::{Cheat, Cheats};
 use crate::command_post;
 use crate::company;
 use crate::company_base;
@@ -31,7 +31,6 @@ use crate::vehicle_base::vehicles;
 use crate::window::installed::reset_signal_variant;
 use crate::window_func::{invalidate_window_classes_data, set_window_dirty};
 use crate::window_type::{WindowClass, WindowNumber};
-use std::mem::offset_of;
 
 /// `_cheats`: all the cheats.
 static CHEATS: GameState<Cheats> = GameState::new(Cheats::NONE);
@@ -51,124 +50,155 @@ pub(crate) fn initialize_cheats() {
     unsafe { cheats().write(Cheats::NONE) };
 }
 
-/// A `bool` member of `_cheats` at `offset`: one field-sized load.
-#[expect(
-    unsafe_code,
-    reason = "a field-sized load of the serialized static, under the module contract"
-)]
-fn flag(offset: usize) -> bool {
-    // SAFETY: The module's contract; `offset` names a `bool` member of `Cheats`.
-    unsafe { cheats().wrapping_byte_add(offset).cast::<bool>().read() }
+/// One `Cheat` entry inside `_cheats`, accessed field-by-field through `record_accessors!`.
+struct CheatRef(*mut Cheat);
+
+impl CheatRef {
+    crate::raw_field::record_accessors! {
+        self => self.0;
+        /// `Cheat::been_used`: has this cheat been used before?
+        @private set been_used, set_been_used: bool;
+        /// `Cheat::value`: whether this boolean cheat is active.
+        @private both value, set_value: bool;
+    }
 }
 
-/// Write a `bool` member of `_cheats` at `offset`: one field-sized store.
+/// Which `Cheat` entry of `_cheats` to project.
+#[derive(Clone, Copy)]
+enum CheatSlot {
+    MagicBulldozer,
+    SwitchCompany,
+    Money,
+    CrossingTunnels,
+    NoJetcrash,
+    ChangeDate,
+    SetupProd,
+    EditMaxHl,
+    StationRating,
+}
+
+/// Live raw pointer to one `Cheat` member of `_cheats`, without forming a reference to `_cheats`.
 #[expect(
     unsafe_code,
-    reason = "a field-sized store to the serialized static, under the module contract"
+    reason = "projects a field pointer from the live serialized `_cheats` static"
 )]
-fn set_flag(offset: usize, val: bool) {
-    // SAFETY: The module's contract; `offset` names a `bool` member of `Cheats`.
-    unsafe { cheats().wrapping_byte_add(offset).cast::<bool>().write(val) };
+fn cheat_ref(slot: CheatSlot) -> CheatRef {
+    let base = cheats();
+    // SAFETY: The module's contract keeps `_cheats` live; `addr_of_mut!` creates no reference.
+    let ptr = unsafe {
+        match slot {
+            CheatSlot::MagicBulldozer => std::ptr::addr_of_mut!((*base).magic_bulldozer),
+            CheatSlot::SwitchCompany => std::ptr::addr_of_mut!((*base).switch_company),
+            CheatSlot::Money => std::ptr::addr_of_mut!((*base).money),
+            CheatSlot::CrossingTunnels => std::ptr::addr_of_mut!((*base).crossing_tunnels),
+            CheatSlot::NoJetcrash => std::ptr::addr_of_mut!((*base).no_jetcrash),
+            CheatSlot::ChangeDate => std::ptr::addr_of_mut!((*base).change_date),
+            CheatSlot::SetupProd => std::ptr::addr_of_mut!((*base).setup_prod),
+            CheatSlot::EditMaxHl => std::ptr::addr_of_mut!((*base).edit_max_hl),
+            CheatSlot::StationRating => std::ptr::addr_of_mut!((*base).station_rating),
+        }
+    };
+    CheatRef(ptr)
 }
 
 /// `_cheats.magic_bulldozer.value`.
 #[must_use]
 pub fn magic_bulldozer() -> bool {
-    flag(offset_of!(Cheats, magic_bulldozer.value))
+    cheat_ref(CheatSlot::MagicBulldozer).value()
 }
 
 /// Store `_cheats.magic_bulldozer.value`.
 pub fn set_magic_bulldozer(val: bool) {
-    set_flag(offset_of!(Cheats, magic_bulldozer.value), val);
+    cheat_ref(CheatSlot::MagicBulldozer).set_value(val);
 }
 
 /// Store `_cheats.magic_bulldozer.been_used`.
 pub fn set_magic_bulldozer_been_used(val: bool) {
-    set_flag(offset_of!(Cheats, magic_bulldozer.been_used), val);
+    cheat_ref(CheatSlot::MagicBulldozer).set_been_used(val);
 }
 
 /// Store `_cheats.switch_company.been_used`.
 pub fn set_switch_company_been_used(val: bool) {
-    set_flag(offset_of!(Cheats, switch_company.been_used), val);
+    cheat_ref(CheatSlot::SwitchCompany).set_been_used(val);
 }
 
 /// Store `_cheats.money.been_used`.
 pub fn set_money_been_used(val: bool) {
-    set_flag(offset_of!(Cheats, money.been_used), val);
+    cheat_ref(CheatSlot::Money).set_been_used(val);
 }
 
 /// `_cheats.crossing_tunnels.value`.
 #[must_use]
 pub fn crossing_tunnels() -> bool {
-    flag(offset_of!(Cheats, crossing_tunnels.value))
+    cheat_ref(CheatSlot::CrossingTunnels).value()
 }
 
 /// Store `_cheats.crossing_tunnels.value`.
 pub fn set_crossing_tunnels(val: bool) {
-    set_flag(offset_of!(Cheats, crossing_tunnels.value), val);
+    cheat_ref(CheatSlot::CrossingTunnels).set_value(val);
 }
 
 /// Store `_cheats.crossing_tunnels.been_used`.
 pub fn set_crossing_tunnels_been_used(val: bool) {
-    set_flag(offset_of!(Cheats, crossing_tunnels.been_used), val);
+    cheat_ref(CheatSlot::CrossingTunnels).set_been_used(val);
 }
 
 /// `_cheats.no_jetcrash.value`.
 #[must_use]
 pub fn no_jetcrash() -> bool {
-    flag(offset_of!(Cheats, no_jetcrash.value))
+    cheat_ref(CheatSlot::NoJetcrash).value()
 }
 
 /// Store `_cheats.no_jetcrash.value`.
 pub fn set_no_jetcrash(val: bool) {
-    set_flag(offset_of!(Cheats, no_jetcrash.value), val);
+    cheat_ref(CheatSlot::NoJetcrash).set_value(val);
 }
 
 /// Store `_cheats.no_jetcrash.been_used`.
 pub fn set_no_jetcrash_been_used(val: bool) {
-    set_flag(offset_of!(Cheats, no_jetcrash.been_used), val);
+    cheat_ref(CheatSlot::NoJetcrash).set_been_used(val);
 }
 
 /// Store `_cheats.change_date.been_used`.
 pub fn set_change_date_been_used(val: bool) {
-    set_flag(offset_of!(Cheats, change_date.been_used), val);
+    cheat_ref(CheatSlot::ChangeDate).set_been_used(val);
 }
 
 /// `_cheats.setup_prod.value`.
 #[must_use]
 pub fn setup_prod() -> bool {
-    flag(offset_of!(Cheats, setup_prod.value))
+    cheat_ref(CheatSlot::SetupProd).value()
 }
 
 /// Store `_cheats.setup_prod.value`.
 pub fn set_setup_prod(val: bool) {
-    set_flag(offset_of!(Cheats, setup_prod.value), val);
+    cheat_ref(CheatSlot::SetupProd).set_value(val);
 }
 
 /// Store `_cheats.setup_prod.been_used`.
 pub fn set_setup_prod_been_used(val: bool) {
-    set_flag(offset_of!(Cheats, setup_prod.been_used), val);
+    cheat_ref(CheatSlot::SetupProd).set_been_used(val);
 }
 
 /// Store `_cheats.edit_max_hl.been_used`.
 pub fn set_edit_max_hl_been_used(val: bool) {
-    set_flag(offset_of!(Cheats, edit_max_hl.been_used), val);
+    cheat_ref(CheatSlot::EditMaxHl).set_been_used(val);
 }
 
 /// `_cheats.station_rating.value`.
 #[must_use]
 pub fn station_rating() -> bool {
-    flag(offset_of!(Cheats, station_rating.value))
+    cheat_ref(CheatSlot::StationRating).value()
 }
 
 /// Store `_cheats.station_rating.value`.
 pub fn set_station_rating(val: bool) {
-    set_flag(offset_of!(Cheats, station_rating.value), val);
+    cheat_ref(CheatSlot::StationRating).set_value(val);
 }
 
 /// Store `_cheats.station_rating.been_used`.
 pub fn set_station_rating_been_used(val: bool) {
-    set_flag(offset_of!(Cheats, station_rating.been_used), val);
+    cheat_ref(CheatSlot::StationRating).set_been_used(val);
 }
 
 /// `ClickChangeCompanyCheat`: handle changing of company (`change_direction` is `-1` or `+1`).

@@ -102,7 +102,11 @@ impl WindowHandler for MusicTrackSelectionWindow {
     }
 
     /// Some data on this window has become invalid.
+    ///
+    /// `gui_scope` tells whether the call is done from GUI scope; GUI-only work may not run when
+    /// not in GUI scope (see `InvalidateWindowData`).
     fn on_invalidate_data(&self, w: WindowRef, data: i32, gui_scope: bool) {
+        // You may not do everything when not in GUI scope; wait for the GUI-scope pass.
         if !gui_scope {
             return;
         }
@@ -579,7 +583,11 @@ impl WindowHandler for MusicWindow {
     }
 
     /// Some data on this window has become invalid.
+    ///
+    /// `gui_scope` tells whether the call is done from GUI scope; GUI-only work may not run when
+    /// not in GUI scope (see `InvalidateWindowData`).
     fn on_invalidate_data(&self, w: WindowRef, data: i32, gui_scope: bool) {
+        // You may not do everything when not in GUI scope; wait for the GUI-scope pass.
         if !gui_scope {
             return;
         }

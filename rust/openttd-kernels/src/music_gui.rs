@@ -9,14 +9,16 @@
 //! `InitializeMusic` from `music_gui.cpp`).
 //!
 //! Safety contract: every entry runs under the game-state mutex or during single-threaded
-//! startup, serializing access to `_music`. Every borrow of [`MUSIC`] ends before calling into
-//! the music driver, `BaseMedia`, or the window system.
+//! startup, serializing access to `_music`. `RefCell` enforces same-thread non-reentrant
+//! borrowing dynamically so safe callbacks cannot alias `&MusicSystem` with `&mut MusicSystem`.
 
-use crate::base_media_base::Set;
+use crate::base_media_base::{BaseSetKind, Set};
+use crate::base_media_func::base_set;
 use crate::base_media_music::{
     MusicSet, MusicSongInfo, NUM_SONGS_AVAILABLE, NUM_SONGS_CLASS, NUM_SONGS_PLAYLIST, set_ini_set,
 };
 use crate::game_state::GameState;
+use crate::industrytype::NativeVec;
 use crate::music_driver;
 use crate::openttd::GameMode;
 use crate::random_func::interactive_random;
@@ -25,6 +27,7 @@ use crate::session::game_mode;
 use crate::settings_type::{MusicSettings, settings_client};
 use crate::window_func::invalidate_window_data;
 use crate::window_type::{WindowClass, WindowNumber, WindowNumberEnum};
+use std::cell::RefCell;
 
 /// `MusicSystem::PlaylistChoices`: available music playlists.
 #[repr(transparent)]
@@ -90,6 +93,9 @@ struct MusicSystem {
     playlist_position: i32,
     /// Unshuffled song lists for each [`PlaylistChoices`] entry.
     standard_playlists: [Vec<PlaylistEntry>; PLAYLIST_COUNT],
+    /// Moved-from tail slot exposed when `PlaylistRemove` leaves `playlist_position` at
+    /// `active_playlist.len()`, preserving the pinned `std::vector::erase` display state safely.
+    stale_current: Option<PlaylistEntry>,
 }
 
 impl MusicSystem {
@@ -101,6 +107,7 @@ impl MusicSystem {
             selected_playlist: PlaylistChoices::PLCH_ALLMUSIC,
             playlist_position: 0,
             standard_playlists: [const { Vec::new() }; PLAYLIST_COUNT],
+            stale_current: None,
         }
     }
 
@@ -111,6 +118,7 @@ impl MusicSystem {
             playlist.clear();
         }
         self.music_set.clear();
+        self.stale_current = None;
 
         // Build standard playlists, and a list of available music
         for i in 0..NUM_SONGS_AVAILABLE {
@@ -190,8 +198,8 @@ impl MusicSystem {
     /// `MusicSystem::Shuffle` state mutation (without settings/window side effects).
     fn shuffle_with(&mut self, mut next_random: impl FnMut() -> u32) {
         let set_index = self.get_set_index();
-        self.active_playlist =
-            self.standard_playlists[usize::from(self.selected_playlist.to_underlying())].clone();
+        self.active_playlist
+            .clone_from(&self.standard_playlists[usize::from(self.selected_playlist.to_underlying())]);
         let len = self.active_playlist.len();
         for i in 0..len {
             let shuffle_index = (next_random() as usize) % (len - i);
@@ -203,8 +211,8 @@ impl MusicSystem {
     /// `MusicSystem::Unshuffle` state mutation (without settings/window side effects).
     fn unshuffle_inner(&mut self) {
         let set_index = self.get_set_index();
-        self.active_playlist =
-            self.standard_playlists[usize::from(self.selected_playlist.to_underlying())].clone();
+        self.active_playlist
+            .clone_from(&self.standard_playlists[usize::from(self.selected_playlist.to_underlying())]);
         self.set_position_by_set_index(set_index);
     }
 
@@ -263,6 +271,11 @@ impl MusicSystem {
             self.active_playlist.push(entry);
         }
 
+        if usize::try_from(self.playlist_position).is_ok_and(|pos| pos < self.active_playlist.len())
+        {
+            self.stale_current = None;
+        }
+
         Some(should_play)
     }
 
@@ -289,7 +302,25 @@ impl MusicSystem {
             return None;
         }
 
+        // Capture the tail entry before removal so that if `playlist_position` stays at the old
+        // last index (`active_playlist.len()`), `current_song` safely matches pinned 15.3's
+        // moved-from slot (same track metadata, empty title/filename).
+        let tail_before_remove = self.active_playlist.last().cloned();
         let song = self.active_playlist.remove(song_index);
+        if self.active_playlist.is_empty()
+            || usize::try_from(self.playlist_position)
+                .is_ok_and(|pos| pos < self.active_playlist.len())
+        {
+            self.stale_current = None;
+        } else if usize::try_from(self.playlist_position)
+            .is_ok_and(|pos| pos == self.active_playlist.len())
+        {
+            self.stale_current = tail_before_remove.map(|mut entry| {
+                entry.song.songname = NativeVec::new();
+                entry.song.filename = NativeVec::new();
+                entry
+            });
+        }
 
         let pl = usize::from(self.selected_playlist.to_underlying());
         let playlist = &mut self.standard_playlists[pl];
@@ -322,6 +353,7 @@ impl MusicSystem {
         reason = "active_playlist holds at most NUM_SONGS_PLAYLIST (32) songs"
     )]
     fn change_playlist_position(&mut self, ofs: i32) {
+        self.stale_current = None;
         if self.active_playlist.is_empty() {
             self.playlist_position = 0;
         } else {
@@ -362,29 +394,36 @@ impl MusicSystem {
             settings_pl[num].set((song.set_index as u8) + 1);
         }
     }
+    /// Safe lookup for `MusicSystem::GetCurrentSong` when playing.
+    fn current_entry(&self) -> Option<PlaylistEntry> {
+        usize::try_from(self.playlist_position)
+            .ok()
+            .and_then(|pos| self.active_playlist.get(pos))
+            .cloned()
+            .or_else(|| self.stale_current.clone())
+    }
 }
 
-/// `_music`: process-wide music playback state.
-static MUSIC: GameState<MusicSystem> = GameState::new(MusicSystem::new());
+/// Process-wide music playback state (`_music`). `RefCell` enforces non-reentrant borrowing on
+/// the game thread so safe closures cannot alias `&MusicSystem` with `&mut MusicSystem`.
+static MUSIC: GameState<RefCell<MusicSystem>> = GameState::new(RefCell::new(MusicSystem::new()));
 
-/// Borrow `_music` immutably for a short closure that enters no window or driver.
-#[expect(
-    unsafe_code,
-    reason = "borrows the serialized static under the module contract"
-)]
+/// Borrow [`MUSIC`] for reading. Panics if a closure re-enters a writer on the same thread.
+#[expect(unsafe_code, reason = "borrows the serialized music state via RefCell")]
 fn with_music<R>(f: impl FnOnce(&MusicSystem) -> R) -> R {
-    // SAFETY: The module's contract; the borrow ends when `f` returns.
-    unsafe { f(&*MUSIC.get()) }
+    // SAFETY: Accesses are serialized by the game-state mutex or single-threaded startup;
+    // `RefCell` enforces same-thread aliasing rules dynamically across callbacks.
+    f(&unsafe { &*MUSIC.get() }.borrow())
 }
 
-/// Borrow `_music` mutably for a short closure that enters no window or driver.
+/// Borrow [`MUSIC`] for mutation. Panics if a closure re-enters any borrow on the same thread.
 #[expect(
     unsafe_code,
-    reason = "borrows the serialized static under the module contract"
+    reason = "borrows the serialized music state mutably via RefCell"
 )]
 fn with_music_mut<R>(f: impl FnOnce(&mut MusicSystem) -> R) -> R {
-    // SAFETY: The module's contract; the borrow ends when `f` returns.
-    unsafe { f(&mut *MUSIC.get()) }
+    // SAFETY: As in `with_music`.
+    f(&mut unsafe { &*MUSIC.get() }.borrow_mut())
 }
 
 /// `BaseMusic::GetUsedSet()`: the active music set.
@@ -393,10 +432,8 @@ fn with_music_mut<R>(f: impl FnOnce(&mut MusicSystem) -> R) -> R {
     reason = "dereferences the process-lifetime base music set"
 )]
 fn used_music_set() -> &'static MusicSet {
-    let ptr = MusicSet::media().get_used_set();
-    native_assert!(!ptr.is_null());
     // SAFETY: `BaseMedia::GetUsedSet` returns a process-lifetime set once initialized.
-    unsafe { &*ptr }
+    unsafe { &*MusicSet::media().get_used_set() }
 }
 
 /// `BaseMusic::GetUsedSet()->num_available`: number of valid songs in the active music set.
@@ -426,8 +463,10 @@ pub fn change_playlist(pl: PlaylistChoices) {
     if game_mode() != GameMode::GM_MENU || pl == PlaylistChoices::PLCH_THEMEONLY {
         with_music_mut(|m| {
             m.selected_playlist = pl;
-            m.active_playlist = m.standard_playlists[usize::from(pl.to_underlying())].clone();
+            m.active_playlist
+                .clone_from(&m.standard_playlists[usize::from(pl.to_underlying())]);
             m.playlist_position = 0;
+            m.stale_current = None;
         });
 
         if settings_client().music.shuffle.get() {
@@ -619,16 +658,13 @@ pub fn is_shuffle() -> bool {
 }
 
 /// `MusicSystem::GetCurrentSong`: return the current song, or a dummy if none.
-#[expect(
-    clippy::cast_sign_loss,
-    reason = "when is_playing() is true, playlist_position is a valid index into active_playlist"
-)]
 #[must_use]
 pub fn current_song() -> PlaylistEntry {
     if !is_playing() {
         return PlaylistEntry::from_set(used_music_set(), 0);
     }
-    with_music(|m| m.active_playlist[m.playlist_position as usize].clone())
+    with_music(MusicSystem::current_entry)
+        .unwrap_or_else(|| PlaylistEntry::from_set(used_music_set(), 0))
 }
 
 /// `MusicSystem::PlaylistAdd`: append a song to a custom playlist. Always adds to the currently
@@ -720,19 +756,11 @@ pub(crate) fn music_loop() {
 }
 
 /// `ChangeMusicSet`: change the configured music set and reset playback.
-#[expect(
-    unsafe_code,
-    reason = "dereferences the process-lifetime base music set at `index`"
-)]
 pub fn change_music_set(index: i32) {
     if MusicSet::media().get_index_of_used_set() == index {
         return;
     }
-    let set_ptr = MusicSet::media().get_set(index);
-    native_assert!(!set_ptr.is_null());
-    // SAFETY: `BaseMedia::GetSet` returns a process-lifetime set for a valid index.
-    let name = unsafe { &*set_ptr }.base.name.to_vec();
-    change_music_set_by_name(&name);
+    change_music_set_by_name(base_set(BaseSetKind::MUSIC, index).name());
 }
 
 /// `InitializeMusic`: prepare the music system for use. Called from `InitializeGame`.
@@ -744,7 +772,6 @@ pub(crate) fn initialize_music() {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::industrytype::NativeVec;
     use std::cell::Cell;
 
     fn make_test_music_set(songs: &[(usize, &str, &str, i32)]) -> MusicSet {
@@ -1037,5 +1064,44 @@ mod tests {
 
         music.change_playlist_position(8);
         assert_eq!(music.playlist_position, 1);
+    }
+
+    #[test]
+    fn playlist_remove_earlier_track_preserves_stale_display_slot_until_transport() {
+        let set = make_test_music_set(&[
+            (1, "Ragtime One", "rag1.mid", 0),
+            (2, "Ragtime Two", "rag2.mid", 0),
+        ]);
+        let settings = empty_music_settings();
+        let mut music = MusicSystem::new();
+        music.build_playlists(&set, &settings);
+        music.selected_playlist = PlaylistChoices::PLCH_CUSTOM1;
+
+        assert_eq!(music.playlist_add_with(0, true, false, || 0), Some(true));
+        assert_eq!(music.playlist_add_with(1, true, false, || 0), Some(false));
+        // Advance to the second track (index 1, tracknr 3, "Ragtime Two").
+        music.change_playlist_position(1);
+        assert_eq!(music.playlist_position, 1);
+
+        // Remove the first track (index 0) while unshuffled: pos (0) != playlist_position (1),
+        // so playback does not restart and playlist_position remains 1 == active_playlist.len().
+        assert_eq!(music.playlist_remove_inner(0, true, false), Some(false));
+        assert_eq!(music.active_playlist.len(), 1);
+        assert_eq!(music.playlist_position, 1);
+
+        // Reading the current song does not panic and preserves the moved-from track number with
+        // an empty title/filename, matching pinned 15.3.
+        let stale = music.current_entry().expect("stale slot present");
+        assert_eq!(stale.song.tracknr, 3);
+        assert!(stale.song.songname.is_empty());
+        assert!(stale.song.filename.is_empty());
+
+        // Subsequent transport wraps back into the live playlist and clears the stale slot.
+        music.change_playlist_position(1);
+        assert_eq!(music.playlist_position, 0);
+        assert!(music.stale_current.is_none());
+        let resumed = music.current_entry().expect("live entry");
+        assert_eq!(resumed.song.tracknr, 3);
+        assert_eq!(resumed.song.songname.as_slice(), b"Ragtime Two");
     }
 }
