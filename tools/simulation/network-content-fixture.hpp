@@ -54,7 +54,6 @@ void openttd_rust_content_close() noexcept;
 void openttd_rust_content_connect() noexcept;
 void openttd_rust_content_download(uint32_t *files, uint32_t *bytes, bool fallback) noexcept;
 ContentInfo *const *openttd_rust_content_infos(size_t *count) noexcept;
-void openttd_rust_content_remove_callback(ContentCallback *) noexcept;
 void openttd_rust_content_request_ids(const ContentID *ids, size_t count) noexcept;
 void openttd_rust_content_request_type(uint8_t type) noexcept;
 void openttd_rust_content_request_vector(ContentInfo **infos, size_t count, bool send_md5sum) noexcept;
@@ -157,7 +156,6 @@ public:
 		[[maybe_unused]] static const bool bound = (openttd_rust_content_bind(&GetRustContentServices()), true);
 		openttd_rust_content_add_callback(cb);
 	}
-	static void RemoveCallback(ContentCallback *cb) { openttd_rust_content_remove_callback(cb); }
 };
 
 inline constexpr ClientNetworkContentSocketHandler _network_content_client;

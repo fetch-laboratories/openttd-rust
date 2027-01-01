@@ -30,13 +30,13 @@ use openttd_kernels::gui_api::{
     WindowNumberEnum, WindowPosition, WindowRef, centre_bounds, clamp, close_window_by_class,
     close_window_by_id, connect_failure, create_payload_preview, ctrl_pressed, draw_frame_rect,
     draw_string, draw_string_multi_line, find_window_by_id, get_height, get_main_window,
-    get_param_max_digits, get_param_max_value, get_string, get_string_bounding_box, join_progress,
-    make_drop_down_list_string_item, maxdim, network_disconnect, network_validate_our_client_name,
-    network_validate_server_name, new_window, open_browser, parse_signed_integer_clamped,
-    screen_size, send_auth_response, set_is_network_server, set_left_button_clicked,
-    set_string_setting, setting_span, settings_client, show_generate_landscape,
-    show_save_load_dialog, start_new_game_without_gui, start_turn_connection, switch_to_mode,
-    widget_dimensions,
+    get_param_max_digits, get_param_max_value, get_string, get_string_bounding_box,
+    get_string_id_bounding_box, join_progress, make_drop_down_list_string_item, maxdim,
+    network_disconnect, network_validate_our_client_name, network_validate_server_name, new_window,
+    open_browser, parse_signed_integer_clamped, screen_size, send_auth_response,
+    set_is_network_server, set_left_button_clicked, set_string_setting, setting_span,
+    settings_client, show_generate_landscape, show_save_load_dialog, start_new_game_without_gui,
+    start_turn_connection, switch_to_mode, widget_dimensions,
 };
 use openttd_kernels::language::current_text_dir;
 use openttd_kernels::network_internal::NetworkJoinStatus;
@@ -874,7 +874,8 @@ struct NetworkAskSurveyWindow;
 impl WindowHandler for NetworkAskSurveyWindow {
     fn update_widget_size(&self, _w: WindowRef, widget: WidgetID, size: &mut WidgetSize) {
         if widget == WID_NAS_TEXT {
-            size.size = bounding_box(&get_string(STR_NETWORK_ASK_SURVEY_TEXT, []));
+            size.size =
+                get_string_id_bounding_box(STR_NETWORK_ASK_SURVEY_TEXT, FontSize::FS_NORMAL);
         }
     }
 

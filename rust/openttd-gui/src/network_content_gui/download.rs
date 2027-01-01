@@ -18,7 +18,7 @@ use openttd_kernels::gui_api::{
     WindowClass, WindowDefaultFlag, WindowDefaultFlags, WindowHandler, WindowNumber,
     WindowNumberEnum, WindowPosition, WindowRef, base_media_find_sets, centre_bounds,
     close_window_by_id, content_add_window_callback, content_cancel,
-    content_download_selected_content, content_remove_window_callback, draw_frame_rect,
+    content_download_selected_content_with, content_remove_window_callback, draw_frame_rect,
     draw_string, draw_string_multi_line, find_window_by_id, get_height, get_param_max_digits,
     get_string, get_string_bounding_box, invalidate_window_data, new_window,
     request_newgrf_scan_default, rescan_ai, rescan_game, rescan_scenarios, set_window_dirty,
@@ -54,6 +54,9 @@ pub(crate) struct BaseDownloadStatus {
     cur_id: Cell<ContentID>,
     /// The current name of the downloaded file.
     name: WindowCell<Vec<u8>>,
+    /// True while `BaseDownloadStatus::init` is running (mirrors C++ base-constructor dispatch
+    /// before derived construction and `InitNested` finish).
+    constructing: Cell<bool>,
 }
 
 impl BaseDownloadStatus {
@@ -66,21 +69,30 @@ impl BaseDownloadStatus {
             downloaded_files: Cell::new(0),
             cur_id: Cell::new(ContentID::INVALID_CONTENT_ID),
             name: WindowCell::new(Vec::new()),
+            constructing: Cell::new(false),
         }
     }
 
+    /// Whether `BaseDownloadStatus::init` is still constructing the base window.
+    pub(crate) fn is_constructing(&self) -> bool {
+        self.constructing.get()
+    }
+
     /// Constructor body of `BaseNetworkContentDownloadStatusWindow`: registers callbacks, starts
-    /// downloading selected content, and finishes nested widget initialization.
+    /// downloading selected content (publishing totals before HTTP/TCP dispatch), and finishes
+    /// nested widget initialization.
     pub(crate) fn init(&self, w: WindowRef, callbacks: &'static ContentWindowCallbacks) {
+        self.constructing.set(true);
         content_add_window_callback(w, callbacks);
-        let (mut total_files, mut total_bytes) = (0, 0);
-        content_download_selected_content(&mut total_files, &mut total_bytes, false);
-        self.total_files.set(total_files);
-        self.total_bytes.set(total_bytes);
+        content_download_selected_content_with(false, |total_files, total_bytes| {
+            self.total_files.set(total_files);
+            self.total_bytes.set(total_bytes);
+        });
 
         w.init_nested(WindowNumber::from(
             WindowNumberEnum::WN_NETWORK_STATUS_WINDOW_CONTENT_DOWNLOAD,
         ));
+        self.constructing.set(false);
     }
 
     /// `BaseNetworkContentDownloadStatusWindow::Close`.
@@ -281,6 +293,9 @@ impl NetworkContentDownloadStatusWindow {
         let ci = unsafe { &*ci };
         w.with_state(|this: &Self| {
             this.base.on_download_progress(w, ci, bytes);
+            if this.base.is_constructing() {
+                return;
+            }
             this.received_types
                 .set(this.received_types.get().set(ci.r#type()));
 

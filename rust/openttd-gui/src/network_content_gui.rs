@@ -38,15 +38,16 @@ use openttd_kernels::gui_api::{
     SPR_BOX_EMPTY, SortButtonState, StringFilter, TextStyle, TextfileType, WarningLevel,
     WidgetDimensions, WidgetID, WidgetSize, WidgetType, WindowCell, WindowClass,
     WindowDefaultFlags, WindowHandler, WindowNumber, WindowNumberEnum, WindowPosition, WindowRef,
-    append_list_separator, array_as_hex, bring_window_to_front_by_id, close_window_by_id,
+    append_list_separator, bring_window_to_front_by_id, close_window_by_id,
     content_add_window_callback, content_clear, content_remove_window_callback,
     content_request_list_infos, content_request_list_type, content_reverse_lookup_tree_dependency,
     content_select_all, content_select_upgrade, content_toggle_selected_state,
     content_unselect_all, content_with_infos, draw_sprite_ignore_padding, draw_string,
-    draw_string_multi_line, find_window_by_id, get_colour_gradient, get_content_info_sub_dir,
-    get_encoded_string, get_height, get_scaled_sprite_size, get_string, get_string_bounding_box,
-    gfx_fill_rect, is_inside_bs, maxdim, new_window, open_browser, sort_button_width,
-    str_natural_compare, terminate_thrown, widget_dimensions,
+    draw_string_multi_line, find_index, find_window_by_id, format_array_as_hex,
+    get_colour_gradient, get_content_info_sub_dir, get_encoded_string, get_height,
+    get_scaled_sprite_size, get_string, get_string_id_bounding_box, gfx_fill_rect, is_inside_bs,
+    maxdim, new_window, open_browser, sort_button_width, str_natural_compare, terminate_thrown,
+    widget_dimensions,
 };
 use openttd_kernels::language::current_text_dir;
 use openttd_kernels::services_assert::{native_assert, not_reached};
@@ -90,7 +91,7 @@ use openttd_kernels::widgets::{
     WID_NCL_TEXTFILE, WID_NCL_TYPE, WID_NCL_UNSELECT,
 };
 use std::cell::Cell;
-use std::fmt::Write as _;
+use std::io::Write as _;
 
 /// Whether the user accepted to enter external websites during this session
 /// (`_accepted_external_search`).
@@ -205,17 +206,16 @@ fn external_search_url(
         url.extend_from_slice(b"do=searchgrfid&q=");
 
         let mut first = true;
+        let mut md5_hex = [0_u8; 32];
         for (unique_id, md5sum) in missing_grfs {
             if !first {
                 url.push(b',');
             }
             first = false;
 
-            let mut id_buf = std::string::String::with_capacity(8);
-            let _ = write!(id_buf, "{unique_id:08X}");
-            url.extend_from_slice(id_buf.as_bytes());
-            url.push(b':');
-            url.extend_from_slice(&array_as_hex(&md5sum));
+            let _ = write!(url, "{unique_id:08X}:");
+            format_array_as_hex(&md5sum, &mut md5_hex);
+            url.extend_from_slice(&md5_hex);
         }
     } else {
         url.extend_from_slice(b"do=searchtext&q=");
@@ -229,9 +229,7 @@ fn external_search_url(
 
             // Escape special chars, such as &%,=
             if byte < 0x30 {
-                let mut esc = std::string::String::with_capacity(3);
-                let _ = write!(esc, "%{byte:02X}");
-                url.extend_from_slice(esc.as_bytes());
+                let _ = write!(url, "%{byte:02X}");
             } else {
                 url.push(byte);
             }
@@ -309,17 +307,18 @@ impl NetworkContentListWindow {
 
     /// Build the URL for `OpenExternalSearch` without entering any window or OS call.
     fn build_external_search_url(&self) -> Vec<u8> {
-        let missing = self.content.with(|content| {
-            content
-                .iter()
-                .filter_map(|&ci| {
+        if self.auto_select {
+            self.content.with(|content| {
+                let missing = content.iter().filter_map(|&ci| {
                     let ci = Self::info(ci);
                     (ci.state() == ContentInfoState::DoesNotExist)
                         .then_some((ci.unique_id, ci.md5sum))
-                })
-                .collect::<Vec<_>>()
-        });
-        external_search_url(self.auto_select, &self.filter_editbox.text(), missing)
+                });
+                external_search_url(true, &[], missing)
+            })
+        } else {
+            external_search_url(false, &self.filter_editbox.text(), std::iter::empty())
+        }
     }
 
     /// `OpenExternalSearch`: search external websites for content.
@@ -377,12 +376,12 @@ impl NetworkContentListWindow {
     fn type_sorter(a: &*const ContentInfo, b: &*const ContentInfo) -> bool {
         let (ai, bi) = (Self::info(*a), Self::info(*b));
         let mut r = 0;
-        if ai.r#type != bi.r#type {
+        if ai.r#type() != bi.r#type() {
             // SAFETY: Serialized on the main thread; `CONTENT_TYPE_STRS` is not mutated during sort.
             let strs = unsafe { &*CONTENT_TYPE_STRS.get() };
             r = str_natural_compare(
-                &strs[usize::from(ai.r#type)],
-                &strs[usize::from(bi.r#type)],
+                &strs[usize::from(ai.r#type().to_underlying())],
+                &strs[usize::from(bi.r#type().to_underlying())],
                 false,
             );
         }
@@ -395,7 +394,7 @@ impl NetworkContentListWindow {
     /// `StateSorter`: sort content by state, then type, then name.
     fn state_sorter(a: &*const ContentInfo, b: &*const ContentInfo) -> bool {
         let (ai, bi) = (Self::info(*a), Self::info(*b));
-        let r = i32::from(ai.state) - i32::from(bi.state);
+        let r = i32::from(ai.state().to_underlying()) - i32::from(bi.state().to_underlying());
         if r == 0 {
             return Self::type_sorter(a, b);
         }
@@ -403,11 +402,6 @@ impl NetworkContentListWindow {
     }
 
     /// `SortContentList`: sort the content list and keep `list_pos` on `selected`.
-    #[expect(
-        clippy::cast_possible_truncation,
-        clippy::cast_possible_wrap,
-        reason = "list_pos is an i32 index into the content list, as in the original"
-    )]
     fn sort_content_list(&self) {
         let sorted = self.content.with_mut(|content| {
             let sorter: fn(&*const ContentInfo, &*const ContentInfo) -> bool =
@@ -426,9 +420,9 @@ impl NetworkContentListWindow {
         let selected = self.selected.get();
         let idx = self
             .content
-            .with(|content| content.iter().position(|&ci| ci == selected));
-        if let Some(idx) = idx {
-            self.list_pos.set(idx as i32);
+            .with(|content| find_index(content, &selected));
+        if idx >= 0 {
+            self.list_pos.set(idx);
         }
     }
 
@@ -466,11 +460,6 @@ impl NetworkContentListWindow {
     }
 
     /// `FilterContentList`: apply text and type filters in two passes.
-    #[expect(
-        clippy::cast_possible_truncation,
-        clippy::cast_possible_wrap,
-        reason = "list_pos is an i32 index into the content list, as in the original"
-    )]
     fn filter_content_list(&self) {
         if !self.filter_state.get() {
             return;
@@ -499,9 +488,9 @@ impl NetworkContentListWindow {
         let selected = self.selected.get();
         let idx = self
             .content
-            .with(|content| content.iter().position(|&ci| ci == selected));
-        if let Some(idx) = idx {
-            self.list_pos.set(idx as i32);
+            .with(|content| find_index(content, &selected));
+        if idx >= 0 {
+            self.list_pos.set(idx);
             return;
         }
 
@@ -696,7 +685,8 @@ impl NetworkContentListWindow {
 
         // And fill the rest of the details when there's information to place there.
         let subtitle_id = StringID::from_base(
-            STR_CONTENT_DETAIL_SUBTITLE_UNSELECTED.base() + u32::from(selected.state),
+            STR_CONTENT_DETAIL_SUBTITLE_UNSELECTED.base()
+                + u32::from(selected.state().to_underlying()),
         );
         draw_string_multi_line(
             Rect {
@@ -981,10 +971,7 @@ impl WindowHandler for NetworkContentListWindow {
                     ..ContentType::CONTENT_TYPE_END.to_underlying()
                 {
                     let str_id = content_type_string_id(ContentType::from_underlying(i));
-                    d = maxdim(
-                        d,
-                        get_string_bounding_box(&get_string(str_id, []), FontSize::FS_NORMAL),
-                    );
+                    d = maxdim(d, get_string_id_bounding_box(str_id, FontSize::FS_NORMAL));
                 }
                 size.size.width = size.size.width.max(d.width + size.padding.width);
             }

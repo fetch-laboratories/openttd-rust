@@ -47,7 +47,7 @@ pub use crate::bridge_gui::BuildBridgeData;
 pub use crate::bridge_gui::is_bridge_available;
 pub use crate::bridge_gui::list_buildable_bridges;
 pub use crate::bridge_type::BridgeType;
-pub use crate::byte_strings::array_as_hex;
+pub use crate::byte_strings::format_array_as_hex;
 pub use crate::byte_strings::native_str_ends_with_ignore_case;
 pub use crate::cargo_flow::FlowStat;
 pub use crate::cargo_flow::FlowStatMap;
@@ -435,7 +435,7 @@ pub use crate::network_content::add_window_callback as content_add_window_callba
 pub use crate::network_content::cancel as content_cancel;
 pub use crate::network_content::clear as content_clear;
 pub use crate::network_content::connect as content_connect;
-pub use crate::network_content::download_selected_content as content_download_selected_content;
+pub use crate::network_content::download_selected_content_with as content_download_selected_content_with;
 pub use crate::network_content::remove_window_callback as content_remove_window_callback;
 pub use crate::network_content::request_content_list_infos as content_request_list_infos;
 pub use crate::network_content::request_content_list_type as content_request_list_type;

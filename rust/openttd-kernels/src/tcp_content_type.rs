@@ -16,6 +16,7 @@ use crate::textfile_type::TextfileType;
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct ContentInfoState(u8);
+crate::enum_type::impl_underlying!(ContentInfoState, u8; to_underlying);
 
 impl ContentInfoState {
     /// The content has not been selected.

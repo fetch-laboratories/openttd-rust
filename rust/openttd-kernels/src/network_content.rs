@@ -710,10 +710,10 @@ pub fn request_content_list_infos(infos: Vec<ContentInfo>, send_md5sum: bool) {
     }
 }
 
-/// `DownloadSelectedContent`: start downloading all selected content, writing file and byte
-/// totals into `files` and `bytes`.
-pub fn download_selected_content(files: &mut u32, bytes: &mut u32, fallback: bool) {
-    *bytes = 0;
+/// `DownloadSelectedContent`: start downloading all selected content, invoking `on_totals` with the
+/// selected file and byte totals at the original out-param observation point before dispatch.
+pub fn download_selected_content_with(fallback: bool, on_totals: impl FnOnce(u32, u32)) {
+    let mut bytes = 0_u32;
 
     let mut content = Vec::new();
     with(|c| {
@@ -723,17 +723,15 @@ pub fn download_selected_content(files: &mut u32, bytes: &mut u32, fallback: boo
                 continue;
             }
             content.push(ci.id());
-            *bytes = bytes.wrapping_add(ci.filesize);
+            bytes = bytes.wrapping_add(ci.filesize);
         }
     });
 
-    #[allow(clippy::cast_possible_truncation)]
-    {
-        *files = content.len() as u32;
-    }
+    let files = u32::try_from(content.len()).unwrap_or(u32::MAX);
+    on_totals(files, bytes);
 
     // If there is nothing to download, do nothing.
-    if *files == 0 {
+    if files == 0 {
         return;
     }
 
@@ -744,6 +742,14 @@ pub fn download_selected_content(files: &mut u32, bytes: &mut u32, fallback: boo
     } else {
         download_selected_content_http(&content);
     }
+}
+
+/// `ClientNetworkContentSocketHandler::DownloadSelectedContent`.
+pub(crate) fn download_selected_content(files: &mut u32, bytes: &mut u32, fallback: bool) {
+    download_selected_content_with(fallback, |f, b| {
+        *files = f;
+        *bytes = b;
+    });
 }
 
 fn download_selected_content_http(content: &[ContentID]) {
@@ -1811,25 +1817,6 @@ fn add_callback(cb: *mut ContentCallback) {
 #[expect(unsafe_code, reason = "an export C++ calls by name")]
 pub extern "C" fn openttd_rust_content_add_callback(cb: *mut ContentCallback) {
     add_callback(cb);
-}
-
-/// `callbacks.erase(find(cb))`; libstdc++ erasing `end()` drops the last element.
-fn remove_callback(cb: *mut ContentCallback) {
-    let cb = Callback::Native(cb);
-    with(|c| match c.callbacks.iter().position(|&x| x == cb) {
-        Some(index) => {
-            c.callbacks.remove(index);
-        }
-        None => {
-            c.callbacks.pop();
-        }
-    });
-}
-
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "an export C++ calls by name")]
-pub extern "C" fn openttd_rust_content_remove_callback(cb: *mut ContentCallback) {
-    remove_callback(cb);
 }
 
 #[cfg(test)]

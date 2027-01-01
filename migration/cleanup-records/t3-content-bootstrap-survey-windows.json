@@ -3,7 +3,7 @@
     "kind": "growth",
     "counter": "tools_cpp",
     "added": {
-      "tools/simulation/network-content-fixture.hpp": 135
+      "tools/simulation/network-content-fixture.hpp": 133
     },
     "reason": "Moved the C++ content client face (ContentCallback, _network_content_client, GetRustContentServices, MakeContentInfo/ContentInfoPtr/ContentVector), HTTP callback face (HTTPCallback, NetworkHTTPSocketHandler, GetRustHttpCallbackServices), and survey transmitter face (_survey.Transmit) out of src/ (deleting src/network/core/http.h, src/network/network_survey.{cpp,h}, src/rust/{http,network_content,survey}_ffi.h, and trimming src/network/{network_content.h,core/tcp_content_type.h,network.cpp}) into tools/simulation/network-content-fixture.hpp for the kept #736 content_protocol-console.cpp fixture and tools/migration/windows-abi.cpp.",
     "existing_alternatives": "Keeping ContentCallback, HTTPCallback, _network_content_client, NetworkHTTPSocketHandler, and NetworkSurveyHandler in src/ solely for content_protocol-console.cpp retains dead production C++ headers and glue in src/ after all production windows and survey handlers ported to Rust; moving them to tools/simulation/network-content-fixture.hpp matches tools/simulation/network-game-fixture.hpp (#1519 PR 1) and retires 355 lines of fork glue from src/.",

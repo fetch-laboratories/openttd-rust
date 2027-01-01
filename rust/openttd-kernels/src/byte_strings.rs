@@ -137,7 +137,7 @@ pub(crate) fn strtolower(bytes: &mut [u8], offset: usize) -> bool {
 
 /// `FormatArrayAsHex`: write a continuous uppercase hex string into its native
 /// pre-sized storage. The input and output are disjoint.
-pub(crate) fn format_array_as_hex(bytes: &[u8], output: &mut [u8]) {
+pub fn format_array_as_hex(bytes: &[u8], output: &mut [u8]) {
     const DIGITS: &[u8; 16] = b"0123456789ABCDEF";
     for (&byte, pair) in bytes.iter().zip(output.as_chunks_mut::<2>().0) {
         pair[0] = DIGITS[usize::from(byte >> 4)];
@@ -147,7 +147,7 @@ pub(crate) fn format_array_as_hex(bytes: &[u8], output: &mut [u8]) {
 
 /// `FormatArrayAsHex(data)`: [`format_array_as_hex`] into a string of its own.
 #[must_use]
-pub fn array_as_hex(data: &[u8]) -> Vec<u8> {
+pub(crate) fn array_as_hex(data: &[u8]) -> Vec<u8> {
     let mut hex = vec![0; data.len() * 2];
     format_array_as_hex(data, &mut hex);
     hex

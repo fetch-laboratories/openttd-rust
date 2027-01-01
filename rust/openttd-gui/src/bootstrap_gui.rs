@@ -18,8 +18,8 @@ use openttd_kernels::gui_api::{
     WindowNumber, WindowNumberEnum, WindowPosition, WindowRef, base_media_find_sets,
     content_add_window_callback, content_connect, content_remove_window_callback,
     content_request_list_type, content_select, draw_string_multi_line, exit_game, get_string,
-    get_string_bounding_box, get_string_height, gfx_fill_rect, maxdim, new_window, resize_window,
-    screen_size, set_exit_game, set_game_mode, user_error, widget_dimensions,
+    get_string_height, get_string_id_bounding_box, gfx_fill_rect, maxdim, new_window,
+    resize_window, screen_size, set_exit_game, set_game_mode, user_error, widget_dimensions,
 };
 use openttd_kernels::openttd::GameMode;
 use openttd_kernels::table::strings::{
@@ -103,10 +103,7 @@ impl WindowHandler for BootstrapErrorWindow {
     fn update_widget_size(&self, _w: WindowRef, widget: WidgetID, size: &mut WidgetSize) {
         if widget == WID_BEM_MESSAGE {
             let frametext = widget_dimensions().frametext;
-            size.size = get_string_bounding_box(
-                &get_string(STR_MISSING_GRAPHICS_ERROR, []),
-                FontSize::FS_NORMAL,
-            );
+            size.size = get_string_id_bounding_box(STR_MISSING_GRAPHICS_ERROR, FontSize::FS_NORMAL);
             size.size.width = size.size.width.wrapping_add(frametext.horizontal());
             size.size.height = size.size.height.wrapping_add(frametext.vertical());
         }
@@ -189,6 +186,11 @@ impl BootstrapContentDownloadStatusWindow {
 
     /// `BootstrapContentDownloadStatusWindow::OnDownloadComplete`.
     fn on_download_complete(w: WindowRef, _cid: ContentID) {
+        if w.with_state(|this: &Self| this.base.is_constructing())
+            .unwrap_or(false)
+        {
+            return;
+        }
         // We have completed downloading. We can trigger finding the right set now.
         base_media_find_sets(BaseSetKind::GRAPHICS);
 
@@ -308,14 +310,8 @@ impl WindowHandler for BootstrapAskForDownloadWindow {
         let mut button_size = self.button_size.get();
         if button_size.width == 0 {
             button_size = maxdim(
-                get_string_bounding_box(
-                    &get_string(STR_MISSING_GRAPHICS_YES_DOWNLOAD, []),
-                    FontSize::FS_NORMAL,
-                ),
-                get_string_bounding_box(
-                    &get_string(STR_MISSING_GRAPHICS_NO_QUIT, []),
-                    FontSize::FS_NORMAL,
-                ),
+                get_string_id_bounding_box(STR_MISSING_GRAPHICS_YES_DOWNLOAD, FontSize::FS_NORMAL),
+                get_string_id_bounding_box(STR_MISSING_GRAPHICS_NO_QUIT, FontSize::FS_NORMAL),
             );
             button_size.width = button_size.width.wrapping_add(frametext.horizontal());
             button_size.height = button_size.height.wrapping_add(frametext.vertical());
