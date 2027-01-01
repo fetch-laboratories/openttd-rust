@@ -4,7 +4,6 @@
 #define RUST_VIDEO_DRIVER_FFI_H
 #include <stdint.h>
 extern "C" {
-void openttd_rust_video_driver_game_loop_pause();
 uint8_t openttd_rust_video_driver_has_instance();
 void openttd_rust_video_driver_queue_on_main_thread(void (*func)(void *), void *data);
 }

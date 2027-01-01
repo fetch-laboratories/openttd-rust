@@ -394,7 +394,7 @@ pub(crate) fn cursor_tick() {
 }
 
 /// `SetMouseCursorBusy`: set or unset the ZZZ cursor.
-pub(crate) fn set_mouse_cursor_busy(busy: bool) {
+pub fn set_mouse_cursor_busy(busy: bool) {
     let sprite = first_sprite().image.sprite;
     if busy {
         if sprite == SPR_CURSOR_MOUSE {
@@ -407,7 +407,7 @@ pub(crate) fn set_mouse_cursor_busy(busy: bool) {
 
 /// `SetMouseCursor`: assign a single non-animated sprite to the cursor. `pal` is the palette to
 /// use for recolouring.
-pub(crate) fn set_mouse_cursor(sprite: CursorID, pal: PaletteID) {
+pub fn set_mouse_cursor(sprite: CursorID, pal: PaletteID) {
     // Turn off animation
     with_state(|state| state.animate_timeout = 0);
     // Set cursor

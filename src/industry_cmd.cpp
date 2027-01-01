@@ -49,7 +49,6 @@
 
 #include "table/strings.h"
 
-#include "rust/industry_generation_adapter.hpp"
 #include "rust/subsidy_ffi.h"
 #include "rust/landscape_loop_ffi.h"
 #include "rust/ground_ffi.h"
@@ -60,7 +59,6 @@
 #include "rust/industry_table.h"
 #include "rust/orders_ffi.h"
 #include "rust/session_ffi.h"
-const OpenTTDIndustryGenerationServices &GetIndustryGenerationServices();
 const OpenTTDIndustryTilePolicyServices &GetIndustryTilePolicyServices() noexcept;
 
 #include "rust/services_landscape.h"
@@ -180,21 +178,6 @@ static const OpenTTDIndustryServices _industry_services = {
 };
 const OpenTTDIndustryServices &GetIndustryRustServices() { return _industry_services; }
 
-const OpenTTDIndustryGenerationServices &GetIndustryGenerationServices()
-{
-	static const OpenTTDIndustryGenerationServices services = {
-		/* Only AbortGenerateWorldSignal is ordinary here. Retain the native
-		 * exception on this stack frame and rethrow after the Rust entry returns. */
-		.increase_progress = [](OpenTTDIndustryGenerationContext *context, bool water) noexcept -> bool {
-			return RunGenerationProgress(context, [&] { RustIncreaseGeneratingWorldProgress(water ? GWP_WATER_INDUSTRY : GWP_LAND_INDUSTRY); });
-		},
-		.set_progress = [](OpenTTDIndustryGenerationContext *context, bool water, uint32_t total) noexcept -> bool {
-			return RunGenerationProgress(context, [&] { RustSetGeneratingWorldProgress(water ? GWP_WATER_INDUSTRY : GWP_LAND_INDUSTRY, total); });
-		},
-	};
-	return services;
-}
-
 const OpenTTDIndustryTileServices &GetIndustryTileServices() noexcept
 {
 	static const OpenTTDIndustryTileServices services = {
@@ -216,14 +199,12 @@ const OpenTTDIndustryTilePolicyServices &GetIndustryTilePolicyServices() noexcep
 #include "rust/service_table_check.hpp"
 #include "abi-visit-OpenTTDIndustryResolverServices.hpp"
 #include "abi-visit-OpenTTDIndustryServices.hpp"
-#include "abi-visit-OpenTTDIndustryGenerationServices.hpp"
 #include "abi-visit-OpenTTDIndustryTileServices.hpp"
 #include "abi-visit-OpenTTDIndustryTilePolicyServices.hpp"
 bool CheckAbi_industry_cmd()
 {
 	return AbiServicesComplete(GetIndustryResolverServices()) &&
 		AbiServicesComplete(GetIndustryRustServices()) &&
-		AbiServicesComplete(GetIndustryGenerationServices()) &&
 		AbiServicesComplete(GetIndustryTileServices()) &&
 		AbiServicesComplete(GetIndustryTilePolicyServices());
 }

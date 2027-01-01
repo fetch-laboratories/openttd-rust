@@ -1169,10 +1169,12 @@ impl PlaceHouses {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct BorderFlagPresets(u8);
-crate::enum_type::impl_underlying!(BorderFlagPresets, u8; to_underlying);
+crate::enum_type::impl_underlying!(BorderFlagPresets, u8; from_underlying, to_underlying);
 impl BorderFlagPresets {
     /// Random borders.
     pub const BFP_RANDOM: Self = Self(0);
+    /// Manual borders.
+    pub const BFP_MANUAL: Self = Self(1);
     /// Water on every border.
     pub const BFP_INFINITE_WATER: Self = Self(2);
 }

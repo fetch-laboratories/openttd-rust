@@ -1446,13 +1446,6 @@ pub unsafe extern "C" fn openttd_rust_grf_config_list_append_static(dst: *mut GR
     append_static_grf_configs(dst);
 }
 
-/// `ResetGRFConfig`.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "export")]
-pub extern "C" fn openttd_rust_reset_grf_config(defaults: bool) {
-    reset_grf_config(defaults);
-}
-
 /// `FindGRFConfig`; a null `md5sum` is none.
 ///
 /// # Safety
