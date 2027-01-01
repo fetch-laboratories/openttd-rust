@@ -265,6 +265,8 @@ pub(crate) mod testing {
 
     thread_local! {
         static EFFECTS: RefCell<Vec<Effect>> = const { RefCell::new(Vec::new()) };
+        static COMPANY_NEWS: RefCell<Vec<crate::news_type::CompanyNewsInformation>> =
+            const { RefCell::new(Vec::new()) };
         static ON_ERROR_MESSAGE: std::cell::Cell<Option<fn()>> = const { std::cell::Cell::new(None) };
         static OBSERVER: std::cell::Cell<Option<fn(&Effect)>> = const { std::cell::Cell::new(None) };
     }
@@ -296,6 +298,9 @@ pub(crate) mod testing {
 
     /// Record an `AddNewsItem` call at entry.
     pub(crate) fn record_news(args: &AddNewsItemArgs) {
+        if let Some(cni) = args.data.as_deref() {
+            COMPANY_NEWS.with_borrow_mut(|list| list.push(cni.clone()));
+        }
         push(Effect::News {
             headline: args.headline.as_bytes().to_vec(),
             r#type: args.r#type,
@@ -306,6 +311,11 @@ pub(crate) mod testing {
             data: args.data.as_deref().map(|cni| cni.company_name.clone()),
             advice_type: args.advice_type,
         });
+    }
+
+    /// Return and clear this thread's recorded `CompanyNewsInformation` payloads.
+    pub(crate) fn take_company_news() -> Vec<crate::news_type::CompanyNewsInformation> {
+        COMPANY_NEWS.with_borrow_mut(std::mem::take)
     }
 
     /// Record a `DeleteVehicleNews` call at entry.

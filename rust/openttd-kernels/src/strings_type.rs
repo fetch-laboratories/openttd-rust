@@ -311,10 +311,11 @@ mod tests {
     #[test]
     fn replace_param_positive_and_negative() {
         use crate::strings_func::get_encoded_string;
-        use crate::strings_type::{StringID, StringParameterData};
+        use crate::strings_type::StringParameterData;
+        use crate::table::strings::STR_NULL;
 
         let s1 = get_encoded_string(
-            StringID::from_base(0),
+            STR_NULL,
             &[
                 StringParameterData::String(b"Foo"),
                 StringParameterData::Integer(10),
@@ -322,7 +323,7 @@ mod tests {
             ],
         );
         let s2 = get_encoded_string(
-            StringID::from_base(0),
+            STR_NULL,
             &[
                 StringParameterData::String(b"Foo"),
                 StringParameterData::Integer(15),
@@ -333,7 +334,7 @@ mod tests {
         assert_eq!(s1.replace_param(1, StringParameterData::Integer(15)), s2);
 
         let n1 = get_encoded_string(
-            StringID::from_base(0),
+            STR_NULL,
             &[
                 StringParameterData::String(b"Foo"),
                 StringParameterData::Integer((-1_i64).cast_unsigned()),
@@ -341,7 +342,7 @@ mod tests {
             ],
         );
         let n2 = get_encoded_string(
-            StringID::from_base(0),
+            STR_NULL,
             &[
                 StringParameterData::String(b"Foo"),
                 StringParameterData::Integer((-2_i64).cast_unsigned()),
@@ -349,7 +350,7 @@ mod tests {
             ],
         );
         let n3 = get_encoded_string(
-            StringID::from_base(0),
+            STR_NULL,
             &[
                 StringParameterData::String(b"Foo"),
                 StringParameterData::Integer(u64::MAX),

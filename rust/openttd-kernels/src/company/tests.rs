@@ -1979,6 +1979,9 @@ mod evidence_tests {
             for id in 0..COUNT {
                 pool().remove(CompanyID::from_base(id as u8));
                 pool().add(CompanyID::from_base(id as u8), |c| {
+                    c.colour = crate::gfx_type::Colours::from_underlying(id as u8 + 1);
+                    c.face.style = id as u32 + 1;
+                    c.face.bits = 0x100 + id as u32;
                     c.infrastructure.airport = 4 + id as u32;
                     c.settings.vehicle = crate::settings_type::VehicleDefaultSettings {
                         servint_ispercent: id == 0,
@@ -2016,6 +2019,7 @@ mod evidence_tests {
             ]);
             crate::map_func::fixture::set_dimensions(0, 0);
             crate::news_func::testing::take();
+            crate::news_func::testing::take_company_news();
             crate::news_func::testing::observe(Some(news_call));
             crate::window_func::testing::take();
             crate::window_func::testing::observe(Some(window_call));
@@ -2230,6 +2234,22 @@ mod evidence_tests {
             )));
             expected.push("delete 1".to_owned());
             assert_eq!(traced(), expected, "hostile {hostile}");
+            // Merger news must show the acquiring company's (company 0) manager, face and colour,
+            // while naming the acquired company (company 1) first and acquirer (company 0) second.
+            let cni = crate::news_func::testing::take_company_news();
+            assert_eq!(cni.len(), 1, "hostile {hostile}");
+            assert_eq!(cni[0].company_name, name);
+            assert_eq!(cni[0].other_company_name, other_name);
+            assert_eq!(
+                cni[0].president_name,
+                formatted(
+                    crate::table::strings::STR_PRESIDENT_NAME_MANAGER.base(),
+                    &[0]
+                )
+            );
+            assert_eq!(cni[0].face.style, 1);
+            assert_eq!(cni[0].face.bits, 0x100);
+            assert_eq!(cni[0].colour, crate::gfx_type::Colours::from_underlying(1));
             assert_eq!(current_company().base(), 0);
             drop(world);
         }

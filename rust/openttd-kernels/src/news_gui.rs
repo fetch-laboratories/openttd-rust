@@ -12,9 +12,11 @@
 //! `NewsWindow` and `MessageHistoryWindow` live in `openttd-gui/src/news_gui.rs` and reach the
 //! queue through this module's accessors.
 //!
-//! Contract: every access holds the game-state mutex, except [`for_each_news_item`] when called
-//! from the crash handler (`survey.rs`). Every borrow of [`NEWS`] ends before invalidating,
-//! opening or closing a window or playing a sound.
+//! Contract: every access to [`NEWS`] holds the game-state mutex and borrows through `RefCell`,
+//! so same-thread reentry panics rather than aliasing. Every borrow of [`NEWS`] ends before
+//! invalidating, opening or closing a window or playing a sound. Crash-handler survey reads
+//! ([`for_each_survey_news_item`]) never touch [`NEWS`]; they traverse an atomically published
+//! immutable snapshot kept alive while [`SURVEY_READERS`] is non-zero.
 
 use crate::engine::is_enabled as engine_is_enabled;
 use crate::engine_capabilities::{EnginePoolSource, get_if_valid as engine_get_if_valid};
@@ -25,21 +27,26 @@ use crate::news_type::{
     AdviceType, NewsDisplay, NewsFlag, NewsItem, NewsReference, NewsStyle, NewsType, NewsTypeData,
 };
 use crate::openttd::GameMode;
-use crate::services_assert::native_assert;
+use crate::services_assert::{native_assert, not_reached};
 use crate::session::game_mode;
 use crate::settings_type::settings_client;
 use crate::sound::snd_play_fx;
 use crate::sound_type::SoundFx;
 use crate::station_type::StationID;
 use crate::statusbar_gui::StatusBarInvalidate;
-use crate::strings_type::StringParameterData;
+use crate::strings_func::get_string;
+use crate::strings_type::{EncodedString, StringID, StringParameterData};
+use crate::table::strings::STR_MESSAGE_NEWS_FORMAT;
+use crate::timer_game_calendar::CalendarDate;
 use crate::timer_game_common::{Month, economy_date, economy_month};
 use crate::vehicle_type::VehicleID;
 use crate::window::installed::{is_news_ticker_shown, open_news_window};
 use crate::window_func::{close_window_by_id, find_window_by_id, invalidate_window_data};
 use crate::window_type::{WindowClass, WindowNumber};
+use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::ops::Range;
+use std::sync::atomic::{AtomicPtr, AtomicUsize, Ordering};
 
 /// Preferred minimum amount of news messages (`MIN_NEWS_AMOUNT`).
 const MIN_NEWS_AMOUNT: usize = 30;
@@ -78,6 +85,82 @@ struct Entry {
     item: NewsItem,
 }
 
+/// Maximum number of recent items published to the crash-safe survey snapshot
+/// (`if (++i > 32) break;` in `SurveyRecentNews` writes up to 33 entries).
+const MAX_SURVEY_NEWS: usize = 33;
+
+/// Immutable snapshot of one news item published for lock-free crash-log survey traversal.
+pub(crate) struct SurveyNewsEntry {
+    /// Calendar date of the news item.
+    pub(crate) date: CalendarDate,
+    /// Encoded headline string.
+    headline: EncodedString,
+    /// Company-news title string, when this item has `CompanyNewsInformation`.
+    company_title: Option<StringID>,
+    /// News category.
+    pub(crate) r#type: NewsType,
+    /// First reference.
+    pub(crate) ref1: NewsReference,
+    /// Second reference.
+    pub(crate) ref2: NewsReference,
+}
+
+impl SurveyNewsEntry {
+    /// Extract the survey fields from a [`NewsItem`].
+    fn from_item(item: &NewsItem) -> Self {
+        Self {
+            date: item.date,
+            headline: item.headline.clone(),
+            company_title: item.data.as_deref().map(|cni| cni.title),
+            r#type: item.r#type,
+            ref1: item.ref1,
+            ref2: item.ref2,
+        }
+    }
+
+    /// Format the item text as `NewsItem::GetStatusText` does for `SurveyRecentNews`.
+    pub(crate) fn get_status_text(&self) -> Vec<u8> {
+        let headline = self.headline.get_decoded_string();
+        if let Some(title) = self.company_title {
+            get_string(
+                STR_MESSAGE_NEWS_FORMAT,
+                [
+                    StringParameterData::Integer(title.base().into()),
+                    StringParameterData::String(&headline),
+                ],
+            )
+        } else {
+            headline
+        }
+    }
+}
+
+/// Published immutable snapshot of the newest [`MAX_SURVEY_NEWS`] items.
+/// Replaced atomically by the game thread after each queue-contents mutation; read lock-free by
+/// `survey_recent_news` under [`SURVEY_READERS`].
+static SURVEY_SNAPSHOT: AtomicPtr<Vec<SurveyNewsEntry>> = AtomicPtr::new(std::ptr::null_mut());
+
+/// Count of active lock-free survey readers. Writers defer freeing retired snapshots while this is
+/// non-zero. Readers increment before loading [`SURVEY_SNAPSHOT`] and decrement on normal return.
+static SURVEY_READERS: AtomicUsize = AtomicUsize::new(0);
+
+/// RAII guard for [`SURVEY_READERS`]. If a crash-handler read faults and leaves via `longjmp` or
+/// SEH, the count stays non-zero so retired snapshots remain allocated until process exit.
+struct SurveyReaderGuard;
+
+impl SurveyReaderGuard {
+    fn enter() -> Self {
+        SURVEY_READERS.fetch_add(1, Ordering::SeqCst);
+        Self
+    }
+}
+
+impl Drop for SurveyReaderGuard {
+    fn drop(&mut self) {
+        SURVEY_READERS.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
 /// The news queue and its cursors (`_news`, `_forced_news`, `_current_news`, `_statusbar_news`,
 /// `NewsWindow::duration`, `_last_clean_month`).
 struct NewsQueue {
@@ -99,6 +182,8 @@ struct NewsQueue {
     /// Last economy month when old news items were cleaned (`_last_clean_month`).
     /// Not reset by `InitNewsItemStructs`.
     last_clean_month: Month,
+    /// Retired survey snapshots awaiting reclamation once [`SURVEY_READERS`] reaches zero.
+    retired_snapshots: Vec<*mut Vec<SurveyNewsEntry>>,
 }
 
 impl NewsQueue {
@@ -111,6 +196,36 @@ impl NewsQueue {
             statusbar_news: None,
             duration: 0,
             last_clean_month: 0,
+            retired_snapshots: Vec::new(),
+        }
+    }
+
+    /// Publish a fresh immutable snapshot of the newest [`MAX_SURVEY_NEWS`] items to
+    /// [`SURVEY_SNAPSHOT`] and reclaim retired snapshots when no survey reader is active.
+    #[expect(
+        unsafe_code,
+        reason = "reclaims Box::into_raw survey snapshots after atomic swap with zero active readers"
+    )]
+    fn publish_survey_snapshot(&mut self) {
+        let entries: Vec<SurveyNewsEntry> = self
+            .items
+            .iter()
+            .take(MAX_SURVEY_NEWS)
+            .map(|entry| SurveyNewsEntry::from_item(&entry.item))
+            .collect();
+        let new_ptr = Box::into_raw(Box::new(entries));
+        let old_ptr = SURVEY_SNAPSHOT.swap(new_ptr, Ordering::SeqCst);
+        if !old_ptr.is_null() {
+            self.retired_snapshots.push(old_ptr);
+        }
+        if SURVEY_READERS.load(Ordering::SeqCst) == 0 {
+            for ptr in self.retired_snapshots.drain(..) {
+                // SAFETY: `ptr` came from `Box::into_raw` above, was unlinked by `swap(...,
+                // SeqCst)` before this `SeqCst` load observed zero readers, and any reader
+                // entering after this point increments `SURVEY_READERS` (`SeqCst`) before loading
+                // `SURVEY_SNAPSHOT` (`SeqCst`), so no reader can hold a reference to `ptr`.
+                unsafe { drop(Box::from_raw(ptr)) };
+            }
         }
     }
 
@@ -157,21 +272,26 @@ impl NewsQueue {
     }
 }
 
-/// Process-wide news state.
-static NEWS: GameState<NewsQueue> = GameState::new(NewsQueue::new());
+/// Process-wide news state. `RefCell` enforces non-reentrant borrowing on the game thread so
+/// safe callbacks cannot alias `&NewsQueue` with `&mut NewsQueue`.
+static NEWS: GameState<RefCell<NewsQueue>> = GameState::new(RefCell::new(NewsQueue::new()));
 
-/// Borrow [`NEWS`] for reading. The closure must not enter windows or mutate [`NEWS`].
-#[expect(unsafe_code, reason = "borrows the serialized news queue")]
+/// Borrow [`NEWS`] for reading. Panics if a callback re-enters a writer on the same thread.
+#[expect(unsafe_code, reason = "borrows the serialized news queue via RefCell")]
 fn with_news<R>(read: impl FnOnce(&NewsQueue) -> R) -> R {
-    // SAFETY: The module's contract: access is serialized and the borrow ends with the closure.
-    read(unsafe { &*NEWS.get() })
+    // SAFETY: Non-crash accesses are serialized by the game-state mutex; `RefCell` enforces
+    // same-thread aliasing rules dynamically across callbacks.
+    read(&unsafe { &*NEWS.get() }.borrow())
 }
 
-/// Borrow [`NEWS`] for mutation. The closure must not enter windows or re-enter [`NEWS`].
-#[expect(unsafe_code, reason = "borrows the serialized news queue mutably")]
+/// Borrow [`NEWS`] for mutation. Panics if a callback re-enters any borrow on the same thread.
+#[expect(
+    unsafe_code,
+    reason = "borrows the serialized news queue mutably via RefCell"
+)]
 fn with_news_mut<R>(change: impl FnOnce(&mut NewsQueue) -> R) -> R {
-    // SAFETY: The module's contract: access is serialized and the borrow ends with the closure.
-    change(unsafe { &mut *NEWS.get() })
+    // SAFETY: As in `with_news`.
+    change(&mut unsafe { &*NEWS.get() }.borrow_mut())
 }
 
 /// The [`NewsTypeData`] row for `r#type`.
@@ -179,16 +299,30 @@ fn news_type_data(r#type: NewsType) -> &'static NewsTypeData {
     &NEWS_TYPE_DATA[usize::from(r#type.to_underlying())]
 }
 
-/// Visit every item of the news queue, newest first, for [`crate::survey::survey_recent_news`].
-/// Takes no lock and does not mutate the queue, as the crash handler may call it on damaged state.
-#[expect(unsafe_code, reason = "reads the serialized news queue in place")]
-pub(crate) fn for_each_news_item(mut visit: impl FnMut(&NewsItem) -> bool) {
-    // SAFETY: The module's contract (and the crash handler's in `survey.rs`).
-    let items = unsafe { &(*NEWS.get()).items };
-    for entry in items {
-        if !visit(&entry.item) {
-            break;
-        }
+/// Visit the published snapshot of recent news items, newest first, for
+/// [`crate::survey::survey_recent_news`].
+///
+/// Takes no lock and never touches [`NEWS`]: the game thread atomically publishes immutable
+/// snapshots to [`SURVEY_SNAPSHOT`] and defers freeing retired snapshots while
+/// [`SURVEY_READERS`] is non-zero, so a crashing thread reads a valid, immutable slice even if
+/// another thread is mutating [`NEWS`] or was interrupted mid-mutation.
+#[expect(
+    unsafe_code,
+    reason = "reads an atomically published immutable survey snapshot under SURVEY_READERS"
+)]
+pub(crate) fn for_each_survey_news_item(mut visit: impl FnMut(&SurveyNewsEntry)) {
+    let _guard = SurveyReaderGuard::enter();
+    let ptr = SURVEY_SNAPSHOT.load(Ordering::SeqCst);
+    if ptr.is_null() {
+        return;
+    }
+    // SAFETY: `ptr` was published by `Box::into_raw` with `SeqCst` and is never mutated after
+    // publication. Because `SurveyReaderGuard::enter()` incremented `SURVEY_READERS` (`SeqCst`)
+    // before this `SeqCst` load, `publish_survey_snapshot` cannot reclaim `ptr` until `_guard`
+    // drops.
+    let entries = unsafe { &*ptr };
+    for entry in entries {
+        visit(entry);
     }
 }
 
@@ -288,6 +422,7 @@ pub(crate) fn init_news_item_structs() {
         q.current_news = None;
         q.statusbar_news = None;
         q.duration = 0;
+        q.publish_survey_snapshot();
     });
 }
 
@@ -371,6 +506,7 @@ fn move_to_next_ticker_item() {
                 NewsDisplay::Full => {
                     // Show newspaper, skipped here.
                 }
+                _ => not_reached(),
             }
         }
         None
@@ -441,6 +577,7 @@ fn move_to_next_news_item() {
                     // Show newspaper.
                     return Some((id, r#type, ni.style));
                 }
+                _ => not_reached(),
             }
         }
         None
@@ -477,6 +614,7 @@ fn delete_news_item(ni: NewsId) {
         // Delete the news from the news queue.
         if let Some(pos) = q.find_pos(ni) {
             q.items.remove(pos);
+            q.publish_survey_snapshot();
         }
 
         (update_current_news, update_statusbar_news)
@@ -512,6 +650,7 @@ pub(crate) fn add_news_item(args: AddNewsItemArgs) {
     // Create new news item node
     let overflow = with_news_mut(|q| {
         q.push_front(NewsItem::new(args));
+        q.publish_survey_snapshot();
         // Keep the number of stored news items to a manageable number
         (q.items.len() > MAX_NEWS_AMOUNT).then(|| q.items.back().map(|e| e.id))?
     });
@@ -650,6 +789,7 @@ fn remove_old_news_items() {
 /// Viewports of currently displayed news are changed via `ChangeVehicleViewports`.
 pub(crate) fn change_vehicle_news(_from_index: VehicleID, to_index: VehicleID) {
     with_news_mut(|q| {
+        let mut changed = false;
         for entry in &mut q.items {
             // In the pinned original, `ChangeObject(NewsReference reference, ...)` takes
             // `reference` by value, so neither `ref1` nor `ref2` is updated (deferred-improvement
@@ -661,7 +801,11 @@ pub(crate) fn change_vehicle_news(_from_index: VehicleID, to_index: VehicleID) {
                     .item
                     .headline
                     .replace_param(0, StringParameterData::Integer(to_index.base().into()));
+                changed = true;
             }
+        }
+        if changed {
+            q.publish_survey_snapshot();
         }
     });
 }

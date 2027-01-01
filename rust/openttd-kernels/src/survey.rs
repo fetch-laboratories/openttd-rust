@@ -333,8 +333,7 @@ pub(crate) fn survey_gamelog(survey: &mut Value) {
 pub(crate) fn survey_recent_news(survey: &mut Value) {
     *survey = Value::Array(Vec::new());
 
-    let mut i: i32 = 0;
-    crate::news_gui::for_each_news_item(|news| {
+    crate::news_gui::for_each_survey_news_item(|news| {
         let ymd = timer_game_calendar::convert_date_to_ymd(news.date);
         let mut line = format!(
             "({}-{:02}-{:02}) String: ",
@@ -358,8 +357,6 @@ pub(crate) fn survey_recent_news(survey: &mut Value) {
         if let Value::Array(entries) = survey {
             entries.push(Value::String(line));
         }
-        i = i.wrapping_add(1);
-        i <= 32
     });
 }
 

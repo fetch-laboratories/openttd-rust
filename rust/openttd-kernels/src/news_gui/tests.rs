@@ -16,8 +16,7 @@ use crate::news_type::{CompanyNewsInformation, NewsFlags};
 use crate::session::set_game_mode;
 use crate::settings::get_setting_from_name;
 use crate::strings_func::get_encoded_string;
-use crate::strings_type::{EncodedString, StringID};
-use crate::table::strings::{STR_JUST_RAW_STRING, STR_MESSAGE_NEWS_FORMAT};
+use crate::table::strings::STR_JUST_RAW_STRING;
 use crate::tile_type::TileIndex;
 use crate::timer_game_calendar::{CalendarYear, convert_ymd_to_date};
 use crate::timer_game_economy::{EconomyDate, EconomyYear, convert_ymd_to_date as econ_ymd};
@@ -27,8 +26,7 @@ use crate::window_func::testing::{
     Effect as WindowEffect, open_window, set_open, take as take_windows,
 };
 use crate::window_gui::{WindowHandlerTable, WindowRecord};
-use std::cell::RefCell;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::AtomicBool;
 
 extern "C" fn noop_invalidate(_w: *mut WindowRecord, _data: i32, _gui_scope: u8) {}
 
@@ -85,7 +83,7 @@ fn setup_normal_game() {
 fn set_display(r#type: NewsType, display: NewsDisplay) {
     let name = news_type_data(r#type).name;
     let sd = get_setting_from_name(name).expect("news_display setting exists");
-    sd.write_int(std::ptr::null_mut(), i32::from(display as u8));
+    sd.write_int(std::ptr::null_mut(), i32::from(display.to_underlying()));
 }
 
 fn add_item(r#type: NewsType, style: NewsStyle, ref1: NewsReference) -> NewsId {
@@ -596,4 +594,47 @@ fn survey_recent_news_formats_up_to_33_items_newest_first() {
         String::from_utf8_lossy(&expected_33),
     );
     assert_eq!(entries[1].string(), expected_second.as_bytes());
+}
+
+/// Safe public news readers enforce borrow safety via `RefCell`: a callback that tries to
+/// re-enter a queue writer panics rather than creating aliasing `&mut NewsQueue`.
+#[test]
+fn reentrant_write_inside_reader_callback_panics() {
+    setup_normal_game();
+    let id = add_item(NewsType::General, NewsStyle::Normal, NewsReference::None);
+    let outcome = std::panic::catch_unwind(|| {
+        let _ = with_news_item(id, |_| {
+            set_news_duration(42);
+        });
+    });
+    assert!(outcome.is_err());
+    // Queue remains usable after the caught reentrant panic.
+    set_news_duration(7);
+    assert_eq!(with_news(|q| q.duration), 7);
+}
+
+/// A lock-free survey reader holds an immutable snapshot while concurrent queue mutations
+/// publish newer snapshots; retired snapshots stay alive until the reader finishes and are
+/// reclaimed on the next publication.
+#[test]
+fn survey_snapshot_stays_valid_while_queue_mutates_and_reclaims_after() {
+    setup_normal_game();
+    let id = add_item(NewsType::General, NewsStyle::Thin, NewsReference::None);
+
+    let mut seen = Vec::new();
+    for_each_survey_news_item(|entry| {
+        seen.push(entry.r#type);
+        // Mutate the queue while the survey reader guard is active (simulating another thread
+        // mutating news during a crash-handler survey).
+        add_item(NewsType::Economy, NewsStyle::Normal, NewsReference::None);
+        delete_news_item(id);
+        assert_eq!(SURVEY_READERS.load(Ordering::SeqCst), 1);
+        assert!(with_news(|q| !q.retired_snapshots.is_empty()));
+    });
+
+    assert_eq!(seen, [NewsType::General]);
+    assert_eq!(SURVEY_READERS.load(Ordering::SeqCst), 0);
+    // Next publication reclaims every retired snapshot.
+    init_news_item_structs();
+    assert_eq!(with_news(|q| q.retired_snapshots.len()), 0);
 }

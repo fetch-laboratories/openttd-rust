@@ -12,6 +12,7 @@
 use crate::engine_gui::get_engine_info_string;
 use crate::group_gui::show_company_group_for_vehicle;
 use crate::rail_gui::pip;
+use crate::vehicle_gui::signed;
 use crate::vehicle_gui::view_window::show_vehicle_view_window;
 use crate::viewport_gui::show_extra_viewport_window;
 use openttd_core::string_type::{StringValidationSetting, StringValidationSettings};
@@ -60,11 +61,6 @@ use openttd_kernels::widgets::{
 use openttd_kernels::zoom_func::scale_zoom_gui;
 use openttd_kernels::zoom_type::ZoomLevel;
 use std::cell::Cell;
-
-/// A signed number as a parameter of a string.
-const fn number(value: i64) -> StringParameterData<'static> {
-    StringParameterData::Integer(value.cast_unsigned())
-}
 
 /// `GetReferenceTile`: get the position a news-reference is referencing, or `INVALID_TILE` if none.
 fn get_reference_tile(reference: NewsReference) -> TileIndex {
@@ -587,7 +583,7 @@ impl WindowHandler for NewsWindow {
             let Some(date) = with_news_item(self.ni, |ni| ni.date) else {
                 return Vec::new();
             };
-            return get_string(STR_JUST_DATE_LONG, [number(date.base().into())]);
+            return get_string(STR_JUST_DATE_LONG, [signed(date.base())]);
         } else if widget == WID_N_TITLE {
             let Some(title) =
                 with_news_item(self.ni, |ni| ni.data.as_deref().map(|cni| cni.title)).flatten()
@@ -925,7 +921,7 @@ impl WindowHandler for MessageHistoryWindow {
             // month 12 because the 1 is usually less wide.
             let date = convert_ymd_to_date(CalendarTime::ORIGINAL_MAX_YEAR, 7, 30);
             let date_width = get_string_bounding_box(
-                &get_string(STR_JUST_DATE_TINY, [number(date.base().into())]),
+                &get_string(STR_JUST_DATE_TINY, [signed(date.base())]),
                 FontSize::FS_NORMAL,
             )
             .width
@@ -970,7 +966,7 @@ impl WindowHandler for MessageHistoryWindow {
                 date.left,
                 date.right,
                 y,
-                &get_string(STR_JUST_DATE_TINY, [number(ni.date.base().into())]),
+                &get_string(STR_JUST_DATE_TINY, [signed(ni.date.base())]),
                 date_style,
             );
             draw_news_string(news.left, news.right, y, TextColour::TC_WHITE, ni);
