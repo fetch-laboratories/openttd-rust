@@ -4350,6 +4350,132 @@ giant_screenshot = SHIFT+X
         settings={"gui": {"newgrf_developer_tools": "true"}},
         files={**CLEAR_CONSOLE, "favs.cfg": favourites("waypoints", "504B3133|4")},
     ),
+    # Station coverage texts (passengers/non-passengers/all), highlight redraw checks,
+    # waypoint coverage adjacency, and SelectStationWindow interactions (hover, scroll,
+    # resize, defsize, deleted station inside area and strict spread limit, abort/reopen,
+    # unbuildable tile, and distant_join_stations disabled).
+    "gui-station-join": Script(
+        "32bpp-optimized",
+        (
+            together(
+                "main view: zoom in, without trees",
+                wheel("", 450, 200, 1),
+                key("", "ctrl+shift+2"),
+            ),
+            # Coverage texts over a tile near town houses and a steel mill: accepts & supplies
+            # both passengers and non-passengers.
+            at_tile(key("open the road toolbar by autoroad's key", "j"), 65, 31),
+            key("road toolbar: choose the bus station", "6"),
+            move("bus picker: hover over town and industry", *tile_at(2, 0)),
+            key("road toolbar: choose the lorry station", "7"),
+            move("lorry picker: hover beside the industry", *tile_at(2, 1)),
+            key("open the rail toolbar by autorail's key", "a"),
+            key("rail toolbar: choose the station", "9"),
+            move("rail picker: hover over town and industry", *tile_at(2, 0)),
+            # Build 5 split rail stations, a rail waypoint, and a road waypoint on the plateau.
+            at_tile(
+                together(
+                    "main view: build 5 split stations and lines for waypoints",
+                    click("", *tile_at(4, 0)),
+                    click("", *tile_at(6, 0)),
+                    click("", *tile_at(4, 2)),
+                    click("", *tile_at(6, 2)),
+                    click("", *tile_at(2, -2)),
+                    key("", "a"),
+                    drag("", tile_at(5, 3), tile_at(8, 3)),
+                    key("", "8"),
+                    click("", *tile_at(6, 3)),
+                    key("", "j"),
+                    drag("", tile_at(1, 3), tile_at(4, 3)),
+                    key("", "9"),
+                    click("", *tile_at(2, 3)),
+                ),
+                77,
+                36,
+            ),
+            # Road waypoint hover on road (max_c=1) vs off road (max_c=0).
+            move("road waypoint: hover on adjacent road", *tile_at(3, 3)),
+            move("road waypoint: hover off road beside waypoint", *tile_at(2, 4)),
+            # Rail waypoint hover on rail (max_c=1) vs off rail (max_c=0).
+            key("open the rail toolbar", "a"),
+            key("rail toolbar: choose the waypoint", "8"),
+            move("rail waypoint: hover on adjacent rail", *tile_at(7, 3)),
+            move("rail waypoint: hover off rail beside waypoint", *tile_at(6, 4)),
+            # Station coverage highlight: on station tile, adjacent to 1, adjacent to 2, Ctrl.
+            key("rail toolbar: choose the station", "9"),
+            click("rail picker: show the coverage", 390, 222),
+            move("rail picker: hover over existing station", *tile_at(4, 0)),
+            move("rail picker: hover adjacent to one station", *tile_at(3, 0)),
+            move("rail picker: hover between two stations", *tile_at(5, 0)),
+            move("rail picker: return adjacent to one station", *tile_at(3, 0)),
+            *hold_keys("rail picker: hold Ctrl adjacent to one station", "ctrl"),
+            # SelectStationWindow with 6 rows (NEW_STATION + 5 stations): hover, resize, defsize,
+            # scroll (when resized shorter than 6 rows), and click scrolled row.
+            with_ctrl(click("main view: open join window with 6 rows", *tile_at(5, 1))),
+            move("join window: hover a station row", 90, 56),
+            move("join window: hover NEW_STATION row", 90, 42),
+            move("join window: hover window caption", 90, 28),
+            drag(
+                "join window: resize smaller to overflow scrollbar",
+                (193, 195),
+                (193, 85),
+            ),
+            wheel("join window: scroll down", 90, 56, -1),
+            click("join window: scroll up via scrollbar", 193, 42),
+            drag("join window: resize larger", (193, 85), (193, 215)),
+            click("join window: reset to default size", 193, 28),
+            drag("join window: resize smaller again", (193, 201), (193, 70)),
+            wheel("join window: scroll down to bottom", 90, 56, -2),
+            click("join window: join scrolled station", 90, 74),
+            # Demolish station E at (2,-2) so it is !IsInUse(), then test IsInsideBS & strict < station_spread.
+            key("rail toolbar: choose dynamite", "6"),
+            click("main view: demolish station E", *tile_at(2, -2)),
+            key("rail toolbar: choose the station", "9"),
+            with_ctrl(
+                click("main view: ask to join on deleted station tile", *tile_at(2, -2))
+            ),
+            # Select 3x1 platform length and Ctrl+click extending away from deleted station while
+            # join window is open: tests abort + UpdateTileSelection + reopen.
+            click("rail picker: choose length 3", 345, 185),
+            with_ctrl(
+                click(
+                    "main view: 3x1 proposal extending away from deleted station",
+                    *tile_at(4, -2),
+                )
+            ),
+            # Corner distances to deleted station E are 2 and 4; spiral radius 3 still reaches it,
+            # so spread 4 drops it (testing strict < vs <= and OnInvalidateData).
+            by_console(
+                "reduce station spread to 4", "setting station.station_spread 4"
+            ),
+            click("join window: close via closebox", 6, 28),
+            # Unbuildable tile with Ctrl: proc(true) fails, no join window opens.
+            click("rail picker: choose length 1", 315, 185),
+            with_ctrl(
+                click("main view: Ctrl+click existing station tile", *tile_at(4, 0))
+            ),
+            # distant_join_stations = 0: Ctrl+click builds directly without join window.
+            by_console(
+                "disable distant join", "setting station.distant_join_stations 0"
+            ),
+            with_ctrl(
+                click("main view: build directly with distant join off", *tile_at(3, 0))
+            ),
+        ),
+        (
+            "CmdBuildRailStation",
+            "CmdBuildRailWaypoint",
+            "CmdBuildRoadWaypoint",
+            "CmdClearArea",
+        ),
+        save=LATER_SAVE,
+        additions=Additions(),
+        changes={"PATS": {0: {"construction.command_pause_level": 3}}},
+        files={
+            **CLEAR_CONSOLE,
+            "hotkeys.cfg": "[roadtoolbar]\nautoroad = 3,GLOBAL+J\n",
+        },
+    ),
     # The signal window and what is built with and without it, until a new year gives it the other
     # kind of signal.
     "gui-rail-signals": Script(
@@ -4984,6 +5110,8 @@ giant_screenshot = SHIFT+X
         "32bpp-optimized",
         (
             key("open the airport picker by its global key", "j"),
+            click("airport picker: show the coverage", 571, 356),
+            at_tile(move("airport picker: hover the map edge at x=0", 320, 26), 0, 2),
             by_console("no aircraft any more", "setting max_aircraft 0"),
             move("airport toolbar: why there is no airport", 585, 49, 60),
             key("open the ship depot picker by its global key", "k"),
