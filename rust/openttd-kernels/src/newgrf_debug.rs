@@ -372,8 +372,13 @@ const fn town_id_from_index(index: u32) -> TownID {
     TownID::from_base(index as u16)
 }
 
+/// Whether `AirportSpec::grf_prop.HasGrfFile()`.
+#[expect(unsafe_code, reason = "a field-sized load of a live airport spec")]
+fn airport_spec_has_grf_file(spec: *const AirportSpec) -> bool {
+    !read_field!(spec, grf_prop.props.grffile).is_null()
+}
+
 /// Whether `feature` at `index` is inspectable (`NIHelper::IsInspectable`).
-#[expect(unsafe_code, reason = "field-sized loads of live specs and entities")]
 fn helper_is_inspectable(feature: InspectFeature, index: u32) -> bool {
     let s = shared();
     match feature {
@@ -397,8 +402,7 @@ fn helper_is_inspectable(feature: InspectFeature, index: u32) -> bool {
         }
         InspectFeature::Airport => {
             let st = Station::get(s, station_id(index));
-            let spec = AirportSpec::get(Airport::r#type(st));
-            !read_field!(spec, grf_prop.props.grffile).is_null()
+            airport_spec_has_grf_file(AirportSpec::get(Airport::r#type(st)))
         }
         InspectFeature::Object => {
             let world = World::new(s);
@@ -629,9 +633,10 @@ pub fn inspect_grfid(feature: InspectFeature, index: u32) -> u32 {
             if spec.has_grf_file() { spec.grfid() } else { 0 }
         }
         InspectFeature::Airport => {
-            if helper_is_inspectable(InspectFeature::Airport, index) {
-                let st = Station::get(s, station_id(index));
-                <AirportSpec as ClassSpec>::grfid(AirportSpec::get(Airport::r#type(st)))
+            let st = Station::get(s, station_id(index));
+            let spec = AirportSpec::get(Airport::r#type(st));
+            if airport_spec_has_grf_file(spec) {
+                <AirportSpec as ClassSpec>::grfid(spec)
             } else {
                 0
             }
