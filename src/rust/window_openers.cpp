@@ -13,7 +13,6 @@
 #include "../highscore.h"
 #include "../house.h"
 #include "../industry_type.h"
-#include "../linkgraph/linkgraph_gui.h"
 #include "../network/network_content.h"
 #include "../network/network_func.h"
 #include "../network/network_gui.h"
@@ -58,6 +57,7 @@ static const OpenTTDWindowOpeners _rust_window_openers{
 	.check_redraw_station_coverage = [](const OpenTTDWindow *w) noexcept { CheckRedrawStationCoverage(static_cast<const Window *>(w)); },
 	.draw_company_manager_face = [](const CompanyManagerFace *cmf, uint8_t colour, const Rect *r) noexcept { DrawCompanyManagerFace(*cmf, static_cast<Colours>(colour), *r); },
 	.draw_station_coverage_area_text = [](const Rect *r, uint8_t sct, int32_t rad, bool supplies) noexcept -> int32_t { return DrawStationCoverageAreaText(*r, static_cast<StationCoverageType>(sct), rad, supplies); },
+	.get_small_map_station_middle = [](const OpenTTDWindow *w, int32_t x, int32_t y, Point *pt) noexcept { *pt = GetSmallMapStationMiddle(static_cast<const Window *>(w), x, y); },
 	.get_statusbar_news = []() noexcept { return GetStatusbarNews(); },
 	.get_vehicle_image_cell_size = [](uint8_t type, uint8_t image_type, VehicleCellSize *size) noexcept { *size = GetVehicleImageCellSize(static_cast<VehicleType>(type), static_cast<EngineImageType>(image_type)); },
 	.hide_active_news_message = []() noexcept -> uint8_t { return HideActiveNewsMessage() ? 1 : 0; },
@@ -89,7 +89,6 @@ static const OpenTTDWindowOpeners _rust_window_openers{
 	.show_highscore_table = []() noexcept { ShowHighscoreTable(); },
 	.show_industry_cargoes_window = [](uint8_t id) noexcept { ShowIndustryCargoesWindow(id); },
 	.show_last_news_message = []() noexcept { ShowLastNewsMessage(); },
-	.show_link_graph_legend = []() noexcept { ShowLinkGraphLegend(); },
 	.show_message_history = []() noexcept { ShowMessageHistory(); },
 	.show_missing_content_window = [](const GRFConfigList *list) noexcept { ShowMissingContentWindow(*list); },
 	.show_music_window = []() noexcept { ShowMusicWindow(); },

@@ -80,7 +80,7 @@ use crate::backup_type::CurDpiBackup;
 use crate::blitter::current_blitter;
 use crate::clear_cmd::draw_tile_clear;
 use crate::framerate_type::{PerformanceAccumulator, PerformanceElement};
-use crate::game_state::{GameState, ServiceSlot};
+use crate::game_state::GameState;
 use crate::geometry_type::{Point, Rect};
 use crate::gfx_func::screen::{add_dirty_block, cur_dpi, cur_dpi_address, dirty_block_colour};
 use crate::gfx_func::shapes::draw_box;
@@ -107,54 +107,15 @@ use crate::tree_cmd::draw_tile_trees;
 use crate::tunnelbridge_cmd::draw::draw_tile_tunnel_bridge;
 use crate::vehicle_base;
 use crate::vehicle_type::VehicleID;
-use crate::viewport_type::{Viewport, ViewportRef};
+use crate::viewport_type::{OwnedViewport, Viewport, ViewportRef};
 use crate::void_cmd::draw_tile_void;
 use crate::water_cmd::draw::draw_tile_water;
-use crate::window::rust_window;
 use crate::window_func::get_main_window;
-use crate::window_gui::TooltipCloseCondition;
-use crate::window_gui::{WindowRecord, WindowRef};
-use crate::window_type::WidgetID;
+use crate::window_gui::WindowRef;
 use crate::zoom_func::{scale_by_zoom, un_scale_by_zoom, un_scale_by_zoom_lower};
 use crate::zoom_type::{ZOOM_BASE, ZOOM_BASE_SHIFT, ZoomLevel};
 use sprites::ViewportDrawer;
 use std::mem::MaybeUninit;
-
-crate::abi::service_table! {
-    fn abi_service_table;
-    /// The original bodies that a viewport or a window calls and that are still C++.
-    "OpenTTDViewportServices" ["viewport"] => pub struct Services {
-        /// Draw the viewport's link graph overlay to an area in window coordinates, if it has
-        /// one that shows anything.
-        pub draw_overlay: extern "C" fn(*const Viewport, *mut DrawPixelInfo),
-        /// Give the viewport of the window a new link graph overlay without a cargo and a company:
-        /// `std::make_shared<LinkGraphOverlay>(w, widget, 0, CompanyMask{}, scale)`.
-        pub new_viewport_overlay: extern "C" fn(*mut WindowRecord, WidgetID, u32),
-        /// `RebuildViewportOverlay(w)`: the overlay of the window's viewport changed its place.
-        pub rebuild_viewport_overlay: extern "C" fn(*mut WindowRecord),
-        /// `w->viewport->overlay->ShowTooltip(pt, close_cond)`.
-        pub show_viewport_overlay_tooltip: extern "C" fn(*mut WindowRecord, Point, TooltipCloseCondition) -> u8,
-    }
-}
-
-static SERVICES: ServiceSlot<Services> = ServiceSlot::null();
-
-/// The bound native table.
-#[expect(unsafe_code, reason = "reads the bound native table")]
-pub(crate) fn services() -> &'static Services {
-    // SAFETY: C++ binds its table before `main`, for the process.
-    unsafe { SERVICES.table() }
-}
-
-/// Bind the native table.
-///
-/// # Safety
-/// `services` lives for the process.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_viewport_bind(services: *const Services) {
-    SERVICES.exchange(services);
-}
 
 /// Maximum left   extent of tile relative to north corner.
 const MAX_TILE_EXTENT_LEFT: i32 = ZOOM_BASE * TILE_PIXELS;
@@ -628,8 +589,8 @@ fn viewport_draw_dirty_blocks() {
 /// `ViewportDoDraw`: draw the part of the world between the given virtual coordinates to
 /// `_cur_dpi`, at its place in the viewport `vp`.
 ///
-/// `of_window` says whether it is a window's, which alone can have an overlay: the original's
-/// screenshots of the world have none.
+/// `window` is `Some(w)` when drawing a window's viewport (which may have a link graph overlay),
+/// and `None` for screenshots of the world (which have none).
 ///
 /// It is never inlined: `tools/simulation/instructions.py` counts what runs below it.
 #[expect(
@@ -637,7 +598,7 @@ fn viewport_draw_dirty_blocks() {
     reason = "writes the module's statics, and an area of its own that the slots reach"
 )]
 #[inline(never)]
-pub(crate) fn viewport_do_draw(viewport: *const Viewport, part: Rect, of_window: bool) {
+pub(crate) fn viewport_do_draw(viewport: *const Viewport, part: Rect, window: Option<WindowRef>) {
     // SAFETY: The caller's viewport is live, and nothing changes it while it is drawn.
     let vp = unsafe { viewport.read() };
     let zoom = vp.zoom;
@@ -710,7 +671,7 @@ pub(crate) fn viewport_do_draw(viewport: *const Viewport, part: Rect, of_window:
     // From here on only this pointer reaches the area.
     let dp = &raw mut dp;
     let overlay_backup = CurDpiBackup::with(dp);
-    viewport_draw_overlay(viewport, dp, of_window);
+    viewport_draw_overlay(viewport, dp, window);
 
     // translate to world coordinates
     write_field!(dp, left, un_scale_by_zoom(left, zoom));
@@ -720,16 +681,32 @@ pub(crate) fn viewport_do_draw(viewport: *const Viewport, part: Rect, of_window:
     drop(dpi_backup);
 }
 
-/// Draw the overlay of a window's viewport. Only C++'s own `Viewport` has one, behind the record.
-fn viewport_draw_overlay(viewport: *const Viewport, dp: *mut DrawPixelInfo, of_window: bool) {
-    if of_window {
-        (services().draw_overlay)(viewport, dp);
+/// Draw the link graph overlay of a window's viewport, if it has one that shows anything.
+#[expect(
+    unsafe_code,
+    reason = "reads the overlay handle behind a live window viewport record"
+)]
+fn viewport_draw_overlay(
+    viewport: *const Viewport,
+    dp: *mut DrawPixelInfo,
+    window: Option<WindowRef>,
+) {
+    let Some(w) = window else { return };
+    // SAFETY: A window's viewport is an `OwnedViewport` allocated by `alloc_window_viewport`
+    // with `base` at offset 0. Clone the cheap `Rc` handle so no borrow of `OwnedViewport`
+    // persists across drawing.
+    let overlay = unsafe { (*OwnedViewport::from_base(viewport)).overlay.clone() };
+    let Some(overlay) = overlay else { return };
+    if overlay.cargo_mask().base() != 0 && overlay.company_mask().any() {
+        // SAFETY: `dp` points to the live stack `DrawPixelInfo` in `viewport_do_draw`.
+        let dpi = unsafe { dp.read() };
+        overlay.draw(w, &dpi);
     }
 }
 
 /// `ViewportDraw`: draw the part of a viewport within `area`, in screen coordinates.
 #[expect(unsafe_code, reason = "copies the live viewport")]
-fn viewport_draw(viewport: *const Viewport, area: Rect) {
+fn viewport_draw(w: WindowRef, viewport: *const Viewport, area: Rect) {
     // SAFETY: The caller's viewport is live.
     let vp = unsafe { viewport.read() };
     let Rect {
@@ -769,7 +746,7 @@ fn viewport_draw(viewport: *const Viewport, area: Rect) {
             right: across(right),
             bottom: down(bottom),
         },
-        true,
+        Some(w),
     );
 }
 
@@ -778,7 +755,7 @@ fn viewport_draw(viewport: *const Viewport, area: Rect) {
     unsafe_code,
     reason = "moves the corner of the area that `_cur_dpi` points at"
 )]
-pub(crate) fn draw_window_viewport(viewport: *const Viewport, corner: Point) {
+pub(crate) fn draw_window_viewport(w: WindowRef, viewport: *const Viewport, corner: Point) {
     let mut storage = MaybeUninit::uninit();
     // SAFETY: The storage outlives the measurement and is used by it alone.
     let _framerate =
@@ -790,6 +767,7 @@ pub(crate) fn draw_window_viewport(viewport: *const Viewport, corner: Point) {
 
     let (left, top) = (read_field!(dpi, left), read_field!(dpi, top));
     viewport_draw(
+        w,
         viewport,
         Rect {
             left,
@@ -922,12 +900,27 @@ pub fn mark_tile_dirty_by_tile(shared: &Shared, tile: TileIndex) {
     mark_tile_dirty_with_bridge(shared, tile, 0);
 }
 
+/// Allocate a heap-owned window viewport (`OwnedViewport`) and return its `Viewport` base pointer.
+pub(crate) fn alloc_window_viewport(vp: Viewport) -> *mut Viewport {
+    Box::into_raw(Box::new(OwnedViewport::new(vp))).cast::<Viewport>()
+}
+
+/// Free a window viewport allocated by [`alloc_window_viewport`], dropping any attached overlay.
+#[expect(
+    unsafe_code,
+    reason = "frees the heap-allocated OwnedViewport owned by a closing window"
+)]
+pub(crate) fn destroy_window_viewport(vp: ViewportRef) {
+    // SAFETY: Every window's `viewport` pointer is allocated via `alloc_window_viewport` with
+    // `base` at offset 0 and destroyed once in `openttd_rust_window_destroy`.
+    drop(unsafe { Box::from_raw(OwnedViewport::from_base_mut(vp.as_ptr())) });
+}
+
 /// `InitializeWindowViewport`: initialize viewport of the window for use.
 ///
 /// `place` is the place of the viewport with respect to the window, `focus` the tile or the vehicle
-/// to focus, and `zoom` the zoom level to display. C++ makes the viewport, for its member `overlay`,
-/// and it is an open one until [`close_viewport`].
-#[expect(unsafe_code, reason = "fills the viewport that this function made")]
+/// to focus, and `zoom` the zoom level to display. Rust allocates the [`OwnedViewport`] and keeps
+/// it open until [`close_viewport`]; [`destroy_window_viewport`] frees it on window destruction.
 pub(crate) fn initialize_window_viewport(
     w: WindowRef,
     place: Rect,
@@ -936,17 +929,25 @@ pub(crate) fn initialize_window_viewport(
 ) {
     native_assert!(w.viewport().is_none());
 
-    let vp = ViewportRef::from_ptr((rust_window::services().new_viewport_data)());
-    let vp = vp.expect("`new` throws if it fails");
-
-    vp.set_left(place.left.wrapping_add(w.left()));
-    vp.set_top(place.top.wrapping_add(w.top()));
-    vp.set_width(place.right.wrapping_sub(place.left));
-    vp.set_height(place.bottom.wrapping_sub(place.top));
-
-    let filled = initialized_viewport(vp.get(), focus, zoom);
-    // SAFETY: The viewport is new, and only this function knows its address.
-    unsafe { vp.as_ptr().write(filled) };
+    let initial = Viewport {
+        left: place.left.wrapping_add(w.left()),
+        top: place.top.wrapping_add(w.top()),
+        width: place.right.wrapping_sub(place.left),
+        height: place.bottom.wrapping_sub(place.top),
+        virtual_left: 0,
+        virtual_top: 0,
+        virtual_width: 0,
+        virtual_height: 0,
+        zoom: ZoomLevel::Min,
+        follow_vehicle: VehicleID::Invalid,
+        scrollpos_x: 0,
+        scrollpos_y: 0,
+        dest_scrollpos_x: 0,
+        dest_scrollpos_y: 0,
+    };
+    let filled = initialized_viewport(initial, focus, zoom);
+    let vp = ViewportRef::from_ptr(alloc_window_viewport(filled))
+        .expect("Box::into_raw is always non-null");
     with_open_viewports(|open| open.viewports.push(vp.as_ptr()));
 
     w.set_viewport(vp);
@@ -961,17 +962,14 @@ pub(crate) fn close_viewport(vp: Option<ViewportRef>) {
 #[cfg(test)]
 mod tests {
     use super::{
-        SERVICES, Services, close_viewport, mark_all_viewports_dirty, mark_tile_dirty_by_tile,
-        mark_tile_dirty_with_bridge, testing::open_viewport, viewport_draw_overlay,
+        close_viewport, mark_all_viewports_dirty, mark_tile_dirty_by_tile,
+        mark_tile_dirty_with_bridge, testing::open_viewport,
     };
     use crate::geometry_type::Rect;
     use crate::gfx_func::testing::{take_invalid_rect, watch_screen_of};
-    use crate::gfx_type::DrawPixelInfo;
     use crate::map_func::fixture::TestMap;
-    use crate::test_kit::leak;
     use crate::tile_type::TileIndex;
-    use crate::viewport_type::{Viewport, ViewportRef};
-    use std::sync::atomic::{AtomicU32, Ordering};
+    use crate::viewport_type::ViewportRef;
 
     const fn rect(left: i32, top: i32, right: i32, bottom: i32) -> Rect {
         Rect {
@@ -980,24 +978,6 @@ mod tests {
             right,
             bottom,
         }
-    }
-
-    /// The slot reads behind the record, where a viewport that Rust made has nothing.
-    #[test]
-    fn only_a_windows_viewport_reaches_the_overlay() {
-        static DRAWN: AtomicU32 = AtomicU32::new(0);
-        extern "C" fn draw_overlay(_: *const Viewport, _: *mut DrawPixelInfo) {
-            DRAWN.fetch_add(1, Ordering::Relaxed);
-        }
-        SERVICES.exchange(leak(Services {
-            draw_overlay,
-            ..Services::TEST_TABLE
-        }));
-        let (viewport, dp) = (std::ptr::null(), std::ptr::null_mut());
-        viewport_draw_overlay(viewport, dp, false);
-        assert_eq!(DRAWN.load(Ordering::Relaxed), 0);
-        viewport_draw_overlay(viewport, dp, true);
-        assert_eq!(DRAWN.load(Ordering::Relaxed), 1);
     }
 
     /// Every open viewport that shows the area is marked, and the result says whether there is

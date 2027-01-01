@@ -70,7 +70,6 @@ extern "C" fn delete_window(w: *mut WindowRecord) {
 static SERVICES: Services = Services {
     delete_window,
     new_rust_window,
-    ..Services::TEST_TABLE
 };
 
 static DESC: RustWindowDesc = RustWindowDesc::new(

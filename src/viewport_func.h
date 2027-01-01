@@ -44,7 +44,6 @@ struct Station;
 struct Waypoint;
 struct Town;
 
-Point GetViewportStationMiddle(const Viewport &vp, const Station *st);
 void SetViewportCatchmentStation(const Station *st, bool sel);
 void SetViewportCatchmentWaypoint(const Waypoint *wp, bool sel);
 inline void SetViewportCatchmentTown(const Town *t, bool sel) { openttd_rust_set_viewport_catchment_town(t, sel); }

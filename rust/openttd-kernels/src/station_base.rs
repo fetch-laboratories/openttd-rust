@@ -290,16 +290,6 @@ pub unsafe extern "C" fn openttd_rust_goods_entry_cargo(ge: *const GoodsEntry) -
     GoodsEntry::cargo(ge).cast()
 }
 
-/// `&ge->GetData().flows`, for the C++ view of the map.
-///
-/// # Safety
-/// `ge` is a live goods entry with data.
-#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_goods_entry_flows(ge: *const GoodsEntry) -> *mut FlowStatMap {
-    GoodsEntry::flows(ge)
-}
-
 /// `ge->GetOrCreateData()`, for the console fixtures.
 ///
 /// # Safety

@@ -48,6 +48,8 @@ crate::enum_type::impl_underlying!(ColourShade, u8; to_underlying, from_underlyi
 impl ColourShade {
     /// `SHADE_BEGIN`, which is `SHADE_DARKEST`.
     pub const SHADE_BEGIN: Self = Self(0);
+    /// `SHADE_DARKEST`.
+    pub const SHADE_DARKEST: Self = Self::SHADE_BEGIN;
     /// `SHADE_DARKER`.
     pub const SHADE_DARKER: Self = Self(1);
     /// `SHADE_DARK`.

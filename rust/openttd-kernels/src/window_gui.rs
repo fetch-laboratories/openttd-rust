@@ -1841,8 +1841,8 @@ pub unsafe extern "C" fn openttd_rust_window_init(
     list::push_front(WindowRef::new(window));
 }
 
-/// The destructor of `Window`, but for the viewport: take the window out of the list, and free
-/// what it owns.
+/// The destructor of `Window`: take the window out of the list, and free what it owns, including
+/// its heap-allocated viewport (`OwnedViewport`).
 ///
 /// # Safety
 /// `window` is the record of a window under destruction, which nothing uses afterwards.
@@ -1854,15 +1854,20 @@ pub unsafe extern "C" fn openttd_rust_window_destroy(window: *mut WindowRecord) 
     native_assert!(w.closed());
     list::remove(w);
     let root = w.root();
+    let vp = w.viewport();
     // The lookup ends before the widgets that it names.
     // SAFETY: This function's contract; the window owns these members.
     unsafe {
+        (*window).viewport = std::ptr::null_mut();
         std::ptr::drop_in_place(&raw mut (*window).querystrings);
         std::ptr::drop_in_place(&raw mut (*window).scheduled_invalidation_data);
         std::ptr::drop_in_place(&raw mut (*window).widget_lookup);
     }
     if let Some(root) = root {
         root.delete();
+    }
+    if let Some(vp) = vp {
+        crate::viewport::destroy_window_viewport(vp);
     }
 }
 

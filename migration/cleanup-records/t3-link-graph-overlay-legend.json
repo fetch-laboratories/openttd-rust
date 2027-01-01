@@ -1,0 +1,32 @@
+[
+  {
+    "kind": "suppression",
+    "tool": "rust",
+    "site": "rust/openttd-kernels/src/linkgraph/overlay.rs | impl LinkGraphOverlay > fn find_tooltip | allow clippy::cast_precision_loss",
+    "operation": "int64_t cross-product and squared segment length converted to double before std::sqrt and division in LinkGraphOverlay::ShowTooltip",
+    "source_contract": "src/linkgraph/linkgraph_gui.cpp:370-371 computes std::abs(int64_t) / std::sqrt(int64_t) in double and narrows to float before comparing dist <= 4.",
+    "reason": "Preserve exact original i64-to-f64 conversion semantics for point-to-segment distance in LinkGraphOverlay::ShowTooltip.",
+    "retiring_owner": "Permanent (original OpenTTD 15.3 specification, ADR 0002)",
+    "retirement_condition": "Never under ADR 0002; only if upstream or a deferred improvement changes LinkGraphOverlay::ShowTooltip distance arithmetic.",
+    "before": 0,
+    "after": 1
+  },
+  {
+    "kind": "growth",
+    "counter": "exports",
+    "added": {
+      "rust/expanded.rs | openttd_rust_link_graph_overlay_colour": 1,
+      "rust/expanded.rs | openttd_rust_link_graph_overlay_delete": 1,
+      "rust/expanded.rs | openttd_rust_link_graph_overlay_draw": 1,
+      "rust/expanded.rs | openttd_rust_link_graph_overlay_get_company_mask": 1,
+      "rust/expanded.rs | openttd_rust_link_graph_overlay_new": 1,
+      "rust/expanded.rs | openttd_rust_link_graph_overlay_set_cargo_mask": 1,
+      "rust/expanded.rs | openttd_rust_link_graph_overlay_set_company_mask": 1,
+      "rust/expanded.rs | openttd_rust_link_graph_overlay_set_dirty": 1
+    },
+    "reason": "Eight temporary C ABI facade exports in src/rust/linkgraph_overlay_ffi.h for the thin LinkGraphOverlay facade in src/linkgraph/linkgraph_gui.h, called solely by still-C++ src/smallmap_gui.cpp (net +3 exports after deleting 5 retired viewport/flow/linkgraph exports).",
+    "existing_alternatives": "None: src/smallmap_gui.cpp owns an inline LinkGraphOverlay and reads LinkGraphOverlay::LINK_COLOURS until it ports in #1516 PR 3.",
+    "retirement_condition": "When src/smallmap_gui.cpp ports to Rust in #1516 PR 3 and calls SharedLinkGraphOverlay and LINK_COLOURS directly.",
+    "retiring_owner": "#1516 PR 3"
+  }
+]

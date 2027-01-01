@@ -1071,6 +1071,11 @@ ORIGINAL_STATICS = (
         "src/blitter/8bpp_optimized.cpp: temp_buffer",
     ),
     OriginalStatic(
+        f"{RUST}/linkgraph/overlay.rs",
+        "TOOLTIP_EXTENSION",
+        "src/linkgraph/linkgraph_gui.cpp: tooltip_extension",
+    ),
+    OriginalStatic(
         f"{RUST}/dedicated.rs",
         "LOG_FILE",
         "src/dedicated.cpp: _log_file",

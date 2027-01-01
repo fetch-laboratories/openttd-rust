@@ -236,7 +236,7 @@ void BuildLinkStatsLegend()
 
 	for (; i < _smallmap_cargo_count + lengthof(_linkstat_colours_in_legenda); ++i) {
 		_legend_linkstats[i].legend = STR_EMPTY;
-		_legend_linkstats[i].colour = LinkGraphOverlay::LINK_COLOURS[_settings_client.gui.linkgraph_colours][_linkstat_colours_in_legenda[i - _smallmap_cargo_count]];
+		_legend_linkstats[i].colour = LinkGraphOverlay::LinkColour(_settings_client.gui.linkgraph_colours, _linkstat_colours_in_legenda[i - _smallmap_cargo_count]);
 		_legend_linkstats[i].show_on_map = true;
 	}
 
@@ -1489,14 +1489,13 @@ public:
 	}
 
 	/**
-	 * Get the center of the given station as point on the screen in the smallmap window.
-	 * @param st Station to find in the smallmap.
+	 * Remap a Rust-computed station tile centre to screen coordinates in the smallmap window.
+	 * @param x Centre X tile coordinate.
+	 * @param y Centre Y tile coordinate.
 	 * @return Point with coordinates of the station.
 	 */
-	Point GetStationMiddle(const Station *st) const
+	Point GetStationMiddle(int x, int y) const
 	{
-		int x = CentreBounds(st->Record().rect.left, st->Record().rect.right, 0);
-		int y = CentreBounds(st->Record().rect.top, st->Record().rect.bottom, 0);
 		Point ret = this->RemapTile(x, y);
 
 		/* Same magic 3 as in DrawVehicles; that's where I got it from.
@@ -2075,11 +2074,13 @@ void CenterSmallMapOnCurrentPos()
 }
 
 /**
- * Determine the middle of a station in the smallmap window.
- * @param st The station we're looking for.
+ * Determine the middle of a station in the smallmap window from its tile centre.
+ * @param w Smallmap window.
+ * @param x Centre X tile coordinate.
+ * @param y Centre Y tile coordinate.
  * @return Middle point of the station in the smallmap window.
  */
-Point GetSmallMapStationMiddle(const Window *w, const Station *st)
+Point GetSmallMapStationMiddle(const Window *w, int x, int y)
 {
-	return static_cast<const SmallMapWindow *>(w)->GetStationMiddle(st);
+	return static_cast<const SmallMapWindow *>(w)->GetStationMiddle(x, y);
 }

@@ -13,7 +13,6 @@
 #include <cstddef>
 struct OpenTTDCargoList;
 struct OpenTTDCargoFlow;
-struct OpenTTDCargoFlowMap;
 enum class SourceType : uint8_t;
 /* Typed, call-local cargo Source value; the ID and source kind are never packed. */
 struct OpenTTDCargoSource {
@@ -34,7 +33,6 @@ struct OpenTTDCargoStorageServices {
 };
 extern "C" {
 OpenTTDCargoList *openttd_rust_goods_entry_cargo(const OpenTTDGoodsEntry *);
-OpenTTDCargoFlowMap *openttd_rust_goods_entry_flows(const OpenTTDGoodsEntry *);
 void openttd_rust_goods_entry_create_data(OpenTTDGoodsEntry *);
 struct RustPoolCore *openttd_rust_cargo_packet_pool();
 CargoPacket *openttd_rust_cargo_packet_new(uint16_t count, uint16_t periods_in_transit, uint16_t first_station, uint32_t source_xy, int64_t feeder_share);

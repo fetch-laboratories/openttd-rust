@@ -36,7 +36,6 @@ extern "C" fn no_edit_box() {}
 static WINDOWS: Services = Services {
     delete_window,
     new_rust_window,
-    ..Services::TEST_TABLE
 };
 static SYSTEM: SystemServices = SystemServices {
     edit_box_gained_focus: no_edit_box,

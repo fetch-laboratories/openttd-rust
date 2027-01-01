@@ -9,12 +9,12 @@
 //! viewport calls, and the viewports it opens. Each test has a process of its own.
 
 use super::kdtree::{ItemID, find_contained};
-use super::{SERVICES, Services, cur_ti, store_cur_ti, with_drawer, with_open_viewports};
+use super::{cur_ti, store_cur_ti, with_drawer, with_open_viewports};
 use crate::geometry_type::Rect;
 use crate::gfx_type::SpriteID;
 use crate::strings_type::EncodedString;
 use crate::test_kit::leak;
-use crate::test_tables::{noop0, noop1};
+use crate::test_tables::noop0;
 use crate::tile_cmd::TileInfo;
 use crate::tile_type::TileIndex;
 use crate::vehicle_type::VehicleID;
@@ -120,12 +120,6 @@ pub(crate) fn bind() {
     }
     crate::language::testing::install_empty_strings();
     crate::window_gui::testing::install_unscaled_dimensions();
-    SERVICES.exchange(leak(Services::TEST_TABLE));
-}
-
-/// Bind a table in which the test has its own slots.
-pub(crate) fn bind_slots(services: Services) {
-    SERVICES.exchange(leak(services));
 }
 
 /// Begin a tile of a view that shows nothing, so that it clips every sprite.
@@ -165,14 +159,6 @@ pub(crate) fn place_current_tile(ti: TileInfo) {
 /// `_cur_ti`.
 pub(crate) fn current_tile() -> TileInfo {
     cur_ti()
-}
-
-/// Bind a table for viewports that are scrolled: they have no overlay.
-pub(crate) fn bind_viewport_services() {
-    bind_slots(Services {
-        rebuild_viewport_overlay: noop1,
-        ..Services::TEST_TABLE
-    });
 }
 
 /// An open viewport of 100 by 400 pixels, whose view begins 800 above the map's north corner.

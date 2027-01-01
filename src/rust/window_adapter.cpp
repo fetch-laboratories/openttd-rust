@@ -45,7 +45,6 @@ Window::~Window()
 {
 	/* Deletion is allowed only in Window::DeleteClosedWindows(). */
 	openttd_rust_window_destroy(this);
-	delete this->viewport;
 }
 
 /* The entries of the handler table of every C++ window: each makes one virtual call. */

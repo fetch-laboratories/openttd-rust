@@ -33,6 +33,6 @@ enum class IncludeHeightmap : uint8_t {
 
 uint32_t GetSmallMapOwnerPixels(TileIndex tile, TileType t, IncludeHeightmap include_heightmap);
 
-Point GetSmallMapStationMiddle(const Window *w, const Station *st);
+Point GetSmallMapStationMiddle(const Window *w, int x, int y);
 
 #endif /* SMALLMAP_GUI_H */
