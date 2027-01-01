@@ -1146,8 +1146,6 @@ pub mod train {
 
 // For the tests of windows alone.
 #[cfg(feature = "test-kit")]
-pub use crate::console::install_console;
-#[cfg(feature = "test-kit")]
 pub use crate::dropdown_type::DropDownListItemRecord;
 #[cfg(feature = "test-kit")]
 pub use crate::dropdown_type::Services as DropDownItemServices;
@@ -1158,8 +1156,6 @@ pub use crate::engine_capabilities::fixture::Train;
 #[cfg(any(test, feature = "test-kit"))]
 pub use crate::engine_capabilities::fixture::install_trains;
 #[cfg(any(test, feature = "test-kit"))]
-pub use crate::language::testing::install_empty_strings;
-#[cfg(any(test, feature = "test-kit"))]
 pub use crate::services_assert::bind_test_services;
 #[cfg(any(test, feature = "test-kit"))]
 pub use crate::session::fixture::install_pausing;
@@ -1169,14 +1165,10 @@ pub use crate::session::set_game_mode;
 pub use crate::signs_base::fixture::TestSigns;
 #[cfg(any(test, feature = "test-kit"))]
 pub use crate::sound::beeps::beeps_of;
-#[cfg(feature = "test-kit")]
-pub use crate::spritecache::testing::install_missing_sprite;
 #[cfg(any(test, feature = "test-kit"))]
 pub use crate::test_tables::SHARED;
 #[cfg(any(test, feature = "test-kit"))]
 pub use crate::transparency::set_display_opt;
-#[cfg(feature = "test-kit")]
-pub use crate::viewport::placing::forget_red_error_square;
 #[cfg(feature = "test-kit")]
 pub use crate::window::list::delete_closed_windows;
 #[cfg(feature = "test-kit")]

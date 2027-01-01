@@ -11,7 +11,6 @@ struct OpenTTDFiosServices;
 extern "C" {
 void openttd_rust_file_list_build(RustVector<FiosItem> *file_list, AbstractFileType abstract_filetype, SaveLoadOperation fop, bool show_dirs);
 void openttd_rust_file_list_clear(RustVector<FiosItem> *file_list);
-/** The filename, which lives for the process, or null data where no scenario matches. */
 void openttd_rust_fios_bind(const OpenTTDFiosServices *services);
 uint8_t openttd_rust_fios_browse_to(DetailedFileType detailed, OpenTTDByteSpan name);
 /** The path, which lives until it next changes. */

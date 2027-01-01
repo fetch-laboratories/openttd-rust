@@ -13,6 +13,7 @@ mod sign_language;
 use crate::error_gui::{clear_error_messages, show_error_message};
 use crate::help_gui::show_help_window;
 use crate::network_gui::server_list::show_network_game_window;
+use crate::rail_gui::pip;
 use openttd_core::string_consumer::StringConsumer;
 use openttd_kernels::company_type::CompanyID;
 use openttd_kernels::debug;
@@ -478,16 +479,6 @@ impl WindowHandler for SelectGameWindow {
 /// `SA_LEFT | SA_VERT_CENTER`.
 const LEFT_CENTRED: StringAlignment =
     StringAlignment::SA_LEFT.with(StringAlignment::SA_VERT_CENTER);
-
-/// A space of `WidgetDimensions::unscaled`, as the part takes it.
-#[expect(
-    clippy::cast_possible_truncation,
-    clippy::cast_sign_loss,
-    reason = "SetPIP takes the original's constants as uint8_t"
-)]
-const fn pip(space: i32) -> u8 {
-    space as u8
-}
 
 #[rustfmt::skip] // The indentation shows which container a widget is in, as in the original.
 const NESTED_SELECT_GAME_WIDGETS: &[NWidgetPart] = &[
