@@ -25,7 +25,6 @@ use crate::group_type::GroupID;
 use crate::industry_type::IndustryType;
 use crate::tcp_content_type::ContentInfo;
 use crate::tcp_content_type::ContentType;
-use crate::tile_type::TileIndex;
 use crate::town_type::TownID;
 use crate::vehicle::VehicleRef;
 use crate::window::rust_window::assert_none_borrowed;
