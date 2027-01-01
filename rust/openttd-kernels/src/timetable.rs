@@ -11,3 +11,19 @@ use crate::timer_game_economy::EconomyYear;
 
 /// The maximum start date offset, in economy years.
 pub const MAX_TIMETABLE_START_YEARS: EconomyYear = EconomyYear::from_base(15);
+
+/// `TimetableMode`: time units for displaying and editing timetables, retaining every underlying
+/// `u8` value.
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct TimetableMode(u8);
+crate::enum_type::impl_underlying!(TimetableMode, u8);
+
+impl TimetableMode {
+    /// Display timetable times in economy days.
+    pub const Days: Self = Self(0);
+    /// Display timetable times in real-time seconds.
+    pub const Seconds: Self = Self(1);
+    /// Display timetable times in game ticks.
+    pub const Ticks: Self = Self(2);
+}

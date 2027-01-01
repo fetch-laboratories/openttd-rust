@@ -25,6 +25,8 @@ pub const SPR_ARROW_UP: SpriteID = SPR_OPENTTD_BASE + 46;
 pub const SPR_ARROW_LEFT: SpriteID = SPR_OPENTTD_BASE + 47;
 /// `SPR_ARROW_RIGHT`.
 pub const SPR_ARROW_RIGHT: SpriteID = SPR_OPENTTD_BASE + 48;
+/// `SPR_SHARED_ORDERS_ICON`.
+pub const SPR_SHARED_ORDERS_ICON: SpriteID = SPR_OPENTTD_BASE + 50;
 /// Pin icon (`SPR_PIN_UP`).
 pub const SPR_PIN_UP: SpriteID = SPR_OPENTTD_BASE + 51;
 /// `SPR_PIN_DOWN`.

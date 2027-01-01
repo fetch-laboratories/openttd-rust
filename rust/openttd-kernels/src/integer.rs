@@ -64,6 +64,12 @@ pub fn parse_signed_integer_clamped_i64(arg: &[u8], base: u8) -> Option<i64> {
     parse_whole(arg, base, 64, true, true).map(u64::cast_signed)
 }
 
+/// `ParseInteger<uint64_t>(arg, base, true)`, as [`parse_integer_clamped`].
+#[must_use]
+pub fn parse_u64_clamped(arg: &[u8], base: u8) -> Option<u64> {
+    parse_whole(arg, base, 64, false, true)
+}
+
 /// The body of `ParseInteger`.
 fn parse_whole(arg: &[u8], base: u8, width: u8, signed: bool, clamp: bool) -> Option<u64> {
     let arg = trim_view(arg, WHITESPACE_NO_NEWLINE);

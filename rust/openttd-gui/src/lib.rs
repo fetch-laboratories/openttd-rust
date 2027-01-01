@@ -45,6 +45,7 @@ mod newgrf_debug_gui;
 mod newgrf_gui;
 mod news_gui;
 mod object_gui;
+mod order_gui;
 mod osk_gui;
 mod picker_gui;
 mod rail_gui;
@@ -277,6 +278,7 @@ static RUST_WINDOW_DESCS: &[(&str, u32, &RustWindowDesc)] = &[
         &terraform_gui::SCEN_EDIT_LAND_GEN_DESC,
     ),
     ("textfile_gui.cpp", 0, &textfile_gui::TEXTFILE_DESC),
+    ("timetable_gui.cpp", 0, &timetable_gui::TIMETABLE_DESC),
     ("toolbar_gui.cpp", 0, &toolbar_gui::TOOLB_NORMAL_DESC),
     ("toolbar_gui.cpp", 1, &toolbar_gui::TOOLB_SCEN_DESC),
     ("town_gui.cpp", 5, &house_picker_gui::BUILD_HOUSE_DESC),
