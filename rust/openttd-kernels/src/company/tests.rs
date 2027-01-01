@@ -1051,9 +1051,6 @@ mod startup_tests {
     extern "C" fn company_identity() -> *const crate::company_identity::Services {
         IDENTITY.get()
     }
-    extern "C" fn legend() {
-        trace("legend");
-    }
     extern "C" fn network_command() -> &'static crate::network_command::Services {
         // SAFETY: As above.
         unsafe { &*NETWORK.get() }
@@ -1161,7 +1158,6 @@ mod startup_tests {
                 groups
             },
             pool: pool().slot(),
-            build_owner_legend: legend,
             ..COMPANY_IDENTITY
         });
         IDENTITY.set(identity);
@@ -1295,7 +1291,7 @@ mod startup_tests {
         result
     }
     /// Everything `DoStartupNewCompany` does before `AI::StartNew`.
-    const STARTED: [&str; 5] = ["allocate, ai true", "window", "window", "window", "legend"];
+    const STARTED: [&str; 4] = ["allocate, ai true", "window", "window", "window"];
 
     /// Arm company 2's AI start: the scripts' company table is this test's, and the running
     /// configuration has an info, so `AI::StartNew` reaches the recording instance leaves.
@@ -1352,6 +1348,11 @@ mod startup_tests {
             let mut expected: Vec<String> = STARTED.iter().map(|&e| e.to_owned()).collect();
             expected.extend(["window", "classes", "event", "event"].map(str::to_owned));
             assert_eq!(traced(), expected);
+            assert!(
+                crate::smallmap_gui::owner_legend_entries()
+                    .iter()
+                    .any(|&(company, _)| company == CompanyID::from_base(ID))
+            );
             assert_eq!(
                 read_field!(FINANCES.get(), money),
                 read_field!(FINANCES.get(), current_loan)
@@ -1516,6 +1517,11 @@ mod startup_tests {
             let mut expected: Vec<String> = STARTED.iter().map(|&e| e.to_owned()).collect();
             expected.push("window".to_owned());
             assert_eq!(traced(), expected);
+            assert!(
+                crate::smallmap_gui::owner_legend_entries()
+                    .iter()
+                    .any(|&(company, _)| company == CompanyID::from_base(ID))
+            );
             assert!(
                 crate::company_base::is_valid_id(s, CompanyID::from_base(ID)),
                 "the company stays"

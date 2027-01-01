@@ -134,17 +134,6 @@ const OpenTTDIndustryLoopServices &GetRustIndustryLoopServices() noexcept
 
 
 /**
- * Check whether the tile is a forest.
- * @param tile the tile to investigate.
- * @return true if and only if the tile is a forest
- */
-bool IsTileForestIndustry(TileIndex tile)
-{
-	return openttd_rust_industry_forest(tile.base(), &GetIndustryRustServices());
-}
-
-
-/**
  * Check the conditions of #CHECK_NOTHING (Always succeeds).
  * @return Succeeded or failed command.
  */

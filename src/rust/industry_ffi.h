@@ -36,8 +36,6 @@ uint16_t openttd_rust_industry_type_count(uint8_t type);
 #	define OPENTTD_INDUSTRY_NOEXCEPT
 #endif
 typedef struct OpenTTDIndustryServices OpenTTDIndustryServices;
-uint8_t openttd_rust_industry_forest_abi(uint32_t, const OpenTTDIndustryServices *);
-extern "C++" inline bool openttd_rust_industry_forest(uint32_t a0, const OpenTTDIndustryServices *a1) { return openttd_rust_industry_forest_abi(a0, a1) != 0; }
 IndustrySpec *openttd_rust_industry_specs();
 IndustryTileSpec *openttd_rust_industry_tile_specs();
 

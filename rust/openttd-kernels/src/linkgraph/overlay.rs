@@ -12,9 +12,9 @@
 //!
 //! Everything here runs serially on the thread holding the game-state mutex. An overlay stores no
 //! [`WindowRef`]; callers pass the live owner window on each operation (`viewport_draw_overlay`,
-//! `show_viewport_overlay_tooltip`, `LinkGraphLegendWindow`, and the temporary `SmallMapWindow`
-//! facade). `SharedLinkGraphOverlay` wraps [`Rc<WindowCell<LinkGraphOverlay>>`] so borrows are
-//! checked against window reentrancy (`assert_none_borrowed`); any call that can enter a window
+//! `show_viewport_overlay_tooltip`, `LinkGraphLegendWindow`, and `SmallMapWindow`).
+//! `SharedLinkGraphOverlay` wraps [`Rc<WindowCell<LinkGraphOverlay>>`] so borrows are checked
+//! against window reentrancy (`assert_none_borrowed`); any call that can enter a window
 //! (`gui_show_tooltips`) runs after the cell borrow ends.
 
 use crate::base_station_base::{self, BaseStation, Station};
@@ -43,9 +43,9 @@ use crate::table::strings::{
 use crate::timer_game_economy::using_wallclock_units;
 use crate::timer_game_tick::DAY_TICKS;
 use crate::viewport::movement::get_viewport_station_middle;
+use crate::window::installed::get_small_map_station_middle;
 use crate::window::rust_window::WindowCell;
-use crate::window_gui::{TooltipCloseCondition, WindowRecord, WindowRef, gui_show_tooltips};
-use crate::window_openers::get_small_map_station_middle;
+use crate::window_gui::{TooltipCloseCondition, WindowRef, gui_show_tooltips};
 use crate::window_type::WidgetID;
 use crate::zoom_func::scale_gui_trad;
 use std::collections::BTreeMap;
@@ -211,6 +211,11 @@ impl SharedLinkGraphOverlay {
             overlay.draw_links(w, dpi);
             overlay.draw_station_dots(w, dpi);
         });
+    }
+
+    /// `LinkGraphOverlay::Draw`, for GUI windows holding a [`DrawPixelInfo`] value.
+    pub fn draw_into(&self, w: WindowRef, dpi: &DrawPixelInfo) {
+        self.draw(w, &raw const *dpi);
     }
 
     /// `LinkGraphOverlay::SetCargoMask`: set a new cargo mask and rebuild the cache.
@@ -860,120 +865,6 @@ impl LinkGraphOverlay {
         }
         None
     }
-}
-
-/// Temporary C++ facade exports for `src/smallmap_gui.cpp` (retired in `#1516` PR 3).
-#[expect(unsafe_code, reason = "C ABI export for temporary smallmap_gui facade")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_link_graph_overlay_new(
-    widget_id: WidgetID,
-    cargo_mask: u64,
-    company_mask: u16,
-    scale: u32,
-) -> *mut SharedLinkGraphOverlay {
-    Box::into_raw(Box::new(SharedLinkGraphOverlay::new(
-        widget_id,
-        CargoTypes::from_base(cargo_mask),
-        CompanyMask::from_base(company_mask),
-        scale,
-    )))
-}
-
-/// Free an overlay handle allocated by [`openttd_rust_link_graph_overlay_new`].
-///
-/// # Safety
-/// `overlay` is null or was returned by [`openttd_rust_link_graph_overlay_new`] and not yet freed.
-#[expect(unsafe_code, reason = "C ABI export for temporary smallmap_gui facade")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_link_graph_overlay_delete(
-    overlay: *mut SharedLinkGraphOverlay,
-) {
-    if !overlay.is_null() {
-        // SAFETY: This function's contract.
-        drop(unsafe { Box::from_raw(overlay) });
-    }
-}
-
-/// `LinkGraphOverlay::Draw` for `src/smallmap_gui.cpp`.
-///
-/// # Safety
-/// `overlay`, `w`, and `dpi` are live.
-#[expect(unsafe_code, reason = "C ABI export for temporary smallmap_gui facade")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_link_graph_overlay_draw(
-    overlay: *const SharedLinkGraphOverlay,
-    w: *mut WindowRecord,
-    dpi: *const DrawPixelInfo,
-) {
-    let w = WindowRef::from_ptr(w).expect("a live window");
-    // SAFETY: This function's contract; overlay borrow ends on return and `dpi` is read
-    // field-by-field.
-    unsafe { (*overlay).draw(w, dpi) };
-}
-
-/// `LinkGraphOverlay::SetDirty` for `src/smallmap_gui.cpp`.
-///
-/// # Safety
-/// `overlay` is live.
-#[expect(unsafe_code, reason = "C ABI export for temporary smallmap_gui facade")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_link_graph_overlay_set_dirty(
-    overlay: *const SharedLinkGraphOverlay,
-) {
-    // SAFETY: This function's contract.
-    unsafe { (*overlay).set_dirty() };
-}
-
-/// `LinkGraphOverlay::SetCargoMask` for `src/smallmap_gui.cpp`.
-///
-/// # Safety
-/// `overlay` and `w` are live.
-#[expect(unsafe_code, reason = "C ABI export for temporary smallmap_gui facade")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_link_graph_overlay_set_cargo_mask(
-    overlay: *const SharedLinkGraphOverlay,
-    w: *mut WindowRecord,
-    cargo_mask: u64,
-) {
-    let w = WindowRef::from_ptr(w).expect("a live window");
-    // SAFETY: This function's contract.
-    unsafe { (*overlay).set_cargo_mask(w, CargoTypes::from_base(cargo_mask)) };
-}
-
-/// `LinkGraphOverlay::SetCompanyMask` for `src/smallmap_gui.cpp`.
-///
-/// # Safety
-/// `overlay` and `w` are live.
-#[expect(unsafe_code, reason = "C ABI export for temporary smallmap_gui facade")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_link_graph_overlay_set_company_mask(
-    overlay: *const SharedLinkGraphOverlay,
-    w: *mut WindowRecord,
-    company_mask: u16,
-) {
-    let w = WindowRef::from_ptr(w).expect("a live window");
-    // SAFETY: This function's contract.
-    unsafe { (*overlay).set_company_mask(w, CompanyMask::from_base(company_mask)) };
-}
-
-/// `LinkGraphOverlay::GetCompanyMask` for `src/smallmap_gui.cpp`.
-///
-/// # Safety
-/// `overlay` is live.
-#[expect(unsafe_code, reason = "C ABI export for temporary smallmap_gui facade")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_link_graph_overlay_get_company_mask(
-    overlay: *const SharedLinkGraphOverlay,
-) -> u16 {
-    // SAFETY: This function's contract.
-    unsafe { (*overlay).company_mask().base() }
-}
-
-/// `LinkGraphOverlay::LINK_COLOURS[scheme][index]` for `src/smallmap_gui.cpp`.
-#[expect(unsafe_code, reason = "C ABI export for temporary smallmap_gui facade")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_link_graph_overlay_colour(scheme: u8, index: usize) -> u8 {
-    LINK_COLOURS[usize::from(scheme)][index].p
 }
 
 #[cfg(test)]

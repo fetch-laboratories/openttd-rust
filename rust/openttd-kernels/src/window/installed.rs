@@ -16,7 +16,7 @@ use super::desc::RustWindowDesc;
 use crate::company_type::CompanyID;
 use crate::engine_type::EngineID;
 use crate::error::{ErrorMessageData, WarningLevel};
-use crate::geometry_type::Dimension;
+use crate::geometry_type::{Dimension, Point};
 use crate::gfx_type::TextColour;
 use crate::goal_type::GoalQuestionType;
 use crate::group_type::GroupID;
@@ -50,6 +50,8 @@ pub struct RustWindows {
     pub build_content_type_string_list: fn(),
     /// `CcCreateGroup(gid, veh_type)`.
     pub cc_create_group: fn(GroupID, VehicleType),
+    /// `CenterSmallMapOnCurrentPos`.
+    pub center_small_map_on_current_pos: fn(),
     /// `ClearErrorMessages`.
     pub clear_error_messages: fn(),
     /// `DeleteDepotHighlightOfVehicle`.
@@ -58,6 +60,8 @@ pub struct RustWindows {
     pub delete_group_highlight_of_vehicle: fn(VehicleRef),
     /// `DeleteRenameSignWindow`.
     pub delete_rename_sign_window: fn(SignID),
+    /// `GetSmallMapStationMiddle`.
+    pub get_small_map_station_middle: fn(WindowRef, i32, i32) -> Point,
     /// `GetToolbarMaximalImageSize`.
     pub get_toolbar_maximal_image_size: fn() -> Dimension,
     /// `GuiShowTooltips`.
@@ -194,6 +198,12 @@ pub(crate) fn cc_create_group(gid: GroupID, veh_type: VehicleType) {
     (rust_windows().cc_create_group)(gid, veh_type);
 }
 
+/// `CenterSmallMapOnCurrentPos` (`smallmap_gui.h`): center the small map on the current center
+/// of the viewport, if it is open.
+pub(crate) fn center_small_map_on_current_pos() {
+    (rust_windows().center_small_map_on_current_pos)();
+}
+
 /// `ClearErrorMessages` (`error.h`): clear all errors from the queue.
 pub(crate) fn clear_error_messages() {
     (rust_windows().clear_error_messages)();
@@ -214,6 +224,12 @@ pub(crate) fn delete_group_highlight_of_vehicle(v: VehicleRef) {
 /// `DeleteRenameSignWindow` (`signs_func.h`): close the sign window associated with the given sign.
 pub(crate) fn delete_rename_sign_window(sign: SignID) {
     (rust_windows().delete_rename_sign_window)(sign);
+}
+
+/// `GetSmallMapStationMiddle` (`smallmap_gui.h`): remap a Rust-computed station tile centre
+/// `(x, y)` into smallmap screen coordinates.
+pub(crate) fn get_small_map_station_middle(w: WindowRef, x: i32, y: i32) -> Point {
+    (rust_windows().get_small_map_station_middle)(w, x, y)
 }
 
 /// `GetToolbarMaximalImageSize` (`toolbar_gui.cpp`): get maximal square size of a toolbar image.
@@ -484,10 +500,12 @@ pub(crate) const NO_WINDOWS: RustWindows = RustWindows {
     before_newgrf_scan: || {},
     build_content_type_string_list: || {},
     cc_create_group: |_, _| {},
+    center_small_map_on_current_pos: || {},
     clear_error_messages: || {},
     delete_depot_highlight_of_vehicle: |_| {},
     delete_group_highlight_of_vehicle: |_| {},
     delete_rename_sign_window: |_| {},
+    get_small_map_station_middle: |_, _, _| Point { x: 0, y: 0 },
     get_toolbar_maximal_image_size: Dimension::default,
     gui_show_tooltips: |_, _, _| {},
     handle_click_on_sign: |_| {},

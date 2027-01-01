@@ -72,9 +72,9 @@ static WINDOWS: RustWindows = RustWindows {
     gui_show_tooltips,
     ..crate::news_func::testing::WINDOWS
 };
-extern "C" fn small_map_center_on_current_pos() {}
+extern "C" fn show_town_directory() {}
 static OPENERS: Openers = Openers {
-    small_map_center_on_current_pos,
+    show_town_directory,
     ..Openers::TEST_TABLE
 };
 

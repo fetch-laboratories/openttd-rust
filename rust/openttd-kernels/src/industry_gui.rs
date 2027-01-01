@@ -59,8 +59,24 @@ use std::ptr;
 static SORTED_INDUSTRY_TYPES: GameState<[IndustryType; NUM_INDUSTRYTYPES]> =
     GameState::new([IndustryType::from_base(0); NUM_INDUSTRYTYPES]);
 
+/// `_displayed_industries`: communication from the industry chain window to the smallmap window
+/// about what industries to display. C++ `src/industry_gui.cpp` writes it in place until `#1514`
+/// PR 2 ports the industry chain window.
+#[expect(unsafe_code, reason = "exports the storage under its C++ name")]
+#[unsafe(export_name = "_displayed_industries")]
+static DISPLAYED_INDUSTRIES: GameState<[bool; NUM_INDUSTRYTYPES]> =
+    GameState::new([false; NUM_INDUSTRYTYPES]);
+
 /// `NUM_INDUSTRYTYPES`, as the bound of a C array.
 const NUM_INDUSTRYTYPES: usize = IndustryType::NUM_INDUSTRYTYPES.base() as usize;
+
+/// Whether industry type `it` is marked displayed in `_displayed_industries`.
+#[must_use]
+#[expect(unsafe_code, reason = "reads one entry of the module's static")]
+pub fn is_displayed_industry(it: IndustryType) -> bool {
+    // SAFETY: The module's contract; single element load, no reference survives.
+    unsafe { (*DISPLAYED_INDUSTRIES.get())[usize::from(it.base())] }
+}
 
 /// `_sorted_industry_types`: a copy.
 #[must_use]

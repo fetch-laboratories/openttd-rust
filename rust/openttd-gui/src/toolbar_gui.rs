@@ -235,7 +235,6 @@ use openttd_kernels::gui_api::show_last_news_message;
 use openttd_kernels::gui_api::show_music_window;
 use openttd_kernels::gui_api::show_save_load_dialog;
 use openttd_kernels::gui_api::show_script_debug_window;
-use openttd_kernels::gui_api::show_small_map;
 use openttd_kernels::gui_api::show_subsidies_list;
 use openttd_kernels::gui_api::show_town_directory;
 use openttd_kernels::gui_api::snd_click_beep;
@@ -1124,7 +1123,7 @@ fn toolbar_scen_map_town_dir(w: WindowRef) -> CallBackFunction {
 /// `MenuClickMap`: handle click on one of the entries in the Map menu.
 fn menu_click_map(index: i32) -> CallBackFunction {
     match MapMenuEntries::from_int(index) {
-        Some(MapMenuEntries::MME_SHOW_SMALLMAP) => show_small_map(),
+        Some(MapMenuEntries::MME_SHOW_SMALLMAP) => crate::smallmap_gui::show_small_map(),
         Some(MapMenuEntries::MME_SHOW_EXTRAVIEWPORTS) => {
             show_extra_viewport_window(TileIndex::INVALID_TILE);
         }
@@ -2200,7 +2199,7 @@ impl WindowHandler for MainToolbarWindow {
             Some(MainToolbarHotkeys::MTHK_LOADGAME) => {
                 show_save_load_dialog(AbstractFileType::FT_SAVEGAME, SaveLoadOperation::SLO_LOAD);
             }
-            Some(MainToolbarHotkeys::MTHK_SMALLMAP) => show_small_map(),
+            Some(MainToolbarHotkeys::MTHK_SMALLMAP) => crate::smallmap_gui::show_small_map(),
             Some(MainToolbarHotkeys::MTHK_TOWNDIRECTORY) => show_town_directory(),
             Some(MainToolbarHotkeys::MTHK_SUBSIDIES) => show_subsidies_list(),
             Some(MainToolbarHotkeys::MTHK_STATIONS) => show_company_stations(local_company()),
@@ -2854,7 +2853,7 @@ impl WindowHandler for ScenarioEditorToolbarWindow {
             Some(MainToolbarEditorHotkeys::MTEHK_TERRAFORM) => {
                 show_editor_terraform_toolbar();
             }
-            Some(MainToolbarEditorHotkeys::MTEHK_SMALLMAP) => show_small_map(),
+            Some(MainToolbarEditorHotkeys::MTEHK_SMALLMAP) => crate::smallmap_gui::show_small_map(),
             Some(MainToolbarEditorHotkeys::MTEHK_EXTRA_VIEWPORT) => {
                 show_extra_viewport_window_for_tile_under_cursor();
             }

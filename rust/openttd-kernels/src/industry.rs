@@ -334,7 +334,7 @@ pub(crate) fn accepted(i: *mut Industry, slot: usize) -> *mut AcceptedCargo {
 }
 /// `i->produced[slot].cargo`.
 #[expect(unsafe_code, reason = "a field-sized load of the live industry's slot")]
-fn produced_cargo(i: *mut Industry, slot: usize) -> CargoType {
+pub(crate) fn produced_cargo(i: *mut Industry, slot: usize) -> CargoType {
     // SAFETY: A live slot of a live industry, under the game-state mutex.
     unsafe { (*produced(i, slot)).cargo }
 }
