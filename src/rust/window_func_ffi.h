@@ -20,7 +20,6 @@ extern Window *_focused_window; ///< Window that currently has focus.
 
 Window *OPENTTD_RUST_CALL openttd_rust_bring_window_to_front_by_id(WindowClass cls, int32_t number);
 void OPENTTD_RUST_CALL openttd_rust_close_all_non_vital_windows();
-void OPENTTD_RUST_CALL openttd_rust_show_vital_windows();
 void OPENTTD_RUST_CALL openttd_rust_close_company_windows(uint8_t id);
 void OPENTTD_RUST_CALL openttd_rust_do_select_company_manager_face(OpenTTDWindow *parent);
 void OPENTTD_RUST_CALL openttd_rust_draw_company_icon(uint8_t c, int x, int y);
@@ -30,7 +29,6 @@ void OPENTTD_RUST_CALL openttd_rust_delete_closed_windows();
 Window *OPENTTD_RUST_CALL openttd_rust_find_window_by_class(WindowClass cls);
 Window *OPENTTD_RUST_CALL openttd_rust_find_window_by_id(WindowClass cls, int32_t number);
 Window *OPENTTD_RUST_CALL openttd_rust_get_main_window();
-void OPENTTD_RUST_CALL openttd_rust_hide_vital_windows();
 void OPENTTD_RUST_CALL openttd_rust_invalidate_window_classes_data(WindowClass cls, int32_t data, bool gui_scope);
 void OPENTTD_RUST_CALL openttd_rust_invalidate_window_data(WindowClass cls, int32_t number, int32_t data, bool gui_scope);
 void OPENTTD_RUST_CALL openttd_rust_re_init_all_windows(bool zoom_changed);

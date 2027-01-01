@@ -6,7 +6,7 @@
  */
 
 //! `highscore.h` and `highscore.cpp`: declaration and definition of functions used for highscore
-//! handling. The windows that show the scores are C++.
+//! handling.
 //!
 //! The table and the file name are process-wide statics serialised by the game-state mutex, or
 //! alone at startup and shutdown. No reference to the table spans a call out of this module.
@@ -16,7 +16,7 @@ use crate::company_type::CompanyID;
 use crate::debug::debug;
 use crate::game_state::GameState;
 use crate::raw_field::read_field;
-use crate::services::{ByteSpan, Services};
+use crate::services::Services;
 use crate::settings_type::SettingsProfile;
 use crate::stdio::{FileHandle, SEEK_CUR};
 use crate::strings_func::get_string;
@@ -28,17 +28,17 @@ use crate::table::strings::{
     STR_HIGHSCORE_PERFORMANCE_TITLE_INDUSTRIALIST, STR_HIGHSCORE_PERFORMANCE_TITLE_MAGNATE,
     STR_HIGHSCORE_PERFORMANCE_TITLE_MOGUL, STR_HIGHSCORE_PERFORMANCE_TITLE_TYCOON_OF_THE_CENTURY,
 };
-use crate::window_openers::openers;
 use openttd_core::string_validation::str_make_valid;
 
 /// `HighScore`.
-struct HighScore {
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HighScore {
     /// The name of the company and president.
-    name: Vec<u8>,
+    pub name: Vec<u8>,
     /// NOSAVE, has troubles with changing string-numbers.
-    title: StringID,
+    pub title: StringID,
     /// The score for this high score. Do NOT change type, will break hs.dat
-    score: u16,
+    pub score: u16,
 }
 impl HighScore {
     /// `HighScore{}`.
@@ -109,7 +109,8 @@ static ENDGAME_PERF_TITLES: [StringID; 16] = [
 ];
 
 /// `EndGameGetPerformanceTitleFromValue`.
-fn end_game_get_performance_title_from_value(value: u32) -> StringID {
+#[must_use]
+pub fn end_game_get_performance_title_from_value(value: u32) -> StringID {
     let value = ((value / 64) as usize).min(ENDGAME_PERF_TITLES.len() - 1);
 
     ENDGAME_PERF_TITLES[value]
@@ -149,7 +150,8 @@ fn high_score_of(c: CompanyRef) -> HighScore {
     clippy::cast_possible_truncation,
     reason = "the original returns std::distance as int8_t (highscore.cpp SaveHighScoreValue)"
 )]
-fn save_high_score_value(c: CompanyRef) -> i8 {
+#[must_use]
+pub fn save_high_score_value(c: CompanyRef) -> i8 {
     let custom = table_of(SettingsProfile::SP_CUSTOM);
     let score = score_of(c);
 
@@ -177,7 +179,7 @@ fn save_high_score_value(c: CompanyRef) -> i8 {
     clippy::cast_possible_truncation,
     reason = "static_cast<int8_t>(i) (highscore.cpp SaveHighScoreValueNetwork)"
 )]
-fn save_high_score_value_network(shared: &Services) -> i8 {
+fn save_high_score_value_network_with(shared: &Services) -> i8 {
     let mut local_company_place = -1;
 
     // Sort all active companies with the highest score first
@@ -282,57 +284,16 @@ fn load_high_score(fp: &mut FileHandle, hs: &mut HighScore) -> bool {
     true
 }
 
-crate::abi::shared_records! {
-    fn abi_record;
-    /// One entry of the table for the window that shows it.
-    "OpenTTDHighScore" ["highscore"] => pub struct HighScoreView {
-        /// `HighScore::name`, borrowed until the table next changes.
-        pub name: ByteSpan => "OpenTTDByteSpan",
-        /// `HighScore::title`.
-        pub title: u32,
-        /// `HighScore::score`.
-        pub score: u16,
-    }
+/// `SaveHighScoreValueNetwork`, using the bound shared services.
+#[must_use]
+pub fn save_high_score_value_network() -> i8 {
+    save_high_score_value_network_with(crate::command_post::shared())
 }
 
 /// `_highscore_table[difficulty][rank]`.
-#[expect(unsafe_code, reason = "exports the entry under its C name")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_highscore_get(difficulty: usize, rank: usize) -> HighScoreView {
-    with_table(|table| {
-        let hs = &table[difficulty][rank];
-        HighScoreView {
-            name: ByteSpan::of(&hs.name),
-            title: hs.title.base(),
-            score: hs.score,
-        }
-    })
-}
-
-/// `EndGameGetPerformanceTitleFromValue`.
-#[expect(unsafe_code, reason = "exports the entry under its C name")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_highscore_performance_title(value: u32) -> u32 {
-    end_game_get_performance_title_from_value(value).base()
-}
-
-/// `SaveHighScoreValue`, for the live company `c`.
-#[expect(unsafe_code, reason = "exports the entry under its C name")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_highscore_save_value(c: CompanyRef) -> i8 {
-    save_high_score_value(c)
-}
-/// `SaveHighScoreValueNetwork`.
-#[expect(unsafe_code, reason = "exports the entry under its C name")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_highscore_save_value_network(shared: &Services) -> i8 {
-    save_high_score_value_network(shared)
-}
-
-/// `ShowHighscoreTable` (`highscore.h`): show the highscore table for the current difficulty. It
-/// goes with #1510.
-pub fn show_highscore_table() {
-    (openers().show_highscore_table)();
+#[must_use]
+pub fn get_highscore(difficulty: usize, rank: usize) -> HighScore {
+    with_table(|table| table[difficulty][rank].clone())
 }
 
 #[cfg(test)]

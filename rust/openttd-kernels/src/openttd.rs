@@ -222,7 +222,7 @@ macro_rules! simulation_timers {
 
 simulation_timers! {
     /// The timers of the calendar: static objects of their files in the original.
-    static CALENDAR_TIMERS: [IntervalTimer; 5] = [
+    static CALENDAR_TIMERS: [IntervalTimer; 6] = [
         // `_calendar_inflation_monthly` (`economy.cpp`).
         (MONTH, COMPANY) => |_, _| {
             crate::company::calendar_inflation_monthly();
@@ -244,6 +244,22 @@ simulation_timers! {
             let first_year = settings_client().gui.semaphore_build_before.get();
             if crate::timer_game_common::calendar_year() == first_year {
                 crate::window::installed::reset_signal_variant();
+            }
+        },
+        // `_check_end_game` (`highscore_gui.cpp`).
+        (YEAR, NONE) => |_, _| {
+            // 0 = never
+            let ending_year = crate::settings_type::settings_game()
+                .game_creation
+                .ending_year
+                .get();
+            if ending_year.base() == 0 {
+                return;
+            }
+            // Show the end-game chart at the end of the ending year (hence the + 1).
+            if crate::timer_game_common::calendar_year().base() == ending_year.base().wrapping_add(1)
+            {
+                crate::window::installed::show_end_game_chart();
             }
         },
     ];
@@ -417,7 +433,7 @@ mod tests {
     /// Each timer of the simulation is in its clock's set once, with the period and the priority
     /// that the original's file gives it.
     #[test]
-    fn the_simulation_has_fifteen_timers() {
+    fn the_simulation_has_sixteen_timers() {
         extern "C" fn world() -> *const crate::genworld::WorldServices {
             const TABLE: &crate::genworld::WorldServices = &crate::test_tables::WORLD;
             TABLE
@@ -435,6 +451,7 @@ mod tests {
                 (Trigger::DAY, Priority::ENGINE),
                 (Trigger::MONTH, Priority::COMPANY),
                 (Trigger::MONTH, Priority::ENGINE),
+                (Trigger::YEAR, Priority::NONE),
                 (Trigger::YEAR, Priority::NONE),
                 (Trigger::YEAR, Priority::NONE),
             ]

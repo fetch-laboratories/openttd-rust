@@ -122,6 +122,8 @@ pub struct RustWindows {
     pub show_client_list: fn(),
     /// `ShowDepotWindow`.
     pub show_depot_window: fn(TileIndex, VehicleType),
+    /// `ShowEndGameChart`.
+    pub show_end_game_chart: fn(),
     /// `ShowEnginePreviewWindow`.
     pub show_engine_preview_window: fn(EngineID),
     /// `ShowErrorMessage`.
@@ -489,6 +491,11 @@ pub(crate) fn update_newgrf_scan_status(num: u32, name: Vec<u8>) {
     (rust_windows().update_newgrf_scan_status)(num, name);
 }
 
+/// `ShowEndGameChart` (`highscore_gui.cpp`): show the endgame victory screen.
+pub(crate) fn show_end_game_chart() {
+    (rust_windows().show_end_game_chart)();
+}
+
 /// `ShowEnginePreviewWindow`: offer an engine to the local company.
 pub(crate) fn show_engine_preview_window(engine: EngineID) {
     (rust_windows().show_engine_preview_window)(engine);
@@ -543,6 +550,7 @@ pub(crate) const NO_WINDOWS: RustWindows = RustWindows {
     show_bootstrap_windows: || {},
     show_client_list: || {},
     show_depot_window: |_, _| {},
+    show_end_game_chart: || {},
     show_engine_preview_window: |_| {},
     show_error_message: |_, _| {},
     show_first_error: || {},

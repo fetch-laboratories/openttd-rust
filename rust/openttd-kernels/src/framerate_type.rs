@@ -41,6 +41,18 @@ pub const TIMESTAMP_PRECISION: TimingMeasurement = 1_000_000;
 /// Duration value indicating the value is not valid and should be considered a gap in measurements.
 pub const INVALID_DURATION: TimingMeasurement = u64::MAX;
 
+/// `(double)value` of a [`TimingMeasurement`], preserving exact `framerate_gui.cpp` arithmetic.
+#[expect(
+    clippy::cast_precision_loss,
+    reason = "matches implicit uint64_t-to-double conversion in PerformanceData (framerate_gui.cpp)"
+)]
+const fn timing_to_f64(value: TimingMeasurement) -> f64 {
+    value as f64
+}
+
+/// Units a second is divided into, as `f64`.
+const TIMESTAMP_PRECISION_F64: f64 = 1_000_000.0;
+
 /// Number of [`PerformanceElement`] entries (`PFE_MAX`).
 pub const PFE_MAX_COUNT: usize = 29;
 
@@ -300,9 +312,8 @@ impl PerformanceData {
     #[expect(
         clippy::cast_possible_truncation,
         clippy::cast_possible_wrap,
-        clippy::cast_precision_loss,
         clippy::cast_sign_loss,
-        reason = "matches double arithmetic and int circular indexing in framerate_gui.cpp"
+        reason = "matches int circular indexing in framerate_gui.cpp"
     )]
     #[must_use]
     pub fn get_average_duration_milliseconds(&self, mut count: i32) -> f64 {
@@ -319,7 +330,7 @@ impl PerformanceData {
         while i < first_point + count {
             let d = self.durations[(i % NUM_FRAMERATE_POINTS as i32) as usize];
             if d != INVALID_DURATION {
-                sumtime += d as f64;
+                sumtime += timing_to_f64(d);
             } else {
                 // Don't count the invalid durations
                 count -= 1;
@@ -330,16 +341,15 @@ impl PerformanceData {
         if count == 0 {
             return 0.0; // avoid div by zero
         }
-        sumtime * 1000.0 / f64::from(count) / TIMESTAMP_PRECISION as f64
+        sumtime * 1000.0 / f64::from(count) / TIMESTAMP_PRECISION_F64
     }
 
     /// Get current rate of a performance element, based on approximately the past one second of data (`GetRate`).
     #[expect(
         clippy::cast_possible_truncation,
         clippy::cast_possible_wrap,
-        clippy::cast_precision_loss,
         clippy::cast_sign_loss,
-        reason = "matches double arithmetic and int circular indexing in framerate_gui.cpp"
+        reason = "matches int circular indexing in framerate_gui.cpp"
     )]
     #[must_use]
     pub fn get_rate(&self) -> f64 {
@@ -382,7 +392,7 @@ impl PerformanceData {
         if total == 0 || count == 0 {
             return 0.0;
         }
-        f64::from(count) * TIMESTAMP_PRECISION as f64 / total as f64
+        f64::from(count) * TIMESTAMP_PRECISION_F64 / timing_to_f64(total)
     }
 }
 
