@@ -21,6 +21,8 @@ use crate::gfx_type::TextColour;
 use crate::goal_type::GoalQuestionType;
 use crate::group_type::GroupID;
 use crate::industry_type::IndustryID;
+use crate::news_gui::NewsId;
+use crate::news_type::NewsStyle;
 use crate::signs_base::SignRef;
 use crate::signs_type::SignID;
 use crate::station_type::StationID;
@@ -79,12 +81,16 @@ pub struct RustWindows {
     pub initialize_gui: fn(),
     /// `InitializeObjectGui`.
     pub initialize_object_gui: fn(),
+    /// `IsNewsTickerShown`.
+    pub is_news_ticker_shown: fn() -> bool,
     /// `IsOSKOpenedFor`.
     pub is_osk_opened_for: fn(WindowRef, WidgetID) -> bool,
     /// `InitializeRailGui`.
     pub initialize_rail_gui: fn(),
     /// `InitializeRoadGui`.
     pub initialize_road_gui: fn(),
+    /// Open a `NewsWindow` for a news item (`ShowNewspaper`).
+    pub open_news_window: fn(NewsId, NewsStyle),
     /// `ReinitGuiAfterToggleElrail`.
     pub reinit_gui_after_toggle_elrail: fn(bool),
     /// `InitializeRailGUI`.
@@ -252,6 +258,11 @@ pub(crate) fn initialize_object_gui() {
     (rust_windows().initialize_object_gui)();
 }
 
+/// `IsNewsTickerShown` (`statusbar_gui.h`): checks whether the news ticker is currently being used.
+pub(crate) fn is_news_ticker_shown() -> bool {
+    (rust_windows().is_news_ticker_shown)()
+}
+
 /// `IsOSKOpenedFor` (`querystring_gui.h`): check whether the OSK is opened for a specific editbox:
 /// the editbox `button` of the window `w`.
 pub(crate) fn is_osk_opened_for(w: WindowRef, button: WidgetID) -> bool {
@@ -266,6 +277,11 @@ pub(crate) fn initialize_rail_gui() {
 /// `InitializeRoadGui`: initialize the settings of the pickers for roads.
 pub(crate) fn initialize_road_gui() {
     (rust_windows().initialize_road_gui)();
+}
+
+/// Open a `NewsWindow` for the news item `id` with `style` (`ShowNewspaper`).
+pub(crate) fn open_news_window(id: NewsId, style: NewsStyle) {
+    (rust_windows().open_news_window)(id, style);
 }
 
 /// `ReinitGuiAfterToggleElrail` (`rail_gui.h`): re-initialize rail-build toolbar after toggling
@@ -436,9 +452,11 @@ pub(crate) const NO_WINDOWS: RustWindows = RustWindows {
     initialize_graph_gui: || {},
     initialize_gui: || {},
     initialize_object_gui: || {},
+    is_news_ticker_shown: || false,
     is_osk_opened_for: |_, _| false,
     initialize_rail_gui: || {},
     initialize_road_gui: || {},
+    open_news_window: |_, _| {},
     reinit_gui_after_toggle_elrail: |_| {},
     reset_rail_gui: || {},
     reset_road_toolbar: || {},

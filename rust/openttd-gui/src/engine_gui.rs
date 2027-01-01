@@ -47,7 +47,6 @@ use openttd_kernels::widget::part_functions::{
 use openttd_kernels::widgets::{WID_EP_NO, WID_EP_QUESTION, WID_EP_YES};
 use openttd_kernels::zoom_func::scale_sprite_trad;
 use std::cell::Cell;
-use std::ffi::c_void;
 
 /// `WidgetDimensions::unscaled.vsep_wide` and `hsep_wide`, as `SetPIP` takes them.
 #[expect(
@@ -472,18 +471,6 @@ pub(crate) fn get_engine_info_string(engine: EngineID) -> Vec<u8> {
         _ => not_reached(),
     };
     lines.join(&b'\n')
-}
-
-/// `GetEngineInfoString`, for `news_gui.cpp`: give the text to `sink`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_get_engine_info_string(
-    engine: u16,
-    sink: extern "C" fn(*mut c_void, *const u8, usize),
-    target: *mut c_void,
-) {
-    let text = get_engine_info_string(EngineID::from_base(engine));
-    sink(target, text.as_ptr(), text.len());
 }
 
 #[cfg(test)]

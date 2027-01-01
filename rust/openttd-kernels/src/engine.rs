@@ -1093,10 +1093,10 @@ fn new_vehicle_available(s: &Services, e: EngineRef) {
                 )),
             ],
         );
-        add_news_item(&AddNewsItemArgs {
-            ref1: NewsReference::Engine(index).record(),
+        add_news_item(AddNewsItemArgs {
+            ref1: NewsReference::Engine(index),
             ..AddNewsItemArgs::new(
-                &headline,
+                headline,
                 NewsType::NewVehicles,
                 NewsStyle::Vehicle,
                 NewsFlags::default(),

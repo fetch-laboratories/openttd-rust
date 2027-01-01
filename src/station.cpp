@@ -13,7 +13,6 @@
 #include "roadveh.h"
 #include "viewport_func.h"
 #include "command_func.h"
-#include "news_func.h"
 #include "aircraft.h"
 #include "vehiclelist.h"
 #include "core/pool_func.hpp"

@@ -727,32 +727,43 @@ def unfinished_deep_runs(local: Path) -> list[Path]:
     )
 
 
+def _foreign_or_gone(process: Path) -> bool:
+    """True if PROCESS exited or is owned by another user."""
+    try:
+        return process.stat().st_uid != os.geteuid()
+    except OSError as error:
+        if error.errno in (errno.ENOENT, errno.ESRCH):
+            return True
+        raise
+
+
+def _cwd_permission_ignored(process: Path, path: Path) -> bool:
+    """Whether a PermissionError inspecting PROCESS's cwd can safely be skipped."""
+    if _foreign_or_gone(process) or command(process) in SESSION_MANAGERS:
+        return True
+    start, creation = started(process), created(path)
+    return start is not None and creation is not None and start < creation
+
+
 def cwd_refusal(path: Path) -> str | None:
     try:
+        target = path.resolve()
         for process in PROC_ROOT.iterdir():
             if not process.name.isdecimal():
                 continue
             try:
                 # Another user's process (init, system daemons) hides its cwd.
-                if process.stat().st_uid != os.geteuid():
+                if _foreign_or_gone(process):
                     continue
                 cwd = (process / "cwd").resolve(strict=True)
-                if cwd == path.resolve() or cwd.is_relative_to(path.resolve()):
+                if cwd == target or cwd.is_relative_to(target):
                     return "live process cwd inside worktree"
             except OSError as error:
                 if error.errno in (errno.ENOENT, errno.ESRCH):
                     continue
                 # A non-dumpable process (`(sd-pam)`) hides its cwd from its own user.
-                start, creation = started(process), created(path)
-                if isinstance(error, PermissionError) and command(process) in (
-                    SESSION_MANAGERS
-                ):
-                    continue
-                if (
-                    isinstance(error, PermissionError)
-                    and start is not None
-                    and creation is not None
-                    and start < creation
+                if isinstance(error, PermissionError) and _cwd_permission_ignored(
+                    process, path
                 ):
                     continue
                 return f"cannot inspect process cwd: {error}"
@@ -808,7 +819,7 @@ def open_outputs() -> tuple[list[OutputHandle], str | None]:
             if not process.name.isdecimal():
                 continue
             try:
-                if process.stat().st_uid != os.geteuid():
+                if _foreign_or_gone(process):
                     continue
                 for fd in (process / "fd").iterdir():
                     try:
@@ -833,7 +844,10 @@ def open_outputs() -> tuple[list[OutputHandle], str | None]:
                 if not (
                     error.errno in (errno.ENOENT, errno.ESRCH)
                     or isinstance(error, PermissionError)
-                    and command(process) in SESSION_MANAGERS
+                    and (
+                        _foreign_or_gone(process)
+                        or command(process) in SESSION_MANAGERS
+                    )
                 ):
                     raise
     except OSError as error:

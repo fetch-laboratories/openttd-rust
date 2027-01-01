@@ -18,6 +18,9 @@ import argparse
 import array
 import contextlib
 import filecmp
+import gzip
+import hashlib
+import io
 import json
 import math
 import os
@@ -25,6 +28,7 @@ import re
 import shutil
 import struct
 import sys
+import tarfile
 import tempfile
 from collections.abc import Callable, Generator, Iterator, Mapping
 from dataclasses import dataclass, field, replace
@@ -403,6 +407,18 @@ def serve(name: str, *packets: bytes, idle: bool = False) -> str:
     return f"serve {name} {b''.join(packets).hex()}{' idle' if idle else ''}"
 
 
+def serve_rounds(
+    name: str, *rounds: bytes, idle: bool = False, between: int = 2
+) -> tuple[str, ...]:
+    """Emit one `serve` order per round with `round` ticks between chunks."""
+    orders: list[str] = []
+    for index, chunk in enumerate(rounds):
+        if index > 0:
+            orders.append(f"round {between}")
+        orders.append(serve(name, chunk, idle=idle or index > 0))
+    return tuple(orders)
+
+
 def unseen(step: Step) -> Step:
     """A step that need not change the original's frame."""
     return replace(step, visible=False)
@@ -415,6 +431,8 @@ class Scenario(core.Scenario):
     folder: NotRequired[str]
     # The configuration of a system without fonts.
     fonts_file: NotRequired[str]
+    # Substitutions applied to `gui-script.txt` for dynamically prepared archives.
+    script_replacements: NotRequired[dict[str, str]]
 
 
 @dataclass(frozen=True)
@@ -505,6 +523,10 @@ class Script:
     chooses: tuple[str, ...] = ()
     # Whether the game skips its first scan of NewGRF files (`-Q`).
     skip_newgrf_scan: bool = False
+    # Whether `prepare()` links non-`.obg` OpenGFX files and packs `opengfx.obg` for bootstrap.
+    bootstrap_graphics: bool = False
+    # Lines that must appear in `configuration_lines` for the original run.
+    expected_config: tuple[str, ...] = ()
 
 
 # The main toolbar's buttons that open a menu, by the middle of each.
@@ -1726,6 +1748,221 @@ def type_in(label: str, button: tuple[int, int], typed: str) -> Step:
 
 def type_password(label: str, password: str) -> Step:
     return together(label, text("", password), key("", "return"))
+
+
+def _tar_gz(entries: Mapping[str, bytes]) -> bytes:
+    """Pack project-authored fixture files into a deterministic `.tar.gz`."""
+    buffer = io.BytesIO()
+    with tarfile.open(fileobj=buffer, mode="w", format=tarfile.USTAR_FORMAT) as tar:
+        for name, data in entries.items():
+            member = tarfile.TarInfo(name)
+            member.size = len(data)
+            tar.addfile(member, io.BytesIO(data))
+    return gzip.compress(buffer.getvalue(), mtime=0)
+
+
+CONTENT_DEMO_AI = content_protocol.script("AI", "DemoAI", "DMAI")
+CONTENT_DEMO_AI_FILES: dict[str, str | bytes] = {
+    "ai/DemoAI/info.nut": CONTENT_DEMO_AI["info.nut"],
+    "ai/DemoAI/main.nut": CONTENT_DEMO_AI["main.nut"],
+    "ai/DemoAI/readme.txt": "DemoAI Readme\nInstalled AI textfile.\n",
+    "ai/DemoAI/changelog.txt": "v1.0 Initial release.\n",
+    "ai/DemoAI/license.txt": "GPLv2\n",
+}
+CONTENT_SCENARIO_DATA = b"OpenTTD-Rust Alpine Pass scenario fixture\n"
+CONTENT_NEWGRF_DATA = newgrf_settings.make_grf(
+    b"BRG1", b"Bridge Set", b"Stone and steel bridges."
+)
+CONTENT_DOWNLOAD_A = _tar_gz(
+    {
+        "alpine/alpine.scn": CONTENT_SCENARIO_DATA,
+        "alpine/alpine.scn.id": b"4004\n",
+    }
+)
+CONTENT_DOWNLOAD_B = _tar_gz({"bridges/bridges.grf": CONTENT_NEWGRF_DATA})
+CONTENT_LIST_INFO: tuple[bytes, ...] = (
+    content_protocol.info(
+        content_protocol.AI,
+        1,
+        1024,
+        b"DemoAI",
+        version=b"1.0",
+        url=b"https://example.invalid/demoai",
+        desc=b"Installed AI with textfiles.",
+        uid=int.from_bytes(b"DMAI", "little"),
+        md5=content_protocol.nut_checksum(CONTENT_DEMO_AI),
+        tags=(b"ai", b"local"),
+    ),
+    content_protocol.info(
+        content_protocol.SOUNDS,
+        2,
+        2048,
+        b"NullSoundPlus",
+        version=b"2.0",
+        desc=b"Upgrade for Null sound set.",
+        uid=content_protocol.NULL_SOUNDS,
+        md5=b"\x22" * 16,
+        tags=(b"sound",),
+    ),
+    content_protocol.info(
+        content_protocol.AI,
+        3,
+        1536,
+        b"DemoAI",
+        version=b"2.0",
+        desc=b"Newer DemoAI release.",
+        uid=int.from_bytes(b"DMAI", "little"),
+        md5=b"\x33" * 16,
+        tags=(b"ai", b"upgrade"),
+    ),
+    content_protocol.info(
+        content_protocol.SCENARIO,
+        4,
+        len(CONTENT_DOWNLOAD_A),
+        b"Alpine Pass",
+        version=b"1.2",
+        url=b"https://example.invalid/alpine",
+        desc=b"Mountain valley map.",
+        uid=4004,
+        md5=hashlib.md5(CONTENT_SCENARIO_DATA, usedforsecurity=False).digest(),
+        deps=(5,),
+        tags=(b"rail", b"mountain"),
+    ),
+    content_protocol.info(
+        content_protocol.NEWGRF,
+        5,
+        len(CONTENT_DOWNLOAD_B),
+        b"Bridge Set",
+        version=b"1.0",
+        desc=b"Stone and steel bridges.",
+        uid=int.from_bytes(b"BRG1", "big"),
+        md5=newgrf_drawing.md5sum(CONTENT_NEWGRF_DATA),
+        tags=(b"bridge",),
+    ),
+    content_protocol.info(
+        content_protocol.NEWGRF,
+        6,
+        1200,
+        b"Track Pack",
+        version=b"2",
+        uid=0x54524B02,
+        md5=b"\x66" * 16,
+        tags=(b"rail",),
+    ),
+    content_protocol.info(
+        content_protocol.NEWGRF,
+        7,
+        1400,
+        b"Track Pack",
+        version=b"10",
+        uid=0x54524B0A,
+        md5=b"\x77" * 16,
+        tags=(b"rail",),
+    ),
+    content_protocol.info(
+        content_protocol.NEWGRF,
+        8,
+        800,
+        b"track pack",
+        version=b"3",
+        uid=0x54524B03,
+        md5=b"\x88" * 16,
+        tags=(b"rail",),
+    ),
+    content_protocol.info(
+        content_protocol.BASE_GRAPHICS,
+        9,
+        5000,
+        b"ClassicGFX",
+        version=b"1.0",
+        uid=0x43474658,
+        md5=b"\x99" * 16,
+    ),
+    content_protocol.info(
+        content_protocol.MUSIC,
+        10,
+        3200,
+        b"SynthTunes",
+        version=b"1.1",
+        uid=0x53594E54,
+        md5=b"\xaa" * 16,
+    ),
+    content_protocol.info(
+        content_protocol.AI_LIBRARY,
+        11,
+        600,
+        b"PathLib",
+        version=b"4",
+        uid=0x50415448,
+        md5=b"\xbb" * 16,
+    ),
+    content_protocol.info(
+        content_protocol.GAME,
+        12,
+        900,
+        b"CityBuilder",
+        version=b"2.1",
+        uid=0x43495459,
+        md5=b"\xcc" * 16,
+    ),
+    content_protocol.info(
+        content_protocol.GAME_LIBRARY,
+        13,
+        450,
+        b"UtilGS",
+        version=b"1.0",
+        uid=0x5554494C,
+        md5=b"\xdd" * 16,
+    ),
+    content_protocol.info(
+        content_protocol.HEIGHTMAP,
+        14,
+        2100,
+        b"FjordMap",
+        version=b"1.0",
+        uid=4014,
+        md5=b"\xee" * 16,
+        tags=(b"water",),
+    ),
+)
+CONTENT_RTL_INFO: tuple[bytes, ...] = CONTENT_LIST_INFO[:5]
+CONTENT_MISSING_ROWS: tuple[savegame.NewGRFRow, ...] = (
+    savegame.NewGRFRow("missing1.grf", b"CM01", b"\x11" * 16),
+    savegame.NewGRFRow("missing2.grf", b"CM02", b"\x22" * 16),
+)
+CONTENT_MISSING_BASE_INFO: tuple[bytes, ...] = (
+    content_protocol.info(
+        content_protocol.BASE_GRAPHICS,
+        1,
+        4096,
+        b"FancyGFX",
+        version=b"1.0",
+        desc=b"Base graphics with NewGRF dependency.",
+        uid=int.from_bytes(b"FGFX", "little"),
+        md5=b"\x31" * 16,
+        deps=(2,),
+    ),
+    content_protocol.info(
+        content_protocol.NEWGRF,
+        2,
+        1024,
+        b"ExtraBridges",
+        version=b"1.0",
+        desc=b"Dependency hidden until parent is selected.",
+        uid=int.from_bytes(b"EBRG", "big"),
+        md5=b"\x32" * 16,
+    ),
+)
+CONTENT_MISSING_FOUND_INFO: bytes = content_protocol.info(
+    content_protocol.NEWGRF,
+    10,
+    512,
+    b"Found Missing",
+    version=b"1.0",
+    desc=b"Matches missing1.grf.",
+    uid=int.from_bytes(b"CM01", "big"),
+    md5=b"\x11" * 16,
+)
 
 
 def by_relay(label: str, token: str, button: int = 575) -> Step:
@@ -10076,11 +10313,11 @@ industry_list = CTRL+SHIFT+J
                 "advice": "full",
                 "open": "full",
                 "general": "full",
+                "economy": "full",
                 "arrival_player": "off",
                 "accident": "off",
                 "company_info": "off",
                 "close": "off",
-                "economy": "off",
                 "production_player": "off",
                 "production_other": "off",
                 "production_nobody": "off",
@@ -10091,7 +10328,14 @@ industry_list = CTRL+SHIFT+J
         },
         changes={
             "DATE": {0: {"pause_mode": 1}},
-            "PATS": {0: {**PAUSED_WORK, "economy.found_town": 1}},
+            "PATS": {
+                0: {
+                    **PAUSED_WORK,
+                    "economy.found_town": 1,
+                    # Crosses 2000-12-31 -> 2001-01-01 in DEM without Euro conversion or news.
+                    "locale.currency": 8,
+                }
+            },
             "PLYR": {
                 0: {
                     "money": 186_634_126,
@@ -10133,12 +10377,31 @@ industry_list = CTRL+SHIFT+J
             click("main toolbar: end the pause for company newspaper", 10, 11),
             pause("company exclusive-rights newspaper slides in", 120),
             click("main toolbar: pause on company newspaper", 10, 11),
+            key("close company newspaper", "space"),
+            choose(
+                "messages menu: open message history before NewGRF reload",
+                (MENUS["messages"], 11),
+                38,
+            ),
+            choose("settings menu: open NewGRF settings", (52, 11), 58),
+            click("available: select Disable AirTaxi", 150, 290),
+            click("available: add Disable AirTaxi", 158, 402),
+            click("apply changes: open confirmation", 516, 408),
+            click("confirmation: answer Yes to reload NewGRFs", 367, 275),
+            click("NewGRF settings: close after reload", 78, 52),
         ),
         commands=("CmdFoundTown", "CmdPause", "CmdDoTownAction"),
         save=LATER_SAVE,
-        files=CLEAR_CONSOLE,
+        files={
+            **CLEAR_CONSOLE,
+            "newgrf/disable-airtaxi.grf": newgrf_settings.DISABLE_AIRTAXI_GRF,
+        },
         settings={
-            "gui": {"coloured_news_year": 2002, "show_finances": "false"},
+            "gui": {
+                "coloured_news_year": 2002,
+                "show_finances": "false",
+                "scenario_developer": "true",
+            },
             "news_display": {
                 "open": "full",
                 "economy": "full",
@@ -10289,7 +10552,7 @@ industry_list = CTRL+SHIFT+J
                 "accident": "off",
                 "company_info": "off",
                 "close": "off",
-                "economy": "off",
+                "economy": "full",
                 "production_player": "off",
                 "production_other": "off",
                 "production_nobody": "off",
@@ -10300,8 +10563,16 @@ industry_list = CTRL+SHIFT+J
             },
         },
         changes={
-            "DATE": {0: {"pause_mode": 1}},
-            "PATS": {0: PAUSED_WORK},
+            # Crosses 2001-12-31 -> 2002-01-01 in CHF (non-converting) without Euro news.
+            "DATE": {
+                0: {
+                    "date": 730846 + 365,
+                    "economy_date": 730846 + 365,
+                    "pause_mode": 1,
+                }
+            },
+            "ENGN": {239: {"flags": 1}},
+            "PATS": {0: {**PAUSED_WORK, "locale.currency": 6}},
             "PLYR": {
                 0: {
                     "money": 100_000,
@@ -11551,6 +11822,343 @@ industry_list = CTRL+SHIFT+J
         changed_by=played_by(2),
         changes={"PATS": {0: {"economy.timekeeping_units": 1, "vehicle.road_side": 0}}},
     ),
+    # Bootstrap graphics download: excludes `baseset/opengfx` via `files.GRAPHICS_SETS`,
+    # links only its non-`.obg` data files in `prepare()`, downloads `opengfx.obg` over TCP,
+    # and enters `GM_MENU`.
+    "gui-bootstrap-download": Script(
+        "32bpp-optimized",
+        (
+            unseen(
+                Step(
+                    "the content peer listens",
+                    "listen",
+                    (),
+                    (f"listen content {gui_network.CONTENT}",),
+                    1,
+                )
+            ),
+            played(
+                click("bootstrap query: answer yes", 245, 267),
+                "serve content <BOOTSTRAP_INFO>",
+            ),
+            answers(
+                "bootstrap download: first chunk shows progress bar",
+                "serve content <BOOTSTRAP_PART1>",
+                after=8,
+            ),
+            answers(
+                "bootstrap download: final chunk finishes and enters title menu",
+                "serve content <BOOTSTRAP_PART2> idle",
+                after=8,
+            ),
+        ),
+        settings={"network": {"participate_survey": "no"}},
+        loads=False,
+        saveless=True,
+        networked=True,
+        without=(*files.GRAPHICS_SETS, "baseset/opntitle.dat"),
+        bootstrap_graphics=True,
+        sends=("content 16000001", "content 090005010001000000"),
+    ),
+    # Bootstrap graphics download error: unwritable target filename closes the download status
+    # window without `_exit_game`, opening `BootstrapErrorWindow` until Quit is clicked.
+    "gui-bootstrap-error": Script(
+        "32bpp-optimized",
+        (
+            unseen(
+                Step(
+                    "the content peer listens",
+                    "listen",
+                    (),
+                    (f"listen content {gui_network.CONTENT}",),
+                    1,
+                )
+            ),
+            played(
+                click("bootstrap query: answer yes", 245, 267),
+                serve(
+                    "content",
+                    content_protocol.info(
+                        content_protocol.BASE_GRAPHICS,
+                        1,
+                        10,
+                        b"BrokenGFX",
+                        uid=int.from_bytes(b"BGFX", "little"),
+                    ),
+                ),
+            ),
+            answers(
+                "bootstrap download: unwritable filename opens error window",
+                serve(
+                    "content",
+                    gui_network.content_download_metadata(
+                        content_protocol.BASE_GRAPHICS, 1, "no_such_dir/bad", 10
+                    ),
+                ),
+                after=8,
+            ),
+            unseen(click("bootstrap error: click quit", 320, 263)),
+        ),
+        loads=False,
+        closes=False,
+        saveless=True,
+        gameless=True,
+        networked=True,
+        without=files.GRAPHICS_SETS,
+        sends=("content 16000001", "content 090005010001000000"),
+    ),
+    # Survey opt-in window on abandoning a paused game: click Link, then No -> `private.cfg`.
+    "gui-survey": Script(
+        "32bpp-optimized",
+        (
+            choose("disk menu: abandon game", (73, 11), 49),
+            click("abandon confirmation: answer yes", 367, 260, 40),
+            unseen(click("survey dialog: click details link", 391, 256)),
+            click("survey dialog: answer no", 248, 276),
+        ),
+        settings={
+            "gui": {"autosave_on_exit": "false"},
+            "network": {"participate_survey": "ask"},
+        },
+        changes={"DATE": {0: {"pause_mode": 1}}},
+        saveless=True,
+        networked=True,
+        without=("baseset/opntitle.dat",),
+        expected_config=("private.cfg: participate_survey = no",),
+    ),
+    # Survey opt-in window: answer Yes -> `private.cfg` records `yes` (separate script because
+    # `ASKED_ONCE` fires once per process).
+    "gui-survey-yes": Script(
+        "32bpp-optimized",
+        (
+            choose("disk menu: abandon game", (73, 11), 49),
+            click("abandon confirmation: answer yes", 367, 260, 40),
+            click("survey dialog: answer yes", 391, 276),
+        ),
+        settings={
+            "gui": {"autosave_on_exit": "false"},
+            "network": {"participate_survey": "ask"},
+        },
+        changes={"DATE": {0: {"pause_mode": 1}}},
+        saveless=True,
+        networked=True,
+        without=("baseset/opntitle.dat",),
+        expected_config=("private.cfg: participate_survey = yes",),
+    ),
+    # Online content list and download status windows: sorting, filtering, selection, details,
+    # textfile viewer, external search disclaimer, and TCP download with cancel and completion.
+    "gui-content": replace(
+        at_title(
+            {"content": gui_network.CONTENT},
+            played(
+                click("title menu: open online content", 319, 298),
+                serve("content", *CONTENT_LIST_INFO),
+            ),
+            click("select AlreadyHere DemoAI row", 120, 71),
+            click("open DemoAI readme textfile", 549, 412),
+            together(
+                "close DemoAI readme textfile and click Open URL",
+                click("", 11, 17),
+                click("", 398, 412),
+            ),
+            together(
+                "select Alpine Pass row and toggle with Return",
+                click("", 120, 253),
+                key("", "return"),
+            ),
+            click("select autoselected Bridge Set to show reverse dep", 120, 197),
+            click("toggle PathLib checkbox without changing selection", 24, 99),
+            double_click(
+                "double-click ClassicGFX without changing selection", 120, 113
+            ),
+            click("sort by type descending (mirrors list_pos)", 71, 58),
+            click("sort by name ascending (natural digit versions)", 206, 58),
+            click("sort by name descending", 206, 58),
+            click("sort by state ascending", 24, 58),
+            click("sort by state descending", 24, 58),
+            click("sort by type descending again", 71, 58),
+            together(
+                "select Alpine Pass and filter by tag water (keeps selected, disables upgrades)",
+                click("", 120, 71),
+                click("", 474, 38),
+                text("", "water"),
+            ),
+            together(
+                "focused space keeps selection unchanged; filter by name fjord alone",
+                key("", "space"),
+                key("", "ctrl+u"),
+                text("", "fjord"),
+            ),
+            together(
+                "clear filter and unfocus on matrix row",
+                key("", "ctrl+u"),
+                click("", 120, 85),
+            ),
+            drag(
+                "resize content list smaller to enable scrolling",
+                (628, 458),
+                (500, 240),
+            ),
+            wheel("wheel down over content matrix", 150, 110, -3),
+            click("click scrollbar down arrow", 244, 197),
+            key("keyboard down moves selection", "down"),
+            key("keyboard page down jumps a page", "page down"),
+            key("keyboard end jumps to last item", "end"),
+            key("keyboard up selects upgrade item DemoAI 2.0", "up"),
+            key("keyboard page up jumps back", "page up"),
+            key("keyboard home jumps to first item", "home"),
+            key("space toggles unfocused selection", "space"),
+            drag("resize content list back larger", (498, 247), (628, 458)),
+            click("select upgrades", 89, 424),
+            click("unselect all items", 243, 424),
+            click("external search: open disclaimer first time", 166, 444),
+            click("external search disclaimer: answer No", 272, 286),
+            click("external search: open disclaimer second time", 166, 444),
+            together(
+                "accept disclaimer and verify third click skips it",
+                click("", 367, 286),
+                click("", 166, 444),
+            ),
+            click("check Alpine Pass for download", 24, 71),
+            played(
+                click(
+                    "download: HTTP fails synchronously and falls back to TCP", 474, 444
+                ),
+                serve(
+                    "content",
+                    gui_network.content_download_metadata(
+                        content_protocol.SCENARIO,
+                        4,
+                        "alpine",
+                        len(CONTENT_DOWNLOAD_A),
+                    )
+                    + gui_network.content_download_chunk(
+                        CONTENT_DOWNLOAD_A[: len(CONTENT_DOWNLOAD_A) // 2]
+                    ),
+                ),
+            ),
+            click("cancel download in progress", 320, 278),
+            played(
+                click("download again to completion", 474, 444),
+                *serve_rounds(
+                    "content",
+                    *gui_network.content_download(
+                        content_protocol.SCENARIO, 4, "alpine", CONTENT_DOWNLOAD_A
+                    ),
+                    *gui_network.content_download(
+                        content_protocol.NEWGRF, 5, "bridges", CONTENT_DOWNLOAD_B
+                    ),
+                ),
+            ),
+            click("download complete: click OK to close and rescan", 320, 278, wait=20),
+            played(
+                click("title menu: reopen online content to verify rescans", 319, 298),
+                serve("content", CONTENT_LIST_INFO[3], CONTENT_LIST_INFO[4]),
+            ),
+            sends=("content 0d000502000400000005000000",),
+        ),
+        files=CONTENT_DEMO_AI_FILES,
+    ),
+    # Online content refusal, type-filtered dependency visibility, and missing-content auto-select.
+    "gui-content-missing": Script(
+        "32bpp-optimized",
+        (
+            click("close startup missing-NewGRF error", 188, 225),
+            choose("settings menu: open game options", (52, 11), 28),
+            click("game options: turn to graphics", 240, 81),
+            # Flow (a): refusal before any `listen` triggers OnConnect(false) and closes the list.
+            click("game options: open online content while server refuses", 474, 351),
+            click("dismiss could-not-connect error", 188, 225),
+            # Flow (b): start listening, reopen type-filtered base graphics list with NewGRF dep.
+            unseen(
+                Step(
+                    "the content peer listens",
+                    "listen",
+                    (),
+                    (f"listen content {gui_network.CONTENT}",),
+                    1,
+                )
+            ),
+            played(
+                click("game options: reopen base graphics online content", 474, 351),
+                serve("content", *CONTENT_MISSING_BASE_INFO),
+            ),
+            click("check FancyGFX to reveal autoselected NewGRF dependency", 24, 83),
+            click("uncheck FancyGFX to hide NewGRF dependency again", 24, 83),
+            click("close type-filtered content list", 11, 29),
+            click("close game options", 121, 57),
+            # Flow (c): Find missing content online (auto_select=true) with found + DoesNotExist.
+            choose("settings menu: open NewGRF settings", (52, 11), 58),
+            played(
+                click("NewGRF settings: find missing content online", 304, 408),
+                serve("content", CONTENT_MISSING_FOUND_INFO),
+            ),
+            click("select DoesNotExist entry to inspect details", 120, 97),
+            click("missing content: unselect all", 243, 436),
+            click("missing content: select all", 89, 436),
+            click("missing content: open external search disclaimer", 166, 456),
+            click("missing content disclaimer: answer No", 272, 286),
+            click("close missing content list", 11, 29),
+            click("close NewGRF settings", 78, 52),
+        ),
+        settings={"network": {"participate_survey": "no"}},
+        changed_by=newgrf_settings.save_with_newgrfs(CONTENT_MISSING_ROWS),
+        networked=True,
+        sends=("127.0.0.1:3978 refused",),
+    ),
+    # Online content list and download progress bar in Hebrew (right-to-left).
+    "gui-content-right-to-left": replace(
+        at_title(
+            {"content": gui_network.CONTENT},
+            played(
+                click("title menu RTL: open online content", 319, 298),
+                serve("content", *CONTENT_RTL_INFO),
+            ),
+            click("RTL list: select DemoAI row", 480, 71),
+            click("RTL list: select Alpine Pass row to inspect RTL details", 480, 127),
+            click("RTL list: check Alpine Pass checkbox", 615, 127),
+            click("RTL list: sort by name", 400, 58),
+            played(
+                click("RTL list: start download", 166, 444),
+                serve(
+                    "content",
+                    gui_network.content_download_metadata(
+                        content_protocol.SCENARIO,
+                        4,
+                        "alpine",
+                        len(CONTENT_DOWNLOAD_A),
+                    )
+                    + gui_network.content_download_chunk(
+                        CONTENT_DOWNLOAD_A[: len(CONTENT_DOWNLOAD_A) // 2]
+                    ),
+                ),
+            ),
+            answers(
+                "RTL download: finish both files",
+                *serve_rounds(
+                    "content",
+                    gui_network.content_download_chunk(
+                        CONTENT_DOWNLOAD_A[len(CONTENT_DOWNLOAD_A) // 2 :]
+                    )
+                    + gui_network.content_download_end(),
+                    *gui_network.content_download(
+                        content_protocol.NEWGRF, 5, "bridges", CONTENT_DOWNLOAD_B
+                    ),
+                    idle=True,
+                ),
+                after=8,
+            ),
+            click("RTL download: click OK to close both windows", 320, 278, wait=20),
+            played(
+                click(
+                    "title menu RTL: reopen online content to verify rescans", 319, 298
+                ),
+                serve("content", CONTENT_LIST_INFO[3], CONTENT_LIST_INFO[4]),
+            ),
+            settings={"misc": {"language": "hebrew.lng"}},
+        ),
+        files=CONTENT_DEMO_AI_FILES,
+    ),
 }
 
 
@@ -11566,7 +12174,7 @@ def steps(name: str) -> list[Step]:
     ]
 
 
-def script_text(name: str) -> str:
+def script_text(name: str, replacements: Mapping[str, str] | None = None) -> str:
     """The library's script. Mark `2 * i` begins the approach of step `i` and
     `2 * i + 1` its input, so that a frame which the moving mouse changes is not
     taken for the input's effect."""
@@ -11575,7 +12183,10 @@ def script_text(name: str) -> str:
         if step.approach:
             lines += [f"step {2 * index}", *step.approach]
         lines += [f"step {2 * index + 1}", *step.act, f"round {step.wait}"]
-    return "".join(f"{line}\n" for line in lines)
+    rendered = "".join(f"{line}\n" for line in lines)
+    for token, value in (replacements or {}).items():
+        rendered = rendered.replace(token, value)
+    return rendered
 
 
 def described(name: str, mark: int) -> str:
@@ -11670,10 +12281,18 @@ def prepare(scenario: Scenario, job: core.Job, result: Result) -> Scenario:
         binaries = prepared.get("executables", job.binaries)
         prepared["executables"] = {
             role: runtime_without(
-                script.without, folder / "runtime" / role, job.builds[role], binary
+                script.without,
+                folder / "runtime" / role,
+                job.builds[role],
+                binary,
+                bootstrap_graphics=script.bootstrap_graphics,
             )
             for role, binary in binaries.items()
         }
+    if script.bootstrap_graphics:
+        prepared["script_replacements"] = bootstrap_replacements(
+            job.builds["reference"]
+        )
     if not script.fonts:
         fonts_file = job.out / scenario["name"] / "fonts.conf"
         fonts_file.parent.mkdir(parents=True, exist_ok=True)
@@ -11714,18 +12333,103 @@ def adapter(build: Path, folder: Path, env: dict[str, str]) -> Path:
     return gui_network.relinked(build, folder, env, "gui")
 
 
+BOOTSTRAP_GRAPHICS_FILES: tuple[tuple[str, str], ...] = (
+    ("base", "ogfx1_base.grf"),
+    ("arctic", "ogfxc_arctic.grf"),
+    ("tropical", "ogfxh_tropical.grf"),
+    ("toyland", "ogfxt_toyland.grf"),
+    ("logos", "ogfxi_logos.grf"),
+    ("extra", "ogfxe_extra.grf"),
+)
+
+
+def bootstrap_graphics_archive(build: Path) -> bytes:
+    """Build a project-authored `.obg` descriptor referencing the runtime's graphics files."""
+    folder = build / "baseset/opengfx"
+    md5_lines = [
+        f"{filename} = {newgrf_drawing.md5sum((folder / filename).read_bytes()).hex()}"
+        for _, filename in BOOTSTRAP_GRAPHICS_FILES
+    ]
+    descriptor = (
+        "\n".join(
+            [
+                "[metadata]",
+                "name = BootstrapFixture",
+                "shortname = BSGF",
+                "version = 1",
+                "description = First-party bootstrap graphics descriptor.",
+                "palette = DOS",
+                "blitter = 8bpp",
+                "",
+                "[files]",
+                *(
+                    f"{slot} = {filename}"
+                    for slot, filename in BOOTSTRAP_GRAPHICS_FILES
+                ),
+                "",
+                "[md5s]",
+                *md5_lines,
+                "",
+                "[origin]",
+                "default = Local bootstrap test fixture.",
+            ]
+        ).encode()
+        + b"\n"
+    )
+    return _tar_gz({"opengfx/bootstrap.obg": descriptor})
+
+
+def bootstrap_replacements(build: Path) -> dict[str, str]:
+    """Wire packets for `gui-bootstrap-download` using a project-authored `.obg` descriptor."""
+    archive = bootstrap_graphics_archive(build)
+    split = len(archive) // 2
+    info_bytes = content_protocol.info(
+        content_protocol.BASE_GRAPHICS,
+        1,
+        len(archive),
+        b"BootstrapFixture",
+        version=b"1",
+        uid=int.from_bytes(b"BSGF", "little"),
+    )
+    part1 = gui_network.content_download_metadata(
+        content_protocol.BASE_GRAPHICS, 1, "opengfx", len(archive)
+    ) + gui_network.content_download_chunk(archive[:split])
+    part2 = (
+        gui_network.content_download_chunk(archive[split:])
+        + gui_network.content_download_end()
+    )
+    return {
+        "<BOOTSTRAP_INFO>": info_bytes.hex(),
+        "<BOOTSTRAP_PART1>": part1.hex(),
+        "<BOOTSTRAP_PART2>": part2.hex(),
+    }
+
+
 def runtime_without(
-    without: tuple[str, ...], folder: Path, build: Path, binary: Path
+    without: tuple[str, ...],
+    folder: Path,
+    build: Path,
+    binary: Path,
+    *,
+    bootstrap_graphics: bool = False,
 ) -> Path:
     """A link to a role's binary, in a folder that lacks some files of its build."""
     folder.mkdir(parents=True)
     files.bring_along(build, folder, without)
+    if bootstrap_graphics:
+        target = folder / "baseset" / "opengfx.tar" / "opengfx"
+        target.mkdir(parents=True)
+        for entry in sorted((build / "baseset" / "opengfx").iterdir()):
+            if entry.suffix.lower() != ".obg":
+                (target / entry.name).symlink_to(entry)
     (folder / "openttd").symlink_to(binary)
     return folder / "openttd"
 
 
 def install(scenario: Scenario, run_dir: Path) -> None:
-    (run_dir / SCRIPT).write_text(script_text(scenario["gui"]))
+    (run_dir / SCRIPT).write_text(
+        script_text(scenario["gui"], scenario.get("script_replacements"))
+    )
     script = SCRIPTS[scenario["gui"]]
     if folder := scenario.get("folder"):
         link = Path(folder)
@@ -12044,6 +12748,21 @@ def screenshot_problem(reference: Path, candidate: Path) -> str | None:
     return None
 
 
+def _config_problems(script: Script, run_dir: Path) -> list[str]:
+    """Configuration lines that the original must persist."""
+    expected = list(script.expected_config)
+    if script.refresh_rate is not None:
+        expected.append(f"openttd.cfg: refresh_rate = {script.refresh_rate}")
+    if not expected:
+        return []
+    config = configuration_lines(run_dir)
+    return [
+        f"the original did not persist {line}"
+        for line in expected
+        if line not in config
+    ]
+
+
 def original_problems(name: str, run_dir: Path, mode: Mode) -> list[str]:
     """Inputs that reached nothing, which equal games would not show."""
     record = Record(run_dir)
@@ -12086,10 +12805,7 @@ def original_problems(name: str, run_dir: Path, mode: Mode) -> list[str]:
         problems += gui_network.unasked(
             gui_network.traffic(run_dir), peers, script.sends
         )
-    if script.refresh_rate is not None:
-        expected = f"openttd.cfg: refresh_rate = {script.refresh_rate}"
-        if expected not in configuration_lines(run_dir):
-            problems.append(f"the original did not persist {expected}")
+    problems += _config_problems(script, run_dir)
     if mode == "snapshots":
         sent = command_lines(run_dir)
         problems += [

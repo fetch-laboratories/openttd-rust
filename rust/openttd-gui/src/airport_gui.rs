@@ -751,7 +751,11 @@ impl WindowHandler for BuildAirportWindow {
                         }
 
                         let text = get_string(string, []);
-                        let d = get_string_multi_line_bounding_box(&text, size.size);
+                        let d = get_string_multi_line_bounding_box(
+                            &text,
+                            size.size,
+                            FontSize::FS_NORMAL,
+                        );
                         size.size = maxdim(d, size.size);
                     }
                 }

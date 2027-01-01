@@ -122,10 +122,10 @@ impl Services {
     }
     /// `AddNewsItem(headline, NewsType::Subsidies, NewsStyle::Normal, {},
     /// src.GetNewsReference(), dst.GetNewsReference())`.
-    fn add_news_item(headline: &EncodedString, src: Source, dst: Source) {
-        add_news_item(&AddNewsItemArgs {
-            ref1: src.get_news_reference().record(),
-            ref2: dst.get_news_reference().record(),
+    fn add_news_item(headline: EncodedString, src: Source, dst: Source) {
+        add_news_item(AddNewsItemArgs {
+            ref1: src.get_news_reference(),
+            ref2: dst.get_news_reference(),
             ..AddNewsItemArgs::new(
                 headline,
                 NewsType::Subsidies,
@@ -233,7 +233,7 @@ impl Services {
             let duration = Integer(u64::from(settings_game().difficulty.subsidy_duration.get()));
             [name, src_format, src_id, dst_format, dst_id, duration]
         });
-        Self::add_news_item(&headline, src, dst);
+        Self::add_news_item(headline, src, dst);
         Self::set_part_of_subsidy_flag(src, PartOfSubsidy::Source);
         Self::set_part_of_subsidy_flag(dst, PartOfSubsidy::Destination);
         crate::ai::broadcast_new_event(&ScriptEvent::subsidy_offer(id), CompanyID::Invalid);
@@ -277,7 +277,7 @@ impl Services {
             )),
             &parameters,
         );
-        Self::add_news_item(&headline, src, dst);
+        Self::add_news_item(headline, src, dst);
         crate::ai::broadcast_new_event(&ScriptEvent::subsidy_awarded(id), CompanyID::Invalid);
         crate::game::new_event(&ScriptEvent::subsidy_awarded(id));
         invalidate_subsidies_list();
@@ -544,7 +544,7 @@ impl Services {
                         STR_NEWS_SUBSIDY_WITHDRAWN_SERVICE,
                         &Self::route_parameters(cargo_type, src, dst),
                     );
-                    Self::add_news_item(&headline, src, dst);
+                    Self::add_news_item(headline, src, dst);
                 }
                 crate::ai::broadcast_new_event(
                     &ScriptEvent::subsidy_expired(id),
@@ -556,7 +556,7 @@ impl Services {
                     STR_NEWS_OFFER_OF_SUBSIDY_EXPIRED,
                     &Self::route_parameters(cargo_type, src, dst),
                 );
-                Self::add_news_item(&headline, src, dst);
+                Self::add_news_item(headline, src, dst);
                 crate::ai::broadcast_new_event(
                     &ScriptEvent::subsidy_offer_expired(id),
                     CompanyID::Invalid,

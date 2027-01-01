@@ -550,7 +550,11 @@ impl WindowHandler for NewGRFParametersWindow {
                         else {
                             continue;
                         };
-                        let mut d = get_string_multi_line_bounding_box(desc, suggestion);
+                        let mut d = get_string_multi_line_bounding_box(
+                            desc,
+                            suggestion,
+                            FontSize::FS_NORMAL,
+                        );
                         d.height = d.height.wrapping_add(frametext.vertical());
                         suggestion = maxdim(d, suggestion);
                     }

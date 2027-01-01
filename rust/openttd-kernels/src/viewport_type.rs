@@ -188,7 +188,7 @@ impl ViewportRef {
         /// Screen coordinate left edge of the viewport
         both left, set_left: i32;
         /// Screen coordinate top edge of the viewport
-        both top, set_top: i32;
+        @public both top, set_top: i32;
         /// Screen width of the viewport
         both width, set_width: i32;
         /// Screen height of the viewport

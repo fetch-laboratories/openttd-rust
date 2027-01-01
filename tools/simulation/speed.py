@@ -372,8 +372,10 @@ class Hold:
             except Exception as error:
                 self.error = error
 
-        self.thread = threading.Thread(target=watch, daemon=True)
-        self.thread.start()
+        thread = threading.Thread(target=watch, daemon=True)
+        with game.mask_stops():
+            thread.start()
+            self.thread = thread
 
     def release(self) -> None:
         if self.done.is_set():

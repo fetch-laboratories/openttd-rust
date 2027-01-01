@@ -76,10 +76,10 @@ fn town_action_road_rebuild_news(minutes: bool, current: CompanyID, town: TownID
             StringParameterData::String(&company_name),
         ],
     );
-    add_news_item(&AddNewsItemArgs {
-        ref1: NewsReference::Town(town).record(),
+    add_news_item(AddNewsItemArgs {
+        ref1: NewsReference::Town(town),
         ..AddNewsItemArgs::new(
-            &headline,
+            headline,
             NewsType::General,
             NewsStyle::Normal,
             NewsFlags::default(),
@@ -101,7 +101,6 @@ fn town_action_buy_rights_news(
     town: TownID,
 ) {
     let cni = CompanyNewsInformation::new(STR_NEWS_EXCLUSIVE_RIGHTS_TITLE, c, None);
-    let company_name = cni.company_name();
     let message = get_encoded_string(
         if minutes {
             STR_NEWS_EXCLUSIVE_RIGHTS_DESCRIPTION_MINUTES
@@ -110,14 +109,14 @@ fn town_action_buy_rights_news(
         },
         &[
             Integer(u64::from(town.base())),
-            StringParameterData::String(&company_name),
+            StringParameterData::String(&cni.company_name),
         ],
     );
-    add_news_item(&AddNewsItemArgs {
-        ref1: NewsReference::Town(town).record(),
-        data: cni.into_data(),
+    add_news_item(AddNewsItemArgs {
+        ref1: NewsReference::Town(town),
+        data: Some(Box::new(cni)),
         ..AddNewsItemArgs::new(
-            &message,
+            message,
             NewsType::General,
             NewsStyle::Company,
             NewsFlags::default(),
@@ -1326,15 +1325,13 @@ pub(super) mod fixture {
 #[cfg(test)]
 mod news_tests {
     use super::{CompanyID, TownID, town_action_buy_rights_news, town_action_road_rebuild_news};
-    use crate::news_func::testing::{
-        Effect, Param, company, company_news_name, encoded, formatted, take,
-    };
+    use crate::news_func::testing::{Effect, Param, encoded, formatted, take};
     use crate::news_type::{AdviceType, NewsFlags, NewsReference, NewsStyle, NewsType};
     use crate::script_event_types::ScriptEvent;
     use crate::table::strings::{
         STR_COMPANY_NAME, STR_NEWS_EXCLUSIVE_RIGHTS_DESCRIPTION_MINUTES,
-        STR_NEWS_EXCLUSIVE_RIGHTS_DESCRIPTION_MONTHS, STR_NEWS_EXCLUSIVE_RIGHTS_TITLE,
-        STR_NEWS_ROAD_REBUILDING_MINUTES, STR_NEWS_ROAD_REBUILDING_MONTHS,
+        STR_NEWS_EXCLUSIVE_RIGHTS_DESCRIPTION_MONTHS, STR_NEWS_ROAD_REBUILDING_MINUTES,
+        STR_NEWS_ROAD_REBUILDING_MONTHS, STR_PRESIDENT_NAME_MANAGER,
     };
 
     fn news(headline: Vec<u8>, style: NewsStyle, data: Option<Vec<u8>>) -> Effect {
@@ -1387,17 +1384,20 @@ mod news_tests {
     /// name, a company-style news item that owns the data, and the AI and game events.
     #[test]
     fn buy_rights_follows_the_original() {
+        crate::language::testing::install_strings(&[
+            crate::language::testing::numbers(STR_COMPANY_NAME, 1),
+            crate::language::testing::numbers(STR_PRESIDENT_NAME_MANAGER, 1),
+        ]);
         take();
         for (minutes, id) in [
             (true, STR_NEWS_EXCLUSIVE_RIGHTS_DESCRIPTION_MINUTES.base()),
             (false, STR_NEWS_EXCLUSIVE_RIGHTS_DESCRIPTION_MONTHS.base()),
         ] {
-            // Company 3's record, whose shell is the news recorder's handle `company(3)`.
             let c = crate::test_kit::TestCompanies::new()
                 .leak()
                 .add(CompanyID::from_base(3), |_| {});
             town_action_buy_rights_news(minutes, c, CompanyID::from_base(3), TownID::from_base(7));
-            let name = company_news_name(company(3));
+            let name = formatted(STR_COMPANY_NAME.base(), &[3]);
             let event = ScriptEvent::exclusive_transport_rights(
                 CompanyID::from_base(3),
                 TownID::from_base(7),
@@ -1405,11 +1405,6 @@ mod news_tests {
             assert_eq!(
                 take(),
                 [
-                    Effect::CompanyNewsInformation(
-                        STR_NEWS_EXCLUSIVE_RIGHTS_TITLE.base(),
-                        company(3),
-                        std::ptr::null()
-                    ),
                     news(
                         encoded(id, &[Param::N(7), Param::S(&name)]),
                         NewsStyle::Company,
