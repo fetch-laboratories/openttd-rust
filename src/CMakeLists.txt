@@ -77,7 +77,6 @@ add_files(
     console_internal.h
     console_type.h
     crashlog.cpp
-    crashlog.h
     currency.cpp
     currency.h
     debug.cpp
@@ -92,8 +91,6 @@ add_files(
     disaster_vehicle.cpp
     disaster_vehicle.h
     dock_cmd.h
-    driver.cpp
-    driver.h
     dropdown.cpp
     dropdown_common_type.h
     dropdown_func.h
@@ -178,7 +175,6 @@ add_files(
     rust/screenshot_services.cpp
     rust/screenshot_table.h
     rust/video_driver_ffi.h
-    rust/video_driver_table.h
     rust/vehicle_services.cpp
     rust/vehicle_services.h
     rust/vehicle_ffi.h
@@ -392,7 +388,6 @@ add_files(
     texteff.hpp
     textfile_gui.h
     textfile_type.h
-    thread.h
     tile_cmd.h
     tile_map.cpp
     tile_map.h

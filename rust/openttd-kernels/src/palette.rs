@@ -247,6 +247,13 @@ pub(crate) fn gfx_init_palettes() {
 /// palette. True iff a copy was done.
 ///
 /// The game thread can read the colours meanwhile, so this takes no reference to the palette.
+#[cfg(any(
+    test,
+    all(
+        not(openttd_dedicated),
+        any(windows, feature = "sdl2", feature = "allegro")
+    )
+))]
 #[expect(
     unsafe_code,
     reason = "loads and stores of the current palette's fields"
@@ -418,23 +425,6 @@ fn gradient_entry(colour: Colours, shade: ColourShade) -> *mut PixelColour {
 pub fn get_colour_gradient(colour: Colours, shade: ColourShade) -> PixelColour {
     // SAFETY: The module's contract.
     unsafe { gradient_entry(colour, shade).read() }
-}
-
-/// `CopyPalette` for C++.
-///
-/// # Safety
-/// `local_palette` is the caller's live palette, and not the current one.
-#[expect(unsafe_code, reason = "a C ABI export that fills its record")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_copy_palette(
-    local_palette: *mut Palette,
-    force_copy: u8,
-) -> u8 {
-    // SAFETY: This function's contract.
-    u8::from(copy_palette(
-        unsafe { &mut *local_palette },
-        force_copy != 0,
-    ))
 }
 
 /// [`gfx_init_palettes`] for C++.

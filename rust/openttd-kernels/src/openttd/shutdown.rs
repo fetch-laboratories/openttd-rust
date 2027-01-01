@@ -84,9 +84,3 @@ pub fn handle_exit_game_request() {
 pub fn transmit_exit_survey() {
     (startup_services().transmit_survey)();
 }
-/// [`handle_exit_game_request`] for `HandleExitGameRequest`.
-#[expect(unsafe_code, reason = "exports the shim under its C name")]
-#[unsafe(no_mangle)]
-extern "C" fn openttd_rust_handle_exit_game_request() {
-    handle_exit_game_request();
-}

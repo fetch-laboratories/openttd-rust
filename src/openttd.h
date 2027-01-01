@@ -76,9 +76,6 @@ using PauseModes = EnumBitSet<PauseMode, uint8_t>;
 static_assert(sizeof(PauseModes) == 1 && alignof(PauseModes) == 1);
 extern "C" PauseModes _pause_mode; ///< The current pause mode; Rust's static (session.rs).
 
-void HandleExitGameRequest();
-
-
 bool RequestNewGRFScan(struct NewGRFScanCallback *callback = nullptr);
 
 void OpenBrowser(const std::string &url);

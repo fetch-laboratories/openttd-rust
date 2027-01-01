@@ -41,7 +41,6 @@
 #define GFX_FUNC_H
 
 #include "gfx_type.h"
-#include "rust/driver_ffi.h"
 #include "rust/fontcache_ffi.h"
 #include "rust/gfx_ffi.h"
 #include "rust/string_services.h"
@@ -51,17 +50,11 @@
 
 void GameLoop();
 
-extern "C" Dimension _cur_resolution; ///< The current resolution: Rust's static (driver.rs).
 extern "C" Palette _cur_palette; ///< Current palette
 
-inline void HandleKeypress(uint keycode, char32_t key) { openttd_rust_handle_keypress(keycode, key); }
-inline void HandleCtrlChanged() { openttd_rust_handle_ctrl_changed(); }
-inline void HandleMouseEvents() { openttd_rust_handle_mouse_events(); }
-inline void UpdateWindows() { openttd_rust_update_windows(); }
 inline void ChangeGameSpeed(bool enable_fast_forward) { openttd_rust_change_game_speed(enable_fast_forward); }
 
 inline void ScreenSizeChanged() { openttd_rust_screen_size_changed(); }
-inline void GameSizeChanged() { openttd_rust_game_size_changed(); }
 /** Resolve GUI zoom level, if auto-suggestion is requested. */
 inline void UpdateGUIZoom() { openttd_rust_update_gui_zoom(); }
 
@@ -543,27 +536,6 @@ inline void SetMouseCursor(CursorID sprite, PaletteID pal) { openttd_rust_set_mo
  * @see SetMouseCursor
  */
 inline void SetAnimatedMouseCursor(std::span<const AnimCursor> table) { openttd_rust_set_animated_mouse_cursor(table.data(), table.size()); }
-
-/**
- * Update cursor position on mouse movement.
- * @param x New X position.
- * @param y New Y position.
- * @return true, if the OS cursor position should be warped back to this->pos.
- */
-inline bool CursorVars::UpdateCursorPosition(int x, int y) { return openttd_rust_update_cursor_position(x, y) != 0; }
-
-/* driver.rs */
-inline bool ToggleFullScreen(bool fs) { return openttd_rust_toggle_full_screen(fs) != 0; }
-inline std::span<const Dimension> GetResolutions()
-{
-	size_t count = 0;
-	const Dimension *data = openttd_rust_resolutions(&count);
-	return {data, count};
-}
-inline void SetResolutions(std::span<const Dimension> resolutions)
-{
-	openttd_rust_set_resolutions(resolutions.data(), resolutions.size());
-}
 
 /**
  * Return width of character glyph.

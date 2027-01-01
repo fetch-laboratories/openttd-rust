@@ -118,9 +118,7 @@ struct CursorSprite {
 #include "abi-record-gfx.h"
 
 /** Collection of variables for cursor-display. Rust owns the only one, #_cursor (`gfx_func/cursor.rs`). */
-struct CursorVars : CursorVarsRecord {
-	bool UpdateCursorPosition(int x, int y);
-};
+struct CursorVars : CursorVarsRecord {};
 
 /** Packed colour union to access the alpha, red, green, and blue channels from a 32 bit number for big-endian systems. */
 union ColourARGB {

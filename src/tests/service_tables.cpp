@@ -33,7 +33,6 @@ static_assert(!OPENTTD_SERVICE_RETURN_TYPE<GRFStringID>);
 #define OPENTTD_ABI_CHECKED_UNITS(X) \
 	X(afterload) \
 	X(animated_tile) \
-	X(video_driver) \
 	X(industry_cmd) \
 	X(town_cmd) \
 	X(station_cmd) \
@@ -58,7 +57,6 @@ static_assert(!OPENTTD_SERVICE_RETURN_TYPE<GRFStringID>);
 	X(ground_physics) \
 	X(company_adapter) \
 	X(crash_log) \
-	X(driver) \
 	X(command_post) \
 	X(autoreplace_cmd) \
 	X(network_command) \

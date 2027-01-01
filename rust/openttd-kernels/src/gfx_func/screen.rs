@@ -14,6 +14,10 @@ use super::cursor::{cursor, undraw_mouse_cursor, update_cursor_size};
 use super::load_string_width_table;
 use crate::backup_type::CurDpiBackup;
 use crate::blitter::{ScrollArea, current_blitter};
+#[cfg(all(
+    not(openttd_dedicated),
+    any(windows, feature = "sdl2", feature = "allegro")
+))]
 use crate::driver::CUR_RESOLUTION;
 use crate::fontcache::clear_font_caches;
 use crate::game_state::GameState;
@@ -22,12 +26,21 @@ use crate::gfx_type::{DrawPixelInfo, FontSizes, Support8bpp};
 use crate::gfxinit;
 use crate::math::{ceil_div, clamp};
 use crate::network_chat_gui::network_undraw_chat_message_if_networking;
-use crate::raw_field::{read_field, write_field};
+use crate::raw_field::read_field;
+#[cfg(all(
+    not(openttd_dedicated),
+    any(windows, feature = "sdl2", feature = "allegro")
+))]
+use crate::raw_field::write_field;
 use crate::services_assert::native_assert;
 use crate::settings_type::settings_client;
 use crate::spritecache::gfx_clear_font_sprite_cache;
 use crate::window::draw_overlapped_window_for_all;
 use crate::window::opening::{re_init_all_windows, rescale_windows};
+#[cfg(all(
+    not(openttd_dedicated),
+    any(windows, feature = "sdl2", feature = "allegro")
+))]
 use crate::window::placing::relocate_all_windows;
 use crate::window_gui::setup_widget_dimensions;
 use crate::zoom_func::scale_gui_trad;
@@ -44,9 +57,14 @@ macro_rules! globals {
         pub(crate) static $name: GameState<$type> = GameState::new($value);
     )+};
 }
+/// `_dirkeys`: 1 = left, 2 = up, 4 = right, 8 = down.
+pub(crate) static DIRKEYS: GameState<u8> = GameState::new(0);
+/// `_right_button_down`: is right mouse button pressed?
+pub(crate) static RIGHT_BUTTON_DOWN: GameState<bool> = GameState::new(false);
+/// `_right_button_clicked`: is right mouse button clicked?
+pub(crate) static RIGHT_BUTTON_CLICKED: GameState<bool> = GameState::new(false);
+
 globals! {
-    /// `_dirkeys`: 1 = left, 2 = up, 4 = right, 8 = down
-    DIRKEYS ("_dirkeys"): u8 = 0;
     /// `_fullscreen`.
     FULLSCREEN ("_fullscreen"): bool = false;
     /// `_support8bpp`.
@@ -62,10 +80,6 @@ globals! {
     LEFT_BUTTON_DOWN ("_left_button_down"): bool = false;
     /// `_left_button_clicked`: is left mouse button clicked?
     LEFT_BUTTON_CLICKED ("_left_button_clicked"): bool = false;
-    /// `_right_button_down`: is right mouse button pressed?
-    RIGHT_BUTTON_DOWN ("_right_button_down"): bool = false;
-    /// `_right_button_clicked`: is right mouse button clicked?
-    RIGHT_BUTTON_CLICKED ("_right_button_clicked"): bool = false;
     /// `_screen`.
     SCREEN ("_screen"): DrawPixelInfo = DrawPixelInfo {
         dst_ptr: std::ptr::null_mut(),
@@ -159,7 +173,10 @@ pub fn set_left_button_clicked(clicked: bool) {
 }
 
 /// `_left_button_down = down`, for video drivers and Windows messages.
-#[cfg(any(windows, all(feature = "sdl2", not(openttd_dedicated))))]
+#[cfg(any(
+    windows,
+    all(not(openttd_dedicated), any(feature = "sdl2", feature = "allegro"))
+))]
 #[expect(unsafe_code, reason = "one store of a variable of this module")]
 pub(crate) fn set_left_button_down(down: bool) {
     // SAFETY: The contract of `gfx_func`; the store takes no reference.
@@ -167,7 +184,10 @@ pub(crate) fn set_left_button_down(down: bool) {
 }
 
 /// `_right_button_down = down`.
-#[cfg(all(not(openttd_dedicated), any(windows, feature = "sdl2")))]
+#[cfg(all(
+    not(openttd_dedicated),
+    any(windows, feature = "sdl2", feature = "allegro")
+))]
 #[expect(unsafe_code, reason = "one store of a variable of this module")]
 pub(crate) fn set_right_button_down(down: bool) {
     // SAFETY: The contract of `gfx_func`; the store takes no reference.
@@ -182,7 +202,10 @@ pub(crate) fn set_right_button_clicked(clicked: bool) {
 }
 
 /// `_ctrl_pressed = pressed`.
-#[cfg(all(not(openttd_dedicated), any(windows, feature = "sdl2")))]
+#[cfg(all(
+    not(openttd_dedicated),
+    any(windows, feature = "sdl2", feature = "allegro")
+))]
 #[expect(unsafe_code, reason = "one store of a variable of this module")]
 pub(crate) fn set_ctrl_pressed(pressed: bool) {
     // SAFETY: The contract of `gfx_func`; the store takes no reference.
@@ -190,7 +213,10 @@ pub(crate) fn set_ctrl_pressed(pressed: bool) {
 }
 
 /// `_dirkeys = dirkeys`.
-#[cfg(all(not(openttd_dedicated), any(windows, feature = "sdl2")))]
+#[cfg(all(
+    not(openttd_dedicated),
+    any(windows, feature = "sdl2", feature = "allegro")
+))]
 #[expect(unsafe_code, reason = "one store of a variable of this module")]
 pub(crate) fn set_dirkeys(dirkeys: u8) {
     // SAFETY: The contract of `gfx_func`; the store takes no reference.
@@ -198,7 +224,10 @@ pub(crate) fn set_dirkeys(dirkeys: u8) {
 }
 
 /// `_fullscreen = fullscreen`.
-#[cfg(all(not(openttd_dedicated), any(windows, feature = "sdl2")))]
+#[cfg(all(
+    not(openttd_dedicated),
+    any(windows, feature = "sdl2", feature = "allegro")
+))]
 #[expect(unsafe_code, reason = "one store of a variable of this module")]
 pub(crate) fn set_fullscreen(fullscreen: bool) {
     // SAFETY: The contract of `gfx_func`; the store takes no reference.
@@ -228,7 +257,13 @@ pub(crate) fn press_right_button(down: bool) {
 }
 
 /// `_shift_pressed = pressed`.
-#[cfg(any(test, all(not(openttd_dedicated), any(windows, feature = "sdl2"))))]
+#[cfg(any(
+    test,
+    all(
+        not(openttd_dedicated),
+        any(windows, feature = "sdl2", feature = "allegro")
+    )
+))]
 #[expect(unsafe_code, reason = "one store of a variable of this module")]
 pub(crate) fn set_shift_pressed(pressed: bool) {
     // SAFETY: The contract of `gfx_func`; the store takes no reference.
@@ -553,6 +588,10 @@ pub(crate) fn screen_size_changed() {
 
 /// `GameSizeChanged` (`main_gui.cpp`): size of the application screen changed. Adapt the game
 /// screen-size, re-allocate the open windows, and repaint everything.
+#[cfg(all(
+    not(openttd_dedicated),
+    any(windows, feature = "sdl2", feature = "allegro")
+))]
 #[expect(unsafe_code, reason = "field-sized stores to the driver's static")]
 pub(crate) fn game_size_changed() {
     let resolution = CUR_RESOLUTION.get();
@@ -562,13 +601,6 @@ pub(crate) fn game_size_changed() {
     let (width, height) = screen_size();
     relocate_all_windows(width, height);
     mark_whole_screen_dirty();
-}
-
-/// `GameSizeChanged`, for the video drivers that are C++. It goes with #1522.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_game_size_changed() {
-    game_size_changed();
 }
 
 /// `RedrawScreenRect`: repaints a specific rectangle of the screen.

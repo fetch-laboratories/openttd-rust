@@ -57,6 +57,13 @@ pub struct Dimension {
 impl Dimension {
     /// `Dimension::operator<`: compare widths by the sign of the wrapped difference, as the
     /// original does (`core/geometry_type.hpp`), then heights.
+    #[cfg(any(
+        test,
+        all(
+            not(openttd_dedicated),
+            any(windows, feature = "sdl2", feature = "allegro")
+        )
+    ))]
     #[must_use]
     pub(crate) fn cmp_original(self, other: Self) -> std::cmp::Ordering {
         let x = self.width.wrapping_sub(other.width).cast_signed();

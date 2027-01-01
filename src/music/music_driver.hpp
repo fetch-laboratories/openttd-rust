@@ -10,7 +10,7 @@
 #ifndef MUSIC_MUSIC_DRIVER_HPP
 #define MUSIC_MUSIC_DRIVER_HPP
 
-#include "../driver.h"
+#include "../rust/driver_ffi.h"
 
 struct MusicSongInfo;
 

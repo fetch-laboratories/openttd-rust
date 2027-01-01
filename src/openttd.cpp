@@ -66,11 +66,6 @@ void OpenBrowser(const std::string &url)
 	openttd_rust_open_browser(RustByteSpan(url));
 }
 
-void HandleExitGameRequest()
-{
-	openttd_rust_handle_exit_game_request();
-}
-
 /**
  * Request a new NewGRF scan. This will be executed on the next game-tick.
  * This is mostly needed to ensure NewGRF scans (which are blocking) are

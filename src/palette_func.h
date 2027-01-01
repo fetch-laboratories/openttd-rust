@@ -16,16 +16,6 @@
 #include "string_type.h"
 #include "rust/palette_ffi.h"
 
-/**
- * Copy the current palette if the palette was updated.
- * Used by video-driver to get a current up-to-date version of the palette,
- * to avoid two threads accessing the same piece of memory (with a good chance
- * one is already updating the palette while the other is drawing based on it).
- * @param local_palette The location to copy the palette to.
- * @param force_copy Whether to ignore if there is an update for the palette.
- * @return True iff a copy was done.
- */
-inline bool CopyPalette(Palette &local_palette, bool force_copy = false) { return openttd_rust_copy_palette(&local_palette, force_copy) != 0; }
 inline void GfxInitPalettes() { openttd_rust_gfx_init_palettes(); }
 
 /**
