@@ -49,7 +49,7 @@ crate::abi::shared_records! {
     fn abi_record;
     /// `MusicSongInfo`: metadata about a music track. C++ copies one with its views of the
     /// texts, which live as long as the set does.
-    #[derive(Clone, Debug)]
+    #[derive(Debug)]
     "MusicSongInfo" ["base_media_music"] => pub struct MusicSongInfo {
         /// name of song displayed in UI
         pub songname: NativeVec<u8> => "RustVector<uint8_t>",
@@ -77,6 +77,32 @@ crate::abi::shared_records! {
         pub songinfo: [MusicSongInfo; NUM_SONGS_AVAILABLE],
         /// Number of valid songs in set.
         pub num_available: u8,
+    }
+}
+
+impl Clone for MusicSongInfo {
+    fn clone(&self) -> Self {
+        Self {
+            songname: self.songname.clone(),
+            filename: self.filename.clone(),
+            cat_index: self.cat_index,
+            override_start: self.override_start,
+            override_end: self.override_end,
+            tracknr: self.tracknr,
+            filetype: self.filetype,
+            r#loop: self.r#loop,
+        }
+    }
+
+    fn clone_from(&mut self, source: &Self) {
+        self.songname.clone_from(&source.songname);
+        self.filename.clone_from(&source.filename);
+        self.cat_index = source.cat_index;
+        self.override_start = source.override_start;
+        self.override_end = source.override_end;
+        self.tracknr = source.tracknr;
+        self.filetype = source.filetype;
+        self.r#loop = source.r#loop;
     }
 }
 

@@ -15,7 +15,8 @@
 use crate::base_media_base::{BaseSetKind, Set};
 use crate::base_media_func::base_set;
 use crate::base_media_music::{
-    MusicSet, MusicSongInfo, NUM_SONGS_AVAILABLE, NUM_SONGS_CLASS, NUM_SONGS_PLAYLIST, set_ini_set,
+    MusicSet, MusicSongInfo, MusicTrackType, NUM_SONGS_AVAILABLE, NUM_SONGS_CLASS,
+    NUM_SONGS_PLAYLIST, set_ini_set,
 };
 use crate::game_state::GameState;
 use crate::industrytype::NativeVec;
@@ -57,12 +58,71 @@ impl PlaylistChoices {
 const PLAYLIST_COUNT: usize = PlaylistChoices::PLCH_MAX.to_underlying() as usize;
 
 /// `MusicSystem::PlaylistEntry`: a song entry in a playlist and its index in the music set.
-#[derive(Clone, Debug)]
+#[derive(Debug)]
 pub struct PlaylistEntry {
     /// Metadata about the music track.
     pub song: MusicSongInfo,
     /// Index of song in set (`set_index`).
     pub set_index: usize,
+}
+
+impl Clone for PlaylistEntry {
+    fn clone(&self) -> Self {
+        Self {
+            song: self.song.clone(),
+            set_index: self.set_index,
+        }
+    }
+
+    fn clone_from(&mut self, source: &Self) {
+        self.song.clone_from(&source.song);
+        self.set_index = source.set_index;
+    }
+}
+
+/// Scalar metadata preserved from a moved-from tail entry when `PlaylistRemove` leaves
+/// `playlist_position == active_playlist.len()`, avoiding any string allocation on remove.
+#[derive(Clone, Copy)]
+struct StaleEntryMeta {
+    cat_index: i32,
+    override_start: i32,
+    override_end: i32,
+    tracknr: u8,
+    filetype: MusicTrackType,
+    r#loop: bool,
+    set_index: usize,
+}
+
+impl StaleEntryMeta {
+    /// Snapshot the scalar fields of `entry` without touching its string buffers.
+    const fn from_entry(entry: &PlaylistEntry) -> Self {
+        Self {
+            cat_index: entry.song.cat_index,
+            override_start: entry.song.override_start,
+            override_end: entry.song.override_end,
+            tracknr: entry.song.tracknr,
+            filetype: entry.song.filetype,
+            r#loop: entry.song.r#loop,
+            set_index: entry.set_index,
+        }
+    }
+
+    /// Reconstruct the moved-from display entry with empty string buffers.
+    const fn into_entry(self) -> PlaylistEntry {
+        PlaylistEntry {
+            song: MusicSongInfo {
+                songname: NativeVec::new(),
+                filename: NativeVec::new(),
+                cat_index: self.cat_index,
+                override_start: self.override_start,
+                override_end: self.override_end,
+                tracknr: self.tracknr,
+                filetype: self.filetype,
+                r#loop: self.r#loop,
+            },
+            set_index: self.set_index,
+        }
+    }
 }
 
 impl PlaylistEntry {
@@ -95,7 +155,7 @@ struct MusicSystem {
     standard_playlists: [Vec<PlaylistEntry>; PLAYLIST_COUNT],
     /// Moved-from tail slot exposed when `PlaylistRemove` leaves `playlist_position` at
     /// `active_playlist.len()`, preserving the pinned `std::vector::erase` display state safely.
-    stale_current: Option<PlaylistEntry>,
+    stale_current: Option<StaleEntryMeta>,
 }
 
 impl MusicSystem {
@@ -304,10 +364,10 @@ impl MusicSystem {
             return None;
         }
 
-        // Capture the tail entry before removal so that if `playlist_position` stays at the old
-        // last index (`active_playlist.len()`), `current_song` safely matches pinned 15.3's
-        // moved-from slot (same track metadata, empty title/filename).
-        let tail_before_remove = self.active_playlist.last().cloned();
+        // Capture only the scalar tail metadata before removal (zero string clones) so that if
+        // `playlist_position` stays at the old last index (`active_playlist.len()`),
+        // `current_song` safely matches pinned 15.3's moved-from slot.
+        let tail_meta = self.active_playlist.last().map(StaleEntryMeta::from_entry);
         let song = self.active_playlist.remove(song_index);
         if self.active_playlist.is_empty()
             || usize::try_from(self.playlist_position)
@@ -317,11 +377,7 @@ impl MusicSystem {
         } else if usize::try_from(self.playlist_position)
             .is_ok_and(|pos| pos == self.active_playlist.len())
         {
-            self.stale_current = tail_before_remove.map(|mut entry| {
-                entry.song.songname = NativeVec::new();
-                entry.song.filename = NativeVec::new();
-                entry
-            });
+            self.stale_current = tail_meta;
         }
 
         let pl = usize::from(self.selected_playlist.to_underlying());
@@ -402,7 +458,7 @@ impl MusicSystem {
             .ok()
             .and_then(|pos| self.active_playlist.get(pos))
             .cloned()
-            .or_else(|| self.stale_current.clone())
+            .or_else(|| self.stale_current.map(StaleEntryMeta::into_entry))
     }
 }
 
@@ -1105,5 +1161,46 @@ mod tests {
         let resumed = music.current_entry().expect("live entry");
         assert_eq!(resumed.song.tracknr, 3);
         assert_eq!(resumed.song.songname.as_slice(), b"Ragtime Two");
+    }
+
+    #[test]
+    fn shuffle_and_unshuffle_reuse_entry_string_buffers_in_place() {
+        let set = make_test_music_set(&[
+            (1, "Track Alpha", "alpha.mid", 0),
+            (2, "Track Beta!", "beta_.mid", 0),
+        ]);
+        let settings = empty_music_settings();
+        let mut music = MusicSystem::new();
+        music.build_playlists(&set, &settings);
+        music.selected_playlist = PlaylistChoices::PLCH_ALLMUSIC;
+        music.active_playlist.clone_from(
+            &music.standard_playlists[usize::from(PlaylistChoices::PLCH_ALLMUSIC.to_underlying())],
+        );
+
+        let outer_ptr = music.active_playlist.as_ptr();
+        let name_ptrs: Vec<*const u8> = music
+            .active_playlist
+            .iter()
+            .map(|e| e.song.songname.as_slice().as_ptr())
+            .collect();
+        let file_ptrs: Vec<*const u8> = music
+            .active_playlist
+            .iter()
+            .map(|e| e.song.filename.as_slice().as_ptr())
+            .collect();
+
+        music.shuffle_with(|| 0);
+        assert_eq!(music.active_playlist.as_ptr(), outer_ptr);
+        for (i, entry) in music.active_playlist.iter().enumerate() {
+            assert_eq!(entry.song.songname.as_slice().as_ptr(), name_ptrs[i]);
+            assert_eq!(entry.song.filename.as_slice().as_ptr(), file_ptrs[i]);
+        }
+
+        music.unshuffle_inner();
+        assert_eq!(music.active_playlist.as_ptr(), outer_ptr);
+        for (i, entry) in music.active_playlist.iter().enumerate() {
+            assert_eq!(entry.song.songname.as_slice().as_ptr(), name_ptrs[i]);
+            assert_eq!(entry.song.filename.as_slice().as_ptr(), file_ptrs[i]);
+        }
     }
 }
