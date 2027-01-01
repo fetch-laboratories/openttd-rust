@@ -74,10 +74,6 @@ class Dump:
             found.append((base, size, Path(text).name))
         return found
 
-    def modules(self) -> list[str]:
-        """The names of the modules, without their folders."""
-        return [name for _, _, name in self.module_ranges()]
-
     def exception(self) -> tuple[int, int]:
         """The thread of the exception, and its code."""
         thread, _, code = struct.unpack_from("<3I", self.data, self.streams[EXCEPTION])

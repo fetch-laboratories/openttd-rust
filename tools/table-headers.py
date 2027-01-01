@@ -42,10 +42,9 @@ from collections.abc import Callable, Iterable, Iterator, Mapping
 from itertools import pairwise
 from pathlib import Path, PurePosixPath
 
-import cpp_includes
 import stacked_base
 import vcs
-from cpp_includes import INCLUDE, LEXEME, directives, include_lines, lexeme, normal
+from cpp_includes import include_lines, normal
 
 ROOT = Path(__file__).resolve().parents[1]
 GENERATED = PurePosixPath("generated-abi")
@@ -75,7 +74,6 @@ LAYOUT = re.compile(r'"(OpenTTD\w*(?:Services|Leaves))"\s*\[')
 CRATE = "rust/openttd-kernels/src"
 # A table's groups, each a list of its lines' member names.
 Groups = list[list[tuple[str, ...]]]
-_REEXPORTS = (INCLUDE, LEXEME, directives, lexeme, cpp_includes)
 
 
 def is_table(path: PurePosixPath) -> bool:
