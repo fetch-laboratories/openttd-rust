@@ -1,0 +1,153 @@
+--- /dev/null
++++ b/capture.in
+@@ -0,0 +1,150 @@
++/* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
++/** @file capture.cpp Original-only MidiFile capture over all 41 songs of midi.py plus double-LoadMpsData append (#1521). */
++#include "stdafx.h"
++#include "fileio_type.h"
++#include "core/endian_func.hpp"
++#include <algorithm>
++#include <array>
++#include <cstddef>
++#include <cstdint>
++#include <cstdio>
++#include <cstdlib>
++#include <cstring>
++#include <filesystem>
++#include <optional>
++#include <span>
++#include <string>
++#include <string_view>
++#include <vector>
++
++#undef NOT_REACHED
++#define NOT_REACHED() std::abort()
++
++std::optional<FileHandle> FileHandle::Open(const std::string &filename, std::string_view mode)
++{
++	std::string m(mode);
++	FILE *f = std::fopen(filename.c_str(), m.c_str());
++	if (f == nullptr) return std::nullopt;
++	return FileHandle(f);
++}
++
++static std::optional<FileHandle> FioFOpenFile(const std::string &filename, std::string_view mode, Subdirectory, size_t *filesize = nullptr)
++{
++	(void)filesize;
++	return FileHandle::Open(filename, mode);
++}
++
++enum MusicTrackType : uint8_t { MTT_STANDARDMIDI = 0, MTT_MPSMIDI = 1 };
++struct MusicSongInfo {
++	std::string songname;
++	std::string filename;
++	int cat_index = 0;
++	int override_start = 0;
++	int override_end = 0;
++	uint8_t tracknr = 0;
++	MusicTrackType filetype = MTT_STANDARDMIDI;
++	bool loop = false;
++};
++static std::optional<std::vector<uint8_t>> GetMusicCatEntryData(const std::string &, size_t) { return std::nullopt; }
++
++#include "music/midi.h"
++#include "music/midifile.hpp"
++
++MidiFile::MidiFile() {}
++MidiFile::~MidiFile() {}
++
++#include "midifile-original.inc"
++#include "midi-songs.inc"
++
++static uint64_t fnv_bytes(uint64_t h, const uint8_t *p, size_t n)
++{
++	for (size_t i = 0; i < n; i++) { h ^= p[i]; h *= 0x100000001B3ULL; }
++	return h;
++}
++static uint64_t fnv_u32(uint64_t h, uint32_t v)
++{
++	uint8_t b[4] = { uint8_t(v), uint8_t(v >> 8), uint8_t(v >> 16), uint8_t(v >> 24) };
++	return fnv_bytes(h, b, 4);
++}
++static uint64_t fnv_i64(uint64_t h, int64_t v)
++{
++	uint64_t u = static_cast<uint64_t>(v);
++	uint8_t b[8];
++	for (int i = 0; i < 8; i++) b[i] = uint8_t(u >> (i * 8));
++	return fnv_bytes(h, b, 8);
++}
++static std::pair<uint64_t, uint64_t> hash_midifile(const MidiFile &mf)
++{
++	uint64_t th = 0xCBF29CE484222325ULL;
++	for (const auto &t : mf.tempos) { th = fnv_u32(th, t.ticktime); th = fnv_u32(th, t.tempo); }
++	uint64_t bh = 0xCBF29CE484222325ULL;
++	for (const auto &b : mf.blocks) {
++		bh = fnv_u32(bh, b.ticktime);
++		bh = fnv_i64(bh, b.realtime);
++		bh = fnv_u32(bh, static_cast<uint32_t>(b.data.size()));
++		bh = fnv_bytes(bh, b.data.data(), b.data.size());
++	}
++	return {th, bh};
++}
++
++int main(int, char **argv)
++{
++	const auto dir = std::filesystem::path(argv[0]).parent_path();
++	const std::string in_path = (dir / "midi_oracle_in.mid").string();
++	const std::string out_path = (dir / "midi_oracle_out.mid").string();
++	for (const auto &s : MIDI_SONGS) {
++		uint64_t in_hash = fnv_bytes(0xCBF29CE484222325ULL, s.data, s.len);
++		MidiFile mf;
++		bool loaded = false;
++		if (s.is_dos) {
++			loaded = mf.LoadMpsData(s.data, s.len);
++		} else {
++			FILE *f = std::fopen(in_path.c_str(), "wb");
++			if (!f) std::abort();
++			if (s.len > 0 && std::fwrite(s.data, 1, s.len, f) != s.len) std::abort();
++			std::fclose(f);
++			loaded = mf.LoadFile(in_path);
++		}
++		auto [th, bh] = hash_midifile(mf);
++		int written = 0;
++		size_t out_len = 0;
++		uint64_t out_hash = 0;
++		if (loaded) {
++			written = mf.WriteSMF(out_path) ? 1 : 0;
++			FILE *f = std::fopen(out_path.c_str(), "rb");
++			if (!f) std::abort();
++			std::vector<uint8_t> buf;
++			uint8_t tmp[4096];
++			size_t n;
++			while ((n = std::fread(tmp, 1, sizeof(tmp), f)) > 0) buf.insert(buf.end(), tmp, tmp + n);
++			std::fclose(f);
++			out_len = buf.size();
++			out_hash = fnv_bytes(0xCBF29CE484222325ULL, buf.data(), buf.size());
++		}
++		std::printf("song %zu %016llx %d %u %zu %016llx %zu %016llx %d %zu %016llx\n",
++			s.len, (unsigned long long)in_hash, loaded ? 1 : 0, (unsigned)mf.tickdiv,
++			mf.tempos.size(), (unsigned long long)th, mf.blocks.size(), (unsigned long long)bh,
++			written, out_len, (unsigned long long)out_hash);
++	}
++	/* Steering 50 Audit F1: double LoadMpsData appends without clearing; LoadFile clears. */
++	{
++		MidiFile mf;
++		bool ok1 = mf.LoadMpsData(MIDI_SONGS[39].data, MIDI_SONGS[39].len);
++		bool ok2 = mf.LoadMpsData(MIDI_DOS_APPLAUDED, sizeof(MIDI_DOS_APPLAUDED));
++		auto [th, bh] = hash_midifile(mf);
++		std::printf("append %d %d %u %zu %016llx %zu %016llx\n",
++			ok1 ? 1 : 0, ok2 ? 1 : 0, (unsigned)mf.tickdiv,
++			mf.tempos.size(), (unsigned long long)th, mf.blocks.size(), (unsigned long long)bh);
++		FILE *f = std::fopen(in_path.c_str(), "wb");
++		std::fwrite(MIDI_SONGS[0].data, 1, MIDI_SONGS[0].len, f);
++		std::fclose(f);
++		bool ok3 = mf.LoadFile(in_path);
++		auto [th2, bh2] = hash_midifile(mf);
++		std::printf("append %d 1 %u %zu %016llx %zu %016llx\n",
++			ok3 ? 1 : 0, (unsigned)mf.tickdiv,
++			mf.tempos.size(), (unsigned long long)th2, mf.blocks.size(), (unsigned long long)bh2);
++	}
++	std::remove(in_path.c_str());
++	std::remove(out_path.c_str());
++	return 0;
++}
