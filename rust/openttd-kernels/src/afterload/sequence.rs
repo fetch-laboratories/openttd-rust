@@ -293,7 +293,6 @@ pub extern "C" fn openttd_rust_update_all_virt_coords() {
 fn initialize_windows_and_caches(a: &Services) {
     let s = a.shared();
     let session = a.session();
-    let world = a.world();
 
     /* Initialize windows */
     reset_window_system();
@@ -327,7 +326,7 @@ fn initialize_windows_and_caches(a: &Services) {
     unsafe { crate::station_cmd::update_airports_noise((s.station_commands)()) };
 
     crate::train::check_trains_lengths(a.vehicles());
-    (world.show_grf_error)();
+    crate::window::installed::show_newgrf_error();
 
     /* Rebuild the smallmap list of owners. */
     (session.company().identity.build_owner_legend)();
@@ -1961,6 +1960,22 @@ pub(crate) fn reload_newgrf_data(a: &Services) -> Result<(), &'static CStr> {
     mark_whole_screen_dirty();
     crate::train::check_trains_lengths(vs);
     Ok(())
+}
+
+/// `ReloadNewGRFData`, for a window, above which no handler catches `SlErrorCorrupt`: the error
+/// records the message as `SlErrorCorrupt` does and ends the game through `terminate_thrown`.
+#[expect(unsafe_code, reason = "the process-lifetime after-load table")]
+pub fn reload_newgrf_data_from_gui() {
+    // SAFETY: The engine loader's table names the process-lifetime after-load table.
+    let after_load = unsafe {
+        &*((crate::command_post::services().session)()
+            .engines()
+            .after_load)()
+    };
+    if let Err(message) = reload_newgrf_data(after_load) {
+        crate::saveload::control::sl_error_corrupt(message.to_bytes());
+        crate::error_func::terminate_thrown("std::exception", "std::exception");
+    }
 }
 
 /// [`reload_newgrf_data`] for `ReloadNewGRFData`: the message its C++ caller raises, or null.

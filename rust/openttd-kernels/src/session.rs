@@ -410,6 +410,17 @@ pub(crate) fn request_newgrf_scan(callback: Option<ScanRequest>) -> bool {
     }
     true
 }
+/// `RequestNewGRFScan` with a Rust callback that runs on the game thread once the scan completes.
+///
+/// The callback is skipped if the game is exiting. Returns true when the `NewGRF` scan was
+/// requested, false when a scan was already running.
+pub fn request_newgrf_scan_with(on_scanned: impl FnOnce() + Send + 'static) -> bool {
+    request_newgrf_scan(Some(ScanRequest::Rust(Box::new(move |_| {
+        on_scanned();
+        Ok(())
+    }))))
+}
+
 /// [`request_newgrf_scan`] for `RequestNewGRFScan`.
 #[expect(unsafe_code, reason = "exports the shim under its C name")]
 #[unsafe(no_mangle)]

@@ -152,6 +152,8 @@ impl WidgetType {
     pub const NWID_HSCROLLBAR: Self = Self(33);
     /// Vertical scrollbar
     pub const NWID_VSCROLLBAR: Self = Self(34);
+    /// General Custom widget.
+    pub const NWID_CUSTOM: Self = Self(35);
 
     /// Begin marker for attribute `NWidgetPart` types.
     pub const WPT_ATTRIBUTE_BEGIN: Self = Self(36);
@@ -1248,7 +1250,8 @@ impl WidgetRef {
     }
 
     /// `GetHorizontalStepSize`: get the horizontal sizing step for a type of resize.
-    pub(crate) fn get_horizontal_step_size(self, sizing: SizingType) -> u32 {
+    #[must_use]
+    pub fn get_horizontal_step_size(self, sizing: SizingType) -> u32 {
         if sizing == SizingType::ST_RESIZE {
             self.resize_x()
         } else {
@@ -1257,7 +1260,8 @@ impl WidgetRef {
     }
 
     /// `GetVerticalStepSize`: get the vertical sizing step for a type of resize.
-    pub(crate) fn get_vertical_step_size(self, sizing: SizingType) -> u32 {
+    #[must_use]
+    pub fn get_vertical_step_size(self, sizing: SizingType) -> u32 {
         if sizing == SizingType::ST_RESIZE {
             self.resize_y()
         } else {

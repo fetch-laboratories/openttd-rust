@@ -75,7 +75,8 @@ pub(crate) const fn ceil(a: u32, b: u32) -> u32 {
 }
 
 /// `std::lcm` of two `uint`s: their least common multiple, which is 0 if one of them is 0.
-pub(crate) const fn lcm(m: u32, n: u32) -> u32 {
+#[must_use]
+pub const fn lcm(m: u32, n: u32) -> u32 {
     if m == 0 || n == 0 {
         return 0;
     }

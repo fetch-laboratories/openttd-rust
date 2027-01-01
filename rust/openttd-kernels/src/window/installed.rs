@@ -113,6 +113,8 @@ pub struct RustWindows {
     pub show_network_ask_relay: fn(Vec<u8>, Vec<u8>, Vec<u8>),
     /// `ShowNetworkNeedPassword`.
     pub show_network_need_password: fn(),
+    /// `ShowNewGRFError`.
+    pub show_newgrf_error: fn(),
     /// `ShowOnScreenKeyboard`.
     pub show_on_screen_keyboard: fn(WindowRef, WidgetID),
     /// `ShowQuery`.
@@ -130,6 +132,8 @@ pub struct RustWindows {
     pub show_waypoint_window: fn(StationID),
     /// `UnshowCriticalError`.
     pub unshow_critical_error: fn(),
+    /// `UpdateNewGRFScanStatus`.
+    pub update_newgrf_scan_status: fn(u32, Vec<u8>),
 }
 
 static WINDOWS: OnceLock<&'static RustWindows> = OnceLock::new();
@@ -340,6 +344,11 @@ pub(crate) fn show_network_need_password() {
     (rust_windows().show_network_need_password)();
 }
 
+/// `ShowNewGRFError` (`newgrf.h`): show the first `NewGRF` error we can find.
+pub(crate) fn show_newgrf_error() {
+    (rust_windows().show_newgrf_error)();
+}
+
 /// `ShowOnScreenKeyboard` (`querystring_gui.h`): show the on-screen keyboard (osk) associated with a
 /// given textbox. `parent` is the window where this keyboard originated from, and `button` the
 /// widget number of parent's textbox.
@@ -376,6 +385,12 @@ pub(crate) fn show_waypoint_window(wp: StationID) {
 /// error is shown and we uninitialise the window system, i.e. remove all the windows.
 pub(crate) fn unshow_critical_error() {
     (rust_windows().unshow_critical_error)();
+}
+
+/// `UpdateNewGRFScanStatus` (`newgrf_config.h`): update the `NewGRF` scan status. `num` is the
+/// number of `NewGRF`s scanned so far and `name` is the name of the last scanned `NewGRF`.
+pub(crate) fn update_newgrf_scan_status(num: u32, name: Vec<u8>) {
+    (rust_windows().update_newgrf_scan_status)(num, name);
 }
 
 /// `ShowEnginePreviewWindow`: offer an engine to the local company.
@@ -424,6 +439,7 @@ pub(crate) const NO_WINDOWS: RustWindows = RustWindows {
     show_join_status_window: || {},
     show_network_ask_relay: |_, _, _| {},
     show_network_need_password: || {},
+    show_newgrf_error: || {},
     show_on_screen_keyboard: |_, _| {},
     show_query: |_, _, _, _, _| {},
     show_story_book: |_, _, _| {},
@@ -432,4 +448,5 @@ pub(crate) const NO_WINDOWS: RustWindows = RustWindows {
     show_vital_windows: || {},
     show_waypoint_window: |_| {},
     unshow_critical_error: || {},
+    update_newgrf_scan_status: |_, _| {},
 };

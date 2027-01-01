@@ -17,14 +17,12 @@
 #include "rust/call_ffi.h"
 
 struct ContentInfo;
-struct GRFConfig;
 struct OpenTTDBaseSet;
 struct OpenTTDWindow;
 
 extern "C" {
 void OPENTTD_RUST_CALL openttd_rust_show_base_set_textfile_window(OpenTTDWindow *parent, uint8_t file_type, const OpenTTDBaseSet &baseset, uint32_t content_type);
 void OPENTTD_RUST_CALL openttd_rust_show_content_textfile_window(OpenTTDWindow *parent, uint8_t file_type, const ContentInfo *ci);
-void OPENTTD_RUST_CALL openttd_rust_show_newgrf_textfile_window(OpenTTDWindow *parent, uint8_t file_type, const GRFConfig *c);
 void OPENTTD_RUST_CALL openttd_rust_show_script_textfile_window(OpenTTDWindow *parent, uint8_t file_type, uint8_t slot);
 /** Show the text of the survey in the window that openttd_rust_survey_result_textfile_open made. */
 void OPENTTD_RUST_CALL openttd_rust_survey_result_textfile_load(OpenTTDWindow *w, OpenTTDByteSpan result);

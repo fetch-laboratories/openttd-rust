@@ -337,21 +337,10 @@ crate::abi::service_table! {
         pub(crate) linkstats_legend: extern "C" fn(),
         /// The object table.
         pub(crate) objects: *const crate::objects::ObjectServices,
-        /// `UpdateNewGRFScanStatus(num, name)` (`newgrf_gui.cpp`).
-        pub(crate) update_newgrf_scan_status: extern "C" fn(u32, *const u8, usize),
     }
 }
 
 impl Services {
-    /// `UpdateNewGRFScanStatus(num, config->GetName())`.
-    #[expect(unsafe_code, reason = "a live config (the module's contract)")]
-    pub(crate) fn update_newgrf_scan_status(&self, num: u32, config: *const GRFConfig) {
-        // SAFETY: The module's contract: the config is live, and the leaf copies the name
-        // before it changes anything.
-        let name = unsafe { &*config }.get_name();
-        (self.update_newgrf_scan_status)(num, name.data, name.size);
-    }
-
     /// `VideoDriver::GetInstance()->GameLoopPause()`.
     pub(crate) fn game_loop_pause(&self) {
         (self.game_loop_pause)();

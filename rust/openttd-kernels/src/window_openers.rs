@@ -24,13 +24,14 @@ use crate::gfx_type::Colours;
 use crate::group_type::GroupID;
 use crate::industry_type::IndustryType;
 use crate::network_type::DestType;
-use crate::newgrf_config::GRFConfigList;
 use crate::news_type::NewsItem;
 use crate::services::ByteSpan;
 use crate::station_gui::StationCoverageType;
 use crate::station_gui::StationPickerCaptures;
 use crate::station_type::StationID;
 use crate::strings_func::sink_into;
+use crate::tcp_content_type::ContentInfo;
+use crate::tcp_content_type::ContentType;
 use crate::tile_type::TileIndex;
 use crate::town_type::TownID;
 use crate::vehicle::VehicleRef;
@@ -114,18 +115,16 @@ crate::abi::service_table! {
         pub show_link_graph_legend: extern "C" fn(),
         /// `ShowMessageHistory()`.
         pub show_message_history: extern "C" fn(),
-        /// `ShowMissingContentWindow(list)`.
-        pub show_missing_content_window: extern "C" fn(*const GRFConfigList),
         /// `ShowMusicWindow()`.
         pub show_music_window: extern "C" fn(),
         /// `ShowNetworkChatQueryWindow(type, dest)`.
         pub show_network_chat_query_window: extern "C" fn(DestType, i32),
-        /// `ShowNetworkContentListWindow()`.
-        pub show_network_content_list_window: extern "C" fn(),
+        /// `ShowNetworkContentListWindow(cv, type1, type2)`. Each pointer in `infos[..count]` came
+        /// from `Box::into_raw(Box::new(ContentInfo))` and is adopted into a `ContentVector` (or
+        /// `nullptr` when `count == 0`).
+        pub show_network_content_list_window: extern "C" fn(*const *mut ContentInfo, usize, ContentType, ContentType),
         /// `ShowNewGRFInspectWindow(feature, index)`.
         pub show_newgrf_inspect_window: extern "C" fn(u8, u32),
-        /// `ShowNewGRFSettings(editable, show_params, exec_changes, config)`.
-        pub show_newgrf_settings: extern "C" fn(bool, bool, bool, *mut GRFConfigList),
         /// `ShowOrdersWindow(v)`.
         pub show_orders_window: extern "C" fn(VehicleRef),
         /// `ShowSaveLoadDialog(abstract_filetype, fop)`.
@@ -370,10 +369,15 @@ pub fn start_scenario_editor() {
     (openers().start_scenario_editor)();
 }
 
-/// `ShowNetworkContentListWindow` (`network/network_content.h`) without a list: show the content
-/// list window with all types of content. It goes with #1519.
-pub fn show_network_content_list_window() {
-    (openers().show_network_content_list_window)();
+/// `ShowNetworkContentListWindow` (`network/network_content.h`): show the content list window
+/// with the given records (empty to search by `type1` and `type2` instead). It goes with #1519.
+pub fn show_network_content_list_window(
+    content: Vec<Box<ContentInfo>>,
+    type1: ContentType,
+    type2: ContentType,
+) {
+    let infos: Vec<*mut ContentInfo> = content.into_iter().map(Box::into_raw).collect();
+    (openers().show_network_content_list_window)(infos.as_ptr(), infos.len(), type1, type2);
 }
 
 /// `ShowNetworkChatQueryWindow` (`network/network_gui.h`): show the chat window. `dest` is the

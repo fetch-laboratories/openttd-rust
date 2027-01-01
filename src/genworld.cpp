@@ -119,7 +119,6 @@ const OpenTTDWorldServices &GetRustWorldServices() noexcept
 		.session_end = [](OpenTTDWorldFrame *f) noexcept { f->cancellation = f->session->exception; f->session.reset(); return !f->cancellation; },
 		.session_frame = [](OpenTTDWorldFrame *f) noexcept { return &f->session.emplace(); },
 		.set_progress = [](OpenTTDWorldFrame *f, uint8_t p, uint32_t total) noexcept { return RunGenerationProgress(f, [=] { RustSetGeneratingWorldProgress(static_cast<GenWorldProgress>(p), total); }); },
-		.show_grf_error = []() noexcept { ShowNewGRFError(); },
 		.show_progress = []() noexcept { ShowGenerateWorldProgress(); },
 		.town = &GetRustTownFoundingServices(),
 		.town_begin = [](OpenTTDWorldFrame *f) noexcept { auto &t = f->town.emplace(); return OpenTTDWorldTown{&t.frame, &t.road.view}; },

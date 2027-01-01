@@ -131,7 +131,6 @@ add_files(
     fontcache.h
     framerate_gui.cpp
     framerate_type.h
-    gamelog.h
     genworld.cpp
     genworld.h
     genworld_gui.cpp
@@ -259,7 +258,6 @@ add_files(
     newgrf_engine.h
     newgrf_generic.cpp
     newgrf_generic.h
-    newgrf_gui.cpp
     newgrf_house.cpp
     newgrf_house.h
     newgrf_industries.cpp

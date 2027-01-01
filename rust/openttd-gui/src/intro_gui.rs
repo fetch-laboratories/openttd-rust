@@ -18,20 +18,21 @@ use openttd_kernels::company_type::CompanyID;
 use openttd_kernels::debug;
 use openttd_kernels::gfx_type::{Colours, StringAlignment};
 use openttd_kernels::gui_api::{
-    AbstractFileType, ErrorMessageData, GENERATE_NEW_SEED, NWidgetPart, Point, QueryCallback,
-    QueryCallbackProc, Rect, RustWindowDesc, SPR_IMG_COMPANY_GENERAL, SPR_IMG_COMPANY_LEAGUE,
-    SPR_IMG_LANDSCAPING, SPR_IMG_QUERY, SPR_IMG_SAVE, SPR_IMG_SETTINGS, SPR_IMG_SHOW_COUNTOURS,
-    SPR_IMG_SHOW_VEHICLES, SPR_IMG_SMALLMAP, SPR_IMG_SUBSIDIES, SZSP_NONE, SaveLoadOperation,
-    TextStyle, VehicleID, VehicleRef, ViewportRef, WarningLevel, WidgetDimensions, WidgetID,
-    WidgetType, WindowCell, WindowClass, WindowDefaultFlag, WindowDefaultFlags, WindowFlag,
-    WindowHandler, WindowNumber, WindowPosition, WindowRef, ctrl_pressed, current_language_missing,
-    cursor, draw_string_multi_line, fix_title_game_zoom, game_mode, get_encoded_string,
-    get_main_window, get_string, handle_exit_game_request, is_released_version,
-    missing_extra_graphics, network_available, new_window, parse_integer, remap_coords,
-    set_exit_game, set_is_network_server, set_switch_mode, settings_client, show_game_options,
-    show_generate_landscape, show_highscore_table, show_network_content_list_window, show_query,
-    show_save_load_dialog, start_new_game_without_gui, start_scenario_editor, std_sort,
-    transmit_exit_survey, update_viewport_position,
+    AbstractFileType, ContentType, ErrorMessageData, GENERATE_NEW_SEED, NWidgetPart, Point,
+    QueryCallback, QueryCallbackProc, Rect, RustWindowDesc, SPR_IMG_COMPANY_GENERAL,
+    SPR_IMG_COMPANY_LEAGUE, SPR_IMG_LANDSCAPING, SPR_IMG_QUERY, SPR_IMG_SAVE, SPR_IMG_SETTINGS,
+    SPR_IMG_SHOW_COUNTOURS, SPR_IMG_SHOW_VEHICLES, SPR_IMG_SMALLMAP, SPR_IMG_SUBSIDIES, SZSP_NONE,
+    SaveLoadOperation, TextStyle, VehicleID, VehicleRef, ViewportRef, WarningLevel,
+    WidgetDimensions, WidgetID, WidgetType, WindowCell, WindowClass, WindowDefaultFlag,
+    WindowDefaultFlags, WindowFlag, WindowHandler, WindowNumber, WindowPosition, WindowRef,
+    ctrl_pressed, current_language_missing, cursor, draw_string_multi_line, fix_title_game_zoom,
+    game_mode, get_encoded_string, get_main_window, get_string, handle_exit_game_request,
+    is_released_version, missing_extra_graphics, network_available, new_window, parse_integer,
+    remap_coords, set_exit_game, set_is_network_server, set_switch_mode, settings_client,
+    show_game_options, show_generate_landscape, show_highscore_table,
+    show_network_content_list_window, show_query, show_save_load_dialog,
+    start_new_game_without_gui, start_scenario_editor, std_sort, transmit_exit_survey,
+    update_viewport_position,
 };
 use openttd_kernels::openttd::{GameMode, SwitchMode};
 use openttd_kernels::services_assert::not_reached;
@@ -468,7 +469,11 @@ impl WindowHandler for SelectGameWindow {
             WID_SGI_OPTIONS => show_game_options(),
             WID_SGI_HIGHSCORE => show_highscore_table(),
             WID_SGI_HELP => show_help_window(),
-            WID_SGI_CONTENT_DOWNLOAD => show_network_content_list_window(),
+            WID_SGI_CONTENT_DOWNLOAD => show_network_content_list_window(
+                Vec::new(),
+                ContentType::CONTENT_TYPE_END,
+                ContentType::CONTENT_TYPE_END,
+            ),
             WID_SGI_EXIT => handle_exit_game_request(),
             _ => {}
         }

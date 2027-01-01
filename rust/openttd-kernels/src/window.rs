@@ -353,7 +353,8 @@ impl WindowRef {
 
     /// `FindChildWindowById`: find the window whose parent pointer points to this window, by its
     /// class and window number.
-    fn find_child_window_by_id(self, wc: WindowClass, number: WindowNumber) -> Option<Self> {
+    #[must_use]
+    pub fn find_child_window_by_id(self, wc: WindowClass, number: WindowNumber) -> Option<Self> {
         windows_from_back().find(|v| {
             wc == v.window_class() && number == v.window_number() && v.parent() == Some(self)
         })

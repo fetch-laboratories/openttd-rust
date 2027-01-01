@@ -110,7 +110,8 @@ pub(crate) fn set_save_config(save: bool) {
 static EXIT_GAME: AtomicBool = AtomicBool::new(false);
 
 /// `_exit_game`.
-pub(crate) fn exit_game() -> bool {
+#[must_use]
+pub fn exit_game() -> bool {
     EXIT_GAME.load(Ordering::SeqCst)
 }
 /// `_exit_game = value`.
