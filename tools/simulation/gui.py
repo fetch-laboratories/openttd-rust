@@ -10820,6 +10820,16 @@ industry_list = CTRL+SHIFT+J
                 "timetable: Ctrl+set start in 20 seconds for all shared vehicles",
                 *(click("", 301, 397, ctrl=True), text("", "20"), key("", "return")),
             ),
+            # Switch to solo Road Vehicle #2 (veh 4, unshared ORDL[1], current_order_time=12) and
+            # shade its vehicle view so neither shared-order arrivals nor the vehicle viewport dirty
+            # the timetable while unpaused, strictly isolating WindowTickTimer's redraw_interval.
+            together(
+                "switch to solo lorry #2, set start in 20s, and shade its vehicle view",
+                *(click("", 6, 264), key("", "shift+f2"), click("", 440, 111)),
+                *(click("", 6, 30), click("", 241, 317, ctrl=True)),
+                *(click("", 301, 397), text("", "20"), key("", "return")),
+                click("", 213, 264),
+            ),
             # Unpause past TICKS_PER_SECOND (37) ticks so WindowTickTimer repaints relative seconds.
             click(
                 "main toolbar: unpause for >37 ticks so redraw_interval fires",
@@ -10834,11 +10844,10 @@ industry_list = CTRL+SHIFT+J
                 "setting gui.timetable_arrival_departure false",
             ),
             click("timetable: close it with arrival/departure off", 19, 278),
-            click(
-                "lorry window: reopen timetable fresh with arrival/departure off",
-                241,
-                317,
-                ctrl=True,
+            together(
+                "unshade lorry window and reopen timetable fresh with arrival/departure off",
+                click("", 213, 264),
+                click("", 241, 317, ctrl=True),
             ),
             # Close timetable, let it delete, and run past another full period (>37 ticks) to test Drop.
             click("timetable: close it to unregister WindowTickTimer", 19, 278),
