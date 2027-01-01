@@ -189,11 +189,7 @@ impl BuildFeatures {
     };
 }
 
-/// `_screen.dst_ptr`.
-#[expect(unsafe_code, reason = "a field-sized load of the screen")]
-fn screen_dst_ptr() -> *mut c_void {
-    read_field!(screen_address(), dst_ptr)
-}
+use crate::gfx_func::screen::screen_dst_ptr;
 
 /// Whether `video` lies in the screen, or at its end.
 #[expect(unsafe_code, reason = "field-sized loads of the screen")]

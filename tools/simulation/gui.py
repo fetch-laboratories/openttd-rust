@@ -303,6 +303,26 @@ def wheel(label: str, x: int, y: int, notches: int, wait: int = 10) -> Step:
     )
 
 
+def wheel_precise(
+    label: str,
+    at: tuple[int, int],
+    notches: tuple[int, int],
+    precise: tuple[float, float],
+    wait: int = 10,
+) -> Step:
+    """Turn the wheel with distinct integer and precise SDL deltas."""
+    x, y = at
+    dx, dy = notches
+    precise_x, precise_y = precise
+    return Step(
+        label,
+        f"wheel {dx},{dy} ({precise_x},{precise_y}) at {x},{y}",
+        (f"motion {x} {y}", f"round {SETTLING}"),
+        (f"wheel {dx} {dy} {precise_x} {precise_y}", "round 1"),
+        wait,
+    )
+
+
 def key(label: str, name: str, wait: int = 10, held: int = 1) -> Step:
     """Press a key, such as `f2` or `ctrl+d`, for a number of rounds."""
     *modifiers, last = name.split("+")
@@ -779,6 +799,20 @@ def by_console(label: str, command: str) -> Step:
         text("", command, 1),
         key("", "return", 2),
         text("", "`", 2),
+    )
+
+
+def newgame_with_same_tick_resize() -> Step:
+    """Trigger a pending mode switch and clamped resize (`40x200` -> `64x200`) in one draw tick
+    so `UpdateWindows` is skipped, `anim_buf` keeps its water pixels at `64x200`, and only
+    `32bpp-anim` `PaletteAnimate` marks the screen dirty before `Paint`."""
+    down_ret, round_1, up_ret = key("", "return").act
+    return Step(
+        "console: new game with same-tick resize",
+        "newgame 1 with clamped resize 40x200 in the same draw tick",
+        (*key("", "backquote").act, "round 2", *text("", "newgame 1").act, "round 1"),
+        (down_ret, "resize 40 200", "system", round_1, up_ret, "round 2"),
+        10,
     )
 
 
@@ -5864,10 +5898,15 @@ giant_screenshot = SHIFT+X
             click("game options: turn to graphics", 240, 81),
             click("game options: double the interface size", 283, 127, 30),
             move("move the large cursor", 200, 400),
+            key("close the game options", "delete"),
+            WATER,
+            resize("shrink window to 64 by 200 over water", 64, 200),
+            newgame_with_same_tick_resize(),
         ),
         ("CmdBuildTrainDepot", "CmdBuildVehicle", "CmdMoveRailVehicle"),
         settings={"gui": {"newgrf_developer_tools": "true"}},
         save=LATER_SAVE,
+        files=CLEAR_CONSOLE,
     ),
     # What the back-end of `opengl.rs` draws, by each of its three programs. This one has a
     # buffer of its own for the colours that the palette animates, and both stay mapped. The
@@ -5955,13 +5994,20 @@ giant_screenshot = SHIFT+X
             resize("resize the window back to 640 by 480 again", 640, 480),
             with_system(click("game options: turn full screen on", 143, 262)),
             key("close the game options", "delete"),
+            wheel_precise(
+                "scroll map by precise wheel deltas", (320, 240), (0, 0), (1.5, -2.5)
+            ),
             key("end the pause", "f1"),
             key("fast forward by holding Tab", "tab", wait=10, held=30),
         ),
         ("CmdPause",),
         settings={
             "misc": {"rightclick_emulate": "true"},
-            "gui": {"fast_forward_speed_limit": 300, "scroll_mode": 0},
+            "gui": {
+                "fast_forward_speed_limit": 300,
+                "scroll_mode": 0,
+                "scrollwheel_scrolling": 1,
+            },
         },
         video_params=("no_mouse_capture",),
     ),

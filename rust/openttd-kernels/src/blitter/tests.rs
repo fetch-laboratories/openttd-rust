@@ -42,7 +42,7 @@ struct AnimDriver {
     has_anim: bool,
 }
 impl crate::video_driver::VideoDriver for AnimDriver {
-    fn start(&self, _parm: &[&[u8]]) -> Result<(), &'static str> {
+    fn start(&self, _parm: &[&[u8]]) -> Result<(), std::borrow::Cow<'static, [u8]>> {
         Ok(())
     }
     fn stop(&self) {}

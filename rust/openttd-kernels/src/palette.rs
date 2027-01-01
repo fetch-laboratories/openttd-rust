@@ -251,7 +251,7 @@ pub(crate) fn gfx_init_palettes() {
     unsafe_code,
     reason = "loads and stores of the current palette's fields"
 )]
-fn copy_palette(local_palette: &mut Palette, force_copy: bool) -> bool {
+pub(crate) fn copy_palette(local_palette: &mut Palette, force_copy: bool) -> bool {
     let _guard = PALETTE_MUTEX.lock().unwrap_or_else(PoisonError::into_inner);
     let current = cur_palette();
 

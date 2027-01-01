@@ -29,7 +29,6 @@ void OPENTTD_RUST_CALL openttd_rust_delete_closed_windows();
 uint8_t OPENTTD_RUST_CALL openttd_rust_edit_box_in_global_focus();
 Window *OPENTTD_RUST_CALL openttd_rust_find_window_by_class(WindowClass cls);
 Window *OPENTTD_RUST_CALL openttd_rust_find_window_by_id(WindowClass cls, int32_t number);
-uint8_t OPENTTD_RUST_CALL openttd_rust_focused_window_is_console();
 Window *OPENTTD_RUST_CALL openttd_rust_get_main_window();
 void OPENTTD_RUST_CALL openttd_rust_hide_vital_windows();
 void OPENTTD_RUST_CALL openttd_rust_input_loop();

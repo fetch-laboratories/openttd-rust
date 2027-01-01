@@ -253,11 +253,12 @@ protected:
 		TicToc::Tick("GameTick");
 
 		/* If we are paused, run on normal speed. */
-		if (_pause_mode.Any()) return std::chrono::milliseconds(MILLISECONDS_PER_TICK);
+		if (std::atomic_ref<PauseModes>(_pause_mode).load(std::memory_order_relaxed).Any()) return std::chrono::milliseconds(MILLISECONDS_PER_TICK);
 		/* Infinite speed, as quickly as you can. */
-		if (_game_speed == 0) return std::chrono::microseconds(0);
+		const uint16_t speed = std::atomic_ref<uint16_t>(_game_speed).load(std::memory_order_relaxed);
+		if (speed == 0) return std::chrono::microseconds(0);
 
-		return std::chrono::microseconds(MILLISECONDS_PER_TICK * 1000 * 100 / _game_speed);
+		return std::chrono::microseconds(MILLISECONDS_PER_TICK * 1000 * 100 / speed);
 	}
 
 	std::chrono::steady_clock::duration GetDrawInterval()

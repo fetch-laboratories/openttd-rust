@@ -60,12 +60,8 @@ pub(crate) fn os_open_browser(url: &[u8]) {
 #[cfg(feature = "sdl2")]
 #[expect(unsafe_code, reason = "calls the SDL library and copies its string")]
 pub(crate) fn get_clipboard_contents() -> Option<Vec<u8>> {
-    use std::ffi::{CStr, c_char, c_int, c_void};
-    unsafe extern "C" {
-        fn SDL_HasClipboardText() -> c_int;
-        fn SDL_GetClipboardText() -> *mut c_char;
-        fn SDL_free(mem: *mut c_void);
-    }
+    use crate::sdl2::{SDL_GetClipboardText, SDL_HasClipboardText, SDL_free};
+    use std::ffi::CStr;
 
     // SAFETY: Neither has a precondition, and the string is null or ends in a NUL and is ours
     // until it is freed.

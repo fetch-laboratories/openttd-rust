@@ -22,7 +22,7 @@ const PLAIN: BuildFeatures = BuildFeatures {
 /// A test video driver that exposes an animation buffer and records `AfterBlitterChange`.
 struct TestBlitterDriver;
 impl crate::video_driver::VideoDriver for TestBlitterDriver {
-    fn start(&self, _parm: &[&[u8]]) -> Result<(), &'static str> {
+    fn start(&self, _parm: &[&[u8]]) -> Result<(), std::borrow::Cow<'static, [u8]>> {
         Ok(())
     }
     fn stop(&self) {}
