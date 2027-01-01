@@ -540,7 +540,10 @@ mod tests {
         }
         windows::take();
         windows::observe(Some(|effect| {
-            let directory = matches!(effect, windows::Effect::InvalidateWindowData(..));
+            let directory = matches!(
+                effect,
+                windows::Effect::InvalidateWindowData(WindowClass::WC_TOWN_DIRECTORY, ..)
+            );
             record(if directory { "PostDestructor" } else { "~Town" });
         }));
         // SAFETY: A live town, not read after.
@@ -552,20 +555,31 @@ mod tests {
                 ("~Town", true),
                 ("~Town", true),
                 ("~Town", true),
+                ("~Town", true),
                 ("PostDestructor", false)
             ]
         );
         let left: Vec<_> = storages.members().iter().map(|m| (m.0, m.2)).collect();
         assert_eq!(left, [(8, 0), (16, 0), (8, 2), (16, 2)]);
         let town = WindowNumber::from_base(1);
+        let inspect = WindowNumber::from_base(
+            crate::newgrf_debug::get_inspect_window_number(
+                crate::newgrf::GrfSpecFeature::GSF_FAKE_TOWNS,
+                1,
+            )
+            .cast_signed(),
+        );
         assert_eq!(
             windows::take(),
             [
                 windows::Effect::CloseWindowById(WindowClass::WC_TOWN_VIEW, town, true, 0),
                 windows::Effect::CloseWindowById(WindowClass::WC_TOWN_CARGO_GRAPH, town, true, 0),
-                windows::Effect::DeleteNewGRFInspectWindow(
-                    crate::newgrf::GrfSpecFeature::GSF_FAKE_TOWNS,
-                    1
+                windows::Effect::CloseWindowById(WindowClass::WC_NEWGRF_INSPECT, inspect, true, 0),
+                windows::Effect::InvalidateWindowData(
+                    WindowClass::WC_LAND_INFO,
+                    WindowNumber::from_base(0),
+                    1,
+                    false
                 ),
                 windows::Effect::InvalidateWindowData(
                     WindowClass::WC_TOWN_DIRECTORY,

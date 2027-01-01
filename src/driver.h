@@ -52,11 +52,6 @@ public:
 	virtual std::string_view GetName() const = 0;
 };
 
-/* The active driver that is a C++ object: Rust's static (driver.rs), read in place. */
-extern "C" {
-extern Driver *_active_video_driver; ///< The active video driver.
-}
-
 /** Base for the factories of the drivers that are C++ objects. Rust (driver.rs) keeps them, selects the drivers and stops them. */
 class DriverFactoryBase {
 private:

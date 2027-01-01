@@ -81,11 +81,6 @@ ScopeResolver *StationResolverObject::GetScope(VarSpriteGroupScope scope, uint8_
 	return openttd_rust_station_scope(&this->station_scope.state, this, &this->station_scope, &this->default_scope, scope);
 }
 
-/* virtual */ uint32_t StationScopeResolver::GetVariable(uint8_t variable, [[maybe_unused]] uint32_t parameter, bool &available) const
-{
-	return openttd_rust_station_variable(&this->state, this->ro.CommonState(), variable, parameter, &available);
-}
-
 GrfSpecFeature StationResolverObject::GetFeature() const
 {
 	return GSF_STATIONS;
@@ -116,11 +111,6 @@ StationResolverObject::StationResolverObject(const StationSpec *statspec, BaseSt
 uint16_t GetStationCallback(CallbackID callback, uint32_t param1, uint32_t param2, const StationSpec *statspec, BaseStation *st, TileIndex tile, std::span<int32_t> regs100)
 {
 	return openttd_rust_station_callback(callback, param1, param2, statspec, StationRecordOrNull(st), tile.base(), regs100.data(), regs100.size());
-}
-
-const StationSpec *GetStationSpec(TileIndex t)
-{
-	return openttd_rust_station_spec(t.base());
 }
 
 /**

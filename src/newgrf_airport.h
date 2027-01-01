@@ -122,8 +122,6 @@ struct AirportScopeResolver : public ScopeResolver {
 	 * @param layout Layout of the airport to build.
 	 */
 	AirportScopeResolver(ResolverObject &ro, TileIndex tile, Station *st, const AirportSpec *spec, uint8_t layout);
-
-	uint32_t GetVariable(uint8_t variable, [[maybe_unused]] uint32_t parameter, bool &available) const override;
 };
 
 

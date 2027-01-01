@@ -170,17 +170,21 @@ fn clear_tile_industry_closes_before_destroying() {
     assert_eq!(
         STEPS.take(),
         [
-            // The tile's inspect window, the destructor's first effect.
+            // The tile's inspect window (close + Land Info invalidation), the destructor's first
+            // effect.
             (
                 vec![Effect::ScriptEventNew(close), Effect::ScriptEventNew(close)],
                 1
             ),
+            (vec![], 1),
             // The tile's clearing, whose redraws are `DoClearSquare`'s and then
             // `MakeWaterKeepingClass`'s.
             (vec![], 1),
             (vec![], 1),
-            // The industry's news, then its three windows.
+            // The industry's news, then its view, production, and inspect (close + Land Info
+            // invalidation) window calls.
             (vec![Effect::DeleteIndustryNews(12)], 1),
+            (vec![], 1),
             (vec![], 1),
             (vec![], 1),
             // PostDestructor.

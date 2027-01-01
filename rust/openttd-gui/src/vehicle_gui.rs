@@ -1243,27 +1243,6 @@ fn show_vehicle_details_window(v: VehicleRef) {
     });
 }
 
-/// `DrawVehicleImage`, and `DrawTrainImage` with its `drag_dest`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_draw_vehicle_image(
-    v: VehicleRef,
-    r: &Rect,
-    selection: u32,
-    image_type: EngineImageType,
-    skip: i32,
-    drag_dest: u32,
-) {
-    let picture = VehicleDraw {
-        v,
-        r: *r,
-        selection: VehicleID::from_base(selection),
-        image_type,
-        skip,
-    };
-    draw_vehicle_image(&picture, VehicleID::from_base(drag_dest));
-}
-
 /// `ShowRefitOptionsList`: display list of cargo types of the engine, for the purchase information
 /// window. Returns the vertical position below it.
 pub(crate) fn show_refit_options_list(left: i32, right: i32, y: i32, engine: EngineID) -> i32 {

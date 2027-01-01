@@ -27,7 +27,6 @@
 #include "company_base.h"
 #include "newgrf.h"
 #include "order_backup.h"
-#include "newgrf_debug.h"
 #include "train_cmd.h"
 #include "timer/timer_game_calendar.h"
 #include "timer/timer_game_economy.h"

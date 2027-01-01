@@ -17,41 +17,221 @@
 //! [`populate_cursor_cache`] copied, `_screen`, and stores `_cur_dpi`, which the main thread alone
 //! uses ([`crate::gfx_func`]).
 
+#[cfg(any(
+    test,
+    all(
+        not(openttd_dedicated),
+        any(
+            all(feature = "sdl2", feature = "opengl"),
+            all(windows, any(feature = "opengl", test))
+        )
+    )
+))]
 mod gl;
 #[cfg(test)]
 mod tests;
 
+#[cfg(all(
+    not(openttd_dedicated),
+    any(
+        all(feature = "sdl2", feature = "opengl"),
+        all(windows, any(feature = "opengl", test))
+    )
+))]
 use crate::alloc_type::ReusableBuffer;
+#[cfg(all(
+    not(openttd_dedicated),
+    any(
+        all(feature = "sdl2", feature = "opengl"),
+        all(windows, any(feature = "opengl", test))
+    )
+))]
 use crate::bitmath_func::gb;
+#[cfg(all(
+    not(openttd_dedicated),
+    any(
+        all(feature = "sdl2", feature = "opengl"),
+        all(windows, any(feature = "opengl", test))
+    )
+))]
 use crate::blitter::current_blitter;
-use crate::debug::{Bytes, debug, level};
+#[cfg(all(
+    not(openttd_dedicated),
+    any(
+        all(feature = "sdl2", feature = "opengl"),
+        all(windows, any(feature = "opengl", test))
+    )
+))]
+use crate::debug::level;
+#[cfg(any(
+    test,
+    all(
+        not(openttd_dedicated),
+        any(
+            all(feature = "sdl2", feature = "opengl"),
+            all(windows, any(feature = "opengl", test))
+        )
+    )
+))]
+use crate::debug::{Bytes, debug};
+#[cfg(all(
+    not(openttd_dedicated),
+    any(
+        all(feature = "sdl2", feature = "opengl"),
+        all(windows, any(feature = "opengl", test))
+    )
+))]
 use crate::game_state::GameState;
+#[cfg(all(
+    not(openttd_dedicated),
+    any(
+        all(feature = "sdl2", feature = "opengl"),
+        all(windows, any(feature = "opengl", test))
+    )
+))]
 use crate::geometry_func::is_empty_rect;
+#[cfg(all(
+    not(openttd_dedicated),
+    any(
+        all(feature = "sdl2", feature = "opengl"),
+        all(windows, any(feature = "opengl", test))
+    )
+))]
 use crate::geometry_type::{Dimension, Point, Rect};
+#[cfg(all(
+    not(openttd_dedicated),
+    any(
+        all(feature = "sdl2", feature = "opengl"),
+        all(windows, any(feature = "opengl", test))
+    )
+))]
 use crate::gfx_func::cursor::{cursor, cursor_sprites};
-use crate::gfx_func::screen::{
-    draw_to_screen, gui_zoom, screen_pitch, screen_size, set_screen_size,
-};
+#[cfg(all(
+    not(openttd_dedicated),
+    any(
+        all(feature = "sdl2", feature = "opengl"),
+        all(windows, any(feature = "opengl", test))
+    )
+))]
+use crate::gfx_func::screen::opengl::set_screen_size;
+#[cfg(all(
+    not(openttd_dedicated),
+    any(
+        all(feature = "sdl2", feature = "opengl"),
+        all(windows, any(feature = "opengl", test))
+    )
+))]
+use crate::gfx_func::screen::{draw_to_screen, gui_zoom, screen_pitch, screen_size};
+#[cfg(all(
+    not(openttd_dedicated),
+    any(
+        all(feature = "sdl2", feature = "opengl"),
+        all(windows, any(feature = "opengl", test))
+    )
+))]
 use crate::gfx_type::{Colour, CursorSprite, PaletteID, SpriteID, SpriteType};
+#[cfg(all(
+    not(openttd_dedicated),
+    any(
+        all(feature = "sdl2", feature = "opengl"),
+        all(windows, any(feature = "opengl", test))
+    )
+))]
 use crate::lrucache::LRUCache;
+#[cfg(all(
+    not(openttd_dedicated),
+    any(
+        all(feature = "sdl2", feature = "opengl"),
+        all(windows, any(feature = "opengl", test))
+    )
+))]
 use crate::math::align;
+#[cfg(all(
+    not(openttd_dedicated),
+    any(
+        all(feature = "sdl2", feature = "opengl"),
+        all(windows, any(feature = "opengl", test))
+    )
+))]
 use crate::raw_field::read_field;
-use crate::services::{ByteSpan, ffi_slice};
+#[cfg(all(
+    not(openttd_dedicated),
+    any(
+        all(feature = "sdl2", feature = "opengl"),
+        all(windows, any(feature = "opengl", test))
+    )
+))]
 use crate::services_assert::{native_assert, not_reached};
+#[cfg(all(
+    not(openttd_dedicated),
+    any(
+        all(feature = "sdl2", feature = "opengl"),
+        all(windows, any(feature = "opengl", test))
+    )
+))]
 use crate::spritecache::{get_non_sprite, get_raw_sprite};
+#[cfg(all(
+    not(openttd_dedicated),
+    any(
+        all(feature = "sdl2", feature = "opengl"),
+        all(windows, any(feature = "opengl", test))
+    )
+))]
 use crate::spritecache_type::Sprite as CachedSprite;
+#[cfg(all(
+    not(openttd_dedicated),
+    any(
+        all(feature = "sdl2", feature = "opengl"),
+        all(windows, any(feature = "opengl", test))
+    )
+))]
 use crate::spriteloader::{
     CommonPixel, Sprite, SpriteAllocator, SpriteCollection, SpriteComponent, SpriteComponents,
     SpriteEncoder,
 };
+#[cfg(all(
+    not(openttd_dedicated),
+    any(
+        all(feature = "sdl2", feature = "opengl"),
+        all(windows, any(feature = "opengl", test))
+    )
+))]
 use crate::sprites::{PAL_NONE, PALETTE_CRASH, PALETTE_WIDTH};
+#[cfg(all(
+    not(openttd_dedicated),
+    any(
+        all(feature = "sdl2", feature = "opengl"),
+        all(windows, any(feature = "opengl", test))
+    )
+))]
 use crate::table::opengl_shader::{
     FRAG_SHADER_DIRECT, FRAG_SHADER_DIRECT_150, FRAG_SHADER_PALETTE, FRAG_SHADER_PALETTE_150,
     FRAG_SHADER_RGB_MASK_BLEND, FRAG_SHADER_RGB_MASK_BLEND_150, FRAG_SHADER_SPRITE_BLEND,
     FRAG_SHADER_SPRITE_BLEND_150, VERTEX_SHADER_SPRITE, VERTEX_SHADER_SPRITE_150,
 };
+#[cfg(all(
+    not(openttd_dedicated),
+    any(
+        all(feature = "sdl2", feature = "opengl"),
+        all(windows, any(feature = "opengl", test))
+    )
+))]
 use crate::zoom_func::{scale_by_zoom, un_scale_by_zoom, un_scale_by_zoom_lower};
+#[cfg(all(
+    not(openttd_dedicated),
+    any(
+        all(feature = "sdl2", feature = "opengl"),
+        all(windows, any(feature = "opengl", test))
+    )
+))]
 use crate::zoom_type::ZoomLevel;
+#[cfg(all(
+    not(openttd_dedicated),
+    any(
+        all(feature = "sdl2", feature = "opengl"),
+        all(windows, any(feature = "opengl", test))
+    )
+))]
 use gl::{
     GL_ARRAY_BUFFER, GL_BLEND, GL_CLAMP_TO_EDGE, GL_CLIENT_STORAGE_BIT, GL_COLOR_BUFFER_BIT,
     GL_COMPILE_STATUS, GL_DEPTH_TEST, GL_DYNAMIC_DRAW, GL_FRAGMENT_SHADER, GL_INFO_LOG_LENGTH,
@@ -73,20 +253,79 @@ use gl::{
     draw_arrays, enable, enable_vertex_attrib_array, fence_sync, gen_buffer, gen_textures,
     gen_vertex_array, get_attrib_location, get_error, get_integer, get_program_info_log,
     get_program_integer, get_shader_info_log, get_shader_integer, get_uniform_location,
-    has_string_in_extension_list, is_opengl_extension_supported, is_opengl_version_at_least,
-    link_program, map_buffer, map_buffer_range, pixel_storei, procs, set_get_proc_address,
-    set_opengl_version, setup_debug_output, shader_source, tex_image_1d, tex_image_2d,
-    tex_parameteri, tex_sub_image_1d, tex_sub_image_2d, uniform1f, uniform1i, uniform2f, uniform4f,
-    unmap_buffer, use_program, vertex_attrib_pointer, viewport, with_gl_strings,
+    is_opengl_extension_supported, link_program, map_buffer, map_buffer_range, pixel_storei,
+    set_get_proc_address, set_opengl_version, setup_debug_output, shader_source, tex_image_1d,
+    tex_image_2d, tex_parameteri, tex_sub_image_1d, tex_sub_image_2d, uniform1f, uniform1i,
+    uniform2f, uniform4f, unmap_buffer, use_program, vertex_attrib_pointer, viewport,
+    with_gl_strings,
 };
+#[cfg(any(
+    test,
+    all(
+        not(openttd_dedicated),
+        any(
+            all(feature = "sdl2", feature = "opengl"),
+            all(windows, any(feature = "opengl", test))
+        )
+    )
+))]
+use gl::{is_opengl_version_at_least, procs};
+#[cfg(any(
+    test,
+    all(
+        not(openttd_dedicated),
+        any(
+            all(feature = "sdl2", feature = "opengl"),
+            all(windows, any(feature = "opengl", test))
+        )
+    )
+))]
 use openttd_core::string_consumer::StringConsumer;
+#[cfg(all(
+    not(openttd_dedicated),
+    any(
+        all(feature = "sdl2", feature = "opengl"),
+        all(windows, any(feature = "opengl", test))
+    )
+))]
 use std::cell::RefCell;
+#[cfg(any(
+    test,
+    all(
+        not(openttd_dedicated),
+        any(
+            all(feature = "sdl2", feature = "opengl"),
+            all(windows, any(feature = "opengl", test))
+        )
+    )
+))]
 use std::convert::Infallible;
+#[cfg(all(
+    not(openttd_dedicated),
+    any(
+        all(feature = "sdl2", feature = "opengl"),
+        all(windows, any(feature = "opengl", test))
+    )
+))]
 use std::ffi::{CStr, c_void};
+#[cfg(all(
+    not(openttd_dedicated),
+    any(
+        all(feature = "sdl2", feature = "opengl"),
+        all(windows, any(feature = "opengl", test))
+    )
+))]
 use std::ptr::{null, null_mut};
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 
 /// `Simple2DVertex`: a simple 2D vertex with just position and texture.
+#[cfg(all(
+    not(openttd_dedicated),
+    any(
+        all(feature = "sdl2", feature = "opengl"),
+        all(windows, any(feature = "opengl", test))
+    )
+))]
 #[repr(C)]
 #[derive(Clone, Copy)]
 struct Simple2DVertex {
@@ -97,22 +336,57 @@ struct Simple2DVertex {
 }
 
 /// `MAX_CACHED_CURSORS`: maximum number of cursor sprites to cache.
+#[cfg(all(
+    not(openttd_dedicated),
+    any(
+        all(feature = "sdl2", feature = "opengl"),
+        all(windows, any(feature = "opengl", test))
+    )
+))]
 const MAX_CACHED_CURSORS: usize = 48;
 
 /// `(PaletteID)-1`: no remap palette is uploaded.
+#[cfg(all(
+    not(openttd_dedicated),
+    any(
+        all(feature = "sdl2", feature = "opengl"),
+        all(windows, any(feature = "opengl", test))
+    )
+))]
 const NO_SPRITE_PAL: PaletteID = PaletteID::MAX;
 
 /// The access of a buffer that stays mapped.
+#[cfg(all(
+    not(openttd_dedicated),
+    any(
+        all(feature = "sdl2", feature = "opengl"),
+        all(windows, any(feature = "opengl", test))
+    )
+))]
 const PERSISTENT_ACCESS: GLbitfield =
     GL_MAP_READ_BIT | GL_MAP_WRITE_BIT | GL_MAP_PERSISTENT_BIT | GL_MAP_COHERENT_BIT;
 
 /// The texture unit of the palette of a sprite, `GL_TEXTURE0 + 3`.
+#[cfg(all(
+    not(openttd_dedicated),
+    any(
+        all(feature = "sdl2", feature = "opengl"),
+        all(windows, any(feature = "opengl", test))
+    )
+))]
 const PAL_TEXTURE_UNIT: GLenum = GL_TEXTURE0 + 3;
 
 /// `OpenGLBackend::clear_cursor_cache`: a clear of the cursor cache is pending.
 static CLEAR_CURSOR_CACHE: AtomicBool = AtomicBool::new(false);
 
 /// `OpenGLBackend`: platform-independent back-end class for `OpenGL` video drivers.
+#[cfg(all(
+    not(openttd_dedicated),
+    any(
+        all(feature = "sdl2", feature = "opengl"),
+        all(windows, any(feature = "opengl", test))
+    )
+))]
 struct OpenGLBackend {
     /// Persistent pixel buffer mapping supported.
     persistent_mapping_supported: bool,
@@ -185,6 +459,13 @@ struct OpenGLBackend {
 }
 
 /// A sprite of the cursor with what drawing it needs.
+#[cfg(all(
+    not(openttd_dedicated),
+    any(
+        all(feature = "sdl2", feature = "opengl"),
+        all(windows, any(feature = "opengl", test))
+    )
+))]
 struct StagedSprite {
     /// The sprite and its place.
     sprite: CursorSprite,
@@ -193,9 +474,23 @@ struct StagedSprite {
 }
 
 /// `OpenGLBackend::instance`: the singleton instance.
+#[cfg(all(
+    not(openttd_dedicated),
+    any(
+        all(feature = "sdl2", feature = "opengl"),
+        all(windows, any(feature = "opengl", test))
+    )
+))]
 static INSTANCE: GameState<Option<OpenGLBackend>> = GameState::new(None);
 
 /// `OpenGLBackend::Get()`, for `access`, which loads no sprite.
+#[cfg(all(
+    not(openttd_dedicated),
+    any(
+        all(feature = "sdl2", feature = "opengl"),
+        all(windows, any(feature = "opengl", test))
+    )
+))]
 #[expect(unsafe_code, reason = "the one borrow of the module's static")]
 fn with_backend<R>(access: impl FnOnce(&mut OpenGLBackend) -> R) -> R {
     // SAFETY: The module's contract; what `access` calls does not come back here.
@@ -209,6 +504,16 @@ fn with_backend<R>(access: impl FnOnce(&mut OpenGLBackend) -> R) -> R {
 
 /// `DecodeVersion`: the major and the minor number at the start of a version. "1.30" has the
 /// minor number 30.
+#[cfg(any(
+    test,
+    all(
+        not(openttd_dedicated),
+        any(
+            all(feature = "sdl2", feature = "opengl"),
+            all(windows, any(feature = "opengl", test))
+        )
+    )
+))]
 fn decode_version(ver: &[u8]) -> (u8, u8) {
     let mut consumer = StringConsumer::new(ver);
     let mut number = |after: &[u8]| {
@@ -225,6 +530,16 @@ fn decode_version(ver: &[u8]) -> (u8, u8) {
 }
 
 /// `glsl_150` of `InitShaders`: whether the shaders for GLSL 1.50 can be used.
+#[cfg(any(
+    test,
+    all(
+        not(openttd_dedicated),
+        any(
+            all(feature = "sdl2", feature = "opengl"),
+            all(windows, any(feature = "opengl", test))
+        )
+    )
+))]
 fn has_glsl_150(shading_language_version: &[u8]) -> bool {
     let (glsl_major, glsl_minor) = decode_version(shading_language_version);
 
@@ -233,6 +548,13 @@ fn has_glsl_150(shading_language_version: &[u8]) -> bool {
 }
 
 /// `(float)value`.
+#[cfg(all(
+    not(openttd_dedicated),
+    any(
+        all(feature = "sdl2", feature = "opengl"),
+        all(windows, any(feature = "opengl", test))
+    )
+))]
 #[expect(
     clippy::cast_possible_truncation,
     reason = "`(float)` of an int (opengl.cpp), rounded once as an f64 holds every i32"
@@ -242,11 +564,32 @@ fn float(value: i32) -> f32 {
 }
 
 /// `log_buf` of `VerifyShader`.
+#[cfg(all(
+    not(openttd_dedicated),
+    any(
+        all(feature = "sdl2", feature = "opengl"),
+        all(windows, any(feature = "opengl", test))
+    )
+))]
 static SHADER_LOG_BUF: GameState<ReusableBuffer<u8>> = GameState::new(ReusableBuffer::new());
 /// `log_buf` of `VerifyProgram`.
+#[cfg(all(
+    not(openttd_dedicated),
+    any(
+        all(feature = "sdl2", feature = "opengl"),
+        all(windows, any(feature = "opengl", test))
+    )
+))]
 static PROGRAM_LOG_BUF: GameState<ReusableBuffer<u8>> = GameState::new(ReusableBuffer::new());
 
 /// Output the log of a shader or a program, if there is one.
+#[cfg(all(
+    not(openttd_dedicated),
+    any(
+        all(feature = "sdl2", feature = "opengl"),
+        all(windows, any(feature = "opengl", test))
+    )
+))]
 #[expect(unsafe_code, reason = "borrows the buffer of the log")]
 fn output_log(
     log_buf: *mut ReusableBuffer<u8>,
@@ -272,6 +615,13 @@ fn output_log(
 
 /// `VerifyShader`: check a shader for compilation errors and log them if necessary. True if the
 /// shader is valid.
+#[cfg(all(
+    not(openttd_dedicated),
+    any(
+        all(feature = "sdl2", feature = "opengl"),
+        all(windows, any(feature = "opengl", test))
+    )
+))]
 fn verify_shader(shader: GLuint) -> bool {
     let valid = get_shader_integer(shader, GL_COMPILE_STATUS) == GL_TRUE;
 
@@ -286,6 +636,13 @@ fn verify_shader(shader: GLuint) -> bool {
 
 /// `VerifyProgram`: check a program for link errors and log them if necessary. True if the
 /// program is valid.
+#[cfg(all(
+    not(openttd_dedicated),
+    any(
+        all(feature = "sdl2", feature = "opengl"),
+        all(windows, any(feature = "opengl", test))
+    )
+))]
 fn verify_program(program: GLuint) -> bool {
     let valid = get_program_integer(program, GL_LINK_STATUS) == GL_TRUE;
 
@@ -299,6 +656,13 @@ fn verify_program(program: GLuint) -> bool {
 }
 
 /// Create and compile a shader, or `None` if it is not valid.
+#[cfg(all(
+    not(openttd_dedicated),
+    any(
+        all(feature = "sdl2", feature = "opengl"),
+        all(windows, any(feature = "opengl", test))
+    )
+))]
 fn compile(r#type: GLenum, source: &[&CStr]) -> Option<GLuint> {
     let shader = create_shader(r#type);
     shader_source(shader, source);
@@ -307,6 +671,13 @@ fn compile(r#type: GLenum, source: &[&CStr]) -> Option<GLuint> {
 }
 
 /// Create a program of two shaders.
+#[cfg(all(
+    not(openttd_dedicated),
+    any(
+        all(feature = "sdl2", feature = "opengl"),
+        all(windows, any(feature = "opengl", test))
+    )
+))]
 fn program_of(vert_shader: GLuint, frag_shader: GLuint) -> GLuint {
     let program = create_program();
     attach_shader(program, vert_shader);
@@ -315,6 +686,13 @@ fn program_of(vert_shader: GLuint, frag_shader: GLuint) -> GLuint {
 }
 
 /// Set how the bound texture is sampled: its filters, its last level and its edges.
+#[cfg(all(
+    not(openttd_dedicated),
+    any(
+        all(feature = "sdl2", feature = "opengl"),
+        all(windows, any(feature = "opengl", test))
+    )
+))]
 fn texture_parameters(target: GLenum, min_filter: GLint, max_level: GLint) {
     tex_parameteri(target, GL_TEXTURE_MIN_FILTER, min_filter);
     tex_parameteri(target, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
@@ -324,6 +702,13 @@ fn texture_parameters(target: GLenum, min_filter: GLint, max_level: GLint) {
 }
 
 /// `ClearPixelBuffer`: clear the bound pixel buffer, of `len` pixels, to a specific value.
+#[cfg(all(
+    not(openttd_dedicated),
+    any(
+        all(feature = "sdl2", feature = "opengl"),
+        all(windows, any(feature = "opengl", test))
+    )
+))]
 #[expect(unsafe_code, reason = "writes a buffer that OpenGL maps")]
 fn clear_pixel_buffer<T>(len: usize, data: T)
 where
@@ -339,6 +724,13 @@ where
 
 /// Take a new buffer of `size` bytes, that can stay mapped, in place of the one in `pbo`, or give
 /// that one the size. It stays bound.
+#[cfg(all(
+    not(openttd_dedicated),
+    any(
+        all(feature = "sdl2", feature = "opengl"),
+        all(windows, any(feature = "opengl", test))
+    )
+))]
 fn resize_pixel_buffer(persistent_mapping_supported: bool, pbo: &mut GLuint, size: usize) {
     if persistent_mapping_supported {
         delete_buffer(*pbo);
@@ -353,6 +745,13 @@ fn resize_pixel_buffer(persistent_mapping_supported: bool, pbo: &mut GLuint, siz
 }
 
 /// `GLsizeiptr{_screen.pitch} * _screen.height`.
+#[cfg(all(
+    not(openttd_dedicated),
+    any(
+        all(feature = "sdl2", feature = "opengl"),
+        all(windows, any(feature = "opengl", test))
+    )
+))]
 fn screen_pixels() -> isize {
     let (_, height) = screen_size();
     screen_pitch() as isize * height as isize
@@ -360,6 +759,13 @@ fn screen_pixels() -> isize {
 
 /// Update the part `update_rect` of the bound texture from the bound buffer, whose rows are as
 /// long as the screen's.
+#[cfg(all(
+    not(openttd_dedicated),
+    any(
+        all(feature = "sdl2", feature = "opengl"),
+        all(windows, any(feature = "opengl", test))
+    )
+))]
 #[expect(unsafe_code, reason = "passes an offset to OpenGL")]
 #[expect(
     clippy::cast_sign_loss,
@@ -385,6 +791,13 @@ fn upload(update_rect: &Rect, format: PixelFormat, pixel_size: i32) {
     };
 }
 
+#[cfg(all(
+    not(openttd_dedicated),
+    any(
+        all(feature = "sdl2", feature = "opengl"),
+        all(windows, any(feature = "opengl", test))
+    )
+))]
 impl OpenGLBackend {
     /// `OpenGLBackend()`: construct `OpenGL` back-end class.
     fn new() -> Self {
@@ -1202,6 +1615,13 @@ impl OpenGLBackend {
     }
 }
 
+#[cfg(all(
+    not(openttd_dedicated),
+    any(
+        all(feature = "sdl2", feature = "opengl"),
+        all(windows, any(feature = "opengl", test))
+    )
+))]
 impl Drop for OpenGLBackend {
     /// `~OpenGLBackend`: free allocated resources. `Init` can fail before it bound the functions.
     fn drop(&mut self) {
@@ -1231,6 +1651,13 @@ impl Drop for OpenGLBackend {
 }
 
 /// What [`OpenGLBackend::render_ogl_sprite`] draws.
+#[cfg(all(
+    not(openttd_dedicated),
+    any(
+        all(feature = "sdl2", feature = "opengl"),
+        all(windows, any(feature = "opengl", test))
+    )
+))]
 struct CursorImage {
     /// Whether the sprite has RGBA data.
     rgb: bool,
@@ -1245,6 +1672,13 @@ struct CursorImage {
 }
 
 /// Upload the 256 colours in the bound buffer to the bound texture for palette remap.
+#[cfg(all(
+    not(openttd_dedicated),
+    any(
+        all(feature = "sdl2", feature = "opengl"),
+        all(windows, any(feature = "opengl", test))
+    )
+))]
 #[expect(unsafe_code, reason = "passes an offset to OpenGL")]
 fn tex_sub_image_1d_from_buffer() {
     // SAFETY: The offset 0 in the buffer for remap upload, which is bound and has the one row of
@@ -1253,6 +1687,13 @@ fn tex_sub_image_1d_from_buffer() {
 }
 
 /// `PrepareContext`.
+#[cfg(all(
+    not(openttd_dedicated),
+    any(
+        all(feature = "sdl2", feature = "opengl"),
+        all(windows, any(feature = "opengl", test))
+    )
+))]
 fn prepare_context() {
     clear_color(0.0, 0.0, 0.0, 1.0);
     disable(GL_DEPTH_TEST);
@@ -1261,11 +1702,26 @@ fn prepare_context() {
     blend_func(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 }
 
-#[cfg(all(feature = "sdl2", not(openttd_dedicated)))]
+#[cfg(all(
+    not(openttd_dedicated),
+    any(
+        all(feature = "sdl2", feature = "opengl"),
+        all(windows, any(feature = "opengl", test))
+    )
+))]
 pub(crate) use gl::OGLProc;
+#[cfg(all(windows, not(openttd_dedicated), any(feature = "opengl", test)))]
+pub(crate) use gl::has_string_in_extension_list;
 
 /// `Create`: create and initialize the singleton back-end class. `get_proc` is the callback to
 /// get an `OpenGL` function from the OS driver.
+#[cfg(all(
+    not(openttd_dedicated),
+    any(
+        all(feature = "sdl2", feature = "opengl"),
+        all(windows, any(feature = "opengl", test))
+    )
+))]
 #[expect(unsafe_code, reason = "stores the module's static")]
 pub(crate) fn create(
     get_proc: GetOGLProcAddressProc,
@@ -1282,11 +1738,25 @@ pub(crate) fn create(
 }
 
 /// `Destroy`: free resources and destroy singleton back-end class.
+#[cfg(all(
+    not(openttd_dedicated),
+    any(
+        all(feature = "sdl2", feature = "opengl"),
+        all(windows, any(feature = "opengl", test))
+    )
+))]
 pub(crate) fn destroy() {
     drop(INSTANCE.take());
 }
 
 /// `GetDriverName`: `join` makes the name of the renderer and the version, with ", " between them.
+#[cfg(all(
+    not(openttd_dedicated),
+    any(
+        all(feature = "sdl2", feature = "opengl"),
+        all(windows, any(feature = "opengl", test))
+    )
+))]
 pub(crate) fn get_driver_name(join: impl FnOnce(&[u8], &[u8])) {
     with_gl_strings([GL_RENDERER, GL_VERSION], |[renderer, version]| {
         /* Skipping GL_VENDOR as it tends to be "obvious" from the renderer and version data, and just makes the string pointlessly longer */
@@ -1299,6 +1769,13 @@ pub(crate) fn get_driver_name(join: impl FnOnce(&[u8], &[u8])) {
 
 /// `PopulateCursorCache`: copy the cursor and cache its sprites. No borrow of the back-end lasts
 /// while a sprite is loaded, which can show an error or load another sprite.
+#[cfg(all(
+    not(openttd_dedicated),
+    any(
+        all(feature = "sdl2", feature = "opengl"),
+        all(windows, any(feature = "opengl", test))
+    )
+))]
 pub(crate) fn populate_cursor_cache() {
     with_backend(|backend| {
         if CLEAR_CURSOR_CACHE.load(Relaxed) {
@@ -1348,6 +1825,13 @@ pub(crate) fn populate_cursor_cache() {
 /// Copy the remap palettes that drawing the cursor uploads. The original looks each up as it
 /// draws, without the game-state mutex. Each lookup counts in the sprite cache's order of use, and
 /// can load a sprite or warn of one, so these are the same lookups in the same order.
+#[cfg(all(
+    not(openttd_dedicated),
+    any(
+        all(feature = "sdl2", feature = "opengl"),
+        all(windows, any(feature = "opengl", test))
+    )
+))]
 fn look_up_remaps() {
     let (mut last_sprite_pal, sprites) = with_backend(|backend| {
         let sprites = if backend.cursor_in_window {
@@ -1371,6 +1855,13 @@ fn look_up_remaps() {
 }
 
 /// The colours of a recolour sprite.
+#[cfg(all(
+    not(openttd_dedicated),
+    any(
+        all(feature = "sdl2", feature = "opengl"),
+        all(windows, any(feature = "opengl", test))
+    )
+))]
 #[expect(unsafe_code, reason = "reads a recolour sprite")]
 fn remap_colours(pal: PaletteID) -> [u8; 256] {
     let sprite = get_non_sprite(gb(pal, 0, PALETTE_WIDTH), SpriteType::Recolour);
@@ -1389,16 +1880,37 @@ pub(crate) fn clear_cursor_cache() {
 }
 
 /// The back-end's `SpriteEncoder`, with the sprite that it made, which goes into the cursor cache.
+#[cfg(all(
+    not(openttd_dedicated),
+    any(
+        all(feature = "sdl2", feature = "opengl"),
+        all(windows, any(feature = "opengl", test))
+    )
+))]
 #[derive(Default)]
 struct CursorEncoder {
     sprite: RefCell<Option<OpenGLSprite>>,
 }
 
 /// `OpenGLSpriteAllocator::AllocatePtr`.
+#[cfg(all(
+    not(openttd_dedicated),
+    any(
+        all(feature = "sdl2", feature = "opengl"),
+        all(windows, any(feature = "opengl", test))
+    )
+))]
 extern "C" fn allocate_ptr(_: *mut c_void, _: usize) -> *mut c_void {
     not_reached()
 }
 
+#[cfg(all(
+    not(openttd_dedicated),
+    any(
+        all(feature = "sdl2", feature = "opengl"),
+        all(windows, any(feature = "opengl", test))
+    )
+))]
 impl SpriteEncoder for CursorEncoder {
     fn is_32bpp_supported(&self) -> bool {
         true
@@ -1423,14 +1935,42 @@ impl SpriteEncoder for CursorEncoder {
 }
 
 /// `OpenGLSprite::TEX_RGBA`: RGBA texture part.
+#[cfg(all(
+    not(openttd_dedicated),
+    any(
+        all(feature = "sdl2", feature = "opengl"),
+        all(windows, any(feature = "opengl", test))
+    )
+))]
 const TEX_RGBA: usize = 0;
 /// `OpenGLSprite::TEX_REMAP`: remap texture part.
+#[cfg(all(
+    not(openttd_dedicated),
+    any(
+        all(feature = "sdl2", feature = "opengl"),
+        all(windows, any(feature = "opengl", test))
+    )
+))]
 const TEX_REMAP: usize = 1;
 /// `OpenGLSprite::NUM_TEX`.
+#[cfg(all(
+    not(openttd_dedicated),
+    any(
+        all(feature = "sdl2", feature = "opengl"),
+        all(windows, any(feature = "opengl", test))
+    )
+))]
 const NUM_TEX: usize = 2;
 
 /// `OpenGLSprite`: class that encapsulates a RGBA texture together with a paletted remap texture.
 /// No support for moving/copying the textures is implemented.
+#[cfg(all(
+    not(openttd_dedicated),
+    any(
+        all(feature = "sdl2", feature = "opengl"),
+        all(windows, any(feature = "opengl", test))
+    )
+))]
 struct OpenGLSprite {
     dim: Dimension,
     /// The texture objects.
@@ -1442,6 +1982,13 @@ struct OpenGLSprite {
 }
 
 /// The static members of `OpenGLSprite`.
+#[cfg(all(
+    not(openttd_dedicated),
+    any(
+        all(feature = "sdl2", feature = "opengl"),
+        all(windows, any(feature = "opengl", test))
+    )
+))]
 struct SpriteResources {
     /// 1x1 dummy textures to substitute for unused sprite components.
     dummy_tex: [GLuint; NUM_TEX],
@@ -1454,6 +2001,13 @@ struct SpriteResources {
     pal_pbo: GLuint,
 }
 
+#[cfg(all(
+    not(openttd_dedicated),
+    any(
+        all(feature = "sdl2", feature = "opengl"),
+        all(windows, any(feature = "opengl", test))
+    )
+))]
 static SPRITE_RESOURCES: GameState<SpriteResources> = GameState::new(SpriteResources {
     dummy_tex: [0; NUM_TEX],
     pal_identity: 0,
@@ -1462,10 +2016,31 @@ static SPRITE_RESOURCES: GameState<SpriteResources> = GameState::new(SpriteResou
 });
 
 /// `buf_rgba` of `OpenGLSprite::Update`.
+#[cfg(all(
+    not(openttd_dedicated),
+    any(
+        all(feature = "sdl2", feature = "opengl"),
+        all(windows, any(feature = "opengl", test))
+    )
+))]
 static BUF_RGBA: GameState<ReusableBuffer<Colour>> = GameState::new(ReusableBuffer::new());
 /// `buf_pal` of `OpenGLSprite::Update`.
+#[cfg(all(
+    not(openttd_dedicated),
+    any(
+        all(feature = "sdl2", feature = "opengl"),
+        all(windows, any(feature = "opengl", test))
+    )
+))]
 static BUF_PAL: GameState<ReusableBuffer<u8>> = GameState::new(ReusableBuffer::new());
 
+#[cfg(all(
+    not(openttd_dedicated),
+    any(
+        all(feature = "sdl2", feature = "opengl"),
+        all(windows, any(feature = "opengl", test))
+    )
+))]
 impl OpenGLSprite {
     /// `Create`: create all common resources for sprite rendering. True if no error occurred.
     #[expect(
@@ -1708,6 +2283,13 @@ impl OpenGLSprite {
     }
 }
 
+#[cfg(all(
+    not(openttd_dedicated),
+    any(
+        all(feature = "sdl2", feature = "opengl"),
+        all(windows, any(feature = "opengl", test))
+    )
+))]
 impl Drop for OpenGLSprite {
     fn drop(&mut self) {
         delete_textures(&self.tex);
@@ -1715,164 +2297,97 @@ impl Drop for OpenGLSprite {
 }
 
 /// `OpenGLBackend::UpdatePalette`.
+#[cfg(all(
+    not(openttd_dedicated),
+    any(
+        all(feature = "sdl2", feature = "opengl"),
+        all(windows, any(feature = "opengl", test))
+    )
+))]
 pub(crate) fn update_palette(colours: &[Colour], first: u32) {
     with_backend(|backend| backend.update_palette(colours, first));
 }
 
 /// `OpenGLBackend::Resize`.
+#[cfg(all(
+    not(openttd_dedicated),
+    any(
+        all(feature = "sdl2", feature = "opengl"),
+        all(windows, any(feature = "opengl", test))
+    )
+))]
 pub(crate) fn resize(w: i32, h: i32, force: bool) -> bool {
     with_backend(|backend| backend.resize(w, h, force))
 }
 
 /// `OpenGLBackend::Paint`.
+#[cfg(all(
+    not(openttd_dedicated),
+    any(
+        all(feature = "sdl2", feature = "opengl"),
+        all(windows, any(feature = "opengl", test))
+    )
+))]
 pub(crate) fn paint() {
     with_backend(|backend| backend.paint());
 }
 
 /// `OpenGLBackend::DrawMouseCursor`.
+#[cfg(all(
+    not(openttd_dedicated),
+    any(
+        all(feature = "sdl2", feature = "opengl"),
+        all(windows, any(feature = "opengl", test))
+    )
+))]
 pub(crate) fn draw_mouse_cursor() {
     with_backend(OpenGLBackend::draw_mouse_cursor);
 }
 
 /// `OpenGLBackend::GetVideoBuffer`.
+#[cfg(all(
+    not(openttd_dedicated),
+    any(
+        all(feature = "sdl2", feature = "opengl"),
+        all(windows, any(feature = "opengl", test))
+    )
+))]
 pub(crate) fn get_video_buffer() -> *mut c_void {
     with_backend(OpenGLBackend::get_video_buffer)
 }
 
 /// `OpenGLBackend::GetAnimBuffer`.
+#[cfg(all(
+    not(openttd_dedicated),
+    any(
+        all(feature = "sdl2", feature = "opengl"),
+        all(windows, any(feature = "opengl", test))
+    )
+))]
 pub(crate) fn get_anim_buffer() -> *mut c_void {
     with_backend(OpenGLBackend::get_anim_buffer)
 }
 
 /// `OpenGLBackend::ReleaseVideoBuffer`.
+#[cfg(all(
+    not(openttd_dedicated),
+    any(
+        all(feature = "sdl2", feature = "opengl"),
+        all(windows, any(feature = "opengl", test))
+    )
+))]
 pub(crate) fn release_video_buffer(update_rect: &Rect) {
     with_backend(|backend| backend.release_video_buffer(update_rect));
 }
 
 /// `OpenGLBackend::ReleaseAnimBuffer`.
+#[cfg(all(
+    not(openttd_dedicated),
+    any(
+        all(feature = "sdl2", feature = "opengl"),
+        all(windows, any(feature = "opengl", test))
+    )
+))]
 pub(crate) fn release_anim_buffer(update_rect: &Rect) {
     with_backend(|backend| backend.release_anim_buffer(update_rect));
-}
-
-/* Exports for opengl.h. */
-
-/// `OpenGLBackend::Create`: a null span on success, or an error message that lives for the
-/// process.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-extern "C" fn openttd_rust_opengl_create(
-    get_proc: GetOGLProcAddressProc,
-    width: u32,
-    height: u32,
-) -> ByteSpan {
-    match create(get_proc, Dimension { width, height }) {
-        Ok(()) => ByteSpan::EMPTY,
-        Err(error) => ByteSpan::of(error.as_bytes()),
-    }
-}
-
-/// `OpenGLBackend::Destroy`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-extern "C" fn openttd_rust_opengl_destroy() {
-    destroy();
-}
-
-/// `OpenGLBackend::GetDriverName`, whose two parts go to `join` with `target`, for the call alone.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-extern "C" fn openttd_rust_opengl_get_driver_name(
-    target: *mut c_void,
-    join: extern "C" fn(*mut c_void, ByteSpan, ByteSpan),
-) {
-    get_driver_name(|renderer, version| {
-        join(target, ByteSpan::of(renderer), ByteSpan::of(version));
-    });
-}
-
-/// `OpenGLBackend::UpdatePalette`.
-///
-/// # Safety
-/// `pal` leads to at least `first + length` colours.
-#[expect(unsafe_code, reason = "export that borrows its caller's palette")]
-#[unsafe(no_mangle)]
-unsafe extern "C" fn openttd_rust_opengl_update_palette(
-    pal: *const Colour,
-    first: u32,
-    length: u32,
-) {
-    // SAFETY: This function's contract.
-    let colours = unsafe { ffi_slice(pal.add(first as usize), length as usize) };
-    update_palette(colours, first);
-}
-
-/// `OpenGLBackend::Resize`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-extern "C" fn openttd_rust_opengl_resize(w: i32, h: i32, force: u8) -> u8 {
-    resize(w, h, force != 0).into()
-}
-
-/// `OpenGLBackend::Paint`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-extern "C" fn openttd_rust_opengl_paint() {
-    paint();
-}
-
-/// `OpenGLBackend::DrawMouseCursor`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-extern "C" fn openttd_rust_opengl_draw_mouse_cursor() {
-    draw_mouse_cursor();
-}
-
-/// `OpenGLBackend::PopulateCursorCache`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-extern "C" fn openttd_rust_opengl_populate_cursor_cache() {
-    populate_cursor_cache();
-}
-
-/// `OpenGLBackend::GetVideoBuffer`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-extern "C" fn openttd_rust_opengl_get_video_buffer() -> *mut c_void {
-    get_video_buffer()
-}
-
-/// `OpenGLBackend::GetAnimBuffer`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-extern "C" fn openttd_rust_opengl_get_anim_buffer() -> *mut c_void {
-    get_anim_buffer()
-}
-
-/// `OpenGLBackend::ReleaseVideoBuffer`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-extern "C" fn openttd_rust_opengl_release_video_buffer(update_rect: &Rect) {
-    release_video_buffer(update_rect);
-}
-
-/// `OpenGLBackend::ReleaseAnimBuffer`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-extern "C" fn openttd_rust_opengl_release_anim_buffer(update_rect: &Rect) {
-    release_anim_buffer(update_rect);
-}
-
-/// `HasStringInExtensionList`, for the list of the Windows driver's own extensions.
-///
-/// # Safety
-/// Both spans name live bytes.
-#[expect(unsafe_code, reason = "export that borrows its caller's texts")]
-#[unsafe(no_mangle)]
-unsafe extern "C" fn openttd_rust_opengl_has_string_in_extension_list(
-    string: ByteSpan,
-    substring: ByteSpan,
-) -> u8 {
-    // SAFETY: This function's contract.
-    let (string, substring) = unsafe { (string.bytes(), substring.bytes()) };
-    has_string_in_extension_list(string, substring).into()
 }

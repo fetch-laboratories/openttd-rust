@@ -34,16 +34,6 @@
 #include "safeguards.h"
 
 /**
- * Get the specification associated with a tile (ObjectSpec::GetByTile).
- * @param tile The tile to fetch the data for.
- * @return The specification.
- */
-const ObjectSpec *GetObjectSpecByTile(TileIndex tile)
-{
-	return GetObjectSpec(GetObjectType(tile));
-}
-
-/**
  * Check whether the object might be available at some point in this game with the current game mode (ObjectSpec::IsEverAvailable).
  * @param spec The object.
  * @return true if it might be available.
@@ -75,12 +65,6 @@ bool IsObjectSpecAvailable(const ObjectSpec *spec)
 
 /* Instantiate ObjectClass. */
 template class NewGRFClass<ObjectSpec, ObjectClassID, OBJECT_CLASS_MAX>;
-
-/** Used by the resolver to get values for feature 0F deterministic spritegroups. */
-/* virtual */ uint32_t ObjectScopeResolver::GetVariable(uint8_t variable, [[maybe_unused]] uint32_t parameter, bool &available) const
-{
-	return openttd_rust_object_variable(this->ro.CommonState(), &this->context, variable, parameter, &available);
-}
 
 /**
  * Constructor of the object resolver.

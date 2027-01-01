@@ -424,8 +424,13 @@ static size_t OccupiedDefinitionTiles()
 			auto check_mapping = [&] {
 				HouseResolverObject resolver(id, tile, GetTownByTile(tile));
 				bool available = true;
-				HouseDefinitionNeed(resolver.house_scope.GetVariable(0x67, 0, available) == HOUSE_DEFINITION_GRF && available, "resolver-grfid");
-				const uint32_t count = resolver.house_scope.GetVariable(0x61, GetHouseSpec(id)->grf_prop.local_id, available);
+#ifdef WITH_RUST
+				auto get_var = [&](uint8_t var, uint32_t param) { return openttd_rust_house_variable(&GetHouseResolverServices(), &resolver.house_scope.context, resolver.CommonState(), var, param, &available); };
+#else
+				auto get_var = [&](uint8_t var, uint32_t param) { return resolver.house_scope.GetVariable(var, param, available); };
+#endif
+				HouseDefinitionNeed(get_var(0x67, 0) == HOUSE_DEFINITION_GRF && available, "resolver-grfid");
+				const uint32_t count = get_var(0x61, GetHouseSpec(id)->grf_prop.local_id);
 				HouseDefinitionNeed((count & 0xFF) == std::min<uint>(255, GetTownByTile(tile)->cache.building_counts.id_count[id]) && (count & 0xFF) > 0 && available, "resolver-local-id");
 			};
 			check_mapping();

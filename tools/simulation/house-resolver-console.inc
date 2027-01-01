@@ -108,7 +108,11 @@ static void HouseResolverScenario(const std::vector<std::pair<TileIndex, HouseID
 	for (size_t i = 0; i < parts.size(); ++i) {
 		HouseResolverObject query(first + i, parts[i], town);
 		bool available = true;
+#ifdef WITH_RUST
+		uint32_t distance = openttd_rust_house_variable(&GetHouseResolverServices(), &query.house_scope.context, query.CommonState(), 0x65, 0x83, &available);
+#else
 		uint32_t distance = query.GetScope()->GetVariable(0x65, 0x83, available);
+#endif
 		require(available && distance == 0);
 	}
 	run("origin-exclusion", CBID_HOUSE_PRODUCE_CARGO, 0x65, 0x83, false, tile);
@@ -201,7 +205,18 @@ static void HouseResolverScenario(const std::vector<std::pair<TileIndex, HouseID
 	GetHouseSpec(first)->grf_prop.SetSpriteGroup(StandardSpriteGroup::Purchase, FixtureBase(&program));
 	require(GetHouseCallback(CBID_HOUSE_ALLOW_CONSTRUCTION, 0, 0, first, town, tile, {}, true) == 7 && psa_count == town->psa_list.size());
 	TownResolverObject null_town(&grf, nullptr, true); bool available = true;
+#ifdef WITH_RUST
+	const auto *null_scope = null_town.GetScope();
+	uint32_t null_val = 0;
+	if (null_scope == &null_town.default_scope) {
+		null_val = openttd_rust_scope_default_variable(0x41, &available);
+	} else {
+		null_val = openttd_rust_town_variable(&GetHouseResolverServices(), &static_cast<const TownScopeResolver *>(null_scope)->context, null_scope->ro.CommonState(), 0x41, 0, &available);
+	}
+	require(null_val == UINT32_MAX && !available);
+#else
 	require(null_town.GetScope()->GetVariable(0x41, 0, available) == UINT32_MAX && !available);
+#endif
 	fmt::print(stderr, "HOUSE_RESOLVER parent-readonly-null true\n");
 	/* Variable 0x7A reads the house's badges against the resolving file's badge list: list
 	 * entry 1 is the house's badge, entry 0 is not, and entry 2 is past the list. */

@@ -1977,13 +1977,6 @@ pub(crate) fn station_spec_of(
     }
 }
 
-/// [`get_station_spec`], for C++'s drawing code and inspection window.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_station_spec(t: u32) -> *const StationSpec {
-    get_station_spec(services().shared(), TileIndex::from_base(t))
-}
-
 /// `AnimateStationTile`: animate the custom station tile `tile`.
 #[expect(
     unsafe_code,

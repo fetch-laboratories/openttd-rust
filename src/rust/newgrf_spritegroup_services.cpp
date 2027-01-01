@@ -176,10 +176,6 @@ ResolverResult ResolverObject::DoResolve()
 {
 	return NativeResult(openttd_rust_resolver_resolve(&GetRustSpriteGroupServices(), this->CommonState()));
 }
-uint32_t ScopeResolver::GetVariable(uint8_t variable, uint32_t, bool &available) const
-{
-	return openttd_rust_scope_default_variable(variable, &available);
-}
 #include "service_table_check.hpp"
 #include "abi-visit-OpenTTDSpriteGroupServices.hpp"
 bool CheckAbi_spritegroup() { return AbiServicesComplete(GetRustSpriteGroupServices()); }

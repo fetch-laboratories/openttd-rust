@@ -76,17 +76,24 @@ pub const fn grey_scale(level: u8) -> PixelColour {
 pub const PC_BLACK: PixelColour = grey_scale(1);
 /// Dark grey palette colour.
 pub const PC_DARK_GREY: PixelColour = grey_scale(6);
+/// Dark blue palette colour.
+pub const PC_DARK_BLUE: PixelColour = PixelColour { p: 0x9D };
+/// Light blue palette colour.
+pub const PC_LIGHT_BLUE: PixelColour = PixelColour { p: 0x98 };
+/// Light yellow palette colour.
+pub const PC_LIGHT_YELLOW: PixelColour = PixelColour { p: 0x44 };
+/// Dark red palette colour.
+pub const PC_DARK_RED: PixelColour = PixelColour { p: 0xB4 };
+/// `PC_VERY_DARK_RED`: almost-black red palette colour.
+pub const PC_VERY_DARK_RED: PixelColour = PixelColour { p: 0xB2 };
+/// Red palette colour.
+pub const PC_RED: PixelColour = PixelColour { p: 0xB8 };
+/// Green palette colour.
+pub const PC_GREEN: PixelColour = PixelColour { p: 0xD0 };
 /// Grey palette colour.
 pub const PC_GREY: PixelColour = grey_scale(10);
 /// White palette colour.
 pub const PC_WHITE: PixelColour = grey_scale(15);
-
-/// `PC_VERY_DARK_RED`: almost-black red palette colour.
-pub const PC_VERY_DARK_RED: PixelColour = PixelColour { p: 0xB2 };
-/// Dark red palette colour.
-pub const PC_DARK_RED: PixelColour = PixelColour { p: 0xB4 };
-/// Red palette colour.
-pub const PC_RED: PixelColour = PixelColour { p: 0xB8 };
 
 /// Almost-black brown palette colour.
 pub const PC_VERY_DARK_BROWN: PixelColour = PixelColour { p: 0x56 };
@@ -96,18 +103,8 @@ pub const PC_ORANGE: PixelColour = PixelColour { p: 0xC2 };
 
 /// Yellow palette colour.
 pub const PC_YELLOW: PixelColour = PixelColour { p: 0xBF };
-/// Light yellow palette colour.
-pub const PC_LIGHT_YELLOW: PixelColour = PixelColour { p: 0x44 };
 /// Almost-white yellow palette colour.
 pub const PC_VERY_LIGHT_YELLOW: PixelColour = PixelColour { p: 0x45 };
-
-/// Green palette colour.
-pub const PC_GREEN: PixelColour = PixelColour { p: 0xD0 };
-
-/// Dark blue palette colour.
-pub const PC_DARK_BLUE: PixelColour = PixelColour { p: 0x9D };
-/// Light blue palette colour.
-pub const PC_LIGHT_BLUE: PixelColour = PixelColour { p: 0x98 };
 
 /// Dark green palette colour for rough land.
 pub const PC_ROUGH_LAND: PixelColour = PixelColour { p: 0x52 };
