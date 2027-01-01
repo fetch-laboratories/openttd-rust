@@ -85,7 +85,8 @@ pub(crate) fn has_road_catenary_drawn(roadtype: RoadType) -> bool {
     clippy::cast_possible_wrap,
     reason = "OverflowSafeInt::operator*(uint)'s conversion of its factor to operator*=(const int)"
 )]
-pub(crate) fn road_maintenance_cost(roadtype: RoadType, num: u32, total_num: u32) -> i64 {
+#[must_use]
+pub fn road_maintenance_cost(roadtype: RoadType, num: u32, total_num: u32) -> i64 {
     native_assert!(roadtype < RoadType::ROADTYPE_END);
     let rti = get_road_type_info(roadtype);
     crate::company::price(Price::PR_INFRASTRUCTURE_ROAD)

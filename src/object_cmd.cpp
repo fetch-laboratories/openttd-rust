@@ -19,7 +19,6 @@
 #include "genworld.h"
 #include "water.h"
 #include "window_func.h"
-#include "company_gui.h"
 #include "cheat_type.h"
 #include "object.h"
 #include "cargopacket.h"

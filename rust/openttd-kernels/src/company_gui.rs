@@ -22,7 +22,18 @@ use crate::sprite::get_colour_palette;
 use crate::sprites::{
     PAL_NONE, PALETTE_TO_BLUE, PALETTE_TO_BROWN, PALETTE_TO_GREEN, SPR_COMPANY_ICON, SPR_GRADIENT,
 };
-use crate::window_openers::openers;
+use crate::window_func::set_window_dirty;
+use crate::window_type::{WindowClass, WindowNumber};
+
+/// `DirtyCompanyInfrastructureWindows` (`company_gui.h`): mark the company and company
+/// infrastructure windows of `company` dirty.
+pub(crate) fn dirty_company_infrastructure_windows(company: CompanyID) {
+    set_window_dirty(WindowClass::WC_COMPANY, WindowNumber::from(company));
+    set_window_dirty(
+        WindowClass::WC_COMPANY_INFRASTRUCTURE,
+        WindowNumber::from(company),
+    );
+}
 
 /// `DrawCompanyIcon` (`company_cmd.cpp`): draw the icon of company `c` at `x` and `y`.
 pub fn draw_company_icon(c: CompanyID, x: i32, y: i32) {
@@ -92,21 +103,4 @@ pub fn draw_company_manager_face(cmf: &CompanyManagerFace, colour: Colours, r: R
         let pal = palettes[usize::from(var)];
         draw_sprite(info.get_sprite(cmf), pal, x, y, None, zoom);
     }
-}
-
-/// `DrawCompanyManagerFace`, for the C++ windows of `company_gui.cpp` until #1515 PR 4.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_draw_company_manager_face(
-    cmf: &CompanyManagerFace,
-    colour: u8,
-    r: &Rect,
-) {
-    draw_company_manager_face(cmf, Colours::from_underlying(colour), *r);
-}
-
-/// `ShowCompanyFinances` (`company_gui.h`): open the finances window of a company. It goes with
-/// #1515.
-pub fn show_company_finances(company: CompanyID) {
-    (openers().show_company_finances)(company);
 }

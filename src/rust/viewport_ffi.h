@@ -31,7 +31,6 @@ uint8_t OPENTTD_RUST_CALL openttd_rust_scroll_window_to_tile(uint32_t tile, Open
 /** Change the cursor and mouse click/drag handling to a mode for performing special operations like tile area selection, object placement, etc. */
 void OPENTTD_RUST_CALL openttd_rust_set_object_to_place(uint32_t icon, uint32_t pal, uint16_t mode, uint16_t window_class, int32_t window_num);
 void OPENTTD_RUST_CALL openttd_rust_set_object_to_place_wnd(uint32_t icon, uint32_t pal, uint16_t mode, OpenTTDWindow *w);
-void OPENTTD_RUST_CALL openttd_rust_set_tile_select_size(int32_t w, int32_t h);
 /** Select or deselect a town, or null, for the highlight of its coverage. */
 void OPENTTD_RUST_CALL openttd_rust_set_viewport_catchment_town(const Town *t, bool sel);
 /** Show a new Extra Viewport window. */

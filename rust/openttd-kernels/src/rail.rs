@@ -1148,7 +1148,8 @@ pub fn get_rail_types(s: &Services, introduces: bool) -> RailTypes {
     clippy::cast_possible_wrap,
     reason = "OverflowSafeInt::operator*(uint)'s conversion of its factor to operator*=(const int)"
 )]
-pub(crate) fn rail_maintenance_cost(railtype: RailType, num: u32, total_num: u32) -> i64 {
+#[must_use]
+pub fn rail_maintenance_cost(railtype: RailType, num: u32, total_num: u32) -> i64 {
     native_assert!(railtype < RailType::RAILTYPE_END);
     // 4 bits fraction for the multiplier and 7 bits scaling.
     crate::company::price(Price::PR_INFRASTRUCTURE_RAIL)
@@ -1167,7 +1168,8 @@ pub(crate) fn rail_maintenance_cost(railtype: RailType, num: u32, total_num: u32
     clippy::cast_possible_wrap,
     reason = "OverflowSafeInt::operator*(uint)'s conversion of its factor to operator*=(const int)"
 )]
-pub(crate) fn signal_maintenance_cost(num: u32) -> i64 {
+#[must_use]
+pub fn signal_maintenance_cost(num: u32) -> i64 {
     // 1 bit fraction for the multiplier and 7 bits scaling.
     crate::company::price(Price::PR_INFRASTRUCTURE_RAIL)
         .saturating_mul(15)

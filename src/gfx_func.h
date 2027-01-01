@@ -95,17 +95,6 @@ inline Dimension GetSpriteSize(SpriteID sprid, Point *offset = nullptr, ZoomLeve
 }
 
 /**
- * Scale sprite size for GUI.
- * Offset is ignored.
- */
-inline Dimension GetScaledSpriteSize(SpriteID sprid)
-{
-	Dimension size;
-	openttd_rust_get_scaled_sprite_size(sprid, &size);
-	return size;
-}
-
-/**
  * Draw a sprite in a viewport.
  * @param img  Image number to draw
  * @param pal  Palette to use.

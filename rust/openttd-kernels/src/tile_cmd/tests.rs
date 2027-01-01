@@ -5,7 +5,7 @@
 use super::{TileDesc, click_tile, get_tile_desc};
 use crate::bridge::bridge_spec;
 use crate::bridge_map::MakeRoadBridgeRamp;
-use crate::company_type::{CompanyID, Owner};
+use crate::company_type::Owner;
 use crate::depot_base::fixture::TestDepots;
 use crate::depot_type::DepotID;
 use crate::direction_type::{Axis, DiagDirection, Direction};
@@ -142,16 +142,11 @@ fn opened(window: &'static str, number: u32, r#type: Option<VehicleType>) {
 }
 #[expect(unsafe_code, reason = "binds a table that lives for the process")]
 fn bind_openers() {
-    extern "C" fn show_company(company: CompanyID) {
-        opened("company", company.base().into(), None);
-    }
-    let openers = leak(Openers {
-        show_company,
-        ..Openers::TEST_TABLE
-    });
+    let openers = leak(Openers::TEST_TABLE);
     // SAFETY: The table is leaked.
     unsafe { crate::window_openers::openttd_rust_window_openers_bind(openers) };
     crate::window::installed::install(leak(RustWindows {
+        show_company: |company| opened("company", company.base().into(), None),
         show_depot_window: |tile, r#type| opened("depot", tile.base(), Some(r#type)),
         show_industry_view_window: |i| opened("industry", i.base().into(), None),
         show_station_view_window: |st| opened("station", st.base().into(), None),

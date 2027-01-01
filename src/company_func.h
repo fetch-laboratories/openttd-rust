@@ -18,7 +18,6 @@
 
 void ChangeOwnershipOfCompanyItems(Owner old_owner, Owner new_owner);
 void SetLocalCompany(CompanyID new_company);
-void ShowBuyCompanyDialog(CompanyID company, bool hostile_takeover);
 
 Money GetAvailableMoney(CompanyID company);
 CommandCost CheckOwnership(Owner owner, TileIndex tile = {});

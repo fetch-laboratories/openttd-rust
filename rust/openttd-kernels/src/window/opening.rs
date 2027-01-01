@@ -215,7 +215,7 @@ impl WindowRef {
     /// If true, shade the window (roll up until just the title bar is visible), else unshade/unroll
     /// the window to its original size. The method uses [`WindowRef::re_init`], thus after the
     /// call, the whole window should be considered changed.
-    pub(crate) fn set_shaded(self, make_shaded: bool) {
+    pub fn set_shaded(self, make_shaded: bool) {
         let Some(select) = self.shade_select() else {
             return;
         };

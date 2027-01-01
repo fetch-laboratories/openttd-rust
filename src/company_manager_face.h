@@ -60,9 +60,4 @@ inline void RandomiseCompanyManagerFace(CompanyManagerFace &cmf, Randomizer &ran
 	openttd_rust_face_random(&cmf, &randomizer);
 }
 
-inline void DrawCompanyManagerFace(const CompanyManagerFace &cmf, Colours colour, const Rect &r)
-{
-	openttd_rust_draw_company_manager_face(&cmf, colour, &r);
-}
-
 #endif /* COMPANY_MANAGER_FACE_H */

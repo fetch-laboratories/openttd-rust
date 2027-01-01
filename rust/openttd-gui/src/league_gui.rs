@@ -11,6 +11,7 @@
 //! The original's lists hold pointers to companies and to elements of a table. The lists here hold
 //! IDs, and an element is looked up each time it is drawn or clicked.
 
+use crate::company_gui::show_company;
 use crate::story_gui::show_story_book;
 use crate::viewport_gui::show_extra_viewport_window;
 use openttd_core::strings_type::TextDirection;
@@ -24,7 +25,7 @@ use openttd_kernels::gui_api::{
     allocate_window_desc_front, ctrl_pressed, draw_company_icon, draw_string,
     draw_string_multi_line, get_height, get_sprite_size, get_string, get_string_bounding_box,
     get_string_height, gui_zoom, iterate_league_table_elements, iterate_league_tables, new_window,
-    scroll_main_window_to_tile, show_company, std_sort, widget_dimensions,
+    scroll_main_window_to_tile, std_sort, widget_dimensions,
 };
 use openttd_kernels::language::current_text_dir;
 use openttd_kernels::league_type::{LeagueTableElementID, LeagueTableID, Link, LinkType};

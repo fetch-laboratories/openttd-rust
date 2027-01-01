@@ -629,16 +629,9 @@ pub(crate) fn build_company_hq(
 }
 
 /// `ScriptCompany::GetCompanyHQ`: return the location of a company's HQ.
-#[expect(
-    unsafe_code,
-    reason = "a field-sized load through the live company's member address"
-)]
 pub(crate) fn get_company_hq(shared: &Services, company: CompanyID) -> TileIndex {
     resolve(shared, company)
-        .map(|c| {
-            // SAFETY: The member address of a live company.
-            unsafe { c.location_of_hq().read() }
-        })
+        .map(CompanyRef::location_of_hq)
         .filter(|loc| loc.base() != 0)
         .unwrap_or(TileIndex::INVALID_TILE)
 }

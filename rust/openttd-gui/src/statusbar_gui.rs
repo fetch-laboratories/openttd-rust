@@ -7,6 +7,7 @@
 
 //! The GUI for the bottom status bar (`statusbar_gui.cpp`).
 
+use crate::company_gui::show_company_finances;
 use openttd_core::string_type::{StringValidationSetting, StringValidationSettings};
 use openttd_core::strings_type::TextDirection;
 use openttd_kernels::company_type::CompanyID;
@@ -21,8 +22,8 @@ use openttd_kernels::gui_api::{
     get_height, get_param_max_value, get_sprite_size, get_string, get_string_bounding_box,
     gui_zoom, invalidate_window_data, is_valid_company, local_company, make_valid, maxdim,
     new_window, pause_mode, position_statusbar, reset_object_to_place, scale_gui_trad, screen_size,
-    settings_game, show_company_finances, show_last_news_message, toolbar_width, widget_dimensions,
-    with_cur_dpi, with_statusbar_news,
+    settings_game, show_last_news_message, toolbar_width, widget_dimensions, with_cur_dpi,
+    with_statusbar_news,
 };
 use openttd_kernels::news_type::NewsItem;
 use openttd_kernels::openttd::PauseMode;

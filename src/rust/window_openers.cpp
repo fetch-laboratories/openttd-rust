@@ -2,7 +2,6 @@
 /** @file window_openers.cpp The functions of C++ windows that Rust calls (`window_openers.rs`). Each entry goes with its window. */
 #include "../stdafx.h"
 #include "../ai/ai_gui.hpp"
-#include "../company_gui.h"
 #include "../fios.h"
 #include "../game/game_gui.hpp"
 #include "../genworld.h"
@@ -30,8 +29,6 @@ static const OpenTTDWindowOpeners _rust_window_openers{
 	.initialize_script_gui = []() noexcept { InitializeScriptGui(); },
 	.query_callback = [](void *proc, OpenTTDWindow *parent, bool confirmed) noexcept { reinterpret_cast<QueryCallbackProc *>(proc)(static_cast<Window *>(parent), confirmed); },
 	.show_ai_config_window = []() noexcept { ShowAIConfigWindow(); },
-	.show_company = [](uint8_t company) noexcept { ShowCompany(CompanyID{company}); },
-	.show_company_finances = [](uint8_t company) noexcept { ShowCompanyFinances(CompanyID{company}); },
 	.show_create_scenario = []() noexcept { ShowCreateScenario(); },
 	.show_found_town_window = []() noexcept { ShowFoundTownWindow(); },
 	.show_generate_landscape = []() noexcept { ShowGenerateLandscape(); },

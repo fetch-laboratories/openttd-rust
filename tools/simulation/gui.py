@@ -2609,6 +2609,12 @@ def host_client_list_steps() -> tuple[Step, ...]:
         click("reset company 1: answer No", 72, 187),
         drag("company 1: choose Reset again", (198, 185), (198, 194)),
         click("reset company 1: answer Yes", 167, 187),
+        choose(
+            "companies menu: open company 0 as spectator",
+            (MENUS["companies"], 11),
+            38,
+        ),
+        click("company 0: join company from company view (server move)", 588, 184),
     )
 
 
@@ -2651,6 +2657,18 @@ def guest_client_list_steps(server: gui_network.Admission) -> tuple[Step, ...]:
         server.frame(0, 0),
     )
     quit_chat_target = (server.quit(3), server.frame(0, 0))
+    to_spectator = (
+        server.move(2, gui_network.COMPANY_SPECTATOR),
+        server.client_info(
+            2, gui_network.COMPANY_SPECTATOR, "GuestTwo", server.GUEST_KEY
+        ),
+        server.frame(0, 0),
+    )
+    rejoined_self = (
+        server.move(2, 0),
+        server.client_info(2, 0, "GuestTwo", server.GUEST_KEY),
+        server.frame(0, 0),
+    )
     return (
         *enter,
         unseen(click("guest cannot rename the server", 204, 61)),
@@ -2683,6 +2701,17 @@ def guest_client_list_steps(server: gui_network.Admission) -> tuple[Step, ...]:
         answers(
             "server: Renamed03 leaves, closing the chat window",
             serve("server", *quit_chat_target, idle=True),
+        ),
+        choose("companies menu: open AI company 1", (MENUS["companies"], 11), 58),
+        unseen(click("company 1: AI company join button is disabled", 592, 198)),
+        answers(
+            "server: move guest to spectator",
+            serve("server", *to_spectator, idle=True),
+        ),
+        choose("companies menu: open human company 0", (MENUS["companies"], 11), 38),
+        played(
+            click("company 0: join company from company view (client move)", 381, 198),
+            serve("server", *rejoined_self),
         ),
     )
 
@@ -12791,6 +12820,218 @@ industry_list = CTRL+SHIFT+J
         ("CmdSetCompanyManagerFace",),
         save=SAVE,
         changes=PAUSED,
+    ),
+    # Company finances and infrastructure windows: opening by hotkey, re-focusing while shaded,
+    # 3 s max_money rescale widening the window, toggling small/large unshaded and while shaded,
+    # borrowing and repaying (interval and Ctrl+max to disabled limits), infrastructure resize/
+    # wheel/scrollbar, and toggling infrastructure maintenance via console.
+    "gui-finances": Script(
+        "32bpp-optimized",
+        (
+            key("finances: open company 0 by hotkey", "f8"),
+            click("finances: shade window", 404, 30),
+            key("finances: re-focus shaded window by hotkey", "f8"),
+            pause("finances: wait 3 s for rescale_interval to widen window", 200),
+            click("finances: toggle to small size", 412, 30),
+            click("finances: toggle back to large size", 272, 30),
+            click("finances: shade window before toggle", 425, 30),
+            click("finances: toggle size while shaded (unshades to small)", 412, 30),
+            click("finances: toggle back to large size again", 272, 30),
+            click("finances: borrow one interval", 74, 338),
+            click("finances: borrow max with Ctrl", 74, 338, ctrl=True),
+            click("finances: repay one interval", 223, 338),
+            click("finances: repay max with Ctrl", 223, 338, ctrl=True),
+            click("finances: open infrastructure window", 372, 338),
+            drag("infrastructure: resize window smaller", (273, 465), (273, 420)),
+            wheel("infrastructure: scroll down by wheel", 133, 390, -4),
+            drag("infrastructure: scroll back up by scrollbar", (273, 395), (273, 372)),
+            by_console(
+                "turn economy.infrastructure_maintenance off",
+                "setting infrastructure_maintenance 0",
+            ),
+            by_console(
+                "turn economy.infrastructure_maintenance back on",
+                "setting infrastructure_maintenance 1",
+            ),
+            wheel("infrastructure: scroll down to total cost bar", 133, 390, -10),
+        ),
+        ("CmdIncreaseLoan", "CmdDecreaseLoan", "CmdChangeSetting"),
+        save=ROOT / "migration/saves/padhattan-ridge-2016.sav",
+        changes={
+            "DATE": {0: {"pause_mode": 1}},
+            "PATS": {0: {**PAUSED_WORK, "economy.infrastructure_maintenance": 1}},
+            "PLYR": {0: {"money": 6_000_000_000}},
+        },
+        files=CLEAR_CONSOLE,
+    ),
+    # Company view and buy-company windows: opening by hotkey and toolbar menus, face/livery
+    # buttons, long manager name resize, company rename, HQ build/toggle/Shift-estimate/map-click/
+    # View/Ctrl+View/Relocate/abort, live road build dirtying infrastructure, AI foreign company
+    # view and finances, Give Money (invalid and USD / rate), hostile takeover 3 s rescale,
+    # bankruptcy takeover offer (3 s skip), and completing the purchase.
+    "gui-company": Script(
+        "32bpp-optimized",
+        (
+            key("company view: open company 0 by hotkey", "f9"),
+            click("company 0: open manager face editor", 52, 193),
+            click("company 0: close manager face editor", 422, 30),
+            click("company 0: open colour scheme window", 156, 193),
+            click("company 0: close colour scheme window", 6, 207),
+            type_in(
+                "company 0: rename president to long multi-line name",
+                (260, 193),
+                "Archibald Bartholomew Wellington III",
+            ),
+            type_in("company 0: rename company", (364, 213), "Acme Freight"),
+            click("company 0: lower Build HQ button", 368, 48),
+            click("company 0: raise Build HQ button", 368, 48),
+            click("company 0: lower Build HQ button again", 368, 48),
+            with_held(
+                "shift",
+                click(
+                    "company 0: Shift+click tile estimates HQ and keeps tool active",
+                    500,
+                    320,
+                ),
+            ),
+            click("company 0: build HQ on flat tile", 500, 320),
+            click("company 0: close before clicking HQ on map", 6, 30),
+            click("map: click HQ tile to reopen company 0", 500, 320),
+            click("company 0: click View HQ to scroll viewport", 368, 282),
+            click(
+                "company 0: Ctrl+click View HQ for extra viewport",
+                368,
+                282,
+                ctrl=True,
+            ),
+            click("company 0: close extra viewport", 6, 30),
+            click("company 0: lower Relocate HQ button", 368, 296),
+            key("company 0: Escape aborts Relocate HQ", "escape"),
+            click("company 0: lower Relocate HQ button again", 368, 296),
+            click("company 0: relocate HQ to nearby flat tile", 380, 180),
+            click("company 0: open infrastructure details", 368, 366),
+            together(
+                "company 0: open road toolbar and select autoroad",
+                choose("", (MENUS["roads"], 11), 33),
+                key("", "3"),
+            ),
+            drag(
+                "company 0: build road while infrastructure window is open",
+                (540, 260),
+                (490, 285),
+                wait=2,
+            ),
+            pause("company 0: wait 1 s for infrastructure redraw_interval", 70),
+            key("close company 0 and road toolbar", "delete"),
+            choose("companies menu: open AI company 1", (MENUS["companies"], 11), 38),
+            choose(
+                "finances menu: open AI company 1 finances",
+                (MENUS["finances"], 11),
+                38,
+            ),
+            click("company 1: close finances window", 220, 30),
+            click("company 1: open hostile takeover dialog", 368, 184),
+            together(
+                "company 1: give money ignores empty/non-numeric input",
+                click("", 368, 198),
+                key("", "return"),
+            ),
+            type_in(
+                "company 1: give oversized USD amount clamps to u64::MAX / rate",
+                (368, 198),
+                "99999999999999999999",
+            ),
+            click("dismiss give money error popup", 188, 211),
+            type_in("company 1: give 50000 USD (25000 base)", (368, 198), "50000"),
+            pause(
+                "buy company (hostile): wait 3 s for rescale_interval to lower quote",
+                200,
+            ),
+            click("buy company (hostile): click No to close", 153, 365),
+            together(
+                "unpause ~20 ticks for bankruptcy takeover offer then pause",
+                key("", "f1", wait=40),
+                key("", "f1", wait=10),
+            ),
+            unseen(
+                pause(
+                    "buy company (bankrupt): wait 3 s (skips rescale)",
+                    200,
+                )
+            ),
+            click("buy company (bankrupt): click No to close", 179, 205),
+            click("close dummy AI debug window", 19, 44),
+            click("company 1: reopen hostile takeover dialog", 368, 184),
+            click("buy company: click Yes to buy company 1", 225, 365),
+        ),
+        (
+            "CmdRenamePresident",
+            "CmdRenameCompany",
+            "CmdBuildObject",
+            "CmdBuildLongRoad",
+            "CmdGiveMoney",
+            "CmdBuyCompany",
+            "CmdPause",
+        ),
+        settings={"news_display": {"company_info": "off"}},
+        save=COMPANIES_SAVE,
+        changes={
+            "DATE": {0: {"pause_mode": 1}},
+            "PATS": {
+                0: {
+                    **PAUSED_WORK,
+                    "economy.infrastructure_maintenance": 1,
+                    "economy.give_money": 1,
+                    "locale.currency": 1,
+                }
+            },
+            "PLYR": {
+                0: {"money": 2_000_000},
+                1: {
+                    "money": -50_000,
+                    "bankrupt_asked": 2,
+                    "bankrupt_timeout": 0,
+                    "bankrupt_value": 50_000,
+                },
+            },
+        },
+    ),
+    # Company view, finances, and infrastructure in Hebrew (right-to-left) with wallclock units
+    # and tram infrastructure.
+    "gui-company-right-to-left": Script(
+        "32bpp-optimized",
+        (
+            together(
+                "build tram tracks so company 0 has tram infrastructure",
+                choose("", (136, 11), 33),
+                key("", "3"),
+                drag("", (200, 300), (140, 330)),
+                key("", "delete"),
+            ),
+            key("company view: open company 0 in Hebrew", "f9"),
+            key("finances: open company 0 in Hebrew", "f8"),
+            click("finances: open infrastructure in Hebrew", 72, 338),
+            wheel(
+                "infrastructure: scroll down to see Tram pieces and Total bar",
+                140,
+                410,
+                -10,
+            ),
+        ),
+        ("CmdBuildLongRoad",),
+        settings={"misc": {"language": "hebrew.lng"}},
+        save=ROOT / "migration/saves/own-scripts-april.sav",
+        newgrf_trams=True,
+        changes={
+            "PATS": {
+                0: {
+                    "economy.timekeeping_units": 1,
+                    "economy.infrastructure_maintenance": 1,
+                }
+            },
+            "PLYR": {0: {"inaugurated_year_calendar": 2040}},
+        },
+        changed_by=played_by(0),
     ),
     # NewGRF settings from the world generation window: filter, keys, wheel and scrollbars,
     # adding, moving and removing by button, double click and drag, a duplicate GRF ID,

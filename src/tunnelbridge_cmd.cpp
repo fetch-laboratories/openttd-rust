@@ -30,7 +30,6 @@
 #include "newgrf_roadtype.h"
 #include "object_base.h"
 #include "water.h"
-#include "company_gui.h"
 #include "tunnelbridge_cmd.h"
 #include "landscape_cmd.h"
 #include "terraform_cmd.h"

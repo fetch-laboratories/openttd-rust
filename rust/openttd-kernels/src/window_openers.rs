@@ -34,10 +34,6 @@ crate::abi::service_table! {
         pub query_callback: extern "C" fn(*mut c_void, *mut WindowRecord, bool),
         /// `ShowAIConfigWindow()`.
         pub show_ai_config_window: extern "C" fn(),
-        /// `ShowCompany(company)`.
-        pub show_company: extern "C" fn(CompanyID),
-        /// `ShowCompanyFinances(company)`.
-        pub show_company_finances: extern "C" fn(CompanyID),
         /// `ShowCreateScenario()`.
         pub show_create_scenario: extern "C" fn(),
         /// `ShowFoundTownWindow()`.
@@ -97,12 +93,6 @@ pub unsafe extern "C" fn openttd_rust_window_openers_bind(openers: *const Opener
 /// `ShowTownViewWindow` (`town.h`): opens the window of a town.
 pub(crate) fn show_town_view_window(town: TownID) {
     (openers().show_town_view_window)(town);
-}
-
-/// `ShowCompany` (`company_gui.h`): shows the window with the overview of the company. It goes with
-/// #1515.
-pub fn show_company(company: CompanyID) {
-    (openers().show_company)(company);
 }
 
 /// `ShowAIConfigWindow` (`ai/ai_gui.hpp`): open the AI config window. It goes with #1578.
