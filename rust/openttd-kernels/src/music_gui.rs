@@ -198,8 +198,9 @@ impl MusicSystem {
     /// `MusicSystem::Shuffle` state mutation (without settings/window side effects).
     fn shuffle_with(&mut self, mut next_random: impl FnMut() -> u32) {
         let set_index = self.get_set_index();
-        self.active_playlist
-            .clone_from(&self.standard_playlists[usize::from(self.selected_playlist.to_underlying())]);
+        self.active_playlist.clone_from(
+            &self.standard_playlists[usize::from(self.selected_playlist.to_underlying())],
+        );
         let len = self.active_playlist.len();
         for i in 0..len {
             let shuffle_index = (next_random() as usize) % (len - i);
@@ -211,8 +212,9 @@ impl MusicSystem {
     /// `MusicSystem::Unshuffle` state mutation (without settings/window side effects).
     fn unshuffle_inner(&mut self) {
         let set_index = self.get_set_index();
-        self.active_playlist
-            .clone_from(&self.standard_playlists[usize::from(self.selected_playlist.to_underlying())]);
+        self.active_playlist.clone_from(
+            &self.standard_playlists[usize::from(self.selected_playlist.to_underlying())],
+        );
         self.set_position_by_set_index(set_index);
     }
 

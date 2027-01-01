@@ -13260,9 +13260,7 @@ industry_list = CTRL+SHIFT+J
             click("track selection: add Ragtime One unshuffled", 92, 119),
             click("track selection: add Ragtime Two unshuffled", 92, 125),
             click("jukebox: advance to second custom track", 33, 49),
-            click(
-                "track selection: remove first track while playing second", 340, 113
-            ),
+            click("track selection: remove first track while playing second", 340, 113),
             drag("jukebox: drag to repaint stale current slot", (120, 28), (140, 28)),
             drag("jukebox: drag back to original position", (140, 28), (120, 28)),
             click("jukebox: next wraps out of stale slot", 33, 49),

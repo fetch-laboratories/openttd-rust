@@ -111,7 +111,6 @@ class Case:
     print_order: tuple[str, ...] = ()
 
 
-
 def sound(
     name: str,
     driver: str | None,
@@ -212,6 +211,7 @@ def gui_steps(*steps: gui.Step, wait_for: str = "") -> str:
         lines += [f"step {2 * index + 1}", *step.act, f"round {step.wait}"]
     lines.append("quit")
     return "".join(f"{line}\n" for line in lines)
+
 
 MIDI_FILE = midi.smf(midi.ONE_NOTE)
 SONG_SETS = {
