@@ -69,7 +69,7 @@ from .objective_records import EVERYONE, Goal, Page, PageElement, Records, Row, 
 from .registry import sanitized
 
 LIBRARY_SOURCE = ROOT / "rust/openttd-gui-input/src/lib.rs"
-SCRIPT, RECORD = "gui-script.txt", "gui-record.bin"
+SCRIPT, RECORD, CALLS = "gui-script.txt", "gui-record.bin", "gui-calls.txt"
 SAVE = ROOT / "migration/saves/padhattan-ridge-1996.sav"
 # The same company four years later, with helicopters.
 LATER_SAVE = ROOT / "migration/saves/padhattan-ridge-2000.sav"
@@ -97,7 +97,14 @@ KEYS = {
     **{"insert": (73, 0x40000049), "page up": (75, 0x4000004B)},
     **{"page down": (78, 0x4000004E)},
     **{"minus": (45, 45), "equals": (46, 61)},
+    **{"left bracket": (47, 91), "right bracket": (48, 93), "backslash": (49, 92)},
+    **{"semicolon": (51, 59), "quote": (52, 39), "comma": (54, 44)},
+    **{"period": (55, 46), "slash": (56, 47)},
+    **{"numpad divide": (84, 0x40000054), "numpad multiply": (85, 0x40000055)},
     **{"numpad minus": (86, 0x40000056), "numpad plus": (87, 0x40000057)},
+    **{"numpad enter": (88, 0x40000058), "numpad period": (99, 0x40000063)},
+    **{f"numpad {i + 1}": (89 + i, 0x40000059 + i) for i in range(9)},
+    **{"numpad 0": (98, 0x40000062)},
     **{"home": (74, 0x4000004A), "delete": (76, 127), "end": (77, 0x4000004D)},
     **{"right": (79, 0x4000004F), "left": (80, 0x40000050)},
     **{"down": (81, 0x40000051), "up": (82, 0x40000052)},
@@ -341,6 +348,27 @@ def close(label: str, wait: int = 10) -> Step:
     return Step(label, "quit", (), ("quit",), wait)
 
 
+def resize(label: str, width: int, height: int, wait: int = 10) -> Step:
+    """Resize the window and deliver SDL's resulting window events."""
+    return Step(
+        label,
+        f"resize {width}x{height}",
+        (),
+        (f"resize {width} {height}", "system"),
+        wait,
+    )
+
+
+def with_system(step: Step) -> Step:
+    """The step, followed by SDL's own queued window events."""
+    return replace(step, act=(*step.act, "round 1", "system"))
+
+
+def window_event(label: str, kind: str, wait: int = 10) -> Step:
+    """Deliver a single synthetic window event (`enter`, `leave` or `exposed`)."""
+    return Step(label, kind, (), (kind,), wait)
+
+
 def hold_keys(label: str, *names: str, wait: int = 10) -> tuple[Step, Step]:
     """Press modifier keys that stay down for the steps after it, and the step that lets
     them go."""
@@ -470,6 +498,8 @@ class Script:
     without: tuple[str, ...] = ()
     # Whether the games draw through OpenGL: the environment of such a script beside `OPENGL`.
     opengl: Mapping[str, str] | None = None
+    # Extra driver parameters beside `no_threads` (e.g. `no_mouse_capture`).
+    video_params: tuple[str, ...] = ()
     # The blitters that the original must take by itself, in this order, in place of `blitter`.
     chooses: tuple[str, ...] = ()
 
@@ -5115,6 +5145,114 @@ giant_screenshot = SHIFT+X
         save=LATER_SAVE,
         opengl={},
     ),
+    # The SDL2 window lifecycle, resizing (including below 64x64), exposed/leave/enter events,
+    # rightclick_emulate, Alt+Enter and Game Options fullscreen, and Tab fast-forward (#1522).
+    "gui-window": Script(
+        "8bpp-optimized",
+        (
+            resize("resize the window larger", 800, 600),
+            resize("resize the window smaller", 500, 380),
+            resize("resize the window below 64 by 64", 40, 30),
+            resize("resize the window back to 640 by 480", 640, 480),
+            unseen(window_event("expose the window", "exposed")),
+            window_event("mouse leaves the window", "leave"),
+            window_event("mouse enters the window", "enter"),
+            with_ctrl(drag("right-click scroll by Ctrl+drag", (320, 240), (260, 200))),
+            *GRAPHICS_OPTIONS,
+            with_system(key("toggle full screen on by Alt+Enter", "alt+return")),
+            with_system(key("toggle full screen off by Alt+Enter", "alt+return")),
+            resize("resize the window back to 640 by 480 again", 640, 480),
+            with_system(click("game options: turn full screen on", 143, 262)),
+            key("close the game options", "delete"),
+            key("end the pause", "f1"),
+            key("fast forward by holding Tab", "tab", wait=10, held=30),
+        ),
+        ("CmdPause",),
+        settings={
+            "misc": {"rightclick_emulate": "true"},
+            "gui": {"fast_forward_speed_limit": 300, "scroll_mode": 0},
+        },
+        video_params=("no_mouse_capture",),
+    ),
+    # Every key of SDL's `_vk_mapping` that no other script presses, each bound to a distinct
+    # window-opening hotkey so swapping any two keys changes the screen, plus toggling VSync in
+    # the game options under `sdl-opengl` (#1522).
+    "gui-sdl-keys": Script(
+        "32bpp-optimized",
+        (
+            *(
+                step
+                for name, action in (
+                    ("0", "smallmap"),
+                    ("numpad 0", "smallmap"),
+                    ("numpad 1", "town_list"),
+                    ("numpad 2", "subsidies"),
+                    ("numpad 3", "station_list"),
+                    ("numpad 4", "finances"),
+                    ("numpad 5", "companies"),
+                    ("numpad 6", "story_book"),
+                    ("numpad 7", "goal_list"),
+                    ("numpad 8", "graphs"),
+                    ("numpad 9", "league"),
+                    ("y", "industry_list"),
+                    ("numpad divide", "train_list"),
+                    ("numpad multiply", "roadveh_list"),
+                    ("numpad minus", "ship_list"),
+                    ("numpad plus", "aircraft_list"),
+                    ("numpad enter", "build_rail"),
+                    ("numpad period", "build_road"),
+                    ("slash", "build_docks"),
+                    ("semicolon", "build_airport"),
+                    ("left bracket", "build_trees"),
+                    ("backslash", "music"),
+                    ("right bracket", "ai_debug"),
+                    ("quote", "terraform"),
+                    ("comma", "extra_viewport"),
+                    ("period", "sign_list"),
+                )
+                for step in (
+                    key(f"open {action} with {name}", name, wait=2),
+                    key(f"close {action}", "delete", wait=2),
+                )
+            ),
+            *GRAPHICS_OPTIONS,
+            click("game options: turn vsync on", 143, 294, wait=4),
+            click("game options: turn vsync off", 143, 294, wait=10),
+        ),
+        files={
+            "hotkeys.cfg": """\
+[maintoolbar]
+smallmap = 0
+town_list = 1
+subsidies = 2
+station_list = 3
+finances = 4
+companies = 5
+story_book = 6
+goal_list = 7
+graphs = 8
+league = 9
+industry_list = Y
+train_list = NUM_DIV
+roadveh_list = NUM_MUL
+ship_list = NUM_MINUS
+aircraft_list = NUM_PLUS
+zoomin =
+zoomout =
+build_rail = NUM_ENTER
+build_road = NUM_DOT
+build_docks = SLASH
+build_airport = SEMICOLON
+build_trees = L_BRACKET
+music = BACKSLASH
+ai_debug = R_BRACKET
+terraform = SINGLEQUOTE
+extra_viewport = COMMA
+sign_list = PERIOD
+"""
+        },
+        opengl={},
+    ),
     # What `viewport.cpp` draws. The view starts at 2x out, two levels from the last.
     "gui-viewport": Script(
         "32bpp-anim",
@@ -9502,9 +9640,10 @@ def scenarios(soak: bool) -> list[Scenario]:
             **({"saveless": True} if script.saveless else {}),
             **({"gameless": True} if script.gameless else {}),
             "save_config": True,
-            "video": "-vsdl:no_threads"
-            if script.opengl is None
-            else "-vsdl-opengl:no_threads",
+            "video": (
+                f"-v{'sdl' if script.opengl is None else 'sdl-opengl'}:"
+                + ",".join(("no_threads", *script.video_params))
+            ),
             "ticks": 1,
             "short_checkpoint": True,
             **({"settings": script.settings} if script.settings else {}),
@@ -9926,6 +10065,15 @@ def complaints(run_dir: Path) -> list[str]:
     return [line.partition("dbg: ")[2] for line in log if "dbg: [grf:0]" in line]
 
 
+def calls(run_dir: Path) -> list[str]:
+    """The SDL calls the library recorded (`exports.rs`), with the revision in a window's title
+    masked."""
+    return [
+        re.sub(r'(SDL_CreateWindow "OpenTTD )[^"]*(")', r"\1<REVISION>\2", line)
+        for line in (run_dir / CALLS).read_text().splitlines()
+    ]
+
+
 def blitters_taken(run_dir: Path) -> tuple[str, ...]:
     """The blitters a game took one after the other, by itself (`probed`) or by a name."""
     log = (run_dir / "stderr.log").read_text(errors="replace")
@@ -9984,6 +10132,11 @@ def original_problems(name: str, run_dir: Path, mode: Mode) -> list[str]:
         if not any(complaint in line for line in said)
     ]
     script = SCRIPTS[name]
+    if "no_mouse_capture" in script.video_params:
+        recorded = calls(run_dir)
+        hint = 'SDL_SetHint "SDL_MOUSE_AUTO_CAPTURE" "0"'
+        if not any(hint in line for line in recorded):
+            problems.append(f"the original did not call {hint}")
     if script.networked:
         peers = list(
             dict.fromkeys(
@@ -10015,6 +10168,7 @@ def original_differs(first: Path, second: Path) -> list[str]:
     parts = {
         "frames": filecmp.cmp(first / RECORD, second / RECORD, shallow=False),
         "configuration": configuration_lines(first) == configuration_lines(second),
+        "calls": calls(first) == calls(second),
         "screenshots": screenshot_problem(first, second) is None,
         "packets": gui_network.traffic(first) == gui_network.traffic(second),
     }
@@ -10038,6 +10192,7 @@ def compare_roles(
         configuration_lines(reference), configuration_lines(candidate)
     )
     parts["complaints"] = first_change(complaints(reference), complaints(candidate))
+    parts["calls"] = first_change(calls(reference), calls(candidate))
     if SCRIPTS[name].networked:
         parts["packets"] = first_change(
             gui_network.traffic(reference), gui_network.traffic(candidate)
