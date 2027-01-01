@@ -16,6 +16,7 @@ use crate::textfile_type::TextfileType;
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct ContentInfoState(u8);
+crate::enum_type::impl_underlying!(ContentInfoState, u8; to_underlying);
 
 impl ContentInfoState {
     /// The content has not been selected.
@@ -194,16 +195,6 @@ pub fn get_content_info_sub_dir(r#type: ContentType) -> Subdirectory {
     }
 }
 
-/// Whether [`ContentInfo::get_textfile`] finds one.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "an export C++ calls by name")]
-pub extern "C" fn openttd_rust_content_has_textfile(
-    info: &ContentInfo,
-    r#type: TextfileType,
-) -> u8 {
-    info.get_textfile(r#type).is_some().into()
-}
-
 /// `std::make_unique<ContentInfo>()`.
 #[unsafe(no_mangle)]
 #[expect(unsafe_code, reason = "an export C++ calls by name")]
@@ -220,16 +211,6 @@ pub extern "C" fn openttd_rust_content_info_new() -> *mut ContentInfo {
 pub unsafe extern "C" fn openttd_rust_content_info_delete(info: *mut ContentInfo) {
     // SAFETY: This function's contract.
     drop(unsafe { Box::from_raw(info) });
-}
-
-/// `ContentInfo::IsSelected` for the windows.
-/// # Safety
-/// `info` is a live record.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "an export C++ calls by name with a live record")]
-pub unsafe extern "C" fn openttd_rust_content_is_selected(info: *const ContentInfo) -> u8 {
-    // SAFETY: the module contract: `info` is a live record.
-    u8::from(unsafe { &*info }.is_selected())
 }
 
 /// Native `ContentType`: these values are database keys. Every underlying byte is retained.
@@ -265,6 +246,25 @@ impl ContentType {
     pub const CONTENT_TYPE_END: Self = Self(11);
     /// Invalid/uninitialized content
     pub const INVALID_CONTENT_TYPE: Self = Self(255);
+}
+
+/// `ContentTypes`: bitset of [`ContentType`] values (`1..CONTENT_TYPE_END`).
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ContentTypes(u16);
+crate::base_bitset_type::impl_enum_bitset!(
+    ContentTypes, ContentType, u16;
+    EMPTY, test, set, is_any, is_empty
+);
+
+impl ContentTypes {
+    /// Iterate set content types in enum order (`CONTENT_TYPE_BEGIN..CONTENT_TYPE_END`).
+    pub fn iter(self) -> impl Iterator<Item = ContentType> {
+        (ContentType::CONTENT_TYPE_BEGIN.to_underlying()
+            ..ContentType::CONTENT_TYPE_END.to_underlying())
+            .map(ContentType::from_underlying)
+            .filter(move |&ctype| self.test(ctype))
+    }
 }
 
 /// Native `PacketContentType`: packet order must not change. Every underlying byte is retained.

@@ -30,10 +30,10 @@ private:
 /** A description that is ported moves to RUST_WINDOW_DESCS; one that is only deleted is missing here. */
 TEST_CASE("WindowDesc - number")
 {
-#if defined(WITH_FREETYPE) || defined(WITH_UNISCRIBE)
+#if defined(WITH_FREETYPE) || defined(_WIN32)
 	CHECK(WindowDescs().size() == 163);
 #else
-	/* bootstrap_gui.cpp leaves out its four windows. */
+	/* bootstrap_gui.rs leaves out its four windows. */
 	CHECK(WindowDescs().size() == 159);
 #endif
 }

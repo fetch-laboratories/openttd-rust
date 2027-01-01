@@ -46,6 +46,8 @@ pub struct RustWindows {
     pub ask_exit_game: fn(),
     /// Retire `NewGRF` window references to `_all_grfs` before a scan frees the list.
     pub before_newgrf_scan: fn(),
+    /// `BuildContentTypeStringList`.
+    pub build_content_type_string_list: fn(),
     /// `CcCreateGroup(gid, veh_type)`.
     pub cc_create_group: fn(GroupID, VehicleType),
     /// `CenterSmallMapOnCurrentPos`.
@@ -114,6 +116,8 @@ pub struct RustWindows {
     pub set_screenshot_window_visibility: fn(bool),
     /// `SetupColoursAndInitialWindow`.
     pub setup_colours_and_initial_window: fn(),
+    /// Open `BootstrapBackground` and `BootstrapAskForDownloadWindow`.
+    pub show_bootstrap_windows: fn(),
     /// `ShowClientList`.
     pub show_client_list: fn(),
     /// `ShowDepotWindow`.
@@ -134,6 +138,8 @@ pub struct RustWindows {
     pub show_join_status_window: fn(),
     /// `ShowNetworkAskRelay`.
     pub show_network_ask_relay: fn(Vec<u8>, Vec<u8>, Vec<u8>),
+    /// `ShowNetworkAskSurvey`.
+    pub show_network_ask_survey: fn(),
     /// `ShowNetworkNeedPassword`.
     pub show_network_need_password: fn(),
     /// `ShowNewGRFError`.
@@ -180,6 +186,12 @@ pub(crate) fn ask_exit_game() {
 /// Retire `NewGRF` window references to `_all_grfs` before a scan frees the list.
 pub(crate) fn before_newgrf_scan() {
     (rust_windows().before_newgrf_scan)();
+}
+
+/// `BuildContentTypeStringList` (`network_content_gui.h`): rebuild the cached content-type strings
+/// after a language change.
+pub(crate) fn build_content_type_string_list() {
+    (rust_windows().build_content_type_string_list)();
 }
 
 /// `CcCreateGroup(gid, veh_type)` (`group_gui.cpp`): opens a 'Rename group' window for newly created
@@ -406,6 +418,12 @@ pub(crate) fn show_network_ask_relay(
     );
 }
 
+/// `ShowNetworkAskSurvey` (`network_gui.h`): show a modal confirmation window with "no" /
+/// "preview" / "yes" buttons.
+pub(crate) fn show_network_ask_survey() {
+    (rust_windows().show_network_ask_survey)();
+}
+
 /// `ShowNetworkNeedPassword` (`network_gui.h`): ask for the password of the server, over the window
 /// of the join.
 pub(crate) fn show_network_need_password() {
@@ -455,6 +473,12 @@ pub(crate) fn unshow_critical_error() {
     (rust_windows().unshow_critical_error)();
 }
 
+/// Open `BootstrapBackground` and `BootstrapAskForDownloadWindow` (`bootstrap_gui.cpp`).
+#[cfg(any(windows, all(feature = "freetype", feature = "fontconfig")))]
+pub(crate) fn show_bootstrap_windows() {
+    (rust_windows().show_bootstrap_windows)();
+}
+
 /// `ShowClientList` (`network/network_gui.h`): open the list of clients and companies.
 pub(crate) fn show_client_list() {
     (rust_windows().show_client_list)();
@@ -482,6 +506,7 @@ pub(crate) const NO_WINDOWS: RustWindows = RustWindows {
     descs: &[],
     ask_exit_game: || {},
     before_newgrf_scan: || {},
+    build_content_type_string_list: || {},
     cc_create_group: |_, _| {},
     center_small_map_on_current_pos: || {},
     clear_error_messages: || {},
@@ -516,6 +541,7 @@ pub(crate) const NO_WINDOWS: RustWindows = RustWindows {
     schedule_error_message: |_| {},
     set_screenshot_window_visibility: |_| {},
     setup_colours_and_initial_window: || {},
+    show_bootstrap_windows: || {},
     show_client_list: || {},
     show_depot_window: |_, _| {},
     show_engine_preview_window: |_| {},
@@ -526,6 +552,7 @@ pub(crate) const NO_WINDOWS: RustWindows = RustWindows {
     show_industry_view_window: |_| {},
     show_join_status_window: || {},
     show_network_ask_relay: |_, _, _| {},
+    show_network_ask_survey: || {},
     show_network_need_password: || {},
     show_newgrf_error: || {},
     show_on_screen_keyboard: |_, _| {},

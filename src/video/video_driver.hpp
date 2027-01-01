@@ -304,8 +304,6 @@ public:
 		openttd_rust_video_driver_make_dirty(left, top, width, height);
 	}
 
-	void MainLoop();
-
 	/**
 	 * Get the currently active instance of the video driver.
 	 */

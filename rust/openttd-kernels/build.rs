@@ -141,6 +141,14 @@ fn pass_sound_libraries() {
     }
 }
 
+/// The compile-time survey key (`OPTION_SURVEY_KEY`), or empty when unset.
+fn pass_survey_key() {
+    const KEY: &str = "OPENTTD_SURVEY_KEY";
+    println!("cargo:rerun-if-env-changed={KEY}");
+    let value = env::var(KEY).unwrap_or_default();
+    println!("cargo:rustc-env={KEY}={value}");
+}
+
 /// What `rustc -V` prints, which the survey names.
 fn pass_compiler() -> io::Result<()> {
     let rustc = env::var_os("RUSTC").expect("Cargo names the compiler to build scripts");
@@ -165,6 +173,7 @@ fn main() -> io::Result<()> {
     write_settings(Path::new(&out_dir))?;
     write_widgets(Path::new(&out_dir))?;
     pass_sound_libraries();
+    pass_survey_key();
     pass_compiler()?;
     if env::var_os("CARGO_FEATURE_ICU_I18N").is_some() {
         link_icu();

@@ -1130,16 +1130,6 @@ pub extern "C" fn openttd_rust_video_driver_make_dirty(
     instance().make_dirty(left, top, width, height);
 }
 
-/// `VideoDriver::MainLoop`, for `HandleBootstrap` (`bootstrap_gui.cpp`).
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_video_driver_main_loop(
-    s: &'static crate::session::Services,
-    frame: *mut crate::session::Frame,
-) {
-    let _ = instance().main_loop(&Session::new(s, frame));
-}
-
 /// `NativeVideoDriver::UpdateAutoResolution`.
 #[expect(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]

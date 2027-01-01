@@ -13,6 +13,7 @@ mod sign_language;
 use crate::error_gui::{clear_error_messages, show_error_message};
 use crate::genworld_gui::show_generate_landscape;
 use crate::help_gui::show_help_window;
+use crate::network_content_gui::show_network_content_list_window;
 use crate::network_gui::server_list::show_network_game_window;
 use crate::rail_gui::pip;
 use crate::settings_gui::show_game_options;
@@ -32,9 +33,8 @@ use openttd_kernels::gui_api::{
     game_mode, get_encoded_string, get_main_window, get_string, handle_exit_game_request,
     is_released_version, missing_extra_graphics, network_available, new_window, parse_integer,
     remap_coords, set_exit_game, set_is_network_server, set_switch_mode, settings_client,
-    show_highscore_table, show_network_content_list_window, show_query, show_save_load_dialog,
-    start_new_game_without_gui, start_scenario_editor, std_sort, transmit_exit_survey,
-    update_viewport_position,
+    show_highscore_table, show_query, show_save_load_dialog, start_new_game_without_gui,
+    start_scenario_editor, std_sort, transmit_exit_survey, update_viewport_position,
 };
 use openttd_kernels::openttd::{GameMode, SwitchMode};
 use openttd_kernels::services_assert::not_reached;

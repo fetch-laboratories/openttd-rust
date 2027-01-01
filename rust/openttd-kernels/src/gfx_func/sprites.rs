@@ -519,22 +519,6 @@ pub unsafe extern "C" fn openttd_rust_draw_sprite(
     draw_sprite(img, pal, x, y, unsafe { sub.as_ref() }.copied(), zoom);
 }
 
-/// `DrawSpriteIgnorePadding`.
-///
-/// # Safety
-/// `r` is live for the call.
-#[expect(unsafe_code, reason = "a C ABI export that reads its record")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_draw_sprite_ignore_padding(
-    img: SpriteID,
-    pal: PaletteID,
-    r: *const Rect,
-    align: StringAlignment,
-) {
-    // SAFETY: This function's contract.
-    draw_sprite_ignore_padding(img, pal, unsafe { r.read() }, align);
-}
-
 /// `DrawSpriteViewport`.
 ///
 /// # Safety

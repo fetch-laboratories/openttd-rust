@@ -88,8 +88,6 @@ extern "C" fn company() -> u8 {
     3
 }
 
-const SERVICES: Services = Services::TEST_TABLE;
-
 /// The shared table of a game without companies.
 const SHARED: Shared = Shared {
     company_identity: crate::test_kit::no_companies,
@@ -99,7 +97,7 @@ const SHARED: Shared = Shared {
 };
 
 /// The handler's table over a shared one, with the table that the survey of the settings reads.
-fn with_shared(services: &Services, shared: &Shared) -> Services {
+fn with_shared(shared: &Shared) -> Services {
     let shared = leak(Shared {
         map: crate::map_func::fixture::statics(),
         ..*shared
@@ -108,10 +106,7 @@ fn with_shared(services: &Services, shared: &Shared) -> Services {
         shared,
         ..crate::test_tables::SETTINGS
     }));
-    Services {
-        shared,
-        ..*services
-    }
+    Services { shared }
 }
 
 /// A video driver without a window: with one, or with no driver at all, the handler of Windows
@@ -215,11 +210,7 @@ fn reason(log: &Value) -> String {
 #[test]
 fn a_crash_by_abort_leaves_the_whole_log() {
     fn item() {}
-    let end = crashed(
-        test_name(item),
-        || with_shared(&SERVICES, &SHARED),
-        || abort(),
-    );
+    let end = crashed(test_name(item), || with_shared(&SHARED), || abort());
     assert_eq!(end.code, Some(2));
     // The system writes the dump on Windows, and no test is built with Breakpad.
     let dumps = files(&end.folder, "dmp");
@@ -287,7 +278,7 @@ fn a_panic_is_a_crash_whose_reason_is_its_text() {
     fn item() {}
     let end = crashed(
         test_name(item),
-        || with_shared(&SERVICES, &SHARED),
+        || with_shared(&SHARED),
         || panic!("the {} of the panic", "text"),
     );
     assert_eq!(end.code, Some(2));
@@ -303,13 +294,10 @@ fn a_panic_is_a_crash_whose_reason_is_its_text() {
 fn check_section_crash(name: &'static str, driver: &'static CrashingVideoDriver) {
     let services = || {
         crate::driver::testing::set_video_driver(driver);
-        with_shared(
-            &SERVICES,
-            &Shared {
-                company_identity: panic_identity,
-                ..SHARED
-            },
-        )
+        with_shared(&Shared {
+            company_identity: panic_identity,
+            ..SHARED
+        })
     };
     let end = crashed(name, services, || abort());
     assert_eq!(end.code, Some(2));
@@ -351,7 +339,7 @@ fn a_crash_outside_every_section_ends_the_handler() {
                 local_company: abort_company,
                 ..SHARED
             };
-            with_shared(&SERVICES, &shared)
+            with_shared(&shared)
         },
         || abort(),
     );
@@ -369,7 +357,7 @@ fn a_crash_of_another_thread_inside_a_section_ends_the_handler() {
     });
     let services = || {
         crate::driver::testing::set_video_driver(&DRIVER);
-        with_shared(&SERVICES, &SHARED)
+        with_shared(&SHARED)
     };
     let end = crashed(test_name(item), services, || abort());
     assert_eq!(end.code, Some(SERIOUSLY_WRONG));
@@ -462,7 +450,7 @@ fn a_crash_leaves_a_dump_beside_the_log() {
     const EXCEPTION: u32 = 6;
     /// `SystemInfoStream`.
     const SYSTEM: u32 = 7;
-    let end = crashed(test_name(item), || with_shared(&SERVICES, &SHARED), crash);
+    let end = crashed(test_name(item), || with_shared(&SHARED), crash);
     assert_eq!(end.code, Some(2));
     let (logs, dumps) = (files(&end.folder, "log"), files(&end.folder, "dmp"));
     assert_eq!((logs.len(), dumps.len()), (1, 1));

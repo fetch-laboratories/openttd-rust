@@ -20,7 +20,6 @@ uint8_t OPENTTD_RUST_CALL openttd_rust_get_draw_glyph_shadow(FontSize fs);
 void OPENTTD_RUST_CALL openttd_rust_get_font_name(FontSize fs, OpenTTDRustStringSink sink, void *target);
 const Sprite *OPENTTD_RUST_CALL openttd_rust_get_glyph(FontSize fs, uint32_t key);
 uint32_t OPENTTD_RUST_CALL openttd_rust_get_glyph_width(FontSize fs, uint32_t key);
-void OPENTTD_RUST_CALL openttd_rust_initialize_unicode_glyph_map();
 void OPENTTD_RUST_CALL openttd_rust_load_font_caches(uint8_t fontsizes);
 void OPENTTD_RUST_CALL openttd_rust_load_string_width_table(uint8_t fontsizes);
 uint32_t OPENTTD_RUST_CALL openttd_rust_map_char_to_glyph(FontSize fs, uint32_t key, bool allow_fallback);

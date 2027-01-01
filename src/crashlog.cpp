@@ -10,7 +10,6 @@
 #include "stdafx.h"
 #include "crashlog.h"
 #include "thread.h"
-#include "network/network_survey.h"
 #include "fileio_type.h"
 
 #include "rust/services_ffi.h"
@@ -30,7 +29,6 @@ void openttd_rust_set_current_thread_name(OpenTTDByteSpan name);
 
 static const OpenTTDCrashLogServices _rust_crash_log_services{
 	.shared = &GetRustSharedServices(),
-	.transmit_survey = []() noexcept { _survey.Transmit(NetworkSurveyHandler::Reason::CRASH, true); },
 };
 [[maybe_unused]] static const bool _rust_crash_log_bound = (openttd_rust_crash_log_bind(&_rust_crash_log_services), true);
 bool CheckAbi_crash_log() { return AbiServicesComplete(_rust_crash_log_services); }

@@ -2,7 +2,7 @@
 //! `TarScanner` of `fileio_func.h`: the scan for tar archives, the reading of their headers and
 //! the extraction of one.
 
-use super::scan::{FileScanner, Scan, ScanEnd, ScanFailed, report};
+use super::scan::{FileScanner, Scan, ScanEnd};
 use super::{
     PATHSEPCHAR, TarScannerMode, TarScannerModes, fio_create_directory, fio_fopen_file_tar,
 };
@@ -14,7 +14,6 @@ use crate::stdio::{FileHandle, SEEK_CUR, fs2ottd, ottd2fs};
 use crate::string_validation::str_make_valid;
 use crate::tar_type::{TarFileListEntry, edit_tar_lists, with_tar_filelist, with_tar_list};
 use std::collections::btree_map::Entry;
-use std::ffi::c_void;
 use std::ops::{ControlFlow, Range};
 
 /// `TarScanner`: helper for scanning for files with tar as extension.
@@ -78,7 +77,7 @@ fn do_scan(modes: TarScannerModes) -> Result<u32, ScanEnd> {
 
 /// [`do_scan`] for a caller with no frame that catches: an entry whose status fails ends the
 /// program, as the original's exception does in `AI::Initialize` and its siblings.
-pub(crate) fn tar_scanner_do_scan(modes: TarScannerModes) {
+pub fn tar_scanner_do_scan(modes: TarScannerModes) {
     if let Err(end) = do_scan(modes) {
         end.terminate();
     }
@@ -426,19 +425,6 @@ pub(crate) fn tar_files(subdir: Subdirectory, tar_filename: &[u8]) -> Option<Vec
             .map(|(name, _)| name.clone())
             .collect()
     }))
-}
-
-/* Exports for the C++ facades of fileio_func.h. */
-
-/// `TarScanner::DoScan(modes)`.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "export")]
-pub extern "C" fn openttd_rust_tar_scanner_do_scan(
-    modes: TarScannerModes,
-    failed: ScanFailed,
-    target: *mut c_void,
-) -> u32 {
-    report(do_scan(modes), failed, target)
 }
 
 #[cfg(test)]
