@@ -14849,6 +14849,10 @@ industry_list = CTRL+SHIFT+J
             ),
             click("town 3 view: close it", 6, 29),
             at_tile(click("open town 4 view (GS text, noise)", 320, 205), 80, 36),
+            by_console(
+                "town 4 view: enable station noise (ResizeWindowAsNeeded)",
+                "setting economy.station_noise_level 1",
+            ),
             wheel("town 4 view: wheel-zoom viewport in", 133, 84, -1),
             wheel("town 4 view: wheel-zoom viewport out", 133, 84, 1),
             drag(
@@ -14857,6 +14861,10 @@ industry_list = CTRL+SHIFT+J
                 (320, 260),
             ),
             drag("town 4 view: resize back to minimum", (320, 260), (259, 199)),
+            by_console(
+                "main view: pan away from town 4 before Centre click",
+                "scrollto instant 88 45",
+            ),
             click("town 4 view: centre main view", 219, 30),
             click("town 4 view: Ctrl+centre opens extra viewport", 219, 30, ctrl=True),
             click("extra viewport: close it", 272, 29),
@@ -14895,9 +14903,10 @@ industry_list = CTRL+SHIFT+J
             click("local authority: close it", 272, 29),
             click("town 4 view: close with catchment active (clears highlight)", 6, 29),
         ),
-        commands=("CmdDoTownAction",),
+        commands=("CmdDoTownAction", "CmdChangeSetting"),
         save=ROOT / "migration/saves/own-scripts-april.sav",
-        changes={"PATS": {0: {**PAUSED_WORK, "economy.station_noise_level": 1}}},
+        files=CLEAR_CONSOLE,
+        changes={"PATS": {0: PAUSED_WORK}},
         changed_by=_authority_nine_companies,
     ),
     # Arctic climate + Hebrew RTL + wallclock + seasonal snowline NewGRF crossing a town's
