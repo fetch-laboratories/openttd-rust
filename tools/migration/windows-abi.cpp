@@ -63,6 +63,7 @@
 #include "rust/spiral_ffi.h"
 #include "rust/station_service_ffi.h"
 #include "rust/station_association_ffi.h"
+#include "newgrf_debug.h"
 #include "newgrf_station.h"
 #include "newgrf_roadstop.h"
 #include "newgrf_airport.h"
