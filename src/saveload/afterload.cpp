@@ -11,7 +11,6 @@
 #include "../viewport_func.h"
 #include "../gamelog.h"
 #include "../linkgraph/linkgraphschedule.h"
-#include "../news_func.h"
 #include "../newgrf.h"
 #include "../newgrf_config.h"
 #include "../script/script_gui.h"
@@ -62,7 +61,6 @@ void ClearAllCachedNames()
 const OpenTTDAfterLoadServices &GetRustAfterLoadServices() noexcept
 {
 	static const OpenTTDAfterLoadServices services{
-		.delete_invalid_engine_news = []() noexcept { DeleteInvalidEngineNews(); },
 		.road = &GetRustRoadCommandServices(),
 		.session = &GetRustSessionServices(),
 		.show_script_debug_window_if_script_error = []() noexcept { ShowScriptDebugWindowIfScriptError(); },

@@ -274,13 +274,20 @@ int main()
 #include <utility>
 
 #ifdef WITH_RUST
-/* The candidate retired FixSCCEncodedNegative with its last production caller; the check
- * calls the adapter it called, as --copy-throw does. */
+/* The candidate retired FixSCCEncodedNegative and EncodedString::ReplaceParam with their last
+ * production callers; the check calls the adapters they called, as --copy-throw does. */
 static void FixSCCEncodedNegative(std::string &str)
 {
 	auto result = OwnRustEncoded(openttd_rust_encoded_negatives(reinterpret_cast<const uint8_t *>(str.data()), str.size()));
 	if (openttd_rust_encoded_view(result.get()).apply == 0) return;
 	str = CopyRustEncoded(result, str);
+}
+
+static std::string ReplaceParamBytes(const std::string &input, size_t param, StringParameter &&data)
+{
+	auto result = OwnRustEncoded(openttd_rust_encoded_replace(reinterpret_cast<const uint8_t *>(input.data()), input.size(),
+		param, RustEncodedParameter(data), RUST_ENCODED_NUMERIC_ASSERTIONS, RUST_ENCODED_STRING_ASSERTIONS));
+	return CopyRustEncoded(result, input);
 }
 #else
 extern void FixSCCEncodedNegative(std::string &str);
@@ -373,8 +380,12 @@ int main(int argc, char **argv)
 	if (mode == "--logs") return Logs();
 	if (mode == "--assert-numeric") {
 		/* An internal record whose numeric parameter has trailing text. */
-		auto encoded = FromBytes(INTERNAL + "000A\x1e" + NUMERIC + "2fTAIL\x1e" + STRING + "last");
-		auto output = Bytes(encoded.ReplaceParam(0, std::monostate{})); // Before any stdout.
+		std::string raw = INTERNAL + "000A\x1e" + NUMERIC + "2fTAIL\x1e" + STRING + "last";
+#ifdef WITH_RUST
+		auto output = ReplaceParamBytes(raw, 0, std::monostate{}); // Before any stdout.
+#else
+		auto output = Bytes(FromBytes(raw).ReplaceParam(0, std::monostate{})); // Before any stdout.
+#endif
 		std::cout << "out " << Hex(output) << '\n';
 		return 0;
 	}

@@ -13,7 +13,6 @@
 #include "command_func.h"
 #include "industry.h"
 #include "town.h"
-#include "news_func.h"
 #include "network/network.h"
 #include "network/network_func.h"
 #include "ai/ai.hpp"

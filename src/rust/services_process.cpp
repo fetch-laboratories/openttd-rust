@@ -27,8 +27,6 @@
 #include "../network/network_internal.h"
 #include "../network/network_type.h"
 #include "../newgrf_debug.h"
-#include "../news_func.h"
-#include "../news_type.h"
 #include "../script/api/script_event_types.hpp"
 #include "../strings_func.h"
 #include "../tilehighlight_func.h"
@@ -65,41 +63,11 @@ RustEncodedText::operator EncodedString() const
 	return RustEncodedString(RustBytesView(*this));
 }
 
-/** The NewsReference alternative a Rust record names; no C++ variant layout crosses. */
-static NewsReference RustNewsReference(const OpenTTDNewsReference &reference) noexcept
-{
-	switch (reference.index) {
-		case 0: return {};
-		case 1: return TileIndex{reference.value};
-		case 2: return VehicleID{reference.value};
-		case 3: return StationID{static_cast<uint16_t>(reference.value)};
-		case 4: return IndustryID{static_cast<uint16_t>(reference.value)};
-		case 5: return TownID{static_cast<uint16_t>(reference.value)};
-		case 6: return EngineID{static_cast<uint16_t>(reference.value)};
-		default: NOT_REACHED();
-	}
-}
-
-static void RustSinkString(OpenTTDRustStringSink sink, void *target, std::string_view string) noexcept
-{
-	sink(target, reinterpret_cast<const uint8_t *>(string.data()), string.size());
-}
-
 static_assert(std::is_same_v<std::underlying_type_t<TextColour>, uint16_t> && TC_SILVER == 0x01 && TC_LIGHT_BLUE == 0x0D);
 static_assert(CC_DEFAULT == TC_SILVER && CC_WARNING == TC_LIGHT_BLUE);
 static_assert(std::is_same_v<std::underlying_type_t<NetworkAction>, uint8_t> && NETWORK_ACTION_JOIN == 0 && NETWORK_ACTION_LEAVE == 1 && NETWORK_ACTION_SERVER_MESSAGE == 2 && NETWORK_ACTION_COMPANY_NEW == 10 && NETWORK_ACTION_KICKED == 11);
 static_assert(std::is_same_v<std::underlying_type_t<DestType>, uint8_t> && DESTTYPE_BROADCAST == 0 && DESTTYPE_CLIENT == 2);
 static const OpenTTDNewsServices _rust_news_services{
-	.add_news_item = [](const OpenTTDAddNewsItemArgs *args) noexcept {
-		AddNewsItem(RustEncodedString({reinterpret_cast<const char *>(args->headline), args->headline_length}), static_cast<NewsType>(args->type), static_cast<NewsStyle>(args->style),
-			NewsFlags(args->flags), RustNewsReference(args->ref1), RustNewsReference(args->ref2), std::unique_ptr<NewsAllocatedData>(args->data), static_cast<AdviceType>(args->advice_type));
-	},
-	.company_news_company_name = [](const NewsAllocatedData *data, OpenTTDRustStringSink sink, void *target) noexcept { RustSinkString(sink, target, static_cast<const CompanyNewsInformation *>(data)->company_name); },
-	.company_news_information = [](uint32_t title, const OpenTTDCompany *c, const OpenTTDCompany *other) noexcept -> NewsAllocatedData * { return new CompanyNewsInformation(StringID{title}, reinterpret_cast<const Company *>(c), reinterpret_cast<const Company *>(other)); },
-	.company_news_other_company_name = [](const NewsAllocatedData *data, OpenTTDRustStringSink sink, void *target) noexcept { RustSinkString(sink, target, static_cast<const CompanyNewsInformation *>(data)->other_company_name); },
-	.delete_industry_news = [](uint16_t industry) noexcept { DeleteIndustryNews(IndustryID{industry}); },
-	.delete_station_news = [](uint16_t station) noexcept { DeleteStationNews(StationID{station}); },
-	.delete_vehicle_news = [](uint32_t vehicle, uint8_t advice_type) noexcept { DeleteVehicleNews(VehicleID{vehicle}, static_cast<AdviceType>(advice_type)); },
 	.network_add_chat_message = [](uint16_t colour, uint32_t duration, OpenTTDByteSpan message) noexcept { NetworkAddChatMessage(static_cast<TextColour>(colour), duration, RustByteSpanView(message)); },
 };
 [[maybe_unused]] static const bool _rust_news_bound = (openttd_rust_news_bind(&_rust_news_services), true);

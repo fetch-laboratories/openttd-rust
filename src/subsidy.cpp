@@ -11,7 +11,6 @@
 #include "company_func.h"
 #include "industry.h"
 #include "town.h"
-#include "news_func.h"
 #include "ai/ai.hpp"
 #include "station_base.h"
 #include "strings_func.h"

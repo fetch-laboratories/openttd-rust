@@ -13,7 +13,6 @@
 #include "stdafx.h"
 #include "aircraft.h"
 #include "landscape.h"
-#include "news_func.h"
 #include "newgrf_engine.h"
 #include "error_func.h"
 #include "strings_func.h"

@@ -12,7 +12,7 @@
 
 #include "command_func.h"
 #include "company_type.h"
-#include "news_func.h"
+#include "news_type.h"
 
 CommandCost CmdCustomNewsItem(DoCommandFlags flags, NewsType type, CompanyID company, NewsReference reference, const EncodedString &text);
 

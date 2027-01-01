@@ -28,7 +28,6 @@ const OpenTTDSessionServices &GetRustSessionServices() noexcept
 		.music = []() noexcept { MusicLoop(); },
 		.network = &GetRustNetworkFrameServices(),
 		.newgrfs_scanned = [](OpenTTDSessionFrame *f, NewGRFScanCallback *callback) noexcept { return SessionException(f, [=] { callback->OnNewGRFsScanned(); }); },
-		.news = []() noexcept { NewsLoop(); },
 		.road_begin = [](OpenTTDSessionFrame *f) noexcept -> const OpenTTDRoadCommandContext * { return &f->road.emplace().view; },
 		.road_end = [](OpenTTDSessionFrame *f) noexcept { f->road.reset(); },
 		.schedule = &LinkGraphSchedule::services,
