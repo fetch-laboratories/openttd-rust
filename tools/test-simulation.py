@@ -2451,7 +2451,9 @@ class LandscapeControlComparisonTests(unittest.TestCase):
             )
             with self.assertRaisesRegex(RuntimeError, "branch-witnesses.json"):
                 simulate.branch_witnesses(
-                    cast(Any, {**capture_scenario, "witnesses": job.counts_witnesses()}),
+                    cast(
+                        Any, {**capture_scenario, "witnesses": job.counts_witnesses()}
+                    ),
                     cast(Any, runs["candidate"]),
                     "candidate",
                     "station",

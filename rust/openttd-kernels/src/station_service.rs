@@ -62,9 +62,7 @@ use crate::random_func;
 use crate::services::Services as Shared;
 use crate::services_assert::{native_assert, native_check};
 use crate::settings_type::{settings_client, settings_game};
-use crate::station_base::goods_entry::{
-    self, State as GoodsState, States as GoodsStates,
-};
+use crate::station_base::goods_entry::{self, State as GoodsState, States as GoodsStates};
 use crate::station_base::{
     GoodsEntry, INITIAL_STATION_RATING, MAX_STATION_RATING, goods_node,
     has_vehicle_ever_tried_loading,

@@ -1370,4 +1370,59 @@ mod tests {
             .is_empty()
         );
     }
+
+    /// `StationRect::IsEmpty` and `StationRect::PtInExtendedRect` (`station.cpp:564-573`).
+    #[test]
+    fn station_rect_empty_and_extended_bounds() {
+        assert!(
+            StationRect {
+                left: 0,
+                top: 2,
+                right: 5,
+                bottom: 6
+            }
+            .is_empty()
+        );
+        assert!(
+            StationRect {
+                left: 5,
+                top: 2,
+                right: 4,
+                bottom: 6
+            }
+            .is_empty()
+        );
+        assert!(
+            StationRect {
+                left: 2,
+                top: 7,
+                right: 5,
+                bottom: 6
+            }
+            .is_empty()
+        );
+
+        let rect = StationRect {
+            left: 10,
+            top: 20,
+            right: 14,
+            bottom: 25,
+        };
+        assert!(!rect.is_empty());
+        // Interior and exact boundary with distance 0.
+        assert!(rect.pt_in_extended_rect(12, 22, 0));
+        assert!(rect.pt_in_extended_rect(10, 20, 0));
+        assert!(rect.pt_in_extended_rect(14, 25, 0));
+        assert!(!rect.pt_in_extended_rect(9, 20, 0));
+        assert!(!rect.pt_in_extended_rect(15, 25, 0));
+        assert!(!rect.pt_in_extended_rect(10, 19, 0));
+        assert!(!rect.pt_in_extended_rect(14, 26, 0));
+        // Extended bounds with positive distance.
+        assert!(rect.pt_in_extended_rect(8, 18, 2));
+        assert!(rect.pt_in_extended_rect(16, 27, 2));
+        assert!(!rect.pt_in_extended_rect(7, 22, 2));
+        assert!(!rect.pt_in_extended_rect(17, 22, 2));
+        assert!(!rect.pt_in_extended_rect(12, 17, 2));
+        assert!(!rect.pt_in_extended_rect(12, 28, 2));
+    }
 }

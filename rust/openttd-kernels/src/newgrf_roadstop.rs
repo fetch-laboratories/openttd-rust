@@ -1892,4 +1892,33 @@ mod tests {
             CargoType::from_base(0),
         );
     }
+
+    /// `IsForStopType` matrix across all availability types and stop types (`newgrf_roadstop.cpp:528-550`).
+    #[test]
+    fn road_stop_availability_matches_stop_type() {
+        assert!(is_for_stop_type(
+            RoadStopAvailabilityType::ROADSTOPTYPE_PASSENGER,
+            RoadStopType::Bus
+        ));
+        assert!(!is_for_stop_type(
+            RoadStopAvailabilityType::ROADSTOPTYPE_PASSENGER,
+            RoadStopType::Truck
+        ));
+        assert!(!is_for_stop_type(
+            RoadStopAvailabilityType::ROADSTOPTYPE_FREIGHT,
+            RoadStopType::Bus
+        ));
+        assert!(is_for_stop_type(
+            RoadStopAvailabilityType::ROADSTOPTYPE_FREIGHT,
+            RoadStopType::Truck
+        ));
+        assert!(is_for_stop_type(
+            RoadStopAvailabilityType::ROADSTOPTYPE_ALL,
+            RoadStopType::Bus
+        ));
+        assert!(is_for_stop_type(
+            RoadStopAvailabilityType::ROADSTOPTYPE_ALL,
+            RoadStopType::Truck
+        ));
+    }
 }

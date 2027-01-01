@@ -301,3 +301,100 @@ fn airport_properties_keep_what_was_read() {
         )
     );
 }
+
+/// Exhausting airport tile and airport override slots matches the pinned original:
+/// - `AirportTileOverrideManager::SetEntitySpec` (`newgrf_airporttiles.cpp:69-78`) narrows
+///   `INVALID_AIRPORTTILE` (256) to `StationGfx(0)` before comparing with `INVALID_AIRPORTTILE`,
+///   so tile 182 publishes into slot 0.
+/// - `AirportOverrideManager::SetEntitySpec` (`newgrf_airport.cpp:137-146`) returns `AT_INVALID`
+///   (254) for airport 118 and rejects it without overwriting any slot.
+#[test]
+#[expect(
+    unsafe_code,
+    reason = "publishes the file's live specs into test slots"
+)]
+fn airport_publication_exhaustion_matches_original() {
+    use crate::airport::{AirportTypes, INVALID_AIRPORTTILE};
+    use crate::airport_definitions::{airport_set_entity_spec, airport_tile_set_entity_spec};
+    use crate::newgrf_airport::AirportTileSpec;
+    use crate::station_map::StationGfx;
+
+    let loader = Loader::new();
+    let _specs = crate::newgrf_airport::fixture::Specs::install();
+    let _managers = crate::override_manager::fixture::Managers::install();
+
+    for local in 0..183_u32 {
+        assert_eq!(
+            loader.read(
+                GrfSpecFeature::GSF_AIRPORTTILES,
+                [local, local + 1],
+                0x08,
+                &[0]
+            ),
+            DONE
+        );
+        if local == 182 {
+            assert_eq!(
+                loader.read(
+                    GrfSpecFeature::GSF_AIRPORTTILES,
+                    [local, local + 1],
+                    0x0F,
+                    &[19, 0]
+                ),
+                DONE
+            );
+        }
+        let ats = loader.file().airtspec[local as usize];
+        // SAFETY: Installed test specs/managers and the file's live box in a single-test process.
+        unsafe { airport_tile_set_entity_spec(crate::override_manager::airporttile_mngr(), ats) };
+    }
+
+    // SAFETY: Installed test specs/managers in a single-test process.
+    unsafe {
+        assert_eq!(
+            (*crate::override_manager::airporttile_mngr()).get_id(182, GRFID),
+            INVALID_AIRPORTTILE
+        );
+        let slot0 = &*AirportTileSpec::get(StationGfx::from_base(0));
+        assert_eq!(slot0.animation.frames, 19);
+        assert_eq!(slot0.grf_prop.props.local_id, 182);
+        assert_eq!(slot0.grf_prop.props.grfid, GRFID);
+        // `AirportTileOverrideManager::CheckValidNewID` skips 0xFF (`APT_EMPTY`), so locals
+        // 0..=180 fill slots 74..=254 and slot 255 remains unused.
+        let slot254 = &*AirportTileSpec::get(StationGfx::from_base(254));
+        assert_eq!(slot254.grf_prop.props.local_id, 180);
+        assert_eq!(slot254.grf_prop.props.grfid, GRFID);
+        let slot255 = &*AirportTileSpec::get(StationGfx::from_base(255));
+        assert_eq!(slot255.grf_prop.props.grfid, 0);
+    }
+
+    for local in 0..119_u32 {
+        assert_eq!(
+            loader.read(GrfSpecFeature::GSF_AIRPORTS, [local, local + 1], 0x08, &[0]),
+            DONE
+        );
+        let airport = loader.file().airportspec[local as usize];
+        // SAFETY: Installed test specs/managers and the file's live box in a single-test process.
+        unsafe { airport_set_entity_spec(crate::override_manager::airport_mngr(), airport) };
+    }
+
+    // SAFETY: Installed test specs/managers in a single-test process.
+    unsafe {
+        assert_eq!(
+            (*crate::override_manager::airport_mngr()).get_id(118, GRFID),
+            u16::from(AirportTypes::AT_INVALID.to_underlying())
+        );
+        let last = &*AirportSpec::get_without_override(127);
+        assert_eq!(last.grf_prop.props.local_id, 117);
+        assert_eq!(last.grf_prop.props.grfid, GRFID);
+        let slot0 = &*AirportSpec::get_without_override(0);
+        assert_eq!(slot0.grf_prop.props.grfid, 0);
+        for id in 0..AirportTypes::NUM_AIRPORTS.to_underlying() {
+            let spec = &*AirportSpec::get_without_override(id);
+            assert!(
+                !(spec.grf_prop.props.grfid == GRFID && spec.grf_prop.props.local_id == 118),
+                "exhausted airport 118 must not publish into slot {id}"
+            );
+        }
+    }
+}

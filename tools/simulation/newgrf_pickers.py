@@ -12,7 +12,7 @@ For the pickers of road stops it has only those: for buses, for lorries and for 
 on tram tracks alone, and waypoints. One of the original's lorries is a tram there.
 """
 
-import itertools
+import struct
 from pathlib import Path
 from typing import Literal
 
@@ -48,14 +48,15 @@ from .newgrf_loading import (
 )
 
 # All but the road stops, only one class of objects that offers something, for which the picker
-# leaves out the class list, or the road stops alone.
-Contents = Literal["all", "one class", "road stops"]
+# leaves out the class list, the road stops alone, or two rail stations published in reverse order.
+Contents = Literal["all", "one class", "road stops", "reordered stations"]
 
 GRFID = b"PK13"
+MISSING_GRFID = b"MISS"
 FILENAME = "newgrf-pickers.grf"
 
 # GrfSpecFeature.
-STATIONS, HOUSES, OBJECTS, ROAD_STOPS, BADGES = 4, 7, 15, 20, 21
+STATIONS, HOUSES, OBJECTS, AIRPORT_TILES, ROAD_STOPS, BADGES = 4, 7, 15, 17, 20, 21
 # Only a station or a road stop has badges of the classes after the first.
 BADGE_ROWS = (
     (b"style", b"Style"),
@@ -77,7 +78,9 @@ AIRPORT_BADGES = 0x12
 CALLBACK, PARAMETER, VIEW, LAYOUT = 0x0C, 0x10, 0x48, 0x40  # Variables.
 # CallbackID.
 FUND_MORE_TEXT, CUSTOM_NAME, PRODUCE_CARGO = 0x15C, 0x14D, 0x2E
+AIRPTILE_ANIMATION_NEXT_FRAME = 0x153
 STATION_AVAILABILITY = 0x13
+STATION_ANIMATION_TRIGGER = 0x140
 IS_RESULT = 0x8000
 NO_TEXT, UNKNOWN, IN_REGISTER, CARGO_END = 0x400, 0x401, 0x40F, 0x20FF
 ONLY_IN_EDITOR = 1 << 0  # ObjectFlag::OnlyInScenedit.
@@ -302,13 +305,19 @@ def stations(file: File) -> None:
     some = {0x0C: sizes(1, 3), 0x0D: sizes(2, 5)}
     every = {0x0D: sizes(*range(1, 9))}
     called = {0x0B: b"\x01"}  # StationCallbackMask::Avail.
+    # Custom 2-platform waypoint layout (pieces 0 and 6) bridgeable at height 1,
+    # while the default 3-platform piece 2 is unbridgeable (0).
+    signpost = {
+        0x0E: b"\x01\x02\x00\x06\x00\x00",
+        0x20: b"\x07\x01\x01\x00\x00\x00\x00\x01",
+    }
     for local, ((label, class_name), name, badges, other) in enumerate(
         (
             (halls, "Narrow hall", (PLAIN,), some),
             (halls, "Endless hall", (FANCY,), every),
             (halls, "Closed hall", (), called),
             (halls, "Grand hall", MANY_BADGES, {}),
-            (posts, "Signpost", (PLAIN,), {}),
+            (posts, "Signpost", (PLAIN,), signpost),
             (posts, "Lantern", (FANCY,), {}),
         )
     ):
@@ -326,6 +335,45 @@ def stations(file: File) -> None:
     file.add(sprite_binding(STATIONS, [2], [], 1))
 
 
+def station_tile_layout(sprite: int) -> bytes:
+    """Eight-entry Action 0 property 0x09 layout with bare land and one custom sprite."""
+    entry = dword(BARE_LAND) + bytes((2, 2, 0, 12, 12, 20)) + dword(sprite) + b"\x80"
+    return bytes((8,)) + entry * 8
+
+
+def reordered_stations(file: File) -> None:
+    """Two rail stations in class `PKST` published with local 1 before local 0 and distinct
+    sprites so a reload must rebind saved specs by `(grfid, localidx)`, not class index."""
+    halls = (b"PKST", "Picker halls")
+    for local, name, sprite, anim in (
+        (0, "Narrow hall", 0x42D, ()),
+        (
+            1,
+            "Endless hall",
+            0x42E,
+            ((0x16, b"\x04\x00"), (0x17, b"\x00"), (0x18, word(1))),
+        ),
+    ):
+        for prop, value in (
+            (0x08, halls[0]),
+            (0x09, station_tile_layout(sprite)),
+            *anim,
+            (0x1C, named(name)),
+            (0x1D, named(halls[1])),
+        ):
+            file.add(grf_property(STATIONS, local, prop, value))
+    file.add(
+        bytes((1, STATIONS, 1, 2)),
+        Real(0x50, 20, 20, -10, -10),
+        Real(0x9A, 20, 20, -10, -10),
+        result(STATIONS, 0, 0),
+    )
+    file.add(by(STATIONS, 1, CALLBACK, {STATION_ANIMATION_TRIGGER: IS_RESULT}, 0))
+    # Publish local 1 first so class index 0 is local 1 and class index 1 is local 0.
+    file.add(sprite_binding(STATIONS, [1], [], 1))
+    file.add(sprite_binding(STATIONS, [0], [], 0))
+
+
 # AirportTiles of the original's small airport, by its places from the north along the X axis.
 FIELD = ((35, 34, 33, 43), (39, 38, 37, 36), (42, 41, 41, 40))
 DIR_N, DIR_E = 0, 2
@@ -333,8 +381,36 @@ SMALL, INTERNATIONAL = 0, 4  # AirportTypes.
 
 
 def layout(rotation: int, *tiles: tuple[int, int, int]) -> bytes:
-    """A layout of an airport: a building for each place."""
-    return bytes((rotation, *itertools.chain(*tiles), 0, 0x80))
+    """A layout of an airport: a building for each place, or `-1` for custom tile local 0."""
+    body = b"".join(
+        bytes((x, y, 0xFE)) + word(0) if building < 0 else bytes((x, y, building))
+        for x, y, building in tiles
+    )
+    return bytes((rotation,)) + body + bytes((0, 0x80))
+
+
+def airport_tiles(file: File) -> None:
+    """One custom animated airport tile (local 0 -> ATID 74, substitute 35) with
+    `AirportTileCallbackMask::AnimationNextFrame` (0x01) alone and `Built` trigger (0x11 = 1)."""
+    for prop, value in (
+        (0x08, b"\x23"),  # Substitute tile 35.
+        (0x0E, b"\x01"),  # AirportTileCallbackMask::AnimationNextFrame alone.
+        (0x0F, b"\x08\x00"),  # 8 frames.
+        (0x10, b"\x00"),  # Speed 0.
+        (0x11, b"\x01"),  # AirportAnimationTrigger::Built.
+    ):
+        file.add(grf_property(AIRPORT_TILES, 0, prop, value))
+    file.add(tile(AIRPORT_TILES, 0, 0x58F))
+    file.add(
+        by(
+            AIRPORT_TILES,
+            1,
+            CALLBACK,
+            {AIRPTILE_ANIMATION_NEXT_FRAME: IS_RESULT | 3},
+            0,
+        )
+    )
+    file.add(sprite_binding(AIRPORT_TILES, [0], [], 1))
 
 
 def airports(file: File) -> None:
@@ -342,7 +418,7 @@ def airports(file: File) -> None:
     four more, so that the list scrolls; the time of the first is over. And a hub of the year 2001, before which the class has
     nothing to offer."""
     places = [
-        (x, y, building)
+        (x, y, -1 if (x, y) == (0, 0) else building)
         for y, row in enumerate(FIELD)
         for x, building in enumerate(row)
     ]
@@ -409,6 +485,8 @@ def road_stops(file: File) -> None:
             # RoadStopCallbackMask::Avail.
             (0x11, bytes((name == "Closed stand",))),
             (0x12, dword(flags)),
+            # Nondefault build (0x20) and clear (0x18) cost multipliers for the two built stands.
+            *(((0x15, b"\x20\x18"),) if local in (0, 1) else ()),
             (STOP_BADGES, badge_list(*badges)),
         ):
             file.add(grf_property(ROAD_STOPS, local, prop, value))
@@ -438,12 +516,57 @@ def pickers(contents: Contents) -> bytes:
     if contents == "road stops":
         road_stops(file)
         return grf(file.actions, 2)
+    if contents == "reordered stations":
+        reordered_stations(file)
+        return grf(file.actions, 2)
     objects(file, contents)
     if contents == "all":
         houses(file)
         stations(file)
+        airport_tiles(file)
         airports(file)
     return grf(file.actions, 2)
+
+
+REORDERED_STATION = (
+    30  # STNN[30] in padhattan-ridge-2016.sav, rail tiles (110..112, 7).
+)
+REORDERED_TILE = 7 * 128 + 110
+REORDERED_MISSING_TILE = 7 * 128 + 111
+REORDERED_JOIN_TILE = 6 * 128 + 110
+
+
+def reordered_stations_save(save: Path) -> Path:
+    """Patch `STNN[30]` with `speclist[1] = (PK13, 0)` and `speclist[2] = (MISS, 0)` (missing
+    GRF) and bind rail tiles `(110, 7)` to slot 1 and `(111, 7)` to slot 2 (`M3HI`)."""
+    data = savegame.uncompressed(save.read_bytes())
+    chunks = savegame.parse_save(data)
+    stnn_header = chunks["STNN"]["header"]
+    assert stnn_header is not None
+    st30 = dict(chunks["STNN"]["elements"])[REORDERED_STATION]
+    if st30[-3:] != bytes(3):
+        raise RuntimeError("STNN[30] already has NewGRF spec lists")
+    grfid = int.from_bytes(GRFID, "little")
+    missing = int.from_bytes(MISSING_GRFID, "little")
+    speclist = (
+        savegame.gamma(3)
+        + struct.pack(">IH", 0, 0)
+        + struct.pack(">IH", grfid, 0)
+        + struct.pack(">IH", missing, 0)
+    )
+    st30_patched = st30[:-3] + speclist + b"\x00\x00"
+    savegame.field_spans(st30_patched, stnn_header)
+    data = savegame.set_elements(
+        data, "STNN", stnn_header, {REORDERED_STATION: st30_patched}
+    )
+    chunks = savegame.parse_save(data)
+    m4 = bytearray(chunks["M3HI"]["raw"])
+    m4[REORDERED_TILE] = 1
+    m4[REORDERED_MISSING_TILE] = 2
+    data = savegame.set_map_arrays(data, {"M3HI": bytes(m4)})
+    target = save.with_name("reordered-stations.sav")
+    target.write_bytes(data)
+    return target
 
 
 def picker_save(save: Path, folder: Path, contents: Contents) -> Path:

@@ -234,6 +234,10 @@ WORLDS: dict[str, World] = {
             "moved/*/roadveh": 30,
             "moved/*/ship": 3,
             "moved/*/aircraft": 5,
+            "called/aircraft": 5,
+            "called/airport_1": 1,
+            "called/airport_5": 1,
+            "animated/custom_airport_tile": 1,
         }
         | TRANSFERS,
     ),
