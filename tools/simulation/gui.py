@@ -12013,6 +12013,12 @@ industry_list = CTRL+SHIFT+J
                 click("", 368, 198),
                 key("", "return"),
             ),
+            type_in(
+                "company 1: give oversized USD amount clamps to u64::MAX / rate",
+                (368, 198),
+                "99999999999999999999",
+            ),
+            click("dismiss give money error popup", 188, 211),
             type_in("company 1: give 50000 USD (25000 base)", (368, 198), "50000"),
             pause(
                 "buy company (hostile): wait 3 s for rescale_interval to lower quote",

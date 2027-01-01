@@ -180,17 +180,24 @@ const COMPANY_VIEW_VEHICLE_COUNT_STRINGS: [StringID;
     STR_COMPANY_VIEW_AIRCRAFT,
 ];
 
-// Display planes of the `WID_C_SELECT_VIEW_BUILD_HQ` selection widget.
-/// Display the view button.
-const CWP_VB_VIEW: i32 = 0;
-/// Display the build button.
-const CWP_VB_BUILD: i32 = 1;
+/// Display planes in the company window (`CompanyWindow::CompanyWindowPlanes`).
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct CompanyWindowPlanes(u8);
 
-// Display planes of the `WID_C_SELECT_RELOCATE` selection widget.
-/// Show the relocate HQ button.
-const CWP_RELOCATE_SHOW: i32 = 0;
-/// Hide the relocate HQ button.
-const CWP_RELOCATE_HIDE: i32 = 1;
+impl CompanyWindowPlanes {
+    // Display planes of the `WID_C_SELECT_VIEW_BUILD_HQ` selection widget.
+    /// Display the view button.
+    const CWP_VB_VIEW: Self = Self(0);
+    /// Display the build button.
+    const CWP_VB_BUILD: Self = Self(1);
+
+    // Display planes of the `WID_C_SELECT_RELOCATE` selection widget.
+    /// Show the relocate HQ button.
+    const CWP_RELOCATE_SHOW: Self = Self(0);
+    /// Hide the relocate HQ button.
+    const CWP_RELOCATE_HIDE: Self = Self(1);
+}
 
 /// Window with general information about a company (`CompanyWindow`).
 struct CompanyWindow {
@@ -203,12 +210,10 @@ impl CompanyWindow {
     fn draw_vehicle_counts_widget(r: Rect, c: CompanyRef) {
         let line_height = get_height(FontSize::FS_NORMAL);
         let mut y = r.top;
-        for (idx, &count_str) in COMPANY_VIEW_VEHICLE_COUNT_STRINGS.iter().enumerate() {
-            #[expect(
-                clippy::cast_possible_truncation,
-                reason = "idx < VEH_COMPANY_END (4) fits in uint8_t (company_gui.cpp)"
-            )]
-            let r#type = VehicleType::from_underlying(idx as u8);
+        for (r#type, &count_str) in
+            VehicleType::range(VehicleType::VEH_BEGIN, VehicleType::VEH_COMPANY_END)
+                .zip(&COMPANY_VIEW_VEHICLE_COUNT_STRINGS)
+        {
             let amount = c.group_all(r#type).num_vehicle();
             if amount != 0 {
                 draw_string(
@@ -349,11 +354,14 @@ impl WindowHandler for CompanyWindow {
             // Build HQ button handling.
             reinit |= w.set_displayed_plane(
                 WID_C_SELECT_VIEW_BUILD_HQ,
-                if local && no_hq {
-                    CWP_VB_BUILD
-                } else {
-                    CWP_VB_VIEW
-                },
+                i32::from(
+                    if local && no_hq {
+                        CompanyWindowPlanes::CWP_VB_BUILD
+                    } else {
+                        CompanyWindowPlanes::CWP_VB_VIEW
+                    }
+                    .0,
+                ),
             );
 
             w.set_widget_disabled_state(WID_C_VIEW_HQ, no_hq);
@@ -361,11 +369,14 @@ impl WindowHandler for CompanyWindow {
             // Enable/disable 'Relocate HQ' button.
             reinit |= w.set_displayed_plane(
                 WID_C_SELECT_RELOCATE,
-                if !local || no_hq {
-                    CWP_RELOCATE_HIDE
-                } else {
-                    CWP_RELOCATE_SHOW
-                },
+                i32::from(
+                    if !local || no_hq {
+                        CompanyWindowPlanes::CWP_RELOCATE_HIDE
+                    } else {
+                        CompanyWindowPlanes::CWP_RELOCATE_SHOW
+                    }
+                    .0,
+                ),
             );
             // Enable/disable 'Give money' button.
             reinit |= w.set_displayed_plane(

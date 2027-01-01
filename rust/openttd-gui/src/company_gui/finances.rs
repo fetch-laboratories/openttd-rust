@@ -14,14 +14,15 @@ use openttd_kernels::company_type::CompanyID;
 use openttd_kernels::economy_type::{ExpensesType, LOAN_INTERVAL};
 use openttd_kernels::gfx_type::{Colours, FontSize, StringAlignment, TextColour};
 use openttd_kernels::gui_api::{
-    AspectFlag, AspectFlags, CmdDecreaseLoan, CmdIncreaseLoan, CommandCallback, CompanyRef, Fill,
-    GameState, IntervalTimer, LoanCommand, NWidContainerFlag, NWidContainerFlags, NWidgetPart,
-    PC_BLACK, Point, PostedCommand, Rect, RustWindowDesc, SPR_LARGE_SMALL_WINDOW, SZSP_NONE,
-    TextStyle, WidgetDimensions, WidgetID, WidgetSize, WidgetType, WindowClass, WindowDefaultFlags,
-    WindowHandler, WindowPosition, WindowRef, bring_window_to_front_by_id, ctrl_pressed,
-    draw_string, draw_string_in, economy_year, get_height, get_param_max_value, get_string,
-    get_string_bounding_box, get_string_id_bounding_box, gfx_fill_rect, local_company, new_window,
-    settings_game, using_wallclock_units, widget_dimensions,
+    AspectFlag, AspectFlags, CmdDecreaseLoan, CmdIncreaseLoan, CommandCallback, CompanyRef,
+    EconomyYear, Fill, GameState, IntervalTimer, LoanCommand, NWidContainerFlag,
+    NWidContainerFlags, NWidgetPart, PC_BLACK, Point, PostedCommand, Rect, RustWindowDesc,
+    SPR_LARGE_SMALL_WINDOW, SZSP_NONE, TextStyle, WidgetDimensions, WidgetID, WidgetSize,
+    WidgetType, WindowClass, WindowDefaultFlags, WindowHandler, WindowPosition, WindowRef,
+    bring_window_to_front_by_id, ctrl_pressed, draw_string, draw_string_in, economy_year,
+    get_height, get_param_max_value, get_string, get_string_bounding_box,
+    get_string_id_bounding_box, gfx_fill_rect, local_company, new_window, settings_game,
+    using_wallclock_units, widget_dimensions,
 };
 use openttd_kernels::language::current_text_dir;
 use openttd_kernels::services_assert::shared;
@@ -340,7 +341,7 @@ fn draw_year_category(
 /// the left and right of `r`.
 fn draw_year_column(
     r: Rect,
-    year: i32,
+    year: EconomyYear,
     tbl: &[i64; ExpensesType::EXPENSES_END.to_underlying() as usize],
 ) {
     let dims = widget_dimensions();
@@ -355,7 +356,7 @@ fn draw_year_column(
         y,
         &get_string(
             STR_FINANCES_YEAR,
-            [Integer(i64::from(year).cast_unsigned())],
+            [Integer(i64::from(year.base()).cast_unsigned())],
         ),
         TextStyle {
             colour: TextColour::TC_FROMSTRING,
@@ -474,6 +475,7 @@ struct CompanyFinancesWindow {
     /// First visible expenses column. The last column (current) is always visible.
     first_visible: Cell<u8>,
     /// Check on a regular interval if the maximum amount of money has changed.
+    /// If it has, rescale the window to fit the new amount.
     _rescale_interval: IntervalTimer<Self>,
 }
 
@@ -624,11 +626,7 @@ impl WindowHandler for CompanyFinancesWindow {
                     clippy::cast_possible_wrap,
                     reason = "offset < NUM_PERIODS (3) fits in int32_t (company_gui.cpp)"
                 )]
-                draw_year_column(
-                    r,
-                    economy_year().base().wrapping_sub(offset as i32),
-                    &expenses,
-                );
+                draw_year_column(r, economy_year() - offset as i32, &expenses);
             }
             WID_CF_BALANCE_LINE => {
                 gfx_fill_rect(

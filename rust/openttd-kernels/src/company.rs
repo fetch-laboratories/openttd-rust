@@ -443,42 +443,26 @@ impl CompanyRef {
 
     /// `c->infrastructure.signal`: number of signals owned by this company.
     #[must_use]
-    #[expect(
-        unsafe_code,
-        reason = "field-sized load of a live company's signal count"
-    )]
     pub fn infrastructure_signal(self) -> u32 {
-        read_field!(self.infrastructure(), signal)
+        CompanyInfrastructureRef(self.infrastructure()).signal()
     }
 
     /// `c->infrastructure.water`: number of canal tiles owned by this company.
     #[must_use]
-    #[expect(
-        unsafe_code,
-        reason = "field-sized load of a live company's water infrastructure count"
-    )]
     pub fn infrastructure_water(self) -> u32 {
-        read_field!(self.infrastructure(), water)
+        CompanyInfrastructureRef(self.infrastructure()).water()
     }
 
     /// `c->infrastructure.station`: number of station tiles owned by this company.
     #[must_use]
-    #[expect(
-        unsafe_code,
-        reason = "field-sized load of a live company's station infrastructure count"
-    )]
     pub fn infrastructure_station(self) -> u32 {
-        read_field!(self.infrastructure(), station)
+        CompanyInfrastructureRef(self.infrastructure()).station()
     }
 
     /// `c->infrastructure.airport`: number of airports owned by this company.
     #[must_use]
-    #[expect(
-        unsafe_code,
-        reason = "field-sized load of a live company's airport count"
-    )]
     pub fn infrastructure_airport(self) -> u32 {
-        read_field!(self.infrastructure(), airport)
+        CompanyInfrastructureRef(self.infrastructure()).airport()
     }
 
     /// `c->infrastructure.GetRailTotal()`: total rail pieces across all rail types.
@@ -514,11 +498,36 @@ impl CompanyRef {
         unsafe { crate::company_base::CompanyInfrastructure::get_tram_total(self.infrastructure()) }
     }
 
-    /// `c->infrastructure.GetRoadTotal() + c->infrastructure.GetTramTotal()`.
+    /// `std::accumulate(std::begin(c->infrastructure.road), std::end(c->infrastructure.road), 0U)`:
+    /// wrapping sum of every road and tram counter across `ROADTYPE_BEGIN..ROADTYPE_END`, as in
+    /// `CompanyWindow::DrawInfrastructureCountsWidget` (`company_gui.cpp`).
     #[must_use]
     pub fn infrastructure_all_road_total(self) -> u32 {
-        self.infrastructure_road_total()
-            .wrapping_add(self.infrastructure_tram_total())
+        crate::road_type::RoadType::range(
+            crate::road_type::RoadType::ROADTYPE_BEGIN,
+            crate::road_type::RoadType::ROADTYPE_END,
+        )
+        .fold(0_u32, |total, rt| {
+            total.wrapping_add(self.infrastructure_road(rt))
+        })
+    }
+}
+
+/// `CompanyInfrastructure &`: scalar infrastructure counts of a live company.
+#[derive(Clone, Copy, Debug)]
+struct CompanyInfrastructureRef(*mut crate::company_base::CompanyInfrastructure);
+
+impl CompanyInfrastructureRef {
+    record_accessors! {
+        self => self.0;
+        /// Count of company owned signals.
+        get signal: u32;
+        /// Count of company owned track bits for canals.
+        get water: u32;
+        /// Count of company owned station tiles.
+        get station: u32;
+        /// Count of company owned airports.
+        get airport: u32;
     }
 }
 

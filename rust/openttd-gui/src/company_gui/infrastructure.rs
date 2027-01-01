@@ -23,6 +23,7 @@ use openttd_kernels::gui_api::{
     widget_dimensions,
 };
 use openttd_kernels::language::current_text_dir;
+use openttd_kernels::services_assert::not_reached;
 use openttd_kernels::strings_type::StringID;
 use openttd_kernels::strings_type::StringParameterData::Integer;
 use openttd_kernels::table::strings::{
@@ -73,16 +74,20 @@ pub(crate) static COMPANY_INFRASTRUCTURE_DESC: RustWindowDesc = RustWindowDesc::
     NESTED_COMPANY_INFRASTRUCTURE_WIDGETS,
 );
 
+/// `CompanyInfrastructureWindow::InfrastructureItemType`: type of entry in the list.
+#[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum InfrastructureItemType {
-    /// Section header.
-    Header,
-    /// Spacer.
-    Spacer,
-    /// Label with values.
-    Value,
-    /// Total cost.
-    Total,
+struct InfrastructureItemType(u8);
+
+impl InfrastructureItemType {
+    /// Section header (`InfrastructureItemType::Header`).
+    const HEADER: Self = Self(0);
+    /// Spacer (`InfrastructureItemType::Spacer`).
+    const SPACER: Self = Self(1);
+    /// Label with values (`InfrastructureItemType::Value`).
+    const VALUE: Self = Self(2);
+    /// Total cost (`InfrastructureItemType::Total`).
+    const TOTAL: Self = Self(3);
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -96,7 +101,7 @@ struct InfrastructureItem {
 impl InfrastructureItem {
     const fn header(label: StringID) -> Self {
         Self {
-            r#type: InfrastructureItemType::Header,
+            r#type: InfrastructureItemType::HEADER,
             label,
             count: 0,
             cost: 0,
@@ -105,7 +110,7 @@ impl InfrastructureItem {
 
     const fn spacer() -> Self {
         Self {
-            r#type: InfrastructureItemType::Spacer,
+            r#type: InfrastructureItemType::SPACER,
             label: STR_NULL,
             count: 0,
             cost: 0,
@@ -114,7 +119,7 @@ impl InfrastructureItem {
 
     const fn value(label: StringID, count: u32, cost: i64) -> Self {
         Self {
-            r#type: InfrastructureItemType::Value,
+            r#type: InfrastructureItemType::VALUE,
             label,
             count,
             cost,
@@ -123,7 +128,7 @@ impl InfrastructureItem {
 
     const fn total(cost: i64) -> Self {
         Self {
-            r#type: InfrastructureItemType::Total,
+            r#type: InfrastructureItemType::TOTAL,
             label: STR_NULL,
             count: 0,
             cost,
@@ -278,6 +283,7 @@ impl CompanyInfrastructureWindow {
             let mut total_monthly_cost: i64 = 0;
             total_monthly_cost =
                 total_monthly_cost.saturating_add(Self::push_rail_section(c, list));
+            // Road types.
             total_monthly_cost = total_monthly_cost.saturating_add(Self::push_road_section(
                 c,
                 list,
@@ -285,6 +291,7 @@ impl CompanyInfrastructureWindow {
                 STR_COMPANY_INFRASTRUCTURE_VIEW_ROAD_SECT,
                 road_type_is_road,
             ));
+            // Tram types.
             total_monthly_cost = total_monthly_cost.saturating_add(Self::push_road_section(
                 c,
                 list,
@@ -483,7 +490,7 @@ impl WindowHandler for CompanyInfrastructureWindow {
             let range = w.scrollbar(WID_CI_SCROLLBAR).visible_range(list.len());
             for entry in &list[range] {
                 match entry.r#type {
-                    InfrastructureItemType::Header => {
+                    InfrastructureItemType::HEADER => {
                         // Header is allowed to fill the window's width.
                         draw_string(
                             ir.left,
@@ -496,8 +503,8 @@ impl WindowHandler for CompanyInfrastructureWindow {
                             },
                         );
                     }
-                    InfrastructureItemType::Spacer => {}
-                    InfrastructureItemType::Total => {
+                    InfrastructureItemType::SPACER => {}
+                    InfrastructureItemType::TOTAL => {
                         // Draw line in the spacer above the total.
                         let bar = costr
                             .translate(0, -dims.vsep_normal)
@@ -512,7 +519,7 @@ impl WindowHandler for CompanyInfrastructureWindow {
                             right_forced,
                         );
                     }
-                    InfrastructureItemType::Value => {
+                    InfrastructureItemType::VALUE => {
                         draw_string_in(
                             labelr.indent(dims.hsep_indent, rtl),
                             &get_string(entry.label, []),
@@ -537,6 +544,7 @@ impl WindowHandler for CompanyInfrastructureWindow {
                             );
                         }
                     }
+                    _ => not_reached(),
                 }
 
                 labelr.top += line_height;
@@ -554,6 +562,10 @@ impl WindowHandler for CompanyInfrastructureWindow {
         );
     }
 
+    /// Some data on this window has become invalid.
+    ///
+    /// `gui_scope` is whether the call is done from GUI scope. You may not do everything when not
+    /// in GUI scope. See `InvalidateWindowData()` for details.
     fn on_invalidate_data(&self, w: WindowRef, _data: i32, gui_scope: bool) {
         if !gui_scope {
             return;
