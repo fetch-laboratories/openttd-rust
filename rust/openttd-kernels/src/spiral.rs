@@ -14,7 +14,7 @@ use crate::services_assert::{native_assert, native_check};
 
 /// Copyable traversal state, with all original unsigned arithmetic at 32 bits.
 #[repr(C)]
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub struct SpiralState {
     /// Shell limit; constant after initialization.
     pub max_radius: u32,
@@ -167,14 +167,26 @@ pub fn hole(
     state
 }
 
-/// `SpiralTileSequence(center, diameter)` (`tilearea_type.h`): the tiles of a spiral
-/// around `center`, clipped to the map. The spiral advances only when the next tile is
-/// asked for, so a `break` in a `for` over it takes no step after the tile it stops at.
-pub(crate) struct SpiralTileSequence {
+/// `SpiralTileSequence` (`tilearea_type.h`): the tiles of a spiral around a center or hole,
+/// clipped to the map.
+///
+/// The spiral advances only when the next tile is asked for, so a `break` in a `for` over it takes
+/// no step after the tile it stops at.
+pub struct SpiralTileSequence {
     state: SpiralState,
     started: bool,
     map: crate::map_func::Map,
     size_y: u32,
+}
+
+impl std::fmt::Debug for SpiralTileSequence {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SpiralTileSequence")
+            .field("state", &self.state)
+            .field("started", &self.started)
+            .field("size_y", &self.size_y)
+            .finish_non_exhaustive()
+    }
 }
 
 /// `SpiralTileSequence(center, diameter)` over the live map's dimensions.
@@ -190,6 +202,33 @@ pub(crate) fn spiral_tile_sequence(
             dimensions.tile_x(center),
             dimensions.tile_y(center),
             diameter,
+            dimensions.size_x(),
+            size_y,
+        ),
+        started: false,
+        map: dimensions,
+        size_y,
+    }
+}
+
+/// `SpiralTileSequence(start_north, radius, w, h)` over the live map's dimensions.
+#[must_use]
+pub fn spiral_tile_sequence_hole(
+    map: &crate::map_func::World<'_>,
+    start_north: crate::tile_type::TileIndex,
+    radius: u32,
+    w: u32,
+    h: u32,
+) -> SpiralTileSequence {
+    let dimensions = map.dimensions;
+    let size_y = map.size_y();
+    SpiralTileSequence {
+        state: hole(
+            dimensions.tile_x(start_north),
+            dimensions.tile_y(start_north),
+            radius,
+            w,
+            h,
             dimensions.size_x(),
             size_y,
         ),

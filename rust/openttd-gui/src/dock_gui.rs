@@ -19,6 +19,10 @@
 use crate::airport_gui::show_coverage_area;
 use crate::picker_gui::{close_select_station_window, picker_window_base_close};
 use crate::rail_gui::{pip, preview_size};
+use crate::station_gui::{
+    StationCoverageType, StationPickerCmd, check_redraw_station_coverage,
+    draw_station_coverage_area_text, show_select_station_if_needed,
+};
 use crate::terraform_gui::{gui_place_proc_drag_xy, show_terraform_toolbar};
 use openttd_kernels::direction_type::{Axis, DiagDirection};
 use openttd_kernels::gfx_type::{Colours, FontSize};
@@ -30,19 +34,16 @@ use openttd_kernels::gui_api::{
     SPR_CURSOR_BUOY, SPR_CURSOR_CANAL, SPR_CURSOR_DOCK, SPR_CURSOR_LOCK, SPR_CURSOR_RIVER,
     SPR_CURSOR_SHIP_DEPOT, SPR_IMG_AQUEDUCT, SPR_IMG_BUILD_CANAL, SPR_IMG_BUILD_LOCK,
     SPR_IMG_BUILD_RIVER, SPR_IMG_BUOY, SPR_IMG_DYNAMITE, SPR_IMG_SHIP_DEPOT, SPR_IMG_SHIP_DOCK,
-    StationCoverageType, StationPickerCmd, TPeriod, TileArea, Trigger, VehicleType,
-    ViewportDragDropSelectionProcess, ViewportPlaceMethod, WaterClass, WidgetDimensions, WidgetID,
-    WidgetSize, WidgetType, WindowCalendarTimer, WindowClass, WindowDefaultFlag,
-    WindowDefaultFlags, WindowHandler, WindowNumber, WindowPosition, WindowRef, World,
-    align_initial_construction_toolbar, allocate_window_desc_front,
-    can_build_vehicle_infrastructure, check_redraw_station_coverage, close_window_by_class,
-    close_window_by_id, ctrl_pressed, draw_clipped_to, draw_ship_depot_sprite,
-    draw_station_coverage_area_text, game_mode, get_inclined_slope_direction,
-    handle_place_push_button, is_valid_diag_direction, local_company, new_window,
-    place_proc_demolish_area, resize_window, reverse_diag_dir, set_tile_select_size,
-    set_viewport_catchment_station, settings_client, settings_game, show_select_station_if_needed,
-    snd_click_beep, vp_select_tiles_with_method, vp_set_presize_range, vp_start_place_sizing,
-    widget_dimensions,
+    TPeriod, TileArea, Trigger, VehicleType, ViewportDragDropSelectionProcess, ViewportPlaceMethod,
+    WaterClass, WidgetDimensions, WidgetID, WidgetSize, WidgetType, WindowCalendarTimer,
+    WindowClass, WindowDefaultFlag, WindowDefaultFlags, WindowHandler, WindowNumber,
+    WindowPosition, WindowRef, World, align_initial_construction_toolbar,
+    allocate_window_desc_front, can_build_vehicle_infrastructure, close_window_by_class,
+    close_window_by_id, ctrl_pressed, draw_clipped_to, draw_ship_depot_sprite, game_mode,
+    get_inclined_slope_direction, handle_place_push_button, is_valid_diag_direction, local_company,
+    new_window, place_proc_demolish_area, resize_window, reverse_diag_dir, set_tile_select_size,
+    set_viewport_catchment_station, settings_client, settings_game, snd_click_beep,
+    vp_select_tiles_with_method, vp_set_presize_range, vp_start_place_sizing, widget_dimensions,
 };
 use openttd_kernels::openttd::GameMode;
 use openttd_kernels::road_type::RoadTramType;

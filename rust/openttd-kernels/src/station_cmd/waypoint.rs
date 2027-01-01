@@ -145,7 +145,7 @@ pub(crate) fn cc_move_waypoint_name(_: Commands, result: Cost<'_>, waypoint_id: 
     }
 
     reset_object_to_place();
-    set_viewport_catchment_waypoint(Some(waypoint_id), false);
+    set_viewport_catchment_waypoint(Some(WaypointRef::get(waypoint_id)), false);
 }
 
 /// `CmdBuildRailWaypoint`'s arguments.

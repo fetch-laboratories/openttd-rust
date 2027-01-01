@@ -800,7 +800,6 @@
     "rust/openttd-kernels/src/station.rs | fn openttd_rust_station_catchment_tiles | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [1],
     "rust/openttd-kernels/src/station.rs | fn openttd_rust_station_industries_near | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [1],
     "rust/openttd-kernels/src/station.rs | fn openttd_rust_station_recompute_catchment_for_all | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [1],
-    "rust/openttd-kernels/src/station.rs | fn openttd_rust_station_rect_before_add_rect_abi | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [1, 1, 1],
     "rust/openttd-kernels/src/station.rs | fn openttd_rust_station_rect_before_add_tile_abi | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [1, 1, 1],
     "rust/openttd-kernels/src/station.rs | fn openttd_rust_station_rect_empty_abi | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [1],
     "rust/openttd-kernels/src/station.rs | fn production_around_tiles | allow_attributes | 4a33eacd5fa65f2b2e28": [1],

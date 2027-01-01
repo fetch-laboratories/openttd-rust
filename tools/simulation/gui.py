@@ -4624,6 +4624,142 @@ giant_screenshot = SHIFT+X
         settings={"gui": {"newgrf_developer_tools": "true"}},
         files={**CLEAR_CONSOLE, "favs.cfg": favourites("waypoints", "504B3133|4")},
     ),
+    # Station coverage texts (passengers/non-passengers/all), highlight redraw checks,
+    # waypoint coverage adjacency, and SelectStationWindow interactions (hover, scroll,
+    # resize, defsize, deleted station inside area and strict spread limit, abort/reopen,
+    # unbuildable tile, and distant_join_stations disabled).
+    "gui-station-join": Script(
+        "32bpp-optimized",
+        (
+            together(
+                "main view: zoom in, without trees",
+                wheel("", 450, 200, 1),
+                key("", "ctrl+shift+2"),
+            ),
+            # Coverage texts over a tile near town houses and a steel mill: accepts & supplies
+            # both passengers and non-passengers.
+            at_tile(key("open the road toolbar by autoroad's key", "j"), 65, 31),
+            key("road toolbar: choose the bus station", "6"),
+            move("bus picker: hover over town and industry", *tile_at(2, 0)),
+            key("road toolbar: choose the lorry station", "7"),
+            move("lorry picker: hover beside the industry", *tile_at(2, 1)),
+            key("open the rail toolbar by autorail's key", "a"),
+            key("rail toolbar: choose the station", "9"),
+            move("rail picker: hover over town and industry", *tile_at(2, 0)),
+            # Build 5 split rail stations, a rail waypoint, and a road waypoint on the plateau.
+            at_tile(
+                together(
+                    "main view: build 5 split stations and lines for waypoints",
+                    click("", *tile_at(4, 0)),
+                    click("", *tile_at(6, 0)),
+                    click("", *tile_at(4, 2)),
+                    click("", *tile_at(6, 2)),
+                    click("", *tile_at(2, -2)),
+                    key("", "a"),
+                    drag("", tile_at(5, 3), tile_at(8, 3)),
+                    key("", "8"),
+                    click("", *tile_at(6, 3)),
+                    key("", "j"),
+                    drag("", tile_at(1, 3), tile_at(4, 3)),
+                    key("", "9"),
+                    click("", *tile_at(2, 3)),
+                ),
+                77,
+                36,
+            ),
+            # Road waypoint hover on road (max_c=1) vs off road (max_c=0).
+            move("road waypoint: hover on adjacent road", *tile_at(3, 3)),
+            move("road waypoint: hover off road beside waypoint", *tile_at(2, 4)),
+            # Rail waypoint hover on rail (max_c=1) vs off rail (max_c=0).
+            key("open the rail toolbar", "a"),
+            key("rail toolbar: choose the waypoint", "8"),
+            move("rail waypoint: hover on adjacent rail", *tile_at(7, 3)),
+            move("rail waypoint: hover off rail beside waypoint", *tile_at(6, 4)),
+            # Station coverage highlight: on station tile, adjacent to 1, adjacent to 2, Ctrl.
+            key("rail toolbar: choose the station", "9"),
+            click("rail picker: show the coverage", 390, 222),
+            move("rail picker: hover over existing station", *tile_at(4, 0)),
+            move("rail picker: hover adjacent to one station", *tile_at(3, 0)),
+            move("rail picker: hover between two stations", *tile_at(5, 0)),
+            move("rail picker: return adjacent to one station", *tile_at(3, 0)),
+            *hold_keys("rail picker: hold Ctrl adjacent to one station", "ctrl"),
+            # SelectStationWindow with 6 rows (NEW_STATION + 5 stations): hover, resize, defsize,
+            # scroll (when resized shorter than 6 rows), and click scrolled row.
+            with_ctrl(click("main view: open join window with 6 rows", *tile_at(5, 1))),
+            move("join window: hover a station row", 90, 56),
+            move("join window: hover NEW_STATION row", 90, 42),
+            move("join window: hover window caption", 90, 28),
+            drag(
+                "join window: resize smaller to overflow scrollbar",
+                (193, 195),
+                (193, 85),
+            ),
+            wheel("join window: scroll down", 90, 56, -1),
+            click("join window: scroll up via scrollbar", 193, 42),
+            drag("join window: resize larger", (193, 85), (193, 215)),
+            click("join window: reset to default size", 193, 28),
+            drag("join window: resize smaller again", (193, 201), (193, 70)),
+            wheel("join window: scroll down to bottom", 90, 56, -2),
+            click("join window: join scrolled station", 90, 74),
+            # Build station F at (0,-2) after E at (2,-2) and demolish both so they are !IsInUse().
+            # A 3x1 proposal at (0,-2)..(2,-2) visits F before E in footprint tile order, while
+            # BaseStation::Iterate() visits E (older ID) before F and adds E first via IsInsideBS.
+            click("main view: build station F after E", *tile_at(0, -2)),
+            key("rail toolbar: choose dynamite", "6"),
+            together(
+                "main view: demolish stations E and F",
+                click("", *tile_at(2, -2)),
+                click("", *tile_at(0, -2)),
+            ),
+            key("rail toolbar: choose the station", "9"),
+            click("rail picker: choose length 3", 345, 185),
+            with_ctrl(
+                click(
+                    "main view: 3x1 proposal covering deleted stations F and E",
+                    *tile_at(0, -2),
+                )
+            ),
+            # With join window still open (no picker click in between), Ctrl+click a second 3x1
+            # proposal extending away from E: tests abort + UpdateTileSelection + reopen.
+            with_ctrl(
+                click(
+                    "main view: replace open join window with 3x1 proposal away from E",
+                    *tile_at(4, -2),
+                )
+            ),
+            # Corner distances to deleted station E are 2 and 4; spiral radius 3 still reaches it,
+            # so spread 4 drops it (testing strict < vs <= and OnInvalidateData).
+            by_console(
+                "reduce station spread to 4", "setting station.station_spread 4"
+            ),
+            click("join window: close via closebox", 6, 28),
+            # Unbuildable tile with Ctrl: proc(true) fails, no join window opens.
+            click("rail picker: choose length 1", 315, 185),
+            with_ctrl(
+                click("main view: Ctrl+click existing station tile", *tile_at(4, 0))
+            ),
+            # distant_join_stations = 0: Ctrl+click builds directly without join window.
+            by_console(
+                "disable distant join", "setting station.distant_join_stations 0"
+            ),
+            with_ctrl(
+                click("main view: build directly with distant join off", *tile_at(3, 0))
+            ),
+        ),
+        (
+            "CmdBuildRailStation",
+            "CmdBuildRailWaypoint",
+            "CmdBuildRoadWaypoint",
+            "CmdClearArea",
+        ),
+        save=LATER_SAVE,
+        additions=Additions(),
+        changes={"PATS": {0: {"construction.command_pause_level": 3}}},
+        files={
+            **CLEAR_CONSOLE,
+            "hotkeys.cfg": "[roadtoolbar]\nautoroad = 3,GLOBAL+J\n",
+        },
+    ),
     # The signal window and what is built with and without it, until a new year gives it the other
     # kind of signal.
     "gui-rail-signals": Script(
@@ -5258,6 +5394,8 @@ giant_screenshot = SHIFT+X
         "32bpp-optimized",
         (
             key("open the airport picker by its global key", "j"),
+            click("airport picker: show the coverage", 571, 356),
+            at_tile(move("airport picker: hover the map edge at x=0", 320, 26), 0, 2),
             by_console("no aircraft any more", "setting max_aircraft 0"),
             move("airport toolbar: why there is no airport", 585, 49, 60),
             key("open the ship depot picker by its global key", "k"),
@@ -11870,6 +12008,283 @@ industry_list = CTRL+SHIFT+J
                 ],
             )
         ),
+    ),
+    # The livery colour scheme window: initial open with gui.liveries = 0, setting toggled via
+    # console, every vehicle class, trains scrolling/resizing/multi-selection/no selection, both
+    # primary and secondary colour dropdowns (including default, Ctrl, and masked competitor
+    # colour), and both lists disabled for a competitor via sandbox company switch.
+    "gui-livery": Script(
+        "32bpp-optimized",
+        (
+            choose("companies menu: open company 0", (MENUS["companies"], 11), 28),
+            click("company view: open colour scheme", 156, 193),
+            click("livery: rail class works before gui.liveries invalidation", 33, 226),
+            by_console("set gui.liveries to 2", "setting gui.liveries 2"),
+            by_console(
+                "set gui.liveries to 0: disables vehicle classes and falls back to general",
+                "setting gui.liveries 0",
+            ),
+            by_console(
+                "set gui.liveries back to 2: re-enables vehicle classes",
+                "setting gui.liveries 2",
+            ),
+            click(
+                "general: open primary colour list (competitor's red masked)", 197, 314
+            ),
+            click("general: choose dark blue as primary colour", 197, 150),
+            click("general: open secondary colour list (red not masked)", 288, 314),
+            click("general: choose red as secondary colour", 288, 190),
+            click("livery: road class", 55, 226),
+            click("livery: ship class", 77, 226),
+            click("livery: aircraft class", 99, 226),
+            click("livery: rail class", 33, 226),
+            wheel("trains: scroll down by wheel", 167, 272, -3),
+            drag("trains: scroll up by scrollbar", (341, 268), (341, 245)),
+            drag("trains: make window larger", (341, 314), (380, 384)),
+            click("trains: select second row", 167, 258),
+            click("trains: add third row with Ctrl", 167, 272, ctrl=True),
+            click("trains: deselect second row with Ctrl", 167, 258, ctrl=True),
+            click(
+                "trains: deselect third row with Ctrl, leaving none selected",
+                167,
+                272,
+                ctrl=True,
+            ),
+            click("trains: select first row again", 167, 244),
+            click("trains: open primary colour list (red not masked)", 236, 384),
+            click("trains: choose red as primary colour", 236, 260),
+            click("trains: open primary colour list for default", 236, 384),
+            click("trains: choose default primary colour", 236, 210),
+            click("trains: open secondary colour list", 327, 384),
+            with_ctrl(
+                hold("trains: choose green for all rail schemes with Ctrl", 327, 280, 8)
+            ),
+            click("trains: open secondary colour list for default", 327, 384),
+            click("trains: choose default secondary colour", 327, 210),
+            key("open sandbox options while livery window is open", "ctrl+alt+c"),
+            click("sandbox options: switch to competitor company 1", 316, 62),
+            click(
+                "sandbox options: close to observe competitor's disabled livery lists",
+                302,
+                29,
+            ),
+        ),
+        ("CmdSetCompanyColour",),
+        settings={"gui": {"liveries": 0}},
+        save=COMPANIES_SAVE,
+        drawn_industries=True,
+        changes={**PAUSED, "DATE": {0: {"pause_mode": 1}}},
+        files=CLEAR_CONSOLE,
+    ),
+    # Livery groups and manager face window in Hebrew (right-to-left): four-level lorry group tree
+    # with parent group 3 given its own colour, child's default entry, group with/without parent,
+    # empty train groups, opening from group window for distant/second groups, group create/delete
+    # while open, and RTL manager face style/part arrows.
+    "gui-livery-right-to-left": Script(
+        "32bpp-optimized",
+        (
+            key("open the groups of road vehicles", "shift+f2"),
+            wheel("groups: scroll down to a distant group", 502, 128, -10),
+            click("groups: select a distant group", 502, 128),
+            click("groups: open livery window for that distant group", 566, 245),
+            click("groups: select a second middle group while livery is open", 502, 92),
+            click("groups: update open livery window to the second group", 566, 245),
+            wheel("groups: scroll back to the top", 502, 128, 20),
+            click("groups: select group 14 (child of group 3)", 502, 80),
+            click("groups: jump open livery window to group 14", 566, 245),
+            click(
+                "livery: open colour list for child of group 3 (default shows parent's red)",
+                64,
+                371,
+            ),
+            click("livery: give child of group 3 green", 64, 267),
+            click("livery: open colour list for child of group 3 again", 64, 371),
+            click("livery: restore child of group 3 to parent default", 64, 197),
+            wheel("livery: scroll lorry groups down by wheel", 153, 329, -6),
+            click("livery: select a top-level group without a parent", 153, 301),
+            click(
+                "livery: open colour list for top-level group (company default)",
+                64,
+                371,
+            ),
+            click("livery: give top-level group blue", 64, 287),
+            click("livery: open colour list for top-level group again", 64, 371),
+            click("livery: restore top-level group to company default", 64, 197),
+            drag(
+                "livery: scroll lorry groups back up by scrollbar", (9, 322), (9, 304)
+            ),
+            click("livery: train groups show empty text", 170, 283),
+            click("livery: return to lorry groups", 148, 283),
+            together(
+                "groups: create a new group while livery window is open",
+                click("", 629, 245),
+                key("", "escape"),
+            ),
+            click("groups: select group 14 in the open livery window", 566, 245),
+            together(
+                "groups: delete the selected group while livery window is open",
+                click("", 607, 245),
+                click("", 273, 160),
+            ),
+            choose("companies menu: open company 1", (431, 11), 38),
+            click("company view: open manager face", 590, 427),
+            drag("face: move window left so advanced view fits", (584, 29), (320, 29)),
+            click("face: toggle to advanced view", 272, 29),
+            click("face: next style (right arrow)", 395, 45),
+            click("face: previous style (left arrow)", 382, 45),
+            click("face: next hair part (right arrow)", 395, 63),
+            click("face: previous hair part (left arrow)", 382, 63),
+        ),
+        ("CmdSetGroupLivery", "CmdCreateGroup", "CmdDeleteGroup"),
+        settings={
+            "misc": {"language": "hebrew.lng"},
+            "gui": {"advanced_vehicle_list": 2},
+        },
+        save=ROOT / "migration/saves/community-arctic-1970.sav",
+        changes={
+            "GRPS": {
+                **GROUP_TREE["GRPS"],
+                3: {"livery.in_use": 1, "livery.colour1": 4},
+            }
+        },
+        changed_by=played_by(1),
+    ),
+    # The company manager face window: simple/advanced toggle by both buttons, all four styles,
+    # every part of one style up and down past both ends, toggle showing/hiding parts, click
+    # beside buttons, scrolling parts, random new face twice, load empty, save/change/load,
+    # face codes (valid, legacy numeric, invalid, cancelled), Cancel, and OK.
+    "gui-face": Script(
+        "32bpp-optimized",
+        (
+            choose("companies menu: open company 0", (MENUS["companies"], 11), 28),
+            click("company view: open manager face", 52, 193),
+            drag("face: move window clear of message popups", (468, 29), (52, 227)),
+            click("face: open advanced view by title button", 97, 227),
+            click("face: return to simple view by bottom button", 50, 379),
+            click("face: open advanced view by bottom button", 51, 379),
+            click("face: return to simple view by title button", 246, 227),
+            click("face: open advanced view again", 51, 379),
+            click("face: style 2 (right arrow)", 118, 243),
+            click("face: style 3 (right arrow)", 118, 243),
+            click("face: style 4 (right arrow)", 118, 243),
+            click("face: wrap to style 1 (right arrow)", 118, 243),
+            together(
+                "face: wrap style left to 4 and back right to 1",
+                click("", 108, 243),
+                click("", 118, 243),
+            ),
+            unseen(click("face: click beside part buttons", 170, 261)),
+            together(
+                "face: Hair and Eyebrows down past 0 and up past max",
+                *(
+                    step
+                    for y in (261, 279)
+                    for step in (
+                        click("", 108, y),
+                        click("", 118, y),
+                        click("", 118, y),
+                    )
+                ),
+            ),
+            together(
+                "face: Eye colour palette down past 0 and up past max",
+                click("", 108, 297),
+                click("", 118, 297),
+                click("", 118, 297),
+            ),
+            together(
+                "face: Nose and Lips down past 0 and up past max",
+                *(
+                    step
+                    for y in (333, 351)
+                    for step in (
+                        click("", 108, y),
+                        click("", 118, y),
+                        click("", 118, y),
+                    )
+                ),
+            ),
+            click(
+                "face: toggle moustache on (hides nose/lips, shows moustache)",
+                113,
+                315,
+            ),
+            together(
+                "face: Moustache down past 0 and up past max",
+                click("", 108, 333),
+                click("", 108, 333),
+                click("", 118, 333),
+                click("", 118, 333),
+                click("", 118, 333),
+            ),
+            click("face: toggle moustache off (restores nose/lips)", 113, 315),
+            together(
+                "face: Chin, Jacket, Collar and Tie down past 0 and up past max",
+                *(
+                    step
+                    for y in (369, 387, 405, 423)
+                    for step in (
+                        click("", 108, y),
+                        click("", 118, y),
+                        click("", 118, y),
+                    )
+                ),
+            ),
+            wheel("face: scroll parts down to glasses toggle", 170, 342, -2),
+            click("face: toggle glasses on (adds glasses style row)", 113, 423),
+            wheel("face: scroll parts down to glasses style", 170, 342, -2),
+            together(
+                "face: Glasses down past 0 and up past max",
+                click("", 108, 423),
+                click("", 118, 423),
+                click("", 118, 423),
+            ),
+            drag("face: scroll parts back up by scrollbar", (245, 378), (245, 278)),
+            click("face: random new face (first)", 50, 365),
+            click("face: random new face (second)", 50, 365),
+            click("face: load with nothing saved", 50, 398),
+            click("face: save face to config", 50, 422),
+            click("face: change style after save", 118, 243),
+            click("face: load saved face back", 50, 398),
+            together(
+                "face: type valid face code",
+                click("", 50, 410),
+                key("", "ctrl+u"),
+                text("", "default/face2:12345"),
+                key("", "return"),
+            ),
+            together(
+                "face: type legacy numeric face code",
+                click("", 50, 410),
+                key("", "ctrl+u"),
+                text("", "123456789"),
+                key("", "return"),
+            ),
+            together(
+                "face: type invalid face code",
+                click("", 50, 410),
+                key("", "ctrl+u"),
+                text("", "not-a-face"),
+                key("", "return"),
+            ),
+            together(
+                "face: type a valid face code and cancel",
+                click("", 50, 410),
+                key("", "ctrl+u"),
+                text("", "default/face4:12345"),
+                key("", "escape"),
+            ),
+            click("face: cancel without applying", 59, 439),
+            click("company view: reopen manager face", 52, 193),
+            together(
+                "face: random new face and accept",
+                click("", 467, 167),
+                click("", 493, 197),
+            ),
+        ),
+        ("CmdSetCompanyManagerFace",),
+        save=SAVE,
+        changes=PAUSED,
     ),
     # NewGRF settings from the world generation window: filter, keys, wheel and scrollbars,
     # adding, moving and removing by button, double click and drag, a duplicate GRF ID,

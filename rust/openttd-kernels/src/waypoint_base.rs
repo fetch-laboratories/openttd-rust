@@ -82,10 +82,36 @@ impl WaypointRef {
         Self(Waypoint::get(shared(), index))
     }
 
+    /// `Waypoint::GetIfValid(index)`.
+    #[must_use]
+    pub fn get_if_valid(index: StationID) -> Option<Self> {
+        let wp = Waypoint::get_if_valid(shared(), index);
+        (!wp.is_null()).then_some(Self(wp))
+    }
+
+    /// `Waypoint::GetByTile(tile)`.
+    #[must_use]
+    pub fn get_by_tile(world: &World<'_>, tile: TileIndex) -> Option<Self> {
+        let wp = Waypoint::get_by_tile(world, tile);
+        (!wp.is_null()).then_some(Self(wp))
+    }
+
+    /// `wp->index`.
+    #[must_use]
+    pub fn index(self) -> StationID {
+        base_station_base::index(self.0)
+    }
+
     /// `wp->IsInUse()`: whether it still has some facilities left.
     #[must_use]
     pub fn is_in_use(self) -> bool {
         base_station_base::is_in_use(self.0)
+    }
+
+    /// `wp->rect.BeforeAddRect(tile, w, h, StationRect::ADD_TEST).Succeeded()`.
+    #[must_use]
+    pub fn can_add_rect(self, world: &World<'_>, tile: TileIndex, w: i32, h: i32) -> bool {
+        base_station_base::before_add_rect_test(self.0, world, tile, w, h)
     }
 
     /// `wp->owner`: the owner of this waypoint.
@@ -124,7 +150,12 @@ impl WaypointRef {
     }
 
     /// `Waypoint::Iterate()`.
-    pub(crate) fn iterate(s: &Services) -> impl Iterator<Item = Self> {
+    pub fn iterate() -> impl Iterator<Item = Self> {
+        Waypoint::iterate(shared()).map(Self)
+    }
+
+    /// `Waypoint::Iterate()`, over `s`.
+    pub(crate) fn iterate_in(s: &Services) -> impl Iterator<Item = Self> {
         Waypoint::iterate(s).map(Self)
     }
 }

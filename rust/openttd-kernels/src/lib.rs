@@ -517,7 +517,6 @@ mod station_base;
 mod station_cmd;
 mod station_definitions;
 mod station_func;
-mod station_gui;
 mod station_lifecycle;
 mod station_map;
 pub(crate) mod station_ref;
