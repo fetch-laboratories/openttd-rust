@@ -23,12 +23,8 @@ use crate::geometry_type::Rect;
 use crate::gfx_type::Colours;
 use crate::group_type::GroupID;
 use crate::industry_type::IndustryType;
-use crate::station_gui::StationCoverageType;
-use crate::station_gui::StationPickerCaptures;
-use crate::station_type::StationID;
 use crate::tcp_content_type::ContentInfo;
 use crate::tcp_content_type::ContentType;
-use crate::tile_type::TileIndex;
 use crate::town_type::TownID;
 use crate::vehicle::VehicleRef;
 use crate::window::rust_window::assert_none_borrowed;
@@ -46,16 +42,8 @@ crate::abi::service_table! {
         pub build_industries_legend: extern "C" fn(),
         /// `ChangeMusicSet(index)`.
         pub change_music_set: extern "C" fn(i32),
-        /// `CheckRedrawRailWaypointCoverage(w)`.
-        pub check_redraw_rail_waypoint_coverage: extern "C" fn(*const WindowRecord),
-        /// `CheckRedrawRoadWaypointCoverage(w)`.
-        pub check_redraw_road_waypoint_coverage: extern "C" fn(*const WindowRecord),
-        /// `CheckRedrawStationCoverage(w)`.
-        pub check_redraw_station_coverage: extern "C" fn(*const WindowRecord),
         /// `DrawCompanyManagerFace(cmf, colour, r)`.
         pub draw_company_manager_face: extern "C" fn(*const CompanyManagerFace, Colours, *const Rect),
-        /// `DrawStationCoverageAreaText(r, sct, rad, supplies)`.
-        pub draw_station_coverage_area_text: extern "C" fn(*const Rect, StationCoverageType, i32, bool) -> i32,
         /// `GetSmallMapStationMiddle(w, x, y)`, writing `x` and `y` into the last two arguments.
         pub get_small_map_station_middle: extern "C" fn(*const WindowRecord, i32, i32, *mut i32, *mut i32),
         /// `InitializeMusic()`.
@@ -102,13 +90,6 @@ crate::abi::service_table! {
         pub show_save_load_dialog: extern "C" fn(AbstractFileType, SaveLoadOperation),
         /// `ShowScriptDebugWindow(show_company, new_window)`.
         pub show_script_debug_window: extern "C" fn(CompanyID, bool),
-        /// `ShowSelectRailWaypointIfNeeded(TileArea(tile, w, h), proc)`, as the next.
-        pub show_select_rail_waypoint_if_needed: extern "C" fn(TileIndex, u16, u16, *const StationPickerCaptures, unsafe extern "C" fn(*const StationPickerCaptures, bool, StationID) -> u8),
-        /// `ShowSelectRoadWaypointIfNeeded(TileArea(tile, w, h), proc)`, as the next.
-        pub show_select_road_waypoint_if_needed: extern "C" fn(TileIndex, u16, u16, *const StationPickerCaptures, unsafe extern "C" fn(*const StationPickerCaptures, bool, StationID) -> u8),
-        /// `ShowSelectStationIfNeeded(TileArea(tile, w, h), proc)`, where `proc` holds the captures by
-        /// value and calls the last argument with them.
-        pub show_select_station_if_needed: extern "C" fn(TileIndex, u16, u16, *const StationPickerCaptures, unsafe extern "C" fn(*const StationPickerCaptures, bool, StationID) -> u8),
         /// `ShowSmallMap()`.
         pub show_small_map: extern "C" fn(),
         /// `ShowSpriteAlignerWindow()`.

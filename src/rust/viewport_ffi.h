@@ -10,7 +10,6 @@
 #define RUST_VIEWPORT_FFI_H
 #include <cstdint>
 #include "call_ffi.h"
-struct OpenTTDBaseStation;
 struct OpenTTDWindow;
 struct Town;
 
@@ -34,14 +33,10 @@ uint8_t OPENTTD_RUST_CALL openttd_rust_scroll_window_to_tile(uint32_t tile, Open
 void OPENTTD_RUST_CALL openttd_rust_set_object_to_place(uint32_t icon, uint32_t pal, uint16_t mode, uint16_t window_class, int32_t window_num);
 void OPENTTD_RUST_CALL openttd_rust_set_object_to_place_wnd(uint32_t icon, uint32_t pal, uint16_t mode, OpenTTDWindow *w);
 void OPENTTD_RUST_CALL openttd_rust_set_tile_select_size(int32_t w, int32_t h);
-/** Select or deselect a record, or null, for the highlight of its coverage or its rectangle. */
-void OPENTTD_RUST_CALL openttd_rust_set_viewport_catchment_station(const OpenTTDBaseStation *st, bool sel);
+/** Select or deselect a town, or null, for the highlight of its coverage. */
 void OPENTTD_RUST_CALL openttd_rust_set_viewport_catchment_town(const Town *t, bool sel);
-void OPENTTD_RUST_CALL openttd_rust_set_viewport_catchment_waypoint(const OpenTTDBaseStation *st, bool sel);
 /** Show a new Extra Viewport window. */
 void OPENTTD_RUST_CALL openttd_rust_show_extra_viewport_window(uint32_t tile);
-/** Show a new Extra Viewport window. Center it on the tile under the cursor, if the cursor is inside a viewport. */
-void OPENTTD_RUST_CALL openttd_rust_update_tile_selection();
 /** Zoom the viewport of a window in or out: whether it did. */
 uint8_t OPENTTD_RUST_CALL openttd_rust_do_zoom_in_out_window(uint8_t how, OpenTTDWindow *w);
 }

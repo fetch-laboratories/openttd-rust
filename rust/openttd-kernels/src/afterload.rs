@@ -1687,13 +1687,13 @@ fn waypoint_names(s: &Services) {
      * renumber those. First set all affected waypoints to the
      * highest possible number to get them numbered in the
      * order they have in the pool. */
-    for wp in WaypointRef::iterate(s) {
+    for wp in WaypointRef::iterate_in(s) {
         if !wp.is_name_empty(&w) {
             wp.set_town_cn(u16::MAX);
         }
     }
 
-    for wp in WaypointRef::iterate(s) {
+    for wp in WaypointRef::iterate_in(s) {
         if !wp.is_name_empty(&w) {
             crate::town::make_default_name(&w, wp);
         }

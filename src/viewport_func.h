@@ -38,27 +38,8 @@ inline void RebuildViewportKdtree() { openttd_rust_rebuild_viewport_kdtree(); }
 void ClearAllCachedNames();
 
 
-struct Station;
-struct Waypoint;
 struct Town;
 
-void SetViewportCatchmentStation(const Station *st, bool sel);
-void SetViewportCatchmentWaypoint(const Waypoint *wp, bool sel);
 inline void SetViewportCatchmentTown(const Town *t, bool sel) { openttd_rust_set_viewport_catchment_town(t, sel); }
-
-template <class T>
-void SetViewportCatchmentSpecializedStation(const T *st, bool sel);
-
-template <>
-inline void SetViewportCatchmentSpecializedStation(const Station *st, bool sel)
-{
-	SetViewportCatchmentStation(st, sel);
-}
-
-template <>
-inline void SetViewportCatchmentSpecializedStation(const Waypoint *st, bool sel)
-{
-	SetViewportCatchmentWaypoint(st, sel);
-}
 
 #endif /* VIEWPORT_FUNC_H */

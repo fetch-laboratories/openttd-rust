@@ -186,7 +186,6 @@ add_files(
     rust/linkgraph_overlay_ffi.h
     rust/viewport_ffi.h
     rust/rust_window.cpp
-    rust/viewport_services.cpp
     rust/window_adapter.cpp
     rust/window_openers.cpp
     rust/window_openers_table.h
@@ -367,8 +366,6 @@ add_files(
     station_cmd.cpp
     station_cmd.h
     station_func.h
-    station_gui.cpp
-    station_gui.h
     station_kdtree.h
     station_map.h
     station_type.h

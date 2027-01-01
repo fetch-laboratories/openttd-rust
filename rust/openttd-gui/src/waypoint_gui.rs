@@ -145,7 +145,10 @@ impl WaypointWindow {
     /// A click on the button for the coverage. It shows again what the player is moving with
     /// `query`, a station or a waypoint, if the coverage took its place.
     fn toggle_catchment(&self, w: WindowRef, query: Option<WindowRef>) {
-        set_viewport_catchment_waypoint(Some(self.wp), !w.is_widget_lowered(WID_W_CATCHMENT));
+        set_viewport_catchment_waypoint(
+            Some(WaypointRef::get(self.wp)),
+            !w.is_widget_lowered(WID_W_CATCHMENT),
+        );
 
         // Only `on_paint` changes the button, so it still stands as before the click.
         if let Some(query) = query
@@ -166,7 +169,7 @@ impl WindowHandler for WaypointWindow {
         };
         let list = get_window_class_for_vehicle_type(self.vt);
         close_window_by_id(list, vehicles.to_window_number(), false, 0);
-        set_viewport_catchment_waypoint(Some(self.wp), false);
+        set_viewport_catchment_waypoint(Some(WaypointRef::get(self.wp)), false);
         w.base_close();
     }
 
