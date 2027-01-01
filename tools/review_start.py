@@ -130,11 +130,20 @@ class Review:
     disposition: str = review_report.UNKNOWN
 
 
+def _rest(pr: int, agent: str) -> str:
+    """The reviewer's name after `review-<PR>-`, or a bare `review-` when nested
+    under an implementer path such as `/root/implement-<...>/review-behaviour`."""
+    name = agent.rsplit("/", 1)[-1]
+    stripped = name.removeprefix(f"review-{pr}-")
+    return stripped if stripped != name else name.removeprefix("review-")
+
+
 def stage(pr: int, agent: str) -> str:
     """A review's stage, from its agent name (`/root/review-<PR>-<rest>`)."""
-    # Names before this command were written by hand: `pr-behaviour`,
-    # `records-recheck` and `recheck-2` name the stages too.
-    rest = agent.rsplit("/", 1)[-1].removeprefix(f"review-{pr}-").removeprefix("pr-")
+    # Names before this command were written by hand, and nested paths drop the
+    # PR number: `pr-behaviour`, `review-behaviour`, `records-recheck` and
+    # `recheck-2` name the stages too.
+    rest = _rest(pr, agent).removeprefix("pr-")
     if "recheck" in rest:
         return "recheck"
     if first := FIRST.fullmatch(rest):
@@ -281,7 +290,7 @@ def kind_of(pr: int, review: Review) -> str:
     kind its name begins with. A hand-written scoped name counts as records."""
     if review.stage in NEXT:
         return NEXT[review.stage]
-    rest = review.name.removeprefix(f"review-{pr}-")
+    rest = _rest(pr, review.name)
     return next((kind for kind in SCOPED if rest.startswith(kind)), "records")
 
 

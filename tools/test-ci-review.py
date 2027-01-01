@@ -2700,19 +2700,124 @@ class ReviewerTests(unittest.TestCase):
         )
 
     def test_stages_are_read_from_names_old_and_new(self) -> None:
-        for name, stage in (
-            ("review-170-behaviour", "behaviour"),
-            ("review-170-porting-2", "porting"),
-            ("review-170-pr-behaviour", "behaviour"),
-            ("review-170-recheck", "recheck"),
-            ("review-170-recheck-2", "recheck"),
-            ("review-170-records-recheck", "recheck"),
-            ("review-170-base-behaviour", "base"),
-            ("review-170-base85-behaviour", "base"),
-            ("review-170-records-porting-3", "scoped"),
-            ("review-170-porting-control", "scoped"),
+        for agent, stage in (
+            ("/root/review-170-behaviour", "behaviour"),
+            ("/root/review-170-porting-2", "porting"),
+            ("/root/review-170-pr-behaviour", "behaviour"),
+            ("/root/review-170-recheck", "recheck"),
+            ("/root/review-170-recheck-2", "recheck"),
+            ("/root/review-170-records-recheck", "recheck"),
+            ("/root/review-170-base-behaviour", "base"),
+            ("/root/review-170-base85-behaviour", "base"),
+            ("/root/review-170-records-porting-3", "scoped"),
+            ("/root/review-170-porting-control", "scoped"),
+            # Nested reviewer paths without the PR number (#1755, #1758, #1762).
+            ("/root/implement-1512-pr4/review-behaviour", "behaviour"),
+            ("/root/implement-1517-pr1b/review-porting", "porting"),
+            ("/root/implement-1517-pr1b/review-porting-2", "porting"),
+            ("/root/implement-1517-pr1b/review-pr-behaviour", "behaviour"),
+            ("/root/implement-1517-pr1b/review-recheck", "recheck"),
+            ("/root/implement-1517-pr1b/review-recheck-2", "recheck"),
+            ("/root/implement-1517-pr1b/review-base", "base"),
+            ("/root/implement-1517-pr1b/review-base-behaviour", "base"),
+            ("/root/implement-1517-pr1b/review-records", "scoped"),
+            ("/root/implement-1517-pr1b/review-records-porting", "scoped"),
+            ("/root/implement-1517-pr1b/review-simulation", "scoped"),
+            ("/root/implement-1517-pr1b/review-simulation-behaviour", "scoped"),
+            ("/root/implement-1517-pr1b/review-porting-control", "scoped"),
+            # A different PR's number or a doubled prefix stays scoped.
+            ("/root/review-999-behaviour", "scoped"),
+            ("/root/review-999-base-behaviour", "scoped"),
+            ("/root/review-170-review-behaviour", "scoped"),
         ):
-            self.assertEqual(review_start.stage(170, "/root/" + name), stage, name)
+            self.assertEqual(review_start.stage(170, agent), stage, agent)
+
+    def test_nested_reviewer_paths_keep_stage_one_rounds_and_scoped_kinds(self) -> None:
+        """#1755: nested `/root/implement-<...>/review-{behaviour,porting}`
+        reports count as round-1 Stage-1 reviews and allow a re-check, and
+        nested scoped names keep their kind (`simulation` vs `records`)."""
+        for name, expected_kind in (
+            ("review-behaviour", "behaviour"),
+            ("review-porting", "porting"),
+            ("review-recheck", "recheck"),
+            ("review-base", "base"),
+            ("review-base-behaviour", "base"),
+            ("review-records", "records"),
+            ("review-records-porting", "records"),
+            ("review-simulation", "simulation"),
+            ("review-simulation-behaviour", "simulation"),
+            ("review-porting-control", "records"),
+        ):
+            found = review_start.Review(name, review_start.stage(170, name), "1")
+            self.assertEqual(review_start.kind_of(170, found), expected_kind, name)
+
+        comments = [
+            comment(
+                1,
+                review(
+                    HEAD,
+                    "/root/implement-1517-pr1b/review-behaviour",
+                    "Disposition: findings to remediate, whole PR behaviour",
+                ),
+                "2026-12-01T01:00:00Z",
+            ),
+            comment(
+                2,
+                review(
+                    HEAD,
+                    "/root/implement-1517-pr1b/review-porting",
+                    "Disposition: accepted, whole PR porting",
+                ),
+                "2026-12-01T02:00:00Z",
+            ),
+        ]
+        facts = ci.independent_reviews(
+            170, comments, [], HEAD, "/root/implement-1517-pr1b"
+        )
+        self.assertEqual([r.stage for r in facts.reviews], ["behaviour", "porting"])
+        self.assertEqual(
+            review_start.rounds(
+                (r.stage for r in facts.reviews), review_start.FIRST_STAGE
+            ),
+            1,
+        )
+        self.assertIsNone(
+            review_start.refusal(
+                170, "recheck", facts.reviews, review_start.FIRST_STAGE
+            )
+        )
+        stage_one = ci.ci_review_gate.stage_one_reports(
+            170, review_start.FIRST_STAGE, facts
+        )
+        self.assertEqual(set(stage_one), {"behaviour", "porting"})
+        recheck = comment(
+            3,
+            review(
+                HEAD,
+                "/root/implement-1517-pr1b/review-recheck",
+                "Disposition: accepted, re-check",
+            ),
+            "2026-12-01T03:00:00Z",
+        )
+        after = ci.independent_reviews(
+            170, [*comments, recheck], [], HEAD, "/root/implement-1517-pr1b"
+        )
+        self.assertEqual(
+            review_start.rounds(
+                (r.stage for r in after.reviews), review_start.FIRST_STAGE
+            ),
+            2,
+        )
+        ctx = ci.ReviewContext(
+            "example/fork",
+            170,
+            PULL,
+            HEAD,
+            [{"filename": "src/a.cpp"}],
+            after.reports,
+            ci.Comparison([row(HEAD, "Fix: Done\n\nFound-by: review")], True),
+        )
+        self.assertFalse(ci.review_gate(ctx, after))
 
     def test_the_first_call_is_on_the_review_row_with_the_fixed_message(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
