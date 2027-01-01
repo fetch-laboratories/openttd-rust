@@ -18,7 +18,7 @@
     },
     "reason": "Converted OpenTTDVehicleSelectionServices from a hand-written struct in src/rust/vehicle_transaction_ffi.h (removing 10 hand-written lines and dropping list_clear/list_push) to abi::service_table! in rust/openttd-kernels/src/vehicle_transactions.rs per docs/porting.md#code-standards.",
     "existing_alternatives": "None: docs/porting.md#code-standards requires touched service tables to use abi::service_table!, which emits the generated header in place of the deleted hand-written struct.",
-    "retirement_condition": "When the remaining C++ callers of OpenTTDVehicleSelectionServices (src/vehiclelist.cpp, src/vehicle_cmd.cpp, and fleet_group_services.hpp) retire as C++ vehicle shells and service tables end.",
+    "retirement_condition": "When Rust callers stop receiving SelectionServices through the native fleet and mass service providers.",
     "retiring_owner": "#1501 (Phase 5 exit / C++ vehicle shell retirement)"
   },
   {

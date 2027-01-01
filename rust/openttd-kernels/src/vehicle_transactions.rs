@@ -284,6 +284,7 @@ pub(crate) fn depot_list<F: FnMut(VehicleRef, bool)>(
             return;
         }
         if vehicle_type == VehicleType::VEH_TRAIN {
+            crate::train::Handle::assert_from(|| handle.r#type());
             if handle.is_articulated_part()
                 || crate::ground_vehicle::is_rear_dualheaded(handle.subtype())
             {

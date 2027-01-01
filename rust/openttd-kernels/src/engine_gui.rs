@@ -194,16 +194,13 @@ pub fn draw_vehicle_engine(picture: &EnginePicture) {
     }
 }
 
-/// `GetTrainSpriteSize`, `GetRoadVehSpriteSize`, `GetShipSpriteSize` or `GetAircraftSpriteSize`, by
-/// the engine's own type: get the size of the sprite of an engine heading west (used for lists).
-///
-/// `image_type` is the context the sprite is used in.
-#[must_use]
-pub fn get_engine_sprite_size(engine: EngineID, image_type: EngineImageType) -> EngineSpriteSize {
-    let s = vehicle_resolver();
-    let e = crate::engine_capabilities::get(s.capabilities, engine);
-
-    match e.r#type() {
+fn engine_sprite_size(
+    s: &crate::newgrf_vehicle::Services,
+    r#type: VehicleType,
+    engine: EngineID,
+    image_type: EngineImageType,
+) -> EngineSpriteSize {
+    match r#type {
         VehicleType::VEH_TRAIN => crate::train::get_train_sprite_size(s, engine, image_type),
         VehicleType::VEH_ROAD => crate::road::get_road_veh_sprite_size(s, engine, image_type),
         VehicleType::VEH_SHIP => crate::ship_control::get_ship_sprite_size(s, engine, image_type),
@@ -212,6 +209,30 @@ pub fn get_engine_sprite_size(engine: EngineID, image_type: EngineImageType) -> 
         }
         _ => not_reached(),
     }
+}
+
+/// Get the size of the sprite of an engine heading west (used for lists), for a known vehicle type.
+///
+/// Dispatches to `GetTrainSpriteSize`, `GetRoadVehSpriteSize`, `GetShipSpriteSize` or
+/// `GetAircraftSpriteSize`. `image_type` is the context the sprite is used in.
+#[must_use]
+pub fn get_engine_sprite_size_for_type(
+    r#type: VehicleType,
+    engine: EngineID,
+    image_type: EngineImageType,
+) -> EngineSpriteSize {
+    engine_sprite_size(vehicle_resolver(), r#type, engine, image_type)
+}
+
+/// `GetTrainSpriteSize`, `GetRoadVehSpriteSize`, `GetShipSpriteSize` or `GetAircraftSpriteSize`, by
+/// the engine's own type: get the size of the sprite of an engine heading west (used for lists).
+///
+/// `image_type` is the context the sprite is used in.
+#[must_use]
+pub fn get_engine_sprite_size(engine: EngineID, image_type: EngineImageType) -> EngineSpriteSize {
+    let s = vehicle_resolver();
+    let e = crate::engine_capabilities::get(s.capabilities, engine);
+    engine_sprite_size(s, e.r#type(), engine, image_type)
 }
 
 /// `DrawVehicleEngine`, for the C++ windows.

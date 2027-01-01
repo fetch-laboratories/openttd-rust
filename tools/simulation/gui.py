@@ -8895,7 +8895,8 @@ industry_list = CTRL+SHIFT+J
     ),
     # Road, ship and aircraft depots with custom NewGRF widths (`_consistent_train_width == 0`),
     # loaded cargo tooltips, multi-column resize, vertical vs horizontal flags, hidden hangar
-    # rename, and `OrderBackup::Reset(tile)` on close separated from reopening.
+    # rename, and `OrderBackup::Reset` on open (`INVALID_TILE`, across depots) and on close
+    # (`tile`, separated from reopening).
     "gui-depot-types": Script(
         "32bpp-optimized",
         (
@@ -8938,11 +8939,41 @@ industry_list = CTRL+SHIFT+J
             # Cargo icon overlays in road depot (OnMouseLoop).
             SHOW_CARGO,
             HIDE_CARGO,
-            # OrderBackup::Reset(tile) on close: sell patched vehicle 60 (unit 29, orders 41, now
-            # wrapped to row 1 col 0 at 46, 62), close depot (posts CmdClearOrderBackup), then
-            # issue CmdStartStopVehicle from the open bus window BEFORE reopening the depot.
+            # OrderBackup::Reset(INVALID_TILE, true) on open: copy-clone patched vehicle 60
+            # (orders 41) and sell the clone (creates OrderBackup on tile 14152), then open the
+            # ship depot while the road depot stays open (posts CmdClearOrderBackup for tile 14152)
+            # before an intervening command from the open bus window.
+            together(
+                "road depot: copy-clone patched vehicle 60 and close cloned view",
+                click("", 218, 125),  # WID_D_CLONE
+                click("", 46, 62),  # clone vehicle 60 (unit 29, orders 41)
+                click("", 256, 140),  # close cloned view
+            ),
             drag(
-                "road depot: sell patched vehicle 60 (creates OrderBackup)",
+                "road depot: sell second ordered vehicle (creates OrderBackup on tile 14152)",
+                (108, 62),
+                (321, 56),
+            ),
+            at_tile(
+                click(
+                    "main view: open ship depot while road depot stays open (resets OrderBackup across depots)",
+                    320,
+                    240,
+                ),
+                40,
+                94,
+            ),
+            click(
+                "bus view: toggle bus between ship depot open and road depot close (orders CmdClearOrderBackup)",
+                111,
+                245,
+            ),
+            click("ship depot: close it", 256, 140),
+            # OrderBackup::Reset(tile) on close: sell the remaining ordered vehicle (orders 41, at
+            # row 1 col 0 = 46, 62), close depot (posts CmdClearOrderBackup), then issue
+            # CmdStartStopVehicle from the open bus window BEFORE reopening the depot.
+            drag(
+                "road depot: sell remaining ordered vehicle (creates OrderBackup)",
                 (46, 62),
                 (321, 56),
             ),

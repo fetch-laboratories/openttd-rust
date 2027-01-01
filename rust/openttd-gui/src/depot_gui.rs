@@ -49,7 +49,7 @@ use openttd_kernels::gui_api::{
     ceil_div, close_window_by_id, ctrl_pressed, cursor, draw_sprite_ignore_padding, draw_string,
     draw_string_in, find_window_by_id, first_shared, get_cmd_autoreplace_veh_msg,
     get_cmd_sell_all_veh_msg, get_cmd_sell_veh_msg, get_colour_gradient, get_encoded_string,
-    get_engine_sprite_size, get_height, get_param_max_digits, get_param_max_value,
+    get_engine_sprite_size_for_type, get_height, get_param_max_digits, get_param_max_value,
     get_scaled_sprite_size, get_string, get_string_bounding_box, get_window_class_for_vehicle_type,
     gfx_draw_line, is_custom_vehicle_sprite_num, is_enabled, is_free_wagon,
     iterate_sorted_cargo_specs, local_company, maxdim, new_window, order_backup_reset,
@@ -343,7 +343,7 @@ fn init_blocksize_for_vehicles(r#type: VehicleType, image_type: EngineImageType)
             continue;
         }
 
-        let sprite_size = get_engine_sprite_size(e.index(), image_type);
+        let sprite_size = get_engine_sprite_size_for_type(r#type, e.index(), image_type);
         if sprite_size.height > max_height {
             max_height = sprite_size.height;
         }
@@ -444,12 +444,23 @@ struct DepotVehiclePtData {
 }
 
 /// `DepotWindow::DepotGUIAction`.
+#[repr(transparent)]
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum DepotGUIAction {
-    Error,
-    DragVehicle,
-    ShowVehicle,
-    StartStop,
+struct DepotGUIAction(u8);
+
+impl DepotGUIAction {
+    const MODE_ERROR: Self = Self(0);
+    const MODE_DRAG_VEHICLE: Self = Self(1);
+    const MODE_SHOW_VEHICLE: Self = Self(2);
+    const MODE_START_STOP: Self = Self(3);
+}
+
+/// `AllEqual`: checks if all elements of `vehicles` are equal with respect to `pred`,
+/// testing adjacent pairs as `std::adjacent_find(..., std::not_fn(pred)) == end` does.
+fn all_equal(vehicles: &[VehicleID], pred: impl Fn(VehicleRef, VehicleRef) -> bool) -> bool {
+    vehicles
+        .windows(2)
+        .all(|pair| pred(VehicleRef::get(pair[0]), VehicleRef::get(pair[1])))
 }
 
 /// `DepotSellAllConfirmationCallback`: sell all vehicles in the depot if confirmed.
@@ -787,15 +798,15 @@ impl DepotWindow {
         match self.r#type {
             VehicleType::VEH_TRAIN => {
                 if wagon {
-                    return DepotGUIAction::Error;
+                    return DepotGUIAction::MODE_ERROR;
                 }
                 if xm <= self.flag_size.get().width {
-                    return DepotGUIAction::StartStop;
+                    return DepotGUIAction::MODE_START_STOP;
                 }
             }
             VehicleType::VEH_ROAD => {
                 if xm <= self.flag_size.get().width {
-                    return DepotGUIAction::StartStop;
+                    return DepotGUIAction::MODE_START_STOP;
                 }
             }
             VehicleType::VEH_SHIP | VehicleType::VEH_AIRCRAFT => {
@@ -803,12 +814,12 @@ impl DepotWindow {
                     .wrapping_add(widget_dimensions().vsep_normal)
                     .cast_unsigned();
                 if xm <= self.flag_size.get().width && ym >= threshold {
-                    return DepotGUIAction::StartStop;
+                    return DepotGUIAction::MODE_START_STOP;
                 }
             }
             _ => not_reached(),
         }
-        DepotGUIAction::ShowVehicle
+        DepotGUIAction::MODE_SHOW_VEHICLE
     }
 
     /// `GetVehicleFromDepotWndPt`: hit-test a point inside the depot matrix.
@@ -828,6 +839,11 @@ impl DepotWindow {
             x = matrix_widget.current_x().cast_signed().wrapping_sub(x);
         }
 
+        let none = (
+            DepotGUIAction::MODE_ERROR,
+            None,
+            DepotVehiclePtData::default(),
+        );
         let resize = w.resize();
         let (xt, xm) = if self.r#type == VehicleType::VEH_TRAIN {
             (0_u32, x.cast_unsigned())
@@ -835,7 +851,7 @@ impl DepotWindow {
             let xt = x.cast_unsigned() / resize.step_width;
             let xm = x.cast_unsigned() % resize.step_width;
             if xt >= self.num_columns.get() {
-                return (DepotGUIAction::Error, None, DepotVehiclePtData::default());
+                return none;
             }
             (xt, xm)
         };
@@ -868,15 +884,12 @@ impl DepotWindow {
             if self.r#type == VehicleType::VEH_TRAIN {
                 // End the dragging
                 return (
-                    DepotGUIAction::DragVehicle,
+                    DepotGUIAction::MODE_DRAG_VEHICLE,
                     None,
-                    DepotVehiclePtData {
-                        head: None,
-                        wagon: None,
-                    },
+                    DepotVehiclePtData::default(),
                 );
             }
-            return (DepotGUIAction::Error, None, DepotVehiclePtData::default()); // empty block, so no vehicle is selected
+            return none; // empty block, so no vehicle is selected
         };
 
         let veh = VehicleRef::get(veh_id);
@@ -892,6 +905,7 @@ impl DepotWindow {
 
         let mut d = DepotVehiclePtData::default();
         if self.r#type == VehicleType::VEH_TRAIN {
+            train::Handle::assert_from(|| veh.r#type());
             d.head = Some(veh);
             d.wagon = Some(veh);
         }
@@ -901,7 +915,7 @@ impl DepotWindow {
         }
 
         if self.r#type != VehicleType::VEH_TRAIN {
-            return (DepotGUIAction::DragVehicle, Some(veh), d);
+            return (DepotGUIAction::MODE_DRAG_VEHICLE, Some(veh), d);
         }
 
         // Clicking on the counter
@@ -911,9 +925,9 @@ impl DepotWindow {
                 .wrapping_sub(self.count_width.get())
         {
             let mode = if wagon {
-                DepotGUIAction::Error
+                DepotGUIAction::MODE_ERROR
             } else {
-                DepotGUIAction::ShowVehicle
+                DepotGUIAction::MODE_SHOW_VEHICLE
             };
             return (mode, Some(veh), d);
         }
@@ -933,7 +947,7 @@ impl DepotWindow {
 
         d.wagon = cur.map(VehicleRef::first_engine_part);
 
-        (DepotGUIAction::DragVehicle, Some(veh), d)
+        (DepotGUIAction::MODE_DRAG_VEHICLE, Some(veh), d)
     }
 
     /// `DepotClick`: handle click in the depot matrix.
@@ -945,9 +959,9 @@ impl DepotWindow {
         }
 
         match mode {
-            DepotGUIAction::Error => {} // invalid
+            DepotGUIAction::MODE_ERROR => {} // invalid
 
-            DepotGUIAction::DragVehicle => {
+            DepotGUIAction::MODE_DRAG_VEHICLE => {
                 // start dragging of vehicle
                 if let Some(veh) = v
                     && vehicle_clicked(veh)
@@ -970,19 +984,25 @@ impl DepotWindow {
                 }
             }
 
-            DepotGUIAction::ShowVehicle => {
+            DepotGUIAction::MODE_SHOW_VEHICLE => {
                 // show info window
                 show_vehicle_view_window(v.expect("MODE_SHOW_VEHICLE always yields a vehicle"));
             }
 
-            DepotGUIAction::StartStop => {
+            DepotGUIAction::MODE_START_STOP => {
                 // click start/stop flag
                 start_stop_vehicle(v.expect("MODE_START_STOP always yields a vehicle"), false);
             }
+
+            _ => not_reached(),
         }
     }
 
     /// `SetupWidgetData`: set up vehicle-specific widgets (mainly sprites and strings).
+    ///
+    /// Only use this function if the widget is used for several vehicle types and each has
+    /// different text/sprites. If the widget is only used for a single vehicle type, or the same
+    /// text/sprites are used every time, use the nested widget array to initialize the widget.
     fn setup_widget_data(&self, w: WindowRef, r#type: VehicleType) {
         w.core_widget(WID_D_STOP_ALL)
             .set_tool_tip(for_type(STR_DEPOT_MASS_STOP_DEPOT_TRAIN_TOOLTIP, r#type));
@@ -1390,7 +1410,9 @@ impl WindowHandler for DepotWindow {
                     scale_sprite_trad(VEHICLEINFO_FULL_VEHICLE_WIDTH.cast_signed()).cast_unsigned();
                 for &vid in &lists.vehicle_list {
                     let mut width = 0_u32;
-                    let mut v = Some(VehicleRef::get(vid));
+                    let head = VehicleRef::get(vid);
+                    train::Handle::assert_from(|| head.r#type());
+                    let mut v = Some(head);
                     while let Some(u) = v {
                         width = width
                             .wrapping_add(train::get_display_image_width(u, None).cast_unsigned());
@@ -1561,7 +1583,7 @@ impl WindowHandler for DepotWindow {
         let Some(v) = v else {
             return false;
         };
-        if mode != DepotGUIAction::DragVehicle {
+        if mode != DepotGUIAction::MODE_DRAG_VEHICLE {
             return false;
         }
 
@@ -1664,48 +1686,53 @@ impl WindowHandler for DepotWindow {
         true
     }
 
+    /// `OnVehicleSelect(begin, end)`: clones a vehicle from a vehicle list. If this doesn't make
+    /// sense (because not all vehicles in the list have the same orders), then it displays an
+    /// error.
+    ///
+    /// This always returns true, which indicates that the contextual action handled the mouse
+    /// click. It is correct behaviour to always handle the click even though an error is
+    /// displayed, because users aren't going to expect the default action to be performed just
+    /// because they overlooked that cloning doesn't make sense.
     fn on_vehicles_select(&self, w: WindowRef, vehicles: &[VehicleID]) -> bool {
-        let Some((&first_id, rest)) = vehicles.split_first() else {
+        let Some(&first_id) = vehicles.first() else {
             return true;
         };
-        let first = VehicleRef::get(first_id);
-        let same_engines = rest
-            .iter()
-            .all(|&id| vehicles_have_same_engine_list(first, VehicleRef::get(id)));
+        let same_engines = all_equal(vehicles, vehicles_have_same_engine_list);
 
         if ctrl_pressed() {
             // If CTRL is pressed: If all the vehicles in this list share orders, then copy orders
             if same_engines {
-                if rest
-                    .iter()
-                    .all(|&id| first_shared(first) == first_shared(VehicleRef::get(id)))
-                {
+                if all_equal(vehicles, |v1, v2| first_shared(v1) == first_shared(v2)) {
                     self.on_vehicle_select(w, first_id);
                 } else {
                     Self::show_list_clone_error(
-                        first.r#type(),
+                        VehicleRef::get(first_id).r#type(),
                         STR_ERROR_CAN_T_SHARE_ORDER_VEHICLE_LIST,
                     );
                 }
             } else {
-                Self::show_list_clone_error(first.r#type(), STR_ERROR_CAN_T_CLONE_VEHICLE_LIST);
+                Self::show_list_clone_error(
+                    VehicleRef::get(first_id).r#type(),
+                    STR_ERROR_CAN_T_CLONE_VEHICLE_LIST,
+                );
             }
         } else {
             // If CTRL is not pressed: If all the vehicles in this list have the same orders, then copy orders
             if same_engines {
-                if rest
-                    .iter()
-                    .all(|&id| vehicles_have_same_order_list(first, VehicleRef::get(id)))
-                {
+                if all_equal(vehicles, vehicles_have_same_order_list) {
                     self.on_vehicle_select(w, first_id);
                 } else {
                     Self::show_list_clone_error(
-                        first.r#type(),
+                        VehicleRef::get(first_id).r#type(),
                         STR_ERROR_CAN_T_COPY_ORDER_VEHICLE_LIST,
                     );
                 }
             } else {
-                Self::show_list_clone_error(first.r#type(), STR_ERROR_CAN_T_CLONE_VEHICLE_LIST);
+                Self::show_list_clone_error(
+                    VehicleRef::get(first_id).r#type(),
+                    STR_ERROR_CAN_T_CLONE_VEHICLE_LIST,
+                );
             }
         }
 
@@ -1770,7 +1797,7 @@ impl WindowHandler for DepotWindow {
         }
 
         let (mode, _, gdvp) = self.get_vehicle_from_depot_wnd_pt(w, pt.x, pt.y);
-        if mode != DepotGUIAction::DragVehicle {
+        if mode != DepotGUIAction::MODE_DRAG_VEHICLE {
             return;
         }
 
@@ -1810,7 +1837,7 @@ impl WindowHandler for DepotWindow {
 
                 if self.r#type == VehicleType::VEH_TRAIN {
                     let (mode, _, gdvp) = self.get_vehicle_from_depot_wnd_pt(w, pt.x, pt.y);
-                    if mode == DepotGUIAction::DragVehicle && sel != VehicleID::Invalid {
+                    if mode == DepotGUIAction::MODE_DRAG_VEHICLE && sel != VehicleID::Invalid {
                         if gdvp.wagon.is_some_and(|wagon| wagon.index() == sel) && ctrl_pressed() {
                             let v = VehicleRef::get(sel);
                             CmdReverseTrainDirection {
@@ -1833,7 +1860,7 @@ impl WindowHandler for DepotWindow {
                     }
                 } else {
                     let (mode, v, _) = self.get_vehicle_from_depot_wnd_pt(w, pt.x, pt.y);
-                    if mode == DepotGUIAction::DragVehicle
+                    if mode == DepotGUIAction::MODE_DRAG_VEHICLE
                         && let Some(veh) = v
                         && sel == veh.index()
                     {

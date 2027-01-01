@@ -164,6 +164,7 @@ pub use crate::engine_gui::VehicleCellSize;
 pub use crate::engine_gui::draw_vehicle_engine;
 pub use crate::engine_gui::get_engine_category_name;
 pub use crate::engine_gui::get_engine_sprite_size;
+pub use crate::engine_gui::get_engine_sprite_size_for_type;
 pub use crate::engine_type::EngineDisplayFlag;
 pub use crate::engine_type::EngineDisplayFlags;
 pub use crate::engine_type::EngineID;
