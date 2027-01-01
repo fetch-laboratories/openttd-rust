@@ -300,8 +300,7 @@ def fresh_generators(out: Path, tools: Path, exe: str) -> None:
 def redirected_console(out: Path, build: Path) -> None:
     """A game that has a console keeps the stderr its caller redirected, though `-d` asks
     for a console: what every harness run on Windows reads (windows_console.py). Its list of
-    drivers names XAudio2, whose library's name CMake reads from the SDK and passes to Rust
-    (#1521)."""
+    drivers names XAudio2, DirectMusic, and Win32 music drivers."""
     command = [
         str(console_copy(build / "openttd.exe")),
         "-X",
@@ -320,13 +319,16 @@ def redirected_console(out: Path, build: Path) -> None:
             )
             if name == "pipe":
                 output.write(result.stderr)
-        if (
-            result.returncode
-            or b"Unknown debug level 'invaliddebug'" not in log.read_bytes()
-        ):
+        content = log.read_bytes()
+        if result.returncode or b"Unknown debug level 'invaliddebug'" not in content:
             raise RuntimeError(f"Windows redirected diagnostics missing: {log}")
-        if b"xaudio2: XAudio2 Sound Driver" not in log.read_bytes():
-            raise RuntimeError(f"The game lists no XAudio2 driver: {log}")
+        for expected in (
+            b"xaudio2: XAudio2 Sound Driver",
+            b"dmusic: DirectMusic MIDI Driver",
+            b"win32: Win32 Music Driver",
+        ):
+            if expected not in content:
+                raise RuntimeError(f"The game lists no {expected.decode()!r}: {log}")
 
 
 def main() -> None:
