@@ -4427,19 +4427,29 @@ giant_screenshot = SHIFT+X
             drag("join window: resize smaller again", (193, 201), (193, 70)),
             wheel("join window: scroll down to bottom", 90, 56, -2),
             click("join window: join scrolled station", 90, 74),
-            # Demolish station E at (2,-2) so it is !IsInUse(), then test IsInsideBS & strict < station_spread.
+            # Build station F at (0,-2) after E at (2,-2) and demolish both so they are !IsInUse().
+            # A 3x1 proposal at (0,-2)..(2,-2) visits F before E in footprint tile order, while
+            # BaseStation::Iterate() visits E (older ID) before F and adds E first via IsInsideBS.
+            click("main view: build station F after E", *tile_at(0, -2)),
             key("rail toolbar: choose dynamite", "6"),
-            click("main view: demolish station E", *tile_at(2, -2)),
-            key("rail toolbar: choose the station", "9"),
-            with_ctrl(
-                click("main view: ask to join on deleted station tile", *tile_at(2, -2))
+            together(
+                "main view: demolish stations E and F",
+                click("", *tile_at(2, -2)),
+                click("", *tile_at(0, -2)),
             ),
-            # Select 3x1 platform length and Ctrl+click extending away from deleted station while
-            # join window is open: tests abort + UpdateTileSelection + reopen.
+            key("rail toolbar: choose the station", "9"),
             click("rail picker: choose length 3", 345, 185),
             with_ctrl(
                 click(
-                    "main view: 3x1 proposal extending away from deleted station",
+                    "main view: 3x1 proposal covering deleted stations F and E",
+                    *tile_at(0, -2),
+                )
+            ),
+            # With join window still open (no picker click in between), Ctrl+click a second 3x1
+            # proposal extending away from E: tests abort + UpdateTileSelection + reopen.
+            with_ctrl(
+                click(
+                    "main view: replace open join window with 3x1 proposal away from E",
                     *tile_at(4, -2),
                 )
             ),
