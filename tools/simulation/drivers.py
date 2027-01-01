@@ -22,6 +22,7 @@ import os
 import re
 import signal
 import subprocess
+import time
 from collections.abc import Mapping
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
@@ -98,8 +99,10 @@ class Case:
     writes: bytes = b""
     # What the console's log must hold in both games.
     logs: str = ""
-    # Whether the game starts from a save at the end of a month.
-    from_save: bool = False
+    # Ticks before the next month in the generated save, or 0 to not write one.
+    from_save_ticks: int = 0
+    # Lower bound on each game's wall time in seconds, or 0 for none.
+    min_seconds: float = 0.0
     music: Music | None = None
 
 
@@ -321,7 +324,7 @@ MUSIC_CASES = (
             },
         ),
         options=(ONE_THREAD, "-snull", "-mextmidi", *GAME[:4], "-g", "month-end.sav"),
-        from_save=True,
+        from_save_ticks=4,
         # Only a game that was loaded comes to the end of its month.
         logs="There is no MIDI file loaded currently",
     ),
@@ -453,8 +456,66 @@ CASES = (
             "month-end.sav",
         ),
         contents={**AT_MONTHS_END, "work/scripts/leave.scr": EXIT_SCRIPT},
-        from_save=True,
+        from_save_ticks=4,
         writes=b"video_hw_accel = true",
+    ),
+    # SDL driver parameters, startup errors, auto-resolution quirk, and threaded loop pace (#1522).
+    Case(
+        "video-display",
+        ("-vsdl:display=0", "-snull", "-mnull", *GAME),
+        ("Successfully loaded video driver 'sdl'",),
+        env=DUMMY_VIDEO,
+        contents={"work/scripts/game_start.scr": EXIT_SCRIPT},
+    ),
+    Case(
+        "video-bad-display",
+        ("-vsdl:display=x", "-snull", "-mnull", *GAME),
+        (invalid("display", "x"),),
+        exit=1,
+        env=DUMMY_VIDEO,
+    ),
+    # With `SDL_MOUSE_AUTO_CAPTURE=1` in the environment, `SDL_SetHint(..., "0")` returns false
+    # and the driver refuses to start; omitting `:no_mouse_capture` succeeds. The passing hint call
+    # itself is also observed in `gui-window`'s `gui-calls.txt`.
+    Case(
+        "video-no-mouse-capture",
+        ("-vsdl:no_mouse_capture", "-snull", "-mnull", *GAME),
+        ("Unable to load driver 'sdl'. The error was: ",),
+        exit=1,
+        env={**DUMMY_VIDEO, "SDL_MOUSE_AUTO_CAPTURE": "1"},
+    ),
+    Case(
+        "video-null-blitter",
+        ("-vsdl", "-snull", "-mnull", "-b", "null", *GAME[2:]),
+        ("Only real blitters supported",),
+        exit=1,
+        env=DUMMY_VIDEO,
+    ),
+    Case(
+        "video-named-fails",
+        ("-vsdl", "-snull", "-mnull", *GAME),
+        ("Unable to load driver 'sdl'. The error was: ",),
+        exit=1,
+        env={"SDL_VIDEODRIVER": "none-such"},
+    ),
+    Case(
+        "video-auto-resolution",
+        ("-vsdl", "-snull", "-mnull", "-b", "8bpp-simple", *GAME[4:]),
+        ("SDL2: using mode 640x480", "Successfully loaded video driver 'sdl'"),
+        env=DUMMY_VIDEO,
+        misc=b"resolution = 0,0",
+        contents={"work/scripts/game_start.scr": EXIT_SCRIPT},
+        writes=b"resolution = 640,480",
+    ),
+    # 74 ticks of 27 ms are 2.0 s, and the loop may catch up five; 1.8 s catches an unpaced loop.
+    Case(
+        "loop-pace",
+        ("-vsdl", "-snull", "-mnull", *GAME[:4], "-g", "month-end.sav"),
+        ("Successfully loaded video driver 'sdl'", "using thread for game-loop"),
+        env=DUMMY_VIDEO,
+        contents={**AT_MONTHS_END, "work/scripts/leave.scr": EXIT_SCRIPT},
+        from_save_ticks=74,
+        min_seconds=1.8,
     ),
 )
 
@@ -489,14 +550,18 @@ class Observation:
     converted: dict[str, bytes]
     # Whether a player goes on after the game.
     player_left: bool
+    seconds: float
 
 
-def month_end(target: Path) -> bytes:
-    """A save four ticks before a new month, since a song starts only in the second."""
+def month_end(target: Path, ticks_before: int = 4) -> bytes:
+    """A save `ticks_before` ticks before a new month (74 ticks per day)."""
     source = core.ROOT / "migration/saves/water-ferry.sav"
     today = date.fromordinal(core.save_moment(source)[0] - DAYS_OF_YEAR_0 + 1)
     first = (today.replace(day=1) + timedelta(days=31)).replace(day=1)
-    last = {"date": first.toordinal() + DAYS_OF_YEAR_0 - 2, "date_fract": 70}
+    last = {
+        "date": first.toordinal() + DAYS_OF_YEAR_0 - 2,
+        "date_fract": 74 - ticks_before,
+    }
     fields = {**last, **{f"economy_{name}": value for name, value in last.items()}}
     core.patch(source, target, {"DATE": {0: fields}})
     return target.read_bytes()
@@ -525,8 +590,8 @@ def start(role: str, case: Case, run: Path, job: core.Job) -> Observation:
         CONFIG_FILE: CONFIG % (case.misc, unasked, songs.settings),
         **case.contents,
     }
-    if case.from_save:
-        contents[SAVE] = month_end(run.with_suffix(".sav"))
+    if case.from_save_ticks:
+        contents[SAVE] = month_end(run.with_suffix(".sav"), case.from_save_ticks)
     files.lay_out(files.Case(case.name, (), contents), run, binary, game)
     for name, data in contents.items():
         if data.startswith(b"#!"):
@@ -542,6 +607,7 @@ def start(role: str, case: Case, run: Path, job: core.Job) -> Observation:
         "XDG_CONFIG_HOME": str(run / "config"),
         **case.env,
     }
+    started = time.monotonic()
     try:
         completed = core.run_own_game(
             command, run, cwd=run / "work", env=env, timeout=job.timeout
@@ -550,6 +616,7 @@ def start(role: str, case: Case, run: Path, job: core.Job) -> Observation:
     except subprocess.TimeoutExpired as error:
         # What the game did until then says more than that it did not end.
         code, stderr = TIMED_OUT, error.stderr or b""
+    elapsed = time.monotonic() - started
     player_left = end_player(run)
     text = stderr.decode(errors="surrogateescape")
     # The time in front of a debug line, and the game's own folder.
@@ -572,6 +639,7 @@ def start(role: str, case: Case, run: Path, job: core.Job) -> Observation:
             for path in sorted((run / CONVERTED).rglob("*.mid"))
         },
         player_left,
+        elapsed,
     )
 
 
@@ -622,6 +690,12 @@ def run_case(case: Case, folder: Path, job: core.Job) -> tuple[int, list[str]]:
         for role, game in zip(core.ROLES, (reference, candidate), strict=True)
         if game.player_left
     ]
+    if case.min_seconds:
+        problems += [
+            f"{case.name}: the {role} finished in {game.seconds:.2f} s (< {case.min_seconds} s)"
+            for role, game in zip(core.ROLES, (reference, candidate), strict=True)
+            if game.seconds < case.min_seconds
+        ]
     pairs = (
         ("stderr", reference.lines, candidate.lines),
         ("tree", reference.tree, candidate.tree),

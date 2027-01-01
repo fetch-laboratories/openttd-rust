@@ -39,6 +39,7 @@ if __name__ == "__main__":
 
 from . import (
     base_sets,
+    content_protocol,
     core,
     drawn_industries,
     drawn_stations,
@@ -52,6 +53,7 @@ from . import (
     newgrf_income,
     newgrf_industries,
     newgrf_pickers,
+    newgrf_settings,
     newgrf_trams,
     objective_records,
     preload,
@@ -69,7 +71,7 @@ from .objective_records import EVERYONE, Goal, Page, PageElement, Records, Row, 
 from .registry import sanitized
 
 LIBRARY_SOURCE = ROOT / "rust/openttd-gui-input/src/lib.rs"
-SCRIPT, RECORD = "gui-script.txt", "gui-record.bin"
+SCRIPT, RECORD, CALLS = "gui-script.txt", "gui-record.bin", "gui-calls.txt"
 SAVE = ROOT / "migration/saves/padhattan-ridge-1996.sav"
 # The same company four years later, with helicopters.
 LATER_SAVE = ROOT / "migration/saves/padhattan-ridge-2000.sav"
@@ -97,7 +99,14 @@ KEYS = {
     **{"insert": (73, 0x40000049), "page up": (75, 0x4000004B)},
     **{"page down": (78, 0x4000004E)},
     **{"minus": (45, 45), "equals": (46, 61)},
+    **{"left bracket": (47, 91), "right bracket": (48, 93), "backslash": (49, 92)},
+    **{"semicolon": (51, 59), "quote": (52, 39), "comma": (54, 44)},
+    **{"period": (55, 46), "slash": (56, 47)},
+    **{"numpad divide": (84, 0x40000054), "numpad multiply": (85, 0x40000055)},
     **{"numpad minus": (86, 0x40000056), "numpad plus": (87, 0x40000057)},
+    **{"numpad enter": (88, 0x40000058), "numpad period": (99, 0x40000063)},
+    **{f"numpad {i + 1}": (89 + i, 0x40000059 + i) for i in range(9)},
+    **{"numpad 0": (98, 0x40000062)},
     **{"home": (74, 0x4000004A), "delete": (76, 127), "end": (77, 0x4000004D)},
     **{"right": (79, 0x4000004F), "left": (80, 0x40000050)},
     **{"down": (81, 0x40000051), "up": (82, 0x40000052)},
@@ -341,6 +350,27 @@ def close(label: str, wait: int = 10) -> Step:
     return Step(label, "quit", (), ("quit",), wait)
 
 
+def resize(label: str, width: int, height: int, wait: int = 10) -> Step:
+    """Resize the window and deliver SDL's resulting window events."""
+    return Step(
+        label,
+        f"resize {width}x{height}",
+        (),
+        (f"resize {width} {height}", "system"),
+        wait,
+    )
+
+
+def with_system(step: Step) -> Step:
+    """The step, followed by SDL's own queued window events."""
+    return replace(step, act=(*step.act, "round 1", "system"))
+
+
+def window_event(label: str, kind: str, wait: int = 10) -> Step:
+    """Deliver a single synthetic window event (`enter`, `leave` or `exposed`)."""
+    return Step(label, kind, (), (kind,), wait)
+
+
 def hold_keys(label: str, *names: str, wait: int = 10) -> tuple[Step, Step]:
     """Press modifier keys that stay down for the steps after it, and the step that lets
     them go."""
@@ -470,8 +500,12 @@ class Script:
     without: tuple[str, ...] = ()
     # Whether the games draw through OpenGL: the environment of such a script beside `OPENGL`.
     opengl: Mapping[str, str] | None = None
+    # Extra driver parameters beside `no_threads` (e.g. `no_mouse_capture`).
+    video_params: tuple[str, ...] = ()
     # The blitters that the original must take by itself, in this order, in place of `blitter`.
     chooses: tuple[str, ...] = ()
+    # Whether the game skips its first scan of NewGRF files (`-Q`).
+    skip_newgrf_scan: bool = False
 
 
 # The main toolbar's buttons that open a menu, by the middle of each.
@@ -1045,6 +1079,29 @@ def quarters_end(save: Path) -> Path:
     }
     changes = {"PLYR": ratings, **at_months_end(save, 22, 29)}  # From 8 to 30 June.
     core.patch(save, target, changes, ai="human")
+    return target
+
+
+def news_styles_save(save: Path) -> Path:
+    """The 2000 save paused four ticks before 2002, in Deutsche Mark, with an expiring
+    subsidy on 1 January 2002 and a road vehicle reaching max age on 2 January 2002."""
+    target = save.with_name("news-styles.sav")
+    end = at_months_end(save, 369, 30)
+    changes = {
+        **end,
+        "DATE": {0: {**end["DATE"][0], "date_fract": 70, "economy_date_fract": 70}},
+        "PATS": {
+            0: {
+                **PAUSED_WORK,
+                "economy.found_town": 1,
+                "difficulty.infinite_money": 1,
+                "locale.currency": 8,  # CURRENCY_DEM -> Euro in 2002.
+            }
+        },
+        "VEHS": {12: {"roadveh[0]/common[0]/age": 5488}},
+        "SUBS": {0: {"remaining": 1}},
+    }
+    core.patch(save, target, changes)
     return target
 
 
@@ -1822,6 +1879,18 @@ def found_town(x: int, y: int, right_to_left: bool = False) -> Step:
         f"found a town at {x},{y}",
         choose("", (menu, 11), 38),
         *(click("", button, 47), click("", x, y)),
+    )
+
+
+def found_towns_on(label: str, *tiles: tuple[int, int]) -> Step:
+    """Open the Found Town window, found a town on each clear tile, and close it."""
+    places = [at_tile(click("", 320, 240, 2), *tile) for tile in tiles]
+    return together(
+        label,
+        choose("", (MENUS["towns"], 11), 38, 4),
+        click("", 66, 47, 2),
+        *places,
+        key("", "shift+delete", 2),
     )
 
 
@@ -4874,6 +4943,114 @@ giant_screenshot = SHIFT+X
             move("move the cursor in the larger window", 300, 500),
         ),
         save=LATER_SAVE,
+        opengl={},
+    ),
+    # The SDL2 window lifecycle, resizing (including below 64x64), exposed/leave/enter events,
+    # rightclick_emulate, Alt+Enter and Game Options fullscreen, and Tab fast-forward (#1522).
+    "gui-window": Script(
+        "8bpp-optimized",
+        (
+            resize("resize the window larger", 800, 600),
+            resize("resize the window smaller", 500, 380),
+            resize("resize the window below 64 by 64", 40, 30),
+            resize("resize the window back to 640 by 480", 640, 480),
+            unseen(window_event("expose the window", "exposed")),
+            window_event("mouse leaves the window", "leave"),
+            window_event("mouse enters the window", "enter"),
+            with_ctrl(drag("right-click scroll by Ctrl+drag", (320, 240), (260, 200))),
+            *GRAPHICS_OPTIONS,
+            with_system(key("toggle full screen on by Alt+Enter", "alt+return")),
+            with_system(key("toggle full screen off by Alt+Enter", "alt+return")),
+            resize("resize the window back to 640 by 480 again", 640, 480),
+            with_system(click("game options: turn full screen on", 143, 262)),
+            key("close the game options", "delete"),
+            key("end the pause", "f1"),
+            key("fast forward by holding Tab", "tab", wait=10, held=30),
+        ),
+        ("CmdPause",),
+        settings={
+            "misc": {"rightclick_emulate": "true"},
+            "gui": {"fast_forward_speed_limit": 300, "scroll_mode": 0},
+        },
+        video_params=("no_mouse_capture",),
+    ),
+    # Every key of SDL's `_vk_mapping` that no other script presses, each bound to a distinct
+    # window-opening hotkey so swapping any two keys changes the screen, plus toggling VSync in
+    # the game options under `sdl-opengl` (#1522).
+    "gui-sdl-keys": Script(
+        "32bpp-optimized",
+        (
+            *(
+                step
+                for name, action in (
+                    ("0", "smallmap"),
+                    ("numpad 0", "smallmap"),
+                    ("numpad 1", "town_list"),
+                    ("numpad 2", "subsidies"),
+                    ("numpad 3", "station_list"),
+                    ("numpad 4", "finances"),
+                    ("numpad 5", "companies"),
+                    ("numpad 6", "story_book"),
+                    ("numpad 7", "goal_list"),
+                    ("numpad 8", "graphs"),
+                    ("numpad 9", "league"),
+                    ("y", "industry_list"),
+                    ("numpad divide", "train_list"),
+                    ("numpad multiply", "roadveh_list"),
+                    ("numpad minus", "ship_list"),
+                    ("numpad plus", "aircraft_list"),
+                    ("numpad enter", "build_rail"),
+                    ("numpad period", "build_road"),
+                    ("slash", "build_docks"),
+                    ("semicolon", "build_airport"),
+                    ("left bracket", "build_trees"),
+                    ("backslash", "music"),
+                    ("right bracket", "ai_debug"),
+                    ("quote", "terraform"),
+                    ("comma", "extra_viewport"),
+                    ("period", "sign_list"),
+                )
+                for step in (
+                    key(f"open {action} with {name}", name, wait=2),
+                    key(f"close {action}", "delete", wait=2),
+                )
+            ),
+            *GRAPHICS_OPTIONS,
+            click("game options: turn vsync on", 143, 294, wait=4),
+            click("game options: turn vsync off", 143, 294, wait=10),
+        ),
+        files={
+            "hotkeys.cfg": """\
+[maintoolbar]
+smallmap = 0
+town_list = 1
+subsidies = 2
+station_list = 3
+finances = 4
+companies = 5
+story_book = 6
+goal_list = 7
+graphs = 8
+league = 9
+industry_list = Y
+train_list = NUM_DIV
+roadveh_list = NUM_MUL
+ship_list = NUM_MINUS
+aircraft_list = NUM_PLUS
+zoomin =
+zoomout =
+build_rail = NUM_ENTER
+build_road = NUM_DOT
+build_docks = SLASH
+build_airport = SEMICOLON
+build_trees = L_BRACKET
+music = BACKSLASH
+ai_debug = R_BRACKET
+terraform = SINGLEQUOTE
+extra_viewport = COMMA
+sign_list = PERIOD
+"""
+        },
         opengl={},
     ),
     # What `viewport.cpp` draws. The view starts at 2x out, two levels from the last.
@@ -8414,6 +8591,314 @@ industry_list = CTRL+SHIFT+J
         additions=Additions(),
         changes={"PATS": {0: PAUSED_WORK}},
     ),
+    # Small renewal-failed message (caption, group button, body, close box) and two thin
+    # messages with a tile (click, Ctrl+click, 16,650 ms rollover, Space to close).
+    "gui-news": Script(
+        "32bpp-optimized",
+        (
+            found_towns_on("found two towns", (36, 26), (80, 32)),
+            click("main toolbar: end the pause", 10, 11),
+            pause("first thin newspaper slides in", 100),
+            click("main toolbar: pause", 10, 11),
+            click("thin newspaper: click its body to scroll to the town", 320, 366),
+            click(
+                "thin newspaper: Ctrl+click its body for an extra viewport",
+                320,
+                366,
+                ctrl=True,
+            ),
+            click("extra viewport: close it", 6, 30),
+            click("main toolbar: end the pause for the timer", 10, 11),
+            pause("wait past 16,650 ms so the second thin newspaper follows", 1050),
+            click("main toolbar: pause on the second thin newspaper", 10, 11),
+            key("thin newspaper: close by Space", "space"),
+            click("main toolbar: end the pause for the small message", 10, 11),
+            pause("small renewal-failed newspaper slides in", 100),
+            click("main toolbar: pause on the small newspaper", 10, 11),
+            click("small newspaper: click its caption to open the vehicle", 318, 386),
+            click("small newspaper: click its group button", 451, 386),
+            click("small newspaper: click its body to scroll to the vehicle", 320, 456),
+            click("group window: close it", 18, 30),
+            together(
+                "vehicle view: turn Road Vehicle #17 around and send it to depot",
+                click("", 241, 65, 2),
+                click("", 241, 47, 2),
+                click("", 6, 30, 2),
+            ),
+            together(
+                "queue newer full news: road reconstruction in Prutown",
+                at_tile(click("", 320, 225, 4), 36, 26),
+                click("", 42, 179, 4),
+                click("", 340, 195, 4),
+                click("", 424, 299, 4),
+                click("", 272, 30, 2),
+                click("", 6, 30, 2),
+            ),
+            click(
+                "main toolbar: end the pause so the vehicle enters the depot", 10, 11
+            ),
+            pause("wait for Road Vehicle #17 to enter the depot", 280),
+            click("main toolbar: pause once the vehicle is in the depot", 10, 11),
+            at_tile(click("main view: open road depot", 320, 240), 45, 84),
+            drag(
+                "depot: sell Road Vehicle #17 so the newer road-rebuilding news follows",
+                (28, 45),
+                (316, 51),
+                140,
+            ),
+            click("road-rebuilding newspaper: close by its close box", 117, 314),
+        ),
+        commands=(
+            "CmdFoundTown",
+            "CmdPause",
+            "CmdTurnRoadVeh",
+            "CmdSendVehicleToDepot",
+            "CmdDoTownAction",
+            "CmdSellVehicle",
+        ),
+        save=LATER_SAVE,
+        files=CLEAR_CONSOLE,
+        settings={
+            "gui": {"show_finances": "false"},
+            "news_display": {
+                "advice": "full",
+                "open": "full",
+                "general": "full",
+                "arrival_player": "off",
+                "accident": "off",
+                "company_info": "off",
+                "close": "off",
+                "economy": "off",
+                "production_player": "off",
+                "production_other": "off",
+                "production_nobody": "off",
+                "new_vehicles": "off",
+                "acceptance": "off",
+                "subsidies": "off",
+            },
+        },
+        changes={
+            "DATE": {0: {"pause_mode": 1}},
+            "PATS": {0: {**PAUSED_WORK, "economy.found_town": 1}},
+            "PLYR": {
+                0: {
+                    "money": 186_634_126,
+                    "settings[0]/settings.engine_renew": 1,
+                    "settings[0]/settings.engine_renew_money": 2_000_000,
+                }
+            },
+            "VEHS": {12: {"roadveh[0]/common[0]/age": 5490 + 366}},
+        },
+    ),
+    # Normal (Euro), Company (exclusive rights), Vehicle (new engine), Thin before and after
+    # `coloured_news_year` (ShadeGrey vs ShadeDimmed), and display settings off/summarized/full.
+    "gui-news-styles": Script(
+        "32bpp-optimized",
+        (
+            found_town(400, 380),
+            key("close the window for towns", "shift+delete"),
+            click("main toolbar: end the pause", 10, 11),
+            pause("thin before colour year slides in and 2002 begins", 70),
+            click("main toolbar: pause on thin before colour year", 10, 11),
+            key("close thin newspaper before colour year", "space"),
+            click("main toolbar: end the pause for new vehicle and ticker", 10, 11),
+            pause("vehicle new-engine newspaper slides in and ticker runs", 160),
+            click("main toolbar: pause on vehicle newspaper", 10, 11),
+            key("close vehicle newspaper", "space"),
+            click("main toolbar: end the pause for euro", 10, 11),
+            pause("normal euro newspaper slides in", 120),
+            click("main toolbar: pause on euro newspaper", 10, 11),
+            key("close euro newspaper", "space"),
+            found_towns_on("found a town in 2002", (46, 14)),
+            click("main toolbar: end the pause for thin after colour year", 10, 11),
+            pause("thin after colour year slides in", 120),
+            click("main toolbar: pause on thin after colour year", 10, 11),
+            key("close thin newspaper after colour year", "space"),
+            at_tile(click("main view: open the town", 320, 225), 46, 14),
+            click("town: open the authority", 42, 179),
+            click("authority: choose exclusive rights", 340, 225),
+            click("authority: buy exclusive rights", 424, 299),
+            click("main toolbar: end the pause for company newspaper", 10, 11),
+            pause("company exclusive-rights newspaper slides in", 120),
+            click("main toolbar: pause on company newspaper", 10, 11),
+        ),
+        commands=("CmdFoundTown", "CmdPause", "CmdDoTownAction"),
+        save=LATER_SAVE,
+        files=CLEAR_CONSOLE,
+        settings={
+            "gui": {"coloured_news_year": 2002, "show_finances": "false"},
+            "news_display": {
+                "open": "full",
+                "economy": "full",
+                "new_vehicles": "full",
+                "general": "full",
+                "advice": "summarized",
+                "subsidies": "off",
+                "arrival_player": "off",
+                "accident": "off",
+                "company_info": "off",
+                "close": "off",
+                "production_player": "off",
+                "production_other": "off",
+                "production_nobody": "off",
+                "acceptance": "off",
+            },
+        },
+        changed_by=news_styles_save,
+    ),
+    # Message history with more items than fit (wheel, scrollbar, resize, new item while scrolled,
+    # click to open), last-message cycling past oldest to newest skipping off types, and delete all.
+    "gui-news-history": Script(
+        "32bpp-optimized",
+        (
+            found_towns_on(
+                "found four towns (off)", (24, 14), (46, 14), (72, 14), (94, 22)
+            ),
+            together(
+                "first town action: road reconstruction (full)",
+                at_tile(click("", 320, 225, 4), 94, 22),
+                click("", 42, 179, 4),
+                click("", 340, 195, 4),
+                click("", 424, 299, 4),
+                key("", "shift+delete", 2),
+            ),
+            found_towns_on(
+                "found four more towns (off)",
+                (36, 26),
+                (80, 32),
+                (112, 32),
+                (48, 38),
+            ),
+            together(
+                "second town action: exclusive rights (full)",
+                at_tile(click("", 320, 225, 4), 48, 38),
+                click("", 42, 179, 4),
+                click("", 340, 225, 4),
+                click("", 424, 299, 4),
+                key("", "shift+delete", 2),
+            ),
+            found_towns_on(
+                "found three newest towns (off)", (98, 40), (68, 44), (36, 50)
+            ),
+            choose("messages menu: open message history", (MENUS["messages"], 11), 38),
+            wheel("message history: scroll down by wheel", 193, 99, -2),
+            drag("message history: drag the scrollbar down", (393, 75), (393, 125)),
+            drag("message history: resize slightly larger", (393, 153), (470, 165)),
+            click(
+                "message history: open exclusive rights from scrolled list",
+                193,
+                58,
+                140,
+            ),
+            together(
+                "found a town while message history and forced newspaper are open",
+                choose("", (MENUS["towns"], 11), 38, 4),
+                click("", 543, 47, 2),
+                at_tile(click("", 320, 240, 2), 84, 50),
+                click("", 483, 30, 2),
+            ),
+            choose(
+                "messages menu: show last message steps past insertion to road reconstruction",
+                (MENUS["messages"], 11),
+                28,
+                140,
+            ),
+            choose(
+                "messages menu: show last message wraps past oldest to exclusive rights",
+                (MENUS["messages"], 11),
+                28,
+                140,
+            ),
+            choose(
+                "messages menu: show last message steps to road reconstruction again",
+                (MENUS["messages"], 11),
+                28,
+                140,
+            ),
+            choose(
+                "messages menu: delete all messages with both windows open",
+                (MENUS["messages"], 11),
+                48,
+            ),
+        ),
+        commands=("CmdFoundTown", "CmdDoTownAction"),
+        save=LATER_SAVE,
+        files=CLEAR_CONSOLE,
+        settings={
+            "gui": {"show_finances": "false"},
+            "news_display": {
+                "open": "off",
+                "general": "full",
+                "arrival_player": "off",
+                "accident": "off",
+                "company_info": "off",
+                "close": "off",
+                "economy": "off",
+                "production_player": "off",
+                "production_other": "off",
+                "production_nobody": "off",
+                "advice": "off",
+                "new_vehicles": "off",
+                "acceptance": "off",
+                "subsidies": "off",
+            },
+        },
+        changes={
+            "DATE": {0: {"pause_mode": 1}},
+            "PATS": {
+                0: {
+                    **PAUSED_WORK,
+                    "economy.found_town": 1,
+                    "difficulty.infinite_money": 1,
+                }
+            },
+        },
+    ),
+    # Message history and a small renewal-failed message mirrored in Hebrew.
+    "gui-news-right-to-left": Script(
+        "32bpp-optimized",
+        (
+            click("main toolbar: end the pause", 630, 11),
+            pause("wait for autorenew to fail", 650),
+            click("main toolbar: pause", 630, 11),
+            choose("messages menu: open message history", (32, 11), 38),
+            click("small newspaper: close by close box", 453, 386),
+            click("message history: reopen small message", 447, 46, 80),
+        ),
+        commands=("CmdPause",),
+        save=LATER_SAVE,
+        settings={
+            "misc": {"language": "hebrew.lng"},
+            "gui": {"show_finances": "false"},
+            "news_display": {
+                "advice": "full",
+                "open": "full",
+                "arrival_player": "off",
+                "accident": "off",
+                "company_info": "off",
+                "close": "off",
+                "economy": "off",
+                "production_player": "off",
+                "production_other": "off",
+                "production_nobody": "off",
+                "new_vehicles": "off",
+                "acceptance": "off",
+                "subsidies": "off",
+                "general": "off",
+            },
+        },
+        changes={
+            "DATE": {0: {"pause_mode": 1}},
+            "PATS": {0: PAUSED_WORK},
+            "PLYR": {
+                0: {
+                    "money": 100_000,
+                    "settings[0]/settings.engine_renew": 1,
+                }
+            },
+            "VEHS": {12: {"roadveh[0]/common[0]/age": 5490 + 366}},
+        },
+    ),
     "gui-transparency": Script(
         "32bpp-optimized",
         (
@@ -9211,6 +9696,345 @@ industry_list = CTRL+SHIFT+J
             )
         ),
     ),
+    # NewGRF settings from the world generation window: filter, keys, wheel and scrollbars,
+    # adding, moving and removing by button, double click and drag, a duplicate GRF ID,
+    # presets saved, chosen, overwritten and deleted, two and three columns, and closing.
+    "gui-newgrf-settings": Script(
+        "32bpp-optimized",
+        (
+            click("title menu: open world generation", 511, 262),
+            click("world generation: open NewGRF settings", 659, 469),
+            text("filter: type Versioned to check version order", "Versioned"),
+            click("available: select first Versioned (0xFFFFFFFF before 1)", 350, 434),
+            key("available: move down to second Versioned", "down"),
+            click("filter: clear with cancel button", 562, 410),
+            click("available: select Alpha Trains", 350, 434),
+            key("available: down to Bravo Wagons (no description)", "down"),
+            key("available: page down", "page down"),
+            key("available: end to Zulu Signals", "end"),
+            key("available: up from last", "up"),
+            key("available: page up", "page up"),
+            key("available: home to Alpha Trains", "home"),
+            wheel("available: scroll down by wheel", 350, 470, -3),
+            drag("available: scroll by scrollbar", (562, 465), (562, 510)),
+            wheel("available: scroll back up by wheel", 350, 470, 8),
+            click("available: add Alpha Trains by button", 353, 546),
+            click(
+                "active: select Alpha Trains to inspect default parameters", 350, 266
+            ),
+            double_click("available: add Bravo Wagons by double click", 350, 434),
+            drag(
+                "available: drag Charlie Roads to empty last active row",
+                (350, 434),
+                (350, 290),
+                wait=40,
+            ),
+            drag(
+                "available: drag Delta Ships to middle of active list",
+                (360, 434),
+                (350, 278),
+            ),
+            click("available: add Duplicate Alpha by button", 353, 546),
+            click("available: try adding Duplicate Beta (duplicate GRF ID)", 353, 546),
+            click("close duplicate GRF ID error", 380, 369),
+            key("available: end to last file (Zulu Signals)", "end"),
+            click("available: add last file (selects previous)", 353, 546),
+            key("available: home to top", "home"),
+            double_click("available: add Echo Planes", 350, 446),
+            double_click("available: add Foxtrot Stations", 350, 446),
+            wheel("active: scroll down by wheel", 350, 295, -2),
+            drag("active: scroll by scrollbar", (562, 295), (562, 265)),
+            click("active: select Delta Ships (row 1)", 350, 278),
+            click("active: move up by button", 425, 348),
+            click("active: move down by button", 425, 360),
+            drag("active: drag row 1 down to row 4", (350, 278), (350, 314)),
+            drag("active: drag row 4 up to row 2", (350, 314), (350, 290)),
+            wheel("active: scroll to show empty last row", 350, 295, -3),
+            drag("active: drag onto empty last row", (350, 302), (350, 326)),
+            click("active: select middle item to remove", 350, 278),
+            click("active: remove middle item by button", 328, 354),
+            double_click("active: remove item by double click", 350, 266),
+            drag(
+                "active: remove by dragging over available list", (350, 266), (350, 470)
+            ),
+            click("active: select last item", 350, 314),
+            click("active: remove last item (selects previous)", 328, 354),
+            click("presets: open save preset for first", 351, 229),
+            together(
+                "save preset: type first and save",
+                text("", "first"),
+                click("", 505, 432),
+            ),
+            double_click("available: add Golf Bridges", 350, 446),
+            click("presets: open save preset for second", 351, 229),
+            together(
+                "save preset: type second and save",
+                text("", "second"),
+                click("", 505, 432),
+            ),
+            choose("presets: choose None (clear active list)", (465, 217), 229),
+            choose("presets: choose first", (465, 217), 241),
+            click("presets: open save preset to overwrite second", 351, 229),
+            click("save preset: select second in list", 490, 362),
+            click("save preset: overwrite second", 505, 432),
+            choose(
+                "presets: choose None before checking overwritten second",
+                (465, 217),
+                229,
+            ),
+            choose("presets: reload overwritten second", (465, 217), 253),
+            click("presets: delete second", 500, 229),
+            together(
+                "filter: type Invalid to inspect incompatible file",
+                click("", 444, 410),
+                text("", "Invalid"),
+            ),
+            click("available: select Invalid Version", 350, 434),
+            click("filter: clear filter", 562, 410),
+            drag(
+                "NewGRF settings: move left to make room for three columns",
+                (511, 196),
+                (260, 196),
+            ),
+            drag(
+                "NewGRF settings: resize wide for three columns", (498, 571), (980, 620)
+            ),
+            drag(
+                "NewGRF settings: resize small for two columns", (973, 613), (300, 400)
+            ),
+            click("NewGRF settings: close (applies to newgame config)", 22, 196),
+        ),
+        settings={
+            **LARGE_SCREEN,
+            "gui": {"newgrf_show_old_versions": "true"},
+            "network": {"participate_survey": "no"},
+        },
+        loads=False,
+        saveless=True,
+        networked=True,
+        without=("baseset/opntitle.dat",),
+        files=newgrf_settings.SETTINGS_FILES,
+    ),
+    # NewGRF parameter window with Action 14 metadata and without, then read-only.
+    "gui-newgrf-parameters": Script(
+        "32bpp-optimized",
+        (
+            choose("settings menu: NewGRF settings", (52, 11), 58),
+            click("NewGRF settings: select Action 14 file", 150, 122),
+            click("NewGRF settings: set parameters (Action 14)", 427, 402),
+            click("parameters: toggle bool switch", 85, 159),
+            click("parameters: open full choice dropdown", 85, 177),
+            click("parameters: close dropdown by its own button", 85, 177),
+            click("parameters: reopen full choice dropdown", 85, 177),
+            click("parameters: choose Fast from dropdown", 85, 210),
+            click("parameters: increase partial range arrow", 90, 195, wait=2),
+            pause("parameters: arrow raised by its timer", 15),
+            click("parameters: decrease partial range arrow", 80, 195),
+            double_click("parameters: open query string for partial range", 180, 195),
+            together(
+                "parameters: type a number too large and accept",
+                key("", "ctrl+a"),
+                text("", "999999999"),
+                key("", "return"),
+            ),
+            click("parameters: select dummy unnamed parameter 4", 180, 213),
+            click("parameters: increase dummy parameter 4", 90, 213),
+            click("parameters: reset Action 14 parameters", 87, 335),
+            click("parameters: toggle bool on before read-only check", 85, 159),
+            click("parameters: increase partial range before read-only check", 90, 195),
+            click("parameters: close Action 14 parameter window", 76, 143),
+            click("NewGRF settings: select plain file", 150, 134),
+            click("NewGRF settings: set parameters (plain)", 427, 402),
+            click("plain parameters: increase parameter count to 1", 92, 161),
+            click("plain parameters: increase parameter count to 2", 92, 161),
+            click("plain parameters: increase parameter 1 value", 90, 181),
+            double_click(
+                "plain parameters: open query string for parameter 2", 180, 199
+            ),
+            together(
+                "plain parameters: type 42 for parameter 2",
+                key("", "ctrl+a"),
+                text("", "42"),
+                key("", "return"),
+            ),
+            click("plain parameters: decrease parameter count to 1", 80, 161),
+            click("plain parameters: reset parameters", 87, 323),
+            click("plain parameters: increase parameter count to 1 again", 92, 161),
+            click("plain parameters: close plain parameter window", 76, 143),
+            click("NewGRF settings: apply parameter changes", 516, 408),
+            click("confirmation: accept parameter changes", 367, 275),
+            click("NewGRF settings: close editable window", 78, 52),
+            by_console(
+                "disable scenario developer for read-only view",
+                "setting scenario_developer false",
+            ),
+            choose("settings menu: reopen NewGRF settings read-only", (52, 11), 58),
+            click("read-only: select Action 14 file", 150, 122),
+            click("read-only: view Action 14 parameters", 472, 408),
+            unseen(click("read-only: bool ignores click", 85, 159)),
+            unseen(click("read-only: reset ignores click", 87, 335)),
+            click("read-only: close Action 14 parameters", 76, 143),
+            click("read-only: select plain file", 150, 134),
+            click("read-only: view plain parameters", 472, 408),
+            unseen(click("read-only: numpar inc ignores click", 92, 161)),
+            click("read-only: close plain parameters", 76, 143),
+            click("read-only: close NewGRF settings", 78, 52),
+        ),
+        settings={"gui": {"scenario_developer": "true"}},
+        changed_by=newgrf_settings.save_with_newgrfs(newgrf_settings.PARAM_ROWS),
+        files={**CLEAR_CONSOLE, **newgrf_settings.PARAM_FILES},
+    ),
+    # Applying NewGRF changes in a game: startup error, upgrade, compatible match,
+    # palette toggle, missing content without a network, Close without applying, No then Yes.
+    "gui-newgrf-apply": Script(
+        "32bpp-optimized",
+        (
+            unseen(
+                Step(
+                    "the content peer listens",
+                    "listen",
+                    (),
+                    (f"listen content {gui_network.CONTENT}",),
+                    1,
+                )
+            ),
+            click("close startup compatible NewGRF notice", 188, 225),
+            click("close startup fatal NewGRF error", 188, 215),
+            choose("settings menu: NewGRF settings", (52, 11), 58),
+            click("active: select Error Report", 150, 122),
+            click("active: select Upgradeable (32bpp, v1, param 42)", 150, 134),
+            click("active: select Breaking Upgrade (v1, param 33)", 150, 146),
+            click("active: select Compatible Match", 150, 158),
+            click("active: select Upgradeable to toggle palette", 150, 134),
+            click("toggle 32bpp palette before closing without apply", 427, 414),
+            click("NewGRF settings: close without applying", 78, 52),
+            choose("settings menu: reopen NewGRF settings", (52, 11), 58),
+            click("active: select Upgradeable (palette unchanged)", 150, 134),
+            played(
+                click("find missing content online", 304, 408),
+                serve(
+                    "content",
+                    content_protocol.info(
+                        content_protocol.NEWGRF,
+                        1,
+                        100,
+                        b"Compatible Match",
+                        uid=int.from_bytes(b"NACP", "big"),
+                        md5=b"\x11" * 16,
+                    ),
+                ),
+                "hang up content",
+            ),
+            click("close content window", 11, 29),
+            click("upgrade active NewGRFs", 328, 210),
+            click("active: inspect upgraded Upgradeable (32bpp, param kept)", 150, 134),
+            click("toggle upgraded 32bpp palette to Default 32bpp", 427, 414),
+            click("active: inspect upgraded Breaking Upgrade (param reset)", 150, 146),
+            click("active: select Error Report to remove", 150, 122),
+            click("active: remove Error Report", 133, 210),
+            click("available: select Added Later", 150, 290),
+            click("available: add Added Later", 158, 402),
+            click("apply changes: open confirmation", 516, 408),
+            click("confirmation: answer No", 272, 275),
+            click("apply changes: open confirmation again", 516, 408),
+            click("confirmation: answer Yes", 367, 275),
+            click("NewGRF settings: close after apply", 78, 52),
+        ),
+        settings={
+            "gui": {"scenario_developer": "true"},
+            "network": {"participate_survey": "no"},
+        },
+        changed_by=newgrf_settings.save_with_newgrfs(newgrf_settings.APPLY_ROWS),
+        files=newgrf_settings.APPLY_FILES,
+        networked=True,
+        # PACKET_CONTENT_CLIENT_INFO_EXTID_MD5 (0x03), count 1, CONTENT_TYPE_NEWGRF (0x02),
+        # byteswapped GRFID b"NACP" (0x4e414350 LE -> 5043414e), original_md5sum (0x11 * 16).
+        sends=("content 19000301025043414e" + "11" * 16,),
+    ),
+    # Rescanning NewGRFs after `-Q`: first scan with nothing selected, second scan closing
+    # an active readme after clicking below the filtered available list, then 255-file preset + 1.
+    "gui-newgrf-rescan": Script(
+        "32bpp-optimized",
+        (
+            click("close startup missing-NewGRF error", 188, 225),
+            choose("settings menu: NewGRF settings", (52, 11), 58),
+            click("first rescan with nothing selected", 304, 396),
+            together(
+                "filter: type Zebra to leave one available file",
+                click("", 249, 266),
+                text("", "Zebra"),
+            ),
+            click("active: select Found Alpha", 150, 122),
+            click("active: open Found Alpha readme", 515, 370),
+            drag(
+                "readme: move to top-right above NewGRF settings", (320, 187), (500, 32)
+            ),
+            click(
+                "available: click below last row (clears active_sel, keeps readme)",
+                150,
+                350,
+            ),
+            click("second rescan (callback closes readme)", 304, 396),
+            click("filter: clear with cancel button", 367, 266),
+            choose("presets: load 254-file preset", (270, 73), 97),
+            click("available: select 255th file (Found Alpha)", 150, 290),
+            click("available: add 255th file (succeeds at limit)", 158, 402),
+            click("available: try adding 256th file (too many NewGRFs)", 158, 402),
+            click("close too-many-NewGRFs error", 188, 225),
+            click("NewGRF settings: close", 78, 52),
+        ),
+        settings={
+            "gui": {"scenario_developer": "true"},
+            "preset-full": newgrf_settings.RESCAN_PRESET,
+        },
+        changed_by=newgrf_settings.save_with_newgrfs(newgrf_settings.RESCAN_ROWS),
+        files=newgrf_settings.RESCAN_FILES,
+        skip_newgrf_scan=True,
+    ),
+    # NewGRF settings and parameters in Hebrew (RTL): two and three columns, warning sign,
+    # and parameter arrows/limits from right to left.
+    "gui-newgrf-right-to-left": Script(
+        "32bpp-optimized",
+        (
+            key("pause the game", "pause"),
+            click("close startup RTL NewGRF error", 643, 359),
+            choose("settings menu: NewGRF settings", (803, 11), 58),
+            click("active: select Warning GRF in two-column RTL", 630, 266),
+            drag(
+                "NewGRF settings: move right for three columns", (512, 196), (750, 196)
+            ),
+            drag(
+                "NewGRF settings: resize wide for three-column RTL",
+                (506, 571),
+                (40, 620),
+            ),
+            click("available: select Available RTL in three-column RTL", 800, 254),
+            click("active: select RTL Parameters in three-column RTL", 510, 278),
+            click("NewGRF settings: open parameters in RTL", 290, 594),
+            click("RTL parameters: toggle bool switch", 746, 303),
+            click("RTL parameters: open Choice dropdown", 746, 321),
+            click("RTL parameters: choose Third from dropdown", 746, 354),
+            click("RTL parameters: decrease Arrows to 1", 750, 339, wait=2),
+            pause("RTL parameters: decrease arrow raised by timer", 15),
+            click("RTL parameters: decrease Arrows to minimum", 750, 339),
+            click("RTL parameters: increase Arrows to 1", 740, 339, wait=2),
+            pause("RTL parameters: increase arrow raised by timer", 15),
+            click("RTL parameters: increase Arrows to 2", 740, 339),
+            click("RTL parameters: increase Arrows to maximum", 740, 339),
+            click("RTL parameters: close parameters window", 755, 287),
+            drag(
+                "NewGRF settings: resize back to two-column RTL", (40, 620), (506, 571)
+            ),
+            click("NewGRF settings: close in RTL", 993, 196),
+        ),
+        settings={
+            "misc": {**LARGE_SCREEN["misc"], "language": "hebrew.lng"},
+            "gui": {"scenario_developer": "true"},
+            "newgrf": {"rtl-warn.grf": "", "rtl-params.grf": "0 1 2"},
+        },
+        seed=1518,
+        files=newgrf_settings.RTL_FILES,
+    ),
 }
 
 
@@ -9263,9 +10087,10 @@ def scenarios(soak: bool) -> list[Scenario]:
             **({"saveless": True} if script.saveless else {}),
             **({"gameless": True} if script.gameless else {}),
             "save_config": True,
-            "video": "-vsdl:no_threads"
-            if script.opengl is None
-            else "-vsdl-opengl:no_threads",
+            "video": (
+                f"-v{'sdl' if script.opengl is None else 'sdl-opengl'}:"
+                + ",".join(("no_threads", *script.video_params))
+            ),
             "ticks": 1,
             "short_checkpoint": True,
             **({"settings": script.settings} if script.settings else {}),
@@ -9441,11 +10266,12 @@ def game_args(scenario: Scenario) -> list[str]:
     levels = "driver=1,grf=1" if has_newgrf else "driver=1"
     # `-e` after `-g`, which stands before these.
     editor = ["-e"] if script.editor else []
+    no_scan = ["-Q"] if script.skip_newgrf_scan else []
     # The last `-c` counts.
     folder = scenario.get("folder")
     config = ["-c", f"{folder}/openttd.cfg"] if folder else []
     blitter = [] if script.chooses else ["-b", script.blitter]
-    return [*blitter, "-d", levels, *editor, *config]
+    return [*blitter, "-d", levels, *editor, *no_scan, *config]
 
 
 def game_environment(scenario: Scenario) -> dict[str, str]:
@@ -9687,6 +10513,15 @@ def complaints(run_dir: Path) -> list[str]:
     return [line.partition("dbg: ")[2] for line in log if "dbg: [grf:0]" in line]
 
 
+def calls(run_dir: Path) -> list[str]:
+    """The SDL calls the library recorded (`exports.rs`), with the revision in a window's title
+    masked."""
+    return [
+        re.sub(r'(SDL_CreateWindow "OpenTTD )[^"]*(")', r"\1<REVISION>\2", line)
+        for line in (run_dir / CALLS).read_text().splitlines()
+    ]
+
+
 def blitters_taken(run_dir: Path) -> tuple[str, ...]:
     """The blitters a game took one after the other, by itself (`probed`) or by a name."""
     log = (run_dir / "stderr.log").read_text(errors="replace")
@@ -9745,6 +10580,11 @@ def original_problems(name: str, run_dir: Path, mode: Mode) -> list[str]:
         if not any(complaint in line for line in said)
     ]
     script = SCRIPTS[name]
+    if "no_mouse_capture" in script.video_params:
+        recorded = calls(run_dir)
+        hint = 'SDL_SetHint "SDL_MOUSE_AUTO_CAPTURE" "0"'
+        if not any(hint in line for line in recorded):
+            problems.append(f"the original did not call {hint}")
     if script.networked:
         listeners = [
             line.split(" ")[1]
@@ -9774,6 +10614,7 @@ def original_differs(first: Path, second: Path) -> list[str]:
     parts = {
         "frames": filecmp.cmp(first / RECORD, second / RECORD, shallow=False),
         "configuration": configuration_lines(first) == configuration_lines(second),
+        "calls": calls(first) == calls(second),
         "screenshots": screenshot_problem(first, second) is None,
         "packets": gui_network.traffic(first) == gui_network.traffic(second),
     }
@@ -9797,6 +10638,7 @@ def compare_roles(
         configuration_lines(reference), configuration_lines(candidate)
     )
     parts["complaints"] = first_change(complaints(reference), complaints(candidate))
+    parts["calls"] = first_change(calls(reference), calls(candidate))
     if SCRIPTS[name].networked:
         parts["packets"] = first_change(
             gui_network.traffic(reference), gui_network.traffic(candidate)
