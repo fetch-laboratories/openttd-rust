@@ -25,11 +25,12 @@
     "kind": "growth",
     "counter": "tools_cpp",
     "added": {
+      "tools/simulation/engine-record-fixture.hpp": 5,
       "tools/simulation/orders-console.cpp": 1
     },
-    "reason": "Deleted OrderBackup::Reset from src/order_backup.{h,cpp} after depot_gui.cpp retired; routed the sole remaining dual-role console fixture call in tools/simulation/orders-console.cpp to openttd_rust_backup_tile_clear under #ifdef WITH_RUST while keeping OrderBackup::Reset for the original reference build.",
-    "existing_alternatives": "Keeping OrderBackup::Reset in production src/order_backup.{h,cpp} solely for the fixture would retain dead production C++; calling the existing export under #ifdef WITH_RUST matches openttd_rust_leave_unbunching and openttd_rust_wait_unbunching directly above it.",
-    "retirement_condition": "When the orders-console dual-role fixture retires in #1501.",
-    "retiring_owner": "#1501"
+    "reason": "Deleted OrderBackup::Reset from src/order_backup.{h,cpp} and Engine::IsEnabled from src/engine.{h,cpp} after depot_gui.cpp and news_gui.cpp (#1748) retired; routed the sole remaining dual-role console fixture calls in tools/simulation/orders-console.cpp (openttd_rust_backup_tile_clear) and tools/simulation/engine-record-fixture.hpp (FixtureEngineEnabled over openttd_rust_engine_enabled_abi) under #ifdef WITH_RUST while keeping the original methods for the reference build.",
+    "existing_alternatives": "Keeping OrderBackup::Reset or Engine::IsEnabled in production C++ solely for dual-role fixtures fails orphan-exports.py and retains dead production C++; routing through the existing exports under #ifdef WITH_RUST matches FixtureEngineCanCarryCargo and openttd_rust_leave_unbunching directly beside them.",
+    "retirement_condition": "When engine-record-fixture.hpp (#1448) and orders-console.cpp (#1501) retire.",
+    "retiring_owner": "#1448, #1501"
   }
 ]

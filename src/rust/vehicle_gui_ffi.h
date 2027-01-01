@@ -19,6 +19,5 @@ void OPENTTD_RUST_CALL openttd_rust_draw_vehicle_image(const OpenTTDVehicle *v, 
 void OPENTTD_RUST_CALL openttd_rust_get_vehicle_image_cell_size(uint8_t type, uint8_t image_type, VehicleCellSize *out);
 void OPENTTD_RUST_CALL openttd_rust_show_vehicle_list_window_shared_orders(const OpenTTDVehicle *v);
 void OPENTTD_RUST_CALL openttd_rust_show_vehicle_refit_window(const OpenTTDVehicle *v, uint8_t order, OpenTTDWindow *parent, bool auto_refit);
-void OPENTTD_RUST_CALL openttd_rust_show_vehicle_view_window(const OpenTTDVehicle *v);
 }
 #endif /* RUST_VEHICLE_GUI_FFI_H */
