@@ -747,6 +747,23 @@ pub(crate) fn is_in_use(st: *const BaseStation) -> bool {
     )
 }
 
+/// `st->rect.BeforeAddRect(tile, w, h, StationRect::ADD_TEST).Succeeded()`: whether adding `w` by
+/// `h` tiles at `tile` stays within the station spread.
+#[expect(unsafe_code, reason = "borrows the live station rectangle in place")]
+pub(crate) fn before_add_rect_test(
+    st: *mut BaseStation,
+    world: &World<'_>,
+    tile: TileIndex,
+    w: i32,
+    h: i32,
+) -> bool {
+    let c = crate::station::Ctx::from_world(world);
+    // SAFETY: The live Rust-owned rectangle, tested in place as the original
+    // does (`ADD_TEST` does not mutate it). Its callbacks (the spread setting,
+    // map reads and the native assertion) never access a station rectangle.
+    unsafe { &mut *rect(st) }.before_add_rect(tile, w, h, StationRectMode::ADD_TEST, &c)
+}
+
 crate::pool::pool_id!(StationID);
 
 /// Typed view of the station pool: its slots hold each shell and its record.
