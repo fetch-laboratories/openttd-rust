@@ -270,6 +270,9 @@ impl Win32Backend for VideoDriverWin32Gdi {
     fn wnd_proc_target(&self) -> &'static WndProcTarget {
         &GDI_TARGET
     }
+}
+
+impl VideoDriverWin32Gdi {
     /// Paint the current DIB section and any pending palette update into `dc`, then clear
     /// `dirty_rect`.
     #[expect(
