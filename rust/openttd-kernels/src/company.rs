@@ -459,6 +459,12 @@ impl CompanyRef {
                 .add(usize::from(scheme.to_underlying()))
         }
     }
+    /// `c->livery[scheme]`: a copy of the company's livery for `scheme`.
+    #[must_use]
+    pub fn read_livery(self, scheme: crate::livery::LiveryScheme) -> crate::livery::Livery {
+        // SAFETY: `self.livery(scheme)` points to the live record's livery slot for `scheme`.
+        unsafe { self.livery(scheme).read() }
+    }
     /// `&c->RenewalList()`: the head of the company's engine renewal list.
     pub(crate) fn renewal_head(self) -> *mut crate::fleet::EngineRenewList {
         // SAFETY: As `finances`.

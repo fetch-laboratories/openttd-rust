@@ -657,7 +657,8 @@ pub(crate) fn set_misc_grf_features(bits: GrfMiscBits) {
 
 /// `_loaded_newgrf_features.has_2CC`; one field-sized load.
 #[expect(unsafe_code, reason = "a load of the serialized global")]
-pub(crate) fn has_2cc() -> bool {
+#[must_use]
+pub fn has_2cc() -> bool {
     crate::raw_field::read_field!(LOADED_NEWGRF_FEATURES.get(), has_2cc)
 }
 
@@ -669,7 +670,8 @@ pub(crate) fn set_has_2cc(value: bool) {
 
 /// `_loaded_newgrf_features.used_liveries`; one field-sized load.
 #[expect(unsafe_code, reason = "a load of the serialized global")]
-pub(crate) fn used_liveries() -> u64 {
+#[must_use]
+pub fn used_liveries() -> u64 {
     crate::raw_field::read_field!(LOADED_NEWGRF_FEATURES.get(), used_liveries)
 }
 

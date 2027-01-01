@@ -157,6 +157,8 @@ impl WindowClass {
     pub const WC_VEHICLE_TIMETABLE: Self = Self(27);
     /// Company colour selection.
     pub const WC_COMPANY_COLOUR: Self = Self(28);
+    /// Company manager face selection.
+    pub const WC_COMPANY_MANAGER_FACE: Self = Self(29);
     /// Select station (when joining stations).
     pub const WC_SELECT_STATION: Self = Self(30);
     /// News window.

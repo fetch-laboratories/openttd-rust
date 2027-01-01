@@ -4,7 +4,6 @@
 #include "../ai/ai_gui.hpp"
 #include "../cheat_func.h"
 #include "../company_gui.h"
-#include "../company_manager_face.h"
 #include "../fios.h"
 #include "../game/game_gui.hpp"
 #include "../genworld.h"
@@ -49,7 +48,6 @@ static const OpenTTDWindowOpeners _rust_window_openers{
 	.check_redraw_rail_waypoint_coverage = [](const OpenTTDWindow *w) noexcept { CheckRedrawRailWaypointCoverage(static_cast<const Window *>(w)); },
 	.check_redraw_road_waypoint_coverage = [](const OpenTTDWindow *w) noexcept { CheckRedrawRoadWaypointCoverage(static_cast<const Window *>(w)); },
 	.check_redraw_station_coverage = [](const OpenTTDWindow *w) noexcept { CheckRedrawStationCoverage(static_cast<const Window *>(w)); },
-	.draw_company_manager_face = [](const CompanyManagerFace *cmf, uint8_t colour, const Rect *r) noexcept { DrawCompanyManagerFace(*cmf, static_cast<Colours>(colour), *r); },
 	.draw_station_coverage_area_text = [](const Rect *r, uint8_t sct, int32_t rad, bool supplies) noexcept -> int32_t { return DrawStationCoverageAreaText(*r, static_cast<StationCoverageType>(sct), rad, supplies); },
 	.get_small_map_station_middle = [](const OpenTTDWindow *w, int32_t x, int32_t y, int32_t *out_x, int32_t *out_y) noexcept {
 		Point pt = GetSmallMapStationMiddle(static_cast<const Window *>(w), x, y);
@@ -64,7 +62,6 @@ static const OpenTTDWindowOpeners _rust_window_openers{
 	.show_cheat_window = []() noexcept { ShowCheatWindow(); },
 	.show_company = [](uint8_t company) noexcept { ShowCompany(CompanyID{company}); },
 	.show_company_finances = [](uint8_t company) noexcept { ShowCompanyFinances(CompanyID{company}); },
-	.show_company_livery_window = [](uint8_t company, uint16_t group) noexcept { ShowCompanyLiveryWindow(CompanyID{company}, GroupID{group}); },
 	.show_create_scenario = []() noexcept { ShowCreateScenario(); },
 	.show_found_town_window = []() noexcept { ShowFoundTownWindow(); },
 	.show_game_options = []() noexcept { ShowGameOptions(); },

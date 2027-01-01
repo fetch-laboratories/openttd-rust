@@ -1197,14 +1197,14 @@ pub(crate) fn cmd_remove_all_vehicles_group(
 }
 
 /// `CmdSetGroupLivery`'s arguments.
-#[derive(Clone, Copy)]
-pub(crate) struct CmdSetGroupLivery {
+#[derive(Clone, Copy, Debug)]
+pub struct CmdSetGroupLivery {
     /// Group ID.
-    pub(crate) group_id: GroupID,
+    pub group_id: GroupID,
     /// Set primary instead of secondary colour.
-    pub(crate) primary: bool,
+    pub primary: bool,
     /// Colour.
-    pub(crate) colour: Colours,
+    pub colour: Colours,
 }
 
 command_args!(CMD_SET_GROUP_LIVERY: CmdSetGroupLivery { group_id, primary, colour });

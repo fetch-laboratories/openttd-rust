@@ -60,21 +60,6 @@ enum LiveryScheme : uint8_t {
 
 DECLARE_INCREMENT_DECREMENT_OPERATORS(LiveryScheme)
 
-/** List of different livery classes, used only by the livery GUI. */
-enum LiveryClass : uint8_t {
-	LC_OTHER,
-	LC_RAIL,
-	LC_ROAD,
-	LC_SHIP,
-	LC_AIRCRAFT,
-	LC_GROUP_RAIL,
-	LC_GROUP_ROAD,
-	LC_GROUP_SHIP,
-	LC_GROUP_AIRCRAFT,
-	LC_END
-};
-DECLARE_ENUM_AS_ADDABLE(LiveryClass)
-
 /** Information about a particular livery. */
 struct Livery {
 	enum class Flag : uint8_t {

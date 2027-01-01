@@ -146,7 +146,6 @@ add_files(
     group.h
     group_cmd.cpp
     group_cmd.h
-    group_gui.h
     group_type.h
     gui.h
     heightmap.h

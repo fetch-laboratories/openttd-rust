@@ -14,14 +14,11 @@
 //! original header, or here if that has none yet.
 
 use crate::company_type::CompanyID;
-use crate::company_type::CompanyManagerFace;
 use crate::fileio_type::AbstractFileType;
 use crate::fileio_type::SaveLoadOperation;
 use crate::game_state::ServiceSlot;
 use crate::geometry_type::Point;
 use crate::geometry_type::Rect;
-use crate::gfx_type::Colours;
-use crate::group_type::GroupID;
 use crate::industry_type::IndustryType;
 use crate::station_gui::StationCoverageType;
 use crate::station_gui::StationPickerCaptures;
@@ -46,8 +43,6 @@ crate::abi::service_table! {
         pub check_redraw_road_waypoint_coverage: extern "C" fn(*const WindowRecord),
         /// `CheckRedrawStationCoverage(w)`.
         pub check_redraw_station_coverage: extern "C" fn(*const WindowRecord),
-        /// `DrawCompanyManagerFace(cmf, colour, r)`.
-        pub draw_company_manager_face: extern "C" fn(*const CompanyManagerFace, Colours, *const Rect),
         /// `DrawStationCoverageAreaText(r, sct, rad, supplies)`.
         pub draw_station_coverage_area_text: extern "C" fn(*const Rect, StationCoverageType, i32, bool) -> i32,
         /// `GetSmallMapStationMiddle(w, x, y)`, writing `x` and `y` into the last two arguments.
@@ -68,8 +63,6 @@ crate::abi::service_table! {
         pub show_company: extern "C" fn(CompanyID),
         /// `ShowCompanyFinances(company)`.
         pub show_company_finances: extern "C" fn(CompanyID),
-        /// `ShowCompanyLiveryWindow(company, group)`.
-        pub show_company_livery_window: extern "C" fn(CompanyID, GroupID),
         /// `ShowCreateScenario()`.
         pub show_create_scenario: extern "C" fn(),
         /// `ShowFoundTownWindow()`.
@@ -181,12 +174,6 @@ pub fn show_company(company: CompanyID) {
 /// `ShowAIConfigWindow` (`ai/ai_gui.hpp`): open the AI config window. It goes with #1518.
 pub fn show_ai_config_window() {
     (openers().show_ai_config_window)();
-}
-
-/// `ShowCompanyLiveryWindow` (`company_gui.h`): open the window with the colours of a company, with a
-/// group selected. It goes with #1515.
-pub fn show_company_livery_window(company: CompanyID, group: GroupID) {
-    (openers().show_company_livery_window)(company, group);
 }
 
 /// `ShowOrdersWindow` (`gui.h`): open the window with the orders of a vehicle. It goes with #1512.

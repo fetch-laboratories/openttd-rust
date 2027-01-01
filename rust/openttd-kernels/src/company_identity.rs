@@ -386,8 +386,8 @@ pub(crate) fn update_company_liveries(s: &Services, c: CompanyRef) {
 }
 
 /// Arguments of `CmdSetCompanyManagerFace`, in command order.
-#[derive(Clone, Copy)]
-pub(crate) struct CmdSetCompanyManagerFace {
+#[derive(Clone, Copy, Debug)]
+pub struct CmdSetCompanyManagerFace {
     /// The style of the company manager face.
     pub style: u32,
     /// The bits of company manager face.
@@ -432,8 +432,8 @@ pub(crate) fn cmd_set_company_manager_face(
 }
 
 /// Arguments of `CmdSetCompanyColour`, in command order.
-#[derive(Clone, Copy)]
-pub(crate) struct CmdSetCompanyColour {
+#[derive(Clone, Copy, Debug)]
+pub struct CmdSetCompanyColour {
     /// Scheme to set.
     pub scheme: LiveryScheme,
     /// Set first/second colour.

@@ -236,6 +236,8 @@ impl WidgetDimensions {
 
     /// The aspect ratio of a button with an arrow to the left or right.
     pub(crate) const ASPECT_LEFT_RIGHT_BUTTON: f32 = 8.0 / 12.0;
+    /// `WidgetDimensions::ASPECT_TOGGLE_SIZE`: aspect ratio of the large/small toggle button.
+    pub const ASPECT_TOGGLE_SIZE: f32 = 12.0 / 14.0;
 
     /// Minimum width of a standard shade box widget.
     pub(crate) const WD_SHADEBOX_WIDTH: u32 = 12;

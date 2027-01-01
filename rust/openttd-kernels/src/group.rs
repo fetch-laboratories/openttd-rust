@@ -250,6 +250,12 @@ impl GroupRef {
         // SAFETY: A place of the live record; no reference is made.
         unsafe { &raw mut (*self.0).livery }
     }
+    /// `g->livery`: a copy of the group's livery.
+    #[must_use]
+    pub fn read_livery(self) -> Livery {
+        // SAFETY: `self.livery()` points to the live record's livery field.
+        unsafe { self.livery().read() }
+    }
     /// `statistics`.
     pub(crate) fn statistics(self) -> GroupStatisticsRef {
         // SAFETY: As `livery`.
