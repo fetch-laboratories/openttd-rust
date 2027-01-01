@@ -649,13 +649,13 @@ static void CurrencyChanges()
 	ResetCurrencies(false);
 	Currencies("reset-custom");
 	for (int year : {1999, 2000, 2001, 2002, 2006, 2007, 2015}) {
-		C::SetDate(C::ConvertYMDToDate(C::Year{year}, 0, 1), 0);
+		FixtureCalendarSetDate(C::ConvertYMDToDate(C::Year{year}, 0, 1), 0);
 		fmt::print(stderr, "STRINGS allowed {} {:012x}\n", year, GetMaskOfAllowedCurrencies());
 	}
 	for (int year : {2000, 2001}) {
 		for (uint8_t currency : {CURRENCY_DEM, CURRENCY_CHF, CURRENCY_EUR}) {
 			_settings_game.locale.currency = currency;
-			C::SetDate(C::ConvertYMDToDate(C::Year{year}, 11, 31), Ticks::DAY_TICKS - 1);
+			FixtureCalendarSetDate(C::ConvertYMDToDate(C::Year{year}, 11, 31), Ticks::DAY_TICKS - 1);
 			FixtureClockElapsed<C>();
 			fmt::print(stderr, "STRINGS new-year {} {} {}\n", C::year, currency, _settings_game.locale.currency);
 		}

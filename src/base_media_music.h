@@ -36,7 +36,4 @@ struct MusicSet : BaseSet<OpenTTDMusicSet> {};
 /** All data/functions related with replacing the base music */
 class BaseMusic : public BaseMedia<MusicSet, OpenTTDBaseSetKind::Music> {};
 
-/** The set as saved in the config file: Rust's static (base_media_music.rs), read and written in place. */
-extern "C" RustVector<uint8_t> _base_music_ini_set;
-
 #endif /* BASE_MEDIA_MUSIC_H */

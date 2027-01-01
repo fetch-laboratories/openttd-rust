@@ -2367,24 +2367,6 @@ pub(crate) fn autolength(
     Ok(())
 }
 
-/// `ReadValue`.
-///
-/// # Safety
-/// `ptr` points to a value of the memory type of `conv`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_saveload_read_value(ptr: *const c_void, conv: u32) -> i64 {
-    read_value(ptr, conv)
-}
-
-/// `WriteValue`.
-///
-/// # Safety
-/// `ptr` points to a value of the memory type of `conv`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_saveload_write_value(ptr: *mut c_void, conv: u32, val: i64) {
-    write_value(ptr, conv, val);
-}
-
 /// `_savegame_format`: how to compress savegames. C++ reads it in place, under the game-state
 /// mutex.
 #[expect(unsafe_code, reason = "a static C++ reaches by its symbol")]

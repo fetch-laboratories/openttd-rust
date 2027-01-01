@@ -244,6 +244,7 @@ mod mixer;
 mod movement;
 mod music;
 mod music_driver;
+mod music_gui;
 #[cfg(feature = "native-test-support")]
 mod native_test_support;
 mod network;

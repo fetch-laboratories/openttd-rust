@@ -157,7 +157,7 @@ pub(crate) fn initialize_game(
     crate::newgrf_loading::reset_persistent_new_grf_data();
 
     crate::sound::initialize_sound();
-    (openers().initialize_music)();
+    crate::music_gui::initialize_music();
 
     initialize_vehicles(session);
 
@@ -197,6 +197,7 @@ pub(crate) fn initialize_game(
 #[cfg(test)]
 pub(crate) mod testing {
     use crate::base_media_base::Set;
+    use crate::base_media_music::MusicSet;
     use crate::base_media_sounds::SoundsSet;
     use crate::openttd::{StartupServices, openttd_rust_startup_bind};
     use crate::pool::PoolTypes;
@@ -255,12 +256,12 @@ pub(crate) mod testing {
                 ..StartupServices::TEST_TABLE
             }));
             openttd_rust_window_openers_bind(leak(Openers {
-                initialize_music: noop0,
                 initialize_script_gui: noop0,
                 ..Openers::TEST_TABLE
             }));
         }
         crate::window::installed::install(&crate::window::installed::NO_WINDOWS);
+        MusicSet::media().use_new_set(MusicSet::new());
         SoundsSet::media().use_new_set(SoundsSet::new());
         WORLD.set(leak(crate::genworld::WorldServices {
             landscape: leak(crate::landscape_generation::GenerationServices {

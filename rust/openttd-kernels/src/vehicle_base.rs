@@ -1038,19 +1038,6 @@ pub unsafe extern "C" fn openttd_rust_vehicle_record_delete(record: *mut Vehicle
     unsafe { VehicleRecord::delete(record) }
 }
 
-/// `Vehicle::ShiftDates` for the native facade.
-///
-/// # Safety
-/// `v` is a live record.
-#[expect(
-    unsafe_code,
-    reason = "the native export over the caller's live record"
-)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_vehicle_shift_dates(v: *mut VehicleRecord, interval: i32) {
-    crate::vehicle::VehicleRef::of(v).shift_dates(EconomyDate::from_base(interval));
-}
-
 /// `Vehicle::SetNext` for the native facade.
 ///
 /// # Safety

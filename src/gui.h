@@ -49,7 +49,4 @@ void ShowSubsidiesList();
  */
 inline void ShowExtraViewportWindow(TileIndex tile = INVALID_TILE) { openttd_rust_show_extra_viewport_window(tile.base()); }
 
-/* music_gui.cpp */
-void ShowMusicWindow();
-
 #endif /* GUI_H */
