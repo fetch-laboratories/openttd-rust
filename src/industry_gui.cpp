@@ -30,7 +30,8 @@
 
 #include "safeguards.h"
 
-std::bitset<NUM_INDUSTRYTYPES> _displayed_industries; ///< Communication from the industry chain window to the smallmap window about what industries to display.
+static_assert(sizeof(bool) == 1);
+extern "C" bool _displayed_industries[NUM_INDUSTRYTYPES]; ///< Communication from the industry chain window to the smallmap window about what industries to display (Rust static in industry_gui.rs).
 
 /** Widgets of the industry cargoes window. */
 static constexpr std::initializer_list<NWidgetPart> _nested_industry_cargoes_widgets = {
@@ -901,8 +902,8 @@ struct IndustryCargoesWindow : public Window {
 	void ComputeIndustryDisplay(IndustryType displayed_it)
 	{
 		this->ind_cargo = displayed_it;
-		_displayed_industries.reset();
-		_displayed_industries.set(displayed_it);
+		std::fill(std::begin(_displayed_industries), std::end(_displayed_industries), false);
+		_displayed_industries[displayed_it] = true;
 
 		this->fields.clear();
 		CargoesRow &first_row = this->fields.emplace_back();
@@ -946,12 +947,12 @@ struct IndustryCargoesWindow : public Window {
 
 			if (HasCommonValidCargo(central_sp->accepts_cargo, indsp->produced_cargo)) {
 				this->PlaceIndustry(1 + supp_count * num_indrows / num_supp, 0, it);
-				_displayed_industries.set(it);
+				_displayed_industries[it] = true;
 				supp_count++;
 			}
 			if (HasCommonValidCargo(central_sp->produced_cargo, indsp->accepts_cargo)) {
 				this->PlaceIndustry(1 + cust_count * num_indrows / num_cust, 4, it);
-				_displayed_industries.set(it);
+				_displayed_industries[it] = true;
 				cust_count++;
 			}
 		}
@@ -978,7 +979,7 @@ struct IndustryCargoesWindow : public Window {
 	void ComputeCargoDisplay(CargoType cargo_type)
 	{
 		this->ind_cargo = cargo_type + NUM_INDUSTRYTYPES;
-		_displayed_industries.reset();
+		std::fill(std::begin(_displayed_industries), std::end(_displayed_industries), false);
 
 		this->fields.clear();
 		CargoesRow &first_row = this->fields.emplace_back();
@@ -1014,12 +1015,12 @@ struct IndustryCargoesWindow : public Window {
 
 			if (HasCommonValidCargo(cargoes, indsp->produced_cargo)) {
 				this->PlaceIndustry(1 + supp_count * num_indrows / num_supp, 0, it);
-				_displayed_industries.set(it);
+				_displayed_industries[it] = true;
 				supp_count++;
 			}
 			if (HasCommonValidCargo(cargoes, indsp->accepts_cargo)) {
 				this->PlaceIndustry(1 + cust_count * num_indrows / num_cust, 2, it);
-				_displayed_industries.set(it);
+				_displayed_industries[it] = true;
 				cust_count++;
 			}
 		}

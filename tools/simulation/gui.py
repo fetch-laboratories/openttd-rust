@@ -5426,6 +5426,8 @@ giant_screenshot = SHIFT+X
                 key("", "b"),
             ),
             click("waterways toolbar: close it", 327, 29),
+            key("open the small map by hotkey to observe buoy", "f4"),
+            click("small map: switch to routes mode to observe buoy colour", 429, 443),
         ),
         (
             *("CmdBuildCanal", "CmdBuildLock", "CmdBuildShipDepot", "CmdBuildDock"),
@@ -12907,7 +12909,17 @@ industry_list = CTRL+SHIFT+J
             click("small map: switch to vegetation mode", 451, 311),
             click("small map: switch to owners mode", 473, 311),
             click("owners: toggle heightmap off", 81, 329),
+            by_console(
+                "owners: switch to dark green colour scheme",
+                "set gui.smallmap_land_colour 1",
+            ),
             click("owners: toggle heightmap back on", 81, 329),
+            unseen(
+                by_console(
+                    "owners: take minimap screenshot with show height on",
+                    "screenshot minimap owners-heightmap",
+                )
+            ),
             click("owners: toggle one company off to reveal heightmap", 40, 305),
             with_ctrl(click("owners: Ctrl+click to solo a company", 40, 311)),
             with_ctrl(
@@ -12918,10 +12930,12 @@ industry_list = CTRL+SHIFT+J
             click("small map: return to contours mode", 429, 289),
         ),
         commands=("CmdBuildLongRoad",),
+        settings={"misc": {"screenshot_format": "bmp"}},
         save=ROOT / "migration/saves/community-arctic-1970.sav",
         newgrf_trams=True,
         changed_by=played_by(0),
         files=CLEAR_CONSOLE,
+        screenshots=("owners-heightmap.bmp",),
     ),
     # Small map window: all five zoom levels, wheel zoom and SWS_OFF, left/right drag and
     # clamping, recentering, resize reflow, persistent state, industry chain sync, and
@@ -12995,6 +13009,8 @@ industry_list = CTRL+SHIFT+J
             ),
             click("industry chain: close via closebox", 19, 44),
             click("small map: switch to owners mode", 473, 293),
+            click("small map: close in owners mode via closebox", 6, 30),
+            key("reopen small map by hotkey (preserves owners mode)", "f4"),
             click("main toolbar: unpause for company 1 bankruptcy", 10, 11),
             pause("company 1 goes bankrupt and owner legend updates live", 180),
         ),

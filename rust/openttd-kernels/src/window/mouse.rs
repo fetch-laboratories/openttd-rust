@@ -69,23 +69,22 @@ use crate::zoom_func::scale_gui_trad;
 use std::cell::Cell;
 use std::time::{Duration, Instant};
 
-/// `_scrolling_viewport`: a viewport is being scrolled with the mouse. C++ reads and stores it.
-#[expect(unsafe_code, reason = "exports the storage under its C++ name")]
-#[unsafe(export_name = "_scrolling_viewport")]
+/// `_scrolling_viewport`: a viewport is being scrolled with the mouse.
 static SCROLLING_VIEWPORT: GameState<bool> = GameState::new(false);
 /// `_mouse_hovering`: the mouse is hovering over the same point.
 static MOUSE_HOVERING: GameState<bool> = GameState::new(false);
 
 /// `_scrolling_viewport`.
+#[must_use]
 #[expect(unsafe_code, reason = "one load of the module's static")]
-fn scrolling_viewport() -> bool {
+pub fn scrolling_viewport() -> bool {
     // SAFETY: The module's contract.
     unsafe { SCROLLING_VIEWPORT.get().read() }
 }
 
 /// `_scrolling_viewport = scrolling`.
 #[expect(unsafe_code, reason = "one store of the module's static")]
-fn set_scrolling_viewport(scrolling: bool) {
+pub fn set_scrolling_viewport(scrolling: bool) {
     // SAFETY: The module's contract.
     unsafe { SCROLLING_VIEWPORT.get().write(scrolling) };
 }

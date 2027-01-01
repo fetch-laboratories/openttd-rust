@@ -53,36 +53,5 @@ inline Point RemapCoords(int x, int y, int z)
 	return pt;
 }
 
-/**
- * Map 2D viewport or smallmap coordinate to 3D world or tile coordinate.
- * Function assumes <tt>z == 0</tt>. For other values of \p z, add \p z to \a y before the call.
- * @param x X coordinate of the 2D coordinate.
- * @param y Y coordinate of the 2D coordinate.
- * @return X and Y components of equivalent world or tile coordinate.
- * @note Inverse of #RemapCoords function. Smaller values may get rounded.
- * @see InverseRemapCoords2
- */
-inline Point InverseRemapCoords(int x, int y)
-{
-	Point pt = {(y * 2 - x) >> (2 + ZOOM_BASE_SHIFT), (y * 2 + x) >> (2 + ZOOM_BASE_SHIFT)};
-	return pt;
-}
-
-extern "C" void OPENTTD_RUST_CALL openttd_rust_inverse_remap_coords2(int32_t x, int32_t y, Point *pt);
-
-/**
- * Map 2D viewport or smallmap coordinate to 3D world or tile coordinate.
- * Function takes into account height of tiles and foundations.
- * @param x X viewport 2D coordinate.
- * @param y Y viewport 2D coordinate.
- * @return 3D world coordinate of point visible at the given screen coordinate (3D perspective).
- */
-inline Point InverseRemapCoords2(int x, int y)
-{
-	Point pt;
-	openttd_rust_inverse_remap_coords2(x, y, &pt);
-	return pt;
-}
-
 
 #endif /* LANDSCAPE_H */

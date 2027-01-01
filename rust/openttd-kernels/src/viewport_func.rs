@@ -125,7 +125,7 @@ pub fn zoom_in_or_out_to_cursor_window(r#in: bool, w: WindowRef) {
         }
 
         if let Some(pt) = get_tile_zoom_center_window(r#in, w) {
-            scroll_window_to(pt.x, pt.y, -1, w, true);
+            let _ = scroll_window_to(pt.x, pt.y, -1, w, true);
 
             let how = if r#in {
                 ZoomStateChange::ZOOM_IN

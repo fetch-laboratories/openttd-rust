@@ -59,7 +59,8 @@ pub(crate) fn remap_tile_coords(s: &Shared, tile: TileIndex) -> Point {
 /// `InverseRemapCoords`: map 2D viewport or smallmap coordinate to 3D world or tile coordinate.
 /// Function assumes `z == 0`. For other values of `z`, add `z` to `y` before the call. Smaller
 /// values may get rounded.
-pub(crate) const fn inverse_remap_coords(x: i32, y: i32) -> Point {
+#[must_use]
+pub const fn inverse_remap_coords(x: i32, y: i32) -> Point {
     let y = y.wrapping_mul(2);
     Point {
         x: y.wrapping_sub(x) >> (2 + ZOOM_BASE_SHIFT),
@@ -162,16 +163,10 @@ pub(crate) fn inverse_remap_coords2(
 }
 
 /// `InverseRemapCoords2`, without clamping.
-///
-/// # Safety
-/// `pt` is writable.
-#[expect(unsafe_code, reason = "a C ABI export that stores its result")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_inverse_remap_coords2(x: i32, y: i32, pt: *mut Point) {
+#[must_use]
+pub fn inverse_remap_coords2_unclamped(x: i32, y: i32) -> Point {
     let world = World::new(crate::services_assert::shared());
-    let (point, _) = inverse_remap_coords2(&world, x, y, false);
-    // SAFETY: This function's contract.
-    unsafe { pt.write(point) };
+    inverse_remap_coords2(&world, x, y, false).0
 }
 
 /// `_slope_to_sprite_offset`: landscape slope => sprite.

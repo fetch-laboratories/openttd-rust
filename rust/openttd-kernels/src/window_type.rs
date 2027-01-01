@@ -226,6 +226,8 @@ impl WindowClass {
     pub const WC_NETWORK_ASK_RELAY: Self = Self(70);
     /// Chatbox.
     pub const WC_SEND_NETWORK_MSG: Self = Self(72);
+    /// Industry cargoes chain.
+    pub const WC_INDUSTRY_CARGOES: Self = Self(73);
     /// Legend for graphs.
     pub const WC_GRAPH_LEGEND: Self = Self(74);
     /// Finances of a company.

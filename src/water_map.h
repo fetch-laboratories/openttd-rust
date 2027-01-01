@@ -119,17 +119,6 @@ inline void SetWaterClass(Tile t, WaterClass wc)
 }
 
 /**
- * Tests if the tile was built on water.
- * @param t the tile to check
- * @pre IsTileType(t, MP_WATER) || IsTileType(t, MP_STATION) || IsTileType(t, MP_INDUSTRY) || IsTileType(t, MP_OBJECT)
- * @return true iff on water
- */
-inline bool IsTileOnWater(Tile t)
-{
-	return (GetWaterClass(t) != WaterClass::Invalid);
-}
-
-/**
  * Is it a plain water tile?
  * @param t Water tile to query.
  * @return \c true if any type of clear water like ocean, river, or canal.

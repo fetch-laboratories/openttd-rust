@@ -7,7 +7,6 @@
 #include "../network/network.h"
 #include "../network/network_func.h"
 #include "../order_func.h"
-#include "../smallmap_gui.h"
 #include "../timer/timer_game_calendar.h"
 #include "../train.h"
 #include "../vehicle_base.h"
@@ -31,7 +30,6 @@
 const OpenTTDSettingServices &GetRustSettingServices() noexcept
 {
 	static const OpenTTDSettingServices services{
-		.build_land_legend = []() noexcept { BuildLandLegend(); },
 		.clock = &GetRustClockServices(),
 		.company = &GetRustCompanyServices(),
 		.engines = &GetRustEngineLoadingServices(),
