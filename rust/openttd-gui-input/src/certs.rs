@@ -116,11 +116,15 @@ mod tests {
         let mut buf = [0_u64; 32];
         let ptr = buf.as_mut_ptr().cast::<c_void>();
         // SAFETY: `path` is NUL-terminated and `buf` is 256 bytes and 8-byte aligned, covering
-        // `struct stat` (144 B), `struct stat64` (144 B), and `struct statx` (256 B) on x86-64.
+        // `struct stat` (144 B) on x86-64.
         let r_stat = unsafe { stat(path.as_ptr(), ptr) };
         let e_stat = std::io::Error::last_os_error().raw_os_error();
+        // SAFETY: `path` is NUL-terminated and `buf` is 256 bytes and 8-byte aligned, covering
+        // `struct stat64` (144 B) on x86-64.
         let r_stat64 = unsafe { stat64(path.as_ptr(), ptr) };
         let e_stat64 = std::io::Error::last_os_error().raw_os_error();
+        // SAFETY: `path` is NUL-terminated and `buf` is 256 bytes and 8-byte aligned, covering
+        // `struct statx` (256 B) on x86-64.
         let r_statx = unsafe { statx(AT_FDCWD, path.as_ptr(), 0, STATX_BASIC_STATS, ptr) };
         let e_statx = std::io::Error::last_os_error().raw_os_error();
         [(r_stat, e_stat), (r_stat64, e_stat64), (r_statx, e_statx)]
