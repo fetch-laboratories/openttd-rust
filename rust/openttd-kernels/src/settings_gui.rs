@@ -176,6 +176,46 @@ pub fn draw_arrow_buttons(buttons: ArrowButtons) {
     }
 }
 
+/// The arguments of `DrawDropDownButton`.
+#[derive(Clone, Copy, Debug)]
+pub struct DropDownButton {
+    /// The position to draw.
+    pub corner: Point,
+    /// The colour of the button.
+    pub button_colour: Colours,
+    /// `true` = lowered.
+    pub state: bool,
+    /// Is the button clickable?
+    pub clickable: bool,
+}
+
+/// `DrawDropDownButton`: draw a dropdown button.
+pub fn draw_drop_down_button(button: DropDownButton) {
+    let colour = get_colour_gradient(button.button_colour, ColourShade::SHADE_DARKER);
+
+    let size = setting_button_size();
+    let (width, height) = (size.width.cast_signed(), size.height.cast_signed());
+    let Point { x, y } = button.corner;
+    let r = Rect {
+        left: x,
+        top: y,
+        right: x.wrapping_add(width).wrapping_sub(1),
+        bottom: y.wrapping_add(height).wrapping_sub(1),
+    };
+
+    let flags = if button.state {
+        FrameFlags::from_element(FrameFlag::Lowered)
+    } else {
+        FrameFlags::EMPTY
+    };
+    draw_frame_rect(r, button.button_colour, flags);
+    draw_sprite_ignore_padding(SPR_ARROW_DOWN, PAL_NONE, r, StringAlignment::SA_CENTER);
+
+    if !button.clickable {
+        gfx_fill_rect(r.shrink(widget_dimensions().bevel), Fill::Checker(colour));
+    }
+}
+
 /// `DrawArrowButtons`.
 #[unsafe(no_mangle)]
 #[expect(unsafe_code, reason = "export")]
@@ -211,6 +251,24 @@ pub extern "C" fn openttd_rust_draw_bool_button(
         corner: Point { x, y },
         button_colour,
         background,
+        state,
+        clickable,
+    });
+}
+
+/// `DrawDropDownButton`.
+#[unsafe(no_mangle)]
+#[expect(unsafe_code, reason = "export")]
+pub extern "C" fn openttd_rust_draw_drop_down_button(
+    x: i32,
+    y: i32,
+    button_colour: Colours,
+    state: bool,
+    clickable: bool,
+) {
+    draw_drop_down_button(DropDownButton {
+        corner: Point { x, y },
+        button_colour,
         state,
         clickable,
     });

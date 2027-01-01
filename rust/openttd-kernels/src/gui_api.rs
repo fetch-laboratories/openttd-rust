@@ -87,7 +87,10 @@ pub use crate::console_type::IConsoleModes;
 pub use crate::container_func::include;
 #[cfg(feature = "native-debug")]
 pub use crate::crashlog::access_violation;
+pub use crate::currency::CF_NOEURO;
+pub use crate::currency::MIN_EURO_YEAR;
 pub use crate::currency::get_currency;
+pub use crate::currency::get_custom_currency;
 #[doc(hidden)] // For the macro alone.
 pub use crate::debug::debug;
 #[doc(hidden)] // For the macro alone.
@@ -540,8 +543,10 @@ pub use crate::session::set_switch_mode;
 pub use crate::session::switch_to_mode;
 pub use crate::settings::set_string_setting;
 pub use crate::settings_gui::ArrowButtons;
+pub use crate::settings_gui::DropDownButton;
 pub use crate::settings_gui::UpDownButtons;
 pub use crate::settings_gui::draw_arrow_buttons;
+pub use crate::settings_gui::draw_drop_down_button;
 pub use crate::settings_gui::draw_up_down_buttons;
 pub use crate::settings_table::CmdChangeCompanySetting;
 pub use crate::settings_type::GUISettings;
