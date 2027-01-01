@@ -6,7 +6,7 @@ use crate::json::Value;
 /// Sets the version of the installed library.
 #[cfg(feature = "sdl2")]
 pub(super) fn survey(survey: &mut Value) {
-    let [major, minor, patch] = crate::sdl2_s::version();
+    let [major, minor, patch] = crate::sdl2::version();
     survey.set("sdl2", format!("{major}.{minor}.{patch}").into());
 }
 

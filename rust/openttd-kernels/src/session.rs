@@ -5,7 +5,9 @@
 //!
 //! Every entry runs under the game-state mutex on the game thread, or on the main thread at
 //! startup; `request_newgrf_scan` also runs on the draw thread, where GUI code calls it while
-//! the video driver holds that mutex. `load_intro_game`, `safe_load`, `switch_to_mode`,
+//! the video driver holds that mutex. `_pause_mode` is also read by the game thread between two
+//! loops outside the mutex, so [`pause_mode`] and [`set_pause_mode`] use relaxed atomic accesses
+//! over the exported storage. `load_intro_game`, `safe_load`, `switch_to_mode`,
 //! `state_game_loop` and `game_loop`, and `genworld::generate_world`, need their caller's live
 //! native frame; `cmd_pause`, `make_newgame_settings_live` and `request_newgrf_scan` need none.
 //! The tables, and the addresses in them, live for the process. Each field-sized load or store
@@ -63,7 +65,7 @@ use crate::window::opening::reset_window_system;
 use crate::window_type::{WindowClass, WindowNumber};
 use std::mem::MaybeUninit;
 use std::ptr::NonNull;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicUsize, Ordering};
 use std::time::Instant;
 
 /// The native exception and resource frame of one session entry. It lives on its native
@@ -185,6 +187,10 @@ crate::abi::service_table! {
         pub station: *const crate::station_service::World,
         /// The subsidies' table of their timer.
         pub subsidy: *const crate::subsidy::Services,
+        /// Turn an exception captured in the game thread's frame into `FatalError("Unhandled
+        /// exception in {} thread: {}", name, e.what())` or `NOT_REACHED()`, matching
+        /// `StartNewThread` (`thread.h`). Called before `state_frame_end`.
+        pub thread_exception: extern "C" fn(*mut OpenTTDSessionFrame, crate::services::ByteSpan),
         /// The towns' table of `OnTick_Town`.
         pub town: *const crate::town::Leaves,
         /// The trees' table of `OnTick_Trees`.
@@ -374,18 +380,25 @@ pub fn set_switch_mode(value: SwitchMode) {
     // SAFETY: As for the load.
     unsafe { SWITCH_MODE.get().write(value) }
 }
-/// `_pause_mode`; one field-sized load.
-#[expect(unsafe_code, reason = "a load of the serialized global")]
+/// `_pause_mode`; relaxed atomic load so the game thread may read it between loops.
+#[expect(unsafe_code, reason = "relaxed atomic load of the exported global")]
 #[must_use]
 pub fn pause_mode() -> PauseModes {
-    // SAFETY: The module's contract; the load takes no reference.
-    unsafe { PAUSE_MODE.get().read() }
+    const { assert!(size_of::<PauseModes>() == size_of::<u8>()) };
+    // SAFETY: The module's contract: `PAUSE_MODE` lives for the process and is `repr(transparent)`
+    // over `u8`.
+    PauseModes::from_base(unsafe {
+        AtomicU8::from_ptr(PAUSE_MODE.get().cast::<u8>()).load(Ordering::Relaxed)
+    })
 }
-/// `_pause_mode = value`; one field-sized store.
-#[expect(unsafe_code, reason = "a store of the serialized global")]
+/// `_pause_mode = value`; relaxed atomic store pairing with [`pause_mode`]'s unlocked reads.
+#[expect(unsafe_code, reason = "relaxed atomic store of the exported global")]
 pub(crate) fn set_pause_mode(value: PauseModes) {
+    const { assert!(size_of::<PauseModes>() == size_of::<u8>()) };
     // SAFETY: As for the load.
-    unsafe { PAUSE_MODE.get().write(value) }
+    unsafe {
+        AtomicU8::from_ptr(PAUSE_MODE.get().cast::<u8>()).store(value.base(), Ordering::Relaxed);
+    }
 }
 /// The address of `_pause_mode`, for the savegame.
 pub(crate) fn pause_mode_storage() -> *mut PauseModes {

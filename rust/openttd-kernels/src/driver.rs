@@ -80,6 +80,14 @@ pub(crate) static INI_BLITTER: GameState<NativeVec<u8>> = GameState::new(NativeV
 /// `_resolutions`: list of resolutions.
 static RESOLUTIONS: GameState<Vec<Dimension>> = GameState::new(Vec::new());
 
+/// `_rightclick_emulate`: whether right clicking is emulated.
+#[cfg(all(feature = "sdl2", not(openttd_dedicated)))]
+#[expect(unsafe_code, reason = "one load of the serialized driver setting")]
+pub(crate) fn rightclick_emulate() -> bool {
+    // SAFETY: The module's contract.
+    unsafe { RIGHTCLICK_EMULATE.get().read() }
+}
+
 /// `_cur_resolution.width`.
 #[expect(
     unsafe_code,
@@ -300,9 +308,7 @@ impl Driver {
                 .start(parm)
                 .map_err(|error| error.as_bytes().to_vec()),
             Self::Sound(driver) => driver.start(parm).map_err(Cow::into_owned),
-            Self::Video(driver) => driver
-                .start(parm)
-                .map_err(|error| error.as_bytes().to_vec()),
+            Self::Video(driver) => driver.start(parm).map_err(Cow::into_owned),
             Self::Native(driver) => {
                 let parm: Vec<ByteSpan> = parm.iter().map(|parm| ByteSpan::of(parm)).collect();
                 let mut error = Vec::new();
@@ -508,6 +514,12 @@ fn parameter_value<'a>(p: &'a [u8], name: &[u8]) -> Option<&'a [u8]> {
     (!consumer.any_bytes_left() || consumer.read_if(b"=")).then(|| consumer.read_all())
 }
 
+/// `GetDriverParamBool`: get a boolean parameter from the list of parameters.
+#[cfg(all(feature = "sdl2", not(openttd_dedicated)))]
+pub(crate) fn get_driver_param_bool(parm: &[&[u8]], name: &[u8]) -> bool {
+    get_driver_param(parm, name).is_some()
+}
+
 /// `GetDriverParamInt`: get an integer parameter the list of parameters. `parm` holds the
 /// parameters, `name` is the parameter name we're looking for and `def` the default value if the
 /// parameter doesn't exist. Returns the parameter value.
@@ -709,7 +721,7 @@ pub(crate) fn shutdown_drivers() {
 }
 
 /// `MarkVideoDriverOperational`: mark the current video driver as operational.
-fn mark_video_driver_operational() {
+pub(crate) fn mark_video_driver_operational() {
     /* As part of the detection whether the GPU driver crashes the game,
      * and as we are operational now, remove the hardware acceleration
      * test-file. */
@@ -901,7 +913,7 @@ pub(crate) mod testing {
     }
 
     impl VideoDriver for TestVideoDriver {
-        fn start(&self, _parm: &[&[u8]]) -> Result<(), &'static str> {
+        fn start(&self, _parm: &[&[u8]]) -> Result<(), std::borrow::Cow<'static, [u8]>> {
             Ok(())
         }
         fn stop(&self) {}

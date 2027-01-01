@@ -195,7 +195,7 @@ static const OpenTTDWindowServices _rust_window_services{
 };
 [[maybe_unused]] static const bool _rust_window_bound = (openttd_rust_window_bind(&_rust_window_services), true);
 #include "abi-visit-OpenTTDWindowServices.hpp"
-static_assert(PFE_GAMELOOP == 0 && PFE_GL_ECONOMY == 1 && PFE_GL_TRAINS == 2 && PFE_GL_ROADVEHS == 3 && PFE_GL_SHIPS == 4 && PFE_GL_AIRCRAFT == 5 && PFE_GL_LANDSCAPE == 6 && PFE_GL_LINKGRAPH == 7 && PFE_DRAWING == 8 && PFE_DRAWWORLD == 9 && PFE_SOUND == 11 && PFE_ALLSCRIPTS == 12 && PFE_GAMESCRIPT == 13 && PFE_AI0 == 14);
+static_assert(PFE_GAMELOOP == 0 && PFE_GL_ECONOMY == 1 && PFE_GL_TRAINS == 2 && PFE_GL_ROADVEHS == 3 && PFE_GL_SHIPS == 4 && PFE_GL_AIRCRAFT == 5 && PFE_GL_LANDSCAPE == 6 && PFE_GL_LINKGRAPH == 7 && PFE_DRAWING == 8 && PFE_DRAWWORLD == 9 && PFE_VIDEO == 10 && PFE_SOUND == 11 && PFE_ALLSCRIPTS == 12 && PFE_GAMESCRIPT == 13 && PFE_AI0 == 14);
 static_assert(sizeof(PerformanceMeasurer) == sizeof(OpenTTDPerformanceMeasurer) && alignof(PerformanceMeasurer) == alignof(OpenTTDPerformanceMeasurer));
 static_assert(sizeof(PerformanceAccumulator) == sizeof(OpenTTDPerformanceAccumulator) && alignof(PerformanceAccumulator) == alignof(OpenTTDPerformanceAccumulator));
 
@@ -208,9 +208,11 @@ static const OpenTTDFramerateServices _rust_framerate_services{
 	.con_print_framerate = []() noexcept { ConPrintFramerate(); },
 	.measurer_begin = [](OpenTTDPerformanceMeasurer *storage, uint8_t elem) noexcept { new (storage) PerformanceMeasurer(static_cast<PerformanceElement>(elem)); },
 	.measurer_end = [](OpenTTDPerformanceMeasurer *storage) noexcept { reinterpret_cast<PerformanceMeasurer *>(storage)->~PerformanceMeasurer(); },
+	.measurer_end_video_deferred = [](OpenTTDPerformanceMeasurer *storage) noexcept { reinterpret_cast<PerformanceMeasurer *>(storage)->EndDeferredVideo(); },
 	.measurer_paused = [](uint8_t elem) noexcept { PerformanceMeasurer::Paused(static_cast<PerformanceElement>(elem)); },
 	.measurer_set_expected_rate = [](OpenTTDPerformanceMeasurer *storage, double rate) noexcept { reinterpret_cast<PerformanceMeasurer *>(storage)->SetExpectedRate(rate); },
 	.measurer_set_inactive = [](uint8_t elem) noexcept { PerformanceMeasurer::SetInactive(static_cast<PerformanceElement>(elem)); },
+	.process_pending_video_measurements = []() noexcept { ProcessPendingVideoPerformanceMeasurements(); },
 	.show_framerate_window = []() noexcept { ShowFramerateWindow(); },
 };
 const OpenTTDFramerateServices &GetRustFramerateServices() noexcept { return _rust_framerate_services; }

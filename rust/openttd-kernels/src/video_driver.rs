@@ -16,6 +16,14 @@
 //!   loop state in [`Cell`] fields copied out before every call so no borrow spans a callback.
 //! - C++ reads and writes `_video_hw_accel`, `_video_vsync` and `_window_maximize` in place under
 //!   the game-state mutex.
+//! - Unlocked accesses outside the game-state mutex match the original:
+//!   - Between two game loops, `ottd:game` reads `_pause_mode`, `_game_speed` (both relaxed
+//!     atomics in [`crate::session`] and [`crate::gfx_func::screen`]) and `_exit_game` (atomic in
+//!     [`crate::openttd`]).
+//!   - Around the lock, the main thread reads `refresh_rate` and `_video_vsync`, accesses
+//!     `_screen` and its `dst_ptr`, the current blitter and its palette, and `OpenGLBackend`.
+//!   - While painting, the main thread records `PFE_VIDEO` under a dedicated lock when threaded
+//!     ([`crate::framerate_type`]), and the next draw tick publishes it under the game-state lock.
 //! - The active driver pointer is published atomically in [`crate::driver`] so any thread (fatal
 //!   errors, crash handler) may query or stop it without taking a lock.
 
@@ -30,7 +38,11 @@ use std::borrow::Cow;
 use std::cell::Cell;
 use std::ffi::c_void;
 use std::ops::{Deref, DerefMut};
+#[cfg(all(feature = "sdl2", not(openttd_dedicated)))]
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
+#[cfg(all(feature = "sdl2", not(openttd_dedicated)))]
+use std::thread::JoinHandle;
 
 /// `VideoDriver::DEFAULT_WINDOW_WIDTH`: default window width.
 pub(crate) const DEFAULT_WINDOW_WIDTH: u32 = 640;
@@ -136,7 +148,7 @@ impl<T> Drop for VideoMutexGuard<'_, T> {
 /// `VideoDriver`: the base of all video drivers.
 pub(crate) trait VideoDriver: Sync {
     /// `Start`: start this driver with the parameters passed to it, or an error message.
-    fn start(&self, parm: &[&[u8]]) -> Result<(), &'static str>;
+    fn start(&self, parm: &[&[u8]]) -> Result<(), Cow<'static, [u8]>>;
 
     /// `Stop`: stop this driver.
     fn stop(&self);
@@ -249,7 +261,16 @@ pub(crate) const fn factory(
 
 /// The factories of the Rust video drivers that this build has.
 pub(crate) fn factories() -> impl Iterator<Item = DriverFactory> {
-    [crate::dedicated_v::factory(), crate::null_v::factory()].into_iter()
+    [
+        Some(crate::dedicated_v::factory()),
+        Some(crate::null_v::factory()),
+        #[cfg(all(feature = "sdl2", not(openttd_dedicated)))]
+        Some(crate::sdl2_default_v::factory()),
+        #[cfg(all(feature = "sdl2", feature = "opengl", not(openttd_dedicated)))]
+        Some(crate::sdl2_opengl_v::factory()),
+    ]
+    .into_iter()
+    .flatten()
 }
 
 crate::abi::service_table! {
@@ -621,24 +642,124 @@ pub(crate) fn drain_command_queue() {
     }
 }
 
+/// `_video_vsync`: whether vsync is enabled (read on the main thread around the game-state lock).
+#[cfg(all(feature = "sdl2", not(openttd_dedicated)))]
+#[expect(unsafe_code, reason = "one load of the main-thread-visible setting")]
+pub(crate) fn video_vsync() -> bool {
+    // SAFETY: The module's contract: only the main thread reads `_video_vsync` outside the lock,
+    // and only the main thread's UI / settings change it.
+    unsafe { VIDEO_VSYNC.get().read() }
+}
+
+/// `VideoDriver::GetCaption`: get the caption to use for the game's title bar.
+#[cfg(all(feature = "sdl2", not(openttd_dedicated)))]
+pub(crate) fn get_caption() -> Vec<u8> {
+    [b"OpenTTD ", crate::rev::openttd_revision()].concat()
+}
+
+/// Wait till the first successful drawing tick before marking the driver as operational
+/// (`static bool first_draw_tick` in `VideoDriver::Tick`).
+#[cfg(all(feature = "sdl2", not(openttd_dedicated)))]
+static FIRST_DRAW_TICK: AtomicBool = AtomicBool::new(true);
+
+/// Callbacks that [`VideoDriverBase::tick_gui`] invokes on a GUI video driver during the draw
+/// tick.
+#[cfg(all(feature = "sdl2", not(openttd_dedicated)))]
+pub(crate) trait GuiTick {
+    /// `LockVideoBuffer`.
+    fn lock_video_buffer(&self) -> bool;
+    /// `PollEvent`.
+    fn poll_event(&self) -> bool;
+    /// `InputLoop`.
+    fn input_loop(&self);
+    /// `PopulateSystemSprites`.
+    fn populate_system_sprites(&self);
+    /// `CheckPaletteAnim`.
+    fn check_palette_anim(&self);
+    /// `Paint`.
+    fn paint(&self);
+    /// `UnlockVideoBuffer`.
+    fn unlock_video_buffer(&self);
+}
+
+/// RAII guard that removes and drops the game thread's mutex guard from [`VideoDriverBase`] when
+/// `GameLoop` finishes (normally or on error), ensuring `game_state_mutex` is always released.
+#[cfg(all(feature = "sdl2", not(openttd_dedicated)))]
+struct GameLoopGuardSlot(&'static VideoDriverBase);
+
+#[cfg(all(feature = "sdl2", not(openttd_dedicated)))]
+impl Drop for GameLoopGuardSlot {
+    fn drop(&mut self) {
+        drop(self.0.game_loop_guard.take());
+    }
+}
+
 /// Shared loop state of `VideoDriver`, kept in [`Cell`] fields copied out before every call so no
 /// borrow spans a callback.
 pub(crate) struct VideoDriverBase {
-    /// `next_game_tick`, in nanoseconds from the steady clock epoch.
+    /// `next_game_tick`, in nanoseconds from the steady clock epoch. Touched only by `ottd:game`
+    /// when `is_game_threaded` is true, and only by the main thread otherwise.
     pub(crate) next_game_tick: Cell<i64>,
-    /// `next_draw_tick`, in nanoseconds from the steady clock epoch.
+    /// `next_draw_tick`, in nanoseconds from the steady clock epoch (main thread only).
     pub(crate) next_draw_tick: Cell<i64>,
+    /// `fast_forward_key_pressed`: the fast-forward key is being pressed (main thread only).
+    #[cfg(all(feature = "sdl2", not(openttd_dedicated)))]
+    pub(crate) fast_forward_key_pressed: Cell<bool>,
+    /// `fast_forward_via_key`: the fast-forward was enabled by key press (main thread only).
+    #[cfg(all(feature = "sdl2", not(openttd_dedicated)))]
+    pub(crate) fast_forward_via_key: Cell<bool>,
     /// `is_game_threaded`.
     pub(crate) is_game_threaded: Cell<bool>,
+    /// `uses_hardware_acceleration`: whether the driver supports hardware acceleration / vsync.
+    #[cfg(all(feature = "sdl2", not(openttd_dedicated)))]
+    uses_hardware_acceleration: bool,
+    /// `game_thread`: running game-loop thread, if any (main thread only).
+    #[cfg(all(feature = "sdl2", not(openttd_dedicated)))]
+    game_thread: Cell<Option<JoinHandle<()>>>,
+    /// `game_state_mutex`: serializes game state between `ottd:game` and the draw tick.
+    #[cfg(all(feature = "sdl2", not(openttd_dedicated)))]
+    game_state_mutex: VideoMutex<()>,
+    /// `game_thread_wait_mutex`: ensures `ottd:game` yields when drawing wants the game-state
+    /// lock.
+    #[cfg(all(feature = "sdl2", not(openttd_dedicated)))]
+    game_thread_wait_mutex: VideoMutex<()>,
+    /// Guard held by `ottd:game` while inside `GameLoop`; taken and re-acquired by
+    /// [`Self::game_loop_pause`]. Only accessed while holding `game_state_mutex` or before
+    /// `ottd:game` starts.
+    #[cfg(all(feature = "sdl2", not(openttd_dedicated)))]
+    game_loop_guard: Cell<Option<VideoMutexGuard<'static, ()>>>,
 }
 
 impl VideoDriverBase {
-    /// Initial state matching `VideoDriver`'s constructor.
+    /// Initial state matching `VideoDriver`'s constructor with `uses_hardware_acceleration = false`.
     pub(crate) const fn new() -> Self {
         Self {
             next_game_tick: Cell::new(0),
             next_draw_tick: Cell::new(0),
+            #[cfg(all(feature = "sdl2", not(openttd_dedicated)))]
+            fast_forward_key_pressed: Cell::new(false),
+            #[cfg(all(feature = "sdl2", not(openttd_dedicated)))]
+            fast_forward_via_key: Cell::new(false),
             is_game_threaded: Cell::new(true),
+            #[cfg(all(feature = "sdl2", not(openttd_dedicated)))]
+            uses_hardware_acceleration: false,
+            #[cfg(all(feature = "sdl2", not(openttd_dedicated)))]
+            game_thread: Cell::new(None),
+            #[cfg(all(feature = "sdl2", not(openttd_dedicated)))]
+            game_state_mutex: VideoMutex::new(()),
+            #[cfg(all(feature = "sdl2", not(openttd_dedicated)))]
+            game_thread_wait_mutex: VideoMutex::new(()),
+            #[cfg(all(feature = "sdl2", not(openttd_dedicated)))]
+            game_loop_guard: Cell::new(None),
+        }
+    }
+
+    /// Initial state matching `VideoDriver`'s constructor.
+    #[cfg(all(feature = "sdl2", not(openttd_dedicated)))]
+    pub(crate) const fn new_with_accel(uses_hardware_acceleration: bool) -> Self {
+        Self {
+            uses_hardware_acceleration,
+            ..Self::new()
         }
     }
 
@@ -646,6 +767,13 @@ impl VideoDriverBase {
     pub(crate) fn reset(&self) {
         self.next_game_tick.set(0);
         self.next_draw_tick.set(0);
+        #[cfg(all(feature = "sdl2", not(openttd_dedicated)))]
+        {
+            self.fast_forward_key_pressed.set(false);
+            self.fast_forward_via_key.set(false);
+            drop(self.game_thread.take());
+            drop(self.game_loop_guard.take());
+        }
         self.is_game_threaded.set(true);
     }
 
@@ -665,7 +793,18 @@ impl VideoDriverBase {
         micros * 1_000
     }
 
-    /// `VideoDriver::GameLoop` (single-threaded path; 2b adds the game-state mutex).
+    /// `VideoDriver::GetDrawInterval`, in nanoseconds.
+    #[cfg(all(feature = "sdl2", not(openttd_dedicated)))]
+    fn get_draw_interval(&self) -> i64 {
+        // If vsync, draw interval is decided by the display driver
+        if video_vsync() && self.uses_hardware_acceleration {
+            return 0;
+        }
+        let refresh_rate = i64::from(crate::settings_type::settings_client().gui.refresh_rate.get());
+        (1_000_000 / refresh_rate) * 1_000
+    }
+
+    /// `VideoDriver::GameLoop` without mutex (for windowless single-threaded drivers).
     fn game_loop(&self, session: &Session<'_>) -> Outcome {
         let next = self
             .next_game_tick
@@ -682,6 +821,133 @@ impl VideoDriverBase {
         session.game_loop()
     }
 
+    /// `VideoDriver::GameLoop` under `game_state_mutex`, storing the guard in `game_loop_guard`
+    /// while running on `ottd:game` so [`Self::game_loop_pause`] can yield it.
+    #[cfg(all(feature = "sdl2", not(openttd_dedicated)))]
+    fn game_loop_locked(&'static self, session: &Session<'_>, on_game_thread: bool) -> Outcome {
+        let next = self
+            .next_game_tick
+            .get()
+            .wrapping_add(Self::get_game_interval());
+        self.next_game_tick.set(next);
+
+        // Avoid next_game_tick getting behind more and more if it cannot keep up.
+        let now = steady_clock_nanoseconds();
+        if next < now.wrapping_sub(ALLOWED_DRIFT.wrapping_mul(Self::get_game_interval())) {
+            self.next_game_tick.set(now);
+        }
+
+        if on_game_thread {
+            let guard = self.game_state_mutex.lock();
+            self.game_loop_guard.set(Some(guard));
+            let _slot = GameLoopGuardSlot(self);
+            session.game_loop()
+        } else {
+            let _guard = self.game_state_mutex.lock();
+            session.game_loop()
+        }
+    }
+
+    /// `VideoDriver::GameThread`: loop on `ottd:game` until `_exit_game`, turning any captured
+    /// C++ exception into the original `FatalError` before ending its native frame.
+    #[cfg(all(feature = "sdl2", not(openttd_dedicated)))]
+    fn game_thread_body(&'static self, s: &'static crate::session::Services) {
+        let mut storage = std::mem::MaybeUninit::<crate::session::FrameStorage>::uninit();
+        let frame = (s.state_frame_begin)(storage.as_mut_ptr());
+        let session = Session::new(s, frame);
+
+        while !crate::openttd::exit_game() {
+            if self.game_loop_locked(&session, true).is_err() {
+                // Run the error slot before `state_frame_end`, because `state_frame_end` with a
+                // null parent rethrows out of a `noexcept` function and would lose the original
+                // `"Unhandled exception in {} thread: {}"` message.
+                (s.thread_exception)(frame, ByteSpan::of(b"ottd:game"));
+                break;
+            }
+
+            let now = steady_clock_nanoseconds();
+            let next = self.next_game_tick.get();
+            if next > now {
+                std::thread::sleep(std::time::Duration::from_nanos(
+                    next.wrapping_sub(now).cast_unsigned(),
+                ));
+            } else {
+                // Ensure we yield this thread if drawings wants to take a lock on
+                // the game state. This is mainly because most OSes have an
+                // optimization that if you unlock/lock a mutex in the same thread
+                // quickly, it will never context switch even if there is another
+                // thread waiting to take the lock on the same mutex.
+                let _wait = self.game_thread_wait_mutex.lock();
+            }
+        }
+
+        (s.state_frame_end)(std::ptr::null_mut(), frame);
+    }
+
+    /// `VideoDriver::StartGameThread`: start the loop for game-tick.
+    #[cfg(all(feature = "sdl2", not(openttd_dedicated)))]
+    #[expect(
+        unsafe_code,
+        reason = "borrows the static GameState<VideoDriverBase> on the spawned game thread"
+    )]
+    pub(crate) fn start_game_thread(base_slot: &'static GameState<Self>) {
+        // SAFETY: Called on the main thread before `ottd:game` runs.
+        let base = unsafe { &*base_slot.get() };
+        if base.is_game_threaded.get() {
+            let handle = crate::thread::start_new_thread("ottd:game", move || {
+                // SAFETY: While `ottd:game` runs, only it accesses `next_game_tick`, both
+                // mutexes are `Sync`, and `game_loop_guard` is accessed only while holding
+                // `game_state_mutex`.
+                let base = unsafe { &*base_slot.get() };
+                base.game_thread_body(crate::command_post::session());
+            });
+            base.is_game_threaded.set(handle.is_some());
+            base.game_thread.set(handle);
+        }
+
+        crate::debug::debug!(
+            driver,
+            1,
+            "using {}thread for game-loop",
+            if base.is_game_threaded.get() {
+                ""
+            } else {
+                "no "
+            }
+        );
+    }
+
+    /// `VideoDriver::StopGameThread`: stop the loop for the game-tick. This can still tick at
+    /// most one time before truly shutting down.
+    #[cfg(all(feature = "sdl2", not(openttd_dedicated)))]
+    pub(crate) fn stop_game_thread(&self) {
+        if !self.is_game_threaded.get() {
+            return;
+        }
+        if let Some(handle) = self.game_thread.take() {
+            let _ = handle.join();
+        }
+    }
+
+    /// `VideoDriver::GameLoopPause`: pause the game-loop for a bit, releasing the game-state lock.
+    /// This allows, if the draw-tick requested this, the drawing to happen.
+    #[cfg(all(feature = "sdl2", not(openttd_dedicated)))]
+    pub(crate) fn game_loop_pause(&'static self) {
+        // If we are not called from the game-thread's loop, ignore this request.
+        let Some(guard) = self.game_loop_guard.take() else {
+            return;
+        };
+
+        drop(guard);
+
+        {
+            // See game_thread_body() for more details on this lock.
+            let _wait = self.game_thread_wait_mutex.lock();
+        }
+
+        self.game_loop_guard.set(Some(self.game_state_mutex.lock()));
+    }
+
     /// `VideoDriver::Tick` for drivers without a GUI (no draw tick).
     pub(crate) fn tick(&self, session: &Session<'_>) -> Outcome {
         if !self.is_game_threaded.get() && steady_clock_nanoseconds() >= self.next_game_tick.get() {
@@ -691,6 +957,89 @@ impl VideoDriverBase {
             crate::window::mouse::input_loop();
             crate::window::update::update_windows();
             self.next_draw_tick.set(self.next_game_tick.get());
+        }
+        Ok(())
+    }
+
+    /// `VideoDriver::Tick` for drivers with a GUI (`HasGUI() == true`).
+    #[cfg(all(feature = "sdl2", not(openttd_dedicated)))]
+    #[expect(
+        unsafe_code,
+        reason = "drains deferred PFE_VIDEO measurements while holding the game-state mutex"
+    )]
+    pub(crate) fn tick_gui(&'static self, session: &Session<'_>, driver: &impl GuiTick) -> Outcome {
+        if !self.is_game_threaded.get() && steady_clock_nanoseconds() >= self.next_game_tick.get() {
+            self.game_loop_locked(session, false)?;
+        }
+
+        let now = steady_clock_nanoseconds();
+        if now >= self.next_draw_tick.get() {
+            let interval = self.get_draw_interval();
+            let next = self.next_draw_tick.get().wrapping_add(interval);
+            self.next_draw_tick.set(next);
+            // Avoid next_draw_tick getting behind more and more if it cannot keep up.
+            if next < now.wrapping_sub(ALLOWED_DRIFT.wrapping_mul(self.get_draw_interval())) {
+                self.next_draw_tick.set(now);
+            }
+
+            // Locking video buffer can block (especially with vsync enabled), do it before taking
+            // game state lock.
+            driver.lock_video_buffer();
+
+            {
+                // Tell the game-thread to stop so we can have a go.
+                let _lock_wait = self.game_thread_wait_mutex.lock();
+                let _lock_state = self.game_state_mutex.lock();
+
+                // Publish deferred PFE_VIDEO measurements from the previous paint into `_pf_data`
+                // while holding the game-state lock, before any window or command reads it.
+                // SAFETY: Running on the main thread while `_lock_state` holds `game_state_mutex`.
+                unsafe { crate::framerate_type::process_pending_video_measurements() };
+
+                // Keep the interactive randomizer a bit more random by requesting
+                // new values when-ever we can.
+                let _ = crate::random_func::interactive_random();
+
+                drain_command_queue();
+
+                while driver.poll_event() {}
+                driver.input_loop();
+
+                // Check if the fast-forward button is still pressed.
+                if self.fast_forward_key_pressed.get()
+                    && !crate::network::networking()
+                    && crate::session::game_mode() != crate::openttd::GameMode::GM_MENU
+                {
+                    crate::gfx_func::screen::change_game_speed(true);
+                    self.fast_forward_via_key.set(true);
+                } else if self.fast_forward_via_key.get() {
+                    crate::gfx_func::screen::change_game_speed(false);
+                    self.fast_forward_via_key.set(false);
+                }
+
+                crate::window::mouse::input_loop();
+
+                // Prevent drawing when switching mode, as windows can be removed when they should
+                // still appear.
+                if crate::session::game_mode() == crate::openttd::GameMode::GM_BOOTSTRAP
+                    || crate::session::switch_mode() == crate::openttd::SwitchMode::SM_NONE
+                    || crate::progress::has_modal_progress()
+                {
+                    crate::window::update::update_windows();
+                }
+
+                driver.populate_system_sprites();
+            }
+
+            driver.check_palette_anim();
+            driver.paint();
+
+            driver.unlock_video_buffer();
+
+            // Wait till the first successful drawing tick before marking the driver as operational.
+            if FIRST_DRAW_TICK.swap(false, Ordering::Relaxed) {
+                crate::driver::mark_video_driver_operational();
+            }
         }
         Ok(())
     }

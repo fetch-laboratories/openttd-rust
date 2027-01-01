@@ -71,7 +71,7 @@ extern "C" fn abort_company() -> u8 {
 /// `info.configuration` survey section crashes during a test.
 struct CrashingVideoDriver;
 impl crate::video_driver::VideoDriver for CrashingVideoDriver {
-    fn start(&self, _parm: &[&[u8]]) -> Result<(), &'static str> {
+    fn start(&self, _parm: &[&[u8]]) -> Result<(), std::borrow::Cow<'static, [u8]>> {
         Ok(())
     }
     fn stop(&self) {}

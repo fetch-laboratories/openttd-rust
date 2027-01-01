@@ -52,7 +52,7 @@ impl ViewportAutoscrolling {
 }
 
 /// `FocusedWindowIsConsole`: check if a console is focused.
-pub(super) fn focused_window_is_console() -> bool {
+pub(crate) fn focused_window_is_console() -> bool {
     focused_window().is_some_and(|w| w.window_class() == WindowClass::WC_CONSOLE)
 }
 
@@ -71,7 +71,7 @@ fn offer_key(w: WindowRef, key: u32, keycode: u16) -> EventState {
     clippy::cast_possible_truncation,
     reason = "CheckMatch, OnKeyPress and HandleEditBoxKey take the uint as uint16_t"
 )]
-pub(super) fn handle_keypress(keycode: u32, mut key: u32) {
+pub(crate) fn handle_keypress(keycode: u32, mut key: u32) {
     // World generation is multithreaded and messes with companies. But there is no company related
     // window open anyway, so _current_company is not used.
     native_assert!(has_modal_progress() || is_local_company(shared()));
@@ -129,7 +129,7 @@ pub(super) fn handle_keypress(keycode: u32, mut key: u32) {
 /// `HandleTextInput`: handle text input. `str` is the text string to input, `marked` tells if the
 /// input is a marked composition string from an IME, and `caret` moves the caret to this point in
 /// the insertion string.
-pub(super) fn handle_text_input(str: &[u8], marked: bool, caret: Option<usize>) {
+pub(crate) fn handle_text_input(str: &[u8], marked: bool, caret: Option<usize>) {
     if !edit_box_in_global_focus() {
         return;
     }
@@ -147,7 +147,7 @@ pub(super) fn handle_text_input(str: &[u8], marked: bool, caret: Option<usize>) 
 }
 
 /// `HandleCtrlChanged`: state of CONTROL key has changed.
-pub(super) fn handle_ctrl_changed() {
+pub(crate) fn handle_ctrl_changed() {
     // Call the event, start with the uppermost window.
     for w in windows_from_front() {
         if w.on_ctrl_state_change() == EventState::ES_HANDLED {

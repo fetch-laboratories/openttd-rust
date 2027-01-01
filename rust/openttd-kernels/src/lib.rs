@@ -465,7 +465,15 @@ mod script_waypointlist;
 #[cfg(any(feature = "harfbuzz", test))]
 mod scriptrun;
 #[cfg(feature = "sdl2")]
+mod sdl2;
+#[cfg(all(feature = "sdl2", not(openttd_dedicated)))]
+mod sdl2_default_v;
+#[cfg(all(feature = "sdl2", feature = "opengl", not(openttd_dedicated)))]
+mod sdl2_opengl_v;
+#[cfg(feature = "sdl2")]
 mod sdl2_s;
+#[cfg(all(feature = "sdl2", not(openttd_dedicated)))]
+mod sdl2_v;
 pub mod services;
 pub mod services_assert;
 mod session;

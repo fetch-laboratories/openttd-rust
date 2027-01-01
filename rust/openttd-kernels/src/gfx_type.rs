@@ -376,6 +376,9 @@ impl WindowKeyCodes {
             | Self::WKC_META.0
             | Self::WKC_GLOBAL_HOTKEY.0,
     );
+    /// No key (`WKC_NONE`).
+    #[cfg(all(feature = "sdl2", not(openttd_dedicated)))]
+    pub const WKC_NONE: Self = Self(0);
     /// Escape.
     pub const WKC_ESC: Self = Self(1);
     /// Backspace.

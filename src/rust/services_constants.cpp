@@ -242,11 +242,40 @@ static_assert(offsetof(FcFontSet, nfont) == 0 && offsetof(FcFontSet, fonts) == 8
 #endif /* WITH_FONTCONFIG */
 
 #ifdef WITH_SDL2
-/* The library's values and record of sdl2_s.rs. */
-static_assert(SDL_INIT_AUDIO == 0x10 && SDL_INIT_EVERYTHING == 0xF231 && AUDIO_S16SYS == (std::endian::native == std::endian::little ? 0x8010 : 0x9010) && SDL_AUDIO_ALLOW_FREQUENCY_CHANGE == 1);
+/* The library's values and records of sdl2.rs. */
+static_assert(SDL_INIT_AUDIO == 0x10 && SDL_INIT_VIDEO == 0x20 && SDL_INIT_EVERYTHING == 0xF231 && AUDIO_S16SYS == (std::endian::native == std::endian::little ? 0x8010 : 0x9010) && SDL_AUDIO_ALLOW_FREQUENCY_CHANGE == 1);
+static_assert(SDL_FALSE == 0 && SDL_TRUE == 1 && SDL_WINDOW_FULLSCREEN == 0x1 && SDL_WINDOW_OPENGL == 0x2 && SDL_WINDOW_SHOWN == 0x4 && SDL_WINDOW_RESIZABLE == 0x20 && SDL_WINDOWPOS_UNDEFINED == 0x1FFF0000);
+static_assert(SDL_QUIT == 0x100 && SDL_WINDOWEVENT == 0x200 && SDL_KEYDOWN == 0x300 && SDL_TEXTINPUT == 0x303 && SDL_MOUSEMOTION == 0x400 && SDL_MOUSEBUTTONDOWN == 0x401 && SDL_MOUSEBUTTONUP == 0x402 && SDL_MOUSEWHEEL == 0x403);
+static_assert(SDL_WINDOWEVENT_EXPOSED == 3 && SDL_WINDOWEVENT_SIZE_CHANGED == 6 && SDL_WINDOWEVENT_ENTER == 10 && SDL_WINDOWEVENT_LEAVE == 11 && SDL_GETEVENT == 2 && SDL_BUTTON_LEFT == 1 && SDL_BUTTON_RIGHT == 3);
+static_assert(KMOD_SHIFT == 0x0003 && KMOD_CTRL == 0x00C0 && KMOD_ALT == 0x0300 && KMOD_GUI == 0x0C00);
+static_assert(SDL_SCANCODE_TAB == 43 && SDL_SCANCODE_GRAVE == 53 && SDL_SCANCODE_RIGHT == 79 && SDL_SCANCODE_LEFT == 80 && SDL_SCANCODE_DOWN == 81 && SDL_SCANCODE_UP == 82);
+static_assert(SDLK_RETURN == 0x0D && SDLK_ESCAPE == 0x1B && SDLK_BACKSPACE == 0x08 && SDLK_TAB == 0x09 && SDLK_SPACE == 0x20 && SDLK_QUOTE == 0x27 && SDLK_COMMA == 0x2C && SDLK_MINUS == 0x2D && SDLK_PERIOD == 0x2E && SDLK_SLASH == 0x2F);
+static_assert(SDLK_0 == 0x30 && SDLK_9 == 0x39 && SDLK_SEMICOLON == 0x3B && SDLK_EQUALS == 0x3D && SDLK_LEFTBRACKET == 0x5B && SDLK_BACKSLASH == 0x5C && SDLK_RIGHTBRACKET == 0x5D && SDLK_a == 0x61 && SDLK_f == 0x66 && SDLK_z == 0x7A && SDLK_DELETE == 0x7F);
+static_assert(SDLK_F1 == 0x4000003A && SDLK_F12 == 0x40000045 && SDLK_PAUSE == 0x40000048 && SDLK_INSERT == 0x40000049 && SDLK_HOME == 0x4000004A && SDLK_PAGEUP == 0x4000004B && SDLK_END == 0x4000004D && SDLK_PAGEDOWN == 0x4000004E && SDLK_RIGHT == 0x4000004F && SDLK_LEFT == 0x40000050 && SDLK_DOWN == 0x40000051 && SDLK_UP == 0x40000052);
+static_assert(SDLK_KP_DIVIDE == 0x40000054 && SDLK_KP_MULTIPLY == 0x40000055 && SDLK_KP_MINUS == 0x40000056 && SDLK_KP_PLUS == 0x40000057 && SDLK_KP_ENTER == 0x40000058 && SDLK_KP_1 == 0x40000059 && SDLK_KP_2 == 0x4000005A && SDLK_KP_3 == 0x4000005B && SDLK_KP_4 == 0x4000005C && SDLK_KP_5 == 0x4000005D && SDLK_KP_6 == 0x4000005E && SDLK_KP_7 == 0x4000005F && SDLK_KP_8 == 0x40000060 && SDLK_KP_9 == 0x40000061 && SDLK_KP_0 == 0x40000062 && SDLK_KP_PERIOD == 0x40000063);
+static_assert(SDL_GL_RED_SIZE == 0 && SDL_GL_GREEN_SIZE == 1 && SDL_GL_BLUE_SIZE == 2 && SDL_GL_DEPTH_SIZE == 6 && SDL_GL_ACCELERATED_VISUAL == 15 && SDL_GL_CONTEXT_FLAGS == 20 && SDL_GL_CONTEXT_PROFILE_MASK == 21 && SDL_GL_CONTEXT_PROFILE_CORE == 0x1 && SDL_GL_CONTEXT_DEBUG_FLAG == 0x1);
+#	ifdef SDL_HINT_APP_NAME
+static_assert(std::string_view(SDL_HINT_APP_NAME) == "SDL_APP_NAME");
+#	endif
+#	ifdef SDL_HINT_MOUSE_AUTO_CAPTURE
+static_assert(std::string_view(SDL_HINT_MOUSE_AUTO_CAPTURE) == "SDL_MOUSE_AUTO_CAPTURE");
+#	endif
 #	if defined(__LP64__)
 static_assert(sizeof(SDL_AudioSpec) == 32 && offsetof(SDL_AudioSpec, freq) == 0 && offsetof(SDL_AudioSpec, format) == 4 && offsetof(SDL_AudioSpec, channels) == 6 && offsetof(SDL_AudioSpec, samples) == 8);
 static_assert(offsetof(SDL_AudioSpec, size) == 12 && offsetof(SDL_AudioSpec, callback) == 16 && offsetof(SDL_AudioSpec, userdata) == 24);
+static_assert(sizeof(SDL_DisplayMode) == 24 && offsetof(SDL_DisplayMode, format) == 0 && offsetof(SDL_DisplayMode, w) == 4 && offsetof(SDL_DisplayMode, h) == 8 && offsetof(SDL_DisplayMode, refresh_rate) == 12 && offsetof(SDL_DisplayMode, driverdata) == 16);
+static_assert(offsetof(SDL_Surface, format) == 8 && offsetof(SDL_Surface, w) == 16 && offsetof(SDL_Surface, h) == 20 && offsetof(SDL_Surface, pitch) == 24 && offsetof(SDL_Surface, pixels) == 32);
+static_assert(sizeof(SDL_Event) == 56 && alignof(SDL_Event) == 8);
+static_assert(offsetof(SDL_WindowEvent, event) == 12 && offsetof(SDL_WindowEvent, data1) == 16 && offsetof(SDL_WindowEvent, data2) == 20);
+static_assert(offsetof(SDL_KeyboardEvent, repeat) == 13 && offsetof(SDL_KeyboardEvent, keysym) == 16);
+static_assert(offsetof(SDL_Keysym, scancode) == 0 && offsetof(SDL_Keysym, sym) == 4 && offsetof(SDL_Keysym, mod) == 8);
+static_assert(offsetof(SDL_TextInputEvent, text) == 12 && sizeof(SDL_TextInputEvent::text) == 32);
+static_assert(offsetof(SDL_MouseMotionEvent, x) == 20 && offsetof(SDL_MouseMotionEvent, y) == 24);
+static_assert(offsetof(SDL_MouseButtonEvent, button) == 16);
+static_assert(offsetof(SDL_MouseWheelEvent, x) == 16 && offsetof(SDL_MouseWheelEvent, y) == 20);
+#		if SDL_VERSION_ATLEAST(2, 18, 0)
+static_assert(offsetof(SDL_MouseWheelEvent, preciseX) == 28 && offsetof(SDL_MouseWheelEvent, preciseY) == 32);
+#		endif
 #	endif
 #endif /* WITH_SDL2 */
 

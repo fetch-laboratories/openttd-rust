@@ -54,6 +54,16 @@ const OpenTTDSessionServices &GetRustSessionServices() noexcept
 		},
 		.station = &GetRustStationServices(),
 		.subsidy = &GetRustSubsidyServices(),
+		.thread_exception = [](OpenTTDSessionFrame *f, OpenTTDByteSpan name) noexcept {
+			if (f->exception == nullptr) return;
+			try {
+				std::rethrow_exception(f->exception);
+			} catch (std::exception &e) {
+				FatalError("Unhandled exception in {} thread: {}", RustByteSpanView(name), e.what());
+			} catch (...) {
+				NOT_REACHED();
+			}
+		},
 		.town = &GetRustTownServices(),
 		.trees = &GetRustTreeServices(),
 		.vehicle_calendar_tables = []() noexcept { return RustVehicleSchedulerTables(); },
