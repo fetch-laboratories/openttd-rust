@@ -316,7 +316,7 @@ def dedicated_progress_check(
 ) -> None:
     prefix = "Map generation percentage complete: "
     percents = [int(line.split(prefix, 1)[1]) for line in log if prefix in line]
-    resets = sum(b < a for a, b in zip(percents, percents[1:]))
+    resets = sum(b < a for a, b in zip(percents, percents[1:], strict=False))
     if len(percents) < 20 or resets < 5:
         raise RuntimeError(
             f"missing dedicated-server generation progress evidence: {percents[:20]}"
