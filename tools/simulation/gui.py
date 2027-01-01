@@ -11435,9 +11435,13 @@ industry_list = CTRL+SHIFT+J
             click("orders: toggle full load button half", 175, 354),
             choose("orders: set No loading via dropdown", (237, 354), 397),
             # Exercise WID_O_UNLOAD button + dropdown (Unload & Transfer each post second MOF_LOAD=NoLoad).
-            choose("orders: set Transfer (also posts MOF_LOAD=NoLoad)", (353, 354), 387),
+            choose(
+                "orders: set Transfer (also posts MOF_LOAD=NoLoad)", (353, 354), 387
+            ),
             choose("orders: set No unloading", (353, 354), 397),
-            click("orders: toggle unload button half (posts MOF_LOAD=NoLoad)", 290, 354),
+            click(
+                "orders: toggle unload button half (posts MOF_LOAD=NoLoad)", 290, 354
+            ),
             # Both station orders now have NoLoad (no Full Load), so Unbunch depot is legal.
             # Activate OPOS_GOTO via WID_O_GOTO button half and exercise GetOrderCmdFromTile.
             click("orders: start Go To via button half", 390, 367),
@@ -11520,12 +11524,21 @@ industry_list = CTRL+SHIFT+J
             ),
             choose("orders: conditional comparator != (mask 0xC0)", (244, 354), 377),
             choose("orders: conditional variable RequiresService", (90, 354), 427),
-            choose("orders: conditional comparator IsFalse (mask 0x3F)", (244, 354), 377),
+            choose(
+                "orders: conditional comparator IsFalse (mask 0x3F)", (244, 354), 377
+            ),
             choose("orders: conditional variable Unconditionally", (90, 354), 437),
             # Double-click train station order (row 0) to cycle stop_location, then Ctrl+click
             # row 0 (scrolls main view to Order::GetLocation without changing selection).
-            double_click("orders: double-click station order 0 (stop location)", 150, 293),
-            click("orders: Ctrl+click order 0 (scroll without deselecting)", 150, 293, ctrl=True),
+            double_click(
+                "orders: double-click station order 0 (stop location)", 150, 293
+            ),
+            click(
+                "orders: Ctrl+click order 0 (scroll without deselecting)",
+                150,
+                293,
+                ctrl=True,
+            ),
             # Drag & drop: drag row 1 (depot) over row 3 (order_over highlight) and drop (CmdMoveOrder),
             # then drag row 2 onto WID_O_DELETE.
             drag(
@@ -11569,9 +11582,16 @@ industry_list = CTRL+SHIFT+J
                 click("", 19, 278),  # close orders
                 click("", 241, 335),  # reopen orders -> quick_goto activates OPOS_GOTO
             ),
-            at_tile(click("orders: quick_goto click station (84, 102)", 320, 240), 84, 102),
             at_tile(
-                click("orders: quick_goto Ctrl+click station (FullLoadAny)", 320, 240, ctrl=True),
+                click("orders: quick_goto click station (84, 102)", 320, 240), 84, 102
+            ),
+            at_tile(
+                click(
+                    "orders: quick_goto Ctrl+click station (FullLoadAny)",
+                    320,
+                    240,
+                    ctrl=True,
+                ),
                 84,
                 102,
             ),
@@ -11614,12 +11634,20 @@ industry_list = CTRL+SHIFT+J
                 click("", 6, 30),
                 click("", 241, 335),
             ),
-            choose("aircraft orders: insert nearest hangar (dropdown item 1)", (467, 379), 398),
+            choose(
+                "aircraft orders: insert nearest hangar (dropdown item 1)",
+                (467, 379),
+                398,
+            ),
             click("aircraft orders: start Go To", 390, 379),
             at_tile(click("aircraft orders: click airport (48, 91)", 320, 240), 48, 91),
             click("aircraft orders: start Go To for hangar", 390, 379),
             at_tile(
-                click("aircraft orders: click hangar (52, 91) -> GetDepotDestinationIndex", 320, 240),
+                click(
+                    "aircraft orders: click hangar (52, 91) -> GetDepotDestinationIndex",
+                    320,
+                    240,
+                ),
                 52,
                 91,
             ),
@@ -11627,9 +11655,15 @@ industry_list = CTRL+SHIFT+J
             click("aircraft orders: jump target row 0", 150, 305),
             # Cycle station (DP_ROW_LOAD), depot (DP_ROW_DEPOT + depot action), conditional (DP_ROW_CONDITIONAL).
             click("aircraft orders: select station order (DP_ROW_LOAD)", 150, 305),
-            click("aircraft orders: select nearest hangar order (DP_ROW_DEPOT)", 150, 325),
+            click(
+                "aircraft orders: select nearest hangar order (DP_ROW_DEPOT)", 150, 325
+            ),
             choose("aircraft orders: change hangar depot action", (469, 366), 379),
-            click("aircraft orders: select conditional order (DP_ROW_CONDITIONAL)", 150, 355),
+            click(
+                "aircraft orders: select conditional order (DP_ROW_CONDITIONAL)",
+                150,
+                355,
+            ),
             key("close aircraft windows", "shift+delete"),
             # 2. Ship (_orders_desc): buoy (no ownership), dock, ship depot.
             together(
@@ -11644,7 +11678,9 @@ industry_list = CTRL+SHIFT+J
             click("ship orders: start Go To for dock", 390, 379),
             at_tile(click("ship orders: click dock (20, 110)", 320, 240), 20, 110),
             click("ship orders: start Go To for ship depot", 390, 379),
-            at_tile(click("ship orders: click ship depot (23, 108)", 320, 240), 23, 108),
+            at_tile(
+                click("ship orders: click ship depot (23, 108)", 320, 240), 23, 108
+            ),
             key("close ship windows", "shift+delete"),
             # 3. Road vehicle + road waypoint (normal + Ctrl).
             together(
@@ -11662,10 +11698,17 @@ industry_list = CTRL+SHIFT+J
                 click("", 241, 317),
             ),
             click("road orders: start Go To for road waypoint", 390, 367),
-            at_tile(click("road orders: click road waypoint (104, 8)", 320, 240), 104, 8),
+            at_tile(
+                click("road orders: click road waypoint (104, 8)", 320, 240), 104, 8
+            ),
             click("road orders: start Go To for Ctrl road waypoint", 390, 367),
             at_tile(
-                click("road orders: Ctrl+click road waypoint (104, 8)", 320, 240, ctrl=True),
+                click(
+                    "road orders: Ctrl+click road waypoint (104, 8)",
+                    320,
+                    240,
+                    ctrl=True,
+                ),
                 104,
                 8,
             ),
@@ -11675,7 +11718,9 @@ industry_list = CTRL+SHIFT+J
             # buy and attach a refittable 'Dash' unit so VIWD_CONSIST_CHANGED enables WID_O_REFIT.
             at_tile(click("open rail depot at (88, 98)", 320, 240), 88, 98),
             click("rail depot: open New Vehicles", 76, 161),
-            double_click("new vehicles: buy non-refittable SH '40' locomotive", 450, 98),
+            double_click(
+                "new vehicles: buy non-refittable SH '40' locomotive", 450, 98
+            ),
             click("rail depot: open bought locomotive window", 40, 50),
             click("locomotive window: open orders", 241, 247),
             choose("locomotive orders: insert nearest depot order", (467, 279), 303),
@@ -11709,7 +11754,9 @@ industry_list = CTRL+SHIFT+J
             # Neutral-station industry (MP_INDUSTRY): click oil rig 37 tile (95, 236).
             click("ship 1 orders: start Go To for oil rig", 390, 379),
             at_tile(
-                click("ship 1 orders: click oil rig MP_INDUSTRY tile (95, 236)", 320, 240),
+                click(
+                    "ship 1 orders: click oil rig MP_INDUSTRY tile (95, 236)", 320, 240
+                ),
                 95,
                 236,
             ),
@@ -11762,7 +11809,9 @@ industry_list = CTRL+SHIFT+J
             ),
             wheel("ship 3 orders: scroll to End of Shared Orders", 400, 297, -30),
             click("ship 3 orders: select End of Shared Orders", 300, 323),
-            click("ship 3 orders: Stop Sharing (non-first -> PreviousShared)", 395, 347),
+            click(
+                "ship 3 orders: Stop Sharing (non-first -> PreviousShared)", 395, 347
+            ),
             # Close Ship 3 windows; open Ship 2 (still shared with Ship 4, row 0 in 2-ship list at 0,22).
             together(
                 "close Ship 3 and open Ship 2 orders",
@@ -11808,8 +11857,15 @@ industry_list = CTRL+SHIFT+J
             click("road vehicles menu: open company 0 (competitor)", 346, 30),
             click("competitor road vehicles: open first", 150, 80),
             click("competitor lorry: open orders", 621, 83),
-            unseen(click("competitor orders: click row 0 (selection stays -1)", 300, 60)),
-            click("competitor orders: Ctrl+click row 0 (scrolls main view)", 300, 60, ctrl=True),
+            unseen(
+                click("competitor orders: click row 0 (selection stays -1)", 300, 60)
+            ),
+            click(
+                "competitor orders: Ctrl+click row 0 (scrolls main view)",
+                300,
+                60,
+                ctrl=True,
+            ),
             unseen(key("competitor orders: press D hotkey (ES_NOT_HANDLED)", "d")),
         ),
         ("CmdInsertOrder", "CmdDeleteOrder", "CmdCloneOrder"),
@@ -11838,10 +11894,16 @@ industry_list = CTRL+SHIFT+J
             click("RTL train orders: toggle Non-stop button half", 580, 354),
             choose("RTL train orders: Non-stop dropdown (left arrow)", (504, 354), 377),
             click("RTL train orders: toggle Full load button half", 420, 354),
-            choose("RTL train orders: Full load dropdown (left arrow)", (342, 354), 387),
+            choose(
+                "RTL train orders: Full load dropdown (left arrow)", (342, 354), 387
+            ),
             click("RTL train orders: Go To button half (start)", 130, 367),
             click("RTL train orders: Go To button half (cancel)", 130, 367),
-            choose("RTL train orders: Go To dropdown (left arrow -> nearest depot)", (20, 367), 389),
+            choose(
+                "RTL train orders: Go To dropdown (left arrow -> nearest depot)",
+                (20, 367),
+                389,
+            ),
             # Drag highlight bar (order_over) and move order in RTL.
             drag("RTL train orders: drag order 2 over row 3", (400, 313), (400, 323)),
             # Resize down then up (bottom-left resizebox at 7, 367).
