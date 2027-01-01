@@ -477,7 +477,7 @@ pub(crate) fn gfx_scroll(left: i32, top: i32, width: i32, height: i32, xo: i32, 
     };
     current_blitter().scroll_buffer(screen().dst_ptr, &mut area, xo, yo);
     // This part of the screen is now dirty.
-    (crate::blitter::services().make_dirty)(area.left, area.top, area.width, area.height);
+    crate::video_driver::instance().make_dirty(area.left, area.top, area.width, area.height);
 }
 
 /// Give the dirty blocks the size of the screen.
@@ -506,7 +506,7 @@ pub(crate) fn screen_size_changed() {
     // screen size changed and the old bitmap is invalid now, so we don't want to undraw it
     cursor().visible.set(false);
 
-    if (gfxinit::services().has_video_driver)() != 0 && adjust_gui_zoom(true) {
+    if crate::video_driver::has_instance() && adjust_gui_zoom(true) {
         re_init_all_windows(true);
     }
 }
@@ -554,7 +554,7 @@ pub(crate) fn redraw_screen_rect(left: i32, top: i32, right: i32, bottom: i32) {
         bottom,
     });
 
-    (crate::blitter::services().make_dirty)(
+    crate::video_driver::instance().make_dirty(
         left,
         top,
         right.wrapping_sub(left),
@@ -744,8 +744,7 @@ pub(crate) fn update_gui_zoom() {
 /// Returns true when the zoom level has changed, caller must call `ReInitAllWindows(true)` after
 /// resizing the application's window/buffer.
 pub(crate) fn adjust_gui_zoom(automatic: bool) -> bool {
-    let s = gfxinit::services();
-    if (s.has_video_driver)() == 0 {
+    if !crate::video_driver::has_instance() {
         return false;
     }
 

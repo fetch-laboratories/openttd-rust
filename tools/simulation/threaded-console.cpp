@@ -20,6 +20,19 @@
 
 static std::thread::id game_thread;
 
+static void RunOnMainThread(TileIndex tile, CompanyID company)
+{
+	Backup<CompanyID> owner(_current_company, company);
+	const bool split = game_thread != std::this_thread::get_id();
+	const auto occupied = EnsureNoVehicleOnGround(tile);
+	const auto clear = Command<CMD_LANDSCAPE_CLEAR>::Do({}, tile);
+	fmt::print(stderr, "THREAD506 main split {} tile {} occupied {} error {} clear {} error {}\n", split, tile.base(), occupied.Failed(), occupied.GetErrorMessage(), clear.Failed(), clear.GetErrorMessage());
+	if (!split || occupied.Succeeded() || clear.Succeeded() || occupied.GetErrorMessage() != STR_ERROR_ROAD_VEHICLE_IN_THE_WAY || clear.GetErrorMessage() != STR_ERROR_ROAD_VEHICLE_IN_THE_WAY) std::abort();
+	owner.Restore();
+	ChangeGameSpeed(true);
+	IConsoleCmdExec("unpause");
+}
+
 static bool ThreadedStart(std::span<std::string_view>)
 {
 	game_thread = std::this_thread::get_id();
@@ -47,17 +60,23 @@ static bool ThreadedStart(std::span<std::string_view>)
 		const auto occupied = EnsureNoVehicleOnGround(tile);
 		fmt::print(stderr, "THREAD506 game tile {} occupied {} error {}\n", tile.base(), occupied.Failed(), occupied.GetErrorMessage());
 		if (occupied.Succeeded() || occupied.GetErrorMessage() != STR_ERROR_ROAD_VEHICLE_IN_THE_WAY) std::abort();
+#ifdef WITH_RUST
+		struct Run {
+			TileIndex tile;
+			CompanyID company;
+		};
+		openttd_rust_video_driver_queue_on_main_thread(
+			[](void *data) {
+				std::unique_ptr<Run> run(static_cast<Run *>(data));
+				RunOnMainThread(run->tile, run->company);
+			},
+			new Run{tile, company}
+		);
+#else
 		VideoDriver::GetInstance()->QueueOnMainThread([tile, company] {
-			Backup<CompanyID> owner(_current_company, company);
-			const bool split = game_thread != std::this_thread::get_id();
-			const auto occupied = EnsureNoVehicleOnGround(tile);
-			const auto clear = Command<CMD_LANDSCAPE_CLEAR>::Do({}, tile);
-			fmt::print(stderr, "THREAD506 main split {} tile {} occupied {} error {} clear {} error {}\n", split, tile.base(), occupied.Failed(), occupied.GetErrorMessage(), clear.Failed(), clear.GetErrorMessage());
-			if (!split || occupied.Succeeded() || clear.Succeeded() || occupied.GetErrorMessage() != STR_ERROR_ROAD_VEHICLE_IN_THE_WAY || clear.GetErrorMessage() != STR_ERROR_ROAD_VEHICLE_IN_THE_WAY) std::abort();
-			owner.Restore();
-			ChangeGameSpeed(true);
-			IConsoleCmdExec("unpause");
+			RunOnMainThread(tile, company);
 		});
+#endif
 		return true;
 	}
 	std::abort();

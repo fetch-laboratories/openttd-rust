@@ -20,11 +20,6 @@ bool MyShowCursor(bool show, bool toggle)
 	return openttd_rust_my_show_cursor(show, toggle) != 0;
 }
 
-void CreateConsole()
-{
-	openttd_rust_create_console();
-}
-
 /**
  * Convert to OpenTTD's encoding from a wide string.
  * OpenTTD internal encoding is UTF8.

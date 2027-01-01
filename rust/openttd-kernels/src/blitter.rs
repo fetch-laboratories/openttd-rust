@@ -40,7 +40,7 @@ mod null;
 mod sse;
 
 use crate::byte_strings::native_str_equals_ignore_case;
-use crate::game_state::ServiceSlot;
+use crate::debug::debug;
 use crate::gfx_func::screen::{screen_address, screen_pitch};
 use crate::gfx_type::{Colour, Palette, PaletteID, PixelColour, SpriteType};
 use crate::raw_field::read_field;
@@ -168,33 +168,25 @@ crate::abi::shared_records! {
     }
 }
 
-crate::abi::service_table! {
-    fn abi_service_table;
-    /// The state outside the blitters that they read, and what the registry needs to know of
-    /// the build. The library is the same for every build, so C++ says what is in this one.
-    "OpenTTDBlitterServices" ["blitter"] => pub struct Services {
-        /// `VideoDriver::GetInstance()->GetAnimBuffer()`: the driver's animation buffer, or null.
-        pub get_anim_buffer: extern "C" fn() -> *mut u8,
-        /// `VideoDriver::GetInstance()->HasAnimBuffer()`, and true when there is no driver.
-        pub has_anim_buffer: extern "C" fn() -> u8,
-        /// `VideoDriver::GetInstance()->MakeDirty(left, top, width, height)`.
-        pub make_dirty: extern "C" fn(i32, i32, i32, i32),
-        /// `DEDICATED`.
-        pub with_dedicated: bool,
-        /// `WITH_OPENGL`.
-        pub with_opengl: bool,
-        /// `WITH_SSE`.
-        pub with_sse: bool,
-    }
+/// What this build has for choosing blitters.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct BuildFeatures {
+    /// `DEDICATED`.
+    pub(crate) with_dedicated: bool,
+    /// `WITH_OPENGL`.
+    pub(crate) with_opengl: bool,
+    /// `WITH_SSE`.
+    pub(crate) with_sse: bool,
 }
 
-static SERVICES: ServiceSlot<Services> = ServiceSlot::null();
-
-/// The bound native table.
-#[expect(unsafe_code, reason = "reads the bound native table")]
-pub(crate) fn services() -> &'static Services {
-    // SAFETY: The module's contract: bound before `main`, for the process.
-    unsafe { SERVICES.table() }
+impl BuildFeatures {
+    /// What this build has.
+    pub(crate) const CURRENT: Self = Self {
+        with_dedicated: cfg!(openttd_dedicated),
+        with_opengl: cfg!(feature = "opengl"),
+        // `FindSSE.cmake` always succeeds on x86/x86_64 with the compilers we support.
+        with_sse: cfg!(any(target_arch = "x86", target_arch = "x86_64")),
+    };
 }
 
 /// `_screen.dst_ptr`.
@@ -368,32 +360,32 @@ impl BlitterKind {
 
     /// Whether this build has the blitter and the computer can run it: whether the original
     /// registers its factory.
-    fn is_registered(self, services: &Services) -> bool {
+    fn is_registered(self, build: BuildFeatures) -> bool {
         match self {
             Self::NULL => true,
-            _ if services.with_dedicated => false,
-            Self::BPP32_SSE2 | Self::BPP32_SSE2_ANIM => services.with_sse && crate::cpu::has_sse2(),
-            Self::BPP32_SSSE3 => services.with_sse && crate::cpu::has_ssse3(),
-            Self::BPP32_SSE4 | Self::BPP32_SSE4_ANIM => {
-                services.with_sse && crate::cpu::has_sse4_1()
-            }
-            Self::BPP40_ANIM => services.with_opengl,
+            _ if build.with_dedicated => false,
+            Self::BPP32_SSE2 | Self::BPP32_SSE2_ANIM => build.with_sse && crate::cpu::has_sse2(),
+            Self::BPP32_SSSE3 => build.with_sse && crate::cpu::has_ssse3(),
+            Self::BPP32_SSE4 | Self::BPP32_SSE4_ANIM => build.with_sse && crate::cpu::has_sse4_1(),
+            Self::BPP40_ANIM => build.with_opengl,
             _ => true,
         }
     }
 
     /// `BlitterFactory::IsUsable`: is the blitter usable with the current drivers and hardware
     /// config?
-    fn is_usable(self, services: &Services) -> bool {
-        self != Self::BPP40_ANIM || (services.has_anim_buffer)() != 0
+    fn is_usable(self) -> bool {
+        self != Self::BPP40_ANIM
+            || crate::video_driver::active()
+                .is_none_or(crate::video_driver::Instance::has_anim_buffer)
     }
 
     /// The blitters this build and computer have, in the original registry's order.
-    fn registered(services: &Services) -> impl Iterator<Item = Self> {
+    fn registered(build: BuildFeatures) -> impl Iterator<Item = Self> {
         (0u8..)
             .zip(Self::REGISTRY)
             .map(|(kind, _)| Self(kind))
-            .filter(|kind| kind.is_registered(services))
+            .filter(move |kind| kind.is_registered(build))
     }
 
     /// The blitter, or `None` for `INVALID` and for a kind that this architecture cannot run.
@@ -440,8 +432,8 @@ pub(crate) fn current_blitter() -> &'static dyn Blitter {
 
 /// `BlitterFactory::GetBlitterFactory`: the blitter with the given name, or the default one for
 /// an empty name. `None` when there isn't one with the wanted name, or it is not usable.
-pub(crate) fn get_blitter_factory(services: &Services, name: &[u8]) -> Option<BlitterKind> {
-    let default_blitter = if services.with_dedicated {
+pub(crate) fn get_blitter_factory(build: BuildFeatures, name: &[u8]) -> Option<BlitterKind> {
+    let default_blitter = if build.with_dedicated {
         "null"
     } else {
         "8bpp-optimized"
@@ -452,30 +444,43 @@ pub(crate) fn get_blitter_factory(services: &Services, name: &[u8]) -> Option<Bl
         name
     };
 
-    BlitterKind::registered(services)
+    BlitterKind::registered(build)
         .find(|kind| native_str_equals_ignore_case(bname, kind.name().as_bytes()))
-        .filter(|kind| kind.is_usable(services))
+        .filter(|kind| kind.is_usable())
 }
 
-/// `BlitterFactory::SelectBlitter`: find the requested blitter and make it the current one. C++
-/// then makes the object that forwards to it.
+/// `BlitterFactory::SelectBlitter` with explicit [`BuildFeatures`]: find the requested blitter
+/// and make it the current one.
 ///
 /// The original destroys the blitter it replaces after it constructed the new one. Neither is
 /// used in between, and here the blitters with an animation buffer share their members.
-pub(crate) fn select_blitter(services: &Services, name: &[u8]) -> Option<BlitterKind> {
-    let kind = get_blitter_factory(services, name)?;
+pub(crate) fn select_blitter_with(build: BuildFeatures, name: &[u8]) -> Option<BlitterKind> {
+    let kind = get_blitter_factory(build, name)?;
     if let Some(replaced) = get_current_blitter() {
         blitter_of(replaced).destroyed();
     }
     blitter_of(kind).constructed();
     CURRENT.store(kind.0, Ordering::Release);
+    debug!(
+        driver,
+        1,
+        "Successfully {} blitter '{}'",
+        if name.is_empty() { "probed" } else { "loaded" },
+        kind.name()
+    );
     Some(kind)
 }
 
+/// `BlitterFactory::SelectBlitter`: find the requested blitter for this build and make it the
+/// current one.
+pub(crate) fn select_blitter(name: &[u8]) -> Option<BlitterKind> {
+    select_blitter_with(BuildFeatures::CURRENT, name)
+}
+
 /// `BlitterFactory::GetBlittersInfo`: information about the blitters.
-pub(crate) fn get_blitters_info(services: &Services) -> String {
+pub(crate) fn get_blitters_info(build: BuildFeatures) -> String {
     let mut output = String::from("List of blitters:\n");
-    for kind in BlitterKind::registered(services) {
+    for kind in BlitterKind::registered(build) {
         let (name, description) = BlitterKind::REGISTRY[usize::from(kind.0)];
         let _ = writeln!(output, "{name:>18}: {description}");
     }
@@ -483,14 +488,11 @@ pub(crate) fn get_blitters_info(services: &Services) -> String {
     output
 }
 
-/// Bind the native table.
-///
-/// # Safety
-/// `services` and what it points at live for the process.
+/// [`get_current_blitter`] for C++, `INVALID` for none.
 #[expect(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_blitter_bind(services: *const Services) {
-    SERVICES.exchange(services);
+pub extern "C" fn openttd_rust_blitter_current() -> BlitterKind {
+    get_current_blitter().unwrap_or(BlitterKind::INVALID)
 }
 
 /// [`select_blitter`] for C++, `INVALID` for none.
@@ -502,7 +504,7 @@ pub unsafe extern "C" fn openttd_rust_blitter_bind(services: *const Services) {
 pub unsafe extern "C" fn openttd_rust_blitter_select(name: ByteSpan) -> BlitterKind {
     // SAFETY: This function's contract.
     let name = unsafe { name.bytes() };
-    select_blitter(services(), name).unwrap_or(BlitterKind::INVALID)
+    select_blitter(name).unwrap_or(BlitterKind::INVALID)
 }
 
 /// The blitter of a kind that was selected.

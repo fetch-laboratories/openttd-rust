@@ -15,9 +15,9 @@
 #include "video_driver.hpp"
 
 /** The SDL video driver. */
-class VideoDriver_SDL_Base : public VideoDriver {
+class VideoDriver_SDL_Base : public NativeVideoDriver {
 public:
-	VideoDriver_SDL_Base(bool uses_hardware_acceleration = false) : VideoDriver(uses_hardware_acceleration) {}
+	VideoDriver_SDL_Base(bool uses_hardware_acceleration = false) : NativeVideoDriver(uses_hardware_acceleration) {}
 
 	std::optional<std::string_view> Start(const StringList &param) override;
 

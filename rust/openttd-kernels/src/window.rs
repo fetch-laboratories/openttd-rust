@@ -39,7 +39,7 @@ use crate::services_assert::native_assert;
 use crate::viewport::placing::{is_callback_window, reset_object_to_place};
 use crate::widget_type::{NWidgetDisplayFlag, WidgetRef, WidgetType};
 use crate::window_func::find_window_by_id;
-use crate::window_gui::{NativeWindow, WindowFlag, WindowRef, services};
+use crate::window_gui::{NativeWindow, WindowFlag, WindowRef};
 use crate::window_type::{EventState, WidgetID, WindowClass, WindowNumber};
 use crate::zoom_type::ZoomLevel;
 use list::{window_in_front_of, windows_from_back, windows_from_front};
@@ -115,12 +115,12 @@ pub fn set_focused_window(w: Option<WindowRef>) {
 
 /// `VideoDriver::GetInstance()->EditBoxGainedFocus()`: text input begins.
 pub fn edit_box_gained_focus() {
-    (services().edit_box_gained_focus)();
+    crate::video_driver::instance().edit_box_gained_focus();
 }
 
 /// `VideoDriver::GetInstance()->EditBoxLostFocus()`: text input ends.
 pub fn edit_box_lost_focus() {
-    (services().edit_box_lost_focus)();
+    crate::video_driver::instance().edit_box_lost_focus();
 }
 
 /// `EditBoxInGlobalFocus`: check if an edit box is in global focus. That is if focused window has

@@ -11,10 +11,8 @@
 #include "debug.h"
 #include "newgrf.h"
 #include "gfx_func.h"
-#include "blitter/factory.hpp"
 #include "network/network.h"
 #include "network/network_func.h"
-#include "video/video_driver.hpp"
 #include "viewport_func.h"
 #include "window_func.h"
 #include "window_gui.h"
@@ -22,20 +20,14 @@
 #include "rust/gfxinit_table.h"
 #include "rust/newgrf_loading_ffi.h"
 #include "rust/service_table_check.hpp"
-#include "rust/string_services.h"
 
 #include "safeguards.h"
 
 static_assert(S8BPP_NONE == 0 && sizeof(_support8bpp) == sizeof(Support8bpp));
 
 static const OpenTTDGfxInitServices _rust_gfxinit_services{
-	.after_blitter_change = []() noexcept -> uint8_t { return VideoDriver::GetInstance()->AfterBlitterChange(); },
 	.grf = []() noexcept { return &GetRustGrfLoadingServices(); },
-	.has_video_driver = []() noexcept -> uint8_t { return VideoDriver::GetInstance() != nullptr; },
-	.queue_real_change_blitter = [](OpenTTDByteSpan repl_blitter) noexcept { VideoDriver::GetInstance()->QueueOnMainThread([repl_blitter]() { openttd_rust_real_change_blitter(repl_blitter); }); },
-	.select_blitter = [](OpenTTDByteSpan name) noexcept -> uint8_t { return BlitterFactory::SelectBlitter(RustByteSpanView(name)) != nullptr; },
 	.undraw_chat_message = []() noexcept { if (_networking) NetworkUndrawChatMessage(); },
-	.use_system_cursor = []() noexcept -> uint8_t { return VideoDriver::GetInstance()->UseSystemCursor(); },
 };
 /* Bound before main, as -h lists the base sets while the command line is read. */
 [[maybe_unused]] static const bool _rust_gfxinit_bound = (openttd_rust_gfxinit_bind(&_rust_gfxinit_services), true);

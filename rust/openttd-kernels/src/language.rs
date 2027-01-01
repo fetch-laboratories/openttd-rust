@@ -431,7 +431,7 @@ fn fill_language_list(path: &[u8]) {
 }
 
 /// `path.filename()` of a language's file.
-fn filename(language: &LanguageMetadata) -> Vec<u8> {
+pub(crate) fn filename(language: &LanguageMetadata) -> Vec<u8> {
     let path = ottd2fs(&language.file);
     Path::new(&path).file_name().map_or_else(Vec::new, fs2ottd)
 }

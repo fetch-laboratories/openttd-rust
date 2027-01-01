@@ -29,7 +29,6 @@ use crate::landscape::remap_coords;
 use crate::map_func::World;
 use crate::openttd::GameMode;
 use crate::palette::cur_palette_colour;
-use crate::services::ByteSpan;
 use crate::services_assert::native_assert;
 use crate::settings_type::{settings_client, settings_game};
 use crate::strings_func::get_encoded_string;
@@ -76,15 +75,8 @@ crate::abi::service_table! {
     fn abi_service_table;
     /// The original bodies that screenshots call and that are still C++.
     "OpenTTDScreenshotServices" ["screenshot"] => pub struct Services {
-        /// Construct a `VideoDriver::VideoBufferLocker`, which lives until the other slot.
-        pub lock_video_buffer: extern "C" fn(),
-        /// `VideoDriver::QueueOnMainThread` of a call of
-        /// [`openttd_rust_real_make_screenshot`] with a copy of these arguments.
-        pub queue_screenshot: extern "C" fn(u8, ByteSpan, u32, u32),
         /// `GetSmallMapOwnerPixels(tile, type, IncludeHeightmap::Never)`.
         pub small_map_owner_pixels: extern "C" fn(u32, u8) -> u32,
-        /// Destroy the `VideoDriver::VideoBufferLocker`.
-        pub unlock_video_buffer: extern "C" fn(),
     }
 }
 
@@ -703,13 +695,15 @@ fn real_make_screenshot(t: ScreenshotType, name: &[u8], width: u32, height: u32)
 pub(crate) fn make_screenshot(t: ScreenshotType, name: &[u8], width: u32, height: u32) -> bool {
     if t == ScreenshotType::SC_CRASHLOG {
         // Video buffer might or might not be locked.
-        (services().lock_video_buffer)();
-        let made = real_make_screenshot(t, name, width, height);
-        (services().unlock_video_buffer)();
-        return made;
+        let _locker = crate::video_driver::VideoBufferLocker::new();
+        return real_make_screenshot(t, name, width, height);
     }
 
-    (services().queue_screenshot)(t.to_underlying(), ByteSpan::of(name), width, height);
+    // Capture by value to not break scope.
+    let copy = name.to_vec();
+    crate::video_driver::queue_on_main_thread(move || {
+        real_make_screenshot(t, &copy, width, height);
+    });
 
     true
 }
@@ -759,25 +753,6 @@ fn make_minimap_world_screenshot() -> bool {
     let mut draw =
         |buf: *mut c_void, y, pitch, n| minimap_screen_callback(&world, buf, y, pitch, n);
     (provider.make_image)(&name, &mut draw, &picture)
-}
-
-/* Exports for the C++ callers. */
-
-/// `RealMakeScreenshot`, which the video driver calls on the main thread.
-///
-/// # Safety
-/// `name` views live bytes.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_real_make_screenshot(
-    t: u8,
-    name: ByteSpan,
-    width: u32,
-    height: u32,
-) {
-    // SAFETY: This function's contract.
-    let name = unsafe { name.bytes() };
-    real_make_screenshot(ScreenshotType::from_underlying(t), name, width, height);
 }
 
 /// Choose the format of the screenshots for a test.

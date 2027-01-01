@@ -5,49 +5,16 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-/** @file driver.cpp The C++ side of the driver handling of Rust (driver.rs), and what changes the screen. */
+/** @file driver.cpp The C++ side of the driver handling of Rust (driver.rs). */
 
 #include "stdafx.h"
-#include "debug.h"
 #include "driver.h"
 #include "music/music_driver.hpp"
-#include "video/video_driver.hpp"
 #include "rust/driver_table.h"
 #include "rust/service_table_check.hpp"
 #include "abi-visit-OpenTTDDriverServices.hpp"
 
 #include "safeguards.h"
-
-std::vector<Dimension> _resolutions; ///< List of resolutions.
-
-/**
- * Change the resolution of the screen, unless it is this one already.
- * @param width The new width.
- * @param height The new height.
- * @return Whether the screen has the resolution.
- */
-bool ChangeResInGame(int width, int height)
-{
-	return (_screen.width == width && _screen.height == height) || VideoDriver::GetInstance()->ChangeResolution(width, height);
-}
-
-bool ToggleFullScreen(bool fs)
-{
-	bool result = VideoDriver::GetInstance()->ToggleFullscreen(fs);
-	if (_fullscreen != fs && _resolutions.empty()) {
-		Debug(driver, 0, "Could not find a suitable fullscreen resolution");
-	}
-	return result;
-}
-
-void SortResolutions()
-{
-	std::sort(_resolutions.begin(), _resolutions.end());
-
-	/* Remove any duplicates from the list. */
-	auto last = std::unique(_resolutions.begin(), _resolutions.end());
-	_resolutions.erase(last, _resolutions.end());
-}
 
 /**
  * Get a string parameter the list of parameters.

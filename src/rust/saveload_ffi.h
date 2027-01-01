@@ -19,7 +19,6 @@ struct OpenTTDSaveLoadServices;
 
 extern "C" {
 
-void openttd_rust_do_exit_save();
 void openttd_rust_file_to_saveload_set(OpenTTDFileToSaveLoad *file, const FiosItem *item);
 void openttd_rust_file_to_saveload_set_mode(OpenTTDFileToSaveLoad *file, AbstractFileType abstract, DetailedFileType detailed, SaveLoadOperation fop);
 void openttd_rust_generate_default_save_name(OpenTTDRustStringSink sink, void *target);

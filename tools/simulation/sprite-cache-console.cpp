@@ -136,7 +136,11 @@ static void WrongRequests()
 
 static void SelectBlitter(std::string_view name)
 {
+#ifdef WITH_RUST
+	if (openttd_rust_blitter_select({reinterpret_cast<const uint8_t *>(name.data()), name.size()}) == OpenTTDBlitterKind::Invalid) std::abort();
+#else
 	if (BlitterFactory::SelectBlitter(name) == nullptr) std::abort();
+#endif
 }
 
 /** The palette after each of many steps of its animation, the contrasts and the colour gradients. */

@@ -11,7 +11,6 @@
 #define SCREENSHOT_H
 
 #include "rust/owned_bytes.h"
-#include "rust/screenshot_ffi.h"
 
 /** Type of requested screenshot */
 enum ScreenshotType : uint8_t {

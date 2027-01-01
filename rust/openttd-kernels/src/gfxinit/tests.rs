@@ -2,9 +2,7 @@
 //! The choice and the change of the blitter, which needs a video driver no scenario has. The
 //! expected blitters are those of the original's table in `SwitchNewGRFBlitter`.
 
-use super::testing::{
-    bind_blitters, install, record, record_layout_resets, select, table, take, text,
-};
+use super::testing::{install, record, record_layout_resets, select, table, take};
 use super::*;
 use crate::gfx_type::SpriteType;
 use crate::spritecache::testing::{is_loaded, set_sprite};
@@ -14,30 +12,50 @@ use std::sync::atomic::{AtomicU32, Ordering};
 /// How many of the next calls of `AfterBlitterChange` fail.
 static REFUSALS: AtomicU32 = AtomicU32::new(0);
 
-/// `BlitterFactory::SelectBlitter`, whose choice the registry keeps.
-extern "C" fn select_blitter(name: ByteSpan) -> u8 {
-    record(format!("select {}", text(name)));
-    select(&text(name));
-    1
+/// A plain build with no optional blitters.
+const PLAIN: BuildFeatures = BuildFeatures {
+    with_dedicated: false,
+    with_opengl: false,
+    with_sse: false,
+};
+
+/// A test video driver that exposes an animation buffer and records `AfterBlitterChange`.
+struct TestBlitterDriver;
+impl crate::video_driver::VideoDriver for TestBlitterDriver {
+    fn start(&self, _parm: &[&[u8]]) -> Result<(), &'static str> {
+        Ok(())
+    }
+    fn stop(&self) {}
+    fn make_dirty(&self, _left: i32, _top: i32, _width: i32, _height: i32) {}
+    fn main_loop(&self, _session: &crate::session::Session<'_>) -> crate::session::Outcome {
+        Ok(())
+    }
+    fn change_resolution(&self, _w: i32, _h: i32) -> bool {
+        false
+    }
+    fn toggle_fullscreen(&self, _fullscreen: bool) -> bool {
+        false
+    }
+    fn get_name(&self) -> &'static str {
+        "test-blitter"
+    }
+    fn has_anim_buffer(&self) -> bool {
+        true
+    }
+    fn after_blitter_change(&self) -> bool {
+        record(format!("after {}", current_blitter().name()));
+        let refusals = REFUSALS.load(Ordering::Relaxed);
+        REFUSALS.store(refusals.saturating_sub(1), Ordering::Relaxed);
+        refusals == 0
+    }
 }
-extern "C" fn after_blitter_change() -> u8 {
-    record("after");
-    let refusals = REFUSALS.load(Ordering::Relaxed);
-    REFUSALS.store(refusals.saturating_sub(1), Ordering::Relaxed);
-    u8::from(refusals == 0)
-}
+
 fn install_tables() {
+    static DRIVER: TestBlitterDriver = TestBlitterDriver;
     record_layout_resets();
     crate::driver::set_blitter_autodetected(true);
-    install(
-        &Services {
-            after_blitter_change,
-            select_blitter,
-            ..table()
-        },
-        &crate::test_tables::SHARED,
-        |_| {},
-    );
+    crate::driver::testing::set_video_driver(&DRIVER);
+    install(&table(), &crate::test_tables::SHARED, |_| {});
 }
 
 /// What a case of the choice sets: the depth of the base set, 8bpp support, the full animation,
@@ -53,8 +71,15 @@ struct Case {
 
 /// Whether `SwitchNewGRFBlitter` changes something from `current`, and the blitter it queues.
 fn switch(case: Case, current: &str) -> (bool, Vec<String>) {
-    bind_blitters(case.opengl, case.sse);
-    select(current);
+    let build = BuildFeatures {
+        with_dedicated: false,
+        with_opengl: case.opengl,
+        with_sse: case.sse,
+    };
+    assert!(
+        select_blitter_with(build, current.as_bytes()).is_some(),
+        "{current}"
+    );
     crate::gfx_func::screen::set_support8bpp(case.support8bpp);
     crate::transparency::set_display_opt(
         u8::from(case.animation) << DisplayOptions::DO_FULL_ANIMATION.to_underlying(),
@@ -63,7 +88,10 @@ fn switch(case: Case, current: &str) -> (bool, Vec<String>) {
     set.blitter = case.base;
     GraphicsSet::media().use_new_set(set);
     take();
-    (switch_new_grf_blitter(), take())
+    let switched = switch_new_grf_blitter_with(build, |name| {
+        record(format!("queue {}", String::from_utf8_lossy(name)));
+    });
+    (switched, take())
 }
 
 const BASE8: Case = Case {
@@ -191,29 +219,20 @@ fn a_change_the_driver_refuses_returns_to_the_old_blitter() {
     install_tables();
     // The new blitter has the interface measured again.
     install_windows(&NO_WINDOWS);
-    bind_blitters(false, false);
     select("8bpp-simple");
     take();
 
-    real_change_blitter(b"8bpp-simple");
+    real_change_blitter_with(PLAIN, b"8bpp-simple");
     assert_eq!(take(), [""; 0]);
 
     set_sprite(1, SpriteType::Normal, 1, &[0; 8]);
-    real_change_blitter(b"32bpp-anim");
+    real_change_blitter_with(PLAIN, b"32bpp-anim");
     assert!(!is_loaded(1));
-    assert_eq!(
-        take(),
-        [&["select 32bpp-anim", "after"], &CLEARED[..]].concat()
-    );
+    assert_eq!(take(), [&["after 32bpp-anim"], &CLEARED[..]].concat());
 
     REFUSALS.store(1, Ordering::Relaxed);
-    real_change_blitter(b"8bpp-optimized");
-    let calls = [
-        "select 8bpp-optimized",
-        "after",
-        "select 32bpp-anim",
-        "after",
-    ];
+    real_change_blitter_with(PLAIN, b"8bpp-optimized");
+    let calls = ["after 8bpp-optimized", "after 32bpp-anim"];
     assert_eq!(take(), [&calls, &CLEARED[..]].concat());
     assert_eq!(current_blitter(), BlitterKind::BPP32_ANIM);
 }
@@ -226,9 +245,8 @@ fn a_driver_that_refuses_both_blitters_ends_the_game() {
         "Error: Failed to reinitialize video driver. Specify a fixed blitter in the config",
     );
     install_tables();
-    bind_blitters(false, false);
     select("8bpp-simple");
     REFUSALS.store(2, Ordering::Relaxed);
-    real_change_blitter(b"32bpp-anim");
+    real_change_blitter_with(PLAIN, b"32bpp-anim");
     unreachable!("the error ends the process");
 }

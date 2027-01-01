@@ -34,13 +34,46 @@ const SCREEN: DrawPixelInfo = DrawPixelInfo {
 };
 /// The animation buffer of the video driver, which has none while this is empty.
 static ANIM: GameState<Vec<u8>> = GameState::new(Vec::new());
-static TABLE: GameState<Services> = GameState::new(Services {
-    get_anim_buffer: driver_anim_buffer,
-    make_dirty,
-    ..Services::TEST_TABLE
-});
 /// The areas that the blitter asked the driver to redraw.
 static DIRTY: GameState<String> = GameState::new(String::new());
+
+/// A test video driver that exposes [`ANIM`] and records [`DIRTY`].
+struct AnimDriver {
+    has_anim: bool,
+}
+impl crate::video_driver::VideoDriver for AnimDriver {
+    fn start(&self, _parm: &[&[u8]]) -> Result<(), &'static str> {
+        Ok(())
+    }
+    fn stop(&self) {}
+    fn make_dirty(&self, left: i32, top: i32, width: i32, height: i32) {
+        let _ = write!(native::dirty(), " {left}:{top}:{width}:{height}");
+    }
+    fn main_loop(&self, _session: &crate::session::Session<'_>) -> crate::session::Outcome {
+        Ok(())
+    }
+    fn change_resolution(&self, _w: i32, _h: i32) -> bool {
+        false
+    }
+    fn toggle_fullscreen(&self, _fullscreen: bool) -> bool {
+        false
+    }
+    fn get_name(&self) -> &'static str {
+        "test-anim"
+    }
+    fn has_anim_buffer(&self) -> bool {
+        self.has_anim
+    }
+    fn get_anim_buffer(&self) -> *mut u8 {
+        match native::anim() {
+            anim if anim.is_empty() => std::ptr::null_mut(),
+            anim => anim.as_mut_ptr(),
+        }
+    }
+}
+
+static DRIVER_WITH_ANIM: AnimDriver = AnimDriver { has_anim: true };
+static DRIVER_WITHOUT_ANIM: AnimDriver = AnimDriver { has_anim: false };
 
 /// Put the recolour sprite of a palette in the sprite cache: 256 colours after the first byte.
 fn load_recolour_sprite(sprite: PaletteID) {
@@ -78,23 +111,10 @@ mod native {
     }
 }
 
-/// `VideoDriver::GetAnimBuffer`.
-extern "C" fn driver_anim_buffer() -> *mut u8 {
-    match native::anim() {
-        anim if anim.is_empty() => std::ptr::null_mut(),
-        anim => anim.as_mut_ptr(),
-    }
-}
-
-/// `VideoDriver::MakeDirty`: note the area.
-extern "C" fn make_dirty(left: i32, top: i32, width: i32, height: i32) {
-    let _ = write!(native::dirty(), " {left}:{top}:{width}:{height}");
-}
-
-/// Bind the table, load the recolour sprites and set the current palette. That is not the fixed
-/// palette, in which a colour is looked up by its nearest index.
+/// Install the test video driver, load the recolour sprites and set the current palette. That is
+/// not the fixed palette, in which a colour is looked up by its nearest index.
 fn bind_table() {
-    SERVICES.exchange(TABLE.get());
+    crate::driver::testing::set_video_driver(&DRIVER_WITH_ANIM);
     *native::screen() = SCREEN;
     MAPPINGS.into_iter().for_each(load_recolour_sprite);
     set_colours(native::cur_palette(), &mut Input::new(4242));
@@ -103,13 +123,13 @@ fn bind_table() {
 /// The palettes that the capture draws a colour mapping with.
 const MAPPINGS: [PaletteID; 3] = [802, 803, 775];
 
-/// Bind the table, set the game's `landscape`, and select a blitter whose palette the video
-/// backend animates.
+/// Install the test video driver, set the game's `landscape`, and select a blitter whose palette
+/// the video backend animates.
 pub(crate) fn select_animated(landscape: LandscapeType) {
     settings_game().game_creation.landscape.set(landscape);
-    SERVICES.exchange(TABLE.get());
+    crate::driver::testing::set_video_driver(&DRIVER_WITH_ANIM);
     assert_eq!(
-        select_blitter(&EVERYTHING, b"8bpp-optimized"),
+        select_blitter_with(EVERYTHING, b"8bpp-optimized"),
         Some(BlitterKind::BPP8_OPTIMIZED)
     );
 }
@@ -279,7 +299,7 @@ fn for_each_own_anim(mut observe: impl FnMut(Case, Case)) {
     let mut own = Input::new(4343);
     for kind in OWN_ANIM {
         set_colours(native::cur_palette(), &mut own);
-        let selected = select_blitter(&EVERYTHING, kind.name().as_bytes());
+        let selected = select_blitter_with(EVERYTHING, kind.name().as_bytes());
         assert_eq!(selected, Some(kind));
         native::cur_palette().clone_from(&current);
         assert_copies_nothing_before_a_resize(kind.blitter().unwrap());
@@ -1028,27 +1048,33 @@ fn the_other_calls_leave_the_originals_pixels() {
         calls.lines();
         calls.rectangles();
         calls.check(&oracle);
-        assert_eq!(crate::debug::tests::take(), vec![line.clone(); 8]);
+        let loaded = (
+            "driver".to_owned(),
+            1,
+            format!("Successfully loaded blitter '{}'", case.kind.name()).into_bytes(),
+        );
+        let mut expected = vec![loaded];
+        expected.extend(std::iter::repeat_n(line.clone(), 8));
+        assert_eq!(crate::debug::tests::take(), expected);
     });
 }
 
-extern "C" fn anim_buffer() -> u8 {
-    1
-}
-extern "C" fn no_anim_buffer() -> u8 {
-    0
-}
-
-/// A build with every blitter.
-const EVERYTHING: Services = Services {
-    has_anim_buffer: anim_buffer,
-    with_opengl: true,
-    with_sse: true,
-    ..Services::TEST_TABLE
+/// A plain build with no optional blitters.
+const PLAIN: BuildFeatures = BuildFeatures {
+    with_dedicated: false,
+    with_opengl: false,
+    with_sse: false,
 };
 
-fn names(services: &Services) -> Vec<&'static str> {
-    BlitterKind::registered(services)
+/// A build with every blitter.
+const EVERYTHING: BuildFeatures = BuildFeatures {
+    with_dedicated: false,
+    with_opengl: true,
+    with_sse: true,
+};
+
+fn names(build: BuildFeatures) -> Vec<&'static str> {
+    BlitterKind::registered(build)
         .map(BlitterKind::name)
         .collect()
 }
@@ -1063,12 +1089,12 @@ fn each_build_registers_its_own_blitters() {
         "8bpp-simple",
         "null",
     ];
-    assert_eq!(names(&Services::TEST_TABLE), plain);
-    let dedicated = Services {
+    assert_eq!(names(PLAIN), plain);
+    let dedicated = BuildFeatures {
         with_dedicated: true,
         ..EVERYTHING
     };
-    assert_eq!(names(&dedicated), ["null"]);
+    assert_eq!(names(dedicated), ["null"]);
 
     let mut expected = plain.to_vec();
     expected.push("40bpp-anim");
@@ -1085,45 +1111,57 @@ fn each_build_registers_its_own_blitters() {
     }
     // The original keeps its factories in a map by name.
     expected.sort_unstable();
-    assert_eq!(names(&EVERYTHING), expected);
+    assert_eq!(names(EVERYTHING), expected);
 }
 
 #[test]
 fn a_blitter_is_found_by_its_name_in_any_case() {
-    let dedicated = Services {
+    let dedicated = BuildFeatures {
         with_dedicated: true,
         ..EVERYTHING
     };
-    let hidden = Services {
-        has_anim_buffer: no_anim_buffer,
-        ..EVERYTHING
-    };
-    for (services, name, kind) in [
-        (&EVERYTHING, "", Some(BlitterKind::BPP8_OPTIMIZED)),
-        (&dedicated, "", Some(BlitterKind::NULL)),
-        (&EVERYTHING, "8BPP-Simple", Some(BlitterKind::BPP8_SIMPLE)),
-        (&EVERYTHING, "8bpp", None),
-        (&EVERYTHING, "null ", None),
-        (&dedicated, "8bpp-simple", None),
-        (&EVERYTHING, "40bpp-anim", Some(BlitterKind::BPP40_ANIM)),
-        (&hidden, "40bpp-anim", None),
+    for (has_anim, build, name, kind) in [
+        (true, EVERYTHING, "", Some(BlitterKind::BPP8_OPTIMIZED)),
+        (true, dedicated, "", Some(BlitterKind::NULL)),
+        (
+            true,
+            EVERYTHING,
+            "8BPP-Simple",
+            Some(BlitterKind::BPP8_SIMPLE),
+        ),
+        (true, EVERYTHING, "8bpp", None),
+        (true, EVERYTHING, "null ", None),
+        (true, dedicated, "8bpp-simple", None),
+        (
+            true,
+            EVERYTHING,
+            "40bpp-anim",
+            Some(BlitterKind::BPP40_ANIM),
+        ),
+        (false, EVERYTHING, "40bpp-anim", None),
     ] {
-        let found = get_blitter_factory(services, name.as_bytes());
+        let driver = if has_anim {
+            &DRIVER_WITH_ANIM
+        } else {
+            &DRIVER_WITHOUT_ANIM
+        };
+        crate::driver::testing::set_video_driver(driver);
+        let found = get_blitter_factory(build, name.as_bytes());
         assert_eq!(found, kind, "{name:?}");
     }
     // The help still lists what the driver in use refuses.
-    assert!(names(&hidden).contains(&"40bpp-anim"));
+    assert!(names(EVERYTHING).contains(&"40bpp-anim"));
 }
 
 #[test]
 fn only_a_found_blitter_becomes_the_current_one() {
-    // The main thread binds and selects, and the game thread sees both.
+    // The main thread selects, and the game thread sees it.
     bind_table();
-    let selected = select_blitter(services(), b"8bpp-simple");
+    let selected = select_blitter_with(PLAIN, b"8bpp-simple");
     assert_eq!(selected, Some(BlitterKind::BPP8_SIMPLE));
     std::thread::spawn(move || {
         assert_eq!(get_current_blitter(), selected);
-        assert_eq!(select_blitter(services(), b"9bpp"), None);
+        assert_eq!(select_blitter_with(PLAIN, b"9bpp"), None);
     })
     .join()
     .unwrap();
@@ -1132,7 +1170,7 @@ fn only_a_found_blitter_becomes_the_current_one() {
 
 #[test]
 fn the_help_aligns_the_names_at_the_right() {
-    let info = get_blitters_info(&Services::TEST_TABLE);
+    let info = get_blitters_info(PLAIN);
     let expected = "List of blitters:
         32bpp-anim: 32bpp Animation Blitter (palette animation)
    32bpp-optimized: 32bpp Optimized Blitter (no palette animation)

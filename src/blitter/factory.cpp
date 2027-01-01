@@ -8,55 +8,37 @@
 /** @file factory.cpp The registry of all blitters, which is in Rust. */
 
 #include "../stdafx.h"
-#include "../settings_type.h"
-#include "../video/video_driver.hpp"
 #include "factory.hpp"
-#include "../rust/blitter_table.h"
-#include "../rust/service_table_check.hpp"
+#include <array>
+#include <atomic>
+#include <mutex>
+#include <optional>
 
 #include "../safeguards.h"
 
-/** The state outside the blitters that Rust reads, and what this build has. */
-static const OpenTTDBlitterServices _rust_blitter_services{
-	.get_anim_buffer = []() noexcept { return VideoDriver::GetInstance()->GetAnimBuffer(); },
-	.has_anim_buffer = []() noexcept -> uint8_t { return VideoDriver::GetInstance() == nullptr || VideoDriver::GetInstance()->HasAnimBuffer(); },
-	.make_dirty = [](int32_t left, int32_t top, int32_t width, int32_t height) noexcept { VideoDriver::GetInstance()->MakeDirty(left, top, width, height); },
-#ifdef DEDICATED
-	.with_dedicated = true,
-#else
-	.with_dedicated = false,
-#endif
-#ifdef WITH_OPENGL
-	.with_opengl = true,
-#else
-	.with_opengl = false,
-#endif
-#ifdef WITH_SSE
-	.with_sse = true,
-#else
-	.with_sse = false,
-#endif
-};
-/* Bound before main, as -h lists the blitters while the command line is read. */
-[[maybe_unused]] static const bool _rust_blitter_bound = (openttd_rust_blitter_bind(&_rust_blitter_services), true);
-#include "abi-visit-OpenTTDBlitterServices.hpp"
-bool CheckAbi_blitter() { return AbiServicesComplete(_rust_blitter_services); }
-
-/** A blitter's name as the Rust registry's span. */
-static OpenTTDByteSpan BlitterName(std::string_view name) { return {reinterpret_cast<const uint8_t *>(name.data()), name.size()}; }
-
-/**
- * Find the requested blitter and return its class.
- * @param name the blitter to select.
- * @post Sets the blitter so GetCurrentBlitter() returns it too.
- */
-/* static */ Blitter *BlitterFactory::SelectBlitter(std::string_view name)
+/** Return the C++ wrapper for a Rust blitter kind, constructing it lazily and thread-safely on first use. */
+static Blitter *GetBlitter(OpenTTDBlitterKind kind)
 {
-	OpenTTDBlitterKind kind = openttd_rust_blitter_select(BlitterName(name));
 	if (kind == OpenTTDBlitterKind::Invalid) return nullptr;
 
-	GetActiveBlitter() = std::make_unique<Blitter>(kind);
+	static constexpr size_t BLITTER_COUNT = 12;
+	static std::array<std::atomic<Blitter *>, BLITTER_COUNT> cache{};
+	static std::array<std::optional<Blitter>, BLITTER_COUNT> storage{};
+	static std::mutex mutex;
 
-	Debug(driver, 1, "Successfully {} blitter '{}'", name.empty() ? "probed" : "loaded", GetCurrentBlitter()->GetName());
-	return GetCurrentBlitter();
+	const size_t index = to_underlying(kind);
+	assert(index < BLITTER_COUNT);
+	if (Blitter *b = cache[index].load(std::memory_order_acquire); b != nullptr) return b;
+
+	std::lock_guard<std::mutex> lock(mutex);
+	if (!storage[index].has_value()) {
+		storage[index].emplace(kind);
+		cache[index].store(&*storage[index], std::memory_order_release);
+	}
+	return &*storage[index];
+}
+
+/* static */ Blitter *BlitterFactory::GetCurrentBlitter()
+{
+	return GetBlitter(openttd_rust_blitter_current());
 }

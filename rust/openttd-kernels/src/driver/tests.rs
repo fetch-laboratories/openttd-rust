@@ -219,3 +219,64 @@ fn the_end_of_the_process_destroys_video_before_music() {
     openttd_rust_driver_destroy_active();
     assert_eq!(take(), [""; 0]);
 }
+
+/// `SortResolutions` deduplicates entries and orders widths by the signed wrapped difference,
+/// matching `Dimension::operator<` (`core/geometry_type.hpp`), then heights.
+#[test]
+fn sort_resolutions_deduplicates_and_uses_wrapped_width_difference() {
+    set_resolutions(&[
+        Dimension {
+            width: 1024,
+            height: 768,
+        },
+        Dimension {
+            width: 800,
+            height: 600,
+        },
+        Dimension {
+            width: 800,
+            height: 480,
+        },
+        Dimension {
+            width: 800,
+            height: 600,
+        },
+        Dimension {
+            width: u32::MAX,
+            height: 100,
+        },
+        Dimension {
+            width: 0,
+            height: 50,
+        },
+        Dimension {
+            width: u32::MAX,
+            height: 100,
+        },
+    ]);
+    assert_eq!(
+        resolutions(),
+        [
+            Dimension {
+                width: u32::MAX,
+                height: 100,
+            },
+            Dimension {
+                width: 0,
+                height: 50,
+            },
+            Dimension {
+                width: 800,
+                height: 480,
+            },
+            Dimension {
+                width: 800,
+                height: 600,
+            },
+            Dimension {
+                width: 1024,
+                height: 768,
+            },
+        ]
+    );
+}

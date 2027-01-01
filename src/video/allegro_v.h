@@ -13,7 +13,7 @@
 #include "video_driver.hpp"
 
 /** The allegro video driver. */
-class VideoDriver_Allegro : public VideoDriver {
+class VideoDriver_Allegro : public NativeVideoDriver {
 public:
 	std::optional<std::string_view> Start(const StringList &param) override;
 

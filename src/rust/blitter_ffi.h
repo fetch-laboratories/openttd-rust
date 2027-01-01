@@ -10,7 +10,6 @@
 #include "abi-record-spriteloader.h"
 #include "../gfx_type.h"
 
-struct OpenTTDBlitterServices;
 struct Sprite;
 
 /** Rust's `BlitterKind`: the blitters in the order of their names. */
@@ -31,7 +30,7 @@ enum class OpenTTDBlitterKind : uint8_t {
 };
 
 extern "C" {
-void OPENTTD_RUST_CALL openttd_rust_blitter_bind(const OpenTTDBlitterServices *services);
+OpenTTDBlitterKind OPENTTD_RUST_CALL openttd_rust_blitter_current();
 OpenTTDBlitterKind OPENTTD_RUST_CALL openttd_rust_blitter_select(OpenTTDByteSpan name);
 /* Each kind crosses as its number: GCC extends no scoped enum to the 32 bits that Rust reads. */
 OpenTTDBlitterTraits OPENTTD_RUST_CALL openttd_rust_blitter_traits(uint8_t kind);

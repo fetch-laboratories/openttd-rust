@@ -19,13 +19,13 @@
 #include "../zoom_type.h"
 #include "../network/network_func.h"
 #include "../rust/owned_bytes.h"
+#include "../rust/video_driver_ffi.h"
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
 #include <mutex>
 #include <thread>
 
-extern std::vector<Dimension> _resolutions;
 /* Rust's statics (driver.rs, video_driver.rs), read and written in place. */
 extern "C" {
 extern Dimension _cur_resolution; ///< The current resolution.
@@ -34,13 +34,17 @@ extern bool _video_hw_accel; ///< Whether to consider hardware accelerated video
 extern bool _video_vsync; ///< Whether we should use vsync (only if active video driver supports HW acceleration).
 }
 
-/** The base of all video drivers. */
-class VideoDriver : public Driver {
+struct OpenTTDVideoDriverServices;
+
+/** The base of the video drivers that are still C++ objects. Rust (`video_driver.rs`) calls them. */
+class NativeVideoDriver : public Driver {
+	friend const OpenTTDVideoDriverServices &GetRustVideoDriverServices() noexcept;
+
 	const uint DEFAULT_WINDOW_WIDTH = 640u;  ///< Default window width.
 	const uint DEFAULT_WINDOW_HEIGHT = 480u; ///< Default window height.
 
 public:
-	VideoDriver(bool uses_hardware_acceleration = false) : fast_forward_key_pressed(false), fast_forward_via_key(false), is_game_threaded(true), uses_hardware_acceleration(uses_hardware_acceleration) {}
+	NativeVideoDriver(bool uses_hardware_acceleration = false) : fast_forward_key_pressed(false), fast_forward_via_key(false), is_game_threaded(true), uses_hardware_acceleration(uses_hardware_acceleration) {}
 
 	/**
 	 * Mark a particular area dirty.
@@ -169,49 +173,7 @@ public:
 		return this->GetName();
 	}
 
-	/**
-	 * Queue a function to be called on the main thread with game state
-	 * lock held and video buffer locked. Queued functions will be
-	 * executed on the next draw tick.
-	 * @param func Function to call.
-	 */
-	void QueueOnMainThread(std::function<void()> &&func)
-	{
-		std::lock_guard<std::mutex> lock(this->cmd_queue_mutex);
-
-		this->cmd_queue.emplace_back(std::forward<std::function<void()>>(func));
-	}
-
 	void GameLoopPause();
-
-	/**
-	 * Get the currently active instance of the video driver.
-	 */
-	static VideoDriver *GetInstance()
-	{
-		return static_cast<VideoDriver *>(_active_video_driver);
-	}
-
-	static std::string GetCaption();
-
-	/**
-	 * Helper struct to ensure the video buffer is locked and ready for drawing. The destructor
-	 * will make sure the buffer is unlocked no matter how the scope is exited.
-	 */
-	struct VideoBufferLocker {
-		VideoBufferLocker()
-		{
-			this->unlock = VideoDriver::GetInstance()->LockVideoBuffer();
-		}
-
-		~VideoBufferLocker()
-		{
-			if (this->unlock) VideoDriver::GetInstance()->UnlockVideoBuffer();
-		}
-
-	private:
-		bool unlock; ///< Stores if the lock did anything that has to be undone.
-	};
 
 protected:
 	const uint ALLOWED_DRIFT = 5; ///< How many times videodriver can miss deadlines without it being overly compensated.
@@ -317,19 +279,7 @@ protected:
 	/** Execute all queued commands. */
 	void DrainCommandQueue()
 	{
-		std::vector<std::function<void()>> cmds{};
-
-		{
-			/* Exchange queue with an empty one to limit the time we
-			 * hold the mutex. This also ensures that queued functions can
-			 * add new functions to the queue without everything blocking. */
-			std::lock_guard<std::mutex> lock(this->cmd_queue_mutex);
-			cmds.swap(this->cmd_queue);
-		}
-
-		for (auto &f : cmds) {
-			f();
-		}
+		openttd_rust_video_driver_drain_command_queue();
 	}
 
 	std::chrono::steady_clock::time_point next_game_tick;
@@ -345,14 +295,65 @@ protected:
 
 	bool uses_hardware_acceleration;
 
-	static void GameThreadThunk(VideoDriver *drv);
+	static void GameThreadThunk(NativeVideoDriver *drv);
 
 private:
-	std::mutex cmd_queue_mutex;
-	std::vector<std::function<void()>> cmd_queue;
-
 	void GameLoop();
 	void GameThread();
+};
+
+/** The active video driver, whose calls Rust (`video_driver.rs`) passes on. */
+class VideoDriver {
+public:
+	void MakeDirty(int left, int top, int width, int height)
+	{
+		openttd_rust_video_driver_make_dirty(left, top, width, height);
+	}
+
+	void MainLoop();
+
+	void GameLoopPause()
+	{
+		openttd_rust_video_driver_game_loop_pause();
+	}
+
+	void ToggleVsync(bool vsync)
+	{
+		openttd_rust_video_driver_toggle_vsync(vsync);
+	}
+
+	std::vector<int> GetListOfMonitorRefreshRates()
+	{
+		std::vector<int> rates;
+		openttd_rust_video_driver_monitor_refresh_rates(
+			[](void *target, int32_t rate) { static_cast<std::vector<int> *>(target)->push_back(rate); },
+			&rates
+		);
+		return rates;
+	}
+
+	std::string GetInfoString() const
+	{
+		std::string info;
+		openttd_rust_video_driver_info_string(
+			[](void *target, const uint8_t *bytes, size_t length) {
+				static_cast<std::string *>(target)->append(reinterpret_cast<const char *>(bytes), length);
+			},
+			&info
+		);
+		return info;
+	}
+
+	/**
+	 * Get the currently active instance of the video driver.
+	 */
+	static VideoDriver *GetInstance()
+	{
+		static VideoDriver instance;
+		return openttd_rust_video_driver_has_instance() != 0 ? &instance : nullptr;
+	}
+
+	static std::string GetCaption();
 };
 
 #endif /* VIDEO_VIDEO_DRIVER_HPP */

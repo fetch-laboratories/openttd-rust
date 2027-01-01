@@ -915,21 +915,21 @@ static const Dimension default_resolutions[] = {
 
 static void FindResolutions(uint8_t bpp)
 {
-	_resolutions.clear();
+	std::vector<Dimension> resolutions;
 
 	DEVMODE dm;
 	for (uint i = 0; EnumDisplaySettings(nullptr, i, &dm) != 0; i++) {
 		if (dm.dmBitsPerPel != bpp || dm.dmPelsWidth < 640 || dm.dmPelsHeight < 480) continue;
-		if (std::ranges::find(_resolutions, Dimension(dm.dmPelsWidth, dm.dmPelsHeight)) != _resolutions.end()) continue;
-		_resolutions.emplace_back(dm.dmPelsWidth, dm.dmPelsHeight);
+		if (std::ranges::find(resolutions, Dimension(dm.dmPelsWidth, dm.dmPelsHeight)) != resolutions.end()) continue;
+		resolutions.emplace_back(dm.dmPelsWidth, dm.dmPelsHeight);
 	}
 
 	/* We have found no resolutions, show the default list */
-	if (_resolutions.empty()) {
-		_resolutions.assign(std::begin(default_resolutions), std::end(default_resolutions));
+	if (resolutions.empty()) {
+		resolutions.assign(std::begin(default_resolutions), std::end(default_resolutions));
 	}
 
-	SortResolutions();
+	SetResolutions(resolutions);
 }
 
 void VideoDriver_Win32Base::Initialize()
@@ -1275,7 +1275,7 @@ void VideoDriver_Win32GDI::Paint()
 {
 	static int _fooctr;
 
-	VideoDriver_Win32GDI *drv = static_cast<VideoDriver_Win32GDI *>(VideoDriver::GetInstance());
+	VideoDriver_Win32GDI *drv = static_cast<VideoDriver_Win32GDI *>(_active_video_driver);
 
 	_screen.dst_ptr = drv->GetVideoPointer();
 	UpdateWindows();

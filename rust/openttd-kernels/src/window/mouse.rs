@@ -1307,7 +1307,7 @@ fn check_soft_limit() {
 
 /// `InputLoop`: regular call from the global game loop.
 #[inline(never)] // Callgrind names it.
-pub(super) fn input_loop() {
+pub(crate) fn input_loop() {
     // World generation is multithreaded and messes with companies. But there is no company related
     // window open anyway, so _current_company is not used.
     native_assert!(has_modal_progress() || is_local_company(shared()));
