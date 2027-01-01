@@ -20,7 +20,6 @@
 #include "../textbuf_gui.h"
 #include "../town.h"
 #include "../vehicle_base.h"
-#include "../vehicle_gui.h"
 #include "../viewport_func.h"
 #include "../window_func.h"
 #include "../window_gui.h"
@@ -47,7 +46,6 @@ static const OpenTTDWindowOpeners _rust_window_openers{
 	.show_highscore_table = []() noexcept { ShowHighscoreTable(); },
 	.show_industry_cargoes_window = [](uint8_t id) noexcept { ShowIndustryCargoesWindow(id); },
 	.show_music_window = []() noexcept { ShowMusicWindow(); },
-	.show_orders_window = [](OpenTTDVehicle *v) noexcept { ShowOrdersWindow(Vehicle::FromRecord(v)); },
 	.show_save_load_dialog = [](uint8_t abstract_filetype, uint8_t fop) noexcept { ShowSaveLoadDialog(static_cast<AbstractFileType>(abstract_filetype), static_cast<SaveLoadOperation>(fop)); },
 	.show_script_debug_window = [](uint8_t show_company, bool new_window) noexcept { ShowScriptDebugWindow(CompanyID{show_company}, new_window); },
 	.show_subsidies_list = []() noexcept { ShowSubsidiesList(); },

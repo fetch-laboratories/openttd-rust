@@ -905,19 +905,6 @@ public:
 };
 
 /**
- * Generic helper function that checks if all elements of the range are equal with respect to the given predicate.
- * @param begin The start of the range.
- * @param end The end of the range.
- * @param pred The predicate to use.
- * @return True if all elements are equal, false otherwise.
- */
-template <class It, class Pred>
-inline bool AllEqual(It begin, It end, Pred pred)
-{
-	return std::adjacent_find(begin, end, std::not_fn(pred)) == end;
-}
-
-/**
  * Get the nested widget with number \a widnum from the nested widget tree.
  * @tparam NWID Type of the nested widget.
  * @param widnum Widget number of the widget to retrieve.

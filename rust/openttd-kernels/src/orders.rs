@@ -105,7 +105,7 @@ crate::abi::shared_records! {
     fn abi_record;
     /// `Order`: the members of one order, in `order_base.h`'s layout. The native `Order`
     /// derives from it, adds no data and keeps its member functions.
-    #[derive(Clone, Copy)]
+    #[derive(Clone, Copy, Debug)]
     "OpenTTDOrder" ["order"] => pub struct Order {
         /// The type of order + non-stop flags.
         pub r#type: u8,
@@ -4094,7 +4094,7 @@ fn ship_station_tile(st: StationID, s: &Leaves) -> TileIndex {
 }
 
 /// `CmdInsertOrder`'s arguments.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub struct CmdInsertOrder {
     /// ID of the vehicle.
     pub veh: VehicleID,
@@ -4531,7 +4531,7 @@ pub(crate) fn cmd_insert_order(
 }
 
 /// `CmdDeleteOrder`'s arguments.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub struct CmdDeleteOrder {
     /// The ID of the vehicle.
     pub veh_id: VehicleID,
@@ -4581,7 +4581,7 @@ pub(crate) fn cmd_delete_order(
 }
 
 /// `CmdSkipToOrder`'s arguments.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub struct CmdSkipToOrder {
     /// The ID of the vehicle which order is skipped.
     pub veh_id: VehicleID,
@@ -4648,7 +4648,7 @@ pub(crate) fn cmd_skip_to_order(
 }
 
 /// `CmdMoveOrder`'s arguments.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub struct CmdMoveOrder {
     /// The ID of the vehicle.
     pub veh: VehicleID,
@@ -4778,7 +4778,7 @@ pub(crate) fn cmd_move_order(
 }
 
 /// `CmdModifyOrder`'s arguments.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub struct CmdModifyOrder {
     /// ID of the vehicle.
     pub veh: VehicleID,
@@ -5250,7 +5250,7 @@ pub(crate) fn cmd_modify_order(
 }
 
 /// `CmdCloneOrder`'s arguments.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub struct CmdCloneOrder {
     /// Action to perform.
     pub action: CloneOptions,
@@ -6886,12 +6886,6 @@ fn order_mut(p: *mut Order) -> OrderRef {
     unsafe { OrderRef::of(p) }
 }
 
-/// `Order::Free`.
-#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_order_free(p: *mut Order) {
-    order_mut(p).free();
-}
 /// `Order::MakeGoToStation`.
 #[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
 #[unsafe(no_mangle)]
@@ -6917,12 +6911,6 @@ pub extern "C" fn openttd_rust_order_depot(
         CargoType::from_base(cargo),
     );
 }
-/// `Order::MakeGoToWaypoint`.
-#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_order_waypoint(p: *mut Order, destination: u16) {
-    order_mut(p).make_go_to_waypoint(StationID::from_base(destination));
-}
 /// `Order::MakeLoading`.
 #[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
 #[unsafe(no_mangle)]
@@ -6940,23 +6928,6 @@ pub extern "C" fn openttd_rust_order_conditional(p: *mut Order, order: u8) {
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_order_implicit(p: *mut Order, destination: u16) {
     order_mut(p).make_implicit(StationID::from_base(destination));
-}
-/// `Order::Equals`.
-#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_order_equals(p: *const Order, other: *const Order) -> u8 {
-    u8::from(order_arg(p).equals(order_arg(other)))
-}
-/// `Order::GetLocation`.
-#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_order_location(
-    p: *const Order,
-    v: VehicleRef,
-    airport: u8,
-    s: &'static Leaves,
-) -> u32 {
-    get_location(order_arg(p), v, airport != 0, s).base()
 }
 /// `GetOrderDistance`.
 #[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]

@@ -24,9 +24,6 @@ struct Window;
 
 /* main_gui.cpp */
 
-/* train_gui.cpp */
-void ShowOrdersWindow(const Vehicle *v);
-
 /* tgp_gui.cpp */
 void ShowGenerateLandscape();
 void ShowHeightmapLoad();

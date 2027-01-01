@@ -10,7 +10,7 @@
 
 use crate::date_gui::show_set_date_window;
 use crate::misc_gui::show_query_string;
-use crate::order_gui::{OrderStringDraw, draw_order_string};
+use crate::order_gui::{OrderStringDraw, draw_order_string, show_orders_window};
 use crate::vehicle_gui::list_window::show_vehicle_list_window_of_shared_orders;
 use crate::vehicle_gui::{signed, vehicle_of};
 use StringParameterData::Integer;
@@ -33,7 +33,7 @@ use openttd_kernels::gui_api::{
     get_height, get_param_max_digits, get_param_max_value, get_sprite_size,
     get_start_tick_from_date, get_string, get_string_bounding_box, gui_zoom, is_inside_bs,
     local_company, new_window, order_list, pack_velocity, parse_u64_clamped, settings_client,
-    show_orders_window, tick_counter, using_wallclock_units, widget_dimensions,
+    tick_counter, using_wallclock_units, widget_dimensions,
 };
 use openttd_kernels::language::current_text_dir;
 use openttd_kernels::order_type::{
@@ -1374,14 +1374,4 @@ pub(crate) fn show_timetable_window(v: VehicleRef) {
     allocate_window_desc_front(&TIMETABLE_DESC, number, |number| {
         TimetableWindow::open(&TIMETABLE_DESC, number)
     });
-}
-
-/// `ShowTimetableWindow`, for `src/order_gui.cpp` until #1512 PR 5 ports the orders window.
-///
-/// # Safety
-/// `v` is a live vehicle.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_show_timetable_window(v: VehicleRef) {
-    show_timetable_window(v);
 }

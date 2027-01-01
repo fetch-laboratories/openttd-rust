@@ -462,6 +462,9 @@ impl crate::map_func::World<'_> {
         }
     }
     /// `IsRailWaypointTile`: is this tile a station tile and a rail waypoint?
+    ///
+    /// # Panics
+    /// Panics if the live map reports `MP_STATION` for `t` while `get_station_type` returns `None`.
     #[must_use]
     pub fn is_rail_waypoint_tile(&self, t: TileIndex) -> bool {
         self.kind(t) == TileType::MP_STATION

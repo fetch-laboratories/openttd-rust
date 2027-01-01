@@ -1229,13 +1229,6 @@ pub unsafe extern "C" fn openttd_rust_engine_capacity(
     )
 }
 
-/// [`is_engine_refittable`] for `IsEngineRefittable`.
-#[expect(unsafe_code, reason = "export attribute only")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_engine_refittable_abi(s: &Services, engine: u16) -> u8 {
-    u8::from(is_engine_refittable(s, EngineID::from_base(engine)))
-}
-
 /// [`get_running_cost`] for `Engine::GetRunningCost`.
 #[expect(unsafe_code, reason = "export attribute only")]
 #[unsafe(no_mangle)]
