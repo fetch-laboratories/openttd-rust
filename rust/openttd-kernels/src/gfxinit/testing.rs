@@ -8,7 +8,6 @@ use crate::gfx_type::{FontSize, font_size_to_name};
 use crate::services::ByteSpan;
 use crate::settings_type::settings_client;
 use crate::test_kit::{leak, observe_infos};
-use crate::test_tables::noop0;
 use crate::window_func::testing::Effect;
 use std::sync::Mutex;
 
@@ -55,16 +54,13 @@ extern "C" fn grf() -> *const crate::newgrf_loading::Services {
 
 /// The table with the recording entries.
 pub(crate) fn table() -> Services {
-    Services {
-        undraw_chat_message: noop0,
-        ..Services::TEST_TABLE
-    }
+    Services::TEST_TABLE
 }
 
 /// Bind `services` for the test's process, over a loader's table that `edit` completes and a
 /// shared table with `shared`'s entries. The default palette is the Windows one.
 pub(crate) fn install(
-    services: &Services,
+    _services: &Services,
     shared: &crate::services::Services,
     edit: impl FnOnce(&mut crate::newgrf_loading::Services),
 ) {
@@ -80,7 +76,7 @@ pub(crate) fn install(
     observe_infos(|message| {
         record(format!("info {}", String::from_utf8_lossy(message)));
     });
-    super::SERVICES.exchange(leak(Services { grf, ..*services }));
+    super::SERVICES.exchange(leak(Services { grf }));
 }
 
 /// [`install`] of the recording table alone.

@@ -68,6 +68,20 @@ impl Dimension {
     }
 }
 
+/// `PointDimension`: specification of a rectangle with an absolute top-left coordinate and a
+/// (relative) width/height.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct PointDimension {
+    /// X coordinate.
+    pub(crate) x: i32,
+    /// Y coordinate.
+    pub(crate) y: i32,
+    /// Width.
+    pub(crate) width: i32,
+    /// Height.
+    pub(crate) height: i32,
+}
+
 /// `Rect`: specification of a rectangle with absolute coordinates of all edges
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

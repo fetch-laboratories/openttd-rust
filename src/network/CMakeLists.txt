@@ -5,12 +5,10 @@ add_files(
     network.h
     network_admin.h
     network_base.h
-    network_chat_gui.cpp
     network_command.cpp
     network_content.h
     network_content_gui.cpp
     network_content_gui.h
-    network_coordinator.h
     network_func.h
     network_gui.cpp
     network_gui.h

@@ -58,8 +58,6 @@ crate::abi::service_table! {
     "OpenTTDGfxInitServices" ["gfxinit"] => pub struct Services {
         /// The `NewGRF` loader's table, whose sprite file calls this module shares.
         pub grf: extern "C" fn() -> *const crate::newgrf_loading::Services,
-        /// `if (_networking) NetworkUndrawChatMessage()`.
-        pub undraw_chat_message: extern "C" fn(),
     }
 }
 

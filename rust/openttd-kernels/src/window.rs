@@ -242,7 +242,10 @@ impl WindowRef {
     /// is the point inside the window the mouse resides on after closure, `widget` the button that
     /// the dropdown is associated with, `index` the element that is selected, and `instant_close`
     /// whether the dropdown was configured to close on mouse up.
-    pub(crate) fn base_on_dropdown_close(
+    ///
+    /// # Panics
+    /// Panics if `widget` is non-negative and does not name a widget of this window.
+    pub fn base_on_dropdown_close(
         self,
         pt: Point,
         widget: WidgetID,

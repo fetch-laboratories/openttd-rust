@@ -11,24 +11,13 @@ RustPoolCore *openttd_rust_network_admin_socket_pool();
 RustPoolCore *openttd_rust_network_client_info_pool();
 RustPoolCore *openttd_rust_network_client_socket_pool() noexcept;
 NetworkClientInfo *openttd_rust_network_client_info_by_id(uint32_t client_id);
-uint8_t openttd_rust_network_client_info_can_join(const NetworkClientInfo *info, uint8_t company_id);
 
 uint8_t openttd_rust_network_can_join_company(uint8_t company_id);
 uint8_t openttd_rust_network_client_is_connected();
 void openttd_rust_network_client_request_move(uint8_t company_id);
-void openttd_rust_network_client_send_chat(uint8_t action, uint8_t type, int32_t dest, OpenTTDByteSpan msg, int64_t data);
-uint32_t openttd_rust_network_max_companies_allowed();
-uint8_t openttd_rust_network_max_companies_reached();
 
-uint8_t openttd_rust_network_company_has_clients(uint8_t company);
 void openttd_rust_network_company_stats(NetworkCompanyStats *stats);
 void openttd_rust_network_register_timers();
 void openttd_rust_network_server_do_move(uint32_t client_id, uint8_t company_id);
-void openttd_rust_network_server_kick_client(uint32_t client_id, OpenTTDByteSpan reason);
-uint32_t openttd_rust_network_server_kick_or_ban_client_ip(uint32_t client_id, bool ban, OpenTTDByteSpan reason);
-uint32_t openttd_rust_network_server_kick_or_ban_ip(OpenTTDByteSpan ip, bool ban, OpenTTDByteSpan reason);
-void openttd_rust_network_server_send_chat(uint8_t action, uint8_t desttype, int32_t dest, OpenTTDByteSpan msg, uint32_t from_id, int64_t data, bool from_admin);
-
-void openttd_rust_network_update_server_game_type();
 }
 #endif /* RUST_NETWORK_BASE_FFI_H */

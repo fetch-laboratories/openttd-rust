@@ -11,7 +11,6 @@
 #define NETWORK_BASE_H
 
 #include "network_type.h"
-#include "core/address.h"
 #include "../company_type.h"
 #include "../timer/timer_game_economy.h"
 #include "../rust/network_base_ffi.h"
@@ -29,13 +28,5 @@ inline const RustPoolView<NetworkClientInfo, ClientPoolID> _networkclientinfo_po
  * @return return a pointer to the corresponding NetworkClientInfo struct or nullptr when not found
  */
 inline NetworkClientInfo *GetNetworkClientInfo(ClientID client_id) { return openttd_rust_network_client_info_by_id(client_id); }
-
-/**
- * Returns whether the given company can be joined by this client.
- * @param ci The client.
- * @param company_id The id of the company.
- * @return \c true when this company is allowed to join, otherwise \c false.
- */
-inline bool CanJoinCompany(const NetworkClientInfo *ci, CompanyID company_id) { return openttd_rust_network_client_info_can_join(ci, company_id.base()) != 0; }
 
 #endif /* NETWORK_BASE_H */

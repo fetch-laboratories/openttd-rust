@@ -9,6 +9,7 @@
 
 use super::screen::{draw_to_screen, gui_zoom, screen};
 use super::sprites::draw_sprite;
+use crate::alloc_type::ReusableBuffer;
 use crate::bitmath_func::gb;
 use crate::blitter::current_blitter;
 use crate::game_state::GameState;
@@ -60,14 +61,14 @@ struct CursorState {
     /// `animate_timeout`: in case of animated cursor, number of ticks to show the current cursor
     animate_timeout: u32,
     /// `_cursor_backup`: the screen below the cursor, as the blitter stored it.
-    backup: Vec<u8>,
+    backup: ReusableBuffer<u8>,
 }
 
 static STATE: GameState<CursorState> = GameState::new(CursorState {
     animate_list: &[],
     animate_cur: 0,
     animate_timeout: 0,
-    backup: Vec::new(),
+    backup: ReusableBuffer::new(),
 });
 
 /// Use the module's own state. `access` makes no call that leaves this module.
@@ -229,13 +230,7 @@ pub(crate) fn draw_mouse_cursor() {
     cursor.draw_size.set(draw_size);
 
     let count = blitter.buffer_size(width.cast_unsigned(), height.cast_unsigned());
-    let buffer = with_state(|state| {
-        // `ReusableBuffer::Allocate`: the buffer might be bigger
-        if state.backup.len() < count {
-            state.backup.resize(count, 0);
-        }
-        state.backup.as_mut_ptr()
-    });
+    let buffer = with_state(|state| state.backup.allocate(count).as_mut_ptr());
 
     // Make backup of stuff below cursor
     blitter.copy_to_buffer(

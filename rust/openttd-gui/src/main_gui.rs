@@ -12,6 +12,7 @@ use crate::console_gui::iconsole_switch;
 use crate::error_gui::hide_active_error_message;
 use crate::intro_gui::ask_exit_to_game_menu;
 use crate::intro_gui::show_select_game_window;
+use crate::network_chat_gui::show_network_chat_query_window;
 use crate::statusbar_gui::show_status_bar;
 use crate::toolbar_gui::allocate_toolbar;
 use crate::transparency_gui::show_transparency_toolbar;
@@ -32,9 +33,9 @@ use openttd_kernels::gui_api::{
     networking, new_viewport_overlay, new_window, own_client_id, rebuild_viewport_overlay,
     reset_object_to_place, reset_restore_all_transparency, resize_window, scale_gui_trad,
     screen_size, scroll_main_window_to, set_switch_mode, settings_client, setup_colour_gradients,
-    show_network_chat_query_window, show_viewport_overlay_tooltip, toggle_bounding_boxes,
-    toggle_dirty_blocks, toggle_invisibility_with_transparency, toggle_transparency,
-    toggle_widget_outlines, zoom_in_or_out_to_cursor_window,
+    show_viewport_overlay_tooltip, toggle_bounding_boxes, toggle_dirty_blocks,
+    toggle_invisibility_with_transparency, toggle_transparency, toggle_widget_outlines,
+    zoom_in_or_out_to_cursor_window,
 };
 use openttd_kernels::network_type::{ClientID, DestType};
 use openttd_kernels::openttd::{GameMode, SwitchMode};

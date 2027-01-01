@@ -27,9 +27,10 @@ use openttd_kernels::gui_api::{
     WindowDefaultFlags, WindowHandler, WindowNumber, WindowPosition, WindowRef, clipboard_for,
     close_window_by_id, draw_string, draw_string_multi_line, edit_box_gained_focus,
     edit_box_lost_focus, focused_window, get_character_width, get_height, get_string,
-    get_string_bounding_box, gfx_fill_rect, iconsole_exec_typed, iconsole_print, is_whitespace,
-    mark_whole_screen_dirty, names_that_start_with, new_window, openttd_revision, resize_window,
-    screen_size, set_window_dirty, settings_client, widget_dimensions,
+    get_string_bounding_box, gfx_fill_rect, iconsole_exec_typed, iconsole_mode, iconsole_print,
+    is_whitespace, mark_whole_screen_dirty, names_that_start_with, new_window, openttd_revision,
+    resize_window, screen_size, set_iconsole_mode, set_window_dirty, settings_client,
+    widget_dimensions,
 };
 use openttd_kernels::services_assert::native_assert;
 use openttd_kernels::strings_type::StringParameterData;
@@ -71,11 +72,6 @@ struct Console {
 
 static CONSOLE: GameState<Option<Console>> = GameState::new(None);
 
-/// `_iconsole_mode`, which the windows of the chat read.
-#[expect(unsafe_code, reason = "a static C++ reads by its symbol")]
-#[unsafe(export_name = "_iconsole_mode")]
-static ICONSOLE_MODE: GameState<IConsoleModes> = GameState::new(IConsoleModes::ICONSOLE_FULL);
-
 /// Make the console before `main`, as the original's statics are. No language is loaded yet, so
 /// its command line has the words of English for good.
 #[expect(unsafe_code, reason = "stores the module's static")]
@@ -98,20 +94,6 @@ fn with_console<R>(use_console: impl FnOnce(&mut Console) -> R) -> R {
     // SAFETY: The module's contract; the borrow ends with `use_console`.
     let console = unsafe { &mut *CONSOLE.get() };
     use_console(console.as_mut().expect("openttd_rust_gui_bind makes it"))
-}
-
-/// `_iconsole_mode`.
-#[expect(unsafe_code, reason = "one load of the module's static")]
-fn iconsole_mode() -> IConsoleModes {
-    // SAFETY: The module's contract.
-    unsafe { ICONSOLE_MODE.get().read() }
-}
-
-/// `_iconsole_mode = mode`.
-#[expect(unsafe_code, reason = "one store of the module's static")]
-fn set_iconsole_mode(mode: IConsoleModes) {
-    // SAFETY: The module's contract.
-    unsafe { ICONSOLE_MODE.get().write(mode) };
 }
 
 /// `ConsoleAutoCompletion`: the commands and aliases.

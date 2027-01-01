@@ -11,8 +11,6 @@
 #include "debug.h"
 #include "newgrf.h"
 #include "gfx_func.h"
-#include "network/network.h"
-#include "network/network_func.h"
 #include "viewport_func.h"
 #include "window_func.h"
 #include "window_gui.h"
@@ -27,7 +25,6 @@ static_assert(S8BPP_NONE == 0 && sizeof(_support8bpp) == sizeof(Support8bpp));
 
 static const OpenTTDGfxInitServices _rust_gfxinit_services{
 	.grf = []() noexcept { return &GetRustGrfLoadingServices(); },
-	.undraw_chat_message = []() noexcept { if (_networking) NetworkUndrawChatMessage(); },
 };
 /* Bound before main, as -h lists the base sets while the command line is read. */
 [[maybe_unused]] static const bool _rust_gfxinit_bound = (openttd_rust_gfxinit_bind(&_rust_gfxinit_services), true);

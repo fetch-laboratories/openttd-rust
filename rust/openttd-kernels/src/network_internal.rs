@@ -67,15 +67,11 @@ use openttd_core::strings_type::TextDirection;
 /// `StringList`: a list of strings, as [`crate::network_type::NetworkAuthorizedKeys`] is.
 pub(crate) type StringList = NativeVec<NativeVec<u8>>;
 
-/// `_network_bind_list`: the addresses to bind on. C++ reads it in place.
-#[expect(unsafe_code, reason = "a static C++ reaches by its symbol")]
-#[unsafe(export_name = "_network_bind_list")]
+/// `_network_bind_list`: the addresses to bind on.
 pub(crate) static NETWORK_BIND_LIST: GameState<StringList> = GameState::new(NativeVec::new());
 /// `_network_host_list`: the servers we know.
 pub(crate) static NETWORK_HOST_LIST: GameState<StringList> = GameState::new(NativeVec::new());
-/// `_network_ban_list`: the banned clients. C++ reads it in place.
-#[expect(unsafe_code, reason = "a static C++ reaches by its symbol")]
-#[unsafe(export_name = "_network_ban_list")]
+/// `_network_ban_list`: the banned clients.
 pub(crate) static NETWORK_BAN_LIST: GameState<StringList> = GameState::new(NativeVec::new());
 
 /// Status of the clients during joining, retaining every underlying byte.
@@ -369,10 +365,10 @@ pub(crate) fn network_text_message(
         Bytes(&message)
     );
     iconsole_print(colour, &message);
-    (crate::news_func::services().network_add_chat_message)(
-        colour.to_underlying(),
+    crate::network_chat_gui::network_add_chat_message(
+        colour,
         u32::from(settings_client().gui.network_chat_timeout.get()),
-        ByteSpan::of(&message),
+        &message,
     );
 }
 
