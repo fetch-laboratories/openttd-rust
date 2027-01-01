@@ -106,8 +106,6 @@ inline uint16_t GetIndustryTypeCount(IndustryType type)
 	return openttd_rust_industry_type_count(type);
 }
 
-bool IsTileForestIndustry(TileIndex tile);
-
 extern "C" bool _ignore_industry_restrictions; ///< Whether the scenario editor's fund window ignores the location rules. Rust's static (industry/transaction.rs), stored in place.
 
 const OpenTTDIndustryServices &GetIndustryRustServices();

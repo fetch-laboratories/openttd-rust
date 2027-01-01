@@ -32,11 +32,11 @@ use crate::viewport_func::do_zoom_in_out_window;
 use crate::viewport_type::{OwnedViewport, ViewportRef, ZoomStateChange};
 use crate::widgets::WID_VV_LOCATION;
 use crate::window::find_window_from_pt;
+use crate::window::installed::center_small_map_on_current_pos;
 use crate::window::list::{window_in_front_of, windows_from_back};
 use crate::window_func::{find_window_by_id, get_main_window};
 use crate::window_gui::TooltipCloseCondition;
 use crate::window_gui::{WindowRecord, WindowRef};
-use crate::window_openers::small_map_center_on_current_pos;
 use crate::window_type::{WidgetID, WindowClass, WindowNumber};
 use crate::zoom_func::{scale_by_zoom, un_scale_by_zoom, un_scale_by_zoom_lower};
 use crate::zoom_type::{ZOOM_BASE, ZoomLevel};
@@ -530,7 +530,8 @@ pub(crate) fn cancel_follow(vp: ViewportRef, window_class: WindowClass) {
 /// for `z` to scroll to the height of the map at the `x`, `y` location. With `instant` jump to the
 /// location instead of slowly moving to it. Returns whether the destination of the viewport was
 /// changed (to activate other actions when the viewport is already at the desired position).
-pub(crate) fn scroll_window_to(x: i32, y: i32, mut z: i32, w: WindowRef, instant: bool) -> bool {
+#[must_use]
+pub fn scroll_window_to(x: i32, y: i32, mut z: i32, w: WindowRef, instant: bool) -> bool {
     // The slope cannot be acquired outside of the map, so make sure we are always within the map.
     if z == -1 {
         let world = World::new(shared());
@@ -584,7 +585,7 @@ pub fn scroll_main_window_to(x: i32, y: i32, z: i32, instant: bool) -> bool {
     // pressed twice), move the smallmap to that location, so you directly see where you are on
     // the smallmap.
     if !res {
-        small_map_center_on_current_pos();
+        center_small_map_on_current_pos();
     }
 
     res
@@ -663,22 +664,6 @@ fn window_ref(w: *mut WindowRecord) -> WindowRef {
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_scroll_main_window_to_tile(tile: u32, instant: bool) -> u8 {
     scroll_main_window_to_tile(TileIndex::from_base(tile), instant).into()
-}
-
-/// `ScrollWindowTo`.
-///
-/// # Safety
-/// `w` is a live window with a viewport.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_scroll_window_to(
-    x: i32,
-    y: i32,
-    z: i32,
-    w: *mut WindowRecord,
-    instant: bool,
-) -> u8 {
-    scroll_window_to(x, y, z, window_ref(w), instant).into()
 }
 
 /// `ScrollWindowToTile`, for the C++ windows.

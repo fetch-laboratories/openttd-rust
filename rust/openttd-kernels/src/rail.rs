@@ -405,8 +405,8 @@ impl RailTypeInfoRef {
         @public both max_speed, set_max_speed: u16;
         /// `RailTypeInfo::label`: unique 32 bit rail type identifier.
         both label, set_label: RailTypeLabel;
-        /// Store `RailTypeInfo::map_colour`: colour on mini-map.
-        set map_colour, set_map_colour: PixelColour;
+        /// `RailTypeInfo::map_colour`: colour on mini-map.
+        both map_colour, set_map_colour: PixelColour;
         /// `RailTypeInfo::introduction_date`: introduction date. When `INVALID_DATE` or a vehicle
         /// using this railtype gets introduced earlier, the vehicle's introduction date will be
         /// used instead for this railtype.

@@ -136,7 +136,7 @@ impl std::ops::Sub<i32> for ZoomLevel {
 /// `ZOOM_BASE_SHIFT`; the pin's `uint`, held as the `int` the enumeration's `operator +` takes.
 pub(crate) const ZOOM_BASE_SHIFT: i32 = ZoomLevel::Normal.0 as i32;
 /// `ZOOM_BASE`; the pin's `uint`, held as the `int` the products with it are stored to.
-pub(crate) const ZOOM_BASE: i32 = 1 << ZOOM_BASE_SHIFT;
+pub const ZOOM_BASE: i32 = 1 << ZOOM_BASE_SHIFT;
 
 /// `MIN_INTERFACE_SCALE`.
 pub(crate) const MIN_INTERFACE_SCALE: i32 = 100;

@@ -495,6 +495,7 @@ pub mod signs_type;
 mod slider;
 mod slope_func;
 pub mod slope_type;
+mod smallmap_gui;
 mod snow_line;
 mod social_integration;
 mod sortlist_type;

@@ -165,10 +165,11 @@ pub(super) fn total() -> u32 {
         total.wrapping_add(u32::from(super::industries_of_type_count(it) as u16))
     })
 }
-/// Original `IsTileForestIndustry`: check whether the tile is a forest.
-pub(crate) fn is_tile_forest_industry(tile: TileIndex, s: &Services) -> bool {
-    let shared = s.shared();
-    let world = crate::map_func::World::new(shared);
+/// Original `IsTileForestIndustry`: check whether the tile is a forest, using an existing `World`.
+pub(crate) fn is_tile_forest_industry_in(
+    world: &crate::map_func::World<'_>,
+    tile: TileIndex,
+) -> bool {
     // Check for industry tile
     if world.types.read(tile) != TileType::MP_INDUSTRY {
         return false;
@@ -177,6 +178,7 @@ pub(crate) fn is_tile_forest_industry(tile: TileIndex, s: &Services) -> bool {
     // SAFETY: A live industry under the game-state mutex; one field-sized load.
     let spec = crate::industrytype::get_industry_spec(unsafe { (*ind).r#type });
     // Check for organic industry (i.e. not processing or extractive)
+    // SAFETY: `spec` is the static industry spec table entry for a live industry's type.
     if !IndustryLifeTypes::from_base(unsafe { (*spec).life_type }).test(IndustryLifeType::Organic) {
         return false;
     }
@@ -189,14 +191,10 @@ pub(crate) fn is_tile_forest_industry(tile: TileIndex, s: &Services) -> bool {
             && crate::cargotype::cargo_spec_get(cargo).label() == CargoLabel::CT_WOOD
     })
 }
-/// # Safety
-/// Live world map, pool and static native table under the game-state mutex.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_industry_forest_abi(tile: u32, s: *const Services) -> u8 {
-    u8::from(is_tile_forest_industry(
-        TileIndex::from_base(tile),
-        unsafe { &*s },
-    ))
+/// Original `IsTileForestIndustry`: check whether the tile is a forest.
+pub(crate) fn is_tile_forest_industry(tile: TileIndex, s: &Services) -> bool {
+    let world = crate::map_func::World::new(s.shared());
+    is_tile_forest_industry_in(&world, tile)
 }
 /// Original `AdvertiseIndustryOpening`: the news item and script events announcing a new
 /// industry.

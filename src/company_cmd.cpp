@@ -31,7 +31,6 @@
 #include "settings_func.h"
 #include "vehicle_base.h"
 #include "vehicle_func.h"
-#include "smallmap_gui.h"
 #include "game/game.hpp"
 #include "goal_base.h"
 #include "story_base.h"

@@ -17,7 +17,6 @@
 #include "../newgrf_debug.h"
 #include "../openttd.h"
 #include "../script/script_gui.h"
-#include "../smallmap_gui.h"
 #include "../station_func.h"
 #include "../strings_type.h"
 #include "../textbuf_gui.h"
@@ -36,11 +35,6 @@ void InitializeMusic();
 
 static const OpenTTDWindowOpeners _rust_window_openers{
 	.draw_company_manager_face = [](const CompanyManagerFace *cmf, uint8_t colour, const Rect *r) noexcept { DrawCompanyManagerFace(*cmf, static_cast<Colours>(colour), *r); },
-	.get_small_map_station_middle = [](const OpenTTDWindow *w, int32_t x, int32_t y, int32_t *out_x, int32_t *out_y) noexcept {
-		Point pt = GetSmallMapStationMiddle(static_cast<const Window *>(w), x, y);
-		*out_x = pt.x;
-		*out_y = pt.y;
-	},
 	.initialize_music = []() noexcept { InitializeMusic(); },
 	.initialize_script_gui = []() noexcept { InitializeScriptGui(); },
 	.is_newgrf_inspectable = [](uint8_t feature, uint32_t index) noexcept -> uint8_t { return IsNewGRFInspectable(static_cast<GrfSpecFeature>(feature), index) ? 1 : 0; },
@@ -68,13 +62,11 @@ static const OpenTTDWindowOpeners _rust_window_openers{
 	.show_orders_window = [](OpenTTDVehicle *v) noexcept { ShowOrdersWindow(Vehicle::FromRecord(v)); },
 	.show_save_load_dialog = [](uint8_t abstract_filetype, uint8_t fop) noexcept { ShowSaveLoadDialog(static_cast<AbstractFileType>(abstract_filetype), static_cast<SaveLoadOperation>(fop)); },
 	.show_script_debug_window = [](uint8_t show_company, bool new_window) noexcept { ShowScriptDebugWindow(CompanyID{show_company}, new_window); },
-	.show_small_map = []() noexcept { ShowSmallMap(); },
 	.show_sprite_aligner_window = []() noexcept { ShowSpriteAlignerWindow(); },
 	.show_subsidies_list = []() noexcept { ShowSubsidiesList(); },
 	.show_timetable_window = [](OpenTTDVehicle *v) noexcept { ShowTimetableWindow(Vehicle::FromRecord(v)); },
 	.show_town_directory = []() noexcept { ShowTownDirectory(); },
 	.show_town_view_window = [](uint16_t town) noexcept { ShowTownViewWindow(TownID{town}); },
-	.small_map_center_on_current_pos = []() noexcept { CenterSmallMapOnCurrentPos(); },
 	.start_new_game_without_gui = [](uint32_t seed) noexcept { StartNewGameWithoutGUI(seed); },
 	.start_scenario_editor = []() noexcept { StartScenarioEditor(); },
 };

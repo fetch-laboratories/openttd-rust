@@ -1024,7 +1024,7 @@ impl WindowRef {
         @public both owner, set_owner: Owner;
         /// ID of current mouse capture widget (e.g. dragged scrollbar). `INVALID_WIDGET` if no
         /// widget has mouse capture.
-        both mouse_capture_widget, set_mouse_capture_widget: WidgetID;
+        @public both mouse_capture_widget, set_mouse_capture_widget: WidgetID;
         /// Scale of this window -- used to determine how to resize.
         both scale, set_scale: i32;
         /// Resize information

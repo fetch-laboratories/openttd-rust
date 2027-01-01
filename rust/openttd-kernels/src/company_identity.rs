@@ -49,8 +49,6 @@ crate::abi::service_table! {
     fn abi_service_table;
     /// The tables and the native `Company` members the identity bodies use.
     "OpenTTDCompanyIdentityServices" ["company_identity"] => pub struct Services {
-        /// `BuildOwnerLegend()`.
-        pub build_owner_legend: extern "C" fn(),
         /// The engine capabilities table, for engines, cargo classes and the vehicle table.
         pub capabilities: *const crate::engine_capabilities::Services = &crate::engine_capabilities::TEST_TABLE,
         /// The command table, for the nested `CMD_RENAME_COMPANY`.
@@ -571,7 +569,7 @@ pub(crate) fn cmd_set_company_colour(
             crate::window_func::invalidate_window_data(cls, WindowNumber::from_base(0), 0, false);
         }
         // The smallmap owner view also stores the company colours.
-        (s.build_owner_legend)();
+        crate::smallmap_gui::build_owner_legend_with(s);
         crate::window_func::invalidate_window_data(
             WindowClass::WC_SMALLMAP,
             WindowNumber::from_base(0),

@@ -327,7 +327,7 @@ fn initialize_windows_and_caches(a: &Services) {
     crate::window::installed::show_newgrf_error();
 
     /* Rebuild the smallmap list of owners. */
-    (session.company().identity.build_owner_legend)();
+    crate::smallmap_gui::build_owner_legend_with(session.company().identity);
 }
 
 /// `StartScripts`: start the scripts.

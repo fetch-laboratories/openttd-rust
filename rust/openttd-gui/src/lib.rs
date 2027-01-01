@@ -53,6 +53,7 @@ mod script_gui;
 mod settings_gui;
 mod ship_gui;
 mod signs_gui;
+mod smallmap_gui;
 mod station_gui;
 mod statusbar_gui;
 mod story_gui;
@@ -233,6 +234,7 @@ static RUST_WINDOW_DESCS: &[(&str, u32, &RustWindowDesc)] = &[
     ),
     ("signs_gui.cpp", 0, &signs_gui::SIGN_LIST_DESC),
     ("signs_gui.cpp", 1, &signs_gui::QUERY_SIGN_EDIT_DESC),
+    ("smallmap_gui.cpp", 0, &smallmap_gui::SMALLMAP_DESC),
     ("station_gui.cpp", 0, &station_gui::COMPANY_STATIONS_DESC),
     ("station_gui.cpp", 1, &station_gui::STATION_VIEW_DESC),
     ("station_gui.cpp", 2, &station_gui::SELECT_STATION_DESC),
@@ -282,10 +284,12 @@ static WINDOWS: RustWindows = RustWindows {
     ask_exit_game: intro_gui::ask_exit_game,
     before_newgrf_scan: newgrf_gui::settings::before_newgrf_scan,
     cc_create_group: group_gui::cc_create_group,
+    center_small_map_on_current_pos: smallmap_gui::center_small_map_on_current_pos,
     clear_error_messages: error_gui::clear_error_messages,
     delete_depot_highlight_of_vehicle: depot_gui::delete_depot_highlight_of_vehicle,
     delete_group_highlight_of_vehicle: group_gui::delete_group_highlight_of_vehicle,
     delete_rename_sign_window: signs_gui::delete_rename_sign_window,
+    get_small_map_station_middle: smallmap_gui::get_small_map_station_middle,
     get_toolbar_maximal_image_size: toolbar_gui::get_toolbar_maximal_image_size,
     gui_show_tooltips: misc_gui::gui_show_tooltips,
     handle_click_on_sign: signs_gui::handle_click_on_sign,

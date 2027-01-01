@@ -1073,8 +1073,6 @@ extern "C" void OPENTTD_RUST_CALL openttd_rust_gui_show_tooltips(OpenTTDWindow *
 /** The face of `misc_gui.rs`. */
 inline void GuiShowTooltips(Window *parent, EncodedString &&text, TooltipCloseCondition close_tooltip) { openttd_rust_gui_show_tooltips(parent, RustByteSpan(RustEncodedBytes(text)), close_tooltip); }
 
-extern "C" bool _scrolling_viewport; ///< A viewport is being scrolled with the mouse.
-
 /** Mouse modes. */
 enum SpecialMouseMode : uint8_t {
 	WSM_NONE,     ///< No special mouse mode.
@@ -1101,7 +1099,6 @@ inline Rect ScrollRect(Rect r, const Scrollbar &sb, int resize_step = 1)
 /* The faces of `viewport/movement.rs` and `viewport/placing.rs` that take a window; the others are in viewport_func.h and tilehighlight_func.h. */
 
 
-inline bool ScrollWindowTo(int x, int y, int z, Window *w, bool instant = false) { return openttd_rust_scroll_window_to(x, y, z, w, instant) != 0; }
 inline bool ScrollWindowToTile(TileIndex tile, Window *w, bool instant = false) { return openttd_rust_scroll_window_to_tile(tile.base(), w, instant) != 0; }
 inline void SetObjectToPlaceWnd(CursorID icon, PaletteID pal, HighLightStyle mode, Window *w) { openttd_rust_set_object_to_place_wnd(icon, pal, mode, w); }
 

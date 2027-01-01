@@ -23,8 +23,6 @@ const OpenTTDGrfLoadingServices &GetRustGrfLoadingServices() noexcept
 		.engines = &EngineServices(),
 		.generic = &GetRustGenericServices(),
 		.houses = &GetHouseResolverServices(),
-		.industry_legend = []() noexcept { BuildIndustriesLegend(); },
-		.linkstats_legend = []() noexcept { BuildLinkStatsLegend(); },
 		.objects = &GetRustObjectServices(),
 	};
 	return services;

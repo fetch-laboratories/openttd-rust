@@ -1353,7 +1353,7 @@ pub(crate) fn do_startup_new_company(
         0,
         false,
     );
-    (s.identity.build_owner_legend)();
+    crate::smallmap_gui::build_owner_legend_with(s.identity);
     invalidate_window_data(
         WindowClass::WC_SMALLMAP,
         WindowNumber::from_base(0),
