@@ -470,7 +470,7 @@ impl WindowHandler for LandInfoWindow {
 /// `ShowLandInfo`: show land information window. `tile` is the tile to show information about.
 pub(crate) fn show_land_info(tile: TileIndex) {
     let number = WindowNumber::from_base(0);
-    close_window_by_id(WindowClass::WC_LAND_INFO, number, false, 0);
+    close_window_by_id(WindowClass::WC_LAND_INFO, number, true, 0);
     LandInfoWindow::open(tile);
 }
 
@@ -871,7 +871,7 @@ fn show_tooltips(
     close_tooltip: TooltipCloseCondition,
 ) {
     let number = WindowNumber::from_base(0);
-    close_window_by_id(WindowClass::WC_TOOLTIPS, number, false, 0);
+    close_window_by_id(WindowClass::WC_TOOLTIPS, number, true, 0);
 
     if is_empty || !cursor().in_window.get() {
         return;

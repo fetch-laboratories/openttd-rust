@@ -40,10 +40,11 @@ import subprocess
 from collections.abc import Iterator
 from dataclasses import dataclass
 from functools import cache, partial
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import NamedTuple
 
 import baseline_ratchet
+import cpp_includes
 import stacked_base
 import vcs
 from code_lines import RUST_EXPORT, without_comments
@@ -64,6 +65,31 @@ KEPT_FIXTURES = "tools/kept-fixture-exports.txt"
 # Neither defines functions this fork calls by name: vendored code, and the
 # script API, whose Squirrel bindings are generated.
 NO_FREE_DEFINITIONS = ("src/3rdparty/", "src/script/api/", "src/tests/")
+# Tracked files scanned for `#include` directives when checking for dead headers.
+SOURCE_SUFFIXES = {".cpp", ".h", ".hpp", ".inc", ".mm", ".rs", ".py"}
+INCLUDE_SUFFIXES = {
+    ".cpp",
+    ".c",
+    ".cc",
+    ".h",
+    ".hpp",
+    ".inc",
+    ".mm",
+    ".m",
+    ".in",
+    ".rc",
+    ".py",
+}
+RAW_INCLUDE_SUFFIXES = {".py", ".in", ".rc"}
+RAW_INCLUDE = re.compile(r'#[ \t]*include[ \t]*([<"])([^>"\n]+)[>"]')
+# Headers exempt from the unincluded-header check: vendored code, Catch2 tests,
+# widget enums read by rust/openttd-kernels/build.rs, and generated script APIs.
+UNINCLUDED_EXEMPT = (
+    "src/3rdparty/",
+    "src/tests/",
+    "src/widgets/",
+    "src/script/api/",
+)
 # What may stand before a free function's name: types, templates, pointers.
 FREE_PREFIX = re.compile(r"[\w:<>,\s*&\[\]]*")
 FREE_SUFFIX = re.compile(r"\s*(?:(?:const|noexcept|override|final)\b\s*|->[^;{}()=]+)*")
@@ -599,7 +625,69 @@ def scan(
     return _scan_prepared(_prepare(files), files, broad=broad, kept=kept)
 
 
-def tracked_sources(*folders: str) -> dict[str, str]:
+def _normalized_includes(path: str, text: str) -> set[str]:
+    """Normalized `#include` targets written in `path`."""
+    suffix = Path(path).suffix
+    entries = (
+        [(form, name.strip()) for form, name in RAW_INCLUDE.findall(text)]
+        if suffix in RAW_INCLUDE_SUFFIXES
+        else cpp_includes.include_lines(text)
+    )
+    norms: set[str] = set()
+    parent = PurePosixPath(path).parent
+    for form, name in entries:
+        clean = name.replace("\\", "/")
+        if (
+            form == '"'
+            and suffix not in RAW_INCLUDE_SUFFIXES
+            and clean.startswith(("./", "../"))
+        ):
+            norm = str(cpp_includes.normal(parent / clean))
+        else:
+            norm = str(cpp_includes.normal(PurePosixPath(clean)))
+        if norm and norm != ".":
+            norms.add(norm)
+    return norms
+
+
+def unincluded_headers(files: dict[str, str]) -> set[str]:
+    """Tracked `.h`/`.hpp` headers under `src/` (outside exempt folders) with no includer."""
+    by_name: dict[str, list[tuple[str, str]]] = {}
+    for path, text in files.items():
+        if (
+            path.startswith(("src/", "tools/"))
+            and not path.startswith("src/3rdparty/")
+            and path not in OWN_FILES
+            and Path(path).suffix in INCLUDE_SUFFIXES
+        ):
+            for norm in _normalized_includes(path, text):
+                by_name.setdefault(PurePosixPath(norm).name, []).append((path, norm))
+    hits: set[str] = set()
+    for header in sorted(files):
+        if (
+            not header.startswith("src/")
+            or Path(header).suffix not in {".h", ".hpp"}
+            or header.startswith(UNINCLUDED_EXEMPT)
+        ):
+            continue
+        rel = header.removeprefix("src/")
+        rel_suffix = "/" + rel
+        found = any(
+            norm == rel
+            or rel.endswith("/" + norm)
+            or norm == header
+            or norm.endswith(rel_suffix)
+            for path, norm in by_name.get(PurePosixPath(header).name, ())
+            if path != header
+        )
+        if not found:
+            hits.add(f"no includer | {header}")
+    return hits
+
+
+def tracked_sources(
+    *folders: str, suffixes: set[str] | frozenset[str] = SOURCE_SUFFIXES
+) -> dict[str, str]:
     """Tracked C++, Rust and Python sources under folders (default src/ and rust/)."""
     paths = subprocess.run(
         ["git", "ls-files", *(folders or ("src", "rust"))],
@@ -611,7 +699,7 @@ def tracked_sources(*folders: str) -> dict[str, str]:
     return {
         path: (ROOT / path).read_text(errors="replace")
         for path in paths
-        if Path(path).suffix in {".cpp", ".h", ".hpp", ".inc", ".mm", ".rs", ".py"}
+        if Path(path).suffix in suffixes
     }
 
 
@@ -728,7 +816,12 @@ def check_uncalled_free(
     return errors
 
 
-def check_uncalled(base_ref: str, files: dict[str, str], prepared: PreparedScan) -> int:
+def check_uncalled(
+    base_ref: str,
+    files: dict[str, str],
+    prepared: PreparedScan,
+    tool_files: dict[str, str] | None = None,
+) -> int:
     enforced = set(_scan_prepared(prepared, files))
     rows = {
         row.split(" | ")[1]: ", ".join(sorted(members))
@@ -747,7 +840,7 @@ def check_uncalled(base_ref: str, files: dict[str, str], prepared: PreparedScan)
     )
     functions, previous = baselines(base_ref, UNCALLED_FUNCTIONS, base_blobs)
     uncalled_functions, _, held = uncalled_free_functions(
-        tracked_sources("src", "tools")
+        tracked_sources("src", "tools") if tool_files is None else tool_files
     )
     # An entry point is called, though nothing in C++ calls it.
     found = {
@@ -796,12 +889,25 @@ def main() -> int:
     if ROOT == migration.ROOT:
         persist_masks(migration.COMMON_LOCAL / "growth-inputs")
     base = stacked_base.gate_base(args.base_ref, run=partial(vcs.git, cwd=ROOT))
-    files = tracked_sources()
+    all_files = tracked_sources(
+        "src", "rust", "tools", suffixes=INCLUDE_SUFFIXES | {".rs"}
+    )
+    files = {
+        path: text
+        for path, text in all_files.items()
+        if path.startswith(("src/", "rust/")) and Path(path).suffix in SOURCE_SUFFIXES
+    }
+    tool_files = {
+        path: text
+        for path, text in all_files.items()
+        if path.startswith(("src/", "tools/")) and Path(path).suffix in SOURCE_SUFFIXES
+    }
     prepared = _prepare(files)
     kept = kept_fixture_file()
     fixtures = _extra_fixture_files(files, kept)
     hits = set(_scan_prepared(prepared, {**files, **fixtures}, kept=kept))
-    return check_uncalled(base, files, prepared) | baseline_ratchet.main(
+    hits |= unincluded_headers(all_files)
+    return check_uncalled(base, files, prepared, tool_files) | baseline_ratchet.main(
         __doc__,
         ROOT,
         BASELINE,

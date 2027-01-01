@@ -5,15 +5,11 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-//! GUI functions related to `NewGRF` badges (`newgrf_badge_gui.h`): what windows of both languages
-//! hold of them. `openttd-gui/src/newgrf_badge_gui.rs` has what draws, lists and filters.
-//!
-//! The industry windows, which are C++ (#1514), hold [`GUIBadgeClasses`] in place, read it without a
-//! call and free it by the export below.
+//! GUI functions related to `NewGRF` badges (`newgrf_badge_gui.h`): what windows hold of them.
+//! `openttd-gui/src/newgrf_badge_gui.rs` has what draws, lists and filters.
 
 use crate::geometry_type::Dimension;
 use crate::gfx_func::sprites::get_sprite_size;
-use crate::industrytype::NativeVec;
 use crate::newgrf::GrfSpecFeature;
 use crate::newgrf_badge::{BadgeRef, badges, get_badge_sprite, used_badge_classes};
 use crate::newgrf_badge_config::get_badge_class_config_item;
@@ -32,34 +28,32 @@ const MAX_BADGE_HEIGHT: u32 = 12;
 /// Maximal width.
 const MAX_BADGE_WIDTH: u32 = MAX_BADGE_HEIGHT * 2;
 
-crate::abi::shared_records! {
-    fn abi_record;
-    /// `GUIBadgeClasses::Element`. The original's also views the label, which the class badge owns.
-    #[derive(Clone, Copy, Debug)]
-    "OpenTTDGUIBadgeClass" ["newgrf_badge_gui"] => pub struct GUIBadgeClass {
-        /// Badge class index.
-        pub class_index: BadgeClassID => "BadgeClassID",
-        /// Column group in UI. 0 = left, 1 = centre, 2 = right.
-        pub column_group: u8,
-        /// Whether the icon is visible.
-        pub visible: bool,
-        /// Order of element.
-        pub sort_order: u32,
-        /// Maximal size of this element.
-        pub size: Dimension => "Dimension",
-    }
-    /// `GUIBadgeClasses`: the classes of badges that a feature uses, and their columns.
-    #[derive(Debug)]
-    "OpenTTDGUIBadgeClasses" ["newgrf_badge_gui"] => pub struct GUIBadgeClasses {
-        /// The feature.
-        pub feature: GrfSpecFeature => "GrfSpecFeature",
-        /// List of badge classes.
-        pub classes: NativeVec<BadgeClassID> => "RustVector<BadgeClassID>",
-        /// The classes that have a sprite, in the order of display.
-        pub gui_classes: NativeVec<GUIBadgeClass> => "RustVector<OpenTTDGUIBadgeClass>",
-        /// The width of each column.
-        pub column_widths: NativeVec<u32> => "RustVector<uint32_t>",
-    }
+/// `GUIBadgeClasses::Element`. The original's also views the label, which the class badge owns.
+#[derive(Clone, Copy, Debug)]
+pub struct GUIBadgeClass {
+    /// Badge class index.
+    pub class_index: BadgeClassID,
+    /// Column group in UI. 0 = left, 1 = centre, 2 = right.
+    pub column_group: u8,
+    /// Whether the icon is visible.
+    pub visible: bool,
+    /// Order of element.
+    pub sort_order: u32,
+    /// Maximal size of this element.
+    pub size: Dimension,
+}
+
+/// `GUIBadgeClasses`: the classes of badges that a feature uses, and their columns.
+#[derive(Debug)]
+pub struct GUIBadgeClasses {
+    /// The feature.
+    pub feature: GrfSpecFeature,
+    /// List of badge classes.
+    pub classes: Vec<BadgeClassID>,
+    /// The classes that have a sprite, in the order of display.
+    pub gui_classes: Vec<GUIBadgeClass>,
+    /// The width of each column.
+    pub column_widths: Vec<u32>,
 }
 
 /// An entry of `BadgeFilterChoices`: the badge that a filter asks for.
@@ -124,9 +118,9 @@ impl GUIBadgeClasses {
     /// `GUIBadgeClasses()`: no classes.
     pub const EMPTY: Self = Self {
         feature: GrfSpecFeature::from_underlying(0),
-        classes: NativeVec::new(),
-        gui_classes: NativeVec::new(),
-        column_widths: NativeVec::new(),
+        classes: Vec::new(),
+        gui_classes: Vec::new(),
+        column_widths: Vec::new(),
     };
 
     /// Construct of list of badge classes and column groups to display.
@@ -203,9 +197,9 @@ impl GUIBadgeClasses {
 
         Self {
             feature,
-            classes: NativeVec::from_vec(classes),
-            gui_classes: NativeVec::from_vec(gui_classes),
-            column_widths: NativeVec::from_vec(column_widths),
+            classes,
+            gui_classes,
+            column_widths,
         }
     }
 }
@@ -300,23 +294,4 @@ impl BadgeFilters {
         let mut choices = self.choices.iter();
         choices.all(|choice| badges.contains(choice.badge))
     }
-}
-
-/// `GUIBadgeClasses::GUIBadgeClasses(feature)`, of a record that holds nothing.
-#[expect(unsafe_code, reason = "export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_gui_badge_classes_make(
-    gui_classes: &mut GUIBadgeClasses,
-    feature: GrfSpecFeature,
-) {
-    *gui_classes = GUIBadgeClasses::new(feature);
-}
-
-/// `~GUIBadgeClasses`: free the lists.
-#[expect(unsafe_code, reason = "export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_gui_badge_classes_destroy(gui_classes: &mut GUIBadgeClasses) {
-    gui_classes.classes = NativeVec::new();
-    gui_classes.gui_classes = NativeVec::new();
-    gui_classes.column_widths = NativeVec::new();
 }

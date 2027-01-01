@@ -1696,6 +1696,21 @@ class UnsafeAllowTests(unittest.TestCase):
             self.rows(source), [("unsafe_code allow on a safe item", "quoted")]
         )
 
+    def test_cpp_endif_trailing_comments_are_ignored_by_remarks(self) -> None:
+        cpp = (
+            "void f() {\n"
+            "    // real explanation\n"
+            "#ifdef FOO /* real guard note */\n"
+            "    int x = 1; // inline note\n"
+            "#endif /* FOO */\n"
+            "  # endif // FOO\n"
+            "}\n"
+        )
+        data = cpp.encode()
+        tree = INVENTORY.PARSERS["cpp"].parse(data)
+        found = [remark.words for remark in INVENTORY.remarks(tree.root_node, data)]
+        self.assertEqual(found, ["real explanation", "real guard note", "inline note"])
+
 
 if __name__ == "__main__":
     unittest.main()

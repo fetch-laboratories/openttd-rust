@@ -8,8 +8,7 @@
 //! GUI functions related to `NewGRF` badges (`newgrf_badge_gui.cpp`): their names and columns, the
 //! badge items of drop-down lists, the configuration of the classes and the row of filters.
 //!
-//! What a window keeps of them, [`GUIBadgeClasses`] and [`BadgeFilters`], is in the core. The
-//! industry windows are C++ (#1514) and draw through the exports at the end.
+//! What a window keeps of them, [`GUIBadgeClasses`] and [`BadgeFilters`], is in the core.
 
 use openttd_core::strings_type::TextDirection;
 use openttd_kernels::gfx_type::{

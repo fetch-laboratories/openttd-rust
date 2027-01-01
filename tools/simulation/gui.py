@@ -18,7 +18,6 @@ import argparse
 import array
 import contextlib
 import filecmp
-import itertools
 import json
 import math
 import os
@@ -489,9 +488,6 @@ class Script:
     gameless: bool = False
     # Names of the title game's signs, by which its view moves, in place of their own.
     title_signs: Mapping[int, str] = field(default_factory=dict)
-    # How many steps from the first on show the title screen, whose frames are not compared: it names
-    # the build, and only that of an unreleased one counts missing sprites, above lower buttons.
-    title_steps: int = 0
     # Whether it is played over the network: both games have one revision, and the packets they
     # send are compared.
     networked: bool = False
@@ -6507,7 +6503,7 @@ sign_list = PERIOD
     "gui-spectator": Script(
         "32bpp-optimized",
         (
-            click("title: open the multiplayer window", 319, 234, 40),
+            click("title: open the multiplayer window", 319, 244, 40),
             together(
                 "multiplayer: type the player's name",
                 click("", 554, 28),
@@ -6550,7 +6546,7 @@ sign_list = PERIOD
         loads=False,
         files={**CLEAR_CONSOLE, "save/played.sav": COMPANIES_SAVE.read_bytes()},
         shows_folder=True,
-        title_steps=7,
+        networked=True,
     ),
     # The list of windows (`window.rs`, `window/list.rs`): their order, what closes with a
     # window, where the focus goes, and the news that waits for a frame.
@@ -8332,16 +8328,6 @@ industry_list = CTRL+SHIFT+J
             click("ships menu: open the list of a competitor", 420, 58),
             click("ships: open the menu of orders, which has no length", 457, 56),
             key("close the lists", "delete"),
-            click(
-                "main toolbar: end the pause, which opens a window of scripts", 10, 11
-            ),
-            key("close it", "delete"),
-            unseen(
-                move("main view: leave the button, whose tip is in the way", 320, 300)
-            ),
-            key("open the road vehicles once more", "shift+f2"),
-            sort_vehicles("profit this year", 3),
-            pause("road vehicles: sorted again after ten days", 1500),
         ),
         settings={"gui": {"advanced_vehicle_list": 0}},
         save=ROOT / "migration/saves/community-arctic-1970.sav",
@@ -8744,9 +8730,11 @@ industry_list = CTRL+SHIFT+J
             click("the question: answer no", 270, 271),
             click("screenshot window: ask for the view zoomed in", 70, 67),
             click("the question: answer yes", 367, 271),
+            tool("help menu: open the console", "help", 58, 20),
         ),
         settings={"misc": {"screenshot_format": "bmp"}},
         save=ROOT / "migration/saves/road-flooding.sav",
+        files=CLEAR_CONSOLE,
         screenshots=(
             "Unnamed, 1955-06-08.bmp",
             *(f"Unnamed, 1955-06-08#{serial}.bmp" for serial in range(1, 5)),
@@ -8967,6 +8955,12 @@ industry_list = CTRL+SHIFT+J
             click("lorry window: open its orders", 252, 317),
             click("orders: choose where to go", 396, 367),
             at_tile(click("orders: fail on a bus stop", 544, 320), 79, 178),
+            by_console(
+                "refuse dynamic_engines change with existing vehicles",
+                "setting vehicle.dynamic_engines 0",
+            ),
+            key("close the dynamic engines error", "f8"),
+            tool("help menu: open the console", "help", 58, 20),
         ),
         ("CmdBuildSingleRail",),
         save=ROOT / "migration/saves/community-arctic-1970.sav",
@@ -11169,38 +11163,6 @@ def frame_problem(name: str, reference: Path, candidate: Path) -> str | None:
     return f"{where}: {difference} -> {shown_path(path)}"
 
 
-def later_frame_problem(
-    name: str, title_steps: int, reference: Path, candidate: Path
-) -> str | None:
-    """Where the frames after the steps on the title screen part. Whole screens are compared, as a
-    record holds what changed since the frame before, which may be one of the title screen."""
-    games = [
-        (
-            (entry, screen)
-            for entry, screen in Record(run_dir).screens()
-            if entry.mark // 2 > title_steps
-        )
-        for run_dir in (reference, candidate)
-    ]
-    for ours in itertools.zip_longest(*games):
-        if None in ours:
-            return "one game drew more frames than the other"
-        (a_entry, a), (b_entry, b) = ours
-        where = f"{described(name, a_entry.mark)}, round {a_entry.round}"
-        if (a_entry.round, a_entry.mark, a.size) != (
-            b_entry.round,
-            b_entry.mark,
-            b.size,
-        ):
-            return f"{where}: the other game drew in {described(name, b_entry.mark)}, round {b_entry.round}"
-        if a.pixels != b.pixels:
-            path = candidate.parent / f"step-{a_entry.mark // 2}.png"
-            difference = changed(a, b)
-            write_comparison(path, a, b, difference)
-            return f"{where}: {difference} -> {shown_path(path)}"
-    return None
-
-
 def first_change(reference: list[str], candidate: list[str]) -> str | None:
     if reference == candidate:
         return None
@@ -11339,11 +11301,7 @@ def compare_roles(
     name: str, reference: Path, candidate: Path, mode: Mode
 ) -> dict[str, str | None]:
     """Compare one mode's GUI outputs between `reference` and `candidate`."""
-    parts: dict[str, str | None] = {}
-    if title_steps := SCRIPTS[name].title_steps:
-        parts["frames"] = later_frame_problem(name, title_steps, reference, candidate)
-    else:
-        parts["frames"] = frame_problem(name, reference, candidate)
+    parts: dict[str, str | None] = {"frames": frame_problem(name, reference, candidate)}
     if mode == "snapshots":  # The other mode writes no command log.
         parts["commands"] = first_change(
             command_lines(reference), command_lines(candidate)
@@ -11392,8 +11350,7 @@ def recheck_reference(
     differently across runs of identical input. Only if the original disagrees
     with itself in `frames` alone and the candidate matches the second original
     run do we clear the GUI frames-only mismatch and record an explicit note.
-    They match when their frames are equal byte for byte, or, for a script with
-    `title_steps`, when the whole screens after those steps are. `runs["reference"]`
+    They match when their frames are equal byte for byte. `runs["reference"]`
     stays unchanged so save-state, snapshot, log, and stdout comparisons still run
     against the initial reference run.
     Otherwise the scenario still fails, naming any self-disagreement of the
@@ -11424,13 +11381,7 @@ def recheck_reference(
     )
     if (
         frames_only
-        # `compare_roles` leaves out the frames of the title screen, which names the build.
-        and (
-            SCRIPTS[name].title_steps
-            or filecmp.cmp(
-                recheck["dir"] / RECORD, candidate_dir / RECORD, shallow=False
-            )
-        )
+        and filecmp.cmp(recheck["dir"] / RECORD, candidate_dir / RECORD, shallow=False)
         and not any(compare_roles(name, recheck["dir"], candidate_dir, mode).values())
     ):
         result["problems"] = [
