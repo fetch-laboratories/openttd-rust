@@ -9273,14 +9273,16 @@ def original_problems(name: str, run_dir: Path, mode: Mode) -> list[str]:
     ]
     script = SCRIPTS[name]
     if script.networked:
-        listeners = [
-            line.split(" ")[1]
-            for step in script.steps
-            for line in step.act
-            if line.startswith("listen ")
-        ]
+        peers = list(
+            dict.fromkeys(
+                line.split(" ")[1]
+                for step in script.steps
+                for line in step.act
+                if line.startswith(("listen ", "join "))
+            )
+        )
         problems += gui_network.unasked(
-            gui_network.traffic(run_dir), listeners, script.sends
+            gui_network.traffic(run_dir), peers, script.sends
         )
     if mode == "snapshots":
         sent = command_lines(run_dir)
