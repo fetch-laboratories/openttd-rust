@@ -75,4 +75,20 @@ template <typename Clock> static bool FixtureClockElapsed()
 	return TimerManager<Clock>::Elapsed(1);
 #endif
 }
+static void FixtureCalendarSetDate(TimerGameCalendar::Date date, TimerGameCalendar::DateFract fract)
+{
+#ifdef WITH_RUST
+	openttd_rust_calendar_set_date(date.base(), fract);
+#else
+	TimerGameCalendar::SetDate(date, fract);
+#endif
+}
+static void FixtureEconomySetDate(TimerGameEconomy::Date date, TimerGameEconomy::DateFract fract)
+{
+#ifdef WITH_RUST
+	openttd_rust_economy_set_date(date.base(), fract);
+#else
+	TimerGameEconomy::SetDate(date, fract);
+#endif
+}
 #endif

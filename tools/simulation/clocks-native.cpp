@@ -75,22 +75,6 @@ static void Check(const char *name, bool valid)
 	std::printf("CLOCK %s %s\n", name, valid ? "true" : "false");
 	if (!valid) std::abort();
 }
-static void FixtureCalendarSetDate(TimerGameCalendar::Date date, TimerGameCalendar::DateFract fract)
-{
-#ifdef WITH_RUST
-	openttd_rust_calendar_set_date(date.base(), fract);
-#else
-	TimerGameCalendar::SetDate(date, fract);
-#endif
-}
-static void FixtureEconomySetDate(TimerGameEconomy::Date date, TimerGameEconomy::DateFract fract)
-{
-#ifdef WITH_RUST
-	openttd_rust_economy_set_date(date.base(), fract);
-#else
-	TimerGameEconomy::SetDate(date, fract);
-#endif
-}
 static void CalendarEnd(int year = 1999)
 {
 	FixtureCalendarSetDate(TimerGameCalendar::ConvertYMDToDate(TimerGameCalendar::Year{year}, 11, 31), 73);
@@ -149,7 +133,7 @@ static void LiveEconomy()
 	IntervalTimer<E> quarterly({E::QUARTER, E::NONE}, [&](auto) { quarter++; });
 	int year = 2000;
 	while ((E::ConvertYMDToDate(E::Year{year}, 2, 1).base() % 7) == 3) year++;
-	E::SetDate(E::ConvertYMDToDate(E::Year{year}, 2, 1) - 1, 73);
+	FixtureEconomySetDate(E::ConvertYMDToDate(E::Year{year}, 2, 1) - 1, 73);
 	FixtureClockElapsed<E>();
 	Check("live-week-quarter", week == 1 && quarter == 1 && E::days_since_last_month == 0);
 }
