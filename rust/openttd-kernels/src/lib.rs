@@ -640,12 +640,18 @@ mod widget_type;
 pub mod widgets;
 #[cfg(windows)]
 mod win32;
+#[cfg(all(windows, not(openttd_dedicated)))]
+mod win32_gdi_v;
 #[cfg(all(not(openttd_dedicated), any(windows, test)))]
 mod win32_m;
 #[cfg(any(windows, test))]
 mod win32_main;
+#[cfg(all(windows, not(openttd_dedicated), any(feature = "opengl", test)))]
+mod win32_opengl_v;
 #[cfg(all(windows, not(openttd_dedicated)))]
 mod win32_s;
+#[cfg(all(not(openttd_dedicated), any(windows, test)))]
+mod win32_v;
 mod window;
 mod window_func;
 mod window_gui;

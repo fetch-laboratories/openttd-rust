@@ -61,10 +61,6 @@ VehicleScopeResolver::VehicleScopeResolver(ResolverObject &ro, EngineID engine_t
 
 
 
-/* virtual */ uint32_t VehicleScopeResolver::GetVariable(uint8_t variable, [[maybe_unused]] uint32_t parameter, bool &available) const
-{
-	return openttd_rust_vehicle_scope_variable(&GetRustVehicleResolverServices(), &this->state, this->ro.CommonState(), variable, parameter, &available);
-}
 
 
 

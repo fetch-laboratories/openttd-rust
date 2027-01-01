@@ -71,7 +71,7 @@ static void StationResolverFixture(TileIndex origin, DoCommandFlags exec, bool r
 		StationResolverObject query(&spec, base, t); query.station_scope.axis = axis;
 		for (uint var = 0x40; var <= 0xFA; ++var) {
 			for (uint8_t parameter : {0, 1, 2, 0x10, 0xFF}) {
-				bool available = true; auto value = query.station_scope.GetVariable(var, parameter, available);
+				bool available = true; auto value = FixtureGetVariable(query.station_scope, static_cast<uint8_t>(var), parameter, available);
 				FixtureAssign(det->adjusts, {{.operation = DSGA_OP_RST, .variable = static_cast<uint8_t>(var), .parameter = parameter, .and_mask = UINT32_MAX}, {.operation = DSGA_OP_STO, .variable = 0x1A, .and_mask = 0x100}});
 				std::array<int32_t, 1> registers{}; auto cb = query.ResolveCallback(registers);
 				if (available) StationNeed(cb == 0x400 && static_cast<uint32_t>(registers[0]) == value, __LINE__);

@@ -423,9 +423,6 @@ fn log_window(effect: &crate::window_func::testing::Effect) {
         W::CloseWindowById(cls, number, true, 0) => {
             format!("close {} {}", cls.to_underlying(), number.base())
         }
-        W::DeleteNewGRFInspectWindow(feature, index) => {
-            format!("inspect {} {index}", feature.to_underlying())
-        }
         W::InvalidateWindowClassesData(cls, 0, false) => format!("list {}", cls.to_underlying()),
         W::InvalidateWindowData(cls, number, 0, false) => {
             format!("invalidate {} {}", cls.to_underlying(), number.base())
@@ -588,12 +585,22 @@ fn deletion_steps() -> Vec<String> {
         "mark_all_viewports_dirty 6".into(),
         "remove_from_viewport_hash 6".into(),
         format!("news 6 {all}"),
-        format!("inspect {feature} 6"),
+        format!(
+            "close {} {}",
+            WindowClass::WC_NEWGRF_INSPECT.to_underlying(),
+            ((u32::from(feature) << 24) | 6).cast_signed(),
+        ),
+        format!("rebuild {} 0", WindowClass::WC_LAND_INFO.to_underlying()),
         "destroy 6".into(),
         "= off the tile".into(),
         "remove_from_viewport_hash 5".into(),
         format!("news 5 {all}"),
-        format!("inspect {feature} 5"),
+        format!(
+            "close {} {}",
+            WindowClass::WC_NEWGRF_INSPECT.to_underlying(),
+            ((u32::from(feature) << 24) | 5).cast_signed(),
+        ),
+        format!("rebuild {} 0", WindowClass::WC_LAND_INFO.to_underlying()),
         "destroy 5".into(),
     ]
     .into()

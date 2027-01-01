@@ -45,7 +45,6 @@ inline bool IsAirportSpecAvailable(const AirportSpec *spec) { return spec->IsAva
 inline bool IsAirportSpecWithinMapBounds(const AirportSpec *spec, uint8_t table, TileIndex tile) { return spec->IsWithinMapBounds(table, tile); }
 inline uint8_t GetAirportSpecIndex(const AirportSpec *spec) { return spec->GetIndex(); }
 inline const AirportTileSpec *GetAirportTileSpec(StationGfx gfx) { return AirportTileSpec::Get(gfx); }
-inline const AirportTileSpec *GetAirportTileSpecByTile(TileIndex tile) { return AirportTileSpec::GetByTile(tile); }
 inline AirportSpec *FixtureAirportSpecAt(uint8_t type) { return AirportSpec::GetWithoutOverride(type); }
 inline AirportTileSpec *FixtureAirportTileSpecAt(StationGfx gfx) { return const_cast<AirportTileSpec *>(AirportTileSpec::Get(gfx)); }
 template <typename Spec>

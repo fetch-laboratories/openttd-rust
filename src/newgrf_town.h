@@ -30,8 +30,6 @@ struct TownScopeResolver : public ScopeResolver {
 	 * @param readonly Scope may change persistent storage of the town.
 	 */
 	TownScopeResolver(ResolverObject &ro, Town *t, bool readonly);
-
-	uint32_t GetVariable(uint8_t variable, [[maybe_unused]] uint32_t parameter, bool &available) const override;
 };
 
 /** Resolver of town properties. */

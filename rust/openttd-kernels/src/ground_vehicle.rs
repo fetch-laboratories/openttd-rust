@@ -1249,21 +1249,6 @@ pub(crate) fn move_to_centre(bounds: &mut SpriteBounds, dir: Direction, half_sho
     bounds.offset.y = moved(bounds.offset.y, sign.y);
 }
 
-/// `Train::GetDisplayImageWidth` or `RoadVehicle::GetDisplayImageWidth`, for the C++ windows; a
-/// null `offset` is not needed.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_ground_display_image_width(
-    v: VehicleRef,
-    offset: Option<&mut Point>,
-) -> i32 {
-    if v.r#type() == VehicleType::VEH_TRAIN {
-        crate::train::get_display_image_width(v, offset)
-    } else {
-        crate::road::get_display_image_width(v, offset)
-    }
-}
-
 /// Run a `GroundVehicle<T>` method on the instantiation for the owner's vehicle type.
 macro_rules! dispatch {
     ($owner:expr, $method:ident($($arg:expr),*)) => {

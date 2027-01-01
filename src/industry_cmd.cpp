@@ -21,7 +21,6 @@
 #include "genworld.h"
 #include "tree_map.h"
 #include "newgrf_cargo.h"
-#include "newgrf_debug.h"
 #include "newgrf_industrytiles.h"
 #include "water.h"
 #include "strings_func.h"

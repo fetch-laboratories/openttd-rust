@@ -13,10 +13,6 @@
 #include "rail.h"
 #include "newgrf_commons.h"
 
-extern "C" {
-uint32_t openttd_rust_inspect_rail_type(uint32_t, uint8_t, bool *);
-}
-
 RailType GetRailTypeTranslation(uint8_t railtype, const GRFFile *grffile);
 uint8_t GetReverseRailTypeTranslation(RailType railtype, const GRFFile *grffile);
 

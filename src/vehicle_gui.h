@@ -39,27 +39,6 @@ enum VehicleInvalidateWindowData : int {
 	VIWD_AUTOREPLACE       = -4, ///< Autoreplace replaced the vehicle.
 };
 
-#include "abi-record-vehicle_gui.h"
-
-/**
- * Draws an image of a vehicle chain
- * @param v         Front vehicle
- * @param r         Rect to draw at
- * @param selection Selected vehicle to draw a frame around
- * @param skip      Number of pixels to skip at the front (for scrolling)
- */
-inline void DrawVehicleImage(const Vehicle *v, const Rect &r, VehicleID selection, EngineImageType image_type, int skip)
-{
-	openttd_rust_draw_vehicle_image(RustVehicle(v), &r, selection.base(), image_type, skip, VehicleID::Invalid().base());
-}
-
 inline void ShowVehicleListWindow(const Vehicle *v) { openttd_rust_show_vehicle_list_window_shared_orders(RustVehicle(v)); }
-
-inline VehicleCellSize GetVehicleImageCellSize(VehicleType type, EngineImageType image_type)
-{
-	VehicleCellSize out{};
-	openttd_rust_get_vehicle_image_cell_size(type, image_type, &out);
-	return out;
-}
 
 #endif /* VEHICLE_GUI_H */

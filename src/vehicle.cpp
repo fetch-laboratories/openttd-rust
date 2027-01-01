@@ -16,7 +16,6 @@
 #include "company_func.h"
 #include "train.h"
 #include "aircraft.h"
-#include "newgrf_debug.h"
 #include "newgrf_station.h"
 #include "strings_func.h"
 #include "vehicle_func.h"

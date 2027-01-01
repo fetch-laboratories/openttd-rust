@@ -19,7 +19,6 @@ inline Object *GetObjectByTile(TileIndex tile) { return Object::GetByTile(tile);
 inline size_t FixtureObjectCount() { return Object::GetNumItems(); }
 inline bool FixtureCanAllocateObject() { return Object::CanAllocateItem(); }
 inline const ObjectSpec *GetObjectSpec(ObjectType index) { return ObjectSpec::Get(index); }
-inline const ObjectSpec *GetObjectSpecByTile(TileIndex tile) { return ObjectSpec::GetByTile(tile); }
 inline bool IsObjectSpecEnabled(const ObjectSpec *spec) { return spec->IsEnabled(); }
 inline bool IsObjectSpecEverAvailable(const ObjectSpec *spec) { return spec->IsEverAvailable(); }
 inline bool WasObjectSpecEverAvailable(const ObjectSpec *spec) { return spec->WasEverAvailable(); }

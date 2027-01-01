@@ -13,7 +13,6 @@
 #include "abi-record-probe.h"
 #include "../newgrf.h"
 #include "../newgrf_commons.h"
-#include "../newgrf_debug.h"
 #include "../debug.h"
 #include "../newgrf_house.h"
 #include "../house.h"
@@ -32,9 +31,5 @@
 
 /* Native frame address only; Rust retains common/feature scope selection. */
 inline ScopeResolver *RustResolverBaseScope(ResolverObject *resolver, uint8_t, uint8_t) noexcept { return &resolver->default_scope; }
-
-
-
-inline void RustCloseNewGRFInspect(GrfSpecFeature feature, uint32_t index) noexcept { DeleteNewGRFInspectWindow(feature, index); }
 
 #endif /* RUST_SERVICES_NEWGRF_H */

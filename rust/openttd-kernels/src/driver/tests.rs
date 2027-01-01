@@ -61,9 +61,9 @@ fn take() -> Vec<String> {
 const ACCELERATED: usize = 8;
 const PLAIN: usize = 24;
 
-/// The address of the active video driver, as C++ reads it.
+/// The address of the active video driver, as published atomically.
 fn active() -> usize {
-    ACTIVE_VIDEO_DRIVER.load(Ordering::Acquire).addr()
+    ACTIVE_VIDEO_INSTANCE.load(Ordering::Acquire).addr()
 }
 extern "C" fn create_instance(factory: *const c_void) -> *mut c_void {
     std::ptr::without_provenance_mut(factory.addr() + 8)
@@ -129,6 +129,7 @@ fn probe(dir: &Path) -> (Vec<String>, bool) {
 /// before the message; the failed one goes last.
 #[test]
 fn hardware_acceleration_ends_with_a_critical_message() {
+    reset_drivers_empty();
     let dir = TestDir::new();
     let _paths = TestSearchPaths::new(&[&dir]);
     SERVICES.exchange(leak(Services {

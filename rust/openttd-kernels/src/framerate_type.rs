@@ -58,7 +58,7 @@ impl PerformanceElement {
     /// Time spent drawing world viewports in GUI
     pub const PFE_DRAWWORLD: Self = Self(9);
     /// Speed of painting drawn video buffer.
-    #[cfg(all(feature = "sdl2", not(openttd_dedicated)))]
+    #[cfg(all(not(openttd_dedicated), any(feature = "sdl2", windows)))]
     pub const PFE_VIDEO: Self = Self(10);
     /// Speed of mixing audio samples
     pub const PFE_SOUND: Self = Self(11);
@@ -191,7 +191,7 @@ pub fn show_framerate_window() {
 ///
 /// # Safety
 /// Called on the main thread while holding the game-state mutex.
-#[cfg(all(feature = "sdl2", not(openttd_dedicated)))]
+#[cfg(all(not(openttd_dedicated), any(feature = "sdl2", windows)))]
 #[expect(
     unsafe_code,
     reason = "the entry point's serialized-access contract on unsynchronised `_pf_data`"
@@ -246,7 +246,7 @@ impl<'a> PerformanceMeasurer<'a> {
     /// # Safety
     /// Called and dropped on the main thread. When `is_game_threaded` is false, no other thread
     /// may access `_pf_data` concurrently.
-    #[cfg(all(feature = "sdl2", not(openttd_dedicated)))]
+    #[cfg(all(not(openttd_dedicated), any(feature = "sdl2", windows)))]
     #[expect(
         unsafe_code,
         reason = "the entry point's serialized-access contract on `_pf_data` or deferred video queue"

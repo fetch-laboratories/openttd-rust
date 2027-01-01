@@ -78,6 +78,8 @@ pub const PC_BLACK: PixelColour = grey_scale(1);
 pub const PC_DARK_GREY: PixelColour = grey_scale(6);
 /// Dark blue palette colour.
 pub const PC_DARK_BLUE: PixelColour = PixelColour { p: 0x9D };
+/// Light blue palette colour.
+pub const PC_LIGHT_BLUE: PixelColour = PixelColour { p: 0x98 };
 /// Light yellow palette colour.
 pub const PC_LIGHT_YELLOW: PixelColour = PixelColour { p: 0x44 };
 /// Dark red palette colour.

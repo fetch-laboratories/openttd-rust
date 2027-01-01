@@ -6,15 +6,10 @@
 #include "../vehicle_type.h"
 #include <cstdint>
 struct OpenTTDVehicle;
-struct Rect;
 struct OpenTTDWindow;
-struct VehicleCellSize;
 extern "C" {
 /** Draws an order in the order GUI (`order_gui.cpp`, retires in #1512 PR 5). */
 void OPENTTD_RUST_CALL openttd_rust_draw_order_string(const OpenTTDVehicle *v, uint8_t order_index, int32_t y, bool selected, int32_t left, int32_t middle, int32_t right);
-/** Draws an image of a vehicle chain of any type. */
-void OPENTTD_RUST_CALL openttd_rust_draw_vehicle_image(const OpenTTDVehicle *v, const Rect *r, uint32_t selection, EngineImageType image_type, int32_t skip, uint32_t drag_dest);
-void OPENTTD_RUST_CALL openttd_rust_get_vehicle_image_cell_size(uint8_t type, uint8_t image_type, VehicleCellSize *out);
 void OPENTTD_RUST_CALL openttd_rust_show_timetable_window(const OpenTTDVehicle *v);
 void OPENTTD_RUST_CALL openttd_rust_show_vehicle_list_window_shared_orders(const OpenTTDVehicle *v);
 void OPENTTD_RUST_CALL openttd_rust_show_vehicle_refit_window(const OpenTTDVehicle *v, uint8_t order, OpenTTDWindow *parent, bool auto_refit);

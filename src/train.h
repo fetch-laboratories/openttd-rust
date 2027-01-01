@@ -79,12 +79,6 @@ public:
 	friend struct GroundVehicle<Train, VEH_TRAIN>; // GroundVehicle needs to use the acceleration functions defined at Train.
 
 	bool IsPrimaryVehicle() const override { return this->IsFrontEngine(); }
-	/**
-	 * Get the width of a train vehicle image in the GUI.
-	 * @param offset Additional offset for positioning the sprite; set to nullptr if not needed
-	 * @return Width in pixels
-	 */
-	int GetDisplayImageWidth(Point *offset = nullptr) const { return openttd_rust_ground_display_image_width(this->record, offset); }
 	bool IsInDepot() const override { return this->GetTrack() == TRACK_BIT_DEPOT; }
 	Trackdir GetVehicleTrackdir() const override;
 

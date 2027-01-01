@@ -41,6 +41,7 @@ mod network_chat_gui;
 mod network_content_gui;
 mod network_gui;
 mod newgrf_badge_gui;
+mod newgrf_debug_gui;
 mod newgrf_gui;
 mod news_gui;
 mod object_gui;
@@ -204,6 +205,21 @@ static RUST_WINDOW_DESCS: &[(&str, u32, &RustWindowDesc)] = &[
         "network/network_gui.cpp",
         4,
         &network_gui::NETWORK_ASK_RELAY_DESC,
+    ),
+    (
+        "newgrf_debug_gui.cpp",
+        0,
+        &newgrf_debug_gui::NEWGRF_INSPECT_CHAIN_DESC,
+    ),
+    (
+        "newgrf_debug_gui.cpp",
+        1,
+        &newgrf_debug_gui::NEWGRF_INSPECT_DESC,
+    ),
+    (
+        "newgrf_debug_gui.cpp",
+        2,
+        &newgrf_debug_gui::SPRITE_ALIGNER_DESC,
     ),
     (
         "newgrf_gui.cpp",

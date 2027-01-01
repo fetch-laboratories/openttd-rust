@@ -8,6 +8,7 @@
 //! GUIs for a number of misc windows (`misc_gui.cpp`): the information about a tile, the window about
 //! the game, the tooltip, the query for a text, and the question.
 
+use crate::newgrf_debug_gui::show_newgrf_inspect_window;
 use crate::vehicle_gui::signed;
 use crate::viewport_gui::show_extra_viewport_window;
 use openttd_kernels::command_type::{DoCommandFlag, DoCommandFlags};
@@ -34,8 +35,8 @@ use openttd_kernels::gui_api::{
     is_valid_company, local_company, maxdim, mouse_hovering, new_window, openttd_revision_year,
     pack_velocity, print_water_region_debug_info, right_button_down, scale_gui_trad, screen_size,
     scroll_main_window_to_tile, set_focused_window, set_viewport_station_rect,
-    set_viewport_waypoint_rect, settings_game, show_newgrf_inspect_window, soft_clamp_int,
-    widget_dimensions, windows_from_back, with_tile,
+    set_viewport_waypoint_rect, settings_game, soft_clamp_int, widget_dimensions,
+    windows_from_back, with_tile,
 };
 use openttd_kernels::services::ByteSpan;
 use openttd_kernels::services_assert::{native_assert, not_reached, shared};
@@ -442,7 +443,7 @@ impl WindowHandler for LandInfoWindow {
     }
 
     fn show_newgrf_inspect_window(&self, _w: WindowRef) {
-        show_newgrf_inspect_window(get_grf_spec_feature_of_tile(self.tile), self.tile.base());
+        show_newgrf_inspect_window(get_grf_spec_feature_of_tile(self.tile), self.tile.base(), 0);
     }
 
     fn on_click(&self, _w: WindowRef, _pt: Point, widget: WidgetID, _click_count: i32) {

@@ -35,8 +35,6 @@ struct AirportTileScopeResolver : public ScopeResolver {
 	{
 		openttd_rust_airport_tile_scope_new(&this->state, ats, tile.base(), StationRecordOrNull(st));
 	}
-
-	uint32_t GetVariable(uint8_t variable, [[maybe_unused]] uint32_t parameter, bool &available) const override;
 };
 
 /** Resolver for tiles of an airport. */
@@ -71,16 +69,6 @@ inline const AirportTileSpec *GetAirportTileSpec(StationGfx gfx)
 	 * since it's always true if the following holds: */
 	static_assert(std::numeric_limits<StationGfx>::max() + 1 == NUM_AIRPORTTILES);
 	return &_airport_tile_specs[gfx];
-}
-
-/**
- * Retrieve airport tile spec for the given airport tile.
- * @param tile The airport tile.
- * @return A pointer to the corresponding AirportTileSpec.
- */
-inline const AirportTileSpec *GetAirportTileSpecByTile(TileIndex tile)
-{
-	return GetAirportTileSpec(GetAirportGfx(tile));
 }
 
 void AnimateAirportTile(TileIndex tile);

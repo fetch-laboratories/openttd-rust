@@ -8,17 +8,9 @@
 /** @file win32.cpp What C++ still calls of the MS Windows system calls, which are in Rust (`win32.rs`). */
 
 #include "../../stdafx.h"
-#include "../../gfx_func.h"
-#include "../../rust/os_ffi.h"
 #include <windows.h>
-#include "win32.h"
 
 #include "../../safeguards.h"
-
-bool MyShowCursor(bool show, bool toggle)
-{
-	return openttd_rust_my_show_cursor(show, toggle) != 0;
-}
 
 /**
  * Convert to OpenTTD's encoding from a wide string.
@@ -53,21 +45,4 @@ std::wstring OTTD2FS(std::string_view name)
 	std::wstring system_buf(len, L'\0'); // len includes terminating null
 	MultiByteToWideChar(CP_UTF8, 0, name.data(), name_len, system_buf.data(), len);
 	return system_buf;
-}
-
-
-/**
- * Convert to OpenTTD's encoding from that of the environment in
- * UNICODE. OpenTTD encoding is UTF8, local is wide.
- * @param src wide string that will be converted
- * @param dst_buf span of valid char buffer that will receive the converted string
- * @return pointer to dst_buf. If conversion fails the string is of zero-length
- */
-std::string_view convert_from_fs(const std::wstring_view src, std::span<char> dst_buf)
-{
-	/* Convert UTF-16 string to UTF-8. */
-	int len = WideCharToMultiByte(CP_UTF8, 0, src.data(), static_cast<int>(src.size()), dst_buf.data(), static_cast<int>(dst_buf.size() - 1U), nullptr, nullptr);
-	dst_buf[len] = '\0';
-
-	return std::string_view(dst_buf.data(), len);
 }
