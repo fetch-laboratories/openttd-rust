@@ -418,9 +418,7 @@ impl NetworkContentListWindow {
         }
 
         let selected = self.selected.get();
-        let idx = self
-            .content
-            .with(|content| find_index(content, &selected));
+        let idx = self.content.with(|content| find_index(content, &selected));
         if idx >= 0 {
             self.list_pos.set(idx);
         }
@@ -486,9 +484,7 @@ impl NetworkContentListWindow {
 
         // Update list position.
         let selected = self.selected.get();
-        let idx = self
-            .content
-            .with(|content| find_index(content, &selected));
+        let idx = self.content.with(|content| find_index(content, &selected));
         if idx >= 0 {
             self.list_pos.set(idx);
             return;
