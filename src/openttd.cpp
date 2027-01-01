@@ -21,8 +21,6 @@
 #include "linkgraph/linkgraphschedule.h"
 #include "network/network.h"
 #include "network/network_func.h"
-#include "network/network_gui.h"
-#include "network/network_survey.h"
 
 #include "rust/session_native.hpp"
 #include "abi-record-path_setup.h"
@@ -120,7 +118,6 @@ static const OpenTTDStartupServices _rust_startup_services{
 	.handle_bootstrap = []() noexcept -> uint8_t { return HandleBootstrap(); },
 	.initialize_language_packs = []() noexcept { InitializeLanguagePacks(); },
 	.path_setup = &_rust_path_setup,
-	.transmit_survey = []() noexcept { _survey.Transmit(NetworkSurveyHandler::Reason::EXIT, true); },
 };
 [[maybe_unused]] static const bool _rust_startup_bound = (openttd_rust_startup_bind(&_rust_startup_services), true);
 #include "abi-visit-OpenTTDStartupServices.hpp"

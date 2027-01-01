@@ -15,7 +15,6 @@
 #include "network_internal.h"
 #include "network_content.h"
 #include "network_base.h"
-#include "network_gui.h"
 #include "../console_func.h"
 #include "../core/random_func.hpp"
 #include "../window_func.h"

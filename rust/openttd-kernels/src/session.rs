@@ -140,8 +140,6 @@ crate::abi::service_table! {
     fn abi_service_table;
     /// The session's native tables, addresses, leaves and frame services.
     "OpenTTDSessionServices" ["session"] => pub struct Services {
-        /// `ShowNetworkAskSurvey()`.
-        pub ask_survey: extern "C" fn(),
         /// The clocks' table.
         pub clock: *const crate::timer_game_common::ClockServices,
         /// The companies' table.
@@ -154,8 +152,6 @@ crate::abi::service_table! {
         pub engines: *const crate::engine_loading::Services,
         /// Whether the frame holds an exception.
         pub failed: extern "C" fn(*mut OpenTTDSessionFrame) -> bool,
-        /// `_survey.Transmit(NetworkSurveyHandler::Reason::LEAVE)`.
-        pub leave_survey: extern "C" fn(),
         /// The station links of `OnTick_Station`.
         pub links: *const crate::station_service::Links,
         /// `MusicLoop()`.
@@ -1035,7 +1031,11 @@ impl<'a> Session<'a> {
 
         /* Transmit the survey if we were in normal-mode and not saving. It always means we leaving the current game. */
         if game_mode() == GameMode::GM_NORMAL && new_mode != SwitchMode::SM_SAVE_GAME {
-            (s.leave_survey)();
+            crate::network_survey::transmit(
+                s.shared(),
+                crate::network_survey::Reason::LEAVE,
+                false,
+            );
         }
 
         /* Keep track when we last switch mode. Used for survey, to know how long someone was in a game. */
@@ -1189,7 +1189,7 @@ impl<'a> Session<'a> {
                     if !unsafe { *ASKED_ONCE.get() } {
                         // SAFETY: As above.
                         unsafe { *ASKED_ONCE.get() = true };
-                        (s.ask_survey)();
+                        crate::window::installed::show_network_ask_survey();
                     }
                 }
 
@@ -1512,6 +1512,15 @@ pub(crate) fn state_game_loop(s: &Services, parent: *mut Frame) -> bool {
     let completed = (s.state_frame_end)(parent, frame) && result;
     drop(framerate);
     completed
+}
+
+/// `NetworkBackgroundLoop` for Rust callers without a live session frame.
+pub(crate) fn run_network_background_loop() {
+    let s = crate::command_post::session();
+    let mut storage = MaybeUninit::<FrameStorage>::uninit();
+    let frame = (s.state_frame_begin)(storage.as_mut_ptr());
+    let _ = crate::network_lifecycle::network_background_loop(s, frame);
+    (s.state_frame_end)(std::ptr::null_mut(), frame);
 }
 
 /// `SwitchToMode`, for a window: at once, and not with the next game loop as after

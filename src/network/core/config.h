@@ -12,25 +12,12 @@
 #ifndef NETWORK_CORE_CONFIG_H
 #define NETWORK_CORE_CONFIG_H
 
-/* The connection strings that C++ still asks of Rust (network_config.rs), each appended to an empty std::string. */
-extern "C" {
-void openttd_rust_network_survey_uri_string(void *text) noexcept;
-}
-
-inline std::string NetworkSurveyUriString()
-{
-	std::string text;
-	openttd_rust_network_survey_uri_string(&text);
-	return text;
-}
-
 static const uint16_t NETWORK_CONTENT_SERVER_PORT     = 3978;           ///< The default port of the content server (TCP)
 static const uint16_t NETWORK_DEFAULT_PORT            = 3979;           ///< The default port of the game server (TCP & UDP)
 static const uint16_t NETWORK_ADMIN_PORT              = 3977;           ///< The default port for admin network
 
 static const size_t UDP_MTU = 1460; ///< Number of bytes we can pack in a single UDP packet
 
-static const std::string NETWORK_SURVEY_DETAILS_LINK = "https://survey.openttd.org/participate"; ///< Link with more details & privacy statement of the survey.
 /*
  * Technically a TCP packet could become 64kiB, however the high bit is kept so it becomes possible in the future
  * to go to (significantly) larger packets if needed. This would entail a strategy such as employed for UTF-8.
@@ -49,7 +36,6 @@ static const size_t TCP_MTU = 32767; ///< Number of bytes we can pack in a singl
 static const size_t COMPAT_MTU = 1460; ///< Number of bytes we can pack in a single packet for backward compatibility
 
 static const uint8_t NETWORK_GAME_INFO_VERSION         =    7;           ///< What version of game-info do we use?
-static const uint8_t NETWORK_SURVEY_VERSION            =    2;           ///< What version of the survey do we use?
 
 static const uint NETWORK_NAME_LENGTH               =   80;           ///< The maximum length of the server name and map name, in bytes including '\0'
 static const uint NETWORK_HOSTNAME_LENGTH           =   80;           ///< The maximum length of the host name, in bytes including '\0'

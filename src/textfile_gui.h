@@ -13,7 +13,6 @@
 
 #include "strings_type.h"
 #include "textfile_type.h"
-#include "rust/byte_span_ffi.h"
 #include "rust/call_ffi.h"
 
 struct ContentInfo;
@@ -22,10 +21,6 @@ struct OpenTTDWindow;
 extern "C" {
 void OPENTTD_RUST_CALL openttd_rust_show_content_textfile_window(OpenTTDWindow *parent, uint8_t file_type, const ContentInfo *ci);
 void OPENTTD_RUST_CALL openttd_rust_show_script_textfile_window(OpenTTDWindow *parent, uint8_t file_type, uint8_t slot);
-/** Show the text of the survey in the window that openttd_rust_survey_result_textfile_open made. */
-void OPENTTD_RUST_CALL openttd_rust_survey_result_textfile_load(OpenTTDWindow *w, OpenTTDByteSpan result);
-/** Close the survey's window that the parent has, and open one without a text. */
-OpenTTDWindow *OPENTTD_RUST_CALL openttd_rust_survey_result_textfile_open(OpenTTDWindow *parent);
 }
 
 #endif /* TEXTFILE_GUI_H */

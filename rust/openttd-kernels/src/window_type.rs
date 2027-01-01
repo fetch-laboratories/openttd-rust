@@ -25,6 +25,8 @@ pub struct WindowNumberEnum(u8);
 impl WindowNumberEnum {
     /// Network game window.
     pub const WN_NETWORK_WINDOW_GAME: Self = Self(0);
+    /// Network content list.
+    pub const WN_NETWORK_WINDOW_CONTENT_LIST: Self = Self(1);
     /// Network join status.
     pub const WN_NETWORK_STATUS_WINDOW_JOIN: Self = Self(0);
     /// `WN_NETWORK_WINDOW_START`: network start server.
@@ -33,6 +35,8 @@ impl WindowNumberEnum {
     pub const WN_NETWORK_STATUS_WINDOW_CONTENT_DOWNLOAD: Self = Self(1);
     /// Query popup confirm.
     pub const WN_CONFIRM_POPUP_QUERY: Self = Self(0);
+    /// Query popup confirm for bootstrap.
+    pub const WN_CONFIRM_POPUP_QUERY_BOOTSTRAP: Self = Self(1);
     /// Query string.
     pub const WN_QUERY_STRING: Self = Self(0);
     /// About window.
@@ -220,6 +224,8 @@ impl WindowClass {
     pub const WC_NETWORK_STATUS_WINDOW: Self = Self(69);
     /// Network ask relay window.
     pub const WC_NETWORK_ASK_RELAY: Self = Self(70);
+    /// Network ask survey window.
+    pub const WC_NETWORK_ASK_SURVEY: Self = Self(71);
     /// Chatbox.
     pub const WC_SEND_NETWORK_MSG: Self = Self(72);
     /// Legend for graphs.

@@ -14,7 +14,6 @@
 #include "../industry_type.h"
 #include "../network/network_content.h"
 #include "../network/network_content_gui.h"
-#include "../network/network_gui.h"
 #include "../newgrf_config.h"
 #include "../newgrf_debug.h"
 #include "../openttd.h"
@@ -76,7 +75,6 @@ static const OpenTTDWindowOpeners _rust_window_openers{
 	.show_small_map = []() noexcept { ShowSmallMap(); },
 	.show_sprite_aligner_window = []() noexcept { ShowSpriteAlignerWindow(); },
 	.show_subsidies_list = []() noexcept { ShowSubsidiesList(); },
-	.show_survey_result_textfile_window = [](OpenTTDWindow *parent) noexcept { ShowSurveyResultTextfileWindow(static_cast<Window *>(parent)); },
 	.show_timetable_window = [](OpenTTDVehicle *v) noexcept { ShowTimetableWindow(Vehicle::FromRecord(v)); },
 	.show_town_directory = []() noexcept { ShowTownDirectory(); },
 	.show_town_view_window = [](uint16_t town) noexcept { ShowTownViewWindow(TownID{town}); },

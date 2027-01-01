@@ -18,7 +18,6 @@
 #include "company_func.h"
 #include "command_func.h"
 #include "network/network.h"
-#include "network/network_gui.h"
 #include "network/network_func.h"
 #include "newgrf.h"
 #include "company_manager_face.h"

@@ -133,8 +133,6 @@ crate::abi::service_table! {
         pub(crate) initialize_language_packs: extern "C" fn(),
         /// The folders of the build, which `DeterminePaths` uses.
         pub(crate) path_setup: *const crate::fileio_func::paths::PathSetup,
-        /// `_survey.Transmit(NetworkSurveyHandler::Reason::EXIT, true)`.
-        pub(crate) transmit_survey: extern "C" fn(),
     }
 }
 static STARTUP_SERVICES: ServiceSlot<StartupServices> = ServiceSlot::null();

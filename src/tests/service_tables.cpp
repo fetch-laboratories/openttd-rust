@@ -64,7 +64,6 @@ static_assert(!OPENTTD_SERVICE_RETURN_TYPE<GRFStringID>);
 	X(network_command) \
 	X(network_content) \
 	X(network_frame) \
-	X(network_survey) \
 	X(landscape) \
 	X(fios) \
 	X(genworld) \

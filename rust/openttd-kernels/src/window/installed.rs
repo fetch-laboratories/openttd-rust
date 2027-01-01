@@ -128,6 +128,8 @@ pub struct RustWindows {
     pub show_join_status_window: fn(),
     /// `ShowNetworkAskRelay`.
     pub show_network_ask_relay: fn(Vec<u8>, Vec<u8>, Vec<u8>),
+    /// `ShowNetworkAskSurvey`.
+    pub show_network_ask_survey: fn(),
     /// `ShowNetworkNeedPassword`.
     pub show_network_need_password: fn(),
     /// `ShowNewGRFError`.
@@ -382,6 +384,12 @@ pub(crate) fn show_network_ask_relay(
     );
 }
 
+/// `ShowNetworkAskSurvey` (`network_gui.h`): show a modal confirmation window with "no" /
+/// "preview" / "yes" buttons.
+pub(crate) fn show_network_ask_survey() {
+    (rust_windows().show_network_ask_survey)();
+}
+
 /// `ShowNetworkNeedPassword` (`network_gui.h`): ask for the password of the server, over the window
 /// of the join.
 pub(crate) fn show_network_need_password() {
@@ -499,6 +507,7 @@ pub(crate) const NO_WINDOWS: RustWindows = RustWindows {
     show_industry_view_window: |_| {},
     show_join_status_window: || {},
     show_network_ask_relay: |_, _, _| {},
+    show_network_ask_survey: || {},
     show_network_need_password: || {},
     show_newgrf_error: || {},
     show_on_screen_keyboard: |_, _| {},

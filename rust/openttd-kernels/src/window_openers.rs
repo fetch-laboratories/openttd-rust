@@ -96,8 +96,6 @@ crate::abi::service_table! {
         pub show_sprite_aligner_window: extern "C" fn(),
         /// `ShowSubsidiesList()`.
         pub show_subsidies_list: extern "C" fn(),
-        /// `ShowSurveyResultTextfileWindow(parent)`.
-        pub show_survey_result_textfile_window: extern "C" fn(*mut WindowRecord),
         /// `ShowTimetableWindow(v)`.
         pub show_timetable_window: extern "C" fn(VehicleRef),
         /// `ShowTownDirectory()`.
@@ -272,10 +270,4 @@ pub(crate) fn build_industries_legend() {
 /// PR 2.
 pub fn change_music_set(index: i32) {
     (openers().change_music_set)(index);
-}
-
-/// `ShowSurveyResultTextfileWindow` (`network/network_gui.h`): show the preview of the survey
-/// result. It goes with #1519 PR 3.
-pub fn show_survey_result_textfile_window(parent: WindowRef) {
-    (openers().show_survey_result_textfile_window)(parent.as_ptr());
 }

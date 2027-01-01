@@ -194,6 +194,11 @@ static RUST_WINDOW_DESCS: &[(&str, u32, &RustWindowDesc)] = &[
         &network_gui::NETWORK_ASK_RELAY_DESC,
     ),
     (
+        "network/network_gui.cpp",
+        5,
+        &network_gui::NETWORK_ASK_SURVEY_DESC,
+    ),
+    (
         "newgrf_gui.cpp",
         0,
         &newgrf_gui::parameters::NEWGRF_PARAMETERS_DESC,
@@ -324,6 +329,7 @@ static WINDOWS: RustWindows = RustWindows {
     show_industry_view_window: industry_gui::show_industry_view_window,
     show_join_status_window: network_gui::show_join_status_window,
     show_network_ask_relay: network_gui::show_network_ask_relay,
+    show_network_ask_survey: network_gui::show_network_ask_survey,
     show_network_need_password: network_gui::show_network_need_password,
     show_newgrf_error: newgrf_gui::show_newgrf_error,
     show_on_screen_keyboard: osk_gui::show_on_screen_keyboard,

@@ -1,7 +1,7 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 //! `survey.cpp`: functions to survey the current game, for the crash log and the network
 //! survey, with `SurveyGamelog` of `crashlog.cpp` and `SurveyOS` of `survey_unix.cpp` and
-//! `survey_win.cpp`. Here are the bodies whose state is in Rust; C++ keeps the others.
+//! `survey_win.cpp`.
 //!
 //! Contract: every entry runs under the game-state mutex or in the crash handler, on a live
 //! null value that nothing else accesses.
@@ -36,7 +36,7 @@ use crate::settings::{GENERIC_SETTING_TABLES, SettingTable, custom_currency};
 use crate::settings_type::{settings_client, settings_game};
 use crate::social_integration::{SocialIntegrationPlugin, State};
 use crate::table::settings::{COMPANY_SETTINGS, CURRENCY_SETTINGS, MISC_SETTINGS};
-use crate::timer_game_common::{self as clock, ClockServices};
+use crate::timer_game_common as clock;
 use crate::timer_game_tick::tick_counter;
 use crate::vehicle_type::VehicleType;
 use crate::{timer_game_calendar, timer_game_economy};
@@ -606,152 +606,6 @@ fn hardware_concurrency() -> u32 {
     // SAFETY: A writable record.
     unsafe { GetNativeSystemInfo(&raw mut info) };
     info.dwNumberOfProcessors
-}
-
-/// `SurveyCompanies`.
-///
-/// # Safety
-/// The module's contract.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "an export over a live value")]
-pub unsafe extern "C" fn openttd_rust_survey_companies(
-    survey: *mut Value,
-    services: &ClockServices,
-) {
-    // SAFETY: The module's contract.
-    survey_companies(unsafe { &mut *survey }, services.shared());
-}
-
-/// `SurveyConfiguration`.
-///
-/// # Safety
-/// The module's contract.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "an export over a live value")]
-pub unsafe extern "C" fn openttd_rust_survey_configuration(survey: *mut Value) {
-    // SAFETY: The module's contract.
-    survey_configuration(unsafe { &mut *survey });
-}
-
-/// `SurveyCompiler`.
-///
-/// # Safety
-/// The module's contract.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "an export over a live value")]
-pub unsafe extern "C" fn openttd_rust_survey_compiler(survey: *mut Value) {
-    // SAFETY: The module's contract.
-    survey_compiler(unsafe { &mut *survey });
-}
-
-/// `SurveyFont`.
-///
-/// # Safety
-/// The module's contract.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "an export over a live value")]
-pub unsafe extern "C" fn openttd_rust_survey_font(survey: *mut Value) {
-    // SAFETY: The module's contract.
-    survey_font(unsafe { &mut *survey });
-}
-
-/// `SurveyGameSession`.
-///
-/// # Safety
-/// The module's contract.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "an export over a live value")]
-pub unsafe extern "C" fn openttd_rust_survey_game_session(survey: *mut Value) {
-    // SAFETY: The module's contract.
-    survey_game_session(unsafe { &mut *survey });
-}
-
-/// `SurveyLibraries`.
-///
-/// # Safety
-/// The module's contract.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "an export over a live value")]
-pub unsafe extern "C" fn openttd_rust_survey_libraries(survey: *mut Value) {
-    // SAFETY: The module's contract.
-    survey_libraries(unsafe { &mut *survey });
-}
-
-/// `SurveyOpenTTD`.
-///
-/// # Safety
-/// The module's contract.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "an export over a live value")]
-pub unsafe extern "C" fn openttd_rust_survey_openttd(survey: *mut Value, shared: &Services) {
-    // SAFETY: The module's contract.
-    survey_openttd(unsafe { &mut *survey }, shared);
-}
-
-/// `SurveyGameScript`.
-///
-/// # Safety
-/// The module's contract.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "an export over a live value")]
-pub unsafe extern "C" fn openttd_rust_survey_game_script(survey: *mut Value) {
-    // SAFETY: The module's contract.
-    survey_game_script(unsafe { &mut *survey });
-}
-
-/// `SurveyGrfs`.
-///
-/// # Safety
-/// The module's contract.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "an export over a live value")]
-pub unsafe extern "C" fn openttd_rust_survey_grfs(survey: *mut Value) {
-    // SAFETY: The module's contract.
-    survey_grfs(unsafe { &mut *survey });
-}
-
-/// `SurveyOS`.
-///
-/// # Safety
-/// The module's contract.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "an export over a live value")]
-pub unsafe extern "C" fn openttd_rust_survey_os(survey: *mut Value) {
-    // SAFETY: The module's contract.
-    survey_os(unsafe { &mut *survey });
-}
-
-/// `SurveyPlugins`.
-///
-/// # Safety
-/// The module's contract.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "an export over a live value")]
-pub unsafe extern "C" fn openttd_rust_survey_plugins(survey: *mut Value) {
-    // SAFETY: The module's contract.
-    survey_plugins(unsafe { &mut *survey });
-}
-
-/// `SurveySettings`.
-///
-/// # Safety
-/// The module's contract.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "an export over a live value")]
-pub unsafe extern "C" fn openttd_rust_survey_settings(survey: *mut Value, skip_if_default: u8) {
-    // SAFETY: The module's contract.
-    survey_settings(unsafe { &mut *survey }, skip_if_default != 0);
-}
-
-/// `SurveyTimers`.
-///
-/// # Safety
-/// The module's contract.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "an export over a live value")]
-pub unsafe extern "C" fn openttd_rust_survey_timers(survey: *mut Value) {
-    // SAFETY: The module's contract.
-    survey_timers(unsafe { &mut *survey });
 }
 
 #[cfg(test)]

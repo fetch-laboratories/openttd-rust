@@ -388,8 +388,6 @@ add_files(
     subsidy_func.h
     subsidy_gui.cpp
     subsidy_type.h
-    survey.cpp
-    survey.h
     terraform_cmd.h
     textbuf_gui.h
     textbuf_type.h

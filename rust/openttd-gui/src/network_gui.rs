@@ -6,9 +6,8 @@
  */
 
 //! Implementation of the Network related GUIs (`network_gui.cpp`): the windows to start a server and
-//! to join one, the question about the relay, and the window that previews the survey. The list of
-//! servers is in [`server_list`], and the client list in [`client_list`]. The question about the
-//! survey is still C++ (#1519).
+//! to join one, the questions about the relay and the survey, and the window that previews the
+//! survey. The list of servers is in [`server_list`], and the client list in [`client_list`].
 
 pub(crate) mod client_list;
 pub(crate) mod server_list;
@@ -23,26 +22,26 @@ use openttd_kernels::gfx_type::{Colours, FontSize, StringAlignment, TextColour};
 use openttd_kernels::gui_api::{
     AbstractFileType, AspectFlag, AspectFlags, Dimension, DropDownList, DropDownOptions, FrameFlag,
     FrameFlags, GENERATE_NEW_SEED, JoinProgress, NETWORK_NAME_LENGTH, NETWORK_PASSWORD_LENGTH,
-    NWidContainerFlag, NWidContainerFlags, NWidgetPart, NativeVec, NetworkRelayWindowCloseData,
-    Point, QueryString, QueryStringFlags, Rect, RustWindowDesc, SPR_ARROW_DOWN, SPR_ARROW_UP,
-    SaveLoadOperation, TextStyle, TextfileType, UseRelayService, WidgetDimensions, WidgetID,
-    WidgetSize, WidgetType, WindowClass, WindowDefaultFlag, WindowDefaultFlags, WindowFlag,
-    WindowHandler, WindowNumber, WindowNumberEnum, WindowPosition, WindowRecord, WindowRef,
-    centre_bounds, clamp, close_window_by_class, close_window_by_id, connect_failure, ctrl_pressed,
-    draw_frame_rect, draw_string, draw_string_multi_line, find_window_by_id, get_height,
-    get_main_window, get_param_max_digits, get_param_max_value, get_string,
-    get_string_bounding_box, join_progress, make_drop_down_list_string_item, maxdim,
-    network_disconnect, network_validate_our_client_name, network_validate_server_name, new_window,
-    parse_signed_integer_clamped, screen_size, send_auth_response, set_is_network_server,
-    set_left_button_clicked, set_string_setting, setting_span, settings_client,
-    show_generate_landscape, show_save_load_dialog, start_new_game_without_gui,
-    start_turn_connection, switch_to_mode, widget_dimensions,
+    NETWORK_SURVEY_DETAILS_LINK, NWidContainerFlag, NWidContainerFlags, NWidgetPart, NativeVec,
+    NetworkRelayWindowCloseData, ParticipateSurvey, Point, QueryString, QueryStringFlags, Rect,
+    RustWindowDesc, SPR_ARROW_DOWN, SPR_ARROW_UP, SaveLoadOperation, TextStyle, TextfileType,
+    UseRelayService, WidgetDimensions, WidgetID, WidgetSize, WidgetType, WindowClass,
+    WindowDefaultFlag, WindowDefaultFlags, WindowFlag, WindowHandler, WindowNumber,
+    WindowNumberEnum, WindowPosition, WindowRef, centre_bounds, clamp, close_window_by_class,
+    close_window_by_id, connect_failure, create_payload_preview, ctrl_pressed, draw_frame_rect,
+    draw_string, draw_string_multi_line, find_window_by_id, get_height, get_main_window,
+    get_param_max_digits, get_param_max_value, get_string, get_string_bounding_box, join_progress,
+    make_drop_down_list_string_item, maxdim, network_disconnect, network_validate_our_client_name,
+    network_validate_server_name, new_window, open_browser, parse_signed_integer_clamped,
+    screen_size, send_auth_response, set_is_network_server, set_left_button_clicked,
+    set_string_setting, setting_span, settings_client, show_generate_landscape,
+    show_save_load_dialog, start_new_game_without_gui, start_turn_connection, switch_to_mode,
+    widget_dimensions,
 };
 use openttd_kernels::language::current_text_dir;
 use openttd_kernels::network_internal::NetworkJoinStatus;
 use openttd_kernels::network_type::{MAX_CLIENTS, ServerGameType};
 use openttd_kernels::openttd::SwitchMode;
-use openttd_kernels::services::ByteSpan;
 use openttd_kernels::services_assert::not_reached;
 use openttd_kernels::string_type::CharSetFilter;
 use openttd_kernels::strings_type::StringID;
@@ -52,7 +51,10 @@ use openttd_kernels::table::strings::{
     STR_INTRO_PLAY_SCENARIO, STR_INTRO_TOOLTIP_LOAD_GAME, STR_INTRO_TOOLTIP_NEW_GAME,
     STR_INTRO_TOOLTIP_PLAY_HEIGHTMAP, STR_INTRO_TOOLTIP_PLAY_SCENARIO, STR_JUST_INT,
     STR_NETWORK_ASK_RELAY_CAPTION, STR_NETWORK_ASK_RELAY_NO, STR_NETWORK_ASK_RELAY_TEXT,
-    STR_NETWORK_ASK_RELAY_YES_ALWAYS, STR_NETWORK_ASK_RELAY_YES_ONCE, STR_NETWORK_CONNECTING_1,
+    STR_NETWORK_ASK_RELAY_YES_ALWAYS, STR_NETWORK_ASK_RELAY_YES_ONCE,
+    STR_NETWORK_ASK_SURVEY_CAPTION, STR_NETWORK_ASK_SURVEY_LINK, STR_NETWORK_ASK_SURVEY_NO,
+    STR_NETWORK_ASK_SURVEY_PREVIEW, STR_NETWORK_ASK_SURVEY_TEXT, STR_NETWORK_ASK_SURVEY_YES,
+    STR_NETWORK_CONNECTING_1,
     STR_NETWORK_CONNECTING_CAPTION, STR_NETWORK_CONNECTING_DOWNLOADING_1,
     STR_NETWORK_CONNECTING_DOWNLOADING_2, STR_NETWORK_CONNECTING_WAITING,
     STR_NETWORK_CONNECTION_DISCONNECT, STR_NETWORK_NEED_GAME_PASSWORD_CAPTION,
@@ -75,6 +77,7 @@ use openttd_kernels::widget::part_functions::{
 };
 use openttd_kernels::widgets::{
     WID_NAR_CAPTION, WID_NAR_NO, WID_NAR_TEXT, WID_NAR_YES_ALWAYS, WID_NAR_YES_ONCE,
+    WID_NAS_CAPTION, WID_NAS_LINK, WID_NAS_NO, WID_NAS_PREVIEW, WID_NAS_TEXT, WID_NAS_YES,
     WID_NJS_CANCELOK, WID_NJS_PROGRESS_BAR, WID_NJS_PROGRESS_TEXT, WID_NSS_BACKGROUND,
     WID_NSS_CANCEL, WID_NSS_CLIENTS_BTND, WID_NSS_CLIENTS_BTNU, WID_NSS_CLIENTS_LABEL,
     WID_NSS_CLIENTS_TXT, WID_NSS_COMPANIES_BTND, WID_NSS_COMPANIES_BTNU, WID_NSS_COMPANIES_LABEL,
@@ -864,41 +867,137 @@ pub(crate) fn show_network_ask_relay(
     );
 }
 
+/// `NetworkAskSurveyWindow`: window used for asking if the user wants to participate in the
+/// automated survey.
+#[derive(Debug)]
+struct NetworkAskSurveyWindow;
+
+impl WindowHandler for NetworkAskSurveyWindow {
+    fn update_widget_size(&self, _w: WindowRef, widget: WidgetID, size: &mut WidgetSize) {
+        if widget == WID_NAS_TEXT {
+            size.size = bounding_box(&get_string(STR_NETWORK_ASK_SURVEY_TEXT, []));
+        }
+    }
+
+    fn draw_widget(&self, _w: WindowRef, r: Rect, widget: WidgetID) {
+        if widget == WID_NAS_TEXT {
+            let style = TextStyle {
+                colour: TextColour::TC_BLACK,
+                align: StringAlignment::SA_CENTER,
+                ..TextStyle::DEFAULT
+            };
+            draw_string_multi_line(r, &get_string(STR_NETWORK_ASK_SURVEY_TEXT, []), style);
+        }
+    }
+
+    fn find_window_placement_and_resize(
+        &self,
+        w: WindowRef,
+        _def_width: i32,
+        _def_height: i32,
+        _allow_resize: bool,
+    ) {
+        // Position query window over the calling window, ensuring it's within screen bounds.
+        let parent = w
+            .parent()
+            .expect("the survey question has the main window as its parent");
+        let (screen_width, screen_height) = screen_size();
+        let left = parent.left() + (parent.width() / 2) - (w.width() / 2);
+        w.set_left(clamp(left, 0, screen_width - w.width()));
+        let top = parent.top() + (parent.height() / 2) - (w.height() / 2);
+        w.set_top(clamp(top, 0, screen_height - w.height()));
+        w.set_dirty();
+    }
+
+    fn on_click(&self, w: WindowRef, _pt: Point, widget: WidgetID, _click_count: i32) {
+        match widget {
+            WID_NAS_PREVIEW => show_survey_result_textfile_window(w),
+
+            WID_NAS_LINK => open_browser(NETWORK_SURVEY_DETAILS_LINK),
+
+            WID_NAS_NO => {
+                settings_client()
+                    .network
+                    .participate_survey
+                    .set(ParticipateSurvey::PS_NO);
+                w.close(0);
+            }
+
+            WID_NAS_YES => {
+                settings_client()
+                    .network
+                    .participate_survey
+                    .set(ParticipateSurvey::PS_YES);
+                w.close(0);
+            }
+
+            _ => {}
+        }
+    }
+}
+
+#[rustfmt::skip] // The indentation shows which container a widget is in, as in the original.
+const NESTED_NETWORK_ASK_SURVEY_WIDGETS: &[NWidgetPart] = &[
+    ncontainer(WidgetType::NWID_HORIZONTAL),
+        nwidget(WidgetType::WWT_CLOSEBOX, Colours::COLOUR_GREY),
+        nwidget_id(WidgetType::WWT_CAPTION, Colours::COLOUR_GREY, WID_NAS_CAPTION), set_string_tip(STR_NETWORK_ASK_SURVEY_CAPTION, STR_NULL),
+    end_container(),
+    nwidget(WidgetType::WWT_PANEL, Colours::COLOUR_GREY),
+        ncontainer(WidgetType::NWID_VERTICAL), set_pip(0, pip(WidgetDimensions::UNSCALED.vsep_wide), 0), set_padding_rect(WidgetDimensions::UNSCALED.modalpopup),
+            nwidget_id(WidgetType::WWT_TEXT, Colours::INVALID_COLOUR, WID_NAS_TEXT), set_alignment(StringAlignment::SA_HOR_CENTER), set_fill(1, 1),
+            ncontainer_flags(WidgetType::NWID_HORIZONTAL, NWidContainerFlags::from_element(NWidContainerFlag::EqualSize)), set_pip(0, pip(WidgetDimensions::UNSCALED.hsep_wide), 0),
+                nwidget_id(WidgetType::WWT_PUSHTXTBTN, Colours::COLOUR_WHITE, WID_NAS_PREVIEW), set_minimal_size(71, 12), set_fill(1, 1), set_string_tip(STR_NETWORK_ASK_SURVEY_PREVIEW, STR_NULL),
+                nwidget_id(WidgetType::WWT_PUSHTXTBTN, Colours::COLOUR_WHITE, WID_NAS_LINK), set_minimal_size(71, 12), set_fill(1, 1), set_string_tip(STR_NETWORK_ASK_SURVEY_LINK, STR_NULL),
+            end_container(),
+            ncontainer_flags(WidgetType::NWID_HORIZONTAL, NWidContainerFlags::from_element(NWidContainerFlag::EqualSize)), set_pip(0, pip(WidgetDimensions::UNSCALED.hsep_wide), 0),
+                nwidget_id(WidgetType::WWT_PUSHTXTBTN, Colours::COLOUR_GREY, WID_NAS_NO), set_minimal_size(71, 12), set_fill(1, 1), set_string_tip(STR_NETWORK_ASK_SURVEY_NO, STR_NULL),
+                nwidget_id(WidgetType::WWT_PUSHTXTBTN, Colours::COLOUR_GREY, WID_NAS_YES), set_minimal_size(71, 12), set_fill(1, 1), set_string_tip(STR_NETWORK_ASK_SURVEY_YES, STR_NULL),
+            end_container(),
+        end_container(),
+    end_container(),
+];
+
+/// `_network_ask_survey_desc`.
+pub(crate) static NETWORK_ASK_SURVEY_DESC: RustWindowDesc = RustWindowDesc::new(
+    WindowPosition::WDP_CENTER,
+    "",
+    (0, 0),
+    WindowClass::WC_NETWORK_ASK_SURVEY,
+    WindowClass::WC_NONE,
+    WindowDefaultFlags::from_element(WindowDefaultFlag::Modal),
+    NESTED_NETWORK_ASK_SURVEY_WIDGETS,
+);
+
+/// `ShowNetworkAskSurvey` (`network_gui.h`): show a modal confirmation window with "no" /
+/// "preview" / "yes" buttons.
+pub(crate) fn show_network_ask_survey() {
+    close_window_by_class(WindowClass::WC_NETWORK_ASK_SURVEY, 0);
+
+    let parent = get_main_window();
+    new_window(
+        &NETWORK_ASK_SURVEY_DESC,
+        |_| NetworkAskSurveyWindow,
+        |_, w| {
+            w.set_parent(Some(parent));
+            w.init_nested(WindowNumber::from_base(0));
+        },
+    );
+}
+
 /// `SurveyResultTextfileWindow`: window for displaying the textfile of a survey result.
 #[derive(Debug)]
 struct SurveyResultTextfile;
 
 impl TextfileSource for SurveyResultTextfile {}
 
-/// The start of `ShowSurveyResultTextfileWindow`: open the window without a text. The survey is
-/// still C++, and the original makes its text once the window is there.
-/// [`openttd_rust_survey_result_textfile_load`] follows. `parent` is a live window.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_survey_result_textfile_open(
-    parent: *mut WindowRecord,
-) -> *mut WindowRecord {
-    let parent = WindowRef::new(parent);
+/// `ShowSurveyResultTextfileWindow`: show what the survey would send. The window is opened before
+/// creating the payload so the UTC timestamp is captured after opening.
+pub(crate) fn show_survey_result_textfile_window(parent: WindowRef) {
     let file_type = TextfileType::TFT_SURVEY_RESULT;
     close_textfile_of(parent, file_type);
-    TextfileWindow::open(Some(parent), file_type, SurveyResultTextfile, |_, _| {}).as_ptr()
-}
-
-/// The rest of the constructor of `SurveyResultTextfileWindow`: show the text of the survey.
-///
-/// # Safety
-/// `w` came from [`openttd_rust_survey_result_textfile_open`] just before, and `result` views live
-/// bytes.
-#[expect(unsafe_code, reason = "a C ABI export over the caller's text")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_survey_result_textfile_load(
-    w: *mut WindowRecord,
-    result: ByteSpan,
-) {
-    let w = WindowRef::new(w);
-    // SAFETY: This function's contract.
-    let result = unsafe { result.bytes() };
-    w.with_state(|this: &TextfileWindow<SurveyResultTextfile>| this.load_text(w, result))
+    let w = TextfileWindow::open(Some(parent), file_type, SurveyResultTextfile, |_, _| {});
+    let result = create_payload_preview();
+    w.with_state(|this: &TextfileWindow<SurveyResultTextfile>| this.load_text(w, &result))
         .expect("the window of a survey");
     w.invalidate_data(0, true);
 }
