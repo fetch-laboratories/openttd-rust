@@ -27,42 +27,65 @@ use crate::string_func::{
 };
 use crate::utf8;
 
-/// Windows virtual-key codes used in [`VK_MAPPING`], kept cross-platform so key-mapping tests run
-/// on every target and pinned against `windows-sys` on Windows.
-const VK_BACK_CODE: u8 = 0x08;
-const VK_TAB_CODE: u8 = 0x09;
-const VK_RETURN_CODE: u8 = 0x0D;
-const VK_PAUSE_CODE: u8 = 0x13;
-const VK_ESCAPE_CODE: u8 = 0x1B;
-const VK_SPACE_CODE: u8 = 0x20;
-const VK_PRIOR_CODE: u8 = 0x21;
-const VK_DOWN_CODE: u8 = 0x28;
-const VK_INSERT_CODE: u8 = 0x2D;
-const VK_DELETE_CODE: u8 = 0x2E;
-const VK_NUMPAD0_CODE: u8 = 0x60;
-const VK_NUMPAD9_CODE: u8 = 0x69;
-const VK_MULTIPLY_CODE: u8 = 0x6A;
-const VK_ADD_CODE: u8 = 0x6B;
-const VK_SUBTRACT_CODE: u8 = 0x6D;
-const VK_DECIMAL_CODE: u8 = 0x6E;
-const VK_DIVIDE_CODE: u8 = 0x6F;
-const VK_F1_CODE: u8 = 0x70;
-const VK_F12_CODE: u8 = 0x7B;
+#[cfg(windows)]
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+    VK_ADD, VK_BACK, VK_DECIMAL, VK_DELETE, VK_DIVIDE, VK_DOWN, VK_ESCAPE, VK_F1, VK_F12,
+    VK_INSERT, VK_MULTIPLY, VK_NUMPAD0, VK_NUMPAD9, VK_PAUSE, VK_PRIOR, VK_RETURN, VK_SPACE,
+    VK_SUBTRACT, VK_TAB,
+};
+#[cfg(windows)]
+use windows_sys::Win32::UI::WindowsAndMessaging::{
+    WHEEL_DELTA, WMSZ_BOTTOM, WMSZ_BOTTOMLEFT, WMSZ_BOTTOMRIGHT, WMSZ_LEFT, WMSZ_RIGHT, WMSZ_TOP,
+    WMSZ_TOPLEFT, WMSZ_TOPRIGHT,
+};
 
-/// `WHEEL_DELTA` (120).
-const WHEEL_DELTA_VALUE: f32 = 120.0;
+#[cfg(all(not(windows), test))]
+mod test_sdk_consts {
+    pub(super) const VK_BACK: u16 = 0x08;
+    pub(super) const VK_TAB: u16 = 0x09;
+    pub(super) const VK_RETURN: u16 = 0x0D;
+    pub(super) const VK_PAUSE: u16 = 0x13;
+    pub(super) const VK_ESCAPE: u16 = 0x1B;
+    pub(super) const VK_SPACE: u16 = 0x20;
+    pub(super) const VK_PRIOR: u16 = 0x21;
+    pub(super) const VK_DOWN: u16 = 0x28;
+    pub(super) const VK_INSERT: u16 = 0x2D;
+    pub(super) const VK_DELETE: u16 = 0x2E;
+    pub(super) const VK_NUMPAD0: u16 = 0x60;
+    pub(super) const VK_NUMPAD9: u16 = 0x69;
+    pub(super) const VK_MULTIPLY: u16 = 0x6A;
+    pub(super) const VK_ADD: u16 = 0x6B;
+    pub(super) const VK_SUBTRACT: u16 = 0x6D;
+    pub(super) const VK_DECIMAL: u16 = 0x6E;
+    pub(super) const VK_DIVIDE: u16 = 0x6F;
+    pub(super) const VK_F1: u16 = 0x70;
+    pub(super) const VK_F12: u16 = 0x7B;
+
+    pub(super) const WHEEL_DELTA: u32 = 120;
+
+    pub(super) const WMSZ_LEFT: u32 = 1;
+    pub(super) const WMSZ_RIGHT: u32 = 2;
+    pub(super) const WMSZ_TOP: u32 = 3;
+    pub(super) const WMSZ_TOPLEFT: u32 = 4;
+    pub(super) const WMSZ_TOPRIGHT: u32 = 5;
+    pub(super) const WMSZ_BOTTOM: u32 = 6;
+    pub(super) const WMSZ_BOTTOMLEFT: u32 = 7;
+    pub(super) const WMSZ_BOTTOMRIGHT: u32 = 8;
+}
+#[cfg(all(not(windows), test))]
+use test_sdk_consts::{
+    VK_ADD, VK_BACK, VK_DECIMAL, VK_DELETE, VK_DIVIDE, VK_DOWN, VK_ESCAPE, VK_F1, VK_F12,
+    VK_INSERT, VK_MULTIPLY, VK_NUMPAD0, VK_NUMPAD9, VK_PAUSE, VK_PRIOR, VK_RETURN, VK_SPACE,
+    VK_SUBTRACT, VK_TAB, WHEEL_DELTA, WMSZ_BOTTOM, WMSZ_BOTTOMLEFT, WMSZ_BOTTOMRIGHT, WMSZ_LEFT,
+    WMSZ_RIGHT, WMSZ_TOP, WMSZ_TOPLEFT, WMSZ_TOPRIGHT,
+};
+
 /// `SCROLL_BUILTIN_MULTIPLIER`: `14.0f / WHEEL_DELTA`.
-const SCROLL_BUILTIN_MULTIPLIER: f32 = 14.0 / WHEEL_DELTA_VALUE;
-
-/// `WMSZ_*` edge selectors for `WM_SIZING`, pinned against `windows-sys` on Windows.
-const WMSZ_LEFT_CODE: u32 = 1;
-const WMSZ_RIGHT_CODE: u32 = 2;
-const WMSZ_TOP_CODE: u32 = 3;
-const WMSZ_TOPLEFT_CODE: u32 = 4;
-const WMSZ_TOPRIGHT_CODE: u32 = 5;
-const WMSZ_BOTTOM_CODE: u32 = 6;
-const WMSZ_BOTTOMLEFT_CODE: u32 = 7;
-const WMSZ_BOTTOMRIGHT_CODE: u32 = 8;
+#[expect(
+    clippy::cast_precision_loss,
+    reason = "WHEEL_DELTA is 120, exact in f32"
+)]
+const SCROLL_BUILTIN_MULTIPLIER: f32 = 14.0 / (WHEEL_DELTA as f32);
 
 /// What `wglext.h` of the OpenGL registry declares and `win32_opengl_v` uses.
 #[cfg(any(
@@ -106,13 +129,13 @@ struct Win32VkMapping {
 /// Single-key mapping (`AS`).
 #[expect(
     clippy::cast_possible_truncation,
-    reason = "mapped WindowKeyCodes base values fit in u8"
+    reason = "virtual-key and mapped WindowKeyCodes base values fit in u8"
 )]
-const fn as_key(vk: u8, map_to: WindowKeyCodes) -> Win32VkMapping {
+const fn as_key(vk: u16, map_to: WindowKeyCodes) -> Win32VkMapping {
     let code = map_to.to_underlying();
-    let () = [()][(code > u8::MAX as u16) as usize];
+    let () = [()][(vk > u8::MAX as u16 || code > u8::MAX as u16) as usize];
     Win32VkMapping {
-        vk_from: vk,
+        vk_from: vk as u8,
         vk_count: 1,
         map_to: code as u8,
     }
@@ -121,30 +144,39 @@ const fn as_key(vk: u8, map_to: WindowKeyCodes) -> Win32VkMapping {
 /// Key-range mapping (`AM`) to `WindowKeyCodes`.
 #[expect(
     clippy::cast_possible_truncation,
-    reason = "mapped WindowKeyCodes base values fit in u8"
+    reason = "virtual-key and mapped WindowKeyCodes base values fit in u8"
 )]
 const fn am_wkc(
-    vk_from: u8,
-    vk_to: u8,
+    vk_from: u16,
+    vk_to: u16,
     map_from: WindowKeyCodes,
     map_to: WindowKeyCodes,
 ) -> Win32VkMapping {
     let from = map_from.to_underlying();
     let to = map_to.to_underlying();
-    let () = [()][((vk_to - vk_from) as u16 != (to - from) || from > u8::MAX as u16) as usize];
+    let () = [()][(vk_from > u8::MAX as u16
+        || vk_to > u8::MAX as u16
+        || (vk_to - vk_from) != (to - from)
+        || from > u8::MAX as u16) as usize];
     Win32VkMapping {
-        vk_from,
-        vk_count: vk_to - vk_from + 1,
+        vk_from: vk_from as u8,
+        vk_count: (vk_to - vk_from + 1) as u8,
         map_to: from as u8,
     }
 }
 
 /// Key-range mapping (`AM`) to ASCII bytes.
-const fn am_byte(vk_from: u8, vk_to: u8, map_from: u8, map_to: u8) -> Win32VkMapping {
-    let () = [()][((vk_to - vk_from) != (map_to - map_from)) as usize];
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "virtual-key range bounds fit in u8"
+)]
+const fn am_byte(vk_from: u16, vk_to: u16, map_from: u8, map_to: u8) -> Win32VkMapping {
+    let () = [()][(vk_from > u8::MAX as u16
+        || vk_to > u8::MAX as u16
+        || (vk_to - vk_from) != (map_to - map_from) as u16) as usize];
     Win32VkMapping {
-        vk_from,
-        vk_count: vk_to - vk_from + 1,
+        vk_from: vk_from as u8,
+        vk_count: (vk_to - vk_from + 1) as u8,
         map_to: map_from,
     }
 }
@@ -153,40 +185,40 @@ const fn am_byte(vk_from: u8, vk_to: u8, map_from: u8, map_to: u8) -> Win32VkMap
 const VK_MAPPING: [Win32VkMapping; 27] = [
     // Pageup stuff + up/down
     am_wkc(
-        VK_PRIOR_CODE,
-        VK_DOWN_CODE,
+        VK_PRIOR,
+        VK_DOWN,
         WindowKeyCodes::WKC_PAGEUP,
         WindowKeyCodes::WKC_DOWN,
     ),
     // Map letters & digits
-    am_byte(b'A', b'Z', b'A', b'Z'),
-    am_byte(b'0', b'9', b'0', b'9'),
-    as_key(VK_ESCAPE_CODE, WindowKeyCodes::WKC_ESC),
-    as_key(VK_PAUSE_CODE, WindowKeyCodes::WKC_PAUSE),
-    as_key(VK_BACK_CODE, WindowKeyCodes::WKC_BACKSPACE),
+    am_byte(b'A' as u16, b'Z' as u16, b'A', b'Z'),
+    am_byte(b'0' as u16, b'9' as u16, b'0', b'9'),
+    as_key(VK_ESCAPE, WindowKeyCodes::WKC_ESC),
+    as_key(VK_PAUSE, WindowKeyCodes::WKC_PAUSE),
+    as_key(VK_BACK, WindowKeyCodes::WKC_BACKSPACE),
     am_wkc(
-        VK_INSERT_CODE,
-        VK_DELETE_CODE,
+        VK_INSERT,
+        VK_DELETE,
         WindowKeyCodes::WKC_INSERT,
         WindowKeyCodes::WKC_DELETE,
     ),
-    as_key(VK_SPACE_CODE, WindowKeyCodes::WKC_SPACE),
-    as_key(VK_RETURN_CODE, WindowKeyCodes::WKC_RETURN),
-    as_key(VK_TAB_CODE, WindowKeyCodes::WKC_TAB),
+    as_key(VK_SPACE, WindowKeyCodes::WKC_SPACE),
+    as_key(VK_RETURN, WindowKeyCodes::WKC_RETURN),
+    as_key(VK_TAB, WindowKeyCodes::WKC_TAB),
     // Function keys
     am_wkc(
-        VK_F1_CODE,
-        VK_F12_CODE,
+        VK_F1,
+        VK_F12,
         WindowKeyCodes::WKC_F1,
         WindowKeyCodes::WKC_F12,
     ),
     // Numeric part
-    am_byte(VK_NUMPAD0_CODE, VK_NUMPAD9_CODE, b'0', b'9'),
-    as_key(VK_DIVIDE_CODE, WindowKeyCodes::WKC_NUM_DIV),
-    as_key(VK_MULTIPLY_CODE, WindowKeyCodes::WKC_NUM_MUL),
-    as_key(VK_SUBTRACT_CODE, WindowKeyCodes::WKC_NUM_MINUS),
-    as_key(VK_ADD_CODE, WindowKeyCodes::WKC_NUM_PLUS),
-    as_key(VK_DECIMAL_CODE, WindowKeyCodes::WKC_NUM_DECIMAL),
+    am_byte(VK_NUMPAD0, VK_NUMPAD9, b'0', b'9'),
+    as_key(VK_DIVIDE, WindowKeyCodes::WKC_NUM_DIV),
+    as_key(VK_MULTIPLY, WindowKeyCodes::WKC_NUM_MUL),
+    as_key(VK_SUBTRACT, WindowKeyCodes::WKC_NUM_MINUS),
+    as_key(VK_ADD, WindowKeyCodes::WKC_NUM_PLUS),
+    as_key(VK_DECIMAL, WindowKeyCodes::WKC_NUM_DECIMAL),
     // Other non-letter keys
     as_key(0xBF, WindowKeyCodes::WKC_SLASH),
     as_key(0xBA, WindowKeyCodes::WKC_SEMICOLON),
@@ -315,31 +347,31 @@ pub(crate) fn clamped_client_size(rect: SizingRect, frame_w: i32, frame_h: i32) 
 /// Apply the `WM_SIZING` edge-adjustment switch to `rect` for outer dimensions `(w, h)`.
 pub(crate) fn apply_sizing_edge(edge: u32, rect: &mut SizingRect, w: i32, h: i32) {
     match edge {
-        WMSZ_BOTTOM_CODE => {
+        WMSZ_BOTTOM => {
             rect.bottom = rect.top.wrapping_add(h);
         }
-        WMSZ_BOTTOMLEFT_CODE => {
+        WMSZ_BOTTOMLEFT => {
             rect.bottom = rect.top.wrapping_add(h);
             rect.left = rect.right.wrapping_sub(w);
         }
-        WMSZ_BOTTOMRIGHT_CODE => {
+        WMSZ_BOTTOMRIGHT => {
             rect.bottom = rect.top.wrapping_add(h);
             rect.right = rect.left.wrapping_add(w);
         }
-        WMSZ_LEFT_CODE => {
+        WMSZ_LEFT => {
             rect.left = rect.right.wrapping_sub(w);
         }
-        WMSZ_RIGHT_CODE => {
+        WMSZ_RIGHT => {
             rect.right = rect.left.wrapping_add(w);
         }
-        WMSZ_TOP_CODE => {
+        WMSZ_TOP => {
             rect.top = rect.bottom.wrapping_sub(h);
         }
-        WMSZ_TOPLEFT_CODE => {
+        WMSZ_TOPLEFT => {
             rect.top = rect.bottom.wrapping_sub(h);
             rect.left = rect.right.wrapping_sub(w);
         }
-        WMSZ_TOPRIGHT_CODE => {
+        WMSZ_TOPRIGHT => {
             rect.top = rect.bottom.wrapping_sub(h);
             rect.right = rect.left.wrapping_add(w);
         }
@@ -447,12 +479,7 @@ pub(crate) fn try_create_wgl_context<T>(
 #[cfg(windows)]
 mod platform {
     use super::{
-        SizingRect, VK_ADD_CODE, VK_BACK_CODE, VK_DECIMAL_CODE, VK_DELETE_CODE, VK_DIVIDE_CODE,
-        VK_DOWN_CODE, VK_ESCAPE_CODE, VK_F1_CODE, VK_F12_CODE, VK_INSERT_CODE, VK_MULTIPLY_CODE,
-        VK_NUMPAD0_CODE, VK_NUMPAD9_CODE, VK_PAUSE_CODE, VK_PRIOR_CODE, VK_RETURN_CODE,
-        VK_SPACE_CODE, VK_SUBTRACT_CODE, VK_TAB_CODE, WMSZ_BOTTOM_CODE, WMSZ_BOTTOMLEFT_CODE,
-        WMSZ_BOTTOMRIGHT_CODE, WMSZ_LEFT_CODE, WMSZ_RIGHT_CODE, WMSZ_TOP_CODE, WMSZ_TOPLEFT_CODE,
-        WMSZ_TOPRIGHT_CODE, activate_with_mta_retry, apply_sizing_edge, clamped_client_size,
+        SizingRect, activate_with_mta_retry, apply_sizing_edge, clamped_client_size,
         horizontal_wheel_delta, ime_caret_utf8_offset, is_foreground_light,
         map_windows_key_with_mods, resolve_utf16_char, vertical_wheel_delta,
     };
@@ -522,10 +549,8 @@ mod platform {
     };
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
         GetAsyncKeyState, GetKeyboardLayout, MAPVK_VK_TO_CHAR, MapVirtualKeyW, ReleaseCapture,
-        SetCapture, TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent, VK_ADD, VK_BACK, VK_CONTROL,
-        VK_DECIMAL, VK_DELETE, VK_DIVIDE, VK_DOWN, VK_ESCAPE, VK_F1, VK_F10, VK_F12, VK_INSERT,
-        VK_LEFT, VK_MENU, VK_MULTIPLY, VK_NUMPAD0, VK_NUMPAD9, VK_PAUSE, VK_PRIOR, VK_RETURN,
-        VK_RIGHT, VK_SHIFT, VK_SPACE, VK_SUBTRACT, VK_TAB, VK_UP,
+        SetCapture, TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent, VK_CONTROL, VK_DOWN, VK_F10,
+        VK_LEFT, VK_MENU, VK_RIGHT, VK_SHIFT, VK_TAB, VK_UP,
     };
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         AdjustWindowRect, CREATESTRUCTW, CS_OWNDC, CreateWindowExW, DefWindowProcW, DestroyWindow,
@@ -534,50 +559,16 @@ mod platform {
         PM_NOYIELD, PM_QS_INPUT, PM_REMOVE, PeekMessageW, RegisterClassW, SIZE_MAXIMIZED,
         SIZE_MINIMIZED, SM_CXSCREEN, SM_CYSCREEN, SW_MINIMIZE, SW_RESTORE, SW_SHOWMAXIMIZED,
         SW_SHOWNORMAL, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOZORDER, SetCursorPos,
-        SetWindowLongPtrW, SetWindowPos, ShowWindow, TranslateMessage, WA_INACTIVE, WHEEL_DELTA,
-        WM_ACTIVATE, WM_CHAR, WM_CLOSE, WM_CREATE, WM_DEADCHAR, WM_DESTROY, WM_DPICHANGED,
-        WM_IME_COMPOSITION, WM_IME_ENDCOMPOSITION, WM_IME_NOTIFY, WM_IME_SETCONTEXT,
-        WM_IME_STARTCOMPOSITION, WM_INPUTLANGCHANGE, WM_KEYDOWN, WM_KILLFOCUS, WM_LBUTTONDOWN,
-        WM_LBUTTONUP, WM_MOUSEHWHEEL, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_PAINT, WM_PALETTECHANGED,
+        SetWindowLongPtrW, SetWindowPos, ShowWindow, TranslateMessage, WA_INACTIVE, WM_ACTIVATE,
+        WM_CHAR, WM_CLOSE, WM_CREATE, WM_DEADCHAR, WM_DESTROY, WM_DPICHANGED, WM_IME_COMPOSITION,
+        WM_IME_ENDCOMPOSITION, WM_IME_NOTIFY, WM_IME_SETCONTEXT, WM_IME_STARTCOMPOSITION,
+        WM_INPUTLANGCHANGE, WM_KEYDOWN, WM_KILLFOCUS, WM_LBUTTONDOWN, WM_LBUTTONUP,
+        WM_MOUSEHWHEEL, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_PAINT, WM_PALETTECHANGED,
         WM_QUERYNEWPALETTE, WM_RBUTTONDOWN, WM_RBUTTONUP, WM_SETFOCUS, WM_SETTINGCHANGE, WM_SIZE,
-        WM_SIZING, WM_SYSKEYDOWN, WMSZ_BOTTOM, WMSZ_BOTTOMLEFT, WMSZ_BOTTOMRIGHT, WMSZ_LEFT,
-        WMSZ_RIGHT, WMSZ_TOP, WMSZ_TOPLEFT, WMSZ_TOPRIGHT, WNDCLASSW, WS_OVERLAPPEDWINDOW,
-        WS_POPUP,
+        WM_SIZING, WM_SYSKEYDOWN, WNDCLASSW, WS_OVERLAPPEDWINDOW, WS_POPUP,
     };
     use windows_sys::core::{BOOL, GUID, HRESULT};
     use windows_sys::w;
-
-    // Pin cross-platform constants against windows-sys definitions.
-    const _: () = {
-        assert!(VK_BACK_CODE as u16 == VK_BACK);
-        assert!(VK_TAB_CODE as u16 == VK_TAB);
-        assert!(VK_RETURN_CODE as u16 == VK_RETURN);
-        assert!(VK_PAUSE_CODE as u16 == VK_PAUSE);
-        assert!(VK_ESCAPE_CODE as u16 == VK_ESCAPE);
-        assert!(VK_SPACE_CODE as u16 == VK_SPACE);
-        assert!(VK_PRIOR_CODE as u16 == VK_PRIOR);
-        assert!(VK_DOWN_CODE as u16 == VK_DOWN);
-        assert!(VK_INSERT_CODE as u16 == VK_INSERT);
-        assert!(VK_DELETE_CODE as u16 == VK_DELETE);
-        assert!(VK_NUMPAD0_CODE as u16 == VK_NUMPAD0);
-        assert!(VK_NUMPAD9_CODE as u16 == VK_NUMPAD9);
-        assert!(VK_MULTIPLY_CODE as u16 == VK_MULTIPLY);
-        assert!(VK_ADD_CODE as u16 == VK_ADD);
-        assert!(VK_SUBTRACT_CODE as u16 == VK_SUBTRACT);
-        assert!(VK_DECIMAL_CODE as u16 == VK_DECIMAL);
-        assert!(VK_DIVIDE_CODE as u16 == VK_DIVIDE);
-        assert!(VK_F1_CODE as u16 == VK_F1);
-        assert!(VK_F12_CODE as u16 == VK_F12);
-        assert!(WMSZ_LEFT_CODE == WMSZ_LEFT);
-        assert!(WMSZ_RIGHT_CODE == WMSZ_RIGHT);
-        assert!(WMSZ_TOP_CODE == WMSZ_TOP);
-        assert!(WMSZ_TOPLEFT_CODE == WMSZ_TOPLEFT);
-        assert!(WMSZ_TOPRIGHT_CODE == WMSZ_TOPRIGHT);
-        assert!(WMSZ_BOTTOM_CODE == WMSZ_BOTTOM);
-        assert!(WMSZ_BOTTOMLEFT_CODE == WMSZ_BOTTOMLEFT);
-        assert!(WMSZ_BOTTOMRIGHT_CODE == WMSZ_BOTTOMRIGHT);
-        assert!(WHEEL_DELTA == 120);
-    };
 
     /// `WM_MOUSELEAVE` (`winuser.h`).
     const WM_MOUSELEAVE: u32 = 0x02A3;
@@ -2491,11 +2482,11 @@ mod tests {
         let wkc = |k: WindowKeyCodes| u32::from(k.to_underlying());
         // Navigation range VK_PRIOR..=VK_DOWN
         assert_eq!(
-            map_windows_key_with_mods(u32::from(VK_PRIOR_CODE), false, false, false),
+            map_windows_key_with_mods(u32::from(VK_PRIOR), false, false, false),
             wkc(WindowKeyCodes::WKC_PAGEUP)
         );
         assert_eq!(
-            map_windows_key_with_mods(u32::from(VK_DOWN_CODE), false, false, false),
+            map_windows_key_with_mods(u32::from(VK_DOWN), false, false, false),
             wkc(WindowKeyCodes::WKC_DOWN)
         );
         // Letters & digits
@@ -2517,27 +2508,27 @@ mod tests {
         );
         // Function keys & numpad
         assert_eq!(
-            map_windows_key_with_mods(u32::from(VK_F1_CODE), false, false, false),
+            map_windows_key_with_mods(u32::from(VK_F1), false, false, false),
             wkc(WindowKeyCodes::WKC_F1)
         );
         assert_eq!(
-            map_windows_key_with_mods(u32::from(VK_F12_CODE), false, false, false),
+            map_windows_key_with_mods(u32::from(VK_F12), false, false, false),
             wkc(WindowKeyCodes::WKC_F12)
         );
         assert_eq!(
-            map_windows_key_with_mods(u32::from(VK_NUMPAD0_CODE), false, false, false),
+            map_windows_key_with_mods(u32::from(VK_NUMPAD0), false, false, false),
             u32::from(b'0')
         );
         assert_eq!(
-            map_windows_key_with_mods(u32::from(VK_NUMPAD9_CODE), false, false, false),
+            map_windows_key_with_mods(u32::from(VK_NUMPAD9), false, false, false),
             u32::from(b'9')
         );
         assert_eq!(
-            map_windows_key_with_mods(u32::from(VK_DIVIDE_CODE), false, false, false),
+            map_windows_key_with_mods(u32::from(VK_DIVIDE), false, false, false),
             wkc(WindowKeyCodes::WKC_NUM_DIV)
         );
         assert_eq!(
-            map_windows_key_with_mods(u32::from(VK_DECIMAL_CODE), false, false, false),
+            map_windows_key_with_mods(u32::from(VK_DECIMAL), false, false, false),
             wkc(WindowKeyCodes::WKC_NUM_DECIMAL)
         );
         // Punctuation & unmapped
@@ -2614,14 +2605,14 @@ mod tests {
             assert_eq!(r, expected, "edge {edge}");
         };
         check(
-            WMSZ_BOTTOM_CODE,
+            WMSZ_BOTTOM,
             SizingRect {
                 bottom: 200 + outer_h,
                 ..base
             },
         );
         check(
-            WMSZ_BOTTOMLEFT_CODE,
+            WMSZ_BOTTOMLEFT,
             SizingRect {
                 left: 140 - outer_w,
                 bottom: 200 + outer_h,
@@ -2629,7 +2620,7 @@ mod tests {
             },
         );
         check(
-            WMSZ_BOTTOMRIGHT_CODE,
+            WMSZ_BOTTOMRIGHT,
             SizingRect {
                 right: 100 + outer_w,
                 bottom: 200 + outer_h,
@@ -2637,28 +2628,28 @@ mod tests {
             },
         );
         check(
-            WMSZ_LEFT_CODE,
+            WMSZ_LEFT,
             SizingRect {
                 left: 140 - outer_w,
                 ..base
             },
         );
         check(
-            WMSZ_RIGHT_CODE,
+            WMSZ_RIGHT,
             SizingRect {
                 right: 100 + outer_w,
                 ..base
             },
         );
         check(
-            WMSZ_TOP_CODE,
+            WMSZ_TOP,
             SizingRect {
                 top: 260 - outer_h,
                 ..base
             },
         );
         check(
-            WMSZ_TOPLEFT_CODE,
+            WMSZ_TOPLEFT,
             SizingRect {
                 left: 140 - outer_w,
                 top: 260 - outer_h,
@@ -2666,7 +2657,7 @@ mod tests {
             },
         );
         check(
-            WMSZ_TOPRIGHT_CODE,
+            WMSZ_TOPRIGHT,
             SizingRect {
                 right: 100 + outer_w,
                 top: 260 - outer_h,
