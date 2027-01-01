@@ -12,6 +12,10 @@
 //! | `step N` | Step `N` of the scenario begins |
 //! | `round N` | End this round and the next `N - 1` without an event |
 //! | `enter` | The mouse enters the window |
+//! | `leave` | The mouse leaves the window |
+//! | `exposed` | The window must be redrawn |
+//! | `resize W H` | Resize the window that the game last updated |
+//! | `system` | Give the game the `SDL_WINDOWEVENT`s that SDL itself has queued |
 //! | `motion X Y` | The mouse moves to a position |
 //! | `button down\|up BUTTON X Y` | A mouse button, by SDL's number |
 //! | `wheel X Y` | The mouse wheel, positive to the right and away from the user |
@@ -42,6 +46,8 @@ pub type EventBytes = [u8; 56];
 #[derive(Clone, Debug, PartialEq)]
 pub enum Event {
     Enter,
+    Leave,
+    Exposed,
     Motion {
         x: i32,
         y: i32,
@@ -77,6 +83,14 @@ impl Event {
             Self::Enter => {
                 put(0, &0x200_u32.to_le_bytes()); // SDL_WINDOWEVENT
                 put(12, &[10]); // SDL_WINDOWEVENT_ENTER
+            }
+            Self::Leave => {
+                put(0, &0x200_u32.to_le_bytes()); // SDL_WINDOWEVENT
+                put(12, &[11]); // SDL_WINDOWEVENT_LEAVE
+            }
+            Self::Exposed => {
+                put(0, &0x200_u32.to_le_bytes()); // SDL_WINDOWEVENT
+                put(12, &[3]); // SDL_WINDOWEVENT_EXPOSED
             }
             Self::Motion { x, y } => {
                 put(0, &0x400_u32.to_le_bytes()); // SDL_MOUSEMOTION
@@ -120,6 +134,14 @@ impl Event {
     }
 }
 
+/// What the next poll asks the library to do.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Action {
+    Event(Event),
+    Resize { width: i32, height: i32 },
+    System,
+}
+
 /// One line of the script.
 #[derive(Clone, Debug, PartialEq)]
 enum Instruction {
@@ -127,6 +149,8 @@ enum Instruction {
     Round(u32),
     Clipboard(String),
     Peer(Order),
+    Resize { width: i32, height: i32 },
+    System,
     Event(Event),
 }
 
@@ -160,6 +184,13 @@ fn instruction(line: &str) -> Option<Instruction> {
         ["step", number] => Instruction::Step(number.parse().ok()?),
         ["round", count] => Instruction::Round(count.parse().ok().filter(|&count| count > 0)?),
         ["enter"] => Instruction::Event(Event::Enter),
+        ["leave"] => Instruction::Event(Event::Leave),
+        ["exposed"] => Instruction::Event(Event::Exposed),
+        ["resize", width, height] => Instruction::Resize {
+            width: width.parse().ok().filter(|&value| value > 0)?,
+            height: height.parse().ok().filter(|&value| value > 0)?,
+        },
+        ["system"] => Instruction::System,
         ["motion", x, y] => Instruction::Event(Event::Motion {
             x: x.parse().ok()?,
             y: y.parse().ok()?,
@@ -270,15 +301,19 @@ impl Player {
         })
     }
 
-    /// The next event of this round, or `None`, which ends the round. The error says that the
+    /// The next action of this round, or `None`, which ends the round. The error says that the
     /// game runs on although the script has ended.
-    pub fn poll(&mut self) -> Result<Option<Event>, &'static str> {
+    pub fn poll(&mut self) -> Result<Option<Action>, &'static str> {
         loop {
             match self.script.pop_front() {
                 Some(Instruction::Step(step)) => self.step = Some(step),
                 Some(Instruction::Clipboard(text)) => self.clipboard = Some(text),
                 Some(Instruction::Peer(order)) => self.orders.push(order),
-                Some(Instruction::Event(event)) => return Ok(Some(event)),
+                Some(Instruction::Resize { width, height }) => {
+                    return Ok(Some(Action::Resize { width, height }));
+                }
+                Some(Instruction::System) => return Ok(Some(Action::System)),
+                Some(Instruction::Event(event)) => return Ok(Some(Action::Event(event))),
                 Some(Instruction::Round(count)) => {
                     if count > 1 {
                         self.script.push_front(Instruction::Round(count - 1));
@@ -316,17 +351,32 @@ mod tests {
 
     #[test]
     fn a_script_plays_its_events_in_their_rounds() {
-        let mut player = Player::new("step 0\nenter\nround 2\nstep 1\nmotion 3 4\nround 1\nquit")
-            .expect("a script");
-        assert_eq!(player.poll(), Ok(Some(Event::Enter)));
+        let mut player = Player::new(
+            "step 0\nenter\nleave\nexposed\nround 2\nstep 1\nresize 800 600\nsystem\nmotion 3 4\nround 1\nquit",
+        )
+        .expect("a script");
+        assert_eq!(player.poll(), Ok(Some(Action::Event(Event::Enter))));
+        assert_eq!(player.poll(), Ok(Some(Action::Event(Event::Leave))));
+        assert_eq!(player.poll(), Ok(Some(Action::Event(Event::Exposed))));
         assert_eq!((player.step, player.round), (Some(0), 0));
         assert_eq!(player.poll(), Ok(None));
         assert_eq!(player.poll(), Ok(None));
         assert_eq!((player.step, player.round), (Some(0), 2));
-        assert_eq!(player.poll(), Ok(Some(Event::Motion { x: 3, y: 4 })));
+        assert_eq!(
+            player.poll(),
+            Ok(Some(Action::Resize {
+                width: 800,
+                height: 600
+            }))
+        );
+        assert_eq!(player.poll(), Ok(Some(Action::System)));
+        assert_eq!(
+            player.poll(),
+            Ok(Some(Action::Event(Event::Motion { x: 3, y: 4 })))
+        );
         assert_eq!((player.step, player.round), (Some(1), 2));
         assert_eq!(player.poll(), Ok(None));
-        assert_eq!(player.poll(), Ok(Some(Event::Quit)));
+        assert_eq!(player.poll(), Ok(Some(Action::Event(Event::Quit))));
         for _ in 0..ROUNDS_AFTER_END {
             assert_eq!(player.poll(), Ok(None));
         }
@@ -338,7 +388,7 @@ mod tests {
         let mut player =
             Player::new("clipboard two\\nlines C:\\\\new \nenter\nclipboard \nround 1")
                 .expect("a script");
-        assert_eq!(player.poll(), Ok(Some(Event::Enter)));
+        assert_eq!(player.poll(), Ok(Some(Action::Event(Event::Enter))));
         assert_eq!(
             player.clipboard.take().as_deref(),
             Some("two\nlines C:\\new ")
@@ -379,7 +429,10 @@ mod tests {
     fn a_drag_takes_the_motions_of_its_round_alone() {
         let mut player =
             Player::new("motion 1 1\nmotion 2 2\nround 1\nmotion 3 3").expect("a script");
-        assert_eq!(player.poll(), Ok(Some(Event::Motion { x: 1, y: 1 })));
+        assert_eq!(
+            player.poll(),
+            Ok(Some(Action::Event(Event::Motion { x: 1, y: 1 })))
+        );
         assert_eq!(player.poll_motion(), Some(Event::Motion { x: 2, y: 2 }));
         assert_eq!(player.poll_motion(), None);
         assert_eq!(player.poll(), Ok(None));
@@ -432,6 +485,12 @@ mod tests {
             "serve gc 0x",
             "serve gc 12 later",
             "hang gc",
+            "resize 0 100",
+            "resize 100 -1",
+            "resize 100",
+            "system 1",
+            "leave 1",
+            "exposed 1",
         ] {
             assert_eq!(
                 Player::new(&format!("enter\n{line}\nquit"))
@@ -478,5 +537,9 @@ mod tests {
         );
         let text = Event::Text("é b".to_owned()).bytes();
         assert_eq!(&text[12..17], "é b\0".as_bytes());
+        let leave = Event::Leave.bytes();
+        assert_eq!((word(&leave, 0), leave[12]), (0x200, 11));
+        let exposed = Event::Exposed.bytes();
+        assert_eq!((word(&exposed, 0), exposed[12]), (0x200, 3));
     }
 }
