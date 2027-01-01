@@ -5,6 +5,7 @@ import contextlib
 import io
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -15,6 +16,7 @@ from typing import cast
 from unittest.mock import patch
 
 from simulation import coverage, game
+from simulation.sanitizers import REFERENCE_STOPS
 
 
 class CoverageTests(unittest.TestCase):
@@ -61,7 +63,6 @@ class CoverageTests(unittest.TestCase):
                 check=True,
             )
             env = dict(os.environ, GCOV_PREFIX_STRIP="0", GCOV_EXIT_AT_ERROR="1")
-            traces: dict[str, coverage.Trace] = {}
             for name, games in (("false", [[]]), ("true", [["x"], ["x"]])):
                 prefix = root / name
                 for number, arguments in enumerate(games):
@@ -75,10 +76,15 @@ class CoverageTests(unittest.TestCase):
                     (prefix / "killed").mkdir()
                     self.assertEqual(coverage.collect(prefix, root / f"{name}.json"), 1)
                 self.assertFalse(prefix.exists())
-                traces[name] = coverage.read_trace(root / f"{name}.json")
-            merged = coverage.merge(traces.values())
+                (root / "traces").mkdir(exist_ok=True)
+                (root / f"{name}.json").rename(root / f"traces/{name}.json")
+            hits: coverage.Hits = {}
+            merged = coverage.merge(
+                coverage.indexed(coverage.read_traces(root / "traces"), hits)
+            )
+            self.assertEqual(list((root / "traces").iterdir()), [])
             self.assertEqual(list(merged), ["original.cpp", "other.cpp", "shared.h"])
-            result = coverage.summarize(merged, traces.items())
+            result = coverage.summarize(merged, hits, ["false", "true"])
             files = {file["file"]: file for file in result["files"]}
             functions = {
                 function["demangled_name"]: function
@@ -125,14 +131,17 @@ class CoverageTests(unittest.TestCase):
             [("a.cpp", 1, "f<int>"), ("a.cpp", 1, "f<char>"), ("a.cpp", 2, "g")]
         )
         second = trace([("a.cpp", 2, "g"), ("b.cpp", 1, "h")])
-        merged = coverage.merge([first, second])
+        hits: coverage.Hits = {}
+        merged = coverage.merge(
+            coverage.indexed(iter((("one", first), ("two", second))), hits)
+        )
         # `g` ran in both, and the inputs keep their own counts.
         self.assertEqual(
             [line for line in merged["a.cpp"]["lines"] if line["line_number"] == 2],
             [{"line_number": 2, "count": 2, "branches": [2, 0], "function_name": "g"}],
         )
         self.assertEqual(second["b.cpp"]["lines"][0]["count"], 1)
-        result = coverage.summarize(merged, iter((("one", first), ("two", second))))
+        result = coverage.summarize(merged, hits, ["one", "two"])
         self.assertEqual(result["totals"]["lines"], 3)
         self.assertEqual(
             result["unique_lines"], {"one": [("a.cpp", 1)], "two": [("b.cpp", 1)]}
@@ -211,70 +220,90 @@ class CoverageTests(unittest.TestCase):
                 coverage.collect(Path(directory), Path(directory) / "report.json")
 
     def test_one_failed_scenario_ends_no_other(self) -> None:
-        """A failure is named in the report, and the original's own chance stop is run again."""
+        """Failures are named in the report. Where the original stops by its own fault, its
+        counters up to there are kept, but only for that stop alone."""
+        stop = REFERENCE_STOPS["town-data-import"]
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            runs: list[str] = []
+            # As a header's own line reads in the log of the coverage build.
+            line = stop.line.replace("src/core/", "/o/src/script/api/../../core/")
+            self.assertNotEqual(line, stop.line)
 
-            def run(scenario: dict[str, str], *_: object, **__: object) -> object:
-                runs.append(scenario["name"])
-                chance = "town-data-import"
-                stops = scenario["name"] == chance and runs.count(chance) < 3
-                failed = scenario["name"] == "broken" or stops
-                return {"passed": not failed, "problems": []}
+            def run(
+                scenario: dict[str, str],
+                _: object,
+                __: object,
+                folder: Path,
+                *___: object,
+            ) -> object:
+                for game_name, code in (("input", 0), ("snapshots", stop.exit)):
+                    run_dir = folder / game_name
+                    run_dir.mkdir()
+                    (run_dir / "stdout.log").write_text(f"{line}\n" if code else "")
+                    (run_dir / "exit-status.json").write_text(
+                        json.dumps({"build": str(root), "exit": code})
+                    )
+                return {"passed": False, "problems": []}
 
-            scenarios = [{"name": name} for name in ("broken", "town-data-import")]
-            with (
-                patch.object(coverage.core, "run_scenario", side_effect=run),
-                contextlib.redirect_stdout(io.StringIO()),
-            ):
-                failed, silent = coverage.measure_all(
-                    cast(list[coverage.core.Scenario], scenarios),
-                    coverage.Original(root / "game", root, root, timeout=1),
-                    jobs=1,
-                )
-            self.assertEqual(runs, ["broken", *["town-data-import"] * 3])
-            self.assertIn("Reference scenario failed: broken", failed["broken"])
+            def measure_all(names: list[str]) -> coverage.Left:
+                with (
+                    patch.object(
+                        coverage.core,
+                        "run_scenario",
+                        side_effect=lambda *a, game_runner: run(*a),
+                    ),
+                    contextlib.redirect_stdout(io.StringIO()),
+                ):
+                    return coverage.measure_all(
+                        cast(
+                            list[coverage.core.Scenario],
+                            [{"name": name} for name in names],
+                        ),
+                        coverage.Original(root / "game", root, root, timeout=1),
+                        jobs=1,
+                    )
+
+            left = measure_all(["broken", "town-data-import"])
+            self.assertIn("scenario failed: broken", left["failed"]["broken"])
             self.assertTrue((root / "runs/broken/result.json").is_file())
-            # The last run passed, and left no counters here.
-            self.assertIn("Missing process coverage", failed["town-data-import"])
-            self.assertEqual(silent, {})
+            # The known stop is no failure of its own; these games left no counters.
+            self.assertIn("Missing process", left["failed"]["town-data-import"])
+            shutil.rmtree(root / "runs")
+            shutil.rmtree(root / "profiles")
+            line = "Reason: Assertion failed at line 1 of src/other.cpp: false"
+            left = measure_all(["town-data-import"])
+            self.assertIn("scenario failed", left["failed"]["town-data-import"])
             text = coverage.markdown(
                 {
                     "totals": coverage.counts([]),
                     "files": [],
                     "unique_lines": {},
-                    "failed": failed,
+                    "failed": {"broken": "RuntimeError: why"},
                     "silent": {"killed": 2},
+                    "stopped": ["ended"],
                 }
             )
-            self.assertIn("which failed (2)", text)
+            self.assertIn("which failed (1)", text)
             self.assertIn("- `broken`: RuntimeError", text)
             self.assertIn("measured in part (1)", text)
             self.assertIn("- `killed`: 2 games", text)
+            self.assertIn("by its own fault: `ended`", text)
 
     def test_show_names_the_scenarios_that_reach_a_line(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             (root / "src").mkdir()
-            (root / "traces").mkdir()
             (root / "src/a.cpp").write_text("one\n\ttwo\nthree\n")
-            names = [f"s{number}" for number in range(8)]
-            for count, name in enumerate(names):
-                lines = [
-                    {
-                        "line_number": number,
-                        "function_name": "f",
-                        "count": count if number == 2 else 0,
-                        "branches": [],
-                    }
-                    for number in (2, 3)
-                ]
-                (root / f"traces/{name}.json").write_text(
-                    json.dumps({"a.cpp": {"lines": lines, "functions": []}})
-                )
+            reached = {f"s{number}": number for number in range(1, 8)}
+            coverage.write_hits({"a.cpp": {2: reached, 3: {}}}, root / "hits")
             (root / "report.json").write_text(
-                json.dumps({"failed": {"broken": "why"}, "silent": {"s0": 1}})
+                json.dumps(
+                    {
+                        "failed": {"broken": "why"},
+                        "silent": {"s1": 1},
+                        "stopped": ["ended"],
+                    }
+                )
             )
             with patch.object(coverage.migration, "REFERENCE", root):
                 self.assertEqual(
@@ -285,7 +314,8 @@ class CoverageTests(unittest.TestCase):
                         "a.cpp:3: three",
                         "    0 scenarios",
                         "Failed and not counted: broken",
-                        "Counted without the games that wrote no counters: s0",
+                        "Counted up to the original's own stop: ended",
+                        "Counted without the games that wrote no counters: s1",
                     ],
                 )
                 with self.assertRaisesRegex(SystemExit, "no measured source"):

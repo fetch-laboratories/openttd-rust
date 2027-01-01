@@ -101,6 +101,12 @@ def build_native_probes(
     import probe
 
     out = probe.output("clock-native", folder)
+    # Without a Rust build there is no configuration to read these from.
+    toolchain = (
+        ["c++", "-DPOINTER_IS_64BIT"]
+        if original_alone
+        else [probe.compiler(), *probe.target_flags()]
+    )
     for policy, defines in POLICIES:
         for label, source in probe.LABELS:
             if original_alone and label != "reference":
@@ -138,13 +144,12 @@ def build_native_probes(
                     bodies.append(text[text.index(start) :])
             (target / "clock-bodies.inc").write_text("\n".join(bodies))
             command = [
-                probe.compiler(),
+                *toolchain,
                 "-std=c++20",
                 # The probes observe subscription and exception semantics and each
                 # policy's assertions, none of which needs optimized code, and
                 # they compile much faster without it.
                 "-O0",
-                *probe.target_flags(),
                 *defines,
                 # `src/error.cpp`'s `FatalError` formats with fmt, which the probe
                 # compiles header-only, as the comparison tools do.

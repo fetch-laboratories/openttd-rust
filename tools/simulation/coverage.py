@@ -10,7 +10,7 @@ import multiprocessing
 import shutil
 import subprocess
 import sys
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from itertools import zip_longest
@@ -19,11 +19,8 @@ from typing import Any, NotRequired, TypedDict, cast
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import migration  # noqa: E402
-from simulation import core  # noqa: E402
+from simulation import core, reference_stops  # noqa: E402
 from simulation.sanitizers import REFERENCE_STOPS  # noqa: E402
-
-# Runs of a scenario in which the original stops by itself, by chance, until it does not.
-ATTEMPTS = 5
 
 
 class Line(TypedDict):
@@ -47,6 +44,8 @@ class Source(TypedDict):
 
 # The sources of the original, by path below `src/`.
 Trace = dict[str, Source]
+# Each source's executable lines, with the scenarios that reach one and how often.
+Hits = dict[str, dict[int, dict[str, int]]]
 
 
 class Counts(TypedDict):
@@ -72,6 +71,7 @@ class Report(TypedDict):
     baseline: NotRequired[dict[str, Any]]
     failed: NotRequired[dict[str, str]]
     silent: NotRequired[dict[str, int]]
+    stopped: NotRequired[list[str]]
 
 
 def counts(lines: list[Line]) -> Counts:
@@ -120,16 +120,19 @@ def merge(traces: Iterable[Trace]) -> Trace:
     }
 
 
-def reached(trace: Trace) -> set[tuple[str, int]]:
-    return {
-        (file, line["line_number"])
-        for file, source in trace.items()
-        for line in source["lines"]
-        if line["count"]
-    }
+def indexed(traces: Iterable[tuple[str, Trace]], hits: Hits) -> Iterator[Trace]:
+    """Pass traces on, entering in `hits` which scenario reaches which line."""
+    for name, trace in traces:
+        for file, source in trace.items():
+            known = hits.setdefault(file, {})
+            for line in source["lines"]:
+                found = known.setdefault(line["line_number"], {})
+                if line["count"]:
+                    found[name] = found.get(name, 0) + line["count"]
+        yield trace
 
 
-def summarize(merged: Trace, scenarios: Iterable[tuple[str, Trace]]) -> Report:
+def summarize(merged: Trace, hits: Hits, scenarios: Iterable[str]) -> Report:
     """Keep physical lines unique across template instances; retain compiler branches."""
     files: list[FileSummary] = []
     for file, source in merged.items():
@@ -148,15 +151,11 @@ def summarize(merged: Trace, scenarios: Iterable[tuple[str, Trace]]) -> Report:
                 ],
             )
         )
-    owners: dict[tuple[str, int], str | None] = {}
-    unique: dict[str, list[tuple[str, int]]] = {}
-    for name, trace in scenarios:
-        unique[name] = []
-        for point in reached(trace):
-            owners[point] = None if point in owners else name
-    for point, owner in sorted(owners.items()):
-        if owner is not None:
-            unique[owner].append(point)
+    unique: dict[str, list[tuple[str, int]]] = {name: [] for name in scenarios}
+    for file in sorted(hits):
+        for number, found in sorted(hits[file].items()):
+            if len(found) == 1:
+                unique[next(iter(found))].append((file, number))
     return {
         "totals": Counts(
             lines=sum(file["lines"] for file in files),
@@ -205,6 +204,12 @@ def markdown(report: Report) -> str:
             f"## Scenarios left out, which failed ({len(failed)})",
             "",
             *[f"- `{name}`: {reason}" for name, reason in failed.items()],
+        ]
+    if stopped := report.get("stopped"):
+        text += [
+            "",
+            "Measured up to where the original stops by its own fault: "
+            + ", ".join(f"`{name}`" for name in stopped),
         ]
     if silent := report.get("silent"):
         text += [
@@ -313,7 +318,7 @@ def collect(prefix: Path, output: Path) -> int:
         shutil.rmtree(process)
         merged = target
     trace = read_counters(merged)
-    if not reached(trace):
+    if not any(line["count"] for source in trace.values() for line in source["lines"]):
         raise RuntimeError(f"Empty original coverage: {output}")
     output.write_text(json.dumps(trace))
     shutil.rmtree(prefix)
@@ -330,8 +335,22 @@ class Original:
     timeout: int
 
 
-def measure(scenario: Mapping[str, Any], original: Original) -> None:
-    """Run a scenario on the instrumented original and leave its counters in `profiles/`."""
+def own_stop(name: str, folder: Path, build: Path) -> bool:
+    """Whether a scenario failed only where the original stops by its own fault."""
+    if (stop := REFERENCE_STOPS.get(name)) is None:
+        return False
+    ended = [
+        (code, code == stop.exit and stop.proven(game))
+        for _, game, code in reference_stops.games(folder, {"reference": build})
+    ]
+    return any(proven for _, proven in ended) and all(
+        code == 0 or proven for code, proven in ended
+    )
+
+
+def measure(scenario: Mapping[str, Any], original: Original) -> bool:
+    """Run a scenario on the instrumented original and leave its counters in `profiles/`.
+    Returns whether the original stopped by its own fault, as it may in REFERENCE_STOPS."""
     name = scenario["name"]
     folder = original.out / "runs" / name
     folder.mkdir(parents=True)
@@ -377,45 +396,49 @@ def measure(scenario: Mapping[str, Any], original: Original) -> None:
     finally:
         migration.SCENARIO_COVERAGE_PREFIX.reset(token)
     (folder / "result.json").write_text(json.dumps(result, indent=2) + "\n")
-    print(f"coverage {name}: {'ok' if result['passed'] else 'FAIL'}", flush=True)
-    if not result["passed"]:
+    stopped = not result["passed"] and own_stop(name, folder, original.runtime)
+    outcome = "ok" if result["passed"] else "original stopped" if stopped else "FAIL"
+    print(f"coverage {name}: {outcome}", flush=True)
+    if not result["passed"] and not stopped:
         raise RuntimeError(
             f"Reference scenario failed: {name}; see {folder / 'result.json'}"
         )
     shutil.rmtree(folder)
+    return stopped
 
 
-def measure_all(
-    scenarios: list[core.Scenario], original: Original, jobs: int
-) -> tuple[dict[str, str], dict[str, int]]:
-    """Measure every scenario; one failure ends no other. Returns why each that failed did,
-    and how many games of each other one wrote no counters."""
-    failed: dict[str, str] = {}
-    silent: dict[str, int] = {}
+class Left(TypedDict):
+    """What a run did not measure."""
+
+    # Why each scenario that failed did.
+    failed: dict[str, str]
+    # How many games of a scenario wrote no counters.
+    silent: dict[str, int]
+    # The scenarios that end early, where the original stops by its own fault.
+    stopped: list[str]
+
+
+def measure_all(scenarios: list[core.Scenario], original: Original, jobs: int) -> Left:
+    """Measure every scenario; one failure ends no other."""
+    left = Left(failed={}, silent={}, stopped=[])
     out = original.out
 
     def one(scenario: core.Scenario) -> None:
         name = scenario["name"]
-        profiles = out / "profiles" / name
-        # The original may stop by chance here, as a sanitized run expects it to.
-        attempts = ATTEMPTS if name in REFERENCE_STOPS else 1
         try:
-            for attempt in range(1, attempts + 1):
-                try:
-                    measure(scenario, original)
-                    break
-                except RuntimeError:
-                    if attempt == attempts:
-                        raise
-                    shutil.rmtree(out / "runs" / name)
-                    shutil.rmtree(profiles)
+            stopped = measure(scenario, original)
             # A process of its own: reading the counters is Python work.
-            trace = out / "traces" / f"{name}.json"
-            if games := reader.submit(collect, profiles, trace).result():
-                silent[name] = games
-        except Exception as error:  # noqa: BLE001
-            failed[name] = f"{type(error).__name__}: {error}"
-            print(f"coverage {name}: left out, {failed[name]}", flush=True)
+            silent = reader.submit(
+                collect, out / "profiles" / name, out / "traces" / f"{name}.json"
+            ).result()
+        except (OSError, RuntimeError, ValueError) as error:
+            left["failed"][name] = f"{type(error).__name__}: {error}"
+            print(f"coverage {name}: left out, {left['failed'][name]}", flush=True)
+            return
+        if stopped:
+            left["stopped"].append(name)
+        if silent:
+            left["silent"][name] = silent
 
     with (
         concurrent.futures.ProcessPoolExecutor(
@@ -424,11 +447,26 @@ def measure_all(
         concurrent.futures.ThreadPoolExecutor(jobs) as pool,
     ):
         list(pool.map(one, scenarios))
-    return dict(sorted(failed.items())), dict(sorted(silent.items()))
+    return Left(
+        failed=dict(sorted(left["failed"].items())),
+        silent=dict(sorted(left["silent"].items())),
+        stopped=sorted(left["stopped"]),
+    )
 
 
-def read_trace(path: Path) -> Trace:
-    return cast(Trace, json.loads(path.read_text()))
+def read_traces(folder: Path) -> Iterator[tuple[str, Trace]]:
+    """Each scenario's trace in turn, dropped once it is read: they take gigabytes."""
+    for path in sorted(folder.glob("*.json")):
+        yield path.stem, json.loads(path.read_text())
+        path.unlink()
+
+
+def write_hits(hits: Hits, folder: Path) -> None:
+    """A file for each source, so that `show` reads only those it is asked for."""
+    for file, lines in hits.items():
+        path = folder / f"{file}.json"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(lines))
 
 
 def show(run: Path, places: list[str]) -> list[str]:
@@ -438,26 +476,20 @@ def show(run: Path, places: list[str]) -> list[str]:
         file, _, numbers = place.removeprefix("src/").rpartition(":")
         first, _, last = numbers.partition("-")
         wanted.setdefault(file, set()).update(range(int(first), int(last or first) + 1))
-    hits: dict[tuple[str, int], dict[str, int]] = {}
-    for path in sorted((run / "traces").glob("*.json")):
-        trace = read_trace(path)
-        for file, lines in wanted.items():
-            if file not in trace:
-                raise SystemExit(f"{file} is no measured source of the original")
-            for line in trace[file]["lines"]:
-                if line["line_number"] in lines:
-                    found = hits.setdefault((file, line["line_number"]), {})
-                    if line["count"]:
-                        found[path.stem] = found.get(path.stem, 0) + line["count"]
     text = []
-    for (file, number), found in sorted(hits.items()):
+    for file, numbers in sorted(wanted.items()):
+        if not (index := run / "hits" / f"{file}.json").is_file():
+            raise SystemExit(f"{file} is no measured source of the original")
+        lines: dict[str, dict[str, int]] = json.loads(index.read_text())
         source = (migration.REFERENCE / "src" / file).read_text().splitlines()
-        most = sorted(found, key=lambda name: (-found[name], name))
-        text += [
-            f"{file}:{number}: {source[number - 1].strip()}",
-            f"    {len(found)} scenarios"
-            + "".join(f", {name} {found[name]}" for name in most),
-        ]
+        for number in sorted(numbers & {int(line) for line in lines}):
+            found = lines[str(number)]
+            most = sorted(found, key=lambda name: (-found[name], name))
+            text += [
+                f"{file}:{number}: {source[number - 1].strip()}",
+                f"    {len(found)} scenarios"
+                + "".join(f", {name} {found[name]}" for name in most),
+            ]
     return text + left_out(run)
 
 
@@ -468,6 +500,7 @@ def left_out(run: Path) -> list[str]:
         f"{limit}: {', '.join(names)}"
         for limit, names in (
             ("Failed and not counted", report["failed"]),
+            ("Counted up to the original's own stop", report["stopped"]),
             ("Counted without the games that wrote no counters", report["silent"]),
         )
         if names
@@ -515,23 +548,24 @@ def main() -> int:
                 for scenario in scenarios:
                     if module.uses_ai(scenario):
                         scenario["scenario_ai"] = str(frozen)
-        failed, silent = measure_all(
+        left = measure_all(
             scenarios, Original(binary, runtime, out, args.timeout), args.jobs
         )
-        traces = sorted((out / "traces").glob("*.json"))
-        report = summarize(
-            merge(map(read_trace, traces)),
-            ((path.stem, read_trace(path)) for path in traces),
-        )
-        report.update(baseline=migration.BASELINE, failed=failed, silent=silent)
+        names = [path.stem for path in (out / "traces").glob("*.json")]
+        hits: Hits = {}
+        merged = merge(indexed(read_traces(out / "traces"), hits))
+        report = summarize(merged, hits, sorted(names))
+        report.update(baseline=migration.BASELINE, **left)
+        write_hits(hits, out / "hits")
         (out / "report.json").write_text(json.dumps(report, indent=2) + "\n")
         (out / "summary.md").write_text(markdown(report))
         migration.ensure_reference()
         # The adapters are games of half a gigabyte each.
         shutil.rmtree(runtime)
-        shutil.rmtree(out / "profiles")
+        for name in ("profiles", "scenario-ai", "traces"):
+            shutil.rmtree(out / name, ignore_errors=True)
     print(f"Coverage report: {out / 'summary.md'}", flush=True)
-    return int(bool(failed))
+    return int(bool(left["failed"]))
 
 
 if __name__ == "__main__":

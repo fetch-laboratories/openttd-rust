@@ -72,7 +72,7 @@ Length/nesting/complexity are unmeasured. Use `--write` on failing ratchets or `
 
 ## Original simulation coverage
 
-`python3 tools/migration.py coverage --jobs 4` (`--timeout`, default 1800s) writes what the default scenarios execute of the original (`src/` without `3rdparty/`) to `.local/coverage`; a scenario that fails is named in the report and left out, and the exit status is 1. `python3 tools/simulation/coverage.py --show station_cmd.cpp:5040 economy.cpp:550-640` then lists the scenarios that reach those lines: ask it before planning work from a line of #156's lists. Re-measure when inputs change; not equivalence or integration evidence.
+`python3 tools/migration.py coverage --jobs 4` (`--timeout`, default 1800s) writes what the default scenarios execute of the original (`src/` without `3rdparty/`) to `.local/coverage`; the report names a scenario that fails and is left out, and then the exit status is 1, and one that is measured in part. `python3 tools/simulation/coverage.py --show station_cmd.cpp:5040 economy.cpp:550-640` then lists the scenarios that reach those lines: ask it before planning work from a line of #156's lists. Re-measure when inputs change; not equivalence or integration evidence.
 
 ## Compiler cache
 
