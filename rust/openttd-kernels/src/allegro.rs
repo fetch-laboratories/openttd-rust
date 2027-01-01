@@ -5,15 +5,17 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-//! What the sound and the music driver share of the Allegro library.
+//! What the video, sound and music drivers share of the Allegro library.
 //!
 //! The feature `allegro` builds this module, and `CMake` sets it where it finds the library.
 //!
 //! # Contract
 //!
 //! The main thread starts and stops the drivers while no game thread runs, and the game's side
-//! makes every other call under the game-state mutex, so one thread at a time calls the library
-//! and reaches the statics of the drivers' modules.
+//! makes every other call under the game-state mutex (except Allegro's X11 close-button callback
+//! in [`crate::allegro_v`], which records its request in an atomic counter without touching
+//! `GameState`), so one thread at a time calls the library and reaches the statics of the drivers'
+//! modules.
 
 use crate::debug::{Bytes, debug};
 use crate::game_state::GameState;
@@ -61,9 +63,6 @@ allegro_functions! {
 }
 
 /// There are multiple modules that might be using Allegro and Allegro can only be initiated once.
-/// The C++ video driver counts here too.
-#[expect(unsafe_code, reason = "a static C++ reaches by its symbol")]
-#[unsafe(export_name = "_allegro_instance_count")]
 static ALLEGRO_INSTANCE_COUNT: GameState<c_int> = GameState::new(0);
 
 /// `allegro_id`: the name and version of the installed library.
@@ -75,16 +74,17 @@ pub(crate) fn version() -> &'static CStr {
 
 /// `allegro_error`.
 #[expect(unsafe_code, reason = "reads the library's string")]
-fn last_error() -> Vec<u8> {
+pub(crate) fn last_error() -> Vec<u8> {
     // SAFETY: The module's contract; the library terminates its message.
     unsafe { CStr::from_ptr((&raw const allegro_error).cast()) }
         .to_bytes()
         .to_vec()
 }
 
-/// Set up the library for a driver of sound or music, which counts from then on, and its sound.
+/// Set up the Allegro core library (without initializing sound) and increment the active driver
+/// count.
 #[expect(unsafe_code, reason = "calls the Allegro library")]
-pub(crate) fn install() -> Result<(), &'static str> {
+pub(crate) fn install_core() -> Result<(), &'static str> {
     // SAFETY: The module's contract, and the C runtime's address of `errno`.
     unsafe {
         let instance_count = ALLEGRO_INSTANCE_COUNT.get();
@@ -105,7 +105,16 @@ pub(crate) fn install() -> Result<(), &'static str> {
             return Err("Failed to set up Allegro");
         }
         *instance_count += 1;
+    }
+    Ok(())
+}
 
+/// Set up the library for a driver of sound or music, which counts from then on, and its sound.
+#[expect(unsafe_code, reason = "calls the Allegro library")]
+pub(crate) fn install() -> Result<(), &'static str> {
+    install_core()?;
+    // SAFETY: The module's contract.
+    unsafe {
         /* Initialise the sound */
         if install_sound(DIGI_AUTODETECT, MIDI_AUTODETECT, null()) != 0 {
             debug!(

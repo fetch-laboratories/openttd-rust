@@ -14,7 +14,6 @@ add_subdirectory(game)
 add_subdirectory(lang)
 add_subdirectory(linkgraph)
 add_subdirectory(misc)
-add_subdirectory(music)
 add_subdirectory(network)
 add_subdirectory(newgrf)
 add_subdirectory(os)
@@ -57,8 +56,6 @@ add_files(
     cargopacket.h
     cargotype.cpp
     cargotype.h
-    cheat_func.h
-    cheat_gui.cpp
     cheat_type.h
     clear_map.h
     command.cpp
@@ -68,7 +65,6 @@ add_files(
     company_cmd.cpp
     company_cmd.h
     company_func.h
-    company_gui.cpp
     company_gui.h
     company_manager_face.h
     company_type.h
@@ -76,7 +72,6 @@ add_files(
     console_internal.h
     console_type.h
     crashlog.cpp
-    crashlog.h
     currency.cpp
     currency.h
     debug.cpp
@@ -91,8 +86,6 @@ add_files(
     disaster_vehicle.cpp
     disaster_vehicle.h
     dock_cmd.h
-    driver.cpp
-    driver.h
     dropdown.cpp
     dropdown_common_type.h
     dropdown_func.h
@@ -174,7 +167,6 @@ add_files(
     rust/services.cpp
     rust/witness.cpp
     rust/video_driver_ffi.h
-    rust/video_driver_table.h
     rust/vehicle_services.cpp
     rust/vehicle_services.h
     rust/vehicle_ffi.h
@@ -216,7 +208,6 @@ add_files(
     md5_type.h
     misc_cmd.h
     mixer.h
-    music_gui.cpp
     newgrf.cpp
     newgrf.h
     newgrf_airport.cpp
@@ -338,7 +329,6 @@ add_files(
     signs_cmd.h
     signs_func.h
     signs_type.h
-    slider_func.h
     slope_func.h
     slope_type.h
     smallmap_gui.h
@@ -383,7 +373,6 @@ add_files(
     texteff.hpp
     textfile_gui.h
     textfile_type.h
-    thread.h
     tile_cmd.h
     tile_map.cpp
     tile_map.h

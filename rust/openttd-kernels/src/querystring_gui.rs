@@ -22,7 +22,12 @@ use crate::gfx_func::screen::fill_draw_pixel_info;
 use crate::gfx_func::shapes::gfx_fill_rect;
 use crate::gfx_func::sprites::draw_sprite_ignore_padding;
 use crate::gfx_func::text::{TextStyle, draw_string};
-use crate::gfx_type::{Fill, FontSize, SpriteID, StringAlignment, TextColour, WindowKeyCodes};
+#[cfg(all(
+    not(openttd_dedicated),
+    any(windows, feature = "sdl2", feature = "allegro")
+))]
+use crate::gfx_type::WindowKeyCodes;
+use crate::gfx_type::{Fill, FontSize, SpriteID, StringAlignment, TextColour};
 use crate::industrytype::NativeVec;
 use crate::language::current_text_dir;
 use crate::math::is_inside_mm;
@@ -34,7 +39,12 @@ use crate::settings_type::settings_client;
 use crate::sprites::{PAL_NONE, SPR_IMG_DELETE_LEFT, SPR_IMG_DELETE_RIGHT};
 use crate::stringfilter_type::StringFilter;
 use crate::strings_type::StringID;
-use crate::textbuf_type::{HandleKeyPressResult, Textbuf, clipboard_for};
+use crate::textbuf_type::Textbuf;
+#[cfg(all(
+    not(openttd_dedicated),
+    any(windows, feature = "sdl2", feature = "allegro")
+))]
+use crate::textbuf_type::{HandleKeyPressResult, clipboard_for};
 use crate::widget::get_scaled_sprite_size;
 use crate::widget_type::{WidgetRef, WidgetType};
 use crate::window::handler::WindowHandler;
@@ -287,6 +297,10 @@ impl QueryStringRef {
     }
 
     /// `text.HandleKeyPress(key, keycode)`.
+    #[cfg(all(
+        not(openttd_dedicated),
+        any(windows, feature = "sdl2", feature = "allegro")
+    ))]
     pub(crate) fn handle_key_press(
         self,
         key: u32,

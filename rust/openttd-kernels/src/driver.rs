@@ -8,25 +8,18 @@
 //! Base for all driver handling (`driver.cpp`, `driver.h`), with the settings that `driver.cpp`
 //! defines: the drivers' names, the resolution and the emulated right click.
 //!
-//! Rust owns the map of the drivers' factories and the active driver of each type. All sound and
-//! music drivers and the null and dedicated video drivers are Rust's; the remaining video drivers
-//! are C++ objects behind [`Services`] and [`crate::video_driver::Services`], until #1522 ports
-//! them.
+//! Rust owns the map of the drivers' factories, the active driver of each type, and process-exit
+//! driver destruction via ISO C `atexit`. All sound, music and video drivers are Rust's.
 //!
 //! # Contract
 //!
-//! - C++ factories register themselves from their constructors, before `main`, and unregister
-//!   from their destructors, at the end of the process. A factory's address is one that
-//!   registered and has not unregistered; a driver's is one that `create_instance` returned and
-//!   `destroy` has not taken. The text of their names lives for the process.
-//! - [`Services`] is bound before `main`, for the process.
 //! - Drivers are selected, stopped and destroyed on the main thread while no game thread runs.
 //!   The one exception is a crash, whose handler stops the active drivers on the thread that
 //!   crashed, as the original's does.
-//! - No borrow of the map or of the active drivers is held while a driver or a service runs, as
-//!   that may end the game, and the end of the process comes back here.
-//! - C++ reads and writes the settings in place. The game-state mutex serializes every access,
-//!   and a view of a string ends before the next assignment.
+//! - No borrow of the map or of the active drivers is held while a driver runs, as that may end
+//!   the game, and the end of the process comes back here.
+//! - The game-state mutex serializes every setting access, and a view of a string ends before the
+//!   next assignment.
 
 use crate::byte_strings::native_str_equals_ignore_case;
 use crate::debug::{Bytes, debug, format};
@@ -35,14 +28,13 @@ use crate::error_func::user_error;
 use crate::fileio_func::{fio_find_full_path, fio_fopen_file, fio_remove};
 use crate::fileio_type::Subdirectory;
 use crate::fmt::compute_width;
-use crate::game_state::{GameState, ServiceSlot};
+use crate::game_state::GameState;
 use crate::geometry_type::Dimension;
 use crate::industrytype::NativeVec;
 use crate::integer::parse_integer;
-#[cfg(all(feature = "sdl2", not(openttd_dedicated)))]
+#[cfg(all(not(openttd_dedicated), any(feature = "sdl2", feature = "allegro")))]
 use crate::math::delta;
 use crate::music_driver::MusicDriver;
-use crate::services::{ByteSpan, ffi_slice};
 use crate::sound_driver::SoundDriver;
 use crate::strings_func::get_encoded_string;
 use crate::table::strings::{
@@ -53,7 +45,6 @@ use crate::video_driver::{VIDEO_HW_ACCEL, VideoDriver};
 use openttd_core::string_consumer::StringConsumer;
 use std::borrow::Cow;
 use std::collections::BTreeMap;
-use std::ffi::c_void;
 use std::io::Write as _;
 use std::ptr::null_mut;
 use std::rc::Rc;
@@ -62,15 +53,11 @@ use std::sync::atomic::{AtomicBool, AtomicPtr, Ordering};
 /// `_ini_videodriver`: the video driver as stored in the configuration file.
 pub(crate) static INI_VIDEODRIVER: GameState<NativeVec<u8>> = GameState::new(NativeVec::new());
 /// `_cur_resolution`: the current resolution.
-#[expect(unsafe_code, reason = "a static C++ reaches by its symbol")]
-#[unsafe(export_name = "_cur_resolution")]
 pub(crate) static CUR_RESOLUTION: GameState<Dimension> = GameState::new(Dimension {
     width: 0,
     height: 0,
 });
 /// `_rightclick_emulate`: whether right clicking is emulated.
-#[expect(unsafe_code, reason = "a static C++ reaches by its symbol")]
-#[unsafe(export_name = "_rightclick_emulate")]
 pub(crate) static RIGHTCLICK_EMULATE: GameState<bool> = GameState::new(false);
 /// `_ini_sounddriver`: the sound driver as stored in the configuration file.
 pub(crate) static INI_SOUNDDRIVER: GameState<NativeVec<u8>> = GameState::new(NativeVec::new());
@@ -80,7 +67,10 @@ pub(crate) static INI_MUSICDRIVER: GameState<NativeVec<u8>> = GameState::new(Nat
 pub(crate) static INI_BLITTER: GameState<NativeVec<u8>> = GameState::new(NativeVec::new());
 
 /// Default list of resolutions when the platform reports none (`default_resolutions`).
-#[cfg(all(not(openttd_dedicated), any(feature = "sdl2", windows)))]
+#[cfg(all(
+    not(openttd_dedicated),
+    any(feature = "sdl2", windows, feature = "allegro")
+))]
 pub(crate) const DEFAULT_RESOLUTIONS: [Dimension; 11] = [
     Dimension {
         width: 640,
@@ -132,7 +122,7 @@ pub(crate) const DEFAULT_RESOLUTIONS: [Dimension; 11] = [
 static RESOLUTIONS: GameState<Vec<Dimension>> = GameState::new(Vec::new());
 
 /// `_rightclick_emulate`: whether right clicking is emulated.
-#[cfg(all(feature = "sdl2", not(openttd_dedicated)))]
+#[cfg(all(not(openttd_dedicated), any(feature = "sdl2", feature = "allegro")))]
 #[expect(unsafe_code, reason = "one load of the serialized driver setting")]
 pub(crate) fn rightclick_emulate() -> bool {
     // SAFETY: The module's contract.
@@ -196,6 +186,13 @@ pub(crate) fn set_cur_resolution(dim: Dimension) {
 }
 
 /// Mutate `_resolutions` without letting a borrow escape.
+#[cfg(any(
+    test,
+    all(
+        not(openttd_dedicated),
+        any(windows, feature = "sdl2", feature = "allegro")
+    )
+))]
 #[expect(unsafe_code, reason = "borrows the serialized resolution list")]
 fn with_resolutions_mut<R>(body: impl FnOnce(&mut Vec<Dimension>) -> R) -> R {
     // SAFETY: The module's contract; `body` calls nothing that reenters here.
@@ -211,7 +208,7 @@ fn with_resolutions<R>(body: impl FnOnce(&[Dimension]) -> R) -> R {
 }
 
 /// Clamp `(w, h)` to the closest available resolution in `_resolutions` without allocating.
-#[cfg(all(feature = "sdl2", not(openttd_dedicated)))]
+#[cfg(all(not(openttd_dedicated), any(feature = "sdl2", feature = "allegro")))]
 pub(crate) fn find_closest_resolution(w: &mut u32, h: &mut u32) {
     with_resolutions(|resolutions| {
         if resolutions.is_empty() {
@@ -260,7 +257,30 @@ pub(crate) fn resolutions() -> Vec<Dimension> {
     with_resolutions(<[Dimension]>::to_vec)
 }
 
+/// Clear `_resolutions` in place without releasing its capacity.
+#[cfg(all(not(openttd_dedicated), feature = "allegro"))]
+pub(crate) fn clear_resolutions() {
+    with_resolutions_mut(Vec::clear);
+}
+
+/// Append `dim` to `_resolutions` in place if it is not already present.
+#[cfg(all(not(openttd_dedicated), feature = "allegro"))]
+pub(crate) fn push_resolution_unique(dim: Dimension) {
+    with_resolutions_mut(|resolutions| {
+        if !resolutions.contains(&dim) {
+            resolutions.push(dim);
+        }
+    });
+}
+
 /// `SortResolutions`: sort `_resolutions` and remove any duplicates from the list.
+#[cfg(any(
+    test,
+    all(
+        not(openttd_dedicated),
+        any(windows, feature = "sdl2", feature = "allegro")
+    )
+))]
 pub(crate) fn sort_resolutions() {
     with_resolutions_mut(|resolutions| {
         resolutions.sort_by(|&a, &b| a.cmp_original(b));
@@ -269,6 +289,13 @@ pub(crate) fn sort_resolutions() {
 }
 
 /// Replace `_resolutions` with `list` and sort and deduplicate it.
+#[cfg(any(
+    test,
+    all(
+        not(openttd_dedicated),
+        any(windows, feature = "sdl2", feature = "allegro")
+    )
+))]
 pub(crate) fn set_resolutions(list: &[Dimension]) {
     with_resolutions_mut(|resolutions| {
         resolutions.clear();
@@ -297,34 +324,6 @@ pub fn toggle_full_screen(fs: bool) -> bool {
 
 /// Filename to test if we crashed last time we tried to use hardware acceleration.
 const HWACCELERATION_TEST_FILE: &[u8] = b"hwaccel.dat";
-
-crate::abi::service_table! {
-    fn abi_service_table;
-    /// The drivers that are C++ objects: a `DriverFactoryBase *` makes them, and a `Driver *` is
-    /// one.
-    "OpenTTDDriverServices" ["driver"] => pub struct Services {
-        /// `factory->CreateInstance()`, which the caller owns.
-        pub create_instance: extern "C" fn(*const c_void) -> *mut c_void,
-        /// `delete driver`.
-        pub destroy: extern "C" fn(*mut c_void),
-        /// `driver->Start(parm)` with the parameters at the pointer: whether the driver
-        /// started. The sink takes the error message of one that did not.
-        pub start: extern "C" fn(*mut c_void, *const ByteSpan, usize, extern "C" fn(*mut c_void, *const u8, usize), *mut c_void) -> u8,
-        /// `driver->Stop()`.
-        pub stop: extern "C" fn(*mut c_void),
-        /// `factory->UsesHardwareAcceleration()`.
-        pub uses_hardware_acceleration: extern "C" fn(*const c_void) -> u8,
-    }
-}
-
-static SERVICES: ServiceSlot<Services> = ServiceSlot::null();
-
-/// The bound table.
-#[expect(unsafe_code, reason = "reads the bound native table")]
-pub(crate) fn services() -> &'static Services {
-    // SAFETY: The module's contract.
-    unsafe { SERVICES.table() }
-}
 
 /// `Driver::Type`: the type of driver.
 #[repr(transparent)]
@@ -372,8 +371,6 @@ pub(crate) enum Maker {
         driver: &'static &'static dyn VideoDriver,
         uses_hardware_acceleration: bool,
     },
-    /// A C++ `DriverFactoryBase`.
-    Native(*const c_void),
 }
 
 impl DriverFactory {
@@ -383,7 +380,6 @@ impl DriverFactory {
             Maker::Music(driver) => Driver::Music(driver),
             Maker::Sound(driver) => Driver::Sound(driver),
             Maker::Video { driver, .. } => Driver::Video(driver),
-            Maker::Native(factory) => Driver::Native((services().create_instance)(factory)),
         }
     }
 
@@ -395,7 +391,6 @@ impl DriverFactory {
                 uses_hardware_acceleration,
                 ..
             } => uses_hardware_acceleration,
-            Maker::Native(factory) => (services().uses_hardware_acceleration)(factory) != 0,
         }
     }
 }
@@ -409,35 +404,17 @@ enum Driver {
     Sound(&'static dyn SoundDriver),
     /// Likewise, behind a thin static slot.
     Video(&'static &'static dyn VideoDriver),
-    /// A C++ `Driver`, which its holder destroys.
-    Native(*mut c_void),
 }
 
 impl Driver {
     /// `Start`: start this driver with the parameters passed to it, or an error message.
     fn start(self, parm: &[&[u8]]) -> Result<(), Vec<u8>> {
-        /// Append the bytes to the message.
-        #[expect(unsafe_code, reason = "a sink over a live message and live bytes")]
-        extern "C" fn append(message: *mut c_void, bytes: *const u8, length: usize) {
-            // SAFETY: `start` passes its own message, and the service lends live bytes.
-            unsafe { (*message.cast::<Vec<u8>>()).extend_from_slice(ffi_slice(bytes, length)) };
-        }
         match self {
             Self::Music(driver) => driver
                 .start(parm)
                 .map_err(|error| error.as_bytes().to_vec()),
             Self::Sound(driver) => driver.start(parm).map_err(Cow::into_owned),
             Self::Video(driver) => driver.start(parm).map_err(Cow::into_owned),
-            Self::Native(driver) => {
-                let parm: Vec<ByteSpan> = parm.iter().map(|parm| ByteSpan::of(parm)).collect();
-                let mut error = Vec::new();
-                let target = (&raw mut error).cast();
-                if (services().start)(driver, parm.as_ptr(), parm.len(), append, target) != 0 {
-                    Ok(())
-                } else {
-                    Err(error)
-                }
-            }
         }
     }
 
@@ -447,7 +424,6 @@ impl Driver {
             Self::Music(driver) => driver.stop(),
             Self::Sound(driver) => driver.stop(),
             Self::Video(driver) => driver.stop(),
-            Self::Native(driver) => (services().stop)(driver),
         }
     }
 
@@ -455,8 +431,8 @@ impl Driver {
     fn destroy(self) {
         match self {
             Self::Music(driver) => driver.destroy(),
-            Self::Sound(_) | Self::Video(_) => {}
-            Self::Native(driver) => (services().destroy)(driver),
+            Self::Sound(_) => {}
+            Self::Video(driver) => driver.destroy(),
         }
     }
 }
@@ -540,15 +516,42 @@ impl Active {
 /// `GetActiveDriver`: the active driver of each type.
 static ACTIVE_DRIVERS: GameState<[Option<Active>; DriverType::ALL.len()]> =
     GameState::new([None; DriverType::ALL.len()]);
-/// Bit 0 marks a Rust video driver slot (`&'static &'static dyn VideoDriver`) in
-/// [`ACTIVE_VIDEO_INSTANCE`]; both static slots and C++ `NativeVideoDriver` objects are
-/// pointer-aligned, so bit 0 is always 0 on real pointers.
-const RUST_VIDEO_TAG: usize = 1;
 
-/// The discriminated active video driver for Rust dispatch, published in one atomic so any thread
-/// reads it in one load: null for none, bit 0 set for a static `&'static &'static dyn VideoDriver`,
-/// bit 0 clear for a C++ `NativeVideoDriver *`.
-static ACTIVE_VIDEO_INSTANCE: AtomicPtr<c_void> = AtomicPtr::new(null_mut());
+/// Whether [`destroy_active_drivers_at_exit`] has been registered with ISO C `atexit`.
+static ATEXIT_REGISTERED: AtomicBool = AtomicBool::new(false);
+
+/// The active video driver for Rust dispatch, published in one atomic so any thread reads it in
+/// one load: null for none, or the address of a static `&'static dyn VideoDriver` slot.
+static ACTIVE_VIDEO_INSTANCE: AtomicPtr<&'static dyn VideoDriver> = AtomicPtr::new(null_mut());
+
+/// Register process-exit destruction of active drivers once via ISO C `atexit`.
+#[expect(
+    unsafe_code,
+    reason = "registers process-exit driver cleanup via ISO C atexit"
+)]
+fn ensure_atexit_registered() {
+    if !ATEXIT_REGISTERED.swap(true, Ordering::AcqRel) {
+        // SAFETY: `destroy_active_drivers_at_exit` is a plain `extern "C" fn()` living for the
+        // process.
+        unsafe { libc::atexit(destroy_active_drivers_at_exit) };
+    }
+}
+
+/// ISO C `atexit` hook destroying active drivers in reverse type order.
+extern "C" fn destroy_active_drivers_at_exit() {
+    destroy_active_drivers();
+}
+
+/// Destroy all active drivers in reverse `DriverType` order (video, sound, music), matching the
+/// destruction order of `GetActiveDriver`'s array at process exit.
+pub(crate) fn destroy_active_drivers() {
+    for r#type in DriverType::ALL.into_iter().rev() {
+        if let Some(active) = active_driver(r#type) {
+            active.driver.destroy();
+            exchange_active_driver(r#type, None);
+        }
+    }
+}
 
 /// `GetActiveDriver(type)`: get the active driver for the given type.
 #[expect(unsafe_code, reason = "copies a value of the serialized state")]
@@ -560,17 +563,15 @@ fn active_driver(r#type: DriverType) -> Option<Active> {
 /// `std::exchange(GetActiveDriver(type), active)`.
 #[expect(unsafe_code, reason = "exchanges a value of the serialized state")]
 fn exchange_active_driver(r#type: DriverType, active: Option<Active>) -> Option<Active> {
+    if active.is_some() {
+        ensure_atexit_registered();
+    }
     // SAFETY: The module's contract; no borrow leaves the statement.
     let old =
         unsafe { std::mem::replace(&mut (*ACTIVE_DRIVERS.get())[usize::from(r#type.0)], active) };
     if r#type == DriverType::DT_VIDEO {
-        const { assert!(align_of::<&'static dyn VideoDriver>() >= 2) };
         let instance = match active.map(|active| active.driver) {
-            Some(Driver::Video(driver)) => std::ptr::from_ref(driver)
-                .cast::<c_void>()
-                .cast_mut()
-                .map_addr(|addr| addr | RUST_VIDEO_TAG),
-            Some(Driver::Native(driver)) => driver,
+            Some(Driver::Video(driver)) => std::ptr::from_ref(driver).cast_mut(),
             _ => null_mut(),
         };
         ACTIVE_VIDEO_INSTANCE.store(instance, Ordering::Release);
@@ -605,20 +606,13 @@ pub(crate) fn active_sound_driver() -> Option<&'static dyn SoundDriver> {
     unsafe_code,
     reason = "reads the static `&'static dyn VideoDriver` published by `exchange_active_driver`"
 )]
-pub(crate) fn active_video_driver() -> Option<crate::video_driver::Instance> {
-    let tagged = ACTIVE_VIDEO_INSTANCE.load(Ordering::Acquire);
-    if tagged.is_null() {
+pub(crate) fn active_video_driver() -> Option<&'static dyn VideoDriver> {
+    let slot = ACTIVE_VIDEO_INSTANCE.load(Ordering::Acquire);
+    if slot.is_null() {
         return None;
     }
-    if tagged.addr() & RUST_VIDEO_TAG != 0 {
-        let slot = tagged
-            .map_addr(|addr| addr & !RUST_VIDEO_TAG)
-            .cast::<&'static dyn VideoDriver>();
-        // SAFETY: `exchange_active_driver` tagged a `&'static &'static dyn VideoDriver` with
-        // `RUST_VIDEO_TAG`.
-        return Some(crate::video_driver::Instance::Rust(unsafe { *slot }));
-    }
-    Some(crate::video_driver::Instance::Native(tagged))
+    // SAFETY: `exchange_active_driver` stored a `&'static &'static dyn VideoDriver` slot pointer.
+    Some(unsafe { *slot })
 }
 
 /// `GetDriverParam`: get a string parameter the list of parameters. `parm` holds the parameters
@@ -637,7 +631,10 @@ fn parameter_value<'a>(p: &'a [u8], name: &[u8]) -> Option<&'a [u8]> {
 }
 
 /// `GetDriverParamBool`: get a boolean parameter from the list of parameters.
-#[cfg(all(not(openttd_dedicated), any(feature = "sdl2", windows)))]
+#[cfg(all(
+    not(openttd_dedicated),
+    any(feature = "sdl2", windows, feature = "allegro")
+))]
 pub(crate) fn get_driver_param_bool(parm: &[&[u8]], name: &[u8]) -> bool {
     get_driver_param(parm, name).is_some()
 }
@@ -843,6 +840,10 @@ pub(crate) fn shutdown_drivers() {
 }
 
 /// `MarkVideoDriverOperational`: mark the current video driver as operational.
+#[cfg(all(
+    not(openttd_dedicated),
+    any(windows, feature = "sdl2", feature = "allegro")
+))]
 pub(crate) fn mark_video_driver_operational() {
     /* As part of the detection whether the GPU driver crashes the game,
      * and as we are operational now, remove the hardware acceleration
@@ -876,43 +877,9 @@ pub(crate) fn get_drivers_info() -> Vec<u8> {
     output
 }
 
-/* Exports for the C++ video drivers, their factories and the start and end of the game (driver.h).
- * They retire with their callers: #1522. */
-
-/// Bind the table for the process.
-#[expect(unsafe_code, reason = "exports the binding under its C name")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_driver_bind(table: *const Services) {
-    SERVICES.exchange(table);
-}
-
-/// `DriverFactoryBase::DriverFactoryBase`: whether the map had no driver of the name yet.
-///
-/// # Safety
-/// `name` and `description` view bytes that live for the process, and `type` is a `Driver::Type`.
-#[expect(unsafe_code, reason = "an export over the caller's live bytes")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_driver_register(
-    r#type: u8,
-    priority: i32,
-    name: ByteSpan,
-    description: ByteSpan,
-    factory: *const c_void,
-) -> u8 {
-    // SAFETY: This function's contract.
-    let (name, description) = unsafe { (name.bytes(), description.bytes()) };
-    let factory = DriverFactory {
-        r#type: DriverType(r#type),
-        priority,
-        name,
-        description,
-        maker: Maker::Native(factory),
-    };
-    register(factory).into()
-}
-
 /// Add the factory, unless the map has a driver of its type and name: whether it had none.
-fn register(factory: DriverFactory) -> bool {
+#[cfg(any(test, feature = "native-test-support"))]
+pub(crate) fn register(factory: DriverFactory) -> bool {
     let typed_name = typed_name(factory.r#type, factory.name);
     with_drivers(|drivers| {
         let is_new = !drivers.contains_key(&typed_name);
@@ -922,96 +889,6 @@ fn register(factory: DriverFactory) -> bool {
             .or_insert_with(|| Rc::new(factory));
         is_new
     })
-}
-
-/// `DriverFactoryBase::~DriverFactoryBase`: whether the map had the driver.
-///
-/// # Safety
-/// `name` views live bytes, and `type` is a `Driver::Type`.
-#[expect(unsafe_code, reason = "an export over the caller's live bytes")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_driver_unregister(r#type: u8, name: ByteSpan) -> u8 {
-    // SAFETY: This function's contract.
-    let typed_name = typed_name(DriverType(r#type), unsafe { name.bytes() });
-    with_drivers(|drivers| drivers.remove(&typed_name))
-        .is_some()
-        .into()
-}
-
-/// The destruction of the array of `GetActiveDriver` at the end of the process: the last type
-/// goes first.
-#[expect(unsafe_code, reason = "export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_driver_destroy_active() {
-    for r#type in DriverType::ALL.into_iter().rev() {
-        if let Some(active) = active_driver(r#type) {
-            active.driver.destroy();
-            exchange_active_driver(r#type, None);
-        }
-    }
-}
-
-/// [`mark_video_driver_operational`].
-#[expect(unsafe_code, reason = "export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_driver_mark_video_operational() {
-    mark_video_driver_operational();
-}
-
-/// `ToggleFullScreen`.
-#[expect(unsafe_code, reason = "export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_toggle_full_screen(fs: u8) -> u8 {
-    toggle_full_screen(fs != 0).into()
-}
-
-/// `_resolutions`, as a pointer and count valid until the next resolution update.
-///
-/// # Safety
-/// `count` is writable.
-#[expect(unsafe_code, reason = "export returning the live resolution slice")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_resolutions(count: *mut usize) -> *const Dimension {
-    with_resolutions(|resolutions| {
-        // SAFETY: This function's contract.
-        unsafe { count.write(resolutions.len()) };
-        resolutions.as_ptr()
-    })
-}
-
-/// Replace `_resolutions` from a C++ video driver's list, sorting and deduplicating it.
-///
-/// # Safety
-/// `data` holds `count` readable `Dimension` values (or is null when `count == 0`).
-#[expect(unsafe_code, reason = "export over the caller's live resolution list")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_set_resolutions(data: *const Dimension, count: usize) {
-    // SAFETY: This function's contract.
-    set_resolutions(unsafe { ffi_slice(data, count) });
-}
-
-/// [`parameter_value`]: a view into the parameter `p`, or a null pointer if it is not of the name.
-/// `GetDriverParam` asks for each parameter of the C++ list.
-///
-/// # Safety
-/// Both spans view live bytes at pointers that are not null.
-#[expect(unsafe_code, reason = "an export over the caller's live bytes")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_driver_param(p: ByteSpan, name: ByteSpan) -> ByteSpan {
-    // SAFETY: This function's contract.
-    let (p, name) = unsafe { (p.bytes(), name.bytes()) };
-    parameter_value(p, name).map_or(ByteSpan::EMPTY, ByteSpan::of)
-}
-
-/// [`integer_value`].
-///
-/// # Safety
-/// Both spans view live bytes.
-#[expect(unsafe_code, reason = "an export over the caller's live bytes")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_driver_param_int(name: ByteSpan, p: ByteSpan) -> i32 {
-    // SAFETY: This function's contract.
-    unsafe { integer_value(name.bytes(), p.bytes()) }
 }
 
 /// What the tests of other modules need of the drivers.

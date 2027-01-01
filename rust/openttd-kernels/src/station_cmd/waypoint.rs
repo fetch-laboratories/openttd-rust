@@ -758,7 +758,7 @@ impl Ctx<'_> {
             crate::rail_yapf::yapf_notify_track_layout_change(tile, track);
             tile = tile + offset;
         }
-        (self.command.infrastructure_dirty)(owner.base());
+        crate::company_gui::dirty_company_infrastructure_windows(owner);
     }
     /// `CmdBuildRoadWaypoint`: build a road waypoint on an existing road.
     fn cmd_build_road_waypoint(&self, call: WaypointCall<'_>, args: CmdBuildRoadWaypoint) {
@@ -993,7 +993,7 @@ impl Ctx<'_> {
             };
             mark_tile_dirty_by_tile(self.shared, cur_tile);
         }
-        (self.command.infrastructure_dirty)(owner.base());
+        crate::company_gui::dirty_company_infrastructure_windows(owner);
     }
     /// `CmdBuildBuoy`: build a buoy.
     fn cmd_build_buoy(&self, call: WaypointCall<'_>, args: CmdBuildBuoy) {

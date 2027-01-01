@@ -2,7 +2,11 @@
 /** @file sprite-cache-console.cpp What both games decode, cache and evict of the same sprites, and their palettes. */
 #include "stdafx.h"
 #include "console_internal.h"
+#ifdef WITH_RUST
+#include "blitter/base.hpp"
+#else
 #include "blitter/factory.hpp"
+#endif
 #include "core/backup_type.hpp"
 #include "gfx_func.h"
 #include "grf-config-fixture.hpp"

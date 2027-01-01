@@ -30,7 +30,6 @@
 #include "strings_func.h"
 #include "vehicle_func.h"
 #include "sound_func.h"
-#include "company_gui.h"
 #include "signs_base.h"
 #include "subsidy_base.h"
 #include "subsidy_func.h"
@@ -84,41 +83,6 @@ Prices &GetRustPrices()
 {
 	static Money *prices = new (openttd_rust_economy_prices()) Prices{};
 	return *reinterpret_cast<Prices *>(prices);
-}
-
-/**
- * Calculate the value of the company. That is the value of all
- * assets (vehicles, stations) and money (including loan),
- * except when including_loan is \c false which is useful when
- * we want to calculate the value for bankruptcy.
- * @param c the company to get the value of.
- * @param including_loan include the loan in the company value.
- * @return the value of the company.
- */
-Money CalculateCompanyValue(const Company *c, bool including_loan)
-{
-	return openttd_rust_company_value(&GetRustCompanyServices(), c->record, including_loan);
-}
-
-/**
- * Calculate what you have to pay to take over a company.
- *
- * This is different from bankruptcy and company value, and involves a few
- * more parameters to make it more realistic.
- *
- * You have to pay for:
- * - The value of all the assets in the company.
- * - The loan the company has (the investors really want their money back).
- * - The profit for the next two years (if positive) based on the last four quarters.
- *
- * And on top of that, they walk away with all the money they have in the bank.
- *
- * @param c the company to get the value of.
- * @return The value of the company.
- */
-Money CalculateHostileTakeoverValue(const Company *c)
-{
-	return openttd_rust_company_hostile_takeover_value(&GetRustCompanyServices(), c->record);
 }
 
 /**

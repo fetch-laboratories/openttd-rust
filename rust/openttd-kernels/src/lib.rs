@@ -29,6 +29,8 @@ mod allegro;
 mod allegro_m;
 #[cfg(feature = "allegro")]
 mod allegro_s;
+#[cfg(all(not(openttd_dedicated), any(feature = "allegro", test)))]
+mod allegro_v;
 mod alloc_type;
 mod alternating;
 mod animated_tile;
@@ -244,6 +246,7 @@ mod mixer;
 mod movement;
 mod music;
 mod music_driver;
+mod music_gui;
 #[cfg(feature = "native-test-support")]
 mod native_test_support;
 mod network;

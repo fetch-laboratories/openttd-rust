@@ -18,6 +18,7 @@ mod autoreplace_gui;
 mod bootstrap_gui;
 mod bridge_gui;
 mod build_vehicle_gui;
+mod cheat_gui;
 mod company_gui;
 mod console_gui;
 mod date_gui;
@@ -39,6 +40,7 @@ mod league_gui;
 mod linkgraph_gui;
 mod main_gui;
 mod misc_gui;
+mod music_gui;
 mod network_chat_gui;
 mod network_content_gui;
 mod network_gui;
@@ -126,6 +128,12 @@ static RUST_WINDOW_DESCS: &[(&str, u32, &RustWindowDesc)] = &[
         0,
         &build_window::BUILD_VEHICLE_DESC,
     ),
+    ("cheat_gui.cpp", 0, &cheat_gui::CHEATS_DESC),
+    (
+        "company_gui.cpp",
+        0,
+        &company_gui::finances::COMPANY_FINANCES_DESC,
+    ),
     (
         "company_gui.cpp",
         1,
@@ -135,6 +143,21 @@ static RUST_WINDOW_DESCS: &[(&str, u32, &RustWindowDesc)] = &[
         "company_gui.cpp",
         2,
         &company_gui::SELECT_COMPANY_MANAGER_FACE_DESC,
+    ),
+    (
+        "company_gui.cpp",
+        3,
+        &company_gui::infrastructure::COMPANY_INFRASTRUCTURE_DESC,
+    ),
+    (
+        "company_gui.cpp",
+        4,
+        &company_gui::company_view::COMPANY_DESC,
+    ),
+    (
+        "company_gui.cpp",
+        5,
+        &company_gui::buy_company::BUY_COMPANY_DESC,
     ),
     ("console_gui.cpp", 0, &console_gui::CONSOLE_WINDOW_DESC),
     ("date_gui.cpp", 0, &date_gui::SET_DATE_DESC),
@@ -195,6 +218,8 @@ static RUST_WINDOW_DESCS: &[(&str, u32, &RustWindowDesc)] = &[
     ("misc_gui.cpp", 2, &misc_gui::TOOL_TIPS_DESC),
     ("misc_gui.cpp", 3, &misc_gui::QUERY_STRING_DESC),
     ("misc_gui.cpp", 4, &misc_gui::QUERY_DESC),
+    ("music_gui.cpp", 0, &music_gui::MUSIC_TRACK_SELECTION_DESC),
+    ("music_gui.cpp", 1, &music_gui::MUSIC_WINDOW_DESC),
     (
         "network/network_chat_gui.cpp",
         0,
@@ -389,7 +414,10 @@ static WINDOWS: RustWindows = RustWindows {
     show_bootstrap_windows: bootstrap_gui::show_bootstrap_windows,
     #[cfg(not(any(windows, feature = "freetype")))]
     show_bootstrap_windows: || openttd_kernels::services_assert::not_reached(),
+    show_buy_company_dialog: company_gui::show_buy_company_dialog,
     show_client_list: network_gui::client_list::show_client_list,
+    show_company: company_gui::show_company,
+    show_company_finances: company_gui::show_company_finances,
     show_depot_window: depot_gui::show_depot_window,
     show_engine_preview_window: engine_gui::show_engine_preview_window,
     show_error_message: error_gui::show_error_message,

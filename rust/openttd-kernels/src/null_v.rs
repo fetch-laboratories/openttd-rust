@@ -38,6 +38,12 @@ pub(crate) const fn factory() -> DriverFactory {
     crate::video_driver::factory(0, "null", "Null Video Driver", &DRIVER, false)
 }
 
+/// The null video driver instance, for fixture wrappers (`native_test_support.rs`).
+#[cfg(feature = "native-test-support")]
+pub(crate) fn driver() -> &'static dyn VideoDriver {
+    &VideoDriverNull
+}
+
 /// Access `TICKS`.
 #[expect(unsafe_code, reason = "reads the module's serialized tick count")]
 fn ticks() -> &'static Cell<u32> {

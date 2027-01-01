@@ -12,6 +12,7 @@ use super::show_base_set_textfile_window;
 use crate::dropdown::{DropDownButton, show_drop_down_list, show_drop_down_list_at};
 use crate::error_gui::show_error_message;
 use crate::misc_gui::{show_query, show_query_string};
+use crate::music_gui::show_music_window;
 use crate::network_content_gui::show_network_content_list_window;
 use crate::network_gui::show_survey_result_textfile_window;
 use crate::newgrf_gui::GrfConfigRef;
@@ -38,27 +39,27 @@ use openttd_kernels::gui_api::{
     SocialIntegrationPlugin, SocialPluginState, TextStyle, TextfileType, WarningLevel,
     WidgetDimensions, WidgetID, WidgetRef, WidgetSize, WidgetType, WindowCell, WindowClass,
     WindowDefaultFlags, WindowFlag, WindowHandler, WindowNumber, WindowNumberEnum, WindowPosition,
-    WindowRecord, WindowRef, adjust_gui_zoom, base_set, ceil_div, change_autosave_frequency,
-    change_music_set, change_res_in_game, change_sound_set, check_blitter,
-    check_for_missing_glyphs, clamp_to_i32, clear_all_cached_names, click_slider_widget,
-    close_window_by_class, close_window_by_id, ctrl_pressed, currency_spec, current_language,
-    current_language_isocode, current_text_dir, draw_slider_widget, draw_string,
-    draw_string_multi_line, draw_string_multi_line_with_clipping, fill_draw_pixel_info, fullscreen,
-    game_mode, get_currency, get_encoded_string, get_game_settings, get_height,
-    get_index_of_used_set, get_info_string, get_list_of_monitor_refresh_rates,
-    get_mask_of_allowed_currencies, get_num_sets, get_social_plugins, get_sprite_size, get_string,
-    get_string_bounding_box, get_string_height, get_string_line_count, gui_scale, gui_scale_cfg,
-    gui_zoom, is_reasonably_finished, is_released_version, languages, left_button_down,
-    make_custom_widget, make_drop_down_list_divider_item, make_drop_down_list_string_item,
-    make_nwidgets, maxdim, music_driver, network_available, new_window, open_browser,
-    parse_signed_integer_clamped_i64, re_init_all_windows, read_language_pack, resolution_at,
-    resolution_count, screen_size, set_effect_volume, set_graphics_set_by_index, set_gui_scale_cfg,
-    set_int_setting_value, set_left_button_clicked, set_switch_mode, set_video_hw_accel,
-    set_video_vsync, set_window_classes_dirty, setting_button_size, settings_client,
-    settings_newgame, setup_widget_dimensions, show_music_window, snd_click_beep,
-    toggle_full_screen, toggle_vsync, update_all_virt_coords, used_base_set,
-    used_graphics_set_extra_config, used_graphics_set_is_configurable, video_hw_accel, video_vsync,
-    widget_dimensions, with_cur_dpi,
+    WindowRef, adjust_gui_zoom, base_set, ceil_div, change_autosave_frequency, change_music_set,
+    change_res_in_game, change_sound_set, check_blitter, check_for_missing_glyphs, clamp_to_i32,
+    clear_all_cached_names, click_slider_widget, close_window_by_class, close_window_by_id,
+    ctrl_pressed, currency_spec, current_language, current_language_isocode, current_text_dir,
+    draw_slider_widget, draw_string, draw_string_multi_line, draw_string_multi_line_with_clipping,
+    fill_draw_pixel_info, fullscreen, game_mode, get_currency, get_encoded_string,
+    get_game_settings, get_height, get_index_of_used_set, get_info_string,
+    get_list_of_monitor_refresh_rates, get_mask_of_allowed_currencies, get_num_sets,
+    get_social_plugins, get_sprite_size, get_string, get_string_bounding_box, get_string_height,
+    get_string_line_count, gui_scale, gui_scale_cfg, gui_zoom, is_reasonably_finished,
+    is_released_version, languages, left_button_down, make_custom_widget,
+    make_drop_down_list_divider_item, make_drop_down_list_string_item, make_nwidgets, maxdim,
+    music_driver, network_available, new_window, open_browser, parse_signed_integer_clamped_i64,
+    re_init_all_windows, read_language_pack, resolution_at, resolution_count, screen_size,
+    set_effect_volume, set_graphics_set_by_index, set_gui_scale_cfg, set_int_setting_value,
+    set_left_button_clicked, set_switch_mode, set_video_hw_accel, set_video_vsync,
+    set_window_classes_dirty, setting_button_size, settings_client, settings_newgame,
+    setup_widget_dimensions, snd_click_beep, toggle_full_screen, toggle_vsync,
+    update_all_virt_coords, used_base_set, used_graphics_set_extra_config,
+    used_graphics_set_is_configurable, video_hw_accel, video_vsync, widget_dimensions,
+    with_cur_dpi,
 };
 #[cfg(any(windows, feature = "freetype"))]
 use openttd_kernels::gui_api::{
@@ -346,19 +347,9 @@ fn build_set_drop_down_list(kind: BaseSetKind) -> (DropDownList, i32) {
 /// The pinned GCC build of `MusicTrackSelectionWindow::OnClick` (`src/music_gui.cpp`) evaluates
 /// `selected` (`0`) before `BuildSetDropDownList<BaseMusic>(&selected)` writes to it, so the
 /// drop-down always opens with item `0` selected (ADR 0002).
-fn show_music_set_drop_down_list(w: WindowRef, widget: WidgetID) {
+pub(crate) fn show_music_set_drop_down_list(w: WindowRef, widget: WidgetID) {
     let (list, _selected) = build_set_drop_down_list(BaseSetKind::MUSIC);
     show_drop_down_list(w, list, 0, widget, 0, DropDownOptions::EMPTY);
-}
-
-/// [`show_music_set_drop_down_list`] for `music_gui.cpp` (#1510 PR 2).
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_show_music_set_drop_down_list(
-    w: *mut WindowRecord,
-    widget: WidgetID,
-) {
-    show_music_set_drop_down_list(WindowRef::new(w), widget);
 }
 
 /// `AddCustomRefreshRates`: add the refresh rate from the config and the refresh rates from all

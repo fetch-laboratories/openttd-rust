@@ -26,14 +26,4 @@ enum FloodingBehaviour : uint8_t {
 
 void CheckForDockingTile(TileIndex t);
 
-/**
- * Calculates the maintenance cost of a number of canal tiles.
- * @param num Number of canal tiles.
- * @return Total cost.
- */
-inline Money CanalMaintenanceCost(uint32_t num)
-{
-	return (_price[PR_INFRASTRUCTURE_WATER] * num * (1 + IntSqrt(num))) >> 6; // 6 bits scaling.
-}
-
 #endif /* WATER_H */

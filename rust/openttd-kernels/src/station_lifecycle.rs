@@ -660,14 +660,17 @@ pub unsafe extern "C" fn openttd_rust_station_destruct(s: &Services, st: *mut Ba
     unsafe { station_destruct(s, st) };
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_station_airport_maintenance(s: &Services, owner: u8) -> i64 {
-    airport_maintenance_cost(s, CompanyID::from_base(owner))
+/// `AirportMaintenanceCost`: the maintenance cost of all airports of a company, for the windows,
+/// which have no table.
+#[must_use]
+pub fn airport_maintenance_cost(owner: CompanyID) -> i64 {
+    airport_maintenance_cost_with(crate::services_assert::shared(), owner)
 }
+
 /// `AirportMaintenanceCost`: the maintenance cost of all airports of a company.
-pub(crate) fn airport_maintenance_cost(s: &Services, owner: CompanyID) -> i64 {
+pub(crate) fn airport_maintenance_cost_with(shared: &Shared, owner: CompanyID) -> i64 {
     let mut total: i64 = 0;
-    for st in Station::iterate(s.shared) {
+    for st in Station::iterate(shared) {
         if base_station_base::owner(st) == owner
             && base_station_base::facilities(st).test(StationFacility::Airport)
         {

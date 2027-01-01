@@ -23,7 +23,6 @@
 #include "timer/timer_game_tick.h"
 #include "engine_func.h"
 #include "water.h"
-#include "video/video_driver.hpp"
 #include "tilehighlight_func.h"
 #include "saveload/saveload.h"
 #include "void_map.h"
@@ -38,7 +37,6 @@
 #include "newgrf_railtype.h"
 #include "newgrf_roadtype.h"
 #include "string_func.h"
-#include "thread.h"
 
 #include "table/strings.h"
 

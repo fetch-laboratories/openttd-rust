@@ -28,8 +28,6 @@
 
 #include "safeguards.h"
 
-void MusicLoop();
-
 /** The commands are Rust's (console_cmds.rs). The harness wraps this function to add its own; that takes a call from another object. */
 void IConsoleStdLibRegister() {}
 
@@ -61,11 +59,6 @@ void MakeNewgameSettingsLive()
 void OpenBrowser(const std::string &url)
 {
 	openttd_rust_open_browser(RustByteSpan(url));
-}
-
-void HandleExitGameRequest()
-{
-	openttd_rust_handle_exit_game_request();
 }
 
 /**

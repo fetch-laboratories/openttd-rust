@@ -1880,7 +1880,7 @@ mod evidence_tests {
     extern "C" fn delete_company(c: *mut OpenTTDCompany) {
         trace(format!("delete {}", index(c).base()));
     }
-    extern "C" fn show_buy_company_dialog(c: CompanyID, hostile: bool) {
+    fn show_buy_company_dialog(c: CompanyID, hostile: bool) {
         trace(format!("buy dialog {} {hostile}", c.base()));
     }
     /// The news and event effects in the trace, by their recorded form.
@@ -1964,7 +1964,6 @@ mod evidence_tests {
             }),
             objectives,
             delete_company,
-            show_buy_company_dialog,
             ..COMPANY
         }
     }
@@ -2024,6 +2023,10 @@ mod evidence_tests {
                 ),
             ]);
             crate::map_func::fixture::set_dimensions(0, 0);
+            crate::window::installed::install(leak(crate::window::installed::RustWindows {
+                show_buy_company_dialog,
+                ..crate::news_func::testing::WINDOWS
+            }));
             crate::news_func::testing::take();
             crate::news_func::testing::take_company_news();
             crate::news_func::testing::observe(Some(news_call));

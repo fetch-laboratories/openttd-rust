@@ -27,22 +27,12 @@ crate::abi::service_table! {
     fn abi_service_table;
     /// The functions of C++ windows.
     "OpenTTDWindowOpeners" ["window_openers"] => pub struct Openers {
-        /// `ChangeMusicSet(index)`.
-        pub change_music_set: extern "C" fn(i32),
-        /// `InitializeMusic()`.
-        pub initialize_music: extern "C" fn(),
         /// `InitializeScriptGui()`.
         pub initialize_script_gui: extern "C" fn(),
         /// `proc(parent, confirmed)` of a `QueryCallbackProc *`, which a C++ window gave a question.
         pub query_callback: extern "C" fn(*mut c_void, *mut WindowRecord, bool),
         /// `ShowAIConfigWindow()`.
         pub show_ai_config_window: extern "C" fn(),
-        /// `ShowCheatWindow()`.
-        pub show_cheat_window: extern "C" fn(),
-        /// `ShowCompany(company)`.
-        pub show_company: extern "C" fn(CompanyID),
-        /// `ShowCompanyFinances(company)`.
-        pub show_company_finances: extern "C" fn(CompanyID),
         /// `ShowCreateScenario()`.
         pub show_create_scenario: extern "C" fn(),
         /// `ShowFoundTownWindow()`.
@@ -55,8 +45,6 @@ crate::abi::service_table! {
         pub show_highscore_table: extern "C" fn(),
         /// `ShowIndustryCargoesWindow(id)`.
         pub show_industry_cargoes_window: extern "C" fn(IndustryType),
-        /// `ShowMusicWindow()`.
-        pub show_music_window: extern "C" fn(),
         /// `ShowSaveLoadDialog(abstract_filetype, fop)`.
         pub show_save_load_dialog: extern "C" fn(AbstractFileType, SaveLoadOperation),
         /// `ShowScriptDebugWindow(show_company, new_window)`.
@@ -104,20 +92,9 @@ pub(crate) fn show_town_view_window(town: TownID) {
     (openers().show_town_view_window)(town);
 }
 
-/// `ShowCompany` (`company_gui.h`): shows the window with the overview of the company. It goes with
-/// #1515.
-pub fn show_company(company: CompanyID) {
-    (openers().show_company)(company);
-}
-
 /// `ShowAIConfigWindow` (`ai/ai_gui.hpp`): open the AI config window. It goes with #1578.
 pub fn show_ai_config_window() {
     (openers().show_ai_config_window)();
-}
-
-/// `ShowCheatWindow` (`cheat_func.h`): open the cheat window. It goes with #1510.
-pub fn show_cheat_window() {
-    (openers().show_cheat_window)();
 }
 
 /// `ShowCreateScenario` (`genworld.h`): show the window to create a scenario. It goes with #1517.
@@ -142,11 +119,6 @@ pub fn show_industry_cargoes_window(id: IndustryType) {
     (openers().show_industry_cargoes_window)(id);
 }
 
-/// `ShowMusicWindow` (`gui.h`): open the music window. It goes with #1510.
-pub fn show_music_window() {
-    (openers().show_music_window)();
-}
-
 /// `ShowScriptDebugWindow` (`script/script_gui.h`): open the script debug window and select the
 /// given company, or open a new window. It goes with #1578.
 pub fn show_script_debug_window(show_company: CompanyID, new_window: bool) {
@@ -166,10 +138,4 @@ pub fn show_town_directory() {
 /// `StartScenarioEditor` (`genworld.h`): start with a scenario editor. It goes with #1517.
 pub fn start_scenario_editor() {
     (openers().start_scenario_editor)();
-}
-
-/// `ChangeMusicSet` (`settings_gui.h`): switch to the music set at `index`. It goes with #1510
-/// PR 2.
-pub fn change_music_set(index: i32) {
-    (openers().change_music_set)(index);
 }

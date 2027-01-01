@@ -65,6 +65,10 @@ pub struct HotkeyList {
     /// What the description of the window points at.
     record: HotkeyListRecord,
     items: &'static [Hotkey],
+    #[cfg(all(
+        not(openttd_dedicated),
+        any(windows, feature = "sdl2", feature = "allegro")
+    ))]
     global_hotkey_handler: Option<GlobalHotkeyHandlerFunc>,
 }
 
@@ -81,9 +85,18 @@ impl HotkeyList {
         global_hotkey_handler: Option<GlobalHotkeyHandlerFunc>,
     ) -> Self {
         let place = place_of(ini_group.as_bytes()).expect("a name among HOTKEY_LIST_NAMES");
+        #[cfg(not(all(
+            not(openttd_dedicated),
+            any(windows, feature = "sdl2", feature = "allegro")
+        )))]
+        let _ = global_hotkey_handler;
         Self {
             record: HotkeyListRecord { place },
             items,
+            #[cfg(all(
+                not(openttd_dedicated),
+                any(windows, feature = "sdl2", feature = "allegro")
+            ))]
             global_hotkey_handler,
         }
     }
@@ -125,6 +138,10 @@ struct BoundHotkeys {
     /// The hotkeys. A list that nobody registered has none, and is not in the original's list.
     items: Vec<BoundHotkey>,
     /// What handles its global hotkeys.
+    #[cfg(all(
+        not(openttd_dedicated),
+        any(windows, feature = "sdl2", feature = "allegro")
+    ))]
     global_hotkey_handler: Option<GlobalHotkeyHandlerFunc>,
 }
 
@@ -132,6 +149,10 @@ impl BoundHotkeys {
     /// A list before it is registered.
     const NONE: Self = Self {
         items: Vec::new(),
+        #[cfg(all(
+            not(openttd_dedicated),
+            any(windows, feature = "sdl2", feature = "allegro")
+        ))]
         global_hotkey_handler: None,
     };
 
@@ -434,7 +455,13 @@ fn register_rust_lists(
         let bound = &mut lists[list.record.place];
         if bound.items.is_empty() {
             bound.items = list.items.iter().map(BoundHotkey::from).collect();
-            bound.global_hotkey_handler = list.global_hotkey_handler;
+            #[cfg(all(
+                not(openttd_dedicated),
+                any(windows, feature = "sdl2", feature = "allegro")
+            ))]
+            {
+                bound.global_hotkey_handler = list.global_hotkey_handler;
+            }
         }
     }
 }
@@ -470,6 +497,10 @@ pub(crate) fn save_hotkeys_to_config() {
 }
 
 /// `HandleGlobalHotkeys`: offer a key to the global hotkeys of each list, until one takes it.
+#[cfg(all(
+    not(openttd_dedicated),
+    any(windows, feature = "sdl2", feature = "allegro")
+))]
 pub(crate) fn handle_global_hotkeys(keycode: u16) {
     for place in 0..with_lists(|lists| lists.len()) {
         let matched = with_lists(|lists| {
@@ -498,7 +529,16 @@ pub unsafe extern "C" fn openttd_rust_hotkey_list_register(
     // SAFETY: This function's contract.
     let ini_group = unsafe { ini_group.bytes() };
     let place = place_of(ini_group).expect("a new list of hotkeys has a name of the original's");
+    #[cfg(all(
+        not(openttd_dedicated),
+        any(windows, feature = "sdl2", feature = "allegro")
+    ))]
     with_lists(|lists| lists[place].global_hotkey_handler = global_hotkey_handler);
+    #[cfg(not(all(
+        not(openttd_dedicated),
+        any(windows, feature = "sdl2", feature = "allegro")
+    )))]
+    let _ = global_hotkey_handler;
     place
 }
 

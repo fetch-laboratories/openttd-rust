@@ -13,7 +13,6 @@
 #include "command_services.h"
 #include "command_services_table.h"
 #include "company_adapter.h"
-#include "company_services.h"
 #include "landscape_command_ffi.h"
 #include "services_ffi.h"
 #include "session_ffi.h"
@@ -66,7 +65,6 @@ const OpenTTDCommandServices &GetRustCommandServices() noexcept
 		.company = []() noexcept { return &GetRustCompanyServices(); },
 		.cost = &GetRustCommandCostServices(),
 		.finance = &GetRustCompanyFinanceServices(),
-		.infrastructure_dirty = RustInfrastructureDirty,
 		.landscape_commands = []() noexcept { return &GetRustLandscapeCommandServices(); },
 		.shared = &GetRustSharedServices(),
 	};

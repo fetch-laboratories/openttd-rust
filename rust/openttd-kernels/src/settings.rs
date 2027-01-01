@@ -1295,19 +1295,14 @@ pub unsafe extern "C" fn openttd_rust_setting_from_name(name: ByteSpan) -> *cons
     get_setting_from_name(unsafe { name.bytes() }).map_or(std::ptr::null(), std::ptr::from_ref)
 }
 
-/// `GetFilteredSettingCollection` of the settings with `SettingFlag::Sandbox`: `append` with
-/// `target` and each.
-#[expect(unsafe_code, reason = "exports the function under a C name")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_sandbox_settings(
-    target: *mut c_void,
-    append: extern "C" fn(*mut c_void, &SettingDesc),
-) {
-    for sd in GENERIC_SETTING_TABLES.into_iter().flatten() {
-        if sd.test(SettingFlag::Sandbox) {
-            append(target, sd);
-        }
-    }
+/// `GetFilteredSettingCollection` of the settings with `SettingFlag::Sandbox`.
+#[must_use]
+pub fn sandbox_settings() -> Vec<&'static SettingDesc> {
+    GENERIC_SETTING_TABLES
+        .into_iter()
+        .flatten()
+        .filter(|sd| sd.test(SettingFlag::Sandbox))
+        .collect()
 }
 
 /// `SetSettingValue(sd, value, force_newgame)` of an integer.

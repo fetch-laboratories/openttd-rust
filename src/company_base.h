@@ -39,17 +39,6 @@ struct CompanyInfrastructure {
 	uint32_t airport = 0; ///< Count of company owned airports.
 
 	auto operator<=>(const CompanyInfrastructure &) const = default;
-
-	/** Get total sum of all owned track bits. */
-	uint32_t GetRailTotal() const
-	{
-		return std::accumulate(std::begin(this->rail), std::end(this->rail), 0U);
-	}
-
-	uint32_t GetRoadTramTotal(RoadTramType rtt) const;
-
-	inline uint32_t GetRoadTotal() const { return GetRoadTramTotal(RTT_ROAD); }
-	inline uint32_t GetTramTotal() const { return GetRoadTramTotal(RTT_TRAM); }
 };
 
 using CompanyPool = RustPool<Company, CompanyID, 1>;
@@ -111,8 +100,6 @@ struct Company : CompanyPool::PoolItem<&_company_pool> {
 	 */
 	bool AllowsPublicKey(std::string_view key) const { return openttd_rust_company_allow_list_contains(this->record, {reinterpret_cast<const uint8_t *>(key.data()), key.size()}) != 0; }
 
-	Money GetMaxLoan() const;
-
 	/**
 	 * Is this company a valid company, controlled by the computer (a NoAI program)?
 	 * @param index Index in the pool.
@@ -150,9 +137,6 @@ struct Company : CompanyPool::PoolItem<&_company_pool> {
 
 	static void PostDestructor(size_t index);
 };
-
-Money CalculateCompanyValue(const Company *c, bool including_loan = true);
-Money CalculateHostileTakeoverValue(const Company *c);
 
 #define _cur_company_tick_index (*openttd_rust_company_tick())
 

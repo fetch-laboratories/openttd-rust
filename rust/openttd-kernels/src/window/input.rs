@@ -11,31 +11,84 @@
 //!
 //! The safety contract is that of `window_gui.rs`.
 
-use super::list::{windows_from_back, windows_from_front};
-use super::{edit_box_in_global_focus, find_window_from_pt, focused_window};
+#[cfg(all(
+    not(openttd_dedicated),
+    any(windows, feature = "sdl2", feature = "allegro")
+))]
+use super::focused_window;
+use super::list::windows_from_back;
+#[cfg(all(
+    not(openttd_dedicated),
+    any(windows, feature = "sdl2", feature = "allegro")
+))]
+use super::list::windows_from_front;
+use super::{edit_box_in_global_focus, find_window_from_pt};
+#[cfg(all(
+    not(openttd_dedicated),
+    any(windows, feature = "sdl2", feature = "allegro")
+))]
 use crate::command_post::shared;
+#[cfg(all(
+    not(openttd_dedicated),
+    any(windows, feature = "sdl2", feature = "allegro")
+))]
 use crate::company::is_local_company;
 use crate::geometry_type::Point;
 use crate::gfx_func::cursor::cursor;
 use crate::gfx_func::screen::{dirkeys, fullscreen, shift_pressed};
+#[cfg(all(
+    not(openttd_dedicated),
+    any(windows, feature = "sdl2", feature = "allegro")
+))]
 use crate::gfx_type::WindowKeyCodes;
+#[cfg(all(
+    not(openttd_dedicated),
+    any(windows, feature = "sdl2", feature = "allegro")
+))]
 use crate::hotkeys::handle_global_hotkeys;
 use crate::openttd::GameMode;
 use crate::progress::has_modal_progress;
-use crate::querystring_gui::{QueryString, QueryStringRef};
+#[cfg(all(
+    not(openttd_dedicated),
+    any(windows, feature = "sdl2", feature = "allegro")
+))]
+use crate::querystring_gui::QueryString;
+use crate::querystring_gui::QueryStringRef;
+#[cfg(all(
+    not(openttd_dedicated),
+    any(windows, feature = "sdl2", feature = "allegro")
+))]
 use crate::services_assert::native_assert;
 use crate::session::game_mode;
 use crate::settings_type::settings_client;
+#[cfg(all(
+    not(openttd_dedicated),
+    any(windows, feature = "sdl2", feature = "allegro")
+))]
 use crate::textbuf_type::HandleKeyPressResult;
 use crate::viewport::movement::{cancel_follow, is_pt_in_viewport};
 use crate::viewport_type::ViewportRef;
 use crate::widget_type::{NWidgetDisplayFlag, WidgetType};
+#[cfg(all(
+    not(openttd_dedicated),
+    any(windows, feature = "sdl2", feature = "allegro")
+))]
 use crate::widgets::{WID_OSK_CANCEL, WID_OSK_OK};
-use crate::window_func::{find_window_by_id, get_main_window};
+#[cfg(all(
+    not(openttd_dedicated),
+    any(windows, feature = "sdl2", feature = "allegro")
+))]
+use crate::window_func::find_window_by_id;
+use crate::window_func::get_main_window;
 use crate::window_gui::{
     WindowFlag, WindowRef, scroller_click_timeout, set_scroller_click_timeout,
 };
-use crate::window_type::{EventState, INVALID_WIDGET, WidgetID, WindowClass, WindowNumber};
+#[cfg(all(
+    not(openttd_dedicated),
+    any(windows, feature = "sdl2", feature = "allegro")
+))]
+use crate::window_type::{EventState, WindowNumber};
+use crate::window_type::{INVALID_WIDGET, WidgetID, WindowClass};
 use crate::zoom_func::scale_by_zoom;
 
 /// Values for `_settings_client.gui.auto_scrolling`.
@@ -58,6 +111,10 @@ pub(crate) fn focused_window_is_console() -> bool {
 }
 
 /// Offer a key to a window: first by its hotkeys, then as it is.
+#[cfg(all(
+    not(openttd_dedicated),
+    any(windows, feature = "sdl2", feature = "allegro")
+))]
 fn offer_key(w: WindowRef, key: u32, keycode: u16) -> EventState {
     let hotkey = w.window_desc().check_match(keycode);
     if hotkey >= 0 && w.on_hotkey(hotkey) == EventState::ES_HANDLED {
@@ -68,6 +125,10 @@ fn offer_key(w: WindowRef, key: u32, keycode: u16) -> EventState {
 
 /// `HandleKeypress`: handle keyboard input. `keycode` is the virtual keycode of the key, and `key`
 /// the Unicode character of the key.
+#[cfg(all(
+    not(openttd_dedicated),
+    any(windows, feature = "sdl2", feature = "allegro")
+))]
 #[expect(
     clippy::cast_possible_truncation,
     reason = "CheckMatch, OnKeyPress and HandleEditBoxKey take the uint as uint16_t"
@@ -149,6 +210,10 @@ pub(crate) fn handle_text_input(str: &[u8], marked: bool, caret: Option<usize>) 
 }
 
 /// `HandleCtrlChanged`: state of CONTROL key has changed.
+#[cfg(all(
+    not(openttd_dedicated),
+    any(windows, feature = "sdl2", feature = "allegro")
+))]
 pub(crate) fn handle_ctrl_changed() {
     // Call the event, start with the uppermost window.
     for w in windows_from_front() {
@@ -288,6 +353,10 @@ impl WindowRef {
     /// the Unicode value of the key, and `keycode` the untranslated key code including shift state.
     /// Returns `ES_HANDLED` if the key press has been handled and no other window should receive
     /// the event.
+    #[cfg(all(
+        not(openttd_dedicated),
+        any(windows, feature = "sdl2", feature = "allegro")
+    ))]
     fn handle_edit_box_key(self, wid: WidgetID, key: u32, keycode: u16) -> EventState {
         let Some(query) = self.query_string(wid) else {
             return EventState::ES_NOT_HANDLED;

@@ -7,9 +7,7 @@
 struct CompanyManagerFace;
 struct OpenTTDFaceVars;
 struct Randomizer;
-struct Rect;
 extern "C" {
-void OPENTTD_RUST_CALL openttd_rust_draw_company_manager_face(const CompanyManagerFace *, uint8_t, const Rect *);
 uint32_t OPENTTD_RUST_CALL openttd_rust_face_count();
 void OPENTTD_RUST_CALL openttd_rust_face_random(CompanyManagerFace *, Randomizer *);
 }

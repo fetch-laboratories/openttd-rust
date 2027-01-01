@@ -7,7 +7,6 @@
 #include "../gfx_type.h"
 extern "C" {
 extern Palette _cur_palette; ///< Current palette, which Rust defines.
-uint8_t OPENTTD_RUST_CALL openttd_rust_copy_palette(Palette *local_palette, uint8_t force_copy);
 uint8_t OPENTTD_RUST_CALL openttd_rust_get_colour_gradient(uint8_t colour, uint8_t shade);
 uint16_t OPENTTD_RUST_CALL openttd_rust_get_contrast_colour(uint8_t background, uint8_t threshold);
 void OPENTTD_RUST_CALL openttd_rust_gfx_init_palettes();

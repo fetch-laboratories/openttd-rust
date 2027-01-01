@@ -104,17 +104,6 @@ fn start_with_stack(
     }
 }
 
-/// `SetCurrentThreadName`, for the threads that C++ names.
-///
-/// # Safety
-/// `name` views live bytes.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "an export over the caller's live bytes")]
-pub unsafe extern "C" fn openttd_rust_set_current_thread_name(name: crate::services::ByteSpan) {
-    // SAFETY: This function's contract.
-    set_current_thread_name(unsafe { name.bytes() });
-}
-
 /// What a test sees of the threads that production code starts.
 #[cfg(test)]
 pub(crate) mod testing {
