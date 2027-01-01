@@ -38,6 +38,7 @@ if __name__ == "__main__":
     sys.exit(gui.main())
 
 from . import (
+    base_sets,
     content_protocol,
     core,
     drawn_industries,
@@ -4370,6 +4371,478 @@ giant_screenshot = SHIFT+X
             click("game options: turn the effects down", 300, 126),
             drag("game options: turn the music up", (330, 154), (460, 154)),
         ),
+    ),
+    # The settings tree of the game options: every page unfolded by click, expand and collapse
+    # all, each restriction and type, all three hidden-result warnings, every kind of setting
+    # control (switch, both arrows to both limits, special zero, typed money value and Default,
+    # dropdown closed by its own button, uneditable setting with scrolling help text), and reset
+    # all refused then confirmed.
+    "gui-options-settings": Script(
+        "32bpp-optimized",
+        (
+            together(
+                "open the game options on the advanced tab and make them tall",
+                menu("settings"),
+                click("", 80, 28),
+                click("", 475, 82),
+                drag("", (320, 56), (320, 28)),
+                drag("", (518, 396), (518, 466)),
+            ),
+            # Unfold every page by click (bottom to top so earlier rows keep their places;
+            # panel rows are 16 px high starting at y=125, so row r has middle 133 + 16*r).
+            together(
+                "settings tree: unfold network, competitors, environment and its subpages",
+                click("", 200, 341),  # Network (row 13)
+                click("", 200, 325),  # Competitors (row 12)
+                click("", 200, 341),  # Computer players (row 13)
+                click("", 200, 309),  # Environment (row 11)
+                wheel(
+                    "", 250, 200, -4
+                ),  # Scroll down 4 rows so Environment's 6 subpages sit at rows 8..13
+                click("", 200, 341),  # Trees (visible row 13)
+                click("", 200, 325),  # Cargo distribution (visible row 12)
+                click("", 200, 309),  # Industries (visible row 11)
+                click("", 200, 293),  # Towns (visible row 10)
+                click("", 200, 277),  # Authorities (visible row 9)
+                click("", 200, 261),  # Time (visible row 8)
+                wheel("", 250, 200, 4),  # Scroll back to row 0
+            ),
+            together(
+                "settings tree: unfold world generation, disasters, limitations and vehicles",
+                click("", 200, 293),  # World generation (row 10)
+                click("", 200, 277),  # Disasters (row 9)
+                click("", 200, 261),  # Limitations (row 8)
+                click("", 200, 245),  # Vehicles (row 7)
+                click("", 200, 293),  # Orders (row 10)
+                click("", 200, 277),  # Routing (row 9)
+                click("", 200, 261),  # Physics (row 8)
+            ),
+            together(
+                "settings tree: unfold accounting, company, advisors and interface",
+                click("", 200, 229),  # Accounting (row 6)
+                click("", 200, 213),  # Company (row 5)
+                click("", 200, 197),  # Advisors (row 4)
+                click("", 200, 181),  # Interface (row 3)
+                click("", 200, 229),  # Construction (row 6)
+                click("", 200, 213),  # Viewports (row 5)
+                click("", 200, 197),  # General (row 4)
+            ),
+            together(
+                "settings tree: unfold sound, graphics and localisation",
+                click("", 200, 165),  # Sound (row 2)
+                click("", 200, 149),  # Graphics (row 1)
+                click("", 200, 133),  # Localisation (row 0)
+            ),
+            click("settings tree: collapse all", 319, 360),
+            click("settings tree: expand all", 189, 360),
+            together(
+                "settings tree: filter for feeder payment share",
+                click("", 338, 114),
+                text("", "feeder", 10),
+            ),
+            click("settings tree: raise feeder payment share (game setting)", 169, 149),
+            choose(
+                "settings tree: restrict to basic (category warning)", (348, 86), 98
+            ),
+            choose(
+                "settings tree: type client (category and type warning)",
+                (348, 100),
+                142,
+            ),
+            choose("settings tree: restrict to all (type warning)", (348, 86), 118),
+            choose("settings tree: restrict to advanced", (348, 86), 108),
+            choose(
+                "settings tree: restrict to changed against default", (348, 86), 128
+            ),
+            choose("settings tree: restrict to changed against new", (348, 86), 138),
+            choose("settings tree: type game", (348, 100), 122),
+            choose("settings tree: type company", (348, 100), 132),
+            together(
+                "settings tree: show all categories and types",
+                choose("", (348, 86), 118),
+                choose("", (348, 100), 112),
+            ),
+            together(
+                "settings tree: filter for autorenew settings",
+                click("", 338, 114),
+                key("", "ctrl+u"),
+                text("", "autorenew", 10),
+            ),
+            click("settings tree: toggle autorenew switch (company setting)", 162, 149),
+            together(
+                "settings tree: open money query for autorenew money",
+                click("", 260, 181),
+                click("", 260, 181),
+            ),
+            together(
+                "settings tree: type money value in USD",
+                key("", "ctrl+u"),
+                text("", "500000", 5),
+                key("", "return"),
+            ),
+            together(
+                "settings tree: reset autorenew money via Default button",
+                click("", 260, 181),
+                click("", 230, 260),
+            ),
+            together(
+                "settings tree: filter for graph line thickness",
+                click("", 338, 114),
+                key("", "ctrl+u"),
+                text("", "graph line", 10),
+            ),
+            together(
+                "settings tree: step graph line thickness down to minimum",
+                click("", 158, 149, 15),
+                click("", 158, 149, 15),
+            ),
+            together(
+                "settings tree: step graph line thickness up to maximum",
+                click("", 169, 149, 15),
+                click("", 169, 149, 15),
+                click("", 169, 149, 15),
+                click("", 169, 149, 15),
+            ),
+            together(
+                "settings tree: filter for hover delay (special zero)",
+                click("", 338, 114),
+                key("", "ctrl+u"),
+                text("", "hover", 10),
+            ),
+            click("settings tree: step hover delay down to special zero", 169, 165, 15),
+            click("settings tree: step hover delay up past special zero", 181, 165, 15),
+            together(
+                "settings tree: filter for smallmap land colour dropdown",
+                click("", 338, 114),
+                key("", "ctrl+u"),
+                text("", "smallmap", 10),
+            ),
+            click("settings tree: open smallmap land colour dropdown", 162, 149),
+            click(
+                "settings tree: close smallmap land colour dropdown by its own button",
+                162,
+                149,
+            ),
+            together(
+                "settings tree: filter for uneditable timekeeping units",
+                click("", 338, 114),
+                key("", "ctrl+u"),
+                text("", "timekeeping", 10),
+            ),
+            click(
+                "settings tree: click uneditable setting to show long help text",
+                175,
+                165,
+            ),
+            click("settings tree: scroll help text down", 507, 438),
+            together(
+                "settings tree: clear filter and click reset all",
+                click("", 338, 114),
+                key("", "ctrl+u"),
+                click("", 449, 360),
+            ),
+            click("reset all confirmation: refuse", 271, 269),
+            click("settings tree: click reset all again", 449, 360),
+            click("reset all confirmation: confirm", 366, 269),
+        ),
+        ("CmdChangeSetting", "CmdChangeCompanySetting"),
+        settings={
+            "gui": {"settings_restriction_mode": 2, "hover_delay_ms": 50},
+            "locale": {"currency": "USD"},
+        },
+        changes=PAUSED,
+    ),
+    # General, graphics and sound tabs of the game options: autosave, survey switch, refresh rate
+    # with its warning, chunky bevels, both font switches, sound and music sets, the jukebox,
+    # automatic scale on and off, and scale slider dragged with and without Ctrl.
+    "gui-options-tabs": Script(
+        "32bpp-optimized",
+        (
+            menu("settings"),
+            click("settings menu: open the game options", 80, 28),
+            click("game options: open autosave choices", 319, 166),
+            click("game options: choose autosave every 30 minutes", 319, 196),
+            click("game options: enable survey participation", 143, 245),
+            click("game options: disable survey participation", 143, 245),
+            click("game options: turn to sound", 319, 82),
+            click("game options: open sound sets", 283, 202),
+            click("game options: choose NoSound sound set", 283, 224),
+            click("game options: open music sets", 283, 283),
+            click("game options: choose NoMusic music set", 283, 305),
+            click("game options: open the jukebox", 497, 304),
+            click("close the jukebox", 6, 28),
+            click("game options: turn to graphics", 241, 82),
+            click("game options: toggle chunky bevels off", 143, 166),
+            click("game options: toggle font anti-aliasing", 143, 198),
+            click(
+                "game options: enable sprite font (disables anti-aliasing)", 143, 182
+            ),
+            click("game options: disable sprite font", 143, 182),
+            click("game options: open refresh rates", 414, 252),
+            click("game options: choose 75 Hz (shows warning)", 414, 286),
+            click("dismiss refresh rate warning", 188, 220),
+            click("game options: turn automatic scale on", 143, 150),
+            click("game options: turn automatic scale off", 143, 150),
+            drag(
+                "game options: drag scale slider without Ctrl (snaps to 125%)",
+                (215, 131),
+                (228, 131),
+                20,
+            ),
+            with_ctrl(
+                drag(
+                    "game options: drag scale slider with Ctrl (smooth)",
+                    (228, 131),
+                    (255, 131),
+                    20,
+                )
+            ),
+        ),
+        files={
+            "baseset/quiet/quiet.obs": (
+                b"[metadata]\nname = Quiet\nshortname = QIET\nversion = 1\n"
+                b"description = Quiet test sound set\n[files]\nsamples =\n[md5s]\n[origin]\ndefault = Harness\n"
+            ),
+            "baseset/texts/texts.obm": base_sets.music(
+                text_files.MUSIC,
+                "TXTS",
+                {"theme": "theme.mid"},
+                "[names]\ntheme.mid = Theme\n",
+            ).replace(base_sets.WRONG.encode(), base_sets.md5(base_sets.DATA).encode()),
+            "baseset/texts/theme.mid": base_sets.DATA,
+        },
+        changes=PAUSED,
+    ),
+    # The game options opened from the title screen: menu-specific setting type names, "changed
+    # against new" disabled, a new-game setting written to openttd.cfg, and choosing a base
+    # graphics set again so closing reloads the title menu.
+    "gui-options-title": Script(
+        "32bpp-optimized",
+        (
+            click("title menu: open the game options", 319, 274),
+            click("game options: turn to advanced", 475, 82),
+            click("game options: open setting types (menu names)", 348, 128),
+            click("game options: choose game settings", 348, 150),
+            click(
+                "game options: open restrictions (changed against new greyed out)",
+                348,
+                114,
+            ),
+            click("game options: choose all settings", 348, 146),
+            click("game options: unfold accounting", 200, 193),
+            click("game options: select inflation (shows menu type label)", 240, 225),
+            click("game options: toggle inflation for new games", 162, 225),
+            click("game options: turn to graphics", 241, 82),
+            click("game options: open base graphics sets", 238, 351),
+            click("game options: choose OpenGFX again (marks reload)", 238, 365),
+            click("game options: close to reload the title menu", 121, 56, 40),
+        ),
+        settings={
+            "gui": {"autosave_on_exit": "false", "settings_restriction_mode": 2},
+            "network": {"participate_survey": "no"},
+        },
+        networked=True,
+        loads=False,
+        saveless=True,
+    ),
+    # The custom currency window: every button to both limits, each text typed, cancelled and
+    # emptied, a rate and a year outside their range, and closing game options over it.
+    "gui-custom-currency": Script(
+        "32bpp-optimized",
+        (
+            menu("settings"),
+            click("settings menu: open the game options", 80, 28),
+            click("game options: open the currencies", 319, 205),
+            wheel("currencies: scroll to the bottom", 300, 300, -30),
+            click("currencies: choose custom currency", 250, 455),
+            drag("custom currency: move window off centre", (320, 184), (320, 290)),
+            together(
+                "game options: reselect custom currency (closes moved window and reopens centred)",
+                click("", 319, 205),
+                wheel("", 300, 300, -30),
+                click("", 250, 455),
+            ),
+            click("custom currency: raise rate to 2", 212, 206),
+            click("custom currency: lower rate back to 1 (disables down)", 200, 206),
+            together(
+                "custom currency: open rate query and cancel it",
+                click("", 335, 206),
+                key("", "escape"),
+            ),
+            together(
+                "custom currency: submit empty rate (refused)",
+                click("", 335, 206),
+                key("", "ctrl+u"),
+                key("", "return"),
+            ),
+            together(
+                "custom currency: type rate above UINT16_MAX (clamps to 65535)",
+                click("", 335, 206),
+                key("", "ctrl+u"),
+                text("", "99999", 5),
+                key("", "return"),
+            ),
+            click("custom currency: lower rate from 65535 to 65534", 200, 206),
+            click("custom currency: raise rate back to 65535 (disables up)", 212, 206),
+            together(
+                "custom currency: type rate 0 (clamps to 1)",
+                click("", 335, 206),
+                key("", "ctrl+u"),
+                text("", "0", 5),
+                key("", "return"),
+            ),
+            together(
+                "custom currency: type rate 42",
+                click("", 335, 206),
+                key("", "ctrl+u"),
+                text("", "42", 5),
+                key("", "return"),
+            ),
+            together(
+                "custom currency: edit separator past 7-byte limit via button",
+                click("", 206, 222),
+                key("", "ctrl+u"),
+                text("", "123456789", 5),
+                key("", "return"),
+            ),
+            together(
+                "custom currency: open separator via text and cancel",
+                click("", 335, 222),
+                key("", "escape"),
+            ),
+            together(
+                "custom currency: empty separator",
+                click("", 335, 222),
+                key("", "ctrl+u"),
+                key("", "return"),
+            ),
+            together(
+                "custom currency: edit prefix past 15-byte limit via button",
+                click("", 206, 238),
+                key("", "ctrl+u"),
+                text("", "PREFIX_1234567890", 5),
+                key("", "return"),
+            ),
+            together(
+                "custom currency: open prefix via text and cancel",
+                click("", 335, 238),
+                key("", "escape"),
+            ),
+            together(
+                "custom currency: empty prefix",
+                click("", 335, 238),
+                key("", "ctrl+u"),
+                key("", "return"),
+            ),
+            together(
+                "custom currency: edit suffix past 15-byte limit via button",
+                click("", 206, 254),
+                key("", "ctrl+u"),
+                text("", "SUFFIX_1234567890", 5),
+                key("", "return"),
+            ),
+            together(
+                "custom currency: open suffix via text and cancel",
+                click("", 335, 254),
+                key("", "escape"),
+            ),
+            together(
+                "custom currency: empty suffix",
+                click("", 335, 254),
+                key("", "ctrl+u"),
+                key("", "return"),
+            ),
+            click("custom currency: raise euro year from never to 2000", 212, 270),
+            click("custom currency: raise euro year to 2001", 212, 270),
+            click("custom currency: lower euro year back to 2000", 200, 270),
+            click(
+                "custom currency: lower euro year to never (disables down)", 200, 270
+            ),
+            together(
+                "custom currency: type euro year below 2000 (clamps to 2000)",
+                click("", 335, 270),
+                key("", "ctrl+u"),
+                text("", "1999", 5),
+                key("", "return"),
+            ),
+            together(
+                "custom currency: type euro year above MAX_YEAR (clamps to 5000000)",
+                click("", 335, 270),
+                key("", "ctrl+u"),
+                text("", "9999999", 5),
+                key("", "return"),
+            ),
+            click("custom currency: lower euro year from 5000000", 200, 270),
+            click(
+                "custom currency: raise euro year back to 5000000 (disables up)",
+                212,
+                270,
+            ),
+            together(
+                "custom currency: open euro year query and cancel",
+                click("", 335, 270),
+                key("", "escape"),
+            ),
+            together(
+                "custom currency: empty euro year (sets never)",
+                click("", 335, 270),
+                key("", "ctrl+u"),
+                key("", "return"),
+            ),
+            together(
+                "custom currency: set non-empty prefix and suffix for config",
+                click("", 206, 238),
+                text("", "Q", 5),
+                key("", "return"),
+                click("", 206, 254),
+                text("", "z", 5),
+                key("", "return"),
+            ),
+            unseen(
+                click("custom currency: click preview (non-button click)", 320, 290)
+            ),
+            click("game options: close over custom currency window", 121, 56),
+        ),
+        changes=PAUSED,
+    ),
+    # The game options and custom currency window in Hebrew (right to left): currency window,
+    # settings tree, arrows, a setting's dropdown list, and the GUI scale slider.
+    "gui-options-right-to-left": Script(
+        "32bpp-optimized",
+        (
+            click("main toolbar: open the settings menu", 588, 11, 4),
+            click("settings menu: open the game options", 560, 28),
+            click("game options: open the currencies", 319, 205),
+            wheel("currencies: scroll to the bottom", 300, 300, -30),
+            click("currencies: choose custom currency", 350, 455),
+            click("custom currency: raise rate", 421, 206),
+            click("custom currency: lower rate", 433, 206),
+            click("custom currency: raise euro year", 421, 270),
+            click("custom currency: lower euro year", 433, 270),
+            click("custom currency: close window", 443, 184),
+            click("game options: turn to advanced", 125, 82),
+            click("settings tree: unfold graphics page", 440, 177),
+            click("settings tree: lower graph line thickness in RTL", 511, 273, 15),
+            click("settings tree: raise graph line thickness in RTL", 499, 273, 15),
+            click("settings tree: unfold localisation page", 440, 161),
+            click("settings tree: open velocity units dropdown in RTL", 505, 177),
+            click("settings tree: pick a velocity unit in RTL", 450, 201),
+            click("settings tree: open velocity units dropdown again in RTL", 505, 177),
+            click(
+                "settings tree: close velocity units dropdown by its own button in RTL",
+                505,
+                177,
+            ),
+            click("settings tree: expand all", 480, 324),
+            click("settings tree: collapse all", 319, 324),
+            click("game options: turn to graphics", 416, 82),
+            drag("game options: drag scale slider in RTL", (476, 131), (450, 131), 20),
+        ),
+        settings={
+            "misc": {"language": "hebrew.lng"},
+            "gui": {"settings_restriction_mode": 2},
+        },
+        changes=PAUSED,
     ),
     "gui-drawing": Script(
         "32bpp-anim",

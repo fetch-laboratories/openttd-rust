@@ -15,9 +15,6 @@
 #include "strings_type.h"
 #include "rust/owned_bytes.h"
 
-static constexpr TimerGameCalendar::Year CF_NOEURO{0}; ///< Currency never switches to the Euro (as far as known).
-static constexpr TimerGameCalendar::Year MIN_EURO_YEAR{2000}; ///< The earliest year custom currencies may switch to the Euro.
-
 /**
  * This enum gives the currencies a unique id which must be maintained for
  * savegame compatibility and in order to refer to them quickly, especially
@@ -76,15 +73,6 @@ enum Currencies : uint8_t {
 /* Rust owns the record (`currency.rs`) and the array, which is read and written in place. */
 #include "abi-record-currency.h"
 extern "C" std::array<CurrencySpec, CURRENCY_END> _currency_specs; ///< Array of currencies used by the system.
-
-/**
- * Get the custom currency.
- * @return Reference to custom currency.
- */
-inline CurrencySpec &GetCustomCurrency()
-{
-	return _currency_specs[CURRENCY_CUSTOM];
-}
 
 /**
  * Get the currently selected currency.

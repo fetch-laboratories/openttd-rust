@@ -137,3 +137,8 @@ gui-config-errors
 gui-signs
 gui-newgrf-lookups
 gui-right-to-left
+gui-options-settings
+gui-options-tabs
+gui-options-title
+gui-custom-currency
+gui-options-right-to-left

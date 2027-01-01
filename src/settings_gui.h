@@ -29,7 +29,16 @@
  * @param clickable_right is the right button clickable?
  */
 inline void DrawArrowButtons(int x, int y, Colours button_colour, uint8_t state, bool clickable_left, bool clickable_right) { openttd_rust_draw_arrow_buttons(x, y, button_colour, state, clickable_left, clickable_right); }
-void DrawDropDownButton(int x, int y, Colours button_colour, bool state, bool clickable);
+
+/**
+ * Draw a dropdown button.
+ * @param x the x position to draw
+ * @param y the y position to draw
+ * @param button_colour the colour of the button
+ * @param state true = lowered
+ * @param clickable is the button clickable?
+ */
+inline void DrawDropDownButton(int x, int y, Colours button_colour, bool state, bool clickable) { openttd_rust_draw_drop_down_button(x, y, button_colour, state, clickable); }
 
 /**
  * Draw a toggle button.
