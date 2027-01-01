@@ -224,16 +224,33 @@ fn set_clipboard(text: &str) {
     }
 }
 
+/// Linux `CLOCK_REALTIME` (`time.h`), used by libstdc++'s `high_resolution_clock`.
+const CLOCK_REALTIME: c_int = 0;
+
+/// Cached per-process opt-in for deterministic stepped `CLOCK_REALTIME` reads (`OPENTTD_GUI_PERF_CLOCK=1`).
+static PERF_CLOCK: LazyLock<bool> =
+    LazyLock::new(|| std::env::var_os("OPENTTD_GUI_PERF_CLOCK").is_some_and(|value| value == "1"));
+
 fn now() -> i64 {
     CLOCK
         .read()
         .unwrap_or_else(|| stop("the game reads the clock without ever sleeping"))
 }
 
+fn now_for(clock: c_int) -> i64 {
+    if clock == CLOCK_REALTIME && *PERF_CLOCK {
+        CLOCK
+            .read_realtime_stepped()
+            .unwrap_or_else(|| stop("the game reads the clock without ever sleeping"))
+    } else {
+        now()
+    }
+}
+
 #[expect(unsafe_code, reason = "replaces the C library's function")]
 #[unsafe(no_mangle)]
-extern "C" fn clock_gettime(_clock: c_int, time: *mut TimeSpec) -> c_int {
-    let now = now();
+extern "C" fn clock_gettime(clock: c_int, time: *mut TimeSpec) -> c_int {
+    let now = now_for(clock);
     // SAFETY: The module's contract; the caller passes a place for the time.
     unsafe {
         time.write(TimeSpec {

@@ -43,6 +43,7 @@ if __name__ == "__main__":
 
 from . import (
     base_sets,
+    community_ai,
     content_protocol,
     core,
     drawn_industries,
@@ -517,6 +518,12 @@ class Script:
     changed_by: "Callable[[Path], Path] | None" = None
     # The folder in `tools/` of a game script that the save starts, and the script's name.
     game_script: tuple[str, str] | None = None
+    # Content installed via `community_ai.install_content` (e.g. own AI / GameScript).
+    content: tuple[str, ...] = ()
+    # Additional saves patched from `save` and written relative to the run directory.
+    extra_saves: Mapping[str, Mapping[str, Mapping[int, Mapping[str, Any]]]] = field(
+        default_factory=dict
+    )
     # The seed of a small map to generate, in place of a save.
     seed: int | None = None
     # Whether the game loads the save, or else starts at the title screen.
@@ -550,6 +557,9 @@ class Script:
     bootstrap_graphics: bool = False
     # Lines that must appear in `configuration_lines` for the original run.
     expected_config: tuple[str, ...] = ()
+    # Whether `clock_gettime(CLOCK_REALTIME)` advances deterministically on each read so
+    # framerate measurements record nonzero, varying durations under the controlled clock.
+    perf_clock: bool = False
 
 
 # The main toolbar's buttons that open a menu, by the middle of each.
@@ -2325,7 +2335,7 @@ def guest_chat_steps(
             serve("server", keepalive_console, idle=True),
             after=2,
         ),
-        # Newspaper above chat window: open moves newspaper up, close moves it down again (#1510).
+        # Newspaper above chat window: open moves newspaper up, close moves it down again.
         unseen(
             answers(
                 "server: send a newspaper item",
@@ -2860,6 +2870,97 @@ def from_title(what: str, y: int, x: int, top: int) -> tuple[Step, Step]:
         click(f"title menu: {what}", 319, y, 20),
         click(f"close what it opened: {what}", x, top),
     )
+
+
+def _music_set_files() -> dict[str, bytes]:
+    """Two synthetic multi-song `.obm` sets with distinct tracks across all classes."""
+    alpha_songs = {
+        "theme": "theme.mid",
+        "old_0": "old0.mid",
+        "old_1": "old1.mid",
+        "old_2": "old2.mid",
+        "new_0": "new0.mid",
+        "new_1": "new1.mid",
+        "ezy_0": "ezy0.mid",
+        "ezy_1": "ezy1.mid",
+    }
+    alpha_names = (
+        "[names]\n"
+        "theme.mid = Alpha Theme\n"
+        "old0.mid = Ragtime One\n"
+        "old1.mid = Ragtime Two\n"
+        "old2.mid = Ragtime Three\n"
+        "new0.mid = Synth One\n"
+        "new1.mid = Synth Two\n"
+        "ezy0.mid = Smooth One\n"
+        "ezy1.mid = Smooth Two\n"
+    )
+    beta_songs = {
+        "theme": "b_theme.mid",
+        "old_0": "b_old0.mid",
+        "new_0": "b_new0.mid",
+        "ezy_0": "b_ezy0.mid",
+    }
+    beta_names = (
+        "[names]\n"
+        "b_theme.mid = Beta Theme\n"
+        "b_old0.mid = Brass March Extended\n"
+        "b_new0.mid = Electric Pulse\n"
+        "b_ezy0.mid = Velvet Lounge\n"
+    )
+    digest = base_sets.md5(base_sets.DATA).encode()
+    wrong = base_sets.WRONG.encode()
+    out: dict[str, bytes] = {
+        "baseset/jukebox_a/jukebox_a.obm": base_sets.music(
+            "Alpha Tunes", "ALPA", alpha_songs, alpha_names
+        ).replace(wrong, digest),
+        "baseset/jukebox_b/jukebox_b.obm": base_sets.music(
+            "Beta Beats", "BETA", beta_songs, beta_names
+        ).replace(wrong, digest),
+    }
+    for fname in alpha_songs.values():
+        out[f"baseset/jukebox_a/{fname}"] = base_sets.DATA
+    for fname in beta_songs.values():
+        out[f"baseset/jukebox_b/{fname}"] = base_sets.DATA
+    return out
+
+
+def _with_mountain_hill(save: Path) -> Path:
+    """Raise a smooth height-18 pyramid on clear/tree tiles at (90, 130) in `road-crossing.sav`."""
+    data = savegame.uncompressed(save.read_bytes())
+    chunks = savegame.parse_save(data, save.name)
+    maps = savegame.decode_element(chunks["MAPS"], chunks["MAPS"]["elements"][0][1])
+    assert maps is not None
+    dx, dy = int(maps["dim_x"]), int(maps["dim_y"])
+    heights = bytearray(chunks["MAPH"]["raw"])
+    assert len(heights) == dx * dy
+    cx, cy, peak = 90, 130, 18
+    for oy in range(-peak, peak + 1):
+        for ox in range(-peak, peak + 1):
+            height = peak - max(abs(ox), abs(oy))
+            if height <= 0:
+                continue
+            pos = (cy + oy) * dx + (cx + ox)
+            if height > heights[pos]:
+                heights[pos] = height
+    target = save.with_name("mountain.sav")
+    target.write_bytes(savegame.set_map_arrays(data, {"MAPH": heights}))
+    return target
+
+
+def _highscore_dat(entries: Mapping[int, tuple[tuple[str, int], ...]]) -> bytes:
+    """Build an `hs.dat` file for the 4 saved difficulty profiles (5 slots each)."""
+    out = bytearray()
+    for profile in range(4):
+        slots = list(entries.get(profile, ()))
+        slots.extend([("", 0)] * (5 - len(slots)))
+        for name, score in slots[:5]:
+            raw = name.encode("utf-8")[:255]
+            out.append(len(raw))
+            out.extend(raw)
+            out.extend(struct.pack("<H", score))
+            out.extend(b"  ")
+    return bytes(out)
 
 
 SCRIPTS = {
@@ -12799,6 +12900,304 @@ industry_list = CTRL+SHIFT+J
         debug_grf="inspect",
         files=CLEAR_CONSOLE,
     ),
+    # Music jukebox & track selection (#1510 PR 2-s): toolbar/hotkey opening, transport controls,
+    # volume sliders, shuffle toggle, all 6 playlists, custom playlist add/remove/clear (shuffled
+    # and unshuffled), music-set dropdown switching, and title-menu disabled widgets.
+    "gui-music": Script(
+        "32bpp-optimized",
+        (
+            choose("sound menu: open jukebox", (MENUS["sound"], 11), 29),
+            click("jukebox: close by close box", 6, 28),
+            key("reopen jukebox by Shift+F12", "shift+f12"),
+            click("jukebox: play", 77, 49),
+            click("jukebox: next track", 33, 49),
+            click("jukebox: prev track", 11, 49),
+            click("jukebox: stop", 55, 49),
+            click("jukebox: play again", 77, 49),
+            drag("jukebox: drag music volume slider", (127, 52), (150, 52)),
+            drag("jukebox: drag effects volume slider", (200, 52), (175, 52)),
+            click("jukebox: enable shuffle", 31, 70),
+            click("jukebox: next track while shuffled", 33, 49),
+            click("jukebox: disable shuffle", 31, 70),
+            click("jukebox: select Old Style playlist", 60, 85),
+            click("jukebox: select New Style playlist", 100, 85),
+            click("jukebox: select Ezy Street playlist", 140, 85),
+            click("jukebox: select Custom 1 playlist", 180, 85),
+            click("jukebox: select Custom 2 playlist", 220, 85),
+            click("jukebox: select All playlist", 20, 85),
+            click("jukebox: open track selection", 209, 70),
+            unseen(
+                click("track selection: Clear is disabled on All playlist", 216, 201)
+            ),
+            click("track selection: switch to Custom 1", 216, 169),
+            # Add tracks unshuffled (Custom 1).
+            click("track selection: add Ragtime One unshuffled", 92, 119),
+            click("track selection: add Ragtime Two unshuffled", 92, 125),
+            click("track selection: add Synth One unshuffled", 92, 137),
+            # Remove a track unshuffled.
+            click("track selection: remove second track unshuffled", 340, 119),
+            # Enable shuffle on jukebox, then add & remove tracks while shuffled.
+            click("jukebox: enable shuffle for custom playlist", 31, 70),
+            click("track selection: add Ragtime Three shuffled", 92, 131),
+            click("track selection: add Smooth One shuffled", 92, 149),
+            click("track selection: remove first track shuffled", 340, 113),
+            # Clear Custom 1, then add one track so custom_1 is saved in openttd.cfg.
+            click("track selection: clear Custom 1", 216, 201),
+            click("track selection: add Alpha Theme to Custom 1", 92, 113),
+            # Switch music set via WID_MTS_MUSICSET dropdown (triggers caption update & ReInit).
+            click("track selection: open music set dropdown", 393, 96),
+            click("track selection: choose Beta Beats", 393, 109),
+            # Abandon to title screen and open jukebox from Game Options -> Sound to verify
+            # title-menu disabled widgets (only Play/Stop enabled in GM_MENU).
+            key("abandon game to title screen", "ctrl+w"),
+            click("abandon dialog: confirm yes", 367, 260, 60),
+            click("title menu: open game options", 319, 274),
+            click("game options: turn to sound tab", 319, 82),
+            click("game options: open jukebox on title menu", 497, 304),
+            click("title menu: close game options", 121, 57),
+            drag("title jukebox: move fully into view", (200, 434), (200, 100)),
+            click("title jukebox: stop theme", 170, 121),
+            click("title jukebox: play theme", 192, 121),
+        ),
+        settings={
+            "misc": {"musicset": "Alpha Tunes"},
+            "gui": {"autosave_on_exit": "false"},
+            "network": {"participate_survey": "no"},
+            "music": {
+                "playing": "false",
+                "shuffle": "false",
+                "playlist": 0,
+                "music_vol": 64,
+                "effect_vol": 64,
+            },
+        },
+        expected_config=(
+            'openttd.cfg: musicset = "Beta Beats"',
+            "openttd.cfg: music_vol = 110",
+            "openttd.cfg: effect_vol = 14",
+            "openttd.cfg: custom_1 = 1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0",
+        ),
+        files=_music_set_files(),
+        changes=PAUSED,
+        networked=True,
+        saveless=True,
+    ),
+    # Cheat window (#1510 PR 2-s): Ctrl+Alt+C and Settings menu opening, money cheat, company
+    # switch, all 5 bool cheats, max height limit rejection & success, date cheat (arrows + query),
+    # sandbox setting (infinite_money toggle + tooltip), closing with query open, and CHTS save.
+    "gui-cheats": Script(
+        "32bpp-optimized",
+        (
+            key("open cheats by Ctrl+Alt+C", "ctrl+alt+c"),
+            click("cheats: close by close box", 6, 28),
+            choose("settings menu: open sandbox options", (MENUS["settings"], 11), 68),
+            click("cheats: add money (+)", 17, 47),
+            click("cheats: subtract money (-)", 7, 47),
+            click("cheats: switch to next company (+)", 17, 63),
+            click("cheats: switch back to previous company (-)", 7, 63),
+            click("cheats: toggle magic bulldozer", 12, 79),
+            click("cheats: toggle crossing tunnels", 12, 95),
+            click("cheats: toggle no jet crash", 12, 111),
+            click("cheats: toggle setup production", 12, 127),
+            click("cheats: toggle station rating", 12, 143),
+            # Keep Contours SmallMap open during height-limit edits to verify WC_SMALLMAP refresh.
+            key("open smallmap (contours) for height-limit refresh", "f4"),
+            click("cheats: open max height limit query", 120, 159),
+            together(
+                "max height query: enter 15 (too low for height-18 hill)",
+                key("", "backspace", 1),
+                key("", "backspace", 1),
+                text("", "15", 1),
+                key("", "return", 6),
+            ),
+            click("dismiss too-high-mountain error", 188, 220),
+            click("cheats: lower max height limit to 19 (-)", 7, 159),
+            click("cheats: lower max height limit to 18 (exact peak height)", 7, 159),
+            click("cheats: raise max height limit to 19 (+)", 17, 159),
+            click("cheats: raise max height limit to 20 (+)", 17, 159),
+            click("cheats: raise max height limit to 21 (+)", 17, 159),
+            click("cheats: advance year (+)", 17, 175),
+            click("cheats: revert year (-)", 7, 175),
+            click("cheats: open change date query", 120, 175),
+            together(
+                "change date query: set year 1960",
+                key("", "backspace", 1),
+                key("", "backspace", 1),
+                key("", "backspace", 1),
+                key("", "backspace", 1),
+                text("", "1960", 1),
+                key("", "return", 6),
+            ),
+            click("sandbox settings: toggle infinite money on", 12, 191),
+            move("sandbox settings: hover for tooltip", 120, 191, 25),
+            click("sandbox settings: toggle infinite money off", 12, 191),
+            click("cheats: reopen date query before closing parent", 120, 175),
+            click("cheats: close window while query child is open", 6, 28),
+        ),
+        commands=("CmdMoneyCheat", "CmdChangeSetting"),
+        settings={"gui": {"hover_delay_ms": 50}},
+        save=COMPANIES_SAVE,
+        changes={
+            "PATS": {
+                0: {
+                    "construction.command_pause_level": 3,
+                    "construction.map_height_limit": 20,
+                }
+            },
+            "DATE": {0: {"pause_mode": 1}},
+        },
+        changed_by=_with_mountain_hill,
+    ),
+    # Framerate & frametime graph windows (#1510 PR 2-s): live WorldTycoon AI and WorldDirector
+    # GameScript under the controlled clock, Help menu & fps_wnd opening, console fps output,
+    # resize/scroll, shade/unshade, graph windows, and 100ms/500ms timer ticks.
+    "gui-framerate": Script(
+        "32bpp-optimized",
+        (
+            pause("run unpaused ticks for framerate data", 65),
+            by_console("open framerate window via fps_wnd", "fps_wnd"),
+            key("close framerate window opened by fps_wnd", "delete"),
+            choose("help menu: open framerate window", (MENUS["help"], 11), 89),
+            key("open console", "backquote", 2),
+            together(
+                "console: print framerate via fps",
+                text("", "fps", 1),
+                key("", "return", 4),
+            ),
+            text("close console", "`", 2),
+            drag(
+                "framerate: resize smaller to activate scrollbar",
+                (333, 249),
+                (333, 180),
+            ),
+            wheel("framerate: scroll down via wheel", 56, 130, -3),
+            # Click visible row 6 while scrolled down by 3 -> opens AI 1 WorldTycoon (not World ticks).
+            click(
+                "framerate: open AI 1 WorldTycoon graph from scrolled row (Names column)",
+                56,
+                167,
+            ),
+            together(
+                "framerate: scroll back up via scrollbar up arrow",
+                *(click("", 333, 90, 2),) * 3,
+            ),
+            drag("framerate: resize larger to show all rows", (333, 190), (333, 250)),
+            click("framerate: shade window (small caption)", 318, 30),
+            pause("framerate: wait 100ms timer while shaded", 10),
+            click("framerate: unshade window", 318, 30),
+            click("framerate: open Game loop graph (Current column)", 145, 107),
+            click(
+                "framerate: open Graphics rendering graph (Average column)", 216, 207
+            ),
+            pause("step past 100ms and 500ms framerate timers", 35),
+        ),
+        save=ROOT / "migration/saves/own-scripts-april.sav",
+        content=("WorldTycoon", "WorldDirector"),
+        files=CLEAR_CONSOLE,
+        perf_clock=True,
+    ),
+    # High score & end-game windows (#1510 PR 2-s): pre-populated hs.dat, opening paused (stays
+    # paused on close) vs unpaused (CmdPause round-trip + swallowed key + Space dismiss), normal
+    # EndGameWindow and SCORE_MAX EndGameWindow via _check_end_game, and TC_RED highlight.
+    "gui-highscore": Script(
+        "32bpp-optimized",
+        (
+            choose(
+                "league menu: open high scores while paused", (MENUS["league"], 11), 48
+            ),
+            click("high scores: close by click (stays paused)", 320, 240),
+            click("main toolbar: unpause game", 10, 11),
+            choose(
+                "league menu: open high scores while unpaused",
+                (MENUS["league"], 11),
+                48,
+            ),
+            unseen(key("high scores: unhandled backquote swallowed", "backquote")),
+            key("high scores: close by Space (unpauses)", "space"),
+            pause("advance across 1996 -> 1997 for normal end-game chart", 150),
+            key("end game (normal): dismiss into high scores", "return"),
+            key("high scores: dismiss by Escape", "escape"),
+            by_console("load scoremax save", "load scoremax.sav"),
+            pause("advance across 1996 -> 1997 for SCORE_MAX end-game chart", 60),
+            click("end game (SCORE_MAX): dismiss into high scores", 320, 240),
+            key("high scores: dismiss after SCORE_MAX", "space"),
+        ),
+        commands=("CmdPause",),
+        settings={"news_display": {"new_vehicles": "off"}},
+        save=SAVE,
+        changes={
+            "PATS": {0: {"game_creation.ending_year": 1996}},
+            "DATE": {
+                0: {
+                    "date": 729389,
+                    "date_fract": 10,
+                    "economy_date": 729388,
+                    "pause_mode": 1,
+                }
+            },
+        },
+        extra_saves={
+            "save/scoremax.sav": {
+                "PATS": {0: {"game_creation.ending_year": 1996}},
+                "DATE": {
+                    0: {
+                        "date": 729389,
+                        "date_fract": 60,
+                        "economy_date": 729388,
+                        "pause_mode": 0,
+                    }
+                },
+                "PLYR": {0: {"old_economy[0]/performance_history": 1000}},
+            }
+        },
+        files={
+            **CLEAR_CONSOLE,
+            "hs.dat": _highscore_dat(
+                {
+                    3: (
+                        ("Champion Rail", 900),
+                        ("Silver Transit", 500),
+                        ("Bronze Express", 100),
+                        ("Starter Lines", 50),
+                    )
+                }
+            ),
+        },
+    ),
+    # Music, cheat, and framerate windows in Hebrew RTL (#1510 PR 2-s): swapped Prev/Next/Play
+    # sprites and mirrored sliders, RTL cheat button/icon layout, and RTL framerate columns.
+    "gui-misc-windows-right-to-left": Script(
+        "32bpp-optimized",
+        (
+            pause("collect framerate samples in RTL", 25),
+            click("main toolbar RTL: pause", 629, 11),
+            key("open music window RTL", "shift+f12"),
+            click("jukebox RTL: play", 563, 49),
+            drag("jukebox RTL: drag music volume slider", (494, 52), (465, 52)),
+            click("jukebox RTL: open track selection", 359, 70),
+            key("close track selection RTL", "delete"),
+            key("open cheat window RTL", "ctrl+alt+c"),
+            click("cheats RTL: switch company", 633, 63),
+            click("cheats RTL: toggle magic bulldozer", 628, 79),
+            by_console("open framerate window RTL", "fps_wnd"),
+            click("main toolbar RTL: unpause for framerate update", 629, 11),
+            pause("framerate RTL: wait for 100ms refresh", 15),
+        ),
+        commands=("CmdPause",),
+        save=ROOT / "migration/saves/own-scripts-april.sav",
+        content=("WorldTycoon", "WorldDirector"),
+        settings={
+            "misc": {"language": "hebrew.lng", "musicset": "Alpha Tunes"},
+            "music": {
+                "playing": "false",
+                "shuffle": "false",
+                "playlist": 0,
+                "music_vol": 80,
+                "effect_vol": 40,
+            },
+        },
+        files={**CLEAR_CONSOLE, **_music_set_files()},
+    ),
 }
 
 
@@ -13097,6 +13496,8 @@ def install(scenario: Scenario, run_dir: Path) -> None:
     if script.game_script:
         folder = script.game_script[0]
         shutil.copytree(ROOT / "tools" / folder, run_dir / "game" / folder)
+    if script.content:
+        community_ai.install_content(script.content, run_dir)
     if script.title_signs:
         title = savegame.uncompressed(TITLE_GAME.read_bytes())
         target = run_dir / "baseset" / TITLE_GAME.name
@@ -13110,6 +13511,10 @@ def install(scenario: Scenario, run_dir: Path) -> None:
         target.write_bytes(
             contents if isinstance(contents, bytes) else contents.encode()
         )
+    for file, changes in script.extra_saves.items():
+        target = run_dir / file
+        target.parent.mkdir(parents=True, exist_ok=True)
+        core.patch(script.save, target, changes)
 
 
 def game_args(scenario: Scenario) -> list[str]:
@@ -13159,6 +13564,7 @@ def game_environment(scenario: Scenario) -> dict[str, str]:
             if script.refresh_rate is not None
             else {}
         ),
+        **({"OPENTTD_GUI_PERF_CLOCK": "1"} if script.perf_clock else {}),
     }
 
 
