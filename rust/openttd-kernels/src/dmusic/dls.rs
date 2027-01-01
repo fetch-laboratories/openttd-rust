@@ -15,31 +15,26 @@ use crate::services_assert::native_assert;
 use crate::stdio::{FileHandle, SEEK_CUR};
 use std::ffi::c_long;
 
-/// Construct a little-endian RIFF `FourCC` (`mmioFOURCC`).
-const fn fourcc(bytes: [u8; 4]) -> u32 {
-    u32::from_le_bytes(bytes)
-}
-
-const FOURCC_RIFF: u32 = fourcc(*b"RIFF");
-const FOURCC_LIST: u32 = fourcc(*b"LIST");
-const FOURCC_DLS: u32 = fourcc(*b"DLS ");
-const FOURCC_COLH: u32 = fourcc(*b"colh");
-const FOURCC_LINS: u32 = fourcc(*b"lins");
-const FOURCC_INS: u32 = fourcc(*b"ins ");
-const FOURCC_INSH: u32 = fourcc(*b"insh");
-const FOURCC_LRGN: u32 = fourcc(*b"lrgn");
-const FOURCC_RGN: u32 = fourcc(*b"rgn ");
-const FOURCC_RGNH: u32 = fourcc(*b"rgnh");
-const FOURCC_LART: u32 = fourcc(*b"lart");
-const FOURCC_ART1: u32 = fourcc(*b"art1");
-const FOURCC_WLNK: u32 = fourcc(*b"wlnk");
-const FOURCC_WSMP: u32 = fourcc(*b"wsmp");
-const FOURCC_WVPL: u32 = fourcc(*b"wvpl");
-const FOURCC_WAVE: u32 = fourcc(*b"wave");
-const FOURCC_PTBL: u32 = fourcc(*b"ptbl");
-const FOURCC_INFO: u32 = fourcc(*b"INFO");
-const FOURCC_FMT: u32 = fourcc(*b"fmt ");
-const FOURCC_DATA: u32 = fourcc(*b"data");
+const FOURCC_RIFF: u32 = u32::from_le_bytes(*b"RIFF");
+const FOURCC_LIST: u32 = u32::from_le_bytes(*b"LIST");
+const FOURCC_DLS: u32 = u32::from_le_bytes(*b"DLS ");
+const FOURCC_COLH: u32 = u32::from_le_bytes(*b"colh");
+const FOURCC_LINS: u32 = u32::from_le_bytes(*b"lins");
+const FOURCC_INS: u32 = u32::from_le_bytes(*b"ins ");
+const FOURCC_INSH: u32 = u32::from_le_bytes(*b"insh");
+const FOURCC_LRGN: u32 = u32::from_le_bytes(*b"lrgn");
+const FOURCC_RGN: u32 = u32::from_le_bytes(*b"rgn ");
+const FOURCC_RGNH: u32 = u32::from_le_bytes(*b"rgnh");
+const FOURCC_LART: u32 = u32::from_le_bytes(*b"lart");
+const FOURCC_ART1: u32 = u32::from_le_bytes(*b"art1");
+const FOURCC_WLNK: u32 = u32::from_le_bytes(*b"wlnk");
+const FOURCC_WSMP: u32 = u32::from_le_bytes(*b"wsmp");
+const FOURCC_WVPL: u32 = u32::from_le_bytes(*b"wvpl");
+const FOURCC_WAVE: u32 = u32::from_le_bytes(*b"wave");
+const FOURCC_PTBL: u32 = u32::from_le_bytes(*b"ptbl");
+const FOURCC_INFO: u32 = u32::from_le_bytes(*b"INFO");
+const FOURCC_FMT: u32 = u32::from_le_bytes(*b"fmt ");
+const FOURCC_DATA: u32 = u32::from_le_bytes(*b"data");
 
 /// `DMUS_DOWNLOADINFO_WAVE`.
 pub(crate) const DMUS_DOWNLOADINFO_WAVE: u32 = 2;

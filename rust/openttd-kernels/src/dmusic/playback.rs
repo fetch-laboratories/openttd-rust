@@ -117,11 +117,11 @@ fn transmit_notes_off(out: &mut impl DMusicOutput, block_time: i64, cur_time: i6
     }
 
     /* Performing a GM reset stops all sound and resets all parameters. */
-    transmit_standard_sysex(out, block_time.wrapping_add(20), MidiSysexMessage::RESET_GM);
+    transmit_standard_sysex(out, block_time.wrapping_add(20), MidiSysexMessage::ResetGm);
     transmit_standard_sysex(
         out,
         block_time.wrapping_add(30),
-        MidiSysexMessage::ROLAND_SET_REVERB,
+        MidiSysexMessage::RolandSetReverb,
     );
 
     /* Explicitly flush buffer to make sure the messages are processed,

@@ -79,42 +79,28 @@ impl MidiController {
 }
 
 /// `MidiSysexMessage`: well-known MIDI system exclusive message values for use with
-/// [`midi_get_standard_sysex_message`].
+/// [`midi_get_standard_sysex_message`] (`ResetGS` and `ResetXG` from `midi.h` have no callers).
 #[cfg(any(windows, test))]
-#[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct MidiSysexMessage(u8);
-#[cfg(any(windows, test))]
-impl MidiSysexMessage {
+pub(crate) enum MidiSysexMessage {
     /// Reset device to General MIDI defaults
-    pub(crate) const RESET_GM: Self = Self(0);
-    /// Reset device to (Roland) General Standard defaults
-    pub(crate) const RESET_GS: Self = Self(1);
-    /// Reset device to (Yamaha) XG defaults
-    pub(crate) const RESET_XG: Self = Self(2);
+    ResetGm,
     /// Set up Roland `SoundCanvas` reverb room as TTD does
-    pub(crate) const ROLAND_SET_REVERB: Self = Self(3);
+    RolandSetReverb,
 }
 
 /// `MidiGetStandardSysexMessage`: retrieve a well-known MIDI system exclusive message.
 #[cfg(any(windows, test))]
 pub(crate) fn midi_get_standard_sysex_message(msg: MidiSysexMessage) -> &'static [u8] {
     static RESET_GM_SYSEX: [u8; 6] = [0xF0, 0x7E, 0x7F, 0x09, 0x01, 0xF7];
-    static RESET_GS_SYSEX: [u8; 11] = [
-        0xF0, 0x41, 0x10, 0x42, 0x12, 0x40, 0x00, 0x7F, 0x00, 0x41, 0xF7,
-    ];
-    static RESET_XG_SYSEX: [u8; 9] = [0xF0, 0x43, 0x10, 0x4C, 0x00, 0x00, 0x7E, 0x00, 0xF7];
     static ROLAND_REVERB_SYSEX: [u8; 17] = [
         0xF0, 0x41, 0x10, 0x42, 0x12, 0x40, 0x01, 0x30, 0x02, 0x04, 0x00, 0x40, 0x40, 0x00, 0x00,
         0x09, 0xF7,
     ];
 
     match msg {
-        MidiSysexMessage::RESET_GM => &RESET_GM_SYSEX,
-        MidiSysexMessage::RESET_GS => &RESET_GS_SYSEX,
-        MidiSysexMessage::RESET_XG => &RESET_XG_SYSEX,
-        MidiSysexMessage::ROLAND_SET_REVERB => &ROLAND_REVERB_SYSEX,
-        _ => crate::services_assert::not_reached(),
+        MidiSysexMessage::ResetGm => &RESET_GM_SYSEX,
+        MidiSysexMessage::RolandSetReverb => &ROLAND_REVERB_SYSEX,
     }
 }
 

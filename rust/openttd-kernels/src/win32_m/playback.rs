@@ -113,7 +113,7 @@ impl Win32MidiCore {
         } else if self.do_start == 2 {
             /* Reset the device to General MIDI defaults */
             out.sysex(
-                midi_get_standard_sysex_message(MidiSysexMessage::RESET_GM),
+                midi_get_standard_sysex_message(MidiSysexMessage::ResetGm),
                 None,
             );
             self.playback_start_time = out.time_get_time();
@@ -123,7 +123,7 @@ impl Win32MidiCore {
         } else if self.do_start == 3 {
             /* Set up device-specific effects */
             out.sysex(
-                midi_get_standard_sysex_message(MidiSysexMessage::ROLAND_SET_REVERB),
+                midi_get_standard_sysex_message(MidiSysexMessage::RolandSetReverb),
                 None,
             );
             self.playback_start_time = out.time_get_time();
