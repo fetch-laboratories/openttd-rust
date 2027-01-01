@@ -1077,6 +1077,29 @@ def quarters_end(save: Path) -> Path:
     return target
 
 
+def news_styles_save(save: Path) -> Path:
+    """The 2000 save paused four ticks before 2002, in Deutsche Mark, with an expiring
+    subsidy on 1 January 2002 and a road vehicle reaching max age on 2 January 2002."""
+    target = save.with_name("news-styles.sav")
+    end = at_months_end(save, 369, 30)
+    changes = {
+        **end,
+        "DATE": {0: {**end["DATE"][0], "date_fract": 70, "economy_date_fract": 70}},
+        "PATS": {
+            0: {
+                **PAUSED_WORK,
+                "economy.found_town": 1,
+                "difficulty.infinite_money": 1,
+                "locale.currency": 8,  # CURRENCY_DEM -> Euro in 2002.
+            }
+        },
+        "VEHS": {12: {"roadveh[0]/common[0]/age": 5488}},
+        "SUBS": {0: {"remaining": 1}},
+    }
+    core.patch(save, target, changes)
+    return target
+
+
 def equal_row(number: int) -> Row:
     """One of the rows with equal ratings. The sort puts the second one last, just above the
     table's footer, so that one opens a company."""
@@ -1851,6 +1874,18 @@ def found_town(x: int, y: int, right_to_left: bool = False) -> Step:
         f"found a town at {x},{y}",
         choose("", (menu, 11), 38),
         *(click("", button, 47), click("", x, y)),
+    )
+
+
+def found_towns_on(label: str, *tiles: tuple[int, int]) -> Step:
+    """Open the Found Town window, found a town on each clear tile, and close it."""
+    places = [at_tile(click("", 320, 240, 2), *tile) for tile in tiles]
+    return together(
+        label,
+        choose("", (MENUS["towns"], 11), 38, 4),
+        click("", 66, 47, 2),
+        *places,
+        key("", "shift+delete", 2),
     )
 
 
@@ -8078,6 +8113,314 @@ industry_list = CTRL+SHIFT+J
         },
         additions=Additions(),
         changes={"PATS": {0: PAUSED_WORK}},
+    ),
+    # Small renewal-failed message (caption, group button, body, close box) and two thin
+    # messages with a tile (click, Ctrl+click, 16,650 ms rollover, Space to close).
+    "gui-news": Script(
+        "32bpp-optimized",
+        (
+            found_towns_on("found two towns", (36, 26), (80, 32)),
+            click("main toolbar: end the pause", 10, 11),
+            pause("first thin newspaper slides in", 100),
+            click("main toolbar: pause", 10, 11),
+            click("thin newspaper: click its body to scroll to the town", 320, 366),
+            click(
+                "thin newspaper: Ctrl+click its body for an extra viewport",
+                320,
+                366,
+                ctrl=True,
+            ),
+            click("extra viewport: close it", 6, 30),
+            click("main toolbar: end the pause for the timer", 10, 11),
+            pause("wait past 16,650 ms so the second thin newspaper follows", 1050),
+            click("main toolbar: pause on the second thin newspaper", 10, 11),
+            key("thin newspaper: close by Space", "space"),
+            click("main toolbar: end the pause for the small message", 10, 11),
+            pause("small renewal-failed newspaper slides in", 100),
+            click("main toolbar: pause on the small newspaper", 10, 11),
+            click("small newspaper: click its caption to open the vehicle", 318, 386),
+            click("small newspaper: click its group button", 451, 386),
+            click("small newspaper: click its body to scroll to the vehicle", 320, 456),
+            click("group window: close it", 18, 30),
+            together(
+                "vehicle view: turn Road Vehicle #17 around and send it to depot",
+                click("", 241, 65, 2),
+                click("", 241, 47, 2),
+                click("", 6, 30, 2),
+            ),
+            together(
+                "queue newer full news: road reconstruction in Prutown",
+                at_tile(click("", 320, 225, 4), 36, 26),
+                click("", 42, 179, 4),
+                click("", 340, 195, 4),
+                click("", 424, 299, 4),
+                click("", 272, 30, 2),
+                click("", 6, 30, 2),
+            ),
+            click(
+                "main toolbar: end the pause so the vehicle enters the depot", 10, 11
+            ),
+            pause("wait for Road Vehicle #17 to enter the depot", 280),
+            click("main toolbar: pause once the vehicle is in the depot", 10, 11),
+            at_tile(click("main view: open road depot", 320, 240), 45, 84),
+            drag(
+                "depot: sell Road Vehicle #17 so the newer road-rebuilding news follows",
+                (28, 45),
+                (316, 51),
+                140,
+            ),
+            click("road-rebuilding newspaper: close by its close box", 117, 314),
+        ),
+        commands=(
+            "CmdFoundTown",
+            "CmdPause",
+            "CmdTurnRoadVeh",
+            "CmdSendVehicleToDepot",
+            "CmdDoTownAction",
+            "CmdSellVehicle",
+        ),
+        save=LATER_SAVE,
+        files=CLEAR_CONSOLE,
+        settings={
+            "gui": {"show_finances": "false"},
+            "news_display": {
+                "advice": "full",
+                "open": "full",
+                "general": "full",
+                "arrival_player": "off",
+                "accident": "off",
+                "company_info": "off",
+                "close": "off",
+                "economy": "off",
+                "production_player": "off",
+                "production_other": "off",
+                "production_nobody": "off",
+                "new_vehicles": "off",
+                "acceptance": "off",
+                "subsidies": "off",
+            },
+        },
+        changes={
+            "DATE": {0: {"pause_mode": 1}},
+            "PATS": {0: {**PAUSED_WORK, "economy.found_town": 1}},
+            "PLYR": {
+                0: {
+                    "money": 186_634_126,
+                    "settings[0]/settings.engine_renew": 1,
+                    "settings[0]/settings.engine_renew_money": 2_000_000,
+                }
+            },
+            "VEHS": {12: {"roadveh[0]/common[0]/age": 5490 + 366}},
+        },
+    ),
+    # Normal (Euro), Company (exclusive rights), Vehicle (new engine), Thin before and after
+    # `coloured_news_year` (ShadeGrey vs ShadeDimmed), and display settings off/summarized/full.
+    "gui-news-styles": Script(
+        "32bpp-optimized",
+        (
+            found_town(400, 380),
+            key("close the window for towns", "shift+delete"),
+            click("main toolbar: end the pause", 10, 11),
+            pause("thin before colour year slides in and 2002 begins", 70),
+            click("main toolbar: pause on thin before colour year", 10, 11),
+            key("close thin newspaper before colour year", "space"),
+            click("main toolbar: end the pause for new vehicle and ticker", 10, 11),
+            pause("vehicle new-engine newspaper slides in and ticker runs", 160),
+            click("main toolbar: pause on vehicle newspaper", 10, 11),
+            key("close vehicle newspaper", "space"),
+            click("main toolbar: end the pause for euro", 10, 11),
+            pause("normal euro newspaper slides in", 120),
+            click("main toolbar: pause on euro newspaper", 10, 11),
+            key("close euro newspaper", "space"),
+            found_towns_on("found a town in 2002", (46, 14)),
+            click("main toolbar: end the pause for thin after colour year", 10, 11),
+            pause("thin after colour year slides in", 120),
+            click("main toolbar: pause on thin after colour year", 10, 11),
+            key("close thin newspaper after colour year", "space"),
+            at_tile(click("main view: open the town", 320, 225), 46, 14),
+            click("town: open the authority", 42, 179),
+            click("authority: choose exclusive rights", 340, 225),
+            click("authority: buy exclusive rights", 424, 299),
+            click("main toolbar: end the pause for company newspaper", 10, 11),
+            pause("company exclusive-rights newspaper slides in", 120),
+            click("main toolbar: pause on company newspaper", 10, 11),
+        ),
+        commands=("CmdFoundTown", "CmdPause", "CmdDoTownAction"),
+        save=LATER_SAVE,
+        files=CLEAR_CONSOLE,
+        settings={
+            "gui": {"coloured_news_year": 2002, "show_finances": "false"},
+            "news_display": {
+                "open": "full",
+                "economy": "full",
+                "new_vehicles": "full",
+                "general": "full",
+                "advice": "summarized",
+                "subsidies": "off",
+                "arrival_player": "off",
+                "accident": "off",
+                "company_info": "off",
+                "close": "off",
+                "production_player": "off",
+                "production_other": "off",
+                "production_nobody": "off",
+                "acceptance": "off",
+            },
+        },
+        changed_by=news_styles_save,
+    ),
+    # Message history with more items than fit (wheel, scrollbar, resize, new item while scrolled,
+    # click to open), last-message cycling past oldest to newest skipping off types, and delete all.
+    "gui-news-history": Script(
+        "32bpp-optimized",
+        (
+            found_towns_on(
+                "found four towns (off)", (24, 14), (46, 14), (72, 14), (94, 22)
+            ),
+            together(
+                "first town action: road reconstruction (full)",
+                at_tile(click("", 320, 225, 4), 94, 22),
+                click("", 42, 179, 4),
+                click("", 340, 195, 4),
+                click("", 424, 299, 4),
+                key("", "shift+delete", 2),
+            ),
+            found_towns_on(
+                "found four more towns (off)",
+                (36, 26),
+                (80, 32),
+                (112, 32),
+                (48, 38),
+            ),
+            together(
+                "second town action: exclusive rights (full)",
+                at_tile(click("", 320, 225, 4), 48, 38),
+                click("", 42, 179, 4),
+                click("", 340, 225, 4),
+                click("", 424, 299, 4),
+                key("", "shift+delete", 2),
+            ),
+            found_towns_on(
+                "found three newest towns (off)", (98, 40), (68, 44), (36, 50)
+            ),
+            choose("messages menu: open message history", (MENUS["messages"], 11), 38),
+            wheel("message history: scroll down by wheel", 193, 99, -2),
+            drag("message history: drag the scrollbar down", (393, 75), (393, 125)),
+            drag("message history: resize slightly larger", (393, 153), (470, 165)),
+            click(
+                "message history: open exclusive rights from scrolled list",
+                193,
+                58,
+                140,
+            ),
+            together(
+                "found a town while message history and forced newspaper are open",
+                choose("", (MENUS["towns"], 11), 38, 4),
+                click("", 543, 47, 2),
+                at_tile(click("", 320, 240, 2), 84, 50),
+                click("", 483, 30, 2),
+            ),
+            choose(
+                "messages menu: show last message steps past insertion to road reconstruction",
+                (MENUS["messages"], 11),
+                28,
+                140,
+            ),
+            choose(
+                "messages menu: show last message wraps past oldest to exclusive rights",
+                (MENUS["messages"], 11),
+                28,
+                140,
+            ),
+            choose(
+                "messages menu: show last message steps to road reconstruction again",
+                (MENUS["messages"], 11),
+                28,
+                140,
+            ),
+            choose(
+                "messages menu: delete all messages with both windows open",
+                (MENUS["messages"], 11),
+                48,
+            ),
+        ),
+        commands=("CmdFoundTown", "CmdDoTownAction"),
+        save=LATER_SAVE,
+        files=CLEAR_CONSOLE,
+        settings={
+            "gui": {"show_finances": "false"},
+            "news_display": {
+                "open": "off",
+                "general": "full",
+                "arrival_player": "off",
+                "accident": "off",
+                "company_info": "off",
+                "close": "off",
+                "economy": "off",
+                "production_player": "off",
+                "production_other": "off",
+                "production_nobody": "off",
+                "advice": "off",
+                "new_vehicles": "off",
+                "acceptance": "off",
+                "subsidies": "off",
+            },
+        },
+        changes={
+            "DATE": {0: {"pause_mode": 1}},
+            "PATS": {
+                0: {
+                    **PAUSED_WORK,
+                    "economy.found_town": 1,
+                    "difficulty.infinite_money": 1,
+                }
+            },
+        },
+    ),
+    # Message history and a small renewal-failed message mirrored in Hebrew.
+    "gui-news-right-to-left": Script(
+        "32bpp-optimized",
+        (
+            click("main toolbar: end the pause", 630, 11),
+            pause("wait for autorenew to fail", 650),
+            click("main toolbar: pause", 630, 11),
+            choose("messages menu: open message history", (32, 11), 38),
+            click("small newspaper: close by close box", 453, 386),
+            click("message history: reopen small message", 447, 46, 80),
+        ),
+        commands=("CmdPause",),
+        save=LATER_SAVE,
+        settings={
+            "misc": {"language": "hebrew.lng"},
+            "gui": {"show_finances": "false"},
+            "news_display": {
+                "advice": "full",
+                "open": "full",
+                "arrival_player": "off",
+                "accident": "off",
+                "company_info": "off",
+                "close": "off",
+                "economy": "off",
+                "production_player": "off",
+                "production_other": "off",
+                "production_nobody": "off",
+                "new_vehicles": "off",
+                "acceptance": "off",
+                "subsidies": "off",
+                "general": "off",
+            },
+        },
+        changes={
+            "DATE": {0: {"pause_mode": 1}},
+            "PATS": {0: PAUSED_WORK},
+            "PLYR": {
+                0: {
+                    "money": 100_000,
+                    "settings[0]/settings.engine_renew": 1,
+                }
+            },
+            "VEHS": {12: {"roadveh[0]/common[0]/age": 5490 + 366}},
+        },
     ),
     "gui-transparency": Script(
         "32bpp-optimized",
