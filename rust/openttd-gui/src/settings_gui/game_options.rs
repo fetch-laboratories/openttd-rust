@@ -49,15 +49,15 @@ use openttd_kernels::gui_api::{
     gui_zoom, is_reasonably_finished, is_released_version, languages, left_button_down,
     make_custom_widget, make_drop_down_list_divider_item, make_drop_down_list_string_item,
     make_nwidgets, maxdim, music_driver, network_available, new_window, open_browser,
-    parse_signed_integer_clamped_i64, re_init_all_windows, read_language_pack, screen_size,
-    set_effect_volume, set_graphics_set_by_index, set_gui_scale_cfg, set_int_setting_value,
-    set_left_button_clicked, set_switch_mode, set_video_hw_accel, set_video_vsync,
-    set_window_classes_dirty, setting_button_size, settings_client, settings_newgame,
-    setup_widget_dimensions, show_music_window, show_network_content_list_window,
+    parse_signed_integer_clamped_i64, re_init_all_windows, read_language_pack, resolution_at,
+    resolution_count, screen_size, set_effect_volume, set_graphics_set_by_index, set_gui_scale_cfg,
+    set_int_setting_value, set_left_button_clicked, set_switch_mode, set_video_hw_accel,
+    set_video_vsync, set_window_classes_dirty, setting_button_size, settings_client,
+    settings_newgame, setup_widget_dimensions, show_music_window, show_network_content_list_window,
     show_survey_result_textfile_window, snd_click_beep, toggle_full_screen, toggle_vsync,
     update_all_virt_coords, used_base_set, used_graphics_set_extra_config,
     used_graphics_set_is_configurable, video_hw_accel, video_vsync, widget_dimensions,
-    with_cur_dpi, with_resolutions,
+    with_cur_dpi,
 };
 #[cfg(any(windows, feature = "freetype"))]
 use openttd_kernels::gui_api::{
@@ -288,12 +288,18 @@ fn set_active_tab(value: WidgetID) {
 
 /// `GetCurrentResolutionIndex`: get index of the current screen resolution if it is a known
 /// resolution, `resolutions.len()` otherwise.
-fn get_current_resolution_index(resolutions: &[openttd_kernels::gui_api::Dimension]) -> usize {
+fn get_current_resolution_index() -> usize {
     let (w, h) = screen_size();
-    resolutions
-        .iter()
-        .position(|r| r.width == w.cast_unsigned() && r.height == h.cast_unsigned())
-        .unwrap_or(resolutions.len())
+    let count = resolution_count();
+    for i in 0..count {
+        if let Some(r) = resolution_at(i)
+            && r.width == w.cast_unsigned()
+            && r.height == h.cast_unsigned()
+        {
+            return i;
+        }
+    }
+    count
 }
 
 /// `GetListLabel`: get string to use when listing this set in the settings window. If there are no
@@ -953,25 +959,24 @@ impl GameOptionsWindow {
 
             WID_GO_RESOLUTION_DROPDOWN => {
                 // Setup resolution dropdown
-                with_resolutions(|resolutions| {
-                    if resolutions.is_empty() {
-                        return;
+                let count = resolution_count();
+                if count != 0 {
+                    selected_index = get_current_resolution_index() as i32;
+                    for i in 0..count {
+                        if let Some(res) = resolution_at(i) {
+                            let text = get_string(
+                                STR_GAME_OPTIONS_RESOLUTION_ITEM,
+                                [
+                                    int_param(i64::from(res.width)),
+                                    int_param(i64::from(res.height)),
+                                ],
+                            );
+                            list.push(make_drop_down_list_string_item(
+                                text, i as i32, false, false,
+                            ));
+                        }
                     }
-
-                    selected_index = get_current_resolution_index(resolutions) as i32;
-                    for (i, res) in resolutions.iter().enumerate() {
-                        let text = get_string(
-                            STR_GAME_OPTIONS_RESOLUTION_ITEM,
-                            [
-                                int_param(i64::from(res.width)),
-                                int_param(i64::from(res.height)),
-                            ],
-                        );
-                        list.push(make_drop_down_list_string_item(
-                            text, i as i32, false, false,
-                        ));
-                    }
-                });
+                }
             }
 
             WID_GO_REFRESH_RATE_DROPDOWN => {
@@ -2144,13 +2149,9 @@ impl WindowHandler for GameOptionsWindow {
                     settings_client().gui.refresh_rate.get(),
                 ))],
             ),
-            WID_GO_RESOLUTION_DROPDOWN => with_resolutions(|resolutions| {
-                let current_resolution = get_current_resolution_index(resolutions);
-
-                if current_resolution == resolutions.len() {
-                    get_string(STR_GAME_OPTIONS_RESOLUTION_OTHER, [])
-                } else {
-                    let res = resolutions[current_resolution];
+            WID_GO_RESOLUTION_DROPDOWN => {
+                let current_resolution = get_current_resolution_index();
+                if let Some(res) = resolution_at(current_resolution) {
                     get_string(
                         STR_GAME_OPTIONS_RESOLUTION_ITEM,
                         [
@@ -2158,8 +2159,10 @@ impl WindowHandler for GameOptionsWindow {
                             int_param(i64::from(res.height)),
                         ],
                     )
+                } else {
+                    get_string(STR_GAME_OPTIONS_RESOLUTION_OTHER, [])
                 }
-            }),
+            }
 
             WID_GO_SOCIAL_PLUGIN_TITLE
             | WID_GO_SOCIAL_PLUGIN_PLATFORM
@@ -2632,9 +2635,7 @@ impl WindowHandler for GameOptionsWindow {
 
             WID_GO_RESOLUTION_DROPDOWN => {
                 // Change resolution
-                let idx = index.cast_unsigned() as usize;
-                let selected = with_resolutions(|resolutions| resolutions.get(idx).copied());
-                if let Some(res) = selected
+                if let Some(res) = resolution_at(index.cast_unsigned() as usize)
                     && change_res_in_game(res.width.cast_signed(), res.height.cast_signed())
                 {
                     w.set_dirty();

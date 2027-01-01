@@ -129,9 +129,22 @@ fn with_resolutions_mut<R>(body: impl FnOnce(&mut Vec<Dimension>) -> R) -> R {
 
 /// Read `_resolutions` in place without cloning; the borrow ends before returning.
 #[expect(unsafe_code, reason = "borrows the serialized resolution list")]
-pub fn with_resolutions<R>(body: impl FnOnce(&[Dimension]) -> R) -> R {
-    // SAFETY: The module's contract; `body` calls nothing that mutates `_resolutions`.
+fn with_resolutions<R>(body: impl FnOnce(&[Dimension]) -> R) -> R {
+    // SAFETY: The module's contract; private callers in this module perform only local reads
+    // and never reenter `with_resolutions_mut`.
     body(unsafe { &*RESOLUTIONS.get() })
+}
+
+/// Number of available screen resolutions in `_resolutions`.
+#[must_use]
+pub fn resolution_count() -> usize {
+    with_resolutions(<[Dimension]>::len)
+}
+
+/// Read one available screen resolution from `_resolutions` by index.
+#[must_use]
+pub fn resolution_at(index: usize) -> Option<Dimension> {
+    with_resolutions(|resolutions| resolutions.get(index).copied())
 }
 
 /// `_resolutions`: a copy of the available resolutions (tests).
