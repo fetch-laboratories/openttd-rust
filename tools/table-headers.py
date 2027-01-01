@@ -42,15 +42,16 @@ from collections.abc import Callable, Iterable, Iterator, Mapping
 from itertools import pairwise
 from pathlib import Path, PurePosixPath
 
+import cpp_includes
 import stacked_base
 import vcs
+from cpp_includes import INCLUDE, LEXEME, directives, include_lines, lexeme, normal
 
 ROOT = Path(__file__).resolve().parents[1]
 GENERATED = PurePosixPath("generated-abi")
 # The build's include path for game objects: `src/` and, from cmake/Rust.cmake, the
 # generated ABI directory and `src/rust/`.
 SEARCH_PATH = (PurePosixPath("src"), PurePosixPath("src/rust"), GENERATED)
-INCLUDE = re.compile(r'^[ \t]*#[ \t]*include[ \t]*([<"])([^>"\n]+)[>"]', re.M)
 HEADER_SUFFIXES = (".h", ".hpp")
 SAFEGUARDS = PurePosixPath("src/safeguards.h")
 SERVICE_TABLE = re.compile(
@@ -74,42 +75,7 @@ LAYOUT = re.compile(r'"(OpenTTD\w*(?:Services|Leaves))"\s*\[')
 CRATE = "rust/openttd-kernels/src"
 # A table's groups, each a list of its lines' member names.
 Groups = list[list[tuple[str, ...]]]
-# Translation phases 2 and 3: a comment becomes one space. Header names after `#include`,
-# raw strings and other literals are kept whole, so "//" or "/*" inside one is not taken
-# for a comment.
-LEXEME = re.compile(
-    r"^[ \t]*#[ \t]*include[ \t]*<[^>\n]*>"
-    r"|//[^\n]*|/\*.*?\*/"
-    r'|\b(?:u8|u|U|L)?R"(?P<delimiter>[^()\\\s]{0,16})\(.*?\)(?P=delimiter)"'
-    r'|"(?:\\.|[^"\\\n])*"'
-    r"|'(?:\\.|[^'\\\n])*'",
-    re.S | re.M,
-)
-
-
-def directives(text: str) -> str:
-    """The text as the preprocessor reads directives: splices joined, comments spaces."""
-    joined = text.replace("\\\n", "")
-    return LEXEME.sub(lexeme, joined)
-
-
-def lexeme(match: re.Match[str]) -> str:
-    """A comment becomes a space and a raw string an empty one; anything else stays."""
-    if match.group(0)[0] == "/":
-        return " "
-    return '""' if match.group("delimiter") is not None else match.group(0)
-
-
-def normal(path: PurePosixPath) -> PurePosixPath:
-    """Fold `..` and `.` parts, as the file system does for an existing directory."""
-    parts: list[str] = []
-    for part in path.parts:
-        if part == "..":
-            if parts:
-                parts.pop()
-        elif part != ".":
-            parts.append(part)
-    return PurePosixPath(*parts)
+_REEXPORTS = (INCLUDE, LEXEME, directives, lexeme, cpp_includes)
 
 
 def is_table(path: PurePosixPath) -> bool:
@@ -135,12 +101,6 @@ def resolve(
         if candidate in files or is_table(candidate):
             return candidate
     return None
-
-
-@functools.cache  # The late-include check reads two trees that share most files.
-def include_lines(text: str) -> list[tuple[str, str]]:
-    """The form, `<` or `"`, and name of each `#include`, in order."""
-    return [(form, name.strip()) for form, name in INCLUDE.findall(directives(text))]
 
 
 def includes(
