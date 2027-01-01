@@ -14,6 +14,7 @@
 //! so equal records mean equal frames in every round.
 //!
 //! - [`script`] reads the script and gives each round its events.
+//! - [`certs`] hides system certificate stores so HTTP downloads fall back to TCP synchronously.
 //! - [`clock`] is the clock.
 //! - [`peer`] plays the servers that a script has the game connect to.
 //! - [`screen`] finds the pixels that changed.
@@ -25,9 +26,10 @@
 
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 
-use std::ffi::{CStr, c_char, c_void};
+use std::ffi::{CStr, c_char, c_int, c_void};
 use std::net::SocketAddrV4;
 
+mod certs;
 mod clock;
 #[cfg(not(test))]
 mod exports;
@@ -60,4 +62,25 @@ pub(crate) fn next_symbol(name: &CStr) -> Result<*mut c_void, String> {
         return Err(format!("no function {name:?}"));
     }
     Ok(found)
+}
+
+/// End the game with a message that the scenario's report quotes from its log.
+pub(crate) fn stop(message: &str) -> ! {
+    eprintln!("gui-input: {message}");
+    std::process::abort();
+}
+
+/// The function that this library's own `name` hides, or one that it only calls.
+pub(crate) fn next(name: &CStr) -> *mut c_void {
+    next_symbol(name).unwrap_or_else(|message| stop(&message))
+}
+
+/// Write the C library's thread-local `errno`.
+#[expect(unsafe_code, reason = "writes the C library's error number")]
+pub(crate) fn set_errno(value: c_int) {
+    unsafe extern "C" {
+        fn __errno_location() -> *mut c_int;
+    }
+    // SAFETY: The function gives the place of this thread's number, which lives as long as it.
+    unsafe { __errno_location().write(value) };
 }

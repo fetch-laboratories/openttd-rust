@@ -31,6 +31,7 @@ use crate::clock::{Clock, SECOND};
 use crate::peer::{Listener, Peers};
 use crate::screen::{Pixels, Rect, Screen, step_start, turned_over};
 use crate::script::{Action, EventBytes, Keyboard, Player};
+use crate::{next, set_errno, stop};
 
 /// The byte that every random byte is.
 const RANDOM: u8 = 0x5A;
@@ -50,12 +51,6 @@ static CONNECTED: [AtomicBool; FILES] = [const { AtomicBool::new(false) }; FILES
 /// The game's listening socket, or `-1` while it is not listening.
 static LISTENING: Listener = Listener::new();
 static SESSION: LazyLock<Mutex<Session>> = LazyLock::new(|| Mutex::new(Session::open()));
-
-/// End the game with a message that the scenario's report quotes from its log.
-fn stop(message: &str) -> ! {
-    eprintln!("gui-input: {message}");
-    std::process::abort();
-}
 
 /// The script being played and the record being written.
 struct Session {
@@ -211,11 +206,6 @@ struct Surface {
     pixels: *const u32,
 }
 
-/// The function that this library's own `name` hides, or one that it only calls.
-fn next(name: &CStr) -> *mut c_void {
-    crate::next_symbol(name).unwrap_or_else(|message| stop(&message))
-}
-
 fn size(value: c_int) -> usize {
     usize::try_from(value).unwrap_or_else(|_| stop("a negative size"))
 }
@@ -300,6 +290,33 @@ extern "C" fn getrandom(buffer: *mut u8, length: usize, _flags: c_uint) -> isize
     length.cast_signed()
 }
 
+#[expect(unsafe_code, reason = "replaces the C library's function")]
+#[unsafe(no_mangle)]
+unsafe extern "C" fn stat(path: *const c_char, place: *mut c_void) -> c_int {
+    // SAFETY: The module's contract; the caller passes a path and a writable `struct stat`.
+    unsafe { crate::certs::stat(path, place) }
+}
+
+#[expect(unsafe_code, reason = "replaces the C library's function")]
+#[unsafe(no_mangle)]
+unsafe extern "C" fn stat64(path: *const c_char, place: *mut c_void) -> c_int {
+    // SAFETY: The module's contract; the caller passes a path and a writable `struct stat64`.
+    unsafe { crate::certs::stat64(path, place) }
+}
+
+#[expect(unsafe_code, reason = "replaces the C library's function")]
+#[unsafe(no_mangle)]
+unsafe extern "C" fn statx(
+    dirfd: c_int,
+    path: *const c_char,
+    flags: c_int,
+    mask: c_uint,
+    place: *mut c_void,
+) -> c_int {
+    // SAFETY: The module's contract; the caller passes a path and a writable `struct statx`.
+    unsafe { crate::certs::statx(dirfd, path, flags, mask, place) }
+}
+
 /// The free space that the windows for saving and loading show: 1 GiB.
 #[expect(unsafe_code, reason = "replaces the C library's function")]
 #[unsafe(no_mangle)]
@@ -366,15 +383,6 @@ fn hex(bytes: &[u8]) -> String {
         .iter()
         .flat_map(|byte| [digit(byte >> 4), digit(byte & 15)])
         .collect()
-}
-
-#[expect(unsafe_code, reason = "writes the C library's error number")]
-fn set_errno(value: c_int) {
-    unsafe extern "C" {
-        fn __errno_location() -> *mut c_int;
-    }
-    // SAFETY: The function gives the place of this thread's number, which lives as long as it.
-    unsafe { __errno_location().write(value) };
 }
 
 /// Whether the game is connected to a peer by this file.
