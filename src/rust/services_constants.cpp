@@ -260,12 +260,9 @@ static_assert(std::string_view(SDL_HINT_APP_NAME) == "SDL_APP_NAME");
 #	ifdef SDL_HINT_MOUSE_AUTO_CAPTURE
 static_assert(std::string_view(SDL_HINT_MOUSE_AUTO_CAPTURE) == "SDL_MOUSE_AUTO_CAPTURE");
 #	endif
-#	if defined(__LP64__)
-static_assert(sizeof(SDL_AudioSpec) == 32 && offsetof(SDL_AudioSpec, freq) == 0 && offsetof(SDL_AudioSpec, format) == 4 && offsetof(SDL_AudioSpec, channels) == 6 && offsetof(SDL_AudioSpec, samples) == 8);
-static_assert(offsetof(SDL_AudioSpec, size) == 12 && offsetof(SDL_AudioSpec, callback) == 16 && offsetof(SDL_AudioSpec, userdata) == 24);
-static_assert(sizeof(SDL_DisplayMode) == 24 && offsetof(SDL_DisplayMode, format) == 0 && offsetof(SDL_DisplayMode, w) == 4 && offsetof(SDL_DisplayMode, h) == 8 && offsetof(SDL_DisplayMode, refresh_rate) == 12 && offsetof(SDL_DisplayMode, driverdata) == 16);
-static_assert(offsetof(SDL_Surface, format) == 8 && offsetof(SDL_Surface, w) == 16 && offsetof(SDL_Surface, h) == 20 && offsetof(SDL_Surface, pitch) == 24 && offsetof(SDL_Surface, pixels) == 32);
-static_assert(sizeof(SDL_Event) == 56 && alignof(SDL_Event) == 8);
+static_assert(sizeof(SDL_Color) == 4 && alignof(SDL_Color) == 1 && offsetof(SDL_Color, r) == 0 && offsetof(SDL_Color, g) == 1 && offsetof(SDL_Color, b) == 2 && offsetof(SDL_Color, a) == 3);
+static_assert(sizeof(SDL_Rect) == 16 && alignof(SDL_Rect) == 4 && offsetof(SDL_Rect, x) == 0 && offsetof(SDL_Rect, y) == 4 && offsetof(SDL_Rect, w) == 8 && offsetof(SDL_Rect, h) == 12);
+static_assert(sizeof(SDL_Event) == 56 && alignof(SDL_Event) == alignof(void *));
 static_assert(offsetof(SDL_WindowEvent, event) == 12 && offsetof(SDL_WindowEvent, data1) == 16 && offsetof(SDL_WindowEvent, data2) == 20);
 static_assert(offsetof(SDL_KeyboardEvent, repeat) == 13 && offsetof(SDL_KeyboardEvent, keysym) == 16);
 static_assert(offsetof(SDL_Keysym, scancode) == 0 && offsetof(SDL_Keysym, sym) == 4 && offsetof(SDL_Keysym, mod) == 8);
@@ -273,9 +270,19 @@ static_assert(offsetof(SDL_TextInputEvent, text) == 12 && sizeof(SDL_TextInputEv
 static_assert(offsetof(SDL_MouseMotionEvent, x) == 20 && offsetof(SDL_MouseMotionEvent, y) == 24);
 static_assert(offsetof(SDL_MouseButtonEvent, button) == 16);
 static_assert(offsetof(SDL_MouseWheelEvent, x) == 16 && offsetof(SDL_MouseWheelEvent, y) == 20);
-#		if SDL_VERSION_ATLEAST(2, 18, 0)
+#	if SDL_VERSION_ATLEAST(2, 18, 0)
 static_assert(offsetof(SDL_MouseWheelEvent, preciseX) == 28 && offsetof(SDL_MouseWheelEvent, preciseY) == 32);
-#		endif
+#	endif
+#	if UINTPTR_MAX == UINT64_MAX
+static_assert(sizeof(SDL_AudioSpec) == 32 && alignof(SDL_AudioSpec) == 8 && offsetof(SDL_AudioSpec, freq) == 0 && offsetof(SDL_AudioSpec, format) == 4 && offsetof(SDL_AudioSpec, channels) == 6 && offsetof(SDL_AudioSpec, samples) == 8);
+static_assert(offsetof(SDL_AudioSpec, size) == 12 && offsetof(SDL_AudioSpec, callback) == 16 && offsetof(SDL_AudioSpec, userdata) == 24);
+static_assert(sizeof(SDL_DisplayMode) == 24 && alignof(SDL_DisplayMode) == 8 && offsetof(SDL_DisplayMode, format) == 0 && offsetof(SDL_DisplayMode, w) == 4 && offsetof(SDL_DisplayMode, h) == 8 && offsetof(SDL_DisplayMode, refresh_rate) == 12 && offsetof(SDL_DisplayMode, driverdata) == 16);
+static_assert(offsetof(SDL_Surface, format) == 8 && offsetof(SDL_Surface, w) == 16 && offsetof(SDL_Surface, h) == 20 && offsetof(SDL_Surface, pitch) == 24 && offsetof(SDL_Surface, pixels) == 32);
+#	elif UINTPTR_MAX == UINT32_MAX
+static_assert(sizeof(SDL_AudioSpec) == 24 && alignof(SDL_AudioSpec) == 4 && offsetof(SDL_AudioSpec, freq) == 0 && offsetof(SDL_AudioSpec, format) == 4 && offsetof(SDL_AudioSpec, channels) == 6 && offsetof(SDL_AudioSpec, samples) == 8);
+static_assert(offsetof(SDL_AudioSpec, size) == 12 && offsetof(SDL_AudioSpec, callback) == 16 && offsetof(SDL_AudioSpec, userdata) == 20);
+static_assert(sizeof(SDL_DisplayMode) == 20 && alignof(SDL_DisplayMode) == 4 && offsetof(SDL_DisplayMode, format) == 0 && offsetof(SDL_DisplayMode, w) == 4 && offsetof(SDL_DisplayMode, h) == 8 && offsetof(SDL_DisplayMode, refresh_rate) == 12 && offsetof(SDL_DisplayMode, driverdata) == 16);
+static_assert(offsetof(SDL_Surface, format) == 4 && offsetof(SDL_Surface, w) == 8 && offsetof(SDL_Surface, h) == 12 && offsetof(SDL_Surface, pitch) == 16 && offsetof(SDL_Surface, pixels) == 20);
 #	endif
 #endif /* WITH_SDL2 */
 

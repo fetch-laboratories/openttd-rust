@@ -85,7 +85,7 @@ impl VideoDriverSdlDefault {
     #[expect(unsafe_code, reason = "updates the SDL palette and surface palette")]
     fn update_palette() {
         let mut pal = [sdl2::Color::default(); 256];
-        let (first_dirty, count_dirty) = state().with_local_palette(|local| {
+        let (first_dirty, count_dirty) = state().with_local_palette_ref(|local| {
             let first = local.first_dirty.cast_unsigned() as usize;
             let count = local.count_dirty.cast_unsigned() as usize;
             for (dst, c) in pal.iter_mut().zip(&local.palette[first..first + count]) {
@@ -161,10 +161,6 @@ impl VideoDriverSdlDefault {
 }
 
 impl SdlBackend for VideoDriverSdlDefault {
-    fn name(&self) -> &'static str {
-        "sdl"
-    }
-
     #[expect(
         unsafe_code,
         reason = "allocates SDL surfaces and reads their dimensions"
@@ -282,9 +278,8 @@ impl GuiTick for VideoDriverSdlDefault {
             )
         };
 
-        let dirty = state().dirty_rect();
-        let count_dirty = state().with_local_palette(|local| local.count_dirty);
-        if is_empty_rect(&dirty) && count_dirty == 0 {
+        let count_dirty = state().with_local_palette_ref(|local| local.count_dirty);
+        if is_empty_rect(&state().dirty_rect()) && count_dirty == 0 {
             return;
         }
 
@@ -293,13 +288,19 @@ impl GuiTick for VideoDriverSdlDefault {
             match blitter.use_palette_animation() {
                 PaletteAnimation::VideoBackend => Self::update_palette(),
                 PaletteAnimation::Blitter => {
-                    let local_copy = state().with_local_palette(|local| local.clone());
-                    blitter.palette_animate(&local_copy);
+                    state().with_local_palette_ref(|local| blitter.palette_animate(local));
                 }
                 PaletteAnimation::None => {}
                 _ => crate::services_assert::not_reached(),
             }
             state().with_local_palette(|local| local.count_dirty = 0);
+        }
+
+        // Check if we need to redraw the screen (re-read after palette animation, which may
+        // expand `dirty_rect` via `make_dirty`).
+        let dirty = state().dirty_rect();
+        if is_empty_rect(&dirty) {
+            return;
         }
 
         let mut r = sdl2::Rect {
@@ -383,8 +384,8 @@ impl VideoDriver for VideoDriverSdlDefault {
         "sdl"
     }
 
-    fn get_info_string(&self) -> Cow<'_, [u8]> {
-        state().driver_info()
+    fn with_info_string(&self, sink: &mut dyn FnMut(&[u8])) {
+        state().with_driver_info(sink);
     }
 
     fn game_loop_pause(&self) {

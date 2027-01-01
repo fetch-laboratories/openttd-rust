@@ -18,7 +18,7 @@ use crate::driver::DriverFactory;
 use crate::framerate_type::PerformanceMeasurer;
 use crate::game_state::GameState;
 use crate::geometry_type::Rect;
-use crate::gfx_func::screen::{screen, screen_address};
+use crate::gfx_func::screen::{screen_address, screen_dst_ptr};
 use crate::opengl;
 use crate::palette::copy_palette;
 use crate::raw_field::write_field;
@@ -138,10 +138,6 @@ impl VideoDriverSdlOpenGL {
 }
 
 impl SdlBackend for VideoDriverSdlOpenGL {
-    fn name(&self) -> &'static str {
-        "sdl-opengl"
-    }
-
     #[expect(
         unsafe_code,
         reason = "calls SDL_GL_SwapWindow during backing store resize"
@@ -151,7 +147,7 @@ impl SdlBackend for VideoDriverSdlOpenGL {
             return false;
         }
 
-        if !screen().dst_ptr.is_null() {
+        if !screen_dst_ptr().is_null() {
             self.release_video_pointer();
         }
 
@@ -227,21 +223,22 @@ impl GuiTick for VideoDriverSdlOpenGL {
             )
         };
 
-        let count_dirty = state().with_local_palette(|local| local.count_dirty);
+        let count_dirty = state().with_local_palette_ref(|local| local.count_dirty);
         if count_dirty != 0 {
             let blitter = current_blitter();
-            let local_copy = state().with_local_palette(|local| local.clone());
-            let first = local_copy.first_dirty.cast_unsigned();
-            let count = local_copy.count_dirty.cast_unsigned();
+            state().with_local_palette_ref(|local| {
+                let first = local.first_dirty.cast_unsigned();
+                let count = local.count_dirty.cast_unsigned();
 
-            // Always push a changed palette to OpenGL.
-            opengl::update_palette(
-                &local_copy.palette[first as usize..(first + count) as usize],
-                first,
-            );
-            if blitter.use_palette_animation() == PaletteAnimation::Blitter {
-                blitter.palette_animate(&local_copy);
-            }
+                // Always push a changed palette to OpenGL.
+                opengl::update_palette(
+                    &local.palette[first as usize..(first + count) as usize],
+                    first,
+                );
+                if blitter.use_palette_animation() == PaletteAnimation::Blitter {
+                    blitter.palette_animate(local);
+                }
+            });
 
             state().with_local_palette(|local| local.count_dirty = 0);
         }
@@ -290,7 +287,7 @@ impl VideoDriver for VideoDriverSdlOpenGL {
         unsafe { sdl2::SDL_GetWindowSize(state().sdl_window(), &raw mut w, &raw mut h) };
         state().client_size_changed(self, w, h, true);
         // We should have a valid screen buffer now. If not, something went wrong and we should abort.
-        if screen().dst_ptr.is_null() {
+        if screen_dst_ptr().is_null() {
             self.stop();
             return Err(Cow::Borrowed(b"Can't get pointer to screen buffer"));
         }
@@ -363,8 +360,8 @@ impl VideoDriver for VideoDriverSdlOpenGL {
         "sdl-opengl"
     }
 
-    fn get_info_string(&self) -> Cow<'_, [u8]> {
-        state().driver_info()
+    fn with_info_string(&self, sink: &mut dyn FnMut(&[u8])) {
+        state().with_driver_info(sink);
     }
 
     fn game_loop_pause(&self) {

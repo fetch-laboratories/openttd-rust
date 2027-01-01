@@ -130,7 +130,7 @@ pub(crate) fn set_cur_resolution_height(height: u32) {
 
 /// Use `_resolutions` without letting a borrow escape.
 #[expect(unsafe_code, reason = "borrows the serialized resolution list")]
-fn with_resolutions<R>(body: impl FnOnce(&mut Vec<Dimension>) -> R) -> R {
+pub(crate) fn with_resolutions<R>(body: impl FnOnce(&mut Vec<Dimension>) -> R) -> R {
     // SAFETY: The module's contract; `body` calls nothing that reenters here.
     body(unsafe { &mut *RESOLUTIONS.get() })
 }

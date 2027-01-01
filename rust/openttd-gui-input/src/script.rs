@@ -62,6 +62,8 @@ pub enum Event {
     Wheel {
         x: i16,
         y: i16,
+        precise_x: f32,
+        precise_y: f32,
     },
     Key {
         down: bool,
@@ -105,12 +107,17 @@ impl Event {
                 put(20, &x.to_le_bytes());
                 put(24, &y.to_le_bytes());
             }
-            Self::Wheel { x, y } => {
+            Self::Wheel {
+                x,
+                y,
+                precise_x,
+                precise_y,
+            } => {
                 put(0, &0x403_u32.to_le_bytes()); // SDL_MOUSEWHEEL
                 put(16, &i32::from(*x).to_le_bytes());
                 put(20, &i32::from(*y).to_le_bytes());
-                put(28, &f32::from(*x).to_le_bytes());
-                put(32, &f32::from(*y).to_le_bytes());
+                put(28, &precise_x.to_le_bytes());
+                put(32, &precise_y.to_le_bytes());
             }
             Self::Key {
                 down,
@@ -202,9 +209,20 @@ fn instruction(line: &str) -> Option<Instruction> {
             x: x.parse().ok()?,
             y: y.parse().ok()?,
         }),
-        ["wheel", x, y] => Instruction::Event(Event::Wheel {
+        ["wheel", x, y] => {
+            let (x, y) = (x.parse().ok()?, y.parse().ok()?);
+            Instruction::Event(Event::Wheel {
+                x,
+                y,
+                precise_x: f32::from(x),
+                precise_y: f32::from(y),
+            })
+        }
+        ["wheel", x, y, px, py] => Instruction::Event(Event::Wheel {
             x: x.parse().ok()?,
             y: y.parse().ok()?,
+            precise_x: px.parse().ok()?,
+            precise_y: py.parse().ok()?,
         }),
         ["key", state, scancode, keycode, modifiers] => Instruction::Event(Event::Key {
             down: down(state)?,

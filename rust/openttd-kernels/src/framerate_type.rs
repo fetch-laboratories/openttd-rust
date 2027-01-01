@@ -215,16 +215,16 @@ pub(crate) struct PerformanceMeasurer<'a> {
     deferred_video: bool,
     thread: PhantomData<*const ()>,
 }
-#[allow(
-    unsafe_code,
-    reason = "the entry points' serialized-access contract on unsynchronised `_pf_data`"
-)]
 impl<'a> PerformanceMeasurer<'a> {
     /// Begin a cycle of a measured element.
     ///
     /// # Safety
     /// Called on the thread that runs the original's statement, serialized with every other
     /// framerate call by the game-state mutex, which also drops the guard.
+    #[expect(
+        unsafe_code,
+        reason = "the entry point's serialized-access contract on unsynchronised `_pf_data`"
+    )]
     pub(crate) unsafe fn new(
         storage: &'a mut MaybeUninit<PerformanceMeasurerStorage>,
         elem: PerformanceElement,
@@ -247,6 +247,10 @@ impl<'a> PerformanceMeasurer<'a> {
     /// Called and dropped on the main thread. When `is_game_threaded` is false, no other thread
     /// may access `_pf_data` concurrently.
     #[cfg(all(feature = "sdl2", not(openttd_dedicated)))]
+    #[expect(
+        unsafe_code,
+        reason = "the entry point's serialized-access contract on `_pf_data` or deferred video queue"
+    )]
     pub(crate) unsafe fn new_video(
         storage: &'a mut MaybeUninit<PerformanceMeasurerStorage>,
         is_game_threaded: bool,
@@ -268,6 +272,10 @@ impl<'a> PerformanceMeasurer<'a> {
     /// # Safety
     /// Called on the thread that runs the original's statement, serialized with every other
     /// framerate call by the game-state mutex.
+    #[expect(
+        unsafe_code,
+        reason = "the entry point's serialized-access contract on unsynchronised `_pf_data`"
+    )]
     pub(crate) unsafe fn set_inactive(elem: PerformanceElement) {
         (services().measurer_set_inactive)(elem.to_underlying());
     }
@@ -276,6 +284,10 @@ impl<'a> PerformanceMeasurer<'a> {
     /// # Safety
     /// Called on the thread that runs the original's statement, serialized with every other
     /// framerate call by the game-state mutex.
+    #[expect(
+        unsafe_code,
+        reason = "the entry point's serialized-access contract on unsynchronised `_pf_data`"
+    )]
     pub(crate) unsafe fn paused(elem: PerformanceElement) {
         (services().measurer_paused)(elem.to_underlying());
     }

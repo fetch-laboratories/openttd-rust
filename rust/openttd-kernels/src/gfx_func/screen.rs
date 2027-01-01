@@ -243,6 +243,12 @@ pub(crate) fn screen_pitch() -> i32 {
     read_field!(SCREEN.get(), pitch)
 }
 
+/// `_screen.dst_ptr`.
+#[expect(unsafe_code, reason = "a field-sized load of this module's variable")]
+pub(crate) fn screen_dst_ptr() -> *mut std::ffi::c_void {
+    read_field!(SCREEN.get(), dst_ptr)
+}
+
 /// Give `_screen` another size, for which the driver has yet to lock a buffer.
 #[cfg(any(feature = "opengl", test))]
 #[expect(unsafe_code, reason = "field-sized stores to this module's variable")]

@@ -91,9 +91,8 @@ impl crate::video_driver::VideoDriver for CrashingVideoDriver {
     fn has_gui(&self) -> bool {
         false
     }
-    fn get_info_string(&self) -> std::borrow::Cow<'_, [u8]> {
+    fn with_info_string(&self, _sink: &mut dyn FnMut(&[u8])) {
         access_violation();
-        std::borrow::Cow::Borrowed(b"")
     }
 }
 

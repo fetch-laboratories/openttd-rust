@@ -245,10 +245,15 @@ pub(crate) const SDL_GL_CONTEXT_DEBUG_FLAG: c_int = 0x1;
 /// `(SDL_MAJOR_VERSION << 16) | (SDL_MINOR_VERSION << 8) | SDL_PATCHLEVEL` of the header the
 /// game is built with, which `CMake` reads. A check that links nothing has 0.
 #[cfg(not(openttd_dedicated))]
-const HEADER_VERSION: u32 = match u32::from_str_radix(env!("OPENTTD_SDL2_VERSION"), 10) {
-    Ok(version) => version,
-    Err(_) => panic!("CMake passes a number"),
-};
+const HEADER_VERSION: u32 =
+    if let Ok(version) = u32::from_str_radix(env!("OPENTTD_SDL2_VERSION"), 10) {
+        version
+    } else {
+        const fn invalid_sdl2_version(i: usize) -> u32 {
+            [0][i]
+        }
+        invalid_sdl2_version(1)
+    };
 
 /// Compare a packed `(major << 16) | (minor << 8) | patch` header version against `(major, minor, patch)`.
 #[cfg(not(openttd_dedicated))]
@@ -260,6 +265,26 @@ const fn packed_version_at_least(packed: u32, major: u8, minor: u8, patch: u8) -
 #[cfg(not(openttd_dedicated))]
 pub(crate) const fn version_at_least(major: u8, minor: u8, patch: u8) -> bool {
     packed_version_at_least(HEADER_VERSION, major, minor, patch)
+}
+
+/// Whether `SDL_HINT_APP_NAME` was defined in the build's `SDL_hints.h`.
+#[cfg(not(openttd_dedicated))]
+pub(crate) const HAS_HINT_APP_NAME: bool =
+    matches!(env!("OPENTTD_SDL2_HAS_HINT_APP_NAME").as_bytes(), b"1");
+
+/// Whether `SDL_HINT_MOUSE_AUTO_CAPTURE` was defined in the build's `SDL_hints.h`.
+#[cfg(not(openttd_dedicated))]
+pub(crate) const HAS_HINT_MOUSE_AUTO_CAPTURE: bool = matches!(
+    env!("OPENTTD_SDL2_HAS_HINT_MOUSE_AUTO_CAPTURE").as_bytes(),
+    b"1"
+);
+
+/// Whether the runtime SDL2 library (`SDL_GetVersion`) is at least `(major, minor, patch)`.
+#[cfg(not(openttd_dedicated))]
+pub(crate) fn runtime_version_at_least(major: u8, minor: u8, patch: u8) -> bool {
+    let [rt_major, rt_minor, rt_patch] = version();
+    let packed = (u32::from(rt_major) << 16) | (u32::from(rt_minor) << 8) | u32::from(rt_patch);
+    packed_version_at_least(packed, major, minor, patch)
 }
 
 /// `SDL_AudioCallback`.
@@ -454,7 +479,7 @@ pub(crate) struct MouseButtonEvent {
     pub(crate) y: i32,
 }
 
-/// `SDL_MouseWheelEvent`.
+/// `SDL_MouseWheelEvent` (through `preciseX`/`preciseY`, added in SDL 2.0.18).
 #[cfg(not(openttd_dedicated))]
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -468,8 +493,6 @@ pub(crate) struct MouseWheelEvent {
     _wheel_direction: u32,
     pub(crate) precise_x: f32,
     pub(crate) precise_y: f32,
-    pub(crate) mouse_x: i32,
-    pub(crate) mouse_y: i32,
 }
 
 /// `SDL_Event`: pointer-aligned 56-byte union matching SDL 2's ABI.
@@ -487,40 +510,22 @@ pub(crate) union Event {
     padding: [u8; 56],
 }
 
-#[cfg(not(openttd_dedicated))]
-impl Event {
-    /// Zeroed event storage so an older SDL2 runtime that does not write `preciseX`/`preciseY`
-    /// never leaves them uninitialized.
-    pub(crate) const fn zeroed() -> Self {
-        Self { padding: [0; 56] }
-    }
-}
-
 // `services_constants.cpp` checks the same numbers against the library's header.
-#[cfg(target_pointer_width = "64")]
-const _: [(); 1] = [(); (size_of::<AudioSpec>() == 32
-    && std::mem::offset_of!(AudioSpec, freq) == 0
-    && std::mem::offset_of!(AudioSpec, format) == 4
-    && std::mem::offset_of!(AudioSpec, channels) == 6
-    && std::mem::offset_of!(AudioSpec, samples) == 8
-    && std::mem::offset_of!(AudioSpec, size) == 12
-    && std::mem::offset_of!(AudioSpec, callback) == 16
-    && std::mem::offset_of!(AudioSpec, userdata) == 24) as usize];
-
-#[cfg(all(target_pointer_width = "64", not(openttd_dedicated)))]
-const _: [(); 1] = [(); (size_of::<DisplayMode>() == 24
-    && std::mem::offset_of!(DisplayMode, format) == 0
-    && std::mem::offset_of!(DisplayMode, w) == 4
-    && std::mem::offset_of!(DisplayMode, h) == 8
-    && std::mem::offset_of!(DisplayMode, refresh_rate) == 12
-    && std::mem::offset_of!(DisplayMode, driverdata) == 16
-    && std::mem::offset_of!(Surface, format) == 8
-    && std::mem::offset_of!(Surface, w) == 16
-    && std::mem::offset_of!(Surface, h) == 20
-    && std::mem::offset_of!(Surface, pitch) == 24
-    && std::mem::offset_of!(Surface, pixels) == 32
+#[cfg(not(openttd_dedicated))]
+const _: [(); 1] = [(); (size_of::<Color>() == 4
+    && align_of::<Color>() == 1
+    && std::mem::offset_of!(Color, r) == 0
+    && std::mem::offset_of!(Color, g) == 1
+    && std::mem::offset_of!(Color, b) == 2
+    && std::mem::offset_of!(Color, a) == 3
+    && size_of::<Rect>() == 16
+    && align_of::<Rect>() == 4
+    && std::mem::offset_of!(Rect, x) == 0
+    && std::mem::offset_of!(Rect, y) == 4
+    && std::mem::offset_of!(Rect, w) == 8
+    && std::mem::offset_of!(Rect, h) == 12
     && size_of::<Event>() == 56
-    && align_of::<Event>() == 8
+    && align_of::<Event>() == align_of::<*mut c_void>()
     && std::mem::offset_of!(WindowEvent, event) == 12
     && std::mem::offset_of!(WindowEvent, data1) == 16
     && std::mem::offset_of!(WindowEvent, data2) == 20
@@ -537,6 +542,56 @@ const _: [(); 1] = [(); (size_of::<DisplayMode>() == 24
     && std::mem::offset_of!(MouseWheelEvent, y) == 20
     && std::mem::offset_of!(MouseWheelEvent, precise_x) == 28
     && std::mem::offset_of!(MouseWheelEvent, precise_y) == 32) as usize];
+
+#[cfg(target_pointer_width = "64")]
+const _: [(); 1] = [(); (size_of::<AudioSpec>() == 32
+    && align_of::<AudioSpec>() == 8
+    && std::mem::offset_of!(AudioSpec, freq) == 0
+    && std::mem::offset_of!(AudioSpec, format) == 4
+    && std::mem::offset_of!(AudioSpec, channels) == 6
+    && std::mem::offset_of!(AudioSpec, samples) == 8
+    && std::mem::offset_of!(AudioSpec, size) == 12
+    && std::mem::offset_of!(AudioSpec, callback) == 16
+    && std::mem::offset_of!(AudioSpec, userdata) == 24) as usize];
+
+#[cfg(target_pointer_width = "32")]
+const _: [(); 1] = [(); (size_of::<AudioSpec>() == 24
+    && align_of::<AudioSpec>() == 4
+    && std::mem::offset_of!(AudioSpec, freq) == 0
+    && std::mem::offset_of!(AudioSpec, format) == 4
+    && std::mem::offset_of!(AudioSpec, channels) == 6
+    && std::mem::offset_of!(AudioSpec, samples) == 8
+    && std::mem::offset_of!(AudioSpec, size) == 12
+    && std::mem::offset_of!(AudioSpec, callback) == 16
+    && std::mem::offset_of!(AudioSpec, userdata) == 20) as usize];
+
+#[cfg(all(target_pointer_width = "64", not(openttd_dedicated)))]
+const _: [(); 1] = [(); (size_of::<DisplayMode>() == 24
+    && align_of::<DisplayMode>() == 8
+    && std::mem::offset_of!(DisplayMode, format) == 0
+    && std::mem::offset_of!(DisplayMode, w) == 4
+    && std::mem::offset_of!(DisplayMode, h) == 8
+    && std::mem::offset_of!(DisplayMode, refresh_rate) == 12
+    && std::mem::offset_of!(DisplayMode, driverdata) == 16
+    && std::mem::offset_of!(Surface, format) == 8
+    && std::mem::offset_of!(Surface, w) == 16
+    && std::mem::offset_of!(Surface, h) == 20
+    && std::mem::offset_of!(Surface, pitch) == 24
+    && std::mem::offset_of!(Surface, pixels) == 32) as usize];
+
+#[cfg(all(target_pointer_width = "32", not(openttd_dedicated)))]
+const _: [(); 1] = [(); (size_of::<DisplayMode>() == 20
+    && align_of::<DisplayMode>() == 4
+    && std::mem::offset_of!(DisplayMode, format) == 0
+    && std::mem::offset_of!(DisplayMode, w) == 4
+    && std::mem::offset_of!(DisplayMode, h) == 8
+    && std::mem::offset_of!(DisplayMode, refresh_rate) == 12
+    && std::mem::offset_of!(DisplayMode, driverdata) == 16
+    && std::mem::offset_of!(Surface, format) == 4
+    && std::mem::offset_of!(Surface, w) == 8
+    && std::mem::offset_of!(Surface, h) == 12
+    && std::mem::offset_of!(Surface, pitch) == 16
+    && std::mem::offset_of!(Surface, pixels) == 20) as usize];
 
 /// The library's functions.
 macro_rules! sdl_functions {

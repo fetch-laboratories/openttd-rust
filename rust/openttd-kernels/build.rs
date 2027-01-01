@@ -131,6 +131,8 @@ fn pass_sound_libraries() {
     for (name, default) in [
         ("OPENTTD_ALLEGRO_VERSION", "0"),
         ("OPENTTD_SDL2_VERSION", "0"),
+        ("OPENTTD_SDL2_HAS_HINT_APP_NAME", "0"),
+        ("OPENTTD_SDL2_HAS_HINT_MOUSE_AUTO_CAPTURE", "0"),
         ("OPENTTD_XAUDIO2_DLL", ""),
     ] {
         println!("cargo:rerun-if-env-changed={name}");

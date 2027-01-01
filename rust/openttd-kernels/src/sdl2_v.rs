@@ -9,9 +9,14 @@
 //!
 //! # Contract
 //!
-//! - Every SDL call and every field of [`SdlVideoState`] (other than [`VideoDriverBase`]'s game
-//!   thread fields, whose concurrency contract lives in [`crate::video_driver`]) is accessed on the
-//!   main thread only.
+//! - Every SDL rendering, surface, and event-polling call and every field of [`SdlVideoState`]
+//!   (other than [`VideoDriverBase`]'s game-thread fields, whose concurrency contract lives in
+//!   [`crate::video_driver`], and `edit_box_focused`) is accessed on the main thread only.
+//! - `edit_box_focused` (an [`AtomicBool`]) and `SDL_StartTextInput`/`SDL_StopTextInput` in
+//!   [`SdlVideoState::edit_box_gained_focus`] / [`SdlVideoState::edit_box_lost_focus`] run while
+//!   game state is serialized (either before/after `ottd:game`, or while holding
+//!   [`VideoDriverBase`]'s game-state mutex, including when `ottd:game` closes a focused edit box
+//!   during `reset_window_system`).
 //! - Every call into SDL2 uses the library's own symbol from [`crate::sdl2`] so
 //!   `openttd-gui-input` observes it at the same boundary as the original C++ driver.
 //! - No borrow of [`SdlVideoState`] spans a callback into the window system, blitter, or driver
@@ -21,7 +26,7 @@ use crate::blitter::current_blitter;
 use crate::debug::{Bytes, debug};
 use crate::driver::{
     cur_resolution_height, cur_resolution_width, get_driver_param_bool, get_driver_param_int,
-    resolutions, rightclick_emulate, set_resolutions, toggle_full_screen,
+    rightclick_emulate, set_resolutions, toggle_full_screen, with_resolutions,
 };
 use crate::fileio_func::fio_find_full_path;
 use crate::fileio_type::Subdirectory;
@@ -30,9 +35,10 @@ use crate::geometry_func::bounding_rect;
 use crate::geometry_type::{Dimension, Rect};
 use crate::gfx_func::cursor::{cursor, undraw_mouse_cursor, update_cursor_position};
 use crate::gfx_func::screen::{
-    ctrl_pressed, fullscreen, game_size_changed, mark_whole_screen_dirty, screen, screen_address,
-    screen_size, set_ctrl_pressed, set_dirkeys, set_fullscreen, set_left_button_clicked,
-    set_left_button_down, set_right_button_clicked, set_right_button_down, set_shift_pressed,
+    ctrl_pressed, fullscreen, game_size_changed, mark_whole_screen_dirty, screen_address,
+    screen_dst_ptr, screen_size, set_ctrl_pressed, set_dirkeys, set_fullscreen,
+    set_left_button_clicked, set_left_button_down, set_right_button_clicked, set_right_button_down,
+    set_shift_pressed,
 };
 use crate::gfx_type::{Colour, Palette, WindowKeyCodes};
 use crate::math::{delta, is_inside_bs};
@@ -43,12 +49,12 @@ use crate::sdl2;
 use crate::services_assert::native_assert;
 use crate::session::{Outcome, Session};
 use crate::settings_type::settings_client;
-use crate::stdio::{c_string, until_nul};
+use crate::stdio::c_string;
 use crate::string_func::is_valid_char;
 use crate::string_type::CharSetFilter;
 use crate::utf8::decode as decode_utf8;
 use crate::video_driver::{
-    DEFAULT_SCREEN_SIZE, GuiTick, VideoDriverBase, get_caption, update_auto_resolution,
+    DEFAULT_SCREEN_SIZE, GuiTick, VideoDriver, VideoDriverBase, get_caption, update_auto_resolution,
 };
 use crate::window::input::{
     focused_window_is_console, handle_ctrl_changed, handle_keypress, handle_text_input,
@@ -58,8 +64,10 @@ use crate::window_func::invalidate_window_classes_data;
 use crate::window_type::WindowClass;
 use std::borrow::Cow;
 use std::cell::{Cell, RefCell};
-use std::ffi::{CStr, c_void};
+use std::ffi::{CStr, c_char, c_int, c_void};
+use std::mem::MaybeUninit;
 use std::ptr::null_mut;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 /// Default list of resolutions when SDL reports none (`default_resolutions`).
 const DEFAULT_RESOLUTIONS: [Dimension; 11] = [
@@ -131,7 +139,7 @@ impl SdlVkMapping {
         map_last: u16,
         unprintable: bool,
     ) -> Self {
-        assert!((vk_last - vk_first) == (map_last - map_first) as i32);
+        let () = [()][((vk_last - vk_first) != (map_last - map_first) as i32) as usize];
         Self {
             vk_from: vk_first,
             vk_count: (vk_last - vk_first + 1) as u8,
@@ -234,23 +242,22 @@ const VK_MAPPING: [SdlVkMapping; 45] = [
     as_wkc(sdl2::SDLK_PERIOD, WindowKeyCodes::WKC_PERIOD),
 ];
 
-/// `ConvertSdlKeyIntoMy`: convert an `SDL_Keysym` to an `OpenTTD` keycode and Unicode character.
+/// `ConvertSdlKeyIntoMy`: convert SDL2 `scancode`/`sym`/`mod` to an `OpenTTD` keycode and Unicode character.
 #[expect(
     clippy::cast_sign_loss,
     reason = "IsInsideBS converts signed int32_t difference to size_t (sdl2_v.cpp)"
 )]
-fn convert_sdl_key_into_my(sym: &sdl2::Keysym) -> (u32, u32) {
+fn convert_sdl_key_into_my(scancode: c_int, sym: i32, mod_bits: u16) -> (u32, u32) {
     let mut key: u32 = 0;
     let mut unprintable = false;
 
     for map in &VK_MAPPING {
         if is_inside_bs(
-            sym.sym as isize as usize,
+            sym as isize as usize,
             map.vk_from as isize as usize,
             usize::from(map.vk_count),
         ) {
             key = sym
-                .sym
                 .wrapping_sub(map.vk_from)
                 .cast_unsigned()
                 .wrapping_add(u32::from(map.map_to));
@@ -260,11 +267,11 @@ fn convert_sdl_key_into_my(sym: &sdl2::Keysym) -> (u32, u32) {
     }
 
     // check scancode for BACKQUOTE key, because we want the key left of "1", not anything else (on non-US keyboards)
-    if sym.scancode == sdl2::SDL_SCANCODE_GRAVE {
+    if scancode == sdl2::SDL_SCANCODE_GRAVE {
         key = u32::from(WindowKeyCodes::WKC_BACKQUOTE.to_underlying());
     }
 
-    let mod_ = u32::from(sym.mod_);
+    let mod_ = u32::from(mod_bits);
     // META are the command keys on mac
     if (mod_ & sdl2::KMOD_GUI) != 0 {
         key |= u32::from(WindowKeyCodes::WKC_META.to_underlying());
@@ -287,7 +294,7 @@ fn convert_sdl_key_into_my(sym: &sdl2::Keysym) -> (u32, u32) {
     {
         u32::from(WindowKeyCodes::WKC_NONE.to_underlying())
     } else {
-        sym.sym.cast_unsigned()
+        sym.cast_unsigned()
     };
 
     (key, character)
@@ -367,34 +374,38 @@ fn find_resolutions() {
 
 /// `GetAvailableVideoMode`: clamp the wanted resolution to the closest available fullscreen mode.
 fn get_available_video_mode(w: &mut u32, h: &mut u32) {
-    let resolutions = resolutions();
-
     // All modes available?
-    if !fullscreen() || resolutions.is_empty() {
+    if !fullscreen() {
         return;
     }
 
-    // Is the wanted mode among the available modes?
-    if resolutions.contains(&Dimension {
-        width: *w,
-        height: *h,
-    }) {
-        return;
-    }
-
-    // Use the closest possible resolution
-    let mut best = 0;
-    let mut best_delta =
-        delta(resolutions[0].width, *w).wrapping_mul(delta(resolutions[0].height, *h));
-    for (i, res) in resolutions.iter().enumerate().skip(1) {
-        let newdelta = delta(res.width, *w).wrapping_mul(delta(res.height, *h));
-        if newdelta < best_delta {
-            best = i;
-            best_delta = newdelta;
+    with_resolutions(|resolutions| {
+        if resolutions.is_empty() {
+            return;
         }
-    }
-    *w = resolutions[best].width;
-    *h = resolutions[best].height;
+
+        // Is the wanted mode among the available modes?
+        if resolutions.contains(&Dimension {
+            width: *w,
+            height: *h,
+        }) {
+            return;
+        }
+
+        // Use the closest possible resolution
+        let mut best = 0;
+        let mut best_delta =
+            delta(resolutions[0].width, *w).wrapping_mul(delta(resolutions[0].height, *h));
+        for (i, res) in resolutions.iter().enumerate().skip(1) {
+            let newdelta = delta(res.width, *w).wrapping_mul(delta(res.height, *h));
+            if newdelta < best_delta {
+                best = i;
+                best_delta = newdelta;
+            }
+        }
+        *w = resolutions[best].width;
+        *h = resolutions[best].height;
+    });
 }
 
 /// `FindStartupDisplay`: select the monitor to open the main window on.
@@ -460,7 +471,9 @@ fn initialize_sdl() -> Result<(), Cow<'static, [u8]>> {
             return Ok(());
         }
 
-        sdl2::SDL_SetHint(sdl2::SDL_HINT_APP_NAME.as_ptr(), c"OpenTTD".as_ptr());
+        if sdl2::HAS_HINT_APP_NAME {
+            sdl2::SDL_SetHint(sdl2::SDL_HINT_APP_NAME.as_ptr(), c"OpenTTD".as_ptr());
+        }
 
         if sdl2::SDL_InitSubSystem(sdl2::SDL_INIT_VIDEO) < 0 {
             return Err(Cow::Owned(sdl2::get_error()));
@@ -491,8 +504,8 @@ pub(crate) struct SdlVideoState {
     /// Information string about selected driver (`driver_info`).
     driver_info: RefCell<Vec<u8>>,
     /// True to indicate that keyboard input is in text input mode, and `SDL_TEXTINPUT` events are
-    /// enabled (`edit_box_focused`).
-    edit_box_focused: Cell<bool>,
+    /// enabled (`edit_box_focused`). Serialized by `game_state_mutex` while `ottd:game` runs.
+    edit_box_focused: AtomicBool,
     /// Startup display index (`startup_display`).
     startup_display: Cell<i32>,
 }
@@ -512,7 +525,7 @@ impl SdlVideoState {
                 bottom: 0,
             }),
             driver_info: RefCell::new(Vec::new()),
-            edit_box_focused: Cell::new(false),
+            edit_box_focused: AtomicBool::new(false),
             startup_display: Cell::new(0),
         }
     }
@@ -532,7 +545,7 @@ impl SdlVideoState {
         self.buffer_locked.set(false);
         self.dirty_rect.set(Rect::default());
         self.driver_info.borrow_mut().clear();
-        self.edit_box_focused.set(false);
+        self.edit_box_focused.store(false, Ordering::Relaxed);
         self.startup_display.set(0);
     }
 
@@ -551,9 +564,15 @@ impl SdlVideoState {
         self.dirty_rect.set(rect);
     }
 
-    /// Access `local_palette` without holding a borrow across external calls.
+    /// Mutably access `local_palette` without holding a borrow across external calls.
     pub(crate) fn with_local_palette<R>(&self, f: impl FnOnce(&mut Palette) -> R) -> R {
         f(&mut self.local_palette.borrow_mut())
+    }
+
+    /// Immutably borrow `local_palette`; callers must not invoke anything that mutates
+    /// `local_palette` while the borrow is active.
+    pub(crate) fn with_local_palette_ref<R>(&self, f: impl FnOnce(&Palette) -> R) -> R {
+        f(&self.local_palette.borrow())
     }
 
     /// Append bytes to `driver_info`.
@@ -562,9 +581,9 @@ impl SdlVideoState {
         self.driver_info.borrow_mut().extend_from_slice(bytes);
     }
 
-    /// Copy `driver_info` for `GetInfoString`.
-    pub(crate) fn driver_info(&self) -> Cow<'_, [u8]> {
-        Cow::Owned(self.driver_info.borrow().clone())
+    /// Borrow `driver_info` for `GetInfoString` without copying.
+    pub(crate) fn with_driver_info(&self, f: impl FnOnce(&[u8])) {
+        f(&self.driver_info.borrow());
     }
 
     /// `VideoDriver_SDL_Base::MakeDirty`.
@@ -712,7 +731,7 @@ impl SdlVideoState {
         if resize {
             // SAFETY: `sdl_window` is live (guaranteed by `create_main_window` returning true).
             unsafe {
-                sdl2::SDL_SetWindowSize(self.sdl_window.get(), w.cast_signed(), h.cast_signed())
+                sdl2::SDL_SetWindowSize(self.sdl_window.get(), w.cast_signed(), h.cast_signed());
             };
         }
         self.client_size_changed(backend, w.cast_signed(), h.cast_signed(), true);
@@ -738,22 +757,27 @@ impl SdlVideoState {
     /// `VideoDriver_SDL_Base::EditBoxGainedFocus`: this is called to indicate that an edit box has
     /// gained focus, text input mode should be enabled.
     #[expect(unsafe_code, reason = "calls SDL_StartTextInput")]
-    pub(crate) fn edit_box_gained_focus(&self) {
-        if !self.edit_box_focused.get() {
-            // SAFETY: Main thread with initialized SDL video subsystem.
+    pub(crate) fn edit_box_gained_focus(&'static self) {
+        native_assert!(self.base().is_game_state_serialized());
+        if !self.edit_box_focused.load(Ordering::Relaxed) {
+            // SAFETY: Serialized by `game_state_mutex` while `ottd:game` runs, with SDL video
+            // initialized.
             unsafe { sdl2::SDL_StartTextInput() };
-            self.edit_box_focused.set(true);
+            self.edit_box_focused.store(true, Ordering::Relaxed);
         }
     }
 
     /// `VideoDriver_SDL_Base::EditBoxLostFocus`: this is called to indicate that an edit box has
     /// lost focus, text input mode should be disabled.
     #[expect(unsafe_code, reason = "calls SDL_StopTextInput")]
-    pub(crate) fn edit_box_lost_focus(&self) {
-        if self.edit_box_focused.get() {
-            // SAFETY: Main thread with initialized SDL video subsystem.
+    pub(crate) fn edit_box_lost_focus(&'static self) {
+        native_assert!(self.base().is_game_state_serialized());
+        if self.edit_box_focused.load(Ordering::Relaxed) {
+            // SAFETY: Serialized by `game_state_mutex` while `ottd:game` runs (including when
+            // `ottd:game` closes a focused edit box during `reset_window_system`), with SDL video
+            // initialized.
             unsafe { sdl2::SDL_StopTextInput() };
-            self.edit_box_focused.set(false);
+            self.edit_box_focused.store(false, Ordering::Relaxed);
         }
     }
 
@@ -776,59 +800,73 @@ impl SdlVideoState {
         rates
     }
 
-    /// `SDL_MOUSEWHEEL` branch of [`Self::poll_event`].
+    /// Compute `(wheel_step, dv_wheel, dh_wheel)` for `SDL_MOUSEWHEEL`.
     #[expect(
         clippy::cast_possible_truncation,
         reason = "SDL_MOUSEWHEEL pre-2.18 casts int wheel delta to float via f64"
     )]
-    fn handle_mouse_wheel(wheel: sdl2::MouseWheelEvent) {
+    fn mouse_wheel_deltas(
+        x: i32,
+        y: i32,
+        precise: Option<(f32, f32)>,
+        multiplier: u8,
+    ) -> (i32, f32, f32) {
         // Handle 2D scrolling.
         const SCROLL_BUILTIN_MULTIPLIER: f32 = 14.0;
-        if wheel.y > 0 {
-            cursor().wheel.set(cursor().wheel.get().wrapping_sub(1));
-        } else if wheel.y < 0 {
-            cursor().wheel.set(cursor().wheel.get().wrapping_add(1));
-        }
+        let wheel_step = match y.cmp(&0) {
+            std::cmp::Ordering::Greater => -1,
+            std::cmp::Ordering::Less => 1,
+            std::cmp::Ordering::Equal => 0,
+        };
 
-        let multiplier = f32::from(settings_client().gui.scrollwheel_multiplier.get());
-        if sdl2::version_at_least(2, 18, 0) {
-            cursor().v_wheel.set(
-                cursor().v_wheel.get() - wheel.precise_y * SCROLL_BUILTIN_MULTIPLIER * multiplier,
-            );
-            cursor().h_wheel.set(
-                cursor().h_wheel.get() + wheel.precise_x * SCROLL_BUILTIN_MULTIPLIER * multiplier,
-            );
-        } else {
-            cursor().v_wheel.set(
-                cursor().v_wheel.get()
-                    - (f64::from(wheel.y) as f32 * SCROLL_BUILTIN_MULTIPLIER * multiplier),
-            );
-            cursor().h_wheel.set(
-                cursor().h_wheel.get()
-                    + (f64::from(wheel.x) as f32 * SCROLL_BUILTIN_MULTIPLIER * multiplier),
-            );
+        let mult = f32::from(multiplier);
+        let (dx, dy) = match precise {
+            Some((precise_x, precise_y)) => (precise_x, precise_y),
+            None => (f64::from(x) as f32, f64::from(y) as f32),
+        };
+        (
+            wheel_step,
+            -(dy * SCROLL_BUILTIN_MULTIPLIER * mult),
+            dx * SCROLL_BUILTIN_MULTIPLIER * mult,
+        )
+    }
+
+    /// `SDL_MOUSEWHEEL` branch of [`Self::poll_event`].
+    fn handle_mouse_wheel(x: i32, y: i32, precise: Option<(f32, f32)>) {
+        let (wheel_step, dv, dh) = Self::mouse_wheel_deltas(
+            x,
+            y,
+            precise,
+            settings_client().gui.scrollwheel_multiplier.get(),
+        );
+        if wheel_step != 0 {
+            cursor()
+                .wheel
+                .set(cursor().wheel.get().wrapping_add(wheel_step));
         }
+        cursor().v_wheel.set(cursor().v_wheel.get() + dv);
+        cursor().h_wheel.set(cursor().h_wheel.get() + dh);
         cursor().wheel_moved.set(true);
     }
 
     /// `SDL_KEYDOWN` branch of [`Self::poll_event`].
-    fn handle_key_down(&self, key_ev: sdl2::KeyboardEvent) {
+    fn handle_key_down(&self, repeat: u8, scancode: c_int, sym: i32, mod_bits: u16) {
         // Toggle full-screen on ALT + ENTER/F
-        let mod_ = u32::from(key_ev.keysym.mod_);
+        let mod_ = u32::from(mod_bits);
         if (mod_ & (sdl2::KMOD_ALT | sdl2::KMOD_GUI)) != 0
-            && (key_ev.keysym.sym == sdl2::SDLK_RETURN || key_ev.keysym.sym == sdl2::SDLK_F)
+            && (sym == sdl2::SDLK_RETURN || sym == sdl2::SDLK_F)
         {
-            if key_ev.repeat == 0 {
+            if repeat == 0 {
                 let _ = toggle_full_screen(!fullscreen());
             }
             return;
         }
 
-        let (keycode, character) = convert_sdl_key_into_my(&key_ev.keysym);
+        let (keycode, character) = convert_sdl_key_into_my(scancode, sym, mod_bits);
         // Only handle non-text keys here. Text is handled in
         // SDL_TEXTINPUT below.
         let wkc = |k: WindowKeyCodes| u32::from(k.to_underlying());
-        if !self.edit_box_focused.get()
+        if !self.edit_box_focused.load(Ordering::Relaxed)
             || keycode == wkc(WindowKeyCodes::WKC_DELETE)
             || keycode == wkc(WindowKeyCodes::WKC_NUM_ENTER)
             || keycode == wkc(WindowKeyCodes::WKC_LEFT)
@@ -849,89 +887,144 @@ impl SdlVideoState {
 
     /// `SDL_WINDOWEVENT` branch of [`Self::poll_event`].
     #[expect(unsafe_code, reason = "calls SDL_SetRelativeMouseMode on window enter")]
-    fn handle_window_event(&self, backend: &impl SdlBackend, win: sdl2::WindowEvent) {
-        if win.event == sdl2::SDL_WINDOWEVENT_EXPOSED {
+    fn handle_window_event(&self, backend: &impl SdlBackend, event: u8, size: Option<(i32, i32)>) {
+        if event == sdl2::SDL_WINDOWEVENT_EXPOSED {
             // Force a redraw of the entire screen.
             let (width, height) = screen_size();
             self.make_dirty(0, 0, width, height);
-        } else if win.event == sdl2::SDL_WINDOWEVENT_SIZE_CHANGED {
-            let w = win.data1.max(64);
-            let h = win.data2.max(64);
+        } else if let Some((data1, data2)) = size {
+            let w = data1.max(64);
+            let h = data2.max(64);
             self.create_main_surface(
                 backend,
                 w.cast_unsigned(),
                 h.cast_unsigned(),
-                w != win.data1 || h != win.data2,
+                w != data1 || h != data2,
             );
-        } else if win.event == sdl2::SDL_WINDOWEVENT_ENTER {
+        } else if event == sdl2::SDL_WINDOWEVENT_ENTER {
             // mouse entered the window, enable cursor
             cursor().in_window.set(true);
             // Ensure pointer lock will not occur.
             // SAFETY: Takes an integer flag with no preconditions.
             unsafe { sdl2::SDL_SetRelativeMouseMode(sdl2::SDL_FALSE) };
-        } else if win.event == sdl2::SDL_WINDOWEVENT_LEAVE {
+        } else if event == sdl2::SDL_WINDOWEVENT_LEAVE {
             // mouse left the window, undraw cursor
             undraw_mouse_cursor();
             cursor().in_window.set(false);
         }
     }
 
-    /// `VideoDriver_SDL_Base::PollEvent`.
-    #[expect(unsafe_code, reason = "polls SDL events and reads active union fields")]
-    pub(crate) fn poll_event(&self, backend: &impl SdlBackend) -> bool {
-        // Zero the event storage before SDL_PollEvent so an older SDL runtime cannot leave
-        // `preciseX`/`preciseY` uninitialized.
-        let mut ev = sdl2::Event::zeroed();
+    /// `SDL_MOUSEMOTION` branch of [`Self::poll_event`].
+    #[expect(
+        unsafe_code,
+        reason = "reads SDL_MOUSEMOTION coordinates, coalesces queued motion, and warps cursor"
+    )]
+    fn handle_mouse_motion(&self, ev: &mut MaybeUninit<sdl2::Event>) {
+        // SAFETY: `ev.type == SDL_MOUSEMOTION`; SDL initializes `motion.x` and `motion.y`.
+        let (mut x, mut y) = unsafe {
+            let motion = &raw const (*ev.as_ptr()).motion;
+            ((*motion).x, (*motion).y)
+        };
 
-        // SAFETY: `ev` is an 8-byte-aligned 56-byte `SDL_Event` slot.
-        if unsafe { sdl2::SDL_PollEvent(&raw mut ev) } == 0 {
+        if cursor().fix_at.get() {
+            // Get all queued mouse events now in case we have to warp the cursor. In the
+            // end, we only care about the current mouse position and not bygone events.
+            // SAFETY: `ev` is writable and `SDL_MOUSEMOTION` populates `motion.x`/`y`.
+            while unsafe {
+                sdl2::SDL_PeepEvents(
+                    ev.as_mut_ptr(),
+                    1,
+                    sdl2::SDL_GETEVENT,
+                    sdl2::SDL_MOUSEMOTION,
+                    sdl2::SDL_MOUSEMOTION,
+                )
+            } != 0
+            {
+                // SAFETY: `SDL_PeepEvents` returned an `SDL_MOUSEMOTION` event.
+                (x, y) = unsafe {
+                    let motion = &raw const (*ev.as_ptr()).motion;
+                    ((*motion).x, (*motion).y)
+                };
+            }
+        }
+
+        if update_cursor_position(x, y) {
+            let pos = cursor().pos.get();
+            // SAFETY: `sdl_window` is live on the main thread.
+            unsafe { sdl2::SDL_WarpMouseInWindow(self.sdl_window.get(), pos.x, pos.y) };
+        }
+        handle_mouse_events();
+    }
+
+    /// `SDL_TEXTINPUT` branch of [`Self::poll_event`].
+    #[expect(
+        unsafe_code,
+        reason = "reads NUL-terminated SDL_TEXTINPUT text at its original address"
+    )]
+    fn handle_text_input_event(&self, ev_ptr: *const sdl2::Event) {
+        if !self.edit_box_focused.load(Ordering::Relaxed) {
+            return;
+        }
+        // SAFETY: `ev.type == SDL_TEXTINPUT`; SDL writes a NUL-terminated string into
+        // `ev.text.text`. Take its address without copying the uninitialized tail past NUL.
+        let text_ptr = unsafe { (&raw const (*ev_ptr).text.text).cast::<c_char>() };
+        // SAFETY: `text_ptr` is NUL-terminated at its original address within `ev`.
+        let kc = unsafe { sdl2::SDL_GetKeyFromName(text_ptr) };
+        let keycode = convert_sdl_keycode_into_my(kc);
+        // SAFETY: `CStr::from_ptr` reads only up to the NUL terminator.
+        let text_bytes = unsafe { CStr::from_ptr(text_ptr) }.to_bytes();
+
+        if keycode == u32::from(WindowKeyCodes::WKC_BACKQUOTE.to_underlying())
+            && focused_window_is_console()
+        {
+            let decoded = decode_utf8(text_bytes);
+            if decoded.length > 0 {
+                handle_keypress(keycode, decoded.codepoint);
+            }
+        } else {
+            handle_text_input(text_bytes, false, None);
+        }
+    }
+
+    /// `VideoDriver_SDL_Base::PollEvent`.
+    #[expect(
+        unsafe_code,
+        reason = "polls SDL events and reads only the fields SDL initializes through raw pointers"
+    )]
+    pub(crate) fn poll_event(&self, backend: &impl SdlBackend) -> bool {
+        // Use MaybeUninit and read only the specific fields SDL initializes for each event type
+        // through raw field pointers; SDL copies the entire queued union from its internal buffer,
+        // so unread padding, text tail bytes, and newer-runtime fields may be uninitialized.
+        let mut ev = MaybeUninit::<sdl2::Event>::zeroed();
+
+        // SAFETY: `ev` is an aligned 56-byte `SDL_Event` slot.
+        if unsafe { sdl2::SDL_PollEvent(ev.as_mut_ptr()) } == 0 {
             return false;
         }
 
+        let ev_ptr = ev.as_ptr();
         // SAFETY: Every `SDL_Event` initializes its leading `type` field.
-        match unsafe { ev.r#type } {
+        match unsafe { (*ev_ptr).r#type } {
             sdl2::SDL_MOUSEMOTION => {
-                // SAFETY: `ev.type == SDL_MOUSEMOTION` selects `ev.motion`.
-                let mut motion = unsafe { ev.motion };
-                let mut x = motion.x;
-                let mut y = motion.y;
-
-                if cursor().fix_at.get() {
-                    // Get all queued mouse events now in case we have to warp the cursor. In the
-                    // end, we only care about the current mouse position and not bygone events.
-                    // SAFETY: `ev` is writable and `SDL_MOUSEMOTION` events populate `ev.motion`.
-                    while unsafe {
-                        sdl2::SDL_PeepEvents(
-                            &raw mut ev,
-                            1,
-                            sdl2::SDL_GETEVENT,
-                            sdl2::SDL_MOUSEMOTION,
-                            sdl2::SDL_MOUSEMOTION,
-                        )
-                    } != 0
-                    {
-                        motion = unsafe { ev.motion };
-                        x = motion.x;
-                        y = motion.y;
-                    }
-                }
-
-                if update_cursor_position(x, y) {
-                    let pos = cursor().pos.get();
-                    // SAFETY: `sdl_window` is live on the main thread.
-                    unsafe { sdl2::SDL_WarpMouseInWindow(self.sdl_window.get(), pos.x, pos.y) };
-                }
-                handle_mouse_events();
+                self.handle_mouse_motion(&mut ev);
             }
 
             sdl2::SDL_MOUSEWHEEL => {
-                // SAFETY: `ev.type == SDL_MOUSEWHEEL` selects `ev.wheel`.
-                Self::handle_mouse_wheel(unsafe { ev.wheel });
+                // SAFETY: `ev.type == SDL_MOUSEWHEEL`; SDL initializes `wheel.x` and `wheel.y`,
+                // and `precise_x`/`precise_y` when headers >= 2.18.0 and runtime >= 2.0.18.
+                let (x, y, precise) = unsafe {
+                    let wheel = &raw const (*ev_ptr).wheel;
+                    let precise = (sdl2::version_at_least(2, 18, 0)
+                        && sdl2::runtime_version_at_least(2, 0, 18))
+                    .then(|| ((*wheel).precise_x, (*wheel).precise_y));
+                    ((*wheel).x, (*wheel).y, precise)
+                };
+                Self::handle_mouse_wheel(x, y, precise);
             }
 
             sdl2::SDL_MOUSEBUTTONDOWN => {
-                // SAFETY: `ev.type == SDL_MOUSEBUTTONDOWN` selects `ev.button`.
-                let mut button = unsafe { ev.button.button };
+                // SAFETY: `ev.type == SDL_MOUSEBUTTONDOWN`; SDL initializes `button.button`.
+                let mut button = unsafe { (*ev_ptr).button.button };
                 if rightclick_emulate()
                     // SAFETY: Main thread with initialized SDL video subsystem.
                     && (unsafe { sdl2::SDL_GetModState() } & sdl2::KMOD_CTRL) != 0
@@ -953,8 +1046,8 @@ impl SdlVideoState {
             }
 
             sdl2::SDL_MOUSEBUTTONUP => {
-                // SAFETY: `ev.type == SDL_MOUSEBUTTONUP` selects `ev.button`.
-                let button = unsafe { ev.button.button };
+                // SAFETY: `ev.type == SDL_MOUSEBUTTONUP`; SDL initializes `button.button`.
+                let button = unsafe { (*ev_ptr).button.button };
                 if rightclick_emulate() {
                     set_right_button_down(false);
                     set_left_button_down(false);
@@ -973,39 +1066,35 @@ impl SdlVideoState {
             }
 
             sdl2::SDL_KEYDOWN => {
-                // SAFETY: `ev.type == SDL_KEYDOWN` selects `ev.key`.
-                self.handle_key_down(unsafe { ev.key });
+                // SAFETY: `ev.type == SDL_KEYDOWN`; SDL initializes `repeat` and
+                // `keysym.{scancode,sym,mod}`.
+                let (repeat, scancode, sym, mod_bits) = unsafe {
+                    let key = &raw const (*ev_ptr).key;
+                    (
+                        (*key).repeat,
+                        (*key).keysym.scancode,
+                        (*key).keysym.sym,
+                        (*key).keysym.mod_,
+                    )
+                };
+                self.handle_key_down(repeat, scancode, sym, mod_bits);
             }
 
             sdl2::SDL_TEXTINPUT => {
-                if !self.edit_box_focused.get() {
-                    return true;
-                }
-                // SAFETY: `ev.type == SDL_TEXTINPUT` selects `ev.text`, which SDL NUL-terminates.
-                let text = unsafe { ev.text.text };
-                // SAFETY: `text` is NUL-terminated within its 32-byte buffer.
-                let kc = unsafe { sdl2::SDL_GetKeyFromName(text.as_ptr()) };
-                let keycode = convert_sdl_keycode_into_my(kc);
-                // SAFETY: `text` is a live initialized 32-byte C char array.
-                let raw_bytes =
-                    unsafe { std::slice::from_raw_parts(text.as_ptr().cast::<u8>(), text.len()) };
-                let text_bytes = until_nul(raw_bytes);
-
-                if keycode == u32::from(WindowKeyCodes::WKC_BACKQUOTE.to_underlying())
-                    && focused_window_is_console()
-                {
-                    let decoded = decode_utf8(text_bytes);
-                    if decoded.length > 0 {
-                        handle_keypress(keycode, decoded.codepoint);
-                    }
-                } else {
-                    handle_text_input(text_bytes, false, None);
-                }
+                self.handle_text_input_event(ev_ptr);
             }
 
             sdl2::SDL_WINDOWEVENT => {
-                // SAFETY: `ev.type == SDL_WINDOWEVENT` selects `ev.window`.
-                self.handle_window_event(backend, unsafe { ev.window });
+                // SAFETY: `ev.type == SDL_WINDOWEVENT`; SDL initializes `window.event`, and
+                // `data1`/`data2` for `SDL_WINDOWEVENT_SIZE_CHANGED`.
+                let (event, size) = unsafe {
+                    let win = &raw const (*ev_ptr).window;
+                    let event = (*win).event;
+                    let size = (event == sdl2::SDL_WINDOWEVENT_SIZE_CHANGED)
+                        .then(|| ((*win).data1, (*win).data2));
+                    (event, size)
+                };
+                self.handle_window_event(backend, event, size);
             }
 
             _ => {}
@@ -1049,7 +1138,7 @@ impl SdlVideoState {
 
         self.initialize()?;
 
-        if get_driver_param_bool(parm, b"no_mouse_capture") {
+        if sdl2::HAS_HINT_MOUSE_AUTO_CAPTURE && get_driver_param_bool(parm, b"no_mouse_capture") {
             // By default SDL captures the mouse, while a button is pressed.
             // This is annoying during debugging, when OpenTTD is suspended while the button was pressed.
             // SAFETY: Static NUL-terminated hint name and value.
@@ -1087,7 +1176,7 @@ impl SdlVideoState {
         {
             let mut info = self.driver_info.borrow_mut();
             info.clear();
-            info.extend_from_slice(backend.name().as_bytes());
+            info.extend_from_slice(backend.get_name().as_bytes());
             info.extend_from_slice(b" (");
             info.extend_from_slice(dname);
             info.push(b')');
@@ -1097,7 +1186,7 @@ impl SdlVideoState {
 
         // SAFETY: Main thread with initialized SDL video subsystem.
         unsafe { sdl2::SDL_StopTextInput() };
-        self.edit_box_focused.set(false);
+        self.edit_box_focused.store(false, Ordering::Relaxed);
 
         self.base().is_game_threaded.set(
             !get_driver_param_bool(parm, b"no_threads")
@@ -1283,7 +1372,7 @@ impl SdlVideoState {
     /// `VideoDriver_SDL_Base::UnlockVideoBuffer`.
     #[expect(unsafe_code, reason = "clears `_screen.dst_ptr` on the main thread")]
     pub(crate) fn unlock_video_buffer(&self, backend: &impl SdlBackend) {
-        if !screen().dst_ptr.is_null() {
+        if !screen_dst_ptr().is_null() {
             // Hand video buffer back to the drawing backend.
             backend.release_video_pointer();
             write_field!(screen_address(), dst_ptr, null_mut());
@@ -1295,9 +1384,7 @@ impl SdlVideoState {
 
 /// The operations that [`SdlVideoState`] calls on each concrete SDL2 backend (`sdl2_default_v` and
 /// `sdl2_opengl_v`).
-pub(crate) trait SdlBackend {
-    /// Driver name (`"sdl"` or `"sdl-opengl"`).
-    fn name(&self) -> &'static str;
+pub(crate) trait SdlBackend: VideoDriver {
     /// `(Re-)create the backing store.`
     fn allocate_backing_store(&self, w: i32, h: i32, force: bool) -> bool;
     /// Get a pointer to the video buffer.
@@ -1306,4 +1393,22 @@ pub(crate) trait SdlBackend {
     fn release_video_pointer(&self);
     /// Create the main window (overridden by `sdl2_opengl_v` to add `SDL_WINDOW_OPENGL`).
     fn create_main_window(&self, w: u32, h: u32, flags: u32) -> bool;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn mouse_wheel_uses_precise_or_integer_deltas() {
+        let (step, dv, dh) = SdlVideoState::mouse_wheel_deltas(1, 2, Some((0.5, 1.25)), 2);
+        assert_eq!(step, -1);
+        assert!((dv - (-1.25 * 14.0 * 2.0)).abs() < 1e-4);
+        assert!((dh - (0.5 * 14.0 * 2.0)).abs() < 1e-4);
+
+        let (step, dv, dh) = SdlVideoState::mouse_wheel_deltas(1, -2, None, 2);
+        assert_eq!(step, 1);
+        assert!((dv - (2.0 * 14.0 * 2.0)).abs() < 1e-4);
+        assert!((dh - (1.0 * 14.0 * 2.0)).abs() < 1e-4);
+    }
 }
