@@ -253,12 +253,11 @@ simulation_timers! {
                 .game_creation
                 .ending_year
                 .get();
-            if ending_year.base() == 0 {
+            if ending_year == 0 {
                 return;
             }
             // Show the end-game chart at the end of the ending year (hence the + 1).
-            if crate::timer_game_common::calendar_year().base() == ending_year.base().wrapping_add(1)
-            {
+            if crate::timer_game_common::calendar_year() == ending_year + 1 {
                 crate::window::installed::show_end_game_chart();
             }
         },

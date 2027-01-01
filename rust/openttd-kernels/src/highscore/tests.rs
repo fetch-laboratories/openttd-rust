@@ -57,11 +57,11 @@ fn a_score_takes_its_place() {
         assert_eq!(scores(), expected, "{score}");
     }
 
-    let first = get_highscore(table_of(SettingsProfile::SP_CUSTOM), 0);
-    assert_eq!(
-        (first.title, first.score),
-        (STR_HIGHSCORE_PERFORMANCE_TITLE_MOGUL, 900)
-    );
+    let first = with_table(|table| {
+        let hs = &table[table_of(SettingsProfile::SP_CUSTOM)][0];
+        (hs.title, hs.score)
+    });
+    assert_eq!(first, (STR_HIGHSCORE_PERFORMANCE_TITLE_MOGUL, 900));
     assert_eq!(
         end_game_get_performance_title_from_value(1000),
         STR_HIGHSCORE_PERFORMANCE_TITLE_TYCOON_OF_THE_CENTURY

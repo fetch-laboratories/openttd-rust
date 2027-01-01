@@ -13,23 +13,22 @@ use openttd_kernels::gfx_type::{
     Colours, Fill, FontSize, PixelColour, SpriteID, StringAlignment, TextColour, WindowKeyCodes,
 };
 use openttd_kernels::gui_api::{
-    CmdPause, CommandCallback, CompanyRef, EventState, NWidgetPart, PAL_NONE, PC_BLACK, Point,
-    PostedCommand, Rect, RustWindowDesc, SPR_HIGHSCORE_CHART_BEGIN, SPR_TYCOON_IMG1_BEGIN,
-    SPR_TYCOON_IMG2_BEGIN, SettingsProfile, TextStyle, WidgetID, WidgetType, WindowClass,
-    WindowDefaultFlags, WindowFlag, WindowHandler, WindowNumber, WindowPosition, WindowRef,
-    close_window_by_class, draw_sprite, draw_string, draw_string_multi_line,
-    end_game_get_performance_title_from_value, exit_game, game_mode, get_height, get_highscore,
-    get_sprite_size, get_string, gfx_fill_rect, gui_zoom, hide_vital_windows, local_company,
-    mark_whole_screen_dirty, network_dedicated, networking, new_window, pause_mode, resize_window,
-    save_high_score_value, save_high_score_value_network, screen_size,
+    CmdPause, CommandCallback, CompanyRef, EventState, HIGHSCORE_COUNT, NWidgetPart, PAL_NONE,
+    PC_BLACK, Point, PostedCommand, Rect, RustWindowDesc, SPR_HIGHSCORE_CHART_BEGIN,
+    SPR_TYCOON_IMG1_BEGIN, SPR_TYCOON_IMG2_BEGIN, SettingsProfile, TextStyle, WidgetID, WidgetType,
+    WindowClass, WindowDefaultFlags, WindowFlag, WindowHandler, WindowNumber, WindowPosition,
+    WindowRef, close_window_by_class, draw_sprite, draw_string, draw_string_multi_line,
+    end_game_get_performance_title_from_value, exit_game, format_highscore_row, game_mode,
+    get_height, get_sprite_size, get_string, gfx_fill_rect, gui_zoom, hide_vital_windows,
+    local_company, mark_whole_screen_dirty, network_dedicated, networking, new_window, pause_mode,
+    resize_window, save_high_score_value, save_high_score_value_network, screen_size,
 };
 use openttd_kernels::openttd::{GameMode, PauseMode, PauseModes};
 use openttd_kernels::services_assert::shared;
 use openttd_kernels::strings_type::{StringID, StringParameterData};
 use openttd_kernels::table::strings::{
     STR_HIGHSCORE_COMPANY_ACHIEVES_STATUS, STR_HIGHSCORE_POSITION,
-    STR_HIGHSCORE_PRESIDENT_OF_COMPANY_ACHIEVES_STATUS, STR_HIGHSCORE_STATS,
-    STR_HIGHSCORE_TOP_COMPANIES, STR_JUST_BIG_RAW_STRING,
+    STR_HIGHSCORE_PRESIDENT_OF_COMPANY_ACHIEVES_STATUS, STR_HIGHSCORE_TOP_COMPANIES,
 };
 use openttd_kernels::widget::part_functions::{end_container, nwidget_id, set_resize};
 use openttd_kernels::widgets::WID_H_BACKGROUND;
@@ -214,8 +213,7 @@ impl EndGameWindow {
                 this.base.background_img.set(SPR_TYCOON_IMG1_BEGIN);
 
                 if local_company(shared()) != CompanyID::COMPANY_SPECTATOR {
-                    let c = CompanyRef::from_valid_id(local_company(shared()))
-                        .expect("non-spectator local company is valid");
+                    let c = CompanyRef::from_id(local_company(shared()));
                     if c.old_economy(0).performance_history() == SCORE_MAX {
                         this.base.background_img.set(SPR_TYCOON_IMG2_BEGIN);
                     }
@@ -230,8 +228,7 @@ impl EndGameWindow {
                     this.base.rank.set(save_high_score_value_network());
                 } else {
                     // in singleplayer mode _local_company is always valid
-                    let c = CompanyRef::from_valid_id(local_company(shared()))
-                        .expect("local company is valid in singleplayer");
+                    let c = CompanyRef::from_id(local_company(shared()));
                     w.set_window_number(WindowNumber::from_base(i32::from(
                         SettingsProfile::SP_CUSTOM.to_underlying(),
                     )));
@@ -386,6 +383,11 @@ impl WindowHandler for HighScoreWindow {
         w.base_close();
     }
 
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_possible_wrap,
+        reason = "HIGHSCORE_COUNT (5) fits in i8 and i32"
+    )]
     fn on_paint(&self, w: WindowRef) {
         self.base.setup_high_score_end_window(w);
         let pt = EndGameHighScoreBase::get_top_left(scale_sprite_trad(640), scale_sprite_trad(480));
@@ -408,22 +410,21 @@ impl WindowHandler for HighScoreWindow {
         let difficulty = w.window_number().base().cast_unsigned() as usize;
 
         // Draw Highscore peepz
-        for i in 0..5_u8 {
-            let hs = get_highscore(difficulty, usize::from(i));
-
+        for i in 0..HIGHSCORE_COUNT {
+            let row = i as i32;
             draw_string(
                 pt.x + scale_sprite_trad(40),
                 pt.x + scale_sprite_trad(600),
-                pt.y + scale_sprite_trad(140 + i32::from(i) * 55),
+                pt.y + scale_sprite_trad(140 + row * 55),
                 &get_string(
                     STR_HIGHSCORE_POSITION,
-                    [StringParameterData::Integer(u64::from(i) + 1)],
+                    [StringParameterData::Integer((i + 1) as u64)],
                 ),
                 TextStyle::DEFAULT,
             );
 
-            if !hs.name.is_empty() {
-                let colour = if self.base.rank.get() == i.cast_signed() {
+            if let Some((name, stats)) = format_highscore_row(difficulty, i) {
+                let colour = if self.base.rank.get() == i as i8 {
                     TextColour::TC_RED
                 } else {
                     TextColour::TC_BLACK
@@ -436,11 +437,8 @@ impl WindowHandler for HighScoreWindow {
                 draw_string(
                     pt.x + scale_sprite_trad(71),
                     pt.x + scale_sprite_trad(569),
-                    pt.y + scale_sprite_trad(140 + i32::from(i) * 55),
-                    &get_string(
-                        STR_JUST_BIG_RAW_STRING,
-                        [StringParameterData::String(&hs.name)],
-                    ),
+                    pt.y + scale_sprite_trad(140 + row * 55),
+                    &name,
                     style,
                 );
                 draw_string(
@@ -448,14 +446,8 @@ impl WindowHandler for HighScoreWindow {
                     pt.x + scale_sprite_trad(569),
                     pt.y + scale_sprite_trad(140)
                         + get_height(FontSize::FS_LARGE)
-                        + scale_sprite_trad(i32::from(i) * 55),
-                    &get_string(
-                        STR_HIGHSCORE_STATS,
-                        [
-                            StringParameterData::Integer(u64::from(hs.title.base())),
-                            StringParameterData::Integer(u64::from(hs.score)),
-                        ],
-                    ),
+                        + scale_sprite_trad(row * 55),
+                    &stats,
                     style,
                 );
             }

@@ -4,7 +4,7 @@
     "tool": "rust",
     "site": "rust/openttd-kernels/src/framerate_type.rs | fn timing_to_f64 | allow clippy::cast_precision_loss",
     "operation": "TimingMeasurement (uint64_t) durations and elapsed totals converted to double in PerformanceData::GetAverageDurationMilliseconds and PerformanceData::GetRate",
-    "source_contract": "src/framerate_gui.cpp:138-145 and 183 convert TimingMeasurement (uint64_t) values to double for millisecond average and fps rate division.",
+    "source_contract": "src/framerate_gui.cpp:138-145 and 184 convert TimingMeasurement (uint64_t) values to double for millisecond average and fps rate division.",
     "reason": "Preserve exact original uint64_t-to-double conversion semantics in PerformanceData average duration and rate calculations.",
     "retiring_owner": "Permanent (original OpenTTD 15.3 specification, ADR 0002)",
     "retirement_condition": "Never under ADR 0002; only if upstream or a deferred improvement changes PerformanceData arithmetic.",

@@ -22,8 +22,11 @@ use crate::company_type::CompanyID;
 use crate::console_func::iconsole_print;
 use crate::console_type::CC_ERROR;
 use crate::game_state::GameState;
+use crate::geometry_type::Point;
 use crate::gfx_type::{MILLISECONDS_PER_TICK, TextColour};
 use crate::services_assert::native_assert;
+use crate::strings_func::get_string;
+use crate::strings_type::{StringID, StringParameterData};
 use std::io::Write;
 use std::marker::PhantomData;
 use std::sync::Mutex;
@@ -51,10 +54,10 @@ const fn timing_to_f64(value: TimingMeasurement) -> f64 {
 }
 
 /// Units a second is divided into, as `f64`.
-const TIMESTAMP_PRECISION_F64: f64 = 1_000_000.0;
+const TIMESTAMP_PRECISION_F64: f64 = timing_to_f64(TIMESTAMP_PRECISION);
 
 /// Number of [`PerformanceElement`] entries (`PFE_MAX`).
-pub const PFE_MAX_COUNT: usize = 29;
+pub const PFE_MAX_COUNT: usize = PerformanceElement::PFE_MAX.index();
 
 /// Elements of game performance that can be measured (`PerformanceElement`).
 #[repr(transparent)]
@@ -179,7 +182,7 @@ pub const DISPLAY_ORDER_PFE: [PerformanceElement; PFE_MAX_COUNT] = [
 
 /// Circular buffer of recorded timings for one [`PerformanceElement`] (`PerformanceData`).
 #[derive(Clone, Debug)]
-pub struct PerformanceData {
+struct PerformanceData {
     /// Time spent processing each cycle of the performance element, circular buffer.
     durations: [TimingMeasurement; NUM_FRAMERATE_POINTS],
     /// Start time of each cycle of the performance element, circular buffer.
@@ -210,27 +213,9 @@ impl PerformanceData {
         }
     }
 
-    /// Circular buffer of cycle durations.
-    #[must_use]
-    pub const fn durations(&self) -> &[TimingMeasurement; NUM_FRAMERATE_POINTS] {
-        &self.durations
-    }
-
-    /// Circular buffer of cycle start timestamps.
-    #[must_use]
-    pub const fn timestamps(&self) -> &[TimingMeasurement; NUM_FRAMERATE_POINTS] {
-        &self.timestamps
-    }
-
-    /// Last index written to in `durations` and `timestamps`.
-    #[must_use]
-    pub const fn prev_index(&self) -> i32 {
-        self.prev_index
-    }
-
     /// Number of data points recorded.
     #[must_use]
-    pub const fn num_valid(&self) -> i32 {
+    const fn num_valid(&self) -> i32 {
         self.num_valid
     }
 
@@ -463,11 +448,7 @@ static SOUND_PERF_PENDING: AtomicBool = AtomicBool::new(false);
     unsafe_code,
     reason = "borrows the serialised PF_DATA slot for the duration of the closure"
 )]
-pub fn with_performance_data<R>(
-    elem: PerformanceElement,
-    f: impl FnOnce(&PerformanceData) -> R,
-) -> R {
-    native_assert!(elem.index() < PFE_MAX_COUNT);
+fn with_performance_data<R>(elem: PerformanceElement, f: impl FnOnce(&PerformanceData) -> R) -> R {
     if elem == PerformanceElement::PFE_VIDEO {
         let guard = VIDEO_PF_DATA
             .lock()
@@ -489,7 +470,6 @@ fn with_performance_data_mut<R>(
     elem: PerformanceElement,
     f: impl FnOnce(&mut PerformanceData) -> R,
 ) -> R {
-    native_assert!(elem.index() < PFE_MAX_COUNT);
     if elem == PerformanceElement::PFE_VIDEO {
         let mut guard = VIDEO_PF_DATA
             .lock()
@@ -505,7 +485,6 @@ fn with_performance_data_mut<R>(
 /// Expected number of cycles per second for `elem`.
 #[must_use]
 pub fn expected_rate(elem: PerformanceElement) -> f64 {
-    native_assert!(elem.index() < PFE_MAX_COUNT);
     f64::from_bits(EXPECTED_RATE[elem.index()].load(Ordering::Relaxed))
 }
 
@@ -525,6 +504,278 @@ pub fn get_average_duration_milliseconds(elem: PerformanceElement, count: i32) -
 #[must_use]
 pub fn num_valid(elem: PerformanceElement) -> i32 {
     with_performance_data(elem, PerformanceData::num_valid)
+}
+
+/// Scale and interpolate a value from a source range into a destination range (`Scinterlate`).
+#[must_use]
+pub const fn scinterlate(
+    dst_min: i64,
+    dst_max: i64,
+    src_min: i64,
+    src_max: i64,
+    value: i64,
+) -> i64 {
+    let dst_diff = dst_max.wrapping_sub(dst_min);
+    let src_diff = src_max.wrapping_sub(src_min);
+    value
+        .wrapping_sub(src_min)
+        .wrapping_mul(dst_diff)
+        .wrapping_div(src_diff)
+        .wrapping_add(dst_min)
+}
+
+/// Select horizontal scale (half-second units) from the period covered by 60 points.
+fn select_horizontal_scale(
+    element: PerformanceElement,
+    mut range: TimingMeasurement,
+    current: i32,
+) -> i32 {
+    // Determine horizontal scale based on period covered by 60 points
+    // (slightly less than 2 seconds at full game speed)
+    const HSCALES: [(TimingMeasurement, i32); 5] = [
+        (TIMESTAMP_PRECISION * 120, 60),
+        (TIMESTAMP_PRECISION * 10, 20),
+        (TIMESTAMP_PRECISION * 5, 10),
+        (TIMESTAMP_PRECISION * 3, 4),
+        (TIMESTAMP_PRECISION, 2),
+    ];
+
+    // 60 Hz graphical drawing results in a value of approximately TIMESTAMP_PRECISION,
+    // this lands exactly on the scale = 2 vs scale = 4 boundary.
+    // To avoid excessive switching of the horizontal scale, bias these performance
+    // categories away from this scale boundary.
+    if element == PerformanceElement::PFE_DRAWING || element == PerformanceElement::PFE_DRAWWORLD {
+        range = range.wrapping_add(range / 2);
+    }
+
+    let mut scale = current;
+    for &(threshold, candidate) in &HSCALES {
+        if range < threshold {
+            scale = candidate;
+        }
+    }
+    scale
+}
+
+/// Select vertical scale (`TIMESTAMP_PRECISION` units) from the peak value.
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "all vscales entries (<= 100_000_000) fit in i32"
+)]
+fn select_vertical_scale(range: TimingMeasurement, current: i32) -> i32 {
+    // Determine vertical scale based on peak value (within the horizontal scale + a bit)
+    const VSCALES: [TimingMeasurement; 9] = [
+        TIMESTAMP_PRECISION * 100,
+        TIMESTAMP_PRECISION * 10,
+        TIMESTAMP_PRECISION * 5,
+        TIMESTAMP_PRECISION,
+        TIMESTAMP_PRECISION / 2,
+        TIMESTAMP_PRECISION / 5,
+        TIMESTAMP_PRECISION / 10,
+        TIMESTAMP_PRECISION / 50,
+        TIMESTAMP_PRECISION / 200,
+    ];
+    let mut scale = current;
+    for &sc in &VSCALES {
+        if range < sc {
+            scale = sc as i32;
+        }
+    }
+    scale
+}
+
+/// Compute `(horizontal_scale, vertical_scale)` for `FrametimeGraphWindow::UpdateScale`.
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_possible_wrap,
+    clippy::cast_sign_loss,
+    reason = "NUM_FRAMERATE_POINTS (512) and horizontal_scale (> 0) fit cleanly"
+)]
+#[must_use]
+pub fn compute_graph_scale(elem: PerformanceElement, current_vertical_scale: i32) -> (i32, i32) {
+    with_performance_data(elem, |pf| {
+        let mut point = pf.prev_index;
+        let mut lastts = pf.timestamps[point as usize];
+        let mut time_sum: TimingMeasurement = 0;
+        let mut peak_value: TimingMeasurement = 0;
+        let mut count = 0_i32;
+
+        // Sensible default for when too few measurements are available
+        let mut hscale = 4_i32;
+
+        for _ in 1..pf.num_valid {
+            point -= 1;
+            if point < 0 {
+                point = NUM_FRAMERATE_POINTS as i32 - 1;
+            }
+
+            let value = pf.durations[point as usize];
+            if value == INVALID_DURATION {
+                // Skip gaps in data by pretending time is continuous across them
+                lastts = pf.timestamps[point as usize];
+                continue;
+            }
+            if value > peak_value {
+                peak_value = value;
+            }
+            count += 1;
+
+            // Accumulate period of time covered by data
+            time_sum = time_sum.wrapping_add(lastts.wrapping_sub(pf.timestamps[point as usize]));
+            lastts = pf.timestamps[point as usize];
+
+            // Enough data to select a range and get decent data density
+            if count == 60 {
+                hscale = select_horizontal_scale(elem, time_sum, hscale);
+            }
+
+            // End when enough points have been collected and the horizontal scale has been exceeded
+            if count >= 60
+                && time_sum >= (hscale + 2) as TimingMeasurement * TIMESTAMP_PRECISION / 2
+            {
+                break;
+            }
+        }
+
+        let vscale = select_vertical_scale(peak_value, current_vertical_scale);
+        (hscale, vscale)
+    })
+}
+
+/// Axis endpoints and scales needed to sample a performance ring buffer into polyline vertices.
+#[derive(Clone, Copy, Debug)]
+pub struct GraphSampleParams {
+    /// Left pixel of the graph plot area.
+    pub x_zero: i32,
+    /// Right pixel of the graph plot area.
+    pub x_max: i32,
+    /// Bottom pixel (zero duration) of the graph plot area.
+    pub y_zero: i32,
+    /// Top pixel (maximum duration) of the graph plot area.
+    pub y_max: i32,
+    /// Current vertical scale in `TIMESTAMP_PRECISION` units.
+    pub vertical_scale: i32,
+    /// Horizontal time span represented across `x_zero..=x_max`.
+    pub draw_horz_scale: TimingMeasurement,
+    /// Vertical duration span represented across `y_zero..=y_max`.
+    pub draw_vert_scale: TimingMeasurement,
+}
+
+/// Polyline and peak statistics collected from `_pf_data` before drawing.
+#[derive(Clone, Copy, Debug)]
+pub struct GraphPoints {
+    /// Number of valid vertices written to the caller's polyline buffer.
+    pub num_points: usize,
+    /// Number of graphed data points included in `value_sum`.
+    pub points_drawn: i32,
+    /// Maximum graphed duration.
+    pub peak_value: TimingMeasurement,
+    /// Screen position of `peak_value`.
+    pub peak_point: Point,
+    /// Sum of graphed durations.
+    pub value_sum: TimingMeasurement,
+}
+
+/// Collect polyline vertices and peak statistics for `FrametimeGraphWindow::DrawWidget`.
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_possible_wrap,
+    clippy::cast_sign_loss,
+    reason = "matches integer circular indexing and Scinterlate<int64_t> casts in framerate_gui.cpp"
+)]
+pub fn collect_graph_points(
+    elem: PerformanceElement,
+    params: &GraphSampleParams,
+    points: &mut [Point; NUM_FRAMERATE_POINTS],
+) -> GraphPoints {
+    with_performance_data(elem, |pf| {
+        let mut point = pf.prev_index;
+
+        // Position of last rendered data point
+        let mut lastpoint = Point {
+            x: params.x_max,
+            y: scinterlate(
+                i64::from(params.y_zero),
+                i64::from(params.y_max),
+                0,
+                i64::from(params.vertical_scale),
+                pf.durations[point as usize].cast_signed(),
+            ) as i32,
+        };
+        points[0] = lastpoint;
+        let mut num_points = 1_usize;
+
+        // Timestamp of last rendered data point
+        let mut lastts = pf.timestamps[point as usize];
+
+        let mut peak_value: TimingMeasurement = 0;
+        let mut peak_point = Point { x: 0, y: 0 };
+        let mut value_sum: TimingMeasurement = 0;
+        let mut time_sum: TimingMeasurement = 0;
+        let mut points_drawn = 0_i32;
+
+        for _ in 1..NUM_FRAMERATE_POINTS {
+            point -= 1;
+            if point < 0 {
+                point = NUM_FRAMERATE_POINTS as i32 - 1;
+            }
+
+            let value = pf.durations[point as usize];
+            if value == INVALID_DURATION {
+                // Skip gaps in measurements, pretend the data points on each side are continuous
+                lastts = pf.timestamps[point as usize];
+                continue;
+            }
+
+            // Use total time period covered for value along horizontal axis
+            time_sum = time_sum.wrapping_add(lastts.wrapping_sub(pf.timestamps[point as usize]));
+            lastts = pf.timestamps[point as usize];
+            // Stop if past the width of the graph
+            if time_sum > params.draw_horz_scale {
+                break;
+            }
+
+            // Draw line from previous point to new point
+            let newpoint = Point {
+                x: scinterlate(
+                    i64::from(params.x_zero),
+                    i64::from(params.x_max),
+                    0,
+                    params.draw_horz_scale.cast_signed(),
+                    params.draw_horz_scale.wrapping_sub(time_sum).cast_signed(),
+                ) as i32,
+                y: scinterlate(
+                    i64::from(params.y_zero),
+                    i64::from(params.y_max),
+                    0,
+                    params.draw_vert_scale.cast_signed(),
+                    value.cast_signed(),
+                ) as i32,
+            };
+            if newpoint.x > lastpoint.x {
+                continue; // don't draw backwards
+            }
+            points[num_points] = newpoint;
+            num_points += 1;
+            lastpoint = newpoint;
+
+            // Record peak and average value across graphed data
+            value_sum = value_sum.wrapping_add(value);
+            points_drawn += 1;
+            if value > peak_value {
+                peak_value = value;
+                peak_point = newpoint;
+            }
+        }
+
+        GraphPoints {
+            num_points,
+            points_drawn,
+            peak_value,
+            peak_point,
+            value_sum,
+        }
+    })
 }
 
 /// Return a timestamp with [`TIMESTAMP_PRECISION`] ticks per second precision (`GetPerformanceTimer`).
@@ -725,20 +976,33 @@ impl Drop for PerformanceAccumulator {
     }
 }
 
-/// `GetAIName`: name of the AI running in company slot `ai_index`, or empty if not a valid AI.
+/// `GetAIName`: pass the name of the AI running in company slot `ai_index` (or `&[]` if none) to `f`.
 #[expect(
     unsafe_code,
     reason = "reads the live AI Info name under the game-state mutex"
 )]
-#[must_use]
-pub fn get_ai_name(ai_index: u8) -> Vec<u8> {
+fn with_ai_name<R>(ai_index: u8, f: impl FnOnce(&[u8]) -> R) -> R {
     let company = CompanyID::from_base(ai_index);
     if !crate::company_base::is_valid_ai_id(crate::services_assert::shared(), company) {
-        return Vec::new();
+        return f(&[]);
     }
     let info = crate::ai::get_info(company);
-    // SAFETY: Valid AI companies hold a live `Info` in `ai::CORE`; the borrow ends with `to_vec`.
-    unsafe { (*info).name.as_slice().to_vec() }
+    // SAFETY: Valid AI companies hold a live `Info` in `ai::CORE`; the borrow ends with `f`.
+    f(unsafe { (*info).get_name() })
+}
+
+/// Format `string` with `(ai_index + 1, GetAIName(ai_index))`, ending the borrow before returning.
+#[must_use]
+pub fn format_ai_element_string(string: StringID, ai_index: u8) -> Vec<u8> {
+    with_ai_name(ai_index, |name| {
+        get_string(
+            string,
+            [
+                StringParameterData::Integer(u64::from(ai_index) + 1),
+                StringParameterData::String(name),
+            ],
+        )
+    })
 }
 
 /// Allocated memory of a script or sound performance element, for `FramerateWindow`.
@@ -842,9 +1106,8 @@ pub(crate) fn con_print_framerate() {
             );
         } else {
             let ai_idx = raw - PerformanceElement::PFE_AI0.to_underlying();
-            let ai_name = get_ai_name(ai_idx);
             let _ = write!(line, "AI {} ", u32::from(ai_idx) + 1);
-            line.extend_from_slice(&ai_name);
+            with_ai_name(ai_idx, |name| line.extend_from_slice(name));
             let _ = write!(line, " times: {t1:.2}ms  {t2:.2}ms  {t3:.2}ms");
         }
         iconsole_print(TextColour::TC_LIGHT_BLUE, &line);
@@ -956,9 +1219,14 @@ mod tests {
         INVALID_DURATION, NUM_FRAMERATE_POINTS, PerformanceAccumulator, PerformanceData,
         PerformanceElement as E, PerformanceMeasurer, SOUND_PERF_LOCK, SOUND_PERF_PENDING,
         TIMESTAMP_PRECISION, expected_rate, num_valid, process_pending_performance_measurements,
-        with_performance_data, with_performance_data_mut,
+        scinterlate, select_horizontal_scale, select_vertical_scale, with_performance_data,
+        with_performance_data_mut,
     };
+    use std::sync::Mutex;
     use std::sync::atomic::Ordering;
+
+    /// Serialises unit tests that exercise process-wide `PFE_SOUND` queue/rate statics.
+    static SOUND_TEST_LOCK: Mutex<()> = Mutex::new(());
 
     #[test]
     fn each_function_passes_its_element_to_its_entry_point() {
@@ -1077,16 +1345,73 @@ mod tests {
     #[test]
     fn get_rate_collects_one_second_and_skips_gaps() {
         let mut pf = PerformanceData::new();
-        // 40Hz (25_000us spacing) with a long pause gap starting right after tick 24.
-        for i in 0..25_u64 {
+        // Older points (> 1s back) run at 100 Hz (10_000us spacing) so removing the 1s cutoff
+        // would pull them into the rate and fail the 40.0 fps check below.
+        for i in 0..20_u64 {
+            pf.add(500_000 + i * 10_000, 500_000 + i * 10_000 + 1_000);
+        }
+        // Recent 1 second runs at 40 Hz (25_000us spacing) with a long pause gap in the middle.
+        for i in 0..20_u64 {
             pf.add(1_000_000 + i * 25_000, 1_000_000 + i * 25_000 + 1_000);
         }
-        pf.add_pause(1_000_000 + 25 * 25_000);
-        for i in 0..25_u64 {
+        pf.add_pause(1_000_000 + 20 * 25_000);
+        for i in 0..22_u64 {
             pf.add(10_000_000 + i * 25_000, 10_000_000 + i * 25_000 + 1_000);
         }
         // 40 valid intervals of 25_000us = 1_000_000us -> exactly 40.0 fps.
         assert!((pf.get_rate() - 40.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn scinterlate_maps_forward_and_inverted_axes() {
+        assert_eq!(scinterlate(100, 0, 0, 10, 0), 100);
+        assert_eq!(scinterlate(100, 0, 0, 10, 5), 50);
+        assert_eq!(scinterlate(100, 0, 0, 10, 10), 0);
+        assert_eq!(scinterlate(10, 210, 0, 2_000_000, 1_000_000), 110);
+    }
+
+    #[test]
+    fn select_horizontal_scale_biases_drawing_elements_by_half() {
+        // Exactly 0.9s: for PFE_GAMELOOP (< 1s) selects scale 2; for PFE_DRAWING/PFE_DRAWWORLD,
+        // range + range / 2 = 1.35s (< 3s) selects scale 4.
+        let near_boundary = TIMESTAMP_PRECISION * 9 / 10;
+        assert_eq!(
+            select_horizontal_scale(E::PFE_GAMELOOP, near_boundary, 4),
+            2
+        );
+        assert_eq!(select_horizontal_scale(E::PFE_DRAWING, near_boundary, 4), 4);
+        assert_eq!(
+            select_horizontal_scale(E::PFE_DRAWWORLD, near_boundary, 4),
+            4
+        );
+        assert_eq!(
+            select_horizontal_scale(E::PFE_GAMELOOP, TIMESTAMP_PRECISION * 8, 4),
+            20
+        );
+        assert_eq!(
+            select_horizontal_scale(E::PFE_GAMELOOP, TIMESTAMP_PRECISION * 120, 4),
+            4
+        );
+    }
+
+    #[test]
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "TIMESTAMP_PRECISION (1_000_000) fits in i32"
+    )]
+    fn select_vertical_scale_picks_smallest_bounding_step() {
+        assert_eq!(
+            select_vertical_scale(1_000, (TIMESTAMP_PRECISION / 10) as i32),
+            (TIMESTAMP_PRECISION / 200) as i32
+        );
+        assert_eq!(
+            select_vertical_scale(TIMESTAMP_PRECISION / 20, (TIMESTAMP_PRECISION / 10) as i32),
+            (TIMESTAMP_PRECISION / 10) as i32
+        );
+        assert_eq!(
+            select_vertical_scale(TIMESTAMP_PRECISION * 200, 12345),
+            12345
+        );
     }
 
     #[test]
@@ -1123,6 +1448,9 @@ mod tests {
 
     #[test]
     fn pfe_sound_queue_caps_at_1024_and_drains_on_process_pending() {
+        let _lock = SOUND_TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         PerformanceMeasurer::set_inactive(E::PFE_SOUND);
         {
             let mut q = SOUND_PERF_LOCK
@@ -1132,9 +1460,14 @@ mod tests {
             SOUND_PERF_PENDING.store(false, Ordering::Relaxed);
         }
 
-        for _ in 0..(NUM_FRAMERATE_POINTS + 20) {
-            drop(PerformanceMeasurer::new(E::PFE_SOUND));
-        }
+        std::thread::spawn(|| {
+            for _ in 0..(NUM_FRAMERATE_POINTS + 20) {
+                drop(PerformanceMeasurer::new(E::PFE_SOUND));
+            }
+        })
+        .join()
+        .expect("mixer thread finishes");
+
         {
             let q = SOUND_PERF_LOCK
                 .lock()
@@ -1163,15 +1496,23 @@ mod tests {
 
         // Immediately visible without any deferred drain call.
         assert_eq!(num_valid(E::PFE_VIDEO), 1);
-        let ts = with_performance_data(E::PFE_VIDEO, |pf| pf.timestamps()[0]);
+        let ts = with_performance_data(E::PFE_VIDEO, |pf| pf.timestamps[0]);
         assert!(ts <= TIMESTAMP_PRECISION * 10_000_000_000);
     }
 
     #[test]
     fn expected_rate_atomic_round_trip() {
-        let mut guard = PerformanceMeasurer::new(E::PFE_SOUND);
-        guard.set_expected_rate(48_000.0 / 1_024.0);
-        drop(guard);
+        let _lock = SOUND_TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        std::thread::spawn(|| {
+            let mut guard = PerformanceMeasurer::new(E::PFE_SOUND);
+            guard.set_expected_rate(48_000.0 / 1_024.0);
+        })
+        .join()
+        .expect("mixer thread finishes");
+
         assert!((expected_rate(E::PFE_SOUND) - (48_000.0 / 1_024.0)).abs() < 1e-12);
+        process_pending_performance_measurements();
     }
 }

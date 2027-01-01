@@ -10,16 +10,16 @@
 use crate::rail_gui::pip;
 use openttd_kernels::gfx_type::{Colours, Fill, FontSize, StringAlignment, TextColour};
 use openttd_kernels::gui_api::{
-    DISPLAY_ORDER_PFE, Dimension, INVALID_DURATION, IntervalTimer, MILLISECONDS_PER_TICK,
+    DISPLAY_ORDER_PFE, Dimension, GraphSampleParams, IntervalTimer, MILLISECONDS_PER_TICK,
     NUM_FRAMERATE_POINTS, NWidgetPart, PC_BLACK, PC_DARK_GREY, PC_DARK_RED, PFE_MAX_COUNT,
     PerformanceElement, Point, Rect, RustWindowDesc, TIMESTAMP_PRECISION, TextStyle,
     TimingMeasurement, WidgetDimensions, WidgetID, WidgetSize, WidgetType, WindowCell, WindowClass,
     WindowDefaultFlags, WindowHandler, WindowNumber, WindowPosition, WindowRef,
-    allocate_window_desc_front, draw_string, expected_rate, framerate_average_duration_ms,
-    framerate_num_valid, framerate_rate, get_ai_name, get_element_allocated_memory, get_height,
-    get_param_max_digits, get_string, get_string_bounding_box, get_string_id_bounding_box,
-    gfx_draw_line, gfx_fill_rect, new_window, resize_window, scale_gui_trad, settings_client,
-    widget_dimensions, with_performance_data,
+    allocate_window_desc_front, collect_graph_points, compute_graph_scale, draw_string,
+    expected_rate, format_ai_element_string, framerate_average_duration_ms, framerate_num_valid,
+    framerate_rate, get_element_allocated_memory, get_height, get_param_max_digits, get_string,
+    get_string_bounding_box, get_string_id_bounding_box, gfx_draw_line, gfx_fill_rect, new_window,
+    resize_window, scale_gui_trad, scinterlate, settings_client, widget_dimensions,
 };
 use openttd_kernels::strings_type::{StringID, StringParameterData};
 use openttd_kernels::table::strings::{
@@ -158,15 +158,8 @@ fn element_name_bounding_box(e: PerformanceElement) -> Dimension {
         )
     } else {
         let ai_idx = e.to_underlying() - PerformanceElement::PFE_AI0.to_underlying();
-        let name = get_ai_name(ai_idx);
         get_string_bounding_box(
-            &get_string(
-                STR_FRAMERATE_AI,
-                [
-                    StringParameterData::Integer(u64::from(ai_idx) + 1),
-                    StringParameterData::String(&name),
-                ],
-            ),
+            &format_ai_element_string(STR_FRAMERATE_AI, ai_idx),
             FontSize::FS_NORMAL,
         )
     }
@@ -551,14 +544,7 @@ impl WindowHandler for FramerateWindow {
                         } else {
                             let ai_idx =
                                 e.to_underlying() - PerformanceElement::PFE_AI0.to_underlying();
-                            let name = get_ai_name(ai_idx);
-                            get_string(
-                                STR_FRAMERATE_AI,
-                                [
-                                    StringParameterData::Integer(u64::from(ai_idx) + 1),
-                                    StringParameterData::String(&name),
-                                ],
-                            )
+                            format_ai_element_string(STR_FRAMERATE_AI, ai_idx)
                         };
                         draw_string(r.left, r.right, y, &label, TextStyle::DEFAULT);
                         y += get_height(FontSize::FS_NORMAL);
@@ -661,77 +647,6 @@ pub(crate) static FRAMETIME_GRAPH_WINDOW_DESC: RustWindowDesc = RustWindowDesc::
     FRAMETIME_GRAPH_WINDOW_WIDGETS,
 );
 
-/// Scale and interpolate a value from a source range into a destination range (`Scinterlate`).
-const fn scinterlate(dst_min: i64, dst_max: i64, src_min: i64, src_max: i64, value: i64) -> i64 {
-    let dst_diff = dst_max.wrapping_sub(dst_min);
-    let src_diff = src_max.wrapping_sub(src_min);
-    value
-        .wrapping_sub(src_min)
-        .wrapping_mul(dst_diff)
-        .wrapping_div(src_diff)
-        .wrapping_add(dst_min)
-}
-
-/// Select horizontal scale (half-second units) from the period covered by 60 points.
-fn select_horizontal_scale(
-    element: PerformanceElement,
-    mut range: TimingMeasurement,
-    current: i32,
-) -> i32 {
-    // Determine horizontal scale based on period covered by 60 points
-    // (slightly less than 2 seconds at full game speed)
-    const HSCALES: [(TimingMeasurement, i32); 5] = [
-        (TIMESTAMP_PRECISION * 120, 60),
-        (TIMESTAMP_PRECISION * 10, 20),
-        (TIMESTAMP_PRECISION * 5, 10),
-        (TIMESTAMP_PRECISION * 3, 4),
-        (TIMESTAMP_PRECISION, 2),
-    ];
-
-    // 60 Hz graphical drawing results in a value of approximately TIMESTAMP_PRECISION,
-    // this lands exactly on the scale = 2 vs scale = 4 boundary.
-    // To avoid excessive switching of the horizontal scale, bias these performance
-    // categories away from this scale boundary.
-    if element == PerformanceElement::PFE_DRAWING || element == PerformanceElement::PFE_DRAWWORLD {
-        range = range.wrapping_add(range / 2);
-    }
-
-    let mut scale = current;
-    for &(threshold, candidate) in &HSCALES {
-        if range < threshold {
-            scale = candidate;
-        }
-    }
-    scale
-}
-
-/// Select vertical scale (`TIMESTAMP_PRECISION` units) from the peak value.
-#[expect(
-    clippy::cast_possible_truncation,
-    reason = "all vscales entries (<= 100_000_000) fit in i32"
-)]
-fn select_vertical_scale(range: TimingMeasurement, current: i32) -> i32 {
-    // Determine vertical scale based on peak value (within the horizontal scale + a bit)
-    const VSCALES: [TimingMeasurement; 9] = [
-        TIMESTAMP_PRECISION * 100,
-        TIMESTAMP_PRECISION * 10,
-        TIMESTAMP_PRECISION * 5,
-        TIMESTAMP_PRECISION,
-        TIMESTAMP_PRECISION / 2,
-        TIMESTAMP_PRECISION / 5,
-        TIMESTAMP_PRECISION / 10,
-        TIMESTAMP_PRECISION / 50,
-        TIMESTAMP_PRECISION / 200,
-    ];
-    let mut scale = current;
-    for &sc in &VSCALES {
-        if range < sc {
-            scale = sc as i32;
-        }
-    }
-    scale
-}
-
 /// Whether the graphed peak is significantly larger than the average and should be marked.
 const fn should_highlight_peak(
     points_drawn: i32,
@@ -740,7 +655,13 @@ const fn should_highlight_peak(
 ) -> bool {
     points_drawn > 0
         && peak_value > TIMESTAMP_PRECISION / 100
-        && 2 * peak_value > 3 * value_sum / points_drawn.cast_unsigned() as u64
+        && 2_u64.wrapping_mul(peak_value)
+            > 3_u64.wrapping_mul(value_sum) / points_drawn.cast_unsigned() as u64
+}
+
+/// Convert a peak [`TimingMeasurement`] to whole milliseconds with wrapping `uint64_t` multiplication.
+const fn peak_milliseconds(peak_value: TimingMeasurement) -> u64 {
+    peak_value.wrapping_mul(1000) / TIMESTAMP_PRECISION
 }
 
 /// `FrametimeGraphWindow`.
@@ -784,65 +705,9 @@ impl FrametimeGraphWindow {
     }
 
     /// Recalculate the graph scaling factors based on current recorded data (`UpdateScale`).
-    #[expect(
-        clippy::cast_possible_truncation,
-        clippy::cast_possible_wrap,
-        clippy::cast_sign_loss,
-        reason = "NUM_FRAMERATE_POINTS (512) and horizontal_scale (> 0) fit cleanly"
-    )]
     fn update_scale(&self) {
-        let (horizontal_scale, vertical_scale) = with_performance_data(self.element, |pf| {
-            let durations = pf.durations();
-            let timestamps = pf.timestamps();
-            let num_valid = pf.num_valid();
-            let mut point = pf.prev_index();
-
-            let mut lastts = timestamps[point as usize];
-            let mut time_sum: TimingMeasurement = 0;
-            let mut peak_value: TimingMeasurement = 0;
-            let mut count = 0_i32;
-
-            // Sensible default for when too few measurements are available
-            let mut hscale = 4_i32;
-
-            for _ in 1..num_valid {
-                point -= 1;
-                if point < 0 {
-                    point = NUM_FRAMERATE_POINTS as i32 - 1;
-                }
-
-                let value = durations[point as usize];
-                if value == INVALID_DURATION {
-                    // Skip gaps in data by pretending time is continuous across them
-                    lastts = timestamps[point as usize];
-                    continue;
-                }
-                if value > peak_value {
-                    peak_value = value;
-                }
-                count += 1;
-
-                // Accumulate period of time covered by data
-                time_sum = time_sum.wrapping_add(lastts.wrapping_sub(timestamps[point as usize]));
-                lastts = timestamps[point as usize];
-
-                // Enough data to select a range and get decent data density
-                if count == 60 {
-                    hscale = select_horizontal_scale(self.element, time_sum, hscale);
-                }
-
-                // End when enough points have been collected and the horizontal scale has been exceeded
-                if count >= 60
-                    && time_sum >= (hscale + 2) as TimingMeasurement * TIMESTAMP_PRECISION / 2
-                {
-                    break;
-                }
-            }
-
-            let vscale = select_vertical_scale(peak_value, self.vertical_scale.get());
-            (hscale, vscale)
-        });
-
+        let (horizontal_scale, vertical_scale) =
+            compute_graph_scale(self.element, self.vertical_scale.get());
         self.horizontal_scale.set(horizontal_scale);
         self.vertical_scale.set(vertical_scale);
     }
@@ -863,14 +728,7 @@ impl WindowHandler for FrametimeGraphWindow {
                 }
                 let ai_idx =
                     self.element.to_underlying() - PerformanceElement::PFE_AI0.to_underlying();
-                let name = get_ai_name(ai_idx);
-                get_string(
-                    STR_FRAMETIME_CAPTION_AI,
-                    [
-                        StringParameterData::Integer(u64::from(ai_idx) + 1),
-                        StringParameterData::String(&name),
-                    ],
-                )
+                format_ai_element_string(STR_FRAMETIME_CAPTION_AI, ai_idx)
             }
             _ => WindowRef::base_get_widget_string(stringid),
         }
@@ -930,7 +788,7 @@ impl WindowHandler for FrametimeGraphWindow {
 
         // Compute graphed polyline and peak inside the data borrow, ending it before drawing.
         let mut points = [Point { x: 0, y: 0 }; NUM_FRAMERATE_POINTS];
-        let stats = self.collect_graph_points(&geom, &mut points);
+        let stats = collect_graph_points(self.element, &geom.sample_params(), &mut points);
 
         for seg in points[..stats.num_points].windows(2) {
             gfx_draw_line(seg[0].x, seg[0].y, seg[1].x, seg[1].y, PC_BLACK, 1, 0);
@@ -957,15 +815,6 @@ struct GraphGeometry {
     draw_vert_scale: TimingMeasurement,
 }
 
-/// Polyline and peak statistics collected from `_pf_data` before drawing.
-struct GraphPoints {
-    num_points: usize,
-    points_drawn: i32,
-    peak_value: TimingMeasurement,
-    peak_point: Point,
-    value_sum: TimingMeasurement,
-}
-
 impl GraphGeometry {
     #[expect(clippy::cast_sign_loss, reason = "scales are strictly positive")]
     const fn new(
@@ -985,6 +834,18 @@ impl GraphGeometry {
             vertical_scale,
             draw_horz_scale: horizontal_scale as TimingMeasurement * TIMESTAMP_PRECISION / 2,
             draw_vert_scale: vertical_scale as TimingMeasurement,
+        }
+    }
+
+    const fn sample_params(&self) -> GraphSampleParams {
+        GraphSampleParams {
+            x_zero: self.x_zero,
+            x_max: self.x_max,
+            y_zero: self.y_zero,
+            y_max: self.y_max,
+            vertical_scale: self.vertical_scale,
+            draw_horz_scale: self.draw_horz_scale,
+            draw_vert_scale: self.draw_vert_scale,
         }
     }
 
@@ -1100,7 +961,7 @@ impl GraphGeometry {
             },
             Fill::Opaque(c_peak),
         );
-        let value = peak_value * 1000 / TIMESTAMP_PRECISION;
+        let value = peak_milliseconds(peak_value);
         let small_h = get_height(FontSize::FS_SMALL);
         let hsep = widget_dimensions().hsep_normal;
         let label_y = self.y_max.max(peak_point.y - small_h);
@@ -1134,112 +995,6 @@ impl GraphGeometry {
     }
 }
 
-impl FrametimeGraphWindow {
-    /// Collect polyline vertices and peak statistics from `_pf_data` into `points`.
-    #[expect(
-        clippy::cast_possible_truncation,
-        clippy::cast_possible_wrap,
-        clippy::cast_sign_loss,
-        reason = "matches integer circular indexing and Scinterlate<int64_t> casts in framerate_gui.cpp"
-    )]
-    fn collect_graph_points(
-        &self,
-        geom: &GraphGeometry,
-        points: &mut [Point; NUM_FRAMERATE_POINTS],
-    ) -> GraphPoints {
-        with_performance_data(self.element, |pf| {
-            let durations = pf.durations();
-            let timestamps = pf.timestamps();
-            let mut point = pf.prev_index();
-
-            // Position of last rendered data point
-            let mut lastpoint = Point {
-                x: geom.x_max,
-                y: scinterlate(
-                    i64::from(geom.y_zero),
-                    i64::from(geom.y_max),
-                    0,
-                    i64::from(geom.vertical_scale),
-                    durations[point as usize].cast_signed(),
-                ) as i32,
-            };
-            points[0] = lastpoint;
-            let mut num_points = 1_usize;
-
-            // Timestamp of last rendered data point
-            let mut lastts = timestamps[point as usize];
-
-            let mut peak_value: TimingMeasurement = 0;
-            let mut peak_point = Point { x: 0, y: 0 };
-            let mut value_sum: TimingMeasurement = 0;
-            let mut time_sum: TimingMeasurement = 0;
-            let mut points_drawn = 0_i32;
-
-            for _ in 1..NUM_FRAMERATE_POINTS {
-                point -= 1;
-                if point < 0 {
-                    point = NUM_FRAMERATE_POINTS as i32 - 1;
-                }
-
-                let value = durations[point as usize];
-                if value == INVALID_DURATION {
-                    // Skip gaps in measurements, pretend the data points on each side are continuous
-                    lastts = timestamps[point as usize];
-                    continue;
-                }
-
-                // Use total time period covered for value along horizontal axis
-                time_sum = time_sum.wrapping_add(lastts.wrapping_sub(timestamps[point as usize]));
-                lastts = timestamps[point as usize];
-                // Stop if past the width of the graph
-                if time_sum > geom.draw_horz_scale {
-                    break;
-                }
-
-                // Draw line from previous point to new point
-                let newpoint = Point {
-                    x: scinterlate(
-                        i64::from(geom.x_zero),
-                        i64::from(geom.x_max),
-                        0,
-                        geom.draw_horz_scale.cast_signed(),
-                        geom.draw_horz_scale.wrapping_sub(time_sum).cast_signed(),
-                    ) as i32,
-                    y: scinterlate(
-                        i64::from(geom.y_zero),
-                        i64::from(geom.y_max),
-                        0,
-                        geom.draw_vert_scale.cast_signed(),
-                        value.cast_signed(),
-                    ) as i32,
-                };
-                if newpoint.x > lastpoint.x {
-                    continue; // don't draw backwards
-                }
-                points[num_points] = newpoint;
-                num_points += 1;
-                lastpoint = newpoint;
-
-                // Record peak and average value across graphed data
-                value_sum = value_sum.wrapping_add(value);
-                points_drawn += 1;
-                if value > peak_value {
-                    peak_value = value;
-                    peak_point = newpoint;
-                }
-            }
-
-            GraphPoints {
-                num_points,
-                points_drawn,
-                peak_value,
-                peak_point,
-                value_sum,
-            }
-        })
-    }
-}
-
 /// `ShowFramerateWindow`: open the general framerate window.
 pub(crate) fn show_framerate_window() {
     allocate_window_desc_front(
@@ -1263,72 +1018,12 @@ fn show_frametime_graph_window(elem: PerformanceElement) {
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        CachedDecimal, scinterlate, select_horizontal_scale, select_vertical_scale,
-        should_highlight_peak,
-    };
-    use openttd_kernels::gui_api::{PerformanceElement, TIMESTAMP_PRECISION};
+    use super::{CachedDecimal, peak_milliseconds, should_highlight_peak};
+    use openttd_kernels::gui_api::TIMESTAMP_PRECISION;
     use openttd_kernels::table::strings::{
         STR_FRAMERATE_FPS_BAD, STR_FRAMERATE_FPS_GOOD, STR_FRAMERATE_FPS_WARN,
         STR_FRAMERATE_MS_BAD, STR_FRAMERATE_MS_GOOD, STR_FRAMERATE_MS_WARN,
     };
-
-    #[test]
-    fn scinterlate_maps_forward_and_inverted_axes() {
-        assert_eq!(scinterlate(100, 0, 0, 10, 0), 100);
-        assert_eq!(scinterlate(100, 0, 0, 10, 5), 50);
-        assert_eq!(scinterlate(100, 0, 0, 10, 10), 0);
-        assert_eq!(scinterlate(10, 210, 0, 2_000_000, 1_000_000), 110);
-    }
-
-    #[test]
-    fn select_horizontal_scale_biases_drawing_elements_by_half() {
-        // Exactly 0.9s: for PFE_GAMELOOP (< 1s) selects scale 2; for PFE_DRAWING/PFE_DRAWWORLD,
-        // range + range / 2 = 1.35s (< 3s) selects scale 4.
-        let near_boundary = TIMESTAMP_PRECISION * 9 / 10;
-        assert_eq!(
-            select_horizontal_scale(PerformanceElement::PFE_GAMELOOP, near_boundary, 4),
-            2
-        );
-        assert_eq!(
-            select_horizontal_scale(PerformanceElement::PFE_DRAWING, near_boundary, 4),
-            4
-        );
-        assert_eq!(
-            select_horizontal_scale(PerformanceElement::PFE_DRAWWORLD, near_boundary, 4),
-            4
-        );
-        // Above all thresholds keeps current scale.
-        assert_eq!(
-            select_horizontal_scale(
-                PerformanceElement::PFE_GAMELOOP,
-                TIMESTAMP_PRECISION * 200,
-                10
-            ),
-            10
-        );
-    }
-
-    #[test]
-    fn select_vertical_scale_picks_tightest_strictly_larger_bucket() {
-        assert_eq!(
-            select_vertical_scale(TIMESTAMP_PRECISION / 200 - 1, 100_000),
-            5_000
-        );
-        assert_eq!(
-            select_vertical_scale(TIMESTAMP_PRECISION / 200, 100_000),
-            20_000
-        );
-        assert_eq!(
-            select_vertical_scale(TIMESTAMP_PRECISION * 50, 100_000),
-            100_000_000
-        );
-        // Above max bucket leaves current scale unchanged.
-        assert_eq!(
-            select_vertical_scale(TIMESTAMP_PRECISION * 100, 50_000),
-            50_000
-        );
-    }
 
     #[test]
     fn cached_decimal_rate_and_time_thresholds() {
@@ -1367,5 +1062,19 @@ mod tests {
         assert!(!should_highlight_peak(10, 20_000, 150_000));
         // 20ms peak with 10ms average -> 2*20 = 40 > 3*10 = 30 -> true.
         assert!(should_highlight_peak(10, 20_000, 100_000));
+        assert_eq!(peak_milliseconds(20_000), 20);
+    }
+
+    #[test]
+    fn peak_highlight_and_label_wrap_on_backward_clock_duration() {
+        // A -2500us backward clock step produces a wrapped u64 duration whose multiplication by
+        // 2, 3, or 1000 overflows u64 and must wrap like C++ uint64_t instead of panicking.
+        let wrapped = (-2_500_i64).cast_unsigned();
+        let value_sum = wrapped.wrapping_add(10_000);
+        assert!(should_highlight_peak(2, wrapped, value_sum));
+        assert_eq!(
+            peak_milliseconds(wrapped),
+            wrapped.wrapping_mul(1000) / TIMESTAMP_PRECISION
+        );
     }
 }

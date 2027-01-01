@@ -20,25 +20,29 @@ use crate::services::Services;
 use crate::settings_type::SettingsProfile;
 use crate::stdio::{FileHandle, SEEK_CUR};
 use crate::strings_func::get_string;
-use crate::strings_type::StringID;
 use crate::strings_type::StringParameterData::Integer;
+use crate::strings_type::{StringID, StringParameterData};
 use crate::table::strings::{
     STR_HIGHSCORE_NAME, STR_HIGHSCORE_PERFORMANCE_TITLE_BUSINESSMAN,
     STR_HIGHSCORE_PERFORMANCE_TITLE_CAPITALIST, STR_HIGHSCORE_PERFORMANCE_TITLE_ENTREPRENEUR,
     STR_HIGHSCORE_PERFORMANCE_TITLE_INDUSTRIALIST, STR_HIGHSCORE_PERFORMANCE_TITLE_MAGNATE,
     STR_HIGHSCORE_PERFORMANCE_TITLE_MOGUL, STR_HIGHSCORE_PERFORMANCE_TITLE_TYCOON_OF_THE_CENTURY,
+    STR_HIGHSCORE_STATS, STR_JUST_BIG_RAW_STRING,
 };
 use openttd_core::string_validation::str_make_valid;
 
+/// Number of high score rows per difficulty table (`HighScores`).
+pub const HIGHSCORE_COUNT: usize = 5;
+
 /// `HighScore`.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct HighScore {
+struct HighScore {
     /// The name of the company and president.
-    pub name: Vec<u8>,
+    name: Vec<u8>,
     /// NOSAVE, has troubles with changing string-numbers.
-    pub title: StringID,
+    title: StringID,
     /// The score for this high score. Do NOT change type, will break hs.dat
-    pub score: u16,
+    score: u16,
 }
 impl HighScore {
     /// `HighScore{}`.
@@ -50,13 +54,13 @@ impl HighScore {
 }
 
 /// `HighScores`: record 5 high scores.
-type HighScores = [HighScore; 5];
+type HighScores = [HighScore; HIGHSCORE_COUNT];
 /// `HighScoresTable`: record high score for each of the difficulty levels.
 type HighScoresTable = [HighScores; SettingsProfile::SP_HIGHSCORE_END.to_underlying() as usize];
 
 /// `HighScoresTable{}`.
-const NO_HIGH_SCORES: HighScoresTable =
-    [const { [HighScore::NONE; 5] }; SettingsProfile::SP_HIGHSCORE_END.to_underlying() as usize];
+const NO_HIGH_SCORES: HighScoresTable = [const { [HighScore::NONE; HIGHSCORE_COUNT] };
+    SettingsProfile::SP_HIGHSCORE_END.to_underlying() as usize];
 
 /// `_highscore_table`: table with all the high scores.
 static HIGHSCORE_TABLE: GameState<HighScoresTable> = GameState::new(NO_HIGH_SCORES);
@@ -192,9 +196,9 @@ fn save_high_score_value_network_with(shared: &Services) -> i8 {
 
     // Clear the high scores from the previous network game.
     let multiplayer = table_of(SettingsProfile::SP_MULTIPLAYER);
-    with_table(|table| table[multiplayer] = [HighScore::NONE; 5]);
+    with_table(|table| table[multiplayer] = [HighScore::NONE; HIGHSCORE_COUNT]);
 
-    for (i, &c) in cl.iter().take(5).enumerate() {
+    for (i, &c) in cl.iter().take(HIGHSCORE_COUNT).enumerate() {
         let entry = high_score_of(c);
         with_table(|table| table[multiplayer][i] = entry);
 
@@ -290,10 +294,26 @@ pub fn save_high_score_value_network() -> i8 {
     save_high_score_value_network_with(crate::command_post::shared())
 }
 
-/// `_highscore_table[difficulty][rank]`.
+/// Format one populated row of `_highscore_table[difficulty][rank]` as
+/// `(STR_JUST_BIG_RAW_STRING(name), STR_HIGHSCORE_STATS(title, score))`, or `None` if empty.
 #[must_use]
-pub fn get_highscore(difficulty: usize, rank: usize) -> HighScore {
-    with_table(|table| table[difficulty][rank].clone())
+pub fn format_highscore_row(difficulty: usize, rank: usize) -> Option<(Vec<u8>, Vec<u8>)> {
+    let (name_text, title, score) = with_table(|table| {
+        let hs = &table[difficulty][rank];
+        if hs.name.is_empty() {
+            return None;
+        }
+        let name_text = get_string(
+            STR_JUST_BIG_RAW_STRING,
+            [StringParameterData::String(&hs.name)],
+        );
+        Some((name_text, hs.title, hs.score))
+    })?;
+    let stats_text = get_string(
+        STR_HIGHSCORE_STATS,
+        [Integer(u64::from(title.base())), Integer(u64::from(score))],
+    );
+    Some((name_text, stats_text))
 }
 
 #[cfg(test)]
