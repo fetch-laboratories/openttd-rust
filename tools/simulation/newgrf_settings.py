@@ -97,6 +97,12 @@ SETTINGS_FILES: dict[str, str | bytes] = {
             node_t(b"URL_", 0x7F, b"https://example.invalid/alpha"),
             node_b(b"VRSN", dword(10)),
             node_b(b"MINV", dword(5)),
+            node_b(b"NPAR", b"\x02"),
+            node_c(
+                b"PARA",
+                Param(0, b"Power", b"Locomotive power.", default=7).encode(),
+                Param(1, b"Cost", b"Running cost.", default=13).encode(),
+            ),
         ),
     ),
     "newgrf/alpha/readme.txt": "Alpha Trains readme\n\nNotes for Alpha Trains.\n",
@@ -291,6 +297,7 @@ APPLY_ROWS = (
         md5sum(APPLY_UPG_COMPAT_V1),
         version=1,
         params=(42,),
+        palette=0x10,  # GRFP_BLT_32BPP
     ),
     savegame.NewGRFRow(
         "upg-reset-v1.grf",
@@ -309,7 +316,7 @@ RESCAN_ALPHA = make_grf(b"NR01", b"Found Alpha", b"Found after the first scan")
 RESCAN_BETA = make_grf(b"NR02", b"Found Beta", b"Also found after the first scan")
 RESCAN_TAIL = make_grf(b"NRZZ", b"Zebra Tail", b"One extra file beyond 255")
 RESCAN_PRESET_GRFS = {
-    f"p{i:03}.grf": make_grf(b"P%03d" % i, b"Preset %03d" % i) for i in range(255)
+    f"p{i:03}.grf": make_grf(b"P%03d" % i, b"Preset %03d" % i) for i in range(254)
 }
 RESCAN_FILES: dict[str, str | bytes] = {
     "newgrf/found-a/found-a.grf": RESCAN_ALPHA,

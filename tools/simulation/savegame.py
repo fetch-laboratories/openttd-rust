@@ -603,13 +603,14 @@ def set_game_script(data: Buffer, name: bytes) -> bytes:
 
 @dataclass(frozen=True)
 class NewGRFRow:
-    """A NewGRF of a save: its file, GRF ID, MD5 sum, version and parameters."""
+    """A NewGRF of a save: its file, GRF ID, MD5 sum, version, parameters and palette."""
 
     filename: str
     grfid: bytes
     md5sum: bytes
     version: int = 0
     params: tuple[int, ...] = ()
+    palette: int = 0
 
     def element(self) -> bytes:
         name = self.filename.encode()
@@ -623,7 +624,7 @@ class NewGRFRow:
             + struct.pack(">I", self.version)
             + gamma(128)
             + struct.pack(">128I", *padded)
-            + bytes((len(self.params), 0))  # Parameters used; the DOS palette.
+            + bytes((len(self.params), self.palette))
         )
 
 

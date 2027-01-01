@@ -38,6 +38,7 @@ if __name__ == "__main__":
     sys.exit(gui.main())
 
 from . import (
+    content_protocol,
     core,
     drawn_industries,
     drawn_stations,
@@ -8764,6 +8765,9 @@ industry_list = CTRL+SHIFT+J
             drag("available: scroll by scrollbar", (562, 465), (562, 510)),
             wheel("available: scroll back up by wheel", 350, 470, 8),
             click("available: add Alpha Trains by button", 353, 546),
+            click(
+                "active: select Alpha Trains to inspect default parameters", 350, 266
+            ),
             double_click("available: add Bravo Wagons by double click", 350, 434),
             drag(
                 "available: drag Charlie Roads to empty last active row",
@@ -8819,6 +8823,12 @@ industry_list = CTRL+SHIFT+J
             click("presets: open save preset to overwrite second", 351, 229),
             click("save preset: select second in list", 490, 362),
             click("save preset: overwrite second", 505, 432),
+            choose(
+                "presets: choose None before checking overwritten second",
+                (465, 217),
+                229,
+            ),
+            choose("presets: reload overwritten second", (465, 217), 253),
             click("presets: delete second", 500, 229),
             together(
                 "filter: type Invalid to inspect incompatible file",
@@ -8925,6 +8935,15 @@ industry_list = CTRL+SHIFT+J
     "gui-newgrf-apply": Script(
         "32bpp-optimized",
         (
+            unseen(
+                Step(
+                    "the content peer listens",
+                    "listen",
+                    (),
+                    (f"listen content {gui_network.CONTENT}",),
+                    1,
+                )
+            ),
             click("close startup compatible NewGRF notice", 188, 225),
             click("close startup fatal NewGRF error", 188, 215),
             choose("settings menu: NewGRF settings", (52, 11), 58),
@@ -8933,17 +8952,29 @@ industry_list = CTRL+SHIFT+J
             click("active: select Breaking Upgrade (v1, param 33)", 150, 146),
             click("active: select Compatible Match", 150, 158),
             click("active: select Upgradeable to toggle palette", 150, 134),
-            click("toggle palette before closing without apply", 427, 414),
+            click("toggle 32bpp palette before closing without apply", 427, 414),
             click("NewGRF settings: close without applying", 78, 52),
             choose("settings menu: reopen NewGRF settings", (52, 11), 58),
             click("active: select Upgradeable (palette unchanged)", 150, 134),
-            click("find missing content online (refused)", 304, 408),
-            key("close content window", "delete"),
-            choose("settings menu: reopen NewGRF settings after content", (52, 11), 58),
-            click("active: select Upgradeable again", 150, 134),
-            click("toggle palette to Legacy 32bpp", 427, 414),
+            played(
+                click("find missing content online", 304, 408),
+                serve(
+                    "content",
+                    content_protocol.info(
+                        content_protocol.NEWGRF,
+                        1,
+                        100,
+                        b"Compatible Match",
+                        uid=int.from_bytes(b"NACP", "big"),
+                        md5=b"\x11" * 16,
+                    ),
+                ),
+                "hang up content",
+            ),
+            click("close content window", 11, 29),
             click("upgrade active NewGRFs", 328, 210),
-            click("active: inspect upgraded Upgradeable (param kept)", 150, 134),
+            click("active: inspect upgraded Upgradeable (32bpp, param kept)", 150, 134),
+            click("toggle upgraded 32bpp palette to Default 32bpp", 427, 414),
             click("active: inspect upgraded Breaking Upgrade (param reset)", 150, 146),
             click("active: select Error Report to remove", 150, 122),
             click("active: remove Error Report", 133, 210),
@@ -8962,7 +8993,9 @@ industry_list = CTRL+SHIFT+J
         changed_by=newgrf_settings.save_with_newgrfs(newgrf_settings.APPLY_ROWS),
         files=newgrf_settings.APPLY_FILES,
         networked=True,
-        sends=("127.0.0.1:3978 refused",),
+        # PACKET_CONTENT_CLIENT_INFO_EXTID_MD5 (0x03), count 1, CONTENT_TYPE_NEWGRF (0x02),
+        # byteswapped GRFID b"NACP" (0x4e414350 LE -> 5043414e), original_md5sum (0x11 * 16).
+        sends=("content 19000301025043414e" + "11" * 16,),
     ),
     # Rescanning NewGRFs after `-Q`: first scan with nothing selected, second scan closing
     # an active readme after clicking below the filtered available list, then 255-file preset + 1.
@@ -8989,8 +9022,9 @@ industry_list = CTRL+SHIFT+J
             ),
             click("second rescan (callback closes readme)", 304, 396),
             click("filter: clear with cancel button", 367, 266),
-            choose("presets: load 255-file preset", (270, 73), 97),
-            click("available: select 256th file", 150, 290),
+            choose("presets: load 254-file preset", (270, 73), 97),
+            click("available: select 255th file (Found Alpha)", 150, 290),
+            click("available: add 255th file (succeeds at limit)", 158, 402),
             click("available: try adding 256th file (too many NewGRFs)", 158, 402),
             click("close too-many-NewGRFs error", 188, 225),
             click("NewGRF settings: close", 78, 52),
