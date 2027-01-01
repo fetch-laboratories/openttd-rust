@@ -150,7 +150,7 @@ crate::strong_typedef_type::impl_base!(OrderNonStopFlags, u8);
 
 crate::base_bitset_type::impl_enum_bitset!(
     OrderNonStopFlags, OrderNonStopFlag, u8;
-    EMPTY, from_element, test, with
+    EMPTY, from_element, test, flip, with
 );
 impl OrderNonStopFlags {
     /// Native `BaseBitSet::Reset` of a set, as a new set.

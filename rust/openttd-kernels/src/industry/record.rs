@@ -409,12 +409,8 @@ impl IndustryRef {
 
     /// `i->neutral_station`.
     #[must_use]
-    #[expect(
-        unsafe_code,
-        reason = "reads the neutral station pointer of a live industry"
-    )]
     pub fn neutral_station(self) -> Option<crate::station_ref::StationRef> {
-        let st = read_field!(self.0, neutral_station);
+        let st = super::neutral_station(self.0);
         (!st.is_null()).then_some(crate::station_ref::StationRef(st))
     }
 

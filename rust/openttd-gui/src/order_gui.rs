@@ -32,7 +32,7 @@ use openttd_kernels::gui_api::{
     VehicleInvalidateWindowData, VehicleRef, VehicleType, WarningLevel, WidgetID, WidgetSize,
     WidgetType, WindowClass, WindowDefaultFlag, WindowDefaultFlags, WindowHandler, WindowNumber,
     WindowPosition, WindowRef, World, aircraft_range, all_equal, append_get_string,
-    bring_window_to_front_by_id, cargo_spec_get, close_window_by_id,
+    bring_window_to_front_by_id, cargo_spec_get, clamp, close_window_by_id,
     convert_display_speed_to_speed, convert_speed_to_display_speed, ctrl_pressed, cursor,
     draw_sprite, draw_string, engine_capabilities, first_shared, get_colour_gradient,
     get_encoded_string, get_height, get_location, get_num_orders, get_order, get_order_distance,
@@ -823,7 +823,7 @@ fn get_order_cmd_from_tile(v: VehicleRef, tile: TileIndex) -> Order {
                     .with(StationFacilities::from_element(StationFacility::TruckStop)),
                 _ => not_reached(),
             };
-            if (st.facilities().base() & facil.base()) != 0 {
+            if st.facilities().any(facil) {
                 order.make_go_to_station(st.index());
                 if ctrl_pressed() {
                     order.set_load_type(OrderLoadType::FullLoadAny);
@@ -849,57 +849,124 @@ fn get_order_cmd_from_tile(v: VehicleRef, tile: TileIndex) -> Order {
 }
 
 /// `OrderHotKeys`: hotkeys for the order window.
-const OHK_SKIP: i32 = 0;
-const OHK_DELETE: i32 = 1;
-const OHK_GOTO: i32 = 2;
-const OHK_NONSTOP: i32 = 3;
-const OHK_FULLLOAD: i32 = 4;
-const OHK_UNLOAD: i32 = 5;
-const OHK_NEAREST_DEPOT: i32 = 6;
-const OHK_ALWAYS_SERVICE: i32 = 7;
-const OHK_TRANSFER: i32 = 8;
-const OHK_NO_UNLOAD: i32 = 9;
-const OHK_NO_LOAD: i32 = 10;
-
-/// `OrdersWindow::OrderPlaceObjectState`: under what reason we are using `PlaceObject`.
+#[repr(transparent)]
 #[derive(Clone, Copy, PartialEq, Eq)]
-#[repr(u8)]
-enum OrderPlaceObjectState {
-    None = 0,
-    Goto = 1,
-    Conditional = 2,
-    Share = 3,
+struct OrderHotKeys(i32);
+
+impl OrderHotKeys {
+    const OHK_SKIP: Self = Self(0);
+    const OHK_DELETE: Self = Self(1);
+    const OHK_GOTO: Self = Self(2);
+    const OHK_NONSTOP: Self = Self(3);
+    const OHK_FULLLOAD: Self = Self(4);
+    const OHK_UNLOAD: Self = Self(5);
+    const OHK_NEAREST_DEPOT: Self = Self(6);
+    const OHK_ALWAYS_SERVICE: Self = Self(7);
+    const OHK_TRANSFER: Self = Self(8);
+    const OHK_NO_UNLOAD: Self = Self(9);
+    const OHK_NO_LOAD: Self = Self(10);
+}
+
+/// `OrdersWindow::OrderPlaceObjectState`: under what reason we are using the `PlaceObject`
+/// functionality.
+#[repr(transparent)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+struct OrderPlaceObjectState(u8);
+
+impl OrderPlaceObjectState {
+    const OPOS_NONE: Self = Self(0);
+    const OPOS_GOTO: Self = Self(1);
+    const OPOS_CONDITIONAL: Self = Self(2);
+    const OPOS_SHARE: Self = Self(3);
+    const OPOS_END: Self = Self(4);
 }
 
 /// `OrdersWindow::DisplayPane`: displayed planes of the `NWID_SELECTION` widgets.
-mod display_pane {
+#[repr(transparent)]
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct DisplayPane(u8);
+
+impl DisplayPane {
     // WID_O_SEL_TOP_ROW_GROUNDVEHICLE
-    pub(super) const DP_GROUNDVEHICLE_ROW_NORMAL: i32 = 0;
-    pub(super) const DP_GROUNDVEHICLE_ROW_CONDITIONAL: i32 = 1;
+    /// Display the row for normal/depot orders in the top row of the train/rv order window.
+    const DP_GROUNDVEHICLE_ROW_NORMAL: Self = Self(0);
+    /// Display the row for conditional orders in the top row of the train/rv order window.
+    const DP_GROUNDVEHICLE_ROW_CONDITIONAL: Self = Self(1);
 
     // WID_O_SEL_TOP_LEFT
-    pub(super) const DP_LEFT_LOAD: i32 = 0;
-    pub(super) const DP_LEFT_REFIT: i32 = 1;
+    /// Display 'load' in the left button of the top row of the train/rv order window.
+    const DP_LEFT_LOAD: Self = Self(0);
+    /// Display 'refit' in the left button of the top row of the train/rv order window.
+    const DP_LEFT_REFIT: Self = Self(1);
 
     // WID_O_SEL_TOP_MIDDLE
-    pub(super) const DP_MIDDLE_UNLOAD: i32 = 0;
-    pub(super) const DP_MIDDLE_SERVICE: i32 = 1;
+    /// Display 'unload' in the middle button of the top row of the train/rv order window.
+    const DP_MIDDLE_UNLOAD: Self = Self(0);
+    /// Display 'service' in the middle button of the top row of the train/rv order window.
+    const DP_MIDDLE_SERVICE: Self = Self(1);
 
     // WID_O_SEL_TOP_RIGHT
-    pub(super) const DP_RIGHT_EMPTY: i32 = 0;
-    pub(super) const DP_RIGHT_REFIT: i32 = 1;
+    /// Display an empty panel in the right button of the top row of the train/rv order window.
+    const DP_RIGHT_EMPTY: Self = Self(0);
+    /// Display 'refit' in the right button of the top row of the train/rv order window.
+    const DP_RIGHT_REFIT: Self = Self(1);
 
     // WID_O_SEL_TOP_ROW
-    pub(super) const DP_ROW_LOAD: i32 = 0;
-    pub(super) const DP_ROW_DEPOT: i32 = 1;
-    pub(super) const DP_ROW_CONDITIONAL: i32 = 2;
+    /// Display 'load' / 'unload' / 'refit' buttons in the top row of the ship/airplane order window.
+    const DP_ROW_LOAD: Self = Self(0);
+    /// Display 'refit' / 'service' buttons in the top row of the ship/airplane order window.
+    const DP_ROW_DEPOT: Self = Self(1);
+    /// Display the conditional order buttons in the top row of the ship/airplane order window.
+    const DP_ROW_CONDITIONAL: Self = Self(2);
 
     // WID_O_SEL_BOTTOM_MIDDLE
-    pub(super) const DP_BOTTOM_MIDDLE_DELETE: i32 = 0;
-    pub(super) const DP_BOTTOM_MIDDLE_STOP_SHARING: i32 = 1;
+    /// Display 'delete' in the middle button of the bottom row of the vehicle order window.
+    const DP_BOTTOM_MIDDLE_DELETE: Self = Self(0);
+    /// Display 'stop sharing' in the middle button of the bottom row of the vehicle order window.
+    const DP_BOTTOM_MIDDLE_STOP_SHARING: Self = Self(1);
 }
 
 /// `OrdersWindow`: order window code for all vehicles (`order_gui.cpp`).
+///
+/// At the bottom of the window two button rows are located for changing the orders of the vehicle.
+///
+/// # Top row
+///
+/// The top-row is for manipulating an individual order. What row is displayed depends on the type
+/// of vehicle, and whether or not you are the owner of the vehicle.
+///
+/// The top-row buttons of one of your trains or road vehicles is one of the following three cases:
+/// ```text
+/// +-----------------+-----------------+-----------------+-----------------+
+/// |    NON-STOP     |    FULL_LOAD    |     UNLOAD      |      REFIT      | (normal)
+/// +-----------------+-----+-----------+-----------+-----+-----------------+
+/// |       COND_VAR        |    COND_COMPARATOR    |      COND_VALUE       | (for conditional orders)
+/// +-----------------+-----+-----------+-----------+-----+-----------------+
+/// |    NON-STOP     |      REFIT      |     SERVICE     |     (empty)     | (for depot orders)
+/// +-----------------+-----------------+-----------------+-----------------+
+/// ```
+///
+/// Airplanes and ships have one of the following three top-row button rows:
+/// ```text
+/// +-----------------+-----------------+-----------------+
+/// |    FULL_LOAD    |     UNLOAD      |      REFIT      | (normal)
+/// +-----------------+-----------------+-----------------+
+/// |    COND_VAR     | COND_COMPARATOR |   COND_VALUE    | (for conditional orders)
+/// +-----------------+--------+--------+-----------------+
+/// |            REFIT         |          SERVICE         | (for depot order)
+/// +--------------------------+--------------------------+
+/// ```
+///
+/// # Bottom row
+///
+/// The second row (the bottom row) is for manipulating the list of orders:
+/// ```text
+/// +-----------------+-----------------+-----------------+
+/// |      SKIP       |     DELETE      |      GOTO       |
+/// +-----------------+-----------------+-----------------+
+/// ```
+///
+/// For vehicles of other companies, both button rows are not displayed.
 struct OrdersWindow {
     selected_order: Cell<i32>,
     /// Order over which another order is dragged, `INVALID_VEH_ORDER_ID` if none.
@@ -919,7 +986,7 @@ impl OrdersWindow {
             |_| Self {
                 selected_order: Cell::new(-1),
                 order_over: Cell::new(VehicleOrderID::INVALID_VEH_ORDER_ID),
-                goto_type: Cell::new(OrderPlaceObjectState::None),
+                goto_type: Cell::new(OrderPlaceObjectState::OPOS_NONE),
                 can_do_refit: Cell::new(false),
                 can_do_autorefit: Cell::new(false),
             },
@@ -946,7 +1013,7 @@ impl OrdersWindow {
                     });
 
                     if station_orders < 2 {
-                        this.order_click_goto(w, OrderPlaceObjectState::Goto);
+                        this.order_click_goto(w, OrderPlaceObjectState::OPOS_GOTO);
                     }
                 }
                 this.on_invalidate_data(
@@ -994,14 +1061,19 @@ impl OrdersWindow {
 
     /// `OrderClick_Goto`: handle the click on the goto button.
     fn order_click_goto(&self, w: WindowRef, r#type: OrderPlaceObjectState) {
+        native_assert!(
+            r#type > OrderPlaceObjectState::OPOS_NONE && r#type < OrderPlaceObjectState::OPOS_END
+        );
         let style = match r#type {
             // OPOS_GOTO
-            OrderPlaceObjectState::Goto => HighLightStyle::HT_RECT.with(HighLightStyle::HT_VEHICLE),
+            OrderPlaceObjectState::OPOS_GOTO => {
+                HighLightStyle::HT_RECT.with(HighLightStyle::HT_VEHICLE)
+            }
             // OPOS_CONDITIONAL
-            OrderPlaceObjectState::Conditional => HighLightStyle::HT_NONE,
+            OrderPlaceObjectState::OPOS_CONDITIONAL => HighLightStyle::HT_NONE,
             // OPOS_SHARE
-            OrderPlaceObjectState::Share => HighLightStyle::HT_VEHICLE,
-            OrderPlaceObjectState::None => not_reached(),
+            OrderPlaceObjectState::OPOS_SHARE => HighLightStyle::HT_VEHICLE,
+            _ => not_reached(),
         };
         set_object_to_place_wnd(ANIMCURSOR_PICKSTATION, PAL_NONE, style, w);
         self.goto_type.set(r#type);
@@ -1166,9 +1238,7 @@ impl OrdersWindow {
         }
 
         // Keypress if no value, so 'toggle' to the next
-        let non_stop = non_stop.unwrap_or_else(|| {
-            current ^ OrderNonStopFlags::from_element(OrderNonStopFlag::NoIntermediate)
-        });
+        let non_stop = non_stop.unwrap_or_else(|| current.flip(OrderNonStopFlag::NoIntermediate));
 
         w.set_widget_dirty(WID_O_NON_STOP);
         CmdModifyOrder {
@@ -1243,9 +1313,11 @@ impl OrdersWindow {
 
     /// `OrderClick_StopSharing`: handle the click on the 'stop sharing' button.
     fn order_click_stop_sharing(&self, w: WindowRef, v: VehicleRef) {
-        let shared_orders = order_list(v).is_some_and(OrderListRef::is_shared);
+        let list = order_list(v);
+        let shared_orders = list.is_some_and(OrderListRef::is_shared);
+        let num_orders = list.map_or(VehicleOrderID::from_base(0), OrderListRef::get_num_orders);
         // Don't try to stop sharing orders if 'End of Shared Orders' isn't selected.
-        if !shared_orders || self.selected_order.get() != i32::from(get_num_orders(v).base()) {
+        if !shared_orders || self.selected_order.get() != i32::from(num_orders.base()) {
             return;
         }
         // If Ctrl is pressed, delete the order list as if we clicked the 'Delete' button.
@@ -1330,21 +1402,21 @@ impl OrdersWindow {
     fn set_top_row_normal_planes(
         w: WindowRef,
         has_row_sel: bool,
-        row_plane: i32,
-        left: i32,
-        middle: i32,
-        right: i32,
+        row_plane: DisplayPane,
+        left: DisplayPane,
+        middle: DisplayPane,
+        right: DisplayPane,
     ) {
         if has_row_sel {
-            w.set_displayed_plane(WID_O_SEL_TOP_ROW, row_plane);
+            w.set_displayed_plane(WID_O_SEL_TOP_ROW, i32::from(row_plane.0));
         } else {
             w.set_displayed_plane(
                 WID_O_SEL_TOP_ROW_GROUNDVEHICLE,
-                display_pane::DP_GROUNDVEHICLE_ROW_NORMAL,
+                i32::from(DisplayPane::DP_GROUNDVEHICLE_ROW_NORMAL.0),
             );
-            w.set_displayed_plane(WID_O_SEL_TOP_LEFT, left);
-            w.set_displayed_plane(WID_O_SEL_TOP_MIDDLE, middle);
-            w.set_displayed_plane(WID_O_SEL_TOP_RIGHT, right);
+            w.set_displayed_plane(WID_O_SEL_TOP_LEFT, i32::from(left.0));
+            w.set_displayed_plane(WID_O_SEL_TOP_MIDDLE, i32::from(middle.0));
+            w.set_displayed_plane(WID_O_SEL_TOP_RIGHT, i32::from(right.0));
         }
     }
 
@@ -1364,11 +1436,14 @@ impl OrdersWindow {
     /// Update the top row for a conditional order.
     fn update_conditional_row_buttons(w: WindowRef, order: OrderView<'_>, has_row_sel: bool) {
         if has_row_sel {
-            w.set_displayed_plane(WID_O_SEL_TOP_ROW, display_pane::DP_ROW_CONDITIONAL);
+            w.set_displayed_plane(
+                WID_O_SEL_TOP_ROW,
+                i32::from(DisplayPane::DP_ROW_CONDITIONAL.0),
+            );
         } else {
             w.set_displayed_plane(
                 WID_O_SEL_TOP_ROW_GROUNDVEHICLE,
-                display_pane::DP_GROUNDVEHICLE_ROW_CONDITIONAL,
+                i32::from(DisplayPane::DP_GROUNDVEHICLE_ROW_CONDITIONAL.0),
             );
         }
         let ocv = order.condition_variable();
@@ -1404,10 +1479,10 @@ impl OrdersWindow {
                 Self::set_top_row_normal_planes(
                     w,
                     has_row_sel,
-                    display_pane::DP_ROW_LOAD,
-                    display_pane::DP_LEFT_LOAD,
-                    display_pane::DP_MIDDLE_UNLOAD,
-                    display_pane::DP_RIGHT_REFIT,
+                    DisplayPane::DP_ROW_LOAD,
+                    DisplayPane::DP_LEFT_LOAD,
+                    DisplayPane::DP_MIDDLE_UNLOAD,
+                    DisplayPane::DP_RIGHT_REFIT,
                 );
                 Self::update_ground_nonstop(w, has_row_sel, order);
                 w.set_widget_lowered_state(
@@ -1434,10 +1509,10 @@ impl OrdersWindow {
                 Self::set_top_row_normal_planes(
                     w,
                     has_row_sel,
-                    display_pane::DP_ROW_LOAD,
-                    display_pane::DP_LEFT_LOAD,
-                    display_pane::DP_MIDDLE_UNLOAD,
-                    display_pane::DP_RIGHT_EMPTY,
+                    DisplayPane::DP_ROW_LOAD,
+                    DisplayPane::DP_LEFT_LOAD,
+                    DisplayPane::DP_MIDDLE_UNLOAD,
+                    DisplayPane::DP_RIGHT_EMPTY,
                 );
                 Self::update_ground_nonstop(w, has_row_sel, order);
                 w.disable_widget(WID_O_FULL_LOAD);
@@ -1449,10 +1524,10 @@ impl OrdersWindow {
                 Self::set_top_row_normal_planes(
                     w,
                     has_row_sel,
-                    display_pane::DP_ROW_DEPOT,
-                    display_pane::DP_LEFT_REFIT,
-                    display_pane::DP_MIDDLE_SERVICE,
-                    display_pane::DP_RIGHT_EMPTY,
+                    DisplayPane::DP_ROW_DEPOT,
+                    DisplayPane::DP_LEFT_REFIT,
+                    DisplayPane::DP_MIDDLE_SERVICE,
+                    DisplayPane::DP_RIGHT_EMPTY,
                 );
                 Self::update_ground_nonstop(w, has_row_sel, order);
                 // Disable refit button if the order is no 'always go' order.
@@ -1479,10 +1554,10 @@ impl OrdersWindow {
                 Self::set_top_row_normal_planes(
                     w,
                     has_row_sel,
-                    display_pane::DP_ROW_LOAD,
-                    display_pane::DP_LEFT_LOAD,
-                    display_pane::DP_MIDDLE_UNLOAD,
-                    display_pane::DP_RIGHT_EMPTY,
+                    DisplayPane::DP_ROW_LOAD,
+                    DisplayPane::DP_LEFT_LOAD,
+                    DisplayPane::DP_MIDDLE_UNLOAD,
+                    DisplayPane::DP_RIGHT_EMPTY,
                 );
                 if !has_row_sel {
                     w.disable_widget(WID_O_NON_STOP);
@@ -1501,38 +1576,46 @@ impl OrdersWindow {
             return; // No buttons are displayed with competitor order windows.
         }
 
-        let shared_orders = order_list(v).is_some_and(OrderListRef::is_shared);
-        let num_orders = get_num_orders(v);
-        let sel = self.order_get_sel(v);
-        let order = get_order(v, sel).map(OrderRef::view);
+        let list = order_list(v);
+        let shared_orders = list.is_some_and(OrderListRef::is_shared);
+        let num_orders = list.map_or(VehicleOrderID::from_base(0), OrderListRef::get_num_orders);
+        let selected = self.selected_order.get();
+        let sel = if let Ok(idx) = u8::try_from(selected)
+            && idx < num_orders.base()
+        {
+            VehicleOrderID::from_base(idx)
+        } else {
+            num_orders
+        };
+        let order = list.and_then(|l| l.get_order_at(sel)).map(OrderRef::view);
 
         // Second row.
         // skip
         w.set_widget_disabled_state(WID_O_SKIP, num_orders.base() <= 1);
 
         // delete / stop sharing
-        if shared_orders && self.selected_order.get() == i32::from(num_orders.base()) {
+        if shared_orders && selected == i32::from(num_orders.base()) {
             // The 'End of Shared Orders' order is selected, show the 'stop sharing' button.
             w.set_displayed_plane(
                 WID_O_SEL_BOTTOM_MIDDLE,
-                display_pane::DP_BOTTOM_MIDDLE_STOP_SHARING,
+                i32::from(DisplayPane::DP_BOTTOM_MIDDLE_STOP_SHARING.0),
             );
         } else {
             // The 'End of Shared Orders' order isn't selected, show the 'delete' button.
             w.set_displayed_plane(
                 WID_O_SEL_BOTTOM_MIDDLE,
-                display_pane::DP_BOTTOM_MIDDLE_DELETE,
+                i32::from(DisplayPane::DP_BOTTOM_MIDDLE_DELETE.0),
             );
             let disabled = (u32::from(num_orders.base())
                 + u32::from(shared_orders || num_orders.base() != 0))
-                <= self.selected_order.get().cast_unsigned();
+                <= selected.cast_unsigned();
             w.set_widget_disabled_state(WID_O_DELETE, disabled);
 
             // Set the tooltip of the 'delete' button depending on whether the
             // 'End of Orders' order or a regular order is selected.
             let nwi = w.core_widget(WID_O_DELETE);
             nwi.set_string(STR_ORDERS_DELETE_BUTTON);
-            if self.selected_order.get() == i32::from(num_orders.base()) {
+            if selected == i32::from(num_orders.base()) {
                 nwi.set_tool_tip(STR_ORDERS_DELETE_ALL_TOOLTIP);
             } else {
                 nwi.set_tool_tip(STR_ORDERS_DELETE_TOOLTIP);
@@ -1563,15 +1646,21 @@ impl OrdersWindow {
             self.update_order_row_buttons(w, order, row_sel.is_some());
         } else {
             if row_sel.is_some() {
-                w.set_displayed_plane(WID_O_SEL_TOP_ROW, display_pane::DP_ROW_LOAD);
+                w.set_displayed_plane(WID_O_SEL_TOP_ROW, i32::from(DisplayPane::DP_ROW_LOAD.0));
             } else {
                 w.set_displayed_plane(
                     WID_O_SEL_TOP_ROW_GROUNDVEHICLE,
-                    display_pane::DP_GROUNDVEHICLE_ROW_NORMAL,
+                    i32::from(DisplayPane::DP_GROUNDVEHICLE_ROW_NORMAL.0),
                 );
-                w.set_displayed_plane(WID_O_SEL_TOP_LEFT, display_pane::DP_LEFT_LOAD);
-                w.set_displayed_plane(WID_O_SEL_TOP_MIDDLE, display_pane::DP_MIDDLE_UNLOAD);
-                w.set_displayed_plane(WID_O_SEL_TOP_RIGHT, display_pane::DP_RIGHT_EMPTY);
+                w.set_displayed_plane(WID_O_SEL_TOP_LEFT, i32::from(DisplayPane::DP_LEFT_LOAD.0));
+                w.set_displayed_plane(
+                    WID_O_SEL_TOP_MIDDLE,
+                    i32::from(DisplayPane::DP_MIDDLE_UNLOAD.0),
+                );
+                w.set_displayed_plane(
+                    WID_O_SEL_TOP_RIGHT,
+                    i32::from(DisplayPane::DP_RIGHT_EMPTY.0),
+                );
                 w.disable_widget(WID_O_NON_STOP);
                 w.raise_widget(WID_O_NON_STOP);
             }
@@ -1588,7 +1677,7 @@ impl OrdersWindow {
 
     /// Handle a click on `WID_O_ORDER_LIST`.
     fn click_order_list(&self, w: WindowRef, v: VehicleRef, pt: Point, click_count: i32) {
-        if self.goto_type.get() == OrderPlaceObjectState::Conditional {
+        if self.goto_type.get() == OrderPlaceObjectState::OPOS_CONDITIONAL {
             let order_id = Self::get_order_from_pt(w, v, cursor().pos.get().y - w.top());
             if order_id != VehicleOrderID::INVALID_VEH_ORDER_ID {
                 let mut order = Order::default();
@@ -1729,18 +1818,19 @@ impl OrdersWindow {
             }
 
             WID_O_GOTO if hit => {
-                if self.goto_type.get() == OrderPlaceObjectState::None {
-                    self.order_click_goto(w, OrderPlaceObjectState::Goto);
+                if self.goto_type.get() == OrderPlaceObjectState::OPOS_NONE {
+                    self.order_click_goto(w, OrderPlaceObjectState::OPOS_GOTO);
                 } else {
                     reset_object_to_place();
                 }
             }
             WID_O_GOTO => {
                 let sel = match self.goto_type.get() {
-                    OrderPlaceObjectState::None => -1,
-                    OrderPlaceObjectState::Goto => 0,
-                    OrderPlaceObjectState::Conditional => 2,
-                    OrderPlaceObjectState::Share => 3,
+                    OrderPlaceObjectState::OPOS_NONE => -1,
+                    OrderPlaceObjectState::OPOS_GOTO => 0,
+                    OrderPlaceObjectState::OPOS_CONDITIONAL => 2,
+                    OrderPlaceObjectState::OPOS_SHARE => 3,
+                    _ => not_reached(),
                 };
                 let strings = if v.r#type() == VehicleType::VEH_AIRCRAFT {
                     &ORDER_GOTO_DROPDOWN_AIRCRAFT
@@ -2006,7 +2096,7 @@ impl WindowHandler for OrdersWindow {
         if v.owner() == local_company(shared()) {
             w.set_widget_lowered_state(
                 WID_O_GOTO,
-                self.goto_type.get() != OrderPlaceObjectState::None,
+                self.goto_type.get() != OrderPlaceObjectState::OPOS_NONE,
             );
         } else {
             // Disable selection any selected row at a competitor order window.
@@ -2021,10 +2111,11 @@ impl WindowHandler for OrdersWindow {
         }
 
         let v = vehicle_of(w);
+        let list = order_list(v);
         let dims = widget_dimensions();
         let ir = r.shrink_across(dims.frametext, dims.framerect);
         let rtl = current_text_dir() == TextDirection::TD_RTL;
-        let num_orders = get_num_orders(v);
+        let num_orders = list.map_or(VehicleOrderID::from_base(0), OrderListRef::get_num_orders);
         let max_value = get_param_max_value(u64::from(num_orders.base()), 2, FontSize::FS_NORMAL);
         let arrow_sprite = if rtl { SPR_ARROW_RIGHT } else { SPR_ARROW_LEFT };
         let index_w = get_string_bounding_box(
@@ -2060,10 +2151,12 @@ impl WindowHandler for OrdersWindow {
             self.draw_drag_highlight(w, ir, line_height, num_orders_u8, order_over);
         }
 
-        // Draw the orders.
+        // Reset counters for drawing the orders.
         let mut y = ir.top;
         let mut order_idx = u8::try_from(vscroll.pos()).expect("order scrollbar pos fits in u8");
-        if let Some(list) = order_list(v) {
+
+        // Draw the orders.
+        if let Some(list) = list {
             while order_idx < num_orders_u8 {
                 // Don't draw anything if it extends past the end of the window.
                 if !vscroll.is_visible(i32::from(order_idx)) {
@@ -2093,7 +2186,7 @@ impl WindowHandler for OrdersWindow {
         }
 
         if vscroll.is_visible(i32::from(order_idx)) {
-            let shared_orders = order_list(v).is_some_and(OrderListRef::is_shared);
+            let shared_orders = list.is_some_and(OrderListRef::is_shared);
             let str_id = if shared_orders {
                 STR_ORDERS_END_OF_SHARED_ORDERS
             } else {
@@ -2230,12 +2323,12 @@ impl WindowHandler for OrdersWindow {
             OrderConditionVariable::Reliability
             | OrderConditionVariable::MaxReliability
             | OrderConditionVariable::LoadPercentage => {
-                value = value.clamp(0, 100);
+                value = clamp(value, 0, 100);
             }
 
             _ => {}
         }
-        let clamped = u16::try_from(value.clamp(0, 2047)).expect("0..=2047 fits in u16");
+        let clamped = u16::try_from(clamp(value, 0, 2047)).expect("0..=2047 fits in u16");
         CmdModifyOrder {
             veh: v.index(),
             sel_ord: sel,
@@ -2268,10 +2361,10 @@ impl WindowHandler for OrdersWindow {
             }
 
             WID_O_GOTO => match index {
-                0 => self.order_click_goto(w, OrderPlaceObjectState::Goto),
+                0 => self.order_click_goto(w, OrderPlaceObjectState::OPOS_GOTO),
                 1 => self.order_click_nearest_depot(v),
-                2 => self.order_click_goto(w, OrderPlaceObjectState::Conditional),
-                3 => self.order_click_goto(w, OrderPlaceObjectState::Share),
+                2 => self.order_click_goto(w, OrderPlaceObjectState::OPOS_CONDITIONAL),
+                3 => self.order_click_goto(w, OrderPlaceObjectState::OPOS_SHARE),
                 _ => not_reached(),
             },
 
@@ -2370,25 +2463,33 @@ impl WindowHandler for OrdersWindow {
             return EventState::ES_NOT_HANDLED;
         }
 
-        match hotkey {
-            OHK_SKIP => self.order_click_skip(v),
-            OHK_DELETE => self.order_click_delete(w, v),
-            OHK_GOTO => self.order_click_goto(w, OrderPlaceObjectState::Goto),
-            OHK_NONSTOP => self.order_click_nonstop(w, v, None),
-            OHK_FULLLOAD => self.order_click_full_load(v, OrderLoadType::FullLoadAny, true),
-            OHK_UNLOAD => self.order_click_unload(w, v, OrderUnloadType::Unload, true),
-            OHK_NEAREST_DEPOT => self.order_click_nearest_depot(v),
-            OHK_ALWAYS_SERVICE => self.order_click_service(v, None),
-            OHK_TRANSFER => self.order_click_unload(w, v, OrderUnloadType::Transfer, true),
-            OHK_NO_UNLOAD => self.order_click_unload(w, v, OrderUnloadType::NoUnload, true),
-            OHK_NO_LOAD => self.order_click_full_load(v, OrderLoadType::NoLoad, true),
+        match OrderHotKeys(hotkey) {
+            OrderHotKeys::OHK_SKIP => self.order_click_skip(v),
+            OrderHotKeys::OHK_DELETE => self.order_click_delete(w, v),
+            OrderHotKeys::OHK_GOTO => self.order_click_goto(w, OrderPlaceObjectState::OPOS_GOTO),
+            OrderHotKeys::OHK_NONSTOP => self.order_click_nonstop(w, v, None),
+            OrderHotKeys::OHK_FULLLOAD => {
+                self.order_click_full_load(v, OrderLoadType::FullLoadAny, true);
+            }
+            OrderHotKeys::OHK_UNLOAD => {
+                self.order_click_unload(w, v, OrderUnloadType::Unload, true);
+            }
+            OrderHotKeys::OHK_NEAREST_DEPOT => self.order_click_nearest_depot(v),
+            OrderHotKeys::OHK_ALWAYS_SERVICE => self.order_click_service(v, None),
+            OrderHotKeys::OHK_TRANSFER => {
+                self.order_click_unload(w, v, OrderUnloadType::Transfer, true);
+            }
+            OrderHotKeys::OHK_NO_UNLOAD => {
+                self.order_click_unload(w, v, OrderUnloadType::NoUnload, true);
+            }
+            OrderHotKeys::OHK_NO_LOAD => self.order_click_full_load(v, OrderLoadType::NoLoad, true),
             _ => return EventState::ES_NOT_HANDLED,
         }
         EventState::ES_HANDLED
     }
 
     fn on_place_object(&self, w: WindowRef, _pt: Point, tile: TileIndex) {
-        if self.goto_type.get() == OrderPlaceObjectState::Goto {
+        if self.goto_type.get() == OrderPlaceObjectState::OPOS_GOTO {
             let v = vehicle_of(w);
             let cmd = get_order_cmd_from_tile(v, tile);
             if cmd.view().is_type(OrderType::OT_NOTHING) {
@@ -2419,7 +2520,8 @@ impl WindowHandler for OrdersWindow {
         // We disallow copying orders of other vehicles if we already have at least one order entry
         // ourself as it easily copies orders of vehicles within a station when we mean the station.
         // Obviously if you press CTRL on a non-empty orders vehicle you know what you are doing
-        let share_order = ctrl_pressed() || self.goto_type.get() == OrderPlaceObjectState::Share;
+        let share_order =
+            ctrl_pressed() || self.goto_type.get() == OrderPlaceObjectState::OPOS_SHARE;
         if get_num_orders(this_v).base() != 0 && !share_order {
             return false;
         }
@@ -2448,9 +2550,17 @@ impl WindowHandler for OrdersWindow {
         true
     }
 
+    /// Clones an order list from a vehicle list. If this doesn't make sense (because not all
+    /// vehicles in the list have the same orders), then it displays an error.
+    ///
+    /// Always returns `true` (when cloning/sharing is allowed), which indicates that the
+    /// contextual action handled the mouse click. It is correct behaviour to always handle the
+    /// click even though an error is displayed, because users aren't going to expect the default
+    /// action to be performed just because they overlooked that cloning doesn't make sense.
     fn on_vehicles_select(&self, w: WindowRef, vehicles: &[VehicleID]) -> bool {
         let this_v = vehicle_of(w);
-        let share_order = ctrl_pressed() || self.goto_type.get() == OrderPlaceObjectState::Share;
+        let share_order =
+            ctrl_pressed() || self.goto_type.get() == OrderPlaceObjectState::OPOS_SHARE;
         if get_num_orders(this_v).base() != 0 && !share_order {
             return false;
         }
@@ -2506,7 +2616,7 @@ impl WindowHandler for OrdersWindow {
     }
 
     fn on_place_object_abort(&self, w: WindowRef) {
-        self.goto_type.set(OrderPlaceObjectState::None);
+        self.goto_type.set(OrderPlaceObjectState::OPOS_NONE);
         w.set_widget_dirty(WID_O_GOTO);
 
         // Remove drag highlighting if it exists.
@@ -2554,17 +2664,17 @@ impl WindowHandler for OrdersWindow {
 static ORDER_HOTKEYS: HotkeyList = HotkeyList::new(
     "order",
     &[
-        Hotkey::new(&[b'D' as u16], "skip", OHK_SKIP),
-        Hotkey::new(&[b'F' as u16], "delete", OHK_DELETE),
-        Hotkey::new(&[b'G' as u16], "goto", OHK_GOTO),
-        Hotkey::new(&[b'H' as u16], "nonstop", OHK_NONSTOP),
-        Hotkey::new(&[b'J' as u16], "fullload", OHK_FULLLOAD),
-        Hotkey::new(&[b'K' as u16], "unload", OHK_UNLOAD),
-        Hotkey::new(&[], "nearest_depot", OHK_NEAREST_DEPOT),
-        Hotkey::new(&[], "always_service", OHK_ALWAYS_SERVICE),
-        Hotkey::new(&[], "transfer", OHK_TRANSFER),
-        Hotkey::new(&[], "no_unload", OHK_NO_UNLOAD),
-        Hotkey::new(&[], "no_load", OHK_NO_LOAD),
+        Hotkey::new(&[b'D' as u16], "skip", OrderHotKeys::OHK_SKIP.0),
+        Hotkey::new(&[b'F' as u16], "delete", OrderHotKeys::OHK_DELETE.0),
+        Hotkey::new(&[b'G' as u16], "goto", OrderHotKeys::OHK_GOTO.0),
+        Hotkey::new(&[b'H' as u16], "nonstop", OrderHotKeys::OHK_NONSTOP.0),
+        Hotkey::new(&[b'J' as u16], "fullload", OrderHotKeys::OHK_FULLLOAD.0),
+        Hotkey::new(&[b'K' as u16], "unload", OrderHotKeys::OHK_UNLOAD.0),
+        Hotkey::new(&[], "nearest_depot", OrderHotKeys::OHK_NEAREST_DEPOT.0),
+        Hotkey::new(&[], "always_service", OrderHotKeys::OHK_ALWAYS_SERVICE.0),
+        Hotkey::new(&[], "transfer", OrderHotKeys::OHK_TRANSFER.0),
+        Hotkey::new(&[], "no_unload", OrderHotKeys::OHK_NO_UNLOAD.0),
+        Hotkey::new(&[], "no_load", OrderHotKeys::OHK_NO_LOAD.0),
     ],
     None,
 );

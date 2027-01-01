@@ -11476,19 +11476,27 @@ industry_list = CTRL+SHIFT+J
             # Select rail waypoint order (row 3) and open WID_O_NON_STOP dropdown (mask 3).
             click("orders: select rail waypoint order", 150, 323),
             choose("orders: waypoint non-stop dropdown (mask 3)", (122, 354), 367),
-            # Select depot order (row 1): open WID_O_NON_STOP dropdown (mask 12), then cycle
-            # WID_O_DEPOT_ACTION (Service, Stop/Halt, Unbunch, AlwaysGo).
+            # Delete the Ctrl-inserted Unbunch depot order (row 2) first so we can exercise
+            # WID_O_DEPOT_ACTION Unbunch on the remaining depot order (row 1) via MOF_DEPOT_ACTION.
+            together(
+                "orders: delete Ctrl-inserted Unbunch depot order",
+                click("", 150, 313),
+                click("", 242, 367),
+            ),
+            # Select depot order (row 1): open WID_O_NON_STOP dropdown (mask 12), then cycle all
+            # four WID_O_DEPOT_ACTION entries (Service, Stop/Halt, Unbunch, Always Go).
             click("orders: select depot order", 150, 303),
             choose("orders: depot non-stop dropdown (mask 12)", (122, 354), 367),
             choose("orders: depot action Service (disables Refit)", (353, 354), 377),
             choose("orders: depot action Stop (disables Refit)", (353, 354), 387),
-            choose("orders: depot action Always Go (enables Refit)", (353, 354), 367),
-            # Delete the Unbunch depot order (row 2) so conditional orders are allowed.
-            together(
-                "orders: delete Unbunch depot order before inserting conditional",
-                click("", 150, 313),
-                click("", 242, 367),
+            choose("orders: depot action Unbunch (MOF_DEPOT_ACTION)", (353, 354), 397),
+            choose(
+                "orders: depot action Always Go (clears Unbunch, enables Refit)",
+                (353, 354),
+                367,
             ),
+            # Select row 2 so the conditional order inserts at row 2 (y=313).
+            click("orders: select row 2 before inserting conditional", 150, 313),
             # Insert conditional order via WID_O_GOTO dropdown index 2 (OPOS_CONDITIONAL).
             choose("orders: choose Conditional from Go To dropdown", (467, 367), 401),
             click("orders: pick jump target row 0 for conditional", 150, 293),
@@ -11658,6 +11666,12 @@ industry_list = CTRL+SHIFT+J
             click(
                 "aircraft orders: select nearest hangar order (DP_ROW_DEPOT)", 150, 325
             ),
+            move(
+                "aircraft orders: hover hangar action for aircraft tooltip",
+                380,
+                366,
+                25,
+            ),
             choose("aircraft orders: change hangar depot action", (469, 366), 379),
             click(
                 "aircraft orders: select conditional order (DP_ROW_CONDITIONAL)",
@@ -11725,16 +11739,29 @@ industry_list = CTRL+SHIFT+J
             click("locomotive window: open orders", 241, 247),
             choose("locomotive orders: insert nearest depot order", (467, 279), 303),
             click("locomotive orders: select depot order (Refit disabled)", 150, 205),
-            together(
-                "attach refittable 'Dash' to SH '40' (VIWD_CONSIST_CHANGED enables Refit)",
-                double_click("", 450, 84),
-                drag("", (40, 61), (65, 45)),
+            double_click("new vehicles: buy refittable 'Dash' unit", 450, 84),
+            drag(
+                "rail depot: attach 'Dash' to SH '40' (VIWD_CONSIST_CHANGED enables Refit)",
+                (40, 61),
+                (65, 45),
             ),
         ),
-        ("CmdInsertOrder", "CmdBuildRoadWaypoint", "CmdModifyOrder", "CmdBuildVehicle"),
+        (
+            "CmdInsertOrder",
+            "CmdBuildRoadWaypoint",
+            "CmdModifyOrder",
+            "CmdBuildVehicle",
+            "CmdMoveRailVehicle",
+        ),
         save=newgrf_drawing.SAVE,
         changes=PAUSED,
-        settings={"gui": {"new_nonstop": "true", "quick_goto": "false"}},
+        settings={
+            "gui": {
+                "new_nonstop": "true",
+                "quick_goto": "false",
+                "hover_delay_ms": 50,
+            }
+        },
         files=CLEAR_CONSOLE,
     ),
     # Shared orders, neutral-station oil rig (MP_INDUSTRY), OnVehicleSelect / on_vehicles_select
@@ -11852,6 +11879,40 @@ industry_list = CTRL+SHIFT+J
                 (395, 347),
             ),
             key("close ship windows", "shift+delete"),
+            # Rival-owned destinations: open a company-1 road vehicle's orders, activate Go To,
+            # and click company-0's matching road depot (218, 26) and truck stop (219, 28) to
+            # exercise is_tile_owner and st.owner() rejection in GetOrderCmdFromTile.
+            together(
+                "open company-1 road vehicle orders and start Go To",
+                key("", "shift+f2"),
+                click("", 480, 80),
+                click("", 6, 30),
+                click("", 241, 317),
+                click("", 390, 367),
+            ),
+            unseen(
+                at_tile(
+                    click(
+                        "road veh orders: click rival company-0 road depot (218, 26) (rejected)",
+                        320,
+                        240,
+                    ),
+                    218,
+                    26,
+                )
+            ),
+            unseen(
+                at_tile(
+                    click(
+                        "road veh orders: click rival company-0 truck stop (219, 28) (rejected)",
+                        320,
+                        240,
+                    ),
+                    219,
+                    28,
+                )
+            ),
+            key("close company-1 road vehicle windows", "shift+delete"),
             # Competitor orders (_other_orders_desc): open company 0 (Grisly Dagger Fleet) road vehicle.
             click("main toolbar: open road vehicles menu", 346, 11),
             click("road vehicles menu: open company 0 (competitor)", 346, 30),
