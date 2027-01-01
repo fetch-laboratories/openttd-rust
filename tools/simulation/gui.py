@@ -514,6 +514,8 @@ class Script:
     complaints: tuple[str, ...] = ()
     # The files of screenshots that the original must write.
     screenshots: tuple[str, ...] = ()
+    # Relative paths under the run directory that both games must export identically.
+    exported_files: tuple[str, ...] = ()
     # What changes the save where fields alone do not do: it writes a copy and returns its path.
     changed_by: "Callable[[Path], Path] | None" = None
     # The folder in `tools/` of a game script that the save starts, and the script's name.
@@ -13569,7 +13571,7 @@ industry_list = CTRL+SHIFT+J
             # Variety, smoothness, rivers.
             choose("genworld: variety distribution High", (266, 221), 274),
             choose("genworld: smoothness Rough", (266, 237), 270),
-            choose("genworld: rivers Moderate", (266, 253), 286),
+            choose("genworld: rivers Lot", (266, 253), 296),
             # Borders presets: Random -> Manual -> toggle NW/NE/SE/SW -> Infinite water.
             choose("genworld: borders preset Manual", (266, 269), 292),
             click("genworld: toggle NW water border", 264, 289),
@@ -13821,10 +13823,10 @@ industry_list = CTRL+SHIFT+J
                 )
             ),
             choose("save menu: open Load Game", (MENUS["save"], 11), 38),
-            move("load dialog: hover over toyland_company.sav row", 180, 194),
-            click("load dialog: select toyland_company.sav", 180, 194),
-            click("load dialog: select legacy.sv1", 180, 204),
-            click("load dialog: select missing_grf.sav", 180, 214),
+            move("load dialog: hover over toyland_company.sav row", 180, 214),
+            click("load dialog: select toyland_company.sav", 180, 214),
+            click("load dialog: select legacy.sv1", 180, 224),
+            click("load dialog: select missing_grf.sav", 180, 234),
             click("load dialog: open read-only NewGRF info", 379, 374),
             click("load dialog: close NewGRF info", 82, 52),
             played(
@@ -13843,13 +13845,13 @@ industry_list = CTRL+SHIFT+J
                 "hang up content",
             ),
             click("load dialog: close content window", 11, 29),
-            click("load dialog: select titled.sav (Custom Titled Game)", 180, 224),
-            click("load dialog: select corrupt.sav (red error)", 180, 234),
+            click("load dialog: select titled.sav (Custom Titled Game)", 180, 244),
+            click("load dialog: select corrupt.sav (red error)", 180, 254),
             by_console(
                 "enable scenario_developer to allow loading missing NewGRF",
                 "setting scenario_developer true",
             ),
-            click("load dialog: reselect missing_grf.sav (Load now enabled)", 180, 214),
+            click("load dialog: reselect missing_grf.sav (Load now enabled)", 180, 234),
             # Sort Name asc/desc, Date asc/desc.
             click("load dialog: sort by name ascending", 129, 149),
             click("load dialog: sort by name descending", 129, 149),
@@ -13869,19 +13871,32 @@ industry_list = CTRL+SHIFT+J
             wheel("load dialog: wheel down file list", 180, 220, -3),
             click("load dialog: scrollbar down arrow", 313, 374),
             wheel("load dialog: wheel back up file list", 180, 220, 4),
-            # Navigate into sub/, verify hover on rescan, then return via .. and Home button.
-            click("load dialog: enter sub directory", 180, 184),
-            move("load dialog: hover empty row below sub files", 180, 224),
-            click("load dialog: click nested.sav in sub", 180, 174),
+            # Rescan reusing capacity: sub/ (5 items <= 32) keeps hover slot at index 4.
+            click("load dialog: enter sub directory (reuses storage)", 180, 204),
+            move("load dialog: hover empty row below sub files", 180, 244),
+            click("load dialog: click nested_1.sav in sub", 180, 174),
             click("load dialog: click .. to go up", 180, 164),
-            click("load dialog: enter sub directory again", 180, 184),
-            click("load dialog: click Home button to return to save/", 314, 149),
+            # Rescan reallocating capacity with filter and cursor over empty row:
+            # big_z/ (71 items > 32) puts big_match.sav at index 3 (visible row 0) while
+            # cursor stays on empty row 1, so stale hover index must not highlight row 0.
+            together(
+                "load dialog: filter by big",
+                click("", 216, 136),
+                text("", "big"),
+            ),
+            click("load dialog: enter big_z directory (reallocates storage)", 180, 174),
+            together(
+                "load dialog: return home and clear big filter",
+                click("", 314, 149),
+                click("", 216, 136),
+                *(key("", "backspace", 1),) * 3,
+            ),
             # Resize dialog larger, then Escape closes (unpauses PauseMode::SaveLoad).
             drag("load dialog: resize larger", (564, 375), (600, 415)),
             key("load dialog: Escape closes and unpauses", "escape"),
             # Reopen and double-click to load a valid save.
             choose("save menu: reopen Load Game", (MENUS["save"], 11), 38),
-            double_click("load dialog: double-click titled.sav to load", 180, 224, 30),
+            double_click("load dialog: double-click titled.sav to load", 180, 244, 30),
         ),
         commands=("CmdPause",),
         settings={
@@ -13895,8 +13910,10 @@ industry_list = CTRL+SHIFT+J
                 "PATS": {0: {"game_creation.landscape": 3}},
                 "PLYR": {0: {"name_1": 0x70E6, "name_2": 0x00010000}},
             },
-            "save/sub/nested.sav": {},
+            "save/sub/nested_1.sav": {},
             "save/sub/nested_2.sav": {},
+            "save/sub/nested_3.sav": {},
+            "save/sub/nested_4.sav": {},
             **{f"save/pad_{i:02d}.sav": {} for i in range(1, 20)},
         },
         files={
@@ -13908,6 +13925,9 @@ industry_list = CTRL+SHIFT+J
                 savegame.uncompressed(SAVE.read_bytes()),
                 (savegame.NewGRFRow("missing.grf", b"FMS1", b"\x22" * 16),),
             ),
+            "save/big_a/placeholder.sav": b"",
+            "save/big_z/big_match.sav": b"",
+            **{f"save/big_z/fill_{i:02d}.sav": b"" for i in range(1, 70)},
         },
         file_mtimes={
             "save/titled.sav": 1_700_000_500,
@@ -13915,8 +13935,18 @@ industry_list = CTRL+SHIFT+J
             "save/corrupt.sav": 1_700_000_200,
             "save/legacy.sv1": 1_700_000_800,
             "save/missing_grf.sav": 1_700_000_600,
-            "save/sub/nested.sav": 1_700_000_400,
-            "save/sub/nested_2.sav": 1_700_000_350,
+            "save/sub/nested_1.sav": 1_700_000_400,
+            "save/sub/nested_2.sav": 1_700_000_390,
+            "save/sub/nested_3.sav": 1_700_000_380,
+            "save/sub/nested_4.sav": 1_700_000_370,
+            "save/big_a/placeholder.sav": 1_700_000_050,
+            "save/big_z/fill_01.sav": 1_700_000_900,
+            "save/big_z/fill_02.sav": 1_700_000_890,
+            "save/big_z/big_match.sav": 1_700_000_880,
+            **{
+                f"save/big_z/fill_{i:02d}.sav": 1_700_000_870 - (i - 3) * 5
+                for i in range(3, 70)
+            },
             **{f"save/pad_{i:02d}.sav": 1_700_000_100 + i * 5 for i in range(1, 20)},
         },
         shows_folder=True,
@@ -14009,6 +14039,7 @@ industry_list = CTRL+SHIFT+J
             "save/existing_b.sav": 1_700_000_200,
             "scenario/heightmap/towns.json": 1_700_000_300,
         },
+        exported_files=("scenario/heightmap/UNNAMED.png",),
         shows_folder=True,
     ),
     # Save/Load dialogs in Hebrew RTL.
@@ -14648,6 +14679,28 @@ def screenshot_problem(reference: Path, candidate: Path) -> str | None:
     return None
 
 
+def _exported_file_problems(script: Script, run_dir: Path) -> list[str]:
+    """Files named in `exported_files` that the original did not write."""
+    return [
+        f"the original did not write {rel}"
+        for rel in script.exported_files
+        if not (run_dir / rel).is_file() or (run_dir / rel).stat().st_size == 0
+    ]
+
+
+def exported_file_problem(
+    exported: tuple[str, ...], reference: Path, candidate: Path
+) -> str | None:
+    """The first exported file missing from either game or differing in bytes."""
+    for rel in exported:
+        a, b = reference / rel, candidate / rel
+        if not a.is_file() or not b.is_file():
+            return f"{rel}: {a.is_file()} -> {b.is_file()}"
+        if not filecmp.cmp(a, b, shallow=False):
+            return f"{rel}: {a.stat().st_size} -> {b.stat().st_size} bytes differ"
+    return None
+
+
 def _config_problems(script: Script, run_dir: Path) -> list[str]:
     """Configuration lines that the original must persist."""
     expected = list(script.expected_config)
@@ -14706,6 +14759,7 @@ def original_problems(name: str, run_dir: Path, mode: Mode) -> list[str]:
             gui_network.traffic(run_dir), peers, script.sends
         )
     problems += _config_problems(script, run_dir)
+    problems += _exported_file_problems(script, run_dir)
     if mode == "snapshots":
         sent = command_lines(run_dir)
         problems += [
@@ -14752,6 +14806,10 @@ def compare_roles(
         )
     if SCRIPTS[name].screenshots:
         parts["screenshots"] = screenshot_problem(reference, candidate)
+    if SCRIPTS[name].exported_files:
+        parts["exported_files"] = exported_file_problem(
+            SCRIPTS[name].exported_files, reference, candidate
+        )
     return parts
 
 

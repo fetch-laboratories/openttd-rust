@@ -755,6 +755,32 @@ class GuiTests(unittest.TestCase):
             int((run_dir / "save/patched.sav").stat().st_mtime), 1_700_000_456
         )
 
+    def test_exported_files_detects_missing_and_differing_outputs(self) -> None:
+        script = gui.Script(
+            "32bpp-optimized", (), exported_files=("scenario/heightmap/UNNAMED.png",)
+        )
+        ref = self.root / "ref"
+        cand = self.root / "cand"
+        for folder in (ref, cand):
+            (folder / "scenario/heightmap").mkdir(parents=True)
+        self.assertEqual(
+            gui._exported_file_problems(script, ref),
+            ["the original did not write scenario/heightmap/UNNAMED.png"],
+        )
+        (ref / "scenario/heightmap/UNNAMED.png").write_bytes(b"png-bytes")
+        self.assertEqual(gui._exported_file_problems(script, ref), [])
+        self.assertEqual(
+            gui.exported_file_problem(script.exported_files, ref, cand),
+            "scenario/heightmap/UNNAMED.png: True -> False",
+        )
+        (cand / "scenario/heightmap/UNNAMED.png").write_bytes(b"other")
+        self.assertIn(
+            "bytes differ",
+            gui.exported_file_problem(script.exported_files, ref, cand) or "",
+        )
+        (cand / "scenario/heightmap/UNNAMED.png").write_bytes(b"png-bytes")
+        self.assertIsNone(gui.exported_file_problem(script.exported_files, ref, cand))
+
 
 class InputViewportTests(unittest.TestCase):
     """#1216: every launched save's main viewport is inside its map."""
