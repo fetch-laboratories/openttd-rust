@@ -13637,6 +13637,7 @@ industry_list = CTRL+SHIFT+J
         settings={
             "network": {"participate_survey": "no"},
         },
+        networked=True,
         loads=False,
     ),
     # Heightmap load dialog (`GLWM_HEIGHTMAP`): corrupt PNG before valid PNG to observe
@@ -13706,6 +13707,7 @@ industry_list = CTRL+SHIFT+J
             "scenario/heightmap/wide.png": 1_700_000_100,
         },
         shows_folder=True,
+        networked=True,
         loads=False,
     ),
     # Scenario editor world generation (`CreateScenarioWindow` and `GenerateLandscapeWindow`
@@ -13810,6 +13812,7 @@ industry_list = CTRL+SHIFT+J
             "misc": {"language": "hebrew.lng"},
             "network": {"participate_survey": "no"},
         },
+        networked=True,
         loads=False,
     ),
     # Save/Load dialog in load mode (`SaveLoadWindow`, FT_SAVEGAME, SLO_LOAD).
@@ -14044,6 +14047,7 @@ industry_list = CTRL+SHIFT+J
         },
         exported_files=("scenario/heightmap/UNNAMED.png",),
         shows_folder=True,
+        networked=True,
     ),
     # Save/Load dialogs in Hebrew RTL.
     "gui-fios-right-to-left": Script(
