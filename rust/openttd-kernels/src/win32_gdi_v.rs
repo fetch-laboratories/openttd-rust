@@ -279,7 +279,7 @@ impl VideoDriverWin32Gdi {
         unsafe_code,
         reason = "blits the DIB section and updates its palette on a live Win32 device context"
     )]
-    fn paint_to_dc(&self, dc: HDC) {
+    fn paint_to_dc(dc: HDC) {
         // SAFETY: `dc`, `dib_sect`, and `gdi_palette` are live main-thread GDI handles.
         let (dc2, old_bmp, old_palette) = unsafe {
             let dc2 = CreateCompatibleDC(dc);
@@ -376,7 +376,7 @@ impl GuiTick for VideoDriverWin32Gdi {
         let wnd = state().main_wnd.load(Ordering::Relaxed);
         // SAFETY: `wnd` is a live main-thread window handle; `dc` is released below.
         let dc = unsafe { GetDC(wnd) };
-        self.paint_to_dc(dc);
+        Self::paint_to_dc(dc);
         // SAFETY: `dc` was acquired from `GetDC(wnd)`.
         unsafe { ReleaseDC(wnd, dc) };
     }
@@ -579,7 +579,7 @@ mod tests {
         }
         VideoDriverWin32Gdi.make_dirty(0, 0, 65, 64);
         assert!(!is_empty_rect(&state().dirty_rect.get()));
-        VideoDriverWin32Gdi.paint_to_dc(target_dc);
+        VideoDriverWin32Gdi::paint_to_dc(target_dc);
         assert!(is_empty_rect(&state().dirty_rect.get()));
         assert_eq!(with_local_palette_ref(|local| local.count_dirty), 0);
 
@@ -678,7 +678,7 @@ mod tests {
             *target_bits = 0;
         }
         VideoDriverWin32Gdi.make_dirty(0, 0, 101, 70);
-        VideoDriverWin32Gdi.paint_to_dc(target_dc);
+        VideoDriverWin32Gdi::paint_to_dc(target_dc);
         assert!(is_empty_rect(&state().dirty_rect.get()));
         // SAFETY: `target_bits` is the live 32bpp top-down DIB buffer.
         let painted_32bpp = unsafe { *target_bits } & 0x00FF_FFFF;
