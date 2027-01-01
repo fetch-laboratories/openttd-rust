@@ -23,8 +23,6 @@ struct OrderBackup {
 	static void Restore(Vehicle *v, uint32_t user);
 
 	static void ResetOfUser(TileIndex tile, uint32_t user);
-	static void Reset(TileIndex tile = INVALID_TILE, bool from_gui = true);
-
 };
 
 #endif /* ORDER_BACKUP_H */

@@ -23,19 +23,6 @@
 #include "track_type.h"
 #include "livery.h"
 
-/**
- * Special values for Vehicle::spritenum and (Aircraft|Rail|Road|Ship)VehicleInfo::image_index
- */
-enum CustomVehicleSpriteNum {
-	CUSTOM_VEHICLE_SPRITENUM = 0xFD, ///< Vehicle sprite from NewGRF
-	CUSTOM_VEHICLE_SPRITENUM_REVERSED = 0xFE, ///< Vehicle sprite from NewGRF with reverse driving direction (from articulation callback)
-};
-
-static inline bool IsCustomVehicleSpriteNum(uint8_t spritenum)
-{
-	return spritenum >= CUSTOM_VEHICLE_SPRITENUM;
-}
-
 static const TimerGameEconomy::Date VEHICLE_PROFIT_MIN_AGE{CalendarTime::DAYS_IN_YEAR * 2}; ///< Only vehicles older than this have a meaningful profit.
 static const Money VEHICLE_PROFIT_THRESHOLD = 10000;        ///< Threshold for a vehicle to be considered making good profit.
 
@@ -128,37 +115,10 @@ LiveryScheme GetEngineLiveryScheme(EngineID engine_type, EngineID parent_engine_
  */
 inline PaletteID GetEnginePalette(EngineID engine_type, CompanyID company) { return openttd_rust_get_engine_palette(engine_type.base(), company.base()); }
 
-extern const StringID _veh_sell_msg_table[];
-extern const StringID _veh_sell_all_msg_table[];
-extern const StringID _veh_autoreplace_msg_table[];
-
-/* Functions to find the right command for certain vehicle type */
-inline StringID GetCmdSellVehMsg(VehicleType type)
-{
-	return _veh_sell_msg_table[type];
-}
-
-inline StringID GetCmdSellVehMsg(const BaseVehicle *v)
-{
-	return GetCmdSellVehMsg(v->GetType());
-}
-
-inline StringID GetCmdSellAllVehMsg(VehicleType type)
-{
-	return _veh_sell_all_msg_table[type];
-}
-
-inline StringID GetCmdAutoreplaceVehMsg(VehicleType type)
-{
-	return _veh_autoreplace_msg_table[type];
-}
-
 CommandCost EnsureNoVehicleOnGround(TileIndex tile);
 
 bool CanVehicleUseStation(const Vehicle *v, const struct Station *st);
 
-
-bool VehiclesHaveSameEngineList(const Vehicle *v1, const Vehicle *v2);
 bool VehiclesHaveSameOrderList(const Vehicle *v1, const Vehicle *v2);
 
 #endif /* VEHICLE_FUNC_H */

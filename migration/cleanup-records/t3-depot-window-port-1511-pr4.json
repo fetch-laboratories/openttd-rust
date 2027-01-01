@@ -1,0 +1,35 @@
+[
+  {
+    "kind": "growth",
+    "counter": "exports",
+    "added": {
+      "rust/expanded.rs | openttd_rust_get_vehicle_image_cell_size": 1
+    },
+    "reason": "Inline C++ face GetVehicleImageCellSize (src/vehicle_gui.h) over the Rust body moved from depot_gui.cpp to rust/openttd-gui/src/depot_gui.rs, for its last remaining C++ caller src/newgrf_debug_gui.cpp (#1518). Replaces 9 retired exports for a net reduction of 8.",
+    "existing_alternatives": "None: still-C++ NewGRFInspectWindow (src/newgrf_debug_gui.cpp:354,410) reads GetVehicleImageCellSize, whose implementation and cell-size tables now live in Rust.",
+    "retirement_condition": "When NewGRFInspectWindow (src/newgrf_debug_gui.cpp) ports to Rust in #1518.",
+    "retiring_owner": "#1518"
+  },
+  {
+    "kind": "growth",
+    "counter": "generated_records",
+    "added": {
+      "abi-table-vehicle_transaction.h": 8
+    },
+    "reason": "Converted OpenTTDVehicleSelectionServices from a hand-written struct in src/rust/vehicle_transaction_ffi.h (removing 10 hand-written lines and dropping list_clear/list_push) to abi::service_table! in rust/openttd-kernels/src/vehicle_transactions.rs per docs/porting.md#code-standards.",
+    "existing_alternatives": "None: docs/porting.md#code-standards requires touched service tables to use abi::service_table!, which emits the generated header in place of the deleted hand-written struct.",
+    "retirement_condition": "When the remaining C++ callers of OpenTTDVehicleSelectionServices (src/vehiclelist.cpp, src/vehicle_cmd.cpp, and fleet_group_services.hpp) retire as C++ vehicle shells and service tables end.",
+    "retiring_owner": "#1501 (Phase 5 exit / C++ vehicle shell retirement)"
+  },
+  {
+    "kind": "growth",
+    "counter": "tools_cpp",
+    "added": {
+      "tools/simulation/orders-console.cpp": 1
+    },
+    "reason": "Deleted OrderBackup::Reset from src/order_backup.{h,cpp} after depot_gui.cpp retired; routed the sole remaining dual-role console fixture call in tools/simulation/orders-console.cpp to openttd_rust_backup_tile_clear under #ifdef WITH_RUST while keeping OrderBackup::Reset for the original reference build.",
+    "existing_alternatives": "Keeping OrderBackup::Reset in production src/order_backup.{h,cpp} solely for the fixture would retain dead production C++; calling the existing export under #ifdef WITH_RUST matches openttd_rust_leave_unbunching and openttd_rust_wait_unbunching directly above it.",
+    "retirement_condition": "When the orders-console dual-role fixture retires in #1501.",
+    "retiring_owner": "#1501"
+  }
+]

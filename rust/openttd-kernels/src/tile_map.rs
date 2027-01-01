@@ -435,7 +435,8 @@ impl crate::map_func::World<'_> {
     }
     /// `IsTileOwner`: checks if a tile belongs to the given owner.
     #[inline]
-    pub(crate) fn is_tile_owner(&self, tile: TileIndex, owner: crate::company_type::Owner) -> bool {
+    #[must_use]
+    pub fn is_tile_owner(&self, tile: TileIndex, owner: crate::company_type::Owner) -> bool {
         self.owner(tile) == owner
     }
     /// `Map::SizeX` and `Map::SizeY` of the acquired allocation.

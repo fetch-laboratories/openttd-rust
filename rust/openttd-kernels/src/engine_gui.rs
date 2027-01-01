@@ -237,30 +237,6 @@ pub extern "C" fn openttd_rust_draw_vehicle_engine(
     });
 }
 
-/// [`get_engine_sprite_size`], for the C++ windows, which need not initialize the results.
-///
-/// # Safety
-/// `width`, `height`, `xoffs` and `yoffs` are aligned and valid for writes.
-#[expect(unsafe_code, reason = "a C ABI export that stores its results")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_get_engine_sprite_size(
-    engine: u16,
-    width: *mut u32,
-    height: *mut u32,
-    xoffs: *mut i32,
-    yoffs: *mut i32,
-    image_type: EngineImageType,
-) {
-    let size = get_engine_sprite_size(EngineID::from_base(engine), image_type);
-    // SAFETY: The caller's contract.
-    unsafe {
-        width.write(size.width);
-        height.write(size.height);
-        xoffs.write(size.xoffs);
-        yoffs.write(size.yoffs);
-    }
-}
-
 /// `GetEngineCategoryName`, for `news_gui.cpp`.
 #[expect(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]

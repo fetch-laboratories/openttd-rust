@@ -1051,6 +1051,11 @@ ORIGINAL_STATICS = (
         "src/build_vehicle_gui.cpp: last_name",
     ),
     OriginalStatic(
+        "rust/openttd-gui/src/depot_gui.rs",
+        "DETAILS",
+        "src/depot_gui.cpp: details",
+    ),
+    OriginalStatic(
         "rust/openttd-gui/src/vehicle_gui_base.rs",
         "LAST_NAME",
         "src/vehicle_gui.cpp: last_name",

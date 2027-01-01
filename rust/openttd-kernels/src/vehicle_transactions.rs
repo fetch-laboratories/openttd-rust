@@ -63,6 +63,13 @@ crate::abi::service_table! {
         pub max_name: usize,
         pub shared: &'static Services = &crate::test_tables::SHARED,
     }
+    "OpenTTDVehicleSelectionServices" ["vehicle_transaction"] => pub struct SelectionServices {
+        pub groups: &'static GroupServices = &crate::test_tables::FLEET_GROUPS,
+        /// The shared table, whose map descriptor the depot tile walk hashes with.
+        pub shared: &'static Services = &crate::test_tables::SHARED,
+        pub transactions: &'static crate::fleet::transactions::Services = &crate::test_tables::FLEET_TRANSACTIONS,
+        pub vehicles: &'static crate::vehicle::VehicleServices = &crate::test_tables::VEHICLE,
+    }
 }
 
 /// `IsUniqueVehicleName`: test if a name is unique among vehicle names.
@@ -229,17 +236,6 @@ pub(crate) unsafe fn cmd_change_service_int(
     (s.cost.zero)(cost);
 }
 
-#[repr(C)]
-pub struct SelectionServices {
-    pub groups: &'static GroupServices,
-    pub transactions: &'static crate::fleet::transactions::Services,
-    pub vehicles: &'static crate::vehicle::VehicleServices,
-    /// The shared table, whose map descriptor the depot tile walk hashes with.
-    pub shared: &'static Services,
-    pub list_clear: extern "C" fn(*mut ()),
-    pub list_push: extern "C" fn(*mut (), VehicleRef),
-}
-
 /// `GetVehicleSet`: calculates the set of vehicles that will be affected by a
 /// given selection, emitting each vehicle's index.
 pub fn vehicle_set(v: VehicleRef, mut num_vehicles: u8, mut emit: impl FnMut(VehicleID)) {
@@ -275,7 +271,7 @@ pub fn vehicle_set(v: VehicleRef, mut num_vehicles: u8, mut emit: impl FnMut(Veh
 
 /// `BuildDepotVehicleList`'s selection: each vehicle of `vehicle_type` in the
 /// depot at `tile`, emitted with whether it belongs to the wagon list.
-unsafe fn depot_list<F: FnMut(VehicleRef, bool)>(
+pub(crate) fn depot_list<F: FnMut(VehicleRef, bool)>(
     s: &SelectionServices,
     vehicle_type: VehicleType,
     tile: TileIndex,
@@ -283,102 +279,62 @@ unsafe fn depot_list<F: FnMut(VehicleRef, bool)>(
     individual_wagons: bool,
     mut emit: F,
 ) {
-    struct Visit<F> {
-        vehicle_type: VehicleType,
-        wagons: bool,
-        individual_wagons: bool,
-        emit: F,
-    }
-    unsafe extern "C" fn visit<F: FnMut(VehicleRef, bool)>(
-        ctx: *mut std::ffi::c_void,
-        handle: crate::vehicle::VehicleRef,
-    ) {
-        // Callback runs synchronously; emit mutates only caller-local selection.
-        let c = unsafe { &mut *ctx.cast::<Visit<F>>() };
-        if handle.r#type() != c.vehicle_type || !crate::vehicle_base::is_in_depot(handle) {
+    crate::vehicle_func::vehicles_on_tile(s.shared.map(), tile, |handle| {
+        if handle.r#type() != vehicle_type || !crate::vehicle_base::is_in_depot(handle) {
             return;
         }
-        if c.vehicle_type == VehicleType::VEH_TRAIN {
+        if vehicle_type == VehicleType::VEH_TRAIN {
             if handle.is_articulated_part()
                 || crate::ground_vehicle::is_rear_dualheaded(handle.subtype())
             {
                 return;
             }
             let free_wagon = |w: VehicleRef| crate::ground_vehicle::is_free_wagon(w.subtype());
-            if c.wagons && free_wagon(handle.first()) {
-                if c.individual_wagons || free_wagon(handle) {
-                    (c.emit)(handle, true);
+            if wagons && free_wagon(handle.first()) {
+                if individual_wagons || free_wagon(handle) {
+                    emit(handle, true);
                 }
                 return;
             }
         }
         if handle.is_primary_vehicle() {
-            (c.emit)(handle, false);
+            emit(handle, false);
         }
-    }
-    let mut ctx = Visit {
-        vehicle_type,
-        wagons,
-        individual_wagons,
-        emit: &mut emit,
-    };
-    unsafe {
-        crate::vehicle_func::vehicles_on_tile(s.shared.map(), tile, |v| {
-            visit::<&mut F>(std::ptr::from_mut(&mut ctx).cast(), v);
-        });
-    };
+    });
 }
+
 /// `BuildDepotVehicleList`: generate a list of vehicles inside a depot.
 ///
-/// # Safety
-/// Native engine/wagon vectors remain live; they may alias exactly as in the
-/// original depot-sale path. Presentation vectors own their native allocations.
-unsafe fn build_depot_vehicle_list(
-    s: &SelectionServices,
+/// If `individual_wagons` is true, add every wagon to `wagons` which is not attached to an engine;
+/// if false, only add the first wagon of every row.
+pub fn build_depot_vehicle_list(
     vehicle_type: VehicleType,
     tile: TileIndex,
-    engines: *mut (),
-    wagons: *mut (),
+    engines: &mut Vec<VehicleID>,
+    mut wagons: Option<&mut Vec<VehicleID>>,
     individual_wagons: bool,
 ) {
-    (s.list_clear)(engines);
-    if !wagons.is_null() && engines != wagons {
-        (s.list_clear)(wagons);
+    engines.clear();
+    if let Some(wagons) = wagons.as_deref_mut() {
+        wagons.clear();
     }
-    unsafe {
-        depot_list(
-            s,
-            vehicle_type,
-            tile,
-            !wagons.is_null(),
-            individual_wagons,
-            |v, wagon| {
-                (s.list_push)(if wagon { wagons } else { engines }, v);
-            },
-        );
-    };
-}
-/// # Safety
-/// As `build_depot_vehicle_list`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_vehicle_depot_list(
-    s: &SelectionServices,
-    kind: u8,
-    tile: u32,
-    engines: *mut (),
-    wagons: *mut (),
-    individual: bool,
-) {
-    unsafe {
-        build_depot_vehicle_list(
-            s,
-            VehicleType::from_underlying(kind),
-            TileIndex::from_base(tile),
-            engines,
-            wagons,
-            individual,
-        );
-    }
+    let collect_wagons = wagons.is_some();
+    depot_list(
+        crate::command_post::groups().selection(),
+        vehicle_type,
+        tile,
+        collect_wagons,
+        individual_wagons,
+        |v, is_wagon| {
+            if is_wagon {
+                if let Some(wagons) = wagons.as_deref_mut() {
+                    wagons.push(v.index());
+                }
+            } else {
+                engines.push(v.index());
+            }
+        },
+    );
 }
 
 /// `GenerateVehicleSortList`'s selection, after its `list->clear()`: each vehicle of the list
@@ -477,16 +433,16 @@ pub struct CommonServices {
     pub orders: &'static crate::orders::Leaves,
 }
 /// `CmdSellVehicle`'s arguments.
-#[derive(Clone, Copy)]
-pub(crate) struct CmdSellVehicle {
+#[derive(Clone, Copy, Debug)]
+pub struct CmdSellVehicle {
     /// Vehicle ID being sold.
-    pub(crate) v_id: VehicleID,
+    pub v_id: VehicleID,
     /// Sell the vehicle and all vehicles following it in the chain.
-    pub(crate) sell_chain: bool,
+    pub sell_chain: bool,
     /// Make a backup of the vehicle's order (if an engine).
-    pub(crate) backup_order: bool,
+    pub backup_order: bool,
     /// User.
-    pub(crate) client_id: ClientID,
+    pub client_id: ClientID,
 }
 
 command_args!(CMD_SELL_VEHICLE: CmdSellVehicle {
@@ -740,9 +696,6 @@ crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDVehicleCommonServices" ["probe"] => CommonServices {
         base, transactions, vehicles, orders,
-    };
-    "OpenTTDVehicleSelectionServices" ["probe"] => SelectionServices {
-        groups, transactions, vehicles, shared, list_clear, list_push,
     };
 }
 

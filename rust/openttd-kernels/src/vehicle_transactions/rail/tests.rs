@@ -127,7 +127,7 @@ fn context(version: u8) -> Ctx {
         refit,
         mass: leak(super::super::mass::Services {
             common,
-            selection: &crate::test_tables::VEHICLE_SELECTION,
+            selection: &super::super::SelectionServices::TEST_TABLE,
         }),
         construct: leak(construct::Services {
             articulated: leak(super::super::articulated::Services { refit }),

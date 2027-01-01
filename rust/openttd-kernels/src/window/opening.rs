@@ -32,7 +32,6 @@ use crate::window_func::find_window_by_id;
 #[cfg(test)]
 use crate::window_func::testing::{Effect, note};
 use crate::window_gui::{ResizeInfo, WindowFlag, WindowRef, setup_widget_dimensions};
-use crate::window_openers::openers;
 use crate::window_type::{WindowClass, WindowNumber};
 use crate::zoom_type::ZoomLevel;
 
@@ -267,7 +266,7 @@ pub fn bring_window_to_front_by_id(cls: WindowClass, number: WindowNumber) -> Op
 fn setup_dimensions() {
     setup_widget_dimensions();
     invalidate_dimension_caches(); // Reset cached sizes of several widgets.
-    (openers().init_depot_window_block_sizes)();
+    super::installed::init_depot_window_block_sizes();
 }
 
 /// `InitWindowSystem`: (re)initialize the windowing system.

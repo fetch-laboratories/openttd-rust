@@ -55,7 +55,6 @@
 #include "../company_func.h"
 #include "../effectvehicle_base.h"
 #include "../disaster_vehicle.h"
-#include "../depot_func.h"
 #include "../vehicle_gui.h"
 #include "../table/strings.h"
 
@@ -103,7 +102,6 @@ static OpenTTDVehicle *VehicleSvcNew(uint8_t type) noexcept
 static_assert(AIR_SHADOW == 4);
 
 constinit const OpenTTDVehicleServices _rust_vehicle_services{
-	.delete_depot_highlight = [](OpenTTDVehicle *v) noexcept { DeleteDepotHighlightOfVehicle(VehicleOf(v)); },
 	.destroy = RustVehicleDestroy,
 	.engine_pool = &_engine_pool.descriptor,
 	.maintenance = &_rust_vehicle_maintenance_services,

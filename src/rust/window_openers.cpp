@@ -5,7 +5,6 @@
 #include "../cheat_func.h"
 #include "../company_gui.h"
 #include "../company_manager_face.h"
-#include "../depot_func.h"
 #include "../fios.h"
 #include "../game/game_gui.hpp"
 #include "../genworld.h"
@@ -57,9 +56,7 @@ static const OpenTTDWindowOpeners _rust_window_openers{
 	.draw_company_manager_face = [](const CompanyManagerFace *cmf, uint8_t colour, const Rect *r) noexcept { DrawCompanyManagerFace(*cmf, static_cast<Colours>(colour), *r); },
 	.draw_station_coverage_area_text = [](const Rect *r, uint8_t sct, int32_t rad, bool supplies) noexcept -> int32_t { return DrawStationCoverageAreaText(*r, static_cast<StationCoverageType>(sct), rad, supplies); },
 	.get_statusbar_news = []() noexcept { return GetStatusbarNews(); },
-	.get_vehicle_image_cell_size = [](uint8_t type, uint8_t image_type, VehicleCellSize *size) noexcept { *size = GetVehicleImageCellSize(static_cast<VehicleType>(type), static_cast<EngineImageType>(image_type)); },
 	.hide_active_news_message = []() noexcept -> uint8_t { return HideActiveNewsMessage() ? 1 : 0; },
-	.init_depot_window_block_sizes = []() noexcept { InitDepotWindowBlockSizes(); },
 	.init_news_item_structs = []() noexcept { InitNewsItemStructs(); },
 	.initialize_music = []() noexcept { InitializeMusic(); },
 	.initialize_script_gui = []() noexcept { InitializeScriptGui(); },
@@ -76,7 +73,6 @@ static const OpenTTDWindowOpeners _rust_window_openers{
 	.show_company_finances = [](uint8_t company) noexcept { ShowCompanyFinances(CompanyID{company}); },
 	.show_company_livery_window = [](uint8_t company, uint16_t group) noexcept { ShowCompanyLiveryWindow(CompanyID{company}, GroupID{group}); },
 	.show_create_scenario = []() noexcept { ShowCreateScenario(); },
-	.show_depot_window = [](uint32_t tile, uint8_t type) noexcept { ShowDepotWindow(TileIndex{tile}, static_cast<VehicleType>(type)); },
 	.show_found_town_window = []() noexcept { ShowFoundTownWindow(); },
 	.show_game_options = []() noexcept { ShowGameOptions(); },
 	.show_generate_landscape = []() noexcept { ShowGenerateLandscape(); },

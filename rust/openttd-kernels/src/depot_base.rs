@@ -102,8 +102,8 @@ pub(crate) fn iterate_depots() -> impl Iterator<Item = DepotRef> {
 }
 
 /// A live [`Depot`], read and written in place.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) struct DepotRef(pub(crate) *mut Depot);
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DepotRef(pub(crate) *mut Depot);
 
 impl DepotRef {
     /// `new Depot(tile)`.
@@ -126,7 +126,8 @@ impl DepotRef {
     }
 
     /// `Depot::GetByTile(tile)`.
-    pub(crate) fn get_by_tile(shared: &Services, tile: TileIndex) -> Self {
+    #[must_use]
+    pub fn get_by_tile(shared: &Services, tile: TileIndex) -> Self {
         Self::get(World::new(shared).get_depot_index(tile))
     }
 
@@ -186,7 +187,8 @@ impl DepotRef {
 impl DepotRef {
     record_accessors! {
         self => self.0;
-        get index: DepotID;
+        /// `Depot::index`: the depot's pool index.
+        @public get index: DepotID;
         both town_cn, set_town_cn: u16;
         get xy: TileIndex;
         both town, set_town: *mut Town;

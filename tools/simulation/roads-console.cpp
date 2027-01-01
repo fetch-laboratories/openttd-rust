@@ -30,7 +30,7 @@ extern RoadTypes _roadtypes_road;
 #include "road_func.h"
 #include "landscape.h"
 #include "tile_type.h"
-#include "depot_func.h"
+#include "slope_func.h"
 #include "effectvehicle_func.h"
 #include "effectvehicle_base.h"
 #include "engine_base.h"

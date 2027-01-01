@@ -15,7 +15,6 @@
 
 use crate::company_type::CompanyID;
 use crate::company_type::CompanyManagerFace;
-use crate::engine_gui::VehicleCellSize;
 use crate::fileio_type::AbstractFileType;
 use crate::fileio_type::SaveLoadOperation;
 use crate::game_state::ServiceSlot;
@@ -33,8 +32,6 @@ use crate::strings_func::sink_into;
 use crate::tile_type::TileIndex;
 use crate::town_type::TownID;
 use crate::vehicle::VehicleRef;
-use crate::vehicle_type::EngineImageType;
-use crate::vehicle_type::VehicleType;
 use crate::window::rust_window::assert_none_borrowed;
 use crate::window_gui::WindowRecord;
 use std::ffi::c_void;
@@ -55,12 +52,8 @@ crate::abi::service_table! {
         pub draw_station_coverage_area_text: extern "C" fn(*const Rect, StationCoverageType, i32, bool) -> i32,
         /// `GetStatusbarNews()`.
         pub get_statusbar_news: extern "C" fn() -> *const NewsItem,
-        /// `GetVehicleImageCellSize(type, image_type)`, into the last argument.
-        pub get_vehicle_image_cell_size: extern "C" fn(VehicleType, EngineImageType, *mut VehicleCellSize),
         /// `HideActiveNewsMessage()`.
         pub hide_active_news_message: extern "C" fn() -> u8,
-        /// `InitDepotWindowBlockSizes()`.
-        pub init_depot_window_block_sizes: extern "C" fn(),
         /// `InitNewsItemStructs()`.
         pub init_news_item_structs: extern "C" fn(),
         /// `InitializeMusic()`.
@@ -87,8 +80,6 @@ crate::abi::service_table! {
         pub show_company_livery_window: extern "C" fn(CompanyID, GroupID),
         /// `ShowCreateScenario()`.
         pub show_create_scenario: extern "C" fn(),
-        /// `ShowDepotWindow(tile, type)`.
-        pub show_depot_window: extern "C" fn(TileIndex, VehicleType),
         /// `ShowFoundTownWindow()`.
         pub show_found_town_window: extern "C" fn(),
         /// `ShowGameOptions()`.
@@ -182,26 +173,9 @@ pub(crate) fn small_map_center_on_current_pos() {
     (openers().small_map_center_on_current_pos)();
 }
 
-/// `GetVehicleImageCellSize` (`vehicle_gui.h`): get the GUI cell size for a vehicle image. It enters
-/// no window, so a list may ask while it draws. It goes with #1511.
-#[must_use]
-pub fn get_vehicle_image_cell_size(
-    r#type: VehicleType,
-    image_type: EngineImageType,
-) -> VehicleCellSize {
-    let mut size = VehicleCellSize::default();
-    (table().get_vehicle_image_cell_size)(r#type, image_type, &raw mut size);
-    size
-}
-
 /// `ShowTownViewWindow` (`town.h`): opens the window of a town.
 pub(crate) fn show_town_view_window(town: TownID) {
     (openers().show_town_view_window)(town);
-}
-
-/// `ShowDepotWindow` (`depot_func.h`): opens the window of a depot or a hangar. It goes with #1511.
-pub(crate) fn show_depot_window(tile: TileIndex, r#type: VehicleType) {
-    (openers().show_depot_window)(tile, r#type);
 }
 
 /// `ShowCompany` (`company_gui.h`): shows the window with the overview of the company. It goes with

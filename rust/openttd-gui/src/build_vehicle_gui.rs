@@ -15,6 +15,7 @@
 
 pub(crate) mod build_window;
 
+use crate::depot_gui::get_vehicle_image_cell_size;
 use crate::dropdown::show_drop_down_menu;
 use crate::engine_gui::{
     EngListSortTypeFunction, eng_list_sort, get_total_capacity_of_articulated_parts, is_maglev,
@@ -46,12 +47,11 @@ use openttd_kernels::gui_api::{
     get_display_max_tractive_effort, get_display_weight, get_engine_palette, get_grf_config_name,
     get_grf_string_with_text_stack, get_grfid, get_group_num_engines, get_height,
     get_life_length_in_days, get_power, get_range, get_running_cost, get_scaled_sprite_size,
-    get_sprite_size, get_string, get_string_bounding_box, get_vehicle_callback,
-    get_vehicle_image_cell_size, gfx_draw_line, groups, gui_zoom, invalidate_window_classes_data,
-    invalidate_window_data, is_articulated_vehicle_refittable, is_inside_mm,
-    iterate_sorted_cargo_specs, local_company, maxdim, pack_engine_name_d_param, settings_client,
-    settings_game, str_natural_compare, to_percent16, using_wallclock_units, vehicle_resolver,
-    widget_dimensions,
+    get_sprite_size, get_string, get_string_bounding_box, get_vehicle_callback, gfx_draw_line,
+    groups, gui_zoom, invalidate_window_classes_data, invalidate_window_data,
+    is_articulated_vehicle_refittable, is_inside_mm, iterate_sorted_cargo_specs, local_company,
+    maxdim, pack_engine_name_d_param, settings_client, settings_game, str_natural_compare,
+    to_percent16, using_wallclock_units, vehicle_resolver, widget_dimensions,
 };
 use openttd_kernels::language::current_text_dir;
 use openttd_kernels::newgrf::GrfSpecFeature;
