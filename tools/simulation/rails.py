@@ -112,7 +112,7 @@ def scenarios(soak: bool) -> list[Scenario]:
             "kind": "save",
             "rail_draw": "service-switch",
             "save": str(ROOT / "migration/saves/padhattan-ridge-2000.sav"),
-            "ticks": 80,
+            "ticks": 30,
             "short_checkpoint": True,
             "console": [
                 "setting difficulty.disasters 0",
@@ -198,12 +198,13 @@ def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
 
 
 # Calibrated DATE.random_state seeds for rail-service-switch and rail-crash-explosions.
-# Service switch: tick 1 returns early at train_cmd.cpp:4172 (keeps dest=6); a later
-# check before Depot 5 succeeds Chance16(3, 16) and switches dest to 5 (tile 8280).
-_SERVICE_SWITCH_SEED = (24697, 135795)
-# Crash explosions: triggers EV_EXPLOSION_SMALL (train_cmd.cpp:3757) around tick 55
-# so the 48-tick effect vehicle is live at tick 80.
-_CRASH_EXPLOSIONS_SEED = (1221954741, 3523881365)
+# Service switch: draw 3 rolls exact 12288 (fails 3/16 -> keeps dest=6 at train_cmd.cpp:4172,
+# passes 4/16 or <=); draw 4 rolls exact 12287 (passes 3/16 -> switches dest to 5 / tile 8280
+# at :4176, fails 2/16).
+_SERVICE_SWITCH_SEED = (1372295761, 49015847)
+# Crash explosions: draw 250 rolls 0x8000199A (0x199A < 9362; 32-bit wrapped (r * 10) >> 16 == 1),
+# the sole in-consist draw in the 80-tick run so widened arithmetic misses EV_EXPLOSION_SMALL.
+_CRASH_EXPLOSIONS_SEED = (2554887513, 2881525146)
 
 
 def _prepare_rail_draw(
