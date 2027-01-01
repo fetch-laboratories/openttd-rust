@@ -1007,5 +1007,9 @@ pub(crate) fn iconsole_std_lib_register() {
         console::alias_register(b"dbg_echo2", b"echo %!");
     }
 
+    /* Register `dumpsmf` at startup on Windows, where static driver `MidiFile`s did so before `main`. */
+    #[cfg(all(windows, not(openttd_dedicated)))]
+    crate::midifile::reader::register_console_midi_commands();
+
     scripts::SCHEDULED_MONTHLY_TIMER.register_calendar();
 }
