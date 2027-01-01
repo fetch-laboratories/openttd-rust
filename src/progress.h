@@ -12,13 +12,4 @@
 
 extern "C" bool _in_modal_progress; ///< Are we in a modal progress or not? Rust owns it.
 
-/**
- * Check if we are currently in a modal progress state.
- * @return Are we in the modal state?
- */
-inline bool HasModalProgress()
-{
-	return _in_modal_progress;
-}
-
 #endif /* PROGRESS_H */

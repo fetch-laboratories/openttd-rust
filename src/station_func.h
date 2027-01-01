@@ -33,16 +33,4 @@ void UpdateStationDockingTiles(Station *st);
 
 void UpdateAirportsNoise();
 
-/**
- * Calculates the maintenance cost of a number of station tiles.
- * @param num Number of station tiles.
- * @return Total cost.
- */
-inline Money StationMaintenanceCost(uint32_t num)
-{
-	return (_price[PR_INFRASTRUCTURE_STATION] * num * (1 + IntSqrt(num))) >> 7; // 7 bits scaling.
-}
-
-Money AirportMaintenanceCost(Owner owner);
-
 #endif /* STATION_FUNC_H */

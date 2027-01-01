@@ -45,12 +45,6 @@ struct MyClient {
 	/** Whether the client is actually connected (and in the game). */
 	static bool IsConnected() { return openttd_rust_network_client_is_connected() != 0; }
 };
-inline void NetworkClientRequestMove(CompanyID company) { openttd_rust_network_client_request_move(company.base()); }
-
-
-/*** Commands ran by the server ***/
-inline bool NetworkCanJoinCompany(CompanyID company_id) { return openttd_rust_network_can_join_company(company_id.base()) != 0; }
-inline void NetworkServerDoMove(ClientID client_id, CompanyID company_id) { openttd_rust_network_server_do_move(client_id, company_id.base()); }
 
 
 #endif /* NETWORK_FUNC_H */

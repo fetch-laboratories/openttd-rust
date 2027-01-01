@@ -62,17 +62,14 @@ pub(super) fn company_names(s: &Services) {
 
 /// `SLV_106`: the headquarters' tile is `INVALID_TILE` where a company has none, instead of 0
 /// or, before `SLV_4`, 0xFFFF.
-#[expect(unsafe_code, reason = "field-sized access to the live records")]
 pub(super) fn company_headquarters(s: &Services) {
     for c in CompanyRef::iterate(s) {
-        // SAFETY: A live company's member; one field-sized load.
-        let location_of_hq = unsafe { c.location_of_hq().read() };
+        let location_of_hq = c.location_of_hq();
         if location_of_hq == TileIndex::from_base(0)
             || (version_before(SaveLoadVersion::SLV_4)
                 && location_of_hq == TileIndex::from_base(0xFFFF))
         {
-            // SAFETY: As above, one store.
-            unsafe { c.location_of_hq().write(TileIndex::INVALID_TILE) };
+            c.set_location_of_hq(TileIndex::INVALID_TILE);
         }
     }
 }

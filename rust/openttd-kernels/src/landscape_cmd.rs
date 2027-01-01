@@ -683,7 +683,7 @@ impl<'a> World<'a> {
                                 u32::MAX,
                             );
                         }
-                        (self.cmd.infrastructure_dirty)(owner.base());
+                        crate::company_gui::dirty_company_infrastructure_windows(owner);
                     }
                 }
                 crate::ground::do_clear_square(tile, self.s);

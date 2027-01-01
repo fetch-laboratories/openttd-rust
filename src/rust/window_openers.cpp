@@ -2,10 +2,8 @@
 /** @file window_openers.cpp The functions of C++ windows that Rust calls (`window_openers.rs`). Each entry goes with its window. */
 #include "../stdafx.h"
 #include "../ai/ai_gui.hpp"
-#include "../company_gui.h"
 #include "../fios.h"
 #include "../game/game_gui.hpp"
-#include "../genworld.h"
 #include "../gui.h"
 #include "../house.h"
 #include "../industry_type.h"
@@ -29,11 +27,7 @@ static const OpenTTDWindowOpeners _rust_window_openers{
 	.initialize_script_gui = []() noexcept { InitializeScriptGui(); },
 	.query_callback = [](void *proc, OpenTTDWindow *parent, bool confirmed) noexcept { reinterpret_cast<QueryCallbackProc *>(proc)(static_cast<Window *>(parent), confirmed); },
 	.show_ai_config_window = []() noexcept { ShowAIConfigWindow(); },
-	.show_company = [](uint8_t company) noexcept { ShowCompany(CompanyID{company}); },
-	.show_company_finances = [](uint8_t company) noexcept { ShowCompanyFinances(CompanyID{company}); },
-	.show_create_scenario = []() noexcept { ShowCreateScenario(); },
 	.show_found_town_window = []() noexcept { ShowFoundTownWindow(); },
-	.show_generate_landscape = []() noexcept { ShowGenerateLandscape(); },
 	.show_gs_config_window = []() noexcept { ShowGSConfigWindow(); },
 	.show_industry_cargoes_window = [](uint8_t id) noexcept { ShowIndustryCargoesWindow(id); },
 	.show_orders_window = [](OpenTTDVehicle *v) noexcept { ShowOrdersWindow(Vehicle::FromRecord(v)); },
@@ -42,8 +36,6 @@ static const OpenTTDWindowOpeners _rust_window_openers{
 	.show_subsidies_list = []() noexcept { ShowSubsidiesList(); },
 	.show_town_directory = []() noexcept { ShowTownDirectory(); },
 	.show_town_view_window = [](uint16_t town) noexcept { ShowTownViewWindow(TownID{town}); },
-	.start_new_game_without_gui = [](uint32_t seed) noexcept { StartNewGameWithoutGUI(seed); },
-	.start_scenario_editor = []() noexcept { StartScenarioEditor(); },
 };
 [[maybe_unused]] static const bool _rust_window_openers_bound = (openttd_rust_window_openers_bind(&_rust_window_openers), true);
 #include "abi-visit-OpenTTDWindowOpeners.hpp"

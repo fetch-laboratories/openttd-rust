@@ -41,8 +41,6 @@ IndustryTileSpec *openttd_rust_industry_tile_specs();
 
 
 typedef struct OpenTTDIndustrySpecHandle OpenTTDIndustrySpecHandle;
-typedef struct OpenTTDIndustryGenerationContext OpenTTDIndustryGenerationContext;
-typedef struct OpenTTDIndustryGenerationServices OpenTTDIndustryGenerationServices;
 struct Town;
 typedef struct OpenTTDIndustryLayoutHandle OpenTTDIndustryLayoutHandle;
 typedef struct OpenTTDIndustryCargoLists { uint8_t produced[16], accepted[16]; } OpenTTDIndustryCargoLists;
@@ -79,6 +77,5 @@ typedef struct OpenTTDIndustryConflictKinds { uint8_t kinds[3]; } OpenTTDIndustr
 #ifdef __cplusplus
 const OpenTTDIndustryTileServices &GetIndustryTileServices() noexcept;
 const OpenTTDIndustryTilePolicyServices &GetIndustryTilePolicyServices() noexcept;
-const OpenTTDIndustryGenerationServices &GetIndustryGenerationServices();
 #endif
 #endif

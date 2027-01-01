@@ -30,7 +30,6 @@
 #include "core/backup_type.hpp"
 #include "timer/timer_game_calendar.h"
 #include "company_base.h"
-#include "company_gui.h"
 #include "newgrf_generic.h"
 #include "industry.h"
 #include "water_cmd.h"

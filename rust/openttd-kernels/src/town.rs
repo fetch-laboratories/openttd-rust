@@ -129,6 +129,14 @@ pub(crate) const NUM_TAE: usize = TownAcceptanceEffect::NUM_TAE.to_underlying() 
 
 /// Value for custom town number in difficulty settings (`town.h`).
 pub const CUSTOM_TOWN_NUMBER_DIFFICULTY: u32 = 4;
+/// `CUSTOM_TOWN_MAX_NUMBER`: maximum number of towns a user can specify in customisation.
+pub const CUSTOM_TOWN_MAX_NUMBER: u32 = 5000;
+
+/// `Town::GetNumItems()`.
+#[must_use]
+pub fn town_pool_num_items() -> usize {
+    TOWN_POOL.num_items()
+}
 
 /// The town only needs this cargo in the winter (any amount).
 pub const TOWN_GROWTH_WINTER: u32 = 0xFFFF_FFFE;

@@ -11,8 +11,6 @@
 #define COMPANY_GUI_H
 
 #include "company_type.h"
-#include "group.h"
-#include "gfx_type.h"
 #include "rust/window_func_ffi.h"
 
 /**
@@ -23,11 +21,6 @@
  */
 inline void DrawCompanyIcon(CompanyID c, int x, int y) { openttd_rust_draw_company_icon(c.base(), x, y); }
 
-inline void ShowCompanyLiveryWindow(CompanyID company, GroupID group) { openttd_rust_show_company_livery_window(company.base(), group.base()); }
-void ShowCompanyFinances(CompanyID company);
-void ShowCompany(CompanyID company);
-
 inline void CloseCompanyWindows(CompanyID company) { openttd_rust_close_company_windows(company.base()); }
-void DirtyCompanyInfrastructureWindows(CompanyID company);
 
 #endif /* COMPANY_GUI_H */

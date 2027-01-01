@@ -283,7 +283,7 @@ pub(crate) fn make_water_keeping_class(
             /* If we clear the canal, we have to remove it from the infrastructure count as well. */
             if let Some(c) = CompanyRef::get_if_valid(water.company().identity, o) {
                 WaterServices::add_water_infrastructure(c, u32::MAX);
-                (water.commands().infrastructure_dirty)(c.index().base());
+                crate::company_gui::dirty_company_infrastructure_windows(c.index());
             }
             /* Sloped canals are locks and no natural water remains whatever the slope direction */
             wc = WaterClass::Invalid;
@@ -301,7 +301,7 @@ pub(crate) fn make_water_keeping_class(
         /* Update company infrastructure count. */
         if let Some(c) = CompanyRef::get_if_valid(water.company().identity, o) {
             WaterServices::add_water_infrastructure(c, 1);
-            (water.commands().infrastructure_dirty)(c.index().base());
+            crate::company_gui::dirty_company_infrastructure_windows(c.index());
         }
 
         wc = WaterClass::Canal;
@@ -837,7 +837,8 @@ pub(crate) fn tile_loop_water_at(c: &Flood<'_>, tile: TileIndex) {
     clippy::cast_possible_wrap,
     reason = "OverflowSafeInt::operator*(uint)'s conversion of its factor to operator*=(const int)"
 )]
-pub(crate) fn canal_maintenance_cost(num: u32) -> i64 {
+#[must_use]
+pub fn canal_maintenance_cost(num: u32) -> i64 {
     // 6 bits scaling.
     crate::company::price(crate::economy_type::Price::PR_INFRASTRUCTURE_WATER)
         .saturating_mul(i64::from(num as i32))

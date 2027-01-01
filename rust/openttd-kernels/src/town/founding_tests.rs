@@ -42,12 +42,15 @@ fn go_on() -> bool {
     PROGRESS.set(left.saturating_sub(1));
     left != 0
 }
-extern "C" fn set_progress(_: *mut std::ffi::c_void, total: u32) -> bool {
-    TOTALS.with_borrow_mut(|t| t.push(total));
-    go_on()
-}
-extern "C" fn increase_progress(_: *mut std::ffi::c_void) -> bool {
-    go_on()
+extern "C" fn observe_town_progress(is_set: u8, stage: u8, total: u32) -> u8 {
+    assert_eq!(
+        crate::genworld::GenWorldProgress::from_underlying(stage),
+        crate::genworld::GenWorldProgress::GWP_TOWN
+    );
+    if is_set != 0 {
+        TOTALS.with_borrow_mut(|t| t.push(total));
+    }
+    u8::from(!go_on())
 }
 /// The founding table over the fixture's, with `_price[PR_BUILD_TOWN]` at 100.
 fn founding(fixture: &Fixture) -> &'static FoundingServices {
@@ -57,8 +60,6 @@ fn founding(fixture: &Fixture) -> &'static FoundingServices {
         .set(u16::MAX);
     crate::company::testing::set_price(crate::economy_type::Price::PR_BUILD_TOWN, 100);
     leak(FoundingServices {
-        increase_progress,
-        set_progress,
         ..*fixture.founding
     })
 }
@@ -251,6 +252,7 @@ fn a_cancelled_town_generation_leaves_the_draws_it_took() {
     crate::language::testing::install_strings(&[]);
     let stations = TestStations::new();
     let fixture = Fixture::new(&stations);
+    crate::genworld::set_progress_observer(Some(observe_town_progress));
     for (number, total) in [(0, 1), (2, 2), (u32::MAX, 64000)] {
         for (calls, draws) in [(0, 0), (1, 1), (2, 22)] {
             if calls == 2 && total == 1 {
@@ -262,7 +264,6 @@ fn a_cancelled_town_generation_leaves_the_draws_it_took() {
             crate::genworld::set_generating(true);
             // The seed's third to 22nd draws are tiles at the map's edge.
             GAME.seed(4892);
-            let mut result = true;
             // SAFETY: The fixture's live tables.
             let complete = unsafe {
                 generate_towns(
@@ -270,13 +271,11 @@ fn a_cancelled_town_generation_leaves_the_draws_it_took() {
                         s,
                         road: ptr::null(),
                     },
-                    ptr::null_mut(),
                     TownLayout::TL_ORIGINAL,
                     Some(number),
-                    &mut result,
                 )
             };
-            assert!(!complete);
+            assert_eq!(complete, Err(crate::genworld::Failure::Abort));
             assert_eq!(TOTALS.take(), [total]);
             assert_eq!(GAME.taken(), draws);
             assert_eq!(

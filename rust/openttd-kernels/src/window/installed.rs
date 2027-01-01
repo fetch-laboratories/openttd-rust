@@ -118,8 +118,14 @@ pub struct RustWindows {
     pub setup_colours_and_initial_window: fn(),
     /// Open `BootstrapBackground` and `BootstrapAskForDownloadWindow`.
     pub show_bootstrap_windows: fn(),
+    /// `ShowBuyCompanyDialog`.
+    pub show_buy_company_dialog: fn(CompanyID, bool),
     /// `ShowClientList`.
     pub show_client_list: fn(),
+    /// `ShowCompany`.
+    pub show_company: fn(CompanyID),
+    /// `ShowCompanyFinances`.
+    pub show_company_finances: fn(CompanyID),
     /// `ShowDepotWindow`.
     pub show_depot_window: fn(TileIndex, VehicleType),
     /// `ShowEndGameChart`.
@@ -132,6 +138,8 @@ pub struct RustWindows {
     pub show_first_error: fn(),
     /// `ShowFramerateWindow`.
     pub show_framerate_window: fn(),
+    /// `ShowGenerateWorldProgress`.
+    pub show_generate_world_progress: fn(),
     /// `ShowGoalQuestion`.
     pub show_goal_question: fn(u16, GoalQuestionType, u32, EncodedString),
     /// `ShowIndustryViewWindow`.
@@ -376,6 +384,12 @@ pub(crate) fn show_first_error() {
     (rust_windows().show_first_error)();
 }
 
+/// `ShowGenerateWorldProgress` (`genworld.h`): show the window where a user can follow the
+/// process of the map generation.
+pub(crate) fn show_generate_world_progress() {
+    (rust_windows().show_generate_world_progress)();
+}
+
 /// `ShowGoalQuestion` (`gui.h`): display a goal question. `id` is the window number to use, `type`
 /// the type of question, and `button_mask` the buttons to display.
 pub(crate) fn show_goal_question(
@@ -480,6 +494,21 @@ pub(crate) fn show_client_list() {
     (rust_windows().show_client_list)();
 }
 
+/// `ShowBuyCompanyDialog` (`company_func.h`): open the dialog to buy a company.
+pub(crate) fn show_buy_company_dialog(company: CompanyID, hostile_takeover: bool) {
+    (rust_windows().show_buy_company_dialog)(company, hostile_takeover);
+}
+
+/// `ShowCompany` (`company_gui.h`): open the overview window of a company.
+pub(crate) fn show_company(company: CompanyID) {
+    (rust_windows().show_company)(company);
+}
+
+/// `ShowCompanyFinances` (`company_gui.h`): open the finances window of a company.
+pub(crate) fn show_company_finances(company: CompanyID) {
+    (rust_windows().show_company_finances)(company);
+}
+
 /// `ShowDepotWindow` (`depot_gui.cpp`): opens a depot window.
 pub(crate) fn show_depot_window(tile: TileIndex, r#type: VehicleType) {
     (rust_windows().show_depot_window)(tile, r#type);
@@ -548,13 +577,17 @@ pub(crate) const NO_WINDOWS: RustWindows = RustWindows {
     set_screenshot_window_visibility: |_| {},
     setup_colours_and_initial_window: || {},
     show_bootstrap_windows: || {},
+    show_buy_company_dialog: |_, _| {},
     show_client_list: || {},
+    show_company: |_| {},
+    show_company_finances: |_| {},
     show_depot_window: |_, _| {},
     show_end_game_chart: || {},
     show_engine_preview_window: |_| {},
     show_error_message: |_, _| {},
     show_first_error: || {},
     show_framerate_window: || {},
+    show_generate_world_progress: || {},
     show_goal_question: |_, _, _, _| {},
     show_industry_view_window: |_| {},
     show_join_status_window: || {},

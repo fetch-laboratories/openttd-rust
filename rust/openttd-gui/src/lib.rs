@@ -30,6 +30,7 @@ mod dropdown;
 mod engine_gui;
 mod error_gui;
 mod framerate_gui;
+mod genworld_gui;
 mod goal_gui;
 mod graph_gui;
 mod group_gui;
@@ -133,6 +134,11 @@ static RUST_WINDOW_DESCS: &[(&str, u32, &RustWindowDesc)] = &[
     ("cheat_gui.cpp", 0, &cheat_gui::CHEATS_DESC),
     (
         "company_gui.cpp",
+        0,
+        &company_gui::finances::COMPANY_FINANCES_DESC,
+    ),
+    (
+        "company_gui.cpp",
         1,
         &company_gui::SELECT_COMPANY_LIVERY_DESC,
     ),
@@ -140,6 +146,21 @@ static RUST_WINDOW_DESCS: &[(&str, u32, &RustWindowDesc)] = &[
         "company_gui.cpp",
         2,
         &company_gui::SELECT_COMPANY_MANAGER_FACE_DESC,
+    ),
+    (
+        "company_gui.cpp",
+        3,
+        &company_gui::infrastructure::COMPANY_INFRASTRUCTURE_DESC,
+    ),
+    (
+        "company_gui.cpp",
+        4,
+        &company_gui::company_view::COMPANY_DESC,
+    ),
+    (
+        "company_gui.cpp",
+        5,
+        &company_gui::buy_company::BUY_COMPANY_DESC,
     ),
     ("console_gui.cpp", 0, &console_gui::CONSOLE_WINDOW_DESC),
     ("date_gui.cpp", 0, &date_gui::SET_DATE_DESC),
@@ -165,6 +186,14 @@ static RUST_WINDOW_DESCS: &[(&str, u32, &RustWindowDesc)] = &[
         1,
         &framerate_gui::FRAMETIME_GRAPH_WINDOW_DESC,
     ),
+    (
+        "genworld_gui.cpp",
+        0,
+        &genworld_gui::GENERATE_LANDSCAPE_DESC,
+    ),
+    ("genworld_gui.cpp", 1, &genworld_gui::HEIGHTMAP_LOAD_DESC),
+    ("genworld_gui.cpp", 2, &genworld_gui::CREATE_SCENARIO_DESC),
+    ("genworld_gui.cpp", 3, &genworld_gui::GENERATE_PROGRESS_DESC),
     ("goal_gui.cpp", 0, &goal_gui::GOALS_LIST_DESC),
     ("goal_gui.cpp", 1, &goal_gui::GOAL_QUESTION_LIST_DESC[0]),
     ("goal_gui.cpp", 2, &goal_gui::GOAL_QUESTION_LIST_DESC[1]),
@@ -405,13 +434,17 @@ static WINDOWS: RustWindows = RustWindows {
     show_bootstrap_windows: bootstrap_gui::show_bootstrap_windows,
     #[cfg(not(any(windows, feature = "freetype")))]
     show_bootstrap_windows: || openttd_kernels::services_assert::not_reached(),
+    show_buy_company_dialog: company_gui::show_buy_company_dialog,
     show_client_list: network_gui::client_list::show_client_list,
+    show_company: company_gui::show_company,
+    show_company_finances: company_gui::show_company_finances,
     show_depot_window: depot_gui::show_depot_window,
     show_end_game_chart: highscore_gui::show_end_game_chart,
     show_engine_preview_window: engine_gui::show_engine_preview_window,
     show_error_message: error_gui::show_error_message,
     show_first_error: error_gui::show_first_error,
     show_framerate_window: framerate_gui::show_framerate_window,
+    show_generate_world_progress: genworld_gui::show_generate_world_progress,
     show_goal_question: goal_gui::show_goal_question,
     show_industry_view_window: industry_gui::show_industry_view_window,
     show_join_status_window: network_gui::show_join_status_window,

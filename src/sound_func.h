@@ -19,6 +19,5 @@ void SndPlayTileFx(SoundID sound, TileIndex tile);
 void SndPlayFx(SoundID sound);
 
 void SndClickBeep();
-void SndConfirmBeep();
 
 #endif /* SOUND_FUNC_H */

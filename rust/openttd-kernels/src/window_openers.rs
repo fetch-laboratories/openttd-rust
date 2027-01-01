@@ -34,16 +34,8 @@ crate::abi::service_table! {
         pub query_callback: extern "C" fn(*mut c_void, *mut WindowRecord, bool),
         /// `ShowAIConfigWindow()`.
         pub show_ai_config_window: extern "C" fn(),
-        /// `ShowCompany(company)`.
-        pub show_company: extern "C" fn(CompanyID),
-        /// `ShowCompanyFinances(company)`.
-        pub show_company_finances: extern "C" fn(CompanyID),
-        /// `ShowCreateScenario()`.
-        pub show_create_scenario: extern "C" fn(),
         /// `ShowFoundTownWindow()`.
         pub show_found_town_window: extern "C" fn(),
-        /// `ShowGenerateLandscape()`.
-        pub show_generate_landscape: extern "C" fn(),
         /// `ShowGSConfigWindow()`.
         pub show_gs_config_window: extern "C" fn(),
         /// `ShowIndustryCargoesWindow(id)`.
@@ -60,10 +52,6 @@ crate::abi::service_table! {
         pub show_town_directory: extern "C" fn(),
         /// `ShowTownViewWindow(town)`.
         pub show_town_view_window: extern "C" fn(TownID),
-        /// `StartNewGameWithoutGUI(seed)`.
-        pub start_new_game_without_gui: extern "C" fn(u32),
-        /// `StartScenarioEditor()`.
-        pub start_scenario_editor: extern "C" fn(),
     }
 }
 
@@ -97,12 +85,6 @@ pub(crate) fn show_town_view_window(town: TownID) {
     (openers().show_town_view_window)(town);
 }
 
-/// `ShowCompany` (`company_gui.h`): shows the window with the overview of the company. It goes with
-/// #1515.
-pub fn show_company(company: CompanyID) {
-    (openers().show_company)(company);
-}
-
 /// `ShowAIConfigWindow` (`ai/ai_gui.hpp`): open the AI config window. It goes with #1578.
 pub fn show_ai_config_window() {
     (openers().show_ai_config_window)();
@@ -111,11 +93,6 @@ pub fn show_ai_config_window() {
 /// `ShowOrdersWindow` (`gui.h`): open the window with the orders of a vehicle. It goes with #1512.
 pub fn show_orders_window(v: VehicleRef) {
     (openers().show_orders_window)(v);
-}
-
-/// `ShowCreateScenario` (`genworld.h`): show the window to create a scenario. It goes with #1517.
-pub fn show_create_scenario() {
-    (openers().show_create_scenario)();
 }
 
 /// `ShowFoundTownWindow` (`gui.h`): open the window to found a town. It goes with #1514.
@@ -149,9 +126,4 @@ pub fn show_subsidies_list() {
 /// `ShowTownDirectory` (`gui.h`): open the town directory. It goes with #1514.
 pub fn show_town_directory() {
     (openers().show_town_directory)();
-}
-
-/// `StartScenarioEditor` (`genworld.h`): start with a scenario editor. It goes with #1517.
-pub fn start_scenario_editor() {
-    (openers().start_scenario_editor)();
 }

@@ -60,6 +60,7 @@ from . import (
     newgrf_industries,
     newgrf_pickers,
     newgrf_settings,
+    newgrf_snowline,
     newgrf_trams,
     objective_records,
     preload,
@@ -496,6 +497,8 @@ class Script:
     newgrf_industries: bool = False
     # Whether the save has the climate-filtered house of `newgrf_industries.py`.
     newgrf_chain_house: bool = False
+    # Whether the save has the seasonal snowline of `newgrf_snowline.py`.
+    newgrf_snowline: bool = False
     # What the save has of the first-party NewGRF of `newgrf_pickers.py`.
     pickers: newgrf_pickers.Contents | None = None
     # Whether the save has that of `drawn_industries.py`.
@@ -2613,6 +2616,12 @@ def host_client_list_steps() -> tuple[Step, ...]:
         click("reset company 1: answer No", 72, 187),
         drag("company 1: choose Reset again", (198, 185), (198, 194)),
         click("reset company 1: answer Yes", 167, 187),
+        choose(
+            "companies menu: open company 0 as spectator",
+            (MENUS["companies"], 11),
+            38,
+        ),
+        click("company 0: join company from company view (server move)", 588, 184),
     )
 
 
@@ -2655,6 +2664,18 @@ def guest_client_list_steps(server: gui_network.Admission) -> tuple[Step, ...]:
         server.frame(0, 0),
     )
     quit_chat_target = (server.quit(3), server.frame(0, 0))
+    to_spectator = (
+        server.move(2, gui_network.COMPANY_SPECTATOR),
+        server.client_info(
+            2, gui_network.COMPANY_SPECTATOR, "GuestTwo", server.GUEST_KEY
+        ),
+        server.frame(0, 0),
+    )
+    rejoined_self = (
+        server.move(2, 0),
+        server.client_info(2, 0, "GuestTwo", server.GUEST_KEY),
+        server.frame(0, 0),
+    )
     return (
         *enter,
         unseen(click("guest cannot rename the server", 204, 61)),
@@ -2687,6 +2708,17 @@ def guest_client_list_steps(server: gui_network.Admission) -> tuple[Step, ...]:
         answers(
             "server: Renamed03 leaves, closing the chat window",
             serve("server", *quit_chat_target, idle=True),
+        ),
+        choose("companies menu: open AI company 1", (MENUS["companies"], 11), 58),
+        unseen(click("company 1: AI company join button is disabled", 592, 198)),
+        answers(
+            "server: move guest to spectator",
+            serve("server", *to_spectator, idle=True),
+        ),
+        choose("companies menu: open human company 0", (MENUS["companies"], 11), 38),
+        played(
+            click("company 0: join company from company view (client move)", 381, 198),
+            serve("server", *rejoined_self),
         ),
     )
 
@@ -2996,6 +3028,106 @@ def _highscore_dat(entries: Mapping[int, tuple[tuple[str, int], ...]]) -> bytes:
             out.extend(struct.pack("<H", score))
             out.extend(b"  ")
     return bytes(out)
+
+
+def _authority_nine_companies(save: Path) -> Path:
+    """`own-scripts-april.sav` with human company 0 at exact Medium Advertising cost (11,718),
+    nine companies (`0..=8`) so `DrawRatings` overflows and resizes, all eight rating bands
+    plus unrated exclusive company 8 on town 4, and a delivered numeric cargo goal on town 3."""
+    base = played_by(0)(save)
+    data = savegame.uncompressed(base.read_bytes())
+    chunks = savegame.parse_save(data, base.name)
+    plyr = chunks["PLYR"]
+    template = dict(plyr["elements"])[1]
+    data = savegame.set_elements(
+        data,
+        "PLYR",
+        cast(list[savegame.Field], plyr["header"]),
+        {cid: template for cid in range(2, 9)},
+    )
+    expanded = save.with_name("authority-expanded.sav")
+    expanded.write_bytes(data)
+    target = save.with_name("authority-nine.sav")
+    # `PR_TOWN_ACTION` in `own-scripts-april.sav` is 750,000 (`construction_cost = 0`,
+    # `inflation_prices = 65536`): Small = 5,859 (< 11,718), Medium = 11,718 (== 11,718),
+    # Large = 26,367 (> 11,718).
+    medium_cost = (750_000 * 4) >> 8
+    ratings = (
+        -400,
+        -200,
+        0,
+        200,
+        400,
+        600,
+        800,
+        1000,
+        500,
+        500,
+        500,
+        500,
+        500,
+        500,
+        500,
+    )
+    changes = {
+        "PLYR": {
+            0: {"money": medium_cost},
+            **{cid: {"colour": cid, "is_ai": 0} for cid in range(2, 9)},
+        },
+        "CITY": {
+            # Town 3: numeric goal 20 already met (25 >= 20 -> DELIVERED).
+            3: {"goal": (0, 20, 0, 0, 0, 0), "received[1]/old_act": 25},
+            # Town 4: 8 rated companies spanning every rating band + unrated exclusive company 8.
+            4: {
+                "have_ratings": 0xFF,
+                "ratings": ratings,
+                "exclusivity": 8,
+                "exclusive_counter": 10,
+            },
+        },
+    }
+    core.patch(expanded, target, changes)
+    return target
+
+
+def _arctic_human_paused(save: Path) -> Path:
+    """`community-arctic-1970.sav` paused two ticks before 17 January with all four companies
+    human (so no AI acts during the day rollover) and exclusivity on town 0."""
+    target = save.with_name("arctic-human.sav")
+    changes = {
+        "DATE": {
+            0: {
+                "date": 719543,
+                "date_fract": 72,
+                "economy_date": 719543,
+                "economy_date_fract": 72,
+                "pause_mode": 1,
+            }
+        },
+        "PLYR": {cid: {"is_ai": 0} for cid in range(4)},
+        "CITY": {0: {"exclusivity": 1, "exclusive_counter": 10}},
+    }
+    core.patch(save, target, changes)
+    target.write_bytes(
+        core.set_ai_slots(
+            target.read_bytes(), {cid: savegame.EMPTY_AI for cid in range(4)}
+        )
+    )
+    return target
+
+
+def _editor_desert_town(save: Path) -> Path:
+    """`LATER_SAVE` with town 0's centre tile marked `TROPICZONE_DESERT` (`MAPT` bits 0..2 = 1)."""
+    data = savegame.uncompressed(save.read_bytes())
+    chunks = savegame.parse_save(data, save.name)
+    town0 = savegame.decode_element(chunks["CITY"], dict(chunks["CITY"]["elements"])[0])
+    assert town0 is not None
+    xy = int(town0["xy"])
+    mapt = bytearray(chunks["MAPT"]["raw"])
+    mapt[xy] = (mapt[xy] & ~0x3) | 1  # `TROPICZONE_DESERT`.
+    target = save.with_name("editor-desert.sav")
+    target.write_bytes(savegame.set_map_arrays(data, {"MAPT": bytes(mapt)}))
+    return target
 
 
 SCRIPTS = {
@@ -12815,6 +12947,218 @@ industry_list = CTRL+SHIFT+J
         save=SAVE,
         changes=PAUSED,
     ),
+    # Company finances and infrastructure windows: opening by hotkey, re-focusing while shaded,
+    # 3 s max_money rescale widening the window, toggling small/large unshaded and while shaded,
+    # borrowing and repaying (interval and Ctrl+max to disabled limits), infrastructure resize/
+    # wheel/scrollbar, and toggling infrastructure maintenance via console.
+    "gui-finances": Script(
+        "32bpp-optimized",
+        (
+            key("finances: open company 0 by hotkey", "f8"),
+            click("finances: shade window", 404, 30),
+            key("finances: re-focus shaded window by hotkey", "f8"),
+            pause("finances: wait 3 s for rescale_interval to widen window", 200),
+            click("finances: toggle to small size", 412, 30),
+            click("finances: toggle back to large size", 272, 30),
+            click("finances: shade window before toggle", 425, 30),
+            click("finances: toggle size while shaded (unshades to small)", 412, 30),
+            click("finances: toggle back to large size again", 272, 30),
+            click("finances: borrow one interval", 74, 338),
+            click("finances: borrow max with Ctrl", 74, 338, ctrl=True),
+            click("finances: repay one interval", 223, 338),
+            click("finances: repay max with Ctrl", 223, 338, ctrl=True),
+            click("finances: open infrastructure window", 372, 338),
+            drag("infrastructure: resize window smaller", (273, 465), (273, 420)),
+            wheel("infrastructure: scroll down by wheel", 133, 390, -4),
+            drag("infrastructure: scroll back up by scrollbar", (273, 395), (273, 372)),
+            by_console(
+                "turn economy.infrastructure_maintenance off",
+                "setting infrastructure_maintenance 0",
+            ),
+            by_console(
+                "turn economy.infrastructure_maintenance back on",
+                "setting infrastructure_maintenance 1",
+            ),
+            wheel("infrastructure: scroll down to total cost bar", 133, 390, -10),
+        ),
+        ("CmdIncreaseLoan", "CmdDecreaseLoan", "CmdChangeSetting"),
+        save=ROOT / "migration/saves/padhattan-ridge-2016.sav",
+        changes={
+            "DATE": {0: {"pause_mode": 1}},
+            "PATS": {0: {**PAUSED_WORK, "economy.infrastructure_maintenance": 1}},
+            "PLYR": {0: {"money": 6_000_000_000}},
+        },
+        files=CLEAR_CONSOLE,
+    ),
+    # Company view and buy-company windows: opening by hotkey and toolbar menus, face/livery
+    # buttons, long manager name resize, company rename, HQ build/toggle/Shift-estimate/map-click/
+    # View/Ctrl+View/Relocate/abort, live road build dirtying infrastructure, AI foreign company
+    # view and finances, Give Money (invalid and USD / rate), hostile takeover 3 s rescale,
+    # bankruptcy takeover offer (3 s skip), and completing the purchase.
+    "gui-company": Script(
+        "32bpp-optimized",
+        (
+            key("company view: open company 0 by hotkey", "f9"),
+            click("company 0: open manager face editor", 52, 193),
+            click("company 0: close manager face editor", 422, 30),
+            click("company 0: open colour scheme window", 156, 193),
+            click("company 0: close colour scheme window", 6, 207),
+            type_in(
+                "company 0: rename president to long multi-line name",
+                (260, 193),
+                "Archibald Bartholomew Wellington III",
+            ),
+            type_in("company 0: rename company", (364, 213), "Acme Freight"),
+            click("company 0: lower Build HQ button", 368, 48),
+            click("company 0: raise Build HQ button", 368, 48),
+            click("company 0: lower Build HQ button again", 368, 48),
+            with_held(
+                "shift",
+                click(
+                    "company 0: Shift+click tile estimates HQ and keeps tool active",
+                    500,
+                    320,
+                ),
+            ),
+            click("company 0: build HQ on flat tile", 500, 320),
+            click("company 0: close before clicking HQ on map", 6, 30),
+            click("map: click HQ tile to reopen company 0", 500, 320),
+            click("company 0: click View HQ to scroll viewport", 368, 282),
+            click(
+                "company 0: Ctrl+click View HQ for extra viewport",
+                368,
+                282,
+                ctrl=True,
+            ),
+            click("company 0: close extra viewport", 6, 30),
+            click("company 0: lower Relocate HQ button", 368, 296),
+            key("company 0: Escape aborts Relocate HQ", "escape"),
+            click("company 0: lower Relocate HQ button again", 368, 296),
+            click("company 0: relocate HQ to nearby flat tile", 380, 180),
+            click("company 0: open infrastructure details", 368, 366),
+            together(
+                "company 0: open road toolbar and select autoroad",
+                choose("", (MENUS["roads"], 11), 33),
+                key("", "3"),
+            ),
+            drag(
+                "company 0: build road while infrastructure window is open",
+                (540, 260),
+                (490, 285),
+                wait=2,
+            ),
+            pause("company 0: wait 1 s for infrastructure redraw_interval", 70),
+            key("close company 0 and road toolbar", "delete"),
+            choose("companies menu: open AI company 1", (MENUS["companies"], 11), 38),
+            choose(
+                "finances menu: open AI company 1 finances",
+                (MENUS["finances"], 11),
+                38,
+            ),
+            click("company 1: close finances window", 220, 30),
+            click("company 1: open hostile takeover dialog", 368, 184),
+            together(
+                "company 1: give money ignores empty/non-numeric input",
+                click("", 368, 198),
+                key("", "return"),
+            ),
+            type_in(
+                "company 1: give oversized USD amount clamps to u64::MAX / rate",
+                (368, 198),
+                "99999999999999999999",
+            ),
+            click("dismiss give money error popup", 188, 211),
+            type_in("company 1: give 50000 USD (25000 base)", (368, 198), "50000"),
+            pause(
+                "buy company (hostile): wait 3 s for rescale_interval to lower quote",
+                200,
+            ),
+            click("buy company (hostile): click No to close", 153, 365),
+            together(
+                "unpause ~20 ticks for bankruptcy takeover offer then pause",
+                key("", "f1", wait=40),
+                key("", "f1", wait=10),
+            ),
+            unseen(
+                pause(
+                    "buy company (bankrupt): wait 3 s (skips rescale)",
+                    200,
+                )
+            ),
+            click("buy company (bankrupt): click No to close", 179, 205),
+            click("close dummy AI debug window", 19, 44),
+            click("company 1: reopen hostile takeover dialog", 368, 184),
+            click("buy company: click Yes to buy company 1", 225, 365),
+        ),
+        (
+            "CmdRenamePresident",
+            "CmdRenameCompany",
+            "CmdBuildObject",
+            "CmdBuildLongRoad",
+            "CmdGiveMoney",
+            "CmdBuyCompany",
+            "CmdPause",
+        ),
+        settings={"news_display": {"company_info": "off"}},
+        save=COMPANIES_SAVE,
+        changes={
+            "DATE": {0: {"pause_mode": 1}},
+            "PATS": {
+                0: {
+                    **PAUSED_WORK,
+                    "economy.infrastructure_maintenance": 1,
+                    "economy.give_money": 1,
+                    "locale.currency": 1,
+                }
+            },
+            "PLYR": {
+                0: {"money": 2_000_000},
+                1: {
+                    "money": -50_000,
+                    "bankrupt_asked": 2,
+                    "bankrupt_timeout": 0,
+                    "bankrupt_value": 50_000,
+                },
+            },
+        },
+    ),
+    # Company view, finances, and infrastructure in Hebrew (right-to-left) with wallclock units
+    # and tram infrastructure.
+    "gui-company-right-to-left": Script(
+        "32bpp-optimized",
+        (
+            together(
+                "build tram tracks so company 0 has tram infrastructure",
+                choose("", (136, 11), 33),
+                key("", "3"),
+                drag("", (200, 300), (140, 330)),
+                key("", "delete"),
+            ),
+            key("company view: open company 0 in Hebrew", "f9"),
+            key("finances: open company 0 in Hebrew", "f8"),
+            click("finances: open infrastructure in Hebrew", 72, 338),
+            wheel(
+                "infrastructure: scroll down to see Tram pieces and Total bar",
+                140,
+                410,
+                -10,
+            ),
+        ),
+        ("CmdBuildLongRoad",),
+        settings={"misc": {"language": "hebrew.lng"}},
+        save=ROOT / "migration/saves/own-scripts-april.sav",
+        newgrf_trams=True,
+        changes={
+            "PATS": {
+                0: {
+                    "economy.timekeeping_units": 1,
+                    "economy.infrastructure_maintenance": 1,
+                }
+            },
+            "PLYR": {0: {"inaugurated_year_calendar": 2040}},
+        },
+        changed_by=played_by(0),
+    ),
     # NewGRF settings from the world generation window: filter, keys, wheel and scrollbars,
     # adding, moving and removing by button, double click and drag, a duplicate GRF ID,
     # presets saved, chosen, overwritten and deleted, two and three columns, and closing.
@@ -15080,6 +15424,306 @@ industry_list = CTRL+SHIFT+J
         },
         shows_folder=True,
     ),
+    # Town directory: all four rating icons (including boundary values), Name/Population/Rating
+    # sorts asc & desc (rated above unrated, unrated ascending by name in both directions),
+    # F hotkey, matching + empty (`STR_TOWN_DIRECTORY_NONE`) filter, Escape clear, wheel/scrollbar,
+    # resize smaller/larger, click to scroll and Ctrl+click extra viewport.
+    "gui-town-directory": Script(
+        "32bpp-optimized",
+        (
+            key("open the town directory by F5", "f5"),
+            click("town directory: sort Name descending", 36, 44),
+            click("town directory: sort Name ascending", 36, 44),
+            choose("town directory: sort by Population", (109, 44), 65),
+            click("town directory: sort Population descending", 36, 44),
+            choose("town directory: sort by Rating", (109, 44), 75),
+            click("town directory: toggle Rating sort order", 36, 44),
+            click("town directory: toggle Rating sort order back", 36, 44),
+            choose("town directory: sort by Name again", (109, 44), 55),
+            key("town directory: focus filter by F hotkey", "f"),
+            text("town directory: filter matching towns", "an"),
+            text("town directory: filter to zero matches (NONE)", "zzzz"),
+            key("town directory: clear filter with Escape (ACTION_CLEAR)", "escape"),
+            wheel("town directory: scroll down with wheel", 97, 126, -3),
+            drag("town directory: drag scrollbar thumb down", (201, 80), (201, 150)),
+            drag("town directory: resize smaller to minimum", (201, 209), (201, 100)),
+            drag("town directory: resize larger", (201, 110), (280, 300)),
+            click("town directory: click a town row to scroll main view", 97, 56),
+            click(
+                "town directory: Ctrl+click a town row for extra viewport",
+                97,
+                68,
+                ctrl=True,
+            ),
+        ),
+        save=COMPANIES_SAVE,
+        changes={
+            "DATE": {0: {"pause_mode": 1}},
+            "CITY": {
+                # Boundary values for directory rating icons: <= -200 appalling,
+                # -199..400 mediocre, > 400 good; plus tie (401 on two towns).
+                0: {"have_ratings": 1, "ratings": (-200, *([500] * 14))},
+                1: {"have_ratings": 1, "ratings": (-199, *([500] * 14))},
+                2: {"have_ratings": 1, "ratings": (400, *([500] * 14))},
+                3: {"have_ratings": 1, "ratings": (401, *([500] * 14))},
+                4: {"have_ratings": 1, "ratings": (401, *([500] * 14))},
+            },
+        },
+    ),
+    # Town view + local authority: GS text, station noise, numeric cargo goals (required &
+    # delivered), viewport wheel zoom, resize re-centre, centre view + Ctrl viewport, catchment
+    # toggle and close cleanup, 9-company DrawRatings overflow resize across all 8 rating bands
+    # + unrated exclusive company, zone toggle, strict `<` affordability (`avail == cost`),
+    # double-click guard on unavailable action, double-click fallthrough and Do It button.
+    "gui-town-authority": Script(
+        "32bpp-optimized",
+        (
+            at_tile(
+                click("open town 1 view (numeric required goal)", 320, 205), 84, 100
+            ),
+            click("town 1 view: close it", 6, 29),
+            at_tile(
+                click("open town 3 view (numeric delivered goal)", 320, 205), 39, 34
+            ),
+            click("town 3 view: close it", 6, 29),
+            at_tile(click("open town 4 view (GS text, noise)", 320, 205), 80, 36),
+            by_console(
+                "town 4 view: enable station noise (ResizeWindowAsNeeded)",
+                "setting economy.station_noise_level 1",
+            ),
+            wheel("town 4 view: wheel-zoom viewport in", 133, 84, -1),
+            wheel("town 4 view: wheel-zoom viewport out", 133, 84, 1),
+            drag(
+                "town 4 view: resize larger (OnResize re-centre)",
+                (259, 199),
+                (320, 260),
+            ),
+            drag("town 4 view: resize back to minimum", (320, 260), (259, 199)),
+            by_console(
+                "main view: pan away from town 4 before Centre click",
+                "scrollto instant 88 45",
+            ),
+            click("town 4 view: centre main view", 219, 30),
+            click("town 4 view: Ctrl+centre opens extra viewport", 219, 30, ctrl=True),
+            click("extra viewport: close it", 272, 29),
+            click("town 4 view: toggle catchment on", 126, 199),
+            click("town 4 view: toggle catchment off", 126, 199),
+            click("town 4 view: toggle catchment on before authority", 126, 199),
+            click("town 4 view: open Local Authority (9-company overflow)", 42, 199),
+            click("local authority: toggle Zone on (show_zone kdtree)", 532, 30),
+            click("local authority: toggle Zone off", 532, 30),
+            click(
+                "local authority: select Small advertising (avail > cost -> yellow)",
+                431,
+                177,
+            ),
+            click(
+                "local authority: select Medium advertising (avail == cost -> red, enabled)",
+                431,
+                187,
+            ),
+            click(
+                "local authority: select Large advertising (avail < cost -> red, disabled)",
+                431,
+                197,
+            ),
+            unseen(
+                double_click(
+                    "local authority: double-click unavailable Large (no command)",
+                    431,
+                    197,
+                )
+            ),
+            double_click(
+                "local authority: double-click affordable Small (fallthrough)", 431, 177
+            ),
+            click("local authority: single-click Do It for second Small", 424, 311),
+            click("local authority: close it", 272, 29),
+            click("town 4 view: close with catchment active (clears highlight)", 6, 29),
+        ),
+        commands=("CmdDoTownAction", "CmdChangeSetting"),
+        save=ROOT / "migration/saves/own-scripts-april.sav",
+        files=CLEAR_CONSOLE,
+        changes={"PATS": {0: PAUSED_WORK}},
+        changed_by=_authority_nine_companies,
+    ),
+    # Arctic climate + Hebrew RTL + wallclock + seasonal snowline NewGRF crossing a town's
+    # altitude across a day boundary (`REQUIRED_WINTER` -> `REQUIRED_GENERAL` via daily timer),
+    # delivered winter goal, RTL directory & authority with disabled actions (`GetNthSetBit`).
+    "gui-town-climates-rtl": Script(
+        "32bpp-optimized",
+        (
+            key("open town directory in RTL by F5", "f5"),
+            click("town directory RTL: close it", 633, 30),
+            at_tile(
+                click("open town 2 view (delivered winter, growing)", 345, 208), 59, 100
+            ),
+            at_tile(
+                click("open town 0 view (REQUIRED_WINTER before day tick)", 355, 205),
+                69,
+                75,
+            ),
+            click(
+                "main toolbar RTL: unpause across 16->17 Jan day boundary", 629, 11, 20
+            ),
+            click("main toolbar RTL: pause again after snowline drop", 629, 11),
+            click("town 0 view RTL: open Local Authority", 339, 209),
+            click("local authority RTL: select row 0 (Small advertising)", 474, 165),
+            click(
+                "local authority RTL: select row 3 (Build statue via GetNthSetBit)",
+                474,
+                195,
+            ),
+            click(
+                "local authority RTL: select row 5 (Buy rights wallclock minutes)",
+                474,
+                215,
+            ),
+            click("local authority RTL: toggle Zone on", 374, 30),
+            click("local authority RTL: toggle Zone off", 374, 30),
+        ),
+        commands=("CmdPause",),
+        settings={"misc": {"language": "hebrew.lng"}},
+        save=ROOT / "migration/saves/community-arctic-1970.sav",
+        newgrf_snowline=True,
+        files=CLEAR_CONSOLE,
+        changes={
+            "PATS": {
+                0: {
+                    **PAUSED_WORK,
+                    "economy.timekeeping_units": 1,
+                    "economy.fund_roads": 0,
+                    "economy.bribe": 0,
+                    "economy.station_noise_level": 1,
+                }
+            }
+        },
+        changed_by=_arctic_human_paused,
+    ),
+    # In-game Found Town with `TF_CUSTOM_LAYOUT`: hidden editor panes (`SZSP_HORIZONTAL`/
+    # `SZSP_VERTICAL`), size/city/layout buttons, double-click OSK mode 1 + `UpdateOSKOriginalText`
+    # on randomize + OSK cancel, custom name, Shift cost estimate (no rerandomize), place town
+    # (`CmdFoundTown` + `CcFoundTown` tool reset), Escape abort, and closing with child OSK open.
+    "gui-town-found-game": Script(
+        "32bpp-optimized",
+        (
+            choose("towns menu: open Found Town", (MENUS["towns"], 11), 38),
+            click("found town: select Small size", 36, 113),
+            click("found town: select Random size", 70, 125),
+            click("found town: select Medium size", 103, 113),
+            click("found town: toggle City on", 70, 139),
+            click("found town: toggle City off", 70, 139),
+            click("found town: select Original road layout", 36, 165),
+            click("found town: select 2x2 grid road layout", 36, 177),
+            click("found town: select 3x3 grid road layout", 103, 177),
+            click("found town: select Random road layout", 70, 189),
+            click("found town: select Better roads layout", 103, 165),
+            at_tile(click("found town: activate New Town tool", 70, 47), 98, 97),
+            double_click(
+                "found town: double-click editbox to open OSK (mode 1)", 70, 73
+            ),
+            drag("OSK: move clear of centre tile", (320, 178), (480, 330)),
+            with_held(
+                "shift",
+                click("main view: Shift+click tile for cost estimate", 320, 240),
+            ),
+            click(
+                "main view: found town while OSK open (CcFoundTown + UpdateOSKOriginalText)",
+                320,
+                240,
+            ),
+            click("OSK: type letter to dirty editbox", 390, 403),
+            click("OSK: cancel (restores updated random name)", 408, 369),
+            at_tile(click("found town: randomize town name", 70, 87), 30, 15),
+            together(
+                "found town: type custom town name",
+                click("", 129, 73),
+                text("", "Newville"),
+            ),
+            click("found town: activate New Town tool for custom name", 70, 47),
+            click("main view: place custom-named town", 320, 240),
+            click("found town: activate New Town tool before Escape", 70, 47),
+            key("found town: abort placement with Escape", "escape"),
+            double_click("found town: reopen OSK before closing parent", 70, 73),
+            click("found town: close with child OSK open", 6, 29),
+        ),
+        commands=("CmdFoundTown",),
+        save=LATER_SAVE,
+        settings={"gui": {"persistent_buildingtools": "false", "osk_activation": 1}},
+        files=CLEAR_CONSOLE,
+        changes={
+            "DATE": {0: {"pause_mode": 1}},
+            "PATS": {0: {**PAUSED_WORK, "economy.found_town": 2}},
+            "PLYR": {0: {"money": 10**9}},
+        },
+    ),
+    # Scenario editor Found Town, Town Directory (`SPR_TOWN_RATING_NA`) and desert Town View
+    # (`_town_editor_view_desc`, `TOWN_GROWTH_DESERT`): Large + 2x2 layout, Random town
+    # (`CcFoundRandomTown`), Many random towns (`GenerateTowns`), Load from file (`shows_folder`),
+    # Expand All + persistent static `expand_modes`, editor view Expand/Buildings/Roads/Catchment/
+    # Delete (`CmdDeleteTown`).
+    "gui-town-editor": Script(
+        "32bpp-optimized",
+        (
+            choose("editor toolbar: open Found Town", (433, 11), 28),
+            click("editor found town: select Large size", 36, 167),
+            click("editor found town: select 2x2 grid layout", 36, 219),
+            click("editor found town: create Random Town (CcFoundRandomTown)", 70, 61),
+            together(
+                "editor found town: create 3 many random towns (GenerateTowns)",
+                click("", 70, 75),
+                key("", "backspace"),
+                key("", "backspace"),
+                key("", "backspace"),
+                text("", "3"),
+                key("", "return"),
+            ),
+            click("editor found town: open Load from file dialog", 70, 89),
+            click("load town data dialog: close it", 197, 87),
+            click("editor found town: toggle Expand Roads off", 103, 271),
+            click("editor found town: Expand All Towns (Buildings only)", 70, 257),
+            click("editor found town: toggle Expand Buildings off", 36, 271),
+            click("editor found town: toggle Expand Roads on", 103, 271),
+            click("editor found town: close to test static expand_modes", 6, 29),
+            choose(
+                "editor toolbar: reopen Found Town (expand_modes persisted)",
+                (433, 11),
+                28,
+            ),
+            click("editor found town: close it", 6, 29),
+            choose("editor: open Town Directory (SPR_TOWN_RATING_NA)", (333, 11), 58),
+            click("editor town directory: close it", 6, 29),
+            click("open generated town editor view for clean Delete", 320, 224),
+            click(
+                "generated town editor view: Delete town (CmdDeleteTown succeeds)",
+                57,
+                191,
+            ),
+            at_tile(
+                click("open town 0 editor view (TOWN_GROWTH_DESERT)", 352, 224), 41, 87
+            ),
+            click("town 0 editor view: Expand Buildings", 114, 208),
+            click("town 0 editor view: Expand Roads", 214, 208),
+            click("town 0 editor view: Expand (Buildings+Roads)", 30, 208),
+            click("town 0 editor view: toggle Catchment on", 180, 221),
+            click("town 0 editor view: close with catchment active", 6, 29),
+        ),
+        commands=("CmdFoundTown", "CmdExpandTown", "CmdDeleteTown"),
+        save=LATER_SAVE,
+        editor=True,
+        shows_folder=True,
+        files=CLEAR_CONSOLE,
+        changes={
+            "PATS": {0: {"game_creation.landscape": 2}},
+            "CITY": {
+                0: {
+                    "goal": (0, 0, 0, 0, 0xFFFFFFFF, 0xFFFFFFFF),
+                    "received[5]/old_act": 5,
+                }
+            },
+        },
+        changed_by=_editor_desert_town,
+    ),
 }
 
 
@@ -15161,6 +15805,7 @@ def prepared_save(scenario: Scenario, script: Script, job: core.Job) -> Path:
         (script.newgrf_income, newgrf_income.income_save),
         (script.newgrf_industries, newgrf_industries.industry_save),
         (script.newgrf_chain_house, newgrf_industries.chain_house_save),
+        (script.newgrf_snowline, newgrf_snowline.snowline_save),
         (script.drawn_stations, drawn_stations.picker_save),
     ):
         if wanted:
@@ -15388,6 +16033,7 @@ def install(scenario: Scenario, run_dir: Path) -> None:
         (script.newgrf_income, newgrf_income.install_income),
         (script.newgrf_industries, newgrf_industries.install_industries),
         (script.newgrf_chain_house, newgrf_industries.install_chain_house),
+        (script.newgrf_snowline, newgrf_snowline.install_snowline),
         (script.drawn_stations, drawn_stations.install_pickers),
     ):
         if wanted:
@@ -15424,6 +16070,7 @@ def game_args(scenario: Scenario) -> list[str]:
         or script.newgrf_income
         or script.newgrf_industries
         or script.newgrf_chain_house
+        or script.newgrf_snowline
     )
     levels = "driver=1,grf=1" if has_newgrf else "driver=1"
     # `-e` after `-g`, which stands before these.
@@ -15961,6 +16608,7 @@ def check(scenario: Scenario, run: Run, mode: Mode, role: Role, result: Result) 
         or script.newgrf_income
         or script.newgrf_industries
         or script.newgrf_chain_house
+        or script.newgrf_snowline
     ):
         newgrf_drawing.check_loaded(run)
     if role == "reference":

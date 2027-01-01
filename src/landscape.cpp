@@ -30,7 +30,6 @@
 #include "object_base.h"
 #include "tree_cmd.h"
 #include "company_func.h"
-#include "company_gui.h"
 #include "saveload/saveload.h"
 #include "landscape_cmd.h"
 #include "terraform_cmd.h"
@@ -231,8 +230,6 @@ OpenTTDLandscapeLoopServices RustLandscapeLoopServices(const OpenTTDRoadCommandC
 #include "void_map.h"
 #include "rust/presentation_services.h"
 
-#include "rust/generation_services.hpp"
-
 #include "rust/landscape_generation_frame.hpp"
 
 const OpenTTDLandscapeGenerationServices &GetRustLandscapeGenerationServices() noexcept
@@ -240,9 +237,7 @@ const OpenTTDLandscapeGenerationServices &GetRustLandscapeGenerationServices() n
 	static const OpenTTDLandscapeGenerationServices services{
 		.begin_loop = [](OpenTTDGenerationLoopStorage *storage) noexcept -> const OpenTTDGenerationLoop * { return &(new (storage) RustGenerationLoop)->view; },
 		.end_loop = [](OpenTTDGenerationLoopStorage *storage) noexcept { reinterpret_cast<RustGenerationLoop *>(storage)->~RustGenerationLoop(); },
-		.increase_progress = [](OpenTTDGenerationFrame *f, uint8_t stage) noexcept { return RunGenerationProgress(f, [=] { RustIncreaseGeneratingWorldProgress(static_cast<GenWorldProgress>(stage)); }); },
 		.landscape_commands = &GetRustLandscapeCommandServices(),
-		.set_progress = [](OpenTTDGenerationFrame *f, uint8_t stage, uint32_t total) noexcept { return RunGenerationProgress(f, [=] { RustSetGeneratingWorldProgress(static_cast<GenWorldProgress>(stage), total); }); },
 		.shared = &GetRustSharedServices(),
 		.trees = &GetRustTreeServices(),
 		.water_commands = &GetRustWaterCommandServices(),

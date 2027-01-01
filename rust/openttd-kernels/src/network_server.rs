@@ -2099,13 +2099,6 @@ pub(crate) fn network_get_public_key_of_client(client_id: ClientID) -> Vec<u8> {
 
 /* Exports for the C++ faces of network_func.h. */
 
-/// `NetworkServerDoMove` for C++.
-#[expect(unsafe_code, reason = "exports the shim under its C name")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_network_server_do_move(client_id: u32, company_id: CompanyID) {
-    network_server_do_move(ClientID::from_underlying(client_id), company_id);
-}
-
 /// `NetworkGetCompanyStats` for C++, into its caller's array.
 #[expect(unsafe_code, reason = "exports the shim under its C name")]
 #[unsafe(no_mangle)]

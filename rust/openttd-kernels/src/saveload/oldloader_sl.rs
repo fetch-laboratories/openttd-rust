@@ -1391,8 +1391,7 @@ fn load_old_company_row(ls: State, c: CompanyRef) -> Result<(u16, u16), Threw> {
         skip(ls, 1)?; // avail_railtypes
     }
     let location_of_hq = read_tile()?;
-    // SAFETY: The live company's member; one field-sized store.
-    unsafe { c.location_of_hq().write(location_of_hq) };
+    c.set_location_of_hq(location_of_hq);
     if !tto {
         skip(ls, 4)?; // Shares
         skip(ls, 8)?; // junk at end of chunk

@@ -65,7 +65,6 @@ add_files(
     company_cmd.cpp
     company_cmd.h
     company_func.h
-    company_gui.cpp
     company_gui.h
     company_manager_face.h
     company_type.h
@@ -119,7 +118,6 @@ add_files(
     fontcache.h
     genworld.cpp
     genworld.h
-    genworld_gui.cpp
     gfx_func.h
     gfx_layout.h
     gfx_type.h
