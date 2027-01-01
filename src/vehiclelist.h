@@ -65,7 +65,4 @@ struct VehicleListIdentifier {
 /** A list of vehicles. */
 typedef std::vector<const Vehicle *> VehicleList;
 
-void BuildDepotVehicleList(VehicleType type, TileIndex tile, VehicleList *engine_list, VehicleList *wagon_list, bool individual_wagons = false);
-uint GetUnitNumberDigits(VehicleList &vehicles);
-
 #endif /* VEHICLELIST_H */

@@ -94,6 +94,7 @@ class PerformanceMeasurer {
 public:
 	PerformanceMeasurer(PerformanceElement elem);
 	~PerformanceMeasurer();
+	void EndDeferredVideo();
 	void SetExpectedRate(double rate);
 	static void SetInactive(PerformanceElement elem);
 	static void Paused(PerformanceElement elem);
@@ -121,5 +122,6 @@ public:
 
 void ShowFramerateWindow();
 void ProcessPendingPerformanceMeasurements();
+void ProcessPendingVideoPerformanceMeasurements();
 
 #endif /* FRAMERATE_TYPE_H */

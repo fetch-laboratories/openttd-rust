@@ -1251,7 +1251,7 @@ fn begins_to_hover(busy: bool) -> bool {
 }
 
 /// `HandleMouseEvents`: handle a mouse event from the video driver.
-pub(super) fn handle_mouse_events() {
+pub(crate) fn handle_mouse_events() {
     assert_none_borrowed();
     // World generation is multithreaded and messes with companies. But there is no company related
     // window open anyway, so _current_company is not used.

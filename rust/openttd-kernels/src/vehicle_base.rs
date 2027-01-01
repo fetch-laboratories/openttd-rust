@@ -1129,7 +1129,8 @@ impl crate::vehicle::VehicleRef {
         std::ptr::NonNull::new(read_field!(self.0.as_ptr(), first)).map(Self)
     }
     /// `Vehicle::Last`: get the last vehicle of this vehicle chain.
-    pub(crate) fn last(self) -> Self {
+    #[must_use]
+    pub fn last(self) -> Self {
         let mut v = self;
         while let Some(next) = v.next() {
             v = next;
@@ -1202,7 +1203,8 @@ impl crate::vehicle::VehicleRef {
         is_ground_vehicle(self.r#type())
     }
     /// `Vehicle::IsFrontEngine`: is the vehicle a front engine?
-    pub(crate) fn is_front_engine(self) -> bool {
+    #[must_use]
+    pub fn is_front_engine(self) -> bool {
         is_front_engine(self.is_ground_vehicle(), self.subtype())
     }
     /// `Vehicle::IsArticulatedPart`: is the vehicle an articulated part of an engine?
@@ -1225,7 +1227,11 @@ impl crate::vehicle::VehicleRef {
         self.next()
     }
     /// `Vehicle::GetFirstEnginePart`: get the first part of an articulated engine.
-    pub(crate) fn first_engine_part(self) -> Self {
+    ///
+    /// # Panics
+    /// An articulated part has no previous vehicle.
+    #[must_use]
+    pub fn first_engine_part(self) -> Self {
         let mut v = self;
         while v.is_articulated_part() {
             // The original dereferences `Previous()` unchecked; an articulated part
@@ -1994,7 +2000,8 @@ impl GroundCacheRef {
         @public get cached_weight: u32;
         /// `gcache.cached_max_te`: maximum tractive effort of consist (valid only for the first engine).
         @public get cached_max_te: u32;
-        both cached_veh_length, set_cached_veh_length: u8;
+        /// `gcache.cached_veh_length`: length of this vehicle in 1/8 tile units.
+        @public both cached_veh_length, set_cached_veh_length: u8;
         /// `gcache.cached_total_length`: length of the whole vehicle (valid only for the first engine).
         @public both cached_total_length, set_cached_total_length: u16;
         /// `gcache.last_speed`: the last speed we did display, so we only have to redraw when this

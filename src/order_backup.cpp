@@ -60,14 +60,3 @@ static RustRecordPoolBase _order_backup_pool(PoolType::Normal, openttd_rust_orde
 {
 	openttd_rust_backup_clear_user(tile.base(), user);
 }
-
-/**
- * Reset the OrderBackups from GUI/game logic.
- * @param t        The tile of the order backup.
- * @param from_gui Whether the call came from the GUI, i.e. whether
- *                 it must be synced over the network.
- */
-/* static */ void OrderBackup::Reset(TileIndex t, bool from_gui)
-{
-	openttd_rust_backup_tile_clear(t.base(), from_gui);
-}

@@ -987,14 +987,14 @@ fn mark_dirty(x: Ctx, v: R) {
 }
 
 /// `CmdMoveRailVehicle`'s arguments.
-#[derive(Clone, Copy)]
-pub(crate) struct CmdMoveRailVehicle {
+#[derive(Clone, Copy, Debug)]
+pub struct CmdMoveRailVehicle {
     /// Source vehicle index.
-    pub(crate) src_veh: VehicleID,
+    pub src_veh: VehicleID,
     /// What wagon to put the source wagon AFTER, `INVALID_VEHICLE` to make a new line.
-    pub(crate) dest_veh: VehicleID,
+    pub dest_veh: VehicleID,
     /// Move all vehicles following the source vehicle.
-    pub(crate) move_chain: bool,
+    pub move_chain: bool,
 }
 
 command_args!(CMD_MOVE_RAIL_VEHICLE: CmdMoveRailVehicle {

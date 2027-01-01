@@ -344,7 +344,8 @@ pub struct RailVehicleInfoRef(*const RailVehicleInfo);
 impl RailVehicleInfoRef {
     record_accessors! {
         self => self.0.cast_mut();
-        both image_index, set_image_index: u8;
+        /// `RailVehicleInfo::image_index`: sprite index, or custom `NewGRF` sprite sentinel.
+        @public both image_index, set_image_index: u8;
         @public both railveh_type, set_railveh_type: RailVehicleTypes as underlying;
         /// `RailVehicleInfo::cost_factor`: purchase cost factor; for multiheaded engines the sum
         /// of both engine prices.

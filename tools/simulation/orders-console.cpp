@@ -304,7 +304,12 @@ static bool OrdersScenario(std::span<std::string_view> args)
 			AutoRestoreBackup<CompanyID> company(_current_company, _local_company);
 			AutoRestoreBackup<PauseModes> pause(_pause_mode, PauseModes{PauseMode::Normal});
 			AutoRestoreBackup<bool> shift(_shift_pressed, true);
+#ifdef WITH_RUST
+			/* OrderBackup::Reset, whose body is Rust's. */
+			openttd_rust_backup_tile_clear(FIXTURE_GET(v, Tile, tile).base(), 1);
+#else
 			OrderBackup::Reset(FIXTURE_GET(v, Tile, tile));
+#endif
 			fmt::print(stderr, "ORDERS backups gui {} {}\n", before, BackupCount());
 		}
 		/* Serialize the unique backup at index zero: the pinned original's

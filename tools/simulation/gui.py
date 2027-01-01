@@ -53,6 +53,7 @@ from . import (
     newgrf_bridges,
     newgrf_cargo,
     newgrf_cursor,
+    newgrf_debug,
     newgrf_drawing,
     newgrf_income,
     newgrf_industries,
@@ -302,6 +303,26 @@ def wheel(label: str, x: int, y: int, notches: int, wait: int = 10) -> Step:
     )
 
 
+def wheel_precise(
+    label: str,
+    at: tuple[int, int],
+    notches: tuple[int, int],
+    precise: tuple[float, float],
+    wait: int = 10,
+) -> Step:
+    """Turn the wheel with distinct integer and precise SDL deltas."""
+    x, y = at
+    dx, dy = notches
+    precise_x, precise_y = precise
+    return Step(
+        label,
+        f"wheel {dx},{dy} ({precise_x},{precise_y}) at {x},{y}",
+        (f"motion {x} {y}", f"round {SETTLING}"),
+        (f"wheel {dx} {dy} {precise_x} {precise_y}", "round 1"),
+        wait,
+    )
+
+
 def key(label: str, name: str, wait: int = 10, held: int = 1) -> Step:
     """Press a key, such as `f2` or `ctrl+d`, for a number of rounds."""
     *modifiers, last = name.split("+")
@@ -462,6 +483,8 @@ class Script:
     newgrf_bridges: bool = False
     # Whether the save has that of `newgrf_cursor.py`.
     newgrf_cursor: bool = False
+    # What the save has of the first-party NewGRF of `newgrf_debug.py`.
+    debug_grf: newgrf_debug.Mode | None = None
     # Whether the save has that of `newgrf_income.py`.
     newgrf_income: bool = False
     # Whether the save has those of `newgrf_industries.py`.
@@ -776,6 +799,20 @@ def by_console(label: str, command: str) -> Step:
         text("", command, 1),
         key("", "return", 2),
         text("", "`", 2),
+    )
+
+
+def newgame_with_same_tick_resize() -> Step:
+    """Trigger a pending mode switch and clamped resize (`40x200` -> `64x200`) in one draw tick
+    so `UpdateWindows` is skipped, `anim_buf` keeps its water pixels at `64x200`, and only
+    `32bpp-anim` `PaletteAnimate` marks the screen dirty before `Paint`."""
+    down_ret, round_1, up_ret = key("", "return").act
+    return Step(
+        "console: new game with same-tick resize",
+        "newgame 1 with clamped resize 40x200 in the same draw tick",
+        (*key("", "backquote").act, "round 2", *text("", "newgame 1").act, "round 1"),
+        (down_ret, "resize 40 200", "system", round_1, up_ret, "round 2"),
+        10,
     )
 
 
@@ -5861,10 +5898,15 @@ giant_screenshot = SHIFT+X
             click("game options: turn to graphics", 240, 81),
             click("game options: double the interface size", 283, 127, 30),
             move("move the large cursor", 200, 400),
+            key("close the game options", "delete"),
+            WATER,
+            resize("shrink window to 64 by 200 over water", 64, 200),
+            newgame_with_same_tick_resize(),
         ),
         ("CmdBuildTrainDepot", "CmdBuildVehicle", "CmdMoveRailVehicle"),
         settings={"gui": {"newgrf_developer_tools": "true"}},
         save=LATER_SAVE,
+        files=CLEAR_CONSOLE,
     ),
     # What the back-end of `opengl.rs` draws, by each of its three programs. This one has a
     # buffer of its own for the colours that the palette animates, and both stay mapped. The
@@ -5952,13 +5994,20 @@ giant_screenshot = SHIFT+X
             resize("resize the window back to 640 by 480 again", 640, 480),
             with_system(click("game options: turn full screen on", 143, 262)),
             key("close the game options", "delete"),
+            wheel_precise(
+                "scroll map by precise wheel deltas", (320, 240), (0, 0), (1.5, -2.5)
+            ),
             key("end the pause", "f1"),
             key("fast forward by holding Tab", "tab", wait=10, held=30),
         ),
         ("CmdPause",),
         settings={
             "misc": {"rightclick_emulate": "true"},
-            "gui": {"fast_forward_speed_limit": 300, "scroll_mode": 0},
+            "gui": {
+                "fast_forward_speed_limit": 300,
+                "scroll_mode": 0,
+                "scrollwheel_scrolling": 1,
+            },
         },
         video_params=("no_mouse_capture",),
     ),
@@ -9157,7 +9206,8 @@ industry_list = CTRL+SHIFT+J
     ),
     # Road, ship and aircraft depots with custom NewGRF widths (`_consistent_train_width == 0`),
     # loaded cargo tooltips, multi-column resize, vertical vs horizontal flags, hidden hangar
-    # rename, and `OrderBackup::Reset(tile)` on close separated from reopening.
+    # rename, and `OrderBackup::Reset` on open (`INVALID_TILE`, across depots) and on close
+    # (`tile`, separated from reopening).
     "gui-depot-types": Script(
         "32bpp-optimized",
         (
@@ -9200,11 +9250,41 @@ industry_list = CTRL+SHIFT+J
             # Cargo icon overlays in road depot (OnMouseLoop).
             SHOW_CARGO,
             HIDE_CARGO,
-            # OrderBackup::Reset(tile) on close: sell patched vehicle 60 (unit 29, orders 41, now
-            # wrapped to row 1 col 0 at 46, 62), close depot (posts CmdClearOrderBackup), then
-            # issue CmdStartStopVehicle from the open bus window BEFORE reopening the depot.
+            # OrderBackup::Reset(INVALID_TILE, true) on open: copy-clone patched vehicle 60
+            # (orders 41) and sell the clone (creates OrderBackup on tile 14152), then open the
+            # ship depot while the road depot stays open (posts CmdClearOrderBackup for tile 14152)
+            # before an intervening command from the open bus window.
+            together(
+                "road depot: copy-clone patched vehicle 60 and close cloned view",
+                click("", 218, 125),  # WID_D_CLONE
+                click("", 46, 62),  # clone vehicle 60 (unit 29, orders 41)
+                click("", 256, 140),  # close cloned view
+            ),
             drag(
-                "road depot: sell patched vehicle 60 (creates OrderBackup)",
+                "road depot: sell second ordered vehicle (creates OrderBackup on tile 14152)",
+                (108, 62),
+                (321, 56),
+            ),
+            at_tile(
+                click(
+                    "main view: open ship depot while road depot stays open (resets OrderBackup across depots)",
+                    320,
+                    240,
+                ),
+                40,
+                94,
+            ),
+            click(
+                "bus view: toggle bus between ship depot open and road depot close (orders CmdClearOrderBackup)",
+                111,
+                245,
+            ),
+            click("ship depot: close it", 256, 140),
+            # OrderBackup::Reset(tile) on close: sell the remaining ordered vehicle (orders 41, at
+            # row 1 col 0 = 46, 62), close depot (posts CmdClearOrderBackup), then issue
+            # CmdStartStopVehicle from the open bus window BEFORE reopening the depot.
+            drag(
+                "road depot: sell remaining ordered vehicle (creates OrderBackup)",
                 (46, 62),
                 (321, 56),
             ),
@@ -12562,6 +12642,289 @@ industry_list = CTRL+SHIFT+J
         ),
         files=CONTENT_DEMO_AI_FILES,
     ),
+    # NewGRF debug/inspector windows (#1518 PR 2-s): exercises every reachable NIFeature
+    # (articulated train & road vehicle chain, ship, industry tile -> industry with all 5
+    # sections & pinned 15.3 GSF_FAKE_TOWNS Parent no-op, airport tile -> visible 0x60 row
+    # click-loop off-by-one quirk -> airport with PSA, station, road stop, house, object,
+    # road type, rail type), 0x60+x hex query & invalid hex, resize, closing with query open,
+    # and demolishing an inspected tile (DeleteNewGRFInspectWindow + WC_LAND_INFO invalidation).
+    "gui-newgrf-inspect": Script(
+        "32bpp-optimized",
+        (
+            # 1. Articulated 14-part monorail train (_newgrf_inspect_chain_desc).
+            together(
+                "buy 14-part articulated monorail train",
+                at_tile(click("", 320, 240, 4), 66, 18),
+                click("", 76, 161, 4),
+                double_click("", 477, 102, 6),
+            ),
+            click("train window: open NewGRF inspect", 202, 176),
+            # Step chain forward into overflow (skip > 0) and back once.
+            together(
+                "train inspect: step chain next 8 times into overflow",
+                *(click("", 34, 62, 2),) * 8,
+            ),
+            click("train inspect: step chain prev", 20, 62),
+            # Click non-0x60 variable row (line 1: var 0x40 at y = 73 + 2 + 1*12 + 6 = 93) -> no query.
+            unseen(click("train inspect: click non-0x60 variable row", 120, 93)),
+            # Click 0x60+x variable row (line 15: var 0x60 at y = 73 + 2 + 15*12 + 6 = 261):
+            # invalid hex ("zz") is ignored; valid hex ("3a" = MAIL_VAN) returns 7 remaining
+            # mail vans in the consist (proving the resolver receives the parameter).
+            together(
+                "train inspect: var 0x60 invalid hex ignored",
+                click("", 120, 261, 4),
+                text("", "zz", 2),
+                key("", "return", 6),
+            ),
+            together(
+                "train inspect: var 0x60 set hex param 3a",
+                click("", 120, 261, 4),
+                text("", "3a", 2),
+                key("", "return", 6),
+            ),
+            # Scroll down with wheel & scrollbar to view Badges (StrMakeValid) & unmasked Callbacks.
+            wheel(
+                "train inspect: scroll down to badges and unmasked callbacks",
+                200,
+                180,
+                -14,
+            ),
+            click("train inspect: scroll up via scrollbar arrow", 406, 80),
+            # Resize smaller, then larger.
+            drag("train inspect: resize smaller", (406, 318), (320, 200)),
+            drag("train inspect: resize larger", (320, 209), (450, 360)),
+            # Open query child on var 0x60 and close window with query open.
+            wheel("train inspect: scroll back to top", 200, 180, 20),
+            click("train inspect: open var 0x60 query child", 120, 261),
+            click("train inspect: close window with query open", 19, 44),
+            key("close train setup windows", "shift+delete"),
+            # 2. Articulated 3-part road vehicle (_newgrf_inspect_chain_desc, VEH_ROAD).
+            together(
+                "buy 3-part articulated road vehicle",
+                at_tile(click("", 320, 240, 4), 41, 11),
+                click("", 71, 115, 4),
+                wheel("", 454, 127, -30, 4),
+                double_click("", 454, 166, 6),
+            ),
+            click("bus window: open NewGRF inspect", 202, 130),
+            click("bus inspect: step chain next", 31, 61),
+            key("close bus windows", "shift+delete"),
+            # 3. Ship 2 (_newgrf_inspect_desc with WID_NGRFI_PARENT enabled).
+            together(
+                "open Ship 2 window",
+                key("", "shift+f3", 4),
+                click("", 400, 95, 6),
+            ),
+            click("ship window: open NewGRF inspect", 202, 276),
+            unseen(click("ship inspect: click parent (self)", 353, 44)),
+            key("close ship windows", "shift+delete"),
+            # 3b. Aircraft 3 (aircraft resolver var 0x44 = 00000101 vs ship's ffffffff).
+            together(
+                "open Aircraft 3 window",
+                key("", "shift+f4", 4),
+                click("", 400, 180, 6),
+            ),
+            click("aircraft window: open NewGRF inspect", 202, 276),
+            key("close aircraft windows", "shift+delete"),
+            # 4. Industry tile (70, 71) -> Parent -> Factory industry (all 5 sections) -> Parent no-op.
+            *land_info({"industry tile": (70, 71)}),
+            click("land info: open industry tile inspect", 203, 30),
+            click("industry tile inspect: open parent industry", 551, 30),
+            wheel("industry inspect: scroll to PSA", 200, 180, -24),
+            wheel("industry inspect: scroll to badges and properties", 200, 180, -64),
+            wheel(
+                "industry inspect: scroll to properties tail and callbacks",
+                200,
+                180,
+                -25,
+            ),
+            unseen(
+                click(
+                    "industry inspect: click parent (GSF_FAKE_TOWNS 15.3 no-op)",
+                    353,
+                    44,
+                )
+            ),
+            key("close industry inspect windows", "shift+delete"),
+            # 5. Airport tile (103, 14) -> click visible 0x60 row (unavailable 0x40 off-by-one quirk)
+            # -> Parent -> Airport with PSA. (Land Info cursor remains active across shift+delete.)
+            at_tile(click("land info: airport tile", 320, 240), 103, 14),
+            click("land info: open airport tile inspect", 215, 30),
+            # Panel top is y=38, frametext.top=2, step=12 -> visible line 5 (0x60) is y = 38+2+5*12+6 = 106.
+            unseen(
+                click(
+                    "airport tile inspect: click visible 0x60 row (no query due to unavailable 0x40)",
+                    300,
+                    106,
+                )
+            ),
+            click("airport tile inspect: open parent airport", 563, 30),
+            wheel("airport inspect: scroll to PSA and badges", 200, 180, -10),
+            key("close airport inspect windows", "shift+delete"),
+            # 6. Station, road stop, house, object, road type, rail type + demolish inspected rail.
+            at_tile(click("land info: station tile", 320, 240), 110, 7),
+            click("land info: open station inspect", 215, 30),
+            key("close station inspect", "delete"),
+            at_tile(click("land info: road stop tile", 320, 240), 111, 8),
+            click("land info: open road stop inspect", 215, 30),
+            key("close road stop inspect", "delete"),
+            at_tile(click("land info: house tile", 320, 240), 114, 7),
+            click("land info: open house inspect", 235, 30),
+            key("close house inspect", "delete"),
+            at_tile(click("land info: object tile", 320, 240), 81, 6),
+            click("land info: open object inspect", 158, 30),
+            key("close object inspect", "delete"),
+            at_tile(click("land info: road tile", 320, 240), 103, 8),
+            click("land info: open road type inspect", 215, 30),
+            key("close road type inspect", "delete"),
+            at_tile(click("land info: rail tile", 320, 240), 65, 7),
+            click("land info: open rail type inspect", 179, 30),
+            # Shrink rail inspect vertically so tile (65, 7) at (320, 240) is visible for demolition.
+            drag(
+                "rail inspect: shrink so rail tile is unobstructed",
+                (580, 308),
+                (580, 150),
+            ),
+            # Demolish the inspected rail tile while both Land Info and Inspect are open.
+            key("open rail toolbar", "shift+f7"),
+            click("rail toolbar: choose demolition", 410, 49),
+            click(
+                "main view: demolish inspected rail tile (closes inspect & invalidates land info)",
+                320,
+                240,
+            ),
+        ),
+        ("CmdBuildVehicle", "CmdClearArea"),
+        settings={"gui": {"newgrf_developer_tools": "true"}},
+        save=newgrf_drawing.SAVE,
+        debug_grf="inspect",
+        files=CLEAR_CONSOLE,
+    ),
+    # Sprite aligner window (#1518 PR 2-s): previous/next wrap, goto (Action 5, Action A,
+    # No-Action, out-of-range), picker & list scroll, offset nudging with/without Ctrl,
+    # relative reset, centre/crosshair toggles, zoom buttons & zoom_min/max clamping, resize,
+    # and closing with the Goto query child open.
+    "gui-sprite-aligner": Script(
+        "32bpp-optimized",
+        (
+            menu("help"),
+            click("help menu: open sprite aligner", 560, 108),
+            # Wrap across 0 -> GetMaxSpriteID() - 1 (No-Action), then wrap back with Next.
+            click("sprite aligner: previous wraps across 0", 50, 52),
+            click("sprite aligner: next wraps to start", 216, 52),
+            click("sprite aligner: next sprite", 216, 52),
+            # Goto: recolour sprite 775 skips to normal Action A sprite 805; Previous and Next
+            # skip across the recolour range (805 -> 774 -> 805); In4x clips 805 at panel edges;
+            # then Action 5 (4900), No-Action (6280), and out-of-range (999999) wrapping to 0.
+            together(
+                "sprite aligner: goto 775 (skips recolour to Action A 805)",
+                click("", 133, 52, 4),
+                text("", "775", 2),
+                key("", "return", 6),
+            ),
+            click("sprite aligner: previous skips recolour to 774", 50, 52),
+            click("sprite aligner: next skips recolour to 805", 216, 52),
+            click(
+                "sprite aligner: zoom In4x clips sprite 805 at panel edges", 327, 282
+            ),
+            click("sprite aligner: restore Normal zoom", 327, 306),
+            together(
+                "sprite aligner: goto 4900 (Action 5)",
+                click("", 133, 52, 4),
+                text("", "4900", 2),
+                key("", "return", 6),
+            ),
+            together(
+                "sprite aligner: goto 6280 (No-Action)",
+                click("", 133, 52, 4),
+                text("", "6280", 2),
+                key("", "return", 6),
+            ),
+            together(
+                "sprite aligner: goto 999999 (out-of-range wraps to 0)",
+                click("", 133, 52, 4),
+                text("", "999999", 2),
+                key("", "return", 6),
+            ),
+            # Scroll so the 18-sprite stacked object at (81, 6) sits beside SpriteAlignerWindow
+            # around (520, 220), pick it (filling >15 rows in WID_SA_LIST), scroll WID_SA_LIST,
+            # and select a scrolled row (also testing MarkWholeScreenDirty when nudged below).
+            by_console(
+                "scroll stacked object beside sprite aligner", "scrollto instant 86 1"
+            ),
+            click("sprite aligner: activate picker", 327, 52),
+            click("main view: pick stacked object sprites", 480, 228),
+            wheel("sprite aligner: scroll picked list down", 320, 160, -4),
+            click("sprite aligner: select a scrolled picked sprite", 320, 82),
+            # Centre and crosshair toggles.
+            click("sprite aligner: toggle centre off", 50, 342),
+            click("sprite aligner: toggle crosshair off", 216, 342),
+            click("sprite aligner: toggle centre on", 50, 342),
+            click("sprite aligner: toggle crosshair on", 216, 342),
+            # Zoom buttons (In2x..Out8x; In4x/Normal tested on clipped sprite 805 above) and nudging.
+            click("sprite aligner: zoom In2x", 327, 294),
+            click("sprite aligner: zoom Out2x", 327, 318),
+            click("sprite aligner: nudge up", 133, 67),
+            click("sprite aligner: nudge left", 15, 183),
+            click("sprite aligner: nudge down", 133, 298),
+            click("sprite aligner: nudge right", 251, 183),
+            with_ctrl(click("sprite aligner: nudge up x8", 133, 67)),
+            with_ctrl(click("sprite aligner: nudge right x8", 251, 183)),
+            click("sprite aligner: reset relative offsets", 133, 342),
+            click("sprite aligner: zoom Out4x", 327, 330),
+            click("sprite aligner: zoom Out8x", 327, 342),
+            # Restrict zoom_min/zoom_max via console so OnInvalidateData disables & clamps zoom.
+            by_console("set zoom_min 1", "setting gui.zoom_min 1"),
+            by_console("set zoom_max 3", "setting gui.zoom_max 3"),
+            # Resize larger and back to minimal size.
+            drag("sprite aligner: resize larger", (405, 356), (460, 420)),
+            drag("sprite aligner: resize back to minimal", (460, 412), (390, 330)),
+            # Open Goto query child and close SpriteAlignerWindow with child open.
+            click("sprite aligner: open goto query", 133, 52),
+            click("sprite aligner: close with query open", 6, 30),
+        ),
+        settings={"gui": {"newgrf_developer_tools": "true"}},
+        save=LATER_SAVE,
+        debug_grf="aligner",
+        files=CLEAR_CONSOLE,
+    ),
+    # NewGRF inspect chain and sprite aligner in Hebrew RTL (#1518 PR 2-s): observes
+    # DrawVehicleChainWidget RTL highlight rect (r.right - sel_end + skip with skip > 0) and
+    # SpriteAlignerWindow NWID_HORIZONTAL_LTR keeping Left/Sprite/Right in LTR order.
+    "gui-newgrf-debug-rtl": Script(
+        "32bpp-optimized",
+        (
+            together(
+                "buy 14-part articulated monorail train in RTL",
+                at_tile(click("", 320, 240, 4), 66, 18),
+                click("", 563, 161, 4),
+                double_click("", 163, 102, 6),
+            ),
+            click("train window RTL: open NewGRF inspect", 325, 176),
+            # Step chain next 8 times into overflow (skip > 0) and back once in RTL.
+            together(
+                "train inspect RTL: step chain next 8 times into overflow",
+                *(click("", 619, 194, 2),) * 8,
+            ),
+            click("train inspect RTL: step chain prev", 633, 194),
+            key("close train windows in RTL", "shift+delete"),
+            click("help menu in RTL", 10, 11, 4),
+            click("help menu: open sprite aligner in RTL", 70, 108),
+            click("sprite aligner RTL: next sprite", 406, 52),
+            click("sprite aligner RTL: nudge left (LTR button)", 367, 183),
+            click("sprite aligner RTL: nudge right (LTR button)", 624, 183),
+            click("sprite aligner RTL: toggle centre", 586, 342),
+            click("sprite aligner RTL: toggle crosshair", 406, 342),
+        ),
+        ("CmdBuildVehicle",),
+        settings={
+            "misc": {"language": "hebrew.lng"},
+            "gui": {"newgrf_developer_tools": "true"},
+        },
+        save=newgrf_drawing.SAVE,
+        debug_grf="inspect",
+        files=CLEAR_CONSOLE,
+    ),
 }
 
 
@@ -12645,6 +13008,8 @@ def prepared_save(scenario: Scenario, script: Script, job: core.Job) -> Path:
     ):
         if wanted:
             save = change(save, save.parent)
+    if script.debug_grf:
+        save = newgrf_debug.save_for(save, save.parent, script.debug_grf)
     if script.pickers:
         save = newgrf_pickers.picker_save(save, save.parent, script.pickers)
     if script.changes:
@@ -12846,6 +13211,7 @@ def install(scenario: Scenario, run_dir: Path) -> None:
         (script.newgrf_bridges, newgrf_bridges.install_bridges),
         (script.drawn_industries, drawn_industries.install_file),
         (script.newgrf_cursor, newgrf_cursor.install_cursor),
+        (script.debug_grf, newgrf_debug.install_debug),
         (script.newgrf_income, newgrf_income.install_income),
         (script.newgrf_industries, newgrf_industries.install_industries),
         (script.drawn_stations, drawn_stations.install_pickers),
@@ -12883,6 +13249,7 @@ def game_args(scenario: Scenario) -> list[str]:
         or script.newgrf_trams
         or script.newgrf_bridges
         or script.newgrf_cursor
+        or script.debug_grf
         or script.newgrf_income
         or script.newgrf_industries
     )
@@ -13358,6 +13725,7 @@ def check(scenario: Scenario, run: Run, mode: Mode, role: Role, result: Result) 
         or script.newgrf_trams
         or script.newgrf_bridges
         or script.newgrf_cursor
+        or script.debug_grf
         or script.newgrf_income
         or script.newgrf_industries
     ):

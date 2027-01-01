@@ -15,17 +15,13 @@
 
 #include "rust/vehicle_transaction_ffi.h"
 #include "rust/vehicle_services.h"
-static void SelectionListClear(void *list) noexcept { static_cast<VehicleList *>(list)->clear(); }
-static void SelectionListPush(void *list, OpenTTDVehicle *v) noexcept { static_cast<VehicleList *>(list)->push_back(VehicleOf(v)); }
 const OpenTTDVehicleSelectionServices &GetRustVehicleSelectionServices() noexcept
 {
 	static const OpenTTDVehicleSelectionServices services{
 		.groups = &FleetGroupServices(),
+		.shared = &GetRustSharedServices(),
 		.transactions = &FleetTransactionServices(),
 		.vehicles = &GetRustVehicleServices(),
-		.shared = &GetRustSharedServices(),
-		.list_clear = SelectionListClear,
-		.list_push = SelectionListPush,
 	};
 	return services;
 }
@@ -46,19 +42,6 @@ WindowNumber VehicleListIdentifier::ToWindowNumber() const
 	static_assert(VLT_END <= (1 <<  3));
 
 	return c << 28 | this->type << 23 | this->vtype << 26 | this->index;
-}
-
-/**
- * Generate a list of vehicles inside a depot.
- * @param type    Type of vehicle
- * @param tile    The tile the depot is located on
- * @param engines Pointer to list to add vehicles to
- * @param wagons  Pointer to list to add wagons to (can be nullptr)
- * @param individual_wagons If true add every wagon to \a wagons which is not attached to an engine. If false only add the first wagon of every row.
- */
-void BuildDepotVehicleList(VehicleType type, TileIndex tile, VehicleList *engines, VehicleList *wagons, bool individual_wagons)
-{
-	openttd_rust_vehicle_depot_list(&GetRustVehicleSelectionServices(), type, tile.base(), engines, wagons, individual_wagons);
 }
 
 #include "rust/service_table_check.hpp"

@@ -1261,10 +1261,16 @@ fn prepare_context() {
     blend_func(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 }
 
+#[cfg(all(feature = "sdl2", not(openttd_dedicated)))]
+pub(crate) use gl::OGLProc;
+
 /// `Create`: create and initialize the singleton back-end class. `get_proc` is the callback to
 /// get an `OpenGL` function from the OS driver.
 #[expect(unsafe_code, reason = "stores the module's static")]
-fn create(get_proc: GetOGLProcAddressProc, screen_res: Dimension) -> Result<(), &'static str> {
+pub(crate) fn create(
+    get_proc: GetOGLProcAddressProc,
+    screen_res: Dimension,
+) -> Result<(), &'static str> {
     destroy();
 
     set_get_proc_address(get_proc);
@@ -1276,12 +1282,12 @@ fn create(get_proc: GetOGLProcAddressProc, screen_res: Dimension) -> Result<(), 
 }
 
 /// `Destroy`: free resources and destroy singleton back-end class.
-fn destroy() {
+pub(crate) fn destroy() {
     drop(INSTANCE.take());
 }
 
 /// `GetDriverName`: `join` makes the name of the renderer and the version, with ", " between them.
-fn get_driver_name(join: impl FnOnce(&[u8], &[u8])) {
+pub(crate) fn get_driver_name(join: impl FnOnce(&[u8], &[u8])) {
     with_gl_strings([GL_RENDERER, GL_VERSION], |[renderer, version]| {
         /* Skipping GL_VENDOR as it tends to be "obvious" from the renderer and version data, and just makes the string pointlessly longer */
         join(
@@ -1293,7 +1299,7 @@ fn get_driver_name(join: impl FnOnce(&[u8], &[u8])) {
 
 /// `PopulateCursorCache`: copy the cursor and cache its sprites. No borrow of the back-end lasts
 /// while a sprite is loaded, which can show an error or load another sprite.
-fn populate_cursor_cache() {
+pub(crate) fn populate_cursor_cache() {
     with_backend(|backend| {
         if CLEAR_CURSOR_CACHE.load(Relaxed) {
             /* We have a pending cursor cache clear to do first. */
@@ -1708,6 +1714,46 @@ impl Drop for OpenGLSprite {
     }
 }
 
+/// `OpenGLBackend::UpdatePalette`.
+pub(crate) fn update_palette(colours: &[Colour], first: u32) {
+    with_backend(|backend| backend.update_palette(colours, first));
+}
+
+/// `OpenGLBackend::Resize`.
+pub(crate) fn resize(w: i32, h: i32, force: bool) -> bool {
+    with_backend(|backend| backend.resize(w, h, force))
+}
+
+/// `OpenGLBackend::Paint`.
+pub(crate) fn paint() {
+    with_backend(|backend| backend.paint());
+}
+
+/// `OpenGLBackend::DrawMouseCursor`.
+pub(crate) fn draw_mouse_cursor() {
+    with_backend(OpenGLBackend::draw_mouse_cursor);
+}
+
+/// `OpenGLBackend::GetVideoBuffer`.
+pub(crate) fn get_video_buffer() -> *mut c_void {
+    with_backend(OpenGLBackend::get_video_buffer)
+}
+
+/// `OpenGLBackend::GetAnimBuffer`.
+pub(crate) fn get_anim_buffer() -> *mut c_void {
+    with_backend(OpenGLBackend::get_anim_buffer)
+}
+
+/// `OpenGLBackend::ReleaseVideoBuffer`.
+pub(crate) fn release_video_buffer(update_rect: &Rect) {
+    with_backend(|backend| backend.release_video_buffer(update_rect));
+}
+
+/// `OpenGLBackend::ReleaseAnimBuffer`.
+pub(crate) fn release_anim_buffer(update_rect: &Rect) {
+    with_backend(|backend| backend.release_anim_buffer(update_rect));
+}
+
 /* Exports for opengl.h. */
 
 /// `OpenGLBackend::Create`: a null span on success, or an error message that lives for the
@@ -1757,28 +1803,28 @@ unsafe extern "C" fn openttd_rust_opengl_update_palette(
 ) {
     // SAFETY: This function's contract.
     let colours = unsafe { ffi_slice(pal.add(first as usize), length as usize) };
-    with_backend(|backend| backend.update_palette(colours, first));
+    update_palette(colours, first);
 }
 
 /// `OpenGLBackend::Resize`.
 #[expect(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
 extern "C" fn openttd_rust_opengl_resize(w: i32, h: i32, force: u8) -> u8 {
-    with_backend(|backend| backend.resize(w, h, force != 0)).into()
+    resize(w, h, force != 0).into()
 }
 
 /// `OpenGLBackend::Paint`.
 #[expect(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
 extern "C" fn openttd_rust_opengl_paint() {
-    with_backend(|backend| backend.paint());
+    paint();
 }
 
 /// `OpenGLBackend::DrawMouseCursor`.
 #[expect(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
 extern "C" fn openttd_rust_opengl_draw_mouse_cursor() {
-    with_backend(OpenGLBackend::draw_mouse_cursor);
+    draw_mouse_cursor();
 }
 
 /// `OpenGLBackend::PopulateCursorCache`.
@@ -1792,28 +1838,28 @@ extern "C" fn openttd_rust_opengl_populate_cursor_cache() {
 #[expect(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
 extern "C" fn openttd_rust_opengl_get_video_buffer() -> *mut c_void {
-    with_backend(OpenGLBackend::get_video_buffer)
+    get_video_buffer()
 }
 
 /// `OpenGLBackend::GetAnimBuffer`.
 #[expect(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
 extern "C" fn openttd_rust_opengl_get_anim_buffer() -> *mut c_void {
-    with_backend(OpenGLBackend::get_anim_buffer)
+    get_anim_buffer()
 }
 
 /// `OpenGLBackend::ReleaseVideoBuffer`.
 #[expect(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
 extern "C" fn openttd_rust_opengl_release_video_buffer(update_rect: &Rect) {
-    with_backend(|backend| backend.release_video_buffer(update_rect));
+    release_video_buffer(update_rect);
 }
 
 /// `OpenGLBackend::ReleaseAnimBuffer`.
 #[expect(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
 extern "C" fn openttd_rust_opengl_release_anim_buffer(update_rect: &Rect) {
-    with_backend(|backend| backend.release_anim_buffer(update_rect));
+    release_anim_buffer(update_rect);
 }
 
 /// `HasStringInExtensionList`, for the list of the Windows driver's own extensions.

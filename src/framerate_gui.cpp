@@ -41,6 +41,9 @@
 static std::mutex _sound_perf_lock;
 static std::atomic<bool> _sound_perf_pending;
 static std::vector<TimingMeasurement> _sound_perf_measurements;
+static std::mutex _video_perf_lock;
+static std::atomic<bool> _video_perf_pending;
+static std::vector<TimingMeasurement> _video_perf_measurements;
 
 /**
  * Private declarations for performance measurement implementation
@@ -280,6 +283,21 @@ PerformanceMeasurer::~PerformanceMeasurer()
 		return;
 	}
 	_pf_data[this->elem].Add(this->start_time, GetPerformanceTimer());
+}
+
+/**
+ * Finish a PFE_VIDEO measurement made on the main thread while a game thread runs, queueing the
+ * timestamps under a lock so the next draw tick can publish them to _pf_data under the game-state
+ * lock instead of racing with `fps` on the game thread.
+ */
+void PerformanceMeasurer::EndDeferredVideo()
+{
+	TimingMeasurement end = GetPerformanceTimer();
+	std::lock_guard lk(_video_perf_lock);
+	if (_video_perf_measurements.size() >= NUM_FRAMERATE_POINTS * 2) return;
+	_video_perf_measurements.push_back(this->start_time);
+	_video_perf_measurements.push_back(end);
+	_video_perf_pending.store(true, std::memory_order_release);
 }
 
 /** Set the rate of expected cycles per second of a performance element. */
@@ -1074,5 +1092,21 @@ void ProcessPendingPerformanceMeasurements()
 		}
 		_sound_perf_measurements.clear();
 		_sound_perf_pending.store(false, std::memory_order_relaxed);
+	}
+}
+
+/**
+ * Drain queued PFE_VIDEO measurements into _pf_data under the game-state lock at the start of the
+ * next draw tick.
+ */
+void ProcessPendingVideoPerformanceMeasurements()
+{
+	if (_video_perf_pending.load(std::memory_order_acquire)) {
+		std::lock_guard lk(_video_perf_lock);
+		for (size_t i = 0; i < _video_perf_measurements.size(); i += 2) {
+			_pf_data[PFE_VIDEO].Add(_video_perf_measurements[i], _video_perf_measurements[i + 1]);
+		}
+		_video_perf_measurements.clear();
+		_video_perf_pending.store(false, std::memory_order_relaxed);
 	}
 }

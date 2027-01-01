@@ -114,8 +114,8 @@ use crate::vehicle_base::{TILE_AXIAL_DISTANCE, TILE_CORNER_DISTANCE, VehState};
 use crate::vehicle_func::{has_vehicle_on_tile, vehicles_on_tile};
 use crate::vehicle_type::{AccelerationModel, VehicleType};
 use crate::viewport::mark_tile_dirty_by_tile;
+use crate::window::installed::show_depot_window;
 use crate::window_func::invalidate_window_data;
-use crate::window_openers::show_depot_window;
 use crate::window_type::{WindowClass, WindowNumber};
 use crate::witness as w;
 

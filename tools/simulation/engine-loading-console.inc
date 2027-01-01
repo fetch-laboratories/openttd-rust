@@ -91,7 +91,7 @@ static void LoadingInspect()
 		}
 	}
 	for (uint16_t local : {302, 304, 309, 314}) LoadingRequire(EngineFields(LoadingEngine(1, VEH_TRAIN, local)).info.climates.None(), "disabled-cargo-or-label");
-	LoadingRequire(EngineFields(LoadingEngine(1, VEH_TRAIN, 301)).info.cargo_type == passengers && EngineFields(LoadingEngine(1, VEH_TRAIN, 301)).info.refit_mask == 0 && LoadingEngine(1, VEH_TRAIN, 301)->IsEnabled(), "empty-refit");
+	LoadingRequire(EngineFields(LoadingEngine(1, VEH_TRAIN, 301)).info.cargo_type == passengers && EngineFields(LoadingEngine(1, VEH_TRAIN, 301)).info.refit_mask == 0 && FixtureEngineEnabled(LoadingEngine(1, VEH_TRAIN, 301)), "empty-refit");
 	LoadingRequire(EngineFields(LoadingEngine(1, VEH_TRAIN, 312)).info.cargo_type == passengers && EngineFields(LoadingEngine(1, VEH_TRAIN, 312)).info.refit_mask == _cargo_mask, "unset-refit");
 	LoadingRequire(EngineFields(LoadingEngine(1, VEH_TRAIN, 313)).info.cargo_type == mail && EngineFields(LoadingEngine(1, VEH_TRAIN, 313)).info.refit_mask == (CargoTypes{1} << mail), "required-classes");
 	LoadingRequire(EngineFields(LoadingEngine(1, VEH_TRAIN, 315)).info.cargo_type == mail, "missing-cargo-label");
@@ -134,10 +134,10 @@ static void RuntimeInspect()
 		LoadingRequire(e->GetGRFID() == 0, "runtime-null-grf");
 		EngineBindings(e).grf_prop.grffile = &file; EngineBindings(e).grf_prop.grfid = 0xBAD;
 		LoadingRequire(e->GetGRFID() == file.grfid, "runtime-action3-grf");
-		EngineFields(e).info.climates = {}; LoadingRequire(!e->IsEnabled(), "runtime-climate");
+		EngineFields(e).info.climates = {}; LoadingRequire(!FixtureEngineEnabled(e), "runtime-climate");
 		EngineFields(e).info.climates.Set(); EngineFields(e).info.string_id = STR_NEWGRF_INVALID_ENGINE;
-		LoadingRequire(!e->IsEnabled(), "runtime-invalid-engine");
-		EngineFields(e).info.string_id = STR_EMPTY; LoadingRequire(e->IsEnabled(), "runtime-enabled");
+		LoadingRequire(!FixtureEngineEnabled(e), "runtime-invalid-engine");
+		EngineFields(e).info.string_id = STR_EMPTY; LoadingRequire(FixtureEngineEnabled(e), "runtime-enabled");
 		if (!FixtureCanAllocateGroups(2)) FixtureAbort(__LINE__);
 		auto value = FixtureMakeUnique<CallbackResultSpriteGroup>(32767);
 		auto observer = std::make_unique<RuntimeObserver>(); observer->result = FixtureBase(value.get());

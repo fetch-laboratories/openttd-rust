@@ -1264,23 +1264,6 @@ pub extern "C" fn openttd_rust_draw_vehicle_image(
     draw_vehicle_image(&picture, VehicleID::from_base(drag_dest));
 }
 
-/// `SetMouseCursorVehicle`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_set_mouse_cursor_vehicle(
-    v: VehicleRef,
-    image_type: EngineImageType,
-) {
-    set_mouse_cursor_vehicle(v, image_type);
-}
-
-/// `ShowCargoIconOverlay`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_show_cargo_icon_overlay() -> u8 {
-    show_cargo_icon_overlay().into()
-}
-
 /// `ShowRefitOptionsList`: display list of cargo types of the engine, for the purchase information
 /// window. Returns the vertical position below it.
 pub(crate) fn show_refit_options_list(left: i32, right: i32, y: i32, engine: EngineID) -> i32 {

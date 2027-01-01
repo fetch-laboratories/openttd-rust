@@ -22,7 +22,6 @@
 #include "vehicle_func.h"
 #include "station_base.h"
 #include "ai/ai.hpp"
-#include "depot_func.h"
 #include "network/network.h"
 #include "core/pool_func.hpp"
 #include "economy_base.h"
@@ -311,23 +310,6 @@ const uint16_t &Vehicle::GetGroundVehicleFlags() const
 		return Train::From(this)->Record().ground->flags;
 	} else {
 		return RoadVehicle::From(this)->Record().ground->flags;
-	}
-}
-
-/**
- * Checks if two vehicle chains have the same list of engines.
- * @param v1 First vehicle chain.
- * @param v1 Second vehicle chain.
- * @return True if same, false if different.
- */
-bool VehiclesHaveSameEngineList(const Vehicle *v1, const Vehicle *v2)
-{
-	while (true) {
-		if (v1 == nullptr && v2 == nullptr) return true;
-		if (v1 == nullptr || v2 == nullptr) return false;
-		if (v1->GetEngine() != v2->GetEngine()) return false;
-		v1 = v1->GetNextVehicle();
-		v2 = v2->GetNextVehicle();
 	}
 }
 

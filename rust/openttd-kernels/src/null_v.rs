@@ -51,7 +51,7 @@ impl VideoDriver for VideoDriverNull {
         clippy::cast_possible_wrap,
         reason = "stores to `_screen`; the original assigns uint resolution to int screen dimensions"
     )]
-    fn start(&self, parm: &[&[u8]]) -> Result<(), &'static str> {
+    fn start(&self, parm: &[&[u8]]) -> Result<(), std::borrow::Cow<'static, [u8]>> {
         #[cfg(windows)]
         crate::video_driver::disable_msvc_assert_dialog();
 

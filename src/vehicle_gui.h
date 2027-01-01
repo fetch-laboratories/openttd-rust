@@ -24,7 +24,6 @@
 #include "station_type.h"
 #include "engine_type.h"
 #include "company_type.h"
-#include "rust/engine_gui_ffi.h"
 #include "rust/vehicle_gui_ffi.h"
 #include "rust/vehicle_services.h"
 
@@ -54,81 +53,13 @@ inline void DrawVehicleImage(const Vehicle *v, const Rect &r, VehicleID selectio
 	openttd_rust_draw_vehicle_image(RustVehicle(v), &r, selection.base(), image_type, skip, VehicleID::Invalid().base());
 }
 
-/**
- * Draws an image of a whole train
- * @param v         Front vehicle
- * @param r         Rect to draw at
- * @param selection Selected vehicle to draw a frame around
- * @param skip      Number of pixels to skip at the front (for scrolling)
- * @param drag_dest The vehicle another one is dragged over, \c VehicleID::Invalid() if none.
- */
-inline void DrawTrainImage(const Vehicle *v, const Rect &r, VehicleID selection, EngineImageType image_type, int skip, VehicleID drag_dest = VehicleID::Invalid())
-{
-	openttd_rust_draw_vehicle_image(RustVehicle(v), &r, selection.base(), image_type, skip, drag_dest.base());
-}
-
-inline void DrawRoadVehImage(const Vehicle *v, const Rect &r, VehicleID selection, EngineImageType image_type, int skip = 0) { DrawVehicleImage(v, r, selection, image_type, skip); }
-inline void DrawShipImage(const Vehicle *v, const Rect &r, VehicleID selection, EngineImageType image_type) { DrawVehicleImage(v, r, selection, image_type, 0); }
-inline void DrawAircraftImage(const Vehicle *v, const Rect &r, VehicleID selection, EngineImageType image_type) { DrawVehicleImage(v, r, selection, image_type, 0); }
-
-inline void ShowBuildVehicleWindow(TileIndex tile, VehicleType type) { openttd_rust_show_build_vehicle_window(tile.base(), type); }
-
 inline void ShowVehicleListWindow(const Vehicle *v) { openttd_rust_show_vehicle_list_window_shared_orders(RustVehicle(v)); }
-inline void ShowVehicleListWindow(CompanyID company, VehicleType vehicle_type, TileIndex depot_tile) { openttd_rust_show_vehicle_list_window_depot(company.base(), vehicle_type, depot_tile.base()); }
 
-/**
- * Get the height of a single vehicle in the GUIs.
- * @param type the vehicle type to look at
- * @return the height
- */
-inline uint GetVehicleHeight(VehicleType type)
+inline VehicleCellSize GetVehicleImageCellSize(VehicleType type, EngineImageType image_type)
 {
-	return (type == VEH_TRAIN || type == VEH_ROAD) ? 14 : 24;
+	VehicleCellSize out{};
+	openttd_rust_get_vehicle_image_cell_size(type, image_type, &out);
+	return out;
 }
-
-VehicleCellSize GetVehicleImageCellSize(VehicleType type, EngineImageType image_type);
-
-/**
- * Get WindowClass for vehicle list of given vehicle type
- * @param vt vehicle type to check
- * @return corresponding window class
- * @note works only for company buildable vehicle types
- */
-inline WindowClass GetWindowClassForVehicleType(VehicleType vt)
-{
-	switch (vt) {
-		default: NOT_REACHED();
-		case VEH_TRAIN:    return WC_TRAINS_LIST;
-		case VEH_ROAD:     return WC_ROADVEH_LIST;
-		case VEH_SHIP:     return WC_SHIPS_LIST;
-		case VEH_AIRCRAFT: return WC_AIRCRAFT_LIST;
-	}
-}
-
-/* Unified window procedure */
-inline void ShowVehicleViewWindow(const Vehicle *v) { openttd_rust_show_vehicle_view_window(RustVehicle(v)); }
-/**
- * Dispatch a "vehicle selected" event if any window waits for it.
- * @param v selected vehicle;
- * @return did any window accept vehicle selection?
- */
-inline bool VehicleClicked(const Vehicle *v)
-{
-	assert(v != nullptr);
-	return openttd_rust_vehicle_clicked(RustVehicle(v)) != 0;
-}
-inline void StartStopVehicle(const Vehicle *v, bool texteffect) { openttd_rust_start_stop_vehicle(RustVehicle(v), texteffect); }
-
-/**
- * Set the mouse cursor to look like a vehicle.
- * @param v Vehicle
- * @param image_type Type of vehicle image to use.
- */
-inline void SetMouseCursorVehicle(const Vehicle *v, EngineImageType image_type) { openttd_rust_set_mouse_cursor_vehicle(RustVehicle(v), image_type); }
-/**
- * Test if cargo icon overlays should be drawn.
- * @returns true iff cargo icon overlays should be drawn.
- */
-inline bool ShowCargoIconOverlay() { return openttd_rust_show_cargo_icon_overlay() != 0; }
 
 #endif /* VEHICLE_GUI_H */

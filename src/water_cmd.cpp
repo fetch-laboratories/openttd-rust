@@ -12,7 +12,6 @@
 #include "command_func.h"
 #include "town.h"
 #include "depot_base.h"
-#include "depot_func.h"
 #include "water.h"
 #include "industry_map.h"
 #include "strings_func.h"

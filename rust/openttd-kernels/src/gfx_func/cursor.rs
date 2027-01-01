@@ -423,7 +423,7 @@ pub(crate) fn set_animated_mouse_cursor(table: &'static [AnimCursor]) {
 
 /// `CursorVars::UpdateCursorPosition`: update cursor position on mouse movement. True, if the OS
 /// cursor position should be warped back to `pos`.
-fn update_cursor_position(x: i32, y: i32) -> bool {
+pub(crate) fn update_cursor_position(x: i32, y: i32) -> bool {
     let cursor = cursor();
     let new = Point { x, y };
     let pos = cursor.pos.get();

@@ -112,7 +112,8 @@ pub(crate) fn set_multiheaded(mut subtype: u8) -> u8 {
     )
 }
 /// `IsFreeWagon`: check if the vehicle is a free wagon (got no engine in front of it).
-pub(crate) fn is_free_wagon(subtype: u8) -> bool {
+#[must_use]
+pub fn is_free_wagon(subtype: u8) -> bool {
     has_bit(
         subtype,
         GroundVehicleSubtypeFlags::GVSF_FREE_WAGON.to_underlying(),

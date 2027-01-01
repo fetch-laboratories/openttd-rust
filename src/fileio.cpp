@@ -54,19 +54,6 @@ bool FileExists(std::string_view filename)
 	return openttd_rust_file_exists(RustByteSpan(filename)) != 0;
 }
 
-/**
- * Find a path to the filename in one of the search directories.
- * @param subdir Subdirectory to try.
- * @param filename Filename to look for.
- * @return String containing the path if the path was found, else an empty string.
- */
-std::string FioFindFullPath(Subdirectory subdir, std::string_view filename)
-{
-	std::string path;
-	openttd_rust_fio_find_full_path(subdir, RustByteSpan(filename), AssignPath, &path);
-	return path;
-}
-
 std::string FioGetDirectory(Searchpath sp, Subdirectory subdir)
 {
 	std::string path;

@@ -53,7 +53,6 @@ public:
 class VehicleCargoList : public CargoList<VehicleCargoList> {
 public:
 	explicit VehicleCargoList(OpenTTDCargoList *state) : CargoList(state) {}
-	uint StoredCount() const { return openttd_rust_cargo_list_stored(this->state); }
 	uint TotalCount() const { return openttd_rust_cargo_list_count(this->state); }
 	void Append(CargoPacket *cp, MoveToAction action = MTA_KEEP);
 };

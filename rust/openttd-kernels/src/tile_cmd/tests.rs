@@ -145,17 +145,14 @@ fn bind_openers() {
     extern "C" fn show_company(company: CompanyID) {
         opened("company", company.base().into(), None);
     }
-    extern "C" fn show_depot_window(tile: TileIndex, r#type: VehicleType) {
-        opened("depot", tile.base(), Some(r#type));
-    }
     let openers = leak(Openers {
         show_company,
-        show_depot_window,
         ..Openers::TEST_TABLE
     });
     // SAFETY: The table is leaked.
     unsafe { crate::window_openers::openttd_rust_window_openers_bind(openers) };
     crate::window::installed::install(leak(RustWindows {
+        show_depot_window: |tile, r#type| opened("depot", tile.base(), Some(r#type)),
         show_industry_view_window: |i| opened("industry", i.base().into(), None),
         show_station_view_window: |st| opened("station", st.base().into(), None),
         show_waypoint_window: |wp| opened("waypoint", wp.base().into(), None),

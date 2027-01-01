@@ -24,11 +24,17 @@ use crate::station_type::{StationFacilities, StationFacility};
 use crate::strings_type::StringID;
 use crate::table::strings::{
     STR_ERROR_AIRPORT_NO_HELICOPTERS, STR_ERROR_AIRPORT_NO_PLANES,
-    STR_ERROR_CAN_T_SEND_AIRCRAFT_TO_HANGAR, STR_ERROR_CAN_T_SEND_ROAD_VEHICLE_TO_DEPOT,
-    STR_ERROR_CAN_T_SEND_SHIP_TO_DEPOT, STR_ERROR_CAN_T_SEND_TRAIN_TO_DEPOT, STR_ERROR_NO_AIRPORT,
-    STR_ERROR_NO_BUS_STATION, STR_ERROR_NO_DOCK, STR_ERROR_NO_RAIL_STATION,
-    STR_ERROR_NO_STOP_ARTICULATED_VEHICLE, STR_ERROR_NO_STOP_COMPATIBLE_ROAD_TYPE,
-    STR_ERROR_NO_STOP_COMPATIBLE_TRAM_TYPE, STR_ERROR_NO_TRUCK_STATION,
+    STR_ERROR_CAN_T_AUTOREPLACE_AIRCRAFT, STR_ERROR_CAN_T_AUTOREPLACE_ROAD_VEHICLE,
+    STR_ERROR_CAN_T_AUTOREPLACE_SHIP, STR_ERROR_CAN_T_AUTOREPLACE_TRAIN,
+    STR_ERROR_CAN_T_SELL_AIRCRAFT, STR_ERROR_CAN_T_SELL_ALL_AIRCRAFT,
+    STR_ERROR_CAN_T_SELL_ALL_ROAD_VEHICLE, STR_ERROR_CAN_T_SELL_ALL_SHIP,
+    STR_ERROR_CAN_T_SELL_ALL_TRAIN, STR_ERROR_CAN_T_SELL_ROAD_VEHICLE, STR_ERROR_CAN_T_SELL_SHIP,
+    STR_ERROR_CAN_T_SELL_TRAIN, STR_ERROR_CAN_T_SEND_AIRCRAFT_TO_HANGAR,
+    STR_ERROR_CAN_T_SEND_ROAD_VEHICLE_TO_DEPOT, STR_ERROR_CAN_T_SEND_SHIP_TO_DEPOT,
+    STR_ERROR_CAN_T_SEND_TRAIN_TO_DEPOT, STR_ERROR_NO_AIRPORT, STR_ERROR_NO_BUS_STATION,
+    STR_ERROR_NO_DOCK, STR_ERROR_NO_RAIL_STATION, STR_ERROR_NO_STOP_ARTICULATED_VEHICLE,
+    STR_ERROR_NO_STOP_COMPATIBLE_ROAD_TYPE, STR_ERROR_NO_STOP_COMPATIBLE_TRAM_TYPE,
+    STR_ERROR_NO_TRUCK_STATION,
 };
 use crate::tile_type::TileIndex;
 use crate::vehicle::occupancy::{Near, OnTile};
@@ -45,6 +51,30 @@ pub const VEHICLE_PROFIT_MIN_AGE: crate::timer_game_economy::EconomyDate =
 /// `VEHICLE_PROFIT_THRESHOLD`: threshold for a vehicle to be considered making good profit.
 pub const VEHICLE_PROFIT_THRESHOLD: i64 = 10000;
 
+/// `_veh_sell_msg_table`: the error messages when selling a vehicle fails.
+const VEH_SELL_MSG_TABLE: [StringID; 4] = [
+    STR_ERROR_CAN_T_SELL_TRAIN,
+    STR_ERROR_CAN_T_SELL_ROAD_VEHICLE,
+    STR_ERROR_CAN_T_SELL_SHIP,
+    STR_ERROR_CAN_T_SELL_AIRCRAFT,
+];
+
+/// `_veh_sell_all_msg_table`: the error messages when selling all vehicles in a depot fails.
+const VEH_SELL_ALL_MSG_TABLE: [StringID; 4] = [
+    STR_ERROR_CAN_T_SELL_ALL_TRAIN,
+    STR_ERROR_CAN_T_SELL_ALL_ROAD_VEHICLE,
+    STR_ERROR_CAN_T_SELL_ALL_SHIP,
+    STR_ERROR_CAN_T_SELL_ALL_AIRCRAFT,
+];
+
+/// `_veh_autoreplace_msg_table`: the error messages when autoreplacing vehicles in a depot fails.
+const VEH_AUTOREPLACE_MSG_TABLE: [StringID; 4] = [
+    STR_ERROR_CAN_T_AUTOREPLACE_TRAIN,
+    STR_ERROR_CAN_T_AUTOREPLACE_ROAD_VEHICLE,
+    STR_ERROR_CAN_T_AUTOREPLACE_SHIP,
+    STR_ERROR_CAN_T_AUTOREPLACE_AIRCRAFT,
+];
+
 /// `_send_to_depot_msg_table`: the error messages of a vehicle that cannot be sent to a depot.
 const SEND_TO_DEPOT_MSG_TABLE: [StringID; 4] = [
     STR_ERROR_CAN_T_SEND_TRAIN_TO_DEPOT,
@@ -52,6 +82,24 @@ const SEND_TO_DEPOT_MSG_TABLE: [StringID; 4] = [
     STR_ERROR_CAN_T_SEND_SHIP_TO_DEPOT,
     STR_ERROR_CAN_T_SEND_AIRCRAFT_TO_HANGAR,
 ];
+
+/// `GetCmdSellVehMsg`: the error message for selling a vehicle of the given type.
+#[must_use]
+pub fn get_cmd_sell_veh_msg(r#type: VehicleType) -> StringID {
+    VEH_SELL_MSG_TABLE[usize::from(r#type.to_underlying())]
+}
+
+/// `GetCmdSellAllVehMsg`: the error message for selling all vehicles of the given type.
+#[must_use]
+pub fn get_cmd_sell_all_veh_msg(r#type: VehicleType) -> StringID {
+    VEH_SELL_ALL_MSG_TABLE[usize::from(r#type.to_underlying())]
+}
+
+/// `GetCmdAutoreplaceVehMsg`: the error message for autoreplacing vehicles of the given type.
+#[must_use]
+pub fn get_cmd_autoreplace_veh_msg(r#type: VehicleType) -> StringID {
+    VEH_AUTOREPLACE_MSG_TABLE[usize::from(r#type.to_underlying())]
+}
 
 /// `GetCmdSendToDepotMsg`: the error message for the vehicle type.
 #[must_use]
@@ -75,8 +123,45 @@ impl CustomVehicleSpriteNum {
 }
 
 /// `IsCustomVehicleSpriteNum`.
-pub(crate) fn is_custom_vehicle_sprite_num(spritenum: u8) -> bool {
+#[must_use]
+pub fn is_custom_vehicle_sprite_num(spritenum: u8) -> bool {
     u32::from(spritenum) >= CustomVehicleSpriteNum::CUSTOM_VEHICLE_SPRITENUM.to_underlying()
+}
+
+/// `VehiclesHaveSameEngineList`: checks if two vehicle chains have the same list of engines.
+#[must_use]
+pub fn vehicles_have_same_engine_list(v1: VehicleRef, v2: VehicleRef) -> bool {
+    let mut v1 = Some(v1);
+    let mut v2 = Some(v2);
+    loop {
+        match (v1, v2) {
+            (None, None) => return true,
+            (None, Some(_)) | (Some(_), None) => return false,
+            (Some(a), Some(b)) => {
+                if a.engine_type() != b.engine_type() {
+                    return false;
+                }
+                v1 = a.next_vehicle();
+                v2 = b.next_vehicle();
+            }
+        }
+    }
+}
+
+/// `VehiclesHaveSameOrderList`: checks if two vehicles have the same list of orders.
+#[must_use]
+pub fn vehicles_have_same_order_list(v1: VehicleRef, v2: VehicleRef) -> bool {
+    let orders1 = crate::orders::order_list(v1);
+    let orders2 = crate::orders::order_list(v2);
+    let len1 = orders1.map_or(0, crate::orders::OrderListRef::len);
+    let len2 = orders2.map_or(0, crate::orders::OrderListRef::len);
+    if len1 != len2 {
+        return false;
+    }
+    let (Some(o1), Some(o2)) = (orders1, orders2) else {
+        return true;
+    };
+    (0..len1).all(|i| o1.order(i).view().equals(o2.order(i).view()))
 }
 
 /// `GetFreeUnitNumber`: get an unused unit number for a vehicle (if allowed). Returns an unused
