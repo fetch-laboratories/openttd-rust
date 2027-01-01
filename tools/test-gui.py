@@ -756,30 +756,52 @@ class GuiTests(unittest.TestCase):
         )
 
     def test_exported_files_detects_missing_and_differing_outputs(self) -> None:
+        from simulation import heightmap_files
+
+        def png_with_software(pixel: int, revision: bytes) -> bytes:
+            text = b"Software\0" + revision
+            chunk = heightmap_files.png_chunk(b"tEXt", text)
+            return heightmap_files.Image(2, 2, 8, 0, [[pixel, pixel]] * 2).file(
+                before=chunk
+            )
+
         script = gui.Script(
             "32bpp-optimized", (), exported_files=("scenario/heightmap/UNNAMED.png",)
         )
         ref = self.root / "ref"
         cand = self.root / "cand"
-        for folder in (ref, cand):
+        for folder, rev in ((ref, "15.3"), (cand, "20270101-rust")):
             (folder / "scenario/heightmap").mkdir(parents=True)
+            (folder / gui.CALLS).write_text(
+                f'0 0 SDL_CreateWindow "OpenTTD {rev}" 0 0 640 480 0x24\n'
+            )
         self.assertEqual(
             gui._exported_file_problems(script, ref),
             ["the original did not write scenario/heightmap/UNNAMED.png"],
         )
-        (ref / "scenario/heightmap/UNNAMED.png").write_bytes(b"png-bytes")
+        ref_png = ref / "scenario/heightmap/UNNAMED.png"
+        cand_png = cand / "scenario/heightmap/UNNAMED.png"
+        ref_png.write_bytes(png_with_software(10, b"15.3"))
         self.assertEqual(gui._exported_file_problems(script, ref), [])
         self.assertEqual(
             gui.exported_file_problem(script.exported_files, ref, cand),
             "scenario/heightmap/UNNAMED.png: True -> False",
         )
-        (cand / "scenario/heightmap/UNNAMED.png").write_bytes(b"other")
+        # Different valid build revisions pass when pixel/image data matches.
+        cand_png.write_bytes(png_with_software(10, b"20270101-rust"))
+        self.assertIsNone(gui.exported_file_problem(script.exported_files, ref, cand))
+        # A genuine pixel difference fails even with valid revisions.
+        cand_png.write_bytes(png_with_software(20, b"20270101-rust"))
         self.assertIn(
             "bytes differ",
             gui.exported_file_problem(script.exported_files, ref, cand) or "",
         )
-        (cand / "scenario/heightmap/UNNAMED.png").write_bytes(b"png-bytes")
-        self.assertIsNone(gui.exported_file_problem(script.exported_files, ref, cand))
+        # A Software chunk naming the wrong revision fails validation.
+        cand_png.write_bytes(png_with_software(10, b"wrong-rev"))
+        self.assertIn(
+            "Software",
+            gui.exported_file_problem(script.exported_files, ref, cand) or "",
+        )
 
 
 class InputViewportTests(unittest.TestCase):

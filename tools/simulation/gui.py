@@ -66,6 +66,9 @@ from . import (
     savegame,
     text_files,
 )
+from . import (
+    screenshots as screenshot_tools,
+)
 from .console_adapter import prepared_console
 from .core import ROOT
 from .drawing import check_base_graphics, check_blitter, comparable_save
@@ -14679,25 +14682,52 @@ def screenshot_problem(reference: Path, candidate: Path) -> str | None:
     return None
 
 
+def window_revision(run_dir: Path) -> bytes:
+    """The build revision recorded in `SDL_CreateWindow "OpenTTD <REVISION>"`."""
+    for line in (run_dir / CALLS).read_text().splitlines():
+        if match := re.search(r'SDL_CreateWindow "OpenTTD ([^"]+)"', line):
+            return match.group(1).encode()
+    raise RuntimeError(f"{run_dir / CALLS}: no OpenTTD revision in SDL_CreateWindow")
+
+
+def _normalized_export(run_dir: Path, rel: str) -> bytes:
+    """Read an exported file, validating and stripping a PNG's `Software` revision."""
+    data = (run_dir / rel).read_bytes()
+    if rel.lower().endswith(".png"):
+        return screenshot_tools.without_revision(data, window_revision(run_dir))
+    return data
+
+
 def _exported_file_problems(script: Script, run_dir: Path) -> list[str]:
-    """Files named in `exported_files` that the original did not write."""
-    return [
-        f"the original did not write {rel}"
-        for rel in script.exported_files
-        if not (run_dir / rel).is_file() or (run_dir / rel).stat().st_size == 0
-    ]
+    """Files named in `exported_files` that the original did not write validly."""
+    found: list[str] = []
+    for rel in script.exported_files:
+        path = run_dir / rel
+        if not path.is_file() or path.stat().st_size == 0:
+            found.append(f"the original did not write {rel}")
+            continue
+        try:
+            _normalized_export(run_dir, rel)
+        except RuntimeError as error:
+            found.append(f"{rel}: {error}")
+    return found
 
 
 def exported_file_problem(
     exported: tuple[str, ...], reference: Path, candidate: Path
 ) -> str | None:
-    """The first exported file missing from either game or differing in bytes."""
+    """The first exported file missing from either game or differing in normalized bytes."""
     for rel in exported:
         a, b = reference / rel, candidate / rel
         if not a.is_file() or not b.is_file():
             return f"{rel}: {a.is_file()} -> {b.is_file()}"
-        if not filecmp.cmp(a, b, shallow=False):
-            return f"{rel}: {a.stat().st_size} -> {b.stat().st_size} bytes differ"
+        try:
+            ref_bytes = _normalized_export(reference, rel)
+            cand_bytes = _normalized_export(candidate, rel)
+        except RuntimeError as error:
+            return f"{rel}: {error}"
+        if ref_bytes != cand_bytes:
+            return f"{rel}: {len(ref_bytes)} -> {len(cand_bytes)} bytes differ"
     return None
 
 
