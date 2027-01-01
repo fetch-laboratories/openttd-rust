@@ -263,6 +263,16 @@ pub struct SettingDesc {
     pub(crate) body: Body,
 }
 
+impl core::fmt::Debug for SettingDesc {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("SettingDesc")
+            .field("name", &self.name())
+            .field("record", &self.record)
+            .field("startup", &self.startup)
+            .finish_non_exhaustive()
+    }
+}
+
 impl SettingDesc {
     /// A row of a table.
     pub(crate) const fn new(
