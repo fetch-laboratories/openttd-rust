@@ -2259,13 +2259,13 @@ pub fn first_shared(v: VehicleRef) -> Option<VehicleRef> {
 
 /// `Vehicle::GetNumOrders`: get the number of orders this vehicle has.
 #[must_use]
-pub fn get_num_orders(v: VehicleRef) -> VehicleOrderID {
+pub(crate) fn get_num_orders(v: VehicleRef) -> VehicleOrderID {
     num_orders(order_list(v))
 }
 
 /// `Vehicle::GetOrder`: returns order `index` of a vehicle or `None` when it doesn't exists.
 #[must_use]
-pub fn get_order(v: VehicleRef, index: VehicleOrderID) -> Option<OrderRef> {
+pub(crate) fn get_order(v: VehicleRef, index: VehicleOrderID) -> Option<OrderRef> {
     order_list(v)?.get_order_at(index)
 }
 

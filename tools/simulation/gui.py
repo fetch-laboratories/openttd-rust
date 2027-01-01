@@ -10526,9 +10526,21 @@ industry_list = CTRL+SHIFT+J
             ),
             click("early timetable: show scheduled times", 450, 411),
             click("early timetable: show expected times again", 450, 411),
+            # 2b. Capture loading lorry (veh 8, OT_LOADING with non-stop bits, -222 ticks) to cover
+            # BuildArrivalDepartureList's loading branch (!travelling suppresses green early arrival).
+            together(
+                "close early lorry and open loading lorry's timetable",
+                *(
+                    click("", 6, 264),
+                    key("", "shift+f2"),
+                    wheel("", 440, 150, -1),
+                    click("", 440, 219),
+                ),
+                *(click("", 6, 30), click("", 241, 317, ctrl=True)),
+            ),
             # 3. Reopen first lorry's timetable and exercise wait-row controls (speed buttons stay disabled).
             together(
-                "close early lorry and reopen first lorry's timetable",
+                "close loading lorry and reopen first lorry's timetable",
                 *(click("", 6, 264), key("", "shift+f2"), click("", 440, 75)),
                 *(click("", 6, 30), click("", 241, 317, ctrl=True)),
             ),
@@ -10548,6 +10560,12 @@ industry_list = CTRL+SHIFT+J
                     key("", "return"),
                 ),
             ),
+            # AcceptUnchanged query: submitting the prefilled wait time without editing still posts CmdChangeTimetable.
+            together(
+                "wait query: submit prefilled value unchanged",
+                click("", 75, 397),
+                key("", "return"),
+            ),
             together(
                 "timetable: Ctrl+set wait time to 3 days for all orders",
                 click("", 75, 397, ctrl=True),
@@ -10555,7 +10573,8 @@ industry_list = CTRL+SHIFT+J
             ),
             click("timetable: clear wait time", 75, 411),
             click("timetable: Ctrl+clear wait time for all orders", 75, 411, ctrl=True),
-            # 4. Select travel row (row 1) and exercise time + speed (single and Ctrl-bulk) and non-AcceptUnchanged.
+            # 4. Select travel row (row 1) and exercise time + speed (single and Ctrl-bulk),
+            # non-AcceptUnchanged submission, and 64-bit parsing (4294967296 -> u32 wrap to 0).
             click("timetable: select travel row 1", 100, 303),
             together(
                 "timetable: set travel time to 10 days",
@@ -10572,9 +10591,19 @@ industry_list = CTRL+SHIFT+J
                 *(click("", 200, 397), text("", "40"), key("", "return")),
             ),
             click("timetable: reopen speed query to verify prefilled speed", 200, 397),
-            # Non-AcceptUnchanged query: pressing Return without editing closes without sending a command;
-            # then Ctrl+change speed sets 50 for all orders.
-            key("speed query: cancel without change", "escape"),
+            # Non-AcceptUnchanged query: pressing Return without editing closes without sending a command.
+            key("speed query: submit prefilled value unchanged", "return"),
+            # 64-bit parsing vs 32-bit clamping: 4294967296 (2^32) parses as u64 and narrows to 0 as u32.
+            together(
+                "timetable: submit 4294967296 to distinguish 64-bit parse from 32-bit clamp",
+                click("", 200, 397),
+                *(
+                    key("", "backspace"),
+                    key("", "backspace"),
+                    text("", "4294967296"),
+                    key("", "return"),
+                ),
+            ),
             together(
                 "timetable: Ctrl+set max speed to 50 for all orders",
                 click("", 200, 397, ctrl=True),
@@ -10684,6 +10713,10 @@ industry_list = CTRL+SHIFT+J
             "VEHS": {
                 3: {"roadveh[0]/common[0]/lateness_counter": 222},
                 7: {"roadveh[0]/common[0]/lateness_counter": -222},
+                8: {
+                    "roadveh[0]/common[0]/current_order.type": 0xC3,
+                    "roadveh[0]/common[0]/lateness_counter": -222,
+                },
             },
         },
         changed_by=played_by(0),
@@ -10760,9 +10793,12 @@ industry_list = CTRL+SHIFT+J
             ),
             wheel("ship timetable: scroll down with wheel", 200, 330, -4),
             drag("ship timetable: drag scrollbar to bottom", (520, 335), (520, 370)),
-            drag("ship timetable: resize smaller", (520, 423), (400, 380)),
-            drag("ship timetable: resize larger", (400, 380), (600, 460)),
-            click("ship timetable: switch to orders view", 456, 290),
+            drag(
+                "ship timetable: move up for room to resize", (200, 290), (200, 50)
+            ),
+            drag("ship timetable: resize larger", (520, 184), (620, 324)),
+            drag("ship timetable: resize smaller", (620, 324), (520, 184)),
+            click("ship timetable: switch to orders view", 456, 50),
             wheel("ship orders: scroll to middle orders (7..12)", 200, 330, -6),
             wheel(
                 "ship orders: scroll to last orders (implicit + dummy)", 200, 330, -4
@@ -10975,7 +11011,7 @@ industry_list = CTRL+SHIFT+J
                 *(key("", "shift+f1"), click("", 160, 80), click("", 633, 30)),
                 click("", 11, 335, ctrl=True),
             ),
-            click("train 1: switch to orders view in RTL", 11, 335),
+            click("train 1: switch to orders view in RTL", 69, 278),
             key("close train windows", "shift+delete"),
             click("main toolbar: open the road vehicles menu", 293, 11),
             click("road vehicles menu: open those of a competitor", 250, 38),

@@ -183,8 +183,20 @@ pub fn clamp_to_u8(a: i64) -> u8 {
     clippy::cast_sign_loss,
     reason = "ClampTo's static_cast<To> of the clamped value"
 )]
-pub(crate) fn clamp_to_u16(a: i64) -> u16 {
+#[must_use]
+pub fn clamp_to_u16(a: i64) -> u16 {
     a.clamp(0, i64::from(u16::MAX)) as u16
+}
+
+/// `ClampTo<uint16_t>` of an unsigned 64-bit value: clamp it down to lie within the
+/// `uint16_t` range.
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "ClampTo's static_cast<To> of the clamped value"
+)]
+#[must_use]
+pub fn clamp_to_u16_u64(a: u64) -> u16 {
+    a.min(u64::from(u16::MAX)) as u16
 }
 
 /// `ClampTo<int32_t>` of a signed 64-bit value: clamp it down to lie within the `int32_t`
@@ -449,5 +461,18 @@ mod clamp_to_tests {
         assert_eq!(super::clamp_to_i32(max), i32::MAX);
         assert_eq!(super::clamp_to_i32(min - 1), i32::MIN);
         assert_eq!(super::clamp_to_i32(max + 1), i32::MAX);
+    }
+
+    /// `ClampTo<uint16_t>` keeps both bounds and clamps past each.
+    #[test]
+    fn clamp_to_u16_saturates_at_the_u16_bounds() {
+        let max = i64::from(u16::MAX);
+        assert_eq!(super::clamp_to_u16(-1), 0);
+        assert_eq!(super::clamp_to_u16(0), 0);
+        assert_eq!(super::clamp_to_u16(max), u16::MAX);
+        assert_eq!(super::clamp_to_u16(max + 1), u16::MAX);
+        assert_eq!(super::clamp_to_u16_u64(0), 0);
+        assert_eq!(super::clamp_to_u16_u64(u64::from(u16::MAX)), u16::MAX);
+        assert_eq!(super::clamp_to_u16_u64(u64::from(u16::MAX) + 1), u16::MAX);
     }
 }

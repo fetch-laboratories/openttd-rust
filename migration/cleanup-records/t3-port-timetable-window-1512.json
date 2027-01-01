@@ -7,7 +7,7 @@
       "rust/expanded.rs | openttd_rust_show_timetable_window": 1
     },
     "reason": "Two temporary C ABI exports backing inline C++ faces in src/vehicle_gui.h (DrawOrderString and ShowTimetableWindow) for their sole remaining C++ caller src/order_gui.cpp until #1512 PR 5 ports the orders window (net exports fall by 2 after retiring 4 exports).",
-    "existing_alternatives": "None: src/order_gui.cpp still calls DrawOrderString (line 1115) and ShowTimetableWindow (line 1289), whose implementations moved to Rust in #1512 PR 4.",
+    "existing_alternatives": "None: src/order_gui.cpp still calls DrawOrderString (OrdersWindow::DrawWidget) and ShowTimetableWindow (OrdersWindow::OnClick), whose implementations moved to Rust in #1512 PR 4.",
     "retirement_condition": "When src/order_gui.cpp is ported to Rust in #1512 PR 5.",
     "retiring_owner": "#1512 PR 5"
   }

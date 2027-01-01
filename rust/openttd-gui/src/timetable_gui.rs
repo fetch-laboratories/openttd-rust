@@ -12,6 +12,7 @@ use crate::date_gui::show_set_date_window;
 use crate::misc_gui::show_query_string;
 use crate::order_gui::{OrderStringDraw, draw_order_string};
 use crate::vehicle_gui::list_window::show_vehicle_list_window_of_shared_orders;
+use crate::vehicle_gui::{signed, vehicle_of};
 use StringParameterData::Integer;
 use openttd_core::bitmath_func::{gb, has_bit};
 use openttd_core::strings_type::TextDirection;
@@ -25,14 +26,14 @@ use openttd_kernels::gui_api::{
     TextStyle, TickPeriod, TickPriority, Ticks, TimetableMode, VehicleFlag, VehicleID,
     VehicleInvalidateWindowData, VehicleRef, VehicleType, WidgetID, WidgetSize, WidgetType,
     WindowClass, WindowDefaultFlag, WindowDefaultFlags, WindowHandler, WindowNumber,
-    WindowPosition, WindowRef, WindowTickTimer, allocate_window_desc_front, close_window_by_id,
-    convert_display_speed_to_kmhish_speed, convert_kmhish_speed_to_display_speed, ctrl_pressed,
-    date_at_start_of_year, draw_string, economy_date, economy_date_fract, economy_year,
-    get_date_from_start_tick, get_height, get_num_orders, get_order, get_param_max_digits,
-    get_param_max_value, get_sprite_size, get_start_tick_from_date, get_string,
-    get_string_bounding_box, gui_zoom, local_company, new_window, order_list, pack_velocity,
-    parse_u64_clamped, settings_client, show_orders_window, tick_counter, using_wallclock_units,
-    widget_dimensions,
+    WindowPosition, WindowRef, WindowTickTimer, allocate_window_desc_front, clamp_to_u16,
+    clamp_to_u16_u64, close_window_by_id, convert_display_speed_to_kmhish_speed,
+    convert_kmhish_speed_to_display_speed, ctrl_pressed, date_at_start_of_year, draw_string,
+    draw_string_in, economy_date, economy_date_fract, economy_year, get_date_from_start_tick,
+    get_height, get_param_max_digits, get_param_max_value, get_sprite_size,
+    get_start_tick_from_date, get_string, get_string_bounding_box, gui_zoom, is_inside_bs,
+    local_company, new_window, order_list, pack_velocity, parse_u64_clamped, settings_client,
+    show_orders_window, tick_counter, using_wallclock_units, widget_dimensions,
 };
 use openttd_kernels::language::current_text_dir;
 use openttd_kernels::order_type::{
@@ -75,11 +76,6 @@ use openttd_kernels::widgets::{
 };
 use std::cell::Cell;
 
-/// A signed 32-bit integer parameter for string formatting (sign-extended as in C++ `StringParameter`).
-fn signed_param(value: i32) -> StringParameterData<'static> {
-    Integer(i64::from(value).cast_unsigned())
-}
-
 /// Container for the arrival/departure dates of a vehicle (`TimetableArrivalDeparture`).
 #[derive(Clone, Copy)]
 struct TimetableArrivalDeparture {
@@ -96,16 +92,13 @@ pub(crate) fn get_timetable_parameters(
     match settings_client().gui.timetable_mode.get() {
         TimetableMode::Days => (
             Integer(u64::from(STR_UNITS_DAYS.base())),
-            signed_param(ticks / DAY_TICKS),
+            signed(ticks / DAY_TICKS),
         ),
         TimetableMode::Seconds => (
             Integer(u64::from(STR_UNITS_SECONDS.base())),
-            signed_param(ticks / TICKS_PER_SECOND),
+            signed(ticks / TICKS_PER_SECOND),
         ),
-        TimetableMode::Ticks => (
-            Integer(u64::from(STR_UNITS_TICKS.base())),
-            signed_param(ticks),
-        ),
+        TimetableMode::Ticks => (Integer(u64::from(STR_UNITS_TICKS.base())), signed(ticks)),
         _ => not_reached(),
     }
 }
@@ -156,15 +149,14 @@ fn can_determine_time_taken(order: OrderView<'_>, travelling: bool) -> bool {
 }
 
 /// `FillTimetableArrivalDepartureTable`: fill the table with arrivals and departures.
-/// `v` must have at least 2 orders.
+/// `list` must have at least 2 orders.
 fn fill_timetable_arrival_departure_table(
-    v: VehicleRef,
+    list: OrderListRef,
     start: VehicleOrderID,
     travelling: bool,
     table: &mut [TimetableArrivalDeparture],
     offset: Ticks,
 ) {
-    let list = order_list(v).expect("vehicle with at least 2 orders has an order list");
     let num_orders = list.get_num_orders();
     native_assert!(!table.is_empty());
     native_assert!(num_orders.base() >= 2);
@@ -242,13 +234,6 @@ fn show_timetable_start_window(parent: WindowRef, v: VehicleID, ctrl: bool) {
     );
 }
 
-/// The vehicle monitored by this timetable window.
-fn vehicle_of(w: WindowRef) -> VehicleRef {
-    VehicleRef::get(VehicleID::from_base(
-        w.window_number().base().cast_unsigned(),
-    ))
-}
-
 /// `TimetableWindow` (`timetable_gui.cpp`).
 struct TimetableWindow {
     /// Selected timetable row (`-1` when none).
@@ -307,13 +292,14 @@ impl TimetableWindow {
     /// returning whether the next arrival will be early.
     fn build_arrival_departure_list(
         v: VehicleRef,
+        list: OrderListRef,
         table: &mut [TimetableArrivalDeparture],
     ) -> bool {
         native_assert!(v.vehicle_flags().test(VehicleFlag::TimetableStarted));
 
         let current = v.current_order();
         let travelling =
-            !current.is_type(OrderType::OT_LOADING) || !current.get_non_stop_type().any();
+            !current.is_type(OrderType::OT_LOADING) || current.get_non_stop_type().none();
         let mut start_time = v.current_order_time().wrapping_neg();
 
         // If arrival and departure times are in days, compensate for the current date_fract.
@@ -321,15 +307,16 @@ impl TimetableWindow {
             start_time = start_time.wrapping_add(i32::from(economy_date_fract()));
         }
 
-        let start =
-            VehicleOrderID::from_base(v.cur_real_order_index().base() % get_num_orders(v).base());
-        fill_timetable_arrival_departure_table(v, start, travelling, table, start_time);
+        let start = VehicleOrderID::from_base(
+            v.cur_real_order_index().base() % list.get_num_orders().base(),
+        );
+        fill_timetable_arrival_departure_table(list, start, travelling, table, start_time);
 
         travelling && v.lateness_counter() < 0
     }
 
     /// `GetOrderFromTimetableWndPt`: resolve a Y coordinate in the timetable panel to a row index.
-    fn get_order_from_timetable_wnd_pt(w: WindowRef, y: i32, v: VehicleRef) -> i32 {
+    fn get_order_from_timetable_wnd_pt(w: WindowRef, y: i32, list: Option<OrderListRef>) -> i32 {
         let sel = w.scrollbar(WID_VT_SCROLLBAR).get_scrolled_row_from_widget(
             y,
             w,
@@ -340,7 +327,12 @@ impl TimetableWindow {
         if sel == i32::MAX {
             return sel;
         }
-        native_assert!(sel >= 0 && sel < i32::from(get_num_orders(v).base()) * 2);
+        let num_orders = list.map_or(0, |l| usize::from(l.get_num_orders().base()));
+        native_assert!(is_inside_bs(
+            sel.cast_unsigned() as usize,
+            0,
+            num_orders * 2
+        ));
         sel
     }
 
@@ -426,13 +418,13 @@ impl TimetableWindow {
     )]
     fn draw_timetable_panel(&self, w: WindowRef, r: Rect) {
         let v = vehicle_of(w);
-        let num_orders = get_num_orders(v);
-        if num_orders.base() == 0 {
-            return;
-        }
         let Some(list) = order_list(v) else {
             return;
         };
+        let num_orders = list.get_num_orders();
+        if num_orders.base() == 0 {
+            return;
+        }
         let dims = widget_dimensions();
         let mut tr = r.shrink(dims.framerect);
         let vscroll = w.scrollbar(WID_VT_SCROLLBAR);
@@ -479,6 +471,7 @@ impl TimetableWindow {
             if i % 2 == 0 {
                 draw_order_string(
                     v,
+                    list,
                     order,
                     order_id,
                     OrderStringDraw {
@@ -539,7 +532,7 @@ impl TimetableWindow {
                 string_id,
                 [
                     Integer(u64::from(tc.to_underlying())),
-                    signed_param(ticks.wrapping_add(seconds_offset) / TICKS_PER_SECOND),
+                    signed(ticks.wrapping_add(seconds_offset) / TICKS_PER_SECOND),
                 ],
             )
         } else {
@@ -551,16 +544,11 @@ impl TimetableWindow {
             let date = economy_date() + ticks.wrapping_add(date_offset) / DAY_TICKS;
             get_string(
                 string_id,
-                [
-                    Integer(u64::from(tc.to_underlying())),
-                    signed_param(date.base()),
-                ],
+                [Integer(u64::from(tc.to_underlying())), signed(date.base())],
             )
         };
-        draw_string(
-            tr.left,
-            tr.right,
-            tr.top,
+        draw_string_in(
+            tr,
             &text,
             TextStyle {
                 colour: row_colour,
@@ -576,8 +564,11 @@ impl TimetableWindow {
         // Arrival and departure times are handled in an all-or-nothing approach,
         // i.e. are only shown if we can calculate all times.
         // Excluding order lists with only one order makes some things easier.
-        let total_time = order_list(v).map_or(0, OrderListRef::timetable_duration);
-        let num_orders = get_num_orders(v).base();
+        let Some(list) = order_list(v) else {
+            return;
+        };
+        let total_time = list.timetable_duration();
+        let num_orders = list.get_num_orders().base();
         if total_time <= 0
             || num_orders <= 1
             || !v.vehicle_flags().test(VehicleFlag::TimetableStarted)
@@ -594,7 +585,7 @@ impl TimetableWindow {
         ];
         let cur_order = VehicleOrderID::from_base(v.cur_real_order_index().base() % num_orders);
 
-        let early_id = if Self::build_arrival_departure_list(v, &mut arr_dep) {
+        let early_id = if Self::build_arrival_departure_list(v, list, &mut arr_dep) {
             cur_order
         } else {
             VehicleOrderID::INVALID_VEH_ORDER_ID
@@ -679,9 +670,9 @@ impl TimetableWindow {
     }
 
     /// `GetTimetableTotalTimeString`: format the total timetable duration summary line.
-    fn get_timetable_total_time_string(v: VehicleRef, total_time: Ticks) -> Vec<u8> {
+    fn get_timetable_total_time_string(list: Option<OrderListRef>, total_time: Ticks) -> Vec<u8> {
         let (str_param, value) = get_timetable_parameters(total_time);
-        let complete = order_list(v).is_some_and(OrderListRef::is_complete_timetable);
+        let complete = list.is_some_and(OrderListRef::is_complete_timetable);
         if !complete {
             return get_string(STR_TIMETABLE_TOTAL_TIME_INCOMPLETE, [str_param, value]);
         }
@@ -700,10 +691,11 @@ impl TimetableWindow {
         let v = vehicle_of(w);
         let mut tr = r.shrink(widget_dimensions().framerect);
 
-        let total_time = order_list(v).map_or(0, OrderListRef::timetable_duration);
+        let list = order_list(v);
+        let total_time = list.map_or(0, OrderListRef::timetable_duration);
         if total_time != 0 {
-            let text = Self::get_timetable_total_time_string(v, total_time);
-            draw_string(tr.left, tr.right, tr.top, &text, TextStyle::DEFAULT);
+            let text = Self::get_timetable_total_time_string(list, total_time);
+            draw_string_in(tr, &text, TextStyle::DEFAULT);
         }
         tr.top += get_height(FontSize::FS_NORMAL);
 
@@ -717,7 +709,7 @@ impl TimetableWindow {
                 let diff = timetable_start.wrapping_sub(tick_counter()) as Ticks;
                 get_string(
                     STR_TIMETABLE_STATUS_START_IN_SECONDS,
-                    [signed_param(diff / TICKS_PER_SECOND)],
+                    [signed(diff / TICKS_PER_SECOND)],
                 )
             } else {
                 // Other units use dates.
@@ -725,19 +717,19 @@ impl TimetableWindow {
                     STR_TIMETABLE_STATUS_START_AT_DATE,
                     [
                         Integer(u64::from(STR_JUST_DATE_TINY.base())),
-                        signed_param(get_date_from_start_tick(timetable_start).base()),
+                        signed(get_date_from_start_tick(timetable_start).base()),
                     ],
                 )
             };
-            draw_string(tr.left, tr.right, tr.top, &text, TextStyle::DEFAULT);
+            draw_string_in(tr, &text, TextStyle::DEFAULT);
         } else if !v.vehicle_flags().test(VehicleFlag::TimetableStarted) {
             // We aren't running on a timetable yet.
             let text = get_string(STR_TIMETABLE_STATUS_NOT_STARTED, []);
-            draw_string(tr.left, tr.right, tr.top, &text, TextStyle::DEFAULT);
+            draw_string_in(tr, &text, TextStyle::DEFAULT);
         } else if !vehicle_is_above_lateness_threshold(v.lateness_counter().wrapping_abs(), false) {
             // We are on time.
             let text = get_string(STR_TIMETABLE_STATUS_ON_TIME, []);
-            draw_string(tr.left, tr.right, tr.top, &text, TextStyle::DEFAULT);
+            draw_string_in(tr, &text, TextStyle::DEFAULT);
         } else {
             // We are late (or early).
             let lateness = v.lateness_counter();
@@ -750,7 +742,7 @@ impl TimetableWindow {
                 },
                 [str_param, value],
             );
-            draw_string(tr.left, tr.right, tr.top, &text, TextStyle::DEFAULT);
+            draw_string_in(tr, &text, TextStyle::DEFAULT);
         }
     }
 
@@ -760,7 +752,7 @@ impl TimetableWindow {
         reason = "order_number is bounded below v->GetNumOrders() (u8)"
     )]
     fn pack_timetable_args(
-        v: VehicleRef,
+        list: Option<OrderListRef>,
         selected: u32,
         speed: bool,
     ) -> (VehicleOrderID, ModifyTimetableFlags) {
@@ -773,7 +765,8 @@ impl TimetableWindow {
             ModifyTimetableFlags::MTF_TRAVEL_TIME
         };
 
-        if order_number >= u32::from(get_num_orders(v).base()) {
+        let num_orders = list.map_or(0, |l| u32::from(l.get_num_orders().base()));
+        if order_number >= num_orders {
             order_number = 0;
         }
 
@@ -828,13 +821,15 @@ impl TimetableWindow {
         } else {
             WID_VT_CHANGE_TIME
         });
+        let list = order_list(v);
+        let num_orders = list.map_or(VehicleOrderID::from_base(0), OrderListRef::get_num_orders);
         let selected = self.sel_index.get();
         let mut real = VehicleOrderID::from_base(((selected + 1) / 2) as u8);
-        if real >= get_num_orders(v) {
+        if real >= num_orders {
             real = VehicleOrderID::from_base(0);
         }
 
-        let order = get_order(v, real);
+        let order = list.and_then(|l| l.get_order_at(real));
         let mut current = Vec::new();
         if let Some(order) = order {
             let order = order.view();
@@ -1010,7 +1005,7 @@ impl WindowHandler for TimetableWindow {
         }
 
         let v = vehicle_of(w);
-        let num_orders = u32::from(get_num_orders(v).base());
+        let num_orders = order_list(v).map_or(0, |l| u32::from(l.get_num_orders().base()));
         // if from == INVALID_VEH_ORDER_ID, one order was added; if to == INVALID_VEH_ORDER_ID,
         // one order was removed
         let old_num_orders = num_orders
@@ -1045,7 +1040,7 @@ impl WindowHandler for TimetableWindow {
         let mut new_sel = 2 * i32::from(selected_order) - i32::from(travel);
         // travel time of first order needs special handling
         if new_sel == -1 {
-            new_sel = i32::from(get_num_orders(v).base()) * 2 - 1;
+            new_sel = num_orders.cast_signed() * 2 - 1;
         }
         self.sel_index.set(new_sel);
     }
@@ -1057,8 +1052,9 @@ impl WindowHandler for TimetableWindow {
     )]
     fn on_paint(&self, w: WindowRef) {
         let v = vehicle_of(w);
+        let list = order_list(v);
         let selected = self.sel_index.get();
-        let num_orders = get_num_orders(v).base();
+        let num_orders = list.map_or(0, |l| l.get_num_orders().base());
 
         w.scrollbar(WID_VT_SCROLLBAR)
             .set_count(usize::from(num_orders) * 2);
@@ -1066,10 +1062,11 @@ impl WindowHandler for TimetableWindow {
         if v.owner() == local_company(shared()) {
             let mut disable = true;
             if selected != -1 {
-                let order = get_order(
-                    v,
-                    VehicleOrderID::from_base((((selected + 1) / 2) % i32::from(num_orders)) as u8),
-                );
+                let order = list.and_then(|l| {
+                    l.get_order_at(VehicleOrderID::from_base(
+                        (((selected + 1) / 2) % i32::from(num_orders)) as u8,
+                    ))
+                });
                 if selected % 2 != 0 {
                     disable = order.is_some_and(|o| {
                         let o = o.view();
@@ -1086,7 +1083,6 @@ impl WindowHandler for TimetableWindow {
             }
             let disable_speed =
                 disable || selected % 2 == 0 || v.r#type() == VehicleType::VEH_AIRCRAFT;
-            let list = order_list(v);
 
             w.set_widget_disabled_state(WID_VT_CHANGE_TIME, disable);
             w.set_widget_disabled_state(WID_VT_CLEAR_TIME, disable);
@@ -1155,7 +1151,7 @@ impl WindowHandler for TimetableWindow {
 
             // Main panel.
             WID_VT_TIMETABLE_PANEL => {
-                let selected = Self::get_order_from_timetable_wnd_pt(w, pt.y, v);
+                let selected = Self::get_order_from_timetable_wnd_pt(w, pt.y, order_list(v));
 
                 w.close_child_windows(WindowClass::WC_INVALID);
                 self.sel_index.set(
@@ -1193,15 +1189,21 @@ impl WindowHandler for TimetableWindow {
 
             // Clear waiting time.
             WID_VT_CLEAR_TIME => {
-                let (order_id, mtf) =
-                    Self::pack_timetable_args(v, self.sel_index.get().cast_unsigned(), false);
+                let (order_id, mtf) = Self::pack_timetable_args(
+                    order_list(v),
+                    self.sel_index.get().cast_unsigned(),
+                    false,
+                );
                 Self::post_timetable_change(v, order_id, mtf, 0, ctrl_pressed());
             }
 
             // Clear max speed button.
             WID_VT_CLEAR_SPEED => {
-                let (order_id, mtf) =
-                    Self::pack_timetable_args(v, self.sel_index.get().cast_unsigned(), true);
+                let (order_id, mtf) = Self::pack_timetable_args(
+                    order_list(v),
+                    self.sel_index.get().cast_unsigned(),
+                    true,
+                );
                 Self::post_timetable_change(v, order_id, mtf, u16::MAX, ctrl_pressed());
             }
 
@@ -1241,7 +1243,7 @@ impl WindowHandler for TimetableWindow {
     #[expect(
         clippy::cast_possible_truncation,
         clippy::cast_sign_loss,
-        reason = "the original's uint truncation and ClampTo<uint16_t>"
+        reason = "the original's uint truncation and timetable unit conversion"
     )]
     fn on_query_text_finished(&self, w: WindowRef, str: Option<&[u8]>) {
         let Some(str) = str else { return };
@@ -1250,18 +1252,15 @@ impl WindowHandler for TimetableWindow {
         let val = parse_u64_clamped(str, 10).unwrap_or(0);
         let query_widget = self.query_widget.get();
         let (order_id, mtf) = Self::pack_timetable_args(
-            v,
+            order_list(v),
             self.sel_index.get().cast_unsigned(),
             query_widget == WID_VT_CHANGE_SPEED,
         );
 
         match query_widget {
             WID_VT_CHANGE_SPEED => {
-                let kmhish = u64::from(convert_display_speed_to_kmhish_speed(
-                    val as u32,
-                    v.r#type(),
-                ));
-                let clamped = kmhish.min(u64::from(u16::MAX)) as u16;
+                let kmhish = convert_display_speed_to_kmhish_speed(val as u32, v.r#type());
+                let clamped = clamp_to_u16(i64::from(kmhish));
                 Self::post_timetable_change(
                     v,
                     order_id,
@@ -1273,7 +1272,7 @@ impl WindowHandler for TimetableWindow {
 
             WID_VT_CHANGE_TIME => {
                 let ticks = val.wrapping_mul(ticks_per_timetable_unit() as u64);
-                let clamped = ticks.min(u64::from(u16::MAX)) as u16;
+                let clamped = clamp_to_u16_u64(ticks);
                 Self::post_timetable_change(
                     v,
                     order_id,
@@ -1308,10 +1307,6 @@ impl WindowHandler for TimetableWindow {
     }
 }
 
-/// `NWidContainerFlag::EqualSize`.
-const EQUAL_SIZE: NWidContainerFlags =
-    NWidContainerFlags::from_element(NWidContainerFlag::EqualSize);
-
 /// `_nested_timetable_widgets`: widgets of the timetable window.
 #[rustfmt::skip] // The indentation shows which container a widget is in, as in the original.
 const NESTED_TIMETABLE_WIDGETS: &[NWidgetPart] = &[
@@ -1332,20 +1327,20 @@ const NESTED_TIMETABLE_WIDGETS: &[NWidgetPart] = &[
     end_container(),
     nwidget_id(WidgetType::WWT_PANEL, Colours::COLOUR_GREY, WID_VT_SUMMARY_PANEL), set_minimal_size(400, 22), set_resize(1, 0), end_container(),
     ncontainer(WidgetType::NWID_HORIZONTAL),
-        ncontainer_flags(WidgetType::NWID_HORIZONTAL, EQUAL_SIZE),
-            ncontainer_flags(WidgetType::NWID_VERTICAL, EQUAL_SIZE),
+        ncontainer_flags(WidgetType::NWID_HORIZONTAL, NWidContainerFlags::from_element(NWidContainerFlag::EqualSize)),
+            ncontainer_flags(WidgetType::NWID_VERTICAL, NWidContainerFlags::from_element(NWidContainerFlag::EqualSize)),
                 nwidget_id(WidgetType::WWT_PUSHTXTBTN, Colours::COLOUR_GREY, WID_VT_CHANGE_TIME), set_resize(1, 0), set_fill(1, 1), set_string_tip(STR_TIMETABLE_CHANGE_TIME, STR_TIMETABLE_WAIT_TIME_TOOLTIP),
                 nwidget_id(WidgetType::WWT_PUSHTXTBTN, Colours::COLOUR_GREY, WID_VT_CLEAR_TIME), set_resize(1, 0), set_fill(1, 1), set_string_tip(STR_TIMETABLE_CLEAR_TIME, STR_TIMETABLE_CLEAR_TIME_TOOLTIP),
             end_container(),
-            ncontainer_flags(WidgetType::NWID_VERTICAL, EQUAL_SIZE),
+            ncontainer_flags(WidgetType::NWID_VERTICAL, NWidContainerFlags::from_element(NWidContainerFlag::EqualSize)),
                 nwidget_id(WidgetType::WWT_PUSHTXTBTN, Colours::COLOUR_GREY, WID_VT_CHANGE_SPEED), set_resize(1, 0), set_fill(1, 1), set_string_tip(STR_TIMETABLE_CHANGE_SPEED, STR_TIMETABLE_CHANGE_SPEED_TOOLTIP),
                 nwidget_id(WidgetType::WWT_PUSHTXTBTN, Colours::COLOUR_GREY, WID_VT_CLEAR_SPEED), set_resize(1, 0), set_fill(1, 1), set_string_tip(STR_TIMETABLE_CLEAR_SPEED, STR_TIMETABLE_CLEAR_SPEED_TOOLTIP),
             end_container(),
-            ncontainer_flags(WidgetType::NWID_VERTICAL, EQUAL_SIZE),
+            ncontainer_flags(WidgetType::NWID_VERTICAL, NWidContainerFlags::from_element(NWidContainerFlag::EqualSize)),
                 nwidget_id(WidgetType::WWT_PUSHTXTBTN, Colours::COLOUR_GREY, WID_VT_START_DATE), set_resize(1, 0), set_fill(1, 1), set_string_tip(STR_TIMETABLE_START, STR_TIMETABLE_START_TOOLTIP),
                 nwidget_id(WidgetType::WWT_PUSHTXTBTN, Colours::COLOUR_GREY, WID_VT_RESET_LATENESS), set_resize(1, 0), set_fill(1, 1), set_string_tip(STR_TIMETABLE_RESET_LATENESS, STR_TIMETABLE_RESET_LATENESS_TOOLTIP),
             end_container(),
-            ncontainer_flags(WidgetType::NWID_VERTICAL, EQUAL_SIZE),
+            ncontainer_flags(WidgetType::NWID_VERTICAL, NWidContainerFlags::from_element(NWidContainerFlag::EqualSize)),
                 nwidget_id(WidgetType::WWT_PUSHTXTBTN, Colours::COLOUR_GREY, WID_VT_AUTOFILL), set_resize(1, 0), set_fill(1, 1), set_string_tip(STR_TIMETABLE_AUTOFILL, STR_TIMETABLE_AUTOFILL_TOOLTIP),
                 nwidget_id(WidgetType::NWID_SELECTION, Colours::INVALID_COLOUR, WID_VT_EXPECTED_SELECTION),
                     nwidget_id(WidgetType::WWT_PUSHTXTBTN, Colours::COLOUR_GREY, WID_VT_EXPECTED), set_resize(1, 0), set_fill(1, 1), set_tool_tip(STR_TIMETABLE_EXPECTED_TOOLTIP),
@@ -1353,7 +1348,7 @@ const NESTED_TIMETABLE_WIDGETS: &[NWidgetPart] = &[
                 end_container(),
             end_container(),
         end_container(),
-        ncontainer_flags(WidgetType::NWID_VERTICAL, EQUAL_SIZE),
+        ncontainer_flags(WidgetType::NWID_VERTICAL, NWidContainerFlags::from_element(NWidContainerFlag::EqualSize)),
             nwidget_id(WidgetType::WWT_PUSHIMGBTN, Colours::COLOUR_GREY, WID_VT_SHARED_ORDER_LIST), set_fill(0, 1), set_sprite_tip(SPR_SHARED_ORDERS_ICON, STR_ORDERS_VEH_WITH_SHARED_ORDERS_LIST_TOOLTIP),
             nwidget(WidgetType::WWT_RESIZEBOX, Colours::COLOUR_GREY), set_fill(0, 1),
         end_container(),

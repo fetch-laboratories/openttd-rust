@@ -12,11 +12,10 @@ use crate::timetable_gui::get_timetable_parameters;
 use openttd_core::strings_type::TextDirection;
 use openttd_kernels::gfx_type::{FontSize, StringAlignment, TextColour};
 use openttd_kernels::gui_api::{
-    AircraftRef, OrderView, PAL_NONE, SPR_ARROW_LEFT, SPR_ARROW_RIGHT, StationRef, TextStyle,
-    VehicleRef, VehicleType, aircraft_range, append_get_string, cargo_spec_get,
-    convert_speed_to_display_speed, draw_sprite, draw_string, get_height, get_order,
-    get_order_distance, get_sprite_size, get_string, gui_zoom, order_list, settings_client,
-    vehicle_can_use_station,
+    AircraftRef, OrderListRef, OrderView, PAL_NONE, SPR_ARROW_LEFT, SPR_ARROW_RIGHT, StationRef,
+    TextStyle, VehicleRef, VehicleType, aircraft_range, append_get_string, cargo_spec_get,
+    convert_speed_to_display_speed, draw_sprite, draw_string, get_height, get_order_distance,
+    get_sprite_size, get_string, gui_zoom, order_list, settings_client, vehicle_can_use_station,
 };
 use openttd_kernels::language::current_text_dir;
 use openttd_kernels::order_type::{
@@ -448,6 +447,7 @@ fn draw_order_arrows(
 /// `DrawOrderString`: draws an order in the order or timetable GUI.
 pub(crate) fn draw_order_string(
     v: VehicleRef,
+    list: OrderListRef,
     order: OrderView<'_>,
     order_index: VehicleOrderID,
     draw: OrderStringDraw,
@@ -533,7 +533,6 @@ pub(crate) fn draw_order_string(
 
     // Check range for aircraft.
     if v.r#type() == VehicleType::VEH_AIRCRAFT && aircraft_range(v) > 0 && order.is_goto_order() {
-        let list = order_list(v).expect("an order belongs to a live order list");
         if get_order_distance(
             order_index,
             list.get_next(order_index),
@@ -574,10 +573,14 @@ pub unsafe extern "C" fn openttd_rust_draw_order_string(
     middle: i32,
     right: i32,
 ) {
+    let list = order_list(v).expect("vehicle has a live order list");
     let index = VehicleOrderID::from_base(order_index);
-    let order = get_order(v, index).expect("order exists in vehicle order list");
+    let order = list
+        .get_order_at(index)
+        .expect("order exists in vehicle order list");
     draw_order_string(
         v,
+        list,
         order.view(),
         index,
         OrderStringDraw {
