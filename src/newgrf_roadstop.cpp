@@ -40,11 +40,6 @@ RoadStopScopeResolver::RoadStopScopeResolver(ResolverObject &ro, BaseStation *st
 {
 }
 
-uint32_t RoadStopScopeResolver::GetVariable(uint8_t variable, [[maybe_unused]] uint32_t parameter, bool &available) const
-{
-	return openttd_rust_roadstop_variable(&this->state, this->ro.CommonState(), variable, parameter, &available);
-}
-
 RoadStopResolverObject::RoadStopResolverObject(const RoadStopSpec *roadstopspec, BaseStation *st, TileIndex tile, RoadType roadtype, StationType type, uint8_t view,
 		CallbackID callback, uint32_t param1, uint32_t param2)
 	: SpecializedResolverObject<StationRandomTriggers>(roadstopspec->grf_prop.grffile, callback, param1, param2), roadstop_scope(*this, st, roadstopspec, tile, roadtype, type, view)

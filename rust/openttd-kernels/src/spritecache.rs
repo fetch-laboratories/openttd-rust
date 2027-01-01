@@ -349,8 +349,18 @@ pub fn sprite_exists(id: SpriteID) -> bool {
     })
 }
 
+/// `GetSpriteType`: get the sprite type of a given sprite.
+#[must_use]
+pub fn get_sprite_type(sprite: SpriteID) -> SpriteType {
+    if !sprite_exists(sprite) {
+        return SpriteType::Invalid;
+    }
+    with_entry(sprite, |sc| sc.r#type)
+}
+
 /// `GetSpriteLocalID`: get the GRF-local sprite id of a given sprite.
-pub(crate) fn get_sprite_local_id(sprite: SpriteID) -> u32 {
+#[must_use]
+pub fn get_sprite_local_id(sprite: SpriteID) -> u32 {
     if !sprite_exists(sprite) {
         return 0;
     }
@@ -377,13 +387,122 @@ pub(crate) fn get_sprite_count_for_file(
     count
 }
 
-/// `GetMaxSpriteID`: get a reasonable (upper bound) estimate of the maximum `SpriteID` used in
-/// `OpenTTD`; there will be no sprites with a higher `SpriteID`, although there might be up to
-/// roughly a thousand unused `SpriteID`s below this number.
+/// `GetMaxSpriteID`: get a reasonable upper-bound estimate of the maximum `SpriteID` used.
 ///
-/// It's actually the number of spritecache items.
-pub(crate) fn get_max_sprite_id() -> SpriteID {
+/// There will be no sprites with a higher `SpriteID`, although there might be up to roughly a
+/// thousand unused `SpriteID`s below this number. It's actually the number of spritecache items.
+#[must_use]
+pub fn get_max_sprite_id() -> SpriteID {
     with_cache(|cache| cache.len())
+}
+
+/// Number of cached [`SpriteFile`]s (`GetCachedSpriteFiles().size()`).
+#[must_use]
+pub fn cached_sprite_file_count() -> usize {
+    with_cache(|cache| cache.files.len())
+}
+
+/// `GetOriginFile`: the origin [`SpriteFile`] of `sprite`, or null if absent.
+fn origin_file_ptr(sprite: SpriteID) -> *mut SpriteFile {
+    if !sprite_exists(sprite) {
+        return std::ptr::null_mut();
+    }
+    with_entry(sprite, |sc| sc.file)
+}
+
+/// Format `string` with `[Text(simplified_filename), Integer(local_id)]` for the cached
+/// [`SpriteFile`] at `index` without allocating an intermediate filename copy.
+#[expect(unsafe_code, reason = "borrows the pinned cached sprite file's name")]
+#[must_use]
+pub fn format_cached_sprite_file_string(
+    index: usize,
+    string: crate::strings_type::StringID,
+    local_id: u64,
+) -> Vec<u8> {
+    let file: *const SpriteFile = with_cache(|cache| cache.files[index].as_ptr());
+    // SAFETY: The module's contract: every cached file stays at its address until
+    // `gfx_init_sprite_mem`, and `get_string` does not reset the sprite cache.
+    let name = unsafe { (*file).get_simplified_filename() };
+    crate::strings_func::get_string(
+        string,
+        [
+            crate::strings_type::StringParameterData::String(name),
+            crate::strings_type::StringParameterData::Integer(local_id),
+        ],
+    )
+}
+
+/// Format `string` with `[prefix..., Text(simplified_filename), Integer(local_id)]` for the
+/// origin [`SpriteFile`] of `sprite` (`GetOriginFile(sprite)`), or `None` if `sprite` has no
+/// origin file.
+#[expect(unsafe_code, reason = "borrows the pinned origin sprite file's name")]
+#[must_use]
+pub fn format_origin_file_string(
+    sprite: SpriteID,
+    string: crate::strings_type::StringID,
+    prefix: &[u64],
+    local_id: u64,
+) -> Option<Vec<u8>> {
+    use crate::strings_type::StringParameterData::{Integer, String as Text};
+    let file = origin_file_ptr(sprite);
+    if file.is_null() {
+        return None;
+    }
+    // SAFETY: The module's contract: every cached file stays at its address until
+    // `gfx_init_sprite_mem`, and `get_string` does not reset the sprite cache.
+    let name = unsafe { (*file).get_simplified_filename() };
+    let formatted = match prefix {
+        [] => crate::strings_func::get_string(string, [Text(name), Integer(local_id)]),
+        [a] => {
+            crate::strings_func::get_string(string, [Integer(*a), Text(name), Integer(local_id)])
+        }
+        [a, b] => crate::strings_func::get_string(
+            string,
+            [Integer(*a), Integer(*b), Text(name), Integer(local_id)],
+        ),
+        _ => crate::services_assert::not_reached(),
+    };
+    Some(formatted)
+}
+
+/// `GetSprite(sprite, SpriteType::Normal)`'s `(x_offs, y_offs)`, fetched once.
+#[expect(unsafe_code, reason = "field-sized loads of the loaded sprite header")]
+#[must_use]
+pub fn sprite_offsets(sprite: SpriteID) -> (i16, i16) {
+    let spr = get_sprite(sprite, SpriteType::Normal);
+    (
+        crate::raw_field::read_field!(spr, x_offs),
+        crate::raw_field::read_field!(spr, y_offs),
+    )
+}
+
+/// `GetSprite(sprite, SpriteType::Normal)`'s `(width, height, x_offs, y_offs)`, fetched once.
+#[expect(unsafe_code, reason = "field-sized loads of the loaded sprite header")]
+#[must_use]
+pub fn sprite_size_and_offsets(sprite: SpriteID) -> (u16, u16, i16, i16) {
+    let spr = get_sprite(sprite, SpriteType::Normal);
+    (
+        crate::raw_field::read_field!(spr, width),
+        crate::raw_field::read_field!(spr, height),
+        crate::raw_field::read_field!(spr, x_offs),
+        crate::raw_field::read_field!(spr, y_offs),
+    )
+}
+
+/// Fetch `GetSprite(sprite, SpriteType::Normal)` once, add `(dx, dy)` to its `(x_offs, y_offs)`
+/// in place, and return the pre-nudge `(x_offs, y_offs)`.
+#[expect(
+    unsafe_code,
+    reason = "field-sized loads and stores of the loaded sprite header"
+)]
+#[must_use]
+pub fn nudge_sprite_offsets(sprite: SpriteID, dx: i16, dy: i16) -> (i16, i16) {
+    let spr = get_sprite(sprite, SpriteType::Normal);
+    let old_x = crate::raw_field::read_field!(spr, x_offs);
+    let old_y = crate::raw_field::read_field!(spr, y_offs);
+    crate::raw_field::write_field!(spr, x_offs, old_x.wrapping_add(dx));
+    crate::raw_field::write_field!(spr, y_offs, old_y.wrapping_add(dy));
+    (old_x, old_y)
 }
 
 /// `ResizeSpriteIn`: scale the sprite at `src` up to `tgt`. False when it would be too large.
@@ -1391,24 +1510,18 @@ pub extern "C" fn openttd_rust_sprite_exists(sprite: SpriteID) -> u8 {
     u8::from(sprite_exists(sprite))
 }
 
-/// `GetSpriteType`: get the sprite type of a given sprite.
+/// [`get_sprite_type`] for C++.
 #[unsafe(no_mangle)]
 #[expect(unsafe_code, reason = "export")]
 pub extern "C" fn openttd_rust_get_sprite_type(sprite: SpriteID) -> SpriteType {
-    if !sprite_exists(sprite) {
-        return SpriteType::Invalid;
-    }
-    with_entry(sprite, |sc| sc.r#type)
+    get_sprite_type(sprite)
 }
 
 /// `GetOriginFile`: get the `SpriteFile` of a given sprite.
 #[unsafe(no_mangle)]
 #[expect(unsafe_code, reason = "export")]
 pub extern "C" fn openttd_rust_get_origin_file(sprite: SpriteID) -> *mut SpriteFile {
-    if !sprite_exists(sprite) {
-        return std::ptr::null_mut();
-    }
-    with_entry(sprite, |sc| sc.file)
+    origin_file_ptr(sprite)
 }
 
 /// [`get_sprite_local_id`] for C++.

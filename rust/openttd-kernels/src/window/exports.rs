@@ -10,8 +10,7 @@
 //!
 //! The safety contract is that of `window_gui.rs`: each window is alive.
 
-use super::edit_box_in_global_focus;
-use super::input::{handle_ctrl_changed, handle_keypress, handle_text_input};
+use super::input::{handle_ctrl_changed, handle_keypress};
 use super::list::delete_closed_windows;
 use super::mouse::{handle_mouse_events, input_loop};
 use super::opening::{
@@ -64,13 +63,6 @@ pub extern "C" fn openttd_rust_delete_closed_windows() {
     delete_closed_windows();
 }
 
-/// `EditBoxInGlobalFocus`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_edit_box_in_global_focus() -> u8 {
-    edit_box_in_global_focus().into()
-}
-
 /// `FindWindowByClass`.
 #[expect(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
@@ -90,22 +82,6 @@ pub extern "C" fn openttd_rust_find_window_by_id(cls: WindowClass, number: i32) 
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_get_main_window() -> NativeWindow {
     NativeWindow::from_window(Some(get_main_window()))
-}
-
-/// `HandleTextInput`, with null for no `caret`.
-///
-/// # Safety
-/// `str` views live bytes, and `caret` is null or live.
-#[expect(unsafe_code, reason = "a C ABI export over the caller's live text")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_handle_text_input(
-    str: ByteSpan,
-    marked: bool,
-    caret: *const usize,
-) {
-    // SAFETY: This function's contract.
-    let (str, caret) = unsafe { (str.bytes(), caret.as_ref().copied()) };
-    handle_text_input(str, marked, caret);
 }
 
 /// `HideVitalWindows`.
@@ -157,21 +133,6 @@ pub extern "C" fn openttd_rust_window_close_child_windows(w: *const WindowRecord
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_window_base_close(w: *mut WindowRecord) {
     WindowRef::new(w).base_close();
-}
-
-/// `Window::GetCaretPosition` of any window, whose result goes to `pt`.
-///
-/// # Safety
-/// `pt` is writable.
-#[expect(unsafe_code, reason = "a C ABI export that fills the caller's point")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_window_get_caret_position(
-    w: *const WindowRecord,
-    pt: *mut Point,
-) {
-    let position = WindowRef::new(w.cast_mut()).get_caret_position();
-    // SAFETY: This function's contract.
-    unsafe { pt.write(position) };
 }
 
 /// `Window::GetCaretPosition`, whose result goes to `x` and `y`: an entry of the table of C++

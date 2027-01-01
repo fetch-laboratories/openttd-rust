@@ -18,7 +18,6 @@
 #include "../town.h"
 #include "../window_func.h"
 #include "../widgets/station_widget.h"
-#include "../newgrf_debug.h"
 #include "../newgrf_station.h"
 #include "../newgrf_storage.h"
 #include "../newgrf_roadstop.h"
@@ -32,8 +31,4 @@
 #include "../station_map.h"
 #include "roadstop_resolver_ffi.h"
 #include "station_association_ffi.h"
-
-
-inline void RustStationCloseInspect(uint32_t tile) noexcept { RustCloseNewGRFInspect(GSF_STATIONS, tile); }
-inline void RustRoadStopCloseInspect(uint32_t tile) noexcept { RustCloseNewGRFInspect(GSF_ROADSTOPS, tile); }
 #endif /* RUST_SERVICES_STATION_H */

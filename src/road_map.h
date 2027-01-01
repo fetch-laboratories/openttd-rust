@@ -123,11 +123,6 @@ inline RoadType GetRoadType(Tile t, RoadTramType rtt)
 	return (rtt == RTT_TRAM) ? GetRoadTypeTram(t) : GetRoadTypeRoad(t);
 }
 
-inline bool HasRoadTypeRoad(Tile t)
-{
-	return GetRoadTypeRoad(t) != INVALID_ROADTYPE;
-}
-
 /**
  * Check if a tile has a road or a tram road type.
  * @param t  The tile to check.

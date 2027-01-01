@@ -60,30 +60,6 @@ using IndustryControlFlags = EnumBitSet<IndustryControlFlag, uint8_t, IndustryCo
 /** The pool with all industries: Rust's, read in place. */
 inline const RustPoolView<Industry, IndustryID> _industry_pool{openttd_rust_industry_pool()};
 
-/**
- * Safely get a produced cargo slot, or an empty data if the slot does not exist.
- * @param i The industry.
- * @param slot produced cargo slot to retrieve.
- * @return the real slot, or an empty slot.
- */
-inline const IndustryProducedCargo &GetProduced(const Industry *i, size_t slot)
-{
-	static const IndustryProducedCargo empty{.cargo = INVALID_CARGO, .waiting = 0, .rate = 0, .history = {}};
-	return slot < i->produced.size() ? i->produced[slot] : empty;
-}
-
-/**
- * Safely get an accepted cargo slot, or an empty data if the slot does not exist.
- * @param i The industry.
- * @param slot accepted cargo slot to retrieve.
- * @return the real slot, or an empty slot.
- */
-inline const IndustryAcceptedCargo &GetAccepted(const Industry *i, size_t slot)
-{
-	static const IndustryAcceptedCargo empty{.cargo = INVALID_CARGO, .waiting = 0, .accumulated_waiting = 0, .last_accepted = {}, .history = nullptr};
-	return slot < i->accepted.size() ? i->accepted[slot] : empty;
-}
-
 /** Test if the industry accepts a specific cargo. */
 inline bool IsCargoAccepted(const Industry *i, CargoType cargo) { return std::ranges::any_of(i->accepted, [&cargo](const auto &a) { return a.cargo == cargo; }); }
 
@@ -105,8 +81,6 @@ inline uint16_t GetIndustryTypeCount(IndustryType type)
 	assert(type < NUM_INDUSTRYTYPES);
 	return openttd_rust_industry_type_count(type);
 }
-
-bool IsTileForestIndustry(TileIndex tile);
 
 extern "C" bool _ignore_industry_restrictions; ///< Whether the scenario editor's fund window ignores the location rules. Rust's static (industry/transaction.rs), stored in place.
 

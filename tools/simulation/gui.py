@@ -5426,6 +5426,8 @@ giant_screenshot = SHIFT+X
                 key("", "b"),
             ),
             click("waterways toolbar: close it", 327, 29),
+            key("open the small map by hotkey to observe buoy", "f4"),
+            click("small map: switch to routes mode to observe buoy colour", 429, 443),
         ),
         (
             *("CmdBuildCanal", "CmdBuildLock", "CmdBuildShipDepot", "CmdBuildDock"),
@@ -12359,7 +12361,17 @@ industry_list = CTRL+SHIFT+J
             click("small map: switch to vegetation mode", 451, 311),
             click("small map: switch to owners mode", 473, 311),
             click("owners: toggle heightmap off", 81, 329),
+            by_console(
+                "owners: switch to dark green colour scheme",
+                "set gui.smallmap_land_colour 1",
+            ),
             click("owners: toggle heightmap back on", 81, 329),
+            unseen(
+                by_console(
+                    "owners: take minimap screenshot with show height on",
+                    "screenshot minimap owners-heightmap",
+                )
+            ),
             click("owners: toggle one company off to reveal heightmap", 40, 305),
             with_ctrl(click("owners: Ctrl+click to solo a company", 40, 311)),
             with_ctrl(
@@ -12370,10 +12382,12 @@ industry_list = CTRL+SHIFT+J
             click("small map: return to contours mode", 429, 289),
         ),
         commands=("CmdBuildLongRoad",),
+        settings={"misc": {"screenshot_format": "bmp"}},
         save=ROOT / "migration/saves/community-arctic-1970.sav",
         newgrf_trams=True,
         changed_by=played_by(0),
         files=CLEAR_CONSOLE,
+        screenshots=("owners-heightmap.bmp",),
     ),
     # Small map window: all five zoom levels, wheel zoom and SWS_OFF, left/right drag and
     # clamping, recentering, resize reflow, persistent state, industry chain sync, and
@@ -12447,6 +12461,8 @@ industry_list = CTRL+SHIFT+J
             ),
             click("industry chain: close via closebox", 19, 44),
             click("small map: switch to owners mode", 473, 293),
+            click("small map: close in owners mode via closebox", 6, 30),
+            key("reopen small map by hotkey (preserves owners mode)", "f4"),
             click("main toolbar: unpause for company 1 bankruptcy", 10, 11),
             pause("company 1 goes bankrupt and owner legend updates live", 180),
         ),
@@ -12936,6 +12952,41 @@ industry_list = CTRL+SHIFT+J
             wheel("train inspect: scroll back to top", 200, 180, 20),
             click("train inspect: open var 0x60 query child", 120, 261),
             click("train inspect: close window with query open", 19, 44),
+            # 1b. Raise max_train_length above 7.0 tiles, buy a Mail Van (attaching at
+            # chain_index 14 of Train #2), inspect it, detach it in the depot while the lead
+            # engine's inspector stays open, and verify ValidateChainIndex resets to 0 (disabling
+            # Previous) and Next still navigates cleanly.
+            by_console(
+                "raise max_train_length to attach a rear wagon",
+                "setting vehicle.max_train_length 10",
+            ),
+            together(
+                "buy and attach a Mail Van to train 2 in monorail depot",
+                wheel("", 477, 120, -20, 4),
+                double_click("", 477, 152, 6),
+            ),
+            click(
+                "train window: reopen NewGRF inspect for consist-shorten test",
+                202,
+                176,
+            ),
+            drag("train inspect: move below depot window", (180, 44), (180, 200)),
+            together(
+                "train inspect: step chain next 14 times onto attached rear wagon",
+                *(click("", 34, 218, 2),) * 14,
+            ),
+            # Scroll depot row to the right so the rear wagon is visible, then detach it to Row 2.
+            drag(
+                "monorail depot: scroll horizontally to rear wagon",
+                (80, 147),
+                (280, 147),
+            ),
+            drag(
+                "monorail depot: detach rear wagon while inspecting it (resets chain_index to 0)",
+                (230, 45),
+                (70, 90),
+            ),
+            click("train inspect: step chain next after consist-change reset", 34, 218),
             key("close train setup windows", "shift+delete"),
             # 2. Articulated 3-part road vehicle (_newgrf_inspect_chain_desc, VEH_ROAD).
             together(
@@ -13033,7 +13084,7 @@ industry_list = CTRL+SHIFT+J
                 240,
             ),
         ),
-        ("CmdBuildVehicle", "CmdClearArea"),
+        ("CmdBuildVehicle", "CmdClearArea", "CmdMoveRailVehicle"),
         settings={"gui": {"newgrf_developer_tools": "true"}},
         save=newgrf_drawing.SAVE,
         debug_grf="inspect",
@@ -13118,9 +13169,19 @@ industry_list = CTRL+SHIFT+J
             # Resize larger and back to minimal size.
             drag("sprite aligner: resize larger", (405, 356), (460, 420)),
             drag("sprite aligner: resize back to minimal", (460, 412), (390, 330)),
+            # Toggle centre and crosshair off, close with Goto query open, then reopen from Help
+            # to verify process-wide zoom (Out2x != initial Normal), centre, and crosshair persist.
+            click("sprite aligner: toggle centre off before close", 50, 342),
+            click("sprite aligner: toggle crosshair off before close", 216, 342),
             # Open Goto query child and close SpriteAlignerWindow with child open.
             click("sprite aligner: open goto query", 133, 52),
             click("sprite aligner: close with query open", 6, 30),
+            menu("help"),
+            click(
+                "help menu: reopen sprite aligner (persists zoom, centre, crosshair)",
+                560,
+                108,
+            ),
         ),
         settings={"gui": {"newgrf_developer_tools": "true"}},
         save=LATER_SAVE,

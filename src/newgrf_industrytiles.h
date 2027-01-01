@@ -24,8 +24,6 @@ struct IndustryTileScopeResolver : public ScopeResolver {
 	 */
 	IndustryTileScopeResolver(ResolverObject &ro, Industry *industry, TileIndex tile)
 		;
-
-	uint32_t GetVariable(uint8_t variable, [[maybe_unused]] uint32_t parameter, bool &available) const override;
 };
 
 /** Resolver for industry tiles. */

@@ -172,14 +172,11 @@ add_files(
     rust/settings_services.cpp
     rust/services.cpp
     rust/witness.cpp
-    rust/screenshot_services.cpp
-    rust/screenshot_table.h
     rust/video_driver_ffi.h
     rust/video_driver_table.h
     rust/vehicle_services.cpp
     rust/vehicle_services.h
     rust/vehicle_ffi.h
-    rust/linkgraph_overlay_ffi.h
     rust/viewport_ffi.h
     rust/rust_window.cpp
     rust/window_adapter.cpp
@@ -211,7 +208,6 @@ add_files(
     league_cmd.h
     league_cmd.cpp
     league_type.h
-    library_loader.h
     livery.h
     map.cpp
     map_func.h
@@ -221,7 +217,6 @@ add_files(
     mixer.h
     newgrf.cpp
     newgrf.h
-    newgrf_act5.h
     newgrf_airport.cpp
     newgrf_airport.h
     newgrf_airporttiles.cpp
@@ -241,7 +236,6 @@ add_files(
     newgrf_config.cpp
     newgrf_config.h
     newgrf_debug.h
-    newgrf_debug_gui.cpp
     newgrf_engine.cpp
     newgrf_engine.h
     newgrf_generic.cpp
@@ -345,7 +339,6 @@ add_files(
     signs_type.h
     slope_func.h
     slope_type.h
-    smallmap_gui.cpp
     smallmap_gui.h
     sortlist_type.h
     sound.cpp

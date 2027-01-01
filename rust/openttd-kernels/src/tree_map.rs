@@ -175,6 +175,12 @@ impl World<'_> {
         self.types.set_m5(t, m5.wrapping_add(c << 6) as u8);
     }
 
+    /// `GetTreeGround`: returns the groundtype for tree tiles.
+    #[inline]
+    pub(crate) fn get_tree_ground(&self, t: TileIndex) -> TreeGround {
+        self.asserted(move |m| get_tree_ground(m, t))
+    }
+
     /// `AddTreeGrowth`: add a value to the tree growth stage.
     #[inline]
     pub(crate) fn add_tree_growth(&self, t: TileIndex, a: i32) {

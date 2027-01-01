@@ -45,14 +45,6 @@ OrthogonalTileArea &OrthogonalTileArea::Expand(int rad)
 }
 
 /**
- * Clamp the tile area to map borders.
- */
-void OrthogonalTileArea::ClampToMap()
-{
-	openttd_rust_tile_area_clamp_to_map(this, &GetRustSharedServices());
-}
-
-/**
  * Returns an iterator to the beginning of the tile area.
  * @return The OrthogonalTileIterator.
  */

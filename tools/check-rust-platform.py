@@ -300,7 +300,7 @@ def fresh_generators(out: Path, tools: Path, exe: str) -> None:
 def redirected_console(out: Path, build: Path) -> None:
     """A game that has a console keeps the stderr its caller redirected, though `-d` asks
     for a console: what every harness run on Windows reads (windows_console.py). Its list of
-    drivers names XAudio2, DirectMusic, and Win32 music drivers."""
+    drivers names Win32 GDI, Win32 OpenGL, XAudio2, DirectMusic, and Win32 music drivers."""
     command = [
         str(console_copy(build / "openttd.exe")),
         "-X",
@@ -323,6 +323,8 @@ def redirected_console(out: Path, build: Path) -> None:
         if result.returncode or b"Unknown debug level 'invaliddebug'" not in content:
             raise RuntimeError(f"Windows redirected diagnostics missing: {log}")
         for expected in (
+            b"win32: Win32 GDI Video Driver",
+            b"win32-opengl: Win32 OpenGL Video Driver",
             b"xaudio2: XAudio2 Sound Driver",
             b"dmusic: DirectMusic MIDI Driver",
             b"win32: Win32 Music Driver",

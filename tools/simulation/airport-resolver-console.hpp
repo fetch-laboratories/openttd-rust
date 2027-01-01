@@ -11,8 +11,12 @@
 #ifdef WITH_RUST
 static uint32_t FixtureRandomBits(const AirportScopeResolver &scope) { return openttd_rust_airport_random_bits(&scope.state); }
 static uint32_t FixtureRandomBits(const AirportTileScopeResolver &scope) { return openttd_rust_airport_tile_random_bits(&scope.state); }
+static uint32_t FixtureGetVariable(const AirportScopeResolver &scope, uint8_t var, uint32_t param, bool &available) { return openttd_rust_airport_variable(&scope.state, scope.ro.CommonState(), var, param, &available); }
+static uint32_t FixtureGetVariable(const AirportTileScopeResolver &scope, uint8_t var, uint32_t param, bool &available) { return openttd_rust_airport_tile_variable(&scope.state, scope.ro.CommonState(), var, param, &available); }
 #else
 static uint32_t FixtureRandomBits(const ScopeResolver &scope) { return scope.GetRandomBits(); }
+static uint32_t FixtureGetVariable(const AirportScopeResolver &scope, uint8_t var, uint32_t param, bool &available) { return scope.GetVariable(var, param, available); }
+static uint32_t FixtureGetVariable(const AirportTileScopeResolver &scope, uint8_t var, uint32_t param, bool &available) { return scope.GetVariable(var, param, available); }
 #endif
 static void StationAirportFixture(TileIndex origin, DoCommandFlags test, DoCommandFlags exec, bool reloaded = false)
 {
@@ -77,9 +81,9 @@ static void StationAirportFixture(TileIndex origin, DoCommandFlags test, DoComma
 	spec->grf_prop.SetSpriteGroup(StandardSpriteGroup::Default, FixtureBase(det)); spec->grf_prop.SetSpriteGroup(StandardSpriteGroup::Purchase, FixtureBase(other));
 	/* Native direct availability and actual deterministic Action2 agree. Logs,
 	 * output registers and the final semantic saves are compared across games. */
-	auto variables = [&](const char *label, ResolverObject &object, ScopeResolver &scope) {
+	auto variables = [&](const char *label, ResolverObject &object, auto &scope) {
 		for (uint var = 0x40; var <= 0xFA; ++var) for (uint8_t parameter : {0, 1, 7, 0x10, 0xFF}) {
-			bool available = true; auto value = scope.GetVariable(var, parameter, available);
+			bool available = true; auto value = FixtureGetVariable(scope, static_cast<uint8_t>(var), parameter, available);
 			FixtureAssign(det->adjusts, {{.operation = DSGA_OP_RST, .variable = static_cast<uint8_t>(var), .parameter = parameter, .and_mask = UINT32_MAX}, {.operation = DSGA_OP_STO, .variable = 0x1A, .and_mask = 0x100}});
 			std::array<int32_t, 1> regs{}; auto cb = object.ResolveCallback(regs);
 			if (available) StationNeed(cb == 3 && static_cast<uint32_t>(regs[0]) == value, __LINE__);
@@ -101,12 +105,12 @@ static void StationAirportFixture(TileIndex origin, DoCommandFlags test, DoComma
 	variables("preview", preview, preview.airport_scope); variables("nowhere", nowhere, nowhere.airport_scope);
 	for (int32_t date : {0, CalendarTime::DAYS_TILL_ORIGINAL_BASE_YEAR.base() - 1, CalendarTime::DAYS_TILL_ORIGINAL_BASE_YEAR.base() + 65536}) {
 		auto old = FIXTURE_FIELD(st, build_date); FIXTURE_FIELD(st, build_date) = TimerGameCalendar::Date(date); AirportResolverObject query(tile, st, spec, 0); bool ok = true;
-		fmt::print(stderr, "STCMD airport-date {} {}\n", date, query.airport_scope.GetVariable(0xFA, 0, ok)); FIXTURE_FIELD(st, build_date) = old;
+		fmt::print(stderr, "STCMD airport-date {} {}\n", date, FixtureGetVariable(query.airport_scope, 0xFA, 0, ok)); FIXTURE_FIELD(st, build_date) = old;
 	}
 
 	AirportResolverObject narrow(tile, st, spec, 0);
 	for (uint8_t var : {0x60, 0x61, 0x64, 0x69, 0x8C}) for (uint32_t parameter : {0U, 1U, 255U, 256U, 257U, UINT32_MAX}) {
-		bool ok = true; auto value = narrow.airport_scope.GetVariable(var, parameter, ok);
+		bool ok = true; auto value = FixtureGetVariable(narrow.airport_scope, var, parameter, ok);
 		FixtureAssign(det->adjusts, {{.operation = DSGA_OP_RST, .variable = var, .parameter = static_cast<uint8_t>(parameter), .and_mask = UINT32_MAX}, {.operation = DSGA_OP_STO, .variable = 0x1A, .and_mask = 0x100}});
 		std::array<int32_t, 1> regs{}; auto cb = narrow.ResolveCallback(regs); if (ok) StationNeed(cb == 3 && static_cast<uint32_t>(regs[0]) == value, __LINE__);
 		fmt::print(stderr, "STCMD airport-parameter {} {} {} {}\n", var, parameter, ok, value);

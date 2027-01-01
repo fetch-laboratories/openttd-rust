@@ -78,6 +78,8 @@ pub const PC_BLACK: PixelColour = grey_scale(1);
 pub const PC_DARK_GREY: PixelColour = grey_scale(6);
 /// Dark blue palette colour.
 pub const PC_DARK_BLUE: PixelColour = PixelColour { p: 0x9D };
+/// Light blue palette colour.
+pub const PC_LIGHT_BLUE: PixelColour = PixelColour { p: 0x98 };
 /// Light yellow palette colour.
 pub const PC_LIGHT_YELLOW: PixelColour = PixelColour { p: 0x44 };
 /// Dark red palette colour.
@@ -92,3 +94,29 @@ pub const PC_GREEN: PixelColour = PixelColour { p: 0xD0 };
 pub const PC_GREY: PixelColour = grey_scale(10);
 /// White palette colour.
 pub const PC_WHITE: PixelColour = grey_scale(15);
+
+/// Almost-black brown palette colour.
+pub const PC_VERY_DARK_BROWN: PixelColour = PixelColour { p: 0x56 };
+
+/// Orange palette colour.
+pub const PC_ORANGE: PixelColour = PixelColour { p: 0xC2 };
+
+/// Yellow palette colour.
+pub const PC_YELLOW: PixelColour = PixelColour { p: 0xBF };
+/// Almost-white yellow palette colour.
+pub const PC_VERY_LIGHT_YELLOW: PixelColour = PixelColour { p: 0x45 };
+
+/// Dark green palette colour for rough land.
+pub const PC_ROUGH_LAND: PixelColour = PixelColour { p: 0x52 };
+/// Dark green palette colour for grass land.
+pub const PC_GRASS_LAND: PixelColour = PixelColour { p: 0x54 };
+/// Brown palette colour for bare land.
+pub const PC_BARE_LAND: PixelColour = PixelColour { p: 0x37 };
+/// Pale green palette colour for rainforest.
+pub const PC_RAINFOREST: PixelColour = PixelColour { p: 0x5C };
+/// Light brown palette colour for fields.
+pub const PC_FIELDS: PixelColour = PixelColour { p: 0x25 };
+/// Green palette colour for trees.
+pub const PC_TREES: PixelColour = PixelColour { p: 0x57 };
+/// Dark blue palette colour for water.
+pub const PC_WATER: PixelColour = PixelColour { p: 0xC9 };

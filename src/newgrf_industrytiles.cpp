@@ -22,11 +22,6 @@
 #include "safeguards.h"
 
 
-/* virtual */ uint32_t IndustryTileScopeResolver::GetVariable(uint8_t variable, [[maybe_unused]] uint32_t parameter, bool &available) const
-{
-	return openttd_rust_industry_tile_variable(&this->context, this->ro.CommonState(), variable, parameter, &available, &GetIndustryResolverServices());
-}
-
 /**
  * Constructor of the industry tiles scope resolver.
  * @param gfx Graphics of the industry.

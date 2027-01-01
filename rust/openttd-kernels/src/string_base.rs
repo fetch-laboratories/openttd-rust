@@ -80,9 +80,8 @@ impl IcuStringIterator {
     fn utf16_decode_char(&self, pos: i32) -> u32 {
         let c = &self.utf16_str[index(pos)..];
         let lead = u32::from(c[0]);
-        if (0xD800..=0xDBFF).contains(&lead) {
-            let trail = u32::from(c[1]);
-            0x10000_u32.wrapping_add(((lead - 0xD800) << 10) | trail.wrapping_sub(0xDC00))
+        if crate::string_func::utf16_is_lead_surrogate(lead) {
+            crate::string_func::utf16_decode_surrogate(lead, u32::from(c[1]))
         } else {
             lead
         }

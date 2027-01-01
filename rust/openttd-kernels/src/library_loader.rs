@@ -11,8 +11,6 @@
 //! Safety contract: a handle is one that [`open_library`] returned and [`close_library`] has not
 //! taken back. Each call of the system reads only the strings it is given, for its own duration.
 
-use crate::news_func::Sink;
-use crate::services::ByteSpan;
 use std::ffi::c_void;
 use std::ptr::NonNull;
 
@@ -93,60 +91,6 @@ pub(crate) fn get_symbol(
     }
     .map_or(std::ptr::null_mut(), |p| p as *mut c_void);
     NonNull::new(p).ok_or_else(get_load_error)
-}
-
-/// Pass the address on, or null after its error went to `sink`.
-fn or_error(
-    result: Result<NonNull<c_void>, Vec<u8>>,
-    sink: Sink,
-    target: *mut c_void,
-) -> *mut c_void {
-    match result {
-        Ok(address) => address.as_ptr(),
-        Err(error) => {
-            sink(target, error.as_ptr(), error.len());
-            std::ptr::null_mut()
-        }
-    }
-}
-
-/// [`open_library`], for the C++ class of the Windows sources.
-///
-/// # Safety
-/// `filename` views live bytes.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "an export over the caller's live bytes")]
-pub unsafe extern "C" fn openttd_rust_open_library(
-    filename: ByteSpan,
-    sink: Sink,
-    target: *mut c_void,
-) -> *mut c_void {
-    // SAFETY: This function's contract.
-    or_error(open_library(unsafe { filename.bytes() }), sink, target)
-}
-
-/// [`close_library`], for the C++ class.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "an export")]
-pub extern "C" fn openttd_rust_close_library(handle: NonNull<c_void>) {
-    close_library(handle);
-}
-
-/// [`get_symbol`], for the C++ class.
-///
-/// # Safety
-/// `symbol_name` views live bytes.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "an export over the caller's live bytes")]
-pub unsafe extern "C" fn openttd_rust_get_library_symbol(
-    handle: NonNull<c_void>,
-    symbol_name: ByteSpan,
-    sink: Sink,
-    target: *mut c_void,
-) -> *mut c_void {
-    // SAFETY: This function's contract.
-    let symbol_name = unsafe { symbol_name.bytes() };
-    or_error(get_symbol(handle, symbol_name), sink, target)
 }
 
 #[cfg(test)]

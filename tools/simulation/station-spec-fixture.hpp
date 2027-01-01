@@ -74,6 +74,8 @@ inline std::span<const uint8_t> FixtureStationLayout(const StationSpec &spec, ui
 	}
 	return {};
 }
+inline uint32_t FixtureGetVariable(StationScopeResolver &scope, uint8_t var, uint32_t param, bool &available) { return openttd_rust_station_variable(&scope.state, scope.ro.CommonState(), var, param, &available); }
+inline uint32_t FixtureGetVariable(RoadStopScopeResolver &scope, uint8_t var, uint32_t param, bool &available) { return openttd_rust_roadstop_variable(&scope.state, scope.ro.CommonState(), var, param, &available); }
 #else
 using FixtureStationSpec = StationSpec;
 using FixtureRoadStopSpec = RoadStopSpec;
@@ -87,6 +89,8 @@ inline std::span<const uint8_t> FixtureStationLayout(const StationSpec &spec, ui
 	if (it == std::end(spec.layouts)) return {};
 	return it->second;
 }
+inline uint32_t FixtureGetVariable(StationScopeResolver &scope, uint8_t var, uint32_t param, bool &available) { return scope.GetVariable(var, param, available); }
+inline uint32_t FixtureGetVariable(RoadStopScopeResolver &scope, uint8_t var, uint32_t param, bool &available) { return scope.GetVariable(var, param, available); }
 #endif
 /** `a.layouts == b.layouts`: the same keys, each with the same bytes. */
 inline bool FixtureStationLayoutsEqual(const StationSpec &a, const StationSpec &b)

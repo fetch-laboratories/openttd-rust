@@ -34,11 +34,6 @@ StationGfx GetTranslatedAirportTileID(StationGfx gfx)
 }
 
 
-/* virtual */ uint32_t AirportTileScopeResolver::GetVariable(uint8_t variable, [[maybe_unused]] uint32_t parameter, bool &available) const
-{
-	return openttd_rust_airport_tile_variable(&this->state, this->ro.CommonState(), variable, parameter, &available);
-}
-
 /**
  * Constructor of the resolver for airport tiles.
  * @param ats Specification of the airport tiles.

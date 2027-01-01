@@ -40,6 +40,11 @@ static bool IsObjectIndirectlyCleared(TileIndex t) { auto *p = FindClearedObject
 #include "command-fixture.hpp"
 #include "grf-file-fixture.hpp"
 #include "object-spec-fixture.hpp"
+#ifdef WITH_RUST
+static uint32_t FixtureGetVariable(const ObjectScopeResolver &scope, uint8_t var, uint32_t param, bool &available) { return openttd_rust_object_variable(scope.ro.CommonState(), &scope.context, var, param, &available); }
+#else
+static uint32_t FixtureGetVariable(const ObjectScopeResolver &scope, uint8_t var, uint32_t param, bool &available) { return scope.GetVariable(var, param, available); }
+#endif
 static int cancellation = -1;
 void ObjectProbeSetProgress(GenWorldProgress kind, uint total)
 {
@@ -103,7 +108,7 @@ static void ObjectPolicyProbe(Object *o, ObjectSpec *spec)
 	ObjectResolverObject live(spec, o, o->location.tile), empty(spec, nullptr, o->location.tile, 3), invalid(spec, nullptr, INVALID_TILE, 2);
 	for (auto *r : {&live, &empty, &invalid}) for (bool incoming : {false, true}) {
 		for (uint8_t var : {0x40,0x41,0x42,0x43,0x44,0x45,0x46,0x47,0x48,0x60,0x61,0x62,0x63,0x64,0x7A,0xFF}) {
-			bool available = incoming; uint32_t value = r->object_scope.GetVariable(var, 0, available);
+			bool available = incoming; uint32_t value = FixtureGetVariable(r->object_scope, var, 0, available);
 			fmt::print(stderr, "OBJECT query {} {} {} {} {}\n", r == &live ? 0 : r == &empty ? 1 : 2, var, incoming, available, value);
 		}
 #ifdef WITH_RUST
@@ -115,7 +120,7 @@ static void ObjectPolicyProbe(Object *o, ObjectSpec *spec)
 	}
 	for (TileIndex t : {o->location.tile + 1, INVALID_TILE}) {
 		ObjectResolverObject other(spec, o, t);
-		for (uint8_t var : {0x40,0x42,0x47,0x48,0x64}) { bool a = true; fmt::print(stderr, "OBJECT query-live-tile {} {} {}\n", t.base(), var, other.object_scope.GetVariable(var, 0, a)); }
+		for (uint8_t var : {0x40,0x42,0x47,0x48,0x64}) { bool a = true; fmt::print(stderr, "OBJECT query-live-tile {} {} {}\n", t.base(), var, FixtureGetVariable(other.object_scope, var, 0, a)); }
 	}
 	Backup<EntityIDMapping> mapping(_object_mngr.mappings[o->type]);
 	Backup<EntityIDMapping> lighthouse_mapping(_object_mngr.mappings[OBJECT_LIGHTHOUSE]);
@@ -123,17 +128,17 @@ static void ObjectPolicyProbe(Object *o, ObjectSpec *spec)
 	_object_mngr.mappings[OBJECT_LIGHTHOUSE] = {file.grfid + 1, 17, OBJECT_LIGHTHOUSE};
 	for (uint32_t grfid : {0U, UINT32_MAX, file.grfid, file.grfid + 1, 0x87654321U}) {
 		live.SetRegister(0x100, grfid); bool available = false;
-		fmt::print(stderr, "OBJECT query-count {} {}\n", grfid, live.object_scope.GetVariable(0x64, grfid == 0 ? o->type : 17, available));
+		fmt::print(stderr, "OBJECT query-count {} {}\n", grfid, FixtureGetVariable(live.object_scope, 0x64, grfid == 0 ? o->type : 17, available));
 	}
 	bool same = true;
 	for (uint32_t p : {0U, 1U, 0xFFU, 0x101U}) for (uint8_t var : {0x60,0x61,0x62,0x63}) {
-		bool available = true; fmt::print(stderr, "OBJECT query-near {} {} {}\n", var, p, live.object_scope.GetVariable(var, p, available));
+		bool available = true; fmt::print(stderr, "OBJECT query-near {} {} {}\n", var, p, FixtureGetVariable(live.object_scope, var, p, available));
 	}
 	for (bool has_file : {false, true}) for (uint32_t grfid : {file.grfid, file.grfid + 1}) {
 		spec->grf_prop.grffile = has_file ? &file : nullptr; spec->grf_prop.grfid = grfid;
-		bool available = true; fmt::print(stderr, "OBJECT query-id {} {} {}\n", has_file, grfid, live.object_scope.GetVariable(0x60, 0, available));
+		bool available = true; fmt::print(stderr, "OBJECT query-id {} {} {}\n", has_file, grfid, FixtureGetVariable(live.object_scope, 0x60, 0, available));
 	}
-	for (uint8_t version : {7, 8}) { file.grf_version = version; bool a = true; fmt::print(stderr, "OBJECT query-version {} {}\n", version, live.object_scope.GetVariable(0x62, 1, a)); }
+	for (uint8_t version : {7, 8}) { file.grf_version = version; bool a = true; fmt::print(stderr, "OBJECT query-version {} {}\n", version, FixtureGetVariable(live.object_scope, 0x62, 1, a)); }
 	spec->grf_prop.grffile = &file;
 	FixtureCanAllocateGroups();
 	auto *group = new ObjectPolicyGroup(); spec->grf_prop.SetSpriteGroup(StandardSpriteGroup::Default, FixtureBase(group));

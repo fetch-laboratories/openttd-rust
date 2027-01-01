@@ -613,18 +613,14 @@ callback_mask_set!(
     StationCallbackMask,
     u16,
     "`StationCallbackMasks`, `EnumBitSet<StationCallbackMask, uint16_t>`.",
-    [from_base]
+    [base, from_base]
 );
 callback_mask_set!(
     RoadStopCallbackMasks,
     RoadStopCallbackMask,
     u8,
     "`RoadStopCallbackMasks`, `EnumBitSet<RoadStopCallbackMask, uint8_t>`.",
-    [
-        #[cfg(test)]
-        base,
-        from_base
-    ]
+    [base, from_base]
 );
 callback_mask_set!(
     HouseCallbackMasks,
@@ -652,18 +648,14 @@ callback_mask_set!(
     IndustryCallbackMask,
     u16,
     "`IndustryCallbackMasks`, `EnumBitSet<IndustryCallbackMask, uint16_t>`.",
-    [
-        #[cfg(test)]
-        base,
-        from_base
-    ]
+    [base, from_base]
 );
 callback_mask_set!(
     IndustryTileCallbackMasks,
     IndustryTileCallbackMask,
     u8,
     "`IndustryTileCallbackMasks`, `EnumBitSet<IndustryTileCallbackMask, uint8_t>`.",
-    [from_base]
+    [base, from_base]
 );
 callback_mask_set!(
     ObjectCallbackMasks,
@@ -677,7 +669,7 @@ callback_mask_set!(
     AirportTileCallbackMask,
     u8,
     "`AirportTileCallbackMasks`, `EnumBitSet<AirportTileCallbackMask, uint8_t>`.",
-    [from_base]
+    [base, from_base]
 );
 
 impl IndustryCallbackMasks {

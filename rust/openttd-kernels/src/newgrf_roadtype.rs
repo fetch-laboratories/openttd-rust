@@ -28,7 +28,7 @@ use crate::tile_type::TileIndex;
 use crate::type_registry::{
     get_reverse_rail_type_translation, get_reverse_road_type_translation, get_road_type_by_label,
 };
-use std::ptr::{self, NonNull};
+use std::ptr;
 
 /// `GetTrackTypes`: variable 0x45 of road-/tram-/rail-types to query track types on a tile.
 ///
@@ -263,23 +263,13 @@ pub(crate) fn get_custom_road_sprite(
 
 /// `RoadTypeScopeResolver::GetVariable` of an object without a road type, for the `NewGRF`
 /// inspect window.
-///
-/// # Safety
-/// `available` is writable.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_inspect_road_type(
-    tile: TileIndex,
-    variable: u8,
-    available: NonNull<bool>,
-) -> u32 {
+pub(crate) fn inspect_road_type(tile: TileIndex, variable: u8, available: &mut bool) -> u32 {
     let scope = RoadTypeScopeResolver {
         tile,
         context: TileContext::TCX_NORMAL,
         rti: None,
     };
-    // SAFETY: The caller's contract.
-    scope.get_variable(None, variable, unsafe { &mut *available.as_ptr() })
+    scope.get_variable(None, variable, available)
 }
 
 #[cfg(test)]

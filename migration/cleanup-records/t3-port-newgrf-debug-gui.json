@@ -1,0 +1,20 @@
+[
+  {
+    "kind": "growth",
+    "counter": "tools_cpp",
+    "added": {
+      "tools/simulation/airport-resolver-console.hpp": 4,
+      "tools/simulation/fleet-console.cpp": 4,
+      "tools/simulation/house-resolver-console.inc": 9,
+      "tools/simulation/industries-console.cpp": 3,
+      "tools/simulation/objects-console.cpp": 2,
+      "tools/simulation/station-spec-fixture.hpp": 4,
+      "tools/simulation/storage-console.inc": 3,
+      "tools/simulation/towns-console.cpp": 2
+    },
+    "reason": "Deleted all 11 uncalled ScopeResolver::GetVariable virtual overrides from src/newgrf_*.{h,cpp} and src/rust/newgrf_spritegroup_services.cpp after retiring src/table/newgrf_debug_data.h (#1518); routed the sole remaining dual-role console fixture queries in tools/simulation/ through the existing openttd_rust_*_variable exports under #ifdef WITH_RUST while keeping ScopeResolver::GetVariable for the unchanged reference build (following commit c84159b2 and #1753).",
+    "existing_alternatives": "Keeping the 11 ScopeResolver::GetVariable virtual overrides in production C++ solely for dual-role fixtures fails orphan-exports.py and retains dead production C++; routing through the existing exports under #ifdef WITH_RUST matches FixtureRandomBits and FixtureStorePSA directly beside them.",
+    "retirement_condition": "When the dual-role resolver consoles in tools/simulation/ retire (#736; objects-console.cpp under #1501).",
+    "retiring_owner": "#736, #1501"
+  }
+]

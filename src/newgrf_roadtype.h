@@ -13,10 +13,6 @@
 #include "road.h"
 #include "newgrf_commons.h"
 
-extern "C" {
-uint32_t openttd_rust_inspect_road_type(uint32_t, uint8_t, bool *);
-}
-
 RoadType GetRoadTypeTranslation(RoadTramType rtt, uint8_t tracktype, const GRFFile *grffile);
 uint8_t GetReverseRoadTypeTranslation(RoadType roadtype, const GRFFile *grffile);
 

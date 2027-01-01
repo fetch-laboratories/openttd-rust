@@ -17,7 +17,6 @@ use crate::company_type::CompanyID;
 use crate::fileio_type::AbstractFileType;
 use crate::fileio_type::SaveLoadOperation;
 use crate::game_state::ServiceSlot;
-use crate::geometry_type::Point;
 use crate::industry_type::IndustryType;
 use crate::tcp_content_type::ContentInfo;
 use crate::tcp_content_type::ContentType;
@@ -34,14 +33,8 @@ crate::abi::service_table! {
     "OpenTTDWindowOpeners" ["window_openers"] => pub struct Openers {
         /// `BuildContentTypeStringList()`.
         pub build_content_type_string_list: extern "C" fn(),
-        /// `BuildIndustriesLegend()`.
-        pub build_industries_legend: extern "C" fn(),
-        /// `GetSmallMapStationMiddle(w, x, y)`, writing `x` and `y` into the last two arguments.
-        pub get_small_map_station_middle: extern "C" fn(*const WindowRecord, i32, i32, *mut i32, *mut i32),
         /// `InitializeScriptGui()`.
         pub initialize_script_gui: extern "C" fn(),
-        /// `IsNewGRFInspectable(feature, index)`.
-        pub is_newgrf_inspectable: extern "C" fn(u8, u32) -> u8,
         /// `proc(parent, confirmed)` of a `QueryCallbackProc *`, which a C++ window gave a question.
         pub query_callback: extern "C" fn(*mut c_void, *mut WindowRecord, bool),
         /// `ShowAIConfigWindow()`.
@@ -66,18 +59,12 @@ crate::abi::service_table! {
         /// from `Box::into_raw(Box::new(ContentInfo))` and is adopted into a `ContentVector` (or
         /// `nullptr` when `count == 0`).
         pub show_network_content_list_window: extern "C" fn(*const *mut ContentInfo, usize, ContentType, ContentType),
-        /// `ShowNewGRFInspectWindow(feature, index)`.
-        pub show_newgrf_inspect_window: extern "C" fn(u8, u32),
         /// `ShowOrdersWindow(v)`.
         pub show_orders_window: extern "C" fn(VehicleRef),
         /// `ShowSaveLoadDialog(abstract_filetype, fop)`.
         pub show_save_load_dialog: extern "C" fn(AbstractFileType, SaveLoadOperation),
         /// `ShowScriptDebugWindow(show_company, new_window)`.
         pub show_script_debug_window: extern "C" fn(CompanyID, bool),
-        /// `ShowSmallMap()`.
-        pub show_small_map: extern "C" fn(),
-        /// `ShowSpriteAlignerWindow()`.
-        pub show_sprite_aligner_window: extern "C" fn(),
         /// `ShowSubsidiesList()`.
         pub show_subsidies_list: extern "C" fn(),
         /// `ShowSurveyResultTextfileWindow(parent)`.
@@ -88,8 +75,6 @@ crate::abi::service_table! {
         pub show_town_directory: extern "C" fn(),
         /// `ShowTownViewWindow(town)`.
         pub show_town_view_window: extern "C" fn(TownID),
-        /// `SmallMapWindow::SmallMapCenterOnCurrentPos()` of the small map, if it is open.
-        pub small_map_center_on_current_pos: extern "C" fn(),
         /// `StartNewGameWithoutGUI(seed)`.
         pub start_new_game_without_gui: extern "C" fn(u32),
         /// `StartScenarioEditor()`.
@@ -122,22 +107,6 @@ pub unsafe extern "C" fn openttd_rust_window_openers_bind(openers: *const Opener
     OPENERS.exchange(openers);
 }
 
-/// `SmallMapWindow::SmallMapCenterOnCurrentPos` (`smallmap_gui.cpp`): center the small map on the
-/// current center of the viewport, if it is open.
-pub(crate) fn small_map_center_on_current_pos() {
-    (openers().small_map_center_on_current_pos)();
-}
-
-/// `GetSmallMapStationMiddle` (`smallmap_gui.h`): remap a Rust-computed station tile centre
-/// `(x, y)` into smallmap screen coordinates. It enters no window, so `LinkGraphOverlay` may call
-/// it while drawing or rebuilding its cache. It goes with `#1516` PR 3.
-#[must_use]
-pub(crate) fn get_small_map_station_middle(w: WindowRef, x: i32, y: i32) -> Point {
-    let (mut out_x, mut out_y) = (0, 0);
-    (table().get_small_map_station_middle)(w.as_ptr(), x, y, &raw mut out_x, &raw mut out_y);
-    Point { x: out_x, y: out_y }
-}
-
 /// `ShowTownViewWindow` (`town.h`): opens the window of a town.
 pub(crate) fn show_town_view_window(town: TownID) {
     (openers().show_town_view_window)(town);
@@ -149,7 +118,7 @@ pub fn show_company(company: CompanyID) {
     (openers().show_company)(company);
 }
 
-/// `ShowAIConfigWindow` (`ai/ai_gui.hpp`): open the AI config window. It goes with #1518.
+/// `ShowAIConfigWindow` (`ai/ai_gui.hpp`): open the AI config window. It goes with #1578.
 pub fn show_ai_config_window() {
     (openers().show_ai_config_window)();
 }
@@ -170,7 +139,7 @@ pub fn show_found_town_window() {
 }
 
 /// `ShowGSConfigWindow` (`game/game_gui.hpp`): open the game script config window. It goes with
-/// #1518.
+/// #1578.
 pub fn show_gs_config_window() {
     (openers().show_gs_config_window)();
 }
@@ -182,14 +151,9 @@ pub fn show_industry_cargoes_window(id: IndustryType) {
 }
 
 /// `ShowScriptDebugWindow` (`script/script_gui.h`): open the script debug window and select the
-/// given company, or open a new window. It goes with #1518.
+/// given company, or open a new window. It goes with #1578.
 pub fn show_script_debug_window(show_company: CompanyID, new_window: bool) {
     (openers().show_script_debug_window)(show_company, new_window);
-}
-
-/// `ShowSmallMap` (`smallmap_gui.h`): open the small map. It goes with #1516.
-pub fn show_small_map() {
-    (openers().show_small_map)();
 }
 
 /// `ShowSubsidiesList` (`gui.h`): open the list of subsidies. It goes with #1514.
@@ -228,12 +192,6 @@ pub fn show_network_content_list_window(
 /// list after a language change. It goes with #1519 PR 3.
 pub(crate) fn build_content_type_string_list() {
     (openers().build_content_type_string_list)();
-}
-
-/// `BuildIndustriesLegend` (`smallmap_gui.h`): update the industry legend for the small map. It
-/// goes with #1516 PR 3.
-pub(crate) fn build_industries_legend() {
-    (openers().build_industries_legend)();
 }
 
 /// `ShowSurveyResultTextfileWindow` (`network/network_gui.h`): show the preview of the survey

@@ -21,7 +21,6 @@
 #include "genworld.h"
 #include "tree_map.h"
 #include "newgrf_cargo.h"
-#include "newgrf_debug.h"
 #include "newgrf_industrytiles.h"
 #include "water.h"
 #include "strings_func.h"
@@ -131,17 +130,6 @@ const OpenTTDIndustryLoopServices &GetRustIndustryLoopServices() noexcept
 		.production = &GetIndustryRustServices(),
 	};
 	return services;
-}
-
-
-/**
- * Check whether the tile is a forest.
- * @param tile the tile to investigate.
- * @return true if and only if the tile is a forest
- */
-bool IsTileForestIndustry(TileIndex tile)
-{
-	return openttd_rust_industry_forest(tile.base(), &GetIndustryRustServices());
 }
 
 

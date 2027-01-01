@@ -96,6 +96,8 @@ impl WindowClass {
     pub const WC_FOUND_TOWN: Self = Self(61);
     /// Cheats.
     pub const WC_CHEATS: Self = Self(93);
+    /// `NewGRF` inspect (debug).
+    pub const WC_NEWGRF_INSPECT: Self = Self(100);
     /// Sprite aligner (debug).
     pub const WC_SPRITE_ALIGNER: Self = Self(101);
     /// Build object.
@@ -224,6 +226,8 @@ impl WindowClass {
     pub const WC_NETWORK_ASK_RELAY: Self = Self(70);
     /// Chatbox.
     pub const WC_SEND_NETWORK_MSG: Self = Self(72);
+    /// Industry cargoes chain.
+    pub const WC_INDUSTRY_CARGOES: Self = Self(73);
     /// Legend for graphs.
     pub const WC_GRAPH_LEGEND: Self = Self(74);
     /// Finances of a company.

@@ -43,7 +43,4 @@ inline void SetWindowDirty(WindowClass cls, WindowNumber number) { openttd_rust_
 inline void CloseWindowById(WindowClass cls, WindowNumber number, bool force = true, int data = 0) { openttd_rust_close_window_by_id(cls, number, force, data); }
 inline void CloseWindowByClass(WindowClass cls, int data = 0) { openttd_rust_close_window_by_class(cls, data); }
 
-inline bool EditBoxInGlobalFocus() { return openttd_rust_edit_box_in_global_focus() != 0; }
-Point GetCaretPosition();
-
 #endif /* WINDOW_FUNC_H */

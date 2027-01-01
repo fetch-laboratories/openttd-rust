@@ -56,7 +56,7 @@ static CURSOR_VISIBLE: AtomicBool = AtomicBool::new(true);
 
 /// `MyShowCursor`. Returns whether the cursor was shown before.
 #[expect(unsafe_code, reason = "a system call without a precondition")]
-fn my_show_cursor(show: bool, toggle: bool) -> bool {
+pub(crate) fn my_show_cursor(show: bool, toggle: bool) -> bool {
     if toggle {
         CURSOR_DISABLE.store(!CURSOR_DISABLE.load(Ordering::Relaxed), Ordering::Relaxed);
     }
@@ -562,13 +562,6 @@ pub(crate) fn debug_last_error(function: &str) {
     // SAFETY: The call has no arguments.
     let error = unsafe { GetLastError() };
     debug!(misc, 0, "{function} failed ({error})");
-}
-
-/// `MyShowCursor`, for the video driver.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "a C ABI export")]
-pub extern "C" fn openttd_rust_my_show_cursor(show: bool, toggle: bool) -> u8 {
-    my_show_cursor(show, toggle).into()
 }
 
 /// The function that [`guard`] enters: it calls `body(data)` and returns 0, or

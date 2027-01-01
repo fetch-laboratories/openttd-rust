@@ -297,8 +297,8 @@ impl RoadTypeInfoRef {
         @public both max_speed, set_max_speed: u16;
         /// `RoadTypeInfo::label`: unique 32 bit road type identifier.
         both label, set_label: RoadTypeLabel;
-        /// Store `RoadTypeInfo::map_colour`: colour on mini-map.
-        set map_colour, set_map_colour: PixelColour;
+        /// `RoadTypeInfo::map_colour`: colour on mini-map.
+        both map_colour, set_map_colour: PixelColour;
         /// `RoadTypeInfo::introduction_date`: introduction date. When `INVALID_DATE` or a vehicle
         /// using this roadtype gets introduced earlier, the vehicle's introduction date will be
         /// used instead for this roadtype.
