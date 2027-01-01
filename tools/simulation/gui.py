@@ -19,6 +19,7 @@ import array
 import contextlib
 import filecmp
 import gzip
+import hashlib
 import io
 import json
 import math
@@ -404,6 +405,13 @@ def answers(label: str, *orders: str, after: int = 1) -> Step:
 def serve(name: str, *packets: bytes, idle: bool = False) -> str:
     """The line by which a peer answers."""
     return f"serve {name} {b''.join(packets).hex()}{' idle' if idle else ''}"
+
+
+def serve_rounds(name: str, *rounds: bytes, idle: bool = False) -> tuple[str, ...]:
+    """Emit one `serve` order per round so round boundaries are preserved."""
+    return tuple(
+        serve(name, chunk, idle=idle or index > 0) for index, chunk in enumerate(rounds)
+    )
 
 
 def unseen(step: Step) -> Step:
@@ -1737,6 +1745,17 @@ def type_password(label: str, password: str) -> Step:
     return together(label, text("", password), key("", "return"))
 
 
+def _tar_gz(entries: Mapping[str, bytes]) -> bytes:
+    """Pack project-authored fixture files into a deterministic `.tar.gz`."""
+    buffer = io.BytesIO()
+    with tarfile.open(fileobj=buffer, mode="w", format=tarfile.USTAR_FORMAT) as tar:
+        for name, data in entries.items():
+            member = tarfile.TarInfo(name)
+            member.size = len(data)
+            tar.addfile(member, io.BytesIO(data))
+    return gzip.compress(buffer.getvalue(), mtime=0)
+
+
 CONTENT_DEMO_AI = content_protocol.script("AI", "DemoAI", "DMAI")
 CONTENT_DEMO_AI_FILES: dict[str, str | bytes] = {
     "ai/DemoAI/info.nut": CONTENT_DEMO_AI["info.nut"],
@@ -1745,8 +1764,17 @@ CONTENT_DEMO_AI_FILES: dict[str, str | bytes] = {
     "ai/DemoAI/changelog.txt": "v1.0 Initial release.\n",
     "ai/DemoAI/license.txt": "GPLv2\n",
 }
-CONTENT_DOWNLOAD_A = content_protocol.archive(4)
-CONTENT_DOWNLOAD_B = content_protocol.archive(5)
+CONTENT_SCENARIO_DATA = b"OpenTTD-Rust Alpine Pass scenario fixture\n"
+CONTENT_NEWGRF_DATA = newgrf_settings.make_grf(
+    b"BRG1", b"Bridge Set", b"Stone and steel bridges."
+)
+CONTENT_DOWNLOAD_A = _tar_gz(
+    {
+        "alpine/alpine.scn": CONTENT_SCENARIO_DATA,
+        "alpine/alpine.scn.id": b"4004\n",
+    }
+)
+CONTENT_DOWNLOAD_B = _tar_gz({"bridges/bridges.grf": CONTENT_NEWGRF_DATA})
 CONTENT_LIST_INFO: tuple[bytes, ...] = (
     content_protocol.info(
         content_protocol.AI,
@@ -1791,7 +1819,7 @@ CONTENT_LIST_INFO: tuple[bytes, ...] = (
         url=b"https://example.invalid/alpine",
         desc=b"Mountain valley map.",
         uid=4004,
-        md5=b"\x44" * 16,
+        md5=hashlib.md5(CONTENT_SCENARIO_DATA, usedforsecurity=False).digest(),
         deps=(5,),
         tags=(b"rail", b"mountain"),
     ),
@@ -1802,8 +1830,8 @@ CONTENT_LIST_INFO: tuple[bytes, ...] = (
         b"Bridge Set",
         version=b"1.0",
         desc=b"Stone and steel bridges.",
-        uid=0x42524731,
-        md5=b"\x55" * 16,
+        uid=int.from_bytes(b"BRG1", "big"),
+        md5=newgrf_drawing.md5sum(CONTENT_NEWGRF_DATA),
         tags=(b"bridge",),
     ),
     content_protocol.info(
@@ -11773,13 +11801,15 @@ industry_list = CTRL+SHIFT+J
             click("sort by state descending", 24, 58),
             click("sort by type descending again", 71, 58),
             together(
-                "filter by tag water (keeps selected, disables upgrades)",
+                "select Alpine Pass and filter by tag water (keeps selected, disables upgrades)",
+                click("", 120, 71),
                 click("", 474, 38),
                 text("", "water"),
             ),
             together(
-                "space types in focused filter followed by name term fjord",
+                "focused space keeps selection unchanged; filter by name fjord alone",
                 key("", "space"),
+                key("", "ctrl+u"),
                 text("", "fjord"),
             ),
             together(
@@ -11833,7 +11863,7 @@ industry_list = CTRL+SHIFT+J
             click("cancel download in progress", 320, 278),
             played(
                 click("download again to completion", 474, 444),
-                serve(
+                *serve_rounds(
                     "content",
                     *gui_network.content_download(
                         content_protocol.SCENARIO, 4, "alpine", CONTENT_DOWNLOAD_A
@@ -11843,7 +11873,11 @@ industry_list = CTRL+SHIFT+J
                     ),
                 ),
             ),
-            click("download complete: click OK to close and rescan", 320, 278),
+            click("download complete: click OK to close and rescan", 320, 278, wait=20),
+            played(
+                click("title menu: reopen online content to verify rescans", 319, 298),
+                serve("content", CONTENT_LIST_INFO[3], CONTENT_LIST_INFO[4]),
+            ),
             sends=("content 0d000502000400000005000000",),
         ),
         files=CONTENT_DEMO_AI_FILES,
@@ -11924,7 +11958,7 @@ industry_list = CTRL+SHIFT+J
             ),
             answers(
                 "RTL download: finish both files",
-                serve(
+                *serve_rounds(
                     "content",
                     gui_network.content_download_chunk(
                         CONTENT_DOWNLOAD_A[len(CONTENT_DOWNLOAD_A) // 2 :]
@@ -11937,7 +11971,13 @@ industry_list = CTRL+SHIFT+J
                 ),
                 after=8,
             ),
-            click("RTL download: click OK to close both windows", 320, 278),
+            click("RTL download: click OK to close both windows", 320, 278, wait=20),
+            played(
+                click(
+                    "title menu RTL: reopen online content to verify rescans", 319, 298
+                ),
+                serve("content", CONTENT_LIST_INFO[3], CONTENT_LIST_INFO[4]),
+            ),
             settings={"misc": {"language": "hebrew.lng"}},
         ),
         files=CONTENT_DEMO_AI_FILES,
@@ -12116,28 +12156,63 @@ def adapter(build: Path, folder: Path, env: dict[str, str]) -> Path:
     return gui_network.relinked(build, folder, env, "gui")
 
 
-def bootstrap_opengfx_archive(build: Path) -> bytes:
-    """Pack `opengfx/opengfx.obg` from the build into a deterministic `.tar.gz` at prepare time."""
-    data = (build / "baseset/opengfx/opengfx.obg").read_bytes()
-    buffer = io.BytesIO()
-    with tarfile.open(fileobj=buffer, mode="w", format=tarfile.USTAR_FORMAT) as tar:
-        member = tarfile.TarInfo("opengfx/opengfx.obg")
-        member.size = len(data)
-        tar.addfile(member, io.BytesIO(data))
-    return gzip.compress(buffer.getvalue(), mtime=0)
+BOOTSTRAP_GRAPHICS_FILES: tuple[tuple[str, str], ...] = (
+    ("base", "ogfx1_base.grf"),
+    ("arctic", "ogfxc_arctic.grf"),
+    ("tropical", "ogfxh_tropical.grf"),
+    ("toyland", "ogfxt_toyland.grf"),
+    ("logos", "ogfxi_logos.grf"),
+    ("extra", "ogfxe_extra.grf"),
+)
+
+
+def bootstrap_graphics_archive(build: Path) -> bytes:
+    """Build a project-authored `.obg` descriptor referencing the runtime's graphics files."""
+    folder = build / "baseset/opengfx"
+    md5_lines = [
+        f"{filename} = {base_sets.md5((folder / filename).read_bytes())}"
+        for _, filename in BOOTSTRAP_GRAPHICS_FILES
+    ]
+    descriptor = (
+        "\n".join(
+            [
+                "[metadata]",
+                "name = BootstrapFixture",
+                "shortname = BSGF",
+                "version = 1",
+                "description = First-party bootstrap graphics descriptor.",
+                "palette = DOS",
+                "blitter = 8bpp",
+                "",
+                "[files]",
+                *(
+                    f"{slot} = {filename}"
+                    for slot, filename in BOOTSTRAP_GRAPHICS_FILES
+                ),
+                "",
+                "[md5s]",
+                *md5_lines,
+                "",
+                "[origin]",
+                "default = Local bootstrap test fixture.",
+            ]
+        ).encode()
+        + b"\n"
+    )
+    return _tar_gz({"opengfx/bootstrap.obg": descriptor})
 
 
 def bootstrap_replacements(build: Path) -> dict[str, str]:
-    """Wire packets for `gui-bootstrap-download` built from the runtime OpenGFX `.obg`."""
-    archive = bootstrap_opengfx_archive(build)
+    """Wire packets for `gui-bootstrap-download` using a project-authored `.obg` descriptor."""
+    archive = bootstrap_graphics_archive(build)
     split = len(archive) // 2
     info_bytes = content_protocol.info(
         content_protocol.BASE_GRAPHICS,
         1,
         len(archive),
-        b"OpenGFX",
-        version=b"7.1",
-        uid=int.from_bytes(b"OGFX", "little"),
+        b"BootstrapFixture",
+        version=b"1",
+        uid=int.from_bytes(b"BSGF", "little"),
     )
     part1 = gui_network.content_download_metadata(
         content_protocol.BASE_GRAPHICS, 1, "opengfx", len(archive)
