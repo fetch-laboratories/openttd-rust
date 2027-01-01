@@ -8,6 +8,7 @@ scenario gives, one start for each kind of failure on the way to the title scree
 that goes on in the background, and a server that a signal or a broken save ends.
 """
 
+import filecmp
 import os
 import re
 import signal
@@ -16,7 +17,7 @@ import sys
 import time
 from collections.abc import Callable, Mapping
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import cast
 
@@ -62,6 +63,9 @@ NONE = "4294967295"
 SERVE = ("-x", "-D", "127.0.0.1", "-g", SAVE)
 # What a server prints once it has loaded and stands still for want of clients.
 SERVING = "Game paused (number of players)"
+HEIGHTMAP_SHOT = "work/screenshot/threaded.png"
+PNG_END = b"IEND\xaeB`\x82"
+CONSOLE_INPUT = b"echo one\r\necho two\n"
 
 
 class Scenario(core.Scenario):
@@ -127,6 +131,71 @@ def terminated(tree: Tree, game: "subprocess.Popen[str]") -> tuple[int, ...]:
     wait_until(
         tree,
         lambda: game.poll() is not None or holds(output(tree, "stdout"), SERVING),
+    )
+    game.send_signal(signal.SIGTERM)
+    return (game.wait(tree.timeout),)
+
+
+def quit_by_sigquit(tree: Tree, game: "subprocess.Popen[str]") -> tuple[int, ...]:
+    """End a server by SIGQUIT once it stands still."""
+    wait_until(
+        tree,
+        lambda: game.poll() is not None or holds(output(tree, "stdout"), SERVING),
+    )
+    game.send_signal(signal.SIGQUIT)
+    return (game.wait(tree.timeout),)
+
+
+def console_buffered(
+    tree: Tree, game: "subprocess.Popen[str]", *, close_after_one: bool
+) -> tuple[int, ...]:
+    """Write two lines in one write to a server's stdin: with stdin kept open, the C++ buffer
+    holds the second line while `select` sees nothing; closing stdin lets `select` fire again."""
+    assert game.stdin is not None
+    try:
+        wait_until(
+            tree,
+            lambda: game.poll() is not None or holds(output(tree, "stdout"), SERVING),
+        )
+        os.write(game.stdin.fileno(), CONSOLE_INPUT)
+        wait_until(
+            tree,
+            lambda: game.poll() is not None or holds(output(tree, "stdout"), "\none\n"),
+        )
+        if close_after_one:
+            game.stdin.close()
+            wait_until(
+                tree,
+                lambda: (
+                    game.poll() is not None or holds(output(tree, "stdout"), "\ntwo\n")
+                ),
+            )
+        else:
+            # A few ticks so an unbuffered reader would consume the second line before SIGTERM.
+            time.sleep(0.1)
+        game.send_signal(signal.SIGTERM)
+        return (game.wait(tree.timeout),)
+    finally:
+        game.stdin.close()
+
+
+def console_open(tree: Tree, game: "subprocess.Popen[str]") -> tuple[int, ...]:
+    return console_buffered(tree, game, close_after_one=False)
+
+
+def console_eof(tree: Tree, game: "subprocess.Popen[str]") -> tuple[int, ...]:
+    return console_buffered(tree, game, close_after_one=True)
+
+
+def after_heightmap(tree: Tree, game: "subprocess.Popen[str]") -> tuple[int, ...]:
+    """Wait until the queued heightmap screenshot is complete, then end by SIGTERM."""
+    shot = tree.run / HEIGHTMAP_SHOT
+    wait_until(
+        tree,
+        lambda: (
+            game.poll() is not None
+            or (shot.is_file() and shot.read_bytes().endswith(PNG_END))
+        ),
     )
     game.send_signal(signal.SIGTERM)
     return (game.wait(tree.timeout),)
@@ -246,6 +315,15 @@ class Case:
     settings: tuple[tuple[bytes, bytes], ...] = ()
     # Whether the timer saves the game while it runs.
     autosave: bool = False
+    # Extra environment variables and extra files for the case's tree.
+    env: Mapping[str, str] = field(default_factory=dict)
+    contents: Mapping[str, bytes] = field(default_factory=dict)
+    # Whether the game gets a pipe on stdin.
+    stdin_pipe: bool = False
+    # Substrings that the original must NOT print.
+    forbids: tuple[str, ...] = ()
+    # Relative path of an extra output file whose bytes must match between both games.
+    artifact: str = ""
 
     def configuration(self) -> bytes:
         text = CONFIG % (b"true" if self.autosave_on_exit else b"false")
@@ -393,6 +471,50 @@ CASES = (
         save=False,
         writes=False,
     ),
+    # Dedicated server signal and buffered stdin quirks, and threaded SDL queue + SIGTERM (#1522).
+    Case("server-quit", SERVE, writes=False, ends=quit_by_sigquit),
+    Case(
+        "server-console",
+        SERVE,
+        prints=("one",),
+        forbids=("two",),
+        writes=False,
+        ends=console_open,
+        stdin_pipe=True,
+    ),
+    Case(
+        "server-console-eof",
+        SERVE,
+        prints=("one", "two"),
+        writes=False,
+        ends=console_eof,
+        stdin_pipe=True,
+    ),
+    Case(
+        "threaded-window",
+        (
+            "-x",
+            "-vsdl",
+            "-snull",
+            "-mnull",
+            "-b",
+            "8bpp-simple",
+            "-r",
+            "640x480",
+            "-d",
+            "driver=1",
+            "-g",
+            SAVE,
+        ),
+        ("using thread for game-loop",),
+        writes=False,
+        ends=after_heightmap,
+        env={"SDL_VIDEODRIVER": "dummy"},
+        contents={
+            "work/scripts/game_start.scr": b"pause\nscreenshot heightmap threaded\n"
+        },
+        artifact=HEIGHTMAP_SHOT,
+    ),
 )
 
 
@@ -423,6 +545,7 @@ def lay_out(case: Case, run: Path, build: Path, binary: Path, game: str) -> None
         f"work/{SCENARIO}": save,
         f"work/{HEIGHTMAP}": console_commands.heightmap(),
         "work/newgrf/startup.grf": grf([info(GRF_ID)], 2),
+        **case.contents,
     }
     files.lay_out(files.Case(case.name, (), contents), run, binary, game)
     files.bring_along(build, run / "bin", case.without)
@@ -459,7 +582,11 @@ def start(case: Case, role: str, run: Path, job: core.Job) -> Observation:
     game = files.personal_name(run, binary, job.timeout, job.env, role=typed_role)
     lay_out(case, run, job.builds[role], binary, game)
     folders = {"HOME": "home", "XDG_DATA_HOME": "data", "XDG_CONFIG_HOME": "config"}
-    env = job.env | {name: str(run / folder) for name, folder in folders.items()}
+    env = (
+        job.env
+        | {name: str(run / folder) for name, folder in folders.items()}
+        | dict(case.env)
+    )
     tree = Tree(run, env, job.timeout, game)
     command = [str(run / "bin/openttd"), *case.options]
     output(tree, "stdout").parent.mkdir()
@@ -479,7 +606,7 @@ def start(case: Case, role: str, run: Path, job: core.Job) -> Observation:
             stdout.fileno(),
             run / "work",
             role=typed_role,
-            stdin=subprocess.DEVNULL,
+            stdin=subprocess.PIPE if case.stdin_pipe else subprocess.DEVNULL,
             stderr=stderr.fileno(),
         ) as process,
     ):
@@ -528,6 +655,13 @@ def unmet(case: Case, original: Observation) -> list[str]:
         for text in case.prints
         if not any(text in line for line in lines)
     ]
+    problems += [
+        f"the original printed forbidden {text!r}"
+        for text in case.forbids
+        if any(line == text for line in original.stdout)
+    ]
+    if case.artifact and case.artifact not in original.tree:
+        problems.append(f"the original did not write {case.artifact!r}")
     if (AUTOSAVE in original.tree) != case.autosave:
         problems.append(f"the original's timer saved: {not case.autosave}")
     writes = b"".join(original.configuration) != case.configuration()
@@ -594,6 +728,10 @@ def run_case(case: Case, folder: Path, job: core.Job) -> tuple[int, list[str]]:
         )
         if original != port
     ]
+    if case.artifact and not problems:
+        ref_file, cand_file = (runs[role] / case.artifact for role in core.ROLES)
+        if not filecmp.cmp(ref_file, cand_file, shallow=False):
+            problems.append(f"artifact {case.artifact} differs")
     if case.autosave and not problems:
         # The clock ends the two games at different ticks, so each save is only read.
         for run in runs.values():
