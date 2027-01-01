@@ -816,9 +816,10 @@ impl Order {
     }
 }
 
-/// A live `Order` read in place, such as `Vehicle::current_order`: each getter loads only
-/// the members its `order_base.h` getter reads, when it is called. A view of a borrowed
-/// order lives no longer than the borrow.
+/// A live `Order` read in place, such as `Vehicle::current_order`.
+///
+/// Each getter loads only the members its `order_base.h` getter reads, when it is called. A view
+/// of a borrowed order lives no longer than the borrow.
 #[derive(Clone, Copy, Debug)]
 pub struct OrderView<'a>(*const Order, std::marker::PhantomData<&'a Order>);
 
@@ -841,16 +842,16 @@ impl OrderView<'_> {
         /// `Order::flags`, for the conversion of an old savegame's order.
         get flags: u8;
         /// `Order::GetRefitCargo`: get the cargo to to refit to.
-        get refit_cargo: CargoType as base;
+        @public get refit_cargo: CargoType as base;
         /// `Order::GetWaitTime`: get the time in ticks a vehicle will probably wait at the
         /// destination (timetabled or not).
-        get wait_time: u16;
+        @public get wait_time: u16;
         /// `Order::GetTravelTime`: get the time in ticks a vehicle will probably take to reach the
         /// destination (timetabled or not).
-        get travel_time: u16;
+        @public get travel_time: u16;
         /// `Order::GetMaxSpeed`: get the maxmimum speed in km-ish/h a vehicle is allowed to reach
         /// on the way to the destination.
-        get max_speed: u16;
+        @public get max_speed: u16;
     }
     /// `Order::IsType`: check whether this order is of the given type.
     #[inline]
@@ -861,13 +862,15 @@ impl OrderView<'_> {
     /// `Order::GetType`: get the type of order of this order.
     #[inline]
     #[expect(unsafe_code, reason = "field-sized read of a live order")]
+    #[must_use]
     pub fn get_type(self) -> OrderType {
         OrderType::from_underlying(gb_u8(read_field!(self.0, r#type), 0, 4))
     }
     /// `Order::IsGotoOrder`: is this a 'goto' order with a real destination? True if the type
     /// is either `OT_GOTO_WAYPOINT`, `OT_GOTO_DEPOT` or `OT_GOTO_STATION`.
     #[inline]
-    pub(crate) fn is_goto_order(self) -> bool {
+    #[must_use]
+    pub fn is_goto_order(self) -> bool {
         self.is_type(OrderType::OT_GOTO_WAYPOINT)
             || self.is_type(OrderType::OT_GOTO_DEPOT)
             || self.is_type(OrderType::OT_GOTO_STATION)
@@ -885,7 +888,8 @@ impl OrderView<'_> {
     /// `Order::IsRefit`: is this order a refit order.
     #[inline]
     #[expect(unsafe_code, reason = "field-sized read of a live order")]
-    pub(crate) fn is_refit(self) -> bool {
+    #[must_use]
+    pub fn is_refit(self) -> bool {
         let refit_cargo = read_field!(self.0, refit_cargo);
         CargoType::from_base(refit_cargo) < CargoType::NUM_CARGO
             || CargoType::from_base(refit_cargo) == CargoType::CARGO_AUTO_REFIT
@@ -893,7 +897,8 @@ impl OrderView<'_> {
     /// `Order::IsAutoRefit`: is this order a auto-refit order.
     #[inline]
     #[expect(unsafe_code, reason = "field-sized read of a live order")]
-    pub(crate) fn is_auto_refit(self) -> bool {
+    #[must_use]
+    pub fn is_auto_refit(self) -> bool {
         CargoType::from_base(read_field!(self.0, refit_cargo)) == CargoType::CARGO_AUTO_REFIT
     }
     /// `Order::IsFullLoadOrder`: is this order a `OrderLoadType::FullLoad` or
@@ -906,36 +911,42 @@ impl OrderView<'_> {
     /// `Order::GetLoadType`: how must the consist be loaded?
     #[inline]
     #[expect(unsafe_code, reason = "field-sized read of a live order")]
-    pub(crate) fn load_type(self) -> OrderLoadType {
+    #[must_use]
+    pub fn load_type(self) -> OrderLoadType {
         OrderLoadType::from_underlying(gb_u8(read_field!(self.0, flags), 4, 3))
     }
     /// `Order::GetUnloadType`: how must the consist be unloaded?
     #[inline]
     #[expect(unsafe_code, reason = "field-sized read of a live order")]
-    pub(crate) fn unload_type(self) -> OrderUnloadType {
+    #[must_use]
+    pub fn unload_type(self) -> OrderUnloadType {
         OrderUnloadType::from_underlying(gb_u8(read_field!(self.0, flags), 0, 3))
     }
     /// `Order::GetNonStopType`: at which stations must we stop?
     #[inline]
     #[expect(unsafe_code, reason = "field-sized read of a live order")]
-    pub(crate) fn get_non_stop_type(self) -> OrderNonStopFlags {
+    #[must_use]
+    pub fn get_non_stop_type(self) -> OrderNonStopFlags {
         OrderNonStopFlags::from_base(gb_u8(read_field!(self.0, r#type), 6, 2))
     }
     /// `Order::GetStopLocation`: where must we stop at the platform?
     #[inline]
     #[expect(unsafe_code, reason = "field-sized read of a live order")]
-    pub(crate) fn stop_location(self) -> OrderStopLocation {
+    #[must_use]
+    pub fn stop_location(self) -> OrderStopLocation {
         OrderStopLocation::from_underlying(gb_u8(read_field!(self.0, r#type), 4, 2))
     }
     /// `Order::GetDepotOrderType`: what caused us going to the depot?
     #[inline]
     #[expect(unsafe_code, reason = "field-sized read of a live order")]
-    pub(crate) fn get_depot_order_type(self) -> OrderDepotTypeFlags {
+    #[must_use]
+    pub fn get_depot_order_type(self) -> OrderDepotTypeFlags {
         OrderDepotTypeFlags::from_base(gb_u8(read_field!(self.0, flags), 0, 3))
     }
     /// `Order::GetDepotActionType`: what are we going to do when in the depot.
     #[inline]
     #[expect(unsafe_code, reason = "field-sized read of a live order")]
+    #[must_use]
     pub fn get_depot_action_type(self) -> OrderDepotActionFlags {
         OrderDepotActionFlags::from_base(gb_u8(read_field!(self.0, flags), 3, 4))
     }
@@ -946,32 +957,37 @@ impl OrderView<'_> {
         reason = "the five bits of `GB(dest, 11, 5)`"
     )]
     #[expect(unsafe_code, reason = "field-sized read of a live order")]
-    pub(crate) fn condition_variable(self) -> OrderConditionVariable {
+    #[must_use]
+    pub fn condition_variable(self) -> OrderConditionVariable {
         // `GB` of the 16-bit destination's top five bits always fits the `uint8_t` enum.
         OrderConditionVariable::from_underlying(gb_u16(read_field!(self.0, dest), 11, 5) as u8)
     }
     /// `Order::GetConditionComparator`: what is the comparator to use?
     #[inline]
     #[expect(unsafe_code, reason = "field-sized read of a live order")]
-    pub(crate) fn condition_comparator(self) -> OrderConditionComparator {
+    #[must_use]
+    pub fn condition_comparator(self) -> OrderConditionComparator {
         OrderConditionComparator::from_underlying(gb_u8(read_field!(self.0, r#type), 5, 3))
     }
     /// `Order::GetConditionSkipToOrder`: get the order to skip to.
     #[inline]
     #[expect(unsafe_code, reason = "field-sized read of a live order")]
-    pub(crate) fn condition_skip_to_order(self) -> VehicleOrderID {
+    #[must_use]
+    pub fn condition_skip_to_order(self) -> VehicleOrderID {
         VehicleOrderID::from_base(read_field!(self.0, flags))
     }
     /// `Order::GetConditionValue`: get the value to base the skip on.
     #[inline]
     #[expect(unsafe_code, reason = "field-sized read of a live order")]
-    pub(crate) fn condition_value(self) -> u16 {
+    #[must_use]
+    pub fn condition_value(self) -> u16 {
         gb_u16(read_field!(self.0, dest), 0, 11)
     }
     /// `Order::IsWaitTimetabled`: does this order have an explicit wait time set?
     #[inline]
     #[expect(unsafe_code, reason = "field-sized read of a live order")]
-    pub(crate) fn is_wait_timetabled(self) -> bool {
+    #[must_use]
+    pub fn is_wait_timetabled(self) -> bool {
         if self.is_type(OrderType::OT_CONDITIONAL) {
             read_field!(self.0, wait_time) > 0
         } else {
@@ -981,7 +997,8 @@ impl OrderView<'_> {
     /// `Order::IsTravelTimetabled`: does this order have an explicit travel time set?
     #[inline]
     #[expect(unsafe_code, reason = "field-sized read of a live order")]
-    pub(crate) fn is_travel_timetabled(self) -> bool {
+    #[must_use]
+    pub fn is_travel_timetabled(self) -> bool {
         if self.is_type(OrderType::OT_CONDITIONAL) {
             read_field!(self.0, travel_time) > 0
         } else {
@@ -992,7 +1009,8 @@ impl OrderView<'_> {
     /// destination or 0 if it's not timetabled.
     #[inline]
     #[expect(unsafe_code, reason = "field-sized read of a live order")]
-    pub(crate) fn timetabled_wait(self) -> u16 {
+    #[must_use]
+    pub fn timetabled_wait(self) -> u16 {
         if self.is_wait_timetabled() {
             read_field!(self.0, wait_time)
         } else {
@@ -1003,7 +1021,8 @@ impl OrderView<'_> {
     /// destination or 0 if it's not timetabled.
     #[inline]
     #[expect(unsafe_code, reason = "field-sized read of a live order")]
-    pub(crate) fn timetabled_travel(self) -> u16 {
+    #[must_use]
+    pub fn timetabled_travel(self) -> u16 {
         if self.is_travel_timetabled() {
             read_field!(self.0, travel_time)
         } else {
@@ -1453,7 +1472,7 @@ impl OrderListRef {
         @private set num_vehicles, set_num_vehicles: u32;
         /// `OrderList::GetTimetableDurationIncomplete`: gets the known duration of the vehicles
         /// timetable even if the timetable is not complete.
-        @private get timetable_duration: i32;
+        @public get timetable_duration: i32;
     }
     /// The list's orders, addressed in place.
     #[expect(unsafe_code, reason = "addresses a field of a live order list record")]
@@ -1499,7 +1518,8 @@ impl OrderListRef {
     }
     /// `OrderList::GetOrderAt`: get a certain order of the order chain, `None` beyond its
     /// orders.
-    pub(crate) fn get_order_at(self, index: VehicleOrderID) -> Option<OrderRef> {
+    #[must_use]
+    pub fn get_order_at(self, index: VehicleOrderID) -> Option<OrderRef> {
         if index >= self.get_num_orders() {
             return None;
         }
@@ -1535,7 +1555,8 @@ impl OrderListRef {
         clippy::cast_possible_truncation,
         reason = "the original's static_cast"
     )]
-    pub(crate) fn get_num_orders(self) -> VehicleOrderID {
+    #[must_use]
+    pub fn get_num_orders(self) -> VehicleOrderID {
         // The original's static_cast of `std::size(orders)` to `VehicleOrderID`.
         VehicleOrderID::from_base(self.len() as u8)
     }
@@ -1546,7 +1567,8 @@ impl OrderListRef {
     }
     /// `OrderList::IsShared`: is this a shared order list?
     #[expect(unsafe_code, reason = "field-sized access to a live order list owner")]
-    pub(crate) fn is_shared(self) -> bool {
+    #[must_use]
+    pub fn is_shared(self) -> bool {
         read_field!(self.0, num_vehicles) > 1
     }
     /// `OrderList::GetFirstSharedVehicle`: get the first vehicle of this vehicle chain.
@@ -2047,7 +2069,8 @@ impl OrderListRef {
 
     /// `OrderList::IsCompleteTimetable`: checks whether all orders of the list have a filled
     /// timetable.
-    pub(crate) fn is_complete_timetable(self) -> bool {
+    #[must_use]
+    pub fn is_complete_timetable(self) -> bool {
         for index in 0..self.len() {
             let o = self.order(index).view();
             /* Implicit orders are, by definition, not timetabled. */
@@ -2235,12 +2258,14 @@ pub fn first_shared(v: VehicleRef) -> Option<VehicleRef> {
 }
 
 /// `Vehicle::GetNumOrders`: get the number of orders this vehicle has.
-pub(crate) fn get_num_orders(v: VehicleRef) -> VehicleOrderID {
+#[must_use]
+pub fn get_num_orders(v: VehicleRef) -> VehicleOrderID {
     num_orders(order_list(v))
 }
 
 /// `Vehicle::GetOrder`: returns order `index` of a vehicle or `None` when it doesn't exists.
-pub(crate) fn get_order(v: VehicleRef, index: VehicleOrderID) -> Option<OrderRef> {
+#[must_use]
+pub fn get_order(v: VehicleRef, index: VehicleOrderID) -> Option<OrderRef> {
     order_list(v)?.get_order_at(index)
 }
 
@@ -2989,17 +3014,19 @@ pub fn get_location(order: OrderView<'_>, v: VehicleRef, airport: bool, s: &Leav
     }
 }
 
-/// `GetOrderDistance`: get the distance between two orders of a vehicle. Conditional orders
-/// are resolved and the bigger distance of the two order branches is returned. `prev` is the
-/// origin order, `cur` the destination order and `conditional_depth` an internal parameter
-/// for resolving conditional orders. `list` is the vehicle's `orders`, resolved once by the
-/// caller: no call below replaces it.
+/// `GetOrderDistance`: get the distance between two orders of a vehicle.
+///
+/// Conditional orders are resolved and the bigger distance of the two order branches is returned.
+/// `prev` is the origin order, `cur` the destination order and `conditional_depth` an internal
+/// parameter for resolving conditional orders. `list` is the vehicle's `orders`, resolved once by
+/// the caller: no call below replaces it.
 #[expect(
     clippy::cast_possible_wrap,
     clippy::cast_sign_loss,
     reason = "the original's conversions"
 )]
-pub(crate) fn get_order_distance(
+#[must_use]
+pub fn get_order_distance(
     prev: VehicleOrderID,
     cur: VehicleOrderID,
     v: VehicleRef,
@@ -5562,7 +5589,8 @@ pub fn get_start_tick_from_date(start_date: EconomyDate) -> TickCounter {
     clippy::cast_possible_truncation,
     reason = "the original's `Ticks` result"
 )]
-pub(crate) fn get_date_from_start_tick(start_tick: TickCounter) -> EconomyDate {
+#[must_use]
+pub fn get_date_from_start_tick(start_tick: TickCounter) -> EconomyDate {
     /* Calculate the offset in ticks from the current counter tick. */
     // `TickCounter - TickCounter` narrowed to `Ticks`.
     let mut tick_offset = start_tick.wrapping_sub(tick_counter()) as Ticks;
@@ -5573,12 +5601,6 @@ pub(crate) fn get_date_from_start_tick(start_tick: TickCounter) -> EconomyDate {
 
     /* Return the current date plus the offset in days. */
     crate::timer_game_common::economy_date() + tick_offset / DAY_TICKS
-}
-/// `GetDateFromStartTick`, for the C++ callers.
-#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_orders_start_date(start_tick: u64) -> i32 {
-    get_date_from_start_tick(start_tick).base()
 }
 
 /// `ChangeTimetable`: change/update a particular timetable entry. `order_number` is the index
@@ -5659,17 +5681,17 @@ fn change_timetable(
 }
 
 /// `CmdChangeTimetable`'s arguments.
-#[derive(Clone, Copy)]
-pub(crate) struct CmdChangeTimetable {
+#[derive(Clone, Copy, Debug)]
+pub struct CmdChangeTimetable {
     /// Vehicle with the orders to change.
-    pub(crate) veh: VehicleID,
+    pub veh: VehicleID,
     /// Order index to modify.
-    pub(crate) order_number: VehicleOrderID,
+    pub order_number: VehicleOrderID,
     /// Timetable data to change (`ModifyTimetableFlags`).
-    pub(crate) mtf: ModifyTimetableFlags,
+    pub mtf: ModifyTimetableFlags,
     /// The data to modify as specified by `mtf`: 0 to clear times, `UINT16_MAX` to clear the
     /// speed limit.
-    pub(crate) data: u16,
+    pub data: u16,
 }
 
 command_args!(CMD_CHANGE_TIMETABLE: CmdChangeTimetable { veh, order_number, mtf, data });
@@ -5826,15 +5848,15 @@ pub(crate) fn cmd_change_timetable(
 }
 
 /// `CmdBulkChangeTimetable`'s arguments.
-#[derive(Clone, Copy)]
-pub(crate) struct CmdBulkChangeTimetable {
+#[derive(Clone, Copy, Debug)]
+pub struct CmdBulkChangeTimetable {
     /// Vehicle with the orders to change.
-    pub(crate) veh: VehicleID,
+    pub veh: VehicleID,
     /// Timetable data to change (`ModifyTimetableFlags`).
-    pub(crate) mtf: ModifyTimetableFlags,
+    pub mtf: ModifyTimetableFlags,
     /// The data to modify as specified by `mtf`: 0 to clear times, `UINT16_MAX` to clear the
     /// speed limit.
-    pub(crate) data: u16,
+    pub data: u16,
 }
 
 command_args!(CMD_BULK_CHANGE_TIMETABLE: CmdBulkChangeTimetable { veh, mtf, data });
@@ -5901,12 +5923,12 @@ pub(crate) fn cmd_bulk_change_timetable(
 }
 
 /// `CmdSetVehicleOnTime`'s arguments.
-#[derive(Clone, Copy)]
-pub(crate) struct CmdSetVehicleOnTime {
+#[derive(Clone, Copy, Debug)]
+pub struct CmdSetVehicleOnTime {
     /// Vehicle with the orders to change.
-    pub(crate) veh: VehicleID,
+    pub veh: VehicleID,
     /// Set to reset the late counter for all vehicles sharing the orders.
-    pub(crate) apply_to_group: bool,
+    pub apply_to_group: bool,
 }
 
 command_args!(CMD_SET_VEHICLE_ON_TIME: CmdSetVehicleOnTime { veh, apply_to_group });
@@ -6177,14 +6199,14 @@ pub(crate) fn cmd_set_timetable_start(
 }
 
 /// `CmdAutofillTimetable`'s arguments.
-#[derive(Clone, Copy)]
-pub(crate) struct CmdAutofillTimetable {
+#[derive(Clone, Copy, Debug)]
+pub struct CmdAutofillTimetable {
     /// Vehicle index.
-    pub(crate) veh: VehicleID,
+    pub veh: VehicleID,
     /// Enable or disable autofill.
-    pub(crate) autofill: bool,
+    pub autofill: bool,
     /// Set to preserve waiting times in non-destructive mode.
-    pub(crate) preserve_wait_time: bool,
+    pub preserve_wait_time: bool,
 }
 
 command_args!(CMD_AUTOFILL_TIMETABLE: CmdAutofillTimetable { veh, autofill, preserve_wait_time });
@@ -6930,13 +6952,6 @@ pub extern "C" fn openttd_rust_list_insert(
         s,
     );
 }
-/// `OrderList::IsCompleteTimetable`.
-#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_list_complete(list: *mut OrderList) -> u8 {
-    u8::from(OrderListRef::of(list).is_complete_timetable())
-}
-
 /// `Vehicle::DeleteUnreachedImplicitOrders`.
 #[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
 #[unsafe(no_mangle)]

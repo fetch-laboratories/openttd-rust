@@ -301,7 +301,7 @@ impl Vehicle {
         /// `acache.cached_max_range`: cached maximum range.
         both cached_max_range, set_cached_max_range: u16;
         /// `acache.cached_max_range_sqr`: cached squared maximum range.
-        both cached_max_range_sqr, set_cached_max_range_sqr: u32;
+        @public both cached_max_range_sqr, set_cached_max_range_sqr: u32;
     }
     /// `RustAircraftVehicle(v)` over the live aircraft record `v`: the record and its aircraft
     /// state.

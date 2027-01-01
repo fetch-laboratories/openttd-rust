@@ -147,8 +147,6 @@ inline StringID GetCmdAutoreplaceVehMsg(VehicleType type)
 
 CommandCost EnsureNoVehicleOnGround(TileIndex tile);
 
-bool CanVehicleUseStation(const Vehicle *v, const struct Station *st);
-
 
 bool VehiclesHaveSameEngineList(const Vehicle *v1, const Vehicle *v2);
 bool VehiclesHaveSameOrderList(const Vehicle *v1, const Vehicle *v2);

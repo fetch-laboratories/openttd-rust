@@ -26,7 +26,6 @@
 #include "string_func.h"
 #include "dropdown_type.h"
 #include "dropdown_func.h"
-#include "timetable.h"
 #include "articulated_vehicles.h"
 #include "core/geometry_func.hpp"
 #include "core/container_func.hpp"

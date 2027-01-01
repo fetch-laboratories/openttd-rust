@@ -99,7 +99,6 @@ static const OpenTTDWindowOpeners _rust_window_openers{
 	.show_small_map = []() noexcept { ShowSmallMap(); },
 	.show_sprite_aligner_window = []() noexcept { ShowSpriteAlignerWindow(); },
 	.show_subsidies_list = []() noexcept { ShowSubsidiesList(); },
-	.show_timetable_window = [](OpenTTDVehicle *v) noexcept { ShowTimetableWindow(Vehicle::FromRecord(v)); },
 	.show_town_directory = []() noexcept { ShowTownDirectory(); },
 	.show_town_view_window = [](uint16_t town) noexcept { ShowTownViewWindow(TownID{town}); },
 	.small_map_center_on_current_pos = []() noexcept { CenterSmallMapOnCurrentPos(); },

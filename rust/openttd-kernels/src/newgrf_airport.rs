@@ -2022,24 +2022,6 @@ crate::abi::layouts! {
     "AirportTileTable" ["airport_spec"] => AirportTileTable { ti, gfx };
     "HangarTileTable" ["airport_spec"] => HangarTileTable { ti, dir, hangar_num };
 }
-/// `CanVehicleUseStation`, for the C++ facade, by vehicle.
-///
-/// # Safety
-/// `s` is the installed airport table, and `vehicle` and `station` are live.
-#[expect(unsafe_code, reason = "the caller's airport table")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_can_vehicle_use_station_abi(
-    vehicle: *const crate::vehicle_base::VehicleRecord,
-    station: *const BaseStation,
-    s: *const Services,
-) -> u8 {
-    u8::from(crate::vehicle_func::can_vehicle_use_station(
-        crate::vehicle::VehicleRef::of(vehicle.cast_mut()),
-        station,
-        // SAFETY: The caller's contract.
-        unsafe { &*s },
-    ))
-}
 /// `IsHangar`, for the C++ facade.
 ///
 /// # Safety

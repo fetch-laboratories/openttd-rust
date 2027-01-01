@@ -17,8 +17,11 @@ use crate::timer_game_common::ConsoleException;
 use crate::timer_manager::{
     NativeTimer, Period, TimerBinding, Timers, periods_passed, timeout_passed,
 };
+use crate::timer_window::WindowState;
+use crate::window_gui::WindowRef;
 use std::ffi::c_void;
 use std::num::Wrapping;
+use std::rc::Rc;
 
 /// `TimerGameTick::Ticks`: the type to store ticks in.
 pub type Ticks = i32;
@@ -32,7 +35,8 @@ static COUNTER: GameState<TickCounter> = GameState::new(0);
 
 /// `TimerGameTick::counter`, read at the original's observation point.
 #[expect(unsafe_code, reason = "a field-sized load of the process-wide static")]
-pub(crate) fn tick_counter() -> TickCounter {
+#[must_use]
+pub fn tick_counter() -> TickCounter {
     // SAFETY: The module's contract.
     unsafe { COUNTER.get().read() }
 }
@@ -74,7 +78,8 @@ pub struct TPeriod {
 }
 impl TPeriod {
     /// `TPeriod(priority, value)`.
-    pub(crate) const fn new(priority: Priority, value: u32) -> Self {
+    #[must_use]
+    pub const fn new(priority: Priority, value: u32) -> Self {
         Self { priority, value }
     }
 }
@@ -320,6 +325,78 @@ pub(crate) fn elapsed(
     }
 
     Ok(())
+}
+
+/// The members of a [`WindowTickTimer`], at the address by which it registers.
+struct WindowTimer<T: WindowState> {
+    /// `period`.
+    period: TPeriod,
+    /// `storage.elapsed`.
+    elapsed: std::cell::Cell<Wrapping<TElapsed>>,
+    /// What the set calls: [`WindowTimer::elapsed`] with the address of this record.
+    binding: TimerBinding,
+    /// The window.
+    w: WindowRef,
+    /// `callback`.
+    callback: fn(&T, WindowRef, u32),
+}
+
+impl<T: WindowState> WindowTimer<T> {
+    /// `this->callback(count)`, with the state of the window.
+    #[expect(unsafe_code, reason = "borrows the timer that registered itself")]
+    extern "C" fn elapsed(timer: *const c_void, count: u32, _: *mut ConsoleException) -> u8 {
+        // SAFETY: The module's contract: the context of this callback is a live timer of type `T`,
+        // which nothing changes.
+        let timer = unsafe { &*timer.cast::<Self>() };
+        T::with_state(timer.w, |this| (timer.callback)(this, timer.w, count));
+        1
+    }
+}
+
+/// `IntervalTimer<TimerGameTick>` of a Rust window: a timer that fires after every `interval` game
+/// ticks while unpaused, until it is dropped, with the state of the window that holds it.
+pub struct WindowTickTimer<T: WindowState>(Rc<WindowTimer<T>>);
+
+impl<T: WindowState> std::fmt::Debug for WindowTickTimer<T> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let mut f = f.debug_struct("WindowTickTimer");
+        f.field("period", &self.0.period).finish_non_exhaustive()
+    }
+}
+
+impl<T: WindowState> WindowTickTimer<T> {
+    /// Create a new interval timer of a window. The callback runs on `TimerGameTick::Elapsed`, as
+    /// the original's does.
+    #[must_use]
+    pub fn new(w: WindowRef, interval: TPeriod, callback: fn(&T, WindowRef, u32)) -> Self {
+        let timer = Rc::new(WindowTimer {
+            period: interval,
+            elapsed: std::cell::Cell::new(Wrapping(0)),
+            binding: TimerBinding {
+                invoke: WindowTimer::<T>::elapsed,
+                fired: std::ptr::null_mut(),
+            },
+            w,
+            callback,
+        });
+        let address = Rc::as_ptr(&timer);
+        let native = NativeTimer::new(
+            address.cast(),
+            &raw const timer.period,
+            timer.elapsed.as_ptr(),
+            &raw const timer.binding,
+        );
+        with_timers(|timers| {
+            register_timer(timers, address.addr(), interval, Timer::Native(native));
+        });
+        Self(timer)
+    }
+}
+
+impl<T: WindowState> Drop for WindowTickTimer<T> {
+    fn drop(&mut self) {
+        with_timers(|timers| timers.erase(Rc::as_ptr(&self.0).addr(), self.0.period));
+    }
 }
 
 /// `TimerManager<TimerGameTick>::RegisterTimer` for a C++ timer.

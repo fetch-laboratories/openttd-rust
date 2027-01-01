@@ -27,6 +27,7 @@ use crate::network_type::{NetworkAuthorizedKeys, ServerGameType};
 use crate::order_type::OrderStopLocation;
 use crate::signal_type::SignalType;
 use crate::timer_game_calendar::CalendarYear;
+use crate::timetable::TimetableMode;
 use crate::town_type::{TownCargoGenMode, TownFounding, TownLayout};
 use crate::trees::ExtraTreePlacement;
 use crate::vehicle_type::AccelerationModel;
@@ -610,7 +611,7 @@ crate::abi::shared_records! {
         /// When does newspaper become coloured?
         pub coloured_news_year: Cell<CalendarYear> => "TimerGameCalendar::Year",
         /// Time units for timetables: days, seconds, or ticks.
-        pub timetable_mode: Cell<u8> => "TimetableMode",
+        pub timetable_mode: Cell<TimetableMode> => "TimetableMode",
         /// Allow quick access to 'goto button' in vehicle orders window.
         pub quick_goto: Cell<bool>,
         /// Automatically switch to euro in 2002.

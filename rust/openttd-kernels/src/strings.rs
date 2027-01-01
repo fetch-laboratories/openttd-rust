@@ -20,6 +20,10 @@ mod units;
 pub(crate) use glyphs::MissingGlyphSearcher;
 pub use glyphs::{SearchedLines, check_for_missing_glyphs};
 pub use glyphs::{get_param_max_digits, get_param_max_value};
+pub use units::{
+    convert_display_speed_to_kmhish_speed, convert_kmhish_speed_to_display_speed,
+    convert_speed_to_display_speed,
+};
 
 use crate::base_station_base::{self, Station, Waypoint};
 use crate::bitmath_func::gb;

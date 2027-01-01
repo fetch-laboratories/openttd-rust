@@ -11,7 +11,6 @@
 #include "error.h"
 #include "roadveh.h"
 #include "ship.h"
-#include "timetable.h"
 #include "viewport_func.h"
 #include "command_func.h"
 #include "company_func.h"
@@ -254,17 +253,6 @@ void Vehicle::DeleteUnreachedImplicitOrders()
  * Check if the previous order is a depot unbunching order.
  * @return true Iff the previous order is a depot order with the unbunch flag.
  */
-
-/**
- * Can this station be used by the given vehicle?
- * @param v the vehicle to test
- * @param st the station to test for
- * @return true if and only if the vehicle can use this station.
- */
-bool CanVehicleUseStation(const Vehicle *v, const Station *st)
-{
-	return openttd_rust_can_vehicle_use_station(RustVehicle(v), st->record, &GetAirportResolverServices());
-}
 
 /**
  * Access the ground vehicle cache of the vehicle.

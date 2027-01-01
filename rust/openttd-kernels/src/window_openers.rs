@@ -120,8 +120,6 @@ crate::abi::service_table! {
         pub show_sprite_aligner_window: extern "C" fn(),
         /// `ShowSubsidiesList()`.
         pub show_subsidies_list: extern "C" fn(),
-        /// `ShowTimetableWindow(v)`.
-        pub show_timetable_window: extern "C" fn(VehicleRef),
         /// `ShowTownDirectory()`.
         pub show_town_directory: extern "C" fn(),
         /// `ShowTownViewWindow(town)`.
@@ -271,12 +269,6 @@ pub fn show_small_map() {
 /// `ShowSubsidiesList` (`gui.h`): open the list of subsidies. It goes with #1514.
 pub fn show_subsidies_list() {
     (openers().show_subsidies_list)();
-}
-
-/// `ShowTimetableWindow` (`gui.h`): open the window with the timetable of a vehicle. It goes with
-/// #1512.
-pub fn show_timetable_window(v: VehicleRef) {
-    (openers().show_timetable_window)(v);
 }
 
 /// `ShowTownDirectory` (`gui.h`): open the town directory. It goes with #1514.
