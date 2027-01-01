@@ -16,6 +16,7 @@
 
 use crate::company_type::{CompanyID, Owner};
 use crate::game_state::ServiceSlot;
+use crate::news_gui::init_news_item_structs;
 use crate::services_assert::native_assert;
 use crate::statusbar_gui::StatusBarInvalidate;
 use crate::vehicle_gui::VehicleInvalidateWindowData;
@@ -25,7 +26,6 @@ use crate::viewport_type::{Viewport, ViewportRef};
 use crate::window::list::windows_from_back;
 use crate::window::rust_window::assert_none_borrowed;
 use crate::window_gui::{WindowFlag, WindowRef};
-use crate::window_openers::init_news_item_structs;
 use crate::window_type::{WidgetID, WindowClass, WindowNumber};
 #[cfg(test)]
 use testing::{Effect, note};

@@ -424,6 +424,31 @@ pub(super) fn replace_param<'a>(
     result
 }
 
+/// `EncodedString::ReplaceParam`, for Rust callers: logs integer diagnostics, preserves the
+/// native assertion policy, and returns the resulting encoded bytes (empty on decode failure).
+pub(crate) fn replace_param_encoded(
+    src: &[u8],
+    index: usize,
+    replacement: StringParameterData<'_>,
+) -> EncodedBytes {
+    let assert = crate::services_assert::asserting();
+    let result = replace_param(src, index, replacement, assert, assert);
+    for diagnostic in result.diagnostics() {
+        diagnostic.log(src);
+    }
+    let view = result.view();
+    if view.assertion_kind == ASSERTION_NUMERIC_REMAINDER {
+        crate::services_assert::native_assert!(view.assertion_length == 0);
+    } else if view.assertion_kind == ASSERTION_ENCODED_PREFIX {
+        let (len, c) = (view.assertion_length, view.assertion_codepoint);
+        crate::services_assert::native_assert!(
+            len == 0
+                || (c != SCC_ENCODED && c != SCC_ENCODED_INTERNAL && c != SCC_RECORD_SEPARATOR)
+        );
+    }
+    result.into_bytes()
+}
+
 crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDRustEncodedParameter" ["probe"] => Descriptor {

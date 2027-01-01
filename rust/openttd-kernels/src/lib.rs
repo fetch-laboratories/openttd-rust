@@ -326,6 +326,7 @@ pub mod newgrf_translation;
 mod newgrf_vehicle;
 mod news_cmd;
 mod news_func;
+mod news_gui;
 pub mod news_type;
 mod node_hash;
 mod nodelist;

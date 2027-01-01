@@ -77,7 +77,6 @@ extern "C" fn company() -> u8 {
 
 const SERVICES: Services = Services {
     survey_configuration: fill,
-    survey_recent_news: fill,
     ..Services::TEST_TABLE
 };
 
@@ -294,14 +293,10 @@ fn a_panic_is_a_crash_whose_reason_is_its_text() {
     assert!(place.contains("src/crashlog/tests.rs:"), "{place}");
 }
 
-/// The crash itself aborts too: on Windows the runtime then forgets the handler of the signal,
-/// and an abort inside a section would end the process.
-#[test]
-fn a_section_that_crashes_is_marked_and_the_others_follow() {
-    fn item() {}
+/// Shared check for a section crashing by `slot` alongside a panicking `game.companies` section.
+fn check_section_crash(name: &'static str, slot: extern "C" fn(*mut c_void)) {
     let services = || Services {
-        survey_configuration: access_violation_slot,
-        survey_recent_news: abort_slot,
+        survey_configuration: slot,
         ..with_shared(
             &SERVICES,
             &Shared {
@@ -310,17 +305,31 @@ fn a_section_that_crashes_is_marked_and_the_others_follow() {
             },
         )
     };
-    let end = crashed(test_name(item), services, || abort());
+    let end = crashed(name, services, || abort());
     assert_eq!(end.code, Some(2));
     let log = end.log.expect("a log");
     assert_eq!(
         crashed_sections(&log),
-        ["game.companies", "game.news", "info.configuration"]
+        ["game.companies", "info.configuration"]
     );
     let version = log.at("info").at("openttd").at("version");
     assert_eq!(version.at("revision").string(), FILLED.as_bytes());
     let company = log.at("game").at("local_company");
     assert!(matches!(company, Value::NumberUnsigned(3)));
+}
+
+/// The crash itself aborts too: on Windows the runtime then forgets the handler of the signal,
+/// and an abort inside a section would end the process.
+#[test]
+fn a_section_that_crashes_is_marked_and_the_others_follow() {
+    fn item() {}
+    check_section_crash(test_name(item), access_violation_slot);
+}
+
+#[test]
+fn a_section_that_aborts_is_marked_and_the_others_follow() {
+    fn item() {}
+    check_section_crash(test_name(item), abort_slot);
 }
 
 /// The local company is read between two sections.

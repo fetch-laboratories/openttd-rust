@@ -81,8 +81,6 @@ crate::abi::service_table! {
         pub shared: &'static Shared = &crate::test_tables::SHARED,
         /// `SurveyConfiguration`.
         pub survey_configuration: extern "C" fn(*mut c_void),
-        /// `SurveyRecentNews`.
-        pub survey_recent_news: extern "C" fn(*mut c_void),
         /// `_survey.Transmit(NetworkSurveyHandler::Reason::CRASH, true)`.
         pub transmit_survey: extern "C" fn(),
     }
@@ -260,9 +258,7 @@ static STEPS: &[Step] = &[
     survey("game", "grfs", survey::survey_grfs),
     survey("game", "game_script", survey::survey_game_script),
     survey("game", "gamelog", survey::survey_gamelog),
-    survey("game", "news", |survey| {
-        (services().survey_recent_news)(std::ptr::from_mut(survey).cast());
-    }),
+    survey("game", "news", survey::survey_recent_news),
     Step::Plain(|_| {
         print(b"Crash log generated.\n\n");
         print(b"Crash in summary:\n");

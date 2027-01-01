@@ -1134,7 +1134,8 @@ impl WidgetRef {
     /// `UpdateVerticalSize`: set absolute (post-scaling) minimal height of the widget. The window
     /// will need to be reinited if the size is changed.
     /// Returns true iff the widget minimum size has changed.
-    fn update_vertical_size(self, min_y: u32) -> bool {
+    #[must_use]
+    pub fn update_vertical_size(self, min_y: u32) -> bool {
         if min_y == self.min_y() {
             return false;
         }

@@ -795,7 +795,7 @@ pub(crate) unsafe fn cmd_found_town(
 fn found_town_news(current: CompanyID, town: TownID, tile: Tile) {
     if current == CompanyID::OWNER_DEITY {
         add_tile_news_item(
-            &get_encoded_string(
+            get_encoded_string(
                 STR_NEWS_NEW_TOWN_UNSPONSORED,
                 &[Integer(u64::from(town.base()))],
             ),
@@ -806,7 +806,7 @@ fn found_town_news(current: CompanyID, town: TownID, tile: Tile) {
     } else {
         let company_name = get_string(STR_COMPANY_NAME, [Integer(u64::from(current.base()))]);
         add_tile_news_item(
-            &get_encoded_string(
+            get_encoded_string(
                 STR_NEWS_NEW_TOWN,
                 &[
                     StringParameterData::String(&company_name),

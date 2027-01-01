@@ -9,6 +9,7 @@
 
 use crate::byte_strings::array_as_hex;
 use crate::crypto::generate_uid_hash;
+use crate::news_gui::init_news_item_structs;
 use crate::pool::{PoolType, PoolTypes};
 use crate::random_func::random_bytes_with_fallback;
 use crate::session::{Outcome, Session};
@@ -18,7 +19,7 @@ use crate::timer_game_calendar::{self, CalendarYear};
 use crate::timer_game_common::{Day, Month};
 use crate::timer_game_economy::{self, EconomyDate, EconomyYear};
 use crate::window::installed::{initialize_graph_gui, initialize_object_gui};
-use crate::window_openers::{init_news_item_structs, openers};
+use crate::window_openers::openers;
 
 /// `std::chrono::steady_clock::now().time_since_epoch()` in nanoseconds.
 #[cfg(unix)]
@@ -254,7 +255,6 @@ pub(crate) mod testing {
                 ..StartupServices::TEST_TABLE
             }));
             openttd_rust_window_openers_bind(leak(Openers {
-                init_news_item_structs: noop0,
                 initialize_music: noop0,
                 initialize_script_gui: noop0,
                 ..Openers::TEST_TABLE

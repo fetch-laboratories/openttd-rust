@@ -217,7 +217,7 @@ pub(super) fn advertise(ind: *mut Industry) {
     } else {
         get_encoded_string(StringID::from_base(text), &[Integer(u64::from(name)), town])
     };
-    add_industry_news_item(&headline, NewsType::IndustryOpen, index);
+    add_industry_news_item(headline, NewsType::IndustryOpen, index);
     crate::ai::broadcast_new_event(&ScriptEvent::industry_open(index), CompanyID::Invalid);
     crate::game::new_event(&ScriptEvent::industry_open(index));
 }

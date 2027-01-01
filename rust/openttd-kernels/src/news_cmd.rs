@@ -103,9 +103,9 @@ fn cmd_custom_news_item(
 
     if flags.test(DoCommandFlag::Execute) {
         let headline = EncodedString::from_encoded(text.0.to_vec());
-        add_news_item(&AddNewsItemArgs {
-            ref1: reference.record(),
-            ..AddNewsItemArgs::new(&headline, r#type, NewsStyle::Normal, NewsFlags::default())
+        add_news_item(AddNewsItemArgs {
+            ref1: reference,
+            ..AddNewsItemArgs::new(headline, r#type, NewsStyle::Normal, NewsFlags::default())
         });
     }
 

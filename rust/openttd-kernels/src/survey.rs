@@ -328,6 +328,41 @@ pub(crate) fn survey_gamelog(survey: &mut Value) {
     });
 }
 
+/// `SurveyRecentNews` (`crashlog.cpp`): writes up to 32 (actually 33, as the original checks
+/// `if (++i > 32) break;`) recent news messages to the buffer, with the most recent first.
+pub(crate) fn survey_recent_news(survey: &mut Value) {
+    *survey = Value::Array(Vec::new());
+
+    let mut i: i32 = 0;
+    crate::news_gui::for_each_news_item(|news| {
+        let ymd = timer_game_calendar::convert_date_to_ymd(news.date);
+        let mut line = format!(
+            "({}-{:02}-{:02}) String: ",
+            ymd.year.base(),
+            u32::from(ymd.month) + 1,
+            ymd.day,
+        )
+        .into_bytes();
+        line.extend_from_slice(&news.get_status_text());
+        line.extend_from_slice(
+            format!(
+                ", Type: {}, Ref1: {}, {}, Ref2: {}, {}",
+                news.r#type.to_underlying(),
+                news.ref1.variant_index(),
+                crate::news_gui::serialise_news_reference(news.ref1),
+                news.ref2.variant_index(),
+                crate::news_gui::serialise_news_reference(news.ref2),
+            )
+            .as_bytes(),
+        );
+        if let Value::Array(entries) = survey {
+            entries.push(Value::String(line));
+        }
+        i = i.wrapping_add(1);
+        i <= 32
+    });
+}
+
 /// `SurveyPlugins`: convert plugin information to JSON.
 #[expect(unsafe_code, reason = "reads the live plugins in place")]
 pub(crate) fn survey_plugins(survey: &mut Value) {

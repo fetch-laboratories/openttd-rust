@@ -7,16 +7,14 @@
 
 //! Functions related to news (`news_func.h`).
 //!
-//! The inline wrappers of `news_func.h` are ported here; they call the native `AddNewsItem`
-//! (`news_gui.cpp`), which owns the news list until the GUI is ported. The native table is
-//! bound once for the process, as `console.rs` binds its table; it also carries
-//! the chat box of `network_internal.rs`'s `NetworkTextMessage` and the `CompanyNewsInformation` services of `news_type.rs`. Every service is a synchronous
-//! `noexcept` call that holds no Rust borrow.
+//! The inline wrappers of `news_func.h` live here and call into `news_gui.rs`, which owns the
+//! news queue. `OpenTTDNewsServices` retains only `network_add_chat_message` until `#1519` PR 2
+//! ports the network chat box; every service is a synchronous `noexcept` call that holds no Rust
+//! borrow.
 
 use crate::industry_type::IndustryID;
 use crate::news_type::{
-    AdviceType, NewsAllocatedData, NewsFlag, NewsFlags, NewsReference, NewsReferenceRecord,
-    NewsStyle, NewsType,
+    AdviceType, CompanyNewsInformation, NewsFlag, NewsFlags, NewsReference, NewsStyle, NewsType,
 };
 use crate::services::ByteSpan;
 use crate::station_type::StationID;
@@ -31,118 +29,64 @@ pub type Sink = extern "C" fn(*mut c_void, *const u8, usize);
 
 crate::abi::service_table! {
     fn abi_service_table;
-    /// Native news services.
+    /// Native chat service (retires with `#1519` PR 2).
     "OpenTTDNewsServices" ["news"] => pub struct Services {
-        /// `AddNewsItem`.
-        pub add_news_item: extern "C" fn(*const AddNewsItemArgs),
-        /// Sink `CompanyNewsInformation::company_name`.
-        pub company_news_company_name: extern "C" fn(*const NewsAllocatedData, extern "C" fn(*mut c_void, *const u8, usize), *mut c_void),
-        /// `new CompanyNewsInformation(title, c, other)`; `other` is null when not relevant.
-        pub company_news_information: extern "C" fn(
-            u32,
-            *const crate::company_type::OpenTTDCompany,
-            *const crate::company_type::OpenTTDCompany,
-        ) -> *mut NewsAllocatedData,
-        /// Sink `CompanyNewsInformation::other_company_name`.
-        pub company_news_other_company_name: extern "C" fn(*const NewsAllocatedData, extern "C" fn(*mut c_void, *const u8, usize), *mut c_void),
-        /// `DeleteIndustryNews`.
-        pub delete_industry_news: extern "C" fn(u16),
-        /// `DeleteStationNews`.
-        pub delete_station_news: extern "C" fn(u16),
-        /// `DeleteVehicleNews`.
-        pub delete_vehicle_news: extern "C" fn(u32, u8),
         /// `NetworkAddChatMessage(colour, duration, message)`, with the message's bytes borrowed
         /// for the call.
         pub network_add_chat_message: extern "C" fn(u16, u32, ByteSpan),
     }
 }
 
-crate::abi::shared_records! {
-    fn abi_record;
-    /// The parameters of `AddNewsItem`, in the original's order.
-    #[derive(Clone, Copy)]
-    "OpenTTDAddNewsItemArgs" ["news"] => pub struct AddNewsItemArgs {
-        /// The encoded headline's bytes, borrowed for the call.
-        pub headline: *const u8,
-        /// Byte length of `headline`.
-        pub headline_length: usize,
-        /// Type of the news.
-        pub r#type: NewsType,
-        /// Window style for the news.
-        pub style: NewsStyle,
-        /// `NewsFlags` bits.
-        pub flags: NewsFlags,
-        /// Reference 1 to some object.
-        pub ref1: NewsReferenceRecord,
-        /// Reference 2 to some object.
-        pub ref2: NewsReferenceRecord,
-        /// Owned custom data, or null; the native news item takes ownership.
-        pub data: *mut NewsAllocatedData,
-        /// The type of advice, to be able to remove specific advices later on.
-        pub advice_type: AdviceType,
-    }
+/// The parameters of `AddNewsItem`, in the original's order.
+#[derive(Clone, Debug)]
+pub(crate) struct AddNewsItemArgs {
+    /// The encoded headline, moved into the news item.
+    pub(crate) headline: EncodedString,
+    /// Type of the news.
+    pub(crate) r#type: NewsType,
+    /// Window style for the news.
+    pub(crate) style: NewsStyle,
+    /// `NewsFlags` bits.
+    pub(crate) flags: NewsFlags,
+    /// Reference 1 to some object.
+    pub(crate) ref1: NewsReference,
+    /// Reference 2 to some object.
+    pub(crate) ref2: NewsReference,
+    /// Owned custom data, if any; the news item takes ownership.
+    pub(crate) data: Option<Box<CompanyNewsInformation>>,
+    /// The type of advice, to be able to remove specific advices later on.
+    pub(crate) advice_type: AdviceType,
 }
 
 impl AddNewsItemArgs {
     /// The arguments of an item with this headline and the original's defaults: no
-    /// references, no data and `AdviceType::Invalid`. The record borrows the headline.
+    /// references, no data and `AdviceType::Invalid`.
     #[must_use]
     pub(crate) fn new(
-        headline: &EncodedString,
+        headline: EncodedString,
         r#type: NewsType,
         style: NewsStyle,
         flags: NewsFlags,
     ) -> Self {
-        let headline = headline.as_bytes();
         Self {
-            headline: headline.as_ptr(),
-            headline_length: headline.len(),
+            headline,
             r#type,
             style,
             flags,
-            ref1: NewsReference::None.record(),
-            ref2: NewsReference::None.record(),
-            data: std::ptr::null_mut(),
+            ref1: NewsReference::None,
+            ref2: NewsReference::None,
+            data: None,
             advice_type: AdviceType::Invalid,
         }
     }
 }
 
-extern "C" fn unbound_add_news_item(_: *const AddNewsItemArgs) {
-    std::process::abort()
-}
-extern "C" fn unbound_company_news_company_name(
-    _: *const NewsAllocatedData,
-    _: Sink,
-    _: *mut c_void,
-) {
-    std::process::abort()
-}
-extern "C" fn unbound_company_news_information(
-    _: u32,
-    _: *const crate::company_type::OpenTTDCompany,
-    _: *const crate::company_type::OpenTTDCompany,
-) -> *mut NewsAllocatedData {
-    std::process::abort()
-}
-extern "C" fn unbound_delete_id(_: u16) {
-    std::process::abort()
-}
-extern "C" fn unbound_delete_vehicle_news(_: u32, _: u8) {
-    std::process::abort()
-}
 extern "C" fn unbound_network_add_chat_message(_: u16, _: u32, _: ByteSpan) {
     std::process::abort()
 }
+
 /// Services before the native table binds; each call aborts.
 static UNBOUND: Services = Services {
-    add_news_item: unbound_add_news_item,
-    company_news_company_name: unbound_company_news_company_name,
-    company_news_information: unbound_company_news_information,
-    company_news_other_company_name: unbound_company_news_company_name,
-    delete_industry_news: unbound_delete_id,
-    delete_station_news: unbound_delete_id,
-    delete_vehicle_news: unbound_delete_vehicle_news,
     network_add_chat_message: unbound_network_add_chat_message,
 };
 static SERVICES: OnceLock<&'static Services> = OnceLock::new();
@@ -151,7 +95,7 @@ static SERVICES: OnceLock<&'static Services> = OnceLock::new();
 ///
 /// # Safety
 /// `services` lives for the process.
-#[allow(
+#[expect(
     unsafe_code,
     reason = "the binding export and its process-lifetime pointer contract"
 )]
@@ -171,12 +115,9 @@ pub(crate) fn services() -> &'static Services {
     SERVICES.get().copied().unwrap_or(&UNBOUND)
 }
 
-/// `AddNewsItem`: add a new newsitem to be shown.
-///
-/// The headline the arguments borrow lives for the call; a non-null `data` passes its
-/// ownership to the news item, which deletes it at its end of life.
-pub(crate) fn add_news_item(args: &AddNewsItemArgs) {
-    (services().add_news_item)(args);
+/// `AddNewsItem`: add a new news item to be shown.
+pub(crate) fn add_news_item(args: AddNewsItemArgs) {
+    crate::news_gui::add_news_item(args);
 }
 
 /// The flags of the thin news items below.
@@ -197,14 +138,14 @@ fn station_reference(station: StationID) -> NewsReference {
 /// The `DParams` may not reference the vehicle due to autoreplace stuff. See
 /// [`add_vehicle_advice_news_item`] for how that can be done.
 pub(crate) fn add_vehicle_news_item(
-    headline: &EncodedString,
+    headline: EncodedString,
     r#type: NewsType,
     vehicle: VehicleID,
     station: StationID,
 ) {
-    add_news_item(&AddNewsItemArgs {
-        ref1: NewsReference::Vehicle(vehicle).record(),
-        ref2: station_reference(station).record(),
+    add_news_item(AddNewsItemArgs {
+        ref1: NewsReference::Vehicle(vehicle),
+        ref2: station_reference(station),
         ..AddNewsItemArgs::new(headline, r#type, NewsStyle::Thin, THIN_FLAGS)
     });
 }
@@ -214,11 +155,11 @@ pub(crate) fn add_vehicle_news_item(
 /// `DParam` 0 must reference the vehicle!
 pub(crate) fn add_vehicle_advice_news_item(
     advice_type: AdviceType,
-    headline: &EncodedString,
+    headline: EncodedString,
     vehicle: VehicleID,
 ) {
-    add_news_item(&AddNewsItemArgs {
-        ref1: NewsReference::Vehicle(vehicle).record(),
+    add_news_item(AddNewsItemArgs {
+        ref1: NewsReference::Vehicle(vehicle),
         advice_type,
         ..AddNewsItemArgs::new(
             headline,
@@ -231,26 +172,23 @@ pub(crate) fn add_vehicle_advice_news_item(
 
 /// `AddTileNewsItem`; pass `StationID::Invalid` for the original's default `station`.
 pub(crate) fn add_tile_news_item(
-    headline: &EncodedString,
+    headline: EncodedString,
     r#type: NewsType,
     tile: TileIndex,
     station: StationID,
 ) {
-    add_news_item(&AddNewsItemArgs {
-        ref1: NewsReference::Tile(tile).record(),
-        ref2: station_reference(station).record(),
+    add_news_item(AddNewsItemArgs {
+        ref1: NewsReference::Tile(tile),
+        ref2: station_reference(station),
         ..AddNewsItemArgs::new(headline, r#type, NewsStyle::Thin, THIN_FLAGS)
     });
 }
 
 /// `AddCompanyNewsItem`: add a company news item with the company information `cni`, which
 /// passes to the news item.
-pub(crate) fn add_company_news_item(
-    headline: &EncodedString,
-    cni: crate::news_type::CompanyNewsInformation,
-) {
-    add_news_item(&AddNewsItemArgs {
-        data: cni.into_data(),
+pub(crate) fn add_company_news_item(headline: EncodedString, cni: CompanyNewsInformation) {
+    add_news_item(AddNewsItemArgs {
+        data: Some(Box::new(cni)),
         ..AddNewsItemArgs::new(
             headline,
             NewsType::CompanyInfo,
@@ -262,12 +200,12 @@ pub(crate) fn add_company_news_item(
 
 /// `AddIndustryNewsItem`.
 pub(crate) fn add_industry_news_item(
-    headline: &EncodedString,
+    headline: EncodedString,
     r#type: NewsType,
     industry: IndustryID,
 ) {
-    add_news_item(&AddNewsItemArgs {
-        ref1: NewsReference::Industry(industry).record(),
+    add_news_item(AddNewsItemArgs {
+        ref1: NewsReference::Industry(industry),
         ..AddNewsItemArgs::new(headline, r#type, NewsStyle::Thin, THIN_FLAGS)
     });
 }
@@ -275,34 +213,36 @@ pub(crate) fn add_industry_news_item(
 /// `DeleteVehicleNews`: remove news regarding given vehicle; `AdviceType::Invalid`, the
 /// original's default, removes all of them.
 pub(crate) fn delete_vehicle_news(vid: VehicleID, advice_type: AdviceType) {
-    (services().delete_vehicle_news)(vid.base(), advice_type.to_underlying());
+    crate::news_gui::delete_vehicle_news(vid, advice_type);
 }
 
 /// `DeleteStationNews`: remove news regarding given station.
 pub(crate) fn delete_station_news(sid: StationID) {
-    (services().delete_station_news)(sid.base());
+    crate::news_gui::delete_station_news(sid);
 }
 
 /// `DeleteIndustryNews`: remove news regarding given industry.
 pub(crate) fn delete_industry_news(iid: IndustryID) {
-    (services().delete_industry_news)(iid.base());
+    crate::news_gui::delete_industry_news(iid);
 }
 
 /// Recording news, string and script event tables shared by the tests of every caller.
 #[cfg(test)]
 pub(crate) mod testing {
-    use super::{AddNewsItemArgs, Services, Sink};
-    use crate::news_type::NewsAllocatedData;
+    use super::{AddNewsItemArgs, Services};
+    use crate::industry_type::IndustryID;
+    use crate::news_type::AdviceType;
     use crate::script_event_types::ScriptEvent;
+    use crate::station_type::StationID;
+    use crate::vehicle_type::VehicleID;
     use std::cell::RefCell;
-    use std::ffi::c_void;
     use std::sync::Once;
 
-    /// One observable native call, in the order the code under test made it.
+    /// One observable call, in the order the code under test made it.
     #[derive(Clone, Debug, PartialEq, Eq)]
     pub(crate) enum Effect {
         /// `AddNewsItem(headline, type, style, flags, ref1, ref2, data, advice_type)`;
-        /// `data` is the company name of recorded `CompanyNewsInformation` data.
+        /// `data` is the company name of `CompanyNewsInformation` data.
         News {
             headline: Vec<u8>,
             r#type: crate::news_type::NewsType,
@@ -331,13 +271,6 @@ pub(crate) mod testing {
             extra_msg: Vec<u8>,
             company: u8,
         },
-        /// `new CompanyNewsInformation(title, c, other)`, with the companies' handles; `other`
-        /// is null when not relevant.
-        CompanyNewsInformation(
-            u32,
-            *const crate::company_type::OpenTTDCompany,
-            *const crate::company_type::OpenTTDCompany,
-        ),
         /// `new ScriptEvent...(...)` of an `AI::NewEvent`, `AI::BroadcastNewEvent` or
         /// `Game::NewEvent` argument. The recording table is a network client's, so the AI and
         /// Game cores release each event unqueued; their own tests observe the routing.
@@ -363,11 +296,12 @@ pub(crate) mod testing {
         ON_ERROR_MESSAGE.set(observe);
     }
     /// The `len` values at `p`, which the code under test passes for this call.
-    #[allow(
+    #[expect(
         unsafe_code,
         reason = "the recording services copy the records Rust passes them"
     )]
     fn copied<T: Clone>(p: *const T, len: usize) -> Vec<T> {
+        // SAFETY: The recording callbacks only read live slices passed by the caller.
         unsafe { std::slice::from_raw_parts(p, len) }.to_vec()
     }
     fn push(effect: Effect) {
@@ -377,104 +311,40 @@ pub(crate) mod testing {
         EFFECTS.with(|e| e.borrow_mut().push(effect));
     }
 
-    pub(crate) use crate::language::testing::formatted;
-    /// The test handle of company `id`: a pointer no test dereferences, unique per company.
-    pub(crate) fn company(id: u8) -> *mut crate::company_type::OpenTTDCompany {
-        std::ptr::without_provenance_mut(usize::from(id) + 1)
-    }
-    /// The company name of recorded `CompanyNewsInformation` data for the handle `c`.
-    pub(crate) fn company_news_name(c: *const crate::company_type::OpenTTDCompany) -> Vec<u8> {
-        format!("company {}", c.addr() - 1).into_bytes()
-    }
-    /// The recorded data of a `CompanyNewsInformation`: the company name first, as
-    /// `add_news_item` reads it.
-    #[repr(C)]
-    #[derive(Clone)]
-    struct Information {
-        company_name: Vec<u8>,
-        other_company_name: Vec<u8>,
-    }
-
-    fn reference(record: crate::news_type::NewsReferenceRecord) -> crate::news_type::NewsReference {
-        use crate::news_type::NewsReference as R;
-        let value = record.value;
-        match record.index {
-            0 => R::None,
-            1 => R::Tile(crate::tile_type::TileIndex::from_base(value)),
-            2 => R::Vehicle(crate::vehicle_type::VehicleID::from_base(value)),
-            3 => R::Station(crate::station_type::StationID::from_base(
-                u16::try_from(value).unwrap(),
-            )),
-            4 => R::Industry(crate::industry_type::IndustryID::from_base(
-                u16::try_from(value).unwrap(),
-            )),
-            5 => R::Town(crate::town_type::TownID::from_base(
-                u16::try_from(value).unwrap(),
-            )),
-            6 => R::Engine(crate::engine_type::EngineID::from_base(
-                u16::try_from(value).unwrap(),
-            )),
-            _ => unreachable!(),
-        }
-    }
-    extern "C" fn add_news_item(args: *const AddNewsItemArgs) {
-        let a = copied(args, 1).remove(0);
-        let data =
-            (!a.data.is_null()).then(|| copied(a.data.cast::<Vec<u8>>().cast_const(), 1).remove(0));
+    /// Record an `AddNewsItem` call at entry.
+    pub(crate) fn record_news(args: &AddNewsItemArgs) {
         push(Effect::News {
-            headline: copied(a.headline, a.headline_length),
-            r#type: a.r#type,
-            style: a.style,
-            flags: a.flags,
-            ref1: reference(a.ref1),
-            ref2: reference(a.ref2),
-            data,
-            advice_type: a.advice_type,
+            headline: args.headline.as_bytes().to_vec(),
+            r#type: args.r#type,
+            style: args.style,
+            flags: args.flags,
+            ref1: args.ref1,
+            ref2: args.ref2,
+            data: args.data.as_deref().map(|cni| cni.company_name.clone()),
+            advice_type: args.advice_type,
         });
     }
-    extern "C" fn company_news_company_name(
-        data: *const NewsAllocatedData,
-        sink: Sink,
-        target: *mut c_void,
-    ) {
-        let name = copied(data.cast::<Vec<u8>>(), 1).remove(0);
-        sink(target, name.as_ptr(), name.len());
+
+    /// Record a `DeleteVehicleNews` call at entry.
+    pub(crate) fn record_delete_vehicle_news(vid: VehicleID, advice_type: AdviceType) {
+        push(Effect::DeleteVehicleNews(
+            vid.base(),
+            advice_type.to_underlying(),
+        ));
     }
-    extern "C" fn company_news_information(
-        title: u32,
-        c: *const crate::company_type::OpenTTDCompany,
-        other: *const crate::company_type::OpenTTDCompany,
-    ) -> *mut NewsAllocatedData {
-        push(Effect::CompanyNewsInformation(title, c, other));
-        Box::into_raw(Box::new(Information {
-            company_name: company_news_name(c),
-            other_company_name: if other.is_null() {
-                Vec::new()
-            } else {
-                company_news_name(other)
-            },
-        }))
-        .cast()
+
+    /// Record a `DeleteStationNews` call at entry.
+    pub(crate) fn record_delete_station_news(sid: StationID) {
+        push(Effect::DeleteStationNews(sid.base()));
     }
-    extern "C" fn company_news_other_company_name(
-        data: *const NewsAllocatedData,
-        sink: Sink,
-        target: *mut c_void,
-    ) {
-        let name = copied(data.cast::<Information>(), 1)
-            .remove(0)
-            .other_company_name;
-        sink(target, name.as_ptr(), name.len());
+
+    /// Record a `DeleteIndustryNews` call at entry.
+    pub(crate) fn record_delete_industry_news(iid: IndustryID) {
+        push(Effect::DeleteIndustryNews(iid.base()));
     }
-    extern "C" fn delete_industry_news(id: u16) {
-        push(Effect::DeleteIndustryNews(id));
-    }
-    extern "C" fn delete_station_news(id: u16) {
-        push(Effect::DeleteStationNews(id));
-    }
-    extern "C" fn delete_vehicle_news(id: u32, advice_type: u8) {
-        push(Effect::DeleteVehicleNews(id, advice_type));
-    }
+
+    pub(crate) use crate::language::testing::formatted;
+
     /// The bytes a recorded span denotes, copied.
     pub(crate) fn bytes(span: crate::services::ByteSpan) -> Vec<u8> {
         if span.size == 0 {
@@ -549,13 +419,6 @@ pub(crate) mod testing {
         }
     }
     static NEWS: Services = Services {
-        add_news_item,
-        company_news_company_name,
-        company_news_information,
-        company_news_other_company_name,
-        delete_industry_news,
-        delete_station_news,
-        delete_vehicle_news,
         network_add_chat_message,
     };
     /// The event without its borrowed text, and the text's bytes while they live.
@@ -680,36 +543,36 @@ mod tests {
         take();
         let thin = [NewsFlag::NoTransparency, NewsFlag::Shaded];
         super::add_vehicle_news_item(
-            &headline(),
+            headline(),
             NewsType::ArrivalOther,
             VehicleID::from_base(5),
             StationID::from_base(9),
         );
         super::add_vehicle_news_item(
-            &headline(),
+            headline(),
             NewsType::ArrivalCompany,
             VehicleID::from_base(5),
             StationID::Invalid,
         );
         super::add_vehicle_advice_news_item(
             AdviceType::VehicleWaiting,
-            &headline(),
+            headline(),
             VehicleID::from_base(6),
         );
         super::add_tile_news_item(
-            &headline(),
+            headline(),
             NewsType::Accident,
             TileIndex::from_base(77),
             StationID::from_base(3),
         );
         super::add_tile_news_item(
-            &headline(),
+            headline(),
             NewsType::IndustryOpen,
             TileIndex::from_base(78),
             StationID::Invalid,
         );
         super::add_industry_news_item(
-            &headline(),
+            headline(),
             NewsType::IndustryClose,
             crate::industry_type::IndustryID::from_base(4),
         );
@@ -780,10 +643,14 @@ mod tests {
     /// `GetEncodedString` writes the original's encoding, and `GetString` prints its parameters.
     #[test]
     fn strings_encode_and_format() {
-        crate::language::testing::install_strings(&[crate::language::testing::numbers(
-            StringID::from_base(0x55),
-            1,
-        )]);
+        crate::language::testing::install_strings(&[
+            crate::language::testing::numbers(StringID::from_base(0x55), 1),
+            (
+                crate::table::strings::STR_JUST_RAW_STRING,
+                crate::language::testing::code(crate::control_codes::SCC_RAW_STRING_POINTER),
+            ),
+            crate::language::testing::numbers(StringID::from_base(0x1234), 1),
+        ]);
         let name = crate::strings_func::get_string(
             StringID::from_base(0x55),
             [StringParameterData::Integer(3)],
@@ -800,17 +667,7 @@ mod tests {
             headline.as_bytes(),
             encoded(0x1234, &[Param::N(0xAB), Param::S(&name)])
         );
-    }
-
-    /// Where the build asserts, an encoded string parameter reaches the native assertion.
-    #[test]
-    fn an_encoded_string_parameter_reaches_the_native_assertion() {
-        crate::services_assert::isolate_test!(isolate_test_record);
-        let inner = encoded(1, &[]);
-        let _ = crate::strings_func::get_encoded_string(
-            StringID::from_base(2),
-            &[StringParameterData::String(&inner)],
-        );
-        assert_eq!(crate::services_assert::failure_count(), 1);
+        let decoded = headline.get_decoded_string();
+        assert_eq!(decoded, super::testing::formatted(0x1234, &[0xAB]));
     }
 }

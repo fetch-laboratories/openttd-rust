@@ -380,8 +380,8 @@ pub(crate) fn check_switch_to_euro() {
     let to_euro = current_currency_spec().to_euro();
     if to_euro != CF_NOEURO && to_euro != CF_ISEURO && calendar_year() >= to_euro {
         settings_game().locale.currency.set(2); // this is the index of euro above.
-        add_news_item(&AddNewsItemArgs::new(
-            &get_encoded_string(STR_NEWS_EURO_INTRODUCTION, &[]),
+        add_news_item(AddNewsItemArgs::new(
+            get_encoded_string(STR_NEWS_EURO_INTRODUCTION, &[]),
             NewsType::Economy,
             NewsStyle::Normal,
             NewsFlags::new(&[]),

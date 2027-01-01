@@ -656,7 +656,8 @@ pub fn position_statusbar(w: Option<WindowRef>) -> i32 {
 }
 
 /// `PositionNewsMessage`: (re)position news message window at the screen.
-pub(crate) fn position_news_message(w: Option<WindowRef>) -> i32 {
+#[must_use]
+pub fn position_news_message(w: Option<WindowRef>) -> i32 {
     debug!(misc, 5, "Repositioning news message...");
     let setting = settings_client().gui.statusbar_pos.get();
     position_window(w, WindowClass::WC_NEWS_WINDOW, setting)

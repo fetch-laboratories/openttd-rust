@@ -7,12 +7,28 @@
 
 //! Types related to news (`news_type.h`).
 
-use crate::endian_buffer::{CommandArg, Destination, EndianBufferWriter};
-use crate::endian_buffer::{EndianBufferReader, ReadArg};
+use crate::company::CompanyRef;
+use crate::company_type::CompanyManagerFace;
+use crate::endian_buffer::{
+    CommandArg, Destination, EndianBufferReader, EndianBufferWriter, ReadArg,
+};
 use crate::engine_type::EngineID;
+use crate::gfx_type::Colours;
 use crate::industry_type::IndustryID;
+use crate::services_assert::native_assert;
+use crate::settings::get_setting_from_name;
+use crate::settings_type::settings_client;
+use crate::sound_type::SoundFx;
 use crate::station_type::StationID;
+use crate::strings_func::get_string;
+use crate::strings_type::{EncodedString, StringID, StringParameterData};
+use crate::table::strings::{
+    STR_COMPANY_NAME, STR_MESSAGE_NEWS_FORMAT, STR_PRESIDENT_NAME_MANAGER,
+};
 use crate::tile_type::TileIndex;
+use crate::timer_game_calendar::CalendarDate;
+use crate::timer_game_common::{calendar_date, calendar_year, economy_date};
+use crate::timer_game_economy::EconomyDate;
 use crate::town_type::TownID;
 use crate::vehicle_type::VehicleID;
 
@@ -90,6 +106,7 @@ impl AdviceType {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct NewsStyle(u8);
+crate::enum_type::impl_underlying!(NewsStyle, u8; to_underlying, from_underlying);
 impl NewsStyle {
     /// Thin news item. (Newspaper with headline and viewport)
     pub const Thin: Self = Self(0);
@@ -124,22 +141,70 @@ impl NewsFlag {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct NewsFlags(u8);
+openttd_core::impl_enum_bitset!(NewsFlags, NewsFlag, u8; EMPTY, from_element, test, set);
 impl NewsFlags {
     /// The set `{flags...}`.
     #[must_use]
     pub const fn new(flags: &[NewsFlag]) -> Self {
-        let mut bits = 0;
+        let mut set = Self::EMPTY;
         let mut i = 0;
         while i < flags.len() {
-            bits = crate::base_bitset_type::set_u8(bits, flags[i].0);
+            set = set.set(flags[i]);
             i += 1;
         }
-        Self(bits)
+        set
     }
 }
 impl From<NewsFlag> for NewsFlags {
     fn from(flag: NewsFlag) -> Self {
-        Self::new(&[flag])
+        Self::from_element(flag)
+    }
+}
+
+/// News display options (`NewsDisplay`).
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct NewsDisplay(u8);
+crate::enum_type::impl_underlying!(NewsDisplay, u8; to_underlying, from_underlying);
+impl NewsDisplay {
+    /// Only show a reminder in the status bar.
+    pub const Off: Self = Self(0);
+    /// Show ticker.
+    pub const Summary: Self = Self(1);
+    /// Show newspaper.
+    pub const Full: Self = Self(2);
+}
+
+/// Per-`NewsType` data (`NewsTypeData`).
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct NewsTypeData {
+    /// Name of the display setting.
+    pub(crate) name: &'static [u8],
+    /// Maximum age of news items (in days).
+    pub(crate) age: u8,
+    /// Sound to play.
+    pub(crate) sound: SoundFx,
+}
+
+impl NewsTypeData {
+    /// Construct this entry.
+    pub(crate) const fn new(name: &'static [u8], age: u8, sound: SoundFx) -> Self {
+        Self { name, age, sound }
+    }
+
+    /// `NewsTypeData::GetDisplay`: return the news display option.
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "NewsTypeData::GetDisplay casts IntSettingDesc::Read (int32_t) to NewsDisplay (uint8_t)"
+    )]
+    pub(crate) fn get_display(&self) -> NewsDisplay {
+        let sd = get_setting_from_name(self.name);
+        native_assert!(sd.is_some_and(|sd| sd.int().is_some()));
+        let value = sd
+            .expect("news_display setting exists")
+            .read_int(std::ptr::null_mut());
+        NewsDisplay::from_underlying(value as u8)
     }
 }
 
@@ -148,8 +213,6 @@ impl From<NewsFlag> for NewsFlags {
 /// Be careful! Vehicles are a special case, as news are kept when vehicles are
 /// autoreplaced/renewed. You have to make sure, `ChangeVehicleNews` catches the `DParams` of
 /// your message. This is NOT ensured by the references.
-///
-/// The original is a `std::variant`; it crosses as a [`NewsReferenceRecord`].
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum NewsReference {
     /// `std::monostate`.
@@ -169,33 +232,20 @@ pub enum NewsReference {
     Engine(EngineID),
 }
 
-crate::abi::shared_records! {
-    fn abi_record;
-    /// A `NewsReference`: the variant's index and its value as the base integer.
-    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-    "OpenTTDNewsReference" ["news"] => pub struct NewsReferenceRecord {
-        /// The alternative's base integer; zero for `std::monostate`.
-        pub value: u32,
-        /// The alternative: 0 `std::monostate`, then tile, vehicle, station, industry, town
-        /// and engine, as in the original's list.
-        pub index: u8,
-    }
-}
-
 impl NewsReference {
-    /// The record that crosses to the native `AddNewsItem`.
+    /// The alternative's index in the original's `std::variant`: 0 `std::monostate`, then tile,
+    /// vehicle, station, industry, town and engine.
     #[must_use]
-    pub fn record(self) -> NewsReferenceRecord {
-        let (index, value) = match self {
-            Self::None => (0, 0),
-            Self::Tile(tile) => (1, tile.base()),
-            Self::Vehicle(vehicle) => (2, vehicle.base()),
-            Self::Station(station) => (3, u32::from(station.base())),
-            Self::Industry(industry) => (4, u32::from(industry.base())),
-            Self::Town(town) => (5, u32::from(town.base())),
-            Self::Engine(engine) => (6, u32::from(engine.base())),
-        };
-        NewsReferenceRecord { value, index }
+    pub const fn variant_index(self) -> u8 {
+        match self {
+            Self::None => 0,
+            Self::Tile(_) => 1,
+            Self::Vehicle(_) => 2,
+            Self::Station(_) => 3,
+            Self::Industry(_) => 4,
+            Self::Town(_) => 5,
+            Self::Engine(_) => 6,
+        }
     }
 }
 
@@ -204,7 +254,7 @@ impl NewsReference {
 impl CommandArg for NewsReference {
     const MAX_SIZE: Option<usize> = Some(1 + size_of::<u32>());
     fn write<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
-        self.record().index.write(w);
+        self.variant_index().write(w);
         match self {
             Self::None => {}
             Self::Tile(tile) => tile.write(w),
@@ -216,6 +266,7 @@ impl CommandArg for NewsReference {
         }
     }
 }
+
 /// An index that names no alternative leaves the first and reads nothing more.
 impl ReadArg<'_> for NewsReference {
     const TYPE: &'static str = "NewsReference";
@@ -232,61 +283,130 @@ impl ReadArg<'_> for NewsReference {
     }
 }
 
-/// Container for any custom data that must be deleted after the news item has reached
-/// end-of-life (`NewsAllocatedData`); the native object is only owned through a pointer.
-#[repr(C)]
-pub struct NewsAllocatedData {
-    _private: [u8; 0],
-}
-
 /// Data that needs to be stored for company news messages (`CompanyNewsInformation`).
+///
 /// The problem with company news messages are the custom name of the companies and the fact
 /// that the company data is reset, resulting in wrong names and such.
-///
-/// The native object is owned through this pointer until [`Self::into_data`] passes it to a
-/// news item.
-pub(crate) struct CompanyNewsInformation(*mut NewsAllocatedData);
+#[derive(Clone, Debug)]
+pub struct CompanyNewsInformation {
+    /// The name of the company.
+    pub company_name: Vec<u8>,
+    /// The name of the president.
+    pub president_name: Vec<u8>,
+    /// The name of the company taking over this one.
+    pub other_company_name: Vec<u8>,
+    /// Title string ID.
+    pub title: StringID,
+    /// The face of the president.
+    pub face: CompanyManagerFace,
+    /// The colour related to the company.
+    pub colour: Colours,
+}
 
 impl CompanyNewsInformation {
-    /// `std::make_unique<CompanyNewsInformation>(title, c, other)`, `c` being the current
-    /// company and `other` the other company; `None` is the original's default
-    /// `other = nullptr`. Each is a live company, whose native shell the constructor reads.
-    pub(crate) fn new(
-        title: crate::strings_type::StringID,
-        c: crate::company::CompanyRef,
-        other: Option<crate::company::CompanyRef>,
-    ) -> Self {
-        Self((crate::news_func::services().company_news_information)(
-            title.base(),
-            c.company(),
-            other.map_or(std::ptr::null(), |other| other.company().cast_const()),
-        ))
-    }
+    /// `CompanyNewsInformation::CompanyNewsInformation` (`company_cmd.cpp`): fill the
+    /// `CompanyNewsInformation` struct with the required data. `c` is the current company, and
+    /// `other` is the other company (`None` if not relevant).
+    #[must_use]
+    pub(crate) fn new(title: StringID, mut c: CompanyRef, other: Option<CompanyRef>) -> Self {
+        let company_name = get_string(
+            STR_COMPANY_NAME,
+            [StringParameterData::Integer(c.index().base().into())],
+        );
 
-    /// `company_name`: the name of the company.
-    pub(crate) fn company_name(&self) -> Vec<u8> {
-        let mut name = Vec::new();
-        let (sink, target) = crate::strings_func::sink_into(&mut name);
-        (crate::news_func::services().company_news_company_name)(self.0, sink, target);
-        name
-    }
+        let other_company_name = if let Some(other) = other {
+            let name = get_string(
+                STR_COMPANY_NAME,
+                [StringParameterData::Integer(other.index().base().into())],
+            );
+            c = other;
+            name
+        } else {
+            Vec::new()
+        };
 
-    /// `other_company_name`: the name of the other company.
-    pub(crate) fn other_company_name(&self) -> Vec<u8> {
-        let mut name = Vec::new();
-        let (sink, target) = crate::strings_func::sink_into(&mut name);
-        (crate::news_func::services().company_news_other_company_name)(self.0, sink, target);
-        name
-    }
+        let president_name = get_string(
+            STR_PRESIDENT_NAME_MANAGER,
+            [StringParameterData::Integer(c.index().base().into())],
+        );
 
-    /// The owning pointer, for `AddNewsItem`.
-    pub(crate) fn into_data(self) -> *mut NewsAllocatedData {
-        self.0
+        Self {
+            company_name,
+            president_name,
+            other_company_name,
+            title,
+            face: c.face(),
+            colour: c.colour(),
+        }
     }
 }
-/// `NewsItem`, which is C++ until #1510 ports the news.
-#[repr(C)]
-#[derive(Debug)]
+
+/// Information about a single item of news (`NewsItem`).
+#[derive(Clone, Debug)]
 pub struct NewsItem {
-    _private: [u8; 0],
+    /// Headline of news.
+    pub headline: EncodedString,
+    /// Calendar date to show for the news.
+    pub date: CalendarDate,
+    /// Economy date of the news item, never shown but used to calculate age.
+    pub economy_date: EconomyDate,
+    /// Type of the news.
+    pub r#type: NewsType,
+    /// The type of advice, to be able to remove specific advices later on.
+    pub advice_type: AdviceType,
+    /// Window style for the news.
+    pub style: NewsStyle,
+    /// `NewsFlags` bits.
+    pub flags: NewsFlags,
+    /// Reference 1 to some object: used for a possible viewport, scrolling after clicking on the
+    /// news, and for deleting the news when the object is deleted.
+    pub ref1: NewsReference,
+    /// Reference 2 to some object: used for scrolling after clicking on the news, and for
+    /// deleting the news when the object is deleted.
+    pub ref2: NewsReference,
+    /// Custom data for the news item that will be deallocated (deleted) when the news item has
+    /// reached its end. `CompanyNewsInformation` is the only type of additional data used.
+    pub data: Option<Box<CompanyNewsInformation>>,
+}
+
+impl NewsItem {
+    /// `NewsItem::NewsItem` (`news_gui.cpp`): create a new news item to be shown.
+    #[must_use]
+    pub(crate) fn new(args: crate::news_func::AddNewsItemArgs) -> Self {
+        let mut flags = args.flags;
+        // show this news message in colour?
+        if calendar_year() >= settings_client().gui.coloured_news_year.get() {
+            flags = flags.set(NewsFlag::InColour);
+        }
+        Self {
+            headline: args.headline,
+            date: calendar_date(),
+            economy_date: economy_date(),
+            r#type: args.r#type,
+            advice_type: args.advice_type,
+            style: args.style,
+            flags,
+            ref1: args.ref1,
+            ref2: args.ref2,
+            data: args.data,
+        }
+    }
+
+    /// `NewsItem::GetStatusText` (`news_gui.cpp`): get the formatted status-bar / history text.
+    #[must_use]
+    pub fn get_status_text(&self) -> Vec<u8> {
+        if let Some(cni) = self.data.as_deref() {
+            // CompanyNewsInformation is the only type of additional data used.
+            let decoded = self.headline.get_decoded_string();
+            return get_string(
+                STR_MESSAGE_NEWS_FORMAT,
+                [
+                    StringParameterData::Integer(cni.title.base().into()),
+                    StringParameterData::String(&decoded),
+                ],
+            );
+        }
+
+        self.headline.get_decoded_string()
+    }
 }

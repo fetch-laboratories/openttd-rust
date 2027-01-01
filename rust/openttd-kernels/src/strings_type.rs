@@ -250,6 +250,16 @@ impl EncodedString {
     pub fn get_decoded_string(&self) -> Vec<u8> {
         self.as_encoded_str().get_decoded_string()
     }
+    /// `EncodedString::ReplaceParam` (`strings.cpp`): return a new `EncodedString` with parameter
+    /// `param` replaced by `data`, or an empty `EncodedString` if decoding fails.
+    #[must_use]
+    pub(crate) fn replace_param(&self, param: usize, data: StringParameterData<'_>) -> Self {
+        Self::from_encoded(crate::encoded::replace_param_encoded(
+            self.as_bytes(),
+            param,
+            data,
+        ))
+    }
     /// The encoded bytes, borrowed as a span for a synchronous native call.
     pub(crate) fn span(&self) -> crate::services::ByteSpan {
         let bytes = self.as_bytes();
@@ -296,5 +306,61 @@ mod tests {
         assert!(matches!(heap.string, EncodedBytes::Heap(_)));
         assert_eq!(heap.as_bytes(), sixteen);
         assert_eq!(heap.span().size, 16);
+    }
+
+    #[test]
+    fn replace_param_positive_and_negative() {
+        use crate::strings_func::get_encoded_string;
+        use crate::strings_type::{StringID, StringParameterData};
+
+        let s1 = get_encoded_string(
+            StringID::from_base(0),
+            &[
+                StringParameterData::String(b"Foo"),
+                StringParameterData::Integer(10),
+                StringParameterData::String(b"Bar"),
+            ],
+        );
+        let s2 = get_encoded_string(
+            StringID::from_base(0),
+            &[
+                StringParameterData::String(b"Foo"),
+                StringParameterData::Integer(15),
+                StringParameterData::String(b"Bar"),
+            ],
+        );
+        assert_ne!(s1, s2);
+        assert_eq!(s1.replace_param(1, StringParameterData::Integer(15)), s2);
+
+        let n1 = get_encoded_string(
+            StringID::from_base(0),
+            &[
+                StringParameterData::String(b"Foo"),
+                StringParameterData::Integer((-1_i64).cast_unsigned()),
+                StringParameterData::String(b"Bar"),
+            ],
+        );
+        let n2 = get_encoded_string(
+            StringID::from_base(0),
+            &[
+                StringParameterData::String(b"Foo"),
+                StringParameterData::Integer((-2_i64).cast_unsigned()),
+                StringParameterData::String(b"Bar"),
+            ],
+        );
+        let n3 = get_encoded_string(
+            StringID::from_base(0),
+            &[
+                StringParameterData::String(b"Foo"),
+                StringParameterData::Integer(u64::MAX),
+                StringParameterData::String(b"Bar"),
+            ],
+        );
+        assert_ne!(n1, n2);
+        assert_eq!(n1, n3);
+        assert_eq!(
+            n1.replace_param(1, StringParameterData::Integer((-2_i64).cast_unsigned())),
+            n2
+        );
     }
 }
