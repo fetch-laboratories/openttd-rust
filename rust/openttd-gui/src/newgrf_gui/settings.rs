@@ -56,9 +56,9 @@ use openttd_kernels::gui_api::{
     SPR_CURSOR_MOUSE, SPR_SQUARE, SPR_WARNING_SIGN, SZSP_HORIZONTAL, SZSP_VERTICAL, StringFilter,
     TextStyle, TextfileType, WarningLevel, WidgetDimensions, WidgetID, WidgetSize, WidgetType,
     WindowCell, WindowClass, WindowDefaultFlags, WindowHandler, WindowNumber, WindowNumberEnum,
-    WindowPosition, WindowRef, all_grf_configs, centre_bounds, clear_grf_config_list,
-    close_window_by_class, copy_grf_config_list, delete_grf_preset_from_config, draw_sprite,
-    draw_string, erase_grf_configs, exit_game, find_grf_config, find_index, find_window_by_id,
+    WindowPosition, WindowRef, centre_bounds, clear_grf_config_list, close_window_by_class,
+    copy_grf_config_list, delete_grf_preset_from_config, draw_sprite, draw_string,
+    erase_grf_configs, exit_game, find_grf_config, find_index, find_window_by_id,
     gamelog_grf_update, gamelog_start_action, gamelog_stop_action, get_colour_gradient,
     get_encoded_string, get_grf_preset_list, get_height, get_scaled_sprite_size, get_sprite_size,
     get_string, get_string_bounding_box, gfx_fill_rect, grfconfig, gui_zoom, insert_grf_config,
@@ -66,7 +66,7 @@ use openttd_kernels::gui_api::{
     move_grf_config_list, network_available, new_config, new_window, open_browser,
     re_init_all_windows, reload_newgrf_data_from_gui, replace_grf_config, request_newgrf_scan_with,
     reset_grf_config, reset_object_to_place, save_grf_preset_to_config, set_object_to_place_wnd,
-    settings_client, slide, str_natural_compare, widget_dimensions,
+    settings_client, slide, str_natural_compare, walk_all_grfs, widget_dimensions,
 };
 use openttd_kernels::language::current_text_dir;
 use openttd_kernels::services_assert::{native_assert, not_reached};
@@ -96,6 +96,7 @@ use openttd_kernels::widgets::{
 };
 use std::cell::Cell;
 use std::collections::BTreeMap;
+use std::ops::ControlFlow;
 
 /// `_nested_newgrf_widgets`: widget definition of the manage newgrfs window.
 #[rustfmt::skip]
@@ -558,35 +559,36 @@ impl NewGRFWindow {
     /// with the available `NewGRF`s.
     fn can_upgrade_current(&self) -> bool {
         let grfid_map = self.actives.with(|actives| fill_grfid_map(&actives.0));
-        for ptr in all_grf_configs() {
+        walk_all_grfs(|ptr| {
             let Some(a) = GrfConfigRef::new(ptr) else {
-                continue;
+                return ControlFlow::Continue(());
             };
             let (grfid, version) = a.with(|a| (a.ident.grfid, a.version));
             if let Some(&active) = grfid_map.get(&grfid)
                 && version > active.with(|c| c.version)
             {
-                return true;
+                return ControlFlow::Break(());
             }
-        }
-        false
+            ControlFlow::Continue(())
+        })
+        .is_some()
     }
 
     /// `UpgradeCurrent`: upgrade the currently active set of `NewGRF`s.
     fn upgrade_current(&self, w: WindowRef) {
         let mut grfid_map = self.actives.with(|actives| fill_grfid_map(&actives.0));
 
-        for ptr in all_grf_configs() {
+        let _ = walk_all_grfs(|ptr| {
             let Some(a) = GrfConfigRef::new(ptr) else {
-                continue;
+                return ControlFlow::<()>::Continue(());
             };
             let (grfid, a_version) = a.with(|a| (a.ident.grfid, a.version));
             let Some(&old) = grfid_map.get(&grfid) else {
-                continue;
+                return ControlFlow::Continue(());
             };
             let old_version = old.with(|c| c.version);
             if old_version >= a_version {
-                continue;
+                return ControlFlow::Continue(());
             }
 
             let pos = self.actives.with(|actives| {
@@ -595,7 +597,7 @@ impl NewGRFWindow {
                 pos
             });
             let Some(pos) = pos else {
-                continue;
+                return ControlFlow::Continue(());
             };
 
             if self.active_sel.get() == Some(old) {
@@ -622,7 +624,8 @@ impl NewGRFWindow {
             {
                 *entry = new_ref;
             }
-        }
+            ControlFlow::Continue(())
+        });
     }
 
     /// `UpdateScrollBars`: updates the scroll bars for the active and inactive `NewGRF` lists.
@@ -645,57 +648,58 @@ impl NewGRFWindow {
         }
 
         let show_old = settings_client().gui.newgrf_show_old_versions.get();
-        let mut items = Vec::new();
-        for ptr in all_grf_configs() {
-            let Some(c) = GrfConfigRef::new(ptr) else {
-                continue;
-            };
-            let (grfid, md5sum, is_invalid) = c.with(|c| {
-                (
-                    c.ident.grfid,
-                    c.ident.md5sum,
-                    c.flags.test(GRFConfigFlag::Invalid),
-                )
-            });
-            let in_actives = self.actives.with(|actives| {
-                actives.0.iter().any(|&gc| {
-                    GrfConfigRef::new(gc).is_some_and(|gc| {
-                        gc.with(|gc| gc.ident.has_grf_identifier(grfid, Some(&md5sum)))
-                    })
-                })
-            });
-            if in_actives {
-                continue;
-            }
-
-            if show_old {
-                items.push(c);
-            } else {
-                let mode = if is_invalid {
-                    FindGRFConfigMode::FGCM_NEWEST
-                } else {
-                    FindGRFConfigMode::FGCM_NEWEST_VALID
-                };
-                let best = find_grf_config(grfid, mode, None, 0);
-                // Never triggers; FindGRFConfig returns either c, or a newer version of c.
-                native_assert!(!best.is_null());
-                if let Some(best) = GrfConfigRef::new(best.cast_mut()) {
-                    let keep = best.with(|best| {
-                        // If the best version is 0, then all NewGRF with this GRF ID have
-                        // version 0, so for backward compatibility reasons we want to show them
-                        // all. If we are the best version, then we definitely want to show that
-                        // NewGRF!.
-                        best.version == 0 || best.ident.has_grf_identifier(grfid, Some(&md5sum))
-                    });
-                    if keep {
-                        items.push(c);
-                    }
-                }
-            }
-        }
-
         let count = self.avails.with_mut(|avails| {
-            avails.rebuild(items);
+            avails.rebuild_with(|items| {
+                let _ = walk_all_grfs(|ptr| {
+                    let Some(c) = GrfConfigRef::new(ptr) else {
+                        return ControlFlow::<()>::Continue(());
+                    };
+                    let (grfid, md5sum, is_invalid) = c.with(|c| {
+                        (
+                            c.ident.grfid,
+                            c.ident.md5sum,
+                            c.flags.test(GRFConfigFlag::Invalid),
+                        )
+                    });
+                    let in_actives = self.actives.with(|actives| {
+                        actives.0.iter().any(|&gc| {
+                            GrfConfigRef::new(gc).is_some_and(|gc| {
+                                gc.with(|gc| gc.ident.has_grf_identifier(grfid, Some(&md5sum)))
+                            })
+                        })
+                    });
+                    if in_actives {
+                        return ControlFlow::Continue(());
+                    }
+
+                    if show_old {
+                        items.push(c);
+                    } else {
+                        let mode = if is_invalid {
+                            FindGRFConfigMode::FGCM_NEWEST
+                        } else {
+                            FindGRFConfigMode::FGCM_NEWEST_VALID
+                        };
+                        let best = find_grf_config(grfid, mode, None, 0);
+                        // Never triggers; FindGRFConfig returns either c, or a newer version of c.
+                        native_assert!(!best.is_null());
+                        if let Some(best) = GrfConfigRef::new(best.cast_mut()) {
+                            let keep = best.with(|best| {
+                                // If the best version is 0, then all NewGRF with this GRF ID have
+                                // version 0, so for backward compatibility reasons we want to show
+                                // them all. If we are the best version, then we definitely want to
+                                // show that NewGRF!.
+                                best.version == 0
+                                    || best.ident.has_grf_identifier(grfid, Some(&md5sum))
+                            });
+                            if keep {
+                                items.push(c);
+                            }
+                        }
+                    }
+                    ControlFlow::Continue(())
+                });
+            });
             if self.filter_enabled.get() {
                 self.string_filter.with_mut(|filter| {
                     avails.filter(|&c| tag_name_filter(c, filter));
@@ -1130,22 +1134,26 @@ impl NewGRFWindow {
         self.add_grf_to_active(w, -1);
     }
 
-    /// Retire freed `_all_grfs` references and replace newly found entries after a `NewGRF` scan.
-    fn handle_rescanned(&self, w: WindowRef) {
-        // Close any textfile window whose source was in `_all_grfs` (already freed by the scan)
-        // and drop stale available pointers before allocating replacement configs or reading
-        // `self.avail_sel` later in `on_invalidate_data`.
+    /// Close any child textfile window backed by `_all_grfs` and drop stale available-list
+    /// pointers before `_all_grfs` is freed. Preserves the numeric `avail_pos` so that
+    /// `GOID_NEWGRF_RESCANNED` -> `update_scroll_bars` restores the same viewport position as the
+    /// original before `on_newgrfs_scanned` resets it.
+    fn retire_available_configs(&self, w: WindowRef) {
         close_textfiles_matching(w, |cfg| {
             !self
                 .actives
                 .with(|actives| actives.0.iter().any(|&c| c.cast_const() == cfg))
         });
         self.avail_sel.set(None);
-        self.avail_pos.set(-1);
         self.avails.with_mut(|avails| {
             avails.clear();
             avails.force_rebuild();
         });
+    }
+
+    /// Retire freed `_all_grfs` references and replace newly found entries after a `NewGRF` scan.
+    fn handle_rescanned(&self, w: WindowRef) {
+        self.retire_available_configs(w);
 
         // Search the list for items that are now found and mark them as such.
         let count = self.actives.with(|actives| actives.0.len());
@@ -1909,6 +1917,20 @@ impl WindowHandler for NewGRFWindow {
         }
     }
 }
+
+/// Retire `_all_grfs`-backed textfile windows and available-list pointers on an open
+/// `NewGRFWindow` before a scan frees `_all_grfs` or yields the game-state mutex.
+pub(crate) fn before_newgrf_scan() {
+    if let Some(w) = find_window_by_id(
+        WindowClass::WC_GAME_OPTIONS,
+        WindowNumber::from(WindowNumberEnum::WN_GAME_OPTIONS_NEWGRF_STATE),
+    ) {
+        w.with_state(|this: &NewGRFWindow| this.retire_available_configs(w));
+    }
+}
+
+#[cfg(test)]
+mod tests;
 
 /// `ShowNewGRFSettings`: setup the `NewGRF` gui.
 pub(crate) fn show_newgrf_settings(

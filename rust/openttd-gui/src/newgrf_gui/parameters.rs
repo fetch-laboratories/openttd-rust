@@ -120,31 +120,6 @@ struct NewGRFParametersWindow {
     unclick_timeout: TimeoutTimer<Self>,
 }
 
-/// `GetDummyParameterInfo`: dummy info in case a newgrf didn't provide info about some parameter.
-#[expect(
-    clippy::cast_possible_truncation,
-    reason = "dummy_parameter_info.param_nr = nr truncates uint to uint8_t"
-)]
-const fn dummy_parameter_info(nr: u32) -> GRFParameterInfo {
-    GRFParameterInfo::new(nr as u8)
-}
-
-/// `HasParameterInfo`: test if GRF Parameter Info exists for a given parameter index.
-fn has_parameter_info(c: &GRFConfig, nr: u32) -> bool {
-    let idx = nr as usize;
-    idx < c.param_info.len() && c.param_info[idx].has_value
-}
-
-/// Run `f` with the parameter info for `nr`, or a fresh dummy info if absent.
-fn with_parameter_info<R>(c: &GRFConfig, nr: u32, f: impl FnOnce(&GRFParameterInfo) -> R) -> R {
-    if has_parameter_info(c, nr) {
-        f(&c.param_info[nr as usize].value)
-    } else {
-        let dummy = dummy_parameter_info(nr);
-        f(&dummy)
-    }
-}
-
 /// `GetValueParams`: string parameters describing `value` for `par_info`.
 fn get_value_params(par_info: &GRFParameterInfo, value: u32) -> (StringID, ValueParam<'_>) {
     if par_info.r#type == GRFParameterType::PTYPE_BOOL {
@@ -221,10 +196,10 @@ impl NewGRFParametersWindow {
     fn draw_description(&self, r: Rect) {
         let row = self.clicked_row.get().cast_unsigned();
         self.grf_config.with(|cfg| {
-            if !has_parameter_info(cfg, row) {
+            if !cfg.has_parameter_info(row) {
                 return;
             }
-            with_parameter_info(cfg, row, |par_info| {
+            cfg.with_parameter_info(row, |par_info| {
                 if let Some(desc) = get_grf_string_from_grf_text_list(&par_info.desc) {
                     let _ = draw_string_multi_line(
                         r.shrink(widget_dimensions().framerect),
@@ -333,7 +308,7 @@ impl NewGRFParametersWindow {
         self.closing_dropdown.set(false);
 
         let list = self.grf_config.with(|cfg| {
-            with_parameter_info(cfg, num.cast_unsigned(), |par_info| {
+            cfg.with_parameter_info(num.cast_unsigned(), |par_info| {
                 let mut list = DropDownList::new();
                 for vn in &par_info.value_names {
                     let text = get_grf_string_from_grf_text_list(&vn.second);
@@ -399,7 +374,7 @@ impl NewGRFParametersWindow {
         let btn_w = btn.width.cast_signed();
         let (par_type, complete_labels, min_value, max_value, old_val) =
             self.grf_config.with(|cfg| {
-                with_parameter_info(cfg, num.cast_unsigned(), |par_info| {
+                cfg.with_parameter_info(num.cast_unsigned(), |par_info| {
                     (
                         par_info.r#type,
                         par_info.complete_labels,
@@ -629,7 +604,7 @@ impl WindowHandler for NewGRFParametersWindow {
         let count = vscroll.count();
         self.grf_config.with(|cfg| {
             while vscroll.is_visible(i) && i < count {
-                with_parameter_info(cfg, i.cast_unsigned(), |par_info| {
+                cfg.with_parameter_info(i.cast_unsigned(), |par_info| {
                     let current_value = cfg.get_value(par_info);
                     let selected = i == self.clicked_row.get();
                     let button_corner = Point {

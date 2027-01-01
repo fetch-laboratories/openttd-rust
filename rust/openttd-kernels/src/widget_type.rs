@@ -330,6 +330,8 @@ pub mod stacked_zero_size_planes {
 pub struct NWidgetClass(u8);
 
 impl NWidgetClass {
+    /// `NWidgetBase`, of a class in a window file that does not inherit `NWidgetContainer`.
+    pub const Base: Self = Self(0);
     /// `NWidgetContainer`, of a class in a window file.
     pub const Container: Self = Self(1);
     /// `NWidgetStacked`.

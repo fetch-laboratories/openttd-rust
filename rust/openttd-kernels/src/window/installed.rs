@@ -41,6 +41,8 @@ pub struct RustWindows {
     pub descs: &'static [(&'static str, u32, &'static RustWindowDesc)],
     /// `AskExitGame`.
     pub ask_exit_game: fn(),
+    /// Retire `NewGRF` window references to `_all_grfs` before a scan frees the list.
+    pub before_newgrf_scan: fn(),
     /// `CcCreateGroup(gid, veh_type)`.
     pub cc_create_group: fn(GroupID, VehicleType),
     /// `ClearErrorMessages`.
@@ -152,6 +154,11 @@ pub(crate) fn rust_windows() -> &'static RustWindows {
 /// `AskExitGame` (`openttd.h`): ask whether to leave the game for the system.
 pub(crate) fn ask_exit_game() {
     (rust_windows().ask_exit_game)();
+}
+
+/// Retire `NewGRF` window references to `_all_grfs` before a scan frees the list.
+pub(crate) fn before_newgrf_scan() {
+    (rust_windows().before_newgrf_scan)();
 }
 
 /// `CcCreateGroup(gid, veh_type)` (`group_gui.cpp`): opens a 'Rename group' window for newly created
@@ -403,6 +410,7 @@ pub(crate) fn show_engine_preview_window(engine: EngineID) {
 pub(crate) const NO_WINDOWS: RustWindows = RustWindows {
     descs: &[],
     ask_exit_game: || {},
+    before_newgrf_scan: || {},
     cc_create_group: |_, _| {},
     clear_error_messages: || {},
     delete_group_highlight_of_vehicle: |_| {},

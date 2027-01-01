@@ -615,7 +615,7 @@ impl WidgetRef {
 
     /// Free the widget and all widgets below it. Nothing uses them afterwards.
     #[expect(unsafe_code, reason = "frees the widget its owner gives up")]
-    pub(crate) fn delete(self) {
+    pub fn delete(self) {
         if let Some(custom) = self.custom_table() {
             // The C++ destructor clears the record.
             (custom.destroy)(self.as_ptr());
@@ -970,7 +970,7 @@ impl WidgetRef {
     }
 
     /// `FillWidgetLookup`: fill the lookup of the window with this widget and the widgets below it.
-    pub(crate) fn fill_widget_lookup(self, widget_lookup: *mut WidgetLookup) {
+    pub fn fill_widget_lookup(self, widget_lookup: *mut WidgetLookup) {
         if let Some(custom) = self.custom_table() {
             (custom.fill_widget_lookup)(self.as_ptr(), widget_lookup);
         } else {

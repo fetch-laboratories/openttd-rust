@@ -664,16 +664,29 @@ fn set_value_in_params(
 }
 
 impl GRFConfig {
-    /// `SetValue`: set the value of parameter `index`, falling back to an untyped 32-bit parameter
-    /// descriptor when `param_info` has no entry for `index`.
+    /// `HasParameterInfo`: test whether an Action 14 parameter descriptor exists for row `nr`.
+    #[must_use]
+    pub fn has_parameter_info(&self, nr: u32) -> bool {
+        let idx = nr as usize;
+        idx < self.param_info.len() && self.param_info[idx].has_value
+    }
+
+    /// `GetParameterInfo`: borrow the Action 14 descriptor for row `nr`, or a default
+    /// [`GRFParameterInfo::new`] (truncating `nr` to `u8`, matching `GetDummyParameterInfo`)
+    /// when none is defined.
+    pub fn with_parameter_info<R>(&self, nr: u32, f: impl FnOnce(&GRFParameterInfo) -> R) -> R {
+        if self.has_parameter_info(nr) {
+            f(&self.param_info[nr as usize].value)
+        } else {
+            let dummy = GRFParameterInfo::new(nr.to_le_bytes()[0]);
+            f(&dummy)
+        }
+    }
+
+    /// `SetValue`: set the value of parameter row `index` using [`Self::with_parameter_info`].
     pub fn set_param_value_at(&mut self, index: u32, value: u32) {
-        let idx = index as usize;
-        let (min_value, max_value, param_nr, first_bit, num_bit) = self
-            .param_info
-            .get(idx)
-            .filter(|slot| slot.has_value)
-            .map_or((0, u32::MAX, idx, 0, 32), |slot| {
-                let info = &slot.value;
+        let (min_value, max_value, param_nr, first_bit, num_bit) =
+            self.with_parameter_info(index, |info| {
                 (
                     info.min_value,
                     info.max_value,
@@ -726,37 +739,6 @@ impl GRFConfig {
     }
 }
 
-/// `SetValue`: set the value of the given user-changeable parameter. `info` may name an
-/// element of the config's own `param_info`, so both are reached through raw pointers.
-#[cfg(test)]
-#[expect(
-    unsafe_code,
-    reason = "a live config and a live parameter info (the module's contract)"
-)]
-pub(crate) fn set_value(config: *mut GRFConfig, info: *const GRFParameterInfo, value: u32) {
-    // SAFETY: The module's contract: both are live; each read ends with its statement and no
-    // reference spans a write.
-    let (min_value, max_value, param_nr, first_bit, num_bit) = unsafe {
-        (
-            (*info).min_value,
-            (*info).max_value,
-            usize::from((*info).param_nr),
-            (*info).first_bit,
-            (*info).num_bit,
-        )
-    };
-    // SAFETY: As above: the parameters are not the info, and the borrow ends with the call.
-    set_value_in_params(
-        unsafe { &mut (*config).param },
-        min_value,
-        max_value,
-        param_nr,
-        first_bit,
-        num_bit,
-        value,
-    );
-}
-
 /// `SetParameterDefaults`: set the default value for all parameters as specified by
 /// action14.
 #[expect(unsafe_code, reason = "a live config (the module's contract)")]
@@ -774,20 +756,34 @@ static GRFCONFIG_NEWGAME: GameState<GRFConfigList> = GameState::new(NativeVec::n
 /// `_grfconfig_static`: first item in list of static GRF set up.
 static GRFCONFIG_STATIC: GameState<GRFConfigList> = GameState::new(NativeVec::new());
 
-/// Snapshot of the config pointers in `_all_grfs`.
-#[expect(unsafe_code, reason = "reads the global _all_grfs list")]
-#[must_use]
-pub fn all_grf_configs() -> Vec<*mut GRFConfig> {
-    // SAFETY: The module's contract; the borrow ends with the clone of the pointer vector.
-    unsafe { (*ALL_GRFS.get()).to_vec() }
+/// Walk the config pointers of `_all_grfs` one at a time without holding a borrow of the list
+/// across `visit`.
+pub fn walk_all_grfs<B>(
+    mut visit: impl FnMut(*mut GRFConfig) -> std::ops::ControlFlow<B>,
+) -> Option<B> {
+    let list = ALL_GRFS.get();
+    let count = list_len(list);
+    for index in 0..count {
+        if let std::ops::ControlFlow::Break(value) = visit(list_at(list, index)) {
+            return Some(value);
+        }
+    }
+    None
 }
 
-/// Snapshot of the config pointers in `_grfconfig`.
-#[expect(unsafe_code, reason = "reads the global _grfconfig list")]
-#[must_use]
-pub fn current_grf_configs() -> Vec<*mut GRFConfig> {
-    // SAFETY: The module's contract; the borrow ends with the clone of the pointer vector.
-    unsafe { (*GRFCONFIG.get()).to_vec() }
+/// Walk the config pointers of `_grfconfig` one at a time without holding a borrow of the list
+/// across `visit`.
+pub fn walk_grfconfig<B>(
+    mut visit: impl FnMut(*mut GRFConfig) -> std::ops::ControlFlow<B>,
+) -> Option<B> {
+    let list = GRFCONFIG.get();
+    let count = list_len(list);
+    for index in 0..count {
+        if let std::ops::ControlFlow::Break(value) = visit(list_at(list, index)) {
+            return Some(value);
+        }
+    }
+    None
 }
 
 /// `&_grfconfig`.
@@ -1597,6 +1593,9 @@ pub(crate) fn scan_newgrf_files(on_scanned: Option<impl FnOnce() -> bool>) -> bo
     // other windows hidden!.
     mark_whole_screen_dirty();
 
+    // Retire window references and textfiles backed by `_all_grfs` before freeing the list or
+    // yielding the game-state mutex during the scan.
+    crate::window::installed::before_newgrf_scan();
     clear_grf_config_list(ALL_GRFS.get());
     tar_scanner_do_scan(TarScannerModes::from_element(TarScannerMode::NewGRF));
 

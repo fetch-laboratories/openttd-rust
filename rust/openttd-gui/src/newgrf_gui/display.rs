@@ -13,7 +13,7 @@ use crate::rail_gui::pip;
 use openttd_kernels::gfx_type::Colours;
 use openttd_kernels::gui_api::{
     CustomWidgetClass, GivenPlace, NWidContainerFlag, NWidContainerFlags, NWidgetClass,
-    NWidgetPart, TextfileType, WidgetDimensions, WidgetRef, WidgetType, WindowRef,
+    NWidgetPart, TextfileType, WidgetDimensions, WidgetLookup, WidgetRef, WidgetType, WindowRef,
     compute_max_size, lcm, make_custom_widget, make_nwidgets, scale_gui_trad, widget_dimensions,
 };
 use openttd_kernels::table::strings::{
@@ -194,9 +194,23 @@ const NESTED_NEWGRF_INFOPANEL_WIDGETS: &[NWidgetPart] = &[
 ///   or
 /// - three column mode, put the `avs`, `acs`, and `inf` each in its own column.
 struct NewGRFDisplay {
+    /// Available `NewGRF`s subtree (`avs`).
+    avail: WidgetRef,
+    /// Active `NewGRF`s subtree (`acs`).
+    active: WidgetRef,
+    /// Info panel subtree (`inf`).
+    info: WidgetRef,
     /// Editable status of the parent `NewGRF` window (if `false`, drop all widgets that make the
     /// window editable).
     editable: Cell<bool>,
+}
+
+impl Drop for NewGRFDisplay {
+    fn drop(&mut self) {
+        self.info.delete();
+        self.active.delete();
+        self.avail.delete();
+    }
 }
 
 impl NewGRFDisplay {
@@ -206,15 +220,6 @@ impl NewGRFDisplay {
     const MIN_EXTRA_FOR_3_COLUMNS: i32 = 50;
 }
 
-/// The three child subtrees of [`NewGRFDisplay`], in constructor order: `(avs, acs, inf)`.
-fn subtrees(nwid: WidgetRef) -> (WidgetRef, WidgetRef, WidgetRef) {
-    let mut children = nwid.children();
-    let avs = children.next().expect("NewGRFDisplay has avs");
-    let acs = children.next().expect("NewGRFDisplay has acs");
-    let inf = children.next().expect("NewGRFDisplay has inf");
-    (avs, acs, inf)
-}
-
 /// `NewGRFDisplay()`: construct nested container widget for managing the lists and the info panel
 /// of the `NewGRF` GUI.
 pub(crate) fn newgrf_display() -> WidgetRef {
@@ -222,17 +227,16 @@ pub(crate) fn newgrf_display() -> WidgetRef {
     let active = make_nwidgets(NESTED_NEWGRF_ACTIVES_WIDGETS, None);
     let info = make_nwidgets(NESTED_NEWGRF_INFOPANEL_WIDGETS, None);
 
-    let nwid = make_custom_widget(
-        NWidgetClass::Container,
+    make_custom_widget(
+        NWidgetClass::Base,
         WidgetType::NWID_CUSTOM,
         NewGRFDisplay {
+            avail,
+            active,
+            info,
             editable: Cell::new(true),
         },
-    );
-    nwid.add(avail);
-    nwid.add(active);
-    nwid.add(info);
-    nwid
+    )
 }
 
 /// Shared computed inputs for placing the 2- or 3-column layout of [`NewGRFDisplay`].
@@ -520,7 +524,7 @@ impl CustomWidgetClass for NewGRFDisplay {
             .expect("NewGRFDisplay belongs to NewGRFWindow");
         self.editable.set(editable);
 
-        let (avail, active, info) = subtrees(nwid);
+        let (avail, active, info) = (self.avail, self.active, self.info);
         avail.setup_smallest_size(w);
         active.setup_smallest_size(w);
         info.setup_smallest_size(w);
@@ -604,7 +608,7 @@ impl CustomWidgetClass for NewGRFDisplay {
         } = place;
         nwid.store_size_position(sizing, x, y, given_width, given_height);
 
-        let (avail, active, info) = subtrees(nwid);
+        let (avail, active, info) = (self.avail, self.active, self.info);
         let dims = widget_dimensions();
         let hsep_wide = dims.hsep_wide.cast_unsigned();
         let vsep_wide = dims.vsep_wide.cast_unsigned();
@@ -682,27 +686,31 @@ impl CustomWidgetClass for NewGRFDisplay {
         }
     }
 
+    fn fill_widget_lookup(&self, _nwid: WidgetRef, widget_lookup: *mut WidgetLookup) {
+        self.avail.fill_widget_lookup(widget_lookup);
+        self.active.fill_widget_lookup(widget_lookup);
+        self.info.fill_widget_lookup(widget_lookup);
+    }
+
     fn get_widget_from_pos(&self, nwid: WidgetRef, x: i32, y: i32) -> Option<WidgetRef> {
         if !nwid.contains(x, y) {
             return None;
         }
 
-        let (avail, active, info) = subtrees(nwid);
         let nw = if self.editable.get() {
-            avail.get_widget_from_pos(x, y)
+            self.avail.get_widget_from_pos(x, y)
         } else {
             None
         };
-        nw.or_else(|| active.get_widget_from_pos(x, y))
-            .or_else(|| info.get_widget_from_pos(x, y))
+        nw.or_else(|| self.active.get_widget_from_pos(x, y))
+            .or_else(|| self.info.get_widget_from_pos(x, y))
     }
 
-    fn draw(&self, nwid: WidgetRef, w: WindowRef) {
-        let (avail, active, info) = subtrees(nwid);
+    fn draw(&self, _nwid: WidgetRef, w: WindowRef) {
         if self.editable.get() {
-            avail.draw(w);
+            self.avail.draw(w);
         }
-        active.draw(w);
-        info.draw(w);
+        self.active.draw(w);
+        self.info.draw(w);
     }
 }

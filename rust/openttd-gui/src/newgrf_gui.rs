@@ -32,9 +32,9 @@ use openttd_kernels::gfx_type::{FontSize, StringAlignment, TextColour};
 use openttd_kernels::gui_api::{
     ContentInfo, ContentInfoState, ContentType, ErrorMessageData, GRFConfig, GRFConfigFlag,
     GRFConfigList, GRFPalette, GRFStatus, NativeVec, Point, Rect, Subdirectory, TextStyle,
-    TextfileType, WarningLevel, WindowRef, current_grf_configs, draw_string_multi_line,
-    format_md5sum, game_mode, get_encoded_string, get_string, grf_build_param_list,
-    settings_client, show_network_content_list_window, terminate_thrown, widget_dimensions,
+    TextfileType, WarningLevel, WindowRef, draw_string_multi_line, format_md5sum, game_mode,
+    get_encoded_string, get_string, grf_build_param_list, settings_client,
+    show_network_content_list_window, terminate_thrown, walk_grfconfig, widget_dimensions,
 };
 use openttd_kernels::openttd::GameMode;
 use openttd_kernels::strings_type::{EncodedString, StringID, StringParameterData};
@@ -49,6 +49,7 @@ use openttd_kernels::table::strings::{
     STR_NEWGRF_SETTINGS_PALETTE_LEGACY_32BPP, STR_NEWGRF_SETTINGS_PARAMETER,
     STR_NEWGRF_SETTINGS_PARAMETER_NONE, STR_NEWGRF_SETTINGS_VERSION, STR_NULL,
 };
+use std::ops::ControlFlow;
 use std::ptr::NonNull;
 
 /// Non-null address of a `GRFConfig`. A configuration has no ID (its GRF ID and checksum can stand
@@ -133,50 +134,50 @@ pub(crate) fn show_newgrf_error() {
         return;
     }
 
-    for ptr in current_grf_configs() {
-        let found = {
-            // SAFETY: The module's contract: `_grfconfig` elements are live, and the borrow ends
-            // before `show_error_message`.
-            let c = unsafe { &*ptr };
-            // Only show Fatal and Error level messages
-            let Some(error) = c.errors.last() else {
-                continue;
-            };
-            if error.severity != STR_NEWGRF_ERROR_MSG_FATAL
-                && error.severity != STR_NEWGRF_ERROR_MSG_ERROR
-            {
-                continue;
-            }
-
-            let message_id = if error.message == STR_NULL {
-                STR_JUST_RAW_STRING
-            } else {
-                error.message
-            };
-            let params = [
-                StringParameterData::String(config_name(c)),
-                StringParameterData::Integer(u64::from(message_id.base())),
-                StringParameterData::String(&error.custom_message),
-                StringParameterData::String(&c.filename),
-                StringParameterData::String(&error.data),
-                StringParameterData::Integer(u64::from(error.param_value[0])),
-                StringParameterData::Integer(u64::from(error.param_value[1])),
-            ];
-
-            if error.severity == STR_NEWGRF_ERROR_MSG_FATAL {
-                (
-                    WarningLevel::WL_CRITICAL,
-                    get_encoded_string(STR_NEWGRF_ERROR_FATAL_POPUP, &params),
-                )
-            } else {
-                (
-                    WarningLevel::WL_ERROR,
-                    get_encoded_string(STR_NEWGRF_ERROR_POPUP, &params),
-                )
-            }
+    let found = walk_grfconfig(|ptr| {
+        // SAFETY: The module's contract: `_grfconfig` elements are live, and the borrow ends
+        // before `show_error_message`.
+        let c = unsafe { &*ptr };
+        // Only show Fatal and Error level messages
+        let Some(error) = c.errors.last() else {
+            return ControlFlow::Continue(());
         };
+        if error.severity != STR_NEWGRF_ERROR_MSG_FATAL
+            && error.severity != STR_NEWGRF_ERROR_MSG_ERROR
+        {
+            return ControlFlow::Continue(());
+        }
 
-        let (wl, summary_msg) = found;
+        let message_id = if error.message == STR_NULL {
+            STR_JUST_RAW_STRING
+        } else {
+            error.message
+        };
+        let params = [
+            StringParameterData::String(config_name(c)),
+            StringParameterData::Integer(u64::from(message_id.base())),
+            StringParameterData::String(&error.custom_message),
+            StringParameterData::String(&c.filename),
+            StringParameterData::String(&error.data),
+            StringParameterData::Integer(u64::from(error.param_value[0])),
+            StringParameterData::Integer(u64::from(error.param_value[1])),
+        ];
+
+        let result = if error.severity == STR_NEWGRF_ERROR_MSG_FATAL {
+            (
+                WarningLevel::WL_CRITICAL,
+                get_encoded_string(STR_NEWGRF_ERROR_FATAL_POPUP, &params),
+            )
+        } else {
+            (
+                WarningLevel::WL_ERROR,
+                get_encoded_string(STR_NEWGRF_ERROR_POPUP, &params),
+            )
+        };
+        ControlFlow::Break(result)
+    });
+
+    if let Some((wl, summary_msg)) = found {
         show_error_message(
             wl,
             ErrorMessageData {
@@ -188,7 +189,6 @@ pub(crate) fn show_newgrf_error() {
                 company: CompanyID::Invalid,
             },
         );
-        break;
     }
 }
 
@@ -364,12 +364,12 @@ pub(crate) fn show_newgrf_info(c: &GRFConfig, r: Rect, show_params: bool) {
 pub(crate) fn show_missing_content_window(list: *const GRFConfigList) {
     // Only show the things in the current list, or everything when nothing's selected
     let mut cv = Vec::new();
-    // SAFETY: The module's contract: `list` is live, and the snapshot of pointers ends before
+    // SAFETY: The module's contract: `list` is live, and each borrow ends before
     // `show_network_content_list_window`.
-    let configs = unsafe { (*list).to_vec() };
-    for ptr in configs {
+    let count = unsafe { (&*list).len() };
+    for index in 0..count {
         // SAFETY: The module's contract: every element of `list` is live.
-        let c = unsafe { &*ptr };
+        let c = unsafe { &*(&*list)[index] };
         if c.status != GRFStatus::GCS_NOT_FOUND && !c.flags.test(GRFConfigFlag::Compatible) {
             continue;
         }

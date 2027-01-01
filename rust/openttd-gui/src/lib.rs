@@ -250,6 +250,7 @@ static RUST_WINDOW_DESCS: &[(&str, u32, &RustWindowDesc)] = &[
 static WINDOWS: RustWindows = RustWindows {
     descs: RUST_WINDOW_DESCS,
     ask_exit_game: intro_gui::ask_exit_game,
+    before_newgrf_scan: newgrf_gui::settings::before_newgrf_scan,
     cc_create_group: group_gui::cc_create_group,
     clear_error_messages: error_gui::clear_error_messages,
     delete_group_highlight_of_vehicle: group_gui::delete_group_highlight_of_vehicle,
