@@ -1310,22 +1310,6 @@ pub extern "C" fn openttd_rust_set_int_setting(
     u8::from(set_int_setting_value(sd, value, force_newgame != 0))
 }
 
-/// `SetSettingValue(sd, value, force_newgame)` of a string.
-///
-/// # Safety
-/// `value` denotes live bytes for this call.
-#[expect(unsafe_code, reason = "exports the function under a C name")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_set_string_setting(
-    sd: &SettingDesc,
-    value: ByteSpan,
-    force_newgame: u8,
-) -> u8 {
-    // SAFETY: This function's contract.
-    let value = unsafe { value.bytes() };
-    u8::from(set_string_setting_value(sd, value, force_newgame != 0))
-}
-
 /* The functions of settings_func.h. */
 
 /// `IniLoadWindowSettings`: load a `WindowDesc` from config.

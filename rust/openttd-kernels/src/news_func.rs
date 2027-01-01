@@ -10,7 +10,7 @@
 //! The inline wrappers of `news_func.h` are ported here; they call the native `AddNewsItem`
 //! (`news_gui.cpp`), which owns the news list until the GUI is ported. The native table is
 //! bound once for the process, as `console.rs` binds its table; it also carries
-//! the chat box of `network_internal.rs`'s `NetworkTextMessage` and the `CompanyNewsInformation` services of `news_type.rs`. Every service is a synchronous
+//! the `CompanyNewsInformation` services of `news_type.rs`. Every service is a synchronous
 //! `noexcept` call that holds no Rust borrow.
 
 use crate::industry_type::IndustryID;
@@ -18,7 +18,6 @@ use crate::news_type::{
     AdviceType, NewsAllocatedData, NewsFlag, NewsFlags, NewsReference, NewsReferenceRecord,
     NewsStyle, NewsType,
 };
-use crate::services::ByteSpan;
 use crate::station_type::StationID;
 use crate::strings_type::EncodedString;
 use crate::tile_type::TileIndex;
@@ -51,9 +50,6 @@ crate::abi::service_table! {
         pub delete_station_news: extern "C" fn(u16),
         /// `DeleteVehicleNews`.
         pub delete_vehicle_news: extern "C" fn(u32, u8),
-        /// `NetworkAddChatMessage(colour, duration, message)`, with the message's bytes borrowed
-        /// for the call.
-        pub network_add_chat_message: extern "C" fn(u16, u32, ByteSpan),
     }
 }
 
@@ -131,9 +127,6 @@ extern "C" fn unbound_delete_id(_: u16) {
 extern "C" fn unbound_delete_vehicle_news(_: u32, _: u8) {
     std::process::abort()
 }
-extern "C" fn unbound_network_add_chat_message(_: u16, _: u32, _: ByteSpan) {
-    std::process::abort()
-}
 /// Services before the native table binds; each call aborts.
 static UNBOUND: Services = Services {
     add_news_item: unbound_add_news_item,
@@ -143,7 +136,6 @@ static UNBOUND: Services = Services {
     delete_industry_news: unbound_delete_id,
     delete_station_news: unbound_delete_id,
     delete_vehicle_news: unbound_delete_vehicle_news,
-    network_add_chat_message: unbound_network_add_chat_message,
 };
 static SERVICES: OnceLock<&'static Services> = OnceLock::new();
 
@@ -524,15 +516,16 @@ pub(crate) mod testing {
             ..crate::console::Services::TEST_TABLE
         })
     }
-    extern "C" fn network_add_chat_message(
-        colour: u16,
+    /// Record `NetworkAddChatMessage` in tests, in order with news and console effects.
+    pub(crate) fn note_chat_message(
+        colour: crate::gfx_type::TextColour,
         duration: u32,
-        message: crate::services::ByteSpan,
+        message: &[u8],
     ) {
         push(Effect::NetworkAddChatMessage(
-            colour,
+            colour.to_underlying(),
             duration,
-            bytes(message),
+            message.to_vec(),
         ));
     }
     /// The recorded `ShowErrorMessage(summary_msg, detailed_msg, wl)` with the original's
@@ -556,7 +549,6 @@ pub(crate) mod testing {
         delete_industry_news,
         delete_station_news,
         delete_vehicle_news,
-        network_add_chat_message,
     };
     /// The event without its borrowed text, and the text's bytes while they live.
     fn text_event(event: *const ScriptEvent) -> (ScriptEvent, Option<Vec<u8>>) {

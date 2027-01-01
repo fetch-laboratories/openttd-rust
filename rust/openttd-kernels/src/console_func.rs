@@ -13,8 +13,9 @@
 //! it, and [`Threw`] returns through every alias to the caller, which gives the frame back to C++.
 
 use crate::console::{self, ConsoleHookResult, IConsoleAlias, Threw};
-use crate::console_type::{CC_ERROR, CC_HELP};
+use crate::console_type::{CC_ERROR, CC_HELP, IConsoleModes};
 use crate::debug::{Bytes, debug, get_log_prefix};
+use crate::game_state::GameState;
 use crate::gfx_type::{Colours, TextColour};
 use crate::network_type::{AdminID, ClientID};
 use crate::palette::get_colour_gradient;
@@ -31,6 +32,24 @@ use openttd_core::string_consumer::StringConsumer;
 
 /// Maximum number of recursion
 const ICON_MAX_RECURSE: u32 = 10;
+
+/// `_iconsole_mode`: whether the console is closed, open, or full screen.
+static ICONSOLE_MODE: GameState<IConsoleModes> = GameState::new(IConsoleModes::ICONSOLE_FULL);
+
+/// `_iconsole_mode`.
+#[expect(unsafe_code, reason = "one load of the module's static")]
+#[must_use]
+pub fn iconsole_mode() -> IConsoleModes {
+    // SAFETY: The game-state mutex or startup serializes console state.
+    unsafe { ICONSOLE_MODE.get().read() }
+}
+
+/// `_iconsole_mode = mode`.
+#[expect(unsafe_code, reason = "one store of the module's static")]
+pub fn set_iconsole_mode(mode: IConsoleModes) {
+    // SAFETY: The game-state mutex or startup serializes console state.
+    unsafe { ICONSOLE_MODE.get().write(mode) };
+}
 
 /// `IConsoleInit`.
 pub(crate) fn iconsole_init() {

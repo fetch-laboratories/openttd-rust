@@ -117,27 +117,24 @@ const NETWORK_COORDINATOR_DELAY_BETWEEN_UPDATES: i64 = 30 * SECOND;
 const IDLE_TIMEOUT: i64 = 60 * SECOND;
 
 /// `_network_server_connection_type`: what type of connection the Game Coordinator detected we are
-/// on. C++ reads it in place.
-#[expect(unsafe_code, reason = "a static C++ reaches by its symbol")]
-#[unsafe(export_name = "_network_server_connection_type")]
+/// on.
 static NETWORK_SERVER_CONNECTION_TYPE: GameState<ConnectionType> =
     GameState::new(ConnectionType::CONNECTION_TYPE_UNKNOWN);
-/// `_network_server_invite_code`: our invite code as indicated by the Game Coordinator. C++ reads
-/// it in place.
-#[expect(unsafe_code, reason = "a static C++ reaches by its symbol")]
-#[unsafe(export_name = "_network_server_invite_code")]
+/// `_network_server_invite_code`: our invite code as indicated by the Game Coordinator.
 static NETWORK_SERVER_INVITE_CODE: GameState<NativeVec<u8>> = GameState::new(NativeVec::new());
 
 /// A copy of `_network_server_invite_code`.
 #[expect(unsafe_code, reason = "a copy of the serialized static")]
-pub(crate) fn network_server_invite_code() -> Vec<u8> {
+#[must_use]
+pub fn network_server_invite_code() -> Vec<u8> {
     // SAFETY: The module's contract; the borrow ends with the copy.
     unsafe { (&*NETWORK_SERVER_INVITE_CODE.get()).to_vec() }
 }
 
 /// `_network_server_connection_type`.
 #[expect(unsafe_code, reason = "a load of a process-wide static")]
-fn network_server_connection_type() -> ConnectionType {
+#[must_use]
+pub fn network_server_connection_type() -> ConnectionType {
     // SAFETY: The module's contract; one load.
     unsafe { *NETWORK_SERVER_CONNECTION_TYPE.get() }
 }

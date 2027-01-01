@@ -1238,7 +1238,13 @@ def residue(path: str, source: str) -> list[Site]:
     ]
     # Neither a path nor a name the file gives to a `Vec` type hides a pool (#1411), nor does an
     # array of them.
-    vectors = "|".join(["Vec\\s*<", *(rf"{n}\s*>" for n in VEC_ALIAS.findall(source))])
+    vectors = "|".join(
+        [
+            "Vec\\s*<",
+            "ReusableBuffer\\s*<",
+            *(rf"{n}\s*>" for n in VEC_ALIAS.findall(source)),
+        ]
+    )
     pool = re.compile(rf"(?:\w+::)*GameState\s*<\s*\[?\s*(?:\w+::)*(?:{vectors})")
     for node in walk(PARSERS["rust"].parse(data).root_node):
         line = node.start_point[0] + 1

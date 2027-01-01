@@ -29,6 +29,7 @@ mod allegro;
 mod allegro_m;
 #[cfg(feature = "allegro")]
 mod allegro_s;
+mod alloc_type;
 mod alternating;
 mod animated_tile;
 mod animated_tile_map;
@@ -245,6 +246,7 @@ mod network;
 mod network_admin;
 mod network_auth;
 pub mod network_base;
+mod network_chat_gui;
 mod network_client;
 mod network_command;
 mod network_config;

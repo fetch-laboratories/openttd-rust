@@ -16,8 +16,6 @@
 #include "../window_type.h"
 #include "network_type.h"
 
-void ShowNetworkChatQueryWindow(DestType type, int dest);
-void ShowClientList();
 void ShowNetworkAskSurvey();
 void ShowSurveyResultTextfileWindow(Window *parent);
 
