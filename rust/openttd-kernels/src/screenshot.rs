@@ -31,7 +31,7 @@ use crate::openttd::GameMode;
 use crate::palette::cur_palette_colour;
 use crate::services_assert::native_assert;
 use crate::settings_type::{settings_client, settings_game};
-use crate::smallmap_gui::{IncludeHeightmap, get_small_map_owner_pixels};
+use crate::smallmap_gui::{IncludeHeightmap, with_owner_pixel_lookup};
 use crate::strings_func::get_encoded_string;
 use crate::strings_type::{EncodedString, StringParameterData};
 use crate::table::strings::{
@@ -688,25 +688,26 @@ pub(crate) fn make_screenshot(t: ScreenshotType, name: &[u8], width: u32, height
 fn minimap_screen_callback(world: &World<'_>, buf: *mut c_void, y: u32, pitch: u32, n: u32) {
     let map = world.dimensions;
     let mut ubuf = buf.cast::<Colour>();
-    for row in y..y + n {
-        for i in 0..pitch {
-            let tile = map.tile_xy(map.max_x() - i, row);
-            let val =
-                get_small_map_owner_pixels(world, tile, world.kind(tile), IncludeHeightmap::Never)
-                    as u8;
-            let colour = cur_palette_colour(val);
-            // Skip alpha
-            let pixel = Colour::from_data(
-                u32::from(colour.b) | u32::from(colour.g) << 8 | u32::from(colour.r) << 16,
-            );
-            // SAFETY: The encoder's buffer is aligned for its pixels and has room for `n` lines
-            // of `pitch` of them.
-            unsafe {
-                ubuf.write(pixel);
-                ubuf = ubuf.add(1);
+    with_owner_pixel_lookup(|lookup| {
+        for row in y..y + n {
+            for i in 0..pitch {
+                let tile = map.tile_xy(map.max_x() - i, row);
+                let val =
+                    lookup.pixel(world, tile, world.kind(tile), IncludeHeightmap::Never) as u8;
+                let colour = cur_palette_colour(val);
+                // Skip alpha
+                let pixel = Colour::from_data(
+                    u32::from(colour.b) | u32::from(colour.g) << 8 | u32::from(colour.r) << 16,
+                );
+                // SAFETY: The encoder's buffer is aligned for its pixels and has room for `n` lines
+                // of `pitch` of them.
+                unsafe {
+                    ubuf.write(pixel);
+                    ubuf = ubuf.add(1);
+                }
             }
         }
-    }
+    });
 }
 
 /// `MakeMinimapWorldScreenshot`: make a minimap screenshot.

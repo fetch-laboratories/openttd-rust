@@ -23,7 +23,7 @@ use crate::company_base::CompanyPoolSource;
 use crate::company_type::{CompanyID, MAX_COMPANIES, Owner};
 use crate::game_state::GameState;
 use crate::geometry_type::Point;
-use crate::gfx_func::screen::screen_address;
+use crate::gfx_func::screen::{screen_dst_ptr, screen_size};
 use crate::gfx_type::{DrawPixelInfo, PixelColour};
 use crate::industry::policy::is_tile_forest_industry_in;
 use crate::industry_gui::{is_displayed_industry, sorted_industry_types};
@@ -40,7 +40,6 @@ use crate::palette_func::{
     PC_VERY_DARK_BROWN, PC_WATER, PC_WHITE, PC_YELLOW,
 };
 use crate::rail::get_rail_type_info;
-use crate::raw_field::read_field;
 use crate::road::get_road_type_info;
 use crate::road_type::{RoadTramType, RoadType};
 use crate::services_assert::{native_assert, not_reached, shared};
@@ -627,46 +626,41 @@ const VEHICLE_TYPE_COLOURS: [PixelColour; 6] =
 #[expect(
     clippy::cast_possible_truncation,
     clippy::cast_possible_wrap,
-    reason = "count <= NUM_INDUSTRYTYPES (64) fits in u32 and i32"
+    reason = "BuildIndustriesLegend: j <= NUM_INDUSTRYTYPES (240) fits in u32 and i32"
 )]
 pub fn build_industries_legend() {
     let sorted = sorted_industry_types();
-    let mut entries: [(IndustryType, StringID, PixelColour); NUM_INDUSTRYTYPES] =
-        [(IndustryType::IT_INVALID, STR_NULL, PixelColour { p: 0 }); NUM_INDUSTRYTYPES];
-    let mut count = 0_usize;
+    let mut j = 0_usize;
 
     // Add each name
     for ind in sorted {
         let indsp = IndustrySpecRef::get(ind);
         if indsp.enabled() {
-            entries[count] = (
-                ind,
-                indsp.name(),
-                PixelColour {
-                    p: indsp.map_colour(),
-                },
-            );
-            count += 1;
+            let legend = indsp.name();
+            let colour = PixelColour {
+                p: indsp.map_colour(),
+            };
+            with_state(|state| {
+                state.legend_from_industries[j].legend = legend;
+                state.legend_from_industries[j].colour = colour;
+                state.legend_from_industries[j].r#type = ind;
+                state.legend_from_industries[j].show_on_map = true;
+                state.legend_from_industries[j].col_break = false;
+                state.legend_from_industries[j].end = false;
+
+                // Store widget number for this industry type.
+                state.industry_to_list_pos[usize::from(ind.base())] = j as u32;
+            });
+            j += 1;
         }
     }
 
     with_state(|state| {
-        for (j, &(ind, legend, colour)) in entries[..count].iter().enumerate() {
-            state.legend_from_industries[j].legend = legend;
-            state.legend_from_industries[j].colour = colour;
-            state.legend_from_industries[j].r#type = ind;
-            state.legend_from_industries[j].show_on_map = true;
-            state.legend_from_industries[j].col_break = false;
-            state.legend_from_industries[j].end = false;
-
-            // Store widget number for this industry type.
-            state.industry_to_list_pos[usize::from(ind.base())] = j as u32;
-        }
         // Terminate the list
-        state.legend_from_industries[count].end = true;
+        state.legend_from_industries[j].end = true;
 
         // Store number of enabled industries
-        state.industry_count = count as i32;
+        state.industry_count = j as i32;
     });
 }
 
@@ -674,33 +668,30 @@ pub fn build_industries_legend() {
 #[expect(
     clippy::cast_possible_truncation,
     clippy::cast_possible_wrap,
-    reason = "cargo_count <= NUM_CARGO (64) fits in i32"
+    reason = "BuildLinkStatsLegend: cargo count <= NUM_CARGO (64) fits in i32"
 )]
 pub fn build_link_stats_legend() {
-    let cargo_count = sorted_cargo_specs_len();
-    let mut entries: [(StringID, PixelColour, IndustryType); NUM_CARGO_USIZE] =
-        [(STR_NULL, PixelColour { p: 0 }, IndustryType::IT_INVALID); NUM_CARGO_USIZE];
-    for (i, slot) in entries[..cargo_count].iter_mut().enumerate() {
-        let cs = sorted_cargo_spec(i);
-        *slot = (
-            cs.name(),
-            cs.legend_colour(),
-            IndustryType::from_base(cs.index().base()),
-        );
-    }
-    let colour_scheme = usize::from(settings_client().gui.linkgraph_colours.get());
-
+    // Clear the legend
     with_state(|state| {
-        // Clear the legend
         state.legend_linkstats.fill(LegendAndColour::EMPTY);
+    });
 
-        for (i, &(legend, colour, ind_type)) in entries[..cargo_count].iter().enumerate() {
+    let cargo_count = sorted_cargo_specs_len();
+    for i in 0..cargo_count {
+        let cs = sorted_cargo_spec(i);
+        let legend = cs.name();
+        let colour = cs.legend_colour();
+        let ind_type = IndustryType::from_base(cs.index().base());
+        with_state(|state| {
             state.legend_linkstats[i].legend = legend;
             state.legend_linkstats[i].colour = colour;
             state.legend_linkstats[i].r#type = ind_type;
             state.legend_linkstats[i].show_on_map = true;
-        }
+        });
+    }
 
+    let colour_scheme = usize::from(settings_client().gui.linkgraph_colours.get());
+    with_state(|state| {
         state.legend_linkstats[cargo_count].col_break = true;
         state.cargo_count = cargo_count as i32;
 
@@ -835,32 +826,28 @@ fn rebuild_colour_index_in(state: &mut SmallMapState, max_hl: i32, land_colour: 
 )]
 pub(crate) fn build_owner_legend_with(s: &(impl CompanyPoolSource + ?Sized)) {
     let land_colour = usize::from(settings_client().gui.smallmap_land_colour.get());
-    let mut entries: [(CompanyID, PixelColour); MAX_COMPANIES_USIZE] =
-        [(CompanyID::Invalid, PixelColour { p: 0 }); MAX_COMPANIES_USIZE];
-    let mut count = 0_usize;
-    for c in CompanyRef::iterate(s) {
-        let index = c.index();
-        let colour = get_colour_gradient(c.colour(), ColourShade::SHADE_LIGHT);
-        entries[count] = (index, colour);
-        count += 1;
-    }
-
     with_state(|state| {
         state.legend_land_owners[1].colour = PixelColour {
             p: state.heightmap_schemes[land_colour].default_colour as u8,
         };
+    });
 
-        let mut i = NUM_NO_COMPANY_ENTRIES;
-        for &(company, colour) in &entries[..count] {
+    let mut i = NUM_NO_COMPANY_ENTRIES;
+    for c in CompanyRef::iterate(s) {
+        let company = c.index();
+        let colour = get_colour_gradient(c.colour(), ColourShade::SHADE_LIGHT);
+        with_state(|state| {
             state.legend_land_owners[i].colour = colour;
             state.legend_land_owners[i].company = company;
             state.legend_land_owners[i].show_on_map = true;
             state.legend_land_owners[i].col_break = false;
             state.legend_land_owners[i].end = false;
             state.company_to_list_pos[usize::from(company.base())] = i as u32;
-            i += 1;
-        }
+        });
+        i += 1;
+    }
 
+    with_state(|state| {
         // Terminate the list
         state.legend_land_owners[i].end = true;
 
@@ -991,7 +978,7 @@ fn get_small_map_vegetation_pixels(
     match t {
         TileType::MP_CLEAR => {
             let clear = ClearTile::new(world, tile);
-            if clear.get_clear_ground() == ClearGround::CLEAR_GRASS {
+            if clear.is_clear_ground(ClearGround::CLEAR_GRASS) {
                 if clear.get_clear_density() < 3 {
                     return mkcolour_xxxx(PC_BARE_LAND);
                 }
@@ -1051,10 +1038,10 @@ fn get_small_map_owner_pixels_in(
         TileType::MP_INDUSTRY => return mkcolour_xxxx(PC_DARK_GREY),
         TileType::MP_HOUSE => return mkcolour_xxxx(PC_DARK_RED),
         TileType::MP_ROAD => {
-            let rtt = if world.get_road_type_road(tile) == RoadType::INVALID_ROADTYPE {
-                RoadTramType::RTT_TRAM
-            } else {
+            let rtt = if world.has_tile_road_type(tile, RoadTramType::RTT_ROAD) {
                 RoadTramType::RTT_ROAD
+            } else {
+                RoadTramType::RTT_TRAM
             };
             world.get_road_owner(tile, rtt)
         }
@@ -1087,30 +1074,41 @@ fn get_small_map_owner_pixels_in(
     )
 }
 
-/// `GetSmallMapOwnerPixels`: return the colour a tile would be displayed with in mode "Owner".
-///
-/// If `include_heightmap` is [`IncludeHeightmap::Never`], the return value can safely be used as
-/// a palette colour (by masking it to a `u8`).
-pub(crate) fn get_small_map_owner_pixels(
-    world: &World<'_>,
-    tile: TileIndex,
-    t: TileType,
-    include_heightmap: IncludeHeightmap,
-) -> u32 {
-    let land_colour = usize::from(settings_client().gui.smallmap_land_colour.get());
-    with_state(|state| {
-        let cs = &state.heightmap_schemes[land_colour];
-        get_small_map_owner_pixels_in(world, state, cs, tile, t, include_heightmap)
-    })
+/// Borrowed smallmap state and active colour scheme for tight owner-pixel loops
+/// (`MinimapScreenCallback`).
+pub(crate) struct OwnerPixelLookup<'a> {
+    state: &'a SmallMapState,
+    cs: &'a SmallMapColourScheme,
 }
 
-/// Read `GetIndustryByTile(tile)->type` via one field-sized load.
-#[expect(unsafe_code, reason = "one field-sized load of a live industry")]
-#[inline]
-fn industry_type_by_tile(world: &World<'_>, tile: TileIndex) -> IndustryType {
-    let ind = crate::industry::record::get_by_tile(&world.types, tile);
-    // SAFETY: `tile` is `MP_INDUSTRY` under the game-state mutex; `ind` is live.
-    read_field!(ind, r#type)
+impl OwnerPixelLookup<'_> {
+    /// `GetSmallMapOwnerPixels`: return the colour a tile would be displayed with in mode "Owner".
+    ///
+    /// If `include_heightmap` is [`IncludeHeightmap::Never`], the return value can safely be used
+    /// as a palette colour (by masking it to a `u8`).
+    #[inline]
+    pub(crate) fn pixel(
+        &self,
+        world: &World<'_>,
+        tile: TileIndex,
+        t: TileType,
+        include_heightmap: IncludeHeightmap,
+    ) -> u32 {
+        get_small_map_owner_pixels_in(world, self.state, self.cs, tile, t, include_heightmap)
+    }
+}
+
+/// Resolve the active smallmap colour scheme once and run `f` with an [`OwnerPixelLookup`]
+/// borrowed for the whole loop (`MinimapScreenCallback`).
+pub(crate) fn with_owner_pixel_lookup<R>(f: impl FnOnce(&OwnerPixelLookup<'_>) -> R) -> R {
+    let land_colour = usize::from(settings_client().gui.smallmap_land_colour.get());
+    with_state(|state| {
+        let lookup = OwnerPixelLookup {
+            state,
+            cs: &state.heightmap_schemes[land_colour],
+        };
+        f(&lookup)
+    })
 }
 
 /// Context held constant across the entire `draw_small_map_tiles` call.
@@ -1163,7 +1161,8 @@ fn get_tile_colours(ctx: &TileDrawContext<'_>, ta: TileArea) -> u32 {
                 // Special handling of industries while in "Industries" smallmap view.
                 // If industry is allowed to be seen, use its colour on the map.
                 // This has the highest priority above any value in _tiletype_importance.
-                let ind_type = industry_type_by_tile(ctx.world, ti);
+                let ind = crate::industry::record::get_by_tile(&ctx.world.types, ti);
+                let ind_type = crate::industry::industry_type(ind);
                 let pos = ctx.state.industry_to_list_pos[usize::from(ind_type.base())] as usize;
                 if ctx.state.legend_from_industries[pos].show_on_map {
                     if ind_type == ctx.state.highlight.ind_type {
@@ -1284,14 +1283,11 @@ fn draw_small_map_column(ctx: &TileDrawContext<'_>, col: &ColumnParams) {
 }
 
 /// Draw all tile columns of the smallmap into `dpi` (`SmallMapWindow::DrawSmallMap` tile pass).
-#[expect(unsafe_code, reason = "field-sized reads of _screen for bounds checks")]
 pub fn draw_small_map_tiles(dpi: &DrawPixelInfo, map_type: SmallMapType, view: SmallMapView) {
     let blitter = current_blitter();
-    let screen = screen_address();
-    // SAFETY: `_screen` is the process-wide screen DPI under `blitter.rs`'s contract.
-    let screen_dst_ptr = read_field!(screen, dst_ptr);
-    let screen_height = read_field!(screen, height);
-    let dst_ptr_abs_end = blitter.move_to(screen_dst_ptr, 0, screen_height);
+    let dst_ptr = screen_dst_ptr();
+    let (_, screen_height) = screen_size();
+    let dst_ptr_abs_end = blitter.move_to(dst_ptr, 0, screen_height);
 
     let world = World::new(shared());
     let map = world.dimensions;
@@ -1320,7 +1316,7 @@ pub fn draw_small_map_tiles(dpi: &DrawPixelInfo, map_type: SmallMapType, view: S
             landscape,
             map_type,
             blitter,
-            screen_dst_ptr,
+            screen_dst_ptr: dst_ptr,
             dst_ptr_abs_end,
             min_xy,
             max_x,

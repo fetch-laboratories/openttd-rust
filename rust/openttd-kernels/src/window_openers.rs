@@ -27,7 +27,7 @@ use crate::tcp_content_type::ContentType;
 use crate::town_type::TownID;
 use crate::vehicle::VehicleRef;
 use crate::window::rust_window::assert_none_borrowed;
-use crate::window_gui::WindowRecord;
+use crate::window_gui::{WindowRecord, WindowRef};
 use std::ffi::c_void;
 
 crate::abi::service_table! {

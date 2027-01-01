@@ -601,7 +601,7 @@ impl SmallMapWindow {
 
         for t in TownRef::iterate_all() {
             let xy = t.xy();
-            let width_small = i32::from(t.sign_width_small());
+            let width_small = i32::from(t.width_small());
             // Remap the town coordinate
             let pt = remap_tile(
                 view,
@@ -672,7 +672,7 @@ impl SmallMapWindow {
             let legend_text_width = i32::from(width);
 
             // Remap the industry coordinate
-            let tile = i.location_center_tile();
+            let tile = i.location_center_tile_in(map);
             let pt = remap_tile(
                 view,
                 map.tile_x(tile).cast_signed(),
@@ -1055,11 +1055,9 @@ impl SmallMapWindow {
             legend_width.cast_signed().wrapping_add(dims.hsep_normal),
             rtl,
         );
-        let icon_base = origin.with_width(legend_width.cast_signed(), rtl);
-        let mut icon = Rect {
-            top: icon_base.top.wrapping_add(padding),
-            ..icon_base
-        };
+        let mut icon = origin
+            .with_width(legend_width.cast_signed(), rtl)
+            .shrink_sides(0, padding, 0, 0);
 
         let highlight = smallmap_industry_highlight();
         let highlight_state = smallmap_industry_highlight_state();

@@ -242,12 +242,10 @@ impl TownRef {
         xy(self.0)
     }
 
-    /// `cache.sign.base.width_small`: the width of the town's sign when zoomed out (small font).
-    #[must_use]
-    #[expect(unsafe_code, reason = "field-sized load of a live town's sign width")]
-    pub fn sign_width_small(self) -> u16 {
-        // SAFETY: A live town under the module's contract; one field-sized load.
-        unsafe { (&raw const (*self.0).cache.sign.base.width_small).read() }
+    record_accessors! {
+        self => self.0, cache.sign.base;
+        /// `cache.sign.base.width_small`: the width of the town's sign when zoomed out (small font).
+        @public get width_small: u16;
     }
 
     /// The cargo of each row of `supplied`, in order. Each is copied before the visit.

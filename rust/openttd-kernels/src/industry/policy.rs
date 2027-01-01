@@ -2,9 +2,7 @@
 //! Industry servicing, news policy and specification arithmetic. Native news operations
 //! retain formatting and publication. Industries, orders and specs remain live under the
 //! game-state mutex; every borrow of an industry ends before a resolver or presentation call.
-use super::{
-    AcceptedHistory, INDUSTRY_POOL, Industry, ProducedHistory, Services, produced, produced_count,
-};
+use super::{AcceptedHistory, INDUSTRY_POOL, Industry, ProducedHistory, Services, produced_count};
 use crate::base_station_base::Station;
 use crate::cargo_type::{CargoLabel, CargoType, is_valid_cargo_type};
 use crate::company_type::CompanyID;
@@ -175,18 +173,14 @@ pub(crate) fn is_tile_forest_industry_in(
         return false;
     }
     let ind = super::get_by_tile(&world.types, tile);
-    // SAFETY: A live industry under the game-state mutex; one field-sized load.
-    let spec = crate::industrytype::get_industry_spec(unsafe { (*ind).r#type });
+    let spec = crate::industrytype::IndustrySpecRef::get(super::industry_type(ind));
     // Check for organic industry (i.e. not processing or extractive)
-    // SAFETY: `spec` is the static industry spec table entry for a live industry's type.
-    if !IndustryLifeTypes::from_base(unsafe { (*spec).life_type }).test(IndustryLifeType::Organic) {
+    if !spec.life_type().test(IndustryLifeType::Organic) {
         return false;
     }
     // Check for wood production
     (0..produced_count(ind)).any(|slot| {
-        // SAFETY: A live slot of a live industry, under the game-state mutex; one field-sized
-        // load.
-        let cargo = unsafe { (*produced(ind, slot)).cargo };
+        let cargo = super::produced_cargo(ind, slot);
         is_valid_cargo_type(cargo)
             && crate::cargotype::cargo_spec_get(cargo).label() == CargoLabel::CT_WOOD
     })
