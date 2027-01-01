@@ -12343,6 +12343,10 @@ industry_list = CTRL+SHIFT+J
             click("small map: switch to vegetation mode", 451, 311),
             click("small map: switch to owners mode", 473, 311),
             click("owners: toggle heightmap off", 81, 329),
+            by_console(
+                "owners: switch to dark green colour scheme",
+                "set gui.smallmap_land_colour 1",
+            ),
             click("owners: toggle heightmap back on", 81, 329),
             unseen(
                 by_console(
