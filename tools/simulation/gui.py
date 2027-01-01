@@ -8837,15 +8837,24 @@ industry_list = CTRL+SHIFT+J
                 click("", 315, 161),
                 click("", 6, 30),
             ),
-            # Reopen depot, open build and depot train list, make train list sticky, close depot.
+            # Reopen depot, pin BOTH build (force=true -> closes) and depot list (force=false -> stays).
             at_tile(click("main view: reopen the rail depot", 320, 240), 53, 36),
             together(
-                "rail depot: open build and sticky depot train list",
+                "rail depot: open sticky build and sticky depot train list",
                 click("", 76, 161),
+                click(
+                    "", 599, 30
+                ),  # stickybox of WC_BUILD_VEHICLE (closes: force=true)
                 click("", 315, 161),
-                click("", 331, 176),  # stickybox of depot train list
+                click(
+                    "", 331, 176
+                ),  # stickybox of depot train list (stays: force=false)
             ),
-            click("rail depot: close depot (build closes, sticky list stays)", 6, 30),
+            click(
+                "rail depot: close depot (sticky build closes, sticky list stays)",
+                6,
+                30,
+            ),
         ),
         (
             "CmdBuildVehicle",
@@ -8981,8 +8990,18 @@ industry_list = CTRL+SHIFT+J
             ),
             drag("hangar: sell the cloned aircraft", (144, 55), (293, 67)),
             key("close hangar", "delete"),
-            # Rail depot (88, 98): _consistent_train_width == 0 (no vertical separators).
+            # Rail depot (88, 98): _consistent_train_width == 0 (no vertical separators), and buy
+            # the shortened SH '40' (length 6 -> counter displays 0.4 via CeilDiv, not 0.3).
             at_tile(click("main view: open the rail depot", 320, 240), 88, 98),
+            together(
+                "rail depot: buy shortened SH '40' (length 6 -> 0.4) and close build/view",
+                click("", 355, 30),  # make rail depot sticky
+                click("", 76, 155),  # open New Electric Rail Vehicles
+                click("", 140, 226),  # select shortened SH '40' (engine 24)
+                click("", 65, 444),  # Buy Vehicle
+                key("", "delete"),  # close build & train view windows
+                click("", 355, 30),  # unstick rail depot
+            ),
         ),
         (
             "CmdBuildVehicle",
@@ -9093,14 +9112,15 @@ industry_list = CTRL+SHIFT+J
                 (560, 45),
                 (530, 59),
             ),
-            during(
+            # Hold Ctrl through mouse-up to move the whole remaining wagon chain onto Train 34
+            # in RTL (posts CmdMoveRailVehicle with move_chain=true, alongside move_chain=false).
+            with_ctrl(
                 carry(
-                    "rail depot: drag over end and middle of train 34 in RTL, toggle Ctrl, drop",
+                    "rail depot: Ctrl+drag wagon chain over end and middle of train 34 in RTL and drop",
                     (560, 45),
                     (470, 59, 4),
                     (560, 59, 4),
-                ),
-                with_ctrl(move("", 559, 59)),
+                )
             ),
             # Resize rail depot narrower and wider (RTL resize box is bottom-left at 285, 143).
             drag("rail depot: resize wider in RTL", (285, 143), (220, 143)),
