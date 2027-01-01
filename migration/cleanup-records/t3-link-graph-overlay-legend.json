@@ -28,5 +28,16 @@
     "existing_alternatives": "None: src/smallmap_gui.cpp owns an inline LinkGraphOverlay and reads LinkGraphOverlay::LINK_COLOURS until it ports in #1516 PR 3.",
     "retirement_condition": "When src/smallmap_gui.cpp ports to Rust in #1516 PR 3 and calls SharedLinkGraphOverlay and LINK_COLOURS directly.",
     "retiring_owner": "#1516 PR 3"
+  },
+  {
+    "kind": "growth",
+    "counter": "callback_slots",
+    "added": {
+      "rust/expanded.rs | window_openers::Openers.get_small_map_station_middle": 1
+    },
+    "reason": "GetSmallMapStationMiddle (src/smallmap_gui.cpp), which Rust LinkGraphOverlay::GetStationMiddle calls for the unported SmallMapWindow::RemapTile and subscroll calculation. The PR removes six other callback slots, so their sum falls.",
+    "existing_alternatives": "None: SmallMapWindow::RemapTile and subscroll remain in C++ until #1516 PR 3.",
+    "retirement_condition": "When src/smallmap_gui.cpp ports to Rust in #1516 PR 3.",
+    "retiring_owner": "#1516 PR 3"
   }
 ]

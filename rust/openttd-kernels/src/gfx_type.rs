@@ -641,3 +641,14 @@ crate::abi::layouts! {
     "PalSpriteID" ["sprite"] => PalSpriteID { sprite, pal };
     "Palette" ["blitter"] => Palette { palette, first_dirty, count_dirty, };
 }
+
+/// Field-sized reads of a live [`DrawPixelInfo`].
+impl DrawPixelInfo {
+    crate::raw_field::record_accessors! {
+        dpi: Self => dpi;
+        get left: i32;
+        get top: i32;
+        get width: i32;
+        get height: i32;
+    }
+}

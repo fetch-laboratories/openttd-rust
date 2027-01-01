@@ -697,10 +697,10 @@ fn viewport_draw_overlay(
     // persists across drawing.
     let overlay = unsafe { (*OwnedViewport::from_base(viewport)).overlay.clone() };
     let Some(overlay) = overlay else { return };
-    if overlay.cargo_mask().base() != 0 && overlay.company_mask().any() {
-        // SAFETY: `dp` points to the live stack `DrawPixelInfo` in `viewport_do_draw`.
-        let dpi = unsafe { dp.read() };
-        overlay.draw(w, &dpi);
+    if overlay.cargo_mask() != crate::cargo_type::CargoTypes::default()
+        && overlay.company_mask().any()
+    {
+        overlay.draw(w, dp.cast_const());
     }
 }
 

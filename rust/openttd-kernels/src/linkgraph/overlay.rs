@@ -31,7 +31,7 @@ use crate::palette_func::ColourShade;
 use crate::raw_field::read_field;
 use crate::services_assert::{native_assert, shared};
 use crate::settings_type::{settings_client, settings_game};
-use crate::station_base::{GoodsEntry, goods_link_graph, goods_node};
+use crate::station_base::GoodsEntry;
 use crate::station_type::StationID;
 use crate::strings::append_get_string;
 use crate::strings_func::{get_encoded_string, get_string};
@@ -202,7 +202,7 @@ impl SharedLinkGraphOverlay {
     }
 
     /// `LinkGraphOverlay::Draw`: draw the linkgraph overlay or some part of it, in the area given.
-    pub(crate) fn draw(&self, w: WindowRef, dpi: &DrawPixelInfo) {
+    pub(crate) fn draw(&self, w: WindowRef, dpi: *const DrawPixelInfo) {
         self.0.with_mut(|overlay| {
             if overlay.dirty {
                 overlay.rebuild_cache(w);
@@ -277,11 +277,15 @@ impl SharedLinkGraphOverlay {
 
 /// `LinkGraphOverlay::IsPointVisible`: determine if a certain point is inside the given DPI, with
 /// some lee way.
-const fn is_point_visible(pt: Point, dpi: &DrawPixelInfo, padding: i32) -> bool {
-    pt.x > dpi.left.wrapping_sub(padding)
-        && pt.y > dpi.top.wrapping_sub(padding)
-        && pt.x < dpi.left.wrapping_add(dpi.width).wrapping_add(padding)
-        && pt.y < dpi.top.wrapping_add(dpi.height).wrapping_add(padding)
+fn is_point_visible(pt: Point, dpi: *const DrawPixelInfo, padding: i32) -> bool {
+    let dpi_left = DrawPixelInfo::left(dpi);
+    let dpi_top = DrawPixelInfo::top(dpi);
+    let dpi_width = DrawPixelInfo::width(dpi);
+    let dpi_height = DrawPixelInfo::height(dpi);
+    pt.x > dpi_left.wrapping_sub(padding)
+        && pt.y > dpi_top.wrapping_sub(padding)
+        && pt.x < dpi_left.wrapping_add(dpi_width).wrapping_add(padding)
+        && pt.y < dpi_top.wrapping_add(dpi_height).wrapping_add(padding)
 }
 
 /// `LinkGraphOverlay::IsLinkVisible`: determine if a certain link crosses through the area given
@@ -290,7 +294,7 @@ const fn is_point_visible(pt: Point, dpi: &DrawPixelInfo, padding: i32) -> bool 
     clippy::cast_possible_truncation,
     reason = "original Cohen-Sutherland clips cast int64_t quotients to int"
 )]
-fn is_link_visible(pta: Point, ptb: Point, dpi: &DrawPixelInfo, padding: i32) -> bool {
+fn is_link_visible(pta: Point, ptb: Point, dpi: *const DrawPixelInfo, padding: i32) -> bool {
     // This method is an implementation of the Cohen-Sutherland line-clipping algorithm.
     // See: https://en.wikipedia.org/wiki/Cohen%E2%80%93Sutherland_algorithm
     const INSIDE: u8 = 0; // 0000
@@ -299,10 +303,14 @@ fn is_link_visible(pta: Point, ptb: Point, dpi: &DrawPixelInfo, padding: i32) ->
     const BOTTOM: u8 = 4; // 0100
     const TOP: u8 = 8; // 1000
 
-    let left = dpi.left.wrapping_sub(padding);
-    let right = dpi.left.wrapping_add(dpi.width).wrapping_add(padding);
-    let top = dpi.top.wrapping_sub(padding);
-    let bottom = dpi.top.wrapping_add(dpi.height).wrapping_add(padding);
+    let dpi_left = DrawPixelInfo::left(dpi);
+    let dpi_top = DrawPixelInfo::top(dpi);
+    let dpi_width = DrawPixelInfo::width(dpi);
+    let dpi_height = DrawPixelInfo::height(dpi);
+    let left = dpi_left.wrapping_sub(padding);
+    let right = dpi_left.wrapping_add(dpi_width).wrapping_add(padding);
+    let top = dpi_top.wrapping_sub(padding);
+    let bottom = dpi_top.wrapping_add(dpi_height).wrapping_add(padding);
 
     let mut x0 = pta.x;
     let mut y0 = pta.y;
@@ -507,18 +515,29 @@ impl LinkGraphOverlay {
                 if !cargo_spec_get(cargo).is_valid() {
                     continue;
                 }
-                let lg_id = goods_link_graph(sta, cargo);
+                let from_ge = base_station_base::goods(sta, cargo);
+                let lg_id = GoodsEntry::link_graph(from_ge);
                 let lg_ptr = graphs.get(lg_id);
                 if lg_ptr.is_null() {
                     continue;
                 }
-                // SAFETY: Non-null live graph under the game-state mutex; read-only across the
-                // loop body.
-                let lg = unsafe { &*lg_ptr };
-                let from_node = &lg.nodes[usize::from(goods_node(sta, cargo).base())];
-                supply = supply.wrapping_add(lg.monthly(from_node.supply));
-                for edge in &from_node.edges {
-                    let to = lg.nodes[usize::from(edge.dest_node.base())].station;
+                let from_node_id = usize::from(GoodsEntry::node(from_ge).base());
+                let (node_supply, edge_count) = {
+                    // SAFETY: Non-null live graph under the game-state mutex; borrow ends before
+                    // any station or service call.
+                    let lg = unsafe { &*lg_ptr };
+                    let from_node = &lg.nodes[from_node_id];
+                    (lg.monthly(from_node.supply), from_node.edges.len())
+                };
+                supply = supply.wrapping_add(node_supply);
+                for edge_idx in 0..edge_count {
+                    let to = {
+                        // SAFETY: Non-null live graph under the game-state mutex; no station call
+                        // runs inside this borrow, and `rebuild_cache` does not mutate link graphs.
+                        let lg = unsafe { &*lg_ptr };
+                        let dest_node = lg.nodes[from_node_id].edges[edge_idx].dest_node;
+                        lg.nodes[usize::from(dest_node.base())].station
+                    };
                     native_assert!(from != to);
                     if !Station::is_valid_id(shared, to) || seen_links.contains_key(&to) {
                         continue;
@@ -540,7 +559,7 @@ impl LinkGraphOverlay {
                         continue;
                     }
 
-                    if !is_link_visible(pta, Self::get_station_middle(w, stb), &dpi, 0) {
+                    if !is_link_visible(pta, Self::get_station_middle(w, stb), &raw const dpi, 0) {
                         continue;
                     }
 
@@ -559,7 +578,7 @@ impl LinkGraphOverlay {
                 }
             }
             self.cached_links.insert(from, seen_links);
-            if is_point_visible(pta, &dpi, 0) {
+            if is_point_visible(pta, &raw const dpi, 0) {
                 self.cached_stations.push((from, supply));
             }
         }
@@ -586,42 +605,45 @@ impl LinkGraphOverlay {
             if !cargo_spec_get(cargo).is_valid() {
                 continue;
             }
-            let lg_id = goods_link_graph(from, cargo);
-            if lg_id != goods_link_graph(to, cargo) {
+            let from_ge = base_station_base::goods(from, cargo);
+            let to_ge = base_station_base::goods(to, cargo);
+            let lg_id = GoodsEntry::link_graph(from_ge);
+            if lg_id != GoodsEntry::link_graph(to_ge) {
                 continue;
             }
             let lg_ptr = graphs.get(lg_id);
             if lg_ptr.is_null() {
                 continue;
             }
-            // SAFETY: Non-null live graph under the game-state mutex; read-only.
-            let lg = unsafe { &*lg_ptr };
-            let from_node = usize::from(goods_node(from, cargo).base());
-            let to_node = goods_node(to, cargo);
-            if let Some(edge) = lg.nodes[from_node].edge(to_node) {
-                let ge = base_station_base::goods(from, cargo);
-                let flows_ptr = GoodsEntry::flows(ge);
+            let from_node = usize::from(GoodsEntry::node(from_ge).base());
+            let to_node = GoodsEntry::node(to_ge);
+            let edge_stats = {
+                // SAFETY: Non-null live graph under the game-state mutex; borrow ends before
+                // reading station goods flows.
+                let lg = unsafe { &*lg_ptr };
+                lg.nodes[from_node].edge(to_node).map(|edge| {
+                    (
+                        lg.monthly(edge.capacity),
+                        lg.monthly(edge.usage),
+                        edge.travel_time() / DAY_TICKS.cast_unsigned(),
+                    )
+                })
+            };
+            if let Some((capacity, usage, time)) = edge_stats {
+                let flows_ptr = GoodsEntry::flows(from_ge);
                 let planned = if flows_ptr.is_null() {
                     0
                 } else {
                     // SAFETY: Non-null flow map owned by the live goods entry; read-only.
                     unsafe { &*flows_ptr }.get_flow_via(to_id)
                 };
-                add_stats(
-                    cargo,
-                    lg.monthly(edge.capacity),
-                    lg.monthly(edge.usage),
-                    planned,
-                    edge.travel_time() / DAY_TICKS.cast_unsigned(),
-                    is_shared,
-                    props,
-                );
+                add_stats(cargo, capacity, usage, planned, time, is_shared, props);
             }
         }
     }
 
     /// `LinkGraphOverlay::DrawLinks`: draw the cached links or part of them into the given area.
-    fn draw_links(&self, w: WindowRef, dpi: &DrawPixelInfo) {
+    fn draw_links(&self, w: WindowRef, dpi: *const DrawPixelInfo) {
         let width = scale_gui_trad(self.scale.cast_signed());
         let shared = shared();
         for (&from, links) in &self.cached_links {
@@ -698,7 +720,9 @@ impl LinkGraphOverlay {
     }
 
     /// `LinkGraphOverlay::DrawStationDots`: draw dots for stations into the smallmap or viewport.
-    fn draw_station_dots(&self, w: WindowRef, dpi: &DrawPixelInfo) {
+    /// The dots' sizes are determined by the amount of cargo produced there (station supply), and
+    /// their colours by the owning company's colour (or grey for neutral stations).
+    fn draw_station_dots(&self, w: WindowRef, dpi: *const DrawPixelInfo) {
         let width = scale_gui_trad(self.scale.cast_signed());
         let shared = shared();
         for &(station_id, supply) in &self.cached_stations {
@@ -882,8 +906,9 @@ pub unsafe extern "C" fn openttd_rust_link_graph_overlay_draw(
     dpi: *const DrawPixelInfo,
 ) {
     let w = WindowRef::from_ptr(w).expect("a live window");
-    // SAFETY: This function's contract; borrows end on return.
-    unsafe { (*overlay).draw(w, &*dpi) };
+    // SAFETY: This function's contract; overlay borrow ends on return and `dpi` is read
+    // field-by-field.
+    unsafe { (*overlay).draw(w, dpi) };
 }
 
 /// `LinkGraphOverlay::SetDirty` for `src/smallmap_gui.cpp`.
@@ -993,6 +1018,30 @@ mod tests {
         assert_eq!(props.cargo, CargoType::from_base(4));
         assert_eq!(props.planned, 95);
         assert!(props.shared);
+        // 32-bit wrapping `* 32` before division: 200_000_000 * 32 wraps to 2_105_032_704, so
+        // 2_105_032_704 / 200_000_001 == 10 < (80 * 32) / 101 == 25 and the first cargo stays
+        // (widening to 64 bits before division would compute 31 > 25 and replace it).
+        let mut wrap_props = LinkProperties::default();
+        add_stats(
+            CargoType::from_base(2),
+            100,
+            80,
+            0,
+            10,
+            false,
+            &mut wrap_props,
+        );
+        add_stats(
+            CargoType::from_base(5),
+            200_000_000,
+            200_000_000,
+            0,
+            10,
+            false,
+            &mut wrap_props,
+        );
+        assert_eq!(wrap_props.cargo, CargoType::from_base(2));
+        assert_eq!(wrap_props.capacity, 100);
     }
 
     #[test]
@@ -1019,46 +1068,61 @@ mod tests {
         assert!(is_link_visible(
             Point { x: 150, y: 0 },
             Point { x: 150, y: 300 },
-            &area,
+            &raw const area,
             0
         ));
         assert!(is_link_visible(
             Point { x: 150, y: 300 },
             Point { x: 150, y: 0 },
-            &area,
+            &raw const area,
             0
         ));
         assert!(is_link_visible(
             Point { x: 0, y: 150 },
             Point { x: 300, y: 150 },
-            &area,
+            &raw const area,
             0
         ));
         assert!(is_link_visible(
             Point { x: 300, y: 150 },
             Point { x: 0, y: 150 },
-            &area,
+            &raw const area,
             0
         ));
         // Diagonal passing through the box vs missing just outside a corner.
         assert!(is_link_visible(
             Point { x: 50, y: 150 },
             Point { x: 150, y: 50 },
-            &area,
+            &raw const area,
             0
         ));
         assert!(!is_link_visible(
             Point { x: 0, y: 140 },
             Point { x: 140, y: 0 },
-            &area,
+            &raw const area,
             0
         ));
         // Padding brings a near-miss segment inside.
         assert!(is_link_visible(
             Point { x: 0, y: 140 },
             Point { x: 140, y: 0 },
-            &area,
+            &raw const area,
             40
+        ));
+        // Long link across a 4,096-tile map crossing a 640x480 viewport: intermediate products
+        // exceed 32 bits, so narrowing to i32 before widening would falsely return false.
+        let wide = dpi(0, 0, 640, 480);
+        assert!(is_link_visible(
+            Point {
+                x: 62_720,
+                y: -30_960,
+            },
+            Point {
+                x: -62_080,
+                y: 31_440,
+            },
+            &raw const wide,
+            0
         ));
     }
 }

@@ -684,8 +684,9 @@ crate::abi::shared_records! {
         /// Selection widget (`NWID_SELECTION`) to use for shading the window. If null, window
         /// cannot shade.
         pub shade_select: *mut WidgetRecord => "NWidgetStacked *",
-        /// Pointer to viewport data, if present. C++ makes and frees it, for its member `overlay`.
-        pub viewport: *mut Viewport => "ViewportData *",
+        /// Pointer to viewport data, if present. Rust allocates and drops an `OwnedViewport`
+        /// whose `ViewportRecord` sits at offset 0.
+        pub viewport: *mut Viewport => "ViewportRecord *",
         /// `QueryString` associated to `WWT_EDITBOX` widgets.
         pub querystrings: QueryStrings => "QueryStrings",
         /// Data of scheduled `OnInvalidateData()` calls.

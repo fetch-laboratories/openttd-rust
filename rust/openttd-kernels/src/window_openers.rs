@@ -56,8 +56,8 @@ crate::abi::service_table! {
         pub draw_company_manager_face: extern "C" fn(*const CompanyManagerFace, Colours, *const Rect),
         /// `DrawStationCoverageAreaText(r, sct, rad, supplies)`.
         pub draw_station_coverage_area_text: extern "C" fn(*const Rect, StationCoverageType, i32, bool) -> i32,
-        /// `GetSmallMapStationMiddle(w, x, y)`, into the last argument.
-        pub get_small_map_station_middle: extern "C" fn(*const WindowRecord, i32, i32, *mut Point),
+        /// `GetSmallMapStationMiddle(w, x, y)`, writing `x` and `y` into the last two arguments.
+        pub get_small_map_station_middle: extern "C" fn(*const WindowRecord, i32, i32, *mut i32, *mut i32),
         /// `GetStatusbarNews()`.
         pub get_statusbar_news: extern "C" fn() -> *const NewsItem,
         /// `GetVehicleImageCellSize(type, image_type)`, into the last argument.
@@ -198,9 +198,9 @@ pub(crate) fn small_map_center_on_current_pos() {
 /// it while drawing or rebuilding its cache. It goes with `#1516` PR 3.
 #[must_use]
 pub(crate) fn get_small_map_station_middle(w: WindowRef, x: i32, y: i32) -> Point {
-    let mut pt = Point::default();
-    (table().get_small_map_station_middle)(w.as_ptr(), x, y, &raw mut pt);
-    pt
+    let (mut out_x, mut out_y) = (0, 0);
+    (table().get_small_map_station_middle)(w.as_ptr(), x, y, &raw mut out_x, &raw mut out_y);
+    Point { x: out_x, y: out_y }
 }
 
 /// `GetVehicleImageCellSize` (`vehicle_gui.h`): get the GUI cell size for a vehicle image. It enters

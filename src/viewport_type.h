@@ -17,11 +17,6 @@
 #include "abi-record-viewport_sign.h"
 
 /**
- * Data structure for viewport, display of a part of the world
- */
-struct Viewport : ViewportRecord {};
-
-/**
  * Directions of zooming.
  * @see DoZoomInOutWindow
  */

@@ -39,7 +39,14 @@ public:
 	void SetDirty() { openttd_rust_link_graph_overlay_set_dirty(this->inner); }
 	void SetCargoMask(CargoTypes cargo_mask) { openttd_rust_link_graph_overlay_set_cargo_mask(this->inner, this->window, cargo_mask); }
 	void SetCompanyMask(CompanyMask company_mask) { openttd_rust_link_graph_overlay_set_company_mask(this->inner, this->window, company_mask.base()); }
-	CompanyMask GetCompanyMask() const { return CompanyMask{openttd_rust_link_graph_overlay_get_company_mask(this->inner)}; }
+	CompanyMask GetCompanyMask() const
+	{
+		CompanyMask mask{};
+		for (CompanyID c : SetBitIterator<CompanyID, uint16_t>(openttd_rust_link_graph_overlay_get_company_mask(this->inner))) {
+			mask.Set(c);
+		}
+		return mask;
+	}
 
 private:
 	Window *window;

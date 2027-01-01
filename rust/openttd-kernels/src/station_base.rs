@@ -305,6 +305,8 @@ pub unsafe extern "C" fn openttd_rust_goods_entry_create_data(ge: *mut GoodsEntr
 impl GoodsEntry {
     record_accessors! {
         ge: Self => ge;
+        both node, set_node: NodeID;
+        both link_graph, set_link_graph: LinkGraphID;
         get status: goods_entry::States;
         get time_since_pickup: u8;
         get rating: u8;
@@ -393,27 +395,23 @@ impl Airport {
 }
 
 /// `st->goods[cargo].node`.
-#[expect(unsafe_code, reason = "a field-sized load of the live record")]
 pub(crate) fn goods_node(st: *mut BaseStation, cargo: CargoType) -> NodeID {
-    read_field!(goods(st, cargo), node)
+    GoodsEntry::node(goods(st, cargo))
 }
 
 /// `st->goods[cargo].node = value`.
-#[expect(unsafe_code, reason = "a field-sized store to the live record")]
 pub(crate) fn set_goods_node(st: *mut BaseStation, cargo: CargoType, value: NodeID) {
-    write_field!(goods(st, cargo), node, value);
+    GoodsEntry::set_node(goods(st, cargo), value);
 }
 
 /// `st->goods[cargo].link_graph`.
-#[expect(unsafe_code, reason = "a field-sized load of the live record")]
 pub(crate) fn goods_link_graph(st: *mut BaseStation, cargo: CargoType) -> LinkGraphID {
-    read_field!(goods(st, cargo), link_graph)
+    GoodsEntry::link_graph(goods(st, cargo))
 }
 
 /// `st->goods[cargo].link_graph = value`.
-#[expect(unsafe_code, reason = "a field-sized store to the live record")]
 pub(crate) fn set_goods_link_graph(st: *mut BaseStation, cargo: CargoType, value: LinkGraphID) {
-    write_field!(goods(st, cargo), link_graph, value);
+    GoodsEntry::set_link_graph(goods(st, cargo), value);
 }
 
 /// `Station::GetPrimaryRoadStop(type)`: the first of the station's bus or truck stops.

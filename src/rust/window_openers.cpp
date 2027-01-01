@@ -57,7 +57,11 @@ static const OpenTTDWindowOpeners _rust_window_openers{
 	.check_redraw_station_coverage = [](const OpenTTDWindow *w) noexcept { CheckRedrawStationCoverage(static_cast<const Window *>(w)); },
 	.draw_company_manager_face = [](const CompanyManagerFace *cmf, uint8_t colour, const Rect *r) noexcept { DrawCompanyManagerFace(*cmf, static_cast<Colours>(colour), *r); },
 	.draw_station_coverage_area_text = [](const Rect *r, uint8_t sct, int32_t rad, bool supplies) noexcept -> int32_t { return DrawStationCoverageAreaText(*r, static_cast<StationCoverageType>(sct), rad, supplies); },
-	.get_small_map_station_middle = [](const OpenTTDWindow *w, int32_t x, int32_t y, Point *pt) noexcept { *pt = GetSmallMapStationMiddle(static_cast<const Window *>(w), x, y); },
+	.get_small_map_station_middle = [](const OpenTTDWindow *w, int32_t x, int32_t y, int32_t *out_x, int32_t *out_y) noexcept {
+		Point pt = GetSmallMapStationMiddle(static_cast<const Window *>(w), x, y);
+		*out_x = pt.x;
+		*out_y = pt.y;
+	},
 	.get_statusbar_news = []() noexcept { return GetStatusbarNews(); },
 	.get_vehicle_image_cell_size = [](uint8_t type, uint8_t image_type, VehicleCellSize *size) noexcept { *size = GetVehicleImageCellSize(static_cast<VehicleType>(type), static_cast<EngineImageType>(image_type)); },
 	.hide_active_news_message = []() noexcept -> uint8_t { return HideActiveNewsMessage() ? 1 : 0; },

@@ -218,10 +218,9 @@ impl LinkGraphLegendWindow {
         }
         let cargoes = self.overlay.cargo_mask();
         for c in 0..self.num_cargo {
-            let cargo_index = sorted_cargo_spec(c).index().base();
             w.set_widget_lowered_state(
                 WID_LGL_CARGO_FIRST + c as i32,
-                (cargoes.base() & (1_u64 << cargo_index)) != 0,
+                cargoes.has_bit(sorted_cargo_spec(c).index()),
             );
         }
     }
@@ -251,15 +250,14 @@ impl LinkGraphLegendWindow {
         reason = "original loop index c < num_cargo (<= NUM_CARGO)"
     )]
     fn update_overlay_cargoes(&self, w: WindowRef) {
-        let mut mask = 0_u64;
+        let mut mask = CargoTypes::default();
         for c in 0..self.num_cargo {
             if !w.is_widget_lowered(WID_LGL_CARGO_FIRST + c as i32) {
                 continue;
             }
-            mask |= 1_u64 << sorted_cargo_spec(c).index().base();
+            mask.set_bit(sorted_cargo_spec(c).index());
         }
-        self.overlay
-            .set_cargo_mask(get_main_window(), CargoTypes::from_base(mask));
+        self.overlay.set_cargo_mask(get_main_window(), mask);
     }
 }
 

@@ -22,6 +22,7 @@
 #include "sound_func.h"
 #include "window_func.h"
 #include "company_base.h"
+#include "company_func.h"
 #include "zoom_func.h"
 #include "strings_func.h"
 #include "blitter/factory.hpp"
@@ -876,7 +877,7 @@ protected:
 	void DrawMapIndicators() const
 	{
 		/* Find main viewport. */
-		const Viewport &vp = *GetMainWindow()->viewport;
+		const ViewportRecord &vp = *GetMainWindow()->viewport;
 
 		Point upper_left_smallmap_coord  = InverseRemapCoords2(vp.virtual_left, vp.virtual_top);
 		Point lower_right_smallmap_coord = InverseRemapCoords2(vp.virtual_left + vp.virtual_width - 1, vp.virtual_top + vp.virtual_height - 1);
@@ -1477,7 +1478,7 @@ public:
 	 */
 	void SmallMapCenterOnCurrentPos()
 	{
-		const Viewport &vp = *GetMainWindow()->viewport;
+		const ViewportRecord &vp = *GetMainWindow()->viewport;
 		Point viewport_center = InverseRemapCoords2(vp.virtual_left + vp.virtual_width / 2, vp.virtual_top + vp.virtual_height / 2);
 
 		int sub;
