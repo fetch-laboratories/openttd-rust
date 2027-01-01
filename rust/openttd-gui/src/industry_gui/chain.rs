@@ -117,7 +117,6 @@ impl CargoesFieldType {
 
 /// `MAX_CARGOES`: maximum number of cargoes carried in a `CFT_CARGO` field in [`CargoesField`].
 const MAX_CARGOES: usize = 16;
-const MAX_CARGOES_U8: u8 = 16;
 
 /// `Cargoes`: bitmask of horizontal cargo connections in a [`CargoesField`].
 type Cargoes = u16;
@@ -587,9 +586,8 @@ impl CargoesField {
         };
         let line_h = m.cargo_line.height.cast_signed();
         let stub_w = m.cargo_stub.width.cast_signed();
-        let char_h = get_height(FontSize::FS_NORMAL);
         ypos1 = ypos1.wrapping_add(cargo_row_vertical_offset(
-            char_h,
+            get_height(FontSize::FS_NORMAL),
             m.cargo_border.height,
             m.cargo_line.height,
         ));
@@ -622,7 +620,9 @@ impl CargoesField {
                     0,
                 );
             }
-            ypos1 = ypos1.wrapping_add(char_h.wrapping_add(m.cargo_space.height.cast_signed()));
+            ypos1 = ypos1.wrapping_add(
+                get_height(FontSize::FS_NORMAL).wrapping_add(m.cargo_space.height.cast_signed()),
+            );
         }
     }
 
@@ -704,20 +704,18 @@ impl CargoesField {
         } else {
             (cargo.supp_cargoes, cargo.cust_cargoes)
         };
-        let char_h = get_height(FontSize::FS_NORMAL);
         ypos = ypos
             .wrapping_add(m.vert_inter_industry_space / 2)
             .wrapping_add(cargo_row_vertical_offset(
-                char_h,
+                get_height(FontSize::FS_NORMAL),
                 m.cargo_border.height,
                 m.cargo_line.height,
             ));
-        for bit in 0..MAX_CARGOES_U8 {
-            let i = usize::from(bit);
+        for (bit, &vert_cargo) in (0u8..).zip(&cargo.vertical_cargoes) {
             if has_bit(hor_left, bit) {
                 let mut col = i32::from(bit);
                 let mut dx = 0;
-                let csp = cargo_spec_get(cargo.vertical_cargoes[i]);
+                let csp = cargo_spec_get(vert_cargo);
                 while col > 0 {
                     let lf = cargo_base + col * line_w + (col - 1) * space_w;
                     Self::draw_hor_connection(lf, lf + space_w - dx, ypos, csp, m);
@@ -729,7 +727,7 @@ impl CargoesField {
             if has_bit(hor_right, bit) {
                 let mut col = i32::from(bit);
                 let mut dx = 0;
-                let csp = cargo_spec_get(cargo.vertical_cargoes[i]);
+                let csp = cargo_spec_get(vert_cargo);
                 while col < i32::from(cargo.num_cargoes) - 1 {
                     let lf = cargo_base + (col + 1) * line_w + col * space_w;
                     Self::draw_hor_connection(lf + dx - 1, lf + space_w - 1, ypos, csp, m);
@@ -744,7 +742,9 @@ impl CargoesField {
                     m,
                 );
             }
-            ypos = ypos.wrapping_add(char_h.wrapping_add(m.cargo_space.height.cast_signed()));
+            ypos = ypos.wrapping_add(
+                get_height(FontSize::FS_NORMAL).wrapping_add(m.cargo_space.height.cast_signed()),
+            );
         }
     }
 
@@ -778,24 +778,25 @@ impl CargoesField {
         /* col = 0 -> left of first col, 1 -> left of 2nd col, ... cargo.num_cargoes right of last-col. */
 
         let line_h = m.cargo_line.height.cast_signed();
-        let char_h = get_height(FontSize::FS_NORMAL);
         let mut vpos = (m.vert_inter_industry_space / 2).wrapping_add(cargo_row_vertical_offset(
-            char_h,
+            get_height(FontSize::FS_NORMAL),
             m.cargo_border.height,
             m.cargo_line.height,
         ));
         let mut row = 0u8;
-        while row < MAX_CARGOES_U8 {
+        while usize::from(row) < MAX_CARGOES {
             if pt.y < vpos {
                 return CargoType::INVALID_CARGO;
             }
             if pt.y < vpos.wrapping_add(line_h) {
                 break;
             }
-            vpos = vpos.wrapping_add(char_h.wrapping_add(m.cargo_space.height.cast_signed()));
+            vpos = vpos.wrapping_add(
+                get_height(FontSize::FS_NORMAL).wrapping_add(m.cargo_space.height.cast_signed()),
+            );
             row += 1;
         }
-        if row == MAX_CARGOES_U8 {
+        if usize::from(row) == MAX_CARGOES {
             return CargoType::INVALID_CARGO;
         }
 
@@ -945,14 +946,13 @@ impl CargoesRow {
 
             /* Allocate other cargoes in the empty holes of the horizontal cargo connections. */
             let supp_cargoes = cargo_fld.cargo().supp_cargoes;
-            for bit in 0..MAX_CARGOES_U8 {
-                let i = usize::from(bit);
-                if i >= max_cargoes || other_count == 0 {
+            for (bit, slot) in (0u8..).zip(&mut ind.other_produced[..max_cargoes]) {
+                if other_count == 0 {
                     break;
                 }
                 if has_bit(supp_cargoes, bit) {
                     other_count -= 1;
-                    ind.other_produced[i] = others[other_count];
+                    *slot = others[other_count];
                 }
             }
         } else {
@@ -1023,14 +1023,13 @@ impl CargoesRow {
 
             /* Allocate other cargoes in the empty holes of the horizontal cargo connections. */
             let cust_cargoes = cargo_fld.cargo().cust_cargoes;
-            for bit in 0..MAX_CARGOES_U8 {
-                let i = usize::from(bit);
-                if i >= max_cargoes || other_count == 0 {
+            for (bit, slot) in (0u8..).zip(&mut ind.other_accepted[..max_cargoes]) {
+                if other_count == 0 {
                     break;
                 }
                 if !has_bit(cust_cargoes, bit) {
                     other_count -= 1;
-                    ind.other_accepted[i] = others[other_count];
+                    *slot = others[other_count];
                 }
             }
         } else {
