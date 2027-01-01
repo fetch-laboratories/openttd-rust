@@ -1076,7 +1076,6 @@ inline Rect ScrollRect(Rect r, const Scrollbar &sb, int resize_step = 1)
 
 
 inline bool ScrollWindowToTile(TileIndex tile, Window *w, bool instant = false) { return openttd_rust_scroll_window_to_tile(tile.base(), w, instant) != 0; }
-inline void SetObjectToPlaceWnd(CursorID icon, PaletteID pal, HighLightStyle mode, Window *w) { openttd_rust_set_object_to_place_wnd(icon, pal, mode, w); }
 
 /**
  * Handle the pressing of a button (to build things), with the playing of the click sound.
