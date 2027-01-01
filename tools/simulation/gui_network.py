@@ -23,10 +23,14 @@ from .coordinator_protocol import (
     GC_REGISTER_ACK,
     GC_TURN_CONNECT,
     ISOLATED,
-    STUN,
-    TURN as TURN_TYPE,
     TURN_CONNECTED,
     UNLISTED,
+)
+from .coordinator_protocol import (
+    STUN as STUN_TYPE,
+)
+from .coordinator_protocol import (
+    TURN as TURN_TYPE,
 )
 
 # The version of the original's release for NewGRFs.
@@ -124,7 +128,7 @@ CMD_CUSTOM_NEWS_ITEM, NEWS_GENERAL = 92, 15
 # `STR_JUST_RAW_STRING` (`table/strings.h`) and `SCC_ENCODED_*` (`table/control_codes.h`).
 STR_JUST_RAW_STRING = 0x883F
 # ConnectionType values re-exported for host scenarios.
-CONNECTION_TYPES = (ISOLATED, DIRECT, STUN, TURN_TYPE, UNLISTED)
+CONNECTION_TYPES = (ISOLATED, DIRECT, STUN_TYPE, TURN_TYPE, UNLISTED)
 # Each encrypted packet fits inside SEND_MTU (1460) and each serve round fits under 32 KiB.
 MAP_PACKET_BYTES, MAP_ROUND_BYTES = 1400, 28_000
 TICKS_PER_HOUR = 60 * 60 * 1000 // 27

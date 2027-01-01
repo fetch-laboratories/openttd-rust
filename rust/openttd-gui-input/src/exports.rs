@@ -534,7 +534,11 @@ extern "C" fn accept(file: c_int, address: *mut u8, length: *mut c_uint) -> c_in
 #[unsafe(no_mangle)]
 unsafe extern "C" fn close(file: c_int) -> c_int {
     type Close = extern "C" fn(c_int) -> c_int;
-    if file >= 0 && LISTENING.compare_exchange(file, -1, Relaxed, Relaxed).is_ok() {
+    if file >= 0
+        && LISTENING
+            .compare_exchange(file, -1, Relaxed, Relaxed)
+            .is_ok()
+    {
         Session::lock().peers.closed_listener(file);
     }
     if let Some(flag) = connected(file) {
