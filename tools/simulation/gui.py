@@ -5861,6 +5861,18 @@ giant_screenshot = SHIFT+X
                     20,
                 )
             ),
+            drag(
+                "game options: drag scale slider to 200% (2x sprite zoom)",
+                (240, 195),
+                (265, 195),
+                20,
+            ),
+            click("game options: turn to advanced at 2x sprite zoom", 585, 102),
+            drag(
+                "game options: move window right to show 2x fold markers",
+                (200, 58),
+                (340, 58),
+            ),
         ),
         files={
             "baseset/quiet/quiet.obs": (
@@ -12279,6 +12291,240 @@ industry_list = CTRL+SHIFT+J
         files=CLEAR_CONSOLE,
         changed_by=played_by(2),
         changes={"PATS": {0: {"economy.timekeeping_units": 1, "vehicle.road_side": 0}}},
+    ),
+    # Small map window: all seven modes, colour schemes, tram-only tiles, blinking industry
+    # highlight, heightmap/name toggles, and legend enable/disable/solo on an Arctic map.
+    "gui-smallmap-modes": Script(
+        "32bpp-optimized",
+        (
+            menu("trams"),
+            click("trams menu: choose Narrow trams", 500, 53),
+            at_tile(key("tram toolbar: choose autotram", "3"), 171, 143),
+            drag(
+                "autotram: build a tram-only strip on empty grass",
+                tile_at(-2, 0),
+                tile_at(3, 0),
+            ),
+            key("close the tram toolbar", "delete"),
+            tool("map menu: open the small map", "map", 28),
+            by_console(
+                "contour: switch to dark green colour scheme",
+                "set gui.smallmap_land_colour 1",
+            ),
+            by_console(
+                "contour: switch to violet colour scheme",
+                "set gui.smallmap_land_colour 2",
+            ),
+            by_console(
+                "contour: restore green colour scheme",
+                "set gui.smallmap_land_colour 0",
+            ),
+            click("small map: switch to vehicles mode", 451, 289),
+            click("small map: switch to industries mode", 473, 289),
+            click("industries: toggle heightmap background on", 81, 329),
+            click("industries: toggle industry names on", 155, 329),
+            move("industries: hover Farm in legend to start highlight", 40, 293, 4),
+            pause("industries: wait 450ms for blink off", 27),
+            pause("industries: wait 450ms for blink back on", 27),
+            move("industries: move off legend to stop highlight", 242, 158),
+            click("small map: switch to link stats mode", 407, 311),
+            click("link stats: toggle heightmap off for routes background", 81, 329),
+            click("link stats: toggle heightmap on for contour background", 81, 329),
+            click(
+                "link stats: disable all cargoes leaving saturation rows enabled",
+                33,
+                329,
+            ),
+            click("link stats: enable all cargoes", 9, 329),
+            click("small map: switch to routes mode", 429, 311),
+            click("routes: zoom out to 2x across all station types", 363, 311),
+            click("small map: switch to vegetation mode", 451, 311),
+            click("small map: switch to owners mode", 473, 311),
+            click("owners: toggle heightmap off", 81, 329),
+            click("owners: toggle heightmap back on", 81, 329),
+            click("owners: toggle one company off to reveal heightmap", 40, 305),
+            with_ctrl(click("owners: Ctrl+click to solo a company", 40, 311)),
+            with_ctrl(
+                click("owners: Ctrl+click again to restore all companies", 40, 311)
+            ),
+            click("owners: disable all companies", 33, 329),
+            click("owners: enable all companies", 9, 329),
+            click("small map: return to contours mode", 429, 289),
+        ),
+        commands=("CmdBuildLongRoad",),
+        save=ROOT / "migration/saves/community-arctic-1970.sav",
+        newgrf_trams=True,
+        changed_by=played_by(0),
+        files=CLEAR_CONSOLE,
+    ),
+    # Small map window: all five zoom levels, wheel zoom and SWS_OFF, left/right drag and
+    # clamping, recentering, resize reflow, persistent state, industry chain sync, and
+    # bankruptcy invalidation.
+    "gui-smallmap-interactions": Script(
+        "32bpp-optimized",
+        (
+            key("open the small map by hotkey", "f4"),
+            click("small map: zoom out to 2x", 363, 293),
+            click("small map: zoom out to 4x", 363, 293),
+            click("small map: zoom out to 6x", 363, 293),
+            click("small map: zoom out to 8x (disables zoom out)", 363, 293),
+            unseen(click("small map: zoom out disabled at 8x", 363, 293)),
+            click("small map: zoom in to 6x", 363, 271),
+            click("small map: zoom in to 4x", 363, 271),
+            click("small map: zoom in to 2x", 363, 271),
+            click("small map: zoom in to 1x (disables zoom in)", 363, 271),
+            unseen(click("small map: zoom in disabled at 1x", 363, 271)),
+            wheel("small map: wheel zoom out at off-centre pixel", 120, 100, -1),
+            wheel("small map: wheel zoom in at off-centre pixel", 120, 100, 1),
+            by_console(
+                "disable scrollwheel scrolling (SWS_OFF)",
+                "set gui.scrollwheel_scrolling 2",
+            ),
+            unseen(wheel("small map: wheel ignored under SWS_OFF", 120, 100, -1)),
+            by_console(
+                "restore scrollwheel scrolling", "set gui.scrollwheel_scrolling 0"
+            ),
+            click("small map: left-click moves main viewport", 100, 90),
+            drag(
+                "small map: left-drag pans main viewport",
+                (100, 90),
+                (350, 210),
+                button=LEFT,
+            ),
+            drag(
+                "small map: right-drag past bottom-right boundary",
+                (400, 230),
+                (20, 50),
+                button=RIGHT,
+            ),
+            drag(
+                "small map: right-drag past top-left boundary",
+                (20, 50),
+                (460, 250),
+                button=RIGHT,
+            ),
+            click("small map: recenter on main viewport", 385, 271),
+            drag(
+                "small map: resize narrow to reflow legend rows",
+                (477, 329),
+                (355, 329),
+            ),
+            drag(
+                "small map: resize wider to reflow legend rows",
+                (427, 329),
+                (600, 329),
+            ),
+            click("small map: toggle town names off", 508, 311),
+            click("small map: close via closebox", 6, 30),
+            key("reopen small map by hotkey (preserves town names off)", "f4"),
+            tool("industries menu: open industry chain", "industries", 38),
+            click(
+                "industry chain: notify small map to sync displayed industries",
+                57,
+                193,
+            ),
+            click("small map: click legend industry to break chain link", 40, 263),
+            click(
+                "industry chain: bring forward to show notify button raised", 503, 100
+            ),
+            click("industry chain: close via closebox", 19, 44),
+            click("small map: switch to owners mode", 473, 293),
+            click("main toolbar: unpause for company 1 bankruptcy", 10, 11),
+            pause("company 1 goes bankrupt and owner legend updates live", 180),
+        ),
+        commands=("CmdPause", "CmdCompanyCtrl"),
+        settings={"news_display": {"company_info": "off"}},
+        save=BUSY_SAVE,
+        changed_by=lambda save: newgrf_cargo.extra_cargoes_save(
+            linkgraph_bankrupt(save)
+        ),
+        files={
+            **CLEAR_CONSOLE,
+            f"newgrf/{newgrf_cargo.EXTRA_FILENAME}": newgrf_cargo.extra_cargoes(),
+        },
+    ),
+    # Small map window on a 64x64 Tropic map with freeform_edges=false: height legend rebuild
+    # via CHT_EDIT_MAX_HL, Tropic vegetation colours, and industry legend controls.
+    "gui-smallmap-climates": Script(
+        "32bpp-optimized",
+        (
+            click("dismiss bank placement message", 188, 206),
+            tool("map menu: open the small map", "map", 28),
+            drag(
+                "small map: right-drag toward (0,0) border at zoom 1",
+                (240, 150),
+                (240, 240),
+                button=RIGHT,
+            ),
+            click("small map: zoom out to 2x", 363, 311),
+            click("small map: zoom out to 4x", 363, 311),
+            drag(
+                "small map: right-drag toward (0,0) border at zoom 4",
+                (240, 150),
+                (240, 240),
+                button=RIGHT,
+            ),
+            click("small map: zoom in to 2x", 363, 289),
+            click("small map: zoom in to 1x", 363, 289),
+            click("small map: recenter on map", 385, 289),
+            key("open the cheat window", "ctrl+alt+c"),
+            together(
+                "cheat window: raise max map height to 25",
+                click("", 180, 170),
+                key("", "ctrl+u"),
+                text("", "25", 5),
+                key("", "return"),
+            ),
+            click("cheat window: close via closebox", 19, 44),
+            click("small map: switch to vegetation mode", 451, 311),
+            click("small map: switch to industries mode", 473, 289),
+            click("industries: disable all", 33, 329),
+            click("industries: enable all", 9, 329),
+            with_ctrl(click("industries: Ctrl+click to solo one industry", 40, 287)),
+            with_ctrl(click("industries: Ctrl+click again to restore all", 40, 287)),
+        ),
+        commands=("CmdPause",),
+        settings={
+            "game_creation": {"landscape": "tropic", "map_x": 6, "map_y": 6},
+            "construction": {"freeform_edges": "false", "map_height_limit": 15},
+            "gui": {"pause_on_newgame": "true"},
+        },
+        seed=1516,
+    ),
+    # Small map window in Hebrew RTL: mirrored legend hit-testing, blink, resizing, shade, and
+    # default size.
+    "gui-smallmap-right-to-left": Script(
+        "32bpp-optimized",
+        (
+            key("open the small map in RTL", "f4"),
+            click("small map RTL: switch to industries mode", 167, 271),
+            click("small map RTL: toggle industry names on", 390, 329),
+            move("small map RTL: hover rightmost industry in legend", 600, 263, 4),
+            pause("small map RTL: wait 450ms for blink off", 27),
+            click(
+                "small map RTL: toggle an industry off via mirrored hit-test",
+                600,
+                263,
+            ),
+            with_ctrl(click("small map RTL: Ctrl+click to solo an industry", 480, 263)),
+            with_ctrl(
+                click("small map RTL: Ctrl+click again to restore all", 480, 263)
+            ),
+            click("small map RTL: switch to link stats mode", 233, 293),
+            click("small map RTL: toggle a cargo in legend", 600, 263),
+            click("small map RTL: switch to owners mode", 167, 293),
+            click("small map RTL: toggle a company in legend", 600, 287),
+            drag("small map RTL: resize narrow", (163, 329), (280, 329)),
+            drag("small map RTL: resize wider", (206, 329), (40, 329)),
+            click("small map RTL: reset to default size", 59, 30),
+            click("small map RTL: shade window", 66, 30),
+            click("small map RTL: unshade window", 66, 30),
+            click("small map RTL: close via closebox", 511, 30),
+        ),
+        settings={"misc": {"language": "hebrew.lng"}},
+        save=ROOT / "migration/saves/community-arctic-1970.sav",
+        changed_by=lambda save: newgrf_cargo.extra_cargoes_save(played_by(0)(save)),
+        files={f"newgrf/{newgrf_cargo.EXTRA_FILENAME}": newgrf_cargo.extra_cargoes()},
     ),
     # Bootstrap graphics download: excludes `baseset/opengfx` via `files.GRAPHICS_SETS`,
     # links only its non-`.obg` data files in `prepare()`, downloads `opengfx.obg` over TCP,

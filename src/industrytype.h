@@ -102,13 +102,9 @@ const IndustryTileSpec *GetIndustryTileSpec(IndustryGfx gfx);  ///< Array of ind
 
 /* industry_gui.rs of the core */
 extern "C" {
-void OPENTTD_RUST_CALL openttd_rust_sort_industry_types();
 /* Industry types sorted alphabetically by name: Rust's static, read in place. */
 extern std::array<IndustryType, NUM_INDUSTRYTYPES> _sorted_industry_types;
 }
-
-/** Initialize the list of sorted industry types. */
-inline void SortIndustryTypes() { openttd_rust_sort_industry_types(); }
 
 /**
  * Do industry gfx ID translation for NewGRFs.

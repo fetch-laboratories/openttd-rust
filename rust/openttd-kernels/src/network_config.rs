@@ -52,6 +52,9 @@ pub unsafe extern "C" fn openttd_rust_network_survey_uri_string(text: *mut c_voi
     unsafe { crate::string_services::append(text, &network_survey_uri_string()) };
 }
 
+/// Link with more details & privacy statement of the survey (`NETWORK_SURVEY_DETAILS_LINK`).
+pub const NETWORK_SURVEY_DETAILS_LINK: &[u8] = b"https://survey.openttd.org/participate";
+
 /// Maximum number of GRFs that can be sent.
 ///
 /// This prevents `SERVER_INFO` from exceeding `TCP_MTU` (32767): its game info occupies 142 bytes

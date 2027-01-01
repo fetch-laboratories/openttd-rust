@@ -231,6 +231,38 @@ pub(crate) const fn fcsettings() -> *mut FontCacheSettings {
     FCSETTINGS.get()
 }
 
+impl FontCacheSettings {
+    crate::raw_field::record_accessors! {
+        settings: Self => settings;
+        /// `_fcsettings.prefer_sprite`.
+        @private both prefer_sprite, set_prefer_sprite: bool;
+        /// `_fcsettings.global_aa`.
+        @private both global_aa, set_global_aa: bool;
+    }
+}
+
+/// `_fcsettings.prefer_sprite`.
+#[must_use]
+pub fn prefer_sprite() -> bool {
+    FontCacheSettings::prefer_sprite(fcsettings())
+}
+
+/// `_fcsettings.prefer_sprite = value`.
+pub fn set_prefer_sprite(value: bool) {
+    FontCacheSettings::set_prefer_sprite(fcsettings(), value);
+}
+
+/// `_fcsettings.global_aa`.
+#[must_use]
+pub fn global_aa() -> bool {
+    FontCacheSettings::global_aa(fcsettings())
+}
+
+/// `_fcsettings.global_aa = value`.
+pub fn set_global_aa(value: bool) {
+    FontCacheSettings::set_global_aa(fcsettings(), value);
+}
+
 /// `GetFontCacheSubSetting`: get the settings of a given font size.
 #[expect(unsafe_code, reason = "the address of a field of the module's static")]
 pub(crate) fn get_font_cache_sub_setting(fs: FontSize) -> *mut FontCacheSubSetting {
@@ -339,7 +371,7 @@ fn unload_upper(fs: FontSize) {
 
 /// `FontCache::LoadFontCaches`: (re)initialize the font cache related things, i.e. load the
 /// non-sprite fonts.
-pub(crate) fn load_font_caches(fontsizes: FontSizes) {
+pub fn load_font_caches(fontsizes: FontSizes) {
     initialize_font_caches();
 
     for fs in fontsizes.iter() {
@@ -356,7 +388,7 @@ pub(crate) fn load_font_caches(fontsizes: FontSizes) {
 }
 
 /// `FontCache::ClearFontCaches`: clear cached information for the specified font caches.
-pub(crate) fn clear_font_caches(fontsizes: FontSizes) {
+pub fn clear_font_caches(fontsizes: FontSizes) {
     for fs in fontsizes.iter() {
         if !truetypefontcache::clear_font_cache(fs) {
             reset_font_cache(fs);

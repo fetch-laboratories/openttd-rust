@@ -72,20 +72,6 @@ void HandleExitGameRequest()
 }
 
 /**
- * Reset the interval of the autosave.
- *
- * If reset is not set, this does not set the elapsed time on the timer,
- * so if the interval is smaller, it might result in an autosave being done
- * immediately.
- *
- * @param reset Whether to reset the timer back to zero, or to continue.
- */
-void ChangeAutosaveFrequency(bool reset)
-{
-	openttd_rust_change_autosave_frequency(reset);
-}
-
-/**
  * Request a new NewGRF scan. This will be executed on the next game-tick.
  * This is mostly needed to ensure NewGRF scans (which are blocking) are
  * done in the game-thread, and not in the draw-thread (which most often

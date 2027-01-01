@@ -67,6 +67,37 @@ pub(crate) static VIDEO_HW_ACCEL: GameState<bool> = GameState::new(false);
 #[expect(unsafe_code, reason = "a static C++ reaches by its symbol")]
 #[unsafe(export_name = "_video_vsync")]
 pub(crate) static VIDEO_VSYNC: GameState<bool> = GameState::new(false);
+
+/// `_video_hw_accel`.
+#[expect(unsafe_code, reason = "one load of the serialized static")]
+#[must_use]
+pub fn video_hw_accel() -> bool {
+    // SAFETY: The module's contract.
+    unsafe { VIDEO_HW_ACCEL.get().read() }
+}
+
+/// `_video_hw_accel = value`.
+#[expect(unsafe_code, reason = "one store of the serialized static")]
+pub fn set_video_hw_accel(value: bool) {
+    // SAFETY: The module's contract.
+    unsafe { VIDEO_HW_ACCEL.get().write(value) };
+}
+
+/// `_video_vsync`: whether vsync is enabled (read on the main thread around the game-state lock).
+#[expect(unsafe_code, reason = "one load of the main-thread-visible setting")]
+#[must_use]
+pub fn video_vsync() -> bool {
+    // SAFETY: The module's contract: only the main thread reads `_video_vsync` outside the lock,
+    // and only the main thread's UI / settings change it.
+    unsafe { VIDEO_VSYNC.get().read() }
+}
+
+/// `_video_vsync = value`.
+#[expect(unsafe_code, reason = "one store of the serialized static")]
+pub fn set_video_vsync(value: bool) {
+    // SAFETY: The module's contract.
+    unsafe { VIDEO_VSYNC.get().write(value) };
+}
 /// `_window_maximize`: whether the game starts in a maximized window.
 #[cfg(all(windows, not(openttd_dedicated)))]
 pub(crate) static WINDOW_MAXIMIZE: GameState<bool> = GameState::new(false);
@@ -474,25 +505,6 @@ impl Instance {
         }
     }
 
-    /// `GetListOfMonitorRefreshRates`, forwarding each rate directly to `push` without an
-    /// intermediate allocation on the native path.
-    pub(crate) fn write_monitor_refresh_rates(
-        self,
-        push: extern "C" fn(*mut c_void, i32),
-        target: *mut c_void,
-    ) {
-        match self {
-            Self::Rust(driver) => {
-                for rate in driver.get_list_of_monitor_refresh_rates() {
-                    push(target, rate);
-                }
-            }
-            Self::Native(driver) => {
-                (services().get_list_of_monitor_refresh_rates)(driver, push, target);
-            }
-        }
-    }
-
     /// `GetListOfMonitorRefreshRates`, collected into a `Vec` for Rust callers.
     pub(crate) fn get_list_of_monitor_refresh_rates(self) -> Vec<i32> {
         #[expect(unsafe_code, reason = "sink pushes into the caller's local Vec")]
@@ -502,24 +514,14 @@ impl Instance {
         }
         match self {
             Self::Rust(driver) => driver.get_list_of_monitor_refresh_rates(),
-            Self::Native(_) => {
-                let mut rates = Vec::new();
-                self.write_monitor_refresh_rates(push, (&raw mut rates).cast());
-                rates
-            }
-        }
-    }
-
-    /// `GetInfoString`, forwarding the live bytes directly to a synchronous C string sink without
-    /// constructing a Rust slice across an arbitrary callback.
-    pub(crate) fn write_info_string(self, sink: crate::news_func::Sink, target: *mut c_void) {
-        match self {
-            Self::Rust(driver) => {
-                driver.with_info_string(&mut |info| sink(target, info.as_ptr(), info.len()));
-            }
             Self::Native(driver) => {
-                let span = (services().get_info_string)(driver);
-                sink(target, span.data, span.size);
+                let mut rates = Vec::new();
+                (services().get_list_of_monitor_refresh_rates)(
+                    driver,
+                    push,
+                    (&raw mut rates).cast(),
+                );
+                rates
             }
         }
     }
@@ -659,15 +661,6 @@ pub(crate) fn drain_command_queue() {
     for f in cmds {
         f();
     }
-}
-
-/// `_video_vsync`: whether vsync is enabled (read on the main thread around the game-state lock).
-#[cfg(all(not(openttd_dedicated), any(feature = "sdl2", windows)))]
-#[expect(unsafe_code, reason = "one load of the main-thread-visible setting")]
-pub(crate) fn video_vsync() -> bool {
-    // SAFETY: The module's contract: only the main thread reads `_video_vsync` outside the lock,
-    // and only the main thread's UI / settings change it.
-    unsafe { VIDEO_VSYNC.get().read() }
 }
 
 /// `VideoDriver::GetCaption`: get the caption to use for the game's title bar.
@@ -1152,33 +1145,6 @@ pub extern "C" fn openttd_rust_video_driver_main_loop(
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_video_driver_game_loop_pause() {
     instance().game_loop_pause();
-}
-
-/// `VideoDriver::ToggleVsync`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_video_driver_toggle_vsync(vsync: u8) {
-    toggle_vsync(vsync != 0);
-}
-
-/// `VideoDriver::GetListOfMonitorRefreshRates`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_video_driver_monitor_refresh_rates(
-    push: extern "C" fn(*mut c_void, i32),
-    target: *mut c_void,
-) {
-    instance().write_monitor_refresh_rates(push, target);
-}
-
-/// `VideoDriver::GetInfoString`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_video_driver_info_string(
-    sink: crate::news_func::Sink,
-    target: *mut c_void,
-) {
-    instance().write_info_string(sink, target);
 }
 
 /// `NativeVideoDriver::UpdateAutoResolution`.

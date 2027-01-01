@@ -14,18 +14,6 @@
 #include "gfx_type.h"
 #include "rust/slider_ffi.h"
 
-using SliderMarkFunc = std::optional<std::string>(int nmarks, int mark, int value);
-
-/** Call the #SliderMarkFunc that \a context points to, for Rust. */
-inline uint8_t CallSliderMarkFunc(const void *context, int32_t nmarks, int32_t mark, int32_t value, OpenTTDRustStringSink sink, void *target) noexcept
-{
-	SliderMarkFunc *mark_func = *static_cast<SliderMarkFunc *const *>(context);
-	const std::optional<std::string> str = mark_func(nmarks, mark, value);
-	if (!str.has_value()) return 0;
-	sink(target, reinterpret_cast<const uint8_t *>(str->data()), str->size());
-	return 1;
-}
-
 /**
  * Draw a slider widget with knob at given value
  * @param r Rectangle to draw the widget in
@@ -34,11 +22,10 @@ inline uint8_t CallSliderMarkFunc(const void *context, int32_t nmarks, int32_t m
  * @param text_colour Colour of text.
  * @param min_value Minimum value of slider
  * @param max_value Maximum value of slider
- * @param nmarks Number of marks to display (when mark_func is provided.)
+ * @param nmarks Number of marks to display
  * @param value Value to put the slider at
- * @param mark_func Callback function to get the text to draw on a mark.
  */
-inline void DrawSliderWidget(Rect r, Colours wedge_colour, Colours handle_colour, TextColour text_colour, int min_value, int max_value, int nmarks, int value, SliderMarkFunc *mark_func)
+inline void DrawSliderWidget(Rect r, Colours wedge_colour, Colours handle_colour, TextColour text_colour, int min_value, int max_value, int nmarks, int value)
 {
 	const OpenTTDSlider slider{
 		.r = r,
@@ -50,7 +37,7 @@ inline void DrawSliderWidget(Rect r, Colours wedge_colour, Colours handle_colour
 		.wedge_colour = wedge_colour,
 		.handle_colour = handle_colour,
 	};
-	openttd_rust_draw_slider_widget(&slider, mark_func != nullptr ? CallSliderMarkFunc : nullptr, &mark_func);
+	openttd_rust_draw_slider_widget(&slider);
 }
 
 /**

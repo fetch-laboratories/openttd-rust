@@ -71,18 +71,12 @@ pub(super) fn register() {
 /// If `reset` is not set, this does not set the elapsed time on the timer, so if the interval is
 /// smaller, it might result in an autosave being done immediately. `reset` is whether to reset the
 /// timer back to zero, or to continue.
-pub(crate) fn change_autosave_frequency(reset: bool) {
+pub fn change_autosave_frequency(reset: bool) {
     let interval = TPeriod {
         period: TElapsed::from(settings_client().gui.autosave_interval.get()) * MINUTE,
         flag: PeriodFlags::AUTOSAVE,
     };
     AUTOSAVE_INTERVAL.set_interval(interval, reset);
-}
-/// [`change_autosave_frequency`] for `ChangeAutosaveFrequency`.
-#[expect(unsafe_code, reason = "exports the shim under its C name")]
-#[unsafe(no_mangle)]
-extern "C" fn openttd_rust_change_autosave_frequency(reset: bool) {
-    change_autosave_frequency(reset);
 }
 
 #[cfg(test)]
