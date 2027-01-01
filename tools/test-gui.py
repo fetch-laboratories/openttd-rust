@@ -734,6 +734,27 @@ class GuiTests(unittest.TestCase):
             self.assertEqual(ran.stdout.split(), [library or "None", "False"])
             self.assertEqual("/none.so" in ran.stderr, bool(library))
 
+    def test_file_mtimes_pins_staged_files_and_extra_saves(self) -> None:
+        script = gui.Script(
+            "32bpp-optimized",
+            (),
+            files={"save/plain.sav": b"data"},
+            extra_saves={"save/patched.sav": {}},
+            file_mtimes={
+                "save/plain.sav": 1_700_000_123,
+                "save/patched.sav": 1_700_000_456,
+            },
+        )
+        run_dir = self.root / "staged"
+        run_dir.mkdir()
+        gui._install_staged_files(script, run_dir)
+        self.assertEqual(
+            int((run_dir / "save/plain.sav").stat().st_mtime), 1_700_000_123
+        )
+        self.assertEqual(
+            int((run_dir / "save/patched.sav").stat().st_mtime), 1_700_000_456
+        )
+
 
 class InputViewportTests(unittest.TestCase):
     """#1216: every launched save's main viewport is inside its map."""
