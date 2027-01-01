@@ -146,7 +146,8 @@ pub(crate) fn format_array_as_hex(bytes: &[u8], output: &mut [u8]) {
 }
 
 /// `FormatArrayAsHex(data)`: [`format_array_as_hex`] into a string of its own.
-pub(crate) fn array_as_hex(data: &[u8]) -> Vec<u8> {
+#[must_use]
+pub fn array_as_hex(data: &[u8]) -> Vec<u8> {
     let mut hex = vec![0; data.len() * 2];
     format_array_as_hex(data, &mut hex);
     hex

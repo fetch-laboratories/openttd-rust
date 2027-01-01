@@ -26,6 +26,7 @@ pub(crate) mod scan;
 pub(crate) mod settings;
 
 use crate::error_gui::show_error_message;
+use crate::network_content_gui::show_network_content_list_window;
 use crate::textfile_gui::{TextfileSource, TextfileWindow, close_textfile_of};
 use openttd_kernels::company_type::CompanyID;
 use openttd_kernels::gfx_type::{FontSize, StringAlignment, TextColour};
@@ -34,7 +35,7 @@ use openttd_kernels::gui_api::{
     GRFConfigList, GRFPalette, GRFStatus, NativeVec, Point, Rect, Subdirectory, TextStyle,
     TextfileType, WarningLevel, WindowRef, draw_string_multi_line, format_md5sum, game_mode,
     get_encoded_string, get_string, grf_build_param_list, grfconfig, settings_client,
-    show_network_content_list_window, terminate_thrown, walk_grf_config_list, widget_dimensions,
+    terminate_thrown, walk_grf_config_list, widget_dimensions,
 };
 use openttd_kernels::openttd::GameMode;
 use openttd_kernels::strings_type::{EncodedString, StringID, StringParameterData};

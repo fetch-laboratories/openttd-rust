@@ -13,7 +13,6 @@
 #include "../timer/timer_game_tick.h"
 #include "../timer/timer_game_economy.h"
 #include "network_internal.h"
-#include "network_content.h"
 #include "network_base.h"
 #include "../console_func.h"
 #include "../core/random_func.hpp"
@@ -29,7 +28,6 @@
 
 #include "table/strings.h"
 #include "../rust/network_lifecycle_ffi.h"
-#include "abi-table-network_content.h"
 #include "../rust/owned_bytes.h"
 
 #include "../safeguards.h"
@@ -85,25 +83,9 @@ bool CheckAbi_network_frame()
 static_assert(CMD_RENAME_PRESIDENT == 63 && CMD_COMPANY_ALLOW_LIST_CTRL == 91 && CALCA_ADD == 0);
 static_assert(SERVER_GAME_TYPE_LOCAL == 0 && CLIENT_ID_SERVER == 1);
 
-const OpenTTDContentServices &GetRustContentServices() noexcept
-{
-	static const OpenTTDContentServices services{
-		.complete = [](ContentCallback *cb, ContentID cid) noexcept { cb->OnDownloadComplete(cid); },
-		.connect = [](ContentCallback *cb, bool success) noexcept { cb->OnConnect(success); },
-		.disconnect = [](ContentCallback *cb) noexcept { cb->OnDisconnect(); },
-		.progress = [](ContentCallback *cb, const ContentInfo *ci, int bytes) noexcept { cb->OnDownloadProgress(*ci, bytes); },
-		.receive = [](ContentCallback *cb, const ContentInfo *ci) noexcept { cb->OnReceiveContentInfo(*ci); },
-	};
-	return services;
-}
-
 /** Ends, at exit, what the original's statics own: Rust drops no static. */
 static struct NetworkSocketsAtExit {
 	~NetworkSocketsAtExit() { openttd_rust_network_sockets_shutdown(); }
 } _network_sockets_at_exit;
 /* The timers register while the statics are made, as those of C++ do. */
 [[maybe_unused]] static const bool _rust_network_timers_registered = (openttd_rust_network_register_timers(), true);
-[[maybe_unused]] static const bool _rust_content_bound = (openttd_rust_content_bind(&GetRustContentServices()), true);
-
-#include "abi-visit-OpenTTDContentServices.hpp"
-bool CheckAbi_network_content() { return AbiServicesComplete(GetRustContentServices()); }

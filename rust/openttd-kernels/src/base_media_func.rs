@@ -774,14 +774,12 @@ pub fn base_set(kind: BaseSetKind, index: i32) -> &'static BaseSet {
     })
 }
 
-/* Exports for the C++ classes of base_media_base.h. */
-
-/// `BaseMedia::FindSets`.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "export")]
-pub extern "C" fn openttd_rust_base_media_find_sets(kind: BaseSetKind) -> u32 {
+/// `BaseMedia::FindSets` for a kind of base set.
+pub fn base_media_find_sets(kind: BaseSetKind) -> u32 {
     of_kind!(kind, |media| media.find_sets())
 }
+
+/* Exports for the C++ classes of base_media_base.h. */
 
 /// `BaseMedia::GetIndexOfUsedSet`.
 #[unsafe(no_mangle)]

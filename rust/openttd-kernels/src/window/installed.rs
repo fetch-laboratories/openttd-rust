@@ -46,6 +46,8 @@ pub struct RustWindows {
     pub ask_exit_game: fn(),
     /// Retire `NewGRF` window references to `_all_grfs` before a scan frees the list.
     pub before_newgrf_scan: fn(),
+    /// `BuildContentTypeStringList`.
+    pub build_content_type_string_list: fn(),
     /// `CcCreateGroup(gid, veh_type)`.
     pub cc_create_group: fn(GroupID, VehicleType),
     /// `ClearErrorMessages`.
@@ -176,6 +178,12 @@ pub(crate) fn ask_exit_game() {
 /// Retire `NewGRF` window references to `_all_grfs` before a scan frees the list.
 pub(crate) fn before_newgrf_scan() {
     (rust_windows().before_newgrf_scan)();
+}
+
+/// `BuildContentTypeStringList` (`network_content_gui.h`): rebuild the cached content-type strings
+/// after a language change.
+pub(crate) fn build_content_type_string_list() {
+    (rust_windows().build_content_type_string_list)();
 }
 
 /// `CcCreateGroup(gid, veh_type)` (`group_gui.cpp`): opens a 'Rename group' window for newly created
@@ -466,6 +474,7 @@ pub(crate) const NO_WINDOWS: RustWindows = RustWindows {
     descs: &[],
     ask_exit_game: || {},
     before_newgrf_scan: || {},
+    build_content_type_string_list: || {},
     cc_create_group: |_, _| {},
     clear_error_messages: || {},
     delete_depot_highlight_of_vehicle: |_| {},

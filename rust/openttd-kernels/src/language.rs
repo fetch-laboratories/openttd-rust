@@ -373,7 +373,7 @@ pub fn read_language_pack(lang: &'static LanguageMetadata) -> bool {
     crate::cargo_registry::initialize_sorted_cargo_specs(crate::services_assert::shared());
     crate::industry_gui::sort_industry_types();
     crate::window_openers::build_industries_legend();
-    crate::window_openers::build_content_type_string_list();
+    crate::window::installed::build_content_type_string_list();
     invalidate_window_classes_data(WindowClass::WC_BUILD_VEHICLE, 0, false); // Build vehicle window.
     invalidate_window_classes_data(WindowClass::WC_TRAINS_LIST, 0, false); // Train group window.
     invalidate_window_classes_data(WindowClass::WC_ROADVEH_LIST, 0, false); // Road vehicle group window.

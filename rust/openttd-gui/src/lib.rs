@@ -169,6 +169,16 @@ static RUST_WINDOW_DESCS: &[(&str, u32, &RustWindowDesc)] = &[
         &network_chat_gui::CHAT_WINDOW_DESC,
     ),
     (
+        "network/network_content_gui.cpp",
+        0,
+        &network_content_gui::download::NETWORK_CONTENT_DOWNLOAD_STATUS_WINDOW_DESC,
+    ),
+    (
+        "network/network_content_gui.cpp",
+        1,
+        &network_content_gui::NETWORK_CONTENT_LIST_DESC,
+    ),
+    (
         "network/network_gui.cpp",
         0,
         &network_gui::server_list::NETWORK_GAME_WINDOW_DESC,
@@ -288,6 +298,7 @@ static WINDOWS: RustWindows = RustWindows {
     descs: RUST_WINDOW_DESCS,
     ask_exit_game: intro_gui::ask_exit_game,
     before_newgrf_scan: newgrf_gui::settings::before_newgrf_scan,
+    build_content_type_string_list: network_content_gui::build_content_type_string_list,
     cc_create_group: group_gui::cc_create_group,
     clear_error_messages: error_gui::clear_error_messages,
     delete_depot_highlight_of_vehicle: depot_gui::delete_depot_highlight_of_vehicle,

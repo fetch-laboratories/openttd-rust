@@ -15,11 +15,9 @@
 #include "textfile_type.h"
 #include "rust/call_ffi.h"
 
-struct ContentInfo;
 struct OpenTTDWindow;
 
 extern "C" {
-void OPENTTD_RUST_CALL openttd_rust_show_content_textfile_window(OpenTTDWindow *parent, uint8_t file_type, const ContentInfo *ci);
 void OPENTTD_RUST_CALL openttd_rust_show_script_textfile_window(OpenTTDWindow *parent, uint8_t file_type, uint8_t slot);
 }
 

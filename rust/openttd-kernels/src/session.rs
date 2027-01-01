@@ -417,6 +417,11 @@ pub(crate) fn request_newgrf_scan(callback: Option<ScanRequest>) -> bool {
     }
     true
 }
+/// `RequestNewGRFScan()` without a callback, for Rust windows.
+pub fn request_newgrf_scan_default() -> bool {
+    request_newgrf_scan(None)
+}
+
 /// `RequestNewGRFScan` with a Rust callback that runs on the game thread once the scan completes.
 ///
 /// The callback is skipped if the game is exiting. Returns true when the `NewGRF` scan was
@@ -1520,6 +1525,24 @@ pub(crate) fn run_network_background_loop() {
     let mut storage = MaybeUninit::<FrameStorage>::uninit();
     let frame = (s.state_frame_begin)(storage.as_mut_ptr());
     let _ = crate::network_lifecycle::network_background_loop(s, frame);
+    (s.state_frame_end)(std::ptr::null_mut(), frame);
+}
+
+/// `AI::Rescan()` for Rust windows, running inside a session script frame.
+pub fn rescan_ai() {
+    let s = crate::command_post::session();
+    let mut storage = MaybeUninit::<FrameStorage>::uninit();
+    let frame = (s.state_frame_begin)(storage.as_mut_ptr());
+    let _: Outcome = Session::new(s, frame).script(crate::ai::rescan);
+    (s.state_frame_end)(std::ptr::null_mut(), frame);
+}
+
+/// `Game::Rescan()` for Rust windows, running inside a session script frame.
+pub fn rescan_game() {
+    let s = crate::command_post::session();
+    let mut storage = MaybeUninit::<FrameStorage>::uninit();
+    let frame = (s.state_frame_begin)(storage.as_mut_ptr());
+    let _: Outcome = Session::new(s, frame).script(crate::game::rescan);
     (s.state_frame_end)(std::ptr::null_mut(), frame);
 }
 

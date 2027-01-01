@@ -1,7 +1,8 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 //! `ClientNetworkContentSocketHandler` of `network_content.cpp`, and `core/tcp_content.cpp`: the
 //! metadata, the dependencies, the requests, the download and its files, the packets and the HTTP
-//! transfers. C++ gives the callbacks of its windows alone.
+//! transfers. Rust windows register [`ContentWindowCallbacks`]; `Callback::Native` remains for the
+//! kept `#736` fixture (`tools/simulation/network-content-fixture.hpp`).
 //!
 //! The process-wide state is borrowed only inside [`with`]; every callback runs after that borrow
 //! ends, because sockets, callbacks and errors can reenter these entries. The socket is a static of
@@ -60,25 +61,70 @@ use crate::tcp_content_type::{
 };
 use crate::timer_window::CoreTimeout;
 use crate::window_func::close_window_by_id;
+use crate::window_gui::WindowRef;
 use crate::window_type::{WindowClass, WindowNumber, WindowNumberEnum};
 use std::collections::BTreeMap;
 use std::convert::Infallible;
 use std::fmt::Write as _;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-/// The `ContentCallback` of a C++ window.
+/// Whether `zlib` is compiled in (`WITH_ZLIB`), required for content downloads.
+pub const HAS_ZLIB: bool = cfg!(feature = "zlib");
+
+/// The `ContentCallback` of a C++ fixture (`#736`).
 pub struct ContentCallback {
     _private: [u8; 0],
 }
 
+/// Callbacks of a Rust content window (`ContentCallback`).
+#[derive(Debug)]
+pub struct ContentWindowCallbacks {
+    /// `OnConnect(success)`.
+    pub on_connect: fn(WindowRef, bool),
+    /// `OnDisconnect()`.
+    pub on_disconnect: fn(WindowRef),
+    /// `OnReceiveContentInfo(ci)`.
+    pub on_receive_content_info: fn(WindowRef, *const ContentInfo),
+    /// `OnDownloadProgress(ci, bytes)`.
+    pub on_download_progress: fn(WindowRef, *const ContentInfo, i32),
+    /// `OnDownloadComplete(cid)`.
+    pub on_download_complete: fn(WindowRef, ContentID),
+}
+
+impl ContentWindowCallbacks {
+    /// No-op defaults; a window overrides only the callbacks it implements.
+    pub const EMPTY: Self = Self {
+        on_connect: |_, _| {},
+        on_disconnect: |_| {},
+        on_receive_content_info: |_, _| {},
+        on_download_progress: |_, _, _| {},
+        on_download_complete: |_, _| {},
+    };
+}
+
 /// Who hears of what the client receives.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy)]
 enum Callback {
-    /// A window.
+    /// A Rust window.
+    Window(WindowRef, &'static ContentWindowCallbacks),
+    /// A native fixture callback (`#736`).
     Native(*mut ContentCallback),
     /// `ConsoleContentCallback`.
     Console,
 }
+
+impl PartialEq for Callback {
+    fn eq(&self, other: &Self) -> bool {
+        match (*self, *other) {
+            (Self::Window(a, _), Self::Window(b, _)) => a == b,
+            (Self::Native(a), Self::Native(b)) => a == b,
+            (Self::Console, Self::Console) => true,
+            _ => false,
+        }
+    }
+}
+
+impl Eq for Callback {}
 
 /// `HasContentProc`: the check whether we (in)directly have the content of one type, matching on
 /// the unique ID and possibly the MD5 checksum.
@@ -275,24 +321,28 @@ fn notify(each: impl Fn(Callback)) {
 
 fn on_connect(success: bool) {
     notify(|cb| match cb {
+        Callback::Window(w, cbs) => (cbs.on_connect)(w, success),
         Callback::Native(cb) => (services().connect)(cb, success),
         Callback::Console => console::on_connect(success),
     });
 }
 fn on_disconnect() {
     notify(|cb| match cb {
+        Callback::Window(w, cbs) => (cbs.on_disconnect)(w),
         Callback::Native(cb) => (services().disconnect)(cb),
         Callback::Console => console::on_disconnect(),
     });
 }
 fn on_receive_content_info(ci: *const ContentInfo) {
     notify(|cb| match cb {
+        Callback::Window(w, cbs) => (cbs.on_receive_content_info)(w, ci),
         Callback::Native(cb) => (services().receive)(cb, ci),
         Callback::Console => {}
     });
 }
 fn on_download_progress(ci: *const ContentInfo, bytes: i32) {
     notify(|cb| match cb {
+        Callback::Window(w, cbs) => (cbs.on_download_progress)(w, ci, bytes),
         Callback::Native(cb) => (services().progress)(cb, ci, bytes),
         Callback::Console => {}
     });
@@ -303,6 +353,7 @@ fn on_download_complete(cid: ContentID) {
         info_mut(ci).set_state(ContentInfoState::AlreadyHere);
     }
     notify(|cb| match cb {
+        Callback::Window(w, cbs) => (cbs.on_download_complete)(w, cid),
         Callback::Native(cb) => (services().complete)(cb, cid.base()),
         Callback::Console => console::on_download_complete(cid),
     });
@@ -331,7 +382,8 @@ fn recv_string(
     NativeVec::from_vec(text)
 }
 
-fn connect() {
+/// `ClientNetworkContentSocketHandler::Connect`: connect to the content server.
+pub fn connect() {
     if tcp::is_connected(socket()) || with(|c| c.is_connecting) {
         return;
     }
@@ -531,7 +583,9 @@ fn receive_server_info(p: *mut PacketState) -> bool {
     true
 }
 
-pub(crate) fn request_content_list_type(kind: ContentType) {
+/// `RequestContentList(type)`: request the content list of a type (or all types for
+/// `CONTENT_TYPE_END`).
+pub fn request_content_list_type(kind: ContentType) {
     if kind == ContentType::CONTENT_TYPE_END {
         for kind in [
             ContentType::CONTENT_TYPE_BASE_GRAPHICS,
@@ -641,7 +695,21 @@ fn request_content_list_vector(infos: &mut [*mut ContentInfo], send_md5sum: bool
     }
 }
 
-pub(crate) fn download_selected_content(files: &mut u32, bytes: &mut u32, fallback: bool) {
+/// `RequestContentList(cv, send_md5sum)` for Rust callers passing owned [`ContentInfo`] boxes.
+/// The client takes records it does not know and drops any remaining duplicates.
+pub fn request_content_list_boxes(infos: Vec<Box<ContentInfo>>, send_md5sum: bool) {
+    let mut raw: Vec<*mut ContentInfo> = infos.into_iter().map(Box::into_raw).collect();
+    request_content_list_vector(&mut raw, send_md5sum);
+    for ptr in raw {
+        if !ptr.is_null() {
+            delete_info(ptr);
+        }
+    }
+}
+
+/// `DownloadSelectedContent`: start downloading all selected content, writing file and byte
+/// totals into `files` and `bytes`.
+pub fn download_selected_content(files: &mut u32, bytes: &mut u32, fallback: bool) {
     *bytes = 0;
 
     let mut content = Vec::new();
@@ -1249,7 +1317,8 @@ fn request_queued_content_info() {
     request_content_list_ids(&queue);
 }
 
-pub(crate) fn select(cid: ContentID) {
+/// `Select`: select content by `cid` and its dependencies.
+pub fn select(cid: ContentID) {
     let ci = get_content(cid);
     if ci.is_null() || info(ci).state() != ContentInfoState::Unselected {
         return;
@@ -1268,7 +1337,7 @@ pub(crate) fn unselect(cid: ContentID) {
 }
 
 /// `SelectAll`: select everything we can select.
-fn select_all() {
+pub fn select_all() {
     let mut i = 0;
     while let Some(ci) = with(|c| c.infos.get(i).copied()) {
         i += 1;
@@ -1280,7 +1349,7 @@ fn select_all() {
 }
 
 /// `SelectUpgrade`: select everything that's an update for something we've got.
-pub(crate) fn select_upgrade() {
+pub fn select_upgrade() {
     let mut i = 0;
     while let Some(ci) = with(|c| c.infos.get(i).copied()) {
         i += 1;
@@ -1476,7 +1545,8 @@ pub extern "C" fn openttd_rust_content_close() {
     close_connection();
 }
 
-fn cancel() {
+/// `Cancel`: cancel the current download and close the connection.
+pub fn cancel() {
     CANCELLED.store(true, Ordering::Relaxed);
     close_connection();
 }
@@ -1571,7 +1641,8 @@ pub extern "C" fn openttd_rust_content_select_upgrade() {
     select_upgrade();
 }
 
-pub(crate) fn unselect_all() {
+/// `UnselectAll`: unselect all content that is not already here.
+pub fn unselect_all() {
     with(|c| {
         for &ci in &c.infos {
             let ci = info_mut(ci);
@@ -1588,7 +1659,8 @@ pub extern "C" fn openttd_rust_content_unselect_all() {
     unselect_all();
 }
 
-fn toggle_selected_state(ci: *const ContentInfo) {
+/// `ToggleSelectedState`: toggle the selection state of a live content record.
+pub fn toggle_selected_state(ci: *const ContentInfo) {
     match info(ci).state() {
         ContentInfoState::Selected | ContentInfoState::Autoselected => unselect(info(ci).id()),
         ContentInfoState::Unselected => select(info(ci).id()),
@@ -1602,7 +1674,17 @@ pub extern "C" fn openttd_rust_content_toggle(ci: *const ContentInfo) {
     toggle_selected_state(ci);
 }
 
-/// `ReverseLookupTreeDependency` for the windows: `push` gets `tree` and each record.
+/// `ReverseLookupTreeDependency` for Rust callers: returns `child` and every content record that
+/// depends on it directly or transitively.
+#[must_use]
+pub fn reverse_lookup_tree_dependency_const(child: *const ContentInfo) -> Vec<*const ContentInfo> {
+    reverse_lookup_tree_dependency(child.cast_mut())
+        .into_iter()
+        .map(<*mut ContentInfo>::cast_const)
+        .collect()
+}
+
+/// `ReverseLookupTreeDependency` for the fixture: `push` gets `tree` and each record.
 #[unsafe(no_mangle)]
 #[expect(unsafe_code, reason = "an export C++ calls by name")]
 pub extern "C" fn openttd_rust_content_tree(
@@ -1615,7 +1697,8 @@ pub extern "C" fn openttd_rust_content_tree(
     }
 }
 
-fn clear() {
+/// `Clear`: drop all received content records and queued requests.
+pub fn clear() {
     let infos = with(|c| {
         c.requested.clear();
         c.queued.clear();
@@ -1666,6 +1749,12 @@ pub(crate) fn next_listed(place: &mut usize, listed: Listed<'_>) -> Option<(Text
     })
 }
 
+/// Run `f` with the slice of received content records in order (`ClientNetworkContentSocketHandler::Info`).
+/// `f` must not reenter the content client.
+pub fn with_infos<R>(f: impl FnOnce(&[*mut ContentInfo]) -> R) -> R {
+    with(|c| f(&c.infos))
+}
+
 /// The received records in order, for native iteration until the next mutation.
 fn infos(count: &mut usize) -> *const *mut ContentInfo {
     with(|c| {
@@ -1678,6 +1767,27 @@ fn infos(count: &mut usize) -> *const *mut ContentInfo {
 #[expect(unsafe_code, reason = "an export C++ calls by name")]
 pub extern "C" fn openttd_rust_content_infos(count: &mut usize) -> *const *mut ContentInfo {
     infos(count)
+}
+
+/// Add a Rust window's callbacks (`ClientNetworkContentSocketHandler::AddCallback`).
+pub fn add_window_callback(w: WindowRef, callbacks: &'static ContentWindowCallbacks) {
+    let cb = Callback::Window(w, callbacks);
+    with(|c| {
+        include(&mut c.callbacks, &cb);
+    });
+}
+
+/// Remove a Rust window's callbacks (`ClientNetworkContentSocketHandler::RemoveCallback`).
+pub fn remove_window_callback(w: WindowRef) {
+    let cb = Callback::Window(w, &ContentWindowCallbacks::EMPTY);
+    with(|c| match c.callbacks.iter().position(|&x| x == cb) {
+        Some(index) => {
+            c.callbacks.remove(index);
+        }
+        None => {
+            c.callbacks.pop();
+        }
+    });
 }
 
 /// Add `ConsoleContentCallback` to this class.

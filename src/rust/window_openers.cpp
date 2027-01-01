@@ -12,8 +12,6 @@
 #include "../highscore.h"
 #include "../house.h"
 #include "../industry_type.h"
-#include "../network/network_content.h"
-#include "../network/network_content_gui.h"
 #include "../newgrf_config.h"
 #include "../newgrf_debug.h"
 #include "../openttd.h"
@@ -37,7 +35,6 @@
 void InitializeMusic();
 
 static const OpenTTDWindowOpeners _rust_window_openers{
-	.build_content_type_string_list = []() noexcept { BuildContentTypeStringList(); },
 	.build_industries_legend = []() noexcept { BuildIndustriesLegend(); },
 	.change_music_set = [](int32_t index) noexcept { ChangeMusicSet(index); },
 	.draw_company_manager_face = [](const CompanyManagerFace *cmf, uint8_t colour, const Rect *r) noexcept { DrawCompanyManagerFace(*cmf, static_cast<Colours>(colour), *r); },
@@ -62,12 +59,6 @@ static const OpenTTDWindowOpeners _rust_window_openers{
 	.show_highscore_table = []() noexcept { ShowHighscoreTable(); },
 	.show_industry_cargoes_window = [](uint8_t id) noexcept { ShowIndustryCargoesWindow(id); },
 	.show_music_window = []() noexcept { ShowMusicWindow(); },
-	.show_network_content_list_window = [](ContentInfo *const *infos, size_t count, uint8_t type1, uint8_t type2) noexcept {
-		ContentVector cv;
-		cv.reserve(count);
-		for (size_t i = 0; i < count; i++) cv.emplace_back(infos[i]);
-		ShowNetworkContentListWindow(cv.empty() ? nullptr : &cv, static_cast<ContentType>(type1), static_cast<ContentType>(type2));
-	},
 	.show_newgrf_inspect_window = [](uint8_t feature, uint32_t index) noexcept { ShowNewGRFInspectWindow(static_cast<GrfSpecFeature>(feature), index); },
 	.show_orders_window = [](OpenTTDVehicle *v) noexcept { ShowOrdersWindow(Vehicle::FromRecord(v)); },
 	.show_save_load_dialog = [](uint8_t abstract_filetype, uint8_t fop) noexcept { ShowSaveLoadDialog(static_cast<AbstractFileType>(abstract_filetype), static_cast<SaveLoadOperation>(fop)); },

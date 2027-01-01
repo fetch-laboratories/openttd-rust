@@ -23,8 +23,6 @@ use crate::geometry_type::Rect;
 use crate::gfx_type::Colours;
 use crate::group_type::GroupID;
 use crate::industry_type::IndustryType;
-use crate::tcp_content_type::ContentInfo;
-use crate::tcp_content_type::ContentType;
 use crate::town_type::TownID;
 use crate::vehicle::VehicleRef;
 use crate::window::rust_window::assert_none_borrowed;
@@ -36,8 +34,6 @@ crate::abi::service_table! {
     fn abi_service_table;
     /// The functions of C++ windows.
     "OpenTTDWindowOpeners" ["window_openers"] => pub struct Openers {
-        /// `BuildContentTypeStringList()`.
-        pub build_content_type_string_list: extern "C" fn(),
         /// `BuildIndustriesLegend()`.
         pub build_industries_legend: extern "C" fn(),
         /// `ChangeMusicSet(index)`.
@@ -78,10 +74,6 @@ crate::abi::service_table! {
         pub show_industry_cargoes_window: extern "C" fn(IndustryType),
         /// `ShowMusicWindow()`.
         pub show_music_window: extern "C" fn(),
-        /// `ShowNetworkContentListWindow(cv, type1, type2)`. Each pointer in `infos[..count]` came
-        /// from `Box::into_raw(Box::new(ContentInfo))` and is adopted into a `ContentVector` (or
-        /// `nullptr` when `count == 0`).
-        pub show_network_content_list_window: extern "C" fn(*const *mut ContentInfo, usize, ContentType, ContentType),
         /// `ShowNewGRFInspectWindow(feature, index)`.
         pub show_newgrf_inspect_window: extern "C" fn(u8, u32),
         /// `ShowOrdersWindow(v)`.
@@ -241,23 +233,6 @@ pub fn show_town_directory() {
 /// `StartScenarioEditor` (`genworld.h`): start with a scenario editor. It goes with #1517.
 pub fn start_scenario_editor() {
     (openers().start_scenario_editor)();
-}
-
-/// `ShowNetworkContentListWindow` (`network/network_content.h`): show the content list window
-/// with the given records (empty to search by `type1` and `type2` instead). It goes with #1519.
-pub fn show_network_content_list_window(
-    content: Vec<Box<ContentInfo>>,
-    type1: ContentType,
-    type2: ContentType,
-) {
-    let infos: Vec<*mut ContentInfo> = content.into_iter().map(Box::into_raw).collect();
-    (openers().show_network_content_list_window)(infos.as_ptr(), infos.len(), type1, type2);
-}
-
-/// `BuildContentTypeStringList` (`network/network_content_gui.h`): update the content-type string
-/// list after a language change. It goes with #1519 PR 3.
-pub(crate) fn build_content_type_string_list() {
-    (openers().build_content_type_string_list)();
 }
 
 /// `BuildIndustriesLegend` (`smallmap_gui.h`): update the industry legend for the small map. It

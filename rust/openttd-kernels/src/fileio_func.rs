@@ -54,7 +54,7 @@ pub struct TarScannerModes(u8);
 crate::strong_typedef_type::impl_base!(TarScannerModes, u8; base);
 crate::base_bitset_type::impl_enum_bitset!(
     TarScannerModes, TarScannerMode, u8;
-    from_element, test
+    EMPTY, from_element, set, test
 );
 
 /// `PATHSEPCHAR`: `\` on Windows, else `/`.
