@@ -52,12 +52,15 @@ DEFAULT_SCREEN = (640, 480)
 
 
 def coverage_environment(env: Mapping[str, str]) -> dict[str, str]:
-    """Per-process gcov prefix for games launched without `game_launcher.py`."""
+    """Per-process gcov prefix for games launched without `game_launcher.py`. The folder
+    exists from the start, so one that stays empty is a game that wrote no counters."""
     prefix = env.get("OPENTTD_COVERAGE_PREFIX")
     if not prefix:
         return {}
+    folder = os.path.join(prefix, uuid.uuid4().hex)
+    os.makedirs(folder)
     return {
-        "GCOV_PREFIX": os.path.join(prefix, uuid.uuid4().hex),
+        "GCOV_PREFIX": folder,
         "GCOV_PREFIX_STRIP": "0",
         "GCOV_EXIT_AT_ERROR": "1",
     }

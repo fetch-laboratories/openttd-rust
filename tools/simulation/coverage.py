@@ -71,6 +71,7 @@ class Report(TypedDict):
     unique_lines: dict[str, list[tuple[str, int]]]
     baseline: NotRequired[dict[str, Any]]
     failed: NotRequired[dict[str, str]]
+    silent: NotRequired[dict[str, int]]
 
 
 def counts(lines: list[Line]) -> Counts:
@@ -205,6 +206,16 @@ def markdown(report: Report) -> str:
             "",
             *[f"- `{name}`: {reason}" for name, reason in failed.items()],
         ]
+    if silent := report.get("silent"):
+        text += [
+            "",
+            f"## Scenarios measured in part ({len(silent)})",
+            "",
+            "Games of theirs wrote no counters, as one that is killed does: a line that only",
+            "those games reach counts as not reached.",
+            "",
+            *[f"- `{name}`: {games} games" for name, games in silent.items()],
+        ]
     text += [
         "",
         f"## Scenarios with no unique original line ({len(zero)} of {len(report['unique_lines'])})",
@@ -238,9 +249,7 @@ def read_counters(tree: Path) -> Trace:
     command = ["gcov", "--json-format", "--stdout", "--branch-probabilities"]
     # Only the original's sources: the system headers are four fifths of the output.
     command += ["--relative-only", "--source-prefix", str(migration.REFERENCE)]
-    output = subprocess.run(
-        [*command, *map(str, objects)], cwd=tree, capture_output=True, check=True
-    ).stdout
+    output = gcov([*command, *map(str, objects)], tree)
     paths: dict[tuple[str, str], str | None] = {}
 
     def traces() -> Iterable[Trace]:
@@ -279,18 +288,26 @@ def read_counters(tree: Path) -> Trace:
     return merge(traces())
 
 
-def collect(prefix: Path, output: Path) -> None:
-    """Merge the counters of a scenario's games, read them and drop them."""
-    processes = sorted(prefix.iterdir())
-    if not processes or any(not list(process.rglob("*.gcda")) for process in processes):
+def gcov(command: list[str], folder: Path) -> bytes:
+    done = subprocess.run(command, cwd=folder, capture_output=True, check=False)
+    if done.returncode:
+        reason = done.stderr.decode(errors="replace").strip()[-500:]
+        raise RuntimeError(f"{command[0]} exited with {done.returncode}: {reason}")
+    return done.stdout
+
+
+def collect(prefix: Path, output: Path) -> int:
+    """Merge the counters of a scenario's games, read them and drop them. Returns how many
+    games wrote none."""
+    games = sorted(prefix.iterdir())
+    processes = [game for game in games if any(game.rglob("*.gcda"))]
+    if not processes:
         raise RuntimeError(f"Missing process coverage in {prefix}")
     merged = processes[0]
     for number, process in enumerate(processes[1:]):
         target = prefix / f"merged-{number}"
-        subprocess.run(
-            ["gcov-tool", "merge", str(merged), str(process), "-o", str(target)],
-            check=True,
-            capture_output=True,
+        gcov(
+            ["gcov-tool", "merge", str(merged), str(process), "-o", str(target)], prefix
         )
         shutil.rmtree(merged)
         shutil.rmtree(process)
@@ -300,6 +317,7 @@ def collect(prefix: Path, output: Path) -> None:
         raise RuntimeError(f"Empty original coverage: {output}")
     output.write_text(json.dumps(trace))
     shutil.rmtree(prefix)
+    return len(games) - len(processes)
 
 
 @dataclass(frozen=True)
@@ -369,9 +387,11 @@ def measure(scenario: Mapping[str, Any], original: Original) -> None:
 
 def measure_all(
     scenarios: list[core.Scenario], original: Original, jobs: int
-) -> dict[str, str]:
-    """Measure every scenario, and return why each that failed did: one failure ends no other."""
+) -> tuple[dict[str, str], dict[str, int]]:
+    """Measure every scenario; one failure ends no other. Returns why each that failed did,
+    and how many games of each other one wrote no counters."""
     failed: dict[str, str] = {}
+    silent: dict[str, int] = {}
     out = original.out
 
     def one(scenario: core.Scenario) -> None:
@@ -390,7 +410,9 @@ def measure_all(
                     shutil.rmtree(out / "runs" / name)
                     shutil.rmtree(profiles)
             # A process of its own: reading the counters is Python work.
-            reader.submit(collect, profiles, out / "traces" / f"{name}.json").result()
+            trace = out / "traces" / f"{name}.json"
+            if games := reader.submit(collect, profiles, trace).result():
+                silent[name] = games
         except Exception as error:  # noqa: BLE001
             failed[name] = f"{type(error).__name__}: {error}"
             print(f"coverage {name}: left out, {failed[name]}", flush=True)
@@ -402,7 +424,7 @@ def measure_all(
         concurrent.futures.ThreadPoolExecutor(jobs) as pool,
     ):
         list(pool.map(one, scenarios))
-    return dict(sorted(failed.items()))
+    return dict(sorted(failed.items())), dict(sorted(silent.items()))
 
 
 def read_trace(path: Path) -> Trace:
@@ -430,13 +452,26 @@ def show(run: Path, places: list[str]) -> list[str]:
     text = []
     for (file, number), found in sorted(hits.items()):
         source = (migration.REFERENCE / "src" / file).read_text().splitlines()
-        most = sorted(found, key=lambda name: (-found[name], name))[:5]
+        most = sorted(found, key=lambda name: (-found[name], name))
         text += [
             f"{file}:{number}: {source[number - 1].strip()}",
             f"    {len(found)} scenarios"
             + "".join(f", {name} {found[name]}" for name in most),
         ]
-    return text
+    return text + left_out(run)
+
+
+def left_out(run: Path) -> list[str]:
+    """What the run did not measure, which `show` must not pass off as not reached."""
+    report = json.loads((run / "report.json").read_text())
+    return [
+        f"{limit}: {', '.join(names)}"
+        for limit, names in (
+            ("Failed and not counted", report["failed"]),
+            ("Counted without the games that wrote no counters", report["silent"]),
+        )
+        if names
+    ]
 
 
 def newest_run() -> Path:
@@ -480,17 +515,15 @@ def main() -> int:
                 for scenario in scenarios:
                     if module.uses_ai(scenario):
                         scenario["scenario_ai"] = str(frozen)
-        failed = measure_all(
+        failed, silent = measure_all(
             scenarios, Original(binary, runtime, out, args.timeout), args.jobs
         )
         traces = sorted((out / "traces").glob("*.json"))
-        if not traces:
-            raise RuntimeError("No scenario was measured")
         report = summarize(
             merge(map(read_trace, traces)),
             ((path.stem, read_trace(path)) for path in traces),
         )
-        report.update(baseline=migration.BASELINE, failed=failed)
+        report.update(baseline=migration.BASELINE, failed=failed, silent=silent)
         (out / "report.json").write_text(json.dumps(report, indent=2) + "\n")
         (out / "summary.md").write_text(markdown(report))
         migration.ensure_reference()

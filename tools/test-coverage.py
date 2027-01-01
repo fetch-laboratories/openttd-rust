@@ -10,6 +10,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from typing import cast
 from unittest.mock import patch
 
@@ -70,7 +71,9 @@ class CoverageTests(unittest.TestCase):
                         check=True,
                     )
                 with patch.object(coverage.migration, "REFERENCE", root):
-                    coverage.collect(prefix, root / f"{name}.json")
+                    # A game that was killed leaves its folder empty.
+                    (prefix / "killed").mkdir()
+                    self.assertEqual(coverage.collect(prefix, root / f"{name}.json"), 1)
                 self.assertFalse(prefix.exists())
                 traces[name] = coverage.read_trace(root / f"{name}.json")
             merged = coverage.merge(traces.values())
@@ -169,6 +172,36 @@ class CoverageTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "Missing process coverage"):
                 coverage.collect(root, root / "report.json")
 
+    def test_a_game_that_ends_by_exit_writes_its_counters(self) -> None:
+        """The original's crash handler calls `_exit`, which skips gcov's own writing."""
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "game.cpp").write_text(
+                "#include <unistd.h>\nint main() { _exit(2); }\n"
+            )
+            execution = SimpleNamespace(
+                run=lambda _, command: subprocess.run(command, check=True)
+            )
+            exit_object = root / "exit.o"
+            with patch.object(coverage.migration, "COVERAGE_EXIT", exit_object):
+                coverage.migration.build_coverage_exit(
+                    cast(coverage.migration.Execution, execution)
+                )
+            for name, extra in (
+                ("plain", []),
+                ("wrapped", ["-Wl,--wrap=_exit", str(exit_object)]),
+            ):
+                subprocess.run(
+                    ["g++", "--coverage", "game.cpp", *extra, "-o", name],
+                    cwd=root,
+                    check=True,
+                )
+                env = dict(os.environ, GCOV_PREFIX=str(root / f"{name}-counters"))
+                done = subprocess.run([str(root / name)], env=env, check=False)
+                self.assertEqual(done.returncode, 2)
+                counters = list((root / f"{name}-counters").rglob("*.gcda"))
+                self.assertEqual(len(counters), int(name == "wrapped"))
+
     def test_missing_notes_fail(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             data = Path(directory) / "game/gone/a.gcda"
@@ -195,7 +228,7 @@ class CoverageTests(unittest.TestCase):
                 patch.object(coverage.core, "run_scenario", side_effect=run),
                 contextlib.redirect_stdout(io.StringIO()),
             ):
-                failed = coverage.measure_all(
+                failed, silent = coverage.measure_all(
                     cast(list[coverage.core.Scenario], scenarios),
                     coverage.Original(root / "game", root, root, timeout=1),
                     jobs=1,
@@ -205,16 +238,20 @@ class CoverageTests(unittest.TestCase):
             self.assertTrue((root / "runs/broken/result.json").is_file())
             # The last run passed, and left no counters here.
             self.assertIn("Missing process coverage", failed["town-data-import"])
+            self.assertEqual(silent, {})
             text = coverage.markdown(
                 {
                     "totals": coverage.counts([]),
                     "files": [],
                     "unique_lines": {},
                     "failed": failed,
+                    "silent": {"killed": 2},
                 }
             )
             self.assertIn("which failed (2)", text)
             self.assertIn("- `broken`: RuntimeError", text)
+            self.assertIn("measured in part (1)", text)
+            self.assertIn("- `killed`: 2 games", text)
 
     def test_show_names_the_scenarios_that_reach_a_line(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -222,7 +259,8 @@ class CoverageTests(unittest.TestCase):
             (root / "src").mkdir()
             (root / "traces").mkdir()
             (root / "src/a.cpp").write_text("one\n\ttwo\nthree\n")
-            for name, count in (("first", 2), ("second", 7), ("third", 0)):
+            names = [f"s{number}" for number in range(8)]
+            for count, name in enumerate(names):
                 lines = [
                     {
                         "line_number": number,
@@ -235,14 +273,19 @@ class CoverageTests(unittest.TestCase):
                 (root / f"traces/{name}.json").write_text(
                     json.dumps({"a.cpp": {"lines": lines, "functions": []}})
                 )
+            (root / "report.json").write_text(
+                json.dumps({"failed": {"broken": "why"}, "silent": {"s0": 1}})
+            )
             with patch.object(coverage.migration, "REFERENCE", root):
                 self.assertEqual(
                     coverage.show(root, ["src/a.cpp:1-2", "a.cpp:3"]),
                     [
                         "a.cpp:2: two",
-                        "    2 scenarios, second 7, first 2",
+                        "    7 scenarios, s7 7, s6 6, s5 5, s4 4, s3 3, s2 2, s1 1",
                         "a.cpp:3: three",
                         "    0 scenarios",
+                        "Failed and not counted: broken",
+                        "Counted without the games that wrote no counters: s0",
                     ],
                 )
                 with self.assertRaisesRegex(SystemExit, "no measured source"):
