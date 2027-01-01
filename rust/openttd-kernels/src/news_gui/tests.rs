@@ -85,7 +85,7 @@ fn setup_normal_game() {
 fn set_display(r#type: NewsType, display: NewsDisplay) {
     let name = news_type_data(r#type).name;
     let sd = get_setting_from_name(name).expect("news_display setting exists");
-    sd.write_int(std::ptr::null_mut(), i32::from(display.to_underlying()));
+    sd.write_int(std::ptr::null_mut(), i32::from(display as u8));
 }
 
 fn add_item(r#type: NewsType, style: NewsStyle, ref1: NewsReference) -> NewsId {

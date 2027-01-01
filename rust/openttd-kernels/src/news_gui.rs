@@ -25,7 +25,7 @@ use crate::news_type::{
     AdviceType, NewsDisplay, NewsFlag, NewsItem, NewsReference, NewsStyle, NewsType, NewsTypeData,
 };
 use crate::openttd::GameMode;
-use crate::services_assert::{native_assert, not_reached};
+use crate::services_assert::native_assert;
 use crate::session::game_mode;
 use crate::settings_type::settings_client;
 use crate::sound::snd_play_fx;
@@ -371,7 +371,6 @@ fn move_to_next_ticker_item() {
                 NewsDisplay::Full => {
                     // Show newspaper, skipped here.
                 }
-                _ => not_reached(),
             }
         }
         None
@@ -442,7 +441,6 @@ fn move_to_next_news_item() {
                     // Show newspaper.
                     return Some((id, r#type, ni.style));
                 }
-                _ => not_reached(),
             }
         }
         None

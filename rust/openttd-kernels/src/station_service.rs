@@ -368,7 +368,7 @@ fn show_reject_or_accept_news(st: *mut BaseStation, cargoes: CargoTypes, reject:
             headline,
             NewsType::Acceptance,
             NewsStyle::Small,
-            NewsFlag::InColour.into(),
+            crate::news_type::NewsFlags::from_element(NewsFlag::InColour),
         )
     });
 }

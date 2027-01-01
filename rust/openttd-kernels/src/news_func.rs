@@ -115,10 +115,9 @@ pub(crate) fn services() -> &'static Services {
     SERVICES.get().copied().unwrap_or(&UNBOUND)
 }
 
-/// `AddNewsItem`: add a new news item to be shown.
-pub(crate) fn add_news_item(args: AddNewsItemArgs) {
-    crate::news_gui::add_news_item(args);
-}
+pub(crate) use crate::news_gui::{
+    add_news_item, delete_industry_news, delete_station_news, delete_vehicle_news,
+};
 
 /// The flags of the thin news items below.
 const THIN_FLAGS: NewsFlags = NewsFlags::new(&[NewsFlag::NoTransparency, NewsFlag::Shaded]);
@@ -208,22 +207,6 @@ pub(crate) fn add_industry_news_item(
         ref1: NewsReference::Industry(industry),
         ..AddNewsItemArgs::new(headline, r#type, NewsStyle::Thin, THIN_FLAGS)
     });
-}
-
-/// `DeleteVehicleNews`: remove news regarding given vehicle; `AdviceType::Invalid`, the
-/// original's default, removes all of them.
-pub(crate) fn delete_vehicle_news(vid: VehicleID, advice_type: AdviceType) {
-    crate::news_gui::delete_vehicle_news(vid, advice_type);
-}
-
-/// `DeleteStationNews`: remove news regarding given station.
-pub(crate) fn delete_station_news(sid: StationID) {
-    crate::news_gui::delete_station_news(sid);
-}
-
-/// `DeleteIndustryNews`: remove news regarding given industry.
-pub(crate) fn delete_industry_news(iid: IndustryID) {
-    crate::news_gui::delete_industry_news(iid);
 }
 
 /// Recording news, string and script event tables shared by the tests of every caller.

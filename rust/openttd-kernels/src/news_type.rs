@@ -155,24 +155,17 @@ impl NewsFlags {
         set
     }
 }
-impl From<NewsFlag> for NewsFlags {
-    fn from(flag: NewsFlag) -> Self {
-        Self::from_element(flag)
-    }
-}
 
 /// News display options (`NewsDisplay`).
-#[repr(transparent)]
+#[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct NewsDisplay(u8);
-crate::enum_type::impl_underlying!(NewsDisplay, u8; to_underlying, from_underlying);
-impl NewsDisplay {
+pub(crate) enum NewsDisplay {
     /// Only show a reminder in the status bar.
-    pub const Off: Self = Self(0);
+    Off = 0,
     /// Show ticker.
-    pub const Summary: Self = Self(1);
+    Summary = 1,
     /// Show newspaper.
-    pub const Full: Self = Self(2);
+    Full = 2,
 }
 
 /// Per-`NewsType` data (`NewsTypeData`).
@@ -193,18 +186,18 @@ impl NewsTypeData {
     }
 
     /// `NewsTypeData::GetDisplay`: return the news display option.
-    #[expect(
-        clippy::cast_possible_truncation,
-        clippy::cast_sign_loss,
-        reason = "NewsTypeData::GetDisplay casts IntSettingDesc::Read (int32_t) to NewsDisplay (uint8_t)"
-    )]
     pub(crate) fn get_display(&self) -> NewsDisplay {
         let sd = get_setting_from_name(self.name);
         native_assert!(sd.is_some_and(|sd| sd.int().is_some()));
         let value = sd
             .expect("news_display setting exists")
             .read_int(std::ptr::null_mut());
-        NewsDisplay::from_underlying(value as u8)
+        match value {
+            0 => NewsDisplay::Off,
+            1 => NewsDisplay::Summary,
+            2 => NewsDisplay::Full,
+            _ => crate::services_assert::not_reached(),
+        }
     }
 }
 
