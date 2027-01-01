@@ -6,7 +6,9 @@
  */
 
 //! GUI for settings (`settings_gui.cpp`): the window of a readme, a changelog or a license beside a
-//! base set. The others are still C++ (#1517).
+//! base set, and the custom currency window. `GameOptionsWindow` is still C++ (#1517).
+
+pub(crate) mod custom_currency;
 
 use crate::textfile_gui::{TextfileSource, TextfileWindow, close_textfile_of};
 use openttd_kernels::gui_api::{

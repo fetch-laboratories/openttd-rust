@@ -22,7 +22,7 @@ use crate::command::PostedCommand;
 use crate::company_type::CompanyID;
 use crate::console_func::iconsole_print;
 use crate::console_type::{CC_DEFAULT, CC_ERROR, CC_HELP, CC_INFO};
-use crate::currency::{Currencies, currency_spec};
+use crate::currency::get_custom_currency;
 use crate::debug::Bytes;
 use crate::game_state::GameState;
 use crate::gamelog;
@@ -940,8 +940,7 @@ pub(crate) fn win32_settings() -> SettingTable {
 
 /// `&GetCustomCurrency()`: the object of `_currency_settings`.
 pub(crate) fn custom_currency() -> *mut c_void {
-    let index = usize::from(Currencies::CURRENCY_CUSTOM.to_underlying());
-    currency_spec(index).as_ptr().cast()
+    get_custom_currency().as_ptr().cast()
 }
 
 /// `GetSettingFromName(name, settings)`: given a name of setting, return a setting description

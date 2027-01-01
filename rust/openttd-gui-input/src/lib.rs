@@ -25,9 +25,39 @@
 
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 
+use std::ffi::{CStr, c_char, c_void};
+use std::net::SocketAddrV4;
+
 mod clock;
 #[cfg(not(test))]
 mod exports;
 mod peer;
 mod screen;
 mod script;
+
+/// IPv4 address family (`AF_INET` on Linux).
+pub(crate) const AF_INET: u16 = 2;
+
+/// Encode an IPv4 socket address as a 16-byte Linux `struct sockaddr_in`.
+pub(crate) fn encode_ipv4(address: SocketAddrV4) -> [u8; 16] {
+    let mut bytes = [0_u8; 16];
+    bytes[..2].copy_from_slice(&AF_INET.to_ne_bytes());
+    bytes[2..4].copy_from_slice(&address.port().to_be_bytes());
+    bytes[4..8].copy_from_slice(&address.ip().octets());
+    bytes
+}
+
+/// The function that this library's own `name` hides, or one that it only calls (`RTLD_NEXT`).
+#[expect(unsafe_code, reason = "a search by name in the loaded libraries")]
+pub(crate) fn next_symbol(name: &CStr) -> Result<*mut c_void, String> {
+    unsafe extern "C" {
+        fn dlsym(handle: *mut c_void, name: *const c_char) -> *mut c_void;
+    }
+    let rtld_next = std::ptr::without_provenance_mut(usize::MAX);
+    // SAFETY: The name ends with a zero byte, and RTLD_NEXT is a handle that dlsym defines.
+    let found = unsafe { dlsym(rtld_next, name.as_ptr()) };
+    if found.is_null() {
+        return Err(format!("no function {name:?}"));
+    }
+    Ok(found)
+}

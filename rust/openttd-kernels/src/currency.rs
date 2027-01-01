@@ -43,9 +43,11 @@ use crate::timer_game_calendar::CalendarYear;
 use crate::timer_game_common::calendar_year;
 
 /// `CF_NOEURO`: currency never switches to the Euro (as far as known).
-const CF_NOEURO: CalendarYear = CalendarYear::from_base(0);
+pub const CF_NOEURO: CalendarYear = CalendarYear::from_base(0);
 /// `CF_ISEURO`: currency _is_ the Euro.
 const CF_ISEURO: CalendarYear = CalendarYear::from_base(1);
+/// `MIN_EURO_YEAR`: the earliest year custom currencies may switch to the Euro.
+pub const MIN_EURO_YEAR: CalendarYear = CalendarYear::from_base(2000);
 
 /// `Currencies`: this enum gives the currencies a unique id which must be maintained for
 /// savegame compatibility and in order to refer to them quickly, especially for referencing
@@ -290,6 +292,12 @@ fn current_currency_spec() -> CurrencySpecRef {
     currency_spec(usize::from(settings_game().locale.currency.get()))
 }
 
+/// `GetCustomCurrency`: get the custom currency.
+#[must_use]
+pub fn get_custom_currency() -> CurrencySpecRef {
+    currency_spec(usize::from(Currencies::CURRENCY_CUSTOM.to_underlying()))
+}
+
 /// `GetCurrency`: the currency of `GetGameSettings()`, which in the main menu are the settings for
 /// a new game.
 #[must_use]
@@ -310,7 +318,8 @@ impl CurrencySpecRef {
         self => self.0;
         /// `CurrencySpec::rate`: the conversion rate compared to the base currency.
         @public both rate, set_rate: u16;
-        both to_euro, set_to_euro: CalendarYear;
+        /// `CurrencySpec::to_euro`: year of switching to the Euro.
+        @public both to_euro, set_to_euro: CalendarYear;
         both symbol_pos, set_symbol_pos: u8;
         set name, set_name: StringID;
     }
@@ -319,32 +328,35 @@ impl CurrencySpecRef {
 #[expect(unsafe_code, reason = "views and assigns a text of the live record")]
 impl CurrencySpecRef {
     /// `separator`, until it is assigned.
-    pub(crate) fn separator(self) -> ByteSpan {
+    #[must_use]
+    pub fn separator(self) -> ByteSpan {
         // SAFETY: The module's contract; the borrow ends with the call.
         ByteSpan::of(unsafe { (*self.0).separator.as_slice() })
     }
     /// `prefix`, until it is assigned.
-    pub(crate) fn prefix(self) -> ByteSpan {
+    #[must_use]
+    pub fn prefix(self) -> ByteSpan {
         // SAFETY: As in `separator`.
         ByteSpan::of(unsafe { (*self.0).prefix.as_slice() })
     }
     /// `suffix`, until it is assigned.
-    pub(crate) fn suffix(self) -> ByteSpan {
+    #[must_use]
+    pub fn suffix(self) -> ByteSpan {
         // SAFETY: As in `separator`.
         ByteSpan::of(unsafe { (*self.0).suffix.as_slice() })
     }
     /// `separator = value`.
-    pub(crate) fn set_separator(self, value: &[u8]) {
+    pub fn set_separator(self, value: &[u8]) {
         // SAFETY: The module's contract: the live record's text.
         unsafe { owned_bytes::assign(&raw mut (*self.0).separator, ByteSpan::of(value)) };
     }
     /// `prefix = value`.
-    pub(crate) fn set_prefix(self, value: &[u8]) {
+    pub fn set_prefix(self, value: &[u8]) {
         // SAFETY: As in `set_separator`.
         unsafe { owned_bytes::assign(&raw mut (*self.0).prefix, ByteSpan::of(value)) };
     }
     /// `suffix = value`.
-    pub(crate) fn set_suffix(self, value: &[u8]) {
+    pub fn set_suffix(self, value: &[u8]) {
         // SAFETY: As in `set_separator`.
         unsafe { owned_bytes::assign(&raw mut (*self.0).suffix, ByteSpan::of(value)) };
     }

@@ -607,6 +607,32 @@ class GuiTests(unittest.TestCase):
             with self.assertRaises(FileNotFoundError):
                 gui.original_problems("gui-test", run["dir"], "plain")
 
+    def test_joined_peer_requires_traffic_and_allow_list_round_trips(self) -> None:
+        # `joined` alone does not count as the original sending traffic to a peer.
+        self.assertEqual(
+            gui.gui_network.unasked(["10 2 guest joined"], ["guest"], ()),
+            ["the original sent nothing to guest"],
+        )
+        self.assertEqual(
+            gui.gui_network.unasked(
+                ["10 2 guest joined", "12 2 guest 03000a"], ["guest"], ()
+            ),
+            [],
+        )
+        # `set_allow_list` replaces `allow_list` on named companies without touching others.
+        raw = savegame.uncompressed(gui.COMPANIES_SAVE.read_bytes())
+        key = gui.gui_network.Admission.GUEST_KEY
+        patched = savegame.set_allow_list(raw, {0: (key,), 1: (key,)})
+        chunks = savegame.parse_save(patched)
+        rows = savegame.rows(chunks, "PLYR")
+        self.assertEqual(rows[0]["allow_list[0]/key"], key)
+        self.assertEqual(rows[1]["allow_list[0]/key"], key)
+        # Replacing a non-empty allow list shrinks or changes it cleanly.
+        cleared = savegame.set_allow_list(patched, {0: ()})
+        cleared_rows = savegame.rows(savegame.parse_save(cleared), "PLYR")
+        self.assertNotIn("allow_list[0]/key", cleared_rows[0])
+        self.assertEqual(cleared_rows[1]["allow_list[0]/key"], key)
+
     def test_the_mode_without_a_command_log_claims_nothing_about_commands(self) -> None:
         self.game("reference", self.FRAMES)
         run = self.game("candidate", self.FRAMES, settings="zoom = 2")

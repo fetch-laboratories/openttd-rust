@@ -14,33 +14,6 @@
 
 struct MusicSongInfo;
 
-/** Base of the music drivers that are C++ objects, those of Windows. Rust (music_driver.rs) calls them. */
-class NativeMusicDriver : public Driver {
-public:
-	/**
-	 * Play a particular song.
-	 * @param song The information for the song to play.
-	 */
-	virtual void PlaySong(const MusicSongInfo &song) = 0;
-
-	/**
-	 * Stop playing the current song.
-	 */
-	virtual void StopSong() = 0;
-
-	/**
-	 * Are we currently playing a song?
-	 * @return True if a song is being played.
-	 */
-	virtual bool IsSongPlaying() = 0;
-
-	/**
-	 * Set the volume, if possible.
-	 * @param vol The new volume.
-	 */
-	virtual void SetVolume(uint8_t vol) = 0;
-};
-
 /** The active music driver, whose calls Rust passes on. */
 class MusicDriver {
 public:

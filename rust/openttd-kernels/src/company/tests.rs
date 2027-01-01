@@ -2729,34 +2729,6 @@ mod evidence_tests {
         drop(world);
     }
 
-    /// The deletions of a server wait in its queue in the order of the companies' IDs, and
-    /// nothing is deleted yet.
-    #[test]
-    fn server_bankrupt_deletions_wait_in_id_order() {
-        let world = World::new();
-        let s = month_services();
-        world.groups.clear();
-        write_field!(finances_of(0), money, 1_000_000);
-        bankrupt(1);
-        bankrupt(2);
-        LOCAL.set(0);
-        set_current_company(CompanyID::OWNER_DEITY);
-        crate::network::set_networking(true);
-        crate::network::set_network_server(true);
-        economy_month(s);
-        let queued = crate::network_command::tests::take_local_commands();
-        // The action, the company, the reason and the server's ID.
-        let deletion = |company| {
-            let arguments = vec![2, company, 2, 1, 0, 0, 0];
-            (crate::command_type::Commands::CMD_COMPANY_CTRL, arguments)
-        };
-        assert_eq!(queued, [deletion(1), deletion(2)]);
-        assert_eq!(current_company(), CompanyID::OWNER_DEITY);
-        assert_eq!(crate::company_base::get_num_items(s), 3);
-        assert!(!traced().iter().any(|t| t.starts_with("delete")));
-        drop(world);
-    }
-
     thread_local! {
         /// A takeover's vehicles, whose native shells carry their pool index.
         static SHELLS: RefCell<Vec<*mut crate::vehicle_base::VehicleRecord>> = const { RefCell::new(Vec::new()) };

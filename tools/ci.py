@@ -1584,12 +1584,13 @@ def listed_runs(
         start = start.replace(tzinfo=timezone.utc)
     end = until or datetime.now(timezone.utc)
     span = quote(f"{utc_stamp(start)}..{utc_stamp(end)}")
+    sep = "&" if "?" in listing else "?"
     pages: list[RunsPage] = json.loads(
         gh(
             "api",
             "--paginate",
             "--slurp",
-            f"repos/{repository}/{listing}&created={span}&per_page=100",
+            f"repos/{repository}/{listing}{sep}created={span}&per_page=100",
         )
     )
     runs = [run for page in pages for run in page["workflow_runs"]]
@@ -3922,21 +3923,52 @@ def control(repository: str, run: dict, branches: dict[int, str]) -> bool:
     return branches[number].startswith(CONTROL)
 
 
+def failed_attempts(repository: str, run: dict) -> list[int]:
+    """Every attempt number of `run` whose conclusion is in FAILED."""
+    latest = int(run.get("run_attempt", 1) or 1)
+    attempts: list[int] = []
+    if latest > 1:
+        for attempt in range(1, latest):
+            prior = api(repository, f"actions/runs/{run['id']}/attempts/{attempt}")
+            if prior.get("conclusion") in FAILED:
+                attempts.append(attempt)
+    if run.get("conclusion") in FAILED:
+        attempts.append(latest)
+    return attempts
+
+
 def failures(args: argparse.Namespace) -> None:
-    """Count failed workflow runs since a date, leaving out negative controls."""
+    """Count failed workflow attempts since a date, leaving out negative controls."""
     repository = repository_of(args.repo)
     runs = [
-        cast(dict, run)
-        for status in FAILED
-        for run in listed_runs(repository, f"actions/runs?status={status}", args.since)
+        cast(dict, run) for run in listed_runs(repository, "actions/runs", args.since)
     ]
     branches: dict[int, str] = {}
-    controls = [run for run in runs if control(repository, run, branches)]
-    counted = runs if args.controls else [run for run in runs if run not in controls]
-    for run in counted:
-        print(f"{run['html_url']} {run['name']}: {run.get('display_title')}")
-    left = "" if args.controls else f", leaving out {len(controls)} on {CONTROL}"
-    print(f"{len(counted)} failed runs since {args.since}{left}")
+    all_entries: list[tuple[dict, int]] = []
+    control_entries: list[tuple[dict, int]] = []
+    for run in runs:
+        attempts = failed_attempts(repository, run)
+        if not attempts:
+            continue
+        is_control = control(repository, run, branches)
+        for attempt in attempts:
+            entry = (run, attempt)
+            all_entries.append(entry)
+            if is_control:
+                control_entries.append(entry)
+    counted = (
+        all_entries
+        if args.controls
+        else [entry for entry in all_entries if entry not in control_entries]
+    )
+    for run, attempt in counted:
+        latest = int(run.get("run_attempt", 1) or 1)
+        url = f"{run['html_url']}/attempts/{attempt}" if latest > 1 else run["html_url"]
+        print(f"{url} {run['name']}: {run.get('display_title')}")
+    left = "" if args.controls else f", leaving out {len(control_entries)} on {CONTROL}"
+    run_count = len({run.get("id", id(run)) for run, _ in counted})
+    runs_note = f" ({run_count} runs)" if run_count != len(counted) else ""
+    print(f"{len(counted)} failed attempts{runs_note} since {args.since}{left}")
 
 
 def report_status(path: Path) -> None:

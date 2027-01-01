@@ -45,9 +45,9 @@ def steps(workflow: Workflow) -> list[Step]:
     return [step for job in workflow["jobs"].values() for step in job["steps"]]
 
 
-def run_lines(prefix: str) -> list[str]:
+def run_lines(prefix: str, workflow: Path = WORKFLOW) -> list[str]:
     """Each line of a Quick `run:` step that starts with prefix, in order."""
-    quick = yaml.safe_load(WORKFLOW.read_text())
+    quick = yaml.safe_load(workflow.read_text())
     lines = [
         line.strip()
         for step in steps(quick)
@@ -55,18 +55,18 @@ def run_lines(prefix: str) -> list[str]:
         if line.strip().startswith(prefix)
     ]
     if not lines:
-        raise ValueError(f"Quick runs no {prefix!r} command; read {WORKFLOW}")
+        raise ValueError(f"Quick runs no {prefix!r} command; read {workflow}")
     return lines
 
 
-def ruff_lines() -> list[str]:
+def ruff_lines(workflow: Path = WORKFLOW) -> list[str]:
     """Quick's own Ruff commands, so local checks cannot drift from it."""
-    return run_lines("uvx --from ruff")
+    return run_lines("uvx --from ruff", workflow)
 
 
-def ty_line() -> str:
+def ty_line(workflow: Path = WORKFLOW) -> str:
     """Quick's own pinned ty command."""
-    return run_lines("uvx ty@")[0]
+    return run_lines("uvx ty@", workflow)[0]
 
 
 # Quick's step that runs every tools/test-*.py in parallel (largest files first)
