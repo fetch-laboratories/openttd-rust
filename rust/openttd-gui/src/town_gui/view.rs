@@ -207,18 +207,13 @@ impl TownViewWindow {
         let cargo_rows = 1
             + town_production_cargoes(TownProductionEffect::TPE_PASSENGERS).len()
             + town_production_cargoes(TownProductionEffect::TPE_MAIL).len();
-        #[expect(
-            clippy::cast_possible_truncation,
-            reason = "at most 1 + 2 * NUM_CARGO rows fit in uint"
-        )]
-        let mut aimed_height = (cargo_rows as u32).wrapping_mul(line_height);
+        let mut aimed_height = u32::try_from(cargo_rows)
+            .expect("at most 1 + 2 * NUM_CARGO rows")
+            .wrapping_mul(line_height);
 
         let xy = town.xy();
         let population = town.population();
-        let (tile_height, tropic_zone) = {
-            let world = World::new(shared());
-            (world.tile_height(xy), world.get_tropic_zone(xy))
-        };
+        let world = World::new(shared());
 
         let mut first = true;
         for raw in TownAcceptanceEffect::TAE_BEGIN.to_underlying()
@@ -230,12 +225,12 @@ impl TownViewWindow {
                 continue;
             }
             if goal == TOWN_GROWTH_WINTER
-                && (tile_height < i32::from(lowest_snow_line()) || population <= 90)
+                && (world.tile_height(xy) < i32::from(lowest_snow_line()) || population <= 90)
             {
                 continue;
             }
             if goal == TOWN_GROWTH_DESERT
-                && (tropic_zone != TropicZone::TROPICZONE_DESERT || population <= 60)
+                && (world.get_tropic_zone(xy) != TropicZone::TROPICZONE_DESERT || population <= 60)
             {
                 continue;
             }
@@ -277,10 +272,7 @@ impl TownViewWindow {
     fn draw_required_cargoes(town: TownRef, tr: &mut Rect, line_height: i32) {
         let xy = town.xy();
         let population = town.population();
-        let (tile_height, tropic_zone) = {
-            let world = World::new(shared());
-            (world.tile_height(xy), world.get_tropic_zone(xy))
-        };
+        let world = World::new(shared());
 
         let mut first = true;
         for raw in TownAcceptanceEffect::TAE_BEGIN.to_underlying()
@@ -292,12 +284,12 @@ impl TownViewWindow {
                 continue;
             }
             if goal == TOWN_GROWTH_WINTER
-                && (tile_height < i32::from(lowest_snow_line()) || population <= 90)
+                && (world.tile_height(xy) < i32::from(lowest_snow_line()) || population <= 90)
             {
                 continue;
             }
             if goal == TOWN_GROWTH_DESERT
-                && (tropic_zone != TropicZone::TROPICZONE_DESERT || population <= 60)
+                && (world.get_tropic_zone(xy) != TropicZone::TROPICZONE_DESERT || population <= 60)
             {
                 continue;
             }
@@ -322,7 +314,9 @@ impl TownViewWindow {
                 if old_act == 0 {
                     string = STR_TOWN_VIEW_CARGO_FOR_TOWNGROWTH_REQUIRED_GENERAL;
 
-                    if goal == TOWN_GROWTH_WINTER && tile_height < i32::from(get_snow_line()) {
+                    if goal == TOWN_GROWTH_WINTER
+                        && world.tile_height(xy) < i32::from(get_snow_line())
+                    {
                         string = STR_TOWN_VIEW_CARGO_FOR_TOWNGROWTH_REQUIRED_WINTER;
                     }
                 }
@@ -352,7 +346,7 @@ impl TownViewWindow {
 
 impl WindowHandler for TownViewWindow {
     fn close(&self, w: WindowRef, _data: i32) {
-        set_viewport_catchment_town(Some(TownRef::get(self.town_id)), false);
+        set_viewport_catchment_town(Some(self.town_id), false);
         w.base_close();
     }
 
@@ -508,7 +502,7 @@ impl WindowHandler for TownViewWindow {
 
             WID_TV_CATCHMENT => {
                 set_viewport_catchment_town(
-                    Some(TownRef::get(self.town_id)),
+                    Some(self.town_id),
                     !w.is_widget_lowered(WID_TV_CATCHMENT),
                 );
             }

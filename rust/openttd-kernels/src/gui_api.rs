@@ -1342,7 +1342,6 @@ pub use crate::town::house::get_house_name;
 pub use crate::town::names::generate_town_name_interactive;
 pub use crate::town::names::get_town_name;
 pub use crate::town::record::TownRef;
-pub use crate::town::record::town_count;
 pub use crate::town::spatial::closest_town_id_from_tile;
 pub use crate::town::spatial::show_local_authority;
 pub use crate::town::town_pool_num_items;

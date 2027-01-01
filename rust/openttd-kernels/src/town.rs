@@ -405,8 +405,7 @@ pub(crate) unsafe fn population(state: *const Town) -> u32 {
 /// # Safety
 /// The caller supplies a live owner; this immediate copied read retains no borrow.
 pub(crate) unsafe fn num_houses(state: *const Town) -> u32 {
-    // SAFETY: Caller establishes owner lifetime and serialized access.
-    unsafe { (*state).cache.num_houses }
+    record::num_houses(state)
 }
 /// `GetTownRadiusGroup` over live canonical town fields. No owner borrow crosses
 /// a callback. The caller supplies the original live town and valid tile.

@@ -206,7 +206,7 @@ impl TownAuthorityWindow {
 
     /// `DrawRatings`: draw the contents of the ratings panel. May request a resize of the window
     /// if the contents does not fit.
-    fn draw_ratings(&self, w: WindowRef) {
+    fn draw_ratings(&self, w: WindowRef, town: TownRef) {
         let dims = widget_dimensions();
         let mut r = w
             .widget(WID_TA_RATING_INFO)
@@ -250,7 +250,6 @@ impl TownAuthorityWindow {
             rtl,
         );
 
-        let town = TownRef::get(self.town_id);
         let have_ratings = town.have_ratings();
         let exclusivity = town.exclusivity();
 
@@ -388,7 +387,7 @@ impl WindowHandler for TownAuthorityWindow {
 
         w.draw_widgets();
         if !w.is_shaded() {
-            self.draw_ratings(w);
+            self.draw_ratings(w, town);
             self.draw_actions(w);
         }
     }

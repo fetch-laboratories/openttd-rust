@@ -448,14 +448,6 @@ public:
 	/** Do all things to make a button look clicked and mark it to be unclicked in a few ticks. */
 	void HandleButtonClick(WidgetID widget) { openttd_rust_window_handle_button_click(this, widget); }
 
-	int GetRowFromWidget(int clickpos, WidgetID widget, int padding, int line_height = -1) const { return openttd_rust_window_get_row_from_widget(this, clickpos, widget, padding, line_height); }
-
-	/**
-	 * Raise the buttons of the window.
-	 * @param autoraise Raise only the push buttons of the window.
-	 */
-	void RaiseButtons(bool autoraise = false) { openttd_rust_window_raise_buttons(this, autoraise); }
-
 	/**
 	 * Sets the enabled/disabled status of a list of widgets.
 	 * By default, widgets are enabled.
@@ -747,7 +739,6 @@ public:
 
 	/**
 	 * Called after the window got resized.
-	 * For nested windows with a viewport, call NWidgetViewport::UpdateViewportCoordinates.
 	 */
 	virtual void OnResize() {}
 

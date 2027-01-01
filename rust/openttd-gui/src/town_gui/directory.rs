@@ -25,7 +25,7 @@ use openttd_kernels::gui_api::{
     draw_string_in, game_mode, get_height, get_param_max_digits, get_sprite_size, get_string,
     get_string_bounding_box, get_string_id_bounding_box, get_string_list_bounding_box,
     get_world_population, gui_zoom, local_company, maxdim, new_window, scroll_main_window_to_tile,
-    sort_button_width, town_count, widget_dimensions,
+    sort_button_width, town_pool_num_items, widget_dimensions,
 };
 use openttd_kernels::openttd::GameMode;
 use openttd_kernels::services_assert::{native_assert, shared};
@@ -214,7 +214,7 @@ impl TownDirectoryWindow {
         self.towns.with_mut(|towns| {
             if towns.need_rebuild() {
                 towns.clear();
-                towns.reserve(town_count());
+                towns.reserve(town_pool_num_items());
 
                 self.string_filter.with_mut(|filter| {
                     let empty = filter.is_empty();
@@ -269,7 +269,10 @@ impl WindowHandler for TownDirectoryWindow {
                 let shown = i64::from(w.scrollbar(WID_TD_SCROLLBAR).count());
                 get_string(
                     STR_TOWN_DIRECTORY_CAPTION,
-                    [Integer(shown.cast_unsigned()), Integer(town_count() as u64)],
+                    [
+                        Integer(shown.cast_unsigned()),
+                        Integer(town_pool_num_items() as u64),
+                    ],
                 )
             }
 
@@ -403,7 +406,9 @@ impl WindowHandler for TownDirectoryWindow {
                 let max_value = get_param_max_digits(8, FontSize::FS_NORMAL);
                 self.towns.with(|towns| {
                     for &town_id in towns.iter() {
-                        let t = TownRef::get(town_id);
+                        let t = TownRef::get_if_valid(town_id.base().into());
+                        native_assert!(t.is_some());
+                        let t = t.expect("town directory row points to a live town");
                         let label = Self::get_town_string(t, max_value);
                         d = maxdim(d, get_string_bounding_box(&label, FontSize::FS_NORMAL));
                     }
@@ -464,17 +469,18 @@ impl WindowHandler for TownDirectoryWindow {
 
             WID_TD_LIST => {
                 // Click on Town Matrix
-                let clicked = self.towns.with(|towns| {
+                let Some(town_id) = self.towns.with(|towns| {
                     let top = widget_dimensions().framerect.top.into();
                     let vscroll = w.scrollbar(WID_TD_SCROLLBAR);
                     let place = vscroll.scrolled_item(towns.len(), pt.y, w, WID_TD_LIST, top, -1);
                     place.map(|place| towns[place])
-                });
-                let Some(town) = clicked.and_then(|id| TownRef::get_if_valid(id.base().into()))
-                else {
+                }) else {
                     return; // click out of town bounds
                 };
-                let xy = town.xy();
+                let t = TownRef::get_if_valid(town_id.base().into());
+                native_assert!(t.is_some());
+                let t = t.expect("town directory row points to a live town");
+                let xy = t.xy();
                 if ctrl_pressed() {
                     show_extra_viewport_window(xy);
                 } else {

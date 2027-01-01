@@ -224,13 +224,6 @@ pub extern "C" fn openttd_rust_window_invalidate_data(
     WindowRef::new(w).invalidate_data(data, gui_scope);
 }
 
-/// `Window::RaiseButtons`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_window_raise_buttons(w: *mut WindowRecord, autoraise: bool) {
-    WindowRef::new(w).raise_buttons(autoraise);
-}
-
 /// `Window::SetDirty`.
 #[expect(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]

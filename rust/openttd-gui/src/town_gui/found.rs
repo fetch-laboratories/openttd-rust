@@ -274,18 +274,20 @@ impl FoundTownWindow {
         errstr: StringID,
         cc: CommandCallback,
     ) {
-        let mut name = Vec::new();
-        let current = self.townname_editbox.text();
-
-        if self.townnamevalid.get() {
+        let name = if self.townnamevalid.get() {
             /* If user changed the name, send it */
             let original_name = get_town_name(&self.params, self.townnameparts.get());
-            if original_name != current {
-                name = current;
-            }
+            self.townname_editbox.with_text(|tb| {
+                let current = tb.text();
+                if original_name.as_slice() == current {
+                    Vec::new()
+                } else {
+                    current.to_vec()
+                }
+            })
         } else {
-            name = current;
-        }
+            self.townname_editbox.text()
+        };
 
         let success = CmdFoundTown {
             tile,

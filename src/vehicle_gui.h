@@ -15,7 +15,6 @@
 #include "cargo_type.h"
 #include "timer/timer_game_calendar.h"
 #include "economy_type.h"
-#include "sortlist_type.h"
 #include "vehicle_base.h"
 #include "window_gui.h"
 #include "dropdown_type.h"

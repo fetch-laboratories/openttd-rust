@@ -51,7 +51,6 @@ void OPENTTD_RUST_CALL openttd_rust_window_finish_init_nested(OpenTTDWindow *w, 
 void OPENTTD_RUST_CALL openttd_rust_window_handle_button_click(OpenTTDWindow *w, int32_t widget);
 void OPENTTD_RUST_CALL openttd_rust_window_init_nested(OpenTTDWindow *w, int32_t window_number);
 void OPENTTD_RUST_CALL openttd_rust_window_invalidate_data(OpenTTDWindow *w, int32_t data, bool gui_scope);
-void OPENTTD_RUST_CALL openttd_rust_window_raise_buttons(OpenTTDWindow *w, bool autoraise);
 void OPENTTD_RUST_CALL openttd_rust_window_re_init(OpenTTDWindow *w, int32_t rx, int32_t ry, bool reposition);
 void OPENTTD_RUST_CALL openttd_rust_window_set_dirty(const OpenTTDWindow *w);
 uint8_t OPENTTD_RUST_CALL openttd_rust_window_set_focused_widget(OpenTTDWindow *w, int32_t widget_index);

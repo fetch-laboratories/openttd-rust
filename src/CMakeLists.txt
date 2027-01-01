@@ -332,7 +332,6 @@ add_files(
     slope_func.h
     slope_type.h
     smallmap_gui.h
-    sortlist_type.h
     sound.cpp
     sound_func.h
     sound_type.h

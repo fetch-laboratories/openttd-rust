@@ -41,9 +41,10 @@ use crate::tile_type::{TILE_HEIGHT, TILE_UNIT_MASK, TileIndex, TileType};
 use crate::tilehighlight_type::{
     HighLightStyle, TileHighlightData, ViewportDragDropSelectionProcess, ViewportPlaceMethod,
 };
-use crate::town::record::{self, TownRef};
+use crate::town::record::{self, TOWN_POOL, TownRef};
 use crate::town::spatial::{closest_town_from_tile_in, nearest_shown_town, shows_local_authority};
 use crate::town::{Town, stations_near};
+use crate::town_type::TownID;
 use crate::waypoint_base::WaypointRef;
 use crate::window_func::{find_window_by_id, set_window_dirty};
 use crate::window_gui::WindowRef;
@@ -751,8 +752,8 @@ pub fn is_viewport_catchment_waypoint(wp: WaypointRef) -> bool {
 
 /// `SetViewportCatchmentTown`: select or deselect a town for coverage area highlight, or clear the
 /// highlight for no town. Selecting a town will deselect a station.
-pub fn set_viewport_catchment_town(town: Option<TownRef>, sel: bool) {
-    let t = town.map_or(std::ptr::null_mut(), |town| town.0);
+pub fn set_viewport_catchment_town(town: Option<TownID>, sel: bool) {
+    let t = town.map_or(std::ptr::null_mut(), |id| TOWN_POOL.get(id));
     set_viewport_catchment_town_ptr(t, sel);
 }
 

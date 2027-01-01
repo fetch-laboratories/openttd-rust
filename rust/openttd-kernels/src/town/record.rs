@@ -248,12 +248,39 @@ impl TownRef {
         xy(self.0)
     }
 
-    record_accessors! {
-        self => self.0, cache;
-        /// `cache.num_houses`: amount of houses.
-        @public get num_houses: u32;
-        /// `cache.population`: current population of people.
-        @public get population: u32;
+    /// `PoolItem::index`: the town's slot.
+    #[must_use]
+    pub fn index(self) -> TownID {
+        index(self.0)
+    }
+
+    /// `cache.num_houses`: amount of houses.
+    #[must_use]
+    pub fn num_houses(self) -> u32 {
+        num_houses(self.0)
+    }
+
+    /// `cache.population`: current population of people.
+    #[must_use]
+    pub fn population(self) -> u32 {
+        population(self.0)
+    }
+
+    /// `larger_town`: if this is a larger town and should grow more quickly.
+    #[must_use]
+    pub fn larger_town(self) -> bool {
+        larger_town(self.0)
+    }
+
+    /// `show_zone`: mark town to show the local authority zone in the viewports.
+    #[must_use]
+    pub fn show_zone(self) -> bool {
+        show_zone(self.0)
+    }
+
+    /// Set `show_zone` on the town.
+    pub fn set_show_zone(self, value: bool) {
+        set_show_zone(self.0, value);
     }
 
     record_accessors! {
@@ -366,8 +393,6 @@ impl TownRef {
 
     record_accessors! {
         self => self.0;
-        /// `PoolItem::index`: the town's slot.
-        @public get index: TownID;
         /// `flags`: town flags.
         @public get flags: TownFlags;
         /// `noise_reached`: level of noise that all the airports are generating.
@@ -384,17 +409,7 @@ impl TownRef {
         @public get growth_rate: u16;
         /// `fund_buildings_months`: fund buildings program in action?
         @public get fund_buildings_months: u8;
-        /// `larger_town`: if this is a larger town and should grow more quickly.
-        @public get larger_town: bool;
-        /// `show_zone`: mark town to show the local authority zone in the viewports.
-        @public both show_zone, set_show_zone: bool;
     }
-}
-
-/// `Town::GetNumItems()`: the number of live towns.
-#[must_use]
-pub fn town_count() -> usize {
-    TOWN_POOL.num_items()
 }
 
 /// `_town_pool`, for C++'s view of it and its place in `PoolBase::Clean`.
@@ -418,7 +433,7 @@ pub(crate) fn get_by_tile(world: &World<'_>, tile: TileIndex) -> *mut Town {
 record_accessors! {
     t: Town => t;
     /// `t->show_zone`: whether the zone of the live town's local authority is shown.
-    get show_zone: bool;
+    both show_zone, set_show_zone: bool;
     /// `t->index` of the live town `t`.
     get index: TownID;
     /// `t->larger_town` of the live town `t`.
@@ -428,6 +443,8 @@ record_accessors! {
 }
 record_accessors! {
     t: Town => t, cache;
+    /// `t->cache.num_houses` of the live town `t`.
+    get num_houses: u32;
     /// `t->cache.population` of the live town `t`.
     get population: u32;
     /// `t->cache.sign` of the live town `t`.
