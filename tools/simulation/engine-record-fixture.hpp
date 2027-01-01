@@ -88,6 +88,15 @@ inline bool FixtureEngineCanCarryCargo(const Engine *engine)
 	return engine->CanCarryCargo();
 #endif
 }
+/** Whether an engine is enabled. */
+inline bool FixtureEngineEnabled(const Engine *engine)
+{
+#ifdef WITH_RUST
+	return openttd_rust_engine_enabled_abi(&engine->Record()) != 0;
+#else
+	return engine->IsEnabled();
+#endif
+}
 /** The cost of a new engine. */
 inline Money FixtureEngineCost(const Engine *engine)
 {

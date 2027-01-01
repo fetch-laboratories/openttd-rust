@@ -37,8 +37,6 @@ enum AirVehicleFlags : uint8_t {
 	VAF_HELI_DIRECT_DESCENT      = 3, ///< The helicopter is descending directly at its destination (helipad or in front of hangar)
 };
 
-inline void GetAircraftSpriteSize(EngineID engine, uint &width, uint &height, int &xoffs, int &yoffs, EngineImageType image_type) { openttd_rust_get_engine_sprite_size(engine.base(), &width, &height, &xoffs, &yoffs, image_type); }
-
 /**
  * Aircraft, helicopters, rotors and their shadows belong to this class.
  */

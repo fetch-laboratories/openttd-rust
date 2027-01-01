@@ -32,8 +32,8 @@ use crate::table::strings::{
 use crate::tile_cmd::TileDesc;
 use crate::tile_type::TileIndex;
 use crate::vehicle_type::VehicleType;
+use crate::window::installed::show_depot_window;
 use crate::window::installed::{show_station_view_window, show_waypoint_window};
-use crate::window_openers::show_depot_window;
 
 /// `FillTileDescRoadStop`.
 fn fill_tile_desc_road_stop(world: &World<'_>, tile: TileIndex, td: &mut TileDesc) {

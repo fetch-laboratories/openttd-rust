@@ -99,8 +99,8 @@ use crate::vehicle::VehicleRef;
 use crate::vehicle_func::vehicles_on_tile;
 use crate::vehicle_type::VehicleType;
 use crate::viewport::mark_tile_dirty_by_tile;
+use crate::window::installed::show_depot_window;
 use crate::window_func::invalidate_window_data;
-use crate::window_openers::show_depot_window;
 use crate::window_type::{WindowClass, WindowNumber};
 use crate::witness as w;
 

@@ -272,7 +272,7 @@ impl Handle {
     }
     /// `Train::From`'s type assertion, `assert(v->type == VEH_TRAIN)`, over the type
     /// `kind` reads.
-    pub(crate) fn assert_from(kind: impl FnOnce() -> VehicleType) {
+    pub fn assert_from(kind: impl FnOnce() -> VehicleType) {
         native_assert!(kind() == VehicleType::VEH_TRAIN);
     }
     /// `Train::From(v)`: the handle of a vehicle that is a train, with `Train::From`'s type

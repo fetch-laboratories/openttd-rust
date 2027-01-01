@@ -1791,7 +1791,6 @@ mod controller {
         extern "C" fn local_company() -> u8 {
             LOCAL.base()
         }
-        extern "C" fn noop(_: VehicleRef) {}
         extern "C" fn count_destroy(_: VehicleRef) {
             CRASH_DESTROYED.set(CRASH_DESTROYED.get() + 1);
         }
@@ -1854,7 +1853,6 @@ mod controller {
             maintenance,
             orders,
             destroy: count_destroy,
-            delete_depot_highlight: noop,
             ..crate::test_tables::VEHICLE
         });
         f.leaves = crate::test_kit::leak(Leaves {

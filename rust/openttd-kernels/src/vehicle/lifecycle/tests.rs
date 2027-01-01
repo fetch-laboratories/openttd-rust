@@ -37,9 +37,10 @@ pub(crate) mod tables {
             }
         )* };
     }
-    slots!(delete_depot_highlight, destroy);
-    /// The window of groups, which records the call, beside the console and the errors.
+    slots!(destroy);
+    /// The depot and group windows, which record the calls, beside the console and the errors.
     static WINDOWS: RustWindows = RustWindows {
+        delete_depot_highlight_of_vehicle: |v| SLOT.get()("delete_depot_highlight", v),
         delete_group_highlight_of_vehicle: |v| SLOT.get()("delete_group_highlight", v),
         ..crate::news_func::testing::WINDOWS
     };
@@ -96,7 +97,6 @@ pub(crate) mod tables {
             ..tt::VISITS
         }));
         let vehicles = leak(VehicleServices {
-            delete_depot_highlight,
             destroy,
             maintenance: leak(maintenance::Services {
                 company: parts.identity,

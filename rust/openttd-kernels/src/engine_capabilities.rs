@@ -108,6 +108,14 @@ impl EngineRef {
         let grf = self.get_grf(crate::services_assert::shared());
         grf.map(crate::newgrf::GRFFileRef::traininfo_vehicle_pitch)
     }
+
+    /// `Engine::GetGRF()->traininfo_vehicle_width`: width (in pixels) of an 8/8 train vehicle in
+    /// depot GUI and vehicle details, or `None` for an engine without a `NewGRF`.
+    #[must_use]
+    pub fn traininfo_vehicle_width(self) -> Option<u32> {
+        let grf = self.get_grf(crate::services_assert::shared());
+        grf.map(crate::newgrf::GRFFileRef::traininfo_vehicle_width)
+    }
 }
 
 /// The table of this module's queries, for the windows.

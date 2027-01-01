@@ -13,8 +13,6 @@
 #include "vehicle_base.h"
 #include "water_map.h"
 
-inline void GetShipSpriteSize(EngineID engine, uint &width, uint &height, int &xoffs, int &yoffs, EngineImageType image_type) { openttd_rust_get_engine_sprite_size(engine.base(), &width, &height, &xoffs, &yoffs, image_type); }
-
 #include "rust/ship_control_ffi.h"
 /**
  * All ships have this type.

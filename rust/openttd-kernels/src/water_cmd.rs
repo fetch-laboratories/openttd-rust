@@ -63,7 +63,7 @@ use crate::viewport::mark_tile_dirty_by_tile;
 use crate::viewport_func::TILE_HEIGHT_STEP;
 use crate::water::{Flood, RIVER_OFFSET_DESERT_DISTANCE, WaterServices};
 use crate::water_map::{DepotPart, LockPart, WaterClass, WaterTileType, is_valid_water_class};
-use crate::window_openers::show_depot_window;
+use crate::window::installed::show_depot_window;
 use crate::witness as w;
 
 /// Immutable native service table: the water command callees that have no Rust port.

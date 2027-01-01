@@ -174,7 +174,7 @@ extern "C" fn selection() -> *const crate::vehicle_transactions::SelectionServic
             Box::leak(Box::new(crate::vehicle_transactions::SelectionServices {
                 vehicles: vehicles(),
                 shared: &SHARED_TABLE,
-                ..crate::test_tables::VEHICLE_SELECTION
+                ..crate::vehicle_transactions::SelectionServices::TEST_TABLE
             }));
     }
     TABLE.with(|t| ptr::from_ref(*t))

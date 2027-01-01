@@ -139,18 +139,16 @@ pub(crate) unsafe fn cmd_mass_start_stop_vehicle(
             return;
         }
         /* Get the list of vehicles in the depot */
-        unsafe {
-            depot_list(
-                s.selection,
-                cmd.vli.vtype,
-                cmd.tile,
-                false,
-                false,
-                |v, _| {
-                    list.0.push(v);
-                },
-            );
-        }
+        depot_list(
+            s.selection,
+            cmd.vli.vtype,
+            cmd.tile,
+            false,
+            false,
+            |v, _| {
+                list.0.push(v);
+            },
+        );
     }
     for i in 0..list.0.len() {
         let v = list.0[i];
@@ -174,12 +172,12 @@ pub(crate) unsafe fn cmd_mass_start_stop_vehicle(
 }
 
 /// `CmdDepotSellAllVehicles`'s arguments.
-#[derive(Clone, Copy)]
-pub(crate) struct CmdDepotSellAllVehicles {
+#[derive(Clone, Copy, Debug)]
+pub struct CmdDepotSellAllVehicles {
     /// Tile of the depot where the vehicles are.
-    pub(crate) tile: TileIndex,
+    pub tile: TileIndex,
     /// Type of vehicle.
-    pub(crate) vehicle_type: VehicleType,
+    pub vehicle_type: VehicleType,
 }
 command_args!(CMD_DEPOT_SELL_ALL_VEHICLES: CmdDepotSellAllVehicles { tile, vehicle_type });
 
@@ -227,18 +225,16 @@ pub(crate) unsafe fn cmd_depot_sell_all_vehicles(
         return;
     }
     /* Get the list of vehicles in the depot */
-    unsafe {
-        depot_list(
-            s.selection,
-            cmd.vehicle_type,
-            cmd.tile,
-            true,
-            false,
-            |v, _| {
-                list.0.push(v);
-            },
-        );
-    }
+    depot_list(
+        s.selection,
+        cmd.vehicle_type,
+        cmd.tile,
+        true,
+        false,
+        |v, _| {
+            list.0.push(v);
+        },
+    );
     crate::command_func::cmd_error(crate::services::Cost(last_error, b.cost));
     let mut had_success = false;
     for i in 0..list.0.len() {
@@ -259,12 +255,12 @@ pub(crate) unsafe fn cmd_depot_sell_all_vehicles(
 }
 
 /// `CmdDepotMassAutoReplace`'s arguments.
-#[derive(Clone, Copy)]
-pub(crate) struct CmdDepotMassAutoReplace {
+#[derive(Clone, Copy, Debug)]
+pub struct CmdDepotMassAutoReplace {
     /// Tile of the depot where the vehicles are.
-    pub(crate) tile: TileIndex,
+    pub tile: TileIndex,
     /// Type of vehicle.
-    pub(crate) vehicle_type: VehicleType,
+    pub vehicle_type: VehicleType,
 }
 command_args!(CMD_DEPOT_MASS_AUTOREPLACE: CmdDepotMassAutoReplace { tile, vehicle_type });
 
@@ -306,18 +302,16 @@ pub(crate) unsafe fn cmd_depot_mass_auto_replace(
         return;
     }
     /* Get the list of vehicles in the depot */
-    unsafe {
-        depot_list(
-            s.selection,
-            cmd.vehicle_type,
-            cmd.tile,
-            true,
-            true,
-            |v, _| {
-                list.0.push(v);
-            },
-        );
-    }
+    depot_list(
+        s.selection,
+        cmd.vehicle_type,
+        cmd.tile,
+        true,
+        true,
+        |v, _| {
+            list.0.push(v);
+        },
+    );
     let w = s.common.transactions;
     let physics = (w.build)().refit.train.physics;
     for i in 0..list.0.len() {
