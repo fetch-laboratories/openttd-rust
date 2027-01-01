@@ -2819,6 +2819,84 @@ class ReviewerTests(unittest.TestCase):
         )
         self.assertFalse(ci.review_gate(ctx, after))
 
+        # Ledger-backed path (#1762): `ci.py reviewer` logs `review-<PR>-*` starts,
+        # then reviewers post under nested `/root/implement-<...>/review-*` paths.
+        with tempfile.TemporaryDirectory() as directory:
+            ledger = Path(directory)
+            for kind in ("behaviour", "porting"):
+                code, _, err = self.run_reviewer([], kind, ledger=ledger)
+                self.assertEqual(code, 0, err)
+            nested = [
+                "implement-1512-pr4/review-behaviour",
+                "implement-1512-pr4/review-porting",
+            ]
+            code, out, err = self.run_reviewer(nested, "--check", ledger=ledger)
+            self.assertEqual(code, 0, err)
+            self.assertIn("2 reviews (1/3 rounds)", out)
+            self.assertIn("  recheck: allowed", out)
+            # Matched starts cannot be re-dispatched or released as unreported.
+            code, _, err = self.run_reviewer(
+                nested, "behaviour", "--again", ledger=ledger
+            )
+            self.assertEqual(code, 1)
+            self.assertIn("no behaviour start", err)
+            code, _, err = self.run_reviewer(
+                nested, "--release", "review-170-behaviour", ledger=ledger
+            )
+            self.assertEqual(code, 1)
+            self.assertIn("review-170-behaviour has reported", err)
+            # Starting the first re-check succeeds with its canonical name.
+            code, out, err = self.run_reviewer(
+                nested, "recheck", "--commits", "c1", ledger=ledger
+            )
+            self.assertEqual(code, 0, err)
+            self.assertIn("/root/review-170-recheck,", json.loads(out)["task"])
+            # When that re-check reports findings under a nested alias, the
+            # closure check gets `review-170-recheck-2` without colliding.
+            findings_recheck = self.report(
+                1009,
+                "implement-1512-pr4/review-recheck",
+                "gpt-6.2-sol",
+                disposition="findings to remediate",
+            )
+            code, out, err = self.run_reviewer(
+                nested,
+                "recheck",
+                "--commits",
+                "c2",
+                ledger=ledger,
+                pr=ReviewerFixture(extra=[findings_recheck]),
+            )
+            self.assertEqual(code, 0, err)
+            self.assertIn("/root/review-170-recheck-2,", json.loads(out)["task"])
+
+        # Two distinct reports (nested + canonical) are never collapsed into one.
+        both = [
+            *comments[:1],
+            comment(
+                4,
+                review(
+                    HEAD,
+                    "/root/review-170-behaviour",
+                    "Disposition: accepted, whole PR behaviour",
+                ),
+                "2026-12-01T04:00:00Z",
+            ),
+        ]
+        distinct = ci.independent_reviews(
+            170, both, [], HEAD, "/root/implement-1517-pr1b"
+        )
+        self.assertEqual(
+            [r.name for r in distinct.reviews],
+            ["review-behaviour", "review-170-behaviour"],
+        )
+        self.assertEqual(
+            review_start.rounds(
+                (r.stage for r in distinct.reviews), review_start.FIRST_STAGE
+            ),
+            2,
+        )
+
     def test_the_first_call_is_on_the_review_row_with_the_fixed_message(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             code, out, err = self.run_reviewer([], "behaviour", ledger=Path(directory))

@@ -395,6 +395,35 @@ class Posted:
     review: bool = True  # one attribution and a disposition: a review at all
 
 
+def _start_name(pr: int, name: str) -> str:
+    """The `ci.py reviewer` start name that `name` aliases, or `name` itself.
+
+    Maps nested bare `review-` names without the PR number (and short scoped
+    names such as `review-base` or `review-170-base`) to the `review-<PR>-...`
+    start name that `name_for` produces.
+    """
+    if not name.startswith("review-"):
+        return name
+    prefix = f"review-{pr}-"
+    rest = _rest(pr, name).removeprefix("pr-")
+    if FIRST.fullmatch(rest) or re.fullmatch(r"recheck(?:-\d+)?", rest):
+        return f"{prefix}{rest}"
+    for kind, subject in SCOPED.items():
+        if match := re.fullmatch(rf"{kind}(?:-{subject})?(-\d+)?", rest):
+            return f"{prefix}{kind}-{subject}{match[1] or ''}"
+    return name
+
+
+def _reported_names(pr: int, earlier: list[Review]) -> set[str]:
+    """Each reported review's name and the `ci.py reviewer` start name it aliases."""
+    return {
+        alias
+        for review in earlier
+        if review.url
+        for alias in (review.name, _start_name(pr, review.name))
+    }
+
+
 def reviews(
     pr: int,
     found: list[review_report.ReviewReport],
@@ -406,6 +435,7 @@ def reviews(
     nothing."""
     posted = posted or {}
     seen: dict[str, Review] = {}
+    reported_starts: set[str] = set()
 
     def at(report: review_report.ReviewReport) -> str:
         known = posted.get(report.url)
@@ -426,7 +456,10 @@ def reviews(
                 known.disposition,
             ),
         )
+        reported_starts.add(_start_name(pr, name))
     for start in starts:
+        if start["name"] in reported_starts:
+            continue
         seen.setdefault(
             start["name"], Review(start["name"], stage(pr, start["name"]), start["at"])
         )
@@ -435,7 +468,11 @@ def reviews(
 
 def name_for(pr: int, kind: str, earlier: list[Review]) -> str:
     base = f"review-{pr}-" + (kind if kind not in SCOPED else f"{kind}-{SCOPED[kind]}")
-    names = {review.name for review in earlier}
+    names = {
+        alias
+        for review in earlier
+        for alias in (review.name, _start_name(pr, review.name))
+    }
     if base not in names:
         return base
     number = 2
@@ -613,7 +650,7 @@ def show(pr: int, facts: Facts) -> None:
 
 
 def release(pr: int, name: str, earlier: list[Review]) -> None:
-    reported = {review.name for review in earlier if review.url}
+    reported = _reported_names(pr, earlier)
     entries = started(pr)
     kept = [entry for entry in entries if entry["name"] != name]
     if len(kept) == len(entries):
@@ -644,7 +681,7 @@ def again(
     pr: int, kind: str, facts: Facts, name: str | None, override: str | None
 ) -> None:
     earlier = facts.earlier
-    reported = {review.name for review in earlier if review.url}
+    reported = _reported_names(pr, earlier)
     waiting = [
         entry
         for entry in started(pr)
