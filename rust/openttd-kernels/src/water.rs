@@ -499,7 +499,7 @@ impl<'a> Flood<'a> {
             v.owner(),
         ));
         add_tile_news_item(
-            &get_encoded_string(
+            get_encoded_string(
                 STR_NEWS_DISASTER_FLOOD_VEHICLE,
                 &[Integer(u64::from(victims))],
             ),

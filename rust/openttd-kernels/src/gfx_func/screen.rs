@@ -586,7 +586,7 @@ pub(crate) fn draw_dirty_blocks() {
 
 /// `AddDirtyBlock`: extend the internal `_invalid_rect` rectangle to contain the rectangle
 /// defined by the given parameters. Note the point (0,0) is top left.
-pub(crate) fn add_dirty_block(mut left: i32, mut top: i32, mut right: i32, mut bottom: i32) {
+pub fn add_dirty_block(mut left: i32, mut top: i32, mut right: i32, mut bottom: i32) {
     let (width, height) = screen_size();
     left = left.max(0);
     top = top.max(0);

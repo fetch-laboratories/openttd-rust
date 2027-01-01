@@ -600,7 +600,7 @@ pub(crate) fn age_vehicle(v: VehicleRef, base: &VehicleServices) {
 
     add_vehicle_advice_news_item(
         AdviceType::VehicleOld,
-        &get_encoded_string(str, &[Integer(u64::from(index.base()))]),
+        get_encoded_string(str, &[Integer(u64::from(index.base()))]),
         index,
     );
 }

@@ -3451,7 +3451,7 @@ pub(crate) fn check_orders(v: VehicleRef, s: &Leaves) {
         let index = v.index();
         crate::news_func::add_vehicle_advice_news_item(
             AdviceType::Order,
-            &crate::strings_func::get_encoded_string(
+            crate::strings_func::get_encoded_string(
                 message,
                 &[crate::strings_type::StringParameterData::Integer(
                     u64::from(index.base()),

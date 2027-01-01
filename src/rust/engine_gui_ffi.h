@@ -11,11 +11,5 @@
 #define RUST_ENGINE_GUI_FFI_H
 
 #include "call_ffi.h"
-#include "string_sink_ffi.h"
-
-extern "C" {
-uint32_t OPENTTD_RUST_CALL openttd_rust_get_engine_category_name(uint16_t engine);
-void openttd_rust_get_engine_info_string(uint16_t engine, OpenTTDRustStringSink sink, void *target);
-}
 
 #endif /* RUST_ENGINE_GUI_FFI_H */

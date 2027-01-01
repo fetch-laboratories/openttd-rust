@@ -234,33 +234,3 @@ pub fn get_engine_sprite_size(engine: EngineID, image_type: EngineImageType) -> 
     let e = crate::engine_capabilities::get(s.capabilities, engine);
     engine_sprite_size(s, e.r#type(), engine, image_type)
 }
-
-/// `DrawVehicleEngine`, for the C++ windows.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_draw_vehicle_engine(
-    left: i32,
-    right: i32,
-    preferred_x: i32,
-    y: i32,
-    engine: u16,
-    pal: PaletteID,
-    image_type: EngineImageType,
-) {
-    draw_vehicle_engine(&EnginePicture {
-        left,
-        right,
-        preferred_x,
-        y,
-        engine: EngineID::from_base(engine),
-        pal,
-        image_type,
-    });
-}
-
-/// `GetEngineCategoryName`, for `news_gui.cpp`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_get_engine_category_name(engine: u16) -> u32 {
-    get_engine_category_name(EngineID::from_base(engine)).base()
-}

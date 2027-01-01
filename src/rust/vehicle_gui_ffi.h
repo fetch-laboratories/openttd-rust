@@ -17,7 +17,6 @@ void OPENTTD_RUST_CALL openttd_rust_build_gui_group_list(void *list, bool fold, 
 /** Draws an image of a vehicle chain of any type. */
 void OPENTTD_RUST_CALL openttd_rust_draw_vehicle_image(const OpenTTDVehicle *v, const Rect *r, uint32_t selection, EngineImageType image_type, int32_t skip, uint32_t drag_dest);
 void OPENTTD_RUST_CALL openttd_rust_get_vehicle_image_cell_size(uint8_t type, uint8_t image_type, VehicleCellSize *out);
-void OPENTTD_RUST_CALL openttd_rust_show_company_group_for_vehicle(const OpenTTDVehicle *v);
 void OPENTTD_RUST_CALL openttd_rust_show_vehicle_list_window_shared_orders(const OpenTTDVehicle *v);
 void OPENTTD_RUST_CALL openttd_rust_show_vehicle_refit_window(const OpenTTDVehicle *v, uint8_t order, OpenTTDWindow *parent, bool auto_refit);
 void OPENTTD_RUST_CALL openttd_rust_show_vehicle_view_window(const OpenTTDVehicle *v);

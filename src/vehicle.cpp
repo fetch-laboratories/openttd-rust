@@ -13,7 +13,6 @@
 #include "ship.h"
 #include "timetable.h"
 #include "viewport_func.h"
-#include "news_func.h"
 #include "command_func.h"
 #include "company_func.h"
 #include "train.h"

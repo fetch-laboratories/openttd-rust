@@ -180,7 +180,6 @@ struct SessionFixture {
 		services.station = &stations;
 		services.links = &links;
 		services.visits = &visits;
-		services.news = Nothing;
 		world.landscape = &storage;
 		storage.shared = &shared;
 		storage.begin_loop = [](OpenTTDGenerationLoopStorage *) noexcept -> const OpenTTDGenerationLoop * { active->in_loop = true; return &active->loop; };

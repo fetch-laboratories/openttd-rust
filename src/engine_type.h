@@ -123,22 +123,6 @@ using EngineFlags = EnumBitSet<EngineFlag, uint8_t>;
 
 #include "rust/cargo_label_ffi.h"
 #include "abi-record-engine_spec.h"
-/**
- * Contexts an engine name can be shown in.
- */
-enum class EngineNameContext : uint8_t {
-	Generic                 = 0x00, ///< No specific context available.
-	VehicleDetails          = 0x11, ///< Name is shown in the vehicle details GUI.
-	PurchaseList            = 0x20, ///< Name is shown in the purchase list (including autoreplace window 'Available vehicles' panel).
-	PreviewNews             = 0x21, ///< Name is shown in exclusive preview or newspaper.
-	AutoreplaceVehicleInUse = 0x22, ///< Name is show in the autoreplace window 'Vehicles in use' panel.
-};
-
-/** Combine an engine ID and a name context to an engine name dparam. */
-inline uint64_t PackEngineNameDParam(EngineID engine_id, EngineNameContext context, uint32_t extra_data = 0)
-{
-	return engine_id.base() | (static_cast<uint64_t>(context) << 32) | (static_cast<uint64_t>(extra_data) << 40);
-}
 
 static const uint MAX_LENGTH_ENGINE_NAME_CHARS = 32; ///< The maximum length of an engine name in characters including '\0'
 

@@ -11,7 +11,6 @@
 #include "landscape.h"
 #include "command_func.h"
 #include "town.h"
-#include "news_func.h"
 #include "depot_base.h"
 #include "water.h"
 #include "industry_map.h"

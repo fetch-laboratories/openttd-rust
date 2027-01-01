@@ -269,7 +269,7 @@ pub(crate) fn v_position_main_toolbar(_: i32) {
 pub(crate) fn v_position_statusbar(_: i32) {
     if game_mode() != GameMode::GM_MENU {
         placing::position_statusbar(None);
-        placing::position_news_message(None);
+        let _ = placing::position_news_message(None);
         let _ = placing::position_network_chat_window(None);
     }
 }

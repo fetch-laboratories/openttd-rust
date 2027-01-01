@@ -332,7 +332,7 @@ pub(crate) fn snd_play_vehicle_fx(sound: SoundID, v: VehicleRef) {
 }
 
 /// `SndPlayFx`.
-pub(crate) fn snd_play_fx(sound: SoundID) {
+pub fn snd_play_fx(sound: SoundID) {
     start_sound(sound, 0.5, u32::from(u8::MAX));
 }
 

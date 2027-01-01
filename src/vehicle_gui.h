@@ -24,7 +24,6 @@
 #include "station_type.h"
 #include "engine_type.h"
 #include "company_type.h"
-#include "rust/engine_gui_ffi.h"
 #include "rust/vehicle_gui_ffi.h"
 #include "rust/vehicle_services.h"
 
@@ -60,8 +59,5 @@ inline VehicleCellSize GetVehicleImageCellSize(VehicleType type, EngineImageType
 	openttd_rust_get_vehicle_image_cell_size(type, image_type, &out);
 	return out;
 }
-
-/* Unified window procedure */
-inline void ShowVehicleViewWindow(const Vehicle *v) { openttd_rust_show_vehicle_view_window(RustVehicle(v)); }
 
 #endif /* VEHICLE_GUI_H */

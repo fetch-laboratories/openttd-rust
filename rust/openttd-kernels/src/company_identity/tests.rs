@@ -58,9 +58,6 @@ thread_local! {
 fn trace(line: impl Into<String>) {
     TRACE.with(|t| t.borrow_mut().push(line.into()));
 }
-fn handle(id: usize) -> *mut OpenTTDCompany {
-    std::ptr::without_provenance_mut(id + 1)
-}
 /// Company `id`'s record.
 fn record(id: u8) -> CompanyRef {
     // SAFETY: The thread's leaked companies.
@@ -75,7 +72,6 @@ fn bytes(span: ByteSpan) -> Vec<u8> {
 fn text(bytes: &[u8]) -> std::string::String {
     std::string::String::from_utf8_lossy(bytes).into_owned()
 }
-use crate::company_type::OpenTTDCompany;
 use crate::gfx_func::testing::{take_whole_screen_dirty, watch_screen};
 use crate::test_kit::leak;
 
@@ -157,21 +153,6 @@ fn news(effect: &News) {
             event.company,
             text(name)
         ),
-        News::CompanyNewsInformation(title, company, other) => {
-            // A handle's company; a null `other` is the invalid company.
-            let id = |c: *const OpenTTDCompany| {
-                if c.is_null() {
-                    usize::from(CompanyID::Invalid.base())
-                } else {
-                    c.addr() - 1
-                }
-            };
-            format!(
-                "CompanyNewsInformation {title} {} {}",
-                id(*company),
-                id(*other)
-            )
-        }
         News::News { .. } => "AddNewsItem".to_owned(),
         effect => panic!("unexpected news call {effect:?}"),
     });
@@ -182,6 +163,7 @@ fn services(companies: Vec<Record>, current: u8) -> &'static Services {
     crate::language::testing::install_strings(&[
         crate::language::testing::numbers(STR_COMPANY_NAME, 1),
         crate::language::testing::numbers(STR_PRESIDENT_NAME, 1),
+        crate::language::testing::numbers(crate::table::strings::STR_PRESIDENT_NAME_MANAGER, 1),
     ]);
     crate::news_func::testing::take();
     crate::window_func::testing::take();
@@ -581,14 +563,7 @@ fn generate_company_name_launches_an_ai_company() {
             "Event 33 0 Drogestad Transport".to_owned(),
         ];
         if ai {
-            expected.extend([
-                format!(
-                    "CompanyNewsInformation {} 0 {}",
-                    STR_NEWS_COMPANY_LAUNCH_TITLE.base(),
-                    CompanyID::Invalid.base()
-                ),
-                "AddNewsItem".to_owned(),
-            ]);
+            expected.push("AddNewsItem".to_owned());
         }
         assert!(take_whole_screen_dirty());
         assert_eq!(take_trace(), expected, "ai {ai}");
@@ -602,7 +577,7 @@ fn generate_company_name_launches_an_ai_company() {
             .into_iter()
             .filter(|e| matches!(e, News::News { .. }))
             .collect();
-        let name = crate::news_func::testing::company_news_name(handle(0));
+        let name = crate::news_func::testing::formatted(STR_COMPANY_NAME.base(), &[0]);
         let expected: Vec<News> = if ai {
             vec![News::News {
                 headline: encoded(

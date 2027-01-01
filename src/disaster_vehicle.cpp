@@ -30,7 +30,6 @@
 #include "industry.h"
 #include "station_base.h"
 #include "command_func.h"
-#include "news_func.h"
 #include "town.h"
 #include "company_func.h"
 #include "strings_func.h"

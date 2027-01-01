@@ -12,18 +12,19 @@ use openttd_core::strings_type::TextDirection;
 use openttd_kernels::company_type::CompanyID;
 use openttd_kernels::gfx_type::{Colours, FontSize, StringAlignment, TextColour};
 use openttd_kernels::gui_api::{
-    CalendarTime, CompanyRef, IntervalTimer, NWidgetPart, NewsItemRef, PAL_NONE, Point, Priority,
-    Rect, RectPadding, RustWindowDesc, SPR_UNREAD_NEWS, StatusBarInvalidate, TPeriod, TextStyle,
+    CalendarTime, CompanyRef, IntervalTimer, NWidgetPart, PAL_NONE, Point, Priority, Rect,
+    RectPadding, RustWindowDesc, SPR_UNREAD_NEWS, StatusBarInvalidate, TPeriod, TextStyle,
     TimeoutTimer, Trigger, WidgetID, WidgetSize, WidgetType, WindowCalendarTimer, WindowClass,
     WindowDefaultFlag, WindowDefaultFlags, WindowFlag, WindowHandler, WindowNumber, WindowPosition,
     WindowRef, calendar_date, calendar_date_at_start_of_year, centre_bounds, current_text_dir,
     do_autosave, draw_sprite, draw_string, draw_string_in, fill_draw_pixel_info, find_window_by_id,
-    get_height, get_param_max_value, get_sprite_size, get_statusbar_news, get_string,
-    get_string_bounding_box, gui_zoom, invalidate_window_data, is_valid_company, local_company,
-    make_valid, maxdim, new_window, pause_mode, position_statusbar, reset_object_to_place,
-    scale_gui_trad, screen_size, settings_game, show_company_finances, show_last_news_message,
-    toolbar_width, widget_dimensions, with_cur_dpi,
+    get_height, get_param_max_value, get_sprite_size, get_string, get_string_bounding_box,
+    gui_zoom, invalidate_window_data, is_valid_company, local_company, make_valid, maxdim,
+    new_window, pause_mode, position_statusbar, reset_object_to_place, scale_gui_trad, screen_size,
+    settings_game, show_company_finances, show_last_news_message, toolbar_width, widget_dimensions,
+    with_cur_dpi, with_statusbar_news,
 };
+use openttd_kernels::news_type::NewsItem;
 use openttd_kernels::openttd::PauseMode;
 use openttd_kernels::services_assert::{not_reached, shared};
 use openttd_kernels::strings_type::{StringID, StringParameterData};
@@ -40,7 +41,7 @@ use std::cell::Cell;
 
 /// Draw the text of a news item into an area, scrolled by a number of pixels. Returns whether some
 /// of it is still to come, or there is no room to draw.
-fn draw_scrolling_status_text(ni: NewsItemRef, scroll_pos: i32, area: Rect) -> bool {
+fn draw_scrolling_status_text(ni: &NewsItem, scroll_pos: i32, area: Rect) -> bool {
     // Replace newlines and the likes with spaces.
     let message = make_valid(
         &ni.get_status_text(),
@@ -138,11 +139,15 @@ impl StatusBarWindow {
             };
             draw_centred(tr, msg, StringAlignment::SA_HOR_CENTER);
         } else if self.ticker_scroll.get() < TICKER_STOP
-            && let Some(ni) = get_statusbar_news()
-            && ni.headline().size != 0
+            && let Some(drawn) = with_statusbar_news(|ni| {
+                (!ni.headline.is_empty()).then(|| {
+                    draw_scrolling_status_text(ni, scale_gui_trad(self.ticker_scroll.get()), tr)
+                })
+            })
+            .flatten()
         {
             // Draw the scrolling news text
-            if !draw_scrolling_status_text(ni, scale_gui_trad(self.ticker_scroll.get()), tr) {
+            if !drawn {
                 invalidate_window_data(
                     WindowClass::WC_STATUS_BAR,
                     WindowNumber::from_base(0),
@@ -340,7 +345,7 @@ pub(crate) static MAIN_STATUS_DESC: RustWindowDesc = RustWindowDesc::new(
 );
 
 /// `IsNewsTickerShown`: checks whether the news ticker is currently being used.
-fn is_news_ticker_shown() -> bool {
+pub(crate) fn is_news_ticker_shown() -> bool {
     let number = WindowNumber::from_base(0);
     let w = find_window_by_id(WindowClass::WC_STATUS_BAR, number);
     w.and_then(|w| w.with_state(|this: &StatusBarWindow| this.ticker_scroll.get() < TICKER_STOP))
@@ -376,11 +381,4 @@ pub(crate) fn show_status_bar() {
             position_statusbar(Some(w));
         },
     );
-}
-
-/// `IsNewsTickerShown`. It goes with #1510.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_is_news_ticker_shown() -> u8 {
-    is_news_ticker_shown().into()
 }

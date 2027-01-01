@@ -59,19 +59,15 @@ def pr_state(repo: Path, branch: str) -> str | None:
 
 
 @contextlib.contextmanager
-def held_output(
-    path: Path, unreadable: bool = False
-) -> Generator[subprocess.Popen[str]]:
+def held_output(path: Path) -> Generator[subprocess.Popen[str]]:
     """The pipe confirms open before planning and keeps the descriptor live until close."""
     child = subprocess.Popen(
         [
             sys.executable,
             "-c",
             """
-import ctypes, sys
+import sys
 with open(sys.argv[1], "a") as output:
-    if sys.argv[2] == "unreadable":
-        assert ctypes.CDLL(None).prctl(4, 0, 0, 0, 0) == 0
     print("ready", flush=True)
     for command in sys.stdin:
         if command.strip() == "close":
@@ -81,7 +77,6 @@ with open(sys.argv[1], "a") as output:
         print("written", flush=True)
 """,
             str(path),
-            "unreadable" if unreadable else "readable",
         ],
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
@@ -827,6 +822,101 @@ class HousekeepingTests(unittest.TestCase):
                 self.run_main("--apply")
                 self.assertFalse(target.exists())
 
+    def _assert_permission_race_skipped(
+        self, tree: Path, process: Path, *, exited: bool
+    ) -> None:
+        original_stat = Path.stat
+        original_resolve = Path.resolve
+        original_iterdir = Path.iterdir
+        foreign_uid = os.geteuid() + 1
+
+        def make_stat() -> Callable[..., os.stat_result]:
+            calls = 0
+
+            def stat_fn(path: Path, *, follow_symlinks: bool = True) -> os.stat_result:
+                nonlocal calls
+                if path != process:
+                    return original_stat(path, follow_symlinks=follow_symlinks)
+                calls += 1
+                if calls < 2:
+                    return original_stat(path, follow_symlinks=follow_symlinks)
+                if exited:
+                    raise FileNotFoundError(errno.ENOENT, "No such file or directory")
+                real = original_stat(path, follow_symlinks=follow_symlinks)
+                return os.stat_result(
+                    (
+                        real.st_mode,
+                        real.st_ino,
+                        real.st_dev,
+                        real.st_nlink,
+                        foreign_uid,
+                        real.st_gid,
+                        real.st_size,
+                        real.st_atime,
+                        real.st_mtime,
+                        real.st_ctime,
+                    )
+                )
+
+            return stat_fn
+
+        def resolve_fn(path: Path, strict: bool = False) -> Path:
+            if path == process / "cwd":
+                raise PermissionError(errno.EACCES, "Permission denied")
+            return original_resolve(path, strict=strict)
+
+        def iterdir_fn(path: Path) -> Iterator[Path]:
+            if path == process / "fd":
+                raise PermissionError(errno.EACCES, "Permission denied")
+            return original_iterdir(path)
+
+        with (
+            patch.object(Path, "stat", make_stat()),
+            patch.object(Path, "resolve", resolve_fn),
+        ):
+            self.assertIsNone(housekeeping.cwd_refusal(tree))
+        with (
+            patch.object(Path, "stat", make_stat()),
+            patch.object(Path, "iterdir", iterdir_fn),
+        ):
+            _, error = housekeeping.open_outputs()
+            self.assertIsNone(error)
+
+    def test_cwd_and_outputs_skip_process_that_changes_uid_or_exits_on_permission_error(
+        self,
+    ) -> None:
+        """A process that transitions to another UID or exits between stat and
+        inspection must not block worktree removal or output checks (#1742)."""
+        tree = self.t3_tree("t3-uid-race")
+        process = self.proc / "89"
+        (process / "fd").mkdir(parents=True)
+        write(process / "comm", "helper\n")
+        for exited in (False, True):
+            with self.subTest(exited=exited):
+                self._assert_permission_race_skipped(tree, process, exited=exited)
+
+    @contextlib.contextmanager
+    def unreadable_held_output(self, path: Path) -> Generator[subprocess.Popen[str]]:
+        """Hold PATH open in a child whose fake /proc/<pid>/fd raises PermissionError,
+        without making the host process non-dumpable via prctl (#1742)."""
+        with held_output(path) as child:
+            proc_entry = self.proc / str(child.pid)
+            (proc_entry / "fd").mkdir(parents=True)
+            write(proc_entry / "comm", "python3\n")
+            (proc_entry / "cwd").symlink_to(Path("/proc") / str(child.pid) / "cwd")
+            original = Path.iterdir
+
+            def iterdir(target: Path) -> Iterator[Path]:
+                if target == proc_entry / "fd":
+                    raise PermissionError(errno.EACCES, "Permission denied")
+                return original(target)
+
+            try:
+                with patch.object(Path, "iterdir", iterdir):
+                    yield child
+            finally:
+                shutil.rmtree(proc_entry, ignore_errors=True)
+
     def test_unreadable_same_user_output_prevents_deletion(self) -> None:
         path = write(self.main / ".local/private.log")
         item = next(
@@ -834,8 +924,11 @@ class HousekeepingTests(unittest.TestCase):
             for i in housekeeping.plan_local(path.parent, time.time())
             if i.path == path
         )
-        with held_output(path, unreadable=True) as child:
-            (self.proc / str(child.pid)).symlink_to(Path("/proc") / str(child.pid))
+        with self.unreadable_held_output(path) as child:
+            # Host /proc/<pid>/cwd stays readable so concurrent housekeeping is unaffected.
+            self.assertTrue(
+                (Path("/proc") / str(child.pid) / "cwd").resolve(strict=True).is_dir()
+            )
             self.assertNotIn(path, self.run_main())
             self.assertEqual(
                 housekeeping.remove(self.main, item), "live open output handle"
@@ -867,8 +960,7 @@ class HousekeepingTests(unittest.TestCase):
     def test_unreadable_process_does_not_keep_unrelated_closed_outputs(self) -> None:
         path = write(self.main / ".local/private.log")
         closed = write(self.main / ".local/closed.log")
-        with held_output(path, unreadable=True) as child:
-            (self.proc / str(child.pid)).symlink_to(Path("/proc") / str(child.pid))
+        with self.unreadable_held_output(path) as child:
             listed = self.run_main()
             self.assertNotIn(path, listed)
             self.assertIn(closed, listed)
@@ -880,8 +972,7 @@ class HousekeepingTests(unittest.TestCase):
     def test_unreadable_output_subdirectory_fails_closed(self) -> None:
         folder = self.main / ".local/coverage/unreadable"
         path = write(folder / "private/output.log")
-        with held_output(path, unreadable=True) as child:
-            (self.proc / str(child.pid)).symlink_to(Path("/proc") / str(child.pid))
+        with self.unreadable_held_output(path) as child:
             item = housekeeping.Item(folder, True, "idle output")
             path.parent.chmod(stat.S_IXUSR)
             try:

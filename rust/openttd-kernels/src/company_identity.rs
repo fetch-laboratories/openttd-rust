@@ -289,19 +289,18 @@ pub(crate) fn generate_company_name(s: &Services, c: CompanyRef) {
 
     if c.is_ai() {
         let cni = CompanyNewsInformation::new(STR_NEWS_COMPANY_LAUNCH_TITLE, c, None);
-        let company_name = cni.company_name();
         let headline = get_encoded_string(
             STR_NEWS_COMPANY_LAUNCH_DESCRIPTION,
             &[
-                StringParameterData::String(&company_name),
+                StringParameterData::String(&cni.company_name),
                 Integer(u64::from(crate::town::index(t).base())),
             ],
         );
-        add_news_item(&AddNewsItemArgs {
-            ref1: NewsReference::Tile(c.last_build_coordinate()).record(),
-            data: cni.into_data(),
+        add_news_item(AddNewsItemArgs {
+            ref1: NewsReference::Tile(c.last_build_coordinate()),
+            data: Some(Box::new(cni)),
             ..AddNewsItemArgs::new(
-                &headline,
+                headline,
                 NewsType::CompanyInfo,
                 NewsStyle::Company,
                 NewsFlags::default(),

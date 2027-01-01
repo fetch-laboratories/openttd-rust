@@ -1729,7 +1729,7 @@ mod bankruptcy_tests {
 #[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
 mod evidence_tests {
     use crate::company::*;
-    use crate::news_func::testing::{Effect, Param, company_news_name, encoded};
+    use crate::news_func::testing::{Effect, Param, encoded, formatted};
     use crate::test_tables::{
         COMMANDS, COMPANY, COMPANY_IDENTITY, FLEET_GROUPS, MOVEMENT, OBJECTIVES, SETTINGS, SHARED,
         STATION_COMMANDS, STATION_WORLD, VEHICLE,
@@ -1754,9 +1754,6 @@ mod evidence_tests {
     }
     fn traced() -> Vec<String> {
         TRACE.with_borrow_mut(std::mem::take)
-    }
-    fn handle(id: CompanyID) -> *mut OpenTTDCompany {
-        std::ptr::without_provenance_mut(usize::from(id.base()) + 1)
     }
     fn finances_of(id: usize) -> *mut Finances {
         FINANCES.get()[id]
@@ -1982,6 +1979,9 @@ mod evidence_tests {
             for id in 0..COUNT {
                 pool().remove(CompanyID::from_base(id as u8));
                 pool().add(CompanyID::from_base(id as u8), |c| {
+                    c.colour = crate::gfx_type::Colours::from_underlying(id as u8 + 1);
+                    c.face.style = id as u32 + 1;
+                    c.face.bits = 0x100 + id as u32;
                     c.infrastructure.airport = 4 + id as u32;
                     c.settings.vehicle = crate::settings_type::VehicleDefaultSettings {
                         servint_ispercent: id == 0,
@@ -2010,8 +2010,16 @@ mod evidence_tests {
             set_station_owner(CompanyID::from_base(1));
             set_current_company(CompanyID::from_base(0));
             LOCAL.set(0);
+            crate::language::testing::install_strings(&[
+                crate::language::testing::numbers(crate::table::strings::STR_COMPANY_NAME, 1),
+                crate::language::testing::numbers(
+                    crate::table::strings::STR_PRESIDENT_NAME_MANAGER,
+                    1,
+                ),
+            ]);
             crate::map_func::fixture::set_dimensions(0, 0);
             crate::news_func::testing::take();
+            crate::news_func::testing::take_company_news();
             crate::news_func::testing::observe(Some(news_call));
             crate::window_func::testing::take();
             crate::window_func::testing::observe(Some(window_call));
@@ -2099,16 +2107,10 @@ mod evidence_tests {
         write_field!(economy(), max_loan, 300_000);
         company_check_bankrupt(&s, get(&s, 1));
         write_field!(economy(), max_loan, saved);
-        let c = handle(CompanyID::from_base(1));
-        let name = company_news_name(c);
+        let name = formatted(crate::table::strings::STR_COMPANY_NAME.base(), &[1]);
         assert_eq!(
             traced(),
             [
-                effect(&Effect::CompanyNewsInformation(
-                    crate::table::strings::STR_NEWS_COMPANY_IN_TROUBLE_TITLE.base(),
-                    c,
-                    std::ptr::null()
-                )),
                 effect(&Effect::News {
                     headline: encoded(
                         crate::table::strings::STR_NEWS_COMPANY_IN_TROUBLE_DESCRIPTION.base(),
@@ -2173,11 +2175,8 @@ mod evidence_tests {
             crate::script_instance::tests::on_delete(None);
             crate::script_instance::tests::COMPANIES.with(|c| *c.borrow_mut() = std::ptr::null());
             assert!(crate::ai::instance(CompanyID::from_base(1)).is_null());
-            let (c, other) = (
-                handle(CompanyID::from_base(1)),
-                handle(CompanyID::from_base(0)),
-            );
-            let (name, other_name) = (company_news_name(c), company_news_name(other));
+            let name = formatted(crate::table::strings::STR_COMPANY_NAME.base(), &[1]);
+            let other_name = formatted(crate::table::strings::STR_COMPANY_NAME.base(), &[0]);
             let mut params = vec![Param::S(&name), Param::S(&other_name)];
             let string = if hostile {
                 crate::table::strings::STR_NEWS_MERGER_TAKEOVER_TITLE
@@ -2186,11 +2185,6 @@ mod evidence_tests {
                 crate::table::strings::STR_NEWS_COMPANY_MERGER_DESCRIPTION
             };
             let mut expected = vec![
-                effect(&Effect::CompanyNewsInformation(
-                    crate::table::strings::STR_NEWS_COMPANY_MERGER_TITLE.base(),
-                    c,
-                    other,
-                )),
                 effect(&Effect::News {
                     headline: encoded(string.base(), &params),
                     r#type: crate::news_type::NewsType::CompanyInfo,
@@ -2240,6 +2234,22 @@ mod evidence_tests {
             )));
             expected.push("delete 1".to_owned());
             assert_eq!(traced(), expected, "hostile {hostile}");
+            // Merger news must show the acquiring company's (company 0) manager, face and colour,
+            // while naming the acquired company (company 1) first and acquirer (company 0) second.
+            let cni = crate::news_func::testing::take_company_news();
+            assert_eq!(cni.len(), 1, "hostile {hostile}");
+            assert_eq!(cni[0].company_name, name);
+            assert_eq!(cni[0].other_company_name, other_name);
+            assert_eq!(
+                cni[0].president_name,
+                formatted(
+                    crate::table::strings::STR_PRESIDENT_NAME_MANAGER.base(),
+                    &[0]
+                )
+            );
+            assert_eq!(cni[0].face.style, 1);
+            assert_eq!(cni[0].face.bits, 0x100);
+            assert_eq!(cni[0].colour, crate::gfx_type::Colours::from_underlying(1));
             assert_eq!(current_company().base(), 0);
             drop(world);
         }

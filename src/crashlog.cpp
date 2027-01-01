@@ -9,15 +9,9 @@
 
 #include "stdafx.h"
 #include "crashlog.h"
-#include "survey.h"
 #include "thread.h"
 #include "network/network_survey.h"
-#include "news_func.h"
-#include "news_gui.h"
 #include "fileio_type.h"
-#include "timer/timer_game_calendar.h"
-
-#include "core/format.hpp"
 
 #include "rust/services_ffi.h"
 #include "rust/string_services.h"
@@ -34,34 +28,8 @@ void openttd_rust_crash_log_bind(const OpenTTDCrashLogServices *services);
 void openttd_rust_set_current_thread_name(OpenTTDByteSpan name);
 }
 
-/**
- * Writes up to 32 recent news messages to the buffer, with the most recent first.
- * @param output_iterator Iterator to write the output to.
- */
-static void SurveyRecentNews(JsonRef json)
-{
-	json.SetArray();
-
-	int i = 0;
-	for (const auto &news : GetNews()) {
-		TimerGameCalendar::YearMonthDay ymd = TimerGameCalendar::ConvertDateToYMD(news.date);
-		json.Append() = fmt::format("({}-{:02}-{:02}) String: {}, Type: {}, Ref1: {}, {}, Ref2: {}, {}",
-		               ymd.year, ymd.month + 1, ymd.day, news.GetStatusText(), news.type,
-		               news.ref1.index(), SerialiseNewsReference(news.ref1),
-		               news.ref2.index(), SerialiseNewsReference(news.ref2));
-		if (++i > 32) break;
-	}
-}
-
-/** The value that Rust gives a survey slot to fill. */
-static JsonRef SurveyValue(void *survey)
-{
-	return JsonRef{static_cast<OpenTTDRustJson *>(survey)};
-}
-
 static const OpenTTDCrashLogServices _rust_crash_log_services{
 	.shared = &GetRustSharedServices(),
-	.survey_recent_news = [](void *survey) noexcept { SurveyRecentNews(SurveyValue(survey)); },
 	.transmit_survey = []() noexcept { _survey.Transmit(NetworkSurveyHandler::Reason::CRASH, true); },
 };
 [[maybe_unused]] static const bool _rust_crash_log_bound = (openttd_rust_crash_log_bind(&_rust_crash_log_services), true);

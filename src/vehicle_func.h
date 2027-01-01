@@ -107,14 +107,6 @@ inline bool IsCompanyBuildableVehicleType(const BaseVehicle *v)
 
 LiveryScheme GetEngineLiveryScheme(EngineID engine_type, EngineID parent_engine_type, const Vehicle *v);
 
-/**
- * Get the colour map for an engine. This used for unbuilt engines in the user interface.
- * @param engine_type ID of engine
- * @param company ID of company
- * @return A ready-to-use palette modifier
- */
-inline PaletteID GetEnginePalette(EngineID engine_type, CompanyID company) { return openttd_rust_get_engine_palette(engine_type.base(), company.base()); }
-
 CommandCost EnsureNoVehicleOnGround(TileIndex tile);
 
 bool CanVehicleUseStation(const Vehicle *v, const struct Station *st);

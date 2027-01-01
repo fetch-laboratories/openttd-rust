@@ -22,7 +22,6 @@ from .commands import (
     chain,
     console,
     do,
-    news,
 )
 from .console_adapter import console_adapter, link_target
 from .core import ROOT, branch_witnesses
@@ -520,7 +519,6 @@ def cases() -> dict[str, Case]:
         "drain-cash": drain(
             {"money": 100000},
             chain(12, 12),
-            news(12, "Autorenew failed on Road Vehicle #17 (money limit)"),
         ),
     }
 

@@ -887,10 +887,3 @@ pub(crate) fn show_vehicle_view_window(v: VehicleRef) {
         VehicleViewWindow::open(desc, number)
     });
 }
-
-/// `ShowVehicleViewWindow`, for `news_gui.cpp` (#1510).
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_show_vehicle_view_window(v: VehicleRef) {
-    show_vehicle_view_window(v);
-}
