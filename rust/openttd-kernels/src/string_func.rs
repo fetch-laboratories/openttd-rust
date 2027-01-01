@@ -68,7 +68,7 @@ pub fn is_valid_char(key: u32, afilter: crate::string_type::CharSetFilter) -> bo
 }
 
 /// `Utf16IsLeadSurrogate`: is the given character a lead surrogate code point?
-#[cfg(all(not(openttd_dedicated), any(windows, test)))]
+#[cfg(any(feature = "icu-i18n", all(not(openttd_dedicated), any(windows, test))))]
 pub(crate) const fn utf16_is_lead_surrogate(c: u32) -> bool {
     c >= 0xD800 && c <= 0xDBFF
 }
@@ -80,9 +80,9 @@ pub(crate) const fn utf16_is_trail_surrogate(c: u32) -> bool {
 }
 
 /// `Utf16DecodeSurrogate`: convert a UTF-16 surrogate pair to the corresponding Unicode character.
-#[cfg(all(not(openttd_dedicated), any(windows, test)))]
+#[cfg(any(feature = "icu-i18n", all(not(openttd_dedicated), any(windows, test))))]
 pub(crate) const fn utf16_decode_surrogate(lead: u32, trail: u32) -> u32 {
-    0x10000 + (((lead.wrapping_sub(0xD800)) << 10) | trail.wrapping_sub(0xDC00))
+    0x10000_u32.wrapping_add(((lead.wrapping_sub(0xD800)) << 10) | trail.wrapping_sub(0xDC00))
 }
 
 /// `IsTextDirectionChar`: is the given character a text direction character, i.e. is it used to
