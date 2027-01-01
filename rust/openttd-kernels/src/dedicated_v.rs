@@ -345,7 +345,7 @@ impl VideoDriver for VideoDriverDedicated {
         clippy::cast_possible_wrap,
         reason = "manages the backing video buffer and writes `_screen`; original casts uint resolution to int"
     )]
-    fn start(&self, _parm: &[&[u8]]) -> Result<(), &'static str> {
+    fn start(&self, _parm: &[&[u8]]) -> Result<(), std::borrow::Cow<'static, [u8]>> {
         base().reset();
         update_auto_resolution(|| DEFAULT_SCREEN_SIZE);
 

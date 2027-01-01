@@ -30,6 +30,7 @@ use crate::window::placing::relocate_all_windows;
 use crate::window_gui::setup_widget_dimensions;
 use crate::zoom_func::scale_gui_trad;
 use crate::zoom_type::{MAX_INTERFACE_SCALE, MIN_INTERFACE_SCALE, ZoomLevel};
+use std::sync::atomic::{AtomicU16, Ordering};
 
 /// Declare the variables of `gfx_func.h` and `zoom_type.h` that both languages use in place, each
 /// under its C++ name.
@@ -155,12 +156,20 @@ pub fn set_left_button_clicked(clicked: bool) {
     unsafe { LEFT_BUTTON_CLICKED.get().write(clicked) };
 }
 
-/// `_left_button_down = down`, for the messages of Windows, which take the mouse from the game.
-#[cfg(windows)]
+/// `_left_button_down = down`, for video drivers and Windows messages.
+#[cfg(any(windows, all(feature = "sdl2", not(openttd_dedicated))))]
 #[expect(unsafe_code, reason = "one store of a variable of this module")]
 pub(crate) fn set_left_button_down(down: bool) {
     // SAFETY: The contract of `gfx_func`; the store takes no reference.
     unsafe { LEFT_BUTTON_DOWN.get().write(down) };
+}
+
+/// `_right_button_down = down`.
+#[cfg(all(feature = "sdl2", not(openttd_dedicated)))]
+#[expect(unsafe_code, reason = "one store of a variable of this module")]
+pub(crate) fn set_right_button_down(down: bool) {
+    // SAFETY: The contract of `gfx_func`; the store takes no reference.
+    unsafe { RIGHT_BUTTON_DOWN.get().write(down) };
 }
 
 /// `_right_button_clicked = clicked`.
@@ -168,6 +177,30 @@ pub(crate) fn set_left_button_down(down: bool) {
 pub(crate) fn set_right_button_clicked(clicked: bool) {
     // SAFETY: The contract of `gfx_func`; the store takes no reference.
     unsafe { RIGHT_BUTTON_CLICKED.get().write(clicked) };
+}
+
+/// `_ctrl_pressed = pressed`.
+#[cfg(all(feature = "sdl2", not(openttd_dedicated)))]
+#[expect(unsafe_code, reason = "one store of a variable of this module")]
+pub(crate) fn set_ctrl_pressed(pressed: bool) {
+    // SAFETY: The contract of `gfx_func`; the store takes no reference.
+    unsafe { CTRL_PRESSED.get().write(pressed) };
+}
+
+/// `_dirkeys = dirkeys`.
+#[cfg(all(feature = "sdl2", not(openttd_dedicated)))]
+#[expect(unsafe_code, reason = "one store of a variable of this module")]
+pub(crate) fn set_dirkeys(dirkeys: u8) {
+    // SAFETY: The contract of `gfx_func`; the store takes no reference.
+    unsafe { DIRKEYS.get().write(dirkeys) };
+}
+
+/// `_fullscreen = fullscreen`.
+#[cfg(all(feature = "sdl2", not(openttd_dedicated)))]
+#[expect(unsafe_code, reason = "one store of a variable of this module")]
+pub(crate) fn set_fullscreen(fullscreen: bool) {
+    // SAFETY: The contract of `gfx_func`; the store takes no reference.
+    unsafe { FULLSCREEN.get().write(fullscreen) };
 }
 
 /// Press or release Ctrl and the left mouse button for a test.
@@ -192,8 +225,8 @@ pub(crate) fn press_right_button(down: bool) {
     }
 }
 
-/// Press or release Shift for a test.
-#[cfg(test)]
+/// `_shift_pressed = pressed`.
+#[cfg(any(test, all(feature = "sdl2", not(openttd_dedicated))))]
 #[expect(unsafe_code, reason = "one store of a variable of this module")]
 pub(crate) fn set_shift_pressed(pressed: bool) {
     // SAFETY: The contract of `gfx_func`; the store takes no reference.
@@ -217,6 +250,12 @@ pub fn screen_size() -> (i32, i32) {
 #[expect(unsafe_code, reason = "a field-sized load of this module's variable")]
 pub(crate) fn screen_pitch() -> i32 {
     read_field!(SCREEN.get(), pitch)
+}
+
+/// `_screen.dst_ptr`.
+#[expect(unsafe_code, reason = "a field-sized load of this module's variable")]
+pub(crate) fn screen_dst_ptr() -> *mut std::ffi::c_void {
+    read_field!(SCREEN.get(), dst_ptr)
 }
 
 /// Give `_screen` another size, for which the driver has yet to lock a buffer.
@@ -524,7 +563,7 @@ pub(crate) fn screen_size_changed() {
 /// `GameSizeChanged` (`main_gui.cpp`): size of the application screen changed. Adapt the game
 /// screen-size, re-allocate the open windows, and repaint everything.
 #[expect(unsafe_code, reason = "field-sized stores to the driver's static")]
-fn game_size_changed() {
+pub(crate) fn game_size_changed() {
     let resolution = CUR_RESOLUTION.get();
     write_field!(resolution, width, screen_size().0.cast_unsigned());
     write_field!(resolution, height, screen_size().1.cast_unsigned());
@@ -789,19 +828,20 @@ pub fn adjust_gui_zoom(automatic: bool) -> bool {
     true
 }
 
-/// `_game_speed`: percentage of the normal speed.
-#[expect(unsafe_code, reason = "one load of this module's variable")]
+/// `_game_speed`: percentage of the normal speed. Loaded atomically so the game thread may
+/// snapshot it between loops while the main thread updates it on Tab.
+#[expect(unsafe_code, reason = "relaxed atomic load of this module's variable")]
 #[must_use]
 pub fn game_speed() -> u16 {
-    // SAFETY: The contract of `gfx_func`; the load takes no reference.
-    unsafe { GAME_SPEED.get().read() }
+    // SAFETY: The contract of `gfx_func`: `GAME_SPEED` lives for the process and is 2-byte aligned.
+    unsafe { AtomicU16::from_ptr(GAME_SPEED.get()).load(Ordering::Relaxed) }
 }
 
-/// `_game_speed = speed`.
-#[expect(unsafe_code, reason = "a store to this module's variable")]
+/// `_game_speed = speed`. Stored atomically to pair with [`game_speed`]'s unlocked reads.
+#[expect(unsafe_code, reason = "relaxed atomic store to this module's variable")]
 pub(crate) fn set_game_speed(speed: u16) {
-    // SAFETY: The contract of `gfx_func`; one store.
-    unsafe { GAME_SPEED.get().write(speed) };
+    // SAFETY: The contract of `gfx_func`: `GAME_SPEED` lives for the process and is 2-byte aligned.
+    unsafe { AtomicU16::from_ptr(GAME_SPEED.get()).store(speed, Ordering::Relaxed) };
 }
 
 /// `ChangeGameSpeed`.

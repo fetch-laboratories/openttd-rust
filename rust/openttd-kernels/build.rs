@@ -124,12 +124,15 @@ fn link_icu() {
     println!("cargo:rustc-link-lib=icuuc");
 }
 
-/// What `CMake` reads from the headers of the sound libraries: the version of Allegro's, whose
-/// check `allegro.rs` calls, and the name of the library that the Windows SDK's `XAudio2` wants.
-/// Without them, as in a check that links nothing, they are 0 and empty.
+/// What `CMake` reads from the headers of installed libraries: the version of Allegro's and
+/// SDL2's headers, and the name of the library that the Windows SDK's `XAudio2` wants. Without
+/// them, as in a check that links nothing, they are 0 and empty.
 fn pass_sound_libraries() {
     for (name, default) in [
         ("OPENTTD_ALLEGRO_VERSION", "0"),
+        ("OPENTTD_SDL2_VERSION", "0"),
+        ("OPENTTD_SDL2_HAS_HINT_APP_NAME", "0"),
+        ("OPENTTD_SDL2_HAS_HINT_MOUSE_AUTO_CAPTURE", "0"),
         ("OPENTTD_XAUDIO2_DLL", ""),
     ] {
         println!("cargo:rerun-if-env-changed={name}");

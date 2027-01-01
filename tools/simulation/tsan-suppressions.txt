@@ -6,7 +6,7 @@
 # Mesa 25.2.8's libgallium, which the SDL offscreen video driver loads through EGL,
 # races between its own uninstrumented threads (a free against an earlier malloc),
 # reached from VideoDriver_SDL_Base::ClientSizeChanged's call of AllocateBackingStore
-# (sdl2_v.cpp). Every game reports it in both roles; the earlier stack is all <null> frames.
+# (sdl2_v.cpp in the original, sdl2_v.rs in the candidate). Every game reports it in both roles; the earlier stack is all <null> frames.
 race:libgallium
 # The same Mesa race, reported through Mesa's EGL driver library.
 race:libEGL_mesa.so.0

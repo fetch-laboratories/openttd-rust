@@ -121,9 +121,9 @@ values! { GLbitfield:
 }
 
 /// `OGLProc`: a function of OpenGL, whose own type its caller knows, or a null pointer.
-pub(super) type OGLProc = Option<unsafe extern "C" fn()>;
+pub(crate) type OGLProc = Option<unsafe extern "C" fn()>;
 /// `GetOGLProcAddressProc`: finds a function of OpenGL by its name.
-pub(super) type GetOGLProcAddressProc = extern "C" fn(*const c_char) -> OGLProc;
+pub(crate) type GetOGLProcAddressProc = extern "C" fn(*const c_char) -> OGLProc;
 
 /// `GetOGLProcAddress`: the callback of the video driver.
 static GET_OGL_PROC_ADDRESS: GameState<Option<GetOGLProcAddressProc>> = GameState::new(None);
