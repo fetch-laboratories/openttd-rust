@@ -87,7 +87,6 @@ fn an_unknown_road_type_variable_is_unavailable() {
 /// The inspect window asks about a tile without a road type or a file: a depot's build date and
 /// the untranslated track types.
 #[test]
-#[expect(unsafe_code, reason = "calls the export with the test's own flag")]
 fn the_inspect_window_reads_a_tile_without_a_road_type() {
     crate::type_registry::reset_types();
     let depots = crate::depot_base::fixture::TestDepots::new();
@@ -112,10 +111,7 @@ fn the_inspect_window_reads_a_tile_without_a_road_type() {
         (0x46, u32::MAX, false),
     ] {
         let mut available = true;
-        // SAFETY: The test's own flag.
-        let answer = unsafe {
-            openttd_rust_inspect_road_type(TILE, variable, NonNull::from(&mut available))
-        };
+        let answer = inspect_road_type(TILE, variable, &mut available);
         assert_eq!((answer, available), (value, exists), "{variable:#x}");
     }
 }

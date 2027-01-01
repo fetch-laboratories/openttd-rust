@@ -6,7 +6,7 @@
  */
 
 //! Window for configuring the Script (`script_gui.cpp`): the window of a readme, a changelog or a
-//! license beside a script. The others are still C++ (#1518).
+//! license beside a script. The others are still C++ (#1578).
 
 use crate::textfile_gui::{TextfileSource, TextfileWindow, close_textfile_of};
 use openttd_kernels::company_type::CompanyID;

@@ -11,6 +11,12 @@
 #include "core/random_func.hpp"
 #include "grf-file-fixture.hpp"
 #include "safeguards.h"
+#ifdef WITH_RUST
+static uint32_t FixtureGetVariable(const IndustriesScopeResolver &scope, uint8_t var, uint32_t param, bool &available) { return openttd_rust_industry_variable(&scope.context, scope.ro.CommonState(), var, param, &available, &GetIndustryResolverServices()); }
+static uint32_t FixtureGetVariable(const IndustryTileScopeResolver &scope, uint8_t var, uint32_t param, bool &available) { return openttd_rust_industry_tile_variable(&scope.context, scope.ro.CommonState(), var, param, &available, &GetIndustryResolverServices()); }
+#else
+static uint32_t FixtureGetVariable(const ScopeResolver &scope, uint8_t var, uint32_t param, bool &available) { return scope.GetVariable(var, param, available); }
+#endif
 
 static DeterministicSpriteGroupAdjust Read(uint8_t variable, uint8_t parameter = 0, uint32_t mask = UINT32_MAX, DeterministicSpriteGroupAdjustOperation operation = DSGA_OP_RST)
 {
@@ -47,13 +53,13 @@ static bool VariableCases(Industry *i, Industry *temporary, TileIndex tile, Indu
 	for (auto *object : {&live, &missing, &invalid, &prototype}) for (bool incoming : {false, true}) for (uint8_t v : variables) {
 		object->SetRegister(0x100, 0); object->SetRegister(0x101, 0x100);
 		bool available = incoming;
-		uint32_t value = object->industries_scope.GetVariable(v, 0, available);
+		uint32_t value = FixtureGetVariable(object->industries_scope, v, 0, available);
 		fmt::print(stderr, "INDUSTRY-RESOLVER variable {} {} {} {} {}\n", count++, v, incoming, available, value);
 	}
 	for (auto *scope : {&tile_live.indtile_scope, &tile_temporary.indtile_scope, &tile_null}) for (bool incoming : {false, true}) for (uint8_t v : {0x40, 0x41, 0x42, 0x43, 0x44, 0x60, 0x61, 0x62, 0x7A, 0xFF}) {
 		if (scope == &tile_null && (v == 0x43 || v == 0x62)) continue; // The source dereferences the industry for these.
 		bool available = incoming;
-		uint32_t value = scope->GetVariable(v, 0, available);
+		uint32_t value = FixtureGetVariable(*scope, v, 0, available);
 		fmt::print(stderr, "INDUSTRY-RESOLVER tile-variable {} {} {} {} {}\n", count++, v, incoming, available, value);
 	}
 	for (uint8_t version : {6, 7, 8}) {
@@ -61,11 +67,11 @@ static bool VariableCases(Industry *i, Industry *temporary, TileIndex tile, Indu
 		IndustriesResolverObject location(tile, temporary, i->type, 0xFEDCBA98, CBID_INDUSTRY_LOCATION);
 		for (uint8_t v : {0x80, 0x81, 0x82, 0x86, 0x87, 0x88, 0x89, 0x8A, 0x8B, 0x8D, 0x8F}) {
 			bool available = false;
-			fmt::print(stderr, "INDUSTRY-RESOLVER location-variable {} {} {}\n", version, v, location.industries_scope.GetVariable(v, 0, available));
+			fmt::print(stderr, "INDUSTRY-RESOLVER location-variable {} {} {}\n", version, v, FixtureGetVariable(location.industries_scope, v, 0, available));
 		}
 		for (uint32_t parameter : {0U, 1U, 0xFFU, 0x101U}) for (uint8_t v : {0x60, 0x61, 0x62, 0x63, 0x65, 0x66}) {
 			bool available = true;
-			fmt::print(stderr, "INDUSTRY-RESOLVER nearby {} {} {} {}\n", version, v, parameter, live.industries_scope.GetVariable(v, parameter, available));
+			fmt::print(stderr, "INDUSTRY-RESOLVER nearby {} {} {} {}\n", version, v, parameter, FixtureGetVariable(live.industries_scope, v, parameter, available));
 		}
 	}
 	file.grf_version = 8;
@@ -73,20 +79,20 @@ static bool VariableCases(Industry *i, Industry *temporary, TileIndex tile, Indu
 		Backup<Owner> founder(i->founder);
 		for (Owner owner : {Owner(0), OWNER_NONE, INVALID_OWNER}) {
 			i->founder = owner; bool available = true;
-			fmt::print(stderr, "INDUSTRY-RESOLVER founder {} {}\n", owner.base(), live.industries_scope.GetVariable(0x45, 0, available));
+			fmt::print(stderr, "INDUSTRY-RESOLVER founder {} {}\n", owner.base(), FixtureGetVariable(live.industries_scope, 0x45, 0, available));
 		}
 	}
 	FixtureGRFFile caller; caller.grfid = file.grfid + 1; caller.grf_version = 8; std::vector<CargoLabel> reversed(file.cargo_list.begin(), file.cargo_list.end()); std::ranges::reverse(reversed); FixtureAssign(caller.cargo_list, reversed);
 	 live.grffile = &caller;
 	for (uint32_t parameter : {0U, 1U, 31U, 63U, 64U, 255U, 256U}) for (uint8_t v : {0x69,0x6A,0x6B,0x6C,0x6D,0x6E,0x6F,0x70,0x71}) {
 		bool available = true;
-		fmt::print(stderr, "INDUSTRY-RESOLVER caller-cargo {} {} {}\n", v, parameter, live.industries_scope.GetVariable(v, parameter, available));
+		fmt::print(stderr, "INDUSTRY-RESOLVER caller-cargo {} {} {}\n", v, parameter, FixtureGetVariable(live.industries_scope, v, parameter, available));
 	}
 	Backup<EntityIDMapping> mapping(_industry_mngr.mappings[i->type]);
 	_industry_mngr.mappings[i->type] = {file.grfid, 17, i->type}; live.grffile = &file;
 	for (uint32_t id : {0U, UINT32_MAX, file.grfid, file.grfid + 1}) for (uint32_t filter : {0U, 1U, 0x100U, 0x101U}) {
 		live.SetRegister(0x100, id); live.SetRegister(0x101, filter); bool available = true;
-		fmt::print(stderr, "INDUSTRY-RESOLVER mapping {} {} {}\n", id, filter, live.industries_scope.GetVariable(0x68, id == 0 ? i->type : 17, available));
+		fmt::print(stderr, "INDUSTRY-RESOLVER mapping {} {} {}\n", id, filter, FixtureGetVariable(live.industries_scope, 0x68, id == 0 ? i->type : 17, available));
 	}
 	fmt::print(stderr, "INDUSTRY-RESOLVER variable-cases {}\n", count);
 	return count > 600;
@@ -101,8 +107,8 @@ static bool CountWrapCases(Industry *i)
 	}
 	IndustriesResolverObject object(i->location.tile, i, i->type);
 	object.SetRegister(0x100, 0); object.SetRegister(0x101, 127); bool available = true;
-	uint32_t unfiltered = object.industries_scope.GetVariable(0x67, i->type, available);
-	uint32_t filtered = object.industries_scope.GetVariable(0x68, i->type, available);
+	uint32_t unfiltered = FixtureGetVariable(object.industries_scope, 0x67, i->type, available);
+	uint32_t filtered = FixtureGetVariable(object.industries_scope, 0x68, i->type, available);
 	bool equal = (unfiltered >> 16) == 255 && (unfiltered & 0xFFFF) == 1 && (filtered >> 16) == 4 && (filtered & 0xFFFF) == 1;
 	for (auto *other : sisters) { FixtureUnregisterIndustry(i->type, other->index); FixtureDeleteIndustry(other); }
 	fmt::print(stderr, "INDUSTRY-RESOLVER count-wrap {}\n", equal);
@@ -125,7 +131,7 @@ static bool TileIdentityCases(Industry *i, Industry *temporary, TileIndex tile, 
 		old_spec->grf_prop.override_id = groups ? replacement : INVALID_INDUSTRYTILE;
 		override_spec->grf_prop.grfid = grfid; override_spec->grf_prop.local_id = 21;
 		ResolverObject resolver(&file); IndustryTileScopeResolver scope(resolver, i, tile); bool available = true;
-		uint32_t value = scope.GetVariable(0x62, 0, available);
+		uint32_t value = FixtureGetVariable(scope, 0x62, 0, available);
 		uint32_t expected = gfx == original && !groups ? 0xFF00U | original : !groups ? 0xFF11U : grfid != file.grfid ? 0xFFFEU : gfx == original ? 21U : 19U;
 		equal &= value == expected;
 		fmt::print(stderr, "INDUSTRY-RESOLVER tile-id {} {} {} {}\n", gfx, groups, grfid, value);
@@ -134,9 +140,9 @@ static bool TileIdentityCases(Industry *i, Industry *temporary, TileIndex tile, 
 	Backup<TileArea> location(temporary->location);
 	temporary->location.tile = tile + 1;
 	IndustryTileResolverObject negative(original, tile, temporary); bool available = true;
-	fmt::print(stderr, "INDUSTRY-RESOLVER relative-negative {}\n", negative.indtile_scope.GetVariable(0x43, 0, available));
+	fmt::print(stderr, "INDUSTRY-RESOLVER relative-negative {}\n", FixtureGetVariable(negative.indtile_scope, 0x43, 0, available));
 	ResolverObject resolver(&file); IndustryTileScopeResolver outside(resolver, i, tile + TileDiffXY(20, 20));
-	equal &= outside.GetVariable(0x62, 0, available) == 0xFFFF;
+	equal &= FixtureGetVariable(outside, 0x62, 0, available) == 0xFFFF;
 	fmt::print(stderr, "INDUSTRY-RESOLVER tile-identities {}\n", equal);
 	return equal;
 }

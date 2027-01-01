@@ -416,7 +416,7 @@ pub(crate) fn draw_box(corner: Point, edges: &[Point; 3]) {
 
 /// `DrawRectOutline`: draw the outline of a `Rect`, of the given `width`. `dash` is the length of
 /// dashes for dashed lines; 0 means solid lines.
-pub(crate) fn draw_rect_outline(r: Rect, colour: PixelColour, width: i32, dash: i32) {
+pub fn draw_rect_outline(r: Rect, colour: PixelColour, width: i32, dash: i32) {
     gfx_draw_line(r.left, r.top, r.right, r.top, colour, width, dash);
     gfx_draw_line(r.left, r.top, r.left, r.bottom, colour, width, dash);
     gfx_draw_line(r.right, r.top, r.right, r.bottom, colour, width, dash);

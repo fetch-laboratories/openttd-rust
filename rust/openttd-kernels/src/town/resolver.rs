@@ -130,7 +130,7 @@ impl ResolverServices {
     ///
     /// # Safety
     /// `t` is a live town.
-    unsafe fn find_psa(t: *const Town, grfid: u32) -> Option<PersistentStorageRef> {
+    pub(crate) unsafe fn find_psa(t: *const Town, grfid: u32) -> Option<PersistentStorageRef> {
         // SAFETY: The caller's contract; the reads change nothing, and each element of a live
         // town's list is a live storage, never null.
         unsafe {
@@ -925,7 +925,7 @@ pub struct CallbackArgs {
 impl CallbackArgs {
     /// The constructor's arguments with its defaults: no callback, no parameters, a
     /// constructed house, no random bits, no watched cargo and view 0.
-    pub(super) const fn new(house_id: HouseID, tile: TileIndex, town: *mut Town) -> Self {
+    pub(crate) const fn new(house_id: HouseID, tile: TileIndex, town: *mut Town) -> Self {
         Self {
             town,
             watched_cargo_triggers: 0,

@@ -52,6 +52,15 @@ static bool SameRandom(const SavedRandomSeeds &a, const SavedRandomSeeds &b)
 #define FIXTURE_GROUPS Group::
 #endif
 
+/* The candidate's scopes answer in Rust, without the original's virtual member. */
+#ifdef WITH_RUST
+static uint32_t FixtureGetVariable(const VehicleScopeResolver &scope, uint8_t var, uint32_t param, bool &available) { return openttd_rust_vehicle_scope_variable(&GetRustVehicleResolverServices(), &scope.state, scope.ro.CommonState(), var, param, &available); }
+static uint32_t FixtureGetVariable(const VehicleResolverObject &ro, const ScopeResolver *scope, uint8_t var, uint32_t param, bool &available) { return scope == &ro.default_scope ? openttd_rust_scope_default_variable(var, &available) : FixtureGetVariable(*static_cast<const VehicleScopeResolver *>(scope), var, param, available); }
+#else
+static uint32_t FixtureGetVariable(const ScopeResolver &scope, uint8_t var, uint32_t param, bool &available) { return scope.GetVariable(var, param, available); }
+static uint32_t FixtureGetVariable(const VehicleResolverObject &, const ScopeResolver *scope, uint8_t var, uint32_t param, bool &available) { return scope->GetVariable(var, param, available); }
+#endif
+
 /* Public-variable results over live stock shells, compared against the reference. */
 static void ResolverVariables(Vehicle *v)
 {
@@ -65,7 +74,7 @@ static void ResolverVariables(Vehicle *v)
 	uint count = 0;
 	auto query = [&](uint8_t variable, uint32_t parameter) {
 		bool available = true;
-		uint32_t value = ro.self_scope.GetVariable(variable, parameter, available);
+		uint32_t value = FixtureGetVariable(ro.self_scope, variable, parameter, available);
 		digest = digest * 31337 + value + available;
 		++count;
 	};
@@ -76,7 +85,7 @@ static void ResolverVariables(Vehicle *v)
 	purchase.grffile = &grf;
 	for (uint8_t variable : {0x43, 0x46, 0x47, 0x48, 0x49, 0x4B, 0x7A, 0x92, 0x93, 0xC4, 0xC6, 0xC7, 0xDA, 0xF2, 0xFF}) {
 		bool available = true;
-		digest = digest * 31337 + purchase.self_scope.GetVariable(variable, 0, available) + available;
+		digest = digest * 31337 + FixtureGetVariable(purchase.self_scope, variable, 0, available) + available;
 		++count;
 	}
 	fmt::print(stderr, "FLEET resolver-variables {} {} {} {}\n", FIXTURE_GET(v, Type, type), FIXTURE_FIELD(v, subtype), count, digest);
@@ -109,8 +118,8 @@ static void ResolverAircraft(Aircraft *v)
 		for (uint p = 0; p < positions; ++p) for (uint s = 0; s < 256; ++s) {
 			state.Change(s); pos.Change(p);
 			bool available = true;
-			digest = digest * 31337 + ro.self_scope.GetVariable(0xE2, 0, available);
-			digest = digest * 31337 + ro.self_scope.GetVariable(0xE6, 0, available);
+			digest = digest * 31337 + FixtureGetVariable(ro.self_scope, 0xE2, 0, available);
+			digest = digest * 31337 + FixtureGetVariable(ro.self_scope, 0xE6, 0, available);
 			if (!available) FixtureAbort(__LINE__);
 		}
 	}
@@ -127,7 +136,7 @@ static void ResolverRelative(const Train *v)
 	for (int32_t reg : {INT32_MIN, -1, 0, 1, INT32_MAX}) for (uint8_t selector : {0, 1, 0x40, 0x41, 0x80, 0x81, 0xC0, 0xC1}) {
 		ro.SetRegister(0x100, reg);
 		bool valid = true;
-		uint32_t value = ro.GetScope(VSG_SCOPE_RELATIVE, selector)->GetVariable(0x84, 0, valid);
+		uint32_t value = FixtureGetVariable(ro, ro.GetScope(VSG_SCOPE_RELATIVE, selector), 0x84, 0, valid);
 		digest = digest * 31337 + value + valid;
 		++count;
 	}
@@ -194,7 +203,7 @@ static void ResolverProbe()
 	{
 		VehicleResolverObject ro(FIXTURE_GET(v, EngineType, engine_type), v, VehicleResolverObject::WO_NONE);
 		bool available = true;
-		uint32_t value = ro.self_scope.GetVariable(0x42, 0, available);
+		uint32_t value = FixtureGetVariable(ro.self_scope, 0x42, 0, available);
 		fmt::print(stderr, "FLEET resolver-reinstalled {} {}\n", available, GetVehicleCallback(CBID_VEHICLE_MODIFY_PROPERTY, 0, 0, FIXTURE_GET(v, EngineType, engine_type), v) == (value & 0x7FFF));
 	}
 	reinstalled.Restore(); refile.Restore(); FixtureDelete(det);

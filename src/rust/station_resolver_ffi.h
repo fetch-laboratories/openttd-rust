@@ -24,6 +24,5 @@ ScopeResolver *openttd_rust_station_scope(const OpenTTDStationScopeResolver *, R
 uint32_t openttd_rust_station_variable(OpenTTDStationScopeResolver *, OpenTTDResolverObject *, uint8_t, uint32_t, bool *);
 void openttd_rust_station_randomisation(OpenTTDBaseStation *, uint32_t, uint8_t, uint8_t);
 uint16_t openttd_rust_station_callback(uint16_t, uint32_t, uint32_t, const StationSpec *, OpenTTDBaseStation *, uint32_t, int32_t *, size_t);
-const StationSpec *openttd_rust_station_spec(uint32_t);
 }
 #endif

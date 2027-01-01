@@ -44,8 +44,6 @@ crate::abi::service_table! {
         pub initialize_music: extern "C" fn(),
         /// `InitializeScriptGui()`.
         pub initialize_script_gui: extern "C" fn(),
-        /// `IsNewGRFInspectable(feature, index)`.
-        pub is_newgrf_inspectable: extern "C" fn(u8, u32) -> u8,
         /// `proc(parent, confirmed)` of a `QueryCallbackProc *`, which a C++ window gave a question.
         pub query_callback: extern "C" fn(*mut c_void, *mut WindowRecord, bool),
         /// `ShowAIConfigWindow()`.
@@ -74,8 +72,6 @@ crate::abi::service_table! {
         /// from `Box::into_raw(Box::new(ContentInfo))` and is adopted into a `ContentVector` (or
         /// `nullptr` when `count == 0`).
         pub show_network_content_list_window: extern "C" fn(*const *mut ContentInfo, usize, ContentType, ContentType),
-        /// `ShowNewGRFInspectWindow(feature, index)`.
-        pub show_newgrf_inspect_window: extern "C" fn(u8, u32),
         /// `ShowOrdersWindow(v)`.
         pub show_orders_window: extern "C" fn(VehicleRef),
         /// `ShowSaveLoadDialog(abstract_filetype, fop)`.
@@ -84,8 +80,6 @@ crate::abi::service_table! {
         pub show_script_debug_window: extern "C" fn(CompanyID, bool),
         /// `ShowSmallMap()`.
         pub show_small_map: extern "C" fn(),
-        /// `ShowSpriteAlignerWindow()`.
-        pub show_sprite_aligner_window: extern "C" fn(),
         /// `ShowSubsidiesList()`.
         pub show_subsidies_list: extern "C" fn(),
         /// `ShowSurveyResultTextfileWindow(parent)`.
@@ -157,7 +151,7 @@ pub fn show_company(company: CompanyID) {
     (openers().show_company)(company);
 }
 
-/// `ShowAIConfigWindow` (`ai/ai_gui.hpp`): open the AI config window. It goes with #1518.
+/// `ShowAIConfigWindow` (`ai/ai_gui.hpp`): open the AI config window. It goes with #1578.
 pub fn show_ai_config_window() {
     (openers().show_ai_config_window)();
 }
@@ -183,7 +177,7 @@ pub fn show_found_town_window() {
 }
 
 /// `ShowGSConfigWindow` (`game/game_gui.hpp`): open the game script config window. It goes with
-/// #1518.
+/// #1578.
 pub fn show_gs_config_window() {
     (openers().show_gs_config_window)();
 }
@@ -200,7 +194,7 @@ pub fn show_music_window() {
 }
 
 /// `ShowScriptDebugWindow` (`script/script_gui.h`): open the script debug window and select the
-/// given company, or open a new window. It goes with #1518.
+/// given company, or open a new window. It goes with #1578.
 pub fn show_script_debug_window(show_company: CompanyID, new_window: bool) {
     (openers().show_script_debug_window)(show_company, new_window);
 }

@@ -5,17 +5,14 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-/** @file newgrf_debug.h Functions/types related to NewGRF debugging. */
+/** @file newgrf_debug.h Types related to NewGRF sprite picker debugging (kept for #736 fixtures). */
 
 #ifndef NEWGRF_DEBUG_H
 #define NEWGRF_DEBUG_H
 
 #include "gfx_type.h"
-#include "newgrf.h"
 #include "rust/call_ffi.h"
 #include "rust/rust_vector.h"
-#include "tile_type.h"
-#include "vehicle_type.h"
 
 /** Current state of spritepicker */
 enum NewGrfDebugSpritePickerMode : uint8_t {
@@ -28,16 +25,5 @@ enum NewGrfDebugSpritePickerMode : uint8_t {
 #include "abi-record-newgrf_debug.h"
 
 extern "C" NewGrfDebugSpritePicker _newgrf_debug_sprite_picker; ///< Rust defines it (`newgrf_debug.rs`).
-
-bool IsNewGRFInspectable(GrfSpecFeature feature, uint index);
-void ShowNewGRFInspectWindow(GrfSpecFeature feature, uint index, const uint32_t grfid = 0);
-void InvalidateNewGRFInspectWindow(GrfSpecFeature feature, uint index);
-void InvalidateNewGRFInspectWindow(GrfSpecFeature feature, ConvertibleThroughBase auto index) { InvalidateNewGRFInspectWindow(feature, index.base()); }
-void DeleteNewGRFInspectWindow(GrfSpecFeature feature, uint index);
-void DeleteNewGRFInspectWindow(GrfSpecFeature feature, ConvertibleThroughBase auto index) { DeleteNewGRFInspectWindow(feature, index.base()); }
-
-GrfSpecFeature GetGrfSpecFeature(VehicleType type);
-
-void ShowSpriteAlignerWindow();
 
 #endif /* NEWGRF_DEBUG_H */

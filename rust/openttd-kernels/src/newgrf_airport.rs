@@ -1198,7 +1198,7 @@ impl AirportResolverObject {
     /// second (var 18) parameters of the callback. The caller writes the original's defaults,
     /// `CBID_NO_CALLBACK`, `0` and `0`.
     #[expect(unsafe_code, reason = "the object's own record")]
-    fn new(
+    pub(crate) fn new(
         tile: TileIndex,
         st: *mut BaseStation,
         spec: *const AirportSpec,

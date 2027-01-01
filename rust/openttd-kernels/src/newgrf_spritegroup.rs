@@ -857,7 +857,7 @@ impl ScopeResolver {
         unsafe_code,
         reason = "the scope's live state under the module's contract"
     )]
-    unsafe fn get_variable(
+    pub(crate) unsafe fn get_variable(
         self,
         s: &Services,
         ro: *mut ResolverObject,
@@ -1683,6 +1683,21 @@ pub(crate) trait ResolverObjectMethods<'t> {
     fn get_reseed_sum(&self) -> u32 {
         // SAFETY: The object's own record.
         unsafe { ResolverObject::get_reseed_sum(self.resolver_object()) }
+    }
+
+    /// `ResolverObject::GetScope(VSG_SCOPE_SELF)->GetVariable(variable, parameter, available)`.
+    #[expect(unsafe_code, reason = "the object's own record")]
+    fn resolve_self_variable(&mut self, variable: u8, parameter: u32, available: &mut bool) -> u32 {
+        let common = self.sprite_groups();
+        let ro = self.bind();
+        // SAFETY: The object is this caller's, its spec's file and groups are live, and its
+        // self scope was just bound above.
+        unsafe {
+            (*ro)
+                .scopes
+                .self_scope
+                .get_variable(common, ro, variable, parameter, available)
+        }
     }
 }
 

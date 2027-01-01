@@ -27,7 +27,7 @@ use crate::signal_type::{SignalState, SignalType, SignalVariant};
 use crate::tile_type::{TILE_SIZE, TileIndex};
 use crate::timer_game_common::calendar_date;
 use crate::type_registry::get_reverse_rail_type_translation;
-use std::ptr::{self, NonNull};
+use std::ptr;
 
 /// `RailTypeScopeResolver`: resolver for the railtype scope.
 #[derive(Clone, Copy, Debug)]
@@ -284,23 +284,13 @@ pub(crate) fn get_custom_signal_sprite(
 
 /// `RailTypeScopeResolver::GetVariable` of an object without a rail type, for the `NewGRF`
 /// inspect window.
-///
-/// # Safety
-/// `available` is writable.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_inspect_rail_type(
-    tile: TileIndex,
-    variable: u8,
-    available: NonNull<bool>,
-) -> u32 {
+pub(crate) fn inspect_rail_type(tile: TileIndex, variable: u8, available: &mut bool) -> u32 {
     let scope = RailTypeScopeResolver {
         tile,
         context: TileContext::TCX_NORMAL,
         rti: None,
     };
-    // SAFETY: The caller's contract.
-    scope.get_variable(None, variable, unsafe { &mut *available.as_ptr() })
+    scope.get_variable(None, variable, available)
 }
 
 #[cfg(test)]

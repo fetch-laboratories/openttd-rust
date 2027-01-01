@@ -353,7 +353,7 @@ pub(crate) fn accepted_count(i: *mut Industry) -> usize {
     unsafe { (*i).accepted.len() }
 }
 /// `Industry::GetProduced`, including its invalid-cargo empty slot.
-unsafe fn get_produced(i: *const Industry, slot: usize) -> *const ProducedCargo {
+pub(crate) unsafe fn get_produced(i: *const Industry, slot: usize) -> *const ProducedCargo {
     static EMPTY: ProducedCargo = ProducedCargo::new(CargoType::INVALID_CARGO);
     // SAFETY: A live industry under the game-state mutex; nothing changes its slots while the
     // borrow lasts.

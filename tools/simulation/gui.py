@@ -12936,6 +12936,41 @@ industry_list = CTRL+SHIFT+J
             wheel("train inspect: scroll back to top", 200, 180, 20),
             click("train inspect: open var 0x60 query child", 120, 261),
             click("train inspect: close window with query open", 19, 44),
+            # 1b. Raise max_train_length above 7.0 tiles, buy a Mail Van (attaching at
+            # chain_index 14 of Train #2), inspect it, detach it in the depot while the lead
+            # engine's inspector stays open, and verify ValidateChainIndex resets to 0 (disabling
+            # Previous) and Next still navigates cleanly.
+            by_console(
+                "raise max_train_length to attach a rear wagon",
+                "setting vehicle.max_train_length 10",
+            ),
+            together(
+                "buy and attach a Mail Van to train 2 in monorail depot",
+                wheel("", 477, 120, -20, 4),
+                double_click("", 477, 152, 6),
+            ),
+            click(
+                "train window: reopen NewGRF inspect for consist-shorten test",
+                202,
+                176,
+            ),
+            drag("train inspect: move below depot window", (180, 44), (180, 200)),
+            together(
+                "train inspect: step chain next 14 times onto attached rear wagon",
+                *(click("", 34, 218, 2),) * 14,
+            ),
+            # Scroll depot row to the right so the rear wagon is visible, then detach it to Row 2.
+            drag(
+                "monorail depot: scroll horizontally to rear wagon",
+                (80, 147),
+                (280, 147),
+            ),
+            drag(
+                "monorail depot: detach rear wagon while inspecting it (resets chain_index to 0)",
+                (230, 45),
+                (70, 90),
+            ),
+            click("train inspect: step chain next after consist-change reset", 34, 218),
             key("close train setup windows", "shift+delete"),
             # 2. Articulated 3-part road vehicle (_newgrf_inspect_chain_desc, VEH_ROAD).
             together(
@@ -13033,7 +13068,7 @@ industry_list = CTRL+SHIFT+J
                 240,
             ),
         ),
-        ("CmdBuildVehicle", "CmdClearArea"),
+        ("CmdBuildVehicle", "CmdClearArea", "CmdMoveRailVehicle"),
         settings={"gui": {"newgrf_developer_tools": "true"}},
         save=newgrf_drawing.SAVE,
         debug_grf="inspect",
@@ -13118,9 +13153,19 @@ industry_list = CTRL+SHIFT+J
             # Resize larger and back to minimal size.
             drag("sprite aligner: resize larger", (405, 356), (460, 420)),
             drag("sprite aligner: resize back to minimal", (460, 412), (390, 330)),
+            # Toggle centre and crosshair off, close with Goto query open, then reopen from Help
+            # to verify process-wide zoom (Out2x != initial Normal), centre, and crosshair persist.
+            click("sprite aligner: toggle centre off before close", 50, 342),
+            click("sprite aligner: toggle crosshair off before close", 216, 342),
             # Open Goto query child and close SpriteAlignerWindow with child open.
             click("sprite aligner: open goto query", 133, 52),
             click("sprite aligner: close with query open", 6, 30),
+            menu("help"),
+            click(
+                "help menu: reopen sprite aligner (persists zoom, centre, crosshair)",
+                560,
+                108,
+            ),
         ),
         settings={"gui": {"newgrf_developer_tools": "true"}},
         save=LATER_SAVE,

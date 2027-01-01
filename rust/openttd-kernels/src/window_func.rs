@@ -10,12 +10,8 @@
 //! These are the functions that other modules call. Each walks the list of windows (`window/list.rs`)
 //! and may enter handlers of windows, which can reenter game state and change the list, so no Rust
 //! borrow spans a call. Call sites write the original's default arguments out.
-//!
-//! The native table carries the two entries of `newgrf_debug.rs`, whose windows are C++. It is
-//! bound once for the process.
 
 use crate::company_type::{CompanyID, Owner};
-use crate::game_state::ServiceSlot;
 use crate::news_gui::init_news_item_structs;
 use crate::services_assert::native_assert;
 use crate::statusbar_gui::StatusBarInvalidate;
@@ -29,36 +25,6 @@ use crate::window_gui::{WindowFlag, WindowRef};
 use crate::window_type::{WidgetID, WindowClass, WindowNumber};
 #[cfg(test)]
 use testing::{Effect, note};
-
-crate::abi::service_table! {
-    fn abi_service_table;
-    /// Native window services.
-    "OpenTTDWindowServices" ["window"] => pub struct Services {
-        /// `DeleteNewGRFInspectWindow(feature, index)`.
-        pub delete_newgrf_inspect_window: extern "C" fn(u8, u32),
-        /// `InvalidateNewGRFInspectWindow(feature, index)`.
-        pub invalidate_newgrf_inspect_window: extern "C" fn(u8, u32),
-    }
-}
-
-static SERVICES: ServiceSlot<Services> = ServiceSlot::null();
-
-/// The bound native table.
-#[expect(unsafe_code, reason = "reads the bound native table")]
-pub(crate) fn services() -> &'static Services {
-    // SAFETY: Bound before `main`, for the process.
-    unsafe { SERVICES.table() }
-}
-
-/// Bind the native table during static initialization.
-///
-/// # Safety
-/// `services` lives for the process.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_window_bind(services: *const Services) {
-    SERVICES.exchange(services);
-}
 
 /// The open windows of a class and number, from the back to the front.
 fn windows_by_id(cls: WindowClass, number: WindowNumber) -> impl Iterator<Item = WindowRef> {
@@ -354,10 +320,9 @@ pub fn delete_all_messages() {
 /// caller.
 #[cfg(test)]
 pub(crate) mod testing {
-    use super::{Services, find_window_by_id, openttd_rust_window_bind};
+    use super::find_window_by_id;
     use crate::company_type::{CompanyID, Owner};
     use crate::geometry_type::Rect;
-    use crate::newgrf::GrfSpecFeature;
     use crate::services::ByteSpan;
     use crate::settings_internal::WindowPreferences;
     use crate::vehicle_type::VehicleID;
@@ -381,9 +346,7 @@ pub(crate) mod testing {
         CloseConstructionWindows,
         CloseWindowByClass(WindowClass, i32),
         CloseWindowById(WindowClass, WindowNumber, bool, i32),
-        DeleteNewGRFInspectWindow(GrfSpecFeature, u32),
         HideVitalWindows,
-        InvalidateNewGRFInspectWindow(GrfSpecFeature, u32),
         InvalidateWindowClassesData(WindowClass, i32, bool),
         InvalidateWindowData(WindowClass, WindowNumber, i32, bool),
         ReInitAllWindows(bool),
@@ -410,18 +373,6 @@ pub(crate) mod testing {
         OBSERVER.set(observe);
     }
 
-    extern "C" fn delete_newgrf_inspect_window(feature: u8, index: u32) {
-        note(Effect::DeleteNewGRFInspectWindow(
-            GrfSpecFeature::from_underlying(feature),
-            index,
-        ));
-    }
-    extern "C" fn invalidate_newgrf_inspect_window(feature: u8, index: u32) {
-        note(Effect::InvalidateNewGRFInspectWindow(
-            GrfSpecFeature::from_underlying(feature),
-            index,
-        ));
-    }
     /// A window of a test.
     #[repr(C)]
     struct TestWindow {
@@ -557,20 +508,14 @@ pub(crate) mod testing {
     /// The callbacks of a window that gets none.
     pub(crate) static NO_HANDLER: WindowHandlerTable = WindowHandlerTable::TEST_TABLE;
 
-    static WINDOWS: Services = Services {
-        delete_newgrf_inspect_window,
-        invalidate_newgrf_inspect_window,
-    };
-
     /// The window system's calls to C++ do nothing.
     static SYSTEM: SystemServices = SystemServices::TEST_TABLE;
 
     /// Bind the recording table, and one for what the bodies of this module call in C++.
-    #[expect(unsafe_code, reason = "binds tables that live for the process")]
+    #[expect(unsafe_code, reason = "binds a table that lives for the process")]
     pub(crate) fn bind() {
-        // SAFETY: Both are statics.
+        // SAFETY: `SYSTEM` is a static.
         unsafe {
-            openttd_rust_window_bind(&raw const WINDOWS);
             openttd_rust_window_system_bind(&raw const SYSTEM);
         }
         crate::driver::testing::ensure_test_video_driver();

@@ -5,10 +5,14 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-/** @file window_ffi.h Native window entries that Rust calls, bound once for the process. */
-#ifndef RUST_WINDOW_FFI_H
-#define RUST_WINDOW_FFI_H
-#include <cstdint>
-#include "abi-table-window.h"
-extern "C" void openttd_rust_window_bind(const OpenTTDWindowServices *services);
-#endif /* RUST_WINDOW_FFI_H */
+//! GUIs for debugging `NewGRFs` (`newgrf_debug_gui.cpp`, `table/newgrf_debug_data.h`):
+//! `NewGRFInspectWindow` and `SpriteAlignerWindow`.
+
+mod data;
+mod inspect;
+mod sprite_aligner;
+
+pub(crate) use inspect::{
+    NEWGRF_INSPECT_CHAIN_DESC, NEWGRF_INSPECT_DESC, show_newgrf_inspect_window,
+};
+pub(crate) use sprite_aligner::{SPRITE_ALIGNER_DESC, show_sprite_aligner_window};

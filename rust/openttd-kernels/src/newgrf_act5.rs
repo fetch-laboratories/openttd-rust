@@ -2,9 +2,6 @@
 //! `newgrf/newgrf_act5.cpp`: `NewGRF` Action 0x05 handler, and `newgrf_act5.h`'s information
 //! about `NewGRF` Action 5.
 //!
-//! The table of Action 5 types is defined here once; C++'s sprite aligner reads it in place
-//! through `GetAction5Types()`.
-//!
 //! # Contract
 //!
 //! The loader runs Action 5 under the game-state mutex, with `_cur_gps` naming a live sprite
@@ -17,7 +14,6 @@ use crate::newgrf::{ShoreReplacement, TramReplacement};
 use crate::newgrf_bytereader::{ByteReader, OTTDByteReaderSignal};
 use crate::newgrf_config::GRFConfigFlag;
 use crate::newgrf_loading::cur_gps;
-use crate::services::ByteSpan;
 use crate::sprite_file_type::SpriteFileRef;
 use crate::spritecache::{dup_sprite, load_next_sprite};
 use crate::sprites::{
@@ -49,22 +45,20 @@ impl Action5BlockType {
     pub const A5BLOCK_INVALID: Self = Self(2);
 }
 
-crate::abi::shared_records! {
-    fn abi_record;
-    /// `Action5Type`: information about a single action 5 type.
-    "Action5Type" ["action5"] => pub struct Action5Type {
-        /// How is this Action5 type processed?
-        pub block_type: Action5BlockType => "Action5BlockType",
-        /// Load the sprites starting from this sprite.
-        pub sprite_base: SpriteID,
-        /// If the Action5 contains less sprites, the whole block will be ignored.
-        pub min_sprites: u16,
-        /// If the Action5 contains more sprites, only the first `max_sprites` sprites will be
-        /// used.
-        pub max_sprites: u16,
-        /// Name for error messages.
-        pub name: ByteSpan => "OpenTTDByteSpan",
-    }
+/// `Action5Type`: information about a single action 5 type.
+#[derive(Clone, Copy, Debug)]
+pub struct Action5Type {
+    /// How is this Action5 type processed?
+    pub block_type: Action5BlockType,
+    /// Load the sprites starting from this sprite.
+    pub sprite_base: SpriteID,
+    /// If the Action5 contains less sprites, the whole block will be ignored.
+    pub min_sprites: u16,
+    /// If the Action5 contains more sprites, only the first `max_sprites` sprites will be
+    /// used.
+    pub max_sprites: u16,
+    /// Name for error messages.
+    pub name: &'static str,
 }
 
 /// One row of the table.
@@ -80,23 +74,14 @@ const fn action5_type(
         sprite_base,
         min_sprites,
         max_sprites,
-        name: ByteSpan {
-            data: name.as_ptr(),
-            size: name.len(),
-        },
+        name,
     }
 }
-
-/// The table's static storage, which C++ reads in place.
-struct Action5Types([Action5Type; 28]);
-// SAFETY: The table is immutable and its names are static literals.
-#[allow(unsafe_code, reason = "an immutable static table of static literals")]
-unsafe impl Sync for Action5Types {}
 
 use Action5BlockType as A5;
 
 /// `_action5_types`: the information about action 5 types.
-static ACTION5_TYPES: Action5Types = Action5Types([
+static ACTION5_TYPES: [Action5Type; 28] = [
     // Note: min_sprites should not be changed. Therefore these constants are directly here and not in sprites.h
     /* 0x00 */
     action5_type(A5::A5BLOCK_INVALID, 0, 0, 0, "Type 0x00"),
@@ -275,22 +260,17 @@ static ACTION5_TYPES: Action5Types = Action5Types([
         BRIDGE_DECKS_SPRITE_COUNT,
         "Bridge decks",
     ),
-]);
+];
 
-/// The name of the table's row `r#type`, for error messages.
-#[allow(unsafe_code, reason = "the static table's name literals")]
-fn action5_name(r#type: usize) -> &'static [u8] {
-    // SAFETY: Every name of the static table is a static literal.
-    unsafe { ACTION5_TYPES.0[r#type].name.bytes() }
+/// `GetAction5Types`: get list of all action 5 types.
+#[must_use]
+pub fn action5_types() -> &'static [Action5Type] {
+    &ACTION5_TYPES
 }
 
-/// `GetAction5Types`: the list of all action 5 types, for C++'s sprite aligner, which reads
-/// the table in place. `count` receives the table's length.
-#[allow(unsafe_code, reason = "export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_action5_types(count: &mut usize) -> *const Action5Type {
-    *count = ACTION5_TYPES.0.len();
-    ACTION5_TYPES.0.as_ptr()
+/// The name of the table's row `r#type`, for error messages.
+fn action5_name(r#type: usize) -> &'static [u8] {
+    ACTION5_TYPES[r#type].name.as_bytes()
 }
 
 /// `SanitizeSpriteOffset`: sanitize incoming sprite offsets for Action 5 graphics
@@ -397,8 +377,8 @@ pub(crate) fn graphics_new(buf: &mut ByteReader) -> Result<(), OTTDByteReaderSig
     }
 
     // Supported type?
-    if usize::from(r#type) >= ACTION5_TYPES.0.len()
-        || ACTION5_TYPES.0[usize::from(r#type)].block_type == A5::A5BLOCK_INVALID
+    if usize::from(r#type) >= ACTION5_TYPES.len()
+        || ACTION5_TYPES[usize::from(r#type)].block_type == A5::A5BLOCK_INVALID
     {
         grf_msg!(
             2,
@@ -411,7 +391,7 @@ pub(crate) fn graphics_new(buf: &mut ByteReader) -> Result<(), OTTDByteReaderSig
         return Ok(());
     }
 
-    let action5_type = &ACTION5_TYPES.0[usize::from(r#type)];
+    let action5_type = &ACTION5_TYPES[usize::from(r#type)];
 
     // Contrary to TTDP we allow always to specify too few sprites as we allow always an offset,
     // except for the long version of the shore type:
