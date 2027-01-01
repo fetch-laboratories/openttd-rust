@@ -150,3 +150,5 @@ gui-relay
 gui-story
 gui-linkgraph-overlay
 gui-smallmap-modes
+gui-genworld
+gui-fios-load
