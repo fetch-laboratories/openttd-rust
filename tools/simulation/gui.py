@@ -38,6 +38,7 @@ if __name__ == "__main__":
     sys.exit(gui.main())
 
 from . import (
+    content_protocol,
     core,
     drawn_industries,
     drawn_stations,
@@ -51,6 +52,7 @@ from . import (
     newgrf_income,
     newgrf_industries,
     newgrf_pickers,
+    newgrf_settings,
     newgrf_trams,
     objective_records,
     preload,
@@ -501,6 +503,8 @@ class Script:
     video_params: tuple[str, ...] = ()
     # The blitters that the original must take by itself, in this order, in place of `blitter`.
     chooses: tuple[str, ...] = ()
+    # Whether the game skips its first scan of NewGRF files (`-Q`).
+    skip_newgrf_scan: bool = False
 
 
 # The main toolbar's buttons that open a menu, by the middle of each.
@@ -9219,6 +9223,345 @@ industry_list = CTRL+SHIFT+J
             )
         ),
     ),
+    # NewGRF settings from the world generation window: filter, keys, wheel and scrollbars,
+    # adding, moving and removing by button, double click and drag, a duplicate GRF ID,
+    # presets saved, chosen, overwritten and deleted, two and three columns, and closing.
+    "gui-newgrf-settings": Script(
+        "32bpp-optimized",
+        (
+            click("title menu: open world generation", 511, 262),
+            click("world generation: open NewGRF settings", 659, 469),
+            text("filter: type Versioned to check version order", "Versioned"),
+            click("available: select first Versioned (0xFFFFFFFF before 1)", 350, 434),
+            key("available: move down to second Versioned", "down"),
+            click("filter: clear with cancel button", 562, 410),
+            click("available: select Alpha Trains", 350, 434),
+            key("available: down to Bravo Wagons (no description)", "down"),
+            key("available: page down", "page down"),
+            key("available: end to Zulu Signals", "end"),
+            key("available: up from last", "up"),
+            key("available: page up", "page up"),
+            key("available: home to Alpha Trains", "home"),
+            wheel("available: scroll down by wheel", 350, 470, -3),
+            drag("available: scroll by scrollbar", (562, 465), (562, 510)),
+            wheel("available: scroll back up by wheel", 350, 470, 8),
+            click("available: add Alpha Trains by button", 353, 546),
+            click(
+                "active: select Alpha Trains to inspect default parameters", 350, 266
+            ),
+            double_click("available: add Bravo Wagons by double click", 350, 434),
+            drag(
+                "available: drag Charlie Roads to empty last active row",
+                (350, 434),
+                (350, 290),
+                wait=40,
+            ),
+            drag(
+                "available: drag Delta Ships to middle of active list",
+                (360, 434),
+                (350, 278),
+            ),
+            click("available: add Duplicate Alpha by button", 353, 546),
+            click("available: try adding Duplicate Beta (duplicate GRF ID)", 353, 546),
+            click("close duplicate GRF ID error", 380, 369),
+            key("available: end to last file (Zulu Signals)", "end"),
+            click("available: add last file (selects previous)", 353, 546),
+            key("available: home to top", "home"),
+            double_click("available: add Echo Planes", 350, 446),
+            double_click("available: add Foxtrot Stations", 350, 446),
+            wheel("active: scroll down by wheel", 350, 295, -2),
+            drag("active: scroll by scrollbar", (562, 295), (562, 265)),
+            click("active: select Delta Ships (row 1)", 350, 278),
+            click("active: move up by button", 425, 348),
+            click("active: move down by button", 425, 360),
+            drag("active: drag row 1 down to row 4", (350, 278), (350, 314)),
+            drag("active: drag row 4 up to row 2", (350, 314), (350, 290)),
+            wheel("active: scroll to show empty last row", 350, 295, -3),
+            drag("active: drag onto empty last row", (350, 302), (350, 326)),
+            click("active: select middle item to remove", 350, 278),
+            click("active: remove middle item by button", 328, 354),
+            double_click("active: remove item by double click", 350, 266),
+            drag(
+                "active: remove by dragging over available list", (350, 266), (350, 470)
+            ),
+            click("active: select last item", 350, 314),
+            click("active: remove last item (selects previous)", 328, 354),
+            click("presets: open save preset for first", 351, 229),
+            together(
+                "save preset: type first and save",
+                text("", "first"),
+                click("", 505, 432),
+            ),
+            double_click("available: add Golf Bridges", 350, 446),
+            click("presets: open save preset for second", 351, 229),
+            together(
+                "save preset: type second and save",
+                text("", "second"),
+                click("", 505, 432),
+            ),
+            choose("presets: choose None (clear active list)", (465, 217), 229),
+            choose("presets: choose first", (465, 217), 241),
+            click("presets: open save preset to overwrite second", 351, 229),
+            click("save preset: select second in list", 490, 362),
+            click("save preset: overwrite second", 505, 432),
+            choose(
+                "presets: choose None before checking overwritten second",
+                (465, 217),
+                229,
+            ),
+            choose("presets: reload overwritten second", (465, 217), 253),
+            click("presets: delete second", 500, 229),
+            together(
+                "filter: type Invalid to inspect incompatible file",
+                click("", 444, 410),
+                text("", "Invalid"),
+            ),
+            click("available: select Invalid Version", 350, 434),
+            click("filter: clear filter", 562, 410),
+            drag(
+                "NewGRF settings: move left to make room for three columns",
+                (511, 196),
+                (260, 196),
+            ),
+            drag(
+                "NewGRF settings: resize wide for three columns", (498, 571), (980, 620)
+            ),
+            drag(
+                "NewGRF settings: resize small for two columns", (973, 613), (300, 400)
+            ),
+            click("NewGRF settings: close (applies to newgame config)", 22, 196),
+        ),
+        settings={
+            **LARGE_SCREEN,
+            "gui": {"newgrf_show_old_versions": "true"},
+            "network": {"participate_survey": "no"},
+        },
+        loads=False,
+        saveless=True,
+        networked=True,
+        without=("baseset/opntitle.dat",),
+        files=newgrf_settings.SETTINGS_FILES,
+    ),
+    # NewGRF parameter window with Action 14 metadata and without, then read-only.
+    "gui-newgrf-parameters": Script(
+        "32bpp-optimized",
+        (
+            choose("settings menu: NewGRF settings", (52, 11), 58),
+            click("NewGRF settings: select Action 14 file", 150, 122),
+            click("NewGRF settings: set parameters (Action 14)", 427, 402),
+            click("parameters: toggle bool switch", 85, 159),
+            click("parameters: open full choice dropdown", 85, 177),
+            click("parameters: close dropdown by its own button", 85, 177),
+            click("parameters: reopen full choice dropdown", 85, 177),
+            click("parameters: choose Fast from dropdown", 85, 210),
+            click("parameters: increase partial range arrow", 90, 195, wait=2),
+            pause("parameters: arrow raised by its timer", 15),
+            click("parameters: decrease partial range arrow", 80, 195),
+            double_click("parameters: open query string for partial range", 180, 195),
+            together(
+                "parameters: type a number too large and accept",
+                key("", "ctrl+a"),
+                text("", "999999999"),
+                key("", "return"),
+            ),
+            click("parameters: select dummy unnamed parameter 4", 180, 213),
+            click("parameters: increase dummy parameter 4", 90, 213),
+            click("parameters: reset Action 14 parameters", 87, 335),
+            click("parameters: toggle bool on before read-only check", 85, 159),
+            click("parameters: increase partial range before read-only check", 90, 195),
+            click("parameters: close Action 14 parameter window", 76, 143),
+            click("NewGRF settings: select plain file", 150, 134),
+            click("NewGRF settings: set parameters (plain)", 427, 402),
+            click("plain parameters: increase parameter count to 1", 92, 161),
+            click("plain parameters: increase parameter count to 2", 92, 161),
+            click("plain parameters: increase parameter 1 value", 90, 181),
+            double_click(
+                "plain parameters: open query string for parameter 2", 180, 199
+            ),
+            together(
+                "plain parameters: type 42 for parameter 2",
+                key("", "ctrl+a"),
+                text("", "42"),
+                key("", "return"),
+            ),
+            click("plain parameters: decrease parameter count to 1", 80, 161),
+            click("plain parameters: reset parameters", 87, 323),
+            click("plain parameters: increase parameter count to 1 again", 92, 161),
+            click("plain parameters: close plain parameter window", 76, 143),
+            click("NewGRF settings: apply parameter changes", 516, 408),
+            click("confirmation: accept parameter changes", 367, 275),
+            click("NewGRF settings: close editable window", 78, 52),
+            by_console(
+                "disable scenario developer for read-only view",
+                "setting scenario_developer false",
+            ),
+            choose("settings menu: reopen NewGRF settings read-only", (52, 11), 58),
+            click("read-only: select Action 14 file", 150, 122),
+            click("read-only: view Action 14 parameters", 472, 408),
+            unseen(click("read-only: bool ignores click", 85, 159)),
+            unseen(click("read-only: reset ignores click", 87, 335)),
+            click("read-only: close Action 14 parameters", 76, 143),
+            click("read-only: select plain file", 150, 134),
+            click("read-only: view plain parameters", 472, 408),
+            unseen(click("read-only: numpar inc ignores click", 92, 161)),
+            click("read-only: close plain parameters", 76, 143),
+            click("read-only: close NewGRF settings", 78, 52),
+        ),
+        settings={"gui": {"scenario_developer": "true"}},
+        changed_by=newgrf_settings.save_with_newgrfs(newgrf_settings.PARAM_ROWS),
+        files={**CLEAR_CONSOLE, **newgrf_settings.PARAM_FILES},
+    ),
+    # Applying NewGRF changes in a game: startup error, upgrade, compatible match,
+    # palette toggle, missing content without a network, Close without applying, No then Yes.
+    "gui-newgrf-apply": Script(
+        "32bpp-optimized",
+        (
+            unseen(
+                Step(
+                    "the content peer listens",
+                    "listen",
+                    (),
+                    (f"listen content {gui_network.CONTENT}",),
+                    1,
+                )
+            ),
+            click("close startup compatible NewGRF notice", 188, 225),
+            click("close startup fatal NewGRF error", 188, 215),
+            choose("settings menu: NewGRF settings", (52, 11), 58),
+            click("active: select Error Report", 150, 122),
+            click("active: select Upgradeable (32bpp, v1, param 42)", 150, 134),
+            click("active: select Breaking Upgrade (v1, param 33)", 150, 146),
+            click("active: select Compatible Match", 150, 158),
+            click("active: select Upgradeable to toggle palette", 150, 134),
+            click("toggle 32bpp palette before closing without apply", 427, 414),
+            click("NewGRF settings: close without applying", 78, 52),
+            choose("settings menu: reopen NewGRF settings", (52, 11), 58),
+            click("active: select Upgradeable (palette unchanged)", 150, 134),
+            played(
+                click("find missing content online", 304, 408),
+                serve(
+                    "content",
+                    content_protocol.info(
+                        content_protocol.NEWGRF,
+                        1,
+                        100,
+                        b"Compatible Match",
+                        uid=int.from_bytes(b"NACP", "big"),
+                        md5=b"\x11" * 16,
+                    ),
+                ),
+                "hang up content",
+            ),
+            click("close content window", 11, 29),
+            click("upgrade active NewGRFs", 328, 210),
+            click("active: inspect upgraded Upgradeable (32bpp, param kept)", 150, 134),
+            click("toggle upgraded 32bpp palette to Default 32bpp", 427, 414),
+            click("active: inspect upgraded Breaking Upgrade (param reset)", 150, 146),
+            click("active: select Error Report to remove", 150, 122),
+            click("active: remove Error Report", 133, 210),
+            click("available: select Added Later", 150, 290),
+            click("available: add Added Later", 158, 402),
+            click("apply changes: open confirmation", 516, 408),
+            click("confirmation: answer No", 272, 275),
+            click("apply changes: open confirmation again", 516, 408),
+            click("confirmation: answer Yes", 367, 275),
+            click("NewGRF settings: close after apply", 78, 52),
+        ),
+        settings={
+            "gui": {"scenario_developer": "true"},
+            "network": {"participate_survey": "no"},
+        },
+        changed_by=newgrf_settings.save_with_newgrfs(newgrf_settings.APPLY_ROWS),
+        files=newgrf_settings.APPLY_FILES,
+        networked=True,
+        # PACKET_CONTENT_CLIENT_INFO_EXTID_MD5 (0x03), count 1, CONTENT_TYPE_NEWGRF (0x02),
+        # byteswapped GRFID b"NACP" (0x4e414350 LE -> 5043414e), original_md5sum (0x11 * 16).
+        sends=("content 19000301025043414e" + "11" * 16,),
+    ),
+    # Rescanning NewGRFs after `-Q`: first scan with nothing selected, second scan closing
+    # an active readme after clicking below the filtered available list, then 255-file preset + 1.
+    "gui-newgrf-rescan": Script(
+        "32bpp-optimized",
+        (
+            click("close startup missing-NewGRF error", 188, 225),
+            choose("settings menu: NewGRF settings", (52, 11), 58),
+            click("first rescan with nothing selected", 304, 396),
+            together(
+                "filter: type Zebra to leave one available file",
+                click("", 249, 266),
+                text("", "Zebra"),
+            ),
+            click("active: select Found Alpha", 150, 122),
+            click("active: open Found Alpha readme", 515, 370),
+            drag(
+                "readme: move to top-right above NewGRF settings", (320, 187), (500, 32)
+            ),
+            click(
+                "available: click below last row (clears active_sel, keeps readme)",
+                150,
+                350,
+            ),
+            click("second rescan (callback closes readme)", 304, 396),
+            click("filter: clear with cancel button", 367, 266),
+            choose("presets: load 254-file preset", (270, 73), 97),
+            click("available: select 255th file (Found Alpha)", 150, 290),
+            click("available: add 255th file (succeeds at limit)", 158, 402),
+            click("available: try adding 256th file (too many NewGRFs)", 158, 402),
+            click("close too-many-NewGRFs error", 188, 225),
+            click("NewGRF settings: close", 78, 52),
+        ),
+        settings={
+            "gui": {"scenario_developer": "true"},
+            "preset-full": newgrf_settings.RESCAN_PRESET,
+        },
+        changed_by=newgrf_settings.save_with_newgrfs(newgrf_settings.RESCAN_ROWS),
+        files=newgrf_settings.RESCAN_FILES,
+        skip_newgrf_scan=True,
+    ),
+    # NewGRF settings and parameters in Hebrew (RTL): two and three columns, warning sign,
+    # and parameter arrows/limits from right to left.
+    "gui-newgrf-right-to-left": Script(
+        "32bpp-optimized",
+        (
+            key("pause the game", "pause"),
+            click("close startup RTL NewGRF error", 643, 359),
+            choose("settings menu: NewGRF settings", (803, 11), 58),
+            click("active: select Warning GRF in two-column RTL", 630, 266),
+            drag(
+                "NewGRF settings: move right for three columns", (512, 196), (750, 196)
+            ),
+            drag(
+                "NewGRF settings: resize wide for three-column RTL",
+                (506, 571),
+                (40, 620),
+            ),
+            click("available: select Available RTL in three-column RTL", 800, 254),
+            click("active: select RTL Parameters in three-column RTL", 510, 278),
+            click("NewGRF settings: open parameters in RTL", 290, 594),
+            click("RTL parameters: toggle bool switch", 746, 303),
+            click("RTL parameters: open Choice dropdown", 746, 321),
+            click("RTL parameters: choose Third from dropdown", 746, 354),
+            click("RTL parameters: decrease Arrows to 1", 750, 339, wait=2),
+            pause("RTL parameters: decrease arrow raised by timer", 15),
+            click("RTL parameters: decrease Arrows to minimum", 750, 339),
+            click("RTL parameters: increase Arrows to 1", 740, 339, wait=2),
+            pause("RTL parameters: increase arrow raised by timer", 15),
+            click("RTL parameters: increase Arrows to 2", 740, 339),
+            click("RTL parameters: increase Arrows to maximum", 740, 339),
+            click("RTL parameters: close parameters window", 755, 287),
+            drag(
+                "NewGRF settings: resize back to two-column RTL", (40, 620), (506, 571)
+            ),
+            click("NewGRF settings: close in RTL", 993, 196),
+        ),
+        settings={
+            "misc": {**LARGE_SCREEN["misc"], "language": "hebrew.lng"},
+            "gui": {"scenario_developer": "true"},
+            "newgrf": {"rtl-warn.grf": "", "rtl-params.grf": "0 1 2"},
+        },
+        seed=1518,
+        files=newgrf_settings.RTL_FILES,
+    ),
 }
 
 
@@ -9450,11 +9793,12 @@ def game_args(scenario: Scenario) -> list[str]:
     levels = "driver=1,grf=1" if has_newgrf else "driver=1"
     # `-e` after `-g`, which stands before these.
     editor = ["-e"] if script.editor else []
+    no_scan = ["-Q"] if script.skip_newgrf_scan else []
     # The last `-c` counts.
     folder = scenario.get("folder")
     config = ["-c", f"{folder}/openttd.cfg"] if folder else []
     blitter = [] if script.chooses else ["-b", script.blitter]
-    return [*blitter, "-d", levels, *editor, *config]
+    return [*blitter, "-d", levels, *editor, *no_scan, *config]
 
 
 def game_environment(scenario: Scenario) -> dict[str, str]:
