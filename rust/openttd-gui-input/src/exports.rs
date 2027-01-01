@@ -23,7 +23,7 @@ use std::io::Write;
 use std::net::{Ipv4Addr, SocketAddrV4};
 use std::os::unix::ffi::OsStringExt;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicI32, Ordering::Relaxed};
 use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
 
 use crate::clock::{Clock, SECOND};
@@ -44,6 +44,8 @@ static KEYBOARD: Keyboard = Keyboard::new();
 /// The sockets by which the game is connected to a peer. The library's own files pass through its
 /// `send` and `close` as well, some of them while the session is locked; this tells them apart.
 static CONNECTED: [AtomicBool; FILES] = [const { AtomicBool::new(false) }; FILES];
+/// The game's listening socket, or -1 while it is not listening.
+static LISTENING: AtomicI32 = AtomicI32::new(-1);
 static SESSION: LazyLock<Mutex<Session>> = LazyLock::new(|| Mutex::new(Session::open()));
 
 /// End the game with a message that the scenario's report quotes from its log.
@@ -483,11 +485,58 @@ extern "C" fn sendto(
     count.cast_signed()
 }
 
+/// Record the game's listening socket so scripted peers can join it, ignoring the library's own
+/// `TcpListener::bind` calls.
+#[expect(unsafe_code, reason = "replaces the C library's function")]
+#[unsafe(no_mangle)]
+extern "C" fn listen(file: c_int, backlog: c_int) -> c_int {
+    type Listen = extern "C" fn(c_int, c_int) -> c_int;
+    // SAFETY: The C library declares the function with this type.
+    let real = unsafe { std::mem::transmute::<*mut c_void, Listen>(next(c"listen")) };
+    let result = real(file, backlog);
+    if result == 0 && !crate::peer::own_bind() && crate::peer::local_port(file).is_ok() {
+        LISTENING.store(file, Relaxed);
+        Session::lock().peers.listening(file);
+    }
+    result
+}
+
+/// Record a scripted peer that the game accepts on its listening socket.
+#[expect(unsafe_code, reason = "replaces the C library's function")]
+#[unsafe(no_mangle)]
+extern "C" fn accept(file: c_int, address: *mut u8, length: *mut c_uint) -> c_int {
+    type Accept = extern "C" fn(c_int, *mut u8, *mut c_uint) -> c_int;
+    // SAFETY: The C library declares the function with this type.
+    let real = unsafe { std::mem::transmute::<*mut c_void, Accept>(next(c"accept")) };
+    let accepted = real(file, address, length);
+    if accepted >= 0 && file >= 0 && LISTENING.load(Relaxed) == file {
+        let peer = crate::peer::peer_port(accepted)
+            .unwrap_or_else(|message| stop(&format!("accepted socket: {message}")));
+        let mut session = Session::lock();
+        let name = match session.peers.joined(accepted, peer) {
+            Ok(name) => name.to_owned(),
+            Err(message) => stop(&message),
+        };
+        session.note(&name, "joined");
+        match usize::try_from(accepted)
+            .ok()
+            .and_then(|fd| CONNECTED.get(fd))
+        {
+            Some(flag) => flag.store(true, Relaxed),
+            None => stop("the game has too many files open"),
+        }
+    }
+    accepted
+}
+
 /// Record that the game closes its connection to a peer.
 #[expect(unsafe_code, reason = "replaces the C library's function")]
 #[unsafe(no_mangle)]
 unsafe extern "C" fn close(file: c_int) -> c_int {
     type Close = extern "C" fn(c_int) -> c_int;
+    if file >= 0 && LISTENING.compare_exchange(file, -1, Relaxed, Relaxed).is_ok() {
+        Session::lock().peers.closed_listener(file);
+    }
     if let Some(flag) = connected(file) {
         flag.store(false, Relaxed);
         let mut session = Session::lock();

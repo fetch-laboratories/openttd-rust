@@ -12,9 +12,11 @@
 //! that the game sent, by their number, and an order returns when the game's own socket has all
 //! the bytes or the end. What a round of the game finds then follows from the script alone.
 
-use std::ffi::{c_int, c_short, c_uint, c_void};
+use std::ffi::{c_char, c_int, c_short, c_uint, c_void};
 use std::io::{Read, Write};
 use std::net::{Ipv4Addr, SocketAddrV4, TcpListener, TcpStream};
+use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::time::Duration;
 
 /// How long the kernel may take to deliver to a socket of this machine, in milliseconds.
@@ -24,11 +26,37 @@ const DELIVERY_LIMIT: c_int = 30_000;
 /// out, so more than the kernel takes for it would never arrive; it begins with twice this much.
 const WAITING_LIMIT: c_int = 1 << 15;
 
+/// Set while the library binds a listener of its own, so its `listen` hook lets it pass without
+/// touching the session lock or replacing the game's listening socket.
+static OWN_BIND: AtomicBool = AtomicBool::new(false);
+
+struct OwnBind;
+
+impl OwnBind {
+    fn enter() -> Self {
+        OWN_BIND.store(true, Relaxed);
+        Self
+    }
+}
+
+impl Drop for OwnBind {
+    fn drop(&mut self) {
+        OWN_BIND.store(false, Relaxed);
+    }
+}
+
+/// Whether a `listen` call comes from the library's own `TcpListener::bind`.
+pub fn own_bind() -> bool {
+    OWN_BIND.load(Relaxed)
+}
+
 /// What a line of the script has a peer do.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Order {
     /// Listen on behalf of an address.
     Listen { name: String, port: u16 },
+    /// Connect to the game's listening socket.
+    Join { name: String },
     /// Send bytes on the last connection. Unless `idle`, something must have arrived.
     Serve {
         name: String,
@@ -46,11 +74,21 @@ struct Server {
     listener: TcpListener,
 }
 
-/// A connection that the game made.
+/// The game's end of a connection with a peer.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum End {
+    /// A peer connected to the game's listener from this local port; the game has not accepted it.
+    Waiting(u16),
+    /// The game's socket, until the game closes it.
+    Open(c_int),
+    /// The game has closed its socket.
+    Closed,
+}
+
+/// A connection between the game and a peer.
 struct Connection {
     name: String,
-    /// The game's socket, until the game closes it.
-    game: Option<c_int>,
+    game: End,
     /// The other end, until a peer hangs up.
     peer: Option<TcpStream>,
     /// Whether the game sent something since the last answer.
@@ -62,6 +100,8 @@ struct Connection {
 pub struct Peers {
     servers: Vec<Server>,
     connections: Vec<Connection>,
+    /// The game's listening socket, until the game closes it.
+    listener: Option<c_int>,
 }
 
 impl Peers {
@@ -91,11 +131,34 @@ impl Peers {
         .map_err(|e| e.to_string())?;
         self.connections.push(Connection {
             name: server.name.clone(),
-            game: Some(game),
+            game: End::Open(game),
             peer: Some(peer),
             news: false,
         });
         Ok(&server.name)
+    }
+
+    /// Remember the game's listening socket so `Order::Join` can connect to it.
+    pub fn listening(&mut self, socket: c_int) {
+        self.listener = Some(socket);
+    }
+
+    /// The game closed its listening socket.
+    pub fn closed_listener(&mut self, socket: c_int) {
+        if self.listener == Some(socket) {
+            self.listener = None;
+        }
+    }
+
+    /// The game accepted a peer that joined its listening socket from `peer_port`.
+    pub fn joined(&mut self, game: c_int, peer_port: u16) -> Result<&str, String> {
+        let connection = self
+            .connections
+            .iter_mut()
+            .find(|connection| connection.game == End::Waiting(peer_port))
+            .ok_or_else(|| format!("no peer joined from port {peer_port}"))?;
+        connection.game = End::Open(game);
+        Ok(&connection.name)
     }
 
     /// Read what the game sent on a socket, with the name of the server that got it. A peer that
@@ -114,7 +177,7 @@ impl Peers {
     /// The game closes a socket. It returns the name of the server.
     pub fn closed(&mut self, game: c_int) -> Result<&str, String> {
         let connection = self.of_game(game)?;
-        connection.game = None;
+        connection.game = End::Closed;
         Ok(&connection.name)
     }
 
@@ -122,6 +185,7 @@ impl Peers {
     pub fn carry_out(&mut self, order: Order) -> Result<(), String> {
         match order {
             Order::Listen { name, port } => {
+                let _guard = OwnBind::enter();
                 let listener =
                     TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).map_err(|e| e.to_string())?;
                 self.servers.push(Server {
@@ -130,8 +194,26 @@ impl Peers {
                     listener,
                 });
             }
+            Order::Join { name } => {
+                let listener = self
+                    .listener
+                    .ok_or_else(|| "the game is not listening".to_owned())?;
+                let port = local_port(listener)?;
+                let peer = connect_loopback(port)?;
+                let peer_port = peer.local_addr().map_err(|e| e.to_string())?.port();
+                wait_for(listener, POLLIN)?;
+                self.connections.push(Connection {
+                    name,
+                    game: End::Waiting(peer_port),
+                    peer: Some(peer),
+                    news: false,
+                });
+            }
             Order::Serve { name, bytes, idle } => {
                 let connection = self.last_of(&name)?;
+                if matches!(connection.game, End::Waiting(_)) {
+                    return Err(format!("the game has not accepted {name}"));
+                }
                 if !std::mem::take(&mut connection.news) && !idle {
                     return Err(format!("nothing arrived at {name}"));
                 }
@@ -153,7 +235,7 @@ impl Peers {
     fn of_game(&mut self, game: c_int) -> Result<&mut Connection, String> {
         self.connections
             .iter_mut()
-            .find(|connection| connection.game == Some(game))
+            .find(|connection| connection.game == End::Open(game))
             .ok_or_else(|| format!("socket {game} is no connection of the game"))
     }
 
@@ -169,14 +251,94 @@ impl Connection {
     /// Both ends, which an order needs to be open.
     fn ends(&mut self) -> Result<(c_int, &mut TcpStream), String> {
         match (self.game, &mut self.peer) {
-            (Some(game), Some(peer)) => Ok((game, peer)),
-            (None, _) => Err(format!(
+            (End::Open(game), Some(peer)) => Ok((game, peer)),
+            (End::Waiting(_), _) => Err(format!("the game has not accepted {}", self.name)),
+            (End::Closed, _) => Err(format!(
                 "the game has closed its connection to {}",
                 self.name
             )),
             (_, None) => Err(format!("{} has hung up", self.name)),
         }
     }
+}
+
+/// The IPv4 port of a socket's local (`peer == false`) or remote (`peer == true`) end.
+#[expect(unsafe_code, reason = "calls the C library's socket address query")]
+fn socket_port(socket: c_int, peer: bool) -> Result<u16, String> {
+    const AF_INET: u16 = 2;
+    unsafe extern "C" {
+        fn getsockname(socket: c_int, address: *mut u8, length: *mut c_uint) -> c_int;
+        fn getpeername(socket: c_int, address: *mut u8, length: *mut c_uint) -> c_int;
+    }
+    let mut address = [0_u8; 128];
+    let mut length = 128_u32;
+    // SAFETY: `address` holds 128 bytes (`sockaddr_storage`) and `length` gives that capacity.
+    let result = unsafe {
+        if peer {
+            getpeername(socket, address.as_mut_ptr(), &raw mut length)
+        } else {
+            getsockname(socket, address.as_mut_ptr(), &raw mut length)
+        }
+    };
+    if result != 0 {
+        return Err(std::io::Error::last_os_error().to_string());
+    }
+    if length < 16 || u16::from_ne_bytes([address[0], address[1]]) != AF_INET {
+        return Err("socket is not IPv4".to_owned());
+    }
+    Ok(u16::from_be_bytes([address[2], address[3]]))
+}
+
+/// The IPv4 port that `socket` is bound to locally.
+pub fn local_port(socket: c_int) -> Result<u16, String> {
+    socket_port(socket, false)
+}
+
+/// The IPv4 port of the remote end connected to `socket`.
+pub fn peer_port(socket: c_int) -> Result<u16, String> {
+    socket_port(socket, true)
+}
+
+/// Connect a TCP socket to `127.0.0.1:port` through the C library's `connect`, bypassing this
+/// library's own `connect` hook.
+#[expect(unsafe_code, reason = "calls the C library's socket and connect")]
+fn connect_loopback(port: u16) -> Result<TcpStream, String> {
+    const AF_INET: c_int = 2;
+    const SOCK_STREAM: c_int = 1;
+    const SOCK_CLOEXEC: c_int = 0x80000;
+    type Connect = extern "C" fn(c_int, *const u8, c_uint) -> c_int;
+    unsafe extern "C" {
+        fn socket(domain: c_int, kind: c_int, protocol: c_int) -> c_int;
+        fn dlsym(handle: *mut c_void, name: *const c_char) -> *mut c_void;
+    }
+    // SAFETY: Standard POSIX socket creation for an IPv4 TCP stream.
+    let raw = unsafe { socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0) };
+    if raw < 0 {
+        return Err(std::io::Error::last_os_error().to_string());
+    }
+    // SAFETY: `raw` is a fresh owned file descriptor returned by `socket`.
+    let fd = unsafe { OwnedFd::from_raw_fd(raw) };
+    let rtld_next = std::ptr::without_provenance_mut(usize::MAX);
+    // SAFETY: The symbol name is NUL-terminated and RTLD_NEXT is defined by dlsym.
+    let symbol = unsafe { dlsym(rtld_next, c"connect".as_ptr()) };
+    if symbol.is_null() {
+        return Err("no function \"connect\"".to_owned());
+    }
+    // SAFETY: The C library declares `connect` with this signature.
+    let real = unsafe { std::mem::transmute::<*mut c_void, Connect>(symbol) };
+    let mut address = [0_u8; 16];
+    address[..2].copy_from_slice(&2_u16.to_ne_bytes());
+    address[2..4].copy_from_slice(&port.to_be_bytes());
+    address[4..8].copy_from_slice(&Ipv4Addr::LOCALHOST.octets());
+    if real(fd.as_raw_fd(), address.as_ptr(), 16) != 0 {
+        return Err(std::io::Error::last_os_error().to_string());
+    }
+    let peer = TcpStream::from(fd);
+    peer.set_write_timeout(Some(Duration::from_millis(
+        DELIVERY_LIMIT.unsigned_abs().into(),
+    )))
+    .map_err(|e| e.to_string())?;
+    Ok(peer)
 }
 
 const POLLIN: c_short = 1;
@@ -279,8 +441,6 @@ fn deliver(peer: &mut TcpStream, game: c_int, bytes: &[u8]) -> Result<(), String
 
 #[cfg(test)]
 mod tests {
-    use std::os::fd::AsRawFd;
-
     use super::*;
 
     const ADDRESS: SocketAddrV4 = SocketAddrV4::new(Ipv4Addr::LOCALHOST, 3979);
@@ -378,5 +538,95 @@ mod tests {
         let other = connect(&mut peers);
         peers.carry_out(serve(b"answer", true)).expect("sent");
         drop((game, other));
+    }
+
+    #[test]
+    fn a_player_joins_the_game_listener_beside_a_script_listener() {
+        let mut peers = Peers::default();
+        // A script listener before the game listens is not taken for the game's.
+        assert!(!own_bind());
+        listen(&mut peers);
+        assert!(!own_bind());
+        peers
+            .carry_out(Order::Join {
+                name: "guest".to_owned(),
+            })
+            .unwrap_err();
+
+        // Now the game listens, and a second script listener does not replace it.
+        let game_listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).expect("game listener");
+        peers.listening(game_listener.as_raw_fd());
+        peers
+            .carry_out(Order::Listen {
+                name: "gc".to_owned(),
+                port: 3976,
+            })
+            .expect("second script listener");
+        assert!(!own_bind());
+        assert!(peers.place(ADDRESS).is_some());
+
+        // A player connects to the game's listener; serving before accept is refused.
+        peers
+            .carry_out(Order::Join {
+                name: "guest".to_owned(),
+            })
+            .expect("joined");
+        for idle in [false, true] {
+            peers
+                .carry_out(Order::Serve {
+                    name: "guest".to_owned(),
+                    bytes: b"hi".to_vec(),
+                    idle,
+                })
+                .unwrap_err();
+            peers
+                .carry_out(Order::Serve {
+                    name: "guest".to_owned(),
+                    bytes: Vec::new(),
+                    idle,
+                })
+                .unwrap_err();
+        }
+
+        // Once the game accepts, both directions deliver bytes.
+        let (mut game, _) = game_listener.accept().expect("accepted");
+        let port = peer_port(game.as_raw_fd()).expect("peer port");
+        assert_eq!(peers.joined(game.as_raw_fd(), port), Ok("guest"));
+        game.set_nonblocking(true)
+            .expect("a socket that never waits");
+        peers
+            .carry_out(Order::Serve {
+                name: "guest".to_owned(),
+                bytes: b"hello".to_vec(),
+                idle: true,
+            })
+            .expect("sent");
+        let mut received = [0; 16];
+        assert_eq!(game.read(&mut received).expect("no wait"), 5);
+        assert_eq!(&received[..5], b"hello");
+
+        game.write_all(b"welcome").expect("reply");
+        assert_eq!(
+            peers.read(game.as_raw_fd(), 7),
+            Ok(("guest", b"welcome".to_vec()))
+        );
+        peers
+            .carry_out(Order::Serve {
+                name: "guest".to_owned(),
+                bytes: b"ok".to_vec(),
+                idle: false,
+            })
+            .expect("reply after news");
+        assert_eq!(game.read(&mut received).expect("no wait"), 2);
+        assert_eq!(&received[..2], b"ok");
+
+        // Closing the game listener stops further joins.
+        peers.closed_listener(game_listener.as_raw_fd());
+        drop(game_listener);
+        peers
+            .carry_out(Order::Join {
+                name: "late".to_owned(),
+            })
+            .unwrap_err();
     }
 }
