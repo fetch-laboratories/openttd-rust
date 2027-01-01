@@ -587,6 +587,20 @@ mod tests {
         drop((game, other));
     }
 
+    fn join(name: &str) -> Order {
+        Order::Join {
+            name: name.to_owned(),
+        }
+    }
+
+    fn serve_to(name: &str, bytes: &[u8], idle: bool) -> Order {
+        Order::Serve {
+            name: name.to_owned(),
+            bytes: bytes.to_vec(),
+            idle,
+        }
+    }
+
     #[test]
     fn a_player_joins_the_game_listener_beside_a_script_listener() {
         let mut peers = Peers::default();
@@ -597,14 +611,7 @@ mod tests {
             .expect("early script listener");
         assert_eq!(listener.get(), None);
         drop(early_script);
-        peers
-            .carry_out(
-                Order::Join {
-                    name: "guest".to_owned(),
-                },
-                listener.get(),
-            )
-            .unwrap_err();
+        peers.carry_out(join("guest"), listener.get()).unwrap_err();
 
         // Now the game listens, and a later script bind leaves the game listener untouched.
         let game_listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).expect("game listener");
@@ -618,33 +625,14 @@ mod tests {
 
         // A player connects to the game's listener; serving before accept is refused.
         peers
-            .carry_out(
-                Order::Join {
-                    name: "guest".to_owned(),
-                },
-                listener.get(),
-            )
+            .carry_out(join("guest"), listener.get())
             .expect("joined");
         for idle in [false, true] {
             peers
-                .carry_out(
-                    Order::Serve {
-                        name: "guest".to_owned(),
-                        bytes: b"hi".to_vec(),
-                        idle,
-                    },
-                    listener.get(),
-                )
+                .carry_out(serve_to("guest", b"hi", idle), listener.get())
                 .unwrap_err();
             peers
-                .carry_out(
-                    Order::Serve {
-                        name: "guest".to_owned(),
-                        bytes: Vec::new(),
-                        idle,
-                    },
-                    listener.get(),
-                )
+                .carry_out(serve_to("guest", b"", idle), listener.get())
                 .unwrap_err();
         }
 
@@ -656,14 +644,7 @@ mod tests {
         game.set_nonblocking(true)
             .expect("a socket that never waits");
         peers
-            .carry_out(
-                Order::Serve {
-                    name: "guest".to_owned(),
-                    bytes: b"hello".to_vec(),
-                    idle: true,
-                },
-                listener.get(),
-            )
+            .carry_out(serve_to("guest", b"hello", true), listener.get())
             .expect("sent");
         let mut received = [0; 16];
         assert_eq!(game.read(&mut received).expect("no wait"), 5);
@@ -675,26 +656,14 @@ mod tests {
             Ok(("guest", b"welcome".to_vec()))
         );
         peers
-            .carry_out(
-                Order::Serve {
-                    name: "guest".to_owned(),
-                    bytes: b"ok".to_vec(),
-                    idle: false,
-                },
-                listener.get(),
-            )
+            .carry_out(serve_to("guest", b"ok", false), listener.get())
             .expect("reply after news");
         assert_eq!(game.read(&mut received).expect("no wait"), 2);
         assert_eq!(&received[..2], b"ok");
 
         // A second joined player gets a distinct deterministic loopback source IP.
         peers
-            .carry_out(
-                Order::Join {
-                    name: "other".to_owned(),
-                },
-                listener.get(),
-            )
+            .carry_out(join("other"), listener.get())
             .expect("second joined");
         let (other_game, _) = game_listener.accept().expect("second accepted");
         let second_addr = peer_addr(other_game.as_raw_fd()).expect("second peer addr");
@@ -708,13 +677,6 @@ mod tests {
         // Closing the game listener stops further joins.
         listener.clear(game_listener.as_raw_fd());
         drop(game_listener);
-        peers
-            .carry_out(
-                Order::Join {
-                    name: "late".to_owned(),
-                },
-                listener.get(),
-            )
-            .unwrap_err();
+        peers.carry_out(join("late"), listener.get()).unwrap_err();
     }
 }
