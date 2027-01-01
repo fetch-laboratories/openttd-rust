@@ -26,8 +26,8 @@ use openttd_kernels::gui_api::{
     get_largest_cargo_icon_size, get_sprite_size, get_string, gui_zoom, is_inside_bs,
     is_newgrf_inspectable, networking, new_window, parse_integer_clamped, round_div_su,
     scroll_main_window_to_tile, scroll_window_to_tile, setting_button_size, settings_client,
-    setup_prod, show_industry_cargoes_window, show_newgrf_inspect_window, to_percent8,
-    update_industry_production, using_wallclock_units, widget_dimensions,
+    setup_prod, show_industry_cargoes_window, to_percent8, update_industry_production,
+    using_wallclock_units, widget_dimensions,
 };
 use openttd_kernels::industry_type::IndustryID;
 use openttd_kernels::language::current_text_dir;
@@ -756,7 +756,11 @@ impl WindowHandler for IndustryViewWindow {
     }
 
     fn show_newgrf_inspect_window(&self, _w: WindowRef) {
-        show_newgrf_inspect_window(GrfSpecFeature::GSF_INDUSTRIES, self.industry.base().into());
+        crate::newgrf_debug_gui::show_newgrf_inspect_window(
+            GrfSpecFeature::GSF_INDUSTRIES,
+            self.industry.base().into(),
+            0,
+        );
     }
 }
 
