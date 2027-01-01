@@ -5,11 +5,8 @@
 //!
 //! # The resolver
 //!
-//! [`StationScopeResolver`] is the original's scope as one record that both languages use in
-//! place: a Rust caller builds it inside its own [`StationResolverObject`], and the C++
-//! `StationScopeResolver` embeds it for the debug window and the fixtures that still build the
-//! C++ object. The scope's functions take the record on either path; the town scope is built on
-//! first use, in the Rust object's own member or in the C++ object's `std::optional`.
+//! [`StationScopeResolver`] is the original's station scope inside [`StationResolverObject`],
+//! with its town scope built lazily in the Rust object's own member.
 //!
 //! # Contract
 //!
@@ -389,7 +386,7 @@ fn get_rail_continuation_info(world: &World<'_>, tile: TileIndex) -> u32 {
 }
 
 /// A `std::optional<uint32_t>` of the station variable cache.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub struct CachedVariable {
     /// `has_value()`.
     pub has_value: bool,
@@ -400,7 +397,7 @@ pub struct CachedVariable {
 /// `StationScopeResolver::Cache`: station variable cache. This caches 'expensive' station
 /// variable lookups which iterate over several tiles that may be called multiple times per
 /// `Resolve()`.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub struct Cache {
     pub v40: CachedVariable,
     pub v41: CachedVariable,
@@ -411,7 +408,7 @@ pub struct Cache {
 }
 
 /// `StationScopeResolver`: scope resolver for stations.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub struct StationScopeResolver {
     /// %Tile of the station.
     pub tile: TileIndex,

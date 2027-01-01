@@ -5,12 +5,8 @@
 //!
 //! # The resolver
 //!
-//! [`RoadStopScopeResolver`] is the original's scope as one record that both languages use in
-//! place: a Rust caller builds it inside its own [`RoadStopResolverObject`], and the C++
-//! `RoadStopScopeResolver` embeds it for the debug window and the fixtures
-//! that still build the C++ object. The scope's functions take the record on either path; the
-//! town scope is built on first use, in the Rust object's own member or in the C++ object's
-//! `std::optional`.
+//! [`RoadStopScopeResolver`] is the original's road-stop scope inside [`RoadStopResolverObject`],
+//! with its town scope built lazily in the Rust object's own member.
 //!
 //! # Contract
 //!
@@ -75,7 +71,7 @@ pub(crate) mod draw;
 pub(crate) const NUM_ROADSTOPSPECS_PER_STATION: u32 = 63;
 
 /// `RoadStopScopeResolver`: scope resolver for road stops.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub struct RoadStopScopeResolver {
     /// %Tile of the station.
     pub tile: TileIndex,

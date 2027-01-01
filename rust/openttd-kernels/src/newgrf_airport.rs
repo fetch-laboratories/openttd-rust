@@ -19,11 +19,10 @@
 //!
 //! # The resolvers
 //!
-//! [`AirportScopeResolver`] and [`AirportTileScopeResolver`] are the original's scopes as
-//! records that both languages use in place: a Rust caller builds them inside its own
-//! [`AirportTileResolverObject`] or [`AirportResolverObject`], which the airport picker builds, and
-//! the C++ scope resolvers embed them for the debug window and the fixtures that still build a C++
-//! object.
+//! [`AirportScopeResolver`] is the original's airport scope as a record that both languages use
+//! in place: Rust builds it inside [`AirportResolverObject`] and [`AirportTileResolverObject`],
+//! and C++ `AirportScopeResolver` embeds it while `tools/simulation/storage-console.inc` still
+//! constructs one. [`AirportTileScopeResolver`] is Rust-only inside [`AirportTileResolverObject`].
 //!
 //! # Contract
 //!
@@ -837,7 +836,7 @@ crate::abi::shared_records! {
 }
 
 /// `AirportTileScopeResolver`: scope resolver for handling the tiles of an airport.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub struct AirportTileScopeResolver {
     /// %Station of the airport for which the callback is run, or \c nullptr for build gui.
     pub st: *mut BaseStation,
