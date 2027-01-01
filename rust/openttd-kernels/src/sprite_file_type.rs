@@ -125,7 +125,7 @@ impl SpriteFileRef {
 
     /// `GetSimplifiedFilename`, copied for a message.
     pub(crate) fn get_simplified_filename(self) -> Vec<u8> {
-        self.with(|file| file.file.simplified_filename.to_vec())
+        self.with(|file| file.get_simplified_filename().to_vec())
     }
 
     /// `GetPos`.

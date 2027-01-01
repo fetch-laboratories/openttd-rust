@@ -104,7 +104,7 @@ fn object_spec_sprite_group(
 }
 
 /// `ObjectSpec::GetByTile`: get the specification associated with a tile.
-pub(crate) fn spec_get_by_tile(map: &World<'_>, tile: TileIndex) -> *const ObjectSpec {
+fn spec_get_by_tile(map: &World<'_>, tile: TileIndex) -> *const ObjectSpec {
     ObjectSpec::get(get_object_type(map, tile))
 }
 

@@ -7,7 +7,9 @@
 
 //! `SpriteAlignerWindow` and `ShowSpriteAlignerWindow` (`newgrf_debug_gui.cpp`).
 //!
-//! Contract: every window callback runs on the main thread under the game-state mutex.
+//! Contract: every window callback runs under the game-state mutex; all GUI callbacks and the
+//! `gui_scope` portion of `on_invalidate_data` run on the main thread (the window core can deliver
+//! non-`gui_scope` invalidation on the command thread, which returns before touching GUI state).
 //! The process-wide `ZOOM`, `CENTRE`, and `CROSSHAIR` statics are accessed via scalar raw
 //! loads/stores that keep no reference across calls.
 
@@ -24,16 +26,16 @@ use openttd_kernels::gui_api::{
     WidgetSize, WidgetType, WindowCell, WindowClass, WindowDefaultFlags, WindowHandler,
     WindowNumber, WindowPosition, WindowRef, action5_types, allocate_window_desc_front,
     cached_sprite_file_count, clamp, ctrl_pressed, draw_clipped_to, draw_rect_outline, draw_sprite,
-    draw_string, get_height, get_max_sprite_id, get_param_max_digits, get_sprite_local_id,
-    get_sprite_type, get_string, get_string_bounding_box, gfx_draw_line, gui_zoom, is_inside_bs,
-    mark_whole_screen_dirty, maxdim, new_window, nudge_sprite_offsets, parse_integer_clamped,
-    scale_gui_trad, set_sprite_picker_mode, settings_client, sprite_offsets, sprite_picker_get,
-    sprite_picker_len, sprite_picker_mode, sprite_size_and_offsets, widget_dimensions,
-    with_cached_sprite_file_simplified_filename, with_origin_file_simplified_filename,
+    draw_string, format_cached_sprite_file_string, format_origin_file_string, get_height,
+    get_max_sprite_id, get_param_max_digits, get_sprite_local_id, get_sprite_type, get_string,
+    get_string_bounding_box, gfx_draw_line, gui_zoom, is_inside_bs, mark_whole_screen_dirty,
+    maxdim, new_window, nudge_sprite_offsets, parse_integer_clamped, scale_gui_trad,
+    set_sprite_picker_mode, settings_client, sprite_offsets, sprite_picker_get, sprite_picker_len,
+    sprite_picker_mode, sprite_size_and_offsets, widget_dimensions,
 };
 use openttd_kernels::string_type::CharSetFilter;
 use openttd_kernels::strings_type::StringID;
-use openttd_kernels::strings_type::StringParameterData::{Integer, String as Text};
+use openttd_kernels::strings_type::StringParameterData::Integer;
 use openttd_kernels::table::strings::{
     STR_CONFIG_SETTING_ZOOM_LVL_IN_2X, STR_CONFIG_SETTING_ZOOM_LVL_MIN,
     STR_CONFIG_SETTING_ZOOM_LVL_NORMAL, STR_CONFIG_SETTING_ZOOM_LVL_OUT_2X,
@@ -241,14 +243,12 @@ impl SpriteAlignerWindow {
             let Some(sprite) = sprite_picker_get(idx) else {
                 break;
             };
-            let formatted = with_origin_file_simplified_filename(sprite, |name| {
-                name.map(|name| {
-                    get_string(
-                        STR_SPRITE_ALIGNER_SPRITE,
-                        [Text(name), Integer(u64::from(get_sprite_local_id(sprite)))],
-                    )
-                })
-            });
+            let formatted = format_origin_file_string(
+                sprite,
+                STR_SPRITE_ALIGNER_SPRITE,
+                &[],
+                u64::from(get_sprite_local_id(sprite)),
+            );
             if let Some(text) = formatted {
                 let colour = if sprite == cur {
                     TextColour::TC_WHITE
@@ -313,6 +313,9 @@ impl SpriteAlignerWindow {
         reason = "the original adds ScaleByZoom(1 or 8, zoom) to int16_t offsets"
     )]
     fn nudge_current_sprite(&self, widget: WidgetID) {
+        // Mutating the cached sprite in place relies on the sprite cache being large enough not to
+        // evict the sprite; if it is evicted, the NewGRF developer can increase the cache size
+        // instead of storing thousands of offsets for the rare case where a sprite is evicted.
         // Move eight units at a time if ctrl is pressed.
         let amt = scale_by_zoom(if ctrl_pressed() { 8 } else { 1 }, get_zoom()) as i16;
         let (dx, dy) = match widget {
@@ -345,38 +348,32 @@ impl WindowHandler for SpriteAlignerWindow {
                 let local_id = u64::from(get_sprite_local_id(cur));
                 if let Some(act5_idx) = self.act5_type.get() {
                     let act5 = &action5_types()[act5_idx];
-                    with_origin_file_simplified_filename(cur, |name| {
-                        get_string(
-                            STR_SPRITE_ALIGNER_CAPTION_ACTION5,
-                            [
-                                Integer(act5_idx as u64),
-                                Integer(u64::from(cur.wrapping_sub(act5.sprite_base))),
-                                Text(name.expect("displayed sprite has an origin file")),
-                                Integer(local_id),
-                            ],
-                        )
-                    })
+                    format_origin_file_string(
+                        cur,
+                        STR_SPRITE_ALIGNER_CAPTION_ACTION5,
+                        &[
+                            act5_idx as u64,
+                            u64::from(cur.wrapping_sub(act5.sprite_base)),
+                        ],
+                        local_id,
+                    )
+                    .expect("displayed sprite has an origin file")
                 } else if cur < SPR_OPENTTD_BASE {
-                    with_origin_file_simplified_filename(cur, |name| {
-                        get_string(
-                            STR_SPRITE_ALIGNER_CAPTION_ACTIONA,
-                            [
-                                Integer(u64::from(cur)),
-                                Text(name.expect("displayed sprite has an origin file")),
-                                Integer(local_id),
-                            ],
-                        )
-                    })
+                    format_origin_file_string(
+                        cur,
+                        STR_SPRITE_ALIGNER_CAPTION_ACTIONA,
+                        &[u64::from(cur)],
+                        local_id,
+                    )
+                    .expect("displayed sprite has an origin file")
                 } else {
-                    with_origin_file_simplified_filename(cur, |name| {
-                        get_string(
-                            STR_SPRITE_ALIGNER_CAPTION_NO_ACTION,
-                            [
-                                Text(name.expect("displayed sprite has an origin file")),
-                                Integer(local_id),
-                            ],
-                        )
-                    })
+                    format_origin_file_string(
+                        cur,
+                        STR_SPRITE_ALIGNER_CAPTION_NO_ACTION,
+                        &[],
+                        local_id,
+                    )
+                    .expect("displayed sprite has an origin file")
                 }
             }
 
@@ -425,9 +422,11 @@ impl WindowHandler for SpriteAlignerWindow {
                 };
                 let max_digits = get_param_max_digits(6, FontSize::FS_NORMAL);
                 for idx in 0..cached_sprite_file_count() {
-                    let text = with_cached_sprite_file_simplified_filename(idx, |name| {
-                        get_string(STR_SPRITE_ALIGNER_SPRITE, [Text(name), Integer(max_digits)])
-                    });
+                    let text = format_cached_sprite_file_string(
+                        idx,
+                        STR_SPRITE_ALIGNER_SPRITE,
+                        max_digits,
+                    );
                     d = maxdim(d, get_string_bounding_box(&text, FontSize::FS_NORMAL));
                 }
                 size.size.width = d.width.wrapping_add(size.padding.width);

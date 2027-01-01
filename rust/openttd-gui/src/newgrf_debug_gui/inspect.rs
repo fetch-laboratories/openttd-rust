@@ -7,7 +7,9 @@
 
 //! `NewGRFInspectWindow` and `ShowNewGRFInspectWindow` (`newgrf_debug_gui.cpp`).
 //!
-//! Contract: every window callback runs on the main thread under the game-state mutex.
+//! Contract: every window callback runs under the game-state mutex; all GUI callbacks and the
+//! `gui_scope` portion of `on_invalidate_data` run on the main thread (the window core can deliver
+//! non-`gui_scope` invalidation on the command thread, which returns before touching GUI state).
 //! `VAR60PARAMS` is accessed via element-sized raw loads and stores that keep no reference across
 //! calls.
 
@@ -17,7 +19,6 @@ use super::data::{
 use crate::depot_gui::get_vehicle_image_cell_size;
 use crate::misc_gui::show_query_string;
 use crate::vehicle_gui::{VehicleDraw, draw_vehicle_image};
-use openttd_core::string_validation::str_make_valid;
 use openttd_core::strings_type::TextDirection;
 use openttd_kernels::cargo_type::{CargoType, is_valid_cargo_type};
 use openttd_kernels::gfx_type::{Colours, FontSize, TextColour};
@@ -28,17 +29,18 @@ use openttd_kernels::gui_api::{
     WindowNumber, WindowPosition, WindowRef, bring_window_to_front_by_id, cargo_spec_get,
     centre_bounds, draw_frame_rect, draw_string, get_feature_index, get_feature_num, get_height,
     get_inspect_window_number, get_string, inspect_badges, inspect_callback_mask, inspect_feature,
-    inspect_for_each_psa_row, inspect_grfid, inspect_industry_cargoes, inspect_name,
-    inspect_parent, inspect_psa_with_parameter, inspect_resolve, is_inside_bs,
-    is_newgrf_inspectable, new_window, parse_integer_clamped, road, train, widget_dimensions,
+    inspect_grfid, inspect_industry_cargoes, inspect_name, inspect_parent, inspect_psa,
+    inspect_psa_with_parameter, inspect_resolve, is_inside_bs, is_newgrf_inspectable, new_window,
+    parse_integer_clamped, road, train, widget_dimensions,
 };
 use openttd_kernels::language::current_text_dir;
 use openttd_kernels::newgrf::GrfSpecFeature;
 use openttd_kernels::services_assert::{native_assert, not_reached};
 use openttd_kernels::string_type::CharSetFilter;
 use openttd_kernels::strings_type::StringID;
+use openttd_kernels::strings_type::StringParameterData::Integer;
 use openttd_kernels::table::strings::{
-    STR_NEWGRF_INSPECT_CAPTION, STR_NEWGRF_INSPECT_PARENT_BUTTON,
+    STR_JUST_INT, STR_NEWGRF_INSPECT_CAPTION, STR_NEWGRF_INSPECT_PARENT_BUTTON,
     STR_NEWGRF_INSPECT_PARENT_TOOLTIP, STR_NEWGRF_INSPECT_QUERY_CAPTION, STR_NULL,
     STR_QUANTITY_N_A, STR_TOOLTIP_WINDOW_TITLE_DRAG_THIS,
 };
@@ -274,13 +276,15 @@ impl NewGRFInspectWindow {
     /// Format a property value according to its [`NIType`].
     fn get_property_string(nip: &NIProperty, value: u32) -> Vec<u8> {
         match nip.r#type {
-            NIType::Cargo => {
+            NIType::NIT_INT => get_string(STR_JUST_INT, [Integer(u64::from(value))]),
+            NIType::NIT_CARGO => {
                 let sid = match u8::try_from(value).map(CargoType::from_base) {
                     Ok(cargo) if is_valid_cargo_type(cargo) => cargo_spec_get(cargo).name(),
                     _ => STR_QUANTITY_N_A,
                 };
                 get_string(sid, [])
             }
+            _ => not_reached(),
         }
     }
 
@@ -299,7 +303,7 @@ impl NewGRFInspectWindow {
             *i += 1;
             for badge_id in badges.iter() {
                 let badge = BadgeRef::get(badge_id).expect("a listed badge ID is valid");
-                let label = badge.with_label(str_make_valid);
+                let label = badge.valid_label();
                 let name = get_string(badge.name(), []);
                 let mut line = Vec::with_capacity(4 + label.len() + name.len());
                 line.extend_from_slice(b"  ");
@@ -394,20 +398,22 @@ impl NewGRFInspectWindow {
         }
 
         let caller_grfid = self.caller_grfid.get();
-        inspect_for_each_psa_row(feature, index, caller_grfid, |j, row| {
-            if j == 0 {
-                if inspect_psa_with_parameter(feature) {
-                    let header = format!("Persistent storage [{:08X}]:", caller_grfid.swap_bytes());
-                    Self::draw_line(w, r, i, header.as_bytes());
-                } else {
-                    Self::draw_line(w, r, i, b"Persistent storage:");
-                }
+        if let Some(psa) = inspect_psa(feature, index, caller_grfid) {
+            if inspect_psa_with_parameter(feature) {
+                let header = format!("Persistent storage [{:08X}]:", caller_grfid.swap_bytes());
+                Self::draw_line(w, r, i, header.as_bytes());
+            } else {
+                Self::draw_line(w, r, i, b"Persistent storage:");
+            }
+            i += 1;
+            native_assert!(psa.len().is_multiple_of(4));
+            for (chunk_idx, row) in psa.chunks_exact(4).enumerate() {
+                let j = chunk_idx * 4;
+                let line = format!("  {j}: {} {} {} {}", row[0], row[1], row[2], row[3]);
+                Self::draw_line(w, r, i, line.as_bytes());
                 i += 1;
             }
-            let line = format!("  {j}: {} {} {} {}", row[0], row[1], row[2], row[3]);
-            Self::draw_line(w, r, i, line.as_bytes());
-            i += 1;
-        });
+        }
 
         Self::draw_main_panel_details(w, r, feature, index, &nif, &mut i);
 

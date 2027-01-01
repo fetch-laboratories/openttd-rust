@@ -136,11 +136,17 @@ impl BadgeRef {
         @public get features: GrfSpecFeatures;
     }
 
-    /// Run `f` on the label of the badge. `f` creates no badge.
+    /// Run `f` on the label of the badge. `f` creates or resets no badge.
     #[expect(unsafe_code, reason = "a borrow of the live badge's label")]
-    pub fn with_label<R>(self, f: impl FnOnce(&[u8]) -> R) -> R {
+    pub(crate) fn with_label<R>(self, f: impl FnOnce(&[u8]) -> R) -> R {
         // SAFETY: The module's contract: the badge is live, and so is its label during `f`.
         f(unsafe { &(*self.as_ptr()).label }.as_slice())
+    }
+
+    /// `StrMakeValid(badge->label)`: validated copy of the badge's label.
+    #[must_use]
+    pub fn valid_label(self) -> Vec<u8> {
+        self.with_label(openttd_core::string_validation::str_make_valid)
     }
 
     /// The order of the labels of two badges.

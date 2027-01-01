@@ -17,10 +17,15 @@ use openttd_kernels::newgrf_callbacks::{
 };
 
 /// `NIType`: the type of a property to show, providing an appropriate representation in the GUI.
+#[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum NIType {
+pub(super) struct NIType(u8);
+
+impl NIType {
+    /// `NIT_INT`: the property is a simple integer.
+    pub(super) const NIT_INT: Self = Self(0);
     /// `NIT_CARGO`: the property is a cargo.
-    Cargo,
+    pub(super) const NIT_CARGO: Self = Self(1);
 }
 
 /// Which cargo slot of an industry an [`NIProperty`] reads.
@@ -138,7 +143,7 @@ const fn nip_produced_cargo(slot: usize, name: &'static str) -> NIProperty {
         name,
         source: NIPropertySource::IndustryProducedCargo(slot),
         prop: 0x25,
-        r#type: NIType::Cargo,
+        r#type: NIType::NIT_CARGO,
     }
 }
 
@@ -148,7 +153,7 @@ const fn nip_accepted_cargo(slot: usize, name: &'static str) -> NIProperty {
         name,
         source: NIPropertySource::IndustryAcceptedCargo(slot),
         prop: 0x26,
-        r#type: NIType::Cargo,
+        r#type: NIType::NIT_CARGO,
     }
 }
 

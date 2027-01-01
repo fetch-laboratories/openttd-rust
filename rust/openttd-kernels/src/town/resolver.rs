@@ -130,7 +130,7 @@ impl ResolverServices {
     ///
     /// # Safety
     /// `t` is a live town.
-    unsafe fn find_psa(t: *const Town, grfid: u32) -> Option<PersistentStorageRef> {
+    pub(crate) unsafe fn find_psa(t: *const Town, grfid: u32) -> Option<PersistentStorageRef> {
         // SAFETY: The caller's contract; the reads change nothing, and each element of a live
         // town's list is a live storage, never null.
         unsafe {

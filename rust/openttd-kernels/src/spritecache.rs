@@ -402,42 +402,67 @@ pub fn cached_sprite_file_count() -> usize {
     with_cache(|cache| cache.files.len())
 }
 
-/// Run `f` with the simplified filename of the cached [`SpriteFile`] at `index`.
-///
-/// `f` must not reset the sprite cache (`gfx_init_sprite_mem`). The cache borrow ends before `f`
-/// runs, while the heap-allocated `SpriteFile` stays at its address.
-#[expect(unsafe_code, reason = "borrows the pinned cached sprite file's name")]
-pub fn with_cached_sprite_file_simplified_filename<R>(
-    index: usize,
-    f: impl FnOnce(&[u8]) -> R,
-) -> R {
-    let file: *const SpriteFile = with_cache(|cache| cache.files[index].as_ptr());
-    // SAFETY: The module's contract: every cached file stays at its address until
-    // `gfx_init_sprite_mem`, and `f` does not reset the cache.
-    f(unsafe { (*file).get_simplified_filename() })
+/// `GetOriginFile`: the origin [`SpriteFile`] of `sprite`, or null if absent.
+fn origin_file_ptr(sprite: SpriteID) -> *mut SpriteFile {
+    if !sprite_exists(sprite) {
+        return std::ptr::null_mut();
+    }
+    with_entry(sprite, |sc| sc.file)
 }
 
-/// Run `f` with the simplified filename of the origin [`SpriteFile`] of `sprite`, or `None` if the
-/// sprite does not exist or has no origin file (`GetOriginFile(sprite)`).
-///
-/// `f` must not reset the sprite cache (`gfx_init_sprite_mem`).
+/// Format `string` with `[Text(simplified_filename), Integer(local_id)]` for the cached
+/// [`SpriteFile`] at `index` without allocating an intermediate filename copy.
+#[expect(unsafe_code, reason = "borrows the pinned cached sprite file's name")]
+#[must_use]
+pub fn format_cached_sprite_file_string(
+    index: usize,
+    string: crate::strings_type::StringID,
+    local_id: u64,
+) -> Vec<u8> {
+    let file: *const SpriteFile = with_cache(|cache| cache.files[index].as_ptr());
+    // SAFETY: The module's contract: every cached file stays at its address until
+    // `gfx_init_sprite_mem`, and `get_string` does not reset the sprite cache.
+    let name = unsafe { (*file).get_simplified_filename() };
+    crate::strings_func::get_string(
+        string,
+        [
+            crate::strings_type::StringParameterData::String(name),
+            crate::strings_type::StringParameterData::Integer(local_id),
+        ],
+    )
+}
+
+/// Format `string` with `[prefix..., Text(simplified_filename), Integer(local_id)]` for the
+/// origin [`SpriteFile`] of `sprite` (`GetOriginFile(sprite)`), or `None` if `sprite` has no
+/// origin file.
 #[expect(unsafe_code, reason = "borrows the pinned origin sprite file's name")]
-pub fn with_origin_file_simplified_filename<R>(
+#[must_use]
+pub fn format_origin_file_string(
     sprite: SpriteID,
-    f: impl FnOnce(Option<&[u8]>) -> R,
-) -> R {
-    let file = if sprite_exists(sprite) {
-        with_entry(sprite, |sc| sc.file)
-    } else {
-        std::ptr::null_mut()
-    };
+    string: crate::strings_type::StringID,
+    prefix: &[u64],
+    local_id: u64,
+) -> Option<Vec<u8>> {
+    use crate::strings_type::StringParameterData::{Integer, String as Text};
+    let file = origin_file_ptr(sprite);
     if file.is_null() {
-        f(None)
-    } else {
-        // SAFETY: The module's contract: every cached file stays at its address until
-        // `gfx_init_sprite_mem`, and `f` does not reset the cache.
-        f(Some(unsafe { (*file).get_simplified_filename() }))
+        return None;
     }
+    // SAFETY: The module's contract: every cached file stays at its address until
+    // `gfx_init_sprite_mem`, and `get_string` does not reset the sprite cache.
+    let name = unsafe { (*file).get_simplified_filename() };
+    let formatted = match prefix {
+        [] => crate::strings_func::get_string(string, [Text(name), Integer(local_id)]),
+        [a] => {
+            crate::strings_func::get_string(string, [Integer(*a), Text(name), Integer(local_id)])
+        }
+        [a, b] => crate::strings_func::get_string(
+            string,
+            [Integer(*a), Integer(*b), Text(name), Integer(local_id)],
+        ),
+        _ => crate::services_assert::not_reached(),
+    };
+    Some(formatted)
 }
 
 /// `GetSprite(sprite, SpriteType::Normal)`'s `(x_offs, y_offs)`, fetched once.
@@ -1496,10 +1521,7 @@ pub extern "C" fn openttd_rust_get_sprite_type(sprite: SpriteID) -> SpriteType {
 #[unsafe(no_mangle)]
 #[expect(unsafe_code, reason = "export")]
 pub extern "C" fn openttd_rust_get_origin_file(sprite: SpriteID) -> *mut SpriteFile {
-    if !sprite_exists(sprite) {
-        return std::ptr::null_mut();
-    }
-    with_entry(sprite, |sc| sc.file)
+    origin_file_ptr(sprite)
 }
 
 /// [`get_sprite_local_id`] for C++.
