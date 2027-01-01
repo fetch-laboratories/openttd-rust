@@ -29,13 +29,14 @@ class Scenario(core.Scenario):
 
 
 def scenarios(soak: bool) -> list[Scenario]:
-    return [
+    save_1996 = str(ROOT / "migration/saves/padhattan-ridge-1996.sav")
+    items: list[Scenario] = [
         {
             "name": f"companies-{operation}",
             "kind": "save",
             "companies": operation,
             "short_checkpoint": True,
-            "save": str(ROOT / "migration/saves/padhattan-ridge-1996.sav"),
+            "save": save_1996,
             "console": ["unpause"],
             "ticks": ticks,
         }
@@ -45,10 +46,34 @@ def scenarios(soak: bool) -> list[Scenario]:
             ("identity-reload", 120),
         )
     ]
+    items += [
+        {
+            "name": "companies-fallback-name",
+            "kind": "save",
+            "companies": "fallback-name",
+            "short_checkpoint": True,
+            "save": save_1996,
+            "console": ["setting difficulty.disasters 0", "unpause"],
+            "ticks": 20,
+        },
+        {
+            "name": "companies-recession",
+            "kind": "save",
+            "companies": "recession",
+            "save": save_1996,
+            "console": [
+                "setting difficulty.economy 1",
+                "setting difficulty.disasters 0",
+                "unpause",
+            ],
+            "ticks": 14 * 31 * core.TICKS_PER_DAY,
+        },
+    ]
+    return items
 
 
 def uses_ai(scenario: Scenario) -> bool:
-    return "companies" in scenario
+    return "companies" in scenario and scenario["companies"] != "recession"
 
 
 def install(scenario: Scenario, run_dir: Path) -> None:
@@ -122,9 +147,104 @@ def _prepare_competitor_reload(
     }
 
 
+def _prepare_random_draw(
+    scenario: Scenario, job: core.Job, result: core.Result
+) -> Scenario:
+    folder = job.out / scenario["name"] / "input"
+    normalized, record = core.normalize(Path(scenario["save"]), folder / "normalized")
+    operation = scenario["companies"]
+    if operation == "recession":
+        target = folder / "recession-input.sav"
+        patched = patch(normalized, target, {"ECMY": {0: {"fluct": 1}}})
+        core.findings(result)["company_input"] = {**patched, "normalized": record}
+        return {**scenario, "save": str(target)}
+    setup: Scenario = {
+        **scenario,
+        "save": str(normalized),
+        "ticks": 2,
+        "console": [
+            "setting difficulty.disasters 0",
+            "start_ai MigrationCompanies",
+            "unpause",
+        ],
+    }
+    built = job.cached_reference("companies-fallback-setup", setup, desync=False)
+    if built["exit"] or not built["snapshots"]:
+        raise RuntimeError("companies-fallback-name setup failed")
+    fixture = built["snapshots"][-1]
+    companies = rows(fixture, "PLYR")
+    town4 = rows(fixture, "CITY")[4]
+    if 1 not in companies or companies[0]["name_2"] != town4["townnameparts"]:
+        raise RuntimeError("companies-fallback-name setup lacks colliding company 0/1")
+    target = folder / "fallback-name-input.sav"
+    patched = patch(
+        fixture,
+        target,
+        {
+            "PLYR": {
+                1: {
+                    "name_1": 0x6001,  # STR_SV_UNNAMED.
+                    "name_2": 0,
+                    "president_name_1": 0x0F41,  # != SPECSTR_PRESIDENT_NAME (0x70E7).
+                    "last_build_coordinate": town4["xy"],
+                }
+            }
+        },
+    )
+    core.findings(result)["company_input"] = {**patched, "normalized": record}
+    return {**scenario, "save": str(target)}
+
+
+def _prepare_identity_reload(
+    scenario: Scenario,
+    job: core.Job,
+    folder: Path,
+    record: dict[str, Any],
+    result: core.Result,
+) -> Scenario:
+    executables = scenario["executables"]
+    scenario["console"] = ["start_ai MigrationCompanies"] * 12 + [
+        "fleet_scenario company-identity",
+        "unpause",
+    ]
+    runs = job.capture_pair(scenario, executables, folder)
+    saves: dict[str, Path] = {}
+    for role, run in runs.items():
+        check(scenario, run, "capture", role, result)
+        if run["exit"] or not run["snapshots"]:
+            raise RuntimeError("company identity capture failed")
+        saves[role] = run["snapshots"][-1]
+    differences = compare_pair(saves, limit=20, stats=result["stats"])
+    traces = [
+        [
+            line
+            for line in runs[role]["log"]
+            if line.startswith(("COMPANY-IDENTITY ", "COMPANY-CONTROL "))
+        ]
+        for role in ("reference", "candidate")
+    ]
+    if differences or traces[0] != traces[1]:
+        result["differences"].extend(differences)
+        raise RuntimeError("company identity capture differs")
+    rng = [
+        line.split() for line in traces[0] if line.startswith("COMPANY-IDENTITY rng ")
+    ]
+    if len(rng) != 1 or len(rng[0]) != 6:
+        raise RuntimeError("company capture lacks an unambiguous RNG record")
+    first, second = (int(value) for value in rng[0][-2:])
+    record["interactive_reload"] = [first, second]
+    return {
+        **scenario,
+        "role_inputs": {role: {"save": str(save)} for role, save in saves.items()},
+        "console": [f"fleet_scenario company-resume {first} {second}", "unpause"],
+    }
+
+
 def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
-    if not uses_ai(scenario):
+    if "companies" not in scenario:
         return scenario
+    if scenario["companies"] in ("fallback-name", "recession"):
+        return _prepare_random_draw(scenario, job, result)
     folder = job.out / scenario["name"] / "input"
     folder.mkdir(parents=True, exist_ok=True)
     source = Path(scenario["save"])
@@ -267,41 +387,7 @@ def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
             **scenario,
             "console": ["fleet_scenario company-control-observe", *scenario["console"]],
         }
-    scenario["console"] = ["start_ai MigrationCompanies"] * 12 + [
-        "fleet_scenario company-identity",
-        "unpause",
-    ]
-    runs = job.capture_pair(scenario, executables, folder)
-    saves: dict[str, Path] = {}
-    for role, run in runs.items():
-        check(scenario, run, "capture", role, result)
-        if run["exit"] or not run["snapshots"]:
-            raise RuntimeError("company identity capture failed")
-        saves[role] = run["snapshots"][-1]
-    differences = compare_pair(saves, limit=20, stats=result["stats"])
-    traces = [
-        [
-            line
-            for line in runs[role]["log"]
-            if line.startswith(("COMPANY-IDENTITY ", "COMPANY-CONTROL "))
-        ]
-        for role in ("reference", "candidate")
-    ]
-    if differences or traces[0] != traces[1]:
-        result["differences"].extend(differences)
-        raise RuntimeError("company identity capture differs")
-    rng = [
-        line.split() for line in traces[0] if line.startswith("COMPANY-IDENTITY rng ")
-    ]
-    if len(rng) != 1 or len(rng[0]) != 6:
-        raise RuntimeError("company capture lacks an unambiguous RNG record")
-    first, second = (int(value) for value in rng[0][-2:])
-    record["interactive_reload"] = [first, second]
-    return {
-        **scenario,
-        "role_inputs": {role: {"save": str(save)} for role, save in saves.items()},
-        "console": [f"fleet_scenario company-resume {first} {second}", "unpause"],
-    }
+    return _prepare_identity_reload(scenario, job, folder, record, result)
 
 
 def service_commands(
@@ -467,6 +553,99 @@ def check_acquisition(
     )
 
 
+def _check_identity(
+    scenario: Scenario,
+    run: core.Run,
+    mode: core.Mode | Literal["capture"],
+    role: str,
+    result: core.Result,
+) -> None:
+    final = run["snapshots"][-1]
+    after = rows(final, "PLYR")
+    # Every companies scenario carries a console; prepare only replaces it.
+    control_trace = check_control(cast(ControlInput, scenario), run, final)
+    log = run["log"]
+    if len(after) != 15 or len({c["colour"] for c in after.values()}) != 15:
+        raise RuntimeError("company identity did not exhaust the reachable colour pool")
+    if sum(c["is_ai"] for c in after.values()) != 14:
+        raise RuntimeError("company identity did not create fourteen AI companies")
+    if "fleet_scenario company-identity" in scenario["console"]:
+        if "COMPANY-IDENTITY complete true" not in log:
+            raise RuntimeError("company identity commands did not complete")
+    if not any(line.startswith("COMPANY-IDENTITY rng ") for line in log):
+        raise RuntimeError("company identity lacks both RNG streams")
+    if scenario["console"][0].startswith("fleet_scenario company-resume "):
+        if not any(
+            line.startswith("COMPANY-IDENTITY command face-after-reload true ")
+            for line in log
+        ):
+            raise RuntimeError(
+                "company identity did not consume the reloaded RNG input"
+            )
+    if (
+        after[1]["name_1"] == after[2]["name_1"]
+        and after[1]["name_2"] == after[2]["name_2"]
+    ):
+        raise RuntimeError("company generated-name collision was not resolved")
+    core.findings(result)[f"{mode}_{role}_identity"] = {
+        "companies": len(after),
+        "ai_companies": sum(c["is_ai"] for c in after.values()),
+        "control_trace": control_trace,
+        "trace": [
+            line
+            for line in log
+            if line.startswith(("COMPANY-IDENTITY ", "COMPANY-CONTROL "))
+        ],
+    }
+
+
+def _check_random_draw(
+    scenario: Scenario,
+    run: core.Run,
+    mode: core.Mode | Literal["capture"],
+    role: str,
+    result: core.Result,
+) -> None:
+    operation = scenario["companies"]
+    source = Path(
+        scenario.get("role_inputs", {}).get(role, {}).get("save") or scenario["save"]
+    )
+    final = run["snapshots"][-1]
+    if operation == "fallback-name":
+        row = rows(final, "PLYR")[1]
+        if (
+            row["name_1"] != 0x70E6  # SPECSTR_ANDCO_NAME.
+            or row["president_name_1"] != 0x0F41
+            or row["name_2"] == row["president_name_2"]
+        ):
+            raise RuntimeError(
+                f"{mode}/{role}: company 1 did not draw random & Co. fallback name: "
+                f"name_1={row['name_1']:#x} name_2={row['name_2']} "
+                f"pres=({row['president_name_1']:#x}, {row['president_name_2']})"
+            )
+        core.findings(result)[f"{mode}_{role}_fallback_name"] = {
+            "name_1": row["name_1"],
+            "name_2": row["name_2"],
+        }
+        return
+    start_fluct = rows(source, "ECMY")[0]["fluct"]
+    end_fluct = rows(final, "ECMY")[0]["fluct"]
+    if start_fluct != 1:
+        raise RuntimeError(
+            f"{mode}/{role}: recession input fluct={start_fluct}, expected 1"
+        )
+    flucts = [rows(snap, "ECMY")[0]["fluct"] for snap in run["snapshots"]]
+    if mode == "snapshots" and not any(value <= 0 for value in flucts):
+        raise RuntimeError(
+            f"{mode}/{role}: recession never entered fluct <= 0: {flucts}"
+        )
+    if end_fluct < 312:
+        raise RuntimeError(f"{mode}/{role}: recession did not end (fluct={end_fluct})")
+    core.findings(result)[f"{mode}_{role}_recession"] = {
+        "flucts": flucts,
+    }
+
+
 def check(
     scenario: Scenario,
     run: core.Run,
@@ -474,7 +653,7 @@ def check(
     role: str,
     result: core.Result,
 ) -> None:
-    if not uses_ai(scenario):
+    if "companies" not in scenario:
         return
     if not run["snapshots"]:
         raise RuntimeError("company witness has no output save")
@@ -486,46 +665,13 @@ def check(
         ),
         run["snapshots"][-1],
     )
-    after = rows(final, "PLYR")
-    if operation == "identity-reload":
-        # Every companies scenario carries a console; prepare only replaces it.
-        control_trace = check_control(cast(ControlInput, scenario), run, final)
-        log = run["log"]
-        if len(after) != 15 or len({c["colour"] for c in after.values()}) != 15:
-            raise RuntimeError(
-                "company identity did not exhaust the reachable colour pool"
-            )
-        if sum(c["is_ai"] for c in after.values()) != 14:
-            raise RuntimeError("company identity did not create fourteen AI companies")
-        if "fleet_scenario company-identity" in scenario["console"]:
-            if "COMPANY-IDENTITY complete true" not in log:
-                raise RuntimeError("company identity commands did not complete")
-        if not any(line.startswith("COMPANY-IDENTITY rng ") for line in log):
-            raise RuntimeError("company identity lacks both RNG streams")
-        if scenario["console"][0].startswith("fleet_scenario company-resume "):
-            if not any(
-                line.startswith("COMPANY-IDENTITY command face-after-reload true ")
-                for line in log
-            ):
-                raise RuntimeError(
-                    "company identity did not consume the reloaded RNG input"
-                )
-        if (
-            after[1]["name_1"] == after[2]["name_1"]
-            and after[1]["name_2"] == after[2]["name_2"]
-        ):
-            raise RuntimeError("company generated-name collision was not resolved")
-        core.findings(result)[f"{mode}_{role}_identity"] = {
-            "companies": len(after),
-            "ai_companies": sum(c["is_ai"] for c in after.values()),
-            "control_trace": control_trace,
-            "trace": [
-                line
-                for line in log
-                if line.startswith(("COMPANY-IDENTITY ", "COMPANY-CONTROL "))
-            ],
-        }
+    if operation in ("fallback-name", "recession"):
+        _check_random_draw(scenario, run, mode, role, result)
         return
+    if operation == "identity-reload":
+        _check_identity(scenario, run, mode, role, result)
+        return
+    after = rows(final, "PLYR")
     if operation == "competitor-reload":
         core.findings(result)[f"{mode}_{role}_competitors"] = check_competitors(
             scenario, run, source, final

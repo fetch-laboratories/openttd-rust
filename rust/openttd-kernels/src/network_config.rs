@@ -52,9 +52,10 @@ pub unsafe extern "C" fn openttd_rust_network_survey_uri_string(text: *mut c_voi
     unsafe { crate::string_services::append(text, &network_survey_uri_string()) };
 }
 
-/// Maximum number of GRFs that can be sent. This prevents `SERVER_INFO` from
-/// exceeding `TCP_MTU` (32767): its game info occupies 142 bytes plus at most
-/// 100 per `NewGRF`, allowing roughly 326. Round down to 255 to avoid an odd limit.
+/// Maximum number of GRFs that can be sent.
+///
+/// This prevents `SERVER_INFO` from exceeding `TCP_MTU` (32767): its game info occupies 142 bytes
+/// plus at most 100 per `NewGRF`, allowing roughly 326. Round down to 255 to avoid an odd limit.
 /// Raising it also requires considering the uint8 `NetworkGameInfo` GRF count.
 pub const NETWORK_MAX_GRF_COUNT: u32 = 255;
 

@@ -187,6 +187,14 @@ static RUST_WINDOW_DESCS: &[(&str, u32, &RustWindowDesc)] = &[
         4,
         &network_gui::NETWORK_ASK_RELAY_DESC,
     ),
+    (
+        "newgrf_gui.cpp",
+        0,
+        &newgrf_gui::parameters::NEWGRF_PARAMETERS_DESC,
+    ),
+    ("newgrf_gui.cpp", 1, &newgrf_gui::settings::NEWGRF_DESC),
+    ("newgrf_gui.cpp", 2, &newgrf_gui::preset::SAVE_PRESET_DESC),
+    ("newgrf_gui.cpp", 3, &newgrf_gui::scan::SCAN_PROGRESS_DESC),
     ("news_gui.cpp", 0, &news_gui::NORMAL_NEWS_DESC),
     ("news_gui.cpp", 1, &news_gui::VEHICLE_NEWS_DESC),
     ("news_gui.cpp", 2, &news_gui::COMPANY_NEWS_DESC),
@@ -266,6 +274,7 @@ static RUST_WINDOW_DESCS: &[(&str, u32, &RustWindowDesc)] = &[
 static WINDOWS: RustWindows = RustWindows {
     descs: RUST_WINDOW_DESCS,
     ask_exit_game: intro_gui::ask_exit_game,
+    before_newgrf_scan: newgrf_gui::settings::before_newgrf_scan,
     cc_create_group: group_gui::cc_create_group,
     clear_error_messages: error_gui::clear_error_messages,
     delete_group_highlight_of_vehicle: group_gui::delete_group_highlight_of_vehicle,
@@ -305,6 +314,7 @@ static WINDOWS: RustWindows = RustWindows {
     show_join_status_window: network_gui::show_join_status_window,
     show_network_ask_relay: network_gui::show_network_ask_relay,
     show_network_need_password: network_gui::show_network_need_password,
+    show_newgrf_error: newgrf_gui::show_newgrf_error,
     show_on_screen_keyboard: osk_gui::show_on_screen_keyboard,
     show_query: misc_gui::show_query,
     show_story_book: story_gui::show_story_book,
@@ -313,6 +323,7 @@ static WINDOWS: RustWindows = RustWindows {
     show_vital_windows: main_gui::show_vital_windows,
     show_waypoint_window: waypoint_gui::show_waypoint_window,
     unshow_critical_error: error_gui::unshow_critical_error,
+    update_newgrf_scan_status: newgrf_gui::scan::update_newgrf_scan_status,
 };
 
 /// Give the core the windows. `src/rust/rust_window.cpp` calls it before `main`.

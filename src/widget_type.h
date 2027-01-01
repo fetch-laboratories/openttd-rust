@@ -312,9 +312,6 @@ public:
 		this->AdjustPaddingForZoom();
 	}
 
-	inline uint GetHorizontalStepSize(SizingType sizing) const;
-	inline uint GetVerticalStepSize(SizingType sizing) const;
-
 	inline void Draw(const Window *w);
 	inline void SetDirty(const Window *w) const;
 
@@ -334,24 +331,6 @@ protected:
 
 	inline void StoreSizePosition(SizingType sizing, int x, int y, uint given_width, uint given_height);
 };
-
-/**
- * Get the horizontal sizing step.
- * @param sizing Type of resize being performed.
- */
-inline uint NWidgetBase::GetHorizontalStepSize(SizingType sizing) const
-{
-	return (sizing == ST_RESIZE) ? this->resize_x : this->fill_x;
-}
-
-/**
- * Get the vertical sizing step.
- * @param sizing Type of resize being performed.
- */
-inline uint NWidgetBase::GetVerticalStepSize(SizingType sizing) const
-{
-	return (sizing == ST_RESIZE) ? this->resize_y : this->fill_y;
-}
 
 /**
  * Store size and position.
@@ -991,26 +970,8 @@ public:
 };
 
 /* The classes that window files derive from; widget.cpp holds the methods. */
-extern template class NWidgetCustom<NWidgetBase>;
 extern template class NWidgetCustom<NWidgetContainer>;
 extern template class NWidgetCustom<NWidgetVertical>;
-
-
-/**
- * Return the biggest possible size of a nested widget.
- * @param base      Base size of the widget.
- * @param max_space Available space for the widget.
- * @param step      Stepsize of the widget.
- * @return Biggest possible size of the widget, assuming that \a base may only be incremented by \a step size steps.
- */
-inline uint ComputeMaxSize(uint base, uint max_space, uint step)
-{
-	if (base >= max_space || step == 0) return base;
-	if (step == 1) return max_space;
-	uint increment = max_space - base;
-	increment -= increment % step;
-	return base + increment;
-}
 
 /**
  * @defgroup NestedWidgetParts Hierarchical widget parts

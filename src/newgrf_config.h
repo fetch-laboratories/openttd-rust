@@ -95,17 +95,10 @@ enum FindGRFConfigMode : uint8_t {
 	FGCM_ANY,         ///< Use first found
 };
 
-extern "C" {
-}
-
-/** GRFConfig::MAX_NUM_PARAMS: the number of parameters of a GRF. */
-static constexpr uint8_t GRF_CONFIG_MAX_NUM_PARAMS = 0x80;
-
 /* GRFIdentifier, GRFError, GRFParameterInfo with its value names, and GRFConfig are defined in Rust (newgrf_config.rs). */
 #include "rust/rust_vector.h"
 #include "rust/owned_bytes.h"
 #include "rust/string_services.h"
-#include "rust/string_sink_ffi.h"
 #include "abi-record-newgrf_config.h"
 
 /** A list of owned configs, a std::vector<std::unique_ptr<GRFConfig>> in the original. */
@@ -116,31 +109,20 @@ GRFConfig *openttd_rust_grf_config_new(OpenTTDByteSpan filename);
 GRFConfig *openttd_rust_grf_config_clone(const GRFConfig *config);
 void openttd_rust_grf_config_delete(GRFConfig *config);
 OpenTTDByteSpan openttd_rust_grf_config_name(const GRFConfig *config);
-void openttd_rust_grf_config_copy_params(GRFConfig *config, const GRFConfig *src);
-uint8_t openttd_rust_grf_config_has_textfile(const GRFConfig *config, uint8_t type);
-uint8_t openttd_rust_grf_config_is_compatible(const GRFConfig *config, uint32_t old_version);
-uint32_t openttd_rust_grf_config_get_value(const GRFConfig *config, const GRFParameterInfo *info);
-void openttd_rust_grf_config_set_value(GRFConfig *config, const GRFParameterInfo *info, uint32_t value);
 void openttd_rust_grf_config_set_parameter_defaults(GRFConfig *config);
-void openttd_rust_grf_config_param_push_zero(GRFConfig *config);
-void openttd_rust_grf_config_param_pop(GRFConfig *config);
-void openttd_rust_grf_parameter_info_init(GRFParameterInfo *info, uint8_t nr);
 GRFConfigList *openttd_rust_all_grfs();
 GRFConfigList *openttd_rust_grfconfig();
 GRFConfigList *openttd_rust_grfconfig_newgame();
 GRFConfigList *openttd_rust_grfconfig_static();
 void openttd_rust_grf_config_list_insert(GRFConfigList *list, size_t position, GRFConfig *config);
-void openttd_rust_grf_config_list_replace(GRFConfigList *list, size_t position, GRFConfig *config);
 void openttd_rust_grf_config_list_erase(GRFConfigList *list, size_t first, size_t last);
 void openttd_rust_grf_config_list_clear(GRFConfigList *list);
-void openttd_rust_grf_config_list_move(GRFConfigList *dst, GRFConfigList *src);
-void openttd_rust_grf_config_list_free(GRFConfigList *list);
-void openttd_rust_grf_config_list_copy(GRFConfigList *dst, const GRFConfigList *src, bool init_only);
 void openttd_rust_grf_config_list_append_static(GRFConfigList *dst);
 void openttd_rust_reset_grf_config(bool defaults);
-void openttd_rust_grf_build_param_list(const GRFConfig &c, OpenTTDRustStringSink sink, void *target);
 const GRFConfig *openttd_rust_find_grf_config(uint32_t grfid, FindGRFConfigMode mode, const MD5Hash *md5sum, uint32_t desired_version);
 GRFConfig *openttd_rust_get_grf_config(uint32_t grfid, uint32_t mask);
+void openttd_rust_show_newgrf_settings(bool editable, bool show_params, bool exec_changes, GRFConfigList *config);
+void openttd_rust_open_grf_parameter_window(bool is_baseset, GRFConfig *c, bool editable);
 }
 
 /** Frees a config Rust made, as the original's std::unique_ptr<GRFConfig> deletes it. */
@@ -150,26 +132,10 @@ struct GRFConfigDeleter {
 /** An owned config. */
 using GRFConfigPtr = std::unique_ptr<GRFConfig, GRFConfigDeleter>;
 
-/** std::make_unique<GRFConfig>(). */
-inline GRFConfigPtr MakeGRFConfig() { return GRFConfigPtr(openttd_rust_grf_config_new({})); }
 /** std::make_unique<GRFConfig>(filename). */
 inline GRFConfigPtr MakeGRFConfig(std::string_view filename) { return GRFConfigPtr(openttd_rust_grf_config_new({reinterpret_cast<const uint8_t *>(filename.data()), filename.size()})); }
 /** std::make_unique<GRFConfig>(config): the copy constructor. */
 inline GRFConfigPtr MakeGRFConfig(const GRFConfig &config) { return GRFConfigPtr(openttd_rust_grf_config_clone(&config)); }
-
-/**
- * Does the identification match the provided values?
- * @param ident  The identification.
- * @param grfid  Expected grfid.
- * @param md5sum Expected md5sum, may be \c nullptr (in which case, do not check it).
- * @return the object has the provided grfid and md5sum.
- */
-inline bool HasGrfIdentifier(const GRFIdentifier &ident, uint32_t grfid, const MD5Hash *md5sum)
-{
-	if (ident.grfid != grfid) return false;
-	if (md5sum == nullptr) return true;
-	return *md5sum == ident.md5sum;
-}
 
 /** GRFConfig::GetName: the name of this grf, or its filename when the name isn't known. */
 inline std::string GetName(const GRFConfig &config)
@@ -191,42 +157,8 @@ inline std::optional<std::string> GetURL(const GRFConfig &config)
 	if (!str.has_value()) return std::nullopt;
 	return std::string(*str);
 }
-/** GRFConfig::IsCompatible: whether this NewGRF can replace an older version of the same NewGRF. */
-inline bool IsCompatible(const GRFConfig &config, uint32_t old_version) { return openttd_rust_grf_config_is_compatible(&config, old_version) != 0; }
-/** GRFConfig::CopyParams: copy the parameter information from the \a src config. */
-inline void CopyParams(GRFConfig &config, const GRFConfig &src) { openttd_rust_grf_config_copy_params(&config, &src); }
-/** GRFConfig::GetValue: the value of the given user-changeable parameter. */
-inline uint32_t GetValue(const GRFConfig &config, const GRFParameterInfo &info) { return openttd_rust_grf_config_get_value(&config, &info); }
-/** GRFConfig::SetValue: set the value of the given user-changeable parameter. */
-inline void SetValue(GRFConfig &config, const GRFParameterInfo &info, uint32_t value) { openttd_rust_grf_config_set_value(&config, &info, value); }
 /** GRFConfig::SetParameterDefaults: set the default value for all parameters as specified by action14. */
 inline void SetParameterDefaults(GRFConfig &config) { openttd_rust_grf_config_set_parameter_defaults(&config); }
-/** GRFConfig::param.emplace_back(0). */
-inline void AddGRFParam(GRFConfig &config) { openttd_rust_grf_config_param_push_zero(&config); }
-/** GRFConfig::param.pop_back(). */
-inline void RemoveLastGRFParam(GRFConfig &config) { openttd_rust_grf_config_param_pop(&config); }
-/** Whether a textfile file of the type is next to this NewGRF. */
-inline bool HasTextfile(const GRFConfig &config, TextfileType type) { return openttd_rust_grf_config_has_textfile(&config, type) != 0; }
-
-/** A GRFConfigList C++ owns, which frees its configs when it is destroyed. */
-class OwnedGRFConfigList : public GRFConfigList {
-public:
-	OwnedGRFConfigList() : GRFConfigList{nullptr, 0, 0} {}
-	OwnedGRFConfigList(const OwnedGRFConfigList &) = delete;
-	OwnedGRFConfigList &operator=(const OwnedGRFConfigList &) = delete;
-	OwnedGRFConfigList(OwnedGRFConfigList &&other) noexcept : GRFConfigList{other.items, other.count, other.capacity}
-	{
-		other.items = nullptr;
-		other.count = 0;
-		other.capacity = 0;
-	}
-	OwnedGRFConfigList &operator=(OwnedGRFConfigList &&other) noexcept
-	{
-		openttd_rust_grf_config_list_move(this, &other);
-		return *this;
-	}
-	~OwnedGRFConfigList() { openttd_rust_grf_config_list_free(this); }
-};
 
 inline GRFConfigList &_all_grfs = *openttd_rust_all_grfs();                   ///< First item in list of all scanned NewGRFs
 inline GRFConfigList &_grfconfig = *openttd_rust_grfconfig();                 ///< First item in list of current GRF set up
@@ -235,14 +167,10 @@ inline GRFConfigList &_grfconfig_static = *openttd_rust_grfconfig_static();   //
 
 /** list.insert(list.begin() + position, std::move(config)). */
 inline void InsertGRFConfig(GRFConfigList &list, size_t position, GRFConfigPtr &&config) { openttd_rust_grf_config_list_insert(&list, position, config.release()); }
-/** list[position] = std::move(config): the displaced config is freed. */
-inline void ReplaceGRFConfig(GRFConfigList &list, size_t position, GRFConfigPtr &&config) { openttd_rust_grf_config_list_replace(&list, position, config.release()); }
 /** list.erase(list.begin() + first, list.begin() + last): the erased configs are freed. */
 inline void EraseGRFConfigs(GRFConfigList &list, size_t first, size_t last) { openttd_rust_grf_config_list_erase(&list, first, last); }
 /** Clear a GRF Config list, freeing all nodes. */
 inline void ClearGRFConfigList(GRFConfigList &config) { openttd_rust_grf_config_list_clear(&config); }
-/** Copy a GRF Config list. */
-inline void CopyGRFConfigList(GRFConfigList &dst, const GRFConfigList &src, bool init_only) { openttd_rust_grf_config_list_copy(&dst, &src, init_only); }
 /** Appends the static GRFs to a list of GRFs. */
 inline void AppendStaticGRFConfigs(GRFConfigList &dst) { openttd_rust_grf_config_list_append_static(&dst); }
 /** Reset the current GRF Config to either blank or newgame settings. */
@@ -261,18 +189,15 @@ struct NewGRFScanCallback {
 };
 
 bool FillGRFDetails(GRFConfig &config, bool is_static, Subdirectory subdir = NEWGRF_DIR);
-/** Build a string containing space separated parameter values. */
-inline std::string GRFBuildParamList(const GRFConfig &c)
+
+/* Rust windows in openttd-gui (`newgrf_gui/settings.rs`, `newgrf_gui/parameters.rs`). */
+inline void ShowNewGRFSettings(bool editable, bool show_params, bool exec_changes, GRFConfigList &config)
 {
-	std::string result;
-	openttd_rust_grf_build_param_list(c, RustStringAppend, &result);
-	return result;
+	openttd_rust_show_newgrf_settings(editable, show_params, exec_changes, &config);
 }
-
-/* In newgrf_gui.cpp */
-void ShowNewGRFSettings(bool editable, bool show_params, bool exec_changes, GRFConfigList &config);
-void OpenGRFParameterWindow(bool is_baseset, GRFConfig &c, bool editable);
-
-void UpdateNewGRFScanStatus(uint num, std::string &&name);
+inline void OpenGRFParameterWindow(bool is_baseset, GRFConfig &c, bool editable)
+{
+	openttd_rust_open_grf_parameter_window(is_baseset, &c, editable);
+}
 
 #endif /* NEWGRF_CONFIG_H */
