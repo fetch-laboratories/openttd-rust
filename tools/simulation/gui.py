@@ -2917,18 +2917,21 @@ def _music_set_files() -> dict[str, bytes]:
     )
     digest = base_sets.md5(base_sets.DATA).encode()
     wrong = base_sets.WRONG.encode()
+    # Place Beta Beats in `gm/` (`OLD_GM_DIR`, scanned before `baseset/`) and Alpha Tunes in
+    # `baseset/` (`BASESET_DIR`) so dropdown order is deterministic (0 = Beta Beats, 1 = Alpha
+    # Tunes) regardless of filesystem `readdir` order inside `baseset/`.
     out: dict[str, bytes] = {
         "baseset/jukebox_a/jukebox_a.obm": base_sets.music(
             "Alpha Tunes", "ALPA", alpha_songs, alpha_names
         ).replace(wrong, digest),
-        "baseset/jukebox_b/jukebox_b.obm": base_sets.music(
+        "gm/jukebox_b/jukebox_b.obm": base_sets.music(
             "Beta Beats", "BETA", beta_songs, beta_names
         ).replace(wrong, digest),
     }
     for fname in alpha_songs.values():
         out[f"baseset/jukebox_a/{fname}"] = base_sets.DATA
     for fname in beta_songs.values():
-        out[f"baseset/jukebox_b/{fname}"] = base_sets.DATA
+        out[f"gm/jukebox_b/{fname}"] = base_sets.DATA
     return out
 
 
