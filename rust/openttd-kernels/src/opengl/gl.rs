@@ -14,27 +14,42 @@
 //! memory that a call names before it returns. The exception is [`debug_output_callback`], which
 //! OpenGL may call on a thread of its own, and which only prints.
 
+#[cfg(all(not(openttd_dedicated), feature = "opengl"))]
 use crate::debug::{Bytes, debug, level};
 use crate::game_state::GameState;
 use openttd_core::string_consumer::{SeparatorUsage, StringConsumer};
 use std::ffi::{CStr, c_char, c_int, c_void};
-use std::ptr::{null, null_mut};
+#[cfg(all(not(openttd_dedicated), feature = "opengl"))]
+use std::ptr::null;
+use std::ptr::null_mut;
 use std::sync::atomic::{AtomicBool, AtomicPtr, AtomicU8, Ordering::Relaxed};
 
 /// An enumerated value.
 pub(super) type GLenum = u32;
-/// A set of flags.
-pub(super) type GLbitfield = u32;
 /// A signed integer.
 pub(super) type GLint = c_int;
 /// The name of an object.
 pub(super) type GLuint = u32;
-/// A size.
-pub(super) type GLsizei = c_int;
-/// A size or an offset in a buffer.
-type GLsizeiptr = isize;
-/// A sync object.
-pub(super) type GLsync = *mut c_void;
+
+/// OpenGL scalar aliases used only by the active GL back-end, kept free of item-level `#[cfg]`
+/// attributes so Clippy checks casts into `GLsizei` and `GLsizeiptr` normally.
+#[cfg(all(not(openttd_dedicated), feature = "opengl"))]
+mod backend_types {
+    use std::ffi::{c_int, c_void};
+
+    /// A set of flags.
+    pub(in super::super) type GLbitfield = u32;
+    /// A size.
+    pub(in super::super) type GLsizei = c_int;
+    /// A size or an offset in a buffer.
+    pub(super) type GLsizeiptr = isize;
+    /// A sync object.
+    pub(in super::super) type GLsync = *mut c_void;
+}
+#[cfg(all(not(openttd_dedicated), feature = "opengl"))]
+use backend_types::GLsizeiptr;
+#[cfg(all(not(openttd_dedicated), feature = "opengl"))]
+pub(super) use backend_types::{GLbitfield, GLsizei, GLsync};
 
 /// Declare the values under their own names.
 macro_rules! values {
@@ -42,8 +57,16 @@ macro_rules! values {
         #[doc = concat!("`", stringify!($name), "`.")]
         pub(super) const $name: $type = $value;
     )+};
+    (backend $type:ty: $($name:ident = $value:expr;)+) => {$(
+        #[cfg(all(not(openttd_dedicated), feature = "opengl"))]
+        #[doc = concat!("`", stringify!($name), "`.")]
+        pub(super) const $name: $type = $value;
+    )+};
 }
 values! { GLenum:
+    GL_EXTENSIONS = 0x1F03;
+}
+values! { backend GLenum:
     GL_ARRAY_BUFFER = 0x8892;
     GL_BGRA = 0x80E1;
     GL_BLEND = 0x0BE2;
@@ -60,7 +83,6 @@ values! { GLenum:
     GL_DEPTH_TEST = 0x0B71;
     GL_DONT_CARE = 0x1100;
     GL_DYNAMIC_DRAW = 0x88E8;
-    GL_EXTENSIONS = 0x1F03;
     GL_FLOAT = 0x1406;
     GL_FRAGMENT_SHADER = 0x8B30;
     GL_NO_ERROR = 0;
@@ -91,7 +113,7 @@ values! { GLenum:
     GL_VERSION = 0x1F02;
     GL_VERTEX_SHADER = 0x8B31;
 }
-values! { GLint:
+values! { backend GLint:
     GL_CLAMP_TO_EDGE = 0x812F;
     GL_NEAREST = 0x2600;
     GL_NEAREST_MIPMAP_NEAREST = 0x2700;
@@ -103,14 +125,16 @@ values! { GLint:
 #[derive(Clone, Copy)]
 pub(super) struct IntegerName(GLenum);
 values! { IntegerName:
+    GL_NUM_EXTENSIONS = IntegerName(0x821D);
+}
+values! { backend IntegerName:
     GL_COMPILE_STATUS = IntegerName(0x8B81);
     GL_INFO_LOG_LENGTH = IntegerName(0x8B84);
     GL_LINK_STATUS = IntegerName(0x8B82);
     GL_MAX_COMBINED_TEXTURE_IMAGE_UNITS = IntegerName(0x8B4D);
     GL_MAX_TEXTURE_SIZE = IntegerName(0x0D33);
-    GL_NUM_EXTENSIONS = IntegerName(0x821D);
 }
-values! { GLbitfield:
+values! { backend GLbitfield:
     GL_CLIENT_STORAGE_BIT = 0x0200;
     GL_COLOR_BUFFER_BIT = 0x4000;
     GL_MAP_COHERENT_BIT = 0x0080;
@@ -183,80 +207,93 @@ macro_rules! call {
 
 /// Declare the pointer of each function that takes numbers and names alone, and the function.
 macro_rules! functions {
-    ($($cpp:literal $name:ident($($arg:ident: $type:ty),*) $(-> $ret:ty)?;)+
-     pointers: $($pointer:ident)+) => {
+    (
+        shader: $($scpp:literal $sname:ident($($sarg:ident: $stype:ty),*) $(-> $sret:ty)?;)+
+        backend: $($bcpp:literal $bname:ident($($barg:ident: $btype:ty),*) $(-> $bret:ty)?;)+
+        shader_pointers: [$($spointer:ident)+]
+        backend_pointers: [$($bpointer:ident)+]
+    ) => {
         /// The pointers to the functions.
         pub(super) mod procs {
             use super::Proc;
             $(
-                #[doc = concat!("`_", $cpp, "`.")]
-                pub(in super::super) static $name: Proc = Proc::new();
+                #[doc = concat!("`_", $scpp, "`.")]
+                pub(in super::super) static $sname: Proc = Proc::new();
+            )+
+            $(
+                #[cfg(all(not(openttd_dedicated), feature = "opengl"))]
+                #[doc = concat!("`_", $bcpp, "`.")]
+                pub(in super::super) static $bname: Proc = Proc::new();
             )+
             $(
                 /// Likewise, of a function that takes memory, or that is not called.
-                pub(in super::super) static $pointer: Proc = Proc::new();
+                pub(in super::super) static $spointer: Proc = Proc::new();
+            )+
+            $(
+                /// Likewise, of a function that takes memory, or that is not called.
+                #[cfg(all(not(openttd_dedicated), feature = "opengl"))]
+                pub(in super::super) static $bpointer: Proc = Proc::new();
             )+
         }
         $(
-            #[doc = concat!("`_", $cpp, "`.")]
+            #[cfg(all(not(openttd_dedicated), feature = "opengl"))]
+            #[doc = concat!("`_", $scpp, "`.")]
             #[expect(unsafe_code, reason = "calls OpenGL")]
-            pub(super) fn $name($($arg: $type),*) $(-> $ret)? {
-                call!($name: fn($($type),*) $(-> $ret)?; $($arg),*)
+            pub(super) fn $sname($($sarg: $stype),*) $(-> $sret)? {
+                call!($sname: fn($($stype),*) $(-> $sret)?; $($sarg),*)
+            }
+        )+
+        $(
+            #[cfg(all(not(openttd_dedicated), feature = "opengl"))]
+            #[doc = concat!("`_", $bcpp, "`.")]
+            #[expect(unsafe_code, reason = "calls OpenGL")]
+            pub(super) fn $bname($($barg: $btype),*) $(-> $bret)? {
+                call!($bname: fn($($btype),*) $(-> $bret)?; $($barg),*)
             }
         )+
     };
 }
 functions! {
-    "glActiveTexture" active_texture(texture: GLenum);
-    "glAttachShader" attach_shader(program: GLuint, shader: GLuint);
-    "glBindBuffer" bind_buffer(target: GLenum, buffer: GLuint);
-    "glBindTexture" bind_texture(target: GLenum, texture: GLuint);
-    "glBindVertexArray" bind_vertex_array(array: GLuint);
-    "glBlendFunc" blend_func(sfactor: GLenum, dfactor: GLenum);
-    "glClear" clear(mask: GLbitfield);
-    "glClearColor" clear_color(red: f32, green: f32, blue: f32, alpha: f32);
-    "glClientWaitSync" client_wait_sync(sync: GLsync, flags: GLbitfield, timeout: u64) -> GLenum;
-    "glCompileShader" compile_shader(shader: GLuint);
-    "glCreateProgram" create_program() -> GLuint;
-    "glCreateShader" create_shader(r#type: GLenum) -> GLuint;
-    "glDeleteProgram" delete_program(program: GLuint);
-    "glDeleteShader" delete_shader(shader: GLuint);
-    "glDeleteSync" delete_sync(sync: GLsync);
-    "glDisable" disable(cap: GLenum);
-    "glDrawArrays" draw_arrays(mode: GLenum, first: GLint, count: GLsizei);
-    "glEnable" enable(cap: GLenum);
-    "glEnableVertexAttribArray" enable_vertex_attrib_array(index: GLuint);
-    "glFenceSync" fence_sync(condition: GLenum, flags: GLbitfield) -> GLsync;
-    "glGetError" get_error() -> GLenum;
-    "glLinkProgram" link_program(program: GLuint);
-    "glMapBuffer" map_buffer(target: GLenum, access: GLenum) -> *mut c_void;
-    "glMapBufferRange" map_buffer_range(
-        target: GLenum, offset: isize, length: GLsizeiptr, access: GLbitfield
-    ) -> *mut c_void;
-    "glPixelStorei" pixel_storei(pname: GLenum, param: GLint);
-    "glTexParameteri" tex_parameteri(target: GLenum, pname: GLenum, param: GLint);
-    "glUniform1f" uniform1f(location: GLint, v0: f32);
-    "glUniform1i" uniform1i(location: GLint, v0: GLint);
-    "glUniform2f" uniform2f(location: GLint, v0: f32, v1: f32);
-    "glUniform4f" uniform4f(location: GLint, v0: f32, v1: f32, v2: f32, v3: f32);
-    "glUnmapBuffer" unmap_buffer(target: GLenum) -> u8;
-    "glUseProgram" use_program(program: GLuint);
-    "glViewport" viewport(x: GLint, y: GLint, width: GLsizei, height: GLsizei);
-    pointers:
+    shader:
+        "glAttachShader" attach_shader(program: GLuint, shader: GLuint);
+        "glCompileShader" compile_shader(shader: GLuint);
+        "glCreateProgram" create_program() -> GLuint;
+        "glCreateShader" create_shader(r#type: GLenum) -> GLuint;
+        "glDeleteProgram" delete_program(program: GLuint);
+        "glDeleteShader" delete_shader(shader: GLuint);
+        "glEnableVertexAttribArray" enable_vertex_attrib_array(index: GLuint);
+        "glLinkProgram" link_program(program: GLuint);
+        "glUniform1f" uniform1f(location: GLint, v0: f32);
+        "glUniform1i" uniform1i(location: GLint, v0: GLint);
+        "glUniform2f" uniform2f(location: GLint, v0: f32, v1: f32);
+        "glUniform4f" uniform4f(location: GLint, v0: f32, v1: f32, v2: f32, v3: f32);
+        "glUseProgram" use_program(program: GLuint);
+    backend:
+        "glActiveTexture" active_texture(texture: GLenum);
+        "glBindBuffer" bind_buffer(target: GLenum, buffer: GLuint);
+        "glBindTexture" bind_texture(target: GLenum, texture: GLuint);
+        "glBindVertexArray" bind_vertex_array(array: GLuint);
+        "glBlendFunc" blend_func(sfactor: GLenum, dfactor: GLenum);
+        "glClear" clear(mask: GLbitfield);
+        "glClearColor" clear_color(red: f32, green: f32, blue: f32, alpha: f32);
+        "glClientWaitSync" client_wait_sync(sync: GLsync, flags: GLbitfield, timeout: u64) -> GLenum;
+        "glDeleteSync" delete_sync(sync: GLsync);
+        "glDisable" disable(cap: GLenum);
+        "glDrawArrays" draw_arrays(mode: GLenum, first: GLint, count: GLsizei);
+        "glEnable" enable(cap: GLenum);
+        "glFenceSync" fence_sync(condition: GLenum, flags: GLbitfield) -> GLsync;
+        "glGetError" get_error() -> GLenum;
+        "glMapBuffer" map_buffer(target: GLenum, access: GLenum) -> *mut c_void;
+        "glMapBufferRange" map_buffer_range(
+            target: GLenum, offset: isize, length: GLsizeiptr, access: GLbitfield
+        ) -> *mut c_void;
+        "glPixelStorei" pixel_storei(pname: GLenum, param: GLint);
+        "glTexParameteri" tex_parameteri(target: GLenum, pname: GLenum, param: GLint);
+        "glUnmapBuffer" unmap_buffer(target: GLenum) -> u8;
+        "glViewport" viewport(x: GLint, y: GLint, width: GLsizei, height: GLsizei);
+    shader_pointers: [
         bind_frag_data_location
-        buffer_data
-        buffer_storage
-        buffer_sub_data
-        clear_buffer_sub_data
-        debug_message_callback
-        debug_message_control
-        delete_buffers
-        delete_textures
-        delete_vertex_arrays
         disable_vertex_attrib_array
-        gen_buffers
-        gen_textures
-        gen_vertex_arrays
         get_attrib_location
         get_integerv
         get_program_info_log
@@ -267,11 +304,26 @@ functions! {
         get_stringi
         get_uniform_location
         shader_source
+        vertex_attrib_pointer
+    ]
+    backend_pointers: [
+        buffer_data
+        buffer_storage
+        buffer_sub_data
+        clear_buffer_sub_data
+        debug_message_callback
+        debug_message_control
+        delete_buffers
+        delete_textures
+        delete_vertex_arrays
+        gen_buffers
+        gen_textures
+        gen_vertex_arrays
         tex_image_1d
         tex_image_2d
         tex_sub_image_1d
         tex_sub_image_2d
-        vertex_attrib_pointer
+    ]
 }
 
 /// How the pixels of a texture lie in memory and in OpenGL.
@@ -281,6 +333,7 @@ functions! {
 /// multiple of 4 bytes: the back-end sets the row length alone, and leaves `GL_UNPACK_ALIGNMENT` at
 /// 4 and the counts of skipped rows and pixels at 0. The *span* of a call is all bytes from its
 /// first pixel to its last in this layout, for its format, size and the row length that is set.
+#[cfg(all(not(openttd_dedicated), feature = "opengl"))]
 #[derive(Clone, Copy)]
 pub(super) struct PixelFormat {
     /// The sized format that OpenGL keeps the pixels in.
@@ -291,6 +344,7 @@ pub(super) struct PixelFormat {
     r#type: GLenum,
 }
 
+#[cfg(all(not(openttd_dedicated), feature = "opengl"))]
 impl PixelFormat {
     /// The pixels of [`crate::gfx_type::Colour`].
     pub(super) const COLOUR: Self = Self {
@@ -307,6 +361,7 @@ impl PixelFormat {
 }
 
 /// A number of elements as OpenGL takes it.
+#[cfg(all(not(openttd_dedicated), feature = "opengl"))]
 #[expect(
     clippy::cast_possible_truncation,
     clippy::cast_possible_wrap,
@@ -322,6 +377,7 @@ const fn count<T>(elements: &[T]) -> GLsizei {
 /// Without a bound `GL_PIXEL_UNPACK_BUFFER`, `pixels` is null, which leaves the texture without
 /// contents, or leads to the call's whole span ([`PixelFormat`]). With one, `pixels` is an offset
 /// in it, 0 included, from which on it has the whole span.
+#[cfg(all(not(openttd_dedicated), feature = "opengl"))]
 #[expect(unsafe_code, reason = "calls OpenGL")]
 pub(super) unsafe fn tex_image_1d(format: PixelFormat, width: GLsizei, pixels: *const c_void) {
     call!(
@@ -334,6 +390,7 @@ pub(super) unsafe fn tex_image_1d(format: PixelFormat, width: GLsizei, pixels: *
 ///
 /// # Safety
 /// As for [`tex_image_1d`].
+#[cfg(all(not(openttd_dedicated), feature = "opengl"))]
 #[expect(unsafe_code, reason = "calls OpenGL")]
 pub(super) unsafe fn tex_image_2d(
     level: GLint,
@@ -356,6 +413,7 @@ pub(super) unsafe fn tex_image_2d(
 /// Without a bound `GL_PIXEL_UNPACK_BUFFER`, `pixels` leads to the call's whole span
 /// ([`PixelFormat`]). With one, `pixels` is an offset in it, 0 included, from which on it has the
 /// whole span.
+#[cfg(all(not(openttd_dedicated), feature = "opengl"))]
 #[expect(unsafe_code, reason = "calls OpenGL")]
 pub(super) unsafe fn tex_sub_image_1d(
     format: PixelFormat,
@@ -373,6 +431,7 @@ pub(super) unsafe fn tex_sub_image_1d(
 ///
 /// # Safety
 /// As for [`tex_sub_image_1d`].
+#[cfg(all(not(openttd_dedicated), feature = "opengl"))]
 #[expect(unsafe_code, reason = "calls OpenGL")]
 pub(super) unsafe fn tex_sub_image_2d(
     level: GLint,
@@ -391,42 +450,49 @@ pub(super) unsafe fn tex_sub_image_2d(
 }
 
 /// `_glGenTextures`.
+#[cfg(all(not(openttd_dedicated), feature = "opengl"))]
 #[expect(unsafe_code, reason = "calls OpenGL")]
 pub(super) fn gen_textures(textures: &mut [GLuint]) {
     call!(gen_textures: fn(GLsizei, *mut GLuint); count(textures), textures.as_mut_ptr());
 }
 
 /// `_glDeleteTextures`.
+#[cfg(all(not(openttd_dedicated), feature = "opengl"))]
 #[expect(unsafe_code, reason = "calls OpenGL")]
 pub(super) fn delete_textures(textures: &[GLuint]) {
     call!(delete_textures: fn(GLsizei, *const GLuint); count(textures), textures.as_ptr());
 }
 
 /// `_glGenBuffers` of one buffer.
+#[cfg(all(not(openttd_dedicated), feature = "opengl"))]
 #[expect(unsafe_code, reason = "calls OpenGL")]
 pub(super) fn gen_buffer(buffer: &mut GLuint) {
     call!(gen_buffers: fn(GLsizei, *mut GLuint); 1, buffer);
 }
 
 /// `_glDeleteBuffers` of one buffer.
+#[cfg(all(not(openttd_dedicated), feature = "opengl"))]
 #[expect(unsafe_code, reason = "calls OpenGL")]
 pub(super) fn delete_buffer(buffer: GLuint) {
     call!(delete_buffers: fn(GLsizei, *const GLuint); 1, &raw const buffer);
 }
 
 /// `_glGenVertexArrays` of one array.
+#[cfg(all(not(openttd_dedicated), feature = "opengl"))]
 #[expect(unsafe_code, reason = "calls OpenGL")]
 pub(super) fn gen_vertex_array(array: &mut GLuint) {
     call!(gen_vertex_arrays: fn(GLsizei, *mut GLuint); 1, array);
 }
 
 /// `_glDeleteVertexArrays` of one array.
+#[cfg(all(not(openttd_dedicated), feature = "opengl"))]
 #[expect(unsafe_code, reason = "calls OpenGL")]
 pub(super) fn delete_vertex_array(array: GLuint) {
     call!(delete_vertex_arrays: fn(GLsizei, *const GLuint); 1, &raw const array);
 }
 
 /// A size in bytes as OpenGL takes it.
+#[cfg(all(not(openttd_dedicated), feature = "opengl"))]
 #[expect(
     clippy::cast_possible_wrap,
     reason = "a GLsizeiptr takes a size_t (opengl.cpp)"
@@ -436,6 +502,7 @@ const fn size(bytes: usize) -> GLsizeiptr {
 }
 
 /// `_glBufferData` with contents.
+#[cfg(all(not(openttd_dedicated), feature = "opengl"))]
 #[expect(unsafe_code, reason = "calls OpenGL")]
 pub(super) fn buffer_data<T: Copy>(target: GLenum, data: &[T], usage: GLenum) {
     call!(
@@ -445,6 +512,7 @@ pub(super) fn buffer_data<T: Copy>(target: GLenum, data: &[T], usage: GLenum) {
 }
 
 /// `_glBufferData` without contents, for `bytes` bytes.
+#[cfg(all(not(openttd_dedicated), feature = "opengl"))]
 #[expect(unsafe_code, reason = "calls OpenGL")]
 pub(super) fn buffer_data_empty(target: GLenum, bytes: usize, usage: GLenum) {
     call!(
@@ -454,6 +522,7 @@ pub(super) fn buffer_data_empty(target: GLenum, bytes: usize, usage: GLenum) {
 }
 
 /// `_glBufferSubData` from the start of the buffer.
+#[cfg(all(not(openttd_dedicated), feature = "opengl"))]
 #[expect(unsafe_code, reason = "calls OpenGL")]
 pub(super) fn buffer_sub_data(target: GLenum, data: &[u8]) {
     call!(
@@ -463,6 +532,7 @@ pub(super) fn buffer_sub_data(target: GLenum, data: &[u8]) {
 }
 
 /// `_glBufferStorage` without contents.
+#[cfg(all(not(openttd_dedicated), feature = "opengl"))]
 #[expect(unsafe_code, reason = "calls OpenGL")]
 pub(super) fn buffer_storage(target: GLenum, bytes: usize, flags: GLbitfield) {
     call!(
@@ -475,6 +545,7 @@ pub(super) fn buffer_storage(target: GLenum, bytes: usize, flags: GLbitfield) {
 ///
 /// # Safety
 /// `pixel` has at least the bytes of one pixel of the format.
+#[cfg(all(not(openttd_dedicated), feature = "opengl"))]
 #[expect(unsafe_code, reason = "calls OpenGL")]
 pub(super) unsafe fn clear_buffer_sub_data(
     target: GLenum,
@@ -500,6 +571,7 @@ pub(super) fn get_integer(IntegerName(pname): IntegerName) -> GLint {
 }
 
 /// `_glGetProgramiv`.
+#[cfg(all(not(openttd_dedicated), feature = "opengl"))]
 #[expect(unsafe_code, reason = "calls OpenGL")]
 pub(super) fn get_program_integer(program: GLuint, IntegerName(pname): IntegerName) -> GLint {
     let mut value = 0;
@@ -508,6 +580,7 @@ pub(super) fn get_program_integer(program: GLuint, IntegerName(pname): IntegerNa
 }
 
 /// `_glGetShaderiv`.
+#[cfg(all(not(openttd_dedicated), feature = "opengl"))]
 #[expect(unsafe_code, reason = "calls OpenGL")]
 pub(super) fn get_shader_integer(shader: GLuint, IntegerName(pname): IntegerName) -> GLint {
     let mut value = 0;
@@ -516,6 +589,7 @@ pub(super) fn get_shader_integer(shader: GLuint, IntegerName(pname): IntegerName
 }
 
 /// `_glGetProgramInfoLog`. The text ends with a zero byte.
+#[cfg(all(not(openttd_dedicated), feature = "opengl"))]
 #[expect(unsafe_code, reason = "calls OpenGL")]
 pub(super) fn get_program_info_log(program: GLuint, log: &mut [u8]) {
     call!(
@@ -525,6 +599,7 @@ pub(super) fn get_program_info_log(program: GLuint, log: &mut [u8]) {
 }
 
 /// `_glGetShaderInfoLog`. The text ends with a zero byte.
+#[cfg(all(not(openttd_dedicated), feature = "opengl"))]
 #[expect(unsafe_code, reason = "calls OpenGL")]
 pub(super) fn get_shader_info_log(shader: GLuint, log: &mut [u8]) {
     call!(
@@ -534,9 +609,11 @@ pub(super) fn get_shader_info_log(shader: GLuint, log: &mut [u8]) {
 }
 
 /// The most strings that a shader has.
+#[cfg(all(not(openttd_dedicated), feature = "opengl"))]
 const MAX_SHADER_STRINGS: usize = 48;
 
 /// `_glShaderSource`.
+#[cfg(all(not(openttd_dedicated), feature = "opengl"))]
 #[expect(unsafe_code, reason = "calls OpenGL")]
 pub(super) fn shader_source(shader: GLuint, source: &[&CStr]) {
     let mut strings = [null(); MAX_SHADER_STRINGS];
@@ -551,12 +628,14 @@ pub(super) fn shader_source(shader: GLuint, source: &[&CStr]) {
 }
 
 /// `_glGetUniformLocation`.
+#[cfg(all(not(openttd_dedicated), feature = "opengl"))]
 #[expect(unsafe_code, reason = "calls OpenGL")]
 pub(super) fn get_uniform_location(program: GLuint, name: &CStr) -> GLint {
     call!(get_uniform_location: fn(GLuint, *const c_char) -> GLint; program, name.as_ptr())
 }
 
 /// `_glGetAttribLocation`, as the number that the functions of attributes take.
+#[cfg(all(not(openttd_dedicated), feature = "opengl"))]
 #[expect(unsafe_code, reason = "calls OpenGL")]
 pub(super) fn get_attrib_location(program: GLuint, name: &CStr) -> GLuint {
     call!(get_attrib_location: fn(GLuint, *const c_char) -> GLint; program, name.as_ptr())
@@ -564,6 +643,7 @@ pub(super) fn get_attrib_location(program: GLuint, name: &CStr) -> GLuint {
 }
 
 /// `_glBindFragDataLocation`.
+#[cfg(all(not(openttd_dedicated), feature = "opengl"))]
 #[expect(unsafe_code, reason = "calls OpenGL")]
 pub(super) fn bind_frag_data_location(program: GLuint, colour: GLuint, name: &CStr) {
     call!(
@@ -574,6 +654,7 @@ pub(super) fn bind_frag_data_location(program: GLuint, colour: GLuint, name: &CS
 
 /// `_glVertexAttribPointer` for `size` floats at `offset` in each `stride` bytes of the bound
 /// `GL_ARRAY_BUFFER`.
+#[cfg(all(not(openttd_dedicated), feature = "opengl"))]
 #[expect(unsafe_code, reason = "calls OpenGL")]
 pub(super) fn vertex_attrib_pointer(index: GLuint, size: GLint, stride: GLsizei, offset: usize) {
     call!(
@@ -607,7 +688,7 @@ pub(super) fn with_gl_strings<const N: usize, R>(
 
 /// `HasStringInExtensionList`: find a substring in a string made of space delimited elements. The
 /// substring has to match the complete element, partial matches don't count.
-pub(super) fn has_string_in_extension_list(string: &[u8], substring: &[u8]) -> bool {
+pub(crate) fn has_string_in_extension_list(string: &[u8], substring: &[u8]) -> bool {
     let mut consumer = StringConsumer::new(string);
     while consumer.any_bytes_left() {
         if substring == consumer.read_until_char(b' ', SeparatorUsage::SKIP_ALL_SEPARATORS) {
@@ -676,6 +757,7 @@ macro_rules! bind {
 }
 
 /// `BindBasicInfoProcs`: bind basic information functions.
+#[cfg(all(not(openttd_dedicated), feature = "opengl"))]
 pub(super) fn bind_basic_info_procs() -> bool {
     bind! {
         get_string c"glGetString",
@@ -687,6 +769,7 @@ pub(super) fn bind_basic_info_procs() -> bool {
 }
 
 /// `BindBasicOpenGLProcs`: bind OpenGL 1.0 and 1.1 functions.
+#[cfg(all(not(openttd_dedicated), feature = "opengl"))]
 pub(super) fn bind_basic_opengl_procs() -> bool {
     bind! {
         disable c"glDisable",
@@ -711,6 +794,7 @@ pub(super) fn bind_basic_opengl_procs() -> bool {
 }
 
 /// `BindTextureExtensions`: bind texture-related extension functions.
+#[cfg(all(not(openttd_dedicated), feature = "opengl"))]
 pub(super) fn bind_texture_extensions() -> bool {
     procs::active_texture.bind(if is_opengl_version_at_least(1, 3) {
         c"glActiveTexture"
@@ -720,6 +804,7 @@ pub(super) fn bind_texture_extensions() -> bool {
 }
 
 /// `BindVBOExtension`: bind vertex buffer object extension functions.
+#[cfg(all(not(openttd_dedicated), feature = "opengl"))]
 pub(super) fn bind_vbo_extension() -> bool {
     if is_opengl_version_at_least(1, 5) {
         bind! {
@@ -755,6 +840,7 @@ pub(super) fn bind_vbo_extension() -> bool {
 }
 
 /// `BindVBAExtension`: bind vertex array object extension functions.
+#[cfg(all(not(openttd_dedicated), feature = "opengl"))]
 pub(super) fn bind_vba_extension() -> bool {
     /* The APPLE and ARB variants have different semantics (that don't matter for us).
      *  Successfully getting pointers to one variant doesn't mean it is supported for
@@ -848,6 +934,7 @@ pub(super) fn bind_shader_extensions() -> bool {
 }
 
 /// `BindPersistentBufferExtensions`: bind extension functions for persistent buffer mapping.
+#[cfg(all(not(openttd_dedicated), feature = "opengl"))]
 pub(super) fn bind_persistent_buffer_extensions() -> bool {
     /* Optional functions for persistent buffer mapping. */
     if is_opengl_version_at_least(3, 0) {
@@ -868,6 +955,7 @@ pub(super) fn bind_persistent_buffer_extensions() -> bool {
 }
 
 /// `DebugOutputCallback`: callback to receive OpenGL debug messages.
+#[cfg(all(not(openttd_dedicated), feature = "opengl"))]
 #[expect(unsafe_code, reason = "reads the message that OpenGL lends")]
 extern "system" fn debug_output_callback(
     _source: GLenum,
@@ -907,6 +995,7 @@ extern "system" fn debug_output_callback(
 }
 
 /// `_glDebugMessageControl` of all messages of a type.
+#[cfg(all(not(openttd_dedicated), feature = "opengl"))]
 #[expect(unsafe_code, reason = "calls OpenGL")]
 fn debug_message_control(r#type: GLenum, enabled: bool) {
     call!(
@@ -916,6 +1005,7 @@ fn debug_message_control(r#type: GLenum, enabled: bool) {
 }
 
 /// `SetupDebugOutput`: enable OpenGL debug messages if supported.
+#[cfg(all(not(openttd_dedicated), feature = "opengl"))]
 #[expect(unsafe_code, reason = "calls OpenGL")]
 pub(super) fn setup_debug_output() {
     type Callback =

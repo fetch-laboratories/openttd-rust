@@ -215,7 +215,6 @@ add_files(
     league_cmd.h
     league_cmd.cpp
     league_type.h
-    library_loader.h
     livery.h
     map.cpp
     map_func.h

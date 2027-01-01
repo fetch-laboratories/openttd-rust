@@ -79,6 +79,55 @@ pub(crate) static INI_MUSICDRIVER: GameState<NativeVec<u8>> = GameState::new(Nat
 /// `_ini_blitter`: the blitter as stored in the configuration file.
 pub(crate) static INI_BLITTER: GameState<NativeVec<u8>> = GameState::new(NativeVec::new());
 
+/// Default list of resolutions when the platform reports none (`default_resolutions`).
+#[cfg(all(not(openttd_dedicated), any(feature = "sdl2", windows)))]
+pub(crate) const DEFAULT_RESOLUTIONS: [Dimension; 11] = [
+    Dimension {
+        width: 640,
+        height: 480,
+    },
+    Dimension {
+        width: 800,
+        height: 600,
+    },
+    Dimension {
+        width: 1024,
+        height: 768,
+    },
+    Dimension {
+        width: 1152,
+        height: 864,
+    },
+    Dimension {
+        width: 1280,
+        height: 800,
+    },
+    Dimension {
+        width: 1280,
+        height: 960,
+    },
+    Dimension {
+        width: 1280,
+        height: 1024,
+    },
+    Dimension {
+        width: 1400,
+        height: 1050,
+    },
+    Dimension {
+        width: 1600,
+        height: 1200,
+    },
+    Dimension {
+        width: 1680,
+        height: 1050,
+    },
+    Dimension {
+        width: 1920,
+        height: 1200,
+    },
+];
+
 /// `_resolutions`: list of resolutions.
 static RESOLUTIONS: GameState<Vec<Dimension>> = GameState::new(Vec::new());
 
@@ -128,6 +177,22 @@ pub(crate) fn set_cur_resolution_width(width: u32) {
 pub(crate) fn set_cur_resolution_height(height: u32) {
     // SAFETY: The module's contract.
     unsafe { (&raw mut (*CUR_RESOLUTION.get()).height).write(height) };
+}
+
+/// `_cur_resolution`.
+#[cfg(all(windows, not(openttd_dedicated)))]
+pub(crate) fn cur_resolution() -> Dimension {
+    Dimension {
+        width: cur_resolution_width(),
+        height: cur_resolution_height(),
+    }
+}
+
+/// `_cur_resolution = dim`.
+#[cfg(all(windows, not(openttd_dedicated)))]
+pub(crate) fn set_cur_resolution(dim: Dimension) {
+    set_cur_resolution_width(dim.width);
+    set_cur_resolution_height(dim.height);
 }
 
 /// Use `_resolutions` without letting a borrow escape.
@@ -380,13 +445,24 @@ impl Driver {
 /// It decides the order of the list and which driver of one priority is probed first.
 type Drivers = BTreeMap<Vec<u8>, Rc<DriverFactory>>;
 
+/// The map of driver factories.
+static DRIVERS: GameState<Option<Drivers>> = GameState::new(None);
+
+/// Clear the driver factory map to an empty map without registering real platform drivers,
+/// so isolated probing tests do not observe host/Windows drivers at the same priority.
+#[cfg(test)]
+#[expect(unsafe_code, reason = "resets the test process's driver factory map")]
+fn reset_drivers_empty() {
+    // SAFETY: Each Rust test runs in its own single-threaded process.
+    unsafe { *DRIVERS.get() = Some(BTreeMap::new()) };
+}
+
 /// `GetDrivers()`: the map with drivers, which holds Rust's from its first use.
 #[expect(
     unsafe_code,
     reason = "borrows the map while nothing else can reach it"
 )]
 fn with_drivers<R>(body: impl FnOnce(&mut Drivers) -> R) -> R {
-    static DRIVERS: GameState<Option<Drivers>> = GameState::new(None);
     // SAFETY: The module's contract; the bodies are of this module and call nothing outside it.
     let drivers = unsafe { &mut *DRIVERS.get() };
     body(drivers.get_or_insert_with(|| {
@@ -449,10 +525,6 @@ static ACTIVE_DRIVERS: GameState<[Option<Active>; DriverType::ALL.len()]> =
 /// pointer-aligned, so bit 0 is always 0 on real pointers.
 const RUST_VIDEO_TAG: usize = 1;
 
-/// The active video driver where it is a C++ object, which `win32_v.cpp` reads in place.
-#[expect(unsafe_code, reason = "a static C++ reads by its symbol")]
-#[unsafe(export_name = "_active_video_driver")]
-static ACTIVE_VIDEO_DRIVER: AtomicPtr<c_void> = AtomicPtr::new(null_mut());
 /// The discriminated active video driver for Rust dispatch, published in one atomic so any thread
 /// reads it in one load: null for none, bit 0 set for a static `&'static &'static dyn VideoDriver`,
 /// bit 0 clear for a C++ `NativeVideoDriver *`.
@@ -473,19 +545,15 @@ fn exchange_active_driver(r#type: DriverType, active: Option<Active>) -> Option<
         unsafe { std::mem::replace(&mut (*ACTIVE_DRIVERS.get())[usize::from(r#type.0)], active) };
     if r#type == DriverType::DT_VIDEO {
         const { assert!(align_of::<&'static dyn VideoDriver>() >= 2) };
-        let (instance, native) = match active.map(|active| active.driver) {
-            Some(Driver::Video(driver)) => (
-                std::ptr::from_ref(driver)
-                    .cast::<c_void>()
-                    .cast_mut()
-                    .map_addr(|addr| addr | RUST_VIDEO_TAG),
-                null_mut(),
-            ),
-            Some(Driver::Native(driver)) => (driver, driver),
-            _ => (null_mut(), null_mut()),
+        let instance = match active.map(|active| active.driver) {
+            Some(Driver::Video(driver)) => std::ptr::from_ref(driver)
+                .cast::<c_void>()
+                .cast_mut()
+                .map_addr(|addr| addr | RUST_VIDEO_TAG),
+            Some(Driver::Native(driver)) => driver,
+            _ => null_mut(),
         };
         ACTIVE_VIDEO_INSTANCE.store(instance, Ordering::Release);
-        ACTIVE_VIDEO_DRIVER.store(native, Ordering::Release);
     }
     old
 }
@@ -549,7 +617,7 @@ fn parameter_value<'a>(p: &'a [u8], name: &[u8]) -> Option<&'a [u8]> {
 }
 
 /// `GetDriverParamBool`: get a boolean parameter from the list of parameters.
-#[cfg(all(feature = "sdl2", not(openttd_dedicated)))]
+#[cfg(all(not(openttd_dedicated), any(feature = "sdl2", windows)))]
 pub(crate) fn get_driver_param_bool(parm: &[&[u8]], name: &[u8]) -> bool {
     get_driver_param(parm, name).is_some()
 }

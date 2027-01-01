@@ -8,11 +8,7 @@
 //! Geometry functions (`core/geometry_func.cpp`, `core/geometry_func.hpp`).
 
 use crate::geometry_type::Dimension;
-#[cfg(any(
-    feature = "opengl",
-    all(feature = "sdl2", not(openttd_dedicated)),
-    test
-))]
+#[cfg(all(not(openttd_dedicated), any(windows, feature = "sdl2")))]
 use crate::geometry_type::Rect;
 
 /// `maxdim`: compute bounding box of both dimensions.
@@ -26,18 +22,14 @@ pub fn maxdim(d1: Dimension, d2: Dimension) -> Dimension {
 
 /// `IsEmptyRect`: check if a rectangle is empty. True if and only if the rectangle doesn't define
 /// space.
-#[cfg(any(
-    feature = "opengl",
-    all(feature = "sdl2", not(openttd_dedicated)),
-    test
-))]
+#[cfg(all(not(openttd_dedicated), any(windows, feature = "sdl2")))]
 pub(crate) const fn is_empty_rect(r: &Rect) -> bool {
     (r.left | r.top | r.right | r.bottom) == 0
 }
 
 /// `BoundingRect`: compute the bounding rectangle around two rectangles, the smallest rectangle
 /// that contains both arguments.
-#[cfg(all(feature = "sdl2", not(openttd_dedicated)))]
+#[cfg(all(not(openttd_dedicated), any(windows, feature = "sdl2")))]
 pub(crate) const fn bounding_rect(r1: Rect, r2: Rect) -> Rect {
     // If either the first or the second is empty, return the other.
     if is_empty_rect(&r1) {

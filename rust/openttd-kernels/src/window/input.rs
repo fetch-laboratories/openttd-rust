@@ -130,6 +130,7 @@ pub(crate) fn handle_keypress(keycode: u32, mut key: u32) {
 /// `HandleTextInput`: handle text input. `str` is the text string to input, `marked` tells if the
 /// input is a marked composition string from an IME, and `caret` moves the caret to this point in
 /// the insertion string.
+#[cfg(all(not(openttd_dedicated), any(windows, feature = "sdl2")))]
 pub(crate) fn handle_text_input(str: &[u8], marked: bool, caret: Option<usize>) {
     if !edit_box_in_global_focus() {
         return;

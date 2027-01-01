@@ -1263,6 +1263,7 @@ impl WindowRef {
     }
 
     /// `GetCaretPosition`: get the current caret position if an edit box has the focus.
+    #[cfg(all(windows, not(openttd_dedicated)))]
     pub(crate) fn get_caret_position(self) -> Point {
         let mut pt = Point { x: 0, y: 0 };
         let get = self.callbacks().get_caret_position;
@@ -1271,6 +1272,7 @@ impl WindowRef {
     }
 
     /// `InsertTextString`: insert a text string at the cursor position into the edit box widget.
+    #[cfg(all(not(openttd_dedicated), any(windows, feature = "sdl2")))]
     pub(crate) fn insert_text_string(
         self,
         wid: WidgetID,
