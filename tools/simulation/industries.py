@@ -5,7 +5,7 @@ from collections.abc import Iterable
 from pathlib import Path
 from typing import Any, NotRequired
 
-from . import core
+from . import core, newgrf_callbacks
 from .console_adapter import console_adapter
 from .core import (
     ROOT,
@@ -39,10 +39,16 @@ def lumber_harvested(industries: Iterable[core.Row]) -> bool:
 
 
 def uses_ai(scenario: Scenario) -> bool:
-    return scenario.get("industry") in ("lumber", "water-check")
+    return scenario.get("industry") in ("lumber", "water-check", "prospect-failures")
 
 
 def install(scenario: Scenario, run_dir: Path) -> None:
+    if scenario.get("industry") == "callbacks":
+        newgrf_callbacks.install_file(
+            run_dir,
+            newgrf_callbacks.INDUSTRY_FILENAME,
+            newgrf_callbacks.industry_callbacks_grf(),
+        )
     if source := scenario.get("industry_definition_dir"):
         for personal in (
             run_dir / ".openttd",
@@ -127,6 +133,56 @@ def scenarios(soak: bool) -> list[Scenario]:
                 "economy": {"multiple_industry_per_town": True},
             },
         },
+        {
+            "name": "industry-prospect-failures",
+            "kind": "generate",
+            "seed": 12345,
+            "map_log2": 6,
+            "land_generator": 1,
+            "industry": "prospect-failures",
+            "ticks": 32,
+            "short_checkpoint": True,
+            "settings": {
+                "game_creation": {
+                    "landscape": "temperate",
+                    "custom_town_number": 1,
+                    "tree_placer": 0,
+                },
+                "difficulty": {
+                    "number_towns": 4,
+                    "industry_density": 4,
+                    "max_loan": 5000000,
+                    "disasters": "false",
+                },
+                "construction": {"raw_industry_construction": 2},
+                "economy": {"multiple_industry_per_town": "false"},
+            },
+            "console": [
+                "setting difficulty.disasters 0",
+                "start_ai MigrationIndustries",
+                "unpause",
+            ],
+        },
+        {
+            "name": "industry-callbacks",
+            "kind": "generate",
+            "seed": 1039,
+            "map_log2": 7,
+            "land_generator": 1,
+            "industry": "callbacks",
+            # Crosses month 1 and ~10 special-effect 256-tick cycles while keeping
+            # the 0x3 closing industry in INDY (deleted on month 3).
+            "ticks": 35 * TICKS_PER_DAY,
+            "settings": {
+                "game_creation": {
+                    "landscape": "temperate",
+                    "custom_industry_number": 40,
+                },
+                "difficulty": {"industry_density": 6, "disasters": "false"},
+                "economy": {"multiple_industry_per_town": "true"},
+                "newgrf": {newgrf_callbacks.INDUSTRY_FILENAME: ""},
+            },
+        },
     ]
 
 
@@ -145,6 +201,8 @@ def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
     mode = scenario.get("industry")
     if mode == "definitions-reload":
         return prepare_definitions(scenario, job, result)
+    if mode == "prospect-failures":
+        return _prepare_prospect_failures(scenario, job, result)
     if mode == "resolver":
         folder = job.out / scenario["name"] / "input"
         source, _ = core.normalize(Path(scenario["save"]), folder / "normalized")
@@ -176,6 +234,178 @@ def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
     return scenario
 
 
+def _check_water_check(
+    run: core.Run, mode: core.Mode, role: core.Role, result: core.Result
+) -> None:
+    for branch in ("plain", "depot", "fund"):
+        marker = f"INDUSTRY-WATER {branch} ready true"
+        if not any(marker in line for line in run["log"]):
+            result["problems"].append(
+                f"{mode}/{role}: water-check {branch} branch missing"
+            )
+    if not run["snapshots"] or not any(
+        row["type"] == 5 and row["founder"] < 15
+        for row in core.rows(read_save(run["snapshots"][-1]), "INDY").values()
+    ):
+        result["problems"].append(f"{mode}/{role}: no player-funded oil rig")
+
+
+# Calibrated DATE.random_state for industry-prospect-failures so call 1 draws
+# exact 0xB333_3333 (<= prospecting_chance -> 5,000-site exhaustion) and call 2
+# draws 0xEBC9_2B2D (> 0xB333_3333 -> unlucky).
+_PROSPECT_FAILURES_SEED = (1203553235, 4017501402)
+
+
+def _prepare_prospect_failures(
+    scenario: Scenario, job: core.Job, result: core.Result
+) -> Scenario:
+    setup: Scenario = {
+        **scenario,
+        "ticks": 1,
+        "console": ["setting difficulty.disasters 0", "unpause"],
+    }
+    setup.pop("industry", None)
+    run = job.cached_reference("industry-prospect-failures-map", setup, desync=False)
+    if run["exit"] or not run["snapshots"]:
+        raise RuntimeError("industry-prospect-failures map generation failed")
+    generated = run["snapshots"][-1]
+    towns = core.rows(read_save(generated), "CITY")
+    industries = core.rows(read_save(generated), "INDY")
+    if len(towns) != 1 or not any(row["type"] == 0 for row in industries.values()):
+        raise RuntimeError(
+            "industry-prospect-failures map lacks single town with a Coal Mine"
+        )
+    target = job.out / scenario["name"] / "input" / "prospect-failures.sav"
+    core.findings(result)["industry_prospect_input"] = core.patch(
+        generated,
+        target,
+        {
+            "DATE": {
+                0: {
+                    "random_state[0]": _PROSPECT_FAILURES_SEED[0],
+                    "random_state[1]": _PROSPECT_FAILURES_SEED[1],
+                }
+            }
+        },
+    )
+    return {**scenario, "kind": "save", "save": str(target)}
+
+
+def _check_prospect_failures(
+    scenario: Scenario,
+    run: core.Run,
+    mode: core.Mode,
+    role: core.Role,
+    result: core.Result,
+) -> None:
+    if run["exit"] or not run["snapshots"]:
+        raise RuntimeError(f"{mode}/{role}: industry-prospect-failures failed")
+    if not any("INDUSTRY-PROSPECT ready true" in line for line in run["log"]):
+        raise RuntimeError(f"{mode}/{role}: missing INDUSTRY-PROSPECT ready marker")
+    before = read_save(Path(scenario["save"]))
+    after = read_save(run["snapshots"][-1])
+    if len(core.rows(before, "INDY")) != len(core.rows(after, "INDY")):
+        raise RuntimeError(f"{mode}/{role}: failed prospecting changed industry count")
+    start_date = core.rows(before, "DATE")[0]
+    end_date = core.rows(after, "DATE")[0]
+    start = (start_date["random_state[0]"], start_date["random_state[1]"])
+    end = (end_date["random_state[0]"], end_date["random_state[1]"])
+    draws = newgrf_callbacks.random_steps(start, end, 11_000)
+    if draws is None or not (10_002 <= draws < 11_000):
+        raise RuntimeError(
+            f"{mode}/{role}: unexpected RNG draw count for prospect failures: {draws}"
+        )
+    core.findings(result)[f"{mode}_{role}_prospect_failures"] = {"draws": draws}
+
+
+def _industry_produced_any(row: core.Row) -> bool:
+    if row.get("produced[0]/waiting", 0) > 0:
+        return True
+    return any(
+        value > 0
+        for key, value in row.items()
+        if key.startswith("produced[0]/history[") and key.endswith("/production")
+    )
+
+
+def _check_callbacks(
+    run: core.Run, mode: core.Mode, role: core.Role, result: core.Result
+) -> None:
+    if run["exit"] or not run["snapshots"]:
+        raise RuntimeError(f"{mode}/{role}: industry-callbacks failed")
+    fault_prefix = f"[{newgrf_callbacks.INDUSTRY_FILENAME}:"
+    for line in run["log"]:
+        if fault_prefix in line:
+            raise RuntimeError(f"{mode}/{role}: NewGRF error: {line}")
+    saved = read_save(run["snapshots"][-1])
+    grfid = int.from_bytes(newgrf_callbacks.INDUSTRY_GRFID, "little")
+    type_to_local = {
+        slot: row["entity_id"]
+        for slot, row in core.rows(saved, "IIDS").items()
+        if row["grfid"] == grfid
+    }
+    if set(type_to_local.values()) != set(range(newgrf_callbacks.INDUSTRY_COUNT)):
+        raise RuntimeError(
+            f"{mode}/{role}: expected {newgrf_callbacks.INDUSTRY_COUNT} custom "
+            f"industry types in IIDS, got {sorted(type_to_local.values())}"
+        )
+    by_local: dict[int, list[tuple[int, core.Row]]] = {
+        local: [] for local in range(newgrf_callbacks.INDUSTRY_COUNT)
+    }
+    for ind_id, row in core.rows(saved, "INDY").items():
+        local = type_to_local.get(row["type"])
+        if local is not None:
+            by_local[local].append((ind_id, row))
+    for local, expected in newgrf_callbacks.EXPECTED_MONTHLY_LEVELS.items():
+        levels = {row["prod_level"] for _, row in by_local[local]}
+        if not levels or levels != {expected}:
+            raise RuntimeError(
+                f"{mode}/{role}: local {local} prod_levels={sorted(levels)}, "
+                f"expected {{{expected}}}"
+            )
+    std_levels = {
+        row["prod_level"] for _, row in by_local[newgrf_callbacks.STANDARD_LOCAL]
+    }
+    if not {8, 16, 32}.issubset(std_levels):
+        raise RuntimeError(
+            f"{mode}/{role}: standard draw levels {sorted(std_levels)} missing {{8, 16, 32}}"
+        )
+    _check_special_effects(saved, by_local, mode, role)
+    core.findings(result)[f"{mode}_{role}_industry_callbacks"] = {
+        "types": len(type_to_local),
+        "standard_levels": sorted(std_levels),
+        "standard_count": len(by_local[newgrf_callbacks.STANDARD_LOCAL]),
+    }
+
+
+def _check_special_effects(
+    saved: core.Chunks,
+    by_local: dict[int, list[tuple[int, core.Row]]],
+    mode: core.Mode,
+    role: core.Role,
+) -> None:
+    mapt = saved["MAPT"]["raw"]
+    map2 = saved["MAP2"]["raw"]
+    map5 = saved["MAP5"]["raw"]
+    field_owners = {
+        int.from_bytes(map2[2 * tile : 2 * tile + 2], "big")
+        for tile, kind in enumerate(mapt)
+        if kind >> 4 == 0 and (map5[tile] >> 2) & 7 == 3
+    }
+    fields_rows = by_local[newgrf_callbacks.FIELDS_LOCAL]
+    trees_rows = by_local[newgrf_callbacks.TREES_LOCAL]
+    if not fields_rows or not trees_rows:
+        raise RuntimeError(f"{mode}/{role}: missing special-effect industry instances")
+    if not any(ind_id in field_owners for ind_id, _ in fields_rows):
+        raise RuntimeError(f"{mode}/{role}: local 15 planted no fields")
+    if any(_industry_produced_any(row) for _, row in fields_rows):
+        raise RuntimeError(f"{mode}/{role}: local 15 unexpectedly produced cargo")
+    if any(ind_id in field_owners for ind_id, _ in trees_rows):
+        raise RuntimeError(f"{mode}/{role}: local 16 unexpectedly planted fields")
+    if not any(_industry_produced_any(row) for _, row in trees_rows):
+        raise RuntimeError(f"{mode}/{role}: local 16 harvested no trees")
+
+
 def check(
     scenario: Scenario,
     run: core.Run,
@@ -186,6 +416,12 @@ def check(
     kind = scenario.get("industry")
     if kind == "definitions-reload":
         check_definitions(scenario, run, mode, role, result)
+        return
+    if kind == "prospect-failures":
+        _check_prospect_failures(scenario, run, mode, role, result)
+        return
+    if kind == "callbacks":
+        _check_callbacks(run, mode, role, result)
         return
     if kind == "resolver":
         branch_witnesses(
@@ -226,17 +462,7 @@ def check(
                 )
         return
     if kind == "water-check":
-        for branch in ("plain", "depot", "fund"):
-            marker = f"INDUSTRY-WATER {branch} ready true"
-            if not any(marker in line for line in run["log"]):
-                result["problems"].append(
-                    f"{mode}/{role}: water-check {branch} branch missing"
-                )
-        if not run["snapshots"] or not any(
-            row["type"] == 5 and row["founder"] < 15
-            for row in core.rows(read_save(run["snapshots"][-1]), "INDY").values()
-        ):
-            result["problems"].append(f"{mode}/{role}: no player-funded oil rig")
+        _check_water_check(run, mode, role, result)
         return
     if kind is None or not run["snapshots"]:
         return

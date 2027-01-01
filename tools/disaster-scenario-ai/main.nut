@@ -22,6 +22,15 @@ class MigrationDisasters extends AIController {
 			print("DISASTER-ACTION sell-plane=" + AIVehicle.SellVehicle(14));
 			print("DISASTER-ACTION remove-airport=" + AIAirport.RemoveAirport(32116));
 			print("DISASTER-ACTION large-airport=" + AIAirport.BuildAirport(32116, AIAirport.AT_LARGE, AIStation.STATION_NEW));
+		} else if (DISASTER_ACTION == "buy-roadveh") {
+			AIController.SetCommandDelay(1);
+			local engines = AIEngineList(AIVehicle.VT_ROAD), engine = -1;
+			foreach (id, unused in engines) if (AIEngine.IsBuildable(id)) { engine = id; break; }
+			local veh = engine != -1 ? AIVehicle.BuildVehicle(DISASTER_TARGET, engine) : -1;
+			if (AIVehicle.IsValidVehicle(veh)) print("DISASTER-BOUGHT " + veh);
+		} else if (DISASTER_ACTION == "sell-roadveh") {
+			AIController.SetCommandDelay(1);
+			print("DISASTER-ACTION sell-roadveh=" + AIVehicle.SellVehicle(DISASTER_TARGET));
 		}
 		while (true) {
 			while (AIEventController.IsEventWaiting()) {
