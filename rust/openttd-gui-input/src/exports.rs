@@ -20,16 +20,17 @@
 use std::ffi::{CStr, CString, c_char, c_int, c_long, c_uint, c_void};
 use std::fs::File;
 use std::io::Write;
+use std::mem::MaybeUninit;
 use std::net::{Ipv4Addr, SocketAddrV4};
 use std::os::unix::ffi::OsStringExt;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicPtr, Ordering::Relaxed};
 use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
 
 use crate::clock::{Clock, SECOND};
 use crate::peer::Peers;
 use crate::screen::{Pixels, Rect, Screen, step_start, turned_over};
-use crate::script::{Event, EventBytes, Keyboard, Player};
+use crate::script::{Action, EventBytes, Keyboard, Player};
 
 /// The byte that every random byte is.
 const RANDOM: u8 = 0x5A;
@@ -41,6 +42,8 @@ const FILES: usize = 1024;
 
 static CLOCK: Clock = Clock::new();
 static KEYBOARD: Keyboard = Keyboard::new();
+/// The window that the game last created or updated, for `resize` and call logging.
+static WINDOW: AtomicPtr<c_void> = AtomicPtr::new(std::ptr::null_mut());
 /// The sockets by which the game is connected to a peer. The library's own files pass through its
 /// `send` and `close` as well, some of them while the session is locked; this tells them apart.
 static CONNECTED: [AtomicBool; FILES] = [const { AtomicBool::new(false) }; FILES];
@@ -62,6 +65,11 @@ struct Session {
     /// What the game did on the network, a line each: the round, the step, the other end, and the
     /// bytes in hexadecimal or a word.
     traffic: File,
+    /// SDL calls whose effect no frame shows, a line each: the round, the step, the call and its
+    /// arguments.
+    calls: File,
+    /// Whether `SDL_PollEvent` is currently draining `SDL_WINDOWEVENT`s from SDL itself.
+    draining_system: bool,
 }
 
 impl Session {
@@ -78,6 +86,7 @@ impl Session {
         };
         let record = create("gui-record.bin");
         let traffic = create("gui-network.txt");
+        let calls = create("gui-calls.txt");
         Self {
             player,
             screen: Screen::default(),
@@ -85,6 +94,8 @@ impl Session {
             written: 0,
             peers: Peers::default(),
             traffic,
+            calls,
+            draining_system: false,
         }
     }
 
@@ -124,25 +135,32 @@ impl Session {
         }
     }
 
-    fn poll(&mut self) -> Option<Event> {
+    /// Record an SDL call and its arguments.
+    fn call(&mut self, what: &str) {
+        let line = format!("{} {what}\n", self.place());
+        if let Err(error) = self.calls.write_all(line.as_bytes()) {
+            stop(&format!("the calls cannot be written: {error}"));
+        }
+    }
+
+    /// Advance the script by one action, returning any clipboard update to apply outside the lock.
+    fn poll(&mut self) -> (Option<String>, Option<Action>) {
         let before = self.player.step;
-        let event = self.player.poll().unwrap_or_else(|message| stop(message));
+        let action = self.player.poll().unwrap_or_else(|message| stop(message));
         if let Some(step) = self.player.step.filter(|_| self.player.step != before) {
             self.write(&step_start(self.player.round, step));
             openttd_gui_input_step(step);
         }
-        if let Some(text) = self.player.clipboard.take() {
-            set_clipboard(&text);
-        }
+        let clipboard = self.player.clipboard.take();
         for order in std::mem::take(&mut self.player.orders) {
             self.peers
                 .carry_out(order)
                 .unwrap_or_else(|message| stop(&format!("{}: {message}", self.place())));
         }
-        if let Some(event) = &event {
+        if let Some(Action::Event(event)) = &action {
             KEYBOARD.follow(event);
         }
-        event
+        (clipboard, action)
     }
 }
 
@@ -599,16 +617,254 @@ extern "C" fn getifaddrs(place: *mut *const Interface) -> c_int {
 #[unsafe(no_mangle)]
 extern "C" fn freeifaddrs(_list: *const Interface) {}
 
-/// It asks SDL for nothing, so no event of the system arrives.
+/// Format a nullable C string for `gui-calls.txt`.
+#[expect(unsafe_code, reason = "reads the C string passed to an SDL function")]
+fn c_text(pointer: *const c_char) -> String {
+    if pointer.is_null() {
+        return "null".to_owned();
+    }
+    // SAFETY: The module's contract; the caller passes a NUL-terminated string or null.
+    format!("{:?}", unsafe { CStr::from_ptr(pointer) }.to_string_lossy())
+}
+
+/// Describe a window pointer without leaking its address.
+fn window_label(window: *mut c_void) -> &'static str {
+    if window.is_null() {
+        "null"
+    } else if window == WINDOW.load(Relaxed) {
+        "window"
+    } else {
+        "other"
+    }
+}
+
+/// Resize the window that the game last created or updated.
+#[expect(unsafe_code, reason = "calls SDL's function")]
+fn resize_window(width: i32, height: i32) {
+    type SetWindowSize = extern "C" fn(*mut c_void, c_int, c_int);
+    let window = WINDOW.load(Relaxed);
+    if window.is_null() {
+        stop("no window to resize");
+    }
+    // SAFETY: SDL 2 declares the function with this type.
+    let set_size =
+        unsafe { std::mem::transmute::<*mut c_void, SetWindowSize>(next(c"SDL_SetWindowSize")) };
+    set_size(window, width, height);
+}
+
+/// `SDL_Event` storage matching its size (56 bytes) and alignment (8 bytes on x86-64, since the
+/// C union contains pointer members), kept in `MaybeUninit` because SDL leaves inactive union
+/// tail bytes uninitialized when copying an `SDL_WindowEvent`.
+#[repr(C, align(8))]
+struct RawEvent([MaybeUninit<u8>; 56]);
+
+/// Pull the next `SDL_WINDOWEVENT` from SDL's own event queue directly into `place` via a raw
+/// byte copy, dropping other system events without materializing uninitialized tail bytes as `u8`.
+#[expect(
+    unsafe_code,
+    reason = "calls SDL's function and copies raw SDL_Event bytes"
+)]
+unsafe fn poll_system_window_event(place: *mut EventBytes) -> bool {
+    type PollEvent = unsafe extern "C" fn(*mut RawEvent) -> c_int;
+    const SDL_WINDOWEVENT: u32 = 0x200;
+    // SAFETY: SDL 2 declares `SDL_PollEvent(SDL_Event *)` taking an 8-byte-aligned 56-byte union,
+    // which `RawEvent` matches on Linux x86-64.
+    let real = unsafe { std::mem::transmute::<*mut c_void, PollEvent>(next(c"SDL_PollEvent")) };
+    let mut raw = RawEvent([MaybeUninit::uninit(); 56]);
+    // SAFETY: `raw` is 8-byte aligned and 56 bytes, valid for SDL to write an `SDL_Event`.
+    while unsafe { real(&raw mut raw) } != 0 {
+        // SAFETY: Every `SDL_Event` returned by `SDL_PollEvent` initializes its leading
+        // `Uint32 type` discriminant at offset 0, and `raw` is 8-byte aligned.
+        let kind = unsafe { (&raw const raw).cast::<u32>().read() };
+        if kind == SDL_WINDOWEVENT {
+            // SAFETY: Caller guarantees `place` is a live writable 56-byte `SDL_Event` slot that
+            // does not overlap the local `raw`; copying `MaybeUninit<u8>` preserves uninitialized
+            // tail bytes without creating an initialized `[u8; 56]` in Rust.
+            unsafe {
+                std::ptr::copy_nonoverlapping(
+                    (&raw const raw).cast::<MaybeUninit<u8>>(),
+                    place.cast::<MaybeUninit<u8>>(),
+                    std::mem::size_of::<EventBytes>(),
+                );
+            }
+            return true;
+        }
+    }
+    false
+}
+
+/// Record the call, then create the window and remember it.
+#[expect(unsafe_code, reason = "replaces SDL's function")]
+#[unsafe(no_mangle)]
+extern "C" fn SDL_CreateWindow(
+    title: *const c_char,
+    x: c_int,
+    y: c_int,
+    width: c_int,
+    height: c_int,
+    window_flags: u32,
+) -> *mut c_void {
+    type CreateWindow =
+        extern "C" fn(*const c_char, c_int, c_int, c_int, c_int, u32) -> *mut c_void;
+    Session::lock().call(&format!(
+        "SDL_CreateWindow {} {x} {y} {width} {height} {window_flags:#x}",
+        c_text(title)
+    ));
+    // SAFETY: SDL 2 declares the function with this type.
+    let real =
+        unsafe { std::mem::transmute::<*mut c_void, CreateWindow>(next(c"SDL_CreateWindow")) };
+    let window = real(title, x, y, width, height, window_flags);
+    if !window.is_null() {
+        WINDOW.store(window, Relaxed);
+    }
+    window
+}
+
+#[expect(
+    unsafe_code,
+    reason = "replaces SDL's function and reads the icon size"
+)]
+#[unsafe(no_mangle)]
+extern "C" fn SDL_SetWindowIcon(window: *mut c_void, icon: *const Surface) {
+    type SetWindowIcon = extern "C" fn(*mut c_void, *const Surface);
+    // SAFETY: The module's contract; the caller passes null or a live `SDL_Surface`.
+    let icon_size = unsafe { icon.as_ref() }.map_or_else(
+        || "null".to_owned(),
+        |s| format!("{}x{}", s.width, s.height),
+    );
+    Session::lock().call(&format!(
+        "SDL_SetWindowIcon {} {icon_size}",
+        window_label(window)
+    ));
+    // SAFETY: SDL 2 declares the function with this type.
+    let real =
+        unsafe { std::mem::transmute::<*mut c_void, SetWindowIcon>(next(c"SDL_SetWindowIcon")) };
+    real(window, icon);
+}
+
+#[expect(unsafe_code, reason = "replaces SDL's function")]
+#[unsafe(no_mangle)]
+extern "C" fn SDL_SetHint(name: *const c_char, value: *const c_char) -> c_int {
+    type SetHint = extern "C" fn(*const c_char, *const c_char) -> c_int;
+    Session::lock().call(&format!("SDL_SetHint {} {}", c_text(name), c_text(value)));
+    // SAFETY: SDL 2 declares the function with this type.
+    let real = unsafe { std::mem::transmute::<*mut c_void, SetHint>(next(c"SDL_SetHint")) };
+    real(name, value)
+}
+
+#[expect(unsafe_code, reason = "replaces SDL's function")]
+#[unsafe(no_mangle)]
+extern "C" fn SDL_ShowCursor(toggle: c_int) -> c_int {
+    type ShowCursor = extern "C" fn(c_int) -> c_int;
+    Session::lock().call(&format!("SDL_ShowCursor {toggle}"));
+    // SAFETY: SDL 2 declares the function with this type.
+    let real = unsafe { std::mem::transmute::<*mut c_void, ShowCursor>(next(c"SDL_ShowCursor")) };
+    real(toggle)
+}
+
+#[expect(unsafe_code, reason = "replaces SDL's function")]
+#[unsafe(no_mangle)]
+extern "C" fn SDL_WarpMouseInWindow(window: *mut c_void, x: c_int, y: c_int) {
+    type WarpMouseInWindow = extern "C" fn(*mut c_void, c_int, c_int);
+    Session::lock().call(&format!(
+        "SDL_WarpMouseInWindow {} {x} {y}",
+        window_label(window)
+    ));
+    // SAFETY: SDL 2 declares the function with this type.
+    let real = unsafe {
+        std::mem::transmute::<*mut c_void, WarpMouseInWindow>(next(c"SDL_WarpMouseInWindow"))
+    };
+    real(window, x, y);
+}
+
+#[expect(unsafe_code, reason = "replaces SDL's function")]
+#[unsafe(no_mangle)]
+extern "C" fn SDL_SetRelativeMouseMode(enabled: c_int) -> c_int {
+    type SetRelativeMouseMode = extern "C" fn(c_int) -> c_int;
+    Session::lock().call(&format!("SDL_SetRelativeMouseMode {enabled}"));
+    // SAFETY: SDL 2 declares the function with this type.
+    let real = unsafe {
+        std::mem::transmute::<*mut c_void, SetRelativeMouseMode>(next(c"SDL_SetRelativeMouseMode"))
+    };
+    real(enabled)
+}
+
+#[expect(unsafe_code, reason = "replaces SDL's function")]
+#[unsafe(no_mangle)]
+extern "C" fn SDL_StartTextInput() {
+    type StartTextInput = extern "C" fn();
+    Session::lock().call("SDL_StartTextInput");
+    // SAFETY: SDL 2 declares the function with this type.
+    let real =
+        unsafe { std::mem::transmute::<*mut c_void, StartTextInput>(next(c"SDL_StartTextInput")) };
+    real();
+}
+
+#[expect(unsafe_code, reason = "replaces SDL's function")]
+#[unsafe(no_mangle)]
+extern "C" fn SDL_StopTextInput() {
+    type StopTextInput = extern "C" fn();
+    Session::lock().call("SDL_StopTextInput");
+    // SAFETY: SDL 2 declares the function with this type.
+    let real =
+        unsafe { std::mem::transmute::<*mut c_void, StopTextInput>(next(c"SDL_StopTextInput")) };
+    real();
+}
+
+#[expect(unsafe_code, reason = "replaces SDL's function")]
+#[unsafe(no_mangle)]
+extern "C" fn SDL_SetWindowFullscreen(window: *mut c_void, window_flags: u32) -> c_int {
+    type SetWindowFullscreen = extern "C" fn(*mut c_void, u32) -> c_int;
+    Session::lock().call(&format!(
+        "SDL_SetWindowFullscreen {} {window_flags:#x}",
+        window_label(window)
+    ));
+    // SAFETY: SDL 2 declares the function with this type.
+    let real = unsafe {
+        std::mem::transmute::<*mut c_void, SetWindowFullscreen>(next(c"SDL_SetWindowFullscreen"))
+    };
+    real(window, window_flags)
+}
+
+#[expect(unsafe_code, reason = "replaces SDL's function")]
+#[unsafe(no_mangle)]
+extern "C" fn SDL_GL_SetSwapInterval(interval: c_int) -> c_int {
+    type SetSwapInterval = extern "C" fn(c_int) -> c_int;
+    Session::lock().call(&format!("SDL_GL_SetSwapInterval {interval}"));
+    // SAFETY: SDL 2 declares the function with this type.
+    let real = unsafe {
+        std::mem::transmute::<*mut c_void, SetSwapInterval>(next(c"SDL_GL_SetSwapInterval"))
+    };
+    real(interval)
+}
+
+/// Answer from the script, or drain SDL's own `SDL_WINDOWEVENT`s when the script asks for `system`.
 #[expect(unsafe_code, reason = "replaces SDL's function")]
 #[unsafe(no_mangle)]
 extern "C" fn SDL_PollEvent(place: *mut EventBytes) -> c_int {
-    let Some(event) = Session::lock().poll() else {
-        return 0;
-    };
-    // SAFETY: The module's contract; the games pass a place for the event.
-    unsafe { place.write(event.bytes()) };
-    1
+    loop {
+        if Session::lock().draining_system {
+            // SAFETY: The module's contract; the games pass a live writable `SDL_Event` slot.
+            if unsafe { poll_system_window_event(place) } {
+                return 1;
+            }
+            Session::lock().draining_system = false;
+        }
+        let (clipboard, action) = Session::lock().poll();
+        if let Some(text) = clipboard {
+            set_clipboard(&text);
+        }
+        match action {
+            None => return 0,
+            Some(Action::Event(event)) => {
+                // SAFETY: The module's contract; the games pass a place for the event.
+                unsafe { place.write(event.bytes()) };
+                return 1;
+            }
+            Some(Action::Resize { width, height }) => resize_window(width, height),
+            Some(Action::System) => Session::lock().draining_system = true,
+        }
+    }
 }
 
 /// The games ask only for the motions that wait behind the one they handle.
@@ -692,6 +948,7 @@ extern "C" fn SDL_UpdateWindowSurfaceRects(
         pitch,
         words,
     };
+    WINDOW.store(window, Relaxed);
     Session::lock().show(&pixels, rects);
     update(window, rects.as_ptr(), count)
 }
@@ -755,6 +1012,7 @@ extern "C" fn SDL_GL_SwapWindow(window: *mut c_void) {
         w: columns,
         h: rows,
     };
+    WINDOW.store(window, Relaxed);
     Session::lock().show(&pixels, &[whole]);
     swap_window(window);
 }
