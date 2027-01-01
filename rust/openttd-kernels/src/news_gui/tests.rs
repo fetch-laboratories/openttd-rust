@@ -26,6 +26,7 @@ use crate::window_func::testing::{
     Effect as WindowEffect, open_window, set_open, take as take_windows,
 };
 use crate::window_gui::{WindowHandlerTable, WindowRecord};
+use std::sync::Mutex;
 use std::sync::atomic::AtomicBool;
 
 extern "C" fn noop_invalidate(_w: *mut WindowRecord, _data: i32, _gui_scope: u8) {}
@@ -46,13 +47,14 @@ fn open_status_bar() {
     );
 }
 
-thread_local! {
-    static OPENED_NEWS: RefCell<Vec<(NewsId, NewsStyle)>> = const { RefCell::new(Vec::new()) };
-}
+static OPENED_NEWS: Mutex<Vec<(NewsId, NewsStyle)>> = Mutex::new(Vec::new());
 static TICKER_SHOWN: AtomicBool = AtomicBool::new(false);
 
 fn record_open_news(id: NewsId, style: NewsStyle) {
-    OPENED_NEWS.with_borrow_mut(|v| v.push((id, style)));
+    OPENED_NEWS
+        .lock()
+        .expect("opened news lock")
+        .push((id, style));
 }
 
 fn mock_ticker_shown() -> bool {
@@ -66,7 +68,7 @@ static TEST_WINDOWS: RustWindows = RustWindows {
 };
 
 fn take_opened() -> Vec<(NewsId, NewsStyle)> {
-    OPENED_NEWS.with_borrow_mut(std::mem::take)
+    std::mem::take(&mut *OPENED_NEWS.lock().expect("opened news lock"))
 }
 
 fn setup_normal_game() {
