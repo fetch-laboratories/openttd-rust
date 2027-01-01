@@ -100,12 +100,6 @@ CommandCost StationRect::BeforeAddTile(TileIndex tile, StationRectMode mode)
 	return CommandCost(STR_ERROR_STATION_TOO_SPREAD_OUT);
 }
 
-CommandCost StationRect::BeforeAddRect(TileIndex tile, int w, int h, StationRectMode mode)
-{
-	if (openttd_rust_station_rect_before_add_rect(reinterpret_cast<OpenTTDStationRect *>(this), tile.base(), w, h, mode, &GetRustStationCatchmentServices())) return CommandCost();
-	return CommandCost(STR_ERROR_STATION_TOO_SPREAD_OUT);
-}
-
 const OpenTTDStationCatchmentServices &GetRustStationCatchmentServices() noexcept
 {
 	static const OpenTTDStationCatchmentServices services = {

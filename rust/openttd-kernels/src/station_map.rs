@@ -543,8 +543,9 @@ impl crate::map_func::World<'_> {
         clippy::inline_always,
         reason = "hot m2 station-ID accessor mirroring inline station_map.h helper"
     )]
+    #[must_use]
     #[inline(always)]
-    pub(crate) fn get_station_index(&self, t: TileIndex) -> StationID {
+    pub fn get_station_index(&self, t: TileIndex) -> StationID {
         native_assert!(self.assertions() => self.kind(t) == TileType::MP_STATION);
         StationID::from_base(Self::word(self.types.m2(t)))
     }

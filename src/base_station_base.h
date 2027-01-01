@@ -44,7 +44,6 @@ struct StationRect : public Rect {
 
 	bool IsEmpty() const;
 	CommandCost BeforeAddTile(TileIndex tile, StationRectMode mode);
-	CommandCost BeforeAddRect(TileIndex tile, int w, int h, StationRectMode mode);
 };
 
 struct PersistentStorage;

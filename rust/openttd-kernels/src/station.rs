@@ -946,6 +946,22 @@ pub(crate) fn production_around_tiles(
     }
     produced
 }
+/// `GetProductionAroundTiles`: get the cargo types being produced around the
+/// tile (in a rectangle).
+#[must_use]
+pub fn get_production_around_tiles(north_tile: TileIndex, w: i32, h: i32, rad: i32) -> CargoArray {
+    let world = crate::map_func::World::new(crate::services_assert::shared());
+    let c = Ctx::from_world(&world);
+    production_around_tiles(north_tile, w, h, rad, &c, &world)
+}
+/// `GetAcceptanceAroundTiles`: get the acceptance of cargoes around the tile
+/// in 1/8.
+#[must_use]
+pub fn get_acceptance_around_tiles(center_tile: TileIndex, w: i32, h: i32, rad: i32) -> CargoArray {
+    let world = crate::map_func::World::new(crate::services_assert::shared());
+    let c = Ctx::from_world(&world);
+    acceptance_around_tiles(center_tile, w, h, rad, std::ptr::null_mut(), &c, &world)
+}
 /// `GetAcceptanceAroundTiles`: get the acceptance of cargoes around the tile
 /// in 1/8.
 pub(crate) fn acceptance_around_tiles(
@@ -1101,30 +1117,6 @@ pub unsafe extern "C" fn openttd_rust_station_rect_before_add_tile_abi(
     let mut copy = unsafe { *r };
     let ok = copy.before_add_tile(
         TileIndex::from_base(tile),
-        StationRectMode::from_underlying(mode),
-        &c,
-    );
-    unsafe { *r = copy };
-    u8::from(ok)
-}
-/// Native `StationRect::BeforeAddRect`; `false` is the too-spread-out error.
-/// # Safety
-/// `r` is a live rectangle; `c` is the live catchment table.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_station_rect_before_add_rect_abi(
-    r: *mut StationRect,
-    tile: u32,
-    w: i32,
-    h: i32,
-    mode: u8,
-    c: *const CatchmentServices,
-) -> u8 {
-    let c = unsafe { Ctx::new(c) };
-    let mut copy = unsafe { *r };
-    let ok = copy.before_add_rect(
-        TileIndex::from_base(tile),
-        w,
-        h,
         StationRectMode::from_underlying(mode),
         &c,
     );

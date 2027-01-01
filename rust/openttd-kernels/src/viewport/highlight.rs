@@ -48,14 +48,11 @@ use crate::window_func::{find_window_by_id, set_window_dirty};
 use crate::window_gui::WindowRef;
 use crate::window_type::{WindowClass, WindowNumber};
 
-/// `_thd`. The windows read it in place, and store its `redsq`, `freeze`, `dirty`,
-/// `window_number` and `selend.x`.
-#[expect(unsafe_code, reason = "exports the storage under its C++ name")]
-#[unsafe(export_name = "_thd")]
+/// `_thd`, owned wholly by Rust.
 static STORAGE: GameState<TileHighlightData> = GameState::new(TileHighlightData::new());
 
 /// `_thd`, whose members are loaded and stored one at a time: no reference to it is ever formed,
-/// as C++ and the callbacks of windows change it too.
+/// as callbacks of windows change it too.
 #[derive(Clone, Copy, Debug)]
 pub struct Thd(());
 /// `_thd`.
@@ -77,14 +74,15 @@ impl Thd {
         /// Whether the dragged area is a 45 degrees rotated rectangle.
         both diagonal, set_diagonal: bool;
         /// Freeze highlight in place.
-        get freeze: bool;
+        @public both freeze, set_freeze: bool;
         /// New value for `pos`; used to determine whether to redraw the selection.
         both new_pos, set_new_pos: Point;
         /// New value for `size`; used to determine whether to redraw the selection.
         both new_size, set_new_size: Point;
         /// New value for `outersize`; used to determine whether to redraw the selection.
         both new_outersize, set_new_outersize: Point;
-        set dirty, set_dirty: u8;
+        /// Whether the build station window needs to redraw due to the changed selection.
+        @public both dirty, set_dirty: u8;
         /// The location where the dragging started.
         @public both selstart, set_selstart: Point;
         /// The location where the drag currently ends.
@@ -750,27 +748,6 @@ pub fn is_viewport_catchment_station(st: StationRef) -> bool {
 #[must_use]
 pub fn is_viewport_catchment_waypoint(wp: WaypointRef) -> bool {
     selected(&HIGHLIGHT_WAYPOINT) == Some(wp.0)
-}
-
-/// Export the setter of one of the highlights of a station or waypoint.
-macro_rules! station_setters {
-    ($($(#[$doc:meta])* $name:ident: $highlight:ident, $cls:ident;)+) => {$(
-        $(#[$doc])*
-        ///
-        /// # Safety
-        /// `st` is a live record or null.
-        #[expect(unsafe_code, reason = "a C ABI export")]
-        #[unsafe(no_mangle)]
-        pub unsafe extern "C" fn $name(st: *mut BaseStation, sel: bool) {
-            set_viewport_station(&$highlight, WindowClass::$cls, st, sel);
-        }
-    )+};
-}
-station_setters! {
-    /// `SetViewportCatchmentStation`: select or deselect station for coverage area highlight.
-    openttd_rust_set_viewport_catchment_station: HIGHLIGHT_STATION, WC_STATION_VIEW;
-    /// `SetViewportCatchmentWaypoint`: select or deselect waypoint for coverage area highlight.
-    openttd_rust_set_viewport_catchment_waypoint: HIGHLIGHT_WAYPOINT, WC_WAYPOINT_VIEW;
 }
 
 /// `SetViewportCatchmentTown`.

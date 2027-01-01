@@ -16,6 +16,10 @@ use crate::dropdown::show_drop_down_list;
 use crate::newgrf_badge_gui::draw_badge_name_list;
 use crate::picker_gui::{close_select_station_window, picker_window_base_close};
 use crate::rail_gui::pip;
+use crate::station_gui::{
+    StationCoverageType, StationPickerCmd, check_redraw_station_coverage,
+    draw_station_coverage_area_text, show_select_station_if_needed,
+};
 use crate::terraform_gui::{gui_place_proc_drag_xy, show_terraform_toolbar};
 use openttd_kernels::direction_type::Direction;
 use openttd_kernels::economy_type::Price;
@@ -25,21 +29,20 @@ use openttd_kernels::gui_api::{
     CmdBuildAirport, CommandCallback, CompanyRef, Dimension, DropDownList, DropDownOptions,
     EventState, Fill, GameState, HighLightStyle, Hotkey, HotkeyList, INVALID_WIDGET,
     NWidContainerFlag, NWidContainerFlags, NWidgetPart, PC_BLACK, Point, PostedCommand, Priority,
-    Rect, RustWindowDesc, SPR_CURSOR_AIRPORT, SPR_IMG_AIRPORT, SPR_IMG_DYNAMITE,
-    StationCoverageType, StationPickerCmd, THD, TPeriod, TextStyle, TileArea, Trigger, VehicleType,
-    ViewportDragDropSelectionProcess, ViewportPlaceMethod, WidgetDimensions, WidgetID, WidgetSize,
-    WidgetType, WindowCalendarTimer, WindowClass, WindowDefaultFlag, WindowDefaultFlags,
-    WindowHandler, WindowNumber, WindowPosition, WindowRef, airport_class_count,
-    airport_class_name, airport_class_spec_count, align_initial_construction_toolbar,
-    allocate_window_desc_front, can_build_vehicle_infrastructure, centre_bounds,
-    check_redraw_station_coverage, clamp, close_window_by_class, close_window_by_id, ctrl_pressed,
-    draw_sprite, draw_station_coverage_area_text, draw_string, draw_string_multi_line, game_mode,
+    Rect, RustWindowDesc, SPR_CURSOR_AIRPORT, SPR_IMG_AIRPORT, SPR_IMG_DYNAMITE, THD, TPeriod,
+    TextStyle, TileArea, Trigger, VehicleType, ViewportDragDropSelectionProcess,
+    ViewportPlaceMethod, WidgetDimensions, WidgetID, WidgetSize, WidgetType, WindowCalendarTimer,
+    WindowClass, WindowDefaultFlag, WindowDefaultFlags, WindowHandler, WindowNumber,
+    WindowPosition, WindowRef, airport_class_count, airport_class_name, airport_class_spec_count,
+    align_initial_construction_toolbar, allocate_window_desc_front,
+    can_build_vehicle_infrastructure, centre_bounds, clamp, close_window_by_class,
+    close_window_by_id, ctrl_pressed, draw_sprite, draw_string, draw_string_multi_line, game_mode,
     get_company_palette, get_height, get_sprite_size, get_string, get_string_bounding_box,
     get_string_multi_line_bounding_box, gfx_fill_rect, gui_zoom, handle_place_push_button,
     local_company, make_drop_down_list_string_item, maxdim, new_window, place_proc_demolish_area,
     price, resize_window, set_tile_select_big_size, set_tile_select_size,
-    set_viewport_catchment_station, settings_client, settings_game, show_select_station_if_needed,
-    snd_click_beep, using_wallclock_units, vp_select_tiles_with_method, widget_dimensions,
+    set_viewport_catchment_station, settings_client, settings_game, snd_click_beep,
+    using_wallclock_units, vp_select_tiles_with_method, widget_dimensions,
 };
 use openttd_kernels::newgrf_callbacks::CallbackID;
 use openttd_kernels::openttd::GameMode;

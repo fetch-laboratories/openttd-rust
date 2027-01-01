@@ -25,6 +25,11 @@ use crate::picker_gui::{
     make_picker_class_widgets, make_picker_type_widgets, picker_window_base_close,
 };
 use crate::rail_gui::{area_between, is_widget_inside, pip, preview_size};
+use crate::station_gui::{
+    StationCoverageType, StationPickerCmd, check_redraw_road_waypoint_coverage,
+    check_redraw_station_coverage, draw_station_coverage_area_text,
+    show_select_road_waypoint_if_needed, show_select_station_if_needed,
+};
 use crate::terraform_gui::{gui_place_proc_drag_xy, show_terraform_toolbar};
 use crate::toolbar_gui::{last_built_roadtype, last_built_tramtype};
 use openttd_kernels::command_type::{DoCommandFlag, DoCommandFlags};
@@ -42,16 +47,14 @@ use openttd_kernels::gui_api::{
     SPR_CURSOR_WAYPOINT, SPR_IMG_AUTOROAD, SPR_IMG_AUTOTRAM, SPR_IMG_BRIDGE, SPR_IMG_BUS_STATION,
     SPR_IMG_CONVERT_ROAD, SPR_IMG_DYNAMITE, SPR_IMG_REMOVE, SPR_IMG_ROAD_DEPOT,
     SPR_IMG_ROAD_ONE_WAY, SPR_IMG_ROAD_TUNNEL, SPR_IMG_ROAD_X_DIR, SPR_IMG_ROAD_Y_DIR,
-    SPR_IMG_TRAMWAY_X_DIR, SPR_IMG_TRAMWAY_Y_DIR, SPR_IMG_TRUCK_BAY, SPR_IMG_WAYPOINT,
-    StationCoverageType, StationPickerCmd, THD, TRUCK_PICKER, TileArea, VehicleType,
-    ViewportDragDropSelectionProcess, ViewportPlaceMethod, WidgetDimensions, WidgetID, WidgetSize,
-    WidgetType, WindowClass, WindowDefaultFlag, WindowDefaultFlags, WindowHandler, WindowNumber,
-    WindowPosition, WindowRef, World, add_date_introduced_road_types,
-    align_initial_construction_toolbar, allocate_window_desc_front, calendar_date,
-    can_build_vehicle_infrastructure, check_redraw_road_waypoint_coverage,
-    check_redraw_station_coverage, close_window_by_class, close_window_by_id, ctrl_pressed,
-    cur_roadtype, diag_dir_to_axis, draw_clipped_to, draw_road_depot_sprite, draw_road_stop_tile,
-    draw_station_coverage_area_text, find_window_by_id, game_mode, get_axis_for_new_road_waypoint,
+    SPR_IMG_TRAMWAY_X_DIR, SPR_IMG_TRAMWAY_Y_DIR, SPR_IMG_TRUCK_BAY, SPR_IMG_WAYPOINT, THD,
+    TRUCK_PICKER, TileArea, VehicleType, ViewportDragDropSelectionProcess, ViewportPlaceMethod,
+    WidgetDimensions, WidgetID, WidgetSize, WidgetType, WindowClass, WindowDefaultFlag,
+    WindowDefaultFlags, WindowHandler, WindowNumber, WindowPosition, WindowRef, World,
+    add_date_introduced_road_types, align_initial_construction_toolbar, allocate_window_desc_front,
+    calendar_date, can_build_vehicle_infrastructure, close_window_by_class, close_window_by_id,
+    ctrl_pressed, cur_roadtype, diag_dir_to_axis, draw_clipped_to, draw_road_depot_sprite,
+    draw_road_stop_tile, find_window_by_id, game_mode, get_axis_for_new_road_waypoint,
     get_build_tunnel_end_tile, get_company_road_types, get_height, get_mask_for_road_tram_type,
     get_road_tram_type, get_road_type_info, get_road_types, get_sprite_size, get_string, gui_zoom,
     handle_place_push_button, is_for_stop_type, is_road_stop_available,
@@ -60,8 +63,7 @@ use openttd_kernels::gui_api::{
     reset_object_to_place, road_build_cost, road_stop_class_index, road_type_is_road,
     road_type_is_tram, set_cur_roadtype, set_selection_red, set_tile_select_big_size,
     set_tile_select_size, set_viewport_catchment_station, settings_client, settings_game,
-    show_select_road_waypoint_if_needed, show_select_station_if_needed, snd_click_beep,
-    station_picker_draw_sprite, tile_fract_coords, tile_virt_xy, type_availability,
+    snd_click_beep, station_picker_draw_sprite, tile_fract_coords, tile_virt_xy, type_availability,
     used_road_stop_items, used_road_waypoint_items, val_param_road_type,
     vp_select_tiles_with_method, vp_set_place_sizing_limit, vp_set_presize_range,
     vp_start_place_sizing, widget_dimensions,
