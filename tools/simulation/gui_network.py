@@ -109,9 +109,9 @@ SERVER_FULL, SERVER_BANNED, CLIENT_JOIN, SERVER_ERROR = range(4)
 SERVER_GAME_INFO = 6
 SERVER_AUTH_REQUEST, CLIENT_AUTH_RESPONSE, SERVER_ENABLE_ENCRYPTION = range(10, 13)
 CLIENT_IDENTIFY, SERVER_CHECK_NEWGRFS = 13, 14
-SERVER_WELCOME, SERVER_CLIENT_INFO = 16, 17
+SERVER_WELCOME, SERVER_CLIENT_INFO, CLIENT_GETMAP = 16, 17, 18
 SERVER_WAIT, SERVER_MAP_BEGIN, SERVER_MAP_SIZE, SERVER_MAP_DATA = range(19, 23)
-SERVER_MAP_DONE, SERVER_JOIN, SERVER_FRAME = 23, 25, 26
+SERVER_MAP_DONE, CLIENT_MAP_OK, SERVER_JOIN, SERVER_FRAME = 23, 24, 25, 26
 SERVER_COMMAND, SERVER_CHAT, SERVER_EXTERNAL_CHAT = 30, 32, 33
 SERVER_MOVE, SERVER_CONFIG_UPDATE, SERVER_QUIT = 37, 39, 41
 # NetworkErrorCode.
@@ -226,6 +226,14 @@ def relayed() -> bytes:
     return packet(TURN_CONNECTED, text("127.0.0.1"))
 
 
+def _encrypted_packet(
+    cipher: crypto_peer.Aead, kind: int, payload: bytes = b""
+) -> bytes:
+    """Frame and encrypt one game-protocol packet with `cipher`."""
+    hidden, mac = cipher.write(u8(kind) + payload)
+    return u16(2 + len(mac) + len(hidden)) + mac + hidden
+
+
 class Admission:
     """The server's side of a join. The game's keys are made of the input library's random
     bytes, so what the server encrypts can be written beforehand, in the order it is sent."""
@@ -254,8 +262,7 @@ class Admission:
         return packet(SERVER_ENABLE_ENCRYPTION, self.NONCE)
 
     def packet(self, kind: int, payload: bytes = b"") -> bytes:
-        hidden, mac = self.cipher.write(u8(kind) + payload)
-        return u16(2 + len(mac) + len(hidden)) + mac + hidden
+        return _encrypted_packet(self.cipher, kind, payload)
 
     def welcome(self, client_id: int = 2) -> bytes:
         """The server has no NewGRFs, and gives the game its client ID."""
@@ -382,9 +389,16 @@ class Player:
         return packet(CLIENT_AUTH_RESPONSE, self._auth)
 
     def packet(self, kind: int, payload: bytes = b"") -> bytes:
-        hidden, mac = self.cipher.write(u8(kind) + payload)
-        return u16(2 + len(mac) + len(hidden)) + mac + hidden
+        return _encrypted_packet(self.cipher, kind, payload)
 
     def identify(self, name: str, company: int = COMPANY_SPECTATOR) -> bytes:
         """Identify the player; without NewGRFs the server welcomes it straight away."""
         return self.packet(CLIENT_IDENTIFY, text(name) + u8(company))
+
+    def get_map(self) -> bytes:
+        """Ask the server for the map dump so the client can advance past authorization."""
+        return self.packet(CLIENT_GETMAP)
+
+    def map_ok(self) -> bytes:
+        """Acknowledge the map so the server promotes the client to `STATUS_PRE_ACTIVE`."""
+        return self.packet(CLIENT_MAP_OK)

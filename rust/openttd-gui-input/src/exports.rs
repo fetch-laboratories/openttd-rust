@@ -23,11 +23,11 @@ use std::io::Write;
 use std::net::{Ipv4Addr, SocketAddrV4};
 use std::os::unix::ffi::OsStringExt;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, AtomicI32, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
 
 use crate::clock::{Clock, SECOND};
-use crate::peer::Peers;
+use crate::peer::{Listener, Peers};
 use crate::screen::{Pixels, Rect, Screen, step_start, turned_over};
 use crate::script::{Event, EventBytes, Keyboard, Player};
 
@@ -44,8 +44,8 @@ static KEYBOARD: Keyboard = Keyboard::new();
 /// The sockets by which the game is connected to a peer. The library's own files pass through its
 /// `send` and `close` as well, some of them while the session is locked; this tells them apart.
 static CONNECTED: [AtomicBool; FILES] = [const { AtomicBool::new(false) }; FILES];
-/// The game's listening socket, or -1 while it is not listening.
-static LISTENING: AtomicI32 = AtomicI32::new(-1);
+/// The game's listening socket, or `-1` while it is not listening.
+static LISTENING: Listener = Listener::new();
 static SESSION: LazyLock<Mutex<Session>> = LazyLock::new(|| Mutex::new(Session::open()));
 
 /// End the game with a message that the scenario's report quotes from its log.
@@ -138,7 +138,7 @@ impl Session {
         }
         for order in std::mem::take(&mut self.player.orders) {
             self.peers
-                .carry_out(order)
+                .carry_out(order, LISTENING.get())
                 .unwrap_or_else(|message| stop(&format!("{}: {message}", self.place())));
         }
         if let Some(event) = &event {
@@ -194,18 +194,8 @@ struct Surface {
 }
 
 /// The function that this library's own `name` hides, or one that it only calls.
-#[expect(unsafe_code, reason = "a search by name in the loaded libraries")]
 fn next(name: &CStr) -> *mut c_void {
-    unsafe extern "C" {
-        fn dlsym(handle: *mut c_void, name: *const c_char) -> *mut c_void;
-    }
-    let rtld_next = std::ptr::without_provenance_mut(usize::MAX);
-    // SAFETY: The name ends with a zero byte, and RTLD_NEXT is a handle that dlsym defines.
-    let found = unsafe { dlsym(rtld_next, name.as_ptr()) };
-    if found.is_null() {
-        stop(&format!("no function {name:?}"));
-    }
-    found
+    crate::next_symbol(name).unwrap_or_else(|message| stop(&message))
 }
 
 fn size(value: c_int) -> usize {
@@ -379,11 +369,10 @@ fn connected(file: c_int) -> Option<&'static AtomicBool> {
 /// The address and the port of a `struct sockaddr_in`, or `None` for another family.
 #[expect(unsafe_code, reason = "reads the address that the game passes")]
 fn internet_address(address: *const u8) -> Option<SocketAddrV4> {
-    const AF_INET: u16 = 2;
     // SAFETY: The module's contract; an address begins with its family, and one of this family
     // has the port and the address after it.
     unsafe {
-        (address.cast::<u16>().read_unaligned() == AF_INET).then(|| {
+        (address.cast::<u16>().read_unaligned() == crate::AF_INET).then(|| {
             SocketAddrV4::new(
                 Ipv4Addr::from(address.add(4).cast::<[u8; 4]>().read()),
                 u16::from_be_bytes(address.add(2).cast::<[u8; 2]>().read()),
@@ -416,10 +405,7 @@ extern "C" fn connect(file: c_int, address: *const u8, length: c_uint) -> c_int 
         set_errno(ECONNREFUSED);
         return -1;
     };
-    let mut bytes = [0_u8; 16];
-    bytes[..2].copy_from_slice(&2_u16.to_le_bytes());
-    bytes[2..4].copy_from_slice(&place.port().to_be_bytes());
-    bytes[4..8].copy_from_slice(&place.ip().octets());
+    let bytes = crate::encode_ipv4(place);
     // The games' sockets do not wait, so the call says that it is still connecting. The game is
     // told so however fast the kernel was, and finds itself connected when it next looks.
     if real(file, bytes.as_ptr(), 16) != 0
@@ -494,10 +480,7 @@ extern "C" fn listen(file: c_int, backlog: c_int) -> c_int {
     // SAFETY: The C library declares the function with this type.
     let real = unsafe { std::mem::transmute::<*mut c_void, Listen>(next(c"listen")) };
     let result = real(file, backlog);
-    if result == 0 && !crate::peer::own_bind() && crate::peer::local_port(file).is_ok() {
-        LISTENING.store(file, Relaxed);
-        Session::lock().peers.listening(file);
-    }
+    LISTENING.observe_listen(file, result);
     result
 }
 
@@ -509,8 +492,8 @@ extern "C" fn accept(file: c_int, address: *mut u8, length: *mut c_uint) -> c_in
     // SAFETY: The C library declares the function with this type.
     let real = unsafe { std::mem::transmute::<*mut c_void, Accept>(next(c"accept")) };
     let accepted = real(file, address, length);
-    if accepted >= 0 && file >= 0 && LISTENING.load(Relaxed) == file {
-        let peer = crate::peer::peer_port(accepted)
+    if accepted >= 0 && LISTENING.is(file) {
+        let peer = crate::peer::peer_addr(accepted)
             .unwrap_or_else(|message| stop(&format!("accepted socket: {message}")));
         let mut session = Session::lock();
         let name = match session.peers.joined(accepted, peer) {
@@ -534,13 +517,7 @@ extern "C" fn accept(file: c_int, address: *mut u8, length: *mut c_uint) -> c_in
 #[unsafe(no_mangle)]
 unsafe extern "C" fn close(file: c_int) -> c_int {
     type Close = extern "C" fn(c_int) -> c_int;
-    if file >= 0
-        && LISTENING
-            .compare_exchange(file, -1, Relaxed, Relaxed)
-            .is_ok()
-    {
-        Session::lock().peers.closed_listener(file);
-    }
+    LISTENING.clear(file);
     if let Some(flag) = connected(file) {
         flag.store(false, Relaxed);
         let mut session = Session::lock();
@@ -624,10 +601,9 @@ struct Interface {
 #[unsafe(no_mangle)]
 extern "C" fn getifaddrs(place: *mut *const Interface) -> c_int {
     const IFF_UP_AND_BROADCAST: c_uint = 3;
-    const AF_INET: u16 = 2;
     let of = |address| {
         std::ptr::from_ref(&*Box::leak(Box::new(InternetAddress {
-            family: AF_INET,
+            family: crate::AF_INET,
             port: 0,
             address,
             zero: [0; 8],

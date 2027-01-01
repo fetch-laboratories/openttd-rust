@@ -1698,15 +1698,15 @@ def join_peer(
     display: str,
     company: int = gui_network.COMPANY_SPECTATOR,
 ) -> Step:
-    """Connect a scripted player to the game's server and authenticate up to identification."""
-    return unseen(
-        together(
-            f"player {display!r} joins",
-            answers("", f"join {name}", after=1),
-            answers("", serve(name, player.join(), idle=True), after=6),
-            answers("", serve(name, player.auth_response()), after=6),
-            answers("", serve(name, player.identify(display, company)), after=6),
-        )
+    """Connect a scripted player to the game's server and advance it to `STATUS_PRE_ACTIVE`."""
+    return together(
+        f"player {display!r} joins",
+        answers("", f"join {name}", after=1),
+        answers("", serve(name, player.join(), idle=True), after=6),
+        answers("", serve(name, player.auth_response()), after=6),
+        answers("", serve(name, player.identify(display, company)), after=6),
+        answers("", serve(name, player.get_map()), after=6),
+        answers("", serve(name, player.map_ok()), after=10),
     )
 
 
@@ -1834,7 +1834,6 @@ def guest_chat_steps(
     )
     move_teammate = (
         server.client_info(3, gui_network.COMPANY_SPECTATOR, "Paddler"),
-        server.move(3, gui_network.COMPANY_SPECTATOR),
         server.frame(0, 0),
     )
     keepalive_tab = server.frame(0, 0)
@@ -1884,12 +1883,23 @@ def guest_chat_steps(
             key("", "ctrl+shift+return"),
             key("", "escape"),
         ),
-        # Move teammate out of Company 0: Return now opens All chat.
+        # Move teammate out of Company 0: Return opens All chat; Ctrl and Ctrl+Shift still open
+        # Company and Server chat for a lone player.
         unseen(
             answers(
                 "server: teammate moves to spectators",
                 serve("server", *move_teammate, idle=True),
             )
+        ),
+        together(
+            "Ctrl+Return without a team member opens company chat",
+            key("", "ctrl+return"),
+            key("", "escape"),
+        ),
+        together(
+            "Ctrl+Shift+Return without a team member opens server chat",
+            key("", "ctrl+shift+return"),
+            key("", "escape"),
         ),
         key("Return without a team member opens All chat", "return"),
         together(
@@ -2110,6 +2120,15 @@ def host_client_list_steps() -> tuple[Step, ...]:
             replace(click("", 240, 270, ctrl=True), wait=60),
             click("", 10, 11),
         ),
+        # Bind a scripted listener AFTER the game is already listening, exercising the own-bind
+        # guard in `exports::listen` before GC connects and players join the game's listener.
+        unseen(
+            answers(
+                "listen for the Game Coordinator while server listens",
+                f"listen gc {gui_network.COORDINATOR}",
+                after=1,
+            )
+        ),
         # Server and player name queries: cancel and accept each.
         together(
             "server name: open and cancel",
@@ -2140,21 +2159,23 @@ def host_client_list_steps() -> tuple[Step, ...]:
             serve("gc", gui_network.registered("+HOST1", gui_network.UNLISTED)),
         ),
         choose("visibility: back to local", (174, 75), 87),
-        # Three players join; rename server so the list rebuilds and displays them.
+        # Three players join and advance to `STATUS_PRE_ACTIVE` on distinct loopback IPs.
         join_peer("p1", p1, "Alice"),
         join_peer("p2", p2, "Bob"),
         join_peer("p3", p3, "Cara"),
-        type_in("rebuild list by renaming server", (204, 61), "Live host"),
-        # Tooltips of button kinds and self player icon (hover).
+        # Tooltips of every button kind and self player icon (hover).
         move("tooltip: company admin button", 198, 155, 25),
         move("tooltip: company chat button", 183, 155, 25),
+        move("tooltip: spectators chat button", 183, 185, 25),
         move("tooltip: spectators join button", 167, 185, 25),
+        move("tooltip: remote client admin button", 198, 200, 25),
+        move("tooltip: client chat button", 183, 200, 25),
         move("tooltip: client authorize button", 167, 200, 25),
         move("tooltip: self player icon", 7, 170, 25),
         # Disabled buttons do nothing.
         unseen(click("self admin button is disabled", 198, 170)),
         unseen(click("spectators admin button is disabled", 198, 185)),
-        # Chat to company, spectators, and one client.
+        # Chat to company, spectators (delivers to Alice, Bob, Cara), and Alice alone.
         together(
             "chat to company",
             click("", 183, 155),
@@ -2196,23 +2217,31 @@ def host_client_list_steps() -> tuple[Step, ...]:
             (198, 224),
         ),
         click("kick Bob: answer Yes", 167, 187),
-        # Ban Cara (now row 4, y=215): answer Yes.
+        # Ban Cara (now row 4, y=215, on 127.0.0.4): Alice (127.0.0.2) remains connected.
         drag(
             "Cara: choose Ban",
             (198, 215),
             (198, 236),
         ),
         click("ban Cara: answer Yes", 167, 187),
-        # Become spectator, New Company tooltip, rejoin company 0, leave again, reset No/Yes, found new.
+        together(
+            "chat to Alice after banning Cara proves Alice remains connected",
+            click("", 183, 200),
+            text("", "Still here Alice"),
+            key("", "return"),
+        ),
+        # Become spectator, hover New Company, rejoin company 0, leave, found company 1,
+        # leave company 1, then reset nonzero company 1 (No, Yes) while company 0 survives.
         click("become a spectator", 167, 185),
         move("tooltip: new company button", 197, 155, 25),
         click("rejoin existing company 0", 167, 170),
         click("become a spectator again", 167, 185),
-        drag("company 0: choose Reset (now enabled)", (198, 170), (198, 179)),
-        click("reset company 0: answer No", 72, 187),
-        drag("company 0: choose Reset again", (198, 170), (198, 179)),
-        click("reset company 0: answer Yes", 167, 187),
-        click("found a new company", 197, 155),
+        click("found a second company (company 1)", 197, 155),
+        click("become a spectator from company 1", 167, 200),
+        drag("company 1: choose Reset (nonzero company)", (198, 185), (198, 194)),
+        click("reset company 1: answer No", 72, 187),
+        drag("company 1: choose Reset again", (198, 185), (198, 194)),
+        click("reset company 1: answer Yes", 167, 187),
     )
 
 
@@ -2244,14 +2273,13 @@ def guest_client_list_steps(server: gui_network.Admission) -> tuple[Step, ...]:
     )
     keepalive = server.frame(0, 0)
     moved_self = (
-        server.client_info(2, 0, "GuestTwo", server.GUEST_KEY),
         server.move(2, 0),
+        server.client_info(2, 0, "GuestTwo", server.GUEST_KEY),
         server.frame(0, 0),
     )
     peer_updates = (
         server.client_info(3, 0, "Renamed03"),
         server.client_info(4, gui_network.COMPANY_SPECTATOR, "Human 04"),
-        server.move(4, gui_network.COMPANY_SPECTATOR),
         server.quit(15),
         server.frame(0, 0),
     )
@@ -3068,7 +3096,7 @@ SCRIPTS = {
     # types, joined players, chat, authorize, modal admin menus, reset, and joining/founding.
     "gui-client-list-host": replace(
         at_title(
-            {"gc": gui_network.COORDINATOR},
+            {},
             *host_client_list_steps(),
             settings={
                 "network": {
@@ -3076,8 +3104,10 @@ SCRIPTS = {
                     "server_port": 0,
                     "client_name": "Host",
                     "max_init_time": 32000,
+                    "max_join_time": 32000,
                     "server_game_type": "local",
                 },
+                "gui": {"threaded_saves": "false"},
                 "server_bind_addresses": {"127.0.0.1": ""},
                 "game_creation": {"map_x": 6, "map_y": 6},
             },

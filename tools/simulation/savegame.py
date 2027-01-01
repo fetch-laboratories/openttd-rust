@@ -409,11 +409,12 @@ def field_spans(body: Buffer, header: list[Field]) -> dict[str, tuple[int, int, 
     def visit(fields: list[Field], prefix: str) -> None:
         for field in fields:
             kind, path = field["type"], prefix + field["key"]
+            begin = reader.pos
             if kind & 15 == FILE_STRUCT:
                 for index in range(reader.gamma()):
                     visit(field["fields"], f"{path}[{index}]/")
+                spans[path] = (begin, reader.pos, kind)
             else:
-                begin = reader.pos
                 if kind & 15 == FILE_STRING:
                     reader.take(reader.gamma())
                 else:
@@ -561,33 +562,6 @@ def set_texts(data: Buffer, cid: str, key: str, texts: Mapping[int, str]) -> byt
     return set_elements(data, cid, header, changed)
 
 
-def struct_span(body: Buffer, header: list[Field], target: str) -> tuple[int, int]:
-    """Byte span `(begin, end)` of a struct-list field `target` (including its count gamma)."""
-    reader = Reader(body)
-    found: tuple[int, int] | None = None
-
-    def visit(fields: list[Field], prefix: str) -> None:
-        nonlocal found
-        for field in fields:
-            kind, path = field["type"], prefix + field["key"]
-            if kind & 15 == FILE_STRUCT:
-                begin = reader.pos
-                for index in range(reader.gamma()):
-                    visit(field["fields"], f"{path}[{index}]/")
-                if path == target:
-                    found = (begin, reader.pos)
-            elif kind & 15 == FILE_STRING:
-                reader.take(reader.gamma())
-            else:
-                count = reader.gamma() if kind & HAS_LENGTH else 1
-                reader.take(FILE_TYPES[kind & 15][1] * count)
-
-    visit(header, "")
-    if reader.pos != len(body) or found is None:
-        raise RuntimeError(f"table element has no struct field {target!r}")
-    return found
-
-
 def set_allow_list(data: Buffer, keys: Mapping[int, Sequence[str]]) -> bytes:
     """Replace `allow_list` on named `PLYR` companies with the given public-key strings."""
     chunk = parse_save(data)["PLYR"]
@@ -595,7 +569,9 @@ def set_allow_list(data: Buffer, keys: Mapping[int, Sequence[str]]) -> bytes:
     changed = {}
     for index, allowed in keys.items():
         body = elements[index]
-        begin, end = struct_span(body, header, "allow_list")
+        begin, end, kind = field_spans(body, header)["allow_list"]
+        if kind & 15 != FILE_STRUCT:
+            raise RuntimeError("PLYR.allow_list is not a struct list")
         encoded = gamma(len(allowed)) + b"".join(
             gamma(len(raw)) + raw for raw in (key.encode() for key in allowed)
         )
