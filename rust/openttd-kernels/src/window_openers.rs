@@ -18,7 +18,6 @@ use crate::fileio_type::AbstractFileType;
 use crate::fileio_type::SaveLoadOperation;
 use crate::game_state::ServiceSlot;
 use crate::geometry_type::Point;
-use crate::geometry_type::Rect;
 use crate::industry_type::IndustryType;
 use crate::tcp_content_type::ContentInfo;
 use crate::tcp_content_type::ContentType;
