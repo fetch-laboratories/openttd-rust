@@ -18,10 +18,8 @@
 #include "../script/script_gui.h"
 #include "../smallmap_gui.h"
 #include "../station_func.h"
-#include "../station_gui.h"
 #include "../strings_type.h"
 #include "../textbuf_gui.h"
-#include "../tilehighlight_func.h"
 #include "../town.h"
 #include "../vehicle_base.h"
 #include "../vehicle_gui.h"
@@ -35,20 +33,7 @@
 /* The resets of windows by a new game, which have no header. */
 void InitializeMusic();
 
-/** Call a command of `station_gui.rs`, whose captures are given. */
-using RustStationPickerCall = uint8_t(const StationPickerCaptures *captures, bool test, uint16_t to_join) noexcept;
-
-/** The function that a window of Rust passes, with its captures by value, as a lambda has them. */
-static StationPickerCmdProc RustStationPickerCmdProc(const StationPickerCaptures &captures, RustStationPickerCall *call)
-{
-	return [captures, call](bool test, StationID to_join) -> bool { return call(&captures, test, to_join.base()) != 0; };
-}
-
 static const OpenTTDWindowOpeners _rust_window_openers{
-	.check_redraw_rail_waypoint_coverage = [](const OpenTTDWindow *w) noexcept { CheckRedrawRailWaypointCoverage(static_cast<const Window *>(w)); },
-	.check_redraw_road_waypoint_coverage = [](const OpenTTDWindow *w) noexcept { CheckRedrawRoadWaypointCoverage(static_cast<const Window *>(w)); },
-	.check_redraw_station_coverage = [](const OpenTTDWindow *w) noexcept { CheckRedrawStationCoverage(static_cast<const Window *>(w)); },
-	.draw_station_coverage_area_text = [](const Rect *r, uint8_t sct, int32_t rad, bool supplies) noexcept -> int32_t { return DrawStationCoverageAreaText(*r, static_cast<StationCoverageType>(sct), rad, supplies); },
 	.get_small_map_station_middle = [](const OpenTTDWindow *w, int32_t x, int32_t y, int32_t *out_x, int32_t *out_y) noexcept {
 		Point pt = GetSmallMapStationMiddle(static_cast<const Window *>(w), x, y);
 		*out_x = pt.x;
@@ -80,15 +65,6 @@ static const OpenTTDWindowOpeners _rust_window_openers{
 	.show_orders_window = [](OpenTTDVehicle *v) noexcept { ShowOrdersWindow(Vehicle::FromRecord(v)); },
 	.show_save_load_dialog = [](uint8_t abstract_filetype, uint8_t fop) noexcept { ShowSaveLoadDialog(static_cast<AbstractFileType>(abstract_filetype), static_cast<SaveLoadOperation>(fop)); },
 	.show_script_debug_window = [](uint8_t show_company, bool new_window) noexcept { ShowScriptDebugWindow(CompanyID{show_company}, new_window); },
-	.show_select_rail_waypoint_if_needed = [](uint32_t tile, uint16_t w, uint16_t h, const StationPickerCaptures *captures, RustStationPickerCall *call) noexcept {
-		ShowSelectRailWaypointIfNeeded(TileArea(TileIndex{tile}, w, h), RustStationPickerCmdProc(*captures, call));
-	},
-	.show_select_road_waypoint_if_needed = [](uint32_t tile, uint16_t w, uint16_t h, const StationPickerCaptures *captures, RustStationPickerCall *call) noexcept {
-		ShowSelectRoadWaypointIfNeeded(TileArea(TileIndex{tile}, w, h), RustStationPickerCmdProc(*captures, call));
-	},
-	.show_select_station_if_needed = [](uint32_t tile, uint16_t w, uint16_t h, const StationPickerCaptures *captures, RustStationPickerCall *call) noexcept {
-		ShowSelectStationIfNeeded(TileArea(TileIndex{tile}, w, h), RustStationPickerCmdProc(*captures, call));
-	},
 	.show_small_map = []() noexcept { ShowSmallMap(); },
 	.show_sprite_aligner_window = []() noexcept { ShowSpriteAlignerWindow(); },
 	.show_subsidies_list = []() noexcept { ShowSubsidiesList(); },

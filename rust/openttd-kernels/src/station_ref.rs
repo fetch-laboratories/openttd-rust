@@ -15,6 +15,7 @@ use crate::base_station_base::{self, BaseStation, Station, goods};
 use crate::cargo_flow::FlowStatMap;
 use crate::cargo_type::{CargoType, CargoTypes};
 use crate::company_type::CompanyID;
+use crate::map_func::World;
 use crate::services_assert::shared;
 use crate::station_base::{Airport, GoodsEntry};
 use crate::station_type::{StationFacilities, StationID};
@@ -40,9 +41,28 @@ impl StationRef {
         (!st.is_null()).then_some(Self(st))
     }
 
+    /// `Station::GetByTile(tile)`.
+    #[must_use]
+    pub fn get_by_tile(world: &World<'_>, tile: TileIndex) -> Option<Self> {
+        let st = Station::get_by_tile(world, tile);
+        (!st.is_null()).then_some(Self(st))
+    }
+
     /// `Station::Iterate()`.
     pub fn iterate() -> impl Iterator<Item = Self> {
         Station::iterate(shared()).map(Self)
+    }
+
+    /// `st->IsInUse()`: whether it still has some facilities left.
+    #[must_use]
+    pub fn is_in_use(self) -> bool {
+        base_station_base::is_in_use(self.0)
+    }
+
+    /// `st->rect.BeforeAddRect(tile, w, h, StationRect::ADD_TEST).Succeeded()`.
+    #[must_use]
+    pub fn can_add_rect(self, world: &World<'_>, tile: TileIndex, w: i32, h: i32) -> bool {
+        base_station_base::before_add_rect_test(self.0, world, tile, w, h)
     }
 
     /// `st->index`.

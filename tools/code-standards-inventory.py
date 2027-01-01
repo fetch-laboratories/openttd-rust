@@ -1056,6 +1056,16 @@ ORIGINAL_STATICS = (
         "src/depot_gui.cpp: details",
     ),
     OriginalStatic(
+        "rust/openttd-gui/src/station_gui/join.rs",
+        "DELETED_STATIONS_NEARBY",
+        "src/station_gui.cpp: _deleted_stations_nearby",
+    ),
+    OriginalStatic(
+        "rust/openttd-gui/src/station_gui/join.rs",
+        "STATIONS_NEARBY_LIST",
+        "src/station_gui.cpp: _stations_nearby_list",
+    ),
+    OriginalStatic(
         "rust/openttd-gui/src/vehicle_gui_base.rs",
         "LAST_NAME",
         "src/vehicle_gui.cpp: last_name",

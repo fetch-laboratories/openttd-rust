@@ -338,17 +338,6 @@ inline TileIndexDiff TileDiffXY(int x, int y)
 }
 
 /**
- * Get a tile from the virtual XY-coordinate.
- * @param x The virtual x coordinate of the tile.
- * @param y The virtual y coordinate of the tile.
- * @return The TileIndex calculated by the coordinate.
- */
-[[debug_inline]] inline static TileIndex TileVirtXY(uint x, uint y)
-{
-	return TileIndex{(y >> 4 << Map::LogX()) + (x >> 4)};
-}
-
-/**
  * Get the X component of a tile
  * @param tile the tile to get the X component of
  * @return the X component
@@ -447,32 +436,6 @@ inline TileIndexDiff TileOffsByDiagDir(DiagDirection dir)
 
 	assert(IsValidDiagDirection(dir));
 	return ToTileIndexDiff(_tileoffs_by_diagdir[dir]);
-}
-
-/**
- * Convert a Direction to a TileIndexDiff.
- *
- * @param dir The direction to convert from
- * @return The resulting TileIndexDiff
- */
-inline TileIndexDiff TileOffsByDir(Direction dir)
-{
-	extern const TileIndexDiffC _tileoffs_by_dir[DIR_END];
-
-	assert(IsValidDirection(dir));
-	return ToTileIndexDiff(_tileoffs_by_dir[dir]);
-}
-
-/**
- * Adds a Direction to a tile.
- *
- * @param tile The current tile
- * @param dir The direction in which we want to step
- * @return the moved tile
- */
-inline TileIndex TileAddByDir(TileIndex tile, Direction dir)
-{
-	return TileAdd(tile, TileOffsByDir(dir));
 }
 
 #endif /* MAP_FUNC_H */

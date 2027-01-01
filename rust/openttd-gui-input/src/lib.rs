@@ -8,7 +8,8 @@
 //! The preloaded library of the `gui-*` scenarios (`tools/simulation/gui.py`).
 //!
 //! It stands between a game and the system's libraries: it answers the calls for input
-//! from a script, keeps a clock that moves only when the game sleeps, and records the
+//! from a script, keeps a clock that moves on sleep (plus an opt-in stepped `CLOCK_REALTIME`
+//! offset when `OPENTTD_GUI_PERF_CLOCK=1`), and records the
 //! pixels of every update of the window. No connection leaves the machine: the game reaches the
 //! servers of its script and is refused anywhere else. Both games run with the same library and script,
 //! so equal records mean equal frames in every round.
