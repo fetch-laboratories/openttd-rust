@@ -1517,11 +1517,15 @@ def sort_vehicles(order: str, place: int, menu: int = 155, turn: int = 36) -> St
 
 
 def group_by_orders(
-    vehicles: str, down: int = 0, columns: tuple[int, int] = (155, 288)
+    vehicles: str,
+    down: int = 0,
+    columns: tuple[int, int] = (155, 288),
+    cargo: int = 68,
 ) -> Step:
     """Group a list by shared orders, and sort it by a key that differs between the groups. No
     vehicle is shown until then: groups that tie stand in the order of their addresses. The list
-    lies `down` below the toolbar, and its two columns of menus have their middles at `columns`."""
+    lies `down` below the toolbar, and its two columns of menus have their middles at `columns`,
+    and `cargo` is the cargo filter entry chosen once sorted (default: all cargo types)."""
     orders, cargoes = columns
     return together(
         f"{vehicles}: group by shared orders, sorted by the profit this year",
@@ -1531,7 +1535,7 @@ def group_by_orders(
                 (cargoes, 56, 88),
                 (orders, 44, 66),
                 (orders, 56, 78),
-                (cargoes, 56, 68),
+                (cargoes, 56, cargo),
             )
         ),
     )
@@ -8816,7 +8820,9 @@ industry_list = CTRL+SHIFT+J
             # Clone tool toggle on/off, and OnVehicleSelect(begin, end) on v26/v30 pair.
             click("rail depot: toggle clone tool on", 230, 161),
             click("rail depot: toggle clone tool off", 230, 161),
-            group_by_orders("trains", 146),
+            # Filter to Passengers so the five newly bought zero-profit freight/engine trains
+            # are excluded: shared-order groups tying on profit are ordered by pointer address.
+            group_by_orders("trains", 146, cargo=98),
             together(
                 "rail depot: clone shared-orders pair v26/v30 without Ctrl",
                 click("", 230, 161),
