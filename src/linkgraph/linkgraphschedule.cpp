@@ -12,6 +12,7 @@
 #include "../command_func.h"
 #include "../network/network.h"
 #include "../misc_cmd.h"
+#include "../timer/timer_game_tick.h"
 #include "../rust/linkgraph_schedule_table.h"
 #include "../rust/services_ffi.h"
 #include "../rust/services_linkgraph.h"
