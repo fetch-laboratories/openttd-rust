@@ -1,0 +1,666 @@
+--- /dev/null
++++ b/capture.in
+@@ -0,0 +1,663 @@
++/* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
++/** @file capture.cpp Original-only Win32/DirectMusic DLS + playback capture (#1521 PR 2b). */
++#include <algorithm>
++#include <array>
++#include <cassert>
++#include <cstddef>
++#include <cstdint>
++#include <cstdio>
++#include <cstdlib>
++#include <cstring>
++#include <filesystem>
++#include <memory>
++#include <mutex>
++#include <optional>
++#include <string>
++#include <string_view>
++#include <thread>
++#include <vector>
++
++#define NOT_REACHED() std::abort()
++#define Debug(...) ((void)0)
++#define PACK_N(type_dec, n) type_dec __attribute__((aligned(n), packed))
++template <typename T, size_t N> constexpr size_t lengthof(const T (&)[N]) { return N; }
++template <typename T> constexpr T Clamp(T a, T min, T max) { return a < min ? min : (a > max ? max : a); }
++template <typename T, typename U, typename V> constexpr T Clamp(T a, U min, V max) { return Clamp<T>(a, static_cast<T>(min), static_cast<T>(max)); }
++
++using uint = unsigned int;
++using BYTE = uint8_t;
++using LPBYTE = uint8_t *;
++using LPSTR = char *;
++using USHORT = uint16_t;
++using SHORT = int16_t;
++using WORD = uint16_t;
++using DWORD = uint32_t;
++using ULONG = uint32_t;
++using LONG = int32_t;
++using UINT = uint32_t;
++using FOURCC = uint32_t;
++using BOOL = int32_t;
++using HRESULT = int32_t;
++using REFERENCE_TIME = int64_t;
++using DWORD_PTR = uintptr_t;
++using LPVOID = void *;
++using LPDWORD = DWORD *;
++using HANDLE = void *;
++using HMIDIOUT = void *;
++using HKEY = void *;
++using WCHAR = uint16_t;
++
++#define CALLBACK
++#define SUCCEEDED(hr) ((HRESULT)(hr) >= 0)
++#define FAILED(hr) ((HRESULT)(hr) < 0)
++static constexpr HRESULT S_OK = 0;
++static constexpr HRESULT E_FAIL = static_cast<HRESULT>(0x80004005U);
++static constexpr HRESULT E_OUTOFMEMORY = static_cast<HRESULT>(0x8007000EU);
++static constexpr UINT MMSYSERR_NOERROR = 0;
++static constexpr UINT MOM_DONE = 969;
++static constexpr DWORD WAIT_OBJECT_0 = 0;
++static constexpr DWORD WAIT_TIMEOUT = 258;
++static constexpr size_t MAX_PATH = 260;
++static constexpr uint32_t DMUS_PC_DLS = 0x1;
++static constexpr uint32_t DMUS_PC_DLS2 = 0x200;
++static constexpr uint32_t DMUS_PC_GMINHARDWARE = 0x10;
++static constexpr uint32_t DMUS_MAX_DESCRIPTION = 128;
++static constexpr uint32_t DMUS_DOWNLOADINFO_WAVE = 2;
++static constexpr uint32_t DMUS_DOWNLOADINFO_INSTRUMENT2 = 3;
++static constexpr uint32_t F_INSTRUMENT_DRUMS = 0x80000000U;
++static constexpr size_t DMUS_MIN_DATA_SIZE = 4;
++
++static constexpr FOURCC mmioFOURCC(char c0, char c1, char c2, char c3)
++{
++	return uint32_t(uint8_t(c0)) | (uint32_t(uint8_t(c1)) << 8) | (uint32_t(uint8_t(c2)) << 16) | (uint32_t(uint8_t(c3)) << 24);
++}
++#define FOURCC_RIFF mmioFOURCC('R', 'I', 'F', 'F')
++#define FOURCC_LIST mmioFOURCC('L', 'I', 'S', 'T')
++#define FOURCC_DLS  mmioFOURCC('D', 'L', 'S', ' ')
++#define FOURCC_COLH mmioFOURCC('c', 'o', 'l', 'h')
++#define FOURCC_LINS mmioFOURCC('l', 'i', 'n', 's')
++#define FOURCC_INS  mmioFOURCC('i', 'n', 's', ' ')
++#define FOURCC_INSH mmioFOURCC('i', 'n', 's', 'h')
++#define FOURCC_LRGN mmioFOURCC('l', 'r', 'g', 'n')
++#define FOURCC_RGN  mmioFOURCC('r', 'g', 'n', ' ')
++#define FOURCC_RGNH mmioFOURCC('r', 'g', 'n', 'h')
++#define FOURCC_LART mmioFOURCC('l', 'a', 'r', 't')
++#define FOURCC_ART1 mmioFOURCC('a', 'r', 't', '1')
++#define FOURCC_WLNK mmioFOURCC('w', 'l', 'n', 'k')
++#define FOURCC_WSMP mmioFOURCC('w', 's', 'm', 'p')
++#define FOURCC_WVPL mmioFOURCC('w', 'v', 'p', 'l')
++#define FOURCC_wave mmioFOURCC('w', 'a', 'v', 'e')
++#define FOURCC_PTBL mmioFOURCC('p', 't', 'b', 'l')
++
++struct GUID { uint32_t d1; uint16_t d2; uint16_t d3; uint8_t d4[8]; };
++static const GUID IID_IDirectMusicPortDownload{};
++
++struct __attribute__((packed)) WAVEFORMAT {
++	WORD wFormatTag;
++	WORD nChannels;
++	DWORD nSamplesPerSec;
++	DWORD nAvgBytesPerSec;
++	WORD nBlockAlign;
++};
++struct __attribute__((packed)) PCMWAVEFORMAT {
++	WAVEFORMAT wf;
++	WORD wBitsPerSample;
++};
++struct __attribute__((packed)) WAVEFORMATEX {
++	WORD wFormatTag;
++	WORD nChannels;
++	DWORD nSamplesPerSec;
++	DWORD nAvgBytesPerSec;
++	WORD nBlockAlign;
++	WORD wBitsPerSample;
++	WORD cbSize;
++};
++struct DLSHEADER { ULONG cInstruments; };
++struct RGNRANGE { USHORT usLow; USHORT usHigh; };
++struct RGNHEADER { RGNRANGE RangeKey; RGNRANGE RangeVelocity; USHORT fusOptions; USHORT usKeyGroup; };
++struct MIDILOCALE { ULONG ulBank; ULONG ulInstrument; };
++struct INSTHEADER { ULONG cRegions; MIDILOCALE Locale; };
++struct WAVELINK { USHORT fusOptions; USHORT usPhaseGroup; ULONG ulChannel; ULONG ulTableIndex; };
++struct WSMPL { ULONG cbSize; USHORT usUnityNote; SHORT sFineTune; LONG lAttenuation; ULONG fulOptions; ULONG cSampleLoops; };
++struct WLOOP { ULONG cbSize; ULONG ulType; ULONG ulStart; ULONG ulLength; };
++struct CONNECTION { USHORT usSource; USHORT usControl; USHORT usDestination; USHORT usTransform; LONG lScale; };
++struct CONNECTIONLIST { ULONG cbSize; ULONG cConnections; };
++struct POOLTABLE { ULONG cbSize; ULONG cCues; };
++struct POOLCUE { ULONG ulOffset; };
++struct DMUS_DOWNLOADINFO { DWORD dwDLType; DWORD dwDLId; DWORD dwNumOffsetTableEntries; DWORD cbSize; };
++struct DMUS_WAVE { ULONG ulFirstExtCkIdx; ULONG ulCopyrightIdx; ULONG ulWaveDataIdx; WAVEFORMATEX WaveformatEx; };
++struct DMUS_WAVEDATA { ULONG cbSize; BYTE byData[DMUS_MIN_DATA_SIZE]; };
++struct DMUS_INSTRUMENT { ULONG ulPatch; ULONG ulFirstRegionIdx; ULONG ulGlobalArtIdx; ULONG ulFirstExtCkIdx; ULONG ulCopyrightIdx; ULONG ulFlags; };
++struct DMUS_REGION { RGNRANGE RangeKey; RGNRANGE RangeVelocity; USHORT fusOptions; USHORT usKeyGroup; ULONG ulRegionArtIdx; ULONG ulNextRegionIdx; ULONG ulFirstExtCkIdx; WAVELINK WaveLink; WSMPL WSMP; struct ::WLOOP WLOOP[1]; };
++struct DMUS_ARTICULATION2 { ULONG ulArtIdx; ULONG ulFirstExtCkIdx; ULONG ulNextArtIdx; };
++struct DMUS_PORTCAPS { DWORD dwSize; DWORD dwFlags; GUID guidPort; DWORD dwClass; DWORD dwType; DWORD dwMemorySize; DWORD dwMaxChannelGroups; DWORD dwMaxVoices; DWORD dwMaxAudioChannels; DWORD dwEffectFlags; WCHAR wszDescription[DMUS_MAX_DESCRIPTION]; };
++
++static_assert(sizeof(PCMWAVEFORMAT) == 16 && sizeof(WAVEFORMATEX) == 18 && sizeof(DMUS_WAVE) == 32 && sizeof(DMUS_WAVEDATA) == 8);
++static_assert(sizeof(DMUS_INSTRUMENT) == 24 && sizeof(DMUS_REGION) == 72 && sizeof(DMUS_ARTICULATION2) == 12);
++static_assert(sizeof(WSMPL) == 20 && sizeof(WLOOP) == 16 && sizeof(CONNECTION) == 12 && sizeof(CONNECTIONLIST) == 8);
++
++struct MIDIHDR { LPSTR lpData; DWORD dwBufferLength; DWORD dwBytesRecorded; DWORD_PTR dwUser; DWORD dwFlags; };
++using LPMIDIHDR = MIDIHDR *;
++
++struct FileHandle {
++	FILE *f = nullptr;
++	explicit FileHandle(FILE *f) : f(f) {}
++	FileHandle(FileHandle &&o) noexcept : f(o.f) { o.f = nullptr; }
++	FileHandle &operator=(FileHandle &&o) noexcept { if (this != &o) { if (f) std::fclose(f); f = o.f; o.f = nullptr; } return *this; }
++	FileHandle(const FileHandle &) = delete;
++	~FileHandle() { if (f) std::fclose(f); }
++	operator FILE *() const { return f; }
++	static std::optional<FileHandle> Open(std::string_view path, const char *mode) {
++		std::string s(path);
++		FILE *f = std::fopen(s.c_str(), mode);
++		if (!f) return std::nullopt;
++		return FileHandle(f);
++	}
++};
++
++#include "music/midi.h"
++
++const uint8_t *MidiGetStandardSysexMessage(MidiSysexMessage msg, size_t &length)
++{
++	static const uint8_t reset_gm[] = { 0xF0, 0x7E, 0x7F, 0x09, 0x01, 0xF7 };
++	static const uint8_t reset_gs[] = { 0xF0, 0x41, 0x10, 0x42, 0x12, 0x40, 0x00, 0x7F, 0x00, 0x41, 0xF7 };
++	static const uint8_t reset_xg[] = { 0xF0, 0x43, 0x10, 0x4C, 0x00, 0x00, 0x7E, 0x00, 0xF7 };
++	static const uint8_t roland_reverb[] = { 0xF0, 0x41, 0x10, 0x42, 0x12, 0x40, 0x01, 0x30, 0x02, 0x04, 0x00, 0x40, 0x40, 0x00, 0x00, 0x09, 0xF7 };
++	switch (msg) {
++		case MidiSysexMessage::ResetGM: length = sizeof(reset_gm); return reset_gm;
++		case MidiSysexMessage::ResetGS: length = sizeof(reset_gs); return reset_gs;
++		case MidiSysexMessage::ResetXG: length = sizeof(reset_xg); return reset_xg;
++		case MidiSysexMessage::RolandSetReverb: length = sizeof(roland_reverb); return roland_reverb;
++		default: NOT_REACHED();
++	}
++}
++
++struct MidiFile {
++	struct DataBlock { uint32_t ticktime = 0; int64_t realtime = 0; std::vector<uint8_t> data; };
++	struct TempoChange { uint32_t ticktime = 0; uint32_t tempo = 0; };
++	std::vector<DataBlock> blocks;
++	std::vector<TempoChange> tempos;
++	uint16_t tickdiv = 0;
++	void MoveFrom(MidiFile &other) {
++		std::swap(this->blocks, other.blocks);
++		std::swap(this->tempos, other.tempos);
++		this->tickdiv = other.tickdiv;
++		other.blocks.clear(); other.tempos.clear(); other.tickdiv = 0;
++	}
++};
++
++static uint64_t fnv(const uint8_t *p, size_t n)
++{
++	uint64_t h = 0xCBF29CE484222325ULL;
++	for (size_t i = 0; i < n; i++) { h ^= p[i]; h *= 0x100000001B3ULL; }
++	return h;
++}
++
++static std::string hex(const uint8_t *p, size_t n)
++{
++	static const char d[] = "0123456789abcdef";
++	std::string out;
++	for (size_t i = 0; i < n; i++) { out.push_back(d[p[i] >> 4]); out.push_back(d[p[i] & 0xF]); }
++	return out;
++}
++
++/* ---------- Part 1: pinned win32_m.cpp playback core ---------- */
++namespace win32_orig {
++static std::vector<DWORD> clock_vals;
++static size_t clock_idx = 0;
++static std::vector<std::string> events;
++
++static DWORD timeGetTime()
++{
++	DWORD v = clock_idx < clock_vals.size() ? clock_vals[clock_idx++] : clock_vals.back();
++	return v;
++}
++static UINT midiOutReset(HMIDIOUT) { events.push_back("RESET"); return MMSYSERR_NOERROR; }
++static UINT midiOutShortMsg(HMIDIOUT, DWORD msg)
++{
++	char buf[32]; std::snprintf(buf, sizeof(buf), "SHORT:%06x", msg);
++	events.push_back(buf);
++	return MMSYSERR_NOERROR;
++}
++static UINT midiOutPrepareHeader(HMIDIOUT, LPMIDIHDR, UINT) { return MMSYSERR_NOERROR; }
++static UINT midiOutUnprepareHeader(HMIDIOUT, LPMIDIHDR, UINT) { return MMSYSERR_NOERROR; }
++static UINT midiOutLongMsg(HMIDIOUT, LPMIDIHDR hdr, UINT)
++{
++	events.push_back("SYSEX:" + hex(reinterpret_cast<const uint8_t *>(hdr->lpData), hdr->dwBufferLength));
++	delete hdr;
++	return MMSYSERR_NOERROR;
++}
++static UINT timeKillEvent(UINT id)
++{
++	char buf[32]; std::snprintf(buf, sizeof(buf), "KILL:%u", id);
++	events.push_back(buf);
++	return MMSYSERR_NOERROR;
++}
++
++#include "win32-m-original.inc"
++
++static void run_cases()
++{
++	auto flush = [](const char *tag) {
++		std::printf("win32_m %s", tag);
++		for (const auto &e : events) std::printf(" %s", e.c_str());
++		std::printf(" | p=%d ds=%d dst=%d blk=%zu pst=%u tid=%u cv=%u\n",
++			_midi.playing ? 1 : 0, _midi.do_start, _midi.do_stop ? 1 : 0,
++			_midi.current_block, _midi.playback_start_time, _midi.timer_id, (unsigned)_midi.current_volume);
++		events.clear();
++	};
++
++	/* Case 1: 4-step startup with DWORD wrap, all message types, volume throttle, end stop & kill. */
++	_midi.time_period = 5;
++	_midi.timer_id = 42;
++	_midi.playing = false;
++	_midi.do_start = 1;
++	_midi.do_stop = false;
++	_midi.new_volume = 100;
++	_midi.playback_start_time = 0xFFFFFFE0U;
++	_midi.next_file.blocks = {
++		{ 0, 0, { 0xC0, 0x05, 0xD0, 0x10, 0x90, 0x3C, 0x40, 0x3E, 0x40, 0x80, 0x3C, 0x00, 0xA0, 0x3E, 0x20, 0xE0, 0x10, 0x20 } },
++		{ 10, 100000, { 0xB0, 0x07, 0x64, 0xB0, 0x0A, 0x40, 0xF0, 0x7E, 0x01, 0xF7, 0xF1, 0x02, 0xF2, 0x03, 0x04, 0xF3, 0x05, 0xF6 } },
++	};
++	_midi.next_segment = { 0, 0, 0, false };
++	clock_vals = {
++		0x00000011U, /* diff=49 (<50) -> wait */
++		0x00000012U, 0x00000012U, /* diff=50 -> step 1 */
++		0x00000044U, 0x00000044U, /* diff=50 -> step 2 */
++		0x00000076U, 0x00000076U, /* diff=50 -> step 3 */
++		0x000000A8U, 0x000000A8U, 0x000000B0U, /* diff=50 -> step 4 + block 0 (playback_time=8ms) */
++		0x00000110U, /* playback_time=104ms -> block 1 + end do_stop (throttle active!) */
++		0x00000120U, /* do_stop -> reset */
++		0x00000130U, /* not playing -> kill timer */
++	};
++	clock_idx = 0;
++	for (int tick = 0; tick < 8; tick++) {
++		if (tick == 5) _midi.new_volume = 64; /* throttled on tick 5 */
++		TimerCallback(42, 0, 0, 0, 0);
++		char tag[16]; std::snprintf(tag, sizeof(tag), "c1_t%d", tick);
++		flush(tag);
++	}
++
++	/* Case 2: override_start non-looping preload_bytes delay compensation + volume throttle countdown. */
++	_midi.timer_id = 77;
++	_midi.do_start = 4;
++	_midi.do_stop = false;
++	_midi.playing = false;
++	_midi.new_volume = 80;
++	_midi.playback_start_time = 1000;
++	_midi.next_file.blocks = {
++		{ 0, 0, std::vector<uint8_t>(21, 0xF6) }, /* 21 bytes preload */
++		{ 50, 200000, { 0x91, 0x40, 0x50 } },     /* +3 bytes -> preload_bytes=24, delay=7ms */
++		{ 100, 300000, { 0x91, 0x42, 0x50 } },
++	};
++	_midi.next_segment = { 50, 0, 0, false };
++	clock_vals = {
++		1050, 1050, 1050, /* step 4 + override_start + blocks 0 & 1 (offset = 200-7=193ms) */
++		1060, 1070, 1080, 1090, 1160, /* throttle countdown (4..0) then volume change + block 2 */
++	};
++	clock_idx = 0;
++	for (int tick = 0; tick < 6; tick++) {
++		if (tick == 1) _midi.new_volume = 40;
++		TimerCallback(77, 0, 0, 0, 0);
++		char tag[16]; std::snprintf(tag, sizeof(tag), "c2_t%d", tick);
++		flush(tag);
++	}
++
++	/* Case 3: override_start + override_end looping, then end-of-blocks looping. */
++	_midi.timer_id = 99;
++	_midi.do_start = 4;
++	_midi.do_stop = false;
++	_midi.playing = false;
++	_midi.new_volume = 127;
++	_midi.playback_start_time = 2000;
++	_midi.next_file.blocks = {
++		{ 0, 0, { 0xC2, 0x01 } },
++		{ 50, 50000, { 0x92, 0x30, 0x60 } },
++		{ 100, 100000, { 0x92, 0x32, 0x60 } },
++	};
++	_midi.next_segment = { 50, 100, 0, true };
++	clock_vals = {
++		2050, 2050, 2110, 2115, /* hits end=100 -> loops to block 1 with fresh timeGetTime()=2115 */
++		2170, 2175,             /* plays block 1, hits end=100 again -> loops with 2175 */
++	};
++	clock_idx = 0;
++	for (int tick = 0; tick < 2; tick++) {
++		TimerCallback(99, 0, 0, 0, 0);
++		char tag[16]; std::snprintf(tag, sizeof(tag), "c3_t%d", tick);
++		flush(tag);
++	}
++	_midi.current_segment.end = 0; /* Now let it reach end of blocks and loop! */
++	clock_vals = { 2230, 2235 };
++	clock_idx = 0;
++	TimerCallback(99, 0, 0, 0, 0);
++	flush("c3_eob");
++}
++} /* namespace win32_orig */
++
++/* ---------- Part 2: pinned dmusic.cpp DLS + playback thread ---------- */
++namespace dmusic_orig {
++#define HKEY_LOCAL_MACHINE nullptr
++#define KEY_READ 0
++static int RegOpenKeyEx(HKEY, const wchar_t *, DWORD, DWORD, HKEY *) { return -1; }
++static int RegQueryValueEx(HKEY, const wchar_t *, LPDWORD, LPDWORD, LPBYTE, LPDWORD) { return -1; }
++static int RegCloseKey(HKEY) { return 0; }
++static DWORD ExpandEnvironmentStrings(const wchar_t *, wchar_t *, DWORD) { return 0; }
++static std::string FS2OTTD(const wchar_t *) { return {}; }
++
++struct IDirectMusic {};
++struct IDirectMusicDownload {
++	std::vector<uint8_t> buf;
++	HRESULT GetBuffer(LPVOID *p, LPDWORD sz) { *p = buf.data(); *sz = static_cast<DWORD>(buf.size()); return S_OK; }
++	ULONG Release() { return 0; }
++};
++struct MockDownloadPort {
++	DWORD next_id = 100;
++	DWORD append = 4;
++	std::vector<std::unique_ptr<IDirectMusicDownload>> owned;
++	std::vector<IDirectMusicDownload *> downloaded;
++	HRESULT GetDLId(LPDWORD start, DWORD count) { *start = next_id; next_id += count + 10; return S_OK; }
++	HRESULT GetAppend(LPDWORD out) { *out = append; return S_OK; }
++	HRESULT AllocateBuffer(DWORD size, IDirectMusicDownload **out) {
++		owned.push_back(std::make_unique<IDirectMusicDownload>());
++		owned.back()->buf.assign(size, 0xCC);
++		*out = owned.back().get();
++		return S_OK;
++	}
++	HRESULT Download(IDirectMusicDownload *dl) { downloaded.push_back(dl); return S_OK; }
++	HRESULT Unload(IDirectMusicDownload *) { return S_OK; }
++	ULONG Release() { return 0; }
++};
++using IDirectMusicPortDownload = MockDownloadPort;
++
++static std::vector<std::string> events;
++static std::vector<REFERENCE_TIME> clocks;
++static size_t clock_idx = 0;
++static int oom_struct_at = -1, struct_calls = 0;
++static int oom_unstruct_at = -1, unstruct_calls = 0;
++
++struct IReferenceClock {
++	HRESULT GetTime(REFERENCE_TIME *t) { *t = clock_idx < clocks.size() ? clocks[clock_idx++] : clocks.back(); return S_OK; }
++	ULONG Release() { events.push_back("CLOCK_REL"); return 0; }
++};
++static IReferenceClock g_clock;
++static MockDownloadPort g_dl_port;
++
++struct IDirectMusicBuffer {
++	DWORD used = 0;
++	HRESULT PackStructured(REFERENCE_TIME rt, DWORD chg, DWORD msg) {
++		if (struct_calls++ == oom_struct_at) return E_OUTOFMEMORY;
++		char buf[64]; std::snprintf(buf, sizeof(buf), "ST:%lld:%u:%06x", (long long)rt, chg, msg);
++		events.push_back(buf);
++		used += 16;
++		return S_OK;
++	}
++	HRESULT PackUnstructured(REFERENCE_TIME rt, DWORD chg, DWORD cb, LPBYTE data) {
++		if (unstruct_calls++ == oom_unstruct_at) return E_OUTOFMEMORY;
++		char buf[64]; std::snprintf(buf, sizeof(buf), "UN:%lld:%u:", (long long)rt, chg);
++		events.push_back(std::string(buf) + hex(data, cb));
++		used += cb;
++		return S_OK;
++	}
++	HRESULT GetUsedBytes(LPDWORD out) { *out = used; return S_OK; }
++	HRESULT Flush() { events.push_back("FLUSH"); used = 0; return S_OK; }
++};
++struct IDirectMusicPort {
++	HRESULT GetCaps(DMUS_PORTCAPS *caps) { caps->dwFlags = DMUS_PC_DLS; return S_OK; }
++	HRESULT QueryInterface(const GUID &, LPVOID *out) { *out = &g_dl_port; return S_OK; }
++	HRESULT GetLatencyClock(IReferenceClock **out) { *out = &g_clock; return S_OK; }
++	HRESULT PlayBuffer(IDirectMusicBuffer *) { events.push_back("PLAY"); return S_OK; }
++};
++static IDirectMusicPort g_port;
++static IDirectMusicBuffer g_buffer;
++
++struct WaitStep { DWORD ret; void (*action)(); };
++static std::vector<WaitStep> wait_steps;
++static size_t wait_idx = 0;
++static DWORD WaitForSingleObject(HANDLE, DWORD timeout)
++{
++	char buf[32]; std::snprintf(buf, sizeof(buf), "WAIT:%u", timeout);
++	events.push_back(buf);
++	if (wait_idx >= wait_steps.size()) std::abort();
++	auto step = wait_steps[wait_idx++];
++	if (step.action) step.action();
++	return step.ret;
++}
++static void Sleep(DWORD ms)
++{
++	char buf[32]; std::snprintf(buf, sizeof(buf), "SLEEP:%u", ms);
++	events.push_back(buf);
++}
++
++#include "dmusic-original.inc"
++static_assert(sizeof(WAVE_DOWNLOAD) == 64 && offsetof(WAVE_DOWNLOAD, dmWave) == 24 && offsetof(WAVE_DOWNLOAD, dmWaveData) == 56);
++
++static void write_u16(std::vector<uint8_t> &v, uint16_t x) { v.push_back(x & 0xFF); v.push_back(x >> 8); }
++static void write_u32(std::vector<uint8_t> &v, uint32_t x) { for (int i = 0; i < 4; i++) v.push_back((x >> (i * 8)) & 0xFF); }
++static std::vector<uint8_t> chunk(FOURCC tag, const std::vector<uint8_t> &body)
++{
++	std::vector<uint8_t> out; write_u32(out, tag); write_u32(out, static_cast<uint32_t>(body.size()));
++	out.insert(out.end(), body.begin(), body.end()); return out;
++}
++static std::vector<uint8_t> list_chunk(FOURCC list_type, const std::vector<uint8_t> &body)
++{
++	std::vector<uint8_t> inner; write_u32(inner, list_type);
++	inner.insert(inner.end(), body.begin(), body.end());
++	return chunk(FOURCC_LIST, inner);
++}
++static void append(std::vector<uint8_t> &dst, const std::vector<uint8_t> &src) { dst.insert(dst.end(), src.begin(), src.end()); }
++
++static std::vector<uint8_t> make_dls_sample()
++{
++	/* Wave 0: fmt with 2 extra bytes, WSMP with 4 extra bytes + 2 loops, data, INFO, unknown chunk. */
++	std::vector<uint8_t> fmt0;
++	write_u16(fmt0, 1); write_u16(fmt0, 1); write_u32(fmt0, 22050); write_u32(fmt0, 44100); write_u16(fmt0, 2); write_u16(fmt0, 16);
++	write_u16(fmt0, 0xABCD); /* extra bytes skipped */
++	std::vector<uint8_t> wsmp0;
++	write_u32(wsmp0, 24); write_u16(wsmp0, 62); write_u16(wsmp0, 0xFFFC); write_u32(wsmp0, 100); write_u32(wsmp0, 1); write_u32(wsmp0, 2);
++	write_u32(wsmp0, 0); /* 4 extra bytes */
++	write_u32(wsmp0, 16); write_u32(wsmp0, 0); write_u32(wsmp0, 10); write_u32(wsmp0, 20);
++	write_u32(wsmp0, 16); write_u32(wsmp0, 1); write_u32(wsmp0, 30); write_u32(wsmp0, 40);
++	std::vector<uint8_t> w0_body;
++	append(w0_body, chunk(FOURCC_fmt, fmt0));
++	append(w0_body, chunk(FOURCC_WSMP, wsmp0));
++	append(w0_body, chunk(FOURCC_data, { 1, 2, 3, 4, 5, 6 }));
++	append(w0_body, chunk(FOURCC_INFO, { 'h', 'i' }));
++	append(w0_body, chunk(mmioFOURCC('X', 'Y', 'Z', ' '), { 9, 9 }));
++	auto w0 = list_chunk(FOURCC_wave, w0_body);
++
++	/* Wave 1: no WSMP (defaults), 4-byte PCM data. */
++	std::vector<uint8_t> fmt1;
++	write_u16(fmt1, 1); write_u16(fmt1, 2); write_u32(fmt1, 44100); write_u32(fmt1, 176400); write_u16(fmt1, 4); write_u16(fmt1, 16);
++	std::vector<uint8_t> w1_body;
++	append(w1_body, chunk(FOURCC_fmt, fmt1));
++	append(w1_body, chunk(FOURCC_data, { 10, 20, 30, 40 }));
++	auto w1 = list_chunk(FOURCC_wave, w1_body);
++
++	std::vector<uint8_t> wvpl_body;
++	uint32_t off0 = 0; append(wvpl_body, w0);
++	uint32_t off1 = static_cast<uint32_t>(wvpl_body.size()); append(wvpl_body, w1);
++	append(wvpl_body, list_chunk(mmioFOURCC('J', 'U', 'N', 'K'), { 1, 2 }));
++	append(wvpl_body, chunk(mmioFOURCC('P', 'A', 'D', ' '), { 3, 4 }));
++
++	/* PTBL: extra 4 bytes in POOLTABLE, 3 cues: off0, off1, and unmatched 0x9999 -> resolves to 0. */
++	std::vector<uint8_t> ptbl;
++	write_u32(ptbl, 12); write_u32(ptbl, 3); write_u32(ptbl, 0);
++	write_u32(ptbl, off0); write_u32(ptbl, off1); write_u32(ptbl, 0x9999);
++
++	/* Instrument 0: melodic, global LART (2 conns + extra + unknown chunk), 2 regions:
++	 * Rgn 0 has own WSMP (1 loop) + local LART (1 conn).
++	 * Rgn 1 has NO WSMP (cbSize == 0 -> uses wave 0's 2 loops, preserving WSMP quirk). */
++	auto make_art = [](int count) {
++		std::vector<uint8_t> a; write_u32(a, 12); write_u32(a, count); write_u32(a, 0);
++		for (int i = 0; i < count; i++) {
++			write_u16(a, 1 + i); write_u16(a, 2 + i); write_u16(a, 3 + i); write_u16(a, 4 + i); write_u32(a, 1000 * (i + 1));
++		}
++		std::vector<uint8_t> l; append(l, chunk(mmioFOURCC('S', 'K', 'I', 'P'), { 7 })); append(l, chunk(FOURCC_ART1, a));
++		return list_chunk(FOURCC_LART, l);
++	};
++	std::vector<uint8_t> r0_body;
++	{
++		std::vector<uint8_t> rgnh; write_u16(rgnh, 0); write_u16(rgnh, 60); write_u16(rgnh, 0); write_u16(rgnh, 127); write_u16(rgnh, 1); write_u16(rgnh, 2);
++		std::vector<uint8_t> wlnk; write_u16(wlnk, 3); write_u16(wlnk, 4); write_u32(wlnk, 1); write_u32(wlnk, 1); /* cue 1 -> wave 1 */
++		std::vector<uint8_t> wsmp; write_u32(wsmp, 20); write_u16(wsmp, 55); write_u16(wsmp, 5); write_u32(wsmp, 0); write_u32(wsmp, 0); write_u32(wsmp, 1);
++		write_u32(wsmp, 16); write_u32(wsmp, 0); write_u32(wsmp, 1); write_u32(wsmp, 2);
++		append(r0_body, chunk(FOURCC_RGNH, rgnh)); append(r0_body, chunk(FOURCC_WLNK, wlnk));
++		append(r0_body, chunk(FOURCC_WSMP, wsmp)); append(r0_body, make_art(1));
++		append(r0_body, chunk(FOURCC_INFO, { 0 })); append(r0_body, chunk(mmioFOURCC('U', 'N', 'K', 'R'), { 5 }));
++	}
++	std::vector<uint8_t> r1_body;
++	{
++		std::vector<uint8_t> rgnh; write_u16(rgnh, 61); write_u16(rgnh, 127); write_u16(rgnh, 10); write_u16(rgnh, 120); write_u16(rgnh, 0); write_u16(rgnh, 0);
++		std::vector<uint8_t> wlnk; write_u16(wlnk, 0); write_u16(wlnk, 0); write_u32(wlnk, 1); write_u32(wlnk, 0); /* cue 0 -> wave 0 (2 loops) */
++		append(r1_body, chunk(FOURCC_RGNH, rgnh)); append(r1_body, chunk(FOURCC_WLNK, wlnk));
++	}
++	std::vector<uint8_t> lrgn0;
++	append(lrgn0, list_chunk(FOURCC_RGN, r0_body));
++	append(lrgn0, list_chunk(FOURCC_RGN, r1_body));
++	append(lrgn0, list_chunk(mmioFOURCC('B', 'A', 'D', 'L'), { 1 }));
++	append(lrgn0, chunk(mmioFOURCC('B', 'A', 'D', 'C'), { 2 }));
++	std::vector<uint8_t> insh0; write_u32(insh0, 2); write_u32(insh0, 0x00000305); write_u32(insh0, 42);
++	std::vector<uint8_t> ins0_body;
++	append(ins0_body, chunk(FOURCC_INSH, insh0)); append(ins0_body, make_art(2));
++	append(ins0_body, list_chunk(FOURCC_LRGN, lrgn0)); append(ins0_body, chunk(FOURCC_INFO, { 1 }));
++	append(ins0_body, chunk(mmioFOURCC('U', 'N', 'K', 'I'), { 2 }));
++
++	/* Instrument 1: drum kit (F_INSTRUMENT_DRUMS), cue 2 (unmatched -> wave 0). */
++	std::vector<uint8_t> r2_body;
++	{
++		std::vector<uint8_t> rgnh; write_u16(rgnh, 36); write_u16(rgnh, 36); write_u16(rgnh, 0); write_u16(rgnh, 127); write_u16(rgnh, 0); write_u16(rgnh, 0);
++		std::vector<uint8_t> wlnk; write_u16(wlnk, 0); write_u16(wlnk, 0); write_u32(wlnk, 1); write_u32(wlnk, 2);
++		append(r2_body, chunk(FOURCC_RGNH, rgnh)); append(r2_body, chunk(FOURCC_WLNK, wlnk));
++	}
++	std::vector<uint8_t> insh1; write_u32(insh1, 1); write_u32(insh1, F_INSTRUMENT_DRUMS | 0x0102); write_u32(insh1, 7);
++	std::vector<uint8_t> ins1_body;
++	append(ins1_body, chunk(FOURCC_INSH, insh1)); append(ins1_body, list_chunk(FOURCC_LRGN, list_chunk(FOURCC_RGN, r2_body)));
++
++	std::vector<uint8_t> lins_body;
++	append(lins_body, list_chunk(FOURCC_INS, ins0_body));
++	append(lins_body, list_chunk(FOURCC_INS, ins1_body));
++	append(lins_body, list_chunk(mmioFOURCC('N', 'O', 'P', 'E'), { 0 }));
++	append(lins_body, chunk(mmioFOURCC('N', 'O', 'P', '2'), { 0 }));
++
++	std::vector<uint8_t> colh; write_u32(colh, 2);
++	std::vector<uint8_t> dls_body; write_u32(dls_body, FOURCC_DLS);
++	append(dls_body, chunk(FOURCC_COLH, colh));
++	append(dls_body, list_chunk(FOURCC_LINS, lins_body));
++	append(dls_body, list_chunk(FOURCC_WVPL, wvpl_body));
++	append(dls_body, chunk(FOURCC_PTBL, ptbl));
++	append(dls_body, chunk(FOURCC_INFO, { 'd' }));
++	append(dls_body, chunk(mmioFOURCC('U', 'N', 'K', 'T'), { 'x' }));
++	return chunk(FOURCC_RIFF, dls_body);
++}
++
++static void run_dls(const std::filesystem::path &dir)
++{
++	_port = &g_port;
++	const std::string path = (dir / "dls_oracle.dls").string();
++	const std::string missing_path = (dir / "no_such_dls_file.dls").string();
++	auto data = make_dls_sample();
++	FILE *f = std::fopen(path.c_str(), "wb"); std::fwrite(data.data(), 1, data.size(), f); std::fclose(f);
++	for (DWORD app : { 0U, 4U }) {
++		g_dl_port = MockDownloadPort{};
++		g_dl_port.append = app;
++		_dls_downloads.clear();
++		auto err = LoadDefaultDLSFile(path);
++		std::printf("dls valid_app%u %d %zu", app, err.has_value() ? 1 : 0, g_dl_port.downloaded.size());
++		for (auto *dl : g_dl_port.downloaded) {
++			std::printf(" %zu:%016llx", dl->buf.size(), (unsigned long long)fnv(dl->buf.data(), dl->buf.size()));
++		}
++		std::printf("\n");
++	}
++	/* Refusals: missing, bad RIFF, bad DLS, wrong instrument count. */
++	auto refuse = [&](const char *tag, const std::vector<uint8_t> &bytes) {
++		FILE *rf = std::fopen(path.c_str(), "wb"); if (!bytes.empty()) std::fwrite(bytes.data(), 1, bytes.size(), rf); std::fclose(rf);
++		DLSFile d; std::printf("dls %s %d\n", tag, d.LoadFile(path) ? 1 : 0);
++	};
++	DLSFile missing; std::printf("dls missing %d\n", missing.LoadFile(missing_path) ? 1 : 0);
++	refuse("empty", {});
++	refuse("bad_riff", { 'X', 'I', 'F', 'F', 4, 0, 0, 0, 'D', 'L', 'S', ' ' });
++	refuse("bad_dls", { 'R', 'I', 'F', 'F', 4, 0, 0, 0, 'W', 'A', 'V', 'E' });
++	auto wrong_cnt = data; wrong_cnt[20] = 9; /* colh cInstruments = 9 != 2 */
++	refuse("wrong_count", wrong_cnt);
++	std::remove(path.c_str());
++}
++
++static void run_playback()
++{
++	_port = &g_port;
++	_buffer = &g_buffer;
++	_playback.shutdown = false; _playback.playing = false; _playback.do_start = false; _playback.do_stop = false;
++	_playback.preload_time = 50; _playback.new_volume = 100;
++	events.clear();
++	oom_struct_at = 2; struct_calls = 0; /* force E_OUTOFMEMORY in TransmitNotesOff */
++	oom_unstruct_at = 1; unstruct_calls = 0; /* force E_OUTOFMEMORY on RolandSetReverb */
++
++	clocks = {
++		1000 * MS_TO_REFTIME, /* init cur_time */
++		1010 * MS_TO_REFTIME, /* W0 TransmitNotesOff cur_time */
++		1020 * MS_TO_REFTIME, /* W0 playback_start_time base (+50ms = 1070ms) */
++		1080 * MS_TO_REFTIME, /* W0 current_time */
++		1085 * MS_TO_REFTIME, /* W1 current_time (+5ms -> volume change denied) */
++		1250 * MS_TO_REFTIME, /* W2 current_time (+170ms -> volume change applied + last block) */
++		1300 * MS_TO_REFTIME, /* W3 do_stop cur_time */
++		2000 * MS_TO_REFTIME, /* W4 TransmitNotesOff cur_time */
++		2010 * MS_TO_REFTIME, /* W4 playback_start_time base (+50ms = 2060ms) */
++		2200 * MS_TO_REFTIME, /* W4 current_time (hits override_end -> loops using current_time) */
++		2210 * MS_TO_REFTIME, /* W5 current_time (plays looped block 1 after override_end loop) */
++		3000 * MS_TO_REFTIME, /* W6 TransmitNotesOff cur_time */
++		3010 * MS_TO_REFTIME, /* W6 playback_start_time base (+50ms = 3060ms) */
++		3200 * MS_TO_REFTIME, /* W6 current_time (hits end-of-blocks -> loops using block_time) */
++		3210 * MS_TO_REFTIME, /* W7 current_time (plays looped block 1 after end-of-blocks loop) */
++		3300 * MS_TO_REFTIME, /* exit cur_time */
++	};
++	clock_idx = 0;
++	wait_steps = {
++		{ WAIT_OBJECT_0, []() {
++			_playback.next_file.blocks = {
++				{ 0, 0, { 0xC0, 0x05, 0xB0, 0x07, 0x64 } },
++				{ 50, 50000, { 0x90, 0x3C, 0x40, 0xF0, 0x7E, 0x01, 0xF7 } },
++				{ 100, 300000, { 0x90, 0x3E, 0x40 } },
++				{ 200, 320000, { 0x80, 0x3C, 0x00 } },
++			};
++			_playback.next_segment = { 50, 0, 0, false };
++			_playback.do_start = true;
++		} },
++		{ WAIT_TIMEOUT, []() { _playback.new_volume = 50; } },
++		{ WAIT_TIMEOUT, nullptr },
++		{ WAIT_TIMEOUT, nullptr },
++		{ WAIT_OBJECT_0, []() {
++			_playback.next_file.blocks = {
++				{ 0, 0, { 0xC1, 0x02 } },
++				{ 20, 20000, { 0x91, 0x40, 0x50 } },
++				{ 60, 60000, { 0x91, 0x42, 0x50 } },
++			};
++			_playback.next_segment = { 20, 60, 0, true };
++			_playback.do_start = true;
++		} },
++		{ WAIT_TIMEOUT, nullptr },
++		{ WAIT_OBJECT_0, []() {
++			_playback.next_file.blocks = {
++				{ 0, 0, { 0xC2, 0x03 } },
++				{ 20, 20000, { 0x92, 0x44, 0x50 } },
++				{ 60, 60000, { 0x92, 0x46, 0x50 } },
++			};
++			_playback.next_segment = { 20, 0, 0, true };
++			_playback.do_start = true;
++		} },
++		{ WAIT_TIMEOUT, nullptr },
++		{ WAIT_OBJECT_0, []() { _playback.shutdown = true; } },
++	};
++	wait_idx = 0;
++	MidiThreadProc();
++	for (const auto &e : events) std::printf("dmusic %s\n", e.c_str());
++}
++} /* namespace dmusic_orig */
++
++int main(int, char **argv)
++{
++	const auto dir = std::filesystem::path(argv[0]).parent_path();
++	win32_orig::run_cases();
++	dmusic_orig::run_dls(dir);
++	dmusic_orig::run_playback();
++	return 0;
++}

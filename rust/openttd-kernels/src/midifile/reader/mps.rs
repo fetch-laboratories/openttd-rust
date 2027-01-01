@@ -29,7 +29,7 @@
 //! exception is the applause that ends a song, which may lack the delay after it.
 
 use crate::midi::{MidiController, MidiStatus};
-use crate::midifile::{DataBlock, MidiFile, TempoChange};
+use crate::midifile::{DataBlock, MidiFileData, TempoChange};
 
 /// Starting parameter and playback status for one channel/track
 #[derive(Clone, Copy)]
@@ -79,7 +79,7 @@ pub(super) struct MpsMachine<'a> {
     /// raw data array
     songdata: &'a [u8],
     /// recipient of data
-    target: &'a mut MidiFile,
+    target: &'a mut MidiFileData,
 }
 
 /// Frames/ticks per second for music playback
@@ -133,7 +133,7 @@ fn read_variable_length(songdata: &[u8], pos: &mut u32) -> Option<u16> {
 impl<'a> MpsMachine<'a> {
     /// Construct a TTD DOS music format decoder of the song `songdata` from a CAT file, which adds
     /// the decoded data to `target`.
-    pub(super) fn new(songdata: &'a [u8], target: &'a mut MidiFile) -> Option<Self> {
+    pub(super) fn new(songdata: &'a [u8], target: &'a mut MidiFileData) -> Option<Self> {
         let mut pos = 0;
 
         /* First byte is the initial "tempo" */
