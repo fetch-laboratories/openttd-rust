@@ -26,6 +26,21 @@ sys.exit(bool(bad))
 """
 
 
+# Fails as ruff check --output-format concise does on a missing import.
+RUFF = """
+import pathlib, sys
+text = {p: p.read_text() for p in sorted(pathlib.Path("tools").glob("*.py"))}
+bad = [
+    p for p, t in text.items()
+    if "struct.pack" in t and "import struct" not in t
+]
+for path in bad * 9:
+    print(f"{path}:2:1: F821 Undefined name `struct`")
+    print("Found 1 error.")
+sys.exit(1 if bad else 0)
+"""
+
+
 class JoinedCheckTests(unittest.TestCase):
     def setUp(self) -> None:
         self.top = Path(self.enterContext(tempfile.TemporaryDirectory()))
@@ -38,6 +53,15 @@ class JoinedCheckTests(unittest.TestCase):
         self.tip = self.commit(None, {"rust/a.rs": "fn old() {}\n", "notes": "1\n"})
         command = (sys.executable, "-c", CARGO)
         self.enterContext(patch.object(joined_check, "COMMAND", command))
+        self.real_ruff_command = joined_check.ruff_command
+        self.ruff_cmd = [sys.executable, "-c", RUFF]
+        self.enterContext(
+            patch.object(
+                joined_check,
+                "ruff_command",
+                side_effect=lambda _tree: list(self.ruff_cmd),
+            )
+        )
         self.printed = self.enterContext(patch("builtins.print"))
         # It would raise the CPU weight of the agent that runs the tests.
         weighted = patch.object(joined_check.validation_execution, "weighted")
@@ -53,7 +77,7 @@ class JoinedCheckTests(unittest.TestCase):
             self.git("checkout", "-q", "--detach", parent)
         for name, text in files.items():
             path = self.root / name
-            path.parent.mkdir(exist_ok=True)
+            path.parent.mkdir(parents=True, exist_ok=True)
             if text is None:
                 path.unlink()
             else:
@@ -141,6 +165,71 @@ class JoinedCheckTests(unittest.TestCase):
         # Its own Quick compiled a head that holds the tip.
         self.assertIsNone(self.refusal(self.commit(self.tip, {"rust/c.rs": ""})))
         self.assertFalse(self.compiled())
+
+    def test_ruff_fails_fast_on_joined_python_tools_before_cargo(self) -> None:
+        base = self.commit(
+            self.tip,
+            {"tools/a.py": "import struct\n\ndef f():\n    return 1\n"},
+        )
+        self.tip = base
+        drops_import = self.commit(base, {"tools/a.py": "\ndef f():\n    return 1\n"})
+        adds_use = self.commit(
+            base,
+            {
+                "tools/a.py": "import struct\n\ndef f():\n    return 1\n\ndef g():\n    return struct.pack('I', 1)\n",
+                "rust/b.rs": "use old;\n",
+            },
+        )
+        deletes_rust = self.commit(drops_import, {"rust/a.rs": "fn new() {}\n"})
+        reason = self.refusal(adds_use, deletes_rust)
+        assert reason is not None
+        self.assertIn("fail ruff check on rust-migration, queued #1", reason)
+        self.assertEqual(reason.count("tools/a.py:2:1: F821"), 5)
+        self.assertIn(str(self.local / "enqueue-check/ruff.log"), reason)
+        # Ruff failed fast: Cargo never ran or took a build weight.
+        self.weighted.assert_not_called()
+
+    def test_ruff_skips_when_python_matches_head_or_queue(self) -> None:
+        py = self.commit(self.tip, {"tools/x.py": "x = 1\n"})
+        rust = self.commit(self.tip, {"rust/b.rs": "fn b() {}\n"})
+        self.assertIsNone(self.refusal(py, rust))
+        # Neither Rust nor Python changed on both sides.
+        self.assertFalse(self.compiled())
+
+    def test_ruff_failure_without_diagnostics_raises_value_error(self) -> None:
+        one = self.commit(self.tip, {"tools/a.py": "x = 1\n"})
+        two = self.commit(self.tip, {"tools/b.py": "y = 2\n"})
+        self.ruff_cmd = [
+            sys.executable,
+            "-c",
+            "print('uvx offline'); raise SystemExit(2)",
+        ]
+        with self.assertRaisesRegex(ValueError, "without diagnostics.*\n.*uvx offline"):
+            self.refusal(one, two)
+
+    def test_ruff_command_reads_joined_trees_quick_workflow_pin(self) -> None:
+        workflow = (
+            "jobs:\n"
+            "  lint:\n"
+            "    steps:\n"
+            "      - run: |\n"
+            "          uvx --from ruff==9.9.9 ruff check tools/\n"
+            "          uvx --from ruff==9.9.9 ruff format --check tools/\n"
+        )
+        one = self.commit(self.tip, {".github/workflows/ci-quick.yml": workflow})
+        two = self.commit(self.tip, {"tools/a.py": "x = 1\n"})
+        seen: list[list[str]] = []
+
+        def capture(tree: Path) -> list[str]:
+            seen.append(self.real_ruff_command(tree))
+            return [sys.executable, "-c", "raise SystemExit(0)"]
+
+        with patch.object(joined_check, "ruff_command", side_effect=capture):
+            self.assertIsNone(self.refusal(one, two))
+        self.assertEqual(
+            seen,
+            [["uvx", "--from", "ruff==9.9.9", "ruff", "check", "tools/"]],
+        )
 
 
 if __name__ == "__main__":
