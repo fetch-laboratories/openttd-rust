@@ -23,6 +23,7 @@ AI_FOLDER = "rail-scenario-ai"
 
 class Scenario(core.Scenario):
     rail_control: NotRequired[Literal["collision", "reservation"]]
+    rail_draw: NotRequired[Literal["service-switch", "crash-explosions"]]
     vehicle_heads: NotRequired[tuple[int, ...]]
     crossing_tiles: NotRequired[tuple[int, ...]]
     owner_structures: NotRequired[bool]
@@ -107,6 +108,30 @@ def scenarios(soak: bool) -> list[Scenario]:
             "ticks": ticks,
         },
         {
+            "name": "rail-service-switch",
+            "kind": "save",
+            "rail_draw": "service-switch",
+            "save": str(ROOT / "migration/saves/padhattan-ridge-2000.sav"),
+            "ticks": 80,
+            "short_checkpoint": True,
+            "console": [
+                "setting difficulty.disasters 0",
+                "unpause",
+            ],
+        },
+        {
+            "name": "rail-crash-explosions",
+            "kind": "save",
+            "rail_draw": "crash-explosions",
+            "save": save_1996,
+            "ticks": 80,
+            "short_checkpoint": True,
+            "console": [
+                "setting difficulty.disasters 0",
+                "unpause",
+            ],
+        },
+        {
             "name": "play-padhattan-ridge-2016-manual",
             "kind": "save",
             "owner_structures": True,
@@ -165,7 +190,130 @@ def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
         normalized, record = controller_input(normalized, directory, scenario)
         core.findings(result)["rail_controller_input"] = record
         scenario = {**scenario, "save": str(normalized)}
+    if "rail_draw" in scenario:
+        normalized, record = _prepare_rail_draw(normalized, directory, scenario)
+        core.findings(result)["rail_draw_input"] = record
+        scenario = {**scenario, "save": str(normalized)}
     return scenario
+
+
+# Calibrated DATE.random_state seeds for rail-service-switch and rail-crash-explosions.
+# Service switch: tick 1 returns early at train_cmd.cpp:4172 (keeps dest=6); a later
+# check before Depot 5 succeeds Chance16(3, 16) and switches dest to 5 (tile 8280).
+_SERVICE_SWITCH_SEED = (24697, 135795)
+# Crash explosions: triggers EV_EXPLOSION_SMALL (train_cmd.cpp:3757) around tick 55
+# so the 48-tick effect vehicle is live at tick 80.
+_CRASH_EXPLOSIONS_SEED = (1221954741, 3523881365)
+
+
+def _prepare_rail_draw(
+    source: Path, directory: Path, scenario: Scenario
+) -> tuple[Path, dict[str, Any]]:
+    from .core import patch, rows
+
+    common = "train[0]/common[0]/"
+    if scenario["rail_draw"] == "service-switch":
+        # Train 14 is in transit toward signal 8151 and Depot 5 (tile 8280).
+        # Give it a stale service date and a Service depot order targeting far
+        # Depot 6 (tile 3158) without NearestDepot (flags=1) so TryPathReserve
+        # (train_cmd.cpp:2881) does not rewrite dest before CheckIfTrainNeedsService
+        # reaches Chance16(3, 16) at train_cmd.cpp:4171.
+        changes: dict[str, dict[int, dict[str, Any]]] = {
+            "VEHS": {
+                14: {
+                    common + "date_of_last_service": 730600,
+                    common + "current_order.type": 66,
+                    common + "current_order.flags": 1,
+                    common + "current_order.dest": 6,
+                    common + "dest_tile": 3158,
+                }
+            },
+            "DATE": {
+                0: {
+                    "economy_date_fract": 13,
+                    "random_state[0]": _SERVICE_SWITCH_SEED[0],
+                    "random_state[1]": _SERVICE_SWITCH_SEED[1],
+                }
+            },
+        }
+    else:
+        vehicles = rows(source)
+        changes = {
+            "VEHS": {
+                moving: {
+                    **{
+                        common + key: vehicles[occupied][common + key]
+                        for key in ("tile", "x_pos", "y_pos", "z_pos", "direction")
+                    },
+                    "train[0]/track": vehicles[occupied]["train[0]/track"],
+                }
+                for moving, occupied in ((14, 8), (15, 9), (16, 10))
+            },
+            "DATE": {
+                0: {
+                    "random_state[0]": _CRASH_EXPLOSIONS_SEED[0],
+                    "random_state[1]": _CRASH_EXPLOSIONS_SEED[1],
+                }
+            },
+        }
+    target = directory / f"{scenario['rail_draw']}-input.sav"
+    return target, patch(source, target, changes)
+
+
+def _check_rail_draw(
+    scenario: Scenario,
+    run: core.Run,
+    mode: core.Mode,
+    role: core.Role,
+    result: core.Result,
+) -> None:
+    from .core import rows
+
+    if run["exit"] != 0 or not run["snapshots"]:
+        raise RuntimeError(f"{mode}/{role}: rail draw scenario failed or omitted saves")
+    common = "train[0]/common[0]/"
+    initial = rows(Path(scenario["save"]))
+    final = rows(run["snapshots"][-1])
+    if scenario["rail_draw"] == "service-switch":
+        before, after = initial[14], final[14]
+        if (
+            before[common + "current_order.type"] != 66
+            or before[common + "current_order.flags"] != 1
+            or before[common + "current_order.dest"] != 6
+            or before[common + "dest_tile"] != 3158
+        ):
+            raise RuntimeError(f"{mode}/{role}: service-switch input order mismatch")
+        if (
+            after[common + "current_order.type"] != 66
+            or after[common + "current_order.flags"] != 17
+            or after[common + "current_order.dest"] != 5
+            or after[common + "dest_tile"] != 8280
+        ):
+            raise RuntimeError(
+                f"{mode}/{role}: train 14 did not switch service depot to 5: "
+                f"type={after[common + 'current_order.type']} "
+                f"dest={after[common + 'current_order.dest']} "
+                f"dest_tile={after[common + 'dest_tile']}"
+            )
+        core.findings(result)[f"{mode}_{role}_service_switch"] = {
+            "dest_before": before[common + "current_order.dest"],
+            "dest_after": after[common + "current_order.dest"],
+            "dest_tile_after": after[common + "dest_tile"],
+        }
+        return
+    for head in (8, 14):
+        if head not in final or not (final[head][common + "vehstatus"] & 0x80):
+            raise RuntimeError(f"{mode}/{role}: train {head} not crashed in exit save")
+    explosions = [
+        index
+        for index, row in final.items()
+        if row["type"] == 4 and row.get("effect[0]/subtype") == 7
+    ]
+    if not explosions:
+        raise RuntimeError(f"{mode}/{role}: no EV_EXPLOSION_SMALL effect vehicle live")
+    core.findings(result)[f"{mode}_{role}_crash_explosions"] = {
+        "explosions": len(explosions)
+    }
 
 
 def controller_input(
@@ -456,29 +604,7 @@ def _check_crossings(
     ]
 
 
-def check(
-    scenario: Scenario,
-    run: core.Run,
-    mode: core.Mode,
-    role: core.Role,
-    result: core.Result,
-) -> None:
-    play_saves.check_road_witnesses(scenario, run, mode, role, result)
-    ground = ["rail_power", "rail_weight"]
-    if scenario["name"] == "play-padhattan-ridge-2000-manual":
-        ground += ["speed", "accelerate", "brake", "depot"]
-    if scenario.get("rail_control") == "collision":
-        ground += ["crash"]
-        core.branch_witnesses(
-            scenario,
-            run,
-            role,
-            "occupancy",
-            ["insert", "same_bucket", "remove", "reset", "near"],
-        )
-    core.findings(result)[f"{mode}_{role}_ground"] = core.branch_witnesses(
-        scenario, run, role, "ground", ground
-    )
+def _movement_required(scenario: Scenario) -> list[str]:
     required = ["pixel_z", "track_rail"]
     if scenario["name"] == "play-padhattan-ridge-2016-manual":
         required += (
@@ -497,8 +623,37 @@ def check(
             for direction in range(4)
         ]
         required += [f"road_depot_enter_{direction}" for direction in range(4)]
+    return required
+
+
+def check(
+    scenario: Scenario,
+    run: core.Run,
+    mode: core.Mode,
+    role: core.Role,
+    result: core.Result,
+) -> None:
+    if "rail_draw" in scenario:
+        _check_rail_draw(scenario, run, mode, role, result)
+        return
+    play_saves.check_road_witnesses(scenario, run, mode, role, result)
+    ground = ["rail_power", "rail_weight"]
+    if scenario["name"] == "play-padhattan-ridge-2000-manual":
+        ground += ["speed", "accelerate", "brake", "depot"]
+    if scenario.get("rail_control") == "collision":
+        ground += ["crash"]
+        core.branch_witnesses(
+            scenario,
+            run,
+            role,
+            "occupancy",
+            ["insert", "same_bucket", "remove", "reset", "near"],
+        )
+    core.findings(result)[f"{mode}_{role}_ground"] = core.branch_witnesses(
+        scenario, run, role, "ground", ground
+    )
     core.findings(result)[f"{mode}_{role}_movement_profile"] = core.branch_witnesses(
-        scenario, run, role, "movement", required
+        scenario, run, role, "movement", _movement_required(scenario)
     )
     counts = core.branch_witnesses(
         scenario, run, role, "train", TRAIN_BRANCHES[scenario["name"]]
