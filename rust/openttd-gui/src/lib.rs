@@ -18,6 +18,7 @@ mod autoreplace_gui;
 mod bootstrap_gui;
 mod bridge_gui;
 mod build_vehicle_gui;
+mod company_gui;
 mod console_gui;
 mod date_gui;
 mod depot_gui;
@@ -121,6 +122,16 @@ static RUST_WINDOW_DESCS: &[(&str, u32, &RustWindowDesc)] = &[
         "build_vehicle_gui.cpp",
         0,
         &build_window::BUILD_VEHICLE_DESC,
+    ),
+    (
+        "company_gui.cpp",
+        1,
+        &company_gui::SELECT_COMPANY_LIVERY_DESC,
+    ),
+    (
+        "company_gui.cpp",
+        2,
+        &company_gui::SELECT_COMPANY_MANAGER_FACE_DESC,
     ),
     ("console_gui.cpp", 0, &console_gui::CONSOLE_WINDOW_DESC),
     ("date_gui.cpp", 0, &date_gui::SET_DATE_DESC),

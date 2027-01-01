@@ -4,11 +4,11 @@
 use crate::gfx_type::Colours;
 
 /// `LIT_NONE`: don't show the liveries at all.
-pub(crate) const LIT_NONE: u8 = 0;
+pub const LIT_NONE: u8 = 0;
 /// `LIT_COMPANY`: show the liveries of your own company.
-pub(crate) const LIT_COMPANY: u8 = 1;
+pub const LIT_COMPANY: u8 = 1;
 /// `LIT_ALL`: show the liveries of all companies.
-pub(crate) const LIT_ALL: u8 = 2;
+pub const LIT_ALL: u8 = 2;
 
 /// List of different livery schemes, retaining every underlying byte.
 #[repr(transparent)]
@@ -78,6 +78,35 @@ impl LiveryScheme {
     pub const LS_FREIGHT_TRAM: Self = Self(22);
     /// Native `LS_END`.
     pub const LS_END: Self = Self(23);
+}
+
+/// `LiveryClass`: list of different livery classes, used only by the livery GUI.
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct LiveryClass(u8);
+crate::enum_type::impl_underlying!(LiveryClass, u8);
+
+impl LiveryClass {
+    /// Native `LC_OTHER`.
+    pub const LC_OTHER: Self = Self(0);
+    /// Native `LC_RAIL`.
+    pub const LC_RAIL: Self = Self(1);
+    /// Native `LC_ROAD`.
+    pub const LC_ROAD: Self = Self(2);
+    /// Native `LC_SHIP`.
+    pub const LC_SHIP: Self = Self(3);
+    /// Native `LC_AIRCRAFT`.
+    pub const LC_AIRCRAFT: Self = Self(4);
+    /// Native `LC_GROUP_RAIL`.
+    pub const LC_GROUP_RAIL: Self = Self(5);
+    /// Native `LC_GROUP_ROAD`.
+    pub const LC_GROUP_ROAD: Self = Self(6);
+    /// Native `LC_GROUP_SHIP`.
+    pub const LC_GROUP_SHIP: Self = Self(7);
+    /// Native `LC_GROUP_AIRCRAFT`.
+    pub const LC_GROUP_AIRCRAFT: Self = Self(8);
+    /// Native `LC_END`.
+    pub const LC_END: Self = Self(9);
 }
 
 /// `Livery::Flag`: the colours a livery sets.

@@ -89,13 +89,6 @@ impl FaceVars {
             size: vars.len(),
         }
     }
-    /// The variables.
-    #[expect(unsafe_code, reason = "a slice over a style of the constant table")]
-    fn vars(self) -> &'static [FaceVar] {
-        // SAFETY: Native code passes back a span `openttd_rust_face_vars` returned, or an
-        // empty one.
-        unsafe { crate::game_state::ffi_slice(self.data, self.size) }
-    }
 }
 
 /// A face style's label and variables.
@@ -111,7 +104,8 @@ pub(crate) struct FaceSpec {
     clippy::cast_possible_truncation,
     reason = "`static_cast<uint>` of the `size_t` count, which is four"
 )]
-pub(crate) fn get_num_company_manager_face_styles() -> u32 {
+#[must_use]
+pub fn get_num_company_manager_face_styles() -> u32 {
     ORIGINAL_FACES.len() as u32
 }
 
@@ -129,13 +123,15 @@ pub(crate) fn find_company_manager_face_label(label: &[u8]) -> Option<u32> {
 }
 
 /// `GetCompanyManagerFaceVars`: the face variables of a face style, none for an unknown one.
-pub(crate) fn get_company_manager_face_vars(style: u32) -> &'static [FaceVar] {
+#[must_use]
+pub fn get_company_manager_face_vars(style: u32) -> &'static [FaceVar] {
     get_company_manager_face_spec(style).map_or(&[], |spec| spec.face_vars)
 }
 
 impl FaceVar {
     /// Gets the company manager's face bits. Returns the requested bits.
-    fn get_bits(&self, cmf: &CompanyManagerFace) -> u32 {
+    #[must_use]
+    pub fn get_bits(&self, cmf: &CompanyManagerFace) -> u32 {
         gb(cmf.bits, self.offset, self.length)
     }
 
@@ -151,7 +147,7 @@ impl FaceVar {
         clippy::cast_sign_loss,
         reason = "`FaceVar::ChangeBits` holds the value in an `int8_t`, narrowing each `int` result, and `SetBits` converts it to its `uint` parameter."
     )]
-    fn change_bits(&self, cmf: &mut CompanyManagerFace, amount: i8) {
+    pub fn change_bits(&self, cmf: &mut CompanyManagerFace, amount: i8) {
         let mut val = (self.get_bits(cmf) as i8).wrapping_add(amount); // the new value for the cmfv
 
         // scales the new value to the correct scope
@@ -177,12 +173,21 @@ impl FaceVar {
         val.wrapping_mul(u32::from(self.valid_values))
             .wrapping_shr(u32::from(self.length))
     }
+
+    /// `FaceVar::GetSprite`: gets the sprite to draw.
+    /// Precondition: `self.r#type == FaceVarType::Sprite`.
+    #[must_use]
+    pub fn get_sprite(&self, cmf: &CompanyManagerFace) -> SpriteID {
+        native_assert!(self.r#type == FaceVarType::Sprite);
+        self.data.first_sprite.wrapping_add(self.get_bits(cmf))
+    }
 }
 
 /// Get a bitmask of currently active face variables.
 /// Face variables can be inactive due to toggles in the face variables.
 /// Returns the currently active face variables for the face.
-fn get_active_face_vars(cmf: &CompanyManagerFace, vars: &[FaceVar]) -> u64 {
+#[must_use]
+pub fn get_active_face_vars(cmf: &CompanyManagerFace, vars: &[FaceVar]) -> u64 {
     let mut active_vars = (1u64 << vars.len()) - 1;
 
     for var in vars {
@@ -221,7 +226,7 @@ pub(crate) fn is_valid_company_manager_face(cmf: &CompanyManagerFace) -> bool {
 
 /// Scales all company manager's face bits to the correct scope. `cmf` is the company
 /// manager's face to write the bits to.
-fn scale_all_company_manager_face_bits(cmf: &mut CompanyManagerFace, vars: &'static [FaceVar]) {
+pub fn scale_all_company_manager_face_bits(cmf: &mut CompanyManagerFace, vars: &'static [FaceVar]) {
     for var in active_vars(cmf, vars) {
         var.change_bits(cmf, 0);
     }
@@ -240,7 +245,10 @@ pub(crate) fn randomise_company_manager_face_bits(
 }
 
 /// Set a company face style. Changes both the style index and the label.
-pub(crate) fn set_company_manager_face_style(cmf: &mut CompanyManagerFace, style: u32) {
+///
+/// # Panics
+/// `style` is not an index in the constant table of face styles.
+pub fn set_company_manager_face_style(cmf: &mut CompanyManagerFace, style: u32) {
     let spec = get_company_manager_face_spec(style);
     native_assert!(spec.is_some());
 
@@ -259,6 +267,21 @@ pub(crate) fn randomise_company_manager_face(
     randomise_company_manager_face_bits(cmf, get_company_manager_face_vars(cmf.style), randomizer);
 }
 
+/// `RandomiseCompanyManagerFace(cmf, _interactive_random)`: completely randomise a company
+/// manager face, including style, using the client-side interactive random stream.
+#[expect(
+    unsafe_code,
+    reason = "passes `_interactive_random` to `randomise_company_manager_face`, which calls nothing else"
+)]
+pub fn randomise_company_manager_face_interactive(cmf: &mut CompanyManagerFace) {
+    // SAFETY: `randomise_company_manager_face` draws only through the passed `Randomizer`.
+    unsafe {
+        crate::random_func::with_interactive_random_stream(|r| {
+            randomise_company_manager_face(cmf, r);
+        });
+    }
+}
+
 /// Mask company manager face bits to ensure they are all within range.
 /// Note: does not update the `CompanyManagerFace` itself. Unused bits are cleared.
 /// Returns the masked face bits.
@@ -270,6 +293,18 @@ fn mask_company_manager_face_bits(cmf: &CompanyManagerFace, vars: &'static [Face
     }
 
     face.bits
+}
+
+/// `FormatCompanyManagerFaceCode`: get a face code representation of a company manager face.
+#[must_use]
+pub fn format_company_manager_face_code(cmf: &CompanyManagerFace) -> Vec<u8> {
+    let masked_face_bits =
+        mask_company_manager_face_bits(cmf, get_company_manager_face_vars(cmf.style));
+    let label = cmf.label();
+    let mut out = Vec::with_capacity(label.len() + 1 + 10);
+    out.extend_from_slice(label);
+    let _ = std::io::Write::write_fmt(&mut out, format_args!(":{masked_face_bits}"));
+    out
 }
 
 /// `consumer.TryReadIntegerBase<uint32_t>(10, true)`: the value and the bytes after it.
@@ -289,7 +324,8 @@ fn skip_blanks(src: &[u8]) -> &[u8] {
 }
 
 /// Parse a face code into a company manager face, or `None` if it could not be parsed.
-pub(crate) fn parse_company_manager_face_code(str: &[u8]) -> Option<CompanyManagerFace> {
+#[must_use]
+pub fn parse_company_manager_face_code(str: &[u8]) -> Option<CompanyManagerFace> {
     if str.is_empty() {
         return None;
     }
@@ -331,24 +367,6 @@ pub(crate) fn parse_company_manager_face_code(str: &[u8]) -> Option<CompanyManag
     Some(cmf)
 }
 
-/// `FaceVar::GetBits`.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
-pub extern "C" fn openttd_rust_face_get_bits(var: &FaceVar, cmf: &CompanyManagerFace) -> u32 {
-    var.get_bits(cmf)
-}
-
-/// `FaceVar::ChangeBits`.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
-pub extern "C" fn openttd_rust_face_change_bits(
-    var: &FaceVar,
-    cmf: &mut CompanyManagerFace,
-    amount: i8,
-) {
-    var.change_bits(cmf, amount);
-}
-
 /// `GetNumCompanyManagerFaceStyles`.
 #[unsafe(no_mangle)]
 #[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
@@ -363,27 +381,6 @@ pub extern "C" fn openttd_rust_face_vars(style: u32) -> FaceVars {
     FaceVars::of(get_company_manager_face_vars(style))
 }
 
-/// `GetActiveFaceVars`.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
-pub extern "C" fn openttd_rust_face_active(cmf: &CompanyManagerFace, vars: FaceVars) -> u64 {
-    get_active_face_vars(cmf, vars.vars())
-}
-
-/// `ScaleAllCompanyManagerFaceBits`.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
-pub extern "C" fn openttd_rust_face_scale(cmf: &mut CompanyManagerFace, vars: FaceVars) {
-    scale_all_company_manager_face_bits(cmf, vars.vars());
-}
-
-/// `SetCompanyManagerFaceStyle`.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
-pub extern "C" fn openttd_rust_face_style(cmf: &mut CompanyManagerFace, style: u32) {
-    set_company_manager_face_style(cmf, style);
-}
-
 /// `RandomiseCompanyManagerFace`.
 #[unsafe(no_mangle)]
 #[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
@@ -392,34 +389,6 @@ pub extern "C" fn openttd_rust_face_random(
     randomizer: &mut Randomizer,
 ) {
     randomise_company_manager_face(cmf, randomizer);
-}
-
-/// `MaskCompanyManagerFaceBits`.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
-pub extern "C" fn openttd_rust_face_mask(cmf: &CompanyManagerFace, vars: FaceVars) -> u32 {
-    mask_company_manager_face_bits(cmf, vars.vars())
-}
-
-/// `ParseCompanyManagerFaceCode`: whether `str` parsed, into `cmf`.
-///
-/// # Safety
-/// `str` is readable for its length.
-#[unsafe(no_mangle)]
-#[expect(
-    unsafe_code,
-    reason = "exports an unmangled C ABI symbol and reads the caller's bytes"
-)]
-pub unsafe extern "C" fn openttd_rust_face_parse_code(
-    str: ByteSpan,
-    cmf: &mut CompanyManagerFace,
-) -> u8 {
-    // SAFETY: The caller's contract.
-    let parsed = parse_company_manager_face_code(unsafe { str.bytes() });
-    if let Some(face) = parsed {
-        *cmf = face;
-    }
-    u8::from(parsed.is_some())
 }
 
 #[cfg(test)]

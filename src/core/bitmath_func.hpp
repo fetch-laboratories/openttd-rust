@@ -117,24 +117,6 @@ constexpr T ClrBit(T &x, const uint8_t y)
 }
 
 /**
- * Toggles a bit in a variable.
- *
- * This function toggles a bit in a variable. The variable is
- * changed and the value is also returned. Parameter y defines the bit
- * to toggle and starts at the LSB with 0.
- *
- * @param x The variable to toggle the bit
- * @param y The bit position to toggle
- * @pre y < sizeof(T) * 8
- * @return The new value of the old value with the bit toggled
- */
-template <typename T>
-constexpr T ToggleBit(T &x, const uint8_t y)
-{
-	return x = (T)(x ^ ((T)1U << y));
-}
-
-/**
  * Assigns a bit in a variable.
  *
  * This function assigns a single bit in a variable. The variable is

@@ -4,16 +4,12 @@
 #define RUST_VEHICLE_GUI_FFI_H
 #include "call_ffi.h"
 #include "../vehicle_type.h"
-#include <cstddef>
 #include <cstdint>
-struct Group;
 struct OpenTTDVehicle;
 struct Rect;
 struct OpenTTDWindow;
 struct VehicleCellSize;
 extern "C" {
-/** Fills the empty tree of groups `list` by functions that add a group with its indentation level, read that level at a place, and store the bitmask of where the levels continue there. */
-void OPENTTD_RUST_CALL openttd_rust_build_gui_group_list(void *list, bool fold, uint8_t owner, uint8_t veh_type, void (*push)(void *list, const Group *group, uint8_t indent) noexcept, uint8_t (*indent)(const void *list, size_t place) noexcept, void (*set_level_mask)(void *list, size_t place, uint16_t level_mask) noexcept);
 /** Draws an image of a vehicle chain of any type. */
 void OPENTTD_RUST_CALL openttd_rust_draw_vehicle_image(const OpenTTDVehicle *v, const Rect *r, uint32_t selection, EngineImageType image_type, int32_t skip, uint32_t drag_dest);
 void OPENTTD_RUST_CALL openttd_rust_get_vehicle_image_cell_size(uint8_t type, uint8_t image_type, VehicleCellSize *out);

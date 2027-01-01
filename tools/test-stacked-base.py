@@ -57,6 +57,7 @@ class Stack(unittest.TestCase):
         """A commit on `parent` that writes `path`."""
         if parent:
             self.git("checkout", "-q", "--detach", parent)
+        (self.root / path).parent.mkdir(parents=True, exist_ok=True)
         (self.root / path).write_text(text or path)
         self.git("add", ".")
         self.git("commit", "-qm", f"Add: {path}")
@@ -695,8 +696,50 @@ class StaleMergeTests(Stack):
         manifest = self.commit(self.MANIFEST, moved, both)
         named = "--features openttd-kernels/curl,openttd-kernels/lzo"
         feature = self.commit(self.WORKFLOW, manifest, named)
-        self.assertIn("rely on: lzo. Merge", self.refusal(feature))
+        self.assertIn("rely on: openttd-kernels/lzo. Merge", self.refusal(feature))
         self.assertEqual(self.refusal(feature, self.merge(feature, self.tree)), "")
+
+    def test_openttd_gui_features_are_checked_against_gui_manifest(self) -> None:
+        """#1755 / #1758: workflows naming `openttd-gui/<feat>` are checked
+        against `rust/openttd-gui/Cargo.toml`, even when `openttd-kernels` has
+        a feature of the same name or the stale merge lacks `openttd-gui` or
+        its `[features]` table."""
+        gui = "rust/openttd-gui/Cargo.toml"
+        # Base has `openttd-kernels/freetype`, and gains `openttd-gui/freetype`.
+        kernels = self.commit(
+            self.MANIFEST, self.base, "[features]\ncurl = []\nfreetype = []\n"
+        )
+        gui_manifest = self.commit(
+            gui, kernels, "[features]\nfreetype = ['openttd-kernels/freetype']\n"
+        )
+        named = "--features openttd-kernels/curl,openttd-gui/freetype"
+        tip = self.commit(self.WORKFLOW, gui_manifest, named)
+        # Stale merge without `rust/openttd-gui/Cargo.toml` at all is refused.
+        self.assertIn("rely on: openttd-gui/freetype. Merge", self.refusal(tip))
+        # Stale merge with `openttd-kernels/freetype` and a gui manifest without
+        # `[features]` (or without `freetype`) is still refused.
+        no_table = self.commit(gui, kernels, '[package]\nname = "openttd-gui"\n')
+        self.assertIn(
+            "rely on: openttd-gui/freetype. Merge",
+            self.refusal(tip, self.merge(no_table, self.tree)),
+        )
+        other_feature = self.commit(gui, kernels, "[features]\nnative-debug = []\n")
+        self.assertIn(
+            "rely on: openttd-gui/freetype. Merge",
+            self.refusal(tip, self.merge(other_feature, self.tree)),
+        )
+        # Missing features from both crates are reported together, sorted.
+        both_tip = self.commit(
+            self.WORKFLOW,
+            gui_manifest,
+            "--features openttd-kernels/curl,openttd-kernels/lzo,openttd-gui/freetype",
+        )
+        self.assertIn(
+            "rely on: openttd-gui/freetype, openttd-kernels/lzo. Merge",
+            self.refusal(both_tip),
+        )
+        # Once merged from the tip that adds `openttd-gui/freetype`, it passes.
+        self.assertEqual(self.refusal(tip, self.merge(tip, self.tree)), "")
 
 
 class EnqueueTests(Stack):

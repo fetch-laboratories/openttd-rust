@@ -1072,7 +1072,7 @@ def requestable(repository: str, args: argparse.Namespace) -> tuple[dict, str] |
 
 
 # A Cargo feature as the workflows' commands name it.
-FEATURE = re.compile(r"\bopenttd-kernels/([a-z0-9-]+)")
+FEATURE = re.compile(r"\b(openttd-(?:kernels|gui))/([a-z0-9-]+)")
 
 
 def refuse_stale_merge(repository: str, pr: int, merge: str) -> None:
@@ -1094,9 +1094,18 @@ def refuse_stale_merge(repository: str, pr: int, merge: str) -> None:
     if len(set(actions.split())) > 1:
         lacks.append("its .github/actions/")
     lines = run("grep", "-h", "-e", "--features", tip, "--", ".github/workflows")
-    manifest = run("show", f"{merge}:rust/openttd-kernels/Cargo.toml")
-    features = tomllib.loads(manifest)["features"]
-    lacks += sorted({*FEATURE.findall(lines)} - features.keys())
+    needed: dict[str, set[str]] = {}
+    for crate, feature in FEATURE.findall(lines):
+        needed.setdefault(crate, set()).add(feature)
+    manifests = vcs.blobs(
+        merge, (f"rust/{crate}/Cargo.toml" for crate in needed), cwd=CHECKOUT
+    )
+    for crate, want in sorted(needed.items()):
+        manifest = manifests.get(f"rust/{crate}/Cargo.toml", "")
+        features = tomllib.loads(manifest).get("features", {}) if manifest else {}
+        if not isinstance(features, dict):
+            features = {}
+        lacks.extend(f"{crate}/{name}" for name in sorted(want - features.keys()))
     if lacks:
         raise ValueError(
             f"GitHub's test merge of PR #{pr} lacks what {PROTECTED_REF}'s workflows "

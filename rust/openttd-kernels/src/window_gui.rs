@@ -236,6 +236,8 @@ impl WidgetDimensions {
 
     /// The aspect ratio of a button with an arrow to the left or right.
     pub(crate) const ASPECT_LEFT_RIGHT_BUTTON: f32 = 8.0 / 12.0;
+    /// `WidgetDimensions::ASPECT_TOGGLE_SIZE`: aspect ratio of the large/small toggle button.
+    pub const ASPECT_TOGGLE_SIZE: f32 = 12.0 / 14.0;
 
     /// Minimum width of a standard shade box widget.
     pub(crate) const WD_SHADEBOX_WIDTH: u32 = 12;
@@ -1000,6 +1002,17 @@ impl WindowRef {
     #[must_use]
     pub const fn as_ptr(self) -> *mut WindowRecord {
         self.0.as_ptr()
+    }
+
+    /// `static_cast<CompanyID>(this->window_number)`: the company this window displays.
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "static_cast<CompanyID>(this->window_number)"
+    )]
+    #[must_use]
+    pub fn company_number(self) -> CompanyID {
+        CompanyID::from_base(self.window_number().base() as u8)
     }
 
     record_accessors! {
