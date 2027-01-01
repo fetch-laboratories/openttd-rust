@@ -63,7 +63,7 @@ use crate::services::Services as Shared;
 use crate::services_assert::{native_assert, native_check};
 use crate::settings_type::{settings_client, settings_game};
 use crate::station_base::goods_entry::{
-    self, State as GoodsState, States as GoodsStates, convert_state,
+    self, State as GoodsState, States as GoodsStates,
 };
 use crate::station_base::{
     GoodsEntry, INITIAL_STATION_RATING, MAX_STATION_RATING, goods_node,
@@ -94,11 +94,6 @@ use crate::vehicle_type::VehicleType;
 use crate::widgets::WID_SV_ACCEPT_RATING_LIST;
 use crate::window_func::set_window_dirty;
 use crate::window_type::{WindowClass, WindowNumber};
-/// `GoodsEntry::ConvertState`.
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_goods_convert_state(status: u8) -> u8 {
-    convert_state(GoodsStates::from_base(status))
-}
 
 /// `HasBit(st->always_accepted, cargo)`.
 ///
@@ -314,11 +309,6 @@ pub(crate) unsafe fn acceptance_mask(st: *mut BaseStation) -> CargoTypes {
     }
     CargoTypes::from_base(mask)
 }
-/// Native facade for the canonical `GetAcceptanceMask` reducer.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_station_acceptance_mask(st: *mut BaseStation) -> u64 {
-    unsafe { acceptance_mask(st) }.base()
-}
 /// `TruncateCargo`: truncate the cargo by a specific amount.
 unsafe fn truncate_cargo(st: *mut BaseStation, cargo: CargoType, amount: u32, w: &World) {
     /* If truncating also punish the source stations' ratings to
@@ -455,14 +445,6 @@ pub(crate) unsafe fn update_station_acceptance(st: *mut BaseStation, show_msg: b
     }
     /* redraw the station view since acceptance changed */
     crate::station_cmd::set_station_widget_dirty(st, WID_SV_ACCEPT_RATING_LIST);
-}
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_station_acceptance(
-    st: *mut BaseStation,
-    world: *const World,
-    show: u8,
-) {
-    unsafe { update_station_acceptance(st, show != 0, &*world) };
 }
 /// `TriggerWatchedCargoCallbacks`: run the watched cargo callback for all houses in the
 /// catchment area.

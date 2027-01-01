@@ -34,69 +34,10 @@
 /* Instantiate RoadStopClass. */
 template class NewGRFClass<RoadStopSpec, RoadStopClassID, ROADSTOP_CLASS_MAX>;
 
-
-RoadStopScopeResolver::RoadStopScopeResolver(ResolverObject &ro, BaseStation *st, const RoadStopSpec *roadstopspec, TileIndex tile, RoadType roadtype, StationType type, uint8_t view)
-	: ScopeResolver(ro), state{tile, StationRecordOrNull(st), roadstopspec, CargoType{}, type, view, roadtype}
-{
-}
-
-RoadStopResolverObject::RoadStopResolverObject(const RoadStopSpec *roadstopspec, BaseStation *st, TileIndex tile, RoadType roadtype, StationType type, uint8_t view,
-		CallbackID callback, uint32_t param1, uint32_t param2)
-	: SpecializedResolverObject<StationRandomTriggers>(roadstopspec->grf_prop.grffile, callback, param1, param2), roadstop_scope(*this, st, roadstopspec, tile, roadtype, type, view)
-{
-	openttd_rust_roadstop_resolver_object(this->CommonState(), &this->roadstop_scope.state);
-}
-
-TownScopeResolver *RoadStopResolverObject::GetTown()
-{
-	return openttd_rust_roadstop_town(&this->roadstop_scope.state, this);
-}
-
-ScopeResolver *RoadStopResolverObject::GetScope(VarSpriteGroupScope scope, uint8_t)
-{
-	return openttd_rust_roadstop_scope(&this->roadstop_scope.state, this, &this->roadstop_scope, &this->default_scope, scope);
-}
-
-uint16_t GetRoadStopCallback(CallbackID callback, uint32_t param1, uint32_t param2, const RoadStopSpec *roadstopspec, BaseStation *st, TileIndex tile, RoadType roadtype, StationType type, uint8_t view, std::span<int32_t> regs100)
-{
-	return openttd_rust_roadstop_callback(callback, param1, param2, roadstopspec, StationRecordOrNull(st), tile.base(), roadtype, to_underlying(type), view, regs100.data(), regs100.size());
-}
-
-/**
- * Trigger road stop randomisation
- *
- * @param st the station being triggered
- * @param tile the exact tile of the station that should be triggered
- * @param trigger trigger type
- * @param cargo_type cargo type causing the trigger
- */
-void TriggerRoadStopRandomisation(BaseStation *st, TileIndex tile, StationRandomTrigger trigger, CargoType cargo_type)
-{
-	openttd_rust_roadstop_randomise(st->record, tile.base(), to_underlying(trigger), cargo_type);
-}
-
-const RoadStopSpec *GetRoadStopSpec(TileIndex t)
-{
-	return openttd_rust_roadstop_spec(t.base());
-}
-
-/**
- * Assign a previously allocated RoadStopSpec specindex to a Station.
- * @param spec RoadStopSpec to assign..
- * @param st Station to allocate it to.
- * @param specindex Spec index of allocation.
- */
-void AssignSpecToRoadStop(const RoadStopSpec *spec, BaseStation *st, uint8_t specindex)
-{
-	openttd_rust_roadstop_assign(spec, st->record, specindex);
-}
-
 const OpenTTDRoadStopResolverServices &GetRoadStopResolverServices() noexcept
 {
 	static_assert(CargoGRFFileProps::SG_DEFAULT_NA == NUM_CARGO + 2);
 	static const OpenTTDRoadStopResolverServices services{
-		.existing_town = [](ResolverObject *r) noexcept -> TownScopeResolver * { auto &town = static_cast<RoadStopResolverObject *>(r)->town_scope; return town.has_value() ? &*town : nullptr; },
-		.make_town = [](ResolverObject *r, Town *t, bool readonly) noexcept -> TownScopeResolver * { return &static_cast<RoadStopResolverObject *>(r)->town_scope.emplace(*r, t, readonly); },
 		.shared = &GetRustSharedServices(),
 	};
 	return services;

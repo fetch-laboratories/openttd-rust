@@ -22,8 +22,6 @@
 #include "newgrf_town.h"
 #include "road.h"
 
-#include "rust/roadstop_resolver_ffi.h"
-
 
 static const uint32_t ROADSTOP_CLASS_LABEL_DEFAULT = 'DFLT';
 static const uint32_t ROADSTOP_CLASS_LABEL_WAYPOINT = 'WAYP';
@@ -79,26 +77,6 @@ enum RoadStopView : uint8_t {
 	RSV_DRIVE_THROUGH_Y         = 5, ///< Drive through road stop, Y axis
 };
 
-/** Scope resolver for road stops. */
-struct RoadStopScopeResolver : public ScopeResolver {
-	mutable OpenTTDRoadStopScopeResolver state; ///< The Rust scope record, which holds the scope's members.
-
-	RoadStopScopeResolver(ResolverObject &ro, BaseStation *st, const RoadStopSpec *roadstopspec, TileIndex tile, RoadType roadtype, StationType type, uint8_t view = 0);
-
-};
-
-/** Road stop resolver. */
-struct RoadStopResolverObject : public SpecializedResolverObject<StationRandomTriggers> {
-	RoadStopScopeResolver roadstop_scope; ///< The stop scope resolver.
-	std::optional<TownScopeResolver> town_scope = std::nullopt; ///< The town scope resolver (created on the first call).
-
-	RoadStopResolverObject(const RoadStopSpec *roadstopspec, BaseStation *st, TileIndex tile, RoadType roadtype, StationType type, uint8_t view, CallbackID callback = CBID_NO_CALLBACK, uint32_t param1 = 0, uint32_t param2 = 0);
-
-	ScopeResolver *GetScope(VarSpriteGroupScope scope = VSG_SCOPE_SELF, uint8_t relative = 0) override;
-
-	TownScopeResolver *GetTown();
-};
-
 /* RoadStopSpec, the road stop specification, is defined in Rust (newgrf_roadstop.rs); a file's specs are Rust allocations. */
 struct GRFFile;
 struct SpriteGroup;
@@ -106,23 +84,5 @@ struct SpriteGroup;
 #include "abi-record-road_stop_spec.h"
 
 using RoadStopClass = NewGRFClass<RoadStopSpec, RoadStopClassID, ROADSTOP_CLASS_MAX>;
-
-uint16_t GetRoadStopCallback(CallbackID callback, uint32_t param1, uint32_t param2, const RoadStopSpec *roadstopspec, BaseStation *st, TileIndex tile, RoadType roadtype, StationType type, uint8_t view, std::span<int32_t> regs100 = {});
-
-uint8_t GetRoadStopTileAnimationSpeed(TileIndex tile);
-void TriggerRoadStopRandomisation(BaseStation *st, TileIndex tile, StationRandomTrigger trigger, CargoType cargo_type = INVALID_CARGO);
-
-const RoadStopSpec *GetRoadStopSpec(TileIndex t);
-void AssignSpecToRoadStop(const RoadStopSpec *spec, BaseStation *st, uint8_t specindex);
-
-/**
- * Test if a RoadStopClass is the waypoint class.
- * @param cls RoadStopClass to test.
- * @return true if the class is the waypoint class.
- */
-inline bool IsWaypointClass(const RoadStopClass &cls)
-{
-	return openttd_rust_is_waypoint_class(cls.global_id);
-}
 
 #endif /* NEWGRF_ROADSTATION_H */

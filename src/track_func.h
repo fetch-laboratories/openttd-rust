@@ -30,21 +30,6 @@ inline bool IsValidTrack(Track track)
 }
 
 /**
- * Convert an Axis to the corresponding Track
- * AXIS_X -> TRACK_X
- * AXIS_Y -> TRACK_Y
- * Uses the fact that they share the same internal encoding
- *
- * @param a the axis to convert
- * @return the track corresponding to the axis
- */
-inline Track AxisToTrack(Axis a)
-{
-	assert(IsValidAxis(a));
-	return (Track)a;
-}
-
-/**
  * Maps a Track to the corresponding TrackBits value
  * @param track the track to convert
  * @return the converted TrackBits value of the track

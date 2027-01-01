@@ -61,8 +61,6 @@
 #include "rust/services_linkgraph.h"
 #include "rust/vehicle_transaction_ffi.h"
 
-#include "rust/movement_ffi.h"
-
 #include "safeguards.h"
 
 const OpenTTDVehicleVisits &GetRustVehicleVisits() noexcept
@@ -193,20 +191,6 @@ OpenTTDVehicleSchedulerTables RustVehicleSchedulerTables(OpenTTDCommandCost *ref
 void VehicleEnterDepot(Vehicle *v)
 {
 	openttd_rust_visit_enter_depot(RustVehicle(v), &GetRustVehicleVisits());
-}
-
-/**
- * Call the tile callback function for a vehicle entering a tile
- * @param v    Vehicle entering the tile
- * @param tile Tile entered
- * @param x    X position
- * @param y    Y position
- * @return Some meta-data over the to be entered tile.
- * @see VehicleEnterTileStates to see what the bits in the return value mean.
- */
-VehicleEnterTileStates VehicleEnterTile(Vehicle *v, TileIndex tile, int x, int y)
-{
-	return VehicleEnterTileStates{openttd_rust_movement_enter(&GetRustMovementServices(), RustVehicle(v), tile.base(), x, y)};
 }
 
 /**

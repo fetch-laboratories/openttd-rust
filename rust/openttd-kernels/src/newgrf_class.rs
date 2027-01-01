@@ -605,20 +605,6 @@ pub extern "C" fn openttd_rust_roadstop_class_allocate(global_id: u32, tmax: u16
     )
     .index()
 }
-/// `NewGRFClass::Assign`.
-/// # Safety
-/// `spec` is a live native spec.
-#[expect(
-    unsafe_code,
-    reason = "exports an unmangled C ABI symbol and forwards a caller-checked pointer"
-)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_roadstop_class_assign(
-    spec: *mut crate::newgrf_roadstop::RoadStopSpec,
-) {
-    // SAFETY: The caller's spec contract.
-    unsafe { NewGRFClass::assign(spec) };
-}
 /// `NewGRFClass::classes`, which `Classes()` and `Get` read in place.
 #[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
 #[unsafe(no_mangle)]
@@ -652,15 +638,6 @@ pub extern "C" fn openttd_rust_roadstop_class_spec(
     index: u32,
 ) -> *const crate::newgrf_roadstop::RoadStopSpec {
     NewGRFClass::at(usize::from(class)).get_spec(index)
-}
-/// `NewGRFClass::GetByGrf`.
-#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_roadstop_class_by_grf(
-    grfid: u32,
-    local_id: u16,
-) -> *const crate::newgrf_roadstop::RoadStopSpec {
-    NewGRFClass::get_by_grf(grfid, local_id)
 }
 
 /// `NewGRFClass::Reset`.

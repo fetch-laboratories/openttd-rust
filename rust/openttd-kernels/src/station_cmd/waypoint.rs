@@ -8,7 +8,7 @@
 //! Complete waypoint command policy; shared station operations are called directly.
 //! Native pointers are opaque, synchronous and serialized by the game-state mutex.
 use super::{
-    BaseStation, CommandServicesTable, Cost, Ctx, JoiningStation, RoadStopCost, SignSearch,
+    BaseStation, Cost, Ctx, JoiningStation, RoadStopCost, SignSearch,
     TileArea, update_virt_coord,
 };
 use crate::base_station_base::{self, StationRectMode, Waypoint, is_in_use};
@@ -271,7 +271,6 @@ impl Ctx<'_> {
     /// valid tile to build a waypoint on it returns a valid `Axis`, otherwise an
     /// invalid one.
     fn get_axis_for_new_rail_waypoint(&self, tile: TileIndex) -> Axis {
-        w::hit(w::WAYPOINT_AXIS_RAIL);
         /* The axis for rail waypoints is easy. */
         let world = crate::map_func::World::new(self.shared);
         if world.is_rail_waypoint_tile(tile) {
@@ -293,7 +292,6 @@ impl Ctx<'_> {
     /// valid tile to build a waypoint on it returns a valid `Axis`, otherwise an
     /// invalid one.
     fn get_axis_for_new_road_waypoint(&self, tile: TileIndex) -> Axis {
-        w::hit(w::WAYPOINT_AXIS_ROAD);
         let world = crate::map_func::World::new(self.shared);
         /* The axis for existing road waypoints is easy. */
         if world.is_road_waypoint_tile(tile) {
@@ -314,7 +312,6 @@ impl Ctx<'_> {
     }
     /// `CmdRenameWaypoint`: rename a waypoint.
     fn cmd_rename_waypoint(&self, call: WaypointCall<'_>, args: CmdRenameWaypoint) {
-        w::hit(w::WAYPOINT_RENAME);
         let (out, flags) = (call.cost, call.flags);
         let wp = Waypoint::get_if_valid(self.shared, args.waypoint_id);
         if wp.is_null() {
@@ -359,7 +356,6 @@ impl Ctx<'_> {
         call: WaypointCall<'_>,
         args: CmdMoveWaypointName,
     ) -> StationID {
-        w::hit(w::WAYPOINT_MOVE_NAME);
         let (out, flags) = (call.cost, call.flags);
         let tile = args.tile;
         let wp = Waypoint::get_if_valid(self.shared, args.waypoint_id);
@@ -412,28 +408,6 @@ pub fn get_axis_for_new_rail_waypoint(tile: TileIndex) -> Axis {
 pub fn get_axis_for_new_road_waypoint(tile: TileIndex) -> Axis {
     Ctx::of_tables().get_axis_for_new_road_waypoint(tile)
 }
-/// # Safety
-/// The immutable native services and serialized map remain live.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_waypoint_rail_axis(
-    s: *const CommandServicesTable,
-    tile: u32,
-) -> u8 {
-    unsafe { Ctx::new(s) }
-        .get_axis_for_new_rail_waypoint(TileIndex::from_base(tile))
-        .to_underlying()
-}
-/// # Safety
-/// The immutable native services and serialized map remain live.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_waypoint_road_axis(
-    s: *const CommandServicesTable,
-    tile: u32,
-) -> u8 {
-    unsafe { Ctx::new(s) }
-        .get_axis_for_new_road_waypoint(TileIndex::from_base(tile))
-        .to_underlying()
-}
 
 impl Ctx<'_> {
     /// `FindDeletedWaypointCloseTo`: find a deleted waypoint close to a tile, with
@@ -459,9 +433,6 @@ impl Ctx<'_> {
             }
             let xy = base_station_base::xy(wp);
             let cur_dist = self.map().distance_manhattan(tile, xy);
-            if cur_dist == thres && !best.is_null() {
-                w::hit(w::WAYPOINT_TIE);
-            }
             if cur_dist < thres {
                 thres = cur_dist;
                 best = wp;
@@ -482,7 +453,6 @@ impl Ctx<'_> {
         axis: Axis,
         waypoint: &mut StationID,
     ) {
-        w::hit(w::WAYPOINT_VALIDATE);
         /* if waypoint is set, then we have special handling to allow building on top of already existing waypoints.
          * so waypoint points to StationID::Invalid() if we can build on any waypoint.
          * Or it points to a waypoint if we're only allowed to build on exactly that waypoint. */
@@ -564,7 +534,6 @@ impl Ctx<'_> {
     /// `CmdBuildRailWaypoint`: convert existing rail to a waypoint, e.g. build a
     /// waypoint station over a piece of rail.
     fn cmd_build_rail_waypoint(&self, call: WaypointCall<'_>, args: CmdBuildRailWaypoint) {
-        w::hit(w::WAYPOINT_BUILD_RAIL);
         let (cost, ret, flags) = (call.cost, call.ret, call.flags);
         let (start_tile, axis, width, height) =
             (args.start_tile, args.axis, args.width, args.height);
@@ -764,7 +733,6 @@ impl Ctx<'_> {
     fn cmd_build_road_waypoint(&self, call: WaypointCall<'_>, args: CmdBuildRoadWaypoint) {
         // Resolve at the first original access; the raw pointer retains no Rust borrow.
         let mut infrastructure_ptr: *mut CompanyInfrastructure = std::ptr::null_mut();
-        w::hit(w::WAYPOINT_BUILD_ROAD);
         let (cost, ret, flags) = (call.cost, call.ret, call.flags);
         let (start_tile, axis, width, height) =
             (args.start_tile, args.axis, args.width, args.height);

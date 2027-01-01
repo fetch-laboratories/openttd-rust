@@ -261,11 +261,8 @@ pub(crate) const CATCHMENT: crate::station::CatchmentServices =
 
 /// `crate::newgrf_roadstop::Services` with every callback unreachable.
 #[cfg(test)]
-pub(crate) const ROAD_STOPS: crate::newgrf_roadstop::Services = crate::newgrf_roadstop::Services {
-    existing_town: unreachable1,
-    make_town: unreachable3,
-    shared: ptr::null(),
-};
+pub(crate) const ROAD_STOPS: crate::newgrf_roadstop::Services =
+    crate::newgrf_roadstop::Services { shared: ptr::null() };
 
 /// `crate::objects::ObjectServices` with every callback unreachable.
 #[cfg(test)]

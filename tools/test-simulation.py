@@ -2382,7 +2382,6 @@ class LandscapeControlComparisonTests(unittest.TestCase):
     def test_capture_pair_enforces_candidate_witnesses_and_desync(self) -> None:
         """Reload preparation wires candidate witnesses and desync through capture_pair."""
         from simulation import roads as roads_module
-        from simulation import stations as stations_module
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -2424,47 +2423,40 @@ class LandscapeControlComparisonTests(unittest.TestCase):
                 role = "candidate" if executable == cand_bin else "reference"
                 seen.append((role, bool(scenario.get("witnesses")), desync))
                 run_dir.mkdir(parents=True, exist_ok=True)
-                (run_dir.parent / "stations.sav").write_bytes(b"OTTN")
                 return {
                     "dir": run_dir,
                     "exit": 0,
                     "log": [
-                        "STCMD complete",
-                        "STCMD resolver-roots false ordered purchase default",
-                        "STCMD resolver-parent-towns false station tile",
-                        "STCMD resolver-lifecycle false test execute reuse full partial clear",
                         "ROADCMD rng 0",
                     ],
                     "snapshots": [save],
                 }
 
-            # stations.prepare_commands for road-stops-reload must enable desync and
-            # candidate witnesses and fail when candidate writes no branch-witnesses.json.
-            station_scenario: dict[str, Any] = {
-                "name": "stations-commands-road-stops-reload",
-                "station_commands": "road-stops-reload",
+            # capture_pair with desync=True must wire candidate witnesses and desync.
+            capture_scenario: dict[str, Any] = {
+                "name": "capture-pair-desync",
                 "save": str(save),
                 "ticks": 1,
             }
-            with (
-                patch.object(stations_module, "read_save", return_value={}),
-                patch.object(
-                    simulate.Job,
-                    "prepared_console",
-                    return_value={"reference": ref_bin, "candidate": cand_bin},
-                ),
-                patch.object(game_module, "run_game", side_effect=fake_run),
-            ):
-                with self.assertRaisesRegex(RuntimeError, "branch-witnesses.json"):
-                    stations_module.prepare_commands(
-                        cast(Any, station_scenario),
-                        job,
-                        cast(Any, {"findings": {}, "problems": [], "stats": {}}),
-                    )
+            with patch.object(game_module, "run_game", side_effect=fake_run):
+                runs = job.capture_pair(
+                    lambda _role: cast(Any, capture_scenario),
+                    {"reference": ref_bin, "candidate": cand_bin},
+                    root / "out" / "capture",
+                    desync=True,
+                )
             self.assertEqual(
                 seen,
                 [("reference", False, True), ("candidate", True, True)],
             )
+            with self.assertRaisesRegex(RuntimeError, "branch-witnesses.json"):
+                simulate.branch_witnesses(
+                    cast(Any, {**capture_scenario, "witnesses": job.counts_witnesses()}),
+                    cast(Any, runs["candidate"]),
+                    "candidate",
+                    "station",
+                    ["stale_restrict"],
+                )
 
             # roads.prepare for roads-commands-reload must wire candidate witnesses.
             seen.clear()
