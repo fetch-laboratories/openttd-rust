@@ -1,5 +1,6 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 /** @file generation-console.hpp World generation through its own entry, its cancellations and callbacks, and heightmap inputs. */
+#include "debug.h"
 #include "heightmap.h"
 #include "landscape.h"
 #include "openttd.h"
@@ -8,8 +9,6 @@
 #include "error-messages-fixture.hpp"
 #include "strings_func.h"
 #include <fstream>
-extern "C" void __real__Z26SetGeneratingWorldProgress16GenWorldProgressj(GenWorldProgress, uint);
-extern "C" void __real__Z31IncreaseGeneratingWorldProgress16GenWorldProgress(GenWorldProgress);
 #ifdef WITH_RUST
 #include "rust/world_generation_ffi.h"
 #include "rust/landscape_generation_frame.hpp"
@@ -17,6 +16,8 @@ extern "C" void __real__Z31IncreaseGeneratingWorldProgress16GenWorldProgress(Gen
 #include "tests/world_generation_probe.hpp"
 static void GenerationSetAbort(GWAbortProc *proc) { openttd_test_world_set_abort_callback(proc); }
 #else
+extern "C" void __real__Z26SetGeneratingWorldProgress16GenWorldProgressj(GenWorldProgress, uint);
+extern "C" void __real__Z31IncreaseGeneratingWorldProgress16GenWorldProgress(GenWorldProgress);
 static void GenerationSetAbort(GWAbortProc *proc) { GenerateWorldSetAbortCallback(proc); }
 #endif
 static bool GenerationLoadHeightmap(DetailedFileType type, std::string_view filename)
@@ -72,8 +73,31 @@ static void GenerationOuterProgress(GenWorldProgress stage, bool set)
 	generation_storage->StoreValue(0, 33);
 	generation_target = -1;
 	GenerationSetAbort(GenerationOuterAbort);
-	HandleGeneratingWorldAbortion();
+#ifdef WITH_RUST
+	openttd_test_abort_generating_world();
+#else
+	AbortGeneratingWorld();
+#endif
 }
+static void GenerationObserveProgress(bool set, GenWorldProgress stage, uint total)
+{
+	if (generation_heightmap) {
+		if (set) {
+			fmt::print(stderr, "GENERATION progress set {} {}\n", stage, total);
+			if (stage == GWP_RIVER) GenerationSnapshot("heightmap-climate");
+		} else {
+			if (stage == GWP_LANDSCAPE) { ++generation_landscape_steps; GenerationSnapshot("heightmap-progress"); }
+			if (stage == GWP_RIVER) ++generation_river_steps;
+		}
+	}
+	GenerationOuterProgress(stage, set);
+}
+#ifdef WITH_RUST
+static uint8_t GenerationProgressObserver(uint8_t is_set, uint8_t raw_stage, uint32_t total) noexcept { GenerationObserveProgress(is_set != 0, static_cast<GenWorldProgress>(raw_stage), total); return 0; }
+#else
+extern "C" void __wrap__Z26SetGeneratingWorldProgress16GenWorldProgressj(GenWorldProgress stage, uint total) { GenerationObserveProgress(true, stage, total); __real__Z26SetGeneratingWorldProgress16GenWorldProgressj(stage, total); }
+extern "C" void __wrap__Z31IncreaseGeneratingWorldProgress16GenWorldProgress(GenWorldProgress stage) { GenerationObserveProgress(false, stage, 0); __real__Z31IncreaseGeneratingWorldProgress16GenWorldProgress(stage); }
+#endif
 #ifdef WITH_RUST
 /** One generation in a frame of its own. */
 static void GenerateWorld(GenWorldMode mode, uint size_x, uint size_y, bool reset_settings, GWDoneProc *const *callback)
@@ -131,9 +155,13 @@ static void GenerationLifecycle()
 	extern bool _in_modal_progress;
 	bool saved_exit = _exit_game;
 	AutoRestoreBackup<bool> modal(_in_modal_progress, false), dedicated(_network_dedicated, true);
+	AutoRestoreBackup<int> net_debug(_debug_net_level, 3);
 	_exit_game = false;
 	AutoRestoreBackup<SwitchMode> switching(_switch_mode, _switch_mode);
 	generation_lifecycle = true;
+#ifdef WITH_RUST
+	openttd_test_observe_generation_progress(GenerationProgressObserver);
+#endif
 	/* Kinds 16 to 19 are one heightmap world in each climate, with rivers. */
 	AutoRestoreBackup<LandscapeType> climate(_settings_game.game_creation.landscape, _settings_game.game_creation.landscape);
 	AutoRestoreBackup<uint8_t> rivers(_settings_game.game_creation.amount_of_rivers, _settings_game.game_creation.amount_of_rivers), length(_settings_game.game_creation.min_river_length, _settings_game.game_creation.min_river_length);
@@ -182,36 +210,22 @@ static void GenerationLifecycle()
 		if (kind == 12 || kind == 13) { Game::Uninitialize(true); GameConfig::GetConfig(GameConfig::SSS_FORCE_GAME)->Change(std::nullopt); }
 	}
 	GenerationCallbacks();
+#ifdef WITH_RUST
+	openttd_test_observe_generation_progress(nullptr);
+#endif
 	generation_lifecycle = false; generation_target = -1; generation_storage = nullptr;
 	_exit_game = saved_exit;
 	_game_mode = GM_NORMAL;
 	/* The enclosing new-game callback still owes its final progress increment. */
 	GenerationModal() = true;
+#ifdef WITH_RUST
+	openttd_test_set_generating_world_progress(GWP_GAME_START, 1);
+#else
 	SetGeneratingWorldProgress(GWP_GAME_START, 1);
+#endif
 	_current_company = _local_company = COMPANY_SPECTATOR;
 }
 
-extern "C" void __wrap__Z26SetGeneratingWorldProgress16GenWorldProgressj(GenWorldProgress stage, uint total)
-{
-	if (generation_heightmap) {
-		fmt::print(stderr, "GENERATION progress set {} {}\n", stage, total);
-		if (stage == GWP_RIVER) GenerationSnapshot("heightmap-climate");
-	}
-	GenerationOuterProgress(stage, true);
-	__real__Z26SetGeneratingWorldProgress16GenWorldProgressj(stage, total);
-}
-extern "C" void __wrap__Z31IncreaseGeneratingWorldProgress16GenWorldProgress(GenWorldProgress stage)
-{
-	if (generation_heightmap) {
-		if (stage == GWP_LANDSCAPE) {
-			++generation_landscape_steps;
-			GenerationSnapshot("heightmap-progress");
-		}
-		if (stage == GWP_RIVER) ++generation_river_steps;
-	}
-	GenerationOuterProgress(stage, false);
-	__real__Z31IncreaseGeneratingWorldProgress16GenWorldProgress(stage);
-}
 static std::array<uint32_t, 10> GenerationTile(Tile t)
 {
 	return {t.type(), t.height(), t.m2(), t.m1(), t.m3(), t.m4(), t.m5(), t.m6(), t.m7(), t.m8()};

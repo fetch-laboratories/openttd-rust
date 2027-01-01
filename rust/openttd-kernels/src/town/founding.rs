@@ -6,7 +6,7 @@
  */
 
 //! Complete town founding, placement and generation; owners are never borrowed
-//! across native callbacks. Cancellation returns to its native exception frame.
+//! across native callbacks. World-generation cancellation returns `Err(Failure::Abort)` directly in Rust.
 use super::record::get_cached_name;
 use super::update_town_virt_coord;
 use super::{
@@ -36,7 +36,6 @@ use crate::town_type::{MAX_LENGTH_TOWN_NAME_CHARS, RATING_INITIAL, TownExpandMod
 use crate::tree_map::TreeGround;
 use crate::witness as w;
 use std::cell::OnceCell;
-use std::ffi::c_void;
 
 use crate::error::{WarningLevel, show_error_message};
 use crate::news_func::add_tile_news_item;
@@ -59,10 +58,6 @@ use crate::town::TownDirectoryInvalidateWindowData;
 pub use crate::town_type::{TownFounding, TownLayout, TownSize};
 use crate::window_func::invalidate_window_data;
 use crate::window_type::{WindowClass, WindowNumber};
-#[repr(C)]
-pub struct Frame {
-    _private: [u8; 0],
-}
 crate::abi::service_table! {
     fn abi_service_table;
     /// The tables and native operations that founding a town uses.
@@ -76,10 +71,6 @@ crate::abi::service_table! {
         pub cost: *const CommandCostServices,
         /// The town table.
         pub growth: *const Leaves,
-        /// `IncreaseGeneratingWorldProgress(GWP_TOWN)`; false when it cancels.
-        pub increase_progress: extern "C" fn(*mut c_void) -> bool,
-        /// `SetGeneratingWorldProgress(GWP_TOWN, total)`; false when it cancels.
-        pub set_progress: extern "C" fn(*mut c_void, u32) -> bool,
         /// The shared table.
         pub shared: *const Services,
     }
@@ -822,32 +813,30 @@ fn found_town_news(current: CompanyID, town: TownID, tile: Tile) {
     crate::game::new_event(&ScriptEvent::town_founded(town));
 }
 /// # Safety
-/// As `generate_towns`; `result` is writable.
+/// As `generate_towns`.
+#[expect(unsafe_code, reason = "C ABI export calling generate_towns")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_town_generate_abi(
     s: *const FoundingServices,
     road: *const crate::road_cmd::CommandContext,
-    frame: *mut Frame,
     layout: TownLayout,
     has_number: bool,
     number: u32,
-    result: *mut bool,
 ) -> u8 {
     let context = FoundTownContext { s, road };
     let number = has_number.then_some(number);
-    u8::from(unsafe { generate_towns(context, frame, layout, number, &mut *result) })
+    // SAFETY: This function's contract; `s` and `road` remain live for the call.
+    u8::from(unsafe { generate_towns(context, layout, number) }.unwrap_or(false))
 }
 /// Generate towns for the Scenario Editor Random Towns button or world generation.
 /// `number == None` uses the game settings (`town_cmd.cpp::GenerateTowns`).
 /// # Safety
-/// Tables and native stack frames remain live; Only named progress services report cancellation; scratch drops before native rethrow.
+/// Tables remain live for the duration of the call.
 pub(crate) unsafe fn generate_towns(
     context: FoundTownContext,
-    frame: *mut Frame,
     layout: TownLayout,
     number: Option<u32>,
-    result: &mut bool,
-) -> bool {
+) -> Result<bool, crate::genworld::Failure> {
     let FoundTownContext { s, road } = context;
     let mut f = unsafe { Founding::new(&*s) };
     f.road = road;
@@ -867,9 +856,10 @@ pub(crate) unsafe fn generate_towns(
     total = crate::math::clamp(total, 1, u32::from(TownID::End.base()));
     let mut townnameparts = 0;
     let mut town_names = crate::townname_type::TownNames::new();
-    if !(f.s.set_progress)(frame.cast(), total) {
-        return false;
-    }
+    crate::genworld::set_generating_world_progress(
+        crate::genworld::GenWorldProgress::GWP_TOWN,
+        total,
+    )?;
     // Pre-populate the name list with the names of towns already on the map.
     for town in TOWN_POOL.iter() {
         // SAFETY: A live town, and the view of its name, copied before anything changes it.
@@ -891,9 +881,9 @@ pub(crate) unsafe fn generate_towns(
         let larger_towns = settings_game().economy.larger_towns.get();
         let city = larger_towns != 0
             && city_random_offset.wrapping_add(current_number) % u32::from(larger_towns) == 0;
-        if !(f.s.increase_progress)(frame.cast()) {
-            return false;
-        }
+        crate::genworld::increase_generating_world_progress(
+            crate::genworld::GenWorldProgress::GWP_TOWN,
+        )?;
         // Get a unique name for the town.
         // SAFETY: The local scratch set and result live for the call.
         if unsafe { Founding::generate_town_name(&raw mut town_names, &raw mut townnameparts) }
@@ -915,8 +905,7 @@ pub(crate) unsafe fn generate_towns(
     // Build the town k-d tree again to make sure it's well balanced
     crate::town::spatial::rebuild_town_kdtree(f.shared);
     if current_number != 0 {
-        *result = true;
-        return true;
+        return Ok(true);
     }
     // If current_number is still zero at this point, it means that not a single town has been created.
     // So give it a last try, but now more aggressive
@@ -947,8 +936,7 @@ pub(crate) unsafe fn generate_towns(
         );
     }
     // we are still without a town? we failed, simply
-    *result = success;
-    true
+    Ok(success)
 }
 
 /// Gameplay arguments of `town_cmd.cpp::CmdRenameTown`, in command order.

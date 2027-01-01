@@ -29,6 +29,7 @@ mod dock_gui;
 mod dropdown;
 mod engine_gui;
 mod error_gui;
+mod genworld_gui;
 mod goal_gui;
 mod graph_gui;
 mod group_gui;
@@ -173,6 +174,14 @@ static RUST_WINDOW_DESCS: &[(&str, u32, &RustWindowDesc)] = &[
     ("engine_gui.cpp", 0, &engine_gui::ENGINE_PREVIEW_DESC),
     ("error_gui.cpp", 0, &error_gui::ERRMSG_DESC),
     ("error_gui.cpp", 1, &error_gui::ERRMSG_FACE_DESC),
+    (
+        "genworld_gui.cpp",
+        0,
+        &genworld_gui::GENERATE_LANDSCAPE_DESC,
+    ),
+    ("genworld_gui.cpp", 1, &genworld_gui::HEIGHTMAP_LOAD_DESC),
+    ("genworld_gui.cpp", 2, &genworld_gui::CREATE_SCENARIO_DESC),
+    ("genworld_gui.cpp", 3, &genworld_gui::GENERATE_PROGRESS_DESC),
     ("goal_gui.cpp", 0, &goal_gui::GOALS_LIST_DESC),
     ("goal_gui.cpp", 1, &goal_gui::GOAL_QUESTION_LIST_DESC[0]),
     ("goal_gui.cpp", 2, &goal_gui::GOAL_QUESTION_LIST_DESC[1]),
@@ -422,6 +431,7 @@ static WINDOWS: RustWindows = RustWindows {
     show_engine_preview_window: engine_gui::show_engine_preview_window,
     show_error_message: error_gui::show_error_message,
     show_first_error: error_gui::show_first_error,
+    show_generate_world_progress: genworld_gui::show_generate_world_progress,
     show_goal_question: goal_gui::show_goal_question,
     show_industry_view_window: industry_gui::show_industry_view_window,
     show_join_status_window: network_gui::show_join_status_window,

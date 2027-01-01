@@ -12,6 +12,5 @@
 #include "../object_base.h"
 #include "../station_func.h"
 #include "../newgrf_object.h"
-#include "generation_services.hpp"
 #include <optional>
 #endif /* RUST_SERVICES_OBJECT_H */

@@ -7,7 +7,6 @@
 #include "landscape_command_ffi.h"
 #include "../genworld.h"
 #include "../fileio_type.h"
-struct OpenTTDGenerationFrame;
 struct OpenTTDGenerationLoop { OpenTTDTreeLoopSettings settings; const OpenTTDLandscapeLoopServices *services; };
 /** Uninterpreted stack capacity for one RunTileLoop's native tables. */
 struct alignas(16) OpenTTDGenerationLoopStorage { std::byte storage[1024]; };

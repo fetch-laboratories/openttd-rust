@@ -60,7 +60,7 @@ impl BorderFlag {
 pub struct BorderFlags(u8);
 crate::strong_typedef_type::impl_base!(BorderFlags, u8; from_base);
 
-crate::base_bitset_type::impl_enum_bitset!(BorderFlags, BorderFlag, u8; from_element, test);
+crate::base_bitset_type::impl_enum_bitset!(BorderFlags, BorderFlag, u8; EMPTY, from_element, test, flip);
 
 /// `BORDERFLAGS_ALL`: border on all sides.
 pub const BORDERFLAGS_ALL: BorderFlags = BorderFlags(

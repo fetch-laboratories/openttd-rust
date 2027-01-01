@@ -6,12 +6,14 @@
  */
 
 //! Initial industry probability, forced placement and weighted traversal, with scratch arrays
-//! on the invocation stack. Only progress cancellation returns early, to a native stack
-//! exception frame.
+//! on the invocation stack. Only progress cancellation returns early via [`Failure::Abort`].
 use super::{Services, TYPES, place_industry};
 use crate::company_func::{current_company, set_current_company};
 use crate::company_type::CompanyID;
 use crate::error::{WarningLevel, show_error_message};
+use crate::genworld::{
+    Failure, GenWorldProgress, increase_generating_world_progress, set_generating_world_progress,
+};
 use crate::industry_type::{IndustryID, IndustryType};
 use crate::industrytype::{self, CheckProc, IndustryBehaviour, IndustryBehaviours};
 use crate::newgrf_industries::IndustryAvailabilityCallType;
@@ -28,20 +30,6 @@ use crate::table::strings::{
 };
 
 pub use crate::industrytype::IndustrySpec as SpecHandle;
-#[repr(C)]
-pub struct OpenTTDIndustryGenerationContext {
-    _private: [u8; 0],
-}
-crate::abi::service_table! {
-    fn abi_service_table;
-    /// The progress calls of industry generation, false when the generation is aborted.
-    "OpenTTDIndustryGenerationServices" ["industry"] => pub struct GenerationServices {
-        /// `IncreaseGeneratingWorldProgress` of the land or water industries.
-        pub increase_progress: unsafe extern "C" fn(*mut OpenTTDIndustryGenerationContext, bool) -> bool,
-        /// `SetGeneratingWorldProgress` of the land or water industries.
-        pub set_progress: unsafe extern "C" fn(*mut OpenTTDIndustryGenerationContext, bool, u32) -> bool,
-    }
-}
 /// Original `GetScaledIndustryGenerationProbability`: compute the appearance probability for
 /// an industry during map creation. `water` selects land-based or water-based industry
 /// types, or both when `None`; `force_at_least_one` returns whether at least one instance
@@ -168,16 +156,19 @@ fn place_initial_industry(
     r#type: IndustryType,
     water: bool,
     try_hard: bool,
-    context: *mut OpenTTDIndustryGenerationContext,
     s: &Services,
-    g: &GenerationServices,
-) -> bool {
+) -> Result<(), Failure> {
     let cur_company = current_company();
     set_current_company(CompanyID::OWNER_NONE);
-    if !unsafe { (g.increase_progress)(context, water) } {
+    let stage = if water {
+        GenWorldProgress::GWP_WATER_INDUSTRY
+    } else {
+        GenWorldProgress::GWP_LAND_INDUSTRY
+    };
+    if let Err(err) = increase_generating_world_progress(stage) {
         // Native Backup<CompanyID> would restore during cancellation unwinding.
         set_current_company(cur_company);
-        return false;
+        return Err(err);
     }
     place_industry(
         r#type,
@@ -186,29 +177,21 @@ fn place_initial_industry(
         s,
     );
     set_current_company(cur_company);
-    true
+    Ok(())
 }
 /// Original `GenerateIndustries`: this function will create random industries during game
 /// creation. It will scale the amount of industries by mapsize and difficulty level.
-///
-/// # Safety
-/// Call-scoped native cancellation frame. Tables remain valid;
-/// cancellation callbacks catch only the named ordinary generation abort signal.
 // Keep the wanted-number services inside the source nonzero-total branch.
 #[allow(clippy::manual_checked_ops)]
 #[allow(
     clippy::cast_possible_truncation,
     reason = "GenerateIndustries keeps the original's implicit C++ integer conversions"
 )]
-pub(crate) unsafe fn generate_industries(
-    context: *mut OpenTTDIndustryGenerationContext,
-    s: &Services,
-    g: &GenerationServices,
-) -> bool {
+pub(crate) fn generate_industries(s: &Services) -> Result<(), Failure> {
     if crate::session::game_mode() != GameMode::GM_EDITOR
         && settings_game().difficulty.industry_density.get() == IndustryDensity::ID_FUND_ONLY
     {
-        return true; // No industries in the game.
+        return Ok(()); // No industries in the game.
     }
     // Get the probabilities for all industries. This is done first as we need the total of
     // both land and water for scaling later.
@@ -234,18 +217,18 @@ pub(crate) unsafe fn generate_industries(
             // Only place the forced ones
             total_amount = p.num_forced;
         }
-        if !unsafe { (g.set_progress)(context, water, total_amount) } {
-            return false;
-        }
+        let stage = if water {
+            GenWorldProgress::GWP_WATER_INDUSTRY
+        } else {
+            GenWorldProgress::GWP_LAND_INDUSTRY
+        };
+        set_generating_world_progress(stage, total_amount)?;
         // Try to build one industry per type independent of any probabilities
         for it in 0..IndustryType::NUM_INDUSTRYTYPES.base() {
             if p.force_one[usize::from(it)] {
                 native_assert!(s.assertions() => total_amount > 0);
                 total_amount = total_amount.wrapping_sub(1);
-                if !place_initial_industry(IndustryType::from_base(it), water, true, context, s, g)
-                {
-                    return false;
-                }
+                place_initial_industry(IndustryType::from_base(it), water, true, s)?;
             }
         }
         // Add the remaining industries according to their probabilities
@@ -258,13 +241,11 @@ pub(crate) unsafe fn generate_industries(
                 native_assert!(s.assertions() => it.base() < IndustryType::NUM_INDUSTRYTYPES.base());
             }
             native_assert!(s.assertions() => p.probs[usize::from(it.base())] > 0);
-            if !place_initial_industry(it, water, false, context, s, g) {
-                return false;
-            }
+            place_initial_industry(it, water, false, s)?;
         }
     }
     super::industry_build_data_reset();
-    true
+    Ok(())
 }
 /// Original `CheckIndustries`: verify whether the generated industries are complete, and
 /// warn the user if not. The tables and returned immutable specs remain live for
@@ -337,12 +318,6 @@ mod tests {
     extern "C" fn catchment() -> *const crate::station::CatchmentServices {
         CATCHMENT.get()
     }
-    unsafe extern "C" fn increase_progress(
-        _: *mut OpenTTDIndustryGenerationContext,
-        _: bool,
-    ) -> bool {
-        true
-    }
     extern "C" fn commands() -> &'static crate::services::CommandServices {
         const COMMANDS: crate::services::CommandServices = crate::services::CommandServices {
             cost: &crate::test_kit::FAKE_COMMAND_COSTS,
@@ -397,20 +372,13 @@ mod tests {
         unsafe { *spec_ptr = test_spec };
     }
 
-    fn make_placement_services(
-        shared: &'static crate::services::Services,
-    ) -> (Services, GenerationServices) {
+    fn make_placement_services(shared: &'static crate::services::Services) -> Services {
         settings_game().construction.freeform_edges.set(true);
         let resolver = crate::test_kit::leak(resolver::ResolverServices {
             shared,
             ..crate::test_tables::INDUSTRY_RESOLVER
         });
-        let services = Services { resolver, shared };
-        let generation = GenerationServices {
-            set_progress: crate::test_tables::unreachable3,
-            increase_progress,
-        };
-        (services, generation)
+        Services { resolver, shared }
     }
 
     /// `PlaceInitialIndustry` forwards `IACT_MAPGENERATION` through `place_industry` and
@@ -431,7 +399,7 @@ mod tests {
             shared,
             ..crate::test_tables::CATCHMENT
         }));
-        let (services, generation) = make_placement_services(shared);
+        let services = make_placement_services(shared);
         install_location_test_spec();
 
         OBSERVED_CREATION_TYPES.with_borrow_mut(Vec::clear);
@@ -444,14 +412,10 @@ mod tests {
         crate::news_func::testing::take();
 
         for try_hard in [true, false] {
-            assert!(place_initial_industry(
-                TEST_TYPE,
-                false,
-                try_hard,
-                ptr::null_mut(),
-                &services,
-                &generation,
-            ));
+            assert_eq!(
+                place_initial_industry(TEST_TYPE, false, try_hard, &services),
+                Ok(())
+            );
         }
 
         let expected = u32::from(IndustryAvailabilityCallType::IACT_MAPGENERATION.to_underlying());
@@ -467,21 +431,23 @@ mod tests {
         /// The call of each kind that cancels, counted from 1.
         static CANCEL: Cell<(usize, u32)> = const { Cell::new((0, 0)) };
     }
-    unsafe extern "C" fn set_total(
-        _: *mut OpenTTDIndustryGenerationContext,
-        water: bool,
-        total: u32,
-    ) -> bool {
-        assert_eq!(current_company(), CompanyID::from_base(9));
-        SETS.with_borrow_mut(|s| {
-            s.push((water, total));
-            s.len() != CANCEL.get().0
-        })
-    }
-    unsafe extern "C" fn increase(_: *mut OpenTTDIndustryGenerationContext, _: bool) -> bool {
-        assert_eq!(current_company(), CompanyID::OWNER_NONE);
-        INCREASES.set(INCREASES.get() + 1);
-        INCREASES.get() != CANCEL.get().1
+    extern "C" fn observe_industry_progress(is_set: u8, stage: u8, total: u32) -> u8 {
+        let water = match GenWorldProgress::from_underlying(stage) {
+            GenWorldProgress::GWP_LAND_INDUSTRY => false,
+            GenWorldProgress::GWP_WATER_INDUSTRY => true,
+            _ => unreachable!("unexpected industry generation progress stage"),
+        };
+        if is_set != 0 {
+            assert_eq!(current_company(), CompanyID::from_base(9));
+            u8::from(SETS.with_borrow_mut(|s| {
+                s.push((water, total));
+                s.len() == CANCEL.get().0
+            }))
+        } else {
+            assert_eq!(current_company(), CompanyID::OWNER_NONE);
+            INCREASES.set(INCREASES.get() + 1);
+            u8::from(INCREASES.get() == CANCEL.get().1)
+        }
     }
 
     /// Make the types 0 and 1 available with one empty layout, 1 on water, and no other type.
@@ -546,8 +512,8 @@ mod tests {
         }));
         crate::window_func::testing::take();
         crate::news_func::testing::take();
-        let (services, mut generation) = make_placement_services(shared);
-        (generation.set_progress, generation.increase_progress) = (set_total, increase);
+        let services = make_placement_services(shared);
+        crate::genworld::set_progress_observer(Some(observe_industry_progress));
         install_two_types();
         let towns = crate::town::record::fixture::TestTowns::new();
         let town = towns.add_at(0, |_| ());
@@ -568,8 +534,7 @@ mod tests {
             INCREASES.set(0);
             // SAFETY: The builder's live field, which the process's one test reaches.
             unsafe { *crate::industry::wanted_inds() = 123 };
-            // SAFETY: The test's live tables; the callbacks take no context.
-            let complete = unsafe { generate_industries(ptr::null_mut(), &services, &generation) };
+            let complete = generate_industries(&services).is_ok();
             let sets = SETS.take();
             assert_eq!((complete, current_company().base()), (cancel == (0, 0), 9));
             assert_eq!((sets.len(), INCREASES.get()), calls);

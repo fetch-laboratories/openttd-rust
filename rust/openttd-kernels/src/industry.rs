@@ -87,7 +87,7 @@ mod construction;
 pub use construction::{CargoLists, ConstructionRequest, LayoutHandle, LayoutTile};
 pub(crate) use construction::{do_create_new_industry, layout_tile};
 pub(crate) mod generation;
-pub use generation::{GenerationServices, OpenTTDIndustryGenerationContext, SpecHandle};
+pub use generation::SpecHandle;
 pub(crate) use generation::{check_industries, generate_industries};
 pub(crate) mod policy;
 pub use policy::Servicing;

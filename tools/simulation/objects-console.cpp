@@ -8,17 +8,22 @@
 /** @file objects-console.cpp Identical inputs to unchanged original and Rust-backed bodies. */
 #include "stdafx.h"
 #include "genworld.h"
+#ifndef WITH_RUST
 void ObjectProbeSetProgress(GenWorldProgress, uint);
 void ObjectProbeIncreaseProgress(GenWorldProgress);
 #define SetGeneratingWorldProgress ObjectProbeSetProgress
 #define IncreaseGeneratingWorldProgress ObjectProbeIncreaseProgress
+#endif
 #include "object_cmd.cpp"
+#ifndef WITH_RUST
 #undef SetGeneratingWorldProgress
 #undef IncreaseGeneratingWorldProgress
+#endif
 #include "console_internal.h"
 #include "saveload/saveload.h"
 #ifdef WITH_RUST
 #include "rust/world_generation_ffi.h"
+#include "tests/world_generation_probe.hpp"
 using HiddenObjectArea = OpenTTDObjectHiddenArea;
 static HiddenObjectArea HideObjectForTunnel(TileIndex t) { return openttd_rust_object_tunnel_hide(t.base(), Map::LogX()); }
 static void RestoreObjectFirstTile(HiddenObjectArea h) { openttd_rust_object_restore_first(h); }
@@ -46,6 +51,7 @@ static uint32_t FixtureGetVariable(const ObjectScopeResolver &scope, uint8_t var
 static uint32_t FixtureGetVariable(const ObjectScopeResolver &scope, uint8_t var, uint32_t param, bool &available) { return scope.GetVariable(var, param, available); }
 #endif
 static int cancellation = -1;
+#ifndef WITH_RUST
 void ObjectProbeSetProgress(GenWorldProgress kind, uint total)
 {
 	if (cancellation == 0) throw AbortGenerateWorldSignal{};
@@ -56,6 +62,7 @@ void ObjectProbeIncreaseProgress(GenWorldProgress kind)
 	if (cancellation == 1) throw AbortGenerateWorldSignal{};
 	IncreaseGeneratingWorldProgress(kind);
 }
+#endif
 static void Result(const char *name, const CommandCost &cost)
 {
 	fmt::print(stderr, "OBJECT cost {} {} {} {}\n", name, cost.Succeeded(), cost.GetCost(), cost.GetErrorMessage());
@@ -351,18 +358,18 @@ static bool ObjectsScenario(std::span<std::string_view> args)
 		Backup<bool> generating(_generating_world, true);
 		for (cancellation = 0; cancellation < 2; cancellation++) {
 			bool caught = false;
-			try {
 #ifdef WITH_RUST
-				static struct { std::exception_ptr cancellation; } thrown;
-				OpenTTDWorldServices world{};
-				world.increase_progress = [](OpenTTDWorldFrame *, uint8_t cls) noexcept { return RunGenerationProgress(&thrown, [=] { ObjectProbeIncreaseProgress(static_cast<GenWorldProgress>(cls)); }); };
-				world.set_progress = [](OpenTTDWorldFrame *, uint8_t cls, uint32_t total) noexcept { return RunGenerationProgress(&thrown, [=] { ObjectProbeSetProgress(static_cast<GenWorldProgress>(cls), total); }); };
-				CommandCost out, tmp, aux;
-				if (!openttd_test_object_generate(&GetRustObjectServices(), &world, RustCommandCost(&out), RustCommandCost(&tmp), RustCommandCost(&aux))) std::rethrow_exception(thrown.cancellation);
+			openttd_test_observe_generation_progress([](uint8_t is_set, uint8_t, uint32_t) noexcept -> uint8_t {
+				return (cancellation == 0 && is_set != 0) || (cancellation == 1 && is_set == 0);
+			});
+			CommandCost out, tmp, aux;
+			caught = openttd_test_object_generate(&GetRustObjectServices(), RustCommandCost(&out), RustCommandCost(&tmp), RustCommandCost(&aux)) == 0;
+			openttd_test_observe_generation_progress(nullptr);
 #else
+			try {
 				GenerateObjects();
-#endif
 			} catch (AbortGenerateWorldSignal &) { caught = true; }
+#endif
 			fmt::print(stderr, "OBJECT cancellation {} {}\n", cancellation, caught);
 		}
 		cancellation = -1;

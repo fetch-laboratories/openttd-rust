@@ -10,8 +10,8 @@
 //! Flooding, the `NewGRF` ambient callback and the nested landscape clear may reenter tree
 //! entries but cannot reset or load the map, so a view lives for its entry. A world-generation
 //! progress update yields the game-state mutex: generation builds a new view after each one. A
-//! generation abort is the one C++ exception: its progress service reports it and the entry
-//! returns. Each setting is read at the original's observation point.
+//! generation abort returns `Err(Failure::Abort)` directly in Rust. Each setting is read at the
+//! original's observation point.
 #![allow(
     unsafe_code,
     clippy::many_single_char_names,
@@ -131,14 +131,10 @@ impl LoopSettings {
 }
 
 /// Tree services: the native `sinf` and `cosf` that keep grove shapes identical across
-/// platforms, and the generation progress updates. `progress` and `progress_total` return true
-/// when world generation was aborted; C++ then holds the exception and rethrows it after the
-/// entry returns.
+/// platforms.
 #[repr(C)]
 pub struct TreeServices {
     pub cos: extern "C" fn(f32) -> f32,
-    pub progress: extern "C" fn() -> bool,
-    pub progress_total: extern "C" fn(u32) -> bool,
     pub sin: extern "C" fn(f32) -> f32,
 }
 
@@ -511,7 +507,11 @@ fn place_tree_groups(c: &Trees, num_groups: u32) -> bool {
         create_random_star_shaped_polygon(c, GROVE_RADIUS.cast_signed(), &mut grove);
 
         for _ in 0..DEFAULT_TREE_STEPS {
-            if (c.t.progress)() {
+            if crate::genworld::increase_generating_world_progress(
+                crate::genworld::GenWorldProgress::GWP_TREE,
+            )
+            .is_err()
+            {
                 return true;
             }
             let w = World::new(c.s);
@@ -598,7 +598,11 @@ pub(crate) fn place_trees_randomly(c: &Trees) -> bool {
             let r = random_func::random();
             let tile = w.dimensions.random_tile_seed(w.size_y(), r);
 
-            if (c.t.progress)() {
+            if crate::genworld::increase_generating_world_progress(
+                crate::genworld::GenWorldProgress::GWP_TREE,
+            )
+            .is_err()
+            {
                 return true;
             }
             let w = World::new(s);
@@ -657,7 +661,11 @@ pub(crate) fn place_trees_randomly(c: &Trees) -> bool {
             let r = random_func::random();
             let tile = w.dimensions.random_tile_seed(w.size_y(), r);
 
-            if (c.t.progress)() {
+            if crate::genworld::increase_generating_world_progress(
+                crate::genworld::GenWorldProgress::GWP_TREE,
+            )
+            .is_err()
+            {
                 return true;
             }
             let w = World::new(s);
@@ -793,7 +801,12 @@ pub(crate) fn generate_trees(c: &Trees) -> bool {
         scale_by_size(gb(random_func::random(), 0, 5) + 25)
     };
     total = total.wrapping_add(num_groups.wrapping_mul(u32::from(DEFAULT_TREE_STEPS)));
-    if (c.t.progress_total)(total) {
+    if crate::genworld::set_generating_world_progress(
+        crate::genworld::GenWorldProgress::GWP_TREE,
+        total,
+    )
+    .is_err()
+    {
         return true;
     }
 
@@ -1482,13 +1495,21 @@ pub(crate) unsafe fn tick(services: *const TreeServices, shared: *const Services
     on_tick_trees(&unsafe { Trees::new(services, shared) });
 }
 
-/// `GenerateTrees` from world generation; true when a progress service reported a
-/// world-generation abort.
+/// `GenerateTrees` from world generation; returns `Err(Failure::Abort)` when generation was
+/// aborted.
 /// # Safety
 /// Tables are live and immutable; game thread only. Services are `noexcept`.
-pub(crate) unsafe fn generate(services: *const TreeServices, shared: *const Services) -> bool {
+#[expect(unsafe_code, reason = "constructs Trees over caller's live tables")]
+pub(crate) unsafe fn generate(
+    services: *const TreeServices,
+    shared: *const Services,
+) -> Result<(), crate::genworld::Failure> {
     // SAFETY: The caller supplies live immutable tables for this serialized entry.
-    generate_trees(&unsafe { Trees::new(services, shared) })
+    if generate_trees(&unsafe { Trees::new(services, shared) }) {
+        Err(crate::genworld::Failure::Abort)
+    } else {
+        Ok(())
+    }
 }
 
 /// The process-lifetime tables of the trees.
@@ -1527,8 +1548,6 @@ crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDTreeServices" ["probe"] => crate::trees::TreeServices {
         cos,
-        progress,
-        progress_total,
         sin,
     };
     "OpenTTDTreeLoopSettings" ["probe"] => LoopInputs {

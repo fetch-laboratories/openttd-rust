@@ -72,24 +72,8 @@ enum GenWorldProgress : uint8_t {
 	GWP_CLASS_COUNT
 };
 
-/** Named ordinary cancellation signal; never unwinds through Rust. */
-class AbortGenerateWorldSignal { };
-
 /* genworld.cpp */
-void AbortGeneratingWorld();
-bool IsGeneratingWorldAborted();
-void HandleGeneratingWorldAbortion();
 void LoadTownData();
-
-/* genworld_gui.cpp */
-void SetNewLandscapeType(LandscapeType landscape);
-void SetGeneratingWorldProgress(GenWorldProgress cls, uint total);
-void IncreaseGeneratingWorldProgress(GenWorldProgress cls);
-void PrepareGenerateWorldProgress();
-void ShowGenerateWorldProgress();
-void StartNewGameWithoutGUI(uint32_t seed);
-void ShowCreateScenario();
-void StartScenarioEditor();
 
 static_assert(sizeof(bool) == 1 && alignof(bool) == 1);
 extern "C" bool _generating_world; ///< Whether we are generating the map or not; Rust's static (genworld.rs).
