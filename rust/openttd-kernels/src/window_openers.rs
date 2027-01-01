@@ -17,29 +17,19 @@ use crate::company_type::CompanyID;
 use crate::fileio_type::AbstractFileType;
 use crate::fileio_type::SaveLoadOperation;
 use crate::game_state::ServiceSlot;
-use crate::geometry_type::Point;
 use crate::industry_type::IndustryType;
-use crate::tcp_content_type::ContentInfo;
-use crate::tcp_content_type::ContentType;
 use crate::town_type::TownID;
 use crate::vehicle::VehicleRef;
 use crate::window::rust_window::assert_none_borrowed;
 use crate::window_gui::WindowRecord;
-use crate::window_gui::WindowRef;
 use std::ffi::c_void;
 
 crate::abi::service_table! {
     fn abi_service_table;
     /// The functions of C++ windows.
     "OpenTTDWindowOpeners" ["window_openers"] => pub struct Openers {
-        /// `BuildContentTypeStringList()`.
-        pub build_content_type_string_list: extern "C" fn(),
-        /// `BuildIndustriesLegend()`.
-        pub build_industries_legend: extern "C" fn(),
         /// `ChangeMusicSet(index)`.
         pub change_music_set: extern "C" fn(i32),
-        /// `GetSmallMapStationMiddle(w, x, y)`, writing `x` and `y` into the last two arguments.
-        pub get_small_map_station_middle: extern "C" fn(*const WindowRecord, i32, i32, *mut i32, *mut i32),
         /// `InitializeMusic()`.
         pub initialize_music: extern "C" fn(),
         /// `InitializeScriptGui()`.
@@ -68,30 +58,18 @@ crate::abi::service_table! {
         pub show_industry_cargoes_window: extern "C" fn(IndustryType),
         /// `ShowMusicWindow()`.
         pub show_music_window: extern "C" fn(),
-        /// `ShowNetworkContentListWindow(cv, type1, type2)`. Each pointer in `infos[..count]` came
-        /// from `Box::into_raw(Box::new(ContentInfo))` and is adopted into a `ContentVector` (or
-        /// `nullptr` when `count == 0`).
-        pub show_network_content_list_window: extern "C" fn(*const *mut ContentInfo, usize, ContentType, ContentType),
         /// `ShowOrdersWindow(v)`.
         pub show_orders_window: extern "C" fn(VehicleRef),
         /// `ShowSaveLoadDialog(abstract_filetype, fop)`.
         pub show_save_load_dialog: extern "C" fn(AbstractFileType, SaveLoadOperation),
         /// `ShowScriptDebugWindow(show_company, new_window)`.
         pub show_script_debug_window: extern "C" fn(CompanyID, bool),
-        /// `ShowSmallMap()`.
-        pub show_small_map: extern "C" fn(),
         /// `ShowSubsidiesList()`.
         pub show_subsidies_list: extern "C" fn(),
-        /// `ShowSurveyResultTextfileWindow(parent)`.
-        pub show_survey_result_textfile_window: extern "C" fn(*mut WindowRecord),
-        /// `ShowTimetableWindow(v)`.
-        pub show_timetable_window: extern "C" fn(VehicleRef),
         /// `ShowTownDirectory()`.
         pub show_town_directory: extern "C" fn(),
         /// `ShowTownViewWindow(town)`.
         pub show_town_view_window: extern "C" fn(TownID),
-        /// `SmallMapWindow::SmallMapCenterOnCurrentPos()` of the small map, if it is open.
-        pub small_map_center_on_current_pos: extern "C" fn(),
         /// `StartNewGameWithoutGUI(seed)`.
         pub start_new_game_without_gui: extern "C" fn(u32),
         /// `StartScenarioEditor()`.
@@ -122,22 +100,6 @@ pub(crate) fn openers() -> &'static Openers {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_window_openers_bind(openers: *const Openers) {
     OPENERS.exchange(openers);
-}
-
-/// `SmallMapWindow::SmallMapCenterOnCurrentPos` (`smallmap_gui.cpp`): center the small map on the
-/// current center of the viewport, if it is open.
-pub(crate) fn small_map_center_on_current_pos() {
-    (openers().small_map_center_on_current_pos)();
-}
-
-/// `GetSmallMapStationMiddle` (`smallmap_gui.h`): remap a Rust-computed station tile centre
-/// `(x, y)` into smallmap screen coordinates. It enters no window, so `LinkGraphOverlay` may call
-/// it while drawing or rebuilding its cache. It goes with `#1516` PR 3.
-#[must_use]
-pub(crate) fn get_small_map_station_middle(w: WindowRef, x: i32, y: i32) -> Point {
-    let (mut out_x, mut out_y) = (0, 0);
-    (table().get_small_map_station_middle)(w.as_ptr(), x, y, &raw mut out_x, &raw mut out_y);
-    Point { x: out_x, y: out_y }
 }
 
 /// `ShowTownViewWindow` (`town.h`): opens the window of a town.
@@ -199,20 +161,9 @@ pub fn show_script_debug_window(show_company: CompanyID, new_window: bool) {
     (openers().show_script_debug_window)(show_company, new_window);
 }
 
-/// `ShowSmallMap` (`smallmap_gui.h`): open the small map. It goes with #1516.
-pub fn show_small_map() {
-    (openers().show_small_map)();
-}
-
 /// `ShowSubsidiesList` (`gui.h`): open the list of subsidies. It goes with #1514.
 pub fn show_subsidies_list() {
     (openers().show_subsidies_list)();
-}
-
-/// `ShowTimetableWindow` (`gui.h`): open the window with the timetable of a vehicle. It goes with
-/// #1512.
-pub fn show_timetable_window(v: VehicleRef) {
-    (openers().show_timetable_window)(v);
 }
 
 /// `ShowTownDirectory` (`gui.h`): open the town directory. It goes with #1514.
@@ -225,37 +176,8 @@ pub fn start_scenario_editor() {
     (openers().start_scenario_editor)();
 }
 
-/// `ShowNetworkContentListWindow` (`network/network_content.h`): show the content list window
-/// with the given records (empty to search by `type1` and `type2` instead). It goes with #1519.
-pub fn show_network_content_list_window(
-    content: Vec<Box<ContentInfo>>,
-    type1: ContentType,
-    type2: ContentType,
-) {
-    let infos: Vec<*mut ContentInfo> = content.into_iter().map(Box::into_raw).collect();
-    (openers().show_network_content_list_window)(infos.as_ptr(), infos.len(), type1, type2);
-}
-
-/// `BuildContentTypeStringList` (`network/network_content_gui.h`): update the content-type string
-/// list after a language change. It goes with #1519 PR 3.
-pub(crate) fn build_content_type_string_list() {
-    (openers().build_content_type_string_list)();
-}
-
-/// `BuildIndustriesLegend` (`smallmap_gui.h`): update the industry legend for the small map. It
-/// goes with #1516 PR 3.
-pub(crate) fn build_industries_legend() {
-    (openers().build_industries_legend)();
-}
-
 /// `ChangeMusicSet` (`settings_gui.h`): switch to the music set at `index`. It goes with #1510
 /// PR 2.
 pub fn change_music_set(index: i32) {
     (openers().change_music_set)(index);
-}
-
-/// `ShowSurveyResultTextfileWindow` (`network/network_gui.h`): show the preview of the survey
-/// result. It goes with #1519 PR 3.
-pub fn show_survey_result_textfile_window(parent: WindowRef) {
-    (openers().show_survey_result_textfile_window)(parent.as_ptr());
 }

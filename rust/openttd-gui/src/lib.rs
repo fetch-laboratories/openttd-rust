@@ -14,6 +14,8 @@
 mod aircraft_gui;
 mod airport_gui;
 mod autoreplace_gui;
+#[cfg(any(windows, feature = "freetype"))]
+mod bootstrap_gui;
 mod bridge_gui;
 mod build_vehicle_gui;
 mod company_gui;
@@ -45,6 +47,7 @@ mod newgrf_debug_gui;
 mod newgrf_gui;
 mod news_gui;
 mod object_gui;
+mod order_gui;
 mod osk_gui;
 mod picker_gui;
 mod rail_gui;
@@ -56,6 +59,7 @@ mod settingentry_gui;
 mod settings_gui;
 mod ship_gui;
 mod signs_gui;
+mod smallmap_gui;
 mod station_gui;
 mod statusbar_gui;
 mod story_gui;
@@ -100,6 +104,22 @@ static RUST_WINDOW_DESCS: &[(&str, u32, &RustWindowDesc)] = &[
         2,
         &autoreplace_gui::REPLACE_VEHICLE_DESC,
     ),
+    #[cfg(any(windows, feature = "freetype"))]
+    ("bootstrap_gui.cpp", 0, &bootstrap_gui::BACKGROUND_DESC),
+    #[cfg(any(windows, feature = "freetype"))]
+    (
+        "bootstrap_gui.cpp",
+        1,
+        &bootstrap_gui::BOOTSTRAP_ERRMSG_DESC,
+    ),
+    #[cfg(any(windows, feature = "freetype"))]
+    (
+        "bootstrap_gui.cpp",
+        2,
+        &bootstrap_gui::BOOTSTRAP_DOWNLOAD_STATUS_WINDOW_DESC,
+    ),
+    #[cfg(any(windows, feature = "freetype"))]
+    ("bootstrap_gui.cpp", 3, &bootstrap_gui::BOOTSTRAP_QUERY_DESC),
     ("bridge_gui.cpp", 0, &bridge_gui::BUILD_BRIDGE_DESC),
     (
         "build_vehicle_gui.cpp",
@@ -181,6 +201,16 @@ static RUST_WINDOW_DESCS: &[(&str, u32, &RustWindowDesc)] = &[
         &network_chat_gui::CHAT_WINDOW_DESC,
     ),
     (
+        "network/network_content_gui.cpp",
+        0,
+        &network_content_gui::download::NETWORK_CONTENT_DOWNLOAD_STATUS_WINDOW_DESC,
+    ),
+    (
+        "network/network_content_gui.cpp",
+        1,
+        &network_content_gui::NETWORK_CONTENT_LIST_DESC,
+    ),
+    (
         "network/network_gui.cpp",
         0,
         &network_gui::server_list::NETWORK_GAME_WINDOW_DESC,
@@ -204,6 +234,11 @@ static RUST_WINDOW_DESCS: &[(&str, u32, &RustWindowDesc)] = &[
         "network/network_gui.cpp",
         4,
         &network_gui::NETWORK_ASK_RELAY_DESC,
+    ),
+    (
+        "network/network_gui.cpp",
+        5,
+        &network_gui::NETWORK_ASK_SURVEY_DESC,
     ),
     (
         "newgrf_debug_gui.cpp",
@@ -262,6 +297,7 @@ static RUST_WINDOW_DESCS: &[(&str, u32, &RustWindowDesc)] = &[
     ),
     ("signs_gui.cpp", 0, &signs_gui::SIGN_LIST_DESC),
     ("signs_gui.cpp", 1, &signs_gui::QUERY_SIGN_EDIT_DESC),
+    ("smallmap_gui.cpp", 0, &smallmap_gui::SMALLMAP_DESC),
     ("station_gui.cpp", 0, &station_gui::COMPANY_STATIONS_DESC),
     ("station_gui.cpp", 1, &station_gui::STATION_VIEW_DESC),
     ("station_gui.cpp", 2, &station_gui::SELECT_STATION_DESC),
@@ -275,6 +311,7 @@ static RUST_WINDOW_DESCS: &[(&str, u32, &RustWindowDesc)] = &[
         &terraform_gui::SCEN_EDIT_LAND_GEN_DESC,
     ),
     ("textfile_gui.cpp", 0, &textfile_gui::TEXTFILE_DESC),
+    ("timetable_gui.cpp", 0, &timetable_gui::TIMETABLE_DESC),
     ("toolbar_gui.cpp", 0, &toolbar_gui::TOOLB_NORMAL_DESC),
     ("toolbar_gui.cpp", 1, &toolbar_gui::TOOLB_SCEN_DESC),
     ("town_gui.cpp", 5, &house_picker_gui::BUILD_HOUSE_DESC),
@@ -310,11 +347,14 @@ static WINDOWS: RustWindows = RustWindows {
     descs: RUST_WINDOW_DESCS,
     ask_exit_game: intro_gui::ask_exit_game,
     before_newgrf_scan: newgrf_gui::settings::before_newgrf_scan,
+    build_content_type_string_list: network_content_gui::build_content_type_string_list,
     cc_create_group: group_gui::cc_create_group,
+    center_small_map_on_current_pos: smallmap_gui::center_small_map_on_current_pos,
     clear_error_messages: error_gui::clear_error_messages,
     delete_depot_highlight_of_vehicle: depot_gui::delete_depot_highlight_of_vehicle,
     delete_group_highlight_of_vehicle: group_gui::delete_group_highlight_of_vehicle,
     delete_rename_sign_window: signs_gui::delete_rename_sign_window,
+    get_small_map_station_middle: smallmap_gui::get_small_map_station_middle,
     get_toolbar_maximal_image_size: toolbar_gui::get_toolbar_maximal_image_size,
     gui_show_tooltips: misc_gui::gui_show_tooltips,
     handle_click_on_sign: signs_gui::handle_click_on_sign,
@@ -342,6 +382,10 @@ static WINDOWS: RustWindows = RustWindows {
     schedule_error_message: error_gui::schedule_error_message,
     set_screenshot_window_visibility: screenshot_gui::set_screenshot_window_visibility,
     setup_colours_and_initial_window: main_gui::setup_colours_and_initial_window,
+    #[cfg(any(windows, feature = "freetype"))]
+    show_bootstrap_windows: bootstrap_gui::show_bootstrap_windows,
+    #[cfg(not(any(windows, feature = "freetype")))]
+    show_bootstrap_windows: || openttd_kernels::services_assert::not_reached(),
     show_client_list: network_gui::client_list::show_client_list,
     show_depot_window: depot_gui::show_depot_window,
     show_engine_preview_window: engine_gui::show_engine_preview_window,
@@ -351,6 +395,7 @@ static WINDOWS: RustWindows = RustWindows {
     show_industry_view_window: industry_gui::show_industry_view_window,
     show_join_status_window: network_gui::show_join_status_window,
     show_network_ask_relay: network_gui::show_network_ask_relay,
+    show_network_ask_survey: network_gui::show_network_ask_survey,
     show_network_need_password: network_gui::show_network_need_password,
     show_newgrf_error: newgrf_gui::show_newgrf_error,
     show_on_screen_keyboard: osk_gui::show_on_screen_keyboard,

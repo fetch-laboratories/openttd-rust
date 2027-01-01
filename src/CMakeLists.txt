@@ -49,7 +49,6 @@ add_files(
     base_media_sounds.h
     base_station_base.h
     bitmap_type.h
-    bootstrap_gui.cpp
     bridge.h
     bridge_map.h
     bridge_type.h
@@ -172,13 +171,10 @@ add_files(
     rust/settings_services.cpp
     rust/services.cpp
     rust/witness.cpp
-    rust/screenshot_services.cpp
-    rust/screenshot_table.h
     rust/video_driver_ffi.h
     rust/vehicle_services.cpp
     rust/vehicle_services.h
     rust/vehicle_ffi.h
-    rust/linkgraph_overlay_ffi.h
     rust/viewport_ffi.h
     rust/rust_window.cpp
     rust/window_adapter.cpp
@@ -343,7 +339,6 @@ add_files(
     slider_func.h
     slope_func.h
     slope_type.h
-    smallmap_gui.cpp
     smallmap_gui.h
     sortlist_type.h
     sound.cpp
@@ -380,8 +375,6 @@ add_files(
     subsidy_func.h
     subsidy_gui.cpp
     subsidy_type.h
-    survey.cpp
-    survey.h
     terraform_cmd.h
     textbuf_gui.h
     textbuf_type.h
@@ -397,9 +390,7 @@ add_files(
     tilehighlight_func.h
     tilehighlight_type.h
     timetable.h
-    timetable_cmd.cpp
     timetable_cmd.h
-    timetable_gui.cpp
     toolbar_gui.h
     town.h
     town_cmd.cpp

@@ -109,8 +109,6 @@ LiveryScheme GetEngineLiveryScheme(EngineID engine_type, EngineID parent_engine_
 
 CommandCost EnsureNoVehicleOnGround(TileIndex tile);
 
-bool CanVehicleUseStation(const Vehicle *v, const struct Station *st);
-
 bool VehiclesHaveSameOrderList(const Vehicle *v1, const Vehicle *v2);
 
 #endif /* VEHICLE_FUNC_H */

@@ -381,13 +381,6 @@ pub(crate) fn rescan(unwind: *mut ScriptUnwind) -> Unwound {
     Ok(())
 }
 
-/// [`rescan`] for its native callers.
-#[expect(unsafe_code, reason = "the exported symbol")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_game_rescan(unwind: *mut ScriptUnwind) {
-    let _ = rescan(unwind);
-}
-
 /// `Game::Save`: save data from a Game Script to a savegame. The script's `Save` frame
 /// writes through the codec, which it reenters; what it raises is in the codec's exception
 /// slot, and the codec's native status is returned.

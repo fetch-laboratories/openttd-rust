@@ -60,9 +60,7 @@ static_assert(!OPENTTD_SERVICE_RETURN_TYPE<GRFStringID>);
 	X(command_post) \
 	X(autoreplace_cmd) \
 	X(network_command) \
-	X(network_content) \
 	X(network_frame) \
-	X(network_survey) \
 	X(landscape) \
 	X(fios) \
 	X(genworld) \
@@ -74,7 +72,6 @@ static_assert(!OPENTTD_SERVICE_RETURN_TYPE<GRFStringID>);
 	X(console) \
 	X(process) \
 	X(grf_loading) \
-	X(screenshot) \
 	X(settings) \
 	X(script_instance) \
 	X(script_scanner)

@@ -45,9 +45,6 @@ class BaseMedia {
 	}
 
 public:
-	/** Do the scan for files. */
-	static uint FindSets() { return openttd_rust_base_media_find_sets(to_underlying(KIND)); }
-
 	/** Set the set to be used, or the best one for \c nullptr; true if it could be loaded. */
 	static bool SetSet(const Tbase_set *set) { return openttd_rust_base_media_set_set(to_underlying(KIND), set == nullptr ? nullptr : &set->base) != 0; }
 	/** Set the set with the given name to be used, or the best one for an empty name; true if it could be loaded. */

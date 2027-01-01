@@ -194,9 +194,9 @@ impl ViewportRef {
         /// Screen height of the viewport
         both height, set_height: i32;
         /// Virtual left coordinate
-        both virtual_left, set_virtual_left: i32;
+        @public both virtual_left, set_virtual_left: i32;
         /// Virtual top coordinate
-        both virtual_top, set_virtual_top: i32;
+        @public both virtual_top, set_virtual_top: i32;
         /// width << zoom
         @public both virtual_width, set_virtual_width: i32;
         /// height << zoom

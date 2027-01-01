@@ -623,7 +623,7 @@ COAL_WAGON, OIL_WAGON, WOOD_WAGON = 29, 30, 34
 MAIL_WAGON, POWERED_WAGON, ARMOURED_WAGON = 28, 36, 37
 COAL_LORRY, LATER_COAL_LORRY = 8, 9
 OIL_SHIP, CARGO_SHIP = 1, 8
-JET, LONGER_JET = 16, 14
+JET, LONGER_JET, SHORT_RANGE_JET = 16, 14, 20
 PURCHASE_TEXT, MODIFY_PROPERTY, ENGINE_NAME = 0x23, 0x36, 0x161  # CBID_VEHICLE_*.
 # Where the running costs of steam engines are in the original's table of prices.
 STEAM_RUNNING_COST = 0x4C30
@@ -735,6 +735,7 @@ def purchase_lists(file: File) -> None:
         grf_property(SHIPS, OIL_SHIP, 0x09, b"\x01"),  # Refittable.
         grf_property(AIRCRAFT, JET, 0x1F, word(300)),  # The range in tiles.
         grf_property(AIRCRAFT, LONGER_JET, 0x1F, word(450)),
+        grf_property(AIRCRAFT, SHORT_RANGE_JET, 0x1F, word(80)),
     )
     variant(file, TRAINS, DIESEL_UNIT, ELECTRIC_ENGINE)
     # ExtraEngineFlag::JoinPreview: whoever accepts an offer of the other gets this one too.

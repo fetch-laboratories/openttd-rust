@@ -16,7 +16,7 @@ use super::desc::RustWindowDesc;
 use crate::company_type::CompanyID;
 use crate::engine_type::EngineID;
 use crate::error::{ErrorMessageData, WarningLevel};
-use crate::geometry_type::Dimension;
+use crate::geometry_type::{Dimension, Point};
 use crate::gfx_type::TextColour;
 use crate::goal_type::GoalQuestionType;
 use crate::group_type::GroupID;
@@ -46,8 +46,12 @@ pub struct RustWindows {
     pub ask_exit_game: fn(),
     /// Retire `NewGRF` window references to `_all_grfs` before a scan frees the list.
     pub before_newgrf_scan: fn(),
+    /// `BuildContentTypeStringList`.
+    pub build_content_type_string_list: fn(),
     /// `CcCreateGroup(gid, veh_type)`.
     pub cc_create_group: fn(GroupID, VehicleType),
+    /// `CenterSmallMapOnCurrentPos`.
+    pub center_small_map_on_current_pos: fn(),
     /// `ClearErrorMessages`.
     pub clear_error_messages: fn(),
     /// `DeleteDepotHighlightOfVehicle`.
@@ -56,6 +60,8 @@ pub struct RustWindows {
     pub delete_group_highlight_of_vehicle: fn(VehicleRef),
     /// `DeleteRenameSignWindow`.
     pub delete_rename_sign_window: fn(SignID),
+    /// `GetSmallMapStationMiddle`.
+    pub get_small_map_station_middle: fn(WindowRef, i32, i32) -> Point,
     /// `GetToolbarMaximalImageSize`.
     pub get_toolbar_maximal_image_size: fn() -> Dimension,
     /// `GuiShowTooltips`.
@@ -110,6 +116,8 @@ pub struct RustWindows {
     pub set_screenshot_window_visibility: fn(bool),
     /// `SetupColoursAndInitialWindow`.
     pub setup_colours_and_initial_window: fn(),
+    /// Open `BootstrapBackground` and `BootstrapAskForDownloadWindow`.
+    pub show_bootstrap_windows: fn(),
     /// `ShowClientList`.
     pub show_client_list: fn(),
     /// `ShowDepotWindow`.
@@ -128,6 +136,8 @@ pub struct RustWindows {
     pub show_join_status_window: fn(),
     /// `ShowNetworkAskRelay`.
     pub show_network_ask_relay: fn(Vec<u8>, Vec<u8>, Vec<u8>),
+    /// `ShowNetworkAskSurvey`.
+    pub show_network_ask_survey: fn(),
     /// `ShowNetworkNeedPassword`.
     pub show_network_need_password: fn(),
     /// `ShowNewGRFError`.
@@ -176,10 +186,22 @@ pub(crate) fn before_newgrf_scan() {
     (rust_windows().before_newgrf_scan)();
 }
 
+/// `BuildContentTypeStringList` (`network_content_gui.h`): rebuild the cached content-type strings
+/// after a language change.
+pub(crate) fn build_content_type_string_list() {
+    (rust_windows().build_content_type_string_list)();
+}
+
 /// `CcCreateGroup(gid, veh_type)` (`group_gui.cpp`): opens a 'Rename group' window for newly created
 /// group.
 pub(crate) fn cc_create_group(gid: GroupID, veh_type: VehicleType) {
     (rust_windows().cc_create_group)(gid, veh_type);
+}
+
+/// `CenterSmallMapOnCurrentPos` (`smallmap_gui.h`): center the small map on the current center
+/// of the viewport, if it is open.
+pub(crate) fn center_small_map_on_current_pos() {
+    (rust_windows().center_small_map_on_current_pos)();
 }
 
 /// `ClearErrorMessages` (`error.h`): clear all errors from the queue.
@@ -202,6 +224,12 @@ pub(crate) fn delete_group_highlight_of_vehicle(v: VehicleRef) {
 /// `DeleteRenameSignWindow` (`signs_func.h`): close the sign window associated with the given sign.
 pub(crate) fn delete_rename_sign_window(sign: SignID) {
     (rust_windows().delete_rename_sign_window)(sign);
+}
+
+/// `GetSmallMapStationMiddle` (`smallmap_gui.h`): remap a Rust-computed station tile centre
+/// `(x, y)` into smallmap screen coordinates.
+pub(crate) fn get_small_map_station_middle(w: WindowRef, x: i32, y: i32) -> Point {
+    (rust_windows().get_small_map_station_middle)(w, x, y)
 }
 
 /// `GetToolbarMaximalImageSize` (`toolbar_gui.cpp`): get maximal square size of a toolbar image.
@@ -382,6 +410,12 @@ pub(crate) fn show_network_ask_relay(
     );
 }
 
+/// `ShowNetworkAskSurvey` (`network_gui.h`): show a modal confirmation window with "no" /
+/// "preview" / "yes" buttons.
+pub(crate) fn show_network_ask_survey() {
+    (rust_windows().show_network_ask_survey)();
+}
+
 /// `ShowNetworkNeedPassword` (`network_gui.h`): ask for the password of the server, over the window
 /// of the join.
 pub(crate) fn show_network_need_password() {
@@ -431,6 +465,12 @@ pub(crate) fn unshow_critical_error() {
     (rust_windows().unshow_critical_error)();
 }
 
+/// Open `BootstrapBackground` and `BootstrapAskForDownloadWindow` (`bootstrap_gui.cpp`).
+#[cfg(any(windows, all(feature = "freetype", feature = "fontconfig")))]
+pub(crate) fn show_bootstrap_windows() {
+    (rust_windows().show_bootstrap_windows)();
+}
+
 /// `ShowClientList` (`network/network_gui.h`): open the list of clients and companies.
 pub(crate) fn show_client_list() {
     (rust_windows().show_client_list)();
@@ -458,11 +498,14 @@ pub(crate) const NO_WINDOWS: RustWindows = RustWindows {
     descs: &[],
     ask_exit_game: || {},
     before_newgrf_scan: || {},
+    build_content_type_string_list: || {},
     cc_create_group: |_, _| {},
+    center_small_map_on_current_pos: || {},
     clear_error_messages: || {},
     delete_depot_highlight_of_vehicle: |_| {},
     delete_group_highlight_of_vehicle: |_| {},
     delete_rename_sign_window: |_| {},
+    get_small_map_station_middle: |_, _, _| Point { x: 0, y: 0 },
     get_toolbar_maximal_image_size: Dimension::default,
     gui_show_tooltips: |_, _, _| {},
     handle_click_on_sign: |_| {},
@@ -490,6 +533,7 @@ pub(crate) const NO_WINDOWS: RustWindows = RustWindows {
     schedule_error_message: |_| {},
     set_screenshot_window_visibility: |_| {},
     setup_colours_and_initial_window: || {},
+    show_bootstrap_windows: || {},
     show_client_list: || {},
     show_depot_window: |_, _| {},
     show_engine_preview_window: |_| {},
@@ -499,6 +543,7 @@ pub(crate) const NO_WINDOWS: RustWindows = RustWindows {
     show_industry_view_window: |_| {},
     show_join_status_window: || {},
     show_network_ask_relay: |_, _, _| {},
+    show_network_ask_survey: || {},
     show_network_need_password: || {},
     show_newgrf_error: || {},
     show_on_screen_keyboard: |_, _| {},

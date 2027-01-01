@@ -78,8 +78,6 @@ crate::abi::service_table! {
     "OpenTTDCrashLogServices" ["crash_log"] => pub struct Services {
         /// The shared table.
         pub shared: &'static Shared = &crate::test_tables::SHARED,
-        /// `_survey.Transmit(NetworkSurveyHandler::Reason::CRASH, true)`.
-        pub transmit_survey: extern "C" fn(),
     }
 }
 
@@ -588,7 +586,11 @@ fn write_screenshot(log: *mut CrashLog) -> bool {
 /// `CrashLog::SendSurvey`: send the survey result, noting it was a crash.
 fn send_survey() {
     if crate::session::game_mode() == GameMode::GM_NORMAL {
-        (services().transmit_survey)();
+        crate::network_survey::transmit(
+            services().shared,
+            crate::network_survey::Reason::CRASH,
+            true,
+        );
     }
 }
 

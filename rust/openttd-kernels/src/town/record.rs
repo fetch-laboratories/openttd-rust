@@ -242,6 +242,12 @@ impl TownRef {
         xy(self.0)
     }
 
+    record_accessors! {
+        self => self.0, cache.sign.base;
+        /// `cache.sign.base.width_small`: the width of the town's sign when zoomed out (small font).
+        @public get width_small: u16;
+    }
+
     /// The cargo of each row of `supplied`, in order. Each is copied before the visit.
     #[expect(unsafe_code, reason = "field-sized loads of the live town's rows")]
     pub fn for_each_cargo_supplied(self, mut visit: impl FnMut(CargoType)) {

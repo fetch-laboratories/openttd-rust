@@ -23,7 +23,6 @@ static_assert(BASE_DIR == 0 && SAVE_DIR == 1 && AUTOSAVE_DIR == 2 && SCENARIO_DI
 static_assert(LANG_DIR == 9 && AI_DIR == 10 && AI_LIBRARY_DIR == 11 && GAME_DIR == 12 && GAME_LIBRARY_DIR == 13 && SCREENSHOT_DIR == 14 && SOCIAL_INTEGRATION_DIR == 15 && DOCS_DIR == 16 && NUM_SUBDIRS == 17 && NO_DIRECTORY == 18);
 static_assert(SP_WORKING_DIR == 0 && SP_PERSONAL_DIR_XDG == 1 && SP_PERSONAL_DIR == 2 && SP_SHARED_DIR == 3 && SP_BINARY_DIR == 4 && SP_INSTALLATION_DIR == 5);
 static_assert(SP_APPLICATION_BUNDLE_DIR == 6 && SP_AUTODOWNLOAD_DIR == 7 && SP_AUTODOWNLOAD_PERSONAL_DIR == 8 && SP_AUTODOWNLOAD_PERSONAL_DIR_XDG == 9 && NUM_SEARCHPATHS == 10);
-static_assert(to_underlying(TarScanner::Mode::Baseset) == 0 && to_underlying(TarScanner::Mode::NewGRF) == 1 && to_underlying(TarScanner::Mode::AI) == 2 && to_underlying(TarScanner::Mode::Scenario) == 3 && to_underlying(TarScanner::Mode::Game) == 4);
 /* stdio.rs defines these. */
 static_assert(SEEK_SET == 0 && SEEK_CUR == 1 && SEEK_END == 2);
 
@@ -98,14 +97,6 @@ bool FioRemove(const std::string &filename)
 	} else {
 		exception = std::make_exception_ptr(std::filesystem::filesystem_error("directory iterator cannot advance", error_code));
 	}
-}
-
-/* static */ uint TarScanner::DoScan(TarScanner::Modes modes)
-{
-	ScanException raised;
-	uint num = openttd_rust_tar_scanner_do_scan(modes.base(), ScanException::Failed, &raised);
-	raised.Rethrow();
-	return num;
 }
 
 /**

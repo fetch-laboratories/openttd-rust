@@ -10,7 +10,7 @@ use crate::services::ByteSpan;
 /// `UserErrorI`: error handling for fatal user errors. `message` is the text to print. It does
 /// NEVER return.
 #[expect(unsafe_code, reason = "calls the C runtime's _exit")]
-pub(crate) fn user_error(message: &[u8]) -> ! {
+pub fn user_error(message: &[u8]) -> ! {
     mod runtime {
         unsafe extern "C" {
             pub(super) fn _exit(status: std::ffi::c_int) -> !;

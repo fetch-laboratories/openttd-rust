@@ -25,6 +25,8 @@ pub const SPR_ARROW_UP: SpriteID = SPR_OPENTTD_BASE + 46;
 pub const SPR_ARROW_LEFT: SpriteID = SPR_OPENTTD_BASE + 47;
 /// `SPR_ARROW_RIGHT`.
 pub const SPR_ARROW_RIGHT: SpriteID = SPR_OPENTTD_BASE + 48;
+/// `SPR_SHARED_ORDERS_ICON`.
+pub const SPR_SHARED_ORDERS_ICON: SpriteID = SPR_OPENTTD_BASE + 50;
 /// Pin icon (`SPR_PIN_UP`).
 pub const SPR_PIN_UP: SpriteID = SPR_OPENTTD_BASE + 51;
 /// `SPR_PIN_DOWN`.
@@ -49,6 +51,10 @@ pub const SPR_CLOSEBOX: SpriteID = 143;
 pub const SPR_LARGE_SMALL_WINDOW: SpriteID = 682;
 /// `SPR_SQUARE`: coloured square (used for newgrf compatibility).
 pub const SPR_SQUARE: SpriteID = SPR_OPENTTD_BASE + 38;
+/// `SPR_BOX_EMPTY`: empty checkbox.
+pub const SPR_BOX_EMPTY: SpriteID = SPR_OPENTTD_BASE + 41;
+/// `SPR_BOX_CHECKED`: checked checkbox.
+pub const SPR_BOX_CHECKED: SpriteID = SPR_OPENTTD_BASE + 42;
 /// `SPR_CIRCLE_FOLDED`: (+) icon.
 pub const SPR_CIRCLE_FOLDED: SpriteID = SPR_OPENTTD_BASE + 147;
 /// `SPR_CIRCLE_UNFOLDED`: (-) icon.
@@ -2035,12 +2041,16 @@ pub const SPR_IMG_VIEW_LOCATION: SpriteID = SPR_OPENTTD_BASE + 170;
 pub const SPR_IMG_GOAL_COMPLETED: SpriteID = SPR_OPENTTD_BASE + 172;
 /// `SPR_IMG_GOAL_BROKEN_REF`.
 pub const SPR_IMG_GOAL_BROKEN_REF: SpriteID = SPR_OPENTTD_BASE + 173;
+/// `SPR_IMG_CARGOFLOW`.
+pub const SPR_IMG_CARGOFLOW: SpriteID = SPR_OPENTTD_BASE + 174;
 /// `SPR_UNREAD_NEWS`.
 pub const SPR_UNREAD_NEWS: SpriteID = SPR_OPENTTD_BASE + 158;
 /// `SPR_IMG_SHOW_COUNTOURS`.
 pub const SPR_IMG_SHOW_COUNTOURS: SpriteID = 738;
 /// `SPR_IMG_SHOW_VEHICLES`.
 pub const SPR_IMG_SHOW_VEHICLES: SpriteID = 739;
+/// `SPR_IMG_SHOW_ROUTES`.
+pub const SPR_IMG_SHOW_ROUTES: SpriteID = 740;
 /// `SPR_OTTD_O`.
 pub const SPR_OTTD_O: SpriteID = 4842;
 /// `SPR_OTTD_P`.

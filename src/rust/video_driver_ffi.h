@@ -1,14 +1,11 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
-/** @file video_driver_ffi.h The active video driver (`video_driver.rs`), for video_driver.hpp, video_driver.cpp and threaded-console.cpp. */
+/** @file video_driver_ffi.h The active video driver (`video_driver.rs`), for video_driver.hpp and threaded-console.cpp. */
 #ifndef RUST_VIDEO_DRIVER_FFI_H
 #define RUST_VIDEO_DRIVER_FFI_H
 #include <stdint.h>
-struct OpenTTDSessionFrame;
-struct OpenTTDSessionServices;
 extern "C" {
 void openttd_rust_video_driver_game_loop_pause();
 uint8_t openttd_rust_video_driver_has_instance();
-void openttd_rust_video_driver_main_loop(const OpenTTDSessionServices *services, OpenTTDSessionFrame *frame);
 void openttd_rust_video_driver_queue_on_main_thread(void (*func)(void *), void *data);
 }
 #endif /* RUST_VIDEO_DRIVER_FFI_H */

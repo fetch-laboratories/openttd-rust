@@ -3,7 +3,6 @@
 //! for network stuff using environment variables.
 
 use crate::string_func::get_env;
-use std::ffi::c_void;
 
 /// `NetworkCoordinatorConnectionString`: get the connection string for the game coordinator from
 /// the environment variable `OTTD_COORDINATOR_CS`, or when it has not been set a hard coded default
@@ -36,24 +35,15 @@ pub(crate) fn network_content_mirror_uri_string() -> Vec<u8> {
 
 /// `NetworkSurveyUriString`: get the URI string for the survey from the environment variable
 /// `OTTD_SURVEY_URI`, or when it has not been set a hard coded URI of the production server.
-fn network_survey_uri_string() -> Vec<u8> {
+pub(crate) fn network_survey_uri_string() -> Vec<u8> {
     get_env("OTTD_SURVEY_URI")
         .unwrap_or_else(|| b"https://survey-participate.openttd.org/".to_vec())
 }
 
-/// `NetworkSurveyUriString` for C++, appended to `text`.
-///
-/// # Safety
-/// `text` is a live `std::string` that nothing else uses for the call.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "an export C++ calls by name")]
-pub unsafe extern "C" fn openttd_rust_network_survey_uri_string(text: *mut c_void) {
-    // SAFETY: The caller's contract.
-    unsafe { crate::string_services::append(text, &network_survey_uri_string()) };
-}
-
 /// Link with more details & privacy statement of the survey (`NETWORK_SURVEY_DETAILS_LINK`).
 pub const NETWORK_SURVEY_DETAILS_LINK: &[u8] = b"https://survey.openttd.org/participate";
+/// What version of the survey do we use? (`NETWORK_SURVEY_VERSION`).
+pub const NETWORK_SURVEY_VERSION: u8 = 2;
 
 /// Maximum number of GRFs that can be sent.
 ///

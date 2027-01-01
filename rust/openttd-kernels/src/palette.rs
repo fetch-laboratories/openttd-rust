@@ -457,16 +457,5 @@ pub(crate) fn set_colour_gradient(colour: Colours, shade: ColourShade, palette_i
     unsafe { gradient_entry(colour, shade).write(palette_index) };
 }
 
-/// `SetColourGradient` for C++.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_set_colour_gradient(
-    colour: Colours,
-    shade: ColourShade,
-    palette_index: u8,
-) {
-    set_colour_gradient(colour, shade, PixelColour { p: palette_index });
-}
-
 #[cfg(test)]
 pub(crate) mod tests;

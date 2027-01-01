@@ -128,6 +128,18 @@ impl Rect {
         }
     }
 
+    /// `Shrink(left, top, right, bottom)`: copy and shrink `Rect` by different amounts on each
+    /// side.
+    #[must_use]
+    pub const fn shrink_sides(self, left: i32, top: i32, right: i32, bottom: i32) -> Self {
+        Self {
+            left: self.left.wrapping_add(left),
+            top: self.top.wrapping_add(top),
+            right: self.right.wrapping_sub(right),
+            bottom: self.bottom.wrapping_sub(bottom),
+        }
+    }
+
     /// `Shrink(horz, vert)`: copy and shrink `Rect` by a different horizontal and vertical
     /// `RectPadding`.
     #[must_use]

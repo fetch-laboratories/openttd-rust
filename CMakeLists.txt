@@ -333,7 +333,6 @@ if(WIN32)
     add_definitions(
         -DUNICODE
         -D_UNICODE
-        -DWITH_UNISCRIBE
         -DPSAPI_VERSION=1
     )
 

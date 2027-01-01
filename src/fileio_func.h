@@ -53,23 +53,4 @@ public:
 	virtual bool AddFile(const std::string &filename, size_t basepath_length, const std::string &tar_filename) = 0;
 };
 
-/** The scan for files with tar as extension, whose lists Rust owns. */
-class TarScanner {
-public:
-	/** The mode of tar scanning. */
-	enum class Mode : uint8_t {
-		Baseset, ///< Scan for base sets.
-		NewGRF, ///< Scan for non-base sets.
-		AI, ///< Scan for AIs and its libraries.
-		Scenario, ///< Scan for scenarios and heightmaps.
-		Game, ///< Scan for game scripts.
-	};
-	using Modes = EnumBitSet<Mode, uint8_t>;
-
-	static constexpr Modes MODES_ALL = {Mode::Baseset, Mode::NewGRF, Mode::AI, Mode::Scenario, Mode::Game}; ///< Scan for everything.
-
-	/** Do the scan for Tars. */
-	static uint DoScan(TarScanner::Modes modes);
-};
-
 #endif /* FILEIO_FUNC_H */

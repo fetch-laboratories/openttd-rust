@@ -13,7 +13,6 @@
 #include "viewport_func.h"
 #include "depot_map.h"
 #include "roadveh.h"
-#include "timetable.h"
 #include "strings_func.h"
 #include "company_func.h"
 #include "dropdown_type.h"
@@ -42,80 +41,6 @@
 #include "table/strings.h"
 
 #include "safeguards.h"
-
-
-/** Order load types that could be given to station orders. */
-static const StringID _station_load_types[][5][5] = {
-	{
-		/* No refitting. */
-		{
-			INVALID_STRING_ID,
-			INVALID_STRING_ID,
-			STR_ORDER_FULL_LOAD,
-			STR_ORDER_FULL_LOAD_ANY,
-			STR_ORDER_NO_LOAD,
-		}, {
-			STR_ORDER_UNLOAD,
-			INVALID_STRING_ID,
-			STR_ORDER_UNLOAD_FULL_LOAD,
-			STR_ORDER_UNLOAD_FULL_LOAD_ANY,
-			STR_ORDER_UNLOAD_NO_LOAD,
-		}, {
-			STR_ORDER_TRANSFER,
-			INVALID_STRING_ID,
-			STR_ORDER_TRANSFER_FULL_LOAD,
-			STR_ORDER_TRANSFER_FULL_LOAD_ANY,
-			STR_ORDER_TRANSFER_NO_LOAD,
-		}, {
-			/* Unload and transfer do not work together. */
-			INVALID_STRING_ID,
-			INVALID_STRING_ID,
-			INVALID_STRING_ID,
-			INVALID_STRING_ID,
-			INVALID_STRING_ID,
-		}, {
-			STR_ORDER_NO_UNLOAD,
-			INVALID_STRING_ID,
-			STR_ORDER_NO_UNLOAD_FULL_LOAD,
-			STR_ORDER_NO_UNLOAD_FULL_LOAD_ANY,
-			STR_ORDER_NO_UNLOAD_NO_LOAD,
-		}
-	}, {
-		/* With auto-refitting. No loading and auto-refitting do not work together. */
-		{
-			STR_ORDER_AUTO_REFIT,
-			INVALID_STRING_ID,
-			STR_ORDER_FULL_LOAD_REFIT,
-			STR_ORDER_FULL_LOAD_ANY_REFIT,
-			INVALID_STRING_ID,
-		}, {
-			STR_ORDER_UNLOAD_REFIT,
-			INVALID_STRING_ID,
-			STR_ORDER_UNLOAD_FULL_LOAD_REFIT,
-			STR_ORDER_UNLOAD_FULL_LOAD_ANY_REFIT,
-			INVALID_STRING_ID,
-		}, {
-			STR_ORDER_TRANSFER_REFIT,
-			INVALID_STRING_ID,
-			STR_ORDER_TRANSFER_FULL_LOAD_REFIT,
-			STR_ORDER_TRANSFER_FULL_LOAD_ANY_REFIT,
-			INVALID_STRING_ID,
-		}, {
-			/* Unload and transfer do not work together. */
-			INVALID_STRING_ID,
-			INVALID_STRING_ID,
-			INVALID_STRING_ID,
-			INVALID_STRING_ID,
-			INVALID_STRING_ID,
-		}, {
-			STR_ORDER_NO_UNLOAD_REFIT,
-			INVALID_STRING_ID,
-			STR_ORDER_NO_UNLOAD_FULL_LOAD_REFIT,
-			STR_ORDER_NO_UNLOAD_FULL_LOAD_ANY_REFIT,
-			INVALID_STRING_ID,
-		}
-	}
-};
 
 static const StringID _order_non_stop_dropdown[] = {
 	STR_ORDER_GO_TO,
@@ -199,165 +124,6 @@ static const StringID _order_refit_action_dropdown[] = {
 	STR_ORDER_DROP_REFIT_AUTO,
 	STR_ORDER_DROP_REFIT_AUTO_ANY,
 };
-
-static StringID GetOrderGoToString(const Order &order)
-{
-	if (order.GetDepotOrderType().Test(OrderDepotTypeFlag::Service)) {
-		return order.GetNonStopType().Test(OrderNonStopFlag::NoIntermediate) ? STR_ORDER_SERVICE_NON_STOP_AT : STR_ORDER_SERVICE_AT;
-	} else {
-		return order.GetNonStopType().Test(OrderNonStopFlag::NoIntermediate) ? STR_ORDER_GO_NON_STOP_TO : STR_ORDER_GO_TO;
-	}
-}
-
-/**
- * Draws an order in order or timetable GUI
- * @param v Vehicle the order belongs to
- * @param order The order to draw
- * @param order_index Index of the order in the orders of the vehicle
- * @param y Y position for drawing
- * @param selected True, if the order is selected
- * @param timetable True, when drawing in the timetable GUI
- * @param left Left border for text drawing
- * @param middle X position between order index and order text
- * @param right Right border for text drawing
- */
-void DrawOrderString(const Vehicle *v, const Order *order, VehicleOrderID order_index, int y, bool selected, bool timetable, int left, int middle, int right)
-{
-	bool rtl = _current_text_dir == TD_RTL;
-
-	SpriteID sprite = rtl ? SPR_ARROW_LEFT : SPR_ARROW_RIGHT;
-	Dimension sprite_size = GetSpriteSize(sprite);
-	if (v->Record().consist->cur_real_order_index == order_index) {
-		/* Draw two arrows before the next real order. */
-		DrawSprite(sprite, PAL_NONE, rtl ? right -     sprite_size.width : left,                     y + ((int)GetCharacterHeight(FS_NORMAL) - (int)sprite_size.height) / 2);
-		DrawSprite(sprite, PAL_NONE, rtl ? right - 2 * sprite_size.width : left + sprite_size.width, y + ((int)GetCharacterHeight(FS_NORMAL) - (int)sprite_size.height) / 2);
-	} else if (v->Record().consist->cur_implicit_order_index == order_index) {
-		/* Draw one arrow before the next implicit order; the next real order will still get two arrows. */
-		DrawSprite(sprite, PAL_NONE, rtl ? right -     sprite_size.width : left,                     y + ((int)GetCharacterHeight(FS_NORMAL) - (int)sprite_size.height) / 2);
-	}
-
-	TextColour colour = TC_BLACK;
-	if (order->IsType(OT_IMPLICIT)) {
-		colour = (selected ? TC_SILVER : TC_GREY) | TC_NO_SHADE;
-	} else if (selected) {
-		colour = TC_WHITE;
-	}
-
-	DrawString(left, rtl ? right - 2 * sprite_size.width - 3 : middle, y, GetString(STR_ORDER_INDEX, order_index + 1), colour, SA_RIGHT | SA_FORCE);
-
-	std::string line;
-
-	switch (order->GetType()) {
-		case OT_DUMMY:
-			line = GetString(STR_INVALID_ORDER);
-			break;
-
-		case OT_IMPLICIT:
-			line = GetString(STR_ORDER_GO_TO_STATION, STR_ORDER_GO_TO, order->GetDestination());
-			if (!timetable) line += GetString(STR_ORDER_IMPLICIT);
-			break;
-
-		case OT_GOTO_STATION: {
-			OrderLoadType load = order->GetLoadType();
-			OrderUnloadType unload = order->GetUnloadType();
-			bool valid_station = CanVehicleUseStation(v, Station::Get(order->GetDestination().ToStationID()));
-
-			line = GetString(valid_station ? STR_ORDER_GO_TO_STATION : STR_ORDER_GO_TO_STATION_CAN_T_USE_STATION, STR_ORDER_GO_TO + (v->IsGroundVehicle() ? order->GetNonStopType() : OrderNonStopFlags{}).base(), order->GetDestination());
-			if (timetable) {
-				/* Show only wait time in the timetable window. */
-				if (order->GetWaitTime() > 0) {
-					auto [str, value] = GetTimetableParameters(order->GetWaitTime());
-					line += GetString(order->IsWaitTimetabled() ? STR_TIMETABLE_STAY_FOR : STR_TIMETABLE_STAY_FOR_ESTIMATED, str, value);
-				}
-			} else {
-				/* Show non-stop, refit and stop location only in the order window. */
-				if (!order->GetNonStopType().Test(OrderNonStopFlag::NoDestination)) {
-					StringID str = _station_load_types[order->IsRefit()][to_underlying(unload)][to_underlying(load)];
-					if (str != INVALID_STRING_ID) {
-						if (order->IsRefit()) {
-							line += GetString(str, order->IsAutoRefit() ? STR_ORDER_AUTO_REFIT_ANY : CargoSpec::Get(order->GetRefitCargo())->name);
-						} else {
-							line += GetString(str);
-						}
-					}
-				}
-
-				if (v->GetType() == VEH_TRAIN && !order->GetNonStopType().Test(OrderNonStopFlag::NoDestination)) {
-					/* Only show the stopping location if other than the default chosen by the player. */
-					if (order->GetStopLocation() != _settings_client.gui.stop_location) {
-						line += GetString(STR_ORDER_STOP_LOCATION_NEAR_END + to_underlying(order->GetStopLocation()));
-					}
-				}
-			}
-			break;
-		}
-
-		case OT_GOTO_DEPOT:
-			if (!order->GetDepotActionType().Test(OrderDepotActionFlag::NearestDepot)) {
-				/* Going to a specific depot. */
-				line = GetString(STR_ORDER_GO_TO_DEPOT_FORMAT, GetOrderGoToString(*order), v->GetType(), order->GetDestination());
-			} else if (v->GetType() == VEH_AIRCRAFT) {
-				/* Going to the nearest hangar. */
-				line = GetString(STR_ORDER_GO_TO_NEAREST_HANGAR_FORMAT, GetOrderGoToString(*order));
-			} else {
-				/* Going to the nearest depot. */
-				line = GetString(STR_ORDER_GO_TO_NEAREST_DEPOT_FORMAT, GetOrderGoToString(*order), STR_ORDER_TRAIN_DEPOT + v->GetType());
-			}
-
-			/* Do not show stopping in the depot in the timetable window. */
-			if (!timetable && order->GetDepotActionType().Test(OrderDepotActionFlag::Halt)) {
-				line += GetString(STR_ORDER_STOP_ORDER);
-			}
-
-			/* Do not show refitting in the depot in the timetable window. */
-			if (!timetable && order->IsRefit()) {
-				line += GetString(order->GetDepotActionType().Test(OrderDepotActionFlag::Halt) ? STR_ORDER_REFIT_STOP_ORDER : STR_ORDER_REFIT_ORDER, CargoSpec::Get(order->GetRefitCargo())->name);
-			}
-
-			/* Show unbunching depot in both order and timetable windows. */
-			if (order->GetDepotActionType().Test(OrderDepotActionFlag::Unbunch)) {
-				line += GetString(STR_ORDER_WAIT_TO_UNBUNCH);
-			}
-			break;
-
-		case OT_GOTO_WAYPOINT:
-			line = GetString(order->GetNonStopType().Test(OrderNonStopFlag::NoIntermediate) ? STR_ORDER_GO_NON_STOP_TO_WAYPOINT : STR_ORDER_GO_TO_WAYPOINT, order->GetDestination());
-			break;
-
-		case OT_CONDITIONAL:
-			if (order->GetConditionVariable() == OrderConditionVariable::Unconditionally) {
-				line = GetString(STR_ORDER_CONDITIONAL_UNCONDITIONAL, order->GetConditionSkipToOrder() + 1);
-			} else {
-				OrderConditionComparator occ = order->GetConditionComparator();
-
-				uint value = order->GetConditionValue();
-				if (order->GetConditionVariable() == OrderConditionVariable::MaxSpeed) value = ConvertSpeedToDisplaySpeed(value, v->GetType());
-
-				line = GetString((occ == OrderConditionComparator::IsTrue || occ == OrderConditionComparator::IsFalse) ? STR_ORDER_CONDITIONAL_TRUE_FALSE : STR_ORDER_CONDITIONAL_NUM,
-					order->GetConditionSkipToOrder() + 1,
-					STR_ORDER_CONDITIONAL_LOAD_PERCENTAGE + to_underlying(order->GetConditionVariable()),
-					STR_ORDER_CONDITIONAL_COMPARATOR_EQUALS + to_underlying(occ),
-					value);
-			}
-
-			if (timetable && order->GetWaitTime() > 0) {
-				auto [str, value] = GetTimetableParameters(order->GetWaitTime());
-				line += GetString(order->IsWaitTimetabled() ? STR_TIMETABLE_AND_TRAVEL_FOR : STR_TIMETABLE_AND_TRAVEL_FOR_ESTIMATED, str, value);
-			}
-			break;
-
-		default: NOT_REACHED();
-	}
-
-	/* Check range for aircraft. */
-	if (v->GetType() == VEH_AIRCRAFT && Aircraft::From(v)->GetRange() > 0 && order->IsGotoOrder()) {
-		if (GetOrderDistance(order_index, v->GetOrderList()->GetNext(order_index), v) > Aircraft::From(v)->Record().aircraft->cached_max_range_sqr) {
-			line += GetString(STR_ORDER_OUT_OF_RANGE);
-		}
-	}
-
-	DrawString(rtl ? left : middle, rtl ? middle : right, y, line, colour);
-}
 
 /**
  * Get the order command a vehicle can do in a given tile.
@@ -1112,7 +878,7 @@ public:
 			/* Don't draw anything if it extends past the end of the window. */
 			if (!this->vscroll->IsVisible(i)) break;
 
-			DrawOrderString(this->vehicle, this->vehicle->GetOrder(i), i, y, i == this->selected_order, false, ir.left, middle, ir.right);
+			DrawOrderString(this->vehicle, i, y, i == this->selected_order, ir.left, middle, ir.right);
 			y += line_height;
 
 			i++;

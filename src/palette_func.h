@@ -63,14 +63,6 @@ DECLARE_INCREMENT_DECREMENT_OPERATORS(ColourShade)
 inline PixelColour GetColourGradient(Colours colour, ColourShade shade) { return PixelColour{openttd_rust_get_colour_gradient(colour, shade)}; }
 
 /**
- * Set colour gradient palette index.
- * @param colour Colour.
- * @param shade Shade level from 1 to 7.
- * @param palette_index Palette index to set.
- */
-inline void SetColourGradient(Colours colour, ColourShade shade, PixelColour palette_index) { openttd_rust_set_colour_gradient(colour, shade, palette_index.p); }
-
-/**
  * Return the colour for a particular greyscale level.
  * @param level Intensity, 0 = black, 15 = white
  * @return colour

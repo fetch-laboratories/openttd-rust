@@ -498,7 +498,11 @@ fn chat_keeps_the_original_destinations() {
     let pale_green = Colours::COLOUR_PALE_GREEN;
     crate::company_identity::set_company_colour(COMPANY(1), pale_green);
     for (colour, pixel) in [(pale_green, 1), (Colours::COLOUR_WHITE, 255)] {
-        crate::palette::openttd_rust_set_colour_gradient(colour, ColourShade::SHADE_NORMAL, pixel);
+        crate::palette::set_colour_gradient(
+            colour,
+            ColourShade::SHADE_NORMAL,
+            crate::gfx_type::PixelColour { p: pixel },
+        );
     }
     admin(
         AdminUpdateType::ADMIN_UPDATE_CHAT,
