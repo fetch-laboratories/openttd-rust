@@ -339,7 +339,8 @@ impl CompanyRef {
         @public get face: crate::company_type::CompanyManagerFace;
         /// `CompanyProperties::colour`: company colour.
         @public both colour, set_colour: crate::gfx_type::Colours;
-        both is_ai, set_is_ai: bool;
+        /// `CompanyProperties::is_ai`: whether this company is controlled by an AI.
+        @public both is_ai, set_is_ai: bool;
         both last_build_coordinate, set_last_build_coordinate: TileIndex;
         both inaugurated_year, set_inaugurated_year: crate::timer_game_economy::EconomyYear;
         set inaugurated_year_calendar, set_inaugurated_year_calendar:
@@ -1741,16 +1742,16 @@ pub(crate) fn economy_companies_yearly(s: &Services) {
 }
 
 /// Arguments of `CmdCompanyCtrl`, in command order.
-#[derive(Clone, Copy)]
-pub(crate) struct CmdCompanyCtrl {
+#[derive(Clone, Copy, Debug)]
+pub struct CmdCompanyCtrl {
     /// Action to perform.
-    pub(crate) cca: CompanyCtrlAction,
+    pub cca: CompanyCtrlAction,
     /// Company to perform the action on.
-    pub(crate) company_id: CompanyID,
+    pub company_id: CompanyID,
     /// The reason a company is removed.
-    pub(crate) reason: CompanyRemoveReason,
+    pub reason: CompanyRemoveReason,
     /// `ClientID`.
-    pub(crate) client_id: ClientID,
+    pub client_id: ClientID,
 }
 
 command_args!(CMD_COMPANY_CTRL: CmdCompanyCtrl { cca, company_id, reason, client_id });
@@ -2011,8 +2012,8 @@ fn execute_allow_list_ctrl_action(
 }
 
 /// Arguments of `CmdCompanyAllowListCtrl`, in command order.
-#[derive(Clone, Copy)]
-pub(crate) struct CmdCompanyAllowListCtrl<T = ByteSpan> {
+#[derive(Clone, Copy, Debug)]
+pub struct CmdCompanyAllowListCtrl<T = ByteSpan> {
     /// The action to perform.
     pub action: CompanyAllowListCtrlAction,
     /// The public key of the client to add or remove, borrowed for the command.

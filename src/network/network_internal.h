@@ -10,7 +10,6 @@
 #ifndef NETWORK_INTERNAL_H
 #define NETWORK_INTERNAL_H
 
-#include "network_coordinator.h"
 #include "network_func.h"
 #include "core/tcp_game.h"
 
@@ -31,7 +30,5 @@ inline uint32_t &_sync_seed_1 = GetRustNetworkFrameState().sync_seed_1; ///< See
 inline uint32_t &_sync_seed_2 = GetRustNetworkFrameState().sync_seed_2; ///< Second part of the seed.
 inline uint32_t &_sync_frame = GetRustNetworkFrameState().sync_frame; ///< The frame to perform the sync check.
 inline bool &_network_first_time = GetRustNetworkFrameState().network_first_time; ///< Whether we have finished joining or not.
-/* Variable available for clients. */
-extern "C" RustVector<uint8_t> _network_server_name; ///< The current name of the server you are on; Rust's (network_client.rs), read in place.
 
 #endif /* NETWORK_INTERNAL_H */

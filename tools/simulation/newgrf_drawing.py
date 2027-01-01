@@ -293,6 +293,7 @@ SPRITE_STACK = 0x80
 FIRST_ENGINE = {TRAINS: 0, ROADVEHICLES: 116, SHIPS: 204, AIRCRAFT: 215}
 MULTIHEAD, HEAD, OVERRIDDEN_WAGON, LOADED_WAGON, FAILED_WAGON = 22, 26, 31, 57, 33
 SOLD_MULTIHEAD = 25
+SHORTENED_ENGINE = 24  # SH '40' (Electric): shortened 2 units -> length 6 (0.4 vs 0.3).
 STACKED_BUS, TRUCK, SOLD_BUS = 2, 23, 3
 FERRY, STACKED_SHIP = 3, 4
 PLANE, HELICOPTER, STACKED_HELICOPTER, PLAIN_HELICOPTER = 9, 38, 39, 40
@@ -375,6 +376,9 @@ def colour_map(file: File, feature: int, local: int, sprites: int) -> int:
 
 def vehicles(file: File) -> None:
     file.add(param(0x8E, 5))  # The height that train icons move down by.
+    # Shorten SH '40' by 2 units (PROP_TRAIN_SHORTEN_FACTOR = 0x21) so its 6-unit consist
+    # exercises CeilDiv(6 * 10, 16) = 4 (0.4) against truncation (0.3) in depots.
+    file.add(grf_property(TRAINS, SHORTENED_ENGINE, 0x21, b"\x02"))
     for feature, engines in CUSTOM_ENGINES.items():
         for local in engines:
             file.add(grf_property(feature, local, SPRITE_PROPERTY[feature], b"\xfd"))

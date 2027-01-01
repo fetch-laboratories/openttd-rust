@@ -10,8 +10,6 @@
 #ifndef NETWORK_H
 #define NETWORK_H
 
-void NetworkDrawChatMessage();
-
 /* Rust owns the flags (network.rs); C++ reads and writes them in place. */
 extern "C" {
 extern bool _networking;         ///< are we in networking mode?

@@ -34,6 +34,7 @@ mod intro_gui;
 mod league_gui;
 mod main_gui;
 mod misc_gui;
+mod network_chat_gui;
 mod network_content_gui;
 mod network_gui;
 mod newgrf_badge_gui;
@@ -151,6 +152,11 @@ static RUST_WINDOW_DESCS: &[(&str, u32, &RustWindowDesc)] = &[
     ("misc_gui.cpp", 3, &misc_gui::QUERY_STRING_DESC),
     ("misc_gui.cpp", 4, &misc_gui::QUERY_DESC),
     (
+        "network/network_chat_gui.cpp",
+        0,
+        &network_chat_gui::CHAT_WINDOW_DESC,
+    ),
+    (
         "network/network_gui.cpp",
         0,
         &network_gui::server_list::NETWORK_GAME_WINDOW_DESC,
@@ -159,6 +165,11 @@ static RUST_WINDOW_DESCS: &[(&str, u32, &RustWindowDesc)] = &[
         "network/network_gui.cpp",
         1,
         &network_gui::NETWORK_START_SERVER_WINDOW_DESC,
+    ),
+    (
+        "network/network_gui.cpp",
+        2,
+        &network_gui::client_list::CLIENT_LIST_DESC,
     ),
     (
         "network/network_gui.cpp",
@@ -279,6 +290,7 @@ static WINDOWS: RustWindows = RustWindows {
     schedule_error_message: error_gui::schedule_error_message,
     set_screenshot_window_visibility: screenshot_gui::set_screenshot_window_visibility,
     setup_colours_and_initial_window: main_gui::setup_colours_and_initial_window,
+    show_client_list: network_gui::client_list::show_client_list,
     show_engine_preview_window: engine_gui::show_engine_preview_window,
     show_error_message: error_gui::show_error_message,
     show_first_error: error_gui::show_first_error,

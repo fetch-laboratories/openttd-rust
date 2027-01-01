@@ -19,6 +19,7 @@ use crate::geometry_type::{Rect, rect_height, rect_width};
 use crate::gfx_type::{DrawPixelInfo, FontSizes, Support8bpp};
 use crate::gfxinit;
 use crate::math::{ceil_div, clamp};
+use crate::network_chat_gui::network_undraw_chat_message_if_networking;
 use crate::raw_field::{read_field, write_field};
 use crate::services_assert::native_assert;
 use crate::settings_type::settings_client;
@@ -467,7 +468,7 @@ pub(crate) fn gfx_scroll(left: i32, top: i32, width: i32, height: i32, xo: i32, 
         undraw_mouse_cursor();
     }
 
-    (gfxinit::services().undraw_chat_message)();
+    network_undraw_chat_message_if_networking();
 
     let mut area = ScrollArea {
         left,
@@ -545,7 +546,7 @@ pub(crate) fn redraw_screen_rect(left: i32, top: i32, right: i32, bottom: i32) {
         }
     }
 
-    (gfxinit::services().undraw_chat_message)();
+    network_undraw_chat_message_if_networking();
 
     draw_overlapped_window_for_all(Rect {
         left,

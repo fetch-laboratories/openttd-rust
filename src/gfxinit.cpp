@@ -12,8 +12,6 @@
 #include "newgrf.h"
 #include "gfx_func.h"
 #include "blitter/factory.hpp"
-#include "network/network.h"
-#include "network/network_func.h"
 #include "video/video_driver.hpp"
 #include "viewport_func.h"
 #include "window_func.h"
@@ -34,7 +32,6 @@ static const OpenTTDGfxInitServices _rust_gfxinit_services{
 	.has_video_driver = []() noexcept -> uint8_t { return VideoDriver::GetInstance() != nullptr; },
 	.queue_real_change_blitter = [](OpenTTDByteSpan repl_blitter) noexcept { VideoDriver::GetInstance()->QueueOnMainThread([repl_blitter]() { openttd_rust_real_change_blitter(repl_blitter); }); },
 	.select_blitter = [](OpenTTDByteSpan name) noexcept -> uint8_t { return BlitterFactory::SelectBlitter(RustByteSpanView(name)) != nullptr; },
-	.undraw_chat_message = []() noexcept { if (_networking) NetworkUndrawChatMessage(); },
 	.use_system_cursor = []() noexcept -> uint8_t { return VideoDriver::GetInstance()->UseSystemCursor(); },
 };
 /* Bound before main, as -h lists the base sets while the command line is read. */

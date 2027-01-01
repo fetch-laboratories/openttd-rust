@@ -231,6 +231,11 @@ impl TownRef {
         TOWN_POOL.get_if_valid(index).map(Self)
     }
 
+    /// `Town::Iterate()`, for the windows.
+    pub fn iterate_all() -> impl Iterator<Item = Self> {
+        TOWN_POOL.iter().map(Self)
+    }
+
     /// `xy`: the town center tile.
     #[must_use]
     pub fn xy(self) -> TileIndex {
@@ -262,6 +267,8 @@ impl TownRef {
 
     record_accessors! {
         self => self.0;
+        /// `PoolItem::index`: the town's slot.
+        @public get index: TownID;
         /// Mask of valid history records.
         @private get valid_history: ValidHistoryMask;
         /// `exclusivity`: which company has exclusivity.

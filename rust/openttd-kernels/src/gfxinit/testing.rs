@@ -8,7 +8,6 @@ use crate::gfx_type::{FontSize, font_size_to_name};
 use crate::services::ByteSpan;
 use crate::settings_type::settings_client;
 use crate::test_kit::{leak, observe_infos};
-use crate::test_tables::noop0;
 use crate::window_func::testing::Effect;
 use std::sync::Mutex;
 
@@ -60,7 +59,6 @@ extern "C" fn grf() -> *const crate::newgrf_loading::Services {
 pub(crate) fn table() -> Services {
     Services {
         queue_real_change_blitter,
-        undraw_chat_message: noop0,
         ..Services::TEST_TABLE
     }
 }

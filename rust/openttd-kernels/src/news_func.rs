@@ -8,34 +8,20 @@
 //! Functions related to news (`news_func.h`).
 //!
 //! The inline wrappers of `news_func.h` live here and call into `news_gui.rs`, which owns the
-//! news queue. `OpenTTDNewsServices` retains only `network_add_chat_message` until `#1519` PR 2
-//! ports the network chat box; every service is a synchronous `noexcept` call that holds no Rust
-//! borrow.
+//! news queue.
 
 use crate::industry_type::IndustryID;
 use crate::news_type::{
     AdviceType, CompanyNewsInformation, NewsFlag, NewsFlags, NewsReference, NewsStyle, NewsType,
 };
-use crate::services::ByteSpan;
 use crate::station_type::StationID;
 use crate::strings_type::EncodedString;
 use crate::tile_type::TileIndex;
 use crate::vehicle_type::VehicleID;
 use std::ffi::c_void;
-use std::sync::OnceLock;
 
 /// Receives the bytes of a native `std::string` during the call that produced it.
 pub type Sink = extern "C" fn(*mut c_void, *const u8, usize);
-
-crate::abi::service_table! {
-    fn abi_service_table;
-    /// Native chat service (retires with `#1519` PR 2).
-    "OpenTTDNewsServices" ["news"] => pub struct Services {
-        /// `NetworkAddChatMessage(colour, duration, message)`, with the message's bytes borrowed
-        /// for the call.
-        pub network_add_chat_message: extern "C" fn(u16, u32, ByteSpan),
-    }
-}
 
 /// The parameters of `AddNewsItem`, in the original's order.
 #[derive(Clone, Debug)]
@@ -79,40 +65,6 @@ impl AddNewsItemArgs {
             advice_type: AdviceType::Invalid,
         }
     }
-}
-
-extern "C" fn unbound_network_add_chat_message(_: u16, _: u32, _: ByteSpan) {
-    std::process::abort()
-}
-
-/// Services before the native table binds; each call aborts.
-static UNBOUND: Services = Services {
-    network_add_chat_message: unbound_network_add_chat_message,
-};
-static SERVICES: OnceLock<&'static Services> = OnceLock::new();
-
-/// Bind the native table during static initialization.
-///
-/// # Safety
-/// `services` lives for the process.
-#[expect(
-    unsafe_code,
-    reason = "the binding export and its process-lifetime pointer contract"
-)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_news_bind(services: *const Services) {
-    // SAFETY: This function's contract.
-    bind(unsafe { &*services });
-}
-
-/// Bind `services` for the process; the first binding stays.
-pub(crate) fn bind(services: &'static Services) {
-    let _ = SERVICES.set(services);
-}
-
-/// The bound table, or the aborting services before the native table binds.
-pub(crate) fn services() -> &'static Services {
-    SERVICES.get().copied().unwrap_or(&UNBOUND)
 }
 
 pub(crate) use crate::news_gui::{
@@ -212,7 +164,7 @@ pub(crate) fn add_industry_news_item(
 /// Recording news, string and script event tables shared by the tests of every caller.
 #[cfg(test)]
 pub(crate) mod testing {
-    use super::{AddNewsItemArgs, Services};
+    use super::AddNewsItemArgs;
     use crate::industry_type::IndustryID;
     use crate::news_type::AdviceType;
     use crate::script_event_types::ScriptEvent;
@@ -387,15 +339,16 @@ pub(crate) mod testing {
             ..crate::console::Services::TEST_TABLE
         })
     }
-    extern "C" fn network_add_chat_message(
-        colour: u16,
+    /// Record `NetworkAddChatMessage` in tests, in order with news and console effects.
+    pub(crate) fn note_chat_message(
+        colour: crate::gfx_type::TextColour,
         duration: u32,
-        message: crate::services::ByteSpan,
+        message: &[u8],
     ) {
         push(Effect::NetworkAddChatMessage(
-            colour,
+            colour.to_underlying(),
             duration,
-            bytes(message),
+            message.to_vec(),
         ));
     }
     /// The recorded `ShowErrorMessage(summary_msg, detailed_msg, wl)` with the original's
@@ -411,9 +364,6 @@ pub(crate) mod testing {
             company: crate::company_type::CompanyID::Invalid.base(),
         }
     }
-    static NEWS: Services = Services {
-        network_add_chat_message,
-    };
     /// The event without its borrowed text, and the text's bytes while they live.
     fn text_event(event: *const ScriptEvent) -> (ScriptEvent, Option<Vec<u8>>) {
         let mut event = copied(event, 1)[0];
@@ -458,7 +408,6 @@ pub(crate) mod testing {
     pub(crate) fn take() -> Vec<Effect> {
         static BIND: Once = Once::new();
         BIND.call_once(|| {
-            super::bind(&NEWS);
             crate::console::bind(console());
             crate::script_event::bind(&EVENTS);
             crate::script_instance::tests::bind();

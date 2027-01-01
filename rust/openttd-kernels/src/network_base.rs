@@ -23,6 +23,8 @@ use crate::network_type::{ClientID, ClientPoolID, DestType};
 use crate::pool::{PoolCore, RecordPool, pool_record};
 use crate::raw_field::record_accessors;
 use crate::services::ByteSpan;
+use crate::strings_func::{get_encoded_string, get_string};
+use crate::strings_type::{EncodedString, StringID, StringParameterData};
 use crate::timer_game_economy::EconomyDate;
 use crate::window_func::invalidate_window_data;
 use crate::window_type::{WindowClass, WindowNumber};
@@ -94,8 +96,10 @@ pub struct ClientInfoRef(*mut NetworkClientInfo);
 impl ClientInfoRef {
     record_accessors! {
         self => self.0;
-        get index: ClientPoolID;
-        get client_id: ClientID;
+        /// `PoolItem::index`: the client info's slot.
+        @public get index: ClientPoolID;
+        /// Client identifier (same as `ClientState->client_id`).
+        @public get client_id: ClientID;
         /// As which company is this client playing (`CompanyID`).
         @public both client_playas, set_client_playas: CompanyID;
         both join_date, set_join_date: EconomyDate;
@@ -123,8 +127,20 @@ impl ClientInfoRef {
 
     /// `NetworkClientInfo::Iterate()`: every client in ascending index order. A body may delete
     /// the client it visits.
-    pub(crate) fn iterate() -> impl Iterator<Item = Self> {
+    pub fn iterate() -> impl Iterator<Item = Self> {
         NETWORK_CLIENT_INFO_POOL.iter().map(Self)
+    }
+
+    /// `NetworkClientInfo::GetIfValid(index)`.
+    #[must_use]
+    pub fn get_if_valid(index: ClientPoolID) -> Option<Self> {
+        NETWORK_CLIENT_INFO_POOL.get_if_valid(index).map(Self)
+    }
+
+    /// `NetworkClientInfo::GetNumItems()`.
+    #[must_use]
+    pub fn get_num_items() -> usize {
+        NETWORK_CLIENT_INFO_POOL.num_items()
     }
 
     /// `NetworkClientInfo::GetByClientID`: return the client info given its client-identifier, or
@@ -132,6 +148,14 @@ impl ClientInfoRef {
     #[must_use]
     pub fn get_by_client_id(client_id: ClientID) -> Option<Self> {
         Self::iterate().find(|ci| ci.client_id() == client_id)
+    }
+
+    /// `NetworkClientInfo::CanJoinCompany`: returns whether the given company can be joined by
+    /// this client.
+    #[must_use]
+    pub fn can_join_company(self, company_id: CompanyID) -> bool {
+        crate::company::CompanyRef::get_if_valid(crate::command_post::shared(), company_id)
+            .is_some_and(|c| self.allowed_in(c))
     }
 }
 
@@ -144,9 +168,38 @@ impl ClientInfoRef {
     }
 
     /// A copy of `client_name`.
-    pub(crate) fn copy_name(self) -> Vec<u8> {
+    #[must_use]
+    pub fn copy_name(self) -> Vec<u8> {
         // SAFETY: The module's contract; the borrow ends with the copy.
         unsafe { self.client_name().bytes() }.to_vec()
+    }
+
+    /// `GetString(string, ci->client_name)`: format `string` with this client's name as its
+    /// sole string parameter, without copying the name first.
+    #[must_use]
+    pub fn format_name(self, string: StringID) -> Vec<u8> {
+        // SAFETY: The module's contract; `get_string` changes no client, and the borrow ends
+        // before returning.
+        let name = unsafe { self.client_name().bytes() };
+        get_string(string, [StringParameterData::String(name)])
+    }
+
+    /// `GetEncodedString(string, ci->client_name)`: encode `string` with this client's name as
+    /// its sole string parameter, without copying the name first.
+    #[must_use]
+    pub fn encode_name(self, string: StringID) -> EncodedString {
+        // SAFETY: The module's contract; `get_encoded_string` changes no client, and the borrow
+        // ends before returning.
+        let name = unsafe { self.client_name().bytes() };
+        get_encoded_string(string, &[StringParameterData::String(name)])
+    }
+
+    /// A copy of `client_name` when it starts with `prefix`.
+    #[must_use]
+    pub fn name_starting_with(self, prefix: &[u8]) -> Option<Vec<u8>> {
+        // SAFETY: The module's contract; the borrow ends with the check and copy.
+        let name = unsafe { self.client_name().bytes() };
+        name.starts_with(prefix).then(|| name.to_vec())
     }
 
     /// `client_name == name`.
@@ -161,12 +214,11 @@ impl ClientInfoRef {
         unsafe { self.public_key().bytes() == key }
     }
 
-    /// `NetworkClientInfo::CanJoinCompany`: returns whether the given company can be joined by
-    /// this client.
-    pub(crate) fn can_join_company(self, company_id: CompanyID) -> bool {
-        crate::company::CompanyRef::get_if_valid(crate::command_post::shared(), company_id)
-            // SAFETY: The module's contract; the search of the list changes nothing.
-            .is_some_and(|c| c.allow_list_contains(unsafe { self.public_key().bytes() }))
+    /// `company->AllowsPublicKey(this->public_key)`.
+    #[must_use]
+    pub fn allowed_in(self, company: crate::company::CompanyRef) -> bool {
+        // SAFETY: The module's contract; the search of the list changes nothing.
+        company.allow_list_contains(unsafe { self.public_key().bytes() })
     }
 
     /// `client_name = name`.
@@ -182,7 +234,8 @@ impl ClientInfoRef {
     }
 
     /// A copy of `public_key`.
-    pub(crate) fn copy_public_key(self) -> Vec<u8> {
+    #[must_use]
+    pub fn copy_public_key(self) -> Vec<u8> {
         // SAFETY: As for the name.
         unsafe { self.public_key().bytes() }.to_vec()
     }
@@ -206,16 +259,6 @@ impl ClientInfoRef {
 pub extern "C" fn openttd_rust_network_client_info_by_id(client_id: u32) -> *mut NetworkClientInfo {
     ClientInfoRef::get_by_client_id(ClientID::from_underlying(client_id))
         .map_or(std::ptr::null_mut(), ClientInfoRef::as_ptr)
-}
-
-/// `ci->CanJoinCompany(company_id)` for C++.
-#[expect(unsafe_code, reason = "the exported symbol")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_network_client_info_can_join(
-    info: *mut NetworkClientInfo,
-    company_id: CompanyID,
-) -> u8 {
-    u8::from(ClientInfoRef(info).can_join_company(company_id))
 }
 
 /// Client infos of a test's own process.
