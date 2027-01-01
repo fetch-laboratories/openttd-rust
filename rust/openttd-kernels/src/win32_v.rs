@@ -29,6 +29,8 @@ use crate::string_func::{
 use crate::utf8;
 
 #[cfg(windows)]
+use windows_sys::Win32::Foundation::CO_E_NOTINITIALIZED;
+#[cfg(windows)]
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     VK_ADD, VK_BACK, VK_DECIMAL, VK_DELETE, VK_DIVIDE, VK_DOWN, VK_ESCAPE, VK_F1, VK_F12,
     VK_INSERT, VK_MULTIPLY, VK_NUMPAD0, VK_NUMPAD9, VK_PAUSE, VK_PRIOR, VK_RETURN, VK_SPACE,
@@ -72,13 +74,15 @@ mod test_sdk_consts {
     pub(super) const WMSZ_BOTTOM: u32 = 6;
     pub(super) const WMSZ_BOTTOMLEFT: u32 = 7;
     pub(super) const WMSZ_BOTTOMRIGHT: u32 = 8;
+
+    pub(super) const CO_E_NOTINITIALIZED: i32 = 0x8004_01F0_u32.cast_signed();
 }
 #[cfg(all(not(windows), test))]
 use test_sdk_consts::{
-    VK_ADD, VK_BACK, VK_DECIMAL, VK_DELETE, VK_DIVIDE, VK_DOWN, VK_ESCAPE, VK_F1, VK_F12,
-    VK_INSERT, VK_MULTIPLY, VK_NUMPAD0, VK_NUMPAD9, VK_PAUSE, VK_PRIOR, VK_RETURN, VK_SPACE,
-    VK_SUBTRACT, VK_TAB, WHEEL_DELTA, WMSZ_BOTTOM, WMSZ_BOTTOMLEFT, WMSZ_BOTTOMRIGHT, WMSZ_LEFT,
-    WMSZ_RIGHT, WMSZ_TOP, WMSZ_TOPLEFT, WMSZ_TOPRIGHT,
+    CO_E_NOTINITIALIZED, VK_ADD, VK_BACK, VK_DECIMAL, VK_DELETE, VK_DIVIDE, VK_DOWN, VK_ESCAPE,
+    VK_F1, VK_F12, VK_INSERT, VK_MULTIPLY, VK_NUMPAD0, VK_NUMPAD9, VK_PAUSE, VK_PRIOR, VK_RETURN,
+    VK_SPACE, VK_SUBTRACT, VK_TAB, WHEEL_DELTA, WMSZ_BOTTOM, WMSZ_BOTTOMLEFT, WMSZ_BOTTOMRIGHT,
+    WMSZ_LEFT, WMSZ_RIGHT, WMSZ_TOP, WMSZ_TOPLEFT, WMSZ_TOPRIGHT,
 };
 
 /// `SCROLL_BUILTIN_MULTIPLIER`: `14.0f / WHEEL_DELTA`.
@@ -444,17 +448,23 @@ pub(crate) const fn build_wgl_context_attribs(
     ]
 }
 
-/// `CO_E_NOTINITIALIZED` (`0x800401F0`): COM/WinRT apartment is not initialized on this thread.
-const CO_E_NOTINITIALIZED: i32 = 0x8004_01F0_u32.cast_signed();
-
-/// Retry a `WinRT` activation call once after acquiring process MTA usage when the first attempt
-/// fails with `CO_E_NOTINITIALIZED`, matching C++/WinRT's `get_activation_factory` path.
+/// Retry a `WinRT` activation call once after invoking `CoIncrementMTAUsage` (when available)
+/// when the first attempt fails with `CO_E_NOTINITIALIZED`, matching C++/WinRT's
+/// `get_activation_factory` path (which retries once regardless of the `CoIncrementMTAUsage`
+/// return code whenever the entry point exists).
 fn activate_with_mta_retry<T>(
     mut activate: impl FnMut() -> Result<T, i32>,
-    mut ensure_mta: impl FnMut() -> bool,
+    ensure_mta: Option<impl FnOnce()>,
 ) -> Result<T, i32> {
     match activate() {
-        Err(CO_E_NOTINITIALIZED) if ensure_mta() => activate(),
+        Err(CO_E_NOTINITIALIZED) => {
+            if let Some(increment_mta) = ensure_mta {
+                increment_mta();
+                activate()
+            } else {
+                Err(CO_E_NOTINITIALIZED)
+            }
+        }
         result => result,
     }
 }
@@ -1126,14 +1136,14 @@ mod platform {
                     Ok(ComPtr(raw_factory))
                 }
             },
-            || {
-                let Some(increment_mta) = procs.increment_mta_usage else {
-                    return false;
-                };
-                let mut cookie: *mut c_void = null_mut();
-                // SAFETY: `cookie` is writable; MTA usage stays active for the process as in C++/WinRT.
-                unsafe { increment_mta(&raw mut cookie) >= 0 }
-            },
+            procs.increment_mta_usage.map(|increment_mta| {
+                move || {
+                    let mut cookie: *mut c_void = null_mut();
+                    // SAFETY: `cookie` is writable; MTA usage stays active for the process as in
+                    // C++/WinRT, which retries activation regardless of the returned HRESULT.
+                    let _ = unsafe { increment_mta(&raw mut cookie) };
+                }
+            }),
         ) else {
             return false;
         };
@@ -2704,7 +2714,7 @@ mod tests {
 
     #[test]
     fn winrt_activation_retries_once_after_co_e_notinitialized() {
-        // First call returns CO_E_NOTINITIALIZED; acquiring MTA usage lets the retry succeed.
+        // First call returns CO_E_NOTINITIALIZED; invoking CoIncrementMTAUsage retries once.
         let mut attempts = 0;
         let mut mta_calls = 0;
         let res = activate_with_mta_retry(
@@ -2716,23 +2726,43 @@ mod tests {
                     Ok(42_u32)
                 }
             },
-            || {
+            Some(|| {
                 mta_calls += 1;
-                true
-            },
+            }),
         );
         assert_eq!(res, Ok(42));
         assert_eq!(attempts, 2);
         assert_eq!(mta_calls, 1);
 
-        // If MTA initialization fails, no second activation attempt is made.
+        // Even when CoIncrementMTAUsage itself fails/is a no-op, C++/WinRT still retries once
+        // and surfaces the second activation's error.
+        let mut attempts = 0;
+        let mut mta_calls = 0;
+        let res: Result<u32, i32> = activate_with_mta_retry(
+            || {
+                attempts += 1;
+                Err(if attempts == 1 {
+                    CO_E_NOTINITIALIZED
+                } else {
+                    -1
+                })
+            },
+            Some(|| {
+                mta_calls += 1;
+            }),
+        );
+        assert_eq!(res, Err(-1));
+        assert_eq!(attempts, 2);
+        assert_eq!(mta_calls, 1);
+
+        // If CoIncrementMTAUsage is unavailable, no second activation attempt is made.
         let mut attempts = 0;
         let res: Result<u32, i32> = activate_with_mta_retry(
             || {
                 attempts += 1;
                 Err(CO_E_NOTINITIALIZED)
             },
-            || false,
+            None::<fn()>,
         );
         assert_eq!(res, Err(CO_E_NOTINITIALIZED));
         assert_eq!(attempts, 1);
@@ -2741,10 +2771,9 @@ mod tests {
         let mut mta_calls = 0;
         let res = activate_with_mta_retry(
             || Ok(7_u32),
-            || {
+            Some(|| {
                 mta_calls += 1;
-                true
-            },
+            }),
         );
         assert_eq!(res, Ok(7));
         assert_eq!(mta_calls, 0);
