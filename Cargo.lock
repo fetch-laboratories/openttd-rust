@@ -203,6 +203,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "openttd-net-preload"
+version = "0.1.0"
+
+[[package]]
 name = "openttd-strgen"
 version = "0.1.0"
 dependencies = [
