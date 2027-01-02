@@ -3561,7 +3561,6 @@ impl Ctx<'_> {
         flags: DoCommandFlags,
         replacement_spec_index: i32,
     ) {
-        crate::witness::hit(crate::witness::STATION_CMD_REMOVE_ROAD_TILE);
         let world = crate::map_func::World::new(self.shared);
         let st = Station::get_if_valid(self.shared, world.get_station_index(tile));
         if current_company() != CompanyID::OWNER_WATER {
@@ -3731,7 +3730,6 @@ impl Ctx<'_> {
         replacement_spec_index: i32,
     ) {
         let road_world = crate::map_func::World::new(self.shared);
-        crate::witness::hit(crate::witness::STATION_CMD_REMOVE_ROAD_TILE);
         let wp = Waypoint::get_if_valid(self.shared, road_world.get_station_index(tile));
         if current_company() != CompanyID::OWNER_WATER {
             unsafe {
@@ -5458,7 +5456,6 @@ impl Ctx<'_> {
         tile: TileIndex,
         flags: DoCommandFlags,
     ) {
-        crate::witness::hit(crate::witness::STATION_CMD_CLEAR);
         if flags.test(DoCommandFlag::Auto) {
             return self.auto_clear(cost, tile);
         }
@@ -5607,7 +5604,6 @@ impl Ctx<'_> {
             old_owner,
             new_owner,
         } = context;
-        crate::witness::hit(crate::witness::STATION_CMD_CHANGE_OWNER);
         let world = crate::map_func::World::new(self.shared);
         if world.is_any_road_stop_tile(tile) {
             for rtt in [RoadTramType::RTT_ROAD, RoadTramType::RTT_TRAM] {

@@ -64,7 +64,6 @@ fn a_wrong_town_cache_is_reported() {
         shared,
         town: leak(crate::town::Leaves {
             houses: leak(crate::town::house::HouseServices::TEST_TABLE),
-            ..test_tables::TOWN_LEAVES
         }),
         vehicle_calendar_tables: tables,
         ..test_tables::SESSION

@@ -289,9 +289,9 @@ fn find_closest_ship_depot(t: &Tables<'_>, v: VehicleRef, max_distance: u32) -> 
     let max_region_distance = (max_distance / WATER_REGION_EDGE_LENGTH.cast_unsigned())
         .wrapping_add(1)
         .cast_signed();
-    // SAFETY: The shared table returns the static water table, whose service returns the
-    // current map's region owner. `&mut` is formed only for each `water_regions` call.
-    let regions = unsafe { &*(t.ss.water_services)() }.regions();
+    // `water_regions::regions()` returns the current map's region owner. `&mut` is formed only for
+    // each `water_regions` call.
+    let regions = crate::water_regions::regions();
     let mut search = DepotSearch::take();
     search.visited_patch_hashes.clear();
     search.patches_to_search.clear();

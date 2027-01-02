@@ -55,13 +55,6 @@ const OpenTTDCommandCostServices &GetRustCommandCostServices() noexcept
 const OpenTTDCommandServices &GetRustCommandServices() noexcept
 {
 	static const OpenTTDCommandServices services{
-		.command_flags = [](uint8_t cmd) noexcept { return GetCommandFlags(static_cast<Commands>(cmd)).base(); },
-		.command_name = [](uint8_t cmd) noexcept {
-			std::string_view name = GetCommandName(static_cast<Commands>(cmd));
-			return OpenTTDByteSpan{reinterpret_cast<const uint8_t *>(name.data()), name.size()};
-		},
-		.command_type = [](uint8_t cmd) noexcept { return GetCommandType(static_cast<Commands>(cmd)); },
-		.command_valid = [](uint8_t cmd) noexcept { return IsValidCommand(static_cast<Commands>(cmd)); },
 		.company = []() noexcept { return &GetRustCompanyServices(); },
 		.cost = &GetRustCommandCostServices(),
 		.landscape_commands = []() noexcept { return &GetRustLandscapeCommandServices(); },

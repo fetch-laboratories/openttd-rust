@@ -17,7 +17,6 @@
 #include "../network/network.h"
 #include "../network/network_func.h"
 #include "../rail.h"
-#include "../road_func.h"
 #include "../settings_func.h"
 #include "../table/strings.h"
 #include "../timer/timer_game_tick.h"

@@ -329,7 +329,7 @@ mod tests {
         assert_eq!((loaded.status, loaded.unread), (Ok(()), 0));
         let sizes = crate::fios::load_check_data(|data| (data.map_size_x, data.map_size_y));
         assert_eq!(sizes, (256, 1024));
-        assert!(crate::water_regions::openttd_rust_water_regions().is_null());
+        assert!(crate::water_regions::regions().is_null());
 
         let two = array(CH_TABLE, Some(&header), &[&row, &row]);
         let loaded = TestCodec::load_check_with(&codec.services(), &MAPS, &two);

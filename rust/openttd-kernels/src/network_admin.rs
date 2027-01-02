@@ -1045,14 +1045,14 @@ fn send_pong(this: *mut ServerNetworkAdminSocketHandler, d1: u32) -> NetworkRecv
 /// - `bool`: data to follow.
 /// - `uint16_t`: ID of the `DoCommand`.
 /// - string: name of `DoCommand`.
-#[expect(unsafe_code, reason = "reads the static command table")]
 fn send_cmd_names(this: *mut ServerNetworkAdminSocketHandler) {
-    let commands = crate::command_post::command();
     let mut p = packet_new(this, PacketAdminType::ADMIN_PACKET_SERVER_CMD_NAMES);
 
     for i in 0..crate::command_type::Commands::CMD_END.to_underlying() {
-        // SAFETY: `GetCommandName` views the static command table.
-        let cmdname = unsafe { (commands.command_name)(i).bytes() };
+        let cmdname = crate::command_table::get_command_name(
+            crate::command_type::Commands::from_underlying(i),
+        )
+        .as_bytes();
 
         /* Should COMPAT_MTU be exceeded, start a new packet
          * (magic 5: 1 bool "more data" and one uint16_t "command id", one

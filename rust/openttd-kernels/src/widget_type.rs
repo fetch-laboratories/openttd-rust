@@ -324,7 +324,8 @@ pub mod stacked_zero_size_planes {
 ///
 /// A class and those derived from it are neighbours, so
 /// that a cast to it in C++ (`NWidgetCast`) is a test of a range. Of the classes of window files,
-/// which derive from `NWidgetCustom`, it is the class below that one; `NWidgetBase` is 0.
+/// which are constructed by `make_custom_widget`, it is the base class (`NWidgetBase` or
+/// `NWidgetContainer`); `NWidgetBase` is 0.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct NWidgetClass(u8);
@@ -795,25 +796,23 @@ crate::abi::shared_records! {
     }
 }
 
-crate::abi::service_table! {
-    fn abi_service_table;
-    /// The methods of the widget classes in window files, which derive from `NWidgetCustom`. Each
-    /// entry takes the widget first and makes one virtual call. `SetDirty` is not among them, as
-    /// no such class overrides it.
-    "OpenTTDCustomWidget" ["widget"] => pub struct CustomWidget {
-        /// `AssignSizePosition(sizing, x, y, given_width, given_height, rtl)`.
-        pub assign_size_position: extern "C" fn(*mut WidgetRecord, SizingType, i32, i32, u32, u32, u8),
-        /// Delete the widget, with its record and its children.
-        pub destroy: extern "C" fn(*mut WidgetRecord),
-        /// `Draw(w)`.
-        pub draw: extern "C" fn(*mut WidgetRecord, *const WindowRecord),
-        /// `FillWidgetLookup(widget_lookup)`.
-        pub fill_widget_lookup: extern "C" fn(*mut WidgetRecord, *mut WidgetLookup),
-        /// `GetWidgetFromPos(x, y)`.
-        pub get_widget_from_pos: extern "C" fn(*mut WidgetRecord, i32, i32) -> *mut WidgetRecord,
-        /// `SetupSmallestSize(w)`.
-        pub setup_smallest_size: extern "C" fn(*mut WidgetRecord, *mut WindowRecord),
-    }
+/// The methods of custom widget classes (`widget/custom.rs`). Each entry takes the widget first.
+/// `SetDirty` is not among them, as no such class overrides it.
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct CustomWidget {
+    /// `AssignSizePosition(sizing, x, y, given_width, given_height, rtl)`.
+    pub assign_size_position: extern "C" fn(*mut WidgetRecord, SizingType, i32, i32, u32, u32, u8),
+    /// Delete the widget, with its record and its children.
+    pub destroy: extern "C" fn(*mut WidgetRecord),
+    /// `Draw(w)`.
+    pub draw: extern "C" fn(*mut WidgetRecord, *const WindowRecord),
+    /// `FillWidgetLookup(widget_lookup)`.
+    pub fill_widget_lookup: extern "C" fn(*mut WidgetRecord, *mut WidgetLookup),
+    /// `GetWidgetFromPos(x, y)`.
+    pub get_widget_from_pos: extern "C" fn(*mut WidgetRecord, i32, i32) -> *mut WidgetRecord,
+    /// `SetupSmallestSize(w)`.
+    pub setup_smallest_size: extern "C" fn(*mut WidgetRecord, *mut WindowRecord),
 }
 
 /// The offsets of a matrix that are influenced by scrolling.

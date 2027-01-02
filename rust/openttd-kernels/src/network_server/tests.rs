@@ -108,14 +108,10 @@ extern "C" fn command() -> &'static crate::services::CommandServices {
     // SAFETY: Leaked by `company`.
     let company_table = unsafe { &*company() };
     leak(crate::services::CommandServices {
-        command_flags,
-        command_type,
-        command_valid: tt::const_true1,
         company,
         cost: &crate::test_kit::FAKE_COMMAND_COSTS,
         landscape_commands,
         shared: company_table.shared,
-        ..tt::COMMANDS
     })
 }
 /// The tables that a command's change of tile owners names, which no command here makes.
@@ -128,24 +124,6 @@ extern "C" fn landscape_commands() -> *const crate::landscape_cmd::LandscapeServ
         ..tt::LANDSCAPE
     })
 }
-/// `CMD_COMPANY_CTRL`'s traits (`company_cmd.h`).
-extern "C" fn command_flags(_: u8) -> u16 {
-    use crate::command_type::{CommandFlag, CommandFlags};
-    [
-        CommandFlag::Spectator,
-        CommandFlag::ClientID,
-        CommandFlag::NoEst,
-    ]
-    .into_iter()
-    .fold(CommandFlags::from_base(0), |flags, flag| {
-        flags.with(CommandFlags::from_element(flag))
-    })
-    .base()
-}
-extern "C" fn command_type(_: u8) -> u8 {
-    crate::command_type::CommandType::ServerSetting.to_underlying()
-}
-
 /// The tables of a server with these companies, with no client yet.
 fn server(ids: &[u8]) -> TestCompanies {
     crate::map_func::fixture::install(6, 4096, 4096, true, |_, _| {});

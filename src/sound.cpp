@@ -5,7 +5,7 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-/** @file sound.cpp The calls of windows to the sounds in Rust (sound.rs), which retire with them (#1448). */
+/** @file sound.cpp Sound facade calls kept for the sound console (`sound.rs`, #1777). */
 
 #include "stdafx.h"
 #include "newgrf_sound.h"

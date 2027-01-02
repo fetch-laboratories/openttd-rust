@@ -1046,6 +1046,7 @@ pub(crate) mod fixture {
             size_y: 1 << log_y,
             ..STATICS.get()
         });
+        crate::water_regions::testing::install(1 << log_x, 1 << log_y);
     }
 
     /// Process-lifetime storage for `Map::log_y` addresses handed out by `TestMap::with_world`.

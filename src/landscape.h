@@ -14,23 +14,9 @@
 #include "tile_cmd.h"
 #include "rust/call_ffi.h"
 
-static const uint SNOW_LINE_MONTHS = 12; ///< Number of months in the snow line table.
-static const uint SNOW_LINE_DAYS   = 32; ///< Number of days in each month in the snow line table.
-
-/**
- * Structure describing the height of the snow line each day of the year
- * @ingroup SnowLineGroup
- */
-struct SnowLine {
-	uint8_t table[SNOW_LINE_MONTHS][SNOW_LINE_DAYS]; ///< Height of the snow line each day of the year
-	uint8_t highest_value = 0; ///< Highest snow line of the year
-	uint8_t lowest_value = UINT8_MAX; ///< Lowest snow line of the year
-};
-
 bool IsSnowLineSet();
 uint8_t GetSnowLine();
 uint8_t LowestSnowLine();
-void ClearSnowLine();
 
 
 int GetSlopeZInCorner(Slope tileh, Corner corner);

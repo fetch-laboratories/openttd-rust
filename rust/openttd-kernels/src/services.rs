@@ -182,14 +182,6 @@ crate::abi::service_table! {
     /// and, when nonnull, a live native train. They neither retain nor free those pointers.
     #[derive(Clone, Copy)]
     "OpenTTDCommandServices" ["command_services"] => pub struct CommandServices {
-        /// `GetCommandFlags(cmd)`, as its base integer.
-        pub command_flags: extern "C" fn(u8) -> u16,
-        /// `GetCommandName`: the command's name in the native traits table.
-        pub command_name: extern "C" fn(u8) -> ByteSpan = crate::test_tables::command_name,
-        /// `GetCommandType(cmd)`.
-        pub command_type: extern "C" fn(u8) -> u8,
-        /// `IsValidCommand(cmd)`.
-        pub command_valid: extern "C" fn(u8) -> bool,
         /// `GetRustCompanyServices`: the company table.
         pub company: extern "C" fn() -> *const crate::company::Services,
         /// `GetRustCommandCostServices()`: the `CommandCost` table.
@@ -230,11 +222,6 @@ crate::abi::service_table! {
         pub road_commands: extern "C" fn() -> *const crate::road_cmd::RoadCommandServices,
         /// `_local_company = company`.
         pub set_local_company_id: extern "C" fn(u8),
-        /// The snow line table: `DestroySnowLine`.
-        pub snow_line_support: crate::snow_line::Support = crate::snow_line::Support {
-            create: crate::test_tables::unreachable0,
-            destroy: crate::test_tables::unreachable1,
-        },
         /// The sprite-group table, `GetRustSpriteGroupServices()`.
         pub sprite_groups: extern "C" fn() -> *const crate::newgrf_spritegroup::Services,
         /// `GetRustStationCatchmentServices`: the station catchment table.

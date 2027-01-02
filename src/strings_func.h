@@ -67,7 +67,6 @@ inline int64_t PackVelocity(uint speed, VehicleType type)
 
 extern "C" TextDirection _current_text_dir; ///< Text direction of the currently selected language, which Rust owns.
 
-void InitializeLanguagePacks();
 std::string_view GetCurrentLanguageIsoCode();
 std::string_view GetListSeparator();
 

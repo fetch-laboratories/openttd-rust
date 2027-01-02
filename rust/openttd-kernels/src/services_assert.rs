@@ -627,23 +627,38 @@ pub(crate) fn isolate_test_exit_after_draws(name: &str, draws: u32) -> bool {
 }
 
 /// Run a test in a separate process that the test body itself ends, with
-/// `std::process::exit(code)` after writing `marker` to standard error, at an observation
-/// point inside the code under test. Require the child to start the named test and end
-/// that way. Return true in the parent; the child, which binds nothing, returns false to
-/// execute the test body.
+/// `std::process::exit(code)`, checking standard error with `check`. Require the child to start
+/// the named test and end that way. Return true in the parent; the child, which binds nothing,
+/// returns false to execute the test body.
 #[cfg(test)]
-pub(crate) fn isolate_test_ends(name: &str, code: i32, marker: &str) -> bool {
+pub(crate) fn isolate_test_ends_matching(name: &str, code: i32, check: impl FnOnce(&str)) -> bool {
     const CHILD: &str = "OPENTTD_ENDING_TEST_CHILD";
     if std::env::var(CHILD).ok().as_deref() == Some(name) {
         return false;
     }
     let (status, stdout, stderr) = run_isolated_child(CHILD, name);
     assert!(
-        status.code() == Some(code) && stdout.contains("running 1 test") && stderr.contains(marker),
-        "isolated test {name} did not run and end with code {code} after {marker:?}: \
+        status.code() == Some(code) && stdout.contains("running 1 test"),
+        "isolated test {name} did not run and end with code {code}: \
          {status:?}\n{stdout}{stderr}",
     );
+    check(&stderr);
     true
+}
+
+/// Run a test in a separate process that the test body itself ends, with
+/// `std::process::exit(code)` after writing `marker` to standard error, at an observation
+/// point inside the code under test. Require the child to start the named test and end
+/// that way. Return true in the parent; the child, which binds nothing, returns false to
+/// execute the test body.
+#[cfg(test)]
+pub(crate) fn isolate_test_ends(name: &str, code: i32, marker: &str) -> bool {
+    isolate_test_ends_matching(name, code, |stderr| {
+        assert!(
+            stderr.contains(marker),
+            "isolated test {name} did not write {marker:?} before ending with code {code}:\n{stderr}",
+        );
+    })
 }
 
 /// Run a test in a separate process that must end at [`crate::error_func::terminate`] with the

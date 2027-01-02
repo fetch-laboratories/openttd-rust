@@ -129,12 +129,6 @@ extern GameSettings _settings_game;
 
 /** The settings values that are used for new games and/or modified in config file. */
 extern GameSettings _settings_newgame;
-
-extern uint8_t _old_diff_level; ///< Old difficulty level from old savegames.
-extern uint8_t _old_units; ///< Old units from old savegames.
-
-/** Old vehicle settings, which were game settings before, and are company settings now. (Needed for savegame conversion) */
-extern VehicleDefaultSettings _old_vds;
 }
 
 /**

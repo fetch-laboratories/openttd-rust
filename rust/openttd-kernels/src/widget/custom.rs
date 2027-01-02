@@ -1,6 +1,6 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 //! Widget classes of a window that is Rust, where the original's window file derives a class from
-//! one of the widget system's. For a C++ window `NWidgetCustom` (`widget_type.h`) does the same.
+//! one of the widget system's.
 //!
 //! A class is a struct for its own data, and [`CustomWidgetClass`] for the methods that it
 //! overrides. [`make_custom_widget`] makes a widget of it, in the function of a part

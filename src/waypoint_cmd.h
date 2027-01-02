@@ -32,6 +32,4 @@ DEF_CMD_TRAIT(CMD_BUILD_BUOY,                CmdBuildBuoy,              CommandF
 DEF_CMD_TRAIT(CMD_RENAME_WAYPOINT,           CmdRenameWaypoint,         {},        CommandType::OtherManagement)
 DEF_CMD_TRAIT(CMD_MOVE_WAYPOINT_NAME,        CmdMoveWaypointName,       {},        CommandType::OtherManagement)
 
-void CcMoveWaypointName(Commands cmd, const CommandCost &result, StationID waypoint_id);
-
 #endif /* WAYPOINT_CMD_H */

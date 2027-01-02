@@ -121,6 +121,8 @@ impl<'a> Founding<'a> {
         Engine {
             road: self.road,
             build_road: super::build_road,
+            build_bridge: super::build_bridge,
+            build_tunnel: super::build_tunnel,
             leaves: self.leaves,
             services: self.shared,
             map,

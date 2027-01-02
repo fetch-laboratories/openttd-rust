@@ -1419,7 +1419,7 @@ mod controller {
             }
             assert_eq!(DEPOT_ORDERS.get(), u32::from(!serviced), "{case}");
             // SAFETY: The front's live road state.
-            let path = unsafe { openttd_rust_road_path_size(front.road()) };
+            let path = unsafe { (*front.road()).path.len() };
             assert_eq!(
                 (front.dest_tile(), path),
                 if serviced {

@@ -129,10 +129,9 @@ crate::abi::service_table! {
     "OpenTTDNetworkCommandServices" ["network_command"] => pub struct Services {
         /// The company table.
         pub company: &'static crate::company::Services = &crate::test_tables::COMPANY,
-        /// Calls the native function at an index of the callback table: with the tile, with
-        /// the packed arguments and results, or with the packed values of its own parameters,
-        /// as [`CallbackForm`] has it.
-        pub native_callback: extern "C" fn(u8, u8, *const CommandCost, u32, ByteSpan, ByteSpan),
+        /// Calls the native `CommandCallbackData` function (`CcAI` or `CcGame`) at an index of
+        /// the callback table with the packed arguments and results.
+        pub native_callback: extern "C" fn(u8, u8, *const CommandCost, ByteSpan, ByteSpan),
         /// The frame table.
         pub network: extern "C" fn() -> &'static crate::network_frame::Services,
     }
@@ -147,6 +146,8 @@ enum CallbackForm {
     Tile,
     /// `CommandCallbackData`: the packed arguments, then the packed results.
     Data,
+    /// Parameters of these original types, which are the command's results alone.
+    Results(&'static [&'static str]),
     /// Parameters of these original types, which are the command's results and then its
     /// arguments, or its results alone.
     Typed(&'static [&'static str]),
@@ -188,45 +189,34 @@ impl Reply<'_> {
     }
 }
 
-/// Calls a callback whose function is C++.
+/// Calls a callback whose function is C++. Only `CommandCallbackData` callbacks (`CcAI`,
+/// `CcGame`) stay native.
 fn native(callback: CommandCallback, reply: &Reply<'_>) {
-    let (data, results);
-    let (data, results): (&[u8], &[u8]) = match callback.entry().form {
-        CallbackForm::None => return,
-        CallbackForm::Tile => (&[], &[]),
-        CallbackForm::Data => {
-            data = reply.posting.args();
-            results = reply.results();
-            (&data, results.as_slice())
-        }
-        CallbackForm::Typed(_) => {
-            data = reply.values();
-            (&data, &[])
-        }
-    };
+    let data = reply.posting.args();
+    let results = reply.results();
     let s = (crate::command_post::services().network)();
     (s.native_callback)(
         callback.0,
         reply.cmd.to_underlying(),
         reply.result.0,
-        reply.tile.base(),
-        ByteSpan::of(data),
-        ByteSpan::of(results),
+        ByteSpan::of(&data),
+        ByteSpan::of(results.as_slice()),
     );
 }
 
-/// One row of [`CALLBACKS`]. `native` names the form of a C++ function; a Rust function is
-/// given after `=>`, and a window's port changes the one into the other:
+/// One row of [`CALLBACKS`]. `native data` names a C++ `CommandCallbackData` function (`CcAI` or
+/// `CcGame`); every other callback is a Rust function given after `=>`:
 ///
 /// ```text
-/// CcBuildBridge: native(TileIndex, TileIndex, TransportType, u32, u8);
 /// CcBuildBridge: (TileIndex, TileIndex, TransportType, u32, u8) => crate::bridge_gui::cc_build_bridge;
+/// CcPlaceSign: results(SignID) => crate::signs_cmd::cc_place_sign;
 /// CcBuildAirport: tile => crate::airport_gui::cc_build_airport;
-/// CcAI: data => crate::ai_core::cc_ai;
+/// CcAI: native data;
 /// ```
 ///
-/// A function has at most seven parameters. If the original's has more, the row passes on those
-/// that it reads, from the reply and the tuple of all values:
+/// `results(...)` decodes directly from stack-backed [`Reply::results`] without serializing
+/// command arguments. A function has at most seven parameters. If the original's has more, the
+/// row passes on those that it reads, from the reply and the tuple of all values:
 ///
 /// ```text
 /// CcBuildWagon: (VehicleID, u32, ..) => |reply, values| crate::train_gui::cc_build_wagon(..);
@@ -237,9 +227,6 @@ macro_rules! callback {
     };
     (native data) => {
         Callback { form: CallbackForm::Data, function: native }
-    };
-    (native($($value:ty),+)) => {
-        Callback { form: callback!(@typed $($value),+), function: native }
     };
     (tile => $function:path) => {
         Callback {
@@ -264,6 +251,16 @@ macro_rules! callback {
             function: |_, reply| {
                 let (args, results) = (reply.posting.args(), reply.results());
                 $function(reply.cmd, reply.result, &args, results.as_slice());
+            },
+        }
+    };
+    (results($($value:ty),+) => $function:path) => {
+        Callback {
+            form: CallbackForm::Results(&[$(<$value as ReadArg<'static>>::TYPE),+]),
+            function: |_, reply| {
+                let results = reply.results();
+                let mut r = EndianBufferReader::new(results.as_slice());
+                $function(reply.cmd, reply.result, $(<$value as ReadArg<'_>>::read(&mut r)),+);
             },
         }
     };
@@ -345,7 +342,7 @@ callbacks! {
     });
     CcRoadDepot: ((TileIndex, RoadType, DiagDirection) => crate::road_gui::cc_road_depot);
     CcRailDepot: ((TileIndex, RailType, DiagDirection) => crate::rail_gui::cc_rail_depot);
-    CcPlaceSign: (native(SignID));
+    CcPlaceSign: (results(SignID) => crate::signs_cmd::cc_place_sign);
     CcPlaySound_EXPLOSION: (tile => crate::main_gui::cc_play_sound_explosion);
     CcPlaySound_CONSTRUCTION_OTHER: (tile => crate::road_gui::cc_play_sound_construction_other);
     CcPlaySound_CONSTRUCTION_RAIL: (tile => crate::rail_gui::cc_play_sound_construction_rail);
@@ -391,15 +388,19 @@ impl CommandCallback {
     /// `MakeUnpackNetworkCommandCallback<cmd, callback>() != nullptr`: check if the callback
     /// matches with the command arguments.
     fn matches(self, cmd: Commands) -> bool {
-        let CallbackForm::Typed(types) = self.entry().form else {
-            // Callback type is CommandCallback or CommandCallbackData.
-            return true;
-        };
         let entry = crate::command_table::entry(cmd);
-        // Callback proc takes all command return values and parameters.
-        types.iter().eq(entry.results.iter().chain(entry.args))
+        match self.entry().form {
+            // Callback type is CommandCallback or CommandCallbackData.
+            CallbackForm::None | CallbackForm::Tile | CallbackForm::Data => true,
             // Callback return is more than CommandCost and the proc takes all return values.
-            || (!entry.results.is_empty() && types == entry.results)
+            CallbackForm::Results(types) => !entry.results.is_empty() && types == entry.results,
+            CallbackForm::Typed(types) => {
+                // Callback proc takes all command return values and parameters.
+                types.iter().eq(entry.results.iter().chain(entry.args))
+                    // Callback return is more than CommandCost and the proc takes all return values.
+                    || (!entry.results.is_empty() && types == entry.results)
+            }
+        }
     }
 
     /// Call the callback, if it is not [`CommandCallback::NONE`].
@@ -419,26 +420,6 @@ static EXECUTION: GameState<CommandQueue> = GameState::new(CommandQueue::new());
 pub(crate) fn queued_for_test() -> Vec<CommandPacket> {
     // SAFETY: The queue is live and cloning calls no leaf.
     unsafe { (*WAIT.get()).clone() }
-}
-
-/// `NetworkSendCommand` for the native command facade.
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_network_send_command(
-    cmd: u8,
-    err_msg: u32,
-    callback: CommandCallback,
-    company: u8,
-    data: ByteSpan,
-) {
-    // SAFETY: The caller's buffer is live for this entry.
-    let data = unsafe { data.bytes() };
-    send_command(
-        Commands::from_underlying(cmd),
-        StringID::from_base(err_msg),
-        callback,
-        CompanyID::from_base(company),
-        data,
-    );
 }
 
 /// `NetworkSendCommand`: prepare a `DoCommand` to be send over the network.
@@ -612,7 +593,7 @@ unsafe fn distribute_queue(queue: *mut CommandQueue, owner: *const socket::GameS
             let cp = &raw mut (&mut *queue)[index];
             /* Do not distribute commands when paused and the command is not allowed while paused. */
             if crate::session::pause_mode().any()
-                && !crate::command::is_command_allowed_while_paused(commands(), (*cp).cmd)
+                && !crate::command::is_command_allowed_while_paused((*cp).cmd)
             {
                 index += 1;
                 continue;
@@ -669,15 +650,14 @@ pub(crate) unsafe fn handle_command_queue(
     }
 }
 
-/// The command table.
-fn commands() -> &'static crate::services::CommandServices {
-    (crate::command_post::services().command)()
-}
-
 /// `SanitizeCmdStrings`: validate and sanitize strings in command data. `cmd` is the command
 /// this data belongs to.
 fn sanitize_cmd_strings(cmd: Commands, data: &[u8]) -> Vec<u8> {
-    let flags = CommandFlags::from_base((commands().command_flags)(cmd.to_underlying()));
+    sanitize_cmd_strings_with_flags(cmd, crate::command_table::get_command_flags(cmd), data)
+}
+
+/// [`sanitize_cmd_strings`] with explicit command flags.
+fn sanitize_cmd_strings_with_flags(cmd: Commands, flags: CommandFlags, data: &[u8]) -> Vec<u8> {
     let settings =
         StringValidationSettings::from_element(StringValidationSetting::ReplaceWithQuestionMark);
     let settings = if !network_server() && flags.test(CommandFlag::StrCtrl) {
@@ -771,16 +751,13 @@ fn client_send_command(cp: &CommandPacket) -> NetworkRecvStatus {
 #[allow(clippy::cast_possible_truncation)] // Native Commands narrows the wire u16 to u8.
 fn receive_command(p: *mut crate::packet::State, cp: &mut CommandPacket) -> Option<&'static str> {
     use crate::packet;
-    let commands = commands();
     unsafe {
         cp.company = CompanyID::from_base(packet::recv_uint8(p));
         cp.cmd = Commands::from_underlying(packet::recv_uint16(p) as u8);
-        if !(commands.command_valid)(cp.cmd.to_underlying()) {
+        if !crate::command_table::is_valid_command(cp.cmd) {
             return Some("invalid command");
         }
-        if CommandFlags::from_base((commands.command_flags)(cp.cmd.to_underlying()))
-            .test(CommandFlag::Offline)
-        {
+        if crate::command_table::get_command_flags(cp.cmd).test(CommandFlag::Offline) {
             return Some("single-player only command");
         }
         cp.err_msg = StringID::from_base(u32::from(packet::recv_uint16(p)));
@@ -919,9 +896,7 @@ pub(crate) fn receive_client(
         return send_error(NetworkErrorCode::NETWORK_ERROR_NOT_EXPECTED);
     }
 
-    let commands = commands();
-    if CommandFlags::from_base((commands.command_flags)(cp.cmd.to_underlying()))
-        .test(CommandFlag::Server)
+    if crate::command_table::get_command_flags(cp.cmd).test(CommandFlag::Server)
         && ci.client_id() != ClientID::CLIENT_ID_SERVER
     {
         iconsole_print!(
@@ -935,8 +910,7 @@ pub(crate) fn receive_client(
         return send_error(NetworkErrorCode::NETWORK_ERROR_KICKED);
     }
 
-    if !CommandFlags::from_base((commands.command_flags)(cp.cmd.to_underlying()))
-        .test(CommandFlag::Spectator)
+    if !crate::command_table::get_command_flags(cp.cmd).test(CommandFlag::Spectator)
         && !crate::company_base::is_valid_id(cp.company)
         && ci.client_id() != ClientID::CLIENT_ID_SERVER
     {
@@ -1016,9 +990,7 @@ pub(crate) fn receive_client(
         }
     }
 
-    if CommandFlags::from_base((commands.command_flags)(cp.cmd.to_underlying()))
-        .test(CommandFlag::ClientID)
-    {
+    if crate::command_table::get_command_flags(cp.cmd).test(CommandFlag::ClientID) {
         cp.data = CommandData::from_vec(network_replace_command_client_id(
             cp.cmd,
             cp.data.as_slice(),
@@ -1056,53 +1028,16 @@ pub(crate) mod tests {
         }
     }
 
-    /// `CMD_COMPANY_ALLOW_LIST_CTRL`'s flags (`company_cmd.h`).
-    extern "C" fn allow_list_flags(_: u8) -> u16 {
-        CommandFlags::from_element(CommandFlag::NoEst).base()
-    }
-    extern "C" fn any_command(cmd: u8) -> bool {
-        Commands::from_underlying(cmd) == Commands::CMD_COMPANY_ALLOW_LIST_CTRL
-    }
     /// Frame services that admit an allow-list command from client 7, playing as company 3,
     /// whose info the socket names.
     fn allow_list_services() -> (
         crate::test_kit::TestCompanies,
         crate::network_frame::Services,
     ) {
-        let commands = Box::leak(Box::new(crate::services::CommandServices {
-            command_flags: allow_list_flags,
-            command_valid: any_command,
-            ..crate::test_tables::COMMANDS
-        }));
-        let commands: &'static crate::services::CommandServices = commands;
-        thread_local! {
-            static TABLE: std::cell::Cell<*const crate::services::CommandServices> =
-                const { std::cell::Cell::new(std::ptr::null()) };
-        }
-        TABLE.with(|t| t.set(commands));
-        extern "C" fn command() -> &'static crate::services::CommandServices {
-            // SAFETY: The leaked table lives for the process.
-            TABLE.with(|t| unsafe { &*t.get() })
-        }
-        let post = Box::leak(Box::new(crate::command_post::Services {
-            command,
-            ..crate::test_tables::COMMAND_POST
-        }));
-        let post: &'static crate::command_post::Services = post;
-        thread_local! {
-            static POST: std::cell::Cell<*const crate::command_post::Services> =
-                const { std::cell::Cell::new(std::ptr::null()) };
-        }
-        POST.with(|t| t.set(post));
-        extern "C" fn command_post() -> &'static crate::command_post::Services {
-            // SAFETY: The leaked table lives for the process.
-            POST.with(|t| unsafe { &*t.get() })
-        }
         crate::network::set_network_server(true);
         settings_client().network.max_commands_in_queue.set(16);
         // Company 3 is the only valid company.
         let companies = crate::test_kit::valid_companies(&[3]);
-        crate::command_post::bind(command_post());
         let shared = Box::leak(Box::new(crate::services::Services {
             company_identity: crate::test_kit::company_identity,
             ..crate::test_tables::SHARED
@@ -1176,35 +1111,12 @@ pub(crate) mod tests {
         assert!(joined(&[b""], b""));
     }
 
-    /// Frame services whose one valid command, 0x34, is single-player only.
-    fn offline_command_services() {
-        extern "C" fn command_valid(cmd: u8) -> bool {
-            assert_eq!(cmd, 0x34, "the wire's u16 narrows to the native command");
-            true
-        }
-        extern "C" fn command_flags(_: u8) -> u16 {
-            CommandFlags::from_element(CommandFlag::Offline).base()
-        }
-        const COMMANDS: crate::services::CommandServices = crate::services::CommandServices {
-            command_flags,
-            command_valid,
-            ..crate::test_tables::COMMANDS
-        };
-        extern "C" fn command() -> &'static crate::services::CommandServices {
-            &COMMANDS
-        }
-        static POST: crate::command_post::Services = crate::command_post::Services {
-            command,
-            ..crate::test_tables::COMMAND_POST
-        };
-        crate::command_post::bind(&POST);
-    }
-
-    /// A command packet for company 3 and the wire command 0x1234, followed by eight 0xAA.
+    /// A command packet for company 3 and the wire command 0x1256 (narrowing to 0x56 =
+    /// `CMD_MONEY_CHEAT`, which carries `CommandFlag::Offline`), followed by eight 0xAA.
     fn offline_command_packet() -> crate::packet::State {
         let mut p = crate::packet::State::new(100, crate::network_core::test_socket());
         p.send_bytes(&[3]);
-        p.send_bytes(&0x1234_u16.to_le_bytes());
+        p.send_bytes(&0x1256_u16.to_le_bytes());
         p.send_bytes(&[0xAA; 8]);
         p
     }
@@ -1213,7 +1125,6 @@ pub(crate) mod tests {
     /// reading the company and the command and before reading anything else.
     #[test]
     fn receive_command_reports_a_single_player_only_command() {
-        offline_command_services();
         let mut p = offline_command_packet();
         let mut cp = empty_packet();
         assert_eq!(
@@ -1222,7 +1133,7 @@ pub(crate) mod tests {
         );
         assert_eq!(
             (cp.company.base(), cp.cmd.to_underlying(), p.position),
-            (3, 0x34, 3)
+            (3, 0x56, 3)
         );
     }
 
@@ -1230,7 +1141,6 @@ pub(crate) mod tests {
     /// prints the warning in the warning colour and reports a malformed packet.
     #[test]
     fn receive_server_warns_of_an_undecodable_command() {
-        offline_command_services();
         let mut p = offline_command_packet();
         let game = crate::network_client::testing::client(
             crate::network_client::ServerStatus::STATUS_ACTIVE,
@@ -1285,7 +1195,7 @@ pub(crate) mod tests {
 
     /// A command with packed arguments and results, which nothing runs.
     struct Packed {
-        args: &'static [u8],
+        args: Option<&'static [u8]>,
         results: &'static [u8],
     }
     impl CommandPosting for Packed {
@@ -1302,7 +1212,9 @@ pub(crate) mod tests {
             unreachable!()
         }
         fn args(&self) -> Vec<u8> {
-            self.args.to_vec()
+            self.args
+                .expect("result-only callback must not serialize command arguments")
+                .to_vec()
         }
         fn sanitized_args(&self, _: StringValidationSettings) -> Vec<u8> {
             unreachable!()
@@ -1333,8 +1245,9 @@ pub(crate) mod tests {
     }
 
     /// A row with a Rust function decodes its parameters from the command's results and then
-    /// its arguments, so one that takes the results alone gets those. The other two forms get
-    /// the tile, and the packed arguments and results.
+    /// its arguments; a `results(...)` row decodes directly from stack-backed results without
+    /// serializing arguments. The other two forms get the tile, and the packed arguments and
+    /// results.
     #[test]
     fn a_rust_callback_gets_its_values_from_results_and_arguments() {
         fn whole(cmd: Commands, cost: Cost<'_>, id: VehicleID, vt: VehicleType, on: bool) {
@@ -1345,6 +1258,9 @@ pub(crate) mod tests {
         }
         fn alone(_: Commands, _: Cost<'_>, id: VehicleID) {
             CALLED.with_borrow_mut(|c| c.push(format!("{}", id.base())));
+        }
+        fn sign(_: Commands, _: Cost<'_>, id: SignID) {
+            CALLED.with_borrow_mut(|c| c.push(format!("sign {}", id.base())));
         }
         fn tile(_: Commands, _: Cost<'_>, tile: TileIndex) {
             CALLED.with_borrow_mut(|c| c.push(format!("{}", tile.base())));
@@ -1365,12 +1281,23 @@ pub(crate) mod tests {
                 result: cost.cost(),
                 tile: TileIndex::from_base(77),
                 posting: &Packed {
-                    args: &[2, 1],
+                    args: Some(&[2, 1]),
                     results: &[0x01, 0x02, 0x03, 0x04],
                 },
             };
             (row.function)(CommandCallback::NONE, &reply);
         }
+        let result_only = callback!(results(SignID) => sign);
+        let reply = Reply {
+            cmd: Commands::CMD_PLACE_SIGN,
+            result: cost.cost(),
+            tile: TileIndex::from_base(77),
+            posting: &Packed {
+                args: None,
+                results: &[0x05, 0x00],
+            },
+        };
+        (result_only.function)(CommandCallback::CcPlaceSign, &reply);
         assert_eq!(
             CALLED.take(),
             [
@@ -1378,6 +1305,7 @@ pub(crate) mod tests {
                 "67305985".to_owned(),
                 "77".to_owned(),
                 "[2, 1] [1, 2, 3, 4]".to_owned(),
+                "sign 5".to_owned(),
             ]
         );
     }
@@ -1387,49 +1315,47 @@ pub(crate) mod tests {
     /// passes unchanged, also for `CMD_INDUSTRY_SET_PRODUCTION`, which has no `StrCtrl`.
     #[test]
     fn sanitizing_changes_a_string_and_no_encoded_string() {
-        thread_local! {
-            static KEEPS_CODES: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-        }
-        extern "C" fn command_flags(_: u8) -> u16 {
-            if KEEPS_CODES.get() {
-                CommandFlags::from_element(CommandFlag::StrCtrl).base()
-            } else {
-                0
-            }
-        }
-        const COMMANDS: crate::services::CommandServices = crate::services::CommandServices {
-            command_flags,
-            ..crate::test_tables::COMMANDS
-        };
-        extern "C" fn command() -> &'static crate::services::CommandServices {
-            &COMMANDS
-        }
-        static POST: crate::command_post::Services = crate::command_post::Services {
-            command,
-            ..crate::test_tables::COMMAND_POST
-        };
-        crate::command_post::bind(&POST);
         // `SCC_ENCODED`, a line feed and an unprintable character around two letters.
         let text = b"a\xEE\x80\x80\n\x01b\0";
-        let sanitize = |cmd, prefix: &[u8]| {
+        let sanitize_with = |cmd, flags, prefix: &[u8]| {
             let data = [prefix, text].concat();
-            sanitize_cmd_strings(cmd, &data)[prefix.len()..].to_vec()
+            sanitize_cmd_strings_with_flags(cmd, flags, &data)[prefix.len()..].to_vec()
         };
         for (str_ctrl, server) in [(false, false), (false, true), (true, true), (true, false)] {
-            KEEPS_CODES.set(str_ctrl);
+            let flags = if str_ctrl {
+                CommandFlags::from_element(CommandFlag::StrCtrl)
+            } else {
+                CommandFlags::EMPTY
+            };
             crate::network::set_network_server(server);
             let expected: &[u8] = if str_ctrl && !server {
                 b"a\xEE\x80\x80??b\0"
             } else {
                 b"a???b\0"
             };
-            let name = sanitize(Commands::CMD_RENAME_PRESIDENT, &[]);
+            let name = sanitize_with(Commands::CMD_RENAME_PRESIDENT, flags, &[]);
             assert_eq!(name, expected, "{str_ctrl} {server}");
-            let news = sanitize(Commands::CMD_INDUSTRY_SET_PRODUCTION, &[7, 0, 16, 1]);
+            let news = sanitize_with(Commands::CMD_INDUSTRY_SET_PRODUCTION, flags, &[7, 0, 16, 1]);
             assert_eq!(news, text);
-            let town = sanitize(Commands::CMD_TOWN_SET_TEXT, &[7, 0]);
+            let town = sanitize_with(Commands::CMD_TOWN_SET_TEXT, flags, &[7, 0]);
             assert_eq!(town, text);
         }
+        // Direct entry reads the command table's real flags.
+        crate::network::set_network_server(false);
+        assert_eq!(
+            sanitize_cmd_strings(Commands::CMD_RENAME_PRESIDENT, text),
+            b"a???b\0"
+        );
+        let news_data = [&[7, 0, 16, 1][..], text].concat();
+        assert_eq!(
+            sanitize_cmd_strings(Commands::CMD_INDUSTRY_SET_PRODUCTION, &news_data)[4..],
+            *text
+        );
+        let town_data = [&[7, 0][..], text].concat();
+        assert_eq!(
+            sanitize_cmd_strings(Commands::CMD_TOWN_SET_TEXT, &town_data)[2..],
+            *text
+        );
     }
 
     /// `NetworkReplaceCommandClientId` replaces a `ClientID`, whatever it was, and nothing else.

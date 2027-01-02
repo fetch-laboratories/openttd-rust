@@ -16,8 +16,6 @@
 struct OpenTTDWindow;
 enum TextColour : uint16_t;
 extern "C" {
-extern Window *_focused_window; ///< Window that currently has focus.
-
 Window *OPENTTD_RUST_CALL openttd_rust_bring_window_to_front_by_id(WindowClass cls, int32_t number);
 void OPENTTD_RUST_CALL openttd_rust_draw_company_icon(uint8_t c, int x, int y);
 void OPENTTD_RUST_CALL openttd_rust_close_window_by_class(WindowClass cls, int32_t data);
@@ -45,12 +43,10 @@ void OPENTTD_RUST_CALL openttd_rust_window_close_child_windows(const OpenTTDWind
 void OPENTTD_RUST_CALL openttd_rust_window_create_nested_tree(OpenTTDWindow *w);
 void OPENTTD_RUST_CALL openttd_rust_window_disable_all_widget_highlight(OpenTTDWindow *w);
 void OPENTTD_RUST_CALL openttd_rust_window_finish_init_nested(OpenTTDWindow *w, int32_t window_number);
-void OPENTTD_RUST_CALL openttd_rust_window_handle_button_click(OpenTTDWindow *w, int32_t widget);
 void OPENTTD_RUST_CALL openttd_rust_window_init_nested(OpenTTDWindow *w, int32_t window_number);
 void OPENTTD_RUST_CALL openttd_rust_window_invalidate_data(OpenTTDWindow *w, int32_t data, bool gui_scope);
 void OPENTTD_RUST_CALL openttd_rust_window_re_init(OpenTTDWindow *w, int32_t rx, int32_t ry, bool reposition);
 void OPENTTD_RUST_CALL openttd_rust_window_set_dirty(const OpenTTDWindow *w);
-uint8_t OPENTTD_RUST_CALL openttd_rust_window_set_focused_widget(OpenTTDWindow *w, int32_t widget_index);
 void OPENTTD_RUST_CALL openttd_rust_window_set_shaded(OpenTTDWindow *w, bool make_shaded);
 void OPENTTD_RUST_CALL openttd_rust_window_set_widget_dirty(const OpenTTDWindow *w, int32_t widget_index);
 void OPENTTD_RUST_CALL openttd_rust_window_set_widget_highlight(OpenTTDWindow *w, int32_t widget_index, TextColour highlighted_colour);

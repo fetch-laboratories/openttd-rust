@@ -26,8 +26,6 @@ static NETWORK_AVAILABLE: AtomicBool = AtomicBool::new(false);
 static NETWORK_DEDICATED: AtomicBool = AtomicBool::new(false);
 
 /// `_is_network_server`: does this client want to be a network-server?
-#[expect(unsafe_code, reason = "a static C++ reaches by its symbol")]
-#[unsafe(export_name = "_is_network_server")]
 static IS_NETWORK_SERVER: AtomicBool = AtomicBool::new(false);
 
 /// `_networking`.

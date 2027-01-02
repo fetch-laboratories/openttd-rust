@@ -313,9 +313,35 @@ pub(crate) fn has_bridge_flat_ramp(mut tileh: Slope, axis: Axis) -> bool {
     tileh != Slope::SLOPE_FLAT
 }
 
-/// `CalcBridgeLenCostFactor` for `tunnelbridge_cmd.cpp`.
-#[allow(unsafe_code, reason = "the export's #[unsafe(no_mangle)]")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_bridge_length_cost(length: i32) -> i32 {
-    calc_bridge_len_cost_factor(length)
+#[cfg(test)]
+mod tests {
+    use super::calc_bridge_len_cost_factor;
+
+    #[test]
+    fn bridge_len_cost_factor_matches_original() {
+        // Expected values from OpenTTD 15.3 `CalcBridgeLenCostFactor` (`src/tunnelbridge_cmd.cpp:94`).
+        let cases = [
+            (-1, -1),
+            (0, 0),
+            (1, 1),
+            (2, 2),
+            (3, 3),
+            (4, 5),
+            (5, 7),
+            (25, 107),
+            (26, 114),
+            (50, 317),
+            (51, 327),
+            (100, 919),
+            (200, 2632),
+            (1000, 29732),
+        ];
+        for (length, expected) in cases {
+            assert_eq!(
+                calc_bridge_len_cost_factor(length),
+                expected,
+                "length {length}"
+            );
+        }
+    }
 }

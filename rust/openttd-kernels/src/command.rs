@@ -237,7 +237,7 @@ pub(crate) fn command_do_discard(
 
 /// `IsCommandAllowedWhilePaused`: returns whether the command is allowed while the game is
 /// paused.
-pub(crate) fn is_command_allowed_while_paused(s: &CommandServices, cmd: Commands) -> bool {
+pub(crate) fn is_command_allowed_while_paused(cmd: Commands) -> bool {
     /* Lookup table for the command types that are allowed for a given pause level setting. */
     const COMMAND_TYPE_LOOKUP: [CommandPauseLevel; CommandType::End.to_underlying() as usize] = [
         CommandPauseLevel::AllActions,     // CommandType::LandscapeConstruction
@@ -251,9 +251,10 @@ pub(crate) fn is_command_allowed_while_paused(s: &CommandServices, cmd: Commands
         CommandPauseLevel::NoActions,      // CommandType::Cheat
     ];
 
-    native_assert!((s.command_valid)(cmd.to_underlying()));
+    native_assert!(crate::command_table::is_valid_command(cmd));
     crate::session::game_mode() == GameMode::GM_EDITOR
-        || COMMAND_TYPE_LOOKUP[usize::from((s.command_type)(cmd.to_underlying()))]
+        || COMMAND_TYPE_LOOKUP
+            [usize::from(crate::command_table::get_command_type(cmd).to_underlying())]
             <= command_pause_level()
 }
 
@@ -428,8 +429,7 @@ fn internal_execute_process_result(
     /* Record if there was a command issues during pause; ignore pause/other setting related changes. */
     let mut pause_mode = crate::session::pause_mode();
     if pause_mode.any()
-        && CommandType::from_underlying((s.command_type)(execution.cmd.to_underlying()))
-            != CommandType::ServerSetting
+        && crate::command_table::get_command_type(execution.cmd) != CommandType::ServerSetting
     {
         pause_mode.set(PauseMode::CommandDuringPause);
         crate::session::set_pause_mode(pause_mode);
@@ -492,9 +492,7 @@ fn internal_post_before(
      * fancy things for 'success'. */
     let only_sending = networking() && !network_command;
 
-    if crate::session::pause_mode().any()
-        && !is_command_allowed_while_paused(s, cmd)
-        && !estimate_only
+    if crate::session::pause_mode().any() && !is_command_allowed_while_paused(cmd) && !estimate_only
     {
         let map = s.shared.map();
         crate::error::show_error_message(
@@ -563,9 +561,7 @@ fn internal_post_result(
 }
 
 /// `CommandHelperBase::LogCommandExecution`: helper to make a desync log for a command.
-#[allow(unsafe_code, reason = "the native command name, live for the process")]
 pub(crate) fn log_command_execution(
-    s: &CommandServices,
     cmd: Commands,
     err_message: StringID,
     args: &[u8],
@@ -584,8 +580,7 @@ pub(crate) fn log_command_execution(
         cmd.to_underlying(),
         err_message.base(),
         crate::debug::Bytes(&crate::byte_strings::array_as_hex(args)),
-        // SAFETY: `GetCommandName` views the static command table.
-        crate::debug::Bytes(unsafe { (s.command_name)(cmd.to_underlying()).bytes() })
+        crate::command_table::get_command_name(cmd)
     );
 }
 
@@ -771,8 +766,7 @@ pub trait PostedCommand: PackCommand {
     /// `Do(CommandFlagsToDCFlags(GetCommandFlags<cmd>()), args...).Succeeded()`: whether the command
     /// would succeed, by its test run alone.
     fn would_succeed(&self) -> bool {
-        let s = (crate::command_post::services().command)();
-        let cmd_flags = CommandFlags::from_base((s.command_flags)(Self::CMD.to_underlying()));
+        let cmd_flags = crate::command_table::get_command_flags(Self::CMD);
         self.run(command_flags_to_dc_flags(cmd_flags), |cost, _| {
             cost.succeeded()
         })
@@ -998,7 +992,7 @@ fn internal_post(posting: &mut dyn CommandPosting, post: Post) -> Result<bool, R
     } = post;
     let s = (crate::command_post::services().command)();
     let cmd = posting.cmd();
-    let flags = CommandFlags::from_base((s.command_flags)(cmd.to_underlying()));
+    let flags = crate::command_table::get_command_flags(cmd);
 
     /* Do not even think about executing out-of-bounds tile-commands. */
     if tile_rejected(s.shared, tile, flags.test(CommandFlag::AllTiles)) {
@@ -1087,7 +1081,7 @@ fn execute(
     native_assert!(is_top_level());
 
     /* Command flags are used internally */
-    let cmd_flags = CommandFlags::from_base((s.command_flags)(cmd.to_underlying()));
+    let cmd_flags = crate::command_table::get_command_flags(cmd);
 
     if cmd_flags.test(CommandFlag::ClientID) {
         /* Make sure arguments are properly set to a ClientID also when processing external commands. */
@@ -1119,7 +1113,7 @@ fn execute(
     );
     if exit_test {
         if desync_log {
-            log_command_execution(s, cmd, err_message, &posting.args(), true);
+            log_command_execution(cmd, err_message, &posting.args(), true);
         }
         execution.cur_company.restore();
         return Ok(());
@@ -1147,7 +1141,7 @@ fn execute(
     }
 
     if desync_log {
-        log_command_execution(s, cmd, err_message, &posting.args(), false);
+        log_command_execution(cmd, err_message, &posting.args(), false);
     }
 
     /* Actually try and execute the command. */
@@ -1190,7 +1184,7 @@ pub unsafe extern "C" fn openttd_rust_command_post(
             my_cmd: true,
             network_command: false,
             /* Where to show the message? */
-            tile: if entry.location {
+            tile: if entry.flags.test(CommandFlag::Location) {
                 posting.location
             } else {
                 command.tile()
@@ -1517,10 +1511,6 @@ mod money_tests {
 mod lifecycle_tests {
     use super::*;
 
-    extern "C" fn invalid(_: u8) -> bool {
-        false
-    }
-
     /// `LogCommandExecution` at desync level 2 writes the original's line, written out from
     /// its format string `"{}: {:08x}; {:02x}; {:02x}; {:08x}; {:08x}; {} ({})"`: `cmd` or
     /// `cmdf`, the economy date and fraction, `_current_company`, the command, the error
@@ -1537,23 +1527,21 @@ mod lifecycle_tests {
         );
         crate::timer_game_common::set_economy_date_fract(0x1A);
         set_current_company(CompanyID::from_base(3));
-        let s = crate::test_tables::COMMANDS;
         log_command_execution(
-            &s,
             Commands::CMD_PAUSE,
             StringID::from_base(0xBEEF),
             &[0x01, 0xAB],
             false,
         );
-        log_command_execution(&s, Commands::CMD_PAUSE, StringID::from_base(0), &[], true);
+        log_command_execution(Commands::CMD_PAUSE, StringID::from_base(0), &[], true);
         crate::timer_game_common::set_economy_date(saved.0);
         crate::timer_game_common::set_economy_date_fract(saved.1);
         let line = |text: &str| ("desync".to_owned(), 1, text.as_bytes().to_vec());
         assert_eq!(
             crate::debug::tests::take(),
             [
-                line("cmd: 00001234; 1a; 03; 00000047; 0000beef; 01AB (CmdFixture)"),
-                line("cmdf: 00001234; 1a; 03; 00000047; 00000000;  (CmdFixture)"),
+                line("cmd: 00001234; 1a; 03; 00000047; 0000beef; 01AB (CmdPause)"),
+                line("cmdf: 00001234; 1a; 03; 00000047; 00000000;  (CmdPause)"),
             ]
         );
     }
@@ -1565,11 +1553,7 @@ mod lifecycle_tests {
         crate::services_assert::isolate_test!(isolate_test_exit);
         // In the editor the mode test alone would allow the command: the assertion comes first.
         crate::session::set_game_mode(GameMode::GM_EDITOR);
-        let s = CommandServices {
-            command_valid: invalid,
-            ..crate::test_tables::COMMANDS
-        };
-        is_command_allowed_while_paused(&s, Commands::CMD_END);
+        is_command_allowed_while_paused(Commands::CMD_END);
         unreachable!("CMD_END is not a valid command");
     }
 }

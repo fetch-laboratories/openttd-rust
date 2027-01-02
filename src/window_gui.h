@@ -116,15 +116,6 @@ inline constexpr WidgetDimensions WidgetDimensions::unscaled = {
 extern "C" WidgetDimensions _widget_dimensions_scaled; ///< Rust owns it, and scales it in #SetupWidgetDimensions.
 inline constexpr WidgetDimensions &WidgetDimensions::scaled = _widget_dimensions_scaled;
 
-/* widget.cpp */
-/** Draw a frame between the given edges, in the given colours; the flags control how it looks. */
-inline void DrawFrameRect(int left, int top, int right, int bottom, Colours colour, FrameFlags flags) { openttd_rust_draw_frame_rect(left, top, right, bottom, colour, flags.base()); }
-
-inline void DrawFrameRect(const Rect &r, Colours colour, FrameFlags flags)
-{
-	DrawFrameRect(r.left, r.top, r.right, r.bottom, colour, flags);
-}
-
 /** How do we the window to be placed? */
 enum WindowPosition : uint8_t {
 	WDP_MANUAL,        ///< Manually align the window (so no automatic location finding)
@@ -439,16 +430,6 @@ public:
 	}
 
 	/**
-	 * Set focus within this window to the given widget. The function however doesn't change which window has focus.
-	 * @param widget_index Index of the widget in the window to set the focus to.
-	 * @return Focus has changed.
-	 */
-	bool SetFocusedWidget(WidgetID widget_index) { return openttd_rust_window_set_focused_widget(this, widget_index) != 0; }
-
-	/** Do all things to make a button look clicked and mark it to be unclicked in a few ticks. */
-	void HandleButtonClick(WidgetID widget) { openttd_rust_window_handle_button_click(this, widget); }
-
-	/**
 	 * Sets the enabled/disabled status of a list of widgets.
 	 * By default, widgets are enabled.
 	 * On certain conditions, they have to be disabled.
@@ -490,13 +471,6 @@ public:
 
 	/** Paint all widgets of a window. */
 	void DrawWidgets() const { openttd_rust_window_draw_widgets(this); }
-
-	/**
-	 * Draw a sort button's up or down arrow symbol.
-	 * @param widget Sort button widget
-	 * @param state State of sort button
-	 */
-	void DrawSortButtonState(WidgetID widget, SortButtonState state) const { openttd_rust_window_draw_sort_button_state(this, widget, state); }
 
 	/**
 	 * Get width of up/down arrow of sort button state.
@@ -960,7 +934,6 @@ inline Scrollbar *Window::GetScrollbar(WidgetID widnum) { return this->GetWidget
 /* What widgets and scrollbars need of a window. */
 
 inline void NWidgetBase::Draw(const Window *w) { openttd_rust_nwidget_draw(this, w); }
-inline void NWidgetBase::SetupSmallestSize(Window *w) { openttd_rust_nwidget_setup_smallest_size(this, w); }
 
 /**
  * Mark the widget as 'dirty' (in need of repaint).
@@ -1031,7 +1004,6 @@ enum SpecialMouseMode : uint8_t {
 	WSM_PRESIZE,  ///< Presizing mode (docks, tunnels).
 	WSM_DRAGGING, ///< Dragging mode (trees).
 };
-extern "C" SpecialMouseMode _special_mouse_mode; ///< Mode of the mouse, which Rust stores.
 
 /**
  * Apply 'scroll' to a rect to be drawn in.

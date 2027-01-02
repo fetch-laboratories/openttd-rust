@@ -18,7 +18,6 @@
 #include "timer/timer_game_calendar.h"
 #include "landscape.h"
 #include "road.h"
-#include "road_func.h"
 #include "roadveh.h"
 
 #include "rust/type_availability_ffi.h"

@@ -13,24 +13,6 @@
 #include "../../safeguards.h"
 
 /**
- * Convert to OpenTTD's encoding from a wide string.
- * OpenTTD internal encoding is UTF8.
- * @param name valid string that will be converted (local, or wide)
- * @return converted string; if failed string is of zero-length
- * @see the current code-page comes from video\win32_v.cpp, event-notification
- * WM_INPUTLANGCHANGE
- */
-std::string FS2OTTD(std::wstring_view name)
-{
-	int name_len = (name.length() >= INT_MAX) ? INT_MAX : static_cast<int>(name.length());
-	int len = WideCharToMultiByte(CP_UTF8, 0, name.data(), name_len, nullptr, 0, nullptr, nullptr);
-	if (len <= 0) return std::string();
-	std::string utf8_buf(len, '\0'); // len includes terminating null
-	WideCharToMultiByte(CP_UTF8, 0, name.data(), name_len, utf8_buf.data(), len, nullptr, nullptr);
-	return utf8_buf;
-}
-
-/**
  * Convert from OpenTTD's encoding to a wide string.
  * OpenTTD internal encoding is UTF8.
  * @param name valid string that will be converted (UTF8)

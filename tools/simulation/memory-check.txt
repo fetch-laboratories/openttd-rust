@@ -51,9 +51,6 @@ fleet-drain-cash
 fleet-resolver-reload
 rail-controller-collision
 play-padhattan-ridge-2016-manual
-water-commands
-ownership-dispatch
-signals-rail-commands
 aircraft-controller-orphan
 aircraft-controller-crash
 disasters-init-small-sub
@@ -63,9 +60,8 @@ disasters-train-complete
 disasters-industry-airplane-release
 session-lifecycle
 setting-console
-roads-commands-reload
-roads-commands-tram
 companies-acquire
+companies-bankrupt-rail
 companies-competitor-reload
 companies-identity-reload
 commands-play-1
@@ -173,3 +169,6 @@ gui-highscore
 gui-sprite-aligner
 gui-sdl-keys
 gui-window
+gui-takeover-water
+gui-takeover-rail
+gui-bankrupt-water

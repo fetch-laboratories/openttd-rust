@@ -10,8 +10,7 @@
 //! Plain data only: each table is a `const` struct literal, so a test copies it and sets
 //! the live entries it needs explicitly. No builders, macros, traits, defaults or behaviour.
 //! An entry holds one of four kinds of value:
-//! - a callback is the `unreachable{N}` stub of its arity, which only panics, except
-//!   `COMMANDS.command_name`, which returns a fixed name;
+//! - a callback is the `unreachable{N}` stub of its arity, which only panics;
 //! - a table reference names the matching table of this file or its module's `TEST_TABLE`,
 //!   so `&'static` chains are valid;
 //! - a nested table literal follows the same rules;
@@ -183,15 +182,9 @@ pub(crate) const TOWN_LEAVES: crate::town::Leaves = crate::town::Leaves::TEST_TA
 #[cfg(test)]
 pub(crate) const PBS: crate::pbs::PbsServices = crate::pbs::PbsServices::TEST_TABLE;
 
-/// `crate::services::CommandServices` with every callback unreachable but `command_name`.
+/// `crate::services::CommandServices` with every callback unreachable.
 pub(crate) const COMMANDS: crate::services::CommandServices =
     crate::services::CommandServices::TEST_TABLE;
-
-/// `GetCommandName` of every command: a fixed name. The debug table is process-wide, so any
-/// test that reaches `Execute` may write the desync log line, which reads the name.
-pub(crate) extern "C" fn command_name(_: u8) -> crate::services::ByteSpan {
-    crate::services::ByteSpan::of(b"CmdFixture")
-}
 
 /// An empty pool, never written, behind a `Sync` wrapper for its raw pointers.
 struct EmptyPool(crate::pool::PoolDescriptor);

@@ -27,8 +27,6 @@ thread_local! {
     /// The news and script effects before each window call and before the tile is cleared, and
     /// the pool's items then.
     static STEPS: RefCell<Vec<(Vec<Effect>, usize)>> = const { RefCell::new(Vec::new()) };
-    static REGIONS: RefCell<crate::water_regions::Regions> =
-        RefCell::new(crate::water_regions::Regions::new(64, 64));
     static WATER: &'static crate::water::WaterServices = leak(crate::water::WaterServices {
         aircraft: ptr::null(),
         commands: ptr::null(),
@@ -36,7 +34,6 @@ thread_local! {
         rail_commands: ptr::null(),
         road: ptr::null(),
         train: ptr::null(),
-        water_regions,
     });
     static STATIONS: &'static crate::station_cmd::CommandServicesTable =
         leak(crate::station_cmd::CommandServicesTable {
@@ -74,9 +71,6 @@ fn is_clear_grass(shared: *const crate::services::Services, tile: TileIndex) -> 
     let map = crate::map_func::World::new(unsafe { &*shared });
     map.is_tile_type(tile, TileType::MP_CLEAR)
         && crate::clear_map::ClearTile::new(&map, tile).is_clear_ground(ClearGround::CLEAR_GRASS)
-}
-extern "C" fn water_regions() -> *mut crate::water_regions::OpenTTDWaterRegions {
-    REGIONS.with(RefCell::as_ptr).cast()
 }
 extern "C" fn water_services() -> *const crate::water::WaterServices {
     WATER.with(|t| ptr::from_ref(*t))

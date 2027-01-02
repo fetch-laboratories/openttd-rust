@@ -165,7 +165,6 @@ impl Fixture {
                 commands: command,
                 cost: &FAKE_COMMAND_COSTS,
             }),
-            ..tables::TOWN_LEAVES
         });
         STATIONS.set(leak(crate::station_cmd::CommandServicesTable {
             shared,

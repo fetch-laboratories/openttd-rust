@@ -212,7 +212,6 @@ impl World {
 
         let leaves = leak(crate::town::Leaves {
             houses: leak(crate::town::house::HouseServices::TEST_TABLE),
-            ..tables::TOWN_LEAVES
         });
         let s = leak(Services {
             shared,

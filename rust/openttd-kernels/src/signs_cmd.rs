@@ -4,7 +4,7 @@
 //! Contract: a command runs with the game-state mutex held. The signs are the pool's records
 //! (`signs_base.rs`), each member loaded or stored in place at the original's point.
 use crate::command::PostedCommand;
-use crate::command_type::{DoCommandFlag, DoCommandFlags};
+use crate::command_type::{Commands, DoCommandFlag, DoCommandFlags};
 use crate::company_func::current_company;
 use crate::company_type::Owner;
 use crate::endian_buffer::command_args;
@@ -12,7 +12,7 @@ use crate::industrytype::NativeVec;
 use crate::landscape::remap_coords;
 use crate::network_command::CommandCallback;
 use crate::openttd::GameMode;
-use crate::services::{ByteSpan, CommandCostServices, Cost, Services as Shared};
+use crate::services::{ByteSpan, Cost, Services as Shared};
 use crate::signs_base::{SIGN_POOL, Sign, SignRef, iterate_signs};
 use crate::signs_type::{MAX_LENGTH_SIGN_NAME_CHARS, SignID};
 use crate::strings_func::get_string;
@@ -26,20 +26,9 @@ use crate::window_func::invalidate_window_data;
 use crate::window_type::{WindowClass, WindowNumber};
 use crate::zoom_type::{ZOOM_BASE, ZoomLevel};
 
-crate::abi::service_table! {
-    fn abi_service_table;
-    /// The native operations the sign commands use.
-    "OpenTTDSignServices" ["signs"] => pub struct Services {
-        /// The command cost table.
-        pub costs: &'static CommandCostServices = &crate::test_tables::COMMAND_COSTS,
-        /// The shared table.
-        pub shared: &'static Shared = &crate::test_tables::SHARED,
-    }
-}
-
 /// `TileX(tile) * TILE_SIZE` and `TileY(tile) * TILE_SIZE`, as the `int` the commands store.
-fn tile_pixel_xy(s: &Services, tile: TileIndex) -> (i32, i32) {
-    let map = s.shared.map();
+fn tile_pixel_xy(shared: &Shared, tile: TileIndex) -> (i32, i32) {
+    let map = shared.map();
     let x = map.tile_x(tile).wrapping_mul(TILE_SIZE).cast_signed();
     let y = map.tile_y(tile).wrapping_mul(TILE_SIZE).cast_signed();
     (x, y)
@@ -100,7 +89,7 @@ command_args!(CMD_PLACE_SIGN: for<'a> CmdPlaceSign<&'a [u8]> { tile, text } -> (
 impl PostedCommand for CmdPlaceSign<&[u8]> {
     fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
         (cmd_place_sign(
-            (crate::command_post::services().signs)(),
+            crate::command_post::shared(),
             out,
             flags,
             CmdPlaceSign {
@@ -116,7 +105,7 @@ impl PostedCommand for CmdPlaceSign<&[u8]> {
 /// to rename/remove it. `out` starts as `CommandCost()`; only errors are written. Returns the
 /// ID of the new sign.
 pub(crate) fn cmd_place_sign(
-    s: &Services,
+    shared: &Shared,
     out: Cost<'_>,
     flags: DoCommandFlags,
     cmd: CmdPlaceSign,
@@ -136,7 +125,7 @@ pub(crate) fn cmd_place_sign(
 
     /* When we execute, really make the sign */
     if flags.test(DoCommandFlag::Execute) {
-        let (x, y) = tile_pixel_xy(s, tile);
+        let (x, y) = tile_pixel_xy(shared, tile);
 
         // The pool takes the slot before the constructor's arguments are evaluated.
         let si = SignRef(SIGN_POOL.allocate(|index| {
@@ -145,7 +134,7 @@ pub(crate) fn cmd_place_sign(
             } else {
                 current_company()
             };
-            let z = crate::movement::get_slope_pixel_z(s.shared, x, y, false);
+            let z = crate::movement::get_slope_pixel_z(shared, x, y, false);
             Sign {
                 name: owned_name(text),
                 x,
@@ -167,6 +156,16 @@ pub(crate) fn cmd_place_sign(
     }
 
     SignID::Invalid
+}
+
+/// `CcPlaceSign`: callback function that is called after a sign is placed.
+pub(crate) fn cc_place_sign(_: Commands, result: Cost<'_>, new_sign: SignID) {
+    if result.failed() {
+        return;
+    }
+
+    crate::window::installed::show_rename_sign_window(SignRef::get(new_sign));
+    crate::viewport::placing::reset_object_to_place();
 }
 
 /// `PlaceProc_Sign`: called when someone pressed the button if the sign-tool is selected. `tile` is
@@ -266,14 +265,19 @@ command_args!(CMD_MOVE_SIGN: CmdMoveSign { sign_id, tile });
 
 impl PostedCommand for CmdMoveSign {
     fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
-        cmd_move_sign((crate::command_post::services().signs)(), out, flags, *self);
+        cmd_move_sign(crate::command_post::shared(), out, flags, *self);
     }
 }
 
 /// `CmdMoveSign`: move a sign to the given coordinates. Ownership of signs has no
 /// meaning/effect whatsoever except for eyecandy. `out` starts as `CommandCost()`; only errors
 /// are written.
-pub(crate) fn cmd_move_sign(s: &Services, out: Cost<'_>, flags: DoCommandFlags, cmd: CmdMoveSign) {
+pub(crate) fn cmd_move_sign(
+    shared: &Shared,
+    out: Cost<'_>,
+    flags: DoCommandFlags,
+    cmd: CmdMoveSign,
+) {
     let CmdMoveSign { sign_id, tile } = cmd;
     let Some(si) = SignRef::get_if_valid(sign_id) else {
         return crate::command_func::cmd_error(out);
@@ -284,11 +288,11 @@ pub(crate) fn cmd_move_sign(s: &Services, out: Cost<'_>, flags: DoCommandFlags, 
 
     /* Move the sign */
     if flags.test(DoCommandFlag::Execute) {
-        let (x, y) = tile_pixel_xy(s, tile);
+        let (x, y) = tile_pixel_xy(shared, tile);
 
         si.set_x(x);
         si.set_y(y);
-        let z = crate::movement::get_slope_pixel_z(s.shared, x, y, false);
+        let z = crate::movement::get_slope_pixel_z(shared, x, y, false);
         si.set_z(z);
         if crate::session::game_mode() != GameMode::GM_EDITOR {
             si.set_owner(current_company());

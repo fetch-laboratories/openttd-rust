@@ -43,6 +43,4 @@ inline const BridgeSpec *GetBridgeSpec(BridgeType i)
 	return &_bridge[i];
 }
 
-int CalcBridgeLenCostFactor(int x);
-
 #endif /* BRIDGE_H */

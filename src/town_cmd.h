@@ -40,7 +40,4 @@ DEF_CMD_TRAIT(CMD_EXPAND_TOWN,      CmdExpandTown,     CommandFlags({CommandFlag
 DEF_CMD_TRAIT(CMD_DELETE_TOWN,      CmdDeleteTown,     CommandFlags({CommandFlag::Offline}),                     CommandType::LandscapeConstruction)
 DEF_CMD_TRAIT(CMD_PLACE_HOUSE,      CmdPlaceHouse,     CommandFlags({CommandFlag::Deity}),                       CommandType::OtherManagement)
 
-CommandCallback CcFoundTown;
-void CcFoundRandomTown(Commands cmd, const CommandCost &result, Money, TownID town_id);
-
 #endif /* TOWN_CMD_H */

@@ -118,7 +118,6 @@ use crate::viewport::mark_tile_dirty_by_tile;
 use crate::window::installed::show_depot_window;
 use crate::window_func::invalidate_window_data;
 use crate::window_type::{WindowClass, WindowNumber};
-use crate::witness as w;
 
 crate::abi::service_table! {
     fn abi_service_table;
@@ -806,7 +805,6 @@ impl<'a> Ctx<'a> {
                     }
 
                     if !self.world.is_plain_rail(tile) {
-                        w::hit(w::RAIL_CMD_BUILD_NOT_PLAIN);
                         return self.landscape_clear(cost, flags, tile); // just get appropriate error message
                     }
 
@@ -844,7 +842,6 @@ impl<'a> Ctx<'a> {
                             return cost.error(STR_ERROR_MUST_REMOVE_SIGNALS_FIRST);
                         }
 
-                        w::hit(w::RAIL_CMD_BUILD_REMOVE_SIGNALS);
                         // The original's `track_it`.
                         for track_iter in Track::range(Track::TRACK_BEGIN, Track::TRACK_END) {
                             if self.world.has_track(tile, track_iter)
@@ -873,7 +870,6 @@ impl<'a> Ctx<'a> {
                         && !has_power_on_rail(railtype, self.world.get_rail_type(tile))
                     {
                         if has_power_on_rail(self.world.get_rail_type(tile), railtype) {
-                            w::hit(w::RAIL_CMD_BUILD_CONVERT);
                             self.convert_rail_command(
                                 ret,
                                 flags,
@@ -894,7 +890,6 @@ impl<'a> Ctx<'a> {
                     }
 
                     if flags.test(DoCommandFlag::Execute) {
-                        w::hit(w::RAIL_CMD_BUILD_RAIL);
                         self.world
                             .set_rail_ground_type(tile, RailGroundType::Barren);
                         let bits = self.world.get_track_bits(tile);
@@ -1018,7 +1013,6 @@ impl<'a> Ctx<'a> {
                             }
 
                             if flags.test(DoCommandFlag::Execute) {
-                                w::hit(w::RAIL_CMD_BUILD_CROSSING);
                                 self.world.make_road_crossing(
                                     tile,
                                     MakeRoadCrossing {
@@ -1123,7 +1117,6 @@ impl<'a> Ctx<'a> {
             }
 
             if flags.test(DoCommandFlag::Execute) {
-                w::hit(w::RAIL_CMD_BUILD_CLEAR);
                 self.world
                     .make_rail_normal(tile, current_company(), trackbit, railtype);
                 if water_ground {
@@ -1210,7 +1203,6 @@ impl<'a> Ctx<'a> {
                 cost.add_cost(rail_clear_cost(self.world.get_rail_type(tile)));
 
                 if flags.test(DoCommandFlag::Execute) {
-                    w::hit(w::RAIL_CMD_REMOVE_CROSSING);
                     crate::train::update_adjacent_level_crossing_tiles_on_level_crossing_removal(
                         self.train,
                         self.shared,
@@ -1281,7 +1273,6 @@ impl<'a> Ctx<'a> {
 
                 /* Charge extra to remove signals on the track, if they are there */
                 if self.world.has_signal_on_track(tile, track) {
-                    w::hit(w::RAIL_CMD_REMOVE_SIGNAL_CHARGE);
                     self.remove_single_signal_command(
                         ret,
                         flags,
@@ -1291,7 +1282,6 @@ impl<'a> Ctx<'a> {
                 }
 
                 if flags.test(DoCommandFlag::Execute) {
-                    w::hit(w::RAIL_CMD_REMOVE_RAIL);
                     if self.pbs.has_reserved_tracks(tile, trackbit) {
                         v = self.pbs.get_train_for_reservation(tile, track);
                         if v != Handle::NONE {
@@ -1353,7 +1343,6 @@ impl<'a> Ctx<'a> {
 
             self.mark_tile_dirty_by_tile(tile);
             if crossing {
-                w::hit(w::RAIL_CMD_REMOVE_DIAGONAL_CROSSING);
                 /* crossing is set when only TRACK_BIT_X and TRACK_BIT_Y are set. As we
                  * are removing one of these pieces, we'll need to update signals for
                  * both directions explicitly, as after the track is removed it won't
@@ -1469,11 +1458,6 @@ impl<'a> Ctx<'a> {
         if !self.validate_auto_drag(&mut trackdir, tile, end_tile) {
             return total_cost.error(StringID::INVALID_STRING_ID);
         }
-        w::hit(if remove {
-            w::RAIL_CMD_DRAG_REMOVE
-        } else {
-            w::RAIL_CMD_DRAG_BUILD
-        });
 
         let mut had_success = false;
         last_error.error(StringID::INVALID_STRING_ID);
@@ -1516,7 +1500,6 @@ impl<'a> Ctx<'a> {
                         return total_cost.take(last_error);
                     }
                     if had_success {
-                        w::hit(w::RAIL_CMD_DRAG_OBSTACLE);
                         break; // Keep going if we haven't constructed any rail yet, skipping the start of the drag
                     }
                 }
@@ -1627,10 +1610,8 @@ impl<'a> Ctx<'a> {
 
         if flags.test(DoCommandFlag::Execute) {
             if rotate_existing_depot {
-                w::hit(w::RAIL_CMD_DEPOT_ROTATE);
                 self.world.set_rail_depot_exit_direction(tile, dir);
             } else {
-                w::hit(w::RAIL_CMD_DEPOT_BUILD);
                 let d = DepotRef::allocate(tile);
 
                 self.world
@@ -1803,7 +1784,6 @@ impl<'a> Ctx<'a> {
         let on_track = u32::from(signal_on_track(track));
         if signals_copy == 0 {
             if !self.world.has_signal_on_track(tile, track) {
-                w::hit(w::RAIL_CMD_SIGNAL_BUILD);
                 /* build new signals */
                 self.world.set_present_signals(
                     tile,
@@ -1823,7 +1803,6 @@ impl<'a> Ctx<'a> {
             } else if convert_signal {
                 /* convert signal button pressed */
                 if ctrl_pressed {
-                    w::hit(w::RAIL_CMD_SIGNAL_VARIANT);
                     /* toggle the present signal variant: SIG_ELECTRIC <-> SIG_SEMAPHORE */
                     self.world.set_signal_variant(
                         tile,
@@ -1838,7 +1817,6 @@ impl<'a> Ctx<'a> {
                     /* Query current signal type so the check for PBS signals below works. */
                     sigtype = self.world.get_signal_type(tile, track);
                 } else {
-                    w::hit(w::RAIL_CMD_SIGNAL_CONVERT);
                     /* convert the present signal to the chosen type and variant */
                     self.world.set_signal_type(tile, track, sigtype);
                     self.world.set_signal_variant(tile, track, sigvar);
@@ -1853,7 +1831,6 @@ impl<'a> Ctx<'a> {
                     }
                 }
             } else if ctrl_pressed {
-                w::hit(w::RAIL_CMD_SIGNAL_CYCLE_TYPE);
                 /* cycle between cycle_start and cycle_end */
                 sigtype = SignalType::from_underlying(
                     self.world
@@ -1877,14 +1854,12 @@ impl<'a> Ctx<'a> {
                     );
                 }
             } else {
-                w::hit(w::RAIL_CMD_SIGNAL_CYCLE_SIDE);
                 /* cycle the signal side: both -> left -> right -> both -> ... */
                 self.world.cycle_signal_side(tile, track);
                 /* Query current signal type so the check for PBS signals below works. */
                 sigtype = self.world.get_signal_type(tile, track);
             }
         } else {
-            w::hit(w::RAIL_CMD_SIGNAL_COPY);
             /* If CmdBuildManySignals is called with copying signals, just copy the
              * direction of the first signal given as parameter by CmdBuildManySignals */
             self.world.set_present_signals(
@@ -1907,7 +1882,6 @@ impl<'a> Ctx<'a> {
         dirty_company_infrastructure_windows(self.world.owner(tile));
 
         if is_pbs_signal(sigtype) {
-            w::hit(w::RAIL_CMD_SIGNAL_PBS_STATE);
             /* PBS signals should show red unless they are on reserved tiles without a train. */
             let mask = self.world.get_present_signals(tile) & on_track;
             let reserved = has_bit(
@@ -1941,7 +1915,6 @@ impl<'a> Ctx<'a> {
                     settings_game().pf.forbid_90_deg.get(),
                 )
             {
-                w::hit(w::RAIL_CMD_SIGNAL_RESERVE);
                 self.try_path_reserve(v, true);
             }
         }
@@ -2168,11 +2141,6 @@ impl<'a> Ctx<'a> {
         if signals & u32::from(signal_against_trackdir(trackdir)) != 0 {
             set_bit8(&mut signal_dir, 1);
         }
-        w::hit(if remove {
-            w::RAIL_CMD_SIGNAL_DRAG_REMOVE
-        } else {
-            w::RAIL_CMD_SIGNAL_DRAG
-        });
 
         /* signal_ctr         - amount of tiles already processed
          * last_used_ctr      - amount of tiles before previously placed signal
@@ -2262,7 +2230,6 @@ impl<'a> Ctx<'a> {
                 /* In remove mode last_* stuff doesn't matter, we simply try to clear every tile. */
                 build_signal(tile, trackdir, false, signal_ctr);
             } else if minimise_gaps {
-                w::hit(w::RAIL_CMD_SIGNAL_MINIMISE);
                 /* We're trying to minimize gaps wherever possible, so keep track of last suitable
                  * position and use it if current gap exceeds required signal density. */
 
@@ -2302,7 +2269,6 @@ impl<'a> Ctx<'a> {
             }
 
             if autofill {
-                w::hit(w::RAIL_CMD_SIGNAL_AUTOFILL);
                 match self.world.kind(tile) {
                     TileType::MP_RAILWAY => {
                         signal_ctr = signal_ctr.wrapping_add(
@@ -2320,7 +2286,6 @@ impl<'a> Ctx<'a> {
                     }
 
                     TileType::MP_TUNNELBRIDGE => {
-                        w::hit(w::RAIL_CMD_SIGNAL_WORMHOLE);
                         let len = crate::tunnelbridge::get_tunnel_bridge_length(
                             self.map(),
                             tile,
@@ -2434,7 +2399,6 @@ impl<'a> Ctx<'a> {
 
         /* Do it? */
         if flags.test(DoCommandFlag::Execute) {
-            w::hit(w::RAIL_CMD_SIGNAL_REMOVE);
             let mut v = Handle::NONE;
             if self
                 .pbs
@@ -2633,7 +2597,6 @@ impl<'a> Ctx<'a> {
                             let v = self.pbs.get_train_for_reservation(tile, track);
                             if v != Handle::NONE && !has_power_on_rail_types(v.railtypes(), totype)
                             {
-                                w::hit(w::RAIL_CMD_CONVERT_REROUTE);
                                 /* No power on new rail type, reroute. */
                                 self.free_train_track_reservation(v);
                                 vehicles_affected.push(v);
@@ -2682,7 +2645,6 @@ impl<'a> Ctx<'a> {
                     TileType::MP_RAILWAY => {
                         if self.world.get_rail_tile_type(tile) == RailTileType::Depot {
                             if flags.test(DoCommandFlag::Execute) {
-                                w::hit(w::RAIL_CMD_CONVERT_DEPOT);
                                 /* notify YAPF about the track layout change */
                                 yapf_notify_track_layout_change(
                                     tile,
@@ -2708,7 +2670,6 @@ impl<'a> Ctx<'a> {
                         } else {
                             // RailTileType::Normal, RailTileType::Signals
                             if flags.test(DoCommandFlag::Execute) {
-                                w::hit(w::RAIL_CMD_CONVERT_RAIL);
                                 /* notify YAPF about the track layout change */
                                 let mut tracks = self.world.get_track_bits(tile);
                                 while tracks != TrackBits::TRACK_BIT_NONE {
@@ -2766,7 +2727,6 @@ impl<'a> Ctx<'a> {
                         }
 
                         if flags.test(DoCommandFlag::Execute) {
-                            w::hit(w::RAIL_CMD_CONVERT_WORMHOLE);
                             let track = diag_dir_to_diag_track(
                                 self.world.get_tunnel_bridge_direction(tile),
                             );
@@ -2775,7 +2735,6 @@ impl<'a> Ctx<'a> {
                                 if v != Handle::NONE
                                     && !has_power_on_rail_types(v.railtypes(), totype)
                                 {
-                                    w::hit(w::RAIL_CMD_CONVERT_REROUTE);
                                     /* No power on new rail type, reroute. */
                                     self.free_train_track_reservation(v);
                                     vehicles_affected.push(v);
@@ -2845,7 +2804,6 @@ impl<'a> Ctx<'a> {
                     _ => {
                         // MP_STATION, MP_ROAD
                         if flags.test(DoCommandFlag::Execute) {
-                            w::hit(w::RAIL_CMD_CONVERT_STATION_CROSSING);
                             let track = if tt == TileType::MP_STATION {
                                 self.world.get_rail_station_track(tile)
                             } else {
@@ -2893,7 +2851,6 @@ impl<'a> Ctx<'a> {
         }
 
         if flags.test(DoCommandFlag::Execute) {
-            w::hit(w::RAIL_CMD_CLEAR_DEPOT);
             /* read variables before the depot is removed */
             let dir = self.world.get_rail_depot_direction(tile);
             let owner = self.world.owner(tile);
@@ -2954,7 +2911,6 @@ impl<'a> Ctx<'a> {
 
         match self.world.get_rail_tile_type(tile) {
             RailTileType::Signals | RailTileType::Normal => {
-                w::hit(w::RAIL_CMD_CLEAR_RAIL);
                 let tileh = self.world.tile_slope(tile);
                 /* Is there flat water on the lower halftile that gets cleared expensively? */
                 let water_ground = self.world.get_rail_ground_type(tile)
@@ -3013,7 +2969,6 @@ impl<'a> Ctx<'a> {
         }
 
         if new_owner == Owner::INVALID_OWNER {
-            w::hit(w::RAIL_CMD_OWNER_CLEAR);
             self.landscape_clear(
                 ret,
                 DoCommandFlags::from_element(DoCommandFlag::Execute)
@@ -3021,7 +2976,6 @@ impl<'a> Ctx<'a> {
                 tile,
             );
         } else {
-            w::hit(w::RAIL_CMD_OWNER_TRANSFER);
             /* Update company infrastructure counts. No need to dirty windows here, we'll redraw the whole screen anyway. */
             let mut num_pieces = 1;
             if self.world.is_plain_rail(tile) {
@@ -3188,7 +3142,6 @@ impl<'a> Ctx<'a> {
                 }
             }
 
-            w::hit(w::RAIL_CMD_TERRAFORM_CORNER);
             /* Make the ground dirty */
             if flags.test(DoCommandFlag::Execute) {
                 self.world
@@ -3211,7 +3164,6 @@ impl<'a> Ctx<'a> {
                 self.world.get_rail_depot_direction(tile),
             )
         {
-            w::hit(w::RAIL_CMD_TERRAFORM_DEPOT);
             return cost.set(crate::company::price(Price::PR_BUILD_FOUNDATION));
         }
         self.landscape_clear(cost, flags, tile);
@@ -3222,7 +3174,6 @@ impl<'a> Ctx<'a> {
         if self.world.is_plain_rail(tile) {
             return cost.zero();
         }
-        w::hit(w::RAIL_CMD_BUILD_ABOVE_CLEAR);
         self.landscape_clear(cost, flags, tile);
     }
 

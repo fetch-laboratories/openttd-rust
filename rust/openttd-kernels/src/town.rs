@@ -34,7 +34,7 @@
 //!   `HouseAnimationBase`.
 //! - `spatial`: simulation town kd-tree index (`GameState<Kdtree<TownID>>`).
 //!
-//! `Leaves` runs the commands with which towns build bridges and tunnels, and gives the house table.
+//! `Leaves` gives the house table.
 //! Every entry is serialized by the game-state mutex; views of the counts end before any vector resize,
 //! the `OnceCell` cache inside `Engine<'_>` is entry-local, and commands and `NewGRF` callbacks run
 //! directly only after all borrows of a record end.
@@ -862,12 +862,7 @@ pub(crate) unsafe fn check_for_town_rating(
 crate::abi::service_table! {
     fn abi_service_table;
     /// The town table.
-    #[derive(Clone, Copy)]
     "OpenTTDTownLeaves" ["town"] => pub struct Leaves {
-        /// `Command<CMD_BUILD_BRIDGE>::Do` of a road bridge, whether it succeeded.
-        pub build_bridge: extern "C" fn(u32, u32, u32, u32, u32) -> bool,
-        /// `Command<CMD_BUILD_TUNNEL>::Do` of a road tunnel, whether it succeeded.
-        pub build_tunnel: extern "C" fn(u32, u32, u32) -> bool,
         /// The house table.
         pub houses: *const house::HouseServices,
     }
@@ -944,10 +939,26 @@ fn build_road(
         road.succeeded()
     }
 }
+/// `Command<CMD_BUILD_BRIDGE>::Do(flags, tile, bridge_tile, TRANSPORT_ROAD, bridge_type, rt).Succeeded()`:
+/// [`build_bridge`] in the game, a test double in the growth fixtures.
+type BuildBridge = fn(DoCommandFlags, crate::tunnelbridge_cmd::CmdBuildBridge) -> bool;
+/// The game's [`BuildBridge`]: executes `CmdBuildBridge` through `PostedCommand::run`.
+fn build_bridge(flags: DoCommandFlags, cmd: crate::tunnelbridge_cmd::CmdBuildBridge) -> bool {
+    crate::command::PostedCommand::run(&cmd, flags, |cost, ()| cost.succeeded())
+}
+/// `Command<CMD_BUILD_TUNNEL>::Do(flags, tile, TRANSPORT_ROAD, rt).Succeeded()`:
+/// [`build_tunnel`] in the game, a test double in the growth fixtures.
+type BuildTunnel = fn(DoCommandFlags, crate::tunnelbridge_cmd::CmdBuildTunnel) -> bool;
+/// The game's [`BuildTunnel`]: executes `CmdBuildTunnel` through `PostedCommand::run`.
+fn build_tunnel(flags: DoCommandFlags, cmd: crate::tunnelbridge_cmd::CmdBuildTunnel) -> bool {
+    crate::command::PostedCommand::run(&cmd, flags, |cost, ()| cost.succeeded())
+}
 /// `owner` is the town's live state for the entry; field accesses end before services.
 struct Engine<'a> {
     road: *const crate::road_cmd::CommandContext,
     build_road: BuildRoad,
+    build_bridge: BuildBridge,
+    build_tunnel: BuildTunnel,
     leaves: &'a Leaves,
     services: &'a Services,
     map: OnceCell<Map>,
@@ -1304,6 +1315,8 @@ fn engine<'a>(leaves: *const Leaves, services: *const Services) -> Engine<'a> {
     Engine {
         road: std::ptr::null(),
         build_road,
+        build_bridge,
+        build_tunnel,
         leaves,
         services,
         map: OnceCell::new(),
@@ -1749,20 +1762,20 @@ impl Engine<'_> {
             let bridge_type = random_func::random_range(MAX_BRIDGES - 1);
             /* Can we actually build the bridge? */
             let rt = get_town_road_type();
-            if (self.leaves.build_bridge)(
-                tile.base(),
-                bridge_tile.base(),
+            let flags = crate::command_func::command_flags_to_dc_flags(
+                crate::command_table::get_command_flags(
+                    <crate::tunnelbridge_cmd::CmdBuildBridge as crate::endian_buffer::PackCommand>::CMD,
+                ),
+            );
+            let cmd = crate::tunnelbridge_cmd::CmdBuildBridge {
+                tile_end: tile,
+                tile_start: bridge_tile,
+                transport_type: TransportType::TRANSPORT_ROAD,
                 bridge_type,
-                u32::from(rt.to_underlying()),
-                0,
-            ) {
-                (self.leaves.build_bridge)(
-                    tile.base(),
-                    bridge_tile.base(),
-                    bridge_type,
-                    u32::from(rt.to_underlying()),
-                    1,
-                );
+                road_rail_type: rt.to_underlying(),
+            };
+            if (self.build_bridge)(flags, cmd) {
+                (self.build_bridge)(flags.set(DoCommandFlag::Execute), cmd);
                 return true;
             }
         }
@@ -1840,8 +1853,18 @@ impl Engine<'_> {
         }
         /* Attempt to build the tunnel. Return false if it fails to let the town build a road instead. */
         let rt = get_town_road_type();
-        if (self.leaves.build_tunnel)(tile.base(), u32::from(rt.to_underlying()), 0) {
-            (self.leaves.build_tunnel)(tile.base(), u32::from(rt.to_underlying()), 1);
+        let flags = crate::command_func::command_flags_to_dc_flags(
+            crate::command_table::get_command_flags(
+                <crate::tunnelbridge_cmd::CmdBuildTunnel as crate::endian_buffer::PackCommand>::CMD,
+            ),
+        );
+        let cmd = crate::tunnelbridge_cmd::CmdBuildTunnel {
+            start_tile: tile,
+            transport_type: TransportType::TRANSPORT_ROAD,
+            road_rail_type: rt.to_underlying(),
+        };
+        if (self.build_tunnel)(flags, cmd) {
+            (self.build_tunnel)(flags.set(DoCommandFlag::Execute), cmd);
             return true;
         }
         false

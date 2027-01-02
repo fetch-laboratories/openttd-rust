@@ -24,7 +24,6 @@ struct OpenTTDCompanyIdentityServices;
 struct OpenTTDEngineServices;
 struct OpenTTDObjectivesServices;
 struct OpenTTDSettingServices;
-struct OpenTTDTileOwnerContext;
 struct OpenTTDVehicle;
 struct StoryPage;
 struct ScriptUnwind;
@@ -46,7 +45,6 @@ uint32_t *OPENTTD_RUST_CALL openttd_rust_company_tick();
 void openttd_rust_company_set_local(const OpenTTDCompanyServices *, uint8_t);
 void openttd_rust_company_check_ownership(const OpenTTDCompanyServices *, OpenTTDCommandCost *, uint8_t, uint32_t);
 OpenTTDCompanyRecord *OPENTTD_RUST_CALL openttd_rust_company_startup(const OpenTTDCompanyServices *, ScriptUnwind *, bool, uint8_t);
-void OPENTTD_RUST_CALL openttd_rust_company_change_ownership(const OpenTTDCompanyServices *, const OpenTTDTileOwnerContext *, uint8_t, uint8_t);
 int64_t OPENTTD_RUST_CALL openttd_rust_economy_get_price(const OpenTTDSharedServices *, uint8_t, uint32_t, const GRFFile *, int32_t);
 }
 #endif /* RUST_COMPANY_FFI_H */

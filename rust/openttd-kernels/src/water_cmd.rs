@@ -424,7 +424,6 @@ impl<'a> Ctx<'a> {
             self.mark_tile_dirty_by_tile(tile);
             self.mark_tile_dirty_by_tile(tile2);
             make_default_name(world, depot);
-            w::hit(w::WATER_CMD_DEPOT);
         }
     }
 
@@ -474,10 +473,6 @@ impl<'a> Ctx<'a> {
                     self.make_water_keeping_class(tile, world.owner(tile));
                 }
                 self.make_water_keeping_class(tile2, world.owner(tile2));
-                w::hit(w::WATER_CMD_REMOVE_DEPOT);
-                if do_clear {
-                    w::hit(w::WATER_CMD_FORCE);
-                }
             }
             true
         });
@@ -619,11 +614,8 @@ impl<'a> Ctx<'a> {
                 .mark_canals_and_rivers_around_dirty(tile - delta);
             self.flood()
                 .mark_canals_and_rivers_around_dirty(tile + delta);
-            self.water
-                .invalidate_water_region(self.shared, tile - delta);
-            self.water
-                .invalidate_water_region(self.shared, tile + delta);
-            w::hit(w::WATER_CMD_LOCK);
+            crate::water::WaterServices::invalidate_water_region(self.shared, tile - delta);
+            crate::water::WaterServices::invalidate_water_region(self.shared, tile + delta);
         }
         cost.add_cost(crate::company::price(Price::PR_BUILD_LOCK));
     }
@@ -680,7 +672,6 @@ impl<'a> Ctx<'a> {
                     .mark_canals_and_rivers_around_dirty(tile - delta);
                 self.flood()
                     .mark_canals_and_rivers_around_dirty(tile + delta);
-                w::hit(w::WATER_CMD_REMOVE_LOCK);
             }
             true
         });
@@ -719,7 +710,6 @@ impl<'a> Ctx<'a> {
         for t in spiral_tile_sequence(&self.world, tile, RIVER_OFFSET_DESERT_DISTANCE) {
             if self.get_tropic_zone(t) == TropicZone::TROPICZONE_DESERT {
                 self.set_tropic_zone(t, TropicZone::TROPICZONE_NORMAL);
-                w::hit(w::WATER_CMD_DESERT);
             }
         }
     }
@@ -771,7 +761,6 @@ impl<'a> Ctx<'a> {
                     && (world.is_tile_owner(current_tile, current_company())
                         || world.is_tile_owner(current_tile, Owner::OWNER_NONE))
                 {
-                    w::hit(w::WATER_CMD_SKIP);
                     return false;
                 }
 
@@ -804,7 +793,6 @@ impl<'a> Ctx<'a> {
                                 for t in spiral_tile_sequence(&self.world, current_tile, RIVER_OFFSET_DESERT_DISTANCE) {
                                     if self.get_tropic_zone(t) == TropicZone::TROPICZONE_DESERT {
                                         self.set_tropic_zone(t, TropicZone::TROPICZONE_NORMAL);
-                                        w::hit(w::WATER_CMD_DESERT);
                                     }
                                 }
                             }
@@ -831,7 +819,6 @@ impl<'a> Ctx<'a> {
                     self.mark_tile_dirty_by_tile(current_tile);
                     self.flood().mark_canals_and_rivers_around_dirty(current_tile);
                     self.check_for_docking_tile(current_tile);
-                    w::hit(w::WATER_CMD_CANAL);
                 }
 
                 cost.add_cost(crate::company::price(Price::PR_BUILD_CANAL));
@@ -892,7 +879,6 @@ impl<'a> Ctx<'a> {
                         self.do_clear_square(tile);
                         self.flood().mark_canals_and_rivers_around_dirty(tile);
                         self.flood().clear_neighbour_non_flooding_states(tile);
-                        w::hit(w::WATER_CMD_CLEAR);
                     }
                     true
                 });

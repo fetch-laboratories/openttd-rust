@@ -287,29 +287,6 @@ extern "C" fn frame_end(_: *mut crate::session::Frame, _: *mut crate::session::F
 extern "C" fn no() -> bool {
     false
 }
-/// `_settings_game.construction.command_pause_level`: the strictest level, which still
-/// admits a server setting command such as `CMD_PAUSE`.
-/// `CMD_PAUSE`'s traits (`misc_cmd.h`): `{Server, NoEst}`, `ServerSetting`.
-extern "C" fn pause_flags(cmd: u8) -> u16 {
-    use crate::command_type::{CommandFlag, CommandFlags};
-    assert_eq!(
-        cmd,
-        crate::command_type::Commands::CMD_PAUSE.to_underlying()
-    );
-    CommandFlags::from_element(CommandFlag::Server)
-        .with(CommandFlags::from_element(CommandFlag::NoEst))
-        .base()
-}
-extern "C" fn pause_type(cmd: u8) -> u8 {
-    assert_eq!(
-        cmd,
-        crate::command_type::Commands::CMD_PAUSE.to_underlying()
-    );
-    crate::command_type::CommandType::ServerSetting.to_underlying()
-}
-extern "C" fn command_valid(cmd: u8) -> bool {
-    cmd < crate::command_type::Commands::CMD_END.to_underlying()
-}
 /// The company table that a pause change asks for the network.
 extern "C" fn company() -> *const crate::company::Services {
     session().company
@@ -478,6 +455,7 @@ fn install_with(not_reached: crate::services_assert::NotReached) -> InstallGuard
     // The workers read the map's dimensions.
     crate::map_func::fixture::without_tiles(6, 1 << 12, true);
     settings_game().linkgraph.set(SETTINGS);
+    // The strictest level, which still admits a server setting command such as `CMD_PAUSE`.
     settings_game()
         .construction
         .command_pause_level
@@ -521,9 +499,6 @@ fn install_with(not_reached: crate::services_assert::NotReached) -> InstallGuard
 /// desync log, a success cost, and a pause change that is observed.
 fn install_session(shared: &'static crate::services::Services, schedule: &'static Services) {
     let commands: &'static CommandServices = Box::leak(Box::new(CommandServices {
-        command_flags: pause_flags,
-        command_type: pause_type,
-        command_valid,
         company,
         shared,
         cost: &crate::test_kit::FAKE_COMMAND_COSTS,

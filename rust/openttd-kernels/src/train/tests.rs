@@ -1335,9 +1335,7 @@ mod bodies {
 /// `CheckTrainsLengths` over the trains no scenario breaks.
 mod lengths {
     use super::super::*;
-    use crate::command_type::{
-        CommandFlag, CommandFlags, CommandPauseLevel, CommandType, Commands,
-    };
+    use crate::command_type::CommandPauseLevel;
     use crate::news_func::testing::{Effect, Param, encoded, error_message, take};
     use crate::openttd::PauseModes;
     use crate::services::CommandServices;
@@ -1376,21 +1374,8 @@ mod lengths {
     extern "C" fn company() -> *const crate::company::Services {
         &tt::COMPANY
     }
-    /// `CMD_PAUSE`'s traits (`misc_cmd.h`): `{Server, NoEst}`, `ServerSetting`.
-    extern "C" fn command_flags(cmd: u8) -> u16 {
-        assert_eq!(cmd, Commands::CMD_PAUSE.to_underlying());
-        CommandFlags::from_element(CommandFlag::Server)
-            .with(CommandFlags::from_element(CommandFlag::NoEst))
-            .base()
-    }
-    extern "C" fn command_type(_: u8) -> u8 {
-        CommandType::ServerSetting.to_underlying()
-    }
     extern "C" fn command() -> &'static CommandServices {
         leak(CommandServices {
-            command_flags,
-            command_type,
-            command_valid: tt::const_true1,
             company,
             cost: &crate::test_kit::FAKE_COMMAND_COSTS,
             shared: shared(),

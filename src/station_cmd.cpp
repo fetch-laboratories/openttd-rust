@@ -20,7 +20,6 @@
 #include "newgrf_cargo.h"
 #include "newgrf_station.h"
 #include "water.h"
-#include "tilehighlight_func.h"
 #include "strings_func.h"
 #include "timer/timer_game_calendar.h"
 #include "vehicle_func.h"
@@ -49,7 +48,6 @@
 #include "timer/timer_game_calendar.h"
 #include "timer/timer_game_economy.h"
 #include "timer/timer_game_tick.h"
-#include "road_func.h"
 
 #include "widgets/station_widget.h"
 #include "widgets/misc_widget.h"
