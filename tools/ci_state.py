@@ -65,10 +65,13 @@ class NewestRequest:
 
 @dataclass
 class Clash:
-    """An open PR, ready or with a preflight stamp, that the head conflicts with."""
+    """An open PR, ready, queued, accepted or stamped, that the head conflicts with."""
 
     number: int
     files: list[str]
+    order: str = ""
+    queued: bool = False
+    accepted_at: str | None = None
 
 
 @dataclass
@@ -173,21 +176,56 @@ def report_line(report: review_report.ReviewReport) -> str:
     return f"  {report.agent}: {verdict} {where} {report.url}"
 
 
+def _clash_label(clash: Clash) -> str:
+    if clash.order == "ahead":
+        return (
+            "queued; ahead" if clash.queued else f"accepted {clash.accepted_at}; ahead"
+        )
+    if clash.order == "behind":
+        return (
+            f"accepted {clash.accepted_at}; behind"
+            if clash.accepted_at
+            else "not accepted; behind"
+        )
+    if clash.order == "undecided":
+        return "not accepted yet"
+    return "which is finished too"
+
+
 def clash_lines(clashes: list[Clash]) -> list[str]:
-    """What an agent reads of the finished PRs its head conflicts with; nothing
-    without one."""
+    """What an agent reads of the finished PRs its head conflicts with, with
+    acceptance order and the exact `land-wait` command when any PR is ahead."""
     if not clashes:
         return []
-    return [
-        *(
-            f"Conflicts with #{clash.number}, which is finished too, in "
-            f"{', '.join(clash.files)}"
-            for clash in clashes
-        ),
-        "  The PR whose re-check was accepted first lands first; the other takes "
-        "the base once it has queued or landed (docs/workflow.md, Integration, "
-        "step 1)",
+    lines = [
+        f"Conflicts with #{clash.number}"
+        + (
+            f", {_clash_label(clash)},"
+            if not clash.order
+            else f" ({_clash_label(clash)})"
+        )
+        + f" in {', '.join(clash.files)}"
+        for clash in clashes
     ]
+    if ahead := [clash.number for clash in clashes if clash.order == "ahead"]:
+        wait = land_wait_command(*ahead)
+        lines.append(
+            f"  Wait for conflicting PRs ahead before taking the base (`{wait}`), "
+            "or run your re-check on your own base if not accepted yet "
+            "(docs/workflow.md, Integration, step 1)"
+        )
+    elif all(clash.order == "behind" for clash in clashes):
+        lines.append(
+            "  Your PR was accepted first: land without waiting for PRs behind you "
+            "(docs/workflow.md, Integration, step 1)"
+        )
+    else:
+        lines.append(
+            "  The PR whose re-check was accepted first lands first; the other takes "
+            "the base once it has queued or landed (docs/workflow.md, Integration, "
+            "step 1)"
+        )
+    return lines
 
 
 def land_wait_command(*prs: int) -> str:
