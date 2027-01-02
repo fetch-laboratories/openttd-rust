@@ -309,19 +309,23 @@ fn read_list_position_change_partial_range_enqueues_first_and_fails_on_second() 
     );
 }
 
-/// `CommonVehicleChangeInfo` prop `0x07` publishes `load_amount` (`src/newgrf/newgrf_act0.cpp:56-59`).
+/// All four vehicle Action 0 handlers route prop `0x07` through `CommonVehicleChangeInfo` and
+/// publish `load_amount` (`src/newgrf/newgrf_act0.cpp:56-59`).
 #[test]
-#[expect(unsafe_code, reason = "the test's own stack engine and byte reader")]
-fn common_vehicle_change_info_prop_07_sets_load_amount() {
-    let mut record = Lifecycle::default();
-    let engine_ref = EngineRef::of(&raw mut record);
-    let bytes = [7_u8];
-    // SAFETY: `bytes` outlives `buf`.
-    let mut buf = unsafe { ByteReader::new(bytes.as_ptr(), bytes.len()) };
-    let res = common_vehicle_change_info(engine_ref.info(), 0x07, &mut buf);
-    assert_eq!(
-        (res.ok(), buf.remaining()),
-        (Some(ChangeInfoResult::CIR_SUCCESS), 0)
-    );
-    assert_eq!(engine_ref.info().load_amount(), 7);
+fn vehicle_change_info_prop_07_sets_load_amount_for_all_classes() {
+    let (s, _) = pool();
+    for (index, handler) in [
+        (0_u16, rail_vehicle_change_info as Handler),
+        (1, road_vehicle_change_info),
+        (2, ship_vehicle_change_info),
+        (3, aircraft_vehicle_change_info),
+    ] {
+        let (result, unread) = run(s, handler, 0x07, &[7]);
+        assert_eq!(
+            (result.ok(), unread),
+            (Some(ChangeInfoResult::CIR_SUCCESS), 0)
+        );
+        assert_eq!(engine(index).info().load_amount(), 7);
+    }
+    reset();
 }

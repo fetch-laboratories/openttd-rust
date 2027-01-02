@@ -134,11 +134,33 @@ def _global_table(prop: int, labels: Sequence[bytes]) -> bytes:
     return _prop_record(8, 0, [(prop, b"".join(labels))], len(labels))
 
 
-def _v1_container(sprites: Sequence[bytes]) -> bytes:
-    records = [_dword(len(sprites)), *sprites]
-    return (
-        b"".join(_word(len(sprite)) + b"\xff" + sprite for sprite in records) + b"\0\0"
+@dataclass(frozen=True)
+class _V1RealSprite:
+    """Version-1 inline 8bpp palette real sprite (info=1, literal LZ runs)."""
+
+    pixel: int
+    width: int
+    height: int
+
+    def encode(self) -> bytes:
+        pixels = bytes([self.pixel]) * (self.width * self.height)
+        runs = b"".join(
+            bytes((len(pixels[i : i + 127]),)) + pixels[i : i + 127]
+            for i in range(0, len(pixels), 127)
+        )
+        body = bytes((self.height,)) + struct.pack("<Hhh", self.width, 0, 0) + runs
+        return _word(len(body)) + bytes((1,)) + body
+
+
+def _v1_container(sprites: Sequence[bytes | _V1RealSprite]) -> bytes:
+    records: list[bytes | _V1RealSprite] = [_dword(len(sprites)), *sprites]
+    encoded = (
+        sprite.encode()
+        if isinstance(sprite, _V1RealSprite)
+        else _word(len(sprite)) + b"\xff" + sprite
+        for sprite in records
     )
+    return b"".join(encoded) + b"\0\0"
 
 
 def _action8(
@@ -396,9 +418,38 @@ def _owner470_1_variants_and_specials() -> list[bytes]:
     return sprites
 
 
+def _owner470_1_cargo_icons() -> list[bytes | _V1RealSprite]:
+    """Custom cargo icon (0xFFFF) covering all three GetCustomCargoSprite branches:
+    Coal (1) resolves a 1-sprite custom icon; Grain (6) resolves an empty ResultSpriteGroup
+    (num_sprites == 0) falling back to SPR_CARGO_GOODS; Wood (7) resolves a non-Result
+    CallbackResultSpriteGroup falling back to SPR_CARGO_GOODS."""
+    cargo_feature = 0x0B
+    return [
+        # Set sprite = 0xFFFF on Coal (1), Grain (6), Wood (7).
+        _prop_record(cargo_feature, 1, [(0x0E, _word(0xFFFF))]),
+        _prop_record(cargo_feature, 6, [(0x0E, _word(0xFFFF))]),
+        _prop_record(cargo_feature, 7, [(0x0E, _word(0xFFFF))]),
+        # Coal: Action 1 (1 set of 1 bright 10x8 real sprite) -> Action 2 -> Action 3.
+        bytes((1, cargo_feature, 1, 1)),
+        _V1RealSprite(0x2F, 10, 8),
+        bytes((2, cargo_feature, 0, 1, 0)) + _word(0),
+        bytes((3, cargo_feature, 1, 1, 0)) + _word(0),
+        # Grain: Action 1 (1 set of 0 sprites -> ResultSpriteGroup num_sprites=0) -> Action 2 -> Action 3.
+        bytes((1, cargo_feature, 1, 0)),
+        bytes((2, cargo_feature, 1, 1, 0)) + _word(0),
+        bytes((3, cargo_feature, 1, 6, 0)) + _word(1),
+        # Wood: Action 2 CallbackResultSpriteGroup (0x8001) -> Action 3.
+        bytes((2, cargo_feature, 2, 1, 0)) + _word(0x8001),
+        bytes((3, cargo_feature, 1, 7, 0)) + _word(2),
+    ]
+
+
 def _build_owner470_1() -> bytes:
-    sprites = [_action8(8, GRFID_OWNER_BASE + 1, b"Engine loading fixture")]
+    sprites: list[bytes | _V1RealSprite] = [
+        _action8(8, GRFID_OWNER_BASE + 1, b"Engine loading fixture")
+    ]
     sprites += _loading_tables()
+    sprites += _owner470_1_cargo_icons()
     for feature in range(4):
         sprites += _engine_actions(feature, 300)
         sprites += _engine_actions(feature, 0, custom=False)
@@ -588,9 +639,41 @@ def _build_types_a() -> bytes:
         _type_prop(16, 2, 1, 0x10, b"\x04"),
         _type_prop(18, 1, 1, 0x10, b"\x08"),
         _type_prop(0, 0, 1, 5, b"\0"),
-        _type_prop(1, 0, 1, 5, b"\0"),
-        _type_prop(1, 1, 1, 5, b"\0"),
-        _type_prop(1, 1, 1, 0x1C, b"\x01"),
+        _prop_record(1, 0, [(0, _word(14610)), (4, b"\x3c"), (5, b"\0")]),
+        _prop_record(
+            1, 1, [(0, _word(14610)), (4, b"\x3c"), (5, b"\0"), (0x1C, b"\x01")]
+        ),
+        # Long-lived parent (320) and short-lived child variant (321) on R4AA (local 0)
+        # so gui-engines-types observes display_last_variant before and after retirement.
+        _prop_record(
+            0,
+            320,
+            [
+                (0, _word(14610)),  # 1960-01-01
+                (3, b"\x3c"),  # vehicle_life = 60
+                (4, b"\x3c"),  # model_life = 60 years
+                (5, b"\0"),
+                (6, b"\x0f"),
+                (9, _word(80)),
+                (0x0B, _word(600)),
+            ],
+        ),
+        _action4(0, 320, b"Variant Parent 320"),
+        _prop_record(
+            0,
+            321,
+            [
+                (0, _word(10990)),
+                (3, b"\x14"),  # vehicle_life = 20
+                (4, b"\x09"),  # model_life = 9 years -> p2 = 12 + gb(r, 5, 4)
+                (5, b"\0"),
+                (6, b"\x0f"),
+                (9, _word(80)),
+                (0x0B, _word(600)),
+                (0x2F, _word(320)),
+            ],
+        ),
+        _action4(0, 321, b"Retiring Variant 321"),
     ]
     return _type_container("types-a.grf", b"T47A", a)
 
