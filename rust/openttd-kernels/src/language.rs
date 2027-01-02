@@ -476,10 +476,10 @@ pub(crate) fn current_language_stem() -> Vec<u8> {
 }
 
 /// Choose a language from `_languages` by configuration file, locale, or fallback.
-/// `config_language_file` is the file (name) stored in the configuration and `locale` the locale
-/// of the current system. `None` without any pack.
+/// `matches_config` reports whether a language's filename matches `_config_language_file`, and
+/// `locale` is the locale of the current system. `None` without any pack.
 fn choose_language(
-    config_language_file: &[u8],
+    matches_config: impl Fn(&[u8]) -> bool,
     locale: Option<&[u8]>,
 ) -> Option<&'static LanguageMetadata> {
     /* Acquire the locale of the current system */
@@ -497,7 +497,7 @@ fn choose_language(
         /* We are trying to find a default language. The priority is by
          * configuration file, local environment and last, if nothing found,
          * English. */
-        if config_language_file == filename(lng) {
+        if matches_config(&filename(lng)) {
             chosen_language = Some(lng);
             break;
         }
@@ -541,9 +541,10 @@ pub(crate) fn initialize_language_packs() {
 
     /* Acquire the locale of the current system */
     let locale = get_current_locale(Some("LC_MESSAGES"));
-    let chosen_language = crate::strings::with_config_language_file(|config| {
-        choose_language(config, locale.as_deref())
-    })
+    let chosen_language = choose_language(
+        crate::strings::config_language_file_equals,
+        locale.as_deref(),
+    )
     .expect("languages is non-empty");
 
     if !read_language_pack(chosen_language) {
@@ -756,28 +757,30 @@ mod tests {
         }
         assert_eq!(languages().len(), 6);
 
+        let pick = |config: &[u8], locale| choose_language(|name| name == config, locale);
         // Config filename takes priority over locale and skips the finished check.
         assert_eq!(
-            iso_of(choose_language(b"german_wip.lng", Some(b"pt_BR.UTF-8"))),
+            iso_of(pick(b"german_wip.lng", Some(b"pt_BR.UTF-8"))),
             b"de_DE"
         );
         // 5-byte locale match beats 2-byte fallback.
-        assert_eq!(iso_of(choose_language(b"", Some(b"pt_BR.UTF-8"))), b"pt_BR");
+        assert_eq!(iso_of(pick(b"", Some(b"pt_BR.UTF-8"))), b"pt_BR");
         // 2-byte fallback when exact 5-byte match is absent.
-        assert_eq!(iso_of(choose_language(b"", Some(b"es_MX.UTF-8"))), b"es_ES");
+        assert_eq!(iso_of(pick(b"", Some(b"es_MX.UTF-8"))), b"es_ES");
         // Unfinished (< 75% complete) pack is skipped during auto-pick, falling back to en_GB.
-        assert_eq!(iso_of(choose_language(b"", Some(b"de_DE.UTF-8"))), b"en_GB");
+        assert_eq!(iso_of(pick(b"", Some(b"de_DE.UTF-8"))), b"en_GB");
         // Pack just below the 25% missing threshold is auto-picked.
-        assert_eq!(iso_of(choose_language(b"", Some(b"fr_FR.UTF-8"))), b"fr_FR");
+        assert_eq!(iso_of(pick(b"", Some(b"fr_FR.UTF-8"))), b"fr_FR");
         // Unknown or missing locale falls back to en_GB.
-        assert_eq!(iso_of(choose_language(b"", Some(b"xx_XX"))), b"en_GB");
-        assert_eq!(iso_of(choose_language(b"", None)), b"en_GB");
+        assert_eq!(iso_of(pick(b"", Some(b"xx_XX"))), b"en_GB");
+        assert_eq!(iso_of(pick(b"", None)), b"en_GB");
 
-        // Zero-allocation borrow of CONFIG_LANGUAGE_FILE passes through to choose_language.
+        // Zero-allocation comparison against CONFIG_LANGUAGE_FILE passes through to choose_language.
         crate::strings::set_config_language_file(b"spanish.lng");
-        let picked = crate::strings::with_config_language_file(|config| {
-            choose_language(config, Some(b"fr_FR.UTF-8"))
-        });
+        let picked = choose_language(
+            crate::strings::config_language_file_equals,
+            Some(b"fr_FR.UTF-8"),
+        );
         assert_eq!(iso_of(picked), b"es_ES");
     }
 

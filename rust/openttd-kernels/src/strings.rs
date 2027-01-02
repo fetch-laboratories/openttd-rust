@@ -105,11 +105,11 @@ use std::convert::Infallible;
 /// `_config_language_file`: the file (name) stored in the configuration.
 pub(crate) static CONFIG_LANGUAGE_FILE: GameState<NativeVec<u8>> = GameState::new(NativeVec::new());
 
-/// Read `_config_language_file` in place; `read` does not write `_config_language_file`.
-#[expect(unsafe_code, reason = "a borrow of the module's static")]
-pub(crate) fn with_config_language_file<R>(read: impl FnOnce(&[u8]) -> R) -> R {
-    // SAFETY: The module's contract: accesses are serialized, and the borrow ends with `read`.
-    read(unsafe { &*CONFIG_LANGUAGE_FILE.get() }.as_slice())
+/// Whether `_config_language_file == name`.
+#[expect(unsafe_code, reason = "reads the module's static")]
+pub(crate) fn config_language_file_equals(name: &[u8]) -> bool {
+    // SAFETY: The module's contract: accesses are serialized, and the borrow ends with the comparison.
+    unsafe { &*CONFIG_LANGUAGE_FILE.get() }.as_slice() == name
 }
 
 /// `_config_language_file = name`.
