@@ -20,8 +20,6 @@
 #include "../error.h"
 #include "../error_func.h"
 #include "../gfx_type.h"
-#include "../network/network_func.h"
-#include "../network/network_internal.h"
 #include "../network/network_type.h"
 #include "../script/api/script_event_types.hpp"
 #include "../strings_func.h"
@@ -37,12 +35,6 @@
 EncodedString RustEncodedString(std::string_view bytes)
 {
 	return EncodedString{std::string{bytes}};
-}
-
-/** The EncodedString whose bytes a Rust span borrows. */
-EncodedString RustEncodedString(OpenTTDByteSpan bytes)
-{
-	return RustEncodedString({reinterpret_cast<const char *>(bytes.data), bytes.size});
 }
 
 /** A copy of the record's text. */

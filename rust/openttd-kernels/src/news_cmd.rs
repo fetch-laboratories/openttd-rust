@@ -9,7 +9,7 @@
 
 use crate::base_station_base::Station;
 use crate::command::PostedCommand;
-use crate::command_type::{DoCommandFlag, DoCommandFlags};
+use crate::command_type::{CommandCost, DoCommandFlag, DoCommandFlags};
 use crate::company_func::current_company;
 use crate::company_type::{CompanyID, Owner};
 use crate::endian_buffer::command_args;
@@ -17,7 +17,7 @@ use crate::industry::INDUSTRY_POOL;
 use crate::map_func::World;
 use crate::news_func::{AddNewsItemArgs, add_news_item};
 use crate::news_type::{NewsFlags, NewsReference, NewsStyle, NewsType};
-use crate::services::{Cost, Services};
+use crate::services::Services;
 use crate::strings_type::{EncodedStr, EncodedString};
 use crate::town::TOWN_POOL;
 
@@ -39,7 +39,7 @@ command_args!(CMD_CUSTOM_NEWS_ITEM: for<'a> CmdCustomNewsItem<'a> {
 });
 
 impl PostedCommand for CmdCustomNewsItem<'_> {
-    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+    fn proc(&self, out: &mut CommandCost, flags: DoCommandFlags) -> Self::Results {
         out.succeed_if(cmd_custom_news_item(
             crate::command_post::shared(),
             flags,

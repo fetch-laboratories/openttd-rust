@@ -8,9 +8,8 @@
 //! Miscellaneous command definitions (`misc_cmd.h`), and `CmdMoneyCheat` (`misc_cmd.cpp`).
 
 use crate::command::PostedCommand;
-use crate::command_type::DoCommandFlags;
+use crate::command_type::{CommandCost, DoCommandFlags};
 use crate::economy_type::ExpensesType;
-use crate::services::Cost;
 
 /// `LoanCommand`: how a loan command reads its amount.
 #[repr(transparent)]
@@ -36,12 +35,12 @@ pub struct CmdMoneyCheat {
 crate::endian_buffer::command_args!(CMD_MONEY_CHEAT: CmdMoneyCheat { amount });
 
 impl PostedCommand for CmdMoneyCheat {
-    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+    fn proc(&self, out: &mut CommandCost, flags: DoCommandFlags) -> Self::Results {
         cmd_money_cheat(out, flags, *self);
     }
 }
 
 /// `CmdMoneyCheat`: change the financial flow of your company.
-fn cmd_money_cheat(out: Cost<'_>, _flags: DoCommandFlags, args: CmdMoneyCheat) {
+fn cmd_money_cheat(out: &mut CommandCost, _flags: DoCommandFlags, args: CmdMoneyCheat) {
     out.expense_money(ExpensesType::EXPENSES_OTHER, args.amount.saturating_neg());
 }

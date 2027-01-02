@@ -5,14 +5,12 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-//! Industry construction, funding and prospecting transaction. The result is a native stack
+//! Industry construction, funding and prospecting transaction. The result is a
 //! `CommandCost`; specs and layouts are immutable.
-use super::{
-    ConstructionRequest, INDUSTRY_POOL, Industry, IndustryCost, LayoutHandle, Services, SpecHandle,
-};
+use super::{ConstructionRequest, INDUSTRY_POOL, Industry, LayoutHandle, Services, SpecHandle};
 use crate::bitmath_func::{gb, has_bit};
 use crate::command::PostedCommand;
-use crate::command_type::{DoCommandFlag, DoCommandFlags};
+use crate::command_type::{CommandCost, DoCommandFlag, DoCommandFlags};
 use crate::company_func::{current_company, set_current_company};
 use crate::company_type::{CompanyID, Owner};
 use crate::direction_type::DiagDirection;
@@ -34,7 +32,6 @@ use crate::newgrf_industries::IndustryAvailabilityCallType;
 use crate::newgrf_spritegroup::{RegisterSpan, ResolverObjectMethods};
 use crate::openttd::GameMode;
 use crate::random_func;
-use crate::services::Cost;
 use crate::services_assert::native_assert;
 use crate::settings_type::settings_game;
 use crate::slope_func::{complement_slope, is_steep_slope};
@@ -145,7 +142,7 @@ struct Engine<'a> {
     context: &'a TransactionContext,
     coordinates: OnceCell<crate::map_func::Map>,
     s: &'a Services,
-    cost: crate::services::Cost<'a>,
+    cost: &'a mut CommandCost,
     /// The entry's map view, for the height reads of the platform and terraform checks.
     world: crate::map_func::World<'a>,
 }
@@ -156,11 +153,11 @@ fn swap_company(company: Owner) -> Owner {
     original
 }
 impl Engine<'_> {
-    fn fail(&self, message: StringID) -> bool {
+    fn fail(&mut self, message: StringID) -> bool {
         self.cost.error(message);
         false
     }
-    fn success(&self) -> bool {
+    fn success(&mut self) -> bool {
         self.cost.zero();
         true
     }
@@ -227,7 +224,7 @@ impl Engine<'_> {
             || distance(DiagDirection::DIAGDIR_SE) < maxdist_y
     }
     /// `_check_new_industry_procs[indspec->check_proc](tile)`.
-    fn check_new_industry_proc(&self, tile: TileIndex, indspec: *const SpecHandle) -> bool {
+    fn check_new_industry_proc(&mut self, tile: TileIndex, indspec: *const SpecHandle) -> bool {
         match CheckProc::from_underlying(unsafe { (*indspec).check_proc }) {
             // `CheckNewIndustry_Forest`: industry should be built above the snow line in
             // the arctic climate.
@@ -305,7 +302,7 @@ impl Engine<'_> {
     /// `CheckIfFarEnoughFromConflictingIndustry`: check that the new industry is far enough
     /// from conflicting industries.
     fn check_if_far_enough_from_conflicting_industry(
-        &self,
+        &mut self,
         tile: TileIndex,
         kind: IndustryType,
     ) -> bool {
@@ -329,7 +326,11 @@ impl Engine<'_> {
     }
     /// `FindTownForIndustry`: find a town for the industry, while checking for multiple
     /// industries in the same town. `None` means no good town can be found.
-    fn find_town_for_industry(&self, tile: TileIndex, kind: IndustryType) -> Option<*const Town> {
+    fn find_town_for_industry(
+        &mut self,
+        tile: TileIndex,
+        kind: IndustryType,
+    ) -> Option<*const Town> {
         let town = crate::town::spatial::closest_town_from_tile(
             unsafe { &*self.s.shared },
             tile,
@@ -351,7 +352,7 @@ impl Engine<'_> {
     /// `CheckIfIndustryIsAllowed`: is the industry allowed to be built at this place for
     /// the town authority `t` it belongs to?
     fn check_if_industry_is_allowed(
-        &self,
+        &mut self,
         tile: TileIndex,
         kind: IndustryType,
         t: *const Town,
@@ -374,7 +375,7 @@ impl Engine<'_> {
     }
     /// `CheckIfIndustryTilesAreFree`: are the tiles of the industry free?
     fn check_if_industry_tiles_are_free(
-        &self,
+        &mut self,
         tile: TileIndex,
         layout: *const LayoutHandle,
         kind: IndustryType,
@@ -388,27 +389,26 @@ impl Engine<'_> {
                 it.gfx,
             ));
             let cur_tile = self.tile_add_wrap(tile, i32::from(it.x), i32::from(it.y));
-            let world = &self.world;
-            if !world.is_valid_tile(cur_tile) {
+            if !self.world.is_valid_tile(cur_tile) {
                 return self.fail(STR_ERROR_SITE_UNSUITABLE);
             }
             if gfx == IndustryGfx::GFX_WATERTILE_SPECIALCHECK {
-                if !world.is_water_tile(cur_tile) || !world.tile_flat(cur_tile) {
+                if !self.world.is_water_tile(cur_tile) || !self.world.tile_flat(cur_tile) {
                     return self.fail(STR_ERROR_SITE_UNSUITABLE);
                 }
             } else {
-                self.cost
-                    .no_vehicle(unsafe { &*self.context.command_checks }, cur_tile);
+                unsafe { &*self.context.command_checks }.no_vehicle(self.cost, cur_tile);
                 if !self.succeeded() {
                     return false;
                 }
-                if world.is_bridge_above(cur_tile) {
+                if self.world.is_bridge_above(cur_tile) {
                     return self.fail(STR_ERROR_SITE_UNSUITABLE);
                 }
                 let its = get_industry_tile_spec(gfx);
                 // Perform land/water check if not disabled.
                 if !has_bit(unsafe { (*its).slopes_refused }, 5)
-                    && (world.has_tile_water_class(cur_tile) && world.is_tile_on_water(cur_tile))
+                    && (self.world.has_tile_water_class(cur_tile)
+                        && self.world.is_tile_on_water(cur_tile))
                         != ind_behav.test(IndustryBehaviour::BuiltOnWater)
                 {
                     return self.fail(STR_ERROR_SITE_UNSUITABLE);
@@ -427,34 +427,30 @@ impl Engine<'_> {
                     // Clear the tiles as OWNER_TOWN to not affect town rating, and to not
                     // clear protected buildings.
                     let cur_company = swap_company(Owner::OWNER_TOWN);
-                    unsafe {
-                        crate::landscape_cmd::clear_command(
-                            &*self.context.command_checks,
-                            self.cost.0,
-                            cur_tile,
-                            DoCommandFlags::EMPTY,
-                        );
-                    };
+                    crate::landscape_cmd::clear_command(
+                        unsafe { &*self.context.command_checks },
+                        self.cost,
+                        cur_tile,
+                        DoCommandFlags::EMPTY,
+                    );
                     set_current_company(cur_company);
                     if !self.succeeded() {
                         return false;
                     }
                 } else {
                     // Clear the tiles, but do not affect town ratings.
-                    unsafe {
-                        crate::landscape_cmd::clear_command(
-                            &*self.context.command_checks,
-                            self.cost.0,
-                            cur_tile,
-                            crate::command_type::DoCommandFlags::from_element(DoCommandFlag::Auto)
-                                .with(crate::command_type::DoCommandFlags::from_element(
-                                    DoCommandFlag::NoTestTownRating,
-                                ))
-                                .with(crate::command_type::DoCommandFlags::from_element(
-                                    DoCommandFlag::NoModifyTownRating,
-                                )),
-                        );
-                    };
+                    crate::landscape_cmd::clear_command(
+                        unsafe { &*self.context.command_checks },
+                        self.cost,
+                        cur_tile,
+                        crate::command_type::DoCommandFlags::from_element(DoCommandFlag::Auto)
+                            .with(crate::command_type::DoCommandFlags::from_element(
+                                DoCommandFlag::NoTestTownRating,
+                            ))
+                            .with(crate::command_type::DoCommandFlags::from_element(
+                                DoCommandFlag::NoModifyTownRating,
+                            )),
+                    );
                     if !self.succeeded() {
                         return false;
                     }
@@ -466,7 +462,7 @@ impl Engine<'_> {
     /// `CheckIfIndustryTileSlopes`: check slope requirements for industry tiles, and report
     /// whether a custom check for the site was performed.
     fn check_if_industry_tile_slopes(
-        &self,
+        &mut self,
         candidate: &IndustryCandidate,
         layout: *const LayoutHandle,
         custom_shape_check: &mut bool,
@@ -480,8 +476,7 @@ impl Engine<'_> {
                 it.gfx,
             ));
             let cur_tile = self.tile_add_wrap(candidate.tile, i32::from(it.x), i32::from(it.y));
-            let world = &self.world;
-            native_assert!(world.assertions() => world.is_valid_tile(cur_tile)); // checked before in CheckIfIndustryTilesAreFree
+            native_assert!(self.world.assertions() => self.world.is_valid_tile(cur_tile)); // checked before in CheckIfIndustryTilesAreFree
 
             if gfx != IndustryGfx::GFX_WATERTILE_SPECIALCHECK {
                 let its = get_industry_tile_spec(gfx);
@@ -577,7 +572,7 @@ impl Engine<'_> {
         reason = "CheckIfCanLevelIndustryPlatform keeps the original's implicit C++ integer conversions"
     )]
     fn check_if_can_level_industry_platform(
-        &self,
+        &mut self,
         tile: TileIndex,
         flags: DoCommandFlags,
         layout: *const LayoutHandle,
@@ -636,16 +631,14 @@ impl Engine<'_> {
                 }
                 // This is not 100% correct check, but the best we can do without modifying
                 // the map. What is missing, is if the difference in height is more than 1.
-                unsafe {
-                    crate::landscape_cmd::terraform_command(
-                        &*self.context.command_checks,
-                        self.cost.0,
-                        tile_walk,
-                        Slope::SLOPE_N,
-                        curh <= h,
-                        flags.reset(DoCommandFlag::Execute),
-                    )
-                };
+                crate::landscape_cmd::terraform_command(
+                    unsafe { &*self.context.command_checks },
+                    self.cost,
+                    tile_walk,
+                    Slope::SLOPE_N,
+                    curh <= h,
+                    flags.reset(DoCommandFlag::Execute),
+                );
                 if !self.succeeded() {
                     set_current_company(cur_company);
                     return false;
@@ -660,16 +653,14 @@ impl Engine<'_> {
                     // We give the terraforming for free here, because we can't calculate
                     // exact cost in the test-round, and as we all know, that will cause a
                     // nice assert if they don't match ;)
-                    unsafe {
-                        crate::landscape_cmd::terraform_command(
-                            &*self.context.command_checks,
-                            self.cost.0,
-                            tile_walk,
-                            Slope::SLOPE_N,
-                            curh <= h,
-                            flags,
-                        )
-                    };
+                    crate::landscape_cmd::terraform_command(
+                        unsafe { &*self.context.command_checks },
+                        self.cost,
+                        tile_walk,
+                        Slope::SLOPE_N,
+                        curh <= h,
+                        flags,
+                    );
                     curh = if curh > h {
                         curh.wrapping_sub(1)
                     } else {
@@ -683,7 +674,7 @@ impl Engine<'_> {
     }
     /// `CheckIfCallBackAllowsCreation` (`newgrf_industries.cpp`): check that the industry
     /// callback allows creation of the industry, with `seed` for the random generator.
-    fn check_if_call_back_allows_creation(&self, candidate: &IndustryCandidate, seed: u32) {
+    fn check_if_call_back_allows_creation(&mut self, candidate: &IndustryCandidate, seed: u32) {
         let indspec = get_industry_spec(candidate.kind);
         let mut industry = candidate.proposed_industry(|ind| {
             crate::town::spatial::closest_town_from_tile(
@@ -734,7 +725,7 @@ impl Engine<'_> {
         reason = "PerformIndustryTileSlopeCheck's shape callback keeps the original's implicit C++ integer conversions"
     )]
     fn perform_industry_tile_slope_check(
-        &self,
+        &mut self,
         candidate: &IndustryCandidate,
         ind_tile: TileIndex,
         its: *const IndustryTileSpec,
@@ -800,7 +791,7 @@ impl Engine<'_> {
     /// newly created industry if all checks are successful and `flags` request actual
     /// creation, else it contains null afterwards.
     fn create_new_industry_helper(
-        &self,
+        &mut self,
         candidate: &IndustryCandidate,
         flags: DoCommandFlags,
         indspec: *const SpecHandle,
@@ -925,19 +916,16 @@ fn is_slope_refused(current: Slope, refused: Slope) -> bool {
 /// The entry's tables and map view.
 ///
 /// # Safety
-/// `context` and the tables it points at outlive the entry; `out` is its live cost.
-unsafe fn engine<'a>(context: *const TransactionContext, out: *mut IndustryCost) -> Engine<'a> {
-    // SAFETY: The caller's contract.
-    let context = unsafe { &*context };
+/// `context` and the tables it points at outlive the entry.
+unsafe fn engine<'a>(context: &'a TransactionContext, out: &'a mut CommandCost) -> Engine<'a> {
     // SAFETY: The caller's contract covers the nested tables.
     unsafe {
         let s: &Services = &*context.production;
-        let cost = crate::services::Cost(out.cast(), crate::command_post::command().cost);
         Engine {
             context,
             coordinates: OnceCell::new(),
             s,
-            cost,
+            cost: out,
             world: crate::map_func::World::new(s.shared()),
         }
     }
@@ -961,12 +949,12 @@ command_args!(CMD_BUILD_INDUSTRY: CmdBuildIndustry { tile, it, first_layout, fun
 impl PostedCommand for CmdBuildIndustry {
     #[expect(
         unsafe_code,
-        reason = "the synchronous command over process-lifetime tables and live results"
+        reason = "the synchronous command over process-lifetime tables"
     )]
-    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+    fn proc(&self, out: &mut CommandCost, flags: DoCommandFlags) -> Self::Results {
         let context = TransactionContext::of_tables();
-        // SAFETY: The module's contract: live results and process-lifetime tables.
-        unsafe { cmd_build_industry(out.0.cast(), flags, *self, &context) };
+        // SAFETY: The module's contract: process-lifetime tables.
+        unsafe { cmd_build_industry(out, flags, *self, &context) };
     }
 }
 
@@ -974,8 +962,8 @@ impl PostedCommand for CmdBuildIndustry {
 /// operation or an error.
 ///
 /// # Safety
-/// Live native stack cost/output and synchronous services. Borrowed specs/layouts
-/// remain immutable. Commands, allocation and resolvers receive no owner borrow.
+/// Live synchronous services. Borrowed specs/layouts remain immutable. Commands, allocation
+/// and resolvers receive no owner borrow.
 #[allow(
     clippy::cast_possible_truncation,
     reason = "CmdBuildIndustry keeps the original's implicit C++ integer conversions"
@@ -985,7 +973,7 @@ impl PostedCommand for CmdBuildIndustry {
     reason = "CmdBuildIndustry is ported as the original's single body; its length is tracked in the Clippy debt ledger"
 )]
 pub(crate) unsafe fn cmd_build_industry(
-    out: *mut IndustryCost,
+    out: &mut CommandCost,
     flags: DoCommandFlags,
     args: CmdBuildIndustry,
     context: &TransactionContext,
@@ -998,13 +986,10 @@ pub(crate) unsafe fn cmd_build_industry(
         seed,
     } = args;
     if it >= IndustryType::NUM_INDUSTRYTYPES {
-        // SAFETY: `context.command_checks` is live for the command and `out` is a live native
-        // `CommandCost`.
-        crate::services::Cost(out.cast(), unsafe { (*context.command_checks).cost })
-            .error(StringID::INVALID_STRING_ID);
+        out.error(StringID::INVALID_STRING_ID);
         return;
     }
-    let e = unsafe { engine(context, out) };
+    let mut e = unsafe { engine(context, out) };
     let indspec = get_industry_spec(it);
     // Check if the to-be built/founded industry is available for this climate.
     if !unsafe { (*indspec).enabled } || unsafe { (*indspec).layouts.is_empty() } {
@@ -1178,8 +1163,7 @@ pub(crate) unsafe fn cmd_build_industry(
         .expense_money(ExpensesType::EXPENSES_OTHER, construction);
 }
 
-/// `CreateNewIndustry` called directly from Rust (`place_industry`), allocating the native
-/// stack `CommandCost` through the shared `CommandCostStorage` boundary.
+/// `CreateNewIndustry` called directly from Rust (`place_industry`).
 ///
 /// # Safety
 /// Live `s`; source preconditions require a nonempty layout list.
@@ -1200,24 +1184,19 @@ pub(super) unsafe fn create_new_industry_with_services(
         production: s,
         command_checks: cmd,
     };
-    // SAFETY: `cmd.cost` is the process-lifetime command-cost table; `with_cost` keeps the
-    // native stack `CommandCost` alive for the closure.
-    unsafe {
-        crate::command::with_cost(cmd.cost, |cost| {
-            let mut industry = ptr::null_mut();
-            let e = Engine {
-                context: &context,
-                coordinates: OnceCell::new(),
-                s,
-                // SAFETY: Process-lifetime tables supplied through `Services`.
-                cost,
-                world: crate::map_func::World::new(shared),
-            };
-            // SAFETY: `industry` is live stack output and `e` borrows live stack/process state.
-            create_new_industry(&e, &raw mut industry, tile, kind, creation_type);
-            industry
-        })
-    }
+    crate::command::with_cost(|cost| {
+        let mut industry = ptr::null_mut();
+        let mut e = Engine {
+            context: &context,
+            coordinates: OnceCell::new(),
+            s,
+            cost,
+            world: crate::map_func::World::new(shared),
+        };
+        // SAFETY: `industry` is live stack output and `e` borrows live stack/process state.
+        unsafe { create_new_industry(&mut e, &raw mut industry, tile, kind, creation_type) };
+        industry
+    })
 }
 /// `CreateNewIndustry`: create a new industry of random layout at `tile`. `industry`
 /// receives the created industry, or null if it failed.
@@ -1229,7 +1208,7 @@ pub(super) unsafe fn create_new_industry_with_services(
     reason = "CreateNewIndustry keeps the original's implicit C++ integer conversions"
 )]
 unsafe fn create_new_industry(
-    e: &Engine<'_>,
+    e: &mut Engine<'_>,
     industry: *mut *mut Industry,
     tile: TileIndex,
     kind: IndustryType,
@@ -1304,10 +1283,7 @@ mod tests {
 
     #[test]
     fn invalid_industry_type_returns_error_without_map_metadata() {
-        let command_checks = crate::services::CommandServices {
-            cost: &crate::test_kit::FAKE_COMMAND_COSTS,
-            ..crate::test_tables::COMMANDS
-        };
+        let command_checks = crate::test_tables::COMMANDS;
         let context = TransactionContext {
             map: super::super::Map {
                 size_x: 64,
@@ -1316,11 +1292,11 @@ mod tests {
             production: ptr::null(),
             command_checks: &raw const command_checks,
         };
-        let out = crate::test_kit::FakeCost::new();
+        let mut out = CommandCost::new();
         // Original CmdBuildIndustry rejects the type before any world observation.
         unsafe {
             cmd_build_industry(
-                out.as_ptr().cast(),
+                &mut out,
                 DoCommandFlags::from_base(0),
                 CmdBuildIndustry {
                     tile: TileIndex::from_base(0),
@@ -1332,7 +1308,7 @@ mod tests {
                 &context,
             );
         }
-        assert!(!out.state().succeeded());
-        assert_eq!(out.state().error, StringID::INVALID_STRING_ID);
+        assert!(!out.succeeded());
+        assert_eq!(out.get_error_message(), StringID::INVALID_STRING_ID);
     }
 }

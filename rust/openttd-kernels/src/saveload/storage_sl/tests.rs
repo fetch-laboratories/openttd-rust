@@ -401,7 +401,6 @@ fn wire_grf_and_session(
     let town_leaves = leak(crate::town::Leaves {
         houses: leak(crate::town::house::HouseServices {
             commands: &crate::test_tables::COMMANDS,
-            cost: &crate::test_kit::FAKE_COMMAND_COSTS,
         }),
     });
     let house_resolver = leak(crate::town::resolver::ResolverServices {
@@ -411,7 +410,6 @@ fn wire_grf_and_session(
     let objects_svc = leak(crate::objects::ObjectServices {
         command: std::ptr::null(),
         company: company_svc,
-        cost: &crate::test_kit::FAKE_COMMAND_COSTS,
         resolver: std::ptr::null(),
         shared,
         towns: town_leaves,
@@ -498,7 +496,6 @@ fn wire_afterload_tables(
             shared,
             ..crate::test_tables::COMMANDS
         }),
-        cost: &crate::test_kit::FAKE_COMMAND_COSTS,
         shared,
         ..crate::test_tables::STATION_COMMANDS
     }));

@@ -866,50 +866,45 @@ mod bodies {
         use crate::strings_type::StringParameterData;
         use crate::table::strings::{STR_COMPANY_SOMEONE, STR_ERROR_OWNED_BY};
         use crate::window_func::testing::Effect as Window;
-        use std::cell::RefCell;
 
-        /// One cost operation on the command's result, in call order.
+        /// The observable outcome of one command on a fresh `CommandCost`.
         #[derive(Clone, Debug, PartialEq)]
-        enum Cost {
-            /// `CommandCost(msg)`, or `CMD_ERROR` with `INVALID_STRING_ID`.
-            Error(StringID),
+        enum Outcome {
             /// A successful zero cost.
             Zero,
-            /// `CheckOwnership`'s error message.
-            Encoded(Vec<u8>),
-            /// `CheckOwnership`'s error owner.
-            ErrorOwner(Owner),
+            /// `CommandCost(msg)`, or `CMD_ERROR` with `INVALID_STRING_ID`.
+            Error {
+                msg: StringID,
+                encoded: Vec<u8>,
+                owner: Owner,
+            },
+        }
+        impl Outcome {
+            fn of(out: &CommandCost) -> Self {
+                if out.succeeded() {
+                    assert_eq!(out.get_cost(), 0);
+                    Self::Zero
+                } else {
+                    Self::Error {
+                        msg: out.get_error_message(),
+                        encoded: out.encoded_message().to_vec(),
+                        owner: out.get_error_owner(),
+                    }
+                }
+            }
+            const fn error(msg: StringID) -> Self {
+                Self::Error {
+                    msg,
+                    encoded: Vec::new(),
+                    owner: Owner::Invalid,
+                }
+            }
         }
         /// `CMD_ERROR`: `INVALID_STRING_ID`, pinned, as `cmd_error` passes the named constant.
-        const CMD_ERROR: Cost = Cost::Error(StringID::from_base(0xFFFF));
+        const CMD_ERROR: Outcome = Outcome::error(StringID::from_base(0xFFFF));
         thread_local! {
-            static COSTS: RefCell<Vec<Cost>> = const { RefCell::new(Vec::new()) };
-            static FAILED: Cell<bool> = const { Cell::new(false) };
             static TRAIN: Cell<*mut crate::vehicle_base::VehicleRecord> =
                 const { Cell::new(std::ptr::null_mut()) };
-        }
-        fn cost(c: Cost) {
-            COSTS.with(|costs| costs.borrow_mut().push(c));
-        }
-        extern "C" fn error(_: *mut crate::services::CommandCost, msg: u32) {
-            FAILED.set(true);
-            cost(Cost::Error(StringID::from_base(msg)));
-        }
-        extern "C" fn zero(_: *mut crate::services::CommandCost) {
-            FAILED.set(false);
-            cost(Cost::Zero);
-        }
-        extern "C" fn success(_: *const crate::services::CommandCost) -> bool {
-            !FAILED.get()
-        }
-        extern "C" fn set_encoded_message(
-            _: *mut crate::services::CommandCost,
-            message: crate::services::ByteSpan,
-        ) {
-            cost(Cost::Encoded(crate::news_func::testing::bytes(message)));
-        }
-        extern "C" fn error_owner(_: *mut crate::services::CommandCost, owner: Owner) {
-            cost(Cost::ErrorOwner(owner));
         }
         /// The fixture's train, `AM_REALISTIC`, and the command tables over it.
         struct Command {
@@ -961,18 +956,9 @@ mod bodies {
                     (*consist).depot_unbunching_next_departure = 2;
                     (*consist).round_trip_time = 3;
                 }
-                let costs = Box::leak(Box::new(crate::services::CommandCostServices {
-                    error,
-                    error_owner,
-                    set_encoded_message,
-                    success,
-                    zero,
-                    ..crate::test_tables::COMMAND_COSTS
-                }));
                 let company: &'static crate::company::Services =
                     Box::leak(Box::new(crate::company::Services {
                         shared: Box::leak(Box::new(crate::services::Services { ..*f.shared })),
-                        cost: costs,
                         ..crate::test_tables::COMPANY
                     }));
                 COMPANY.with(|c| c.set(company));
@@ -998,47 +984,47 @@ mod bodies {
                     base: Box::leak(Box::new(crate::vehicle_transactions::TransactionServices {
                         commands: Box::leak(Box::new(crate::services::CommandServices {
                             company: company_table,
-                            cost: costs,
                             ..crate::test_tables::COMMANDS
                         })),
-                        cost: costs,
                         ..crate::test_tables::VEHICLE_TRANSACTION
                     })),
                     orders,
                     ..crate::test_tables::VEHICLE_COMMON
                 }));
-                COSTS.with(|c| c.borrow_mut().clear());
-                FAILED.set(false);
                 crate::window_func::testing::take();
                 Self { f, common }
-            }
-            fn context(&self, flags: DoCommandFlags) -> CommandContext<'static> {
-                CommandContext {
-                    common: self.common,
-                    out: std::ptr::dangling_mut(),
-                    flags,
-                }
             }
             fn reverse(
                 &self,
                 veh_id: VehicleID,
                 reverse_single_veh: bool,
                 flags: DoCommandFlags,
-            ) -> Vec<Cost> {
+            ) -> Outcome {
+                let mut out = CommandCost::new();
                 self.f.game().cmd_reverse_train_direction(
-                    &self.context(flags),
+                    &mut CommandContext {
+                        common: self.common,
+                        out: &mut out,
+                        flags,
+                    },
                     CmdReverseTrainDirection {
                         veh_id,
                         reverse_single_veh,
                     },
                 );
-                COSTS.with(RefCell::take)
+                Outcome::of(&out)
             }
-            fn force(&self, veh_id: VehicleID, flags: DoCommandFlags) -> Vec<Cost> {
-                self.f
-                    .game()
-                    .cmd_force_train_proceed(&self.context(flags), CmdForceTrainProceed { veh_id });
-                COSTS.with(RefCell::take)
+            fn force(&self, veh_id: VehicleID, flags: DoCommandFlags) -> Outcome {
+                let mut out = CommandCost::new();
+                self.f.game().cmd_force_train_proceed(
+                    &mut CommandContext {
+                        common: self.common,
+                        out: &mut out,
+                        flags,
+                    },
+                    CmdForceTrainProceed { veh_id },
+                );
+                Outcome::of(&out)
             }
             fn train(&self) -> Handle {
                 self.f.train()
@@ -1102,11 +1088,11 @@ mod bodies {
                     false,
                     execute()
                 ),
-                [CMD_ERROR]
+                CMD_ERROR
             );
             assert_eq!(
                 c.force(VehicleID::from_base(VEHICLE_ID.base() + 1), execute()),
-                [CMD_ERROR]
+                CMD_ERROR
             );
 
             // The original's string ID, pinned: the ownership check passes the named constant.
@@ -1118,17 +1104,17 @@ mod bodies {
                 StringParameterData::Empty,
             ];
             let someone = crate::strings_func::get_encoded_string(STR_ERROR_OWNED_BY, &someone);
-            let owned_by = [
-                Cost::Error(STR_ERROR_OWNED_BY),
-                Cost::Encoded(someone.as_bytes().to_vec()),
-                Cost::ErrorOwner(other),
-            ];
+            let owned_by = Outcome::Error {
+                msg: STR_ERROR_OWNED_BY,
+                encoded: someone.as_bytes().to_vec(),
+                owner: other,
+            };
             let c = Command::new(other, front_engine());
             assert_eq!(c.reverse(VEHICLE_ID, false, execute()), owned_by);
             assert_eq!(c.reverse(VEHICLE_ID, true, execute()), owned_by);
             assert_eq!(c.force(VEHICLE_ID, execute()), owned_by);
             let c = Command::new(other, wagon());
-            assert_eq!(c.force(VEHICLE_ID, execute()), [CMD_ERROR]);
+            assert_eq!(c.force(VEHICLE_ID, execute()), CMD_ERROR);
             assert_eq!(crate::window_func::testing::take(), []);
         }
 
@@ -1139,10 +1125,7 @@ mod bodies {
         #[test]
         fn reverse_whole_train_checks_the_front_engine_and_changes_state_only_on_execute() {
             let c = Command::new(LOCAL, wagon());
-            assert_eq!(
-                c.reverse(VEHICLE_ID, false, execute()),
-                [Cost::Zero, CMD_ERROR]
-            );
+            assert_eq!(c.reverse(VEHICLE_ID, false, execute()), CMD_ERROR);
             for broken in [false, true] {
                 let c = Command::new(LOCAL, front_engine());
                 if broken {
@@ -1152,10 +1135,7 @@ mod bodies {
                         .vehicle()
                         .set_vehstatus(c.train().vehicle().vehstatus().set(VehState::Crashed));
                 }
-                assert_eq!(
-                    c.reverse(VEHICLE_ID, false, execute()),
-                    [Cost::Zero, CMD_ERROR]
-                );
+                assert_eq!(c.reverse(VEHICLE_ID, false, execute()), CMD_ERROR);
             }
 
             let c = Command::new(LOCAL, front_engine());
@@ -1164,14 +1144,14 @@ mod bodies {
             c.train().vehicle().set_cur_speed(10);
             assert_eq!(
                 c.reverse(VEHICLE_ID, false, DoCommandFlags::EMPTY),
-                [Cost::Zero]
+                Outcome::Zero
             );
             assert_eq!(c.train().force_proceed(), TrainForceProceeding::TFP_SIGNAL);
             assert!(!c.train().flags().test(VehicleRailFlag::Reversing));
             assert_eq!(c.consist(), (1, 2, 3));
             assert_eq!(crate::window_func::testing::take(), []);
 
-            assert_eq!(c.reverse(VEHICLE_ID, false, execute()), [Cost::Zero]);
+            assert_eq!(c.reverse(VEHICLE_ID, false, execute()), Outcome::Zero);
             assert_eq!(c.train().force_proceed(), TrainForceProceeding::TFP_NONE);
             assert!(c.train().flags().test(VehicleRailFlag::Reversing));
             assert_eq!(c.consist(), (0, 0, 0));
@@ -1208,15 +1188,9 @@ mod bodies {
             );
             assert_eq!(
                 c.reverse(VEHICLE_ID, true, execute()),
-                [
-                    Cost::Zero,
-                    Cost::Error(STR_ERROR_CAN_T_REVERSE_DIRECTION_RAIL_VEHICLE_MULTIPLE_UNITS)
-                ]
+                Outcome::error(STR_ERROR_CAN_T_REVERSE_DIRECTION_RAIL_VEHICLE_MULTIPLE_UNITS)
             );
-            let depot = [
-                Cost::Zero,
-                Cost::Error(STR_ERROR_TRAINS_CAN_ONLY_BE_ALTERED_INSIDE_A_DEPOT),
-            ];
+            let depot = Outcome::error(STR_ERROR_TRAINS_CAN_ONLY_BE_ALTERED_INSIDE_A_DEPOT);
             let c = Command::new(LOCAL, front_engine());
             c.in_depot();
             assert_eq!(c.reverse(VEHICLE_ID, true, execute()), depot);
@@ -1233,7 +1207,7 @@ mod bodies {
                 .set_vehstatus(c.train().vehicle().vehstatus().set(VehState::Stopped));
             assert_eq!(
                 c.reverse(VEHICLE_ID, true, DoCommandFlags::EMPTY),
-                [Cost::Zero]
+                Outcome::Zero
             );
             assert!(!c.train().flags().test(VehicleRailFlag::Flipped));
 
@@ -1244,7 +1218,7 @@ mod bodies {
                 .set_vehstatus(c.train().vehicle().vehstatus().set(VehState::Crashed));
             assert_eq!(
                 c.reverse(VEHICLE_ID, true, DoCommandFlags::EMPTY),
-                [Cost::Zero]
+                Outcome::Zero
             );
             assert!(!c.train().flags().test(VehicleRailFlag::Flipped));
             assert_eq!(crate::window_func::testing::take(), []);
@@ -1258,11 +1232,11 @@ mod bodies {
         fn force_proceed_stores_the_next_force_proceeding_only_on_execute() {
             let c = Command::new(LOCAL, front_engine());
             c.train().set_track(TrackBits::TRACK_BIT_X);
-            assert_eq!(c.force(VEHICLE_ID, DoCommandFlags::EMPTY), [Cost::Zero]);
+            assert_eq!(c.force(VEHICLE_ID, DoCommandFlags::EMPTY), Outcome::Zero);
             assert_eq!(c.train().force_proceed(), TrainForceProceeding::TFP_NONE);
             assert_eq!(c.consist(), (1, 2, 3));
             assert_eq!(crate::window_func::testing::take(), []);
-            assert_eq!(c.force(VEHICLE_ID, execute()), [Cost::Zero]);
+            assert_eq!(c.force(VEHICLE_ID, execute()), Outcome::Zero);
             assert_eq!(c.train().force_proceed(), TrainForceProceeding::TFP_SIGNAL);
             assert_eq!(c.consist(), (0, 0, 0));
             assert_eq!(
@@ -1273,19 +1247,19 @@ mod bodies {
                 )]
             );
             // Passing a signal already: the order is cancelled.
-            assert_eq!(c.force(VEHICLE_ID, execute()), [Cost::Zero]);
+            assert_eq!(c.force(VEHICLE_ID, execute()), Outcome::Zero);
             assert_eq!(c.train().force_proceed(), TrainForceProceeding::TFP_NONE);
 
             let c = Command::new(LOCAL, front_engine());
             c.in_depot();
-            assert_eq!(c.force(VEHICLE_ID, execute()), [Cost::Zero]);
+            assert_eq!(c.force(VEHICLE_ID, execute()), Outcome::Zero);
             assert_eq!(c.train().force_proceed(), TrainForceProceeding::TFP_STUCK);
 
             let c = Command::new(LOCAL, front_engine());
             c.train().set_track(TrackBits::TRACK_BIT_X);
             c.train()
                 .set_flags(c.train().flags().set(VehicleRailFlag::Stuck));
-            assert_eq!(c.force(VEHICLE_ID, execute()), [Cost::Zero]);
+            assert_eq!(c.force(VEHICLE_ID, execute()), Outcome::Zero);
             assert_eq!(c.train().force_proceed(), TrainForceProceeding::TFP_STUCK);
         }
         thread_local! {
@@ -1374,7 +1348,6 @@ mod lengths {
     extern "C" fn command() -> &'static CommandServices {
         leak(CommandServices {
             company,
-            cost: &crate::test_kit::FAKE_COMMAND_COSTS,
             shared: shared(),
             ..tt::COMMANDS
         })

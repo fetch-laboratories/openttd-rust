@@ -15,7 +15,6 @@
 #include "town.h"
 #include "command_func.h"
 #include "network/network.h"
-#include "network/network_func.h"
 #include "network/network_base.h"
 #include "ai/ai.hpp"
 #include "ai/ai_instance.hpp"
@@ -41,7 +40,6 @@
 
 #include "rust/company_adapter.h"
 #include "rust/script_core_ffi.h"
-#include "rust/command_cost_services.h"
 #include "rust/company_identity_ffi.h"
 #include "rust/tile_owner_services.h"
 #include "rust/company_services.h"
@@ -86,7 +84,7 @@ void SetLocalCompany(CompanyID new_company)
 CommandCost CheckOwnership(Owner owner, TileIndex tile)
 {
 	CommandCost result;
-	openttd_rust_company_check_ownership(&GetRustCompanyServices(), RustCommandCost(&result), owner.base(), tile.base());
+	openttd_rust_company_check_ownership(&GetRustCompanyServices(), &result, owner.base(), tile.base());
 	return result;
 }
 

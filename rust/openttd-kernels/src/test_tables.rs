@@ -111,10 +111,8 @@ pub(crate) extern "C" fn unreachable9<A, B, C, D, E, F, G, H, I, R>(
 #[cfg(test)]
 pub(crate) extern "C" fn noop0() {}
 
-/// No-op stub for 1-argument callbacks.
-pub(crate) extern "C" fn noop1<A>(_: A) {}
-
 /// No-op stub for 2-argument callbacks.
+#[cfg(test)]
 pub(crate) extern "C" fn noop2<A, B>(_: A, _: B) {}
 
 /// Constant `false` stub for 0-argument predicate callbacks.
@@ -123,20 +121,9 @@ pub(crate) extern "C" fn const_false0() -> bool {
     false
 }
 
-/// Constant `true` stub for 1-argument predicate callbacks.
-pub(crate) extern "C" fn const_true1<A>(_: A) -> bool {
-    true
-}
-
 /// Default-value stub for 0-argument callbacks.
 #[cfg(test)]
 pub(crate) extern "C" fn const_default0<R: Default>() -> R {
-    R::default()
-}
-
-/// Default-value stub for 1-argument callbacks.
-#[cfg(test)]
-pub(crate) extern "C" fn const_default1<A, R: Default>(_: A) -> R {
     R::default()
 }
 
@@ -168,10 +155,6 @@ pub const SHARED: crate::services::Services = crate::services::Services {
     vehicle_pool: NO_VEHICLES,
     ..crate::services::Services::TEST_TABLE
 };
-
-/// `crate::services::CommandCostServices` with every callback unreachable.
-pub(crate) const COMMAND_COSTS: crate::services::CommandCostServices =
-    crate::services::CommandCostServices::TEST_TABLE;
 
 /// `crate::town::Leaves` with every callback unreachable.
 #[cfg(test)]
@@ -218,21 +201,12 @@ pub(crate) const NO_VEHICLES: *const *const crate::pool::PoolDescriptor =
 /// `crate::landscape_cmd::LandscapeServices` with every callback unreachable.
 #[cfg(test)]
 pub(crate) const LANDSCAPE: crate::landscape_cmd::LandscapeServices =
-    crate::landscape_cmd::LandscapeServices {
-        commands: ptr::null(),
-        costs: ptr::null(),
-        shared: ptr::null(),
-        tile_procs: ptr::null(),
-    };
+    crate::landscape_cmd::LandscapeServices::TEST_TABLE;
 
 /// `crate::landscape_cmd::TileServices` with every table null.
 #[cfg(test)]
 pub(crate) const LANDSCAPE_TILES: crate::landscape_cmd::TileServices =
-    crate::landscape_cmd::TileServices {
-        industry_policy: ptr::null(),
-        owners: ptr::null(),
-        trees: ptr::null(),
-    };
+    crate::landscape_cmd::TileServices::TEST_TABLE;
 
 /// `crate::station::CatchmentServices` with every callback unreachable.
 #[cfg(test)]
@@ -247,14 +221,8 @@ pub(crate) const ROAD_STOPS: crate::newgrf_roadstop::Services = crate::newgrf_ro
 
 /// `crate::objects::ObjectServices` with every callback unreachable.
 #[cfg(test)]
-pub(crate) const OBJECTS: crate::objects::ObjectServices = crate::objects::ObjectServices {
-    command: ptr::null(),
-    company: ptr::null(),
-    cost: ptr::null(),
-    resolver: ptr::null(),
-    shared: ptr::null(),
-    towns: ptr::null(),
-};
+pub(crate) const OBJECTS: crate::objects::ObjectServices =
+    crate::objects::ObjectServices::TEST_TABLE;
 
 /// `crate::industry::tile::TileServices` with every callback unreachable.
 #[cfg(test)]

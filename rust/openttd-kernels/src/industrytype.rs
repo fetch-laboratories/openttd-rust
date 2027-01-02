@@ -609,6 +609,8 @@ impl IndustrySpecRef {
         @private get produced_cargo: [u8; INDUSTRY_NUM_OUTPUTS];
         /// Base construction cost multiplier.
         @private get cost_multiplier: u8;
+        /// Base removal cost multiplier.
+        get removal_cost_multiplier: u32;
         /// How this industry will behave, and how others entities can use it
         @public get behaviour: IndustryBehaviours as base;
         /// Bitmask of industry callbacks that have to be called

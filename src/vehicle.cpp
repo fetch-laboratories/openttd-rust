@@ -53,7 +53,6 @@
 #include "rust/presentation_services.h"
 #include "rust/vehicle_services.h"
 #include "rust/company_identity_ffi.h"
-#include "rust/command_cost_services.h"
 #include "rust/vehicle_visits_ffi.h"
 #include "rust/clock_ffi.h"
 #include "rust/services_station.h"
@@ -104,7 +103,7 @@ void VehiclesOnTile::Iterator::Increment() { openttd_rust_occupancy_on_advance(&
 CommandCost EnsureNoVehicleOnGround(TileIndex tile)
 {
 	CommandCost out;
-	openttd_rust_occupancy_ground(&GetRustCommandServices(), RustCommandCost(&out), tile.base());
+	openttd_rust_occupancy_ground(&GetRustCommandServices(), &out, tile.base());
 	return out;
 }
 

@@ -9,13 +9,14 @@
 //! of [`super::command_tests`].
 #![deny(unsafe_code)]
 
-use super::command_tests::{CENTRE, CLEAR_FAILS, COMPANY, Fixture, TOWN, cmd_error};
+use super::command_tests::{CENTRE, CLEAR_FAILS, COMPANY, Fixture, ObservedCost, TOWN, cmd_error};
 use super::founding::{
     CmdFoundTown, FoundTownContext, FoundingServices, TownSize, cmd_found_town,
     default_towns_for_map_size_with, generate_towns,
 };
 use super::names::generate_town_name;
 use super::*;
+use crate::command_type::CommandCost;
 use crate::map_func::fixture::TestMap;
 use crate::random_func::Randomizer;
 use crate::random_func::testing::GAME;
@@ -24,7 +25,7 @@ use crate::road_type::RoadTypes;
 use crate::services::ByteSpan;
 use crate::settings_type::settings_newgame;
 use crate::table::strings::{STR_ERROR_NO_SPACE_FOR_TOWN, STR_ERROR_TOO_CLOSE_TO_EDGE_OF_MAP_SUB};
-use crate::test_kit::{FakeCost, RecordedCost, TestStations, leak};
+use crate::test_kit::{TestStations, leak};
 use crate::townname_type::{TownNameParams, TownNames};
 use std::cell::{Cell, RefCell};
 use std::ptr;
@@ -79,14 +80,14 @@ fn road() -> &'static crate::road_cmd::CommandContext {
 fn found(
     s: &FoundingServices,
     place: (TileIndex, TownSize, TownLayout, bool),
-) -> (RecordedCost, i64) {
+) -> (ObservedCost, i64) {
     let (tile, size, layout, random_location) = place;
-    let out = FakeCost::new();
+    let mut out = CommandCost::new();
     // SAFETY: The fixture's live tables, the call's own result and the literal name.
     let (extra_money, _) = unsafe {
         cmd_found_town(
             FoundTownContext { s, road: road() },
-            out.as_ptr(),
+            &mut out,
             DoCommandFlags::from_element(DoCommandFlag::Execute),
             CmdFoundTown {
                 tile,
@@ -99,7 +100,7 @@ fn found(
             },
         )
     };
-    (out.state(), extra_money)
+    (ObservedCost::of(&out), extra_money)
 }
 
 /// `CmdFoundTown` refuses a size and a layout past the last and a tile at the map's edge;
@@ -129,7 +130,7 @@ fn a_town_that_cannot_be_founded_leaves_nothing() {
         assert_eq!(
             found(s, (tile, small, original, false)),
             (
-                RecordedCost {
+                ObservedCost {
                     error: STR_ERROR_TOO_CLOSE_TO_EDGE_OF_MAP_SUB,
                     ..cmd_error()
                 },
@@ -141,9 +142,9 @@ fn a_town_that_cannot_be_founded_leaves_nothing() {
     assert_eq!(
         found(s, (free, small, original, false)),
         (
-            RecordedCost {
+            ObservedCost {
                 expense: crate::economy_type::ExpensesType::EXPENSES_OTHER,
-                ..RecordedCost::default()
+                ..ObservedCost::default()
             },
             1500
         )
@@ -159,7 +160,7 @@ fn a_town_that_cannot_be_founded_leaves_nothing() {
     assert_eq!(
         found(s, (CENTRE, small, original, true)),
         (
-            RecordedCost {
+            ObservedCost {
                 error: STR_ERROR_NO_SPACE_FOR_TOWN,
                 ..cmd_error()
             },
@@ -406,20 +407,19 @@ fn generate_towns_skips_city_offset_draw_and_creates_no_cities_when_larger_towns
     };
     let saved_reg = super::resolver::exchange(&raw const res_svc);
     crate::house_definition::reset(&raw const res_svc);
-    let road_cost = FakeCost::new();
-    let road_ret = FakeCost::new();
+    let mut road_cost = CommandCost::new();
+    let mut road_ret = CommandCost::new();
     let road_ctx = leak(crate::road_cmd::CommandContext {
         services: leak(crate::road_cmd::RoadCommandServices {
             rail_commands: leak(crate::rail_cmd::RailCommandServices {
-                shared: fixture.shared,
-                cost: &crate::test_kit::FAKE_COMMAND_COSTS,
                 command: fixture.founding.command,
+                shared: fixture.shared,
                 train: leak(crate::test_tables::TRAIN_LEAVES),
             }),
             ..crate::road_cmd::RoadCommandServices::TEST_TABLE
         }),
-        cost: road_cost.as_ptr(),
-        ret: road_ret.as_ptr(),
+        cost: &raw mut road_cost,
+        ret: &raw mut road_ret,
     });
     crate::genworld::set_progress_observer(None);
     settings_game().economy.larger_towns.set(0);

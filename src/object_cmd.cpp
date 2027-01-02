@@ -46,6 +46,7 @@
 #include "rust/ground_ffi.h"
 #include "rust/services_landscape.h"
 #include "rust/object_ffi.h"
+#include "abi-table-object.h"
 #include "rust/object_resolver_table.h"
 #include "abi-record-object.h"
 #include "rust/services_newgrf.h"
@@ -125,14 +126,14 @@ void UpdateObjectColours(const Company *c)
 [[maybe_unused]] static CommandCost TerraformTile_Object(TileIndex tile, DoCommandFlags flags, int z_new, Slope tileh_new)
 {
 	CommandCost out;
-	openttd_rust_object_terraform(&GetRustObjectServices(), RustCommandCost(&out), tile.base(), flags.base(), z_new, tileh_new);
+	openttd_rust_object_terraform(&GetRustObjectServices(), &out, tile.base(), flags.base(), z_new, tileh_new);
 	return out;
 }
 
 [[maybe_unused]] static CommandCost CheckBuildAbove_Object(TileIndex tile, DoCommandFlags flags, Axis, int height)
 {
 	CommandCost out;
-	openttd_rust_object_build_above(&GetRustObjectServices(), RustCommandCost(&out), tile.base(), flags.base(), height);
+	openttd_rust_object_build_above(&GetRustObjectServices(), &out, tile.base(), flags.base(), height);
 	return out;
 }
 
@@ -145,7 +146,6 @@ const OpenTTDObjectServices &GetRustObjectServices() noexcept
 	static const OpenTTDObjectServices services{
 		.command = &GetRustCommandServices(),
 		.company = &GetRustCompanyServices(),
-		.cost = &GetRustCommandCostServices(),
 		.resolver = &GetObjectResolverServices(),
 		.shared = &GetRustSharedServices(),
 		.towns = &GetRustTownServices(),

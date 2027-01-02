@@ -343,7 +343,6 @@ pub(crate) fn install_full_loader() -> FullLoaderGuard {
     let objects: &'static crate::objects::ObjectServices = leak(crate::objects::ObjectServices {
         command: &crate::test_tables::COMMANDS,
         company: &crate::test_tables::COMPANY,
-        cost: &crate::test_tables::COMMAND_COSTS,
         resolver: obj_resolver,
         shared,
         towns: &crate::test_tables::TOWN_LEAVES,

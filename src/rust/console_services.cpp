@@ -9,7 +9,6 @@
 #include "../console_internal.h"
 #include "../genworld.h"
 #include "../network/network.h"
-#include "../network/network_func.h"
 #include "../saveload/saveload.h"
 #include "../saveload/saveload_error.hpp"
 #include <exception>

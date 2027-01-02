@@ -37,6 +37,7 @@ mod exports;
 mod peer;
 mod screen;
 mod script;
+pub(crate) mod sdl_events;
 
 /// IPv4 address family (`AF_INET` on Linux).
 pub(crate) const AF_INET: u16 = 2;

@@ -12,7 +12,8 @@
 #include "../company_cmd.h"
 #include "../timer/timer_game_tick.h"
 #include "../timer/timer_game_economy.h"
-#include "network_internal.h"
+#include "core/config.h"
+#include "core/tcp_game.h"
 #include "network_base.h"
 #include "../console_func.h"
 #include "../core/random_func.hpp"
@@ -36,18 +37,6 @@
 static RustRecordPoolBase _networkclientinfo_pool_base(PoolType::NetworkClient, openttd_rust_network_client_info_pool());
 static RustRecordPoolBase _networkadminsocket_pool_base(PoolType::NetworkAdmin, openttd_rust_network_admin_socket_pool());
 static RustRecordPoolBase _networkclientsocket_pool_base(PoolType::NetworkClient, openttd_rust_network_client_socket_pool());
-
-/**
- * We have to do some (simple) background stuff that runs normally,
- * even when we are not in multiplayer. For example stuff needed
- * for finding servers or downloading content.
- */
-void NetworkBackgroundLoop()
-{
-	OpenTTDSessionFrame frame;
-	openttd_rust_network_background_loop(&GetRustSessionServices(), &frame);
-	frame.Rethrow();
-}
 
 static_assert(std::is_same_v<std::chrono::steady_clock::duration, std::chrono::nanoseconds>); // network_frame.rs now
 static_assert(PACKET_SERVER_FRAME == 26 && PACKET_CLIENT_ACK == 27 && PACKET_SERVER_SYNC == 28);

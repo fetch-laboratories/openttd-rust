@@ -17,7 +17,7 @@
 
 use crate::base_station_base::{self, BaseStation, Station, Waypoint};
 use crate::command::PostedCommand;
-use crate::command_type::Commands;
+use crate::command_type::{CommandCost, Commands};
 use crate::company_func::local_company;
 use crate::direction_type::{Axis, DiagDirection};
 use crate::game_state::GameState;
@@ -28,7 +28,6 @@ use crate::picker_gui::{PickerItem, PickerItems};
 use crate::rail_cmd::CmdBuildSingleRail;
 use crate::rail_map::RailTileType;
 use crate::rail_type::RailType;
-use crate::services::Cost;
 use crate::services_assert::shared;
 use crate::settings_type::settings_client;
 use crate::sound::snd_play_tile_fx;
@@ -127,7 +126,7 @@ fn play_construction_sound(tile: TileIndex) {
 }
 
 /// `CcPlaySound_CONSTRUCTION_RAIL`.
-pub(crate) fn cc_play_sound_construction_rail(_: Commands, result: Cost<'_>, tile: TileIndex) {
+pub(crate) fn cc_play_sound_construction_rail(_: Commands, result: &CommandCost, tile: TileIndex) {
     if result.succeeded() {
         play_construction_sound(tile);
     }
@@ -196,7 +195,7 @@ const PLACE_DEPOT_EXTRA_DIR: [DiagDirection; 12] = [
 /// `CcRailDepot`.
 pub(crate) fn cc_rail_depot(
     _: Commands,
-    result: Cost<'_>,
+    result: &CommandCost,
     tile: TileIndex,
     _: RailType,
     dir: DiagDirection,
@@ -239,7 +238,7 @@ pub(crate) fn cc_rail_depot(
 }
 
 /// `CcStation`.
-pub(crate) fn cc_station(_: Commands, result: Cost<'_>, tile: TileIndex) {
+pub(crate) fn cc_station(_: Commands, result: &CommandCost, tile: TileIndex) {
     if result.failed() {
         return;
     }
@@ -256,7 +255,7 @@ pub(crate) fn cc_station(_: Commands, result: Cost<'_>, tile: TileIndex) {
 }
 
 /// `CcBuildRailTunnel`: command callback for building a tunnel.
-pub(crate) fn cc_build_rail_tunnel(_: Commands, result: Cost<'_>, tile: TileIndex) {
+pub(crate) fn cc_build_rail_tunnel(_: Commands, result: &CommandCost, tile: TileIndex) {
     if result.succeeded() {
         play_construction_sound(tile);
         if !settings_client().gui.persistent_buildingtools.get() {

@@ -12,6 +12,7 @@
 #include "base_media_sounds.h"
 #include "blitter/base.hpp"
 #include "cargopacket.h"
+#include "command_type.h"
 #include "company_base.h"
 #include "company_func.h"
 #include "company_manager_face.h"
@@ -21,7 +22,6 @@
 #include "ground_vehicle.hpp"
 #include "industry.h"
 #include "misc/history_type.hpp"
-#include "network/core/address.h"
 #include "table/strings.h"
 #include "cargotype.h"
 #include "currency.h"
@@ -34,7 +34,6 @@
 #include "rust/cargo_payment_ffi.h"
 #include "rust/cargo_payment_table.h"
 #include "rust/cargo_storage_ffi.h"
-#include "rust/command_cost_table.h"
 #include "rust/command_services_table.h"
 #include "rust/consumer_ffi.h"
 #include "rust/encoded_ffi.h"
@@ -143,16 +142,71 @@ static void Layouts()
 
 }
 
+static void CheckCommandCostAbi()
+{
+	/* Cross-ABI CommandCost boundary: 32-bit StringID, 15-byte inline SSO, heap copy/move/drop,
+	 * and allocation-free ScalarsOnly (retires with C++ CommandCost under #1780). */
+	CommandCost high_err(StringID{0x87654321}, StringID{0x12345678});
+	high_err.cost = -42;
+	high_err.expense_type = static_cast<uint8_t>(EXPENSES_CONSTRUCTION);
+	high_err.owner = 3;
+	CHECK(high_err.Failed() && high_err.GetErrorMessage() == 0x87654321 && high_err.GetExtraErrorMessage() == 0x12345678);
+	CHECK(high_err.GetCost() == Money(-42) && high_err.GetExpensesType() == EXPENSES_CONSTRUCTION && high_err.GetErrorOwner() == CompanyID(3));
+	CHECK(high_err.encoded_message.heap.capacity == 0 && high_err.EncodedMessageView().empty());
+
+	constexpr std::string_view sv15 = "0123456789abcde";
+	constexpr std::string_view sv16 = "0123456789abcdef";
+	constexpr std::string_view sv32 = "0123456789abcdef0123456789ABCDEF";
+	CommandCost inline15(StringID{0x87654321});
+	std::memcpy(inline15.encoded_message.inline_bytes, sv15.data(), sv15.size());
+	inline15.encoded_message.inline_len = static_cast<uint8_t>(sv15.size());
+	CHECK(inline15.encoded_message.heap.capacity == 0 && inline15.EncodedMessageView() == sv15);
+	CommandCost inline_copy(inline15);
+	CHECK(inline_copy.encoded_message.heap.capacity == 0 && inline_copy.EncodedMessageView() == sv15);
+	CommandCost inline_moved(std::move(inline_copy));
+	CHECK(inline_moved.encoded_message.heap.capacity == 0 && inline_moved.EncodedMessageView() == sv15);
+	CHECK(inline_copy.encoded_message.heap.capacity == 0 && inline_copy.EncodedMessageView().empty());
+
+	CommandCost heap16(StringID{0x87654321});
+	RustBytesAssign(heap16.encoded_message.heap, sv16);
+	CHECK(heap16.encoded_message.heap.capacity != 0 && heap16.EncodedMessageView() == sv16);
+
+	CommandCost heap32(StringID{0x87654321}, StringID{0x12345678});
+	heap32.cost = 99;
+	heap32.expense_type = static_cast<uint8_t>(EXPENSES_OTHER);
+	heap32.owner = 5;
+	RustBytesAssign(heap32.encoded_message.heap, sv32);
+	CHECK(heap32.encoded_message.heap.capacity != 0 && heap32.EncodedMessageView() == sv32);
+
+	CommandCost heap_copy(heap32);
+	CHECK(heap_copy.encoded_message.heap.capacity != 0 && heap_copy.encoded_message.heap.items != heap32.encoded_message.heap.items);
+	CHECK(heap_copy.EncodedMessageView() == sv32 && heap_copy.GetErrorMessage() == 0x87654321);
+
+	const uint8_t *moved_ptr = heap_copy.encoded_message.heap.items;
+	CommandCost heap_moved(std::move(heap_copy));
+	CHECK(heap_moved.encoded_message.heap.items == moved_ptr && heap_moved.EncodedMessageView() == sv32);
+	CHECK(heap_copy.encoded_message.heap.capacity == 0 && heap_copy.EncodedMessageView().empty());
+
+	heap_moved = heap16;
+	CHECK(heap_moved.encoded_message.heap.capacity != 0 && heap_moved.encoded_message.heap.items != heap16.encoded_message.heap.items && heap_moved.EncodedMessageView() == sv16);
+	heap_moved = inline15;
+	CHECK(heap_moved.encoded_message.heap.capacity == 0 && heap_moved.EncodedMessageView() == sv15);
+	heap_moved = heap32;
+	CHECK(heap_moved.encoded_message.heap.capacity != 0 && heap_moved.EncodedMessageView() == sv32);
+	const uint8_t *xfer_ptr = heap_moved.encoded_message.heap.items;
+	heap16 = std::move(heap_moved);
+	CHECK(heap16.encoded_message.heap.items == xfer_ptr && heap16.EncodedMessageView() == sv32);
+	CHECK(heap_moved.encoded_message.heap.capacity == 0 && heap_moved.EncodedMessageView().empty());
+
+	CommandCost scalars = CommandCost::ScalarsOnly(heap32);
+	CHECK(scalars.Failed() && scalars.GetCost() == Money(99) && scalars.GetErrorMessage() == 0x87654321 && scalars.GetExtraErrorMessage() == 0x12345678);
+	CHECK(scalars.GetExpensesType() == EXPENSES_OTHER && scalars.GetErrorOwner() == CompanyID(5));
+	CHECK(scalars.encoded_message.heap.capacity == 0 && scalars.EncodedMessageView().empty());
+}
+
 static void Calls()
 {
-	{
-		/* A string above 16 bits, as a NewGRF supplies, reaches the cost's error callback whole. */
-		OpenTTDCommandCostServices costs{};
-		costs.error = [](CommandCost *cost, uint32_t error) noexcept { *reinterpret_cast<uint32_t *>(cost) = error; };
-		uint32_t error = 0;
-		openttd_test_command_cost_error(&costs, reinterpret_cast<OpenTTDCommandCost *>(&error), 0x87654321);
-		CHECK(error == 0x87654321);
-	}
+	CheckCommandCostAbi();
 	const std::array<uint8_t, 8> bytes{0x10, 0x32, 0x54, 0x76, 0x98, 0xBA, 0xDC, 0xFE};
 	constexpr uint64_t bits = UINT64_C(0xFEDCBA9876543210);
 	auto le = openttd_rust_encode_uint_le(bits);

@@ -18,7 +18,6 @@ const OpenTTDStationCommandServices &GetRustStationCommandServices() noexcept
 		.aircraft = &GetRustAircraftLeaves(),
 		.airport_runtime = &GetAirportResolverServices(),
 		.command = &GetRustCommandServices(),
-		.cost = &GetRustCommandCostServices(),
 		.links = &_rust_station_links,
 		.rail = &GetRustRailCommandServices(),
 		.shared = &GetRustSharedServices(),

@@ -9,7 +9,7 @@ use super::{
 };
 use crate::base_station_base::{self, Station, Waypoint};
 use crate::command::PostedCommand;
-use crate::command_type::{DoCommandFlag, DoCommandFlags};
+use crate::command_type::{CommandCost, DoCommandFlag, DoCommandFlags};
 use crate::company_func::{current_company, set_current_company};
 use crate::company_type::{CompanyID, Owner};
 use crate::endian_buffer::command_args;
@@ -24,7 +24,7 @@ use crate::objects::ObjectServices;
 use crate::openttd::GameMode;
 use crate::random_func;
 use crate::script_event_types::ScriptEvent;
-use crate::services::{ByteSpan, CommandCost, CommandCostServices, Cost, Services};
+use crate::services::{ByteSpan, Services};
 use crate::services_assert::native_check;
 use crate::settings_type::settings_game;
 use crate::slope_func::is_steep_slope;
@@ -132,7 +132,6 @@ struct Commands<'a> {
     s: &'a CommandServices,
     f: &'a FoundingServices,
     shared: &'a Services,
-    cost: &'a CommandCostServices,
     map: OnceCell<Map>,
     world: OnceCell<crate::map_func::World<'a>>,
 }
@@ -144,7 +143,6 @@ impl<'a> Commands<'a> {
             s,
             f,
             shared: unsafe { &*f.shared },
-            cost: unsafe { &*f.cost },
             map: OnceCell::new(),
             world: OnceCell::new(),
         }
@@ -182,33 +180,30 @@ impl<'a> Commands<'a> {
         e.owner = town;
         e
     }
-    fn error(&self, out: *mut CommandCost) {
-        crate::command_func::cmd_error(crate::services::Cost(out, self.cost));
-    }
-    fn deity(&self, out: *mut CommandCost, id: TownID) -> Option<*mut Town> {
+    fn deity(out: &mut CommandCost, id: TownID) -> Option<*mut Town> {
         if current_company() != CompanyID::OWNER_DEITY {
-            self.error(out);
+            crate::command_func::cmd_error(out);
             return None;
         }
         let t = Self::resolve(id);
         if t.is_null() {
-            self.error(out);
+            crate::command_func::cmd_error(out);
             None
         } else {
             Some(t)
         }
     }
     /// `Command<CMD_LANDSCAPE_CLEAR>::Do(flags, tile)`, returning whether it succeeded.
-    fn clear(&self, out: *mut CommandCost, tile: TileIndex, flags: DoCommandFlags) -> bool {
-        // SAFETY: Native command table and caller-owned result remain live.
+    fn clear(&self, out: &mut CommandCost, tile: TileIndex, flags: DoCommandFlags) -> bool {
+        // SAFETY: Native command table remains live.
         crate::landscape_cmd::clear_command(unsafe { &*self.f.command }, out, tile, flags);
-        (self.cost.success)(out)
+        out.succeeded()
     }
     /// Clear the land as `OWNER_NONE`, restoring the current company afterwards; with empty
     /// flags this is `CheckClearTile`, checking whether the land can be cleared.
     fn check_clear_tile(
         &self,
-        out: *mut CommandCost,
+        out: &mut CommandCost,
         tile: TileIndex,
         flags: DoCommandFlags,
     ) -> bool {
@@ -224,13 +219,13 @@ impl<'a> Commands<'a> {
     fn town_action_build_statue(
         &self,
         t: *mut Town,
-        out: *mut CommandCost,
+        out: &mut CommandCost,
         flags: DoCommandFlags,
     ) -> bool {
         // Number of tiles in the center of the city, where we try to protect houses.
         const STATUE_NUMBER_INNER_TILES: u32 = 25;
         if !crate::object_base::OBJECT_POOL.can_allocate(1) {
-            (self.cost.error)(out, STR_ERROR_TOO_MANY_OBJECTS.base());
+            out.error(STR_ERROR_TOO_MANY_OBJECTS);
             return false;
         }
         // SAFETY: The town record's contract: a live town; one field-sized read.
@@ -297,7 +292,7 @@ impl<'a> Commands<'a> {
             break;
         }
         if best_position == TileIndex::INVALID_TILE {
-            (self.cost.error)(out, STR_ERROR_STATUE_NO_SUITABLE_PLACE.base());
+            out.error(STR_ERROR_STATUE_NO_SUITABLE_PLACE);
             return false;
         }
         if flags.test(DoCommandFlag::Execute) {
@@ -447,7 +442,7 @@ impl<'a> Commands<'a> {
         )
     }
     /// Delete a town (`CmdDeleteTown`, scenario editor or worldgen only).
-    fn delete_town(&self, out: *mut CommandCost, flags: DoCommandFlags, t: *mut Town) {
+    fn delete_town(&self, out: &mut CommandCost, flags: DoCommandFlags, t: *mut Town) {
         // Stations refer to towns.
         for st in Station::iterate() {
             if base_station_base::town(st) == t {
@@ -456,7 +451,7 @@ impl<'a> Commands<'a> {
                     || crate::station_base::Airport::r#type(st)
                         != crate::airport::AirportTypes::AT_OILRIG.to_underlying()
                 {
-                    self.error(out);
+                    crate::command_func::cmd_error(out);
                     return;
                 }
                 // We can only automatically delete oil rigs *if* there's no vehicle on them.
@@ -468,14 +463,14 @@ impl<'a> Commands<'a> {
         // Waypoints refer to towns.
         for wp in Waypoint::iterate() {
             if base_station_base::town(wp) == t {
-                self.error(out);
+                crate::command_func::cmd_error(out);
                 return;
             }
         }
         // Depots refer to towns.
         for d in crate::depot_base::iterate_depots() {
             if d.town() == t {
-                self.error(out);
+                crate::command_func::cmd_error(out);
                 return;
             }
         }
@@ -542,7 +537,7 @@ impl<'a> Commands<'a> {
             // SAFETY: The live town, which nothing reads after.
             unsafe { super::record::delete_town(t, self.s) };
         }
-        (self.cost.zero)(out);
+        out.zero();
     }
 }
 /// Get cost factors for a `TownAction` (`GetTownActionCost`).
@@ -645,20 +640,20 @@ command_args!(CMD_TOWN_CARGO_GOAL: CmdTownCargoGoal { town_id, tae, goal });
 impl PostedCommand for CmdTownCargoGoal {
     #[expect(
         unsafe_code,
-        reason = "the synchronous command over process-lifetime tables and live results"
+        reason = "the synchronous command over process-lifetime tables"
     )]
-    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
-        // SAFETY: The module's contract: live results and process-lifetime tables.
-        unsafe { cmd_town_cargo_goal(crate::command_post::town_commands(), out.0, flags, *self) };
+    fn proc(&self, out: &mut CommandCost, flags: DoCommandFlags) -> Self::Results {
+        // SAFETY: The module's contract: process-lifetime tables.
+        unsafe { cmd_town_cargo_goal(crate::command_post::town_commands(), out, flags, *self) };
     }
 }
 
 /// `CmdTownCargoGoal`: change the cargo goal of a town.
 /// # Safety
-/// Live command tables and native result storage for the call.
+/// Live command tables for the call.
 pub(crate) unsafe fn cmd_town_cargo_goal(
     s: &CommandServices,
-    out: *mut CommandCost,
+    out: &mut CommandCost,
     flags: DoCommandFlags,
     cmd: CmdTownCargoGoal,
 ) {
@@ -670,11 +665,11 @@ pub(crate) unsafe fn cmd_town_cargo_goal(
     } = cmd;
     let c = unsafe { Commands::new(s) };
     if current_company() != CompanyID::OWNER_DEITY {
-        c.error(out);
+        crate::command_func::cmd_error(out);
         return;
     }
     if effect < TownAcceptanceEffect::TAE_BEGIN || effect >= TownAcceptanceEffect::TAE_END {
-        c.error(out);
+        crate::command_func::cmd_error(out);
         return;
     }
     let t = Commands::resolve(town_id);
@@ -682,7 +677,7 @@ pub(crate) unsafe fn cmd_town_cargo_goal(
     if t.is_null()
         || crate::cargo_registry::find_first_cargo_with_town_acceptance_effect(effect).is_none()
     {
-        c.error(out);
+        crate::command_func::cmd_error(out);
         return;
     }
     if flags.test(DoCommandFlag::Execute) {
@@ -699,7 +694,7 @@ pub(crate) unsafe fn cmd_town_cargo_goal(
             false,
         );
     }
-    (c.cost.zero)(out);
+    out.zero();
 }
 /// `t->text = text`: set the town's custom text.
 /// # Safety
@@ -720,30 +715,28 @@ command_args!(CMD_TOWN_SET_TEXT: for<'a> CmdTownSetText<EncodedStr<'a>> { town_i
 impl PostedCommand for CmdTownSetText<EncodedStr<'_>> {
     #[expect(
         unsafe_code,
-        reason = "the synchronous command over process-lifetime tables and live results"
+        reason = "the synchronous command over process-lifetime tables"
     )]
-    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+    fn proc(&self, out: &mut CommandCost, flags: DoCommandFlags) -> Self::Results {
         let cmd = CmdTownSetText {
             town_id: self.town_id,
             text: ByteSpan::of(self.text.0),
         };
-        // SAFETY: The module's contract: live results and process-lifetime tables.
-        unsafe { cmd_town_set_text(crate::command_post::town_commands(), out.0, flags, cmd) };
+        // SAFETY: The text bytes live for the call.
+        unsafe { cmd_town_set_text(out, flags, cmd) };
     }
 }
 
 /// `CmdTownSetText`: set a custom text in the town window.
 /// # Safety
-/// Live command tables, native result storage and text bytes for the call.
+/// Text bytes are valid for the call.
 pub(crate) unsafe fn cmd_town_set_text(
-    s: &CommandServices,
-    out: *mut CommandCost,
+    out: &mut CommandCost,
     flags: DoCommandFlags,
     cmd: CmdTownSetText,
 ) {
     let CmdTownSetText { town_id, text } = cmd;
-    let c = unsafe { Commands::new(s) };
-    let Some(t) = c.deity(out, town_id) else {
+    let Some(t) = Commands::deity(out, town_id) else {
         return;
     };
     if flags.test(DoCommandFlag::Execute) {
@@ -758,7 +751,7 @@ pub(crate) unsafe fn cmd_town_set_text(
             false,
         );
     }
-    (c.cost.zero)(out);
+    out.zero();
 }
 
 /// Gameplay arguments of `town_cmd.cpp::CmdTownGrowthRate`, in command order.
@@ -772,20 +765,20 @@ command_args!(CMD_TOWN_GROWTH_RATE: CmdTownGrowthRate { town_id, growth_rate });
 impl PostedCommand for CmdTownGrowthRate {
     #[expect(
         unsafe_code,
-        reason = "the synchronous command over process-lifetime tables and live results"
+        reason = "the synchronous command over process-lifetime tables"
     )]
-    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
-        // SAFETY: The module's contract: live results and process-lifetime tables.
-        unsafe { cmd_town_growth_rate(crate::command_post::town_commands(), out.0, flags, *self) };
+    fn proc(&self, out: &mut CommandCost, flags: DoCommandFlags) -> Self::Results {
+        // SAFETY: The module's contract: process-lifetime tables.
+        unsafe { cmd_town_growth_rate(crate::command_post::town_commands(), out, flags, *self) };
     }
 }
 
 /// `CmdTownGrowthRate`: change the growth rate of the town.
 /// # Safety
-/// Live command tables and native result storage for the call.
+/// Live command tables for the call.
 pub(crate) unsafe fn cmd_town_growth_rate(
     s: &CommandServices,
-    out: *mut CommandCost,
+    out: &mut CommandCost,
     flags: DoCommandFlags,
     cmd: CmdTownGrowthRate,
 ) {
@@ -794,7 +787,7 @@ pub(crate) unsafe fn cmd_town_growth_rate(
         growth_rate: rate,
     } = cmd;
     let c = unsafe { Commands::new(s) };
-    let Some(t) = c.deity(out, town_id) else {
+    let Some(t) = Commands::deity(out, town_id) else {
         return;
     };
     if flags.test(DoCommandFlag::Execute) {
@@ -806,7 +799,7 @@ pub(crate) unsafe fn cmd_town_growth_rate(
             false,
         );
     }
-    (c.cost.zero)(out);
+    out.zero();
 }
 
 /// Gameplay arguments of `town_cmd.cpp::CmdTownRating`, in command order.
@@ -821,20 +814,20 @@ command_args!(CMD_TOWN_RATING: CmdTownRating { town_id, company_id, rating });
 impl PostedCommand for CmdTownRating {
     #[expect(
         unsafe_code,
-        reason = "the synchronous command over process-lifetime tables and live results"
+        reason = "the synchronous command over process-lifetime tables"
     )]
-    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
-        // SAFETY: The module's contract: live results and process-lifetime tables.
-        unsafe { cmd_town_rating(crate::command_post::town_commands(), out.0, flags, *self) };
+    fn proc(&self, out: &mut CommandCost, flags: DoCommandFlags) -> Self::Results {
+        // SAFETY: The module's contract: process-lifetime tables.
+        unsafe { cmd_town_rating(crate::command_post::town_commands(), out, flags, *self) };
     }
 }
 
 /// `CmdTownRating`: change the rating of a company in a town.
 /// # Safety
-/// Live command tables and native result storage for the call.
+/// Live command tables for the call.
 pub(crate) unsafe fn cmd_town_rating(
-    s: &CommandServices,
-    out: *mut CommandCost,
+    _s: &CommandServices,
+    out: &mut CommandCost,
     flags: DoCommandFlags,
     cmd: CmdTownRating,
 ) {
@@ -844,12 +837,11 @@ pub(crate) unsafe fn cmd_town_rating(
         rating,
     } = cmd;
 
-    let c = unsafe { Commands::new(s) };
-    let Some(t) = c.deity(out, town_id) else {
+    let Some(t) = Commands::deity(out, town_id) else {
         return;
     };
     if !crate::company_base::is_valid_id(company_id) {
-        c.error(out);
+        crate::command_func::cmd_error(out);
         return;
     }
     let rating = crate::math::clamp(i32::from(rating), RATING_MINIMUM, RATING_MAXIMUM) as i16;
@@ -866,7 +858,7 @@ pub(crate) unsafe fn cmd_town_rating(
             false,
         );
     }
-    (c.cost.zero)(out);
+    out.zero();
 }
 
 /// Gameplay arguments of `town_cmd.cpp::CmdExpandTown`, in command order.
@@ -884,16 +876,16 @@ command_args!(CMD_EXPAND_TOWN: CmdExpandTown { town_id, grow_amount, modes });
 impl PostedCommand for CmdExpandTown {
     #[expect(
         unsafe_code,
-        reason = "the synchronous command over process-lifetime tables and live results"
+        reason = "the synchronous command over process-lifetime tables"
     )]
-    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
-        crate::road_cmd::with_context(out.1, |road| {
-            // SAFETY: The module's contract: live results and process-lifetime tables.
+    fn proc(&self, out: &mut CommandCost, flags: DoCommandFlags) -> Self::Results {
+        crate::road_cmd::with_context(|road| {
+            // SAFETY: The module's contract: process-lifetime tables.
             unsafe {
                 cmd_expand_town(
                     crate::command_post::town_commands(),
                     road,
-                    out.0,
+                    out,
                     flags,
                     *self,
                 );
@@ -904,11 +896,11 @@ impl PostedCommand for CmdExpandTown {
 
 /// `CmdExpandTown`: expand a town (scenario editor only).
 /// # Safety
-/// Live command tables, road context and native result storage for the call.
+/// Live command tables and road context for the call.
 pub(crate) unsafe fn cmd_expand_town(
     s: &CommandServices,
     road: *const crate::road_cmd::CommandContext,
-    out: *mut CommandCost,
+    out: &mut CommandCost,
     flags: DoCommandFlags,
     cmd: CmdExpandTown,
 ) {
@@ -922,12 +914,12 @@ pub(crate) unsafe fn cmd_expand_town(
         && current_company() != CompanyID::OWNER_DEITY)
         || modes.none()
     {
-        c.error(out);
+        crate::command_func::cmd_error(out);
         return;
     }
     let t = Commands::resolve(town_id);
     if t.is_null() {
-        c.error(out);
+        crate::command_func::cmd_error(out);
         return;
     }
     if flags.test(DoCommandFlag::Execute) {
@@ -935,7 +927,7 @@ pub(crate) unsafe fn cmd_expand_town(
         e.road = road;
         e.expand_town(town_id, amount, modes);
     }
-    (c.cost.zero)(out);
+    out.zero();
 }
 
 /// Gameplay arguments of `town_cmd.cpp::CmdDeleteTown`, in command order.
@@ -950,31 +942,31 @@ command_args!(CMD_DELETE_TOWN: CmdDeleteTown { town_id });
 impl PostedCommand for CmdDeleteTown {
     #[expect(
         unsafe_code,
-        reason = "the synchronous command over process-lifetime tables and live results"
+        reason = "the synchronous command over process-lifetime tables"
     )]
-    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
-        // SAFETY: The module's contract: live results and process-lifetime tables.
-        unsafe { cmd_delete_town(crate::command_post::town_commands(), out.0, flags, *self) };
+    fn proc(&self, out: &mut CommandCost, flags: DoCommandFlags) -> Self::Results {
+        // SAFETY: The module's contract: process-lifetime tables.
+        unsafe { cmd_delete_town(crate::command_post::town_commands(), out, flags, *self) };
     }
 }
 
 /// `CmdDeleteTown`: delete a town (scenario editor or worldgen only).
 /// # Safety
-/// Live command tables and native result storage for the call.
+/// Live command tables for the call.
 pub(crate) unsafe fn cmd_delete_town(
     s: &CommandServices,
-    out: *mut CommandCost,
+    out: &mut CommandCost,
     flags: DoCommandFlags,
     cmd: CmdDeleteTown,
 ) {
     let c = unsafe { Commands::new(s) };
     if crate::session::game_mode() != GameMode::GM_EDITOR && !crate::genworld::generating() {
-        c.error(out);
+        crate::command_func::cmd_error(out);
         return;
     }
     let t = Commands::resolve(cmd.town_id);
     if t.is_null() {
-        c.error(out);
+        crate::command_func::cmd_error(out);
         return;
     }
     c.delete_town(out, flags, t);
@@ -993,21 +985,21 @@ command_args!(CMD_DO_TOWN_ACTION: CmdDoTownAction { town_id, action }, location)
 impl PostedCommand for CmdDoTownAction {
     #[expect(
         unsafe_code,
-        reason = "the synchronous command over process-lifetime tables and live results"
+        reason = "the synchronous command over process-lifetime tables"
     )]
-    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
-        // SAFETY: The module's contract: live results and process-lifetime tables.
-        unsafe { cmd_do_town_action(crate::command_post::town_commands(), out.0, flags, *self) };
+    fn proc(&self, out: &mut CommandCost, flags: DoCommandFlags) -> Self::Results {
+        // SAFETY: The module's contract: process-lifetime tables.
+        unsafe { cmd_do_town_action(crate::command_post::town_commands(), out, flags, *self) };
     }
 }
 
 /// Do a town action (`CmdDoTownAction`). This performs an action such as advertising,
 /// building a statue, funding buildings, but also bribing the town-council.
 /// # Safety
-/// Live command tables and native result storage for the call.
+/// Live command tables for the call.
 pub(crate) unsafe fn cmd_do_town_action(
     s: &CommandServices,
-    out: *mut CommandCost,
+    out: &mut CommandCost,
     flags: DoCommandFlags,
     cmd: CmdDoTownAction,
 ) {
@@ -1020,7 +1012,7 @@ pub(crate) unsafe fn cmd_do_town_action(
         // SAFETY: `t` is non-null from `Commands::resolve`, and `s` holds live command tables.
         || !unsafe { get_mask_of_town_actions(s, current_company(), t) }.test(action)
     {
-        c.error(out);
+        crate::command_func::cmd_error(out);
         return;
     }
     let price = crate::company::price(crate::economy_type::Price::PR_TOWN_ACTION)
@@ -1035,18 +1027,14 @@ pub(crate) unsafe fn cmd_do_town_action(
             WindowNumber::from(town_id),
         );
     }
-    (c.cost.expense_money)(
-        out,
-        crate::economy_type::ExpensesType::EXPENSES_OTHER.to_underlying(),
-        price,
-    );
+    out.expense_money(crate::economy_type::ExpensesType::EXPENSES_OTHER, price);
 }
 impl Commands<'_> {
     /// Original `_town_action_proc` dispatch; return false after writing an error.
     fn town_action(
         &self,
         t: *mut Town,
-        out: *mut CommandCost,
+        out: &mut CommandCost,
         flags: DoCommandFlags,
         action: TownAction,
     ) -> bool {
@@ -1073,7 +1061,7 @@ impl Commands<'_> {
             TownAction::RoadRebuild => {
                 // Check if the company is allowed to fund new roads.
                 if !settings_game().economy.fund_roads.get() {
-                    self.error(out);
+                    crate::command_func::cmd_error(out);
                     return false;
                 }
                 if execute {
@@ -1099,7 +1087,7 @@ impl Commands<'_> {
             TownAction::FundBuildings => {
                 // Check if it's allowed to buy the rights.
                 if !settings_game().economy.fund_buildings.get() {
-                    self.error(out);
+                    crate::command_func::cmd_error(out);
                     return false;
                 }
                 if execute {
@@ -1117,7 +1105,7 @@ impl Commands<'_> {
                     // SAFETY: The town record's contract: a live town; one field-sized read.
                     || unsafe { (*t).exclusivity } != CompanyID::Invalid
                 {
-                    self.error(out);
+                    crate::command_func::cmd_error(out);
                     return false;
                 }
                 if execute {
@@ -1278,10 +1266,8 @@ pub(super) mod fixture {
             ..*shared
         });
         let growth = leak(tables::TOWN_LEAVES);
-        let cost = leak(tables::COMMAND_COSTS);
         let rail = leak(crate::rail_cmd::RailCommandServices {
             shared,
-            cost,
             command: leak(tables::COMMANDS),
             train: leak(tables::TRAIN_LEAVES),
         });
@@ -1290,7 +1276,6 @@ pub(super) mod fixture {
             ..crate::road_cmd::RoadCommandServices::TEST_TABLE
         }));
         let founding = leak(FoundingServices {
-            cost,
             growth,
             shared,
             ..FoundingServices::TEST_TABLE

@@ -7,7 +7,7 @@
 //! observation point. A name span a slot returns ends before the next call that can change
 //! that name.
 use crate::command::PostedCommand;
-use crate::command_type::{DoCommandFlag, DoCommandFlags};
+use crate::command_type::{CommandCost, DoCommandFlag, DoCommandFlags};
 use crate::company::{CompanyRef, company_admin_update};
 use crate::company_func::current_company;
 use crate::company_manager_face::{is_valid_company_manager_face, set_company_manager_face_style};
@@ -27,7 +27,7 @@ use crate::news_type::{CompanyNewsInformation, NewsFlags, NewsReference, NewsSty
 use crate::random_func;
 use crate::raw_field::{read_field, write_field};
 use crate::script_event::ScriptTextEvent;
-use crate::services::{ByteSpan, CommandServices, Cost, Services as Shared};
+use crate::services::{ByteSpan, CommandServices, Services as Shared};
 use crate::services_assert::{native_assert, not_reached};
 use crate::string_func::utf8_string_length;
 use crate::strings_func::{get_encoded_string, get_string};
@@ -393,7 +393,7 @@ pub struct CmdSetCompanyManagerFace {
 command_args!(CMD_SET_COMPANY_MANAGER_FACE: CmdSetCompanyManagerFace { style, bits });
 
 impl PostedCommand for CmdSetCompanyManagerFace {
-    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+    fn proc(&self, out: &mut CommandCost, flags: DoCommandFlags) -> Self::Results {
         cmd_set_company_manager_face(crate::command_post::identity(), out, flags, *self);
     }
 }
@@ -401,7 +401,7 @@ impl PostedCommand for CmdSetCompanyManagerFace {
 /// Change the company manager's face.
 pub(crate) fn cmd_set_company_manager_face(
     _s: &Services,
-    out: Cost<'_>,
+    out: &mut CommandCost,
     flags: DoCommandFlags,
     args: CmdSetCompanyManagerFace,
 ) {
@@ -441,7 +441,7 @@ pub struct CmdSetCompanyColour {
 command_args!(CMD_SET_COMPANY_COLOUR: CmdSetCompanyColour { scheme, primary, colour });
 
 impl PostedCommand for CmdSetCompanyColour {
-    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+    fn proc(&self, out: &mut CommandCost, flags: DoCommandFlags) -> Self::Results {
         cmd_set_company_colour(crate::command_post::identity(), out, flags, *self);
     }
 }
@@ -454,7 +454,7 @@ impl PostedCommand for CmdSetCompanyColour {
 )]
 pub(crate) fn cmd_set_company_colour(
     s: &Services,
-    out: Cost<'_>,
+    out: &mut CommandCost,
     flags: DoCommandFlags,
     args: CmdSetCompanyColour,
 ) {
@@ -607,7 +607,7 @@ pub struct CmdRenameCompany<'a> {
 command_args!(CMD_RENAME_COMPANY: for<'a> CmdRenameCompany<'a> { text });
 
 impl PostedCommand for CmdRenameCompany<'_> {
-    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+    fn proc(&self, out: &mut CommandCost, flags: DoCommandFlags) -> Self::Results {
         cmd_rename_company(crate::command_post::identity(), out, flags, *self);
     }
 }
@@ -615,7 +615,7 @@ impl PostedCommand for CmdRenameCompany<'_> {
 /// Change the name of the company.
 pub(crate) fn cmd_rename_company(
     _s: &Services,
-    out: Cost<'_>,
+    out: &mut CommandCost,
     flags: DoCommandFlags,
     args: CmdRenameCompany<'_>,
 ) {
@@ -670,16 +670,15 @@ pub struct CmdRenamePresident<'a> {
 command_args!(CMD_RENAME_PRESIDENT: for<'a> CmdRenamePresident<'a> { text });
 
 impl PostedCommand for CmdRenamePresident<'_> {
-    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+    fn proc(&self, out: &mut CommandCost, flags: DoCommandFlags) -> Self::Results {
         cmd_rename_president(crate::command_post::identity(), out, flags, *self);
     }
 }
 
 /// Change the name of the president.
-#[allow(unsafe_code)] // The nested command's result storage.
 pub(crate) fn cmd_rename_president(
     s: &Services,
-    out: Cost<'_>,
+    out: &mut CommandCost,
     flags: DoCommandFlags,
     args: CmdRenamePresident<'_>,
 ) {
@@ -707,25 +706,17 @@ pub(crate) fn cmd_rename_president(
             // its result is dropped.
             let mut transport = text.to_vec();
             transport.extend_from_slice(b" Transport");
-            // SAFETY: The nested result lives on this stack for the synchronous command.
-            unsafe {
-                crate::command::with_cost(s.commands.cost, |result| {
-                    crate::command::command_do(
-                        s.commands,
-                        result,
-                        crate::tile_type::TileIndex::from_base(0),
-                        crate::command_type::DoCommandFlags::from_element(DoCommandFlag::Execute),
-                        |flags| {
-                            cmd_rename_company(
-                                s,
-                                result,
-                                flags,
-                                CmdRenameCompany { text: &transport },
-                            );
-                        },
-                    );
-                });
-            }
+            crate::command::with_cost(|result| {
+                crate::command::command_do(
+                    s.commands,
+                    result,
+                    crate::tile_type::TileIndex::from_base(0),
+                    crate::command_type::DoCommandFlags::from_element(DoCommandFlag::Execute),
+                    |result, flags| {
+                        cmd_rename_company(s, result, flags, CmdRenameCompany { text: &transport });
+                    },
+                );
+            });
         }
 
         crate::window_func::invalidate_window_classes_data(WindowClass::WC_COMPANY, 1, false);

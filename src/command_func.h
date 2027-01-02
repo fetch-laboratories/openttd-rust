@@ -19,15 +19,6 @@
 #include "rust/command_services_ffi.h"
 #include <exception>
 
-/**
- * Define a default return value for a failed command.
- *
- * This variable contains a CommandCost object with is declared as "failed".
- * Other functions just need to return this error if there is an error,
- * which doesn't need to specific by a StringID.
- */
-static const CommandCost CMD_ERROR = CommandCost(INVALID_STRING_ID);
-
 uint8_t GetNetworkCallbackIndex(CommandCallback *callback);
 
 template <Commands Tcmd>
@@ -117,7 +108,7 @@ private:
 	/** The native result of a command proc result, for the Rust lifecycle steps. */
 	static inline OpenTTDCommandCost *Cost(Tret &ret)
 	{
-		return reinterpret_cast<OpenTTDCommandCost *>(&ExtractCommandCost(ret));
+		return &ExtractCommandCost(ret);
 	}
 
 	/** Read what a command returns after its \c CommandCost. */

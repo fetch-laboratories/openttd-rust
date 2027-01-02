@@ -530,35 +530,32 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
         let base = mass.common.base;
         let old = current_company();
         set_current_company(v.base().owner());
-        // SAFETY: Both native results live on this stack for the synchronous command.
-        let failed = unsafe {
-            crate::command::with_cost(base.cost, |out| {
-                crate::command::with_cost(base.cost, |item| {
-                    crate::command::command_do(
-                        base.commands,
-                        out,
-                        crate::tile_type::TileIndex::from_base(0),
-                        crate::command_type::DoCommandFlags::from_element(
-                            crate::command_type::DoCommandFlag::Execute,
-                        ),
-                        |flags| {
-                            crate::vehicle_transactions::mass::cmd_send_vehicle_to_depot(
-                                mass,
-                                out.0,
-                                item.0,
-                                flags,
-                                crate::vehicle_transactions::mass::CmdSendVehicleToDepot {
-                                    veh_id: v.index(),
-                                    depot_cmd,
-                                    vli: crate::vehiclelist::VehicleListIdentifier::default(),
-                                },
-                            );
-                        },
-                    );
-                    !(base.cost.success)(out.0)
-                })
+        let failed = crate::command::with_cost(|out| {
+            crate::command::with_cost(|item| {
+                crate::command::command_do(
+                    base.commands,
+                    out,
+                    crate::tile_type::TileIndex::from_base(0),
+                    crate::command_type::DoCommandFlags::from_element(
+                        crate::command_type::DoCommandFlag::Execute,
+                    ),
+                    |out, flags| {
+                        crate::vehicle_transactions::mass::cmd_send_vehicle_to_depot(
+                            mass,
+                            out,
+                            item,
+                            flags,
+                            crate::vehicle_transactions::mass::CmdSendVehicleToDepot {
+                                veh_id: v.index(),
+                                depot_cmd,
+                                vli: crate::vehiclelist::VehicleListIdentifier::default(),
+                            },
+                        );
+                    },
+                );
+                out.failed()
             })
-        };
+        });
         set_current_company(old);
         failed
     }

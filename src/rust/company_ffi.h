@@ -19,7 +19,6 @@ struct OpenTTDCompanyRecord;
 struct GRFFile;
 struct Goal;
 struct OpenTTDCommandCost;
-struct OpenTTDCommandCostServices;
 struct OpenTTDCompanyIdentityServices;
 struct OpenTTDEngineServices;
 struct OpenTTDObjectivesServices;

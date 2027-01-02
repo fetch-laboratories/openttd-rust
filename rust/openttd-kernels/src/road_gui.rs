@@ -16,7 +16,7 @@
 
 use crate::base_station_base::{self, BaseStation, Station, Waypoint};
 use crate::command::PostedCommand;
-use crate::command_type::Commands;
+use crate::command_type::{CommandCost, Commands};
 use crate::company_func::local_company;
 use crate::direction_func::reverse_diag_dir;
 use crate::direction_type::DiagDirection;
@@ -31,7 +31,6 @@ use crate::road::availability::get_road_tram_type;
 use crate::road_cmd::CmdBuildRoad;
 use crate::road_func::diag_dir_to_road_bits;
 use crate::road_type::{DisallowedRoadDirections, RoadBits, RoadType};
-use crate::services::Cost;
 use crate::services_assert::shared;
 use crate::settings_type::settings_client;
 use crate::sound::snd_play_tile_fx;
@@ -82,7 +81,7 @@ fn end_tool() {
 }
 
 /// `CcPlaySound_CONSTRUCTION_OTHER`.
-pub(crate) fn cc_play_sound_construction_other(_: Commands, result: Cost<'_>, tile: TileIndex) {
+pub(crate) fn cc_play_sound_construction_other(_: Commands, result: &CommandCost, tile: TileIndex) {
     if result.succeeded() {
         play_construction_sound(tile);
     }
@@ -91,7 +90,7 @@ pub(crate) fn cc_play_sound_construction_other(_: Commands, result: Cost<'_>, ti
 /// `CcBuildRoadTunnel`: callback executed after a build road tunnel command has been called.
 ///
 /// `result` is whether the build succeeded, and `start_tile` the starting tile of the tunnel.
-pub(crate) fn cc_build_road_tunnel(_: Commands, result: Cost<'_>, start_tile: TileIndex) {
+pub(crate) fn cc_build_road_tunnel(_: Commands, result: &CommandCost, start_tile: TileIndex) {
     if result.succeeded() {
         play_construction_sound(start_tile);
         end_tool();
@@ -137,7 +136,7 @@ pub(crate) fn connect_road_to_structure(
 /// `CcRoadDepot`.
 pub(crate) fn cc_road_depot(
     _: Commands,
-    result: Cost<'_>,
+    result: &CommandCost,
     tile: TileIndex,
     _: RoadType,
     dir: DiagDirection,
@@ -167,7 +166,7 @@ pub(crate) struct BuiltRoadStop {
 
 /// `CcRoadStop`: command callback for building road stops. `result` is the result of the build road
 /// stop command.
-pub(crate) fn cc_road_stop(result: Cost<'_>, stop: &BuiltRoadStop) {
+pub(crate) fn cc_road_stop(result: &CommandCost, stop: &BuiltRoadStop) {
     if result.failed() {
         return;
     }

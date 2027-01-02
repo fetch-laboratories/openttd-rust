@@ -15,7 +15,6 @@
 #include "../economy_func.h"
 #include "../network/core/config.h"
 #include "../network/network.h"
-#include "../network/network_func.h"
 #include "../rail.h"
 #include "../settings_func.h"
 #include "../table/strings.h"
@@ -52,7 +51,6 @@ const OpenTTDCompanyServices &GetRustCompanyServices() noexcept
 	/* Construct process-lifetime C++ views before Rust accesses their storage. */
 	(void)GetRustEconomy(); (void)GetRustPrices();
 	static const OpenTTDCompanyServices services{
-		.cost = &GetRustCommandCostServices(),
 		.engines = []() noexcept { return &EngineServices(); },
 		.identity = &GetRustCompanyIdentityServices(),
 		.objectives = RustObjectivesServices,

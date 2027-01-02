@@ -22,7 +22,7 @@
 use crate::base_station_base::{self, Station, Waypoint};
 use crate::cargo_type::{CargoType, get_sum_i64};
 use crate::command::PostedCommand;
-use crate::command_type::{DoCommandFlag, DoCommandFlags};
+use crate::command_type::{CommandCost, DoCommandFlag, DoCommandFlags};
 use crate::company_base::COMPANY_MAX_LOAN_DEFAULT;
 use crate::company_func::{
     current_company, get_draw_string_company_colour, invalidate_company_windows, local_company,
@@ -54,7 +54,7 @@ use crate::random_func;
 use crate::raw_field::{read_field, record_accessors, write_field};
 use crate::script_event_types::ScriptEvent;
 use crate::script_instance::{ScriptUnwind, Unwound};
-use crate::services::{ByteSpan, CommandCost, CommandCostServices, Cost};
+use crate::services::ByteSpan;
 use crate::services_assert::{native_assert, not_reached};
 use crate::settings_type::{settings_client, settings_game};
 use crate::sound_type::SoundFx;
@@ -231,8 +231,6 @@ crate::abi::service_table! {
     /// The tables and the native callees the company bodies use. A slot that takes a company
     /// takes the live `Company` its caller resolved.
     "OpenTTDCompanyServices" ["company_services"] => pub struct Services {
-        /// The command result table.
-        pub cost: &'static CommandCostServices = &crate::test_tables::COMMAND_COSTS,
         /// The engine table, resolved at the call.
         pub engines: extern "C" fn() -> *const crate::engine::Services,
         /// The company identity table: `Company` members and fleet/command dependencies.
@@ -708,23 +706,6 @@ impl CompanyRef {
     }
 }
 
-/// `c->allow_list.Contains(key)` for the native network code.
-///
-/// # Safety
-/// `key` is readable for its length.
-#[unsafe(no_mangle)]
-#[expect(
-    unsafe_code,
-    reason = "exports an unmangled C ABI symbol and reads the caller's key"
-)]
-pub unsafe extern "C" fn openttd_rust_company_allow_list_contains(
-    c: CompanyRef,
-    key: ByteSpan,
-) -> u8 {
-    // SAFETY: The caller's contract.
-    u8::from(c.allow_list_contains(unsafe { key.bytes() }))
-}
-
 /// A span over a record's name bytes, live until the next assignment of that name.
 #[expect(
     unsafe_code,
@@ -1107,7 +1088,7 @@ pub(crate) fn subtract_money_from_company(cost: i64, expenses_type: ExpensesType
     unsafe_code,
     reason = "calls subtract_money_from_any_company with the live Finances record returned by the pool"
 )]
-pub(crate) fn subtract_money_from_company_cost(cost: Cost<'_>) {
+pub(crate) fn subtract_money_from_company_cost(cost: &CommandCost) {
     let company = current_company();
     if let Some(c) = CompanyRef::get_if_valid(company) {
         // `SubtractMoneyFromAnyCompany(Company *, const CommandCost &)`.
@@ -1117,7 +1098,7 @@ pub(crate) fn subtract_money_from_company_cost(cost: Cost<'_>) {
         }
         // SAFETY: The pool returned the live record of `company`.
         unsafe {
-            subtract_money_from_any_company(c.finances(), company, money, (cost.1.expense)(cost.0));
+            subtract_money_from_any_company(c.finances(), company, money, cost.get_expenses_type());
         }
     }
 }
@@ -1141,7 +1122,10 @@ pub(crate) fn get_available_money_for_command() -> i64 {
     clippy::cast_sign_loss,
     reason = "the `Money` string parameter is taken as `uint64_t`"
 )]
-pub(crate) fn check_company_has_money(shared: &crate::services::Services, cost: Cost<'_>) -> bool {
+pub(crate) fn check_company_has_money(
+    shared: &crate::services::Services,
+    cost: &mut CommandCost,
+) -> bool {
     if cost.get_cost() <= 0 {
         return true;
     }
@@ -1159,14 +1143,7 @@ pub(crate) fn check_company_has_money(shared: &crate::services::Services, cost: 
                 STR_ERROR_NOT_ENOUGH_CASH_REQUIRES_CURRENCY,
                 &[Integer(cost.get_cost() as u64)],
             );
-            let message = message.as_bytes();
-            (cost.1.set_encoded_message)(
-                cost.0,
-                ByteSpan {
-                    data: message.as_ptr(),
-                    size: message.len(),
-                },
-            );
+            cost.set_encoded_message(message);
         }
         return false;
     }
@@ -1281,7 +1258,7 @@ pub(crate) fn owned_by_message(
 /// an appropriate error will be given. `tile` is optional, to get the right town; if `tile`
 /// is 0 then the owner can't be `OWNER_TOWN`. A succeeded command iff it's owned by the
 /// current company, else a failed command.
-pub(crate) fn check_ownership(s: &Services, out: Cost<'_>, owner: Owner, tile: TileIndex) {
+pub(crate) fn check_ownership(s: &Services, out: &mut CommandCost, owner: Owner, tile: TileIndex) {
     native_assert!(owner < Owner::OWNER_END);
     native_assert!(owner != Owner::OWNER_TOWN || tile != 0);
 
@@ -1292,15 +1269,15 @@ pub(crate) fn check_ownership(s: &Services, out: Cost<'_>, owner: Owner, tile: T
 
     out.error(STR_ERROR_OWNED_BY);
     if is_local_company(s.shared) {
-        out.set_encoded_message(&owned_by_message(s.shared, owner, tile));
+        out.set_encoded_message(owned_by_message(s.shared, owner, tile));
         if owner != Owner::OWNER_TOWN {
-            (out.1.error_owner)(out.0, owner);
+            out.set_error_owner(owner);
         }
     }
 }
 
 /// `CheckTileOwnership`: check whether the current owner owns the stuff on the given tile.
-pub(crate) fn check_tile_ownership(s: &Services, out: Cost<'_>, tile: TileIndex) {
+pub(crate) fn check_tile_ownership(s: &Services, out: &mut CommandCost, tile: TileIndex) {
     check_ownership(
         s,
         out,
@@ -1310,18 +1287,22 @@ pub(crate) fn check_tile_ownership(s: &Services, out: Cost<'_>, tile: TileIndex)
 }
 
 /// `CheckOwnership`, for the native function.
+///
+/// # Safety
+/// `out` is a live `CommandCost` exclusive to the call.
 #[unsafe(no_mangle)]
 #[expect(
     unsafe_code,
-    reason = "the native export and its conversion of the native arguments"
+    reason = "the native export and its borrow of the caller's live `CommandCost`"
 )]
-pub extern "C" fn openttd_rust_company_check_ownership(
+pub unsafe extern "C" fn openttd_rust_company_check_ownership(
     s: &Services,
     out: *mut CommandCost,
     owner: Owner,
     tile: TileIndex,
 ) {
-    check_ownership(s, Cost(out, s.cost), owner, tile);
+    // SAFETY: The caller's contract: `out` is live and exclusive to the call.
+    check_ownership(s, unsafe { &mut *out }, owner, tile);
 }
 
 /// `DoStartupNewCompany`: create a new company and sets all company variables default values.
@@ -1818,17 +1799,17 @@ command_args!(CMD_COMPANY_CTRL: CmdCompanyCtrl { cca, company_id, reason, client
 
 impl PostedCommand for CmdCompanyCtrl {
     /// The caller starts no AI, so nothing raises.
-    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+    fn proc(&self, out: &mut CommandCost, flags: DoCommandFlags) -> Self::Results {
         let _ = self.proc_unwinding(out, flags, std::ptr::null_mut());
     }
 
     fn proc_unwinding(
         &self,
-        out: Cost<'_>,
+        out: &mut CommandCost,
         flags: DoCommandFlags,
         unwind: *mut ScriptUnwind,
     ) -> Unwound {
-        crate::tile_owner::with_context(out.1, |ownership| {
+        crate::tile_owner::with_context(|ownership| {
             cmd_company_ctrl(
                 crate::command_post::company(),
                 ownership,
@@ -1854,7 +1835,7 @@ impl PostedCommand for CmdCompanyCtrl {
 pub(crate) fn cmd_company_ctrl(
     s: &Services,
     ownership: &crate::tile_owner::Context,
-    out: Cost<'_>,
+    out: &mut CommandCost,
     unwind: *mut ScriptUnwind,
     flags: DoCommandFlags,
     args: CmdCompanyCtrl,
@@ -2090,7 +2071,7 @@ command_args!(CMD_COMPANY_ALLOW_LIST_CTRL: for<'a> CmdCompanyAllowListCtrl<&'a [
 });
 
 impl PostedCommand for CmdCompanyAllowListCtrl<&[u8]> {
-    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+    fn proc(&self, out: &mut CommandCost, flags: DoCommandFlags) -> Self::Results {
         cmd_company_allow_list_ctrl(
             crate::command_post::company(),
             out,
@@ -2108,7 +2089,7 @@ impl PostedCommand for CmdCompanyAllowListCtrl<&[u8]> {
 #[expect(unsafe_code, reason = "reads the command's borrowed key")]
 pub(crate) fn cmd_company_allow_list_ctrl(
     _s: &Services,
-    out: Cost<'_>,
+    out: &mut CommandCost,
     flags: DoCommandFlags,
     args: CmdCompanyAllowListCtrl,
 ) {
@@ -2181,7 +2162,7 @@ pub struct CmdGiveMoney {
 command_args!(CMD_GIVE_MONEY: CmdGiveMoney { money, dest_company });
 
 impl PostedCommand for CmdGiveMoney {
-    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+    fn proc(&self, out: &mut CommandCost, flags: DoCommandFlags) -> Self::Results {
         cmd_give_money(crate::command_post::company(), out, flags, *self);
     }
 }
@@ -2195,7 +2176,7 @@ impl PostedCommand for CmdGiveMoney {
 )]
 pub(crate) fn cmd_give_money(
     s: &Services,
-    out: Cost<'_>,
+    out: &mut CommandCost,
     flags: DoCommandFlags,
     args: CmdGiveMoney,
 ) {
@@ -2246,7 +2227,7 @@ pub(crate) fn cmd_give_money(
     }
 
     // Subtract money from local-company
-    (s.cost.expense_money)(out.0, ExpensesType::EXPENSES_OTHER.to_underlying(), amount);
+    out.expense_money(ExpensesType::EXPENSES_OTHER, amount);
 }
 
 /// `GetFirstPlayableCompanyID`: get the index of the first available company. It attempts,
@@ -2752,34 +2733,30 @@ pub(crate) fn change_ownership_of_company_items(
                     let interval = company_service_interval(Some(new_company), v.r#type());
                     let is_percent = read_field!(new_company.vehicle_defaults(), servint_ispercent);
                     let transactions = crate::settings_table::services().transactions;
-                    // SAFETY: The nested result lives on this stack for the synchronous
-                    // command; its result is dropped as the original drops it.
-                    unsafe {
-                        crate::command::with_cost(s.cost, |result| {
-                            crate::command::command_do(
-                                transactions.commands,
-                                result,
-                                crate::tile_type::TileIndex::from_base(0),
-                                crate::command_type::DoCommandFlags::from_element(
-                                    DoCommandFlag::Execute,
-                                )
-                                .set(DoCommandFlag::Bankrupt),
-                                |flags| {
-                                    crate::vehicle_transactions::cmd_change_service_int(
-                                        transactions,
-                                        result.0,
-                                        flags,
-                                        crate::vehicle_transactions::CmdChangeServiceInt {
-                                            veh_id: v.index(),
-                                            serv_int: interval as u16,
-                                            is_custom: false,
-                                            is_percent,
-                                        },
-                                    );
-                                },
-                            );
-                        });
-                    }
+                    crate::command::with_cost(|result| {
+                        crate::command::command_do(
+                            transactions.commands,
+                            result,
+                            crate::tile_type::TileIndex::from_base(0),
+                            crate::command_type::DoCommandFlags::from_element(
+                                DoCommandFlag::Execute,
+                            )
+                            .set(DoCommandFlag::Bankrupt),
+                            |result, flags| {
+                                crate::vehicle_transactions::cmd_change_service_int(
+                                    transactions,
+                                    result,
+                                    flags,
+                                    crate::vehicle_transactions::CmdChangeServiceInt {
+                                        veh_id: v.index(),
+                                        serv_int: interval as u16,
+                                        is_custom: false,
+                                        is_percent,
+                                    },
+                                );
+                            },
+                        );
+                    });
                 }
 
                 v.set_owner(new_owner);
@@ -3638,8 +3615,8 @@ pub struct CmdBuyCompany {
 command_args!(CMD_BUY_COMPANY: CmdBuyCompany { target_company, hostile_takeover });
 
 impl PostedCommand for CmdBuyCompany {
-    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
-        crate::tile_owner::with_context(out.1, |ownership| {
+    fn proc(&self, out: &mut CommandCost, flags: DoCommandFlags) -> Self::Results {
+        crate::tile_owner::with_context(|ownership| {
             cmd_buy_company(crate::command_post::company(), ownership, out, flags, *self);
         });
     }
@@ -3654,7 +3631,7 @@ impl PostedCommand for CmdBuyCompany {
 pub(crate) fn cmd_buy_company(
     s: &Services,
     ownership: &crate::tile_owner::Context,
-    out: Cost<'_>,
+    out: &mut CommandCost,
     flags: DoCommandFlags,
     args: CmdBuyCompany,
 ) {
@@ -3719,7 +3696,7 @@ pub(crate) fn cmd_buy_company(
     } else {
         read_field!(c.finances(), bankrupt_value)
     };
-    (s.cost.expense_money)(out.0, ExpensesType::EXPENSES_OTHER.to_underlying(), cost);
+    out.expense_money(ExpensesType::EXPENSES_OTHER, cost);
 
     if flags.test(DoCommandFlag::Execute) {
         do_acquire_company(s, ownership, c, hostile_takeover);
@@ -3740,7 +3717,7 @@ pub struct CmdIncreaseLoan {
 command_args!(CMD_INCREASE_LOAN: CmdIncreaseLoan { cmd, amount });
 
 impl PostedCommand for CmdIncreaseLoan {
-    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+    fn proc(&self, out: &mut CommandCost, flags: DoCommandFlags) -> Self::Results {
         cmd_increase_loan(crate::command_post::company(), out, flags, *self);
     }
 }
@@ -3759,7 +3736,7 @@ pub struct CmdDecreaseLoan {
 command_args!(CMD_DECREASE_LOAN: CmdDecreaseLoan { cmd, amount });
 
 impl PostedCommand for CmdDecreaseLoan {
-    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+    fn proc(&self, out: &mut CommandCost, flags: DoCommandFlags) -> Self::Results {
         cmd_decrease_loan(crate::command_post::company(), out, flags, *self);
     }
 }
@@ -3771,7 +3748,7 @@ impl PostedCommand for CmdDecreaseLoan {
 )]
 pub(crate) fn cmd_increase_loan(
     s: &Services,
-    out: Cost<'_>,
+    out: &mut CommandCost,
     flags: DoCommandFlags,
     args: CmdIncreaseLoan,
 ) {
@@ -3780,9 +3757,10 @@ pub(crate) fn cmd_increase_loan(
     let c = CompanyRef::get(current).finances();
     let max_loan = get_max_loan(c);
     if read_field!(c, current_loan) >= max_loan {
-        (s.cost.error_param)(
-            out.0,
-            STR_ERROR_MAXIMUM_PERMITTED_LOAN.base(),
+        crate::command::command_cost_with_param(
+            s.shared,
+            out,
+            STR_ERROR_MAXIMUM_PERMITTED_LOAN,
             max_loan.cast_unsigned(),
         );
         return;
@@ -3830,7 +3808,7 @@ pub(crate) fn cmd_increase_loan(
         invalidate_company_windows(current);
     }
 
-    (s.cost.expense_money)(out.0, ExpensesType::EXPENSES_OTHER.to_underlying(), 0);
+    out.expense_money(ExpensesType::EXPENSES_OTHER, 0);
 }
 
 /// `CmdDecreaseLoan`: decrease the loan of your company.
@@ -3840,7 +3818,7 @@ pub(crate) fn cmd_increase_loan(
 )]
 pub(crate) fn cmd_decrease_loan(
     s: &Services,
-    out: Cost<'_>,
+    out: &mut CommandCost,
     flags: DoCommandFlags,
     args: CmdDecreaseLoan,
 ) {
@@ -3883,9 +3861,10 @@ pub(crate) fn cmd_decrease_loan(
     };
 
     if get_available_money(current) < loan {
-        (s.cost.error_param)(
-            out.0,
-            STR_ERROR_CURRENCY_REQUIRED.base(),
+        crate::command::command_cost_with_param(
+            s.shared,
+            out,
+            STR_ERROR_CURRENCY_REQUIRED,
             loan.cast_unsigned(),
         );
         return;
@@ -3916,7 +3895,7 @@ pub(crate) struct CmdSetCompanyMaxLoan {
 command_args!(CMD_SET_COMPANY_MAX_LOAN: CmdSetCompanyMaxLoan { company, amount });
 
 impl PostedCommand for CmdSetCompanyMaxLoan {
-    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+    fn proc(&self, out: &mut CommandCost, flags: DoCommandFlags) -> Self::Results {
         cmd_set_company_max_loan(crate::command_post::company(), out, flags, *self);
     }
 }
@@ -3929,7 +3908,7 @@ impl PostedCommand for CmdSetCompanyMaxLoan {
 )]
 pub(crate) fn cmd_set_company_max_loan(
     _s: &Services,
-    out: Cost<'_>,
+    out: &mut CommandCost,
     flags: DoCommandFlags,
     args: CmdSetCompanyMaxLoan,
 ) {
@@ -3982,7 +3961,7 @@ command_args!(CMD_CHANGE_BANK_BALANCE: CmdChangeBankBalance {
 });
 
 impl PostedCommand for CmdChangeBankBalance {
-    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+    fn proc(&self, out: &mut CommandCost, flags: DoCommandFlags) -> Self::Results {
         cmd_change_bank_balance(crate::command_post::company(), out, flags, *self);
     }
 }
@@ -3991,7 +3970,7 @@ impl PostedCommand for CmdChangeBankBalance {
 /// money without affecting the loan.
 pub(crate) fn cmd_change_bank_balance(
     s: &Services,
-    out: Cost<'_>,
+    out: &mut CommandCost,
     flags: DoCommandFlags,
     args: CmdChangeBankBalance,
 ) {
@@ -4035,7 +4014,7 @@ pub(crate) fn cmd_change_bank_balance(
     }
 
     // This command doesn't cost anything for deity.
-    (s.cost.expense_money)(out.0, expenses_type.to_underlying(), 0);
+    out.expense_money(expenses_type, 0);
 }
 
 crate::abi::layouts! {

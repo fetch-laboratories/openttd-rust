@@ -536,7 +536,6 @@ fn a_random_trigger_waits_for_the_others_and_for_the_last_cargo() {
 #[cfg(test)] // tools/test-kernel-state.py reads this file without its parent.
 extern "C" fn station_commands() -> *const crate::station_cmd::CommandServicesTable {
     leak(crate::station_cmd::CommandServicesTable {
-        cost: &crate::test_kit::FAKE_COMMAND_COSTS,
         ..crate::test_tables::STATION_COMMANDS
     })
 }
@@ -599,19 +598,10 @@ fn the_slope_callback_gets_the_slope_and_chooses_the_error() {
                 callback(answer),
             );
             let spec = spec_with(file(version), group, CargoTypes::from_base(0));
-            let cost = crate::test_kit::FakeCost::new();
-            perform_station_tile_slope_check(
-                cost.as_ptr(),
-                north,
-                tile,
-                &raw const spec,
-                axis,
-                3,
-                2,
-            );
-            let state = cost.state();
+            let mut cost = crate::command_type::CommandCost::new();
+            perform_station_tile_slope_check(&mut cost, north, tile, &raw const spec, axis, 3, 2);
             assert_eq!(
-                state.failed.then_some(state.error),
+                cost.failed().then(|| cost.get_error_message()),
                 error,
                 "version {version}, {answer:#x}"
             );

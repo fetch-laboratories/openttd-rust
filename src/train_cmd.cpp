@@ -37,7 +37,6 @@
 #include "rust/train_reservation_ffi.h"
 #include "rust/vehicle_services.h"
 #include "rust/vehicle_refit_ffi.h"
-#include "rust/command_cost_services.h"
 #include "rust/engine_services.h"
 OpenTTDTrainHandle TrainHandle(const Train *v) noexcept
 {

@@ -12,6 +12,7 @@
 
 use super::{IndustryCandidate, TransactionContext, engine};
 use crate::cargo_type::CargoType;
+use crate::command_type::CommandCost;
 use crate::company_type::Owner;
 use crate::industry::Services;
 use crate::industry::resolver::ResolverServices;
@@ -31,10 +32,9 @@ use crate::newgrf_spritegroup::{
     VarSpriteGroupScope,
 };
 use crate::news_func::testing::{Param, encoded};
-use crate::services::{ByteSpan, CommandCost};
 use crate::strings_type::StringID;
 use crate::table::strings::STR_ERROR_SITE_UNSUITABLE;
-use crate::test_kit::{FAKE_COMMAND_COSTS, FakeCost, RecordedCost, leak};
+use crate::test_kit::leak;
 use crate::test_tables as tables;
 use crate::tile_type::{TileIndex, TileType};
 use std::cell::{Cell, RefCell};
@@ -53,8 +53,6 @@ thread_local! {
     static ANSWER: Cell<u16> = const { Cell::new(0) };
     static GROUPS: Cell<*const newgrf_spritegroup::Services> = const { Cell::new(ptr::null()) };
     static CALLBACKS: RefCell<Vec<CallbackID>> = const { RefCell::new(Vec::new()) };
-    /// The encoded message of each location result.
-    static MESSAGES: RefCell<Vec<Vec<u8>>> = const { RefCell::new(Vec::new()) };
 }
 
 extern "C" fn sprite_groups() -> *const newgrf_spritegroup::Services {
@@ -71,27 +69,6 @@ unsafe extern "C" fn answer(_: *const SpriteGroup, ro: *mut ResolverObject) -> R
         value => ResolverResult::CallbackResult(value),
     }
     .into()
-}
-/// `SetEncodedMessage`: record the message.
-extern "C" fn set_encoded_message(_: *mut CommandCost, message: ByteSpan) {
-    MESSAGES.with_borrow_mut(|m| m.push(crate::news_func::testing::bytes(message)));
-}
-extern "C" fn commands() -> &'static crate::services::CommandServices {
-    const COMMANDS: crate::services::CommandServices = crate::services::CommandServices {
-        cost: &crate::services::CommandCostServices {
-            set_encoded_message,
-            ..FAKE_COMMAND_COSTS
-        },
-        ..tables::COMMANDS
-    };
-    &COMMANDS
-}
-extern "C" fn command_post() -> &'static crate::command_post::Services {
-    const POST: crate::command_post::Services = crate::command_post::Services {
-        command: commands,
-        ..tables::COMMAND_POST
-    };
-    &POST
 }
 
 fn adjust(operation: Operation, variable: u8, and_mask: u32) -> DeterministicSpriteGroupAdjust {
@@ -235,6 +212,18 @@ fn candidate(creation_type: IndustryAvailabilityCallType) -> IndustryCandidate {
 /// size, whose town is null here. No answer allows a location and leaves a shape to the
 /// refused slopes. For a file below version 7 a shape's answer is a boolean; from there on,
 /// and for a location always, it goes through the shared location result.
+fn message(text: StringID, registers: [u32; 6]) -> Vec<u8> {
+    encoded(text.base(), &registers.map(|r| Param::N(u64::from(r))))
+}
+
+fn observed(out: &CommandCost) -> (bool, StringID, Vec<u8>) {
+    (
+        out.failed(),
+        out.get_error_message(),
+        out.encoded_message().to_vec(),
+    )
+}
+
 #[test]
 #[expect(unsafe_code, reason = "runs the checks over the test's live context")]
 fn a_proposed_industry_reads_and_answers_as_the_original() {
@@ -245,7 +234,6 @@ fn a_proposed_industry_reads_and_answers_as_the_original() {
     crate::company_func::set_current_company(crate::company_type::CompanyID::from_base(0));
     let mut map = TestMap::new(6, 6).with_shared(|s| {
         s.sprite_groups = sprite_groups;
-        crate::command_post::bind(command_post());
         s.local_company = tables::const_default0;
     });
     let shared: &'static crate::services::Services = leak(*map.shared());
@@ -257,12 +245,8 @@ fn a_proposed_industry_reads_and_answers_as_the_original() {
     }));
     let _specs = Specs::install(location, shape, file);
     let context = context(production);
-    let accepted = RecordedCost::default();
-    let refused = RecordedCost {
-        failed: true,
-        error: STR_ERROR_SITE_UNSUITABLE,
-        ..accepted
-    };
+    let accepted = (false, StringID::INVALID_STRING_ID, Vec::<u8>::new());
+    let refused = (true, STR_ERROR_SITE_UNSUITABLE, Vec::<u8>::new());
     // The file's texts that the results 0 and 1 name print the first six registers.
     let texts = [0, 1].map(|text| {
         crate::newgrf_text::add_grf_string(&crate::newgrf_text::AddGRFString {
@@ -275,60 +259,60 @@ fn a_proposed_industry_reads_and_answers_as_the_original() {
             def_string: crate::table::strings::STR_UNDEFINED,
         })
     });
-    let error = |error| RecordedCost {
-        failed: true,
-        error,
-        ..accepted
-    };
-    let message = |text: StringID, registers: [u32; 6]| {
-        encoded(text.base(), &registers.map(|r| Param::N(u64::from(r))))
-    };
     for result in [0, 1, 0x401, CALLBACK_FAILED] {
         ANSWER.set(result);
-        let out = FakeCost::new();
+        let mut out = CommandCost::new();
         // SAFETY: The test's live context and the call's own cost.
-        unsafe { engine(context, out.as_ptr().cast()) }.check_if_call_back_allows_creation(
+        unsafe { engine(context, &mut out) }.check_if_call_back_allows_creation(
             &candidate(IndustryAvailabilityCallType::IACT_USERCREATION),
             0x1234_5678,
         );
         assert_eq!(CALLBACKS.take(), [CallbackID::CBID_INDUSTRY_LOCATION]);
         let text = texts.get(usize::from(result)).copied();
         let expected = match (result, text) {
-            (CALLBACK_FAILED, _) => (accepted, vec![]),
+            (CALLBACK_FAILED, _) => accepted.clone(),
             (_, Some(text)) => {
                 let read = [123, 0x1234_5678, 2, 456, 2, 2];
-                (error(text), vec![message(text, read)])
+                (true, text, message(text, read))
             }
-            _ => (refused, vec![]),
+            _ => refused.clone(),
         };
-        assert_eq!((out.state(), MESSAGES.take()), expected);
+        assert_eq!(observed(&out), expected);
         for (version, steep) in [6, 7, 8].into_iter().flat_map(|v| [(v, false), (v, true)]) {
             // SAFETY: The test's own file; one field-sized store.
             unsafe { (*file).grf_version = version };
             // Two steps from the north corner to the others make a steep slope.
             map.set_height(PART, if steep { 2 } else { 0 });
-            let out = FakeCost::new();
+            let mut out = CommandCost::new();
             // SAFETY: As above.
-            unsafe { engine(context, out.as_ptr().cast()) }.perform_industry_tile_slope_check(
+            unsafe { engine(context, &mut out) }.perform_industry_tile_slope_check(
                 &candidate(IndustryAvailabilityCallType::IACT_PROSPECTCREATION),
                 PART,
                 get_industry_tile_spec(GFX),
                 GFX,
             );
             assert_eq!(CALLBACKS.take(), [CallbackID::CBID_INDTILE_SHAPE_CHECK]);
-            let (state, messages) = (out.state(), MESSAGES.take());
+            let actual = observed(&out);
             match result {
                 CALLBACK_FAILED => {
-                    let expected = if steep { refused } else { accepted };
-                    assert_eq!((state, messages), (expected, vec![]));
+                    let expected = if steep {
+                        refused.clone()
+                    } else {
+                        accepted.clone()
+                    };
+                    assert_eq!(actual, expected);
                 }
                 _ if version < 7 => {
-                    let expected = if result == 0 { refused } else { accepted };
-                    assert_eq!((state, messages), (expected, vec![]));
+                    let expected = if result == 0 {
+                        refused.clone()
+                    } else {
+                        accepted.clone()
+                    };
+                    assert_eq!(actual, expected);
                 }
                 _ => {
                     let Some(text) = text else {
-                        assert_eq!((state, messages), (refused, vec![]));
+                        assert_eq!(actual, refused);
                         continue;
                     };
                     let prospected = u32::from(
@@ -337,7 +321,7 @@ fn a_proposed_industry_reads_and_answers_as_the_original() {
                     let layout = prospected << 8 | u32::from(LAYOUT);
                     // The shape group stores no third and no sixth register.
                     let read = [layout, RELATIVE, 0, 456, 2, 0];
-                    assert_eq!((state, messages), (error(text), vec![message(text, read)]));
+                    assert_eq!(actual, (true, text, message(text, read)));
                 }
             }
         }

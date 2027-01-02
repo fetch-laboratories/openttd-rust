@@ -24,7 +24,6 @@
 #include "timetable_cmd.h"
 #include "group_cmd.h"
 #include "network/network.h"
-#include "network/network_func.h"
 
 #include "table/strings.h"
 

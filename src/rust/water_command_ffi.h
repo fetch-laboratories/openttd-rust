@@ -17,12 +17,6 @@ enum Axis : uint8_t;
  * survives a callback. Nested landscape commands retain Command::Do lifecycle;
  * ordinary play calls no throwing script VM/save service. Environmental errors
  * terminate, and Rust panics abort. The area is native stack storage, no heap. */
-struct OpenTTDWaterCommandServices {
-	const OpenTTDCommandServices *command;
-	const OpenTTDCommandCostServices *cost;
-	const OpenTTDRailCommandServices *rail;
-	const OpenTTDSharedServices *shared;
-	const OpenTTDWaterGroundServices *water;
-};
+struct OpenTTDWaterCommandServices;
 const OpenTTDWaterCommandServices &GetRustWaterCommandServices() noexcept;
 #endif /* RUST_WATER_COMMAND_FFI_H */

@@ -398,7 +398,6 @@ fn install_session(shared: &'static crate::services::Services, schedule: &'stati
     let commands: &'static CommandServices = Box::leak(Box::new(CommandServices {
         company,
         shared,
-        cost: &crate::test_kit::FAKE_COMMAND_COSTS,
         ..crate::test_tables::COMMANDS
     }));
     let post =

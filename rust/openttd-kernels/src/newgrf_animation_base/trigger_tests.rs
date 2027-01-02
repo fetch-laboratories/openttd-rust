@@ -150,7 +150,6 @@ fn animation_table(shared: &'static crate::services::Services) -> crate::animate
         town: leak(crate::town::Leaves {
             houses: leak(crate::town::house::HouseServices {
                 commands: std::ptr::null(),
-                cost: std::ptr::null(),
             }),
         }),
     }

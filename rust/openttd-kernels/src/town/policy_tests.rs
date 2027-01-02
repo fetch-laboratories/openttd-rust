@@ -9,7 +9,9 @@
 #![deny(unsafe_code)]
 
 use super::*;
+use crate::command_type::CommandCost;
 use crate::company_type::CompanyMask;
+use crate::strings_type::StringID;
 use std::cell::Cell;
 use std::fmt::Write;
 use std::ptr;
@@ -31,8 +33,12 @@ fn dirty(effect: &crate::window_func::testing::Effect) {
     );
     DIRTY.set(DIRTY.get() + 1);
 }
+extern "C" fn local_company() -> u8 {
+    crate::company_func::current_company().base()
+}
 fn shared() -> Services {
     let mut services = crate::services::fixture();
+    services.local_company = local_company;
     services.map = crate::map_func::fixture::statics();
     // The authority cases' tolerance cell and the default 20-tile authority distance.
     settings_game().economy.dist_local_authority.set(20);
@@ -265,22 +271,34 @@ fn ratings_match_original_policy_corpus() {
         assert_eq!(fields[9..].join(" "), outputs, "{}", fields[..9].join(" "));
     }
 }
-extern "C" fn error(out: *mut crate::services::CommandCost, error: u32, parameter: u64) {
-    /* Both authority entries fail only with the local authority's refusal. The policy
-     * oracle records it as its reference fixture's token 19, so the raw ID is checked
-     * before it is written as that token. */
-    assert_eq!(
-        error,
-        STR_ERROR_LOCAL_AUTHORITY_REFUSES_TO_ALLOW_THIS.base()
+/// Decode the single numeric parameter encoded for `expected_id`.
+fn decode_u64_param(encoded: &[u8], expected_id: StringID) -> u64 {
+    let mut prefix = Vec::new();
+    let mut buf = [0_u8; 4];
+    prefix.extend_from_slice(
+        char::from_u32(crate::control_codes::SCC_ENCODED_INTERNAL)
+            .unwrap()
+            .encode_utf8(&mut buf)
+            .as_bytes(),
     );
-    (crate::test_kit::FAKE_COMMAND_COSTS.error_param)(out, 19, parameter);
-}
-fn costs() -> crate::services::CommandCostServices {
-    crate::services::CommandCostServices {
-        zero: crate::test_kit::FAKE_COMMAND_COSTS.zero,
-        error_param: error,
-        ..crate::test_tables::COMMAND_COSTS
-    }
+    prefix.extend_from_slice(format!("{:x}", expected_id.base()).as_bytes());
+    prefix.extend_from_slice(
+        char::from_u32(crate::control_codes::SCC_RECORD_SEPARATOR)
+            .unwrap()
+            .encode_utf8(&mut buf)
+            .as_bytes(),
+    );
+    prefix.extend_from_slice(
+        char::from_u32(crate::control_codes::SCC_ENCODED_NUMERIC)
+            .unwrap()
+            .encode_utf8(&mut buf)
+            .as_bytes(),
+    );
+    let rest = encoded
+        .strip_prefix(prefix.as_slice())
+        .expect("encoded message prefix matches expected string ID");
+    let hex = std::str::from_utf8(rest).expect("valid UTF-8 hex digits");
+    u64::from_str_radix(hex, 16).expect("valid hex numeric parameter")
 }
 
 #[cfg(test)]
@@ -288,42 +306,29 @@ fn costs() -> crate::services::CommandCostServices {
     unsafe_code,
     reason = "calls the authority station and removal checks with fixture raw pointers"
 )]
-fn authority_result(
-    services: &Services,
-    costs: &crate::services::CommandCostServices,
-    args: (u8, *const Town, bool),
-) -> crate::test_kit::RecordedCost {
+fn authority_result(services: &Services, args: (u8, *const Town, bool)) -> CommandCost {
     let (kind, shell, no_test) = args;
-    let cost = crate::test_kit::FakeCost::new();
-    let out = cost.as_ptr();
+    let mut out = CommandCost::new();
     let flags = if no_test {
         DoCommandFlags::from_element(DoCommandFlag::NoTestTownRating)
     } else {
         DoCommandFlags::EMPTY
     };
-    // SAFETY: Real production dispatch; fake cost slot and immutable tables
-    // outlive this call. No reference to the owner crosses a callback.
-    unsafe {
-        if kind == 2 {
-            check_if_authority_allows_new_station(
-                services,
-                costs,
-                out,
-                TileIndex::from_base(AUTHORITY_TILE),
-                flags,
-            );
-        } else {
-            check_for_town_rating(
-                services,
-                costs,
-                out,
-                flags,
-                shell,
-                TownRatingCheckType(kind),
-            );
+    if kind == 2 {
+        check_if_authority_allows_new_station(
+            services,
+            &mut out,
+            TileIndex::from_base(AUTHORITY_TILE),
+            flags,
+        );
+    } else {
+        // SAFETY: Real production dispatch; immutable tables outlive this call.
+        // No reference to the owner crosses a callback.
+        unsafe {
+            check_for_town_rating(services, &mut out, flags, shell, TownRatingCheckType(kind));
         }
     }
-    cost.state()
+    out
 }
 #[cfg(test)]
 #[expect(
@@ -349,7 +354,6 @@ fn authority_case(
     ][(case / 2) % 26];
     let testing = case & 1 != 0;
     let services = shared();
-    let costs = costs();
     crate::company_func::set_current_company(crate::company_type::CompanyID::from_base(company));
     settings_game()
         .difficulty
@@ -395,21 +399,34 @@ fn authority_case(
         } else {
             town.cast_const()
         };
-        let cost = authority_result(&services, &costs, (kind, shell, no_test));
+        let cost = authority_result(&services, (kind, shell, no_test));
+        let (error_token, param) = if cost.succeeded() {
+            assert_eq!(cost.encoded_message(), []);
+            (0_u32, 0_u64)
+        } else {
+            /* Both authority entries fail only with the local authority's refusal. The policy
+             * oracle records it as its reference fixture's token 19, so the raw ID is checked
+             * before it is written as that token. */
+            assert_eq!(
+                cost.get_error_message(),
+                STR_ERROR_LOCAL_AUTHORITY_REFUSES_TO_ALLOW_THIS
+            );
+            (
+                19,
+                decode_u64_param(
+                    cost.encoded_message(),
+                    STR_ERROR_LOCAL_AUTHORITY_REFUSES_TO_ALLOW_THIS,
+                ),
+            )
+        };
         rows.push(format!(
-            "A {} {company} {council} {} {} {} {rating} {} {kind} {} {} {}",
+            "A {} {company} {council} {} {} {} {rating} {} {kind} {} {error_token} {param}",
             rows.len(),
             u8::from(no_test),
             u8::from(cheat),
             u8::from(absent),
             u8::from(testing),
             u8::from(cost.succeeded()),
-            if cost.succeeded() {
-                0
-            } else {
-                cost.error.base()
-            },
-            cost.error_param.unwrap_or(0),
         ));
     }
     if testing {

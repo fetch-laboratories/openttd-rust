@@ -50,16 +50,6 @@ mod financial_command_tests {
         expense: u8,
         param: i64,
     }
-    const CLEAR: Recorded = Recorded {
-        error: 0,
-        cost: 0,
-        expense: ExpensesType::INVALID_EXPENSES.to_underlying(),
-        param: 0,
-    };
-    fn of(out: *mut CommandCost) -> &'static mut Recorded {
-        // SAFETY: Every result is the test's own `Recorded`, with no other live borrow.
-        unsafe { &mut *out.cast::<Recorded>() }
-    }
     fn code(message: u32) -> i64 {
         match message {
             m if m == crate::strings_type::StringID::INVALID_STRING_ID.base() => 1,
@@ -70,36 +60,54 @@ mod financial_command_tests {
             m => panic!("unexpected error message {m}"),
         }
     }
-    extern "C" fn zero(out: *mut CommandCost) {
-        *of(out) = CLEAR;
+    /// Decode the single numeric parameter from `out`'s encoded message, verifying the bytes.
+    fn decode_param(out: &CommandCost) -> i64 {
+        let bytes = out.encoded_message();
+        if bytes.is_empty() {
+            return 0;
+        }
+        let mut prefix = Vec::new();
+        let mut buf = [0_u8; 4];
+        prefix.extend_from_slice(
+            char::from_u32(crate::control_codes::SCC_ENCODED_INTERNAL)
+                .unwrap()
+                .encode_utf8(&mut buf)
+                .as_bytes(),
+        );
+        prefix.extend_from_slice(format!("{:x}", out.get_error_message().base()).as_bytes());
+        prefix.extend_from_slice(
+            char::from_u32(crate::control_codes::SCC_RECORD_SEPARATOR)
+                .unwrap()
+                .encode_utf8(&mut buf)
+                .as_bytes(),
+        );
+        prefix.extend_from_slice(
+            char::from_u32(crate::control_codes::SCC_ENCODED_NUMERIC)
+                .unwrap()
+                .encode_utf8(&mut buf)
+                .as_bytes(),
+        );
+        let rest = bytes
+            .strip_prefix(prefix.as_slice())
+            .expect("encoded error parameter prefix");
+        let hex = std::str::from_utf8(rest).expect("valid UTF-8 hex digits");
+        u64::from_str_radix(hex, 16).expect("valid hex parameter") as i64
     }
-    extern "C" fn error(out: *mut CommandCost, message: u32) {
-        *of(out) = Recorded {
-            error: code(message),
-            ..CLEAR
-        };
+    fn recorded(out: &CommandCost) -> Recorded {
+        Recorded {
+            error: if out.succeeded() {
+                0
+            } else {
+                code(out.get_error_message().base())
+            },
+            cost: out.get_cost(),
+            expense: out.get_expenses_type().to_underlying(),
+            param: decode_param(out),
+        }
     }
-    extern "C" fn error_param(out: *mut CommandCost, message: u32, param: u64) {
-        *of(out) = Recorded {
-            error: code(message),
-            param: param as i64,
-            ..CLEAR
-        };
+    extern "C" fn local_company() -> u8 {
+        current_company().base()
     }
-    extern "C" fn expense_money(out: *mut CommandCost, expense: u8, cost: i64) {
-        *of(out) = Recorded {
-            cost,
-            expense,
-            ..CLEAR
-        };
-    }
-    const COSTS: CommandCostServices = CommandCostServices {
-        error,
-        error_param,
-        expense_money,
-        zero,
-        ..crate::test_tables::COMMAND_COSTS
-    };
 
     thread_local! {
         static OWNERS: Cell<[*mut Finances; 3]> = const { Cell::new([std::ptr::null_mut(); 3]) };
@@ -162,11 +170,11 @@ mod financial_command_tests {
             .set(infinite_money);
         let shared = leak(crate::services::Services {
             company_identity: crate::test_kit::no_companies,
+            local_company,
             map: crate::map_func::fixture::statics(),
             ..crate::test_tables::SHARED
         });
         Services {
-            cost: &COSTS,
             identity: &crate::test_tables::COMPANY_IDENTITY,
             shared,
             ..crate::test_tables::COMPANY
@@ -268,8 +276,7 @@ mod financial_command_tests {
             } else {
                 DoCommandFlags::EMPTY
             };
-            let mut result = CLEAR;
-            let out = Cost((&raw mut result).cast::<CommandCost>(), s.cost);
+            let mut out = CommandCost::new();
             let (amount, company) = (self.amount, CompanyID::from_base(id));
             let cmd = LoanCommand::from_underlying(variant);
             match self.op {
@@ -278,13 +285,13 @@ mod financial_command_tests {
                         money: amount,
                         dest_company: company,
                     };
-                    cmd_give_money(&s, out, flags, args);
+                    cmd_give_money(&s, &mut out, flags, args);
                 }
-                22 => cmd_increase_loan(&s, out, flags, CmdIncreaseLoan { cmd, amount }),
-                23 => cmd_decrease_loan(&s, out, flags, CmdDecreaseLoan { cmd, amount }),
+                22 => cmd_increase_loan(&s, &mut out, flags, CmdIncreaseLoan { cmd, amount }),
+                23 => cmd_decrease_loan(&s, &mut out, flags, CmdDecreaseLoan { cmd, amount }),
                 24 => cmd_set_company_max_loan(
                     &s,
-                    out,
+                    &mut out,
                     flags,
                     CmdSetCompanyMaxLoan { company, amount },
                 ),
@@ -299,16 +306,13 @@ mod financial_command_tests {
                             variant
                         }),
                     };
-                    cmd_change_bank_balance(&s, out, flags, args);
+                    cmd_change_bank_balance(&s, &mut out, flags, args);
                 }
                 _ => unreachable!(),
             }
+            let result = recorded(&out);
             // The animation of a changed balance is over tile 1, not over tile 0.
-            if self.op == 25
-                && self.execute
-                && result.error == CLEAR.error
-                && !variant.is_multiple_of(2)
-            {
+            if self.op == 25 && self.execute && result.error == 0 && !variant.is_multiple_of(2) {
                 trace_invalidated();
                 trace_animation(super::super::neg(self.amount));
             }
@@ -467,41 +471,19 @@ mod road_price_tests {
 mod control_tests {
     use crate::company::*;
     use crate::settings_type::VehicleDefaultSettings;
-    use crate::test_tables::{COMMAND_COSTS, COMPANY, COMPANY_IDENTITY, SHARED};
-    use std::cell::{Cell, RefCell};
+    use crate::test_tables::{COMPANY, COMPANY_IDENTITY, SHARED};
+    use std::cell::Cell;
 
     thread_local! {
         static LOCAL: Cell<u8> = const { Cell::new(0) };
-        static ERRORS: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
     }
     extern "C" fn local_company() -> u8 {
         LOCAL.get()
-    }
-    fn log(entry: String) {
-        ERRORS.with(|e| e.borrow_mut().push(entry));
-    }
-    extern "C" fn zero(_: *mut crate::services::CommandCost) {
-        log("zero".to_owned());
-    }
-    extern "C" fn error(_: *mut crate::services::CommandCost, message: u32) {
-        log(format!("error {message}"));
-    }
-    extern "C" fn set_encoded_message(
-        _: *mut crate::services::CommandCost,
-        message: crate::services::ByteSpan,
-    ) {
-        log(format!(
-            "encoded {:?}",
-            crate::news_func::testing::bytes(message)
-        ));
     }
     /// The log of the owned-by message with these parameters.
     fn encoded(params: &[crate::strings_type::StringParameterData<'_>]) -> String {
         let message = crate::strings_func::get_encoded_string(STR_ERROR_OWNED_BY, params);
         format!("encoded {:?}", message.as_bytes())
-    }
-    extern "C" fn error_owner(_: *mut crate::services::CommandCost, owner: Owner) {
-        log(format!("owner {}", owner.base()));
     }
     use crate::test_kit::leak;
     fn services() -> Services {
@@ -510,17 +492,9 @@ mod control_tests {
             local_company,
             ..SHARED
         });
-        let costs = leak(crate::services::CommandCostServices {
-            error,
-            error_owner,
-            set_encoded_message,
-            zero,
-            ..COMMAND_COSTS
-        });
         Services {
             identity: &COMPANY_IDENTITY,
             shared,
-            cost: costs,
             ..COMPANY
         }
     }
@@ -533,14 +507,20 @@ mod control_tests {
         }
     }
     fn check(s: &Services, owner: Owner, tile: TileIndex) -> Vec<String> {
-        ERRORS.with(|e| e.borrow_mut().clear());
-        check_ownership(
-            s,
-            crate::services::Cost(std::ptr::null_mut(), s.cost),
-            owner,
-            tile,
-        );
-        ERRORS.with(|e| e.borrow().clone())
+        let mut out = CommandCost::new();
+        check_ownership(s, &mut out, owner, tile);
+        if out.succeeded() {
+            assert_eq!(out.get_cost(), 0);
+            return vec!["zero".to_owned()];
+        }
+        let mut entries = vec![format!("error {}", out.get_error_message().base())];
+        if !out.encoded_message().is_empty() {
+            entries.push(format!("encoded {:?}", out.encoded_message()));
+        }
+        if out.get_error_owner() != Owner::Invalid {
+            entries.push(format!("owner {}", out.get_error_owner().base()));
+        }
+        entries
     }
 
     /// "Company economy - special owners have no bankruptcy takeover offer": no current owner
@@ -569,23 +549,21 @@ mod control_tests {
             for current in (16..=u8::MAX).filter(|current| current % 64 >= 16) {
                 set_current_company(CompanyID::from_base(current));
                 for hostile in [false, true] {
-                    ERRORS.with(|e| e.borrow_mut().clear());
+                    let mut out = CommandCost::new();
                     cmd_buy_company(
                         &s,
                         &ownership,
-                        crate::services::Cost(std::ptr::null_mut(), s.cost),
+                        &mut out,
                         crate::command_type::DoCommandFlags::from_base(0),
                         CmdBuyCompany {
                             target_company: CompanyID::from_base(1),
                             hostile_takeover: hostile,
                         },
                     );
-                    assert_eq!(
-                        ERRORS.with(|e| e.borrow().clone()),
-                        [format!(
-                            "error {}",
-                            crate::strings_type::StringID::INVALID_STRING_ID.base()
-                        )],
+                    assert!(
+                        out.failed()
+                            && out.get_error_message()
+                                == crate::strings_type::StringID::INVALID_STRING_ID,
                         "asked {asked:#x} current {current} hostile {hostile}"
                     );
                 }
@@ -891,8 +869,7 @@ mod startup_tests {
     use crate::company::*;
     use crate::news_func::testing::Effect;
     use crate::test_tables::{
-        COMMAND_COSTS, COMMAND_POST, COMPANY_IDENTITY, ENGINE, MOVEMENT, NETWORK_COMMAND,
-        OBJECTIVES, SHARED,
+        COMMAND_POST, COMPANY_IDENTITY, ENGINE, MOVEMENT, NETWORK_COMMAND, OBJECTIVES, SHARED,
     };
     use std::cell::{Cell, RefCell};
 
@@ -1088,7 +1065,6 @@ mod startup_tests {
         let s = leak(Services {
             identity: identity(shared),
             shared,
-            cost: &COMMAND_COSTS,
             objectives,
             engines,
         });
@@ -1150,19 +1126,13 @@ mod startup_tests {
             road: std::ptr::null(),
         }
     }
-    extern "C" fn zero(_: *mut crate::services::CommandCost) {
-        trace("zero");
-    }
-    const COSTS: crate::services::CommandCostServices = crate::services::CommandCostServices {
-        zero,
-        ..COMMAND_COSTS
-    };
     fn control(s: &Services, cca: CompanyCtrlAction, client: ClientID) {
+        let mut out = CommandCost::new();
         assert_eq!(
             cmd_company_ctrl(
                 s,
                 &ownership(),
-                crate::services::Cost(std::ptr::null_mut(), &COSTS),
+                &mut out,
                 std::ptr::null_mut(),
                 crate::command_type::DoCommandFlags::from_element(
                     crate::command_type::DoCommandFlag::Execute,
@@ -1176,6 +1146,9 @@ mod startup_tests {
             ),
             Ok(())
         );
+        if out.succeeded() && out.get_cost() == 0 {
+            trace("zero");
+        }
     }
     fn colour_scope<R>(f: impl FnOnce() -> R) -> R {
         // SAFETY: The process-wide colour cache, which the process's one test reaches.
@@ -1306,7 +1279,6 @@ mod startup_tests {
         COMMAND.set(leak(crate::services::CommandServices {
             landscape_commands,
             shared,
-            cost: &crate::test_kit::FAKE_COMMAND_COSTS,
             ..*crate::script_instance::tests::command()
         }));
         crate::command_post::bind(leak(crate::command_post::Services {
@@ -1435,11 +1407,12 @@ mod startup_tests {
                 let (_companies, s) = services(false);
                 let info = arm_start(s);
                 crate::script_instance::tests::raise("ai_initialize");
+                let mut out = CommandCost::new();
                 assert_eq!(
                     cmd_company_ctrl(
                         s,
                         &ownership(),
-                        crate::services::Cost(std::ptr::null_mut(), &COSTS),
+                        &mut out,
                         std::ptr::null_mut(),
                         crate::command_type::DoCommandFlags::from_element(
                             crate::command_type::DoCommandFlag::Execute,
@@ -1503,9 +1476,10 @@ mod startup_tests {
             ];
             for expected in [&told[..], &[]] {
                 take();
+                let mut out = CommandCost::new();
                 cmd_company_allow_list_ctrl(
                     s,
-                    crate::services::Cost(std::ptr::null_mut(), &COSTS),
+                    &mut out,
                     crate::command_type::DoCommandFlags::from_element(
                         crate::command_type::DoCommandFlag::Execute,
                     ),
@@ -2522,7 +2496,6 @@ mod evidence_tests {
             landscape_commands,
             company: post_company,
             shared,
-            cost: &crate::test_kit::FAKE_COMMAND_COSTS,
         }));
         crate::command_post::bind(leak(crate::command_post::Services {
             command,
@@ -2699,14 +2672,12 @@ mod evidence_tests {
         let commands = leak(crate::services::CommandServices {
             shared,
             company: takeover_company,
-            cost: &crate::test_kit::FAKE_COMMAND_COSTS,
             ..COMMANDS
         });
         let transactions = leak(crate::vehicle_transactions::TransactionServices {
-            shared,
             commands,
-            cost: &crate::test_kit::FAKE_COMMAND_COSTS,
             groups,
+            shared,
             ..crate::test_tables::VEHICLE_TRANSACTION
         });
         let settings =
@@ -2716,7 +2687,6 @@ mod evidence_tests {
             }));
         let s = leak(Services {
             shared,
-            cost: &crate::test_kit::FAKE_COMMAND_COSTS,
             identity: leak(crate::company_identity::Services {
                 groups,
                 shared,
@@ -2799,25 +2769,22 @@ mod evidence_tests {
         set_current_company(CompanyID::from_base(1));
         crate::window_func::testing::take();
         crate::window_func::testing::observe(Some(flags_at_details));
-        let result = crate::test_kit::FakeCost::new();
-        // SAFETY: The test's live tables and result storage.
-        unsafe {
-            crate::vehicle_transactions::cmd_change_service_int(
-                transactions,
-                result.as_ptr(),
-                crate::command_type::DoCommandFlags::from_element(
-                    crate::command_type::DoCommandFlag::Execute,
-                ),
-                crate::vehicle_transactions::CmdChangeServiceInt {
-                    veh_id: crate::vehicle_type::VehicleID::from_base(0),
-                    serv_int: 0,
-                    is_custom: false,
-                    is_percent: false,
-                },
-            );
-        }
+        let mut result = CommandCost::new();
+        crate::vehicle_transactions::cmd_change_service_int(
+            transactions,
+            &mut result,
+            crate::command_type::DoCommandFlags::from_element(
+                crate::command_type::DoCommandFlag::Execute,
+            ),
+            crate::vehicle_transactions::CmdChangeServiceInt {
+                veh_id: crate::vehicle_type::VehicleID::from_base(0),
+                serv_int: 0,
+                is_custom: false,
+                is_percent: false,
+            },
+        );
         crate::window_func::testing::observe(None);
-        assert!(result.state().succeeded());
+        assert!(result.succeeded());
         let calls: Vec<String> = traced()
             .into_iter()
             .filter(|t| t.starts_with("interval") || t.starts_with("details"))
@@ -2917,40 +2884,15 @@ mod evidence_tests {
 
 #[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
 mod cash_error_tests {
-    use crate::company::{Finances, check_company_has_money};
+    use crate::command_type::CommandCost;
+    use crate::company::check_company_has_money;
     use crate::control_codes::{SCC_ENCODED_INTERNAL, SCC_ENCODED_NUMERIC, SCC_RECORD_SEPARATOR};
-    use crate::services::{ByteSpan, CommandCost, Cost};
     use crate::settings_type::settings_game;
     use crate::table::strings::STR_ERROR_NOT_ENOUGH_CASH_REQUIRES_CURRENCY;
-    use std::cell::{Cell, RefCell};
+    use std::cell::Cell;
 
-    /// The fixture's `CommandCost`: success and money.
-    struct Result {
-        ok: bool,
-        money: i64,
-    }
     thread_local! {
         static LOCAL: Cell<u8> = const { Cell::new(0) };
-        static OWNER: Cell<*mut Finances> = const { Cell::new(std::ptr::null_mut()) };
-        static ERRORS: RefCell<Vec<u32>> = const { RefCell::new(Vec::new()) };
-        static MESSAGES: RefCell<Vec<Vec<u8>>> = const { RefCell::new(Vec::new()) };
-    }
-    #[allow(unsafe_code, reason = "a load of the fixture's own result")]
-    extern "C" fn money(cost: *const CommandCost) -> i64 {
-        // SAFETY: Every fixture cost is a live `Result` of the test.
-        unsafe { (&raw const (*cost.cast::<Result>()).money).read() }
-    }
-    #[allow(unsafe_code, reason = "a store to the fixture's own result")]
-    extern "C" fn make_error(cost: *mut CommandCost, message: u32) {
-        ERRORS.with_borrow_mut(|e| e.push(message));
-        // SAFETY: Every fixture cost is a live `Result` of the test.
-        unsafe { (&raw mut (*cost.cast::<Result>()).ok).write(false) };
-    }
-    #[allow(unsafe_code, reason = "the encoded bytes, live for the call")]
-    extern "C" fn set_encoded_message(_: *mut CommandCost, message: ByteSpan) {
-        // SAFETY: The caller's live encoded bytes.
-        let bytes = unsafe { message.bytes() }.to_vec();
-        MESSAGES.with_borrow_mut(|m| m.push(bytes));
     }
     extern "C" fn local_company() -> u8 {
         LOCAL.get()
@@ -2982,39 +2924,74 @@ mod cash_error_tests {
         companies.add(crate::company_type::CompanyID::from_base(0), |c| {
             c.finances.money = 20;
         });
-        let costs = crate::services::CommandCostServices {
-            make_error,
-            money,
-            set_encoded_message,
-            ..crate::test_tables::COMMAND_COSTS
-        };
         let mut expected = utf8(SCC_ENCODED_INTERNAL);
         expected
             .extend(format!("{:x}", STR_ERROR_NOT_ENOUGH_CASH_REQUIRES_CURRENCY.base()).bytes());
         expected.extend(utf8(SCC_RECORD_SEPARATOR));
         expected.extend(utf8(SCC_ENCODED_NUMERIC));
         expected.extend(b"15");
-        for (local, messages) in [(0, vec![expected]), (1, vec![])] {
+        for (local, message) in [(0, expected.as_slice()), (1, &[][..])] {
             LOCAL.set(local);
-            ERRORS.with_borrow_mut(Vec::clear);
-            MESSAGES.with_borrow_mut(Vec::clear);
-            let mut result = Result {
-                ok: true,
-                money: 21,
-            };
-            let cost = Cost(std::ptr::from_mut(&mut result).cast(), &costs);
-            assert!(!check_company_has_money(shared, cost));
-            assert!(!result.ok);
+            let mut cost = CommandCost::new();
+            cost.set(21);
+            assert!(!check_company_has_money(shared, &mut cost));
+            assert!(cost.failed());
             assert_eq!(
-                ERRORS.with_borrow(Clone::clone),
-                [STR_ERROR_NOT_ENOUGH_CASH_REQUIRES_CURRENCY.base()]
+                cost.get_error_message(),
+                STR_ERROR_NOT_ENOUGH_CASH_REQUIRES_CURRENCY
             );
-            assert_eq!(
-                MESSAGES.with_borrow(Clone::clone),
-                messages,
-                "local {local}"
-            );
+            assert_eq!(cost.encoded_message(), message, "local {local}");
         }
-        OWNER.set(std::ptr::null_mut());
+    }
+
+    /// `Company::with_limits` and `update_landscaping_limits` maintain all four
+    /// landscaping budgets (`terraform_limit`, `clear_limit`, `tree_limit`, and
+    /// `build_object_limit`, the fourth of which is not serialized in `PLYR`) at `frame_burst << 16`.
+    #[test]
+    #[expect(unsafe_code, reason = "reads the fixture company's finances")]
+    fn initial_and_updated_landscaping_limits_match_frame_burst() {
+        use crate::company::update_landscaping_limits;
+        use crate::company_base::Company;
+
+        let id = crate::company_type::CompanyID::from_base(0);
+        let limits = &settings_game().construction.limits;
+        limits.terraform_frame_burst.set(4096);
+        limits.clear_frame_burst.set(2048);
+        limits.tree_frame_burst.set(1024);
+        limits.build_object_frame_burst.set(512);
+        let initial = Company::with_limits(id, crate::strings_type::StringID::from_base(0), false);
+        assert_eq!(
+            (
+                initial.finances.terraform_limit,
+                initial.finances.clear_limit,
+                initial.finances.tree_limit,
+                initial.finances.build_object_limit,
+            ),
+            (4096 << 16, 2048 << 16, 1024 << 16, 512 << 16)
+        );
+
+        limits.terraform_per_64k_frames.set(100);
+        limits.terraform_frame_burst.set(2);
+        limits.clear_per_64k_frames.set(200);
+        limits.clear_frame_burst.set(3);
+        limits.tree_per_64k_frames.set(300);
+        limits.tree_frame_burst.set(4);
+        limits.build_object_per_64k_frames.set(400);
+        limits.build_object_frame_burst.set(5);
+
+        let mut companies = crate::test_kit::TestCompanies::new();
+        let company = companies.add(id, |c| {
+            c.finances.terraform_limit = 0;
+            c.finances.clear_limit = (3 << 16) - 50;
+            c.finances.tree_limit = 4 << 16;
+            c.finances.build_object_limit = (5 << 16) - 10;
+        });
+        update_landscaping_limits();
+        // SAFETY: `companies` owns the record for the duration of this test.
+        let got = unsafe { &*company.finances() };
+        assert_eq!(got.terraform_limit, 100);
+        assert_eq!(got.clear_limit, 3 << 16);
+        assert_eq!(got.tree_limit, 4 << 16);
+        assert_eq!(got.build_object_limit, 5 << 16);
     }
 }

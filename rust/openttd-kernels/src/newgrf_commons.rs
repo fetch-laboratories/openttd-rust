@@ -3,6 +3,7 @@
 //! cargo sprite-group keys and the fixed-property helpers.
 use crate::bitmath_func::{SetBitIterator, gb, has_bit, set_bit64};
 use crate::cargo_type::CargoType;
+use crate::command_type::CommandCost;
 use crate::company::is_local_company;
 use crate::debug::{Bytes, debug};
 use crate::direction_type::Axis;
@@ -17,7 +18,6 @@ use crate::newgrf_text::get_grf_string_id;
 use crate::newgrf_text::text_stack::get_grf_string_text_stack_parameters;
 use crate::newgrf_text_type::GRFStringID;
 use crate::rail_map::RailGroundType;
-use crate::services::Cost;
 use crate::services_assert::{native_assert, not_reached};
 use crate::settings_type::settings_game;
 use crate::sprite::DrawTileSeqStruct;
@@ -752,20 +752,20 @@ pub(crate) fn get_nearby_tile_information(
 /// @param grffile `NewGRF` to use to resolve a custom error message.
 /// @param `default_error` Error message to use for the generic error.
 pub(crate) fn get_error_message_from_location_callback_result(
-    res: Cost<'_>,
+    res: &mut CommandCost,
     cb_res: u16,
     textstack: &[i32],
     grffile: GRFFileRef<'_>,
     default_error: StringID,
 ) {
-    let get_newgrf_text = |text_id: GRFStringID, textstack: &[i32]| {
+    let mut get_newgrf_text = |text_id: GRFStringID, textstack: &[i32]| {
         let stringid = get_grf_string_id(grffile.grfid(), text_id);
         res.error(stringid);
 
         /* If this error isn't for the local player then it won't be seen, so don't bother encoding anything. */
         if is_local_company(grffile.shared()) {
             let params = get_grf_string_text_stack_parameters(grffile, stringid, textstack);
-            res.set_encoded_message(&get_encoded_string_with_args(stringid, &params));
+            res.set_encoded_message(get_encoded_string_with_args(stringid, &params));
         }
     };
 
@@ -1256,31 +1256,19 @@ pub(crate) mod callback_tests {
     #[test]
     #[expect(unsafe_code, reason = "a handle over the test's own file record")]
     fn location_callback_results_choose_the_original_error() {
+        use crate::command_type::CommandCost;
         use crate::newgrf_text::{AddGRFString, add_grf_string};
         use crate::newgrf_text_type::GRFStringID;
-        use crate::services::{ByteSpan, CommandCost, CommandCostServices, Cost};
         use crate::strings_func::get_encoded_string_with_args;
         use crate::strings_type::StringID;
         use crate::strings_type::StringParameterData::Integer;
         use crate::table::strings as text;
-        use std::cell::RefCell;
 
-        thread_local! {
-            static ENCODED: RefCell<Option<Vec<u8>>> = const { RefCell::new(None) };
-        }
-        extern "C" fn set_encoded_message(_cost: *mut CommandCost, message: ByteSpan) {
-            // SAFETY: The caller's message lives for the call.
-            ENCODED.set(Some(unsafe { message.bytes() }.to_vec()));
-        }
         extern "C" fn other_company() -> u8 {
             1
         }
 
         const GRFID: u32 = 0x603;
-        let costs = CommandCostServices {
-            set_encoded_message,
-            ..crate::test_kit::FAKE_COMMAND_COSTS
-        };
         // Each text prints one signed 32-bit number of the stack.
         let add = |stringid| {
             add_grf_string(&AddGRFString {
@@ -1313,27 +1301,36 @@ pub(crate) mod callback_tests {
             // SAFETY: `record` is live for the loop's body, and only the handle reaches it.
             let file = unsafe { GRFFileRef::of(&shared, &raw const record) };
             let check = |cb_res: u16, error: Option<StringID>, numbers: Option<&[i32]>| {
-                ENCODED.set(None);
-                let cost = crate::test_kit::FakeCost::new();
+                let mut cost = CommandCost::new();
                 super::get_error_message_from_location_callback_result(
-                    Cost(cost.as_ptr(), &costs),
+                    &mut cost,
                     cb_res,
                     &[0xD123, -7, 9],
                     file,
                     default,
                 );
-                let state = cost.state();
-                assert_eq!(state.failed.then_some(state.error), error, "{cb_res:#x}");
-                let message = numbers.filter(|_| local).map(|numbers| {
-                    let params: Vec<_> = numbers
-                        .iter()
-                        .map(|&n| Integer(i64::from(n).cast_unsigned()).into())
-                        .collect();
-                    get_encoded_string_with_args(error.unwrap(), &params)
-                        .as_bytes()
-                        .to_vec()
-                });
-                assert_eq!(ENCODED.take(), message, "{cb_res:#x}, local {local}");
+                assert_eq!(
+                    cost.failed().then_some(cost.get_error_message()),
+                    error,
+                    "{cb_res:#x}"
+                );
+                let message = numbers
+                    .filter(|_| local)
+                    .map(|numbers| {
+                        let params: Vec<_> = numbers
+                            .iter()
+                            .map(|&n| Integer(i64::from(n).cast_unsigned()).into())
+                            .collect();
+                        get_encoded_string_with_args(error.unwrap(), &params)
+                            .as_bytes()
+                            .to_vec()
+                    })
+                    .unwrap_or_default();
+                assert_eq!(
+                    cost.encoded_message(),
+                    message,
+                    "{cb_res:#x}, local {local}"
+                );
             };
             check(0x005, Some(misc), Some(&[0xD123]));
             check(0x3FF, Some(text::STR_UNDEFINED), Some(&[]));

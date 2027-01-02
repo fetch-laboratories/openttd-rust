@@ -12,7 +12,7 @@ use crate::company_type::{CompanyID, Owner};
 use crate::direction_type::{DiagDirection, Direction};
 use crate::map_func::fixture;
 use crate::random_func::testing::GAME;
-use crate::services::{CommandCost, Services as Shared};
+use crate::services::Services as Shared;
 use crate::settings_type::settings_game;
 use crate::tile_type::{TileIndex, TileType};
 use crate::vehicle::VehicleRef;
@@ -154,19 +154,16 @@ fn disaster_delay_is_process_wide_across_serialized_threads() {
     }
 }
 
-/// One effect `DisasterClearSquare` and the command it runs have, in order.
+/// One observed execute-phase effect of `DisasterClearSquare`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Event {
-    /// A run of the landscape command's clear, with the current company of that run and the
-    /// signal buffer's queued block ends at that point.
-    Clear {
+    /// `DoClearSquare`'s redraw of the tile that `MakeClear` made clear during the execute
+    /// pass, together with the active company and queued signal-buffer ends at that point.
+    Cleared {
         tile: TileIndex,
         company: CompanyID,
         queued: u32,
     },
-    /// `DoClearSquare`'s redraw of the tile that `MakeClear` made clear: the executed clear's
-    /// body, which the clear-ground procedure reaches only under `DoCommandFlag::Execute`.
-    Cleared(TileIndex),
 }
 
 #[cfg(test)]
@@ -176,7 +173,6 @@ thread_local! {
     static VEHICLES: RefCell<crate::test_kit::TestVehicles> =
         RefCell::new(crate::test_kit::TestVehicles::new());
     static CLEARING: Cell<TileIndex> = const { Cell::new(TileIndex::from_base(0)) };
-    static COMMAND_COST: Cell<*mut CommandCost> = const { Cell::new(ptr::null_mut()) };
     static IDENTITY: Cell<*const crate::company_identity::Services> = const { Cell::new(ptr::null()) };
 }
 fn event(e: Event) {
@@ -194,42 +190,10 @@ extern "C" fn water_services() -> *const crate::water::WaterServices {
 fn clearing() -> TileIndex {
     CLEARING.get()
 }
-/// The landscape command's `CommandCost cost(EXPENSES_CONSTRUCTION)`, the first operation of
-/// each run of `CmdLandscapeClear`, and the tile procedure's own. The command's result, the
-/// first one of the clear, records the run with the current company and makes the tile clear
-/// grass: the fixture supplies no house or rail procedure, so the body reaches the real
-/// clear-ground procedure in their place, with the flags the command passes it.
-#[expect(
-    unsafe_code,
-    reason = "reads the shared table and writes the command cost"
-)]
-extern "C" fn landscape_expense_money(cost: *mut CommandCost, expense: u8, _: i64) {
-    if COMMAND_COST.get().is_null() {
-        COMMAND_COST.set(cost);
-    }
-    if cost != COMMAND_COST.get() {
-        (crate::test_kit::FAKE_COMMAND_COSTS.expense_money)(cost, expense, 0);
-        return;
-    }
-    let tile = clearing();
-    event(Event::Clear {
-        tile,
-        company: current_company(),
-        queued: crate::signal::queued_blocks(),
-    });
-    // SAFETY: The test's shared table outlives the command.
-    let shared = unsafe { &*SHARED_TABLE.get() };
-    crate::tile_map::set_tile_type(
-        &crate::map_func::World::new(shared),
-        tile,
-        TileType::MP_CLEAR,
-        || false,
-    );
-    (crate::test_kit::FAKE_COMMAND_COSTS.expense_money)(cost, expense, 0);
-}
 /// `MarkTileDirtyByTile` of the executed clear's `DoClearSquare`, right after its `MakeClear`,
-/// which gives the tile to nobody. It records the clear and releases the disasters targeting
-/// industry 7, as an industry deletion nested in the executed clear would.
+/// which gives the tile to nobody. It records the clear's tile, active company and queued
+/// signal ends, and releases the disasters targeting industry 7, as an industry deletion
+/// nested in the executed clear would.
 #[expect(unsafe_code, reason = "reads the shared table")]
 fn mark_dirty(tile: TileIndex) {
     // SAFETY: The test's shared table outlives the command.
@@ -237,7 +201,11 @@ fn mark_dirty(tile: TileIndex) {
     let world = crate::map_func::World::new(shared);
     assert!(world.is_tile_type(tile, TileType::MP_CLEAR));
     assert!(world.is_tile_owner(tile, Owner::OWNER_NONE));
-    event(Event::Cleared(tile));
+    event(Event::Cleared {
+        tile,
+        company: current_company(),
+        queued: crate::signal::queued_blocks(),
+    });
     super::release_disasters_targeting_industry(
         shared,
         crate::industry_type::IndustryID::from_base(7),
@@ -252,10 +220,6 @@ fn clear_fixture() -> (
     &'static Services,
     &'static Shared,
 ) {
-    let costs = leak(crate::services::CommandCostServices {
-        money: crate::test_tables::const_default1,
-        ..crate::test_kit::FAKE_COMMAND_COSTS
-    });
     // Every company is valid; company 1 is human, every other company an AI.
     let mut companies = crate::test_kit::TestCompanies::new();
     let mut id = CompanyID::Begin;
@@ -283,17 +247,12 @@ fn clear_fixture() -> (
     let commands: &'static crate::services::CommandServices =
         leak(crate::services::CommandServices {
             shared: landscape_shared,
-            cost: costs,
             landscape_commands,
             ..crate::test_tables::COMMANDS
         });
     COMMANDS.set(commands);
     LANDSCAPE_TABLE.set(leak(crate::landscape_cmd::LandscapeServices {
         shared: landscape_shared,
-        costs: leak(crate::services::CommandCostServices {
-            expense_money: landscape_expense_money,
-            ..*costs
-        }),
         commands,
         tile_procs: leak(crate::landscape_cmd::TileServices {
             owners: leak(crate::tile_owner::Services::TEST_TABLE),
@@ -319,9 +278,9 @@ fn clear_fixture() -> (
 /// `DisasterClearSquare` through the real `Command<CMD_LANDSCAPE_CLEAR>::Do`, its nesting and
 /// its company handling. A house is cleared as `OWNER_NONE`, plain rail of a human company
 /// as `OWNER_WATER` with the signal buffer updated after the company is restored, and a rail
-/// depot or an AI's rail is left alone. A top-level command runs its procedure in a test
-/// phase and then an execute phase; only the execute phase's clear-ground procedure clears
-/// the square.
+/// depot or an AI's rail is left alone. This fixture observes the executed clear's company,
+/// map clear, nested disaster release and post-clear signal buffer update; two-pass
+/// `command_do` test/execute sequencing is covered by `command::post_tests`.
 #[test]
 #[allow(unsafe_code)]
 fn disaster_clear_square_clears_house_and_human_rail_as_its_owner() {
@@ -378,16 +337,14 @@ fn disaster_clear_square_clears_house_and_human_rail_as_its_owner() {
         set_current_company(saved);
         airplane.set_state(1);
         CLEARING.set(tile);
-        COMMAND_COST.set(ptr::null_mut());
         super::disaster_clear_square(&t, tile);
         // The house's clear leaves the block queued, and the rail's updates it after the
-        // commands.
-        let clear = Event::Clear {
+        // command returns.
+        let expected = vec![Event::Cleared {
             tile,
             company,
             queued: block_ends,
-        };
-        let expected = vec![clear, clear, Event::Cleared(tile)];
+        }];
         assert_eq!(take_events(), expected, "tile {}", tile.base());
         assert_eq!(
             crate::signal::queued_blocks(),
@@ -420,7 +377,20 @@ thread_local! {
     static STATION_COMMANDS: Cell<*const crate::station_cmd::CommandServicesTable> =
         const { Cell::new(ptr::null()) };
 }
+/// Returns the fixture's landscape table and switches the target tile to `MP_CLEAR`: this
+/// fixture supplies no house or rail tile-proc tables, so `CmdLandscapeClear` reaches the
+/// real clear-ground procedure (`DoClearSquare` -> `mark_dirty` on execute) in their place.
+#[expect(unsafe_code, reason = "reads the shared table to update the test map")]
 extern "C" fn landscape_commands() -> *const crate::landscape_cmd::LandscapeServices {
+    let tile = clearing();
+    // SAFETY: The test's shared table outlives the command.
+    let shared = unsafe { &*SHARED_TABLE.get() };
+    crate::tile_map::set_tile_type(
+        &crate::map_func::World::new(shared),
+        tile,
+        TileType::MP_CLEAR,
+        || false,
+    );
     LANDSCAPE_TABLE.get()
 }
 extern "C" fn commands() -> &'static crate::services::CommandServices {

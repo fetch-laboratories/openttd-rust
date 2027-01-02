@@ -339,11 +339,29 @@ class ThreadedTests(unittest.TestCase):
     def test_missing_save_and_wrong_runtime_markers_fail(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
+            source, _ = core.normalize(
+                core.ROOT / "migration/saves/opus-55-167-002.sav", root / "input"
+            )
             save = root / "save/autosave/exit.sav"
             save.parent.mkdir(parents=True)
-            save.touch()
+            date = 727960
+            moment = (date, 0, 84677)
+            core.patch(
+                source,
+                save,
+                {
+                    "DATE": {
+                        0: {
+                            "date": date,
+                            "date_fract": 0,
+                            "economy_date": date - 1,
+                            "economy_date_fract": 73,
+                            "tick_counter": moment[2],
+                        }
+                    }
+                },
+            )
             (root / "console.log").write_text("Current date: 1993-02-01\n")
-            moment = (727960, 0, 84677)
             scenario: threaded.Scenario = {
                 "name": "test",
                 "kind": "save",
@@ -351,14 +369,10 @@ class ThreadedTests(unittest.TestCase):
                 "ticks": 0,
                 "snapshot_minimum": 0,
                 "moment": moment,
-                "tile": 10814,
                 "link_graph_jobs": 5,
             }
             log = [
-                "THREAD506 credits true",
-                "THREAD506 game tile 10814 occupied true error 4162",
-                "THREAD506 main split true tile 10814 occupied true error 4162 clear true error 4162",
-                "THREAD506 stop game true calendar 727960 fract 0 economy 727959 fract 73",
+                "THREAD506 started ottd:game",
                 "dbg: [driver:1] using thread for game-loop",
             ]
             run: threaded.Run = {
@@ -373,24 +387,32 @@ class ThreadedTests(unittest.TestCase):
                 "stdout": b"",
                 "sanitizer": None,
             }
-            with patch.object(core, "save_moment", return_value=moment):
-                threaded.check(scenario, run)
-                for old, new in (
-                    ("credits true", "credits false"),
-                    ("split true", "split false"),
-                    ("main split true tile 10814", "main split true tile 10815"),
-                    ("clear true", "clear false"),
-                    ("economy 727959", "economy 727960"),
-                    ("game true calendar", "game false calendar"),
-                    ("using thread", "using no thread"),
-                ):
-                    run["log"] = [line.replace(old, new) for line in log]
-                    with self.subTest(old=old), self.assertRaises(RuntimeError):
-                        threaded.check(scenario, run)
-                run["log"] = log
-                save.unlink()
-                with self.assertRaises(RuntimeError):
+            threaded.check(scenario, run)
+            for old, new in (
+                ("ottd:game", "ottd:other"),
+                ("using thread", "using no thread"),
+            ):
+                run["log"] = [line.replace(old, new) for line in log]
+                with self.subTest(old=old), self.assertRaises(RuntimeError):
                     threaded.check(scenario, run)
+            run["log"] = log
+            for label, patch_data in (
+                ("economy_date", {"DATE": {0: {"economy_date": date}}}),
+                ("economy_date_fract", {"DATE": {0: {"economy_date_fract": 0}}}),
+                ("terraform_limit", {"PLYR": {0: {"terraform_limit": 0}}}),
+                ("clear_limit", {"PLYR": {0: {"clear_limit": 0}}}),
+                ("tree_limit", {"PLYR": {0: {"tree_limit": 0}}}),
+            ):
+                bad = root / f"bad-{label}.sav"
+                core.patch(save, bad, patch_data)
+                backup = save.read_bytes()
+                save.write_bytes(bad.read_bytes())
+                with self.subTest(label=label), self.assertRaises(RuntimeError):
+                    threaded.check(scenario, run)
+                save.write_bytes(backup)
+            save.unlink()
+            with self.assertRaises(RuntimeError):
+                threaded.check(scenario, run)
 
     def test_the_prepared_input_leaves_no_join_due_and_the_run_starts_workers(
         self,

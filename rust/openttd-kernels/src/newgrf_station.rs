@@ -21,6 +21,7 @@ use crate::bitmath_func::{gb, has_bit, sb, set_bit};
 use crate::bridge_type::BridgeableTileInfo;
 use crate::cargo_registry::get_cargo_translation;
 use crate::cargo_type::{CargoType, CargoTypes, is_valid_cargo_type};
+use crate::command_type::CommandCost;
 use crate::company_func::current_company;
 use crate::debug::debug;
 use crate::direction_type::{Axis, DiagDirection, Direction};
@@ -51,7 +52,7 @@ use crate::newgrf_spritegroup::{
 use crate::picker_gui::class_index_of;
 use crate::random_func;
 use crate::raw_field::read_field;
-use crate::services::{CommandCost, Cost, Services as Shared};
+use crate::services::Services as Shared;
 use crate::services_assert::{native_assert, shared};
 use crate::slope_type::{Corner, Slope};
 use crate::sprites::SPR_RAIL_PLATFORM_Y_FRONT;
@@ -1777,9 +1778,9 @@ impl crate::newgrf_animation_base::AnimationBase for StationAnimationBase {
 /// the northern tile of the station rect, `cur_tile` the tile to check, `statspec` the station
 /// spec, `axis` the axis of the new station, `plat_len` the platform length and `numtracks`
 /// the number of platforms. The succeeded or failed command is written to `out`.
-#[expect(unsafe_code, reason = "the caller's live CommandCost")]
+#[expect(unsafe_code, reason = "reads the spec's live GRF file")]
 pub(crate) fn perform_station_tile_slope_check(
-    out: *mut CommandCost,
+    out: &mut CommandCost,
     north_tile: TileIndex,
     cur_tile: TileIndex,
     statspec: *const StationSpec,
@@ -1824,9 +1825,7 @@ pub(crate) fn perform_station_tile_slope_check(
 
     /* Failed callback means success. */
     if cb_res == CALLBACK_FAILED {
-        // SAFETY: The command table's cost table lives for the process, and `out` is the
-        // caller's live cost.
-        unsafe { ((*commands(shared).cost).zero)(out) };
+        out.zero();
         return;
     }
 
@@ -1838,8 +1837,7 @@ pub(crate) fn perform_station_tile_slope_check(
         cb_res ^= 1 << 10;
     }
     get_error_message_from_location_callback_result(
-        // SAFETY: As for the failed callback.
-        Cost(out, unsafe { &*commands(shared).cost }),
+        out,
         cb_res,
         &regs100,
         grffile,

@@ -382,8 +382,8 @@ class Connection(admin_protocol.Admin):
         self.sock.close()
 
 
-def mask_game_info_revision(packet: bytes, offset: int) -> str:
-    """Hex-encode a `SERVER_UPDATE` or `SERVER_GAME_INFO` packet with `server_revision` masked."""
+def game_info_revision_span(packet: bytes, offset: int) -> tuple[int, int]:
+    """Return `(rev_start, rev_end)` byte offsets of `server_revision` in a game-info packet."""
     pos = offset
     version = packet[pos]
     pos += 1
@@ -405,9 +405,15 @@ def mask_game_info_revision(packet: bytes, offset: int) -> str:
         pos += 8
     if version >= 2:
         pos += 3
-    # Skip NUL-terminated server_name, then mask NUL-terminated server_revision.
+    # Skip NUL-terminated server_name, then return span of NUL-terminated server_revision.
     rev_start = packet.index(0, pos) + 1
     rev_end = packet.index(0, rev_start)
+    return rev_start, rev_end
+
+
+def mask_game_info_revision(packet: bytes, offset: int) -> str:
+    """Hex-encode a `SERVER_UPDATE` or `SERVER_GAME_INFO` packet with `server_revision` masked."""
+    rev_start, rev_end = game_info_revision_span(packet, offset)
     return f"{packet[0]} {packet[1:rev_start].hex()}<revision>{packet[rev_end:].hex()}"
 
 
