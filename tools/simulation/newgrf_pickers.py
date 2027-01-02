@@ -393,7 +393,7 @@ def reordered_stations(file: File) -> None:
         ),  # Set 2: red (local 0 loading[0] if DivByStationSize dropped).
         Real(
             0x9A, 20, 20, -10, -10
-        ),  # Set 3: blue (local 1 loading[0] above threshold 0).
+        ),  # Set 3: blue (local 1 loading[0] above threshold 8).
         real_group(STATIONS, 0, (0, 1), (2,)),
         real_group(STATIONS, 1, (0,), (3,)),
     )
