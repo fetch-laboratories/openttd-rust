@@ -8,28 +8,10 @@
 /** @file station.cpp Implementation of the station base class. */
 
 #include "stdafx.h"
-#include "company_func.h"
-#include "company_base.h"
-#include "roadveh.h"
-#include "viewport_func.h"
-#include "command_func.h"
-#include "aircraft.h"
-#include "vehiclelist.h"
 #include "core/pool_func.hpp"
 #include "station_base.h"
-#include "station_kdtree.h"
-#include "roadstop_base.h"
-#include "industry.h"
-#include "town.h"
-#include "core/random_func.hpp"
-#include "linkgraph/linkgraph.h"
-#include "linkgraph/linkgraphschedule.h"
 
-#include "table/strings.h"
-#include "rust/services_station.h"
-#include "rust/station_lifecycle_ffi.h"
-#include "rust/station_command_ffi.h"
-#include "rust/orders_ffi.h"
+#include "rust/pool.hpp"
 #include "rust/industry_ffi.h"
 #include "rust/station_catchment_table.h"
 #include "rust/object_resolver_ffi.h"
@@ -38,54 +20,8 @@
 
 #include "safeguards.h"
 
-/** The pool of stations. */
-StationPool _station_pool("Station");
-
-BaseStation::BaseStation(TileIndex tile) : record(_station_pool, this->index.base(), this, openttd_rust_base_station_new())
-{
-	this->record->index = this->index;
-	this->record->xy = tile;
-}
-
-BaseStation::~BaseStation()
-{
-	if (CleaningPool()) return;
-
-	CloseWindowById(WC_TRAINS_LIST,   VehicleListIdentifier(VL_STATION_LIST, VEH_TRAIN,    this->Record().owner, this->index).ToWindowNumber());
-	CloseWindowById(WC_ROADVEH_LIST,  VehicleListIdentifier(VL_STATION_LIST, VEH_ROAD,     this->Record().owner, this->index).ToWindowNumber());
-	CloseWindowById(WC_SHIPS_LIST,    VehicleListIdentifier(VL_STATION_LIST, VEH_SHIP,     this->Record().owner, this->index).ToWindowNumber());
-	CloseWindowById(WC_AIRCRAFT_LIST, VehicleListIdentifier(VL_STATION_LIST, VEH_AIRCRAFT, this->Record().owner, this->index).ToWindowNumber());
-
-	openttd_rust_station_mark_sign_dirty(this->record);
-}
-
-Station::Station(TileIndex tile) :
-	SpecializedStation<Station, false>(tile)
-{
-	/* random_bits is set in Station::AddFacility() */
-}
-
-/**
- * Clean up a station by clearing vehicle orders, invalidating windows and
- * removing link stats.
- * Aircraft-Hangar orders need special treatment here, as the hangars are
- * actually part of a station (tiletype is STATION), but the order type
- * is OT_GOTO_DEPOT.
- */
-Station::~Station()
-{
-	openttd_rust_station_destruct(&GetRustStationLifecycleServices(), this->record);
-}
-
-
-/**
- * Invalidating of the JoinStation window has to be done
- * after removing item from the pool.
- */
-void BaseStation::PostDestructor(size_t)
-{
-	InvalidateWindowData(WC_SELECT_STATION, 0, 0);
-}
+/** The station pool's place in PoolBase's registration, for PoolBase::Clean. */
+static RustRecordPoolBase _station_pool_base(PoolType::Normal, openttd_rust_station_pool());
 
 const OpenTTDStationCatchmentServices &GetRustStationCatchmentServices() noexcept
 {
@@ -93,18 +29,8 @@ const OpenTTDStationCatchmentServices &GetRustStationCatchmentServices() noexcep
 		.industry_tile = &GetIndustryTileServices(),
 		.object = &GetRustObjectServices(),
 		.shared = &GetRustSharedServices(),
-		.station = &GetRustStationServices(),
 		.town = &GetRustTownServices(),
 		.visits = &GetRustVehicleVisits(),
-	};
-	return services;
-}
-
-const OpenTTDStationLifecycleServices &GetRustStationLifecycleServices() noexcept
-{
-	static const OpenTTDStationLifecycleServices services{
-		.catchment = &GetRustStationCatchmentServices(),
-		.shared = &GetRustSharedServices(),
 	};
 	return services;
 }

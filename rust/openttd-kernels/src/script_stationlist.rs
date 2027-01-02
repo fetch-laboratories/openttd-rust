@@ -64,7 +64,7 @@ pub(crate) fn script_station_list(s: &Services, station_type: StationType, list:
     }
     let is_deity = script_companymode::is_deity();
     let owner = script_host::get_company();
-    for st in Station::iterate(shared) {
+    for st in Station::iterate() {
         if (is_deity || base_station_base::owner(st) == owner)
             && base_station_base::facilities(st).any(station_type.facilities())
         {

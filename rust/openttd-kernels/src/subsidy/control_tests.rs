@@ -168,7 +168,6 @@ impl World {
         let mut map = TestMap::new(6, 6).with_shared(|s| {
             s.local_company = local_company;
             s.company_identity = identity;
-            s.station_pool = pool.slot();
             s.station_catchment = catchment;
         });
         for (x, id) in [(10, 0), (30, 1)] {

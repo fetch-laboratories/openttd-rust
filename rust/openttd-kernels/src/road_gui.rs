@@ -238,7 +238,7 @@ pub fn used_road_stop_items(rs: RoadStopType) -> PickerItems {
         StationFacility::TruckStop
     };
     let stations =
-        Station::iterate(shared()).filter(|&st| base_station_base::facilities(st).test(facility));
+        Station::iterate().filter(|&st| base_station_base::facilities(st).test(facility));
     used_items(stations, RoadStopClassID::ROADSTOP_CLASS_DFLT, |spec| {
         is_for_stop_type(spec.stop_type(), rs)
     })
@@ -248,6 +248,6 @@ pub fn used_road_stop_items(rs: RoadStopType) -> PickerItems {
 /// the local company.
 #[must_use]
 pub fn used_road_waypoint_items() -> PickerItems {
-    let road = Waypoint::iterate(shared()).filter(|&wp| is_road(wp));
+    let road = Waypoint::iterate().filter(|&wp| is_road(wp));
     used_items(road, RoadStopClassID::ROADSTOP_CLASS_WAYP, |_| true)
 }

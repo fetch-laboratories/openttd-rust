@@ -68,10 +68,6 @@ pub(super) fn servicing(ind: *mut Industry, s: &Services) -> Servicing {
         return Servicing::Nobody; // No stations found at all => nobody services
     }
     let shared = s.shared();
-    let commands = unsafe { &*(shared.station_commands)() };
-    // SAFETY: The station-command table binds `airport_runtime` to the process-lifetime
-    // airport table (`station_command_services.hpp`).
-    let airports = unsafe { &*commands.airport_runtime };
     let local_company = || CompanyID::from_base((shared.local_company)());
     let mut result = Servicing::Nobody;
     for v in crate::vehicle_base::vehicles(shared) {
@@ -116,7 +112,7 @@ pub(super) fn servicing(ind: *mut Industry, s: &Services) -> Servicing {
                 && o.unload_type() != OrderUnloadType::Transfer
             {
                 // Vehicle visits a station to load or unload
-                let st = Station::get(airports.shared(), o.get_destination().to_station_id());
+                let st = Station::get(o.get_destination().to_station_id());
                 native_check!(!st.is_null());
                 // Same cargo produced by industry is dropped here => not serviced by vehicle v
                 if o.unload_type() == OrderUnloadType::Unload && !c_accepts {

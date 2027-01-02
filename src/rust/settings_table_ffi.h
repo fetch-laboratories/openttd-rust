@@ -11,7 +11,6 @@ struct OpenTTDClockServices;
 struct OpenTTDCompanyServices;
 struct OpenTTDEngineLoadingServices;
 struct OpenTTDIniLoadFile;
-struct OpenTTDScheduleServices;
 struct OpenTTDSessionServices;
 struct OpenTTDVehicleTransactionServices;
 #include "abi-table-settings_services.h"

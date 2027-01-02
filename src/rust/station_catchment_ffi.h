@@ -18,14 +18,13 @@ struct OpenTTDSharedServices;
 struct OpenTTDIndustryTileServices;
 struct OpenTTDObjectServices;
 struct OpenTTDTownLeaves;
-struct OpenTTDStationServices;
 struct OpenTTDVehicleVisits;
 
 struct OpenTTDStationCatchmentServices;
 const OpenTTDStationCatchmentServices &GetRustStationCatchmentServices() noexcept;
 
 extern "C" {
-struct OpenTTDBitmapTileArea *openttd_rust_station_catchment_tiles(OpenTTDBaseStation *);
+const struct OpenTTDBitmapTileArea *openttd_rust_station_catchment_tiles(const OpenTTDBaseStation *);
 }
 
 /**

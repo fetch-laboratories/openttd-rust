@@ -1306,7 +1306,7 @@ fn disaster_zeppeliner_init(t: &Tables<'_>) {
     /* Pick a random place, unless we find an airport */
     let mut x = (map.tile_x(Tables::random_tile(&world)) * TILE_SIZE + TILE_SIZE / 2) as i32;
 
-    for station in Station::iterate(t.shared) {
+    for station in Station::iterate() {
         if Airport::tile(station) != TileIndex::INVALID_TILE
             && (Airport::r#type(station) == AirportTypes::AT_SMALL.to_underlying()
                 || Airport::r#type(station) == AirportTypes::AT_LARGE.to_underlying())

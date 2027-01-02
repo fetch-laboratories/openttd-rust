@@ -8,7 +8,6 @@
 //! Stuff related to the (main) toolbar (`toolbar_gui.h`): what the toolbars change in the game and in
 //! what is drawn. The windows are in `openttd-gui`.
 
-use crate::command_post;
 use crate::game_state::GameState;
 use crate::gfx_func::screen::mark_whole_screen_dirty;
 use crate::linkgraph_schedule;
@@ -86,8 +85,7 @@ pub fn set_starting_year(year: CalendarYear) {
 
     // If you open a savegame as a scenario, there may already be link graphs and/or vehicles. These
     // use economy date.
-    let schedule = (command_post::services().session)().schedule();
-    linkgraph_schedule::shift_dates(schedule, new_economy_date - economy_date());
+    linkgraph_schedule::shift_dates(new_economy_date - economy_date());
     for v in vehicles(shared()) {
         v.shift_dates(new_economy_date - economy_date());
     }

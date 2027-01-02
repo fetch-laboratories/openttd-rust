@@ -1293,9 +1293,8 @@ fn format_station_name(
     builder: &mut Vec<u8>,
     args: &mut StringParameters<'_, '_>,
 ) -> Result<(), OutOfRange> {
-    let shared = shared();
     let sid = StationID::from_base(next_u16(args)?);
-    let st = Station::get_if_valid(shared, sid);
+    let st = Station::get_if_valid(sid);
 
     if st.is_null() {
         /* The station doesn't exist anymore. The only place where we might
@@ -1379,8 +1378,7 @@ fn format_waypoint_name(
     builder: &mut Vec<u8>,
     args: &mut StringParameters<'_, '_>,
 ) -> Result<(), OutOfRange> {
-    let shared = shared();
-    let wp = Waypoint::get_if_valid(shared, StationID::from_base(next_u16(args)?));
+    let wp = Waypoint::get_if_valid(StationID::from_base(next_u16(args)?));
     if wp.is_null() {
         return Ok(());
     }

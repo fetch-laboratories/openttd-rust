@@ -303,7 +303,7 @@ impl Ctx<'_> {
         flags: DoCommandFlags,
         args: CmdRenameWaypoint,
     ) {
-        let wp = Waypoint::get_if_valid(self.shared, args.waypoint_id);
+        let wp = Waypoint::get_if_valid(args.waypoint_id);
         if wp.is_null() {
             return crate::command_func::cmd_error(out);
         }
@@ -321,7 +321,7 @@ impl Ctx<'_> {
                 return crate::command_func::cmd_error(out);
             }
             // `IsUniqueWaypointName`: check whether the name is unique amongst the waypoints.
-            for candidate in Waypoint::iterate(self.shared) {
+            for candidate in Waypoint::iterate() {
                 if base_station_base::name_equals(candidate, text) {
                     return out.error(STR_ERROR_NAME_MUST_BE_UNIQUE);
                 }
@@ -345,7 +345,7 @@ impl Ctx<'_> {
         args: CmdMoveWaypointName,
     ) -> StationID {
         let tile = args.tile;
-        let wp = Waypoint::get_if_valid(self.shared, args.waypoint_id);
+        let wp = Waypoint::get_if_valid(args.waypoint_id);
         if wp.is_null() {
             crate::command_func::cmd_error(out);
             return StationID::Invalid;
@@ -407,7 +407,7 @@ impl Ctx<'_> {
         let mut thres = 8;
         // Pool ID order is Waypoint::Iterate order. Equal distances never replace
         // the earlier candidate, including deleted waypoints outside the kdtree.
-        for wp in Waypoint::iterate(self.shared) {
+        for wp in Waypoint::iterate() {
             if is_in_use(wp)
                 || base_station_base::string_id(wp) != str
                 || base_station_base::owner(wp) != cid
@@ -481,7 +481,6 @@ impl Ctx<'_> {
     /// their class checks: the number of parts to build, whether a deleted
     /// waypoint may be reused, and the station to join. `None` is `CMD_ERROR`.
     fn waypoint_parts_and_join(
-        &self,
         axis: Axis,
         width: u8,
         height: u8,
@@ -503,7 +502,7 @@ impl Ctx<'_> {
         let distant_join = station_to_join != StationID::Invalid;
         if distant_join
             && (!settings_game().station.distant_join_stations.get()
-                || Waypoint::get_if_valid(self.shared, station_to_join).is_null())
+                || Waypoint::get_if_valid(station_to_join).is_null())
         {
             return None;
         }
@@ -531,7 +530,7 @@ impl Ctx<'_> {
             return crate::command_func::cmd_error(cost);
         }
         let Some((count, reuse, station_to_join)) =
-            self.waypoint_parts_and_join(axis, width, height, args.station_to_join)
+            Self::waypoint_parts_and_join(axis, width, height, args.station_to_join)
         else {
             return crate::command_func::cmd_error(cost);
         };
@@ -622,7 +621,7 @@ impl Ctx<'_> {
             if ret.failed() {
                 return cost.take(ret);
             }
-        } else if !BaseStation::can_allocate_item(self.shared, 1) {
+        } else if !BaseStation::can_allocate_item(1) {
             /* Check if we can create a new waypoint. */
             return cost.error(STR_ERROR_TOO_MANY_STATIONS_LOADING);
         }
@@ -635,7 +634,7 @@ impl Ctx<'_> {
             return;
         }
         if wp.is_null() {
-            wp = (self.s.new_waypoint)(start_tile.base());
+            wp = base_station_base::new_waypoint(start_tile);
         } else if !is_in_use(wp) {
             /* Move existing (recently deleted) waypoint to the new location */
             base_station_base::set_xy(wp, start_tile);
@@ -731,7 +730,7 @@ impl Ctx<'_> {
         }
         let roadstopspec = RoadStopClass::get(spec_class).get_spec(u32::from(args.spec_index));
         let Some((count, reuse, station_to_join)) =
-            self.waypoint_parts_and_join(axis, width, height, args.station_to_join)
+            Self::waypoint_parts_and_join(axis, width, height, args.station_to_join)
         else {
             return crate::command_func::cmd_error(cost);
         };
@@ -804,7 +803,7 @@ impl Ctx<'_> {
             if ret.failed() {
                 return cost.take(ret);
             }
-        } else if !BaseStation::can_allocate_item(self.shared, 1) {
+        } else if !BaseStation::can_allocate_item(1) {
             /* Check if we can create a new waypoint. */
             return cost.error(STR_ERROR_TOO_MANY_STATIONS_LOADING);
         }
@@ -817,7 +816,7 @@ impl Ctx<'_> {
             return;
         }
         if wp.is_null() {
-            wp = (self.s.new_waypoint)(start_tile.base());
+            wp = base_station_base::new_waypoint(start_tile);
             crate::waypoint_base::set_road(wp);
         } else if !is_in_use(wp) {
             /* Move existing (recently deleted) waypoint to the new location */
@@ -963,7 +962,7 @@ impl Ctx<'_> {
             CompanyID::OWNER_NONE,
             false,
         );
-        if wp.is_null() && !BaseStation::can_allocate_item(self.shared, 1) {
+        if wp.is_null() && !BaseStation::can_allocate_item(1) {
             return cost.error(STR_ERROR_TOO_MANY_STATIONS_LOADING);
         }
         cost.set(crate::company::price(
@@ -985,7 +984,7 @@ impl Ctx<'_> {
             return;
         }
         if wp.is_null() {
-            wp = (self.s.new_waypoint)(tile.base());
+            wp = base_station_base::new_waypoint(tile);
         } else {
             /* Move existing (recently deleted) buoy to the new location */
             base_station_base::set_xy(wp, tile);

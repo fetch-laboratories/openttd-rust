@@ -23,13 +23,13 @@ use crate::transport_type::TransportType;
 /// closest to a given tile. For this we assume the station is a rectangle, as
 /// defined by its tile area (x, y, w, h).
 pub(crate) fn calc_closest_station_tile(
-    s: &Services,
+    _s: &Services,
     map: &World<'_>,
     station: StationID,
     tile: TileIndex,
     station_type: StationType,
 ) -> TileIndex {
-    let st = BaseStation::get(s, station);
+    let st = BaseStation::get(station);
     let ta = BaseStation::get_tile_area(st, station_type);
 
     /* If the rail station is (temporarily) not present, use the station sign to drive near the station */

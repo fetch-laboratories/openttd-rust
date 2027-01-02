@@ -47,39 +47,13 @@ inline uint TotalCount(const OpenTTDGoodsEntry &ge) { return HasData(ge) ? GetCa
 
 /** Station data structure */
 struct Station final : SpecializedStation<Station, false> {
-public:
-	RoadStop *GetPrimaryRoadStop(RoadStopType type) const
-	{
-		return type == RoadStopType::Bus ? this->Record().bus_stops : this->Record().truck_stops;
-	}
-
-	Station(TileIndex tile = INVALID_TILE);
-	~Station();
-
-
-
-
 	inline bool TileIsInCatchment(TileIndex tile) const
 	{
-		return BitmapTileArea(openttd_rust_station_catchment_tiles(this->record)).HasTile(tile);
+		return openttd_rust_bitmap_has(openttd_rust_station_catchment_tiles(this), tile.base(), &GetRustSharedServices());
 	}
-
-	inline bool TileBelongsToRailStation(TileIndex tile) const override
-	{
-		return IsRailStationTile(tile) && GetStationIndex(tile) == this->index;
-	}
-
-	inline bool TileBelongsToRoadStop(TileIndex tile) const
-	{
-		return IsStationRoadStopTile(tile) && GetStationIndex(tile) == this->index;
-	}
-
-	inline bool TileBelongsToAirport(TileIndex tile) const
-	{
-		return IsAirportTile(tile) && GetStationIndex(tile) == this->index;
-	}
-
 };
+
+static_assert(sizeof(Station) == sizeof(OpenTTDBaseStation) && alignof(Station) == alignof(OpenTTDBaseStation));
 
 /** The tile area of a station's airport. */
 inline TileArea GetStationAirportArea(const Station *st)

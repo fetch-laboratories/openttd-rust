@@ -844,9 +844,8 @@ fn event_handler_reports_a_destination_out_of_range_once() {
         .into_iter()
         .flat_map(|d| (0..4_u8).map(move |v| (d, v)))
     {
-        let stations = stations(destination, validity, b.owner());
+        let _stations = stations(destination, validity, b.owner());
         let mut shared = *shared_over(&map);
-        shared.station_pool = stations.slot();
         shared.local_company = local;
         let shared = crate::test_kit::leak(shared);
         let airports = crate::newgrf_airport::Services::with_shared(shared);
@@ -1015,9 +1014,8 @@ fn maybe_crash_airplane_enforces_threshold_and_22_bit_mask() {
     let _ai = crate::ai::tests::Fixture::new();
     let map = crate::map_func::fixture::TestMap::new(6, 6);
     let (base_shared, mut leaves, engine_ptr) = bind_effect_recorder(&map, 0);
-    let stations = crash_test_station();
+    let _stations = crash_test_station();
     let shared = crate::test_kit::leak(Services {
-        station_pool: stations.slot(),
         local_company: range::local,
         ..*base_shared
     });

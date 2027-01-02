@@ -3648,7 +3648,7 @@ pub(crate) fn get_order_station_location(v: VehicleRef, station: StationID) -> T
     }
 
     let runtime = crate::newgrf_airport::runtime();
-    let st = Station::get(runtime.shared(), station);
+    let st = Station::get(station);
     if !crate::vehicle_func::can_vehicle_use_station(v, st, runtime) {
         /* There is no stop left at the station, so don't even TRY to go there */
         crate::orders::increment_real_order_index(v);

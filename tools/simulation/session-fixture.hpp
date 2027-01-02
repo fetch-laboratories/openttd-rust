@@ -7,7 +7,6 @@
 #include "../../src/tests/fixture_map.hpp"
 #include "../../src/rust/fleet_table.h"
 #include "../../src/rust/company_identity_ffi.h"
-#include "../../src/rust/station_lifecycle_ffi.h"
 #include "../../src/rust/animation_save.hpp"
 #include "../../src/rust/animation_table.h"
 #include "../../src/rust/newgrf_storage_ffi.h"
@@ -35,7 +34,7 @@ struct SessionFixture {
 	SessionFixture *previous = active;
 	const CompanyID outer_company = _current_company;
 	const TimerGameTick::TickCounter outer_tick = TimerGameTick::counter;
-	/* A 64 by 64 map of station tiles whose station type is End. */
+	/* A 64 by 64 map of tunnel/bridge tiles (zeroed under Temperate: no-op tile loop). */
 	OpenTTDFixtureMap map{6, 4096};
 	/* The game settings the constructor found, which the destructor restores: fixtures nest. */
 	const DifficultySettings saved_difficulty = _settings_game.difficulty;
@@ -52,7 +51,6 @@ struct SessionFixture {
 	OpenTTDSharedServices shared{};
 	OpenTTDClockServices clock{};
 	OpenTTDLandscapeLoopServices tiles{};
-	OpenTTDStationLifecycleServices station_tiles{};
 	OpenTTDGenerationLoop loop{};
 	OpenTTDVehicleServices vehicles{};
 	OpenTTDVehicleSchedulerServices scheduler{};
@@ -62,7 +60,6 @@ struct SessionFixture {
 	OpenTTDVehicleSchedulerTables tables{};
 	OpenTTDTownLeaves towns{};
 	OpenTTDTreeServices trees{};
-	OpenTTDStationServices stations{};
 	OpenTTDStationLinks links{};
 	OpenTTDVehicleVisits visits{};
 	OpenTTDIndustryServices industries{};
@@ -82,15 +79,6 @@ struct SessionFixture {
 	 * holds the resolver for the process, so it and the tables it links are static. */
 	static inline RustPoolDescriptor empty_pool{};
 	static inline const RustPoolDescriptor *const empty_pool_address = &empty_pool;
-	/* A station pool of holes: its extent covers the station indices of the map's tiles, 0 and 1. */
-	static inline RustPoolSlot station_hole_slots[2]{};
-	static inline RustPoolDescriptor station_holes = [] {
-		RustPoolDescriptor holes{};
-		holes.slots = {station_hole_slots, std::size(station_hole_slots), std::size(station_hole_slots)};
-		holes.first_unused = std::size(station_hole_slots);
-		return holes;
-	}();
-	static inline const RustPoolDescriptor *const station_holes_address = &station_holes;
 	static inline const OpenTTDSharedServices resolver_shared{};
 	static inline const OpenTTDVehicleServices resolver_vehicles{};
 	static inline const OpenTTDEngineCapabilitiesServices resolver_capabilities = [] {
@@ -126,16 +114,13 @@ struct SessionFixture {
 		_settings_client.network.max_companies = 15;
 		_settings_client.sound.ambient = false;
 		shared.map = &map.statics;
-		/* Station tiles enter the Rust tile loop, which resolves their station: a hole of the pool. */
+		/* Tunnel/bridge tiles with zeroed m1..m7 under LandscapeType::Temperate enter the Rust
+		 * tile loop and return without touching any pool or service table. */
 		for (uint32_t t = 0; t < map.size; t++) {
-			map.base[t].type = MP_STATION << 4;
-			map.extended[t].m6 = to_underlying(StationType::End) << 3;
+			map.base[t].type = MP_TUNNELBRIDGE << 4;
 		}
 		tiles.shared = &shared;
-		shared.station_pool = &station_holes_address;
-		station_tiles.shared = &shared;
-		tiles.station = &station_tiles;
-		group.shared = &shared; stations.shared = &shared; shared.local_company = []() noexcept -> uint8_t { return 0; };
+		group.shared = &shared; shared.local_company = []() noexcept -> uint8_t { return 0; };
 		shared.vehicle_pool = &empty_pool_address;
 		transaction.commands = &commands;
 		loop = {{.size_x = 64, .ambient_callback = false}, &tiles};
@@ -172,7 +157,6 @@ struct SessionFixture {
 		services.road_end = FrameNothing;
 		services.town = &towns;
 		services.trees = &trees;
-		services.station = &stations;
 		services.links = &links;
 		services.visits = &visits;
 		world.landscape = &storage;
@@ -260,10 +244,4 @@ struct SessionFixture {
 		return result;
 	}
 };
-extern "C" void openttd_test_station_tick(const OpenTTDStationServices *services, const OpenTTDStationLinks *links, const OpenTTDVehicleVisits *visits);
-/** OnTick_Station over the given tables. */
-inline void FixtureStationTick(const OpenTTDStationServices &services, const OpenTTDStationLinks &links, const OpenTTDVehicleVisits &visits)
-{
-	openttd_test_station_tick(&services, &links, &visits);
-}
 #endif

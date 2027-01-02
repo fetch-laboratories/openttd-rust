@@ -50,7 +50,7 @@ fn get_valid_base_station(shared: &Services, station_id: StationID) -> Option<*m
     if !enforce_deity_or_company_mode_valid(shared) {
         return None;
     }
-    let st = BaseStation::get_if_valid(shared, station_id);
+    let st = BaseStation::get_if_valid(station_id);
     is_usable(st).then_some(st)
 }
 
@@ -97,7 +97,7 @@ pub(crate) fn set_name(
     }
 
     let text = text.as_slice();
-    if Station::is_valid_id(shared, station_id) {
+    if Station::is_valid_id(station_id) {
         plan.write(&CmdRenameStation { station_id, text });
     } else {
         plan.write(&CmdRenameWaypoint {

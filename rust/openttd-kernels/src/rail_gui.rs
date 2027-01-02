@@ -321,13 +321,13 @@ fn used_items(
 /// local company.
 #[must_use]
 pub fn used_station_items() -> PickerItems {
-    used_items(Station::iterate(shared()), StationClassID::STAT_CLASS_DFLT)
+    used_items(Station::iterate(), StationClassID::STAT_CLASS_DFLT)
 }
 
 /// `WaypointPickerCallbacks::FillUsedItems`, of an empty set: the types of the rail waypoints of the
 /// local company.
 #[must_use]
 pub fn used_waypoint_items() -> PickerItems {
-    let rail = Waypoint::iterate(shared()).filter(|&wp| !is_road(wp));
+    let rail = Waypoint::iterate().filter(|&wp| !is_road(wp));
     used_items(rail, StationClassID::STAT_CLASS_WAYP)
 }

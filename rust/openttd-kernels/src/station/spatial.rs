@@ -9,8 +9,8 @@ use crate::tile_type::TileIndex;
 use crate::{game_state::GameState, kdtree::Kdtree, services::Services, station_type::StationID};
 static TREE: GameState<Kdtree<StationID>> = GameState::new(Kdtree::new());
 /// `Kdtree_StationXYFunc`: the sign tile's X or Y coordinate.
-fn coordinate(s: &Services, map: crate::map_func::Map, id: StationID, dim: usize) -> u16 {
-    let tile = base_station_base::xy(BaseStation::get(s, id));
+fn coordinate(map: crate::map_func::Map, id: StationID, dim: usize) -> u16 {
+    let tile = base_station_base::xy(BaseStation::get(id));
     if dim == 0 {
         map.tile_x(tile) as u16
     } else {
@@ -21,9 +21,9 @@ fn coordinate(s: &Services, map: crate::map_func::Map, id: StationID, dim: usize
 /// pool order.
 pub(crate) fn rebuild_station_kdtree(s: &Services) {
     let map = s.map();
-    let ids = Station::iterate(s).map(|st| base_station_base::index(st));
+    let ids = Station::iterate().map(|st| base_station_base::index(st));
     unsafe {
-        (*TREE.get()).build(ids, &|id, dim| coordinate(s, map, id, dim));
+        (*TREE.get()).build(ids, &|id, dim| coordinate(map, id, dim));
     }
 }
 /// `_station_kdtree.Insert(st->index)`.
@@ -31,7 +31,7 @@ pub(crate) fn insert(s: &Services, st: *mut BaseStation) {
     let map = s.map();
     unsafe {
         (*TREE.get()).insert(base_station_base::index(st), &|id, dim| {
-            coordinate(s, map, id, dim)
+            coordinate(map, id, dim)
         });
     }
 }
@@ -39,7 +39,7 @@ pub(crate) fn insert(s: &Services, st: *mut BaseStation) {
 pub(crate) fn remove(s: &Services, id: StationID) {
     let map = s.map();
     unsafe {
-        (*TREE.get()).remove(id, &|id, dim| coordinate(s, map, id, dim));
+        (*TREE.get()).remove(id, &|id, dim| coordinate(map, id, dim));
     }
 }
 /// `ForAllStationsRadius`: call a function on all stations whose sign is
@@ -67,8 +67,8 @@ pub(crate) fn for_all_stations_radius(
         (*TREE.get()).contained(
             [x[0], y[0]],
             [x[1], y[1]],
-            &|id, dim| coordinate(s, map, id, dim),
-            |id| func(Station::get_if_valid(s, id)),
+            &|id, dim| coordinate(map, id, dim),
+            |id| func(Station::get_if_valid(id)),
         );
     }
 }
@@ -113,10 +113,6 @@ pub(crate) fn modify_station_rating_around(
             }
         }
     });
-}
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_station_rebuild_index(s: *const Services) {
-    rebuild_station_kdtree(unsafe { &*s });
 }
 
 #[cfg(test)]

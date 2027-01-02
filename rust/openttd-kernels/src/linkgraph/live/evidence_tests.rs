@@ -4,7 +4,8 @@
 //! reference game printed for the `linkgraph` case of `tools/simulation/stations.py`, on economy
 //! date 714207.
 #![deny(unsafe_code)]
-use super::{BaseEdge, LinkGraph, Services};
+use super::fixture::TestLinkGraphs;
+use super::{BaseEdge, LINKGRAPH_POOL, LinkGraph};
 use crate::base_station_base::{BaseStation, set_xy};
 use crate::cargo_type::CargoType;
 use crate::linkgraph_type::{EdgeUpdateMode, EdgeUpdateModes, LinkGraphID, NodeID};
@@ -14,7 +15,6 @@ use crate::test_kit::TestStations;
 use crate::tile_type::TileIndex;
 use crate::timer_game_common::{economy_date, set_economy_date};
 use crate::timer_game_economy::{EconomyDate, EconomyTime};
-use std::cell::Cell;
 
 /// The economy date of the reference's save, while this lives.
 struct Date {
@@ -34,14 +34,6 @@ impl Drop for Date {
     }
 }
 
-#[cfg(test)] // tools/test-kernel-state.py reads this file without its parent.
-thread_local! {
-    static DELETED: Cell<*mut LinkGraph> = const { Cell::new(std::ptr::null_mut()) };
-}
-extern "C" fn delete_graph(graph: *mut LinkGraph) {
-    assert!(DELETED.replace(graph).is_null(), "one graph is deleted");
-}
-
 const CARGO: CargoType = CargoType::from_base(0);
 const fn node(n: u16) -> NodeID {
     NodeID::from_base(n)
@@ -59,7 +51,7 @@ fn modes(modes: &[EdgeUpdateMode]) -> EdgeUpdateModes {
 /// other graph is deleted. Removing a node in the middle puts the last one in its place, with the
 /// edges to it; removing the last changes no other node.
 #[test]
-#[expect(unsafe_code, reason = "merges and edits the test's leaked graphs")]
+#[expect(unsafe_code, reason = "merges and edits the test's pooled graphs")]
 fn merge_and_removal_keep_nodes_edges_and_stations_together() {
     let _date = Date::set();
     let mut stations = TestStations::new();
@@ -69,21 +61,9 @@ fn merge_and_removal_keep_nodes_edges_and_stations_together() {
             set_xy(st, TileIndex::from_base(100 + u32::from(n)));
         })
     });
-    let shared = crate::services::Services {
-        station_pool: stations.slot(),
-        ..crate::test_tables::SHARED
-    };
-    let services = Services {
-        shared: &raw const shared,
-        delete_graph,
-        ..crate::test_tables::LINK_GRAPHS
-    };
-    let [first, second]: [*mut LinkGraph; 2] = [5, 6].map(|index| {
-        Box::into_raw(Box::new(LinkGraph {
-            index: LinkGraphID::from_base(index),
-            ..LinkGraph::new(CARGO)
-        }))
-    });
+    let mut graphs = TestLinkGraphs::new();
+    let first = graphs.add(LinkGraphID::from_base(5), CARGO, |_| {});
+    let second = graphs.add(LinkGraphID::from_base(6), CARGO, |_| {});
     crate::station_service::fixture::accept(st[2], CARGO, true);
     // SAFETY: The test's own graphs and stations; each borrow ends with its statement.
     unsafe {
@@ -108,8 +88,12 @@ fn merge_and_removal_keep_nodes_edges_and_stations_together() {
         (&mut *second).nodes[0].update_supply(11);
         crate::station_service::fixture::accept(st[2], CARGO, false);
 
-        LinkGraph::merge(first, second, &services);
-        assert_eq!(DELETED.get(), second);
+        LinkGraph::merge(first, second);
+        assert!(
+            LINKGRAPH_POOL
+                .get_if_valid(LinkGraphID::from_base(6))
+                .is_none()
+        );
         assert_eq!((*first).size(), node(4));
         assert_eq!(
             st.map(|st| (goods_link_graph(st, CARGO), goods_node(st, CARGO))),
@@ -125,7 +109,7 @@ fn merge_and_removal_keep_nodes_edges_and_stations_together() {
         );
         assert_eq!(edge.last_update(), EconomyTime::INVALID_DATE);
 
-        LinkGraph::remove_node(first, node(1), &services);
+        LinkGraph::remove_node(first, node(1));
         assert_eq!((*first).size(), node(3));
         assert_eq!(goods_node(st[3], CARGO), node(1));
         assert_eq!((&*first).nodes[1].station, StationID::from_base(3));
@@ -133,7 +117,7 @@ fn merge_and_removal_keep_nodes_edges_and_stations_together() {
         let edges = &(&*first).nodes[2].edges;
         assert_eq!((edges.len(), edges[0].dest_node), (1, node(1)));
 
-        LinkGraph::remove_node(first, node(2), &services);
+        LinkGraph::remove_node(first, node(2));
         assert_eq!((*first).size(), node(2));
         assert_eq!(goods_node(st[0], CARGO), node(0));
         assert_eq!((&*first).nodes[1].station, StationID::from_base(3));

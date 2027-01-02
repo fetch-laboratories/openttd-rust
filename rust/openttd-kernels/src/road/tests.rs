@@ -93,10 +93,10 @@ mod controller {
     }
     const VEHICLE_ID: VehicleID = VehicleID::from_base(17);
     const STATION: StationID = StationID::from_base(55);
-    /// The arrival's station, in a leaked pool of its own.
-    fn station() -> (*const *const crate::pool::PoolDescriptor, StationHandle) {
-        let (pool, st) = crate::test_kit::TestStations::one(STATION, |_| ());
-        (pool, StationHandle { st })
+    /// The arrival's station, in `STATION_POOL` for the guard's lifetime.
+    fn station() -> (crate::test_kit::TestStations, StationHandle) {
+        let (stations, st) = crate::test_kit::TestStations::one(STATION, |_| ());
+        (stations, StationHandle { st })
     }
     const LOCAL: CompanyID = CompanyID::from_base(3);
     const TILE: TileIndex = TileIndex::from_base(100);
@@ -253,7 +253,7 @@ mod controller {
             ),
         ];
         let _types = DefaultRoadTypes::new();
-        let (_, station) = station();
+        let (_stations, station) = station();
         ARRIVAL.set(station.st);
         take();
         crate::news_func::testing::observe(Some(first_effect));
@@ -359,11 +359,10 @@ mod controller {
             .sound
             .disaster
             .set(true);
-        let (station_pool, st) = crate::test_kit::TestStations::rated(RATED, TILE, owner);
+        let (_stations, st) = crate::test_kit::TestStations::rated(RATED, TILE, owner);
         RATED_STATION.set(st);
         let shared = crate::services::Services {
             map: crate::map_func::fixture::statics(),
-            station_pool,
             ..SHARED
         };
         let mut f = Fixture::new(owner, &shared);
@@ -618,7 +617,7 @@ mod controller {
     /// A station with an entered bay, bound to the process-wide tables that find it until it
     /// drops. The map must be [`bay_map`]'s.
     struct BayStation {
-        station_pool: *const *const crate::pool::PoolDescriptor,
+        _stations: crate::test_kit::TestStations,
         owners: Bay,
         previous_stations: *const crate::newgrf_airport::Services,
         previous_roadstops: *const crate::newgrf_roadstop::Services,
@@ -627,11 +626,10 @@ mod controller {
     impl BayStation {
         #[expect(unsafe_code, reason = "stores to the fresh road stop")]
         fn new() -> Self {
-            let (station_pool, StationHandle { st: station }) = station();
+            let (stations_guard, StationHandle { st: station }) = station();
             let stations = crate::newgrf_airport::Services::with_shared(Box::leak(Box::new(
                 crate::services::Services {
                     map: crate::map_func::fixture::statics(),
-                    station_pool,
                     ..SHARED
                 },
             )));
@@ -654,7 +652,7 @@ mod controller {
                 crate::tilearea::TileArea::new(RAIL_TILE, 1, 1),
             );
             Self {
-                station_pool,
+                _stations: stations_guard,
                 owners: Bay { stop, station },
                 previous_stations,
                 previous_roadstops,
@@ -709,7 +707,6 @@ mod controller {
         bay_map();
         let bay_station = BayStation::new();
         let BayStation {
-            station_pool,
             owners: ref bay_owners,
             ..
         } = bay_station;
@@ -718,7 +715,6 @@ mod controller {
 
         let shared = Box::leak(Box::new(crate::services::Services {
             map: crate::map_func::fixture::statics(),
-            station_pool,
             ..SHARED
         }));
         let mut f = Fixture::new(LOCAL, shared);
@@ -759,10 +755,6 @@ mod controller {
             common,
             ..crate::vehicle_transactions::refit::Services::TEST_TABLE
         }));
-        let station = Box::leak(Box::new(crate::station_service::World {
-            shared,
-            ..crate::test_tables::STATION_WORLD
-        }));
         let links = Box::leak(Box::new(crate::station_service::Links {
             vehicle_resolver: Box::leak(Box::new(crate::newgrf_vehicle::TEST_TABLE)),
             ..crate::test_tables::STATION_LINKS
@@ -783,11 +775,9 @@ mod controller {
         }
         VISITS.set(Box::leak(Box::new(crate::vehicle::visits::Services {
             shared: f.game().ss,
-            station,
             loading,
             refit,
             links,
-            ..crate::test_tables::VISITS
         })));
         extern "C" fn visits() -> *const crate::vehicle::visits::Services {
             VISITS.get()
@@ -906,7 +896,6 @@ mod controller {
         let bay_station = BayStation::new();
         let mut world = crate::services::Services {
             map: crate::map_func::fixture::statics(),
-            station_pool: bay_station.station_pool,
             ..SHARED
         };
         world.movement = Box::leak(Box::new(crate::movement::MovementServices {
@@ -1788,7 +1777,7 @@ mod controller {
         }
         crate::news_func::testing::take();
         crate::window_func::testing::take();
-        let stations = crate::test_kit::leak(crate::test_kit::TestStations::new());
+        let _stations = crate::test_kit::TestStations::new();
         let vehicles = crate::test_kit::leak(crate::test_kit::TestVehicles::new());
         let mut companies = crate::test_kit::TestCompanies::new();
         companies.add(LOCAL, |_| {});
@@ -1808,7 +1797,6 @@ mod controller {
             },
         ));
         let mut shared = *map.shared();
-        shared.station_pool = stations.slot();
         shared.vehicle_pool = vehicles.slot();
         shared.company_identity = identity;
         shared.station_commands = station_commands;

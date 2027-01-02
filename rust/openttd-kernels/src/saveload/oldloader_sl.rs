@@ -24,7 +24,6 @@ use super::control::{savegame_type, set_savegame_type};
 use super::engine_sl::get_temp_data_engine;
 use super::oldloader::{OLD_MAP_SIZE, State, Threw, read_uint16, read_uint32, set_ttdp_version};
 use super::order_sl::{allocate_old_order, get_old_order, unpack_old_order};
-use super::station_sl::new_station_at;
 use super::strings_sl::{copy_from_old_name, remap_old_string_id};
 use super::town_sl::append_supplied;
 use super::vehicle_sl::{append_packet, new_vehicle_at};
@@ -1239,7 +1238,10 @@ fn load_old_station_row(ls: State, st: *mut BaseStation) -> Result<OldStation, T
 )]
 fn load_old_station(ls: State, num: i32) -> Result<bool, Threw> {
     let shared = ls.shared();
-    let Ok(st) = new_station_at(shared, StationID::from_base(num as u16)) else {
+    let Ok(st) = base_station_base::new_station_at(
+        StationID::from_base(num as u16),
+        TileIndex::INVALID_TILE,
+    ) else {
         return Err(Threw);
     };
 
@@ -1247,9 +1249,8 @@ fn load_old_station(ls: State, num: i32) -> Result<bool, Threw> {
 
     let xy = base_station_base::xy(st);
     if xy == TileIndex::from_base(0) {
-        // SAFETY: The command table names the process-lifetime station table.
-        let stations = unsafe { &*commands(shared).station };
-        (stations.delete_station)(st);
+        // SAFETY: `st` is a live station in `STATION_POOL`, not read after deletion.
+        unsafe { crate::station_lifecycle::delete_station(shared, st) };
         return Ok(true);
     }
 
@@ -2110,7 +2111,7 @@ fn load_old_vehicle(ls: State, num: i32) -> Result<bool, Threw> {
             let source_xy = if source == StationID::Invalid {
                 TileIndex::from_base(0)
             } else {
-                base_station_base::xy(Station::get(ls.shared(), source))
+                base_station_base::xy(Station::get(source))
             };
             let cp = CargoPacket::create_loaded(
                 row.cargo_count,
@@ -3007,7 +3008,6 @@ mod tests {
             });
             let shared = crate::test_kit::leak(Services {
                 map: crate::map_func::fixture::statics(),
-                station_pool: stations.slot(),
                 vehicle_pool: vehicle_pool(),
                 ..crate::test_tables::SHARED
             });

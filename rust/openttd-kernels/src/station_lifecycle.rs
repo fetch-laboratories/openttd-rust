@@ -1,9 +1,9 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
-//! Station naming, tile evolution and destruction. Native shells retain their pool
-//! identities and unmoved fields. All calls run under the game-state mutex; raw
-//! field accesses and owner borrows end before a service can reenter an owner.
+//! Station naming, tile evolution and destruction (`station.cpp`, `waypoint.cpp`). All calls
+//! run under the game-state mutex; raw field accesses and owner borrows end before a service
+//! can reenter an owner.
 #![allow(unsafe_code, clippy::cast_possible_truncation, clippy::too_many_lines)]
-use crate::base_station_base::{self, BaseStation, Station, StationPoolSource};
+use crate::base_station_base::{self, BaseStation, STATION_POOL, Station};
 use crate::cargo_type::{CargoType, is_valid_cargo_type};
 use crate::cargotype::{CargoClass, CargoClasses};
 use crate::company_func::current_company;
@@ -11,14 +11,15 @@ use crate::company_type::CompanyID;
 use crate::house::HouseZone;
 use crate::industry_map::get_industry_type;
 use crate::industry_type::IndustryType;
-use crate::industrytype::{IndustryLifeType, IndustryLifeTypes};
+use crate::industrytype::{IndustryLifeType, IndustrySpecRef};
 use crate::landscape_type::LandscapeType;
 use crate::linkgraph_type::NodeID;
-use crate::map_func::Map;
-use crate::map_func::TileTypeAccess;
+use crate::map_func::{Map, TileTypeAccess};
 use crate::math::is_inside_mm;
+use crate::random_func;
 use crate::road_map::Roadside;
 use crate::services::Services as Shared;
+use crate::services_assert::native_assert;
 use crate::settings_type::settings_game;
 use crate::station_base::GoodsEntry;
 use crate::station_cmd::StationNaming;
@@ -38,36 +39,16 @@ use crate::table::strings::{
 };
 use crate::tile_type::{TileIndex, TileType};
 use crate::vehicle::VehicleRef;
+use crate::vehicle_type::VehicleType;
+use crate::vehiclelist::{VehicleListIdentifier, VehicleListType};
 use crate::viewport::kdtree::{self, ItemID};
 use crate::viewport::mark_tile_dirty_by_tile;
 use crate::window_func::{
-    close_window_by_id, invalidate_window_classes_data, set_window_classes_dirty,
+    close_window_by_id, invalidate_window_classes_data, invalidate_window_data,
+    set_window_classes_dirty,
 };
 use crate::window_type::{WindowClass, WindowNumber};
 use crate::zoom_type::ZoomLevel;
-
-use crate::industrytype::{self, IndustrySpec};
-use crate::random_func;
-use crate::services_assert::native_assert;
-crate::abi::service_table! {
-    fn abi_service_table;
-    "OpenTTDStationLifecycleServices" ["station_lifecycle"] => pub struct Services {
-        pub catchment: &'static crate::station::CatchmentServices = &crate::test_tables::CATCHMENT,
-        pub shared: &'static Shared = &crate::test_tables::SHARED,
-    }
-}
-impl Services {
-    fn commands(&self) -> &crate::station_cmd::CommandServicesTable {
-        unsafe { &*(self.shared.station_commands)() }
-    }
-    fn map_access(&self) -> TileTypeAccess {
-        crate::map_func::World::new(self.shared).types
-    }
-    /// `GetIndustrySpec`.
-    fn spec(kind: IndustryType) -> *const IndustrySpec {
-        industrytype::get_industry_spec(kind).cast_const()
-    }
-}
 
 /// `StationNameInformation`: information to handle station action 0 property 24
 /// correctly, with default-name and industry-type sets independent.
@@ -124,7 +105,8 @@ fn cmsa_mine(tile: TileIndex, m: &TileTypeAccess) -> bool {
     let ind = crate::industry::get_by_tile(m, tile);
     let kind = crate::industry::industry_type(ind);
     /* No extractive industry */
-    if !IndustryLifeTypes::from_base(unsafe { (*Services::spec(kind)).life_type })
+    if !IndustrySpecRef::get(kind)
+        .life_type()
         .test(IndustryLifeType::Extractive)
     {
         return false;
@@ -160,25 +142,24 @@ fn cmsa_tree(tile: TileIndex, m: &TileTypeAccess) -> bool {
 fn station_name_information(
     st: *mut BaseStation,
     town: *const crate::town::Town,
-    s: &Services,
 ) -> NameInformation {
     let mut sni = NameInformation {
         used_names: [false; (STR_SV_STNAME_FALLBACK.base() - STR_SV_STNAME.base()) as usize],
         indtypes: [false; IndustryType::NUM_INDUSTRYTYPES.base() as usize],
     };
-    for other in Station::iterate(s.shared) {
+    for other in Station::iterate() {
         if other == st || base_station_base::town(other) != town {
             continue;
         }
         let indtype = base_station_base::indtype(other);
         if indtype != IndustryType::IT_INVALID {
             sni.indtypes[usize::from(indtype.base())] = true;
-            let name = unsafe { (*Services::spec(indtype)).station_name };
-            if name != STR_UNDEFINED.base() {
+            let name = IndustrySpecRef::get(indtype).station_name();
+            if name != STR_UNDEFINED {
                 /* Filter for other industrytypes with the same name */
                 for it in 0..IndustryType::NUM_INDUSTRYTYPES.base() {
-                    let indsp = Services::spec(IndustryType::from_base(it));
-                    if unsafe { (*indsp).enabled && (*indsp).station_name == name } {
+                    let indsp = IndustrySpecRef::get(IndustryType::from_base(it));
+                    if indsp.enabled() && indsp.station_name() == name {
                         sni.indtypes[usize::from(it)] = true;
                     }
                 }
@@ -205,14 +186,15 @@ pub(crate) fn generate_station_name(
     st: *mut BaseStation,
     tile: TileIndex,
     name_class: StationNaming,
-    s: &Services,
+    shared: &Shared,
 ) -> StringID {
-    let m = s.map_access();
-    let map = s.shared.map();
-    let size_y = crate::map_func::World::new(s.shared).size_y();
+    let world = crate::map_func::World::new(shared);
+    let map = world.dimensions;
+    let size_y = world.size_y();
+    let m = world.types;
     let freeform = settings_game().construction.freeform_edges.get();
     let town = base_station_base::town(st);
-    let mut sni = station_name_information(st, town, s);
+    let mut sni = station_name_information(st, town);
     let mut spiral =
         crate::spiral::square(map.tile_x(tile), map.tile_y(tile), 7, map.size_x(), size_y);
     while !spiral.is_end() {
@@ -223,8 +205,8 @@ pub(crate) fn generate_station_name(
         }
         /* If the station name is undefined it means that it doesn't name a station */
         let indtype = get_industry_type(&m, indtile);
-        let indsp = Services::spec(indtype);
-        if unsafe { (*indsp).station_name } == STR_UNDEFINED.base() {
+        let indsp = IndustrySpecRef::get(indtype);
+        if indsp.station_name() == STR_UNDEFINED {
             continue;
         }
         /* In all cases if an industry that provides a name is found two of
@@ -235,7 +217,7 @@ pub(crate) fn generate_station_name(
             continue;
         }
         /* STR_NULL means it only disables oil rig/mines */
-        if unsafe { (*indsp).station_name } != STR_NULL.base() {
+        if indsp.station_name() != STR_NULL {
             base_station_base::set_indtype(st, indtype);
             return STR_SV_STNAME_FALLBACK;
         }
@@ -349,10 +331,10 @@ pub(crate) fn add_facility(
     st: *mut BaseStation,
     new_facility_bit: StationFacility,
     facil_xy: TileIndex,
-    s: &Services,
+    shared: &Shared,
 ) {
     if base_station_base::facilities(st) == StationFacilities::EMPTY {
-        crate::station::spatial::station_move_sign(s.shared, st, facil_xy);
+        crate::station::spatial::station_move_sign(shared, st, facil_xy);
         base_station_base::set_random_bits(st, random_func::random() as u16);
     }
     base_station_base::add_facilities(st, StationFacilities::from_element(new_facility_bit));
@@ -382,13 +364,13 @@ pub(crate) fn animate_tile_station(map: &crate::map_func::World<'_>, tile: TileI
 /// original tile callbacks under the game-loop interval in world-state.md.
 pub(crate) unsafe fn tile_loop_station(
     tile: TileIndex,
-    s: &Services,
+    shared: &Shared,
     m: &TileTypeAccess,
     size_x: u32,
     size_y: u32,
 ) {
     let map = crate::map_func::Map::from_log_x(size_x.trailing_zeros());
-    let st = BaseStation::get_by_tile(&crate::map_func::World::new(s.shared), tile);
+    let st = BaseStation::get_by_tile(&crate::map_func::World::new(shared), tile);
     let trigger_road_stop_animation = || {
         crate::newgrf_roadstop::trigger_road_stop_animation(
             st,
@@ -397,7 +379,7 @@ pub(crate) unsafe fn tile_loop_station(
             CargoType::INVALID_CARGO,
         );
     };
-    match m.asserted(s.shared, move |m| {
+    match m.asserted(shared, move |m| {
         crate::station_map::get_station_type(m, tile)
     }) {
         StationType::Airport => {
@@ -427,17 +409,17 @@ pub(crate) unsafe fn tile_loop_station(
             // StationType::Oilrig (station part), StationType::Buoy.
             let world = crate::map_func::World {
                 types: m.without_native_assert(),
-                shared: s.shared,
+                shared,
                 dimensions: map,
             };
             // SAFETY: the getter lends the process-lifetime water table.
-            let water = unsafe { &*(s.shared.water_services)() };
+            let water = unsafe { &*(shared.water_services)() };
             crate::water::tile_loop_water_at(&crate::water::Flood::new(&world, water), tile);
         }
         StationType::Truck | StationType::Bus => trigger_road_stop_animation(),
         StationType::RoadWaypoint => {
             let on_snow_or_desert = || {
-                m.asserted(s.shared, move |m| {
+                m.asserted(shared, move |m| {
                     crate::station_map::is_road_waypoint_on_snow_or_desert(m, tile)
                 })
             };
@@ -457,12 +439,12 @@ pub(crate) unsafe fn tile_loop_station(
                 _ => false,
             };
             if change {
-                m.asserted(s.shared, move |m| {
+                m.asserted(shared, move |m| {
                     crate::station_map::toggle_road_waypoint_on_snow_or_desert(m, tile)
                 });
-                mark_tile_dirty_by_tile(s.shared, tile);
+                mark_tile_dirty_by_tile(shared, tile);
             }
-            let t = crate::town::spatial::closest_town_from_tile(s.shared, tile, u32::MAX);
+            let t = crate::town::spatial::closest_town_from_tile(shared, tile, u32::MAX);
             let new_zone = if t.is_null() {
                 HouseZone::TownEdge
             } else {
@@ -475,11 +457,11 @@ pub(crate) unsafe fn tile_loop_station(
             } else {
                 Roadside::Paved
             };
-            let cur_rs = m.asserted(s.shared, move |m| {
+            let cur_rs = m.asserted(shared, move |m| {
                 crate::station_map::get_road_waypoint_roadside(m, tile)
             });
             if new_rs != cur_rs {
-                m.asserted(s.shared, move |m| {
+                m.asserted(shared, move |m| {
                     crate::station_map::set_road_waypoint_roadside(
                         m,
                         tile,
@@ -490,81 +472,78 @@ pub(crate) unsafe fn tile_loop_station(
                         },
                     )
                 });
-                mark_tile_dirty_by_tile(s.shared, tile);
+                mark_tile_dirty_by_tile(shared, tile);
             }
             trigger_road_stop_animation();
         }
         _ => {}
     }
 }
-/// `Station::~Station`; the native destructor retains only member destruction.
+/// `Station::~Station` (non-cleaning path); `CleanPool()` empties each `StationCargoList` via
+/// `on_clean_base_station`.
 /// Aircraft-hangar orders need special treatment, as the hangars are part of a
 /// station (tile type `MP_STATION`) but the order type is `OT_GOTO_DEPOT`.
 /// # Safety
-/// `st` is the live station being destroyed; its native members outlive this call.
-unsafe fn station_destruct(s: &Services, st: *mut BaseStation) {
-    let c = s.commands();
-    let w = unsafe { &*c.station };
-    // SAFETY: The process-lifetime descriptor, under the game-state mutex.
-    let cleaning = unsafe { s.shared.station_pool().cleaning() };
-    if cleaning {
-        for cargo in (0..CargoType::NUM_CARGO.base()).map(CargoType::from_base) {
-            let list = GoodsEntry::cargo(base_station_base::goods(st, cargo));
-            if !list.is_null() {
-                // SAFETY: The goods entry's live list; no other reference covers it.
-                unsafe { (*list).on_clean_pool() };
-            }
-        }
-        return;
-    }
-    let visits = unsafe { &*s.catchment.visits };
+/// `st` is a live station in `STATION_POOL`, still bound at its slot.
+#[expect(
+    unsafe_code,
+    reason = "runs Station::~Station teardown over a live bound STATION_POOL record"
+)]
+unsafe fn station_destruct(
+    catchment: &crate::station::CatchmentServices,
+    shared: &Shared,
+    st: *mut BaseStation,
+) {
+    let c = crate::newgrf_station::commands(shared);
+    // SAFETY: `catchment.visits` is the process-lifetime visits service table.
+    let visits = unsafe { &*catchment.visits };
     // Every loading vehicle leaves the station.
     loop {
+        // SAFETY: `st` is live in `STATION_POOL`; `leave_station` unlinks the front entry.
         let front = unsafe { crate::station_service::loading_vehicles_begin(st) };
         if front.is_null() {
             break;
         }
+        // SAFETY: `front` is a live node in `st`'s loading queue.
         let vehicle =
             VehicleRef::of(unsafe { crate::station_service::loading_vehicles_value(front) });
         crate::vehicle::visits::leave_station(vehicle, visits);
     }
     let id = base_station_base::index(st);
     // Normal aircraft targeting this airport lose their target.
+    // SAFETY: `c.aircraft` is the process-lifetime aircraft leaves table.
     unsafe {
         crate::aircraft::invalidate_target(c.aircraft, id);
     }
-    let graphs = w.graphs;
     for cargo in 0..CargoType::NUM_CARGO.base() {
-        let graph = graphs.get(crate::station_base::goods_link_graph(
-            st,
-            CargoType::from_base(cargo),
-        ));
+        let cargo = CargoType::from_base(cargo);
+        let graph = crate::linkgraph::live::station_graph(st, cargo);
         if graph.is_null() {
             continue;
         }
         let mut node = 0;
+        // SAFETY: `graph` is live in `LINKGRAPH_POOL`; borrows end before any station mutation.
         while node < unsafe { &*graph }.size().base() {
+            // SAFETY: `node < (*graph).size()`.
             let other_id = unsafe { &*graph }.nodes[usize::from(node)].station;
-            let other = Station::get(s.shared, other_id);
-            let flows =
-                GoodsEntry::flows(base_station_base::goods(other, CargoType::from_base(cargo)));
+            let other = Station::get(other_id);
+            let flows = GoodsEntry::flows(base_station_base::goods(other, cargo));
             if !flows.is_null() {
+                // SAFETY: `flows` is the live goods entry's flow map; borrow ends on this call.
                 unsafe { &mut *flows }.erase(id);
-                let destination = crate::station_base::goods_node(st, CargoType::from_base(cargo));
+                let destination = crate::station_base::goods_node(st, cargo);
+                // SAFETY: `graph` is live and `node < (*graph).size()`.
                 let edge_live = unsafe { &*graph }.nodes[usize::from(node)]
                     .edge(destination)
                     .is_some_and(|e| {
                         e.last_update() != crate::timer_game_economy::EconomyTime::INVALID_DATE
                     });
                 if edge_live {
+                    // SAFETY: `flows` and `c.links` are live; `delete_flows` ends before rerouting.
                     unsafe {
                         (&mut *flows).delete_flows(id);
                         crate::station_service::reroute_cargo(
-                            other,
-                            CargoType::from_base(cargo),
-                            id,
-                            other_id,
-                            &*c.links,
+                            other, cargo, id, other_id, &*c.links,
                         );
                     }
                 }
@@ -575,17 +554,19 @@ unsafe fn station_destruct(s: &Services, st: *mut BaseStation) {
         unsafe {
             crate::linkgraph::live::LinkGraph::remove_node(
                 graph,
-                crate::station_base::goods_node(st, CargoType::from_base(cargo)),
-                graphs,
+                crate::station_base::goods_node(st, cargo),
             );
         }
+        // SAFETY: `graph` is still live in `LINKGRAPH_POOL` before `delete_graph`.
         if unsafe { &*graph }.size() == NodeID::from_base(0) {
             crate::linkgraph_schedule::dequeue(graph);
-            (graphs.delete_graph)(graph);
+            // SAFETY: The empty live graph is dequeued and not read after deletion.
+            unsafe { crate::linkgraph::live::delete_graph(graph) };
         }
     }
+    // SAFETY: `c.vehicle` is the process-lifetime vehicle service table.
     let vehicles = unsafe { &*c.vehicle };
-    for v in crate::vehicle_base::vehicles(s.shared) {
+    for v in crate::vehicle_base::vehicles(shared) {
         /* Forget about this station if this station is removed */
         if v.last_station_visited() == id {
             v.set_last_station_visited(StationID::Invalid);
@@ -595,8 +576,9 @@ unsafe fn station_destruct(s: &Services, st: *mut BaseStation) {
         }
     }
     /* Remove station from industries and towns that reference it. */
-    let catchment = unsafe { crate::station::Ctx::new(s.catchment) };
-    crate::station::remove_from_all_nearby_lists(st, &catchment);
+    // SAFETY: `catchment` is the process-lifetime catchment service table.
+    let catchment_ctx = unsafe { crate::station::Ctx::new(catchment) };
+    crate::station::remove_from_all_nearby_lists(st, &catchment_ctx);
     /* Clear the persistent storage. */
     crate::newgrf_storage::delete_storage(crate::station_base::Airport::psa(st));
     if base_station_base::owner(st) == CompanyID::OWNER_NONE {
@@ -631,46 +613,89 @@ unsafe fn station_destruct(s: &Services, st: *mut BaseStation) {
         }
     }
     crate::cargo_storage::CargoPacket::invalidate_all_from_station(id);
-    crate::station::spatial::remove(s.shared, id);
+    crate::station::spatial::remove(shared, id);
     kdtree::remove(ItemID::Station(id), &base_station_base::sign(st));
 }
-/// `st->sign.MarkDirty()` of `BaseStation::~BaseStation`, for the shell's destructor.
-///
-/// # Safety
-/// `st` is a live record.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_station_mark_sign_dirty(st: *const BaseStation) {
-    base_station_base::sign(st).base.mark_dirty(ZoomLevel::Max);
-}
-/// The sign's part of `Waypoint::~Waypoint`, for the shell's destructor.
-///
-/// # Safety
-/// `wp` is a live record.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_waypoint_remove_sign(wp: *const BaseStation) {
-    let id = ItemID::Waypoint(base_station_base::index(wp));
-    kdtree::remove(id, &base_station_base::sign(wp));
-}
-/// # Safety
-/// As `station_destruct`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_station_destruct(s: &Services, st: *mut BaseStation) {
-    unsafe { station_destruct(s, st) };
-}
 
-/// `AirportMaintenanceCost`: the maintenance cost of all airports of a company, for the windows,
-/// which have no table.
-#[must_use]
-pub fn airport_maintenance_cost(owner: CompanyID) -> i64 {
-    airport_maintenance_cost_with(crate::services_assert::shared(), owner)
+/// `delete st` for an ordinary (non-cleaning) station or waypoint deletion: runs derived
+/// `~Station()` / `~Waypoint()` (dispatched on private construction kind `is_waypoint`,
+/// matching original C++ virtual dispatch), then `BaseStation::~BaseStation()` while still live
+/// and bound in [`STATION_POOL`], then releases the slot in [`STATION_POOL`], and finally runs
+/// `BaseStation::PostDestructor`.
+///
+/// # Safety
+/// `st` is null or a live record in [`STATION_POOL`], not read after deletion.
+#[expect(
+    unsafe_code,
+    reason = "runs derived/base destructors and frees a live STATION_POOL record"
+)]
+pub(crate) unsafe fn delete_station(shared: &Shared, st: *mut BaseStation) {
+    if st.is_null() {
+        return;
+    }
+    let id = base_station_base::index(st);
+    // 1. Derived destructor while `st` is still live and bound.
+    if base_station_base::is_waypoint(st) {
+        // `Waypoint::~Waypoint()` (`src/waypoint.cpp`).
+        close_window_by_id(
+            WindowClass::WC_WAYPOINT_VIEW,
+            WindowNumber::from(id),
+            true,
+            0,
+        );
+        let commands = crate::newgrf_station::commands(shared);
+        // SAFETY: `commands.vehicle` and `vehicles.orders` are the process-lifetime tables.
+        let orders = unsafe {
+            let vehicles = &*commands.vehicle;
+            &*(vehicles.orders)()
+        };
+        crate::orders::remove_order_from_all_vehicles(
+            crate::order_type::OrderType::OT_GOTO_WAYPOINT,
+            crate::order_type::DestinationID::from(id),
+            false,
+            orders,
+        );
+        kdtree::remove(ItemID::Waypoint(id), &base_station_base::sign(st));
+    } else {
+        // `Station::~Station()` (`src/station.cpp`).
+        // SAFETY: `shared.station_catchment` returns the process-lifetime catchment table.
+        unsafe { station_destruct(&*(shared.station_catchment)(), shared, st) };
+    }
+    // 2. `BaseStation::~BaseStation()` while `st` is still live and bound.
+    let owner = base_station_base::owner(st);
+    for (class, vtype) in [
+        (WindowClass::WC_TRAINS_LIST, VehicleType::VEH_TRAIN),
+        (WindowClass::WC_ROADVEH_LIST, VehicleType::VEH_ROAD),
+        (WindowClass::WC_SHIPS_LIST, VehicleType::VEH_SHIP),
+        (WindowClass::WC_AIRCRAFT_LIST, VehicleType::VEH_AIRCRAFT),
+    ] {
+        let number = VehicleListIdentifier {
+            r#type: VehicleListType::VL_STATION_LIST,
+            vtype,
+            company: owner,
+            index: u32::from(id.base()),
+        }
+        .to_window_number();
+        close_window_by_id(class, number, true, 0);
+    }
+    base_station_base::sign(st).base.mark_dirty(ZoomLevel::Max);
+    // 3. Unbind, drop `BaseStation` and free its slot in `STATION_POOL`.
+    // SAFETY: `st` is a live item in `STATION_POOL`, not read after deletion.
+    unsafe { STATION_POOL.delete(st) };
+    // 4. `BaseStation::PostDestructor`: runs after the slot is freed.
+    invalidate_window_data(
+        WindowClass::WC_SELECT_STATION,
+        WindowNumber::from_base(0),
+        0,
+        false,
+    );
 }
 
 /// `AirportMaintenanceCost`: the maintenance cost of all airports of a company.
-pub(crate) fn airport_maintenance_cost_with(shared: &Shared, owner: CompanyID) -> i64 {
+#[must_use]
+pub fn airport_maintenance_cost(owner: CompanyID) -> i64 {
     let mut total: i64 = 0;
-    for st in Station::iterate(shared) {
+    for st in Station::iterate() {
         if base_station_base::owner(st) == owner
             && base_station_base::facilities(st).test(StationFacility::Airport)
         {

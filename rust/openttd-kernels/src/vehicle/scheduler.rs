@@ -69,7 +69,6 @@ pub struct Tables {
     /// entry.
     pub road_slot: *mut road_cmd::CommandSlot,
     pub scheduler: *const SchedulerServices,
-    pub station: *const station_service::World,
     pub transaction: *const fleet::transactions::Services,
     pub visits: *const super::visits::Services,
 }
@@ -258,12 +257,12 @@ fn load_stations(tables: &Tables) {
     // SAFETY: The caller's live scheduler table.
     let shared = unsafe { &*tables.scheduler }.shared();
     // The station pass.
-    for st in Station::iterate(shared) {
+    for st in Station::iterate() {
         // SAFETY: The live station and the caller's live tables.
         unsafe {
             station_service::load_station(
                 st,
-                tables.station,
+                shared,
                 tables.loading,
                 tables.visits,
                 tables.refit_cost,
@@ -463,7 +462,6 @@ crate::abi::layouts! {
         refit_temporary,
         road_slot,
         scheduler,
-        station,
         transaction,
         visits,
     };

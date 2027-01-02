@@ -173,8 +173,8 @@ impl AfterLoad<'_> {
 
     /// `for (Station *st : Station::Iterate()) for (GoodsEntry &ge : st->goods)`, each entry's
     /// station and `ge.GetData().cargo`, without the entries that have no data.
-    fn for_each_goods_entry(&self, mut body: impl FnMut(*mut BaseStation, *mut StationCargoList)) {
-        for st in Station::iterate(self.shared) {
+    fn for_each_goods_entry(mut body: impl FnMut(*mut BaseStation, *mut StationCargoList)) {
+        for st in Station::iterate() {
             for cargo in (0..CargoType::NUM_CARGO.base()).map(CargoType::from_base) {
                 let list = GoodsEntry::cargo(base_station_base::goods(st, cargo));
                 if list.is_null() {
@@ -186,8 +186,8 @@ impl AfterLoad<'_> {
     }
 
     /// `Station::IsValidID(id) ? Station::Get(id)->xy`, `None` where there is no station.
-    fn station_xy(&self, id: StationID) -> Option<TileIndex> {
-        let st = Station::get_if_valid(self.shared, id);
+    fn station_xy(id: StationID) -> Option<TileIndex> {
+        let st = Station::get_if_valid(id);
         (!st.is_null()).then(|| base_station_base::xy(st))
     }
 }
@@ -205,7 +205,8 @@ pub(crate) fn after_load(shared: &Services) {
          * to the current tile of the vehicle to prevent excessive profits
          */
         let set_source = |cp: *mut CargoPacket, fallback: TileIndex| {
-            let source = s.station_xy(StationID::from_base(read_field!(cp, first_station)));
+            let source =
+                AfterLoad::station_xy(StationID::from_base(read_field!(cp, first_station)));
             write_field!(cp, source_xy, source.unwrap_or(fallback).base());
         };
         s.for_each_vehicle(|tile, list| {
@@ -220,7 +221,7 @@ pub(crate) fn after_load(shared: &Services) {
          * station where the goods came from is already removed, the source
          * information is lost. In that case we set it to the position of this
          * station */
-        s.for_each_goods_entry(|st, list| {
+        AfterLoad::for_each_goods_entry(|st, list| {
             // SAFETY: The goods entry's live list, which the body does not change.
             for cp in unsafe { &*list }.packets() {
                 set_source(cp, base_station_base::xy(st));
@@ -232,7 +233,7 @@ pub(crate) fn after_load(shared: &Services) {
         /* CargoPacket's source should be either StationID::Invalid() or a valid station */
         for cp in CARGOPACKET_POOL.iter() {
             let first_station = StationID::from_base(read_field!(cp, first_station));
-            if !Station::is_valid_id(shared, first_station) {
+            if !Station::is_valid_id(first_station) {
                 write_field!(cp, first_station, StationID::Invalid.base());
             }
         }
@@ -246,7 +247,9 @@ pub(crate) fn after_load(shared: &Services) {
         s.for_each_vehicle(|_, list| unsafe { VehicleCargoList::invalidate_cache(list) });
 
         // SAFETY: The goods entry's live list and packets.
-        s.for_each_goods_entry(|_, list| unsafe { StationCargoList::invalidate_cache(list) });
+        AfterLoad::for_each_goods_entry(|_, list| unsafe {
+            StationCargoList::invalidate_cache(list);
+        });
     }
 
     if version_before(SaveLoadVersion::SLV_181) {
@@ -278,7 +281,7 @@ pub(crate) fn after_load(shared: &Services) {
 )]
 fn estimate_travelled(s: &AfterLoad<'_>) {
     /* Update the cargo-traveled in stations as if they arrived from the source tile. */
-    s.for_each_goods_entry(|st, list| {
+    AfterLoad::for_each_goods_entry(|st, list| {
         let map = World::new(s.shared).dimensions;
         let xy = base_station_base::xy(st);
         // SAFETY: The goods entry's live list, which the body does not change.

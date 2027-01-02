@@ -9,12 +9,6 @@
 /// Native `MAX_LENGTH_STATION_NAME_CHARS`.
 pub const MAX_LENGTH_STATION_NAME_CHARS: usize = 32;
 
-/// The opaque native `BaseStation`: the pool shell that owns a `base_station_base.rs` record.
-#[repr(C)]
-pub struct BaseStationShell {
-    _private: [u8; 0],
-}
-
 /// Native `StationID` with its full original integer domain.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]

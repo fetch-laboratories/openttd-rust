@@ -1954,7 +1954,6 @@ mod tests {
 
         let mut stations = TestStations::new();
         let map = TestMap::new(6, 6).with_shared(|sh| {
-            sh.station_pool = stations.slot();
             sh.station_catchment = catchment;
             sh.sprite_groups = sprite_groups;
         });

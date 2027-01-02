@@ -625,6 +625,8 @@ impl IndustrySpecRef {
         @public get name: StringID as base;
         /// Production rate of each cargo.
         @public get production_rate: [u8; INDUSTRY_NUM_OUTPUTS];
+        /// Default station name for stations near this industry.
+        get station_name: StringID as base;
     }
 
     /// `badges`.

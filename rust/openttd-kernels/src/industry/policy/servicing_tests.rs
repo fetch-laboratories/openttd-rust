@@ -88,7 +88,6 @@ fn the_orders_of_every_vehicle_decide_who_services_an_industry() {
     let map = TestMap::new(6, 6).with_shared(|s| {
         s.local_company = local_company;
         s.station_commands = station_commands;
-        s.station_pool = stations.slot();
         s.vehicle_pool = VEHICLES.with_borrow(TestVehicles::slot);
     });
     let shared: &'static crate::services::Services = leak(*map.shared());

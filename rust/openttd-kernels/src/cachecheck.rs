@@ -351,13 +351,12 @@ fn check_stations(shared: &Services) {
     let old_town_stations_near: Vec<_> = TOWN_POOL.iter().map(town_stations_near).collect();
     let old_industry_stations_near: Vec<_> =
         INDUSTRY_POOL.iter().map(industry_stations_near).collect();
-    let old_station_industries_near: Vec<_> = Station::iterate(shared)
-        .map(station_industries_near)
-        .collect();
+    let old_station_industries_near: Vec<_> =
+        Station::iterate().map(station_industries_near).collect();
 
     let world = World::new(shared);
     let mut commands = None;
-    for st in Station::iterate(shared) {
+    for st in Station::iterate() {
         check_station_cargo(st);
         check_docking_tiles(
             &world,
@@ -369,10 +368,7 @@ fn check_stations(shared: &Services) {
     crate::station::recompute_catchment_for_all(&crate::station::Ctx::from_shared(shared));
 
     // Check industries_near
-    for (old, st) in old_station_industries_near
-        .iter()
-        .zip(Station::iterate(shared))
-    {
+    for (old, st) in old_station_industries_near.iter().zip(Station::iterate()) {
         if station_industries_near(st) != *old {
             debug!(
                 desync,

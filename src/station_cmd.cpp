@@ -27,7 +27,6 @@
 #include "animated_tile_func.h"
 #include "station_base.h"
 #include "station_func.h"
-#include "station_kdtree.h"
 #include "roadstop_base.h"
 #include "waypoint_base.h"
 #include "debug.h"
@@ -37,7 +36,6 @@
 #include "newgrf_airporttiles.h"
 #include "order_backup.h"
 #include "newgrf_house.h"
-#include "linkgraph/linkgraph_base.h"
 #include "tunnelbridge_map.h"
 #include "station_cmd.h"
 #include "waypoint_cmd.h"
@@ -69,8 +67,6 @@
 #include "rust/company_services.h"
 #include "rust/services_road.h"
 #include "rust/vehicle_visits_ffi.h"
-#include "rust/services_linkgraph.h"
-#include "rust/station_lifecycle_ffi.h"
 #include "rust/station_resolver_ffi.h"
 #include "rust/newgrf_vehicle_ffi.h"
 
@@ -108,22 +104,13 @@ bool IsHangar(Tile t)
 
 void ClearAllStationCachedNames()
 {
-	openttd_rust_station_clear_cached_names(&GetRustSharedServices());
+	openttd_rust_station_clear_cached_names();
 }
 
-static const OpenTTDStationServices _rust_station_services = {
-	.delete_station = [](OpenTTDBaseStation *handle) noexcept -> void {
-		delete handle->shell;
-	},
-	.graphs = &GetRustLiveGraphServices(),
-	.shared = &GetRustSharedServices(),
-};
 static const OpenTTDStationLinks _rust_station_links = {
-	.graphs = &GetRustLiveGraphServices(),
 	.station_resolver = &GetStationResolverServices(),
 	.vehicle_resolver = &GetRustVehicleResolverServices(),
 };
-const OpenTTDStationServices &GetRustStationServices() noexcept { return _rust_station_services; }
 const OpenTTDStationLinks &GetRustStationLinks() noexcept { return _rust_station_links; }
 
 
@@ -177,14 +164,10 @@ void BuildOilRig(TileIndex tile)
 #include "rust/station_command_services.hpp"
 
 #include "rust/service_table_check.hpp"
-#include "abi-visit-OpenTTDStationServices.hpp"
 #include "abi-visit-OpenTTDStationCommandServices.hpp"
 #include "abi-visit-OpenTTDStationCatchmentServices.hpp"
-#include "abi-visit-OpenTTDStationLifecycleServices.hpp"
 bool CheckAbi_station_cmd()
 {
-	return AbiServicesComplete(GetRustStationLifecycleServices()) &&
-		AbiServicesComplete(GetRustStationCatchmentServices()) &&
-		AbiServicesComplete(_rust_station_services) &&
+	return AbiServicesComplete(GetRustStationCatchmentServices()) &&
 		AbiServicesComplete(GetRustStationCommandServices());
 }

@@ -335,7 +335,7 @@ impl<'a> Commands<'a> {
                 (*t).unwanted[usize::from(company.base())] = 6;
             }
             // Set all close by station ratings to 0.
-            for st in Station::iterate(self.shared) {
+            for st in Station::iterate() {
                 if base_station_base::town(st) == t && base_station_base::owner(st) == company {
                     // SAFETY: The live station, whose record holds all 64 cargo slots.
                     unsafe { crate::station_service::clear_ratings(st) };
@@ -444,7 +444,7 @@ impl<'a> Commands<'a> {
     /// Delete a town (`CmdDeleteTown`, scenario editor or worldgen only).
     fn delete_town(&self, out: &mut CommandCost, flags: DoCommandFlags, t: *mut Town) {
         // Stations refer to towns.
-        for st in Station::iterate(self.shared) {
+        for st in Station::iterate() {
             if base_station_base::town(st) == t {
                 // Non-oil rig stations are always a problem.
                 if !base_station_base::facilities(st).test(StationFacility::Airport)
@@ -461,7 +461,7 @@ impl<'a> Commands<'a> {
             }
         }
         // Waypoints refer to towns.
-        for wp in Waypoint::iterate(self.shared) {
+        for wp in Waypoint::iterate() {
             if base_station_base::town(wp) == t {
                 crate::command_func::cmd_error(out);
                 return;

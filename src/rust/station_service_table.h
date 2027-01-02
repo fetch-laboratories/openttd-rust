@@ -4,12 +4,10 @@
 #define RUST_STATION_SERVICE_TABLE_H
 #include "service_defaults.hpp"
 #include "station_service_ffi.h"
-#include "abi-table-station_service_world.h"
 
 struct OpenTTDStationResolverServices;
 struct OpenTTDVehicleResolverServices;
 struct OpenTTDStationLinks {
-	const OpenTTDLiveGraphServices *graphs;
 	const OpenTTDStationResolverServices *station_resolver;
 	const OpenTTDVehicleResolverServices *vehicle_resolver;
 };

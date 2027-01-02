@@ -8,7 +8,6 @@ struct OpenTTDLiveGraph;
 /* Game-state mutex serializes queue entries; workers never access the queues. */
 struct OpenTTDScheduleServices;
 struct OpenTTDCompanyServices;
-struct OpenTTDStationServices;
 extern "C" {
 void openttd_rust_linkgraph_job_pool_clean();
 void openttd_rust_schedule_clear();

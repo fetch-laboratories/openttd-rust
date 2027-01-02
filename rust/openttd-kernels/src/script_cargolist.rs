@@ -73,7 +73,7 @@ pub(crate) fn script_cargo_list_station_accepting(
         return;
     }
 
-    let st = Station::get(shared, station_id);
+    let st = Station::get(station_id);
     for cargo in 0..CargoType::NUM_CARGO.base() {
         let cargo = CargoType::from_base(cargo);
         if GoodsEntry::status(base_station_base::goods(st, cargo))

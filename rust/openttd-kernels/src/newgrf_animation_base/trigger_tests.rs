@@ -157,7 +157,7 @@ fn animation_table(shared: &'static crate::services::Services) -> crate::animate
 
 /// Run `f` over a map and a station pool with every resolver's table installed in
 /// the process-wide registries, which are restored after it.
-fn run(stations: &TestStations, f: impl FnOnce(&TestMap)) {
+fn run(_stations: &TestStations, f: impl FnOnce(&TestMap)) {
     let groups = leak(crate::newgrf_spritegroup::native_table(answer));
     #[cfg(test)] // tools/test-kernel-state.py reads this file without its parent.
     thread_local! {
@@ -172,7 +172,6 @@ fn run(stations: &TestStations, f: impl FnOnce(&TestMap)) {
     let map = TestMap::new(6, 6).with_shared(|s| {
         crate::viewport::testing::observe_marks(dirty);
         s.sprite_groups = sprite_groups;
-        s.station_pool = stations.slot();
     });
     let map = map.with_movement();
     crate::type_registry::reset_types();

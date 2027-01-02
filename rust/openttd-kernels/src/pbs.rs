@@ -800,7 +800,6 @@ mod tests {
             let mut stations = TestStations::new();
             stations.add(StationID::from_base(1), |_| {});
             let map = TestMap::new(6, 6).with_shared(|s| {
-                s.station_pool = stations.slot();
                 s.movement = leak(crate::test_tables::MOVEMENT);
                 s.pbs_services = pbs_services;
                 settings_game().pf.forbid_90_deg.set(FORBID_90_DEG);

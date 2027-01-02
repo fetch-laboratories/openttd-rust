@@ -360,7 +360,7 @@ impl<'a> CYapfRoad<'a> {
         if self.dest_station == StationID::Invalid {
             return std::ptr::null_mut();
         }
-        Station::get_if_valid(self.s, self.dest_station)
+        Station::get_if_valid(self.dest_station)
     }
     /// `PfDetectDestinationTile`.
     #[inline]
@@ -829,43 +829,36 @@ mod tests {
 
     use std::ptr::{self, NonNull};
 
-    thread_local! {
-        /// The pool of the stations below, their signs at tile 7 and without a tile area:
-        /// station 0, which has no road stop, and a waypoint.
-        static STATIONS: *const *const crate::pool::PoolDescriptor = {
-            use crate::base_station_base::{add_facilities, set_xy};
-            use crate::station_type::{StationFacilities, StationFacility};
-            let stations = Box::leak(Box::new(crate::test_kit::TestStations::new()));
-            for (id, facility) in [
-                (STATION, StationFacility::BusStop),
-                (WAYPOINT, StationFacility::Waypoint),
-            ] {
-                stations.add(id, |st| {
-                    set_xy(st, TileIndex::from_base(7));
-                    add_facilities(st, StationFacilities::from_element(facility));
-                });
-            }
-            stations.slot()
-        };
-    }
     const STATION: crate::station_type::StationID = crate::station_type::StationID::from_base(0);
     const WAYPOINT: crate::station_type::StationID =
         crate::station_type::StationID::from_base(4321);
     /// A 64 by 64 map with an empty allocation, with recorded native
-    /// assertions. The tables live for the test process.
-    fn shared() -> Services {
+    /// assertions, and the pool of station 0 (without road stops) and waypoint 4321,
+    /// their signs at tile 7.
+    fn shared() -> (Services, crate::test_kit::TestStations) {
+        use crate::base_station_base::{add_facilities, set_xy};
+        use crate::station_type::{StationFacilities, StationFacility};
         crate::map_func::fixture::without_tiles(6, 0, true);
         crate::services_assert::clear_failures();
+        let mut stations = crate::test_kit::TestStations::new();
+        for (id, facility) in [
+            (STATION, StationFacility::BusStop),
+            (WAYPOINT, StationFacility::Waypoint),
+        ] {
+            stations.add(id, |st| {
+                set_xy(st, TileIndex::from_base(7));
+                add_facilities(st, StationFacilities::from_element(facility));
+            });
+        }
         let movement = Box::leak(Box::new(crate::movement::MovementServices {
             ..crate::test_tables::MOVEMENT
         }));
         let s = Services {
             movement,
-            station_pool: STATIONS.with(|pool| *pool),
             ..crate::services::fixture()
         };
         movement.shared = Box::leak(Box::new(s));
-        s
+        (s, stations)
     }
     fn input() -> Input {
         Input {
@@ -932,7 +925,7 @@ mod tests {
         // (14ec60f248547d4d062a1160f0fc26d742319888), misc/binaryheap.hpp,
         // using the former native fixture's CBinaryHeapT loop. Saves do not
         // expose these intermediate ties, internal/last removals and replacements.
-        let s = shared();
+        let (s, _stations) = shared();
         let mut pf = search(&s, input());
         for estimate in [100, 100, 100, 50, 100, 200, 50, 100] {
             let mut node = CYapfRoadNode::set(
@@ -1077,7 +1070,7 @@ mod tests {
     #[test]
     fn lowered_child_estimate_records_pf_calc_estimate_assertion() {
         crate::services_assert::isolate_test!(isolate_test_record);
-        let s = shared();
+        let (s, _stations) = shared();
         let mut pf = search(&s, input());
         pf.dest_tile = TileIndex::from_base(40 + 40 * 64);
         let mut parent = CYapfRoadNode::set(
@@ -1108,7 +1101,7 @@ mod tests {
     #[test]
     fn best_origin_node_on_another_tile_records_choose_road_track_assertion() {
         crate::services_assert::isolate_test!(isolate_test_record);
-        let s = shared();
+        let (s, _stations) = shared();
         // A zeroed 64 by 64 map: every tile is `MP_CLEAR`.
         crate::map_func::fixture::install(6, 4096, 4096, true, |_, _| {});
         let mut pf = search_to(&s, input(), OrderType::OT_GOTO_STATION, 0);
@@ -1145,7 +1138,7 @@ mod tests {
     /// destination, at the tile `CalcClosestStationTile` gives for an absent area (the sign).
     #[test]
     fn a_waypoint_order_selects_its_waypoint_as_the_destination() {
-        let s = shared();
+        let (s, _stations) = shared();
         let waypoint =
             OrderType::from_underlying(OrderType::OT_GOTO_WAYPOINT.to_underlying() | 0x40);
         let mut pf = search_to(&s, input(), waypoint, 4321);
@@ -1166,7 +1159,7 @@ mod tests {
     #[test]
     fn closed_node_bettered_by_a_new_node_takes_the_native_unreachable_path() {
         crate::services_assert::isolate_test!(isolate_test_not_reached, 0);
-        let s = shared();
+        let (s, _stations) = shared();
         let destination = TileIndex::from_base(10 + 10 * 64);
         let mut pf = search(&s, input());
         pf.dest_tile = destination;
@@ -1199,7 +1192,7 @@ mod tests {
         crate::type_registry::reset_types();
         crate::type_registry::roadtypes(crate::road_type::RoadType::ROADTYPE_ROAD)
             .set_max_speed(max_speed);
-        let mut s = shared();
+        let (mut s, _stations) = shared();
         let movement = Box::leak(Box::new(crate::movement::MovementServices {
             ..crate::test_tables::MOVEMENT
         }));

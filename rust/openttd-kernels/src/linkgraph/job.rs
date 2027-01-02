@@ -852,7 +852,6 @@ mod tests {
         edge.capacity = 65536;
         edge.travel_time_sum = 0xFEDC_BA98_7654_3210;
         graph.nodes[0].edges.push(edge);
-        graph.shell = std::ptr::without_provenance_mut(1);
         let settings = LinkGraphSettings {
             recalc_time: 60,
             recalc_interval: 4,
@@ -874,7 +873,6 @@ mod tests {
         unsafe {
             let snapshot = &*(*job).graph;
             assert_ne!(std::ptr::from_ref(snapshot), &raw const graph);
-            assert!(snapshot.shell.is_null());
             assert_eq!(snapshot.index, LinkGraphID::from_base(42));
             assert_eq!(
                 LinkGraphJob::link_graph_index(job),

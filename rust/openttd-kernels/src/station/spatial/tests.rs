@@ -38,14 +38,14 @@ extern "C" fn station_commands() -> *const crate::station_cmd::CommandServicesTa
 /// The stations of [`SIGNS`] in the index, inserted in order.
 struct Signs {
     map: TestMap,
+    pool: TestStations,
     stations: Vec<*mut BaseStation>,
 }
 impl Signs {
     fn new() -> Self {
-        let pool = Box::leak(Box::new(TestStations::new()));
+        let mut pool = TestStations::new();
         let map = TestMap::new(6, 6)
             .with_shared(|s| {
-                s.station_pool = pool.slot();
                 s.station_commands = station_commands;
             })
             .with_movement();
@@ -64,7 +64,11 @@ impl Signs {
                 st
             })
             .collect();
-        Self { map, stations }
+        Self {
+            map,
+            pool,
+            stations,
+        }
     }
     /// The stations that `ForAllStationsRadius` visits, in order.
     fn visits(&self, center: TileIndex, radius: u32) -> Vec<u16> {
@@ -77,10 +81,8 @@ impl Signs {
 }
 impl Drop for Signs {
     fn drop(&mut self) {
-        rebuild_station_kdtree(&crate::services::Services {
-            station_pool: TestStations::new().slot(),
-            ..*self.map.shared()
-        });
+        self.pool.clear();
+        rebuild_station_kdtree(self.map.shared());
     }
 }
 

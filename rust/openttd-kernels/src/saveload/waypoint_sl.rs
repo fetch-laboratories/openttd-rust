@@ -31,7 +31,7 @@ use crate::direction_type::Axis;
 use crate::game_state::GameState;
 use crate::map_func::{Map, World};
 use crate::newgrf_class::ClassSpec;
-use crate::newgrf_station::{StationClass, StationClassID, StationSpec, commands};
+use crate::newgrf_station::{StationClass, StationClassID, StationSpec};
 use crate::order_type::OrderType;
 use crate::orders::{OrderRef, current_order, iterate_lists};
 use crate::rail_map::RailTileType;
@@ -197,8 +197,7 @@ fn find_tile(w: &World<'_>, wp: &OldWaypoint) -> TileIndex {
 /// Make the waypoint of the old waypoint `wp` at its tile `t`.
 #[expect(unsafe_code, reason = "extends the new record's rectangle")]
 fn make_waypoint(w: &World<'_>, wp: &OldWaypoint, t: TileIndex) -> *mut BaseStation {
-    let s = commands(w.shared);
-    let new_wp = (s.new_waypoint)(t.base());
+    let new_wp = base_station_base::new_waypoint(t);
     base_station_base::set_town(new_wp, wp.town);
     base_station_base::set_town_cn(new_wp, wp.town_cn);
     base_station_base::set_name(new_wp, ByteSpan::of(&wp.name));
@@ -249,7 +248,7 @@ fn convert(s: &Services, old_waypoints: &mut [OldWaypoint]) -> Result<(), Failur
     let w = World::new(s);
     find_specs(&w, old_waypoints);
 
-    if !BaseStation::can_allocate_item(s, old_waypoints.len()) {
+    if !BaseStation::can_allocate_item(old_waypoints.len()) {
         return Err(Failure::Error(STR_ERROR_TOO_MANY_STATIONS_LOADING));
     }
 
