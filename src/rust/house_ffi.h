@@ -17,8 +17,4 @@ struct OpenTTDCommandServices;
 
 struct OpenTTDHouseServices;
 /* Resolver and AnimationBase services live beside their native templates. */
-
-extern "C" {
-void openttd_rust_house_rebuild_caches(const OpenTTDTownLeaves *, const OpenTTDSharedServices *);
-}
 #endif /* RUST_HOUSE_FFI_H */

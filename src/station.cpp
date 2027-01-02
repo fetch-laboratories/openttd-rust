@@ -87,13 +87,6 @@ void BaseStation::PostDestructor(size_t)
 	InvalidateWindowData(WC_SELECT_STATION, 0, 0);
 }
 
-
-CommandCost StationRect::BeforeAddTile(TileIndex tile, StationRectMode mode)
-{
-	if (openttd_rust_station_rect_before_add_tile(reinterpret_cast<OpenTTDStationRect *>(this), tile.base(), mode, &GetRustStationCatchmentServices())) return CommandCost();
-	return CommandCost(STR_ERROR_STATION_TOO_SPREAD_OUT);
-}
-
 const OpenTTDStationCatchmentServices &GetRustStationCatchmentServices() noexcept
 {
 	static const OpenTTDStationCatchmentServices services = {

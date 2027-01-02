@@ -11,8 +11,8 @@
 
 use super::command_tests::{CENTRE, CLEAR_FAILS, COMPANY, Fixture, TOWN, cmd_error};
 use super::founding::{
-    CmdFoundTown, FoundTownContext, FoundingServices, TownSize, cmd_found_town, generate_towns,
-    openttd_rust_town_default_number,
+    CmdFoundTown, FoundTownContext, FoundingServices, TownSize, cmd_found_town,
+    default_towns_for_map_size_with, generate_towns,
 };
 use super::names::generate_town_name;
 use super::*;
@@ -234,7 +234,7 @@ fn the_default_number_of_towns_scales_with_the_map() {
         [0, 1, 2, 3, 4].map(|density| {
             settings_game().difficulty.number_towns.set(density);
             // SAFETY: The fixture's live tables.
-            unsafe { openttd_rust_town_default_number(s) }
+            unsafe { default_towns_for_map_size_with(s) }
         })
     };
     assert_eq!(numbers(), [1, 1, 2, 3, 65535]);
@@ -343,4 +343,117 @@ fn a_town_extends_the_other_road_types_it_may_build() {
         };
         assert!(result == expected && tile == CENTRE);
     }
+}
+
+/// `GenerateTowns` with `larger_towns == 0` skips the `city_random_offset` RNG draw and creates
+/// zero cities, while `larger_towns > 0` takes one draw for `city_random_offset` before the
+/// first town; `GetDefaultTownsForMapSize` returns `custom_town_number` on custom difficulty.
+#[test]
+#[expect(
+    unsafe_code,
+    reason = "runs generate_towns over the fixture's live tables"
+)]
+fn generate_towns_skips_city_offset_draw_and_creates_no_cities_when_larger_towns_zero() {
+    crate::language::testing::install_strings(&[]);
+    let stations = TestStations::new();
+    let fixture = Fixture::new(&stations);
+    let s = founding(&fixture);
+    let saved_larger = settings_game().economy.larger_towns.get();
+    let saved_diff = settings_game().difficulty.number_towns.get();
+    let saved_custom = settings_newgame().game_creation.custom_town_number.get();
+
+    // Custom difficulty returns `custom_town_number` directly; standard scales by map size.
+    settings_game()
+        .difficulty
+        .number_towns
+        .set(u8::try_from(super::CUSTOM_TOWN_NUMBER_DIFFICULTY).unwrap());
+    settings_newgame().game_creation.custom_town_number.set(37);
+    // SAFETY: Live fixture table.
+    assert_eq!(unsafe { default_towns_for_map_size_with(s) }, 37);
+    settings_game().difficulty.number_towns.set(0);
+    // SAFETY: Live fixture table.
+    assert_ne!(unsafe { default_towns_for_map_size_with(s) }, 37);
+
+    // Abort at the first `increase_generating_world_progress` call (PROGRESS = 1):
+    // `larger_towns == 0` consumes 0 draws; `larger_towns == 4` consumes 1 draw (city_random_offset).
+    crate::genworld::set_progress_observer(Some(observe_town_progress));
+    for (larger, expected_draws) in [(0_u8, 0_u32), (4, 1)] {
+        settings_game().economy.larger_towns.set(larger);
+        PROGRESS.set(1);
+        TOTALS.take();
+        crate::genworld::set_generating(true);
+        GAME.seed(4892);
+        // SAFETY: Live fixture table.
+        let res = unsafe {
+            generate_towns(
+                FoundTownContext {
+                    s,
+                    road: ptr::null(),
+                },
+                TownLayout::TL_ORIGINAL,
+                Some(3),
+            )
+        };
+        assert_eq!(res, Err(crate::genworld::Failure::Abort));
+        assert_eq!(GAME.taken(), expected_draws, "larger_towns={larger}");
+    }
+
+    // Running to completion with `larger_towns == 0` creates zero `larger_town` cities.
+    crate::type_registry::reset_types();
+    let res_svc = super::resolver::ResolverServices {
+        shared: fixture.shared,
+        towns: fixture.founding.growth,
+    };
+    let saved_reg = super::resolver::exchange(&raw const res_svc);
+    crate::house_definition::reset(&raw const res_svc);
+    let road_cost = FakeCost::new();
+    let road_ret = FakeCost::new();
+    let road_ctx = leak(crate::road_cmd::CommandContext {
+        services: leak(crate::road_cmd::RoadCommandServices {
+            rail_commands: leak(crate::rail_cmd::RailCommandServices {
+                shared: fixture.shared,
+                cost: &crate::test_kit::FAKE_COMMAND_COSTS,
+                command: fixture.founding.command,
+                train: leak(crate::test_tables::TRAIN_LEAVES),
+            }),
+            ..crate::road_cmd::RoadCommandServices::TEST_TABLE
+        }),
+        cost: road_cost.as_ptr(),
+        ret: road_ret.as_ptr(),
+    });
+    crate::genworld::set_progress_observer(None);
+    settings_game().economy.larger_towns.set(0);
+    TOWN_POOL.clean();
+    // SAFETY: Serialized test init of building counts after clearing town pool.
+    unsafe {
+        super::resolver::initialize_building_counts(
+            ptr::null_mut(),
+            usize::from(crate::house::NEW_HOUSE_OFFSET),
+        );
+    }
+    crate::genworld::set_generating(true);
+    GAME.seed(4892);
+    // SAFETY: Live fixture table and road context.
+    let ok = unsafe {
+        generate_towns(
+            FoundTownContext { s, road: road_ctx },
+            TownLayout::TL_ORIGINAL,
+            Some(3),
+        )
+    };
+    assert_eq!(ok, Ok(true));
+    assert!(TOWN_POOL.num_items() >= 1);
+    for t in TOWN_POOL.iter() {
+        // SAFETY: Live town allocated by generate_towns.
+        assert!(!unsafe { (*t).larger_town });
+    }
+
+    crate::house_definition::reset(saved_reg);
+    super::resolver::exchange(saved_reg);
+    settings_game().economy.larger_towns.set(saved_larger);
+    settings_game().difficulty.number_towns.set(saved_diff);
+    settings_newgame()
+        .game_creation
+        .custom_town_number
+        .set(saved_custom);
 }

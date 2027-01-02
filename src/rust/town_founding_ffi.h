@@ -25,9 +25,4 @@ struct OpenTTDTownCommandServices;
 /** Defined in the generated table header, which only the C++ that fills it includes. */
 struct OpenTTDTownFoundingServices;
 const OpenTTDTownFoundingServices &GetRustTownFoundingServices() noexcept;
-extern "C" {
-uint openttd_rust_town_default_number(const OpenTTDTownFoundingServices *);
-uint8_t openttd_rust_town_generate_abi(const OpenTTDTownFoundingServices *, const OpenTTDRoadCommandContext *, TownLayout, bool, uint);
-extern "C++" inline bool openttd_rust_town_generate(const OpenTTDTownFoundingServices *a0, const OpenTTDRoadCommandContext *a1, TownLayout a2, bool a3, uint a4) { return openttd_rust_town_generate_abi(a0, a1, a2, a3, a4) != 0; }
-}
 #endif /* RUST_TOWN_FOUNDING_FFI_H */

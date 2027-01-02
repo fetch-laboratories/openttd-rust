@@ -364,7 +364,6 @@ add_files(
     town.h
     town_cmd.cpp
     town_cmd.h
-    town_map.h
     town_type.h
     townname.cpp
     townname_func.h

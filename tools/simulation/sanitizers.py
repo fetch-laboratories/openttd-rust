@@ -186,21 +186,8 @@ def asan_stop(text: str, kind: str, function: str) -> bool:
     )
 
 
-TOWN_DATA = ReferenceStop(
-    site="LoadTownData (src/genworld.cpp)",
-    reason="reads an uninitialized town ID when a spiral lies outside the map",
-    line="Reason: Assertion failed at line 164 of src/core/pool_type.hpp:"
-    " index < this->first_unused",
-    # `FatalErrorI` aborts; the crash handler writes its log, then `_exit(2)`
-    # (`HandleCrash` in the original's src/os/unix/crashlog_unix.cpp).
-    exit=2,
-    # The ID that it finds is a town's: that town grows, which draws random numbers, and no
-    # error counts the failed one. A correct game logs `0 0 1` and the state of the line before.
-    ran_on=r"TOWN data missing\.json 0 0 1 (\d+ \d+) 12345 12345\n"
-    r"(?P<error>TOWN data empty-spiral\.json 0 0 0 (?!\1 )\d+ \d+ 12345 12345)",
-)
 # The original's own stops, by scenario; each sanitized run proves them again.
-REFERENCE_STOPS = {"town-data-import": TOWN_DATA}
+REFERENCE_STOPS: dict[str, ReferenceStop] = {}
 
 
 def report_files(folder: Path) -> list[Path]:

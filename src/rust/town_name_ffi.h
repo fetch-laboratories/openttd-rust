@@ -18,8 +18,6 @@
 struct Randomizer;
 struct OpenTTDTownNames;
 extern "C" {
-uint8_t openttd_rust_town_verify_name_abi(uint32_t, const TownNameParams *, OpenTTDTownNames *);
-extern "C++" inline bool openttd_rust_town_verify_name(uint32_t a0, const TownNameParams *a1, OpenTTDTownNames *a2) { return openttd_rust_town_verify_name_abi(a0, a1, a2) != 0; }
 uint8_t openttd_rust_town_generate_name_abi(Randomizer *, uint32_t *, const TownNameParams *, OpenTTDTownNames *);
 extern "C++" inline bool openttd_rust_town_generate_name(Randomizer *a0, uint32_t *a1, const TownNameParams *a2, OpenTTDTownNames *a3) { return openttd_rust_town_generate_name_abi(a0, a1, a2, a3) != 0; }
 OpenTTDTownNames *openttd_rust_town_names_new();

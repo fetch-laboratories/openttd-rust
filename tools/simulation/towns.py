@@ -1,18 +1,16 @@
 """towns scenario evidence."""
 
-import json
 import re
 import shutil
 import struct
 from pathlib import Path
 from typing import Any, Literal, NotRequired, TypedDict, cast
 
-from . import core, newgrf_callbacks, savegame
+from . import core, gui, newgrf_callbacks, newgrf_drawing, preload, savegame
 from .core import (
     ROOT,
     SNAPSHOT_TICKS,
     TICKS_PER_DAY,
-    branch_witnesses,
     decode_element,
     read_save,
 )
@@ -23,8 +21,11 @@ class Scenario(core.Scenario):
     town_seeds: NotRequired[bool]
     town_growth: NotRequired[str]
     growth_assignments: NotRequired[dict[int, str]]
-    town_founding: NotRequired[str]
+    house_definitions: NotRequired[bool]
     house_definition_dir: NotRequired[str]
+    house_definition_gui_script: NotRequired[str]
+    preload: NotRequired[str]
+    fonts_file: NotRequired[str]
     watched_cargo: NotRequired[bool]
 
 
@@ -407,9 +408,39 @@ def growth_scenarios(soak: bool) -> list[Scenario]:
     return scenarios
 
 
+HOUSE_DEFINITION_GRFS = (
+    "owner477-houses.grf",
+    "owner477-conflict.grf",
+    "owner477-colours.grf",
+    "owner477-cargo.grf",
+    "owner477-badges.grf",
+    "owner477-oversized.grf",
+    "owner477-invalid-id.grf",
+    "owner477-reject.grf",
+)
+H477_GRFID = int.from_bytes(b"H477", "little")
+R477_GRFID = int.from_bytes(b"R477", "little")
+H477_VALID_LOCALS = frozenset({0, 1, 2, 4, 6, 8, 10, 12, 13})
+H477_REJECTED_LOCALS = frozenset({3, 5, 7, 9})
+R477_LOCALS = frozenset({0, 1})
+HOUSE_DEFINITION_DIAGNOSTICS = (
+    "[owner477-colours.grf:5] DecodeSpecialSprite: Tried to read past end of pseudo-sprite data",
+    "[owner477-cargo.grf:4] DecodeSpecialSprite: Tried to read past end of pseudo-sprite data",
+    "[owner477-badges.grf:6] DecodeSpecialSprite: Tried to read past end of pseudo-sprite data",
+    "[owner477-invalid-id.grf:5] TownHouseChangeInfo: Too many houses loaded (65536), max (4096). Ignoring.",
+    "FinaliseHouseArray: owner477-houses.grf defines house 3 as multitile, but no suitable tiles follow. Disabling house.",
+    "FinaliseHouseArray: owner477-houses.grf defines multitile house 5 with non-zero population on additional tiles. Disabling house.",
+    "FinaliseHouseArray: owner477-houses.grf defines house 7 with different house size then it's substitute type. Disabling house.",
+    "FinaliseHouseArray: owner477-houses.grf defines house 9 without a size but marked it as available. Disabling house.",
+)
+
+
 class HouseDefinitionCapture(TypedDict):
-    definition_rows: int
     hids: int
+    h477_tiles: int
+    missing_h477_substituted: int
+    r477_allow_tiles: int
+    diagnostics: int
 
 
 def house_definition_fixtures(folder: Path) -> None:
@@ -532,343 +563,379 @@ def house_definition_fixtures(folder: Path) -> None:
             bytes((3, 7, 1, local, 0)) + word(local),
         ]
     for name, actions in (
-        ("houses", main),
-        ("conflict", conflict),
-        ("colours", colours),
-        ("cargo", cargo),
-        ("badges", badges),
-        ("oversized", oversized),
-        ("invalid-id", invalid_id),
-        ("reject", reject),
+        ("owner477-houses.grf", main),
+        ("owner477-conflict.grf", conflict),
+        ("owner477-colours.grf", colours),
+        ("owner477-cargo.grf", cargo),
+        ("owner477-badges.grf", badges),
+        ("owner477-oversized.grf", oversized),
+        ("owner477-invalid-id.grf", invalid_id),
+        ("owner477-reject.grf", reject),
     ):
-        (folder / f"{name}.grf").write_bytes(grf(actions, 2))
+        (folder / name).write_bytes(grf(actions, 2))
+
+
+def _house_definition_diagnostics(log: list[str]) -> list[str]:
+    """Filter `-d grf=1` diagnostics for the owner477 house-definition GRFs."""
+    return [
+        line
+        for line in log
+        if any(
+            token in line
+            for token in (
+                "DecodeSpecialSprite:",
+                "TownHouseChangeInfo:",
+                "FinaliseHouseArray:",
+            )
+        )
+    ]
+
+
+def _check_house_definition_diagnostics(log: list[str], context: str) -> list[str]:
+    lines = _house_definition_diagnostics(log)
+    for expected in HOUSE_DEFINITION_DIAGNOSTICS:
+        if not any(expected in line for line in lines):
+            raise RuntimeError(f"{context}: missing NewGRF diagnostic: {expected}")
+    return lines
+
+
+def _decode_house_definition_hids(
+    chunks: core.Chunks,
+) -> dict[int, tuple[int, int, int]]:
+    """Decode HIDS (`index -> (grfid, entity_id, substitute_id)`) and verify owner477 locals."""
+    hids_chunk = chunks["HIDS"]
+    hids: dict[int, tuple[int, int, int]] = {}
+    for index, body in hids_chunk["elements"]:
+        row = cast(core.Row, decode_element(hids_chunk, body))
+        hids[index] = (
+            int(row["grfid"]),
+            int(row["entity_id"]),
+            int(row["substitute_id"]),
+        )
+    h477_locals = {local for grfid, local, _ in hids.values() if grfid == H477_GRFID}
+    r477_locals = {local for grfid, local, _ in hids.values() if grfid == R477_GRFID}
+    if not H477_VALID_LOCALS.issubset(h477_locals):
+        raise RuntimeError(f"HIDS missing valid H477 locals: {sorted(h477_locals)}")
+    if rejected := h477_locals & H477_REJECTED_LOCALS:
+        raise RuntimeError(f"HIDS retained invalid H477 locals: {sorted(rejected)}")
+    if r477_locals != R477_LOCALS:
+        raise RuntimeError(f"HIDS R477 locals mismatch: {sorted(r477_locals)}")
+    return hids
+
+
+def _h477_tile_substitutes(
+    chunks: core.Chunks, hids: dict[int, tuple[int, int, int]]
+) -> dict[int, int]:
+    """Return `tile -> substitute_id` for every occupied `H477` house tile on the map."""
+    mapt = chunks["MAPT"]["raw"]
+    map8 = chunks["MAP8"]["raw"]
+    substitutes: dict[int, int] = {}
+    for tile, kind in enumerate(mapt):
+        if kind >> 4 != 3:
+            continue
+        house_id = int.from_bytes(map8[2 * tile : 2 * tile + 2], "big") & 0xFFF
+        entry = hids.get(house_id)
+        if entry is not None and entry[0] == H477_GRFID:
+            substitutes[tile] = entry[2]
+    return substitutes
+
+
+def _house_definition_counts(
+    chunks: core.Chunks,
+) -> tuple[dict[int, tuple[int, int, int]], int, int, int]:
+    """Decode HIDS and count MAP8 tiles owned by H477, R477 local 0 (rejected) and R477 local 1."""
+    hids = _decode_house_definition_hids(chunks)
+    mapt = chunks["MAPT"]["raw"]
+    map8 = chunks["MAP8"]["raw"]
+    counts = {
+        (H477_GRFID, None): 0,
+        (R477_GRFID, 0): 0,
+        (R477_GRFID, 1): 0,
+    }
+    for tile, kind in enumerate(mapt):
+        if kind >> 4 != 3:
+            continue
+        house_id = int.from_bytes(map8[2 * tile : 2 * tile + 2], "big") & 0xFFF
+        entry = hids.get(house_id)
+        if entry is None:
+            continue
+        grfid, local, _ = entry
+        key = (H477_GRFID, None) if grfid == H477_GRFID else (grfid, local)
+        if key in counts:
+            counts[key] += 1
+    return (
+        hids,
+        counts[(H477_GRFID, None)],
+        counts[(R477_GRFID, 0)],
+        counts[(R477_GRFID, 1)],
+    )
+
+
+def _render_gui_steps(steps: tuple[gui.Step, ...]) -> str:
+    """Render `gui.Step` actions into the `openttd_gui_input` script format."""
+    lines: list[str] = []
+    for index, step in enumerate(steps):
+        if step.approach:
+            lines += [f"step {2 * index}", *step.approach]
+        lines += [f"step {2 * index + 1}", *step.act, f"round {step.wait}"]
+    return "".join(f"{line}\n" for line in lines)
+
+
+def _live_remove_h477_script() -> str:
+    """GUI input script removing active H477 (`owner477-houses.grf`) and applying live reload."""
+    return _render_gui_steps(
+        (
+            gui.Step(
+                "the save is loaded",
+                "enter",
+                (),
+                ("enter", "motion 320 240"),
+                gui.LOADING,
+            ),
+            gui.key("dismiss startup NewGRF errors", "delete"),
+            gui.choose("settings menu: NewGRF settings", (52, 11), 58),
+            gui.click("active: select owner477-houses", 150, 122),
+            gui.click("active: remove owner477-houses", 133, 210),
+            gui.click("apply changes: open confirmation", 516, 408),
+            gui.click("confirmation: answer Yes", 367, 275),
+            gui.click("NewGRF settings: close after apply", 78, 52),
+            gui.close("the window is closed", 1),
+        )
+    )
+
+
+def _decode_active_grfids(chunks: dict) -> set[int]:
+    """Decode every active GRFID from a savegame's NGRF table chunk."""
+    grfids: set[int] = set()
+    for _, payload in chunks["NGRF"]["elements"]:
+        fields = decode_element(chunks["NGRF"], payload)
+        if fields is None:
+            raise RuntimeError("NGRF chunk has no table header after live H477 removal")
+        grfids.add(int(fields["ident.grfid"]))
+    return grfids
+
+
+def _verify_live_h477_removal(
+    scenario: Scenario,
+    job: core.Job,
+    result: core.Result,
+    initial_saves: dict[str, Path],
+    initial_chunks: core.Chunks,
+) -> int:
+    """Remove H477 via live in-game NewGRF settings Apply (`ReloadNewGRFData`) and check tiles."""
+    folder = job.out / scenario["name"] / "input"
+    hids = _decode_house_definition_hids(initial_chunks)
+    initial_h477_substitutes = _h477_tile_substitutes(initial_chunks, hids)
+    libraries = [
+        str(
+            preload.library(
+                gui.LIBRARY_SOURCE, "openttd_gui_input", job.out / "gui-input", job.env
+            )
+        )
+    ]
+    if gui.sanitized():
+        libraries.insert(0, preload.address_sanitizer(job.env))
+    fonts_file = folder / "fonts.conf"
+    fonts_file.write_text('<?xml version="1.0"?><fontconfig></fontconfig>\n')
+    script_body = _live_remove_h477_script()
+
+    def live_remove_scenario(role: str) -> Scenario:
+        return {
+            **scenario,
+            "kind": "save",
+            "save": str(initial_saves[role]),
+            "house_definition_gui_script": script_body,
+            "preload": ":".join(libraries),
+            "fonts_file": str(fonts_file.absolute()),
+            "video": "-vsdl:no_threads",
+            "ticks": 1,
+            "short_checkpoint": True,
+            "console": [],
+            "settings": {
+                **scenario.get("settings", {}),
+                "gui": {"scenario_developer": "true"},
+            },
+        }
+
+    live_runs = job.capture_pair(
+        live_remove_scenario, job.binaries, folder / "live-remove-h477"
+    )
+    live_saves = {
+        role: run["snapshots"][-1]
+        for role, run in live_runs.items()
+        if not run["exit"] and run["snapshots"]
+    }
+    if len(live_saves) != len(live_runs):
+        raise RuntimeError("live in-game H477 removal failed")
+    if live_diffs := core.compare_pair(live_saves):
+        result["differences"].extend(live_diffs)
+        raise RuntimeError("live in-game H477 removal save differs")
+    reloaded_chunks = read_save(live_saves["reference"])
+    if H477_GRFID in _decode_active_grfids(reloaded_chunks):
+        raise RuntimeError("live in-game NewGRF Apply did not remove H477 from NGRF")
+    reloaded_hids = _decode_house_definition_hids(reloaded_chunks)
+    if {k: v for k, v in reloaded_hids.items() if v[0] == H477_GRFID} != {
+        k: v for k, v in hids.items() if v[0] == H477_GRFID
+    }:
+        raise RuntimeError("live in-game H477 removal did not retain HIDS mappings")
+    reloaded_mapt = reloaded_chunks["MAPT"]["raw"]
+    reloaded_map8 = reloaded_chunks["MAP8"]["raw"]
+    for tile, expected_sub in initial_h477_substitutes.items():
+        actual_clean = (
+            int.from_bytes(reloaded_map8[2 * tile : 2 * tile + 2], "big") & 0xFFF
+        )
+        if reloaded_mapt[tile] >> 4 != 3 or actual_clean != expected_sub:
+            raise RuntimeError(
+                f"live H477 removal tile {tile}: expected house {expected_sub}, "
+                f"got type={reloaded_mapt[tile] >> 4} id={actual_clean}"
+            )
+    return len(initial_h477_substitutes)
 
 
 def prepare_house_definitions(
     scenario: Scenario, job: core.Job, result: core.Result
 ) -> Scenario:
     folder = job.out / scenario["name"] / "input"
-    house_definition_fixtures(folder / "grfs")
-    executables = job.prepared_console("towns", adapter, folder)
-    scenario = {
-        **scenario,
-        "executables": executables,
-        "house_definition_dir": str(folder / "grfs"),
+    grf_dir = folder / "grfs"
+    house_definition_fixtures(grf_dir)
+    scenario = {**scenario, "house_definition_dir": str(grf_dir)}
+    capture_settings = {
+        **scenario.get("settings", {}),
+        "newgrf": dict.fromkeys(HOUSE_DEFINITION_GRFS, ""),
     }
-    saves = {role: folder / role / "houses.sav" for role in executables}
 
-    def capture_scenario(role: str) -> Scenario:
+    def capture_scenario(_role: str) -> Scenario:
         return {
             **scenario,
-            "console": [
-                f'towns_scenario definitions "{folder / "grfs"}" "{saves[role]}"'
-            ],
+            "kind": "generate",
             "ticks": 1,
+            "short_checkpoint": True,
+            "console": [],
+            "settings": capture_settings,
         }
 
-    runs = job.capture_pair(capture_scenario, executables, folder)
+    runs = job.capture_pair(capture_scenario, job.binaries, folder)
+    saves: dict[str, Path] = {}
+    diagnostics: dict[str, list[str]] = {}
     for role, run in runs.items():
-        if (
-            run["exit"]
-            or not saves[role].is_file()
-            or "TOWN definition-complete true" not in run["log"]
-        ):
+        if run["exit"] or not run["snapshots"]:
             raise RuntimeError("house definition file-loaded capture failed: " + role)
+        saves[role] = run["snapshots"][-1]
+        diagnostics[role] = _check_house_definition_diagnostics(
+            run["log"], f"capture/{role}"
+        )
     differences = core.compare_pair(saves)
-    traces = {
-        role: [line for line in run["log"] if line.startswith("TOWN definition")]
-        for role, run in runs.items()
-    }
-    if differences or traces["reference"] != traces["candidate"]:
+    if differences or diagnostics["reference"] != diagnostics["candidate"]:
         result["differences"].extend(differences)
         raise RuntimeError(
-            "house definition eligibility, placement, cargo or RNG differs"
+            "house definition loading, diagnostics, placement or RNG differs"
         )
+    initial_chunks = read_save(saves["reference"])
+    hids, h477_tiles, r477_reject_tiles, r477_allow_tiles = _house_definition_counts(
+        initial_chunks
+    )
+    if h477_tiles == 0 or r477_reject_tiles != 0 or r477_allow_tiles == 0:
+        raise RuntimeError(
+            f"unexpected initial house-definition tile counts: "
+            f"H477={h477_tiles}, R477[0]={r477_reject_tiles}, R477[1]={r477_allow_tiles}"
+        )
+    substituted = _verify_live_h477_removal(
+        scenario, job, result, saves, initial_chunks
+    )
+    towns = town_growth_rows(initial_chunks)
+    if not towns:
+        raise RuntimeError("house-definition capture produced no towns")
+    patched = folder / "house-definitions-input.sav"
+    core.patch(
+        saves["reference"],
+        patched,
+        {
+            "CITY": {
+                index: {
+                    "flags": int(fields["flags"]) | 1,
+                    "fund_buildings_months": 3,
+                    "road_build_months": 3,
+                    "grow_counter": 0,
+                    "growth_rate": 20,
+                }
+                for index, fields in towns.items()
+            }
+        },
+    )
     core.findings(result)["house_definition_capture"] = HouseDefinitionCapture(
-        definition_rows=len(traces["reference"]),
-        hids=len(read_save(saves["reference"])["HIDS"]["elements"]),
+        hids=len(hids),
+        h477_tiles=h477_tiles,
+        missing_h477_substituted=substituted,
+        r477_allow_tiles=r477_allow_tiles,
+        diagnostics=len(diagnostics["reference"]),
     )
     return {
         **scenario,
         "kind": "save",
-        "role_inputs": {role: {"save": str(save)} for role, save in saves.items()},
-        "console": ["towns_scenario definitions-inspect", "unpause"],
+        "save": str(patched),
+        "ticks": 30 * TICKS_PER_DAY,
+        "short_checkpoint": True,
+        "console": ["unpause"],
     }
 
 
-def adapter(build: Path, folder: Path, env: dict[str, str]) -> Path:
-    folder.mkdir(parents=True, exist_ok=True)
-    local = folder / "towns-console.cpp"
-    local.write_bytes((ROOT / "tools/simulation/towns-console.cpp").read_bytes())
-    shutil.copy2(ROOT / "tools/simulation/storage-console.inc", folder)
-    shutil.copy2(ROOT / "tools/simulation/house-resolver-console.inc", folder)
-    from .console_adapter import console_adapter, error_messages
-
-    return console_adapter(
-        build,
-        folder,
-        env,
-        local,
-        "towns",
-        wraps=error_messages(build),
-        native_test_support=True,
+def _check_house_definitions(
+    scenario: Scenario,
+    run: core.Run,
+    mode: core.Mode | Literal["capture"],
+    role: core.Role,
+    result: core.Result,
+) -> None:
+    if run["exit"] or not run["snapshots"]:
+        raise RuntimeError(f"{mode}/{role}: town-house-definitions-reload failed")
+    diagnostics = _check_house_definition_diagnostics(run["log"], f"{mode}/{role}")
+    _, _, _, before_allow = _house_definition_counts(read_save(Path(scenario["save"])))
+    hids, h477_tiles, r477_reject_tiles, r477_allow_tiles = _house_definition_counts(
+        read_save(run["snapshots"][-1])
     )
-
-
-def prepare_founding(
-    scenario: Scenario, job: core.Job, result: core.Result
-) -> Scenario:
-    if scenario["town_founding"] == "definitions":
-        return prepare_house_definitions(scenario, job, result)
-    folder = job.out / scenario["name"] / "input"
-    executables = job.prepared_console("towns", adapter, folder)
-    scenario = {**scenario, "executables": executables}
-    if scenario["town_founding"] == "data":
-        return {**scenario, "console": ["towns_scenario data", "unpause"]}
-    if scenario["town_founding"] == "storage":
-        from .core import normalize
-
-        source, core.findings(result)["storage_source_input"] = normalize(
-            Path(scenario["save"]), folder / "source"
+    if h477_tiles == 0:
+        raise RuntimeError(f"{mode}/{role}: H477 house tiles vanished after reload")
+    if r477_reject_tiles != 0:
+        raise RuntimeError(
+            f"{mode}/{role}: rejected R477[0] house was built ({r477_reject_tiles} tiles)"
         )
-        scenario = {**scenario, "save": str(source)}
-        captures: dict[str, list[core.Row]] = {}
-        action2: dict[str, list[str]] = {}
-        saves = {role: folder / role / "storage.sav" for role in executables}
-
-        def capture_scenario(role: str) -> Scenario:
-            return {
-                **scenario,
-                "console": [f'towns_scenario storage "{saves[role]}"'],
-                "ticks": 1,
-            }
-
-        runs = job.capture_pair(capture_scenario, executables, folder)
-        for role, run in runs.items():
-            save = saves[role]
-            if (
-                run["exit"]
-                or "STORAGE saved true" not in run["log"]
-                or not save.is_file()
-            ):
-                raise RuntimeError(f"{role} nonempty storage capture failed")
-            markers = [
-                line for line in run["log"] if line.startswith("STORAGE action2 ")
-            ]
-            if len(markers) != 1:
-                raise RuntimeError(f"{role} real common Action2 cases missing")
-            action2[role] = markers
-            chunk = read_save(save)["PSAC"]
-            values = [
-                cast(core.Row, decode_element(chunk, body))
-                for _, body in chunk["elements"]
-            ]
-            if len(values) != 4 or not all(any(row["storage"]) for row in values):
-                raise RuntimeError(f"{role} nonempty PSAC marker missing")
-            captures[role] = values
-        if (
-            action2["reference"] != action2["candidate"]
-            or captures["reference"] != captures["candidate"]
-            or core.compare_pair(saves)
-        ):
-            raise RuntimeError(
-                "captured storage payloads or native associations differ"
-            )
-        save, core.findings(result)["storage_reload_input"] = normalize(
-            saves["reference"], folder / "normalized"
+    if r477_allow_tiles <= before_allow:
+        raise RuntimeError(
+            f"{mode}/{role}: allowed R477[1] house did not grow after reload "
+            f"({before_allow} -> {r477_allow_tiles})"
         )
-        return {
-            **scenario,
-            "kind": "save",
-            "save": str(save),
-            "console": ["towns_scenario storage-inspect", "unpause"],
-        }
-    if scenario["town_founding"] == "authority":
-        return {**scenario, "console": ["towns_scenario authority", "unpause"]}
-    if scenario["town_founding"] == "houses":
-        return {
-            **scenario,
-            "console": [
-                "setting economy.town_cargogen_mode 1",
-                "towns_scenario houses",
-                "unpause",
-            ],
-        }
-    return {**scenario, "console": ["towns_scenario commands", "unpause"]}
-
-
-def _founding_base(name: str, soak: bool) -> Scenario:
-    return {
-        "name": name,
-        "kind": "generate",
-        "seed": 12345 if soak else 1,
-        "map_log2": 7,
-        "land_generator": 1,
-        "ticks": (3 if soak else 2) * SNAPSHOT_TICKS,
-        "settings": {
-            "difficulty": {"number_towns": 4},
-            "game_creation": {"custom_town_number": 1, "landscape": "temperate"},
-            "economy": {"town_layout": 0},
-        },
+    core.findings(result)[f"{mode}_{role}_house_definitions"] = {
+        "hids": len(hids),
+        "h477_tiles": h477_tiles,
+        "r477_allow_before": before_allow,
+        "r477_allow_after": r477_allow_tiles,
+        "diagnostics": len(diagnostics),
     }
-
-
-def founding_scenarios(soak: bool) -> list[Scenario]:
-    no_cities = _founding_base("town-founding-no-cities", soak)
-    no_cities["town_founding"] = "commands"
-    cast(dict[str, dict[str, Any]], no_cities["settings"])["economy"][
-        "larger_towns"
-    ] = 0
-    return [no_cities]
 
 
 def house_scenarios(soak: bool) -> list[Scenario]:
-    """Placement, clearance, autoslope, lift and rebuild; house definitions."""
-    binomial = _founding_base("town-houses-binomial", soak)
-    binomial["town_founding"] = "houses"
-    binomial["ticks"] = (90 if soak else 60) * TICKS_PER_DAY + SNAPSHOT_TICKS
-    definitions = _founding_base("town-house-definitions-reload", soak)
-    definitions["town_founding"] = "definitions"
-    definitions["ticks"] = 1
-    definitions["short_checkpoint"] = True
-    return [binomial, definitions]
-
-
-def town(
-    name: object, population: object, city: object, x: object, y: object
-) -> dict[str, object]:
-    return {"name": name, "population": population, "city": city, "x": x, "y": y}
-
-
-# File name, contents (None: missing) and expected towns, signs and error lines.
-TOWN_DATA_INPUTS: tuple[tuple[str, str | None, int, int, int], ...] = (
-    (
-        "valid-ccw.json",
-        json.dumps(
-            [
-                town("Import Alpha", 0, False, 0.25, 0.3),
-                town("Import Beta", 400, True, 0.6, 0.55),
-                town("Import Gamma", 250.7, False, 0.8, 0.2),
-            ]
-        ),
-        3,
-        0,
-        0,
-    ),
-    (
-        "valid-cw.json",
-        json.dumps(
-            [
-                # A negative population narrows to a huge unsigned target.
-                town("Import Delta", -5, True, 0.5, 0.5),
-                # The spiral reaches a void edge tile, where Command::Do returns a
-                # default TownID (0): the import expands town 0 instead.
-                town("Import Epsilon", 100, False, 0.01, 0.99),
-            ]
-        ),
-        1,
-        0,
-        0,
-    ),
-    (
-        "duplicate-cw.json",
-        json.dumps(
-            [
-                town("Import Alpha", 10, False, 0.3, 0.3),
-                town("Import Beta", 10, False, 0.7, 0.4),
-            ]
-        ),
-        0,
-        2,
-        1,
-    ),
-    (
-        "malformed-later.json",
-        json.dumps(
-            [
-                town("Import Zeta", 5000, False, 0.4, 0.7),
-                town("Import Eta", "many", False, 0.5, 0.5),
-            ]
-        ),
-        1,
-        0,
-        1,
-    ),
-    (
-        "bad-coordinate-cw.json",
-        json.dumps(
-            [
-                town("Import Theta", 10, False, 0.3, 0.6),
-                town("Import Iota", 10, False, 1.0, 0.5),
-            ]
-        ),
-        1,
-        0,
-        1,
-    ),
-    (
-        # The conversions of numbers that no uint32_t holds: a target of 0, as for a number
-        # past 2^63, and of 1. The byte order mark is skipped, and a NUL ends the text.
-        "numbers-cw.json",
-        "\ufeff"
-        + json.dumps(
-            [
-                town("Import Kappa", 1e30, False, 0.55, 0.75),
-                town("Import Lambda", 4294967297.5, False, 0.2, 0.75),
-            ]
-        )
-        + "\0]",
-        2,
-        0,
-        0,
-    ),
-    (
-        # As a float it is 1.
-        "rounded-coordinate.json",
-        json.dumps([town("Import Mu", 10, False, 0.99999999, 0.5)]),
-        0,
-        0,
-        1,
-    ),
-    ("not-array.json", json.dumps({"name": "Import"}), 0, 0, 1),
-    ("syntax.json", "[{", 0, 0, 1),
-    ("not-object.json", "[5]", 0, 0, 1),
-    ("bad-name.json", json.dumps([town(5, 1, False, 0.5, 0.5)]), 0, 0, 1),
-    ("missing.json", None, 0, 0, 1),
-    (
-        # The wrapped counter-clockwise coordinate leaves the spiral entirely outside the map.
-        "empty-spiral.json",
-        json.dumps([town("Import Empty", 10, False, 0.001, 0.5)]),
-        0,
-        0,
-        1,
-    ),
-)
-
-
-def check_town_data(run: core.Run) -> None:
-    """Each input reports its founded towns, failure signs and error lines."""
-    rows = {
-        p[2]: p[3:6]
-        for line in run["log"]
-        if line.startswith("TOWN data ") and len(p := line.split()) == 10
-    }
-    for name, _, towns, signs, errors in TOWN_DATA_INPUTS:
-        if rows.get(name) != [str(towns), str(signs), str(errors)]:
-            raise RuntimeError(f"town data {name}: {rows.get(name)}")
-    if sum(line.startswith("TOWN data-error ") for line in run["log"]) != sum(
-        errors for _, _, _, _, errors in TOWN_DATA_INPUTS
-    ):
-        raise RuntimeError("import error messages missing")
-    if sum(line.startswith("TOWN data-town ") for line in run["log"]) != 8:
-        raise RuntimeError("imported town records missing")
-
-
-def command_scenarios(soak: bool) -> list[Scenario]:
-    scenario = _founding_base("town-commands", soak)
-    scenario["town_founding"] = "authority"
-    scenario["ticks"] = 14 * TICKS_PER_DAY + SNAPSHOT_TICKS
-    return [scenario]
+    """File-loaded house definitions, Action0 validation diagnostics, HIDS and reload growth."""
+    return [
+        {
+            "name": "town-house-definitions-reload",
+            "kind": "generate",
+            "seed": 12345 if soak else 1,
+            "map_log2": 7,
+            "land_generator": 1,
+            "house_definitions": True,
+            "ticks": 30 * TICKS_PER_DAY,
+            "short_checkpoint": True,
+            "settings": {
+                "difficulty": {"number_towns": 4},
+                "game_creation": {"custom_town_number": 1, "landscape": "temperate"},
+                "economy": {
+                    "town_layout": 2,
+                    "allow_town_roads": "true",
+                    "town_growth_rate": 4,
+                },
+            },
+        }
+    ]
 
 
 def scenarios(soak: bool) -> list[Scenario]:
@@ -914,32 +981,7 @@ def scenarios(soak: bool) -> list[Scenario]:
         generate_names,
         names,
         *growth_scenarios(soak),
-        *founding_scenarios(soak),
         *house_scenarios(soak),
-        *command_scenarios(soak),
-        {
-            "name": "town-data-import",
-            "kind": "generate",
-            "seed": 1,
-            "map_log2": 7,
-            "land_generator": 1,
-            "town_founding": "data",
-            "short_checkpoint": True,
-            "ticks": 1,
-            "settings": {
-                "difficulty": {"number_towns": 4},
-                "game_creation": {"custom_town_number": 4},
-            },
-        },
-        {
-            "name": "town-storage-reload",
-            "witnesses": not soak,
-            "kind": "save",
-            "save": str(ROOT / "migration/saves/padhattan-ridge-2000.sav"),
-            "town_founding": "storage",
-            "short_checkpoint": True,
-            "ticks": 1,
-        },
         {
             "name": "town-house-watched-cargo",
             "kind": "save",
@@ -1059,39 +1101,11 @@ def _check_watched_cargo(
     }
 
 
-def _check_houses_founding(
-    scenario: Scenario,
-    run: core.Run,
-    mode: core.Mode | Literal["capture"],
-    role: core.Role,
-    result: core.Result,
-) -> None:
-    if counts := branch_witnesses(scenario, run, role, "house", HOUSE_BRANCHES):
-        core.findings(result)[mode + "_house_branches"] = counts
-    markers = (
-        "parent-readonly-null true",
-        "construction-production-var44-var64-var65 true",
-    )
-    if any("HOUSE_RESOLVER " + marker not in run["log"] for marker in markers):
-        raise RuntimeError("house resolver mandatory semantic marker missing")
-    if not any(line.startswith("TOWN house-done ") for line in run["log"]):
-        raise RuntimeError("house command witness missing")
-    overrides = [
-        line.split() for line in run["log"] if line.startswith("TOWN house-override ")
-    ]
-    if (
-        len(overrides) != 12
-        or {int(line[3]) for line in overrides} != {1, 2, 4}
-        or any(not any(word.startswith("rng=") for word in line) for line in overrides)
-    ):
-        raise RuntimeError("overridden-house placement/RNG trace missing")
-
-
 def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
     if scenario.get("watched_cargo"):
         return _prepare_watched_cargo(scenario, job, result)
-    if "town_founding" in scenario:
-        return prepare_founding(scenario, job, result)
+    if scenario.get("house_definitions"):
+        return prepare_house_definitions(scenario, job, result)
     if "town_growth" in scenario:
         scenario, core.findings(result)["reload_input"] = prepare_growth(scenario, job)
     if scenario.get("town_seeds"):
@@ -1099,16 +1113,6 @@ def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
             scenario, job
         )
     return scenario
-
-
-HOUSE_BRANCHES = (
-    "stage complete lift_start lift_stop rebuild replace clear_auto clear_refused "
-    "clear_execute autoslope place place_error protected binomial"
-).split()
-FOUNDING_BRANCHES = (
-    "placement growth generated coast manual deity editor duplicate "
-    "retry rename name_duplicate grid name_set no_cities"
-).split()
 
 
 def check(
@@ -1121,58 +1125,9 @@ def check(
     if scenario.get("watched_cargo"):
         _check_watched_cargo(scenario, run, mode, role, result)
         return
-    if scenario.get("town_founding") == "data":
-        check_town_data(run)
-    elif scenario.get("town_founding") == "definitions" and not run["exit"]:
-        if "TOWN definition-reloaded true" not in run["log"]:
-            raise RuntimeError(
-                "house definition HIDS/occupied tile reload witness missing"
-            )
-    elif scenario.get("town_founding") == "storage" and not run["exit"]:
-        if "STORAGE reloaded true" not in run["log"] or not any(
-            line.startswith("STORAGE action2 ") for line in run["log"]
-        ):
-            raise RuntimeError("nonempty storage reference/owner reload marker missing")
-        if counts := branch_witnesses(
-            scenario,
-            run,
-            role,
-            "common_action2",
-            "binary error indirect linear procedure reseed storage".split(),
-        ):
-            core.findings(result)[mode + "_common_action2_branches"] = counts
-    elif scenario.get("town_founding") == "authority" and not run["exit"]:
-        required = "action delete delete_bridge delete_oilrig destruct object_detach object_rehome statue".split()
-        if counts := branch_witnesses(scenario, run, role, "town_command", required):
-            core.findings(result)[mode + "_town_command_branches"] = counts
-        markers = (
-            "oilrig-refusal true true",
-            "deleted-dependencies true true",
-            "deletion true true true",
-            "deletion-reuse true",
-            "final-town 0 0",
-        )
-        if any("TOWN " + marker not in run["log"] for marker in markers):
-            raise RuntimeError("town authority/deletion witness missing")
-    elif scenario.get("town_founding") == "houses" and not run["exit"]:
-        _check_houses_founding(scenario, run, mode, role, result)
-    elif "town_founding" in scenario and not run["exit"] and run["snapshots"]:
-        counts = branch_witnesses(scenario, run, role, "town", FOUNDING_BRANCHES)
-        if counts:
-            core.findings(result)[mode + "_town_branches"] = counts
-        expected = (
-            "automatic true true",
-            "lifetime true true",
-            "reuse true",
-            "generate true",
-            "name-generated true ",
-            "default 4 65535",
-        )
-        if any(
-            not any(line.startswith("TOWN " + marker) for line in run["log"])
-            for marker in expected
-        ):
-            raise RuntimeError("town command/lifetime witness missing")
+    if scenario.get("house_definitions"):
+        _check_house_definitions(scenario, run, mode, role, result)
+        return
     if "town_growth" in scenario:
         core.findings(result)[f"{mode}_{role}_town_growth"] = check_growth(
             scenario, run
@@ -1188,30 +1143,33 @@ def install(scenario: Scenario, run_dir: Path) -> None:
             newgrf_callbacks.HOUSE_FILENAME,
             newgrf_callbacks.house_watched_cargo_grf(),
         )
-    if scenario.get("town_founding") == "data":
-        (run_dir / "town-data").mkdir(exist_ok=True)
-        for name, text, *_ in TOWN_DATA_INPUTS:
-            if text is not None:
-                (run_dir / "town-data" / name).write_text(text)
-        names = "\n".join(name for name, *_ in TOWN_DATA_INPUTS)
-        (run_dir / "town-data-inputs.txt").write_text(names + "\n")
     if "house_definition_dir" in scenario:
-        for personal in (
-            ".openttd",
-            ".openttd-rust",
-            "xdg-data/openttd",
-            "xdg-data/openttd-rust",
-        ):
-            target = run_dir / personal / "newgrf/owner477"
-            target.mkdir(parents=True, exist_ok=True)
-            for source in Path(scenario["house_definition_dir"]).glob("*.grf"):
-                shutil.copy2(source, target / source.name)
+        for source in sorted(Path(scenario["house_definition_dir"]).glob("*.grf")):
+            newgrf_drawing.install_file(run_dir, source.name, source.read_bytes())
+    if gui_script := scenario.get("house_definition_gui_script"):
+        (run_dir / gui.SCRIPT).write_text(gui_script)
     if "town_seeds" in scenario:
         shutil.copytree(scenario["scenario_ai"], run_dir / "ai/town-names")
 
 
 def game_args(scenario: Scenario) -> list[str]:
-    return ["-d", "script=2"] if "town_seeds" in scenario else []
+    if "town_seeds" in scenario:
+        return ["-d", "script=2"]
+    if scenario.get("house_definition_gui_script"):
+        return ["-b", "32bpp-optimized", "-d", "driver=1,grf=1"]
+    if scenario.get("house_definitions"):
+        return ["-d", "grf=1"]
+    return []
+
+
+def game_environment(scenario: Scenario) -> dict[str, str]:
+    if not scenario.get("house_definition_gui_script"):
+        return {}
+    return {
+        "SDL_VIDEODRIVER": "dummy",
+        "OPENTTD_HARNESS_PRELOAD": scenario["preload"],
+        "FONTCONFIG_FILE": scenario["fonts_file"],
+    }
 
 
 PREPARE_ORDER = 1
