@@ -678,7 +678,6 @@ impl PostedCommand for CmdRenamePresident<'_> {
 }
 
 /// Change the name of the president.
-#[allow(unsafe_code)] // The nested command's result storage.
 pub(crate) fn cmd_rename_president(
     s: &Services,
     out: &mut CommandCost,

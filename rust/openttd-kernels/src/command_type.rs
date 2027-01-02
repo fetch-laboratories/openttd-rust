@@ -320,11 +320,6 @@ impl CommandCost {
         let company = unsafe { &*(command.company)() };
         crate::company::check_ownership(company, self, owner, tile);
     }
-
-    /// `EnsureNoVehicleOnGround(tile)`.
-    pub(crate) fn no_vehicle(&mut self, command: &CommandServices, tile: TileIndex) {
-        command.no_vehicle(self, tile);
-    }
 }
 
 /// Native `DoCommandFlag`, retaining every underlying `u8` value.

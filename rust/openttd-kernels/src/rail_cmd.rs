@@ -579,10 +579,6 @@ impl<'a> Ctx<'a> {
         // SAFETY: The tables live for the process.
         unsafe { Self::new(crate::command_post::tile_owners().rail) }
     }
-    /// A `CommandCost` local to the call of `body`.
-    fn with_cost<T>(&self, body: impl FnOnce(&mut CommandCost) -> T) -> T {
-        crate::command::with_cost(body)
-    }
     fn map(&self) -> Map {
         self.world.dimensions
     }
@@ -3234,7 +3230,7 @@ impl<'a> Ctx<'a> {
             if to_remove != TrackBits::TRACK_BIT_NONE {
                 let cur_company = current_company();
                 set_current_company(Owner::OWNER_WATER);
-                flooded = self.with_cost(|ret| {
+                flooded = crate::command::with_cost(|ret| {
                     self.remove_single_rail_command(
                         ret,
                         DoCommandFlags::from_element(DoCommandFlag::Execute),

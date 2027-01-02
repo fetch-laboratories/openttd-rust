@@ -180,17 +180,14 @@ impl<'a> Commands<'a> {
         e.owner = town;
         e
     }
-    fn error(&self, out: &mut CommandCost) {
-        crate::command_func::cmd_error(out);
-    }
     fn deity(&self, out: &mut CommandCost, id: TownID) -> Option<*mut Town> {
         if current_company() != CompanyID::OWNER_DEITY {
-            self.error(out);
+            crate::command_func::cmd_error(out);
             return None;
         }
         let t = Self::resolve(id);
         if t.is_null() {
-            self.error(out);
+            crate::command_func::cmd_error(out);
             None
         } else {
             Some(t)
@@ -525,7 +522,7 @@ impl<'a> Commands<'a> {
                     || crate::station_base::Airport::r#type(st)
                         != crate::airport::AirportTypes::AT_OILRIG.to_underlying()
                 {
-                    self.error(out);
+                    crate::command_func::cmd_error(out);
                     return;
                 }
                 w::hit(w::TOWN_COMMAND_DELETE_OILRIG);
@@ -538,14 +535,14 @@ impl<'a> Commands<'a> {
         // Waypoints refer to towns.
         for wp in Waypoint::iterate(self.shared) {
             if base_station_base::town(wp) == t {
-                self.error(out);
+                crate::command_func::cmd_error(out);
                 return;
             }
         }
         // Depots refer to towns.
         for d in crate::depot_base::iterate_depots() {
             if d.town() == t {
-                self.error(out);
+                crate::command_func::cmd_error(out);
                 return;
             }
         }
@@ -695,11 +692,11 @@ pub(crate) unsafe fn cmd_town_cargo_goal(
     } = cmd;
     let c = unsafe { Commands::new(s) };
     if current_company() != CompanyID::OWNER_DEITY {
-        c.error(out);
+        crate::command_func::cmd_error(out);
         return;
     }
     if effect < TownAcceptanceEffect::TAE_BEGIN || effect >= TownAcceptanceEffect::TAE_END {
-        c.error(out);
+        crate::command_func::cmd_error(out);
         return;
     }
     let t = Commands::resolve(town_id);
@@ -707,7 +704,7 @@ pub(crate) unsafe fn cmd_town_cargo_goal(
     if t.is_null()
         || crate::cargo_registry::find_first_cargo_with_town_acceptance_effect(effect).is_none()
     {
-        c.error(out);
+        crate::command_func::cmd_error(out);
         return;
     }
     if flags.test(DoCommandFlag::Execute) {
@@ -874,7 +871,7 @@ pub(crate) unsafe fn cmd_town_rating(
         return;
     };
     if !crate::company_base::is_valid_id(c.shared, company_id) {
-        c.error(out);
+        crate::command_func::cmd_error(out);
         return;
     }
     let rating = crate::math::clamp(i32::from(rating), RATING_MINIMUM, RATING_MAXIMUM) as i16;
@@ -947,12 +944,12 @@ pub(crate) unsafe fn cmd_expand_town(
         && current_company() != CompanyID::OWNER_DEITY)
         || modes.none()
     {
-        c.error(out);
+        crate::command_func::cmd_error(out);
         return;
     }
     let t = Commands::resolve(town_id);
     if t.is_null() {
-        c.error(out);
+        crate::command_func::cmd_error(out);
         return;
     }
     if flags.test(DoCommandFlag::Execute) {
@@ -994,12 +991,12 @@ pub(crate) unsafe fn cmd_delete_town(
 ) {
     let c = unsafe { Commands::new(s) };
     if crate::session::game_mode() != GameMode::GM_EDITOR && !crate::genworld::generating() {
-        c.error(out);
+        crate::command_func::cmd_error(out);
         return;
     }
     let t = Commands::resolve(cmd.town_id);
     if t.is_null() {
-        c.error(out);
+        crate::command_func::cmd_error(out);
         return;
     }
     c.delete_town(out, flags, t);
@@ -1045,7 +1042,7 @@ pub(crate) unsafe fn cmd_do_town_action(
             .get_mask_of_town_actions(current_company(), t)
             .test(action)
     {
-        c.error(out);
+        crate::command_func::cmd_error(out);
         return;
     }
     let price = crate::company::price(crate::economy_type::Price::PR_TOWN_ACTION)
@@ -1095,7 +1092,7 @@ impl Commands<'_> {
             TownAction::RoadRebuild => {
                 // Check if the company is allowed to fund new roads.
                 if !settings_game().economy.fund_roads.get() {
-                    self.error(out);
+                    crate::command_func::cmd_error(out);
                     return false;
                 }
                 if execute {
@@ -1121,7 +1118,7 @@ impl Commands<'_> {
             TownAction::FundBuildings => {
                 // Check if it's allowed to buy the rights.
                 if !settings_game().economy.fund_buildings.get() {
-                    self.error(out);
+                    crate::command_func::cmd_error(out);
                     return false;
                 }
                 if execute {
@@ -1139,7 +1136,7 @@ impl Commands<'_> {
                     // SAFETY: The town record's contract: a live town; one field-sized read.
                     || unsafe { (*t).exclusivity } != CompanyID::Invalid
                 {
-                    self.error(out);
+                    crate::command_func::cmd_error(out);
                     return false;
                 }
                 if execute {

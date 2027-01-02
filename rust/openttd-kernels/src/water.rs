@@ -83,6 +83,20 @@ impl WaterServices {
     pub(crate) fn regions(&self) -> *mut crate::water_regions::Regions {
         (self.water_regions)().cast()
     }
+    /// `Command<CMD_LANDSCAPE_CLEAR>::Do(DoCommandFlag::Execute, tile).Succeeded()`.
+    fn landscape_clear_succeeded(&self, tile: TileIndex) -> bool {
+        crate::command::with_cost(|ret| {
+            crate::landscape_cmd::clear_command(
+                self.commands(),
+                ret,
+                tile,
+                crate::command_type::DoCommandFlags::from_element(
+                    crate::command_type::DoCommandFlag::Execute,
+                ),
+            );
+            ret.succeeded()
+        })
+    }
 }
 
 /// The nested tables of the water table, each immutable and live for the process.
@@ -121,20 +135,6 @@ impl WaterServices {
         // SAFETY: the service returns the current map's region owner, exclusively for this
         // call.
         crate::water_regions::invalidate_water_region(unsafe { &mut *regions }, s, tile);
-    }
-    /// `Command<CMD_LANDSCAPE_CLEAR>::Do(DoCommandFlag::Execute, tile).Succeeded()`.
-    fn landscape_clear_succeeded(&self, tile: TileIndex) -> bool {
-        crate::command::with_cost(|ret| {
-            crate::landscape_cmd::clear_command(
-                self.commands(),
-                ret,
-                tile,
-                crate::command_type::DoCommandFlags::from_element(
-                    crate::command_type::DoCommandFlag::Execute,
-                ),
-            );
-            ret.succeeded()
-        })
     }
     /// `CheckPossibleDocking(tile)`.
     fn check_possible_docking(s: &Services, tile: TileIndex) {

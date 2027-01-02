@@ -456,10 +456,6 @@ impl<'a> Ctx<'a> {
             world: World::new(shared),
         }
     }
-    /// A `CommandCost` local to the call of `body`.
-    fn with_cost<T>(&self, body: impl FnOnce(&mut CommandCost) -> T) -> T {
-        crate::command::with_cost(body)
-    }
     /// `c->infrastructure.road[rt] += delta` of the live company `c`.
     fn add_road_infrastructure(&self, c: &CompanyRef, rt: RoadType, delta: u32) {
         // SAFETY: the company is live and serialized; the road type indexes its array.
@@ -527,6 +523,10 @@ impl<'a> Ctx<'a> {
         // SAFETY: the rail command table is live for the synchronous call.
         unsafe { crate::rail_cmd::remove_single_rail_command(self.r, out, flags, args) };
     }
+}
+
+/// Shared readers and the native callees, each in the original's vocabulary.
+impl<'a> Ctx<'a> {
     fn map(&self) -> Map {
         self.world.dimensions
     }
@@ -629,9 +629,9 @@ impl<'a> Ctx<'a> {
         flags: DoCommandFlags,
         args: CmdRemoveLongRoad,
     ) {
-        self.with_cost(|last_error| {
-            self.with_cost(|ret| {
-                self.with_cost(|scratch| {
+        crate::command::with_cost(|last_error| {
+            crate::command::with_cost(|ret| {
+                crate::command::with_cost(|scratch| {
                     self.nested(out, args.end_tile, flags, |out, flags| {
                         self.cmd_remove_long_road(out, last_error, ret, scratch, flags, args)
                     });
@@ -646,8 +646,8 @@ impl<'a> Ctx<'a> {
         flags: DoCommandFlags,
         args: CmdConvertRoad,
     ) {
-        self.with_cost(|error| {
-            self.with_cost(|ret| {
+        crate::command::with_cost(|error| {
+            crate::command::with_cost(|ret| {
                 self.nested(out, args.tile, flags, |out, flags| {
                     self.cmd_convert_road(out, error, ret, flags, args);
                 });
@@ -1874,7 +1874,7 @@ impl<'a> Ctx<'a> {
         let mut had_tunnel = false;
         let mut had_success = false;
 
-        self.with_cost(|build_ret| {
+        crate::command::with_cost(|build_ret| {
             /* Start tile is the first tile clicked by the user. */
             loop {
                 let mut bits = axis_to_road_bits(axis);

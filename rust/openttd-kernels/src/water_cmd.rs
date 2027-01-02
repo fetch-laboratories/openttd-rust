@@ -200,10 +200,6 @@ impl<'a> Ctx<'a> {
             world: World::new(shared),
         }
     }
-    /// A `CommandCost` local to the call of `body`.
-    fn with_cost<T>(&self, body: impl FnOnce(&mut CommandCost) -> T) -> T {
-        crate::command::with_cost(body)
-    }
     /// `c->infrastructure.water += delta` of the live company `c`.
     fn add_water_infrastructure(&self, c: CompanyID, delta: u32) {
         // SAFETY: the company is live and serialized; one field-sized update.
@@ -237,6 +233,10 @@ impl<'a> Ctx<'a> {
         // synchronously and borrows no water state.
         unsafe { crate::station_cmd::check_for_docking_tile((self.shared.station_commands)(), t) };
     }
+}
+
+/// Shared readers and the native callees, each in the original's vocabulary.
+impl<'a> Ctx<'a> {
     fn map(&self) -> Map {
         self.world.dimensions
     }
@@ -349,7 +349,7 @@ impl<'a> Ctx<'a> {
         let wc2 = world.get_water_class(tile2);
         cost.set(crate::company::price(Price::PR_BUILD_DEPOT_SHIP));
 
-        let done = self.with_cost(|ret| {
+        let done = crate::command::with_cost(|ret| {
             let mut add_cost = !world.is_water_tile(tile);
             self.landscape_clear(ret, flags.set(DoCommandFlag::Auto), tile);
             if ret.failed() {
@@ -432,7 +432,7 @@ impl<'a> Ctx<'a> {
             return cmd_error(cost);
         }
 
-        let done = self.with_cost(|ret| {
+        let done = crate::command::with_cost(|ret| {
             self.check_tile_ownership(ret, tile);
             if ret.failed() {
                 cost.take(ret);
@@ -499,7 +499,7 @@ impl<'a> Ctx<'a> {
         cost.set(0);
 
         let delta = self.map().tile_offs_by_diag_dir(dir);
-        let done = self.with_cost(|ret| {
+        let done = crate::command::with_cost(|ret| {
             self.ensure_no_vehicle_on_ground(ret, tile);
             if ret.succeeded() {
                 self.ensure_no_vehicle_on_ground(ret, tile + delta);
@@ -628,7 +628,7 @@ impl<'a> Ctx<'a> {
     /// `RemoveLock`: remove a lock. `tile` is the central tile of the lock.
     fn remove_lock(&self, cost: &mut CommandCost, tile: TileIndex, flags: DoCommandFlags) {
         let world = &self.world;
-        let done = self.with_cost(|ret| {
+        let done = crate::command::with_cost(|ret| {
             if world.owner(tile) != Owner::OWNER_NONE {
                 self.check_tile_ownership(ret, tile);
                 if ret.failed() {
@@ -750,7 +750,7 @@ impl<'a> Ctx<'a> {
         let mut iter = TileIterator::create(map, size, tile, start_tile, diagonal);
         while iter.tile() != TileIndex::INVALID_TILE {
             let current_tile = iter.tile();
-            let failed = self.with_cost(|ret| {
+            let failed = crate::command::with_cost(|ret| {
                 let slope = world.tile_slope(current_tile);
                 if slope != Slope::SLOPE_FLAT
                     && (wc != WaterClass::River || !is_inclined_slope(slope))
@@ -864,7 +864,7 @@ impl<'a> Ctx<'a> {
                     return cost.error(STR_ERROR_TOO_CLOSE_TO_EDGE_OF_MAP);
                 }
 
-                let done = self.with_cost(|ret| {
+                let done = crate::command::with_cost(|ret| {
                     /* Make sure no vehicle is on the tile */
                     self.ensure_no_vehicle_on_ground(ret, tile);
                     if ret.failed() {
@@ -901,7 +901,7 @@ impl<'a> Ctx<'a> {
             WaterTileType::Coast => {
                 let slope = world.tile_slope(tile);
 
-                let done = self.with_cost(|ret| {
+                let done = crate::command::with_cost(|ret| {
                     /* Make sure no vehicle is on the tile */
                     self.ensure_no_vehicle_on_ground(ret, tile);
                     if ret.failed() {
@@ -996,7 +996,7 @@ impl<'a> Ctx<'a> {
 
         /* Remove depot */
         if world.is_ship_depot(tile) {
-            self.with_cost(|ret| {
+            crate::command::with_cost(|ret| {
                 self.landscape_clear(
                     ret,
                     DoCommandFlags::from_element(DoCommandFlag::Execute)

@@ -962,7 +962,7 @@ fn cmd_build_object(c: Ctx<'_>, costs: Costs<'_>, flags: DoCommandFlags, args: &
                     }
 
                     // However, the tile has to be clear of vehicles.
-                    tmp.no_vehicle(c.commands(), t);
+                    c.commands().no_vehicle(tmp, t);
                     cost.add_cost_from(tmp);
                 } else {
                     // Normal water tiles don't have to be cleared. For all other tile types clear
