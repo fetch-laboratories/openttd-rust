@@ -143,9 +143,11 @@ def hashed(
     setid: int,
     variables: Sequence[tuple[int, int, int] | tuple[int, int, int, int]],
     groups: Sequence[int],
+    error_group: int | None = None,
 ) -> bytes:
     """One of the groups, by every variable: h = h * 31 + variable, then h modulo their
-    number, to which 31 must be prime."""
+    number, to which 31 must be prime. When `error_group` is given, an unreachable first
+    range makes `error_group` (newgrf_act2.cpp:441) distinct from every valid hash output."""
     first, *others = variables
     terms: list[tuple[int, int, int, int] | tuple[int, int, int, int, int]] = [
         (ADD, *first)
@@ -153,7 +155,12 @@ def hashed(
     for variable in others:
         terms += [(MUL, CONSTANT, 0, 31), (ADD, *variable)]
     terms.append((UMOD, CONSTANT, 0, len(groups)))
-    return choice(feature, setid, adjusts(*terms), dict(enumerate(groups)), groups[-1])
+    ranges: dict[int, int] = (
+        {0xFFFFFFFF: error_group, **dict(enumerate(groups))}
+        if error_group is not None
+        else dict(enumerate(groups))
+    )
+    return choice(feature, setid, adjusts(*terms), ranges, groups[-1])
 
 
 def result(feature: int, setid: int, sprite_set: int) -> bytes:
@@ -210,6 +217,31 @@ class File:
         self.add(*(result(feature, first + i, i) for i in range(5)))
         chosen = first + 5
         self.add(hashed(feature, chosen, variables, range(first, chosen)))
+        return chosen
+
+    def purchase_lookup(
+        self,
+        feature: int,
+        variables: Sequence[tuple[int, int, int] | tuple[int, int, int, int]],
+        sprites: int,
+        at: tuple[int, int],
+    ) -> int:
+        """Six sets of sprites in groups 10..15: group 10 is the unavailable-variable error
+        sprite (outside valid hash outputs 11..15) so dropping any supported purchase variable
+        always changes the chosen sprite."""
+        first = 10
+        self.sets(feature, 6, sprites, at)
+        self.add(*(result(feature, first + i, i) for i in range(6)))
+        chosen = first + 6
+        self.add(
+            hashed(
+                feature,
+                chosen,
+                variables,
+                range(first + 1, chosen),
+                error_group=first,
+            )
+        )
         return chosen
 
 
@@ -430,8 +462,8 @@ def vehicles(file: File) -> None:
         chosen = file.lookup(feature, VEHICLE_VARIABLES, sprites, (-6, -9))
         cargoes: list[tuple[int, int]] = []
         if (feature, local) in purchase_engines:
-            purchase = file.lookup(
-                feature, PURCHASE_VARIABLES, sprites, (-6, -9), first=10
+            purchase = file.purchase_lookup(
+                feature, PURCHASE_VARIABLES, sprites, (-6, -9)
             )
             if file.company:
                 purchase = colour_map(file, feature, local, purchase)

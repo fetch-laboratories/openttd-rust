@@ -10439,16 +10439,30 @@ industry_list = CTRL+SHIFT+J
                 click("", 337, 121),
                 key("", "return"),
             ),
-            # Phase 2: front trashed, head transfer, new front, length-limit move/sell/clone
-            # restores, and front-engine sell transfer.
+            # Phase 2: real schedule on Kirby, front trashed + head transfer (preserving
+            # schedule onto SH/Hendry), new front, length-limit move/sell/clone restores,
+            # and front-engine sell transfer (preserving schedule back onto Kirby).
             together(
-                "new rail: buy Kirby, SH/Hendry, and two wagons",
+                "new rail: buy Kirby for scheduled consist",
                 click("", 484, 70),
                 key("", "ctrl+u"),
                 text("", "Kirby"),
                 click("", 477, 86),
-                click("", 423, 272),  # Row 0: [0]
-                key("", "delete"),
+                click("", 423, 272),  # Row 0: [0] + opens VehicleViewWindow
+            ),
+            together(
+                "Kirby orders: open orders and press Go To",
+                click("", 241, 247),
+                key("", "g"),
+            ),
+            at_tile(
+                click("Kirby orders: add station New Drindingville Halt", 320, 368),
+                42,
+                33,
+            ),
+            key("close Kirby orders and view windows", "delete"),
+            together(
+                "new rail: buy SH/Hendry and two wagons",
                 click("", 484, 70),
                 key("", "ctrl+u"),
                 text("", "SH/Hendry"),
@@ -10468,13 +10482,20 @@ industry_list = CTRL+SHIFT+J
                 (71, 63),
                 (129, 46),
             ),
-            # Move front Kirby behind [SH/Hendry, wagon] -> SH/Hendry promoted (front trashed + head transfer).
+            # Move front Kirby behind [SH/Hendry, wagon] -> SH/Hendry promoted with Kirby's schedule.
             drag(
                 "rail depot: move front Kirby behind wagon (front trashed + head transfer)",
                 (42, 46),
                 (158, 46),
             ),
-            # Move trailing Kirby to empty row 2 -> becomes new front (new front).
+            # Open promoted SH/Hendry's orders window to observe the inherited station order on screen.
+            together(
+                "promoted SH/Hendry: open view and orders (verify inherited schedule)",
+                click("", 42, 46),
+                click("", 241, 247),
+            ),
+            key("close promoted SH/Hendry orders and view windows", "delete"),
+            # Move trailing Kirby to empty row 2 -> becomes new front with empty schedule.
             drag(
                 "rail depot: move trailing Kirby to empty row (new front)",
                 (100, 46),
@@ -10544,19 +10565,37 @@ industry_list = CTRL+SHIFT+J
                 "restore max_train_length 7",
                 "setting vehicle.max_train_length 7",
             ),
-            # Single-selling front SH/Hendry now transfers head to Kirby (sell transfer).
+            # Single-selling front SH/Hendry now transfers head + schedule back to Kirby (sell transfer).
             drag(
-                "rail depot: sell front SH/Hendry so Kirby inherits front (sell transfer)",
+                "rail depot: sell front SH/Hendry so Kirby inherits front and schedule (sell transfer)",
                 (42, 46),
                 (337, 56),
             ),
-            together(
-                "rail depot: sell all before phase 3",
-                click("", 337, 121),
-                key("", "return"),
+            # Discard the extra free wagon on row 1 while keeping promoted [Kirby, 27, 27] and its
+            # inherited schedule in depot (53, 36) for final-save verification.
+            drag(
+                "rail depot: sell leftover free wagon before phase 3",
+                (71, 63),
+                (337, 56),
             ),
-            # Phase 3: wagon-removal trimming (4-tile train in group replaced by dual-head Dash)
-            # and free-unit replacement (SH/Hendry dragged behind free wagon 27 -> Kirby).
+            together(
+                "rail depot (53, 36): unstick and close before phase 3",
+                click("", 355, 30),
+                click("", 599, 30),
+                key("", "shift+delete"),
+            ),
+            # Phase 3 in second empty electric rail depot (53, 40): wagon-removal trimming
+            # (4-tile train in group replaced by dual-head Dash) and free-unit replacement
+            # (SH/Hendry dragged behind free wagon 27 -> Kirby).
+            at_tile(
+                click("main view: open second rail depot (53, 40)", 320, 240), 53, 40
+            ),
+            together(
+                "rail depot (53, 40): stick depot and open sticky new rail vehicles",
+                click("", 355, 30),
+                click("", 76, 161),
+                click("", 599, 30),
+            ),
             together(
                 "new rail: buy 7 wagons then Kirby (4.0-tile train) plus SH/Hendry and free wagon",
                 click("", 484, 70),
@@ -10586,13 +10625,12 @@ industry_list = CTRL+SHIFT+J
             ),
             # Drag SH/Hendry behind free wagon 27 -> free chain [27, 13] on Row 1.
             drag(
-                "rail depot: drag SH/Hendry behind free wagon (ReplaceFreeUnit setup)",
+                "rail depot (53, 40): drag SH/Hendry behind free wagon (ReplaceFreeUnit setup)",
                 (42, 63),
                 (100, 80),
             ),
-            # Open Train Groups (opens at y=168 below sticky DepotWindow), put our sole
-            # ungrouped 4-tile Kirby train into a new group with ReplaceWagonRemoval and
-            # rule Kirby -> Dash, plus All-trains SH/Hendry -> Kirby.
+            # Open Train Groups (opens at y=168 below sticky DepotWindow): Ungrouped trains now
+            # holds row 0 = phase-2 [Kirby, 27, 27] and row 1 = phase-3 4-tile [Kirby, 7x27].
             key("open train groups for autoreplace rules", "shift+f1"),
             click("train groups: select ungrouped trains", 145, 202),
             together(
@@ -10602,8 +10640,8 @@ industry_list = CTRL+SHIFT+J
                 key("", "return"),
             ),
             drag(
-                "train groups: add 4-tile Kirby train to Trim group",
-                (440, 226),
+                "train groups: add 4-tile Kirby train (row 1) to Trim group",
+                (440, 262),
                 (145, 238),
             ),
             click("train groups: select Trim group", 145, 238),
@@ -10651,6 +10689,7 @@ industry_list = CTRL+SHIFT+J
         ),
         (
             "CmdBuildVehicle",
+            "CmdInsertOrder",
             "CmdMoveRailVehicle",
             "CmdSellVehicle",
             "CmdCloneVehicle",
@@ -18248,12 +18287,59 @@ def _check_rail_signals(save: Path) -> list[str]:
     return problems
 
 
-def _check_depot_transactions(save: Path) -> list[str]:
-    """Verify gui-depot-transactions completed wagon-removal replacement, free-unit
-    replacement, and ship depot mass-autoreplace + sell-all."""
-    vehs = core.rows(save, "VEHS")
+def _depot_train_chain(
+    depot_trains: Mapping[int, Mapping[str, Any]], head: int
+) -> list[int]:
+    chain: list[int] = []
+    cur = head
+    while cur >= 0 and cur in depot_trains:
+        chain.append(depot_trains[cur]["train[0]/common[0]/engine_type"])
+        cur = depot_trains[cur]["train[0]/common[0]/next"] - 1
+    return chain
+
+
+def _check_promoted_schedule(
+    vehs: Mapping[int, Mapping[str, Any]], ordls: Mapping[int, Mapping[str, Any]]
+) -> list[str]:
+    """Verify Phase-2 promoted [Kirby, 27, 27] in depot (53, 36) kept its OT_GOTO_STATION(6)
+    order across both move front-transfer (Kirby -> SH/Hendry) and sell front-transfer."""
+    depot2 = {
+        vid: row
+        for vid, row in vehs.items()
+        if row["type"] == 0 and row["train[0]/common[0]/tile"] == 4661
+    }
+    fronts = [
+        vid for vid, row in depot2.items() if row["train[0]/common[0]/subtype"] & 1
+    ]
+    if len(fronts) != 1:
+        return [f"expected 1 promoted front train in rail depot (53, 36), got {fronts}"]
+    head = fronts[0]
     problems: list[str] = []
-    # Ship depot (24, 11) tile 1432: Sell All cleared every ship built there (only original ship 50 remains).
+    chain = _depot_train_chain(depot2, head)
+    if chain != [0, 27, 27]:
+        problems.append(f"promoted train in (53, 36) expected [0, 27, 27], got {chain}")
+    ord_id = depot2[head]["train[0]/common[0]/orders"]
+    if ord_id <= 0 or (ord_id - 1) not in ordls:
+        problems.append(
+            f"promoted Kirby train lost its inherited order list (orders={ord_id})"
+        )
+        return problems
+    ord_row = ordls[ord_id - 1]
+    got_order = (ord_row.get("orders[0]/type", 0) & 0x0F, ord_row.get("orders[0]/dest"))
+    if got_order != (1, 6):
+        problems.append(
+            f"promoted Kirby train expected OT_GOTO_STATION(6), got {got_order}"
+        )
+    return problems
+
+
+def _check_depot_transactions(save: Path) -> list[str]:
+    """Verify gui-depot-transactions preserved a real schedule across move and sell front
+    transfers, completed wagon-removal replacement, free-unit replacement, and ship depot
+    mass-autoreplace + sell-all."""
+    vehs = core.rows(save, "VEHS")
+    ordls = core.rows(save, "ORDL")
+    problems = _check_promoted_schedule(vehs, ordls)
     depot_ships = [
         vid
         for vid, row in vehs.items()
@@ -18261,13 +18347,10 @@ def _check_depot_transactions(save: Path) -> list[str]:
     ]
     if depot_ships:
         problems.append(f"ship depot (24, 11) still has ships {depot_ships}")
-    # Rail depot (53, 36) tile 4661:
-    # 1. Replaced group train starts with dual-headed Dash (engine 12) trimmed to 8 parts (4.0 tiles: 12f + 6x27 + 12r).
-    # 2. Free-chain engine behind free wagon 27 was replaced from SH/Hendry (13) to Kirby (0).
     depot_trains = {
         vid: row
         for vid, row in vehs.items()
-        if row["type"] == 0 and row["train[0]/common[0]/tile"] == 4661
+        if row["type"] == 0 and row["train[0]/common[0]/tile"] == 5173
     }
     dash_fronts = [
         vid
@@ -18278,29 +18361,17 @@ def _check_depot_transactions(save: Path) -> list[str]:
     if len(dash_fronts) != 1:
         problems.append(f"expected 1 Dash front train in rail depot, got {dash_fronts}")
     else:
-        chain: list[int] = []
-        cur = dash_fronts[0]
-        while cur >= 0 and cur in depot_trains:
-            chain.append(depot_trains[cur]["train[0]/common[0]/engine_type"])
-            cur = depot_trains[cur]["train[0]/common[0]/next"] - 1
+        chain = _depot_train_chain(depot_trains, dash_fronts[0])
         if chain != [12, 27, 27, 27, 27, 27, 27, 12]:
             problems.append(
                 f"wagon-removal Dash train expected [12, 6x27, 12], got {chain}"
             )
-    free_fronts = [
-        vid
-        for vid, row in depot_trains.items()
+    free_chains = [
+        _depot_train_chain(depot_trains, head)
+        for head, row in depot_trains.items()
         if (row["train[0]/common[0]/subtype"] & 16)
         and not (row["train[0]/common[0]/subtype"] & 1)
     ]
-    free_chains: list[list[int]] = []
-    for head in free_fronts:
-        chain = []
-        cur = head
-        while cur >= 0 and cur in depot_trains:
-            chain.append(depot_trains[cur]["train[0]/common[0]/engine_type"])
-            cur = depot_trains[cur]["train[0]/common[0]/next"] - 1
-        free_chains.append(chain)
     if [27, 0] not in free_chains:
         problems.append(
             f"ReplaceFreeUnit expected free chain [27, 0] in rail depot, got {free_chains}"

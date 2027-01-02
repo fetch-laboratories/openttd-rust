@@ -72,22 +72,15 @@ pub fn get_service_interval_clamped(interval: i32, ispercent: bool) -> u16 {
 
 #[cfg(test)]
 mod tests {
-    use super::{MAX_SERVINT_PERCENT, MIN_SERVINT_PERCENT, get_service_interval_clamped};
+    use super::get_service_interval_clamped;
 
     #[test]
     fn percent_service_interval_clamps_to_percent_bounds() {
-        assert_eq!(
-            u32::from(get_service_interval_clamped(-10, true)),
-            MIN_SERVINT_PERCENT
-        );
-        assert_eq!(
-            u32::from(get_service_interval_clamped(0, true)),
-            MIN_SERVINT_PERCENT
-        );
+        // Pinned original src/order_func.h:44-45 defines MIN_SERVINT_PERCENT = 5 and
+        // MAX_SERVINT_PERCENT = 90.
+        assert_eq!(get_service_interval_clamped(-10, true), 5);
+        assert_eq!(get_service_interval_clamped(0, true), 5);
         assert_eq!(get_service_interval_clamped(50, true), 50);
-        assert_eq!(
-            u32::from(get_service_interval_clamped(100, true)),
-            MAX_SERVINT_PERCENT
-        );
+        assert_eq!(get_service_interval_clamped(100, true), 90);
     }
 }

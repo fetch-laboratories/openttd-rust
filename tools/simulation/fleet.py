@@ -20,6 +20,7 @@ from .newgrf_drawing import (
     STORE,
     TRAINS,
     UMOD,
+    adjusts,
     md5sum,
 )
 from .newgrf_loading import (
@@ -131,22 +132,27 @@ class Scenario(core.Scenario):
     fleet: NotRequired[str]
 
 
-def _adjusts(*terms: tuple[int, int, int, int, int | None]) -> bytes:
-    """Encode Action 2 dword variable adjustments, emitting the extra parameter byte
-    before `shift | more` for every variable in 0x60..0x7F (newgrf_act2.cpp:397-402)."""
-    encoded = b""
-    for index, (operation, variable, shift, mask, param) in enumerate(terms):
-        more = 0x20 if index + 1 < len(terms) else 0
-        encoded += bytes((operation,)) if index else b""
-        if 0x60 <= variable <= 0x7F:
-            assert param is not None, (
-                f"variable {variable:#x} requires a parameter byte"
-            )
-            encoded += bytes((variable, param, shift | more)) + dword(mask)
-        else:
-            assert param is None, f"variable {variable:#x} takes no parameter byte"
-            encoded += bytes((variable, shift | more)) + dword(mask)
-    return encoded
+Term = tuple[int, int, int, int] | tuple[int, int, int, int, int]
+
+
+def _term(
+    operation: int, variable: int, shift: int, mask: int, param: int | None = None
+) -> Term:
+    if param is not None:
+        return (operation, variable, shift, mask, param)
+    return (operation, variable, shift, mask)
+
+
+def _fold_15bit(reg: int) -> list[Term]:
+    """Mix all 32 bits of temp register `reg` into the 15-bit Action 2 calculated callback
+    result (`newgrf_spritegroup.cpp:242-244` masks calculated results to `0x7FFF`)."""
+    return [
+        (RESULT, 0x7D, 30, 0x0003, reg),
+        (MUL, CONSTANT, 0, 31337),
+        (ADD, 0x7D, 15, 0x7FFF, reg),
+        (MUL, CONSTANT, 0, 31337),
+        (ADD, 0x7D, 0, 0x7FFF, reg),
+    ]
 
 
 def _dsg(
@@ -179,18 +185,14 @@ def _relative_random(feature: int, setid: int, selector: int) -> bytes:
     )
 
 
-def _hash_terms(
-    items: Sequence[tuple[int, int | None]],
-) -> list[tuple[int, int, int, int, int | None]]:
+def _hash_terms(items: Sequence[tuple[int, int | None]]) -> list[Term]:
     """Rolling polynomial hash over `(variable, param)` pairs."""
     first_var, first_param = items[0]
-    terms: list[tuple[int, int, int, int, int | None]] = [
-        (ADD, first_var, 0, 0xFFFFFFFF, first_param)
-    ]
+    terms: list[Term] = [_term(ADD, first_var, 0, 0xFFFFFFFF, first_param)]
     for variable, param in items[1:]:
         terms += [
-            (MUL, CONSTANT, 0, 31337, None),
-            (ADD, variable, 0, 0xFFFFFFFF, param),
+            (MUL, CONSTANT, 0, 31337),
+            _term(ADD, variable, 0, 0xFFFFFFFF, param),
         ]
     return terms
 
@@ -203,31 +205,31 @@ def _reg_sweep_sub(
     init_regs: Sequence[tuple[int, int]] = (),
 ) -> bytes:
     """Deterministic subroutine (nvar == 0 -> CallbackResult) that sweeps `reg` across
-    `values` and folds all `queries` into a rolling hash preserved in temp register 0x00."""
+    `values` and folds all 32 bits of the rolling hash into the 15-bit CallbackResult."""
     reg, values = sweep
-    terms: list[tuple[int, int, int, int, int | None]] = [
-        (ADD, CONSTANT, 0, 0, None),
-        (STORE, CONSTANT, 0, 0x00, None),
+    terms: list[Term] = [
+        (ADD, CONSTANT, 0, 0),
+        (STORE, CONSTANT, 0, 0x00),
     ]
     for init_reg, init_val in init_regs:
         terms += [
-            (RESULT, CONSTANT, 0, init_val & 0xFFFFFFFF, None),
-            (STORE, CONSTANT, 0, init_reg, None),
+            (RESULT, CONSTANT, 0, init_val & 0xFFFFFFFF),
+            (STORE, CONSTANT, 0, init_reg),
         ]
     for value in values:
         terms += [
-            (RESULT, CONSTANT, 0, value & 0xFFFFFFFF, None),
-            (STORE, CONSTANT, 0, reg, None),
+            (RESULT, CONSTANT, 0, value & 0xFFFFFFFF),
+            (STORE, CONSTANT, 0, reg),
         ]
         for variable, param in queries:
             terms += [
                 (RESULT, 0x7D, 0, 0xFFFFFFFF, 0x00),
-                (MUL, CONSTANT, 0, 31337, None),
-                (ADD, variable, 0, 0xFFFFFFFF, param),
-                (STORE, CONSTANT, 0, 0x00, None),
+                (MUL, CONSTANT, 0, 31337),
+                _term(ADD, variable, 0, 0xFFFFFFFF, param),
+                (STORE, CONSTANT, 0, 0x00),
             ]
-    terms.append((RESULT, 0x7D, 0, 0xFFFFFFFF, 0x00))
-    return _dsg(feature, setid, _adjusts(*terms), {}, 0x8000)
+    terms.extend(_fold_15bit(0x00))
+    return _dsg(feature, setid, adjusts(*terms), {}, 0x8000)
 
 
 def _feature_groups(
@@ -248,17 +250,18 @@ def _feature_groups(
 
     # Subroutines returning CallbackResult via 0x7E:
     # 70: unimplemented var 0x82 -> available == false -> error_group CallbackResult(0x5A).
-    actions.append(
-        _dsg(feature, 70, _adjusts((ADD, 0x82, 0, 0xFFFFFFFF, None)), {}, 0x805A)
-    )
+    actions.append(_dsg(feature, 70, adjusts((ADD, 0x82, 0, 0xFFFFFFFF)), {}, 0x805A))
     # 71: var 0x61 with param 0x61 -> available == false -> error_group CallbackResult(0x6B).
     actions.append(
-        _dsg(feature, 71, _adjusts((ADD, 0x61, 0, 0xFFFFFFFF, 0x61)), {}, 0x806B)
+        _dsg(feature, 71, adjusts((ADD, 0x61, 0, 0xFFFFFFFF, 0x61)), {}, 0x806B)
     )
-    # 72: VSG_SCOPE_PARENT (0x8A) variable hash.
-    actions.append(
-        _parent_dsg(feature, 72, _adjusts(*_hash_terms(PARENT_VARS)), 0x8000)
-    )
+    # 72: VSG_SCOPE_PARENT (0x8A) variable hash folded into all 15 callback bits.
+    parent_terms = [
+        *_hash_terms(PARENT_VARS),
+        (STORE, CONSTANT, 0, 0x00),
+        *_fold_15bit(0x00),
+    ]
+    actions.append(_parent_dsg(feature, 72, adjusts(*parent_terms), 0x8000))
 
     subroutines: list[tuple[int, int | None]] = [(0x7E, 70), (0x7E, 71), (0x7E, 72)]
     if feature == TRAINS:
@@ -293,27 +296,13 @@ def _feature_groups(
         *((var, None) for var in TYPE_VARS[feature]),
         *subroutines,
     )
-    main_terms = [*_hash_terms(all_items), (UMOD, CONSTANT, 0, NUM_SETS, None)]
-    actions.append(
-        _dsg(
-            feature,
-            100,
-            _adjusts(*main_terms),
-            dict(enumerate(range(NUM_SETS))),
-            FAILED,
-        )
-    )
+    main_terms = [*_hash_terms(all_items), (UMOD, CONSTANT, 0, NUM_SETS)]
+    # First range 0xFFFFFFFF -> FAILED makes error_group distinct from all 0..NUM_SETS-1 outputs.
+    main_ranges = {0xFFFFFFFF: FAILED, **dict(enumerate(range(NUM_SETS)))}
+    actions.append(_dsg(feature, 100, adjusts(*main_terms), main_ranges, FAILED))
     actions.append(sprite_binding(feature, list(locals_), [], 100))
     if rotor_override:
-        actions.append(
-            _dsg(
-                feature,
-                101,
-                _adjusts(*main_terms),
-                dict(enumerate(range(NUM_SETS))),
-                FAILED,
-            )
-        )
+        actions.append(_dsg(feature, 101, adjusts(*main_terms), main_ranges, FAILED))
         actions.append(sprite_binding(feature, list(locals_), [], 101, override=True))
     return actions
 
@@ -419,10 +408,13 @@ def _prepare_drain(scenario: Scenario, folder: Path, result: core.Result) -> Sce
         12: {"roadveh[0]/common[0]/age": 5856},  # max_age (5490) + 366.
     }
     if mode == "drain":
-        # Preserve existing bits (0x109) and add ServiceIntervalIsCustom | ServiceIntervalIsPercent.
+        # Preserve existing bits (0x109), set ServiceIntervalIsCustom | ServiceIntervalIsPercent,
+        # and lower starting reliability below 50% of max so percentage servicing advances
+        # date_of_last_service while calendar servicing (50 days) would leave it unchanged.
         vehicles[3] = {
             "roadveh[0]/common[0]/service_interval": 50,
             "roadveh[0]/common[0]/vehicle_flags": 265 | 0x300,
+            "roadveh[0]/common[0]/reliability": 26000,
         }
     else:
         company["money"] = 100_000
@@ -434,6 +426,9 @@ def _prepare_drain(scenario: Scenario, folder: Path, result: core.Result) -> Sce
             prepared.read_bytes(), "VEHS", "/common[0]/name", {12: "Fleet Drain"}
         )
         prepared.write_bytes(named)
+        core.findings(result)["veh3_initial_service_date"] = core.rows(
+            prepared, "VEHS"
+        )[3]["roadveh[0]/common[0]/date_of_last_service"]
     core.findings(result)["fleet_input"] = record
     return {**scenario, "save": str(prepared)}
 
@@ -503,31 +498,36 @@ def _check_drain(
     final: Path, mode: core.Mode, role: core.Role, result: core.Result
 ) -> None:
     vehs = core.rows(final, "VEHS")
-    if 12 in vehs or 53 not in vehs:
+    renewed_matches = [
+        (vid, row)
+        for vid, row in vehs.items()
+        if row["type"] == 1 and row.get("roadveh[0]/common[0]/name") == "Fleet Drain"
+    ]
+    if 12 in vehs or len(renewed_matches) != 1:
         result["problems"].append(
-            f"{mode}/{role}: VEHS[12] did not autorenew into VEHS[53]"
+            f"{mode}/{role}: VEHS[12] did not autorenew with copied name 'Fleet Drain' "
+            f"(12_present={12 in vehs}, matches={[vid for vid, _ in renewed_matches]})"
         )
         return
-    renewed = vehs[53]
-    if renewed["roadveh[0]/common[0]/name"] != "Fleet Drain":
-        result["problems"].append(
-            f"{mode}/{role}: VEHS[53] did not copy name 'Fleet Drain': "
-            f"{renewed['roadveh[0]/common[0]/name']!r}"
-        )
+    _, renewed = renewed_matches[0]
     if (
         renewed["roadveh[0]/common[0]/cargo_type"] != 5
         or sum(renewed["roadveh[0]/common[0]/cargo.action_counts"]) != 16
     ):
         result["problems"].append(
-            f"{mode}/{role}: VEHS[53] did not inherit 16 cargo units of type 5"
+            f"{mode}/{role}: renewed 'Fleet Drain' did not inherit 16 cargo units of type 5"
         )
     serviced = vehs[3]
+    initial_service_date = core.findings(result)["veh3_initial_service_date"]
     if (
         serviced["roadveh[0]/common[0]/service_interval"] != 50
         or (serviced["roadveh[0]/common[0]/vehicle_flags"] & 0x300) != 0x300
+        or serviced["roadveh[0]/common[0]/date_of_last_service"] <= initial_service_date
     ):
         result["problems"].append(
-            f"{mode}/{role}: VEHS[3] did not keep percent servicing flags/interval"
+            f"{mode}/{role}: VEHS[3] did not trigger percentage servicing "
+            f"(date_of_last_service={serviced['roadveh[0]/common[0]/date_of_last_service']}, "
+            f"initial={initial_service_date})"
         )
 
 

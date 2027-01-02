@@ -908,7 +908,7 @@ pub(crate) fn get_engine_livery_scheme(
             native_assert!(is_valid_cargo_type(cargo_type));
             if e.rail_veh_info().railveh_type() == RailVehicleTypes::RAILVEH_WAGON {
                 let is_freight = crate::cargotype::cargo_spec_get(cargo_type).is_freight();
-                let parent = (parent_engine_type != EngineID::Invalid).then(|| {
+                let parent = (!is_freight && parent_engine_type != EngineID::Invalid).then(|| {
                     let p = crate::engine_capabilities::get(s.capabilities(), parent_engine_type);
                     (
                         p.rail_veh_info().engclass(),

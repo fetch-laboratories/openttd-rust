@@ -358,7 +358,6 @@ pub(crate) fn map_aircraft_movement_state_parts(
 
 /// `MapAircraftMovementState`: map OTTD aircraft movement states to `TTDPatch` style movement
 /// states (`VarAction` 2 Variable 0xE2).
-#[expect(unsafe_code, reason = "field-sized loads of the live aircraft's state")]
 fn map_aircraft_movement_state(s: &Services, v: VehicleRef) -> TTDPAircraftMovementStates {
     let st = crate::aircraft::get_target_airport_if_valid(s.aircraft(), v);
     if st.is_null() {
@@ -367,10 +366,11 @@ fn map_aircraft_movement_state(s: &Services, v: VehicleRef) -> TTDPAircraftMovem
 
     let afc =
         crate::station_base::station_airport_get_fta(st).expect("an airport has a state machine");
-    let a = v.aircraft_state();
-    // SAFETY: A live aircraft's state, one field-sized load each.
-    let (pos, state) = unsafe { ((*a).pos, (*a).state) };
-    map_aircraft_movement_state_parts(state, Some((afc.delta_z, afc.moving_data(pos).flags)))
+    let a = crate::aircraft::Vehicle::of(v);
+    map_aircraft_movement_state_parts(
+        a.state(),
+        Some((afc.delta_z, afc.moving_data(a.pos()).flags)),
+    )
 }
 
 /// `TTDPAircraftMovementActions`: TTDP style aircraft movement action for GRF Action 2 Var
@@ -476,14 +476,9 @@ pub(crate) fn map_aircraft_movement_action_parts(
 /// `MapAircraftMovementAction`: map OTTD aircraft movement states to `TTDPatch` style movement
 /// actions (`VarAction` 2 Variable 0xE6). This is not fully supported yet but it's enough for
 /// Planeset.
-#[expect(
-    unsafe_code,
-    reason = "a field-sized load of the live aircraft's state"
-)]
 fn map_aircraft_movement_action(v: VehicleRef) -> TTDPAircraftMovementActions {
-    // SAFETY: A live aircraft's state; one field-sized load.
-    let state = unsafe { (*v.aircraft_state()).state };
-    map_aircraft_movement_action_parts(state, v.cur_speed(), v.current_order().get_type())
+    let a = crate::aircraft::Vehicle::of(v);
+    map_aircraft_movement_action_parts(a.state(), v.cur_speed(), v.current_order().get_type())
 }
 
 /// `VehicleResolverObject::GetScope`: the scope `scope` selects, after it updates the relative
