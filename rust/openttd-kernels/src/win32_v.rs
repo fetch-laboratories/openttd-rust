@@ -1103,6 +1103,7 @@ mod platform {
         //
         // There are other variants floating around on the Internet, but they all rely on internal,
         // undocumented Windows functions that may or may not work in the future.
+        // SAFETY: `HStringHeader` is a POD WinRT header struct; zero-initialization is valid.
         let mut header: HStringHeader = unsafe { zeroed() };
         let mut class_id: *mut c_void = null_mut();
         // SAFETY: `w!(...)` is NUL-terminated with 36 UTF-16 code units; `header` outlives
@@ -2105,6 +2106,7 @@ mod platform {
                 return early;
             }
 
+            // SAFETY: `RECT` is a POD C struct; zero-initialization is valid.
             let mut rect: RECT = unsafe { zeroed() };
             let mut showstyle = SW_SHOWNORMAL;
             self.fullscreen.store(full_screen, Ordering::Relaxed);
@@ -2141,6 +2143,7 @@ mod platform {
 
                 // For windowed mode, center on the workspace of the primary display.
                 if !self.fullscreen.load(Ordering::Relaxed) {
+                    // SAFETY: `MONITORINFO` is a POD C struct; zero-initialization is valid.
                     let mut mi: MONITORINFO = unsafe { zeroed() };
                     mi.cbSize = size_of::<MONITORINFO>() as u32;
                     // SAFETY: `mi` is writable.

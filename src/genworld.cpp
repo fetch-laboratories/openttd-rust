@@ -48,7 +48,7 @@
 #include "rust/world_generation_ffi.h"
 #include "industry.h"
 #include "rust/landscape_generation_frame.hpp"
-#include "rust/services_object.h"
+#include <optional>
 #include "rust/object_resolver_ffi.h"
 #include "rust/company_services.h"
 #include "rust/company_adapter.h"

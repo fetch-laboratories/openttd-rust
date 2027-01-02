@@ -51,7 +51,7 @@
 #include "rust/town_command_ffi.h"
 #include "rust/town_table.h"
 #include "rust/session_ffi.h"
-#include "rust/services_object.h"
+#include <optional>
 #include "rust/presentation_services.h"
 #include "rust/services_rail.h"
 #include "townname_func.h"

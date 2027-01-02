@@ -182,7 +182,6 @@ add_files(
     rust/object_resolver_ffi.h
     rust/object_resolver_table.h
     rust/services_newgrf.h
-    rust/services_object.h
     rust/command_services.h
     rust/ffi.h
     landscape.h
