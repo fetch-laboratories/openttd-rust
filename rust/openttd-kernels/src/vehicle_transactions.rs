@@ -133,6 +133,11 @@ impl PostedCommand for CmdRenameVehicle<&[u8]> {
     }
 }
 
+/// Whether `CmdRenameVehicle` enforces vehicle-name uniqueness (`!flags.Test(DoCommandFlag::AutoReplace)`).
+pub(crate) fn rename_requires_unique_name(flags: DoCommandFlags) -> bool {
+    !flags.test(DoCommandFlag::AutoReplace)
+}
+
 /// `CmdRenameVehicle`: give a custom name to your vehicle.
 ///
 /// # Safety
@@ -153,7 +158,7 @@ pub(crate) unsafe fn cmd_rename_vehicle(
         if text.utf8_string_length() >= s.max_name {
             return crate::command_func::cmd_error(crate::services::Cost(cost, s.cost));
         }
-        if !flags.test(DoCommandFlag::AutoReplace) && !unsafe { unique_name(s, text) } {
+        if rename_requires_unique_name(flags) && !unsafe { unique_name(s, text) } {
             return (s.cost.error)(cost, STR_ERROR_NAME_MUST_BE_UNIQUE.base());
         }
     }
@@ -737,5 +742,26 @@ impl TransactionServices {
     /// vehicles of `kind`.
     pub(crate) fn interval_default(owner: CompanyID, kind: VehicleType) -> i32 {
         company_service_interval(Some(crate::company::CompanyRef::get(owner)), kind)
+    }
+}
+
+#[cfg(test)]
+mod rename_guard_tests {
+    use super::rename_requires_unique_name;
+    use crate::command_type::{DoCommandFlag, DoCommandFlags};
+
+    #[test]
+    fn autoreplace_bypasses_vehicle_name_uniqueness_guard() {
+        assert!(rename_requires_unique_name(DoCommandFlags::EMPTY));
+        assert!(rename_requires_unique_name(DoCommandFlags::from_element(
+            DoCommandFlag::Execute
+        )));
+        assert!(!rename_requires_unique_name(DoCommandFlags::from_element(
+            DoCommandFlag::AutoReplace
+        )));
+        assert!(!rename_requires_unique_name(
+            DoCommandFlags::from_element(DoCommandFlag::Execute)
+                .with(DoCommandFlags::from_element(DoCommandFlag::AutoReplace))
+        ));
     }
 }

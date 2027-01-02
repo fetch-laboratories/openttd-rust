@@ -703,3 +703,74 @@ fn the_best_fitting_subtype_is_searched_in_each_part() {
         );
     }
 }
+
+/// `MapAircraftMovementState` (Var 0xE2) and `MapAircraftMovementAction` (Var 0xE6) across the
+/// full domain of states, airport moving-data flags, heliport `delta_z`, speed, and order type,
+/// compared against the pinned-original `aircraft_movement` oracle.
+#[test]
+fn aircraft_movement_matches_original_oracle() {
+    use crate::airport::{AirportMovingDataFlag, AirportMovingDataFlags};
+    use crate::order_type::OrderType;
+    let sections = crate::oracle::parse(include_str!("aircraft-movement-oracle.txt"));
+
+    let null_cases = (0..=u8::MAX).map(|state| {
+        let got = map_aircraft_movement_state_parts(state, None).0;
+        (format!("state={state} airport=None"), got.to_string())
+    });
+    assert_eq!(
+        crate::oracle::check(&sections, "state-null", null_cases),
+        256
+    );
+
+    let flag_bits = [
+        AirportMovingDataFlag::SlowTurn,
+        AirportMovingDataFlag::ExactPosition,
+        AirportMovingDataFlag::Brake,
+        AirportMovingDataFlag::HeliRaise,
+        AirportMovingDataFlag::HeliLower,
+        AirportMovingDataFlag::Hold,
+    ];
+    let state_cases = (0..=u8::MAX).flat_map(|state| {
+        [0_u8, 60_u8].into_iter().flat_map(move |delta_z| {
+            (0_u8..64).map(move |mask| {
+                let mut flags = AirportMovingDataFlags::EMPTY;
+                for (bit, flag) in flag_bits.into_iter().enumerate() {
+                    if (mask & (1 << bit)) != 0 {
+                        flags = flags.with(AirportMovingDataFlags::from_element(flag));
+                    }
+                }
+                let got = map_aircraft_movement_state_parts(state, Some((delta_z, flags))).0;
+                (
+                    format!("state={state} delta_z={delta_z} mask={mask:#04x}"),
+                    got.to_string(),
+                )
+            })
+        })
+    });
+    assert_eq!(
+        crate::oracle::check(&sections, "state", state_cases),
+        256 * 2 * 64
+    );
+
+    let action_cases = (0..=u8::MAX).flat_map(|state| {
+        [0_u16, 1_u16].into_iter().flat_map(move |speed| {
+            [
+                OrderType::OT_NOTHING,
+                OrderType::OT_LOADING,
+                OrderType::OT_GOTO_DEPOT,
+            ]
+            .into_iter()
+            .map(move |order_type| {
+                let got = map_aircraft_movement_action_parts(state, speed, order_type).0;
+                (
+                    format!("state={state} speed={speed} order={order_type:?}"),
+                    got.to_string(),
+                )
+            })
+        })
+    });
+    assert_eq!(
+        crate::oracle::check(&sections, "action", action_cases),
+        256 * 2 * 3
+    );
+}

@@ -604,6 +604,20 @@ RECIPE: dict[str, Recipe] = {
             str(probe.migration.REFERENCE_BUILD / "generated"),
         ),
     ),
+    "aircraft_movement": Recipe(
+        oracle="newgrf_vehicle/aircraft-movement-oracle.txt",
+        fixture=None,
+        convert=by_stream,
+        extract=(
+            (
+                "aircraft-movement-original.inc",
+                "src/newgrf_engine.cpp",
+                "/* TTDP style aircraft movement states for GRF Action 2 Var 0xE2 */",
+                "\n/* virtual */ uint32_t VehicleScopeResolver::GetRandomBits()",
+            ),
+        ),
+        flags=("-DUNIX", "-DFMT_HEADER_ONLY"),
+    ),
     "industry_house_tables": Recipe(
         oracle="table/build_industry-oracle.txt",
         fixture=None,

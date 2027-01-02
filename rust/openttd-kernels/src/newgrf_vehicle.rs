@@ -6,11 +6,9 @@
 //!
 //! # The resolver
 //!
-//! [`VehicleScopeResolver`] is the original's scope as one record that both languages use in
-//! place: a Rust caller builds three of them inside its own [`VehicleResolverObject`], and the
-//! C++ `VehicleScopeResolver` embeds one for the debug window and the fixtures that still
-//! build the C++ object. The scope's functions take the record on either
-//! path.
+//! [`VehicleScopeResolver`] is the original's scope record; a Rust caller builds three of
+//! them inside its own [`VehicleResolverObject`], and the scope's functions take the record
+//! directly.
 //!
 //! # Contract
 //!
@@ -55,19 +53,16 @@ use crate::vehicle_type::{
 use std::ffi::c_void;
 use std::ptr;
 
-crate::abi::shared_records! {
-    fn abi_record;
-    /// `VehicleScopeResolver`: resolver for a vehicle scope. The C++ `VehicleScopeResolver`
-    /// embeds it.
-    #[derive(Clone, Copy)]
-    "OpenTTDVehicleScopeResolver" ["vehicle_resolver"] => pub struct VehicleScopeResolver {
-        /// The vehicle being resolved.
-        pub v: *const VehicleRecord => "const OpenTTDVehicle *",
-        /// Type of the vehicle.
-        pub self_type: EngineID => "EngineID",
-        /// Helicopter rotor is drawn in GUI.
-        pub rotor_in_gui: bool,
-    }
+/// `VehicleScopeResolver`: resolver for a vehicle scope.
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct VehicleScopeResolver {
+    /// The vehicle being resolved.
+    pub v: *const VehicleRecord,
+    /// Type of the vehicle.
+    pub self_type: EngineID,
+    /// Helicopter rotor is drawn in GUI.
+    pub rotor_in_gui: bool,
 }
 
 /// The vehicle resolver table, which C++ fills.
@@ -192,7 +187,7 @@ fn map_old_sub_type(v: VehicleRef) -> u32 {
 /// `TTDPAircraftMovementStates`: TTDP style aircraft movement states for GRF Action 2 Var 0xE2.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct TTDPAircraftMovementStates(u8);
+pub(crate) struct TTDPAircraftMovementStates(pub(crate) u8);
 
 #[expect(
     dead_code,
@@ -230,23 +225,16 @@ impl TTDPAircraftMovementStates {
     const AMS_TTDP_HELI_LAND_HELIPORT: Self = Self(28);
 }
 
-/// `MapAircraftMovementState`: map OTTD aircraft movement states to `TTDPatch` style movement
-/// states (`VarAction` 2 Variable 0xE2).
-#[expect(unsafe_code, reason = "field-sized loads of the live aircraft's state")]
-fn map_aircraft_movement_state(s: &Services, v: VehicleRef) -> TTDPAircraftMovementStates {
+/// `MapAircraftMovementState` over its pure state and airport inputs (`VarAction` 2 Var 0xE2).
+pub(crate) fn map_aircraft_movement_state_parts(
+    state: u8,
+    airport: Option<(u8, crate::airport::AirportMovingDataFlags)>,
+) -> TTDPAircraftMovementStates {
     use crate::airport::{AirportMovementStates as M, AirportMovingDataFlag};
     type S = TTDPAircraftMovementStates;
-    let st = crate::aircraft::get_target_airport_if_valid(s.aircraft(), v);
-    if st.is_null() {
+    let Some((delta_z, amdflag)) = airport else {
         return S::AMS_TTDP_FLIGHT_TO_TOWER;
-    }
-
-    let afc =
-        crate::station_base::station_airport_get_fta(st).expect("an airport has a state machine");
-    let a = v.aircraft_state();
-    // SAFETY: A live aircraft's state, one field-sized load each.
-    let (pos, state) = unsafe { ((*a).pos, (*a).state) };
-    let amdflag = afc.moving_data(pos).flags;
+    };
 
     match M::from_underlying(state) {
         M::HANGAR => {
@@ -320,7 +308,7 @@ fn map_aircraft_movement_state(s: &Services, v: VehicleRef) -> TTDPAircraftMovem
 
         // Helicopter is moving to take off position.
         M::HELITAKEOFF => {
-            if afc.delta_z == 0 {
+            if delta_z == 0 {
                 if amdflag.test(AirportMovingDataFlag::HeliRaise) {
                     S::AMS_TTDP_HELI_TAKEOFF_AIRPORT
                 } else {
@@ -354,7 +342,7 @@ fn map_aircraft_movement_state(s: &Services, v: VehicleRef) -> TTDPAircraftMovem
         // Helicoptor is descending.
         M::HELILANDING | M::HELIENDLANDING => {
             if amdflag.test(AirportMovingDataFlag::HeliLower) {
-                if afc.delta_z == 0 {
+                if delta_z == 0 {
                     S::AMS_TTDP_HELI_LAND_AIRPORT
                 } else {
                     S::AMS_TTDP_HELI_LAND_HELIPORT
@@ -368,11 +356,28 @@ fn map_aircraft_movement_state(s: &Services, v: VehicleRef) -> TTDPAircraftMovem
     }
 }
 
+/// `MapAircraftMovementState`: map OTTD aircraft movement states to `TTDPatch` style movement
+/// states (`VarAction` 2 Variable 0xE2).
+#[expect(unsafe_code, reason = "field-sized loads of the live aircraft's state")]
+fn map_aircraft_movement_state(s: &Services, v: VehicleRef) -> TTDPAircraftMovementStates {
+    let st = crate::aircraft::get_target_airport_if_valid(s.aircraft(), v);
+    if st.is_null() {
+        return map_aircraft_movement_state_parts(0, None);
+    }
+
+    let afc =
+        crate::station_base::station_airport_get_fta(st).expect("an airport has a state machine");
+    let a = v.aircraft_state();
+    // SAFETY: A live aircraft's state, one field-sized load each.
+    let (pos, state) = unsafe { ((*a).pos, (*a).state) };
+    map_aircraft_movement_state_parts(state, Some((afc.delta_z, afc.moving_data(pos).flags)))
+}
+
 /// `TTDPAircraftMovementActions`: TTDP style aircraft movement action for GRF Action 2 Var
 /// 0xE6.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct TTDPAircraftMovementActions(u8);
+pub(crate) struct TTDPAircraftMovementActions(pub(crate) u8);
 
 #[expect(
     dead_code,
@@ -400,21 +405,18 @@ impl TTDPAircraftMovementActions {
     const AMA_TTDP_IN_FLIGHT: Self = Self(18);
 }
 
-/// `MapAircraftMovementAction`: map OTTD aircraft movement states to `TTDPatch` style movement
-/// actions (`VarAction` 2 Variable 0xE6). This is not fully supported yet but it's enough for
-/// Planeset.
-#[expect(
-    unsafe_code,
-    reason = "a field-sized load of the live aircraft's state"
-)]
-fn map_aircraft_movement_action(v: VehicleRef) -> TTDPAircraftMovementActions {
+/// `MapAircraftMovementAction` over its pure state, speed, and order-type inputs (`VarAction` 2
+/// Var 0xE6).
+pub(crate) fn map_aircraft_movement_action_parts(
+    state: u8,
+    cur_speed: u16,
+    order_type: OrderType,
+) -> TTDPAircraftMovementActions {
     use crate::airport::AirportMovementStates as M;
     type A = TTDPAircraftMovementActions;
-    // SAFETY: A live aircraft's state; one field-sized load.
-    let state = unsafe { (*v.aircraft_state()).state };
     match M::from_underlying(state) {
         M::HANGAR => {
-            if v.cur_speed() > 0 {
+            if cur_speed > 0 {
                 A::AMA_TTDP_LANDING_TO_HANGAR
             } else {
                 A::AMA_TTDP_IN_HANGAR
@@ -422,7 +424,7 @@ fn map_aircraft_movement_action(v: VehicleRef) -> TTDPAircraftMovementActions {
         }
 
         M::TERM1 | M::HELIPAD1 => {
-            if v.current_order().is_type(OrderType::OT_LOADING) {
+            if order_type == OrderType::OT_LOADING {
                 A::AMA_TTDP_ON_PAD1
             } else {
                 A::AMA_TTDP_LANDING_TO_PAD1
@@ -430,7 +432,7 @@ fn map_aircraft_movement_action(v: VehicleRef) -> TTDPAircraftMovementActions {
         }
 
         M::TERM2 | M::HELIPAD2 => {
-            if v.current_order().is_type(OrderType::OT_LOADING) {
+            if order_type == OrderType::OT_LOADING {
                 A::AMA_TTDP_ON_PAD2
             } else {
                 A::AMA_TTDP_LANDING_TO_PAD2
@@ -438,7 +440,7 @@ fn map_aircraft_movement_action(v: VehicleRef) -> TTDPAircraftMovementActions {
         }
 
         M::TERM3 | M::TERM4 | M::TERM5 | M::TERM6 | M::TERM7 | M::TERM8 | M::HELIPAD3 => {
-            if v.current_order().is_type(OrderType::OT_LOADING) {
+            if order_type == OrderType::OT_LOADING {
                 A::AMA_TTDP_ON_PAD3
             } else {
                 A::AMA_TTDP_LANDING_TO_PAD3
@@ -460,7 +462,7 @@ fn map_aircraft_movement_action(v: VehicleRef) -> TTDPAircraftMovementActions {
         | M::HELILANDING
         | M::HELIENDLANDING => {
             /* @todo Need to check terminal we're landing to. Is it known yet? */
-            if v.current_order().is_type(OrderType::OT_GOTO_DEPOT) {
+            if order_type == OrderType::OT_GOTO_DEPOT {
                 A::AMA_TTDP_LANDING_TO_HANGAR
             } else {
                 A::AMA_TTDP_LANDING_TO_PAD1
@@ -469,6 +471,19 @@ fn map_aircraft_movement_action(v: VehicleRef) -> TTDPAircraftMovementActions {
 
         _ => A::AMA_TTDP_IN_HANGAR,
     }
+}
+
+/// `MapAircraftMovementAction`: map OTTD aircraft movement states to `TTDPatch` style movement
+/// actions (`VarAction` 2 Variable 0xE6). This is not fully supported yet but it's enough for
+/// Planeset.
+#[expect(
+    unsafe_code,
+    reason = "a field-sized load of the live aircraft's state"
+)]
+fn map_aircraft_movement_action(v: VehicleRef) -> TTDPAircraftMovementActions {
+    // SAFETY: A live aircraft's state; one field-sized load.
+    let state = unsafe { (*v.aircraft_state()).state };
+    map_aircraft_movement_action_parts(state, v.cur_speed(), v.current_order().get_type())
 }
 
 /// `VehicleResolverObject::GetScope`: the scope `scope` selects, after it updates the relative
@@ -2215,70 +2230,6 @@ unsafe fn vehicle_resolver_object_body(
     }
 }
 
-/// `VehicleResolverObject::VehicleResolverObject`'s body, for the C++ object's constructor.
-///
-/// # Safety
-/// As [`vehicle_resolver_object_body`].
-#[expect(unsafe_code, reason = "the module's contract")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_vehicle_resolver_object(
-    s: &Services,
-    ro: *mut ResolverObject,
-    self_scope: *const VehicleScopeResolver,
-    wagon_override: u8,
-) {
-    // SAFETY: The caller's contract.
-    unsafe { vehicle_resolver_object_body(s, ro, self_scope, WagonOverride(wagon_override)) };
-}
-
-/// `VehicleResolverObject::GetScope`, for the C++ object's override: its three scope records,
-/// the address of its `cached_relative_count`, and the scope and relative it is asked for.
-/// Returns the scope the object maps to its member, or another for `ResolverObject::GetScope`.
-///
-/// # Safety
-/// As [`vehicle_get_scope`].
-#[expect(unsafe_code, reason = "the module's contract")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_vehicle_resolver_scope(
-    self_scope: *const VehicleScopeResolver,
-    parent_scope: *const VehicleScopeResolver,
-    relative_scope: *mut VehicleScopeResolver,
-    cached_relative_count: *const u8,
-    scope: u8,
-    relative: u8,
-) -> u8 {
-    // SAFETY: The caller's contract.
-    unsafe {
-        vehicle_get_scope(
-            VarSpriteGroupScope::from_underlying(scope),
-            relative,
-            self_scope,
-            parent_scope,
-            relative_scope,
-            cached_relative_count,
-        )
-    }
-    .to_underlying()
-}
-
-/// `VehicleScopeResolver::GetVariable`, for the C++ scope: its record and its object's record.
-///
-/// # Safety
-/// As [`get_variable`].
-#[expect(unsafe_code, reason = "the module's contract")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_vehicle_scope_variable(
-    s: &Services,
-    scope: *const VehicleScopeResolver,
-    ro: *mut ResolverObject,
-    variable: u8,
-    parameter: u32,
-    available: *mut bool,
-) -> u32 {
-    // SAFETY: The caller's contract.
-    unsafe { get_variable(s, scope, ro, variable, parameter, available) }
-}
-
 /// `Vehicle::InvalidateNewGRFCache`: invalidates cached `NewGRF` variables.
 #[expect(unsafe_code, reason = "the module's contract")]
 pub fn invalidate_newgrf_cache(v: VehicleRef) {
@@ -2296,18 +2247,6 @@ pub(crate) fn invalidate_newgrf_cache_of_chain(v: VehicleRef) {
         invalidate_newgrf_cache(part);
         u = part.next();
     }
-}
-
-/// `Vehicle::InvalidateNewGRFCacheOfChain`, for the C++ shell's facade.
-///
-/// # Safety
-/// `v` is a live record.
-#[expect(unsafe_code, reason = "the module's contract")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_vehicle_invalidate_newgrf_cache_of_chain(
-    v: *mut VehicleRecord,
-) {
-    invalidate_newgrf_cache_of_chain(VehicleRef::of(v));
 }
 
 /// `UsesWagonOverride`: check if a wagon is currently using a wagon override.
@@ -2823,16 +2762,6 @@ pub(crate) fn fill_newgrf_vehicle_cache(s: &Services, v: VehicleRef) {
     native_assert!(
         u32::from(cache_valid) == (1 << NewGRFCacheValidValues::NCVV_END.to_underlying()) - 1
     );
-}
-
-/// `FillNewGRFVehicleCache`, for the C++ facade.
-///
-/// # Safety
-/// `v` is a live record.
-#[expect(unsafe_code, reason = "export")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_vehicle_grf_fill(s: &Services, v: *mut VehicleRecord) {
-    fill_newgrf_vehicle_cache(s, VehicleRef::of(v));
 }
 
 crate::abi::layouts! {

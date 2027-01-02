@@ -985,16 +985,6 @@ pub(crate) fn set_local_company(s: &Services, new_company: CompanyID) {
     );
 }
 
-/// `SetLocalCompany`, for the native function.
-#[unsafe(no_mangle)]
-#[expect(
-    unsafe_code,
-    reason = "the native export and its conversion of the native arguments"
-)]
-pub extern "C" fn openttd_rust_company_set_local(s: &Services, new_company: CompanyID) {
-    set_local_company(s, new_company);
-}
-
 /// `GetAvailableMoney`: get the amount of money that a company has available, or `INT64_MAX`
 /// if there is no such valid company.
 #[expect(
@@ -2086,6 +2076,16 @@ impl PostedCommand for CmdCompanyAllowListCtrl<&[u8]> {
     }
 }
 
+/// Pure argument guard of `CmdCompanyAllowListCtrl` (key length and action).
+pub(crate) fn is_valid_allow_list_ctrl(action: CompanyAllowListCtrlAction, key_len: usize) -> bool {
+    // The public key length includes the '\0'.
+    key_len == crate::network_type::NETWORK_PUBLIC_KEY_LENGTH - 1
+        && matches!(
+            action,
+            CompanyAllowListCtrlAction::CALCA_ADD | CompanyAllowListCtrlAction::CALCA_REMOVE
+        )
+}
+
 /// `CmdCompanyAllowListCtrl`: add or remove the given public key to the allow list of this
 /// company.
 #[expect(unsafe_code, reason = "reads the command's borrowed key")]
@@ -2102,18 +2102,9 @@ pub(crate) fn cmd_company_allow_list_ctrl(
         return;
     };
 
-    // The public key length includes the '\0'.
-    if public_key.size != crate::network_type::NETWORK_PUBLIC_KEY_LENGTH - 1 {
+    if !is_valid_allow_list_ctrl(action, public_key.size) {
         crate::command_func::cmd_error(out);
         return;
-    }
-
-    match action {
-        CompanyAllowListCtrlAction::CALCA_ADD | CompanyAllowListCtrlAction::CALCA_REMOVE => {}
-        _ => {
-            crate::command_func::cmd_error(out);
-            return;
-        }
     }
 
     if flags.test(DoCommandFlag::Execute)
