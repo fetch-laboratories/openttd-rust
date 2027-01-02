@@ -1,6 +1,7 @@
 """Scenario families and their module hooks."""
 
 import functools
+import importlib
 from types import ModuleType
 from typing import Literal
 
@@ -144,11 +145,27 @@ def adapter_modules() -> list[ModuleType]:
     return [module for module in scenario_modules() if hasattr(module, "adapter")]
 
 
+def adapter_module(name: str) -> ModuleType:
+    """Import one adapter family without loading every other scenario module (#1798)."""
+    module = importlib.import_module(f"{__package__}.{name}")
+    if not hasattr(module, "adapter"):
+        raise ValueError(f"{__package__}.{name} defines no adapter()")
+    return module
+
+
 def probe_modules() -> list[ModuleType]:
     """Families that compile a probe while a scenario runs, each through its
     ``probes(build, folder, env)``, which builds them all and runs none; preflight's
     compile check calls it (#1104)."""
     return [module for module in scenario_modules() if hasattr(module, "probes")]
+
+
+def probe_module(name: str) -> ModuleType:
+    """Import one probe family without loading every other scenario module (#1798)."""
+    module = importlib.import_module(f"{__package__}.{name}")
+    if not hasattr(module, "probes"):
+        raise ValueError(f"{__package__}.{name} defines no probes()")
+    return module
 
 
 Hook = Literal["install", "prepare", "game_args", "game_environment", "check", "failed"]
