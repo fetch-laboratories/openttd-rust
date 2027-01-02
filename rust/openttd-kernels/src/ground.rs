@@ -18,7 +18,7 @@ use crate::clear_map::{
     ClearGround, ClearTile, FieldTile, get_clear_density, get_clear_ground, is_clear_ground,
     is_snow_tile,
 };
-use crate::command_type::{DoCommandFlag, DoCommandFlags};
+use crate::command_type::{CommandCost, DoCommandFlag, DoCommandFlags};
 use crate::direction_type::{DiagDirection, DiagDirections};
 use crate::economy_type::Price;
 use crate::house::HouseZone;
@@ -42,14 +42,14 @@ use crate::viewport::mark_tile_dirty_by_tile;
 use crate::water_map::WaterClass;
 
 /// `CheckBuildAbove_Clear`: can always build above clear tiles.
-pub(crate) fn check_build_above_clear(out: crate::services::Cost<'_>) {
+pub(crate) fn check_build_above_clear(out: &mut CommandCost) {
     /* Can always build above clear tiles. */
     out.zero();
 }
 
 /// `ClearTile_Clear`. The native result keeps `AddCost`'s sequential saturation.
 pub(crate) fn clear_tile_clear(
-    out: crate::services::Cost<'_>,
+    out: &mut CommandCost,
     tile: TileIndex,
     flags: DoCommandFlags,
     s: &Services,
@@ -735,7 +735,7 @@ fn terminate_town_road_works(c: &TileLoop<'_>, tile: TileIndex) {
                 let command = &*c.ground.road_command;
                 crate::road_cmd::remove_road(
                     &*command.services,
-                    command.cost,
+                    &mut *command.cost,
                     flags,
                     crate::road_cmd::RemoveRoad {
                         tile,

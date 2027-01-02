@@ -12,7 +12,6 @@
 #include "byte_span_ffi.h"
 #include "station_activity_ffi.h"
 #include <cstdint>
-#include "command_cost_ffi.h"
 #include <cstddef>
 struct Town;
 struct TownSuppliedCargo;

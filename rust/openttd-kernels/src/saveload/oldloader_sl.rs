@@ -2772,7 +2772,6 @@ mod tests {
         };
         let rail = leak(crate::rail_cmd::RailCommandServices {
             shared: orders.shared(),
-            cost: leak(tables::COMMAND_COSTS),
             command: leak(tables::COMMANDS),
             train: leak(crate::train::Leaves {
                 vehicle,

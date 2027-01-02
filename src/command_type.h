@@ -14,73 +14,130 @@
 #include "economy_type.h"
 #include "strings_type.h"
 #include "tile_type.h"
+#include "rust/owned_bytes.h"
+#include "abi-record-command_cost.h"
+#include <algorithm>
+#include <cstring>
+#include <type_traits>
 
 struct GRFFile;
+EncodedString RustEncodedString(std::string_view bytes);
 
 /**
  * Common return value for all commands. Wraps the cost and
  * a possible error message/state together.
+ * Storage and methods live in Rust (`command_type.rs`); this C++ class is a
+ * zero-overhead value wrapper sharing `OpenTTDCommandCost`'s layout.
  */
-class CommandCost {
-	Money cost;                                 ///< The cost of this action
-	StringID message;                           ///< Warning message for when success is unset
-	ExpensesType expense_type;                  ///< the type of expense as shown on the finances view
-	bool success;                               ///< Whether the command went fine up to this moment
-	Owner owner = CompanyID::Invalid(); ///< Originator owner of error.
-	StringID extra_message = INVALID_STRING_ID; ///< Additional warning message for when success is unset
-	EncodedString encoded_message{}; ///< Encoded error message, used if the error message includes parameters.
-
+class CommandCost : public OpenTTDCommandCost {
 public:
 	/**
 	 * Creates a command cost return with no cost and no error
 	 */
-	CommandCost() : cost(0), message(INVALID_STRING_ID), expense_type(INVALID_EXPENSES), success(true) {}
+	CommandCost() noexcept : OpenTTDCommandCost{0, {}, INVALID_STRING_ID, INVALID_STRING_ID, static_cast<uint8_t>(INVALID_EXPENSES), CompanyID::Invalid().base(), true} {}
 
 	/**
 	 * Creates a command return value with one, or optionally two, error message strings.
 	 */
-	explicit CommandCost(StringID msg, StringID extra_msg = INVALID_STRING_ID) : cost(0), message(msg), expense_type(INVALID_EXPENSES), success(false), extra_message(extra_msg) {}
-
-	/**
-	 * Creates a command cost with given expense type and start cost of 0
-	 * @param ex_t the expense type
-	 */
-	explicit CommandCost(ExpensesType ex_t) : cost(0), message(INVALID_STRING_ID), expense_type(ex_t), success(true) {}
+	explicit CommandCost(StringID msg, StringID extra_msg = INVALID_STRING_ID) noexcept : OpenTTDCommandCost{0, {}, msg, extra_msg, static_cast<uint8_t>(INVALID_EXPENSES), CompanyID::Invalid().base(), false} {}
 
 	/**
 	 * Creates a command return value with the given start cost and expense type
 	 * @param ex_t the expense type
 	 * @param cst the initial cost of this command
 	 */
-	CommandCost(ExpensesType ex_t, const Money &cst) : cost(cst), message(INVALID_STRING_ID), expense_type(ex_t), success(true) {}
+	CommandCost(ExpensesType ex_t, const Money &cst) noexcept : OpenTTDCommandCost{cst.base(), {}, INVALID_STRING_ID, INVALID_STRING_ID, static_cast<uint8_t>(ex_t), CompanyID::Invalid().base(), true} {}
 
 	/**
-	 * Set the 'owner' (the originator) of this error message. This is used to show a company owner's face if you
-	 * attempt an action on something owned by other company.
+	 * Allocation-free scalar copy for callback bridges whose bodies inspect only
+	 * cost, error IDs, expense type, owner, and success.
 	 */
-	inline void SetErrorOwner(Owner owner)
+	static CommandCost ScalarsOnly(const OpenTTDCommandCost &other) noexcept
 	{
-		this->owner = owner;
+		CommandCost copy;
+		copy.cost = other.cost;
+		copy.message = other.message;
+		copy.extra_message = other.extra_message;
+		copy.expense_type = other.expense_type;
+		copy.owner = other.owner;
+		copy.success = other.success;
+		return copy;
+	}
+
+	CommandCost(const CommandCost &other) : OpenTTDCommandCost{other.cost, {}, other.message, other.extra_message, other.expense_type, other.owner, other.success}
+	{
+		if (other.encoded_message.heap.empty()) {
+			std::memcpy(this->encoded_message.inline_bytes, other.encoded_message.inline_bytes, sizeof(this->encoded_message.inline_bytes));
+			this->encoded_message.inline_len = other.encoded_message.inline_len;
+		} else if (other.encoded_message.heap.count <= sizeof(this->encoded_message.inline_bytes)) {
+			std::memcpy(this->encoded_message.inline_bytes, other.encoded_message.heap.items, other.encoded_message.heap.count);
+			this->encoded_message.inline_len = static_cast<uint8_t>(other.encoded_message.heap.count);
+		} else {
+			RustBytesAssign(this->encoded_message.heap, RustBytesView(other.encoded_message.heap));
+		}
+	}
+
+	CommandCost(CommandCost &&other) noexcept : OpenTTDCommandCost(other)
+	{
+		other.encoded_message = {};
+	}
+
+	CommandCost &operator=(const CommandCost &other)
+	{
+		if (this == &other) return *this;
+		this->cost = other.cost;
+		this->message = other.message;
+		this->extra_message = other.extra_message;
+		this->expense_type = other.expense_type;
+		this->owner = other.owner;
+		this->success = other.success;
+		if (!other.encoded_message.heap.empty() && other.encoded_message.heap.count > sizeof(this->encoded_message.inline_bytes)) {
+			this->encoded_message.inline_len = 0;
+			RustBytesAssign(this->encoded_message.heap, RustBytesView(other.encoded_message.heap));
+		} else {
+			if (this->encoded_message.heap.capacity != 0) openttd_rust_owned_bytes_drop(&this->encoded_message.heap);
+			if (other.encoded_message.heap.empty()) {
+				std::memcpy(this->encoded_message.inline_bytes, other.encoded_message.inline_bytes, sizeof(this->encoded_message.inline_bytes));
+				this->encoded_message.inline_len = other.encoded_message.inline_len;
+			} else {
+				std::memcpy(this->encoded_message.inline_bytes, other.encoded_message.heap.items, other.encoded_message.heap.count);
+				this->encoded_message.inline_len = static_cast<uint8_t>(other.encoded_message.heap.count);
+			}
+		}
+		return *this;
+	}
+
+	CommandCost &operator=(CommandCost &&other) noexcept
+	{
+		if (this == &other) return *this;
+		if (this->encoded_message.heap.capacity != 0) openttd_rust_owned_bytes_drop(&this->encoded_message.heap);
+		static_cast<OpenTTDCommandCost &>(*this) = other;
+		other.encoded_message = {};
+		return *this;
+	}
+
+	~CommandCost()
+	{
+		if (this->encoded_message.heap.capacity != 0) openttd_rust_owned_bytes_drop(&this->encoded_message.heap);
 	}
 
 	/**
-	 * Set the encoded message string. If set, this is used by the error message window instead of the error StringID,
-	 * to allow more information to be displayed to the local player.
-	 * @note Do not set an encoded message if the error is not for the local player, as it will never be seen.
-	 * @param message EncodedString message to set.
+	 * View the stored encoded error message bytes directly.
 	 */
-	void SetEncodedMessage(EncodedString &&message)
+	std::string_view EncodedMessageView() const noexcept
 	{
-		this->encoded_message = std::move(message);
+		if (!this->encoded_message.heap.empty()) return RustBytesView(this->encoded_message.heap);
+		const size_t len = std::min<size_t>(this->encoded_message.inline_len, sizeof(this->encoded_message.inline_bytes));
+		return {reinterpret_cast<const char *>(this->encoded_message.inline_bytes), len};
 	}
 
 	/**
-	 * Get the last encoded error message.
-	 * @returns Reference to the encoded message.
+	 * Get a copy of the last encoded error message.
+	 * @returns The encoded message.
 	 */
-	EncodedString &GetEncodedMessage()
+	EncodedString GetEncodedMessage() const
 	{
-		return this->encoded_message;
+		return RustEncodedString(this->EncodedMessageView());
 	}
 
 	/**
@@ -88,27 +145,7 @@ public:
 	 */
 	inline CompanyID GetErrorOwner() const
 	{
-		return this->owner;
-	}
-
-	/**
-	 * Adds the given cost to the cost of the command.
-	 * @param cost the cost to add
-	 */
-	inline void AddCost(const Money &cost)
-	{
-		this->cost += cost;
-	}
-
-	void AddCost(CommandCost &&cmd_cost);
-
-	/**
-	 * Multiplies the cost of the command by the given factor.
-	 * @param factor factor to multiply the costs with
-	 */
-	inline void MultiplyCost(int factor)
-	{
-		this->cost *= factor;
+		return CompanyID(this->owner);
 	}
 
 	/**
@@ -117,7 +154,7 @@ public:
 	 */
 	inline Money GetCost() const
 	{
-		return this->cost;
+		return Money(this->cost);
 	}
 
 	/**
@@ -126,19 +163,7 @@ public:
 	 */
 	inline ExpensesType GetExpensesType() const
 	{
-		return this->expense_type;
-	}
-
-	/**
-	 * Makes this #CommandCost behave like an error command.
-	 * @param message The error message.
-	 */
-	void MakeError(StringID message)
-	{
-		assert(message != INVALID_STRING_ID);
-		this->success = false;
-		this->message = message;
-		this->extra_message = INVALID_STRING_ID;
+		return static_cast<ExpensesType>(this->expense_type);
 	}
 
 	/**
@@ -179,9 +204,7 @@ public:
 		return !this->success;
 	}
 };
-
-CommandCost CommandCostWithParam(StringID str, uint64_t value);
-CommandCost CommandCostWithParam(StringID str, ConvertibleThroughBase auto value) { return CommandCostWithParam(str, value.base()); }
+static_assert(std::is_standard_layout_v<CommandCost> && sizeof(CommandCost) == sizeof(OpenTTDCommandCost) && alignof(CommandCost) == alignof(OpenTTDCommandCost));
 
 /**
  * List of commands.

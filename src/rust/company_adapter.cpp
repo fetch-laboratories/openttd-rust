@@ -70,7 +70,6 @@ const OpenTTDCompanyServices &GetRustCompanyServices() noexcept
 	(void)GetRustEconomy(); (void)GetRustPrices();
 	static const OpenTTDCompanyServices services{
 		.allocate_company = Co_allocate_company,
-		.cost = &GetRustCommandCostServices(),
 		.delete_company = [](OpenTTDCompany *c) noexcept { delete reinterpret_cast<Company *>(c); },
 		.engines = []() noexcept { return &EngineServices(); },
 		.finance = &GetRustCompanyFinanceServices(),

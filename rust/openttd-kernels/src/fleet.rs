@@ -18,7 +18,7 @@
 use crate::autoreplace_base::EngineRenewID;
 use crate::command::PostedCommand;
 use crate::command_func::cmd_error;
-use crate::command_type::{DoCommandFlag, DoCommandFlags};
+use crate::command_type::{CommandCost, DoCommandFlag, DoCommandFlags};
 use crate::company::CompanyRef;
 use crate::company_func::current_company;
 use crate::company_type::{CompanyID, MAX_COMPANIES};
@@ -32,7 +32,6 @@ use crate::group_cmd::AlterGroupMode;
 use crate::group_type::{GroupID, MAX_LENGTH_GROUP_NAME_CHARS};
 use crate::livery::{Livery, LiveryFlag, LiveryFlags, LiveryScheme};
 use crate::raw_field::{read_field, record_accessors, write_field};
-use crate::services::Cost;
 use crate::services_assert::native_assert;
 use crate::sprites::PAL_NONE;
 use crate::table::strings::STR_ERROR_GROUP_CAN_T_SET_PARENT_RECURSION;
@@ -535,7 +534,7 @@ pub struct CmdCreateGroup {
 command_args!(CMD_CREATE_GROUP: CmdCreateGroup { vt, parent_group } -> (GroupID,));
 
 impl PostedCommand for CmdCreateGroup {
-    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+    fn proc(&self, out: &mut CommandCost, flags: DoCommandFlags) -> Self::Results {
         (cmd_create_group(
             crate::command_post::groups(),
             out,
@@ -553,7 +552,7 @@ impl PostedCommand for CmdCreateGroup {
 )]
 pub(crate) fn cmd_create_group(
     w: &GroupServices,
-    cost: Cost<'_>,
+    cost: &mut CommandCost,
     flags: DoCommandFlags,
     args: CmdCreateGroup,
 ) -> GroupID {
@@ -635,17 +634,16 @@ pub struct CmdDeleteGroup {
 command_args!(CMD_DELETE_GROUP: CmdDeleteGroup { group_id });
 
 impl PostedCommand for CmdDeleteGroup {
-    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+    fn proc(&self, out: &mut CommandCost, flags: DoCommandFlags) -> Self::Results {
         cmd_delete_group(crate::command_post::groups(), out, flags, *self);
     }
 }
 
 /// `CmdDeleteGroup`: add all vehicles in the given group to the default group and then
 /// deletes the group. The cost of this operation or an error is written to `cost`.
-#[expect(unsafe_code, reason = "the company's live renewal list slot")]
 pub(crate) fn cmd_delete_group(
     w: &GroupServices,
-    cost: Cost<'_>,
+    cost: &mut CommandCost,
     flags: DoCommandFlags,
     args: CmdDeleteGroup,
 ) {
@@ -690,13 +688,9 @@ pub(crate) fn cmd_delete_group(
                     // `RemoveEngineReplacement(&c->engine_renew_list, ...)`, whose result is
                     // discarded.
                     let erl = c.renewal_head();
-                    // SAFETY: `with_cost` constructs and destroys the native result around the
-                    // call.
-                    unsafe {
-                        crate::command::with_cost(&*w.station_commands().cost, |cost| {
-                            remove_engine_replacement(w, cost, erl, er.from(), g.index(), flags);
-                        });
-                    }
+                    crate::command::with_cost(|cost| {
+                        remove_engine_replacement(w, cost, erl, er.from(), g.index(), flags);
+                    });
                 }
             }
 
@@ -750,7 +744,7 @@ pub struct CmdAlterGroup<'a> {
 command_args!(CMD_ALTER_GROUP: for<'a> CmdAlterGroup<'a> { mode, group_id, parent_id, text });
 
 impl PostedCommand for CmdAlterGroup<'_> {
-    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+    fn proc(&self, out: &mut CommandCost, flags: DoCommandFlags) -> Self::Results {
         cmd_alter_group(crate::command_post::groups(), out, flags, *self);
     }
 }
@@ -763,7 +757,7 @@ impl PostedCommand for CmdAlterGroup<'_> {
 )]
 pub(crate) fn cmd_alter_group(
     w: &GroupServices,
-    cost: Cost<'_>,
+    cost: &mut CommandCost,
     flags: DoCommandFlags,
     args: CmdAlterGroup<'_>,
 ) {
@@ -933,7 +927,7 @@ command_args!(CMD_ADD_VEHICLE_GROUP: CmdAddVehicleGroup {
 } -> (GroupID,));
 
 impl PostedCommand for CmdAddVehicleGroup {
-    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+    fn proc(&self, out: &mut CommandCost, flags: DoCommandFlags) -> Self::Results {
         (cmd_add_vehicle_group(
             crate::command_post::groups(),
             out,
@@ -947,7 +941,7 @@ impl PostedCommand for CmdAddVehicleGroup {
 /// written to `cost`; returns the group the vehicles were added to, or `GroupID::Invalid`.
 pub(crate) fn cmd_add_vehicle_group(
     w: &GroupServices,
-    cost: Cost<'_>,
+    cost: &mut CommandCost,
     flags: DoCommandFlags,
     args: CmdAddVehicleGroup,
 ) -> GroupID {
@@ -1068,7 +1062,7 @@ pub struct CmdAddSharedVehicleGroup {
 command_args!(CMD_ADD_SHARED_VEHICLE_GROUP: CmdAddSharedVehicleGroup { id_g, r#type });
 
 impl PostedCommand for CmdAddSharedVehicleGroup {
-    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+    fn proc(&self, out: &mut CommandCost, flags: DoCommandFlags) -> Self::Results {
         cmd_add_shared_vehicle_group(crate::command_post::groups(), out, flags, *self);
     }
 }
@@ -1077,7 +1071,7 @@ impl PostedCommand for CmdAddSharedVehicleGroup {
 /// of this operation or an error is written to `cost`.
 pub(crate) fn cmd_add_shared_vehicle_group(
     w: &GroupServices,
-    cost: Cost<'_>,
+    cost: &mut CommandCost,
     flags: DoCommandFlags,
     args: CmdAddSharedVehicleGroup,
 ) {
@@ -1139,7 +1133,7 @@ pub struct CmdRemoveAllVehiclesGroup {
 command_args!(CMD_REMOVE_ALL_VEHICLES_GROUP: CmdRemoveAllVehiclesGroup { group_id });
 
 impl PostedCommand for CmdRemoveAllVehiclesGroup {
-    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+    fn proc(&self, out: &mut CommandCost, flags: DoCommandFlags) -> Self::Results {
         cmd_remove_all_vehicles_group(crate::command_post::groups(), out, flags, *self);
     }
 }
@@ -1148,7 +1142,7 @@ impl PostedCommand for CmdRemoveAllVehiclesGroup {
 /// an error is written to `cost`.
 pub(crate) fn cmd_remove_all_vehicles_group(
     w: &GroupServices,
-    cost: Cost<'_>,
+    cost: &mut CommandCost,
     flags: DoCommandFlags,
     args: CmdRemoveAllVehiclesGroup,
 ) {
@@ -1210,7 +1204,7 @@ pub struct CmdSetGroupLivery {
 command_args!(CMD_SET_GROUP_LIVERY: CmdSetGroupLivery { group_id, primary, colour });
 
 impl PostedCommand for CmdSetGroupLivery {
-    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+    fn proc(&self, out: &mut CommandCost, flags: DoCommandFlags) -> Self::Results {
         cmd_set_group_livery(crate::command_post::groups(), out, flags, *self);
     }
 }
@@ -1223,7 +1217,7 @@ impl PostedCommand for CmdSetGroupLivery {
 )]
 pub(crate) fn cmd_set_group_livery(
     w: &GroupServices,
-    cost: Cost<'_>,
+    cost: &mut CommandCost,
     flags: DoCommandFlags,
     args: CmdSetGroupLivery,
 ) {
@@ -1303,14 +1297,14 @@ pub struct CmdSetGroupFlag {
 command_args!(CMD_SET_GROUP_FLAG: CmdSetGroupFlag { group_id, flag, value, recursive });
 
 impl PostedCommand for CmdSetGroupFlag {
-    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+    fn proc(&self, out: &mut CommandCost, flags: DoCommandFlags) -> Self::Results {
         cmd_set_group_flag(out, flags, *self);
     }
 }
 
 /// `CmdSetGroupFlag`: (un)set group flag from a group. The cost of this operation or an error
 /// is written to `cost`.
-pub(crate) fn cmd_set_group_flag(cost: Cost<'_>, flags: DoCommandFlags, args: CmdSetGroupFlag) {
+pub(crate) fn cmd_set_group_flag(cost: &mut CommandCost, flags: DoCommandFlags, args: CmdSetGroupFlag) {
     let CmdSetGroupFlag {
         group_id,
         flag,
@@ -1611,7 +1605,7 @@ pub(crate) struct EngineRenewRule {
 #[expect(unsafe_code, reason = "the company's live renewal list slot")]
 pub(crate) fn add_engine_replacement(
     w: &GroupServices,
-    cost: Cost<'_>,
+    cost: &mut CommandCost,
     erl: *mut EngineRenewList,
     rule: EngineRenewRule,
     flags: DoCommandFlags,
@@ -1656,7 +1650,7 @@ pub(crate) fn add_engine_replacement(
 #[expect(unsafe_code, reason = "the company's live renewal list slot")]
 pub(crate) fn remove_engine_replacement(
     w: &GroupServices,
-    cost: Cost<'_>,
+    cost: &mut CommandCost,
     erl: *mut EngineRenewList,
     engine: EngineID,
     group: GroupID,

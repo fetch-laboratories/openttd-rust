@@ -7,7 +7,7 @@
 
 //! The price of a tunnel by its length, and building a bridge above a tunnel or bridge head.
 use super::{CmdBuildTunnel, Ctx};
-use crate::command_type::{DoCommandFlag, DoCommandFlags};
+use crate::command_type::{CommandCost, DoCommandFlag, DoCommandFlags};
 use crate::company::testing::set_price;
 use crate::company_type::CompanyID;
 use crate::direction_type::{Axis, DiagDirection};
@@ -15,7 +15,7 @@ use crate::economy_type::Price;
 use crate::landscape_cmd::fixture::Commands;
 use crate::rail_type::{RailType, RailTypes};
 use crate::table::strings::STR_ERROR_MUST_DEMOLISH_BRIDGE_FIRST;
-use crate::test_kit::{FakeCost, TestStations};
+use crate::test_kit::TestStations;
 use crate::tile_type::TileIndex;
 use crate::transport_type::TransportType;
 
@@ -62,11 +62,11 @@ fn a_longer_tunnel_costs_a_smaller_share_more_per_tile() {
                 }
             }
         });
-        let (cost, ret) = (FakeCost::new(), FakeCost::new());
+        let (mut cost, mut ret) = (CommandCost::new(), CommandCost::new());
         let nested = crate::command::RecursiveCommandCounter::new();
         Ctx::new(c.tunnel_bridge).cmd_build_tunnel(
-            cost.cost(),
-            ret.cost(),
+            &mut cost,
+            &mut ret,
             DoCommandFlags::from_element(DoCommandFlag::QueryCost),
             CmdBuildTunnel {
                 start_tile: at(2, 1),
@@ -75,9 +75,8 @@ fn a_longer_tunnel_costs_a_smaller_share_more_per_tile() {
             },
         );
         drop(nested);
-        let state = cost.state();
-        assert!(state.succeeded(), "{length}: {:?}", state.error);
-        assert_eq!(state.cost, price, "{length}");
+        assert!(cost.succeeded(), "{length}: {:?}", cost.get_error_message());
+        assert_eq!(cost.get_cost(), price, "{length}");
     }
 }
 
@@ -102,20 +101,19 @@ fn a_bridge_passes_over_a_tunnel_head_and_across_a_lower_bridge() {
         (bridge, Axis::AXIS_Y, 1, false),
         (bridge, Axis::AXIS_X, 2, false),
     ] {
-        let cost = FakeCost::new();
+        let mut cost = CommandCost::new();
         Ctx::new(c.tunnel_bridge).check_build_above_tunnel_bridge(
-            cost.cost(),
+            &mut cost,
             tile,
             DoCommandFlags::from_element(DoCommandFlag::Auto),
             axis,
             height,
         );
-        let state = cost.state();
-        assert_eq!(state.succeeded(), free, "{tile:?} {axis:?} {height}");
+        assert_eq!(cost.succeeded(), free, "{tile:?} {axis:?} {height}");
         if free {
-            assert_eq!(state.cost, 0);
+            assert_eq!(cost.get_cost(), 0);
         } else {
-            assert_eq!(state.error, STR_ERROR_MUST_DEMOLISH_BRIDGE_FIRST);
+            assert_eq!(cost.get_error_message(), STR_ERROR_MUST_DEMOLISH_BRIDGE_FIRST);
         }
     }
 }

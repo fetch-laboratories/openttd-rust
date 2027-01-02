@@ -170,9 +170,6 @@ add_files(
     rust/clock_table.h
     rust/clock_timer.h
     rust/services_ffi.h
-    rust/command_cost_ffi.h
-    rust/command_cost_services.h
-    rust/command_cost_table.h
     rust/command_services_ffi.h
     rust/command_services_table.h
     rust/object_ffi.h

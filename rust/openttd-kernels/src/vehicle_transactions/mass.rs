@@ -2,12 +2,11 @@
 //! Depot and list command dispatch with retained, transaction-local selection.
 use super::{CommonServices, SelectionServices, depot_list, generate_list};
 use crate::command::{PostedCommand, with_costs};
-use crate::command_type::{DoCommandFlag, DoCommandFlags};
+use crate::command_type::{CommandCost, DoCommandFlag, DoCommandFlags};
 use crate::company_func::current_company;
 use crate::economy_type::ExpensesType;
 use crate::endian_buffer::command_args;
 use crate::network_type::ClientID;
-use crate::services::{CommandCost, Cost};
 use crate::tile_type::TileIndex;
 use crate::vehicle_type::{DepotCommandFlag, DepotCommandFlags, VehicleID, VehicleType};
 use crate::vehiclelist::VehicleListIdentifier;
@@ -29,14 +28,14 @@ fn depot(s: &Services, tile: TileIndex) -> bool {
     world.is_depot_tile(tile) && world.is_tile_owner(tile, current_company())
 }
 /// `Command<CMD_START_STOP_VEHICLE>::Do(flags, v->index, false)`.
-unsafe fn nested_start(s: &Services, cost: *mut CommandCost, flags: DoCommandFlags, id: VehicleID) {
+fn nested_start(s: &Services, cost: &mut CommandCost, flags: DoCommandFlags, id: VehicleID) {
     let b = s.common.base;
     crate::command::command_do(
         b.commands,
-        Cost(cost, b.cost),
+        cost,
         crate::tile_type::TileIndex::from_base(0),
         flags,
-        |flags| unsafe {
+        |cost, flags| {
             super::cmd_start_stop_vehicle(
                 s.common,
                 cost,
@@ -50,14 +49,14 @@ unsafe fn nested_start(s: &Services, cost: *mut CommandCost, flags: DoCommandFla
     );
 }
 /// `Command<CMD_SELL_VEHICLE>::Do(flags, v->index, true, false, INVALID_CLIENT_ID)`.
-unsafe fn nested_sell(s: &Services, cost: *mut CommandCost, flags: DoCommandFlags, id: VehicleID) {
+fn nested_sell(s: &Services, cost: &mut CommandCost, flags: DoCommandFlags, id: VehicleID) {
     let b = s.common.base;
     crate::command::command_do(
         b.commands,
-        Cost(cost, b.cost),
+        cost,
         crate::tile_type::TileIndex::from_base(0),
         flags,
-        |flags| unsafe {
+        |cost, flags| {
             super::cmd_sell_vehicle(
                 s.common,
                 cost,
@@ -90,52 +89,40 @@ command_args!(CMD_MASS_START_STOP: CmdMassStartStopVehicle {
 });
 
 impl PostedCommand for CmdMassStartStopVehicle {
-    #[expect(
-        unsafe_code,
-        reason = "the synchronous command over process-lifetime tables and live results"
-    )]
-    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
-        with_costs(out.1, |[item]| {
-            // SAFETY: The module's contract: live results and process-lifetime tables.
-            unsafe {
-                cmd_mass_start_stop_vehicle(
-                    crate::command_post::vehicle_build().mass,
-                    out.0,
-                    item.0,
-                    flags,
-                    *self,
-                );
-            };
+    fn proc(&self, out: &mut CommandCost, flags: DoCommandFlags) -> Self::Results {
+        with_costs(|[item]| {
+            cmd_mass_start_stop_vehicle(
+                crate::command_post::vehicle_build().mass,
+                out,
+                item,
+                flags,
+                *self,
+            );
         });
     }
 }
 
 /// `CmdMassStartStopVehicle`: starts or stops a lot of vehicles.
-///
-/// # Safety
-/// Live immutable services and distinct caller-owned stack costs. Selection is
-/// frozen before commands; no list or owner borrow survives command reentry.
-pub(crate) unsafe fn cmd_mass_start_stop_vehicle(
+pub(crate) fn cmd_mass_start_stop_vehicle(
     s: &Services,
-    cost: *mut CommandCost,
-    item: *mut CommandCost,
+    cost: &mut CommandCost,
+    item: &mut CommandCost,
     flags: DoCommandFlags,
     cmd: CmdMassStartStopVehicle,
 ) {
-    let b = s.common.base;
     let mut list = List(Vec::new());
     if !cmd.vli.valid() || !crate::vehicle_func::is_company_buildable_vehicle_type(cmd.vli.vtype) {
-        crate::command_func::cmd_error(crate::services::Cost(cost, b.cost));
+        crate::command_func::cmd_error(cost);
         return;
     }
     if cmd.vehicle_list_window {
         if !unsafe { generate(s, &mut list, cmd.vli) } {
-            crate::command_func::cmd_error(crate::services::Cost(cost, b.cost));
+            crate::command_func::cmd_error(cost);
             return;
         }
     } else {
         if !depot(s, cmd.tile) {
-            crate::command_func::cmd_error(crate::services::Cost(cost, b.cost));
+            crate::command_func::cmd_error(cost);
             return;
         }
         /* Get the list of vehicles in the depot */
@@ -164,11 +151,9 @@ pub(crate) unsafe fn cmd_mass_start_stop_vehicle(
             continue;
         }
         /* Just try and don't care if some vehicle's can't be stopped. */
-        unsafe {
-            nested_start(s, item, flags, v.index());
-        }
+        nested_start(s, item, flags, v.index());
     }
-    (b.cost.zero)(cost);
+    cost.zero();
 }
 
 /// `CmdDepotSellAllVehicles`'s arguments.
@@ -182,46 +167,35 @@ pub struct CmdDepotSellAllVehicles {
 command_args!(CMD_DEPOT_SELL_ALL_VEHICLES: CmdDepotSellAllVehicles { tile, vehicle_type });
 
 impl PostedCommand for CmdDepotSellAllVehicles {
-    #[expect(
-        unsafe_code,
-        reason = "the synchronous command over process-lifetime tables and live results"
-    )]
-    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
-        with_costs(out.1, |[item, last_error]| {
-            // SAFETY: The module's contract: live results and process-lifetime tables.
-            unsafe {
-                cmd_depot_sell_all_vehicles(
-                    crate::command_post::vehicle_build().mass,
-                    out.0,
-                    item.0,
-                    last_error.0,
-                    flags,
-                    *self,
-                );
-            };
+    fn proc(&self, out: &mut CommandCost, flags: DoCommandFlags) -> Self::Results {
+        with_costs(|[item, last_error]| {
+            cmd_depot_sell_all_vehicles(
+                crate::command_post::vehicle_build().mass,
+                out,
+                item,
+                last_error,
+                flags,
+                *self,
+            );
         });
     }
 }
 
 /// `CmdDepotSellAllVehicles`: sells all vehicles in a depot.
-///
-/// # Safety
-/// Native stack costs and selection services remain live through deletion.
-pub(crate) unsafe fn cmd_depot_sell_all_vehicles(
+pub(crate) fn cmd_depot_sell_all_vehicles(
     s: &Services,
-    cost: *mut CommandCost,
-    item: *mut CommandCost,
-    last_error: *mut CommandCost,
+    cost: &mut CommandCost,
+    item: &mut CommandCost,
+    last_error: &mut CommandCost,
     flags: DoCommandFlags,
     cmd: CmdDepotSellAllVehicles,
 ) {
-    let b = s.common.base;
     let mut list = List(Vec::new());
-    (b.cost.expense_money)(cost, ExpensesType::EXPENSES_NEW_VEHICLES.to_underlying(), 0);
+    cost.expense_money(ExpensesType::EXPENSES_NEW_VEHICLES, 0);
     if !crate::vehicle_func::is_company_buildable_vehicle_type(cmd.vehicle_type)
         || !depot(s, cmd.tile)
     {
-        crate::command_func::cmd_error(crate::services::Cost(cost, b.cost));
+        crate::command_func::cmd_error(cost);
         return;
     }
     /* Get the list of vehicles in the depot */
@@ -235,22 +209,20 @@ pub(crate) unsafe fn cmd_depot_sell_all_vehicles(
             list.0.push(v);
         },
     );
-    crate::command_func::cmd_error(crate::services::Cost(last_error, b.cost));
+    crate::command_func::cmd_error(last_error);
     let mut had_success = false;
     for i in 0..list.0.len() {
         let v = list.0[i];
-        unsafe {
-            nested_sell(s, item, flags, v.index());
-        }
-        if (b.cost.success)(item) {
-            (b.cost.amount)(cost, (b.cost.money)(item));
+        nested_sell(s, item, flags, v.index());
+        if item.succeeded() {
+            cost.add_cost(item.get_cost());
             had_success = true;
         } else {
-            (b.cost.move_cost)(last_error, item);
+            last_error.take(item);
         }
     }
     if !had_success {
-        (b.cost.move_cost)(cost, last_error);
+        cost.take(last_error);
     }
 }
 
@@ -265,40 +237,25 @@ pub struct CmdDepotMassAutoReplace {
 command_args!(CMD_DEPOT_MASS_AUTOREPLACE: CmdDepotMassAutoReplace { tile, vehicle_type });
 
 impl PostedCommand for CmdDepotMassAutoReplace {
-    #[expect(
-        unsafe_code,
-        reason = "the synchronous command over process-lifetime tables and live results"
-    )]
-    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
-        // SAFETY: The module's contract: live results and process-lifetime tables.
-        unsafe {
-            cmd_depot_mass_auto_replace(
-                crate::command_post::vehicle_build().mass,
-                out.0,
-                flags,
-                *self,
-            );
-        };
+    fn proc(&self, out: &mut CommandCost, flags: DoCommandFlags) -> Self::Results {
+        cmd_depot_mass_auto_replace(crate::command_post::vehicle_build().mass, out, flags, *self);
     }
 }
 
 /// `CmdDepotMassAutoReplace`: autoreplace all vehicles in the depot.
-///
-/// # Safety
-/// `cost` is the caller's live native result.
-pub(crate) unsafe fn cmd_depot_mass_auto_replace(
+pub(crate) fn cmd_depot_mass_auto_replace(
     s: &Services,
-    cost: *mut CommandCost,
+    cost: &mut CommandCost,
     flags: DoCommandFlags,
     cmd: CmdDepotMassAutoReplace,
 ) {
     let b = s.common.base;
     let mut list = List(Vec::new());
-    (b.cost.expense_money)(cost, ExpensesType::EXPENSES_NEW_VEHICLES.to_underlying(), 0);
+    cost.expense_money(ExpensesType::EXPENSES_NEW_VEHICLES, 0);
     if !crate::vehicle_func::is_company_buildable_vehicle_type(cmd.vehicle_type)
         || !depot(s, cmd.tile)
     {
-        crate::command_func::cmd_error(crate::services::Cost(cost, b.cost));
+        crate::command_func::cmd_error(cost);
         return;
     }
     /* Get the list of vehicles in the depot */
@@ -321,37 +278,33 @@ pub(crate) unsafe fn cmd_depot_mass_auto_replace(
             continue;
         }
         let veh_id = v.index();
-        // SAFETY: The body uses the temporary only within its call and hands its pointer only to
-        // synchronous command bodies, as `with_cost` requires.
-        unsafe {
-            crate::command::with_cost(b.cost, |ret| {
-                crate::fleet::transactions::command(
-                    b,
-                    ret,
-                    TileIndex::from_base(0),
-                    flags,
-                    |flags| {
-                        crate::fleet::transactions::cmd_autoreplace_vehicle(
-                            w,
-                            ret,
-                            flags,
-                            crate::fleet::transactions::CmdAutoreplaceVehicle { veh_id },
-                        );
-                    },
-                );
-                if ret.succeeded() {
-                    (b.cost.amount)(cost, ret.get_cost());
-                }
-            });
-        };
+        crate::command::with_cost(|ret| {
+            crate::fleet::transactions::command(
+                b,
+                ret,
+                TileIndex::from_base(0),
+                flags,
+                |ret, flags| {
+                    crate::fleet::transactions::cmd_autoreplace_vehicle(
+                        w,
+                        ret,
+                        flags,
+                        crate::fleet::transactions::CmdAutoreplaceVehicle { veh_id },
+                    );
+                },
+            );
+            if ret.succeeded() {
+                cost.add_cost(ret.get_cost());
+            }
+        });
     }
 }
 
 /// `CmdSendVehicleToDepot` for one vehicle: `v->SendToDepot(flags, depot_cmd)`
 /// after `Vehicle::GetIfValid` and `IsPrimaryVehicle`.
-unsafe fn send_one(
+fn send_one(
     s: &Services,
-    cost: *mut CommandCost,
+    cost: &mut CommandCost,
     flags: DoCommandFlags,
     veh_id: VehicleID,
     depot_cmd: DepotCommandFlags,
@@ -359,7 +312,7 @@ unsafe fn send_one(
     let b = s.common.base;
     let v = crate::orders::vehicle_get_if_valid(veh_id, b.groups.vehicles.orders());
     let Some(v) = v.filter(|v| v.is_primary_vehicle()) else {
-        crate::command_func::cmd_error(crate::services::Cost(cost, b.cost));
+        crate::command_func::cmd_error(cost);
         return;
     };
     crate::vehicle::lifecycle::send_to_depot(
@@ -368,16 +321,16 @@ unsafe fn send_one(
             flags,
             command: depot_cmd,
         },
-        Cost(cost, b.cost),
+        cost,
         b.commands,
         s.common.vehicles,
     );
 }
 /// `SendAllVehiclesToDepot`: send all vehicles of type to depots.
-unsafe fn send_all_vehicles_to_depot(
+fn send_all_vehicles_to_depot(
     s: &Services,
-    cost: *mut CommandCost,
-    item: *mut CommandCost,
+    cost: &mut CommandCost,
+    item: &mut CommandCost,
     flags: DoCommandFlags,
     service: bool,
     vli: &VehicleListIdentifier,
@@ -385,7 +338,7 @@ unsafe fn send_all_vehicles_to_depot(
     let b = s.common.base;
     let mut list = List(Vec::new());
     if !unsafe { generate(s, &mut list, *vli) } {
-        crate::command_func::cmd_error(crate::services::Cost(cost, b.cost));
+        crate::command_func::cmd_error(cost);
         return;
     }
     /* Send all the vehicles to a depot */
@@ -402,14 +355,14 @@ unsafe fn send_all_vehicles_to_depot(
         let id = list.0[i].index();
         crate::command::command_do(
             b.commands,
-            Cost(item, b.cost),
+            item,
             crate::tile_type::TileIndex::from_base(0),
             flags,
-            |flags| unsafe {
+            |item, flags| {
                 send_one(s, item, flags, id, depot_cmd);
             },
         );
-        if (b.cost.success)(item) {
+        if item.succeeded() {
             had_success = true;
             /* Return 0 if DoCommandFlag::Execute is not set this is a valid goto depot command)
              * In this case we know that at least one vehicle can be sent to a depot
@@ -421,9 +374,9 @@ unsafe fn send_all_vehicles_to_depot(
         }
     }
     if had_success {
-        (b.cost.zero)(cost);
+        cost.zero();
     } else {
-        crate::command_func::cmd_error(crate::services::Cost(cost, b.cost));
+        crate::command_func::cmd_error(cost);
     }
 }
 /// `CmdSendVehicleToDepot`'s arguments.
@@ -440,58 +393,44 @@ pub struct CmdSendVehicleToDepot {
 command_args!(CMD_SEND_VEHICLE_TO_DEPOT: CmdSendVehicleToDepot { veh_id, depot_cmd, vli });
 
 impl PostedCommand for CmdSendVehicleToDepot {
-    #[expect(
-        unsafe_code,
-        reason = "the synchronous command over process-lifetime tables and live results"
-    )]
-    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
-        with_costs(out.1, |[item]| {
-            // SAFETY: The module's contract: live results and process-lifetime tables.
-            unsafe {
-                cmd_send_vehicle_to_depot(
-                    crate::command_post::vehicle_build().mass,
-                    out.0,
-                    item.0,
-                    flags,
-                    *self,
-                );
-            };
+    fn proc(&self, out: &mut CommandCost, flags: DoCommandFlags) -> Self::Results {
+        with_costs(|[item]| {
+            cmd_send_vehicle_to_depot(
+                crate::command_post::vehicle_build().mass,
+                out,
+                item,
+                flags,
+                *self,
+            );
         });
     }
 }
 
 /// `CmdSendVehicleToDepot`: send a vehicle to the depot.
-///
-/// # Safety
-/// All Rust selection borrows end before `SendToDepot` and the canonical nested protocol.
-pub(crate) unsafe fn cmd_send_vehicle_to_depot(
+pub(crate) fn cmd_send_vehicle_to_depot(
     s: &Services,
-    cost: *mut CommandCost,
-    item: *mut CommandCost,
+    cost: &mut CommandCost,
+    item: &mut CommandCost,
     flags: DoCommandFlags,
     cmd: CmdSendVehicleToDepot,
 ) {
     if cmd.depot_cmd.test(DepotCommandFlag::MassSend) {
         /* Mass goto depot requested */
         if !cmd.vli.valid() {
-            crate::command_func::cmd_error(crate::services::Cost(cost, s.common.base.cost));
+            crate::command_func::cmd_error(cost);
             return;
         }
-        unsafe {
-            send_all_vehicles_to_depot(
-                s,
-                cost,
-                item,
-                flags,
-                cmd.depot_cmd.test(DepotCommandFlag::Service),
-                &cmd.vli,
-            );
-        }
+        send_all_vehicles_to_depot(
+            s,
+            cost,
+            item,
+            flags,
+            cmd.depot_cmd.test(DepotCommandFlag::Service),
+            &cmd.vli,
+        );
         return;
     }
-    unsafe {
-        send_one(s, cost, flags, cmd.veh_id, cmd.depot_cmd);
-    }
+    send_one(s, cost, flags, cmd.veh_id, cmd.depot_cmd);
 }
 
 crate::abi::layouts! {

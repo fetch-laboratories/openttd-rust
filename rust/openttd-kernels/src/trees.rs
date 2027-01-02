@@ -23,7 +23,7 @@ use crate::bitmath_func::gb;
 use crate::clear_map::{ClearGround, get_clear_density, get_clear_ground, is_clear_ground};
 use crate::command::PostedCommand;
 use crate::command_func::cmd_error;
-use crate::command_type::{DoCommandFlag, DoCommandFlags};
+use crate::command_type::{CommandCost, DoCommandFlag, DoCommandFlags};
 use crate::company_func::current_company;
 use crate::economy_type::ExpensesType;
 use crate::endian_buffer::command_args;
@@ -34,7 +34,7 @@ use crate::math::{delta, is_inside_bs, is_inside_mm};
 use crate::openttd::GameMode;
 use crate::random_func;
 use crate::random_func::chance16_i;
-use crate::services::{CommandServices, Cost, Services};
+use crate::services::{CommandServices, Services};
 use crate::services_assert::{native_assert, not_reached};
 use crate::settings_type::{TreePlacer, settings_client, settings_game};
 use crate::sound::snd_play_tile_fx;
@@ -154,7 +154,7 @@ pub struct CmdPlantTree {
 command_args!(CMD_PLANT_TREE: CmdPlantTree { tile, start_tile, tree_to_plant, diagonal });
 
 impl PostedCommand for CmdPlantTree {
-    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+    fn proc(&self, out: &mut CommandCost, flags: DoCommandFlags) -> Self::Results {
         cmd_plant_tree(&trees(), crate::command_post::command(), flags, self, out);
     }
 }
@@ -830,7 +830,7 @@ fn cmd_plant_tree(
     commands: &CommandServices,
     flags: DoCommandFlags,
     args: &CmdPlantTree,
-    out: Cost<'_>,
+    out: &mut CommandCost,
 ) {
     let s = c.s;
     let mut msg = StringID::INVALID_STRING_ID;
@@ -980,7 +980,7 @@ fn cmd_plant_tree(
                                 ClearGround::CLEAR_FIELDS | ClearGround::CLEAR_ROCKS => {
                                     crate::landscape_cmd::clear_command(
                                         commands,
-                                        out.0,
+                                        out,
                                         current_tile,
                                         flags,
                                     );
@@ -1069,7 +1069,7 @@ fn cmd_plant_tree(
     if cost == 0 {
         out.error(msg);
     } else {
-        (out.1.expense_money)(out.0, ExpensesType::EXPENSES_OTHER.to_underlying(), cost);
+        out.expense_money(ExpensesType::EXPENSES_OTHER, cost);
     }
 }
 

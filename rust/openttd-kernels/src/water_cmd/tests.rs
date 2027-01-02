@@ -12,7 +12,7 @@ use super::{
     terraform_tile_water,
 };
 use crate::clear_map::ClearGround;
-use crate::command_type::{DoCommandFlag, DoCommandFlags};
+use crate::command_type::{CommandCost, DoCommandFlag, DoCommandFlags};
 use crate::company::testing::set_price;
 use crate::company_type::{CompanyID, Owner};
 use crate::direction_type::{Axis, DiagDirection};
@@ -26,7 +26,7 @@ use crate::table::strings::{
     STR_ERROR_CAN_T_BUILD_ON_WATER, STR_ERROR_MUST_DEMOLISH_CANAL_FIRST, STR_ERROR_OWNED_BY,
     STR_ERROR_TOO_CLOSE_TO_EDGE_OF_MAP,
 };
-use crate::test_kit::{FakeCost, RecordedCost, TestStations};
+use crate::test_kit::TestStations;
 use crate::tile_type::{TileIndex, TileType, TropicZone};
 use crate::tilearea::TileArea;
 use crate::water_map::DepotPart;
@@ -64,16 +64,16 @@ fn corners(c: &Commands, tile: TileIndex, [north, west, east, south]: [u32; 4]) 
     });
 }
 /// `f` with a fresh result: what it wrote.
-fn cost(f: impl FnOnce(*mut crate::services::CommandCost)) -> RecordedCost {
-    let result = FakeCost::new();
-    f(result.as_ptr());
-    result.state()
+fn cost(f: impl FnOnce(&mut CommandCost)) -> CommandCost {
+    let mut result = CommandCost::new();
+    f(&mut result);
+    result
 }
-fn amount(c: &RecordedCost) -> Result<i64, StringID> {
+fn amount(c: &CommandCost) -> Result<i64, StringID> {
     if c.succeeded() {
-        Ok(c.cost)
+        Ok(c.get_cost())
     } else {
-        Err(c.error)
+        Err(c.get_error_message())
     }
 }
 
@@ -252,15 +252,15 @@ fn clearing_water_follows_the_flags_the_owner_and_the_map_edge() {
     let owner = [name, OTHER.base().into()].map(crate::strings_type::StringParameterData::Integer);
     let message = crate::strings_func::get_encoded_string(STR_ERROR_OWNED_BY, &owner);
     assert_eq!(
-        (refused.error_owner, refused.encoded_message_len),
-        (Some(OTHER), Some(message.as_bytes().len()))
+        (refused.get_error_owner(), refused.encoded_message()),
+        (OTHER, message.as_bytes())
     );
     Commands::watch_as(OTHER);
     let refused = clear(tile, EXECUTE);
     assert_eq!(amount(&refused), Err(STR_ERROR_OWNED_BY));
     assert_eq!(
-        (refused.error_owner, refused.encoded_message_len),
-        (None, None)
+        (refused.get_error_owner(), refused.encoded_message()),
+        (CompanyID::Invalid, &[][..])
     );
     Commands::watch_as(OWN);
     Commands::act_as(Owner::OWNER_WATER);
@@ -328,7 +328,7 @@ fn terraforming_and_building_above_water() {
     let terraform = || amount(&cost(|out| terraform_tile_water(c.water, out, tile, query)));
     let above = |tile, height| {
         let result = cost(|out| check_build_above_water(c.water, out, tile, query, height));
-        amount(&result).map_err(|error| (error, result.error_param))
+        amount(&result).map_err(|error| (error, result.encoded_message().to_vec()))
     };
     let freeform = || true;
     for (class, expected) in [
@@ -363,10 +363,15 @@ fn terraforming_and_building_above_water() {
     for (part, top, free) in [(tile, 4, 2), (at(21, 20), 3, 3), (at(19, 20), 4, 2)] {
         assert_eq!(above(part, top + free), Ok(0));
         for missing in [1, 2, free] {
-            let encoded = Some(50 * u64::try_from(missing).expect("a positive height"));
+            let encoded = crate::strings_func::get_encoded_string(
+                STR_ERROR_BRIDGE_TOO_LOW_FOR_LOCK,
+                &[crate::strings_type::StringParameterData::Integer(
+                    50 * u64::try_from(missing).expect("a positive height"),
+                )],
+            );
             assert_eq!(
                 above(part, top + free - missing),
-                Err((STR_ERROR_BRIDGE_TOO_LOW_FOR_LOCK, encoded)),
+                Err((STR_ERROR_BRIDGE_TOO_LOW_FOR_LOCK, encoded.as_bytes().to_vec())),
                 "{part:?} {missing}"
             );
         }

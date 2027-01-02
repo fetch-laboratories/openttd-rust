@@ -9,7 +9,7 @@
 
 use crate::cargo_type::{CargoArray, CargoType};
 use crate::command::{CommandPosting, PackedResults};
-use crate::command_type::{CommandFlag, CommandFlags, Commands};
+use crate::command_type::{CommandCost, CommandFlag, CommandFlags, Commands};
 use crate::company_func::set_current_company;
 use crate::company_type::CompanyID;
 use crate::console_func::iconsole_print;
@@ -28,7 +28,7 @@ use crate::network_type::{ClientID, NetworkErrorCode, NetworkRecvStatus};
 use crate::newgrf_roadstop::RoadStopClassID;
 use crate::rail_type::RailType;
 use crate::road_type::RoadType;
-use crate::services::{ByteSpan, CommandCost, Cost};
+use crate::services::ByteSpan;
 use crate::services_assert::native_assert;
 use crate::settings_type::settings_client;
 use crate::signs_type::SignID;
@@ -166,7 +166,7 @@ pub(crate) struct Reply<'a> {
     /// The command that was executed.
     pub(crate) cmd: Commands,
     /// The result of the executed command.
-    pub(crate) result: Cost<'a>,
+    pub(crate) result: &'a CommandCost,
     /// The tile of the command action.
     pub(crate) tile: TileIndex,
     /// The command with its arguments and results.
@@ -198,7 +198,7 @@ fn native(callback: CommandCallback, reply: &Reply<'_>) {
     (s.native_callback)(
         callback.0,
         reply.cmd.to_underlying(),
-        reply.result.0,
+        std::ptr::from_ref(reply.result),
         ByteSpan::of(&data),
         ByteSpan::of(results.as_slice()),
     );
@@ -1229,7 +1229,7 @@ pub(crate) mod tests {
         }
         fn run_proc(
             &mut self,
-            _: Cost<'_>,
+            _: &mut CommandCost,
             _: crate::command_type::DoCommandFlags,
             _: *mut crate::script_instance::ScriptUnwind,
         ) -> crate::script_instance::Unwound {
@@ -1248,22 +1248,22 @@ pub(crate) mod tests {
     /// results.
     #[test]
     fn a_rust_callback_gets_its_values_from_results_and_arguments() {
-        fn whole(cmd: Commands, cost: Cost<'_>, id: VehicleID, vt: VehicleType, on: bool) {
+        fn whole(cmd: Commands, cost: &CommandCost, id: VehicleID, vt: VehicleType, on: bool) {
             assert!(cost.succeeded());
             CALLED.with_borrow_mut(|c| {
                 c.push(format!("{cmd:?} {} {} {on}", id.base(), vt.to_underlying()));
             });
         }
-        fn alone(_: Commands, _: Cost<'_>, id: VehicleID) {
+        fn alone(_: Commands, _: &CommandCost, id: VehicleID) {
             CALLED.with_borrow_mut(|c| c.push(format!("{}", id.base())));
         }
-        fn sign(_: Commands, _: Cost<'_>, id: SignID) {
+        fn sign(_: Commands, _: &CommandCost, id: SignID) {
             CALLED.with_borrow_mut(|c| c.push(format!("sign {}", id.base())));
         }
-        fn tile(_: Commands, _: Cost<'_>, tile: TileIndex) {
+        fn tile(_: Commands, _: &CommandCost, tile: TileIndex) {
             CALLED.with_borrow_mut(|c| c.push(format!("{}", tile.base())));
         }
-        fn data(_: Commands, _: Cost<'_>, args: &[u8], results: &[u8]) {
+        fn data(_: Commands, _: &CommandCost, args: &[u8], results: &[u8]) {
             CALLED.with_borrow_mut(|c| c.push(format!("{args:?} {results:?}")));
         }
         let rows: [Callback; 4] = [
@@ -1272,11 +1272,11 @@ pub(crate) mod tests {
             callback!(tile => tile),
             callback!(data => data),
         ];
-        let cost = crate::test_kit::FakeCost::new();
+        let cost = CommandCost::new();
         for row in rows {
             let reply = Reply {
                 cmd: Commands::CMD_PAUSE,
-                result: cost.cost(),
+                result: &cost,
                 tile: TileIndex::from_base(77),
                 posting: &Packed {
                     args: Some(&[2, 1]),
@@ -1288,7 +1288,7 @@ pub(crate) mod tests {
         let result_only = callback!(results(SignID) => sign);
         let reply = Reply {
             cmd: Commands::CMD_PLACE_SIGN,
-            result: cost.cost(),
+            result: &cost,
             tile: TileIndex::from_base(77),
             posting: &Packed {
                 args: None,

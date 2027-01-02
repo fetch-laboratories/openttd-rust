@@ -4,7 +4,9 @@
 use super::{
     CommandPosting, PostedCommand, Posting, RecursiveCommandCounter, do_unwinding, is_top_level,
 };
-use crate::command_type::{CommandPauseLevel, Commands, DoCommandFlag, DoCommandFlags};
+use crate::command_type::{
+    CommandCost, CommandPauseLevel, Commands, DoCommandFlag, DoCommandFlags,
+};
 use crate::company_type::Owner;
 use crate::depot_type::DepotID;
 use crate::direction_type::DiagDirection;
@@ -16,12 +18,12 @@ use crate::network_command::CommandCallback;
 use crate::openttd::{PauseMode, PauseModes};
 use crate::rail_type::RailType;
 use crate::script_instance::{Raised, ScriptUnwind};
-use crate::services::{ByteSpan, CommandCost, CommandServices, Cost};
+use crate::services::{ByteSpan, CommandServices};
 use crate::sprites::{PAL_NONE, SPR_CURSOR_MOUSE};
 use crate::strings_func::get_encoded_string;
 use crate::strings_type::StringID;
 use crate::table::strings::{STR_MESSAGE_ESTIMATED_COST, STR_NULL};
-use crate::test_kit::{FAKE_COMMAND_COSTS, FakeCost, leak};
+use crate::test_kit::leak;
 use crate::tile_type::TileIndex;
 use crate::tilehighlight_type::HighLightStyle;
 use crate::town_type::TownID;
@@ -100,6 +102,7 @@ static WINDOWS: RustWindows = RustWindows {
     show_error_message: |wl, data| show_error_message(wl, &data),
     ..NO_WINDOWS
 };
+#[expect(unsafe_code, reason = "native callback receives a live CommandCost pointer")]
 extern "C" fn native_callback(
     index: u8,
     cmd: u8,
@@ -110,7 +113,8 @@ extern "C" fn native_callback(
     assert_ne!(args.size, 0);
     assert_eq!(results.size, 0);
     log_texts();
-    let succeeded = (FAKE_COMMAND_COSTS.success)(result);
+    // SAFETY: `network_command` passes a live command result to the native callback.
+    let succeeded = unsafe { (&*result).succeeded() };
     log(format!("callback {index} {cmd} {succeeded}"));
 }
 extern "C" fn command() -> &'static CommandServices {
@@ -158,7 +162,6 @@ fn install() {
     COMPANY.set(Some(companies));
     COMMAND.set(Some(leak(CommandServices {
         company,
-        cost: &FAKE_COMMAND_COSTS,
         finance,
         shared,
         ..crate::test_tables::COMMANDS
@@ -321,7 +324,7 @@ struct AddsCost {
 }
 crate::endian_buffer::command_args!(CMD_PLACE_SIGN: AddsCost { tile, amount });
 impl PostedCommand for AddsCost {
-    fn proc(&self, out: Cost<'_>, _: DoCommandFlags) -> Self::Results {
+    fn proc(&self, out: &mut CommandCost, _: DoCommandFlags) -> Self::Results {
         out.add_cost(self.amount);
     }
 }
@@ -357,7 +360,7 @@ fn a_local_post_shows_its_cost_before_it_calls_back() {
 #[test]
 fn a_run_takes_its_cost_from_the_execution_alone() {
     install();
-    let cost = |out: Cost<'_>, ()| (out.succeeded(), out.get_cost());
+    let cost = |out: &mut CommandCost, ()| (out.succeeded(), out.get_cost());
     let execute = DoCommandFlags::from_element(DoCommandFlag::Execute);
     let adds = AddsCost {
         tile: TILE,
@@ -379,14 +382,14 @@ thread_local! {
     static RUNS: Cell<u32> = const { Cell::new(0) };
 }
 impl PostedCommand for CountsRuns {
-    fn proc(&self, out: Cost<'_>, _: DoCommandFlags) -> Self::Results {
+    fn proc(&self, out: &mut CommandCost, _: DoCommandFlags) -> Self::Results {
         out.add_cost(5);
         RUNS.set(RUNS.get() + 1);
         (i64::from(RUNS.get()),)
     }
     fn proc_unwinding(
         &self,
-        out: Cost<'_>,
+        out: &mut CommandCost,
         flags: DoCommandFlags,
         _: *mut ScriptUnwind,
     ) -> Result<Self::Results, Raised> {
@@ -404,16 +407,15 @@ fn native_do(args: CountsRuns) -> (bool, bool, i64, i64, u32) {
     RUNS.set(0);
     let mut command = Posting::new(args);
     let execute = DoCommandFlags::from_element(DoCommandFlag::Execute);
-    let result = crate::test_kit::FakeCost::new();
-    let returned = do_unwinding(&mut command, result.cost(), execute, std::ptr::null_mut());
+    let mut result = CommandCost::new();
+    let returned = do_unwinding(&mut command, &mut result, execute, std::ptr::null_mut());
     let counter = RecursiveCommandCounter::new();
     assert!(is_top_level(), "the command left its nesting level");
     drop(counter);
-    let cost = result.cost();
     (
         returned.is_ok(),
-        cost.succeeded(),
-        cost.get_cost(),
+        result.succeeded(),
+        result.get_cost(),
         command.additional_money(),
         RUNS.get(),
     )
@@ -482,8 +484,8 @@ fn a_bought_wagon_joins_only_a_single_train() {
     let bought = || {
         LOG.take();
         take();
-        let result = FakeCost::new();
-        crate::train_gui::cc_build_wagon(result.cost(), VehicleID::from_base(7), TILE);
+        let result = CommandCost::new();
+        crate::train_gui::cc_build_wagon(&result, VehicleID::from_base(7), TILE);
         let told: Vec<_> = take()
             .into_iter()
             .filter(|effect| matches!(effect, Effect::InvalidateWindowClassesData(..)))

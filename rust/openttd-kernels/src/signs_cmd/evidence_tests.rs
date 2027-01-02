@@ -5,18 +5,17 @@ use super::{
     CmdMoveSign, CmdPlaceSign, CmdRenameSign, cmd_move_sign, cmd_place_sign, cmd_rename_sign,
     company_can_edit_sign,
 };
-use crate::command_type::{DoCommandFlag, DoCommandFlags};
+use crate::command_type::{CommandCost, DoCommandFlag, DoCommandFlags};
 use crate::company_type::{CompanyID, Owner};
 use crate::gfx_func::testing::take_invalid_rect;
 use crate::industrytype::NativeVec;
 use crate::landscape::remap_coords;
 use crate::openttd::GameMode;
 use crate::pool::PoolCore;
-use crate::services::{ByteSpan, CommandCost, Cost};
+use crate::services::ByteSpan;
 use crate::signs_base::fixture::TestSigns;
 use crate::signs_base::{SIGN_POOL, SignRef, iterate_signs};
 use crate::signs_type::SignID;
-use crate::strings_type::StringID;
 use crate::tile_type::TileIndex;
 use crate::viewport::kdtree::ItemID;
 use crate::viewport::testing::signs_in_tree;
@@ -26,7 +25,6 @@ use crate::window_type::{WindowClass, WindowNumber};
 use crate::zoom_type::ZOOM_BASE;
 use std::cell::RefCell;
 use std::fmt::Write as _;
-use std::sync::Mutex;
 
 /// The members of the live sign a leaf call observes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -103,9 +101,6 @@ static WINDOWS: RustWindows = RustWindows {
     iconsole_gui_print: crate::news_func::testing::iconsole_gui_print,
     ..NO_WINDOWS
 };
-extern "C" fn no_error(_: *mut CommandCost, _: u32) {
-    unreachable!("the commands succeed")
-}
 
 /// A shared table whose movement table reaches it back, over the map `install_map`
 /// installs, with `_current_company` 3.
@@ -155,10 +150,6 @@ fn take() -> Vec<Call> {
     CALLS.with(|c| std::mem::take(&mut *c.borrow_mut()))
 }
 
-const COSTS: crate::services::CommandCostServices = crate::services::CommandCostServices {
-    error: no_error,
-    ..crate::test_tables::COMMAND_COSTS
-};
 /// Tile (1, 1) of the 4 by 4 map: pixel (16, 16), height 16.
 const TILE: TileIndex = TileIndex::from_base(5);
 /// Tile (2, 2): pixel (32, 32), height 16 below its foundation and 24 on it.
@@ -168,9 +159,6 @@ const COMPANY: CompanyID = CompanyID::from_base(3);
 /// The owner of the sign a rename or move edits.
 const OTHER: CompanyID = CompanyID::from_base(5);
 
-fn out() -> Cost<'static> {
-    Cost(std::ptr::null_mut(), &COSTS)
-}
 fn execute() -> DoCommandFlags {
     DoCommandFlags::from_element(DoCommandFlag::Execute)
 }
@@ -243,7 +231,9 @@ fn check_place(s: &crate::services::Services, editor: bool, tile: TileIndex, at:
         text: text("Alpha"),
     };
     let first = SignID::from_base(0);
-    assert_eq!(cmd_place_sign(s, out(), execute(), cmd), first);
+    let mut cost = CommandCost::new();
+    assert_eq!(cmd_place_sign(s, &mut cost, execute(), cmd), first);
+    assert!(cost.succeeded());
     let sign = updated(Record {
         x: at,
         y: at,
@@ -261,7 +251,9 @@ fn check_rename(signs: &TestSigns, editor: bool) {
         sign_id: install(signs, placed(OTHER)),
         text: text("Beta"),
     };
-    cmd_rename_sign(out(), execute(), cmd);
+    let mut cost = CommandCost::new();
+    cmd_rename_sign(&mut cost, execute(), cmd);
+    assert!(cost.succeeded());
     let renamed = Record {
         name: *b"Beta",
         ..placed(if editor { OTHER } else { COMPANY })
@@ -289,7 +281,9 @@ fn check_delete(signs: &TestSigns, editor: bool) {
             sign_id,
             text: text(""),
         };
-        cmd_rename_sign(out(), execute(), cmd);
+        let mut cost = CommandCost::new();
+    cmd_rename_sign(&mut cost, execute(), cmd);
+    assert!(cost.succeeded());
         let expected = [
             Call::DeleteRenameSignWindow(sign_id, before, 0),
             sign_list(0, 0, None),
@@ -324,7 +318,9 @@ fn check_move(
         sign_id: install(signs, before),
         tile,
     };
-    cmd_move_sign(s, out(), execute(), cmd);
+    let mut cost = CommandCost::new();
+    cmd_move_sign(s, &mut cost, execute(), cmd);
+    assert!(cost.succeeded());
     assert_eq!(take(), [], "move, editor {editor}");
     let moved = updated(Record {
         owner: if editor { OTHER } else { COMPANY },
@@ -382,23 +378,14 @@ fn ordinary_company_sign_is_editable_without_actor_or_mode_reads() {
     assert!(company_can_edit_sign(si));
 }
 
-static ERROR: Mutex<Option<u32>> = Mutex::new(None);
-extern "C" fn error(_: *mut CommandCost, message: u32) {
-    *ERROR.lock().unwrap() = Some(message);
-}
 fn span(text: &str) -> ByteSpan {
     ByteSpan {
         data: text.as_ptr(),
         size: text.len(),
     }
 }
-fn result(id: Option<SignID>) -> String {
-    let error = ERROR.lock().unwrap().take();
-    let mut output = format!(
-        "{} {}",
-        error.is_none(),
-        error.unwrap_or(StringID::INVALID_STRING_ID.base())
-    );
+fn result(cost: &CommandCost, id: Option<SignID>) -> String {
+    let mut output = format!("{} {}", cost.succeeded(), cost.get_error_message().base());
     if let Some(id) = id {
         write!(output, " {}", id.base()).unwrap();
     }
@@ -416,10 +403,6 @@ fn assert_only_signs_0_and_2(before: Record, command: &str) {
 #[test]
 #[expect(unsafe_code, reason = "lowers the live pool's limit and restores it")]
 fn sign_test_mode_matches_original_without_mutations() {
-    const COSTS: crate::services::CommandCostServices = crate::services::CommandCostServices {
-        error,
-        ..crate::test_tables::COMMAND_COSTS
-    };
     const SHARED: crate::services::Services = crate::services::Services {
         ..crate::test_tables::SHARED
     };
@@ -432,51 +415,53 @@ fn sign_test_mode_matches_original_without_mutations() {
         add(&signs, index, before);
     }
     let assert_unchanged = |command| assert_only_signs_0_and_2(before, command);
-    *ERROR.lock().unwrap() = None;
-    let out = Cost(std::ptr::null_mut(), &COSTS);
     let test = DoCommandFlags::from_base(0);
     let mut actual = Vec::new();
+    let mut out = CommandCost::new();
     let placed = cmd_place_sign(
         &SHARED,
-        out,
+        &mut out,
         test,
         CmdPlaceSign {
             tile: TileIndex::from_base(3860),
             text: span("Alpha"),
         },
     );
-    actual.push(("place-test".into(), result(Some(placed))));
+    actual.push(("place-test".into(), result(&out, Some(placed))));
     assert_unchanged("place-test");
+    let mut out = CommandCost::new();
     cmd_rename_sign(
-        out,
+        &mut out,
         test,
         CmdRenameSign {
             sign_id: SignID::from_base(0),
             text: span("Beta"),
         },
     );
-    actual.push(("rename-other-test".into(), result(None)));
+    actual.push(("rename-other-test".into(), result(&out, None)));
     assert_unchanged("rename-other-test");
+    let mut out = CommandCost::new();
     cmd_move_sign(
         &SHARED,
-        out,
+        &mut out,
         test,
         CmdMoveSign {
             sign_id: SignID::from_base(2),
             tile: TileIndex::from_base(1022),
         },
     );
-    actual.push(("move-other-test".into(), result(None)));
+    actual.push(("move-other-test".into(), result(&out, None)));
     assert_unchanged("move-other-test");
+    let mut out = CommandCost::new();
     cmd_rename_sign(
-        out,
+        &mut out,
         test,
         CmdRenameSign {
             sign_id: SignID::from_base(2),
             text: span(""),
         },
     );
-    actual.push(("delete-test".into(), result(None)));
+    actual.push(("delete-test".into(), result(&out, None)));
     assert_unchanged("delete-test");
     // A full pool refuses with its own error, before a tile or a sign is read. All reads
     // and mutations except allocation/cost therefore use aborting defaults.
@@ -484,9 +469,10 @@ fn sign_test_mode_matches_original_without_mutations() {
     let max_size = unsafe { &raw mut (*PoolCore::descriptor(SIGN_POOL.core())).max_size };
     // SAFETY: As above.
     let saved = unsafe { max_size.replace(SIGN_POOL.num_items()) };
+    let mut out = CommandCost::new();
     let placed = cmd_place_sign(
         &crate::test_tables::SHARED,
-        out,
+        &mut out,
         test,
         CmdPlaceSign {
             tile: TileIndex::from_base(3860),
@@ -495,7 +481,7 @@ fn sign_test_mode_matches_original_without_mutations() {
     );
     // SAFETY: As above.
     unsafe { max_size.write(saved) };
-    actual.push(("place-full-test".into(), result(Some(placed))));
+    actual.push(("place-full-test".into(), result(&out, Some(placed))));
     assert_unchanged("place-full-test");
     let oracle = crate::oracle::parse(include_str!("test-mode-oracle.txt"));
     assert_eq!(crate::oracle::check(&oracle, "test-mode", actual), 5);

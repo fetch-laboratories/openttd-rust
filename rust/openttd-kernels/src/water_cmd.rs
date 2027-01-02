@@ -6,18 +6,16 @@
  */
 
 //! The water commands of `water_cmd.cpp`, with the water clear, owner, terraform,
-//! build-above, description and click tile procs and `MakeRiverAndModifyDesertZoneAround`. Every
-//! `CommandCost` stays native; nested clear commands run
-//! under `command::with_cost` and may reenter any owner.
+//! build-above, description and click tile procs and `MakeRiverAndModifyDesertZoneAround`. Nested
+//! clear commands run under `command::with_cost` and may reenter any owner.
 //!
 //! Every entry builds one [`Ctx`] over the immutable process-lifetime tables and holds the
-//! game-state mutex; Rust holds no reference to native state across a call, and every
-//! `CommandCost` pointer is a distinct live native object for the synchronous call.
+//! game-state mutex; Rust holds no reference to native state across a call.
 pub(crate) mod draw;
 
 use crate::command::PostedCommand;
 use crate::command_func::cmd_error;
-use crate::command_type::{DoCommandFlag, DoCommandFlags};
+use crate::command_type::{CommandCost, DoCommandFlag, DoCommandFlags};
 use crate::company::CompanyRef;
 use crate::company_base::CompanyInfrastructure;
 use crate::company_func::current_company;
@@ -34,7 +32,7 @@ use crate::math::is_inside_mm;
 use crate::openttd::GameMode;
 use crate::rail_cmd::RailCommandServices;
 use crate::random_func;
-use crate::services::{CommandCost, CommandCostServices, CommandServices, Cost, Services};
+use crate::services::{CommandServices, Services};
 use crate::services_assert::{not_reached, shared};
 use crate::settings_type::settings_game;
 use crate::slope_func::{
@@ -67,19 +65,19 @@ use crate::water_map::{DepotPart, LockPart, WaterClass, WaterTileType, is_valid_
 use crate::window::installed::show_depot_window;
 use crate::witness as w;
 
-/// Immutable native service table: the water command callees that have no Rust port.
-#[repr(C)]
-pub struct WaterCommandServices {
-    /// The command table.
-    pub command: *const CommandServices,
-    /// The command result table.
-    pub cost: *const CommandCostServices,
-    /// The rail command table, for the orders table a depot's deletion takes.
-    pub rail: *const RailCommandServices,
-    /// The shared table.
-    pub shared: *const Services,
-    /// The water table, for `MakeWaterKeepingClass` and the dirty and non-flooding marks.
-    pub water: *const WaterServices,
+crate::abi::service_table! {
+    fn abi_service_table;
+    /// Immutable native service table: the water command callees that have no Rust port.
+    "OpenTTDWaterCommandServices" ["water_command"] => pub struct WaterCommandServices {
+        /// The command table.
+        pub command: *const CommandServices,
+        /// The rail command table, for the orders table a depot's deletion takes.
+        pub rail: *const RailCommandServices,
+        /// The shared table.
+        pub shared: *const Services,
+        /// The water table, for `MakeWaterKeepingClass` and the dirty and non-flooding marks.
+        pub water: *const WaterServices,
+    }
 }
 
 /// `CmdBuildShipDepot`'s parameters.
@@ -114,7 +112,7 @@ pub struct CmdBuildCanal {
 command_args!(CMD_BUILD_SHIP_DEPOT: CmdBuildShipDepot { tile, axis });
 
 impl PostedCommand for CmdBuildShipDepot {
-    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+    fn proc(&self, out: &mut CommandCost, flags: DoCommandFlags) -> Self::Results {
         let x = Ctx::of_tables();
         x.cmd_build_ship_depot(out, flags, *self);
     }
@@ -123,7 +121,7 @@ impl PostedCommand for CmdBuildShipDepot {
 command_args!(CMD_BUILD_LOCK: CmdBuildLock { tile });
 
 impl PostedCommand for CmdBuildLock {
-    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+    fn proc(&self, out: &mut CommandCost, flags: DoCommandFlags) -> Self::Results {
         let x = Ctx::of_tables();
         x.cmd_build_lock(out, flags, *self);
     }
@@ -132,7 +130,7 @@ impl PostedCommand for CmdBuildLock {
 command_args!(CMD_BUILD_CANAL: CmdBuildCanal { tile, start_tile, wc, diagonal });
 
 impl PostedCommand for CmdBuildCanal {
-    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+    fn proc(&self, out: &mut CommandCost, flags: DoCommandFlags) -> Self::Results {
         let x = Ctx::of_tables();
         x.cmd_build_canal(out, flags, *self);
     }
@@ -172,7 +170,6 @@ impl CompanyGet {
 /// One synchronous water command entry: its tables and map descriptor.
 struct Ctx<'a> {
     shared: &'a Services,
-    cost: &'a CommandCostServices,
     command: &'a CommandServices,
     water: &'a WaterServices,
     rail: &'a RailCommandServices,
@@ -180,10 +177,10 @@ struct Ctx<'a> {
 }
 
 /// The entry's tables, and the operations whose native contracts hold for the synchronous
-/// entry: company counters and scratch results.
+/// entry: company counters.
 #[allow(
     unsafe_code,
-    reason = "the native tables, company infrastructure and scratch results of the synchronous entry"
+    reason = "the native tables and company infrastructure of the synchronous entry"
 )]
 impl<'a> Ctx<'a> {
     /// The context of a command's procedure, over the process's tables.
@@ -197,17 +194,15 @@ impl<'a> Ctx<'a> {
         let shared = unsafe { &*a.shared };
         Self {
             shared,
-            cost: unsafe { &*a.cost },
             command: unsafe { &*a.command },
             water: unsafe { &*a.water },
             rail: unsafe { &*a.rail },
             world: World::new(shared),
         }
     }
-    /// A native `CommandCost` local to the call of `body`.
-    fn with_cost<T>(&self, body: impl for<'c> FnOnce(Cost<'c>) -> T) -> T {
-        // SAFETY: the result lives only for the synchronous body.
-        unsafe { crate::command::with_cost(self.cost, body) }
+    /// A `CommandCost` local to the call of `body`.
+    fn with_cost<T>(&self, body: impl FnOnce(&mut CommandCost) -> T) -> T {
+        crate::command::with_cost(body)
     }
     /// `c->infrastructure.water += delta` of the live company `c`.
     fn add_water_infrastructure(&self, c: CompanyID, delta: u32) {
@@ -242,15 +237,8 @@ impl<'a> Ctx<'a> {
         // synchronously and borrows no water state.
         unsafe { crate::station_cmd::check_for_docking_tile((self.shared.station_commands)(), t) };
     }
-}
-
-/// Shared readers and the native callees, each in the original's vocabulary.
-impl<'a> Ctx<'a> {
     fn map(&self) -> Map {
         self.world.dimensions
-    }
-    fn c(&self, cost: *mut CommandCost) -> Cost<'a> {
-        Cost(cost, self.cost)
     }
     /// The flooding context over this entry's map descriptor.
     fn flood(&self) -> Flood<'_> {
@@ -297,24 +285,24 @@ impl<'a> Ctx<'a> {
         crate::water::make_water_keeping_class(self.shared, self.water, tile, o);
     }
     /// `CheckTileOwnership(tile)` into `out`.
-    fn check_tile_ownership(&self, out: Cost<'_>, tile: TileIndex) {
+    fn check_tile_ownership(&self, out: &mut CommandCost, tile: TileIndex) {
         crate::company::check_tile_ownership(self.company(), out, tile);
     }
     /// `EnsureNoVehicleOnGround(tile)` into `out`.
-    fn ensure_no_vehicle_on_ground(&self, out: Cost<'_>, tile: TileIndex) {
-        self.command.no_vehicle(out.0, tile);
+    fn ensure_no_vehicle_on_ground(&self, out: &mut CommandCost, tile: TileIndex) {
+        self.command.no_vehicle(out, tile);
     }
     /// `Command<CMD_LANDSCAPE_CLEAR>::Do(flags, tile)` into `out`.
-    fn landscape_clear(&self, out: Cost<'_>, flags: DoCommandFlags, tile: TileIndex) {
-        crate::landscape_cmd::clear_command(self.command, out.0, tile, flags);
+    fn landscape_clear(&self, out: &mut CommandCost, flags: DoCommandFlags, tile: TileIndex) {
+        crate::landscape_cmd::clear_command(self.command, out, tile, flags);
     }
     /// `CommandCostWithParam(str, value)` into `out`.
     #[allow(
         clippy::cast_sign_loss,
         reason = "CommandCostWithParam encodes its int parameter as the 64-bit string parameter"
     )]
-    fn command_cost_with_param(&self, out: Cost<'_>, str: StringID, value: i32) {
-        (self.cost.error_param)(out.0, str.base(), i64::from(value) as u64);
+    fn command_cost_with_param(&self, out: &mut CommandCost, str: StringID, value: i32) {
+        crate::command::command_cost_with_param(self.shared, out, str, i64::from(value) as u64);
     }
     /// `!IsInsideMM(TileX(tile), 1, Map::MaxX() - 1) || !IsInsideMM(TileY(tile), 1,
     /// Map::MaxY() - 1)`.
@@ -332,7 +320,7 @@ impl<'a> Ctx<'a> {
     }
 
     /// `CmdBuildShipDepot`: build a ship depot.
-    fn cmd_build_ship_depot(&self, cost: Cost<'_>, flags: DoCommandFlags, args: CmdBuildShipDepot) {
+    fn cmd_build_ship_depot(&self, cost: &mut CommandCost, flags: DoCommandFlags, args: CmdBuildShipDepot) {
         let CmdBuildShipDepot { tile, axis } = args;
         let world = &self.world;
         if !is_valid_axis(axis) {
@@ -438,7 +426,7 @@ impl<'a> Ctx<'a> {
     }
 
     /// `RemoveShipDepot`.
-    fn remove_ship_depot(&self, cost: Cost<'_>, tile: TileIndex, flags: DoCommandFlags) {
+    fn remove_ship_depot(&self, cost: &mut CommandCost, tile: TileIndex, flags: DoCommandFlags) {
         let world = &self.world;
         if !world.is_ship_depot(tile) {
             return cmd_error(cost);
@@ -502,7 +490,7 @@ impl<'a> Ctx<'a> {
     #[allow(clippy::too_many_lines, reason = "the original's DoBuildLock body")]
     fn do_build_lock(
         &self,
-        cost: Cost<'_>,
+        cost: &mut CommandCost,
         tile: TileIndex,
         dir: DiagDirection,
         flags: DoCommandFlags,
@@ -638,7 +626,7 @@ impl<'a> Ctx<'a> {
     }
 
     /// `RemoveLock`: remove a lock. `tile` is the central tile of the lock.
-    fn remove_lock(&self, cost: Cost<'_>, tile: TileIndex, flags: DoCommandFlags) {
+    fn remove_lock(&self, cost: &mut CommandCost, tile: TileIndex, flags: DoCommandFlags) {
         let world = &self.world;
         let done = self.with_cost(|ret| {
             if world.owner(tile) != Owner::OWNER_NONE {
@@ -701,7 +689,7 @@ impl<'a> Ctx<'a> {
     }
 
     /// `CmdBuildLock`: builds a lock.
-    fn cmd_build_lock(&self, cost: Cost<'_>, flags: DoCommandFlags, args: CmdBuildLock) {
+    fn cmd_build_lock(&self, cost: &mut CommandCost, flags: DoCommandFlags, args: CmdBuildLock) {
         let CmdBuildLock { tile } = args;
         let dir = get_inclined_slope_direction(self.world.tile_slope(tile));
         if dir == DiagDirection::INVALID_DIAGDIR {
@@ -738,7 +726,7 @@ impl<'a> Ctx<'a> {
         clippy::cast_possible_truncation,
         reason = "MakeCanal takes Random() as uint8_t random_bits"
     )]
-    fn cmd_build_canal(&self, cost: Cost<'_>, flags: DoCommandFlags, args: CmdBuildCanal) {
+    fn cmd_build_canal(&self, cost: &mut CommandCost, flags: DoCommandFlags, args: CmdBuildCanal) {
         let CmdBuildCanal {
             tile,
             start_tile,
@@ -858,7 +846,7 @@ impl<'a> Ctx<'a> {
     }
 
     /// `ClearTile_Water`.
-    fn clear_tile_water(&self, cost: Cost<'_>, tile: TileIndex, flags: DoCommandFlags) {
+    fn clear_tile_water(&self, cost: &mut CommandCost, tile: TileIndex, flags: DoCommandFlags) {
         let world = &self.world;
         match world.get_water_tile_type(tile) {
             WaterTileType::Clear => {
@@ -1032,7 +1020,7 @@ impl<'a> Ctx<'a> {
     /// `CheckBuildAbove_Water`.
     fn check_build_above_water(
         &self,
-        cost: Cost<'_>,
+        cost: &mut CommandCost,
         tile: TileIndex,
         flags: DoCommandFlags,
         height: i32,
@@ -1074,12 +1062,11 @@ pub(crate) fn make_river_and_modify_desert_zone_around(s: &WaterCommandServices,
 /// `ClearTile_Water` into `cost`.
 pub(crate) fn clear_tile_water(
     s: &WaterCommandServices,
-    cost: *mut CommandCost,
+    cost: &mut CommandCost,
     tile: TileIndex,
     flags: DoCommandFlags,
 ) {
-    let x = Ctx::new(s);
-    x.clear_tile_water(x.c(cost), tile, flags);
+    Ctx::new(s).clear_tile_water(cost, tile, flags);
 }
 /// `ChangeTileOwner_Water`.
 pub(crate) fn change_tile_owner_water(
@@ -1093,12 +1080,11 @@ pub(crate) fn change_tile_owner_water(
 /// `TerraformTile_Water` into `cost`.
 pub(crate) fn terraform_tile_water(
     s: &WaterCommandServices,
-    cost: *mut CommandCost,
+    cost: &mut CommandCost,
     tile: TileIndex,
     flags: DoCommandFlags,
 ) {
     let x = Ctx::new(s);
-    let cost = x.c(cost);
     /* Canals can't be terraformed */
     if x.world.is_water_tile(tile) && x.world.is_canal(tile) {
         return cost.error(STR_ERROR_MUST_DEMOLISH_CANAL_FIRST);
@@ -1109,24 +1095,12 @@ pub(crate) fn terraform_tile_water(
 /// `CheckBuildAbove_Water` into `cost`.
 pub(crate) fn check_build_above_water(
     s: &WaterCommandServices,
-    cost: *mut CommandCost,
+    cost: &mut CommandCost,
     tile: TileIndex,
     flags: DoCommandFlags,
     height: i32,
 ) {
-    let x = Ctx::new(s);
-    x.check_build_above_water(x.c(cost), tile, flags, height);
-}
-
-crate::abi::layouts! {
-    fn abi_layout;
-    "OpenTTDWaterCommandServices" ["common"] => WaterCommandServices {
-        command,
-        cost,
-        rail,
-        shared,
-        water,
-    };
+    Ctx::new(s).check_build_above_water(cost, tile, flags, height);
 }
 
 /// `GetTileDesc_Water`.

@@ -14,7 +14,6 @@
 #include "orders_ffi.h"
 #include "station_service_ffi.h"
 #include "vehicle_visits_ffi.h"
-#include "command_cost_ffi.h"
 #include "engine_services.h"
 #include "services_newgrf.h"
 #include "../vehicle_func.h"

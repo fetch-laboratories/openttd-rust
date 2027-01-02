@@ -592,10 +592,10 @@ fn a_company_s_types_follow_its_engines() {
         (c.avail_railtypes().base(), c.avail_roadtypes().base())
     };
     let control = |engine, allow, flags| {
-        let cost = crate::test_kit::FakeCost::new();
+        let mut cost = crate::command_type::CommandCost::new();
         cmd_engine_ctrl(
             s,
-            cost.cost(),
+            &mut cost,
             flags,
             CmdEngineCtrl {
                 engine_id: EngineID::from_base(engine),
@@ -603,7 +603,7 @@ fn a_company_s_types_follow_its_engines() {
                 allow,
             },
         );
-        assert!(!cost.state().failed);
+        assert!(cost.succeeded());
     };
     let execute = DoCommandFlags::from_element(DoCommandFlag::Execute);
     for engine in [0, 1] {

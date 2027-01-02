@@ -7,7 +7,6 @@ use super::*;
 use crate::company_func::set_current_company;
 use crate::news_func::testing::Effect as News;
 use crate::news_func::testing::{Param, encoded};
-use crate::services::CommandCost;
 use crate::test_tables::{COMMANDS, COMPANY_IDENTITY, FINANCE, SHARED};
 use crate::town::record::fixture::TestTowns;
 use crate::window_func::testing::Effect as Window;
@@ -84,46 +83,6 @@ fn colour_map_was_reset() -> bool {
     // SAFETY: The fixture's vehicle lives for the test process.
     unsafe { (*vehicle.0.as_ptr()).colourmap == crate::sprites::PAL_NONE }
 }
-/// The fixture's `CommandCost`: success and the error message.
-#[derive(Clone, Copy)]
-struct FixtureCost {
-    ok: bool,
-    message: u32,
-}
-fn fixture_cost(cost: *const CommandCost) -> *mut FixtureCost {
-    cost.cast::<FixtureCost>().cast_mut()
-}
-unsafe extern "C" fn construct(
-    storage: *mut crate::services::CommandCostStorage,
-) -> *mut CommandCost {
-    let cost = storage.cast::<FixtureCost>();
-    // SAFETY: The storage is the command's own aligned stack capacity.
-    unsafe {
-        cost.write(FixtureCost {
-            ok: true,
-            message: 0,
-        });
-    }
-    cost.cast()
-}
-unsafe extern "C" fn destroy(_: *mut CommandCost) {}
-extern "C" fn zero(cost: *mut CommandCost) {
-    // SAFETY: A live fixture cost.
-    unsafe { (*fixture_cost(cost)).ok = true };
-}
-extern "C" fn error(cost: *mut CommandCost, message: u32) {
-    // SAFETY: A live fixture cost.
-    unsafe {
-        *fixture_cost(cost) = FixtureCost { ok: false, message };
-    }
-}
-extern "C" fn success(cost: *const CommandCost) -> bool {
-    // SAFETY: A live fixture cost.
-    unsafe { (*fixture_cost(cost)).ok }
-}
-extern "C" fn money(_: *const CommandCost) -> i64 {
-    0
-}
 
 /// Record each window and news call in the trace as it is made.
 fn window(effect: &Window) {
@@ -190,18 +149,10 @@ fn services(companies: Vec<Record>, current: u8) -> &'static Services {
     shared.map = crate::map_func::fixture::statics();
     shared.station_commands = station_commands;
     let shared = leak(shared);
-    let mut costs = crate::test_tables::COMMAND_COSTS;
-    costs.construct = construct;
-    costs.destroy = destroy;
-    costs.zero = zero;
-    costs.error = error;
-    costs.success = success;
-    costs.money = money;
     let mut finance = FINANCE;
     finance.pool = crate::test_kit::no_company_pool();
     let mut commands = COMMANDS;
     commands.shared = shared;
-    commands.cost = leak(costs);
     commands.finance = leak(finance);
     commands.company = company_table;
     let commands = leak(commands);
@@ -256,20 +207,16 @@ fn finish() -> Vec<News> {
 }
 
 /// Run `command` as `CommandHelper::Do` runs it at the top level, executing.
-fn run(s: &Services, command: impl Fn(Cost<'_>, DoCommandFlags)) -> FixtureCost {
-    // SAFETY: The result lives on this stack for the synchronous command.
-    unsafe {
-        crate::command::with_cost(s.commands.cost, |out| {
-            crate::command::command_do(
-                s.commands,
-                out,
-                crate::tile_type::TileIndex::from_base(0),
-                crate::command_type::DoCommandFlags::from_element(DoCommandFlag::Execute),
-                |flags| command(out, flags),
-            );
-            *fixture_cost(out.0)
-        })
-    }
+fn run(s: &Services, command: impl Fn(&mut CommandCost, DoCommandFlags)) -> CommandCost {
+    let mut out = CommandCost::new();
+    crate::command::command_do(
+        s.commands,
+        &mut out,
+        crate::tile_type::TileIndex::from_base(0),
+        crate::command_type::DoCommandFlags::from_element(DoCommandFlag::Execute),
+        |out, flags| command(out, flags),
+    );
+    out
 }
 
 /// `CmdRenamePresident` for a company with `name_1 == STR_SV_UNNAMED` and no name: the
@@ -283,7 +230,7 @@ fn rename_president_renames_an_unnamed_company() {
     let result = run(s, |out, flags| {
         cmd_rename_president(s, out, flags, CmdRenamePresident { text: b"Alice" });
     });
-    assert!(result.ok);
+    assert!(result.succeeded());
     let company = STR_COMPANY_NAME.base();
     let president = STR_PRESIDENT_NAME.base();
     assert!(take_whole_screen_dirty());
@@ -315,7 +262,7 @@ fn rename_president_resets_and_refuses_a_taken_name() {
     let result = run(s, |out, flags| {
         cmd_rename_president(s, out, flags, CmdRenamePresident { text: b"" });
     });
-    assert!(result.ok);
+    assert!(result.succeeded());
     let president = STR_PRESIDENT_NAME.base();
     assert!(take_whole_screen_dirty());
     assert_eq!(
@@ -332,8 +279,8 @@ fn rename_president_resets_and_refuses_a_taken_name() {
     let result = run(s, |out, flags| {
         cmd_rename_president(s, out, flags, CmdRenamePresident { text: b"Bob" });
     });
-    assert!(!result.ok);
-    assert_eq!(result.message, STR_ERROR_NAME_MUST_BE_UNIQUE.base());
+    assert!(result.failed());
+    assert_eq!(result.get_error_message(), STR_ERROR_NAME_MUST_BE_UNIQUE);
     assert!(!take_whole_screen_dirty());
     assert_eq!(take_trace(), Vec::<std::string::String>::new());
     finish();
@@ -455,7 +402,7 @@ fn set_company_colour_invalidates_in_order() {
             },
         );
     });
-    assert!(result.ok);
+    assert!(result.succeeded());
     // SAFETY: As above.
     assert_eq!(
         unsafe { saved.read() },
@@ -527,7 +474,7 @@ fn set_company_colour_invalidates_in_order() {
             },
         );
     });
-    assert!(!result.ok);
+    assert!(result.failed());
     assert!(!take_whole_screen_dirty());
     assert_eq!(take_trace(), Vec::<std::string::String>::new());
     finish();

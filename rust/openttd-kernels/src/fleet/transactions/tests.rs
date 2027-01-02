@@ -10,8 +10,8 @@ use super::*;
 use crate::company_func::set_current_company;
 use crate::company_type::CompanyMask;
 use crate::fleet::tests::{
-    COSTS, SHARED_TABLE, World, call, calls, execute, finances, identity, renewals, run,
-    set_renewals, table, vehicle,
+    SHARED_TABLE, World, call, calls, execute, finances, identity, renewals, run, set_renewals,
+    table, vehicle,
 };
 use crate::fleet::{GroupServices, OpenTTDEngineRenew, Renew};
 use crate::landscape_type::{LandscapeType, LandscapeTypes};
@@ -154,7 +154,6 @@ fn services() -> Services {
         Box::leak(Box::new(crate::services::CommandServices {
             company: company_table,
             finance: finances(),
-            cost: &COSTS,
             // SAFETY: The company table lives for the process.
             shared: unsafe { &*company_table() }.shared,
             ..crate::test_tables::COMMANDS

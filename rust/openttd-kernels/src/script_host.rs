@@ -17,7 +17,7 @@ use crate::company_func::set_current_company;
 use crate::network::networking;
 use std::collections::VecDeque;
 
-use crate::command_type::Commands;
+use crate::command_type::{CommandCost, Commands};
 use crate::company_type::CompanyID;
 use crate::game_state::GameState;
 use crate::map_func::World;
@@ -25,9 +25,8 @@ use crate::rail_type::RailType;
 use crate::road_type::RoadType;
 use crate::script_companymode;
 use crate::script_types::ScriptErrorType;
-use crate::services::{CommandCost, CommandServices};
+use crate::services::CommandServices;
 use crate::services_assert::native_check;
-use crate::strings_type::StringID;
 
 /// Opaque native `ScriptInstance`.
 pub struct ScriptInstance {
@@ -689,19 +688,15 @@ fn do_command_prep(s: &Services) -> Prep {
 /// `ScriptObject::DoCommandProcessResult` up to its callback and throws, which the native
 /// caller runs on the returned decision.
 fn do_command_process_result(
-    s: &Services,
-    res: *const CommandCost,
+    res: &CommandCost,
     estimate_only: bool,
     asynchronous: bool,
 ) -> Processed {
-    let c = s.command.cost;
     let done = |outcome, suspend| Processed { outcome, suspend };
 
     /* We failed; set the error and bail out */
-    if !(c.success)(res) {
-        set_last_error(crate::script_error::string_to_error(StringID::from_base(
-            (c.error_message)(res),
-        )));
+    if res.failed() {
+        set_last_error(crate::script_error::string_to_error(res.get_error_message()));
         return done(Outcome::FAILED, 0);
     }
 
@@ -710,16 +705,16 @@ fn do_command_process_result(
 
     /* Estimates, update the cost for the estimate and be done */
     if estimate_only {
-        increase_do_command_costs((c.money)(res));
+        increase_do_command_costs(res.get_cost());
         return done(Outcome::DONE, 0);
     }
 
     /* Costs of this operation. */
-    set_last_cost((c.money)(res));
+    set_last_cost(res.get_cost());
     set_last_command_res(true);
 
     if crate::genworld::generating() || asynchronous {
-        increase_do_command_costs((c.money)(res));
+        increase_do_command_costs(res.get_cost());
         /* Charge a nominal fee for asynchronously executed commands, when not generating.
          * Then insert the return value into the stack and throw a control code that the
          * return value in the stack should be used. */
@@ -737,7 +732,7 @@ fn do_command_process_result(
             get_do_command_delay().cast_signed().wrapping_neg(),
         );
     }
-    increase_do_command_costs((c.money)(res));
+    increase_do_command_costs(res.get_cost());
 
     /* Suspend the script player for 1+ ticks, so it simulates multiplayer. This
      *  both avoids confusion when a developer launched the script in a
@@ -748,10 +743,9 @@ fn do_command_process_result(
 
 /// `ScriptInstance::DoCommandCallback` after its active-instance scope and debug line.
 /// Returns false when the command differs and the script must terminate.
-#[allow(unsafe_code, reason = "the active instance's host owner")]
+#[expect(unsafe_code, reason = "the active instance's host owner")]
 fn do_command_callback(
-    s: &Services,
-    result: *const CommandCost,
+    result: &CommandCost,
     data: &[u8],
     result_data: &[u8],
     cmd: Commands,
@@ -760,18 +754,17 @@ fn do_command_callback(
         return false;
     }
 
-    let c = s.command.cost;
-    set_last_command_res((c.success)(result));
+    set_last_command_res(result.succeeded());
     set_last_command_res_data(result_data);
 
     /* The original tests `result.Failed()` first; the branches are its two. */
-    if (c.success)(result) {
-        increase_do_command_costs((c.money)(result));
-        set_last_cost((c.money)(result));
+    if result.succeeded() {
+        increase_do_command_costs(result.get_cost());
+        set_last_cost(result.get_cost());
     } else {
-        set_last_error(crate::script_error::string_to_error(StringID::from_base(
-            (c.error_message)(result),
-        )));
+        set_last_error(crate::script_error::string_to_error(
+            result.get_error_message(),
+        ));
     }
 
     // SAFETY: the module's active-instance contract; the borrow ends at the statement.
@@ -902,16 +895,17 @@ pub unsafe extern "C" fn openttd_rust_script_command_prep(s: &Services, prep: *m
 /// `processed`.
 /// # Safety
 /// An instance is active; `result` is a live native result; `processed` is writable.
-#[allow(unsafe_code, reason = "the native facade's export")]
+#[expect(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_script_command_result(
-    s: &Services,
+    _s: &Services,
     result: *const CommandCost,
     estimate_only: bool,
     asynchronous: bool,
     processed: *mut Processed,
 ) {
-    let decided = do_command_process_result(s, result, estimate_only, asynchronous);
+    // SAFETY: caller contract: `result` is live and `processed` is writable.
+    let decided = do_command_process_result(unsafe { &*result }, estimate_only, asynchronous);
     // SAFETY: caller contract.
     unsafe { processed.write(decided) };
 }
@@ -921,23 +915,24 @@ pub unsafe extern "C" fn openttd_rust_script_command_result(
 /// # Safety
 /// The instance is active; `result` is a live native result; `args` and both its spans are
 /// readable for the call.
-#[allow(unsafe_code, reason = "the native facade's export")]
+#[expect(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_script_command_done(
-    s: &Services,
+    _s: &Services,
     result: *const CommandCost,
     args: *const CommandCallback,
 ) -> u8 {
-    // SAFETY: caller contract; the spans live for the call.
-    let (args, data, result_data) = unsafe {
+    // SAFETY: caller contract; `result` and both spans live for the call.
+    let (result, args, data, result_data) = unsafe {
         let args = &*args;
         (
+            &*result,
             args,
             crate::byte_strings::borrowed(args.data, args.data_size),
             crate::byte_strings::borrowed(args.result_data, args.result_data_size),
         )
     };
-    u8::from(do_command_callback(s, result, data, result_data, args.cmd))
+    u8::from(do_command_callback(result, data, result_data, args.cmd))
 }
 
 /// `ScriptEventController::InsertEvent`'s push on the queue of `host`; the caller added the

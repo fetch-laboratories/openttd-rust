@@ -20,7 +20,6 @@ thread_local! {
     static ASKED: Cell<Option<(u32, bool)>> = const { Cell::new(None) };
     static NEWGRF: Cell<*const crate::newgrf_vehicle::Services> =
         const { Cell::new(ptr::null()) };
-    static COST: Cell<Option<(u8, i64)>> = const { Cell::new(None) };
 }
 #[expect(unsafe_code, reason = "the evaluating record")]
 extern "C" fn answer(_: *const SpriteGroup, ro: *mut ResolverObject) -> ResultValue {
@@ -46,18 +45,11 @@ extern "C" fn groups() -> *const crate::newgrf_spritegroup::Services {
 fn newgrf() -> *const crate::newgrf_vehicle::Services {
     NEWGRF.get()
 }
-extern "C" fn expense_money(_: *mut CommandCost, expense: u8, money: i64) {
-    COST.set(Some((expense, money)));
-}
 
 /// The callback gives a signed factor of 14 bits and the automatic refit's bit; when it fails
 /// the property counts for another cargo only, and a free one may be automatic. A wagon's price
 /// is doubled. No draw is made: the table's `random` is unreachable.
 #[test]
-#[expect(
-    unsafe_code,
-    reason = "calls the body with the test's own tables and vehicle"
-)]
 fn the_refit_cost_asks_with_or_without_a_vehicle() {
     let _registry = TestCargoRegistry::new().spec(
         MAIL.base(),
@@ -95,10 +87,6 @@ fn the_refit_cost_asks_with_or_without_a_vehicle() {
         capabilities,
         common: leak(CommonServices {
             base: leak(super::super::TransactionServices {
-                cost: leak(crate::services::CommandCostServices {
-                    expense_money,
-                    ..crate::test_tables::COMMAND_COSTS
-                }),
                 ..crate::test_tables::VEHICLE_TRANSACTION
             }),
             vehicles: leak(crate::vehicle::VehicleServices {
@@ -127,10 +115,12 @@ fn the_refit_cost_asks_with_or_without_a_vehicle() {
         v.set_cargo_type(cargo);
         ANSWER.set(answer);
         ASKED.set(None);
-        // SAFETY: The test's own tables and vehicle; the recorder ignores the null cost.
-        let allowed =
-            unsafe { get_refit_cost(&s, ptr::null_mut(), vehicle.then_some(v), ENGINE, MAIL, 3) };
-        assert_eq!((COST.take(), allowed), (Some((expense, cost)), automatic));
+        let mut out = CommandCost::new();
+        let allowed = get_refit_cost(&s, &mut out, vehicle.then_some(v), ENGINE, MAIL, 3);
+        assert_eq!(
+            ((out.get_expenses_type().to_underlying(), out.get_cost()), allowed),
+            ((expense, cost), automatic)
+        );
         // The cargo's classes, the subtype and the file's own cargo.
         assert_eq!(ASKED.get(), Some((0x0002_0309, vehicle)));
         assert_eq!(v.cargo_type(), cargo);

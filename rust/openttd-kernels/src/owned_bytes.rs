@@ -62,6 +62,20 @@ pub unsafe extern "C" fn openttd_rust_owned_bytes_assign(
     unsafe { assign(bytes, text) };
 }
 
+/// Drop a Rust-owned byte vector in place, resetting it to empty (`capacity == 0`).
+///
+/// # Safety
+/// `bytes` is live Rust-owned storage, serialized and unaliased.
+#[expect(
+    unsafe_code,
+    reason = "C ABI export (`#[unsafe(no_mangle)]`) freeing a live `NativeVec<u8>` in place"
+)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_rust_owned_bytes_drop(bytes: *mut NativeVec<u8>) {
+    // SAFETY: The caller's contract: `bytes` is live, serialized, unaliased storage.
+    drop(unsafe { std::mem::take(&mut *bytes) });
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -116,11 +116,11 @@ static void ObserveCallback(Commands cmd, const CommandCost &result, TileIndex t
 
 #ifdef WITH_RUST
 /** Observe each callback before it runs (native_test_support.rs). */
-extern "C" void openttd_test_observe_callbacks(void (*)(uint8_t callback, Commands cmd, const CommandCost *result, uint32_t tile) noexcept) noexcept;
+extern "C" void openttd_test_observe_callbacks(void (*)(uint8_t callback, Commands cmd, const OpenTTDCommandCost *result, uint32_t tile) noexcept) noexcept;
 static void ObserveCallbacks()
 {
-	openttd_test_observe_callbacks([](uint8_t callback, Commands cmd, const CommandCost *result, uint32_t tile) noexcept {
-		if (callback == GetNetworkCallbackIndex(CcPlaySound_CONSTRUCTION_OTHER)) ObserveCallback(cmd, *result, TileIndex{tile});
+	openttd_test_observe_callbacks([](uint8_t callback, Commands cmd, const OpenTTDCommandCost *result, uint32_t tile) noexcept {
+		if (callback == GetNetworkCallbackIndex(CcPlaySound_CONSTRUCTION_OTHER)) ObserveCallback(cmd, CommandCost::ScalarsOnly(*result), TileIndex{tile});
 	});
 }
 #else

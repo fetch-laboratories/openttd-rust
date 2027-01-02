@@ -112,7 +112,6 @@ extern "C" fn command() -> &'static crate::services::CommandServices {
     let company_table = unsafe { &*company() };
     leak(crate::services::CommandServices {
         company,
-        cost: &crate::test_kit::FAKE_COMMAND_COSTS,
         finance: company_table.finance,
         landscape_commands,
         shared: company_table.shared,

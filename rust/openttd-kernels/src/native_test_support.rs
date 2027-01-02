@@ -37,17 +37,6 @@ use crate::tree_map::{
 };
 use std::sync::OnceLock;
 
-/// `CommandCost(message)` into `out` through the production cost writer, for the native
-/// observation that the `error` callback receives all 32 bits of a string.
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_test_command_cost_error(
-    costs: &crate::services::CommandCostServices,
-    out: *mut crate::services::CommandCost,
-    message: u32,
-) {
-    crate::services::Cost(out, costs).error(crate::strings_type::StringID::from_base(message));
-}
-
 /// `SafeLoad(filename, fop, dft, newgm, subdir)`, for `session-console.cpp`: 1 when it loaded, and
 /// 0 also where the frame then holds an exception or a continuation.
 ///
@@ -159,7 +148,7 @@ pub(crate) fn observe_game_packet(client_id: impl FnOnce() -> u32, packet: &crat
 }
 
 /// What [`observe_callback`] calls: with the callback's index, the command, its result and the tile.
-type CallbackObserver = extern "C" fn(u8, u8, *const crate::services::CommandCost, u32);
+type CallbackObserver = extern "C" fn(u8, u8, *const crate::command_type::CommandCost, u32);
 static CALLBACK_OBSERVER: OnceLock<CallbackObserver> = OnceLock::new();
 
 /// Have every later callback of a command passed to `observer`, for `network_protocol-console.cpp`.
@@ -173,7 +162,12 @@ pub extern "C" fn openttd_test_observe_callbacks(observer: CallbackObserver) {
 pub(crate) fn observe_callback(callback: u8, reply: &crate::network_command::Reply<'_>) {
     if let Some(observer) = CALLBACK_OBSERVER.get() {
         let cmd = reply.cmd.to_underlying();
-        observer(callback, cmd, reply.result.0, reply.tile.base());
+        observer(
+            callback,
+            cmd,
+            std::ptr::from_ref(reply.result),
+            reply.tile.base(),
+        );
     }
 }
 
@@ -451,26 +445,6 @@ crate::abi::shared_records! {
     }
 }
 
-/// Nested `CommandCost` results on the stack stay distinct, and each is
-/// destroyed on return.
-/// # Safety
-/// The supplied table constructs and destroys native objects in the advertised storage.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_test_command_stack_probe(
-    s: &crate::services::CommandCostServices,
-) -> u8 {
-    u8::from(unsafe {
-        /* SAFETY: synchronous costs never escape or outlive this call. */
-        crate::command::with_cost(s, |outer| {
-            crate::command::with_cost(s, |inner| {
-                outer.zero();
-                inner.zero();
-                outer.0 != inner.0 && outer.succeeded() && inner.succeeded()
-            })
-        })
-    })
-}
-
 /// Observe GRF text bytes and language state, which saves do not contain.
 /// # Safety
 /// The visitor is synchronous and may read, but cannot mutate, the text table.
@@ -495,12 +469,12 @@ pub unsafe extern "C" fn openttd_test_grf_text_dump(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_test_object_generate(
     s: *const crate::objects::ObjectServices,
-    out: *mut crate::services::CommandCost,
-    tmp: *mut crate::services::CommandCost,
-    aux: *mut crate::services::CommandCost,
+    out: *mut crate::command_type::CommandCost,
+    tmp: *mut crate::command_type::CommandCost,
+    aux: *mut crate::command_type::CommandCost,
 ) -> u8 {
     // SAFETY: This module's contract: `s` and the three costs are live for the call.
-    u8::from(unsafe { crate::objects::generate_objects(s, out, tmp, aux) }.is_ok())
+    u8::from(unsafe { crate::objects::generate_objects(s, &mut *out, &mut *tmp, &mut *aux) }.is_ok())
 }
 
 /// Exercise production tree generation with native fixture callbacks. Returns 1 when aborted.
@@ -543,12 +517,13 @@ pub unsafe extern "C" fn openttd_test_command_proc(
     cmd: crate::command_type::Commands,
     args: crate::services::ByteSpan,
     flags: u16,
-    out: *mut crate::services::CommandCost,
+    out: *mut crate::command_type::CommandCost,
     results: &mut crate::command::PackedResults,
 ) {
     // SAFETY: The caller's contract.
     let args = unsafe { args.bytes() };
-    let out = crate::services::Cost(out, crate::command_post::command().cost);
+    // SAFETY: The caller's contract: `out` is a live `CommandCost` exclusive to the call.
+    let out = unsafe { &mut *out };
     let flags = crate::command_type::DoCommandFlags::from_base(flags);
     crate::command_table::entry(cmd).unpack(args, |command| {
         let _ = command.run_proc(out, flags, std::ptr::null_mut());

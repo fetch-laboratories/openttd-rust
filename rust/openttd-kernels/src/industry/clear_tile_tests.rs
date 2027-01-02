@@ -6,13 +6,12 @@
 
 use super::{INDUSTRY_POOL, Services, record, tile};
 use crate::clear_map::ClearGround;
-use crate::command_type::{DoCommandFlag, DoCommandFlags};
+use crate::command_type::{CommandCost, DoCommandFlag, DoCommandFlags};
 use crate::industry_type::{IndustryID, IndustryType};
 use crate::news_func::testing::{Effect, take};
 use crate::script_event_types::ScriptEvent;
 use crate::settings_type::settings_game;
 use crate::test_kit::leak;
-use crate::test_tables::unreachable2;
 use crate::tile_type::{TileIndex, TileType};
 use crate::tilearea::TileArea;
 use crate::window_func::testing as windows;
@@ -33,7 +32,6 @@ thread_local! {
         aircraft: ptr::null(),
         commands: ptr::null(),
         company: ptr::null(),
-        cost: ptr::null(),
         rail_commands: ptr::null(),
         road: ptr::null(),
         train: ptr::null(),
@@ -91,7 +89,6 @@ extern "C" fn station_catchment() -> *const crate::station::CatchmentServices {
 fn vehicle_resolver() -> *const crate::newgrf_vehicle::Services {
     &crate::newgrf_vehicle::TEST_TABLE
 }
-extern "C" fn expense(_: *mut crate::services::CommandCost, _: u8, _: i64) {}
 
 /// The industry tables, over `shared`, that a deletion reads.
 fn industries(shared: &crate::services::Services) -> &'static crate::animated_tile::Services {
@@ -112,24 +109,15 @@ fn clear_tile(shared: &crate::services::Services) {
         shared,
         ..crate::test_tables::INDUSTRY_TILES
     };
-    let policy = tile::TilePolicyServices {
-        object_in_way: unreachable2,
-        command_checks: ptr::null(),
-    };
-    let costs = crate::services::CommandCostServices {
-        expense_money: expense,
-        ..crate::test_tables::COMMAND_COSTS
-    };
+    let mut cost = CommandCost::new();
     crate::session::set_game_mode(crate::openttd::GameMode::GM_EDITOR);
-    // SAFETY: The tables above outlive the call, and `expense` ignores the null result it is given.
+    // SAFETY: The tables above outlive the call.
     unsafe {
         tile::clear_tile_industry(
-            ptr::null_mut(),
+            &mut cost,
             TILE,
             DoCommandFlags::from_element(DoCommandFlag::Execute),
-            &raw const tiles,
-            &raw const policy,
-            &raw const costs,
+            &tiles,
         );
     }
 }

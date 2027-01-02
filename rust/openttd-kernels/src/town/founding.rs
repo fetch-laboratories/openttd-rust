@@ -16,7 +16,7 @@ use super::{
 use crate::cargotype::TownAcceptanceEffect;
 use crate::clear_map::ClearGround;
 use crate::command::PostedCommand;
-use crate::command_type::{DoCommandFlag, DoCommandFlags};
+use crate::command_type::{CommandCost, DoCommandFlag, DoCommandFlags};
 use crate::company::price;
 use crate::company_func::{current_company, set_current_company};
 use crate::company_type::{CompanyID, CompanyMask, MAX_COMPANIES};
@@ -25,8 +25,7 @@ use crate::endian_buffer::command_args;
 use crate::landscape_type::LandscapeType;
 use crate::openttd::GameMode;
 use crate::overflowsafe_type::mul_i64;
-use crate::services::Cost;
-use crate::services::{ByteSpan, CommandCost, CommandCostServices, Services};
+use crate::services::{ByteSpan, Services};
 use crate::settings_type::settings_game;
 use crate::settings_type::settings_newgame;
 use crate::station_cmd::update_all_station_virt_coords;
@@ -67,8 +66,6 @@ crate::abi::service_table! {
         /// The town command table, which names this one: a getter, for the deletion of a town
         /// that does not grow.
         pub commands: extern "C" fn() -> *const super::commands::CommandServices,
-        /// The command cost table.
-        pub cost: *const CommandCostServices,
         /// The town table.
         pub growth: *const Leaves,
         /// The shared table.
@@ -96,19 +93,17 @@ struct Founding<'a> {
     s: &'a FoundingServices,
     shared: &'a Services,
     leaves: &'a Leaves,
-    cost: &'a CommandCostServices,
     map: OnceCell<crate::map_func::Map>,
 }
 impl<'a> Founding<'a> {
     unsafe fn new(s: &'a FoundingServices) -> Self {
         // SAFETY: Native immutable tables remain live throughout this invocation.
-        let (shared, leaves, cost) = unsafe { (&*s.shared, &*s.growth, &*s.cost) };
+        let (shared, leaves) = unsafe { (&*s.shared, &*s.growth) };
         Self {
             road: std::ptr::null(),
             s,
             shared,
             leaves,
-            cost,
             map: OnceCell::new(),
         }
     }
@@ -423,25 +418,21 @@ impl<'a> Founding<'a> {
         super::generating_exchange(previous);
     }
     /// `Command<CMD_DELETE_TOWN>::Do(DoCommandFlag::Execute, t->index)`, which has to succeed.
-    #[expect(
-        unsafe_code,
-        reason = "the process-lifetime tables and the call-local result"
-    )]
+    #[expect(unsafe_code, reason = "the process-lifetime tables")]
     fn delete_random_town(&self, town_id: TownID, world: &crate::map_func::World<'_>) {
-        // SAFETY: The tables live for the process; `with_cost` constructs and destroys the
-        // native result around the synchronous command.
+        // SAFETY: The tables live for the process.
         unsafe {
             let commands = &*(self.s.commands)();
-            crate::command::with_cost(self.cost, |rc| {
+            crate::command::with_cost(|rc| {
                 crate::command::command_do(
                     &*self.s.command,
                     rc,
                     TileIndex::from_base(0),
                     DoCommandFlags::from_element(DoCommandFlag::Execute),
-                    |flags| {
+                    |rc, flags| {
                         super::commands::cmd_delete_town(
                             commands,
-                            rc.0,
+                            rc,
                             flags,
                             super::commands::CmdDeleteTown { town_id },
                         );
@@ -616,9 +607,9 @@ command_args!(CMD_FOUND_TOWN: for<'a> CmdFoundTown<&'a [u8]> {
 impl PostedCommand for CmdFoundTown<&[u8]> {
     #[expect(
         unsafe_code,
-        reason = "the synchronous command over process-lifetime tables and live results"
+        reason = "the synchronous command over process-lifetime tables"
     )]
-    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+    fn proc(&self, out: &mut CommandCost, flags: DoCommandFlags) -> Self::Results {
         let cmd = CmdFoundTown {
             tile: self.tile,
             size: self.size,
@@ -628,13 +619,13 @@ impl PostedCommand for CmdFoundTown<&[u8]> {
             townnameparts: self.townnameparts,
             text: ByteSpan::of(self.text),
         };
-        crate::road_cmd::with_context(out.1, |road| {
+        crate::road_cmd::with_context(|road| {
             let context = FoundTownContext {
                 s: crate::command_post::town_founding(),
                 road,
             };
-            // SAFETY: The module's contract: live results and process-lifetime tables.
-            unsafe { cmd_found_town(context, out.0, flags, cmd) }
+            // SAFETY: The module's contract: process-lifetime tables.
+            unsafe { cmd_found_town(context, out, flags, cmd) }
         })
     }
 }
@@ -642,10 +633,10 @@ impl PostedCommand for CmdFoundTown<&[u8]> {
 /// `CmdFoundTown`: create a new town. Returns the missing money, and the ID of the new town,
 /// `TownID::Invalid` where the command makes none.
 /// # Safety
-/// Live tables, road context, result storage and text bytes for the call.
+/// Live tables, road context and text bytes for the call.
 pub(crate) unsafe fn cmd_found_town(
     context: FoundTownContext,
-    result: *mut CommandCost,
+    out: &mut CommandCost,
     flags: DoCommandFlags,
     cmd: CmdFoundTown,
 ) -> (i64, TownID) {
@@ -667,7 +658,6 @@ pub(crate) unsafe fn cmd_found_town(
     f.road = road;
     let par =
         crate::townname_type::TownNameParams::new(settings_game().game_creation.town_name.get());
-    let out = crate::services::Cost(result, f.cost);
     crate::command_func::cmd_error(out);
     if size >= TownSize::TSZ_END || layout >= TownLayout::NUM_TLS {
         return (0, TownID::Invalid);
@@ -967,13 +957,13 @@ impl PostedCommand for CmdRenameTown<&[u8]> {
         unsafe_code,
         reason = "the synchronous command over process-lifetime tables and live results"
     )]
-    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+    fn proc(&self, out: &mut CommandCost, flags: DoCommandFlags) -> Self::Results {
         let cmd = CmdRenameTown {
             town_id: self.town_id,
             text: ByteSpan::of(self.text),
         };
         // SAFETY: The module's contract: live results and process-lifetime tables.
-        unsafe { cmd_rename_town(crate::command_post::town_founding(), out.0, flags, cmd) };
+        unsafe { cmd_rename_town(crate::command_post::town_founding(), out, flags, cmd) };
     }
 }
 
@@ -982,7 +972,7 @@ impl PostedCommand for CmdRenameTown<&[u8]> {
 /// Live tables, result storage and text bytes for the call.
 pub(crate) unsafe fn cmd_rename_town(
     s: &FoundingServices,
-    result: *mut CommandCost,
+    out: &mut CommandCost,
     flags: DoCommandFlags,
     cmd: CmdRenameTown,
 ) {
@@ -991,7 +981,6 @@ pub(crate) unsafe fn cmd_rename_town(
     let f = unsafe { Founding::new(s) };
     w::hit(w::TOWN_RENAME);
     let town = TOWN_POOL.get_if_valid(town_id);
-    let out = crate::services::Cost(result, f.cost);
     crate::command_func::cmd_error(out);
     let Some(town) = town else {
         return;

@@ -34,7 +34,6 @@
 #include "../signs_type.h"
 #include "../story_type.h"
 #include "../misc/endian_buffer.hpp"
-#include "../rust/command_cost_services.h"
 #include "../rust/command_services_ffi.h"
 #include "../rust/script_host_table.h"
 #include "../rust/script_info_ffi.h"
@@ -773,7 +772,7 @@ bool ScriptInstance::DoCommandCallback(const CommandCost &result, const CommandD
 		.result_data_size = result_data.size(),
 		.cmd = cmd,
 	};
-	if (openttd_rust_script_command_done(&GetRustScriptHostServices(), RustCommandCost(&result), &args) == 0) {
+	if (openttd_rust_script_command_done(&GetRustScriptHostServices(), &result, &args) == 0) {
 		Debug(script, 1, "DoCommandCallback terminating a script, last command does not match expected command");
 		return false;
 	}

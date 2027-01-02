@@ -59,7 +59,6 @@
 #include "rust/industry_table.h"
 #include "rust/orders_ffi.h"
 #include "rust/session_ffi.h"
-const OpenTTDIndustryTilePolicyServices &GetIndustryTilePolicyServices() noexcept;
 
 #include "rust/services_landscape.h"
 #include "rust/command_services.h"
@@ -187,24 +186,13 @@ const OpenTTDIndustryTileServices &GetIndustryTileServices() noexcept
 	return services;
 }
 
-const OpenTTDIndustryTilePolicyServices &GetIndustryTilePolicyServices() noexcept
-{
-	static const OpenTTDIndustryTilePolicyServices services = {
-		.object_in_way = [](OpenTTDIndustryCost *out, const OpenTTDIndustrySpecHandle *spec) noexcept { *out = CommandCostWithParam(STR_ERROR_GENERIC_OBJECT_IN_THE_WAY, reinterpret_cast<const IndustrySpec *>(spec)->name); },
-		.command_checks = &GetRustCommandServices(),
-	};
-	return services;
-}
-
 #include "rust/service_table_check.hpp"
 #include "abi-visit-OpenTTDIndustryResolverServices.hpp"
 #include "abi-visit-OpenTTDIndustryServices.hpp"
 #include "abi-visit-OpenTTDIndustryTileServices.hpp"
-#include "abi-visit-OpenTTDIndustryTilePolicyServices.hpp"
 bool CheckAbi_industry_cmd()
 {
 	return AbiServicesComplete(GetIndustryResolverServices()) &&
 		AbiServicesComplete(GetIndustryRustServices()) &&
-		AbiServicesComplete(GetIndustryTileServices()) &&
-		AbiServicesComplete(GetIndustryTilePolicyServices());
+		AbiServicesComplete(GetIndustryTileServices());
 }

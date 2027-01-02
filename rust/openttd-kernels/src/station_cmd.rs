@@ -49,7 +49,7 @@ use crate::bitmath_func::find_first_bit;
 use crate::bitmath_func::{gb, has_bit};
 use crate::cargo_type::CargoType;
 use crate::command::{PostedCommand, with_costs};
-use crate::command_type::{Commands, DoCommandFlag, DoCommandFlags};
+use crate::command_type::{CommandCost, Commands, DoCommandFlag, DoCommandFlags};
 use crate::company_base::CompanyInfrastructure;
 use crate::company_func::current_company;
 use crate::company_type::{CompanyID, Owner};
@@ -149,9 +149,7 @@ use crate::road_stop::{
     next as next_road_stop, set_next as set_next_road_stop, xy as road_stop_xy,
 };
 use crate::roadstop_base::{ROADSTOP_POOL, RoadStop};
-use crate::services::{
-    ByteSpan, CommandCost, CommandCostServices, CommandServices, Cost, Services,
-};
+use crate::services::{ByteSpan, CommandServices, Services};
 use crate::services_assert::{native_assert, native_check};
 use crate::slope_func::{get_inclined_slope_direction, get_slope_max_z, is_steep_slope};
 use crate::station_map::{GFX_DOCK_BASE_WATER_PART, GFX_TRUCK_BUS_DRIVETHROUGH_OFFSET, StationGfx};
@@ -273,7 +271,6 @@ crate::abi::service_table! {
         pub aircraft: *const crate::aircraft::Leaves,
         pub airport_runtime: *const crate::newgrf_airport::Services,
         pub command: *const CommandServices,
-        pub cost: *const CommandCostServices,
         pub lifecycle: *const crate::station_lifecycle::Services,
         pub links: *const crate::station_service::Links,
         pub new_station: extern "C" fn(u32) -> *mut BaseStation,
@@ -344,9 +341,8 @@ pub(crate) fn update_all_station_virt_coords(s: &Services) {
 // slots. Mutable terrain/station scratch is reborrowed for one helper invocation;
 // no world-state borrow is retained across a command or callback.
 /// `IsStationBridgeAboveOk`'s arguments.
-#[derive(Clone, Copy)]
 struct StationBridgeCheck<'a> {
-    out: Cost<'a>,
+    out: &'a mut CommandCost,
     /// Tile to test.
     tile: TileIndex,
     /// Bridgeable info of the station or road stop spec, or of its type's default.
@@ -362,9 +358,8 @@ struct StationBridgeCheck<'a> {
 }
 
 /// `FindJoiningBaseStation`'s arguments.
-#[derive(Clone, Copy)]
 struct JoiningStation<'a> {
-    out: Cost<'a>,
+    out: &'a mut CommandCost,
     /// An existing station we build over.
     existing_station: StationID,
     /// The station to join to.
@@ -383,8 +378,8 @@ struct JoiningStation<'a> {
 
 /// `CheckFlatLandRailStation`'s arguments.
 struct RailStationLandCheck<'a> {
-    cost: Cost<'a>,
-    ret: Cost<'a>,
+    cost: &'a mut CommandCost,
+    ret: &'a mut CommandCost,
     /// Tile to check.
     tile_cur: TileIndex,
     /// North tile of the area being checked.
@@ -412,8 +407,8 @@ struct RailStationLandCheck<'a> {
 
 /// `CheckFlatLandRailStation`'s inputs for overbuilding a plain rail tile.
 struct RailOverbuild<'a> {
-    cost: Cost<'a>,
-    ret: Cost<'a>,
+    cost: &'a mut CommandCost,
+    ret: &'a mut CommandCost,
     tile_cur: TileIndex,
     rt: RailType,
     invalid_dirs: DiagDirections,
@@ -423,8 +418,8 @@ struct RailOverbuild<'a> {
 
 /// `CalculateRailStationCost`'s arguments.
 struct RailStationCost<'a> {
-    cost: Cost<'a>,
-    ret: Cost<'a>,
+    cost: &'a mut CommandCost,
+    ret: &'a mut CommandCost,
     /// Area to check.
     tile_area: TileArea,
     flags: DoCommandFlags,
@@ -448,8 +443,8 @@ struct RailStationCost<'a> {
 
 /// `CheckFlatLandRoadStop`'s arguments.
 struct RoadStopLandCheck<'a> {
-    cost: Cost<'a>,
-    ret: Cost<'a>,
+    cost: &'a mut CommandCost,
+    ret: &'a mut CommandCost,
     /// Tile to check.
     cur_tile: TileIndex,
     /// Height allowed for the tile; set to this tile's height if negative.
@@ -473,8 +468,8 @@ struct RoadStopLandCheck<'a> {
 
 /// `CalculateRoadStopCost`'s arguments.
 struct RoadStopCost<'a> {
-    cost: Cost<'a>,
-    ret: Cost<'a>,
+    cost: &'a mut CommandCost,
+    ret: &'a mut CommandCost,
     /// Area to check.
     tile_area: TileArea,
     flags: DoCommandFlags,
@@ -497,11 +492,10 @@ struct RoadStopCost<'a> {
 }
 
 /// `RemoveFromRailBaseStation`'s arguments.
-#[derive(Clone, Copy)]
 struct RailStationRemoval<'a> {
-    total_cost: Cost<'a>,
-    ret: Cost<'a>,
-    error: Cost<'a>,
+    total_cost: &'a mut CommandCost,
+    ret: &'a mut CommandCost,
+    error: &'a mut CommandCost,
     /// The area to clear station tile from.
     ta: TileArea,
     flags: DoCommandFlags,
@@ -514,11 +508,10 @@ struct RailStationRemoval<'a> {
 }
 
 /// `RemoveGenericRoadStop`'s arguments.
-#[derive(Clone, Copy)]
 struct RoadStopRemoval<'a> {
-    cost: Cost<'a>,
-    ret: Cost<'a>,
-    last_error: Cost<'a>,
+    cost: &'a mut CommandCost,
+    ret: &'a mut CommandCost,
+    last_error: &'a mut CommandCost,
     flags: DoCommandFlags,
     /// Tile area of road stop or road waypoint tiles to remove.
     roadstop_area: TileArea,
@@ -529,12 +522,8 @@ struct RoadStopRemoval<'a> {
 }
 
 /// `ChangeTileOwner_Station`'s arguments.
-#[derive(Clone, Copy)]
 struct StationOwnerChange<'a> {
     ownership: &'a crate::tile_owner::Context,
-    cost: Cost<'a>,
-    ret: Cost<'a>,
-    error: Cost<'a>,
     tile: TileIndex,
     old_owner: CompanyID,
     new_owner: CompanyID,
@@ -587,7 +576,6 @@ fn station_view_invalidation(st: *mut BaseStation) {
 struct Ctx<'a> {
     s: &'a CommandServicesTable,
     shared: &'a Services,
-    cost: &'a CommandCostServices,
     command: &'a CommandServices,
     map: std::cell::Cell<Option<Map>>,
 }
@@ -599,7 +587,6 @@ impl<'a> Ctx<'a> {
         Self {
             s,
             shared,
-            cost: unsafe { &*s.cost },
             command: unsafe { &*s.command },
             map: std::cell::Cell::new(None),
         }
@@ -616,7 +603,7 @@ impl<'a> Ctx<'a> {
     /// `*out = st->rect.BeforeAddRect(area, mode)`.
     fn before_add_rect(
         &self,
-        out: Cost<'_>,
+        out: &mut CommandCost,
         st: *mut BaseStation,
         area: TileArea,
         mode: StationRectMode,
@@ -641,7 +628,7 @@ impl<'a> Ctx<'a> {
     /// `*out = st->rect.BeforeAddTile(tile, mode)`.
     fn before_add_tile(
         &self,
-        out: Cost<'_>,
+        out: &mut CommandCost,
         st: *mut BaseStation,
         tile: TileIndex,
         mode: StationRectMode,
@@ -718,15 +705,12 @@ impl<'a> Ctx<'a> {
         self.map.set(Some(map));
         map
     }
-    fn c(&self, cost: *mut CommandCost) -> Cost<'a> {
-        Cost(cost, self.cost)
-    }
     /// `CheckBuildableTile`: checks if the given tile is buildable, flat and has
     /// a certain height. If `allowed_z` is negative, it will be set to the
     /// height of this tile.
     fn check_buildable(
         &self,
-        out: Cost<'_>,
+        out: &mut CommandCost,
         tile: TileIndex,
         invalid_dirs: DiagDirections,
         allowed_z: &mut i32,
@@ -737,7 +721,7 @@ impl<'a> Ctx<'a> {
             return out.error(STR_ERROR_MUST_DEMOLISH_BRIDGE_FIRST);
         }
         // The native output is a live command slot for this entry.
-        self.command.no_vehicle(out.0, tile);
+        self.command.no_vehicle(out, tile);
         if out.failed() {
             return;
         }
@@ -794,7 +778,7 @@ impl<'a> Ctx<'a> {
             /* Get normal error message associated with clearing the tile. */
             crate::landscape_cmd::clear_command(
                 self.command,
-                out.0,
+                out,
                 tile,
                 DoCommandFlags::from_element(DoCommandFlag::Auto),
             );
@@ -804,9 +788,10 @@ impl<'a> Ctx<'a> {
         if world.tile_max_z(tile) + i32::from(height) > bridge_height {
             let height_diff =
                 (world.tile_max_z(tile) + i32::from(height) - bridge_height) * TILE_HEIGHT_STEP;
-            (self.cost.error_param)(
-                out.0,
-                get_bridge_too_low_message_for_station_type(station_type).base(),
+            crate::command::command_cost_with_param(
+                self.shared,
+                out,
+                get_bridge_too_low_message_for_station_type(station_type),
                 height_diff as u64,
             );
             return;
@@ -818,7 +803,7 @@ impl<'a> Ctx<'a> {
     /// if a station part can be built below a bridge.
     fn default_bridge_above_ok(
         &self,
-        out: Cost<'_>,
+        out: &mut CommandCost,
         tile: TileIndex,
         station_type: StationType,
         layout: StationGfx,
@@ -847,7 +832,7 @@ impl<'a> Ctx<'a> {
 /// Tables and native output are live for this call.
 pub(crate) unsafe fn check_buildable_tile(
     s: *const CommandServicesTable,
-    out: *mut CommandCost,
+    out: &mut CommandCost,
     tile: TileIndex,
     invalid_dirs: DiagDirections,
     allowed_z: &mut i32,
@@ -856,7 +841,7 @@ pub(crate) unsafe fn check_buildable_tile(
 ) {
     let c = unsafe { Ctx::new(s) };
     c.check_buildable(
-        c.c(out),
+        out,
         tile,
         invalid_dirs,
         allowed_z,
@@ -871,12 +856,12 @@ pub(crate) unsafe fn check_buildable_tile(
 /// Immutable native tables and output slot are live for this call.
 pub(crate) unsafe fn check_build_above_station(
     s: *const CommandServicesTable,
-    out: *mut CommandCost,
+    out: &mut CommandCost,
     tile: TileIndex,
     height: i32,
 ) {
     let c = unsafe { Ctx::new(s) };
-    c.check_build_above_station(c.c(out), tile, height);
+    c.check_build_above_station(out, tile, height);
 }
 
 /// `HasStationInUse` over the process's tables, for the list of stations: whether vehicles of
@@ -1140,7 +1125,7 @@ impl Ctx<'_> {
     /// possibly attaching them to an existing one; returns the station to attach to.
     fn build_station_part(
         &self,
-        out: Cost<'_>,
+        out: &mut CommandCost,
         mut st: *mut BaseStation,
         flags: DoCommandFlags,
         reuse: bool,
@@ -1204,7 +1189,7 @@ pub struct CmdRenameStation<T = ByteSpan> {
 command_args!(CMD_RENAME_STATION: for<'a> CmdRenameStation<&'a [u8]> { station_id, text });
 
 impl PostedCommand for CmdRenameStation<&[u8]> {
-    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+    fn proc(&self, out: &mut CommandCost, flags: DoCommandFlags) -> Self::Results {
         let c = Ctx::of_tables();
         c.cmd_rename_station(
             out,
@@ -1229,7 +1214,7 @@ pub struct CmdMoveStationName {
 command_args!(CMD_MOVE_STATION_NAME: CmdMoveStationName { station_id, tile } -> (StationID,));
 
 impl PostedCommand for CmdMoveStationName {
-    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+    fn proc(&self, out: &mut CommandCost, flags: DoCommandFlags) -> Self::Results {
         let c = Ctx::of_tables();
         (c.cmd_move_station_name(out, flags, *self),)
     }
@@ -1237,7 +1222,7 @@ impl PostedCommand for CmdMoveStationName {
 
 /// `CcMoveStationName`: callback function that is called after a name is moved. `result` is the
 /// result of the operation, and `station_id` the ID of the changed station.
-pub(crate) fn cc_move_station_name(_: Commands, result: Cost<'_>, station_id: StationID) {
+pub(crate) fn cc_move_station_name(_: Commands, result: &CommandCost, station_id: StationID) {
     if result.failed() {
         return;
     }
@@ -1256,7 +1241,7 @@ pub struct CmdOpenCloseAirport {
 command_args!(CMD_OPEN_CLOSE_AIRPORT: CmdOpenCloseAirport { station_id });
 
 impl PostedCommand for CmdOpenCloseAirport {
-    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+    fn proc(&self, out: &mut CommandCost, flags: DoCommandFlags) -> Self::Results {
         let c = Ctx::of_tables();
         c.cmd_open_close_airport(out, flags, *self);
     }
@@ -1264,15 +1249,13 @@ impl PostedCommand for CmdOpenCloseAirport {
 
 impl Ctx<'_> {
     /// `CmdRenameStation`: rename a station.
-    fn cmd_rename_station(&self, out: Cost<'_>, flags: DoCommandFlags, args: CmdRenameStation) {
+    fn cmd_rename_station(&self, out: &mut CommandCost, flags: DoCommandFlags, args: CmdRenameStation) {
         let st = Station::get_if_valid(self.shared, args.station_id);
         if st.is_null() {
             return crate::command_func::cmd_error(out);
         }
-        unsafe {
-            self.command
-                .ownership(out.0, base_station_base::owner(st), TileIndex::from_base(0));
-        }
+        self.command
+            .ownership(out, base_station_base::owner(st), TileIndex::from_base(0));
         if out.failed() {
             return;
         }
@@ -1304,7 +1287,7 @@ impl Ctx<'_> {
     /// `CmdMoveStationName`: move a station name; returns the station ID.
     fn cmd_move_station_name(
         &self,
-        out: Cost<'_>,
+        out: &mut CommandCost,
         flags: DoCommandFlags,
         args: CmdMoveStationName,
     ) -> StationID {
@@ -1316,10 +1299,8 @@ impl Ctx<'_> {
         }
         let owner = base_station_base::owner(st);
         if owner != CompanyID::OWNER_NONE {
-            unsafe {
-                self.command
-                    .ownership(out.0, owner, TileIndex::from_base(0));
-            }
+            self.command
+                .ownership(out, owner, TileIndex::from_base(0));
             if out.failed() {
                 return StationID::Invalid;
             }
@@ -1351,7 +1332,7 @@ impl Ctx<'_> {
     /// `CmdOpenCloseAirport`: open/close an airport to incoming aircraft.
     fn cmd_open_close_airport(
         &self,
-        out: Cost<'_>,
+        out: &mut CommandCost,
         flags: DoCommandFlags,
         args: CmdOpenCloseAirport,
     ) {
@@ -1365,10 +1346,8 @@ impl Ctx<'_> {
         {
             return crate::command_func::cmd_error(out);
         }
-        unsafe {
-            self.command
-                .ownership(out.0, owner, TileIndex::from_base(0));
-        }
+        self.command
+            .ownership(out, owner, TileIndex::from_base(0));
         if out.failed() {
             return;
         }
@@ -1508,9 +1487,9 @@ command_args!(CMD_BUILD_RAIL_STATION: CmdBuildRailStation {
 });
 
 impl PostedCommand for CmdBuildRailStation {
-    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+    fn proc(&self, out: &mut CommandCost, flags: DoCommandFlags) -> Self::Results {
         let c = Ctx::of_tables();
-        with_costs(out.1, |[ret]| {
+        with_costs(|[ret]| {
             c.cmd_build_rail_station(out, ret, flags, *self);
         });
     }
@@ -1520,19 +1499,11 @@ impl Ctx<'_> {
     /// `CheckIfAuthorityAllowsNewStation`.
     fn check_if_authority_allows_new_station(
         &self,
-        out: Cost<'_>,
+        out: &mut CommandCost,
         tile: TileIndex,
         flags: DoCommandFlags,
     ) {
-        unsafe {
-            crate::town::check_if_authority_allows_new_station(
-                &*self.s.shared,
-                &*self.s.cost,
-                out.0,
-                tile,
-                flags,
-            );
-        }
+        crate::town::check_if_authority_allows_new_station(self.shared, out, tile, flags);
     }
     /// `IsRailStationTile`.
     fn is_rail_station_tile(&self, tile: TileIndex) -> bool {
@@ -1643,8 +1614,8 @@ impl Ctx<'_> {
     /// note a train reserving it, then `CMD_REMOVE_SINGLE_RAIL` and add its cost.
     fn overbuild_rail_track(
         &self,
-        cost: Cost<'_>,
-        ret: Cost<'_>,
+        cost: &mut CommandCost,
+        ret: &mut CommandCost,
         tile_cur: TileIndex,
         track: Track,
         flags: DoCommandFlags,
@@ -1712,7 +1683,7 @@ impl Ctx<'_> {
         if slope_cb {
             /* Do slope check if requested. */
             crate::newgrf_station::perform_station_tile_slope_check(
-                ret.0, north_tile, tile_cur, statspec, axis, plat_len, numtracks,
+                ret, north_tile, tile_cur, statspec, axis, plat_len, numtracks,
             );
             if ret.failed() {
                 return cost.take(ret);
@@ -1745,7 +1716,7 @@ impl Ctx<'_> {
             }) {
                 return;
             }
-            crate::landscape_cmd::clear_command(self.command, ret.0, tile_cur, flags);
+            crate::landscape_cmd::clear_command(self.command, ret, tile_cur, flags);
             if ret.failed() {
                 return cost.take(ret);
             }
@@ -1883,7 +1854,7 @@ impl Ctx<'_> {
     /// a bridge.
     fn is_rail_station_bridge_above_ok(
         &self,
-        out: Cost<'_>,
+        out: &mut CommandCost,
         tile: TileIndex,
         spec: *const StationSpec,
         station_type: StationType,
@@ -1967,8 +1938,8 @@ impl Ctx<'_> {
     /// `CmdBuildRailStation`: build rail station.
     fn cmd_build_rail_station(
         &self,
-        cost: Cost<'_>,
-        ret: Cost<'_>,
+        cost: &mut CommandCost,
+        ret: &mut CommandCost,
         flags: DoCommandFlags,
         args: CmdBuildRailStation,
     ) {
@@ -2380,13 +2351,13 @@ impl Ctx<'_> {
     /// nested command's flags.
     fn nested(
         &self,
-        out: Cost<'_>,
+        out: &mut CommandCost,
         tile: TileIndex,
         flags: DoCommandFlags,
-        mut body: impl FnMut(DoCommandFlags),
+        mut body: impl FnMut(&mut CommandCost, DoCommandFlags),
     ) {
-        crate::command::command_do(self.command, out, tile, flags, |flags| {
-            body(flags);
+        crate::command::command_do(self.command, out, tile, flags, |out, flags| {
+            body(out, flags);
         });
     }
     /// `PR_CLEAR_WAYPOINT_RAIL` or `PR_CLEAR_STATION_RAIL`.
@@ -2498,7 +2469,7 @@ impl Ctx<'_> {
                 continue;
             }
             /* If there is a vehicle on ground, do not allow to remove (flood) the tile */
-            self.command.no_vehicle(ret.0, tile);
+            self.command.no_vehicle(ret, tile);
             error.add_cost_from(ret);
             if error.failed() {
                 continue;
@@ -2514,13 +2485,11 @@ impl Ctx<'_> {
                 continue;
             }
             if current_company() != CompanyID::OWNER_WATER {
-                unsafe {
-                    self.command.ownership(
-                        ret.0,
-                        base_station_base::owner(st),
-                        TileIndex::from_base(0),
-                    );
-                }
+                self.command.ownership(
+                    ret,
+                    base_station_base::owner(st),
+                    TileIndex::from_base(0),
+                );
                 error.add_cost_from(ret);
                 if error.failed() {
                     continue;
@@ -2582,9 +2551,9 @@ impl Ctx<'_> {
     /// custom-built stations with holes and weird layouts.
     fn cmd_remove_from_rail_base_station(
         &self,
-        cost: Cost<'_>,
-        ret: Cost<'_>,
-        error: Cost<'_>,
+        cost: &mut CommandCost,
+        ret: &mut CommandCost,
+        error: &mut CommandCost,
         flags: DoCommandFlags,
         args: CmdRemoveFromRailBaseStation,
     ) {
@@ -2628,22 +2597,20 @@ impl Ctx<'_> {
     /// `RemoveRailStation(T *st, ...)`: remove a rail station/waypoint.
     fn remove_rail_station_of(
         &self,
-        cost: Cost<'_>,
-        ret: Cost<'_>,
-        error: Cost<'_>,
+        cost: &mut CommandCost,
+        ret: &mut CommandCost,
+        error: &mut CommandCost,
         flags: DoCommandFlags,
         st: *mut BaseStation,
         waypoint: bool,
     ) {
         /* Current company owns the station? */
         if current_company() != CompanyID::OWNER_WATER {
-            unsafe {
-                self.command.ownership(
-                    cost.0,
-                    base_station_base::owner(st),
-                    TileIndex::from_base(0),
-                );
-            }
+            self.command.ownership(
+                cost,
+                base_station_base::owner(st),
+                TileIndex::from_base(0),
+            );
             if cost.failed() {
                 return;
             }
@@ -2682,9 +2649,9 @@ impl Ctx<'_> {
     /// `RemoveRailStation(TileIndex, ...)` and `RemoveRailWaypoint`.
     fn remove_rail_station(
         &self,
-        cost: Cost<'_>,
-        ret: Cost<'_>,
-        error: Cost<'_>,
+        cost: &mut CommandCost,
+        ret: &mut CommandCost,
+        error: &mut CommandCost,
         flags: DoCommandFlags,
         tile: TileIndex,
         waypoint: bool,
@@ -2695,7 +2662,7 @@ impl Ctx<'_> {
                 cost,
                 tile,
                 DoCommandFlags::from_element(DoCommandFlag::Execute),
-                |flags| {
+                |cost, flags| {
                     self.cmd_remove_from_rail_base_station(
                         cost,
                         ret,
@@ -2757,9 +2724,9 @@ command_args!(CMD_BUILD_ROAD_STOP: CmdBuildRoadStop {
 });
 
 impl PostedCommand for CmdBuildRoadStop {
-    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+    fn proc(&self, out: &mut CommandCost, flags: DoCommandFlags) -> Self::Results {
         let c = Ctx::of_tables();
-        with_costs(out.1, |[ret]| c.cmd_build_road_stop(out, ret, flags, *self));
+        with_costs(|[ret]| c.cmd_build_road_stop(out, ret, flags, *self));
     }
 }
 
@@ -2781,7 +2748,7 @@ impl Ctx<'_> {
     /// a bridge.
     fn is_road_station_bridge_above_ok(
         &self,
-        out: Cost<'_>,
+        out: &mut CommandCost,
         tile: TileIndex,
         spec: *const RoadStopSpec,
         station_type: StationType,
@@ -2809,7 +2776,7 @@ impl Ctx<'_> {
         });
     }
     /// `CheckBuildAbove_Station`.
-    fn check_build_above_station(&self, out: Cost<'_>, tile: TileIndex, height: i32) {
+    fn check_build_above_station(&self, out: &mut CommandCost, tile: TileIndex, height: i32) {
         let station_type = crate::map_func::World::new(self.shared).get_station_type(tile);
         let mut bridgeable_info = get_station_bridgeable_tile_info(station_type);
         match station_type {
@@ -2844,8 +2811,8 @@ impl Ctx<'_> {
     fn check_build_over_road(
         &self,
         world: &crate::map_func::World<'_>,
-        cost: Cost<'_>,
-        ret: Cost<'_>,
+        cost: &mut CommandCost,
+        ret: &mut CommandCost,
         cur_tile: TileIndex,
         rt: RoadType,
     ) {
@@ -2863,10 +2830,8 @@ impl Ctx<'_> {
                 .get()
                 && road_owner != CompanyID::OWNER_NONE
             {
-                unsafe {
-                    self.command
-                        .ownership(ret.0, road_owner, TileIndex::from_base(0));
-                }
+                self.command
+                    .ownership(ret, road_owner, TileIndex::from_base(0));
                 if ret.failed() {
                     return cost.take(ret);
                 }
@@ -2885,10 +2850,8 @@ impl Ctx<'_> {
                 && road_owner != CompanyID::OWNER_TOWN
                 && road_owner != CompanyID::OWNER_NONE
             {
-                unsafe {
-                    self.command
-                        .ownership(ret.0, road_owner, TileIndex::from_base(0));
-                }
+                self.command
+                    .ownership(ret, road_owner, TileIndex::from_base(0));
                 if ret.failed() {
                     return cost.take(ret);
                 }
@@ -2913,10 +2876,8 @@ impl Ctx<'_> {
                         .to_underlying()
                         .is_power_of_two())
             {
-                unsafe {
-                    self.command
-                        .ownership(ret.0, tram_owner, TileIndex::from_base(0));
-                }
+                self.command
+                    .ownership(ret, tram_owner, TileIndex::from_base(0));
                 if ret.failed() {
                     return cost.take(ret);
                 }
@@ -3039,7 +3000,7 @@ impl Ctx<'_> {
         } else if rt == RoadType::INVALID_ROADTYPE {
             cost.error(STR_ERROR_THERE_IS_NO_ROAD);
         } else {
-            crate::landscape_cmd::clear_command(self.command, ret.0, cur_tile, flags);
+            crate::landscape_cmd::clear_command(self.command, ret, cur_tile, flags);
             if ret.failed() {
                 return cost.take(ret);
             }
@@ -3210,8 +3171,8 @@ impl Ctx<'_> {
     /// `CmdBuildRoadStop`: build a bus or truck stop.
     fn cmd_build_road_stop(
         &self,
-        cost: Cost<'_>,
-        ret: Cost<'_>,
+        cost: &mut CommandCost,
+        ret: &mut CommandCost,
         flags: DoCommandFlags,
         args: CmdBuildRoadStop,
     ) {
@@ -3536,7 +3497,7 @@ impl Ctx<'_> {
     /// `replacement_spec_index` means the tile is not being replaced.
     fn remove_road_stop(
         &self,
-        cost: Cost<'_>,
+        cost: &mut CommandCost,
         tile: TileIndex,
         flags: DoCommandFlags,
         replacement_spec_index: i32,
@@ -3545,13 +3506,11 @@ impl Ctx<'_> {
         let world = crate::map_func::World::new(self.shared);
         let st = Station::get_if_valid(self.shared, world.get_station_index(tile));
         if current_company() != CompanyID::OWNER_WATER {
-            unsafe {
-                self.command.ownership(
-                    cost.0,
-                    base_station_base::owner(st),
-                    TileIndex::from_base(0),
-                );
-            }
+            self.command.ownership(
+                cost,
+                base_station_base::owner(st),
+                TileIndex::from_base(0),
+            );
             if cost.failed() {
                 return;
             }
@@ -3588,7 +3547,7 @@ impl Ctx<'_> {
                 });
             }
         } else {
-            self.command.no_vehicle(cost.0, tile);
+            self.command.no_vehicle(cost, tile);
             if cost.failed() {
                 return;
             }
@@ -3709,7 +3668,7 @@ impl Ctx<'_> {
     /// `replacement_spec_index` means the tile is not being replaced.
     fn remove_road_waypoint_stop(
         &self,
-        cost: Cost<'_>,
+        cost: &mut CommandCost,
         tile: TileIndex,
         flags: DoCommandFlags,
         replacement_spec_index: i32,
@@ -3718,20 +3677,18 @@ impl Ctx<'_> {
         crate::witness::hit(crate::witness::STATION_CMD_REMOVE_ROAD_TILE);
         let wp = Waypoint::get_if_valid(self.shared, road_world.get_station_index(tile));
         if current_company() != CompanyID::OWNER_WATER {
-            unsafe {
-                self.command.ownership(
-                    cost.0,
-                    base_station_base::owner(wp),
-                    TileIndex::from_base(0),
-                );
-            }
+            self.command.ownership(
+                cost,
+                base_station_base::owner(wp),
+                TileIndex::from_base(0),
+            );
             if cost.failed() {
                 return;
             }
         }
         /* Ignore vehicles when the company goes bankrupt. The road will remain, any vehicles going to the waypoint will be removed. */
         if !flags.test(DoCommandFlag::Bankrupt) {
-            self.command.no_vehicle(cost.0, tile);
+            self.command.no_vehicle(cost, tile);
             if cost.failed() {
                 return;
             }
@@ -3896,9 +3853,9 @@ impl Ctx<'_> {
     /// `CmdRemoveRoadStop`: remove bus or truck stops.
     fn cmd_remove_road_stop(
         &self,
-        cost: Cost<'_>,
-        ret: Cost<'_>,
-        error: Cost<'_>,
+        cost: &mut CommandCost,
+        ret: &mut CommandCost,
+        error: &mut CommandCost,
         flags: DoCommandFlags,
         args: CmdRemoveRoadStop,
     ) {
@@ -3942,9 +3899,9 @@ impl Ctx<'_> {
     /// `CmdRemoveFromRoadWaypoint`: remove road waypoints.
     fn cmd_remove_from_road_waypoint(
         &self,
-        cost: Cost<'_>,
-        ret: Cost<'_>,
-        error: Cost<'_>,
+        cost: &mut CommandCost,
+        ret: &mut CommandCost,
+        error: &mut CommandCost,
         flags: DoCommandFlags,
         args: CmdRemoveFromRoadWaypoint,
     ) {
@@ -3989,9 +3946,9 @@ command_args!(CMD_REMOVE_ROAD_STOP: CmdRemoveRoadStop {
 });
 
 impl PostedCommand for CmdRemoveRoadStop {
-    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+    fn proc(&self, out: &mut CommandCost, flags: DoCommandFlags) -> Self::Results {
         let c = Ctx::of_tables();
-        with_costs(out.1, |[ret, error]| {
+        with_costs(|[ret, error]| {
             c.cmd_remove_road_stop(out, ret, error, flags, *self);
         });
     }
@@ -4009,9 +3966,9 @@ pub struct CmdRemoveFromRoadWaypoint {
 command_args!(CMD_REMOVE_FROM_ROAD_WAYPOINT: CmdRemoveFromRoadWaypoint { start, end });
 
 impl PostedCommand for CmdRemoveFromRoadWaypoint {
-    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+    fn proc(&self, out: &mut CommandCost, flags: DoCommandFlags) -> Self::Results {
         let c = Ctx::of_tables();
-        with_costs(out.1, |[ret, error]| {
+        with_costs(|[ret, error]| {
             c.cmd_remove_from_road_waypoint(out, ret, error, flags, *self);
         });
     }
@@ -4037,9 +3994,9 @@ command_args!(CMD_BUILD_AIRPORT: CmdBuildAirport {
 });
 
 impl PostedCommand for CmdBuildAirport {
-    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+    fn proc(&self, out: &mut CommandCost, flags: DoCommandFlags) -> Self::Results {
         let c = Ctx::of_tables();
-        with_costs(out.1, |[ret]| c.cmd_build_airport(out, ret, flags, *self));
+        with_costs(|[ret]| c.cmd_build_airport(out, ret, flags, *self));
     }
 }
 
@@ -4301,8 +4258,8 @@ impl Ctx<'_> {
     /// `CmdBuildAirport`: place an Airport.
     fn cmd_build_airport(
         &self,
-        cost: Cost<'_>,
-        ret: Cost<'_>,
+        cost: &mut CommandCost,
+        ret: &mut CommandCost,
         flags: DoCommandFlags,
         args: CmdBuildAirport,
     ) {
@@ -4383,7 +4340,7 @@ impl Ctx<'_> {
                 return cost.take(ret);
             }
             cost.add_cost(ret.get_cost());
-            crate::landscape_cmd::clear_command(self.command, ret.0, tile_iter.tile, flags);
+            crate::landscape_cmd::clear_command(self.command, ret, tile_iter.tile, flags);
             if ret.failed() {
                 return cost.take(ret);
             }
@@ -4401,9 +4358,10 @@ impl Ctx<'_> {
         let (authority_refuse_message, authority_refuse_town) =
             self.check_local_authority_allows_airport(tile, nearest, newnoise_level);
         if authority_refuse_message != STR_NULL {
-            (self.cost.error_param)(
-                cost.0,
-                authority_refuse_message.base(),
+            crate::command::command_cost_with_param(
+                self.shared,
+                cost,
+                authority_refuse_message,
                 u64::from(crate::town::index(authority_refuse_town).base()),
             );
             return;
@@ -4482,21 +4440,19 @@ impl Ctx<'_> {
     /// `RemoveAirport`: remove an airport.
     fn remove_airport(
         &self,
-        cost: Cost<'_>,
-        ret: Cost<'_>,
+        cost: &mut CommandCost,
+        ret: &mut CommandCost,
         tile: TileIndex,
         flags: DoCommandFlags,
     ) {
         let world = crate::map_func::World::new(self.shared);
         let st = Station::get_if_valid(self.shared, world.get_station_index(tile));
         if current_company() != CompanyID::OWNER_WATER {
-            unsafe {
-                self.command.ownership(
-                    cost.0,
-                    base_station_base::owner(st),
-                    TileIndex::from_base(0),
-                );
-            }
+            self.command.ownership(
+                cost,
+                base_station_base::owner(st),
+                TileIndex::from_base(0),
+            );
             if cost.failed() {
                 return;
             }
@@ -4556,7 +4512,7 @@ impl Ctx<'_> {
             if !crate::station_base::tile_belongs_to_airport(&world, index, tile_cur) {
                 continue;
             }
-            self.command.no_vehicle(ret.0, tile_cur);
+            self.command.no_vehicle(ret, tile_cur);
             if ret.failed() {
                 return cost.take(ret);
             }
@@ -4648,9 +4604,9 @@ pub struct CmdBuildDock {
 command_args!(CMD_BUILD_DOCK: CmdBuildDock { tile, station_to_join, adjacent });
 
 impl PostedCommand for CmdBuildDock {
-    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+    fn proc(&self, out: &mut CommandCost, flags: DoCommandFlags) -> Self::Results {
         let c = Ctx::of_tables();
-        with_costs(out.1, |[ret]| c.cmd_build_dock(out, ret, flags, *self));
+        with_costs(|[ret]| c.cmd_build_dock(out, ret, flags, *self));
     }
 }
 
@@ -4668,7 +4624,7 @@ pub struct CmdRemoveFromRailWaypoint {
 command_args!(CMD_REMOVE_FROM_RAIL_WAYPOINT: CmdRemoveFromRailWaypoint { start, end, keep_rail });
 
 impl PostedCommand for CmdRemoveFromRailWaypoint {
-    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+    fn proc(&self, out: &mut CommandCost, flags: DoCommandFlags) -> Self::Results {
         let args = CmdRemoveFromRailBaseStation {
             start: self.start,
             end: self.end,
@@ -4676,7 +4632,7 @@ impl PostedCommand for CmdRemoveFromRailWaypoint {
             waypoint: true,
         };
         let c = Ctx::of_tables();
-        with_costs(out.1, |[ret, error]| {
+        with_costs(|[ret, error]| {
             c.cmd_remove_from_rail_base_station(out, ret, error, flags, args);
         });
     }
@@ -4696,7 +4652,7 @@ pub struct CmdRemoveFromRailStation {
 command_args!(CMD_REMOVE_FROM_RAIL_STATION: CmdRemoveFromRailStation { start, end, keep_rail });
 
 impl PostedCommand for CmdRemoveFromRailStation {
-    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+    fn proc(&self, out: &mut CommandCost, flags: DoCommandFlags) -> Self::Results {
         let args = CmdRemoveFromRailBaseStation {
             start: self.start,
             end: self.end,
@@ -4704,7 +4660,7 @@ impl PostedCommand for CmdRemoveFromRailStation {
             waypoint: false,
         };
         let c = Ctx::of_tables();
-        with_costs(out.1, |[ret, error]| {
+        with_costs(|[ret, error]| {
             c.cmd_remove_from_rail_base_station(out, ret, error, flags, args);
         });
     }
@@ -4853,7 +4809,7 @@ impl Ctx<'_> {
     /// dock tiles.
     fn make_dock_station(
         &self,
-        ret: Cost<'_>,
+        ret: &mut CommandCost,
         st: *mut BaseStation,
         tile: TileIndex,
         direction: DiagDirection,
@@ -4910,8 +4866,8 @@ impl Ctx<'_> {
     /// `CmdBuildDock`: build a dock/haven.
     fn cmd_build_dock(
         &self,
-        cost: Cost<'_>,
-        ret: Cost<'_>,
+        cost: &mut CommandCost,
+        ret: &mut CommandCost,
         flags: DoCommandFlags,
         args: CmdBuildDock,
     ) {
@@ -4956,7 +4912,7 @@ impl Ctx<'_> {
             return;
         }
         cost.set(crate::company::price(Price::PR_BUILD_STATION_DOCK));
-        crate::landscape_cmd::clear_command(self.command, ret.0, tile, flags);
+        crate::landscape_cmd::clear_command(self.command, ret, tile, flags);
         if ret.failed() {
             return cost.take(ret);
         }
@@ -4979,7 +4935,7 @@ impl Ctx<'_> {
         /* Get the water class of the water tile before it is cleared.*/
         let wc = world.get_water_class(tile_cur);
         let add_cost = !world.is_water_tile(tile_cur);
-        crate::landscape_cmd::clear_command(self.command, ret.0, tile_cur, flags);
+        crate::landscape_cmd::clear_command(self.command, ret, tile_cur, flags);
         if ret.failed() {
             return cost.take(ret);
         }
@@ -5095,16 +5051,14 @@ impl Ctx<'_> {
         }
     }
     /// `RemoveDock`: remove a dock.
-    fn remove_dock(&self, cost: Cost<'_>, tile: TileIndex, flags: DoCommandFlags) {
+    fn remove_dock(&self, cost: &mut CommandCost, tile: TileIndex, flags: DoCommandFlags) {
         let st = Station::get_if_valid(
             self.shared,
             crate::map_func::World::new(self.shared).get_station_index(tile),
         );
         let owner = base_station_base::owner(st);
-        unsafe {
-            self.command
-                .ownership(cost.0, owner, TileIndex::from_base(0));
-        }
+        self.command
+            .ownership(cost, owner, TileIndex::from_base(0));
         if cost.failed() {
             return;
         }
@@ -5119,9 +5073,9 @@ impl Ctx<'_> {
             + self.map().tile_offs_by_diag_dir(
                 crate::map_func::World::new(self.shared).get_dock_direction(tile1),
             );
-        self.command.no_vehicle(cost.0, tile1);
+        self.command.no_vehicle(cost, tile1);
         if cost.succeeded() {
-            self.command.no_vehicle(cost.0, tile2);
+            self.command.no_vehicle(cost, tile2);
         }
         if cost.failed() {
             return;
@@ -5170,7 +5124,7 @@ impl Ctx<'_> {
         cost.set(crate::company::price(Price::PR_CLEAR_STATION_DOCK));
     }
     /// `BuildOilRig`.
-    fn build_oil_rig(&self, ret: Cost<'_>, tile: TileIndex) {
+    fn build_oil_rig(&self, ret: &mut CommandCost, tile: TileIndex) {
         if !BaseStation::can_allocate_item(self.shared, 1) {
             debug!(
                 misc,
@@ -5358,8 +5312,7 @@ pub(crate) unsafe fn check_for_docking_tile(s: *const CommandServicesTable, t: T
 /// industry and station state.
 pub(crate) unsafe fn build_oil_rig(s: *const CommandServicesTable, tile: TileIndex) {
     let c = unsafe { Ctx::new(s) };
-    // SAFETY: The cost lives for the synchronous body only.
-    unsafe { crate::command::with_cost(c.cost, |ret| c.build_oil_rig(ret, tile)) };
+    crate::command::with_cost(|ret| c.build_oil_rig(ret, tile));
 }
 /// `DeleteOilRig`.
 /// # Safety
@@ -5378,7 +5331,7 @@ pub unsafe extern "C" fn openttd_rust_station_build_oilrig(
 }
 impl Ctx<'_> {
     /// `ClearTile_Station`'s `DoCommandFlag::Auto` errors.
-    fn auto_clear(&self, cost: Cost<'_>, tile: TileIndex) {
+    fn auto_clear(&self, cost: &mut CommandCost, tile: TileIndex) {
         let has_tram = || {
             crate::map_func::World::new(self.shared)
                 .has_tile_road_type(tile, RoadTramType::RTT_TRAM)
@@ -5406,9 +5359,10 @@ impl Ctx<'_> {
             StationType::Buoy => STR_ERROR_BUOY_IN_THE_WAY,
             StationType::Dock => STR_ERROR_MUST_DEMOLISH_DOCK_FIRST,
             StationType::Oilrig => {
-                (self.cost.error_param)(
-                    cost.0,
-                    STR_ERROR_GENERIC_OBJECT_IN_THE_WAY.base(),
+                crate::command::command_cost_with_param(
+                    self.shared,
+                    cost,
+                    STR_ERROR_GENERIC_OBJECT_IN_THE_WAY,
                     u64::from(STR_INDUSTRY_NAME_OIL_RIG.base()),
                 );
                 return;
@@ -5420,7 +5374,7 @@ impl Ctx<'_> {
     /// `CanRemoveRoadWithStop`: check if a drive-through road stop tile can be
     /// cleared. Road stops built on town-owned roads check the conditions that
     /// would allow clearing of the original road.
-    fn can_remove_road_with_stop(&self, cost: Cost<'_>, tile: TileIndex, flags: DoCommandFlags) {
+    fn can_remove_road_with_stop(&self, cost: &mut CommandCost, tile: TileIndex, flags: DoCommandFlags) {
         let road_world = crate::map_func::World::new(self.shared);
         /* Water flooding can always clear road stops. */
         if current_company() == CompanyID::OWNER_WATER {
@@ -5429,10 +5383,8 @@ impl Ctx<'_> {
         if road_world.get_road_type(tile, RoadTramType::RTT_TRAM) != RoadType::INVALID_ROADTYPE {
             let tram_owner = road_world.get_road_owner(tile, RoadTramType::RTT_TRAM);
             if tram_owner != CompanyID::OWNER_NONE {
-                unsafe {
-                    self.command
-                        .ownership(cost.0, tram_owner, TileIndex::from_base(0));
-                }
+                self.command
+                    .ownership(cost, tram_owner, TileIndex::from_base(0));
                 if cost.failed() {
                     return;
                 }
@@ -5445,7 +5397,7 @@ impl Ctx<'_> {
                 // SAFETY: The shared table returns the static immutable road command table.
                 crate::road_cmd::check_allow_remove_road(
                     unsafe { &*(self.shared.road_commands)() },
-                    cost.0,
+                    cost,
                     flags,
                     crate::road_cmd::CheckAllowRemoveRoad {
                         tile,
@@ -5459,10 +5411,8 @@ impl Ctx<'_> {
                     return;
                 }
             } else if road_owner != CompanyID::OWNER_NONE {
-                unsafe {
-                    self.command
-                        .ownership(cost.0, road_owner, TileIndex::from_base(0));
-                }
+                self.command
+                    .ownership(cost, road_owner, TileIndex::from_base(0));
                 if cost.failed() {
                     return;
                 }
@@ -5473,9 +5423,9 @@ impl Ctx<'_> {
     /// `ClearTile_Station`: clear a single tile of a station.
     fn clear_tile_station(
         &self,
-        cost: Cost<'_>,
-        ret: Cost<'_>,
-        error: Cost<'_>,
+        cost: &mut CommandCost,
+        ret: &mut CommandCost,
+        error: &mut CommandCost,
         tile: TileIndex,
         flags: DoCommandFlags,
     ) {
@@ -5512,7 +5462,7 @@ impl Ctx<'_> {
     /// `TerraformTile_Station`.
     fn terraform_tile_station(
         &self,
-        cost: Cost<'_>,
+        cost: &mut CommandCost,
         tile: TileIndex,
         flags: DoCommandFlags,
         z_new: i32,
@@ -5562,15 +5512,15 @@ impl Ctx<'_> {
                 return cost.set(crate::company::price(Price::PR_BUILD_FOUNDATION));
             }
         }
-        crate::landscape_cmd::clear_command(self.command, cost.0, tile, flags);
+        crate::landscape_cmd::clear_command(self.command, cost, tile, flags);
     }
     /// `ChangeTileOwner_Station`'s removal of a drive-through road stop for a
     /// bankrupt owner: `CMD_REMOVE_FROM_ROAD_WAYPOINT` or `CMD_REMOVE_ROAD_STOP`.
     fn remove_drive_through_stop_for_bankrupt(
         &self,
-        cost: Cost<'_>,
-        ret: Cost<'_>,
-        error: Cost<'_>,
+        cost: &mut CommandCost,
+        ret: &mut CommandCost,
+        error: &mut CommandCost,
         tile: TileIndex,
     ) {
         let station_type = crate::map_func::World::new(self.shared).get_station_type(tile);
@@ -5579,7 +5529,7 @@ impl Ctx<'_> {
             tile,
             DoCommandFlags::from_element(DoCommandFlag::Execute)
                 | DoCommandFlags::from_element(DoCommandFlag::Bankrupt),
-            |flags| {
+            |cost, flags| {
                 if station_type == StationType::RoadWaypoint {
                     self.cmd_remove_from_road_waypoint(
                         cost,
@@ -5621,9 +5571,6 @@ impl Ctx<'_> {
         let mut old_infrastructure_ptr: *mut CompanyInfrastructure = std::ptr::null_mut();
         let StationOwnerChange {
             ownership,
-            cost,
-            ret,
-            error,
             tile,
             old_owner,
             new_owner,
@@ -5739,7 +5686,16 @@ impl Ctx<'_> {
             invalidate_window_classes_data(WindowClass::WC_STATION_LIST, 0, false);
         } else if world.is_drive_through_stop_tile(tile) {
             /* Remove the drive-through road stop */
-            self.remove_drive_through_stop_for_bankrupt(cost, ret, error, tile);
+            // SAFETY: The ownership context holds three distinct live cost slots,
+            // borrowed exclusively until this call returns before reuse below.
+            unsafe {
+                self.remove_drive_through_stop_for_bankrupt(
+                    &mut *ownership.cost,
+                    &mut *ownership.ret,
+                    &mut *ownership.error,
+                    tile,
+                );
+            }
             native_assert!(world.assertions() => world.is_tile_type(tile, TileType::MP_ROAD));
             /* Change owner of tile and all roadtypes */
             // SAFETY: Nested removal has returned; the native slots can be reused.
@@ -5747,13 +5703,16 @@ impl Ctx<'_> {
                 crate::tile_owner::change_tile_owner(ownership, tile, old_owner, new_owner);
             };
         } else {
-            crate::landscape_cmd::clear_command(
-                self.command,
-                cost.0,
-                tile,
-                DoCommandFlags::from_element(DoCommandFlag::Execute)
-                    | DoCommandFlags::from_element(DoCommandFlag::Bankrupt),
-            );
+            // SAFETY: The ownership context holds a live cost slot; no other reference exists.
+            unsafe {
+                crate::landscape_cmd::clear_command(
+                    self.command,
+                    &mut *ownership.cost,
+                    tile,
+                    DoCommandFlags::from_element(DoCommandFlag::Execute)
+                        | DoCommandFlags::from_element(DoCommandFlag::Bankrupt),
+                );
+            }
             /* Set tile owner of water under (now removed) buoy and dock to OWNER_NONE.
              * Update owner of buoy if it was not removed (was in orders).
              * Do not update when owned by OWNER_WATER (sea and rivers). */
@@ -5770,22 +5729,22 @@ impl Ctx<'_> {
 /// Tables, three distinct native result slots and serialized map/pools remain live.
 pub(crate) unsafe fn clear_tile_station(
     s: *const CommandServicesTable,
-    cost: *mut CommandCost,
-    ret: *mut CommandCost,
-    error: *mut CommandCost,
+    cost: &mut CommandCost,
+    ret: &mut CommandCost,
+    error: &mut CommandCost,
     tile: TileIndex,
     flags: DoCommandFlags,
 ) {
     // SAFETY: The caller's tables are live and immutable for the call.
     let c = unsafe { Ctx::new(s) };
-    c.clear_tile_station(c.c(cost), c.c(ret), c.c(error), tile, flags);
+    c.clear_tile_station(cost, ret, error, tile, flags);
 }
 /// `TerraformTile_Station`.
 /// # Safety
 /// Tables and native output slot remain live for the serialized tile proc.
 pub(crate) unsafe fn terraform_tile_station(
     s: *const CommandServicesTable,
-    cost: *mut CommandCost,
+    cost: &mut CommandCost,
     tile: TileIndex,
     flags: DoCommandFlags,
     z_new: i32,
@@ -5793,7 +5752,7 @@ pub(crate) unsafe fn terraform_tile_station(
 ) {
     // SAFETY: The caller's tables are live and immutable for the call.
     let c = unsafe { Ctx::new(s) };
-    c.terraform_tile_station(c.c(cost), tile, flags, z_new, tileh_new);
+    c.terraform_tile_station(cost, tile, flags, z_new, tileh_new);
 }
 /// # Safety
 /// Tables, native result slots and serialized map/pools remain live.
@@ -5808,9 +5767,6 @@ pub(crate) unsafe fn change_tile_owner_station(
     let c = unsafe { Ctx::new(s) };
     c.change_tile_owner_station(StationOwnerChange {
         ownership,
-        cost: c.c(ownership.cost),
-        ret: c.c(ownership.ret),
-        error: c.c(ownership.error),
         tile,
         old_owner,
         new_owner,
@@ -5822,7 +5778,7 @@ impl Ctx<'_> {
     /// the given station; returns the expanded `new_ta`.
     fn can_expand_rail_station(
         &self,
-        out: Cost<'_>,
+        out: &mut CommandCost,
         st: *const BaseStation,
         new_ta: TileArea,
     ) -> TileArea {
@@ -5873,7 +5829,6 @@ pub(crate) fn closest_deleted_station_fixture(
 ) -> *mut BaseStation {
     let table = crate::test_kit::leak(CommandServicesTable {
         shared,
-        cost: &crate::test_tables::COMMAND_COSTS,
         command: &crate::test_tables::COMMANDS,
         ..crate::test_tables::STATION_COMMANDS
     });
@@ -5920,7 +5875,6 @@ mod docking_tests {
         shared.movement = Box::leak(Box::new(movement));
         let mut table = crate::test_tables::STATION_COMMANDS;
         table.shared = Box::leak(Box::new(shared));
-        table.cost = &crate::test_tables::COMMAND_COSTS;
         table.command = &crate::test_tables::COMMANDS;
         // SAFETY: Every table outlives the context; no map reset occurs.
         let ctx = unsafe { super::Ctx::new(&raw const table) };
@@ -6002,7 +5956,6 @@ mod docking_tests {
             });
             let table = super::CommandServicesTable {
                 shared,
-                cost: &crate::test_tables::COMMAND_COSTS,
                 command: &crate::test_tables::COMMANDS,
                 ..crate::test_tables::STATION_COMMANDS
             };
@@ -6039,7 +5992,6 @@ mod docking_tests {
         shared.movement = Box::leak(Box::new(movement));
         let mut table = crate::test_tables::STATION_COMMANDS;
         table.shared = Box::leak(Box::new(shared));
-        table.cost = &crate::test_tables::COMMAND_COSTS;
         table.command = &crate::test_tables::COMMANDS;
         let spec = crate::newgrf_airport::AirportSpec {
             size_x: 1,

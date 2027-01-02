@@ -10,14 +10,13 @@
 use super::{INDUSTRY_POOL, Industry, IndustryControlFlag, IndustryControlFlags};
 use super::{PRODLEVEL_MAXIMUM, PRODLEVEL_MINIMUM};
 use crate::command::PostedCommand;
-use crate::command_type::{DoCommandFlag, DoCommandFlags};
+use crate::command_type::{CommandCost, DoCommandFlag, DoCommandFlags};
 use crate::company_func::current_company;
 use crate::company_type::Owner;
 use crate::endian_buffer::command_args;
 use crate::industry_type::IndustryID;
 use crate::news_func::add_industry_news_item;
 use crate::services::ByteSpan;
-use crate::services::Cost;
 use crate::services::Services as Shared;
 use crate::strings_func::get_encoded_string;
 use crate::strings_type::{EncodedStr, EncodedString, StringID, StringParameterData::Integer};
@@ -40,7 +39,7 @@ pub(crate) struct CmdIndustrySetFlags {
 command_args!(CMD_INDUSTRY_SET_FLAGS: CmdIndustrySetFlags { ind_id, ctlflags });
 
 impl PostedCommand for CmdIndustrySetFlags {
-    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+    fn proc(&self, out: &mut CommandCost, flags: DoCommandFlags) -> Self::Results {
         out.succeed_if(cmd_industry_set_flags(flags, *self));
     }
 }
@@ -83,7 +82,7 @@ command_args!(CMD_INDUSTRY_SET_PRODUCTION: for<'a> CmdIndustrySetProduction<Enco
 });
 
 impl PostedCommand for CmdIndustrySetProduction<EncodedStr<'_>> {
-    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+    fn proc(&self, out: &mut CommandCost, flags: DoCommandFlags) -> Self::Results {
         let args = CmdIndustrySetProduction {
             ind_id: self.ind_id,
             prod_level: self.prod_level,
@@ -180,7 +179,7 @@ command_args!(CMD_INDUSTRY_SET_EXCLUSIVITY: CmdIndustrySetExclusivity {
 });
 
 impl PostedCommand for CmdIndustrySetExclusivity {
-    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+    fn proc(&self, out: &mut CommandCost, flags: DoCommandFlags) -> Self::Results {
         out.succeed_if(cmd_industry_set_exclusivity(
             flags,
             *self,
@@ -234,7 +233,7 @@ pub(crate) struct CmdIndustrySetText<T = ByteSpan> {
 command_args!(CMD_INDUSTRY_SET_TEXT: for<'a> CmdIndustrySetText<EncodedStr<'a>> { ind_id, text });
 
 impl PostedCommand for CmdIndustrySetText<EncodedStr<'_>> {
-    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+    fn proc(&self, out: &mut CommandCost, flags: DoCommandFlags) -> Self::Results {
         let args = CmdIndustrySetText {
             ind_id: self.ind_id,
             text: ByteSpan::of(self.text.0),
@@ -293,10 +292,4 @@ pub(crate) unsafe fn change_tile_owner_industry(
             (*i).exclusive_consumer = new_owner;
         }
     }
-}
-
-/// Native-owned stack `CommandCost`.
-#[repr(C)]
-pub struct IndustryCost {
-    _private: [u8; 0],
 }

@@ -8,8 +8,7 @@
 //! The GUI for airports (`airport_gui.cpp`, `airport_cmd.h`): the callback of the command, which is
 //! what the core has of it. The windows stand in `airport_gui.rs` of `openttd-gui`.
 
-use crate::command_type::Commands;
-use crate::services::Cost;
+use crate::command_type::{CommandCost, Commands};
 use crate::services_assert::shared;
 use crate::settings_type::settings_client;
 use crate::sound::snd_play_tile_fx;
@@ -18,7 +17,7 @@ use crate::tile_type::TileIndex;
 use crate::viewport::placing::reset_object_to_place;
 
 /// `CcBuildAirport`.
-pub(crate) fn cc_build_airport(_: Commands, result: Cost<'_>, tile: TileIndex) {
+pub(crate) fn cc_build_airport(_: Commands, result: &CommandCost, tile: TileIndex) {
     if result.failed() {
         return;
     }

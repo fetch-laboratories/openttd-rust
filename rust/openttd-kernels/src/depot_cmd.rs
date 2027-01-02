@@ -1,12 +1,12 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 //! Command handling for depots (`depot_cmd.cpp`).
 use crate::command::PostedCommand;
-use crate::command_type::{DoCommandFlag, DoCommandFlags};
+use crate::command_type::{CommandCost, DoCommandFlag, DoCommandFlags};
 use crate::depot_base::{DepotRef, iterate_depots};
 use crate::depot_type::{DepotID, MAX_LENGTH_DEPOT_NAME_CHARS};
 use crate::endian_buffer::command_args;
 use crate::map_func::World;
-use crate::services::{ByteSpan, CommandServices, Cost};
+use crate::services::{ByteSpan, CommandServices};
 use crate::table::strings::STR_ERROR_NAME_MUST_BE_UNIQUE;
 use crate::vehicle_gui::get_window_class_for_vehicle_type;
 use crate::vehiclelist::{VehicleListIdentifier, VehicleListType};
@@ -25,7 +25,7 @@ pub struct CmdRenameDepot<T = ByteSpan> {
 command_args!(CMD_RENAME_DEPOT: for<'a> CmdRenameDepot<&'a [u8]> { depot_id, text });
 
 impl PostedCommand for CmdRenameDepot<&[u8]> {
-    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+    fn proc(&self, out: &mut CommandCost, flags: DoCommandFlags) -> Self::Results {
         cmd_rename_depot(
             crate::command_post::command(),
             out,
@@ -53,7 +53,7 @@ fn is_unique_depot_name(name: ByteSpan) -> bool {
 /// `CmdRenameDepot`: rename a depot.
 fn cmd_rename_depot(
     s: &CommandServices,
-    out: Cost<'_>,
+    out: &mut CommandCost,
     flags: DoCommandFlags,
     args: CmdRenameDepot,
 ) {
@@ -109,11 +109,11 @@ fn cmd_rename_depot(
 #[cfg(test)]
 mod tests {
     use super::{CmdRenameDepot, cmd_rename_depot};
-    use crate::command_type::{DoCommandFlag, DoCommandFlags};
+    use crate::command_type::{CommandCost, DoCommandFlag, DoCommandFlags};
     use crate::depot_base::DepotRef;
     use crate::depot_base::fixture::TestDepots;
     use crate::depot_type::DepotID;
-    use crate::services::{ByteSpan, CommandCost, CommandServices, Cost};
+    use crate::services::{ByteSpan, CommandServices};
     use crate::tile_type::{TileIndex, TileType};
     use crate::window_func::testing::{Effect, observe, take};
     use crate::window_type::{WindowClass, WindowNumber};
@@ -146,9 +146,6 @@ mod tests {
     extern "C" fn company() -> *const crate::company::Services {
         COMPANY.with(Cell::get)
     }
-    extern "C" fn zero(_: *mut CommandCost) {
-        call("zero".into());
-    }
 
     /// A command table of test doubles over a map whose tile `XY` is a road depot of company
     /// `OWNER` (`MP_ROAD`, `RoadTileType::Depot` in m5 bits 6..7, the owner in m1).
@@ -177,11 +174,6 @@ mod tests {
             ..crate::test_tables::COMMANDS
         }))
     }
-    const COSTS: crate::services::CommandCostServices = crate::services::CommandCostServices {
-        success: crate::test_tables::const_true1,
-        zero,
-        ..crate::test_tables::COMMAND_COSTS
-    };
 
     /// `CmdRenameDepot` with `DoCommandFlag::Execute` assigns the name, or clears it and makes
     /// the default name, which takes the town's lowest free number, then dirties the orders
@@ -207,24 +199,23 @@ mod tests {
             ),
             Effect::SetWindowDirty(WindowClass::WC_ROADVEH_LIST, list),
         ];
-        let out = std::ptr::null_mut::<CommandCost>();
+        let mut out = CommandCost::new();
         for (text, written) in [(named, "Depot 9"), (reset, " 0")] {
             take();
             CALLS.with(|c| c.borrow_mut().clear());
             d.set_name(ByteSpan::EMPTY);
             d.set_town_cn(9);
             let args = CmdRenameDepot { depot_id: ID, text };
-            cmd_rename_depot(s, Cost(out, &COSTS), DoCommandFlags::from_base(0), args);
+            cmd_rename_depot(s, &mut out, DoCommandFlags::from_base(0), args);
+            assert!(out.succeeded());
             assert_eq!(take(), []);
-            assert_eq!(CALLS.with(RefCell::take), ["zero", "zero"]);
+            assert_eq!(CALLS.with(RefCell::take), Vec::<String>::new());
             assert_eq!(state(), " 9");
             let execute = DoCommandFlags::from_element(DoCommandFlag::Execute);
-            cmd_rename_depot(s, Cost(out, &COSTS), execute, args);
+            cmd_rename_depot(s, &mut out, execute, args);
+            assert!(out.succeeded());
             assert_eq!(take(), expected);
-            assert_eq!(
-                CALLS.with(RefCell::take),
-                ["zero", written, written, written, "zero"]
-            );
+            assert_eq!(CALLS.with(RefCell::take), [written, written, written]);
         }
         observe(None);
     }

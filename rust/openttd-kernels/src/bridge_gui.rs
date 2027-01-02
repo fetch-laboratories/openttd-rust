@@ -13,7 +13,7 @@ use crate::bridge::{MAX_BRIDGES, calc_bridge_len_cost_factor, get_bridge_spec};
 use crate::bridge_type::BridgeType;
 use crate::command::{PostedCommand, with_costs};
 use crate::command_func::command_flags_to_dc_flags;
-use crate::command_type::{Commands, DoCommandFlag, DoCommandFlags};
+use crate::command_type::{CommandCost, Commands, DoCommandFlag, DoCommandFlags};
 use crate::company::price;
 use crate::direction_func::reverse_diag_dir;
 use crate::economy_type::Price;
@@ -27,7 +27,6 @@ use crate::road::availability::road_type_is_road;
 use crate::road::road_build_cost;
 use crate::road_gui::connect_road_to_structure;
 use crate::road_type::RoadType;
-use crate::services::Cost;
 use crate::services_assert::shared;
 use crate::settings_type::settings_client;
 use crate::sortlist_type::GUIList;
@@ -55,7 +54,7 @@ pub struct BuildBridgeData {
 /// start tile, and `transport_type` the transport type.
 pub(crate) fn cc_build_bridge(
     _: Commands,
-    result: Cost<'_>,
+    result: &CommandCost,
     end_tile: TileIndex,
     tile_start: TileIndex,
     transport_type: TransportType,
@@ -83,7 +82,7 @@ pub(crate) fn cc_build_bridge(
 /// and length available?
 #[must_use]
 pub fn is_bridge_available(bridge_type: BridgeType, bridge_len: u32) -> bool {
-    with_costs(crate::command_post::command().cost, |[result]| {
+    with_costs(|[result]| {
         check_bridge_availability(result, bridge_type, bridge_len, DoCommandFlags::EMPTY);
         result.succeeded()
     })
@@ -140,17 +139,15 @@ pub fn list_buildable_bridges(
     bridge: CmdBuildBridge,
     bridge_len: u32,
 ) -> Option<GUIList<BuildBridgeData>> {
-    let s = crate::command_post::command();
     let cmd_flags = crate::command_table::get_command_flags(CmdBuildBridge::CMD);
     let flags = command_flags_to_dc_flags(cmd_flags).set(DoCommandFlag::QueryCost);
 
     /* only query bridge building possibility once, result is the same for all bridges!
      * returns CMD_ERROR on failure, and price on success */
     bridge.run(flags, |ret, ()| {
-        with_costs(s.cost, |[type_check]| {
+        with_costs(|[type_check]| {
             let mut bl = GUIList::new();
-            let mut error = ret;
-            if !ret.failed() {
+            let error = if !ret.failed() {
                 /* check which bridges can be built */
                 let length = bridge_len.wrapping_add(2);
                 let tot_bridgedata_len = calc_bridge_len_cost_factor(length.cast_signed());
@@ -173,8 +170,10 @@ pub fn list_buildable_bridges(
                     }
                 }
                 /* give error cause if no bridges available here*/
-                error = type_check;
-            }
+                type_check
+            } else {
+                ret
+            };
 
             if !bl.is_empty() {
                 return Some(bl);

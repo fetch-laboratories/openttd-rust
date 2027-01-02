@@ -14,7 +14,6 @@
 #include "../widget_type.h"
 #include "../window_func.h"
 #include "clock_ffi.h"
-#include "command_cost_services.h"
 #include "company_adapter.h"
 #include "company_services.h"
 #include "engine_loading_ffi.h"

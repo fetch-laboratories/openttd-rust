@@ -22,7 +22,7 @@ pub(crate) mod draw;
 
 use crate::cargo_type::{CargoArray, CargoLabel, CargoType, CargoTypes};
 use crate::command::{PostedCommand, with_costs};
-use crate::command_type::{DoCommandFlag, DoCommandFlags};
+use crate::command_type::{CommandCost, DoCommandFlag, DoCommandFlags};
 use crate::company_base::{CompanyInfrastructure, get_company_recolour_offset};
 use crate::company_func::{current_company, set_current_company};
 use crate::company_type::{CompanyID, MAX_COMPANIES, Owner};
@@ -51,7 +51,7 @@ use crate::object_type::{ObjectAnimationTrigger, ObjectID, ObjectType};
 use crate::openttd::GameMode;
 use crate::random_func;
 use crate::raw_field::read_field;
-use crate::services::{CommandCost, CommandCostServices, CommandServices, Cost, Services};
+use crate::services::{CommandServices, Services};
 use crate::services_assert::{native_assert, native_check, shared};
 use crate::settings_type::settings_game;
 use crate::slope_type::{Foundation, Slope};
@@ -292,21 +292,21 @@ pub(crate) fn restore_after_tunnel(hidden: HiddenArea) {
     set_first_tile(hidden.index & u32::MAX as usize, hidden.first_tile);
 }
 
-/// The native leaves of the object bodies.
-#[repr(C)]
-pub struct ObjectServices {
-    /// The command table.
-    pub command: *const CommandServices,
-    /// The company table.
-    pub company: *const crate::company::Services,
-    /// The command result table.
-    pub cost: *const CommandCostServices,
-    /// The resolver table.
-    pub resolver: *const ResolverServices,
-    /// The shared table.
-    pub shared: *const Services,
-    /// The town table, for the house table's cargo scale.
-    pub towns: *const crate::town::Leaves,
+crate::abi::service_table! {
+    fn abi_service_table;
+    /// The native leaves of the object bodies.
+    "OpenTTDObjectServices" ["object"] => pub struct ObjectServices {
+        /// The command table.
+        pub command: *const CommandServices,
+        /// The company table.
+        pub company: *const crate::company::Services,
+        /// The resolver table.
+        pub resolver: *const ResolverServices,
+        /// The shared table.
+        pub shared: *const Services,
+        /// The town table, for the house table's cargo scale.
+        pub towns: *const crate::town::Leaves,
+    }
 }
 
 /// The native leaves of the C++-built `ObjectResolverObject`.
@@ -358,10 +358,6 @@ impl<'a> Ctx<'a> {
     /// The company table.
     fn company(self) -> &'a crate::company::Services {
         table(self.s.company)
-    }
-    /// A native command result.
-    fn cost(self, slot: *mut CommandCost) -> Cost<'a> {
-        Cost(slot, table(self.s.cost))
     }
     /// `Company::Get(index)`.
     fn company_get(self, index: CompanyID) -> crate::company::CompanyRef {
@@ -810,19 +806,28 @@ crate::abi::shared_records! {
 }
 
 /// The command results of a body: its own, and the slots of the bodies it calls.
-#[derive(Clone, Copy)]
 struct Costs<'a> {
     /// The body's result.
-    out: Cost<'a>,
+    out: &'a mut CommandCost,
     /// The result of a called command or check.
-    tmp: Cost<'a>,
+    tmp: &'a mut CommandCost,
     /// The result of a check inside a called body.
-    aux: Cost<'a>,
+    aux: &'a mut CommandCost,
+}
+
+impl Costs<'_> {
+    fn reborrow(&mut self) -> Costs<'_> {
+        Costs {
+            out: self.out,
+            tmp: self.tmp,
+            aux: self.aux,
+        }
+    }
 }
 
 /// `Command<CMD_LANDSCAPE_CLEAR>::Do(flags, tile)`, into `out`.
-fn landscape_clear(c: Ctx<'_>, out: Cost<'_>, flags: DoCommandFlags, tile: TileIndex) {
-    crate::landscape_cmd::clear_command(c.commands(), out.0, tile, flags);
+fn landscape_clear(c: Ctx<'_>, out: &mut CommandCost, flags: DoCommandFlags, tile: TileIndex) {
+    crate::landscape_cmd::clear_command(c.commands(), out, tile, flags);
 }
 
 command_args!(CMD_BUILD_OBJECT_AREA: CmdBuildObjectArea {
@@ -830,8 +835,8 @@ command_args!(CMD_BUILD_OBJECT_AREA: CmdBuildObjectArea {
 });
 
 impl PostedCommand for CmdBuildObjectArea {
-    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
-        with_costs(out.1, |[ret, tmp, aux, last]| {
+    fn proc(&self, out: &mut CommandCost, flags: DoCommandFlags) -> Self::Results {
+        with_costs(|[ret, tmp, aux, last]| {
             let called = Costs { out: ret, tmp, aux };
             cmd_build_object_area(Ctx::of_tables(), out, last, called, flags, self);
         });
@@ -841,8 +846,8 @@ impl PostedCommand for CmdBuildObjectArea {
 command_args!(CMD_BUILD_OBJECT: CmdBuildObject { tile, r#type, view });
 
 impl PostedCommand for CmdBuildObject {
-    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
-        with_costs(out.1, |[tmp, aux]| {
+    fn proc(&self, out: &mut CommandCost, flags: DoCommandFlags) -> Self::Results {
+        with_costs(|[tmp, aux]| {
             cmd_build_object(Ctx::of_tables(), Costs { out, tmp, aux }, flags, self);
         });
     }
@@ -1011,11 +1016,11 @@ fn cmd_build_object(c: Ctx<'_>, costs: Costs<'_>, flags: DoCommandFlags, args: &
             }
 
             if callback == CALLBACK_FAILED {
-                // SAFETY: The station table is live and `tmp` is this call's result.
+                // SAFETY: The station table is live.
                 unsafe {
                     crate::station_cmd::check_buildable_tile(
                         (c.shared.station_commands)(),
-                        tmp.0,
+                        tmp,
                         t,
                         crate::direction_type::DiagDirections::EMPTY,
                         &mut allowed_z,
@@ -1165,14 +1170,23 @@ fn cmd_build_object(c: Ctx<'_>, costs: Costs<'_>, flags: DoCommandFlags, args: &
 /// `Command<CMD_BUILD_OBJECT>::Do(flags, tile, type, view)`, into `costs.out`.
 fn build_object_do(
     c: Ctx<'_>,
-    costs: Costs<'_>,
+    costs: &mut Costs<'_>,
     flags: DoCommandFlags,
     tile: TileIndex,
     r#type: ObjectType,
     view: u8,
 ) {
-    crate::command::command_do(c.commands(), costs.out, tile, flags, |flags| {
-        cmd_build_object(c, costs, flags, &CmdBuildObject { tile, r#type, view });
+    crate::command::command_do(c.commands(), costs.out, tile, flags, |out, flags| {
+        cmd_build_object(
+            c,
+            Costs {
+                out,
+                tmp: costs.tmp,
+                aux: costs.aux,
+            },
+            flags,
+            &CmdBuildObject { tile, r#type, view },
+        );
     });
 }
 
@@ -1185,9 +1199,9 @@ fn build_object_do(
 )]
 fn cmd_build_object_area(
     c: Ctx<'_>,
-    cost: Cost<'_>,
-    last_error: Cost<'_>,
-    called: Costs<'_>,
+    cost: &mut CommandCost,
+    last_error: &mut CommandCost,
+    mut called: Costs<'_>,
     flags: DoCommandFlags,
     args: &CmdBuildObjectArea,
 ) {
@@ -1199,7 +1213,6 @@ fn cmd_build_object_area(
         diagonal,
     } = *args;
     let map = c.map();
-    let ret = called.out;
     if start_tile >= map.types.count() {
         return cost.error(StringID::INVALID_STRING_ID);
     }
@@ -1235,7 +1248,7 @@ fn cmd_build_object_area(
         let t = iter.tile();
         build_object_do(
             c,
-            called,
+            &mut called,
             flags.reset(DoCommandFlag::Execute),
             t,
             r#type,
@@ -1251,8 +1264,8 @@ fn cmd_build_object_area(
             }
         }
 
-        if ret.failed() {
-            last_error.take(ret);
+        if called.out.failed() {
+            last_error.take(called.out);
             iter.advance(map.dimensions, size);
             continue;
         }
@@ -1260,7 +1273,7 @@ fn cmd_build_object_area(
         had_success = true;
         // `ret.GetCost()` of the test run: the execution below writes its own result into the
         // same slot, which the original discards.
-        let ret_cost = ret.get_cost();
+        let ret_cost = called.out.get_cost();
         if flags.test(DoCommandFlag::Execute) {
             money = money.saturating_sub(ret_cost);
 
@@ -1268,7 +1281,7 @@ fn cmd_build_object_area(
             if ret_cost > 0 && money < 0 {
                 break;
             }
-            build_object_do(c, called, flags, t, r#type, view);
+            build_object_do(c, &mut called, flags, t, r#type, view);
         }
         cost.add_cost(ret_cost);
         iter.advance(map.dimensions, size);
@@ -1318,8 +1331,8 @@ fn really_clear_object_tile(c: Ctx<'_>, o: ObjectRef) {
 #[expect(unsafe_code, reason = "reads the live object, town and map records")]
 fn clear_tile_object(
     c: Ctx<'_>,
-    cost: Cost<'_>,
-    ret: Cost<'_>,
+    cost: &mut CommandCost,
+    ret: &mut CommandCost,
     tile: TileIndex,
     flags: DoCommandFlags,
 ) {
@@ -1439,17 +1452,16 @@ fn clear_tile_object(
     crate::witness::hit(crate::witness::OBJECT_CLEAR);
 }
 
-/// `ClearTile_Object`, for the landscape clear command, into its live results `out` and
-/// `tmp`.
+/// `ClearTile_Object`, for the landscape clear command, into its results `out` and `tmp`.
 pub(crate) fn clear_tile_object_entry(
     s: &ObjectServices,
-    out: *mut CommandCost,
-    tmp: *mut CommandCost,
+    out: &mut CommandCost,
+    tmp: &mut CommandCost,
     tile: TileIndex,
     flags: DoCommandFlags,
 ) {
     let c = Ctx::new(s);
-    clear_tile_object(c, c.cost(out), c.cost(tmp), tile, flags);
+    clear_tile_object(c, out, tmp, tile, flags);
 }
 
 /// `AddAcceptedCargo_Object`.
@@ -1806,17 +1818,13 @@ fn border_water_tiles(c: Ctx<'_>) -> u32 {
 #[expect(unsafe_code, reason = "the caller's live table")]
 pub(crate) unsafe fn generate_objects(
     s: *const ObjectServices,
-    out: *mut CommandCost,
-    tmp: *mut CommandCost,
-    aux: *mut CommandCost,
+    out: &mut CommandCost,
+    tmp: &mut CommandCost,
+    aux: &mut CommandCost,
 ) -> Result<(), crate::genworld::Failure> {
     // SAFETY: The caller's contract.
     let c = Ctx::new(unsafe { &*s });
-    let costs = Costs {
-        out: c.cost(out),
-        tmp: c.cost(tmp),
-        aux: c.cost(aux),
-    };
+    let mut costs = Costs { out, tmp, aux };
     // Set a guestimate on how much we progress
     crate::genworld::set_generating_world_progress(
         GenWorldProgress::GWP_OBJECT,
@@ -1885,7 +1893,7 @@ pub(crate) unsafe fn generate_objects(
                         .random_tile_seed(map.size_y(), random_func::random());
                     cmd_build_object(
                         c,
-                        costs,
+                        costs.reborrow(),
                         DoCommandFlags::from_element(DoCommandFlag::Execute)
                             .set(DoCommandFlag::Auto)
                             .set(DoCommandFlag::NoTestTownRating)
@@ -1980,7 +1988,7 @@ pub(crate) fn change_tile_owner_object(
 )]
 fn terraform_tile_object(
     c: Ctx<'_>,
-    out: Cost<'_>,
+    out: &mut CommandCost,
     tile: TileIndex,
     flags: DoCommandFlags,
     z_new: i32,
@@ -2066,7 +2074,7 @@ pub unsafe extern "C" fn openttd_rust_object_terraform(
     let c = Ctx::new(unsafe { &*s });
     terraform_tile_object(
         c,
-        c.cost(out),
+        unsafe { &mut *out },
         tile,
         DoCommandFlags::from_base(flags),
         z_new,
@@ -2077,14 +2085,14 @@ pub unsafe extern "C" fn openttd_rust_object_terraform(
 /// `TerraformTile_Object`, for the landscape terraform command.
 pub(crate) fn terraform_tile_object_entry(
     s: &ObjectServices,
-    out: *mut CommandCost,
+    out: &mut CommandCost,
     tile: TileIndex,
     flags: DoCommandFlags,
     z_new: i32,
     tileh_new: Slope,
 ) {
     let c = Ctx::new(s);
-    terraform_tile_object(c, c.cost(out), tile, flags, z_new, tileh_new);
+    terraform_tile_object(c, out, tile, flags, z_new, tileh_new);
 }
 
 /// `CheckBuildAbove_Object`, into `out`.
@@ -2094,14 +2102,13 @@ pub(crate) fn terraform_tile_object_entry(
 )]
 pub(crate) fn check_build_above_object(
     s: &ObjectServices,
-    out: *mut CommandCost,
+    out: &mut CommandCost,
     tile: TileIndex,
     flags: DoCommandFlags,
     height: i32,
 ) {
     crate::witness::hit(crate::witness::OBJECT_BUILD_ABOVE);
     let c = Ctx::new(s);
-    let out = c.cost(out);
     let map = c.map();
     let spec = spec_get_by_tile(&map, tile);
     if read_field!(spec, flags).test(ObjectFlag::AllowUnderBridge)
@@ -2129,7 +2136,7 @@ pub unsafe extern "C" fn openttd_rust_object_build_above(
     // SAFETY: The caller passes the installed table and its live result.
     check_build_above_object(
         unsafe { &*s },
-        out,
+        unsafe { &mut *out },
         tile,
         DoCommandFlags::from_base(flags),
         height,
@@ -3054,14 +3061,6 @@ crate::abi::layouts! {
     "OpenTTDObjectResolverServices" ["landscape"] => ResolverServices {
         existing_town,
         make_town,
-    };
-    "OpenTTDObjectServices" ["landscape"] => ObjectServices {
-        command,
-        company,
-        cost,
-        resolver,
-        shared,
-        towns,
     };
 }
 

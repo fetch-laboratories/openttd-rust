@@ -10,7 +10,7 @@
 //! and holds no reference across a call. A command's text is a span of the caller's encoded
 //! string, readable for the call.
 use crate::command::PostedCommand;
-use crate::command_type::{DoCommandFlag, DoCommandFlags};
+use crate::command_type::{CommandCost, DoCommandFlag, DoCommandFlags};
 use crate::company_func::{current_company, local_company};
 use crate::company_type::{CompanyID, Owner};
 use crate::endian_buffer::command_args;
@@ -31,7 +31,6 @@ use crate::owned_bytes;
 use crate::script_event_types::ScriptEvent;
 use crate::script_goal::QuestionButton;
 use crate::services::ByteSpan;
-use crate::services::Cost;
 use crate::story_base::{
     STORY_PAGE_ELEMENT_POOL, STORY_PAGE_POOL, StoryPage, StoryPageButtonData, StoryPageElement,
     StoryPageElementRef, StoryPageElementType, StoryPageRef, iterate_story_page_elements,
@@ -125,7 +124,7 @@ command_args!(CMD_GOAL_QUESTION: for<'a> CmdGoalQuestion<EncodedStr<'a>> {
 });
 
 impl PostedCommand for CmdGoalQuestion<EncodedStr<'_>> {
-    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+    fn proc(&self, out: &mut CommandCost, flags: DoCommandFlags) -> Self::Results {
         let cmd = CmdGoalQuestion {
             uniqueid: self.uniqueid,
             target: self.target,
@@ -147,7 +146,7 @@ command_args!(CMD_CREATE_STORY_PAGE_ELEMENT: for<'a> CmdCreateStoryPageElement<E
 } -> (StoryPageElementID,));
 
 impl PostedCommand for CmdCreateStoryPageElement<EncodedStr<'_>> {
-    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+    fn proc(&self, out: &mut CommandCost, flags: DoCommandFlags) -> Self::Results {
         let cmd = CmdCreateStoryPageElement {
             tile: self.tile,
             page_id: self.page_id,
@@ -167,7 +166,7 @@ command_args!(CMD_CREATE_LEAGUE_TABLE_ELEMENT: for<'a> CmdCreateLeagueTableEleme
 } -> (LeagueTableElementID,));
 
 impl PostedCommand for CmdCreateLeagueTableElement<EncodedStr<'_>> {
-    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+    fn proc(&self, out: &mut CommandCost, flags: DoCommandFlags) -> Self::Results {
         let cmd = CmdCreateLeagueTableElement {
             table: self.table,
             rating: self.rating,
@@ -291,7 +290,7 @@ command_args!(CMD_CREATE_GOAL: for<'a> CmdCreateGoal<EncodedStr<'a>> {
 } -> (GoalID,));
 
 impl PostedCommand for CmdCreateGoal<EncodedStr<'_>> {
-    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+    fn proc(&self, out: &mut CommandCost, flags: DoCommandFlags) -> Self::Results {
         let cmd = CmdCreateGoal {
             company: self.company,
             r#type: self.r#type,
@@ -369,7 +368,7 @@ pub(crate) struct CmdRemoveGoal {
 command_args!(CMD_REMOVE_GOAL: CmdRemoveGoal { goal });
 
 impl PostedCommand for CmdRemoveGoal {
-    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+    fn proc(&self, out: &mut CommandCost, flags: DoCommandFlags) -> Self::Results {
         out.succeed_if(cmd_remove_goal(flags, *self));
     }
 }
@@ -416,7 +415,7 @@ pub(crate) struct CmdSetGoalDestination {
 command_args!(CMD_SET_GOAL_DESTINATION: CmdSetGoalDestination { goal, r#type, dest });
 
 impl PostedCommand for CmdSetGoalDestination {
-    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+    fn proc(&self, out: &mut CommandCost, flags: DoCommandFlags) -> Self::Results {
         out.succeed_if(cmd_set_goal_destination(
             crate::command_post::objectives(),
             flags,
@@ -462,7 +461,7 @@ pub(crate) struct CmdSetGoalText<T = ByteSpan> {
 command_args!(CMD_SET_GOAL_TEXT: for<'a> CmdSetGoalText<EncodedStr<'a>> { goal, text });
 
 impl PostedCommand for CmdSetGoalText<EncodedStr<'_>> {
-    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+    fn proc(&self, out: &mut CommandCost, flags: DoCommandFlags) -> Self::Results {
         let cmd = CmdSetGoalText {
             goal: self.goal,
             text: ByteSpan::of(self.text.0),
@@ -505,7 +504,7 @@ pub(crate) struct CmdSetGoalProgress<T = ByteSpan> {
 command_args!(CMD_SET_GOAL_PROGRESS: for<'a> CmdSetGoalProgress<EncodedStr<'a>> { goal, text });
 
 impl PostedCommand for CmdSetGoalProgress<EncodedStr<'_>> {
-    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+    fn proc(&self, out: &mut CommandCost, flags: DoCommandFlags) -> Self::Results {
         let cmd = CmdSetGoalProgress {
             goal: self.goal,
             text: ByteSpan::of(self.text.0),
@@ -545,7 +544,7 @@ pub(crate) struct CmdSetGoalCompleted {
 command_args!(CMD_SET_GOAL_COMPLETED: CmdSetGoalCompleted { goal, completed });
 
 impl PostedCommand for CmdSetGoalCompleted {
-    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+    fn proc(&self, out: &mut CommandCost, flags: DoCommandFlags) -> Self::Results {
         out.succeed_if(cmd_set_goal_completed(flags, *self));
     }
 }
@@ -657,7 +656,7 @@ pub struct CmdGoalQuestionAnswer {
 command_args!(CMD_GOAL_QUESTION_ANSWER: CmdGoalQuestionAnswer { uniqueid, button });
 
 impl PostedCommand for CmdGoalQuestionAnswer {
-    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+    fn proc(&self, out: &mut CommandCost, flags: DoCommandFlags) -> Self::Results {
         out.succeed_if(cmd_goal_question_answer(
             crate::command_post::objectives(),
             flags,
@@ -842,7 +841,7 @@ command_args!(CMD_CREATE_STORY_PAGE: for<'a> CmdCreateStoryPage<EncodedStr<'a>> 
 } -> (StoryPageID,));
 
 impl PostedCommand for CmdCreateStoryPage<EncodedStr<'_>> {
-    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+    fn proc(&self, out: &mut CommandCost, flags: DoCommandFlags) -> Self::Results {
         let cmd = CmdCreateStoryPage {
             company: self.company,
             text: ByteSpan::of(self.text.0),
@@ -989,7 +988,7 @@ command_args!(CMD_UPDATE_STORY_PAGE_ELEMENT: for<'a> CmdUpdateStoryPageElement<E
 });
 
 impl PostedCommand for CmdUpdateStoryPageElement<EncodedStr<'_>> {
-    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+    fn proc(&self, out: &mut CommandCost, flags: DoCommandFlags) -> Self::Results {
         let cmd = CmdUpdateStoryPageElement {
             tile: self.tile,
             page_element_id: self.page_element_id,
@@ -1056,7 +1055,7 @@ command_args!(CMD_SET_STORY_PAGE_TITLE: for<'a> CmdSetStoryPageTitle<EncodedStr<
 });
 
 impl PostedCommand for CmdSetStoryPageTitle<EncodedStr<'_>> {
-    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+    fn proc(&self, out: &mut CommandCost, flags: DoCommandFlags) -> Self::Results {
         let cmd = CmdSetStoryPageTitle {
             page_id: self.page_id,
             text: ByteSpan::of(self.text.0),
@@ -1100,7 +1099,7 @@ pub(crate) struct CmdSetStoryPageDate {
 command_args!(CMD_SET_STORY_PAGE_DATE: CmdSetStoryPageDate { page_id, date });
 
 impl PostedCommand for CmdSetStoryPageDate {
-    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+    fn proc(&self, out: &mut CommandCost, flags: DoCommandFlags) -> Self::Results {
         out.succeed_if(cmd_set_story_page_date(flags, *self));
     }
 }
@@ -1138,7 +1137,7 @@ pub(crate) struct CmdShowStoryPage {
 command_args!(CMD_SHOW_STORY_PAGE: CmdShowStoryPage { page_id });
 
 impl PostedCommand for CmdShowStoryPage {
-    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+    fn proc(&self, out: &mut CommandCost, flags: DoCommandFlags) -> Self::Results {
         out.succeed_if(cmd_show_story_page(
             crate::command_post::objectives(),
             flags,
@@ -1184,7 +1183,7 @@ pub(crate) struct CmdRemoveStoryPage {
 command_args!(CMD_REMOVE_STORY_PAGE: CmdRemoveStoryPage { page_id });
 
 impl PostedCommand for CmdRemoveStoryPage {
-    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+    fn proc(&self, out: &mut CommandCost, flags: DoCommandFlags) -> Self::Results {
         out.succeed_if(cmd_remove_story_page(flags, *self));
     }
 }
@@ -1227,7 +1226,7 @@ pub(crate) struct CmdRemoveStoryPageElement {
 command_args!(CMD_REMOVE_STORY_PAGE_ELEMENT: CmdRemoveStoryPageElement { page_element_id });
 
 impl PostedCommand for CmdRemoveStoryPageElement {
-    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+    fn proc(&self, out: &mut CommandCost, flags: DoCommandFlags) -> Self::Results {
         out.succeed_if(cmd_remove_story_page_element(flags, *self));
     }
 }
@@ -1274,7 +1273,7 @@ pub struct CmdStoryPageButton {
 command_args!(CMD_STORY_PAGE_BUTTON: CmdStoryPageButton { tile, page_element_id, reference });
 
 impl PostedCommand for CmdStoryPageButton {
-    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+    fn proc(&self, out: &mut CommandCost, flags: DoCommandFlags) -> Self::Results {
         out.succeed_if(cmd_story_page_button(
             crate::command_post::objectives(),
             flags,
@@ -1380,7 +1379,7 @@ command_args!(CMD_CREATE_LEAGUE_TABLE: for<'a> CmdCreateLeagueTable<EncodedStr<'
 } -> (LeagueTableID,));
 
 impl PostedCommand for CmdCreateLeagueTable<EncodedStr<'_>> {
-    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+    fn proc(&self, out: &mut CommandCost, flags: DoCommandFlags) -> Self::Results {
         let cmd = CmdCreateLeagueTable {
             title: ByteSpan::of(self.title.0),
             header: ByteSpan::of(self.header.0),
@@ -1507,7 +1506,7 @@ command_args!(CMD_UPDATE_LEAGUE_TABLE_ELEMENT_DATA:
 });
 
 impl PostedCommand for CmdUpdateLeagueTableElementData<EncodedStr<'_>> {
-    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+    fn proc(&self, out: &mut CommandCost, flags: DoCommandFlags) -> Self::Results {
         let cmd = CmdUpdateLeagueTableElementData {
             element: self.element,
             company: self.company,
@@ -1584,7 +1583,7 @@ command_args!(CMD_UPDATE_LEAGUE_TABLE_ELEMENT_SCORE:
 });
 
 impl PostedCommand for CmdUpdateLeagueTableElementScore<EncodedStr<'_>> {
-    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+    fn proc(&self, out: &mut CommandCost, flags: DoCommandFlags) -> Self::Results {
         let cmd = CmdUpdateLeagueTableElementScore {
             element: self.element,
             rating: self.rating,
@@ -1634,7 +1633,7 @@ pub(crate) struct CmdRemoveLeagueTableElement {
 command_args!(CMD_REMOVE_LEAGUE_TABLE_ELEMENT: CmdRemoveLeagueTableElement { element });
 
 impl PostedCommand for CmdRemoveLeagueTableElement {
-    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+    fn proc(&self, out: &mut CommandCost, flags: DoCommandFlags) -> Self::Results {
         out.succeed_if(cmd_remove_league_table_element(flags, *self));
     }
 }

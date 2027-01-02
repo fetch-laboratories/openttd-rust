@@ -25,7 +25,7 @@ use crate::vehicle::viewport::{update_place_on_viewport, update_viewport};
 use crate::base_station_base::{self, BaseStation, Station};
 use crate::bridge::get_bridge_spec;
 use crate::command::PostedCommand;
-use crate::command_type::DoCommandFlags;
+use crate::command_type::{CommandCost, DoCommandFlags};
 use crate::company_type::{CompanyID, Owner};
 use crate::direction_func::{
     axis_to_diag_dir, change_dir, diag_dir_to_axis, diag_dir_to_dir, dir_difference,
@@ -59,7 +59,6 @@ use crate::rail_type::{RailType, RailTypes};
 use crate::random_func;
 use crate::raw_field::{read_field, write_field};
 use crate::script_event_types::{CrashReason, ScriptEvent};
-use crate::services::Cost;
 use crate::services::Services;
 use crate::services_assert::native_assert;
 use crate::settings_type::{settings_client, settings_game};
@@ -1895,11 +1894,11 @@ command_args!(CMD_REVERSE_TRAIN_DIRECTION: CmdReverseTrainDirection {
 }, location);
 
 impl PostedCommand for CmdReverseTrainDirection {
-    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+    fn proc(&self, out: &mut CommandCost, flags: DoCommandFlags) -> Self::Results {
         let build = crate::command_post::vehicle_build();
         cmd_reverse_train_direction(
             build,
-            out.0,
+            out,
             flags,
             *self,
             build.refit.train,
@@ -1918,24 +1917,24 @@ pub struct CmdForceTrainProceed {
 command_args!(CMD_FORCE_TRAIN_PROCEED: CmdForceTrainProceed { veh_id }, location);
 
 impl PostedCommand for CmdForceTrainProceed {
-    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+    fn proc(&self, out: &mut CommandCost, flags: DoCommandFlags) -> Self::Results {
         let refit = crate::command_post::vehicle_build().refit;
-        let call = CommandContext {
+        let mut call = CommandContext {
             common: refit.common,
-            out: out.0,
+            out,
             flags,
         };
-        Game::new(refit.train, crate::command_post::shared()).cmd_force_train_proceed(&call, *self);
+        Game::new(refit.train, crate::command_post::shared())
+            .cmd_force_train_proceed(&mut call, *self);
     }
 }
 
 /// The call context of a train command: the vehicle build services' rail and common
 /// tables (`Train::GetIfValid`, the record lookup, `CheckOwnership` and the cost results),
 /// the cost output and the execution flags.
-#[derive(Clone, Copy)]
 pub(crate) struct CommandContext<'a> {
     pub(crate) common: &'a crate::vehicle_transactions::CommonServices,
-    pub(crate) out: *mut crate::services::CommandCost,
+    pub(crate) out: &'a mut CommandCost,
     pub(crate) flags: crate::command_type::DoCommandFlags,
 }
 
@@ -1945,23 +1944,20 @@ impl CommandContext<'_> {
         get_if_valid(veh_id, self.common.orders)
     }
     /// `return CMD_ERROR`.
-    fn cmd_error(&self) {
-        crate::command_func::cmd_error(crate::services::Cost(self.out, self.common.base.cost));
+    fn cmd_error(&mut self) {
+        crate::command_func::cmd_error(self.out);
     }
     /// `return CommandCost(msg)`.
-    fn error(&self, msg: crate::strings_type::StringID) {
-        (self.common.base.cost.error)(self.out, msg.base());
+    fn error(&mut self, msg: crate::strings_type::StringID) {
+        self.out.error(msg);
     }
     /// `CommandCost ret = CheckOwnership(owner); if (ret.Failed()) return ret;`: whether
     /// the check succeeded, with its result in the output.
-    fn check_ownership(&self, owner: Owner) -> bool {
+    fn check_ownership(&mut self, owner: Owner) -> bool {
         let base = self.common.base;
-        // SAFETY: The command's live native result.
-        unsafe {
-            base.commands
-                .ownership(self.out, owner, TileIndex::from_base(0));
-        }
-        (base.cost.success)(self.out)
+        base.commands
+            .ownership(self.out, owner, TileIndex::from_base(0));
+        self.out.succeeded()
     }
     /// `flags.Test(DoCommandFlag::Execute)`.
     fn execute(&self) -> bool {
@@ -1971,7 +1967,7 @@ impl CommandContext<'_> {
 
 impl Game<'_> {
     /// `CmdReverseTrainDirection`: reverse train.
-    fn cmd_reverse_train_direction(&self, c: &CommandContext, cmd: CmdReverseTrainDirection) {
+    fn cmd_reverse_train_direction(&self, c: &mut CommandContext<'_>, cmd: CmdReverseTrainDirection) {
         let CmdReverseTrainDirection {
             veh_id,
             reverse_single_veh,
@@ -2112,7 +2108,7 @@ impl Game<'_> {
     }
 
     /// `CmdForceTrainProceed`: force a train through a red signal.
-    fn cmd_force_train_proceed(&self, c: &CommandContext, cmd: CmdForceTrainProceed) {
+    fn cmd_force_train_proceed(&self, c: &mut CommandContext<'_>, cmd: CmdForceTrainProceed) {
         let CmdForceTrainProceed { veh_id } = cmd;
         let t = c.train_get_if_valid(veh_id);
         if t == Handle::NONE {
@@ -4624,14 +4620,14 @@ pub(crate) fn crash(leaves: &Leaves, services: &Services, v: Handle, flooded: bo
 /// result.
 pub(crate) fn cmd_reverse_train_direction(
     build: &crate::vehicle_transactions::build::Services,
-    out: *mut crate::services::CommandCost,
+    out: &mut CommandCost,
     flags: crate::command_type::DoCommandFlags,
     args: CmdReverseTrainDirection,
     leaves: &Leaves,
     services: &Services,
 ) {
     Game::new(leaves, services).cmd_reverse_train_direction(
-        &CommandContext {
+        &mut CommandContext {
             common: build.refit.common,
             out,
             flags,

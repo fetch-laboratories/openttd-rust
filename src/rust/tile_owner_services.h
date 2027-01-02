@@ -18,9 +18,9 @@ struct RustTileOwnerContext {
 	CommandCost error;
 	OpenTTDTileOwnerContext view{
 		.services = &GetRustTileOwnerServices(),
-		.cost = RustCommandCost(&road.cost),
-		.ret = RustCommandCost(&road.ret),
-		.error = RustCommandCost(&error),
+		.cost = &road.cost,
+		.ret = &road.ret,
+		.error = &error,
 		.road = &road.view,
 	};
 };

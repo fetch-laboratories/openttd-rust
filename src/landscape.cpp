@@ -54,6 +54,7 @@
 #include "rust/town_ffi.h"
 
 #include "rust/landscape_command_ffi.h"
+#include "abi-table-landscape_command.h"
 #include "tunnel_map.h"
 #include "rust/command_services.h"
 #include "rust/environment_services.h"
@@ -196,13 +197,11 @@ static_assert(LM_LEVEL == 0 && LM_LOWER == 1 && LM_RAISE == 2);
 const OpenTTDLandscapeCommandServices &GetRustLandscapeCommandServices() noexcept
 {
 	static const OpenTTDLandscapeTileServices tiles{
-		.industry_policy = &GetIndustryTilePolicyServices(),
 		.owners = &GetRustTileOwnerServices(),
 		.trees = &GetRustTreeServices(),
 	};
 	static const OpenTTDLandscapeCommandServices services{
 		.commands = &GetRustCommandServices(),
-		.costs = &GetRustCommandCostServices(),
 		.shared = &GetRustSharedServices(),
 		.tile_procs = &tiles,
 	};

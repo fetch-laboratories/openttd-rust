@@ -29,7 +29,7 @@
 use crate::base_station_base::{self, BaseStation, Station};
 use crate::cargo_type::CargoType;
 use crate::command::PostedCommand;
-use crate::command_type::DoCommandFlags;
+use crate::command_type::{CommandCost, DoCommandFlags};
 use crate::company_func::{current_company, set_current_company};
 use crate::company_type::Owner;
 use crate::direction_func::is_diagonal_direction;
@@ -79,7 +79,7 @@ use crate::roadveh::{
     RVC_TURN_AROUND_START_FRAME_SHORT_TRAM, RoadVehicleStates,
 };
 use crate::script_event_types::{CrashReason, ScriptEvent};
-use crate::services::{Cost, Services};
+use crate::services::Services;
 use crate::services_assert::native_assert;
 use crate::settings_type::{settings_client, settings_game};
 use crate::slope_type::Slope;
@@ -1485,7 +1485,7 @@ impl<'a> Game<'a> {
     /// or an error.
     fn cmd_turn_road_veh(
         &self,
-        cost: Cost<'_>,
+        cost: &mut CommandCost,
         flags: crate::command_type::DoCommandFlags,
         cmd: CmdTurnRoadVeh,
     ) {
@@ -3894,7 +3894,7 @@ pub struct CmdTurnRoadVeh {
 command_args!(CMD_TURN_ROADVEH: CmdTurnRoadVeh { veh_id }, location);
 
 impl PostedCommand for CmdTurnRoadVeh {
-    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+    fn proc(&self, out: &mut CommandCost, flags: DoCommandFlags) -> Self::Results {
         let entry = entry!(std::ptr::from_ref(
             crate::command_post::vehicle_build().refit.road
         ));

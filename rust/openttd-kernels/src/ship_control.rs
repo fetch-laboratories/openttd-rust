@@ -1220,7 +1220,7 @@ pub(crate) struct CmdBuildShip {
 #[allow(unsafe_code)]
 pub(crate) unsafe fn cmd_build_ship(
     s: &crate::vehicle_transactions::build::Services,
-    out: *mut crate::services::CommandCost,
+    out: &mut crate::command_type::CommandCost,
     flags: crate::command_type::DoCommandFlags,
     cmd: CmdBuildShip,
 ) -> Option<VehicleRef> {
@@ -1310,7 +1310,7 @@ pub(crate) unsafe fn cmd_build_ship(
         tables.update_position(v.v);
     }
 
-    (base.cost.zero)(out);
+    out.zero();
     built
 }
 

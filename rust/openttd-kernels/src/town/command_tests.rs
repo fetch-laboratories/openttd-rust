@@ -21,15 +21,15 @@ use super::*;
 use crate::base_station_base as stations;
 use crate::cargo_registry::TestCargoRegistry;
 use crate::cargotype::CargoSpec;
+use crate::command_type::CommandCost;
 use crate::economy_type::ExpensesType;
 use crate::map_func::fixture::TestMap;
 use crate::news_func::testing as news;
 use crate::random_func::testing::GAME;
-use crate::services::{ByteSpan, CommandCost};
+use crate::services::ByteSpan;
+use crate::strings_type::StringID;
 use crate::table::strings::{STR_ERROR_BRIBE_FAILED, STR_ERROR_STATUE_NO_SUITABLE_PLACE};
-use crate::test_kit::{
-    FAKE_COMMAND_COSTS, FakeCost, RecordedCost, TestCompanies, TestStations, leak,
-};
+use crate::test_kit::{TestCompanies, TestStations, leak};
 use crate::test_tables as tables;
 use crate::window_func::testing::{self as windows, Effect};
 use std::cell::Cell;
@@ -53,6 +53,71 @@ thread_local! {
         const { Cell::new(ptr::null()) };
     static LANDSCAPE: Cell<*const crate::landscape_cmd::LandscapeServices> =
         const { Cell::new(ptr::null()) };
+    static LANDSCAPE_FAIL: Cell<*const crate::landscape_cmd::LandscapeServices> =
+        const { Cell::new(ptr::null()) };
+}
+/// The observed summary of a `CommandCost` for equality checks in tests.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct ObservedCost {
+    pub(super) failed: bool,
+    pub(super) cost: i64,
+    pub(super) expense: ExpensesType,
+    pub(super) error: StringID,
+}
+impl Default for ObservedCost {
+    fn default() -> Self {
+        Self {
+            failed: false,
+            cost: 0,
+            expense: ExpensesType::INVALID_EXPENSES,
+            error: StringID::INVALID_STRING_ID,
+        }
+    }
+}
+impl ObservedCost {
+    pub(super) fn of(cost: &CommandCost) -> Self {
+        Self {
+            failed: cost.failed(),
+            cost: cost.get_cost(),
+            expense: cost.get_expenses_type(),
+            error: cost.get_error_message(),
+        }
+    }
+    pub(super) fn succeeded(self) -> bool {
+        !self.failed
+    }
+}
+fn void_map() -> *mut crate::map::MapStorage {
+    let base: Box<[crate::map::BaseTileLayout]> = (0..64 * 64)
+        .map(|_| crate::map::BaseTileLayout {
+            r#type: TileType::MP_VOID.to_underlying() << 4,
+            height: 0,
+            m2: 0,
+            m1: 0,
+            m3: 0,
+            m4: 0,
+            m5: 0,
+        })
+        .collect();
+    let extended: Box<[crate::map::ExtendedTileLayout]> = (0..64 * 64)
+        .map(|_| crate::map::ExtendedTileLayout {
+            m6: 0,
+            m7: 0,
+            m8: 0,
+        })
+        .collect();
+    Box::into_raw(Box::new(crate::map::MapStorage {
+        base: Box::leak(base).as_mut_ptr(),
+        extended: Box::leak(extended).as_mut_ptr(),
+        log_x: 6,
+        log_y: 6,
+        size_x: 64,
+        size_y: 64,
+        size: 64 * 64,
+        tile_mask: 64 * 64 - 1,
+        initial_land_count: 64 * 64,
+        assertions: false,
+    }))
 }
 extern "C" fn local_company() -> u8 {
     if LOCAL.get() {
@@ -65,20 +130,17 @@ extern "C" fn company_identity() -> *const crate::company_identity::Services {
     IDENTITY.get()
 }
 extern "C" fn landscape_commands() -> *const crate::landscape_cmd::LandscapeServices {
-    LANDSCAPE.get()
+    if CLEAR_FAILS.get() {
+        LANDSCAPE_FAIL.get()
+    } else {
+        LANDSCAPE.get()
+    }
 }
 extern "C" fn station_commands() -> *const crate::station_cmd::CommandServicesTable {
     STATIONS.get()
 }
 extern "C" fn commands() -> *const CommandServices {
     COMMANDS.get()
-}
-/// `cost.AddCost(ret)` of a landscape clearance.
-extern "C" fn clearance_cost(cost: *mut CommandCost, ret: *mut CommandCost) {
-    if CLEAR_FAILS.get() {
-        (FAKE_COMMAND_COSTS.error)(ret, 1);
-    }
-    (FAKE_COMMAND_COSTS.add)(cost, ret);
 }
 extern "C" fn water_services() -> *const crate::water::WaterServices {
     leak(crate::water::fixture())
@@ -144,7 +206,6 @@ impl Fixture {
             pool: companies.slot(),
         });
         let command = leak(crate::services::CommandServices {
-            cost: &FAKE_COMMAND_COSTS,
             finance,
             landscape_commands,
             shared,
@@ -152,40 +213,40 @@ impl Fixture {
         });
         let mut owners = crate::tile_owner::Services::TEST_TABLE;
         owners.shared = shared;
+        let tile_procs = leak(crate::landscape_cmd::TileServices {
+            owners: leak(owners),
+            ..tables::LANDSCAPE_TILES
+        });
         LANDSCAPE.set(leak(crate::landscape_cmd::LandscapeServices {
             commands: command,
-            costs: leak(crate::services::CommandCostServices {
-                add: clearance_cost,
-                ..FAKE_COMMAND_COSTS
-            }),
             shared,
-            tile_procs: leak(crate::landscape_cmd::TileServices {
-                owners: leak(owners),
-                ..tables::LANDSCAPE_TILES
-            }),
+            tile_procs,
+        }));
+        let fail_shared = leak(Services {
+            map: void_map(),
+            ..*shared
+        });
+        LANDSCAPE_FAIL.set(leak(crate::landscape_cmd::LandscapeServices {
+            commands: command,
+            shared: fail_shared,
+            tile_procs,
         }));
         let growth = leak(Leaves {
-            houses: leak(house::HouseServices {
-                commands: command,
-                cost: &FAKE_COMMAND_COSTS,
-            }),
+            houses: leak(house::HouseServices { commands: command }),
         });
         STATIONS.set(leak(crate::station_cmd::CommandServicesTable {
             shared,
-            cost: &FAKE_COMMAND_COSTS,
             command,
             ..tables::STATION_COMMANDS
         }));
         let objects = leak(crate::objects::ObjectServices {
             command,
             company: leak(crate::company::Services {
-                cost: &FAKE_COMMAND_COSTS,
                 finance,
                 identity,
                 shared,
                 ..tables::COMPANY
             }),
-            cost: &FAKE_COMMAND_COSTS,
             resolver: ptr::null(),
             shared,
             towns: growth,
@@ -194,7 +255,6 @@ impl Fixture {
         let founding: &'static FoundingServices = leak(FoundingServices {
             shared,
             growth,
-            cost: &FAKE_COMMAND_COSTS,
             command,
             commands,
         });
@@ -234,31 +294,31 @@ impl Fixture {
     /// the test changes nothing that `state` reads.
     fn run<S: PartialEq + std::fmt::Debug>(
         &self,
-        command: impl Fn(DoCommandFlags, *mut CommandCost),
+        command: impl Fn(DoCommandFlags, &mut CommandCost),
         state: impl Fn(&mut Town) -> S,
-    ) -> RecordedCost {
+    ) -> ObservedCost {
         let before = (self.with_town(&state), GAME.copy().state);
-        let test = FakeCost::new();
-        command(DoCommandFlags::EMPTY, test.as_ptr());
+        let mut test = CommandCost::new();
+        command(DoCommandFlags::EMPTY, &mut test);
         assert_eq!(
             (self.with_town(&state), GAME.copy().state),
             before,
             "a test run"
         );
-        let execute = FakeCost::new();
+        let mut execute = CommandCost::new();
         command(
             DoCommandFlags::from_element(DoCommandFlag::Execute),
-            execute.as_ptr(),
+            &mut execute,
         );
-        assert_eq!(execute.state(), test.state());
-        execute.state()
+        assert_eq!(ObservedCost::of(&execute), ObservedCost::of(&test));
+        ObservedCost::of(&execute)
     }
     #[expect(unsafe_code, reason = "the fixture's live tables")]
     fn action<S: PartialEq + std::fmt::Debug>(
         &self,
         action: TownAction,
         state: impl Fn(&mut Town) -> S,
-    ) -> RecordedCost {
+    ) -> ObservedCost {
         let cmd = CmdDoTownAction {
             town_id: TOWN,
             action,
@@ -276,10 +336,10 @@ impl Fixture {
     }
 }
 /// `CMD_ERROR`.
-pub(super) fn cmd_error() -> RecordedCost {
-    RecordedCost {
+pub(super) fn cmd_error() -> ObservedCost {
+    ObservedCost {
         failed: true,
-        ..RecordedCost::default()
+        ..ObservedCost::default()
     }
 }
 
@@ -363,10 +423,10 @@ fn deity_commands_check_and_store_as_the_original() {
             grow_amount: 1,
             modes,
         };
-        let out = FakeCost::new();
+        let mut out = CommandCost::new();
         // SAFETY: As above; a test run reads no road context.
-        unsafe { cmd_expand_town(s, ptr::null(), out.as_ptr(), DoCommandFlags::EMPTY, cmd) };
-        out.state()
+        unsafe { cmd_expand_town(s, ptr::null(), &mut out, DoCommandFlags::EMPTY, cmd) };
+        ObservedCost::of(&out)
     };
     let (mail, food) = (
         TownAcceptanceEffect::TAE_MAIL,
@@ -403,7 +463,7 @@ fn deity_commands_check_and_store_as_the_original() {
     }
     assert_eq!(fixture.with_town(state), before);
 
-    let done = RecordedCost::default();
+    let done = ObservedCost::default();
     assert_eq!(expand(TOWN, buildings), done);
     // The scenario editor expands a town for any company.
     set_current_company(COMPANY);
@@ -542,10 +602,10 @@ fn affordable_actions_follow_the_original() {
     fixture.set_money(COMPANY, PRICES[5]);
     assert_eq!(
         fixture.action(TownAction::FundBuildings, funded),
-        RecordedCost {
+        ObservedCost {
             cost: PRICES[5],
             expense: ExpensesType::EXPENSES_OTHER,
-            ..RecordedCost::default()
+            ..ObservedCost::default()
         }
     );
     assert_eq!(fixture.with_town(funded).0, 3);
@@ -578,10 +638,10 @@ fn a_statue_takes_the_last_tile_of_the_search() {
     let statues = |t: &mut Town| t.statues;
     assert_eq!(
         fixture.action(TownAction::BuildStatue, statues),
-        RecordedCost {
+        ObservedCost {
             failed: true,
             error: STR_ERROR_STATUE_NO_SUITABLE_PLACE,
-            ..RecordedCost::default()
+            ..ObservedCost::default()
         }
     );
     assert_eq!((GAME.taken(), fixture.with_town(statues).base()), (0, 0));
@@ -590,10 +650,10 @@ fn a_statue_takes_the_last_tile_of_the_search() {
     fixture.map.set_tile_type(last, TileType::MP_CLEAR);
     assert_eq!(
         fixture.action(TownAction::BuildStatue, statues),
-        RecordedCost {
+        ObservedCost {
             cost: 187,
             expense: ExpensesType::EXPENSES_OTHER,
-            ..RecordedCost::default()
+            ..ObservedCost::default()
         }
     );
     assert_eq!((GAME.taken(), fixture.with_town(statues).base()), (1, 1));
