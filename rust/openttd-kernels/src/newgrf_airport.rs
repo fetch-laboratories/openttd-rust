@@ -605,13 +605,6 @@ fn spec_slot(index: usize) -> *mut AirportSpec {
     SPECS.get().cast::<AirportSpec>().wrapping_add(index)
 }
 
-/// `AirportSpec::specs`, for C++'s inline accessors (`newgrf_airport.h`).
-#[expect(unsafe_code, reason = "export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_airport_specs() -> *mut AirportSpec {
-    SPECS.get().cast()
-}
-
 /// `AirportTileSpec::tiles`, for C++'s inline accessors (`newgrf_airporttiles.h`).
 #[expect(unsafe_code, reason = "export")]
 #[unsafe(no_mangle)]

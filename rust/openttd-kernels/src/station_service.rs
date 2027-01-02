@@ -16,8 +16,7 @@
 //! External dependencies arrive through `World`, `Links` and `Loading`; `LoadingContext`,
 //! `RefitContext` and `VehicleCargo` operate directly on `crate::cargo_storage` cargo lists.
 //!
-//! Entry points include the `extern "C"` exports (`openttd_rust_goods_convert_state`,
-//! `openttd_rust_station_acceptance`, and `openttd_rust_station_acceptance_mask`) plus internal
+//! Entry points are crate-internal:
 //! `acceptance_mask`, `update_station_acceptance`, `station_monthly_loop`,
 //! `move_goods_to_station`, `reroute_cargo`, `on_tick_station`, `prepare_unload`,
 //! `load_unload_station`, `load_station`, `modify_rating`, `clear_ratings`, `record_delivery`,

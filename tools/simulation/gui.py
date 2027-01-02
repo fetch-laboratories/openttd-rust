@@ -5266,8 +5266,11 @@ giant_screenshot = SHIFT+X
         check_save=lambda path: _check_rail_joining_waypoints(path),
     ),
     # Reloading a save whose rail station holds a reordered active GRF spec (slot 1) and a
-    # missing GRF spec (slot 2) rebinds slot 1 by `(grfid, localidx)`, clears triggers for the
-    # missing GRF, and skips reserved slot 2 to allocate slot 3 when joining a second spec.
+    # missing GRF spec (slot 2) rebinds slot 1 by `(grfid, localidx)`, resolves cargo-dependent
+    # real sprite groups with `DivByStationSize` on both sides of `cargo_threshold`, skips reserved
+    # slot 2 to allocate slot 3 when joining a second spec, and then removes the NewGRF live so
+    # `ReloadNewGRFData` must clear populated `cached_anim_triggers` and `cached_cargo_triggers`
+    # before unpausing through tile-loop and cargo activity.
     "gui-station-definitions-reload": Script(
         "32bpp-optimized",
         (
@@ -5276,19 +5279,34 @@ giant_screenshot = SHIFT+X
                 wheel("", 450, 200, 1),
                 key("", "ctrl+shift+2"),
             ),
-            at_tile(key("open the rail toolbar by autorail's key", "a"), 106, 8),
+            at_tile(key("open the rail toolbar by autorail's key", "a"), 62, 22),
             key("rail toolbar: choose the station", "9"),
             together(
                 "station picker: select Endless hall (local 1, first in Picker halls)",
                 click("", 352, 116),
                 click("", 470, 132),
             ),
-            click("main view: join local 1 tile to STNN[30]", *tile_at(4, -2)),
+            click("main view: join local 1 tile to STNN[29]", *tile_at(4, -2)),
+            key("close the rail toolbar", "delete"),
+            choose("settings menu: open NewGRF settings", (52, 11), 58),
+            click("active: select newgrf-pickers to remove", 150, 122),
+            click("active: remove newgrf-pickers", 133, 210),
+            click("apply changes: open confirmation", 516, 408),
+            click("confirmation: answer Yes to reload NewGRFs", 367, 275),
+            click("NewGRF settings: close after live reload", 78, 52),
+            click(
+                "main toolbar: unpause to exercise tile loop and cargo triggers",
+                10,
+                11,
+                300,
+            ),
+            click("main toolbar: pause", 10, 11),
         ),
-        ("CmdBuildRailStation",),
+        ("CmdBuildRailStation", "CmdPause"),
         save=newgrf_drawing.SAVE,
         pickers="reordered stations",
         changes={"PATS": {0: {"construction.command_pause_level": 3}}},
+        settings={"gui": {"scenario_developer": "true"}},
         changed_by=newgrf_pickers.reordered_stations_save,
         files=CLEAR_CONSOLE,
         check_save=lambda path: _check_station_definitions_reload(path),
@@ -5897,9 +5915,19 @@ giant_screenshot = SHIFT+X
             click("airport picker: close it, which ends the tool", 392, 66),
             click("airport toolbar: choose the demolition", 449, 49),
             click("main view: demolish a tile, which takes an airport", *tile_at(4, 1)),
-            drag("main view: demolish an area", tile_at(0, -5), tile_at(6, -4)),
+            drag(
+                "main view: demolish the heliport area",
+                tile_at(5, -4),
+                tile_at(6, -4),
+            ),
             key("airport toolbar: end the demolition by its key", "2"),
             key("airport toolbar: choose the airport before the last", "1"),
+            choose("airport picker: return to small airports", (506, 94), 104),
+            click("airport picker: select Picker field while paused", 464, 265),
+            click(
+                "main view: build Picker field while paused to observe Built callback (0x152)",
+                *tile_at(3, -1),
+            ),
             click("airport toolbar: close it", 392, 29),
         ),
         ("CmdBuildAirport", "CmdClearArea"),
@@ -5926,6 +5954,7 @@ giant_screenshot = SHIFT+X
             **CLEAR_CONSOLE,
             "hotkeys.cfg": "[airtoolbar]\nairport = 1,GLOBAL+J\n",
         },
+        check_save=lambda path: _check_airport_toolbar_animation(path),
     ),
     # Each tool of the waterways toolbar, by its button or its key, on an inlet between two coasts.
     # The toolbar is linked to the one for landscaping.
@@ -16454,11 +16483,33 @@ def _check_rail_joining_waypoints(save: Path) -> list[str]:
     return problems
 
 
-def _check_station_definitions_reload(save: Path) -> list[str]:
-    """Verify reordered GRF rebinding, missing-slot preservation (slot 2), cleared triggers,
-    and next-slot allocation (slot 3) on `STNN[30]`."""
+def _check_airport_toolbar_animation(save: Path) -> list[str]:
+    """Verify both `CBID_AIRPTILE_ANIMATION_TRIGGER` (0x152, Built -> frame 5 while paused)
+    and `CBID_AIRPTILE_ANIMATION_NEXT_FRAME` (0x153, tick -> frame 3) on ATID 74 tiles."""
     chunks = savegame.read_save(save)
-    st30 = savegame.rows(chunks, "STNN")[newgrf_pickers.REORDERED_STATION]
+    mapt, m5, m7 = chunks["MAPT"]["raw"], chunks["MAP5"]["raw"], chunks["MAP7"]["raw"]
+    frames = {
+        m7[tile]
+        for tile in range(len(mapt))
+        if (mapt[tile] >> 4) == 5 and m5[tile] == 74
+    }
+    problems: list[str] = []
+    if 5 not in frames:
+        problems.append(
+            f"expected paused Picker field custom tile at Built frame 5 (0x152), got {sorted(frames)}"
+        )
+    if 3 not in frames:
+        problems.append(
+            f"expected ticked Picker field custom tile at NextFrame 3 (0x153), got {sorted(frames)}"
+        )
+    return problems
+
+
+def _check_station_definitions_reload(save: Path) -> list[str]:
+    """Verify reordered GRF rebinding, missing-slot preservation (slot 2), next-slot
+    allocation (slot 3), and cleared cargo/animation triggers after live GRF removal."""
+    chunks = savegame.read_save(save)
+    st29 = savegame.rows(chunks, "STNN")[newgrf_pickers.REORDERED_STATION]
     grfid = int.from_bytes(newgrf_pickers.GRFID, "little")
     missing = int.from_bytes(newgrf_pickers.MISSING_GRFID, "little")
     problems: list[str] = []
@@ -16468,27 +16519,32 @@ def _check_station_definitions_reload(save: Path) -> list[str]:
         (3, (grfid, 1)),
     ):
         actual = (
-            st30.get(f"speclist[{slot}]/grfid"),
-            st30.get(f"speclist[{slot}]/localidx"),
+            st29.get(f"speclist[{slot}]/grfid"),
+            st29.get(f"speclist[{slot}]/localidx"),
         )
         if actual != expected:
             problems.append(
-                f"STNN[30] speclist[{slot}] expected {expected}, got {actual}"
+                f"STNN[29] speclist[{slot}] expected {expected}, got {actual}"
             )
     m4 = chunks["M3HI"]["raw"]
     for label, tile, expected in (
-        ("rebound (110, 7)", newgrf_pickers.REORDERED_TILE, 1),
-        ("missing (111, 7)", newgrf_pickers.REORDERED_MISSING_TILE, 2),
-        ("joined (110, 6)", newgrf_pickers.REORDERED_JOIN_TILE, 3),
+        ("rebound (65, 20)", newgrf_pickers.REORDERED_TILE, 1),
+        ("missing (65, 21)", newgrf_pickers.REORDERED_MISSING_TILE, 2),
+        ("joined (66, 20)", newgrf_pickers.REORDERED_JOIN_TILE, 3),
     ):
         if m4[tile] != expected:
             problems.append(f"{label} expected M3HI={expected}, got {m4[tile]}")
+    waiting = st29.get("normal[0]/base[0]/waiting_triggers", 0)
+    if waiting:
+        problems.append(
+            f"STNN[29] waiting_triggers expected 0 after live GRF removal, got {waiting}"
+        )
     animated = set(savegame.rows(chunks, "ANIT")[0]["tiles"])
     if newgrf_pickers.REORDERED_JOIN_TILE not in animated:
-        problems.append("joined local-1 tile (110, 6) not animated in ANIT")
+        problems.append("joined local-1 tile (66, 20) not animated in ANIT")
     for label, tile in (
-        ("rebound local-0 tile (110, 7)", newgrf_pickers.REORDERED_TILE),
-        ("missing-GRF tile (111, 7)", newgrf_pickers.REORDERED_MISSING_TILE),
+        ("rebound local-0 tile (65, 20)", newgrf_pickers.REORDERED_TILE),
+        ("missing-GRF tile (65, 21)", newgrf_pickers.REORDERED_MISSING_TILE),
     ):
         if tile in animated:
             problems.append(f"{label} unexpectedly animated in ANIT")

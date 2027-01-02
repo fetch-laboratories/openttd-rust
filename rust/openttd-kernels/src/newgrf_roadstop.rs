@@ -1889,7 +1889,8 @@ mod tests {
         );
     }
 
-    /// `IsForStopType` matrix across all availability types and stop types (`newgrf_roadstop.cpp:528-550`).
+    /// Stop-type filtering in `GetIfStopIsForType` across all availability types and stop types
+    /// (`newgrf_roadstop.cpp:528-550`).
     #[test]
     fn road_stop_availability_matches_stop_type() {
         assert!(is_for_stop_type(

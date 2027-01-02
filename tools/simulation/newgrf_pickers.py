@@ -78,6 +78,7 @@ AIRPORT_BADGES = 0x12
 CALLBACK, PARAMETER, VIEW, LAYOUT = 0x0C, 0x10, 0x48, 0x40  # Variables.
 # CallbackID.
 FUND_MORE_TEXT, CUSTOM_NAME, PRODUCE_CARGO = 0x15C, 0x14D, 0x2E
+AIRPTILE_ANIMATION_TRIGGER = 0x152
 AIRPTILE_ANIMATION_NEXT_FRAME = 0x153
 STATION_AVAILABILITY = 0x13
 STATION_ANIMATION_TRIGGER = 0x140
@@ -341,36 +342,64 @@ def station_tile_layout(sprite: int) -> bytes:
     return bytes((8,)) + entry * 8
 
 
+def real_group(
+    feature: int, setid: int, loaded: tuple[int, ...], loading: tuple[int, ...]
+) -> bytes:
+    """Action 2 RealSpriteGroup with distinct loaded (<= threshold) and loading (> threshold) sets."""
+    return (
+        bytes((2, feature, setid, len(loaded), len(loading)))
+        + b"".join(word(i) for i in loaded)
+        + b"".join(word(i) for i in loading)
+    )
+
+
 def reordered_stations(file: File) -> None:
-    """Two rail stations in class `PKST` published with local 1 before local 0 and distinct
-    sprites so a reload must rebind saved specs by `(grfid, localidx)`, not class index."""
+    """Two rail stations in class `PKST` published with local 1 before local 0, `DivByStationSize`,
+    cargo-dependent real sprite groups on both sides of `cargo_threshold`, and populated animation
+    and cargo trigger masks so a live reload must rebind by `(grfid, localidx)` and clear caches."""
     halls = (b"PKST", "Picker halls")
-    for local, name, sprite, anim in (
-        (0, "Narrow hall", 0x42D, ()),
-        (
-            1,
-            "Endless hall",
-            0x42E,
-            ((0x16, b"\x04\x00"), (0x17, b"\x00"), (0x18, word(1))),
-        ),
+    for local, name, threshold, triggers in (
+        # STNN[29] holds 52 units of waiting cargo (35 PASS + 17 MAIL) on a 1x3 (w+h=4) -> 2x3 (w+h=5)
+        # station. With DivByStationSize:
+        # - local 0 (threshold 20): 52/4 = 13 -> loaded[1] (yellow), then 52/5 = 10 -> loaded[0] (green);
+        #   dropping DivByStationSize gives 52 > 20 -> loading[0] (red).
+        # - local 1 (threshold 8): 52/5 = 10 > 8 -> loading[0] (blue) on the station, loaded[0] when empty.
+        (0, "Narrow hall", 20, (1 << 1) | (1 << 7)),  # NewCargo | TileLoop
+        (1, "Endless hall", 8, 1 | (1 << 1) | (1 << 7)),  # Built | NewCargo | TileLoop
     ):
         for prop, value in (
             (0x08, halls[0]),
-            (0x09, station_tile_layout(sprite)),
-            *anim,
+            (0x09, station_tile_layout(0x42D)),
+            (0x10, word(threshold)),
+            (0x12, dword(0xFFFFFFFF)),  # All cargoes: populates cached_cargo_triggers.
+            (0x13, b"\x02"),  # StationSpecFlag::DivByStationSize.
+            (0x16, b"\x04\x00"),
+            (0x17, b"\x00"),
+            (0x18, word(triggers)),
             (0x1C, named(name)),
             (0x1D, named(halls[1])),
         ):
             file.add(grf_property(STATIONS, local, prop, value))
     file.add(
-        bytes((1, STATIONS, 1, 2)),
-        Real(0x50, 20, 20, -10, -10),
-        Real(0x9A, 20, 20, -10, -10),
-        result(STATIONS, 0, 0),
+        bytes((1, STATIONS, 4, 1)),
+        Real(
+            0x50, 20, 20, -10, -10
+        ),  # Set 0: dark green (local 0 loaded[0], local 1 loaded[0]).
+        Real(
+            0xC5, 20, 20, -10, -10
+        ),  # Set 1: bright yellow (local 0 loaded[1] before join).
+        Real(
+            0xB8, 20, 20, -10, -10
+        ),  # Set 2: red (local 0 loading[0] if DivByStationSize dropped).
+        Real(
+            0x9A, 20, 20, -10, -10
+        ),  # Set 3: blue (local 1 loading[0] above threshold 0).
+        real_group(STATIONS, 0, (0, 1), (2,)),
+        real_group(STATIONS, 1, (0,), (3,)),
     )
-    file.add(by(STATIONS, 1, CALLBACK, {STATION_ANIMATION_TRIGGER: IS_RESULT}, 0))
+    file.add(by(STATIONS, 2, CALLBACK, {STATION_ANIMATION_TRIGGER: IS_RESULT}, 1))
     # Publish local 1 first so class index 0 is local 1 and class index 1 is local 0.
-    file.add(sprite_binding(STATIONS, [1], [], 1))
+    file.add(sprite_binding(STATIONS, [1], [], 2))
     file.add(sprite_binding(STATIONS, [0], [], 0))
 
 
@@ -406,7 +435,10 @@ def airport_tiles(file: File) -> None:
             AIRPORT_TILES,
             1,
             CALLBACK,
-            {AIRPTILE_ANIMATION_NEXT_FRAME: IS_RESULT | 3},
+            {
+                AIRPTILE_ANIMATION_TRIGGER: IS_RESULT | 5,
+                AIRPTILE_ANIMATION_NEXT_FRAME: IS_RESULT | 3,
+            },
             0,
         )
     )
@@ -528,24 +560,22 @@ def pickers(contents: Contents) -> bytes:
     return grf(file.actions, 2)
 
 
-REORDERED_STATION = (
-    30  # STNN[30] in padhattan-ridge-2016.sav, rail tiles (110..112, 7).
-)
-REORDERED_TILE = 7 * 128 + 110
-REORDERED_MISSING_TILE = 7 * 128 + 111
-REORDERED_JOIN_TILE = 6 * 128 + 110
+REORDERED_STATION = 29  # STNN[29] in padhattan-ridge-2016.sav, rail tiles (65, 20..22).
+REORDERED_TILE = 20 * 128 + 65
+REORDERED_MISSING_TILE = 21 * 128 + 65
+REORDERED_JOIN_TILE = 20 * 128 + 66
 
 
 def reordered_stations_save(save: Path) -> Path:
-    """Patch `STNN[30]` with `speclist[1] = (PK13, 0)` and `speclist[2] = (MISS, 0)` (missing
-    GRF) and bind rail tiles `(110, 7)` to slot 1 and `(111, 7)` to slot 2 (`M3HI`)."""
+    """Patch `STNN[29]` with `speclist[1] = (PK13, 0)` and `speclist[2] = (MISS, 0)` (missing
+    GRF) and bind rail tiles `(65, 20)` to slot 1 and `(65, 21)` to slot 2 (`M3HI`)."""
     data = savegame.uncompressed(save.read_bytes())
     chunks = savegame.parse_save(data)
     stnn_header = chunks["STNN"]["header"]
     assert stnn_header is not None
-    st30 = dict(chunks["STNN"]["elements"])[REORDERED_STATION]
-    if st30[-3:] != bytes(3):
-        raise RuntimeError("STNN[30] already has NewGRF spec lists")
+    st29 = dict(chunks["STNN"]["elements"])[REORDERED_STATION]
+    if st29[-3:] != bytes(3):
+        raise RuntimeError("STNN[29] already has NewGRF spec lists")
     grfid = int.from_bytes(GRFID, "little")
     missing = int.from_bytes(MISSING_GRFID, "little")
     speclist = (
@@ -554,10 +584,10 @@ def reordered_stations_save(save: Path) -> Path:
         + struct.pack(">IH", grfid, 0)
         + struct.pack(">IH", missing, 0)
     )
-    st30_patched = st30[:-3] + speclist + b"\x00\x00"
-    savegame.field_spans(st30_patched, stnn_header)
+    st29_patched = st29[:-3] + speclist + b"\x00\x00"
+    savegame.field_spans(st29_patched, stnn_header)
     data = savegame.set_elements(
-        data, "STNN", stnn_header, {REORDERED_STATION: st30_patched}
+        data, "STNN", stnn_header, {REORDERED_STATION: st29_patched}
     )
     chunks = savegame.parse_save(data)
     m4 = bytearray(chunks["M3HI"]["raw"])

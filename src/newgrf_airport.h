@@ -66,10 +66,6 @@ struct HangarTileTable {
  * a slot never changes, and what it holds changes only while GRFs load. */
 #include "abi-record-airport_spec.h"
 
-extern "C" AirportSpec *openttd_rust_airport_specs();
-/** Specs of the airports. */
-inline const std::span<AirportSpec, NUM_AIRPORTS> _airport_specs{openttd_rust_airport_specs(), NUM_AIRPORTS};
-
 /**
  * Retrieve airport spec for the given airport. If an override is available
  *  it is returned.

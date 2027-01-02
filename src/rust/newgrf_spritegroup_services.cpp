@@ -9,12 +9,9 @@
 #include "environment_services.h"
 #include "services_newgrf.h"
 #include "../newgrf_engine.h"
-#include "../newgrf_station.h"
 #include "../newgrf_industries.h"
 #include "../newgrf_industrytiles.h"
-#include "../newgrf_airport.h"
 #include "../newgrf_object.h"
-#include "../newgrf_roadstop.h"
 #include "../industry.h"
 #include "../industry_map.h"
 #include "object_ffi.h"
@@ -90,7 +87,6 @@ static void ScopeBinding(ScopeResolver *scope, OpenTTDScopeResolver *out) noexce
 	else if (auto *it = dynamic_cast<IndustryTileScopeResolver *>(scope)) *out = ScopeValue(OpenTTDScopeClass::IndustryTile, &it->context, scope);
 	else if (auto *o = dynamic_cast<ObjectScopeResolver *>(scope)) *out = ScopeValue(OpenTTDScopeClass::Object, &o->context, scope);
 	else if (auto *t = dynamic_cast<TownScopeResolver *>(scope)) *out = ScopeValue(OpenTTDScopeClass::Town, &t->context, scope);
-	else if (auto *a = dynamic_cast<AirportScopeResolver *>(scope)) *out = ScopeValue(OpenTTDScopeClass::Airport, &a->state, scope);
 	else if (auto *h = dynamic_cast<HouseScopeResolver *>(scope)) *out = ScopeValue(OpenTTDScopeClass::House, &h->context, scope);
 	else *out = ScopeValue(OpenTTDScopeClass::Base, nullptr, scope);
 }
