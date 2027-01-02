@@ -51,7 +51,6 @@ use crate::vehicle_func::vehicles_on_tile;
 use crate::vehicle_type::VehicleType;
 use crate::viewport::mark_tile_dirty_by_tile;
 use crate::water_map::{WaterClass, WaterTileType, is_non_flooding_water_tile};
-use crate::witness as w;
 
 /// `RIVER_OFFSET_DESERT_DISTANCE`: diameter of the non-desert search around a river tile.
 pub const RIVER_OFFSET_DESERT_DISTANCE: u32 = 5;
@@ -318,7 +317,6 @@ pub(crate) fn make_water_keeping_class(
         WaterServices::check_for_docking_tile(s, tile);
     }
     mark_tile_dirty_by_tile(s, tile);
-    w::hit(w::WATER_CMD_RESTORE);
 }
 
 /// The directions of `_flood_from_dirs`' initializer lists.

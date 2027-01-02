@@ -2994,21 +2994,6 @@ pub(crate) fn change_ownership_of_company_items(
     mark_whole_screen_dirty();
 }
 
-/// `ChangeOwnershipOfCompanyItems`, for the native function.
-#[unsafe(no_mangle)]
-#[expect(
-    unsafe_code,
-    reason = "the native export and its conversion of the native arguments"
-)]
-pub extern "C" fn openttd_rust_company_change_ownership(
-    s: &Services,
-    ownership: &crate::tile_owner::Context,
-    old_owner: Owner,
-    new_owner: Owner,
-) {
-    change_ownership_of_company_items(s, ownership, old_owner, new_owner);
-}
-
 /// `CompanyAdminUpdate`: called whenever company related information changes in order to notify
 /// admins. `company` is the company data changed of.
 pub(crate) fn company_admin_update(company: CompanyRef) {

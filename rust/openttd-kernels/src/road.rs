@@ -2538,13 +2538,7 @@ impl<'a> Game<'a> {
             );
 
             set_current_company(cur_company);
-            let succeeded = context.succeeded();
-            crate::witness::hit(if succeeded {
-                crate::witness::ROAD_TRAM_BUILD
-            } else {
-                crate::witness::ROAD_TRAM_REFUSED
-            });
-            succeeded
+            context.succeeded()
         }
     }
 

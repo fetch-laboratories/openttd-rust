@@ -13,7 +13,7 @@
 #include "ground_vehicle.hpp"
 #include "engine_base.h"
 #include "cargotype.h"
-#include "track_func.h"
+#include "track_type.h"
 #include "road.h"
 #include "road_map.h"
 #include "newgrf_engine.h"

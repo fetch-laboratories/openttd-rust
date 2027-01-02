@@ -17,6 +17,7 @@
 #include "viewport_func.h"
 #include "command_func.h"
 #include "landscape.h"
+#include "slope_func.h"
 #include "void_map.h"
 #include "genworld.h"
 #include "error_func.h"

@@ -23,7 +23,6 @@
 #include "timer/timer_game_calendar.h"
 #include "vehicle_func.h"
 #include "sound_func.h"
-#include "tunnelbridge.h"
 #include "company_base.h"
 #include "newgrf_railtype.h"
 #include "newgrf_roadtype.h"
@@ -48,11 +47,6 @@
 
 BridgeSpec (&_bridge)[MAX_BRIDGES] = *reinterpret_cast<BridgeSpec (*)[MAX_BRIDGES]>(openttd_rust_bridge_specs()); ///< The specification of all bridges.
 
-TileIndex GetBuildTunnelEndTile()
-{
-	return TileIndex{openttd_rust_tunnel_endtile()};
-}
-
 const OpenTTDTunnelBridgeServices &GetRustTunnelBridgeServices() noexcept
 {
 	static const OpenTTDTunnelBridgeServices services{
@@ -63,17 +57,6 @@ const OpenTTDTunnelBridgeServices &GetRustTunnelBridgeServices() noexcept
 		.water = &GetRustWaterCommandServices(),
 	};
 	return services;
-}
-
-/**
- * Calculate the price factor for building a long bridge.
- * Basically the cost delta is 1,1, 1, 2,2, 3,3,3, 4,4,4,4, 5,5,5,5,5, 6,6,6,6,6,6,  7,7,7,7,7,7,7,  8,8,8,8,8,8,8,8,
- * @param length Length of the bridge.
- * @return Price factor for the bridge.
- */
-int CalcBridgeLenCostFactor(int length)
-{
-	return openttd_rust_bridge_length_cost(length);
 }
 
 /**

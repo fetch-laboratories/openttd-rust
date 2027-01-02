@@ -28,10 +28,6 @@ FRAME = re.compile(r"<frame>(.*?)</frame>", re.S)
 # text did not occur.
 WARNING = "snapshots: candidate logged 'warning: {} cache mismatch: {}'"
 ORIGINAL: dict[str, dict[str, str]] = {
-    "ownership-dispatch": {
-        WARNING.format("infrastructure", "company 1"): "ChangeTileOwner_Station"
-        " (src/station_cmd.cpp) leaves the old owner its count of airports",
-    },
     "saveload-load-errors": {
         "Memcheck InvalidRead in openttd_kernels::saveload::save_load_ref, saving"
         f" VehsChunkHandler of crashed saveload-load-errors/input/{role}/"
@@ -40,15 +36,6 @@ ORIGINAL: dict[str, dict[str, str]] = {
         " (src/crashlog.cpp) saves a world whose load crashed, and ReferenceToInt"
         " (src/saveload/saveload.cpp) follows a reference that is still an index"
         for role in ("reference", "candidate")
-    },
-    "water-commands": {
-        WARNING.format("infrastructure", "company 1"): "the scenario lays canals and"
-        " clears land behind the game, which CheckCaches (src/cachecheck.cpp) finds",
-        **{
-            WARNING.format("town", f"town {town}"): "the scenario clears houses behind"
-            " the game, which CheckCaches (src/cachecheck.cpp) finds"
-            for town in (3, 11, 20)
-        },
     },
 }
 CRASH_SAVE = "openttd_kernels::crashlog::write_savegame"
