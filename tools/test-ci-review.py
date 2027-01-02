@@ -2622,6 +2622,7 @@ class ReviewerTests(unittest.TestCase):
         *argv: str,
         ledger: Path,
         pr: ReviewerFixture | None = None,
+        fix_audit_result: dict[str, Any] | None = None,
     ) -> tuple[int, str, str]:
         pr = pr or ReviewerFixture()
         models, submitted, files = pr.models, pr.submitted, pr.files
@@ -2649,6 +2650,7 @@ class ReviewerTests(unittest.TestCase):
             patch.object(review_start, "LEDGER", ledger),
             patch.object(review_start, "review_row", return_value=self.fixture_row()),
             patch.object(review_start, "changes_game_rust", return_value=True),
+            patch.object(review_start, "run_fix_audit", return_value=fix_audit_result),
             patch.dict(os.environ, {"CLAUDECODE": "1"}),
             patch(
                 "sys.argv",
@@ -3161,6 +3163,142 @@ class ReviewerTests(unittest.TestCase):
                 json.loads(out)["task"].endswith("Review the commits c3."),
                 json.loads(out)["task"],
             )
+
+    def test_fix_audit_gate_blocks_mechanical_defects_and_enforces_two_step_recheck(
+        self,
+    ) -> None:
+        agents = ["review-170-behaviour", "review-170-porting"]
+        with tempfile.TemporaryDirectory() as directory:
+            ledger = Path(directory)
+            # 1. Stage-1 porting refuses mechanical blockers without reserving a start.
+            blocked_porting = {
+                "commits": [HEAD],
+                "blockers": [
+                    {
+                        "kind": "safe_closure_unsafe",
+                        "path": "rust/openttd-kernels/src/driver.rs",
+                        "line": 132,
+                        "name": "with_resolutions",
+                        "detail": "unsafe borrow closure",
+                    }
+                ],
+                "needs_audit": True,
+                "report": "BLOCKERS (1): safe_closure_unsafe",
+            }
+            code, out, err = self.run_reviewer(
+                [], "porting", ledger=ledger, fix_audit_result=blocked_porting
+            )
+            self.assertEqual(code, 1)
+            self.assertEqual(out, "")
+            self.assertIn("mechanical unsafe/allocation blocker", err)
+            self.assertEqual(review_start.started(170), [])
+
+            # 2. Recheck refuses mechanical blockers even when --audited is passed.
+            code, out, err = self.run_reviewer(
+                agents,
+                "recheck",
+                "--commits",
+                "aaa",
+                "--audited",
+                "checked",
+                ledger=ledger,
+                fix_audit_result=blocked_porting,
+            )
+            self.assertEqual(code, 1)
+            self.assertEqual(out, "")
+            self.assertEqual(review_start.started(170), [])
+
+            # 3. Clean blockers + risk sites pauses (exit 2) on first call,
+            #    refuses premature --audited, and emits call on second call with --audited.
+            needs_audit = {
+                "commits": ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"],
+                "blockers": [],
+                "needs_audit": True,
+                "report": "Fix-commit audit: 1 allocation site",
+            }
+            code, out, err = self.run_reviewer(
+                agents,
+                "recheck",
+                "--commits",
+                "aaa",
+                "--audited",
+                "premature",
+                ledger=ledger,
+                fix_audit_result=needs_audit,
+            )
+            self.assertEqual(code, 2)
+            self.assertEqual(out, "")
+            self.assertIn("Pass --audited only after inspecting", err)
+            self.assertEqual(review_start.started(170), [])
+
+            # Second call without --audited still asks for --audited.
+            code, out, err = self.run_reviewer(
+                agents,
+                "recheck",
+                "--commits",
+                "aaa",
+                ledger=ledger,
+                fix_audit_result=needs_audit,
+            )
+            self.assertEqual(code, 2)
+            self.assertIn("Audit report already shown", err)
+
+            # Second call WITH --audited succeeds and reserves the recheck.
+            code, out, err = self.run_reviewer(
+                agents,
+                "recheck",
+                "--commits",
+                "aaa",
+                "--audited",
+                "checked: allocation matches original",
+                ledger=ledger,
+                fix_audit_result=needs_audit,
+            )
+            self.assertEqual(code, 0, err)
+            self.assertIn("/root/review-170-recheck,", json.loads(out)["task"])
+
+            # 4. New commit set invalidates prior receipt and requires a fresh audit.
+            changed_commits = {
+                "commits": [
+                    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                    "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                ],
+                "blockers": [],
+                "needs_audit": True,
+                "report": "Fix-commit audit: 2 commits",
+            }
+            code, out, err = self.run_reviewer(
+                [*agents, "review-170-recheck"],
+                "recheck",
+                "--commits",
+                "aaa",
+                "bbb",
+                "--audited",
+                "stale",
+                ledger=ledger,
+                fix_audit_result=changed_commits,
+            )
+            self.assertEqual(code, 2)
+            self.assertIn("Pass --audited only after inspecting", err)
+
+    def test_root_own_reading_does_not_consume_review_round(self) -> None:
+        root_reading = FakeComments.comment(
+            1009,
+            f"Reviewed commit: {HEAD}\n"
+            "Agent: /root | Model: gemini-4-neon | Reasoning effort: high\n"
+            "Disposition: accepted, post-R3 reading",
+            updated="2026-11-25T29:00:00Z",
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            code, out, err = self.run_reviewer(
+                ["review-170-behaviour", "review-170-porting", "review-170-recheck"],
+                "--check",
+                ledger=Path(directory),
+                pr=ReviewerFixture(extra=[root_reading]),
+            )
+            self.assertEqual(code, 0, err)
+            self.assertIn("2/3 rounds", out)
+            self.assertIn("recheck: allowed", out)
 
     def test_all_accepted_reads_the_re_check_before_the_first_stage(self) -> None:
         """The build-slot queue serves such a pull request first (#1357)."""

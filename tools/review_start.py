@@ -27,18 +27,20 @@ with `t3_background_wait` (docs/team.md, Background jobs).
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import re
 import subprocess
 import sys
+import tempfile
 from collections.abc import Generator, Iterable, Mapping
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from functools import cache
 from pathlib import Path
-from typing import NotRequired, TypedDict
+from typing import Any, NotRequired, TypedDict
 
 import preflight_stamp
 import review_report
@@ -336,6 +338,32 @@ def ledger_path(pr: int) -> Path:
     return LEDGER / f"{pr}.json"
 
 
+def audit_path(pr: int) -> Path:
+    return LEDGER / f"{pr}.audit.json"
+
+
+def read_audit_receipt(pr: int) -> dict[str, str]:
+    path = audit_path(pr)
+    try:
+        data = json.loads(path.read_text())
+    except (FileNotFoundError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def save_audit_receipt(pr: int, key: str, head: str) -> None:
+    path = audit_path(pr)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_suffix(".audit.json.tmp")
+    payload = {
+        "key": key,
+        "head": head,
+        "at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+    }
+    temporary.write_text(json.dumps(payload, indent=1) + "\n")
+    os.replace(temporary, path)
+
+
 @contextmanager
 def locked(pr: int) -> Generator[None]:
     """Hold the PR's ledger while a start is read, checked and written: two
@@ -443,7 +471,11 @@ def reviews(
 
     for report in sorted(found, key=at):
         known = posted.get(report.url, Posted("", report.disposition))
-        if report.agent == review_report.UNKNOWN or not known.review:
+        if (
+            report.agent == review_report.UNKNOWN
+            or report.agent == "/root"
+            or not known.review
+        ):
             continue
         name = report.agent.rsplit("/", 1)[-1]
         seen.setdefault(
@@ -556,6 +588,8 @@ class Facts:
     head: str
     earlier: list[Review]
     required: tuple[str, ...]  # the first stage the PR's shape needs
+    base: str = PROTECTED
+    stage1_reports: tuple[str, ...] = field(default_factory=tuple)
 
 
 def pull_files(repository: str, pr: int) -> list[str]:
@@ -627,8 +661,21 @@ def read_reviews(repository: str, pr: int) -> Facts:
     # text under a header is no review.
     posted = {item["html_url"]: posting(item) for item in [*comments, *submitted]}
     earlier = reviews(pr, found, started(pr), posted)
+    body_by_url = {
+        item["html_url"]: item.get("body") or "" for item in [*comments, *submitted]
+    }
+    s1_bodies = tuple(
+        body_by_url[r.url]
+        for r in earlier
+        if r.stage in FIRST_STAGE and r.url and r.url in body_by_url
+    )
+    base = base_of(facts)
     return Facts(
-        head, earlier, first_stage(pull_files(repository, pr), head, base_of(facts))
+        head,
+        earlier,
+        first_stage(pull_files(repository, pr), head, base),
+        base,
+        s1_bodies,
     )
 
 
@@ -748,6 +795,139 @@ def source_refusal(entry: LedgerEntry, earlier: list[Review]) -> str | None:
     return None
 
 
+def run_fix_audit(
+    commits: list[str],
+    head: str,
+    base: str,
+    stage1_reports: tuple[str, ...] = (),
+    *,
+    blockers_only: bool = False,
+) -> dict[str, Any] | None:
+    """Run tools/fix_audit.py as its own process (it uses uv when parsers need it).
+    Returns None when the local clone lacks the commits/head."""
+    script = vcs.ROOT / "tools/fix_audit.py"
+    if not script.is_file():
+        return None
+    command = [
+        sys.executable,
+        str(script),
+        "--head",
+        head,
+        "--base-ref",
+        base,
+        "--repo-root",
+        str(vcs.ROOT),
+        "--json",
+    ]
+    findings_file: Path | None = None
+    try:
+        if blockers_only:
+            command.append("--blockers-only")
+        else:
+            command.extend(["--commits", *commits])
+            if stage1_reports:
+                with tempfile.NamedTemporaryFile(
+                    mode="w", suffix=".json", delete=False
+                ) as handle:
+                    json.dump(list(stage1_reports), handle)
+                    findings_file = Path(handle.name)
+                command.extend(["--findings-file", str(findings_file)])
+        done = subprocess.run(command, capture_output=True, text=True, check=False)
+    finally:
+        if findings_file is not None:
+            findings_file.unlink(missing_ok=True)
+    if done.returncode not in (0, 1) or not done.stdout.strip():
+        reason = (done.stderr.strip().splitlines() or ["no output"])[-1]
+        print(
+            f"fix-commit audit skipped at {head[:10]}: {reason}",
+            file=sys.stderr,
+        )
+        return None
+    return json.loads(done.stdout)
+
+
+def _audit_key(resolved_commits: list[str]) -> str:
+    return hashlib.sha256(" ".join(sorted(resolved_commits)).encode()).hexdigest()
+
+
+def enforce_fix_audit(
+    pr: int,
+    kind: str,
+    args: argparse.Namespace,
+    facts: Facts,
+) -> None:
+    """Enforce mechanical blockers (porting/recheck) and point-of-use fix-commit
+    audit (recheck) before reserving a review round (#1729)."""
+    if args.override is not None or kind not in ("porting", "recheck"):
+        return
+    blockers_only = kind == "porting"
+    audit = run_fix_audit(
+        args.commits or [],
+        facts.head,
+        facts.base,
+        facts.stage1_reports,
+        blockers_only=blockers_only,
+    )
+    if audit is None:
+        return
+    blockers = audit.get("blockers") or []
+    report = audit.get("report") or ""
+    if blockers:
+        print(report, file=sys.stderr)
+        print(
+            f"\nNot started: PR #{pr} {kind} has {len(blockers)} mechanical "
+            "unsafe/allocation blocker(s) above. Fix them in a new commit before "
+            "starting this review (or pass --override REASON if root-authorized).",
+            file=sys.stderr,
+        )
+        raise SystemExit(1)
+    if blockers_only:
+        return
+    if not audit.get("needs_audit"):
+        print(
+            f"Fix-commit audit clean at {facts.head[:10]} (0 blockers, 0 risk sites).",
+            file=sys.stderr,
+        )
+        return
+    key = _audit_key(audit.get("commits") or list(args.commits or []))
+    receipt = read_audit_receipt(pr)
+    audited_note = (args.audited or "").strip()
+    if receipt.get("key") != key:
+        save_audit_receipt(pr, key, facts.head)
+        print(report, file=sys.stderr)
+        if audited_note:
+            print(
+                "\nPass --audited only after inspecting the audit report printed above "
+                "for these exact commits.",
+                file=sys.stderr,
+            )
+        commits_arg = " ".join(args.commits or [])
+        print(
+            "\nFix-commit audit required before spending a re-check round (#1729):\n"
+            "1. Inspect every flagged site above against docs/porting.md "
+            "(shared helpers/constants, no extra allocations/clones even in UI paths, "
+            "no added assertions, safe/unsafe contracts).\n"
+            "2. Verify every Stage-1 Major above is resolved across ALL call sites.\n"
+            "3. Fix any defect in a new commit (new commits will be audited fresh).\n"
+            "4. Once every item holds, re-run:\n"
+            f"   python3 tools/ci.py reviewer {pr} recheck --commits {commits_arg} "
+            '--audited "checked: <short summary>"',
+            file=sys.stderr,
+        )
+        raise SystemExit(2)
+    if not audited_note:
+        print(report, file=sys.stderr)
+        commits_arg = " ".join(args.commits or [])
+        print(
+            "\nAudit report already shown for these commits. Re-run with "
+            f'--audited "checked: <short summary>" once every item holds:\n'
+            f"   python3 tools/ci.py reviewer {pr} recheck --commits {commits_arg} "
+            '--audited "checked: <short summary>"',
+            file=sys.stderr,
+        )
+        raise SystemExit(2)
+
+
 def begin(args: argparse.Namespace, repository: str, kind: str) -> None:
     pr = args.pr
     with locked(pr):
@@ -780,6 +960,7 @@ def begin(args: argparse.Namespace, repository: str, kind: str) -> None:
             raise ValueError(
                 f"PR #{pr} has no first-stage report for a re-check to check"
             )
+        enforce_fix_audit(pr, kind, args, facts)
         row = own_row()
         model, effort = args.model or row[0], args.effort or row[1]
         call: DelegateCall = {
@@ -868,5 +1049,11 @@ def register(commands: argparse._SubParsersAction) -> None:
         "--check",
         action="store_true",
         help="print the PR's reviews and limits; start nothing",
+    )
+    parser.add_argument(
+        "--audited",
+        metavar="SUMMARY",
+        help="confirm you inspected the fix-commit audit printed by a prior "
+        "`ci.py reviewer PR recheck` call on these exact commits (#1729)",
     )
     parser.add_argument("--repo")
