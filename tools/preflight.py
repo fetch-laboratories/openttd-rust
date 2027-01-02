@@ -91,6 +91,9 @@ RUST_CHECKS = "Rust formatting, check, warnings and tests"
 # finishes so the two never contend on Cargo's target lock and Cargo replays
 # the warm check (#1170).
 FORCE_WARN = "Force-warn Rust lint debt ratchet"
+# Runs `cargo check` in the same CARGO_TARGET_DIR as RUST_CHECKS; chaining it
+# avoids Cargo build-directory lock contention and skips it on early Rust fail (#1798).
+FEATURE_POWERSET = "Check Rust feature powerset"
 # Gates of a few seconds that stop a full run before it asks for a build slot,
 # unless --keep-going: started among the other steps, longest first, they failed
 # last. 14 of 35 failed runs of 2026-12-23 to 25 failed one, after 1,387
@@ -694,7 +697,11 @@ def _chain_indices(steps: list[Step], order: list[int]) -> list[int]:
     """The steps that share one Cargo target directory, which run one by one,
     RUST_CHECKS first; empty for fewer than two."""
     named = {steps[i].name: i for i in order}
-    chain = [named[n] for n in (RUST_CHECKS, FORCE_WARN, PLATFORMS) if n in named]
+    chain = [
+        named[n]
+        for n in (RUST_CHECKS, FORCE_WARN, FEATURE_POWERSET, PLATFORMS)
+        if n in named
+    ]
     return chain if len(chain) > 1 else []
 
 
@@ -1327,7 +1334,9 @@ def needs_slot(options: argparse.Namespace, chosen: list[Step]) -> bool:
     since a failed attempt or a check with nothing to do records a short one. Another --step run takes one unless each of
     its steps has a recorded time and they sum to under SLOTLESS_SECONDS."""
     names = [step.name for step in chosen]
-    if not options.step or {RUST_CHECKS, PROBES, PLATFORMS} & set(names):
+    if not options.step or {RUST_CHECKS, FEATURE_POWERSET, PROBES, PLATFORMS} & set(
+        names
+    ):
         return True
     last = last_timings()
     if any(not isinstance(last.get(name), (int, float)) for name in names):

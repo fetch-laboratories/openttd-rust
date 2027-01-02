@@ -946,8 +946,9 @@ INSTALLED_STATES = {
 def adapter(build: Path, folder: Path, env: dict[str, str]) -> Path:
     folder.mkdir(parents=True, exist_ok=True)
     source = folder / "content-protocol.cpp"
+    # Relative include so ccache shares entries across worktrees (#1798).
     source.write_text(
-        f'#include "{core.ROOT / "tools/simulation/content_protocol-console.cpp"}"\n'
+        '#include "content_protocol-console.cpp"\n'
         + fixture_revision((build / "generated/rev.cpp").read_text())
     )
     return console_adapter(

@@ -132,6 +132,13 @@ def console_adapter(
             ]
         ),
         *(["-Wl,--strip-debug"] if checking else []),
+        *(
+            ["-fuse-ld=gold"]
+            if checking
+            and shutil.which("ld.gold", path=env.get("PATH"))
+            and not any(arg.startswith("-flto") for arg in link_args)
+            else []
+        ),
     ]
     subprocess.run(link_args, cwd=build, env=env, check=True)
     return binary
