@@ -365,7 +365,7 @@ CCACHE_POLICY = {
 
 # Each role's cap, set here because migration/ccache.conf is part of the CI
 # cache compatibility key. `check` holds preflight's compile check alone (#1350).
-COMPILER_CACHE_SIZES = {"reference": "5G", "candidate": "20G", "check": "2G"}
+COMPILER_CACHE_SIZES = {"reference": "5G", "candidate": "20G", "check": "5G"}
 
 
 def compiler_cache_base(role: str) -> Path:

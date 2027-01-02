@@ -460,7 +460,42 @@ class CompileCheckCacheTests(unittest.TestCase):
             argv, env = probe.cached(compile_, plain | {name: "1"}, self.root)
             self.assertEqual(argv[1:], compile_)
             self.assertEqual(Path(env["CCACHE_DIR"]).name, "check")
-            self.assertEqual(env["CCACHE_MAXSIZE"], "2G")
+            self.assertEqual(env["CCACHE_MAXSIZE"], "5G")
+
+    def test_unincluded_cpp_retirements_keep_direct_hit_while_included_cpp_invalidates(
+        self,
+    ) -> None:
+        reference = self.root / ".local/reference/openttd"
+        self.enterContext(patch.object(probe, "REFERENCE", reference))
+        self.write(".local/reference/openttd/src/window_gui.cpp", "int orig = 1;\n")
+        self.write(".local/reference/openttd/src/string.cpp", "int s_orig = 1;\n")
+        self.write("src/window_gui.cpp", "int fork_gui = 1;\n")
+        self.write("src/string.cpp", "int s_fork = 1;\n")
+        self.write("tools/inc_cpp.cpp", '#include "string.cpp"\nint used = s_fork;\n')
+        cmd = [
+            "g++",
+            "-Isrc",
+            "-Isrc/core",
+            f"-I{reference}/src",
+            "-fsyntax-only",
+            "tools/fixture.cpp",
+        ]
+
+        def run() -> list[str]:
+            self.log.unlink(missing_ok=True)
+            argv, env = probe.cached(cmd, self.env, self.root)
+            res = subprocess.run(argv, cwd=self.root, env=env, capture_output=True)
+            self.assertEqual(res.returncode, 0, res.stderr.decode(errors="replace"))
+            return self.log.read_text().splitlines()
+
+        run()
+        self.assertIn("direct_cache_hit", run())
+        # Retiring an un-included `.cpp` file leaves direct mode intact (#1798).
+        (self.root / "src/window_gui.cpp").unlink()
+        self.assertIn("direct_cache_hit", run())
+        # Removing an `#include`d `.cpp` file still invalidates direct mode.
+        (self.root / "src/string.cpp").unlink()
+        self.assertIn("preprocessed_cache_hit", run())
 
 
 if __name__ == "__main__":

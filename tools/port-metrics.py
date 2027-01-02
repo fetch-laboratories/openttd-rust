@@ -531,36 +531,140 @@ _EXPANDED: dict[str, str] = {}
 _BOUNDARY_IDENTITIES: dict[str, dict[str, set[str]]] = {}
 
 
-def extract(archive: bytes, destination: Path) -> None:
-    """Unpack a `git archive` with every file stamped now, not at its commit.
+# Paths Cargo and openttd-kernels/build.rs read when macro-expanding Rust (#1798).
+RUST_ARCHIVE_PATHS = (
+    "Cargo.toml",
+    "Cargo.lock",
+    "rust-toolchain.toml",
+    ".cargo",
+    "rust",
+    "src/lang/english.txt",
+    "src/table/settings",
+    "src/widgets",
+)
+KERNELS_KEY_PATHS = (
+    "rust/openttd-kernels",
+    "rust/openttd-core",
+    "rust/openttd-crypto",
+    "rust/openttd-strgen",
+    "Cargo.toml",
+    "Cargo.lock",
+    "rust-toolchain.toml",
+    "src/lang/english.txt",
+    "src/table/settings",
+    "src/widgets",
+)
 
-    Snapshots share one Cargo target directory, and the build script reruns
-    only for sources newer than its last output. An archive keeps the commit's
-    time, so an older snapshot built after a newer one would reuse the newer
-    one's generated layout list.
+
+def _existing_tree_paths(revision: str, candidates: Sequence[str]) -> list[str]:
+    """Subpaths of `candidates` that exist in `revision`'s tree."""
+    return [
+        path
+        for path in candidates
+        if subprocess.run(
+            ["git", "cat-file", "-e", f"{revision}:{path}"],
+            cwd=ROOT,
+            capture_output=True,
+            check=False,
+        ).returncode
+        == 0
+    ]
+
+
+def _prune_stale_files(
+    resolved_dest: Path, wanted: set[Path], changed_dirs: set[Path]
+) -> None:
+    for path in sorted(resolved_dest.rglob("*"), reverse=True):
+        if path.is_file() or path.is_symlink():
+            if path not in wanted:
+                changed_dirs.add(path.parent)
+                path.unlink()
+        elif path.is_dir() and not any(path.iterdir()):
+            path.rmdir()
+
+
+def _touch_watched_dirs(
+    resolved_dest: Path, changed_dirs: set[Path], now: float
+) -> None:
+    # `openttd-kernels/build.rs` emits `cargo:rerun-if-changed=src` (and settings/widgets).
+    for watched in (
+        resolved_dest / "rust/openttd-kernels/src",
+        resolved_dest / "src/table/settings",
+        resolved_dest / "src/widgets",
+    ):
+        if watched.is_dir() and any(
+            d == watched or d.is_relative_to(watched) for d in changed_dirs
+        ):
+            stamp = max(now, watched.stat().st_mtime + 1.0)
+            os.utime(watched, (stamp, stamp), follow_symlinks=False)
+
+
+def extract(archive: bytes, destination: Path) -> None:
+    """Sync a `git archive` into a stable directory without rewriting unchanged files.
+
+    Keeping a stable path and preserving unchanged mtimes lets Cargo reuse
+    compiled workspace dependencies (`openttd-core`, `openttd-crypto`,
+    `openttd-strgen`, and incremental `openttd-kernels`) across revisions (#1798).
+    Any file whose bytes change gets a strictly newer mtime so moving backward
+    to an older commit still invalidates Cargo and `build.rs`.
     """
-    with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
-        tar.extractall(destination, filter="data")
+    destination.mkdir(parents=True, exist_ok=True)
+    resolved_dest = destination.resolve()
+    wanted: set[Path] = set()
+    changed_dirs: set[Path] = set()
     now = time.time()
-    for path in destination.rglob("*"):
-        os.utime(path, (now, now), follow_symlinks=False)
+    with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
+        for member in tar.getmembers():
+            if not member.isfile():
+                continue
+            target = (resolved_dest / member.name).resolve()
+            if not target.is_relative_to(resolved_dest):
+                continue
+            wanted.add(target)
+            extracted = tar.extractfile(member)
+            data = extracted.read() if extracted is not None else b""
+            if target.is_file() and target.read_bytes() == data:
+                continue
+            prev_mtime = target.stat().st_mtime if target.exists() else 0.0
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(data)
+            stamp = max(now, prev_mtime + 1.0)
+            os.utime(target, (stamp, stamp), follow_symlinks=False)
+            changed_dirs.add(target.parent)
+    _prune_stale_files(resolved_dest, wanted, changed_dirs)
+    _touch_watched_dirs(resolved_dest, changed_dirs, now)
+
+
+def _write_cache(path: Path, text: str) -> None:
+    temporary = path.with_name(f"{path.name}.{os.getpid()}")
+    temporary.write_text(text)
+    os.replace(temporary, path)
 
 
 def expanded_rust(revision: str) -> str:
     """Use the pinned compiler to expand macros, including test-only syntax.
 
     -Zunpretty needs RUSTC_BOOTSTRAP but does not compile/link game behavior.
-    Snapshots are archive extractions, never another Git checkout.
+    Snapshots sync into a stable worktree-local directory (never another Git
+    checkout) so Cargo reuses unchanged crates across revisions (#1798).
     """
+    from validation_execution import file_lock
+
     import migration
 
-    key = git(
-        "rev-parse",
-        *[
-            f"{revision}:{path}"
-            for path in ("rust", "Cargo.toml", "Cargo.lock", "rust-toolchain.toml")
-        ],
+    key_paths = _existing_tree_paths(
+        revision,
+        (
+            "rust",
+            "Cargo.toml",
+            "Cargo.lock",
+            "rust-toolchain.toml",
+            "src/lang/english.txt",
+            "src/table/settings",
+            "src/widgets",
+        ),
     )
+    key = git("rev-parse", *(f"{revision}:{path}" for path in key_paths))
     if key in _EXPANDED:
         return _EXPANDED[key]
     output = (
@@ -569,18 +673,35 @@ def expanded_rust(revision: str) -> str:
         else ROOT / ".local/growth-inputs"
     )
     output.mkdir(parents=True, exist_ok=True)
-    cache = output / (
-        hashlib.sha256((key + Path(__file__).read_text()).encode()).hexdigest() + ".rs"
-    )
+    tool_text = Path(__file__).read_text()
+    cache = output / (hashlib.sha256((key + tool_text).encode()).hexdigest() + ".rs")
     if cache.is_file():
-        return cache.read_text()
-    archive = subprocess.check_output(["git", "archive", revision], cwd=ROOT)
-    with tempfile.TemporaryDirectory(dir=output) as directory:
-        source = Path(directory)
+        text = cache.read_text()
+        _EXPANDED[key] = text
+        return text
+
+    k_paths = _existing_tree_paths(revision, KERNELS_KEY_PATHS)
+    k_key = git("rev-parse", *(f"{revision}:{path}" for path in k_paths))
+    k_cache = output / (
+        hashlib.sha256(("kernels:" + k_key + tool_text).encode()).hexdigest() + ".rs"
+    )
+    has_gui = bool(show(revision, "rust/openttd-gui/Cargo.toml"))
+    kernels_text = k_cache.read_text() if k_cache.is_file() else None
+
+    archive_paths = _existing_tree_paths(revision, RUST_ARCHIVE_PATHS)
+    archive = subprocess.check_output(
+        ["git", "archive", revision, "--", *archive_paths], cwd=ROOT
+    )
+    source = ROOT / "build-rust/cargo-growth-src"
+    lock_path = ROOT / "build-rust/cargo-growth.lock"
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    with file_lock(lock_path, label="growth expansion"):
         extract(archive, source)
         env = migration.environment()
         env["CARGO_TARGET_DIR"] = str(ROOT / "build-rust/cargo-growth")
         env["RUSTC_BOOTSTRAP"] = "1"
+        if os.environ.get("OPENTTD_PREFLIGHT_BASE") and "CARGO_BUILD_JOBS" not in env:
+            env["CARGO_BUILD_JOBS"] = "2"
 
         def expand(crate: str, profile: str) -> str:
             return subprocess.check_output(
@@ -593,18 +714,19 @@ def expanded_rust(revision: str) -> str:
                 text=True,
             )
 
-        # The test profile builds with cfg(test) and the dev-dependencies test
-        # modules import, such as openttd-strgen.
-        expanded = expand("openttd-kernels", "test")
-        if (source / "rust/openttd-gui/Cargo.toml").is_file():
+        if kernels_text is None:
+            # The test profile builds with cfg(test) and the dev-dependencies test
+            # modules import, such as openttd-strgen.
+            kernels_text = expand("openttd-kernels", "test")
+            _write_cache(k_cache, kernels_text)
+        expanded = kernels_text
+        if has_gui and (source / "rust/openttd-gui/Cargo.toml").is_file():
             # Its test profile would compile the core as a library first; no
             # export stands in its tests.
             windows = expand("openttd-gui", "check")
             expanded += f"\nmod openttd_gui {{\n{windows}\n}}\n"
 
-    temporary = cache.with_name(f"{cache.name}.{os.getpid()}")
-    temporary.write_text(expanded)
-    os.replace(temporary, cache)
+    _write_cache(cache, expanded)
     _EXPANDED[key] = expanded
     return expanded
 

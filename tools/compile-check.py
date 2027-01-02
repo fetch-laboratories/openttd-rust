@@ -57,7 +57,7 @@ import sys
 import tempfile
 import time
 from collections import Counter
-from collections.abc import Generator
+from collections.abc import Collection, Generator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from pathlib import Path
@@ -75,13 +75,24 @@ INPUTS = re.compile(
     r"^(src/.*\.(h|hpp|inc)|tools/(probe|generate-abi)\.py|tools/[^/]*-comparison\.py"
     r"|tools/(migration|simulation)/.*\.(c|cpp|h|hpp|inc|py))$"
 )
+# Inputs that can change the standalone comparison scripts (`tools/*-comparison.py`).
+COMPARISON_INPUTS = re.compile(
+    r"^(src/.*\.(h|hpp|inc)|tools/(probe|generate-abi)\.py|tools/[^/]*-comparison\.py"
+    r"|tools/migration/.*\.(c|cpp|h|hpp|inc|py)|tools/simulation/.*\.(h|hpp|inc))$"
+)
 # Definitions an adapter links against: a removed one breaks the link with no
 # header changed, as engines-console.cpp's own declaration did on #1056 (#1072).
 DEFINITIONS = re.compile(r"^(src/(?!tests/).*\.(c|cpp)|rust/.*\.rs)$")
 ROLES = ("candidate", "reference")
 # The reference game is pinned, so its objects never change: only a changed
-# harness source can newly break an adapter's link against it.
+# harness source can newly break an adapter's link against it. Pure scenario
+# scripts under tools/simulation/*.py cannot break unrelated adapters (#1798).
 HARNESS = re.compile(r"^tools/simulation/")
+HARNESS_SHARED = re.compile(
+    r"^tools/simulation/(?:.*\.(?:c|cpp|h|hpp|inc)"
+    r"|(?:console_adapter|gui_network|multiplayer|registry|core|models|runtime|continuation|game)\.py)$"
+)
+SIM_MODULE = re.compile(r"^tools/simulation/([^/]+)\.py$")
 HEADER = re.compile(r"^src/.*\.(h|hpp|inc)$")
 REMOVED_INCLUDE = re.compile(r"^-\s*#\s*include\b", re.M)
 # What CI's Dedicated job defines (.github/workflows/ci-build.yml).
@@ -276,12 +287,22 @@ def build_of(role: str) -> Path:
     return BUILD if role == "candidate" else migration.REFERENCE_BUILD
 
 
+def _registry_unpatched(function: object, expected: str) -> bool:
+    return (
+        getattr(function, "__module__", "") == "simulation.registry"
+        and getattr(function, "__qualname__", "") == expected
+    )
+
+
 def build_adapter(adapter: str, role: str) -> None:
     """One adapter compiled and linked against one game, as CI freezes it (#1072)."""
     from simulation import registry
 
-    names = registry.adapter_modules()
-    (module,) = [m for m in names if m.__name__.rsplit(".", 1)[-1] == adapter]
+    if _registry_unpatched(registry.adapter_modules, "adapter_modules"):
+        module = registry.adapter_module(adapter)
+    else:
+        names = registry.adapter_modules()
+        (module,) = [m for m in names if m.__name__.rsplit(".", 1)[-1] == adapter]
     # A compile-only build of the same adapter can run beside its link.
     mode = "compile-only" if os.environ.get("PROBE_COMPILE_ONLY") else "linked"
     folder = OUT / "adapters" / role / mode / adapter
@@ -302,9 +323,14 @@ def build_probes(family: str) -> None:
     as its scenario compiles them on CI, and deleted unrun (#1104)."""
     from simulation import registry
 
-    (module,) = [
-        m for m in registry.probe_modules() if m.__name__.rsplit(".", 1)[-1] == family
-    ]
+    if _registry_unpatched(registry.probe_modules, "probe_modules"):
+        module = registry.probe_module(family)
+    else:
+        (module,) = [
+            m
+            for m in registry.probe_modules()
+            if m.__name__.rsplit(".", 1)[-1] == family
+        ]
     mode = "compile-only" if os.environ.get("PROBE_COMPILE_ONLY") else "linked"
     folder = OUT / "probes" / mode / family
     shutil.rmtree(folder, ignore_errors=True)
@@ -358,21 +384,26 @@ def child(
 def jobs(
     probes: bool,
     roles: tuple[str, ...],
-    link_reference: bool = True,
+    link_reference: bool | Collection[str] = True,
     fresh_candidate: bool = False,
+    only: Collection[str] | None = None,
 ) -> list[tuple[str, list[str]]]:
     """Each family's scenario probes, against the candidate; comparison compiles
     when ``probes``; then each adapter's build per role: the reference's compiled
-    only, unless ``link_reference``, and the candidate's, like the probes, also
-    compiled against the fresh ABI when ``fresh_candidate``."""
+    only, unless ``link_reference`` (True for all, or the named adapters), and
+    the candidate's, like the probes, also compiled against the fresh ABI when
+    ``fresh_candidate``. When ``only`` is given, restrict probes and adapters to
+    those module names."""
     from simulation import registry
 
     python = sys.executable
     listed = []
-    # Scenario probes first: clocks' four compiles run in turn, about 30 s, so
-    # queued last they would end the pool alone.
+    # Scenario probes first: clocks' compiles run in turn, so queued last they
+    # would end the pool alone.
     for module in registry.probe_modules():
         name = module.__name__.rsplit(".", 1)[-1]
+        if only is not None and name not in only:
+            continue
         command = [python, __file__, "--probes", name]
         listed.append((f"probes {name}", command))
         if fresh_candidate:
@@ -383,10 +414,19 @@ def jobs(
     ]
     for module in registry.adapter_modules():
         name = module.__name__.rsplit(".", 1)[-1]
+        if only is not None and name not in only:
+            continue
+        link_ref = (
+            link_reference
+            if isinstance(link_reference, bool)
+            else name in link_reference
+        )
         for role in roles:
             command = [python, __file__, "--adapter", name, "--role", role]
-            only = role == "reference" and not link_reference
-            listed.append((f"adapter {name} {role}{COMPILE_ONLY * only}", command))
+            only_compile = role == "reference" and not link_ref
+            listed.append(
+                (f"adapter {name} {role}{COMPILE_ONLY * only_compile}", command)
+            )
             if role == "candidate" and fresh_candidate:
                 listed.append((f"adapter {name} candidate{COMPILE_ONLY}", command))
     return listed
@@ -822,6 +862,69 @@ def cache_use(log: Path) -> str:
     return f"; ccache: {hits} hits, {misses} misses{others}"
 
 
+def _available_roles() -> tuple[str, ...]:
+    if (migration.REFERENCE_BUILD / "compile_commands.json").is_file():
+        return ROLES
+    print(
+        f"SKIP reference adapters: no built reference at {migration.REFERENCE_BUILD}; "
+        "candidate adapters that read it, such as network_protocol, fail. Run "
+        "python3 tools/migration.py build to check them as CI does"
+    )
+    return ("candidate",)
+
+
+def _planned_jobs(
+    paths: list[str], abi: list[str]
+) -> list[tuple[str, list[str]]] | None:
+    """Jobs to run for `paths` and `abi`, or None when the check skips completely."""
+    shared_harness = any(HARNESS_SHARED.match(path) for path in paths)
+    sim_modules = {
+        match[1] for path in paths if (match := SIM_MODULE.match(path)) is not None
+    }
+    probes = bool(abi) or any(COMPARISON_INPUTS.match(path) for path in paths)
+    all_links = (
+        probes or shared_harness or any(DEFINITIONS.match(path) for path in paths)
+    )
+    has_fork_tests = any(path.startswith("src/tests/") for path in paths)
+    if not all_links and not sim_modules and not has_fork_tests:
+        return None
+    roles = _available_roles()
+    link_reference: bool | set[str] = True if shared_harness else sim_modules
+    if all_links:
+        return jobs(probes, roles, link_reference, bool(abi))
+    listed = (
+        jobs(False, roles, link_reference, False, only=sim_modules)
+        if sim_modules
+        else []
+    )
+    return listed if (listed or has_fork_tests) else None
+
+
+def _run_clang(
+    paths: list[str], abi: list[str], fresh: Path, env: dict[str, str]
+) -> list[str]:
+    if not shutil.which("clang++", path=env.get("PATH")):
+        print("Clang pass skipped: no clang++ on this host")
+        return []
+    started = time.monotonic()
+    touched = {
+        path.resolve() for path in [ROOT / p for p in paths] + [fresh / n for n in abi]
+    }
+    clang_statistics = OUT / "clang-ccache.log"
+    clang_statistics.unlink(missing_ok=True)
+    diagnostics, checked_count, listed_fork = clang_pass(
+        touched, fresh, env | {"CCACHE_STATSLOG": str(clang_statistics)}
+    )
+    for line in diagnostics:
+        print(f"FAIL clang: {line}")
+    elapsed = time.monotonic() - started
+    print(
+        f"Clang pass: {checked_count} of {listed_fork} fork compiles read a touched file; "
+        f"{elapsed:.0f}s{cache_use(clang_statistics)}"
+    )
+    return diagnostics
+
+
 def checked(base: str) -> int:
     if not configured():
         print(
@@ -835,23 +938,13 @@ def checked(base: str) -> int:
     # Always regenerate: a selected run must compile against this tree's ABI.
     abi = generated_abi_changed(fresh)
     paths = changed(base)
-    probes = bool(abi) or any(INPUTS.match(path) for path in paths)
-    links = probes or any(DEFINITIONS.match(path) for path in paths)
-    # A fork test source alone selects only the Clang pass (#933).
-    if not links and not any(path.startswith("src/tests/") for path in paths):
+    listed = _planned_jobs(paths, abi)
+    if listed is None:
         print(
             "skipped: the change touches no shared header, generated ABI, probe, "
             "runtime adapter, game or Rust source, or fork test source"
         )
         return 0
-    roles = ROLES
-    if not (migration.REFERENCE_BUILD / "compile_commands.json").is_file():
-        print(
-            f"SKIP reference adapters: no built reference at {migration.REFERENCE_BUILD}; "
-            "candidate adapters that read it, such as network_protocol, fail. Run "
-            "python3 tools/migration.py build to check them as CI does"
-        )
-        roles = ("candidate",)
     stale = str(BUILD / "generated-abi")
     # An adapter compiles and links against its build's own ABI, as CI's does.
     linked = migration.environment()
@@ -860,18 +953,14 @@ def checked(base: str) -> int:
     env["CPATH"] = env.get("CPATH", "").replace(stale, str(fresh))
     env["PROBE_COMPILE_ONLY"] = str(fresh)
     statistics = OUT / "ccache.log"
-    clang_statistics = OUT / "clang-ccache.log"
     statistics.unlink(missing_ok=True)
-    clang_statistics.unlink(missing_ok=True)
     env["CCACHE_STATSLOG"] = linked["CCACHE_STATSLOG"] = str(statistics)
     for folder in ("logs", "clang", "adapters", "probes", "queues"):
         shutil.rmtree(OUT / folder, ignore_errors=True)
         (OUT / folder).mkdir()
     started = time.monotonic()
-    harness = any(HARNESS.match(path) for path in paths)
     # A build older than the Rust declarations links against its old headers;
     # the fresh ones must still compile, as preflight checked before #1072.
-    listed = jobs(probes, roles, harness, bool(abi)) if links else []
     results, direct_jobs = _run_jobs(listed, linked, env)
     labels = {FAILED: "compile failed", RAN: "tried to run a program"}
     skipped = [result for result in results if result[1] == MISSING]
@@ -906,22 +995,7 @@ def checked(base: str) -> int:
             warning_pass(paths),
         ]
     )
-    if not shutil.which("clang++", path=env.get("PATH")):
-        print("Clang pass skipped: no clang++ on this host")
-        return 1 if failed or broken else 0
-    started = time.monotonic()
-    touched = {
-        path.resolve() for path in [ROOT / p for p in paths] + [fresh / n for n in abi]
-    }
-    env["CCACHE_STATSLOG"] = str(clang_statistics)
-    diagnostics, checked, listed_fork = clang_pass(touched, fresh, env)
-    for line in diagnostics:
-        print(f"FAIL clang: {line}")
-    elapsed = time.monotonic() - started
-    print(
-        f"Clang pass: {checked} of {listed_fork} fork compiles read a touched file; "
-        f"{elapsed:.0f}s{cache_use(clang_statistics)}"
-    )
+    diagnostics = _run_clang(paths, abi, fresh, env)
     return 1 if failed or broken or diagnostics else 0
 
 
