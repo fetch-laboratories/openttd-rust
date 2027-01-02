@@ -14,4 +14,12 @@ inline TimerGameCalendar::YearMonthDay FixtureCalendarDateToYMD(TimerGameCalenda
 	return TimerGameCalendar::ConvertDateToYMD(date);
 #endif
 }
+inline TimerGameCalendar::Date FixtureCalendarYmdToDate(TimerGameCalendar::Year year, TimerGameCalendar::Month month, TimerGameCalendar::Day day)
+{
+#ifdef WITH_RUST
+	return TimerGameCalendar::Date{openttd_rust_calendar_ymd_to_date(year.base(), month, day)};
+#else
+	return TimerGameCalendar::ConvertYMDToDate(year, month, day);
+#endif
+}
 #endif

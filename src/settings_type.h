@@ -119,17 +119,6 @@ enum ScrollWheelScrollingSetting : uint8_t {
 	SWS_OFF = 2             ///< Scroll wheel has no effect.
 };
 
-extern "C" uint8_t OPENTTD_RUST_CALL openttd_rust_user_is_allowed_to_change_newgrfs(const GUISettings &gui);
-
-/**
- * Returns true when the user has sufficient privileges to edit newgrfs on a running game
- * @return whether the user has sufficient privileges to edit newgrfs in an existing game
- */
-inline bool UserIsAllowedToChangeNewGRFs(const GUISettings &gui)
-{
-	return openttd_rust_user_is_allowed_to_change_newgrfs(gui) != 0;
-}
-
 /* Rust's storage, which both languages read and write in place. */
 extern "C" {
 /** The current settings for this game. */

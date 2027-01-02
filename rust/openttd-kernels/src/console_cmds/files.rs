@@ -208,7 +208,7 @@ pub(super) fn con_remove(argv: &[&[u8]]) -> bool {
     let found = with_list(&CONSOLE_FILE_LIST_SAVEGAME, |list| {
         list.validate_file_list(false);
         find_item(&list.file_list, file).map(|item| {
-            (item.r#type.r#abstract == AbstractFileType::FT_SAVEGAME).then(|| item.name.to_vec())
+            (item.r#type.r#abstract == AbstractFileType::FT_SAVEGAME).then(|| item.name.clone())
         })
     });
     match found {
@@ -298,7 +298,7 @@ pub(super) fn con_change_directory(argv: &[&[u8]]) -> bool {
                 | DetailedFileType::DFT_FIOS_PARENT
         );
         if directory {
-            fios_browse_to(item.r#type.detailed, &item.name);
+            let _ = fios_browse_to(item.r#type.detailed, &item.name);
         }
         Some(directory)
     });

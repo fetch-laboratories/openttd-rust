@@ -20,8 +20,7 @@ fn bytes(span: ByteSpan) -> Vec<u8> {
     unsafe { span.bytes() }.to_vec()
 }
 
-/// Bind the native table for the test's process.
-#[expect(unsafe_code, reason = "binds a leaked table")]
+/// Bind the startup path setup for the test's process.
 fn install() {
     // Each title shows its text parameter alone.
     let text = crate::language::testing::code(crate::control_codes::SCC_RAW_STRING_POINTER);
@@ -33,12 +32,15 @@ fn install() {
         ]
         .map(|id| (id, text.clone())),
     );
-    // SAFETY: The table is leaked.
-    unsafe {
-        openttd_rust_fios_bind(leak(Services {
-            personal_dir: ByteSpan::of(b".openttd"),
-        }));
-    }
+    let path_setup = leak(crate::fileio_func::paths::PathSetup {
+        personal: ByteSpan::of(b".openttd"),
+        shared: ByteSpan::EMPTY,
+        global_data: ByteSpan::EMPTY,
+    });
+    crate::openttd::bind_startup_services_for_test(leak(crate::openttd::StartupServices {
+        path_setup,
+        ..crate::openttd::StartupServices::TEST_TABLE
+    }));
 }
 
 /// `path` with the separators of the platform.
@@ -196,7 +198,7 @@ fn a_range_sorts_in_place() {
             r#type,
             mtime,
             title: encoded(STR_JUST_RAW_STRING, title.as_bytes()),
-            name: NativeVec::new(),
+            name: Vec::new(),
         });
     }
     let memory = items.as_slice().as_ptr();
@@ -239,7 +241,7 @@ fn browse(from: &str, detailed: DetailedFileType, name: &str) -> (bool, String) 
     let set = DetailedFileType::DFT_FIOS_DIRECT;
     assert!(fios_browse_to(set, native(from).as_bytes()));
     let changed = fios_browse_to(detailed, name.as_bytes());
-    let path = String::from_utf8(bytes(openttd_rust_fios_get_current_path())).unwrap();
+    let path = String::from_utf8(fios_get_current_path()).unwrap();
     (changed, path.replace(std::path::MAIN_SEPARATOR, "/"))
 }
 

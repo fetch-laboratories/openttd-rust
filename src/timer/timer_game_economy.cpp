@@ -31,15 +31,9 @@
 #include "../vehicle_base.h"
 #include "../linkgraph/linkgraph.h"
 
-#include "../rust/clock_ffi.h"
-
 #include "../safeguards.h"
 
 
-TimerGameEconomy::Date TimerGameEconomy::ConvertYMDToDate(Year year, Month month, Day day)
-{
-	return Date{openttd_rust_economy_ymd_to_date(year.base(), month, day)};
-}
 bool TimerGameEconomy::UsingWallclockUnits(bool newgame)
 {
 	return (newgame ? _settings_newgame : _settings_game).economy.timekeeping_units == TKU_WALLCLOCK;

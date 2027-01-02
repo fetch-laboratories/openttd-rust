@@ -23,7 +23,7 @@ static void MaxEconomy(bool wallclock)
 {
 	using E = TimerGameEconomy;
 	_settings_game.economy.timekeeping_units = wallclock ? TKU_WALLCLOCK : TKU_CALENDAR;
-	FixtureEconomySetDate(E::ConvertYMDToDate(EconomyTime::MAX_YEAR + 1, 0, 1) - 1, 73);
+	FixtureEconomySetDate(FixtureEconomyYmdToDate(EconomyTime::MAX_YEAR + 1, 0, 1) - 1, 73);
 	std::vector<std::pair<Vehicle *, E::Date>> vehicles;
 	std::vector<std::pair<LinkGraph *, E::Date>> graphs;
 	for (Vehicle *v : Vehicle::Iterate()) vehicles.emplace_back(v, FIXTURE_GET(v, DateOfLastService, date_of_last_service));
@@ -32,7 +32,7 @@ static void MaxEconomy(bool wallclock)
 	bool shifted = !vehicles.empty() && !graphs.empty();
 	for (auto [vehicle, date] : vehicles) shifted &= FIXTURE_GET(vehicle, DateOfLastService, date_of_last_service) == std::max(date - 366, E::Date{0});
 	for (auto [graph, date] : graphs) shifted &= graph->LastCompression() == date - 366;
-	Check(wallclock ? "wallclock-max-shifts" : "calendar-max-shifts", shifted && E::year == EconomyTime::MAX_YEAR && E::date == E::ConvertYMDToDate(EconomyTime::MAX_YEAR + 1, 0, 1) - 366);
+	Check(wallclock ? "wallclock-max-shifts" : "calendar-max-shifts", shifted && E::year == EconomyTime::MAX_YEAR && E::date == FixtureEconomyYmdToDate(EconomyTime::MAX_YEAR + 1, 0, 1) - 366);
 }
 static bool ClocksScenario(std::span<std::string_view> args)
 {
@@ -63,20 +63,20 @@ static bool ClocksScenario(std::span<std::string_view> args)
 	Check("slowed-widths", slowed);
 	_settings_game.economy.minutes_per_calendar_year = CalendarTime::DEF_MINUTES_PER_YEAR;
 	for (int year : {0, 1900, 2000}) {
-		FixtureCalendarSetDate(C::ConvertYMDToDate(C::Year{year}, 1, 28), 73);
+		FixtureCalendarSetDate(FixtureCalendarYmdToDate(C::Year{year}, 1, 28), 73);
 		FixtureClockElapsed<C>();
 		auto ymd = FixtureCalendarDateToYMD(C::date);
 		bool leap = year != 1900;
 		Check("leap-century", ymd.year == year && ymd.month == (leap ? 1 : 2) && ymd.day == (leap ? 29 : 1));
 	}
-	FixtureCalendarSetDate(C::ConvertYMDToDate(CalendarTime::MAX_YEAR + 1, 0, 1) - 1, 73);
+	FixtureCalendarSetDate(FixtureCalendarYmdToDate(CalendarTime::MAX_YEAR + 1, 0, 1) - 1, 73);
 	FixtureClockElapsed<C>();
-	Check("calendar-max", C::year == CalendarTime::MAX_YEAR && C::date == C::ConvertYMDToDate(CalendarTime::MAX_YEAR, 0, 1) && C::sub_date_fract == 0);
+	Check("calendar-max", C::year == CalendarTime::MAX_YEAR && C::date == FixtureCalendarYmdToDate(CalendarTime::MAX_YEAR, 0, 1) && C::sub_date_fract == 0);
 	_settings_newgame.economy.timekeeping_units = TKU_WALLCLOCK;
 	_settings_game.economy.timekeeping_units = TKU_CALENDAR;
 	Check("newgame-units", E::UsingWallclockUnits(true) && !E::UsingWallclockUnits());
 	_settings_game.economy.timekeeping_units = TKU_WALLCLOCK;
-	FixtureEconomySetDate(E::ConvertYMDToDate(E::Year{2000}, 0, 30), 73);
+	FixtureEconomySetDate(FixtureEconomyYmdToDate(E::Year{2000}, 0, 30), 73);
 	FixtureClockElapsed<E>();
 	auto ymd = FixtureEconomyDateToYMD(E::date);
 	Check("wallclock-month", ymd.year == 2000 && ymd.month == 1 && ymd.day == 1);

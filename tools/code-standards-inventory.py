@@ -1056,6 +1056,11 @@ ORIGINAL_STATICS = (
         "src/depot_gui.cpp: details",
     ),
     OriginalStatic(
+        "rust/openttd-gui/src/fios_gui.rs",
+        "BACKGROUND_PATH",
+        "src/fios_gui.cpp: path",
+    ),
+    OriginalStatic(
         "rust/openttd-gui/src/network_content_gui.rs",
         "CONTENT_TYPE_STRS",
         "src/network/network_content_gui.cpp: content_type_strs",
@@ -1159,6 +1164,11 @@ ORIGINAL_STATICS = (
         f"{RUST}/social_integration.rs",
         "PLUGINS",
         "src/social_integration.cpp: _plugins",
+    ),
+    OriginalStatic(
+        f"{RUST}/saveload/company_sl.rs",
+        "LOAD_CHECK_COMPANIES",
+        "src/fios.h: LoadCheckData::companies",
     ),
     OriginalStatic(
         f"{RUST}/saveload/waypoint_sl.rs",

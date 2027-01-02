@@ -26,19 +26,11 @@ enum class QueryStringFlag : uint8_t {
 
 using QueryStringFlags = EnumBitSet<QueryStringFlag, uint8_t>;
 
-/** Callback procedure for the ShowQuery method. */
-typedef void QueryCallbackProc(Window*, bool);
-
 extern "C" {
-void OPENTTD_RUST_CALL openttd_rust_show_query(OpenTTDByteSpan caption, OpenTTDByteSpan message, OpenTTDWindow *parent, void *callback, bool focus);
 void OPENTTD_RUST_CALL openttd_rust_show_query_string(OpenTTDByteSpan str, StringID caption, uint32_t maxsize, OpenTTDWindow *parent, uint8_t afilter, uint8_t flags);
 }
 
 /* The faces of `misc_gui.rs`. */
 inline void ShowQueryString(std::string_view str, StringID caption, uint max_len, Window *parent, CharSetFilter afilter, QueryStringFlags flags) { openttd_rust_show_query_string(RustByteSpan(str), caption, max_len, parent, afilter, flags.base()); }
-inline void ShowQuery(EncodedString &&caption, EncodedString &&message, Window *w, QueryCallbackProc *callback, bool focus = false)
-{
-	openttd_rust_show_query(RustByteSpan(RustEncodedBytes(caption)), RustByteSpan(RustEncodedBytes(message)), w, reinterpret_cast<void *>(callback), focus);
-}
 
 #endif /* TEXTBUF_GUI_H */

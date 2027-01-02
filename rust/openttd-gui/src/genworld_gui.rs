@@ -1598,13 +1598,6 @@ pub(crate) fn show_heightmap_load() {
     show_generate_landscape_mode(GenerateLandscapeWindowMode::GLWM_HEIGHTMAP);
 }
 
-/// [`show_heightmap_load`] for `src/fios_gui.cpp` until #1517 PR 3 ports it.
-#[expect(unsafe_code, reason = "a C ABI export for fios_gui.cpp (#1517 PR 3)")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_show_heightmap_load() {
-    show_heightmap_load();
-}
-
 /// `CreateScenarioWindow` (`genworld_gui.cpp`).
 struct CreateScenarioWindow {
     widget_id: Cell<WidgetID>,

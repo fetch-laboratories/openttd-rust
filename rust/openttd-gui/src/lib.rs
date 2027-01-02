@@ -29,6 +29,7 @@ mod dock_gui;
 mod dropdown;
 mod engine_gui;
 mod error_gui;
+mod fios_gui;
 mod framerate_gui;
 mod genworld_gui;
 mod goal_gui;
@@ -178,6 +179,10 @@ static RUST_WINDOW_DESCS: &[(&str, u32, &RustWindowDesc)] = &[
     ("engine_gui.cpp", 0, &engine_gui::ENGINE_PREVIEW_DESC),
     ("error_gui.cpp", 0, &error_gui::ERRMSG_DESC),
     ("error_gui.cpp", 1, &error_gui::ERRMSG_FACE_DESC),
+    ("fios_gui.cpp", 0, &fios_gui::LOAD_DIALOG_DESC),
+    ("fios_gui.cpp", 1, &fios_gui::LOAD_HEIGHTMAP_DIALOG_DESC),
+    ("fios_gui.cpp", 2, &fios_gui::LOAD_TOWN_DATA_DIALOG_DESC),
+    ("fios_gui.cpp", 3, &fios_gui::SAVE_DIALOG_DESC),
     (
         "framerate_gui.cpp",
         0,

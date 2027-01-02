@@ -888,14 +888,14 @@ fn extract_download(ci: &ContentInfo) -> bool {
     if !gunzip_file(&archive, &fname) {
         return false;
     }
-    fio_remove(&archive);
+    let _ = fio_remove(&archive);
 
     tar::add_file(get_content_info_sub_dir(ci.r#type()), &fname);
 
     if ci.r#type() == ContentType::CONTENT_TYPE_BASE_MUSIC {
         /* Music can't be in a tar. So extract the tar! */
         tar::extract_tar(&fname, Subdirectory::BASESET_DIR);
-        fio_remove(&fname);
+        let _ = fio_remove(&fname);
     }
 
     true

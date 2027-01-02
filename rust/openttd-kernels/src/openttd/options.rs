@@ -244,7 +244,7 @@ fn show_savegame(exe: &[u8], only_local_path: bool, name: &[u8]) -> i32 {
         false,
     );
     let (has_errors, error, error_msg) =
-        load_check_data(|data| (data.has_errors(), data.error, data.error_msg.to_vec()));
+        load_check_data(|data| (data.has_errors(), data.error, data.error_msg.clone()));
     if res != SaveOrLoadResult::SL_OK || has_errors {
         print_error(b"Failed to open savegame\n");
         if has_errors {

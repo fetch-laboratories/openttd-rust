@@ -37,7 +37,6 @@ use crate::economy_type::{
     LEVELCROSSING_TRACKBIT_FACTOR, LOCK_DEPOT_TILE_FACTOR, TUNNELBRIDGE_TRACKBIT_FACTOR,
 };
 use crate::game_state::GameState;
-use crate::industrytype::NativeVec;
 use crate::livery::{Livery, LiveryFlag, LiveryFlags, LiveryScheme};
 use crate::map_func::{Map, World};
 use crate::math::is_inside_mm;
@@ -1373,27 +1372,44 @@ impl CompanyRow {
     }
 }
 
-crate::abi::shared_records! {
-    fn abi_record;
-    /// One of `LoadCheckData::companies`: a company of the savegame being previewed.
-    "OpenTTDLoadCheckCompany" ["company_record"] => pub struct LoadCheckCompany {
-        /// The company's index in the savegame.
-        pub index: u32,
-        /// The company, which no company ID resolves to.
-        pub company: Box<Company> => "OpenTTDCompanyRecord *",
-    }
+/// One of `LoadCheckData::companies`: a company of the savegame being previewed.
+struct LoadCheckCompany {
+    /// The company's index in the savegame.
+    index: u32,
+    /// The company, which no company ID resolves to.
+    company: Box<Company>,
+}
+
+/// Preview fields of one `LoadCheckData::companies` row.
+#[derive(Debug)]
+pub struct LoadCheckCompanyPreview {
+    /// The company's index in the savegame.
+    pub index: u32,
+    /// Name of the company if the user did not change it.
+    pub name_1: StringID,
+    /// Parameter of `name_1`.
+    pub name_2: u32,
+    /// Custom name of the company, if set.
+    pub name: Vec<u8>,
 }
 
 /// `LoadCheckData::companies`: company information, in ascending order of the index.
-static LOAD_CHECK_COMPANIES: GameState<NativeVec<LoadCheckCompany>> =
-    GameState::new(NativeVec::new());
+static LOAD_CHECK_COMPANIES: GameState<Vec<LoadCheckCompany>> = GameState::new(Vec::new());
 
-/// `_load_check_data.companies`, for the savegame window; it stays valid until the next
-/// preview or clear.
-#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_load_check_companies() -> *const NativeVec<LoadCheckCompany> {
-    LOAD_CHECK_COMPANIES.get()
+/// Snapshot `_load_check_data.companies` for preview display.
+#[expect(unsafe_code, reason = "copies from the process-wide preview list")]
+#[must_use]
+pub fn load_check_companies() -> Vec<LoadCheckCompanyPreview> {
+    // SAFETY: The game-state mutex serializes the list, and the borrow ends before return.
+    unsafe { &*LOAD_CHECK_COMPANIES.get() }
+        .iter()
+        .map(|entry| LoadCheckCompanyPreview {
+            index: entry.index,
+            name_1: entry.company.name_1,
+            name_2: entry.company.name_2,
+            name: entry.company.name.to_vec(),
+        })
+        .collect()
 }
 
 /// `companies.clear()`, for `LoadCheckData::Clear`.

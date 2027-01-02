@@ -17,8 +17,6 @@
 std::optional<FileHandle> FioFOpenFile(std::string_view filename, std::string_view mode, Subdirectory subdir, size_t *filesize = nullptr);
 bool FioCheckFileExists(std::string_view filename, Subdirectory subdir);
 std::string FioGetDirectory(Searchpath sp, Subdirectory subdir);
-std::string FioFindDirectory(Subdirectory subdir);
-bool FioRemove(const std::string &filename);
 
 
 std::unique_ptr<char[]> ReadFileToMem(const std::string &filename, size_t &lenp, size_t maxsize);

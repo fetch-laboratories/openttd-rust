@@ -19,24 +19,23 @@ use openttd_kernels::gfx_type::{
 use openttd_kernels::gui_api::{
     AspectFlag, AspectFlags, CalendarTime, CmdLandscapeClear, CmdMoveStationName,
     CmdMoveWaypointName, CommandCallback, Dimension, EventState, HighLightStyle, INVALID_WIDGET,
-    IntervalTimer, NATIVE_DEBUG, NWidContainerFlag, NWidContainerFlags, NWidgetPart,
-    NativeQueryCallback, PC_BLACK, PC_LIGHT_YELLOW, Point, PostedCommand, QueryCallbackProc,
-    QueryString, QueryStringFlag, QueryStringFlags, Rect, RustWindowDesc, SPR_CURSOR_SIGN,
-    SPR_GOTO_LOCATION, SZSP_NONE, TextStyle, TileDesc, TooltipCloseCondition, VehicleType,
-    WidgetDimensions, WidgetID, WidgetRef, WidgetSize, WidgetType, WindowCell, WindowClass,
-    WindowDefaultFlag, WindowDefaultFlags, WindowFlag, WindowHandler, WindowNumber,
-    WindowNumberEnum, WindowPosition, WindowRecord, WindowRef, accepted_cargo_of_tile,
-    build_cargo_acceptance_string, close_window_by_class, close_window_by_id,
-    closest_town_id_from_tile, ctrl_pressed, current_company, cursor, debug, draw_string,
-    draw_string_multi_line, find_window_from_pt, get_grf_spec_feature_of_tile, get_height,
-    get_main_view_bottom, get_main_view_top, get_main_window, get_params_for_owned_by, get_string,
-    get_string_bounding_box, get_string_height, get_string_multi_line_bounding_box, get_tile_desc,
-    gfx_fill_rect, handle_place_push_button, is_newgrf_inspectable, is_pt_in_viewport, is_station,
-    is_valid_company, local_company, maxdim, mouse_hovering, new_window, openttd_revision_year,
-    pack_velocity, print_water_region_debug_info, right_button_down, scale_gui_trad, screen_size,
-    scroll_main_window_to_tile, set_focused_window, set_viewport_station_rect,
-    set_viewport_waypoint_rect, settings_game, soft_clamp_int, widget_dimensions,
-    windows_from_back, with_tile,
+    IntervalTimer, NATIVE_DEBUG, NWidContainerFlag, NWidContainerFlags, NWidgetPart, PC_BLACK,
+    PC_LIGHT_YELLOW, Point, PostedCommand, QueryCallbackProc, QueryString, QueryStringFlag,
+    QueryStringFlags, Rect, RustWindowDesc, SPR_CURSOR_SIGN, SPR_GOTO_LOCATION, SZSP_NONE,
+    TextStyle, TileDesc, TooltipCloseCondition, VehicleType, WidgetDimensions, WidgetID, WidgetRef,
+    WidgetSize, WidgetType, WindowCell, WindowClass, WindowDefaultFlag, WindowDefaultFlags,
+    WindowFlag, WindowHandler, WindowNumber, WindowNumberEnum, WindowPosition, WindowRecord,
+    WindowRef, accepted_cargo_of_tile, build_cargo_acceptance_string, close_window_by_class,
+    close_window_by_id, closest_town_id_from_tile, ctrl_pressed, current_company, cursor, debug,
+    draw_string, draw_string_multi_line, find_window_from_pt, get_grf_spec_feature_of_tile,
+    get_height, get_main_view_bottom, get_main_view_top, get_main_window, get_params_for_owned_by,
+    get_string, get_string_bounding_box, get_string_height, get_string_multi_line_bounding_box,
+    get_tile_desc, gfx_fill_rect, handle_place_push_button, is_newgrf_inspectable,
+    is_pt_in_viewport, is_station, is_valid_company, local_company, maxdim, mouse_hovering,
+    new_window, openttd_revision_year, pack_velocity, print_water_region_debug_info,
+    right_button_down, scale_gui_trad, screen_size, scroll_main_window_to_tile, set_focused_window,
+    set_viewport_station_rect, set_viewport_waypoint_rect, settings_game, soft_clamp_int,
+    widget_dimensions, windows_from_back, with_tile,
 };
 use openttd_kernels::services::ByteSpan;
 use openttd_kernels::services_assert::{native_assert, not_reached, shared};
@@ -77,7 +76,6 @@ use openttd_kernels::widgets::{
     WID_QS_DEFAULT_SEL, WID_QS_MOVE, WID_QS_MOVE_SEL, WID_QS_OK, WID_QS_TEXT, WID_TT_BACKGROUND,
 };
 use std::cell::Cell;
-use std::ffi::c_void;
 
 /// `_nested_land_info_widgets`.
 #[rustfmt::skip]
@@ -1337,12 +1335,6 @@ pub(crate) fn show_query(
 ///
 /// # Safety
 /// The span views live bytes of an `EncodedString`.
-#[expect(unsafe_code, reason = "copies the caller's string")]
-unsafe fn encoded(span: ByteSpan) -> EncodedString {
-    // SAFETY: This function's contract; the borrow ends with the copy.
-    EncodedString::from_native(unsafe { span.bytes() })
-}
-
 /// `ShowQueryString`.
 ///
 /// # Safety
@@ -1367,32 +1359,6 @@ pub unsafe extern "C" fn openttd_rust_show_query_string(
         WindowRef::new(parent),
         afilter,
         flags,
-    );
-}
-
-/// `ShowQuery`. `callback` is the address of a `QueryCallbackProc`, or null.
-///
-/// # Safety
-/// The spans view the bytes of `EncodedString`s, and `parent` is a live window or null.
-#[expect(unsafe_code, reason = "a C ABI export over the caller's strings")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_show_query(
-    caption: ByteSpan,
-    message: ByteSpan,
-    parent: *mut WindowRecord,
-    callback: *mut c_void,
-    focus: bool,
-) {
-    // SAFETY: This function's contract.
-    let (caption, message) = unsafe { (encoded(caption), encoded(message)) };
-    // SAFETY: As above.
-    let callback = unsafe { NativeQueryCallback::from_ptr(callback) };
-    show_query(
-        caption,
-        message,
-        WindowRef::from_ptr(parent),
-        callback.map(QueryCallbackProc::Native),
-        focus,
     );
 }
 

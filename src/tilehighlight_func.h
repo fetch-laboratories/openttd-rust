@@ -16,7 +16,6 @@
 #include "rust/viewport_ffi.h"
 
 
-inline void SetObjectToPlace(CursorID icon, PaletteID pal, HighLightStyle mode, WindowClass window_class, WindowNumber window_num) { openttd_rust_set_object_to_place(icon, pal, mode, window_class, window_num); }
 inline void ResetObjectToPlace() { openttd_rust_reset_object_to_place(); }
 
 #endif /* TILEHIGHLIGHT_FUNC_H */

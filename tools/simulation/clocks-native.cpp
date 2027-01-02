@@ -77,7 +77,7 @@ static void Check(const char *name, bool valid)
 }
 static void CalendarEnd(int year = 1999)
 {
-	FixtureCalendarSetDate(TimerGameCalendar::ConvertYMDToDate(TimerGameCalendar::Year{year}, 11, 31), 73);
+	FixtureCalendarSetDate(FixtureCalendarYmdToDate(TimerGameCalendar::Year{year}, 11, 31), 73);
 }
 static void CalendarDay()
 {
@@ -132,8 +132,8 @@ static void LiveEconomy()
 	IntervalTimer<E> monthly({E::MONTH, E::NONE}, [](auto) { E::month = 3; });
 	IntervalTimer<E> quarterly({E::QUARTER, E::NONE}, [&](auto) { quarter++; });
 	int year = 2000;
-	while ((E::ConvertYMDToDate(E::Year{year}, 2, 1).base() % 7) == 3) year++;
-	FixtureEconomySetDate(E::ConvertYMDToDate(E::Year{year}, 2, 1) - 1, 73);
+	while ((FixtureEconomyYmdToDate(E::Year{year}, 2, 1).base() % 7) == 3) year++;
+	FixtureEconomySetDate(FixtureEconomyYmdToDate(E::Year{year}, 2, 1) - 1, 73);
 	FixtureClockElapsed<E>();
 	Check("live-week-quarter", week == 1 && quarter == 1 && E::days_since_last_month == 0);
 }

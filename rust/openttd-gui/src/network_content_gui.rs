@@ -1438,8 +1438,8 @@ pub(crate) fn show_network_content_list_window(
     }
 }
 
-/// [`show_network_content_list_window`] for remaining C++ callers (`ai_gui.cpp`, `fios_gui.cpp`,
-/// `game_gui.cpp`), all of which search by content type with `cv == nullptr`.
+/// [`show_network_content_list_window`] for remaining C++ callers (`ai_gui.cpp`, `game_gui.cpp`),
+/// all of which search by content type with `cv == nullptr`.
 #[expect(unsafe_code, reason = "a C ABI export for remaining C++ windows")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_show_network_content_list_window(

@@ -21,10 +21,4 @@
 
 struct Window;
 
-/* main_gui.cpp */
-
-/* genworld_gui.rs */
-extern "C" void openttd_rust_show_heightmap_load();
-inline void ShowHeightmapLoad() { openttd_rust_show_heightmap_load(); }
-
 #endif /* GUI_H */

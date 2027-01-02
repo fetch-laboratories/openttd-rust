@@ -143,7 +143,7 @@ pub(crate) fn startup_services() -> &'static StartupServices {
 }
 /// The folders of the build.
 #[expect(unsafe_code, reason = "borrows the table's constant record")]
-fn path_setup() -> &'static crate::fileio_func::paths::PathSetup {
+pub(crate) fn path_setup() -> &'static crate::fileio_func::paths::PathSetup {
     // SAFETY: The table names a constant, which lives for the process.
     unsafe { &*startup_services().path_setup }
 }
