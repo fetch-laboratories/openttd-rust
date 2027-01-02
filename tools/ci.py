@@ -8,12 +8,14 @@ import contextlib
 import itertools
 import json
 import re
+import signal
 import subprocess
 import sys
+import threading
 import time
 import tomllib
 import uuid
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Collection, Generator, Mapping, Sequence
 from dataclasses import asdict, dataclass, replace
 from datetime import datetime, timedelta, timezone
 from functools import cache, partial
@@ -245,6 +247,10 @@ INVALIDATE = "ci-invalidate.yml"
 STATUS_WAIT = 300
 # A wait runs as a background job; a native run takes up to an hour.
 WAIT_TIMEOUT = 5400
+# How long `bootstrap` waits for the `plan` job while CI_ON_DEMAND is unset, and
+# how often it polls so CI_ON_DEMAND=true is restored as soon as `plan` ends.
+PLAN_WAIT_TIMEOUT = 600
+PLAN_INTERVAL = 3
 # A queue-wait runs as a background job; the queue's Full takes about an hour.
 QUEUE_TIMEOUT = 5400
 # GitHub computes mergeability for a few seconds after a push, and for minutes
@@ -317,10 +323,11 @@ WRITES = ("-X", "--method", "-f", "--raw-field", "-F", "--field", "--input")
 
 
 def read_only(args: tuple[str, ...]) -> bool:
-    """Whether a gh call only reads: a REST GET, a variable list, a repo view or
-    the fixed QUEUE_STATE or BASE_QUEUE query (a POST that changes nothing). No
-    mutation and no pr, workflow or run subcommand is a read here."""
-    if args[:2] in (("variable", "list"), ("repo", "view")):
+    """Whether a gh call only reads: a REST GET, a variable list, a repo view, a
+    PR list or the fixed QUEUE_STATE or BASE_QUEUE query (a POST that changes
+    nothing). No mutation and no workflow, run or writing pr subcommand is a
+    read here."""
+    if args[:2] in (("variable", "list"), ("repo", "view"), ("pr", "list")):
         return True
     if args[:1] != ("api",):
         return False
@@ -1114,10 +1121,13 @@ def refuse_stale_merge(repository: str, pr: int, merge: str) -> None:
         )
 
 
-def request(args: argparse.Namespace) -> Path | None:
-    repository = repository_of(args.repo)
+def _resolve_requestable(
+    repository: str, args: argparse.Namespace
+) -> tuple[dict, str] | None:
+    """Run `requestable`, retrying once when a just-pushed head moves while
+    GitHub computes mergeability and the caller did not pin `--head`."""
     try:
-        found = requestable(repository, args)
+        return requestable(repository, args)
     except HeadMoved:
         # Just after a push GitHub can still answer with the previous head, then
         # move to the new one while its mergeability is computed. A caller who
@@ -1129,14 +1139,18 @@ def request(args: argparse.Namespace) -> Path | None:
             "(a push just before this request); requesting for the new head",
             flush=True,
         )
-        found = requestable(repository, args)
-    if found is None:
-        return None
-    pull, head = found
-    # A bootstrap run takes its workflows from the test merge too, and `rust` runs
-    # Quick alone, on free runners.
-    if not args.bootstrap and args.profile != "rust":
-        refuse_stale_merge(repository, args.pr, pull["merge_commit_sha"])
+        return requestable(repository, args)
+
+
+def _dispatch_request(
+    repository: str,
+    pull: dict,
+    head: str,
+    args: argparse.Namespace,
+    *,
+    announce_wait: bool = True,
+) -> Path:
+    """Write a schema-1 request record and dispatch it (bootstrap label or workflow_dispatch)."""
     # The identifier ends with the head, so enqueue finds a head's requests (#922).
     request_id = f"{uuid.uuid4().hex}-{head}"
     record = {
@@ -1176,8 +1190,526 @@ def request(args: argparse.Namespace) -> Path | None:
     print(
         f"Requested {args.profile} CI for PR #{args.pr} at {head}\nRequest file: {path}"
     )
-    if not args.wait:
+    if announce_wait and not args.wait:
         print(f"Wait for it as a background job: python3 tools/ci.py wait {path}")
+    return path
+
+
+def request(args: argparse.Namespace) -> Path | None:
+    repository = repository_of(args.repo)
+    found = _resolve_requestable(repository, args)
+    if found is None:
+        return None
+    pull, head = found
+    # A bootstrap run takes its workflows from the test merge too, and `rust` runs
+    # Quick alone, on free runners.
+    if not args.bootstrap and args.profile != "rust":
+        refuse_stale_merge(repository, args.pr, pull["merge_commit_sha"])
+    return _dispatch_request(repository, pull, head, args)
+
+
+class BootstrapInterrupted(BaseException):
+    """A termination signal arrived while CI_ON_DEMAND was unset."""
+
+    def __init__(self, signum: int) -> None:
+        super().__init__(f"interrupted by signal {signum}")
+        self.signum = signum
+
+
+@dataclass(frozen=True)
+class BootstrapActor:
+    """Validated attribution fields for the bootstrap audit comment."""
+
+    agent: str
+    model: str
+    effort: str
+
+    @property
+    def line(self) -> str:
+        return (
+            f"Agent: {self.agent} | Model: {self.model} | "
+            f"Reasoning effort: {self.effort}"
+        )
+
+
+@dataclass(frozen=True)
+class Invalidation:
+    """Outcome of dispatching ci-invalidate.yml for one PR changed in the window."""
+
+    pr: int
+    before: str | None
+    after: str
+    error: str | None = None
+
+
+@dataclass
+class BootstrapWindow:
+    """Facts recorded across one CI_ON_DEMAND-unset bootstrap window."""
+
+    repository: str
+    pr: int
+    head: str
+    unset_at: str
+    restored_at: str
+    run: dict[str, Any] | None = None
+    plan: ci_log.Job | None = None
+    error: str | None = None
+    invalidations: list[Invalidation] | None = None
+    list_error: str | None = None
+
+
+def bootstrap_actor(agent: str, model: str, effort: str) -> BootstrapActor:
+    """Validate single-token attribution fields before any GitHub mutation."""
+    if not re.fullmatch(r"/[^\s>]+", agent):
+        raise ValueError(
+            f"--agent takes your agent path, such as /root/routine, not {agent!r}"
+        )
+    if not re.fullmatch(r"\S+", model):
+        raise ValueError(f"--model must be one non-empty token, not {model!r}")
+    if not re.fullmatch(r"\S+", effort):
+        raise ValueError(
+            f"--effort must be one non-empty token (or not-reported-by-host), "
+            f"not {effort!r}"
+        )
+    actor = BootstrapActor(agent, model, effort)
+    if not cleanup_contract.ATTRIBUTION.fullmatch(actor.line):
+        raise ValueError(f"invalid attribution line: {actor.line!r}")
+    return actor
+
+
+def open_pr_heads(repository: str) -> dict[int, str]:
+    """Snapshot open PR head SHAs targeting PROTECTED_REF."""
+    rows = json.loads(
+        gh(
+            "pr",
+            "list",
+            "--repo",
+            repository,
+            "--state",
+            "open",
+            "--base",
+            PROTECTED_REF,
+            "--limit",
+            "1000",
+            "--json",
+            "number,headRefOid",
+        )
+    )
+    return {int(row["number"]): str(row["headRefOid"]) for row in rows}
+
+
+def _warn_on_demand_unset(repository: str, detail: str) -> None:
+    print(
+        f"CI_ON_DEMAND IS UNSET ({detail}): run "
+        f"`gh variable set CI_ON_DEMAND --body true --repo {repository}` now",
+        file=sys.stderr,
+        flush=True,
+    )
+
+
+def _set_on_demand_true(repository: str) -> None:
+    """Set CI_ON_DEMAND=true (idempotent), retrying transient GitHub errors."""
+    last_error: subprocess.CalledProcessError | None = None
+    for attempt in range(1, READ_ATTEMPTS + 1):
+        try:
+            gh(
+                "variable",
+                "set",
+                "CI_ON_DEMAND",
+                "--body",
+                "true",
+                "--repo",
+                repository,
+            )
+            return
+        except subprocess.CalledProcessError as error:
+            last_error = error
+            if attempt == READ_ATTEMPTS or not transient(error):
+                break
+            print(
+                f"gh variable set CI_ON_DEMAND: transient GitHub error, attempt "
+                f"{attempt} of {READ_ATTEMPTS}; trying again",
+                file=sys.stderr,
+                flush=True,
+            )
+            time.sleep(min(RETRY_PAUSE * 2 ** (attempt - 1), LONGEST_PAUSE))
+    if last_error is None:
+        raise AssertionError("unreachable")
+    detail = failure_text(last_error)
+    _warn_on_demand_unset(repository, detail)
+    raise ValueError(
+        f"failed to restore CI_ON_DEMAND=true ({detail}); "
+        f"run: gh variable set CI_ON_DEMAND --body true --repo {repository}"
+    ) from last_error
+
+
+def restore_on_demand(repository: str) -> str:
+    """Unconditionally restore CI_ON_DEMAND=true and verify the read-back value."""
+    _set_on_demand_true(repository)
+    restored_at = utc_stamp(datetime.now(timezone.utc))
+    try:
+        verified = variable(repository, "CI_ON_DEMAND")
+    except subprocess.CalledProcessError as error:
+        detail = failure_text(error)
+        _warn_on_demand_unset(repository, f"verification failed: {detail}")
+        raise ValueError(
+            f"set CI_ON_DEMAND=true but failed to verify it ({detail}); "
+            f"verify with: gh variable list --repo {repository}"
+        ) from error
+    if verified != "true":
+        _warn_on_demand_unset(repository, f"read back {verified!r}")
+        raise ValueError(
+            f"CI_ON_DEMAND verification failed: expected 'true', got {verified!r}; "
+            f"run: gh variable set CI_ON_DEMAND --body true --repo {repository}"
+        )
+    print(f"Restored CI_ON_DEMAND=true at {restored_at} (verified)", flush=True)
+    return restored_at
+
+
+def _unset_on_demand(repository: str) -> str:
+    """Delete CI_ON_DEMAND and record the UTC timestamp. If deletion errors or is
+    interrupted after mutating GitHub, restore immediately before re-raising."""
+    try:
+        gh("variable", "delete", "CI_ON_DEMAND", "--repo", repository)
+    except BaseException:
+        with contextlib.suppress(subprocess.CalledProcessError):
+            if variable(repository, "CI_ON_DEMAND") != "true":
+                restore_on_demand(repository)
+        raise
+    unset_at = utc_stamp(datetime.now(timezone.utc))
+    print(f"Unset CI_ON_DEMAND at {unset_at}", flush=True)
+    return unset_at
+
+
+@contextlib.contextmanager
+def _trap_termination() -> Generator[None, None, None]:
+    """Convert SIGTERM/SIGHUP into BootstrapInterrupted while CI_ON_DEMAND is
+    unset so `finally` still restores CI_ON_DEMAND=true."""
+    if threading.current_thread() is not threading.main_thread():
+        yield
+        return
+
+    def handle(signum: int, _frame: object) -> None:
+        raise BootstrapInterrupted(signum)
+
+    previous = {
+        sig: signal.signal(sig, handle) for sig in (signal.SIGTERM, signal.SIGHUP)
+    }
+    try:
+        yield
+    finally:
+        for sig, handler in previous.items():
+            signal.signal(sig, handler)
+
+
+def _check_plan_state(
+    repository: str, run: dict[str, Any], window: BootstrapWindow
+) -> tuple[dict[str, Any], ci_log.Job] | None:
+    """Inspect `run`'s jobs for `plan`; return `(run, plan)` when `plan` succeeds,
+    raise RunFailed if `plan` fails/skips or the run ends before `plan` finishes."""
+    if window.run is None:
+        print(f"Bootstrap run: {run['html_url']}", flush=True)
+    window.run = run
+    jobs = run_jobs(repository, run["id"])
+    plan = next((job for job in jobs if job["name"] == "plan"), None)
+    if plan is not None:
+        window.plan = plan
+        if plan["status"] == "completed":
+            if plan["conclusion"] == "success":
+                return run, plan
+            plan_url = plan.get("html_url") or run["html_url"]
+            raise RunFailed(
+                f"Bootstrap plan job concluded {plan['conclusion']}: {plan_url}",
+                repository,
+                run["id"],
+            )
+    if run["status"] == "completed":
+        raise RunFailed(
+            f"Bootstrap run concluded {run['conclusion']} before plan completed: "
+            f"{run['html_url']}",
+            repository,
+            run["id"],
+        )
+    return None
+
+
+def wait_for_plan(
+    path: Path, timeout: int, interval: int, window: BootstrapWindow
+) -> tuple[dict[str, Any], ci_log.Job]:
+    """Poll until the bootstrap run's `plan` job completes (succeeding or failing)."""
+    deadline = time.monotonic() + timeout
+    poll_interval = min(interval, PLAN_INTERVAL)
+    while True:
+        record = read_request(path)
+        repository = record["repository"]
+        current_head(api(repository, f"pulls/{record['pr']}"), record["head"])
+        run = recorded_run(path, record)
+        if run is not None and (done := _check_plan_state(repository, run, window)):
+            return done
+        if time.monotonic() >= deadline:
+            if window.run is not None:
+                raise WaitTimeout(
+                    f"Bootstrap plan job did not complete within {timeout} seconds "
+                    f"({window.run['html_url']}); CI_ON_DEMAND has been restored to "
+                    f"true. Check the run or resume with: python3 tools/ci.py wait {path}"
+                )
+            raise WaitTimeout(
+                f"Bootstrap workflow run did not appear within {timeout} seconds; "
+                f"CI_ON_DEMAND has been restored to true. Check PR #{window.pr}'s "
+                "Actions runs before retrying."
+            )
+        time.sleep(min(poll_interval, max(0.0, deadline - time.monotonic())))
+
+
+def invalidate_window_prs(
+    repository: str,
+    pr: int,
+    before: Mapping[int, str],
+    window: BootstrapWindow,
+) -> list[Invalidation]:
+    """Dispatch ci-invalidate.yml for each other open PR whose head changed or
+    that opened during the CI_ON_DEMAND-unset window."""
+    try:
+        after = open_pr_heads(repository)
+    except (ValueError, OSError, subprocess.CalledProcessError) as error:
+        window.list_error = str(error)
+        print(
+            f"Warning: could not list open PRs after restoring CI_ON_DEMAND ({error}); "
+            f"check open PRs pushed since {window.unset_at} and run "
+            f"`gh workflow run {INVALIDATE} --repo {repository} --ref {PROTECTED_REF} "
+            "-f pr=N` manually",
+            file=sys.stderr,
+            flush=True,
+        )
+        return []
+    results: list[Invalidation] = []
+    for number, after_sha in sorted(after.items()):
+        if number == pr or before.get(number) == after_sha:
+            continue
+        before_sha = before.get(number)
+        command = (
+            *("workflow", "run", INVALIDATE, "--repo", repository),
+            *("--ref", PROTECTED_REF, "-f", f"pr={number}"),
+        )
+        try:
+            gh(*command)
+        except subprocess.CalledProcessError as error:
+            detail = failure_text(error)
+            print(
+                f"Warning: dispatching {INVALIDATE} for PR #{number} failed ({detail}); "
+                f"retry with: gh {' '.join(command)}",
+                file=sys.stderr,
+                flush=True,
+            )
+            results.append(Invalidation(number, before_sha, after_sha, detail))
+        else:
+            print(f"Dispatched {INVALIDATE} for PR #{number} ({after_sha})", flush=True)
+            results.append(Invalidation(number, before_sha, after_sha))
+    window.invalidations = results
+    return results
+
+
+def _format_run_line(window: BootstrapWindow) -> str:
+    if window.run and window.plan and window.plan.get("status") == "completed":
+        conclusion = window.plan.get("conclusion")
+        return (
+            f"- Bootstrap Full run: {window.run['html_url']} "
+            f"(`plan` conclusion: `{conclusion}`)"
+        )
+    if window.run and window.error:
+        return (
+            f"- Bootstrap Full run: {window.run['html_url']} "
+            f"(stopped before `plan` completed: {window.error})"
+        )
+    if window.run:
+        return f"- Bootstrap Full run: {window.run['html_url']}"
+    return f"- Bootstrap Full run: none ({window.error or 'not started'})"
+
+
+def _format_invalidation_lines(window: BootstrapWindow) -> list[str]:
+    if window.list_error:
+        return [
+            "- Open PRs invalidated after the window: could not list open PRs "
+            f"({window.list_error}); check open PRs pushed during the window manually"
+        ]
+    if not window.invalidations:
+        return [
+            "- Open PRs invalidated after the window: none (no other open PR "
+            "changed head or opened during the window)"
+        ]
+    lines = ["- Open PRs invalidated after the window:"]
+    for item in window.invalidations:
+        change = (
+            f"opened at `{item.after}`"
+            if item.before is None
+            else f"`{item.before}` -> `{item.after}`"
+        )
+        if item.error is None:
+            outcome = f"dispatched `{INVALIDATE}`"
+        else:
+            outcome = (
+                f"dispatch failed: {item.error}; retry: "
+                f"`gh workflow run {INVALIDATE} --repo {window.repository} "
+                f"--ref {PROTECTED_REF} -f pr={item.pr}`"
+            )
+        lines.append(f"  - PR #{item.pr}: {change} ({outcome})")
+    return lines
+
+
+def format_bootstrap_comment(window: BootstrapWindow, actor: BootstrapActor) -> str:
+    """Format the attributed PR audit comment for one bootstrap window."""
+    lines = [
+        f"Bootstrap Full window audit (`{window.head}`):",
+        "",
+        f"- `CI_ON_DEMAND` unset (`gh variable delete CI_ON_DEMAND`): `{window.unset_at}`",
+        _format_run_line(window),
+        f"- `CI_ON_DEMAND=true` restored (`gh variable set CI_ON_DEMAND --body true`): "
+        f"`{window.restored_at}` (verified `CI_ON_DEMAND=true`)",
+        *_format_invalidation_lines(window),
+        "",
+        actor.line,
+    ]
+    return "\n".join(lines)
+
+
+def post_bootstrap_comment(window: BootstrapWindow, actor: BootstrapActor) -> str:
+    """Post the attributed bootstrap audit comment on the PR; return its URL."""
+    body = format_bootstrap_comment(window, actor)
+    answer = gh(
+        "api",
+        "--method",
+        "POST",
+        f"repos/{window.repository}/issues/{window.pr}/comments",
+        "-f",
+        f"body={body}",
+    )
+    url = json.loads(answer).get("html_url", "") if answer else ""
+    print(f"Posted bootstrap audit comment: {url or f'PR #{window.pr}'}", flush=True)
+    return url
+
+
+def _finish_bootstrap_comment(
+    window: BootstrapWindow,
+    actor: BootstrapActor,
+    path: Path | None,
+    window_error: BaseException | None,
+) -> None:
+    """Post the audit comment; never mask an existing window error."""
+    try:
+        post_bootstrap_comment(window, actor)
+    except (ValueError, OSError, subprocess.CalledProcessError) as error:
+        if window_error is not None:
+            print(
+                f"Warning: could not post bootstrap audit comment ({error})",
+                file=sys.stderr,
+                flush=True,
+            )
+            return
+        body = format_bootstrap_comment(window, actor)
+        resume = (
+            f" Resume waiting with: python3 tools/ci.py wait {path}" if path else ""
+        )
+        print(
+            f"Bootstrap audit comment (not posted due to error):\n{body}",
+            file=sys.stderr,
+            flush=True,
+        )
+        raise ValueError(
+            f"posting bootstrap audit comment failed ({error}); post the audit "
+            f"comment above on PR #{window.pr}.{resume}"
+        ) from error
+
+
+def _bootstrap_request_args(
+    args: argparse.Namespace, repository: str, head: str | None = None
+) -> argparse.Namespace:
+    return argparse.Namespace(
+        pr=args.pr,
+        profile="full",
+        bootstrap=True,
+        repo=repository,
+        head=head if head is not None else args.head,
+        unstamped=args.unstamped,
+        diagnose=None,
+        wait=args.wait,
+        request_file=args.request_file,
+    )
+
+
+def _validate_bootstrap(
+    repository: str, args: argparse.Namespace
+) -> tuple[dict[str, Any], str, dict[int, str]]:
+    """Verify stamp, mergeability, workflow change, same-repo head and
+    CI_ON_DEMAND=true, then snapshot open PR heads — all before any mutation."""
+    found = _resolve_requestable(repository, _bootstrap_request_args(args, repository))
+    if found is None:
+        raise AssertionError("unreachable")
+    pull, head = found
+    head_info = pull.get("head") or {}
+    if "repo" in head_info:
+        head_repo = head_info["repo"]
+        full_name = (
+            str(head_repo.get("full_name") or "")
+            if isinstance(head_repo, Mapping)
+            else ""
+        )
+        if full_name.lower() != repository.lower():
+            raise ValueError(
+                f"PR #{args.pr} head repository is {full_name or 'deleted'}, not "
+                f"{repository}; ci-request.yml only runs bootstrap pull_request "
+                "events from the same repository"
+            )
+    if not changes_definitions(repository, args.pr):
+        raise ValueError(
+            f"PR #{args.pr} does not change .github/workflows/; "
+            "bootstrap Full is only for workflow changes"
+        )
+    current_on_demand = variable(repository, "CI_ON_DEMAND")
+    if current_on_demand != "true":
+        raise ValueError(
+            f"CI_ON_DEMAND is {current_on_demand!r}, not 'true'; another bootstrap "
+            "window may be open or an earlier one left it unset. Restore it with: "
+            f"gh variable set CI_ON_DEMAND --body true --repo {repository}"
+        )
+    before_pulls = open_pr_heads(repository)
+    if args.pr in before_pulls and before_pulls[args.pr] != head:
+        raise HeadMoved(
+            f"PR head changed before unsetting CI_ON_DEMAND: expected {head}, "
+            f"snapshot saw {before_pulls[args.pr]}; run bootstrap again for the new head"
+        )
+    return pull, head, before_pulls
+
+
+def bootstrap(args: argparse.Namespace) -> Path:
+    """Automate docs/root-workflow.md's bootstrap Full CI_ON_DEMAND window."""
+    actor = bootstrap_actor(args.agent, args.model, args.effort)
+    repository = repository_of(args.repo)
+    pull, head, before_pulls = _validate_bootstrap(repository, args)
+    request_args = _bootstrap_request_args(args, repository, head)
+    plan_timeout = min(args.plan_timeout, args.timeout)
+    with _trap_termination():
+        unset_at = _unset_on_demand(repository)
+        window = BootstrapWindow(repository, args.pr, head, unset_at, "")
+        path: Path | None = None
+        window_error: BaseException | None = None
+        try:
+            path = _dispatch_request(
+                repository, pull, head, request_args, announce_wait=False
+            )
+            wait_for_plan(path, plan_timeout, args.interval, window)
+        except BaseException as error:
+            window_error = error
+            window.error = str(error)
+        finally:
+            window.restored_at = restore_on_demand(repository)
+    if window_error is not None and not isinstance(window_error, Exception):
+        raise window_error
+    invalidate_window_prs(repository, args.pr, before_pulls, window)
+    _finish_bootstrap_comment(window, actor, path, window_error)
+    if window_error is not None:
+        raise window_error
+    if path is None:
+        raise AssertionError("unreachable")
     return path
 
 
@@ -4220,6 +4752,14 @@ def request_command(args: argparse.Namespace) -> None:
         wait(path, args.timeout, args.interval, args.complete)
 
 
+def bootstrap_command(args: argparse.Namespace) -> None:
+    path = bootstrap(args)
+    if args.wait:
+        wait(path, args.timeout, args.interval, args.complete)
+    else:
+        print(f"Wait for it as a background job: python3 tools/ci.py wait {path}")
+
+
 HANDLERS = {
     "log": show_log,
     "logs": show_log,
@@ -4234,11 +4774,12 @@ HANDLERS = {
     "enqueue": lambda args: print(f"PR #{args.pr}: {enqueue(args)}"),
     "failures": failures,
     "request": request_command,
+    "bootstrap": bootstrap_command,
     "wait": lambda args: wait_command(args),
     "cadence": cadence_command,
 }
 # The commands whose failure prints the failed jobs' log summary.
-WAITS = ("wait", "request", "queue-wait", "ready")
+WAITS = ("wait", "request", "queue-wait", "ready", "bootstrap")
 
 
 def dispatch(args: argparse.Namespace) -> None:
@@ -4321,6 +4862,63 @@ def request_parser(commands: argparse._SubParsersAction) -> None:
         help="request native for a PR that has had its one green native run, to "
         "diagnose this failed Full of the PR (a merge-group, requested or "
         "bootstrap run); logged",
+    )
+
+
+def bootstrap_parser(commands: argparse._SubParsersAction) -> None:
+    boot = commands.add_parser(
+        "bootstrap",
+        help="run a reviewed workflow PR's bootstrap Full CI_ON_DEMAND window, "
+        "restore CI_ON_DEMAND=true once plan ends, invalidate window PRs and "
+        "post the audit comment",
+    )
+    boot.add_argument("pr", type=int)
+    boot.add_argument(
+        "--agent",
+        required=True,
+        metavar="PATH",
+        help="your agent path for the audit comment attribution",
+    )
+    boot.add_argument(
+        "--model",
+        required=True,
+        metavar="MODEL",
+        help="exact model token for the audit comment attribution",
+    )
+    boot.add_argument(
+        "--effort",
+        required=True,
+        metavar="EFFORT",
+        help="reasoning effort token (or not-reported-by-host) for the audit comment",
+    )
+    boot.add_argument("--repo")
+    boot.add_argument("--request-file", type=Path)
+    boot.add_argument(
+        "--wait",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="wait for the full bootstrap run to complete after restoring CI_ON_DEMAND "
+        "(default: true; pass --no-wait to exit after restoring and posting the audit)",
+    )
+    complete_option(boot)
+    boot.add_argument(
+        "--head",
+        metavar="SHA",
+        type=sha,
+        help="refuse unless the PR's head on GitHub is SHA (or starts with it)",
+    )
+    timing(boot)
+    boot.add_argument(
+        "--plan-timeout",
+        type=positive,
+        default=PLAN_WAIT_TIMEOUT,
+        help=f"seconds to wait for the plan job before restoring CI_ON_DEMAND and "
+        f"exiting 2 (default {PLAN_WAIT_TIMEOUT})",
+    )
+    boot.add_argument(
+        "--unstamped",
+        metavar="REASON",
+        help="bootstrap a head without a preflight stamp; logged",
     )
 
 
@@ -4471,6 +5069,7 @@ def main() -> int:
     review_report_comment.register(commands)
     review_start.register(commands)
     request_parser(commands)
+    bootstrap_parser(commands)
     pr_parsers(commands)
     cadence_parser(commands)
     args = parser.parse_args()
@@ -4480,6 +5079,9 @@ def main() -> int:
     try:
         dispatch(args)
         return 0
+    except BootstrapInterrupted as interrupted:
+        print(f"ci.py {args.command} failed: {interrupted}", file=sys.stderr)
+        return 128 + interrupted.signum
     except WaitTimeout as timeout:
         print(timeout)
         return 2
