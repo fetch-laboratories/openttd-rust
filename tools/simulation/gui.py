@@ -3323,7 +3323,8 @@ def _object_callbacks_save(save: Path) -> Path:
 ANIM_NONE, ANIM_DELETED, ANIM_ANIMATED = 0, 1, 3
 # Seeded existing tiles in WATER_STRUCTURES_SAVE for `gui-animation-lifecycle`:
 # house-replace, house-clear, industry-terraform (autoslope), industry-clear,
-# rail-remove, roadstop-remove, station-preserve/remove (dock).
+# roadstop-remove, and Company 1 rail station (station-preserve on takeover,
+# direct rail-remove on post-takeover state, and station-remove on stop_ai 2).
 # Airport-remove is exercised on a freshly built empty City Airport at (144, 228)
 # whose animated radar tile is added by CmdBuildAirport and deleted on demolish.
 ANIM_SEED_TILES = (
@@ -3331,13 +3332,31 @@ ANIM_SEED_TILES = (
     17 * 256 + 192,  # house-clear
     76 * 256 + 239,  # industry-terraform (INDY[0], lower corner autoslope)
     163 * 256 + 201,  # industry-clear (INDY[2])
-    31 * 256 + 22,  # rail-remove (Company 1)
     130 * 256 + 131,  # roadstop-remove (Company 1 bus stop)
-    114 * 256 + 68,  # station-preserve / station-remove (Company 1 dock)
+    31 * 256
+    + 22,  # rail station (Company 1: station-preserve, rail-remove, station-remove)
 )
 ANIM_SURVIVORS = (5 * 256 + 4, 6 * 256 + 4)
 ANIM_OBJ_CLEAR = 7 * 256 + 4
 ANIM_OBJ_C1 = 8 * 256 + 4
+
+
+def _landscape_limits_save(save: Path) -> Path:
+    """`LATER_SAVE` with a legal height-15 pyramid centered at `(66, 56)` inside the
+    clear/tree patch `(52..80, 42..70)` so raising `(66, 56)` hits `map_height_limit = 15`."""
+    data = savegame.uncompressed(save.read_bytes())
+    chunks = savegame.parse_save(data, save.name)
+    maph = bytearray(chunks["MAPH"]["raw"])
+    cx, cy = 66, 56
+    for y in range(cy - 11, cy + 12):
+        for x in range(cx - 11, cx + 12):
+            target_h = 15 - max(abs(x - cx), abs(y - cy))
+            tile = y * 128 + x
+            if target_h > maph[tile]:
+                maph[tile] = target_h
+    target = save.with_name("landscape-limits.sav")
+    target.write_bytes(savegame.set_map_arrays(data, {"MAPH": bytes(maph)}))
+    return target
 
 
 def _animation_lifecycle_save(save: Path) -> Path:
@@ -17085,13 +17104,13 @@ industry_list = CTRL+SHIFT+J
         },
         changed_by=_editor_desert_town,
     ),
-    # Landscaping limits, low-cash partial stops, recursive raise, Autoremove2x2 two-pass/indirect
-    # terraform, partial clear against transmitter, bridge/tunnel middle terraform, void edge,
-    # occupied clear refusal, and paused Save/Load reload preserving money and limits (#1774).
+    # Landscaping limits, low-cash partial stops, recursive raise, map_height_limit=15 refusal,
+    # Autoremove2x2 two-pass/indirect terraform, partial clear against transmitter, bridge/tunnel
+    # middle terraform, void edge, occupied clear refusal, and paused Save/Load reload (#1774).
     "gui-landscape-limits": Script(
         "32bpp-optimized",
         (
-            # 1. Start paused at (96, 98) with low cash (150), terraform_limit = 2<<16, clear_limit = 0.
+            # 1. Start paused at (96, 98) with low cash (260), terraform_limit = 2<<16, clear_limit = 0.
             at_tile(key("open landscaping toolbar", "l"), 96, 98),
             key("landscaping: raise land", "w"),
             click("raise corner (96,98) consuming 1 terraform unit", *corner_at(0, 0)),
@@ -17128,71 +17147,90 @@ industry_list = CTRL+SHIFT+J
                 "freeze clear replenishment",
                 "setting construction.clear_per_64k_frames 0",
             ),
-            # 3. Low-cash partial CmdClearArea & CmdLevelLand stops (cash ~£100 left).
-            drag(
-                "demolish partial low-cash stop",
-                tile_at(-2, -2),
-                tile_at(2, 2),
-            ),
+            # 3. Low-cash partial CmdLevelLand (nonflat farmland (90,97)..(96,97): heights 2,2,2,1,1,1,1)
+            #    and low-cash partial CmdClearArea stops.
             key("landscaping: level land low-cash", "e"),
-            drag(
-                "level land partial low-cash stop",
-                tile_at(-2, -2),
-                tile_at(2, 2),
+            at_tile(
+                drag(
+                    "level land partial low-cash stop",
+                    corner_at(-4, 0),
+                    corner_at(2, 0),
+                ),
+                94,
+                97,
+            ),
+            key("landscaping: demolish low-cash", "d"),
+            at_tile(
+                drag(
+                    "demolish partial low-cash stop",
+                    tile_at(-2, -2),
+                    tile_at(2, 2),
+                ),
+                96,
+                98,
             ),
             # 4. Close error/toolbar so CheatWindow opens at (0, 22), then +£10M.
             key("close windows before cheats", "delete"),
             key("open cheats for money", "ctrl+alt+c"),
             click("cheats: +£10M", 17, 47),
             click("cheats: close", 6, 28),
-            # 5. 3-level recursive raise (1->6) + map_height_limit=6 too-high refusal at (97, 99).
-            at_tile(key("open landscaping for recursive raise", "l"), 96, 98),
-            key("landscaping: raise land for recursive + limit", "w"),
-            click("raise (97,99) 1->2", *corner_at(1, 1)),
-            click("raise (97,99) 2->3", *corner_at(1, 1)),
-            click("raise (97,99) 3->4 (recursive)", *corner_at(1, 1)),
-            click("raise (97,99) 4->5", *corner_at(1, 1)),
-            click("raise (97,99) 5->6", *corner_at(1, 1)),
-            click("raise (97,99) 6->7 refused by map_height_limit=6", *corner_at(1, 1)),
-            # 6. Build Autoremove2x2 at (99, 102) (shifted clear of left picker) and terraform under it.
+            # 5. Build Autoremove2x2 on untouched flat clear (100, 96) and terraform under it.
+            at_tile(key("open landscaping for Autoremove2x2", "l"), 103, 93),
             key("open object picker", "p"),
-            at_tile(
-                click("place Autoremove2x2 at (99,102)", *tile_at(-3, 3)),
-                102,
-                99,
-            ),
+            click("place Autoremove2x2 at (100,96)", *tile_at(-3, 3)),
             key("close object picker", "delete"),
-            at_tile(key("open landscaping under Autoremove2x2", "l"), 99, 102),
+            by_console("save Autoremove2x2 built checkpoint", "save autoremove_built"),
+            at_tile(key("open landscaping under Autoremove2x2", "l"), 100, 96),
             key("landscaping: raise land under Autoremove2x2", "w"),
             click(
-                "raise corner under Autoremove2x2 (two_pass+indirect)",
+                "raise corner (101,97) under Autoremove2x2 (two_pass+indirect)",
                 *corner_at(1, 1),
             ),
-            # 7. Road bridge across flat (95, 95) (facing slopes at 94,95 & 96,95) and tunnel at (95, 92).
-            at_tile(key("landscaping: raise bridge abutments", "w"), 95, 95),
-            click("raise abutment corner (94,95)", *corner_at(-1, 0)),
+            # 6. 3-level recursive raise (1->4) at (97, 99) + legal map_height_limit=15 refusal at (66, 56).
+            at_tile(click("raise (97,99) 1->2", *corner_at(1, 1)), 96, 98),
+            click("raise (97,99) 2->3", *corner_at(1, 1)),
+            click("raise (97,99) 3->4 (recursive)", *corner_at(1, 1)),
+            at_tile(
+                click(
+                    "raise (66,56) 15->16 refused by map_height_limit=15",
+                    *corner_at(0, 0),
+                ),
+                66,
+                56,
+            ),
+            # 7. Road bridge across flat (95, 95) (abutments 94,95 & 96,95) and tunnel at (97, 92)..(99, 92).
+            at_tile(click("raise abutment corner (94,95)", *corner_at(-1, 0)), 95, 95),
             click("raise abutment corner (94,96)", *corner_at(-1, 1)),
             click("raise abutment corner (97,95)", *corner_at(2, 0)),
             click("raise abutment corner (97,96)", *corner_at(2, 1)),
-            click("raise tunnel corner (95,92)", *corner_at(0, -3)),
-            click("raise tunnel corner (95,93)", *corner_at(0, -2)),
-            click("raise tunnel corner (96,92)", *corner_at(1, -3)),
+            at_tile(click("raise tunnel corner (98,92)", *corner_at(0, 0)), 98, 92),
+            click("raise tunnel corner (98,93)", *corner_at(0, 1)),
+            click("raise tunnel corner (99,92)", *corner_at(1, 0)),
+            click("raise tunnel corner (99,93)", *corner_at(1, 1)),
             choose("open road toolbar", (MENUS["roads"], 11), 33),
             key("road toolbar: bridge", "b"),
-            drag(
-                "build road bridge across (94,95)..(96,95)",
-                tile_at(-1, 0),
-                tile_at(1, 0),
+            at_tile(
+                drag(
+                    "build road bridge across (94,95)..(96,95)",
+                    tile_at(-1, 0),
+                    tile_at(1, 0),
+                ),
+                95,
+                95,
             ),
             click("bridges: choose wooden bridge", 430, 304),
             key("road toolbar: tunnel", "t"),
-            click("build road tunnel at (94,92)", *tile_at(-1, -3)),
+            at_tile(click("build road tunnel at (97,92)", *tile_at(-1, 0)), 98, 92),
             key("close road toolbar", "delete"),
             key("open landscaping for bridge/tunnel middle damage", "l"),
             key("landscaping: raise land under bridge middle", "w"),
-            click("raise under bridge (95,95) refused", *corner_at(0, 0)),
+            at_tile(
+                click("raise under bridge (95,95) refused", *corner_at(0, 0)), 95, 95
+            ),
             key("landscaping: lower land above tunnel middle", "q"),
-            click("lower above tunnel (95,92) refused", *corner_at(0, -3)),
+            at_tile(
+                click("lower above tunnel (98,92) refused", *corner_at(0, 0)), 98, 92
+            ),
             # 8. Partial clear across clear (47, 31) + transmitter (47, 32) (CannotRemove).
             key("landscaping: demolish", "d"),
             at_tile(
@@ -17243,13 +17281,14 @@ industry_list = CTRL+SHIFT+J
         ),
         save=LATER_SAVE,
         newgrf_objects=True,
+        changed_by=_landscape_limits_save,
         changes={
             "DATE": {0: {"pause_mode": 1}},
             "VIEW": {0: {"zoom": 2}},
             "PATS": {
                 0: {
                     **PAUSED_WORK,
-                    "construction.map_height_limit": 6,
+                    "construction.map_height_limit": 15,
                     "construction.terraform_per_64k_frames": 0,
                     "construction.terraform_frame_burst": 500,
                     "construction.clear_per_64k_frames": 0,
@@ -17258,7 +17297,7 @@ industry_list = CTRL+SHIFT+J
             },
             "PLYR": {
                 0: {
-                    "money": 150,
+                    "money": 20000,
                     "current_loan": 0,
                     "terraform_limit": 2 << 16,
                     "clear_limit": 0,
@@ -17267,6 +17306,7 @@ industry_list = CTRL+SHIFT+J
         },
         files=CLEAR_CONSOLE,
         check_save=lambda path: _check_landscape_limits(path),
+        compared_saves=("autoremove_built.sav", "limits_reload.sav"),
         witnesses=(
             ("landscape_cmd", ("recursive", "two_pass", "indirect", "partial")),
         ),
@@ -17508,7 +17548,8 @@ industry_list = CTRL+SHIFT+J
             key("landscaping: demolish airport", "d"),
             click("airport-remove City Airport at (144,228)", *tile_at(0, 0)),
             key("close landscaping", "delete"),
-            # 3. Switch to Company 1: build 1 WaterBeacon at (4,8), remove rail & roadstop.
+            # 3. Switch to Company 1: build 1 WaterBeacon at (4,8), remove roadstop (keep rail
+            #    station (22,31) alive for takeover preserve, direct rail-remove, and stop_ai remove).
             key("open cheats to switch to Company 1", "ctrl+alt+c"),
             click("cheats: switch to Company 1", 17, 63),
             click("cheats: close", 6, 28),
@@ -17521,9 +17562,8 @@ industry_list = CTRL+SHIFT+J
                 5,
             ),
             key("close object picker", "delete"),
-            key("open landscaping to demolish Company 1 stations", "l"),
-            key("landscaping: demolish Company 1 stations", "d"),
-            at_tile(click("rail-remove at (22,31)", *tile_at(0, 0)), 22, 31),
+            key("open landscaping to demolish Company 1 roadstop", "l"),
+            key("landscaping: demolish Company 1 roadstop", "d"),
             at_tile(click("roadstop-remove at (131,130)", *tile_at(0, 0)), 131, 130),
             key("close landscaping", "delete"),
             # 4. Switch back to Company 0: house-replace, house-clear, industry-terraform (lower), industry-clear.
@@ -17559,14 +17599,21 @@ industry_list = CTRL+SHIFT+J
                 text("", "anim_pre_takeover", 1),
             ),
             click("save dialog: click Save", 259, 373, 25),
-            # 6. Hostile takeover (station-preserve + object-preserve) -> save preserved.sav.
+            # 6. Hostile takeover (rail station-preserve + object-preserve) -> save preserved.sav.
             choose("companies menu: open AI company 1", (MENUS["companies"], 11), 38),
             click("company 1: open hostile takeover dialog", 368, 184),
             click("buy company: click Yes", 225, 365),
             by_console("save preserved takeover state", "save preserved"),
-            # 7. Reload anim_pre_takeover.sav (row 2 y=194 since preserved.sav is newer at y=184) & stop_ai 2.
+            # 7. Directly demolish acquired rail station (22,31) (rail-remove) -> save rail_removed.sav.
+            key("open landscaping to demolish acquired rail station", "l"),
+            key("landscaping: demolish rail station", "d"),
+            at_tile(click("rail-remove at (22,31)", *tile_at(0, 0)), 22, 31),
+            key("close landscaping", "delete"),
+            by_console("save post-rail-remove state", "save rail_removed"),
+            # 8. Reload anim_pre_takeover.sav (row 2 y=204 under rail_removed/preserved) & stop_ai 2
+            #    (rail station-remove + object-remove).
             choose("save menu: open Load Game", (MENUS["save"], 11), 38),
-            double_click("load dialog: load anim_pre_takeover.sav", 180, 194, 30),
+            double_click("load dialog: load anim_pre_takeover.sav", 180, 204, 30),
             by_console("delete AI company 1 via stop_ai 2", "stop_ai 2"),
         ),
         (
@@ -17584,6 +17631,7 @@ industry_list = CTRL+SHIFT+J
         changed_by=_animation_lifecycle_save,
         files=CLEAR_CONSOLE,
         check_save=lambda path: _check_animation_lifecycle(path),
+        compared_saves=("anim_pre_takeover.sav", "preserved.sav", "rail_removed.sav"),
     ),
 }
 
@@ -18660,20 +18708,66 @@ def _check_bankrupt_water(save: Path) -> list[str]:
     return problems
 
 
+def _check_landscape_terrain(post_chunks: savegame.Chunks) -> list[str]:
+    problems: list[str] = []
+    mapt, maph = post_chunks["MAPT"]["raw"], post_chunks["MAPH"]["raw"]
+    if (mapt[96 * 128 + 100] >> 4) != 0 or maph[97 * 128 + 101] != 2:
+        problems.append(
+            f"Autoremove2x2 (100,96) not auto-cleared/raised: tt={mapt[96 * 128 + 100] >> 4}, h(101,97)={maph[97 * 128 + 101]}"
+        )
+    if maph[56 * 128 + 66] != 15:
+        problems.append(
+            f"map_height_limit peak (66,56) expected height 15, got {maph[56 * 128 + 66]}"
+        )
+    for label, x, y in (
+        ("bridge north", 94, 95),
+        ("bridge south", 96, 95),
+        ("tunnel west", 97, 92),
+        ("tunnel east", 99, 92),
+    ):
+        if (mapt[y * 128 + x] >> 4) != 9:
+            problems.append(
+                f"{label} ({x},{y}) expected MP_TUNNELBRIDGE (9), got {mapt[y * 128 + x] >> 4}"
+            )
+    if maph[92 * 128 + 98] != 2:
+        problems.append(
+            f"tunnel middle (98,92) expected height 2 after refused lower, got {maph[92 * 128 + 98]}"
+        )
+    return problems
+
+
 def _check_landscape_limits(save: Path) -> list[str]:
     problems: list[str] = []
-    pre_path = save.parents[1] / "limits_reload.sav"
-    if not pre_path.is_file():
-        return [f"missing pre-reload save {pre_path.name}"]
+    save_dir = save.parents[1]
+    pre_path = save_dir / "limits_reload.sav"
+    built_path = save_dir / "autoremove_built.sav"
+    for req in (pre_path, built_path):
+        if not req.is_file():
+            return [f"missing checkpoint save {req.name}"]
+
+    built_chunks = savegame.read_save(built_path)
+    built_mapt = built_chunks["MAPT"]["raw"]
+    built_maph = built_chunks["MAPH"]["raw"]
+    if (built_mapt[96 * 128 + 100] >> 4) != 10:
+        problems.append(
+            f"autoremove_built.sav: Autoremove2x2 (100,96) expected MP_OBJECT (10), got {built_mapt[96 * 128 + 100] >> 4}"
+        )
+    if built_maph[97 * 128 + 93] != 2 or built_maph[97 * 128 + 94] != 1:
+        problems.append(
+            f"autoremove_built.sav: low-cash CmdLevelLand expected partial raise h(93,97)=2 h(94,97)=1, "
+            f"got ({built_maph[97 * 128 + 93]}, {built_maph[97 * 128 + 94]})"
+        )
+
     pre = savegame.rows(savegame.read_save(pre_path), "PLYR")[0]
-    post = savegame.rows(savegame.read_save(save), "PLYR")[0]
+    post_chunks = savegame.read_save(save)
+    post = savegame.rows(post_chunks, "PLYR")[0]
     for field_name in ("money", "terraform_limit", "clear_limit"):
         before, after = pre[field_name], post[field_name]
         if not (0 < after < before):
             problems.append(
                 f"PLYR[0].{field_name} did not survive reload and decrement: before={before}, after={after}"
             )
-    return problems
+    return problems + _check_landscape_terrain(post_chunks)
 
 
 def _check_object_psa(chunks: savegame.Chunks) -> list[str]:
@@ -18759,54 +18853,96 @@ def _check_object_callbacks(save: Path) -> list[str]:
     return problems + _check_object_psa(chunks)
 
 
-def _check_animation_lifecycle(save: Path) -> list[str]:
+def _swap_remove_tile(queue: tuple[int, ...], tile: int) -> tuple[int, ...]:
+    if tile not in queue:
+        return ()
+    items = list(queue)
+    items[items.index(tile)] = items[-1]
+    items.pop()
+    return tuple(items)
+
+
+def _check_animation_checkpoint(
+    label: str,
+    path: Path,
+    expected_anit: tuple[int, ...],
+    expected_states: tuple[int, int, int | None],
+) -> list[str]:
+    rail_state, obj_state, rail_owner = expected_states
     problems: list[str] = []
-    preserved_path = save.parents[1] / "preserved.sav"
-    if not preserved_path.is_file():
-        return [f"missing {preserved_path.name}"]
-
-    # All immediate deletes (house-replace, house-clear, industry-clear, rail-remove,
-    # roadstop-remove, airport-remove, object-clear) swap-remove their tile from ANIT
-    # and clear MAPE to None (0). industry-terraform (autoslope) preserves INDY[0] (239,76).
-    indy_kept = ANIM_SEED_TILES[2]
-    dock_tile = ANIM_SEED_TILES[6]
-    removed_before_checkpoint = (
-        ANIM_SEED_TILES[0],  # house-replace
-        ANIM_SEED_TILES[1],  # house-clear
-        ANIM_SEED_TILES[3],  # industry-clear
-        ANIM_SEED_TILES[4],  # rail-remove
-        ANIM_SEED_TILES[5],  # roadstop-remove
-        ANIM_OBJ_CLEAR,  # object-clear
+    indy_kept, rail_tile = ANIM_SEED_TILES[2], ANIM_SEED_TILES[5]
+    removed_before = (
+        *ANIM_SEED_TILES[:2],
+        ANIM_SEED_TILES[3],
+        ANIM_SEED_TILES[4],
+        ANIM_OBJ_CLEAR,
     )
-
-    for label, path, expect_c1_alive in (
-        ("preserved", preserved_path, True),
-        ("deleted", save, False),
-    ):
-        chunks = savegame.read_save(path)
-        anit = tuple(savegame.rows(chunks, "ANIT")[0]["tiles"])
-        mape = chunks["MAPE"]["raw"]
-        expected_set = {indy_kept, *ANIM_SURVIVORS} | (
-            {dock_tile, ANIM_OBJ_C1} if expect_c1_alive else set()
+    chunks = savegame.read_save(path)
+    anit = tuple(savegame.rows(chunks, "ANIT")[0]["tiles"])
+    mape = chunks["MAPE"]["raw"]
+    if anit != expected_anit:
+        problems.append(f"{label}: ordered ANIT {anit} != expected {expected_anit}")
+    for survivor in (indy_kept, *ANIM_SURVIVORS):
+        if (mape[survivor] & 3) != ANIM_ANIMATED or anit.count(survivor) != 1:
+            problems.append(
+                f"{label}: survivor {survivor} state={mape[survivor] & 3} count={anit.count(survivor)}"
+            )
+    for tile in removed_before:
+        if (mape[tile] & 3) != ANIM_NONE:
+            problems.append(
+                f"{label}: removed tile {tile} expected None(0), got {mape[tile] & 3}"
+            )
+    if (mape[rail_tile] & 3) != rail_state:
+        problems.append(
+            f"{label}: rail {rail_tile} state={mape[rail_tile] & 3} != {rail_state}"
         )
-        if set(anit) != expected_set or len(anit) != len(expected_set):
-            problems.append(f"{label}: ANIT {anit} expected set {sorted(expected_set)}")
-        for survivor in (indy_kept, *ANIM_SURVIVORS):
-            if (mape[survivor] & 3) != ANIM_ANIMATED or anit.count(survivor) != 1:
-                problems.append(
-                    f"{label}: survivor {survivor} state={mape[survivor] & 3} count={anit.count(survivor)}"
-                )
-        for tile in removed_before_checkpoint:
-            if (mape[tile] & 3) != ANIM_NONE:
-                problems.append(
-                    f"{label}: removed tile {tile} expected None(0), got {mape[tile] & 3}"
-                )
-        c1_state = ANIM_ANIMATED if expect_c1_alive else ANIM_NONE
-        for name, tile in (("dock", dock_tile), ("company-1 object", ANIM_OBJ_C1)):
-            if (mape[tile] & 3) != c1_state:
-                problems.append(
-                    f"{label}: {name} {tile} state={mape[tile] & 3} != {c1_state}"
-                )
+    if (
+        rail_owner is not None
+        and (chunks["MAPO"]["raw"][rail_tile] & 0x1F) != rail_owner
+    ):
+        problems.append(
+            f"{label}: rail {rail_tile} owner={chunks['MAPO']['raw'][rail_tile] & 0x1F} != {rail_owner}"
+        )
+    if (mape[ANIM_OBJ_C1] & 3) != obj_state:
+        problems.append(
+            f"{label}: company-1 object {ANIM_OBJ_C1} state={mape[ANIM_OBJ_C1] & 3} != {obj_state}"
+        )
+    return problems
+
+
+def _check_animation_lifecycle(save: Path) -> list[str]:
+    save_dir = save.parents[1]
+    pre_path = save_dir / "anim_pre_takeover.sav"
+    preserved_path = save_dir / "preserved.sav"
+    rail_removed_path = save_dir / "rail_removed.sav"
+    for req in (pre_path, preserved_path, rail_removed_path):
+        if not req.is_file():
+            return [f"missing {req.name}"]
+
+    indy_kept, rail_tile = ANIM_SEED_TILES[2], ANIM_SEED_TILES[5]
+    pre_anit = tuple(savegame.rows(savegame.read_save(pre_path), "ANIT")[0]["tiles"])
+    expected_alive = {indy_kept, *ANIM_SURVIVORS, rail_tile, ANIM_OBJ_C1}
+    problems: list[str] = []
+    if set(pre_anit) != expected_alive or len(pre_anit) != len(expected_alive):
+        problems.append(
+            f"pre_takeover: ANIT {pre_anit} expected set {sorted(expected_alive)}"
+        )
+
+    expected_rail_removed = _swap_remove_tile(pre_anit, rail_tile)
+    expected_after_stop = _swap_remove_tile(expected_rail_removed, ANIM_OBJ_C1)
+    for label, path, expected_anit, expected_states in (
+        ("preserved", preserved_path, pre_anit, (ANIM_ANIMATED, ANIM_ANIMATED, 0)),
+        (
+            "rail_removed",
+            rail_removed_path,
+            expected_rail_removed,
+            (ANIM_NONE, ANIM_ANIMATED, None),
+        ),
+        ("deleted", save, expected_after_stop, (ANIM_NONE, ANIM_NONE, None)),
+    ):
+        problems += _check_animation_checkpoint(
+            label, path, expected_anit, expected_states
+        )
     return problems
 
 
