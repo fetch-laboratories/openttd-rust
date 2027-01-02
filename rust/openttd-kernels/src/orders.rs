@@ -3938,7 +3938,7 @@ pub(crate) fn reverse_train_direction(v: VehicleRef, s: &Leaves) {
     let c = s.scheduler();
     let veh_id = v.index();
     crate::command::command_do_discard(
-        s.shared(),
+        s.shared().command_services(),
         DoCommandFlags::from_element(DoCommandFlag::Execute),
         |out, flags| {
             crate::train::cmd_reverse_train_direction(
@@ -5948,7 +5948,7 @@ pub(crate) fn cmd_bulk_change_timetable(
             let order = order_in(list, order_number);
             if order.is_some_and(|order| !order.view().is_type(OrderType::OT_IMPLICIT)) {
                 crate::command::command_do_discard(
-                    s.shared(),
+                    s.shared().command_services(),
                     DoCommandFlags::from_element(DoCommandFlag::Execute),
                     |out, flags| {
                         cmd_change_timetable(
@@ -6566,7 +6566,7 @@ fn order_backup_do_restore(ob: OrderBackupRef, v: VehicleRef, s: &Leaves) {
     /* If we had shared orders, recover that */
     if let Some(clone) = ob.clone_vehicle() {
         crate::command::command_do_discard(
-            s.shared(),
+            s.shared().command_services(),
             DoCommandFlags::from_element(DoCommandFlag::Execute),
             |out, flags| {
                 cmd_clone_order(
@@ -6614,7 +6614,7 @@ fn order_backup_do_restore(ob: OrderBackupRef, v: VehicleRef, s: &Leaves) {
     let groups = s.maintenance_groups();
     let id = v.index();
     crate::command::command_do_discard(
-        s.shared(),
+        s.shared().command_services(),
         DoCommandFlags::from_element(DoCommandFlag::Execute),
         |out, flags| {
             crate::fleet::cmd_add_vehicle_group(

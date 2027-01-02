@@ -205,6 +205,18 @@ impl Services {
         unsafe { &*(self.vehicles)() }
     }
 
+    /// The command table, via the process-lifetime station command table.
+    #[expect(
+        unsafe_code,
+        reason = "a reference to the process-lifetime command table"
+    )]
+    #[must_use]
+    pub(crate) fn command_services(&self) -> &'static CommandServices {
+        // SAFETY: The module's contract: C++ returns the process-lifetime station command table,
+        // whose `command` pointer names the process-lifetime command table.
+        unsafe { &*(&*(self.station_commands)()).command }
+    }
+
     /// The sprite-group table.
     #[allow(
         unsafe_code,

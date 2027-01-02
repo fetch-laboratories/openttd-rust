@@ -225,7 +225,7 @@ pub(crate) fn show_newgrf_vehicle_error(
                 PauseMode::Normal
             };
             command_do_discard(
-                shared(),
+                shared().command_services(),
                 DoCommandFlags::from_element(DoCommandFlag::Execute),
                 |out, flags| CmdPause { mode, pause: true }.proc(out, flags),
             );

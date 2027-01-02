@@ -205,17 +205,12 @@ fn command_do_unwinding<T: Default>(
 }
 
 /// `Command<cmd>::Do(flags, args)` around the Rust procedure `body` of a command with no tile
-/// argument, whose result each caller discards. The shared table's `station_commands` getter
-/// gives the command table.
-#[expect(unsafe_code, reason = "the process-lifetime station command table")]
+/// argument, whose result each caller discards.
 pub(crate) fn command_do_discard(
-    shared: &crate::services::Services,
+    command: &CommandServices,
     flags: DoCommandFlags,
     mut body: impl FnMut(&mut CommandCost, DoCommandFlags),
 ) {
-    // SAFETY: The getter returns the process-lifetime station command table, which names the
-    // process-lifetime command table.
-    let command = unsafe { &*(&*(shared.station_commands)()).command };
     with_cost(|out| {
         command_do(
             command,

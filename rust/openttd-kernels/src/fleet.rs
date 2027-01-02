@@ -653,16 +653,16 @@ pub(crate) fn cmd_delete_group(
         return cmd_error(cost);
     };
 
-    let shared = w.shared();
+    let command = w.shared().command_services();
     /* Remove all vehicles from the group */
-    crate::command::command_do_discard(shared, flags, |cost, flags| {
+    crate::command::command_do_discard(command, flags, |cost, flags| {
         cmd_remove_all_vehicles_group(w, cost, flags, CmdRemoveAllVehiclesGroup { group_id });
     });
 
     /* Delete sub-groups, using a copy to avoid invalid iteration. */
     let children = g.children_copy();
     for childgroup in children {
-        crate::command::command_do_discard(shared, flags, |cost, flags| {
+        crate::command::command_do_discard(command, flags, |cost, flags| {
             cmd_delete_group(
                 w,
                 cost,
@@ -1095,19 +1095,23 @@ pub(crate) fn cmd_add_shared_vehicle_group(
                 while let Some(u) = v2 {
                     if u.group_id() != id_g {
                         let veh_id = u.index();
-                        crate::command::command_do_discard(shared, flags, |cost, flags| {
-                            cmd_add_vehicle_group(
-                                w,
-                                cost,
-                                flags,
-                                CmdAddVehicleGroup {
-                                    group_id: id_g,
-                                    veh_id,
-                                    add_shared: false,
-                                    vli: VehicleListIdentifier::default(),
-                                },
-                            );
-                        });
+                        crate::command::command_do_discard(
+                            shared.command_services(),
+                            flags,
+                            |cost, flags| {
+                                cmd_add_vehicle_group(
+                                    w,
+                                    cost,
+                                    flags,
+                                    CmdAddVehicleGroup {
+                                        group_id: id_g,
+                                        veh_id,
+                                        add_shared: false,
+                                        vli: VehicleListIdentifier::default(),
+                                    },
+                                );
+                            },
+                        );
                     }
                     v2 = crate::orders::next_shared(u);
                 }
@@ -1165,19 +1169,23 @@ pub(crate) fn cmd_remove_all_vehicles_group(
 
                 /* Add The Vehicle to the default group */
                 let veh_id = v.index();
-                crate::command::command_do_discard(shared, flags, |cost, flags| {
-                    cmd_add_vehicle_group(
-                        w,
-                        cost,
-                        flags,
-                        CmdAddVehicleGroup {
-                            group_id: GroupID::DEFAULT_GROUP,
-                            veh_id,
-                            add_shared: false,
-                            vli: VehicleListIdentifier::default(),
-                        },
-                    );
-                });
+                crate::command::command_do_discard(
+                    shared.command_services(),
+                    flags,
+                    |cost, flags| {
+                        cmd_add_vehicle_group(
+                            w,
+                            cost,
+                            flags,
+                            CmdAddVehicleGroup {
+                                group_id: GroupID::DEFAULT_GROUP,
+                                veh_id,
+                                add_shared: false,
+                                vli: VehicleListIdentifier::default(),
+                            },
+                        );
+                    },
+                );
             }
         }
 
