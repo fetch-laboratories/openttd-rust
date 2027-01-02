@@ -1,12 +1,10 @@
 """Whether a conflict in a list of rows was resolved as a merge of its rows.
 
-Every port of a window adds rows to the same few lists, so two ports conflict there
-although neither touches the other's rows (#1699). Their order says nothing, so rows put
-in their sorted places are as safe as one side after the other, and a row that one side
-removed and the other left alone goes, as it does where no neighbour changed. A row is a
-whole item of the list, over as many lines as it takes. Code that is no such row, a row
-that both sides changed, or that one changed and the other removed, and a name that both
-define in two ways are a reviewer's.
+Concurrent ports add and remove rows in the same shared lists, baselines, registries,
+CMake file lists and FFI headers, so two ports conflict there although neither touches
+the other's rows (#1699, #1442). A row is a whole item of the list, over as many lines
+as it takes. Code that is no such row, a row that both sides changed, or that one
+changed and the other removed, and a name that both define in two ways are a reviewer's.
 
 `one_name_a_line` writes imports so that each name is a row. rustfmt fills the lines of a
 list in braces, and one name more moves every name behind it.
@@ -18,29 +16,116 @@ import re
 import subprocess
 import tempfile
 from collections.abc import Iterable, Iterator
+from dataclasses import dataclass
 from itertools import groupby
 from pathlib import Path
 from typing import TypeVar
 
+# Optional leading Rust attribute(s) like `#[cfg(...)] ` folded onto the row.
+ATTR = r"(?:#\[[^\]]+\] )*"
+# Optional leading C/C++ doc comment(s) (`/// ...` or `/** ... */`) folded onto the row.
+CPP_DOC = r"(?:(?:/\*\*.*?\*/|///.*) )*"
+
 # What a row defines is its group `key`. Rows are matched with their line breaks and
 # indentation folded to one space.
 USE = re.compile(
-    r"(?:pub(?:\(crate\))? )?use (?:[\w#]+::)*(?:[\w#]+ as )?(?P<key>[\w#]+);"
+    rf"{ATTR}(?:pub(?:\(crate\))? )?use (?:[\w#]+::)*(?:[\w#]+ as )?(?P<key>[\w#]+);"
 )
-MODULE = re.compile(r"(?:pub )?(?P<key>mod \w+);")
-DESCRIPTION = re.compile(r'\( ?(?P<key>"\w+\.cpp", \d+), &[\w:]+(?:\[\d+\])?,? ?\),')
-WINDOW = re.compile(r"(?P<key>\w+): \w+(?:::\w+)+,")
+MODULE = re.compile(rf"{ATTR}(?:pub )?(?P<key>mod \w+);")
+DESCRIPTION = re.compile(
+    rf'{ATTR}\( ?(?P<key>"\w+\.cpp", \d+), &[\w:]+(?:\[\d+\])?,? ?\),'
+)
+WINDOW = re.compile(rf"{ATTR}(?P<key>\w+): \w+(?:::\w+)+,")
 OPENER = re.compile(
-    r'(?:/// .* )?pub (?P<key>\w+): extern "C" fn\([^;{}]*\)(?: -> \w+)?,'
+    rf'{ATTR}(?:/// .* )?pub (?P<key>\w+): extern "C" fn\([^;{{}}]*\)(?: -> \w+)?,'
 )
+INCLUDE = re.compile(r'#include (?P<key>"[^"]+"|<[^>]+>)')
 INITIALIZER = re.compile(r"\.(?P<key>\w+) = \[\]\([^{}]*\{.*\},")
+
+# Cross-phase shared lists, baselines, registries, CMake file lists and FFI headers.
+KEPT_FIXTURE = re.compile(r"(?P<key>[^|#\s]+\s*\|\s*[^|#\s]+)\s*\|.*")
+BASELINE_ROW = re.compile(r"(?P<key>[^|#\s]+)(?:\s*\|.*)?")
+SCENARIO_ROW = re.compile(r"(?P<key>[a-z0-9][a-z0-9_-]*)")
+PY_MODULE_ROW = re.compile(r"(?P<key>[a-z][a-z0-9_]*),")
+PY_SCRIPT_FIELD = re.compile(
+    r"(?:(?:# [^\n]* )*)?(?P<key>[a-z][a-z0-9_]*): [^=\n]+ = "
+    r"(?:False|True|None|\(\)|\"\"|0|field\(default_factory=dict\))"
+)
+CMAKE_FILE_ROW = re.compile(
+    r"(?P<key>[\w./-]+\.(?:c|cc|cpp|cxx|h|hpp|hh|inc|mm|m|rc|natvis|sq|txt|ini))"
+)
+FFI_FWD_DECL = re.compile(
+    rf"{CPP_DOC}(?P<key>(?:struct|class|enum(?:\s+class)?)\s+\w+)(?:\s*:\s*[\w:]+)?;"
+)
+FFI_EXTERN_VAR = re.compile(rf"{CPP_DOC}extern\s+[^;{{}}]*?\b(?P<key>\w+)(?:\[\d*\])?;")
+FFI_FN_DECL = re.compile(
+    rf"{CPP_DOC}(?:(?:const|unsigned|signed|struct|enum|static|extern)\s+)*"
+    r"[\w:]+(?:\s*[*&]+|\s+)(?:OPENTTD_RUST_CALL\s+)?(?P<key>\w+)\s*\([^{};]*\)"
+    r"(?:\s*noexcept)?\s*;"
+)
+
+
+@dataclass(frozen=True)
+class ListSpec:
+    forms: tuple[re.Pattern[str], ...]
+    line_based: bool = False
+    sorted_output: bool = True
+    rust_imports: bool = False
+    allow_blank: bool = False
+    python_fields: bool = False
+
+
 ROWS = {
     "rust/openttd-gui/src/lib.rs": (USE, MODULE, DESCRIPTION, WINDOW),
     "rust/openttd-gui/src/toolbar_gui.rs": (USE,),
     "rust/openttd-kernels/src/gui_api.rs": (USE,),
     "rust/openttd-kernels/src/window_openers.rs": (USE, OPENER),
-    "src/rust/window_openers.cpp": (INITIALIZER,),
+    "src/rust/window_openers.cpp": (INCLUDE, INITIALIZER),
 }
+SPECS: dict[str, ListSpec] = {
+    "rust/openttd-gui/src/lib.rs": ListSpec(
+        ROWS["rust/openttd-gui/src/lib.rs"], rust_imports=True
+    ),
+    "rust/openttd-gui/src/toolbar_gui.rs": ListSpec(
+        ROWS["rust/openttd-gui/src/toolbar_gui.rs"], rust_imports=True
+    ),
+    "rust/openttd-kernels/src/gui_api.rs": ListSpec(
+        ROWS["rust/openttd-kernels/src/gui_api.rs"], rust_imports=True
+    ),
+    "rust/openttd-kernels/src/window_openers.rs": ListSpec(
+        ROWS["rust/openttd-kernels/src/window_openers.rs"], rust_imports=True
+    ),
+    "src/rust/window_openers.cpp": ListSpec(ROWS["src/rust/window_openers.cpp"]),
+    "tools/kept-fixture-exports.txt": ListSpec((KEPT_FIXTURE,), line_based=True),
+    "tools/uncalled-export-baseline.txt": ListSpec((BASELINE_ROW,), line_based=True),
+    "tools/uncalled-free-function-baseline.txt": ListSpec(
+        (BASELINE_ROW,), line_based=True
+    ),
+    "tools/uncalled-function-baseline.txt": ListSpec((BASELINE_ROW,), line_based=True),
+    "tools/orphan-export-baseline.txt": ListSpec((BASELINE_ROW,), line_based=True),
+    "tools/rebound-callee-baseline.txt": ListSpec((BASELINE_ROW,), line_based=True),
+    "tools/simulation/memory-check.txt": ListSpec(
+        (SCENARIO_ROW,), line_based=True, sorted_output=False
+    ),
+    "tools/simulation/memcheck.txt": ListSpec(
+        (SCENARIO_ROW,), line_based=True, sorted_output=False
+    ),
+    "tools/simulation/registry.py": ListSpec(
+        (PY_MODULE_ROW,), line_based=True, sorted_output=False
+    ),
+    "tools/simulation/gui.py": ListSpec(
+        (PY_SCRIPT_FIELD,), sorted_output=False, python_fields=True
+    ),
+    "tools/migration/windows-abi.cpp": ListSpec(
+        (INCLUDE,), line_based=True, sorted_output=False
+    ),
+}
+CMAKE_SPEC = ListSpec((CMAKE_FILE_ROW,), line_based=True, sorted_output=False)
+FFI_SPEC = ListSpec(
+    (INCLUDE, FFI_FWD_DECL, FFI_EXTERN_VAR, FFI_FN_DECL),
+    sorted_output=False,
+    allow_blank=True,
+)
 # The style `diff3` shows what both sides started from.
 STARTS = tuple(re.compile(rf"{re.escape(c)}{{7}}(?: .*)?") for c in "<|=>")
 
@@ -49,15 +134,100 @@ Value = TypeVar("Value")
 Row = tuple[str, ...]  # Its lines.
 
 
-def rows(lines: Iterable[str], forms: tuple[re.Pattern[str], ...]) -> dict[str, Row]:
-    """The rows by what they define; ValueError if the lines are anything else."""
+def spec_for(path: str) -> ListSpec | None:
+    """List specification for `path`, or None if `path` is not a known row list."""
+    if path in SPECS:
+        return SPECS[path]
+    if path == "src/CMakeLists.txt" or (
+        path.startswith("src/") and path.endswith("/CMakeLists.txt")
+    ):
+        return CMAKE_SPEC
+    if path.startswith("src/rust/") and path.endswith("_ffi.h"):
+        return FFI_SPEC
+    return None
+
+
+def _line_rows(
+    lines: Iterable[str], forms: tuple[re.Pattern[str], ...]
+) -> dict[str, Row]:
+    found: dict[str, Row] = {}
+    for line in lines:
+        stripped = line.strip()
+        if not stripped:
+            raise ValueError("blank line in line-based list")
+        match = next((m for form in forms if (m := form.fullmatch(stripped))), None)
+        if match is None or match["key"] in found:
+            raise ValueError(f"no row of its own: {stripped}")
+        found[match["key"]] = (line,)
+    return found
+
+
+def _pending_prefix(held: list[str], line: str) -> bool:
+    stripped = line.lstrip()
+    if stripped.startswith(("//", "#[")):
+        return True
+    if stripped.startswith("/*") and "*/" not in stripped:
+        return True
+    text = " ".join(part.strip() for part in held)
+    if text.count("/*") > text.count("*/"):
+        return True
+    if (
+        held
+        and held[0].lstrip().startswith("#[")
+        and text.count("[") != text.count("]")
+    ):
+        return True
+    return False
+
+
+def _python_field_rows(
+    lines: Iterable[str], forms: tuple[re.Pattern[str], ...]
+) -> dict[str, Row]:
     found: dict[str, Row] = {}
     held: list[str] = []
     for line in lines:
+        if not line.startswith("    "):
+            raise ValueError(f"not a Script field: {line.strip()}")
         held.append(line)
+        if line.lstrip().startswith("#"):
+            continue
         text = " ".join(part.strip() for part in held)
-        documentation = line.lstrip().startswith("//")
-        if documentation or not line.rstrip().endswith((",", ";")):
+        if any(text.count(a) != text.count(b) for a, b in ("()", "{}", "[]")):
+            continue
+        match = next((m for form in forms if (m := form.fullmatch(text))), None)
+        if match is None or match["key"] in found:
+            raise ValueError(f"no row of its own: {text}")
+        found[match["key"]] = tuple(held)
+        held = []
+    if held:
+        raise ValueError(f"part of a row: {' '.join(held).strip()}")
+    return found
+
+
+def rows(
+    lines: Iterable[str],
+    forms: tuple[re.Pattern[str], ...],
+    *,
+    line_based: bool = False,
+    allow_blank: bool = False,
+    python_fields: bool = False,
+) -> dict[str, Row]:
+    """The rows by what they define; ValueError if the lines are anything else."""
+    if line_based:
+        return _line_rows(lines, forms)
+    if python_fields:
+        return _python_field_rows(lines, forms)
+    found: dict[str, Row] = {}
+    held: list[str] = []
+    for line in lines:
+        if allow_blank and not held and not line.strip():
+            continue
+        held.append(line)
+        if _pending_prefix(held, line):
+            continue
+        text = " ".join(part.strip() for part in held)
+        is_include = line.lstrip().startswith("#include ")
+        if not is_include and not line.rstrip().endswith((",", ";")):
             continue
         if any(text.count(a) != text.count(b) for a, b in ("()", "{}", "[]")):
             continue
@@ -219,7 +389,8 @@ def merges_items(path: str, texts: list[str]) -> bool:
     """Whether the imports and modules of the last of the four files, ours, the start of
     both, theirs and the resolution, are the merge of those of the others, wherever in the
     file they stand."""
-    if not path.endswith(".rs"):
+    spec = spec_for(path)
+    if spec is None or not spec.rust_imports:
         return True
     try:
         ours, start, theirs, resolved = map(declared, texts)
@@ -231,35 +402,84 @@ def merges_items(path: str, texts: list[str]) -> bool:
 def merged_rows(path: str, texts: list[str]) -> bool:
     """Whether the last of the four files of `merges_items` is the merge of one of the
     lists, row by row where the sides conflict, however each file wraps its imports."""
-    if not merges_items(path, texts):
+    spec = spec_for(path)
+    if spec is None or not merges_items(path, texts):
         return False
-    if path.endswith(".rs"):
+    if spec.rust_imports:
         texts = [one_name_a_line(text) for text in texts]
     left = conflicted(*texts[:3]).splitlines()
     return keeps_all(path, left, texts[3].splitlines())
 
 
-def owns_next(line: str) -> bool:
+def owns_next(
+    line: str, *, line_based: bool = False, python_fields: bool = False
+) -> bool:
     """Whether the line is an attribute or a comment, which belongs to the row after it."""
-    return line.lstrip().startswith(("#[", "//"))
+    if line_based:
+        return False
+    if python_fields:
+        return line.lstrip().startswith("#")
+    return line.lstrip().startswith(("#[", "//", "/**"))
+
+
+def _consume_conflict(
+    resolved: list[str], end: int, needed: int, allow_blank: bool
+) -> int:
+    if not allow_blank:
+        return end + needed
+    at, seen = end, 0
+    while at < len(resolved) and seen < needed:
+        if resolved[at].strip():
+            seen += 1
+        at += 1
+    return at
 
 
 def keeps_all(path: str, left: list[str], resolved: list[str]) -> bool:
     """Whether `resolved`, the lines of the whole file, is `left` with the merge of the rows
     in place of each conflict, and nothing else."""
-    forms = ROWS[path]
+    spec = spec_for(path)
+    if spec is None:
+        return False
     at = 0
     try:
         for before, parts in sections(left):
             end = at + len(before)
-            owned = parts and before and owns_next(before[-1])
+            owned = (
+                parts
+                and before
+                and owns_next(
+                    before[-1],
+                    line_based=spec.line_based,
+                    python_fields=spec.python_fields,
+                )
+            )
             if owned or resolved[at:end] != before:
                 return False
             at = end
             if parts:
-                both = merged(*(rows(part, forms) for part in parts))
-                at += sum(map(len, both.values()))
-                if rows(resolved[end:at], forms) != both:
+                both = merged(
+                    *(
+                        rows(
+                            part,
+                            spec.forms,
+                            line_based=spec.line_based,
+                            allow_blank=spec.allow_blank,
+                            python_fields=spec.python_fields,
+                        )
+                        for part in parts
+                    )
+                )
+                needed = sum(map(len, both.values()))
+                at = _consume_conflict(resolved, end, needed, spec.allow_blank)
+                parsed = rows(
+                    resolved[end:at],
+                    spec.forms,
+                    line_based=spec.line_based,
+                    allow_blank=spec.allow_blank,
+                    python_fields=spec.python_fields,
+                )
+                if parsed != both:
                     return False
     except ValueError:
         return False

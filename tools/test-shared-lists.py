@@ -154,6 +154,179 @@ class SharedListsTests(unittest.TestCase):
             text = (shared_lists.ROOT / path).read_text()
             self.assertEqual(shared_lists.shaped(text), text, path)
 
+    def test_phase6_shared_lists_and_debt_jsons_resolve_cleanly(self) -> None:
+        kept = "tools/kept-fixture-exports.txt"
+        mem = "tools/simulation/memory-check.txt"
+        cmake = "src/CMakeLists.txt"
+        reg = "tools/simulation/registry.py"
+        abi = "tools/migration/windows-abi.cpp"
+        ffi = "src/rust/sample_ffi.h"
+        gui = "tools/simulation/gui.py"
+        debt = "migration/clippy-debt.json"
+        start = {
+            kept: "# header\nexp_a | f.cpp | #736\nexp_b | f.cpp | #736\nexp_c | f.cpp | #736\n",
+            mem: "# header\nscen-a\nscen-b\nscen-c\n",
+            cmake: "add_files(\n    a.cpp\n    b.cpp\n    c.cpp\n)\n",
+            reg: "    from . import (\n        alpha,\n        beta,\n        gamma,\n    )\n",
+            abi: '#include "a.h"\n#include "b.h"\n#include "c.h"\n',
+            ffi: (
+                'extern "C" {\n'
+                "void OPENTTD_RUST_CALL fn_a();\n"
+                "void OPENTTD_RUST_CALL fn_b();\n"
+                "void OPENTTD_RUST_CALL fn_c();\n"
+                "}\n"
+            ),
+            gui: (
+                "@dataclass(frozen=True)\nclass Script:\n"
+                "    # Base field.\n    base_flag: bool = False\n"
+            ),
+            debt: shared_lists.dump_debt(
+                {
+                    "inventory_head": "aaa",
+                    "schema": 1,
+                    "version": "1.99.0",
+                    "sites": {"k1": [1], "k2": [1], "k3": [1]},
+                }
+            ),
+        }
+        ours = {
+            kept: "# header\nexp_b | f.cpp | #736\nexp_c | f.cpp | #736\n",
+            mem: "# header\nscen-b\nscen-c\n",
+            cmake: "add_files(\n    b.cpp\n    c.cpp\n)\n",
+            reg: "    from . import (\n        beta,\n        gamma,\n    )\n",
+            abi: '#include "b.h"\n#include "c.h"\n',
+            ffi: (
+                'extern "C" {\n'
+                "void OPENTTD_RUST_CALL fn_b();\n"
+                "void OPENTTD_RUST_CALL fn_c();\n"
+                "}\n"
+            ),
+            gui: (
+                "@dataclass(frozen=True)\nclass Script:\n"
+                "    # Base field.\n    base_flag: bool = False\n"
+                "    # Ours.\n    ours_flag: bool = False\n"
+            ),
+            debt: shared_lists.dump_debt(
+                {
+                    "inventory_head": "aaa",
+                    "schema": 1,
+                    "version": "1.99.0",
+                    "sites": {"k2": [1], "k3": [1]},
+                }
+            ),
+        }
+        theirs = {
+            kept: "# header\nexp_a | f.cpp | #736\nexp_c | f.cpp | #736\n",
+            mem: "# header\nscen-a\nscen-c\n",
+            cmake: "add_files(\n    a.cpp\n    c.cpp\n)\n",
+            reg: "    from . import (\n        alpha,\n        gamma,\n    )\n",
+            abi: '#include "a.h"\n#include "c.h"\n',
+            ffi: (
+                'extern "C" {\n'
+                "void OPENTTD_RUST_CALL fn_a();\n"
+                "void OPENTTD_RUST_CALL fn_c();\n"
+                "}\n"
+            ),
+            gui: (
+                "@dataclass(frozen=True)\nclass Script:\n"
+                "    # Base field.\n    base_flag: bool = False\n"
+                "    # Theirs.\n    theirs_flag: bool = False\n"
+            ),
+            debt: shared_lists.dump_debt(
+                {
+                    "inventory_head": "bbb",
+                    "schema": 1,
+                    "version": "1.99.0",
+                    "sites": {"k1": [1], "k3": [1]},
+                }
+            ),
+        }
+        code = self.merge(start, ours, theirs)
+        self.assertEqual(code, 0)
+        self.assertEqual(self.git("diff", "--name-only", "--diff-filter=U"), "")
+        self.assertEqual(self.text(kept), "# header\nexp_c | f.cpp | #736\n")
+        self.assertEqual(self.text(mem), "# header\nscen-c\n")
+        self.assertEqual(self.text(cmake), "add_files(\n    c.cpp\n)\n")
+        self.assertEqual(self.text(reg), "    from . import (\n        gamma,\n    )\n")
+        self.assertEqual(self.text(abi), '#include "c.h"\n')
+        self.assertEqual(
+            self.text(ffi), 'extern "C" {\nvoid OPENTTD_RUST_CALL fn_c();\n}\n'
+        )
+        self.assertIn("ours_flag: bool = False", self.text(gui))
+        self.assertIn("theirs_flag: bool = False", self.text(gui))
+        merged_debt = json.loads(self.text(debt))
+        self.assertEqual(merged_debt["inventory_head"], "bbb")
+        self.assertEqual(merged_debt["sites"], {"k3": [1]})
+
+    def test_debt_json_double_shrink_merges_and_growth_or_cmake_logic_is_left(
+        self,
+    ) -> None:
+        debt = "migration/clippy-debt.json"
+        cmake = "src/CMakeLists.txt"
+        # Double-shrink (ours shrank, theirs deleted; or both shrank comparably) merges cleanly.
+        d_start = shared_lists.dump_debt(
+            {
+                "inventory_head": "a",
+                "schema": 1,
+                "version": "1.99.0",
+                "sites": {"k1": [1, 1, 1, 1], "k2": [1, 1, 1]},
+            }
+        )
+        d_ours = shared_lists.dump_debt(
+            {
+                "inventory_head": "a",
+                "schema": 1,
+                "version": "1.99.0",
+                "sites": {"k1": [1, 1, 1], "k2": [1, 1]},
+            }
+        )
+        d_theirs = shared_lists.dump_debt(
+            {
+                "inventory_head": "b",
+                "schema": 1,
+                "version": "1.99.0",
+                "sites": {"k2": [1]},
+            }
+        )
+        self.assertEqual(
+            self.merge({debt: d_start}, {debt: d_ours}, {debt: d_theirs}), 0
+        )
+        self.assertEqual(json.loads(self.text(debt))["sites"], {"k2": [1]})
+        # Growth on one side + change on the other, or CMake logic conflict, stays unmerged.
+        self.setUp()
+        g_start = shared_lists.dump_debt(
+            {
+                "inventory_head": "a",
+                "schema": 1,
+                "version": "1.99.0",
+                "sites": {"k": [1, 1]},
+            }
+        )
+        g_ours = shared_lists.dump_debt(
+            {
+                "inventory_head": "a",
+                "schema": 1,
+                "version": "1.99.0",
+                "sites": {"k": [1, 1, 1]},
+            }
+        )
+        g_theirs = shared_lists.dump_debt(
+            {
+                "inventory_head": "b",
+                "schema": 1,
+                "version": "1.99.0",
+                "sites": {"k": [1]},
+            }
+        )
+        code = self.merge(
+            {debt: g_start, cmake: "if(FOO)\n    set(X 1)\nendif()\n"},
+            {debt: g_ours, cmake: "if(FOO)\n    set(X 2)\nendif()\n"},
+            {debt: g_theirs, cmake: "if(FOO)\n    set(X 3)\nendif()\n"},
+        )
+        self.assertEqual(code, 1)
+        unmerged = set(self.git("diff", "--name-only", "--diff-filter=U").splitlines())
+        self.assertEqual(unmerged, {debt, cmake})
+
 
 if __name__ == "__main__":
     unittest.main()
