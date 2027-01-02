@@ -3154,12 +3154,27 @@ while preload_cdll.SDL_PollEvent(ctypes.byref(ev)):
 preload_cdll.SDL_StopTextInput()
 print(json.dumps({"types": types, "pw_types": pw_types}))
 """
+            sdl_stub_rs = root / "sdl_stub.rs"
+            sdl_stub_rs.write_text(
+                '#[unsafe(no_mangle)] pub extern "C" fn SDL_StartTextInput() {}\n'
+                '#[unsafe(no_mangle)] pub extern "C" fn SDL_StopTextInput() {}\n'
+                '#[unsafe(no_mangle)] pub extern "C" fn SDL_PollEvent(_: *mut u8) -> i32 { 0 }\n'
+                '#[unsafe(no_mangle)] pub extern "C" fn SDL_GetKeyboardState(_: *mut i32) -> *const u8 {\n'
+                "    std::ptr::null()\n"
+                "}\n",
+                encoding="utf-8",
+            )
+            sdl_stub_so = preload.library(
+                sdl_stub_rs,
+                "sdl_stub",
+                root / "sdl-stub",
+                dict(os.environ),
+            )
             proc_client = subprocess.run(
                 [sys.executable, "-c", client_script],
                 env={
                     **os.environ,
-                    "LD_PRELOAD": f"{so_path}:libSDL2-2.0.so.0",
-                    "SDL_VIDEODRIVER": "offscreen",
+                    "LD_PRELOAD": f"{so_path}:{sdl_stub_so}",
                     "OPENTTD_NET_CLIENT_SYNC_LOG": "1",
                     "OPENTTD_NET_SDL_CMD_FILE": str(cmd_file),
                     "OPENTTD_NET_FAST_FORWARD": "1",
