@@ -83,20 +83,6 @@ impl WaterServices {
         // SAFETY: The table is immutable and lives for the process.
         unsafe { &*self.commands }
     }
-    /// `Command<CMD_LANDSCAPE_CLEAR>::Do(DoCommandFlag::Execute, tile).Succeeded()`.
-    fn landscape_clear_succeeded(&self, tile: TileIndex) -> bool {
-        crate::command::with_cost(|ret| {
-            crate::landscape_cmd::clear_command(
-                self.commands(),
-                ret,
-                tile,
-                crate::command_type::DoCommandFlags::from_element(
-                    crate::command_type::DoCommandFlag::Execute,
-                ),
-            );
-            ret.succeeded()
-        })
-    }
     fn rail_commands(&self) -> &crate::rail_cmd::RailCommandServices {
         // SAFETY: as `commands`.
         unsafe { &*self.rail_commands }
@@ -142,6 +128,23 @@ impl WaterServices {
         unsafe {
             CompanyInfrastructure::add_water(c.infrastructure(), delta);
         };
+    }
+}
+
+impl WaterServices {
+    /// `Command<CMD_LANDSCAPE_CLEAR>::Do(DoCommandFlag::Execute, tile).Succeeded()`.
+    fn landscape_clear_succeeded(&self, tile: TileIndex) -> bool {
+        crate::command::with_cost(|ret| {
+            crate::landscape_cmd::clear_command(
+                self.commands(),
+                ret,
+                tile,
+                crate::command_type::DoCommandFlags::from_element(
+                    crate::command_type::DoCommandFlag::Execute,
+                ),
+            );
+            ret.succeeded()
+        })
     }
 }
 
