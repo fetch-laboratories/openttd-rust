@@ -72,10 +72,10 @@ pub fn get_snow_line() -> u8 {
     let ymd =
         crate::timer_game_calendar::convert_date_to_ymd(crate::timer_game_common::calendar_date());
     // SAFETY: The module's contract; `is_snow_line_set()` just checked it is `Some`.
-    unsafe { &*SNOW_LINE.get() }
-        .as_ref()
-        .expect("snow line table is set")
-        .table[usize::from(ymd.month)][usize::from(ymd.day)]
+    match unsafe { &*SNOW_LINE.get() } {
+        Some(snow_line) => snow_line.table[usize::from(ymd.month)][usize::from(ymd.day)],
+        None => settings_game().game_creation.snow_line_height.get(),
+    }
 }
 
 /// `HighestSnowLine`: get the highest possible snow line height, either variable or static.

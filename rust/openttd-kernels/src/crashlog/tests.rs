@@ -303,7 +303,7 @@ fn check_section_crash(name: &'static str, driver: &'static CrashingVideoDriver)
         with_shared(&Shared {
             company_identity: panic_identity,
             ..SHARED
-        })
+        });
     };
     let end = crashed(name, services, || abort());
     assert_eq!(end.code, Some(2));
@@ -345,7 +345,7 @@ fn a_crash_outside_every_section_ends_the_handler() {
                 local_company: abort_company,
                 ..SHARED
             };
-            with_shared(&shared)
+            with_shared(&shared);
         },
         || abort(),
     );
@@ -363,7 +363,7 @@ fn a_crash_of_another_thread_inside_a_section_ends_the_handler() {
     });
     let services = || {
         crate::driver::testing::set_video_driver(&DRIVER);
-        with_shared(&SHARED)
+        with_shared(&SHARED);
     };
     let end = crashed(test_name(item), services, || abort());
     assert_eq!(end.code, Some(SERIOUSLY_WRONG));

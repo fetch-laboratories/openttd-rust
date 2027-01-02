@@ -113,7 +113,7 @@ impl WaterServices {
         unsafe { &*self.aircraft }
     }
     /// `InvalidateWaterRegion`.
-    pub(crate) fn invalidate_water_region(&self, s: &Services, tile: TileIndex) {
+    pub(crate) fn invalidate_water_region(s: &Services, tile: TileIndex) {
         let regions = crate::water_regions::regions();
         // SAFETY: `regions()` returns the current map's region owner, exclusively for this call.
         crate::water_regions::invalidate_water_region(unsafe { &mut *regions }, s, tile);
@@ -656,7 +656,7 @@ impl<'a> Flood<'a> {
             crate::signal::Signals::new(self.shared()).update_signals_in_buffer();
 
             WaterServices::check_possible_docking(self.shared(), target);
-            self.water.invalidate_water_region(self.shared(), target);
+            WaterServices::invalidate_water_region(self.shared(), target);
         }
 
         set_current_company(cur_company);

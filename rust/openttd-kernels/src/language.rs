@@ -734,6 +734,10 @@ mod tests {
         dir.write(&format!("lang/{name}"), &header.to_bytes());
     }
 
+    fn iso_of(picked: Option<&super::LanguageMetadata>) -> &[u8] {
+        isocode(&picked.expect("a pack was chosen").header).to_bytes()
+    }
+
     #[test]
     fn choose_language_follows_config_locale_and_fallback_order() {
         let dir = TestDir::new();
@@ -752,9 +756,6 @@ mod tests {
         }
         assert_eq!(languages().len(), 6);
 
-        fn iso_of(picked: Option<&super::LanguageMetadata>) -> &[u8] {
-            isocode(&picked.expect("a pack was chosen").header).to_bytes()
-        }
         // Config filename takes priority over locale and skips the finished check.
         assert_eq!(
             iso_of(choose_language(b"german_wip.lng", Some(b"pt_BR.UTF-8"))),

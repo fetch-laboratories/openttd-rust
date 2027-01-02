@@ -798,7 +798,7 @@ crate::abi::shared_records! {
 /// The methods of custom widget classes (`widget/custom.rs`). Each entry takes the widget first.
 /// `SetDirty` is not among them, as no such class overrides it.
 #[repr(C)]
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub struct CustomWidget {
     /// `AssignSizePosition(sizing, x, y, given_width, given_height, rtl)`.
     pub assign_size_position: extern "C" fn(*mut WidgetRecord, SizingType, i32, i32, u32, u32, u8),
