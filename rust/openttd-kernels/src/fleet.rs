@@ -6,12 +6,12 @@
  */
 
 //! `group_cmd.cpp` and `autoreplace.cpp`: the group commands, the group statistics and the
-//! engine renewal lists, with the record of the C++ shell `EngineRenew`. The groups and the
-//! statistics are the records of `group.rs`, under its contract.
+//! engine renewal lists. The groups and statistics are the records of `group.rs`, and the
+//! renewals are the records of `autoreplace_base::ENGINE_RENEW_POOL`.
 //!
-//! Lifetime contract: every renewal record a handle names is a live allocation of the
-//! serialized game state, and every service table lives for the process. C++ reads a renewal in
-//! place, so Rust reads and writes its fields one at a time and holds no reference into it
+//! Lifetime contract: every renewal record a handle names is a live allocation of
+//! `ENGINE_RENEW_POOL` in the serialized game state, and every service table lives for the
+//! process. Rust reads and writes renewal fields one at a time and holds no reference into one
 //! across a call. A handle stays valid until its record is deleted; no body uses one after the
 //! deletion.
 
@@ -53,30 +53,36 @@ pub(crate) mod pending;
 mod tests;
 pub(crate) mod transactions;
 
-crate::abi::shared_records! {
-    fn abi_record;
-    /// The Rust owner of an `EngineRenew`; the company owns the list head independently.
-    #[derive(Clone, Copy)]
-    "FleetRenewFields" ["fleet"] => pub struct Renew {
-        /// The native shell, which binds this record.
-        pub shell: *mut OpenTTDEngineRenew => "EngineRenew *",
-        /// `EngineRenew::index`, written once by the shell's constructor.
-        pub index: EngineRenewID => "EngineRenewID",
-        pub from: u16 => "EngineID",
-        pub to: u16 => "EngineID",
-        /// The next renewal of the company's list, or null; between `ERNW`'s load and its
-        /// `FixPointers` it holds the saved reference number.
-        pub next: EngineRenewList => "FleetRenewFields *",
-        pub group_id: u16 => "GroupID",
-        pub replace_when_old: bool,
+/// `EngineRenew`: an autoreplace rule in [`crate::autoreplace_base::ENGINE_RENEW_POOL`]; the
+/// company owns the list head independently.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct Renew {
+    /// `EngineRenew::index`: the rule's pool slot.
+    pub index: EngineRenewID,
+    pub from: u16,
+    pub to: u16,
+    /// The next renewal of the company's list, or null; between `ERNW`'s load and its
+    /// `FixPointers` it holds the saved reference number.
+    pub next: EngineRenewList,
+    pub group_id: u16,
+    pub replace_when_old: bool,
+}
+
+impl Renew {
+    /// `EngineRenew()`: the original's member initialisers at pool slot `index`.
+    pub(crate) fn new(index: EngineRenewID) -> Self {
+        Self {
+            index,
+            ..Self::default()
+        }
     }
 }
 
 impl Default for Renew {
-    /// The original's member initialisers, with no shell and the invalid index.
+    /// The original's member initialisers, with the invalid index.
     fn default() -> Self {
         Self {
-            shell: std::ptr::null_mut(),
             index: EngineRenewID::Invalid,
             from: EngineID::Invalid.base(),
             to: EngineID::Invalid.base(),
@@ -85,12 +91,6 @@ impl Default for Renew {
             replace_when_old: false,
         }
     }
-}
-
-/// The C++ `EngineRenew` shell, opaque to Rust.
-#[repr(C)]
-pub struct OpenTTDEngineRenew {
-    _opaque: [u8; 0],
 }
 
 /// `EngineRenewList`: the renewal at the head of a renewal list, or null.
@@ -111,8 +111,6 @@ impl EngineRenewRef {
     }
     record_accessors! {
         self => self.as_ptr();
-        /// The renewal's native shell.
-        @private get shell: *mut OpenTTDEngineRenew;
         get index: EngineRenewID;
         get from: EngineID as base;
         @private set from, set_from: EngineID as base;
@@ -127,7 +125,7 @@ impl EngineRenewRef {
     }
 }
 
-/// The group table: the pool operations of `EngineRenew` and the tables the bodies reach.
+/// The group table: the tables the group and autoreplace bodies reach.
 #[repr(C)]
 pub struct GroupServices {
     // Tables.
@@ -137,16 +135,6 @@ pub struct GroupServices {
     pub(crate) shared: *const crate::services::Services,
     /// The base vehicle table.
     pub(crate) vehicles: &'static VehicleServices,
-
-    // `EngineRenew` pool.
-    /// `delete er` of a renewal shell.
-    pub(crate) renew_delete: extern "C" fn(*mut OpenTTDEngineRenew),
-    /// `new EngineRenew()`: the new renewal's record, which the caller fills.
-    pub(crate) renew_new: extern "C" fn() -> *mut Renew,
-    /// `new (EngineRenewID(index)) EngineRenew()` at a free index below the pool's maximum.
-    pub(crate) renew_new_at: extern "C" fn(EngineRenewID) -> *mut Renew,
-    /// `&_enginerenew_pool.descriptor`: the renewal pool's descriptor, Rust's own record.
-    pub(crate) renew_pool: *const *const crate::pool::PoolDescriptor,
 }
 
 impl GroupServices {
@@ -167,17 +155,6 @@ impl GroupServices {
     pub(crate) fn station_commands(&self) -> &'static crate::station_cmd::CommandServicesTable {
         // SAFETY: The module's table contract.
         unsafe { &*(self.shared().station_commands)() }
-    }
-    /// The company table.
-    #[expect(unsafe_code, reason = "reads a process-lifetime service table")]
-    fn company(&self) -> &'static crate::company::Services {
-        // SAFETY: The module's table contract: the station command table names the command
-        // table, whose getter returns the company table.
-        unsafe { &*((*self.station_commands().command).company)() }
-    }
-    /// The company identity table: the company pool and `Company` members.
-    pub(crate) fn identity(&self) -> &'static crate::company_identity::Services {
-        self.company().identity
     }
     /// The orders table, for the shared order chains, `Vehicle::GetIfValid` and the backups.
     fn orders(&self) -> &'static crate::orders::Leaves {
@@ -241,7 +218,7 @@ pub(crate) fn update_group_children() {
 /// `GroupStatistics::Get(company, id_g, type)`: returns the statistics for a specific group.
 #[must_use]
 pub fn group_statistics_get(
-    w: &GroupServices,
+    _w: &GroupServices,
     company: CompanyID,
     id_g: GroupID,
     r#type: VehicleType,
@@ -253,10 +230,10 @@ pub fn group_statistics_get(
     }
 
     if is_default_group_id(id_g) {
-        return CompanyRef::get(w.shared(), company).group_default(r#type);
+        return CompanyRef::get(company).group_default(r#type);
     }
     if is_all_group_id(id_g) {
-        return CompanyRef::get(w.shared(), company).group_all(r#type);
+        return CompanyRef::get(company).group_all(r#type);
     }
 
     crate::services_assert::not_reached()
@@ -278,9 +255,8 @@ pub(crate) fn group_statistics_get_all_group(
 /// `GroupStatistics::UpdateAfterLoad`: update all caches after loading a game, changing
 /// `NewGRF`, etc.
 pub(crate) fn update_after_load(w: &GroupServices) {
-    let company = w.company();
     /* Set up the engine count for all companies */
-    crate::company_identity::companies(company.identity, |c| {
+    crate::company_identity::companies(|c| {
         for r#type in VehicleType::range(VehicleType::VEH_BEGIN, VehicleType::VEH_COMPANY_END) {
             c.group_all(r#type).clear();
             c.group_default(r#type).clear();
@@ -304,8 +280,7 @@ pub(crate) fn update_after_load(w: &GroupServices) {
         }
     }
 
-    let identity = company.identity;
-    crate::company_identity::companies(identity, |c| {
+    crate::company_identity::companies(|c| {
         update_autoreplace(w, c.index());
         true
     });
@@ -378,9 +353,8 @@ pub(crate) fn vehicle_reached_min_age(w: &GroupServices, v: VehicleRef) {
 
 /// `GroupStatistics::UpdateProfits`: recompute the profits for all groups.
 pub(crate) fn update_profits(w: &GroupServices) {
-    let company = w.company();
     /* Set up the engine count for all companies */
-    crate::company_identity::companies(company.identity, |c| {
+    crate::company_identity::companies(|c| {
         for r#type in VehicleType::range(VehicleType::VEH_BEGIN, VehicleType::VEH_COMPANY_END) {
             c.group_all(r#type).clear_profits();
             c.group_default(r#type).clear_profits();
@@ -407,9 +381,8 @@ pub(crate) fn update_profits(w: &GroupServices) {
 /// `autoreplace_finished` of all statistics of a company.
 #[expect(unsafe_code, reason = "the company's live renewal list slot")]
 pub(crate) fn update_autoreplace(w: &GroupServices, company: CompanyID) {
-    let tables = w.company();
     /* Set up the engine count for all companies */
-    let c = CompanyRef::get(tables, company);
+    let c = CompanyRef::get(company);
     for r#type in VehicleType::range(VehicleType::VEH_BEGIN, VehicleType::VEH_COMPANY_END) {
         c.group_all(r#type).clear_autoreplace();
         c.group_default(r#type).clear_autoreplace();
@@ -454,9 +427,9 @@ fn update_num_engine_group(w: &GroupServices, v: VehicleRef, old_g: GroupID, new
 }
 
 /// `GetParentLivery`: the livery a group inherits, its parent's or its company's default.
-pub(crate) fn get_parent_livery(w: &GroupServices, g: GroupRef) -> *mut Livery {
+pub(crate) fn get_parent_livery(_w: &GroupServices, g: GroupRef) -> *mut Livery {
     if g.parent() == GroupID::Invalid {
-        return default_livery(CompanyRef::get(w.identity(), g.owner()));
+        return default_livery(CompanyRef::get(g.owner()));
     }
 
     let pg = GroupRef::get(g.parent());
@@ -552,7 +525,7 @@ impl PostedCommand for CmdCreateGroup {
     reason = "the module's lifetime contract: field-sized livery accesses"
 )]
 pub(crate) fn cmd_create_group(
-    w: &GroupServices,
+    _w: &GroupServices,
     cost: Cost<'_>,
     flags: DoCommandFlags,
     args: CmdCreateGroup,
@@ -584,7 +557,7 @@ pub(crate) fn cmd_create_group(
     if flags.test(DoCommandFlag::Execute) {
         let g = GroupRef::allocate(current_company, vt);
 
-        let c = CompanyRef::get(w.company(), g.owner());
+        let c = CompanyRef::get(g.owner());
         let freegroups = c.freegroups();
         g.set_number(freegroups.use_id(freegroups.next_id()));
         let livery = g.livery_ptr();
@@ -681,10 +654,10 @@ pub(crate) fn cmd_delete_group(
         crate::orders::order_backup_clear_group(g.index());
 
         if g.owner() < MAX_COMPANIES {
-            let c = CompanyRef::get(w.company(), g.owner());
+            let c = CompanyRef::get(g.owner());
 
             /* If we set an autoreplace for the group we delete, remove it. */
-            for er in crate::autoreplace_base::iterate(w) {
+            for er in crate::autoreplace_base::iterate() {
                 if er.group_id() == g.index() {
                     // `RemoveEngineReplacementForCompany(c, ...)` is
                     // `RemoveEngineReplacement(&c->engine_renew_list, ...)`, whose result is
@@ -694,7 +667,7 @@ pub(crate) fn cmd_delete_group(
                     // call.
                     unsafe {
                         crate::command::with_cost(&*w.station_commands().cost, |cost| {
-                            remove_engine_replacement(w, cost, erl, er.from(), g.index(), flags);
+                            remove_engine_replacement(cost, erl, er.from(), g.index(), flags);
                         });
                     }
                 }
@@ -1545,14 +1518,18 @@ fn get_engine_replacement(
 
 /// `RemoveAllEngineReplacement`: remove all engine replacement settings for the company.
 /// `erl` is the renewlist for a given company, which is empty on return.
-#[expect(unsafe_code, reason = "the company's live renewal list slot")]
-pub(crate) fn remove_all_engine_replacement(w: &GroupServices, erl: *mut EngineRenewList) {
+#[expect(
+    unsafe_code,
+    reason = "reads/writes the company's live renewal list slot and deletes live pool records"
+)]
+pub(crate) fn remove_all_engine_replacement(erl: *mut EngineRenewList) {
     // SAFETY: The caller's live list slot; one pointer-sized load.
     let mut er = unsafe { erl.read() };
 
     while let Some(r) = EngineRenewRef::of(er) {
         let next = r.next();
-        (w.renew_delete)(r.shell());
+        // SAFETY: `r` is a live record of `ENGINE_RENEW_POOL`, not read after deletion.
+        unsafe { crate::autoreplace_base::ENGINE_RENEW_POOL.delete(r.as_ptr()) };
         er = next;
     }
     // SAFETY: As above; one pointer-sized store.
@@ -1610,7 +1587,6 @@ pub(crate) struct EngineRenewRule {
 /// calling command flags; an error is written to `cost`.
 #[expect(unsafe_code, reason = "the company's live renewal list slot")]
 pub(crate) fn add_engine_replacement(
-    w: &GroupServices,
     cost: Cost<'_>,
     erl: *mut EngineRenewList,
     rule: EngineRenewRule,
@@ -1632,13 +1608,15 @@ pub(crate) fn add_engine_replacement(
         return;
     }
 
-    if !crate::autoreplace_base::can_allocate_item(w) {
+    if !crate::autoreplace_base::can_allocate_item() {
         return cmd_error(cost);
     }
 
     if flags.test(DoCommandFlag::Execute) {
         /* Insert before the first element */
-        let er = EngineRenewRef::of((w.renew_new)()).expect("`new EngineRenew` returns a renewal");
+        let er =
+            EngineRenewRef::of(crate::autoreplace_base::ENGINE_RENEW_POOL.allocate(Renew::new))
+                .expect("`new EngineRenew` returns a renewal");
         er.set_from(old_engine);
         er.set_to(new_engine);
         // SAFETY: As above.
@@ -1653,9 +1631,11 @@ pub(crate) fn add_engine_replacement(
 /// `RemoveEngineReplacement`: remove an engine replacement from a given renewlist. `engine` is
 /// the original engine type and `group` the group related to this replacement; `flags` are the
 /// calling command flags and an error is written to `cost`.
-#[expect(unsafe_code, reason = "the company's live renewal list slot")]
+#[expect(
+    unsafe_code,
+    reason = "reads/writes the company's live renewal list slot and deletes a live pool record"
+)]
 pub(crate) fn remove_engine_replacement(
-    w: &GroupServices,
     cost: Cost<'_>,
     erl: *mut EngineRenewList,
     engine: EngineID,
@@ -1678,7 +1658,8 @@ pub(crate) fn remove_engine_replacement(
                     // SAFETY: As above; one pointer-sized store.
                     unsafe { erl.write(r.next()) };
                 }
-                (w.renew_delete)(r.shell());
+                // SAFETY: `r` is a live record of `ENGINE_RENEW_POOL`, not read after deletion.
+                unsafe { crate::autoreplace_base::ENGINE_RENEW_POOL.delete(r.as_ptr()) };
             }
             return;
         }
@@ -1689,38 +1670,11 @@ pub(crate) fn remove_engine_replacement(
     cmd_error(cost);
 }
 
-// The C++ shells' owner lifecycles and member operations.
-
-/// Create an `EngineRenew`'s record, with the members' initialisers; the shell's constructor
-/// writes `shell` and `index` and binds it.
-#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_fleet_renew_create() -> *mut Renew {
-    Box::into_raw(Box::default())
-}
-/// Release an `EngineRenew` owner after the shell's accesses end.
-///
-/// # Safety
-/// `p` is a live result of `openttd_rust_fleet_renew_create`, destroyed once.
-#[expect(
-    unsafe_code,
-    reason = "exports an unmangled C ABI symbol and frees a Rust owner"
-)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_fleet_renew_destroy(p: *mut Renew) {
-    // SAFETY: This function's contract.
-    unsafe { drop(Box::from_raw(p)) }
-}
-
 crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDFleetGroupServices" ["fleet"] => GroupServices {
         selection,
         shared,
         vehicles,
-        renew_delete,
-        renew_new,
-        renew_new_at,
-        renew_pool,
     };
 }

@@ -10,7 +10,6 @@
 #include "stdafx.h"
 #include "company_base.h"
 #include "company_func.h"
-#include "company_gui.h"
 #include "object.h"
 #include "core/backup_type.hpp"
 #include "town.h"
@@ -55,51 +54,7 @@ CompanyID _local_company;   ///< Company controlled by the human player at this 
 static_assert(sizeof(TypedIndexContainer<std::array<Colours, MAX_COMPANIES>, CompanyID>) == MAX_COMPANIES);
 TypedIndexContainer<std::array<Colours, MAX_COMPANIES>, CompanyID> &_company_colours = *new (openttd_rust_company_colours()) TypedIndexContainer<std::array<Colours, MAX_COMPANIES>, CompanyID>{};
 
-CompanyPool _company_pool("Company"); ///< Pool of companies.
-
-/**
- * Constructor.
- * @param name_1 Name of the company.
- * @param is_ai  A computer program is running for this company.
- */
-Company::Company(StringID name_1, bool is_ai) : record(openttd_rust_company_record_new())
-{
-	this->record->shell = this;
-	this->record->index = this->index;
-	_company_pool.BindRecord(this->index.base(), this, this->record);
-
-	this->record->name_1 = name_1;
-	this->record->is_ai = is_ai;
-	openttd_rust_company_initialize(&this->Finances(), static_cast<uint32_t>(_settings_game.construction.limits.terraform_frame_burst), static_cast<uint32_t>(_settings_game.construction.limits.clear_frame_burst), static_cast<uint32_t>(_settings_game.construction.limits.tree_frame_burst), static_cast<uint32_t>(_settings_game.construction.limits.build_object_frame_burst));
-
-	InvalidateWindowData(WC_PERFORMANCE_DETAIL, 0, CompanyID::Invalid());
-}
-
-/** Destructor. */
-Company::~Company()
-{
-	if (!CleaningPool()) CloseCompanyWindows(this->index);
-
-	/* Release the company's running AI: its configuration, info and instance, in the order the members were destroyed. */
-	openttd_rust_ai_release(this->index.base());
-
-	_company_pool.RetireRecord(this->index.base(), this, this->record);
-	openttd_rust_company_record_delete(this->record);
-}
-
-/**
- * Invalidating some stuff after removing item from the pool.
- * @param index index of deleted item
- */
-void Company::PostDestructor(size_t index)
-{
-	InvalidateWindowData(WC_GRAPH_LEGEND, 0, (int)index);
-	InvalidateWindowData(WC_PERFORMANCE_DETAIL, 0, (int)index);
-	InvalidateWindowData(WC_COMPANY_LEAGUE, 0, 0);
-	InvalidateWindowData(WC_LINKGRAPH_LEGEND, 0);
-	/* If the currently shown error message has this company in it, then close it. */
-	InvalidateWindowData(WC_ERRMSG, 0);
-}
+static RustRecordPoolBase _company_pool_base(PoolType::Normal, openttd_rust_company_pool()); ///< Pool of companies.
 
 /**
  * Sets the local company and updates the settings that are set on a
@@ -142,7 +97,7 @@ CommandCost CheckOwnership(Owner owner, TileIndex tile)
  */
 void ResetCompanyLivery(Company *c)
 {
-	openttd_rust_company_reset_livery(c->record);
+	openttd_rust_company_reset_livery(c);
 }
 
 /**
@@ -155,7 +110,7 @@ void ResetCompanyLivery(Company *c)
 Company *DoStartupNewCompany(bool is_ai, CompanyID company = CompanyID::Invalid())
 {
 	Company *c = nullptr;
-	RustScriptFrame([&](ScriptUnwind *unwind) { c = openttd_rust_company_startup(&GetRustCompanyServices(), unwind, is_ai, company.base()); });
+	RustScriptFrame([&](ScriptUnwind *unwind) { c = static_cast<Company *>(openttd_rust_company_startup(&GetRustCompanyServices(), unwind, is_ai, company.base())); });
 	return c;
 }
 

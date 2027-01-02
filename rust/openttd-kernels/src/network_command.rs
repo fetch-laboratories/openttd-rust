@@ -863,7 +863,6 @@ pub(crate) fn receive_client(
         return send_error(NetworkErrorCode::NETWORK_ERROR_NOT_EXPECTED);
     }
 
-    let s = f.command;
     // SAFETY: The live socket's queue; one read.
     if unsafe { (*socket::incoming(game)).len() }
         >= usize::from(settings_client().network.max_commands_in_queue.get())
@@ -914,7 +913,7 @@ pub(crate) fn receive_client(
     }
 
     if !crate::command_table::get_command_flags(cp.cmd).test(CommandFlag::Spectator)
-        && !crate::company_base::is_valid_id(s.company.shared, cp.company)
+        && !crate::company_base::is_valid_id(cp.company)
         && ci.client_id() != ClientID::CLIENT_ID_SERVER
     {
         iconsole_print!(
@@ -962,7 +961,7 @@ pub(crate) fn receive_client(
         }
 
         /* Check if we are full - else it's possible for spectators to send a CMD_COMPANY_CTRL and the company is created regardless of max_companies! */
-        if crate::company_base::get_num_items(s.company)
+        if crate::company_base::get_num_items()
             >= usize::from(settings_client().network.max_companies.get())
         {
             crate::network_server::network_server_send_chat(
@@ -1033,11 +1032,14 @@ pub(crate) mod tests {
 
     /// Frame services that admit an allow-list command from client 7, playing as company 3,
     /// whose info the socket names.
-    fn allow_list_services() -> crate::network_frame::Services {
+    fn allow_list_services() -> (
+        crate::test_kit::TestCompanies,
+        crate::network_frame::Services,
+    ) {
         crate::network::set_network_server(true);
         settings_client().network.max_commands_in_queue.set(16);
         // Company 3 is the only valid company.
-        crate::test_kit::valid_companies(&[3]);
+        let companies = crate::test_kit::valid_companies(&[3]);
         let shared = Box::leak(Box::new(crate::services::Services {
             company_identity: crate::test_kit::company_identity,
             ..crate::test_tables::SHARED
@@ -1050,7 +1052,7 @@ pub(crate) mod tests {
             company,
             ..crate::test_tables::NETWORK_COMMAND
         }));
-        crate::network_frame::Services { command }
+        (companies, crate::network_frame::Services { command })
     }
 
     /// `Receive_CLIENT_COMMAND`'s allow-list check, through the receiver: the key is read as
@@ -1061,7 +1063,7 @@ pub(crate) mod tests {
     #[test]
     #[expect(unsafe_code, reason = "reads the test's own records")]
     fn allow_list_command_is_queued_only_for_a_joined_clients_key() {
-        let f = allow_list_services();
+        let (_companies, f) = allow_list_services();
         // Whether the command with these argument bytes is queued.
         let queued = |keys: &'static [&'static [u8]], data: &[u8]| {
             join(keys);

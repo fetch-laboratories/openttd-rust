@@ -13,8 +13,6 @@
 struct OpenTTDWindow;
 
 extern "C" {
-void OPENTTD_RUST_CALL openttd_rust_rebuild_viewport_kdtree();
-
 /** Return whether the destination of the main viewport was changed. */
 uint8_t OPENTTD_RUST_CALL openttd_rust_scroll_main_window_to_tile(uint32_t tile, bool instant);
 }

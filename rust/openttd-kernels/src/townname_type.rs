@@ -78,23 +78,6 @@ impl TownNameParams {
 }
 
 /// # Safety
-/// `out` is writable, `town` is live, and the caller holds the game-state mutex.
-#[allow(
-    unsafe_code,
-    reason = "Native export writing a TownNameParams for a live town"
-)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_town_name_params_for_town(
-    out: *mut TownNameParams,
-    town: *const crate::town::Town,
-) {
-    // SAFETY: the module contract: `out` is writable and `town` is live.
-    unsafe {
-        out.write(TownNameParams::from_town(&*town));
-    }
-}
-
-/// # Safety
 /// `out` is writable, and the native caller holds the game-state mutex.
 #[allow(
     unsafe_code,

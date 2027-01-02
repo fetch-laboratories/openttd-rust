@@ -11,7 +11,6 @@ use super::{help, parse_company_id};
 use crate::backup_type::CompanyBackup;
 use crate::byte_strings::{native_str_equals_ignore_case, native_str_starts_with_ignore_case};
 use crate::command::PostedCommand;
-use crate::command_post::company;
 use crate::company::{CmdCompanyAllowListCtrl, CompanyRef};
 use crate::company_base::{get_num_items, is_human_id, is_valid_id};
 use crate::company_type::{CompanyAllowListCtrlAction, CompanyID, MAX_COMPANIES};
@@ -382,7 +381,7 @@ pub(super) fn con_server_info(argv: &[&[u8]]) -> bool {
     iconsole_print!(
         CC_DEFAULT,
         "Current/maximum companies:  {:3}/{:3}",
-        get_num_items(company()),
+        get_num_items(),
         network.max_companies.get()
     );
     iconsole_print!(
@@ -436,7 +435,7 @@ pub(super) fn con_client_nick_change(argv: &[&[u8]]) -> bool {
 /// Whether a player can play as the company: one that exists, or the spectators. Else the player
 /// is told.
 fn can_play_as(company_id: CompanyID) -> bool {
-    if !is_valid_id(company(), company_id) && company_id != CompanyID::COMPANY_SPECTATOR {
+    if !is_valid_id(company_id) && company_id != CompanyID::COMPANY_SPECTATOR {
         iconsole_print!(
             CC_ERROR,
             "Company does not exist. Company-id must be between 1 and {}.",
@@ -475,7 +474,7 @@ pub(super) fn con_join_company(argv: &[&[u8]]) -> bool {
         return true;
     }
 
-    if company_id != CompanyID::COMPANY_SPECTATOR && !is_human_id(company(), company_id) {
+    if company_id != CompanyID::COMPANY_SPECTATOR && !is_human_id(company_id) {
         iconsole_print(CC_ERROR, b"Cannot join AI company.");
         return true;
     }
@@ -526,7 +525,7 @@ pub(super) fn con_move_client(argv: &[&[u8]]) -> bool {
         return true;
     }
 
-    if company_id != CompanyID::COMPANY_SPECTATOR && !is_human_id(company(), company_id) {
+    if company_id != CompanyID::COMPANY_SPECTATOR && !is_human_id(company_id) {
         iconsole_print(CC_ERROR, b"You cannot move clients to AI companies.");
         return true;
     }
@@ -568,7 +567,7 @@ pub(super) fn con_reset_company(argv: &[&[u8]]) -> bool {
     };
 
     /* Check valid range */
-    if !is_valid_id(company(), index) {
+    if !is_valid_id(index) {
         iconsole_print!(
             CC_ERROR,
             "Company does not exist. company-id must be between 1 and {}.",
@@ -577,7 +576,7 @@ pub(super) fn con_reset_company(argv: &[&[u8]]) -> bool {
         return true;
     }
 
-    if !is_human_id(company(), index) {
+    if !is_human_id(index) {
         iconsole_print(CC_ERROR, b"Company is owned by an AI.");
         return true;
     }
@@ -737,7 +736,7 @@ pub(super) fn con_say_company(argv: &[&[u8]]) -> bool {
         return true;
     };
 
-    if !is_valid_id(company(), company_id) {
+    if !is_valid_id(company_id) {
         iconsole_print!(
             CC_DEFAULT,
             "Unknown company. Company range is between 1 and {}.",
@@ -1003,7 +1002,7 @@ pub(super) fn con_network_authorized_key(argv: &[&[u8]]) -> bool {
             let keys = KeyOwner::Setting(keys);
             perform_network_authorized_key_action(name, keys, action, &authorized_key);
         }
-        for c in CompanyRef::iterate(company()) {
+        for c in CompanyRef::iterate() {
             let name = format!("company:{}", u32::from(c.index().base()) + 1);
             perform_network_authorized_key_action(
                 name.as_bytes(),
@@ -1019,7 +1018,7 @@ pub(super) fn con_network_authorized_key(argv: &[&[u8]]) -> bool {
         // `GetIfValid` takes the whole number, which wraps for 0.
         let c = parse_integer(&r#type[8..])
             .and_then(|value| u8::try_from(value.wrapping_sub(1)).ok())
-            .and_then(|index| CompanyRef::get_if_valid(company(), CompanyID::from_base(index)));
+            .and_then(|index| CompanyRef::get_if_valid(CompanyID::from_base(index)));
         let Some(c) = c else {
             iconsole_print(
                 CC_ERROR,

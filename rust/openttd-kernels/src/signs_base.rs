@@ -74,13 +74,6 @@ pub extern "C" fn openttd_rust_sign_pool() -> *mut PoolCore {
     SIGN_POOL.core()
 }
 
-/// `delete si`, for the intro game.
-#[expect(unsafe_code, reason = "the exported symbol")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_sign_delete(si: *mut Sign) {
-    SignRef(si).delete();
-}
-
 /// `Sign::Iterate()`: every sign in ascending index order. A body may delete the sign it
 /// visits.
 pub fn iterate_signs() -> impl Iterator<Item = SignRef> {

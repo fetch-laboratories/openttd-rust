@@ -34,8 +34,6 @@ add_files(
     animated_tile_map.h
     articulated_vehicles.cpp
     articulated_vehicles.h
-    autoreplace.cpp
-    autoreplace_base.h
     autoreplace_cmd.cpp
     autoreplace_cmd.h
     autoreplace_type.h
@@ -362,7 +360,6 @@ add_files(
     town.h
     town_cmd.cpp
     town_cmd.h
-    town_map.h
     town_type.h
     townname.cpp
     townname_func.h

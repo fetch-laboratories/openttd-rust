@@ -248,11 +248,6 @@ pub(crate) fn get_by_client_id(client_id: ClientID) -> Option<*mut GameSocket> {
     iterate().find(|&cs| socket::client_id(cs) == client_id)
 }
 
-/// `Company::IsValidID(company)`.
-fn is_valid_company(f: &FrameServices, company: CompanyID) -> bool {
-    company_base::is_valid_id(f.command.company.shared, company)
-}
-
 /// `NetworkClientInfo::GetByClientID(client_id)->client_playas`'s colour in text:
 /// `GetDrawStringCompanyColour(ci->client_playas)`.
 fn client_colour(f: &FrameServices, ci: ClientInfoRef) -> TextColour {
@@ -601,8 +596,8 @@ impl Chat<'_> {
 
 /// The name of the company, or of the spectators where it is no valid one:
 /// `GetString(Company::IsValidID(company) ? STR_COMPANY_NAME : STR_NETWORK_SPECTATORS, company)`.
-pub(crate) fn company_or_spectators(f: &FrameServices, company: CompanyID) -> Vec<u8> {
-    let str = if is_valid_company(f, company) {
+pub(crate) fn company_or_spectators(_f: &FrameServices, company: CompanyID) -> Vec<u8> {
+    let str = if company_base::is_valid_id(company) {
         STR_COMPANY_NAME
     } else {
         STR_NETWORK_SPECTATORS
@@ -1299,18 +1294,15 @@ pub(crate) unsafe fn receive_client_move(
         company_id.base()
     );
 
-    let shared = f.command.company.shared;
     /* Check if the company is valid, we don't allow moving to AI companies */
-    if company_id != CompanyID::COMPANY_SPECTATOR
-        && !company_base::is_valid_human_id(shared, company_id)
-    {
+    if company_id != CompanyID::COMPANY_SPECTATOR && !company_base::is_valid_human_id(company_id) {
         return NetworkRecvStatus::NETWORK_RECV_STATUS_OKAY;
     }
 
     // SAFETY: The socket's live key, which nothing changes in the search.
     let key = unsafe { peer_public_key(cs) };
     if company_id != CompanyID::COMPANY_SPECTATOR
-        && !CompanyRef::get(shared, company_id).allow_list_contains(key)
+        && !CompanyRef::get(company_id).allow_list_contains(key)
     {
         debug!(
             net,
@@ -1375,7 +1367,7 @@ pub(crate) fn network_get_company_stats() -> NetworkCompanyStatsArray {
 
     /* Go through all vehicles and count the type of vehicles */
     for v in crate::vehicle_base::vehicles(s.shared) {
-        if !company_base::is_valid_id(s.shared, v.owner()) || !v.is_primary_vehicle() {
+        if !company_base::is_valid_id(v.owner()) || !v.is_primary_vehicle() {
             continue;
         }
         let r#type = match v.r#type() {
@@ -1400,7 +1392,7 @@ pub(crate) fn network_get_company_stats() -> NetworkCompanyStatsArray {
     /* Go through all stations and count the types of stations */
     for st in crate::base_station_base::Station::iterate(s.shared) {
         let owner = crate::base_station_base::owner(st);
-        if company_base::is_valid_id(s.shared, owner) {
+        if company_base::is_valid_id(owner) {
             let npi = &mut stats[usize::from(owner.base())].num_station;
             let facilities = crate::base_station_base::facilities(st);
 
@@ -1462,7 +1454,6 @@ pub(crate) fn network_update_client_info(client_id: ClientID) {
 /// `autoclean_companies` setting and values for `autoclean_protected`, which removes any company,
 /// and `autoclean_novehicles`, which removes companies without vehicles.
 fn network_auto_clean_companies() {
-    let s = crate::command_post::company();
     let network = &settings_client().network;
     let mut has_clients = CompanyMask::default();
     let mut has_vehicles = CompanyMask::default();
@@ -1473,7 +1464,7 @@ fn network_auto_clean_companies() {
 
     /* Detect the active companies */
     for ci in ClientInfoRef::iterate() {
-        if company_base::is_valid_id(s.shared, ci.client_playas()) {
+        if company_base::is_valid_id(ci.client_playas()) {
             has_clients.set(ci.client_playas());
         }
     }
@@ -1482,13 +1473,13 @@ fn network_auto_clean_companies() {
         let ci = ClientInfoRef::get_by_client_id(ClientID::CLIENT_ID_SERVER);
         native_assert!(ci.is_some());
         let ci = ci.expect("a server that plays is one of its own clients");
-        if company_base::is_valid_id(s.shared, ci.client_playas()) {
+        if company_base::is_valid_id(ci.client_playas()) {
             has_clients.set(ci.client_playas());
         }
     }
 
     if network.autoclean_novehicles.get() != 0 {
-        for c in company_base::iterate(s, 0).map(CompanyRef) {
+        for c in company_base::iterate(0).map(CompanyRef) {
             if (0..VehicleType::VEH_COMPANY_END.to_underlying()).any(|r#type| {
                 c.group_all(VehicleType::from_underlying(r#type))
                     .num_vehicle()
@@ -1500,7 +1491,7 @@ fn network_auto_clean_companies() {
     }
 
     /* Go through all the companies */
-    for c in company_base::iterate(s, 0).map(CompanyRef) {
+    for c in company_base::iterate(0).map(CompanyRef) {
         /* Skip the non-active once */
         if c.is_ai() {
             continue;
@@ -1813,9 +1804,9 @@ pub(crate) fn network_server_show_status_to_console() {
 }
 
 /// `ci->client_playas + (Company::IsValidID(ci->client_playas) ? 1 : 0)`.
-fn company_number(f: &FrameServices, ci: ClientInfoRef) -> i32 {
+fn company_number(_f: &FrameServices, ci: ClientInfoRef) -> i32 {
     let playas = ci.client_playas();
-    i32::from(playas.base()) + i32::from(is_valid_company(f, playas))
+    i32::from(playas.base()) + i32::from(company_base::is_valid_id(playas))
 }
 
 /// `NetworkServerSendConfigUpdate`: send Config Update.

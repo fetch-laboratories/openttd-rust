@@ -23,6 +23,7 @@
 #include "rust/orders_ffi.h"
 #include "rust/cargo_storage_ffi.h"
 #include "rust/pool_ffi.h"
+extern "C" OpenTTDOrderListRecord *openttd_test_order_list_new(OpenTTDVehicle *);
 #endif
 #include "saveload/saveload.h"
 #include "timetable_cmd.h"
@@ -225,7 +226,11 @@ static bool OrdersScenario(std::span<std::string_view> args)
 		/* SlOrders accepts more than 255 stored orders. GetNumOrders narrows,
 		 * while GetOrderDistance indexes the full span. Supply that live
 		 * post-load shape through the same native storage API. */
+#ifdef WITH_RUST
+		FIXTURE_SET(v, OrderList, orders, static_cast<OrderList *>(openttd_test_order_list_new(v->record)));
+#else
 		FIXTURE_SET(v, OrderList, orders, new OrderList(v));
+#endif
 		for (size_t index = 0; index < 300; ++index) FIXTURE_GET(v, OrderList, orders)->InsertOrderAt(Order(station), 255);
 		Order conditional;
 		FixtureOrderMakeConditional(conditional, 200);

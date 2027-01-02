@@ -187,7 +187,7 @@ fn save_high_score_value_network_with(shared: &Services) -> i8 {
     let mut local_company_place = -1;
 
     // Sort all active companies with the highest score first
-    let mut cl: Vec<_> = CompanyRef::iterate(shared).collect();
+    let mut cl: Vec<_> = CompanyRef::iterate().collect();
 
     // `HighScoreSorter`: sort all companies given their performance
     crate::std_sort::sort(&mut cl, |&a, &b| {

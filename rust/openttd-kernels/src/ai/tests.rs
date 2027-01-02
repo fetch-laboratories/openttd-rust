@@ -12,30 +12,6 @@ use super::*;
 use crate::framerate_type::testing::Effect as Measured;
 use crate::script_instance::tests::{COMPANIES, Call, WORLD, bind, raise, take};
 
-#[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
-thread_local! {
-    /// This thread's leaked company pool.
-    static POOL: Cell<*mut crate::test_kit::TestCompanies> = const { Cell::new(std::ptr::null_mut()) };
-}
-
-/// This thread's companies: a pool whose extent is the original's 15 slots.
-#[expect(unsafe_code, reason = "reborrows the thread's leaked pool")]
-fn pool() -> &'static mut crate::test_kit::TestCompanies {
-    POOL.with(|p| {
-        let mut pool = p.get();
-        if pool.is_null() {
-            let companies = crate::test_kit::TestCompanies::new().leak();
-            // A company at the last slot, deleted, leaves the extent at 15.
-            companies.add(CompanyID::from_base(14), |_| {});
-            companies.remove(CompanyID::from_base(14));
-            pool = companies;
-            p.set(pool);
-        }
-        // SAFETY: The thread's leaked pool, borrowed for one call at a time.
-        unsafe { &mut *pool }
-    })
-}
-
 /// The info of `company`'s running AI, or null.
 #[expect(unsafe_code, reason = "reads the process-wide core")]
 fn info(company: CompanyID) -> *mut Info {
@@ -49,6 +25,7 @@ use crate::test_kit::leak;
 /// tables installed, with no companies, offline, at competitor speed 4.
 pub(crate) struct Fixture {
     _identity: crate::test_kit::ScopedTls<*const crate::company_identity::Services>,
+    _companies: crate::test_kit::TestCompanies,
 }
 impl Fixture {
     pub(crate) fn new() -> Self {
@@ -59,9 +36,12 @@ impl Fixture {
             .script
             .script_max_opcode_till_suspend
             .set(10_000);
+        let mut pool = crate::test_kit::TestCompanies::new();
+        // A company at the last slot, deleted, leaves the extent at 15.
+        pool.add(CompanyID::from_base(14), |_| {});
+        pool.remove(CompanyID::from_base(14));
         let companies = leak(crate::company::Services {
-            finance: &crate::test_tables::FINANCE,
-            identity: pool().identity(&crate::test_tables::COMPANY_IDENTITY),
+            identity: &crate::test_tables::COMPANY_IDENTITY,
             shared: leak(crate::services::Services {
                 company_identity: crate::test_kit::company_identity,
                 ..crate::test_tables::SHARED
@@ -76,15 +56,12 @@ impl Fixture {
         crate::network::set_network_server(false);
         crate::network::set_network_dedicated(false);
         set_current_company(CompanyID::from_base(0x10));
-        let pool = pool();
-        for c in 0..15 {
-            pool.remove(CompanyID::from_base(c));
-        }
         settings_game().ai.ai_in_multiplayer.set(false);
         settings_game().difficulty.competitor_speed.set(4);
         take();
         Self {
             _identity: identity,
+            _companies: pool,
         }
     }
 }
@@ -93,7 +70,7 @@ impl Drop for Fixture {
     fn drop(&mut self) {
         let mut c = CompanyID::Begin;
         while c < MAX_COMPANIES {
-            openttd_rust_ai_release(c);
+            release(c);
             c.increment();
         }
         // SAFETY: The module's contract; the process runs one test.
@@ -107,7 +84,7 @@ impl Drop for Fixture {
 /// Make company `index` valid, an AI or not; an AI gets a running instance's host.
 #[expect(unsafe_code, reason = "stores the host in the core")]
 pub(crate) fn company(index: u8, ai: bool) -> *mut Host {
-    pool().add(CompanyID::from_base(index), |c| c.is_ai = ai);
+    crate::test_kit::TestCompanies::set_live(CompanyID::from_base(index), |c| c.is_ai = ai);
     if !ai {
         return std::ptr::null_mut();
     }
@@ -241,8 +218,7 @@ fn calls() -> Vec<Call> {
 #[expect(unsafe_code, reason = "reads the core and the running configuration")]
 fn a_raised_frame_returns_at_once_and_keeps_the_state() {
     let _fixture = Fixture::new();
-    company(4, false);
-    pool().add(CompanyID::from_base(4), |c| c.is_ai = true);
+    crate::test_kit::TestCompanies::set_live(CompanyID::from_base(4), |c| c.is_ai = true);
     let config = crate::ai_config::start(CompanyID::from_base(4));
     let info =
         crate::script_config::tests::settings_script(40, ScriptInfoKind::AI_INFO, b"Raiser", 1);
@@ -280,7 +256,7 @@ fn a_raised_frame_returns_at_once_and_keeps_the_state() {
     assert_eq!(game_loop(std::ptr::null_mut()), Err(Raised));
     assert_eq!(take(), ["game_loop"]);
     assert_eq!(current_company().base(), 7);
-    openttd_rust_ai_release(CompanyID::from_base(4));
+    release(CompanyID::from_base(4));
     assert_eq!(
         crate::script_config::tests::freed(),
         [0x40],
@@ -355,8 +331,8 @@ fn reset_config_restarts_a_lost_running_ai_with_a_random_pick() {
     assert_eq!(name, b"Fresh");
     assert_eq!(info(kept), stays, "the found script is relinked");
     assert_eq!(current_company().base(), 0x10);
-    openttd_rust_ai_release(lost);
-    openttd_rust_ai_release(kept);
+    release(lost);
+    release(kept);
     crate::script_config::tests::free(registry, &[stays, fresh]);
     crate::script_config::tests::free_info_record(gone);
     crate::session::set_game_mode(saved_mode);
@@ -457,7 +433,7 @@ fn release_frees_config_info_then_instance() {
         let c = CompanyID::from_base(8);
         SEEN.set((crate::ai_config::running(c).is_null(), info(c).is_null()));
     }));
-    openttd_rust_ai_release(c);
+    release(c);
     crate::script_instance::tests::on_delete(None);
     assert_eq!(take(), ["instance_delete"]);
     assert_eq!(SEEN.get(), (true, true));

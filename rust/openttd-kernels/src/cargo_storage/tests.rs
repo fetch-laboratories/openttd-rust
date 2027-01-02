@@ -680,6 +680,7 @@ mod payment {
         reason = "the fixture builds, reads or frees raw lists, packets and records"
     )]
     pub(super) fn fixture() -> (
+        crate::test_kit::TestCompanies,
         Services,
         *mut CargoPayment,
         *mut crate::vehicle_base::VehicleRecord,
@@ -711,7 +712,7 @@ mod payment {
             ..crate::subsidy::Services::TEST_TABLE
         })));
         // Company 0, whose finances the delivery counts.
-        let companies = crate::test_kit::TestCompanies::new().leak();
+        let mut companies = crate::test_kit::TestCompanies::new();
         FINANCES.set(
             companies
                 .add(crate::company_type::CompanyID::from_base(0), |_| {})
@@ -733,16 +734,12 @@ mod payment {
                     ..crate::cargotype::CargoSpec::DEFAULT
                 },
             );
-        let finance: &'static _ = Box::leak(Box::new(crate::company::FinanceServices {
-            pool: companies.slot(),
-        }));
         let resolver: &'static _ =
             Box::leak(Box::new(crate::industry::resolver::ResolverServices {
                 shared,
                 ..crate::test_tables::INDUSTRY_RESOLVER
             }));
         let payment: &'static _ = Box::leak(Box::new(crate::cargo_payment::Services {
-            finance,
             resolver,
             shared,
             subsidies,
@@ -760,7 +757,13 @@ mod payment {
         }
         assert!(CARGO_PAYMENT_POOL.can_allocate(1));
         let state = CargoPayment::create(VehicleRef::of(front));
-        (Services { payment, shared }, state, front, registry)
+        (
+            companies,
+            Services { payment, shared },
+            state,
+            front,
+            registry,
+        )
     }
     /// The finances' delivered count of cargo 0.
     #[expect(unsafe_code, reason = "reads the fixture's live finances")]
@@ -778,7 +781,7 @@ fn stage_order_and_payment_getter_reentry() {
     let _pool = packets();
     let industries = crate::industry::record::fixture::TestIndustries::new();
     industries.add_at(9, |_| ());
-    let (service, state, front, _registry) = payment::fixture();
+    let (_companies, service, state, front, _registry) = payment::fixture();
     let veh = list(true);
     let st = list(false);
     payment::LIST.set(veh);
@@ -953,7 +956,7 @@ fn merge_age_invalidation_and_pool_failure_fallback() {
 )]
 fn all_forced_unloading_selectors() {
     let _pool = packets();
-    let (s, state, front, _registry) = payment::fixture();
+    let (_companies, s, state, front, _registry) = payment::fixture();
     for (unload_type, action) in [
         (OrderUnloadType::NoUnload, MoveToAction::MTA_KEEP),
         (OrderUnloadType::Unload, MoveToAction::MTA_DELIVER),

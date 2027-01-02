@@ -154,8 +154,7 @@ impl ClientInfoRef {
     /// this client.
     #[must_use]
     pub fn can_join_company(self, company_id: CompanyID) -> bool {
-        crate::company::CompanyRef::get_if_valid(crate::command_post::shared(), company_id)
-            .is_some_and(|c| self.allowed_in(c))
+        crate::company::CompanyRef::get_if_valid(company_id).is_some_and(|c| self.allowed_in(c))
     }
 }
 

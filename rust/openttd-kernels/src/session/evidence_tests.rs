@@ -64,11 +64,7 @@ fn observe(mode: PauseMode, paused: bool, execute: bool) -> String {
     format!("{success} {} {events}", super::pause_mode().base())
 }
 
-const FINANCE: crate::company::FinanceServices = crate::test_tables::FINANCE;
-const COMPANY: crate::company::Services = crate::company::Services {
-    finance: &FINANCE,
-    ..crate::test_tables::COMPANY
-};
+const COMPANY: crate::company::Services = crate::test_tables::COMPANY;
 static WINDOWS: RustWindows = RustWindows {
     show_query: |caption, message, parent, _, focus| {
         assert!(parent.is_none() && !focus);
@@ -209,10 +205,7 @@ fn failed_switch_loads_and_saves_show_the_save_load_error() {
     let shared = crate::test_kit::leak(*map.shared());
     crate::services_assert::bind_test_services(shared, false);
     crate::language::testing::install_empty_strings();
-    let company = crate::test_kit::leak(crate::company::Services {
-        finance: &crate::test_tables::FINANCE,
-        ..crate::test_tables::COMPANY
-    });
+    let company = &crate::test_tables::COMPANY;
     let services = Services {
         company,
         shared,

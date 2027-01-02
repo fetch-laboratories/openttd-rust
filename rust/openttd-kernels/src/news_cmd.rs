@@ -82,7 +82,7 @@ fn cmd_custom_news_item(
         return false;
     }
 
-    if company != Owner::INVALID_OWNER && !crate::company_base::is_valid_id(shared, company) {
+    if company != Owner::INVALID_OWNER && !crate::company_base::is_valid_id(company) {
         return false;
     }
     if r#type >= NewsType::End {

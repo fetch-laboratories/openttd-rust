@@ -745,7 +745,7 @@ fn delivered_cargo(
     reason = "field-sized loads of the live company; `Send_uint16` narrows `performance_history`"
 )]
 fn send_company_economy(this: *mut ServerNetworkAdminSocketHandler) {
-    for company in CompanyRef::iterate(crate::command_post::company()) {
+    for company in CompanyRef::iterate() {
         let finances = company.finances();
         /* Get the income. */
         let expenses = read_field!(finances, yearly_expenses[0]);
@@ -797,7 +797,7 @@ fn send_company_stats(this: *mut ServerNetworkAdminSocketHandler) {
     let company_stats = network_get_company_stats();
 
     /* Go through all the companies. */
-    for company in CompanyRef::iterate(crate::command_post::company()) {
+    for company in CompanyRef::iterate() {
         let mut p = packet_new(this, PacketAdminType::ADMIN_PACKET_SERVER_COMPANY_STATS);
 
         /* Send the information. */
@@ -1277,16 +1277,15 @@ pub(crate) unsafe fn receive_admin_poll(
 
         AdminUpdateType::ADMIN_UPDATE_COMPANY_INFO => {
             /* The admin is asking for company info. */
-            let s = crate::command_post::company();
             if d1 == u32::MAX {
-                for company in CompanyRef::iterate(s) {
+                for company in CompanyRef::iterate() {
                     send_company_info(this, company);
                 }
             } else {
                 // An ID that does not fit is past the end of the pool.
                 let company = u8::try_from(d1)
                     .ok()
-                    .and_then(|index| CompanyRef::get_if_valid(s, CompanyID::from_base(index)));
+                    .and_then(|index| CompanyRef::get_if_valid(CompanyID::from_base(index)));
                 if let Some(company) = company {
                     send_company_info(this, company);
                 }

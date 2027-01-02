@@ -23,7 +23,6 @@ static const int TILE_HEIGHT_STEP = 50; ///< One Z unit tile height difference i
 
 inline bool ScrollMainWindowToTile(TileIndex tile, bool instant = false) { return openttd_rust_scroll_main_window_to_tile(tile.base(), instant) != 0; }
 
-inline void RebuildViewportKdtree() { openttd_rust_rebuild_viewport_kdtree(); }
 void ClearAllCachedNames();
 
 #endif /* VIEWPORT_FUNC_H */

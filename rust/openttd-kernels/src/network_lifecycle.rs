@@ -467,9 +467,8 @@ pub(crate) fn on_game_start(f: &FrameServices) {
         /* welcome possibly still connected admins - this can only happen on a dedicated server. */
         network_admin::welcome_all();
     } else {
-        let company_services = f.command.company;
-        let id = crate::company::get_first_playable_company_id(company_services);
-        let company = crate::company::CompanyRef::get_if_valid(company_services, id);
+        let id = crate::company::get_first_playable_company_id();
+        let company = crate::company::CompanyRef::get_if_valid(id);
         if let Some(company) = company
             && let Some(ci) = ClientInfoRef::get_by_client_id(ClientID::CLIENT_ID_SERVER)
         {

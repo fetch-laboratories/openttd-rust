@@ -712,8 +712,7 @@ mod pool {
         scheduler.road = road;
         scheduler.vehicle = vehicle;
         scheduler.shared = &raw const shared;
-        let mut commands = crate::test_tables::COMMANDS;
-        commands.finance = &crate::test_tables::FINANCE;
+        let commands = crate::test_tables::COMMANDS;
         let mut transaction = FLEET_TRANSACTIONS;
         transaction.commands = &raw const commands;
         let mut group = FLEET_GROUPS;

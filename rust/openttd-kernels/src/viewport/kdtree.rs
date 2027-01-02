@@ -160,13 +160,6 @@ pub(crate) fn rebuild_viewport_kdtree(s: &Shared) {
     });
 }
 
-/// `RebuildViewportKdtree`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_rebuild_viewport_kdtree() {
-    rebuild_viewport_kdtree(crate::services_assert::shared());
-}
-
 #[cfg(test)]
 mod tests {
     use super::{ItemID, insert, rebuild_viewport_kdtree, remove, sign_maxwidth};

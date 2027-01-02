@@ -1181,12 +1181,11 @@ fn format_name(
     b: u32,
     args: &mut StringParameters<'_, '_>,
 ) -> Result<(), OutOfRange> {
-    let shared = shared();
     match b {
         // {COMPANY}
         SCC_COMPANY_NAME => {
             let company = CompanyID::from_base(next_u8(args)?);
-            let Some(c) = CompanyRef::get_if_valid(shared, company) else {
+            let Some(c) = CompanyRef::get_if_valid(company) else {
                 return Ok(());
             };
 
@@ -1202,7 +1201,7 @@ fn format_name(
             let company = CompanyID::from_base(next_u8(args)?);
 
             /* Nothing is added for AI or inactive companies */
-            if crate::company_base::is_valid_human_id(shared, company) {
+            if crate::company_base::is_valid_human_id(company) {
                 append_string(
                     builder,
                     STR_FORMAT_COMPANY_NUM,
@@ -1238,7 +1237,7 @@ fn format_name(
         // {PRESIDENT_NAME}
         SCC_PRESIDENT_NAME => {
             let company = CompanyID::from_base(next_u8(args)?);
-            let Some(c) = CompanyRef::get_if_valid(shared, company) else {
+            let Some(c) = CompanyRef::get_if_valid(company) else {
                 return Ok(());
             };
 

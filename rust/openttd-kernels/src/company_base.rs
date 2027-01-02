@@ -5,32 +5,28 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-//! The company record of `company_base.h` and the company pool's statics.
+//! The company record of `company_base.h` and the process-wide company [`RecordPool`].
 //!
 //! `Company` is every member of the original's `CompanyProperties` and `Company` but the AI
-//! ones, in one Rust allocation beside the native shell. The shell's constructor creates it
-//! and its destructor frees it; the shell binds it at its pool index from the first statement
-//! of its constructor to the last of its destructor, so a company ID resolves to its record
-//! with loads alone. A company of a savegame preview is a record of its own, with a null
-//! `shell`, that no ID resolves to (`saveload/company_sl.rs`). Native code reads the members
-//! inline through `Record()`.
+//! ones, stored directly in [`COMPANY_POOL`] with no C++ shell. A company of a savegame preview
+//! is a detached `Box<Company>` with `CompanyID::Invalid` (`saveload/company_sl.rs`) that never
+//! enters the pool and never invokes [`on_clean_company`]. Native code reads the members inline
+//! through the zero-data derived view `struct Company : OpenTTDCompanyRecord`.
 //!
 //! A record pointer is a live record, serialized by the game-state mutex for the synchronous
 //! call. Each field access is one field-sized load or store at the original's observation
 //! point; no Rust reference to a record or a copy of one is kept across a call that can
-//! rename, delete or reenter. `shell` stays the native identity the remaining native
-//! operations (allocation, deletion and the admin messages) take.
+//! rename, delete or reenter.
 
 use crate::bitmath_func::{clr_bit_size, find_first_bit, set_bit_size};
-use crate::company::Finances;
-use crate::company_identity::Services as Identity;
-use crate::company_type::{CompanyID, CompanyManagerFace, OpenTTDCompany};
+use crate::company::{CompanyRef, Finances};
+use crate::company_type::{CompanyID, CompanyManagerFace};
 use crate::fleet::EngineRenewList;
 use crate::gfx_type::Colours;
 use crate::group::GroupStatistics;
 use crate::industrytype::NativeVec;
 use crate::livery::{Livery, LiveryScheme};
-use crate::pool::TypedPool;
+use crate::pool::{PoolCore, RecordPool, pool_record};
 use crate::rail_type::{RailType, RailTypes};
 use crate::raw_field::read_field;
 use crate::road_type::{RoadTramType, RoadType, RoadTypes};
@@ -41,6 +37,8 @@ use crate::tile_type::TileIndex;
 use crate::timer_game_calendar::CalendarYear;
 use crate::timer_game_economy::EconomyYear;
 use crate::vehicle_type::VehicleType;
+use crate::window_func::{close_company_windows, invalidate_window_data};
+use crate::window_type::{WindowClass, WindowNumber};
 
 /// `COMPANY_MAX_LOAN_DEFAULT`: the max loan of a company that follows the economy's.
 pub const COMPANY_MAX_LOAN_DEFAULT: i64 = i64::MIN;
@@ -54,13 +52,10 @@ crate::abi::shared_records! {
         /// Bit `n` is set while the number `n + 1` is in use.
         pub used_bitmap: NativeVec<usize> => "RustVector<size_t>",
     }
-    /// The members of `CompanyProperties` and `Company`, beside the native shell; see the
-    /// module's contract.
+    /// The members of `CompanyProperties` and `Company`, stored directly in [`COMPANY_POOL`];
+    /// see the module's contract.
     "OpenTTDCompanyRecord" ["company_record"] => pub struct Company {
-        /// The native shell, which binds this record; null for a load-check record.
-        pub shell: *mut OpenTTDCompany => "Company *",
-        /// `Company::index`, written once by the shell's constructor; `CompanyID::Invalid()`
-        /// for a load-check record.
+        /// `Company::index`: pool slot, or `CompanyID::Invalid` for a load-check record.
         pub index: CompanyID => "CompanyID",
         /// The finance members.
         pub finances: Finances => "CompanyFinances",
@@ -118,10 +113,9 @@ crate::abi::shared_records! {
 }
 
 impl Default for Company {
-    /// The original's member initialisers, with no shell and the invalid index.
+    /// The original's member initialisers, with the invalid index.
     fn default() -> Self {
         Self {
-            shell: std::ptr::null_mut(),
             index: CompanyID::Invalid,
             finances: Finances::default(),
             name_2: 0,
@@ -238,163 +232,162 @@ impl FreeUnitIDGeneratorRef {
     }
 }
 
-/// A company shell's record, at the original's member initialisers. The pooled shell's
-/// constructor writes `shell` and `index` and binds it.
-#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_company_record_new() -> *mut Company {
-    Box::into_raw(Box::default())
+impl Company {
+    /// `Company(name_1, is_ai)` at pool slot `index`, with construction limits from
+    /// `_settings_game.construction.limits`.
+    pub(crate) fn with_limits(index: CompanyID, name_1: StringID, is_ai: bool) -> Self {
+        let limits = &crate::settings_type::settings_game().construction.limits;
+        let mut c = Self {
+            index,
+            name_1,
+            is_ai,
+            ..Self::default()
+        };
+        c.finances.terraform_limit = u32::from(limits.terraform_frame_burst.get()) << 16;
+        c.finances.clear_limit = u32::from(limits.clear_frame_burst.get()) << 16;
+        c.finances.tree_limit = u32::from(limits.tree_frame_burst.get()) << 16;
+        c.finances.build_object_limit = u32::from(limits.build_object_frame_burst.get()) << 16;
+        c
+    }
 }
 
-/// Delete a company shell's record and its strings, after the shell retired it.
+/// `Company::~Company` during `CleanPool`: release the company's running AI while the company
+/// is still live and bound at its slot; skips `CloseCompanyWindows` and `PostDestructor`.
 ///
 /// # Safety
-/// `record` is a live result of `openttd_rust_company_record_new`, deleted once, after its
-/// last access.
+/// `item` is a live, bound item of [`COMPANY_POOL`] during `PoolCore::clean`.
 #[expect(
     unsafe_code,
-    reason = "exports an unmangled C ABI symbol and frees a Rust owner"
+    reason = "PoolRecord::on_clean hook takes a raw pool record pointer"
 )]
+unsafe fn on_clean_company(item: *mut Company) {
+    crate::ai::release(CompanyRef(item).index());
+}
+
+pool_record!(Company, CompanyID(u8), "Company", 1, on_clean: on_clean_company);
+
+/// `_company_pool`: the process-wide pool of companies.
+pub(crate) static COMPANY_POOL: RecordPool<Company> = RecordPool::new();
+
+/// `_company_pool`, for `RustPoolView<Company, CompanyID>`, `Company::CanAllocateItem` and
+/// `PoolBase::Clean` (`RustRecordPoolBase`).
+#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_company_record_delete(record: *mut Company) {
-    // SAFETY: The caller deletes each record exactly once, after its last access.
-    unsafe { drop(Box::from_raw(record)) };
+pub extern "C" fn openttd_rust_company_pool() -> *mut PoolCore {
+    COMPANY_POOL.core()
 }
 
-crate::pool::pool_id!(CompanyID);
-
-/// Typed view of the company pool: its slots hold each company's shell and record.
-pub(crate) type Pool = TypedPool<CompanyID, Company, OpenTTDCompany>;
-
-/// A table that reaches the company pool's descriptor.
-pub(crate) trait CompanyPoolSource {
-    /// `_company_pool`, read in place.
-    fn company_pool(&self) -> Pool;
+/// `new Company(name_1, is_ai)` in [`COMPANY_POOL`], followed by `WC_PERFORMANCE_DETAIL`
+/// invalidation once the slot is bound.
+pub(crate) fn new_company(name_1: StringID, is_ai: bool) -> *mut Company {
+    let c = COMPANY_POOL.allocate(|id| Company::with_limits(id, name_1, is_ai));
+    invalidate_window_data(
+        WindowClass::WC_PERFORMANCE_DETAIL,
+        WindowNumber::from_base(0),
+        i32::from(CompanyID::Invalid.base()),
+        false,
+    );
+    c
 }
 
-impl CompanyPoolSource for Pool {
-    fn company_pool(&self) -> Pool {
-        *self
-    }
+/// `new (index) Company(name_1, is_ai)` in [`COMPANY_POOL`], followed by
+/// `WC_PERFORMANCE_DETAIL` invalidation on success once the slot is bound.
+pub(crate) fn new_company_at(
+    index: CompanyID,
+    name_1: StringID,
+    is_ai: bool,
+) -> Result<*mut Company, String> {
+    let c = COMPANY_POOL.allocate_at(index, |id| Company::with_limits(id, name_1, is_ai))?;
+    invalidate_window_data(
+        WindowClass::WC_PERFORMANCE_DETAIL,
+        WindowNumber::from_base(0),
+        i32::from(CompanyID::Invalid.base()),
+        false,
+    );
+    Ok(c)
 }
 
-impl CompanyPoolSource for Identity {
-    #[expect(unsafe_code, reason = "the table's stable native descriptor member")]
-    fn company_pool(&self) -> Pool {
-        // SAFETY: The table binds the address of the pool's process-lifetime descriptor.
-        unsafe { Pool::from_descriptor(*self.pool) }
-    }
-}
-
-impl CompanyPoolSource for crate::company::FinanceServices {
-    #[expect(unsafe_code, reason = "the table's stable native descriptor member")]
-    fn company_pool(&self) -> Pool {
-        // SAFETY: As the identity table's.
-        unsafe { Pool::from_descriptor(*self.pool) }
-    }
-}
-
-impl CompanyPoolSource for crate::company::Services {
-    fn company_pool(&self) -> Pool {
-        self.identity.company_pool()
-    }
-}
-
-impl CompanyPoolSource for crate::services::Services {
-    #[expect(unsafe_code, reason = "borrows the process-lifetime identity table")]
-    fn company_pool(&self) -> Pool {
-        // SAFETY: `company_identity` returns the process-lifetime company identity table.
-        unsafe { &*(self.company_identity)() }.company_pool()
-    }
+/// `delete c` for an ordinary (non-cleaning) company deletion: closes the company's windows,
+/// releases its running AI while still live and bound, frees its slot in [`COMPANY_POOL`], and
+/// runs `Company::PostDestructor`.
+///
+/// # Safety
+/// `c` is a live company record in [`COMPANY_POOL`], not read after deletion.
+#[expect(unsafe_code, reason = "deletes a live company item from COMPANY_POOL")]
+pub(crate) unsafe fn delete_company(c: *mut Company) {
+    let index = CompanyRef(c).index();
+    close_company_windows(index);
+    crate::ai::release(index);
+    // SAFETY: Caller guarantees `c` is a live item of `COMPANY_POOL`, not read after.
+    unsafe { COMPANY_POOL.delete(c) };
+    let data = i32::from(index.base());
+    let zero = WindowNumber::from_base(0);
+    invalidate_window_data(WindowClass::WC_GRAPH_LEGEND, zero, data, false);
+    invalidate_window_data(WindowClass::WC_PERFORMANCE_DETAIL, zero, data, false);
+    invalidate_window_data(WindowClass::WC_COMPANY_LEAGUE, zero, 0, false);
+    invalidate_window_data(WindowClass::WC_LINKGRAPH_LEGEND, zero, 0, false);
+    /* If the currently shown error message has this company in it, then close it. */
+    invalidate_window_data(WindowClass::WC_ERRMSG, zero, 0, false);
 }
 
 /// `Company::Get(index)`: the record at `index`, which the pool asserts is below its extent.
-#[expect(unsafe_code, reason = "reads the live pool descriptor")]
-pub(crate) fn get(s: &(impl CompanyPoolSource + ?Sized), index: CompanyID) -> *mut Company {
-    // SAFETY: The process-lifetime descriptor, under the module's contract.
-    unsafe { s.company_pool().get(index) }
+pub(crate) fn get(index: CompanyID) -> *mut Company {
+    COMPANY_POOL.get(index)
 }
 
-/// `Company::GetIfValid(index)`: the record of a valid company, or `None`. One extent test and
-/// one slot load, as the original's `index < first_unused ? data[index] : nullptr`; a company
-/// binds its record from the first statement of its constructor to the last of its destructor.
-#[expect(unsafe_code, reason = "reads the live pool descriptor slot")]
-pub(crate) fn get_if_valid(
-    s: &(impl CompanyPoolSource + ?Sized),
-    index: CompanyID,
-) -> Option<*mut Company> {
-    // SAFETY: The process-lifetime descriptor, under the module's contract.
-    let record = unsafe { s.company_pool().record(index) };
-    (!record.is_null()).then_some(record)
+/// `Company::GetIfValid(index)`: the record of a valid company, or `None`.
+pub(crate) fn get_if_valid(index: CompanyID) -> Option<*mut Company> {
+    COMPANY_POOL.get_if_valid(index)
 }
 
 /// `Company::IsValidID(index)`.
-#[expect(unsafe_code, reason = "reads the live pool descriptor")]
-pub(crate) fn is_valid_id(s: &(impl CompanyPoolSource + ?Sized), index: CompanyID) -> bool {
-    // SAFETY: The process-lifetime descriptor, under the module's contract.
-    unsafe { s.company_pool().is_valid_id(index) }
-}
-
-/// `Company::IsValidID(index)`, for the windows, which have no table.
 #[must_use]
-pub fn is_valid_company(index: CompanyID) -> bool {
-    is_valid_id(crate::services_assert::shared(), index)
+pub fn is_valid_id(index: CompanyID) -> bool {
+    COMPANY_POOL.get_if_valid(index).is_some()
 }
 
 /// `Company::IsValidAiID(index)`: is this company a valid company, controlled by the computer
 /// (a `NoAI` program)?
-#[expect(unsafe_code, reason = "a field-sized load of the live record")]
-pub(crate) fn is_valid_ai_id(s: &(impl CompanyPoolSource + ?Sized), index: CompanyID) -> bool {
-    get_if_valid(s, index).is_some_and(|c| read_field!(c, is_ai))
+pub(crate) fn is_valid_ai_id(index: CompanyID) -> bool {
+    get_if_valid(index).is_some_and(|c| CompanyRef(c).is_ai())
 }
 
 /// `Company::IsValidHumanID(index)`: is this company a valid company, not controlled by a
 /// `NoAI` program? If you know that `index` refers to a valid company, you can use
 /// [`is_human_id`] instead.
-#[expect(unsafe_code, reason = "a field-sized load of the live record")]
-pub(crate) fn is_valid_human_id(s: &(impl CompanyPoolSource + ?Sized), index: CompanyID) -> bool {
-    get_if_valid(s, index).is_some_and(|c| !read_field!(c, is_ai))
+pub(crate) fn is_valid_human_id(index: CompanyID) -> bool {
+    get_if_valid(index).is_some_and(|c| !CompanyRef(c).is_ai())
 }
 
 /// `Company::IsHumanID(index)`: is this company a company not controlled by a `NoAI` program?
 /// `index` must be a valid company; `Company::Get` asserts that it is in the pool.
-#[expect(unsafe_code, reason = "a field-sized load of the live record")]
-pub(crate) fn is_human_id(s: &(impl CompanyPoolSource + ?Sized), index: CompanyID) -> bool {
-    !read_field!(get(s, index), is_ai)
+pub(crate) fn is_human_id(index: CompanyID) -> bool {
+    !CompanyRef(get(index)).is_ai()
 }
 
 /// `Company::GetNumItems()`.
-#[expect(unsafe_code, reason = "reads the live pool descriptor")]
-pub(crate) fn get_num_items(s: &(impl CompanyPoolSource + ?Sized)) -> usize {
-    // SAFETY: The process-lifetime descriptor, under the module's contract.
-    unsafe { s.company_pool().num_items() }
+pub(crate) fn get_num_items() -> usize {
+    COMPANY_POOL.num_items()
 }
 
 /// `Company::GetPoolSize()`.
-#[expect(unsafe_code, reason = "reads the live pool descriptor")]
-pub(crate) fn get_pool_size(s: &(impl CompanyPoolSource + ?Sized)) -> usize {
-    // SAFETY: The process-lifetime descriptor, under the module's contract.
-    unsafe { s.company_pool().pool_size() }
+pub(crate) fn get_pool_size() -> usize {
+    COMPANY_POOL.pool_size()
 }
 
 /// `Company::CanAllocateItem()`: whether one more company fits, recording the assertion credit
-/// in the descriptor as `RustPool::CanAllocate` does.
-#[expect(unsafe_code, reason = "updates the live pool descriptor's credit")]
-pub(crate) fn can_allocate_item(s: &(impl CompanyPoolSource + ?Sized)) -> bool {
-    // SAFETY: The process-lifetime descriptor, mutated only under the game-state mutex.
-    unsafe { s.company_pool().can_allocate(1) }
+/// in the descriptor as `Pool::CanAllocate` does.
+pub(crate) fn can_allocate_item() -> bool {
+    COMPANY_POOL.can_allocate(1)
 }
 
 /// `Company::Iterate(from)`: each company's record in ascending ID order from `from`. Each
 /// step rereads the pool's extent and slots after the previous item's body returned, so a
 /// company the body deletes is not visited again.
-#[expect(unsafe_code, reason = "iterates the live pool descriptor")]
-pub(crate) fn iterate(
-    s: &(impl CompanyPoolSource + ?Sized),
-    from: usize,
-) -> impl Iterator<Item = *mut Company> {
-    // SAFETY: The process-lifetime descriptor; each step's reads end before the body runs.
-    unsafe { s.company_pool().iter_from(from) }.map(|(_, _, record)| record)
+#[expect(unsafe_code, reason = "iterates the live company pool")]
+pub(crate) fn iterate(from: usize) -> impl Iterator<Item = *mut Company> {
+    // SAFETY: `COMPANY_POOL` is never freed; each step's reads end before the body runs.
+    unsafe { COMPANY_POOL.view().iter_from(from) }.map(|(_, _, record)| record)
 }
 
 /// `Company::GetCompanyRecolourOffset(livery_scheme, use_secondary)`: the offset of the
@@ -453,14 +446,8 @@ impl Default for CompanyInfrastructure {
 
 impl CompanyInfrastructure {
     /// `&Company::Get(id)->infrastructure`, resolved once at the original entry point.
-    #[allow(
-        unsafe_code,
-        reason = "dereferences the company identity table the shared table returns"
-    )]
-    pub(crate) fn get(shared: &crate::services::Services, id: CompanyID) -> *mut Self {
-        // SAFETY: `company_identity` returns the process-lifetime company identity table.
-        let identity = unsafe { &*(shared.company_identity)() };
-        crate::company::CompanyRef::get(identity, id).infrastructure()
+    pub(crate) fn get(id: CompanyID) -> *mut Self {
+        crate::company::CompanyRef::get(id).infrastructure()
     }
     /// Add a wrapping count to the original rail field.
     ///
@@ -601,6 +588,162 @@ crate::abi::layouts! {
     "CompanyInfrastructure" ["company_economy"] => CompanyInfrastructure {
         rail, road, signal, water, station, airport,
     };
+}
+
+/// Test fixture guard over the production [`COMPANY_POOL`].
+#[cfg(test)]
+pub(crate) mod fixture {
+    use super::{COMPANY_POOL, Company};
+    use crate::company::CompanyRef;
+    use crate::company_type::CompanyID;
+    use crate::pool::{PoolCore, PoolDescriptor, RecordPool};
+
+    /// RAII fixture guard over [`COMPANY_POOL`]: requires an empty pool on entry and cleans it
+    /// (plus resets assertion credit and restores `assertions` if toggled) on drop.
+    pub(crate) struct TestCompanies {
+        pool: &'static RecordPool<Company>,
+        saved_assertions: Option<bool>,
+    }
+
+    impl TestCompanies {
+        /// Require an empty [`COMPANY_POOL`] and return a guard that cleans it on drop.
+        pub(crate) fn new() -> Self {
+            assert_eq!(
+                COMPANY_POOL.num_items(),
+                0,
+                "TestCompanies expects an empty COMPANY_POOL on entry"
+            );
+            Self {
+                pool: &COMPANY_POOL,
+                saved_assertions: None,
+            }
+        }
+
+        /// Require an empty [`COMPANY_POOL`] and enable pool assertions (`checked` credit
+        /// tracking) for the guard's lifetime.
+        #[expect(
+            unsafe_code,
+            reason = "toggles assertions on COMPANY_POOL descriptor for tests"
+        )]
+        pub(crate) fn with_assertions() -> Self {
+            let mut guard = Self::new();
+            // SAFETY: `COMPANY_POOL` holds a process-wide `GameState` that never moves, and the
+            // test runner isolates this test in its own process.
+            let desc = unsafe { PoolCore::descriptor(guard.pool.core()) };
+            // SAFETY: Single-threaded test access to the descriptor.
+            let prev = unsafe { (*desc).assertions };
+            // SAFETY: As above.
+            unsafe {
+                (*desc).assertions = true;
+                (*desc).checked = 0;
+            }
+            guard.saved_assertions = Some(prev);
+            guard
+        }
+
+        /// Allocate company `id` in [`COMPANY_POOL`] (without `WC_PERFORMANCE_DETAIL`),
+        /// apply `edit` to its default record, and return its handle.
+        pub(crate) fn add(&mut self, id: CompanyID, edit: impl FnOnce(&mut Company)) -> CompanyRef {
+            let record = self
+                .pool
+                .allocate_at(id, |index| {
+                    let mut c = Company {
+                        index,
+                        ..Default::default()
+                    };
+                    edit(&mut c);
+                    c
+                })
+                .expect("valid free company slot");
+            CompanyRef(record)
+        }
+
+        /// Update company `id` in place in [`COMPANY_POOL`] if already live, or allocate it
+        /// with defaults modified by `edit` if absent.
+        #[expect(
+            unsafe_code,
+            reason = "updates a live company record in place in a test"
+        )]
+        pub(crate) fn set_live(id: CompanyID, edit: impl FnOnce(&mut Company)) -> CompanyRef {
+            if let Some(existing) = COMPANY_POOL.get_if_valid(id) {
+                // SAFETY: Single-threaded test fixture owns `COMPANY_POOL`.
+                unsafe { edit(&mut *existing) };
+                CompanyRef(existing)
+            } else {
+                let record = COMPANY_POOL
+                    .allocate_at(id, |index| {
+                        let mut c = Company {
+                            index,
+                            ..Default::default()
+                        };
+                        edit(&mut c);
+                        c
+                    })
+                    .expect("valid free company slot");
+                CompanyRef(record)
+            }
+        }
+
+        /// Delete company `id` from [`COMPANY_POOL`] if live (raw pool deletion, without
+        /// `CloseCompanyWindows`, `AI::Release` or `PostDestructor`).
+        #[expect(unsafe_code, reason = "deletes a live test company from COMPANY_POOL")]
+        pub(crate) fn remove_live(id: CompanyID) {
+            if let Some(existing) = COMPANY_POOL.get_if_valid(id) {
+                // SAFETY: `existing` is a live item in `COMPANY_POOL`, not read after.
+                unsafe { COMPANY_POOL.delete(existing) };
+            }
+        }
+
+        /// Delete company `id` from this guard's pool if live.
+        #[expect(unsafe_code, reason = "deletes a live test company from COMPANY_POOL")]
+        pub(crate) fn remove(&mut self, id: CompanyID) {
+            if let Some(existing) = self.pool.get_if_valid(id) {
+                // SAFETY: `existing` is a live item in `self.pool`, not read after.
+                unsafe { self.pool.delete(existing) };
+            }
+        }
+
+        /// The live record at `id`, or null if absent.
+        pub(crate) fn record_live(id: CompanyID) -> *mut Company {
+            COMPANY_POOL
+                .get_if_valid(id)
+                .unwrap_or(std::ptr::null_mut())
+        }
+
+        /// The live record at `id`, or null if absent.
+        pub(crate) fn record(&self, id: CompanyID) -> *mut Company {
+            self.pool.get_if_valid(id).unwrap_or(std::ptr::null_mut())
+        }
+
+        /// The pool's mutable descriptor, for a test of the allocation credit.
+        #[expect(
+            unsafe_code,
+            reason = "returns COMPANY_POOL descriptor for allocation credit tests"
+        )]
+        pub(crate) fn descriptor(&self) -> *mut PoolDescriptor {
+            // SAFETY: `COMPANY_POOL` is never freed.
+            unsafe { PoolCore::descriptor(self.pool.core()) }
+        }
+    }
+
+    impl Drop for TestCompanies {
+        #[expect(
+            unsafe_code,
+            reason = "resets checked credit and restores assertions flag on COMPANY_POOL descriptor"
+        )]
+        fn drop(&mut self) {
+            self.pool.clean();
+            // SAFETY: `COMPANY_POOL` is never freed; clean up credit and assertions flag.
+            let desc = unsafe { PoolCore::descriptor(self.pool.core()) };
+            // SAFETY: Single-threaded test teardown of the thread-local core.
+            unsafe {
+                (*desc).checked = 0;
+                if let Some(prev) = self.saved_assertions {
+                    (*desc).assertions = prev;
+                }
+            }
+        }
+    }
 }
 
 #[cfg(test)]

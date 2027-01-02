@@ -87,8 +87,6 @@ crate::abi::service_table! {
     "OpenTTDSettingServices" ["settings_services"] => pub struct Services {
         /// The clocks' table.
         pub clock: &'static crate::timer_game_common::ClockServices = &crate::test_tables::CLOCK,
-        /// The company table.
-        pub company: &'static crate::company::Services = &crate::test_tables::COMPANY,
         /// The engine-loading table.
         pub engines: &'static crate::engine_loading::Services = &crate::engine_loading::Services::TEST_TABLE,
         /// The link graph schedule's table.
@@ -148,14 +146,12 @@ fn train_leaves(s: &Services) -> &crate::train::Leaves {
 
 /// The `vds` choice the original writes out in four bodies: the client defaults in the menu or
 /// without a valid current company, otherwise the current company's defaults and the company.
-fn vehicle_default_settings(s: &Services) -> (*mut VehicleDefaultSettings, Option<CompanyRef>) {
+fn vehicle_default_settings(_s: &Services) -> (*mut VehicleDefaultSettings, Option<CompanyRef>) {
     let current_company = current_company();
-    if game_mode() == GameMode::GM_MENU
-        || !crate::company_base::is_valid_id(s.company, current_company)
-    {
+    if game_mode() == GameMode::GM_MENU || !crate::company_base::is_valid_id(current_company) {
         (settings_client().vehicle_defaults(), None)
     } else {
-        let c = CompanyRef::get(s.company, current_company);
+        let c = CompanyRef::get(current_company);
         (c.vehicle_defaults(), Some(c))
     }
 }
@@ -265,9 +261,8 @@ pub(crate) fn v_position_statusbar(_: i32) {
 
 /// `RedrawSmallmap`: redraw the smallmap after a colour scheme change.
 pub(crate) fn redraw_smallmap(_: i32) {
-    let s = services();
     crate::smallmap_gui::build_land_legend();
-    crate::smallmap_gui::build_owner_legend_with(s.company.identity);
+    crate::smallmap_gui::build_owner_legend();
     set_window_classes_dirty(WindowClass::WC_SMALLMAP);
 }
 
@@ -382,9 +377,7 @@ pub(crate) fn can_update_service_interval(_: VehicleType, new_value: i32) -> boo
 pub(crate) fn update_service_interval(kind: VehicleType, new_value: i32) {
     let s = services();
     let current_company = current_company();
-    if game_mode() != GameMode::GM_MENU
-        && crate::company_base::is_valid_id(s.shared, current_company)
-    {
+    if game_mode() != GameMode::GM_MENU && crate::company_base::is_valid_id(current_company) {
         for v in vehicles(s) {
             if v.owner() == current_company
                 && v.r#type() == kind
@@ -1078,7 +1071,7 @@ pub(crate) fn cmd_change_company_setting(
 
     if flags.test(DoCommandFlag::Execute) {
         hit(witness::SETTINGS_COMPANY_COMMAND);
-        let company = CompanyRef::get(services().company, current_company());
+        let company = CompanyRef::get(current_company());
         sd.change_int_value(company.settings().cast(), value);
     }
 }

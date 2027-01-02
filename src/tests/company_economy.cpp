@@ -9,7 +9,6 @@
 #include "../3rdparty/catch2/catch.hpp"
 #include "../3rdparty/fmt/format.h"
 #include "../company_func.h"
-#include "../autoreplace_base.h"
 #include "../company_base.h"
 #include "../engine_base.h"
 #include "../economy_type.h"
@@ -23,7 +22,6 @@
 #include "../rust/command_services.h"
 #include "../rust/command_cost_table.h"
 #include "../rust/command_services_table.h"
-#include "../rust/fleet_table.h"
 #include "../core/backup_type.hpp"
 #include "../strings_func.h"
 #include "../table/strings.h"
@@ -34,11 +32,14 @@
 #include "../script/api/script_object.hpp"
 #include "../window_func.h"
 #include "../safeguards.h"
+extern "C" {
+OpenTTDCompanyRecord *OPENTTD_RUST_CALL openttd_test_company_new_at(uint8_t index, uint32_t name_1, bool is_ai);
+void OPENTTD_RUST_CALL openttd_test_company_delete(OpenTTDCompanyRecord *company);
+}
 TEST_CASE("Company economy - canonical owner layouts")
 {
 	ABI_LAYOUT_CHECK;
 #include "abi-layout-company_economy.inc"
-#include "abi-layout-fleet.inc"
 	CHECK(AbiServicesComplete(GetRustCompanyIdentityServices()));
 }
 
@@ -51,7 +52,8 @@ TEST_CASE("Company control - native owned-by error encodings")
 	AutoRestoreBackup<CompanyID> local(_local_company, CompanyID(0));
 	AutoRestoreBackup<GameMode> mode(_game_mode, GM_MENU);
 	REQUIRE(Company::CanAllocateItem());
-	std::unique_ptr<Company> company(new (CompanyID(3)) Company(STR_SV_UNNAMED, false));
+	std::unique_ptr<OpenTTDCompanyRecord, decltype(&openttd_test_company_delete)> company(
+		openttd_test_company_new_at(3, STR_SV_UNNAMED, false), openttd_test_company_delete);
 	for (CompanyID observer : {CompanyID(0), COMPANY_SPECTATOR}) {
 		_local_company = observer;
 		for (Owner owner : {CompanyID(3), OWNER_NONE}) {

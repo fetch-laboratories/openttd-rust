@@ -2582,7 +2582,6 @@ unsafe fn resolve_deterministic(
             let mut available = true;
             let variable = (*adjust).variable;
             if variable == 0x7E {
-                witness::hit(witness::ACTION2_PROCEDURE);
                 let subgroup = SpriteGroup::resolve(s, (*adjust).subroutine, ro, false);
                 value = match subgroup {
                     ResolverResult::CallbackResult(subvalue) => u32::from(subvalue),
@@ -2592,7 +2591,6 @@ unsafe fn resolve_deterministic(
                 // Note: 'last_value' and 'reseed' are shared between the main chain and the
                 // procedure
             } else if variable == 0x7B {
-                witness::hit(witness::ACTION2_INDIRECT);
                 value = get_variable(
                     s,
                     ro,

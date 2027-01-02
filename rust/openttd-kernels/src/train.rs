@@ -753,10 +753,8 @@ impl<'a> Game<'a> {
         );
     }
     /// The company defaults of `owner`'s company.
-    fn servint_trains(&self, owner: Owner) -> u16 {
-        // SAFETY: Base maintenance names the shared static command and company tables.
-        let company = unsafe { &*((*(*(*self.vs.maintenance).transaction).commands).company)() };
-        let defaults = crate::company::CompanyRef::get(company.identity, owner).vehicle_defaults();
+    fn servint_trains(owner: Owner) -> u16 {
+        let defaults = crate::company::CompanyRef::get(owner).vehicle_defaults();
         read_field!(defaults, servint_trains)
     }
 }
@@ -3931,7 +3929,7 @@ impl Game<'_> {
     /// `CheckIfTrainNeedsService`: check whether a train needs service, and if so, find a
     /// depot or service it.
     fn check_if_train_needs_service(&self, v: Handle) {
-        if self.servint_trains(v.vehicle().owner()) == 0
+        if Self::servint_trains(v.vehicle().owner()) == 0
             || !maintenance::needs_automatic_servicing(v.vehicle(), self.vs)
         {
             return;
@@ -4047,11 +4045,7 @@ impl Game<'_> {
                     .set_profit_this_year(this.vehicle().profit_this_year().saturating_sub(cost));
                 this.vehicle().set_running_ticks(0);
 
-                // SAFETY: Base maintenance names the shared static command and company tables.
-                let company =
-                    unsafe { &*((*(*(*self.vs.maintenance).transaction).commands).company)() };
                 crate::company::subtract_money_from_company_fract(
-                    company.finance,
                     this.vehicle().owner(),
                     cost,
                     crate::economy_type::ExpensesType::EXPENSES_TRAIN_RUN,

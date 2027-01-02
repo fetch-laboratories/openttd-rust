@@ -64,8 +64,6 @@ crate::abi::service_table! {
         /// The command table, for `Command<CMD_LANDSCAPE_CLEAR>::Do` and
         /// `DirtyCompanyInfrastructureWindows`.
         pub commands: *const CommandServices,
-        /// The company table, for `Company::GetIfValid`.
-        pub company: *const crate::company::Services,
         /// The command result table.
         pub cost: *const CommandCostServices,
         /// The rail command table, for `FloodHalftile`.
@@ -90,10 +88,6 @@ impl WaterServices {
     fn cost(&self) -> &CommandCostServices {
         // SAFETY: as `commands`.
         unsafe { &*self.cost }
-    }
-    fn company(&self) -> &crate::company::Services {
-        // SAFETY: as `commands`.
-        unsafe { &*self.company }
     }
     fn rail_commands(&self) -> &crate::rail_cmd::RailCommandServices {
         // SAFETY: as `commands`.
@@ -257,7 +251,7 @@ pub(crate) fn is_watered_tile(world: &World<'_>, tile: TileIndex, from: Directio
 )]
 pub(crate) fn make_water_keeping_class(
     s: &Services,
-    water: &WaterServices,
+    _water: &WaterServices,
     tile: TileIndex,
     o: Owner,
 ) {
@@ -270,7 +264,7 @@ pub(crate) fn make_water_keeping_class(
     if slope != Slope::SLOPE_FLAT {
         if wc == WaterClass::Canal {
             /* If we clear the canal, we have to remove it from the infrastructure count as well. */
-            if let Some(c) = CompanyRef::get_if_valid(water.company().identity, o) {
+            if let Some(c) = CompanyRef::get_if_valid(o) {
                 WaterServices::add_water_infrastructure(c, u32::MAX);
                 crate::company_gui::dirty_company_infrastructure_windows(c.index());
             }
@@ -288,7 +282,7 @@ pub(crate) fn make_water_keeping_class(
 
     if wc == WaterClass::Sea && z > 0 {
         /* Update company infrastructure count. */
-        if let Some(c) = CompanyRef::get_if_valid(water.company().identity, o) {
+        if let Some(c) = CompanyRef::get_if_valid(o) {
             WaterServices::add_water_infrastructure(c, 1);
             crate::company_gui::dirty_company_infrastructure_windows(c.index());
         }

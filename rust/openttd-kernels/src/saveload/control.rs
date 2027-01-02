@@ -1041,8 +1041,8 @@ pub fn generate_default_save_name() -> Vec<u8> {
      * available company. When there's no company available we'll use
      * 'Spectator' as "company" name. */
     let mut cid = CompanyID::from_base((s.local_company)());
-    if !is_valid_id(s, cid)
-        && let Some(first) = company_base::iterate(s, 0).next()
+    if !is_valid_id(cid)
+        && let Some(first) = company_base::iterate(0).next()
     {
         cid = crate::company::CompanyRef(first).index();
     }
@@ -1077,7 +1077,7 @@ pub fn generate_default_save_name() -> Vec<u8> {
     };
 
     /* Get the correct string (special string for when there's not company) */
-    let name = if is_valid_id(s, cid) {
+    let name = if is_valid_id(cid) {
         STR_SAVEGAME_NAME_DEFAULT
     } else {
         STR_SAVEGAME_NAME_SPECTATOR

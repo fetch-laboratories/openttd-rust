@@ -61,12 +61,3 @@ OrthogonalTileIterator OrthogonalTileArea::end() const
 {
 	return OrthogonalTileIterator(OrthogonalTileArea());
 }
-
-/**
- * See SpiralTileSequence constructor for description.
- */
-SpiralTileIterator::SpiralTileIterator(TileIndex center, uint diameter)
-{
-	assert(diameter > 0);
-	this->state = openttd_rust_spiral_square(TileX(center), TileY(center), diameter, Map::SizeX(), Map::SizeY());
-}

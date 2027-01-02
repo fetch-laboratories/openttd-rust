@@ -228,4 +228,129 @@ mod tests {
         }
         observe(None);
     }
+
+    /// Helper: place the four depots (two road, one rail, one foreign road) on the test map.
+    fn place_rename_depot_tiles(shared: &crate::services::Services) {
+        use crate::company_type::Owner;
+        use crate::direction_type::DiagDirection;
+        use crate::rail_type::RailType;
+        use crate::road_type::RoadType;
+
+        let world = crate::map_func::World::new(shared);
+        for (tile, owner, id) in [(XY, OWNER, 1_u16), (2, OWNER, 2), (4, OWNER + 1, 4)] {
+            world.make_road_depot(
+                TileIndex::from_base(tile),
+                Owner::from_base(owner),
+                DepotID::from_base(id),
+                DiagDirection::DIAGDIR_NE,
+                RoadType::ROADTYPE_ROAD,
+            );
+        }
+        world.make_rail_depot(
+            TileIndex::from_base(3),
+            Owner::from_base(OWNER),
+            DepotID::from_base(3),
+            DiagDirection::DIAGDIR_NE,
+            RailType::RAILTYPE_RAIL,
+        );
+    }
+
+    /// `CmdRenameDepot` rejects invalid IDs, foreign-owned tiles, 32-char UTF-8 names and
+    /// duplicate custom names; accepts 31-char UTF-8 names; and on empty-name reset frees the
+    /// custom name for reuse while taking the lowest free `town_cn` among same-type depots of
+    /// the same town.
+    #[test]
+    #[expect(unsafe_code, reason = "reads the test depots' live names")]
+    fn rename_depot_validates_owner_length_uniqueness_and_reset_numbering() {
+        use crate::map_func::fixture::TestMap;
+        use crate::table::strings::STR_ERROR_NAME_MUST_BE_UNIQUE;
+        use crate::test_kit::{FAKE_COMMAND_COSTS, FakeCost, leak};
+        use crate::town::record::fixture::TestTowns;
+
+        crate::type_registry::reset_types();
+        crate::company_func::set_current_company(crate::company_type::CompanyID::from_base(OWNER));
+        let map = TestMap::new(4, 4).with_shared(|sh| sh.local_company = local_company);
+        let shared = leak(*map.shared());
+        COMPANY.with(|c| {
+            c.set(leak(crate::company::Services {
+                shared,
+                ..crate::test_tables::COMPANY
+            }));
+        });
+        let s = leak(CommandServices {
+            company,
+            shared,
+            ..crate::test_tables::COMMANDS
+        });
+        place_rename_depot_tiles(shared);
+        let towns = TestTowns::new();
+        let town = towns.add_at(0, |t| t.xy = TileIndex::from_base(1));
+        crate::town::spatial::rebuild_town_kdtree(shared);
+        let depots = TestDepots::new();
+        let d1 = depots.add_at(1, |d| {
+            d.xy = TileIndex::from_base(XY);
+            d.town = town;
+            d.town_cn = 5;
+        });
+        let d2 = depots.add_at(2, |d| {
+            d.xy = TileIndex::from_base(2);
+            d.town = town;
+            d.town_cn = 0;
+        });
+        let _rail = depots.add_at(3, |d| {
+            d.xy = TileIndex::from_base(3);
+            d.town = town;
+            d.town_cn = 1;
+        });
+        let foreign = depots.add_at(4, |d| {
+            d.xy = TileIndex::from_base(4);
+            d.town = town;
+            d.town_cn = 9;
+        });
+        let run = |id: DepotID, text: &str| {
+            let out = FakeCost::new();
+            cmd_rename_depot(
+                s,
+                Cost(out.as_ptr(), &FAKE_COMMAND_COSTS),
+                DoCommandFlags::from_element(DoCommandFlag::Execute),
+                CmdRenameDepot {
+                    depot_id: id,
+                    text: ByteSpan::of(text.as_bytes()),
+                },
+            );
+            out.state()
+        };
+
+        assert!(!run(DepotID::from_base(99), "Missing").succeeded());
+        assert!(!run(foreign.index(), "Foreign").succeeded());
+        assert_eq!(foreign.name().size, 0);
+
+        let ok31 = "é".repeat(31);
+        let bad32 = "é".repeat(32);
+        assert!(!run(d1.index(), &bad32).succeeded());
+        assert!(run(d1.index(), &ok31).succeeded());
+        // SAFETY: The live depot's name.
+        assert_eq!(unsafe { d1.name().bytes() }, ok31.as_bytes());
+        assert!(!run(d1.index(), &bad32).succeeded());
+
+        // Duplicate name rejected for both another depot and the same depot.
+        let dup_other = run(d2.index(), &ok31);
+        assert!(!dup_other.succeeded());
+        assert_eq!(dup_other.error, STR_ERROR_NAME_MUST_BE_UNIQUE);
+        let dup_self = run(d1.index(), &ok31);
+        assert!(!dup_self.succeeded());
+        assert_eq!(dup_self.error, STR_ERROR_NAME_MUST_BE_UNIQUE);
+
+        // Reset frees custom name and takes lowest free road town_cn (1; rail depot's 1 ignored).
+        assert!(run(d1.index(), "").succeeded());
+        assert_eq!((d1.name().size, d1.town_cn()), (0, 1));
+        assert!(run(d2.index(), &ok31).succeeded());
+        // `MakeDefaultName` still respects d2's town_cn=0 while d2 belongs to the town;
+        // once d2 no longer belongs to this town, resetting d1 reclaims town_cn = 0.
+        assert!(run(d1.index(), "").succeeded());
+        assert_eq!((d1.name().size, d1.town_cn()), (0, 1));
+        d2.set_town(std::ptr::null_mut());
+        assert!(run(d1.index(), "").succeeded());
+        assert_eq!((d1.name().size, d1.town_cn()), (0, 0));
+    }
 }

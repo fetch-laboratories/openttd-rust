@@ -2,6 +2,7 @@
 //! Town commands, authority actions and ordered deletion. Post-destruction code never
 //! resolves an ID.
 use super::founding::FoundingServices;
+use super::record::TownRef;
 use super::{
     Engine, TOWN_POOL, Town, TownAction, TownActions, TownDirectoryInvalidateWindowData, TownID,
     engine,
@@ -46,7 +47,6 @@ use crate::viewport::kdtree::{self, ItemID};
 use crate::viewport::mark_tile_dirty_by_tile;
 use crate::window_func::{close_window_by_id, invalidate_window_data, set_window_classes_dirty};
 use crate::window_type::{WindowClass, WindowNumber};
-use crate::witness as w;
 use std::cell::OnceCell;
 crate::abi::service_table! {
     fn abi_service_table;
@@ -218,76 +218,6 @@ impl<'a> Commands<'a> {
         set_current_company(old);
         okay
     }
-    /// Get a list of available town authority actions (`GetMaskOfTownActions`).
-    /// Return the bitmasked value of enabled actions.
-    fn get_mask_of_town_actions(&self, cid: CompanyID, t: *mut Town) -> TownActions {
-        let mut buttons = TownActions::EMPTY;
-        // Spectators and unwanted have no options.
-        if cid != CompanyID::COMPANY_SPECTATOR
-            // SAFETY: The town record's contract: a live town; one field-sized read.
-            && !(settings_game().economy.bribe.get() && unsafe { (*t).unwanted[usize::from(cid.base())] } != 0)
-        {
-            // Actions worth more than this are not able to be performed.
-            // SAFETY: Canonical resolver returns a live owner or null as GetAvailableMoney permits.
-            let c = unsafe { &*self.f.command };
-            let avail = crate::company::get_available_money(c.finance, cid);
-            // Check the action bits for validity and if they are valid add them.
-            for cur in TownAction::range(TownAction::AdvertiseSmall, TownAction::End) {
-                // Is the company prohibited from bribing?
-                if cur == TownAction::Bribe {
-                    // Company can't bribe if setting is disabled.
-                    if !settings_game().economy.bribe.get() {
-                        continue;
-                    }
-                    // Company can bribe if another company has exclusive transport rights,
-                    // or its standing with the town is less than outstanding.
-                    // SAFETY: The town record's contract: a live town; one field-sized read.
-                    if i32::from(unsafe { (*t).ratings[usize::from(cid.base())] })
-                        >= RATING_BRIBE_MAXIMUM
-                    {
-                        // SAFETY: The town record's contract: a live town; one field-sized
-                        // read.
-                        if unsafe { (*t).exclusivity } == current_company() {
-                            continue;
-                        }
-                        // SAFETY: The town record's contract: a live town; one field-sized
-                        // read.
-                        if unsafe { (*t).exclusive_counter } == 0 {
-                            continue;
-                        }
-                    }
-                }
-                // Is the company not able to buy exclusive rights?
-                if cur == TownAction::BuyRights
-                    // SAFETY: The town record's contract: a live town; one field-sized read.
-                    && (!settings_game().economy.exclusive_rights.get() || unsafe { (*t).exclusive_counter } != 0)
-                {
-                    continue;
-                }
-                // Is the company not able to fund buildings?
-                if cur == TownAction::FundBuildings && !settings_game().economy.fund_buildings.get()
-                {
-                    continue;
-                }
-                // Is the company not able to fund local road reconstruction?
-                if cur == TownAction::RoadRebuild && !settings_game().economy.fund_roads.get() {
-                    continue;
-                }
-                // Is the company not able to build a statue?
-                // SAFETY: The town record's contract: a live town; one field-sized read.
-                if cur == TownAction::BuildStatue && unsafe { (*t).statues }.test(cid) {
-                    continue;
-                }
-                let cost = i64::from(get_town_action_cost(cur)).saturating_mul(
-                    crate::company::price(crate::economy_type::Price::PR_TOWN_ACTION),
-                ) >> 8;
-                if avail >= cost {
-                    buttons.set(cur);
-                }
-            }
-        }
-        buttons
-    }
     /// Perform a 9x9 tiles circular search from the center of the town in order to find a
     /// free tile to place a statue (`TownActionBuildStatue`). `flags` decide whether the
     /// statue must be built. Return false after writing the error.
@@ -396,7 +326,6 @@ impl<'a> Commands<'a> {
                 (*t).statues = statues;
             }
             mark_tile_dirty_by_tile(self.shared, best_position);
-            w::hit(w::TOWN_COMMAND_STATUE);
         }
         true
     }
@@ -530,7 +459,6 @@ impl<'a> Commands<'a> {
                     self.error(out);
                     return;
                 }
-                w::hit(w::TOWN_COMMAND_DELETE_OILRIG);
                 // We can only automatically delete oil rigs *if* there's no vehicle on them.
                 if !self.clear(out, crate::station_base::Airport::tile(st), flags) {
                     return;
@@ -562,7 +490,6 @@ impl<'a> Commands<'a> {
                 if !self.clear(out, current_tile, flags) {
                     return;
                 }
-                w::hit(w::TOWN_COMMAND_DELETE_BRIDGE);
             }
         }
         // Check all remaining tiles for town ownership.
@@ -594,7 +521,6 @@ impl<'a> Commands<'a> {
                                 // Tell to find a new town.
                                 if flags.test(DoCommandFlag::Execute) {
                                     object.set_town(std::ptr::null_mut());
-                                    w::hit(w::TOWN_COMMAND_OBJECT_DETACH);
                                 }
                                 false
                             }
@@ -615,7 +541,6 @@ impl<'a> Commands<'a> {
             kdtree::remove(ItemID::Town(super::index(t)), &super::sign(t));
             // SAFETY: The live town, which nothing reads after.
             unsafe { super::record::delete_town(t, self.s) };
-            w::hit(w::TOWN_COMMAND_DELETE);
         }
         (self.cost.zero)(out);
     }
@@ -638,26 +563,74 @@ pub fn town_action_mask(cid: CompanyID, town: super::record::TownRef) -> TownAct
     // SAFETY: Process-lifetime command tables and live town.
     unsafe { get_mask_of_town_actions(crate::command_post::town_commands(), cid, town.0) }
 }
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_town_action_mask(
-    s: &CommandServices,
-    cid: u8,
-    t: *mut Town,
-) -> u8 {
-    // SAFETY: This function's contract.
-    unsafe { get_mask_of_town_actions(s, CompanyID::from_base(cid), t) }.base()
-}
 /// `GetMaskOfTownActions` over the town command table.
 /// # Safety
-/// Live command tables for the call; `t` is a live town.
-#[expect(unsafe_code, reason = "the caller's command tables")]
+/// `t` is a live town.
+#[expect(unsafe_code, reason = "reads the live town record")]
 pub(crate) unsafe fn get_mask_of_town_actions(
-    s: &CommandServices,
+    _s: &CommandServices,
     cid: CompanyID,
     t: *mut Town,
 ) -> TownActions {
-    // SAFETY: The caller's contract.
-    unsafe { Commands::new(s) }.get_mask_of_town_actions(cid, t)
+    let mut buttons = TownActions::EMPTY;
+    // Spectators and unwanted have no options.
+    if cid != CompanyID::COMPANY_SPECTATOR
+        // SAFETY: The town record's contract: a live town; one field-sized read.
+        && !(settings_game().economy.bribe.get() && unsafe { (*t).unwanted[usize::from(cid.base())] } != 0)
+    {
+        // Actions worth more than this are not able to be performed.
+        let avail = crate::company::get_available_money(cid);
+        // Check the action bits for validity and if they are valid add them.
+        for cur in TownAction::range(TownAction::AdvertiseSmall, TownAction::End) {
+            // Is the company prohibited from bribing?
+            if cur == TownAction::Bribe {
+                // Company can't bribe if setting is disabled.
+                if !settings_game().economy.bribe.get() {
+                    continue;
+                }
+                // Company can bribe if another company has exclusive transport rights,
+                // or its standing with the town is less than outstanding.
+                // SAFETY: The town record's contract: a live town; one field-sized read.
+                if i32::from(unsafe { (*t).ratings[usize::from(cid.base())] })
+                    >= RATING_BRIBE_MAXIMUM
+                {
+                    if TownRef(t).exclusivity() == current_company() {
+                        continue;
+                    }
+                    if TownRef(t).exclusive_counter() == 0 {
+                        continue;
+                    }
+                }
+            }
+            // Is the company not able to buy exclusive rights?
+            if cur == TownAction::BuyRights
+                && (!settings_game().economy.exclusive_rights.get()
+                    || TownRef(t).exclusive_counter() != 0)
+            {
+                continue;
+            }
+            // Is the company not able to fund buildings?
+            if cur == TownAction::FundBuildings && !settings_game().economy.fund_buildings.get() {
+                continue;
+            }
+            // Is the company not able to fund local road reconstruction?
+            if cur == TownAction::RoadRebuild && !settings_game().economy.fund_roads.get() {
+                continue;
+            }
+            // Is the company not able to build a statue?
+            // SAFETY: The town record's contract: a live town; one field-sized read.
+            if cur == TownAction::BuildStatue && unsafe { (*t).statues }.test(cid) {
+                continue;
+            }
+            let cost = i64::from(get_town_action_cost(cur)).saturating_mul(crate::company::price(
+                crate::economy_type::Price::PR_TOWN_ACTION,
+            )) >> 8;
+            if avail >= cost {
+                buttons.set(cur);
+            }
+        }
+    }
+    buttons
 }
 
 /// Gameplay arguments of `town_cmd.cpp::CmdTownCargoGoal`, in command order.
@@ -875,7 +848,7 @@ pub(crate) unsafe fn cmd_town_rating(
     let Some(t) = c.deity(out, town_id) else {
         return;
     };
-    if !crate::company_base::is_valid_id(c.shared, company_id) {
+    if !crate::company_base::is_valid_id(company_id) {
         c.error(out);
         return;
     }
@@ -1039,13 +1012,13 @@ pub(crate) unsafe fn cmd_do_town_action(
     cmd: CmdDoTownAction,
 ) {
     let CmdDoTownAction { town_id, action } = cmd;
+    // SAFETY: Caller guarantees `s` holds live command tables for the call.
     let c = unsafe { Commands::new(s) };
     let t = Commands::resolve(town_id);
     if t.is_null()
         || action.to_underlying() >= TownAction::End.to_underlying()
-        || !c
-            .get_mask_of_town_actions(current_company(), t)
-            .test(action)
+        // SAFETY: `t` is non-null from `Commands::resolve`, and `s` holds live command tables.
+        || !unsafe { get_mask_of_town_actions(s, current_company(), t) }.test(action)
     {
         c.error(out);
         return;
@@ -1061,7 +1034,6 @@ pub(crate) unsafe fn cmd_do_town_action(
             WindowClass::WC_TOWN_AUTHORITY,
             WindowNumber::from(town_id),
         );
-        w::hit(w::TOWN_COMMAND_ACTION);
     }
     (c.cost.expense_money)(
         out,
@@ -1167,11 +1139,9 @@ impl Commands<'_> {
                     set_window_classes_dirty(WindowClass::WC_STATION_VIEW);
                     /* Spawn news message */
                     let current = current_company();
-                    // SAFETY: The process-lifetime command and company tables.
-                    let company = unsafe { &*((*self.f.command).company)() };
                     town_action_buy_rights_news(
                         crate::timer_game_economy::using_wallclock_units(false),
-                        crate::company::CompanyRef::get(company, current),
+                        crate::company::CompanyRef::get(current),
                         current,
                         super::index(t),
                     );
@@ -1251,7 +1221,6 @@ pub(super) unsafe fn town_destruct(s: &CommandServices, t: *mut Town) {
         crate::source_type::Source::town(super::index(t)),
     );
     mark_whole_screen_dirty();
-    w::hit(w::TOWN_COMMAND_DESTRUCT);
 }
 /// `Town::PostDestructor`: invalidate the caches that refer to the removed town.
 /// # Safety
@@ -1278,7 +1247,6 @@ pub(super) unsafe fn town_post_destructor(s: &CommandServices) {
                 u32::MAX,
             );
             o.set_town(closest.cast_mut());
-            w::hit(w::TOWN_COMMAND_OBJECT_REHOME);
         }
     }
 }
@@ -1406,9 +1374,8 @@ mod news_tests {
             (true, STR_NEWS_EXCLUSIVE_RIGHTS_DESCRIPTION_MINUTES.base()),
             (false, STR_NEWS_EXCLUSIVE_RIGHTS_DESCRIPTION_MONTHS.base()),
         ] {
-            let c = crate::test_kit::TestCompanies::new()
-                .leak()
-                .add(CompanyID::from_base(3), |_| {});
+            let mut companies = crate::test_kit::TestCompanies::new();
+            let c = companies.add(CompanyID::from_base(3), |_| {});
             town_action_buy_rights_news(minutes, c, CompanyID::from_base(3), TownID::from_base(7));
             let name = formatted(STR_COMPANY_NAME.base(), &[3]);
             let event = ScriptEvent::exclusive_transport_rights(

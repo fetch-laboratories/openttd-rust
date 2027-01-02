@@ -839,10 +839,7 @@ mod tests {
 
     extern "C" fn command() -> &'static crate::services::CommandServices {
         extern "C" fn company() -> *const crate::company::Services {
-            crate::test_kit::leak(crate::company::Services {
-                finance: &crate::test_tables::FINANCE,
-                ..crate::test_tables::COMPANY
-            })
+            &crate::test_tables::COMPANY
         }
         crate::test_kit::leak(crate::services::CommandServices {
             company,

@@ -362,21 +362,6 @@ pub extern "C" fn openttd_test_snow_line_highest() -> u8 {
 pub unsafe extern "C" fn openttd_test_station_insert(s: *const Services, st: *mut BaseStation) {
     crate::station::spatial::insert(unsafe { &*s }, st);
 }
-/// `delete cp`, for the consoles' packets no list holds.
-///
-/// # Safety
-/// `cp` is a live packet of the pool in no list, not read after.
-#[expect(
-    unsafe_code,
-    reason = "the exported symbol, and deletes the console's live packet"
-)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_test_cargo_packet_delete(
-    cp: *mut crate::cargo_storage::CargoPacket,
-) {
-    // SAFETY: The caller's contract: a live packet of the pool, which no list holds.
-    unsafe { crate::cargo_storage::CargoPacket::delete(cp) };
-}
 
 // Mixed widths force padding; the recursive pointer checks the generated native type.
 crate::abi::shared_records! {
@@ -613,24 +598,6 @@ pub extern "C" fn openttd_test_engine_sprite(
         .set_sprite_group(crate::cargo_type::CargoType::from_base(cargo), group);
 }
 
-/// `HouseSpec::Specs().resize(count)` for a fixture: new slots are `HouseSpec{}`.
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_test_house_specs_resize(count: usize) {
-    // SAFETY: Fixtures run serialized; no view of the vector outlives the call.
-    unsafe { crate::house::house_specs() }.resize(count, crate::house::HouseSpec::EMPTY);
-}
-/// `*target = *source` of two house specs for a fixture: a deep copy, badges included.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_test_house_spec_copy(
-    target: *mut crate::house::HouseSpec,
-    source: *const crate::house::HouseSpec,
-) {
-    if std::ptr::eq(target, source) {
-        return;
-    }
-    // SAFETY: Two distinct live specs.
-    unsafe { (*target).clone_from(&*source) };
-}
 /// Frees a fixture's `GRFFile`: deletes its specs through `shared`, then frees its vectors.
 /// The record's storage stays the caller's.
 /// # Safety
@@ -661,17 +628,6 @@ pub unsafe extern "C" fn openttd_test_grf_text_wrapper_list(
 ) -> *const crate::newgrf_text_type::GRFTextList {
     // SAFETY: The module's contract: the wrapper is live for the call.
     unsafe { &*text }.list().cast_const()
-}
-
-/// `t->GetOrCreateCargoSupplied(cargo)`, for the consoles and Catch2 tests.
-#[expect(unsafe_code, reason = "the export and the fixture's live town")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_test_town_supplied_entry(
-    t: *mut crate::town::Town,
-    cargo: u8,
-) -> *mut crate::town::SuppliedCargo {
-    // SAFETY: The module's contract: the fixture's live town.
-    unsafe { crate::town::supplied_entry(t, crate::cargo_type::CargoType::from_base(cargo)) }
 }
 
 /// `new Industry(tile)`, in the production pool's lowest free slot.
@@ -715,25 +671,6 @@ pub extern "C" fn openttd_test_industry_unregister(kind: u8, id: u16) {
         crate::industry_type::IndustryType::from_base(kind),
         crate::industry_type::IndustryID::from_base(id),
     );
-}
-/// `new Subsidy(cargo_type, src, dst, remaining)`, in the production pool's lowest free slot.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_test_subsidy_new(
-    cargo: u8,
-    src: crate::source_type::Source,
-    dst: crate::source_type::Source,
-    remaining: u16,
-) -> *mut crate::subsidy_base::Subsidy {
-    let pool = &crate::subsidy_base::SUBSIDY_POOL;
-    let fits = pool.can_allocate(1);
-    crate::services_assert::native_assert!(fits);
-    pool.allocate(|index| crate::subsidy_base::Subsidy {
-        cargo_type: crate::cargo_type::CargoType::from_base(cargo),
-        remaining,
-        src,
-        dst,
-        ..crate::subsidy_base::Subsidy::new(index)
-    })
 }
 /// `RunTileLoop` over a fixture's own tables.
 #[unsafe(no_mangle)]
@@ -828,6 +765,61 @@ impl crate::video_driver::VideoDriver for DrawingVideoDriver {
 
     fn get_name(&self) -> &'static str {
         "drawing"
+    }
+}
+
+/// `new OrderList(v)` in the production order list pool, for `orders-console.cpp` and
+/// `src/tests/orders.cpp`.
+#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol for fixtures")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_test_order_list_new(
+    v: crate::vehicle::VehicleRef,
+) -> *mut crate::orders::OrderList {
+    let list = crate::orders::ORDER_LIST_POOL.allocate(crate::orders::OrderList::new);
+    crate::orders::OrderListRef::of(list).initialize(v);
+    list
+}
+
+/// `delete list` of an `OrderList` in the production order list pool, for `src/tests/orders.cpp`.
+#[expect(
+    unsafe_code,
+    reason = "exports an unmangled C ABI symbol and deletes a live OrderList item"
+)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_test_order_list_delete(list: *mut crate::orders::OrderList) {
+    if !list.is_null() {
+        // SAFETY: The fixture's live list of `ORDER_LIST_POOL`, not read after deletion.
+        unsafe { crate::orders::ORDER_LIST_POOL.delete(list) };
+    }
+}
+
+/// `new (CompanyID(index)) Company(name_1, is_ai)` in the production company pool, for
+/// `src/tests/company_economy.cpp`.
+#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol for fixtures")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_test_company_new_at(
+    index: u8,
+    name_1: u32,
+    is_ai: bool,
+) -> *mut crate::company_base::Company {
+    crate::company_base::new_company_at(
+        crate::company_type::CompanyID::from_base(index),
+        crate::strings_type::StringID::from_base(name_1),
+        is_ai,
+    )
+    .expect("valid free company slot")
+}
+
+/// `delete c` of a `Company` in the production company pool, for `src/tests/company_economy.cpp`.
+#[expect(
+    unsafe_code,
+    reason = "exports an unmangled C ABI symbol and deletes a live Company item"
+)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_test_company_delete(c: *mut crate::company_base::Company) {
+    if !c.is_null() {
+        // SAFETY: The fixture's live company in `COMPANY_POOL`, not read after deletion.
+        unsafe { crate::company_base::delete_company(c) };
     }
 }
 

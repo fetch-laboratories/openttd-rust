@@ -342,7 +342,6 @@ fn check_valid_vehicles(vs: &VehicleServices) {
 /// b) both `next_shared` and `previous_shared` are set for later games
 #[expect(unsafe_code, reason = "reads the live old orders in place")]
 fn create_order_lists(vs: &VehicleServices) {
-    let leaves = vs.orders();
     let mut mapping = BTreeMap::new();
 
     for v in iterate_vehicles(vs, None) {
@@ -357,7 +356,7 @@ fn create_order_lists(vs: &VehicleServices) {
                 orders::set_order_list(v, Some(list));
                 /* For old games (case a) we must create the shared vehicle chain */
                 if version_before_minor(SaveLoadVersion::SLV_5, 2) {
-                    orders::add_to_shared(v, list.first_shared_unchecked(), leaves);
+                    orders::add_to_shared(v, list.first_shared_unchecked());
                 }
             } else {
                 /* This adds the whole shared vehicle chain for case b */
@@ -365,18 +364,14 @@ fn create_order_lists(vs: &VehicleServices) {
                 /* Creating an OrderList here is safe because the number of vehicles
                  * allowed in these savegames matches the number of OrderLists. As
                  * such each vehicle can get an OrderList and it will (still) fit. */
-                native_assert!(leaves.can_allocate_list());
-                let list = orders::new_order_list(
-                    v,
-                    |list| {
-                        let mut old_order = get_old_order(old_orders as usize);
-                        while !old_order.is_null() {
-                            list.orders().push_back(read_field!(old_order, order));
-                            old_order = get_old_order(read_field!(old_order, next) as usize);
-                        }
-                    },
-                    leaves,
-                );
+                native_assert!(orders::can_allocate_order_list());
+                let list = orders::new_order_list(v, |list| {
+                    let mut old_order = get_old_order(old_orders as usize);
+                    while !old_order.is_null() {
+                        list.orders().push_back(read_field!(old_order, order));
+                        old_order = get_old_order(read_field!(old_order, next) as usize);
+                    }
+                });
                 mapping.insert(old_orders, list);
                 orders::set_order_list(v, Some(list));
             }
@@ -396,9 +391,6 @@ fn create_order_lists(vs: &VehicleServices) {
     reason = "the int16_t rotation coordinates of the int positions and the int32_t date of the uint64_t timetable start"
 )]
 fn convert_loaded_vehicles(vs: &VehicleServices) -> Conversion {
-    let leaves = vs.orders();
-    let shared = vs.scheduler().shared();
-
     if version_before(SaveLoadVersion::SLV_105) {
         /* Before 105 there was no order for shared orders, thus it messed up horribly */
         for v in iterate_vehicles(vs, None) {
@@ -411,8 +403,8 @@ fn convert_loaded_vehicles(vs: &VehicleServices) -> Conversion {
             }
 
             /* As above, allocating OrderList here is safe. */
-            native_assert!(leaves.can_allocate_list());
-            let list = orders::new_shared_order_list(v, leaves);
+            native_assert!(orders::can_allocate_order_list());
+            let list = orders::new_shared_order_list(v);
             let mut u = Some(v);
             while let Some(sharing) = u {
                 orders::set_order_list(sharing, Some(list));
@@ -460,7 +452,7 @@ fn convert_loaded_vehicles(vs: &VehicleServices) -> Conversion {
                 continue;
             }
 
-            let c = CompanyRef::get(shared, v.owner());
+            let c = CompanyRef::get(v.owner());
             let interval = company_service_interval(Some(c), v.r#type());
 
             v.set_service_interval_is_custom(i32::from(v.get_service_interval()) != interval);
@@ -728,7 +720,7 @@ pub(crate) fn after_load_vehicles_phase2(vs: &VehicleServices, part_of_load: boo
         }
 
         if part_of_load && v.unitnumber() != 0 {
-            CompanyRef::get(shared, v.owner())
+            CompanyRef::get(v.owner())
                 .freeunits(v.r#type())
                 .use_id(v.unitnumber());
         }

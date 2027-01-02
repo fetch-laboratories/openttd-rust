@@ -159,7 +159,7 @@ static_assert(GFX_TRUCK_BUS_DRIVETHROUGH_OFFSET == 4);
 static_assert(NEW_STATION.base() == 0xFFFD && StationID::Invalid().base() == 0xFFFF);
 static_assert(to_underlying(StationType::RailWaypoint) == 7 && to_underlying(StationType::RoadWaypoint) == 8 && to_underlying(StationType::Buoy) == 6);
 static_assert(StationFacilities(StationFacility::Train).base() == 1 && StationFacilities(StationFacility::TruckStop).base() == 2 && StationFacilities(StationFacility::BusStop).base() == 4 && StationFacilities(StationFacility::Dock).base() == 16);
-static_assert(MAX_LENGTH_STATION_NAME_CHARS == 32 && MAX_LENGTH_SIGN_NAME_CHARS == 32 && StationRect::ADD_TEST == 0 && StationRect::ADD_TRY == 1 && StationRect::ADD_FORCE == 2);
+static_assert(MAX_LENGTH_STATION_NAME_CHARS == 32 && MAX_LENGTH_SIGN_NAME_CHARS == 32);
 static_assert(CA_BUS == 3 && CA_TRUCK == 3 && CA_TRAIN == 4 && CA_DOCK == 5 && CA_UNMODIFIED == 4);
 static_assert(to_underlying(RailTileType::Normal) == 0 && TRACK_BIT_X == 1 && TRACK_BIT_Y == 2 && AXIS_END == 2);
 static_assert(ROAD_X == 10 && ROAD_Y == 5);

@@ -352,13 +352,22 @@ TOWN_RAN_ON = (
 )
 
 
-# No scenario's recorded stop is an ASan report now, so the tests record this one.
+# No active scenario has a recorded stop now, so the tests record these two.
 ASAN_RECORD = sanitizers.ReferenceStop(
     site="PlaceTreeGroupAroundTile (src/tree_cmd.cpp)",
     reason="a range for over an area returned by reference from an ended temporary",
     kind="stack-use-after-scope",
     function="PlaceTreeGroupAroundTile",
     exit=1,
+)
+TOWN_DATA_RECORD = sanitizers.ReferenceStop(
+    site="LoadTownData (src/genworld.cpp)",
+    reason="reads an uninitialized town ID when a spiral lies outside the map",
+    line="Reason: Assertion failed at line 164 of src/core/pool_type.hpp:"
+    " index < this->first_unused",
+    exit=2,
+    ran_on=r"TOWN data missing\.json 0 0 1 (\d+ \d+) 12345 12345\n"
+    r"(?P<error>TOWN data empty-spiral\.json 0 0 0 (?!\1 )\d+ \d+ 12345 12345)",
 )
 
 
@@ -376,7 +385,11 @@ class ReferenceStopTests(unittest.TestCase):
         self.addCleanup(scratch.cleanup)
         records = patch.dict(
             sanitizers.REFERENCE_STOPS,
-            {"asan-stop": ASAN_RECORD, "asan-stop-reload": ASAN_RECORD},
+            {
+                "asan-stop": ASAN_RECORD,
+                "asan-stop-reload": ASAN_RECORD,
+                "town-data-import": TOWN_DATA_RECORD,
+            },
         )
         records.start()
         self.addCleanup(records.stop)

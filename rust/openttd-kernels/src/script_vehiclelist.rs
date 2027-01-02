@@ -37,7 +37,6 @@ fn add_vehicle(list: &mut List, v: VehicleRef) {
 /// `FindVehiclesWithOrder` into `list`, over the vehicles of the script's company, or of all
 /// companies for a deity, that `veh_pred` takes too.
 fn add_vehicles_with_order(
-    s: &Services,
     list: &mut List,
     veh_pred: impl Fn(VehicleRef) -> bool,
     ord_pred: impl Fn(OrderView<'_>) -> bool,
@@ -45,7 +44,6 @@ fn add_vehicles_with_order(
     let is_deity = script_companymode::is_deity();
     let owner = script_host::get_company();
     find_vehicles_with_order(
-        script_host::vehicles(s).orders(),
         |v| (is_deity || v.owner() == owner) && veh_pred(v),
         ord_pred,
         |v| add_vehicle(list, v),
@@ -56,7 +54,7 @@ fn add_vehicles_with_order(
 /// vehicles with an order to the valid station `station_id`, of `vehicle_type` where the script
 /// gave one.
 pub(crate) fn script_vehicle_list_station(
-    s: &Services,
+    _s: &Services,
     station_id: StationID,
     vehicle_type: Option<i64>,
     list: &mut List,
@@ -70,7 +68,6 @@ pub(crate) fn script_vehicle_list_station(
     };
 
     add_vehicles_with_order(
-        s,
         list,
         |v| r#type.is_none_or(|r#type| v.r#type() == r#type),
         |order| {
@@ -92,7 +89,6 @@ pub(crate) fn script_vehicle_list_waypoint(s: &Services, waypoint_id: StationID,
     }
 
     add_vehicles_with_order(
-        s,
         list,
         |_| true,
         |order| {
@@ -151,7 +147,6 @@ pub(crate) fn script_vehicle_list_depot(s: &Services, tile: TileIndex, list: &mu
     };
 
     add_vehicles_with_order(
-        s,
         list,
         |v| v.r#type() == r#type,
         |order| order.is_type(OrderType::OT_GOTO_DEPOT) && order.get_destination() == dest,

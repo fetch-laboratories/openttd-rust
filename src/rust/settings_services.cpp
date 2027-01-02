@@ -30,7 +30,6 @@ const OpenTTDSettingServices &GetRustSettingServices() noexcept
 {
 	static const OpenTTDSettingServices services{
 		.clock = &GetRustClockServices(),
-		.company = &GetRustCompanyServices(),
 		.engines = &GetRustEngineLoadingServices(),
 		.schedule = &LinkGraphSchedule::services,
 		.session = []() noexcept { return &GetRustSessionServices(); },

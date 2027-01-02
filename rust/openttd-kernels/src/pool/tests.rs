@@ -642,3 +642,83 @@ fn typed_pool_iter_and_iter_from_observe_mid_iteration_mutations() {
         assert_eq!(typed.iter_from(7).next(), None);
     }
 }
+
+#[test]
+#[expect(
+    unsafe_code,
+    reason = "verifies PoolRecord::on_clean runs while bound and cleaning, never on delete or Drop"
+)]
+fn pool_record_on_clean_runs_while_bound_only_during_clean() {
+    #[repr(transparent)]
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    struct HookId(u8);
+    crate::strong_typedef_type::impl_base!(HookId, u8);
+    impl HookId {
+        const End: Self = Self(8);
+    }
+
+    struct HookRecord {
+        index: HookId,
+    }
+
+    #[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
+    thread_local! {
+        static EVENTS: std::cell::RefCell<Vec<(String, bool, bool)>> =
+            const { std::cell::RefCell::new(Vec::new()) };
+    }
+
+    static HOOK_POOL: RecordPool<HookRecord> = RecordPool::new();
+
+    /// # Safety
+    /// `item` is a live, bound item of `HOOK_POOL` during `clean()`.
+    unsafe fn on_clean_hook(item: *mut HookRecord) {
+        // SAFETY: `item` is live and no Rust reference exists during `on_clean`.
+        let id = unsafe { (*item).index };
+        let view = HOOK_POOL.view();
+        // SAFETY: `HOOK_POOL`'s descriptor is live for the test.
+        let (cleaning, bound) = unsafe { (view.cleaning(), view.record(id) == item) };
+        EVENTS.with_borrow_mut(|e| e.push((format!("clean:{}", id.base()), cleaning, bound)));
+    }
+
+    impl Drop for HookRecord {
+        fn drop(&mut self) {
+            let id = self.index;
+            let view = HOOK_POOL.view();
+            // SAFETY: `HOOK_POOL`'s descriptor is live for the test.
+            let (cleaning, bound) = unsafe { (view.cleaning(), !view.record(id).is_null()) };
+            EVENTS.with_borrow_mut(|e| e.push((format!("drop:{}", id.base()), cleaning, bound)));
+        }
+    }
+
+    pool_record!(HookRecord, HookId(u8), "Hook", 4, on_clean: on_clean_hook);
+
+    // Detached Drop must not run `on_clean`.
+    drop(Box::new(HookRecord { index: HookId(7) }));
+    assert_eq!(
+        EVENTS.with_borrow_mut(std::mem::take),
+        vec![("drop:7".to_owned(), false, false)]
+    );
+
+    // Ordinary `RecordPool::delete` must not run `on_clean`.
+    assert!(HOOK_POOL.can_allocate(2));
+    let first = HOOK_POOL.allocate(|index| HookRecord { index });
+    let second = HOOK_POOL.allocate(|index| HookRecord { index });
+    // SAFETY: `first` is a live item of `HOOK_POOL` whose `index` is its slot.
+    unsafe { HOOK_POOL.delete(first) };
+    assert_eq!(
+        EVENTS.with_borrow_mut(std::mem::take),
+        vec![("drop:0".to_owned(), false, false)]
+    );
+
+    // `RecordPool::clean` must run `on_clean` while `cleaning == true` and still bound, before `Drop`.
+    HOOK_POOL.clean();
+    assert_eq!(
+        EVENTS.with_borrow_mut(std::mem::take),
+        vec![
+            ("clean:1".to_owned(), true, true),
+            ("drop:1".to_owned(), true, false),
+        ]
+    );
+    assert_eq!(HOOK_POOL.num_items(), 0);
+    let _ = second;
+}

@@ -1010,10 +1010,9 @@ pub(crate) fn receive_server_map_done(
     /* New company/spectator (invalid company) or company we want to join is not active
      * Switch local company to spectator and await the server's judgement */
     if join_company() == CompanyID::COMPANY_NEW_COMPANY
-        || !crate::company_base::is_valid_id(
-            f.command.company.shared,
-            crate::company_type::CompanyID::from_base(join_company().base()),
-        )
+        || !crate::company_base::is_valid_id(crate::company_type::CompanyID::from_base(
+            join_company().base(),
+        ))
     {
         crate::company::set_local_company(f.command.company, CompanyID::COMPANY_SPECTATOR);
 
@@ -1260,8 +1259,8 @@ pub(crate) unsafe fn receive_server_client_info(
 }
 
 /// `!Company::IsValidID(company) ? COMPANY_SPECTATOR : company`.
-fn valid_or_spectator(f: &FrameServices, company: CompanyID) -> CompanyID {
-    if crate::company_base::is_valid_id(f.command.company.shared, company) {
+fn valid_or_spectator(_f: &FrameServices, company: CompanyID) -> CompanyID {
+    if crate::company_base::is_valid_id(company) {
         company
     } else {
         CompanyID::COMPANY_SPECTATOR
@@ -1628,7 +1627,7 @@ pub(crate) fn network_update_client_name(client_name: &[u8]) {
 pub fn network_client_prefer_team_chat(cio: ClientInfoRef) -> bool {
     /* Only companies actually playing can speak to team. Eg spectators cannot */
     if !settings_client().gui.prefer_teamchat.get()
-        || !crate::company_base::is_valid_id(crate::command_post::shared(), cio.client_playas())
+        || !crate::company_base::is_valid_id(cio.client_playas())
     {
         return false;
     }
@@ -1652,7 +1651,7 @@ pub fn network_max_companies_allowed() -> u32 {
 /// check only). Returns whether the max value has been reached or exceeded.
 #[must_use]
 pub fn network_max_companies_reached() -> bool {
-    let companies = crate::company_base::get_num_items(crate::command_post::company());
+    let companies = crate::company_base::get_num_items();
     companies >= network_max_companies_allowed() as usize
 }
 

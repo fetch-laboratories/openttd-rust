@@ -136,7 +136,7 @@ fn pre_destructor(v: VehicleRef, vs: &VehicleServices) {
         crate::window::installed::delete_group_highlight_of_vehicle(v);
     }
 
-    CompanyRef::get(maintenance.company(), v.owner())
+    CompanyRef::get(v.owner())
         .freeunits(v.r#type())
         .release_id(v.unitnumber());
 

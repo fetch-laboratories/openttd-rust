@@ -498,12 +498,8 @@ fn install_with(not_reached: crate::services_assert::NotReached) -> InstallGuard
 /// fixture's network flag with no server, a modal window, no scripts, no shift press and no
 /// desync log, a success cost, and a pause change that is observed.
 fn install_session(shared: &'static crate::services::Services, schedule: &'static Services) {
-    let finance: &'static _ = Box::leak(Box::new(crate::company::FinanceServices {
-        pool: crate::test_kit::no_company_pool(),
-    }));
     let commands: &'static CommandServices = Box::leak(Box::new(CommandServices {
         company,
-        finance,
         shared,
         cost: &crate::test_kit::FAKE_COMMAND_COSTS,
         ..crate::test_tables::COMMANDS
@@ -515,7 +511,6 @@ fn install_session(shared: &'static crate::services::Services, schedule: &'stati
             ..crate::test_tables::COMMAND_POST
         })));
     let company: &'static _ = Box::leak(Box::new(crate::company::Services {
-        finance,
         ..crate::test_tables::COMPANY
     }));
     crate::window_func::testing::observe(Some(status_bar));

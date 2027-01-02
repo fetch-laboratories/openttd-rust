@@ -802,7 +802,6 @@ mod tests {
             command: leak(crate::network_command::Services {
                 company: leak(crate::company::Services {
                     shared,
-                    finance: &tt::FINANCE,
                     ..tt::COMPANY
                 }),
                 ..tt::NETWORK_COMMAND

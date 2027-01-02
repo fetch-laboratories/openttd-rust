@@ -320,7 +320,7 @@ pub(crate) fn move_buoys_to_waypoints(orders: &Leaves) {
     };
 
     /* Buoy orders become waypoint orders */
-    for ol in iterate_lists(orders) {
+    for ol in iterate_lists() {
         if !uses_waypoints(ol.first_shared_unchecked()) {
             continue;
         }
