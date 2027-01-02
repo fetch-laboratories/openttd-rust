@@ -285,7 +285,7 @@ mod tests {
     #[test]
     fn utf8_view_empty() {
         let actual: Vec<(usize, u32)> = utf8_view(b"").collect();
-        assert!(actual.is_empty());
+        assert_eq!(actual, []);
         assert_eq!(utf8_string_length(b""), 0);
     }
 

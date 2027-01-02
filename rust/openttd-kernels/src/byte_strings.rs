@@ -192,13 +192,6 @@ fn convert_hex_to_bytes(
     true
 }
 
-pub use openttd_core::byte_strings::TrimResult;
-
-/// `StrTrimView`: return the retained substring or a default null view.
-fn str_trim_view(bytes: &[u8], set: &[u8]) -> TrimResult {
-    openttd_core::byte_strings::trim_view_offsets(bytes, set)
-}
-
 /// `ConvertHexNibbleToByte`: a hex digit, or no value for the original -1.
 fn convert_hex_nibble_to_byte(byte: u8) -> Option<u8> {
     match byte {
@@ -239,24 +232,6 @@ pub unsafe extern "C" fn openttd_rust_str_compare_ignore_case(
     // SAFETY: Both caller-provided spans satisfy the documented shared borrow.
     let (left, right) = unsafe { (borrowed(left, left_length), borrowed(right, right_length)) };
     str_compare_ignore_case(left, right, signed_char != 0, length_order)
-}
-
-/// `StrEqualsIgnoreCase` using native toupper(char).
-///
-/// # Safety
-/// The spans and locale follow `openttd_rust_str_compare_ignore_case`'s contract.
-#[allow(unsafe_code)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_str_equals_ignore_case(
-    left: *const u8,
-    left_length: usize,
-    right: *const u8,
-    right_length: usize,
-    signed_char: u8,
-) -> u8 {
-    // SAFETY: Both caller-provided spans satisfy the documented shared borrow.
-    let (left, right) = unsafe { (borrowed(left, left_length), borrowed(right, right_length)) };
-    u8::from(str_equals_ignore_case(left, right, signed_char != 0))
 }
 
 /// `StrStartsWithIgnoreCase` using native toupper(char).
@@ -332,60 +307,6 @@ pub unsafe extern "C" fn openttd_rust_bytes_hex_encode(
     // SAFETY: Exactly twice the input length, exclusive and disjoint.
     let output = unsafe { crate::services::ffi_slice_mut(output, length * 2) };
     format_array_as_hex(bytes, output);
-}
-
-/// Decode hex sequentially, preserving partial writes and legal overlapping views.
-///
-/// # Safety
-/// Nonempty hex is initialized readable bytes; output is writable and may be uninitialized
-/// except bytes also read through overlapping input. Both nibbles are read before each write,
-/// and later reads see earlier writes, as in C++. Empty spans permit null; spans follow
-/// `byte_strings_ffi.h`'s live-allocation, extent and exclusive-access contract.
-#[allow(unsafe_code)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_bytes_hex_decode(
-    hex: *const u8,
-    length: usize,
-    output: *mut u8,
-    output_length: usize,
-) -> u8 {
-    u8::from(convert_hex_to_bytes(
-        length,
-        output_length,
-        // SAFETY: The core reads only the validated caller input extent.
-        |index| unsafe { hex.add(index).read() },
-        // SAFETY: Each output index is within the live writable extent. All
-        // reads of its input pair finish first, including for overlapping views.
-        |index, byte| unsafe { output.add(index).write(byte) },
-    ))
-}
-
-/// Return byte-set trim offsets without allocating or retaining views.
-///
-/// # Safety
-/// Both spans have the readable shared-span contract of
-/// `openttd_rust_str_compare_ignore_case`,
-/// allowing read-only overlap and null for empty. No pointer is retained; panic
-/// aborts and this ABI never unwinds.
-#[allow(unsafe_code)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_bytes_trim(
-    data: *const u8,
-    length: usize,
-    set: *const u8,
-    set_length: usize,
-) -> TrimResult {
-    // SAFETY: Caller supplies two immutable live spans for this call.
-    let (bytes, set) = unsafe { (borrowed(data, length), borrowed(set, set_length)) };
-    str_trim_view(bytes, set)
-}
-
-crate::abi::layouts! {
-    fn abi_layout;
-    "OpenTTDRustByteTrim" ["probe"] => TrimResult {
-        offset,
-        length,
-    };
 }
 
 #[cfg(all(test, target_os = "linux", target_env = "gnu"))]

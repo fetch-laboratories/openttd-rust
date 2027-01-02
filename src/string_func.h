@@ -28,16 +28,11 @@ void StrMakeValidInPlace(std::string &str, StringValidationSettings settings = S
 }
 
 [[nodiscard]] bool StrValid(std::span<const char> str);
-void StrTrimInPlace(std::string &str);
-[[nodiscard]] std::string_view StrTrimView(std::string_view str, std::string_view characters_to_trim);
 
 [[nodiscard]] int StrCompareIgnoreCase(std::string_view str1, std::string_view str2);
-[[nodiscard]] bool StrEqualsIgnoreCase(std::string_view str1, std::string_view str2);
 [[nodiscard]] int StrNaturalCompare(std::string_view s1, std::string_view s2, bool ignore_garbage_at_front = false);
 [[nodiscard]] bool StrNaturalContains(std::string_view str, std::string_view value);
 [[nodiscard]] bool StrNaturalContainsIgnoreCase(std::string_view str, std::string_view value);
-
-bool ConvertHexToBytes(std::string_view hex, std::span<uint8_t> bytes);
 
 /** Case insensitive comparator for strings, for example for use in std::map. */
 struct CaseInsensitiveComparator {
