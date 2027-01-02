@@ -433,7 +433,7 @@ class Peer:
             scripts = self.folder / "scripts"
             scripts.mkdir(exist_ok=True)
             (scripts / f"act_{seq}.scr").write_text(
-                f"{action}\necho NET574 action {seq}\n"
+                f'{action}\necho "NET574 action {seq}"\n'
             )
             enter(self, f"exec scripts/act_{seq}.scr")
             return seq
@@ -576,7 +576,7 @@ def start(
             "saveconfig\n"
             "setting network.frame_freq 0\n"
             f"authorized_key add company:1 {multiplayer.AUTH_PUBLIC}\n"
-            "echo NET574 ready server\n"
+            'echo "NET574 ready server"\n'
         )
         if is_server
         else ""
@@ -586,7 +586,7 @@ def start(
     (scripts / "refused.scr").write_text("\n".join(refused) + "\n")
     (scripts / "live.scr").write_text("\n".join(LIVE) + "\n")
     (scripts / "stop.scr").write_text(
-        "save stop\necho NET574 saved\n"
+        'save stop\necho "NET574 saved"\n'
         if is_server
         else f"save stop\nscript {folder / STOP_DONE_LOG}\necho done\nscript\n"
     )
