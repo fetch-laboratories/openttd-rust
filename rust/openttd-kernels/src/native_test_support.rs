@@ -894,6 +894,7 @@ impl crate::video_driver::VideoDriver for DrawingVideoDriver {
 
 /// `new OrderList(v)` in the production order list pool, for `orders-console.cpp` and
 /// `src/tests/orders.cpp`.
+#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol for fixtures")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_test_order_list_new(
     v: crate::vehicle::VehicleRef,
@@ -904,6 +905,10 @@ pub extern "C" fn openttd_test_order_list_new(
 }
 
 /// `delete list` of an `OrderList` in the production order list pool, for `src/tests/orders.cpp`.
+#[expect(
+    unsafe_code,
+    reason = "exports an unmangled C ABI symbol and deletes a live OrderList item"
+)]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_test_order_list_delete(list: *mut crate::orders::OrderList) {
     if !list.is_null() {
@@ -914,6 +919,7 @@ pub unsafe extern "C" fn openttd_test_order_list_delete(list: *mut crate::orders
 
 /// `new (CompanyID(index)) Company(name_1, is_ai)` in the production company pool, for
 /// `src/tests/company_economy.cpp`.
+#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol for fixtures")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_test_company_new_at(
     index: u8,
@@ -929,6 +935,10 @@ pub extern "C" fn openttd_test_company_new_at(
 }
 
 /// `delete c` of a `Company` in the production company pool, for `src/tests/company_economy.cpp`.
+#[expect(
+    unsafe_code,
+    reason = "exports an unmangled C ABI symbol and deletes a live Company item"
+)]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_test_company_delete(c: *mut crate::company_base::Company) {
     if !c.is_null() {

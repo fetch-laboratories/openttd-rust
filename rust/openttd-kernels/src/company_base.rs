@@ -19,7 +19,7 @@
 //! rename, delete or reenter.
 
 use crate::bitmath_func::{clr_bit_size, find_first_bit, set_bit_size};
-use crate::company::Finances;
+use crate::company::{CompanyRef, Finances};
 use crate::company_type::{CompanyID, CompanyManagerFace};
 use crate::fleet::EngineRenewList;
 use crate::gfx_type::Colours;
@@ -256,13 +256,8 @@ impl Company {
 ///
 /// # Safety
 /// `item` is a live, bound item of [`COMPANY_POOL`] during `PoolCore::clean`.
-#[expect(
-    unsafe_code,
-    reason = "reads the live pool record's index during CleanPool"
-)]
 unsafe fn on_clean_company(item: *mut Company) {
-    let index = read_field!(item, index);
-    crate::ai::release(index);
+    crate::ai::release(CompanyRef(item).index());
 }
 
 pool_record!(Company, CompanyID(u8), "Company", 1, on_clean: on_clean_company);
@@ -314,12 +309,9 @@ pub(crate) fn new_company_at(
 ///
 /// # Safety
 /// `c` is a live company record in [`COMPANY_POOL`], not read after deletion.
-#[expect(
-    unsafe_code,
-    reason = "reads the live company index and deletes its pool item"
-)]
+#[expect(unsafe_code, reason = "deletes a live company item from COMPANY_POOL")]
 pub(crate) unsafe fn delete_company(c: *mut Company) {
-    let index = read_field!(c, index);
+    let index = CompanyRef(c).index();
     close_company_windows(index);
     crate::ai::release(index);
     // SAFETY: Caller guarantees `c` is a live item of `COMPANY_POOL`, not read after.
@@ -352,24 +344,21 @@ pub fn is_valid_id(index: CompanyID) -> bool {
 
 /// `Company::IsValidAiID(index)`: is this company a valid company, controlled by the computer
 /// (a `NoAI` program)?
-#[expect(unsafe_code, reason = "a field-sized load of the live record")]
 pub(crate) fn is_valid_ai_id(index: CompanyID) -> bool {
-    get_if_valid(index).is_some_and(|c| read_field!(c, is_ai))
+    get_if_valid(index).is_some_and(|c| CompanyRef(c).is_ai())
 }
 
 /// `Company::IsValidHumanID(index)`: is this company a valid company, not controlled by a
 /// `NoAI` program? If you know that `index` refers to a valid company, you can use
 /// [`is_human_id`] instead.
-#[expect(unsafe_code, reason = "a field-sized load of the live record")]
 pub(crate) fn is_valid_human_id(index: CompanyID) -> bool {
-    get_if_valid(index).is_some_and(|c| !read_field!(c, is_ai))
+    get_if_valid(index).is_some_and(|c| !CompanyRef(c).is_ai())
 }
 
 /// `Company::IsHumanID(index)`: is this company a company not controlled by a `NoAI` program?
 /// `index` must be a valid company; `Company::Get` asserts that it is in the pool.
-#[expect(unsafe_code, reason = "a field-sized load of the live record")]
 pub(crate) fn is_human_id(index: CompanyID) -> bool {
-    !read_field!(get(index), is_ai)
+    !CompanyRef(get(index)).is_ai()
 }
 
 /// `Company::GetNumItems()`.
@@ -635,7 +624,8 @@ pub(crate) mod fixture {
         )]
         pub(crate) fn with_assertions() -> Self {
             let mut guard = Self::new();
-            // SAFETY: `COMPANY_POOL` is never freed; test thread owns its thread-local core.
+            // SAFETY: `COMPANY_POOL` holds a process-wide `GameState` that never moves, and the
+            // test runner isolates this test in its own process.
             let desc = unsafe { PoolCore::descriptor(guard.pool.core()) };
             // SAFETY: Single-threaded test access to the descriptor.
             let prev = unsafe { (*desc).assertions };

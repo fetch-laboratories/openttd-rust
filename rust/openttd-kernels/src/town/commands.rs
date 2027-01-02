@@ -608,22 +608,18 @@ pub(crate) unsafe fn get_mask_of_town_actions(
                 if i32::from(unsafe { (*t).ratings[usize::from(cid.base())] })
                     >= RATING_BRIBE_MAXIMUM
                 {
-                    // SAFETY: The town record's contract: a live town; one field-sized
-                    // read.
-                    if unsafe { (*t).exclusivity } == current_company() {
+                    if super::TownRef(t).exclusivity() == current_company() {
                         continue;
                     }
-                    // SAFETY: The town record's contract: a live town; one field-sized
-                    // read.
-                    if unsafe { (*t).exclusive_counter } == 0 {
+                    if super::TownRef(t).exclusive_counter() == 0 {
                         continue;
                     }
                 }
             }
             // Is the company not able to buy exclusive rights?
             if cur == TownAction::BuyRights
-                // SAFETY: The town record's contract: a live town; one field-sized read.
-                && (!settings_game().economy.exclusive_rights.get() || unsafe { (*t).exclusive_counter } != 0)
+                && (!settings_game().economy.exclusive_rights.get()
+                    || super::TownRef(t).exclusive_counter() != 0)
             {
                 continue;
             }
