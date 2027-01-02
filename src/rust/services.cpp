@@ -52,7 +52,7 @@
 #include "../bridge.h"
 #include "../spriteloader/sprite_file_type.hpp"
 #include "../train.h"
-#include "../linkgraph/linkgraph_type.h"
+#include "../linkgraph/linkgraphschedule.h"
 #include "linkgraph_schedule_table.h"
 #include "../company_base.h"
 #include "../network/network_base.h"

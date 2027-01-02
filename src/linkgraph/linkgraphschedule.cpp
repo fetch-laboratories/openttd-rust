@@ -13,9 +13,11 @@
 #include "../network/network.h"
 #include "../misc_cmd.h"
 #include "../timer/timer_game_tick.h"
+#include "../station_type.h"
 #include "../rust/linkgraph_schedule_table.h"
 #include "../rust/pool.hpp"
 #include "../rust/services_ffi.h"
+#include "../rust/station_service_ffi.h"
 
 #include "../safeguards.h"
 
