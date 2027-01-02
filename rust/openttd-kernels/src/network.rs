@@ -63,7 +63,8 @@ pub(crate) fn set_network_available(value: bool) {
 }
 
 /// `_network_dedicated`.
-pub(crate) fn network_dedicated() -> bool {
+#[must_use]
+pub fn network_dedicated() -> bool {
     NETWORK_DEDICATED.load(Ordering::Relaxed)
 }
 

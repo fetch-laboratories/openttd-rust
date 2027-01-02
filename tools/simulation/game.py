@@ -676,7 +676,7 @@ def prepare_game(
         "-c",
         str(run_dir / "openttd.cfg"),
         *game,
-        "-snull",
+        scenario.get("sound_driver", "-snull"),
         "-mnull",
         scenario.get("video", f"-vnull:ticks={scenario['ticks']}"),
         *(["-d", "desync=3"] if desync else []),

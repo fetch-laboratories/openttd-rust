@@ -79,7 +79,6 @@ use crate::vehicle_type::{DepotCommandFlag, DepotCommandFlags, VehicleID, Vehicl
 use crate::window_func::{invalidate_window_data, set_window_classes_dirty, set_window_dirty};
 use crate::window_type::{WindowClass, WindowNumber};
 use crate::zoom_func::scale_sprite_trad;
-use std::mem::MaybeUninit;
 use std::ptr::NonNull;
 
 #[cfg(test)]
@@ -2883,13 +2882,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
         crate::witness::hit(crate::witness::AIRCRAFT_ENTRIES);
         crate::witness::hit(crate::witness::AIRCRAFT_TICKS);
 
-        let mut storage = MaybeUninit::uninit();
-        // SAFETY: The scheduler's `Tick` runs in the game loop, serialized by the game-state
-        // mutex; the guard drops when this body returns, after an `AircraftEventHandler` that
-        // deleted the aircraft, and holds no reference to it.
-        let _framerate = unsafe {
-            PerformanceAccumulator::new(&mut storage, PerformanceElement::PFE_GL_AIRCRAFT)
-        };
+        let _framerate = PerformanceAccumulator::new(PerformanceElement::PFE_GL_AIRCRAFT);
 
         b.set_tick_counter(b.tick_counter().wrapping_add(1));
 

@@ -5,7 +5,6 @@
 #include "../fios.h"
 #include "../game/game_gui.hpp"
 #include "../gui.h"
-#include "../highscore.h"
 #include "../house.h"
 #include "../industry_type.h"
 #include "../newgrf_config.h"
@@ -29,7 +28,6 @@ static const OpenTTDWindowOpeners _rust_window_openers{
 	.show_ai_config_window = []() noexcept { ShowAIConfigWindow(); },
 	.show_found_town_window = []() noexcept { ShowFoundTownWindow(); },
 	.show_gs_config_window = []() noexcept { ShowGSConfigWindow(); },
-	.show_highscore_table = []() noexcept { ShowHighscoreTable(); },
 	.show_industry_cargoes_window = [](uint8_t id) noexcept { ShowIndustryCargoesWindow(id); },
 	.show_save_load_dialog = [](uint8_t abstract_filetype, uint8_t fop) noexcept { ShowSaveLoadDialog(static_cast<AbstractFileType>(abstract_filetype), static_cast<SaveLoadOperation>(fop)); },
 	.show_script_debug_window = [](uint8_t show_company, bool new_window) noexcept { ShowScriptDebugWindow(CompanyID{show_company}, new_window); },

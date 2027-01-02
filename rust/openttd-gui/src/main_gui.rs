@@ -565,17 +565,7 @@ pub(crate) fn show_vital_windows() {
     show_status_bar();
 }
 
-/// `IsQuitKey`: does the given keycode match one of the keycodes bound to 'quit game'? It goes with
-/// #1510.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_is_quit_key(keycode: u16) -> u8 {
-    u8::from(MAIN_WINDOW_HOTKEYS.check_match(keycode) == GlobalHotKeys::GHK_QUIT.0)
-}
-
-/// `ShowVitalWindows`. It goes with #1510.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_show_vital_windows() {
-    show_vital_windows();
+/// `IsQuitKey`: does the given keycode match one of the keycodes bound to 'quit game'?
+pub(crate) fn is_quit_key(keycode: u16) -> bool {
+    MAIN_WINDOW_HOTKEYS.check_match(keycode) == GlobalHotKeys::GHK_QUIT.0
 }
