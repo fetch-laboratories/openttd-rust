@@ -318,6 +318,13 @@ pub fn change_max_hl_cheat(new_value: i32) -> i32 {
     i32::from(settings_game().construction.map_height_limit.get())
 }
 
+/// `_cheats`, which C++ aliases in place.
+#[expect(unsafe_code, reason = "exports the storage under its C name")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_cheats() -> *mut Cheats {
+    cheats()
+}
+
 /// The cheats a test sets, restored when it ends.
 #[cfg(test)]
 pub(crate) struct TestCheats(Cheats);

@@ -56,6 +56,7 @@ add_files(
     cargopacket.h
     cargotype.cpp
     cargotype.h
+    cheat_type.h
     clear_map.h
     command.cpp
     command_func.h
