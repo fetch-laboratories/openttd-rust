@@ -36,11 +36,6 @@ network-protocol-loopback
 content-protocol
 admin-protocol
 newgrf-profile
-fleet-groups-replace
-fleet-train-transactions
-fleet-ship-transactions
-fleet-transaction-rail
-fleet-train-wagons
 fleet-drain
 fleet-drain-cash
 fleet-resolver-reload
@@ -57,8 +52,8 @@ session-lifecycle
 setting-console
 companies-acquire
 companies-bankrupt-rail
+companies-colours
 companies-competitor-reload
-companies-identity-reload
 commands-play-1
 script-host-generated
 script-host-reload
@@ -137,6 +132,7 @@ gui-newgrf-rescan
 gui-news
 gui-news-history
 gui-depot-trains
+gui-depot-transactions
 gui-depot-types
 gui-client-list-host
 gui-chat

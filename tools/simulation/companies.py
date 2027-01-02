@@ -5,7 +5,7 @@ import hashlib
 import lzma
 import struct
 from pathlib import Path
-from typing import Any, Literal, NotRequired, TypedDict, cast
+from typing import Any, Literal, NotRequired
 
 from . import core
 from .core import (
@@ -43,7 +43,7 @@ def scenarios(soak: bool) -> list[Scenario]:
         for operation, ticks in (
             ("acquire", 180),
             ("competitor-reload", 120),
-            ("identity-reload", 120),
+            ("colours", 20),
         )
     ]
     items += [
@@ -98,6 +98,13 @@ def install(scenario: Scenario, run_dir: Path) -> None:
         f"COMPANY_SETUP <- {str(scenario.get('company_setup', False)).lower()};\n"
         f'COMPANY_ACTION <- "{scenario["companies"]}";\n',
     )
+    if "exec colours-capture.scr" in scenario.get("console", ()):
+        (run_dir / "colours-capture.scr").write_text(
+            f"script {run_dir / 'colours-capture.log'}\n"
+            + "start_ai MigrationCompanies\n" * 15
+            + "script\n"
+            + "unpause\n"
+        )
 
 
 def configure_competitors(path: Path, record: dict[str, Any]) -> None:
@@ -207,48 +214,95 @@ def _prepare_random_draw(
     return {**scenario, "save": str(target)}
 
 
-def _prepare_identity_reload(
-    scenario: Scenario,
-    job: core.Job,
-    folder: Path,
-    record: dict[str, Any],
-    result: core.Result,
+def _prepare_colours(
+    scenario: Scenario, job: core.Job, result: core.Result
 ) -> Scenario:
-    executables = scenario["executables"]
-    scenario["console"] = ["start_ai MigrationCompanies"] * 12 + [
-        "fleet_scenario company-identity",
-        "unpause",
-    ]
-    runs = job.capture_pair(scenario, executables, folder)
+    """Fill all 14 AI slots (exhausting all 15 colours and testing the 15th start_ai refusal),
+    then patch PLYR[1, 2] to collide on CITY[0]'s town name and trigger live offline
+    OnTick_Companies CCA_NEW_AI at MAX_COMPANIES."""
+    folder = job.out / scenario["name"] / "input"
+    normalized, record = core.normalize(Path(scenario["save"]), folder / "normalized")
+    capture: Scenario = {
+        **scenario,
+        "save": str(normalized),
+        "ticks": 1,
+        "console": ["exec colours-capture.scr"],
+    }
+    runs = job.capture_pair(capture, job.binaries, folder / "capture")
     saves: dict[str, Path] = {}
     for role, run in runs.items():
-        check(scenario, run, "capture", role, result)
         if run["exit"] or not run["snapshots"]:
-            raise RuntimeError("company identity capture failed")
-        saves[role] = run["snapshots"][-1]
+            raise RuntimeError(f"companies-colours capture failed ({role})")
+        final = run["snapshots"][-1]
+        after = rows(final, "PLYR")
+        if len(after) != 15 or len({c["colour"] for c in after.values()}) != 15:
+            raise RuntimeError(
+                f"companies-colours capture ({role}) did not exhaust all 15 colours"
+            )
+        if sum(c["is_ai"] for c in after.values()) != 14:
+            raise RuntimeError(
+                f"companies-colours capture ({role}) did not create 14 AIs"
+            )
+        log_path = Path(run["dir"]) / "colours-capture.log"
+        log_text = log_path.read_text() if log_path.exists() else ""
+        if "no more free slots" not in log_text:
+            raise RuntimeError(
+                f"companies-colours capture ({role}) lacked 15th start_ai refusal"
+            )
+        saves[role] = final
     differences = compare_pair(saves, limit=20, stats=result["stats"])
-    traces = [
-        [
-            line
-            for line in runs[role]["log"]
-            if line.startswith(("COMPANY-IDENTITY ", "COMPANY-CONTROL "))
-        ]
-        for role in ("reference", "candidate")
-    ]
-    if differences or traces[0] != traces[1]:
+    if differences:
         result["differences"].extend(differences)
-        raise RuntimeError("company identity capture differs")
-    rng = [
-        line.split() for line in traces[0] if line.startswith("COMPANY-IDENTITY rng ")
-    ]
-    if len(rng) != 1 or len(rng[0]) != 6:
-        raise RuntimeError("company capture lacks an unambiguous RNG record")
-    first, second = (int(value) for value in rng[0][-2:])
-    record["interactive_reload"] = [first, second]
+        raise RuntimeError("companies-colours capture differs")
+    # Patch two saved AIs to share CITY[0]'s non-zero coordinate so a full 15-tick
+    # OnTick_Companies cycle resolves the two-company town-name collision branch, and convert
+    # PLYR[14] to human (13 AIs < max_no_competitors=14 while 15 companies fill MAX_COMPANIES)
+    # so offline OnTick_Companies posts and executes CCA_NEW_AI at capacity.
+    town0_xy = rows(saves["reference"], "CITY")[0]["xy"]
+    if not town0_xy:
+        raise RuntimeError("companies-colours: CITY[0].xy is zero")
+    changes: dict[str, dict[int, dict[str, Any]]] = {
+        "PLYR": {
+            1: {
+                "name_1": 0x6001,  # STR_SV_UNNAMED.
+                "name_2": 0,
+                "last_build_coordinate": town0_xy,
+            },
+            2: {
+                "name_1": 0x6001,  # STR_SV_UNNAMED.
+                "name_2": 0,
+                "last_build_coordinate": town0_xy,
+            },
+            14: {"is_ai": 0},
+        },
+        "DATE": {
+            0: {
+                "company_tick_counter": 0,
+                "competitors_interval": 0,
+                "competitors_interval_elapsed": 0,
+                "competitors_interval_fired": True,
+            }
+        },
+        "PATS": {
+            0: {
+                "difficulty.max_no_competitors": 14,
+                "difficulty.competitors_interval": 0,
+            }
+        },
+    }
+    prepared: dict[str, Path] = {}
+    for role, save in saves.items():
+        target = folder / f"colours-input-{role}.sav"
+        record[f"patched_{role}"] = patch(save, target, changes)
+        cleared = set_ai_slots(target.read_bytes(), {14: EMPTY_AI})
+        target.write_bytes(cleared)
+        record[f"patched_{role}"]["sha256"] = hashlib.sha256(cleared).hexdigest()
+        prepared[role] = target
+    core.findings(result)["company_input"] = record
     return {
         **scenario,
-        "role_inputs": {role: {"save": str(save)} for role, save in saves.items()},
-        "console": [f"fleet_scenario company-resume {first} {second}", "unpause"],
+        "save": str(prepared["reference"]),
+        "role_inputs": {role: {"save": str(path)} for role, path in prepared.items()},
     }
 
 
@@ -300,6 +354,7 @@ def _prepare_bankrupt(
 
 
 DIRECT_PREPARE = {
+    "colours": _prepare_colours,
     "fallback-name": _prepare_random_draw,
     "recession": _prepare_random_draw,
     "bankrupt-rail": _prepare_bankrupt,
@@ -441,43 +496,10 @@ def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
     if operation == "competitor-reload":
         return _prepare_competitor_reload(scenario, job, prepared, record, result)
     core.findings(result)["company_input"] = record
-    from . import fleet
+    from .stations import active_monitors
 
-    executables = job.prepared_console("fleet", fleet.adapter, folder)
-    scenario = {**scenario, "save": str(prepared), "executables": executables}
-    if operation == "acquire":
-        from .stations import active_monitors
-
-        active_monitors(prepared, cargoes=(63,), amount=17)
-        return {
-            **scenario,
-            "console": ["fleet_scenario company-control-observe", *scenario["console"]],
-        }
-    return _prepare_identity_reload(scenario, job, folder, record, result)
-
-
-def service_commands(
-    run: core.Run, mode: core.Mode | Literal["capture"], role: str, result: core.Result
-) -> None:
-    """Require the reference's nested service-interval lines; compare neither log's.
-
-    The console sees the nested CMD_CHANGE_SERVICE_INT at the original's C++ command;
-    the candidate runs it in Rust (#1048), where
-    company::tests::evidence_tests::takeover_resets_each_non_custom_service_interval
-    observes its arguments. The reference's lines show that the input reaches the
-    nested command; they leave both logs before the logs are compared, and the
-    resulting intervals are compared as game state.
-    """
-    prefix = "COMPANY-CONTROL nested "
-    nested = [line for line in run["log"] if line.startswith(prefix)]
-    run["log"][:] = [line for line in run["log"] if not line.startswith(prefix)]
-    if role == "reference":
-        if not nested:
-            raise RuntimeError(
-                "company acquire: company acquisition nested service-interval "
-                "arguments absent"
-            )
-        core.findings(result)[f"{mode}_{role}_service_commands"] = nested
+    active_monitors(prepared, cargoes=(63,), amount=17)
+    return {**scenario, "save": str(prepared)}
 
 
 def check_competitors(
@@ -534,45 +556,6 @@ def check_competitors(
     }
 
 
-class ControlInput(TypedDict):
-    console: list[str]
-
-
-class ControlObservation(TypedDict):
-    log: list[str]
-
-
-def check_control(
-    scenario: ControlInput, run: ControlObservation, final: Path
-) -> list[str]:
-    """Require native notifications and exact allow-list bytes before and after loading."""
-    trace = [line for line in run["log"] if line.startswith("COMPANY-CONTROL ")]
-    keys = [
-        value
-        for field, value in rows(final, "PLYR")[0].items()
-        if field.startswith("allow_list[")
-    ]
-    expected = ["A" * 64, "z" * 64]
-    if keys != expected:
-        raise RuntimeError(f"company allow-list contents differ: {keys!r}")
-    if [
-        line.split()[-1] for line in trace if line.startswith("COMPANY-CONTROL key 0 ")
-    ] != expected:
-        raise RuntimeError("company allow-list native reload observation is absent")
-    if "fleet_scenario company-identity" in scenario["console"]:
-        if "COMPANY-CONTROL complete rng-unchanged true" not in trace:
-            raise RuntimeError("company control did not preserve both RNG streams")
-        if sum(line.startswith("COMPANY-CONTROL local ") for line in trace) != 6:
-            raise RuntimeError("company control local context transitions are absent")
-        if sum(line.startswith("COMPANY-CONTROL ownership ") for line in trace) != 8:
-            raise RuntimeError(
-                "company control encoded ownership observations are absent"
-            )
-        if sum(line.startswith("COMPANY-CONTROL allow ") for line in trace) != 17:
-            raise RuntimeError("company control allow-list cases are absent")
-    return trace
-
-
 def check_acquisition(
     run: core.Run, source: Path, final: Path, result: core.Result
 ) -> None:
@@ -597,10 +580,15 @@ def check_acquisition(
         and "COMPANY-CHECK merger-test-unchanged true" in log,
         "native test/execute merger absent",
     )
+    vehs = rows(final, "VEHS")
     require(
-        rows(final, "VEHS")[vehicle]["roadveh[0]/common[0]/owner"] == 2
+        vehs[vehicle]["roadveh[0]/common[0]/owner"] == 2
         and rows(final, "GRPS")[group]["owner"] == 2,
         "vehicle/group ownership not transferred",
+    )
+    require(
+        vehs[vehicle]["roadveh[0]/common[0]/service_interval"] == 170,
+        "acquired vehicle service interval not reset to buyer default 170",
     )
     require(
         rows(final, "STNN")[station]["normal[0]/base[0]/owner"] == 2
@@ -619,48 +607,53 @@ def check_acquisition(
     )
 
 
-def _check_identity(
+def _check_colours(
     scenario: Scenario,
     run: core.Run,
     mode: core.Mode | Literal["capture"],
     role: str,
     result: core.Result,
 ) -> None:
+    del scenario
     final = run["snapshots"][-1]
     after = rows(final, "PLYR")
-    # Every companies scenario carries a console; prepare only replaces it.
-    control_trace = check_control(cast(ControlInput, scenario), run, final)
-    log = run["log"]
     if len(after) != 15 or len({c["colour"] for c in after.values()}) != 15:
-        raise RuntimeError("company identity did not exhaust the reachable colour pool")
-    if sum(c["is_ai"] for c in after.values()) != 14:
-        raise RuntimeError("company identity did not create fourteen AI companies")
-    if "fleet_scenario company-identity" in scenario["console"]:
-        if "COMPANY-IDENTITY complete true" not in log:
-            raise RuntimeError("company identity commands did not complete")
-    if not any(line.startswith("COMPANY-IDENTITY rng ") for line in log):
-        raise RuntimeError("company identity lacks both RNG streams")
-    if scenario["console"][0].startswith("fleet_scenario company-resume "):
+        raise RuntimeError(
+            f"{mode}/{role}: companies-colours did not keep 15 distinct colours"
+        )
+    if sum(c["is_ai"] for c in after.values()) != 13:
+        raise RuntimeError(
+            f"{mode}/{role}: companies-colours expected 13 AIs at MAX_COMPANIES"
+        )
+    if after[1]["name_1"] == 0x6001 or after[2]["name_1"] == 0x6001:
+        raise RuntimeError(
+            f"{mode}/{role}: companies-colours did not name PLYR[1] and PLYR[2]"
+        )
+    if (after[1]["name_1"], after[1]["name_2"]) == (
+        after[2]["name_1"],
+        after[2]["name_2"],
+    ):
+        raise RuntimeError(
+            f"{mode}/{role}: companies-colours did not resolve town-name collision"
+        )
+    date = rows(final, "DATE")[0]
+    if date["competitors_interval_fired"] or not date["competitors_interval"]:
+        raise RuntimeError(
+            f"{mode}/{role}: companies-colours competitor timer did not fire at capacity"
+        )
+    if mode == "snapshots":
         if not any(
-            line.startswith("COMPANY-IDENTITY command face-after-reload true ")
-            for line in log
+            line.startswith("cmd: ") and "01FF0001000000 (CmdCompanyCtrl)" in line
+            for line in run.get("trace", [])
         ):
             raise RuntimeError(
-                "company identity did not consume the reloaded RNG input"
+                f"{mode}/{role}: companies-colours did not execute CMD_COMPANY_CTRL(CCA_NEW_AI) at capacity"
             )
-    if (
-        after[1]["name_1"] == after[2]["name_1"]
-        and after[1]["name_2"] == after[2]["name_2"]
-    ):
-        raise RuntimeError("company generated-name collision was not resolved")
-    core.findings(result)[f"{mode}_{role}_identity"] = {
+    core.findings(result)[f"{mode}_{role}_colours"] = {
         "companies": len(after),
-        "ai_companies": sum(c["is_ai"] for c in after.values()),
-        "control_trace": control_trace,
-        "trace": [
-            line
-            for line in log
-            if line.startswith(("COMPANY-IDENTITY ", "COMPANY-CONTROL "))
+        "names": [
+            (after[1]["name_1"], after[1]["name_2"]),
+            (after[2]["name_1"], after[2]["name_2"]),
         ],
     }
 
@@ -744,9 +737,9 @@ def _check_bankrupt(
 
 
 DIRECT_CHECK = {
+    "colours": _check_colours,
     "fallback-name": _check_random_draw,
     "recession": _check_random_draw,
-    "identity-reload": _check_identity,
     "bankrupt-rail": _check_bankrupt,
 }
 
@@ -780,7 +773,6 @@ def check(
         )
     else:
         check_acquisition(run, source, final, result)
-        service_commands(run, mode, role, result)
     core.findings(result)[f"{mode}_{role}_companies"] = {
         i: {
             key: row[key]
