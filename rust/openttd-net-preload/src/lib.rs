@@ -75,6 +75,7 @@ pub(crate) fn next_symbol(name: &CStr) -> Result<*mut c_void, String> {
 }
 
 /// Look up the next symbol named `name`, aborting if missing.
+#[cfg(not(test))]
 pub(crate) fn next(name: &CStr) -> *mut c_void {
     next_symbol(name).unwrap_or_else(|message| stop(&message))
 }
