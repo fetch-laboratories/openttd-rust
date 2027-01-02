@@ -20,11 +20,6 @@ static QUIT_FILE: LazyLock<Option<PathBuf>> = LazyLock::new(|| {
     (!path.is_empty()).then(|| PathBuf::from(path))
 });
 
-/// Whether `path` exists without consuming it (for `SDL_PollEvent(NULL)` peeks).
-pub(crate) fn has_trigger_at(path: &Path) -> bool {
-    path.exists()
-}
-
 /// Atomically consume `path` if present, returning `true` at most once per trigger file.
 pub(crate) fn take_trigger_at(path: &Path) -> bool {
     std::fs::remove_file(path).is_ok()
@@ -32,7 +27,7 @@ pub(crate) fn take_trigger_at(path: &Path) -> bool {
 
 /// Peek the process-wide `OPENTTD_NET_SDL_QUIT_FILE` trigger.
 pub(crate) fn has_quit_trigger() -> bool {
-    QUIT_FILE.as_deref().is_some_and(has_trigger_at)
+    QUIT_FILE.as_deref().is_some_and(Path::exists)
 }
 
 /// Consume the process-wide `OPENTTD_NET_SDL_QUIT_FILE` trigger.
@@ -68,14 +63,14 @@ mod tests {
             std::process::id()
         ));
         let _ = std::fs::remove_file(&path);
-        assert!(!has_trigger_at(&path));
+        assert!(!path.exists());
         assert!(!take_trigger_at(&path));
 
         std::fs::write(&path, b"").expect("touch trigger");
-        assert!(has_trigger_at(&path));
-        assert!(has_trigger_at(&path), "peek must not consume trigger");
+        assert!(path.exists());
+        assert!(path.exists(), "peek must not consume trigger");
         assert!(take_trigger_at(&path));
-        assert!(!has_trigger_at(&path));
+        assert!(!path.exists());
         assert!(!take_trigger_at(&path));
     }
 
@@ -85,7 +80,10 @@ mod tests {
         let mut buf = [0xFF_u8; SDL_EVENT_SIZE];
         // SAFETY: `buf` is a live mutable array of `SDL_EVENT_SIZE` bytes.
         unsafe { write_sdl_quit_event(buf.as_mut_ptr()) };
-        assert_eq!(u32::from_ne_bytes([buf[0], buf[1], buf[2], buf[3]]), SDL_QUIT);
+        assert_eq!(
+            u32::from_ne_bytes([buf[0], buf[1], buf[2], buf[3]]),
+            SDL_QUIT
+        );
         assert!(buf[4..].iter().all(|&byte| byte == 0));
         assert!(!has_quit_trigger());
         assert!(!take_quit_trigger());

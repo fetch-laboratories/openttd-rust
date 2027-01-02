@@ -91,6 +91,7 @@ fn serve(stream: TcpStream, seen: &Mutex<Vec<Request>>) {
             // Until the client closes the connection.
             stream.read(&mut [0]).map(drop)
         }),
+        ("", "short") => send(&(head("200 OK", 100) + "\r\n0123456789")),
         ("/redirect", left) => match left.parse::<usize>().expect("a number") {
             0 => send(&(head("200 OK", 7) + "\r\narrived")),
             left => send(&format!(
@@ -284,4 +285,267 @@ fn shutdown_ends_a_transfer_without_more_data() {
     let after = recorder.told.lock().unwrap().clone();
     assert_eq!(after.body, told.body);
     assert!(after.end.is_none() || (!cfg!(windows) && after.end == Some(false)));
+}
+
+/// A response whose server closes after fewer bytes than `Content-Length` fails after delivering
+/// the partial bytes (replaces retired `/fetch/short` probe).
+#[test]
+fn a_short_body_fails_after_the_received_bytes() {
+    isolate_test!(isolate_test_record);
+    initialize();
+    let (port, _) = server();
+    assert_eq!(
+        transfer(port, "/short", b""),
+        (false, b"0123456789".to_vec())
+    );
+    network_http_uninitialize();
+}
+
+/// #1016 resolver barrier for `network_content` HTTP stall test.
+static STALL_RESOLVE_GATE: (Mutex<u64>, std::sync::Condvar) =
+    (Mutex::new(0), std::sync::Condvar::new());
+static STALL_EVENTS: std::sync::OnceLock<Mutex<Vec<(u32, i32)>>> = std::sync::OnceLock::new();
+static STALL_RECEIVED_INFO: AtomicBool = AtomicBool::new(false);
+static STALL_DISCONNECTED: AtomicBool = AtomicBool::new(false);
+
+fn wait_stall_loop_end(name: &'static str) {
+    if name == "ottd:resolve" {
+        let (lock, cvar) = &STALL_RESOLVE_GATE;
+        let guard = lock.lock().unwrap();
+        let entered = *guard;
+        let _ = cvar.wait_timeout_while(guard, Duration::from_secs(2), |n| *n <= entered);
+    }
+}
+
+fn bump_stall_loop() {
+    let (lock, cvar) = &STALL_RESOLVE_GATE;
+    *lock.lock().unwrap() += 1;
+    cvar.notify_all();
+}
+
+extern "C" fn content_test_revision() -> *const crate::rev::RevisionVariables {
+    crate::test_kit::leak(crate::rev::RevisionVariables {
+        build_date: crate::services::ByteSpan::EMPTY,
+        content_version: crate::services::ByteSpan::of(b"15.3"),
+        newgrf_version: 0,
+        revision: crate::services::ByteSpan::of(b"15.3"),
+        revision_hash: crate::services::ByteSpan::EMPTY,
+        revision_modified: 0,
+        revision_year: crate::services::ByteSpan::EMPTY,
+        revision_tagged: 1,
+    })
+}
+
+fn spawn_stall_content_server(listener: TcpListener, fallback_seen: Arc<AtomicBool>) {
+    use crate::tcp_content_type::{ContentType, PacketContentType};
+    std::thread::spawn(move || {
+        for mut stream in listener.incoming().flatten() {
+            let _ = stream.set_read_timeout(Some(Duration::from_secs(10)));
+            let mut header = [0u8; 3];
+            while stream.read_exact(&mut header).is_ok() {
+                let len = usize::from(u16::from_le_bytes([header[0], header[1]]));
+                let kind = header[2];
+                let mut payload = vec![0u8; len.saturating_sub(3)];
+                if stream.read_exact(&mut payload).is_err() {
+                    break;
+                }
+                if kind == PacketContentType::PACKET_CONTENT_CLIENT_INFO_LIST.to_underlying() {
+                    let mut body = vec![ContentType::CONTENT_TYPE_SCENARIO.to_underlying()];
+                    body.extend_from_slice(&123_u32.to_le_bytes());
+                    body.extend_from_slice(&2048_u32.to_le_bytes());
+                    body.extend_from_slice(b"s123\x001.0\0\0\0");
+                    body.extend_from_slice(&123_u32.to_le_bytes());
+                    body.extend_from_slice(&[0x11u8; 16]);
+                    body.extend_from_slice(&[0, 0]);
+                    let size = u16::try_from(body.len() + 3).unwrap();
+                    let mut pkt = Vec::with_capacity(usize::from(size));
+                    pkt.extend_from_slice(&size.to_le_bytes());
+                    pkt.push(PacketContentType::PACKET_CONTENT_SERVER_INFO.to_underlying());
+                    pkt.extend_from_slice(&body);
+                    let _ = stream.write_all(&pkt);
+                } else if kind == PacketContentType::PACKET_CONTENT_CLIENT_CONTENT.to_underlying() {
+                    fallback_seen.store(true, Ordering::SeqCst);
+                }
+            }
+        }
+    });
+}
+
+fn spawn_stall_mirror_server(listener: TcpListener, mirror_port: u16) {
+    use crate::tcp_content_type::ContentType;
+    std::thread::spawn(move || {
+        for stream in listener.incoming().flatten() {
+            std::thread::spawn(move || {
+                let mut reader = BufReader::new(stream);
+                let Some(req) = read_request(&mut reader) else {
+                    return;
+                };
+                let path = req.line.split(' ').nth(1).unwrap_or_default().to_owned();
+                let out = reader.get_mut();
+                if path == "/mirror" {
+                    let body = format!(
+                        "123,{},2048,http://127.0.0.1:{mirror_port}/files/stall/s123.tar.gz\n",
+                        ContentType::CONTENT_TYPE_SCENARIO.to_underlying()
+                    );
+                    let resp = format!(
+                        "HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{body}",
+                        body.len()
+                    );
+                    let _ = out.write_all(resp.as_bytes()).and_then(|()| out.flush());
+                } else if path == "/files/stall/s123.tar.gz" {
+                    let head =
+                        "HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: 2048\r\n\r\n";
+                    let _ = out
+                        .write_all(head.as_bytes())
+                        .and_then(|()| out.write_all(&[b'A'; 512]))
+                        .and_then(|()| out.flush());
+                    let _ = reader.read(&mut [0u8; 1]);
+                } else if path == "/pieces" {
+                    let _ = out
+                        .write_all(
+                            b"HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: 9\r\n\r\nonetwosix",
+                        )
+                        .and_then(|()| out.flush());
+                }
+            });
+        }
+    });
+}
+
+#[expect(unsafe_code, reason = "reads ContentInfo callback pointers")]
+fn stall_content_callbacks() -> &'static crate::network_content::ContentWindowCallbacks {
+    crate::test_kit::leak(crate::network_content::ContentWindowCallbacks {
+        on_receive_content_info: |_, ci| {
+            // SAFETY: Live ContentInfo pointer supplied by `network_content`.
+            if unsafe { (*ci).id } == 123 {
+                STALL_RECEIVED_INFO.store(true, Ordering::SeqCst);
+            }
+        },
+        on_download_progress: |_, ci, bytes| {
+            // SAFETY: Live ContentInfo pointer supplied by `network_content`.
+            let id = unsafe { (*ci).id };
+            STALL_EVENTS
+                .get()
+                .unwrap()
+                .lock()
+                .unwrap()
+                .push((id, bytes));
+        },
+        on_disconnect: |_| STALL_DISCONNECTED.store(true, Ordering::SeqCst),
+        ..crate::network_content::ContentWindowCallbacks::EMPTY
+    })
+}
+
+/// Cancelling a stalled `network_content` HTTP download mid-stream invokes `before_download()`,
+/// writes bytes to the autodownload archive, emits positive progress, and on `cancel()` emits the
+/// `-1` failure progress marker without falling back to TCP content transfer, leaving HTTP
+/// transfers healthy afterwards (replaces retired content `123` stall+cancel probe; runs without
+/// `zlib`).
+#[test]
+#[expect(unsafe_code, reason = "sets test env vars in isolated child process")]
+fn a_stalled_content_http_download_reports_progress_failure_and_recovers() {
+    use crate::fileio_func::fixture::{TestSearchPaths, set_autodownload_dir};
+    use crate::network_content::{
+        self, add_window_callback, cancel, download_selected_content_with,
+        request_content_list_type, select,
+    };
+    use crate::tcp_content_type::{ContentID, ContentType};
+    use crate::test_kit::TestDir;
+    use crate::window_gui::WindowRef;
+
+    isolate_test!(isolate_test_record);
+
+    let events = STALL_EVENTS.get_or_init(|| Mutex::new(Vec::new()));
+    let cbs = stall_content_callbacks();
+
+    let shared = crate::test_kit::leak(crate::services::Services {
+        revision: content_test_revision,
+        ..crate::test_tables::SHARED
+    });
+    crate::services_assert::bind_test_services(shared, true);
+    assert!(crate::network_core::network_core_initialize());
+    crate::window_func::testing::bind();
+    crate::thread::testing::observe_new_threads(wait_stall_loop_end);
+    network_http_initialize(b"test-revision");
+
+    let dir = TestDir::new();
+    let _paths = TestSearchPaths::new(&[&dir]);
+    std::fs::create_dir_all(dir.path().join("scenario")).expect("scenario subdir");
+    set_autodownload_dir(dir.path());
+
+    let content_listener = TcpListener::bind("127.0.0.1:0").expect("content listener");
+    let content_port = content_listener.local_addr().unwrap().port();
+    let mirror_listener = TcpListener::bind("127.0.0.1:0").expect("mirror listener");
+    let mirror_port = mirror_listener.local_addr().unwrap().port();
+
+    // SAFETY: Isolated single-threaded child process before spawning test server threads.
+    unsafe {
+        std::env::set_var(
+            "OTTD_CONTENT_SERVER_CS",
+            format!("127.0.0.1:{content_port}"),
+        );
+        std::env::set_var(
+            "OTTD_CONTENT_MIRROR_URI",
+            format!("http://127.0.0.1:{mirror_port}/mirror"),
+        );
+    }
+
+    let fallback_requested = Arc::new(AtomicBool::new(false));
+    spawn_stall_content_server(content_listener, Arc::clone(&fallback_requested));
+    spawn_stall_mirror_server(mirror_listener, mirror_port);
+
+    add_window_callback(WindowRef::new(std::ptr::NonNull::dangling().as_ptr()), cbs);
+    request_content_list_type(ContentType::CONTENT_TYPE_SCENARIO);
+
+    let wait_until = |label: &str, done: &dyn Fn() -> bool| {
+        let deadline = Instant::now() + Duration::from_secs(15);
+        while !done() {
+            assert!(Instant::now() < deadline, "timed out waiting for {label}");
+            assert!(
+                crate::tcp_connect::check_callbacks(
+                    &crate::test_tables::SESSION,
+                    std::ptr::null_mut()
+                )
+                .is_ok()
+            );
+            bump_stall_loop();
+            network_content::send_receive();
+            http_receive();
+            std::thread::sleep(Duration::from_millis(2));
+        }
+    };
+
+    wait_until("content info 123", &|| {
+        STALL_RECEIVED_INFO.load(Ordering::SeqCst)
+    });
+
+    select(ContentID::from_base(123));
+    let mut totals = (0, 0);
+    download_selected_content_with(false, |files, bytes| totals = (files, bytes));
+    assert_eq!(totals, (1, 2048));
+
+    wait_until("positive HTTP progress", &|| {
+        events
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|&(id, b)| id == 123 && b > 0)
+    });
+    assert!(dir.path().join("scenario/s123.tar.gz").exists());
+
+    cancel();
+    wait_until("-1 cancel progress", &|| {
+        events.lock().unwrap().contains(&(123, -1))
+    });
+    assert!(STALL_DISCONNECTED.load(Ordering::SeqCst));
+    assert!(!fallback_requested.load(Ordering::SeqCst));
+    assert_eq!(
+        transfer(mirror_port, "/pieces", b""),
+        (true, b"onetwosix".to_vec())
+    );
+
+    bump_stall_loop();
+    network_content::shutdown();
+    crate::tcp_connect::kill_all();
+    network_http_uninitialize();
 }

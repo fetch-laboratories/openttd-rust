@@ -292,3 +292,437 @@ pub(crate) mod testing {
         query_at(0).expect("the new query")
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::industrytype::NativeVec;
+    use crate::network_config::NETWORK_GAME_INFO_VERSION;
+    use crate::network_gamelist::{
+        NetworkGameRef, items, network_after_newgrf_scan, network_game_list_remove_item,
+    };
+    use crate::network_internal::{
+        network_add_server, network_host_list, network_query_server, network_rebuild_host_list,
+    };
+    use crate::newgrf_config::{self, GRFConfig, GRFIdentifier, GRFStatus};
+    use crate::rev::RevisionVariables;
+    use crate::services::ByteSpan;
+    use crate::services_assert::isolate_test;
+    use crate::test_kit::leak;
+    use crate::test_tables as tt;
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+    use std::sync::{Condvar, Mutex};
+    use std::time::{Duration, Instant};
+
+    const REVISION: &[u8] = b"20261227-fixture-g14ec60f248";
+    const GRF_ID: u32 = u32::from_le_bytes(*b"OR\x13\x94");
+    const LATER_ID: u32 = u32::from_le_bytes(*b"OR\x13\x95");
+    const KNOWN_MD5: [u8; 16] = [0xAA; 16];
+    const LATER_MD5: [u8; 16] = [0xBB; 16];
+
+    fn wire_packet(kind: PacketGameType, payload: &[u8]) -> Vec<u8> {
+        let len = u16::try_from(payload.len() + 3).unwrap();
+        let mut out = Vec::with_capacity(usize::from(len));
+        out.extend_from_slice(&len.to_le_bytes());
+        out.push(kind.to_underlying());
+        out.extend_from_slice(payload);
+        out
+    }
+
+    fn game_info_payload(name: &[u8]) -> Vec<u8> {
+        let mut out = vec![NETWORK_GAME_INFO_VERSION];
+        out.extend_from_slice(&42_u64.to_le_bytes());
+        out.push(1); // NST_GRFID_MD5_NAME
+        out.extend_from_slice(&(-1_i32).to_le_bytes());
+        out.push(0); // empty script name
+        out.push(2); // 2 GRFs
+        for (grfid, md5, grf_name) in [
+            (GRF_ID, KNOWN_MD5, &b"Installed"[..]),
+            (LATER_ID, LATER_MD5, &b"Later"[..]),
+        ] {
+            out.extend_from_slice(&grfid.to_le_bytes());
+            out.extend_from_slice(&md5);
+            out.extend_from_slice(grf_name);
+            out.push(0);
+        }
+        out.extend_from_slice(&730_000_u32.to_le_bytes());
+        out.extend_from_slice(&712_000_u32.to_le_bytes());
+        out.extend_from_slice(&[9, 3, 77]);
+        out.extend_from_slice(name);
+        out.push(0);
+        out.extend_from_slice(REVISION);
+        out.push(0);
+        out.extend_from_slice(&[0, 25, 1, 0]);
+        out.extend_from_slice(&256_u16.to_le_bytes());
+        out.extend_from_slice(&256_u16.to_le_bytes());
+        out.extend_from_slice(&[0, 1]);
+        out
+    }
+
+    fn spawn_responder(reply: Vec<u8>, hold_open: bool) -> u16 {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("query listener");
+        let port = listener.local_addr().unwrap().port();
+        std::thread::spawn(move || {
+            for mut stream in listener.incoming().flatten() {
+                let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+                let mut hdr = [0u8; 3];
+                if stream.read_exact(&mut hdr).is_err() {
+                    continue;
+                }
+                if !reply.is_empty() {
+                    let _ = stream.write_all(&reply);
+                    let _ = stream.flush();
+                }
+                if hold_open {
+                    let _ = stream.read(&mut [0u8; 1]);
+                }
+            }
+        });
+        port
+    }
+
+    static RESOLVE_GATE: (Mutex<u64>, Condvar) = (Mutex::new(0), Condvar::new());
+
+    fn wait_loop_end(name: &'static str) {
+        if name == "ottd:resolve" {
+            let (lock, cvar) = &RESOLVE_GATE;
+            let guard = lock.lock().unwrap();
+            let entered = *guard;
+            let _ = cvar.wait_timeout_while(guard, Duration::from_secs(2), |n| *n <= entered);
+        }
+    }
+
+    fn bump_loop() {
+        let (lock, cvar) = &RESOLVE_GATE;
+        *lock.lock().unwrap() += 1;
+        cvar.notify_all();
+    }
+
+    extern "C" fn fixture_revision() -> *const RevisionVariables {
+        leak(RevisionVariables {
+            build_date: ByteSpan::EMPTY,
+            content_version: ByteSpan::EMPTY,
+            newgrf_version: 0,
+            revision: ByteSpan::of(REVISION),
+            revision_hash: ByteSpan::of(b"14ec60f248547d4d062a1160f0fc26d742319888"),
+            revision_modified: 0,
+            revision_year: ByteSpan::EMPTY,
+            revision_tagged: 0,
+        })
+    }
+
+    extern "C" fn not_failed(_: *mut Frame) -> bool {
+        false
+    }
+
+    fn make_grf(grfid: u32, md5: [u8; 16], file: &[u8], name: &[u8]) -> *mut GRFConfig {
+        let mut c = GRFConfig::new(NativeVec::from_vec(file.to_vec()));
+        c.ident = GRFIdentifier { grfid, md5sum: md5 };
+        crate::newgrf_text::add_default_grf_text_to_wrapper(&mut c.name, name);
+        newgrf_config::new_config(c)
+    }
+
+    #[expect(
+        unsafe_code,
+        reason = "reads live items of the isolated test's game list"
+    )]
+    fn find_item(addr: &str) -> *mut NetworkGame {
+        items()
+            .find(|&it| {
+                // SAFETY: Live item of the isolated game list; borrow ends with comparison.
+                unsafe { (*it).connection_string.as_slice() == addr.as_bytes() }
+            })
+            .expect("item in game list")
+    }
+
+    #[expect(
+        unsafe_code,
+        reason = "reads live items of the isolated test's game list"
+    )]
+    fn wait_query(
+        session: &Session,
+        frame_services: &Services,
+        addr: &str,
+        age_silent: bool,
+    ) -> NetworkGameStatus {
+        let item = find_item(addr);
+        let deadline = Instant::now() + Duration::from_secs(10);
+        let mut aged = false;
+        while refreshing(item) || crate::network_coordinator::connecting() {
+            assert!(Instant::now() < deadline, "query timed out for {addr}");
+            assert!(crate::tcp_connect::check_callbacks(session, std::ptr::null_mut()).is_ok());
+            bump_loop();
+            assert!(send_receive(session, frame_services, std::ptr::null_mut()).is_ok());
+            crate::network_coordinator::send_receive();
+            if age_silent
+                && !aged
+                && let Some(q) = query_at(0)
+            {
+                socket::set_last_packet(q, steady_clock_nanoseconds() - 6_000_000_000);
+                aged = true;
+            }
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        // SAFETY: Live item of the isolated game list.
+        unsafe { (*item).status }
+    }
+
+    #[expect(
+        unsafe_code,
+        reason = "reads live items of the isolated test's game list"
+    )]
+    fn assert_host_list_and_rescan(
+        session: &Session,
+        frame_services: &Services,
+        all: *mut newgrf_config::GRFConfigList,
+    ) {
+        let added_port = spawn_responder(
+            wire_packet(
+                PacketGameType::PACKET_SERVER_GAME_INFO,
+                &game_info_payload(b"Added730"),
+            ),
+            false,
+        );
+        let removed_port = spawn_responder(
+            wire_packet(
+                PacketGameType::PACKET_SERVER_GAME_INFO,
+                &game_info_payload(b"Removed730"),
+            ),
+            false,
+        );
+        assert!(network_add_server(b"", true, false).is_none());
+        let added_addr = format!("127.0.0.1:{added_port}");
+        let removed_addr = format!("127.0.0.1:{removed_port}");
+        assert!(network_add_server(added_addr.as_bytes(), false, false).is_some());
+        assert_eq!(
+            wait_query(session, frame_services, &added_addr, false),
+            NetworkGameStatus::NGLS_ONLINE
+        );
+        let added_ref = network_add_server(added_addr.as_bytes(), true, true).unwrap();
+        let added_item = find_item(&added_addr);
+        // SAFETY: Live item of the isolated game list.
+        unsafe {
+            assert!((*added_item).manually);
+            assert_eq!((*added_item).version, i32::MAX);
+        }
+        let removed_ref = network_add_server(removed_addr.as_bytes(), true, false).unwrap();
+        assert_eq!(
+            wait_query(session, frame_services, &removed_addr, false),
+            NetworkGameStatus::NGLS_ONLINE
+        );
+
+        network_rebuild_host_list();
+        assert_eq!(
+            network_host_list(),
+            vec![
+                added_addr.as_bytes().to_vec(),
+                removed_addr.as_bytes().to_vec()
+            ]
+        );
+        network_game_list_remove_item(removed_ref);
+        assert_eq!(network_host_list(), vec![added_addr.as_bytes().to_vec()]);
+        let _: Option<NetworkGameRef> = added_ref.listed();
+        assert_eq!(added_ref.listed(), Some(added_ref));
+        assert_eq!(removed_ref.listed(), None);
+
+        // Before rescan: GRF_ID installed, LATER_ID missing -> incompatible.
+        // SAFETY: Live item of the isolated game list.
+        unsafe {
+            let info = &(*added_item).info;
+            assert_eq!((info.version_compatible, info.compatible), (true, false));
+            assert_eq!((*info.grfconfig[0]).status, GRFStatus::GCS_UNKNOWN);
+            assert_eq!((*info.grfconfig[1]).status, GRFStatus::GCS_NOT_FOUND);
+        }
+
+        // Swap `_all_grfs` to LATER_ID only, then add GRF_ID back -> compatible.
+        newgrf_config::clear_grf_config_list(all);
+        newgrf_config::insert_grf_config(
+            all,
+            0,
+            make_grf(LATER_ID, LATER_MD5, b"later.grf", b"Later"),
+        );
+        network_after_newgrf_scan();
+        // SAFETY: Live item of the isolated game list.
+        unsafe {
+            let info = &(*added_item).info;
+            assert!(!info.compatible);
+            assert_eq!((*info.grfconfig[0]).status, GRFStatus::GCS_NOT_FOUND);
+            assert_eq!((*info.grfconfig[1]).status, GRFStatus::GCS_UNKNOWN);
+            assert_eq!((*info.grfconfig[1]).filename.as_slice(), b"later.grf");
+        }
+
+        newgrf_config::insert_grf_config(
+            all,
+            0,
+            make_grf(GRF_ID, KNOWN_MD5, b"offered.grf", b"Installed"),
+        );
+        network_after_newgrf_scan();
+        // SAFETY: Live item of the isolated game list.
+        unsafe {
+            let info = &(*added_item).info;
+            assert!(info.compatible);
+            assert_eq!((*info.grfconfig[0]).status, GRFStatus::GCS_UNKNOWN);
+            assert_eq!((*info.grfconfig[1]).status, GRFStatus::GCS_UNKNOWN);
+        }
+    }
+
+    fn assert_query_statuses(session: &Session, frame_services: &Services, refused_port: u16) {
+        let cases = [
+            (
+                "REFUSED",
+                refused_port,
+                NetworkGameStatus::NGLS_OFFLINE,
+                false,
+            ),
+            (
+                "FULL",
+                spawn_responder(wire_packet(PacketGameType::PACKET_SERVER_FULL, &[]), false),
+                NetworkGameStatus::NGLS_FULL,
+                false,
+            ),
+            (
+                "BANNED",
+                spawn_responder(
+                    wire_packet(PacketGameType::PACKET_SERVER_BANNED, &[]),
+                    false,
+                ),
+                NetworkGameStatus::NGLS_BANNED,
+                false,
+            ),
+            (
+                "TOO_OLD",
+                spawn_responder(
+                    wire_packet(
+                        PacketGameType::PACKET_SERVER_ERROR,
+                        &[NetworkErrorCode::NETWORK_ERROR_NOT_EXPECTED.to_underlying()],
+                    ),
+                    false,
+                ),
+                NetworkGameStatus::NGLS_TOO_OLD,
+                false,
+            ),
+            (
+                "ERROR",
+                spawn_responder(
+                    wire_packet(
+                        PacketGameType::PACKET_SERVER_ERROR,
+                        &[NetworkErrorCode::NETWORK_ERROR_KICKED.to_underlying()],
+                    ),
+                    false,
+                ),
+                NetworkGameStatus::NGLS_OFFLINE,
+                false,
+            ),
+            (
+                "ILLEGAL",
+                spawn_responder(
+                    wire_packet(PacketGameType::PACKET_SERVER_WELCOME, &[0; 4]),
+                    false,
+                ),
+                NetworkGameStatus::NGLS_OFFLINE,
+                false,
+            ),
+            (
+                "HANGUP",
+                spawn_responder(Vec::new(), false),
+                NetworkGameStatus::NGLS_OFFLINE,
+                true,
+            ),
+            (
+                "SILENT",
+                spawn_responder(Vec::new(), true),
+                NetworkGameStatus::NGLS_OFFLINE,
+                true,
+            ),
+            (
+                "ONLINE",
+                spawn_responder(
+                    wire_packet(
+                        PacketGameType::PACKET_SERVER_GAME_INFO,
+                        &game_info_payload(b"Online730"),
+                    ),
+                    false,
+                ),
+                NetworkGameStatus::NGLS_ONLINE,
+                false,
+            ),
+        ];
+        for (label, port, expected, age) in cases {
+            let addr = format!("127.0.0.1:{port}");
+            network_query_server(addr.as_bytes());
+            assert_eq!(
+                wait_query(session, frame_services, &addr, age),
+                expected,
+                "{label}"
+            );
+        }
+
+        // Duplicate invite-code query (`CODE`).
+        network_query_server(b"+content574");
+        network_query_server(b"+content574");
+        assert_eq!(
+            wait_query(session, frame_services, "+content574", false),
+            NetworkGameStatus::NGLS_OFFLINE
+        );
+    }
+
+    /// Loopback TCP queries for every refusal/timeout/duplicate-code status, manual server list
+    /// add/remove/host-list rebuild, and `network_after_newgrf_scan` (replaces retired query &
+    /// gamelist fixture probes).
+    #[test]
+    #[expect(unsafe_code, reason = "sets test env var in isolated child process")]
+    fn loopback_queries_handle_refusals_timeouts_host_list_and_newgrf_rescan() {
+        isolate_test!(isolate_test_record);
+        let shared = leak(crate::services::Services {
+            revision: fixture_revision,
+            ..tt::SHARED
+        });
+        crate::services_assert::bind_test_services(shared, true);
+        assert!(crate::network_core::network_core_initialize());
+        crate::network::set_network_available(true);
+        crate::window_func::testing::bind();
+        crate::thread::testing::observe_new_threads(wait_loop_end);
+
+        let frame_services = leak(Services {
+            command: leak(crate::network_command::Services {
+                company: leak(crate::company::Services {
+                    shared,
+                    finance: &tt::FINANCE,
+                    ..tt::COMPANY
+                }),
+                ..tt::NETWORK_COMMAND
+            }),
+        });
+        let session = leak(Session {
+            failed: not_failed,
+            ..tt::SESSION
+        });
+
+        let refused_port = TcpListener::bind("127.0.0.1:0")
+            .unwrap()
+            .local_addr()
+            .unwrap()
+            .port();
+        // SAFETY: Isolated test before spawning threads.
+        unsafe {
+            std::env::set_var("OTTD_COORDINATOR_CS", format!("127.0.0.1:{refused_port}"));
+        }
+
+        let all = newgrf_config::openttd_rust_all_grfs();
+        newgrf_config::insert_grf_config(
+            all,
+            0,
+            make_grf(GRF_ID, KNOWN_MD5, b"offered.grf", b"Installed"),
+        );
+
+        assert_query_statuses(session, frame_services, refused_port);
+        assert_host_list_and_rescan(session, frame_services, all);
+
+        bump_loop();
+        shutdown();
+        crate::network_coordinator::shutdown();
+        crate::tcp_connect::kill_all();
+        newgrf_config::clear_grf_config_list(all);
+    }
+}

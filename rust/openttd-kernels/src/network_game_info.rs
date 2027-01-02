@@ -126,6 +126,10 @@ impl NewGRFSerializationType {
 /// `NetworkGameInfo`: the game information that is sent from the server to the clients, with
 /// extra information only required at the client side. `NetworkServerGameInfo`, the server's
 /// own, is the same record, whose last two fields nothing reads.
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "matches original NetworkGameInfo wire/client fields"
+)]
 pub struct NetworkGameInfo {
     /// List of `NewGRF` files used
     pub grfconfig: GRFConfigList,

@@ -104,12 +104,10 @@ extern "C" fn select(
     timeout: *mut c_void,
 ) -> c_int {
     static REAL: AtomicPtr<c_void> = AtomicPtr::new(std::ptr::null_mut());
-    type Select =
-        extern "C" fn(c_int, *mut c_void, *mut c_void, *mut c_void, *mut c_void) -> c_int;
+    type Select = extern "C" fn(c_int, *mut c_void, *mut c_void, *mut c_void, *mut c_void) -> c_int;
     maybe_advance_game_turn();
     // SAFETY: The C library declares `select` with this signature.
-    let real =
-        unsafe { std::mem::transmute::<*mut c_void, Select>(cached_next(&REAL, c"select")) };
+    let real = unsafe { std::mem::transmute::<*mut c_void, Select>(cached_next(&REAL, c"select")) };
     real(nfds, readfds, writefds, exceptfds, timeout)
 }
 
@@ -196,7 +194,10 @@ extern "C" fn clock_nanosleep(
 }
 
 /// Whether the calling thread's pthread name is `"ottd:resolve"`.
-#[expect(unsafe_code, reason = "queries pthread_getname_np on the current thread")]
+#[expect(
+    unsafe_code,
+    reason = "queries pthread_getname_np on the current thread"
+)]
 fn is_resolver_thread() -> bool {
     unsafe extern "C" {
         fn pthread_self() -> usize;
@@ -208,7 +209,10 @@ fn is_resolver_thread() -> bool {
     if res != 0 {
         return false;
     }
-    let end = name.iter().position(|&byte| byte == 0).unwrap_or(name.len());
+    let end = name
+        .iter()
+        .position(|&byte| byte == 0)
+        .unwrap_or(name.len());
     &name[..end] == b"ottd:resolve"
 }
 
@@ -277,7 +281,12 @@ extern "C" fn getaddrinfo(
     }
     // SAFETY: `real` succeeded and wrote a non-null `AddrInfo` head to `*res`.
     let next_slot = unsafe { &raw mut (**res).next };
-    let err2 = real(c"127.0.0.1".as_ptr(), service, &raw const numeric, next_slot);
+    let err2 = real(
+        c"127.0.0.1".as_ptr(),
+        service,
+        &raw const numeric,
+        next_slot,
+    );
     if err2 != 0 {
         // SAFETY: `*res` was allocated by `getaddrinfo` above and has not been handed back.
         unsafe {

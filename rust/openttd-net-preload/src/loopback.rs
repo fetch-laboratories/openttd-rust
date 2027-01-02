@@ -58,9 +58,8 @@ impl AddrInfo {
     }
 }
 
-static LOOPBACK_ENABLED: LazyLock<bool> = LazyLock::new(|| {
-    std::env::var_os("OPENTTD_NET_LOOPBACK").is_some_and(|value| value == "1")
-});
+static LOOPBACK_ENABLED: LazyLock<bool> =
+    LazyLock::new(|| std::env::var_os("OPENTTD_NET_LOOPBACK").is_some_and(|value| value == "1"));
 
 static UDP_REDIRECT_PORT: LazyLock<Option<u16>> = LazyLock::new(|| {
     std::env::var("OPENTTD_NET_UDP_PORT")
@@ -136,7 +135,9 @@ pub(crate) fn is_local_bytes(raw: &[u8]) -> bool {
     match family {
         AF_UNIX | AF_NETLINK => true,
         AF_INET => raw.len() >= 8 && raw[4] == 127,
-        AF_INET6 => raw.len() >= 24 && raw[8..24] == [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1],
+        AF_INET6 => {
+            raw.len() >= 24 && raw[8..24] == [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1]
+        }
         _ => false,
     }
 }
@@ -198,7 +199,10 @@ impl ResolverBarrier {
         if self.waiters.load(Ordering::SeqCst) == 0 {
             return;
         }
-        let mut generation = self.generation.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut generation = self
+            .generation
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
         *generation = generation.wrapping_add(1);
         drop(generation);
         self.changed.notify_all();
@@ -212,7 +216,10 @@ impl ResolverBarrier {
         slice: Duration,
         now_nanos: impl Fn() -> i64,
     ) -> bool {
-        let mut guard = self.generation.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut guard = self
+            .generation
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
         self.waiters.fetch_add(1, Ordering::SeqCst);
         let _waiter = WaiterGuard(&self.waiters);
         let entered = *guard;
@@ -285,7 +292,7 @@ mod tests {
         assert!(!is_local_bytes(&v6));
 
         // Truncated or unknown families are refused.
-        assert!(!is_local_bytes(&[AF_INET as u8]));
+        assert!(!is_local_bytes(&AF_INET.to_ne_bytes()[..1]));
         assert!(!is_local_bytes(&loopback_v4[..7]));
         assert!(!is_local_bytes(&v6[..23]));
         let packet_family = 17_u16.to_ne_bytes();
@@ -338,7 +345,10 @@ mod tests {
     }
 
     #[test]
-    #[expect(unsafe_code, reason = "tests raw sockaddr and thread tracking on live buffers")]
+    #[expect(
+        unsafe_code,
+        reason = "tests raw sockaddr and thread tracking on live buffers"
+    )]
     fn defaults_and_helpers_cover_unused_exports_paths() {
         unsafe extern "C" {
             fn pthread_self() -> usize;
@@ -352,7 +362,10 @@ mod tests {
         let other = std::thread::spawn(is_game_thread)
             .join()
             .expect("spawned thread exits");
-        assert!(!other, "non-game thread must not match recorded game thread");
+        assert!(
+            !other,
+            "non-game thread must not match recorded game thread"
+        );
         record_game_thread(0);
         // Spawned thread is never the process main thread (gettid != getpid).
         let worker_is_game = std::thread::spawn(is_game_thread)

@@ -33,17 +33,11 @@ pub(crate) struct ClockMap {
 
 // SAFETY: The mapped page is read-only (`PROT_READ`) and accessed exclusively through atomic loads
 // until `Drop` unmaps it (and the global static is never dropped).
-#[expect(
-    unsafe_code,
-    reason = "shares a read-only mmap pointer across threads"
-)]
+#[expect(unsafe_code, reason = "shares a read-only mmap pointer across threads")]
 unsafe impl Send for ClockMap {}
 
 // SAFETY: Concurrent atomic reads from the shared read-only mapping are data-race free.
-#[expect(
-    unsafe_code,
-    reason = "shares a read-only mmap pointer across threads"
-)]
+#[expect(unsafe_code, reason = "shares a read-only mmap pointer across threads")]
 unsafe impl Sync for ClockMap {}
 
 impl ClockMap {

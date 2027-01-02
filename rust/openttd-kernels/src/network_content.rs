@@ -1642,35 +1642,4 @@ pub(crate) fn add_console_callback() {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn line(text: &[u8]) -> Line<'_> {
-        Line {
-            src: text,
-            position: 0,
-        }
-    }
-
-    #[test]
-    fn response_line_reads_follow_string_consumer() {
-        let mut l = line(b"12,3,40,http://h/a/b.tar.gz");
-        assert_eq!(l.read_integer(32), 12);
-        assert!(l.read_if(b","));
-        assert_eq!(l.read_integer(32), 3);
-        assert!(l.read_if(b","));
-        assert_eq!(l.read_integer(32), 40);
-        assert!(l.read_if(b","));
-        assert_eq!(l.left(), b"http://h/a/b.tar.gz");
-        l.skip_until(b'/');
-        assert!(l.read_if(b"/"));
-        assert_eq!(l.read_until(b'/'), b"");
-        assert!(l.read_if(b"/"));
-        assert_eq!(l.read_until(b'/'), b"h");
-    }
-
-    #[test]
-    fn id_packets_split_at_the_original_capacity() {
-        assert_eq!(MAX_CONTENT_IDS_PER_PACKET, 8190);
-    }
-}
+mod tests;
