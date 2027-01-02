@@ -26,9 +26,7 @@
 #include "water.h"
 #include "effectvehicle_func.h"
 #include "landscape_type.h"
-#include "animated_tile_func.h"
 #include "core/random_func.hpp"
-#include "object_base.h"
 #include "tree_cmd.h"
 #include "company_func.h"
 #include "saveload/saveload.h"
@@ -124,18 +122,6 @@ const OpenTTDTileOwnerServices &GetRustTileOwnerServices() noexcept
 		.water = &GetRustWaterCommandServices(),
 	};
 	return services;
-}
-
-/**
- * Change the owner of a tile
- * @param tile      Tile to change
- * @param old_owner Current owner of the tile
- * @param new_owner New owner of the tile
- */
-void ChangeTileOwner(TileIndex tile, Owner old_owner, Owner new_owner)
-{
-	RustTileOwnerContext ownership;
-	openttd_rust_tile_change_owner(&ownership.view, tile.base(), old_owner.base(), new_owner.base());
 }
 
 /**

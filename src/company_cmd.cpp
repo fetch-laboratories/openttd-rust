@@ -10,7 +10,6 @@
 #include "stdafx.h"
 #include "company_base.h"
 #include "company_func.h"
-#include "object.h"
 #include "core/backup_type.hpp"
 #include "town.h"
 #include "command_func.h"

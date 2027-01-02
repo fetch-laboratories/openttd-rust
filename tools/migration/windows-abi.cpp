@@ -59,7 +59,6 @@
 #include "newgrf_roadstop.h"
 #include "newgrf_airport.h"
 #include "newgrf_object.h"
-#include "object_base.h"
 #include "depot_base.h"
 #include "goal_base.h"
 #include "group.h"

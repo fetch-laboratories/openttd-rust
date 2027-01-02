@@ -433,7 +433,6 @@ fn wire_grf_and_session(
     let objects_svc = leak(crate::objects::ObjectServices {
         command: std::ptr::null(),
         company: company_svc,
-        resolver: std::ptr::null(),
         shared,
         towns: town_leaves,
     });

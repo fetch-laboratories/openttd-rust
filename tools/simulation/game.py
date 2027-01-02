@@ -702,6 +702,8 @@ def prepare_game(
         instructions=None,
         native_threads=native_threads,
     )
+    if (stdin := scenario.get("stdin")) is not None:
+        plan["stdin"] = stdin
     if instructions:
         prepare_role(Profiling(instructions), scenario, plan, binary)
     return plan
@@ -733,6 +735,15 @@ def execute_game(plan: Plan) -> Executed:
                 **(coverage_environment(plan["env"]) if native else {}),
                 **sanitizer_environment(run_dir),
             }
+            run_kwargs: dict[str, Any] = {
+                "cwd": plan["build"],
+                "env": run_env,
+                "stdout": out,
+                "stderr": err,
+                "timeout": plan["timeout"],
+            }
+            if (stdin := plan.get("stdin")) is not None:
+                run_kwargs["input"] = stdin
             code = (benchmark_run if plan["isolate"] else subprocess.run)(
                 command
                 if native
@@ -741,11 +752,7 @@ def execute_game(plan: Plan) -> Executed:
                     str(ROOT / "tools/simulation/game_launcher.py"),
                     *command,
                 ],
-                cwd=plan["build"],
-                env=run_env,
-                stdout=out,
-                stderr=err,
-                timeout=plan["timeout"],
+                **run_kwargs,
             ).returncode
         except subprocess.TimeoutExpired:
             code = "timeout"

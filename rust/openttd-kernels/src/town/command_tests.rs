@@ -270,7 +270,6 @@ impl Fixture {
                 shared,
                 ..tables::COMPANY
             }),
-            resolver: ptr::null(),
             shared,
             towns: growth,
         });

@@ -16,16 +16,6 @@ def link_target(build: Path) -> str:
     return "openttd-rust" if (build / "openttd-rust").exists() else "openttd"
 
 
-def error_messages(build: Path) -> tuple[str, ...]:
-    """What an adapter that includes error-messages-fixture.hpp wraps: ShowErrorMessage in
-    the original. In the candidate it is an inline function, and an observer reports."""
-    if link_target(build) == "openttd-rust":
-        return ()
-    return (
-        "_Z16ShowErrorMessageO13EncodedStringS0_12WarningLeveliiS0_6PoolIDIh12CompanyIDTagLh15ELh255EE",
-    )
-
-
 def require_wrappers(adapter: Path, wraps: tuple[str, ...]) -> None:
     """Refuse a wrapped symbol without its `__wrap_`: the link passes when the callers' symbol
     is weak, as an inline function's is, and each call then jumps to address 0."""

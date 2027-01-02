@@ -30,7 +30,6 @@ add_files(
     airport.h
     airport_cmd.h
     animated_tile.cpp
-    animated_tile_func.h
     animated_tile_map.h
     articulated_vehicles.cpp
     articulated_vehicles.h
@@ -45,14 +44,12 @@ add_files(
     base_station_base.h
     bitmap_type.h
     bridge.h
-    bridge_map.h
     bridge_type.h
     cargo_type.h
     cargopacket.cpp
     cargopacket.h
     cargotype.cpp
     cargotype.h
-    cheat_type.h
     clear_map.h
     command.cpp
     command_func.h
@@ -166,8 +163,6 @@ add_files(
     rust/command_services_ffi.h
     rust/command_services_table.h
     rust/object_ffi.h
-    rust/object_resolver_ffi.h
-    rust/object_resolver_table.h
     rust/services_newgrf.h
     rust/command_services.h
     rust/ffi.h
@@ -247,11 +242,8 @@ add_files(
     newgrf_townname.h
     news_cmd.h
     news_type.h
-    object.h
-    object_base.h
     object_cmd.cpp
     object_cmd.h
-    object_map.h
     object_type.h
     openttd.cpp
     openttd.h

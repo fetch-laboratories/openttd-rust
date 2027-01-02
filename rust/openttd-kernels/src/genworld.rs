@@ -118,15 +118,9 @@ pub const MAP_HEIGHT_LIMIT_AUTO_MINIMUM: u32 = 30;
 /// value.
 pub const MAP_HEIGHT_LIMIT_AUTO_CEILING_ROOM: u32 = 15;
 
-/// Procedure called when the genworld process finishes: a native `GWDoneProc`, or a Rust
-/// one that runs in its own session frame.
-#[derive(Clone, Copy)]
-pub(crate) enum GWDoneProc {
-    /// A native procedure, which may throw and is called through the frame.
-    Native(extern "C-unwind" fn()),
-    /// A Rust procedure of the session, such as `MakeNewGameDone`.
-    Session(fn(&crate::session::Session<'_>) -> crate::session::Outcome),
-}
+/// Procedure called when the genworld process finishes: a Rust procedure of the session,
+/// such as `MakeNewGameDone`.
+pub(crate) type GWDoneProc = fn(&crate::session::Session<'_>) -> crate::session::Outcome;
 /// Called when genworld is aborted.
 pub type GWAbortProc = extern "C" fn();
 
@@ -449,8 +443,6 @@ impl GenWorldInfo {
 }
 
 /// `_generating_world`: whether we are generating the map or not.
-#[expect(unsafe_code, reason = "a static C++ reaches by its symbol")]
-#[unsafe(export_name = "_generating_world")]
 static GENERATING_WORLD: GameState<bool> = GameState::new(false);
 /// `_generating_world`.
 #[expect(unsafe_code, reason = "a load of the serialized global")]
@@ -496,8 +488,6 @@ crate::abi::service_table! {
     fn abi_service_table;
     /// The tables, native leaves and frame services of world generation.
     "OpenTTDWorldServices" ["genworld"] => pub struct WorldServices {
-        /// The native `GWDoneProc` `proc()`, in the frame.
-        pub callback: extern "C" fn(*mut OpenTTDWorldFrame, extern "C-unwind" fn()) -> bool,
         /// `StartupEngines`' table.
         pub engines: *const crate::engine::Services,
         /// `GenerateIndustries`' table.
@@ -803,14 +793,10 @@ pub(crate) fn _generate_world(session: &crate::session::Session<'_>) -> crate::s
 
         set_generating_world_progress(GenWorldProgress::GWP_GAME_START, 1)?;
         /* Call any callback */
-        match info.proc.get() {
-            Some(GWDoneProc::Native(proc)) => native((s.callback)(frame, proc))?,
-            Some(GWDoneProc::Session(proc)) => {
-                let call = (s.session_frame)(frame);
-                let _ = proc(&crate::session::Session::new(parent, call));
-                native((s.session_end)(frame))?;
-            }
-            None => {}
+        if let Some(proc) = info.proc.get() {
+            let call = (s.session_frame)(frame);
+            let _ = proc(&crate::session::Session::new(parent, call));
+            native((s.session_end)(frame))?;
         }
         increase_generating_world_progress(GenWorldProgress::GWP_GAME_START)?;
 
@@ -1027,37 +1013,6 @@ pub(crate) fn generate_world(
     scroll_main_window_to_tile(map.tile_xy(map.size_x() / 2, view.size_y() / 2), true);
 
     _generate_world(session)
-}
-
-/// `GenerateWorld(mode, size_x, size_y, reset_settings, callback)`: a non-null `callback`
-/// registers the procedure it holds, null included, first.
-/// # Safety
-/// The module's contract; a non-null `callback` is readable at entry.
-#[allow(unsafe_code, reason = "a C ABI export for the native callers")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_generate_world_abi(
-    s: &crate::session::Services,
-    frame: *mut crate::session::Frame,
-    mode: GenWorldMode,
-    size_x: u32,
-    size_y: u32,
-    reset_settings: bool,
-    callback: *const Option<extern "C-unwind" fn()>,
-) -> u8 {
-    if !callback.is_null() {
-        // SAFETY: This function's contract.
-        generate_world_set_callback(unsafe { callback.read() }.map(GWDoneProc::Native));
-    }
-    u8::from(
-        generate_world(
-            &crate::session::Session::new(s, frame),
-            mode,
-            size_x,
-            size_y,
-            reset_settings,
-        )
-        .is_ok(),
-    )
 }
 
 /* clear_cmd.cpp */
@@ -1382,6 +1337,106 @@ mod tests {
         assert_eq!(gen_world_status().0, 5);
         assert_eq!(last_dedicated_percent().get(), 5);
 
+        crate::progress::set_modal_progress(false);
+        crate::network::set_network_dedicated(false);
+    }
+
+    /// Both `set_generating_world_progress` and `increase_generating_world_progress` enter
+    /// `handle_generating_world_abortion()` when an observer calls `abort_generating_world()`
+    /// and returns `0`, running the registered `GWAbortProc` and switching mode.
+    #[test]
+    fn progress_calls_handle_real_abort_requested_by_observer() {
+        crate::services_assert::isolate_test!(isolate_test_record);
+        #[cfg(test)]
+        thread_local! {
+            static TRIGGER_SET: Cell<bool> = const { Cell::new(true) };
+            static ABORT_RUNS: Cell<u32> = const { Cell::new(0) };
+        }
+        extern "C" fn on_abort() {
+            ABORT_RUNS.set(ABORT_RUNS.get() + 1);
+        }
+        extern "C" fn observe(is_set: u8, _cls: u8, _total: u32) -> u8 {
+            if (is_set != 0) == TRIGGER_SET.get() {
+                abort_generating_world();
+            }
+            0
+        }
+
+        crate::progress::set_modal_progress(true);
+        crate::network::set_network_dedicated(true);
+        super::set_progress_observer(Some(observe));
+
+        for (cls, trigger_set, mode, expected_switch) in [
+            (
+                GenWorldProgress::GWP_LANDSCAPE,
+                true,
+                GameMode::GM_NORMAL,
+                SwitchMode::SM_MENU,
+            ),
+            (
+                GenWorldProgress::GWP_LANDSCAPE,
+                true,
+                GameMode::GM_EDITOR,
+                SwitchMode::SM_EDITOR,
+            ),
+            (
+                GenWorldProgress::GWP_LANDSCAPE,
+                false,
+                GameMode::GM_NORMAL,
+                SwitchMode::SM_MENU,
+            ),
+            (
+                GenWorldProgress::GWP_LANDSCAPE,
+                false,
+                GameMode::GM_EDITOR,
+                SwitchMode::SM_EDITOR,
+            ),
+            (
+                GenWorldProgress::GWP_OBJECT,
+                true,
+                GameMode::GM_NORMAL,
+                SwitchMode::SM_MENU,
+            ),
+            (
+                GenWorldProgress::GWP_OBJECT,
+                false,
+                GameMode::GM_EDITOR,
+                SwitchMode::SM_EDITOR,
+            ),
+        ] {
+            TRIGGER_SET.set(trigger_set);
+            ABORT_RUNS.set(0);
+            GenWorldInfo::get().abort.set(false);
+            crate::session::set_game_mode(mode);
+            crate::session::set_switch_mode(SwitchMode::SM_NONE);
+            prepare_generate_world_progress();
+            generate_world_set_abort_callback(Some(on_abort));
+
+            let outcome = if trigger_set {
+                set_generating_world_progress(cls, 3)
+            } else {
+                set_generating_world_progress(cls, 3).unwrap();
+                assert_eq!(ABORT_RUNS.get(), 0);
+                increase_generating_world_progress(cls)
+            };
+            assert!(
+                matches!(outcome, Err(Failure::Abort)),
+                "cls={cls:?} trigger_set={trigger_set} mode={mode:?}"
+            );
+            assert_eq!(
+                ABORT_RUNS.get(),
+                1,
+                "cls={cls:?} trigger_set={trigger_set} mode={mode:?}"
+            );
+            assert_eq!(
+                crate::session::switch_mode(),
+                expected_switch,
+                "cls={cls:?} trigger_set={trigger_set} mode={mode:?}"
+            );
+        }
+
+        super::set_progress_observer(None);
+        GenWorldInfo::get().abort.set(false);
         crate::progress::set_modal_progress(false);
         crate::network::set_network_dedicated(false);
     }

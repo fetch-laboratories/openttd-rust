@@ -1,25 +1,11 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 /**
- * The object specs a fixture reads and edits and the objects it counts and allocates, in both
- * roles. The original's ObjectSpec has member functions and a static Get; the candidate's is a
- * Rust record (newgrf_object.rs) whose functions are newgrf_object.h's free functions. Both
- * roles get the candidate's names. Field reads and writes stay in place, and a spec a console
- * dresses holds no badges, so a byte copy restores it. The objects and their pool are Rust's
- * too (object_base.rs); both roles get one name for each pool operation the consoles use.
+ * Object spec lookup for `newgrf-loading-console.cpp` in both roles (#1776 PR 2).
  */
 #ifndef OBJECT_SPEC_FIXTURE_HPP
 #define OBJECT_SPEC_FIXTURE_HPP
 #include "newgrf_object.h"
-#include "object_base.h"
-#ifdef WITH_RUST
-inline bool FixtureCanAllocateObject() { return openttd_rust_pool_can_allocate(openttd_rust_object_pool(), 1) != 0; }
-#else
-inline Object *GetObjectByTile(TileIndex tile) { return Object::GetByTile(tile); }
-inline bool FixtureCanAllocateObject() { return Object::CanAllocateItem(); }
+#ifndef WITH_RUST
 inline const ObjectSpec *GetObjectSpec(ObjectType index) { return ObjectSpec::Get(index); }
-inline bool IsObjectSpecEnabled(const ObjectSpec *spec) { return spec->IsEnabled(); }
-inline bool IsObjectSpecEverAvailable(const ObjectSpec *spec) { return spec->IsEverAvailable(); }
-inline bool WasObjectSpecEverAvailable(const ObjectSpec *spec) { return spec->WasEverAvailable(); }
-inline bool IsObjectSpecAvailable(const ObjectSpec *spec) { return spec->IsAvailable(); }
 #endif
 #endif /* OBJECT_SPEC_FIXTURE_HPP */

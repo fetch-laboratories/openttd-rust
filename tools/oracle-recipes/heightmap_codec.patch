@@ -1,0 +1,182 @@
+--- /dev/null
++++ b/capture.in
+@@ -0,0 +1,179 @@
++/* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
++/** @file capture.cpp Original-only PNG/BMP heightmap codec capture over all 210 inputs of heightmap_files.py (#1774). */
++#include "stdafx.h"
++#include "bmp.h"
++#include "debug.h"
++#include "error.h"
++#include "error_func.h"
++#include "fileio_func.h"
++#include "fileio_type.h"
++#include "heightmap.h"
++#include "map_type.h"
++#include "random_access_file_type.h"
++#include "string_func.h"
++#include "strings_func.h"
++#include "table/strings.h"
++#include <png.h>
++#include <cstdio>
++#include <cstdlib>
++#include <cstring>
++#include <fcntl.h>
++#include <filesystem>
++#include <fstream>
++#include <source_location>
++#include <string>
++#include <string_view>
++#include <unistd.h>
++#include <vector>
++
++int _debug_misc_level = 0;
++
++[[noreturn]] void NOT_REACHED(const std::source_location) { std::abort(); }
++void DebugSendRemoteMessages() {}
++void DebugPrint(std::string_view, int, std::string &&) {}
++[[noreturn]] void UserErrorI(const std::string &str) { std::fprintf(stderr, "UserError: %s\n", str.c_str()); std::abort(); }
++[[noreturn]] void FatalErrorI(const std::string &str) { std::fprintf(stderr, "FatalError: %s\n", str.c_str()); std::abort(); }
++
++bool strtolower(std::string &str, std::string::size_type offs)
++{
++	bool changed = false;
++	for (size_t i = offs; i < str.size(); i++) {
++		if (str[i] >= 'A' && str[i] <= 'Z') {
++			str[i] = static_cast<char>(str[i] - 'A' + 'a');
++			changed = true;
++		}
++	}
++	return changed;
++}
++
++std::optional<FileHandle> FileHandle::Open(const std::string &filename, std::string_view mode)
++{
++	std::string m(mode);
++	FILE *f = std::fopen(filename.c_str(), m.c_str());
++	if (f == nullptr) return std::nullopt;
++	return FileHandle(f);
++}
++
++std::optional<FileHandle> FioFOpenFile(std::string_view filename, std::string_view mode, Subdirectory, size_t *filesize)
++{
++	std::string name(filename);
++	auto f = FileHandle::Open(name, mode);
++	if (!f.has_value()) return std::nullopt;
++	if (filesize != nullptr) {
++		std::fseek(*f, 0, SEEK_END);
++		long size = std::ftell(*f);
++		std::fseek(*f, 0, SEEK_SET);
++		*filesize = size > 0 ? static_cast<size_t>(size) : 0;
++	}
++	return f;
++}
++
++static const char *ErrorName(StringID id)
++{
++	if (id == STR_ERROR_PNGMAP) return "PNGMAP";
++	if (id == STR_ERROR_BMPMAP) return "BMPMAP";
++	if (id == STR_ERROR_PNGMAP_FILE_NOT_FOUND) return "NOT_FOUND";
++	if (id == STR_ERROR_PNGMAP_MISC) return "MISC";
++	if (id == STR_ERROR_PNGMAP_IMAGE_TYPE) return "PNG_TYPE";
++	if (id == STR_ERROR_HEIGHTMAP_TOO_LARGE) return "TOO_LARGE";
++	if (id == STR_ERROR_BMPMAP_IMAGE_TYPE) return "BMP_TYPE";
++	return "OTHER";
++}
++
++EncodedString GetEncodedStringWithArgs(StringID str, std::span<const StringParameter>)
++{
++	return EncodedString(std::string(ErrorName(str)));
++}
++
++EncodedString GetEncodedString(StringID str)
++{
++	return GetEncodedStringWithArgs(str, {});
++}
++
++std::string EncodedString::GetDecodedString() const { return this->string; }
++
++static std::vector<std::string> _captured_errors;
++
++void ShowErrorMessage(EncodedString &&summary, EncodedString &&detail, WarningLevel wl, int, int, EncodedString &&, CompanyID)
++{
++	_captured_errors.push_back(std::to_string(static_cast<unsigned>(wl)) + ":" + summary.GetDecodedString() + ":" + detail.GetDecodedString());
++}
++
++#include "heightmap-original.inc"
++#include "heightmap-inputs.inc"
++
++static uint64_t Fnv1a(const std::vector<uint8_t> &bytes)
++{
++	uint64_t h = 0xCBF29CE484222325ULL;
++	for (uint8_t b : bytes) {
++		h ^= b;
++		h *= 0x100000001B3ULL;
++	}
++	return h;
++}
++
++static std::string JoinErrors()
++{
++	if (_captured_errors.empty()) return "-";
++	std::string out;
++	for (size_t i = 0; i < _captured_errors.size(); i++) {
++		if (i > 0) out += ",";
++		out += _captured_errors[i];
++	}
++	return out;
++}
++
++template <typename TCall>
++static std::string CaptureStderr(const std::string &err_path, TCall &&call)
++{
++	std::fflush(stderr);
++	int saved = dup(STDERR_FILENO);
++	int fd = open(err_path.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0600);
++	if (saved < 0 || fd < 0) std::abort();
++	if (dup2(fd, STDERR_FILENO) < 0) std::abort();
++	close(fd);
++	call();
++	std::fflush(stderr);
++	if (dup2(saved, STDERR_FILENO) < 0) std::abort();
++	close(saved);
++	std::ifstream in(err_path);
++	std::string line, joined;
++	while (std::getline(in, line)) {
++		if (!joined.empty()) joined += " | ";
++		joined += line;
++	}
++	return joined.empty() ? "-" : joined;
++}
++
++int main(int, char **argv)
++{
++	const auto dir = std::filesystem::path(argv[0]).parent_path();
++	const std::string err_path = (dir / "libpng_stderr.tmp").string();
++	for (const auto &entry : HEIGHTMAP_INPUTS) {
++		const std::string path = (dir / "heightmap-inputs" / entry.name).string();
++		const DetailedFileType dft = entry.is_png ? DFT_HEIGHTMAP_PNG : DFT_HEIGHTMAP_BMP;
++		uint x = UINT32_MAX, y = UINT32_MAX;
++		_captured_errors.clear();
++		bool dim_ok = false;
++		std::string dim_stderr = CaptureStderr(err_path, [&] {
++			dim_ok = GetHeightmapDimensions(dft, path, &x, &y);
++		});
++		std::string dim_err = JoinErrors();
++		uint lx = UINT32_MAX, ly = UINT32_MAX;
++		std::vector<uint8_t> map;
++		_captured_errors.clear();
++		bool load_ok = false;
++		std::string load_stderr = CaptureStderr(err_path, [&] {
++			load_ok = ReadHeightMap(dft, path, &lx, &ly, &map);
++		});
++		std::string load_err = JoinErrors();
++		uint64_t hash = load_ok ? Fnv1a(map) : 0;
++		std::printf("case %s %d %u %u %s %d %u %u %zu %016llx %s\n",
++			entry.name, dim_ok ? 1 : 0, x, y, dim_err.c_str(),
++			load_ok ? 1 : 0, lx, ly, map.size(), (unsigned long long)hash, load_err.c_str());
++		std::printf("dim-stderr %s %s\n", entry.name, dim_stderr.c_str());
++		std::printf("load-stderr %s %s\n", entry.name, load_stderr.c_str());
++	}
++	std::remove(err_path.c_str());
++	return 0;
++}

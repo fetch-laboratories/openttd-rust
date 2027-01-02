@@ -20,7 +20,6 @@
 #include "newgrf_badge_type.h"
 #include "newgrf_class.h"
 #include "newgrf_commons.h"
-#include "rust/object_resolver_ffi.h"
 
 /** Various object behaviours. */
 enum class ObjectFlag : uint8_t {
@@ -61,17 +60,6 @@ DECLARE_INCREMENT_DECREMENT_OPERATORS(ObjectClassID)
 extern "C" const OpenTTDObjectSpecs *openttd_rust_object_specs();
 
 /**
- * Test if this object is enabled (ObjectSpec::IsEnabled).
- * @param spec The object.
- * @return True iff this object is enabled.
- */
-inline bool IsObjectSpecEnabled(const ObjectSpec *spec) { return spec->views > 0; }
-
-bool IsObjectSpecEverAvailable(const ObjectSpec *spec);
-bool WasObjectSpecEverAvailable(const ObjectSpec *spec);
-bool IsObjectSpecAvailable(const ObjectSpec *spec);
-
-/**
  * Get the specification associated with a specific ObjectType (ObjectSpec::Get).
  * @param index The object type to fetch.
  * @return The specification.
@@ -85,50 +73,7 @@ inline const ObjectSpec *GetObjectSpec(ObjectType index)
 	return &storage->specs.begin()[index];
 }
 
-/** Object scope resolver. */
-struct ObjectScopeResolver : public ScopeResolver {
-	OpenTTDObjectScope context;
-
-	/**
-	 * Constructor of an object scope resolver.
-	 * @param ro Surrounding resolver.
-	 * @param obj Object being resolved.
-	 * @param tile %Tile of the object.
-	 * @param view View of the object.
-	 */
-	ObjectScopeResolver(ResolverObject &ro, Object *obj, const ObjectSpec *spec, TileIndex tile, uint8_t view = 0)
-		: ScopeResolver(ro)
-	{
-		openttd_rust_object_scope_init(&this->context, obj, spec, tile.base(), view);
-	}
-};
-
-/** A resolver object to be used with feature 0F spritegroups. */
-struct ObjectResolverObject : public ResolverObject {
-	ObjectScopeResolver object_scope; ///< The object scope resolver.
-	std::optional<TownScopeResolver> town_scope = std::nullopt; ///< The town scope resolver (created on the first call).
-
-	ObjectResolverObject(const ObjectSpec *spec, Object *o, TileIndex tile, uint8_t view = 0,
-			CallbackID callback = CBID_NO_CALLBACK, uint32_t param1 = 0, uint32_t param2 = 0);
-
-	ScopeResolver *GetScope(VarSpriteGroupScope scope = VSG_SCOPE_SELF, uint8_t relative = 0) override
-	{
-		(void)relative;
-		return openttd_rust_object_scope(&this->object_scope.context, this, &this->object_scope, &this->default_scope, scope);
-	}
-
-	GrfSpecFeature GetFeature() const override;
-	uint32_t GetDebugID() const override;
-
-};
-
 /** Class containing information relating to object classes. */
 using ObjectClass = NewGRFClass<ObjectSpec, ObjectClassID, OBJECT_CLASS_MAX>;
-
-uint16_t GetObjectCallback(CallbackID callback, uint32_t param1, uint32_t param2, const ObjectSpec *spec, Object *o, TileIndex tile, std::span<int32_t> regs100 = {}, uint8_t view = 0);
-
-void AnimateNewObjectTile(TileIndex tile);
-bool TriggerObjectTileAnimation(Object *o, TileIndex tile, ObjectAnimationTrigger trigger, const ObjectSpec *spec);
-bool TriggerObjectAnimation(Object *o, ObjectAnimationTrigger trigger, const ObjectSpec *spec);
 
 #endif /* NEWGRF_OBJECT_H */

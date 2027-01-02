@@ -35,7 +35,4 @@ struct OpenTTDAirportResolverServices;
 struct AirportSpec;
 struct OpenTTDStationCommandServices;
 const OpenTTDStationCommandServices &GetRustStationCommandServices() noexcept;
-extern "C" {
-void openttd_rust_station_build_oilrig(const OpenTTDStationCommandServices *, uint32_t);
-}
 #endif /* RUST_STATION_COMMAND_FFI_H */

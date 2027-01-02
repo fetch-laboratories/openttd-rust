@@ -328,9 +328,6 @@ witness_blocks! {
         VISITS_RESERVATION = 17 => "vehicle_visits.reservation",
         VISITS_RESET_REFIT = 18 => "vehicle_visits.reset_refit",
     }
-    water_cmd {
-        WATER_CMD_OWNER = 0 => "water_cmd.owner",
-    }
 }
 
 static ENABLED: AtomicBool = AtomicBool::new(false);

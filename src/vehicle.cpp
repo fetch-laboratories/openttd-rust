@@ -34,7 +34,6 @@
 #include "effectvehicle_func.h"
 #include "effectvehicle_base.h"
 #include "vehiclelist.h"
-#include "bridge_map.h"
 #include "tunnel_map.h"
 #include "depot_map.h"
 #include "linkgraph/linkgraph.h"

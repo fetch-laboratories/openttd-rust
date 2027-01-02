@@ -81,12 +81,37 @@ pub(crate) struct Refused;
 /// The text of `png_error`.
 type Error = String;
 
+#[cfg(test)]
+thread_local! {
+    static STDERR: std::cell::RefCell<Option<Vec<String>>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Run `call` while capturing every `libpng` warning/error line that would be written to `stderr`.
+#[cfg(test)]
+pub(crate) fn capture_stderr<T>(call: impl FnOnce() -> T) -> (T, Vec<String>) {
+    STDERR.with_borrow_mut(|slot| *slot = Some(Vec::new()));
+    let value = call();
+    let lines = STDERR.with_borrow_mut(|slot| slot.take().unwrap_or_default());
+    (value, lines)
+}
+
+fn emit_stderr(line: &str) {
+    #[cfg(test)]
+    if STDERR.with_borrow_mut(|slot| {
+        if let Some(lines) = slot.as_mut() {
+            lines.push(line.trim_end_matches('\n').to_owned());
+            return true;
+        }
+        false
+    }) {
+        return;
+    }
+    stdio::print(stdio::stderr(), line.as_bytes());
+}
+
 /// `png_default_warning`.
 fn warning(message: &str) {
-    stdio::print(
-        stdio::stderr(),
-        format!("libpng warning: {message}\n").as_bytes(),
-    );
+    emit_stderr(&format!("libpng warning: {message}\n"));
 }
 
 /// The state of a file that is read (`png_struct`).
@@ -738,10 +763,7 @@ pub(crate) fn read(
     };
     read_png(&mut reader, keep).map_err(|message| {
         // `png_default_error`.
-        stdio::print(
-            stdio::stderr(),
-            format!("libpng error: {message}\n").as_bytes(),
-        );
+        emit_stderr(&format!("libpng error: {message}\n"));
         Refused
     })
 }

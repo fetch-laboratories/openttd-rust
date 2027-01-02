@@ -102,17 +102,6 @@ inline bool HasStationRail(Tile t)
 }
 
 /**
- * Has this station tile a rail? In other words, is this station
- * tile a rail station or rail waypoint?
- * @param t the tile to check
- * @return true if and only if the tile is a station tile and has rail
- */
-inline bool HasStationTileRail(Tile t)
-{
-	return IsTileType(t, MP_STATION) && HasStationRail(t);
-}
-
-/**
  * Is this station tile an airport?
  * @param t the tile to get the information from
  * @pre IsTileType(t, MP_STATION)
@@ -200,27 +189,6 @@ inline bool IsAnyRoadStop(Tile t)
 {
 	assert(IsTileType(t, MP_STATION));
 	return IsTruckStop(t) || IsBusStop(t) || IsRoadWaypoint(t);
-}
-
-/**
- * Is tile \a t a road stop station?
- * @param t Tile to check
- * @return \c true if the tile is a station tile and any road stop type (bus stop, truck stop or road waypoint)
- */
-inline bool IsAnyRoadStopTile(Tile t)
-{
-	return IsTileType(t, MP_STATION) && IsAnyRoadStop(t);
-}
-
-/**
- * Is tile \a t part of an oilrig?
- * @param t Tile to check
- * @pre IsTileType(t, MP_STATION)
- * @return \c true if the tile is an oilrig tile
- */
-inline bool IsOilRig(Tile t)
-{
-	return GetStationType(t) == StationType::Oilrig;
 }
 
 /**

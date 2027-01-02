@@ -292,6 +292,7 @@ pub(crate) fn read_height_map(
 
 /// `GetHeightmapDimensions`: get the dimensions of a heightmap of type `dft`. `None` if
 /// loading of the image failed.
+#[cfg(test)]
 #[must_use]
 pub(crate) fn get_heightmap_dimensions(
     dft: DetailedFileType,
@@ -313,74 +314,5 @@ pub fn file_to_saveload_heightmap_dimensions() -> Option<(u32, u32)> {
     .map(|image| (image.width, image.height))
 }
 
-/// Export of `GetHeightmapDimensions` for its C++ facade, which writes the dimensions only
-/// on success.
-///
-/// # Safety
-/// `filename` views live bytes, and the outputs are writable.
-#[expect(unsafe_code, reason = "a C ABI export with two outputs")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_heightmap_dimensions(
-    dft: u8,
-    filename: crate::services::ByteSpan,
-    x: *mut u32,
-    y: *mut u32,
-) -> u8 {
-    // SAFETY: This function's contract.
-    let filename = unsafe { filename.bytes() };
-    let Some((width, height)) =
-        get_heightmap_dimensions(DetailedFileType::from_underlying(dft), filename)
-    else {
-        return u8::from(false);
-    };
-    // SAFETY: This function's contract.
-    unsafe {
-        x.write(width);
-        y.write(height);
-    }
-    u8::from(true)
-}
-
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn dimension_limits_and_greyscale_follow_the_original() {
-        assert!(is_valid_heightmap_dimension(1, 1));
-        assert!(is_valid_heightmap_dimension(8192, 8192));
-        assert!(!is_valid_heightmap_dimension(8193, 1));
-        assert!(!is_valid_heightmap_dimension(0, 5));
-        assert!(!is_valid_heightmap_dimension(5, 0));
-        assert!(!is_valid_heightmap_dimension(1, 8193));
-        for (rgb, grey) in [
-            ([0, 0, 0], 0),
-            ([255, 255, 255], 255),
-            ([255, 0, 0], 76),
-            ([0, 255, 0], 149),
-            ([0, 0, 255], 29),
-        ] {
-            assert_eq!(rgb_to_greyscale(rgb[0], rgb[1], rgb[2]), grey);
-        }
-    }
-
-    /// The console, which the scenario reads, joins the summary and the detail.
-    #[test]
-    fn a_missing_file_is_an_error_with_a_summary_and_a_detail() {
-        use crate::news_func::testing::{encoded, error_message, take};
-        take();
-        let missing = b"generation-missing";
-        let types = [
-            (DetailedFileType::DFT_HEIGHTMAP_BMP, STR_ERROR_BMPMAP),
-            #[cfg(feature = "zlib")]
-            (DetailedFileType::DFT_HEIGHTMAP_PNG, STR_ERROR_PNGMAP),
-        ];
-        for (dft, summary) in types {
-            assert_eq!(get_heightmap_dimensions(dft, missing), None);
-            let detail = encoded(STR_ERROR_PNGMAP_FILE_NOT_FOUND.base(), &[]);
-            let wl = WarningLevel::WL_ERROR.to_underlying();
-            let error = error_message(encoded(summary.base(), &[]), detail, wl);
-            assert_eq!(take(), [error]);
-        }
-    }
-}
+mod tests;

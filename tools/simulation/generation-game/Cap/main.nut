@@ -1,4 +1,6 @@
 /* OpenTTD-Rust generation evidence, licensed under GPLv2. */
 class GenerationCap extends GSController {
-	function Start() { local n = 0; while (true) n = (n + 1) & 65535; }
+	iters = 0;
+	function Start() { while (true) this.iters += 1; }
+	function Save() { return { iters = this.iters }; }
 }

@@ -20,17 +20,13 @@ use crate::clear_map::{
     get_industry_index_of_field, is_clear_ground, is_snow_tile, require_field,
 };
 use crate::direction_type::DiagDirection;
-use crate::error::WarningLevel;
 use crate::fileio_type::{DetailedFileType, SaveLoadOperation, Subdirectory};
-use crate::genworld::GWAbortProc;
 use crate::gfx_type::SpriteType;
-use crate::landscape_generation::GenerationServices;
 use crate::map_func::{MapStorage, TileTypeAccess, World};
 use crate::movement::native_test_support::{MapLeafOracle, map_read_probe};
 use crate::openttd::GameMode;
 use crate::services::{ByteSpan, Services};
 use crate::session::LoadInput;
-use crate::strings_type::EncodedString;
 use crate::tile_type::{TileIndex, TileType};
 use crate::tree_map::{
     get_tree_count, get_tree_density, get_tree_ground, get_tree_growth, get_tree_type,
@@ -88,38 +84,6 @@ pub extern "C" fn openttd_test_observe_after_load(observer: extern "C" fn(u8)) {
 pub(crate) fn observe_after_load(entering: bool) {
     if let Some(observer) = AFTER_LOAD_OBSERVER.get() {
         observer(entering.into());
-    }
-}
-
-/// What [`observe_error_message`] calls with the level and the decoded summary and detail.
-static ERROR_MESSAGE_OBSERVER: OnceLock<extern "C" fn(WarningLevel, ByteSpan, ByteSpan)> =
-    OnceLock::new();
-
-/// Have every later `ShowErrorMessage` of the core call `observer`, for
-/// `error-messages-fixture.hpp`.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "an export the fixtures call by name")]
-pub extern "C" fn openttd_test_observe_error_messages(
-    observer: extern "C" fn(WarningLevel, ByteSpan, ByteSpan),
-) {
-    ERROR_MESSAGE_OBSERVER.get_or_init(|| observer);
-}
-
-/// Tell the observer, if any, of a message, before it is shown.
-pub(crate) fn observe_error_message(
-    wl: WarningLevel,
-    summary_msg: &EncodedString,
-    detailed_msg: &EncodedString,
-) {
-    if let Some(observer) = ERROR_MESSAGE_OBSERVER.get() {
-        let decoded = |message: &EncodedString| {
-            if message.is_empty() {
-                return Vec::new();
-            }
-            message.get_decoded_string()
-        };
-        let (summary, detail) = (decoded(summary_msg), decoded(detailed_msg));
-        observer(wl, ByteSpan::of(&summary), ByteSpan::of(&detail));
     }
 }
 
@@ -289,12 +253,6 @@ pub unsafe extern "C" fn openttd_test_map_read_probe(
     )
 }
 
-/// `GenerateWorldSetAbortCallback`, for fixtures that replace the registered cleanup.
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_test_world_set_abort_callback(callback: Option<GWAbortProc>) {
-    crate::genworld::generate_world_set_abort_callback(callback);
-}
-
 /// Observe world-generation progress updates (`is_set`, `cls`, `total`) and optionally abort (1).
 #[expect(unsafe_code, reason = "fixture C ABI export")]
 #[unsafe(no_mangle)]
@@ -302,42 +260,6 @@ pub extern "C" fn openttd_test_observe_generation_progress(
     observer: Option<crate::genworld::ProgressObserver>,
 ) {
     crate::genworld::set_progress_observer(observer);
-}
-
-/// `AbortGeneratingWorld`, for `generation-console.hpp` abort cancellation probes.
-#[expect(unsafe_code, reason = "fixture C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_test_abort_generating_world() {
-    crate::genworld::abort_generating_world();
-}
-
-/// `SetGeneratingWorldProgress`, for fixtures that restore the enclosing progress stage.
-#[expect(unsafe_code, reason = "fixture C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_test_set_generating_world_progress(cls: u8, total: u32) {
-    let _ = crate::genworld::set_generating_world_progress(
-        crate::genworld::GenWorldProgress::from_underlying(cls),
-        total,
-    );
-}
-
-/// `LoadHeightmap`, which has no production caller beside `GenerateLandscape`.
-/// # Safety
-/// As `landscape_generation::load_heightmap`; `filename` views live bytes.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_test_load_heightmap(
-    a: *const GenerationServices,
-    dft: u8,
-    filename: ByteSpan,
-) -> u8 {
-    // SAFETY: This function's contract.
-    u8::from(unsafe {
-        crate::landscape_generation::load_heightmap(
-            a,
-            crate::fileio_type::DetailedFileType::from_underlying(dft),
-            filename.bytes(),
-        )
-    })
 }
 
 /// `HighestSnowLine`.
@@ -383,21 +305,6 @@ pub unsafe extern "C" fn openttd_test_grf_text_dump(
     unsafe { crate::newgrf_text::visit(context, visitor) }
 }
 
-/// Exercise production object generation through native fixture storage.
-#[expect(unsafe_code, reason = "fixture C ABI export calling generate_objects")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_test_object_generate(
-    s: *const crate::objects::ObjectServices,
-    out: *mut crate::command_type::CommandCost,
-    tmp: *mut crate::command_type::CommandCost,
-    aux: *mut crate::command_type::CommandCost,
-) -> u8 {
-    // SAFETY: This module's contract: `s` and the three costs are live for the call.
-    u8::from(
-        unsafe { crate::objects::generate_objects(s, &mut *out, &mut *tmp, &mut *aux) }.is_ok(),
-    )
-}
-
 /// Exercise production tree generation with native fixture callbacks. Returns 1 when aborted.
 #[expect(unsafe_code, reason = "fixture C ABI export calling trees::generate")]
 #[unsafe(no_mangle)]
@@ -421,12 +328,6 @@ pub extern "C" fn openttd_test_command_enter() -> u8 {
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_test_command_leave() {
     crate::command::RecursiveCommandCounter::leave();
-}
-
-/// `_cleared_object_areas.clear()`, as a top-level command begins, for the objects console.
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_test_clear_object_areas() {
-    crate::objects::clear_areas();
 }
 
 /// `CommandTraits<cmd>::proc(flags, args...)` for the console fixtures, whose `CommandCost` is

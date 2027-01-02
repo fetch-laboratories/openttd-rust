@@ -6,6 +6,7 @@
 #include "engine_ffi.h"
 #include "company_adapter.h"
 #include "house_resolver_table.h"
+#include "object_ffi.h"
 #include "newgrf_global_ffi.h"
 #include "generic_ffi.h"
 #include "../string_func.h"

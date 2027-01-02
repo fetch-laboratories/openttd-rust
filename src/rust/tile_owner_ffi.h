@@ -23,5 +23,4 @@ struct OpenTTDTileOwnerContext {
 	const OpenTTDRoadCommandContext *road;
 };
 const OpenTTDTileOwnerServices &GetRustTileOwnerServices() noexcept;
-extern "C" void openttd_rust_tile_change_owner(const OpenTTDTileOwnerContext *, uint32_t, uint8_t, uint8_t);
 #endif /* RUST_TILE_OWNER_FFI_H */

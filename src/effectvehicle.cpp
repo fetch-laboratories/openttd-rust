@@ -13,7 +13,6 @@
 #include "industry_map.h"
 #include "vehicle_func.h"
 #include "sound_func.h"
-#include "animated_tile_func.h"
 #include "effectvehicle_func.h"
 #include "effectvehicle_base.h"
 

@@ -6,8 +6,8 @@
  */
 
 //! `object_base.h`: base for all objects. The object pool's items are the [`Object`] records
-//! themselves; no C++ shell exists, and the generated declaration is C++'s `Object`, which C++
-//! reads in place through a view of the pool. `objects.rs` holds the type counts.
+//! themselves; no C++ shell exists, and C++ only holds the pool base for `PoolBase::Clean`.
+//! `objects.rs` holds the type counts.
 //!
 //! Contract: every access runs with the game-state mutex held. An [`ObjectRef`] is live from
 //! the lookup or allocation that returns it until its deletion, and each access is one
@@ -24,26 +24,25 @@ use crate::timer_game_calendar::CalendarDate;
 use crate::town::Town;
 use std::ptr;
 
-crate::abi::shared_records! {
-    fn abi_record;
-    /// `Object`: an object, such as transmitter, on the map.
-    "Object" ["object_base"] => pub struct Object {
-        /// `PoolItem::index`: the object's slot.
-        pub index: ObjectID => "ObjectID",
-        /// Type of the object.
-        pub r#type: ObjectType,
-        /// Town the object is built in: its native shell. While a save loads it holds the
-        /// reference number until pointer fixing.
-        pub town: *mut Town => "Town *",
-        /// Location of the object.
-        pub location: TileArea => "TileArea",
-        /// Date of construction.
-        pub build_date: CalendarDate => "TimerGameCalendar::Date",
-        /// Colour of the object, for display purpose.
-        pub colour: u8,
-        /// The view setting for this object.
-        pub view: u8,
-    }
+/// `Object`: an object, such as transmitter, on the map.
+#[repr(C)]
+#[derive(Debug)]
+pub struct Object {
+    /// `PoolItem::index`: the object's slot.
+    pub index: ObjectID,
+    /// Type of the object.
+    pub r#type: ObjectType,
+    /// Town the object is built in: its native shell. While a save loads it holds the
+    /// reference number until pointer fixing.
+    pub town: *mut Town,
+    /// Location of the object.
+    pub location: TileArea,
+    /// Date of construction.
+    pub build_date: CalendarDate,
+    /// Colour of the object, for display purpose.
+    pub colour: u8,
+    /// The view setting for this object.
+    pub view: u8,
 }
 
 impl Object {

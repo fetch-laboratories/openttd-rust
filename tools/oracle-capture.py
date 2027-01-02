@@ -377,6 +377,8 @@ class Recipe:
     extract: tuple[tuple[str, str, str, str], ...] = ()
     sources: tuple[str, ...] = ()
     flags: tuple[str, ...] = field(default=("-DUNIX",))
+    # Library flags appended after all sources on the link command line.
+    libs: tuple[str, ...] = ()
     # The retired Python driver as `commit:path`: its CASES and scenario() drive the
     # program as two endpoint processes and print `<case> <result>` for each call.
     driver: str | None = None
@@ -389,6 +391,57 @@ class Recipe:
     # `migration.REFERENCE_BUILD`'s `openttd`, driven by a Python script in `tools/oracle-recipes/`.
     console_sources: tuple[str, ...] = ()
     console_script: str | None = None
+
+
+def prepare_heightmap_inputs(out: Path) -> None:
+    """Emit all 210 PNG/BMP inputs of `tools/simulation/heightmap_files.py` and a manifest."""
+    from simulation import heightmap_files
+
+    inputs_dir = out / "heightmap-inputs"
+    inputs_dir.mkdir(exist_ok=True)
+    lines = [
+        "#pragma once",
+        "#include <cstddef>",
+        "struct HeightmapInputCase { const char *name; bool is_png; };",
+        "static const HeightmapInputCase HEIGHTMAP_INPUTS[] = {",
+    ]
+    for name, given in heightmap_files.heightmap_inputs().items():
+        if given.data is not None:
+            (inputs_dir / name).write_bytes(given.data)
+        else:
+            (inputs_dir / name).unlink(missing_ok=True)
+        is_png = "true" if name.endswith(".png") else "false"
+        lines.append(f'\t{{ "{name}", {is_png} }},')
+    lines.append("};")
+    (out / "heightmap-inputs.inc").write_text("\n".join(lines) + "\n")
+
+
+def heightmap_codec(lines: Sequence[str]) -> list[str]:
+    """Strip expected ancillary libpng warnings and emit `case`, `dim-stderr`, and `load-stderr`."""
+    from simulation import heightmap_files
+
+    inputs = heightmap_files.heightmap_inputs()
+    s = streams(lines)
+    cases = s["case"]
+    dim_stderr: list[str] = []
+    load_stderr: list[str] = []
+    for kind, target in (("dim-stderr", dim_stderr), ("load-stderr", load_stderr)):
+        for row in s[kind]:
+            name, _, raw = row.partition(" ")
+            said = [] if raw == "-" else raw.split(" | ")
+            for dropped in inputs[name].ancillary:
+                try:
+                    del said[said.index(dropped)]
+                except ValueError:
+                    raise RuntimeError(
+                        f"{name} ({kind}): missing ancillary line {dropped!r} in {said!r}"
+                    ) from None
+            target.append(" | ".join(said) if said else "-")
+    return [
+        *section("case", cases),
+        *section("dim-stderr", dim_stderr),
+        *section("load-stderr", load_stderr),
+    ]
 
 
 def prepare_midi_songs(out: Path) -> None:
@@ -419,6 +472,36 @@ def prepare_midi_songs(out: Path) -> None:
 
 
 RECIPE: dict[str, Recipe] = {
+    "heightmap_codec": Recipe(
+        oracle="heightmap/codec-oracle.txt",
+        fixture=None,
+        convert=heightmap_codec,
+        extract=(
+            (
+                "heightmap-original.inc",
+                "src/heightmap.cpp",
+                "static const uint MAX_HEIGHTMAP_SIDE_LENGTH_IN_PIXELS",
+                "\n/**\n * Converts a given greyscale map",
+            ),
+            (
+                "heightmap-original.inc",
+                "src/heightmap.cpp",
+                "static bool ReadHeightMap(",
+                "\n/**\n * Load a heightmap from file",
+            ),
+        ),
+        sources=("src/bmp.cpp", "src/random_access_file.cpp"),
+        prepare=prepare_heightmap_inputs,
+        flags=(
+            "-DUNIX",
+            "-DWITH_PNG",
+            "-DFMT_HEADER_ONLY",
+            "-Wno-multichar",
+            "-I",
+            str(probe.migration.REFERENCE_BUILD / "generated"),
+        ),
+        libs=("-lpng16", "-lz"),
+    ),
     "midi_file": Recipe(
         oracle="midifile/reader/midi-file-oracle.txt",
         fixture=None,
@@ -1303,7 +1386,7 @@ def compiled(name: str, recipe: Recipe, out: Path) -> list[str]:
             str(source),
         ]
         command += [str(probe.REFERENCE / s) for s in recipe.sources]
-        subprocess.run([*command, "-o", str(binary)], check=True)
+        subprocess.run([*command, *recipe.libs, "-o", str(binary)], check=True)
         if recipe.driver is None:
             printed.append(subprocess.check_output([str(binary)], text=True))
         else:

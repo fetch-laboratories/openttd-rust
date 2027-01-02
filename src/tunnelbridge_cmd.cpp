@@ -26,7 +26,6 @@
 #include "company_base.h"
 #include "newgrf_railtype.h"
 #include "newgrf_roadtype.h"
-#include "object_base.h"
 #include "water.h"
 #include "tunnelbridge_cmd.h"
 #include "landscape_cmd.h"

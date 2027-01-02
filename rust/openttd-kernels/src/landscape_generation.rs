@@ -2023,20 +2023,6 @@ pub(crate) unsafe fn convert_ground_tiles_into_water_tiles(a: *const GenerationS
     // SAFETY: The module's entry contract.
     unsafe { World::new(&*a) }.convert_ground_tiles_into_water_tiles();
 }
-/// `LoadHeightmap(dft, filename)`; fixtures call it, and generation through
-/// `generate_landscape`.
-/// # Safety
-/// The module's entry contract.
-#[cfg(feature = "native-test-support")]
-#[allow(unsafe_code, reason = "the module's entry contract")]
-pub(crate) unsafe fn load_heightmap(
-    a: *const GenerationServices,
-    dft: DetailedFileType,
-    filename: &[u8],
-) -> bool {
-    // SAFETY: The module's entry contract.
-    unsafe { World::new(&*a) }.load_heightmap(dft, filename)
-}
 
 crate::abi::layouts! {
     fn abi_layout;

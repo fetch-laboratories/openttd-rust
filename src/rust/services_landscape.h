@@ -17,7 +17,6 @@
 #include "../house.h"
 #include "../town.h"
 #include "../industry.h"
-#include "../object_map.h"
 #include "../clear_map.h"
 #include "services_rail.h"
 #include "services_newgrf.h"

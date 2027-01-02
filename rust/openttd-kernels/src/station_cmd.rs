@@ -5285,15 +5285,6 @@ pub(crate) unsafe fn build_oil_rig(s: *const CommandServicesTable, tile: TileInd
 pub(crate) unsafe fn delete_oil_rig(s: *const CommandServicesTable, tile: TileIndex) {
     unsafe { Ctx::new(s) }.delete_oil_rig(tile);
 }
-/// # Safety
-/// As `build_oil_rig`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_station_build_oilrig(
-    s: *const CommandServicesTable,
-    tile: u32,
-) {
-    unsafe { build_oil_rig(s, TileIndex::from_base(tile)) };
-}
 impl Ctx<'_> {
     /// `ClearTile_Station`'s `DoCommandFlag::Auto` errors.
     fn auto_clear(&self, cost: &mut CommandCost, tile: TileIndex) {
