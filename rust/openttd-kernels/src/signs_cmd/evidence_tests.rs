@@ -508,3 +508,198 @@ fn sign_test_mode_matches_original_without_mutations() {
     let oracle = crate::oracle::parse(include_str!("test-mode-oracle.txt"));
     assert_eq!(crate::oracle::check(&oracle, "test-mode", actual), 5);
 }
+
+/// Helper: check `OWNER_DEITY` sign edit rules in `GM_NORMAL` vs `GM_EDITOR`.
+fn assert_deity_sign_rules(services: &Services, out: Cost<'_>) {
+    let place = |tile, text| {
+        cmd_place_sign(
+            services,
+            out,
+            execute(),
+            CmdPlaceSign {
+                tile,
+                text: span(text),
+            },
+        )
+    };
+    let rename = |sign_id, text| {
+        cmd_rename_sign(
+            out,
+            execute(),
+            CmdRenameSign {
+                sign_id,
+                text: span(text),
+            },
+        );
+    };
+    let move_s =
+        |sign_id, tile| cmd_move_sign(services, out, execute(), CmdMoveSign { sign_id, tile });
+
+    crate::company_func::set_current_company(Owner::OWNER_DEITY);
+    let deity_sign = place(TILE, "Deity");
+    assert_eq!(
+        (deity_sign, SignRef::get(deity_sign).owner()),
+        (SignID::from_base(1), Owner::OWNER_DEITY)
+    );
+    assert!(ERROR.lock().unwrap().take().is_none());
+
+    crate::company_func::set_current_company(COMPANY);
+    assert!(!company_can_edit_sign(SignRef::get(deity_sign)));
+    for act in ["No", ""] {
+        rename(deity_sign, act);
+        assert!(ERROR.lock().unwrap().take().is_some());
+    }
+    move_s(deity_sign, RAIL);
+    assert!(ERROR.lock().unwrap().take().is_some());
+    assert!(SignRef::get_if_valid(deity_sign).is_some());
+
+    crate::company_func::set_current_company(Owner::OWNER_DEITY);
+    assert!(company_can_edit_sign(SignRef::get(deity_sign)));
+    rename(deity_sign, "Deity2");
+    assert!(ERROR.lock().unwrap().take().is_none());
+
+    crate::company_func::set_current_company(COMPANY);
+    crate::session::set_game_mode(GameMode::GM_EDITOR);
+    assert!(company_can_edit_sign(SignRef::get(deity_sign)));
+    move_s(deity_sign, RAIL);
+    assert!(ERROR.lock().unwrap().take().is_none());
+    assert_eq!(SignRef::get(deity_sign).owner(), Owner::OWNER_DEITY);
+    crate::session::set_game_mode(GameMode::GM_NORMAL);
+}
+
+/// Helper: check invalid IDs, double delete, lowest-free-slot reuse, and execute-mode pool-full refusal.
+#[expect(
+    unsafe_code,
+    reason = "temporarily lowers and restores sign pool max_size"
+)]
+fn assert_sign_delete_reuse_and_full_pool(services: &Services, out: Cost<'_>, first: SignID) {
+    let place = |text| {
+        cmd_place_sign(
+            services,
+            out,
+            execute(),
+            CmdPlaceSign {
+                tile: TILE,
+                text: span(text),
+            },
+        )
+    };
+    let rename = |sign_id, text| {
+        cmd_rename_sign(
+            out,
+            execute(),
+            CmdRenameSign {
+                sign_id,
+                text: span(text),
+            },
+        );
+    };
+
+    rename(SignID::from_base(999), "X");
+    assert!(ERROR.lock().unwrap().take().is_some());
+    cmd_move_sign(
+        services,
+        out,
+        execute(),
+        CmdMoveSign {
+            sign_id: SignID::from_base(999),
+            tile: TILE,
+        },
+    );
+    assert!(ERROR.lock().unwrap().take().is_some());
+    rename(first, "");
+    assert!(ERROR.lock().unwrap().take().is_none());
+    assert!(SignRef::get_if_valid(first).is_none());
+    rename(first, "");
+    assert!(ERROR.lock().unwrap().take().is_some());
+
+    assert_eq!(place("Reused"), SignID::from_base(0));
+    assert!(ERROR.lock().unwrap().take().is_none());
+
+    // SAFETY: Lowers and immediately restores the live sign pool limit.
+    let max_size = unsafe { &raw mut (*PoolCore::descriptor(SIGN_POOL.core())).max_size };
+    // SAFETY: As above.
+    let saved_max = unsafe { max_size.replace(SIGN_POOL.num_items()) };
+    let full = place("Full");
+    // SAFETY: Restores the pool limit.
+    unsafe { max_size.write(saved_max) };
+    assert_eq!(full, SignID::Invalid);
+    assert!(ERROR.lock().unwrap().take().is_some());
+}
+
+/// UTF-8 31-vs-32 character cap, `OWNER_DEITY` normal-vs-editor edit rules, invalid and
+/// double-delete refusal, execute-mode pool-full refusal and lowest-free-slot reuse.
+#[test]
+#[expect(unsafe_code, reason = "reads live sign names")]
+fn sign_boundaries_utf8_deity_invalid_delete_and_slot_reuse() {
+    const REC_COSTS: crate::services::CommandCostServices = crate::services::CommandCostServices {
+        error,
+        ..crate::test_tables::COMMAND_COSTS
+    };
+    let saved_mode = crate::session::game_mode();
+    install_map();
+    let objects = crate::object_base::fixture::TestObjects::new();
+    objects.add(|o| o.r#type = crate::object_type::ObjectType::OBJECT_OWNED_LAND);
+    let _signs = TestSigns::new();
+    let services = Services {
+        shared: shared(),
+        costs: &REC_COSTS,
+    };
+    let out = Cost(std::ptr::null_mut(), &REC_COSTS);
+    crate::viewport::testing::bind();
+    crate::gfx_func::testing::watch_screen_of(640, 480);
+    crate::viewport::testing::open_viewport(10);
+    crate::session::set_game_mode(GameMode::GM_NORMAL);
+    crate::company_func::set_current_company(COMPANY);
+    *ERROR.lock().unwrap() = None;
+
+    let (ok_name, renamed_name, too_long) = ("é".repeat(31), "ü".repeat(31), "é".repeat(32));
+    let place = |text: &str| {
+        cmd_place_sign(
+            &services,
+            out,
+            execute(),
+            CmdPlaceSign {
+                tile: TILE,
+                text: span(text),
+            },
+        )
+    };
+    let rename = |sign_id, text: &str| {
+        cmd_rename_sign(
+            out,
+            execute(),
+            CmdRenameSign {
+                sign_id,
+                text: span(text),
+            },
+        );
+    };
+
+    assert_eq!(place(&too_long), SignID::Invalid);
+    assert!(ERROR.lock().unwrap().take().is_some());
+    assert_eq!(SIGN_POOL.num_items(), 0);
+
+    let first = place(&ok_name);
+    assert_eq!(first, SignID::from_base(0));
+    assert!(ERROR.lock().unwrap().take().is_none());
+    // SAFETY: The live sign's name, read before any mutation.
+    let initial = unsafe { SignRef::get(first).name().bytes() };
+    assert_eq!(initial, ok_name.as_bytes());
+
+    rename(first, &too_long);
+    assert!(ERROR.lock().unwrap().take().is_some());
+    // SAFETY: As above.
+    let unchanged = unsafe { SignRef::get(first).name().bytes() };
+    assert_eq!(unchanged, ok_name.as_bytes());
+
+    rename(first, &renamed_name);
+    assert!(ERROR.lock().unwrap().take().is_none());
+    // SAFETY: As above.
+    let updated = unsafe { SignRef::get(first).name().bytes() };
+    assert_eq!(updated, renamed_name.as_bytes());
+
+    assert_deity_sign_rules(&services, out);
+    assert_sign_delete_reuse_and_full_pool(&services, out, first);
+    crate::session::set_game_mode(saved_mode);
+}

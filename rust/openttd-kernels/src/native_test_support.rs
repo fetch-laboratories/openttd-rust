@@ -430,8 +430,7 @@ pub extern "C" fn openttd_test_snow_line_highest() -> u8 {
 pub unsafe extern "C" fn openttd_test_station_insert(s: *const Services, st: *mut BaseStation) {
     crate::station::spatial::insert(unsafe { &*s }, st);
 }
-/// `delete cp`, for the consoles' packets no list holds.
-///
+
 // Mixed widths force padding; the recursive pointer checks the generated native type.
 crate::abi::shared_records! {
     fn abi_record;

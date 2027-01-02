@@ -814,7 +814,7 @@ crate::abi::shared_records! {
 }
 
 /// `AirportScopeResolver`: resolver for the airport scope.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub struct AirportScopeResolver {
     /// %Station of the airport for which the callback is run, or null for build gui.
     pub st: *mut BaseStation,

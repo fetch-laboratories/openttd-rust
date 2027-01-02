@@ -238,7 +238,7 @@ pub fn clear_all_cached_names(s: &Shared) {
 
 /// Identify owners of persistent storage arrays.
 #[expect(unsafe_code, reason = "field-sized loads of live records")]
-fn identify_storage_owners(s: &Shared) {
+pub(crate) fn identify_storage_owners(s: &Shared) {
     for i in INDUSTRY_POOL.iter() {
         // SAFETY: A live industry, whose storage is live or null; field-sized loads.
         if let Some(psa) = unsafe { PersistentStorageRef::of((*i).psa) } {

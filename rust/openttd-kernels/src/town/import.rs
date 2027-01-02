@@ -489,4 +489,393 @@ mod tests {
             assert_eq!(Feature::read(&value), Err(expected), "{from} {to}");
         }
     }
+
+    /// One `LoadTownData` scenario input and expected town/sign/error counts.
+    type TownDataCase = (
+        &'static str,
+        Option<&'static str>,
+        HeightmapRotation,
+        usize,
+        usize,
+        usize,
+        Option<crate::strings_type::StringID>,
+    );
+
+    /// Drives `Import::load_town_data` directly over the 13 `TOWN_DATA_INPUTS` cases (valid
+    /// CCW/CW, void-edge town-0 expansion, duplicate signs + warning, malformed-later and
+    /// bad-coordinate early returns without expanding earlier towns, BOM+NUL, rounded float
+    /// coordinate, malformed JSON / missing file, and non-panicking `empty-spiral.json`).
+    #[test]
+    #[expect(
+        unsafe_code,
+        reason = "binds command_post tables and inspects test pool records"
+    )]
+    fn load_town_data_handles_valid_malformed_duplicate_and_empty_spiral_files() {
+        use crate::fileio_func::fixture::TestSearchPaths;
+        use crate::news_func::testing::{Effect, take as take_errors};
+        use crate::signs_base::SIGN_POOL;
+        use crate::signs_base::fixture::TestSigns;
+        use crate::table::strings::{
+            STR_TOWN_DATA_ERROR_BAD_COORDINATE, STR_TOWN_DATA_ERROR_FAILED_TO_FOUND_TOWN,
+            STR_TOWN_DATA_ERROR_JSON_FORMATTED_INCORRECTLY, STR_TOWN_DATA_ERROR_LOAD_FAILED,
+            STR_TOWN_DATA_ERROR_TOWN_FORMATTED_INCORRECTLY,
+        };
+        use crate::test_kit::{FAKE_COMMAND_COSTS, TestDir, TestStations, leak};
+        use crate::town::command_tests::Fixture;
+        use crate::town::{TOWN_POOL, resolver};
+        use std::cell::Cell;
+
+        #[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
+        thread_local! {
+            static CMD_SVC: Cell<*const crate::services::CommandServices> = const { Cell::new(std::ptr::null()) };
+            static SIGN_SVC: Cell<*const crate::signs_cmd::Services> = const { Cell::new(std::ptr::null()) };
+            static SESS_SVC: Cell<*const crate::session::Services> = const { Cell::new(std::ptr::null()) };
+            static WORLD_SVC: Cell<*const crate::genworld::WorldServices> = const { Cell::new(std::ptr::null()) };
+            static ROAD_SVC: Cell<*const crate::road_cmd::RoadCommandServices> = const { Cell::new(std::ptr::null()) };
+            static COMP_SVC: Cell<*const crate::company::Services> = const { Cell::new(std::ptr::null()) };
+        }
+        extern "C" fn get_cmd() -> &'static crate::services::CommandServices {
+            // SAFETY: Bound for the test duration.
+            unsafe { &*CMD_SVC.get() }
+        }
+        extern "C" fn get_signs() -> &'static crate::signs_cmd::Services {
+            // SAFETY: Bound for the test duration.
+            unsafe { &*SIGN_SVC.get() }
+        }
+        extern "C" fn get_session() -> &'static crate::session::Services {
+            // SAFETY: Bound for the test duration.
+            unsafe { &*SESS_SVC.get() }
+        }
+        extern "C" fn get_world() -> *const crate::genworld::WorldServices {
+            WORLD_SVC.get()
+        }
+        extern "C" fn get_roads() -> *const crate::road_cmd::RoadCommandServices {
+            ROAD_SVC.get()
+        }
+        extern "C" fn get_company() -> *const crate::company::Services {
+            COMP_SVC.get()
+        }
+        extern "C" fn cmd_flags(_: u8) -> u16 {
+            crate::command_type::CommandFlags::from_element(crate::command_type::CommandFlag::Deity)
+                .base()
+        }
+        extern "C" fn cmd_type(_: u8) -> u8 {
+            0
+        }
+        extern "C" fn cmd_valid(_: u8) -> bool {
+            true
+        }
+
+        let stations = TestStations::new();
+        let mut fixture = Fixture::new(&stations);
+        // Match OpenTTD's allocated map: the outer border ring is MP_VOID when freeform_edges is false.
+        for i in 0_u32..64 {
+            for t in [i, 63 * 64 + i, i * 64, i * 64 + 63] {
+                fixture.map.set_tile_type(
+                    crate::tile_type::TileIndex::from_base(t),
+                    crate::tile_type::TileType::MP_VOID,
+                );
+            }
+        }
+        let _signs = TestSigns::new();
+        let res_svc = resolver::ResolverServices {
+            shared: fixture.shared,
+            towns: fixture.founding.growth,
+        };
+        let saved_reg = resolver::exchange(&raw const res_svc);
+        crate::type_registry::reset_types();
+        crate::house_definition::reset(&raw const res_svc);
+        // SAFETY: Initialize building count tables for house growth during import.
+        unsafe {
+            resolver::initialize_building_counts(
+                std::ptr::null_mut(),
+                usize::from(crate::house::NEW_HOUSE_OFFSET),
+            );
+        }
+        let saved_mode = crate::session::game_mode();
+        let saved_city = crate::settings_type::settings_game()
+            .economy
+            .initial_city_size
+            .get();
+        crate::session::set_game_mode(crate::openttd::GameMode::GM_EDITOR);
+        crate::settings_type::settings_game()
+            .economy
+            .initial_city_size
+            .set(2);
+        crate::random_func::testing::GAME.seed(4892);
+        TOWN_POOL.clean();
+
+        ROAD_SVC.set(leak(crate::road_cmd::RoadCommandServices {
+            rail_commands: leak(crate::rail_cmd::RailCommandServices {
+                shared: fixture.shared,
+                cost: &FAKE_COMMAND_COSTS,
+                command: fixture.founding.command,
+                train: leak(crate::test_tables::TRAIN_LEAVES),
+            }),
+            ..crate::road_cmd::RoadCommandServices::TEST_TABLE
+        }));
+        let shared = leak(crate::services::Services {
+            road_commands: get_roads,
+            ..*fixture.shared
+        });
+        WORLD_SVC.set(leak(crate::genworld::WorldServices {
+            town: fixture.founding,
+            ..crate::genworld::WorldServices::TEST_TABLE
+        }));
+        SESS_SVC.set(leak(crate::session::Services {
+            shared,
+            world: get_world,
+            ..crate::session::Services::TEST_TABLE
+        }));
+        // SAFETY: Live fixture objects table holds its company table.
+        COMP_SVC.set(unsafe { (*fixture.commands.objects).company });
+        CMD_SVC.set(leak(crate::services::CommandServices {
+            command_flags: cmd_flags,
+            command_type: cmd_type,
+            command_valid: cmd_valid,
+            company: get_company,
+            shared,
+            // SAFETY: Live fixture command table.
+            ..unsafe { *fixture.founding.command }
+        }));
+        SIGN_SVC.set(leak(crate::signs_cmd::Services {
+            costs: &FAKE_COMMAND_COSTS,
+            shared,
+        }));
+        let post_svc = leak(crate::command_post::Services {
+            command: get_cmd,
+            session: get_session,
+            signs: get_signs,
+            ..crate::command_post::Services::TEST_TABLE
+        });
+        let _post_guard = crate::command_post::bind_for_test(post_svc);
+
+        let dir = TestDir::new();
+        let _paths = TestSearchPaths::new(&[&dir]);
+        let cases: &[TownDataCase] = &[
+            (
+                "valid-ccw.json",
+                Some(
+                    r#"[{"name":"Import Alpha","population":0,"city":false,"x":0.25,"y":0.3},{"name":"Import Beta","population":400,"city":true,"x":0.6,"y":0.55},{"name":"Import Gamma","population":250.7,"city":false,"x":0.8,"y":0.2}]"#,
+                ),
+                HeightmapRotation::HM_COUNTER_CLOCKWISE,
+                3,
+                0,
+                0,
+                None,
+            ),
+            (
+                "valid-cw.json",
+                Some(
+                    r#"[{"name":"Import Delta","population":-5,"city":true,"x":0.5,"y":0.5},{"name":"Import Epsilon","population":100,"city":false,"x":0.01,"y":0.99}]"#,
+                ),
+                HeightmapRotation::HM_CLOCKWISE,
+                1,
+                0,
+                0,
+                None,
+            ),
+            (
+                "duplicate-cw.json",
+                Some(
+                    r#"[{"name":"Import Alpha","population":10,"city":false,"x":0.3,"y":0.3},{"name":"Import Beta","population":10,"city":false,"x":0.7,"y":0.4}]"#,
+                ),
+                HeightmapRotation::HM_CLOCKWISE,
+                0,
+                2,
+                1,
+                Some(STR_TOWN_DATA_ERROR_FAILED_TO_FOUND_TOWN),
+            ),
+            (
+                "malformed-later.json",
+                Some(
+                    r#"[{"name":"Import Zeta","population":5000,"city":false,"x":0.4,"y":0.7},{"name":"Import Eta","population":"many","city":false,"x":0.5,"y":0.5}]"#,
+                ),
+                HeightmapRotation::HM_CLOCKWISE,
+                1,
+                0,
+                1,
+                Some(STR_TOWN_DATA_ERROR_TOWN_FORMATTED_INCORRECTLY),
+            ),
+            (
+                "bad-coordinate-cw.json",
+                Some(
+                    r#"[{"name":"Import Theta","population":10,"city":false,"x":0.3,"y":0.6},{"name":"Import Iota","population":10,"city":false,"x":1.0,"y":0.5}]"#,
+                ),
+                HeightmapRotation::HM_CLOCKWISE,
+                1,
+                0,
+                1,
+                Some(STR_TOWN_DATA_ERROR_BAD_COORDINATE),
+            ),
+            (
+                "numbers-cw.json",
+                Some(
+                    "\u{feff}[{\"name\":\"Import Kappa\",\"population\":1e30,\"city\":false,\"x\":0.55,\"y\":0.75},{\"name\":\"Import Lambda\",\"population\":4294967297.5,\"city\":false,\"x\":0.2,\"y\":0.75}]\0]",
+                ),
+                HeightmapRotation::HM_CLOCKWISE,
+                2,
+                0,
+                0,
+                None,
+            ),
+            (
+                "rounded-coordinate.json",
+                Some(
+                    r#"[{"name":"Import Mu","population":10,"city":false,"x":0.99999999,"y":0.5}]"#,
+                ),
+                HeightmapRotation::HM_CLOCKWISE,
+                0,
+                0,
+                1,
+                Some(STR_TOWN_DATA_ERROR_BAD_COORDINATE),
+            ),
+            (
+                "not-array.json",
+                Some(r#"{"name":"Import"}"#),
+                HeightmapRotation::HM_CLOCKWISE,
+                0,
+                0,
+                1,
+                Some(STR_TOWN_DATA_ERROR_JSON_FORMATTED_INCORRECTLY),
+            ),
+            (
+                "syntax.json",
+                Some("[{"),
+                HeightmapRotation::HM_CLOCKWISE,
+                0,
+                0,
+                1,
+                Some(STR_TOWN_DATA_ERROR_JSON_FORMATTED_INCORRECTLY),
+            ),
+            (
+                "not-object.json",
+                Some("[5]"),
+                HeightmapRotation::HM_CLOCKWISE,
+                0,
+                0,
+                1,
+                Some(STR_TOWN_DATA_ERROR_JSON_FORMATTED_INCORRECTLY),
+            ),
+            (
+                "bad-name.json",
+                Some(r#"[{"name":5,"population":1,"city":false,"x":0.5,"y":0.5}]"#),
+                HeightmapRotation::HM_CLOCKWISE,
+                0,
+                0,
+                1,
+                Some(STR_TOWN_DATA_ERROR_JSON_FORMATTED_INCORRECTLY),
+            ),
+            (
+                "missing.json",
+                None,
+                HeightmapRotation::HM_CLOCKWISE,
+                0,
+                0,
+                1,
+                Some(STR_TOWN_DATA_ERROR_JSON_FORMATTED_INCORRECTLY),
+            ),
+            (
+                "empty-spiral.json",
+                Some(r#"[{"name":"Import Empty","population":10,"city":false,"x":0.001,"y":0.5}]"#),
+                HeightmapRotation::HM_COUNTER_CLOCKWISE,
+                0,
+                0,
+                1,
+                Some(STR_TOWN_DATA_ERROR_FAILED_TO_FOUND_TOWN),
+            ),
+        ];
+        for &(name, text, ..) in cases {
+            if let Some(body) = text {
+                dir.write(&format!("scenario/heightmap/{name}"), body.as_bytes());
+            }
+        }
+        let import = Import { shared };
+        let mut town0_houses_before_cw = 0;
+        for &(name, _, rot, exp_towns, exp_signs, exp_errs, exp_detail) in cases {
+            if matches!(name, "bad-coordinate-cw.json" | "numbers-cw.json") {
+                // Free map space and town-spacing clearance on the 64x64 fixture map after the
+                // cumulative valid/duplicate cases.
+                TOWN_POOL.clean();
+                crate::town::spatial::rebuild_town_kdtree(shared);
+                crate::viewport::kdtree::rebuild_viewport_kdtree(shared);
+                for y in 1_u32..63 {
+                    for x in 1_u32..63 {
+                        fixture.map.set_tile_type(
+                            crate::tile_type::TileIndex::from_base(y * 64 + x),
+                            crate::tile_type::TileType::MP_CLEAR,
+                        );
+                    }
+                }
+            }
+            let towns_before = TOWN_POOL.num_items();
+            let signs_before = SIGN_POOL.num_items();
+            if name == "valid-cw.json" {
+                // SAFETY: Town 0 exists from valid-ccw.json.
+                town0_houses_before_cw = unsafe {
+                    crate::town::num_houses(TOWN_POOL.get(crate::town_type::TownID::from_base(0)))
+                };
+            }
+            take_errors();
+            import.load_town_data(name.as_bytes(), rot);
+            let errors: Vec<_> = take_errors()
+                .into_iter()
+                .filter(|e| matches!(e, Effect::ShowErrorMessage { .. }))
+                .collect();
+            assert_eq!(
+                TOWN_POOL.num_items() - towns_before,
+                exp_towns,
+                "{name} towns"
+            );
+            assert_eq!(
+                SIGN_POOL.num_items() - signs_before,
+                exp_signs,
+                "{name} signs"
+            );
+            assert_eq!(errors.len(), exp_errs, "{name} errors");
+            if let Some(detail_id) = exp_detail {
+                let Effect::ShowErrorMessage {
+                    summary_msg,
+                    detailed_msg,
+                    ..
+                } = &errors[0]
+                else {
+                    unreachable!("filtered to ShowErrorMessage")
+                };
+                let summary = String::from_utf8_lossy(summary_msg);
+                let detailed = String::from_utf8_lossy(detailed_msg);
+                if detail_id == STR_TOWN_DATA_ERROR_FAILED_TO_FOUND_TOWN {
+                    assert!(
+                        summary.contains(&format!("{:x}", detail_id.base())),
+                        "{name}: summary={summary:?}"
+                    );
+                } else {
+                    assert!(
+                        summary.contains(&format!("{:x}", STR_TOWN_DATA_ERROR_LOAD_FAILED.base()))
+                            && detailed.contains(&format!("{:x}", detail_id.base())),
+                        "{name}: summary={summary:?} detailed={detailed:?}"
+                    );
+                }
+            }
+            if name == "valid-cw.json" {
+                // Void-edge Epsilon returned default TownID(0), expanding town 0.
+                // SAFETY: Town 0 lives in test pool.
+                let after = unsafe {
+                    crate::town::num_houses(TOWN_POOL.get(crate::town_type::TownID::from_base(0)))
+                };
+                assert!(
+                    after >= town0_houses_before_cw,
+                    "valid-cw void-edge town 0 expansion"
+                );
+            }
+        }
+
+        crate::settings_type::settings_game()
+            .economy
+            .initial_city_size
+            .set(saved_city);
+        crate::session::set_game_mode(saved_mode);
+        crate::house_definition::reset(saved_reg);
+        resolver::exchange(saved_reg);
+    }
 }

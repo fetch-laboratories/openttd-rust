@@ -53,6 +53,12 @@ thread_local! {
         const { Cell::new(ptr::null()) };
     static LANDSCAPE: Cell<*const crate::landscape_cmd::LandscapeServices> =
         const { Cell::new(ptr::null()) };
+    static CATCHMENT: Cell<*const crate::station::CatchmentServices> =
+        const { Cell::new(ptr::null()) };
+    static TYPE_AVAIL: Cell<*const crate::type_availability::Services> =
+        const { Cell::new(ptr::null()) };
+    static ROAD_CMD: Cell<*const crate::road_cmd::RoadCommandServices> =
+        const { Cell::new(ptr::null()) };
 }
 extern "C" fn local_company() -> u8 {
     if LOCAL.get() {
@@ -69,6 +75,15 @@ extern "C" fn landscape_commands() -> *const crate::landscape_cmd::LandscapeServ
 }
 extern "C" fn station_commands() -> *const crate::station_cmd::CommandServicesTable {
     STATIONS.get()
+}
+extern "C" fn station_catchment() -> *const crate::station::CatchmentServices {
+    CATCHMENT.get()
+}
+extern "C" fn type_availability() -> *const crate::type_availability::Services {
+    TYPE_AVAIL.get()
+}
+extern "C" fn road_commands() -> *const crate::road_cmd::RoadCommandServices {
+    ROAD_CMD.get()
 }
 extern "C" fn commands() -> *const CommandServices {
     COMMANDS.get()
@@ -135,7 +150,9 @@ impl Fixture {
                 s.station_pool = stations.slot();
                 s.water_services = water_services;
                 s.station_commands = station_commands;
-                s.road_commands = super::commands::fixture::road_commands;
+                s.station_catchment = station_catchment;
+                s.type_availability = type_availability;
+                s.road_commands = road_commands;
             })
             .with_movement();
         crate::viewport::testing::bind();
@@ -152,18 +169,6 @@ impl Fixture {
         });
         let mut owners = crate::tile_owner::Services::TEST_TABLE;
         owners.shared = shared;
-        LANDSCAPE.set(leak(crate::landscape_cmd::LandscapeServices {
-            commands: command,
-            costs: leak(crate::services::CommandCostServices {
-                add: clearance_cost,
-                ..FAKE_COMMAND_COSTS
-            }),
-            shared,
-            tile_procs: leak(crate::landscape_cmd::TileServices {
-                owners: leak(owners),
-                ..tables::LANDSCAPE_TILES
-            }),
-        }));
         let growth = leak(Leaves {
             houses: leak(house::HouseServices {
                 commands: command,
@@ -171,6 +176,35 @@ impl Fixture {
             }),
             ..tables::TOWN_LEAVES
         });
+        crate::animated_tile::exchange(leak(crate::animated_tile::Services {
+            shared,
+            town: growth,
+            ..crate::animated_tile::Services::TEST_TABLE
+        }));
+        CATCHMENT.set(leak(crate::station::CatchmentServices {
+            shared,
+            town: growth,
+            ..crate::station::CatchmentServices::TEST_TABLE
+        }));
+        let engines = leak(crate::test_kit::TestEngines::new());
+        TYPE_AVAIL.set(leak(crate::type_availability::Services {
+            shared,
+            identity,
+            capabilities: leak(
+                crate::engine_capabilities::test_table_with_shared(shared)
+                    .with_pool(engines.slot()),
+            ),
+        }));
+        let rail = leak(crate::rail_cmd::RailCommandServices {
+            shared,
+            cost: &FAKE_COMMAND_COSTS,
+            command,
+            train: leak(tables::TRAIN_LEAVES),
+        });
+        ROAD_CMD.set(leak(crate::road_cmd::RoadCommandServices {
+            rail_commands: rail,
+            ..crate::road_cmd::RoadCommandServices::TEST_TABLE
+        }));
         STATIONS.set(leak(crate::station_cmd::CommandServicesTable {
             shared,
             cost: &FAKE_COMMAND_COSTS,
@@ -191,6 +225,19 @@ impl Fixture {
             shared,
             towns: growth,
         });
+        owners.objects = objects;
+        LANDSCAPE.set(leak(crate::landscape_cmd::LandscapeServices {
+            commands: command,
+            costs: leak(crate::services::CommandCostServices {
+                add: clearance_cost,
+                ..FAKE_COMMAND_COSTS
+            }),
+            shared,
+            tile_procs: leak(crate::landscape_cmd::TileServices {
+                owners: leak(owners),
+                ..tables::LANDSCAPE_TILES
+            }),
+        }));
         let _ = deletion_commands(shared);
         let founding: &'static FoundingServices = leak(FoundingServices {
             shared,
@@ -780,4 +827,386 @@ fn disabled_town_growth_stops_growing_when_building_funding_expires() {
     assert_eq!(fixture.with_town(state), (0, true));
 
     economy.town_growth_rate.set(previous_rate);
+}
+
+/// `CmdRenameTown`, `CmdFoundTown` and `VerifyTownName`: collision on generated spelling,
+/// accepting an existing town's generated spelling as a custom name, `VerifyTownName` still
+/// detecting collision against that custom name after rename, duplicate custom name rejection,
+/// 31-vs-32 UTF-8 char cap, and empty-name reset restoring the cached generated name.
+#[test]
+#[expect(
+    unsafe_code,
+    reason = "runs founding/rename commands over fixture tables"
+)]
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "SPECSTR_TOWNNAME_START fits in u16 (townname.cpp)"
+)]
+fn cmd_rename_town_and_verify_town_name_enforce_generated_and_custom_uniqueness() {
+    use super::founding::{
+        CmdFoundTown, CmdRenameTown, FoundTownContext, TownSize, cmd_found_town, cmd_rename_town,
+    };
+    use super::names::verify_town_name;
+    use super::record::get_cached_name;
+    use crate::industrytype::NativeVec;
+    use crate::strings_type::SPECSTR_TOWNNAME_START;
+    use crate::table::strings::STR_ERROR_NAME_MUST_BE_UNIQUE;
+    use crate::townname_type::TownNameParams;
+
+    let stations = TestStations::new();
+    let fixture = Fixture::new(&stations);
+    fixture.set_money(COMPANY, i64::MAX);
+    let par = TownNameParams::new(0);
+    let generated = super::names::get_town_name(&par, 0);
+    fixture.with_town(|t| {
+        t.townnamegrfid = 0;
+        t.townnametype = SPECSTR_TOWNNAME_START.base() as u16;
+        t.townnameparts = 0;
+        t.name = NativeVec::new();
+        t.cached_name = NativeVec::new();
+    });
+    let t2_id = TownID::from_base(4);
+    let t2 = fixture.towns.add_at(t2_id.base(), |t| {
+        t.xy = TileIndex::from_base(10 * 64 + 10);
+        t.townnamegrfid = 0;
+        t.townnametype = SPECSTR_TOWNNAME_START.base() as u16;
+        t.townnameparts = u32::MAX;
+    });
+    // SAFETY: Live town record in test pool.
+    let cached0 = unsafe { get_cached_name(fixture.town).bytes() };
+    assert_eq!(cached0, generated.as_slice());
+    // SAFETY: Live parameters, null scratch set.
+    assert!(!unsafe { verify_town_name(0, &raw const par, ptr::null_mut()) });
+
+    let road_ctx = leak(crate::road_cmd::CommandContext {
+        services: super::commands::fixture::road_commands(),
+        cost: ptr::null_mut(),
+        ret: ptr::null_mut(),
+    });
+    let exec = DoCommandFlags::from_element(DoCommandFlag::Execute);
+    let rename = |id: TownID, text: &[u8]| {
+        let out = FakeCost::new();
+        // SAFETY: Fixture tables and call-local cost/text.
+        unsafe {
+            cmd_rename_town(
+                fixture.founding,
+                out.as_ptr(),
+                exec,
+                CmdRenameTown {
+                    town_id: id,
+                    text: ByteSpan::of(text),
+                },
+            );
+        }
+        out.state()
+    };
+
+    // Founding with empty custom text and colliding townnameparts=0 fails uniqueness.
+    let found_dup = FakeCost::new();
+    // SAFETY: Live fixture tables.
+    unsafe {
+        cmd_found_town(
+            FoundTownContext {
+                s: fixture.founding,
+                road: road_ctx,
+            },
+            found_dup.as_ptr(),
+            DoCommandFlags::EMPTY,
+            CmdFoundTown {
+                tile: TileIndex::from_base(20 * 64 + 20),
+                size: TownSize::TSZ_SMALL,
+                city: false,
+                layout: TownLayout::TL_ORIGINAL,
+                random_location: false,
+                townnameparts: 0,
+                text: ByteSpan::EMPTY,
+            },
+        );
+    }
+    assert_eq!(found_dup.state().error, STR_ERROR_NAME_MUST_BE_UNIQUE);
+
+    // Accepting town 0's generated spelling as town 2's custom name succeeds (IsUniqueTownName
+    // inspects custom names only), and VerifyTownName still sees the collision after renaming town 0.
+    assert!(rename(t2_id, &generated).succeeded());
+    assert!(rename(TOWN, b"Custom Alpha").succeeded());
+    // SAFETY: Live parameters and town records.
+    assert!(!unsafe { verify_town_name(0, &raw const par, ptr::null_mut()) });
+    // SAFETY: Live town record.
+    assert_eq!(unsafe { get_cached_name(t2).bytes() }, generated.as_slice());
+
+    // Duplicate custom name rejected; 32-char UTF-8 rejected; 31-char UTF-8 accepted.
+    assert_eq!(
+        rename(TOWN, &generated).error,
+        STR_ERROR_NAME_MUST_BE_UNIQUE
+    );
+    let bad32 = "é".repeat(32);
+    let ok31 = "é".repeat(31);
+    assert!(!rename(TOWN, bad32.as_bytes()).succeeded());
+    assert!(rename(TOWN, ok31.as_bytes()).succeeded());
+    // SAFETY: Live town record.
+    let cached31 = unsafe { get_cached_name(fixture.town).bytes() };
+    assert_eq!(cached31, ok31.as_bytes());
+
+    // Empty-name reset clears custom name and restores the generated spelling.
+    assert!(rename(TOWN, b"").succeeded());
+    // SAFETY: Live town record.
+    let cached_reset = unsafe { get_cached_name(fixture.town).bytes() };
+    assert_eq!(cached_reset, generated.as_slice());
+}
+
+/// `CmdDeleteTown`: vetoes for non-oilrig stations, failed oilrig clears (leaving the oilrig
+/// industry alive), waypoints and depots; owned town road bridge cleared before adjacent town
+/// road; subsidy deletion; cargo-packet source invalidation; object rehoming vs final-town
+/// object deletion; and `TownID` slot reuse.
+#[test]
+#[expect(
+    unsafe_code,
+    reason = "drives cmd_delete_town over live test pools and map"
+)]
+fn cmd_delete_town_enforces_oilrig_station_waypoint_depot_bridge_and_dependency_cleanup() {
+    use super::commands::{CmdDeleteTown, cmd_delete_town};
+    use crate::airport::AirportTypes;
+    use crate::cargo_storage::CargoPacket;
+    use crate::cargopacket::CARGOPACKET_POOL;
+    use crate::depot_base::fixture::TestDepots;
+    use crate::industry::INDUSTRY_POOL;
+    use crate::industry::record::fixture::TestIndustries;
+    use crate::object_base::OBJECT_POOL;
+    use crate::object_base::fixture::TestObjects;
+    use crate::object_type::ObjectType;
+    use crate::source_type::{Source, SourceType};
+    use crate::station_type::{StationFacilities, StationFacility, StationID};
+    use crate::subsidy_base::{SUBSIDY_POOL, fixture::TestSubsidies};
+
+    let mut stations = TestStations::new();
+    let fixture = Fixture::new(&stations);
+    let depots = TestDepots::new();
+    let industries = TestIndustries::new();
+    let subsidies = TestSubsidies::new();
+    let objects = TestObjects::new();
+
+    // Wire real tile owners (objects, stations, tunnel_bridge) into Fixture's LANDSCAPE table.
+    crate::type_registry::reset_types();
+    let rail = leak(crate::rail_cmd::RailCommandServices {
+        shared: fixture.shared,
+        cost: &FAKE_COMMAND_COSTS,
+        command: fixture.founding.command,
+        train: leak(tables::TRAIN_LEAVES),
+    });
+    let road_svc = leak(crate::road_cmd::RoadCommandServices {
+        rail_commands: rail,
+        ..crate::road_cmd::RoadCommandServices::TEST_TABLE
+    });
+    let water_cmd = leak(crate::water_cmd::WaterCommandServices {
+        command: fixture.founding.command,
+        cost: &FAKE_COMMAND_COSTS,
+        rail,
+        shared: fixture.shared,
+        water: water_services(),
+    });
+    // SAFETY: Fixture's live object services hold its company table.
+    let company_svc = unsafe { (*fixture.commands.objects).company };
+    let tunnel_bridge = leak(crate::tunnelbridge_cmd::TunnelBridgeServices {
+        company: company_svc,
+        objects: fixture.commands.objects,
+        rail,
+        road: road_svc,
+        water: water_cmd,
+    });
+    let owners = leak(crate::tile_owner::Services {
+        objects: fixture.commands.objects,
+        rail,
+        shared: fixture.shared,
+        station: STATIONS.get(),
+        tunnel_bridge,
+        water: water_cmd,
+        ..crate::tile_owner::Services::TEST_TABLE
+    });
+    LANDSCAPE.set(leak(crate::landscape_cmd::LandscapeServices {
+        commands: fixture.founding.command,
+        costs: leak(crate::services::CommandCostServices {
+            add: clearance_cost,
+            ..FAKE_COMMAND_COSTS
+        }),
+        shared: fixture.shared,
+        tile_procs: leak(crate::landscape_cmd::TileServices {
+            owners,
+            ..tables::LANDSCAPE_TILES
+        }),
+    }));
+
+    // Replace default slot 3 with two towns at slots 0 and 1 so we also verify slot reuse.
+    TOWN_POOL.clean();
+    let t0_id = TownID::from_base(0);
+    let t1_id = TownID::from_base(1);
+    let t0 = fixture.towns.add_at(0, |t| t.xy = CENTRE);
+    let t1 = fixture
+        .towns
+        .add_at(1, |t| t.xy = TileIndex::from_base(10 * 64 + 10));
+    spatial::rebuild_town_kdtree(fixture.shared);
+    crate::session::set_game_mode(GameMode::GM_EDITOR);
+
+    let exec = DoCommandFlags::from_element(DoCommandFlag::Execute);
+    let try_delete = |town_id: TownID| {
+        let out = FakeCost::new();
+        // SAFETY: Live fixture tables and cost record.
+        unsafe {
+            cmd_delete_town(
+                fixture.commands,
+                out.as_ptr(),
+                exec,
+                CmdDeleteTown { town_id },
+            );
+        };
+        out.state()
+    };
+
+    // 1. Non-oilrig station veto.
+    let st_id = StationID::from_base(0);
+    stations.add(st_id, |s| {
+        // SAFETY: Fresh mutable test station.
+        unsafe {
+            (*s).members.town = t0;
+            (*s).members.facilities = StationFacilities::from_element(StationFacility::Train);
+        }
+    });
+    assert!(!try_delete(t0_id).succeeded());
+    stations.remove(st_id);
+
+    // 2. Oilrig station whose clear fails leaves the oilrig industry alive in INDUSTRY_POOL.
+    let rig_tile = TileIndex::from_base(5 * 64 + 5);
+    industries.add_at(0, |i| i.location.tile = rig_tile);
+    stations.add(st_id, |s| {
+        // SAFETY: Fresh mutable test station.
+        unsafe {
+            (*s).members.town = t0;
+            (*s).members.facilities = StationFacilities::from_element(StationFacility::Airport);
+            (*s).members.airport.tile = rig_tile;
+            (*s).members.airport.r#type = AirportTypes::AT_OILRIG.to_underlying();
+        }
+    });
+    CLEAR_FAILS.set(true);
+    assert!(!try_delete(t0_id).succeeded());
+    assert_eq!(INDUSTRY_POOL.num_items(), 1);
+    CLEAR_FAILS.set(false);
+    stations.remove(st_id);
+
+    // 3. Waypoint veto.
+    stations.add(st_id, |s| {
+        // SAFETY: Fresh mutable test waypoint.
+        unsafe {
+            (*s).members.town = t0;
+            (*s).members.facilities = StationFacilities::from_element(StationFacility::Waypoint);
+        }
+    });
+    assert!(!try_delete(t0_id).succeeded());
+    stations.remove(st_id);
+
+    // 4. Depot veto.
+    let dep = depots.add_at(0, |d| {
+        d.xy = TileIndex::from_base(20 * 64 + 20);
+        d.town = t0;
+    });
+    assert!(!try_delete(t0_id).succeeded());
+    dep.set_town(ptr::null_mut());
+
+    // 5. Owned road bridge + adjacent town road, statue + regular object, subsidies, cargo packet.
+    let world = crate::map_func::World::new(fixture.shared);
+    let adj_road = TileIndex::from_base(27 * 64 + 32);
+    let bridge_n = TileIndex::from_base(28 * 64 + 32);
+    let bridge_mid = TileIndex::from_base(29 * 64 + 32);
+    let bridge_s = TileIndex::from_base(30 * 64 + 32);
+    world.make_road_normal(
+        adj_road,
+        crate::road_map::MakeRoadNormal {
+            bits: RoadBits::ROAD_Y,
+            road_rt: RoadType::ROADTYPE_ROAD,
+            tram_rt: RoadType::INVALID_ROADTYPE,
+            town: t0_id,
+            road: Owner::OWNER_TOWN,
+            tram: Owner::OWNER_NONE,
+        },
+    );
+    for (tile, d) in [
+        (bridge_n, DiagDirection::DIAGDIR_SE),
+        (bridge_s, DiagDirection::DIAGDIR_NW),
+    ] {
+        world.make_road_bridge_ramp(
+            tile,
+            crate::bridge_map::MakeRoadBridgeRamp {
+                o: Owner::OWNER_TOWN,
+                owner_road: Owner::OWNER_TOWN,
+                owner_tram: Owner::OWNER_NONE,
+                bridgetype: 0,
+                d,
+                road_rt: RoadType::ROADTYPE_ROAD,
+                tram_rt: RoadType::INVALID_ROADTYPE,
+            },
+        );
+    }
+    world.set_bridge_middle(bridge_mid, crate::direction_type::Axis::AXIS_Y);
+    let statue_tile = TileIndex::from_base(32 * 64 + 33);
+    let obj_tile = TileIndex::from_base(32 * 64 + 34);
+    let statue = objects.add(|o| {
+        o.r#type = ObjectType::OBJECT_STATUE;
+        o.town = t0;
+        o.location.tile = statue_tile;
+        o.location.w = 1;
+        o.location.h = 1;
+    });
+    let regular = objects.add(|o| {
+        o.r#type = ObjectType::OBJECT_OWNED_LAND;
+        o.town = t0;
+        o.location.tile = obj_tile;
+        o.location.w = 1;
+        o.location.h = 1;
+    });
+    for (tile, idx) in [(statue_tile, statue.index()), (obj_tile, regular.index())] {
+        world.make_object(
+            tile,
+            Owner::OWNER_NONE,
+            idx,
+            crate::water_map::WaterClass::Invalid,
+            0,
+        );
+    }
+    let sub_t0 = subsidies.add_at(0, |s| s.src = Source::town(t0_id));
+    let sub_t1 = subsidies.add_at(1, |s| s.src = Source::town(t1_id));
+    assert!(!sub_t0.is_null() && !sub_t1.is_null());
+    assert!(CARGOPACKET_POOL.can_allocate(1));
+    let pkt = CARGOPACKET_POOL.allocate(|index| {
+        let mut cp = CargoPacket::new(index);
+        cp.source_type = SourceType::Town.to_underlying();
+        cp.source_id = t0_id.base();
+        cp
+    });
+
+    assert!(try_delete(t0_id).succeeded());
+    assert!(TOWN_POOL.get_if_valid(t0_id).is_none());
+    assert_eq!(world.kind(bridge_n), TileType::MP_CLEAR);
+    assert_eq!(world.kind(bridge_s), TileType::MP_CLEAR);
+    assert_eq!(world.kind(adj_road), TileType::MP_CLEAR);
+    assert_eq!(world.kind(statue_tile), TileType::MP_CLEAR);
+    assert_eq!(world.kind(obj_tile), TileType::MP_OBJECT);
+    assert_eq!(regular.town(), t1);
+    assert_eq!(SUBSIDY_POOL.num_items(), 1);
+    assert!(
+        SUBSIDY_POOL
+            .get_if_valid(crate::subsidy_type::SubsidyID::from_base(1))
+            .is_some()
+    );
+    // SAFETY: Live test packet before cleanup.
+    assert_eq!(unsafe { (*pkt).source_id }, Source::Invalid.base());
+    CARGOPACKET_POOL.clean();
+
+    // Slot 0 is reused by the next allocated town.
+    assert!(TOWN_POOL.can_allocate(1));
+    let reused = TOWN_POOL.allocate(|index| Town::new(index, TileIndex::from_base(40 * 64 + 40)));
+    assert_eq!(index(reused), t0_id);
+    spatial::rebuild_town_kdtree(fixture.shared);
+    // Delete reused town, then delete final remaining town t1: regular object must also be cleared.
+    assert!(try_delete(t0_id).succeeded());
+    assert!(try_delete(t1_id).succeeded());
+    assert_eq!((TOWN_POOL.num_items(), OBJECT_POOL.num_items()), (0, 0));
+    assert_eq!(world.kind(obj_tile), TileType::MP_CLEAR);
 }

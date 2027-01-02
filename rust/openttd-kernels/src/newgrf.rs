@@ -1936,4 +1936,225 @@ mod tests {
         assert_eq!(get_global_variable(&shared, 0x0D, Some(file)), Some(0));
         clear_grf_config_list(grfconfig());
     }
+
+    /// Helper: assert all global variable values for one `(version, climate, year)` point.
+    #[expect(
+        clippy::cast_sign_loss,
+        reason = "OpenTTD 15.3 original formulas cast signed date/year/pitch to u32"
+    )]
+    fn assert_global_vars_at(
+        shared: &crate::services::Services,
+        file: GRFFileRef<'_>,
+        version: u8,
+        road_side: u8,
+        climate: crate::landscape_type::LandscapeType,
+        year: i32,
+    ) {
+        use crate::landscape_type::LandscapeType;
+        use crate::openttd::GameMode;
+        use crate::settings_type::SettingsProfile;
+        use crate::timer_game_calendar::{
+            CalendarTime, CalendarYear, convert_date_to_ymd, convert_ymd_to_date, is_leap_year,
+        };
+        use crate::timer_game_common::{set_calendar_date, set_calendar_month, set_calendar_year};
+
+        let date = convert_ymd_to_date(CalendarYear::from_base(year), 2, 15);
+        let ymd = convert_date_to_ymd(date);
+        set_calendar_date(date);
+        set_calendar_year(ymd.year);
+        set_calendar_month(ymd.month);
+        let doy = (date - convert_ymd_to_date(ymd.year, 0, 1)).base() as u32;
+        let expected_00 = (date - CalendarTime::DAYS_TILL_ORIGINAL_BASE_YEAR)
+            .base()
+            .max(0) as u32;
+        let expected_01 = (year.clamp(1920, 2090) - 1920) as u32;
+        let expected_02 = u32::from(ymd.month)
+            | ((u32::from(ymd.day) - 1) << 8)
+            | if is_leap_year(ymd.year) { 1 << 15 } else { 0 }
+            | (doy << 16);
+        let expected_20 = if climate == LandscapeType::Arctic {
+            if version >= 8 { 6 } else { 6 * 8 }
+        } else {
+            0xFF
+        };
+        let misc_features = (1_u32 << GrfMiscBit::AmbientSoundCallback.0)
+            | (1_u32 << GrfMiscBit::TrainWidth32Pixels.0);
+        let cases: &[(u8, u32)] = &[
+            (0x00, expected_00),
+            (0x01, expected_01),
+            (0x02, expected_02),
+            (0x03, u32::from(climate.to_underlying())),
+            (0x06, u32::from(road_side) << 4),
+            (0x09, 7 * 885),
+            (0x0A, 0xABCD),
+            (0x0B, (2 << 24) | (6 << 20) | (1 << 16) | 0x0566),
+            (0x0D, 1),
+            (0x0E, (-2_i32) as u32),
+            (0x11, 0),
+            (0x12, u32::from(GameMode::GM_NORMAL.to_underlying())),
+            (0x1A, u32::MAX),
+            (0x1B, 0x3F),
+            (0x1D, 1),
+            (0x1E, misc_features),
+            (0x20, expected_20),
+            (0x21, 0x1503_0000),
+            (0x22, u32::from(SettingsProfile::SP_CUSTOM.to_underlying())),
+            (0x23, date.base() as u32),
+            (0x24, year as u32),
+        ];
+        for &(var, expected) in cases {
+            assert_eq!(
+                get_global_variable(shared, var, Some(file)),
+                Some(expected),
+                "v={version} climate={climate:?} year={year} var={var:#x}"
+            );
+        }
+        assert!(get_global_variable(shared, 0x0F, Some(file)).is_some());
+        assert_eq!(get_global_variable(shared, 0xFF, Some(file)), None);
+    }
+
+    /// `GetGlobalVariable` (`newgrf_act0_globalvar.cpp`) across GRF v7/v8, all 4 climates,
+    /// years 0..2400, snowline height clamping, rail cost multipliers with/without elrails,
+    /// road side, revision `0x21` and unknown `0xFF`.
+    #[test]
+    #[expect(unsafe_code, reason = "a live GRFFile record owned by the test")]
+    fn global_variables_match_original_across_versions_climates_and_years() {
+        use crate::landscape_type::LandscapeType;
+        use crate::newgrf_config::{
+            GRFConfig, GRFPalette, append_to_grf_config_list, clear_grf_config_list, grfconfig,
+            new_config,
+        };
+        use crate::openttd::GameMode;
+        use crate::rev::RevisionVariables;
+        use crate::services::ByteSpan;
+        use crate::settings_type::settings_game;
+        use crate::timer_game_common::set_calendar_date_fract;
+        use crate::timer_game_tick::set_tick_counter;
+
+        #[cfg(test)] // `tools/test-kernel-state.py` checks every thread_local!.
+        thread_local! {
+            static TEST_REV: RevisionVariables = const {
+                RevisionVariables {
+                    build_date: ByteSpan::EMPTY,
+                    content_version: ByteSpan::EMPTY,
+                    newgrf_version: 0x1503_0000,
+                    revision: ByteSpan::EMPTY,
+                    revision_hash: ByteSpan::EMPTY,
+                    revision_modified: 0,
+                    revision_year: ByteSpan::EMPTY,
+                    revision_tagged: 0,
+                }
+            };
+        }
+        extern "C" fn test_revision() -> *const RevisionVariables {
+            TEST_REV.with(std::ptr::from_ref)
+        }
+
+        crate::type_registry::reset_types();
+        let shared = crate::services::Services {
+            revision: test_revision,
+            ..crate::test_tables::SHARED
+        };
+        let settings = settings_game();
+        let saved = SavedGlobalVars::capture();
+        let mut record = GRFFile::new();
+        record.grfid = 0x474C_4F42;
+        record.traininfo_vehicle_pitch = -2;
+        record.traininfo_vehicle_width = 32;
+        let mut cfg = GRFConfig::new(crate::industrytype::NativeVec::new());
+        cfg.ident.grfid = record.grfid;
+        cfg.palette = GRFPalette::GRFP_USE_WINDOWS.to_underlying();
+        clear_grf_config_list(grfconfig());
+        append_to_grf_config_list(grfconfig(), new_config(cfg));
+
+        set_calendar_date_fract(7);
+        set_tick_counter(0x1_ABCD);
+        crate::session::set_game_mode(GameMode::GM_NORMAL);
+        set_misc_grf_features(GrfMiscBits(1 << GrfMiscBit::AmbientSoundCallback.0));
+        settings.construction.map_height_limit.set(15);
+        settings.game_creation.snow_line_height.set(6);
+
+        let climates = [
+            LandscapeType::Temperate,
+            LandscapeType::Arctic,
+            LandscapeType::Tropic,
+            LandscapeType::Toyland,
+        ];
+        for (vi, version) in [7_u8, 8].into_iter().enumerate() {
+            let road_side = u8::try_from(vi).unwrap();
+            record.grf_version = version;
+            settings.vehicle.road_side.set(road_side);
+            settings.vehicle.disable_elrails.set(vi == 1);
+            // SAFETY: `record` lives for this loop and is not mutated during queries.
+            let file = unsafe { GRFFileRef::of(&shared, &raw const record) };
+            for climate in climates {
+                settings.game_creation.landscape.set(climate);
+                for year in [0_i32, 1900, 1920, 2000, 2090, 2400] {
+                    assert_global_vars_at(&shared, file, version, road_side, climate, year);
+                }
+            }
+        }
+        // Arctic snowline above map_height_limit returns 0xFF ("no snow").
+        settings.game_creation.landscape.set(LandscapeType::Arctic);
+        settings.game_creation.snow_line_height.set(20);
+        // SAFETY: `record` is live.
+        let file = unsafe { GRFFileRef::of(&shared, &raw const record) };
+        assert_eq!(get_global_variable(&shared, 0x20, Some(file)), Some(0xFF));
+
+        clear_grf_config_list(grfconfig());
+        saved.restore();
+    }
+
+    /// Snapshot of settings and clocks mutated by `global_variables_match_original_*`.
+    struct SavedGlobalVars {
+        landscape: crate::landscape_type::LandscapeType,
+        road_side: u8,
+        disable_elrails: bool,
+        map_height_limit: u8,
+        date: crate::timer_game_calendar::CalendarDate,
+        date_fract: u16,
+        ticks: u64,
+        mode: crate::openttd::GameMode,
+        misc: GrfMiscBits,
+        snow_line: u8,
+        year: crate::timer_game_calendar::CalendarYear,
+        month: u8,
+    }
+    impl SavedGlobalVars {
+        fn capture() -> Self {
+            let settings = crate::settings_type::settings_game();
+            Self {
+                landscape: settings.game_creation.landscape.get(),
+                road_side: settings.vehicle.road_side.get(),
+                disable_elrails: settings.vehicle.disable_elrails.get(),
+                map_height_limit: settings.construction.map_height_limit.get(),
+                date: crate::timer_game_common::calendar_date(),
+                date_fract: crate::timer_game_common::calendar_date_fract(),
+                ticks: crate::timer_game_tick::tick_counter(),
+                mode: crate::session::game_mode(),
+                misc: super::misc_grf_features(),
+                snow_line: settings.game_creation.snow_line_height.get(),
+                year: crate::timer_game_common::calendar_year(),
+                month: crate::timer_game_common::calendar_month(),
+            }
+        }
+        fn restore(self) {
+            let settings = crate::settings_type::settings_game();
+            settings.game_creation.landscape.set(self.landscape);
+            settings.vehicle.road_side.set(self.road_side);
+            settings.vehicle.disable_elrails.set(self.disable_elrails);
+            settings
+                .construction
+                .map_height_limit
+                .set(self.map_height_limit);
+            crate::timer_game_common::set_calendar_date(self.date);
+            crate::timer_game_common::set_calendar_date_fract(self.date_fract);
+            crate::timer_game_tick::set_tick_counter(self.ticks);
+            crate::session::set_game_mode(self.mode);
+            set_misc_grf_features(self.misc);
+            settings.game_creation.snow_line_height.set(self.snow_line);
+            crate::timer_game_common::set_calendar_year(self.year);
+            crate::timer_game_common::set_calendar_month(self.month);
+        }
+    }
 }

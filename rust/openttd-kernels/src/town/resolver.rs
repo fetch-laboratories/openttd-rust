@@ -1537,4 +1537,422 @@ mod tests {
         assert_eq!(read(&own_file), (0, true));
         assert_eq!(crate::services_assert::failure_count(), 0);
     }
+
+    /// `HouseScopeResolver::GetVariable` (`0x40..=0x47`, `0x60..=0x67`, `0x7A`, `0xFF`),
+    /// `0x44` u8 clamping, `0x61` local-id mapping, `0x65` 2x2 origin exclusion & Manhattan
+    /// distance, `0x64` acceptance-history OR + signed offset + invalid cargo, and prospective
+    /// `initial_random_bits` vs live map bits.
+    #[test]
+    #[expect(
+        unsafe_code,
+        reason = "evaluates house resolver over live test map, specs and stations"
+    )]
+    fn house_get_variable_and_prospective_random_bits_match_original() {
+        use super::{
+            BUILDING_COUNTS, HouseScope, house_get_random_bits, house_get_random_triggers,
+            house_get_variable, initialize_building_counts,
+        };
+        use crate::cargo_registry::TestCargoRegistry;
+        use crate::cargo_type::{CargoLabel, CargoType, CargoTypes};
+        use crate::cargotype::CargoSpec;
+        use crate::house::{BuildingFlag, HouseSpec, NEW_HOUSE_OFFSET, TOWN_HOUSE_COMPLETED};
+        use crate::map_func::fixture::TestMap;
+        use crate::newgrf::GRFFile;
+        use crate::station_base::goods_entry;
+        use crate::station_type::{StationFacilities, StationFacility, StationID, StationType};
+        use crate::test_kit::TestStations;
+        use crate::tile_type::TileType;
+        use crate::town::record::fixture::TestTowns;
+
+        #[cfg(test)] // `tools/test-kernel-state.py` checks every thread_local!.
+        thread_local! {
+            static CATCHMENT: std::cell::Cell<*const crate::station::CatchmentServices> =
+                const { std::cell::Cell::new(ptr::null()) };
+        }
+        extern "C" fn catchment() -> *const crate::station::CatchmentServices {
+            CATCHMENT.get()
+        }
+
+        let mut stations = TestStations::new();
+        let mut map = TestMap::new(6, 6).with_shared(|sh| {
+            sh.station_pool = stations.slot();
+            sh.station_catchment = catchment;
+        });
+        let shared = *map.shared();
+        let catchment_svc = crate::station::CatchmentServices {
+            shared: &raw const shared,
+            ..crate::station::CatchmentServices::TEST_TABLE
+        };
+        CATCHMENT.set(&raw const catchment_svc);
+        let s = ResolverServices {
+            shared: &raw const shared,
+            ..ResolverServices::TEST_TABLE
+        };
+        let saved_reg = super::exchange(&raw const s);
+        crate::house_definition::reset(&raw const s);
+        let _cargo = TestCargoRegistry::new()
+            .spec(
+                0,
+                CargoSpec {
+                    label: CargoLabel::CT_PASSENGERS,
+                    bitnum: 0,
+                    ..CargoSpec::DEFAULT
+                },
+            )
+            .labels(&[CargoLabel::CT_PASSENGERS.base()], &[0]);
+        let towns = TestTowns::new();
+        let origin = TileIndex::from_base(20 * 64 + 20);
+        let town = towns.add_at(0, |t| t.xy = origin);
+
+        let mut grf = GRFFile::new();
+        grf.grfid = 0x4091_2345;
+        grf.grf_version = 8;
+        grf.cargo_list = NativeVec::from_vec(vec![CargoLabel::CT_PASSENGERS]);
+        let mut foreign = GRFFile::new();
+        foreign.grfid = 0x4095_4321;
+        foreign.grf_version = 7;
+        // SAFETY: Newly created live badge in registry.
+        let badge = unsafe { (*crate::newgrf_badge::get_or_create_badge(b"house/test")).index };
+        grf.badge_list = NativeVec::from_vec(vec![badge]);
+
+        super::reset_house_classes();
+        let foreign_cls = super::allocate_house_class_id(7, foreign.grfid);
+        let own_cls = super::allocate_house_class_id(42, grf.grfid);
+        assert_eq!((foreign_cls, own_cls), (1, 2));
+
+        // Locate a 2x2 original house and install a 4-part NewGRF house at `first..first+4` + 1 foreign.
+        // SAFETY: Serialized test access to house_specs and house_mngr.
+        let orig_2x2 = unsafe { crate::house::house_specs() }
+            .iter()
+            .position(|hs| hs.building_flags.test(BuildingFlag::Size2x2))
+            .unwrap() as u16;
+        let first = NEW_HOUSE_OFFSET + 3;
+        let foreign_id = first + 4;
+        // SAFETY: As above.
+        unsafe { crate::house::house_specs() }
+            .resize(usize::from(foreign_id + 1), HouseSpec::EMPTY);
+        let parts = [
+            origin,
+            TileIndex::from_base(origin.base() + 64),
+            TileIndex::from_base(origin.base() + 1),
+            TileIndex::from_base(origin.base() + 65),
+        ];
+        let mngr = crate::override_manager::house_mngr();
+        let world = crate::map_func::World::new(&shared);
+        for (i, &pt) in parts.iter().enumerate() {
+            let id = first + i as u16;
+            // SAFETY: Live test house specs and manager.
+            unsafe {
+                let spec = HouseSpec::get(id);
+                (*spec).clone_from(&*HouseSpec::get(orig_2x2 + i as u16));
+                (*spec).grf_prop.props.grffile = (&raw const grf).cast();
+                (*spec).grf_prop.props.grfid = grf.grfid;
+                (*spec).grf_prop.props.local_id = 0x345 + i as u16;
+                (*spec).class_id = own_cls;
+                if i == 0 {
+                    (*spec).badges = NativeVec::from_vec(vec![badge]);
+                }
+                (*mngr).mappings.data.cast_mut().add(usize::from(id)).write(
+                    crate::override_manager::EntityIDMapping {
+                        grfid: grf.grfid,
+                        entity_id: 0x45 + i as u16,
+                        substitute_id: orig_2x2 + i as u16,
+                    },
+                );
+            }
+            map.set_tile_type(pt, TileType::MP_HOUSE);
+            map.set_m2(pt, 0);
+            map.set_m8(pt, id);
+            map.set_m3(pt, 0xC0); // Completed (bit 7) + stage
+            map.set_m5(pt, 12); // Age
+            map.set_m7(pt, 9); // Animation frame
+            world.types.set_m1(pt, 0x5A); // Random bits
+        }
+        // Foreign house at (23, 20) (Manhattan distance 3 from origin), original house 0 at (19, 20).
+        let foreign_tile = TileIndex::from_base(20 * 64 + 23);
+        let orig_tile = TileIndex::from_base(20 * 64 + 19);
+        // SAFETY: Live test spec and manager.
+        unsafe {
+            let fspec = HouseSpec::get(foreign_id);
+            (*fspec).clone_from(&*HouseSpec::get(0));
+            (*fspec).grf_prop.props.grffile = (&raw const foreign).cast();
+            (*fspec).grf_prop.props.grfid = foreign.grfid;
+            (*fspec).grf_prop.props.local_id = 3;
+            (*fspec).class_id = foreign_cls;
+            (*mngr)
+                .mappings
+                .data
+                .cast_mut()
+                .add(usize::from(foreign_id))
+                .write(crate::override_manager::EntityIDMapping {
+                    grfid: foreign.grfid,
+                    entity_id: 3,
+                    substitute_id: 0,
+                });
+        }
+        map.set_tile_type(foreign_tile, TileType::MP_HOUSE);
+        map.set_m8(foreign_tile, foreign_id);
+        map.set_tile_type(orig_tile, TileType::MP_HOUSE);
+        map.set_m8(orig_tile, 0);
+
+        // SAFETY: Initialize building counts and test 0x44 clamping & 0x61 local mapping.
+        unsafe {
+            initialize_building_counts(ptr::null_mut(), usize::from(foreign_id + 1));
+            let counts = &mut (*town).cache.building_counts;
+            counts.id_count[usize::from(first)] = u16::MAX;
+            counts.class_count[usize::from(own_cls)] = u16::MAX;
+            let global = &mut *BUILDING_COUNTS.get();
+            global.ids[usize::from(first)] = 1;
+            global.classes[usize::from(own_cls)] = 4;
+        }
+
+        let ro = ResolverObject::new(
+            &raw const grf,
+            crate::newgrf_callbacks::CallbackID::from_underlying(0),
+            0,
+            0,
+        );
+        let query = |scope: &HouseScope, var: u8, param: u32| {
+            let mut avail = true;
+            // SAFETY: Live stack scope, resolver and map.
+            let v =
+                unsafe { house_get_variable(&s, scope, &raw const ro, var, param, &raw mut avail) };
+            (v, avail)
+        };
+
+        let proto = HouseScope::new(
+            first,
+            TileIndex::INVALID_TILE,
+            town,
+            true,
+            0xA5,
+            CargoTypes::from_base(1),
+            5,
+        );
+        assert_eq!(
+            query(&proto, 0x40, 0),
+            (u32::from(TOWN_HOUSE_COMPLETED) | (5 << 2), true)
+        );
+        // SAFETY: Live stack scopes and resolver services.
+        let (proto_bits, proto_trigs) = unsafe {
+            (
+                house_get_random_bits(&s, &raw const proto),
+                house_get_random_triggers(&s, &raw const proto),
+            )
+        };
+        assert_eq!((proto_bits, proto_trigs), (0xA5, 0));
+
+        let live = HouseScope::new(
+            first,
+            origin,
+            town,
+            false,
+            0xA5,
+            CargoTypes::from_base(1),
+            0,
+        );
+        // SAFETY: As above.
+        let live_bits = unsafe { house_get_random_bits(&s, &raw const live) };
+        assert_eq!(live_bits, 0x5A);
+        assert_eq!(query(&live, 0x41, 0), (12, true));
+        assert_eq!(query(&live, 0x44, 0), (0x04FF_01FF, true));
+        assert_eq!(query(&live, 0x46, 0), (9, true));
+        assert_eq!(query(&live, 0x47, 0), (20 << 16 | 20, true));
+        assert_eq!(query(&live, 0x61, 0x45), (0x04FF_01FF, true));
+        assert_eq!(query(&live, 0x61, 0xFE), (0, true));
+        // 0x65: same-house search excludes all 4 parts of the 2x2 origin (returns 0);
+        // foreign house is 3 tiles away with searchtype=0? No, place a second copy of `first` at (24, 20).
+        assert_eq!(query(&live, 0x65, 10), (0, true));
+        let copy_tile = TileIndex::from_base(20 * 64 + 24);
+        map.set_tile_type(copy_tile, TileType::MP_HOUSE);
+        map.set_m8(copy_tile, first);
+        assert_eq!(query(&live, 0x65, 10), (4, true));
+        // 0x66 / 0x67: same file (offset 0,0 -> local clamped to 255), foreign (+3,0), orig (-1,0), clear (0,-2).
+        assert_eq!(
+            query(&live, 0x66, 0x00),
+            ((1 << 8 | 42) << 16 | (1 << 8 | 255), true)
+        );
+        assert_eq!(query(&live, 0x67, 0x00), (grf.grfid, true));
+        assert_eq!(
+            query(&live, 0x66, 0x03),
+            ((2 << 8 | 7) << 16 | (2 << 8 | 3), true)
+        );
+        assert_eq!(query(&live, 0x67, 0x03), (foreign.grfid, true));
+        assert_eq!(query(&live, 0x66, 0x0F), (0, true));
+        assert_eq!(query(&live, 0x67, 0x0F), (0, true));
+        assert_eq!(query(&live, 0x66, 0xE0), (u32::MAX, true));
+        assert_eq!(query(&live, 0x67, 0xE0), (u32::MAX, true));
+        // 0x7A badges: index 0 present -> 1, past list -> u32::MAX.
+        assert_eq!(query(&live, 0x7A, 0), (1, true));
+        assert_eq!(query(&live, 0x7A, 5), (u32::MAX, true));
+        // 0xFF unavailable.
+        assert_eq!(query(&live, 0xFF, 0), (u32::MAX, false));
+
+        // 0x64 acceptance-history OR across two nearby stations + watched bit 4 + signed offset 0xFFFF + invalid cargo 255.
+        for (sid, x, y, bits) in [
+            (0_u16, 22_i32, 20_i32, 0b0101_u8 << 2),
+            (1_u16, 20_i32, 22_i32, 0b1010_u8 << 2),
+        ] {
+            let tile = TileIndex::from_base(u32::try_from(y * 64 + x).unwrap());
+            stations.add(StationID::from_base(sid), |st| {
+                // SAFETY: Fresh mutable test station.
+                unsafe {
+                    (*st).members.facilities =
+                        StationFacilities::from_element(StationFacility::Train);
+                    (*st).members.train_station = crate::tilearea::TileArea { tile, w: 1, h: 1 };
+                    (*st).members.rect = crate::station::StationRect {
+                        left: x,
+                        top: y,
+                        right: x,
+                        bottom: y,
+                    };
+                    (*st).members.goods[usize::from(CargoType::from_base(0).base())].status =
+                        goods_entry::States::from_base(bits);
+                }
+            });
+            map.set_tile_type(tile, TileType::MP_STATION);
+            map.set_m2(tile, sid);
+            map.set_m6(tile, StationType::Rail.to_underlying() << 3);
+        }
+        crate::station::recompute_catchment_for_all(&crate::station::Ctx::from_shared(&shared));
+        set_register(0x100, 0);
+        assert_eq!(query(&live, 0x64, 0), (31, true));
+        set_register(0x100, 0xFFFF);
+        let part3_scope =
+            HouseScope::new(first, parts[3], town, false, 0, CargoTypes::from_base(1), 0);
+        assert_eq!(query(&part3_scope, 0x64, 0), (31, true));
+        assert_eq!(query(&live, 0x64, 255), (0, true));
+
+        crate::house_definition::reset(saved_reg);
+        super::exchange(saved_reg);
+    }
+
+    /// `TownScopeResolver::GetVariable`: null-town `0x41` returns `u32::MAX` + `available=false`,
+    /// `0x40` `larger_towns==0` returns 2, negative rating `-1234`, `u32::MAX` population clamping,
+    /// `TAE_FOOD`/`TAE_WATER` received, `THIS_MONTH`/`LAST_MONTH` supplied history and `0xFF`.
+    #[test]
+    #[expect(
+        unsafe_code,
+        reason = "queries town variables over a stack town record"
+    )]
+    fn town_get_variable_handles_null_town_ratings_clamping_and_cargo_history() {
+        use crate::cargo_registry::TestCargoRegistry;
+        use crate::cargo_type::{CargoLabel, CargoType};
+        use crate::cargotype::{CargoSpec, TownAcceptanceEffect};
+        use crate::history_type::{LAST_MONTH, THIS_MONTH};
+        use crate::settings_type::settings_game;
+        use crate::town::{SuppliedCargo, SuppliedHistory};
+
+        let _cargo = TestCargoRegistry::new()
+            .spec(
+                0,
+                CargoSpec {
+                    label: CargoLabel::CT_PASSENGERS,
+                    bitnum: 0,
+                    ..CargoSpec::DEFAULT
+                },
+            )
+            .spec(
+                2,
+                CargoSpec {
+                    label: CargoLabel::CT_MAIL,
+                    bitnum: 2,
+                    ..CargoSpec::DEFAULT
+                },
+            )
+            .labels(
+                &[CargoLabel::CT_PASSENGERS.base(), CargoLabel::CT_MAIL.base()],
+                &[0, 2],
+            );
+        let s = ResolverServices {
+            shared: &crate::test_tables::SHARED,
+            ..ResolverServices::TEST_TABLE
+        };
+        let ro = ResolverObject::new(
+            ptr::null(),
+            crate::newgrf_callbacks::CallbackID::from_underlying(0),
+            0,
+            0,
+        );
+        let query = |scope: &TownScope, var: u8| {
+            let mut avail = true;
+            // SAFETY: Live stack scope and resolver.
+            let val =
+                unsafe { town_get_variable(&s, scope, &raw const ro, var, 0, &raw mut avail) };
+            (val, avail)
+        };
+
+        let null_scope = TownScope::new(ptr::null_mut(), true);
+        assert_eq!(query(&null_scope, 0x41), (u32::MAX, false));
+
+        let mut town = Town::new(TownID::from_base(7), TileIndex::from_base(0x1234));
+        town.larger_town = true;
+        town.cache.population = u32::MAX;
+        town.cache.num_houses = u32::MAX;
+        town.ratings[0] = -1234;
+        town.have_ratings = crate::company_type::CompanyMask::from_base(0x05);
+        town.statues = crate::company_type::CompanyMask::from_base(0x03);
+        town.road_build_months = 4;
+        town.fund_buildings_months = 6;
+        town.received[usize::from(TownAcceptanceEffect::TAE_FOOD.to_underlying())].new_act = 0x1122;
+        town.received[usize::from(TownAcceptanceEffect::TAE_FOOD.to_underlying())].old_act = 0x3344;
+        town.received[usize::from(TownAcceptanceEffect::TAE_WATER.to_underlying())].new_act =
+            0x5566;
+        town.received[usize::from(TownAcceptanceEffect::TAE_WATER.to_underlying())].old_act =
+            0x7788;
+        let mut pax = SuppliedCargo {
+            cargo: CargoType::from_base(0),
+            history: [SuppliedHistory {
+                production: 0,
+                transported: 0,
+            }; crate::history_type::HISTORY_RECORDS],
+        };
+        pax.history[usize::from(THIS_MONTH)] = SuppliedHistory {
+            production: 0x0102,
+            transported: 0x0304,
+        };
+        pax.history[usize::from(LAST_MONTH)] = SuppliedHistory {
+            production: 0x0506,
+            transported: 0x0708,
+        };
+        town.supplied = NativeVec::from_vec(vec![pax]);
+
+        let scope = TownScope::new(&raw mut town, false);
+        let saved_larger = settings_game().economy.larger_towns.get();
+        settings_game().economy.larger_towns.set(0);
+        assert_eq!(query(&scope, 0x40), (2, true));
+        settings_game().economy.larger_towns.set(4);
+        assert_eq!(query(&scope, 0x40), (1, true));
+        settings_game().economy.larger_towns.set(saved_larger);
+
+        assert_eq!(query(&scope, 0x41), (7, true));
+        assert_eq!(query(&scope, 0x80), (0x1234, true));
+        assert_eq!(query(&scope, 0x81), (0x12, true));
+        assert_eq!(query(&scope, 0x82), (0xFFFF, true));
+        assert_eq!(query(&scope, 0x83), (0xFF, true));
+        assert_eq!(
+            query(&scope, 0x9E),
+            (i32::from(-1234_i16).cast_unsigned(), true)
+        );
+        assert_eq!(
+            query(&scope, 0x9F),
+            (u32::from((-1234_i16).cast_unsigned() >> 8), true)
+        );
+        assert_eq!(query(&scope, 0xAE), (0x05, true));
+        assert_eq!(query(&scope, 0xB2), (0x03, true));
+        assert_eq!(query(&scope, 0xB6), (0xFFFF, true));
+        assert_eq!(query(&scope, 0xBA), (0x0102, true));
+        assert_eq!(query(&scope, 0xBB), (0x01, true));
+        assert_eq!(query(&scope, 0xBE), (0x0304, true));
+        assert_eq!(query(&scope, 0xC2), (0x0506, true));
+        assert_eq!(query(&scope, 0xC6), (0x0708, true));
+        assert_eq!(query(&scope, 0xCC), (0x1122, true));
+        assert_eq!(query(&scope, 0xCD), (0x11, true));
+        assert_eq!(query(&scope, 0xCE), (0x5566, true));
+        assert_eq!(query(&scope, 0xD0), (0x3344, true));
+        assert_eq!(query(&scope, 0xD2), (0x7788, true));
+        assert_eq!(query(&scope, 0xD4), (4, true));
+        assert_eq!(query(&scope, 0xD5), (6, true));
+        assert_eq!(query(&scope, 0xFF), (u32::MAX, false));
+    }
 }

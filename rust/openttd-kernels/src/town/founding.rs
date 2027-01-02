@@ -566,6 +566,7 @@ pub fn default_towns_for_map_size() -> u32 {
 /// `town_cmd.cpp::GetDefaultTownsForMapSize` over explicit tables, for tests.
 #[cfg(test)]
 pub(super) unsafe fn default_towns_for_map_size_with(s: &FoundingServices) -> u32 {
+    // SAFETY: Caller's live founding table.
     unsafe { Founding::new(s) }.get_default_towns_for_map_size()
 }
 

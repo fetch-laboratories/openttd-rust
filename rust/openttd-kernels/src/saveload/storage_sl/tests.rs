@@ -154,3 +154,113 @@ fn psac_publishes_storages_as_it_reads_and_imports_16_values() {
     old_values.resize(256, 0);
     assert_eq!(left, [(0, 0x3931_2345, old_values)]);
 }
+
+/// `PSAC::save` calls `clear_changes` before writing (rolling back uncommitted test-mode writes),
+/// reloads the committed values cleanly, and `identify_storage_owners` restores `(feature, tile)`
+/// across two town storages, one industry storage and one airport storage.
+#[test]
+#[expect(
+    unsafe_code,
+    reason = "attaches and inspects live test storages across town, industry and station pools"
+)]
+fn psac_save_clears_uncommitted_changes_and_reload_identifies_all_four_owners() {
+    use crate::afterload::sequence::identify_storage_owners;
+    use crate::industry::record::fixture::TestIndustries;
+    use crate::industrytype::NativeVec;
+    use crate::newgrf::GrfSpecFeature;
+    use crate::newgrf_storage::{PersistentStorageID, PersistentStorageMode, switch_mode};
+    use crate::test_kit::TestStations;
+    use crate::tile_type::TileIndex;
+    use crate::town::record::fixture::TestTowns;
+
+    let codec = TestCodec::new(SaveLoadVersion::SAVEGAME_VERSION);
+    let storages = TestStorages::new();
+    let towns = TestTowns::new();
+    let industries = TestIndustries::new();
+    let mut stations = TestStations::new();
+    let shared = crate::services::Services {
+        station_pool: stations.slot(),
+        ..crate::test_tables::SHARED
+    };
+
+    let t_tile = TileIndex::from_base(0x101);
+    let i_tile = TileIndex::from_base(0x202);
+    let a_tile = TileIndex::from_base(0x303);
+    let town = towns.add_at(0, |t| t.xy = t_tile);
+    let ind = industries.add_at(0, |i| i.location.tile = i_tile);
+    let st = stations.add(crate::station_type::StationID::from_base(0), |s| {
+        // SAFETY: `TestStations::add` passes its live mutable station record.
+        unsafe { (*s).members.airport.tile = a_tile };
+    });
+
+    let ps0 = storages.add(0x3931_0001, GrfSpecFeature::GSF_FAKE_TOWNS, t_tile.base());
+    let ps1 = storages.add(0x3931_0002, GrfSpecFeature::GSF_FAKE_TOWNS, t_tile.base());
+    let ps2 = storages.add(0x3931_0003, GrfSpecFeature::GSF_INDUSTRIES, i_tile.base());
+    let ps3 = storages.add(0x3931_0004, GrfSpecFeature::GSF_AIRPORTS, a_tile.base());
+
+    // Commit permanent values, then write uncommitted test-mode values that save must roll back.
+    switch_mode(PersistentStorageMode::PSM_ENTER_GAMELOOP, true);
+    for (idx, (ps, val)) in [(ps0, 11), (ps1, 22), (ps2, 33), (ps3, 44)]
+        .into_iter()
+        .enumerate()
+    {
+        ps.store_value(idx as u32, val);
+        ps.clear_changes();
+    }
+    switch_mode(PersistentStorageMode::PSM_ENTER_TESTMODE, true);
+    for (idx, ps) in [ps0, ps1, ps2, ps3].into_iter().enumerate() {
+        ps.store_value(idx as u32, 999);
+        assert_eq!(ps.get_value(idx as u32), 999);
+    }
+
+    let (status, saved) = codec.save(&PSAC);
+    assert_eq!(status, Ok(()));
+    assert_eq!(&saved[..4], b"PSAC");
+    switch_mode(PersistentStorageMode::PSM_LEAVE_TESTMODE, true);
+    switch_mode(PersistentStorageMode::PSM_LEAVE_GAMELOOP, true);
+
+    STORAGE_POOL.clean();
+    let loaded = codec.load(&PSAC, &saved[4..]);
+    assert_eq!(loaded.status, Ok(()));
+    assert_eq!(STORAGE_POOL.num_items(), 4);
+
+    let reloaded = [0, 1, 2, 3].map(|i| {
+        let ptr = STORAGE_POOL.get(PersistentStorageID::from_base(i));
+        // SAFETY: Reloaded live storage pool slot.
+        let r = unsafe { PersistentStorageRef::of_live(ptr) };
+        assert_eq!(
+            (r.feature(), r.tile()),
+            (GrfSpecFeature::GSF_INVALID, TileIndex::from_base(0))
+        );
+        (ptr, r)
+    });
+    // SAFETY: Test-owned town, industry and station records live for this call.
+    unsafe {
+        (*town).psa_list = NativeVec::from_vec(vec![reloaded[0].0, reloaded[1].0]);
+        (*ind).psa = reloaded[2].0;
+        (*st).members.airport.psa = reloaded[3].0;
+    }
+
+    identify_storage_owners(&shared);
+    let actual: Vec<_> = reloaded
+        .iter()
+        .enumerate()
+        .map(|(i, (_, r))| (r.grfid(), r.feature(), r.tile(), r.get_value(i as u32)))
+        .collect();
+    assert_eq!(
+        actual,
+        vec![
+            (0x3931_0001, GrfSpecFeature::GSF_FAKE_TOWNS, t_tile, 11),
+            (0x3931_0002, GrfSpecFeature::GSF_FAKE_TOWNS, t_tile, 22),
+            (0x3931_0003, GrfSpecFeature::GSF_INDUSTRIES, i_tile, 33),
+            (0x3931_0004, GrfSpecFeature::GSF_AIRPORTS, a_tile, 44),
+        ]
+    );
+    // Clear owner pointers before pool teardown.
+    // SAFETY: As above.
+    unsafe {
+        (*town).psa_list = NativeVec::new();
+        (*ind).psa = std::ptr::null_mut();
+        (*st).members.airport.psa = std::ptr::null_mut();
+    }
+}
