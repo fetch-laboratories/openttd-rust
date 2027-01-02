@@ -888,45 +888,76 @@ pub trait PoolRecord: Sized + 'static {
     unsafe fn on_clean(_item: *mut Self) {}
 }
 
-/// Implements [`PoolRecord`] for a record with its ID in the field `index`, and [`PoolId`] for
+/// Implements [`PoolRecord`] for a record with its ID in the field `index` (or at an explicit
+/// `index: path.to.index` field path for records using a declared prefix), and [`PoolId`] for
 /// that ID, from what the original's `Pool<Titem, Tindex, Tgrowth_step, Tpool_type, Tcache>`
 /// and pool name state: `pool_record!(Depot, DepotID(u16), "Depot", 64)`, with the ID's base
 /// type in brackets, an optional `cache` where `Tcache` is set (which the sanitized build
-/// ignores), and an optional `on_clean: path` hook invoked during [`PoolCore::clean`].
-/// `@same_id` before the record is for a second pool of one ID, which is a [`PoolId`] already.
+/// ignores), an optional `index: field.path`, and an optional `on_clean: path` hook invoked
+/// during [`PoolCore::clean`]. `@same_id` before the record is for a second pool of one ID,
+/// which is a [`PoolId`] already.
 macro_rules! pool_record {
     ($record:ty, $id:ident($base:ty), $name:literal, $growth_step:literal, cache
+        $(, index: $($field:ident).+)?
         $(, on_clean: $clean:path)?
     ) => {
         $crate::pool::pool_record!(
-            @same_id $record, $id($base), $name, $growth_step, cache $(, on_clean: $clean)?
+            @same_id $record, $id($base), $name, $growth_step, cache
+            $(, index: $($field).+)?
+            $(, on_clean: $clean)?
         );
         $crate::pool::pool_id!($id);
     };
     ($record:ty, $id:ident($base:ty), $name:literal, $growth_step:literal
+        $(, index: $($field:ident).+)?
         $(, on_clean: $clean:path)?
     ) => {
         $crate::pool::pool_record!(
-            @same_id $record, $id($base), $name, $growth_step $(, on_clean: $clean)?
+            @same_id $record, $id($base), $name, $growth_step
+            $(, index: $($field).+)?
+            $(, on_clean: $clean)?
         );
         $crate::pool::pool_id!($id);
     };
     (@same_id $record:ty, $id:ident($base:ty), $name:literal, $growth_step:literal, cache
+        $(, index: $($field:ident).+)?
         $(, on_clean: $clean:path)?
     ) => {
         $crate::pool::pool_record!(
-            @impl $record, $id($base), $name, $growth_step, !cfg!(openttd_sanitized)
-                $(, on_clean: $clean)?
+            @normalize $record, $id($base), $name, $growth_step, !cfg!(openttd_sanitized)
+            $(, index: $($field).+)?
+            $(, on_clean: $clean)?
         );
     };
     (@same_id $record:ty, $id:ident($base:ty), $name:literal, $growth_step:literal
+        $(, index: $($field:ident).+)?
         $(, on_clean: $clean:path)?
     ) => {
         $crate::pool::pool_record!(
-            @impl $record, $id($base), $name, $growth_step, false $(, on_clean: $clean)?
+            @normalize $record, $id($base), $name, $growth_step, false
+            $(, index: $($field).+)?
+            $(, on_clean: $clean)?
         );
     };
-    (@impl $record:ty, $id:ident($base:ty), $name:literal, $growth_step:literal, $cache:expr
+    (@normalize $record:ty, $id:ident($base:ty), $name:literal, $growth_step:literal, $cache:expr,
+        index: $($field:ident).+
+        $(, on_clean: $clean:path)?
+    ) => {
+        $crate::pool::pool_record!(
+            @impl $record, $id($base), $name, $growth_step, $cache, ($($field).+)
+            $(, on_clean: $clean)?
+        );
+    };
+    (@normalize $record:ty, $id:ident($base:ty), $name:literal, $growth_step:literal, $cache:expr
+        $(, on_clean: $clean:path)?
+    ) => {
+        $crate::pool::pool_record!(
+            @impl $record, $id($base), $name, $growth_step, $cache, (index)
+            $(, on_clean: $clean)?
+        );
+    };
+    (@impl $record:ty, $id:ident($base:ty), $name:literal, $growth_step:literal, $cache:expr,
+        ($($field:ident).+)
         $(, on_clean: $clean:path)?
     ) => {
         impl $crate::pool::PoolRecord for $record {
@@ -949,7 +980,7 @@ macro_rules! pool_record {
             #[expect(unsafe_code, reason = "the address of the pool item's field")]
             unsafe fn index_address(item: *mut Self) -> *mut $id {
                 // SAFETY: The pool passes the address of an item; no reference is formed.
-                unsafe { &raw mut (*item).index }
+                unsafe { &raw mut (*item)$(.$field)+ }
             }
 
             $(
