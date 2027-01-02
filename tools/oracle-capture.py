@@ -18,8 +18,10 @@ that changes an oracle, a recipe or the pin reruns it for the oracles it touches
 import argparse
 import importlib.util
 import itertools
+import json
 import os
 import re
+import shlex
 import subprocess
 import sys
 from collections.abc import Callable, Iterable, Iterator, Sequence
@@ -381,6 +383,10 @@ class Recipe:
     debugger: str | None = None
     # Optional hook run before compiling to generate input headers in `out`.
     prepare: Callable[[Path], None] | None = None
+    # Retired console adapter sources (`commit:path`, first compiled) relinked strictly against
+    # `migration.REFERENCE_BUILD`'s `openttd`, driven by a Python script in `tools/oracle-recipes/`.
+    console_sources: tuple[str, ...] = ()
+    console_script: str | None = None
 
 
 def prepare_midi_songs(out: Path) -> None:
@@ -1091,6 +1097,36 @@ RECIPE: dict[str, Recipe] = {
         convert=list,
         debugger="toolbar_arrangements.py",
     ),
+    "sprite_cache": Recipe(
+        oracle="spritecache/sprite-cache-oracle.txt",
+        fixture=None,
+        convert=lambda lines: _convert_console("sprite_cache_capture.py", lines),
+        console_sources=(
+            "49f45ae31c:tools/simulation/sprite-cache-console.cpp",
+            "49f45ae31c:tools/simulation/grf-config-fixture.hpp",
+        ),
+        console_script="sprite_cache_capture.py",
+    ),
+    "fonts": Recipe(
+        oracle="fontcache/fonts-oracle.txt",
+        fixture=None,
+        convert=lambda lines: _convert_console("fonts_capture.py", lines),
+        console_sources=(
+            "49f45ae31c:tools/simulation/text-layout-console.cpp",
+            "49f45ae31c:tools/simulation/fonts-console.cpp",
+        ),
+        console_script="fonts_capture.py",
+    ),
+    "text_layout": Recipe(
+        oracle="gfx_layout/text-layout-oracle.txt",
+        fixture=None,
+        convert=lambda lines: _convert_console("text_layout_capture.py", lines),
+        console_sources=(
+            "49f45ae31c:tools/simulation/text-layout-console.cpp",
+            "49f45ae31c:tools/simulation/fonts-console.cpp",
+        ),
+        console_script="text_layout_capture.py",
+    ),
 }
 
 
@@ -1176,6 +1212,62 @@ def debugged(script: str, out: Path) -> str:
     return captured.read_text()
 
 
+def _load_recipe_script(script: str):
+    """Import a capture recipe script from `tools/oracle-recipes/`."""
+    recipes_dir = str(RECIPES)
+    if recipes_dir not in sys.path:
+        sys.path.insert(0, recipes_dir)
+    name = Path(script).stem
+    spec = importlib.util.spec_from_file_location(name, RECIPES / script)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+def _convert_console(script: str, lines: Sequence[str]) -> list[str]:
+    return _load_recipe_script(script).convert(lines, section)
+
+
+def reference_console(name: str, recipe: Recipe, out: Path) -> str:
+    """Compile retired adapter sources strictly against `migration.REFERENCE_BUILD` and run."""
+    assert recipe.console_script is not None and recipe.console_sources
+    extracted: list[Path] = []
+    for spec in recipe.console_sources:
+        _, _, rel = spec.partition(":")
+        dest = out / Path(rel).name
+        dest.write_text(
+            subprocess.check_output(["git", "show", spec], cwd=ROOT, text=True)
+        )
+        extracted.append(dest)
+    ref_build = migration.REFERENCE_BUILD
+    with migration.reference_lock(shared=True):
+        commands = json.loads((ref_build / "compile_commands.json").read_text())
+        entry = next(
+            item for item in commands if item["file"].endswith("/script/squirrel.cpp")
+        )
+        obj = out / f"{name}.o"
+        compile_args = shlex.split(entry["command"])
+        compile_args[compile_args.index("-o") + 1] = str(obj)
+        compile_args[compile_args.index("-c") + 1] = str(extracted[0])
+        compile_args += ["-I" + str(probe.REFERENCE / "src"), "-I" + str(out)]
+        subprocess.run(compile_args, cwd=Path(entry["directory"]), check=True)
+        link_cmd = subprocess.check_output(
+            ["ninja", "-t", "commands", "openttd"], cwd=ref_build, text=True
+        ).splitlines()[-1]
+        link_args = shlex.split(link_cmd.removeprefix(": && ").removesuffix(" && :"))
+        binary = out / f"openttd-{name}"
+        link_args[link_args.index("-o") + 1] = str(binary)
+        link_args = [
+            arg for arg in link_args if not arg.startswith("-Wl,--dependency-file=")
+        ]
+        link_args += [str(obj), "-Wl,--wrap=_Z22IConsoleStdLibRegisterv"]
+        subprocess.run(link_args, cwd=ref_build, check=True)
+        module = _load_recipe_script(recipe.console_script)
+        return module.capture(binary, out, ref_build / "lang")
+
+
 def compiled(name: str, recipe: Recipe, out: Path) -> list[str]:
     """What the recipe's program prints at each level of optimization."""
     source = program(name, recipe, out)
@@ -1212,6 +1304,8 @@ def capture(name: str) -> bool:
     out = probe.output(f"oracle-capture/{name}")
     if recipe.debugger is not None:
         printed = [debugged(recipe.debugger, out)]
+    elif recipe.console_script is not None:
+        printed = [reference_console(name, recipe, out)]
     else:
         printed = compiled(name, recipe, out)
     if printed[0] != printed[-1]:
