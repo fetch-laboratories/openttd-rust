@@ -61,10 +61,6 @@ fn merge_and_removal_keep_nodes_edges_and_stations_together() {
             set_xy(st, TileIndex::from_base(100 + u32::from(n)));
         })
     });
-    let shared = crate::services::Services {
-        station_pool: stations.slot(),
-        ..crate::test_tables::SHARED
-    };
     let mut graphs = TestLinkGraphs::new();
     let first = graphs.add(LinkGraphID::from_base(5), CARGO, |_| {});
     let second = graphs.add(LinkGraphID::from_base(6), CARGO, |_| {});
@@ -92,7 +88,7 @@ fn merge_and_removal_keep_nodes_edges_and_stations_together() {
         (&mut *second).nodes[0].update_supply(11);
         crate::station_service::fixture::accept(st[2], CARGO, false);
 
-        LinkGraph::merge(first, second, &shared);
+        LinkGraph::merge(first, second);
         assert!(
             LINKGRAPH_POOL
                 .get_if_valid(LinkGraphID::from_base(6))
@@ -113,7 +109,7 @@ fn merge_and_removal_keep_nodes_edges_and_stations_together() {
         );
         assert_eq!(edge.last_update(), EconomyTime::INVALID_DATE);
 
-        LinkGraph::remove_node(first, node(1), &shared);
+        LinkGraph::remove_node(first, node(1));
         assert_eq!((*first).size(), node(3));
         assert_eq!(goods_node(st[3], CARGO), node(1));
         assert_eq!((&*first).nodes[1].station, StationID::from_base(3));
@@ -121,7 +117,7 @@ fn merge_and_removal_keep_nodes_edges_and_stations_together() {
         let edges = &(&*first).nodes[2].edges;
         assert_eq!((edges.len(), edges[0].dest_node), (1, node(1)));
 
-        LinkGraph::remove_node(first, node(2), &shared);
+        LinkGraph::remove_node(first, node(2));
         assert_eq!((*first).size(), node(2));
         assert_eq!(goods_node(st[0], CARGO), node(0));
         assert_eq!((&*first).nodes[1].station, StationID::from_base(3));

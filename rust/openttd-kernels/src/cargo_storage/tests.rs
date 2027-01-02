@@ -681,6 +681,7 @@ mod payment {
     )]
     pub(super) fn fixture() -> (
         crate::test_kit::TestCompanies,
+        crate::test_kit::TestStations,
         Services,
         *mut CargoPayment,
         *mut crate::vehicle_base::VehicleRecord,
@@ -695,13 +696,12 @@ mod payment {
         let mut shared = crate::services::fixture();
         shared.station_catchment = station_catchment;
         shared.sprite_groups = sprite_groups;
-        let (station_pool, station) =
+        let (stations, station) =
             crate::test_kit::TestStations::one(StationID::from_base(200), |st| {
                 crate::base_station_base::set_town(st, TOWN.get());
             });
         // SAFETY: `station` is the live station record created directly above.
         unsafe { (*station).members.always_accepted = crate::cargo_type::CargoTypes::from_base(1) };
-        shared.station_pool = station_pool;
         let shared: &'static crate::services::Services = Box::leak(Box::new(shared));
         CATCHMENT.set(Box::leak(Box::new(crate::station::CatchmentServices {
             shared,
@@ -759,6 +759,7 @@ mod payment {
         let state = CargoPayment::create(VehicleRef::of(front));
         (
             companies,
+            stations,
             Services { payment, shared },
             state,
             front,
@@ -781,7 +782,7 @@ fn stage_order_and_payment_getter_reentry() {
     let _pool = packets();
     let industries = crate::industry::record::fixture::TestIndustries::new();
     industries.add_at(9, |_| ());
-    let (_companies, service, state, front, _registry) = payment::fixture();
+    let (_companies, _stations, service, state, front, _registry) = payment::fixture();
     let veh = list(true);
     let st = list(false);
     payment::LIST.set(veh);
@@ -956,7 +957,7 @@ fn merge_age_invalidation_and_pool_failure_fallback() {
 )]
 fn all_forced_unloading_selectors() {
     let _pool = packets();
-    let (_companies, s, state, front, _registry) = payment::fixture();
+    let (_companies, _stations, s, state, front, _registry) = payment::fixture();
     for (unload_type, action) in [
         (OrderUnloadType::NoUnload, MoveToAction::MTA_KEEP),
         (OrderUnloadType::Unload, MoveToAction::MTA_DELIVER),

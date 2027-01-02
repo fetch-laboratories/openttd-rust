@@ -617,10 +617,7 @@ fn give_order(v: VehicleRef, order_type: OrderType) {
 
 /// The base vehicle table over an aircraft table that records, for a helicopter engine and the
 /// stations of `stations`, and the shared table it names.
-fn aircraft_tables(
-    vehicles: &Vehicles,
-    stations: &TestStations,
-) -> (&'static VehicleServices, &'static Services) {
+fn aircraft_tables(vehicles: &Vehicles) -> (&'static VehicleServices, &'static Services) {
     /// The shadow's call finds the rotor's new image, and clears it for the next step.
     fn see(entry: Entry, v: VehicleRef) {
         match entry {
@@ -651,7 +648,6 @@ fn aircraft_tables(
     settings_game().difficulty.vehicle_breakdowns.set(0);
     let shared = shared_table(&Services {
         movement: &raw const *movement,
-        station_pool: stations.slot(),
         ..tt::SHARED
     });
     movement.shared = shared;
@@ -709,11 +705,11 @@ fn old_aircraft_leave_the_ground_and_the_loading_queue() {
     crate::services_assert::isolate_test!(isolate_test_record);
     let vehicles = Vehicles::new();
     let _map = TestMap::new(6, 6);
-    let stations = Box::leak(Box::new(TestStations::new()));
+    let mut stations = TestStations::new();
     let station = stations.add(StationID::from_base(3), |st| {
         Airport::set_blocks(st, AirportBlocks::from_element(AirportBlock::Term1));
     });
-    let (vs, _) = aircraft_tables(&vehicles, stations);
+    let (vs, _) = aircraft_tables(&vehicles);
 
     let stopped = VehStates::from_element(VehState::Stopped);
     let plane: Vec<_> = [

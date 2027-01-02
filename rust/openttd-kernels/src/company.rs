@@ -2289,7 +2289,7 @@ fn calculate_company_asset_value(s: &Services, c: CompanyRef) -> i64 {
 
     let mut num = 0_u32;
 
-    for st in Station::iterate(s.shared) {
+    for st in Station::iterate() {
         if base_station_base::owner(st) == owner {
             num = num.wrapping_add(base_station_base::facilities(st).count());
         }
@@ -2435,7 +2435,7 @@ pub(crate) fn update_company_rating_and_value(s: &Services, c: CompanyRef, updat
     // Count stations
     {
         let mut num = 0_u32;
-        for st in Station::iterate(s.shared) {
+        for st in Station::iterate() {
             // Only count stations that are actually serviced
             if base_station_base::owner(st) == owner {
                 // SAFETY: The visited station's live record; immediate copies.
@@ -2880,7 +2880,7 @@ pub(crate) fn change_ownership_of_company_items(
         new_owner
     };
     // convert owner of stations (including deleted ones, but excluding buoys)
-    for st in Station::iterate(s.shared) {
+    for st in Station::iterate() {
         if base_station_base::owner(st) == old_owner {
             // if a company goes bankrupt, set owner to OWNER_NONE so the sign doesn't
             // disappear immediately also, drawing station window would cause reading invalid
@@ -2891,7 +2891,7 @@ pub(crate) fn change_ownership_of_company_items(
 
     // do the same for waypoints (we need to do this here so deleted waypoints are converted
     // too)
-    for wp in Waypoint::iterate(s.shared) {
+    for wp in Waypoint::iterate() {
         if base_station_base::owner(wp) == old_owner {
             base_station_base::set_owner(wp, replacement);
         }
@@ -3125,7 +3125,6 @@ fn companies_gen_statistics(s: &Services) {
                 station
             )));
             cost = cost.saturating_add(crate::station_lifecycle::airport_maintenance_cost_with(
-                s.shared,
                 c.index(),
             ));
 

@@ -193,8 +193,6 @@ thread_local! {
         const { std::cell::Cell::new(std::ptr::null()) };
     static ORDERS: std::cell::Cell<*const crate::orders::Leaves> =
         const { std::cell::Cell::new(std::ptr::null()) };
-    static STATIONS: std::cell::RefCell<Option<crate::test_kit::TestStations>> =
-        const { std::cell::RefCell::new(None) };
     static CATCHMENT: std::cell::Cell<*const crate::station::CatchmentServices> =
         const { std::cell::Cell::new(std::ptr::null()) };
     static WORLD_SVC: std::cell::Cell<*const crate::genworld::WorldServices> =
@@ -235,17 +233,6 @@ extern "C" fn null_unwind(
     _: *mut crate::session::OpenTTDSessionFrame,
 ) -> *mut crate::script_instance::ScriptUnwind {
     std::ptr::null_mut()
-}
-extern "C" fn new_station_at(
-    index: crate::station_type::StationID,
-    tile: crate::tile_type::TileIndex,
-) -> *mut crate::base_station_base::BaseStation {
-    STATIONS.with_borrow_mut(|stations| {
-        stations
-            .as_mut()
-            .expect("fixture station pool")
-            .add(index, |st| crate::base_station_base::set_xy(st, tile))
-    })
 }
 extern "C" fn noop() {}
 extern "C" fn noop_construct_at(_: u8, _: u16, _: u16) {}
@@ -382,13 +369,8 @@ fn wire_grf_and_session(
     use crate::test_kit::leak;
 
     let empty_pool = crate::test_tables::NO_VEHICLES;
-    let station_world = leak(crate::station_service::World {
-        shared,
-        ..crate::station_service::World::TEST_TABLE
-    });
     let schedule_svc = leak(crate::linkgraph_schedule::Services {
         shared,
-        stations: station_world,
         ..crate::linkgraph_schedule::Services::TEST_TABLE
     });
     let engine_caps = leak(crate::engine_capabilities::Services {
@@ -447,7 +429,6 @@ fn wire_grf_and_session(
         script_unwind: null_unwind,
         scripts_enabled: scripts_disabled,
         shared,
-        station: station_world,
         town: town_leaves,
         world: world_services,
         ..crate::session::Services::TEST_TABLE
@@ -518,7 +499,6 @@ fn wire_afterload_tables(
             ..crate::test_tables::COMMANDS
         }),
         cost: &crate::test_kit::FAKE_COMMAND_COSTS,
-        new_station_at,
         shared,
         ..crate::test_tables::STATION_COMMANDS
     }));
@@ -655,6 +635,7 @@ fn seed_owner_entities(
     shared: &crate::services::Services,
     towns: &crate::town::record::fixture::TestTowns,
     industries: &crate::industry::record::fixture::TestIndustries,
+    stations: &mut crate::test_kit::TestStations,
     tiles: [crate::tile_type::TileIndex; 3],
 ) -> (
     *mut crate::town::Town,
@@ -675,20 +656,18 @@ fn seed_owner_entities(
         i.town = town;
     });
     let owner = crate::company_type::Owner::from_base(0);
-    let st = STATIONS.with_borrow_mut(|s| {
-        s.as_mut().unwrap().add(StationID::from_base(0), |s| {
-            crate::base_station_base::set_owner(s, owner);
-            crate::base_station_base::set_xy(s, a_tile);
-            crate::base_station_base::set_town(s, town);
-            Airport::set_area(
-                s,
-                TileArea {
-                    tile: a_tile,
-                    w: 1,
-                    h: 1,
-                },
-            );
-        })
+    let st = stations.add(StationID::from_base(0), |s| {
+        crate::base_station_base::set_owner(s, owner);
+        crate::base_station_base::set_xy(s, a_tile);
+        crate::base_station_base::set_town(s, town);
+        Airport::set_area(
+            s,
+            TileArea {
+                tile: a_tile,
+                w: 1,
+                h: 1,
+            },
+        );
     });
     crate::map_func::World::new(shared).make_airport(
         a_tile,
@@ -707,7 +686,7 @@ fn seed_owner_entities(
     reason = "reads reloaded town, industry and storage pool slots after production saveload dispatch"
 )]
 fn reload_and_verify_owner_storages(
-    shared: &crate::services::Services,
+    _shared: &crate::services::Services,
     sl_services: &super::super::OpenTTDSaveLoadServices,
     session_svc: &'static crate::session::Services,
     afterload_svc: &crate::afterload::sequence::Services,
@@ -757,7 +736,7 @@ fn reload_and_verify_owner_storages(
     assert_eq!(fixed.status, Ok(()));
     let reloaded_town = TOWN_POOL.get(crate::town_type::TownID::from_base(0));
     let reloaded_ind = INDUSTRY_POOL.get(crate::industry_type::IndustryID::from_base(0));
-    let reloaded_st = Station::get(shared, StationID::from_base(0));
+    let reloaded_st = Station::get(StationID::from_base(0));
     // SAFETY: Live reloaded records.
     let (town_psas, ind_psa) = unsafe {
         (
@@ -795,11 +774,11 @@ fn reload_and_verify_owner_storages(
 #[test]
 fn psac_save_clears_uncommitted_changes_and_reload_identifies_all_four_owners() {
     use super::super::OpenTTDSaveLoadServices;
+    use crate::base_station_base::STATION_POOL;
     use crate::company_type::CompanyID;
     use crate::industry::INDUSTRY_POOL;
     use crate::industry::record::fixture::TestIndustries;
     use crate::map_func::fixture::TestMap;
-    use crate::station_type::StationID;
     use crate::test_kit::{TestCompanies, TestStations};
     use crate::tile_type::TileIndex;
     use crate::town::TOWN_POOL;
@@ -810,16 +789,13 @@ fn psac_save_clears_uncommitted_changes_and_reload_identifies_all_four_owners() 
     let codec = TestCodec::new(SaveLoadVersion::SAVEGAME_VERSION);
     let (storages, towns, industries) =
         (TestStorages::new(), TestTowns::new(), TestIndustries::new());
-    let stations = TestStations::new();
-    let station_slot = stations.slot();
-    STATIONS.set(Some(stations));
+    let mut stations = TestStations::new();
     let mut companies = TestCompanies::new();
     companies.add(CompanyID::from_base(0), |_| {});
     let map = TestMap::new(6, 6).with_shared(|sh| {
         sh.local_company = local_company;
         sh.movement = &crate::test_tables::MOVEMENT;
         sh.revision = test_revision;
-        sh.station_pool = station_slot;
         sh.station_commands = station_commands;
         sh.station_catchment = catchment_services;
         sh.company_identity = company_identity;
@@ -830,7 +806,7 @@ fn psac_save_clears_uncommitted_changes_and_reload_identifies_all_four_owners() 
     let (shared, session_svc, afterload_svc) = wire_afterload_tables(&map);
 
     let tiles = [10 * 64 + 10, 12 * 64 + 12, 14 * 64 + 14].map(TileIndex::from_base);
-    let (town, ind, st) = seed_owner_entities(shared, &towns, &industries, tiles);
+    let (town, ind, st) = seed_owner_entities(shared, &towns, &industries, &mut stations, tiles);
     let sl_services = OpenTTDSaveLoadServices {
         orders: ORDERS.get(),
         shared,
@@ -841,7 +817,7 @@ fn psac_save_clears_uncommitted_changes_and_reload_identifies_all_four_owners() 
 
     TOWN_POOL.clean();
     INDUSTRY_POOL.clean();
-    STATIONS.with_borrow_mut(|s| s.as_mut().unwrap().remove(StationID::from_base(0)));
+    STATION_POOL.clean();
     STORAGE_POOL.clean();
 
     reload_and_verify_owner_storages(
@@ -852,5 +828,4 @@ fn psac_save_clears_uncommitted_changes_and_reload_identifies_all_four_owners() 
         &saved_stream,
         tiles,
     );
-    STATIONS.set(None);
 }

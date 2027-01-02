@@ -799,8 +799,7 @@ pub(crate) fn change_rating(
 /// `ScriptTown::GetAllowedNoise`: get the maximum level of noise that still can be added by
 /// airports before the town start to refuse building a new airport.
 #[expect(unsafe_code, reason = "reads the live town's noise")]
-pub(crate) fn get_allowed_noise(s: &Services, town_id: TownID) -> i64 {
-    let shared = s.command.shared;
+pub(crate) fn get_allowed_noise(_s: &Services, town_id: TownID) -> i64 {
     let Some(t) = TOWN_POOL.get_if_valid(town_id) else {
         return -1;
     };
@@ -812,7 +811,7 @@ pub(crate) fn get_allowed_noise(s: &Services, town_id: TownID) -> i64 {
     }
 
     let mut num = 0;
-    for st in Station::iterate(shared) {
+    for st in Station::iterate() {
         if std::ptr::eq(base_station_base::town(st), t)
             && base_station_base::facilities(st).test(StationFacility::Airport)
             && Airport::r#type(st) != crate::airport::AirportTypes::AT_OILRIG.to_underlying()
@@ -1205,15 +1204,8 @@ mod tests {
             AirportTypes::AT_OILRIG.to_underlying(),
         );
         add(2, here, StationFacility::Train, airport);
-        let slot = {
-            settings_game().economy.station_noise_level.set(false);
-            move |station_pool| {
-                leak(crate::services::Services {
-                    station_pool,
-                    ..crate::test_tables::SHARED
-                })
-            }
-        };
+        settings_game().economy.station_noise_level.set(false);
+        let command = leak(crate::test_tables::COMMANDS);
         let id = TownID::from_base(3);
         for (added, allowed) in [(None, 2), (Some(3), 1), (Some(4), 0), (Some(5), 0)] {
             if let Some(station) = added {
@@ -1226,13 +1218,8 @@ mod tests {
                     Airport::set_type(st, airport);
                 });
             }
-            let command = leak(crate::services::CommandServices {
-                shared: slot(stations.slot()),
-                ..crate::test_tables::COMMANDS
-            });
             assert_eq!(get_allowed_noise(&Services { command }, id), allowed);
         }
-        let command = leak(crate::test_tables::COMMANDS);
         assert_eq!(
             get_allowed_noise(&Services { command }, TownID::from_base(4)),
             -1

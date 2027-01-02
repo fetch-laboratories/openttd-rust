@@ -112,8 +112,8 @@ fn pre_destructor(v: VehicleRef, vs: &VehicleServices) {
     let visits = vs.visits();
     let maintenance = maintenance::Services::of(vs);
 
-    if Station::is_valid_id(visits.shared, v.last_station_visited()) {
-        let st = Station::get(visits.shared, v.last_station_visited());
+    if Station::is_valid_id(v.last_station_visited()) {
+        let st = Station::get(v.last_station_visited());
         // SAFETY: The live station's queue, whose removed node nothing uses again.
         unsafe { crate::station_service::loading_vehicles_remove(st, v.0.as_ptr()) };
 

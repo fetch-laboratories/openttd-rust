@@ -1451,25 +1451,6 @@ pub(crate) mod fixture {
             index
         }
 
-        /// Clear slot `index` if it holds a live shell, updating `items` and `first_free`.
-        /// Matches `PoolCore::free_item` by leaving `first_unused` unchanged.
-        #[expect(
-            unsafe_code,
-            reason = "clears a slot in the uniquely borrowed TestPool descriptor"
-        )]
-        pub(crate) fn remove(&mut self, index: usize) {
-            // SAFETY: `&mut self` grants unique access to the descriptor.
-            let descriptor = unsafe { &mut *self.descriptor_mut() };
-            if index < descriptor.slots.len() && !descriptor.slots[index].shell.is_null() {
-                descriptor.slots[index] = PoolSlot {
-                    shell: null_mut(),
-                    record: null_mut(),
-                };
-                descriptor.first_free = descriptor.first_free.min(index);
-                descriptor.items -= 1;
-            }
-        }
-
         /// Remove all slots and reset `first_unused`, `first_free`, `items`, and `checked`.
         #[expect(
             unsafe_code,

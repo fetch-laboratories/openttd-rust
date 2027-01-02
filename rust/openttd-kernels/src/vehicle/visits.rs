@@ -42,7 +42,7 @@ use crate::services_assert::{native_assert, not_reached};
 use crate::settings_type::settings_client;
 use crate::ship_control::{Ship, Tables, update_cache};
 use crate::station_base::{GoodsEntry, goods_link_graph, goods_node};
-use crate::station_service::{Links, Loading, World, has_rating, prepare_unload};
+use crate::station_service::{Links, Loading, has_rating, prepare_unload};
 use crate::station_type::StationAnimationTrigger;
 use crate::station_type::StationID;
 use crate::station_type::StationRandomTrigger;
@@ -83,8 +83,6 @@ crate::abi::service_table! {
         pub refit: &'static refit::Services = &refit::Services::TEST_TABLE,
         /// The shared table.
         pub shared: &'static SharedServices = &crate::test_tables::SHARED,
-        /// The station table.
-        pub station: &'static World = &crate::test_tables::STATION_WORLD,
     }
 }
 impl Services {
@@ -95,12 +93,12 @@ impl Services {
         self.refit.common.orders
     }
     /// `Station::GetIfValid`.
-    fn station_if_valid(&self, id: StationID) -> *mut BaseStation {
-        Station::get_if_valid(self.shared, id)
+    fn station_if_valid(id: StationID) -> *mut BaseStation {
+        Station::get_if_valid(id)
     }
     /// `Station::Get(id)`.
-    fn station_base(&self, id: StationID) -> *mut BaseStation {
-        Station::get(self.shared, id)
+    fn station_base(id: StationID) -> *mut BaseStation {
+        Station::get(id)
     }
 }
 
@@ -140,9 +138,9 @@ pub(crate) struct IncreaseStats {
     unsafe_code,
     reason = "reads and merges live link graphs from LINKGRAPH_POOL"
 )]
-pub(crate) fn increase_stats(s: &Services, a: IncreaseStats) {
+pub(crate) fn increase_stats(_s: &Services, a: IncreaseStats) {
     let st = a.st;
-    let st2 = s.station_base(a.next_station_id);
+    let st2 = Services::station_base(a.next_station_id);
     let first_id = goods_link_graph(st, a.cargo);
     let second_id = goods_link_graph(st2, a.cargo);
     let mut lg = std::ptr::null_mut();
@@ -178,13 +176,13 @@ pub(crate) fn increase_stats(s: &Services, a: IncreaseStats) {
                 witness::hit(witness::VISITS_GRAPH_MERGE_SECOND);
                 linkgraph_schedule::dequeue(lg);
                 // SAFETY: As above.
-                unsafe { LinkGraph::merge(lg2, lg, s.shared) }; // Updates GoodsEntries of lg
+                unsafe { LinkGraph::merge(lg2, lg) }; // Updates GoodsEntries of lg
                 lg = lg2;
             } else {
                 witness::hit(witness::VISITS_GRAPH_MERGE_FIRST);
                 linkgraph_schedule::dequeue(lg2);
                 // SAFETY: As above.
-                unsafe { LinkGraph::merge(lg, lg2, s.shared) }; // Updates GoodsEntries of lg2
+                unsafe { LinkGraph::merge(lg, lg2) }; // Updates GoodsEntries of lg2
             }
         }
     }
@@ -515,7 +513,7 @@ impl Refresher {
             .view()
             .get_destination()
             .to_station_id();
-        let st = s.station_if_valid(
+        let st = Services::station_if_valid(
             span.order(usize::from(cur.base()))
                 .view()
                 .get_destination()
@@ -527,7 +525,7 @@ impl Refresher {
         {
             return;
         }
-        let st_to = s.station_base(next_station);
+        let st_to = Services::station_base(next_station);
         for cargo in 0..CargoType::NUM_CARGO.base() {
             /* Refresh the link and give it a minimum capacity. */
 
@@ -819,7 +817,11 @@ pub(crate) fn cancel_reservation(
     clippy::cast_sign_loss,
     reason = "CalcPercentVehicleFilled returns its `uint` and `int` quotients as `uint8_t`"
 )]
-pub(crate) fn percent_filled(front: VehicleRef, colour: Option<&mut StringID>, s: &Services) -> u8 {
+pub(crate) fn percent_filled(
+    front: VehicleRef,
+    colour: Option<&mut StringID>,
+    _s: &Services,
+) -> u8 {
     let mut count = 0_i32;
     let mut max = 0_i32;
     let mut cars = 0_i32;
@@ -829,7 +831,7 @@ pub(crate) fn percent_filled(front: VehicleRef, colour: Option<&mut StringID>, s
     let is_loading = front.current_order().is_type(OrderType::OT_LOADING);
 
     /* The station may be nullptr when the (colour) string does not need to be set. */
-    let st = s.station_if_valid(front.last_station_visited());
+    let st = Services::station_if_valid(front.last_station_visited());
     native_assert!(colour.is_none() || (!st.is_null() && is_loading));
 
     let order_no_load = is_loading && front.current_order().load_type() == OrderLoadType::NoLoad;
@@ -903,7 +905,7 @@ pub(crate) fn begin_loading(v: VehicleRef, s: &Services) {
             || v.current_order().unload_type() != OrderUnloadType::NoUnload)
     {
         increase_vehicle_stats(
-            s.station_base(v.last_loading_station()),
+            Services::station_base(v.last_loading_station()),
             v,
             v.last_station_visited(),
             travel_time as u32,
@@ -911,7 +913,7 @@ pub(crate) fn begin_loading(v: VehicleRef, s: &Services) {
         );
     }
 
-    prepare_unload(v, s.station, s.loading);
+    prepare_unload(v, s.loading);
 
     let index = WindowNumber::from(v.index());
     set_window_dirty(
@@ -926,8 +928,8 @@ pub(crate) fn begin_loading(v: VehicleRef, s: &Services) {
     );
 
     crate::station_base::mark_tiles_dirty(
-        s.station.shared(),
-        s.station_base(v.last_station_visited()),
+        s.shared,
+        Services::station_base(v.last_station_visited()),
         true,
     );
     v.set_cur_speed(0);
@@ -977,7 +979,7 @@ pub(crate) fn leave_station(v: VehicleRef, s: &Services) {
     }
 
     crate::orders::make_leave_station(v);
-    let st = s.station_base(v.last_station_visited());
+    let st = Services::station_base(v.last_station_visited());
     cancel_reservation(v, StationID::Invalid, st, s);
     // SAFETY: The live station's queue owner; the vehicle's record is its key.
     unsafe { crate::station_service::loading_vehicles_remove(st, v.0.as_ptr()) };

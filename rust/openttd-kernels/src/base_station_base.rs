@@ -5,21 +5,20 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-//! The base station record of `base_station_base.h` and the station pool's statics.
+//! The base station record of `base_station_base.h` and the station pool (`STATION_POOL`).
 //!
-//! [`BaseStation`] is one Rust allocation beside each native `Station` or `Waypoint` shell: the
-//! members of `BaseStation`, `Station` and `Waypoint` that both languages read in place, then the
-//! loading queue and the catchment, which only Rust reaches. It owns its strings and vectors and
-//! each cargo's packets and flows (`GoodsEntry::data`). The first member of the shell's
-//! `BaseStation` creates it, binds it at the shell's pool index and frees it after every other
-//! member, so an ID resolves to a live record with loads alone from the start of construction to
-//! the end of destruction, in cleaning too.
+//! [`BaseStation`] is its own pool item in [`STATION_POOL`] (`RecordPool<BaseStation>`, no C++
+//! shell): its declared prefix (`Members` / `OpenTTDBaseStation`) holds the members of
+//! `BaseStation`, `Station` and `Waypoint` that both languages read in place, followed by
+//! Rust-only state (the loading queue, catchment, and private construction kind `is_waypoint`).
+//! It owns its strings and vectors and each cargo's packets and flows (`GoodsEntry::data`).
+//! `PoolRecord::on_clean` empties every `StationCargoList` on `CleanPool()` strictly before
+//! `Drop` clears goods data so `CleanPool()` never reads freed `CargoPacket`s.
 //!
 //! A record pointer is a live record, serialized by the game-state mutex for the synchronous
 //! call. Each member access is one field-sized load or store at the original's observation
 //! point; no Rust reference to a record is kept across a call that can rename, delete or
-//! reenter. `shell` stays the native identity of the members and operations C++ keeps.
-//! One pool serves stations and waypoints: [`BaseStation`]'s statics take both,
+//! reenter. One pool serves stations and waypoints: [`BaseStation`]'s statics take both,
 //! [`Station`]'s and [`Waypoint`]'s only their own kind.
 
 use crate::cargo_type::{CargoType, CargoTypes};
@@ -30,17 +29,17 @@ use crate::industrytype::NativeVec;
 use crate::map_func::World;
 use crate::newgrf_roadstop::RoadStopSpec;
 use crate::newgrf_station::StationSpec;
-use crate::pool::TypedPool;
+use crate::pool::{PoolCore, RecordPool};
 use crate::raw_field::{record_accessors, write_field};
 use crate::roadstop_base::RoadStop;
-use crate::services::{ByteSpan, Services};
+use crate::services::ByteSpan;
 use crate::services_assert::native_assert;
 use crate::station::{Catchment, StationRect};
 use crate::station_base::{Airport, GoodsEntry};
 use crate::station_service::QueueEntry;
 use crate::station_type::{
-    BaseStationShell, StationAnimationTriggers, StationFacilities, StationFacility,
-    StationHadVehicleOfType, StationID, StationRandomTriggers,
+    StationAnimationTriggers, StationFacilities, StationFacility, StationHadVehicleOfType,
+    StationID, StationRandomTriggers,
 };
 use crate::strings_type::StringID;
 use crate::tile_type::TileIndex;
@@ -128,9 +127,7 @@ crate::abi::shared_records! {
     /// a station `Waypoint`'s.
     #[derive(Debug)]
     "OpenTTDBaseStation" ["base_station"] => pub struct Members {
-        /// The native shell, which owns and binds this record.
-        pub shell: *mut BaseStationShell => "BaseStation *",
-        /// `BaseStation::index`, written once by the shell's constructor.
+        /// `BaseStation::index`, the item's slot in `STATION_POOL`.
         pub index: StationID => "StationID",
         /// Base tile of the station.
         pub xy: TileIndex => "TileIndex",
@@ -232,16 +229,19 @@ pub struct BaseStation {
     pub(crate) queue: Vec<*mut QueueEntry>,
     /// The catchment and the delivery list.
     pub(crate) catchment: Catchment,
+    /// Concrete construction kind (`false` for `Station`, `true` for `Waypoint`), matching
+    /// original C++ virtual destructor dispatch (`~Station()` vs `~Waypoint()`) even if a
+    /// damaged or partial save mutates `facilities`. Outside `declared_prefix!`.
+    pub(crate) is_waypoint: bool,
 }
 crate::abi::declared_prefix!(BaseStation { members: Members });
 
 impl Default for BaseStation {
-    /// The original's member initialisers, with no shell and the invalid index.
+    /// The original's member initialisers, with the invalid index and `Station` kind.
     fn default() -> Self {
         let no_area = TileArea::new(TileIndex::INVALID_TILE, 0, 0);
         Self {
             members: Members {
-                shell: std::ptr::null_mut(),
                 index: StationID::Invalid,
                 xy: TileIndex::INVALID_TILE,
                 string_id: StringID::INVALID_STRING_ID,
@@ -285,17 +285,29 @@ impl Default for BaseStation {
             },
             queue: Vec::new(),
             catchment: Catchment::default(),
+            is_waypoint: false,
         }
     }
 }
 
-#[cfg(test)]
 impl BaseStation {
-    /// A new shell's record as its constructor leaves it, for a test pool.
-    pub(crate) fn fixture(shell: *mut BaseStationShell, index: StationID) -> Self {
+    /// `Station::Station(tile)` at `index`, with original member initialisers.
+    pub(crate) fn new_station(index: StationID, tile: TileIndex) -> Self {
         let mut st = Self::default();
-        (st.members.shell, st.members.index) = (shell, index);
+        st.members.index = index;
+        st.members.xy = tile;
+        st.is_waypoint = false;
         st
+    }
+
+    /// `Waypoint::Waypoint(tile)` at `index`, with `StationFacility::Waypoint` set.
+    pub(crate) fn new_waypoint(index: StationID, tile: TileIndex) -> Self {
+        let mut wp = Self::default();
+        wp.members.index = index;
+        wp.members.xy = tile;
+        wp.members.facilities = StationFacilities::from_element(StationFacility::Waypoint);
+        wp.is_waypoint = true;
+        wp
     }
 }
 
@@ -306,38 +318,17 @@ impl Drop for BaseStation {
     )]
     fn drop(&mut self) {
         for ge in &mut self.members.goods {
-            // SAFETY: The record owns each entry's data. The shell's destruction has emptied
-            // the lists, so no packet is reached here.
+            // SAFETY: The record owns each entry's data. Ordinary destruction has truncated
+            // packets and `on_clean_base_station` has emptied each `StationCargoList` on
+            // `CleanPool()`, so no freed packet is reached here.
             unsafe { GoodsEntry::clear_data(ge) };
         }
         for entry in self.queue.drain(..) {
             // SAFETY: The record uniquely owns each live, individually allocated entry. Native
-            // aliases have ended before the shell's destruction.
+            // aliases have ended before destruction.
             unsafe { drop(Box::from_raw(entry)) };
         }
     }
-}
-
-/// A new shell's record, at the original's member initialisers. The shell's constructor writes
-/// `shell` and `index` and binds it.
-#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_base_station_new() -> *mut BaseStation {
-    Box::into_raw(Box::default())
-}
-
-/// Delete a shell's record, after the shell retired it.
-///
-/// # Safety
-/// `st` is a live result of `openttd_rust_base_station_new`, deleted once, after its last access.
-#[expect(
-    unsafe_code,
-    reason = "exports an unmangled C ABI symbol and frees a Rust owner"
-)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_base_station_delete(st: *mut BaseStation) {
-    // SAFETY: The caller deletes each record exactly once, after its last access.
-    unsafe { drop(Box::from_raw(st)) };
 }
 
 record_accessors! {
@@ -710,19 +701,9 @@ fn fill_cached_name(st: *mut BaseStation) {
     unsafe { *cached_name(st).0 = NativeVec::from_vec(text) };
 }
 
-/// `BaseStation::GetCachedName`, for C++'s windows and string formatting.
-///
-/// # Safety
-/// `st` is a live record.
-#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_station_cached_name(st: *mut BaseStation) -> ByteSpan {
-    get_cached_name(st)
-}
-
 /// `ClearAllStationCachedNames`.
-pub(crate) fn clear_all_station_cached_names(s: &(impl StationPoolSource + ?Sized)) {
-    for st in BaseStation::iterate(s) {
+pub(crate) fn clear_all_station_cached_names() {
+    for st in BaseStation::iterate() {
         clear_cached_name(st);
     }
 }
@@ -730,8 +711,8 @@ pub(crate) fn clear_all_station_cached_names(s: &(impl StationPoolSource + ?Size
 /// `ClearAllStationCachedNames`, for C++.
 #[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_station_clear_cached_names(s: &Services) {
-    clear_all_station_cached_names(s);
+pub extern "C" fn openttd_rust_station_clear_cached_names() {
+    clear_all_station_cached_names();
 }
 
 /// `BaseStation::IsInUse`: check whether the base station currently is in use;
@@ -764,80 +745,108 @@ pub(crate) fn before_add_rect_test(
     unsafe { &mut *rect(st) }.before_add_rect(tile, w, h, StationRectMode::ADD_TEST, &c)
 }
 
-crate::pool::pool_id!(StationID);
-
-/// Typed view of the station pool: its slots hold each shell and its record.
-pub(crate) type Pool = TypedPool<StationID, BaseStation, BaseStationShell>;
-
-/// A table that reaches the station pool's descriptor.
-pub(crate) trait StationPoolSource {
-    /// `_station_pool`, read in place.
-    fn station_pool(&self) -> Pool;
-}
-
-impl StationPoolSource for Pool {
-    fn station_pool(&self) -> Pool {
-        *self
+/// `Station::~Station()`'s `if (CleaningPool())` hook, invoked by [`PoolCore::clean`] while
+/// `item` is still live and bound, strictly before `BaseStation::drop` runs `GoodsEntry::clear_data`.
+/// Dispatches on private construction kind `is_waypoint`, matching original C++ virtual dispatch.
+#[expect(
+    unsafe_code,
+    reason = "empties each StationCargoList before BaseStation::drop clears goods data during CleanPool"
+)]
+unsafe fn on_clean_base_station(item: *mut BaseStation) {
+    // SAFETY: `destroy_record` passes a live, bound item of `STATION_POOL`.
+    if unsafe { (*item).is_waypoint } {
+        return;
+    }
+    for cargo in (0..CargoType::NUM_CARGO.base()).map(CargoType::from_base) {
+        let list = GoodsEntry::cargo(goods(item, cargo));
+        if !list.is_null() {
+            // SAFETY: The goods entry's live list; no other reference covers it.
+            unsafe { (*list).on_clean_pool() };
+        }
     }
 }
 
-impl StationPoolSource for Services {
-    #[expect(unsafe_code, reason = "the table's stable native descriptor member")]
-    fn station_pool(&self) -> Pool {
-        // SAFETY: The table binds the address of the pool's process-lifetime descriptor.
-        unsafe { Pool::from_descriptor(*self.station_pool) }
-    }
+crate::pool::pool_record!(
+    BaseStation,
+    StationID(u16),
+    "Station",
+    32,
+    index: members.index,
+    on_clean: on_clean_base_station
+);
+
+/// `_station_pool`: the process-wide pool of stations and waypoints (`StationPool`, `Tcache = false`).
+pub(crate) static STATION_POOL: RecordPool<BaseStation> = RecordPool::new();
+
+/// The station pool's core, for C++'s read-only `RustPoolView` and `PoolBase::Clean`.
+#[expect(unsafe_code, reason = "exports the pool core under its C name")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_station_pool() -> *mut PoolCore {
+    STATION_POOL.core()
+}
+
+/// `new Station(tile)`: allocate a `Station` in [`STATION_POOL`].
+pub(crate) fn new_station(tile: TileIndex) -> *mut BaseStation {
+    STATION_POOL.allocate(|index| BaseStation::new_station(index, tile))
+}
+
+/// `new (index) Station(tile)`: indexed save/load allocation in [`STATION_POOL`].
+pub(crate) fn new_station_at(
+    index: StationID,
+    tile: TileIndex,
+) -> Result<*mut BaseStation, String> {
+    STATION_POOL.allocate_at(index, |index| BaseStation::new_station(index, tile))
+}
+
+/// `new Waypoint(tile)`: allocate a `Waypoint` in [`STATION_POOL`].
+pub(crate) fn new_waypoint(tile: TileIndex) -> *mut BaseStation {
+    STATION_POOL.allocate(|index| BaseStation::new_waypoint(index, tile))
+}
+
+/// `new (index) Waypoint(tile)`: indexed save/load allocation in [`STATION_POOL`].
+pub(crate) fn new_waypoint_at(
+    index: StationID,
+    tile: TileIndex,
+) -> Result<*mut BaseStation, String> {
+    STATION_POOL.allocate_at(index, |index| BaseStation::new_waypoint(index, tile))
 }
 
 /// The pool statics `BaseStation` inherits, over stations and waypoints alike.
 impl BaseStation {
     /// `BaseStation::Get(index)`: the record at `index`, which the pool asserts is below its
     /// extent; null in a free slot.
-    #[expect(unsafe_code, reason = "reads the live pool descriptor")]
-    pub(crate) fn get(s: &(impl StationPoolSource + ?Sized), index: StationID) -> *mut Self {
-        // SAFETY: The process-lifetime descriptor, under the module's contract.
-        unsafe { s.station_pool().get(index) }
+    pub(crate) fn get(index: StationID) -> *mut Self {
+        STATION_POOL.get(index)
     }
 
     /// `BaseStation::GetIfValid(index)`, null where there is none.
-    #[expect(unsafe_code, reason = "reads the live pool descriptor slot")]
-    pub(crate) fn get_if_valid(
-        s: &(impl StationPoolSource + ?Sized),
-        index: StationID,
-    ) -> *mut Self {
-        // SAFETY: The process-lifetime descriptor, under the module's contract.
-        unsafe { s.station_pool().record(index) }
+    pub(crate) fn get_if_valid(index: StationID) -> *mut Self {
+        STATION_POOL
+            .get_if_valid(index)
+            .unwrap_or(std::ptr::null_mut())
     }
 
     /// `BaseStation::GetByTile(tile)`: get the base station belonging to a specific tile.
     pub(crate) fn get_by_tile(world: &World<'_>, tile: TileIndex) -> *mut Self {
-        Self::get(world.shared, world.get_station_index(tile))
+        Self::get(world.get_station_index(tile))
     }
 
     /// `BaseStation::GetNumItems()`.
-    #[expect(unsafe_code, reason = "reads the live pool descriptor")]
-    pub(crate) fn get_num_items(s: &(impl StationPoolSource + ?Sized)) -> usize {
-        // SAFETY: The process-lifetime descriptor, under the module's contract.
-        unsafe { s.station_pool().num_items() }
+    pub(crate) fn get_num_items() -> usize {
+        STATION_POOL.num_items()
     }
 
     /// `BaseStation::CanAllocateItem(n)`: whether `n` more stations fit, recording the assertion
-    /// credit in the descriptor as `RustPool::CanAllocate` does.
-    #[expect(unsafe_code, reason = "updates the live pool descriptor's credit")]
-    pub(crate) fn can_allocate_item(s: &(impl StationPoolSource + ?Sized), n: usize) -> bool {
-        // SAFETY: The process-lifetime descriptor, mutated only under the game-state mutex.
-        unsafe { s.station_pool().can_allocate(n) }
+    /// credit in the descriptor as `Pool::CanAllocate` does.
+    pub(crate) fn can_allocate_item(n: usize) -> bool {
+        STATION_POOL.can_allocate(n)
     }
 
     /// `BaseStation::Iterate()`: each record in ascending ID order. Each step rereads the
     /// pool's extent and slots after the previous item's body returned, so the body may delete
     /// the item it visits.
-    #[expect(unsafe_code, reason = "iterates the live pool descriptor")]
-    pub(crate) fn iterate(
-        s: &(impl StationPoolSource + ?Sized),
-    ) -> impl Iterator<Item = *mut Self> {
-        // SAFETY: The process-lifetime descriptor; each step's reads end before the body runs.
-        unsafe { s.station_pool().iter() }.map(|(_, _, record)| record)
+    pub(crate) fn iterate() -> impl Iterator<Item = *mut Self> {
+        STATION_POOL.iter()
     }
 }
 
@@ -855,7 +864,7 @@ pub(crate) type Waypoint = SpecializedStation<true>;
 /// and no waypoint.
 #[must_use]
 pub fn is_station(index: StationID) -> bool {
-    Station::is_expected(Station::get(crate::services_assert::shared(), index))
+    Station::is_expected(Station::get(index))
 }
 
 impl<const IS_WAYPOINT: bool> SpecializedStation<IS_WAYPOINT> {
@@ -865,23 +874,18 @@ impl<const IS_WAYPOINT: bool> SpecializedStation<IS_WAYPOINT> {
     }
 
     /// `IsValidID(index)`: whether `index` is a valid index for a station of this type.
-    pub(crate) fn is_valid_id(s: &(impl StationPoolSource + ?Sized), index: StationID) -> bool {
-        !Self::get_if_valid(s, index).is_null()
+    pub(crate) fn is_valid_id(index: StationID) -> bool {
+        !Self::get_if_valid(index).is_null()
     }
 
     /// `Get(index)`: the record at `index`. It asserts the pool's extent, not the type.
-    #[expect(unsafe_code, reason = "reads the live pool descriptor")]
-    pub(crate) fn get(s: &(impl StationPoolSource + ?Sized), index: StationID) -> *mut BaseStation {
-        // SAFETY: The process-lifetime descriptor, under the module's contract.
-        unsafe { s.station_pool().get(index) }
+    pub(crate) fn get(index: StationID) -> *mut BaseStation {
+        BaseStation::get(index)
     }
 
     /// `GetIfValid(index)`: the station if the index is a valid index for this type, else null.
-    pub(crate) fn get_if_valid(
-        s: &(impl StationPoolSource + ?Sized),
-        index: StationID,
-    ) -> *mut BaseStation {
-        let st = BaseStation::get_if_valid(s, index);
+    pub(crate) fn get_if_valid(index: StationID) -> *mut BaseStation {
+        let st = BaseStation::get_if_valid(index);
         if st.is_null() || !Self::is_expected(st) {
             return std::ptr::null_mut();
         }
@@ -891,7 +895,7 @@ impl<const IS_WAYPOINT: bool> SpecializedStation<IS_WAYPOINT> {
     /// `GetByTile(tile)`: the station of this type belonging to a specific tile, else null.
     #[must_use]
     pub fn get_by_tile(world: &World<'_>, tile: TileIndex) -> *mut BaseStation {
-        Self::get_if_valid(world.shared, world.get_station_index(tile))
+        Self::get_if_valid(world.get_station_index(tile))
     }
 
     /// `From(st)`: assert that a base station is of this type.
@@ -902,25 +906,178 @@ impl<const IS_WAYPOINT: bool> SpecializedStation<IS_WAYPOINT> {
 
     /// `Iterate()`: each valid station of this type, as [`BaseStation::iterate`]; the type is
     /// tested at the step that reaches the slot.
-    pub(crate) fn iterate(
-        s: &(impl StationPoolSource + ?Sized),
-    ) -> impl Iterator<Item = *mut BaseStation> {
-        BaseStation::iterate(s).filter(|&st| Self::is_expected(st))
+    pub(crate) fn iterate() -> impl Iterator<Item = *mut BaseStation> {
+        BaseStation::iterate().filter(|&st| Self::is_expected(st))
     }
 
     /// The item of this type a save's reference number names: `Ok(null)` for zero, and the
     /// whole index, tested before it narrows, where it is not valid.
     #[expect(unsafe_code, reason = "reads the live pool descriptor slot")]
-    pub(crate) fn resolve_saveload_ref(
-        s: &(impl StationPoolSource + ?Sized),
-        raw_ref: usize,
-    ) -> Result<*mut BaseStation, usize> {
-        // SAFETY: The process-lifetime descriptor, under the module's contract.
-        let st = unsafe { s.station_pool().resolve_saveload_record(raw_ref) }?;
+    pub(crate) fn resolve_saveload_ref(raw_ref: usize) -> Result<*mut BaseStation, usize> {
+        // SAFETY: `STATION_POOL` is never freed, under the module's contract.
+        let st = unsafe { STATION_POOL.view().resolve_saveload_record(raw_ref) }?;
         if !st.is_null() && !Self::is_expected(st) {
             return Err(raw_ref - 1);
         }
         Ok(st)
+    }
+}
+
+/// Test fixture owning [`STATION_POOL`] for a test's lifetime.
+#[cfg(test)]
+pub(crate) mod fixture {
+    use super::{BaseStation, STATION_POOL, set_owner, set_xy};
+    use crate::company_type::Owner;
+    use crate::pool::{PoolCore, RecordPool};
+    use crate::station_type::StationID;
+    use crate::tile_type::TileIndex;
+
+    /// RAII guard over [`STATION_POOL`]: asserts the pool starts empty and cleans it on drop.
+    #[must_use]
+    pub(crate) struct TestStations {
+        pool: &'static RecordPool<BaseStation>,
+        saved_assertions: Option<bool>,
+    }
+
+    impl TestStations {
+        /// Require an empty [`STATION_POOL`] and return a guard that cleans it on drop.
+        pub(crate) fn new() -> Self {
+            assert_eq!(
+                STATION_POOL.num_items(),
+                0,
+                "STATION_POOL must be empty before TestStations::new()"
+            );
+            Self {
+                pool: &STATION_POOL,
+                saved_assertions: None,
+            }
+        }
+
+        /// Require an empty [`STATION_POOL`] and enable pool assertions for the guard's lifetime.
+        #[expect(
+            unsafe_code,
+            reason = "toggles assertions on STATION_POOL descriptor for tests"
+        )]
+        pub(crate) fn with_assertions() -> Self {
+            let mut guard = Self::new();
+            // SAFETY: `STATION_POOL` is a process-wide static; the test runner isolates tests.
+            let desc = unsafe { PoolCore::descriptor(guard.pool.core()) };
+            // SAFETY: Single-threaded test access to the descriptor.
+            let prev = unsafe { (*desc).assertions };
+            // SAFETY: As above.
+            unsafe {
+                (*desc).assertions = true;
+                (*desc).checked = 0;
+            }
+            guard.saved_assertions = Some(prev);
+            guard
+        }
+
+        /// Allocate station `id` (`is_waypoint = false`), apply `edit` to its record, and return it.
+        pub(crate) fn add(
+            &mut self,
+            id: StationID,
+            edit: impl FnOnce(*mut BaseStation),
+        ) -> *mut BaseStation {
+            let record = self
+                .pool
+                .allocate_at(id, |index| {
+                    BaseStation::new_station(index, TileIndex::INVALID_TILE)
+                })
+                .expect("valid free station slot");
+            edit(record);
+            record
+        }
+
+        /// Allocate waypoint `id` (`is_waypoint = true`, `StationFacility::Waypoint` set), apply
+        /// `edit` to its record, and return it.
+        pub(crate) fn add_waypoint(
+            &mut self,
+            id: StationID,
+            edit: impl FnOnce(*mut BaseStation),
+        ) -> *mut BaseStation {
+            let record = self
+                .pool
+                .allocate_at(id, |index| {
+                    BaseStation::new_waypoint(index, TileIndex::INVALID_TILE)
+                })
+                .expect("valid free waypoint slot");
+            edit(record);
+            record
+        }
+
+        /// Replace any existing record at `id` with a fresh default station modified by `edit`.
+        #[expect(
+            unsafe_code,
+            reason = "deletes a replaced test station from STATION_POOL"
+        )]
+        pub(crate) fn set(
+            &mut self,
+            id: StationID,
+            edit: impl FnOnce(*mut BaseStation),
+        ) -> *mut BaseStation {
+            if let Some(prev) = self.pool.get_if_valid(id) {
+                // SAFETY: `prev` is a live item in `self.pool`, not read after deletion.
+                unsafe { self.pool.delete(prev) };
+            }
+            self.add(id, edit)
+        }
+
+        /// Delete station `id` from [`STATION_POOL`] if live (raw pool deletion).
+        #[expect(unsafe_code, reason = "deletes a live test station from STATION_POOL")]
+        pub(crate) fn remove(&mut self, id: StationID) {
+            if let Some(existing) = self.pool.get_if_valid(id) {
+                // SAFETY: `existing` is a live item in `self.pool`, not read after deletion.
+                unsafe { self.pool.delete(existing) };
+            }
+        }
+
+        /// Clean [`STATION_POOL`] immediately.
+        pub(crate) fn clear(&mut self) {
+            self.pool.clean();
+        }
+
+        /// A fresh guard holding station `id` alone, modified by `edit`, and its record.
+        pub(crate) fn one(
+            id: StationID,
+            edit: impl FnOnce(*mut BaseStation),
+        ) -> (Self, *mut BaseStation) {
+            let mut stations = Self::new();
+            let record = stations.add(id, edit);
+            (stations, record)
+        }
+
+        /// [`Self::one`] with a sign at `xy`, owned by `owner`, and a rating of 200 for cargo 0.
+        pub(crate) fn rated(
+            id: StationID,
+            xy: TileIndex,
+            owner: Owner,
+        ) -> (Self, *mut BaseStation) {
+            Self::one(id, |st| {
+                set_xy(st, xy);
+                set_owner(st, owner);
+                crate::station_service::fixture::rate(st, 200);
+            })
+        }
+    }
+
+    impl Drop for TestStations {
+        #[expect(
+            unsafe_code,
+            reason = "resets checked credit and restores assertions flag on STATION_POOL descriptor"
+        )]
+        fn drop(&mut self) {
+            self.pool.clean();
+            // SAFETY: `STATION_POOL` is never freed; clean up credit and assertions flag.
+            let desc = unsafe { PoolCore::descriptor(self.pool.core()) };
+            // SAFETY: Single-threaded test teardown of the descriptor.
+            unsafe {
+                (*desc).checked = 0;
+                if let Some(prev) = self.saved_assertions {
+                    (*desc).assertions = prev;
+                }
+            }
+        }
     }
 }
 

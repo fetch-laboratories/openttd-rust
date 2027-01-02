@@ -6,7 +6,7 @@
 
 use super::{ROAD, STNS};
 use crate::base_station_base::{
-    BaseStation, SpecializedStation, Station, Waypoint, add_facilities, goods, index, set_xy,
+    BaseStation, SpecializedStation, Station, Waypoint, add_facilities, goods, index,
 };
 use crate::cargo_storage::CargoPacket;
 use crate::cargo_type::CargoType;
@@ -22,18 +22,16 @@ use crate::saveload::{
     OpenTTDSaveLoadServices, SL_STATUS_CORRUPT, SLRefType, SaveLoadAction, SaveLoadVersion,
     int_to_reference,
 };
-use crate::services::Services;
 use crate::station_base::GoodsEntry;
-use crate::station_cmd::CommandServicesTable;
 use crate::station_service::{
     loading_vehicles_begin, loading_vehicles_next, loading_vehicles_value,
 };
 use crate::station_type::{StationFacilities, StationFacility, StationID};
-use crate::test_kit::{TestStations, leak};
+use crate::test_kit::TestStations;
 use crate::tile_type::TileIndex;
 use crate::vehicle_base::VehicleRecord;
 use crate::vehicle_type::{VehicleID, VehicleType};
-use std::cell::{Cell, RefCell};
+use std::cell::Cell;
 use std::ptr;
 
 /// Load a sparse table of stops, each an index, a tile and the reference to the next stop.
@@ -136,11 +134,11 @@ fn road_stop_references_resolve_through_the_pool() {
 }
 
 /// The indices `T::Iterate()` visits, and those of 0 to 4 for which `T::IsValidID` holds.
-fn seen<const IS_WAYPOINT: bool>(s: &crate::services::Services) -> (Vec<u16>, Vec<u16>) {
+fn seen<const IS_WAYPOINT: bool>() -> (Vec<u16>, Vec<u16>) {
     let valid =
-        |&id: &u16| SpecializedStation::<IS_WAYPOINT>::is_valid_id(s, StationID::from_base(id));
+        |&id: &u16| SpecializedStation::<IS_WAYPOINT>::is_valid_id(StationID::from_base(id));
     (
-        SpecializedStation::<IS_WAYPOINT>::iterate(s)
+        SpecializedStation::<IS_WAYPOINT>::iterate()
             .map(|st| index(st).base())
             .collect(),
         (0..5).filter(valid).collect(),
@@ -161,21 +159,18 @@ fn station_references_and_statics_tell_stations_from_waypoints() {
     let first = add(0, StationFacility::Train);
     let waypoint = add(2, StationFacility::Waypoint);
     let last = add(3, StationFacility::Train);
-    let shared = crate::services::Services {
-        station_pool: stations.slot(),
-        ..crate::test_tables::SHARED
-    };
-    assert_eq!(seen::<false>(&shared), (vec![0, 3], vec![0, 3]));
-    assert_eq!(seen::<true>(&shared), (vec![2], vec![2]));
+    let shared = crate::test_tables::SHARED;
+    assert_eq!(seen::<false>(), (vec![0, 3], vec![0, 3]));
+    assert_eq!(seen::<true>(), (vec![2], vec![2]));
     assert_eq!(
-        BaseStation::iterate(&shared).collect::<Vec<_>>(),
+        BaseStation::iterate().collect::<Vec<_>>(),
         [first, waypoint, last]
     );
     let two = StationID::from_base(2);
-    assert_eq!(Waypoint::get_if_valid(&shared, two), waypoint);
-    assert_eq!(Station::get_if_valid(&shared, two), ptr::null_mut());
+    assert_eq!(Waypoint::get_if_valid(two), waypoint);
+    assert_eq!(Station::get_if_valid(two), ptr::null_mut());
     // `Get` asserts the extent, not the kind.
-    assert_eq!(Station::get(&shared, two), waypoint);
+    assert_eq!(Station::get(two), waypoint);
 
     let codec = TestCodec::new(SaveLoadVersion::SAVEGAME_VERSION);
     let mut services = codec.services();
@@ -203,41 +198,11 @@ fn station_references_and_statics_tell_stations_from_waypoints() {
     }
 }
 
-#[cfg(test)] // tools/test-kernel-state.py reads this file without its parent.
-thread_local! {
-    /// The station pool of a test of `STNS`.
-    static STATIONS: RefCell<Option<TestStations>> = const { RefCell::new(None) };
-}
-
-/// `new (index) Station(tile)` in the fixture pool.
-extern "C" fn new_station_at(index: StationID, tile: TileIndex) -> *mut BaseStation {
-    STATIONS.with_borrow_mut(|stations| {
-        let stations = stations.as_mut().expect("fixture pool");
-        stations.add(index, |st| set_xy(st, tile))
-    })
-}
-
-extern "C" fn station_commands() -> *const CommandServicesTable {
-    leak(CommandServicesTable {
-        new_station_at,
-        ..crate::test_tables::STATION_COMMANDS
-    })
-}
-
 /// The codec's services over an empty fixture station pool and the pool of `vehicles`.
-#[expect(unsafe_code, reason = "copies the fixture's shared table")]
-fn services(vehicles: &Vehicles, codec: &TestCodec) -> OpenTTDSaveLoadServices {
+fn services(vehicles: &Vehicles, codec: &TestCodec) -> (TestStations, OpenTTDSaveLoadServices) {
     let stations = TestStations::new();
     let services = vehicles.services(codec);
-    // SAFETY: The fixture's leaked table, whose members are all plain pointers.
-    let shared = unsafe { ptr::read(services.shared) };
-    let shared = leak(Services {
-        station_commands,
-        station_pool: stations.slot(),
-        ..shared
-    });
-    STATIONS.set(Some(stations));
-    OpenTTDSaveLoadServices { shared, ..services }
+    (stations, services)
 }
 
 /// What the rows of `STNS` give a station; every other member is zero.
@@ -352,16 +317,7 @@ fn old_station_row(version: u16, station: &OldStation<'_>) -> Vec<u8> {
 
 /// The fixture pool's station at `index`.
 fn station(index: u16) -> *mut BaseStation {
-    STATIONS.with_borrow(|stations| {
-        let slot = stations.as_ref().expect("fixture pool").slot();
-        BaseStation::get_if_valid(
-            &Services {
-                station_pool: slot,
-                ..crate::test_tables::SHARED
-            },
-            StationID::from_base(index),
-        )
-    })
+    BaseStation::get_if_valid(StationID::from_base(index))
 }
 
 /// The packets of the goods entry of `cargo`, each with its next hop, in list order.
@@ -415,7 +371,7 @@ fn old_goods_entries_load_their_waiting_cargo_as_one_packet() {
         (67, StationID::from_base(0xFF), 70_000, -9),
     ] {
         crate::saveload::set_version(SaveLoadVersion(version));
-        let services = services(&vehicles, &codec);
+        let (_stations, services) = services(&vehicles, &codec);
         let entry = |waiting_acceptance, cargo_source| OldGoods {
             waiting_acceptance,
             cargo_source,
@@ -481,7 +437,7 @@ fn old_goods_entries_load_their_waiting_cargo_as_one_packet() {
 fn old_packet_lists_and_loading_queues_load_as_references_and_resolve() {
     let vehicles = Vehicles::new();
     let codec = TestCodec::new(SaveLoadVersion(120));
-    let services = services(&vehicles, &codec);
+    let (_stations, services) = services(&vehicles, &codec);
     let made: Vec<_> = [0, 2]
         .map(|index| new_vehicle_at(VehicleType::VEH_TRAIN, VehicleID::from_base(index)))
         .to_vec();
@@ -549,7 +505,7 @@ fn old_packet_lists_and_loading_queues_load_as_references_and_resolve() {
 fn a_failed_load_keeps_the_queue_it_read() {
     let vehicles = Vehicles::new();
     let codec = TestCodec::new(SaveLoadVersion(120));
-    let services = services(&vehicles, &codec);
+    let (_stations, services) = services(&vehicles, &codec);
     let row = old_station_row(
         120,
         &OldStation {

@@ -241,7 +241,6 @@ pub(crate) mod testing {
         crate::window::installed::install(&crate::window::installed::NO_WINDOWS);
         let shared: &'static Shared = leak(Shared {
             map: crate::map::storage(),
-            station_pool: test_tables::NO_STATIONS,
             vehicle_pool: test_tables::NO_VEHICLES,
             ..*shared
         });
@@ -277,7 +276,6 @@ pub(crate) mod testing {
                     ..crate::vehicle::scheduler::SchedulerServices::TEST_TABLE
                 }),
                 shared,
-                ..test_tables::CLOCK
             }),
             script_unwind: unwind,
             shared,

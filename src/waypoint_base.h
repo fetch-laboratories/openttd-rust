@@ -21,17 +21,8 @@ enum WaypointFlags : uint8_t {
 
 /** Representation of a waypoint. */
 struct Waypoint final : SpecializedStation<Waypoint, true> {
-	/**
-	 * Create a waypoint at the given tile.
-	 * @param tile The location of the waypoint.
-	 */
-	Waypoint(TileIndex tile = INVALID_TILE) : SpecializedStation<Waypoint, true>(tile) { }
-	~Waypoint();
-
-	inline bool TileBelongsToRailStation(TileIndex tile) const override
-	{
-		return IsRailWaypointTile(tile) && GetStationIndex(tile) == this->index;
-	}
 };
+
+static_assert(sizeof(Waypoint) == sizeof(OpenTTDBaseStation) && alignof(Waypoint) == alignof(OpenTTDBaseStation));
 
 #endif /* WAYPOINT_BASE_H */

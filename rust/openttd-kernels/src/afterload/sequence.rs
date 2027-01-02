@@ -230,15 +230,15 @@ fn update_rail_type(rt: RailType, min: RailType) -> RailType {
 }
 
 /// `ClearAllCachedNames`.
-pub fn clear_all_cached_names(s: &Shared) {
-    crate::base_station_base::clear_all_station_cached_names(s);
+pub fn clear_all_cached_names(_s: &Shared) {
+    crate::base_station_base::clear_all_station_cached_names();
     crate::town::record::clear_all_town_cached_names();
     crate::industry::record::clear_all_industry_cached_names();
 }
 
 /// Identify owners of persistent storage arrays.
 #[expect(unsafe_code, reason = "field-sized loads of live records")]
-fn identify_storage_owners(s: &Shared) {
+fn identify_storage_owners() {
     for i in INDUSTRY_POOL.iter() {
         // SAFETY: A live industry, whose storage is live or null; field-sized loads.
         if let Some(psa) = unsafe { PersistentStorageRef::of((*i).psa) } {
@@ -247,7 +247,7 @@ fn identify_storage_owners(s: &Shared) {
             psa.set_tile(unsafe { (*i).location.tile });
         }
     }
-    for st in crate::base_station_base::Station::iterate(s) {
+    for st in crate::base_station_base::Station::iterate() {
         // SAFETY: A live station, whose storage is live or null.
         if let Some(psa) = unsafe { PersistentStorageRef::of(Airport::psa(st)) } {
             psa.set_feature(GrfSpecFeature::GSF_AIRPORTS);
@@ -301,7 +301,7 @@ fn initialize_windows_and_caches(a: &Services) {
     /* Count number of objects per type */
     super::count_objects(&OBJECT_POOL);
 
-    identify_storage_owners(s);
+    identify_storage_owners();
     vehicles::road_cargo_changed(a.vehicles());
 
     recompute_prices();
@@ -881,7 +881,7 @@ fn convert(a: &Services, frame: &session::Session<'_>) -> Result<(), Failure> {
     if version_before(SaveLoadVersion::SLV_84) {
         companies::company_names(s);
 
-        super::station_names(s);
+        super::station_names();
 
         super::town_names();
     }
@@ -891,7 +891,7 @@ fn convert(a: &Services, frame: &session::Session<'_>) -> Result<(), Failure> {
 
     if version_before(SaveLoadVersion::SLV_106) {
         /* no station is determined by 'tile == INVALID_TILE' now (instead of '0') */
-        super::no_station_tiles(s);
+        super::no_station_tiles();
 
         /* the same applies to Company::location_of_HQ */
         companies::company_headquarters(s);
@@ -1131,7 +1131,7 @@ fn convert(a: &Services, frame: &session::Session<'_>) -> Result<(), Failure> {
     }
 
     if version_before(SaveLoadVersion::SLV_26) {
-        super::station_last_vehicle_type(s);
+        super::station_last_vehicle_type();
     }
 
     crate::rail_yapf::yapf_notify_track_layout_change(
@@ -1155,7 +1155,7 @@ fn convert(a: &Services, frame: &session::Session<'_>) -> Result<(), Failure> {
         set_economy_date(economy_date() + EconomyTime::DAYS_TILL_ORIGINAL_BASE_YEAR);
         set_economy_year(economy_year() + EconomyTime::ORIGINAL_BASE_YEAR);
 
-        super::station_build_dates(s);
+        super::station_build_dates();
         super::engine_intro_dates(a.capabilities());
         companies::company_inaugurated_years(s);
         super::industry_prod_years();
@@ -1243,7 +1243,7 @@ fn convert(a: &Services, frame: &session::Session<'_>) -> Result<(), Failure> {
         super::fill_loading_queues(s);
     } else if version_before(SaveLoadVersion::SLV_59) {
         /* For some reason non-loading vehicles could be in the station's loading vehicle list */
-        super::clean_loading_queues(s);
+        super::clean_loading_queues();
     }
 
     if version_before(SaveLoadVersion::SLV_58) {
@@ -1290,7 +1290,7 @@ fn convert(a: &Services, frame: &session::Session<'_>) -> Result<(), Failure> {
     }
 
     if version_before(SaveLoadVersion::SLV_74) {
-        super::goods_ratings(s);
+        super::goods_ratings();
     }
 
     if version_before(SaveLoadVersion::SLV_78) {
@@ -1381,7 +1381,7 @@ fn convert(a: &Services, frame: &session::Session<'_>) -> Result<(), Failure> {
 
         /* Station can get named based on an industry type, but the current ones
          * are not, so mark them as if they are not named by an industry. */
-        super::station_industry_names(s);
+        super::station_industry_names();
     }
 
     if version_before(SaveLoadVersion::SLV_104) {
@@ -1418,7 +1418,7 @@ fn convert(a: &Services, frame: &session::Session<'_>) -> Result<(), Failure> {
 
     if version_before(SaveLoadVersion::SLV_114) {
         /* There could be (deleted) stations with invalid owner, set owner to OWNER NONE. */
-        super::station_owners(s);
+        super::station_owners();
     }
 
     /* Trains could now stop in a specific location. */
@@ -1440,7 +1440,7 @@ fn convert(a: &Services, frame: &session::Session<'_>) -> Result<(), Failure> {
          * However, some 0.7 versions might have cargo payment. For those we just
          * add cargopayment for the vehicles that don't have it.
          */
-        super::make_cargo_payments(s);
+        super::make_cargo_payments();
     }
 
     if version_before(SaveLoadVersion::SLV_122) {
@@ -1457,12 +1457,12 @@ fn convert(a: &Services, frame: &session::Session<'_>) -> Result<(), Failure> {
 
     if version_before(SaveLoadVersion::SLV_124) && !version_before(SaveLoadVersion::SLV_1) {
         /* The train station tile area was added, but for really old (TTDPatch) it's already valid. */
-        super::waypoint_areas(s);
+        super::waypoint_areas();
     }
 
     if version_before(SaveLoadVersion::SLV_125) {
         /* Convert old subsidies */
-        super::subsidies(s);
+        super::subsidies();
     }
 
     if version_before(SaveLoadVersion::SLV_126) {
@@ -1497,11 +1497,11 @@ fn convert(a: &Services, frame: &session::Session<'_>) -> Result<(), Failure> {
 
     /* Oilrig was moved from id 15 to 9. */
     if version_before(SaveLoadVersion::SLV_139) {
-        super::oil_rig_type(s);
+        super::oil_rig_type();
     }
 
     if version_before(SaveLoadVersion::SLV_140) {
-        super::airport_sizes(s);
+        super::airport_sizes();
     }
 
     if version_before(SaveLoadVersion::SLV_141) {
@@ -1518,7 +1518,7 @@ fn convert(a: &Services, frame: &session::Session<'_>) -> Result<(), Failure> {
     }
 
     if version_before(SaveLoadVersion::SLV_145) {
-        super::airport_rotation(s);
+        super::airport_rotation();
     }
 
     /* In old versions it was possible to remove an airport while a plane was
@@ -1613,7 +1613,7 @@ fn convert(a: &Services, frame: &session::Session<'_>) -> Result<(), Failure> {
         }
 
         if !version_before(SaveLoadVersion::SLV_145) {
-            super::airport_storages(s);
+            super::airport_storages();
         }
     }
 
@@ -1851,10 +1851,7 @@ fn convert(a: &Services, frame: &session::Session<'_>) -> Result<(), Failure> {
     /* Restore the signals */
     super::signals::reset_signal_handlers();
 
-    // SAFETY: The module's contract: the process-lifetime station table.
-    crate::saveload::linkgraph_sl::after_load_link_graphs(session.schedule(), unsafe {
-        &*session.station
-    });
+    crate::saveload::linkgraph_sl::after_load_link_graphs(session.schedule());
 
     vehicles::check_ground_vehicle_z(s);
 

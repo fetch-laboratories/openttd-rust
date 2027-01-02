@@ -33,8 +33,6 @@ crate::abi::service_table! {
         pub(crate) links: *const crate::station_service::Links = &crate::test_tables::STATION_LINKS,
         /// The shared table.
         pub(crate) shared: &'static crate::services::Services = &crate::test_tables::SHARED,
-        /// The station table.
-        pub(crate) stations: *const crate::station_service::World = &crate::test_tables::STATION_WORLD,
     }
 }
 
@@ -188,7 +186,7 @@ fn delete_job(s: &Services, job: *mut Job) {
     // SAFETY: The module's contract: the station tables live for the process, and the joined
     // job is live, off the queue and private to this thread until its deletion.
     unsafe {
-        crate::cargo_flow::link_graph_job_destruct(&*s.links, &*s.stations, job);
+        crate::cargo_flow::link_graph_job_destruct(&*s.links, job);
         JOB_POOL.delete(job);
     }
 }

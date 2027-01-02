@@ -228,8 +228,6 @@ crate::abi::service_table! {
         pub station_catchment: extern "C" fn() -> *const crate::station::CatchmentServices,
         /// `GetRustStationCommandServices`: the station command table.
         pub station_commands: extern "C" fn() -> *const crate::station_cmd::CommandServicesTable,
-        /// `&_station_pool.descriptor`: the station pool's descriptor, Rust's own record.
-        pub station_pool: *const *const crate::pool::PoolDescriptor,
         /// `GetRustTypeAvailabilityServices`: the type availability table.
         pub type_availability: extern "C" fn() -> *const crate::type_availability::Services,
         /// `&_vehicle_pool.descriptor`: the vehicle pool's descriptor, Rust's own record.

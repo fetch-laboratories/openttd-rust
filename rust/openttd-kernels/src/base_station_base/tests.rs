@@ -1,142 +1,191 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
-//! Tests of the filtered pool statics over a pool that grows and frees, and of road stop tile data.
+//! Tests of `STATION_POOL`, its filtered iteration over live mutation and growth,
+//! indexed allocation/reuse/defaults, `on_clean_base_station`, and road stop tile data.
 use super::*;
-use crate::pool::{NativeOps, PoolConfig, PoolCore};
-use std::ffi::c_void;
+use crate::cargopacket::{CARGOPACKET_POOL, CargoPacket};
 
-/// A shell of the test's pool: its index alone.
-struct Shell(usize);
-
-extern "C" fn allocate(_: *mut c_void, _: usize) -> *mut c_void {
-    Box::into_raw(Box::new(Shell(usize::MAX))).cast()
-}
-#[expect(unsafe_code, reason = "frees the shell `allocate` made")]
-unsafe extern "C" fn deallocate(_: *mut c_void, shell: *mut c_void, _: usize) {
-    // SAFETY: The pool returns each allocation once, after its last use.
-    unsafe { drop(Box::from_raw(shell.cast::<Shell>())) };
-}
-#[expect(unsafe_code, reason = "writes the live shell")]
-unsafe extern "C" fn set_index(_: *mut c_void, shell: *mut c_void, index: usize) {
-    // SAFETY: The shell `allocate` just made.
-    unsafe { (*shell.cast::<Shell>()).0 = index };
-}
-extern "C" fn no_destroy(_: *mut c_void, _: *mut c_void) {
-    unreachable!("the test deletes its stations itself");
-}
-extern "C" fn no_post(_: *mut c_void, _: usize) {}
-
-/// A station pool that the test makes stations in and deletes them from.
-struct LivePool(*mut PoolCore);
-
-impl LivePool {
-    fn new() -> Self {
-        Self(Box::into_raw(PoolCore::new(
-            PoolConfig {
-                max_size: usize::from(StationID::End.base()),
-                growth_step: 32,
-                cache: false,
-                item_size: size_of::<Shell>(),
-                assertions: false,
-            },
-            NativeOps {
-                context: std::ptr::null_mut(),
-                allocate,
-                deallocate,
-                set_index,
-                destroy: no_destroy,
-                post_destructor: no_post,
-            },
-        )))
-    }
-    #[expect(unsafe_code, reason = "drives the test's own pool")]
-    fn view(&self) -> Pool {
-        // SAFETY: The live pool's descriptor.
-        unsafe { Pool::from_descriptor(PoolCore::descriptor(self.0)) }
-    }
-    /// The number of slots, which the pool raises when it grows.
-    #[expect(unsafe_code, reason = "reads the test's own pool")]
-    fn slot_count(&self) -> usize {
-        // SAFETY: As `view`.
-        unsafe { (*PoolCore::descriptor(self.0)).slots.as_slice().len() }
-    }
-    #[expect(unsafe_code, reason = "drives the test's own pool")]
-    fn create(&self, id: u16, facility: StationFacility) {
-        let index = usize::from(id);
-        // SAFETY: The live pool; the shell and the record are its own.
-        unsafe {
-            let shell = PoolCore::allocate_at(self.0, size_of::<Shell>(), index)
-                .unwrap_or_else(|_| panic!("station {id}"));
-            let record = Box::into_raw(Box::new(BaseStation::fixture(
-                shell.cast(),
-                StationID::from_base(id),
-            )));
-            add_facilities(record, StationFacilities::from_element(facility));
-            PoolCore::bind_record(self.0, index, record.cast());
-        }
-    }
-    #[expect(unsafe_code, reason = "drives the test's own pool")]
-    fn delete(&self, id: u16) {
-        let record = BaseStation::get(&self.view(), StationID::from_base(id));
-        // SAFETY: The live station, which nothing reads after this.
-        unsafe {
-            PoolCore::retire_record(self.0, usize::from(id));
-            openttd_rust_base_station_delete(record);
-            PoolCore::free_item(self.0, size_of::<Shell>(), usize::from(id));
-        }
-    }
-}
-impl Drop for LivePool {
-    #[expect(unsafe_code, reason = "frees the test's own pool")]
-    fn drop(&mut self) {
-        let left: Vec<_> = BaseStation::iterate(&self.view())
-            .map(|st| index(st))
-            .collect();
-        for id in left {
-            self.delete(id.base());
-        }
-        // SAFETY: Made by `new`, freed once, empty.
-        unsafe { drop(Box::from_raw(self.0)) };
+/// The number of allocated slots in `STATION_POOL`, which grows when an index exceeds it.
+#[expect(unsafe_code, reason = "reads the pool's live descriptor")]
+fn slot_count() -> usize {
+    // SAFETY: Process-wide station pool descriptor; single-test serialization.
+    unsafe {
+        (*PoolCore::descriptor(STATION_POOL.core()))
+            .slots
+            .as_slice()
+            .len()
     }
 }
 
-/// `Station::Iterate()` while its body changes the pool: the visited station deletes itself; at
-/// station 2 a nested walk sees the live stations, a station made behind the cursor waits, and
+/// `Station::Iterate()` while its body changes `STATION_POOL`: the visited station deletes itself;
+/// at station 2 a nested walk sees the live stations, a station made behind the cursor waits, and
 /// one made ahead, one that reuses a deleted index and one that makes the pool grow are visited.
 /// The deleted station 5 and the waypoint at 1 never are.
 #[test]
 fn filtered_iteration_reads_the_live_pool_at_each_step() {
     const GROWN: u16 = 200;
-    let pool = LivePool::new();
+    let mut stations = fixture::TestStations::new();
     for id in [0, 2, 4, 5] {
-        pool.create(id, StationFacility::Train);
+        stations.add(StationID::from_base(id), |st| {
+            add_facilities(st, StationFacilities::from_element(StationFacility::Train));
+        });
     }
-    pool.create(1, StationFacility::Waypoint);
-    let view = pool.view();
+    stations.add_waypoint(StationID::from_base(1), |_| {});
     let mut visits = Vec::new();
-    for st in Station::iterate(&view) {
+    for st in Station::iterate() {
         let id = index(st).base();
         visits.push(id);
         if id == 0 {
-            pool.delete(0);
+            stations.remove(StationID::from_base(0));
         }
         if id != 2 {
             continue;
         }
-        let nested: Vec<_> = Station::iterate(&view).map(|st| index(st).base()).collect();
+        let nested: Vec<_> = Station::iterate().map(|st| index(st).base()).collect();
         assert_eq!(nested, [2, 4, 5]);
-        pool.create(0, StationFacility::Train);
-        pool.create(3, StationFacility::Train);
-        pool.delete(4);
-        pool.create(4, StationFacility::Train);
-        pool.delete(5);
-        assert!(pool.slot_count() <= usize::from(GROWN));
-        pool.create(GROWN, StationFacility::Train);
+        stations.add(StationID::from_base(0), |st| {
+            add_facilities(st, StationFacilities::from_element(StationFacility::Train));
+        });
+        stations.add(StationID::from_base(3), |st| {
+            add_facilities(st, StationFacilities::from_element(StationFacility::Train));
+        });
+        stations.remove(StationID::from_base(4));
+        stations.add(StationID::from_base(4), |st| {
+            add_facilities(st, StationFacilities::from_element(StationFacility::Train));
+        });
+        stations.remove(StationID::from_base(5));
+        assert!(slot_count() <= usize::from(GROWN));
+        stations.add(StationID::from_base(GROWN), |st| {
+            add_facilities(st, StationFacilities::from_element(StationFacility::Train));
+        });
         assert!(
-            pool.slot_count() > usize::from(GROWN),
+            slot_count() > usize::from(GROWN),
             "the pool grew during the walk"
         );
     }
     assert_eq!(visits, [0, 2, 3, 4, GROWN]);
+}
+
+/// `STATION_POOL` indexed allocation, slot reuse, original defaults, and `STATION_POOL.clean()`
+/// invoking `on_clean_base_station` to empty every `StationCargoList` without touching freed
+/// `CARGOPACKET_POOL` entries — including for a damaged-save `Station` whose `facilities` byte
+/// was mutated to include `StationFacility::Waypoint`.
+#[test]
+#[expect(
+    unsafe_code,
+    reason = "reads defaults, mutates pool records, and verifies clean-pool ordering"
+)]
+fn station_pool_allocation_reuse_defaults_and_clean_pool() {
+    let _guard = fixture::TestStations::with_assertions();
+    let _packets = crate::cargo_storage::tests::packets();
+
+    assert!(BaseStation::can_allocate_item(1));
+    let st = new_station(TileIndex::from_base(1));
+    let id = index(st);
+    assert_eq!(id, StationID::from_base(0));
+    // SAFETY: `st` is a live record in `STATION_POOL`.
+    unsafe {
+        assert_eq!((*st).members.delete_ctr, 0);
+        assert_eq!((*st).members.goods[63].rating, 175);
+        assert_eq!((*st).members.goods[63].amount_fract, 0);
+        assert_eq!((*st).members.time_since_load, 255);
+        assert_eq!((*st).members.time_since_unload, 255);
+        assert_eq!((*st).members.goods[0].time_since_pickup, 255);
+        assert_eq!(
+            (*st).members.last_vehicle_type,
+            VehicleType::VEH_INVALID.to_underlying()
+        );
+        (*st).members.delete_ctr = 7;
+        (*st).members.goods[63].rating = 1;
+        (*st).members.goods[63].amount_fract = 255;
+        STATION_POOL.delete(st);
+    }
+    assert!(BaseStation::get_if_valid(id).is_null());
+
+    // Ordinary allocation reuses the freed slot with fresh original defaults.
+    assert!(BaseStation::can_allocate_item(1));
+    let reused = new_station(TileIndex::from_base(1));
+    assert_eq!(index(reused), id);
+    // SAFETY: `reused` is live in `STATION_POOL`.
+    unsafe {
+        assert_eq!((*reused).members.delete_ctr, 0);
+        assert_eq!((*reused).members.goods[63].rating, 175);
+        assert_eq!((*reused).members.goods[63].amount_fract, 0);
+        assert_eq!((*reused).members.time_since_load, 255);
+    }
+
+    // Indexed station and waypoint allocations, plus duplicate/out-of-range errors.
+    let indexed =
+        new_station_at(StationID::from_base(17), TileIndex::from_base(2)).expect("slot 17 free");
+    assert_eq!(index(indexed), StationID::from_base(17));
+    assert_eq!(xy(indexed), TileIndex::from_base(2));
+    assert!(!facilities(indexed).test(StationFacility::Waypoint));
+    // SAFETY: `indexed` is live in `STATION_POOL`.
+    unsafe {
+        assert_eq!((*indexed).members.goods[0].time_since_pickup, 255);
+        assert_eq!(
+            (*indexed).members.last_vehicle_type,
+            VehicleType::VEH_INVALID.to_underlying()
+        );
+    }
+
+    let wp =
+        new_waypoint_at(StationID::from_base(19), TileIndex::from_base(3)).expect("slot 19 free");
+    assert_eq!(index(wp), StationID::from_base(19));
+    assert!(facilities(wp).test(StationFacility::Waypoint));
+    assert_eq!(delete_ctr(wp), 0);
+
+    assert_eq!(
+        new_station_at(StationID::from_base(17), TileIndex::from_base(0)).unwrap_err(),
+        "Station index 17 already in use"
+    );
+    assert_eq!(
+        new_station_at(StationID::End, TileIndex::from_base(0)).unwrap_err(),
+        format!(
+            "Station index {} out of range ({})",
+            StationID::End.base(),
+            StationID::End.base()
+        )
+    );
+
+    // Attach waiting cargo packets to both a normal station (`indexed`) and a damaged-save
+    // station (`damaged`) allocated as a `Station` whose `facilities` byte later acquired
+    // `StationFacility::Waypoint`. Clean `CARGOPACKET_POOL` FIRST, then `STATION_POOL.clean()`:
+    // `on_clean_base_station` must dispatch on concrete construction kind (`!is_waypoint`) and
+    // empty both stations' cargo lists before `Drop` runs `GoodsEntry::clear_data`, so no freed
+    // `CargoPacket` is touched.
+    let damaged =
+        new_station_at(StationID::from_base(21), TileIndex::from_base(4)).expect("slot 21 free");
+    let cargo0 = crate::cargo_type::CargoType::from_base(0);
+    for st in [indexed, damaged] {
+        assert!(CARGOPACKET_POOL.can_allocate(1));
+        let packet = CargoPacket::create_loaded(10, 0, index(st), TileIndex::INVALID_TILE, 0);
+        // SAFETY: `st` is live; `packet` belongs to no list yet.
+        unsafe {
+            crate::cargo_storage::StationCargoList::append(
+                GoodsEntry::get_or_create_cargo(goods(st, cargo0)),
+                packet,
+                StationID::Invalid,
+            );
+        }
+    }
+    // Mutate `damaged`'s facilities to `Waypoint` (simulating a damaged `STNN` save).
+    add_facilities(
+        damaged,
+        StationFacilities::from_element(StationFacility::Waypoint),
+    );
+    assert!(!Station::is_expected(damaged));
+    assert!(Waypoint::is_expected(damaged));
+
+    // Free all packets before cleaning `STATION_POOL` — any `GoodsEntry::clear_data` that failed
+    // to call `on_clean_pool()` first would dereference a freed `CargoPacket` here.
+    CARGOPACKET_POOL.clean();
+    assert_eq!(CARGOPACKET_POOL.num_items(), 0);
+
+    STATION_POOL.clean();
+    assert_eq!(STATION_POOL.num_items(), 0);
+    assert_eq!(STATION_POOL.pool_size(), 0);
+    // SAFETY: Process-wide station pool; single-test serialization.
+    assert!(!unsafe { STATION_POOL.view().cleaning() });
 }
 
 /// `BaseStation::SetRoadStopTileData` and `RemoveRoadStopTileData` (`station.cpp`) over one

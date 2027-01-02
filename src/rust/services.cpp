@@ -122,7 +122,6 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 	.sprite_groups = []() noexcept { return &GetRustSpriteGroupServices(); },
 	.station_catchment = []() noexcept { return &GetRustStationCatchmentServices(); },
 	.station_commands = []() noexcept { return &GetRustStationCommandServices(); },
-	.station_pool = &_station_pool.descriptor,
 	.type_availability = []() noexcept { return &GetRustTypeAvailabilityServices(); },
 	.vehicle_pool = &_vehicle_pool.descriptor,
 	.vehicles = []() noexcept { return &GetRustVehicleServices(); },

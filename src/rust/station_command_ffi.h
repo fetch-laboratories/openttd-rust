@@ -29,7 +29,6 @@ struct StationSpec;
 struct RoadStopSpec;
 struct OrthogonalTileArea;
 struct OpenTTDStationArea { uint32_t tile; uint16_t w, h; };
-struct OpenTTDStationLifecycleServices;
 struct RoadStop;
 struct OpenTTDAirportResolverServices;
 struct AirportSpec;

@@ -34,7 +34,7 @@ pub(crate) fn script_depot_list(s: &Services, transport_type: TransportType, lis
 
         TransportType::TRANSPORT_AIR => {
             // Hangars are not seen as real depots by the depot code.
-            for st in Station::iterate(shared) {
+            for st in Station::iterate() {
                 if is_deity || base_station_base::owner(st) == owner {
                     let (airport, spec) = AirportHangars::of_station(st, newgrf_airport::runtime());
                     // SAFETY: A live spec, which changes only while GRFs load.

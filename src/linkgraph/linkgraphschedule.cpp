@@ -42,7 +42,6 @@ static_assert(Ticks::DAY_TICKS == 74);
 const OpenTTDScheduleServices LinkGraphSchedule::services = {
 	.links = &GetRustStationLinks(),
 	.shared = &_rust_shared_services,
-	.stations = &GetRustStationServices(),
 };
 void LinkGraphSchedule::Clear() { openttd_rust_schedule_clear(); }
 

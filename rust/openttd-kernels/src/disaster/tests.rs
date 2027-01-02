@@ -606,13 +606,12 @@ fn helicopter_rotors_step_their_sprite_every_second_tick() {
 /// Services with pool room and an allocating `new_vehicle` callback, for natural spawn tests.
 fn spawn_services(
     vehicles: &crate::test_kit::TestVehicles,
-    stations: &crate::test_kit::TestStations,
+    _stations: &crate::test_kit::TestStations,
     new_vehicle: extern "C" fn(VehicleType) -> VehicleRef,
 ) -> &'static Services {
     let mut shared = crate::services::fixture();
     shared.map = fixture::statics();
     shared.vehicle_pool = vehicles.slot();
-    shared.station_pool = stations.slot();
     let mut movement_world = crate::test_tables::SHARED;
     movement_world.map = fixture::statics();
     shared.movement = leak(crate::movement::MovementServices {

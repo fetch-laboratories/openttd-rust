@@ -15,9 +15,7 @@ use super::super::{OpenTTDSaveLoadServices, SaveLoadAction, SaveLoadVersion};
 use super::{LGRJ, LGRP, LGRS, after_load_link_graphs};
 use crate::cargo_type::CargoType;
 use crate::linkgraph::job::{JOB_POOL, LinkGraphJob, clean_pool};
-use crate::linkgraph::live::{
-    self, BaseEdge, LINKGRAPH_POOL, LinkGraph, fixture::TestLinkGraphs,
-};
+use crate::linkgraph::live::{self, BaseEdge, LINKGRAPH_POOL, LinkGraph, fixture::TestLinkGraphs};
 use crate::linkgraph_schedule::{self, Services};
 use crate::linkgraph_type::{DistributionType, LinkGraphID, LinkGraphJobID, NodeID};
 use crate::settings_type::{LinkGraphSettings, settings_game};
@@ -104,7 +102,7 @@ impl Pools {
     }
 
     /// The codec's services.
-    fn services(&self, codec: &TestCodec) -> OpenTTDSaveLoadServices {
+    fn services(codec: &TestCodec) -> OpenTTDSaveLoadServices {
         codec.services()
     }
 }
@@ -128,7 +126,10 @@ fn job(index: u16) -> *mut LinkGraphJob {
 
 /// The live graph indices.
 fn graph_indices() -> Vec<usize> {
-    LINKGRAPH_POOL.iter_slots().map(|(index, _)| index).collect()
+    LINKGRAPH_POOL
+        .iter_slots()
+        .map(|(index, _)| index)
+        .collect()
 }
 
 /// One edge as the tests compare it: destination, capacity, usage, travel time sum and the
@@ -328,7 +329,7 @@ fn list_row() -> Vec<u8> {
 fn load_lgrp(version: u16, bytes: &[u8]) -> (Loaded, Pools) {
     let codec = TestCodec::new(SaveLoadVersion(version));
     let pools = Pools::new();
-    let loaded = TestCodec::load_with(&pools.services(&codec), &LGRP, bytes);
+    let loaded = TestCodec::load_with(&Pools::services(&codec), &LGRP, bytes);
     (loaded, pools)
 }
 
@@ -348,8 +349,8 @@ fn edge_formats_load_the_same_sorted_edges() {
     let version = SaveLoadVersion::SAVEGAME_VERSION;
     let chunk = array(CH_TABLE, Some(&lgrp_header()), &[&list_row()]);
     let codec = TestCodec::new(version);
-    let pools = Pools::new();
-    let services = pools.services(&codec);
+    let _pools = Pools::new();
+    let services = Pools::services(&codec);
     let loaded = TestCodec::load_with(&services, &LGRP, &chunk);
     assert_eq!(loaded.status, Ok(()));
     assert_eq!(nodes(0), expected_nodes());
@@ -411,7 +412,7 @@ fn indexed_allocation_refuses_the_pools_errors_before_allocating() {
     let mut graph_prefix = array(CH_TABLE, Some(&lgrp_header()), &[]);
     graph_prefix.pop();
     let pools = Pools::new();
-    let (status, saved) = TestCodec::save_with(&pools.services(&codec), &LGRJ);
+    let (status, saved) = TestCodec::save_with(&Pools::services(&codec), &LGRJ);
     assert_eq!(status, Ok(()));
     let job_prefix = saved[4..saved.len() - 1].to_vec();
     drop(pools);
@@ -427,7 +428,7 @@ fn indexed_allocation_refuses_the_pools_errors_before_allocating() {
     ] {
         let pools = Pools::new();
         let loaded = TestCodec::load_with(
-            &pools.services(&codec),
+            &Pools::services(&codec),
             handler,
             &row_at(&prefix, 0xFFFF, &list_row()),
         );
@@ -446,7 +447,7 @@ fn indexed_allocation_refuses_the_pools_errors_before_allocating() {
             new_job(3, &LinkGraph::new_empty());
         }
         let loaded = TestCodec::load_with(
-            &pools.services(&codec),
+            &Pools::services(&codec),
             handler,
             &row_at(&prefix, 3, &list_row()),
         );
@@ -499,8 +500,8 @@ fn fix_pointers(services: &OpenTTDSaveLoadServices, action: SaveLoadAction) -> L
 #[test]
 fn lgrs_works_on_the_queues_in_place() {
     let codec = TestCodec::new(SaveLoadVersion::SAVEGAME_VERSION);
-    let pools = Pools::new();
-    let services = pools.services(&codec);
+    let _pools = Pools::new();
+    let services = Pools::services(&codec);
     let header = [
         field(FILE_REFLIST, b"schedule"),
         field(FILE_REFLIST, b"running"),
@@ -608,16 +609,8 @@ fn old_saves_take_station_locations_before_jobs_spawn() {
     unsafe { (*linkgraph_schedule::instance()).running.push_back(record) };
 
     crate::network::set_networking(true);
-    let live = live_stations();
-    let shared = crate::services::Services {
-        station_pool: live.slot(),
-        ..crate::test_tables::SHARED
-    };
-    let stations = crate::station_service::World {
-        shared: &raw const shared,
-        ..crate::test_tables::STATION_WORLD
-    };
-    after_load_link_graphs(pools.schedule, &stations);
+    let _live = live_stations();
+    after_load_link_graphs(pools.schedule);
     LinkGraphJob::join_thread(record);
 
     // SAFETY: The fixture's live graph.

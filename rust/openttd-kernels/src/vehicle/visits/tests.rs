@@ -157,23 +157,18 @@ extern "C" fn money(_: *const crate::services::CommandCost) -> i64 {
     MONEY.get()
 }
 
-/// The visit table over the recording leaves, with `edit` applied to the shared, station
+/// The visit table over the recording leaves, with `edit` applied to the shared
 /// and loading tables first.
 fn visits(
-    edit: impl FnOnce(
-        &mut crate::services::Services,
-        &mut crate::station_service::World,
-        &mut crate::station_service::Loading,
-    ),
+    edit: impl FnOnce(&mut crate::services::Services, &mut crate::station_service::Loading),
 ) -> &'static Services {
     let mut shared = crate::services::Services {
         local_company,
         map: crate::map_func::fixture::statics(),
         ..crate::test_tables::SHARED
     };
-    let mut station = crate::test_tables::STATION_WORLD;
     let mut loading = crate::test_tables::STATION_LOADING;
-    edit(&mut shared, &mut station, &mut loading);
+    edit(&mut shared, &mut loading);
     let shared = leak(shared);
     let resolver_capabilities = leak(
         (crate::engine_capabilities::test_table_with_shared(shared))
@@ -246,8 +241,6 @@ fn visits(
         loading: leak(loading),
         refit,
         shared,
-        station: leak(station),
-        ..crate::test_tables::VISITS
     })
 }
 
@@ -346,7 +339,7 @@ fn autorefit_restore_reuses_storage_and_restores_payload() {
 /// remaining capacity of its old cargo.
 #[test]
 fn handle_refit_stores_and_restores_type_and_subtype_in_the_original_order() {
-    let s = visits(|_, _, _| {});
+    let s = visits(|_, _| {});
     let engine = crate::engine::openttd_rust_engine_new();
     let mut file = crate::newgrf::GRFFile::new();
     file.grf_version = 8;
@@ -428,7 +421,7 @@ fn handle_refit_stores_and_restores_type_and_subtype_in_the_original_order() {
 #[test]
 fn percent_filled_asserts_that_a_colour_needs_a_valid_station() {
     crate::services_assert::isolate_test!(isolate_test_record);
-    let s = visits(|_, _, _| {});
+    let s = visits(|_, _| {});
     // A part without capacity: the colour loop reads no station.
     let v = vehicle(
         VehicleType::VEH_SHIP,
@@ -448,9 +441,8 @@ fn percent_filled_asserts_that_a_colour_needs_a_valid_station() {
 /// `trip_occupancy`: 200 cargo in a capacity of 100 is 200%, stored as -56.
 #[test]
 fn leave_station_stores_the_fill_as_the_signed_trip_occupancy() {
-    let s = visits(|shared, _, loading| {
-        (shared.station_pool, _) =
-            crate::test_kit::TestStations::one(StationID::from_base(5), |_| ());
+    let (_stations, _) = crate::test_kit::TestStations::one(StationID::from_base(5), |_| ());
+    let s = visits(|_, loading| {
         loading.cargo = leak(crate::cargo_storage::Services {
             payment: &crate::test_tables::CARGO,
             ..crate::test_tables::CARGO_STORAGE
@@ -497,7 +489,7 @@ fn depot_halt_announces_the_wait_to_the_local_company_and_the_owners_ai() {
     use crate::news_type::{NewsFlag, NewsFlags, NewsReference, NewsStyle, NewsType};
     // The halt adds the vehicle to the process-wide autoreplace map.
     crate::services_assert::isolate_test!(isolate_test_record);
-    let s = visits(|_, _, _| {});
+    let s = visits(|_, _| {});
     take();
     for owner in [LOCAL, LOCAL + 1] {
         let v = vehicle(
@@ -545,7 +537,7 @@ fn depot_refit_result_tells_the_failure_or_shows_the_cost() {
     use crate::news_type::{NewsFlag, NewsFlags, NewsReference, NewsStyle, NewsType};
     // A failure adds the vehicle to the process-wide autoreplace map.
     crate::services_assert::isolate_test!(isolate_test_record);
-    let s = visits(|_, _, _| {});
+    let s = visits(|_, _| {});
     let cost = crate::services::Cost(
         std::ptr::NonNull::dangling().as_ptr(),
         s.refit.common.base.cost,
@@ -656,7 +648,7 @@ fn enter_depot_of_a_road_vehicle_invalidates_its_windows_in_order() {
         });
     }
     crate::services_assert::isolate_test!(isolate_test_ends, ENDED, ENDED_MARKER);
-    let s = visits(|_, _, _| {});
+    let s = visits(|_, _| {});
     let v = vehicle(
         VehicleType::VEH_ROAD,
         crate::company_type::CompanyID::from_base(LOCAL),
@@ -684,7 +676,7 @@ fn enter_depot_of_an_effect_vehicle_is_not_reached_before_any_window_call() {
         std::process::exit(1);
     }
     crate::services_assert::isolate_test!(isolate_test_ends, ENDED, ENDED_MARKER);
-    let s = visits(|shared, _, _| shared.not_reached = not_reached);
+    let s = visits(|shared, _| shared.not_reached = not_reached);
     // SAFETY: The leaked shared table and this thread's map statics live through the child.
     unsafe { crate::services_assert::bind_test_policy(crate::services_assert::record, s.shared) };
     let v = vehicle(
@@ -701,7 +693,7 @@ fn enter_depot_of_an_effect_vehicle_is_not_reached_before_any_window_call() {
 #[test]
 fn enter_depot_asserts_on_a_null_first_link() {
     crate::services_assert::isolate_test!(isolate_test_exit);
-    let s = visits(|_, _, _| {});
+    let s = visits(|_, _| {});
     let v = vehicle(
         VehicleType::VEH_ROAD,
         crate::company_type::CompanyID::from_base(LOCAL),

@@ -292,10 +292,10 @@ simulation_timers! {
             }
         },
         // `_economy_stations_monthly` (`station_cmd.cpp`).
-        (MONTH, STATION) => |s, _| {
-            // SAFETY: Serialized by the clock; the tables live for the process.
+        (MONTH, STATION) => |_, _| {
+            // SAFETY: Serialized by the clock.
             unsafe {
-                crate::station_service::station_monthly_loop(&*s.station);
+                crate::station_service::station_monthly_loop();
             }
         },
         // `_economy_subsidies_monthly` (`subsidy.cpp`).

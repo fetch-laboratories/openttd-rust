@@ -165,7 +165,6 @@ pub(crate) const TRAIN_LEAVES: crate::train::Leaves = crate::train::Leaves {
 
 /// `crate::services::Services` with every callback unreachable.
 pub const SHARED: crate::services::Services = crate::services::Services {
-    station_pool: NO_STATIONS,
     vehicle_pool: NO_VEHICLES,
     ..crate::services::Services::TEST_TABLE
 };
@@ -215,9 +214,6 @@ static EMPTY_POOL_BINDING: EmptyPoolBinding = EmptyPoolBinding(&raw const EMPTY_
 /// The tables' default vehicle pool: no vehicles, and room for some.
 pub(crate) const NO_VEHICLES: *const *const crate::pool::PoolDescriptor =
     &raw const EMPTY_POOL_BINDING.0;
-/// The tables' default station pool: no stations.
-pub(crate) const NO_STATIONS: *const *const crate::pool::PoolDescriptor =
-    &raw const EMPTY_POOL_BINDING.0;
 
 /// `crate::landscape_cmd::LandscapeServices` with every callback unreachable.
 #[cfg(test)]
@@ -239,6 +235,7 @@ pub(crate) const LANDSCAPE_TILES: crate::landscape_cmd::TileServices =
     };
 
 /// `crate::station::CatchmentServices` with every callback unreachable.
+#[cfg(test)]
 pub(crate) const CATCHMENT: crate::station::CatchmentServices =
     crate::station::CatchmentServices::TEST_TABLE;
 
@@ -368,10 +365,6 @@ pub(crate) const INDUSTRY_RESOLVER: crate::industry::resolver::ResolverServices 
 
 /// `crate::orders::Leaves` with every callback unreachable.
 pub(crate) const ORDERS: crate::orders::Leaves = crate::orders::Leaves::TEST_TABLE;
-
-/// `crate::station_service::World` with every callback unreachable.
-pub(crate) const STATION_WORLD: crate::station_service::World =
-    crate::station_service::World::TEST_TABLE;
 
 /// `crate::station_service::Loading` with every callback unreachable.
 pub(crate) const STATION_LOADING: crate::station_service::Loading =

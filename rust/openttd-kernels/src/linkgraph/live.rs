@@ -440,11 +440,7 @@ impl LinkGraph {
     /// # Safety
     /// `graph` and `other` are distinct live graphs of `LINKGRAPH_POOL`.
     #[expect(unsafe_code, reason = "the module's contract over two live graphs")]
-    pub(crate) unsafe fn merge(
-        graph: *mut Self,
-        other: *mut Self,
-        shared: &crate::services::Services,
-    ) {
+    pub(crate) unsafe fn merge(graph: *mut Self, other: *mut Self) {
         // SAFETY: The module's contract; each borrow ends before the next station call.
         let (age, other_age, first, cargo) = unsafe {
             (
@@ -460,7 +456,7 @@ impl LinkGraph {
         for node1 in 0..unsafe { (*other).size().base() } {
             // SAFETY: As above.
             let station = unsafe { (&*other).nodes[usize::from(node1)].station };
-            let st = Station::get(shared, station);
+            let st = Station::get(station);
             // SAFETY: As above.
             let new_node = unsafe { Self::add_node(graph, st) };
             // SAFETY: As above; no station call lies inside this borrow.
@@ -504,11 +500,7 @@ impl LinkGraph {
     /// # Safety
     /// `graph` is a live graph of the pool.
     #[expect(unsafe_code, reason = "the module's contract over a live graph")]
-    pub(crate) unsafe fn remove_node(
-        graph: *mut Self,
-        id: NodeID,
-        shared: &crate::services::Services,
-    ) {
+    pub(crate) unsafe fn remove_node(graph: *mut Self, id: NodeID) {
         // SAFETY: The module's contract; the borrow ends before the station call.
         let (last_node, last_station, cargo) = unsafe {
             let g = &*graph;
@@ -520,7 +512,7 @@ impl LinkGraph {
                 g.cargo,
             )
         };
-        let st = Station::get(shared, last_station);
+        let st = Station::get(last_station);
         set_goods_node(st, cargo, id);
         // SAFETY: As above; no call lies inside this borrow.
         let nodes = unsafe { &mut (*graph).nodes };
@@ -905,11 +897,7 @@ mod tests {
         // The assertion comes before the first station call, so no table entry is reached.
         // SAFETY: A graph the test owns.
         unsafe {
-            LinkGraph::remove_node(
-                &raw mut graph,
-                NodeID::from_base(2),
-                &crate::test_tables::SHARED,
-            );
+            LinkGraph::remove_node(&raw mut graph, NodeID::from_base(2));
         }
     }
 

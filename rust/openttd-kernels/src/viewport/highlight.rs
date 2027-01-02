@@ -702,7 +702,7 @@ pub(crate) fn reset_tile_highlight() {
 /// `SetViewportStationRect`: select or deselect station for rectangle area highlight.
 /// Selecting a station will deselect a town.
 pub fn set_viewport_station_rect(st: StationID, sel: bool) {
-    let st = Station::get(shared(), st);
+    let st = Station::get(st);
     set_viewport_station(
         &HIGHLIGHT_STATION_RECT,
         WindowClass::WC_STATION_VIEW,
@@ -714,7 +714,7 @@ pub fn set_viewport_station_rect(st: StationID, sel: bool) {
 /// `SetViewportWaypointRect`: select or deselect waypoint for rectangle area highlight.
 /// Selecting a waypoint will deselect a town.
 pub fn set_viewport_waypoint_rect(wp: StationID, sel: bool) {
-    let wp = Waypoint::get(shared(), wp);
+    let wp = Waypoint::get(wp);
     set_viewport_station(
         &HIGHLIGHT_WAYPOINT_RECT,
         WindowClass::WC_WAYPOINT_VIEW,
@@ -769,7 +769,7 @@ mod tests {
         HIGHLIGHT_STATION, HIGHLIGHT_STATION_RECT, HIGHLIGHT_WAYPOINT, HIGHLIGHT_WAYPOINT_RECT,
         mark_catchment_tiles_dirty, select, selected,
     };
-    use crate::base_station_base::openttd_rust_base_station_new;
+    use crate::base_station_base::BaseStation;
     use crate::gfx_func::testing::{take_whole_screen_dirty, watch_screen};
 
     /// The highlight of a station or waypoint that lost its last facility, or its catchment, is
@@ -784,7 +784,8 @@ mod tests {
             &HIGHLIGHT_WAYPOINT_RECT,
         ] {
             // A new record has neither facilities nor a catchment.
-            select(highlight, openttd_rust_base_station_new());
+            let mut station = BaseStation::default();
+            select(highlight, &raw mut station);
             mark_catchment_tiles_dirty();
             assert_eq!(selected(highlight), None);
             assert!(take_whole_screen_dirty());

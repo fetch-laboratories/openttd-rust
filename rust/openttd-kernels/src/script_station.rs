@@ -90,7 +90,7 @@ pub(crate) fn get_valid_station(
     if !enforce_deity_or_company_mode_valid(shared) {
         return None;
     }
-    let st = Station::get_if_valid(shared, station_id);
+    let st = Station::get_if_valid(station_id);
     is_usable(st).then_some(st)
 }
 

@@ -2098,7 +2098,7 @@ fn int_to_reference(
     }
     if rt == SLRefType::REF_STATION {
         // The whole index is tested before it narrows to a `StationID`.
-        return Station::resolve_saveload_ref(shared_services(services), index.wrapping_add(1))
+        return Station::resolve_saveload_ref(index.wrapping_add(1))
             .map(<*mut BaseStation>::cast::<c_void>)
             .map_err(|_index| corrupt("Referencing invalid Station".to_owned()));
     }

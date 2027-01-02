@@ -172,28 +172,6 @@ inline bool IsRoadWaypoint(Tile t)
  * Is the station at \a t a road station?
  * @param t Tile to check
  * @pre IsTileType(t, MP_STATION)
- * @return \c true if station at the tile is a bus stop or a truck stop, \c false otherwise
- */
-inline bool IsStationRoadStop(Tile t)
-{
-	assert(IsTileType(t, MP_STATION));
-	return IsTruckStop(t) || IsBusStop(t);
-}
-
-/**
- * Is tile \a t a road stop station?
- * @param t Tile to check
- * @return \c true if the tile is a station tile and a station road stop
- */
-inline bool IsStationRoadStopTile(Tile t)
-{
-	return IsTileType(t, MP_STATION) && IsStationRoadStop(t);
-}
-
-/**
- * Is the station at \a t a road station?
- * @param t Tile to check
- * @pre IsTileType(t, MP_STATION)
  * @return \c true if station at the tile is a bus stop, truck stop or road waypoint, \c false otherwise
  */
 inline bool IsAnyRoadStop(Tile t)

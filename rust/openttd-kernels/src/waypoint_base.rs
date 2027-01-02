@@ -9,7 +9,7 @@
 //!
 //! A waypoint is a live `base_station_base.rs` record, under that module's contract.
 
-use crate::base_station_base::{self, BaseStation, StationPoolSource, Waypoint};
+use crate::base_station_base::{self, BaseStation, Waypoint};
 use crate::bitmath_func::{has_bit, set_bit16};
 use crate::company_type::CompanyID;
 use crate::map_func::World;
@@ -79,13 +79,13 @@ impl WaypointRef {
     /// `Waypoint::Get(index)`, of a waypoint that lives. A window looks it up in each callback.
     #[must_use]
     pub fn get(index: StationID) -> Self {
-        Self(Waypoint::get(shared(), index))
+        Self(Waypoint::get(index))
     }
 
     /// `Waypoint::GetIfValid(index)`.
     #[must_use]
     pub fn get_if_valid(index: StationID) -> Option<Self> {
-        let wp = Waypoint::get_if_valid(shared(), index);
+        let wp = Waypoint::get_if_valid(index);
         (!wp.is_null()).then_some(Self(wp))
     }
 
@@ -151,27 +151,25 @@ impl WaypointRef {
 
     /// `Waypoint::Iterate()`.
     pub fn iterate() -> impl Iterator<Item = Self> {
-        Waypoint::iterate(shared()).map(Self)
+        Waypoint::iterate().map(Self)
     }
 
     /// `Waypoint::Iterate()`, over `s`.
-    pub(crate) fn iterate_in(s: &Services) -> impl Iterator<Item = Self> {
-        Waypoint::iterate(s).map(Self)
+    pub(crate) fn iterate_in(_s: &Services) -> impl Iterator<Item = Self> {
+        Waypoint::iterate().map(Self)
     }
 }
 
 impl DefaultName for WaypointRef {
-    #[expect(unsafe_code, reason = "reads the live pool descriptor")]
-    fn pool_size(world: &World<'_>) -> usize {
-        // SAFETY: The process-lifetime descriptor, under the module's contract.
-        unsafe { world.shared.station_pool().pool_size() }
+    fn pool_size(_world: &World<'_>) -> usize {
+        base_station_base::STATION_POOL.pool_size()
     }
     #[expect(
         clippy::cast_possible_truncation,
         reason = "`MakeDefaultName` passes its loop index, below the pool's size, to `Waypoint::GetIfValid`, which takes a `StationID`"
     )]
-    fn get_if_valid(world: &World<'_>, index: usize) -> Option<Self> {
-        let wp = Waypoint::get_if_valid(world.shared, StationID::from_base(index as u16));
+    fn get_if_valid(_world: &World<'_>, index: usize) -> Option<Self> {
+        let wp = Waypoint::get_if_valid(StationID::from_base(index as u16));
         (!wp.is_null()).then_some(Self(wp))
     }
     fn xy(self) -> TileIndex {

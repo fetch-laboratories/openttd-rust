@@ -118,7 +118,6 @@ mod post_tick {
             refit_temporary: null_mut(),
             road_slot: null_mut(),
             scheduler: null(),
-            station: null(),
             transaction: null(),
             visits: null(),
         }
@@ -301,9 +300,6 @@ mod pool {
         static DELETES: Cell<bool> = const { Cell::new(true) };
         /// Whether deleting a vehicle keeps its record and owner allocated.
         static KEEPS_RECORDS: Cell<bool> = const { Cell::new(false) };
-        /// The station pool of the next pass.
-        static STATION_POOL: Cell<*const *const crate::pool::PoolDescriptor> =
-            const { Cell::new(crate::test_tables::NO_STATIONS) };
     }
     /// `CallVehicleTicks`'s observable steps before its vehicle loop ends.
     #[derive(Debug, PartialEq)]
@@ -696,12 +692,7 @@ mod pool {
     fn run_ticks_with(vehicle: &VehicleServices, road: *const road::Leaves) {
         bind_with_screen();
         observe_updates(see_update);
-        let mut shared = crate::services::fixture();
-        shared.station_pool = STATION_POOL.get();
-        let station = crate::station_service::World {
-            shared: &raw const shared,
-            ..crate::test_tables::STATION_WORLD
-        };
+        let shared = crate::services::fixture();
         let loading = crate::station_service::Loading {
             vehicle,
             ..crate::test_tables::STATION_LOADING
@@ -721,7 +712,6 @@ mod pool {
             group: &raw const group,
             loading: &raw const loading,
             scheduler: &raw const scheduler,
-            station: &raw const station,
             transaction: &raw const transaction,
             visits: &crate::test_tables::VISITS,
             ..super::post_tick::null_tables()
@@ -822,19 +812,17 @@ mod pool {
         MUTATE.set(false);
         new_vehicle(0);
         VehicleRef::of(record(0)).set_load_unload_ticks(2);
-        let (stations, _) = crate::test_kit::TestStations::one(
+        let (_stations, _) = crate::test_kit::TestStations::one(
             crate::station_type::StationID::from_base(5),
             |st| {
                 crate::station_service::fixture::queue(st, record(0));
             },
         );
-        STATION_POOL.set(stations);
         STEPS.with(|s| s.borrow_mut().clear());
         VISIT.set(ordered_visit);
         framerate::take();
         framerate::observe(Some(record_framerate_and_countdown));
         run_ticks();
-        STATION_POOL.set(crate::test_tables::NO_STATIONS);
         framerate::observe(None);
         clean();
         let steps = STEPS.with(|s| std::mem::take(&mut *s.borrow_mut()));

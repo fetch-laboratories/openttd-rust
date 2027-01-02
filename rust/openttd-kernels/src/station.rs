@@ -407,8 +407,6 @@ crate::abi::service_table! {
         pub industry_tile: *const crate::industry::tile::TileServices,
         pub object: *const crate::objects::ObjectServices,
         pub shared: *const Services,
-        /// `MoveGoodsToStation`'s station services.
-        pub station: *const crate::station_service::World,
         pub town: *const crate::town::Leaves,
         /// `MoveGoodsToStation`'s vehicle visit services.
         pub visits: *const crate::vehicle::visits::Services,
@@ -785,7 +783,7 @@ pub(crate) fn recompute_catchment_for_all(c: &Ctx<'_>) {
         // SAFETY: Live industry; immediate mutation.
         unsafe { (*crate::industry::stations_near(industry)).clear() };
     }
-    for st in Station::iterate(c.s) {
+    for st in Station::iterate() {
         recompute_catchment(st, true, c);
     }
 }
@@ -799,7 +797,7 @@ pub(crate) fn for_all_stations_around_tiles(
     mut func: impl FnMut(StationListEntry, TileIndex) -> bool,
 ) {
     /* There are no stations, so we will never find anything. */
-    if BaseStation::get_num_items(c.s) == 0 {
+    if BaseStation::get_num_items() == 0 {
         return;
     }
     /* Not using, or don't have a nearby stations list, so we need to scan. */
@@ -822,7 +820,7 @@ pub(crate) fn for_all_stations_around_tiles(
         crate::flatset_type::insert(&mut seen, world.get_station_index(tile));
     }
     for id in seen {
-        let st = Station::get_if_valid(c.s, id);
+        let st = Station::get_if_valid(id);
         if st.is_null() {
             continue; // Waypoint.
         }
@@ -1073,7 +1071,7 @@ pub(crate) unsafe fn move_goods_to_station(
             source,
             all_stations,
             exclusivity,
-            c.c.station,
+            c.s,
         )
     }
 }
@@ -1082,9 +1080,9 @@ pub(crate) unsafe fn move_goods_to_station(
 /// `st` is live; the alias ends with the owner.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_station_catchment_tiles(
-    st: *mut BaseStation,
-) -> *mut BitmapTileArea {
-    unsafe { &raw mut (*catchment(st)).tiles }
+    st: *const BaseStation,
+) -> *const BitmapTileArea {
+    unsafe { &raw const (*st).catchment.tiles }
 }
 
 /// Virtual `BaseStation::GetPlatformLength(TileIndex, DiagDirection)` on

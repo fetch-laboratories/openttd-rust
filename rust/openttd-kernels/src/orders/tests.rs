@@ -682,7 +682,7 @@ fn order_errors_construct_the_original_command_costs() {
         }),
         ..crate::test_tables::STATION_COMMANDS
     });
-    let (station_pool, _) = crate::test_kit::TestStations::one(StationID::from_base(0), |st| {
+    let (_stations, _) = crate::test_kit::TestStations::one(StationID::from_base(0), |st| {
         use crate::station_type::{StationFacilities, StationFacility};
         crate::base_station_base::add_facilities(
             st,
@@ -692,10 +692,7 @@ fn order_errors_construct_the_original_command_costs() {
     let s = leak(Leaves {
         base: leak(crate::vehicle::VehicleServices {
             maintenance: leak(crate::vehicle::maintenance::Services {
-                shared: leak(crate::services::Services {
-                    station_pool,
-                    ..*base.shared()
-                }),
+                shared: leak(crate::services::Services { ..*base.shared() }),
                 ..*base.maintenance()
             }),
             ..*base.base

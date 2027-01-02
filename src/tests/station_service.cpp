@@ -33,7 +33,6 @@
 #include "../newgrf_object.h"
 #include "../linkgraph/linkgraph.h"
 #include "../station_func.h"
-#include "../station_kdtree.h"
 #include "../waypoint_base.h"
 #include "../timer/timer_game_tick.h"
 #include "../openttd.h"
@@ -42,46 +41,7 @@
 #include "../rust/services_ffi.h"
 #include "../rust/shared_services_table.h"
 #include "../rust/vehicle_services_table.h"
-#include "station_spatial_fixture.hpp"
 
-
-
-TEST_CASE("Station traversal - live filtered pool mutation and reentry")
-{
-	MockEnvironment::Instance();
-	struct Restore { ~Restore() { _station_pool.CleanPool(); openttd_rust_station_rebuild_index(&GetRustSharedServices()); } } restore;
-	{
-		_station_pool.CleanPool();
-		openttd_rust_station_rebuild_index(&GetRustSharedServices());
-		const auto Create = [](uint32_t id) {
-			REQUIRE(BaseStation::CanAllocateItem());
-			auto *st = new (StationID(id)) Station(TileIndex(1));
-			st->Record().owner = OWNER_NONE;
-			openttd_test_station_insert(&GetRustSharedServices(), st->record);
-		};
-		for (uint32_t id : {0, 2, 4, 5}) Create(id);
-		new (StationID(1)) Waypoint(TileIndex(2)); // Shares the pool, excluded by Iterate.
-		std::vector<uint16_t> visits;
-		uint32_t growth = UINT32_MAX;
-		auto Visit = [&](uint16_t id) {
-			visits.push_back(id);
-			if (id == 0) delete Station::Get(StationID(id));
-			if (id != 2) return;
-			std::vector<uint16_t> nested;
-			for (Station *st : Station::Iterate()) nested.push_back(st->index.base());
-			CHECK(nested == std::vector<uint16_t>{2, 4, 5});
-			Create(0); // Behind the live cursor: waits for another traversal.
-			Create(3); // Ahead in initialized storage: visited now.
-			delete Station::Get(StationID(4));
-			Create(4); // Reused ahead: visited now.
-			delete Station::Get(StationID(5)); // A new hole must be skipped.
-			growth = static_cast<uint32_t>(_station_pool.descriptor->slots.capacity);
-			Create(growth); // Relocates the pool's slot array during the callback.
-		};
-		for (Station *st : Station::Iterate()) Visit(st->index.base());
-		CHECK(visits == std::vector<uint16_t>{0, 2, 3, 4, static_cast<uint16_t>(growth)});
-	}
-}
 
 TEST_CASE("NewGRF station classes - canonical order, reassignment and first membership")
 {
@@ -160,48 +120,4 @@ TEST_CASE("Station service - scalar ABI layouts")
 	ABI_LAYOUT_CHECK;
 #include "abi-layout-station_service.inc"
 #include "abi-layout-linkgraph_schedule.inc"
-}
-
-TEST_CASE("Station service - indexed shells, retirement and pool reuse")
-{
-	MockEnvironment::Instance();
-	REQUIRE(BaseStation::CanAllocateItem());
-	auto *st = new Station(TileIndex(1));
-	st->Record().owner = OWNER_NONE;
-	openttd_test_station_insert(&GetRustSharedServices(), st->record);
-	StationID id = st->index;
-	st->Record().goods[63].rating = 1;
-	st->Record().goods[63].amount_fract = 255;
-	st->Record().delete_ctr = 7;
-	const auto old_counter = TimerGameTick::counter;
-	const auto old_mode = _game_mode;
-	TimerGameTick::counter = (250 - id.base() % 250) % 250;
-	_game_mode = GM_NORMAL;
-	FixtureStationTick(GetRustStationServices(), GetRustStationLinks(), GetRustVehicleVisits()); // Empty-station expiry uses ordinary destruction.
-	CHECK_FALSE(BaseStation::IsValidID(id));
-	const auto *slots = _station_pool.descriptor;
-	CHECK(slots->slots[id.base()].record == nullptr);
-	REQUIRE(BaseStation::CanAllocateItem());
-	st = new Station(TileIndex(1));
-	CHECK(st->index == id);
-	CHECK((slots->slots[id.base()].shell == st && slots->slots[id.base()].record == &st->Record()));
-	CHECK((st->Record().shell == st && st->Record().index == id));
-	CHECK(st->Record().delete_ctr == 0);
-	CHECK(st->Record().goods[63].rating == 175);
-	CHECK(st->Record().goods[63].amount_fract == 0);
-	CHECK(st->Record().time_since_load == 255);
-	auto *indexed = new (StationID(17)) Station(TileIndex(2));
-	CHECK(indexed->index == StationID(17));
-	CHECK(indexed->Record().goods[0].time_since_pickup == 255);
-	CHECK(indexed->Record().last_vehicle_type == VEH_INVALID);
-	auto *waypoint = new (StationID(19)) Waypoint(TileIndex(3));
-	CHECK(waypoint->Record().delete_ctr == 0);
-	CHECK(slots->slots[17].record == &indexed->Record());
-	CHECK(slots->slots[19].record == &waypoint->Record());
-	indexed->Record().goods[0].last_speed = 255;
-	_station_pool.CleanPool(); // Derived cleanup early returns still drop owners.
-	CHECK((slots->slots.empty() && slots->items == 0 && !slots->cleaning));
-	openttd_rust_station_rebuild_index(&GetRustSharedServices());
-	TimerGameTick::counter = old_counter;
-	_game_mode = old_mode;
 }

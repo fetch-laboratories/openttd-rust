@@ -18,7 +18,7 @@ use crate::linkgraph_type::{DistributionType, NodeID};
 use crate::services_assert::native_assert;
 use crate::settings_type::settings_game;
 use crate::station_base::GoodsEntry;
-use crate::station_service::{Links, World};
+use crate::station_service::Links;
 use crate::station_type::StationID;
 use std::collections::BTreeMap;
 use std::collections::btree_map::Entry;
@@ -632,7 +632,6 @@ fn erase_flows(job: &crate::linkgraph::job::LinkGraphJob, size: u16, from: Stati
 )]
 pub(crate) unsafe fn link_graph_job_destruct(
     links: &Links,
-    stations: &World,
     job: *mut crate::linkgraph::job::LinkGraphJob,
 ) {
     /* If the job has been aborted, the job state is invalid.
@@ -649,7 +648,7 @@ pub(crate) unsafe fn link_graph_job_destruct(
     }
 
     // SAFETY: The caller's contract; `lg` is the job's live graph.
-    unsafe { apply_flows(links, stations, job, lg) };
+    unsafe { apply_flows(links, job, lg) };
 }
 
 /// The rest of `LinkGraphJob::~LinkGraphJob`: publish the joined, not aborted job's flows
@@ -662,7 +661,6 @@ pub(crate) unsafe fn link_graph_job_destruct(
 )]
 unsafe fn apply_flows(
     links: &Links,
-    stations: &World,
     job: *mut crate::linkgraph::job::LinkGraphJob,
     lg: *mut crate::linkgraph::live::LinkGraph,
 ) {
@@ -681,7 +679,7 @@ unsafe fn apply_flows(
         edge_begin += from.edges.len();
 
         // The station can have been deleted. Remove all flows originating from it then.
-        let st = Station::get_if_valid(stations.shared(), station);
+        let st = Station::get_if_valid(station);
         if st.is_null() {
             erase_flows(job, size, station);
             continue;
@@ -708,7 +706,7 @@ unsafe fn apply_flows(
             }
             let dest_id = edge.dest_node;
             let to = snapshot.nodes[usize::from(dest_id.base())].station;
-            let st2 = Station::get_if_valid(stations.shared(), to);
+            let st2 = Station::get_if_valid(to);
             // SAFETY: The live graph, which no station leaf changes.
             let live_edge = || unsafe { &*lg }.nodes[usize::from(node_id.base())].edge(dest_id);
             if st2.is_null()
@@ -1028,12 +1026,8 @@ mod tests {
     }
 
     /// The goods entry of station `id`.
-    #[expect(unsafe_code, reason = "reads the fixture's live pool descriptor")]
-    fn goods_entry(stations: &crate::test_kit::TestStations, id: u16) -> *mut GoodsEntry {
-        let slot = stations.slot();
-        // SAFETY: The fixture's live pool, whose stations the caller keeps.
-        let pool = unsafe { crate::base_station_base::Pool::from_descriptor(*slot) };
-        let st = BaseStation::get(&pool, StationID::from_base(id));
+    fn goods_entry(id: u16) -> *mut GoodsEntry {
+        let st = BaseStation::get(StationID::from_base(id));
         crate::base_station_base::goods(st, CargoType::from_base(0))
     }
     /// Station 100's packets: one from origin 7 for each of the next hops 106, 107
@@ -1086,8 +1080,8 @@ mod tests {
             WINDOWS.take();
             crate::window_func::testing::take();
             crate::window_func::testing::observe(Some(window));
-            let live_stations = stations();
-            let entry = |id| goods_entry(&live_stations, id);
+            let _live_stations = stations();
+            let entry = goods_entry;
             // Stations 101 and 103 have no data before the application.
             // SAFETY: Station 100's new flow map, which nothing else borrows.
             unsafe {
@@ -1095,10 +1089,6 @@ mod tests {
                     map([(1, 105, 9), (7, 106, 4), (7, 107, 6)]);
             }
             let list = fill_list(entry(100));
-            let shared = crate::services::Services {
-                station_pool: live_stations.slot(),
-                ..crate::test_tables::SHARED
-            };
             let storage = crate::cargo_storage::tests::services();
             let resolver = crate::newgrf_station::Services::cargo_fixture(&raw const storage);
             let (graphs, job) = job_fixture(
@@ -1110,16 +1100,12 @@ mod tests {
                 ],
                 true,
             );
-            let stations = crate::station_service::World {
-                shared: &raw const shared,
-                ..crate::test_tables::STATION_WORLD
-            };
             let links = crate::station_service::Links {
                 station_resolver: &raw const resolver,
                 ..crate::test_tables::STATION_LINKS
             };
             unsafe {
-                link_graph_job_destruct(&links, &stations, job);
+                link_graph_job_destruct(&links, job);
             }
             crate::window_func::testing::observe(None);
 
@@ -1191,14 +1177,13 @@ mod tests {
             ],
             live,
         );
-        let stations = crate::test_tables::STATION_WORLD;
         let links = crate::test_tables::STATION_LINKS;
         // SAFETY: The fixture's own records, which nothing else borrows.
         unsafe {
             (*job)
                 .aborted
                 .store(aborted, std::sync::atomic::Ordering::Release);
-            link_graph_job_destruct(&links, &stations, job);
+            link_graph_job_destruct(&links, job);
             // The job's flows are untouched.
             assert!(
                 (*(&(*job).nodes)[0].flows)

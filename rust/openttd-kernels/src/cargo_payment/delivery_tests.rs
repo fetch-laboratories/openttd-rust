@@ -50,6 +50,7 @@ struct Delivery {
     services: &'static Services,
     front: VehicleRef,
     station: *mut BaseStation,
+    _stations: TestStations,
     _companies: crate::test_kit::TestCompanies,
     _industries: TestIndustries,
     _towns: TestTowns,
@@ -61,13 +62,12 @@ impl Delivery {
     fn new() -> Self {
         let towns = TestTowns::new();
         let town = towns.add_at(TOWN.base(), |_| {});
-        let (station_pool, station) = TestStations::one(STATION, |st| {
+        let (stations, station) = TestStations::one(STATION, |st| {
             base_station_base::set_xy(st, SIGN);
             base_station_base::set_town(st, town);
         });
         crate::station_service::fixture::always_accept(station, PASSENGERS);
         let map = TestMap::new(8, 6).with_shared(|s| {
-            s.station_pool = station_pool;
             s.sprite_groups = sprite_groups;
         });
         let shared: &'static crate::services::Services =
@@ -117,6 +117,7 @@ impl Delivery {
             services,
             front,
             station,
+            _stations: stations,
             _companies: companies,
             _industries: industries,
             _towns: towns,

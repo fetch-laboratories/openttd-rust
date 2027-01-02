@@ -25,7 +25,6 @@ extern "C" fn tables() -> Tables {
         refit_temporary: std::ptr::null_mut(),
         road_slot: std::ptr::null_mut(),
         scheduler: SCHEDULER.get(),
-        station: std::ptr::null(),
         transaction: std::ptr::null(),
         visits: std::ptr::null(),
     }

@@ -68,7 +68,6 @@ const OpenTTDVehicleVisits &GetRustVehicleVisits() noexcept
 		.loading = &GetRustStationLoading(),
 		.refit = &GetRustVehicleRefitServices(),
 		.shared = &GetRustSharedServices(),
-		.station = &GetRustStationServices(),
 	};
 	return services;
 }
@@ -175,7 +174,6 @@ OpenTTDVehicleSchedulerTables RustVehicleSchedulerTables(OpenTTDCommandCost *ref
 		.refit_temporary = temporary,
 		.road_slot = road_slot,
 		.scheduler = &GetRustVehicleSchedulerServices(),
-		.station = &GetRustStationServices(),
 		.transaction = &FleetTransactionServices(),
 		.visits = &GetRustVehicleVisits(),
 	};

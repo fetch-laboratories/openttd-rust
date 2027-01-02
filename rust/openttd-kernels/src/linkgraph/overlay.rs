@@ -29,7 +29,7 @@ use crate::gfx_type::{Colours, DrawPixelInfo, Fill, PixelColour};
 use crate::palette::get_colour_gradient;
 use crate::palette_func::ColourShade;
 use crate::raw_field::read_field;
-use crate::services_assert::{native_assert, shared};
+use crate::services_assert::native_assert;
 use crate::settings_type::{settings_client, settings_game};
 use crate::station_base::GoodsEntry;
 use crate::station_type::StationID;
@@ -501,9 +501,8 @@ impl LinkGraphOverlay {
         }
 
         let dpi = self.get_widget_dpi(w);
-        let shared = shared();
 
-        for sta in Station::iterate(shared) {
+        for sta in Station::iterate() {
             // SAFETY: `sta` is a live station from `Station::iterate`.
             if unsafe { crate::station::rect_is_empty(sta) } {
                 continue;
@@ -543,10 +542,10 @@ impl LinkGraphOverlay {
                         lg.nodes[usize::from(dest_node.base())].station
                     };
                     native_assert!(from != to);
-                    if !Station::is_valid_id(shared, to) || seen_links.contains_key(&to) {
+                    if !Station::is_valid_id(to) || seen_links.contains_key(&to) {
                         continue;
                     }
-                    let stb = Station::get(shared, to);
+                    let stb = Station::get(to);
                     native_assert!(sta != stb);
 
                     // Show links between stations of selected companies or "neutral" ones like
@@ -640,17 +639,16 @@ impl LinkGraphOverlay {
     /// `LinkGraphOverlay::DrawLinks`: draw the cached links or part of them into the given area.
     fn draw_links(&self, w: WindowRef, dpi: *const DrawPixelInfo) {
         let width = scale_gui_trad(self.scale.cast_signed());
-        let shared = shared();
         for (&from, links) in &self.cached_links {
-            if !Station::is_valid_id(shared, from) {
+            if !Station::is_valid_id(from) {
                 continue;
             }
-            let pta = Self::get_station_middle(w, Station::get(shared, from));
+            let pta = Self::get_station_middle(w, Station::get(from));
             for (&to, props) in links {
-                if !Station::is_valid_id(shared, to) {
+                if !Station::is_valid_id(to) {
                     continue;
                 }
-                let ptb = Self::get_station_middle(w, Station::get(shared, to));
+                let ptb = Self::get_station_middle(w, Station::get(to));
                 if !is_link_visible(pta, ptb, dpi, width.wrapping_add(2)) {
                     continue;
                 }
@@ -719,9 +717,8 @@ impl LinkGraphOverlay {
     /// their colours by the owning company's colour (or grey for neutral stations).
     fn draw_station_dots(&self, w: WindowRef, dpi: *const DrawPixelInfo) {
         let width = scale_gui_trad(self.scale.cast_signed());
-        let shared = shared();
         for &(station_id, supply) in &self.cached_stations {
-            let st = Station::get_if_valid(shared, station_id);
+            let st = Station::get_if_valid(station_id);
             if st.is_null() {
                 continue;
             }
@@ -759,14 +756,13 @@ impl LinkGraphOverlay {
         reason = "original narrows double distance to float before comparing with 4"
     )]
     fn find_tooltip(&self, w: WindowRef, pt: Point) -> Option<EncodedString> {
-        let shared = shared();
         for (&from_id, links) in self.cached_links.iter().rev() {
-            if !Station::is_valid_id(shared, from_id) {
+            if !Station::is_valid_id(from_id) {
                 continue;
             }
-            let pta = Self::get_station_middle(w, Station::get(shared, from_id));
+            let pta = Self::get_station_middle(w, Station::get(from_id));
             for (&to_id, link) in links.iter().rev() {
-                if !Station::is_valid_id(shared, to_id) {
+                if !Station::is_valid_id(to_id) {
                     continue;
                 }
                 if from_id == to_id {
@@ -774,7 +770,7 @@ impl LinkGraphOverlay {
                 }
 
                 // Check the distance from the cursor to the line defined by the two stations.
-                let ptb = Self::get_station_middle(w, Station::get(shared, to_id));
+                let ptb = Self::get_station_middle(w, Station::get(to_id));
                 let dx = i64::from(ptb.x.wrapping_sub(pta.x));
                 let dy = i64::from(ptb.y.wrapping_sub(pta.y));
                 let num = dx

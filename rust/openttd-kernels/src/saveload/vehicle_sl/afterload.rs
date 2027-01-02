@@ -235,7 +235,7 @@ pub(crate) fn update_old_aircraft(vs: &VehicleServices) {
     let map = World::new(shared).dimensions;
 
     /* set airport_flags to 0 for all airports just to be sure */
-    for st in Station::iterate(shared) {
+    for st in Station::iterate() {
         Airport::set_blocks(st, AirportBlocks::from_base(0)); // reset airport
     }
 
@@ -279,7 +279,7 @@ pub(crate) fn update_old_aircraft(vs: &VehicleServices) {
 
     /* Clear aircraft from loading vehicles, if we bumped them into the air. */
     let payments = vs.visits().loading.storage().payment();
-    for st in Station::iterate(shared) {
+    for st in Station::iterate() {
         // SAFETY: The live station's queue, whose entries hold live vehicles; an erased entry is
         // not named again. The payment is the vehicle's own, null or live.
         unsafe {

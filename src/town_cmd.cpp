@@ -17,7 +17,6 @@
 #include "industry.h"
 #include "station_base.h"
 #include "waypoint_base.h"
-#include "station_kdtree.h"
 #include "company_base.h"
 #include "error.h"
 #include "object.h"

@@ -139,10 +139,7 @@ fn vehicles_that_are_not_loading_leave_the_queue() {
         }
     }
 
-    crate::afterload::clean_loading_queues(&Services {
-        station_pool: stations.slot(),
-        ..SHARED
-    });
+    crate::afterload::clean_loading_queues();
 
     let mut left = Vec::new();
     // SAFETY: The test's live queue, which nothing changes any more.

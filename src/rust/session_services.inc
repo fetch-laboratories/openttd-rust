@@ -48,7 +48,6 @@ const OpenTTDSessionServices &GetRustSessionServices() noexcept
 			}
 			return exception == nullptr;
 		},
-		.station = &GetRustStationServices(),
 		.subsidy = &GetRustSubsidyServices(),
 		.thread_exception = [](OpenTTDSessionFrame *f, OpenTTDByteSpan name) noexcept {
 			if (f->exception == nullptr) return;

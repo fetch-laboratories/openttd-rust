@@ -18,24 +18,16 @@
 #include "linkgraph_ffi.h"
 #include "cargo_payment_ffi.h"
 struct OpenTTDBaseStation;
-/* Each BaseStation shell owns one stable record (`base_station_base.rs`), created for ordinary and
- * indexed allocation and destroyed after its derived shell; it owns its strings, vectors and cargo data.
- * Queue nodes keep std::list identity and erase semantics. Cargo Stage/Unload can reenter payment, delivery and industry owners.
- * Queue reads require live entries and erase requires an entry from that owner; with_* callbacks
- * run once while native iterator frames live. GRF/engine handles keep their registry lifetime. */
-struct OpenTTDStationServices;
+struct RustPoolCore;
+/* BaseStation/Station/Waypoint records live directly in Rust's `base_station_base::STATION_POOL`.
+ * Each record owns its strings, vectors, catchment and cargo data. */
 struct OpenTTDStationLinks;
 struct OpenTTDStationLoading;
 
-const OpenTTDStationServices &GetRustStationServices() noexcept;
 const OpenTTDStationLoading &GetRustStationLoading() noexcept;
 const OpenTTDStationLinks &GetRustStationLinks() noexcept;
 extern "C" {
-OpenTTDBaseStation *openttd_rust_base_station_new();
-void openttd_rust_base_station_delete(OpenTTDBaseStation *);
-OpenTTDByteSpan openttd_rust_station_cached_name(OpenTTDBaseStation *);
-void openttd_rust_station_mark_sign_dirty(const OpenTTDBaseStation *); ///< For the destructor of its shell.
-void openttd_rust_waypoint_remove_sign(const OpenTTDBaseStation *); ///< For the destructor of its shell.
-void openttd_rust_station_clear_cached_names(const struct OpenTTDSharedServices *);
+RustPoolCore *openttd_rust_station_pool();
+void openttd_rust_station_clear_cached_names();
 }
 #endif

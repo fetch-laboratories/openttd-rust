@@ -28,7 +28,7 @@ pub(crate) fn script_waypoint_list(s: &Services, waypoint_type: WaypointType, li
 
     let is_deity = script_companymode::is_deity();
     let owner = script_host::get_company();
-    for wp in Waypoint::iterate(shared) {
+    for wp in Waypoint::iterate() {
         let wp_owner = base_station_base::owner(wp);
         if (is_deity || wp_owner == owner || wp_owner == Owner::OWNER_NONE)
             && base_station_base::facilities(wp).any(waypoint_type.facilities())

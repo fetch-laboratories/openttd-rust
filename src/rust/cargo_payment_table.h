@@ -5,7 +5,6 @@
 #include "service_defaults.hpp"
 #include "cargo_payment_ffi.h"
 struct OpenTTDSharedServices;
-struct OpenTTDStationServices;
 /* Leaves cannot reenter payment or delivery owners or destroy the supplied world objects. Money add,
  * sub, neg and multiply saturate. The delivery destinations live for the process. Owners and outputs are live, nonnull and
  * exclusive; tables are immutable and shareable. All table entries have the declared ABI.

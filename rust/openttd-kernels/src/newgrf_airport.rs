@@ -1888,12 +1888,11 @@ mod tests {
     use std::ptr;
 
     /// The station of the airport tests: an airport of type 7 at tile `0x0506`.
-    fn station() -> *mut BaseStation {
-        let (_, st) = crate::test_kit::TestStations::one(StationID::from_base(3), |st| {
+    fn station() -> (crate::test_kit::TestStations, *mut BaseStation) {
+        crate::test_kit::TestStations::one(StationID::from_base(3), |st| {
             Airport::set_area(st, TileArea::new(TileIndex::from_base(0x0506), 1, 1));
             Airport::set_type(st, 7);
-        });
-        st
+        })
     }
     /// The tables the tests use: the shared table a file's GRFID and an empty badge list.
     fn tables() -> Services {
@@ -1953,7 +1952,7 @@ mod tests {
             ..crate::newgrf::GRFFile::new()
         };
         let file: *const crate::newgrf::GRFFile = &raw const record;
-        let st = station();
+        let (_stations, st) = station();
         let store = |st: *mut BaseStation, file: *const crate::newgrf::GRFFile, pos, value| {
             let scope = AirportScopeResolver::new(TileIndex::INVALID_TILE, st, ptr::null(), 0);
             let ro = ResolverObject::new(file, CallbackID::CBID_NO_CALLBACK, 0, 0);
@@ -1987,7 +1986,7 @@ mod tests {
     #[test]
     fn tile_scope_constructor_asserts_its_station() {
         crate::services_assert::isolate_test!(isolate_test_exit);
-        let st = station();
+        let (_stations, st) = station();
         let scope = AirportTileScopeResolver::new(ptr::null(), TileIndex::from_base(9), st);
         assert_eq!(
             (scope.st, scope.airport_id, scope.tile),

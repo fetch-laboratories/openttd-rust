@@ -1055,7 +1055,7 @@ impl Game<'_> {
         v: Handle,
     ) -> (i32, i32, i32) {
         let world = self.world();
-        let st = self.station_get(station_id);
+        let st = Self::station_get(station_id);
         let station_ahead = (crate::station::get_platform_length_in_direction(
             world,
             tile,
@@ -1103,8 +1103,8 @@ impl Game<'_> {
     }
 
     /// `Station::Get(station)`.
-    fn station_get(&self, station: StationID) -> *mut BaseStation {
-        Station::get(self.services, station)
+    fn station_get(station: StationID) -> *mut BaseStation {
+        Station::get(station)
     }
 
     /// `Train::GetCurveSpeedLimit`: computes train speed limit caused by curves. Returns the
@@ -2336,7 +2336,7 @@ impl Game<'_> {
         v.vehicle().set_last_station_visited(station);
 
         /* check if a train ever visited this station before */
-        let st = self.station_get(station);
+        let st = Self::station_get(station);
         let had = base_station_base::had_vehicle_of_type(st);
         if had & StationHadVehicleOfType::HVOT_TRAIN == StationHadVehicleOfType::HVOT_NONE {
             base_station_base::set_had_vehicle_of_type(
@@ -4019,7 +4019,7 @@ impl Game<'_> {
                 .current_order()
                 .is_type(OrderType::OT_GOTO_STATION)
             {
-                let st = self.station_get(
+                let st = Self::station_get(
                     this.vehicle()
                         .current_order()
                         .get_destination()

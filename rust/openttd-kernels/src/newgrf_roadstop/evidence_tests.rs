@@ -23,18 +23,19 @@ const TILES: [TileIndex; 2] = [TileIndex::from_base(650), TileIndex::from_base(6
 struct Stops {
     map: TestMap,
     st: *mut BaseStation,
+    _stations: TestStations,
     _tables: Tables,
 }
 
 impl Stops {
     fn new() -> Self {
-        let (pool, st) = TestStations::one(STATION, |st| {
+        let (stations, st) = TestStations::one(STATION, |st| {
             crate::base_station_base::add_facilities(
                 st,
                 StationFacilities::from_element(StationFacility::BusStop),
             );
         });
-        let map = TestMap::new(6, 6).with_shared(|s| s.station_pool = pool);
+        let map = TestMap::new(6, 6);
         let (tables, _) = Tables::install(map.shared());
         crate::type_registry::reset_types();
         map.with_world(|world| {
@@ -55,6 +56,7 @@ impl Stops {
         Self {
             map,
             st,
+            _stations: stations,
             _tables: tables,
         }
     }

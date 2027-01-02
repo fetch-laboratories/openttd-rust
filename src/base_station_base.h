@@ -24,9 +24,6 @@
 #include "rust/station_service_ffi.h"
 #include "rust/station_catchment_ffi.h"
 
-using StationPool = RustPool<BaseStation, StationID, 32>;
-extern StationPool _station_pool;
-
 template <typename T>
 struct SpecMapping {
 	const T *spec = nullptr; ///< Custom spec.
@@ -41,48 +38,38 @@ struct PersistentStorage;
 
 #include "abi-record-base_station.h"
 
+struct BaseStation;
+
+/** The pool of stations and waypoints: Rust's (`base_station_base::STATION_POOL`), read in place. */
+inline const RustPoolView<BaseStation, StationID> _station_pool{openttd_rust_station_pool()};
 
 /**
  * Base class for all station-ish types.
- * The members Rust reads or writes are its record's (`base_station_base.rs`), which this owns.
+ * The members are the Rust record's (`OpenTTDBaseStation` in `base_station_base::STATION_POOL`);
+ * this adds no data.
  */
-struct BaseStation : StationPool::PoolItem<&_station_pool> {
-	RustPoolRecord<StationPool, BaseStation, OpenTTDBaseStation, &openttd_rust_base_station_delete> record; ///< The record, bound at #index; it outlives every other member.
+struct BaseStation : OpenTTDBaseStation {
+	BaseStation() = delete;
+	BaseStation(const BaseStation &) = delete;
+	BaseStation &operator=(const BaseStation &) = delete;
+	BaseStation(BaseStation &&) = delete;
+	BaseStation &operator=(BaseStation &&) = delete;
 
 	/** The members of the station, waypoint, airport and goods entries, read and written in place. */
-	OpenTTDBaseStation &Record() { return *this->record; }
-	const OpenTTDBaseStation &Record() const { return *this->record; }
+	OpenTTDBaseStation &Record() { return *this; }
+	const OpenTTDBaseStation &Record() const { return *this; }
 
-	/**
-	 * Initialize the base station.
-	 * @param tile The location of the station sign
-	 */
-	BaseStation(TileIndex tile);
-
-	virtual ~BaseStation();
-
-	/**
-	 * Check whether a specific tile belongs to this station.
-	 * @param tile the tile to check
-	 * @return true if the tile belongs to this station
-	 */
-	virtual bool TileBelongsToRailStation(TileIndex tile) const = 0;
-
-	/**
-	 * Helper function to get a NewGRF variable that isn't implemented by the base class.
-	 * @param object the resolver object related to this query
-	 * @param variable that is queried
-	 * @param parameter parameter for that variable
-	 * @param available will return false if ever the variable asked for does not exist
-	 * @return the value stored in the corresponding variable
-	 */
-
-	/** The name of the station: its custom name, or its resolved name, which is cached. The view lasts until either changes. */
-	inline std::string_view GetCachedName() const
+	static inline bool CanAllocateItem(size_t count = 1)
 	{
-		auto name = openttd_rust_station_cached_name(this->record);
-		return {reinterpret_cast<const char *>(name.data), name.size};
+		return openttd_rust_pool_can_allocate(openttd_rust_station_pool(), count) != 0;
 	}
+
+	static inline bool IsValidID(auto index) { return _station_pool.IsValidID(GetRawIndex(index)); }
+	static inline BaseStation *Get(auto index) { return _station_pool.Get(GetRawIndex(index)); }
+	static inline BaseStation *GetIfValid(auto index) { return _station_pool.GetIfValid(GetRawIndex(index)); }
+	static inline size_t GetPoolSize() { return _station_pool.GetPoolSize(); }
+	static inline size_t GetNumItems() { return _station_pool.GetNumItems(); }
+	static inline RustPoolView<BaseStation, StationID>::IterateWrapper Iterate(size_t from = 0) { return _station_pool.Iterate(from); }
 
 	/**
 	 * Get the base station belonging to a specific tile.
@@ -94,26 +81,13 @@ struct BaseStation : StationPool::PoolItem<&_station_pool> {
 		return BaseStation::Get(GetStationIndex(tile));
 	}
 
-	/**
-	 * Check whether the base station currently is in use; in use means
-	 * that it is not scheduled for deletion and that it still has some
-	 * facilities left.
-	 * @return true if still in use
-	 */
-	inline bool IsInUse() const
-	{
-		return this->Record().facilities.Any({StationFacility::Train, StationFacility::TruckStop, StationFacility::BusStop, StationFacility::Airport, StationFacility::Dock});
-	}
-
-	static void PostDestructor(size_t index);
+private:
+	static constexpr size_t GetRawIndex(size_t index) { return index; }
+	template <typename T> requires std::is_base_of_v<PoolIDBase, T>
+	static constexpr size_t GetRawIndex(const T &index) { return index.base(); }
 };
 
-/**
- * The record of a station that may not exist.
- * @param st The station, or nullptr.
- * @return Its record, or nullptr.
- */
-inline OpenTTDBaseStation *StationRecordOrNull(BaseStation *st) { return st == nullptr ? nullptr : &st->Record(); }
+static_assert(sizeof(BaseStation) == sizeof(OpenTTDBaseStation) && alignof(BaseStation) == alignof(OpenTTDBaseStation));
 
 /**
  * Class defining several overloaded accessors so we don't
@@ -122,16 +96,6 @@ inline OpenTTDBaseStation *StationRecordOrNull(BaseStation *st) { return st == n
 template <class T, bool Tis_waypoint>
 struct SpecializedStation : public BaseStation {
 	static constexpr StationFacilities EXPECTED_FACIL = Tis_waypoint ? StationFacility::Waypoint : StationFacilities{}; ///< Specialized type
-
-	/**
-	 * Set station type correctly
-	 * @param tile The base tile of the station.
-	 */
-	inline SpecializedStation(TileIndex tile) :
-			BaseStation(tile)
-	{
-		this->Record().facilities = EXPECTED_FACIL;
-	}
 
 	/**
 	 * Helper for checking whether the given station is of this type.
@@ -192,8 +156,8 @@ struct SpecializedStation : public BaseStation {
 		return (T *)st;
 	}
 
-	/** The shell of a station record, with type checking. */
-	static inline T *From(OpenTTDBaseStation *st) { return From(st->shell); }
+	/** The derived view of a station record, with type checking. */
+	static inline T *From(OpenTTDBaseStation *st) { return From(static_cast<BaseStation *>(st)); }
 
 	/**
 	 * Converts a const BaseStation to const SpecializedStation with type checking.
@@ -211,7 +175,10 @@ struct SpecializedStation : public BaseStation {
 	 * @param from index of the first station to consider
 	 * @return an iterable ensemble of all valid stations of type T
 	 */
-	static Pool::IterateWrapper<T> Iterate(size_t from = 0) { return Pool::IterateWrapper<T>(from); }
+	static RustPoolView<BaseStation, StationID>::DerivedIterateWrapper<T> Iterate(size_t from = 0)
+	{
+		return _station_pool.IterateDerived<T>(from);
+	}
 };
 
 #endif /* BASE_STATION_BASE_H */

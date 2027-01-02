@@ -457,7 +457,7 @@ static LINKGRAPH_SCHEDULE_SL_COMPAT: [SaveLoadCompat; 2] =
 /// `AfterLoadLinkGraphs`: spawn the threads for running link graph calculations. Has to be
 /// done after loading as the cargo classes might have changed.
 #[expect(unsafe_code, reason = "walks the live graph pool")]
-pub(crate) fn after_load_link_graphs(s: &Services, stations: &crate::station_service::World) {
+pub(crate) fn after_load_link_graphs(s: &Services) {
     if version_before(SaveLoadVersion::SLV_191) {
         // `Station::GetIfValid(id)`, then `UpdateLocation(st->xy)` of the node.
         let update_locations = |lg: *mut LinkGraph| {
@@ -465,7 +465,7 @@ pub(crate) fn after_load_link_graphs(s: &Services, stations: &crate::station_ser
             for node_id in 0..unsafe { (*lg).size().base() } {
                 // SAFETY: As above.
                 let station: StationID = unsafe { (&(*lg).nodes)[usize::from(node_id)].station };
-                let st = Station::get_if_valid(stations.shared(), station);
+                let st = Station::get_if_valid(station);
                 if !st.is_null() {
                     let xy = base_station_base::xy(st);
                     // SAFETY: As above; no call lies inside this borrow.

@@ -29,7 +29,7 @@ use crate::openttd::PauseModes;
 use crate::pool::PoolCore;
 use crate::services::CommandServices;
 use crate::settings_type::LinkGraphSettings;
-use crate::test_kit::{TestStations, leak};
+use crate::test_kit::leak;
 use crate::timer_game_common::{set_economy_date, set_economy_date_fract};
 use std::collections::BTreeMap;
 use std::ptr::null_mut;
@@ -371,7 +371,6 @@ fn install_with(not_reached: crate::services_assert::NotReached) -> InstallGuard
     let shared: &'static _ = Box::leak(Box::new(crate::services::Services {
         map: crate::map_func::fixture::statics(),
         not_reached,
-        station_pool: leak(TestStations::new()).slot(),
         ..crate::test_tables::SHARED
     }));
     let graph_pool = TestLinkGraphs::with_assertions();
@@ -386,10 +385,6 @@ fn install_with(not_reached: crate::services_assert::NotReached) -> InstallGuard
             ..crate::test_tables::STATION_LINKS
         }),
         shared,
-        stations: leak(crate::station_service::World {
-            shared,
-            ..crate::test_tables::STATION_WORLD
-        }),
     });
     with(|f| f.services = schedule);
     let guard = InstallGuard { schedule };

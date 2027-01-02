@@ -640,7 +640,7 @@ pub(crate) fn check_freeform_edges(new_value: &mut i32) -> bool {
                 return false;
             }
         }
-        for st in base_station_base::BaseStation::iterate(s.shared) {
+        for st in base_station_base::BaseStation::iterate() {
             /* Check if there is a non-deleted buoy on the northern border. */
             if base_station_base::is_in_use(st)
                 && (map.tile_x(base_station_base::xy(st)) == 0

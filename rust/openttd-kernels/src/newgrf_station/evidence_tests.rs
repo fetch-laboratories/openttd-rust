@@ -92,6 +92,7 @@ struct Rail {
     map: TestMap,
     shared: &'static Shared,
     st: *mut BaseStation,
+    _stations: TestStations,
     axis: Axis,
     _tables: Tables,
 }
@@ -105,8 +106,7 @@ impl Rail {
                 StationFacilities::from_element(StationFacility::Train),
             );
         });
-        let stations = leak(stations);
-        let map = TestMap::new(6, 6).with_shared(|s| s.station_pool = stations.slot());
+        let map = TestMap::new(6, 6);
         let start = TileIndex::from_base(10 * 64 + 10);
         let (w, h) = if axis == Axis::AXIS_X { (3, 2) } else { (2, 3) };
         base_station_base::set_train_station(st, TileArea::new(start, w, h));
@@ -115,6 +115,7 @@ impl Rail {
             map,
             shared,
             st,
+            _stations: stations,
             axis,
             _tables: tables,
         };
@@ -241,7 +242,7 @@ fn rail_areas_cover_the_tile_its_platform_or_the_station() {
         }
     }
     let one = TileArea::new(TileIndex::from_base(77), 1, 1);
-    let (_, waypoint) = TestStations::one(STATION, |st| {
+    let (_stations, waypoint) = TestStations::one(STATION, |st| {
         base_station_base::add_facilities(
             st,
             StationFacilities::from_element(StationFacility::Waypoint),

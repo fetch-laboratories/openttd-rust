@@ -18,16 +18,15 @@
 //! `change_tile_owner_station`). Submodule `waypoint` owns waypoint command policy, `draw` the
 //! drawing of station tiles, and `describe` the description and the click of a station tile.
 //!
-//! `CommandServicesTable` bundles shared, station (`World`), rail (`RailCommandServices`),
-//! cost/command, `Links`, lifecycle, rail-association, and
-//! native station/spec accessors; `Ctx<'_>` wraps one entry's table. Support types include
+//! `CommandServicesTable` bundles shared, rail (`RailCommandServices`),
+//! cost/command, `Links`, and
+//! native spec accessors; `Ctx<'_>` wraps one entry's table. Support types include
 //! `StationNaming`, `SpecIndex` and `AirportTile`, one
 //! entry of an airport layout's tiles. `StationSpec` (`crate::newgrf_station`), `RoadStopSpec`
 //! (`crate::newgrf_roadstop`), `AirportSpec` (`crate::newgrf_airport`) and `GRFFile`
 //! (`crate::newgrf`) records live in Rust and are viewed in place by C++; airport specs are read
-//! field by field from their static slots. Native C++ retains `BaseStation`/`Station` shells and
-//! pools, canonical tile map storage (read via `Map` and `read_field`), the default airport
-//! tables, and command result slots.
+//! field by field from their static slots. `BaseStation`/`Station`/`Waypoint` records live in
+//! `STATION_POOL`. Native C++ retains the default airport tables and command result slots.
 //!
 //! The `extern "C"` exports (`openttd_rust_station_*`) have no module-level mutable statics.
 //! Calls execute synchronously under the game-state mutex with live shells, specs, and immutable
@@ -155,7 +154,6 @@ use crate::services::{
 use crate::services_assert::{native_assert, native_check};
 use crate::slope_func::{get_inclined_slope_direction, get_slope_max_z, is_steep_slope};
 use crate::station_map::{GFX_DOCK_BASE_WATER_PART, GFX_TRUCK_BUS_DRIVETHROUGH_OFFSET, StationGfx};
-use crate::station_service::World;
 use crate::station_type::{RoadStopType, StationFacility};
 use crate::table::station_land::STATION_BRIDGEABLE_INFO;
 
@@ -274,17 +272,9 @@ crate::abi::service_table! {
         pub airport_runtime: *const crate::newgrf_airport::Services,
         pub command: *const CommandServices,
         pub cost: *const CommandCostServices,
-        pub lifecycle: *const crate::station_lifecycle::Services,
         pub links: *const crate::station_service::Links,
-        pub new_station: extern "C" fn(u32) -> *mut BaseStation,
-        /// `new_station` at a free index, for loading saves.
-        pub new_station_at: extern "C" fn(StationID, TileIndex) -> *mut BaseStation,
-        pub new_waypoint: extern "C" fn(u32) -> *mut BaseStation,
-        /// `new_waypoint` at a free index, for loading saves.
-        pub new_waypoint_at: extern "C" fn(StationID, TileIndex) -> *mut BaseStation,
         pub rail: *const RailCommandServices,
         pub shared: *const Services,
-        pub station: *const World,
         pub train: *const crate::train::Leaves,
         pub vehicle: *const crate::vehicle::VehicleServices,
     }
@@ -335,7 +325,7 @@ fn station_update_virt_coord(s: &Services, st: *mut BaseStation) {
 /// `UpdateAllStationVirtCoords`: update the virtual coords needed to draw the station sign for
 /// all stations.
 pub(crate) fn update_all_station_virt_coords(s: &Services) {
-    for st in BaseStation::iterate(s) {
+    for st in BaseStation::iterate() {
         update_virt_coord(s, st);
     }
 }
@@ -920,9 +910,6 @@ pub(crate) fn monthly_supply(st: *mut BaseStation, cargo: CargoType) -> u32 {
 }
 
 impl Ctx<'_> {
-    fn world(&self) -> &World {
-        unsafe { &*self.s.station }
-    }
     /// `UpdateStationSignCoord`.
     fn update_station_sign_coord(&self, st: *mut BaseStation) {
         // SAFETY: Live record; immediate reads.
@@ -1006,7 +993,7 @@ impl Ctx<'_> {
         if adding {
             // `UpdateStationAcceptance(st, false)`, owned by `station_service.rs`.
             unsafe {
-                crate::station_service::update_station_acceptance(st, false, &*self.s.station);
+                crate::station_service::update_station_acceptance(st, false, self.shared);
             };
             invalidate_window_data(
                 WindowClass::WC_SELECT_STATION,
@@ -1035,9 +1022,9 @@ impl Ctx<'_> {
         let mut check_surrounding = true;
         let get_if_valid = |id| {
             if waypoint {
-                Waypoint::get_if_valid(self.shared, id)
+                Waypoint::get_if_valid(id)
             } else {
-                Station::get_if_valid(self.shared, id)
+                Station::get_if_valid(id)
             }
         };
         let filter = |p| !waypoint || crate::waypoint_base::is_road(p) == road;
@@ -1172,12 +1159,12 @@ impl Ctx<'_> {
             }
         } else {
             /* allocate and initialize new station */
-            if !BaseStation::can_allocate_item(self.shared, 1) {
+            if !BaseStation::can_allocate_item(1) {
                 out.error(STR_ERROR_TOO_MANY_STATIONS_LOADING);
                 return st;
             }
             if flags.test(DoCommandFlag::Execute) {
-                st = (self.s.new_station)(area.tile.base());
+                st = base_station_base::new_station(area.tile);
                 crate::station::spatial::insert(self.shared, st);
                 let town =
                     crate::town::spatial::closest_town_from_tile(self.shared, area.tile, u32::MAX);
@@ -1188,7 +1175,7 @@ impl Ctx<'_> {
                         st,
                         area.tile,
                         name_class,
-                        unsafe { &*self.s.lifecycle },
+                        self.shared,
                     ),
                 );
                 let current = current_company();
@@ -1275,7 +1262,7 @@ impl PostedCommand for CmdOpenCloseAirport {
 impl Ctx<'_> {
     /// `CmdRenameStation`: rename a station.
     fn cmd_rename_station(&self, out: Cost<'_>, flags: DoCommandFlags, args: CmdRenameStation) {
-        let st = Station::get_if_valid(self.shared, args.station_id);
+        let st = Station::get_if_valid(args.station_id);
         if st.is_null() {
             return crate::command_func::cmd_error(out);
         }
@@ -1293,7 +1280,7 @@ impl Ctx<'_> {
                 return crate::command_func::cmd_error(out);
             }
             // `IsUniqueStationName`.
-            for candidate in Station::iterate(self.shared) {
+            for candidate in Station::iterate() {
                 if base_station_base::name_equals(candidate, text) {
                     return out.error(STR_ERROR_NAME_MUST_BE_UNIQUE);
                 }
@@ -1319,7 +1306,7 @@ impl Ctx<'_> {
         args: CmdMoveStationName,
     ) -> StationID {
         let tile = args.tile;
-        let st = Station::get_if_valid(self.shared, args.station_id);
+        let st = Station::get_if_valid(args.station_id);
         if st.is_null() {
             crate::command_func::cmd_error(out);
             return StationID::Invalid;
@@ -1365,7 +1352,7 @@ impl Ctx<'_> {
         flags: DoCommandFlags,
         args: CmdOpenCloseAirport,
     ) {
-        let st = Station::get_if_valid(self.shared, args.station_id);
+        let st = Station::get_if_valid(args.station_id);
         if st.is_null() {
             return crate::command_func::cmd_error(out);
         }
@@ -2031,7 +2018,7 @@ impl Ctx<'_> {
         let distant_join = station_to_join != StationID::Invalid;
         if distant_join
             && (!settings_game().station.distant_join_stations.get()
-                || Station::get_if_valid(self.shared, station_to_join).is_null())
+                || Station::get_if_valid(station_to_join).is_null())
         {
             return crate::command_func::cmd_error(cost);
         }
@@ -2204,7 +2191,7 @@ impl Ctx<'_> {
             st,
             StationFacility::Train,
             new_location.tile,
-            unsafe { &*self.s.lifecycle },
+            self.shared,
         );
         self.before_add_rect(
             ret,
@@ -2516,9 +2503,9 @@ impl Ctx<'_> {
             /* Check ownership of station */
             let id = crate::map_func::World::new(self.shared).get_station_index(tile);
             let st = if waypoint {
-                Waypoint::get_if_valid(self.shared, id)
+                Waypoint::get_if_valid(id)
             } else {
-                Station::get_if_valid(self.shared, id)
+                Station::get_if_valid(id)
             };
             if st.is_null() {
                 continue;
@@ -2723,9 +2710,9 @@ impl Ctx<'_> {
         }
         let id = crate::map_func::World::new(self.shared).get_station_index(tile);
         let st = if waypoint {
-            Waypoint::get_if_valid(self.shared, id)
+            Waypoint::get_if_valid(id)
         } else {
-            Station::get_if_valid(self.shared, id)
+            Station::get_if_valid(id)
         };
         self.remove_rail_station_of(cost, ret, error, flags, st, waypoint);
         if !waypoint && flags.test(DoCommandFlag::Execute) {
@@ -3288,7 +3275,7 @@ impl Ctx<'_> {
         };
         if distant_join
             && (!settings_game().station.distant_join_stations.get()
-                || Station::get_if_valid(self.shared, station_to_join).is_null())
+                || Station::get_if_valid(station_to_join).is_null())
         {
             return crate::command_func::cmd_error(cost);
         }
@@ -3449,7 +3436,7 @@ impl Ctx<'_> {
                     StationFacility::BusStop
                 },
                 cur_tile,
-                unsafe { &*self.s.lifecycle },
+                self.shared,
             );
             self.before_add_tile(ret, st, cur_tile, StationRectMode::ADD_TRY);
             let owner = base_station_base::owner(st);
@@ -3552,7 +3539,7 @@ impl Ctx<'_> {
         replacement_spec_index: i32,
     ) {
         let world = crate::map_func::World::new(self.shared);
-        let st = Station::get_if_valid(self.shared, world.get_station_index(tile));
+        let st = Station::get_if_valid(world.get_station_index(tile));
         if current_company() != CompanyID::OWNER_WATER {
             unsafe {
                 self.command.ownership(
@@ -3720,7 +3707,7 @@ impl Ctx<'_> {
         replacement_spec_index: i32,
     ) {
         let road_world = crate::map_func::World::new(self.shared);
-        let wp = Waypoint::get_if_valid(self.shared, road_world.get_station_index(tile));
+        let wp = Waypoint::get_if_valid(road_world.get_station_index(tile));
         if current_company() != CompanyID::OWNER_WATER {
             unsafe {
                 self.command.ownership(
@@ -4201,7 +4188,7 @@ impl Ctx<'_> {
             // SAFETY: A live town; one field-sized store.
             unsafe { (*t).noise_reached = 0 };
         }
-        for st in Station::iterate(self.shared) {
+        for st in Station::iterate() {
             if Airport::tile(st) != TileIndex::INVALID_TILE
                 && Airport::r#type(st) != AirportTypes::AT_OILRIG.to_underlying()
             {
@@ -4248,7 +4235,7 @@ impl Ctx<'_> {
         {
             let t = crate::town::spatial::closest_town_from_tile(self.shared, tile, u32::MAX);
             let mut num = 0_u32;
-            for st in Station::iterate(self.shared) {
+            for st in Station::iterate() {
                 if base_station_base::town(st) == t
                     && base_station_base::facilities(st).test(StationFacility::Airport)
                     && Airport::r#type(st) != AirportTypes::AT_OILRIG.to_underlying()
@@ -4321,7 +4308,7 @@ impl Ctx<'_> {
         let distant_join = station_to_join != StationID::Invalid;
         if distant_join
             && (!settings_game().station.distant_join_stations.get()
-                || Station::get_if_valid(self.shared, station_to_join).is_null())
+                || Station::get_if_valid(station_to_join).is_null())
         {
             return crate::command_func::cmd_error(cost);
         }
@@ -4424,7 +4411,7 @@ impl Ctx<'_> {
         }
         /* Distant join */
         if st.is_null() && distant_join {
-            st = Station::get_if_valid(self.shared, station_to_join);
+            st = Station::get_if_valid(station_to_join);
         }
         let name_class = if crate::airport::get_airport(airport_type)
             .expect("an airport has a state machine")
@@ -4453,9 +4440,7 @@ impl Ctx<'_> {
         unsafe {
             noise_reached.write(noise_reached.read().wrapping_add(newnoise_level as u16));
         }
-        crate::station_lifecycle::add_facility(st, StationFacility::Airport, tile, unsafe {
-            &*self.s.lifecycle
-        });
+        crate::station_lifecycle::add_facility(st, StationFacility::Airport, tile, self.shared);
         Airport::set_type(st, airport_type);
         Airport::set_layout(st, layout);
         Airport::set_blocks(st, AirportBlocks::from_base(0));
@@ -4489,7 +4474,7 @@ impl Ctx<'_> {
         flags: DoCommandFlags,
     ) {
         let world = crate::map_func::World::new(self.shared);
-        let st = Station::get_if_valid(self.shared, world.get_station_index(tile));
+        let st = Station::get_if_valid(world.get_station_index(tile));
         if current_company() != CompanyID::OWNER_WATER {
             unsafe {
                 self.command.ownership(
@@ -4746,7 +4731,7 @@ impl Ctx<'_> {
                 continue;
             }
             if world.is_dock_tile(tile) && world.is_dock_water_part(tile) {
-                let st = Station::get_if_valid(self.shared, world.get_station_index(tile));
+                let st = Station::get_if_valid(world.get_station_index(tile));
                 self.area_add(base_station_base::docking_station(st), t);
                 world.set_docking_tile(t, true);
             }
@@ -4761,7 +4746,7 @@ impl Ctx<'_> {
                 }
             }
             if world.is_tile_type(tile, TileType::MP_STATION) && world.is_oil_rig(tile) {
-                let st = Station::get_if_valid(self.shared, world.get_station_index(tile));
+                let st = Station::get_if_valid(world.get_station_index(tile));
                 self.area_add(base_station_base::docking_station(st), t);
                 world.set_docking_tile(t, true);
             }
@@ -4813,7 +4798,7 @@ impl Ctx<'_> {
             }
             match world.kind(tile) {
                 TileType::MP_STATION => {
-                    let st = Station::get_if_valid(self.shared, world.get_station_index(tile));
+                    let st = Station::get_if_valid(world.get_station_index(tile));
                     if !st.is_null() {
                         self.update_station_docking_tiles(st);
                     }
@@ -4867,9 +4852,7 @@ impl Ctx<'_> {
         self.area_add(base_station_base::ship_station(st), tile);
         let flat_tile = tile + self.map().tile_offs_by_diag_dir(direction);
         self.area_add(base_station_base::ship_station(st), flat_tile);
-        crate::station_lifecycle::add_facility(st, StationFacility::Dock, tile, unsafe {
-            &*self.s.lifecycle
-        });
+        crate::station_lifecycle::add_facility(st, StationFacility::Dock, tile, self.shared);
         self.before_add_rect(ret, st, dock_area, StationRectMode::ADD_TRY);
         let owner = base_station_base::owner(st);
         /* If the water part of the dock is on a canal, update infrastructure counts.
@@ -4929,7 +4912,7 @@ impl Ctx<'_> {
         let distant_join = station_to_join != StationID::Invalid;
         if distant_join
             && (!settings_game().station.distant_join_stations.get()
-                || Station::get_if_valid(self.shared, station_to_join).is_null())
+                || Station::get_if_valid(station_to_join).is_null())
         {
             return crate::command_func::cmd_error(cost);
         }
@@ -5013,7 +4996,7 @@ impl Ctx<'_> {
         }
         /* Distant join */
         if st.is_null() && distant_join {
-            st = Station::get_if_valid(self.shared, station_to_join);
+            st = Station::get_if_valid(station_to_join);
         }
         st = self.build_station_part(
             ret,
@@ -5097,10 +5080,8 @@ impl Ctx<'_> {
     }
     /// `RemoveDock`: remove a dock.
     fn remove_dock(&self, cost: Cost<'_>, tile: TileIndex, flags: DoCommandFlags) {
-        let st = Station::get_if_valid(
-            self.shared,
-            crate::map_func::World::new(self.shared).get_station_index(tile),
-        );
+        let st =
+            Station::get_if_valid(crate::map_func::World::new(self.shared).get_station_index(tile));
         let owner = base_station_base::owner(st);
         unsafe {
             self.command
@@ -5172,7 +5153,7 @@ impl Ctx<'_> {
     }
     /// `BuildOilRig`.
     fn build_oil_rig(&self, ret: Cost<'_>, tile: TileIndex) {
-        if !BaseStation::can_allocate_item(self.shared, 1) {
+        if !BaseStation::can_allocate_item(1) {
             debug!(
                 misc,
                 0,
@@ -5181,7 +5162,7 @@ impl Ctx<'_> {
             );
             return;
         }
-        let st = (self.s.new_station)(tile.base());
+        let st = base_station_base::new_station(tile);
         crate::station::spatial::insert(self.shared, st);
         base_station_base::set_town(
             st,
@@ -5193,7 +5174,7 @@ impl Ctx<'_> {
                 st,
                 tile,
                 StationNaming::STATIONNAMING_OILRIG,
-                unsafe { &*self.s.lifecycle },
+                self.shared,
             ),
         );
         /* Mark industry as associated both ways */
@@ -5237,22 +5218,20 @@ impl Ctx<'_> {
                     crate::station_service::update_station_acceptance(
                         near.station,
                         true,
-                        &*self.s.station,
+                        self.shared,
                     );
                 }
             }
         }
         self.recompute_catchment(st, false);
         unsafe {
-            crate::station_service::update_station_acceptance(st, false, &*self.s.station);
+            crate::station_service::update_station_acceptance(st, false, self.shared);
         }
     }
     /// `DeleteOilRig`.
     fn delete_oil_rig(&self, tile: TileIndex) {
-        let st = Station::get_if_valid(
-            self.shared,
-            crate::map_func::World::new(self.shared).get_station_index(tile),
-        );
+        let st =
+            Station::get_if_valid(crate::map_func::World::new(self.shared).get_station_index(tile));
         // SAFETY: The water table lives for the process.
         unsafe {
             crate::water::make_water_keeping_class(
@@ -5273,7 +5252,8 @@ impl Ctx<'_> {
             // SAFETY: The live industry the station is associated with; one field-sized store.
             unsafe { (*industry).neutral_station = std::ptr::null_mut() };
         }
-        (self.world().delete_station)(st);
+        // SAFETY: `st` is the live oil rig station in `STATION_POOL`, not read after deletion.
+        unsafe { crate::station_lifecycle::delete_station(self.shared, st) };
     }
 }
 
@@ -5891,7 +5871,7 @@ mod docking_tests {
         let ctx = unsafe { super::Ctx::new(&raw const table) };
         let industries = crate::industry::record::fixture::TestIndustries::new();
         industries.add_at(0, |_| ());
-        let (_, station) = crate::test_kit::TestStations::one(
+        let (_stations, station) = crate::test_kit::TestStations::one(
             crate::station_type::StationID::from_base(0),
             |_| (),
         );

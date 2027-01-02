@@ -1639,7 +1639,7 @@ mod evidence_tests {
     use crate::news_func::testing::{Effect, Param, encoded, formatted};
     use crate::test_tables::{
         COMMANDS, COMPANY, COMPANY_IDENTITY, FLEET_GROUPS, MOVEMENT, OBJECTIVES, SETTINGS, SHARED,
-        STATION_COMMANDS, STATION_WORLD, VEHICLE,
+        STATION_COMMANDS, VEHICLE,
     };
     use std::cell::{Cell, RefCell};
 
@@ -1648,7 +1648,7 @@ mod evidence_tests {
         static FINANCES: Cell<[*mut Finances; COUNT]> = const { Cell::new([std::ptr::null_mut(); COUNT]) };
         static TRACE: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
         static LOCAL: Cell<u8> = const { Cell::new(0) };
-        /// The one station's record, in the pool [`station_pool`] gives.
+        /// The one station's record, owned by [`World`].
         static STATION: Cell<*mut crate::base_station_base::BaseStation> = const { Cell::new(std::ptr::null_mut()) };
         /// The vehicle pool.
         static VEHICLES: RefCell<crate::test_kit::TestVehicles> =
@@ -1695,31 +1695,10 @@ mod evidence_tests {
     extern "C" fn company_identity() -> *const crate::company_identity::Services {
         &COMPANY_IDENTITY
     }
-    /// The pool of the one station.
-    fn station_pool() -> *const *const crate::pool::PoolDescriptor {
-        thread_local! {
-            static STATION_POOL: *const *const crate::pool::PoolDescriptor = {
-                let (pool, station) = crate::test_kit::TestStations::one(
-                    crate::station_type::StationID::from_base(0),
-                    |_| (),
-                );
-                STATION.set(station);
-                pool
-            };
-        }
-        STATION_POOL.with(|pool| *pool)
-    }
     fn station_owner() -> CompanyID {
-        station_pool();
         crate::base_station_base::owner(STATION.get())
     }
-    fn set_station_owner(owner: CompanyID) {
-        station_pool();
-        crate::base_station_base::set_owner(STATION.get(), owner);
-    }
     extern "C" fn station_commands() -> *const crate::station_cmd::CommandServicesTable {
-        const WORLD: crate::station_service::World =
-            crate::station_service::World { ..STATION_WORLD };
         // The command table whose company getter the group bodies reach the company table by.
         const COMMAND: crate::services::CommandServices = crate::services::CommandServices {
             company: fleet_company,
@@ -1727,7 +1706,6 @@ mod evidence_tests {
         };
         const TABLE: crate::station_cmd::CommandServicesTable =
             crate::station_cmd::CommandServicesTable {
-                station: std::ptr::from_ref(&WORLD),
                 command: std::ptr::from_ref(&COMMAND),
                 ..STATION_COMMANDS
             };
@@ -1789,7 +1767,6 @@ mod evidence_tests {
             local_company,
             vehicle_pool: VEHICLES.with_borrow(crate::test_kit::TestVehicles::slot),
             company_identity,
-            station_pool: station_pool(),
             station_commands,
             map: crate::map_func::fixture::statics(),
             ..SHARED
@@ -1845,6 +1822,7 @@ mod evidence_tests {
         group: crate::group::GroupRef,
         groups: crate::group::fixture::TestGroups,
         _companies: crate::test_kit::TestCompanies,
+        _stations: crate::test_kit::TestStations,
     }
     impl World {
         fn new() -> Self {
@@ -1869,6 +1847,11 @@ mod evidence_tests {
             for number in 1..=6 {
                 record(0).freegroups().use_id(number);
             }
+            let (stations, station) = crate::test_kit::TestStations::one(
+                crate::station_type::StationID::from_base(0),
+                |st| crate::base_station_base::set_owner(st, CompanyID::from_base(1)),
+            );
+            STATION.set(station);
             let groups = crate::group::fixture::TestGroups::new();
             let world = Self {
                 towns: crate::town::record::fixture::TestTowns::new(),
@@ -1879,9 +1862,9 @@ mod evidence_tests {
                 }),
                 groups,
                 _companies: companies,
+                _stations: stations,
             };
             FINANCES.set(std::array::from_fn(|i| record(i).finances()));
-            set_station_owner(CompanyID::from_base(1));
             set_current_company(CompanyID::from_base(0));
             LOCAL.set(0);
             crate::language::testing::install_strings(&[

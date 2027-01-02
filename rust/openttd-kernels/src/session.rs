@@ -173,8 +173,6 @@ crate::abi::service_table! {
         /// Move the nested frame's exception to its parent and destroy it. Without a parent the
         /// exception ends the game.
         pub state_frame_end: extern "C" fn(*mut OpenTTDSessionFrame, *mut OpenTTDSessionFrame) -> bool,
-        /// The stations' table of `OnTick_Station`.
-        pub station: *const crate::station_service::World,
         /// The subsidies' table of their timer.
         pub subsidy: *const crate::subsidy::Services,
         /// Turn an exception captured in the game thread's frame into `FatalError("Unhandled

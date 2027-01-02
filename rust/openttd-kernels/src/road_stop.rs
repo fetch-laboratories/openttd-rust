@@ -683,11 +683,11 @@ mod tests {
     #[test]
     fn cleaning_frees_a_line_and_its_indices_are_reused() {
         assert_eq!(ROADSTOP_POOL.num_items(), 0);
-        let (station_pool, station) = crate::test_kit::TestStations::one(
+        let (_stations, station) = crate::test_kit::TestStations::one(
             crate::station_type::StationID::from_base(0),
             |_| (),
         );
-        let mut map = TestMap::new(6, 6).with_shared(|s| s.station_pool = station_pool);
+        let mut map = TestMap::new(6, 6);
         // Two drive-through bus stops of station 0 along the X axis.
         let tiles = [5 + 64 * 5, 6 + 64 * 5].map(TileIndex::from_base);
         for tile in tiles {
@@ -766,8 +766,8 @@ mod tests {
             .spec(1, cargo(CargoClass::Mail));
         let id = StationID::from_base(2);
         let owner = crate::company_type::CompanyID::from_base(0);
-        let (station_pool, station) = crate::test_kit::TestStations::one(id, |_| ());
-        let map = TestMap::new(6, 6).with_shared(|s| s.station_pool = station_pool);
+        let (_stations, station) = crate::test_kit::TestStations::one(id, |_| ());
+        let map = TestMap::new(6, 6);
         let [bay, through, truck] = [650, 653, 656].map(TileIndex::from_base);
         let (road_rt, tram_rt) = (RoadType::ROADTYPE_ROAD, RoadType::INVALID_ROADTYPE);
         map.with_world(|world| {

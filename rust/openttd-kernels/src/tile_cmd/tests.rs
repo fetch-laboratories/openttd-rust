@@ -76,7 +76,7 @@ impl Game {
     fn new() -> Self {
         crate::type_registry::reset_types();
         let stations = TestStations::new();
-        let map = TestMap::new(6, 6).with_shared(|s| s.station_pool = stations.slot());
+        let map = TestMap::new(6, 6);
         crate::services_assert::bind_test_services(map.shared(), true);
         let airports = crate::newgrf_airport::Services::with_shared(leak(*map.shared()));
         crate::newgrf_airport::exchange(leak(airports));
@@ -821,7 +821,7 @@ fn clicks_open_hangars_stations_and_waypoints() {
     };
     let station = (vec![("station", 3, None)], true);
     for (place, expected) in [(0, hangar_at(0)), (1, station.clone()), (2, hangar_at(2))] {
-        game.stations.add(STATION, airport(place));
+        game.stations.set(STATION, airport(place));
         let click = game.click(|w| w.make_airport(TILE, OWN, STATION, 0, WaterClass::Invalid));
         assert_eq!(click, expected);
         let hangar = text::STR_LAI_STATION_DESCRIPTION_AIRCRAFT_HANGAR;
@@ -830,7 +830,7 @@ fn clicks_open_hangars_stations_and_waypoints() {
 
     let click = game.click(|w| w.make_rail_station(TILE, OWN, STATION, Axis::AXIS_X, 0, rail));
     assert_eq!(click, station);
-    game.stations.add(STATION, |st| {
+    game.stations.set(STATION, |st| {
         let waypoint = StationFacilities::from_element(StationFacility::Waypoint);
         crate::base_station_base::add_facilities(st, waypoint);
     });

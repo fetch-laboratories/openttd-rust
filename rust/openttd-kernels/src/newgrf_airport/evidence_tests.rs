@@ -56,12 +56,12 @@ fn the_built_trigger_reaches_the_airport_through_the_parent_scope() {
     let _storages = TestStorages::new();
     let id = StationID::from_base(3);
     let tile = TileIndex::from_base(650);
-    let (station_pool, st) = TestStations::one(id, |st| {
+    let (_stations, st) = TestStations::one(id, |st| {
         Airport::set_area(st, TileArea::new(tile, 1, 1));
         Airport::set_type(st, AirportTypes::AT_LARGE.to_underlying());
         Airport::set_layout(st, 1);
     });
-    let mut map = TestMap::new(6, 6).with_shared(|s| s.station_pool = station_pool);
+    let mut map = TestMap::new(6, 6);
     for corner in [0, 1, 64, 65] {
         map.set_height(TileIndex::from_base(tile.base() + corner), 1);
     }
@@ -218,10 +218,10 @@ fn an_airport_s_text_and_preview_come_from_its_group() {
 fn a_rust_airport_object_reaches_its_town() {
     let towns = crate::town::record::fixture::TestTowns::new();
     let town = towns.add_at(9, |_| {});
-    let (station_pool, st) = TestStations::one(StationID::from_base(3), |st| {
+    let (_stations, st) = TestStations::one(StationID::from_base(3), |st| {
         base_station_base::set_town(st, town);
     });
-    let map = TestMap::new(6, 6).with_shared(|s| s.station_pool = station_pool);
+    let map = TestMap::new(6, 6);
     let _installed = installed(&map);
     let _specs = Specs::install();
     let parent = VarSpriteGroupScope::VSG_SCOPE_PARENT;

@@ -25,7 +25,7 @@ use super::struct_vector::{load_items, load_vector, save_vector};
 use super::{
     OpenTTDSaveLoadServices, SLRefType, SaveLoadVersion, Status, VarTypes, corrupt,
     get_struct_list_length, next_row, read_byte, set_array_index, set_struct_list_length,
-    shared_services, version_before,
+    version_before,
 };
 use crate::base_station_base::{
     self, BaseStation, Members, NUM_CARGO, RoadStopTileData, SpecMapping, Station, StationRectMode,
@@ -283,13 +283,13 @@ fn sl_object_with_queue(
 }
 
 /// `UpdateWaypointOrder`: update the buoy orders to be waypoint orders.
-fn update_waypoint_order(s: &Services, o: OrderRef) {
+fn update_waypoint_order(o: OrderRef) {
     if !o.view().is_type(OrderType::OT_GOTO_STATION) {
         return;
     }
 
     let destination = o.view().get_destination().to_station_id();
-    if !is_old_buoy(Station::get(s, destination)) {
+    if !is_old_buoy(Station::get(destination)) {
         return;
     }
 
@@ -326,7 +326,7 @@ pub(crate) fn move_buoys_to_waypoints(orders: &Leaves) {
         }
 
         for index in 0..ol.len() {
-            update_waypoint_order(s, ol.order(index));
+            update_waypoint_order(ol.order(index));
         }
     }
 
@@ -335,11 +335,10 @@ pub(crate) fn move_buoys_to_waypoints(orders: &Leaves) {
             continue;
         }
 
-        update_waypoint_order(s, current_order(v));
+        update_waypoint_order(current_order(v));
     }
 
     /* Now make the stations waypoints */
-    let table = commands(s);
     let w = World::new(s);
     let ctx = Ctx::from_shared(s);
     let add_tile = |wp: *mut BaseStation, t: TileIndex| {
@@ -350,7 +349,7 @@ pub(crate) fn move_buoys_to_waypoints(orders: &Leaves) {
             &ctx,
         );
     };
-    for st in Station::iterate(s) {
+    for st in Station::iterate() {
         if !is_old_buoy(st) {
             continue;
         }
@@ -367,13 +366,14 @@ pub(crate) fn move_buoys_to_waypoints(orders: &Leaves) {
         let train = train_st.tile != TileIndex::INVALID_TILE;
 
         /* Delete the station, so we can make it a real waypoint. */
-        // SAFETY: The command table names the process-lifetime station table.
-        (unsafe { &*table.station }.delete_station)(st);
+        // SAFETY: `st` is a live station in `STATION_POOL`, not read after deletion.
+        unsafe { crate::station_lifecycle::delete_station(s, st) };
 
         /* Stations and waypoints are in the same pool, so if a station
          * is deleted there must be place for a Waypoint. */
-        native_assert!(BaseStation::can_allocate_item(s, 1));
-        let wp = (table.new_waypoint_at)(index, xy);
+        native_assert!(BaseStation::can_allocate_item(1));
+        let wp = base_station_base::new_waypoint_at(index, xy)
+            .expect("deleted station slot must be free for Waypoint");
         base_station_base::set_town(wp, town);
         base_station_base::set_string_id(
             wp,
@@ -444,7 +444,7 @@ fn add_road_stops(map: Map, area: *mut TileArea, mut rs: *const RoadStop) {
 /// `AfterLoadStations`.
 pub(crate) fn after_load_stations(s: &Services) {
     /* Update the speclists of all stations to point to the currently loaded custom stations. */
-    for st in BaseStation::iterate(s) {
+    for st in BaseStation::iterate() {
         rebind(st);
 
         if Station::is_expected(st) {
@@ -469,46 +469,6 @@ pub(crate) fn after_load_stations(s: &Services) {
             set_rail_station_tile_flags(table, t, get_station_spec(s, t));
         }
     }
-}
-
-/// The free pool index a save names, with the station pool's two errors, as their texts. The
-/// native allocation at the index cannot fail after them.
-fn free_index(shared: &Services, index: StationID) -> Result<StationID, String> {
-    if index >= StationID::End {
-        return Err(format!(
-            "Station index {} out of range ({})",
-            index.base(),
-            StationID::End.base()
-        ));
-    }
-    if !BaseStation::get_if_valid(shared, index).is_null() {
-        return Err(format!("Station index {} already in use", index.base()));
-    }
-    Ok(index)
-}
-
-/// `new (index) Station()`, or the pool's error.
-pub(super) fn new_station_at(
-    shared: &Services,
-    index: StationID,
-) -> Result<*mut BaseStation, String> {
-    let index = free_index(shared, index)?;
-    Ok((commands(shared).new_station_at)(
-        index,
-        TileIndex::INVALID_TILE,
-    ))
-}
-
-/// `new (index) Waypoint()`, or the pool's error.
-pub(super) fn new_waypoint_at(
-    shared: &Services,
-    index: StationID,
-) -> Result<*mut BaseStation, String> {
-    let index = free_index(shared, index)?;
-    Ok((commands(shared).new_waypoint_at)(
-        index,
-        TileIndex::INVALID_TILE,
-    ))
 }
 
 /// `StationCargoPair`: a next hop and the packets for it.
@@ -1372,9 +1332,9 @@ impl RustChunkHandler for StnsChunkHandler {
         });
 
         while let Some(index) = next_row()? {
-            let st = new_station_at(
-                shared_services(services),
+            let st = base_station_base::new_station_at(
                 StationID::from_base(index as u16),
+                TileIndex::INVALID_TILE,
             )
             .map_err(corrupt)?;
 
@@ -1397,7 +1357,7 @@ impl RustChunkHandler for StnsChunkHandler {
             return Ok(());
         }
 
-        for st in Station::iterate(shared_services(services)) {
+        for st in Station::iterate() {
             sl_object_with_queue(services, st, &OLD_STATION_DESC)?;
         }
         Ok(())
@@ -1869,7 +1829,7 @@ impl RustChunkHandler for StnnChunkHandler {
         sl_table_header(services, &STATION_DESC)?;
 
         /* Write the stations */
-        for st in BaseStation::iterate(shared_services(services)) {
+        for st in BaseStation::iterate() {
             set_array_index(u32::from(base_station_base::index(st).base()));
             sl_object(services, st.cast(), &STATION_DESC)?;
         }
@@ -1885,12 +1845,11 @@ impl RustChunkHandler for StnnChunkHandler {
             let waypoint =
                 StationFacilities::from_base(read_byte()?).test(StationFacility::Waypoint);
 
-            let shared = shared_services(services);
             let index = StationID::from_base(index as u16);
             let bst = if waypoint {
-                new_waypoint_at(shared, index)
+                base_station_base::new_waypoint_at(index, TileIndex::INVALID_TILE)
             } else {
-                new_station_at(shared, index)
+                base_station_base::new_station_at(index, TileIndex::INVALID_TILE)
             }
             .map_err(corrupt)?;
             sl_object(services, bst.cast(), &slt)?;
@@ -1906,7 +1865,7 @@ impl RustChunkHandler for StnnChunkHandler {
             return Ok(());
         }
 
-        for bst in BaseStation::iterate(shared_services(services)) {
+        for bst in BaseStation::iterate() {
             sl_object(services, bst.cast(), &STATION_DESC)?;
         }
         Ok(())

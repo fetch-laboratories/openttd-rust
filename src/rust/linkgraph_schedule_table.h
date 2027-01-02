@@ -7,6 +7,5 @@
 
 struct OpenTTDSharedServices;
 struct OpenTTDStationLinks;
-struct OpenTTDStationServices;
 #include "abi-table-linkgraph_schedule.h"
 #endif /* RUST_LINKGRAPH_SCHEDULE_TABLE_H */

@@ -13,18 +13,16 @@
 //! The state lives in the station's record, [`BaseStation`]: the declared members with `goods:
 //! [GoodsEntry; NUM_CARGO]`, `queue: Vec<*mut QueueEntry>` (individually heap-allocated
 //! linked-list nodes) and `catchment: crate::station::Catchment`.
-//! External dependencies arrive through `World`, `Links` and `Loading`; `LoadingContext`,
+//! External dependencies arrive through `Shared`, `Links` and `Loading`; `LoadingContext`,
 //! `RefitContext` and `VehicleCargo` operate directly on `crate::cargo_storage` cargo lists.
 //!
 //! Entry points are crate-internal:
 //! `acceptance_mask`, `update_station_acceptance`, `station_monthly_loop`,
 //! `move_goods_to_station`, `reroute_cargo`, `on_tick_station`, `prepare_unload`,
 //! `load_unload_station`, `load_station`, `modify_rating`, `clear_ratings`, `record_delivery`,
-//! `always_accepts`, and `activity`. `LinkGraph` storage is Rust-owned (`RustPool`-backed
-//! `OpenTTDLiveGraph` in `crate::linkgraph::live` behind the C++ shell in
-//! `src/linkgraph/linkgraph.h`), and link graph jobs are Rust's alone; native C++ retains the
-//! `Station` and `Waypoint` shells, text effects and the `LinkGraph` C++ shell. The station
-//! record owns each `GoodsEntry`'s data.
+//! `always_accepts`, and `activity`. `LinkGraph`, `LinkGraphJob`, and `BaseStation`/`Station`/
+//! `Waypoint` records live directly in their Rust `RecordPool`s (`LINKGRAPH_POOL`, `JOB_POOL`,
+//! `STATION_POOL`). The station record owns each `GoodsEntry`'s data.
 //!
 //! A record's address remains stable for the shell lifetime, including indexed loading and
 //! retired-station reuse. Each `QueueEntry` stays raw-owned without `&mut` or `Box` reborrows
@@ -259,28 +257,10 @@ pub(crate) unsafe fn loading_vehicles_erase(
 
 crate::abi::service_table! {
     fn abi_service_table;
-    "OpenTTDStationServices" ["station_service_world"] => pub struct World {
-        pub delete_station: extern "C" fn(*mut BaseStation),
-        pub shared: *const crate::services::Services,
-    }
     "OpenTTDStationLoading" ["station_loading"] => pub struct Loading {
         /// The canonical cargo-list services for in-place vehicle list operations.
         pub cargo: *const crate::cargo_storage::Services,
         pub vehicle: *const crate::vehicle::VehicleServices,
-    }
-}
-impl World {
-    /// The shared table.
-    #[expect(unsafe_code, reason = "one borrow of the process-lifetime table")]
-    pub(crate) fn shared(&self) -> &Shared {
-        // SAFETY: The table names the immutable process-lifetime shared table.
-        unsafe { &*self.shared }
-    }
-    /// `st->owner == _local_company`.
-    fn local_owner(&self, st: *mut BaseStation) -> bool {
-        // SAFETY: The shared table is immutable for the process lifetime.
-        let local = unsafe { ((*self.shared).local_company)() };
-        base_station_base::owner(st) == CompanyID::from_base(local)
     }
 }
 // Field-sized operations avoid owner borrows while C++ aliases are live. A copied
@@ -306,7 +286,7 @@ pub(crate) unsafe fn acceptance_mask(st: *mut BaseStation) -> CargoTypes {
     CargoTypes::from_base(mask)
 }
 /// `TruncateCargo`: truncate the cargo by a specific amount.
-unsafe fn truncate_cargo(st: *mut BaseStation, cargo: CargoType, amount: u32, w: &World) {
+unsafe fn truncate_cargo(st: *mut BaseStation, cargo: CargoType, amount: u32) {
     /* If truncating also punish the source stations' ratings to
      * decrease the flow of incoming cargo. */
     let list = GoodsEntry::cargo(goods(st, cargo));
@@ -323,7 +303,7 @@ unsafe fn truncate_cargo(st: *mut BaseStation, cargo: CargoType, amount: u32, w:
         );
     }
     for (&source, &waiting) in &waiting_per_source {
-        let source_station = Station::get_if_valid(w.shared(), source);
+        let source_station = Station::get_if_valid(source);
         if source_station.is_null() {
             continue;
         }
@@ -377,14 +357,18 @@ fn exclusive_to_other(st: *mut BaseStation, company: CompanyID) -> bool {
     unsafe { (*town).exclusive_counter > 0 && (*town).exclusivity != company }
 }
 /// `UpdateStationAcceptance`: update the acceptance for a station.
-pub(crate) unsafe fn update_station_acceptance(st: *mut BaseStation, show_msg: bool, w: &World) {
+pub(crate) unsafe fn update_station_acceptance(
+    st: *mut BaseStation,
+    show_msg: bool,
+    shared: &Shared,
+) {
     /* old accepted goods types */
     let old_acc = unsafe { acceptance_mask(st) };
     /* And retrieve the acceptance. */
     let mut acceptance = [0_u32; CargoType::NUM_CARGO.base() as usize];
     // SAFETY: Live owner; the tile procs cannot reset this station's catchment.
     if !unsafe { crate::station::rect_is_empty(st) } {
-        let c = crate::station::Ctx::from_shared(unsafe { &*w.shared });
+        let c = crate::station::Ctx::from_shared(shared);
         // SAFETY: Live owner; no reference is created.
         let always: *mut CargoTypes = unsafe { &raw mut (*st).members.always_accepted };
         acceptance = unsafe { crate::station::get_acceptance_around_station(st, always, &c) };
@@ -427,7 +411,10 @@ pub(crate) unsafe fn update_station_acceptance(st: *mut BaseStation, show_msg: b
         return;
     }
     /* show a message to report that the acceptance was changed? */
-    if show_msg && w.local_owner(st) && is_in_use(st) {
+    if show_msg
+        && base_station_base::owner(st) == CompanyID::from_base((shared.local_company)())
+        && is_in_use(st)
+    {
         /* Combine old and new masks to get changes */
         let accepts = CargoTypes::from_base(new_acc.base() & !old_acc.base());
         let rejects = CargoTypes::from_base(!new_acc.base() & old_acc.base());
@@ -444,7 +431,7 @@ pub(crate) unsafe fn update_station_acceptance(st: *mut BaseStation, show_msg: b
 }
 /// `TriggerWatchedCargoCallbacks`: run the watched cargo callback for all houses in the
 /// catchment area.
-unsafe fn trigger_watched_cargo_callbacks(st: *mut BaseStation, w: &World) {
+unsafe fn trigger_watched_cargo_callbacks(st: *mut BaseStation, shared: &Shared) {
     /* Collect cargoes accepted since the last big tick. */
     let mut cargoes = CargoTypes::from_base(0);
     for cargo_type in 0..CargoType::NUM_CARGO.base() {
@@ -457,8 +444,6 @@ unsafe fn trigger_watched_cargo_callbacks(st: *mut BaseStation, w: &World) {
     if cargoes.base() == 0 {
         return;
     }
-    // The immutable shared table outlives this entry.
-    let shared = unsafe { &*w.shared };
     let c = crate::station::Ctx::from_shared(shared);
     /* Loop over all houses in the catchment. */
     let world = crate::map_func::World::new(shared);
@@ -485,7 +470,7 @@ fn byte_inc_sat(p: *mut u8) {
 }
 /// `UpdateStationRating`: periodic update of a station's rating.
 #[allow(clippy::too_many_lines)]
-unsafe fn update_station_rating(st: *mut BaseStation, w: &World) {
+unsafe fn update_station_rating(st: *mut BaseStation, shared: &Shared) {
     const WAITING_CARGO_THRESHOLD: u32 = 1 << 12;
     const WAITING_CARGO_CUT_FACTOR: u32 = 1 << 6;
     const MAX_WAITING_CARGO: u32 = 1 << 15;
@@ -520,7 +505,7 @@ unsafe fn update_station_rating(st: *mut BaseStation, w: &World) {
             // SAFETY: The module's contract; a field-sized store, then the live station and tables.
             unsafe {
                 (&raw mut (*ge).last_speed).write(0);
-                truncate_cargo(st, cargo, u32::MAX, w);
+                truncate_cargo(st, cargo, u32::MAX);
             }
             waiting_changed = true;
             continue;
@@ -632,7 +617,7 @@ unsafe fn update_station_rating(st: *mut BaseStation, w: &World) {
                 rating += 10;
             }
         }
-        if town_statue(st, w.shared()) {
+        if town_statue(st, shared) {
             rating += 26;
         }
         let age = unsafe { (*ge).last_age };
@@ -698,7 +683,7 @@ unsafe fn update_station_rating(st: *mut BaseStation, w: &World) {
                  * next rating calculation. */
                 unsafe {
                     (&raw mut (*ge).max_waiting_cargo).write(0);
-                    truncate_cargo(st, cargo, available() - waiting, w);
+                    truncate_cargo(st, cargo, available() - waiting);
                 }
             } else {
                 /* If the average number per next hop is low, be more forgiving. */
@@ -718,8 +703,8 @@ unsafe fn update_station_rating(st: *mut BaseStation, w: &World) {
     }
 }
 /// The economy monthly loop for stations (`_economy_stations_monthly`).
-pub(crate) unsafe fn station_monthly_loop(w: &World) {
-    for st in Station::iterate(w.shared()) {
+pub(crate) unsafe fn station_monthly_loop() {
+    for st in Station::iterate() {
         for cargo in (0..CargoType::NUM_CARGO.base()).map(CargoType::from_base) {
             let ge = goods(st, cargo);
             let mut status = GoodsEntry::status(ge);
@@ -736,7 +721,7 @@ unsafe fn update_station_waiting(
     cargo: CargoType,
     mut amount: u32,
     source: crate::source_type::Source,
-    w: &World,
+    shared: &Shared,
 ) -> u32 {
     /* We can't allocate a CargoPacket? Then don't do anything
      * at all; i.e. just discard the incoming cargo. */
@@ -806,7 +791,7 @@ unsafe fn update_station_waiting(
         WindowClass::WC_STATION_VIEW,
         WindowNumber::from(base_station_base::index(st)),
     );
-    crate::station_base::mark_tiles_dirty(w.shared(), st, true);
+    crate::station_base::mark_tiles_dirty(shared, st, true);
     amount
 }
 /// `CanMoveGoodsToStation`, after the caller's observation of the station's owner.
@@ -842,7 +827,7 @@ fn can_move_goods_to_station(st: *mut BaseStation, owner: Owner, cargo: CargoTyp
 }
 /// `MoveGoodsToStation` over a live station set.
 /// # Safety
-/// `all_stations` and `world` are live for the call; the set may be
+/// `all_stations` and `shared` are live for the call; the set may be
 /// re-read between station observations.
 pub(crate) unsafe fn move_goods_to_station(
     cargo: CargoType,
@@ -850,13 +835,12 @@ pub(crate) unsafe fn move_goods_to_station(
     source: crate::source_type::Source,
     all_stations: *const crate::station::StationList,
     exclusivity: Owner,
-    world: *const World,
+    shared: &Shared,
 ) -> u32 {
     /* Return if nothing to do. Also the rounding below fails for 0. */
     if amount == 0 {
         return 0;
     }
-    let w = unsafe { &*world };
     // `st->goods[cargo].rating`, through the owner resolved once per station.
     let rating = |st| u32::from(GoodsEntry::rating(goods(st, cargo)));
     let mut first_station = None;
@@ -893,7 +877,7 @@ pub(crate) unsafe fn move_goods_to_station(
     if used_stations.is_empty() {
         /* only one station around */
         amount = amount.wrapping_mul(rating(first_station) + 1);
-        return unsafe { update_station_waiting(first_station, cargo, amount, source, w) };
+        return unsafe { update_station_waiting(first_station, cargo, amount, source, shared) };
     }
     let mut company_best = [0_u32; Owner::OWNER_END.base() as usize]; // best rating for each company, including OWNER_NONE
     let mut company_sum = [0_u32; Owner::OWNER_END.base() as usize]; // sum of ratings for each company
@@ -930,7 +914,7 @@ pub(crate) unsafe fn move_goods_to_station(
     if amount > moving {
         used_stations.sort_by_key(|&(st, _, _)| std::cmp::Reverse(rating(st)));
 
-        let map = crate::map_func::World::new(unsafe { &*w.shared });
+        let map = crate::map_func::World::new(shared);
         if map.types.assertions() {
             native_check!((amount - moving) as usize <= used_stations.len());
         }
@@ -940,7 +924,8 @@ pub(crate) unsafe fn move_goods_to_station(
     }
     let mut moved = 0_u32;
     for (st, _, share) in used_stations {
-        moved = moved.wrapping_add(unsafe { update_station_waiting(st, cargo, share, source, w) });
+        moved =
+            moved.wrapping_add(unsafe { update_station_waiting(st, cargo, share, source, shared) });
     }
     moved
 }
@@ -1010,8 +995,8 @@ pub(crate) unsafe fn reroute_cargo(
 /// remove timed out links found like this from the linkgraph. We're not all links here as
 /// that is expensive and useless. A link no one is using doesn't hurt either.
 #[allow(clippy::too_many_lines)]
-unsafe fn delete_stale_links(from: *mut BaseStation, w: &World, l: &Links, visits: &Visits) {
-    let map = crate::map_func::World::new(unsafe { &*w.shared });
+unsafe fn delete_stale_links(from: *mut BaseStation, shared: &Shared, l: &Links, visits: &Visits) {
+    let map = crate::map_func::World::new(shared);
     for cargo in (0..CargoType::NUM_CARGO.base()).map(CargoType::from_base) {
         let auto_distributed =
             settings_game().distribution_type(cargo) != DistributionType::DT_MANUAL;
@@ -1033,7 +1018,7 @@ unsafe fn delete_stale_links(from: *mut BaseStation, w: &World, l: &Links, visit
                     e.last_update(),
                 )
             };
-            let to = Station::get(map.shared, destination);
+            let to = Station::get(destination);
             let date = crate::timer_game_common::economy_date();
             if map.types.assertions() {
                 native_check!(goods_node(to, cargo) == dest_node);
@@ -1174,7 +1159,7 @@ unsafe fn delete_stale_links(from: *mut BaseStation, w: &World, l: &Links, visit
     }
 }
 /// `StationHandleSmallTick`: called for every station each tick.
-unsafe fn station_handle_small_tick(st: *mut BaseStation, w: &World) {
+unsafe fn station_handle_small_tick(st: *mut BaseStation, shared: &Shared) {
     if base_station_base::facilities(st).test(StationFacility::Waypoint) || !is_in_use(st) {
         return;
     }
@@ -1184,23 +1169,24 @@ unsafe fn station_handle_small_tick(st: *mut BaseStation, w: &World) {
     }
     base_station_base::set_delete_ctr(st, b);
     if b == 0 {
-        unsafe { update_station_rating(st, w) };
+        unsafe { update_station_rating(st, shared) };
     }
 }
 /// `StationHandleBigTick`: called for each station once every 250 ticks. Not all stations
 /// will get the tick at the same time. Returns true if the station is still valid (wasn't
 /// deleted).
-unsafe fn station_handle_big_tick(st: *mut BaseStation, w: &World) -> bool {
+unsafe fn station_handle_big_tick(st: *mut BaseStation, shared: &Shared) -> bool {
     if !is_in_use(st) {
         let delete_ctr = base_station_base::delete_ctr(st).wrapping_add(1);
         base_station_base::set_delete_ctr(st, delete_ctr);
         if delete_ctr >= 8 {
-            (w.delete_station)(st);
+            // SAFETY: `st` is a live record in `STATION_POOL` and is not read after deletion.
+            unsafe { crate::station_lifecycle::delete_station(shared, st) };
         }
         return false;
     }
     if Station::is_expected(st) {
-        unsafe { trigger_watched_cargo_callbacks(st, w) };
+        unsafe { trigger_watched_cargo_callbacks(st, shared) };
         for cargo in (0..CargoType::NUM_CARGO.base()).map(CargoType::from_base) {
             let ge = goods(st, cargo);
             let mut status = GoodsEntry::status(ge);
@@ -1209,27 +1195,27 @@ unsafe fn station_handle_big_tick(st: *mut BaseStation, w: &World) -> bool {
         }
     }
     if !base_station_base::facilities(st).test(StationFacility::Waypoint) {
-        unsafe { update_station_acceptance(st, true, w) };
+        unsafe { update_station_acceptance(st, true, shared) };
     }
     true
 }
 /// `OnTick_Station`.
-pub(crate) unsafe fn on_tick_station(w: &World, l: &Links, visits: &Visits) {
+pub(crate) unsafe fn on_tick_station(shared: &Shared, l: &Links, visits: &Visits) {
     if crate::session::game_mode() == GameMode::GM_EDITOR {
         return;
     }
-    for st in BaseStation::iterate(w.shared()) {
-        unsafe { station_handle_small_tick(st, w) };
+    for st in BaseStation::iterate() {
+        unsafe { station_handle_small_tick(st, shared) };
         let index = base_station_base::index(st);
         let counter = tick_counter().wrapping_add(u64::from(index.base()));
         /* Clean up the link graph about once a week. */
         if Station::is_expected(st) && counter % STATION_LINKGRAPH_TICKS as u64 == 0 {
-            unsafe { delete_stale_links(st, w, l, visits) };
+            unsafe { delete_stale_links(st, shared, l, visits) };
         }
         /* Spread out big-tick over STATION_ACCEPTANCE_TICKS ticks. */
         /* Stop processing this station if it was deleted */
         if counter % STATION_ACCEPTANCE_TICKS as u64 == 0
-            && !unsafe { station_handle_big_tick(st, w) }
+            && !unsafe { station_handle_big_tick(st, shared) }
         {
             continue;
         }
@@ -1373,13 +1359,13 @@ fn reserve_consist(
     next_station: &[StationID],
     c: &LoadingContext<'_>,
 ) {
-    let w = c.w;
+    let shared = c.shared;
     /* If there is a cargo payment not all vehicles of the consist have tried to do the refit.
      * In that case, only reserve if it's a fixed refit and the equivalent of "articulated chain"
      * a vehicle belongs to already has the right cargo. */
     let order = u.current_order();
     let must_reserve = !order.is_refit() || u.cargo_payment().is_null();
-    let map = crate::map_func::World::new(unsafe { &*w.shared });
+    let map = crate::map_func::World::new(shared);
     let mut current = Some(u);
     while let Some(v) = current {
         if map.types.assertions() {
@@ -1552,7 +1538,7 @@ impl RefitContext {
 }
 /// The tables and native cost slots of one `LoadUnloadStation` entry.
 struct LoadingContext<'a> {
-    w: &'a World,
+    shared: &'a Shared,
     l: &'a Loading,
     refit: &'a RefitContext,
     visits: &'a Visits,
@@ -1739,8 +1725,8 @@ fn show_or_update_filling_percent(
     unsafe_code,
     reason = "stages the live vehicles' lists over the station's entries"
 )]
-pub(crate) fn prepare_unload(front_v: VehicleRef, w: &World, l: &Loading) {
-    let curr_station = Station::get(w.shared(), front_v.last_station_visited());
+pub(crate) fn prepare_unload(front_v: VehicleRef, l: &Loading) {
+    let curr_station = Station::get(front_v.last_station_visited());
     // SAFETY: `Station::get` returned a live station, and no queue node is borrowed here.
     unsafe {
         loading_vehicles_push_back(curr_station, front_v.0.as_ptr());
@@ -1799,15 +1785,19 @@ pub(crate) fn prepare_unload(front_v: VehicleRef, w: &World, l: &Loading) {
 /// `UpdateLoadUnloadTicks`: update the vehicle's `load_unload_ticks`, the time it will wait
 /// until it tries to load or unload again. Adjust for overhang of trains and set it at least
 /// to 1.
-fn update_load_unload_ticks(front: VehicleRef, st: *mut BaseStation, mut ticks: i32, w: &World) {
+fn update_load_unload_ticks(
+    front: VehicleRef,
+    st: *mut BaseStation,
+    mut ticks: i32,
+    shared: &Shared,
+) {
     if front.r#type() == VehicleType::VEH_TRAIN
         && settings_game().order.station_length_loading_penalty.get()
     {
         /* Each platform tile is worth 2 rail vehicles. */
         let cached_length = u32::from(front.get_ground_vehicle_cache().cached_total_length());
         let tile = front.tile();
-        // SAFETY: The loading entry keeps the immutable shared services live.
-        let world = crate::map_func::World::new(unsafe { &*w.shared });
+        let world = crate::map_func::World::new(shared);
         let length = crate::station::get_platform_length(&world, st, tile);
         let overhang = cached_length.wrapping_sub(length.wrapping_mul(TILE_SIZE)) as i32;
         if overhang > 0 {
@@ -1822,8 +1812,8 @@ fn update_load_unload_ticks(front: VehicleRef, st: *mut BaseStation, mut ticks: 
 // Preserve complete loading control at the source observation points.
 #[allow(clippy::too_many_lines)]
 unsafe fn load_unload_vehicle(front: VehicleRef, c: &LoadingContext<'_>) {
-    let (w, l) = (c.w, c.l);
-    let map = crate::map_func::World::new(unsafe { &*w.shared });
+    let (shared, l) = (c.shared, c.l);
+    let map = crate::map_func::World::new(shared);
     if map.types.assertions() {
         native_check!(front.current_order().get_type() == crate::order_type::OrderType::OT_LOADING);
     }
@@ -1832,7 +1822,7 @@ unsafe fn load_unload_vehicle(front: VehicleRef, c: &LoadingContext<'_>) {
     let vehicle = unsafe { &*l.vehicle };
     // SAFETY: The loading entry's links table holds the process-wide vehicle table.
     let vehicle_grf = unsafe { &*c.visits.links.vehicle_resolver };
-    let st = Station::get(w.shared(), front.last_station_visited());
+    let st = Station::get(front.last_station_visited());
     let next_station = get_next_stopping_station(front);
     let next_station = next_station.as_slice();
     // The front's order and the settings, read in place where the original reads them.
@@ -1859,7 +1849,7 @@ unsafe fn load_unload_vehicle(front: VehicleRef, c: &LoadingContext<'_>) {
     }
     if front.r#type() == VehicleType::VEH_TRAIN && {
         let tile = front.tile();
-        let world = crate::map_func::World::new(unsafe { &*w.shared });
+        let world = crate::map_func::World::new(shared);
         !world.is_tile_type(tile, crate::tile_type::TileType::MP_STATION)
             || world.get_station_index(tile) != base_station_base::index(st)
     } {
@@ -1905,7 +1895,7 @@ unsafe fn load_unload_vehicle(front: VehicleRef, c: &LoadingContext<'_>) {
         {
             let cargo_count = v_cargo.unload_count();
             let mut amount_unloaded = if settings.order.gradual_loading.get() {
-                cargo_count.min(get_load_amount(v, l, vehicle_grf, unsafe { &*w.shared }))
+                cargo_count.min(get_load_amount(v, l, vehicle_grf, shared))
             } else {
                 cargo_count
             };
@@ -2068,8 +2058,7 @@ unsafe fn load_unload_vehicle(front: VehicleRef, c: &LoadingContext<'_>) {
                     );
                 }
                 if settings.order.gradual_loading.get() {
-                    cap_left =
-                        cap_left.min(get_load_amount(v, l, vehicle_grf, unsafe { &*w.shared }));
+                    cap_left = cap_left.min(get_load_amount(v, l, vehicle_grf, shared));
                 }
                 let list = GoodsEntry::get_or_create_cargo(ge);
                 // SAFETY: The station's and the vehicle's live lists.
@@ -2213,9 +2202,9 @@ unsafe fn load_unload_vehicle(front: VehicleRef, c: &LoadingContext<'_>) {
         {
             front.set_vehicle_flag(VehicleFlag::StopLoading, true);
         }
-        update_load_unload_ticks(front, st, new_load_unload_ticks, w);
+        update_load_unload_ticks(front, st, new_load_unload_ticks, shared);
     } else {
-        update_load_unload_ticks(front, st, 20, w); // We need the ticks for link refreshing.
+        update_load_unload_ticks(front, st, 20, shared); // We need the ticks for link refreshing.
         let mut finished_loading = true;
         if order.is_full_load() {
             if order.load_type() == OrderLoadType::FullLoadAny {
@@ -2252,8 +2241,6 @@ unsafe fn load_unload_vehicle(front: VehicleRef, c: &LoadingContext<'_>) {
      * if _settings_client.gui.loading_indicators == 1, _local_company must be the owner or must be a spectator to show ind., so 1 > 0
      * if _settings_client.gui.loading_indicators == 0, do not display indicators ... 0 is never greater than anything
      */
-    // SAFETY: The immutable shared table outlives the entry.
-    let shared = unsafe { &*w.shared };
     if crate::session::game_mode() != crate::openttd::GameMode::GM_MENU && {
         let local_company = CompanyID::from_base((shared.local_company)());
         settings_client().gui.loading_indicators.get()
@@ -2287,7 +2274,7 @@ unsafe fn load_unload_vehicle(front: VehicleRef, c: &LoadingContext<'_>) {
         crate::vehicle_base::mark_dirty(front, vehicles.scheduler());
     }
     if dirty_station {
-        crate::station_base::mark_tiles_dirty(w.shared(), st, true);
+        crate::station_base::mark_tiles_dirty(shared, st, true);
         set_window_dirty(
             WindowClass::WC_STATION_VIEW,
             WindowNumber::from(base_station_base::index(st)),
@@ -2304,7 +2291,7 @@ unsafe fn load_unload_vehicle(front: VehicleRef, c: &LoadingContext<'_>) {
 #[inline]
 pub(crate) unsafe fn load_unload_station(
     st: *mut BaseStation,
-    world: *const World,
+    shared: *const Shared,
     loading: *const Loading,
     visits: *const Visits,
     out: *mut crate::services::CommandCost,
@@ -2323,7 +2310,7 @@ pub(crate) unsafe fn load_unload_station(
         temporary,
     };
     let c = LoadingContext {
-        w: unsafe { &*world },
+        shared: unsafe { &*shared },
         l: unsafe { &*loading },
         refit: &refit,
         visits: unsafe { &*visits },
@@ -2336,13 +2323,13 @@ pub(crate) unsafe fn load_unload_station(
 /// `load_unload_station`.
 pub(crate) unsafe fn load_station(
     st: *mut BaseStation,
-    world: *const World,
+    shared: *const Shared,
     loading: *const Loading,
     visits: *const Visits,
     out: *mut crate::services::CommandCost,
     temporary: *mut crate::services::CommandCost,
 ) {
-    unsafe { load_unload_station(st, world, loading, visits, out, temporary) };
+    unsafe { load_unload_station(st, shared, loading, visits, out, temporary) };
 }
 
 /// `LoadUnloadStation` after its empty-queue check.
@@ -2354,7 +2341,7 @@ unsafe fn load_unload_station_queue(
     c: &LoadingContext<'_>,
 ) {
     let l = c.l;
-    let map = crate::map_func::World::new(unsafe { &*c.w.shared });
+    let map = crate::map_func::World::new(c.shared);
     let mut last_loading = None;
     /* Check if anything will be loaded at all. Otherwise we don't need to reserve either. */
     while !node.is_null() {
@@ -2596,19 +2583,12 @@ mod tests {
     #[test]
     fn prepare_unload_keeps_cargo_a_station_without_goods_data_does_not_accept() {
         let id = StationID::from_base(0);
-        let (station_pool, st) =
+        let (_stations, st) =
             crate::test_kit::TestStations::one(id, |st| super::fixture::rate(st, 1));
-        let shared = crate::services::Services {
-            station_pool,
-            ..crate::test_tables::SHARED
-        };
+        let shared = crate::test_tables::SHARED;
         let storage = crate::cargo_storage::Services {
             shared: &raw const shared,
             ..crate::test_tables::CARGO_STORAGE
-        };
-        let w = super::World {
-            shared: &raw const shared,
-            ..crate::test_tables::STATION_WORLD
         };
         let l = super::Loading {
             cargo: &raw const storage,
@@ -2634,7 +2614,7 @@ mod tests {
         // SAFETY: The record's live list takes the packet created above.
         unsafe { VehicleCargoList::append(cargo, packet, MoveToAction::MTA_KEEP) };
 
-        super::prepare_unload(front, &w, &l);
+        super::prepare_unload(front, &l);
 
         assert_eq!(front.load_unload_ticks(), 1);
         let flags = VehicleFlags::from_base(0).set(VehicleFlag::StopLoading);
@@ -2759,22 +2739,16 @@ mod tests {
 
         // Binds the recording window table.
         crate::window_func::testing::take();
-        let (station_pool, st) =
-            crate::test_kit::TestStations::one(StationID::from_base(0), |st| {
-                crate::base_station_base::add_facilities(
-                    st,
-                    StationFacilities::from_element(StationFacility::Train),
-                );
-            });
+        let (_stations, st) = crate::test_kit::TestStations::one(StationID::from_base(0), |st| {
+            crate::base_station_base::add_facilities(
+                st,
+                StationFacilities::from_element(StationFacility::Train),
+            );
+        });
         let shared = crate::services::Services {
             company_identity: crate::test_kit::no_companies,
-            station_pool,
             sprite_groups,
             ..crate::test_tables::SHARED
-        };
-        let w = super::World {
-            shared: &raw const shared,
-            ..crate::test_tables::STATION_WORLD
         };
         let mut registry =
             crate::cargo_registry::TestCargoRegistry::new().shared(&raw const shared);
@@ -2811,7 +2785,7 @@ mod tests {
                 (*ge).last_speed = 100;
                 (*ge).max_waiting_cargo = 321;
                 crate::base_station_base::set_delete_ctr(st, 184);
-                super::station_handle_small_tick(st, &w);
+                super::station_handle_small_tick(st, &shared);
             }
             assert_eq!(super::fixture::rating(st), rating, "answer {answer:#x}");
             let callback = CallbackID::CBID_CARGO_STATION_RATING_CALC.to_underlying();
