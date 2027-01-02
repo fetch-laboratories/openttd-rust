@@ -26,6 +26,17 @@ ANTIGRAVITY = Path.home() / ".t3/userdata/providers/antigravity"
 ANTIGRAVITY_GLOB = "*/antigravity-acp/brain/*/.system_generated/logs/transcript.jsonl"
 CODEX_PREAMBLE = ("# AGENTS.md", "<environment_context>", "<skill>")
 PROJECT_MARKER = "openttd-rust"
+ANTIGRAVITY_TYPES = frozenset(
+    {
+        "USER_INPUT",
+        "PLANNER_RESPONSE",
+        "GENERIC",
+        "SYSTEM_MESSAGE",
+        "CHECKPOINT",
+        "ERROR_MESSAGE",
+    }
+)
+CODEX_TYPES = frozenset({"session_meta", "response_item", "event_msg", "turn_context"})
 Item = tuple[str, str, str]
 
 
@@ -204,10 +215,22 @@ def find(arg: str) -> Path:
 
 
 def items_for(path: Path) -> Callable[[Path, bool], Generator[Item]]:
+    stream = records(path)
+    try:
+        for record in itertools.islice(stream, 10):
+            kind = record.get("type")
+            if kind in ANTIGRAVITY_TYPES or "step_index" in record:
+                return antigravity_items
+            if kind in CODEX_TYPES:
+                return codex_items
+            if kind in ("user", "assistant") and isinstance(
+                record.get("message"), dict
+            ):
+                return claude_items
+    finally:
+        stream.close()
     if path.name.startswith("rollout-"):
         return codex_items
-    if path.name in ("transcript.jsonl", "transcript_full.jsonl"):
-        return antigravity_items
     return claude_items
 
 

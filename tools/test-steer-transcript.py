@@ -178,6 +178,44 @@ class AntigravityTranscriptTests(unittest.TestCase):
             with_tools,
         )
 
+    def test_explicit_claude_path_named_transcript_jsonl_uses_claude_parser(
+        self,
+    ) -> None:
+        claude_export = self.root / "exported/transcript.jsonl"
+        write_jsonl(
+            claude_export,
+            [
+                {
+                    "type": "user",
+                    "timestamp": "2027-01-02T06:00:00Z",
+                    "message": {"content": "Check open PRs"},
+                },
+                {
+                    "type": "assistant",
+                    "timestamp": "2027-01-02T06:00:05Z",
+                    "message": {
+                        "content": [
+                            {"type": "text", "text": "Two PRs are open."},
+                            {
+                                "type": "tool_use",
+                                "name": "Bash",
+                                "input": {"command": "gh pr list"},
+                            },
+                        ]
+                    },
+                },
+            ],
+        )
+        plain = self.run_cli(str(claude_export))
+        self.assertIn("[user 2027-01-02T06:00] Check open PRs", plain)
+        self.assertIn("[assistant 2027-01-02T06:00] Two PRs are open.", plain)
+        self.assertNotIn("[tool ", plain)
+        with_tools = self.run_cli(str(claude_export), "--tools")
+        self.assertIn(
+            '[tool 2027-01-02T06:00] Bash: {"command": "gh pr list"}',
+            with_tools,
+        )
+
     def test_find_rejects_missing_or_ambiguous_prefix(self) -> None:
         self.make_brain(
             "deadbeef-0001", [{"type": "USER_INPUT", "content": "openttd-rust"}]
