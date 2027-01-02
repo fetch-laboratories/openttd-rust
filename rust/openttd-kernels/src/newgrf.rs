@@ -1977,8 +1977,18 @@ mod tests {
         } else {
             0xFF
         };
-        let misc_features = (1_u32 << GrfMiscBit::AmbientSoundCallback.0)
-            | (1_u32 << GrfMiscBit::TrainWidth32Pixels.0);
+        let mut misc_bits = GrfMiscBits::from_element(GrfMiscBit::AmbientSoundCallback);
+        misc_bits.set_all(GrfMiscBits::from_element(GrfMiscBit::TrainWidth32Pixels));
+        let misc_features = u32::from(misc_bits.base());
+        let rail_costs = if crate::settings_type::settings_game()
+            .vehicle
+            .disable_elrails
+            .get()
+        {
+            0xDEF0_BC34
+        } else {
+            0xDEF0_7834
+        };
         let cases: &[(u8, u32)] = &[
             (0x00, expected_00),
             (0x01, expected_01),
@@ -1990,6 +2000,7 @@ mod tests {
             (0x0B, (2 << 24) | (6 << 20) | (1 << 16) | 0x0566),
             (0x0D, 1),
             (0x0E, (-2_i32) as u32),
+            (0x0F, rail_costs),
             (0x11, 0),
             (0x12, u32::from(GameMode::GM_NORMAL.to_underlying())),
             (0x1A, u32::MAX),
@@ -2009,7 +2020,6 @@ mod tests {
                 "v={version} climate={climate:?} year={year} var={var:#x}"
             );
         }
-        assert!(get_global_variable(shared, 0x0F, Some(file)).is_some());
         assert_eq!(get_global_variable(shared, 0xFF, Some(file)), None);
     }
 
@@ -2070,9 +2080,17 @@ mod tests {
         set_calendar_date_fract(7);
         set_tick_counter(0x1_ABCD);
         crate::session::set_game_mode(GameMode::GM_NORMAL);
-        set_misc_grf_features(GrfMiscBits(1 << GrfMiscBit::AmbientSoundCallback.0));
+        set_misc_grf_features(GrfMiscBits::from_element(GrfMiscBit::AmbientSoundCallback));
         settings.construction.map_height_limit.set(15);
         settings.game_creation.snow_line_height.set(6);
+        for (rt, cost) in [
+            (crate::rail_type::RailType::RAILTYPE_RAIL, 0x1234_u16),
+            (crate::rail_type::RailType::RAILTYPE_ELECTRIC, 0x5678),
+            (crate::rail_type::RailType::RAILTYPE_MONO, 0x9ABC),
+            (crate::rail_type::RailType::RAILTYPE_MAGLEV, 0xDEF0),
+        ] {
+            crate::type_registry::railtypes(rt).set_cost_multiplier(cost);
+        }
 
         let climates = [
             LandscapeType::Temperate,
@@ -2103,6 +2121,7 @@ mod tests {
 
         clear_grf_config_list(grfconfig());
         saved.restore();
+        crate::type_registry::reset_types();
     }
 
     /// Snapshot of settings and clocks mutated by `global_variables_match_original_*`.

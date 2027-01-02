@@ -726,11 +726,7 @@ impl TestStations {
 
     /// Free the slot of station `id`; its record stays the test's.
     pub(crate) fn remove(&mut self, id: crate::station_type::StationID) {
-        self.pool.insert(
-            usize::from(id.base()),
-            std::ptr::null_mut(),
-            std::ptr::null_mut(),
-        );
+        self.pool.remove(usize::from(id.base()));
     }
 
     /// The pool's descriptor slot, as a table's `station_pool` holds it.

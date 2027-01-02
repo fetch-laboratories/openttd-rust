@@ -240,6 +240,32 @@ mod tests {
         observe(None);
     }
 
+    /// Helper: place the four depots (two road, one rail, one foreign road) on the test map.
+    fn place_rename_depot_tiles(shared: &crate::services::Services) {
+        use crate::company_type::Owner;
+        use crate::direction_type::DiagDirection;
+        use crate::rail_type::RailType;
+        use crate::road_type::RoadType;
+
+        let world = crate::map_func::World::new(shared);
+        for (tile, owner, id) in [(XY, OWNER, 1_u16), (2, OWNER, 2), (4, OWNER + 1, 4)] {
+            world.make_road_depot(
+                TileIndex::from_base(tile),
+                Owner::from_base(owner),
+                DepotID::from_base(id),
+                DiagDirection::DIAGDIR_NE,
+                RoadType::ROADTYPE_ROAD,
+            );
+        }
+        world.make_rail_depot(
+            TileIndex::from_base(3),
+            Owner::from_base(OWNER),
+            DepotID::from_base(3),
+            DiagDirection::DIAGDIR_NE,
+            RailType::RAILTYPE_RAIL,
+        );
+    }
+
     /// `CmdRenameDepot` rejects invalid IDs, foreign-owned tiles, 32-char UTF-8 names and
     /// duplicate custom names; accepts 31-char UTF-8 names; and on empty-name reset frees the
     /// custom name for reuse while taking the lowest free `town_cn` among same-type depots of
@@ -252,18 +278,9 @@ mod tests {
         use crate::test_kit::{FAKE_COMMAND_COSTS, FakeCost, leak};
         use crate::town::record::fixture::TestTowns;
 
+        crate::type_registry::reset_types();
         crate::company_func::set_current_company(crate::company_type::CompanyID::from_base(OWNER));
-        let mut map = TestMap::new(2, 2).with_shared(|sh| sh.local_company = local_company);
-        for (tile, kind, m5) in [
-            (XY, TileType::MP_ROAD, 0x80),
-            (2, TileType::MP_ROAD, 0x80),
-            (3, TileType::MP_RAILWAY, 0xC0),
-            (4, TileType::MP_ROAD, 0x80),
-        ] {
-            let t = TileIndex::from_base(tile);
-            map.set_tile_type(t, kind);
-            map.set_m5(t, m5);
-        }
+        let map = TestMap::new(4, 4).with_shared(|sh| sh.local_company = local_company);
         let shared = leak(*map.shared());
         COMPANY.with(|c| {
             c.set(leak(crate::company::Services {
@@ -279,10 +296,7 @@ mod tests {
             }),
             ..Services::TEST_TABLE
         });
-        let world = crate::map_func::World::new(s.shared);
-        for (tile, m1) in [(XY, OWNER), (2, OWNER), (3, OWNER), (4, OWNER + 1)] {
-            world.types.set_m1(TileIndex::from_base(tile), m1);
-        }
+        place_rename_depot_tiles(s.shared);
         let towns = TestTowns::new();
         let town = towns.add_at(0, |t| t.xy = TileIndex::from_base(1));
         crate::town::spatial::rebuild_town_kdtree(shared);
