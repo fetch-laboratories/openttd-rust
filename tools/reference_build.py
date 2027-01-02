@@ -23,6 +23,16 @@ from pathlib import Path
 
 VERSION = "generated/rev.cpp"
 VERSION_CHANGED = f"{VERSION} would change"
+VERSION_FAILED = f"{VERSION} could not be generated"
+# Lines of src/rev.cpp.in that change purely from Git commit/dirty metadata.
+VERSION_METADATA_LINE = re.compile(
+    rb"^(?:"
+    rb'const std::string _openttd_revision = "[^"\\\n]*";'
+    rb'|const std::string_view _openttd_revision_hash = "[^"\\\n]*";'
+    rb'|const std::string_view _openttd_revision_year = "[^"\\\n]*";'
+    rb"|const uint8_t _openttd_revision_modified = [012];"
+    rb")\r?\n?$"
+)
 STAMP = "CMakeFiles/find_version"
 STEP = re.compile(
     rf"^build {re.escape(STAMP)} {re.escape(VERSION)} \|[^\n]*: CUSTOM_COMMAND *\n"
@@ -40,8 +50,54 @@ GLOBS = re.compile(
 GLOB_SCRIPT = "CMakeFiles/VerifyGlobs.cmake"
 
 
+def revision_metadata_only(existing: bytes, made: bytes) -> bool:
+    """Whether two generated rev.cpp files differ only in git revision/dirty metadata."""
+    before = existing.splitlines(keepends=True)
+    after = made.splitlines(keepends=True)
+    if len(before) != len(after):
+        return False
+    changed = False
+    for old, new in zip(before, after, strict=True):
+        if old == new:
+            continue
+        if not (
+            VERSION_METADATA_LINE.fullmatch(old)
+            and VERSION_METADATA_LINE.fullmatch(new)
+            and old.split(b"=", 1)[0] == new.split(b"=", 1)[0]
+        ):
+            return False
+        changed = True
+    return changed
+
+
+def version_reason(
+    build: Path,
+    source: Path,
+    command: str,
+    scratch: Path,
+    *,
+    ignore_revision_metadata: bool,
+) -> str | None:
+    """Why generated/rev.cpp needs a rebuild, or None when it is current (or only
+    Git metadata changed and `ignore_revision_metadata` is set)."""
+    made = version(build, source, command, scratch)
+    if made is None:
+        return VERSION_FAILED
+    existing = (build / VERSION).read_bytes()
+    if made == existing:
+        return None
+    if ignore_revision_metadata and revision_metadata_only(existing, made):
+        return None
+    return VERSION_CHANGED
+
+
 def outdated(
-    build: Path, source: Path, ninja: str, targets: Sequence[str]
+    build: Path,
+    source: Path,
+    ninja: str,
+    targets: Sequence[str],
+    *,
+    ignore_revision_metadata: bool = False,
 ) -> str | None:
     """Why `ninja TARGETS` in `build` would do something, or None. No target means the
     default ones. Whatever this does not recognise is a reason too."""
@@ -71,10 +127,13 @@ def outdated(
             lines = (planned.stdout + planned.stderr).strip().splitlines()
             if planned.returncode or not lines or lines[-1] != IDLE:
                 return lines[-1] if lines else "ninja said nothing"
-        made = version(build, source, command[1].replace("$$", "$"), scratch)
-        if made != (build / VERSION).read_bytes():
-            return VERSION_CHANGED
-    return None
+        return version_reason(
+            build,
+            source,
+            command[1].replace("$$", "$"),
+            scratch,
+            ignore_revision_metadata=ignore_revision_metadata,
+        )
 
 
 def globs_done(build: Path, text: str, scratch: Path) -> tuple[str, str | None]:
