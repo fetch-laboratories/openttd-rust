@@ -2755,8 +2755,12 @@ class CoordinatorProtocolWatchTests(unittest.TestCase):
         # while preserving NST_GRFID_MD5_NAME before `<revision>`.
         ref_info = content.GameInfo(7, revision=b"15.3").encode()
         cand_info = content.GameInfo(7, revision=b"20270102-rust-g0123456789").encode()
-        ref_update = cp.packet_line(cp.u8(cp.SERVER_UPDATE) + cp.u8(6) + ref_info)
-        cand_update = cp.packet_line(cp.u8(cp.SERVER_UPDATE) + cp.u8(6) + cand_info)
+        ref_update = cp.packet_line(
+            cp.u8(cp.SERVER_UPDATE) + cp.u8(6) + ref_info, "server/first"
+        )
+        cand_update = cp.packet_line(
+            cp.u8(cp.SERVER_UPDATE) + cp.u8(6) + cand_info, "server/first"
+        )
         self.assertEqual(ref_update, cand_update)
         self.assertIn("<revision>", ref_update)
         self.assertEqual(
@@ -2764,8 +2768,13 @@ class CoordinatorProtocolWatchTests(unittest.TestCase):
             f"{cp.NST_GRFID_MD5_NAME:02x}",
         )
         self.assertEqual(
-            cp.packet_line(cp.u8(cp.SERVER_GAME_INFO) + ref_info),
-            cp.packet_line(cp.u8(cp.SERVER_GAME_INFO) + cand_info),
+            cp.packet_line(cp.u8(cp.SERVER_GAME_INFO) + ref_info, "server/direct"),
+            cp.packet_line(cp.u8(cp.SERVER_GAME_INFO) + cand_info, "server/direct"),
+        )
+        join_connect = cp.u8(cp.CLIENT_CONNECT) + cp.u8(6) + cp.text("+served")
+        self.assertEqual(
+            cp.packet_line(join_connect, "joiner"),
+            f"{cp.CLIENT_CONNECT} {join_connect[1:].hex()}",
         )
 
     def test_retry_bounds_fresh_folders_and_cleanup_gate(self) -> None:

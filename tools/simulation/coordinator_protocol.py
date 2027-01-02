@@ -411,10 +411,21 @@ def mask_game_info_revision(packet: bytes, offset: int) -> str:
     return f"{packet[0]} {packet[1:rev_start].hex()}<revision>{packet[rev_end:].hex()}"
 
 
-def packet_line(packet: bytes) -> str:
-    if packet[0] == SERVER_UPDATE:
+# Game-query socket labels whose packet type 6 is `SERVER_GAME_INFO`, not `CLIENT_CONNECT`.
+GAME_QUERY_LABELS = frozenset(("server/direct", "server/reused", "server/turn"))
+# Coordinator socket label prefixes whose packet type 3 is `SERVER_UPDATE`.
+COORDINATOR_PREFIXES = (
+    "server/first",
+    "server/after-",
+    "server/without-",
+    "server/last",
+)
+
+
+def packet_line(packet: bytes, label: str = "") -> str:
+    if packet[0] == SERVER_UPDATE and label.startswith(COORDINATOR_PREFIXES):
         return mask_game_info_revision(packet, 2)
-    if packet[0] == SERVER_GAME_INFO:
+    if packet[0] == SERVER_GAME_INFO and label in GAME_QUERY_LABELS:
         return mask_game_info_revision(packet, 1)
     return f"{packet[0]} {packet[1:].hex()}"
 
@@ -1129,9 +1140,11 @@ def observe(
         for packet in connection.packets:
             if packet[0] == STUN_RESULT:
                 family = str(packet[-2])
-                families.setdefault(family, []).append(packet_line(packet))
+                families.setdefault(family, []).append(
+                    packet_line(packet, connection.label)
+                )
             else:
-                packets.append(packet_line(packet))
+                packets.append(packet_line(packet, connection.label))
         if connection.closed:
             packets.append("closed by the game")
         connections[connection.label] = packets

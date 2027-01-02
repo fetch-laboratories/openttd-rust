@@ -979,6 +979,8 @@ def _drive_phase_a_lists(session: ConsoleSession, server: ContentServer) -> None
     session.run("content state ALPHA")
     session.run("content select")
     session.run("content select 100")
+    session.poll_state(("103, AI, Not selected, epsilon",))
+    session.run("content select 100")
     session.poll_state(("103, AI, Dep Selected, epsilon",))
     for cmd in (
         "content select",
