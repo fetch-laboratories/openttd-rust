@@ -124,30 +124,6 @@ inline const RailTypeInfo *GetRailTypeInfo(RailType railtype)
  * @return Union of all introduced railtypes.
  */
 
-/**
- * Calculates the maintenance cost of a number of track bits.
- * @param railtype The railtype to get the cost of.
- * @param num Number of track bits of this railtype.
- * @param total_num Total number of track bits of all railtypes.
- * @return Total cost.
- */
-inline Money RailMaintenanceCost(RailType railtype, uint32_t num, uint32_t total_num)
-{
-	assert(railtype < RAILTYPE_END);
-	return (_price[PR_INFRASTRUCTURE_RAIL] * GetRailTypeInfo(railtype)->maintenance_multiplier * num * (1 + IntSqrt(total_num))) >> 11; // 4 bits fraction for the multiplier and 7 bits scaling.
-}
-
-/**
- * Calculates the maintenance cost of a number of signals.
- * @param num Number of signals.
- * @return Total cost.
- */
-inline Money SignalMaintenanceCost(uint32_t num)
-{
-	return (_price[PR_INFRASTRUCTURE_RAIL] * 15 * num * (1 + IntSqrt(num))) >> 8; // 1 bit fraction for the multiplier and 7 bits scaling.
-}
-
-
 RailType GetRailTypeByLabel(RailTypeLabel label, bool allow_alternate_labels = true);
 
 

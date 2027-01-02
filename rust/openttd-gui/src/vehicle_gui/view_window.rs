@@ -13,6 +13,7 @@ use super::refit_window::show_vehicle_refit_window;
 use super::{integer, line_height, show_vehicle_details_window, vehicle_of};
 use crate::group_gui::show_company_group_for_vehicle;
 use crate::misc_gui::show_query_string;
+use crate::order_gui::show_orders_window;
 use crate::timetable_gui::show_timetable_window;
 use crate::vehicle_gui_base::for_type;
 use crate::viewport_gui::show_extra_viewport_window;
@@ -40,8 +41,8 @@ use openttd_kernels::gui_api::{
     get_scaled_sprite_size, get_string, ground_vehicles, is_engine_refittable, is_in_depot,
     is_newgrf_inspectable, is_stopped_in_depot, is_waiting_for_unbunching, local_company,
     new_window, num_manual_orders, order_list, pack_velocity, play_leave_station_sound,
-    scroll_main_window_to, scroll_main_window_to_tile, settings_client, show_orders_window,
-    start_stop_vehicle, tile_virt_xy, train, widget_dimensions,
+    scroll_main_window_to, scroll_main_window_to_tile, settings_client, start_stop_vehicle,
+    tile_virt_xy, train, widget_dimensions,
 };
 use openttd_kernels::language::current_text_dir;
 use openttd_kernels::newgrf::GrfSpecFeature;

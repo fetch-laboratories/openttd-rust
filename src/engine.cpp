@@ -136,17 +136,6 @@ bool IsEngineBuildable(EngineID engine, VehicleType type, CompanyID company)
 	return openttd_rust_engine_buildable(&EngineServices(), engine.base(), type, company.base());
 }
 
-/**
- * Check if an engine is refittable.
- * Note: Likely you want to use IsArticulatedVehicleRefittable().
- * @param engine index of the engine to check.
- * @return true if the engine is refittable.
- */
-bool IsEngineRefittable(EngineID engine)
-{
-	return openttd_rust_engine_refittable(&GetRustEngineCapabilitiesServices(), engine.base());
-}
-
 #include "rust/service_table_check.hpp"
 #include "abi-visit-OpenTTDEngineServices.hpp"
 #include "abi-visit-OpenTTDEngineLoadingServices.hpp"

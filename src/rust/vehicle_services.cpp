@@ -55,7 +55,6 @@
 #include "../company_func.h"
 #include "../effectvehicle_base.h"
 #include "../disaster_vehicle.h"
-#include "../vehicle_gui.h"
 #include "../table/strings.h"
 
 #include "../safeguards.h"

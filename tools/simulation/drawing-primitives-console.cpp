@@ -2,7 +2,11 @@
 /** @file drawing-primitives-console.cpp What both games draw with the functions of gfx_func.h, pixel by pixel, and which areas they repaint. */
 #include "stdafx.h"
 #include "console_internal.h"
+#ifdef WITH_RUST
+#include "blitter/base.hpp"
+#else
 #include "blitter/factory.hpp"
+#endif
 #include "core/backup_type.hpp"
 #include "core/utf8.hpp"
 #include "fontcache.h"
@@ -17,10 +21,7 @@
 #include "table/control_codes.h"
 #include "table/sprites.h"
 #include "table/strings.h"
-#ifdef WITH_RUST
-#include "saveload/saveload.h"
-#include "video/video_driver.hpp"
-#else
+#ifndef WITH_RUST
 #include "video/null_v.h"
 #endif
 #include "viewport_type.h"
@@ -32,49 +33,39 @@
 static void CursorTick() { openttd_rust_cursor_tick(); }
 static void DrawMouseCursor() { openttd_rust_draw_mouse_cursor(); }
 static bool SelectBlitter(std::string_view name) { return openttd_rust_blitter_select({reinterpret_cast<const uint8_t *>(name.data()), name.size()}) != OpenTTDBlitterKind::Invalid; }
+static bool UpdateCursorPosition(int x, int y) { return openttd_rust_update_cursor_position(x, y) != 0; }
 #else
 extern uint _dirty_block_colour;
 static bool SelectBlitter(std::string_view name) { return BlitterFactory::SelectBlitter(name) != nullptr; }
+static bool UpdateCursorPosition(int x, int y) { return _cursor.UpdateCursorPosition(x, y); }
 #endif
 
 /** The null video driver, which also notes what it is asked to show. It is selected with "-v drawing". */
 #ifdef WITH_RUST
-class NotingDriver : public NativeVideoDriver {
-private:
-	uint ticks = 0;
+extern "C" void openttd_test_register_drawing_driver(
+	void (*make_dirty)(int32_t, int32_t, int32_t, int32_t) noexcept,
+	uint8_t (*use_system_cursor)() noexcept,
+	void (*destroyed)() noexcept
+);
 
-public:
-	std::optional<std::string_view> Start(const StringList &parm) override
-	{
-		this->UpdateAutoResolution();
-		this->ticks = GetDriverParamInt(parm, "ticks", 1000);
-		_screen.width = _screen.pitch = _cur_resolution.width;
-		_screen.height = _cur_resolution.height;
-		_screen.dst_ptr = nullptr;
-		ScreenSizeChanged();
-		Debug(misc, 1, "Forcing blitter 'null'...");
-		SelectBlitter("null");
-		return std::nullopt;
-	}
-	void Stop() override {}
-	void MainLoop() override
-	{
-		for (uint i = 0; i < this->ticks; i++) {
-			::GameLoop();
-			::InputLoop();
-			::UpdateWindows();
-		}
-		if (_settings_client.gui.autosave_on_exit) {
-			SaveOrLoad("exit.sav", SLO_SAVE, DFT_GAME_FILE, AUTOSAVE_DIR, true);
-		}
-	}
-	bool ChangeResolution(int, int) override { return false; }
-	bool ToggleFullscreen(bool) override { return false; }
-	bool HasGUI() const override { return false; }
+struct NotingDriver {
+	static inline std::string notes; ///< The calls since the step began.
+	static inline bool has_system_cursor = false; ///< Whether the driver draws the mouse cursor by itself.
+};
+
+[[maybe_unused]] static const bool _noting_driver_registered = (
+	openttd_test_register_drawing_driver(
+		[](int32_t left, int32_t top, int32_t width, int32_t height) noexcept {
+			format_append(NotingDriver::notes, " show {},{} {}x{}", left, top, width, height);
+		},
+		[]() noexcept -> uint8_t { return NotingDriver::has_system_cursor; },
+		[]() noexcept { fmt::print(stderr, "DRAW destroyed\n"); }
+	),
+	true
+);
 #else
 class NotingDriver : public VideoDriver_Null {
 public:
-#endif
 	static inline std::string notes; ///< The calls since the step began.
 	static inline bool has_system_cursor = false; ///< Whether the driver draws the mouse cursor by itself.
 
@@ -91,8 +82,18 @@ public:
 	std::unique_ptr<Driver> CreateInstance() const override { return std::make_unique<NotingDriver>(); }
 };
 static NotingDriverFactory _noting_driver_factory;
+#endif
 
+#ifdef WITH_RUST
+static Blitter *Blit()
+{
+	static std::optional<Blitter> blitter;
+	blitter.emplace(openttd_rust_blitter_current());
+	return &*blitter;
+}
+#else
 static Blitter *Blit() { return BlitterFactory::GetCurrentBlitter(); }
+#endif
 static size_t PixelSize() { return Blit()->GetScreenDepth() / 8; }
 
 /** FNV-1a, by words of eight bytes; the high half of each product goes back into the low one. */
@@ -1047,7 +1048,7 @@ static void UndrawAndCompare(const std::string &name, const std::vector<uint8_t>
 
 static void MoveCursor(int x, int y)
 {
-	const bool is_warped = _cursor.UpdateCursorPosition(x, y);
+	const bool is_warped = UpdateCursorPosition(x, y);
 	if (is_warped != _cursor.fix_at) Blind("cursor/move");
 }
 
@@ -1205,7 +1206,7 @@ static void CursorMoves()
 	_cursor.fix_at = false;
 	auto move = [](std::string_view name, int x, int y) {
 		_cursor.dirty = false;
-		const bool is_warped = _cursor.UpdateCursorPosition(x, y);
+		const bool is_warped = UpdateCursorPosition(x, y);
 		fmt::print(stderr, "DRAW cursor/move/{} {}\n", name, is_warped);
 		PrintCursor(fmt::format("cursor/move/{}", name));
 	};
@@ -1379,7 +1380,7 @@ static void DirtyBlocks()
 
 	/* A repaint takes the cursor away only when they share a pixel. */
 	SetMouseCursor(SPR_CURSOR_MOUSE, PAL_NONE);
-	_cursor.UpdateCursorPosition(100 - _cursor.total_offs.x, 50 - _cursor.total_offs.y);
+	UpdateCursorPosition(100 - _cursor.total_offs.x, 50 - _cursor.total_offs.y);
 	const Rect cursor{100, 50, 100 + _cursor.total_size.x, 50 + _cursor.total_size.y};
 	struct Redraw {
 		std::string_view name;

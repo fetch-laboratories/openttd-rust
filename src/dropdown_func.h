@@ -39,7 +39,6 @@ inline void ShowDropDownMenu(Window *w, std::span<const StringID> strings, int s
 }
 
 /* Helper functions for commonly used drop down list items. */
-std::unique_ptr<DropDownListItem> MakeDropDownListDividerItem();
 std::unique_ptr<DropDownListItem> MakeDropDownListStringItem(StringID str, int value, bool masked = false, bool shaded = false);
 std::unique_ptr<DropDownListItem> MakeDropDownListStringItem(std::string &&str, int value, bool masked = false, bool shaded = false);
 

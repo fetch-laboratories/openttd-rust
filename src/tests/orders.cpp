@@ -126,7 +126,7 @@ TEST_CASE("Orders ownership - early validation and complete native error storage
 	LiveOrdersVehicle fixture;
 	AutoRestoreBackup<CompanyID> actor(_current_company, CompanyID(0));
 	AutoRestoreBackup<CompanyID> observer(_local_company, CompanyID(0));
-	Order order; order.MakeGoToStation(StationID(0));
+	Order order; openttd_rust_order_station(&order, StationID(0).base());
 	ClrBit(fixture.v->Record().subtype, GVSF_FRONT);
 	/* An unused pool index, then a vehicle that is not primary. */
 	const VehicleID unused{fixture.Id().base() + 1};

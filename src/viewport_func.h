@@ -24,14 +24,6 @@ static const int TILE_HEIGHT_STEP = 50; ///< One Z unit tile height difference i
 /** Zoom the viewport of a window in or out (viewport_func.rs). */
 inline bool DoZoomInOutWindow(ZoomStateChange how, Window *w) { return openttd_rust_do_zoom_in_out_window(how, w) != 0; }
 
-/**
- * Highlight \a w by \a h tiles at the cursor.
- * @param w Width of the highlighted tiles rectangle.
- * @param h Height of the highlighted tiles rectangle.
- */
-inline void SetTileSelectSize(int w, int h) { openttd_rust_set_tile_select_size(w, h); }
-
-
 inline bool ScrollMainWindowToTile(TileIndex tile, bool instant = false) { return openttd_rust_scroll_main_window_to_tile(tile.base(), instant) != 0; }
 
 inline void RebuildViewportKdtree() { openttd_rust_rebuild_viewport_kdtree(); }

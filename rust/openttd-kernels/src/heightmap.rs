@@ -16,7 +16,8 @@ use crate::map_type::MAX_MAP_SIZE;
 #[cfg(feature = "zlib")]
 use crate::png::read as png;
 use crate::random_access_file_type::RandomAccessFile;
-use crate::services::ByteSpan;
+#[cfg(feature = "zlib")]
+use crate::stdio::FileHandle;
 use crate::strings_func::get_encoded_string;
 use crate::strings_type::{EncodedString, StringID};
 use crate::table::strings::{
@@ -31,12 +32,12 @@ use crate::table::strings::{STR_ERROR_PNGMAP, STR_ERROR_PNGMAP_MISC};
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct HeightmapRotation(u8);
-crate::enum_type::impl_underlying!(HeightmapRotation, u8; from_underlying);
+crate::enum_type::impl_underlying!(HeightmapRotation, u8; from_underlying, to_underlying);
 impl HeightmapRotation {
     /// Rotate the map counter clockwise 45 degrees.
-    pub(crate) const HM_COUNTER_CLOCKWISE: Self = Self(0);
+    pub const HM_COUNTER_CLOCKWISE: Self = Self(0);
     /// Rotate the map clockwise 45 degrees.
-    pub(crate) const HM_CLOCKWISE: Self = Self(1);
+    pub const HM_CLOCKWISE: Self = Self(1);
 }
 
 /// Maximum number of pixels for one dimension of a heightmap image.
@@ -156,12 +157,7 @@ fn convert_colours(pixels: &[u8]) -> Vec<u8> {
 /// Without `want_map` only the size of the PNG is read, otherwise a map with greyscale
 /// pixels is allocated and returned with it.
 #[cfg(feature = "zlib")]
-fn read_heightmap_png(filename: &[u8], want_map: bool) -> Option<Image> {
-    let Some(mut file) = fio_fopen_file(filename, b"rb", Subdirectory::HEIGHTMAP_DIR, None) else {
-        show_error(STR_ERROR_PNGMAP, STR_ERROR_PNGMAP_FILE_NOT_FOUND);
-        return None;
-    };
-
+fn read_heightmap_png_file(mut file: FileHandle, want_map: bool) -> Option<Image> {
     // Read image, without alpha or 16-bit samples
     // (result is either 8-bit indexed/greyscale or 24-bit RGB). Those of an image that is refused
     // below are not kept.
@@ -212,14 +208,16 @@ fn read_heightmap_bmp_image_data(info: &BmpInfo, palette: &[[u8; 3]], bitmap: &[
 /// `ReadHeightmapBMP`: reads the heightmap and/or size of the heightmap from a BMP file.
 /// Without `want_map` only the size of the BMP is read, otherwise a map with greyscale
 /// pixels is allocated and returned with it.
-fn read_heightmap_bmp(filename: &[u8], want_map: bool) -> Option<Image> {
+fn open_heightmap_bmp(filename: &[u8]) -> Option<RandomAccessFile> {
     // The original opens the file here to see whether it is there, and reads it through another.
-    let Some(_f) = fio_fopen_file(filename, b"rb", Subdirectory::HEIGHTMAP_DIR, None) else {
-        show_error(STR_ERROR_BMPMAP, STR_ERROR_PNGMAP_FILE_NOT_FOUND);
-        return None;
-    };
-    let mut file = RandomAccessFile::open(filename, Subdirectory::HEIGHTMAP_DIR);
+    let _f = fio_fopen_file(filename, b"rb", Subdirectory::HEIGHTMAP_DIR, None)?;
+    Some(RandomAccessFile::open(
+        filename,
+        Subdirectory::HEIGHTMAP_DIR,
+    ))
+}
 
+fn read_heightmap_bmp_file(mut file: RandomAccessFile, want_map: bool) -> Option<Image> {
     let Some((info, palette)) = bmp_read_header(&mut file) else {
         show_error(STR_ERROR_BMPMAP, STR_ERROR_BMPMAP_IMAGE_TYPE);
         return None;
@@ -246,6 +244,41 @@ fn read_heightmap_bmp(filename: &[u8], want_map: bool) -> Option<Image> {
     })
 }
 
+/// Shared `ReadHeightMap` dispatch: runs `with_name` only long enough to open the image file,
+/// then decodes and reports any errors after `with_name`'s borrow ends.
+fn read_height_map_by(
+    dft: DetailedFileType,
+    want_map: bool,
+    with_name: impl FnOnce(&mut dyn FnMut(&[u8])),
+) -> Option<Image> {
+    match dft {
+        #[cfg(feature = "zlib")]
+        DetailedFileType::DFT_HEIGHTMAP_PNG => {
+            let mut file = None;
+            with_name(&mut |filename| {
+                file = fio_fopen_file(filename, b"rb", Subdirectory::HEIGHTMAP_DIR, None);
+            });
+            let Some(file) = file else {
+                show_error(STR_ERROR_PNGMAP, STR_ERROR_PNGMAP_FILE_NOT_FOUND);
+                return None;
+            };
+            read_heightmap_png_file(file, want_map)
+        }
+        DetailedFileType::DFT_HEIGHTMAP_BMP => {
+            let mut file = None;
+            with_name(&mut |filename| {
+                file = open_heightmap_bmp(filename);
+            });
+            let Some(file) = file else {
+                show_error(STR_ERROR_BMPMAP, STR_ERROR_PNGMAP_FILE_NOT_FOUND);
+                return None;
+            };
+            read_heightmap_bmp_file(file, want_map)
+        }
+        _ => crate::services_assert::not_reached(),
+    }
+}
+
 /// `ReadHeightMap`: reads the heightmap with the correct file reader. `dft` is the type of
 /// image file; `want_map` asks for the loaded block of image data beside the length and
 /// height of the image. `None` where loading was not successful.
@@ -254,18 +287,30 @@ pub(crate) fn read_height_map(
     filename: &[u8],
     want_map: bool,
 ) -> Option<Image> {
-    match dft {
-        #[cfg(feature = "zlib")]
-        DetailedFileType::DFT_HEIGHTMAP_PNG => read_heightmap_png(filename, want_map),
-        DetailedFileType::DFT_HEIGHTMAP_BMP => read_heightmap_bmp(filename, want_map),
-        _ => crate::services_assert::not_reached(),
-    }
+    read_height_map_by(dft, want_map, |open| open(filename))
 }
 
 /// `GetHeightmapDimensions`: get the dimensions of a heightmap of type `dft`. `None` if
 /// loading of the image failed.
-fn get_heightmap_dimensions(dft: DetailedFileType, filename: &[u8]) -> Option<(u32, u32)> {
+#[must_use]
+pub(crate) fn get_heightmap_dimensions(
+    dft: DetailedFileType,
+    filename: &[u8],
+) -> Option<(u32, u32)> {
     read_height_map(dft, filename, false).map(|image| (image.width, image.height))
+}
+
+/// `GetHeightmapDimensions` for `_file_to_saveload`.
+///
+/// Opens the file while borrowing `_file_to_saveload`, then decodes and reports any error after
+/// the borrow ends through the shared [`read_height_map_by`] path.
+#[must_use]
+pub fn file_to_saveload_heightmap_dimensions() -> Option<(u32, u32)> {
+    let dft = crate::saveload::control::file_to_saveload(|file| file.ftype.detailed);
+    read_height_map_by(dft, false, |open| {
+        crate::saveload::control::file_to_saveload(|file| open(file.name.as_slice()));
+    })
+    .map(|image| (image.width, image.height))
 }
 
 /// Export of `GetHeightmapDimensions` for its C++ facade, which writes the dimensions only
@@ -277,7 +322,7 @@ fn get_heightmap_dimensions(dft: DetailedFileType, filename: &[u8]) -> Option<(u
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_heightmap_dimensions(
     dft: u8,
-    filename: ByteSpan,
+    filename: crate::services::ByteSpan,
     x: *mut u32,
     y: *mut u32,
 ) -> u8 {

@@ -60,11 +60,13 @@ from . import (
     newgrf_industries,
     newgrf_pickers,
     newgrf_settings,
+    newgrf_snowline,
     newgrf_trams,
     objective_records,
     preload,
     savegame,
     text_files,
+    world_specs,
 )
 from . import (
     screenshots as screenshot_tools,
@@ -495,6 +497,8 @@ class Script:
     newgrf_industries: bool = False
     # Whether the save has the climate-filtered house of `newgrf_industries.py`.
     newgrf_chain_house: bool = False
+    # Whether the save has the seasonal snowline of `newgrf_snowline.py`.
+    newgrf_snowline: bool = False
     # What the save has of the first-party NewGRF of `newgrf_pickers.py`.
     pickers: newgrf_pickers.Contents | None = None
     # Whether the save has that of `drawn_industries.py`.
@@ -2609,6 +2613,12 @@ def host_client_list_steps() -> tuple[Step, ...]:
         click("reset company 1: answer No", 72, 187),
         drag("company 1: choose Reset again", (198, 185), (198, 194)),
         click("reset company 1: answer Yes", 167, 187),
+        choose(
+            "companies menu: open company 0 as spectator",
+            (MENUS["companies"], 11),
+            38,
+        ),
+        click("company 0: join company from company view (server move)", 588, 184),
     )
 
 
@@ -2651,6 +2661,18 @@ def guest_client_list_steps(server: gui_network.Admission) -> tuple[Step, ...]:
         server.frame(0, 0),
     )
     quit_chat_target = (server.quit(3), server.frame(0, 0))
+    to_spectator = (
+        server.move(2, gui_network.COMPANY_SPECTATOR),
+        server.client_info(
+            2, gui_network.COMPANY_SPECTATOR, "GuestTwo", server.GUEST_KEY
+        ),
+        server.frame(0, 0),
+    )
+    rejoined_self = (
+        server.move(2, 0),
+        server.client_info(2, 0, "GuestTwo", server.GUEST_KEY),
+        server.frame(0, 0),
+    )
     return (
         *enter,
         unseen(click("guest cannot rename the server", 204, 61)),
@@ -2683,6 +2705,17 @@ def guest_client_list_steps(server: gui_network.Admission) -> tuple[Step, ...]:
         answers(
             "server: Renamed03 leaves, closing the chat window",
             serve("server", *quit_chat_target, idle=True),
+        ),
+        choose("companies menu: open AI company 1", (MENUS["companies"], 11), 58),
+        unseen(click("company 1: AI company join button is disabled", 592, 198)),
+        answers(
+            "server: move guest to spectator",
+            serve("server", *to_spectator, idle=True),
+        ),
+        choose("companies menu: open human company 0", (MENUS["companies"], 11), 38),
+        played(
+            click("company 0: join company from company view (client move)", 381, 198),
+            serve("server", *rejoined_self),
         ),
     )
 
@@ -2973,6 +3006,106 @@ def _highscore_dat(entries: Mapping[int, tuple[tuple[str, int], ...]]) -> bytes:
             out.extend(struct.pack("<H", score))
             out.extend(b"  ")
     return bytes(out)
+
+
+def _authority_nine_companies(save: Path) -> Path:
+    """`own-scripts-april.sav` with human company 0 at exact Medium Advertising cost (11,718),
+    nine companies (`0..=8`) so `DrawRatings` overflows and resizes, all eight rating bands
+    plus unrated exclusive company 8 on town 4, and a delivered numeric cargo goal on town 3."""
+    base = played_by(0)(save)
+    data = savegame.uncompressed(base.read_bytes())
+    chunks = savegame.parse_save(data, base.name)
+    plyr = chunks["PLYR"]
+    template = dict(plyr["elements"])[1]
+    data = savegame.set_elements(
+        data,
+        "PLYR",
+        cast(list[savegame.Field], plyr["header"]),
+        {cid: template for cid in range(2, 9)},
+    )
+    expanded = save.with_name("authority-expanded.sav")
+    expanded.write_bytes(data)
+    target = save.with_name("authority-nine.sav")
+    # `PR_TOWN_ACTION` in `own-scripts-april.sav` is 750,000 (`construction_cost = 0`,
+    # `inflation_prices = 65536`): Small = 5,859 (< 11,718), Medium = 11,718 (== 11,718),
+    # Large = 26,367 (> 11,718).
+    medium_cost = (750_000 * 4) >> 8
+    ratings = (
+        -400,
+        -200,
+        0,
+        200,
+        400,
+        600,
+        800,
+        1000,
+        500,
+        500,
+        500,
+        500,
+        500,
+        500,
+        500,
+    )
+    changes = {
+        "PLYR": {
+            0: {"money": medium_cost},
+            **{cid: {"colour": cid, "is_ai": 0} for cid in range(2, 9)},
+        },
+        "CITY": {
+            # Town 3: numeric goal 20 already met (25 >= 20 -> DELIVERED).
+            3: {"goal": (0, 20, 0, 0, 0, 0), "received[1]/old_act": 25},
+            # Town 4: 8 rated companies spanning every rating band + unrated exclusive company 8.
+            4: {
+                "have_ratings": 0xFF,
+                "ratings": ratings,
+                "exclusivity": 8,
+                "exclusive_counter": 10,
+            },
+        },
+    }
+    core.patch(expanded, target, changes)
+    return target
+
+
+def _arctic_human_paused(save: Path) -> Path:
+    """`community-arctic-1970.sav` paused two ticks before 17 January with all four companies
+    human (so no AI acts during the day rollover) and exclusivity on town 0."""
+    target = save.with_name("arctic-human.sav")
+    changes = {
+        "DATE": {
+            0: {
+                "date": 719543,
+                "date_fract": 72,
+                "economy_date": 719543,
+                "economy_date_fract": 72,
+                "pause_mode": 1,
+            }
+        },
+        "PLYR": {cid: {"is_ai": 0} for cid in range(4)},
+        "CITY": {0: {"exclusivity": 1, "exclusive_counter": 10}},
+    }
+    core.patch(save, target, changes)
+    target.write_bytes(
+        core.set_ai_slots(
+            target.read_bytes(), {cid: savegame.EMPTY_AI for cid in range(4)}
+        )
+    )
+    return target
+
+
+def _editor_desert_town(save: Path) -> Path:
+    """`LATER_SAVE` with town 0's centre tile marked `TROPICZONE_DESERT` (`MAPT` bits 0..2 = 1)."""
+    data = savegame.uncompressed(save.read_bytes())
+    chunks = savegame.parse_save(data, save.name)
+    town0 = savegame.decode_element(chunks["CITY"], dict(chunks["CITY"]["elements"])[0])
+    assert town0 is not None
+    xy = int(town0["xy"])
+    mapt = bytearray(chunks["MAPT"]["raw"])
+    mapt[xy] = (mapt[xy] & ~0x3) | 1  # `TROPICZONE_DESERT`.
+    target = save.with_name("editor-desert.sav")
+    target.write_bytes(savegame.set_map_arrays(data, {"MAPT": bytes(mapt)}))
+    return target
 
 
 SCRIPTS = {
@@ -11760,6 +11893,611 @@ industry_list = CTRL+SHIFT+J
         },
         changed_by=played_by(0),
     ),
+    # Ground-vehicle orders window (_orders_train_desc): auto-refit, load/unload/non-stop
+    # buttons & dropdowns, GetOrderCmdFromTile (station, depot, rail waypoint, invalid tile),
+    # depot actions, conditional orders & clamping, drag/drop, skip, quick_goto, and all 11 hotkeys.
+    "gui-orders": Script(
+        "32bpp-optimized",
+        (
+            # Build a rail waypoint on straight rail (89, 96) first.
+            together(
+                "rail toolbar: build a rail waypoint at (89, 96)",
+                key("", "a"),
+                key("", "8"),
+                at_tile(click("", 320, 240), 89, 96),
+                key("", "shift+delete"),
+            ),
+            # Open Train 3 (veh 37, auto-refittable wagon 39 of type 35, 2 station orders:
+            # quick_goto does NOT activate OPOS_GOTO when >= 2 station orders exist).
+            together(
+                "open Train 3 orders (2 station orders: quick_goto stays inactive)",
+                key("", "shift+f1"),
+                click("", 480, 115),
+                click("", 6, 30),
+                click("", 241, 335),
+            ),
+            # Select order 1 (station with FullLoadAny -> refit dropdown enabled).
+            click("orders: select station order 1", 150, 303),
+            # Exercise WID_O_REFIT_DROPDOWN before setting NoLoad or Via:
+            # item 1 (CARGO_AUTO_REFIT), then Ctrl+click (CARGO_NO_REFIT).
+            choose(
+                "orders: set auto-refit to available cargo (item 1)",
+                (469, 354),
+                377,
+            ),
+            click("orders: Ctrl+click refit to cancel refitting", 410, 354, ctrl=True),
+            # Exercise WID_O_NON_STOP button + dropdown (Go Via disables load/unload/refit,
+            # then back to Non-stop to).
+            click("orders: toggle non-stop button half", 60, 354),
+            choose("orders: set Go via (station mask 0)", (122, 354), 387),
+            choose("orders: restore Go non-stop to", (122, 354), 377),
+            # Exercise WID_O_FULL_LOAD button + dropdown (NoLoad disables refit).
+            click("orders: toggle full load button half", 175, 354),
+            choose("orders: set No loading via dropdown", (237, 354), 397),
+            # Exercise WID_O_UNLOAD button + dropdown (Unload & Transfer each post second MOF_LOAD=NoLoad).
+            choose(
+                "orders: set Transfer (also posts MOF_LOAD=NoLoad)", (353, 354), 387
+            ),
+            choose("orders: set No unloading", (353, 354), 397),
+            click(
+                "orders: toggle unload button half (posts MOF_LOAD=NoLoad)", 290, 354
+            ),
+            # Both station orders now have NoLoad (no Full Load), so Unbunch depot is legal.
+            # Activate OPOS_GOTO via WID_O_GOTO button half and exercise GetOrderCmdFromTile.
+            click("orders: start Go To via button half", 390, 367),
+            unseen(
+                at_tile(
+                    click("orders: Go To invalid grass tile (Order::Free)", 320, 240),
+                    80,
+                    96,
+                )
+            ),
+            at_tile(click("orders: Go To train depot (88, 98)", 320, 240), 88, 98),
+            at_tile(
+                click("orders: Ctrl+Go To train depot (Unbunch)", 320, 240, ctrl=True),
+                88,
+                98,
+            ),
+            at_tile(click("orders: Go To rail waypoint (89, 96)", 320, 240), 89, 96),
+            at_tile(
+                click(
+                    "orders: Ctrl+Go To rail waypoint (toggle non-stop)",
+                    320,
+                    240,
+                    ctrl=True,
+                ),
+                89,
+                96,
+            ),
+            # Cancel OPOS_GOTO by clicking WID_O_GOTO button half again.
+            click("orders: cancel Go To via button half", 390, 367),
+            # Select depot order (order 1 was selected, inserted before it -> check rows:
+            # 0: st, 1: depot, 2: depot unbunch, 3: wayp, 4: wayp, 5: st).
+            # Select rail waypoint order (row 3) and open WID_O_NON_STOP dropdown (mask 3).
+            click("orders: select rail waypoint order", 150, 323),
+            choose("orders: waypoint non-stop dropdown (mask 3)", (122, 354), 367),
+            # Delete the Ctrl-inserted Unbunch depot order (row 2) first so we can exercise
+            # WID_O_DEPOT_ACTION Unbunch on the remaining depot order (row 1) via MOF_DEPOT_ACTION.
+            together(
+                "orders: delete Ctrl-inserted Unbunch depot order",
+                click("", 150, 313),
+                click("", 242, 367),
+            ),
+            # Select depot order (row 1): open WID_O_NON_STOP dropdown (mask 12), then cycle all
+            # four WID_O_DEPOT_ACTION entries (Service, Stop/Halt, Unbunch, Always Go).
+            click("orders: select depot order", 150, 303),
+            choose("orders: depot non-stop dropdown (mask 12)", (122, 354), 367),
+            choose("orders: depot action Service (disables Refit)", (353, 354), 377),
+            choose("orders: depot action Stop (disables Refit)", (353, 354), 387),
+            choose("orders: depot action Unbunch (MOF_DEPOT_ACTION)", (353, 354), 397),
+            choose(
+                "orders: depot action Always Go (clears Unbunch, enables Refit)",
+                (353, 354),
+                367,
+            ),
+            # Select row 2 so the conditional order inserts at row 2 (y=313).
+            click("orders: select row 2 before inserting conditional", 150, 313),
+            # Insert conditional order via WID_O_GOTO dropdown index 2 (OPOS_CONDITIONAL).
+            choose("orders: choose Conditional from Go To dropdown", (467, 367), 401),
+            click("orders: pick jump target row 0 for conditional", 150, 293),
+            # Select the inserted conditional order (at row 2, y=313) and test variable/comparator/value.
+            click("orders: select conditional order", 150, 313),
+            choose("orders: conditional variable MaxSpeed", (90, 354), 397),
+            together(
+                "orders: set MaxSpeed conditional value to 100 (ConvertDisplaySpeedToSpeed)",
+                click("", 398, 354),
+                key("", "backspace"),
+                text("", "100"),
+                key("", "return"),
+            ),
+            choose("orders: conditional variable LoadPercentage", (90, 354), 367),
+            together(
+                "orders: set LoadPercentage to 150 (clamps to 100)",
+                click("", 398, 354),
+                key("", "backspace"),
+                key("", "backspace"),
+                key("", "backspace"),
+                text("", "150"),
+                key("", "return"),
+            ),
+            choose("orders: conditional variable Age", (90, 354), 407),
+            together(
+                "orders: set Age to 3000 (clamps to 2047)",
+                click("", 398, 354),
+                key("", "backspace"),
+                key("", "backspace"),
+                key("", "backspace"),
+                text("", "3000"),
+                key("", "return"),
+            ),
+            choose("orders: conditional comparator != (mask 0xC0)", (244, 354), 377),
+            choose("orders: conditional variable RequiresService", (90, 354), 427),
+            choose(
+                "orders: conditional comparator IsFalse (mask 0x3F)", (244, 354), 377
+            ),
+            choose("orders: conditional variable Unconditionally", (90, 354), 437),
+            # Double-click train station order (row 0) to cycle stop_location, then Ctrl+click
+            # row 0 (scrolls main view to Order::GetLocation without changing selection).
+            double_click(
+                "orders: double-click station order 0 (stop location)", 150, 293
+            ),
+            click(
+                "orders: Ctrl+click order 0 (scroll without deselecting)",
+                150,
+                293,
+                ctrl=True,
+            ),
+            # Drag & drop: drag row 1 (depot) over row 3 (order_over highlight) and drop (CmdMoveOrder),
+            # then drag row 2 onto WID_O_DELETE.
+            drag(
+                "orders: drag order 1 over list and drop onto row 3 (CmdMoveOrder)",
+                (150, 303),
+                (150, 323),
+            ),
+            drag("orders: drag order 2 onto Delete button", (150, 313), (242, 367)),
+            # WID_O_SKIP normal and Ctrl+click (skip to selected order).
+            click("orders: skip current order", 89, 367),
+            together(
+                "orders: select row 3 and Ctrl+skip to it",
+                click("", 150, 323),
+                click("", 89, 367, ctrl=True),
+            ),
+            # All 11 hotkeys (D, F, G, H, J, K + 1..5 bound in hotkeys.cfg).
+            together(
+                "orders: exercise all 11 hotkeys",
+                click("", 150, 333),  # select station order 4 (row 4)
+                key("", "h"),  # OHK_NONSTOP
+                key("", "j"),  # OHK_FULLLOAD
+                key("", "5"),  # OHK_NO_LOAD
+                key("", "k"),  # OHK_UNLOAD
+                key("", "3"),  # OHK_TRANSFER
+                key("", "4"),  # OHK_NO_UNLOAD
+                key("", "d"),  # OHK_SKIP
+                key("", "1"),  # OHK_NEAREST_DEPOT (inserts before row 4)
+                click("", 150, 333),  # select inserted depot order
+                key("", "2"),  # OHK_ALWAYS_SERVICE
+                key("", "f"),  # OHK_DELETE
+                key("", "g"),  # OHK_GOTO
+                key("", "escape"),
+            ),
+            # Delete all orders via End of Orders (row 5 after 5 orders) + Delete, close & reopen
+            # orders to test quick_goto auto-activating OPOS_GOTO (< 2 station orders), then click
+            # station normal + Ctrl (FullLoadAny).
+            together(
+                "orders: delete all orders and reopen to verify quick_goto activates",
+                click("", 150, 343),  # End of Orders (row 5)
+                click("", 242, 367),  # Delete all
+                click("", 19, 278),  # close orders
+                click("", 241, 335),  # reopen orders -> quick_goto activates OPOS_GOTO
+            ),
+            at_tile(
+                click("orders: quick_goto click station (84, 102)", 320, 240), 84, 102
+            ),
+            at_tile(
+                click(
+                    "orders: quick_goto Ctrl+click station (FullLoadAny)",
+                    320,
+                    240,
+                    ctrl=True,
+                ),
+                84,
+                102,
+            ),
+        ),
+        (
+            "CmdInsertOrder",
+            "CmdModifyOrder",
+            "CmdMoveOrder",
+            "CmdDeleteOrder",
+            "CmdSkipToOrder",
+            "CmdOrderRefit",
+            "CmdBuildRailWaypoint",
+        ),
+        save=newgrf_drawing.SAVE,
+        newgrf_lookups=True,
+        changes={"PATS": {0: {**PAUSED["PATS"][0], "locale.units_velocity": 1}}},
+        settings={"gui": {"quick_goto": "true", "new_nonstop": "true"}},
+        files={
+            **CLEAR_CONSOLE,
+            "hotkeys.cfg": (
+                "[order]\n"
+                "nearest_depot = 1\n"
+                "always_service = 2\n"
+                "transfer = 3\n"
+                "no_unload = 4\n"
+                "no_load = 5\n"
+            ),
+        },
+    ),
+    # Non-ground orders (_orders_desc) for aircraft & ships, road waypoint orders, and
+    # VIWD_CONSIST_CHANGED refreshing depot refit availability.
+    "gui-orders-types": Script(
+        "32bpp-optimized",
+        (
+            # 1. Aircraft (_orders_desc): nearest hangar dropdown, airport, hangar, conditional.
+            together(
+                "open Aircraft 1 orders (_orders_desc)",
+                key("", "shift+f4"),
+                click("", 480, 80),
+                click("", 6, 30),
+                click("", 241, 335),
+            ),
+            choose(
+                "aircraft orders: insert nearest hangar (dropdown item 1)",
+                (467, 379),
+                398,
+            ),
+            click("aircraft orders: start Go To", 390, 379),
+            at_tile(click("aircraft orders: click airport (48, 91)", 320, 240), 48, 91),
+            click("aircraft orders: start Go To for hangar", 390, 379),
+            at_tile(
+                click(
+                    "aircraft orders: click hangar (52, 91) -> GetDepotDestinationIndex",
+                    320,
+                    240,
+                ),
+                52,
+                91,
+            ),
+            choose("aircraft orders: insert conditional order", (467, 379), 408),
+            click("aircraft orders: jump target row 0", 150, 305),
+            # Cycle station (DP_ROW_LOAD), depot (DP_ROW_DEPOT + depot action), conditional (DP_ROW_CONDITIONAL).
+            click("aircraft orders: select station order (DP_ROW_LOAD)", 150, 305),
+            click(
+                "aircraft orders: select nearest hangar order (DP_ROW_DEPOT)", 150, 325
+            ),
+            move(
+                "aircraft orders: hover hangar action for aircraft tooltip",
+                380,
+                366,
+                25,
+            ),
+            choose("aircraft orders: change hangar depot action", (469, 366), 379),
+            click(
+                "aircraft orders: select conditional order (DP_ROW_CONDITIONAL)",
+                150,
+                355,
+            ),
+            key("close aircraft windows", "shift+delete"),
+            # 2. Ship (_orders_desc): buoy (no ownership), dock, ship depot.
+            together(
+                "open Ship 1 orders",
+                key("", "shift+f3"),
+                click("", 480, 80),
+                click("", 6, 30),
+                click("", 241, 335),
+            ),
+            click("ship orders: start Go To for buoy", 390, 379),
+            at_tile(click("ship orders: click buoy (31, 102)", 320, 240), 31, 102),
+            click("ship orders: start Go To for dock", 390, 379),
+            at_tile(click("ship orders: click dock (20, 110)", 320, 240), 20, 110),
+            click("ship orders: start Go To for ship depot", 390, 379),
+            at_tile(
+                click("ship orders: click ship depot (23, 108)", 320, 240), 23, 108
+            ),
+            key("close ship windows", "shift+delete"),
+            # 3. Road vehicle + road waypoint (normal + Ctrl).
+            together(
+                "road toolbar: build road waypoint at (104, 8)",
+                choose("", (475, 11), 30),
+                key("", "9"),
+                at_tile(click("", 320, 240), 104, 8),
+                key("", "shift+delete"),
+            ),
+            together(
+                "open first road vehicle orders",
+                key("", "shift+f2"),
+                click("", 480, 80),
+                click("", 6, 30),
+                click("", 241, 317),
+            ),
+            click("road orders: start Go To for road waypoint", 390, 367),
+            at_tile(
+                click("road orders: click road waypoint (104, 8)", 320, 240), 104, 8
+            ),
+            click("road orders: start Go To for Ctrl road waypoint", 390, 367),
+            at_tile(
+                click(
+                    "road orders: Ctrl+click road waypoint (104, 8)",
+                    320,
+                    240,
+                    ctrl=True,
+                ),
+                104,
+                8,
+            ),
+            key("close road windows", "shift+delete"),
+            # 4. VIWD_CONSIST_CHANGED: buy a non-refittable locomotive (SH '40') in rail depot
+            # (88, 98), open its orders with a depot order selected (WID_O_REFIT disabled), then
+            # buy and attach a refittable 'Dash' unit so VIWD_CONSIST_CHANGED enables WID_O_REFIT.
+            at_tile(click("open rail depot at (88, 98)", 320, 240), 88, 98),
+            click("rail depot: open New Vehicles", 76, 161),
+            double_click(
+                "new vehicles: buy non-refittable SH '40' locomotive", 450, 98
+            ),
+            click("rail depot: open bought locomotive window", 40, 50),
+            click("locomotive window: open orders", 241, 247),
+            choose("locomotive orders: insert nearest depot order", (467, 279), 303),
+            click("locomotive orders: select depot order (Refit disabled)", 150, 205),
+            double_click("new vehicles: buy refittable 'Dash' unit", 450, 84),
+            drag(
+                "rail depot: attach 'Dash' to SH '40' (VIWD_CONSIST_CHANGED enables Refit)",
+                (40, 61),
+                (65, 45),
+            ),
+        ),
+        (
+            "CmdInsertOrder",
+            "CmdBuildRoadWaypoint",
+            "CmdModifyOrder",
+            "CmdBuildVehicle",
+            "CmdMoveRailVehicle",
+        ),
+        save=newgrf_drawing.SAVE,
+        changes=PAUSED,
+        settings={
+            "gui": {
+                "new_nonstop": "true",
+                "quick_goto": "false",
+                "hover_delay_ms": 50,
+            }
+        },
+        files=CLEAR_CONSOLE,
+    ),
+    # Shared orders, neutral-station oil rig (MP_INDUSTRY), OnVehicleSelect / on_vehicles_select
+    # (GB_SHARED_ORDERS copy & share), stop sharing (first & non-first shared), and competitor orders.
+    "gui-orders-shared": Script(
+        "32bpp-optimized",
+        (
+            # 1. Open Ship 1 (veh 1908, FirstShared on ORDL[70]) and close the ships list so
+            # the main viewport at (320, 240) is unobstructed for clicking oil rig 37.
+            together(
+                "open Ship 1 (FirstShared on ORDL[70]) orders",
+                key("", "shift+f3"),
+                click("", 480, 80),
+                click("", 6, 30),
+                click("", 241, 329),
+            ),
+            # Neutral-station industry (MP_INDUSTRY): click oil rig 37 tile (95, 236).
+            click("ship 1 orders: start Go To for oil rig", 390, 379),
+            at_tile(
+                click(
+                    "ship 1 orders: click oil rig MP_INDUSTRY tile (95, 236)", 320, 240
+                ),
+                95,
+                236,
+            ),
+            # Click WID_O_SHARED_ORDER_LIST -> opens Shared orders of 4 Vehicles (ships 1, 2, 3, 4).
+            click("ship 1 orders: open shared orders vehicle list", 481, 366),
+            # Select 'End of Shared Orders' on Ship 1 (FirstShared) and unshare via normal click (NextShared).
+            # Doing this before opening Gadwood Docks Ships ensures group sizes are 4, 3, 1 (no 4-vs-4 tie).
+            wheel("ship 1 orders: scroll to End of Shared Orders", 243, 329, -30),
+            click("ship 1 orders: select End of Shared Orders", 150, 355),
+            click("ship 1 orders: Stop Sharing (FirstShared -> NextShared)", 242, 379),
+            # Open Gadwood Docks (32, 205) station view -> its Ships VehicleListWindow grouped by
+            # Shared Orders, sorted by Total profit last year descending (strictly unique keys for
+            # every subset; 4-ship group £53,546 is always row 0), and dock right at (261, 22).
+            at_tile(click("open Gadwood Docks station view", 320, 240), 32, 205),
+            together(
+                "Gadwood Docks: open Ships list, group by Shared Orders, sort by last year profit desc, dock right",
+                click("", 473, 143),
+                choose("", (168, 58), 81),
+                choose("", (168, 70), 101),
+                click("", 50, 70),
+                drag("", (189, 44), (437, 30)),
+            ),
+            # With non-empty orders and OPOS_GOTO (no Ctrl), clicking a vehicle or GB_SHARED_ORDERS
+            # row returns false (falls through to opening vehicle / shared-orders list).
+            click("ship 1 orders: start Go To (non-empty orders)", 390, 379),
+            click(
+                "ship 1 orders: click Ship 2 while non-empty (on_vehicle_select returns false -> opens Ship 2)",
+                100,
+                80,
+            ),
+            click(
+                "ship 1 orders: click GB_SHARED_ORDERS row 0 while non-empty (on_vehicles_select returns false)",
+                420,
+                80,
+            ),
+            together(
+                "cancel Go To and close windows opened by fallthrough",
+                click("", 396, 290),  # close Ship 2 view opened at (390, 282)
+                click("", 390, 379),  # cancel Go To on Ship 1 orders
+                click("", 19, 44),  # close fallthrough Shared orders list at (13, 36)
+            ),
+            # Close Ship 1 orders & view; open Ship 3 (non-first shared: row 1 in 3-ship list at 0,22)
+            # -> VehicleView opens at (261, 236), Orders button at (502, 297).
+            together(
+                "close Ship 1 and open Ship 3 (non-first shared) orders",
+                click("", 19, 290),
+                click("", 6, 276),
+                click("", 100, 120),
+                click("", 502, 297),
+            ),
+            wheel("ship 3 orders: scroll to End of Shared Orders", 400, 297, -30),
+            click("ship 3 orders: select End of Shared Orders", 300, 323),
+            click(
+                "ship 3 orders: Stop Sharing (non-first -> PreviousShared)", 395, 347
+            ),
+            # Close Ship 3 windows; open Ship 2 (still shared with Ship 4, row 0 in 2-ship list at 0,22).
+            together(
+                "close Ship 3 and open Ship 2 orders",
+                click("", 172, 258),
+                click("", 267, 244),
+                click("", 100, 80),
+                click("", 502, 297),
+            ),
+            # On Ship 2 orders: Ctrl+click Stop Sharing on End of Shared Orders -> OrderClick_Delete (empties orders).
+            wheel("ship 2 orders: scroll to End of Shared Orders", 400, 297, -30),
+            click("ship 2 orders: select End of Shared Orders", 300, 323),
+            click(
+                "ship 2 orders: Ctrl+click Stop Sharing -> OrderClick_Delete (empties orders)",
+                395,
+                347,
+                ctrl=True,
+            ),
+            # Now Ship 2 has 0 orders: OPOS_GOTO (no Ctrl) on GB_SHARED_ORDERS 4-ship row 0 in
+            # Gadwood Docks Ships (261, 22) -> on_vehicles_select posts CO_COPY!
+            click("ship 2 orders: start Go To (empty orders)", 543, 347),
+            click(
+                "ship 2 orders: click GB_SHARED_ORDERS 4-ship row -> on_vehicles_select CO_COPY",
+                420,
+                80,
+            ),
+            # OPOS_SHARE (dropdown index 3) on GB_SHARED_ORDERS 4-ship row -> on_vehicles_select posts CO_SHARE!
+            choose("ship 2 orders: choose Share Orders (OPOS_SHARE)", (620, 347), 386),
+            click(
+                "ship 2 orders: click GB_SHARED_ORDERS 4-ship row -> on_vehicles_select CO_SHARE",
+                420,
+                80,
+            ),
+            # Drag 'End of Shared Orders' onto WID_O_STOP_SHARING -> OrderClick_StopSharing.
+            wheel("ship 2 orders: scroll to End of Shared Orders", 400, 297, -30),
+            drag(
+                "ship 2 orders: drag End of Shared Orders onto Stop Sharing",
+                (300, 323),
+                (395, 347),
+            ),
+            key("close ship windows", "shift+delete"),
+            # Rival-owned destinations: open a company-1 road vehicle's orders, activate Go To,
+            # and click company-0's matching road depot (218, 26) and truck stop (219, 28) to
+            # exercise is_tile_owner and st.owner() rejection in GetOrderCmdFromTile.
+            together(
+                "open company-1 road vehicle orders and start Go To",
+                key("", "shift+f2"),
+                click("", 480, 80),
+                click("", 6, 30),
+                click("", 241, 317),
+                click("", 390, 367),
+            ),
+            unseen(
+                at_tile(
+                    click(
+                        "road veh orders: click rival company-0 road depot (218, 26) (rejected)",
+                        320,
+                        240,
+                    ),
+                    218,
+                    26,
+                )
+            ),
+            unseen(
+                at_tile(
+                    click(
+                        "road veh orders: click rival company-0 truck stop (219, 28) (rejected)",
+                        320,
+                        240,
+                    ),
+                    219,
+                    28,
+                )
+            ),
+            key("close company-1 road vehicle windows", "shift+delete"),
+            # Competitor orders (_other_orders_desc): open company 0 (Grisly Dagger Fleet) road vehicle.
+            click("main toolbar: open road vehicles menu", 346, 11),
+            click("road vehicles menu: open company 0 (competitor)", 346, 30),
+            click("competitor road vehicles: open first", 150, 80),
+            click("competitor lorry: open orders", 621, 83),
+            unseen(
+                click("competitor orders: click row 0 (selection stays -1)", 300, 60)
+            ),
+            click(
+                "competitor orders: Ctrl+click row 0 (scrolls main view)",
+                300,
+                60,
+                ctrl=True,
+            ),
+            unseen(key("competitor orders: press D hotkey (ES_NOT_HANDLED)", "d")),
+        ),
+        ("CmdInsertOrder", "CmdDeleteOrder", "CmdCloneOrder"),
+        save=ROOT / "migration/saves/world-modern-grown.sav",
+        content=tuple(world_specs.WORLDS["modern-grown"].content),
+        changed_by=played_by(1),
+        changes=PAUSED,
+        settings={"gui": {"quick_goto": "false"}},
+        files=CLEAR_CONSOLE,
+    ),
+    # Right-to-left orders windows (_orders_train_desc, _orders_desc, _other_orders_desc):
+    # split-button ButtonHit vs dropdown, drag highlight bar, scrollbar/wheel, and resize.
+    "gui-orders-right-to-left": Script(
+        "32bpp-optimized",
+        (
+            # 1. Ground vehicle (_orders_train_desc) in Hebrew RTL.
+            together(
+                "open company 1 train orders in RTL",
+                key("", "shift+f1"),
+                click("", 160, 80),
+                click("", 11, 335),
+            ),
+            # Row 2 (y=313) is a station order (row 0 is conditional, row 1 is depot).
+            click("RTL train orders: select station order row 2", 400, 313),
+            # Split-button ButtonHit (right half) vs dropdown (left arrow) on NON_STOP, FULL_LOAD, GOTO.
+            click("RTL train orders: toggle Non-stop button half", 580, 354),
+            choose("RTL train orders: Non-stop dropdown (left arrow)", (504, 354), 377),
+            click("RTL train orders: toggle Full load button half", 420, 354),
+            choose(
+                "RTL train orders: Full load dropdown (left arrow)", (342, 354), 387
+            ),
+            click("RTL train orders: Go To button half (start)", 130, 367),
+            click("RTL train orders: Go To button half (cancel)", 130, 367),
+            choose(
+                "RTL train orders: Go To dropdown (left arrow -> nearest depot)",
+                (20, 367),
+                389,
+            ),
+            # Drag highlight bar (order_over) and move order in RTL.
+            drag("RTL train orders: drag order 2 over row 3", (400, 313), (400, 323)),
+            # Resize down then up (bottom-left resizebox at 7, 367).
+            drag("RTL train orders: resize window larger", (7, 367), (7, 427)),
+            drag("RTL train orders: resize window smaller", (7, 427), (7, 367)),
+            key("close RTL train windows", "shift+delete"),
+            # 2. Non-ground vehicle (_orders_desc) with 22 shared orders: scrollbar & wheel in RTL.
+            together(
+                "open company 1 ship orders (22 orders) in RTL",
+                key("", "shift+f3"),
+                click("", 160, 80),
+                click("", 11, 329),
+            ),
+            wheel("RTL ship orders: wheel down order list", 337, 317, -3),
+            click("RTL ship orders: click scrollbar down arrow", 7, 344),
+            wheel("RTL ship orders: wheel up order list", 337, 317, 3),
+            key("close RTL ship windows", "shift+delete"),
+            # 3. Competitor vehicle (_other_orders_desc) in RTL (company 0 road vehicle).
+            # Main toolbar in RTL: road vehicles menu is at (283, 11); company 0 is item 0 at y=30.
+            click("RTL main toolbar: open road vehicles menu", 283, 11),
+            click("RTL road vehicles menu: open company 0 (competitor)", 250, 30),
+            click("RTL competitor road vehicles: open first", 500, 80),
+            click("RTL competitor lorry: open orders", 9, 83),
+            unseen(click("RTL competitor orders: click row (no selection)", 200, 60)),
+        ),
+        ("CmdModifyOrder", "CmdInsertOrder", "CmdMoveOrder"),
+        save=ROOT / "migration/saves/world-modern-grown.sav",
+        content=tuple(world_specs.WORLDS["modern-grown"].content),
+        changed_by=played_by(1),
+        changes=PAUSED,
+        settings={"misc": {"language": "hebrew.lng"}},
+        files=CLEAR_CONSOLE,
+    ),
     # Without a graphics set the game asks whether to download one.
     "gui-bootstrap": Script(
         "32bpp-anim",
@@ -12791,6 +13529,218 @@ industry_list = CTRL+SHIFT+J
         ("CmdSetCompanyManagerFace",),
         save=SAVE,
         changes=PAUSED,
+    ),
+    # Company finances and infrastructure windows: opening by hotkey, re-focusing while shaded,
+    # 3 s max_money rescale widening the window, toggling small/large unshaded and while shaded,
+    # borrowing and repaying (interval and Ctrl+max to disabled limits), infrastructure resize/
+    # wheel/scrollbar, and toggling infrastructure maintenance via console.
+    "gui-finances": Script(
+        "32bpp-optimized",
+        (
+            key("finances: open company 0 by hotkey", "f8"),
+            click("finances: shade window", 404, 30),
+            key("finances: re-focus shaded window by hotkey", "f8"),
+            pause("finances: wait 3 s for rescale_interval to widen window", 200),
+            click("finances: toggle to small size", 412, 30),
+            click("finances: toggle back to large size", 272, 30),
+            click("finances: shade window before toggle", 425, 30),
+            click("finances: toggle size while shaded (unshades to small)", 412, 30),
+            click("finances: toggle back to large size again", 272, 30),
+            click("finances: borrow one interval", 74, 338),
+            click("finances: borrow max with Ctrl", 74, 338, ctrl=True),
+            click("finances: repay one interval", 223, 338),
+            click("finances: repay max with Ctrl", 223, 338, ctrl=True),
+            click("finances: open infrastructure window", 372, 338),
+            drag("infrastructure: resize window smaller", (273, 465), (273, 420)),
+            wheel("infrastructure: scroll down by wheel", 133, 390, -4),
+            drag("infrastructure: scroll back up by scrollbar", (273, 395), (273, 372)),
+            by_console(
+                "turn economy.infrastructure_maintenance off",
+                "setting infrastructure_maintenance 0",
+            ),
+            by_console(
+                "turn economy.infrastructure_maintenance back on",
+                "setting infrastructure_maintenance 1",
+            ),
+            wheel("infrastructure: scroll down to total cost bar", 133, 390, -10),
+        ),
+        ("CmdIncreaseLoan", "CmdDecreaseLoan", "CmdChangeSetting"),
+        save=ROOT / "migration/saves/padhattan-ridge-2016.sav",
+        changes={
+            "DATE": {0: {"pause_mode": 1}},
+            "PATS": {0: {**PAUSED_WORK, "economy.infrastructure_maintenance": 1}},
+            "PLYR": {0: {"money": 6_000_000_000}},
+        },
+        files=CLEAR_CONSOLE,
+    ),
+    # Company view and buy-company windows: opening by hotkey and toolbar menus, face/livery
+    # buttons, long manager name resize, company rename, HQ build/toggle/Shift-estimate/map-click/
+    # View/Ctrl+View/Relocate/abort, live road build dirtying infrastructure, AI foreign company
+    # view and finances, Give Money (invalid and USD / rate), hostile takeover 3 s rescale,
+    # bankruptcy takeover offer (3 s skip), and completing the purchase.
+    "gui-company": Script(
+        "32bpp-optimized",
+        (
+            key("company view: open company 0 by hotkey", "f9"),
+            click("company 0: open manager face editor", 52, 193),
+            click("company 0: close manager face editor", 422, 30),
+            click("company 0: open colour scheme window", 156, 193),
+            click("company 0: close colour scheme window", 6, 207),
+            type_in(
+                "company 0: rename president to long multi-line name",
+                (260, 193),
+                "Archibald Bartholomew Wellington III",
+            ),
+            type_in("company 0: rename company", (364, 213), "Acme Freight"),
+            click("company 0: lower Build HQ button", 368, 48),
+            click("company 0: raise Build HQ button", 368, 48),
+            click("company 0: lower Build HQ button again", 368, 48),
+            with_held(
+                "shift",
+                click(
+                    "company 0: Shift+click tile estimates HQ and keeps tool active",
+                    500,
+                    320,
+                ),
+            ),
+            click("company 0: build HQ on flat tile", 500, 320),
+            click("company 0: close before clicking HQ on map", 6, 30),
+            click("map: click HQ tile to reopen company 0", 500, 320),
+            click("company 0: click View HQ to scroll viewport", 368, 282),
+            click(
+                "company 0: Ctrl+click View HQ for extra viewport",
+                368,
+                282,
+                ctrl=True,
+            ),
+            click("company 0: close extra viewport", 6, 30),
+            click("company 0: lower Relocate HQ button", 368, 296),
+            key("company 0: Escape aborts Relocate HQ", "escape"),
+            click("company 0: lower Relocate HQ button again", 368, 296),
+            click("company 0: relocate HQ to nearby flat tile", 380, 180),
+            click("company 0: open infrastructure details", 368, 366),
+            together(
+                "company 0: open road toolbar and select autoroad",
+                choose("", (MENUS["roads"], 11), 33),
+                key("", "3"),
+            ),
+            drag(
+                "company 0: build road while infrastructure window is open",
+                (540, 260),
+                (490, 285),
+                wait=2,
+            ),
+            pause("company 0: wait 1 s for infrastructure redraw_interval", 70),
+            key("close company 0 and road toolbar", "delete"),
+            choose("companies menu: open AI company 1", (MENUS["companies"], 11), 38),
+            choose(
+                "finances menu: open AI company 1 finances",
+                (MENUS["finances"], 11),
+                38,
+            ),
+            click("company 1: close finances window", 220, 30),
+            click("company 1: open hostile takeover dialog", 368, 184),
+            together(
+                "company 1: give money ignores empty/non-numeric input",
+                click("", 368, 198),
+                key("", "return"),
+            ),
+            type_in(
+                "company 1: give oversized USD amount clamps to u64::MAX / rate",
+                (368, 198),
+                "99999999999999999999",
+            ),
+            click("dismiss give money error popup", 188, 211),
+            type_in("company 1: give 50000 USD (25000 base)", (368, 198), "50000"),
+            pause(
+                "buy company (hostile): wait 3 s for rescale_interval to lower quote",
+                200,
+            ),
+            click("buy company (hostile): click No to close", 153, 365),
+            together(
+                "unpause ~20 ticks for bankruptcy takeover offer then pause",
+                key("", "f1", wait=40),
+                key("", "f1", wait=10),
+            ),
+            unseen(
+                pause(
+                    "buy company (bankrupt): wait 3 s (skips rescale)",
+                    200,
+                )
+            ),
+            click("buy company (bankrupt): click No to close", 179, 205),
+            click("close dummy AI debug window", 19, 44),
+            click("company 1: reopen hostile takeover dialog", 368, 184),
+            click("buy company: click Yes to buy company 1", 225, 365),
+        ),
+        (
+            "CmdRenamePresident",
+            "CmdRenameCompany",
+            "CmdBuildObject",
+            "CmdBuildLongRoad",
+            "CmdGiveMoney",
+            "CmdBuyCompany",
+            "CmdPause",
+        ),
+        settings={"news_display": {"company_info": "off"}},
+        save=COMPANIES_SAVE,
+        changes={
+            "DATE": {0: {"pause_mode": 1}},
+            "PATS": {
+                0: {
+                    **PAUSED_WORK,
+                    "economy.infrastructure_maintenance": 1,
+                    "economy.give_money": 1,
+                    "locale.currency": 1,
+                }
+            },
+            "PLYR": {
+                0: {"money": 2_000_000},
+                1: {
+                    "money": -50_000,
+                    "bankrupt_asked": 2,
+                    "bankrupt_timeout": 0,
+                    "bankrupt_value": 50_000,
+                },
+            },
+        },
+    ),
+    # Company view, finances, and infrastructure in Hebrew (right-to-left) with wallclock units
+    # and tram infrastructure.
+    "gui-company-right-to-left": Script(
+        "32bpp-optimized",
+        (
+            together(
+                "build tram tracks so company 0 has tram infrastructure",
+                choose("", (136, 11), 33),
+                key("", "3"),
+                drag("", (200, 300), (140, 330)),
+                key("", "delete"),
+            ),
+            key("company view: open company 0 in Hebrew", "f9"),
+            key("finances: open company 0 in Hebrew", "f8"),
+            click("finances: open infrastructure in Hebrew", 72, 338),
+            wheel(
+                "infrastructure: scroll down to see Tram pieces and Total bar",
+                140,
+                410,
+                -10,
+            ),
+        ),
+        ("CmdBuildLongRoad",),
+        settings={"misc": {"language": "hebrew.lng"}},
+        save=ROOT / "migration/saves/own-scripts-april.sav",
+        newgrf_trams=True,
+        changes={
+            "PATS": {
+                0: {
+                    "economy.timekeeping_units": 1,
+                    "economy.infrastructure_maintenance": 1,
+                }
+            },
+            "PLYR": {0: {"inaugurated_year_calendar": 2040}},
+        },
+        changed_by=played_by(0),
     ),
     # NewGRF settings from the world generation window: filter, keys, wheel and scrollbars,
     # adding, moving and removing by button, double click and drag, a duplicate GRF ID,
@@ -15048,6 +15998,306 @@ industry_list = CTRL+SHIFT+J
         },
         shows_folder=True,
     ),
+    # Town directory: all four rating icons (including boundary values), Name/Population/Rating
+    # sorts asc & desc (rated above unrated, unrated ascending by name in both directions),
+    # F hotkey, matching + empty (`STR_TOWN_DIRECTORY_NONE`) filter, Escape clear, wheel/scrollbar,
+    # resize smaller/larger, click to scroll and Ctrl+click extra viewport.
+    "gui-town-directory": Script(
+        "32bpp-optimized",
+        (
+            key("open the town directory by F5", "f5"),
+            click("town directory: sort Name descending", 36, 44),
+            click("town directory: sort Name ascending", 36, 44),
+            choose("town directory: sort by Population", (109, 44), 65),
+            click("town directory: sort Population descending", 36, 44),
+            choose("town directory: sort by Rating", (109, 44), 75),
+            click("town directory: toggle Rating sort order", 36, 44),
+            click("town directory: toggle Rating sort order back", 36, 44),
+            choose("town directory: sort by Name again", (109, 44), 55),
+            key("town directory: focus filter by F hotkey", "f"),
+            text("town directory: filter matching towns", "an"),
+            text("town directory: filter to zero matches (NONE)", "zzzz"),
+            key("town directory: clear filter with Escape (ACTION_CLEAR)", "escape"),
+            wheel("town directory: scroll down with wheel", 97, 126, -3),
+            drag("town directory: drag scrollbar thumb down", (201, 80), (201, 150)),
+            drag("town directory: resize smaller to minimum", (201, 209), (201, 100)),
+            drag("town directory: resize larger", (201, 110), (280, 300)),
+            click("town directory: click a town row to scroll main view", 97, 56),
+            click(
+                "town directory: Ctrl+click a town row for extra viewport",
+                97,
+                68,
+                ctrl=True,
+            ),
+        ),
+        save=COMPANIES_SAVE,
+        changes={
+            "DATE": {0: {"pause_mode": 1}},
+            "CITY": {
+                # Boundary values for directory rating icons: <= -200 appalling,
+                # -199..400 mediocre, > 400 good; plus tie (401 on two towns).
+                0: {"have_ratings": 1, "ratings": (-200, *([500] * 14))},
+                1: {"have_ratings": 1, "ratings": (-199, *([500] * 14))},
+                2: {"have_ratings": 1, "ratings": (400, *([500] * 14))},
+                3: {"have_ratings": 1, "ratings": (401, *([500] * 14))},
+                4: {"have_ratings": 1, "ratings": (401, *([500] * 14))},
+            },
+        },
+    ),
+    # Town view + local authority: GS text, station noise, numeric cargo goals (required &
+    # delivered), viewport wheel zoom, resize re-centre, centre view + Ctrl viewport, catchment
+    # toggle and close cleanup, 9-company DrawRatings overflow resize across all 8 rating bands
+    # + unrated exclusive company, zone toggle, strict `<` affordability (`avail == cost`),
+    # double-click guard on unavailable action, double-click fallthrough and Do It button.
+    "gui-town-authority": Script(
+        "32bpp-optimized",
+        (
+            at_tile(
+                click("open town 1 view (numeric required goal)", 320, 205), 84, 100
+            ),
+            click("town 1 view: close it", 6, 29),
+            at_tile(
+                click("open town 3 view (numeric delivered goal)", 320, 205), 39, 34
+            ),
+            click("town 3 view: close it", 6, 29),
+            at_tile(click("open town 4 view (GS text, noise)", 320, 205), 80, 36),
+            by_console(
+                "town 4 view: enable station noise (ResizeWindowAsNeeded)",
+                "setting economy.station_noise_level 1",
+            ),
+            wheel("town 4 view: wheel-zoom viewport in", 133, 84, -1),
+            wheel("town 4 view: wheel-zoom viewport out", 133, 84, 1),
+            drag(
+                "town 4 view: resize larger (OnResize re-centre)",
+                (259, 199),
+                (320, 260),
+            ),
+            drag("town 4 view: resize back to minimum", (320, 260), (259, 199)),
+            by_console(
+                "main view: pan away from town 4 before Centre click",
+                "scrollto instant 88 45",
+            ),
+            click("town 4 view: centre main view", 219, 30),
+            click("town 4 view: Ctrl+centre opens extra viewport", 219, 30, ctrl=True),
+            click("extra viewport: close it", 272, 29),
+            click("town 4 view: toggle catchment on", 126, 199),
+            click("town 4 view: toggle catchment off", 126, 199),
+            click("town 4 view: toggle catchment on before authority", 126, 199),
+            click("town 4 view: open Local Authority (9-company overflow)", 42, 199),
+            click("local authority: toggle Zone on (show_zone kdtree)", 532, 30),
+            click("local authority: toggle Zone off", 532, 30),
+            click(
+                "local authority: select Small advertising (avail > cost -> yellow)",
+                431,
+                177,
+            ),
+            click(
+                "local authority: select Medium advertising (avail == cost -> red, enabled)",
+                431,
+                187,
+            ),
+            click(
+                "local authority: select Large advertising (avail < cost -> red, disabled)",
+                431,
+                197,
+            ),
+            unseen(
+                double_click(
+                    "local authority: double-click unavailable Large (no command)",
+                    431,
+                    197,
+                )
+            ),
+            double_click(
+                "local authority: double-click affordable Small (fallthrough)", 431, 177
+            ),
+            click("local authority: single-click Do It for second Small", 424, 311),
+            click("local authority: close it", 272, 29),
+            click("town 4 view: close with catchment active (clears highlight)", 6, 29),
+        ),
+        commands=("CmdDoTownAction", "CmdChangeSetting"),
+        save=ROOT / "migration/saves/own-scripts-april.sav",
+        files=CLEAR_CONSOLE,
+        changes={"PATS": {0: PAUSED_WORK}},
+        changed_by=_authority_nine_companies,
+    ),
+    # Arctic climate + Hebrew RTL + wallclock + seasonal snowline NewGRF crossing a town's
+    # altitude across a day boundary (`REQUIRED_WINTER` -> `REQUIRED_GENERAL` via daily timer),
+    # delivered winter goal, RTL directory & authority with disabled actions (`GetNthSetBit`).
+    "gui-town-climates-rtl": Script(
+        "32bpp-optimized",
+        (
+            key("open town directory in RTL by F5", "f5"),
+            click("town directory RTL: close it", 633, 30),
+            at_tile(
+                click("open town 2 view (delivered winter, growing)", 345, 208), 59, 100
+            ),
+            at_tile(
+                click("open town 0 view (REQUIRED_WINTER before day tick)", 355, 205),
+                69,
+                75,
+            ),
+            click(
+                "main toolbar RTL: unpause across 16->17 Jan day boundary", 629, 11, 20
+            ),
+            click("main toolbar RTL: pause again after snowline drop", 629, 11),
+            click("town 0 view RTL: open Local Authority", 339, 209),
+            click("local authority RTL: select row 0 (Small advertising)", 474, 165),
+            click(
+                "local authority RTL: select row 3 (Build statue via GetNthSetBit)",
+                474,
+                195,
+            ),
+            click(
+                "local authority RTL: select row 5 (Buy rights wallclock minutes)",
+                474,
+                215,
+            ),
+            click("local authority RTL: toggle Zone on", 374, 30),
+            click("local authority RTL: toggle Zone off", 374, 30),
+        ),
+        commands=("CmdPause",),
+        settings={"misc": {"language": "hebrew.lng"}},
+        save=ROOT / "migration/saves/community-arctic-1970.sav",
+        newgrf_snowline=True,
+        files=CLEAR_CONSOLE,
+        changes={
+            "PATS": {
+                0: {
+                    **PAUSED_WORK,
+                    "economy.timekeeping_units": 1,
+                    "economy.fund_roads": 0,
+                    "economy.bribe": 0,
+                    "economy.station_noise_level": 1,
+                }
+            }
+        },
+        changed_by=_arctic_human_paused,
+    ),
+    # In-game Found Town with `TF_CUSTOM_LAYOUT`: hidden editor panes (`SZSP_HORIZONTAL`/
+    # `SZSP_VERTICAL`), size/city/layout buttons, double-click OSK mode 1 + `UpdateOSKOriginalText`
+    # on randomize + OSK cancel, custom name, Shift cost estimate (no rerandomize), place town
+    # (`CmdFoundTown` + `CcFoundTown` tool reset), Escape abort, and closing with child OSK open.
+    "gui-town-found-game": Script(
+        "32bpp-optimized",
+        (
+            choose("towns menu: open Found Town", (MENUS["towns"], 11), 38),
+            click("found town: select Small size", 36, 113),
+            click("found town: select Random size", 70, 125),
+            click("found town: select Medium size", 103, 113),
+            click("found town: toggle City on", 70, 139),
+            click("found town: toggle City off", 70, 139),
+            click("found town: select Original road layout", 36, 165),
+            click("found town: select 2x2 grid road layout", 36, 177),
+            click("found town: select 3x3 grid road layout", 103, 177),
+            click("found town: select Random road layout", 70, 189),
+            click("found town: select Better roads layout", 103, 165),
+            at_tile(click("found town: activate New Town tool", 70, 47), 98, 97),
+            double_click(
+                "found town: double-click editbox to open OSK (mode 1)", 70, 73
+            ),
+            drag("OSK: move clear of centre tile", (320, 178), (480, 330)),
+            with_held(
+                "shift",
+                click("main view: Shift+click tile for cost estimate", 320, 240),
+            ),
+            click(
+                "main view: found town while OSK open (CcFoundTown + UpdateOSKOriginalText)",
+                320,
+                240,
+            ),
+            click("OSK: type letter to dirty editbox", 390, 403),
+            click("OSK: cancel (restores updated random name)", 408, 369),
+            at_tile(click("found town: randomize town name", 70, 87), 30, 15),
+            together(
+                "found town: type custom town name",
+                click("", 129, 73),
+                text("", "Newville"),
+            ),
+            click("found town: activate New Town tool for custom name", 70, 47),
+            click("main view: place custom-named town", 320, 240),
+            click("found town: activate New Town tool before Escape", 70, 47),
+            key("found town: abort placement with Escape", "escape"),
+            double_click("found town: reopen OSK before closing parent", 70, 73),
+            click("found town: close with child OSK open", 6, 29),
+        ),
+        commands=("CmdFoundTown",),
+        save=LATER_SAVE,
+        settings={"gui": {"persistent_buildingtools": "false", "osk_activation": 1}},
+        files=CLEAR_CONSOLE,
+        changes={
+            "DATE": {0: {"pause_mode": 1}},
+            "PATS": {0: {**PAUSED_WORK, "economy.found_town": 2}},
+            "PLYR": {0: {"money": 10**9}},
+        },
+    ),
+    # Scenario editor Found Town, Town Directory (`SPR_TOWN_RATING_NA`) and desert Town View
+    # (`_town_editor_view_desc`, `TOWN_GROWTH_DESERT`): Large + 2x2 layout, Random town
+    # (`CcFoundRandomTown`), Many random towns (`GenerateTowns`), Load from file (`shows_folder`),
+    # Expand All + persistent static `expand_modes`, editor view Expand/Buildings/Roads/Catchment/
+    # Delete (`CmdDeleteTown`).
+    "gui-town-editor": Script(
+        "32bpp-optimized",
+        (
+            choose("editor toolbar: open Found Town", (433, 11), 28),
+            click("editor found town: select Large size", 36, 167),
+            click("editor found town: select 2x2 grid layout", 36, 219),
+            click("editor found town: create Random Town (CcFoundRandomTown)", 70, 61),
+            together(
+                "editor found town: create 3 many random towns (GenerateTowns)",
+                click("", 70, 75),
+                key("", "backspace"),
+                key("", "backspace"),
+                key("", "backspace"),
+                text("", "3"),
+                key("", "return"),
+            ),
+            click("editor found town: open Load from file dialog", 70, 89),
+            click("load town data dialog: close it", 197, 87),
+            click("editor found town: toggle Expand Roads off", 103, 271),
+            click("editor found town: Expand All Towns (Buildings only)", 70, 257),
+            click("editor found town: toggle Expand Buildings off", 36, 271),
+            click("editor found town: toggle Expand Roads on", 103, 271),
+            click("editor found town: close to test static expand_modes", 6, 29),
+            choose(
+                "editor toolbar: reopen Found Town (expand_modes persisted)",
+                (433, 11),
+                28,
+            ),
+            click("editor found town: close it", 6, 29),
+            choose("editor: open Town Directory (SPR_TOWN_RATING_NA)", (333, 11), 58),
+            click("editor town directory: close it", 6, 29),
+            click("open generated town editor view for clean Delete", 320, 224),
+            click(
+                "generated town editor view: Delete town (CmdDeleteTown succeeds)",
+                57,
+                191,
+            ),
+            at_tile(
+                click("open town 0 editor view (TOWN_GROWTH_DESERT)", 352, 224), 41, 87
+            ),
+            click("town 0 editor view: Expand Buildings", 114, 208),
+            click("town 0 editor view: Expand Roads", 214, 208),
+            click("town 0 editor view: Expand (Buildings+Roads)", 30, 208),
+            click("town 0 editor view: toggle Catchment on", 180, 221),
+            click("town 0 editor view: close with catchment active", 6, 29),
+        ),
+        commands=("CmdFoundTown", "CmdExpandTown", "CmdDeleteTown"),
+        save=LATER_SAVE,
+        editor=True,
+        shows_folder=True,
+        files=CLEAR_CONSOLE,
+        changes={
+            "PATS": {0: {"game_creation.landscape": 2}},
+            "CITY": {
+                0: {
+                    "goal": (0, 0, 0, 0, 0xFFFFFFFF, 0xFFFFFFFF),
+                    "received[5]/old_act": 5,
+                }
+            },
+        },
+        changed_by=_editor_desert_town,
+    ),
 }
 
 
@@ -15128,6 +16378,7 @@ def prepared_save(scenario: Scenario, script: Script, job: core.Job) -> Path:
         (script.newgrf_income, newgrf_income.income_save),
         (script.newgrf_industries, newgrf_industries.industry_save),
         (script.newgrf_chain_house, newgrf_industries.chain_house_save),
+        (script.newgrf_snowline, newgrf_snowline.snowline_save),
         (script.drawn_stations, drawn_stations.picker_save),
     ):
         if wanted:
@@ -15355,6 +16606,7 @@ def install(scenario: Scenario, run_dir: Path) -> None:
         (script.newgrf_income, newgrf_income.install_income),
         (script.newgrf_industries, newgrf_industries.install_industries),
         (script.newgrf_chain_house, newgrf_industries.install_chain_house),
+        (script.newgrf_snowline, newgrf_snowline.install_snowline),
         (script.drawn_stations, drawn_stations.install_pickers),
     ):
         if wanted:
@@ -15391,6 +16643,7 @@ def game_args(scenario: Scenario) -> list[str]:
         or script.newgrf_income
         or script.newgrf_industries
         or script.newgrf_chain_house
+        or script.newgrf_snowline
     )
     levels = "driver=1,grf=1" if has_newgrf else "driver=1"
     # `-e` after `-g`, which stands before these.
@@ -15923,6 +17176,7 @@ def check(scenario: Scenario, run: Run, mode: Mode, role: Role, result: Result) 
         or script.newgrf_income
         or script.newgrf_industries
         or script.newgrf_chain_house
+        or script.newgrf_snowline
     ):
         newgrf_drawing.check_loaded(run)
     if role == "reference":

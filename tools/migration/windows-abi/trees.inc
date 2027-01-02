@@ -6,21 +6,15 @@
 #include "tree_map.h"
 #include "../../simulation/session-fixture.hpp"
 #include "rust/shared_services_table.h"
+extern "C" void openttd_test_observe_generation_progress(uint8_t (*)(uint8_t, uint8_t, uint32_t) noexcept);
 
 // ABI probe, not simulation evidence. The full game harness compares map/DATE.
 struct TreeProbe {
 	bool abort = false;
 };
 static TreeProbe tree_probe;
-template <typename Result, typename... Args>
-static Result TreeUnused(Args...) noexcept
-{
-	if constexpr (!std::is_void_v<Result>) return {};
-}
 static const OpenTTDTreeServices tree_probe_services{
 	.cos = [](float value) noexcept { return value; },
-	.progress = []() noexcept { return tree_probe.abort; },
-	.progress_total = TreeUnused<bool, uint32_t>,
 	.sin = [](float value) noexcept { return value; },
 };
 static void Trees()
@@ -74,7 +68,11 @@ static void Trees()
 	CHECK(*counter == 36);
 
 	tree_probe.abort = true;
+	openttd_test_observe_generation_progress([](uint8_t is_set, uint8_t, uint32_t) noexcept -> uint8_t {
+		return is_set == 0 && tree_probe.abort;
+	});
 	CHECK(openttd_test_trees_generate(&tree_probe_services, &shared));
+	openttd_test_observe_generation_progress(nullptr);
 	_settings_game.game_creation = saved_game_creation;
 	_settings_game.construction = saved_construction;
 	std::printf("tree_direct_services_counter_and_abort passed\n");

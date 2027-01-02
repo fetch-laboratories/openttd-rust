@@ -237,7 +237,7 @@ static void AirportDefinitionFixture(TileIndex origin, DoCommandFlags test, DoCo
 		auto hangar = FIXTURE_HANGAR_TILE(station, 0);
 		auto [built, vehicle, refit, capacity, cargo] = Command<CMD_BUILD_VEHICLE>::Do(exec, hangar, engine, false, INVALID_CARGO, INVALID_CLIENT_ID); StationCost("airport-def-aircraft", built); StationNeed(built.Succeeded(), __LINE__);
 		Vehicle *plane = Vehicle::Get(vehicle); FIXTURE_SET(plane, Name, name, "Airport definition plane");
-		for (StationID target : {other->index, station->index}) { Order order; order.MakeGoToStation(target); order.SetStopLocation(OrderStopLocation::FarEnd); StationNeed(Command<CMD_INSERT_ORDER>::Do(exec, vehicle, VehicleOrderID(plane->GetNumOrders()), order).Succeeded(), __LINE__); }
+		for (StationID target : {other->index, station->index}) { Order order; FixtureOrderMakeGoToStation(order, target); order.SetStopLocation(OrderStopLocation::FarEnd); StationNeed(Command<CMD_INSERT_ORDER>::Do(exec, vehicle, VehicleOrderID(plane->GetNumOrders()), order).Succeeded(), __LINE__); }
 		StationNeed(Command<CMD_START_STOP_VEHICLE>::Do(exec, vehicle, false).Succeeded(), __LINE__);
 	}
 	else for (Station *st : Station::Iterate()) if (FIXTURE_NAME(st) == "Airport definitions") station = st;

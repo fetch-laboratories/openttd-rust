@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Literal, NotRequired
 
 from . import core
-from .console_adapter import console_adapter, error_messages
+from .console_adapter import console_adapter, error_messages, link_target
 from .core import ROOT, branch_witnesses
 
 
@@ -28,6 +28,14 @@ def scenarios(soak: bool) -> list[Scenario]:
 
 
 def adapter(build: Path, folder: Path, env: dict[str, str]) -> Path:
+    progress_wraps = (
+        ()
+        if link_target(build) == "openttd-rust"
+        else (
+            "_Z26SetGeneratingWorldProgress16GenWorldProgressj",
+            "_Z31IncreaseGeneratingWorldProgress16GenWorldProgress",
+        )
+    )
     return console_adapter(
         build,
         folder,
@@ -35,8 +43,7 @@ def adapter(build: Path, folder: Path, env: dict[str, str]) -> Path:
         ROOT / "tools/simulation/objects-console.cpp",
         "objects",
         wraps=(
-            "_Z26SetGeneratingWorldProgress16GenWorldProgressj",
-            "_Z31IncreaseGeneratingWorldProgress16GenWorldProgress",
+            *progress_wraps,
             *error_messages(build),
         ),
         replace_objects=("/src/object_cmd.cpp.o",),

@@ -910,8 +910,6 @@ public:
 
 	NWidgetLeaf(WidgetType tp, Colours colour, WidgetID index, const WidgetData &data, StringID tip) { openttd_rust_nwidget_init_leaf(this, tp, colour, index, &data, tip); }
 
-	bool ButtonHit(const Point &pt) { return openttd_rust_nwidget_leaf_button_hit(this, &pt) != 0; }
-
 	/** Reset the cached dimensions. */
 	static void InvalidateDimensionCache() { openttd_rust_nwidget_leaf_invalidate_dimension_cache(); }
 
@@ -1363,18 +1361,6 @@ constexpr NWidgetPart SetPadding(uint8_t padding)
 constexpr NWidgetPart SetPIP(uint8_t pre, uint8_t inter, uint8_t post)
 {
 	return NWidgetPart{WPT_PIPSPACE, NWidgetPartPIP{pre, inter, post}};
-}
-
-/**
- * Widget part function for setting a pre/inter/post ratio.
- * @param pre The ratio of space before the first widget.
- * @param inter The ratio of space between widgets.
- * @param post The ratio of space after the last widget.
- * @ingroup NestedWidgetParts
- */
-constexpr NWidgetPart SetPIPRatio(uint8_t ratio_pre, uint8_t ratio_inter, uint8_t ratio_post)
-{
-	return NWidgetPart{WPT_PIPRATIO, NWidgetPartPIP{ratio_pre, ratio_inter, ratio_post}};
 }
 
 /**

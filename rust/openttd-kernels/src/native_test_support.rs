@@ -374,6 +374,32 @@ pub extern "C" fn openttd_test_world_set_abort_callback(callback: Option<GWAbort
     crate::genworld::generate_world_set_abort_callback(callback);
 }
 
+/// Observe world-generation progress updates (`is_set`, `cls`, `total`) and optionally abort (1).
+#[expect(unsafe_code, reason = "fixture C ABI export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_test_observe_generation_progress(
+    observer: Option<crate::genworld::ProgressObserver>,
+) {
+    crate::genworld::set_progress_observer(observer);
+}
+
+/// `AbortGeneratingWorld`, for `generation-console.hpp` abort cancellation probes.
+#[expect(unsafe_code, reason = "fixture C ABI export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_test_abort_generating_world() {
+    crate::genworld::abort_generating_world();
+}
+
+/// `SetGeneratingWorldProgress`, for fixtures that restore the enclosing progress stage.
+#[expect(unsafe_code, reason = "fixture C ABI export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_test_set_generating_world_progress(cls: u8, total: u32) {
+    let _ = crate::genworld::set_generating_world_progress(
+        crate::genworld::GenWorldProgress::from_underlying(cls),
+        total,
+    );
+}
+
 /// `LoadHeightmap`, which has no production caller beside `GenerateLandscape`.
 /// # Safety
 /// As `landscape_generation::load_heightmap`; `filename` views live bytes.
@@ -471,30 +497,28 @@ pub unsafe extern "C" fn openttd_test_grf_text_dump(
     unsafe { crate::newgrf_text::visit(context, visitor) }
 }
 
-/// Exercise production object generation through native fixture storage, with the
-/// fixture's progress calls in `world` and no world frame.
+/// Exercise production object generation through native fixture storage.
+#[expect(unsafe_code, reason = "fixture C ABI export calling generate_objects")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_test_object_generate(
     s: *const crate::objects::ObjectServices,
-    world: &crate::genworld::WorldServices,
     out: *mut crate::services::CommandCost,
     tmp: *mut crate::services::CommandCost,
     aux: *mut crate::services::CommandCost,
 ) -> u8 {
-    let world = crate::genworld::GenWorld {
-        s: world,
-        frame: std::ptr::null_mut(),
-    };
-    u8::from(unsafe { crate::objects::generate_objects(s, &world, out, tmp, aux) })
+    // SAFETY: This module's contract: `s` and the three costs are live for the call.
+    u8::from(unsafe { crate::objects::generate_objects(s, out, tmp, aux) }.is_ok())
 }
 
-/// Exercise production tree generation with native fixture callbacks.
+/// Exercise production tree generation with native fixture callbacks. Returns 1 when aborted.
+#[expect(unsafe_code, reason = "fixture C ABI export calling trees::generate")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_test_trees_generate(
     services: *const crate::trees::TreeServices,
     shared: *const Services,
 ) -> u8 {
-    u8::from(unsafe { crate::trees::generate(services, shared) })
+    // SAFETY: This module's contract: `services` and `shared` are live for the call.
+    u8::from(unsafe { crate::trees::generate(services, shared) }.is_err())
 }
 
 /// `RecursiveCommandCounter` construction for the console fixtures, which hold the counter
@@ -892,4 +916,90 @@ pub extern "C" fn openttd_test_debug_print_exchange(
 extern "C" fn openttd_test_sounds()
 -> *mut crate::industrytype::NativeVec<crate::sound_type::SoundEntry> {
     crate::newgrf_sound::sounds()
+}
+
+/// Callbacks supplied by `tools/simulation/drawing-primitives-console.cpp` for its `"drawing"`
+/// null video driver.
+struct DrawingDriverCallbacks {
+    make_dirty: extern "C" fn(i32, i32, i32, i32),
+    use_system_cursor: extern "C" fn() -> u8,
+    destroyed: extern "C" fn(),
+}
+
+static DRAWING_DRIVER_CALLBACKS: OnceLock<DrawingDriverCallbacks> = OnceLock::new();
+
+/// Null-backed video driver forwarding `MakeDirty`, `UseSystemCursor`, and `destroy` to the
+/// `drawing-primitives` console fixture.
+struct DrawingVideoDriver;
+
+static DRAWING_VIDEO_DRIVER: &dyn crate::video_driver::VideoDriver = &DrawingVideoDriver;
+
+impl crate::video_driver::VideoDriver for DrawingVideoDriver {
+    fn start(&self, parm: &[&[u8]]) -> Result<(), std::borrow::Cow<'static, [u8]>> {
+        crate::null_v::driver().start(parm)
+    }
+
+    fn stop(&self) {
+        crate::null_v::driver().stop();
+    }
+
+    fn destroy(&self) {
+        if let Some(cb) = DRAWING_DRIVER_CALLBACKS.get() {
+            (cb.destroyed)();
+        }
+    }
+
+    fn make_dirty(&self, left: i32, top: i32, width: i32, height: i32) {
+        if let Some(cb) = DRAWING_DRIVER_CALLBACKS.get() {
+            (cb.make_dirty)(left, top, width, height);
+        }
+    }
+
+    fn main_loop(&self, session: &crate::session::Session<'_>) -> crate::session::Outcome {
+        crate::null_v::driver().main_loop(session)
+    }
+
+    fn change_resolution(&self, w: i32, h: i32) -> bool {
+        crate::null_v::driver().change_resolution(w, h)
+    }
+
+    fn toggle_fullscreen(&self, fullscreen: bool) -> bool {
+        crate::null_v::driver().toggle_fullscreen(fullscreen)
+    }
+
+    fn use_system_cursor(&self) -> bool {
+        DRAWING_DRIVER_CALLBACKS
+            .get()
+            .is_some_and(|cb| (cb.use_system_cursor)() != 0)
+    }
+
+    fn has_gui(&self) -> bool {
+        false
+    }
+
+    fn get_name(&self) -> &'static str {
+        "drawing"
+    }
+}
+
+/// Register the `"drawing"` video driver for `tools/simulation/drawing-primitives-console.cpp`.
+#[expect(unsafe_code, reason = "an export the fixtures call by name")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_test_register_drawing_driver(
+    make_dirty: extern "C" fn(i32, i32, i32, i32),
+    use_system_cursor: extern "C" fn() -> u8,
+    destroyed: extern "C" fn(),
+) {
+    let _ = DRAWING_DRIVER_CALLBACKS.set(DrawingDriverCallbacks {
+        make_dirty,
+        use_system_cursor,
+        destroyed,
+    });
+    let _ = crate::driver::register(crate::video_driver::factory(
+        0,
+        "drawing",
+        "Null Video Driver that notes its calls",
+        &DRAWING_VIDEO_DRIVER,
+        false,
+    ));
 }

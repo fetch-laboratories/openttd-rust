@@ -224,12 +224,20 @@ impl WindowDescRef {
         get cls: WindowClass;
         /// Class of the parent window.
         get parent_cls: WindowClass;
-        @private get hotkeys: *const HotkeyListRecord;
         @private get default_width_trad: i16;
         @private get default_height_trad: i16;
         @private get ini_key: ByteSpan;
         @private get nwid_parts: *const NWidgetPart;
         @private get nwid_part_count: usize;
+    }
+
+    #[cfg(all(
+        not(openttd_dedicated),
+        any(windows, feature = "sdl2", feature = "allegro")
+    ))]
+    record_accessors! {
+        self => self.0.as_ptr();
+        @private get hotkeys: *const HotkeyListRecord;
     }
 
     record_accessors! {
@@ -268,6 +276,10 @@ impl WindowDescRef {
 
     /// `w->window_desc->hotkeys->CheckMatch(keycode)`: the hotkey of the window that a keycode
     /// matches, or -1, also for a window without hotkeys.
+    #[cfg(all(
+        not(openttd_dedicated),
+        any(windows, feature = "sdl2", feature = "allegro")
+    ))]
     #[expect(unsafe_code, reason = "borrows the list of a description")]
     pub(crate) fn check_match(self, keycode: u16) -> i32 {
         // SAFETY: The constructor stored null or the address of a static.

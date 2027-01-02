@@ -302,17 +302,6 @@ const uint16_t &Vehicle::GetGroundVehicleFlags() const
 	}
 }
 
-/**
- * Checks if two vehicles have the same list of orders.
- * @param v1 First vehicles.
- * @param v1 Second vehicles.
- * @return True if same, false if different.
- */
-bool VehiclesHaveSameOrderList(const Vehicle *v1, const Vehicle *v2)
-{
-	return std::ranges::equal(v1->Orders(), v2->Orders(), [](const Order &o1, const Order &o2) { return o1.Equals(o2); });
-}
-
 #include "rust/service_table_check.hpp"
 #include "abi-visit-OpenTTDVehicleVisits.hpp"
 bool CheckAbi_vehicle()

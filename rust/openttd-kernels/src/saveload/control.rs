@@ -104,6 +104,12 @@ pub(crate) fn file_to_saveload<R>(f: impl FnOnce(&mut FileToSaveLoad) -> R) -> R
     f(unsafe { &mut *FILE_TO_SAVELOAD.get() })
 }
 
+/// The encoded title of `_file_to_saveload`.
+#[must_use]
+pub fn file_to_saveload_title() -> crate::strings_type::EncodedString {
+    file_to_saveload(|file| crate::strings_type::EncodedString::from_native(file.title.as_slice()))
+}
+
 impl FileToSaveLoad {
     /// `SetMode`: set the mode and file type of the file to save or load. `ft` is the file type
     /// and `fop` the file operation being performed.

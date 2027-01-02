@@ -22,31 +22,6 @@
 #include "table/strings.h"
 
 /**
- * Drop down divider component.
- * @tparam TBase Base component.
- * @tparam TFs Font size -- used to determine height.
- */
-template <class TBase, FontSize TFs = FS_NORMAL>
-class DropDownDivider : public TBase {
-public:
-	template <typename... Args>
-	explicit DropDownDivider(Args&&... args) : TBase(std::forward<Args>(args)...) {}
-
-	bool Selectable() const override { return false; }
-	uint Height() const override { return std::max<uint>(GetCharacterHeight(TFs), this->TBase::Height()); }
-
-	void Draw(const Rect &full, const Rect &, bool, int, Colours bg_colour) const override
-	{
-		PixelColour c1 = GetColourGradient(bg_colour, SHADE_DARK);
-		PixelColour c2 = GetColourGradient(bg_colour, SHADE_LIGHTEST);
-
-		int mid = CentreBounds(full.top, full.bottom, 0);
-		GfxFillRect(full.WithY(mid - WidgetDimensions::scaled.bevel.bottom, mid - 1), c1);
-		GfxFillRect(full.WithY(mid, mid + WidgetDimensions::scaled.bevel.top - 1), c2);
-	}
-};
-
-/**
  * Drop down string component.
  * @tparam TBase Base component.
  * @tparam TFs Font size.
@@ -88,24 +63,9 @@ public:
 		DrawStringMultiLine(r.WithWidth(this->dim.width, rtl), this->string, this->GetColour(sel), SA_CENTER, false, TFs);
 		this->TBase::Draw(full, r.Indent(this->dim.width, rtl), sel, click_result, bg_colour);
 	}
-
-	/**
-	 * Natural sorting comparator function for DropDownList::sort().
-	 * @param first Left side of comparison.
-	 * @param second Right side of comparison.
-	 * @return true if \a first precedes \a second.
-	 * @warning All items in the list need to be derivates of DropDownListStringItem.
-	 */
-	static bool NatSortFunc(std::unique_ptr<const DropDownListItem> const &first, std::unique_ptr<const DropDownListItem> const &second)
-	{
-		const std::string &str1 = static_cast<const DropDownString*>(first.get())->string;
-		const std::string &str2 = static_cast<const DropDownString*>(second.get())->string;
-		return StrNaturalCompare(str1, str2) < 0;
-	}
 };
 
 /* Commonly used drop down list items. */
-using DropDownListDividerItem = DropDownDivider<DropDownListItem>;
 using DropDownListStringItem = DropDownString<DropDownListItem>;
 
 #endif /* DROPDOWN_COMMON_TYPE_H */

@@ -13,6 +13,7 @@ use crate::autoreplace_gui::show_replace_group_vehicle_window;
 use crate::build_vehicle_gui::build_window::show_build_vehicle_window;
 use crate::dropdown::show_drop_down_list;
 use crate::group_gui::{show_company_group, show_company_group_for_vehicle};
+use crate::order_gui::show_orders_window;
 use crate::vehicle_gui::integer;
 use crate::vehicle_gui::view_window::show_vehicle_view_window;
 use crate::vehicle_gui_base::{
@@ -29,8 +30,8 @@ use openttd_kernels::gui_api::{
     SZSP_NONE, VehicleID, VehicleRef, VehicleType, WidgetDimensions, WidgetID, WidgetSize,
     WidgetType, WindowClass, WindowDefaultFlags, WindowHandler, WindowNumber, WindowPosition,
     WindowRef, World, allocate_window_desc_front, ctrl_pressed, debug, first_shared, get_string,
-    is_station, is_valid_company, local_company, new_window, settings_client, show_orders_window,
-    vehicle_clicked, vehicles_clicked,
+    is_station, is_valid_company, local_company, new_window, settings_client, vehicle_clicked,
+    vehicles_clicked,
 };
 use openttd_kernels::services_assert::{native_assert, not_reached, shared};
 use openttd_kernels::station_type::StationID;
@@ -601,13 +602,6 @@ pub(crate) fn show_vehicle_list_window_of_shared_orders(v: VehicleRef) {
         company: v.owner(),
         index: first.index().base(),
     });
-}
-
-/// `ShowVehicleListWindow(v)`, for the C++ windows.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_show_vehicle_list_window_shared_orders(v: VehicleRef) {
-    show_vehicle_list_window_of_shared_orders(v);
 }
 
 /// `ShowVehicleListWindow(company, vehicle_type, station)`: open the list of the vehicles of a type

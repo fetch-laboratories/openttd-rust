@@ -68,46 +68,6 @@ const OpenTTDOrdersLeaves &GetRustOrdersLeaves() { return _rust_orders_leaves; }
 OrderListPool _orderlist_pool("OrderList");
 
 /**
- * 'Free' the order
- * @note ONLY use on "current_order" vehicle orders!
- */
-void Order::Free()
-{
-	openttd_rust_order_free(this);
-}
-
-/**
- * Makes this order a Go To Station order.
- * @param destination the station to go to.
- */
-void Order::MakeGoToStation(StationID destination)
-{
-	openttd_rust_order_station(this, destination.base());
-}
-
-/**
- * Makes this order a Go To Depot order.
- * @param destination   the depot to go to.
- * @param order         is this order a 'default' order, or an overridden vehicle order?
- * @param non_stop_type how to get to the depot?
- * @param action        what to do in the depot?
- * @param cargo         the cargo type to change to.
- */
-void Order::MakeGoToDepot(DestinationID destination, OrderDepotTypeFlags order, OrderNonStopFlags non_stop_type, OrderDepotActionFlags action, CargoType cargo)
-{
-	openttd_rust_order_depot(this, destination.base(), order.base(), non_stop_type.base(), action.base(), cargo);
-}
-
-/**
- * Makes this order a Go To Waypoint order.
- * @param destination the waypoint to go to.
- */
-void Order::MakeGoToWaypoint(StationID destination)
-{
-	openttd_rust_order_waypoint(this, destination.base());
-}
-
-/**
  * Makes this order a Loading order.
  * @param ordered is this an ordered stop?
  */
@@ -117,31 +77,12 @@ void Order::MakeLoading(bool ordered)
 }
 
 /**
- * Makes this order an conditional order.
- * @param order the order to jump to.
- */
-void Order::MakeConditional(VehicleOrderID order)
-{
-	openttd_rust_order_conditional(this, order);
-}
-
-/**
  * Makes this order an implicit order.
  * @param destination the station to go to.
  */
 void Order::MakeImplicit(StationID destination)
 {
 	openttd_rust_order_implicit(this, destination.base());
-}
-
-/**
- * Does this order have the same type, flags and destination?
- * @param other the second order to compare to.
- * @return true if the type, flags and destination match.
- */
-bool Order::Equals(const Order &other) const
-{
-	return openttd_rust_order_equals(const_cast<Order *>(this), &other) != 0;
 }
 
 /**
@@ -162,17 +103,6 @@ void OrderList::Initialize(Vehicle *v)
 void OrderList::InsertOrderAt(Order &&order, VehicleOrderID index)
 {
 	openttd_rust_list_insert(this->record.get(), &order, index, &_rust_orders_leaves);
-}
-
-/**
- * Returns a tile somewhat representing the order destination (not suitable for pathfinding).
- * @param v The vehicle to get the location for.
- * @param airport Get the airport tile and not the station location for aircraft.
- * @return destination of order, or INVALID_TILE if none.
- */
-TileIndex Order::GetLocation(const Vehicle *v, bool airport) const
-{
-	return TileIndex(openttd_rust_order_location(this, RustVehicle(v), airport, &GetRustOrdersLeaves()));
 }
 
 /**

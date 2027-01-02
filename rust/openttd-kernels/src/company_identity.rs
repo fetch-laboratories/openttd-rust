@@ -600,8 +600,8 @@ fn is_unique_company_name(s: &Services, name: &[u8]) -> bool {
 }
 
 /// Arguments of `CmdRenameCompany`, in command order.
-#[derive(Clone, Copy)]
-pub(crate) struct CmdRenameCompany<'a> {
+#[derive(Clone, Copy, Debug)]
+pub struct CmdRenameCompany<'a> {
     /// The new name or an empty string when resetting to the default.
     pub text: &'a [u8],
 }
@@ -663,8 +663,8 @@ fn is_unique_president_name(s: &Services, name: &[u8]) -> bool {
 }
 
 /// Arguments of `CmdRenamePresident`, in command order.
-#[derive(Clone, Copy)]
-pub(crate) struct CmdRenamePresident<'a> {
+#[derive(Clone, Copy, Debug)]
+pub struct CmdRenamePresident<'a> {
     /// The new name or an empty string when resetting to the default.
     pub text: &'a [u8],
 }

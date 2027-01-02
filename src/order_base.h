@@ -51,15 +51,9 @@ struct Order : OpenTTDOrder {
 	 */
 	inline OrderType GetType() const { return (OrderType)GB(this->type, 0, 4); }
 
-	void Free();
-
-	void MakeGoToStation(StationID destination);
-	void MakeGoToDepot(DestinationID destination, OrderDepotTypeFlags order, OrderNonStopFlags non_stop_type = OrderNonStopFlag::NoIntermediate, OrderDepotActionFlags action = {}, CargoType cargo = CARGO_NO_REFIT);
-	void MakeGoToWaypoint(StationID destination);
 	void MakeLoading(bool ordered);
 	/** Makes this order a Dummy order. */
 	inline void MakeDummy() { this->type = OT_DUMMY; this->flags = 0; }
-	void MakeConditional(VehicleOrderID order);
 	void MakeImplicit(StationID destination);
 
 	/**
@@ -127,16 +121,8 @@ struct Order : OpenTTDOrder {
 	/** Get the value to base the skip on. */
 	inline uint16_t GetConditionValue() const { return GB(this->dest, 0, 11); }
 
-	/** Set how the consist must be loaded. */
-	inline void SetLoadType(OrderLoadType load_type) { SB(this->flags, 4, 3, to_underlying(load_type)); }
-	/** Set how the consist must be unloaded. */
-	inline void SetUnloadType(OrderUnloadType unload_type) { SB(this->flags, 0, 3, to_underlying(unload_type)); }
-	/** Set whether we must stop at stations or not. */
-	inline void SetNonStopType(OrderNonStopFlags non_stop_type) { SB(this->type, 6, 2, non_stop_type.base()); }
 	/** Set where we must stop at the platform. */
 	inline void SetStopLocation(OrderStopLocation stop_location) { SB(this->type, 4, 2, to_underlying(stop_location)); }
-	/** Set what we are going to do in the depot. */
-	inline void SetDepotActionType(OrderDepotActionFlags depot_service_type) { SB(this->flags, 3, 4, depot_service_type.base()); }
 	/** Set variable we have to compare. */
 	inline void SetConditionVariable(OrderConditionVariable condition_variable) { SB(this->dest, 11, 5, to_underlying(condition_variable)); }
 
@@ -165,10 +151,6 @@ struct Order : OpenTTDOrder {
 	 * @return maximum speed.
 	 */
 	inline uint16_t GetMaxSpeed() const { return this->max_speed; }
-
-	TileIndex GetLocation(const Vehicle *v, bool airport = false) const;
-
-	bool Equals(const Order &other) const;
 };
 
 static_assert(sizeof(Order) == sizeof(OpenTTDOrder) && alignof(Order) == alignof(OpenTTDOrder));

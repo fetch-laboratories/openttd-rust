@@ -113,6 +113,8 @@ pub const SPR_GROUP_REPLACE_ACTIVE: SpriteID = SPR_OPENTTD_BASE + 161;
 pub const SPR_GOTO_LOCATION: SpriteID = SPR_OPENTTD_BASE + 185;
 /// `SPR_COMPANY_ICON`.
 pub const SPR_COMPANY_ICON: SpriteID = 747;
+/// `SPR_VEH_BUS_SW_VIEW`: bus vehicle sprite in SW direction (company view icon).
+pub const SPR_VEH_BUS_SW_VIEW: SpriteID = 3097;
 /// `OPENTTD_SPRITE_COUNT`.
 pub const OPENTTD_SPRITE_COUNT: u16 = 192;
 
@@ -660,6 +662,14 @@ pub const SPR_EXCAVATION_Y: SpriteID = 1415;
 pub const SPR_FLAT_GRASS_TILE: SpriteID = 3981;
 /// `SPR_SELECT_TILE`.
 pub const SPR_SELECT_TILE: SpriteID = 752;
+/// `SPR_SELECT_TEMPERATE`.
+pub const SPR_SELECT_TEMPERATE: SpriteID = 4882;
+/// `SPR_SELECT_SUB_ARCTIC`.
+pub const SPR_SELECT_SUB_ARCTIC: SpriteID = 4884;
+/// `SPR_SELECT_SUB_TROPICAL`.
+pub const SPR_SELECT_SUB_TROPICAL: SpriteID = 4886;
+/// `SPR_SELECT_TOYLAND`.
+pub const SPR_SELECT_TOYLAND: SpriteID = 4888;
 /// corner marker for lower/raise land (`SPR_DOT`).
 pub const SPR_DOT: SpriteID = 774;
 /// `SPR_HALFTILE_SELECTION_FLAT`.

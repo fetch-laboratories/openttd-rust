@@ -65,7 +65,6 @@ add_files(
     company_cmd.cpp
     company_cmd.h
     company_func.h
-    company_gui.cpp
     company_gui.h
     company_manager_face.h
     company_type.h
@@ -73,7 +72,6 @@ add_files(
     console_internal.h
     console_type.h
     crashlog.cpp
-    crashlog.h
     currency.cpp
     currency.h
     debug.cpp
@@ -88,8 +86,6 @@ add_files(
     disaster_vehicle.cpp
     disaster_vehicle.h
     dock_cmd.h
-    driver.cpp
-    driver.h
     dropdown.cpp
     dropdown_common_type.h
     dropdown_func.h
@@ -124,7 +120,6 @@ add_files(
     framerate_type.h
     genworld.cpp
     genworld.h
-    genworld_gui.cpp
     gfx_func.h
     gfx_layout.h
     gfx_type.h
@@ -136,7 +131,6 @@ add_files(
     graph_gui.h
     rust/ground_vehicle_services.cpp
     rust/ground_vehicle_ffi.h
-    rust/vehicle_gui_ffi.h
     ground_vehicle.cpp
     ground_vehicle.hpp
     group.h
@@ -171,7 +165,6 @@ add_files(
     rust/services.cpp
     rust/witness.cpp
     rust/video_driver_ffi.h
-    rust/video_driver_table.h
     rust/vehicle_services.cpp
     rust/vehicle_services.h
     rust/vehicle_ffi.h
@@ -289,7 +282,6 @@ add_files(
     order_cmd.cpp
     order_cmd.h
     order_func.h
-    order_gui.cpp
     order_type.h
     palette_func.h
     pbs.cpp
@@ -378,7 +370,6 @@ add_files(
     texteff.hpp
     textfile_gui.h
     textfile_type.h
-    thread.h
     tile_cmd.h
     tile_map.cpp
     tile_map.h
@@ -419,7 +410,6 @@ add_files(
     vehicle_cmd.cpp
     vehicle_cmd.h
     vehicle_func.h
-    vehicle_gui.h
     vehicle_type.h
     vehiclelist.cpp
     vehiclelist.h

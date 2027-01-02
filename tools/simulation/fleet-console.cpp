@@ -114,7 +114,7 @@ static void ResolverAircraft(Aircraft *v)
 	VehicleResolverObject ro(FIXTURE_GET(v, EngineType, engine_type), v, VehicleResolverObject::WO_NONE);
 	uint64_t digest = 0;
 	for (bool loading : {false, true}) {
-		if (loading) FIXTURE_GET(v, CurrentOrder, current_order).MakeLoading(false); else FIXTURE_GET(v, CurrentOrder, current_order).MakeGoToDepot(DepotID(0), OrderDepotTypeFlags{});
+		if (loading) FIXTURE_GET(v, CurrentOrder, current_order).MakeLoading(false); else FixtureOrderMakeGoToDepot(FIXTURE_GET(v, CurrentOrder, current_order), DepotID(0), OrderDepotTypeFlags{});
 		for (uint p = 0; p < positions; ++p) for (uint s = 0; s < 256; ++s) {
 			state.Change(s); pos.Change(p);
 			bool available = true;

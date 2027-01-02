@@ -12,9 +12,9 @@ use super::parts::{
     CompanyButtonRows, is_container_widget_type, make_company_button_rows, make_nwidgets,
     make_window_nwidget_tree,
 };
-use super::{get_scaled_sprite_size, invalidate_leaf_dimension_cache, scrollbar};
-use crate::geometry_type::{Dimension, Point, Rect};
-use crate::gfx_type::{Colours, SpriteID};
+use super::{invalidate_leaf_dimension_cache, scrollbar};
+use crate::geometry_type::{Dimension, Rect};
+use crate::gfx_type::Colours;
 use crate::services::ffi_slice;
 use crate::strings_type::StringID;
 use crate::tile_type::TileIndex;
@@ -469,20 +469,6 @@ pub unsafe extern "C" fn openttd_rust_nwidget_matrix_set_count(
     live(nwid).set_count(count);
 }
 
-/// `NWidgetLeaf::ButtonHit`.
-///
-/// # Safety
-/// `nwid` is a live leaf widget, and `pt` is readable.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "export over the caller's live objects")]
-pub unsafe extern "C" fn openttd_rust_nwidget_leaf_button_hit(
-    nwid: *mut WidgetRecord,
-    pt: *const Point,
-) -> u8 {
-    // SAFETY: This function's contract.
-    live(nwid).button_hit(unsafe { pt.read() }).into()
-}
-
 /// `NWidgetScrollbar::GetHorizontalDimension`.
 ///
 /// # Safety
@@ -503,20 +489,6 @@ pub unsafe extern "C" fn openttd_rust_scrollbar_get_horizontal_dimension(size: *
 pub unsafe extern "C" fn openttd_rust_scrollbar_get_vertical_dimension(size: *mut Dimension) {
     // SAFETY: This function's contract.
     unsafe { size.write(scrollbar::get_vertical_dimension()) };
-}
-
-/// `GetScaledSpriteSize`.
-///
-/// # Safety
-/// `size` is writable.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "export over the caller's live objects")]
-pub unsafe extern "C" fn openttd_rust_get_scaled_sprite_size(
-    sprid: SpriteID,
-    size: *mut Dimension,
-) {
-    // SAFETY: This function's contract.
-    unsafe { size.write(get_scaled_sprite_size(sprid)) };
 }
 
 /// `NWidgetLeaf::InvalidateDimensionCache`.

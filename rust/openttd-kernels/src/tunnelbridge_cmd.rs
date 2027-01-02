@@ -27,6 +27,7 @@ use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company::{CompanyRef, price};
 use crate::company_base::CompanyInfrastructure;
 use crate::company_func::{current_company, local_company};
+use crate::company_gui::dirty_company_infrastructure_windows;
 use crate::company_type::{CompanyID, Owner};
 use crate::direction_func::{axis_to_diag_dir, diag_dir_to_axis, reverse_diag_dir};
 use crate::direction_type::{Axis, DiagDirection};
@@ -414,10 +415,6 @@ impl<'a> Ctx<'a> {
     /// `Company::GetIfValid(c)`.
     fn company_get_if_valid(&self, c: CompanyID) -> Option<CompanyRef> {
         CompanyRef::get_if_valid(self.company.identity, c)
-    }
-    /// `DirtyCompanyInfrastructureWindows`.
-    fn dirty_company_infrastructure_windows(&self, company: CompanyID) {
-        (self.command.infrastructure_dirty)(company.base());
     }
     /// `MarkTileDirtyByTile(tile, bridge_level_offset)`.
     fn mark_tile_dirty_by_tile_offset(&self, tile: TileIndex, bridge_level_offset: i32) {
@@ -1114,7 +1111,7 @@ impl<'a> Ctx<'a> {
                 axis_to_diag_dir(direction),
                 z_start.cast_unsigned(),
             );
-            self.dirty_company_infrastructure_windows(company);
+            dirty_company_infrastructure_windows(company);
         }
 
         if flags.test(DoCommandFlag::Execute) && transport_type == TransportType::TRANSPORT_RAIL {
@@ -1422,7 +1419,7 @@ impl<'a> Ctx<'a> {
                     tram_rt,
                 );
             }
-            self.dirty_company_infrastructure_windows(company);
+            dirty_company_infrastructure_windows(company);
         }
     }
 
@@ -1573,7 +1570,7 @@ impl<'a> Ctx<'a> {
                         len.wrapping_mul(TUNNELBRIDGE_TRACKBIT_FACTOR)
                             .wrapping_neg(),
                     );
-                    self.dirty_company_infrastructure_windows(owner);
+                    dirty_company_infrastructure_windows(owner);
                 }
 
                 self.do_clear_square(tile);
@@ -1734,7 +1731,7 @@ impl<'a> Ctx<'a> {
                     );
                 }
             }
-            self.dirty_company_infrastructure_windows(owner);
+            dirty_company_infrastructure_windows(owner);
 
             self.do_clear_square(tile);
             self.do_clear_square(endtile);

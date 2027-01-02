@@ -3,7 +3,11 @@
 #include "vehicle-record-fixture.hpp"
 #include "console_internal.h"
 #include "console_func.h"
+#ifdef WITH_RUST
+#include "rust/video_driver_ffi.h"
+#else
 #include "video/video_driver.hpp"
+#endif
 #include "vehicle_base.h"
 #include "vehicle_func.h"
 #include "company_base.h"

@@ -29,6 +29,10 @@
 #include "sprite-group-fixture.hpp"
 #include "tile_cmd.h"
 #include "genworld.h"
+#ifdef WITH_RUST
+#include "tests/world_generation_probe.hpp"
+static inline void SetGeneratingWorldProgress(GenWorldProgress c, uint t) { openttd_test_set_generating_world_progress(c, t); }
+#endif
 #include "strings_func.h"
 #include "error-messages-fixture.hpp"
 #include "table/strings.h"

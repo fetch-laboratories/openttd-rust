@@ -72,7 +72,7 @@ use crate::town::Town;
 use crate::town::resolver::{RustTownHolder, TownHolder};
 use crate::viewport::mark_tile_dirty_by_tile;
 use crate::water_map::WaterClass;
-use crate::window_openers::show_company;
+use crate::window::installed::show_company;
 use crate::window_type::{WindowClass, WindowNumber};
 use std::ffi::c_void;
 use std::ptr;
@@ -607,7 +607,7 @@ pub(crate) fn build_object(
             unsafe {
                 CompanyInfrastructure::add_water(CompanyInfrastructure::get(c.shared, owner), 1);
             }
-            (c.commands().infrastructure_dirty)(owner.base());
+            crate::company_gui::dirty_company_infrastructure_windows(owner);
         }
         let remove = map.is_docking_tile(t);
         let index = o.index();
@@ -1095,14 +1095,14 @@ fn cmd_build_object(c: Ctx<'_>, costs: Costs<'_>, flags: DoCommandFlags, args: &
         ObjectType::OBJECT_HQ => {
             let company = c.company_get(current_company());
             let location_of_hq = company.location_of_hq();
-            if load(location_of_hq) != TileIndex::INVALID_TILE {
+            if location_of_hq != TileIndex::INVALID_TILE {
                 // Don't relocate HQ on the same location.
-                if load(location_of_hq) == tile {
+                if location_of_hq == tile {
                     return cost.error(STR_ERROR_ALREADY_BUILT);
                 }
                 // We need to persuade a bit harder to remove the old HQ.
                 set_current_company(Owner::OWNER_WATER);
-                clear_tile_object(c, tmp, aux, load(location_of_hq), flags);
+                clear_tile_object(c, tmp, aux, location_of_hq, flags);
                 set_current_company(company.index());
                 cost.add_cost_from(tmp);
                 crate::witness::hit(crate::witness::OBJECT_HQ_RELOCATE);
@@ -1112,7 +1112,7 @@ fn cmd_build_object(c: Ctx<'_>, costs: Costs<'_>, flags: DoCommandFlags, args: &
                 hq_score =
                     crate::company::update_company_rating_and_value(c.company(), company, false)
                         .cast_unsigned();
-                store(location_of_hq, tile);
+                company.set_location_of_hq(tile);
                 crate::window_func::set_window_dirty(
                     WindowClass::WC_COMPANY,
                     WindowNumber::from(company.index()),
@@ -1402,7 +1402,7 @@ fn clear_tile_object(
             let company = c.company_get(map.owner(tile));
             if flags.test(DoCommandFlag::Execute) {
                 // reset HQ position
-                store(company.location_of_hq(), TileIndex::INVALID_TILE);
+                company.set_location_of_hq(TileIndex::INVALID_TILE);
                 crate::window_func::set_window_dirty(
                     WindowClass::WC_COMPANY,
                     WindowNumber::from(company.index()),
@@ -1793,24 +1793,23 @@ fn border_water_tiles(c: Ctx<'_>) -> u32 {
     num_water_tiles
 }
 
-/// `GenerateObjects`, for the world generation `world` and the kept objects fixture: `out`,
-/// `tmp` and `aux` are the native results of its `CmdBuildObject` calls. Returns false when a
-/// progress call threw into the generation's frame.
+/// `GenerateObjects`, for world generation and the kept objects fixture: `out`,
+/// `tmp` and `aux` are the native results of its `CmdBuildObject` calls. Returns `Err(Failure::Abort)`
+/// when a progress call aborted generation.
 ///
 /// # Safety
-/// `s` is the installed table, and the results and the frame are the caller's live records.
+/// `s` is the installed table, and the results are the caller's live records.
 #[allow(
     clippy::cast_possible_truncation,
     reason = "ObjectSpec::Count() as uint, the spec's index as ObjectType and uint16_t amount, as the original"
 )]
-#[allow(unsafe_code, reason = "the caller's live table")]
+#[expect(unsafe_code, reason = "the caller's live table")]
 pub(crate) unsafe fn generate_objects(
     s: *const ObjectServices,
-    world: &crate::genworld::GenWorld<'_>,
     out: *mut CommandCost,
     tmp: *mut CommandCost,
     aux: *mut CommandCost,
-) -> bool {
+) -> Result<(), crate::genworld::Failure> {
     // SAFETY: The caller's contract.
     let c = Ctx::new(unsafe { &*s });
     let costs = Costs {
@@ -1819,12 +1818,10 @@ pub(crate) unsafe fn generate_objects(
         aux: c.cost(aux),
     };
     // Set a guestimate on how much we progress
-    if world
-        .set_generating_world_progress(GenWorldProgress::GWP_OBJECT, ObjectSpec::count() as u32)
-        .is_err()
-    {
-        return false;
-    }
+    crate::genworld::set_generating_world_progress(
+        GenWorldProgress::GWP_OBJECT,
+        ObjectSpec::count() as u32,
+    )?;
 
     // Each map view lives between two progress calls, which can yield the game-state mutex.
     let num_water_tiles = border_water_tiles(c);
@@ -1906,15 +1903,10 @@ pub(crate) unsafe fn generate_objects(
             }
             j -= 1;
         }
-        if world
-            .increase_generating_world_progress(GenWorldProgress::GWP_OBJECT)
-            .is_err()
-        {
-            return false;
-        }
+        crate::genworld::increase_generating_world_progress(GenWorldProgress::GWP_OBJECT)?;
     }
     crate::witness::hit(crate::witness::OBJECT_GENERATE);
-    true
+    Ok(())
 }
 
 /// `ChangeTileOwner_Object`, entered from the shared ownership dispatcher.
