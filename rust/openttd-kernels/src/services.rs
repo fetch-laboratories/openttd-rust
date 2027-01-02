@@ -182,14 +182,6 @@ crate::abi::service_table! {
     /// and, when nonnull, a live native train. They neither retain nor free those pointers.
     #[derive(Clone, Copy)]
     "OpenTTDCommandServices" ["command_services"] => pub struct CommandServices {
-        /// `GetCommandFlags(cmd)`, as its base integer.
-        pub command_flags: extern "C" fn(u8) -> u16,
-        /// `GetCommandName`: the command's name in the native traits table.
-        pub command_name: extern "C" fn(u8) -> ByteSpan = crate::test_tables::command_name,
-        /// `GetCommandType(cmd)`.
-        pub command_type: extern "C" fn(u8) -> u8,
-        /// `IsValidCommand(cmd)`.
-        pub command_valid: extern "C" fn(u8) -> bool,
         /// `GetRustCompanyServices`: the company table.
         pub company: extern "C" fn() -> *const crate::company::Services,
         /// `GetRustCommandCostServices()`: the `CommandCost` table.

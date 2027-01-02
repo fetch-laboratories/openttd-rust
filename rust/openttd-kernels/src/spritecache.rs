@@ -40,8 +40,7 @@ use crate::sprite_file_type::{SpriteFile, SpriteFileRef};
 use crate::spritecache_type::{Sprite, SpriteCacheCtrlFlag, SpriteCacheCtrlFlags};
 use crate::spriteloader::grf::{AvailableSprites, SpriteSource};
 use crate::spriteloader::{
-    self, NativeSpriteEncoder, SpriteAllocator, SpriteCollection, SpriteComponents, SpriteEncoder,
-    makeindexed,
+    self, SpriteAllocator, SpriteCollection, SpriteComponents, SpriteEncoder, makeindexed,
 };
 use crate::sprites::{
     MAX_SPRITES, PALETTE_TO_DARK_BLUE, SPR_IMG_QUERY, SPR_MAPGEN_BEGIN, SPR_MAPGEN_END,
@@ -55,9 +54,7 @@ use std::cmp::Ordering;
 use std::collections::{BTreeMap, BinaryHeap};
 use std::ffi::c_void;
 
-/// `_sprite_cache_size`: default of 4MB spritecache. C++ reads and writes it in place.
-#[unsafe(export_name = "_sprite_cache_size")]
-#[expect(unsafe_code, reason = "a static C++ reaches by its symbol")]
+/// `_sprite_cache_size`: default of 4MB spritecache.
 pub(crate) static SPRITE_CACHE_SIZE: GameState<u32> = GameState::new(4);
 
 /// The data of a loaded sprite: `std::unique_ptr<std::byte[]>`, aligned for any record.
@@ -1484,37 +1481,11 @@ pub(crate) fn gfx_clear_font_sprite_cache() {
 
 /* Exports for spritecache.h. */
 
-/// `GetRawSprite`, of the usual sprite cache when both `allocator` and `encoder` are null.
-///
-/// # Safety
-/// `allocator` and `encoder` are null or live for the call, and nothing else uses the allocator
-/// meanwhile.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "export that borrows its caller's records")]
-pub unsafe extern "C" fn openttd_rust_get_raw_sprite(
-    sprite: SpriteID,
-    r#type: SpriteType,
-    allocator: *mut SpriteAllocator,
-    encoder: *const NativeSpriteEncoder,
-) -> *mut c_void {
-    // SAFETY: This function's contract.
-    let (allocator, encoder) = unsafe { (allocator.as_mut(), encoder.as_ref()) };
-    let encoder = encoder.map(|encoder| encoder as &dyn SpriteEncoder);
-    get_raw_sprite(sprite, r#type, allocator, encoder)
-}
-
-/// `SpriteExists`.
+/// `GetRawSprite`, using the usual sprite cache.
 #[unsafe(no_mangle)]
 #[expect(unsafe_code, reason = "export")]
-pub extern "C" fn openttd_rust_sprite_exists(sprite: SpriteID) -> u8 {
-    u8::from(sprite_exists(sprite))
-}
-
-/// [`get_sprite_type`] for C++.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "export")]
-pub extern "C" fn openttd_rust_get_sprite_type(sprite: SpriteID) -> SpriteType {
-    get_sprite_type(sprite)
+pub extern "C" fn openttd_rust_get_raw_sprite(sprite: SpriteID, r#type: SpriteType) -> *mut c_void {
+    get_raw_sprite(sprite, r#type, None, None)
 }
 
 /// `GetOriginFile`: get the `SpriteFile` of a given sprite.
@@ -1538,19 +1509,6 @@ pub extern "C" fn openttd_rust_get_max_sprite_id() -> SpriteID {
     get_max_sprite_id()
 }
 
-/// `GetCachedSpriteFiles`: get the list of cached `SpriteFile`s, which lives until the next file is
-/// opened. Stores their number in `count`.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "export")]
-pub extern "C" fn openttd_rust_get_cached_sprite_files(
-    count: &mut usize,
-) -> *const Owned<SpriteFile> {
-    with_cache(|cache| {
-        *count = cache.files.len();
-        cache.files.as_ptr()
-    })
-}
-
 /// [`gfx_clear_sprite_cache`] for C++.
 #[unsafe(no_mangle)]
 #[expect(unsafe_code, reason = "export")]
@@ -1558,6 +1516,10 @@ pub extern "C" fn openttd_rust_gfx_clear_sprite_cache() {
     gfx_clear_sprite_cache();
 }
 
+#[cfg(test)]
+mod oracle_tests;
+#[cfg(test)]
+pub(crate) mod test_fixtures;
 #[cfg(any(test, feature = "native-test-support", feature = "test-kit"))]
 pub(crate) mod testing;
 #[cfg(test)]

@@ -206,16 +206,6 @@ pub(crate) fn transmit(shared: &Services, reason: Reason, blocking: bool) {
     }
 }
 
-/// `_survey.Transmit(reason, blocking)` for `content_protocol-console.cpp` (#736).
-#[unsafe(no_mangle)]
-#[expect(
-    unsafe_code,
-    reason = "an export for the kept content-protocol fixture"
-)]
-pub extern "C" fn openttd_rust_network_survey_transmit(reason: u8, blocking: bool) {
-    transmit(crate::services_assert::shared(), Reason(reason), blocking);
-}
-
 #[cfg(test)]
 mod tests {
     use super::{Reason, survey_key_for_payload};

@@ -8,11 +8,11 @@
 //! `network/network_gamelist.cpp`: this file handles the `GameList`. Also, it handles the request to
 //! a server for data about the server.
 //!
-//! Safety contract: the game-state mutex serializes every access to the list and its items, which
-//! C++ reads in place. The list owns its items, and an item keeps its address until it leaves the
-//! list, as the Game Coordinator's client holds it. The server list window holds items by
-//! [`NetworkGameRef`], and reads none that may have left the list. A window that is told of
-//! a change removes no item. Each `SAFETY` line below cites this contract.
+//! Safety contract: the game-state mutex serializes every access to the list and its items. The
+//! list owns its items, and an item keeps its address until it leaves the list, as the Game
+//! Coordinator's client holds it. The server list window holds items by [`NetworkGameRef`], and
+//! reads none that may have left the list. A window that is told of a change removes no item. Each
+//! `SAFETY` line below cites this contract.
 
 use crate::address::ServerAddress;
 use crate::game_state::GameState;
@@ -47,23 +47,20 @@ impl NetworkGameStatus {
     pub const NGLS_TOO_OLD: Self = Self(4);
 }
 
-crate::abi::shared_records! {
-    fn abi_record;
-    /// `NetworkGame`: structure with information shown in the game list (GUI).
-    "NetworkGame" ["network_gamelist"] => pub struct NetworkGame {
-        /// The game information of this server.
-        pub info: NetworkGameInfo => "NetworkGameInfo",
-        /// Address of the server.
-        pub connection_string: NativeVec<u8> => "RustText",
-        /// Stats of the server.
-        pub status: NetworkGameStatus => "NetworkGameStatus",
-        /// True if the server was added manually.
-        pub manually: bool,
-        /// Whether this server is being queried.
-        pub refreshing: bool,
-        /// Used to see which servers are no longer available on the Game Coordinator and can be removed.
-        pub version: i32,
-    }
+/// `NetworkGame`: structure with information shown in the game list (GUI).
+pub struct NetworkGame {
+    /// The game information of this server.
+    pub info: NetworkGameInfo,
+    /// Address of the server.
+    pub connection_string: NativeVec<u8>,
+    /// Stats of the server.
+    pub status: NetworkGameStatus,
+    /// True if the server was added manually.
+    pub manually: bool,
+    /// Whether this server is being queried.
+    pub refreshing: bool,
+    /// Used to see which servers are no longer available on the Game Coordinator and can be removed.
+    pub version: i32,
 }
 
 record_accessors! {
@@ -74,10 +71,7 @@ record_accessors! {
     set version, set_version: i32;
 }
 
-/// `_network_game_list`: game list of this client. A fixture reads it in place
-/// (`network-game-fixture.hpp`).
-#[expect(unsafe_code, reason = "a static that a fixture reaches by its symbol")]
-#[unsafe(export_name = "_network_game_list")]
+/// `_network_game_list`: game list of this client.
 static NETWORK_GAME_LIST: GameState<NativeVec<*mut NetworkGame>> = GameState::new(NativeVec::new());
 /// `_network_game_list_version`: current version of all items in the list.
 static NETWORK_GAME_LIST_VERSION: GameState<i32> = GameState::new(0);
@@ -121,11 +115,6 @@ impl NetworkGameRef {
     /// A server that has just been added, or `None` for null.
     pub(crate) fn new(item: *mut NetworkGame) -> Option<Self> {
         (!item.is_null()).then_some(Self(item))
-    }
-
-    /// The item, for C++.
-    pub(crate) const fn as_ptr(self) -> *mut NetworkGame {
-        self.0
     }
 
     record_accessors! {
@@ -347,13 +336,6 @@ pub(crate) fn network_after_newgrf_scan() {
     }
 
     invalidate_window_classes_data(WindowClass::WC_NETWORK_WINDOW, 0, false);
-}
-
-/// `NetworkGameListRemoveItem` for the fixture.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "an export C++ calls by name")]
-pub extern "C" fn openttd_rust_network_game_list_remove_item(remove: *const NetworkGame) {
-    network_game_list_remove_item(NetworkGameRef(remove.cast_mut()));
 }
 
 #[cfg(test)]

@@ -15,14 +15,10 @@ crate::abi::service_table! {
     "OpenTTDCommandPostServices" ["command_post"] => pub struct Services {
         /// The command table.
         pub(crate) command: extern "C" fn() -> &'static CommandServices,
-        /// The depot table.
-        pub(crate) depots: extern "C" fn() -> &'static crate::depot_cmd::Services,
-        /// The network command table, for `NetworkSendCommand`.
+        /// The network command table.
         pub(crate) network: extern "C" fn() -> &'static crate::network_command::Services,
         /// The session table.
         pub(crate) session: extern "C" fn() -> &'static crate::session::Services,
-        /// The sign table.
-        pub(crate) signs: extern "C" fn() -> &'static crate::signs_cmd::Services,
         /// The vehicle clone table, which names the other vehicle tables.
         pub(crate) vehicle_clone: extern "C" fn() -> &'static crate::vehicle_transactions::clone::Services,
     }

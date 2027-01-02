@@ -14,7 +14,6 @@
 #include "../newgrf_config.h"
 #include "../script/script_gui.h"
 #include "../settings_type.h"
-#include "../signs_func.h"
 #include "../station_func.h"
 #include "../string_func.h"
 #include "../texteff.hpp"

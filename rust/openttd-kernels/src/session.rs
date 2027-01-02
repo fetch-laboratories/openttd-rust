@@ -1573,7 +1573,6 @@ crate::abi::layouts! {
 /// A game that can be paused, for the tests of windows.
 #[cfg(any(test, feature = "test-kit"))]
 pub mod fixture {
-    use crate::command_type::{CommandFlag, CommandFlags, CommandType};
     use crate::game_state::ServiceSlot;
     use crate::map::MapStorage;
     use crate::services::{CommandCost, CommandCostServices, CommandCostStorage, CommandServices};
@@ -1603,16 +1602,6 @@ pub mod fixture {
         TABLE
     }
 
-    /// `CMD_PAUSE` in `misc_cmd.h`.
-    extern "C" fn command_flags(_: u8) -> u16 {
-        CommandFlags::from_element(CommandFlag::Server)
-            .with(CommandFlags::from_element(CommandFlag::NoEst))
-            .base()
-    }
-    extern "C" fn command_type(_: u8) -> u8 {
-        CommandType::ServerSetting.to_underlying()
-    }
-
     /// The results stand for themselves: each succeeds and costs nothing.
     extern "C" fn construct(storage: *mut CommandCostStorage) -> *mut CommandCost {
         storage.cast()
@@ -1638,9 +1627,6 @@ pub mod fixture {
             ..crate::test_tables::SHARED
         }));
         COMMANDS.exchange(Box::leak(Box::new(CommandServices {
-            command_flags,
-            command_type,
-            command_valid: const_true1,
             company,
             cost: &COSTS,
             finance: &FINANCE,

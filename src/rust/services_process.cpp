@@ -25,7 +25,6 @@
 #include "../network/network_type.h"
 #include "../script/api/script_event_types.hpp"
 #include "../strings_func.h"
-#include "../tilehighlight_func.h"
 #include "../town.h"
 #include "../viewport_func.h"
 #include "../widgets/station_widget.h"

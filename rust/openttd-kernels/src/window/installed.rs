@@ -160,6 +160,8 @@ pub struct RustWindows {
     /// `ShowQuery`.
     pub show_query:
         fn(EncodedString, EncodedString, Option<WindowRef>, Option<&'static QueryCallback>, bool),
+    /// `ShowRenameSignWindow`.
+    pub show_rename_sign_window: fn(SignRef),
     /// `ShowStoryBook`.
     pub show_story_book: fn(CompanyID, StoryPageID, bool),
     /// `ShowStationViewWindow`.
@@ -455,6 +457,11 @@ pub(crate) fn show_on_screen_keyboard(parent: WindowRef, button: WidgetID) {
     (rust_windows().show_on_screen_keyboard)(parent, button);
 }
 
+/// `ShowRenameSignWindow` (`signs_func.h`): show the window to change the text of a sign.
+pub(crate) fn show_rename_sign_window(si: SignRef) {
+    (rust_windows().show_rename_sign_window)(si);
+}
+
 /// `ShowStoryBook` (`gui.h`): raise or create the story book window for a company, at a page.
 pub(crate) fn show_story_book(company: CompanyID, page_id: StoryPageID, centered: bool) {
     (rust_windows().show_story_book)(company, page_id, centered);
@@ -605,6 +612,7 @@ pub(crate) const NO_WINDOWS: RustWindows = RustWindows {
     show_newgrf_error: || {},
     show_on_screen_keyboard: |_, _| {},
     show_query: |_, _, _, _, _| {},
+    show_rename_sign_window: |_| {},
     show_story_book: |_, _, _| {},
     show_station_view_window: |_| {},
     show_town_view_window: |_| {},

@@ -475,9 +475,9 @@ pub unsafe extern "C" fn openttd_rust_debug_print(
 #[cfg(test)]
 pub(crate) mod tests {
     use super::{
-        Bytes, Char, DEBUG_DESYNC_LEVEL, DEBUG_GRF_LEVEL, DEBUG_LEVELS, DEBUG_MISC_LEVEL,
-        DEBUG_NET_LEVEL, DEBUG_REMOTE_CONSOLE, SignedHex, debug_print, exchange_debug_print,
-        format,
+        Bytes, Char, DEBUG_DESYNC_LEVEL, DEBUG_FONTCACHE_LEVEL, DEBUG_GRF_LEVEL, DEBUG_LEVELS,
+        DEBUG_MISC_LEVEL, DEBUG_NET_LEVEL, DEBUG_REMOTE_CONSOLE, DEBUG_SPRITE_LEVEL, SignedHex,
+        debug_print, exchange_debug_print, format,
     };
     use crate::services::ByteSpan;
     use std::cell::RefCell;
@@ -531,9 +531,21 @@ pub(crate) mod tests {
         DEBUG_DESYNC_LEVEL.store(level, Ordering::Relaxed);
     }
 
+    /// `_debug_sprite_level = level`, after the first [`take`].
+    pub(crate) fn set_sprite_level(level: c_int) {
+        DEBUG_SPRITE_LEVEL.store(level, Ordering::Relaxed);
+    }
+
+    /// `_debug_fontcache_level = level`, after the first [`take`].
+    pub(crate) fn set_fontcache_level(level: c_int) {
+        DEBUG_FONTCACHE_LEVEL.store(level, Ordering::Relaxed);
+    }
+
     #[test]
     fn level_gate_matches_debug_and_grf_msg_macros() {
         take();
+        set_sprite_level(0);
+        set_fontcache_level(0);
         let mut evaluated = 0;
         let mut arg = || {
             evaluated += 1;

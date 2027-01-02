@@ -4,10 +4,8 @@
 #define RUST_COMMAND_POST_TABLE_H
 #include "service_defaults.hpp"
 struct OpenTTDCommandServices;
-struct OpenTTDDepotServices;
 struct OpenTTDNetworkCommandServices;
 struct OpenTTDSessionServices;
-struct OpenTTDSignServices;
 struct OpenTTDVehicleCloneServices;
 #include "abi-table-command_post.h"
 const OpenTTDCommandPostServices &GetRustCommandPostServices() noexcept;

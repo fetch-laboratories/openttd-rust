@@ -928,14 +928,5 @@ pub fn delete_grf_preset_from_config(config_name: &[u8]) {
     save_to_disk(&ini, &config_file);
 }
 
-/* Exports for the C++ facades of settings_func.h. */
-
-/// `SaveToConfig`.
-#[expect(unsafe_code, reason = "exports the function under a C name")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_save_to_config() {
-    save_to_config();
-}
-
 #[cfg(test)]
 mod tests;

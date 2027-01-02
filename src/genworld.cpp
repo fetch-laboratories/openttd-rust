@@ -23,7 +23,6 @@
 #include "timer/timer_game_tick.h"
 #include "engine_func.h"
 #include "water.h"
-#include "tilehighlight_func.h"
 #include "saveload/saveload.h"
 #include "void_map.h"
 #include "town.h"

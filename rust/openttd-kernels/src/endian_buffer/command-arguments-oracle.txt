@@ -10,6 +10,7 @@
 # reads from it: values whose bytes all differ (a bool is 01), then the same without the last byte; for a variant,
 # each alternative and one index past them.
 # callback: the entries of _callback_tuple. accepted: in CMD_* order, the entries a packet of the command may name.
+# traits: in CMD_* order, the command name, CommandFlags::base() and to_underlying(CommandType).
 @@ command
 CmdBuildRailroadTrack 0 end_tile:TileIndex start_tile:TileIndex railtype:RailType track:Track auto_remove_signals:bool fail_on_obstacle:bool ->
 CmdRemoveRailroadTrack 0 end_tile:TileIndex start_tile:TileIndex track:Track ->
@@ -568,3 +569,155 @@ CcMoveWaypointName
 %%
 0*5 1 0 2 0*2 3 0*7 4 0*3 5 0*4 6 0*6 7 0*5 8 9 0*23 4 0 10 0*2 8 0*2 11 0*37 3 0*7 8 9 0 8 0*2 12
 0*2 13 0*7 9 0*2 4 0*5
+@@ traits
+CmdBuildRailroadTrack 72 0
+CmdRemoveRailroadTrack 8 0
+CmdBuildSingleRail 72 0
+CmdRemoveSingleRail 8 0
+CmdLandscapeClear 256 0
+CmdBuildBridge 328 0
+CmdBuildRailStation 72 0
+CmdBuildTrainDepot 72 0
+CmdBuildSingleSignal 8 0
+CmdRemoveSingleSignal 8 0
+CmdTerraformLand 24 0
+CmdBuildObject 328 0
+CmdBuildObjectArea 360 0
+CmdBuildTunnel 264 0
+CmdRemoveFromRailStation 0 0
+CmdConvertRail 0 0
+CmdBuildRailWaypoint 0 0
+CmdRenameWaypoint 0 5
+CmdMoveWaypointName 0 5
+CmdRemoveFromRailWaypoint 0 0
+CmdBuildRoadWaypoint 0 0
+CmdRemoveFromRoadWaypoint 0 0
+CmdBuildRoadStop 72 0
+CmdRemoveRoadStop 0 0
+CmdBuildLongRoad 328 0
+CmdRemoveLongRoad 40 0
+CmdBuildRoad 328 0
+CmdBuildRoadDepot 72 0
+CmdConvertRoad 0 0
+CmdBuildAirport 72 0
+CmdBuildDock 8 0
+CmdBuildShipDepot 8 0
+CmdBuildBuoy 8 0
+CmdPlantTree 8 0
+CmdBuildVehicle 128 1
+CmdSellVehicle 2176 1
+CmdRefitVehicle 2048 1
+CmdSendVehicleToDepot 0 3
+CmdSetVehicleVisibility 0 6
+CmdMoveRailVehicle 2048 1
+CmdForceTrainProceed 2048 3
+CmdReverseTrainDirection 2048 3
+CmdClearOrderBackup 128 7
+CmdModifyOrder 2048 4
+CmdSkipToOrder 2048 4
+CmdDeleteOrder 2048 4
+CmdInsertOrder 2048 4
+CmdChangeServiceInt 0 3
+CmdBuildIndustry 256 0
+CmdIndustrySetFlags 256 5
+CmdIndustrySetExclusivity 256 5
+CmdIndustrySetText 768 5
+CmdIndustrySetProduction 256 5
+CmdSetCompanyManagerFace 0 6
+CmdSetCompanyColour 0 6
+CmdIncreaseLoan 0 2
+CmdDecreaseLoan 0 2
+CmdSetCompanyMaxLoan 256 2
+CmdWantEnginePreview 0 3
+CmdEngineCtrl 256 3
+CmdRenameVehicle 0 5
+CmdRenameEngine 1 5
+CmdRenameCompany 0 6
+CmdRenamePresident 0 6
+CmdRenameStation 0 5
+CmdMoveStationName 0 5
+CmdRenameDepot 0 5
+CmdPlaceSign 256 5
+CmdRenameSign 256 5
+CmdMoveSign 256 5
+CmdTurnRoadVeh 2048 3
+CmdPause 1025 7
+CmdBuyCompany 0 2
+CmdFoundTown 288 0
+CmdRenameTown 257 5
+CmdDoTownAction 2048 0
+CmdTownCargoGoal 256 5
+CmdTownGrowthRate 256 5
+CmdTownRating 256 5
+CmdTownSetText 768 5
+CmdExpandTown 256 0
+CmdDeleteTown 4 0
+CmdPlaceHouse 256 5
+CmdOrderRefit 2048 4
+CmdCloneOrder 2048 4
+CmdClearArea 32 0
+CmdMoneyCheat 1028 8
+CmdChangeBankBalance 256 2
+CmdBuildCanal 8 0
+CmdCreateSubsidy 256 5
+CmdCompanyCtrl 1154 7
+CmdCompanyAllowListCtrl 1024 7
+CmdCustomNewsItem 768 5
+CmdCreateGoal 768 5
+CmdRemoveGoal 256 5
+CmdSetGoalDestination 768 5
+CmdSetGoalText 768 5
+CmdSetGoalProgress 768 5
+CmdSetGoalCompleted 768 5
+CmdGoalQuestion 768 5
+CmdGoalQuestionAnswer 256 5
+CmdCreateStoryPage 768 5
+CmdCreateStoryPageElement 768 5
+CmdUpdateStoryPageElement 768 5
+CmdSetStoryPageTitle 768 5
+CmdSetStoryPageDate 256 5
+CmdShowStoryPage 256 5
+CmdRemoveStoryPage 256 5
+CmdRemoveStoryPageElement 256 5
+CmdScrollViewport 256 5
+CmdStoryPageButton 256 5
+CmdLevelLand 56 0
+CmdBuildLock 8 0
+CmdBuildSignalTrack 8 0
+CmdRemoveSignalTrack 8 0
+CmdGiveMoney 0 2
+CmdChangeSetting 1025 7
+CmdChangeCompanySetting 1024 6
+CmdSetAutoReplace 0 3
+CmdCloneVehicle 32 1
+CmdStartStopVehicle 2048 3
+CmdMassStartStopVehicle 0 3
+CmdAutoreplaceVehicle 0 3
+CmdDepotSellAllVehicles 0 1
+CmdDepotMassAutoReplace 0 1
+CmdCreateGroup 0 4
+CmdDeleteGroup 0 4
+CmdAlterGroup 0 5
+CmdAddVehicleGroup 0 4
+CmdAddSharedVehicleGroup 0 4
+CmdRemoveAllVehiclesGroup 0 4
+CmdSetGroupFlag 0 4
+CmdSetGroupLivery 0 4
+CmdMoveOrder 2048 4
+CmdChangeTimetable 0 4
+CmdBulkChangeTimetable 0 4
+CmdSetVehicleOnTime 0 4
+CmdAutofillTimetable 0 4
+CmdSetTimetableStart 0 4
+CmdOpenCloseAirport 0 4
+CmdCreateLeagueTable 768 5
+CmdCreateLeagueTableElement 768 5
+CmdUpdateLeagueTableElementData 768 5
+CmdUpdateLeagueTableElementScore 768 5
+CmdRemoveLeagueTableElement 256 5
+%%
+0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36
+37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69
+70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95 96 97 98 99 100 101
+102 103 104 105 106 107 108 109 110 111 112 113 114 115 116 117 118 119 120 121 122 123 124 125 126
+127 128 129 130 131 132 133 134 135 136 137 138 139 140 141 142 143 144

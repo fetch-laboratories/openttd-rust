@@ -13,7 +13,4 @@ struct OpenTTDNetworkSocketSync;
 /** Defined in network_command_table.h, which only the C++ that fills or copies it includes. */
 struct OpenTTDNetworkCommandServices;
 const OpenTTDNetworkCommandServices &GetRustNetworkCommandServices() noexcept;
-extern "C" {
-void openttd_rust_network_send_command(uint8_t cmd, uint32_t err_msg, uint8_t callback, uint8_t company, OpenTTDByteSpan data);
-}
 #endif /* RUST_NETWORK_COMMAND_FFI_H */

@@ -152,7 +152,6 @@ fn animation_table(shared: &'static crate::services::Services) -> crate::animate
                 commands: std::ptr::null(),
                 cost: std::ptr::null(),
             }),
-            ..crate::test_tables::TOWN_LEAVES
         }),
     }
 }

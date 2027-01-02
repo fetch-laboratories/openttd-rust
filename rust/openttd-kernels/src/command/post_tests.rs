@@ -4,10 +4,7 @@
 use super::{
     CommandPosting, PostedCommand, Posting, RecursiveCommandCounter, do_unwinding, is_top_level,
 };
-use crate::command_type::{
-    CommandFlag, CommandFlags, CommandPauseLevel, CommandType, Commands, DoCommandFlag,
-    DoCommandFlags,
-};
+use crate::command_type::{CommandPauseLevel, Commands, DoCommandFlag, DoCommandFlags};
 use crate::company_type::Owner;
 use crate::depot_type::DepotID;
 use crate::direction_type::DiagDirection;
@@ -46,14 +43,6 @@ use std::cell::{Cell, RefCell};
 const TILE: TileIndex = TileIndex::from_base(5 * 64 + 3);
 /// The middle of that tile in the middle of the main view, of 2560 by 1920 at this zoom.
 const SCROLLED: &str = "scroll to -1024 -384";
-
-/// `{CommandFlag::Deity}`, the flag this test's current company needs.
-extern "C" fn flags(_: u8) -> u16 {
-    CommandFlags::from_element(CommandFlag::Deity).base()
-}
-extern "C" fn other_management(_: u8) -> u8 {
-    CommandType::OtherManagement.to_underlying()
-}
 
 #[cfg(test)] // tools/test-kernel-state.py reads this file without its parent.
 thread_local! {
@@ -115,7 +104,6 @@ extern "C" fn native_callback(
     index: u8,
     cmd: u8,
     result: *const CommandCost,
-    tile: u32,
     args: ByteSpan,
     results: ByteSpan,
 ) {
@@ -123,7 +111,7 @@ extern "C" fn native_callback(
     assert_eq!(results.size, 0);
     log_texts();
     let succeeded = (FAKE_COMMAND_COSTS.success)(result);
-    log(format!("callback {index} {cmd} {tile} {succeeded}"));
+    log(format!("callback {index} {cmd} {succeeded}"));
 }
 extern "C" fn command() -> &'static CommandServices {
     COMMAND.get().unwrap()
@@ -169,9 +157,6 @@ fn install() {
     });
     COMPANY.set(Some(companies));
     COMMAND.set(Some(leak(CommandServices {
-        command_flags: flags,
-        command_type: other_management,
-        command_valid: crate::test_tables::const_true1,
         company,
         cost: &FAKE_COMMAND_COSTS,
         finance,
@@ -259,7 +244,6 @@ fn post(target: ViewportScrollTarget) -> (bool, Vec<String>) {
 fn a_local_post_shows_its_result_and_then_calls_back() {
     install();
     let cmd = Commands::CMD_SCROLL_VIEWPORT.to_underlying();
-    let tile = TILE.base();
     assert_eq!(
         post(ViewportScrollTarget::VST_EVERYONE),
         (
@@ -267,7 +251,7 @@ fn a_local_post_shows_its_result_and_then_calls_back() {
             vec![
                 "reset object".to_owned(),
                 SCROLLED.to_owned(),
-                format!("callback 18 {cmd} {tile} true"),
+                format!("callback 18 {cmd} true"),
             ]
         )
     );
@@ -276,10 +260,7 @@ fn a_local_post_shows_its_result_and_then_calls_back() {
         post(unknown),
         (
             false,
-            vec![
-                "error 48 80".to_owned(),
-                format!("callback 18 {cmd} {tile} false"),
-            ]
+            vec!["error 48 80".to_owned(), format!("callback 18 {cmd} false")]
         )
     );
     crate::gfx_func::screen::set_shift_pressed(true);
@@ -338,7 +319,7 @@ struct AddsCost {
     tile: TileIndex,
     amount: i64,
 }
-crate::endian_buffer::command_args!(CMD_MONEY_CHEAT: AddsCost { tile, amount });
+crate::endian_buffer::command_args!(CMD_PLACE_SIGN: AddsCost { tile, amount });
 impl PostedCommand for AddsCost {
     fn proc(&self, out: Cost<'_>, _: DoCommandFlags) -> Self::Results {
         out.add_cost(self.amount);
@@ -350,8 +331,7 @@ impl PostedCommand for AddsCost {
 fn a_local_post_shows_its_cost_before_it_calls_back() {
     install();
     crate::viewport::testing::bind();
-    let cmd = Commands::CMD_MONEY_CHEAT.to_underlying();
-    let tile = TILE.base();
+    let cmd = Commands::CMD_PLACE_SIGN.to_underlying();
     let pt = crate::landscape::remap_coords(48, 80, 0);
     let income = AddsCost {
         tile: TILE,
@@ -367,7 +347,7 @@ fn a_local_post_shows_its_cost_before_it_calls_back() {
         LOG.take(),
         [
             format!("text {:?} {msg:?}", (pt.x, pt.y)),
-            format!("callback 18 {cmd} {tile} true"),
+            format!("callback 18 {cmd} true"),
         ]
     );
 }

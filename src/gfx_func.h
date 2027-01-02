@@ -533,13 +533,6 @@ inline void SetAnimatedMouseCursor(std::span<const AnimCursor> table) { openttd_
 inline uint8_t GetCharacterWidth(FontSize size, char32_t key) { return openttd_rust_get_character_width(size, key); }
 
 /**
- * Return the maximum width of single digit.
- * @param size  Font of the digit
- * @return Width of the digit.
- */
-inline uint8_t GetDigitWidth(FontSize size = FS_NORMAL) { return openttd_rust_get_digit_width(size); }
-
-/**
  * Get height of a character for a given font size.
  * @param size Font size to get height of
  * @return     Height of characters in the given font (pixels)
