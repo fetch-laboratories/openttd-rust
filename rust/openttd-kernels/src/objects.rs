@@ -359,10 +359,6 @@ impl<'a> Ctx<'a> {
     fn company(self) -> &'a crate::company::Services {
         table(self.s.company)
     }
-    /// `Company::Get(index)`.
-    fn company_get(self, index: CompanyID) -> crate::company::CompanyRef {
-        crate::company::CompanyRef::get(self.company().identity, index)
-    }
     /// `&t->statues` of the town `t`.
     #[allow(unsafe_code, reason = "the address of a live town's field")]
     fn statues(t: *mut Town) -> *mut crate::company_type::CompanyMask {
@@ -543,7 +539,7 @@ pub(crate) fn build_object(
     if owner == Owner::OWNER_NONE {
         o.set_colour(random_func::random().to_le_bytes()[0]);
     } else {
-        let company = c.company_get(owner);
+        let company = crate::company::CompanyRef::get(owner);
         o.set_colour(get_company_recolour_offset(
             company,
             LiveryScheme::LS_DEFAULT,
@@ -587,7 +583,7 @@ pub(crate) fn build_object(
             crate::water::Flood::new(&map, water).clear_neighbour_non_flooding_states(t);
         }
         if map.has_tile_water_ground(t) {
-            water.invalidate_water_region(c.shared, t);
+            crate::water::WaterServices::invalidate_water_region(c.shared, t);
         }
         let wc = if map.is_water_tile(t) {
             map.get_water_class(t)
@@ -601,7 +597,7 @@ pub(crate) fn build_object(
         {
             // SAFETY: `Company::Get(owner)->infrastructure` of a live company.
             unsafe {
-                CompanyInfrastructure::add_water(CompanyInfrastructure::get(c.shared, owner), 1);
+                CompanyInfrastructure::add_water(CompanyInfrastructure::get(owner), 1);
             }
             crate::company_gui::dirty_company_infrastructure_windows(owner);
         }
@@ -738,9 +734,9 @@ pub(crate) fn update_object_colours(
 #[expect(unsafe_code, reason = "the export and its caller's live object table")]
 pub unsafe extern "C" fn openttd_rust_object_colours(
     s: *const ObjectServices,
-    c: *mut crate::company_base::Company,
+    c: *const crate::company_base::Company,
 ) {
-    let c = crate::company::CompanyRef(c);
+    let c = crate::company::CompanyRef(c.cast_mut());
     // SAFETY: The caller passes the installed table.
     update_object_colours(unsafe { &*s }, c, c.index());
 }
@@ -1098,7 +1094,7 @@ fn cmd_build_object(c: Ctx<'_>, costs: Costs<'_>, flags: DoCommandFlags, args: &
         }
 
         ObjectType::OBJECT_HQ => {
-            let company = c.company_get(current_company());
+            let company = crate::company::CompanyRef::get(current_company());
             let location_of_hq = company.location_of_hq();
             if location_of_hq != TileIndex::INVALID_TILE {
                 // Don't relocate HQ on the same location.
@@ -1137,7 +1133,7 @@ fn cmd_build_object(c: Ctx<'_>, costs: Costs<'_>, flags: DoCommandFlags, args: &
     }
 
     // Don't allow building more objects if the company has reached its limit.
-    let company = crate::company::CompanyRef::get_if_valid(c.company().identity, current_company());
+    let company = crate::company::CompanyRef::get_if_valid(current_company());
     let build_object_limit = company.map(build_object_limit);
     if let Some(limit) = build_object_limit
         && crate::bitmath_func::gb(load(limit), 16, 16) < build_object_size
@@ -1229,15 +1225,12 @@ fn cmd_build_object_area(
         return cost.error(StringID::INVALID_STRING_ID);
     }
 
-    let mut money = {
-        let commands = c.commands();
-        crate::company::get_available_money_for_command(commands.finance)
-    };
+    let mut money = crate::company::get_available_money_for_command();
     cost.set(0);
     last_error.error(StringID::INVALID_STRING_ID);
     let mut had_success = false;
 
-    let company = crate::company::CompanyRef::get_if_valid(c.company().identity, current_company());
+    let company = crate::company::CompanyRef::get_if_valid(current_company());
     let mut limit = company.map_or(i32::MAX, |company| {
         crate::bitmath_func::gb(load(build_object_limit(company)), 16, 16).cast_signed()
     });
@@ -1412,7 +1405,7 @@ fn clear_tile_object(
 
     match r#type {
         ObjectType::OBJECT_HQ => {
-            let company = c.company_get(map.owner(tile));
+            let company = crate::company::CompanyRef::get(map.owner(tile));
             if flags.test(DoCommandFlag::Execute) {
                 // reset HQ position
                 company.set_location_of_hq(TileIndex::INVALID_TILE);
@@ -1945,14 +1938,8 @@ pub(crate) fn change_tile_owner_object(
         if map.get_water_class(tile) == WaterClass::Canal {
             // SAFETY: `Company::Get(owner)->infrastructure` of live companies.
             unsafe {
-                CompanyInfrastructure::add_water(
-                    CompanyInfrastructure::get(c.shared, old_owner),
-                    u32::MAX,
-                );
-                CompanyInfrastructure::add_water(
-                    CompanyInfrastructure::get(c.shared, new_owner),
-                    1,
-                );
+                CompanyInfrastructure::add_water(CompanyInfrastructure::get(old_owner), u32::MAX);
+                CompanyInfrastructure::add_water(CompanyInfrastructure::get(new_owner), 1);
             }
         }
     } else if r#type == ObjectType::OBJECT_STATUE {

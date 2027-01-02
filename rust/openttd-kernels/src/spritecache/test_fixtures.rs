@@ -19,7 +19,7 @@ use crate::base_media_graphics::GraphicsSet;
 use crate::engine::{self, Lifecycle};
 use crate::engine_type::EngineID;
 use crate::fileio_func::fixture::TestSearchPaths;
-use crate::language::{choose_language, languages, read_language_pack};
+use crate::language::{initialize_language_packs, languages, read_language_pack};
 use crate::pool::{NativeOps, PoolConfig, PoolCore, PoolDescriptor};
 use crate::sprites::{
     PALETTE_TO_DARK_BLUE, PALETTE_TO_WHITE, SPR_ASCII_SPACE, SPR_ASCII_SPACE_BIG,
@@ -263,10 +263,6 @@ fn publish_test_shared_services() -> &'static crate::services::Services {
     let shared: &'static crate::services::Services = leak(crate::services::Services {
         map: map_storage,
         revision: test_revision,
-        snow_line_support: crate::snow_line::Support {
-            create: crate::test_tables::unreachable0,
-            destroy: crate::test_tables::noop1,
-        },
         sprite_groups: test_sprite_groups,
         ..crate::test_tables::SHARED
     });
@@ -603,8 +599,8 @@ pub(crate) fn install_languages(dir: &TestDir, stems: &[&str]) {
         .expect("strgen compile_language");
         dir.write(&format!("lang/{stem}.lng"), &compiled);
     }
-    let chosen = choose_language(b"english.lng", Some(b"en_GB")).expect("english language");
-    assert!(read_language_pack(chosen), "read english.lng");
+    crate::strings::set_config_language_file(b"english.lng");
+    initialize_language_packs();
 }
 
 /// Switch the loaded language pack to `isocode` without checking missing glyphs.

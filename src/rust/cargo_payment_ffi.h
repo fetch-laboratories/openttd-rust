@@ -11,7 +11,6 @@
 #include "service_defaults.hpp"
 #include <cstdint>
 struct OpenTTDVehicle;
-struct OpenTTDCompanyFinanceServices;
 struct OpenTTDVehicleServices;
 struct OpenTTDSubsidyServices;
 struct OpenTTDIndustryResolverServices;

@@ -345,7 +345,7 @@ pub(crate) fn cmd_build_vehicle(
                     );
                 }
             }
-            crate::company::CompanyRef::get(b.shared, record.owner())
+            crate::company::CompanyRef::get(record.owner())
                 .freeunits(record.r#type())
                 .use_id(record.unitnumber());
         }

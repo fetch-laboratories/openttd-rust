@@ -33,18 +33,8 @@ public:
 	/** Get the simplified filename of the opened file: its name without the SubDirectory or extension in lower case. */
 	std::string_view GetSimplifiedFilename() const { return RustBytesView(this->simplified_filename); }
 
-	size_t GetPos() const { return openttd_rust_random_access_file_get_pos(*this); }
 	size_t GetStartPos() const { return this->start_pos; }
 	size_t GetEndPos() const { return this->end_pos; }
-	void SeekTo(size_t pos, int mode) { openttd_rust_random_access_file_seek_to(*this, pos, mode); }
-	bool AtEndOfFile() const { return openttd_rust_random_access_file_at_end(*this) != 0; }
-
-	uint8_t ReadByte() { return openttd_rust_random_access_file_read_byte(*this); }
-	uint16_t ReadWord() { return openttd_rust_random_access_file_read_word(*this); }
-	uint32_t ReadDword() { return openttd_rust_random_access_file_read_dword(*this); }
-
-	void ReadBlock(void *ptr, size_t size) { openttd_rust_random_access_file_read_block(*this, static_cast<uint8_t *>(ptr), size); }
-	void SkipBytes(size_t n) { openttd_rust_random_access_file_skip_bytes(*this, n); }
 };
 
 #endif /* RANDOM_ACCESS_FILE_TYPE_H */

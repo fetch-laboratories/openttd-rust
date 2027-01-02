@@ -271,17 +271,11 @@ fn set_year_engine_aging_stops_value(year: CalendarYear) {
 
 /// `for (Company *c : Company::Iterate())`. The next company is looked up after `body`
 /// returns, from the index after the visited one, as the pool's iterator steps.
-fn companies(s: &Services, mut body: impl FnMut(CompanyRef)) {
-    let identity = s.identity();
-    crate::company_identity::companies(identity, |c| {
+fn companies(_s: &Services, mut body: impl FnMut(CompanyRef)) {
+    crate::company_identity::companies(|c| {
         body(c);
         true
     });
-}
-
-/// `Company::Get(company)`.
-fn company_get(s: &Services, company: CompanyID) -> CompanyRef {
-    CompanyRef::get(s.identity(), company)
 }
 
 /// `for (const Vehicle *v : Vehicle::Iterate())`.
@@ -683,7 +677,7 @@ fn invalidate_build_toolbar(r#type: VehicleType) {
 /// `EnableEngineForCompany`: allows engine `eid` to be used by a company `company`.
 fn enable_engine_for_company(s: &Services, eid: EngineID, company: CompanyID) {
     let e = get(s.capabilities, eid);
-    let c = CompanyRef::get(s.identity(), company);
+    let c = CompanyRef::get(company);
 
     e.set_company_avail(*e.company_avail().set(company));
     if e.r#type() == VehicleType::VEH_TRAIN {
@@ -709,7 +703,7 @@ fn enable_engine_for_company(s: &Services, eid: EngineID, company: CompanyID) {
 /// `DisableEngineForCompany`: forbids engine `eid` to be used by a company `company`.
 fn disable_engine_for_company(s: &Services, eid: EngineID, company: CompanyID) {
     let e = get(s.capabilities, eid);
-    let c = CompanyRef::get(s.identity(), company);
+    let c = CompanyRef::get(company);
 
     e.set_company_avail(*e.company_avail().reset(company));
     if e.r#type() == VehicleType::VEH_TRAIN {
@@ -996,9 +990,7 @@ fn cmd_engine_ctrl(s: &Services, out: &mut CommandCost, flags: DoCommandFlags, c
         return crate::command_func::cmd_error(out);
     }
 
-    if !is_valid_id(s.capabilities, engine_id)
-        || !crate::company_base::is_valid_id(s.shared(), company_id)
-    {
+    if !is_valid_id(s.capabilities, engine_id) || !crate::company_base::is_valid_id(company_id) {
         return crate::command_func::cmd_error(out);
     }
 
@@ -1289,7 +1281,7 @@ pub fn is_engine_buildable(
 
     if r#type == VehicleType::VEH_TRAIN && company != CompanyID::OWNER_DEITY {
         /* Check if the rail type is available to this company */
-        let c = company_get(s, company);
+        let c = CompanyRef::get(company);
         if !get_all_compatible_rail_types(e.rail_veh_info().railtypes()).any_of(c.avail_railtypes())
         {
             return false;
@@ -1297,7 +1289,7 @@ pub fn is_engine_buildable(
     }
     if r#type == VehicleType::VEH_ROAD && company != CompanyID::OWNER_DEITY {
         /* Check if the road type is available to this company */
-        let c = company_get(s, company);
+        let c = CompanyRef::get(company);
         if !get_road_type_info(e.road_veh_info().roadtype())
             .powered_roadtypes()
             .any(c.avail_roadtypes())

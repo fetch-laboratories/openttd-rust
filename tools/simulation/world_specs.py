@@ -313,6 +313,8 @@ WORLDS: dict[str, World] = {
         | {f"changed/signal_{kind}": 1 for kind in ("entry", "exit", "combo")}
         | {
             "work/tram": 1,
+            "work/tram-dead-end": 1,
+            "work/reserve-convert": 1,
             "work/convert": 1,
             "work/replace": 1,
             "work/crossing": 1,

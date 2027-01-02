@@ -210,10 +210,10 @@ pub fn set_station_rating_been_used(val: bool) {
 #[must_use]
 pub fn change_company_cheat(mut new_value: i32, change_direction: i32) -> i32 {
     let s = shared();
-    let pool_size = company_base::get_pool_size(s);
+    let pool_size = company_base::get_pool_size();
     while (new_value.cast_unsigned() as usize) < pool_size {
         let cid = CompanyID::from_base(new_value.cast_unsigned() as u8);
-        if company_base::is_valid_id(s, cid) {
+        if company_base::is_valid_id(cid) {
             let company_services = (command_post::services().session)().company();
             company::set_local_company(company_services, cid);
             return i32::from(local_company(s).base());

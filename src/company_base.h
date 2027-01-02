@@ -41,9 +41,6 @@ struct CompanyInfrastructure {
 	auto operator<=>(const CompanyInfrastructure &) const = default;
 };
 
-using CompanyPool = RustPool<Company, CompanyID, 1>;
-extern CompanyPool _company_pool;
-
 /** The finance members of a company, a member of its Rust record. */
 struct CompanyFinances {
 	Money money = 0; ///< Money owned by the company.
@@ -72,32 +69,41 @@ struct CompanyFinances {
 #include "abi-record-company_record.h"
 
 extern "C" {
-OpenTTDCompanyRecord *OPENTTD_RUST_CALL openttd_rust_company_record_new();
-void OPENTTD_RUST_CALL openttd_rust_company_record_delete(OpenTTDCompanyRecord *);
-uint8_t openttd_rust_company_allow_list_contains(const OpenTTDCompanyRecord *, OpenTTDByteSpan);
+RustPoolCore *openttd_rust_company_pool();
 }
 
+struct Company;
+
+/** The pool of companies: Rust's (`company_base::COMPANY_POOL`), read in place. */
+inline const RustPoolView<Company, CompanyID> _company_pool{openttd_rust_company_pool()};
+
 /**
- * A company of the pool. Its members are its record's (`OpenTTDCompanyRecord`), which this owns
- * and binds at its index for its life.
+ * A company of the pool. The members are the Rust record's (`OpenTTDCompanyRecord` in
+ * `company_base::COMPANY_POOL`); this adds no data.
  */
-struct Company : CompanyPool::PoolItem<&_company_pool> {
-	OpenTTDCompanyRecord *const record; ///< The Rust record of the members, owned.
+struct Company : OpenTTDCompanyRecord {
+	Company() = delete;
+	Company(const Company &) = delete;
+	Company &operator=(const Company &) = delete;
+	Company(Company &&) = delete;
+	Company &operator=(Company &&) = delete;
 
-	Company(StringID name_1 = {}, bool is_ai = false);
-	~Company();
+	OpenTTDCompanyRecord &Record() { return *this; }
+	const OpenTTDCompanyRecord &Record() const { return *this; }
+	CompanyFinances &Finances() { return this->finances; }
+	const CompanyFinances &Finances() const { return this->finances; }
 
-	OpenTTDCompanyRecord &Record() { return *this->record; }
-	const OpenTTDCompanyRecord &Record() const { return *this->record; }
-	CompanyFinances &Finances() { return this->record->finances; }
-	const CompanyFinances &Finances() const { return this->record->finances; }
+	static inline bool CanAllocateItem(size_t count = 1)
+	{
+		return openttd_rust_pool_can_allocate(openttd_rust_company_pool(), count) != 0;
+	}
 
-	/**
-	 * Check whether the given public key is contained in the company's allow list.
-	 * @param key The key to look for.
-	 * @return \c true when the key has been found, otherwise \c false.
-	 */
-	bool AllowsPublicKey(std::string_view key) const { return openttd_rust_company_allow_list_contains(this->record, {reinterpret_cast<const uint8_t *>(key.data()), key.size()}) != 0; }
+	static inline bool IsValidID(auto index) { return _company_pool.IsValidID(GetRawIndex(index)); }
+	static inline Company *Get(auto index) { return _company_pool.Get(GetRawIndex(index)); }
+	static inline Company *GetIfValid(auto index) { return _company_pool.GetIfValid(GetRawIndex(index)); }
+	static inline size_t GetPoolSize() { return _company_pool.GetPoolSize(); }
+	static inline size_t GetNumItems() { return _company_pool.GetNumItems(); }
+	static inline RustPoolView<Company, CompanyID>::IterateWrapper Iterate(size_t from = 0) { return _company_pool.Iterate(from); }
 
 	/**
 	 * Is this company a valid company, controlled by the computer (a NoAI program)?
@@ -107,7 +113,7 @@ struct Company : CompanyPool::PoolItem<&_company_pool> {
 	static inline bool IsValidAiID(auto index)
 	{
 		const Company *c = Company::GetIfValid(index);
-		return c != nullptr && c->Record().is_ai;
+		return c != nullptr && c->is_ai;
 	}
 
 	/**
@@ -119,7 +125,7 @@ struct Company : CompanyPool::PoolItem<&_company_pool> {
 	static inline bool IsValidHumanID(auto index)
 	{
 		const Company *c = Company::GetIfValid(index);
-		return c != nullptr && !c->Record().is_ai;
+		return c != nullptr && !c->is_ai;
 	}
 
 	/**
@@ -131,11 +137,16 @@ struct Company : CompanyPool::PoolItem<&_company_pool> {
 	 */
 	static inline bool IsHumanID(auto index)
 	{
-		return !Company::Get(index)->Record().is_ai;
+		return !Company::Get(index)->is_ai;
 	}
 
-	static void PostDestructor(size_t index);
+private:
+	static constexpr size_t GetRawIndex(size_t index) { return index; }
+	template <typename T> requires std::is_base_of_v<PoolIDBase, T>
+	static constexpr size_t GetRawIndex(const T &index) { return index.base(); }
 };
+
+static_assert(sizeof(Company) == sizeof(OpenTTDCompanyRecord) && alignof(Company) == alignof(OpenTTDCompanyRecord));
 
 #define _cur_company_tick_index (*openttd_rust_company_tick())
 

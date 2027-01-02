@@ -76,11 +76,9 @@ const OpenTTDWaterGroundServices &GetRustWaterGroundServices() noexcept
 	static const OpenTTDWaterGroundServices services{
 		.aircraft = &GetRustAircraftLeaves(),
 		.commands = &GetRustCommandServices(),
-		.company = &GetRustCompanyServices(),
 		.rail_commands = &GetRustRailCommandServices(),
 		.road = &GetRustRoadLeaves(),
 		.train = &GetTrainServices(),
-		.water_regions = openttd_rust_water_regions,
 	};
 	return services;
 }

@@ -31,16 +31,3 @@ extern "C" const OpenTTDEffectCreationServices *GetRustEffectCreationServices() 
 	return &services;
 }
 [[maybe_unused]] static const bool _rust_effects_bound = (openttd_rust_effect_bind(GetRustEffectCreationServices()), true);
-
-/**
- * Create an effect vehicle above a particular location.
- * @param x The x location on the map.
- * @param y The y location on the map.
- * @param z The offset from the ground.
- * @param type The type of effect vehicle.
- * @return The effect vehicle.
- */
-EffectVehicle *CreateEffectVehicleAbove(int x, int y, int z, EffectVehicleType type)
-{
-	return static_cast<EffectVehicle *>(VehicleFromRecord(openttd_rust_effect_create_above(x, y, z, type)));
-}

@@ -212,11 +212,6 @@ fn debug_no_longer_available() {
     });
 }
 
-/// `Company::IsValidAiID(index)`.
-fn is_valid_ai_id(index: CompanyID) -> bool {
-    crate::company_base::is_valid_ai_id(crate::command_post::company(), index)
-}
-
 /// `SaveReal_AIPL`: the row of company `index`.
 fn save_real_aipl(services: &OpenTTDSaveLoadServices, index: CompanyID) -> Status {
     let mut config = crate::ai_config::get_config(index, ScriptSettingSource::SSS_FORCE_GAME);
@@ -233,7 +228,7 @@ fn save_real_aipl(services: &OpenTTDSaveLoadServices, index: CompanyID) -> Statu
 
     sl_object(services, std::ptr::null_mut(), &ai_company_desc())?;
 
-    if !is_valid_ai_id(index) {
+    if !crate::company_base::is_valid_ai_id(index) {
         return Ok(());
     }
 
@@ -256,7 +251,7 @@ impl AiplChunkHandler {
     /// The row of `index` in the menu or on a network client: its running data is read and
     /// dropped.
     fn load_empty_row(services: &OpenTTDSaveLoadServices, index: CompanyID) -> Status {
-        if is_valid_ai_id(index) {
+        if crate::company_base::is_valid_ai_id(index) {
             sl_object(services, std::ptr::null_mut(), &ai_running_desc())?;
             crate::script_instance::load_empty(services)?;
         }
@@ -365,7 +360,7 @@ impl RustChunkHandler for AiplChunkHandler {
 
             Self::load_config(index);
 
-            if !is_valid_ai_id(index) {
+            if !crate::company_base::is_valid_ai_id(index) {
                 continue;
             }
 

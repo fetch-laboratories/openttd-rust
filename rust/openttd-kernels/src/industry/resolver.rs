@@ -18,8 +18,8 @@
 //! `ResolverServices` bundles shared `Services`, `TileServices`, the town index,
 //! unhandled-callback reporting, and hooks (`existing_town`, `make_town`) for C++-built objects
 //! holding an optional town scope, backing the `extern "C"` exports
-//! (`openttd_rust_storage_industry`, `openttd_rust_industry_*`,
-//! `openttd_rust_industries_scope_new`, `openttd_rust_industry_tile_*`). `IndustrySpec` and
+//! (`openttd_rust_industry_*`, `openttd_rust_industries_scope_new`,
+//! `openttd_rust_industry_tile_*`). `IndustrySpec` and
 //! `IndustryTileSpec` (`crate::industrytype`) and `GRFFile` (`crate::newgrf`) records live in
 //! Rust and are viewed in place by C++; C++-constructed resolver objects (bridged via
 //! `NativeTownHolder`) stay native.
@@ -538,7 +538,7 @@ pub(crate) fn industries_get_variable(
             let mut colours = 0_u8;
             let mut is_ai = false;
 
-            if let Some(c) = crate::company::CompanyRef::get_if_valid(s.shared(), founder) {
+            if let Some(c) = crate::company::CompanyRef::get_if_valid(founder) {
                 is_ai = c.is_ai();
                 colours = crate::company_base::get_company_recolour_offset(
                     c,
@@ -953,20 +953,6 @@ pub(crate) unsafe fn store_psa(c: ResolverContext, pos: u32, value: i32) {
     };
 
     psa.store_value(pos, value);
-}
-
-/// `IndustriesScopeResolver::StorePSA`, for the C++ scope resolver.
-///
-/// # Safety
-/// As [`store_psa`].
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_storage_industry(
-    c: *const ResolverContext,
-    pos: u32,
-    value: i32,
-) {
-    // SAFETY: the caller's contract.
-    unsafe { store_psa(*c, pos, value) }
 }
 
 /// # Safety

@@ -234,27 +234,6 @@ inline bool IsDockTile(Tile t)
 }
 
 /**
- * Is tile \a t a buoy tile?
- * @param t Tile to check
- * @pre IsTileType(t, MP_STATION)
- * @return \c true if the tile is a buoy
- */
-inline bool IsBuoy(Tile t)
-{
-	return GetStationType(t) == StationType::Buoy;
-}
-
-/**
- * Is tile \a t a buoy tile?
- * @param t Tile to check
- * @return \c true if the tile is a buoy
- */
-inline bool IsBuoyTile(Tile t)
-{
-	return IsTileType(t, MP_STATION) && IsBuoy(t);
-}
-
-/**
  * Is tile \a t an hangar tile?
  * @param t Tile to check
  * @return \c true if the tile is an hangar
@@ -262,60 +241,6 @@ inline bool IsBuoyTile(Tile t)
 inline bool IsHangarTile(Tile t)
 {
 	return IsTileType(t, MP_STATION) && IsHangar(t);
-}
-
-/**
- * Set the reservation state of the rail station
- * @pre HasStationRail(t)
- * @param t the station tile
- * @param b the reservation state
- */
-inline void SetRailStationReservation(Tile t, bool b)
-{
-	assert(HasStationRail(t));
-	AssignBit(t.m6(), 2, b);
-}
-
-/**
- * Make the given tile a station tile.
- * @param t the tile to make a station tile
- * @param o the owner of the station
- * @param sid the station to which this tile belongs
- * @param st the type this station tile
- * @param section the StationGfx to be used for this tile
- * @param wc The water class of the station
- */
-inline void MakeStation(Tile t, Owner o, StationID sid, StationType st, uint8_t section, WaterClass wc = WaterClass::Invalid)
-{
-	SetTileType(t, MP_STATION);
-	SetTileOwner(t, o);
-	SetWaterClass(t, wc);
-	SetDockingTile(t, false);
-	t.m2() = sid.base();
-	t.m3() = 0;
-	t.m4() = 0;
-	t.m5() = section;
-	SB(t.m6(), 2, 1, 0);
-	SB(t.m6(), 3, 4, to_underlying(st));
-	SB(t.m6(), 7, 1, 0);
-	t.m7() = 0;
-	t.m8() = 0;
-}
-
-/**
- * Make the given tile a rail station tile.
- * @param t the tile to make a rail station tile
- * @param o the owner of the station
- * @param sid the station to which this tile belongs
- * @param a the axis of this tile
- * @param section the StationGfx to be used for this tile
- * @param rt the railtype of this tile
- */
-inline void MakeRailStation(Tile t, Owner o, StationID sid, Axis a, uint8_t section, RailType rt)
-{
-	MakeStation(t, o, sid, StationType::Rail, section + a);
-	SetRailType(t, rt);
-	SetRailStationReservation(t, false);
 }
 
 #endif /* STATION_MAP_H */

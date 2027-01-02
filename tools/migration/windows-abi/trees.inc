@@ -22,11 +22,7 @@ static void Trees()
 	OpenTTDSharedServices shared{};
 	_current_company = CompanyID::Begin();
 	shared.local_company = []() noexcept -> uint8_t { return 0; };
-	/* No company: an empty company pool. */
-	static const RustPoolDescriptor no_companies{};
-	static const RustPoolDescriptor *const no_companies_address = &no_companies;
 	static OpenTTDCompanyIdentityServices identity{};
-	identity.pool = &no_companies_address;
 	shared.company_identity = []() noexcept -> const OpenTTDCompanyIdentityServices * { return &identity; };
 	static const OpenTTDMovementServices movement{};
 	shared.movement = &movement;

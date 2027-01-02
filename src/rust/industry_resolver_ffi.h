@@ -36,7 +36,6 @@ struct OpenTTDIndustryResolverServices {
 };
 const OpenTTDIndustryResolverServices &GetIndustryResolverServices() noexcept;
 extern "C" {
-void openttd_rust_storage_industry(const OpenTTDIndustryResolverContext *, uint32_t, int32_t);
 uint32_t openttd_rust_industry_variable(const OpenTTDIndustryResolverContext *, const OpenTTDResolverObject *, uint8_t, uint32_t, bool *, const OpenTTDIndustryResolverServices *);
 uint32_t openttd_rust_industry_tile_variable(const OpenTTDIndustryResolverContext *, const OpenTTDResolverObject *, uint8_t, uint32_t, bool *, const OpenTTDIndustryResolverServices *);
 uint32_t openttd_rust_industry_tile_random(const OpenTTDIndustryResolverContext *, const OpenTTDIndustryResolverServices *);

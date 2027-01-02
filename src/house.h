@@ -96,15 +96,6 @@ inline RustVector<HouseSpec> &_house_specs = *openttd_rust_house_specs();
 inline HouseSpec &_house_spec_empty = *openttd_rust_house_spec_empty();
 
 /**
- * Get a reference to all HouseSpecs.
- * @return Reference to vector of all HouseSpecs.
- */
-inline RustVector<HouseSpec> &GetHouseSpecs()
-{
-	return _house_specs;
-}
-
-/**
  * Get the spec for a house ID.
  * @param house_id The ID of the house.
  * @return The HouseSpec associated with the ID.
@@ -115,27 +106,6 @@ inline HouseSpec *GetHouseSpec(size_t house_id)
 	assert(house_id < NUM_HOUSES);
 	if (house_id >= _house_specs.size()) return &_house_spec_empty;
 	return &_house_specs[house_id];
-}
-
-/**
- * Gets the index of a spec.
- * @param spec The spec.
- * @return The index.
- */
-inline HouseID GetHouseIndex(const HouseSpec *spec)
-{
-	return static_cast<HouseID>(spec - _house_specs.items);
-}
-
-/**
- * Do HouseID translation for NewGRFs.
- * @param hid the HouseID to get the override for.
- * @return the HouseID to actually work with.
- */
-inline HouseID GetTranslatedHouseID(HouseID hid)
-{
-	const HouseSpec *hs = GetHouseSpec(hid);
-	return hs->grf_prop.override_id == INVALID_HOUSE_ID ? hid : hs->grf_prop.override_id;
 }
 
 #endif /* HOUSE_H */

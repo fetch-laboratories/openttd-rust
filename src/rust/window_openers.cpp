@@ -3,7 +3,6 @@
 #include "../stdafx.h"
 #include "../ai/ai_gui.hpp"
 #include "../game/game_gui.hpp"
-#include "../gui.h"
 #include "../house.h"
 #include "../industry_type.h"
 #include "../newgrf_config.h"

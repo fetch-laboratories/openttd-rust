@@ -30,9 +30,6 @@ enum NetworkVehicleType : uint8_t {
 	NETWORK_VEH_END
 };
 
-#include "abi-record-network_type.h"
-/* NetworkCompanyStats, simple calculated statistics of a company, is defined in Rust (network_server.rs). */
-
 /**
  * Game type the server can be using.
  * Used on the network protocol to communicate with Game Coordinator.

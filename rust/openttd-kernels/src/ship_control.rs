@@ -237,12 +237,6 @@ impl<'a> Tables<'a> {
             side,
         ))
     }
-    /// The company table, through base maintenance.
-    #[allow(unsafe_code)]
-    fn company(&self) -> &crate::company::Services {
-        // SAFETY: Base maintenance names the shared static command and company tables.
-        unsafe { &*((*(*(*self.vs.maintenance).transaction).commands).company)() }
-    }
 }
 
 /// `GetEffectiveWaterClass`: determine the effective `WaterClass` for a ship travelling on
@@ -295,9 +289,9 @@ fn find_closest_ship_depot(t: &Tables<'_>, v: VehicleRef, max_distance: u32) -> 
     let max_region_distance = (max_distance / WATER_REGION_EDGE_LENGTH.cast_unsigned())
         .wrapping_add(1)
         .cast_signed();
-    // SAFETY: The shared table returns the static water table, whose service returns the
-    // current map's region owner. `&mut` is formed only for each `water_regions` call.
-    let regions = unsafe { &*(t.ss.water_services)() }.regions();
+    // `water_regions::regions()` returns the current map's region owner. `&mut` is formed only for
+    // each `water_regions` call.
+    let regions = crate::water_regions::regions();
     let mut search = DepotSearch::take();
     search.visited_patch_hashes.clear();
     search.patches_to_search.clear();
@@ -368,9 +362,7 @@ fn find_closest_ship_depot(t: &Tables<'_>, v: VehicleRef, max_distance: u32) -> 
 /// `CheckIfShipNeedsService`.
 #[allow(unsafe_code)]
 fn check_if_ship_needs_service(t: &Tables<'_>, v: Ship) {
-    let company = t.company();
-    let defaults =
-        crate::company::CompanyRef::get(company.identity, v.v.owner()).vehicle_defaults();
+    let defaults = crate::company::CompanyRef::get(v.v.owner()).vehicle_defaults();
     if read_field!(defaults, servint_ships) == 0
         || !maintenance::needs_automatic_servicing(v.v, t.vs)
     {
@@ -475,7 +467,6 @@ pub(crate) fn on_new_economy_day(v: VehicleRef, vs: &VehicleServices, shared: &S
     v.v.set_running_ticks(0);
 
     crate::company::subtract_money_from_company_fract(
-        t.company().finance,
         v.v.owner(),
         cost,
         ExpensesType::EXPENSES_SHIP_RUN,
@@ -1276,8 +1267,7 @@ pub(crate) unsafe fn cmd_build_ship(
 
         v.set_state(TrackBits::TRACK_BIT_DEPOT);
 
-        let identity = tables.company().identity;
-        let defaults = crate::company::CompanyRef::get(identity, company).vehicle_defaults();
+        let defaults = crate::company::CompanyRef::get(company).vehicle_defaults();
         v.v.set_service_interval(read_field!(defaults, servint_ships));
         v.v.set_date_of_last_service(crate::timer_game_common::economy_date());
         v.v.set_date_of_last_service_newgrf(crate::timer_game_common::calendar_date());
@@ -1294,7 +1284,9 @@ pub(crate) unsafe fn cmd_build_ship(
         {
             v.v.set_vehicle_flag(crate::base_consist::VehicleFlag::BuiltAsPrototype, true);
         }
-        v.v.set_service_interval_is_percent(base.interval_is_percent(company));
+        v.v.set_service_interval_is_percent(
+            crate::vehicle_transactions::TransactionServices::interval_is_percent(company),
+        );
 
         crate::newgrf_vehicle::invalidate_newgrf_cache_of_chain(v.v);
 

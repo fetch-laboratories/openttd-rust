@@ -52,7 +52,6 @@ use crate::viewport::placing::reset_object_to_place;
 use crate::waypoint_base::WaypointRef;
 use crate::window_func::invalidate_window_data;
 use crate::window_type::{WindowClass, WindowNumber};
-use crate::witness as w;
 use crate::zoom_type::ZOOM_BASE;
 
 /// `InvalidateWindowData(WC_WAYPOINT_VIEW, wp->index)`.
@@ -423,9 +422,6 @@ impl Ctx<'_> {
                 best = wp;
             }
         }
-        if !best.is_null() {
-            w::hit(w::WAYPOINT_REUSE);
-        }
         best
     }
     /// `IsValidTileForWaypoint`: check whether the given tile is suitable for a
@@ -669,7 +665,7 @@ impl Ctx<'_> {
             make_default_name(&crate::map_func::World::new(self.shared), WaypointRef(wp));
         }
         update_virt_coord(self.shared, wp);
-        let infrastructure = CompanyInfrastructure::get(self.shared, base_station_base::owner(wp));
+        let infrastructure = CompanyInfrastructure::get(base_station_base::owner(wp));
         let id = base_station_base::index(wp);
         let world = crate::map_func::World::new(self.shared);
         let mut tile = start_tile;
@@ -934,7 +930,7 @@ impl Ctx<'_> {
                 CompanyInfrastructure::add_station(
                     {
                         if infrastructure_ptr.is_null() {
-                            infrastructure_ptr = CompanyInfrastructure::get(self.shared, owner);
+                            infrastructure_ptr = CompanyInfrastructure::get(owner);
                         }
                         infrastructure_ptr
                     },
@@ -947,7 +943,6 @@ impl Ctx<'_> {
     }
     /// `CmdBuildBuoy`: build a buoy.
     fn cmd_build_buoy(&self, call: WaypointCall<'_>, args: CmdBuildBuoy) {
-        w::hit(w::WAYPOINT_BUILD_BUOY);
         let (cost, ret, flags, tile) = (call.cost, call.ret, call.flags, args.tile);
         let world = crate::map_func::World::new(self.shared);
         if tile == 0 || !world.has_tile_water_ground(tile) {
@@ -1027,20 +1022,16 @@ impl Ctx<'_> {
         tile: TileIndex,
         flags: DoCommandFlags,
     ) {
-        w::hit(w::WAYPOINT_REMOVE_BUOY);
         /* XXX: strange stuff, allow clearing as invalid company when clearing landscape */
-        if !crate::company_base::is_valid_id(self.shared, current_company())
+        if !crate::company_base::is_valid_id(current_company())
             && !flags.test(DoCommandFlag::Bankrupt)
         {
             return cost.error(StringID::INVALID_STRING_ID);
         }
         let world = crate::map_func::World::new(self.shared);
         let wp = Waypoint::get_by_tile(&world, tile);
-        if self.has_station_in_use(base_station_base::index(wp), false, current_company()) {
+        if super::has_station_in_use(base_station_base::index(wp), false, current_company()) {
             return cost.error(STR_ERROR_BUOY_IS_IN_USE);
-        }
-        if flags.test(DoCommandFlag::Bankrupt) {
-            w::hit(w::WAYPOINT_BANKRUPT);
         }
         /* remove the buoy if there is a ship on tile when company goes bankrupt... */
         if !flags.test(DoCommandFlag::Bankrupt) {

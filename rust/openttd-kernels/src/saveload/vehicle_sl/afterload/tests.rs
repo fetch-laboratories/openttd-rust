@@ -19,7 +19,7 @@ use crate::engine::Lifecycle;
 use crate::engine::records::{AircraftVehicleInfo, RailVehicleInfo, RoadVehicleInfo, VehicleInfo};
 use crate::map_func::fixture::TestMap;
 use crate::order_type::DestinationID;
-use crate::orders::{Leaves as Orders, Order, OrderList, openttd_rust_order_list_new};
+use crate::orders::{Leaves as Orders, Order, fixture::TestOrderLists};
 use crate::road_type::RoadTypes;
 use crate::services::Services;
 use crate::station_service::loading_vehicles_push_back;
@@ -491,14 +491,8 @@ fn phase_2_deletes_the_second_ufo_of_one_road_vehicle_and_goes_on() {
 
 #[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
 thread_local! {
-    static LISTS: RefCell<Vec<*mut OrderList>> = const { RefCell::new(Vec::new()) };
     static ORDERS: Cell<*const Orders> = const { Cell::new(std::ptr::null()) };
     static COMPANY: Cell<*const crate::company::Services> = const { Cell::new(std::ptr::null()) };
-}
-extern "C" fn allocate_list() -> *mut OrderList {
-    let list = openttd_rust_order_list_new(0);
-    LISTS.with_borrow_mut(|lists| lists.push(list));
-    list
 }
 extern "C" fn orders_table() -> *const Orders {
     ORDERS.get()
@@ -542,17 +536,8 @@ fn list_tables(vehicles: &Vehicles) -> &'static VehicleServices {
         orders: orders_table,
         ..*base
     });
-    let lists = leak(crate::pool::fixture::TestPool::<
-        crate::order_type::OrderListID,
-        OrderList,
-        crate::orders::NativeOrderList,
-    >::new(
-        crate::order_type::OrderListID::End.base() as usize
-    ));
     ORDERS.set(leak(Orders {
-        allocate_list,
         base: vs,
-        pool: lists.descriptor_slot(),
         scheduler: base.scheduler(),
         ..tt::ORDERS
     }));
@@ -565,15 +550,15 @@ fn list_tables(vehicles: &Vehicles) -> &'static VehicleServices {
 /// engine types that name no train engine.
 #[test]
 fn a_shared_chain_without_a_list_gets_one_empty_list() {
+    let _lists = TestOrderLists::new();
     let vehicles = Vehicles::new();
     let _codec = TestCodec::new(SaveLoadVersion(104));
-    let companies = TestCompanies::new().leak();
+    let mut companies = TestCompanies::new();
     companies.add(OWNER, |c| {
         c.settings.vehicle.servint_trains = 150;
         c.settings.vehicle.servint_ispercent = true;
     });
-    let _identity =
-        crate::test_kit::install_company_identity(companies.identity(&tt::COMPANY_IDENTITY));
+    let _identity = crate::test_kit::install_company_identity(&tt::COMPANY_IDENTITY);
     let vs = list_tables(&vehicles);
 
     let trains: Vec<_> = [(1, 150), (0, 150), (9, 99), (1, 150)]
@@ -591,11 +576,10 @@ fn a_shared_chain_without_a_list_gets_one_empty_list() {
 
     assert_eq!(after_load_vehicles_phase1(vs, true), Ok(()));
 
-    let lists = LISTS.take();
+    let lists: Vec<_> = orders::iterate_lists().collect();
     let [list] = lists[..] else {
         panic!("one list, not {}", lists.len());
     };
-    let list = orders::OrderListRef::of(list);
     for v in &trains[..3] {
         assert_eq!(orders::order_list(*v), Some(list));
     }

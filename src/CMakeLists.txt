@@ -17,13 +17,11 @@ add_subdirectory(misc)
 add_subdirectory(network)
 add_subdirectory(newgrf)
 add_subdirectory(os)
-add_subdirectory(pathfinder)
 add_subdirectory(saveload)
 add_subdirectory(spriteloader)
 add_subdirectory(table)
 add_subdirectory(tests)
 add_subdirectory(timer)
-add_subdirectory(video)
 add_subdirectory(widgets)
 
 add_files(
@@ -36,8 +34,6 @@ add_files(
     animated_tile_map.h
     articulated_vehicles.cpp
     articulated_vehicles.h
-    autoreplace.cpp
-    autoreplace_base.h
     autoreplace_cmd.cpp
     autoreplace_cmd.h
     autoreplace_type.h
@@ -71,7 +67,6 @@ add_files(
     console_func.h
     console_internal.h
     console_type.h
-    crashlog.cpp
     currency.cpp
     currency.h
     debug.cpp
@@ -131,7 +126,6 @@ add_files(
     group_cmd.cpp
     group_cmd.h
     group_type.h
-    gui.h
     heightmap.h
     hotkeys.h
     house.h
@@ -155,7 +149,6 @@ add_files(
     rust/settings_services.cpp
     rust/services.cpp
     rust/witness.cpp
-    rust/video_driver_ffi.h
     rust/vehicle_services.cpp
     rust/vehicle_services.h
     rust/vehicle_ffi.h
@@ -286,7 +279,6 @@ add_files(
     road.h
     road_cmd.cpp
     road_cmd.h
-    road_func.h
     road_map.cpp
     road_map.h
     road_type.h
@@ -365,12 +357,10 @@ add_files(
     town.h
     town_cmd.cpp
     town_cmd.h
-    town_map.h
     town_type.h
     townname.cpp
     townname_func.h
     townname_type.h
-    track_func.h
     track_type.h
     train.h
     train_cmd.cpp
@@ -381,7 +371,6 @@ add_files(
     tree_map.h
     tunnel_map.cpp
     tunnel_map.h
-    tunnelbridge.h
     tunnelbridge_cmd.cpp
     tunnelbridge_cmd.h
     tunnelbridge_map.h

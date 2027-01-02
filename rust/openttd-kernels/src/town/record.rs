@@ -488,17 +488,6 @@ pub(crate) unsafe fn get_cached_name(t: *mut Town) -> ByteSpan {
     }
 }
 
-/// [`get_cached_name`], for C++.
-///
-/// # Safety
-/// As [`get_cached_name`].
-#[expect(unsafe_code, reason = "an export over the live record")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_town_cached_name(t: *mut Town) -> ByteSpan {
-    // SAFETY: The caller's contract.
-    unsafe { get_cached_name(t) }
-}
-
 /// `Town::FillCachedName`.
 ///
 /// # Safety
@@ -626,7 +615,7 @@ mod tests {
         const FIRST: &[u8] = b"Fort Wenfingburg Springs";
         const SECOND: &[u8] = b"Invenville";
         // SAFETY: The pool's live town, to which no reference is held at any call.
-        let name = |t| news::bytes(unsafe { openttd_rust_town_cached_name(t) });
+        let name = |t| news::bytes(unsafe { get_cached_name(t) });
         let towns = TestTowns::new();
         let t = towns.add_at(17, |t| {
             t.townnametype = SPECSTR_TOWNNAME_START.base() as u16;

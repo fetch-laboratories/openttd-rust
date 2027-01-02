@@ -37,12 +37,13 @@ use std::collections::VecDeque;
 use std::sync::atomic::{AtomicU8, AtomicU32, Ordering::Relaxed};
 
 use crate::peer::Order;
+use crate::sdl_events::{SDL_EVENT_SIZE, encode_key_event, encode_text_input_event};
 
 /// Rounds a game may run on after the last instruction, which should have ended it.
 const ROUNDS_AFTER_END: u32 = 600;
 
 /// The bytes of an `SDL_Event`.
-pub type EventBytes = [u8; 56];
+pub type EventBytes = [u8; SDL_EVENT_SIZE];
 
 /// An input event.
 #[derive(Clone, Debug, PartialEq)]
@@ -125,18 +126,8 @@ impl Event {
                 scancode,
                 keycode,
                 modifiers,
-            } => {
-                let kind: u32 = if *down { 0x300 } else { 0x301 }; // SDL_KEYDOWN, SDL_KEYUP
-                put(0, &kind.to_le_bytes());
-                put(12, &[u8::from(*down)]);
-                put(16, &u32::from(*scancode).to_le_bytes());
-                put(20, &keycode.to_le_bytes());
-                put(24, &modifiers.to_le_bytes());
-            }
-            Self::Text(text) => {
-                put(0, &0x303_u32.to_le_bytes()); // SDL_TEXTINPUT
-                put(12, text.as_bytes());
-            }
+            } => return encode_key_event(*down, *scancode, *keycode, *modifiers),
+            Self::Text(text) => return encode_text_input_event(text),
             Self::Quit => put(0, &0x100_u32.to_le_bytes()), // SDL_QUIT
         }
         bytes

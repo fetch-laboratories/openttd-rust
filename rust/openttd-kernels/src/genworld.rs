@@ -1255,15 +1255,11 @@ mod tests {
                 set_local_company_id,
                 ..crate::test_tables::SHARED
             }));
-            let finance: &'static _ = Box::leak(Box::new(crate::company::FinanceServices {
-                ..crate::test_tables::FINANCE
-            }));
             let identity: &'static _ = Box::leak(Box::new(crate::company_identity::Services {
                 groups: crate::test_tables::groups_over_one_vehicle(0).0,
                 ..crate::test_tables::COMPANY_IDENTITY
             }));
             let company: &'static _ = Box::leak(Box::new(crate::company::Services {
-                finance,
                 identity,
                 shared,
                 ..crate::test_tables::COMPANY

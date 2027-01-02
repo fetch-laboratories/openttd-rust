@@ -4,7 +4,6 @@
 #include "rail.h"
 #include "rail_cmd.h"
 #include "road.h"
-#include "road_func.h"
 #include "road_cmd.h"
 #include "clear_map.h"
 #include "landscape.h"

@@ -193,7 +193,7 @@ impl PostedCommand for CmdIndustrySetExclusivity {
 pub(crate) fn cmd_industry_set_exclusivity(
     flags: DoCommandFlags,
     args: CmdIndustrySetExclusivity,
-    s: &Shared,
+    _s: &Shared,
 ) -> bool {
     if !deity() {
         return false;
@@ -205,7 +205,7 @@ pub(crate) fn cmd_industry_set_exclusivity(
     if company_id != Owner::OWNER_NONE
         && company_id != Owner::INVALID_OWNER
         && company_id != Owner::OWNER_DEITY
-        && !crate::company_base::is_valid_id(s, company_id)
+        && !crate::company_base::is_valid_id(company_id)
     {
         return false;
     }

@@ -33,7 +33,6 @@ use crate::tile_type::{TileIndex, TileType};
 use crate::timer_game_tick::TOWN_GROWTH_TICKS;
 use crate::town_type::{MAX_LENGTH_TOWN_NAME_CHARS, RATING_INITIAL, TownExpandMode, TownID};
 use crate::tree_map::TreeGround;
-use crate::witness as w;
 use std::cell::OnceCell;
 
 use crate::error::{WarningLevel, show_error_message};
@@ -171,7 +170,6 @@ impl<'a> Founding<'a> {
         check_surrounding: bool,
     ) -> Option<crate::strings_type::StringID> {
         let world = crate::map_func::World::new(self.shared);
-        w::hit(w::TOWN_PLACEMENT);
         // Check if too close to the edge of map.
         if self.map().distance_from_edge(tile, world.size_y()) < 12 {
             return Some(STR_ERROR_TOO_CLOSE_TO_EDGE_OF_MAP_SUB);
@@ -238,7 +236,6 @@ impl<'a> Founding<'a> {
         layout: TownLayout,
     ) -> TileIndex {
         let world = crate::map_func::World::new(self.shared);
-        w::hit(w::TOWN_COAST);
         let mut coast = self.spiral(&world, tile, 40);
         while !coast.is_end() {
             let at = self.map().tile_xy(coast.x, coast.y);
@@ -276,13 +273,6 @@ impl<'a> Founding<'a> {
         reason = "the int remainder of t->index % TOWN_GROWTH_TICKS is stored into grow_counter"
     )]
     unsafe fn do_create_town(&self, town: *mut Town, args: &DoCreateTown) {
-        w::hit(w::TOWN_GENERATED);
-        if args.manual {
-            w::hit(w::TOWN_MANUAL);
-        }
-        if args.layout == TownLayout::TL_2X2_GRID || args.layout == TownLayout::TL_3X3_GRID {
-            w::hit(w::TOWN_GRID);
-        }
         let previous = super::generating_exchange(true);
         // SAFETY: Immediate canonical field writes; no borrow spans callbacks.
         unsafe {
@@ -387,7 +377,6 @@ impl<'a> Founding<'a> {
         }
         let mut i = x.wrapping_mul(4);
         loop {
-            w::hit(w::TOWN_GROWTH);
             engine.grow_town(
                 super::index(town),
                 TownExpandMode::Buildings | TownExpandMode::Roads,
@@ -505,7 +494,6 @@ impl<'a> Founding<'a> {
                 // need to check again when assertions are enabled.
                 native_assert!(world.assertions() => TOWN_POOL.can_allocate(1));
             }
-            w::hit(w::TOWN_RETRY);
             attempts = attempts.wrapping_sub(1);
             if attempts == 0 {
                 break;
@@ -568,12 +556,11 @@ pub fn default_towns_for_map_size() -> u32 {
     unsafe { Founding::new(crate::command_post::town_founding()) }.get_default_towns_for_map_size()
 }
 
-/// `town_cmd.cpp::GetDefaultTownsForMapSize`.
-/// # Safety
-/// The immutable native tables and their pointed-to services remain live for this synchronous call.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_town_default_number(s: *const FoundingServices) -> u32 {
-    unsafe { Founding::new(&*s) }.get_default_towns_for_map_size()
+/// `town_cmd.cpp::GetDefaultTownsForMapSize` over explicit tables, for tests.
+#[cfg(test)]
+pub(super) unsafe fn default_towns_for_map_size_with(s: &FoundingServices) -> u32 {
+    // SAFETY: Caller's live founding table.
+    unsafe { Founding::new(s) }.get_default_towns_for_map_size()
 }
 
 /// The tables and the road context of one `CmdFoundTown` invocation.
@@ -664,12 +651,6 @@ pub(crate) unsafe fn cmd_found_town(
     }
     let editor = crate::session::game_mode() == GameMode::GM_EDITOR;
     let company = current_company();
-    if editor {
-        w::hit(w::TOWN_EDITOR);
-    }
-    if company == CompanyID::OWNER_DEITY {
-        w::hit(w::TOWN_DEITY);
-    }
     // Some things are allowed only in the scenario editor and for game scripts.
     if !editor && company != CompanyID::OWNER_DEITY {
         let setting = settings_game().economy.found_town.get();
@@ -690,7 +671,6 @@ pub(crate) unsafe fn cmd_found_town(
         // SAFETY: `par` lives for the call; no scratch set is given.
         if !unsafe { names::verify_town_name(townnameparts, &raw const par, std::ptr::null_mut()) }
         {
-            w::hit(w::TOWN_DUPLICATE);
             out.error(STR_ERROR_NAME_MUST_BE_UNIQUE);
             return (0, TownID::Invalid);
         }
@@ -701,7 +681,6 @@ pub(crate) unsafe fn cmd_found_town(
         }
         // SAFETY: The caller's text lives for the call.
         if !unsafe { names::is_unique_town_name(text) } {
-            w::hit(w::TOWN_DUPLICATE);
             out.error(STR_ERROR_NAME_MUST_BE_UNIQUE);
             return (0, TownID::Invalid);
         }
@@ -725,10 +704,7 @@ pub(crate) unsafe fn cmd_found_town(
     out.expense_money(ExpensesType::EXPENSES_OTHER, cost);
     // Create the town.
     if execute {
-        if out.get_cost() > {
-            let command = unsafe { &*f.s.command };
-            crate::company::get_available_money_for_command(command.finance)
-        } {
+        if out.get_cost() > crate::company::get_available_money_for_command() {
             let extra_money = out.get_cost();
             out.expense_money(ExpensesType::EXPENSES_OTHER, 0);
             return (extra_money, TownID::Invalid);
@@ -815,22 +791,6 @@ fn found_town_news(current: CompanyID, town: TownID, tile: Tile) {
     crate::ai::broadcast_new_event(&ScriptEvent::town_founded(town), CompanyID::Invalid);
     crate::game::new_event(&ScriptEvent::town_founded(town));
 }
-/// # Safety
-/// As `generate_towns`.
-#[expect(unsafe_code, reason = "C ABI export calling generate_towns")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_town_generate_abi(
-    s: *const FoundingServices,
-    road: *const crate::road_cmd::CommandContext,
-    layout: TownLayout,
-    has_number: bool,
-    number: u32,
-) -> u8 {
-    let context = FoundTownContext { s, road };
-    let number = has_number.then_some(number);
-    // SAFETY: This function's contract; `s` and `road` remain live for the call.
-    u8::from(unsafe { generate_towns(context, layout, number) }.unwrap_or(false))
-}
 /// Generate towns for the Scenario Editor Random Towns button or world generation.
 /// `number == None` uses the game settings (`town_cmd.cpp::GenerateTowns`).
 /// # Safety
@@ -872,7 +832,6 @@ pub(crate) unsafe fn generate_towns(
     // may have 2 or 3 cities, instead of always 3.
     let larger_towns = settings_game().economy.larger_towns.get();
     let city_random_offset = if larger_towns == 0 {
-        w::hit(w::TOWN_NO_CITIES);
         0
     } else {
         random_func::random() % u32::from(larger_towns)
@@ -979,7 +938,6 @@ pub(crate) unsafe fn cmd_rename_town(
     let CmdRenameTown { town_id, text } = cmd;
     let execute = flags.test(DoCommandFlag::Execute);
     let f = unsafe { Founding::new(s) };
-    w::hit(w::TOWN_RENAME);
     let town = TOWN_POOL.get_if_valid(town_id);
     crate::command_func::cmd_error(out);
     let Some(town) = town else {
@@ -991,7 +949,6 @@ pub(crate) unsafe fn cmd_rename_town(
         }
         // SAFETY: The caller's text lives for the call.
         if !unsafe { names::is_unique_town_name(text) } {
-            w::hit(w::TOWN_DUPLICATE);
             out.error(STR_ERROR_NAME_MUST_BE_UNIQUE);
             return;
         }

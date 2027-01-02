@@ -68,12 +68,24 @@ def scenarios(soak: bool) -> list[Scenario]:
             ],
             "ticks": 14 * 31 * core.TICKS_PER_DAY,
         },
+        {
+            "name": "companies-bankrupt-rail",
+            "kind": "save",
+            "companies": "bankrupt-rail",
+            "short_checkpoint": True,
+            "save": str(ROOT / "migration/saves/world-busy-grown.sav"),
+            "console": ["unpause"],
+            "ticks": 10,
+        },
     ]
     return items
 
 
 def uses_ai(scenario: Scenario) -> bool:
-    return "companies" in scenario and scenario["companies"] != "recession"
+    return "companies" in scenario and scenario["companies"] not in (
+        "recession",
+        "bankrupt-rail",
+    )
 
 
 def install(scenario: Scenario, run_dir: Path) -> None:
@@ -240,11 +252,65 @@ def _prepare_identity_reload(
     }
 
 
+def _prepare_bankrupt(
+    scenario: Scenario, job: core.Job, result: core.Result
+) -> Scenario:
+    """Bankrupt Company 2 on world-busy-grown across rail, signals, crossings, bridges and tunnels."""
+    folder = job.out / scenario["name"] / "input"
+    folder.mkdir(parents=True, exist_ok=True)
+    source = Path(scenario["save"])
+    date = rows(source, "DATE")[0]
+    next_date = date["date"] + 4
+    next_econ = date["economy_date"] + 4
+    changes: dict[str, dict[int, dict[str, Any]]] = {
+        "DATE": {
+            0: {
+                "date": next_date,
+                "economy_date": next_econ,
+                "date_fract": 73,
+                "economy_date_fract": 73,
+                "days_since_last_month": date["days_since_last_month"] + 4,
+            }
+        },
+        "LGRJ": {
+            i: {"join_date": v["join_date"] + 365}
+            for i, v in rows(source, "LGRJ").items()
+        },
+        "PATS": {0: {"difficulty.max_no_competitors": 0}},
+        "PLYR": {
+            0: {"is_ai": 0},
+            1: {"is_ai": 0},
+            2: {
+                "money": -1_000_000,
+                "current_loan": 300_000,
+                "max_loan": 300_000,
+                "months_of_bankruptcy": 9,
+                "is_ai": 0,
+            },
+            3: {"is_ai": 0},
+        },
+    }
+    target = folder / "bankrupt-rail-input.sav"
+    record = patch(source, target, changes)
+    cleared = set_ai_slots(target.read_bytes(), {i: EMPTY_AI for i in range(4)})
+    target.write_bytes(cleared)
+    record["sha256"] = hashlib.sha256(cleared).hexdigest()
+    core.findings(result)["company_input"] = record
+    return {**scenario, "save": str(target)}
+
+
+DIRECT_PREPARE = {
+    "fallback-name": _prepare_random_draw,
+    "recession": _prepare_random_draw,
+    "bankrupt-rail": _prepare_bankrupt,
+}
+
+
 def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
     if "companies" not in scenario:
         return scenario
-    if scenario["companies"] in ("fallback-name", "recession"):
-        return _prepare_random_draw(scenario, job, result)
+    if handler := DIRECT_PREPARE.get(scenario["companies"]):
+        return handler(scenario, job, result)
     folder = job.out / scenario["name"] / "input"
     folder.mkdir(parents=True, exist_ok=True)
     source = Path(scenario["save"])
@@ -646,6 +712,45 @@ def _check_random_draw(
     }
 
 
+def _check_bankrupt(
+    scenario: Scenario,
+    run: core.Run,
+    mode: core.Mode | Literal["capture"],
+    role: str,
+    result: core.Result,
+) -> None:
+    del scenario
+    final = run["snapshots"][-1]
+    after = rows(final, "PLYR")
+    if 2 in after:
+        raise RuntimeError(f"{mode}/{role}: company 2 did not go bankrupt")
+    chunks = read_save(final)
+    mapt = chunks["MAPT"]["raw"]
+    mapo = chunks["MAPO"]["raw"]
+    # Filter MAPO owner checks to owned tile types (exclude MP_HOUSE=3, MP_VOID=7, MP_INDUSTRY=8).
+    leftover = sum(
+        1
+        for t, o in zip(mapt, mapo, strict=True)
+        if (t >> 4) not in (3, 7, 8) and (o & 0x1F) == 2
+    )
+    if leftover:
+        raise RuntimeError(
+            f"{mode}/{role}: company 2 retained {leftover} owned tiles after bankruptcy"
+        )
+    core.findings(result)[f"{mode}_{role}_bankrupt_rail"] = {
+        "companies": sorted(after),
+        "leftover_tiles": leftover,
+    }
+
+
+DIRECT_CHECK = {
+    "fallback-name": _check_random_draw,
+    "recession": _check_random_draw,
+    "identity-reload": _check_identity,
+    "bankrupt-rail": _check_bankrupt,
+}
+
+
 def check(
     scenario: Scenario,
     run: core.Run,
@@ -658,6 +763,9 @@ def check(
     if not run["snapshots"]:
         raise RuntimeError("company witness has no output save")
     operation = scenario["companies"]
+    if handler := DIRECT_CHECK.get(operation):
+        handler(scenario, run, mode, role, result)
+        return
     source, final = (
         Path(
             scenario.get("role_inputs", {}).get(role, {}).get("save")
@@ -665,12 +773,6 @@ def check(
         ),
         run["snapshots"][-1],
     )
-    if operation in ("fallback-name", "recession"):
-        _check_random_draw(scenario, run, mode, role, result)
-        return
-    if operation == "identity-reload":
-        _check_identity(scenario, run, mode, role, result)
-        return
     after = rows(final, "PLYR")
     if operation == "competitor-reload":
         core.findings(result)[f"{mode}_{role}_competitors"] = check_competitors(

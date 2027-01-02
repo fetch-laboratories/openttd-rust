@@ -65,10 +65,6 @@ thread_local! {
     static LOG: RefCell<Vec<Event>> = const { RefCell::new(Vec::new()) };
     static PROGRESS: Cell<usize> = const { Cell::new(0) };
     static ABORT_AT: Cell<usize> = const { Cell::new(0) };
-    /// The finance table's company pool: company 0 while a test gives it finances.
-    static FINANCE_POOL: Cell<*mut crate::test_kit::TestCompanies> = const { Cell::new(std::ptr::null_mut()) };
-    /// The shared table's company pool: company 0 while a test makes it valid.
-    static VALID_POOL: Cell<*mut crate::test_kit::TestCompanies> = const { Cell::new(std::ptr::null_mut()) };
     static COMMANDS: Cell<*const CommandServices> = const { Cell::new(std::ptr::null()) };
 }
 /// Log the draws since the last event, then `event`.
@@ -97,6 +93,7 @@ pub(crate) fn events() -> Vec<Event> {
 /// edges are off unless a test sets them.
 pub(crate) struct TestMap {
     _map: crate::map_func::fixture::TestMap,
+    _companies: crate::test_kit::TestCompanies,
 }
 impl Drop for TestMap {
     fn drop(&mut self) {
@@ -105,6 +102,7 @@ impl Drop for TestMap {
 }
 pub(crate) fn install(log_x: u32, kind: TileType, assertions: bool) -> TestMap {
     set_settings();
+    let companies = crate::test_kit::TestCompanies::new();
     let mut map = crate::map_func::fixture::TestMap::with_assertions(log_x, log_x, assertions);
     map.fill_tile_type(kind);
     BASE.set(map.base_mut_ptr());
@@ -112,7 +110,10 @@ pub(crate) fn install(log_x: u32, kind: TileType, assertions: bool) -> TestMap {
     PROGRESS.set(0);
     ABORT_AT.set(0);
     GAME.set(0, 0);
-    TestMap { _map: map }
+    TestMap {
+        _map: map,
+        _companies: companies,
+    }
 }
 #[expect(
     unsafe_code,
@@ -176,35 +177,19 @@ fn sound() {
 extern "C" fn record_assert(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
     log(Event::Assert);
 }
-/// `f` of this thread's leaked pool in `key`, made empty on first use.
-#[expect(unsafe_code, reason = "reborrows the thread's leaked pool")]
-fn with_pool<R>(
-    key: &'static std::thread::LocalKey<Cell<*mut crate::test_kit::TestCompanies>>,
-    f: impl FnOnce(&mut crate::test_kit::TestCompanies) -> R,
-) -> R {
-    if key.get().is_null() {
-        key.set(crate::test_kit::TestCompanies::new().leak());
-    }
-    // SAFETY: The thread's leaked pool, borrowed for this call only.
-    f(unsafe { &mut *key.get() })
-}
-/// Make company 0 valid in the shared table's pool, or not.
+/// Make company 0 valid in `COMPANY_POOL`, or not.
 fn set_company_valid(valid: bool) {
-    with_pool(&VALID_POOL, |pool| {
-        if valid {
-            pool.add(CompanyID::from_base(0), |_| {});
-        } else {
-            pool.remove(CompanyID::from_base(0));
-        }
-    });
+    if valid {
+        crate::test_kit::TestCompanies::set_live(CompanyID::from_base(0), |c| {
+            c.finances.tree_limit = u32::MAX;
+            c.finances.clear_limit = u32::MAX;
+        });
+    } else {
+        crate::test_kit::TestCompanies::remove_live(CompanyID::from_base(0));
+    }
 }
 extern "C" fn company_identity() -> *const crate::company_identity::Services {
-    #[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
-    thread_local! {
-        static IDENTITY: &'static crate::company_identity::Services =
-            with_pool(&VALID_POOL, |pool| pool.identity(&crate::test_tables::COMPANY_IDENTITY));
-    }
-    IDENTITY.with(|i| *i)
+    &crate::test_tables::COMPANY_IDENTITY
 }
 extern "C" fn water_services() -> *const crate::water::WaterServices {
     #[cfg(test)] // tools/test-kernel-state.py reads this file without its parent.
@@ -294,9 +279,6 @@ pub(crate) fn trees() -> Trees<'static> {
 
 fn commands(s: &'static Services) -> &'static CommandServices {
     Box::leak(Box::new(CommandServices {
-        finance: Box::leak(Box::new(crate::company::FinanceServices {
-            pool: with_pool(&FINANCE_POOL, |pool| pool.slot()),
-        })),
         shared: s,
         ..crate::test_tables::COMMANDS
     }))
@@ -339,29 +321,27 @@ fn set_mode(mode: GameMode) -> GameMode {
     crate::session::set_game_mode(mode);
     previous
 }
-/// Company 0's finances in the finance table's pool, with the limits, until the guard drops.
+/// Company 0's finances in `COMPANY_POOL`, with the limits, until the guard drops.
 fn finances(tree_limit: u32, clear_limit: u32) -> CompanyFinances {
-    let c = with_pool(&FINANCE_POOL, |pool| {
-        pool.add(CompanyID::from_base(0), |c| {
-            c.finances.tree_limit = tree_limit;
-            c.finances.clear_limit = clear_limit;
-        })
+    let c = crate::test_kit::TestCompanies::set_live(CompanyID::from_base(0), |c| {
+        c.finances.tree_limit = tree_limit;
+        c.finances.clear_limit = clear_limit;
     });
     CompanyFinances(c)
 }
-/// Company 0, present in the finance table's pool while this lives.
+/// Company 0, present in `COMPANY_POOL` while this lives.
 struct CompanyFinances(crate::company::CompanyRef);
 impl CompanyFinances {
     /// The company's tree limit.
     #[expect(unsafe_code, reason = "a field-sized load of the live record")]
     fn tree_limit(&self) -> u32 {
-        // SAFETY: The leaked record.
+        // SAFETY: The live pool record.
         unsafe { (*self.0.finances()).tree_limit }
     }
 }
 impl Drop for CompanyFinances {
     fn drop(&mut self) {
-        with_pool(&FINANCE_POOL, |pool| pool.remove(CompanyID::from_base(0)));
+        crate::test_kit::TestCompanies::remove_live(CompanyID::from_base(0));
     }
 }
 pub(crate) fn loop_settings(climate: LandscapeType, extra: ExtraTreePlacement) -> LoopSettings {

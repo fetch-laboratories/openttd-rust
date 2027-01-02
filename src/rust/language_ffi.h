@@ -3,10 +3,7 @@
 #ifndef RUST_LANGUAGE_FFI_H
 #define RUST_LANGUAGE_FFI_H
 #include "../language.h"
-#include "byte_span_ffi.h"
 extern "C" {
-const LanguageMetadata *openttd_rust_choose_language(OpenTTDByteSpan config_language_file, OpenTTDByteSpan locale);
-uint8_t openttd_rust_get_current_locale(const char *param, void (*sink)(void *target, const uint8_t *bytes, size_t length) noexcept, void *target);
 const LanguageMetadata *openttd_rust_get_language(uint8_t newgrflangid);
 uint8_t openttd_rust_language_is_reasonably_finished(const LanguagePackHeader &header);
 uint8_t openttd_rust_read_language_pack(const LanguageMetadata &lang);

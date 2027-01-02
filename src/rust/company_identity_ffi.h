@@ -12,7 +12,6 @@ struct OpenTTDCommandServices;
 struct OpenTTDEngineCapabilitiesServices;
 struct OpenTTDObjectServices;
 struct OpenTTDCompanyRecord;
-struct RustPoolDescriptor;
 #include "abi-table-company_identity.h"
 const OpenTTDCompanyIdentityServices &GetRustCompanyIdentityServices() noexcept;
 extern "C" {

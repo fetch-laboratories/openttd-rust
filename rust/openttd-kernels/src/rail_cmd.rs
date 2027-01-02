@@ -116,7 +116,6 @@ use crate::viewport::mark_tile_dirty_by_tile;
 use crate::window::installed::show_depot_window;
 use crate::window_func::invalidate_window_data;
 use crate::window_type::{WindowClass, WindowNumber};
-use crate::witness as w;
 
 crate::abi::service_table! {
     fn abi_service_table;
@@ -791,7 +790,6 @@ impl Ctx<'_> {
                     }
 
                     if !self.world.is_plain_rail(tile) {
-                        w::hit(w::RAIL_CMD_BUILD_NOT_PLAIN);
                         return self.landscape_clear(cost, flags, tile); // just get appropriate error message
                     }
 
@@ -829,7 +827,6 @@ impl Ctx<'_> {
                             return cost.error(STR_ERROR_MUST_REMOVE_SIGNALS_FIRST);
                         }
 
-                        w::hit(w::RAIL_CMD_BUILD_REMOVE_SIGNALS);
                         // The original's `track_it`.
                         for track_iter in Track::range(Track::TRACK_BEGIN, Track::TRACK_END) {
                             if self.world.has_track(tile, track_iter)
@@ -858,7 +855,6 @@ impl Ctx<'_> {
                         && !has_power_on_rail(railtype, self.world.get_rail_type(tile))
                     {
                         if has_power_on_rail(self.world.get_rail_type(tile), railtype) {
-                            w::hit(w::RAIL_CMD_BUILD_CONVERT);
                             self.convert_rail_command(
                                 ret,
                                 flags,
@@ -879,13 +875,12 @@ impl Ctx<'_> {
                     }
 
                     if flags.test(DoCommandFlag::Execute) {
-                        w::hit(w::RAIL_CMD_BUILD_RAIL);
                         self.world
                             .set_rail_ground_type(tile, RailGroundType::Barren);
                         let bits = self.world.get_track_bits(tile);
                         self.world.set_track_bits(tile, bits | trackbit);
                         let owner = self.world.owner(tile);
-                        let infrastructure = CompanyInfrastructure::get(self.shared, owner);
+                        let infrastructure = CompanyInfrastructure::get(owner);
                         // SAFETY: the company is live and serialized; the rail type indexes
                         // its infrastructure array.
                         unsafe {
@@ -969,7 +964,7 @@ impl Ctx<'_> {
                                 self.world.get_road_owner(tile, RoadTramType::RTT_TRAM);
                             /* Disallow breaking end-of-line of someone else
                              * so trams can still reverse on this tile. */
-                            if crate::company_base::is_valid_id(self.shared, tram_owner)
+                            if crate::company_base::is_valid_id(tram_owner)
                                 && has_exactly_one_bit(tram.to_underlying())
                             {
                                 self.command
@@ -1004,7 +999,6 @@ impl Ctx<'_> {
                             }
 
                             if flags.test(DoCommandFlag::Execute) {
-                                w::hit(w::RAIL_CMD_BUILD_CROSSING);
                                 self.world.make_road_crossing(
                                     tile,
                                     MakeRoadCrossing {
@@ -1039,19 +1033,19 @@ impl Ctx<'_> {
                                 // index its infrastructure arrays.
                                 unsafe {
                                     CompanyInfrastructure::add_rail(
-                                        CompanyInfrastructure::get(self.shared, current_company()),
+                                        CompanyInfrastructure::get(current_company()),
                                         railtype,
                                         LEVELCROSSING_TRACKBIT_FACTOR,
                                     );
                                 }
                                 dirty_company_infrastructure_windows(current_company());
                                 if num_new_road_pieces > 0
-                                    && crate::company_base::is_valid_id(self.shared, road_owner)
+                                    && crate::company_base::is_valid_id(road_owner)
                                 {
                                     // SAFETY: as above.
                                     unsafe {
                                         CompanyInfrastructure::add_road(
-                                            CompanyInfrastructure::get(self.shared, road_owner),
+                                            CompanyInfrastructure::get(road_owner),
                                             roadtype_road,
                                             num_new_road_pieces,
                                         );
@@ -1059,12 +1053,12 @@ impl Ctx<'_> {
                                     dirty_company_infrastructure_windows(road_owner);
                                 }
                                 if num_new_tram_pieces > 0
-                                    && crate::company_base::is_valid_id(self.shared, tram_owner)
+                                    && crate::company_base::is_valid_id(tram_owner)
                                 {
                                     // SAFETY: as above.
                                     unsafe {
                                         CompanyInfrastructure::add_road(
-                                            CompanyInfrastructure::get(self.shared, tram_owner),
+                                            CompanyInfrastructure::get(tram_owner),
                                             roadtype_tram,
                                             num_new_tram_pieces,
                                         );
@@ -1109,7 +1103,6 @@ impl Ctx<'_> {
             }
 
             if flags.test(DoCommandFlag::Execute) {
-                w::hit(w::RAIL_CMD_BUILD_CLEAR);
                 self.world
                     .make_rail_normal(tile, current_company(), trackbit, railtype);
                 if water_ground {
@@ -1127,7 +1120,7 @@ impl Ctx<'_> {
                 // infrastructure array.
                 unsafe {
                     CompanyInfrastructure::add_rail(
-                        CompanyInfrastructure::get(self.shared, current_company()),
+                        CompanyInfrastructure::get(current_company()),
                         railtype,
                         1,
                     );
@@ -1196,7 +1189,6 @@ impl Ctx<'_> {
                 cost.add_cost(rail_clear_cost(self.world.get_rail_type(tile)));
 
                 if flags.test(DoCommandFlag::Execute) {
-                    w::hit(w::RAIL_CMD_REMOVE_CROSSING);
                     crate::train::update_adjacent_level_crossing_tiles_on_level_crossing_removal(
                         self.train,
                         self.shared,
@@ -1216,7 +1208,7 @@ impl Ctx<'_> {
                     // infrastructure array.
                     unsafe {
                         CompanyInfrastructure::add_rail(
-                            CompanyInfrastructure::get(self.shared, owner),
+                            CompanyInfrastructure::get(owner),
                             self.world.get_rail_type(tile),
                             LEVELCROSSING_TRACKBIT_FACTOR.wrapping_neg(),
                         );
@@ -1267,7 +1259,6 @@ impl Ctx<'_> {
 
                 /* Charge extra to remove signals on the track, if they are there */
                 if self.world.has_signal_on_track(tile, track) {
-                    w::hit(w::RAIL_CMD_REMOVE_SIGNAL_CHARGE);
                     self.remove_single_signal_command(
                         ret,
                         flags,
@@ -1277,7 +1268,6 @@ impl Ctx<'_> {
                 }
 
                 if flags.test(DoCommandFlag::Execute) {
-                    w::hit(w::RAIL_CMD_REMOVE_RAIL);
                     if self.pbs.has_reserved_tracks(tile, trackbit) {
                         v = self.pbs.get_train_for_reservation(tile, track);
                         if v != Handle::NONE {
@@ -1287,7 +1277,7 @@ impl Ctx<'_> {
 
                     owner = self.world.owner(tile);
 
-                    let infrastructure = CompanyInfrastructure::get(self.shared, owner);
+                    let infrastructure = CompanyInfrastructure::get(owner);
                     // SAFETY: the company is live and serialized; the rail type indexes its
                     // infrastructure array.
                     unsafe {
@@ -1335,11 +1325,10 @@ impl Ctx<'_> {
 
         if flags.test(DoCommandFlag::Execute) {
             /* if we got that far, 'owner' variable is set correctly */
-            native_assert!(crate::company_base::is_valid_id(self.shared, owner));
+            native_assert!(crate::company_base::is_valid_id(owner));
 
             self.mark_tile_dirty_by_tile(tile);
             if crossing {
-                w::hit(w::RAIL_CMD_REMOVE_DIAGONAL_CROSSING);
                 /* crossing is set when only TRACK_BIT_X and TRACK_BIT_Y are set. As we
                  * are removing one of these pieces, we'll need to update signals for
                  * both directions explicitly, as after the track is removed it won't
@@ -1455,11 +1444,6 @@ impl Ctx<'_> {
         if !self.validate_auto_drag(&mut trackdir, tile, end_tile) {
             return total_cost.error(StringID::INVALID_STRING_ID);
         }
-        w::hit(if remove {
-            w::RAIL_CMD_DRAG_REMOVE
-        } else {
-            w::RAIL_CMD_DRAG_BUILD
-        });
 
         let mut had_success = false;
         last_error.error(StringID::INVALID_STRING_ID);
@@ -1502,7 +1486,6 @@ impl Ctx<'_> {
                         return total_cost.take(last_error);
                     }
                     if had_success {
-                        w::hit(w::RAIL_CMD_DRAG_OBSTACLE);
                         break; // Keep going if we haven't constructed any rail yet, skipping the start of the drag
                     }
                 }
@@ -1613,10 +1596,8 @@ impl Ctx<'_> {
 
         if flags.test(DoCommandFlag::Execute) {
             if rotate_existing_depot {
-                w::hit(w::RAIL_CMD_DEPOT_ROTATE);
                 self.world.set_rail_depot_exit_direction(tile, dir);
             } else {
-                w::hit(w::RAIL_CMD_DEPOT_BUILD);
                 let d = DepotRef::allocate(tile);
 
                 self.world
@@ -1627,7 +1608,7 @@ impl Ctx<'_> {
                 // infrastructure array.
                 unsafe {
                     CompanyInfrastructure::add_rail(
-                        CompanyInfrastructure::get(self.shared, current_company()),
+                        CompanyInfrastructure::get(current_company()),
                         railtype,
                         1,
                     );
@@ -1769,7 +1750,7 @@ impl Ctx<'_> {
             self.world.set_signal_variant(tile, track, sigvar);
         }
 
-        let infrastructure = CompanyInfrastructure::get(self.shared, self.world.owner(tile));
+        let infrastructure = CompanyInfrastructure::get(self.world.owner(tile));
         /* Subtract old signal infrastructure count. */
         // SAFETY: the company is live and serialized.
         unsafe {
@@ -1785,7 +1766,6 @@ impl Ctx<'_> {
         let on_track = u32::from(signal_on_track(track));
         if signals_copy == 0 {
             if !self.world.has_signal_on_track(tile, track) {
-                w::hit(w::RAIL_CMD_SIGNAL_BUILD);
                 /* build new signals */
                 self.world.set_present_signals(
                     tile,
@@ -1805,7 +1785,6 @@ impl Ctx<'_> {
             } else if convert_signal {
                 /* convert signal button pressed */
                 if ctrl_pressed {
-                    w::hit(w::RAIL_CMD_SIGNAL_VARIANT);
                     /* toggle the present signal variant: SIG_ELECTRIC <-> SIG_SEMAPHORE */
                     self.world.set_signal_variant(
                         tile,
@@ -1820,7 +1799,6 @@ impl Ctx<'_> {
                     /* Query current signal type so the check for PBS signals below works. */
                     sigtype = self.world.get_signal_type(tile, track);
                 } else {
-                    w::hit(w::RAIL_CMD_SIGNAL_CONVERT);
                     /* convert the present signal to the chosen type and variant */
                     self.world.set_signal_type(tile, track, sigtype);
                     self.world.set_signal_variant(tile, track, sigvar);
@@ -1835,7 +1813,6 @@ impl Ctx<'_> {
                     }
                 }
             } else if ctrl_pressed {
-                w::hit(w::RAIL_CMD_SIGNAL_CYCLE_TYPE);
                 /* cycle between cycle_start and cycle_end */
                 sigtype = SignalType::from_underlying(
                     self.world
@@ -1859,14 +1836,12 @@ impl Ctx<'_> {
                     );
                 }
             } else {
-                w::hit(w::RAIL_CMD_SIGNAL_CYCLE_SIDE);
                 /* cycle the signal side: both -> left -> right -> both -> ... */
                 self.world.cycle_signal_side(tile, track);
                 /* Query current signal type so the check for PBS signals below works. */
                 sigtype = self.world.get_signal_type(tile, track);
             }
         } else {
-            w::hit(w::RAIL_CMD_SIGNAL_COPY);
             /* If CmdBuildManySignals is called with copying signals, just copy the
              * direction of the first signal given as parameter by CmdBuildManySignals */
             self.world.set_present_signals(
@@ -1889,7 +1864,6 @@ impl Ctx<'_> {
         dirty_company_infrastructure_windows(self.world.owner(tile));
 
         if is_pbs_signal(sigtype) {
-            w::hit(w::RAIL_CMD_SIGNAL_PBS_STATE);
             /* PBS signals should show red unless they are on reserved tiles without a train. */
             let mask = self.world.get_present_signals(tile) & on_track;
             let reserved = has_bit(
@@ -1923,7 +1897,6 @@ impl Ctx<'_> {
                     settings_game().pf.forbid_90_deg.get(),
                 )
             {
-                w::hit(w::RAIL_CMD_SIGNAL_RESERVE);
                 self.try_path_reserve(v, true);
             }
         }
@@ -2150,11 +2123,6 @@ impl Ctx<'_> {
         if signals & u32::from(signal_against_trackdir(trackdir)) != 0 {
             set_bit8(&mut signal_dir, 1);
         }
-        w::hit(if remove {
-            w::RAIL_CMD_SIGNAL_DRAG_REMOVE
-        } else {
-            w::RAIL_CMD_SIGNAL_DRAG
-        });
 
         /* signal_ctr         - amount of tiles already processed
          * last_used_ctr      - amount of tiles before previously placed signal
@@ -2244,7 +2212,6 @@ impl Ctx<'_> {
                 /* In remove mode last_* stuff doesn't matter, we simply try to clear every tile. */
                 build_signal(tile, trackdir, false, signal_ctr);
             } else if minimise_gaps {
-                w::hit(w::RAIL_CMD_SIGNAL_MINIMISE);
                 /* We're trying to minimize gaps wherever possible, so keep track of last suitable
                  * position and use it if current gap exceeds required signal density. */
 
@@ -2284,7 +2251,6 @@ impl Ctx<'_> {
             }
 
             if autofill {
-                w::hit(w::RAIL_CMD_SIGNAL_AUTOFILL);
                 match self.world.kind(tile) {
                     TileType::MP_RAILWAY => {
                         signal_ctr = signal_ctr.wrapping_add(
@@ -2302,7 +2268,6 @@ impl Ctx<'_> {
                     }
 
                     TileType::MP_TUNNELBRIDGE => {
-                        w::hit(w::RAIL_CMD_SIGNAL_WORMHOLE);
                         let len = crate::tunnelbridge::get_tunnel_bridge_length(
                             self.map(),
                             tile,
@@ -2412,7 +2377,6 @@ impl Ctx<'_> {
 
         /* Do it? */
         if flags.test(DoCommandFlag::Execute) {
-            w::hit(w::RAIL_CMD_SIGNAL_REMOVE);
             let mut v = Handle::NONE;
             if self
                 .pbs
@@ -2447,7 +2411,7 @@ impl Ctx<'_> {
             // SAFETY: the company is live and serialized.
             unsafe {
                 CompanyInfrastructure::add_signal(
-                    CompanyInfrastructure::get(self.shared, self.world.owner(tile)),
+                    CompanyInfrastructure::get(self.world.owner(tile)),
                     self.world
                         .get_present_signals(tile)
                         .count_ones()
@@ -2461,7 +2425,7 @@ impl Ctx<'_> {
             // SAFETY: as above.
             unsafe {
                 CompanyInfrastructure::add_signal(
-                    CompanyInfrastructure::get(self.shared, self.world.owner(tile)),
+                    CompanyInfrastructure::get(self.world.owner(tile)),
                     self.world.get_present_signals(tile).count_ones(),
                 );
             }
@@ -2611,7 +2575,6 @@ impl Ctx<'_> {
                             let v = self.pbs.get_train_for_reservation(tile, track);
                             if v != Handle::NONE && !has_power_on_rail_types(v.railtypes(), totype)
                             {
-                                w::hit(w::RAIL_CMD_CONVERT_REROUTE);
                                 /* No power on new rail type, reroute. */
                                 self.free_train_track_reservation(v);
                                 vehicles_affected.push(v);
@@ -2623,7 +2586,7 @@ impl Ctx<'_> {
                             || !self.world.is_station_tile_blocked(tile)
                         {
                             let owner = self.world.owner(tile);
-                            let c = CompanyInfrastructure::get(self.shared, owner);
+                            let c = CompanyInfrastructure::get(owner);
                             let mut num_pieces = if self.world.is_level_crossing_tile(tile) {
                                 LEVELCROSSING_TRACKBIT_FACTOR
                             } else {
@@ -2660,7 +2623,6 @@ impl Ctx<'_> {
                     TileType::MP_RAILWAY => {
                         if self.world.get_rail_tile_type(tile) == RailTileType::Depot {
                             if flags.test(DoCommandFlag::Execute) {
-                                w::hit(w::RAIL_CMD_CONVERT_DEPOT);
                                 /* notify YAPF about the track layout change */
                                 yapf_notify_track_layout_change(
                                     tile,
@@ -2686,7 +2648,6 @@ impl Ctx<'_> {
                         } else {
                             // RailTileType::Normal, RailTileType::Signals
                             if flags.test(DoCommandFlag::Execute) {
-                                w::hit(w::RAIL_CMD_CONVERT_RAIL);
                                 /* notify YAPF about the track layout change */
                                 let mut tracks = self.world.get_track_bits(tile);
                                 while tracks != TrackBits::TRACK_BIT_NONE {
@@ -2744,7 +2705,6 @@ impl Ctx<'_> {
                         }
 
                         if flags.test(DoCommandFlag::Execute) {
-                            w::hit(w::RAIL_CMD_CONVERT_WORMHOLE);
                             let track = diag_dir_to_diag_track(
                                 self.world.get_tunnel_bridge_direction(tile),
                             );
@@ -2753,7 +2713,6 @@ impl Ctx<'_> {
                                 if v != Handle::NONE
                                     && !has_power_on_rail_types(v.railtypes(), totype)
                                 {
-                                    w::hit(w::RAIL_CMD_CONVERT_REROUTE);
                                     /* No power on new rail type, reroute. */
                                     self.free_train_track_reservation(v);
                                     vehicles_affected.push(v);
@@ -2769,7 +2728,7 @@ impl Ctx<'_> {
                             .wrapping_add(2)
                             .wrapping_mul(crate::economy_type::TUNNELBRIDGE_TRACKBIT_FACTOR);
                             let owner = self.world.owner(tile);
-                            let c = CompanyInfrastructure::get(self.shared, owner);
+                            let c = CompanyInfrastructure::get(owner);
                             // SAFETY: the company is live and serialized; the rail types
                             // index its infrastructure array.
                             unsafe {
@@ -2823,7 +2782,6 @@ impl Ctx<'_> {
                     _ => {
                         // MP_STATION, MP_ROAD
                         if flags.test(DoCommandFlag::Execute) {
-                            w::hit(w::RAIL_CMD_CONVERT_STATION_CROSSING);
                             let track = if tt == TileType::MP_STATION {
                                 self.world.get_rail_station_track(tile)
                             } else {
@@ -2871,7 +2829,6 @@ impl Ctx<'_> {
         }
 
         if flags.test(DoCommandFlag::Execute) {
-            w::hit(w::RAIL_CMD_CLEAR_DEPOT);
             /* read variables before the depot is removed */
             let dir = self.world.get_rail_depot_direction(tile);
             let owner = self.world.owner(tile);
@@ -2890,7 +2847,7 @@ impl Ctx<'_> {
             // infrastructure array.
             unsafe {
                 CompanyInfrastructure::add_rail(
-                    CompanyInfrastructure::get(self.shared, owner),
+                    CompanyInfrastructure::get(owner),
                     self.world.get_rail_type(tile),
                     1_u32.wrapping_neg(),
                 );
@@ -2932,7 +2889,6 @@ impl Ctx<'_> {
 
         match self.world.get_rail_tile_type(tile) {
             RailTileType::Signals | RailTileType::Normal => {
-                w::hit(w::RAIL_CMD_CLEAR_RAIL);
                 let tileh = self.world.tile_slope(tile);
                 /* Is there flat water on the lower halftile that gets cleared expensively? */
                 let water_ground = self.world.get_rail_ground_type(tile)
@@ -2957,7 +2913,7 @@ impl Ctx<'_> {
                  * Same holds for non-companies clearing the tile, e.g. disasters. */
                 if water_ground
                     && !flags.test(DoCommandFlag::Bankrupt)
-                    && crate::company_base::is_valid_id(self.shared, current_company())
+                    && crate::company_base::is_valid_id(current_company())
                 {
                     self.command.no_vehicle(ret, tile);
                     if ret.failed() {
@@ -2991,7 +2947,6 @@ impl Ctx<'_> {
         }
 
         if new_owner == Owner::INVALID_OWNER {
-            w::hit(w::RAIL_CMD_OWNER_CLEAR);
             self.landscape_clear(
                 ret,
                 DoCommandFlags::from_element(DoCommandFlag::Execute)
@@ -2999,15 +2954,14 @@ impl Ctx<'_> {
                 tile,
             );
         } else {
-            w::hit(w::RAIL_CMD_OWNER_TRANSFER);
             /* Update company infrastructure counts. No need to dirty windows here, we'll redraw the whole screen anyway. */
             let mut num_pieces = 1;
             if self.world.is_plain_rail(tile) {
                 num_pieces = pieces(self.world.get_track_bits(tile));
             }
             let rt = self.world.get_rail_type(tile);
-            let old_infrastructure = CompanyInfrastructure::get(self.shared, old_owner);
-            let new_infrastructure = CompanyInfrastructure::get(self.shared, new_owner);
+            let old_infrastructure = CompanyInfrastructure::get(old_owner);
+            let new_infrastructure = CompanyInfrastructure::get(new_owner);
             // SAFETY: both companies are live and serialized; the rail type indexes their
             // infrastructure arrays.
             unsafe {
@@ -3166,7 +3120,6 @@ impl Ctx<'_> {
                 }
             }
 
-            w::hit(w::RAIL_CMD_TERRAFORM_CORNER);
             /* Make the ground dirty */
             if flags.test(DoCommandFlag::Execute) {
                 self.world
@@ -3189,7 +3142,6 @@ impl Ctx<'_> {
                 self.world.get_rail_depot_direction(tile),
             )
         {
-            w::hit(w::RAIL_CMD_TERRAFORM_DEPOT);
             return cost.set(crate::company::price(Price::PR_BUILD_FOUNDATION));
         }
         self.landscape_clear(cost, flags, tile);
@@ -3205,7 +3157,6 @@ impl Ctx<'_> {
         if self.world.is_plain_rail(tile) {
             return cost.zero();
         }
-        w::hit(w::RAIL_CMD_BUILD_ABOVE_CLEAR);
         self.landscape_clear(cost, flags, tile);
     }
 

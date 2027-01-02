@@ -19,14 +19,3 @@ TownScopeResolver::TownScopeResolver(ResolverObject &ro, Town *t, bool readonly)
 	: ScopeResolver(ro), context(openttd_rust_town_scope_new(t, readonly))
 {
 }
-
-/**
- * Resolver for a town.
- * @param grffile NewGRF file associated with the town.
- * @param t %Town of the scope.
- * @param readonly Scope may change persistent storage of the town.
- */
-TownResolverObject::TownResolverObject(const struct GRFFile *grffile, Town *t, bool readonly)
-		: ResolverObject(grffile), town_scope(*this, t, readonly)
-{
-}

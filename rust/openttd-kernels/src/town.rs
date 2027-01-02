@@ -771,8 +771,7 @@ pub(crate) fn check_if_authority_allows_new_station(
         return;
     }
     let company = current_company();
-    if !crate::company_base::is_valid_id(s, company) || flags.test(DoCommandFlag::NoTestTownRating)
-    {
+    if !crate::company_base::is_valid_id(company) || flags.test(DoCommandFlag::NoTestTownRating) {
         result.zero();
         return;
     }
@@ -832,7 +831,7 @@ pub(crate) unsafe fn check_for_town_rating(
         return;
     }
     let company = current_company();
-    if !crate::company_base::is_valid_id(s, company)
+    if !crate::company_base::is_valid_id(company)
         || crate::cheat::magic_bulldozer()
         || flags.test(DoCommandFlag::NoTestTownRating)
     {
@@ -2975,7 +2974,7 @@ impl Engine<'_> {
         }
         /* Check for active failed bribe cooloff periods and decrement them. */
         // Company traversal reads the pool, so this borrow ends before it.
-        for c in crate::company_base::iterate(self.services, 0) {
+        for c in crate::company_base::iterate(0) {
             let company = crate::company::CompanyRef(c).index();
             // SAFETY: Live canonical owner; no reference spans the next pool step.
             unsafe {
@@ -3011,7 +3010,7 @@ impl Engine<'_> {
     /// `UpdateTownRating`: monthly update of town and station ratings.
     fn update_town_rating(&self, t: TownID) {
         /* Increase company ratings if they're low */
-        for c in crate::company_base::iterate(self.services, 0) {
+        for c in crate::company_base::iterate(0) {
             let company = crate::company::CompanyRef(c).index();
             // SAFETY: Immediate field update; borrow ends before the next pool step.
             unsafe {
@@ -3026,7 +3025,7 @@ impl Engine<'_> {
             let activity = unsafe { crate::station_service::activity(st) };
             let active = activity.time_since_load <= 20 || activity.time_since_unload <= 20;
             let owner = base_station_base::owner(st);
-            if !crate::company_base::is_valid_id(self.services, owner) {
+            if !crate::company_base::is_valid_id(owner) {
                 return;
             }
             // SAFETY: The engine's live town; the borrow ends with the block, before the next
@@ -3131,7 +3130,7 @@ pub(crate) struct RatingChange {
 /// without passing `change.maximum`.
 /// # Safety
 /// `t` is null or a live town; the tables are live for the call.
-pub(crate) unsafe fn change_town_rating(services: &Services, t: *mut Town, change: RatingChange) {
+pub(crate) unsafe fn change_town_rating(_services: &Services, t: *mut Town, change: RatingChange) {
     let RatingChange {
         company,
         add,
@@ -3142,7 +3141,7 @@ pub(crate) unsafe fn change_town_rating(services: &Services, t: *mut Town, chang
     /* if magic_bulldozer cheat is active, town doesn't penalize for removing stuff */
     if t.is_null()
         || flags.test(DoCommandFlag::NoModifyTownRating)
-        || !crate::company_base::is_valid_id(services, company)
+        || !crate::company_base::is_valid_id(company)
         || (bulldozer && add < 0)
     {
         return;

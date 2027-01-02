@@ -2381,8 +2381,6 @@ class LandscapeControlComparisonTests(unittest.TestCase):
 
     def test_capture_pair_enforces_candidate_witnesses_and_desync(self) -> None:
         """Reload preparation wires candidate witnesses and desync through capture_pair."""
-        from simulation import roads as roads_module
-
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             ref_bin = root / "ref-openttd"
@@ -2459,34 +2457,6 @@ class LandscapeControlComparisonTests(unittest.TestCase):
                     "station",
                     ["stale_restrict"],
                 )
-
-            # roads.prepare for roads-commands-reload must wire candidate witnesses.
-            seen.clear()
-            road_scenario: dict[str, Any] = {
-                "name": "roads-commands-reload",
-                "road_commands": "reload",
-                "save": str(save),
-                "ticks": 74,
-                "executables": {"reference": ref_bin, "candidate": cand_bin},
-            }
-            with (
-                patch.object(
-                    roads_module.signals,
-                    "prepare",
-                    return_value={**road_scenario, "signals": "road-commands"},
-                ),
-                patch.object(game_module, "run_game", side_effect=fake_run),
-            ):
-                with self.assertRaisesRegex(RuntimeError, "branch-witnesses.json"):
-                    roads_module.prepare(
-                        cast(Any, road_scenario),
-                        job,
-                        cast(Any, {"findings": {}, "problems": [], "stats": {}}),
-                    )
-            self.assertEqual(
-                seen,
-                [("reference", False, False), ("candidate", True, False)],
-            )
 
 
 class CoordinatorProtocolWatchTests(unittest.TestCase):
@@ -2985,6 +2955,248 @@ print(json.dumps({
             self.assertEqual(data2["hosts"], ["::1", "127.0.0.1"])
             self.assertIn("RESOLVE ordered", proc2.stderr)
             self.assertNotIn("RESOLVE expired", proc2.stderr)
+
+    @unittest.skipUnless(sys.platform == "linux", "LD_PRELOAD test is Linux-only")
+    def test_built_preload_lifecycle_sync_and_sdl_control_hooks(self) -> None:
+        from simulation import preload
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            so_path = preload.library(
+                preload.NET_PRELOAD_SOURCE,
+                "openttd_net_preload",
+                root / "preload",
+                dict(os.environ),
+            )
+            # 1. Thread-name logging, save-thread hold + exact pthread_join marker, and
+            #    server live-tick hold armed by flushed commands-out.log.
+            hold_dir = root / "server"
+            (hold_dir / "save/autosave").mkdir(parents=True)
+            (hold_dir / "hold-save").touch()
+            (hold_dir / "hold-ticks").touch()
+            for fifo in ("save-1-release", "tick-1-release", "tick-2-release"):
+                os.mkfifo(hold_dir / fifo)
+
+            server_script = """
+import ctypes, os, pathlib, threading, time
+
+libc = ctypes.CDLL(None)
+libc.pthread_self.restype = ctypes.c_ulong
+libc.pthread_setname_np.argtypes = [ctypes.c_ulong, ctypes.c_char_p]
+libc.pthread_create.argtypes = [
+    ctypes.POINTER(ctypes.c_ulong), ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p
+]
+libc.pthread_join.argtypes = [ctypes.c_ulong, ctypes.POINTER(ctypes.c_void_p)]
+libc.fwrite.argtypes = [ctypes.c_void_p, ctypes.c_size_t, ctypes.c_size_t, ctypes.c_void_p]
+libc.fwrite.restype = ctypes.c_size_t
+stderr_p = ctypes.c_void_p.in_dll(libc, "stderr")
+
+HOLD_DIR = pathlib.Path(os.environ["OPENTTD_NET_HOLD_SAVE_DIR"])
+joining = threading.Event()
+
+@ctypes.CFUNCTYPE(ctypes.c_void_p, ctypes.c_void_p)
+def save_worker(_arg):
+    libc.pthread_setname_np(libc.pthread_self(), b"ottd:savegame")
+    return None
+
+tid = ctypes.c_ulong(0)
+assert libc.pthread_create(ctypes.byref(tid), None, save_worker, None) == 0
+
+def release_fifos():
+    joining.wait(5.0)
+    time.sleep(0.1)
+    with open(HOLD_DIR / "save-1-release", "w") as f:
+        f.write("release\\n")
+    with open(HOLD_DIR / "tick-1-release", "w") as f:
+        f.write("release\\n")
+    with open(HOLD_DIR / "tick-2-release", "w") as f:
+        f.write("release\\n")
+
+rel = threading.Thread(target=release_fifos, daemon=True)
+rel.start()
+# Wait until save_worker has removed hold-save (so HELD_SAVE_THREAD is set) before pthread_join.
+while (HOLD_DIR / "hold-save").exists():
+    time.sleep(0.01)
+joining.set()
+assert libc.pthread_join(tid, None) == 0
+
+def emit(line: bytes):
+    libc.fwrite(line, 1, len(line), stderr_p)
+
+# Pre-unpause SendSync (captured OpenTTD 15.3 format) must not arm holds.
+REAL_SEND_SYNC = "[2027-01-02 13:59:54] dbg: [net:9] client[2] SendSync(), frame_counter=45, sync_seed_1=1058554203\\n"
+for cid in (2, 3):
+    emit(REAL_SEND_SYNC.replace("client[2]", f"client[{cid}]").encode())
+# Flush real captured OpenTTD commands-out.log unpause entry and emit 9 live frames (46..54).
+(HOLD_DIR / "save/autosave/commands-out.log").write_text(
+    "[2027-01-02 13:59:01] cmd: 000b26de; 2c; ff; 00000047; 00000000; 0100 (CmdPause)\\n"
+    "[2027-01-02 13:59:03] cmd: 000b26de; 2c; ff; 00000047; 00000000; 0000 (CmdPause)\\n"
+    "[2027-01-02 13:59:03] msg: 000b26de; 2c; \\u200e*** Game unpaused (manual)\\n"
+)
+for frame in range(46, 55):
+    for cid in (2, 3):
+        emit(
+            REAL_SEND_SYNC.replace("client[2]", f"client[{cid}]")
+            .replace("frame_counter=45", f"frame_counter={frame}")
+            .encode()
+        )
+rel.join(5.0)
+assert not rel.is_alive()
+"""
+            proc_server = subprocess.run(
+                [sys.executable, "-c", server_script],
+                env={
+                    **os.environ,
+                    "LD_PRELOAD": str(so_path),
+                    "OPENTTD_NET_LOG_THREADS": "1",
+                    "OPENTTD_NET_HOLD_SAVE_DIR": str(hold_dir),
+                    "OPENTTD_NET_HOLD_TICKS_DIR": str(hold_dir),
+                },
+                capture_output=True,
+                text=True,
+                timeout=15,
+                check=True,
+            )
+            self.assertIn("THREAD506 started ottd:savegame", proc_server.stderr)
+            self.assertIn("NET574 save held", proc_server.stderr)
+            self.assertIn("NET574 save awaited", proc_server.stderr)
+            self.assertIn("NET574 held 49", proc_server.stderr)
+            self.assertIn("NET574 held 54", proc_server.stderr)
+
+            # 2. Client sync turn-completion (ignoring partial probe reads) + SDL console/password/fast-forward.
+            cmd_file = root / "sdl-cmd.txt"
+            client_script = """
+import ctypes, json, os, pathlib, socket, struct
+
+libc = ctypes.CDLL(None)
+libc.pthread_self.restype = ctypes.c_ulong
+libc.pthread_setname_np.argtypes = [ctypes.c_ulong, ctypes.c_char_p]
+libc.fwrite.argtypes = [ctypes.c_void_p, ctypes.c_size_t, ctypes.c_size_t, ctypes.c_void_p]
+libc.fwrite.restype = ctypes.c_size_t
+libc.select.argtypes = [ctypes.c_int, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p]
+libc.select.restype = ctypes.c_int
+stderr_p = ctypes.c_void_p.in_dll(libc, "stderr")
+
+libc.pthread_setname_np(libc.pthread_self(), b"ottd:game")
+
+a, b = socket.socketpair()
+a.setblocking(False)
+b.setblocking(False)
+fd = a.fileno()
+
+def fdset(with_fd: bool):
+    buf = bytearray(128)
+    if with_fd:
+        buf[fd // 8] |= 1 << (fd % 8)
+    return (ctypes.c_char * 128).from_buffer(buf)
+
+def emit(line: bytes):
+    libc.fwrite(line, 1, len(line), stderr_p)
+
+tv = struct.pack("ll", 0, 0)
+# Verbatim lines captured from pinned OpenTTD 15.3 with `-d net=9,desync=1`.
+REAL_RECV_SYNC = "[2027-01-02 13:59:54] dbg: [net:9] Client::Receive_SERVER_SYNC(): sync_frame=45, sync_seed_1=1058554203\\n"
+REAL_RECV_MOVE = "[2027-01-02 14:00:31] dbg: [net:9] Client::Receive_SERVER_MOVE(): client_id=2, company_id=255\\n"
+emit(REAL_RECV_SYNC.encode())
+
+# First select emits NET574 synced 45 and enters WaitProbe(45).
+r1, w1 = fdset(True), fdset(True)
+assert libc.select(fd + 1, ctypes.byref(r1), ctypes.byref(w1), None, tv) >= 1
+# Deliver only 1 byte of the probe packet across two select() turns (short TCP read):
+# must NOT emit NET574 confirmed 45 before the complete probe sentinel is handled.
+b.sendall(b"\\x05")
+r2, w2 = fdset(True), fdset(True)
+assert libc.select(fd + 1, ctypes.byref(r2), ctypes.byref(w2), None, tv) >= 1
+assert a.recv(1) == b"\\x05"
+r3, w3 = fdset(True), fdset(True)
+assert libc.select(fd + 1, ctypes.byref(r3), ctypes.byref(w3), None, tv) >= 1
+# Send remaining bytes and run Receive_SERVER_MOVE sentinel for wrong tag (44): still not confirmed.
+b.sendall(b"rest")
+assert a.recv(4) == b"rest"
+emit(REAL_RECV_MOVE.replace("client_id=2", f"client_id={0x57400000 | 44}").encode())
+r4, w4 = fdset(True), fdset(True)
+assert libc.select(fd + 1, ctypes.byref(r4), ctypes.byref(w4), None, tv) >= 1
+emit(b"PROBE_PARTIAL_DONE\\n")
+# Complete probe FRAME(46) + sentinel SERVER_MOVE(0x5740002d, 255) handled on game thread.
+emit(REAL_RECV_MOVE.replace("client_id=2", f"client_id={0x57400000 | 45}").encode())
+# Next game-thread select after GameLoop(46) emits NET574 confirmed 45.
+r5, w5 = fdset(True), fdset(True)
+assert libc.select(fd + 1, ctypes.byref(r5), ctypes.byref(w5), None, tv) >= 1
+a.close()
+b.close()
+
+# SDL fast-forward keyboard state & console/password event injection.
+preload_cdll = ctypes.CDLL(None)
+preload_cdll.SDL_GetKeyboardState.argtypes = [ctypes.POINTER(ctypes.c_int)]
+preload_cdll.SDL_GetKeyboardState.restype = ctypes.POINTER(ctypes.c_uint8)
+preload_cdll.SDL_PollEvent.argtypes = [ctypes.c_void_p]
+preload_cdll.SDL_PollEvent.restype = ctypes.c_int
+preload_cdll.SDL_StartTextInput.argtypes = []
+preload_cdll.SDL_StopTextInput.argtypes = []
+
+nkeys = ctypes.c_int(0)
+keys = preload_cdll.SDL_GetKeyboardState(ctypes.byref(nkeys))
+assert nkeys.value == 512 and keys[43] == 1 and keys[42] == 0
+
+cmd_path = pathlib.Path(os.environ["OPENTTD_NET_SDL_CMD_FILE"])
+cmd_path.write_text("1 console say hi\\n")
+ev = (ctypes.c_uint8 * 56)()
+types = []
+while preload_cdll.SDL_PollEvent(ctypes.byref(ev)):
+    types.append(struct.unpack_from("<I", bytes(ev), 0)[0])
+# Password waits until SDL_StartTextInput() marks TEXT_INPUT_ACTIVE.
+cmd_path.write_text("2 password secret\\n")
+assert preload_cdll.SDL_PollEvent(ctypes.byref(ev)) == 0
+preload_cdll.SDL_StartTextInput()
+pw_types = []
+while preload_cdll.SDL_PollEvent(ctypes.byref(ev)):
+    pw_types.append(struct.unpack_from("<I", bytes(ev), 0)[0])
+preload_cdll.SDL_StopTextInput()
+print(json.dumps({"types": types, "pw_types": pw_types}))
+"""
+            sdl_stub_rs = root / "sdl_stub.rs"
+            sdl_stub_rs.write_text(
+                '#[unsafe(no_mangle)] pub extern "C" fn SDL_StartTextInput() {}\n'
+                '#[unsafe(no_mangle)] pub extern "C" fn SDL_StopTextInput() {}\n'
+                '#[unsafe(no_mangle)] pub extern "C" fn SDL_PollEvent(_: *mut u8) -> i32 { 0 }\n'
+                '#[unsafe(no_mangle)] pub extern "C" fn SDL_GetKeyboardState(_: *mut i32) -> *const u8 {\n'
+                "    std::ptr::null()\n"
+                "}\n",
+                encoding="utf-8",
+            )
+            sdl_stub_so = preload.library(
+                sdl_stub_rs,
+                "sdl_stub",
+                root / "sdl-stub",
+                dict(os.environ),
+            )
+            proc_client = subprocess.run(
+                [sys.executable, "-c", client_script],
+                env={
+                    **os.environ,
+                    "LD_PRELOAD": f"{so_path}:{sdl_stub_so}",
+                    "OPENTTD_NET_CLIENT_SYNC_LOG": "1",
+                    "OPENTTD_NET_SDL_CMD_FILE": str(cmd_file),
+                    "OPENTTD_NET_FAST_FORWARD": "1",
+                },
+                capture_output=True,
+                text=True,
+                timeout=15,
+                check=True,
+            )
+            self.assertEqual(proc_client.stderr.count("NET574 synced 45"), 1)
+            self.assertEqual(proc_client.stderr.count("NET574 confirmed 45"), 1)
+            self.assertLess(
+                proc_client.stderr.index("PROBE_PARTIAL_DONE"),
+                proc_client.stderr.index("NET574 confirmed 45"),
+            )
+            self.assertIn("NET574 action 1", proc_client.stderr)
+            self.assertIn("NET574 action 2", proc_client.stderr)
+            ev_data = json.loads(proc_client.stdout)
+            # Console batch: GRAVE (0x300), TEXTINPUT (0x303), RETURN (0x300), GRAVE (0x300).
+            self.assertEqual(ev_data["types"], [0x300, 0x303, 0x300, 0x300])
+            # Password batch: TEXTINPUT (0x303), RETURN (0x300).
+            self.assertEqual(ev_data["pw_types"], [0x303, 0x300])
 
     def test_content_protocol_dedicated_port_binds_dedicated_host_tcp_and_udp(
         self,

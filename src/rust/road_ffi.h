@@ -30,7 +30,6 @@ const OpenTTDRoadLeaves &GetRustRoadLeaves() noexcept;
 extern "C" {
 void OPENTTD_RUST_CALL openttd_rust_road_set_dest(OpenTTDVehicle *, OpenTTDRoadState *, uint32_t);
 uint8_t OPENTTD_RUST_CALL openttd_rust_road_trackdir(OpenTTDVehicle *, OpenTTDRoadState *, const OpenTTDRoadLeaves *);
-size_t OPENTTD_RUST_CALL openttd_rust_road_path_size(const OpenTTDRoadState *);
 void OPENTTD_RUST_CALL openttd_rust_road_path_push(OpenTTDRoadState *, OpenTTDRoadPathElement);
 }
 #endif /* RUST_ROAD_FFI_H */

@@ -604,7 +604,7 @@ impl<'a> World<'a> {
         {
             std::ptr::null_mut()
         } else {
-            crate::company::finances_if_valid(self.cmd.finance, current_company())
+            crate::company::finances_if_valid(current_company())
         };
         // SAFETY: A valid company's finances; one field-sized load.
         if !c.is_null() && (gb(unsafe { addr_of!((*c).clear_limit).read() }, 16, 16) as i32) < 1 {
@@ -645,11 +645,11 @@ impl<'a> World<'a> {
             if do_clear {
                 if self.map.is_water_tile(tile) && self.map.is_canal(tile) {
                     let owner = self.map.owner(tile);
-                    if crate::company_base::is_valid_id(self.s, owner) {
+                    if crate::company_base::is_valid_id(owner) {
                         // SAFETY: A valid company's live infrastructure record.
                         unsafe {
                             CompanyInfrastructure::add_water(
-                                CompanyInfrastructure::get(self.s, owner),
+                                CompanyInfrastructure::get(owner),
                                 u32::MAX,
                             );
                         }
@@ -695,7 +695,7 @@ impl<'a> World<'a> {
             return 0;
         }
 
-        let mut money = crate::company::get_available_money_for_command(self.cmd.finance);
+        let mut money = crate::company::get_available_money_for_command();
         // CommandCost cost(EXPENSES_CONSTRUCTION);
         cost.set(0);
         // CommandCost last_error = CMD_ERROR;
@@ -707,7 +707,7 @@ impl<'a> World<'a> {
         {
             std::ptr::null_mut()
         } else {
-            crate::company::finances_if_valid(self.cmd.finance, current_company())
+            crate::company::finances_if_valid(current_company())
         };
         let mut limit = if c.is_null() {
             i32::MAX
@@ -991,7 +991,7 @@ impl<'a> World<'a> {
             }
         }
 
-        let c = crate::company::finances_if_valid(self.cmd.finance, current_company());
+        let c = crate::company::finances_if_valid(current_company());
         // SAFETY: A valid company's finances; one field-sized load.
         if !c.is_null()
             && (gb(unsafe { addr_of!((*c).terraform_limit).read() }, 16, 16) as usize)
@@ -1094,7 +1094,7 @@ impl<'a> World<'a> {
             return (0, TileIndex::INVALID_TILE);
         }
 
-        let mut money = crate::company::get_available_money_for_command(self.cmd.finance);
+        let mut money = crate::company::get_available_money_for_command();
         // CommandCost cost(EXPENSES_CONSTRUCTION);
         cost.set(0);
         last_error.error(if lm == LevelMode::LM_LEVEL {
@@ -1104,7 +1104,7 @@ impl<'a> World<'a> {
         });
         let mut had_success = false;
 
-        let c = crate::company::finances_if_valid(self.cmd.finance, current_company());
+        let c = crate::company::finances_if_valid(current_company());
         let mut limit = if c.is_null() {
             i32::MAX
         } else {

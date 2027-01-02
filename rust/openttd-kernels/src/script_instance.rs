@@ -612,7 +612,6 @@ pub(crate) mod tests {
         /// The company table of a test that sets none: a network client with an empty
         /// company pool, so the cores' entries and `AI::KillAll` return before any leaf.
         static CLIENT: &'static crate::company::Services = Box::leak(Box::new(crate::company::Services {
-            finance: &crate::test_tables::FINANCE,
             shared: &crate::services::Services {
                 company_identity: crate::test_kit::no_companies,
                 ..crate::test_tables::SHARED

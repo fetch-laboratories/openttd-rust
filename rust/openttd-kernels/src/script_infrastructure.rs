@@ -52,7 +52,6 @@ fn resolve(
         return None;
     }
     Some(CompanyInfrastructure::get(
-        shared,
         script_company::from_script_company_id(company),
     ))
 }
@@ -91,7 +90,7 @@ pub(crate) fn get_rail_piece_count(
     }
 
     let infrastructure =
-        CompanyInfrastructure::get(shared, script_company::from_script_company_id(company));
+        CompanyInfrastructure::get(script_company::from_script_company_id(company));
     i64::from(rail_count(
         infrastructure,
         script_rail::game_rail_type(railtype),
@@ -113,7 +112,7 @@ pub(crate) fn get_road_piece_count(
     }
 
     let infrastructure =
-        CompanyInfrastructure::get(shared, script_company::from_script_company_id(company));
+        CompanyInfrastructure::get(script_company::from_script_company_id(company));
     i64::from(road_count(
         infrastructure,
         script_road::game_road_type(roadtype),
@@ -171,7 +170,7 @@ pub(crate) fn get_monthly_rail_costs(
         return 0;
     }
 
-    let c = CompanyInfrastructure::get(shared, script_company::from_script_company_id(company));
+    let c = CompanyInfrastructure::get(script_company::from_script_company_id(company));
     crate::rail::rail_maintenance_cost(
         script_rail::game_rail_type(railtype),
         rail_count(c, script_rail::game_rail_type(railtype)),
@@ -196,7 +195,7 @@ pub(crate) fn get_monthly_road_costs(
         return 0;
     }
 
-    let c = CompanyInfrastructure::get(shared, script_company::from_script_company_id(company));
+    let c = CompanyInfrastructure::get(script_company::from_script_company_id(company));
     let rt = script_road::game_road_type(roadtype);
     crate::road_func::road_maintenance_cost(
         rt,
@@ -230,7 +229,7 @@ pub(crate) fn get_monthly_infrastructure_costs(
     }
 
     let index = script_company::from_script_company_id(company);
-    let c = CompanyInfrastructure::get(shared, index);
+    let c = CompanyInfrastructure::get(index);
     match infra_type {
         Infrastructure::INFRASTRUCTURE_RAIL => {
             let mut cost = 0_i64;

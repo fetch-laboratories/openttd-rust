@@ -4,11 +4,9 @@
 #define RUST_OBJECTIVES_TABLE_H
 #include "service_defaults.hpp"
 #include "byte_span_ffi.h"
-struct OpenTTDCompanyServices;
 struct OpenTTDSharedServices;
 struct OpenTTDVehicleSchedulerServices;
 struct OpenTTDObjectivesServices {
-	const OpenTTDCompanyServices *company;
 	const OpenTTDVehicleSchedulerServices *scheduler;
 	const OpenTTDSharedServices *shared;
 };

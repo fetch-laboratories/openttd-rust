@@ -51,8 +51,6 @@ use crate::window_type::{WindowClass, WindowNumber};
 /// The native operations the objectives commands use.
 #[repr(C)]
 pub struct Services {
-    /// The company table: `_networking` and `_network_server`.
-    pub company: &'static crate::company::Services,
     /// The vehicle scheduler's table, for the vehicle pool.
     pub scheduler: &'static crate::vehicle::scheduler::SchedulerServices,
     /// The shared table.
@@ -62,7 +60,6 @@ pub struct Services {
 crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDObjectivesServices" ["probe"] => Services {
-        company,
         scheduler,
         shared,
     };
@@ -183,15 +180,10 @@ impl PostedCommand for CmdCreateLeagueTableElement<EncodedStr<'_>> {
     }
 }
 
-/// `Company::IsValidID(index)`.
-fn company_is_valid_id(s: &Services, index: CompanyID) -> bool {
-    crate::company_base::is_valid_id(s.shared, index)
-}
-
 /// `Company::IsValidID(dest)` of a `uint32_t` destination. The binding takes the pool's
 /// `uint8_t` ID; an ID past that width is past the pool.
-fn company_is_valid_u32(s: &Services, index: u32) -> bool {
-    u8::try_from(index).is_ok_and(|id| company_is_valid_id(s, CompanyID::from_base(id)))
+fn company_is_valid_u32(_s: &Services, index: u32) -> bool {
+    u8::try_from(index).is_ok_and(|id| crate::company_base::is_valid_id(CompanyID::from_base(id)))
 }
 
 /// `IsValidTile(tile)`.
@@ -326,7 +318,7 @@ pub(crate) fn cmd_create_goal(
     if text.size == 0 {
         return (false, GoalID::Invalid);
     }
-    if company != CompanyID::Invalid && !company_is_valid_id(s, company) {
+    if company != CompanyID::Invalid && !crate::company_base::is_valid_id(company) {
         return (false, GoalID::Invalid);
     }
     if !is_valid_goal_destination(s, company, r#type, dest) {
@@ -612,7 +604,7 @@ pub(crate) fn cmd_goal_question(s: &Services, flags: DoCommandFlags, cmd: CmdGoa
         {
             return false;
         }
-    } else if company != CompanyID::Invalid && !company_is_valid_id(s, company) {
+    } else if company != CompanyID::Invalid && !crate::company_base::is_valid_id(company) {
         return false;
     }
     let min_buttons = u32::from(r#type == GoalQuestionType::GQT_QUESTION);
@@ -629,7 +621,9 @@ pub(crate) fn cmd_goal_question(s: &Services, flags: DoCommandFlags, cmd: CmdGoa
                 return true;
             }
         } else {
-            if company == CompanyID::Invalid && !company_is_valid_id(s, local_company(s.shared)) {
+            if company == CompanyID::Invalid
+                && !crate::company_base::is_valid_id(local_company(s.shared))
+            {
                 return true;
             }
             if company != CompanyID::Invalid && company != local_company(s.shared) {
@@ -855,7 +849,7 @@ impl PostedCommand for CmdCreateStoryPage<EncodedStr<'_>> {
 /// `CmdCreateStoryPage`: create a new story page.
 #[expect(unsafe_code, reason = "copies the command's text")]
 pub(crate) fn cmd_create_story_page(
-    s: &Services,
+    _s: &Services,
     flags: DoCommandFlags,
     cmd: CmdCreateStoryPage,
 ) -> (bool, StoryPageID) {
@@ -867,7 +861,7 @@ pub(crate) fn cmd_create_story_page(
     if current_company() != Owner::OWNER_DEITY {
         return (false, StoryPageID::Invalid);
     }
-    if company != CompanyID::Invalid && !company_is_valid_id(s, company) {
+    if company != CompanyID::Invalid && !crate::company_base::is_valid_id(company) {
         return (false, StoryPageID::Invalid);
     }
 
@@ -1164,7 +1158,8 @@ pub(crate) fn cmd_show_story_page(
     if flags.test(DoCommandFlag::Execute) {
         let company = g.company();
         if (company != CompanyID::Invalid && company == local_company(s.shared))
-            || (company == CompanyID::Invalid && company_is_valid_id(s, local_company(s.shared)))
+            || (company == CompanyID::Invalid
+                && crate::company_base::is_valid_id(local_company(s.shared)))
         {
             show_story_book(local_company(s.shared), page_id, true);
         }
@@ -1457,7 +1452,7 @@ pub(crate) fn cmd_create_league_table_element(
     if !is_valid_link(s, link) {
         return (false, LeagueTableElementID::Invalid);
     }
-    if company != CompanyID::Invalid && !company_is_valid_id(s, company) {
+    if company != CompanyID::Invalid && !crate::company_base::is_valid_id(company) {
         return (false, LeagueTableElementID::Invalid);
     }
 
@@ -1541,7 +1536,7 @@ pub(crate) fn cmd_update_league_table_element_data(
     let Some(lte) = LeagueTableElementRef::get_if_valid(element) else {
         return false;
     };
-    if company != CompanyID::Invalid && !company_is_valid_id(s, company) {
+    if company != CompanyID::Invalid && !crate::company_base::is_valid_id(company) {
         return false;
     }
     let link = Link {

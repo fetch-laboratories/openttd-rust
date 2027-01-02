@@ -11,7 +11,7 @@
 use super::{help, parse_company_id, unwinding};
 use crate::ai_config::get_config;
 use crate::command::PostedCommand;
-use crate::command_post::{company, shared};
+use crate::command_post::shared;
 use crate::company::{CmdCompanyCtrl, CompanyRef};
 use crate::company_type::{CompanyCtrlAction, CompanyID, CompanyRemoveReason, MAX_COMPANIES};
 use crate::console::Threw;
@@ -130,8 +130,7 @@ pub(super) fn con_start_ai(
         return Ok(true);
     }
 
-    let companies = company();
-    if crate::company_base::get_num_items(companies) == usize::from(MAX_COMPANIES) {
+    if crate::company_base::get_num_items() == usize::from(MAX_COMPANIES) {
         iconsole_print(CC_ERROR, b"Can't start a new AI (no more free slots).");
         return Ok(true);
     }
@@ -154,7 +153,7 @@ pub(super) fn con_start_ai(
 
     /* Find the next free slot */
     let mut n = CompanyID::Begin;
-    for c in CompanyRef::iterate(companies) {
+    for c in CompanyRef::iterate() {
         if c.index() != n {
             break;
         }
@@ -223,7 +222,7 @@ fn ai_company(arg: &[u8], client: &[u8]) -> Option<CompanyID> {
         return None;
     };
 
-    if !crate::company_base::is_valid_id(company(), company_id) {
+    if !crate::company_base::is_valid_id(company_id) {
         iconsole_print!(
             CC_ERROR,
             "Unknown company. Company range is between 1 and {}.",
@@ -233,7 +232,7 @@ fn ai_company(arg: &[u8], client: &[u8]) -> Option<CompanyID> {
     }
 
     /* In singleplayer mode the player can be in an AI company, after cheating or loading network save with an AI in first slot. */
-    if crate::company_base::is_human_id(company(), company_id)
+    if crate::company_base::is_human_id(company_id)
         || company_id.base() == (shared().local_company)()
     {
         iconsole_print(CC_ERROR, b"Company is not controlled by an AI.");

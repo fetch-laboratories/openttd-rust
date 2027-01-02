@@ -31,7 +31,6 @@ static const OpenTTDAnimationServices &GetRustAnimationServices() noexcept
 	return services;
 }
 void AddAnimatedTile(TileIndex tile, bool dirty) { openttd_rust_animation_add(tile.base(), dirty); }
-void DeleteAnimatedTile(TileIndex tile, bool immediate) { openttd_rust_animation_delete(tile.base(), immediate); }
 
 /* Bound before main() for the process: commands, PBS, cargo, visits, animation ticks and the resolvers
  * of purchase lists and drawing all read these tables. */

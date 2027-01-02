@@ -117,8 +117,6 @@ crate::abi::service_table! {
     "OpenTTDCommandServices" ["command_services"] => pub struct CommandServices {
         /// `GetRustCompanyServices`: the company table.
         pub company: extern "C" fn() -> *const crate::company::Services,
-        /// `GetRustCompanyFinanceServices()`: the company finance table.
-        pub finance: &'static crate::company::FinanceServices = &crate::test_tables::FINANCE,
         /// `GetRustLandscapeCommandServices`: the landscape command table.
         pub landscape_commands: extern "C" fn() -> *const crate::landscape_cmd::LandscapeServices,
         /// `GetRustSharedServices()`: the shared table.
@@ -155,11 +153,6 @@ crate::abi::service_table! {
         pub road_commands: extern "C" fn() -> *const crate::road_cmd::RoadCommandServices,
         /// `_local_company = company`.
         pub set_local_company_id: extern "C" fn(u8),
-        /// The snow line table: `DestroySnowLine`.
-        pub snow_line_support: crate::snow_line::Support = crate::snow_line::Support {
-            create: crate::test_tables::unreachable0,
-            destroy: crate::test_tables::unreachable1,
-        },
         /// The sprite-group table, `GetRustSpriteGroupServices()`.
         pub sprite_groups: extern "C" fn() -> *const crate::newgrf_spritegroup::Services,
         /// `GetRustStationCatchmentServices`: the station catchment table.

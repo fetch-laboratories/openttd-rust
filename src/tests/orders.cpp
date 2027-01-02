@@ -38,6 +38,10 @@
 #include "../rust/command_post_table.h"
 #include "../rust/vehicle_refit_ffi.h"
 #include "../../tools/simulation/command-fixture.hpp"
+extern "C" {
+OpenTTDOrderListRecord *openttd_test_order_list_new(OpenTTDVehicle *);
+void openttd_test_order_list_delete(OpenTTDOrderListRecord *);
+}
 namespace {
 /* A live road vehicle in `_vehicle_pool` with its order list, built and
  * retired as `vehicle_scheduler.cpp` builds its vehicles. */
@@ -50,11 +54,11 @@ struct LiveOrdersVehicle {
 		this->v = new Vehicle(VEH_ROAD);
 		SetBit(this->v->Record().subtype, GVSF_FRONT);
 		this->v->Record().owner = CompanyID(0).base();
-		this->v->SetOrderList(new OrderList(this->v));
+		this->v->SetOrderList(static_cast<OrderList *>(openttd_test_order_list_new(this->v->record)));
 	}
 	~LiveOrdersVehicle()
 	{
-		delete this->v->GetOrderList();
+		openttd_test_order_list_delete(this->v->GetOrderList());
 		this->v->SetOrderList(nullptr);
 		/* A road vehicle's deletion updates its company, and company 0 does not exist here. */
 		this->v->SetType(VEH_EFFECT);
@@ -154,27 +158,4 @@ TEST_CASE("Orders ownership - early validation and complete native error storage
 			}
 		}
 	}
-}
-
-TEST_CASE("Order list owners retire and reconstruct at a reused pool index")
-{
-	REQUIRE(OrderList::CanAllocateItem());
-	OrderList *list = new OrderList();
-	OrderListID index = list->index;
-	Order order;
-	order.MakeDummy();
-	list->InsertOrderAt(std::move(order), 0);
-	CHECK(list->GetNumOrders() == 1);
-	CHECK(list->GetNumManualOrders() == 1);
-	delete list;
-
-	/* Save/load uses indexed construction before populating the new owner. */
-	list = new (index) OrderList();
-	CHECK(list->index == index);
-	CHECK(list->Record().shell == list);
-	CHECK(list->GetNumOrders() == 0);
-	CHECK(list->GetNumManualOrders() == 0);
-	CHECK(list->GetNumVehicles() == 0);
-	CHECK(list->GetTimetableDurationIncomplete() == 0);
-	delete list;
 }

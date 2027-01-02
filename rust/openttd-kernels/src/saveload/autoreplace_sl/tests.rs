@@ -8,57 +8,11 @@ use super::super::test_codec::{
 };
 use super::super::{SL_STATUS_CORRUPT, SaveLoadAction};
 use super::*;
-use crate::autoreplace_base::pool;
-use crate::fleet::OpenTTDEngineRenew;
-use crate::test_kit::{TestPool, leak};
-use std::cell::RefCell;
-
-type Renewals = TestPool<EngineRenewID, Renew, OpenTTDEngineRenew>;
-
-#[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
-thread_local! {
-    /// The renewal pool.
-    static RENEWALS: RefCell<Renewals> =
-        RefCell::new(TestPool::new(usize::from(EngineRenewID::End.base())));
-}
-
-/// `new (EngineRenewID(index)) EngineRenew()`, whose shell is the integer `index + 1`.
-extern "C" fn renew_new_at(index: EngineRenewID) -> *mut Renew {
-    let shell = std::ptr::without_provenance_mut(usize::from(index.base()) + 1);
-    let record = Box::into_raw(Box::new(Renew {
-        shell,
-        index,
-        ..Renew::default()
-    }));
-    RENEWALS.with_borrow_mut(|pool| pool.insert(usize::from(index.base()), shell, record));
-    record
-}
-
-/// The codec's services over an empty renewal pool, and the group table that reaches it.
-fn fixture(codec: &TestCodec) -> (OpenTTDSaveLoadServices, &'static GroupServices) {
-    RENEWALS.with_borrow_mut(TestPool::clear);
-    let groups: &'static GroupServices = leak(GroupServices {
-        renew_new_at,
-        renew_pool: RENEWALS.with_borrow(TestPool::descriptor_slot),
-        ..crate::test_tables::FLEET_GROUPS
-    });
-    crate::test_kit::set_company_identity(leak(crate::company_identity::Services {
-        groups,
-        ..crate::test_tables::COMPANY_IDENTITY
-    }));
-    let services = OpenTTDSaveLoadServices {
-        shared: leak(crate::services::Services {
-            company_identity: crate::test_kit::company_identity,
-            ..crate::test_tables::SHARED
-        }),
-        ..codec.services()
-    };
-    (services, groups)
-}
+use crate::autoreplace_base::fixture::TestEngineRenews;
 
 /// Each renewal's index, `from`, `to` and group.
-fn rows(w: &GroupServices) -> Vec<(u16, u16, u16, u16)> {
-    iterate(w)
+fn rows() -> Vec<(u16, u16, u16, u16)> {
+    iterate()
         .map(|er| {
             (
                 er.index().base(),
@@ -103,6 +57,8 @@ fn sparse(rows: &[(u32, u16, u16, u32, u16)]) -> Vec<u8> {
 #[test]
 fn ernw_indices_narrow_then_meet_the_pools_checks() {
     let codec = TestCodec::new(SaveLoadVersion::SAVEGAME_VERSION);
+    let renews = TestEngineRenews::new();
+    let services = codec.services();
     for (index, kept, error) in [
         (0x1_0002, vec![(0, 1, 2, 3), (2, 7, 8, 9)], ""),
         (
@@ -116,7 +72,7 @@ fn ernw_indices_narrow_then_meet_the_pools_checks() {
             "EngineRenew index 0 already in use",
         ),
     ] {
-        let (services, w) = fixture(&codec);
+        renews.clear();
         let Loaded {
             status, error: e, ..
         } = TestCodec::load_with(
@@ -133,7 +89,7 @@ fn ernw_indices_narrow_then_meet_the_pools_checks() {
                 Err(SL_STATUS_CORRUPT)
             }
         );
-        assert_eq!(rows(w), kept, "index {index}");
+        assert_eq!(rows(), kept, "index {index}");
     }
 }
 
@@ -143,6 +99,7 @@ fn ernw_indices_narrow_then_meet_the_pools_checks() {
 fn old_ernw_groups_become_all_group() {
     let all = GroupID::ALL_GROUP.base();
     let default = GroupID::DEFAULT_GROUP.base();
+    let renews = TestEngineRenews::new();
     for (version, saved, loaded) in [
         (59_u16, None, all),
         (60, Some(default), all),
@@ -150,8 +107,9 @@ fn old_ernw_groups_become_all_group() {
         (70, Some(default), all),
         (71, Some(default), default),
     ] {
+        renews.clear();
         let codec = TestCodec::new(SaveLoadVersion(version));
-        let (services, w) = fixture(&codec);
+        let services = codec.services();
         // from, to, and `next` in 16 bits before `SLV_69`.
         let mut row = vec![0, 5, 0, 6];
         row.extend(vec![0; if version < 69 { 2 } else { 4 }]);
@@ -160,18 +118,19 @@ fn old_ernw_groups_become_all_group() {
         }
         let result = TestCodec::load_with(&services, &ERNW, &array(CH_ARRAY, None, &[&row]));
         assert_eq!(result.status, Ok(()), "version {version}");
-        assert_eq!(rows(w), [(0, 5, 6, loaded)], "version {version}");
+        assert_eq!(rows(), [(0, 5, 6, loaded)], "version {version}");
     }
 }
 
 /// `FixPointers` turns each `next` into the renewal it names, a null reference into null, and
 /// a reference to a hole into the original's error.
 #[test]
-#[expect(unsafe_code, reason = "reads the fixture pool's records")]
 fn fix_pointers_links_the_renewals() {
     let codec = TestCodec::new(SaveLoadVersion::SAVEGAME_VERSION);
+    let renews = TestEngineRenews::new();
+    let services = codec.services();
     for (reference, valid) in [(3, true), (2, false)] {
-        let (services, w) = fixture(&codec);
+        renews.clear();
         let loaded = TestCodec::load_with(
             &services,
             &ERNW,
@@ -187,8 +146,11 @@ fn fix_pointers_links_the_renewals() {
             continue;
         }
         assert_eq!(fixed.status, Ok(()));
-        // SAFETY: The fixture's live pool.
-        let record = |index| unsafe { pool(w).record(EngineRenewID::from_base(index)) };
+        let record = |index| {
+            ENGINE_RENEW_POOL
+                .get_if_valid(EngineRenewID::from_base(index))
+                .expect("valid renewal")
+        };
         let first = EngineRenewRef::of(record(0)).expect("renewal 0");
         assert_eq!(first.next(), record(2));
         assert!(

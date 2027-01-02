@@ -16,10 +16,9 @@
 //! rebuilding and placement (`CmdPlaceHouse`),
 //! the description of a house (`get_tile_desc_town`),
 //! `trigger_house_animation_watched_cargo_accepted`, `economy_towns_yearly`, cache rebuild
-//! (`openttd_rust_house_rebuild_caches`), and full update ([`update_houses_and_towns`]).
+//! ([`rebuild_town_caches`]), and full update ([`update_houses_and_towns`]).
 //! Sprite callbacks and animation control delegate to `town::resolver::HouseAnimationBase` and
-//! `crate::newgrf_animation_base::AnimationBase` in Rust; branch coverage reports through
-//! `crate::witness::HOUSE*`.
+//! `crate::newgrf_animation_base::AnimationBase` in Rust.
 //!
 //! House tile fields are read and written in place through `map_func::World`. `HouseServices`
 //! supplies a setting (`place_houses`) and the shared cost/command tables.
@@ -94,24 +93,7 @@ use crate::town_type::{
     RATING_HOUSE_MINIMUM, RATING_MAXIMUM, TownCargoGenMode, TownExpandMode, TownExpandModes,
 };
 use crate::viewport::mark_tile_dirty_by_tile;
-use crate::witness;
 use std::cell::{OnceCell, RefCell};
-
-// Branch witnesses, in `witness::NAMES` order from `witness::HOUSE`.
-const W_STAGE: usize = witness::HOUSE;
-const W_COMPLETE: usize = witness::HOUSE_COMPLETE;
-const W_LIFT_START: usize = witness::HOUSE_LIFT_START;
-const W_LIFT_STOP: usize = witness::HOUSE_LIFT_STOP;
-const W_BINOMIAL: usize = witness::HOUSE_BINOMIAL;
-const W_REBUILD: usize = witness::HOUSE_REBUILD;
-const W_REPLACE: usize = witness::HOUSE_REPLACE;
-const W_CLEAR_AUTO: usize = witness::HOUSE_CLEAR_AUTO;
-const W_CLEAR_REFUSED: usize = witness::HOUSE_CLEAR_REFUSED;
-const W_CLEAR_EXECUTE: usize = witness::HOUSE_CLEAR_EXECUTE;
-const W_AUTOSLOPE: usize = witness::HOUSE_AUTOSLOPE;
-const W_PLACE: usize = witness::HOUSE_PLACE;
-const W_PLACE_ERROR: usize = witness::HOUSE_PLACE_ERROR;
-const W_PROTECTED: usize = witness::HOUSE_PROTECTED;
 
 crate::abi::service_table! {
     fn abi_service_table;
@@ -295,7 +277,7 @@ impl<'a> House<'a> {
         let company = current_company();
         // Humans are always allowed to remove buildings, as is water and disasters and
         // anyone using the scenario editor.
-        if crate::company_base::is_valid_human_id(self.s, company)
+        if crate::company_base::is_valid_human_id(company)
             || company == CompanyID::OWNER_WATER
             || company == CompanyID::OWNER_NONE
             || crate::session::game_mode() == GameMode::GM_EDITOR
@@ -587,11 +569,9 @@ impl<'a> House<'a> {
         if world.get_house_construction_tick(tile) != 0 {
             return;
         }
-        witness::hit(W_STAGE);
         let house = world.get_house_type(tile);
         Self::trigger_house_animation_construction_stage_changed(town, tile, house, false);
         if world.is_house_completed(tile) {
-            witness::hit(W_COMPLETE);
             // Now that construction is complete, we can add the population of the
             // building to the town.
             // SAFETY: One field-sized load of the spec.
@@ -724,7 +704,6 @@ impl<'a> House<'a> {
             } else {
                 (1 << genmax) - 1
             };
-            witness::hit(W_BINOMIAL);
             // Mask random value by potential pax and count number of actual pax.
             let amt = (r & genmask).count_ones() * u32::from(cs.town_production_multiplier())
                 / TOWN_PRODUCTION_DIVISOR;
@@ -848,13 +827,11 @@ impl<'a> House<'a> {
                 *rebuild == 0
             }
         {
-            witness::hit(W_REBUILD);
             // SAFETY: Immediate owner write before clearing services.
             unsafe { (*t).time_until_rebuild = gb(r, 16, 8) as u16 + 192 };
             self.clear_town_house(t, tile, house_id);
             // Rebuild with another house?
             if gb(r, 24, 8) >= 12 {
-                witness::hit(W_REPLACE);
                 let mut tile = tile;
                 // If we are multi-tile houses, make sure to replace the house
                 // closest to city center. If we do not do this, houses tend to
@@ -924,7 +901,6 @@ impl<'a> House<'a> {
         }
         let world = self.world();
         if !world.lift_has_destination(tile) {
-            witness::hit(W_LIFT_START);
             let mut i;
             // Building has 6 floors, number 0 .. 6, where 1 is illegal.
             // This is due to the fact that the first floor is, in the graphics,
@@ -943,7 +919,6 @@ impl<'a> House<'a> {
         pos += if pos < dest { 1 } else { -1 };
         world.set_lift_position(tile, pos as u8);
         if pos == dest {
-            witness::hit(W_LIFT_STOP);
             world.halt_lift(tile);
             crate::animated_tile::delete_animated_tile(tile, false);
         }
@@ -952,14 +927,12 @@ impl<'a> House<'a> {
     /// `ClearTile_Town`: callback function to clear a house tile.
     fn clear_tile_town(&self, result: &mut CommandCost, tile: TileIndex, flags: DoCommandFlags) {
         if flags.test(DoCommandFlag::Auto) {
-            witness::hit(W_CLEAR_AUTO);
             result.error(STR_ERROR_BUILDING_MUST_BE_DEMOLISHED);
             return;
         }
         let house = self.world().get_house_type(tile);
         let t = get_by_tile(self.world(), tile);
         if !self.can_delete_house(t, tile, house) {
-            witness::hit(W_PROTECTED);
             result.error(STR_ERROR_BUILDING_IS_PROTECTED);
             return;
         }
@@ -972,7 +945,7 @@ impl<'a> House<'a> {
         // SAFETY: As above.
         let rating = i32::from(unsafe { (*hs).remove_rating_decrease });
         let company = current_company();
-        if crate::company_base::is_valid_id(self.s, company)
+        if crate::company_base::is_valid_id(company)
             && !crate::cheat::magic_bulldozer()
             && !flags.test(DoCommandFlag::NoTestTownRating)
         {
@@ -988,7 +961,6 @@ impl<'a> House<'a> {
                 && TownCouncilAttitudes::from_underlying(crate::town::council_tolerance())
                     != TownCouncilAttitudes::TOWN_COUNCIL_PERMISSIVE
             {
-                witness::hit(W_CLEAR_REFUSED);
                 crate::command::command_cost_with_param(
                     self.s,
                     result,
@@ -1013,7 +985,6 @@ impl<'a> House<'a> {
             );
         }
         if flags.test(DoCommandFlag::Execute) {
-            witness::hit(W_CLEAR_EXECUTE);
             self.clear_town_house(t, tile, house);
         }
     }
@@ -1081,7 +1052,6 @@ impl<'a> House<'a> {
                     }
                 }
                 if allow_terraform {
-                    witness::hit(W_AUTOSLOPE);
                     result.expense_money(
                         ExpensesType::EXPENSES_CONSTRUCTION,
                         crate::company::price(crate::economy_type::Price::PR_BUILD_FOUNDATION),
@@ -1180,14 +1150,12 @@ impl<'a> House<'a> {
                         .with(DoCommandFlags::from_element(DoCommandFlag::NoWater)),
                 );
                 if !call.result.succeeded() {
-                    witness::hit(W_PLACE_ERROR);
                     return;
                 }
             }
         }
         call.result.zero();
         if call.flags.test(DoCommandFlag::Execute) {
-            witness::hit(W_PLACE);
             // If replacing, clear any existing houses first.
             if replace {
                 for subtile in ta.tiles(map) {
@@ -1689,13 +1657,6 @@ pub(crate) unsafe fn trigger_house_animation_watched_cargo_accepted(
 ) {
     house(leaves, services).trigger_house_animation_watched_cargo_accepted(tile, trigger_cargoes);
 }
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_house_rebuild_caches(
-    leaves: *const Leaves,
-    services: *const Services,
-) {
-    house(leaves, services).rebuild_town_caches();
-}
 /// `RebuildTownCaches`.
 pub(crate) fn rebuild_town_caches(leaves: &Leaves, services: &Services) {
     house(leaves, services).rebuild_town_caches();
@@ -1789,4 +1750,398 @@ pub(crate) fn get_tile_desc_town(world: &World<'_>, tile: TileIndex, td: &mut Ti
     }
 
     td.owner[0] = Owner::OWNER_TOWN;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{
+        CmdPlaceHouse, House, HouseCommandCall, STR_ERROR_BUILDING_IS_PROTECTED,
+        STR_ERROR_BUILDING_MUST_BE_DEMOLISHED, get_tile_desc_town, house,
+    };
+    use crate::command_type::{CommandCost, DoCommandFlag, DoCommandFlags};
+    use crate::house::{BuildingFlag, HouseSpec, INVALID_HOUSE_ID, NEW_HOUSE_OFFSET};
+    use crate::newgrf_callbacks::HouseCallbackMask;
+    use crate::openttd::GameMode;
+    use crate::random_func::testing::GAME;
+    use crate::settings_type::{PlaceHouses, settings_game};
+    use crate::table::strings::STR_ERROR_MUST_FOUND_TOWN_FIRST;
+    use crate::test_kit::TestStations;
+    use crate::tile_type::{TileIndex, TileType};
+    use crate::town::command_tests::Fixture;
+    use crate::town::{TOWN_POOL, Town, resolver};
+
+    /// `CmdPlaceHouse`: `PH_FORBIDDEN`, empty-towns refusal, invalid/disabled `HouseID`,
+    /// 1x1/1x2/2x1/2x2 overridden placement with `AnimationTriggerConstructionStageChanged`
+    /// bitmasks (`0, 5, 15`) checking RNG draws and animation frames, occupied vs `replace`,
+    /// and protected-house clearance refusal.
+    #[test]
+    #[expect(
+        unsafe_code,
+        reason = "drives CmdPlaceHouse and mutates test house specs"
+    )]
+    fn cmd_place_house_checks_rules_multitile_overrides_animation_and_replace() {
+        #[cfg(test)] // `tools/test-kernel-state.py` checks every thread_local!.
+        thread_local! {
+            static SPRITE_GROUPS: std::cell::Cell<*const crate::newgrf_spritegroup::Services> =
+                const { std::cell::Cell::new(std::ptr::null()) };
+        }
+        extern "C" fn sprite_groups() -> *const crate::newgrf_spritegroup::Services {
+            SPRITE_GROUPS.get()
+        }
+
+        let stations = TestStations::new();
+        let fixture = Fixture::new(&stations);
+        let shared = crate::test_kit::leak(crate::services::Services {
+            sprite_groups,
+            ..*fixture.shared
+        });
+        let res_svc = crate::test_kit::leak(resolver::ResolverServices {
+            shared,
+            towns: fixture.founding.growth,
+        });
+        SPRITE_GROUPS.set(crate::test_kit::leak(
+            crate::newgrf_spritegroup::TEST_TABLE
+                .with_shared(shared)
+                .with_house(res_svc),
+        ));
+        let saved_reg = resolver::exchange(res_svc);
+        crate::house_definition::reset(res_svc);
+        // SAFETY: Size global and town building count tables for base specs + 4 override parts.
+        unsafe {
+            resolver::initialize_building_counts(
+                std::ptr::null_mut(),
+                usize::from(NEW_HOUSE_OFFSET) + 4,
+            );
+        };
+        crate::town::spatial::rebuild_town_kdtree(shared);
+        let saved_mode = crate::session::game_mode();
+        let saved_place = settings_game().economy.place_houses.get();
+
+        let h = house(fixture.founding.growth, shared);
+        let world = crate::map_func::World::new(shared);
+        let exec = DoCommandFlags::from_element(DoCommandFlag::Execute);
+        let place = |args: CmdPlaceHouse| {
+            let mut out = CommandCost::new();
+            h.cmd_place_house(
+                &mut HouseCommandCall {
+                    result: &mut out,
+                    flags: exec,
+                },
+                args,
+            );
+            out
+        };
+
+        let site = TileIndex::from_base(20 * 64 + 20);
+        // PH_FORBIDDEN refuses in GM_NORMAL; allowed in GM_EDITOR.
+        crate::session::set_game_mode(GameMode::GM_NORMAL);
+        settings_game()
+            .economy
+            .place_houses
+            .set(PlaceHouses::PH_FORBIDDEN);
+        assert!(
+            !place(CmdPlaceHouse {
+                tile: site,
+                house: 0,
+                is_protected: false,
+                replace: false
+            })
+            .succeeded()
+        );
+        crate::session::set_game_mode(GameMode::GM_EDITOR);
+
+        // Invalid / disabled HouseID refused.
+        assert!(
+            !place(CmdPlaceHouse {
+                tile: site,
+                house: 9999,
+                is_protected: false,
+                replace: false
+            })
+            .succeeded()
+        );
+        // SAFETY: Serialized test access to canonical house specs.
+        unsafe { (*HouseSpec::get(0)).enabled = false };
+        assert!(
+            !place(CmdPlaceHouse {
+                tile: site,
+                house: 0,
+                is_protected: false,
+                replace: false
+            })
+            .succeeded()
+        );
+        // SAFETY: Restore enabled flag.
+        unsafe { (*HouseSpec::get(0)).enabled = true };
+
+        let find_size = |flag: BuildingFlag| -> u16 {
+            // SAFETY: Read-only scan of test house specs.
+            unsafe { crate::house::house_specs() }
+                .iter()
+                .position(|hs| hs.enabled && hs.building_flags.test(flag))
+                .unwrap() as u16
+        };
+        let sizes = [
+            (find_size(BuildingFlag::Size1x1), vec![0_u32]),
+            (find_size(BuildingFlag::Size1x2), vec![0, 64]),
+            (find_size(BuildingFlag::Size2x1), vec![0, 1]),
+            (find_size(BuildingFlag::Size2x2), vec![0, 64, 1, 65]),
+        ];
+        assert_override_placement_rng_and_frames(&world, site, &sizes, &place);
+
+        let h0 = find_size(BuildingFlag::Size1x1);
+        assert_protected_house_clear_and_replace(&h, &world, fixture.town, site, h0, &place);
+
+        // Empty town pool refuses with STR_ERROR_MUST_FOUND_TOWN_FIRST.
+        world.set_tile_type(site, TileType::MP_CLEAR);
+        TOWN_POOL.clean();
+        assert_eq!(
+            place(CmdPlaceHouse {
+                tile: site,
+                house: h0,
+                is_protected: false,
+                replace: false
+            })
+            .get_error_message(),
+            STR_ERROR_MUST_FOUND_TOWN_FIRST
+        );
+
+        settings_game().economy.place_houses.set(saved_place);
+        crate::session::set_game_mode(saved_mode);
+        crate::house_definition::reset(saved_reg);
+        resolver::exchange(saved_reg);
+    }
+
+    /// Helper: verify exact `2 + triggered_parts` RNG draws in `GM_EDITOR`, draw order,
+    /// `random_bits`, and per-part callback-distinguished animation frames across all four house
+    /// shapes and masks.
+    #[expect(unsafe_code, reason = "edits test house specs and sprite groups")]
+    fn assert_override_placement_rng_and_frames(
+        world: &crate::map_func::World<'_>,
+        site: TileIndex,
+        sizes: &[(u16, Vec<u32>)],
+        place: &impl Fn(CmdPlaceHouse) -> CommandCost,
+    ) {
+        use crate::newgrf_spritegroup::{
+            DeterministicSpriteGroup, DeterministicSpriteGroupAdjust,
+            DeterministicSpriteGroupAdjustOperation, DeterministicSpriteGroupAdjustType,
+            DeterministicSpriteGroupResult, DeterministicSpriteGroupSize, SpriteGroup,
+            SpriteGroupID, VarSpriteGroupScope,
+        };
+        use crate::random_func::Randomizer;
+
+        // Deterministic callback reading var 0x10 (callback_param1 = per-part RNG draw) & 0x7F.
+        let frame_group = DeterministicSpriteGroup {
+            var_scope: VarSpriteGroupScope::VSG_SCOPE_SELF,
+            size: DeterministicSpriteGroupSize::DSG_SIZE_DWORD,
+            adjusts: crate::industrytype::NativeVec::from_vec(vec![
+                DeterministicSpriteGroupAdjust {
+                    operation: DeterministicSpriteGroupAdjustOperation::DSGA_OP_RST,
+                    r#type: DeterministicSpriteGroupAdjustType::DSGA_TYPE_NONE,
+                    variable: 0x10,
+                    parameter: 0,
+                    shift_num: 0,
+                    and_mask: 0x7F,
+                    add_val: 0,
+                    divmod_val: 0,
+                    subroutine: std::ptr::null(),
+                },
+            ]),
+            default_result: DeterministicSpriteGroupResult {
+                calculated_result: true,
+                group: std::ptr::null(),
+            },
+            ..DeterministicSpriteGroup::new(SpriteGroup::of::<DeterministicSpriteGroup>(
+                SpriteGroupID::Invalid,
+            ))
+        };
+        let frame_cb = &raw const frame_group.base;
+
+        for (orig_id, offsets) in sizes {
+            let override_base = NEW_HOUSE_OFFSET;
+            // SAFETY: Resize specs for this size's override parts.
+            unsafe { crate::house::house_specs() }
+                .resize(usize::from(override_base) + offsets.len(), HouseSpec::EMPTY);
+            for mask in [0_u32, 5, 15] {
+                for &off in offsets {
+                    world
+                        .set_tile_type(TileIndex::from_base(site.base() + off), TileType::MP_CLEAR);
+                }
+                for i in 0..offsets.len() {
+                    let ov = override_base + i as u16;
+                    // SAFETY: Test house specs.
+                    unsafe {
+                        let target = HouseSpec::get(ov);
+                        (*target).clone_from(&*HouseSpec::get(*orig_id + i as u16));
+                        (*target).callback_mask =
+                            crate::newgrf_callbacks::HouseCallbackMasks::EMPTY;
+                        if (mask & (1 << i)) != 0 {
+                            (*target).callback_mask = (*target).callback_mask.with(
+                                crate::newgrf_callbacks::HouseCallbackMasks::from_element(
+                                    HouseCallbackMask::AnimationTriggerConstructionStageChanged,
+                                ),
+                            );
+                        }
+                        (*target).grf_prop.set_sprite_group(
+                            crate::newgrf_commons::StandardSpriteGroup::Default,
+                            frame_cb,
+                        );
+                        (*HouseSpec::get(*orig_id + i as u16)).grf_prop.override_id = ov;
+                    }
+                }
+                let mut expected_rng = Randomizer {
+                    state: [0x1111_2222, 0x3333_4444],
+                };
+                GAME.store(expected_rng);
+                assert!(
+                    place(CmdPlaceHouse {
+                        tile: site,
+                        house: *orig_id,
+                        is_protected: false,
+                        replace: false
+                    })
+                    .succeeded()
+                );
+                let triggered_parts = (0..offsets.len())
+                    .filter(|&i| (mask & (1 << i)) != 0)
+                    .count();
+                // 1 draw in CmdPlaceHouse (`random_bits`) + 1 draw in `build_town_house`
+                // (`construction_random` in GM_EDITOR) + 1 draw per triggered animation part.
+                assert_eq!(GAME.taken(), u32::try_from(2 + triggered_parts).unwrap());
+                let house_rand = (expected_rng.next() & 0xFF) as u8;
+                let _construction_rand = expected_rng.next();
+                for (i, &off) in offsets.iter().enumerate() {
+                    let pt = TileIndex::from_base(site.base() + off);
+                    let ov = override_base + i as u16;
+                    assert_eq!(world.get_clean_house_type(pt), *orig_id + i as u16);
+                    assert_eq!(world.get_house_type(pt), ov);
+                    assert_eq!(world.get_house_random_bits(pt), house_rand);
+                    let expected_frame = if (mask & (1 << i)) != 0 {
+                        (expected_rng.next() & 0x7F) as u8
+                    } else {
+                        0
+                    };
+                    assert_eq!(
+                        world.get_animation_frame(pt),
+                        expected_frame,
+                        "orig={orig_id} mask={mask} part={i}"
+                    );
+                    crate::animated_tile::delete_animated_tile(pt, true);
+                }
+                assert_eq!(GAME.copy().state, expected_rng.state);
+                for i in 0..offsets.len() {
+                    // SAFETY: Clear override before next mask.
+                    unsafe {
+                        (*HouseSpec::get(*orig_id + i as u16)).grf_prop.override_id =
+                            INVALID_HOUSE_ID;
+                    }
+                }
+            }
+            // SAFETY: Trim temporary override specs.
+            unsafe { crate::house::house_specs() }
+                .resize(usize::from(NEW_HOUSE_OFFSET), HouseSpec::EMPTY);
+        }
+    }
+
+    /// Helper: verify protected-house `ClearTile_Town` auto/protected refusals, allowed clearance
+    /// effects on map + town counters, and occupied `replace=false/true` behaviour.
+    #[expect(unsafe_code, reason = "reads test town house count and population")]
+    fn assert_protected_house_clear_and_replace(
+        h: &House<'_>,
+        world: &crate::map_func::World<'_>,
+        town: *mut Town,
+        site: TileIndex,
+        h0: u16,
+        place: &impl Fn(CmdPlaceHouse) -> CommandCost,
+    ) {
+        use crate::company_type::CompanyID;
+
+        let exec = DoCommandFlags::from_element(DoCommandFlag::Execute);
+        let clear = |flags: DoCommandFlags| {
+            let mut out = CommandCost::new();
+            h.clear_tile_town(&mut out, site, flags);
+            out
+        };
+
+        world.set_tile_type(site, TileType::MP_CLEAR);
+        assert!(
+            place(CmdPlaceHouse {
+                tile: site,
+                house: h0,
+                is_protected: true,
+                replace: false
+            })
+            .succeeded()
+        );
+        assert!(world.is_house_protected(site));
+        let mut td = crate::tile_cmd::TileDesc::default();
+        get_tile_desc_town(world, site, &mut td);
+        assert_eq!(td.town_can_upgrade, Some(false));
+        // SAFETY: Live town record in test pool.
+        let houses_before = unsafe { (*town).cache.num_houses };
+
+        // Auto-clear over any house fails with STR_ERROR_BUILDING_MUST_BE_DEMOLISHED.
+        assert_eq!(
+            clear(exec.with(DoCommandFlags::from_element(DoCommandFlag::Auto))).get_error_message(),
+            STR_ERROR_BUILDING_MUST_BE_DEMOLISHED
+        );
+        assert_eq!(world.kind(site), TileType::MP_HOUSE);
+
+        // Protected-sensitive actor (non-human, non-water/none in GM_NORMAL) fails with STR_ERROR_BUILDING_IS_PROTECTED.
+        crate::session::set_game_mode(GameMode::GM_NORMAL);
+        let saved_company = crate::company_func::current_company();
+        crate::company_func::set_current_company(CompanyID::OWNER_DEITY);
+        assert_eq!(
+            clear(DoCommandFlags::EMPTY).get_error_message(),
+            STR_ERROR_BUILDING_IS_PROTECTED
+        );
+        assert_eq!(
+            clear(exec).get_error_message(),
+            STR_ERROR_BUILDING_IS_PROTECTED
+        );
+        assert_eq!(world.kind(site), TileType::MP_HOUSE);
+
+        // Allowed actor (OWNER_NONE) clears the protected house and updates town counters.
+        crate::company_func::set_current_company(CompanyID::OWNER_NONE);
+        assert!(clear(exec).succeeded());
+        assert_eq!(world.kind(site), TileType::MP_CLEAR);
+        // SAFETY: Live town record in test pool.
+        let houses_after = unsafe { (*town).cache.num_houses };
+        assert_eq!(houses_after + 1, houses_before);
+        crate::company_func::set_current_company(saved_company);
+        crate::session::set_game_mode(GameMode::GM_EDITOR);
+
+        // Occupied tile refuses replace=false, succeeds replace=true and drops protection.
+        assert!(
+            place(CmdPlaceHouse {
+                tile: site,
+                house: h0,
+                is_protected: true,
+                replace: false
+            })
+            .succeeded()
+        );
+        assert!(
+            !place(CmdPlaceHouse {
+                tile: site,
+                house: h0,
+                is_protected: false,
+                replace: false
+            })
+            .succeeded()
+        );
+        assert!(
+            place(CmdPlaceHouse {
+                tile: site,
+                house: h0,
+                is_protected: false,
+                replace: true
+            })
+            .succeeded()
+        );
+        assert!(!world.is_house_protected(site));
+        let mut td2 = crate::tile_cmd::TileDesc::default();
+        get_tile_desc_town(world, site, &mut td2);
+        assert_eq!(td2.town_can_upgrade, Some(true));
+    }
 }

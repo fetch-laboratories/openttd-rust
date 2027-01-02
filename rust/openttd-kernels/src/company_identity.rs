@@ -47,7 +47,7 @@ use crate::window_type::{WindowClass, WindowNumber};
 
 crate::abi::service_table! {
     fn abi_service_table;
-    /// The tables and the native `Company` members the identity bodies use.
+    /// The tables the company identity bodies use.
     "OpenTTDCompanyIdentityServices" ["company_identity"] => pub struct Services {
         /// The engine capabilities table, for engines, cargo classes and the vehicle table.
         pub capabilities: *const crate::engine_capabilities::Services = &crate::engine_capabilities::TEST_TABLE,
@@ -57,8 +57,6 @@ crate::abi::service_table! {
         pub groups: &'static crate::fleet::GroupServices = &crate::test_tables::FLEET_GROUPS,
         /// The object table, resolved at the call: its initialiser reaches this table.
         pub objects: extern "C" fn() -> *const crate::objects::ObjectServices,
-        /// `&_company_pool.descriptor`: the company pool's descriptor, Rust's own record.
-        pub pool: *const *const crate::pool::PoolDescriptor = crate::test_tables::NO_COMPANIES,
         /// The shared table.
         pub shared: &'static Shared = &crate::test_tables::SHARED,
     }
@@ -75,8 +73,8 @@ impl Services {
 
 /// `Company::Iterate()`: call `f` with each company in pool order until it returns false;
 /// returns whether the loop ran to the end.
-pub(crate) fn companies(s: &Services, mut f: impl FnMut(CompanyRef) -> bool) -> bool {
-    for c in crate::company_base::iterate(s, 0) {
+pub(crate) fn companies(mut f: impl FnMut(CompanyRef) -> bool) -> bool {
+    for c in crate::company_base::iterate(0) {
         if !f(CompanyRef(c)) {
             return false;
         }
@@ -160,7 +158,7 @@ const SIMILAR_COLOUR: [[Colours; 2]; Colours::COLOUR_END.to_underlying() as usiz
     clippy::cast_possible_truncation,
     reason = "`static_cast<Colours>(i)` of an index below `COLOUR_END`."
 )]
-pub(crate) fn generate_company_colour(s: &Services) -> Colours {
+pub(crate) fn generate_company_colour() -> Colours {
     const END: usize = Colours::COLOUR_END.to_underlying() as usize;
     // Initialize array
     let mut colours = std::array::from_fn::<_, END, _>(|i| Colours::from_underlying(i as u8));
@@ -186,7 +184,7 @@ pub(crate) fn generate_company_colour(s: &Services) -> Colours {
     }
 
     // Move the colours that look similar to each company's colour to the side
-    companies(s, |c| {
+    companies(|c| {
         let pcolour = c.colour();
 
         for colour in &mut colours {
@@ -256,7 +254,7 @@ pub(crate) fn generate_company_name(s: &Services, c: CompanyRef) {
         // verify_name:
         if let Some((str, strp)) = candidate {
             // No companies must have this name already
-            let unique = companies(s, |cc| cc.name_1() != str || cc.name_2() != strp);
+            let unique = companies(|cc| cc.name_1() != str || cc.name_2() != strp);
             if unique {
                 let name = get_string(str, [Integer(u64::from(strp))]);
                 if utf8_string_length(&name) < MAX_LENGTH_COMPANY_NAME_CHARS {
@@ -309,7 +307,7 @@ pub(crate) fn generate_company_name(s: &Services, c: CompanyRef) {
 
 /// Generate a random president name of a company. `c` is the company that needs a new
 /// president name.
-pub(crate) fn generate_president_name(s: &Services, c: CompanyRef) {
+pub(crate) fn generate_president_name(_s: &Services, c: CompanyRef) {
     // restart:
     'restart: loop {
         c.set_president_name_2(random_func::random());
@@ -322,7 +320,7 @@ pub(crate) fn generate_president_name(s: &Services, c: CompanyRef) {
             continue;
         }
 
-        let unique = companies(s, |cc| {
+        let unique = companies(|cc| {
             if c != cc {
                 let other_name =
                     get_string(STR_PRESIDENT_NAME, [Integer(u64::from(cc.index().base()))]);
@@ -402,7 +400,7 @@ impl PostedCommand for CmdSetCompanyManagerFace {
 
 /// Change the company manager's face.
 pub(crate) fn cmd_set_company_manager_face(
-    s: &Services,
+    _s: &Services,
     out: &mut CommandCost,
     flags: DoCommandFlags,
     args: CmdSetCompanyManagerFace,
@@ -419,7 +417,7 @@ pub(crate) fn cmd_set_company_manager_face(
     }
 
     if flags.test(DoCommandFlag::Execute) {
-        CompanyRef::get(s, current_company()).edit_face(|cmf| {
+        CompanyRef::get(current_company()).edit_face(|cmf| {
             set_company_manager_face_style(cmf, tmp_face.style);
             cmf.bits = tmp_face.bits;
         });
@@ -478,12 +476,12 @@ pub(crate) fn cmd_set_company_colour(
         return;
     }
 
-    let c = CompanyRef::get(s, current_company());
+    let c = CompanyRef::get(current_company());
 
     // Ensure no two companies have the same primary colour
     if scheme == LiveryScheme::LS_DEFAULT
         && primary
-        && !companies(s, |cc| cc == c || cc.colour() != colour)
+        && !companies(|cc| cc == c || cc.colour() != colour)
     {
         crate::command_func::cmd_error(out);
         return;
@@ -569,7 +567,7 @@ pub(crate) fn cmd_set_company_colour(
             crate::window_func::invalidate_window_data(cls, WindowNumber::from_base(0), 0, false);
         }
         // The smallmap owner view also stores the company colours.
-        crate::smallmap_gui::build_owner_legend_with(s);
+        crate::smallmap_gui::build_owner_legend();
         crate::window_func::invalidate_window_data(
             WindowClass::WC_SMALLMAP,
             WindowNumber::from_base(0),
@@ -592,8 +590,8 @@ pub(crate) fn cmd_set_company_colour(
 
 /// Is the given name in use as name of a company? Returns true if the name is unique (that
 /// is, not in use), else false.
-fn is_unique_company_name(s: &Services, name: &[u8]) -> bool {
-    companies(s, |c| {
+fn is_unique_company_name(name: &[u8]) -> bool {
+    companies(|c| {
         let n = c.name();
         n.size == 0 || !n.same_bytes(span(name))
     })
@@ -616,7 +614,7 @@ impl PostedCommand for CmdRenameCompany<'_> {
 
 /// Change the name of the company.
 pub(crate) fn cmd_rename_company(
-    s: &Services,
+    _s: &Services,
     out: &mut CommandCost,
     flags: DoCommandFlags,
     args: CmdRenameCompany<'_>,
@@ -629,14 +627,14 @@ pub(crate) fn cmd_rename_company(
             crate::command_func::cmd_error(out);
             return;
         }
-        if !is_unique_company_name(s, text) {
+        if !is_unique_company_name(text) {
             out.error(STR_ERROR_NAME_MUST_BE_UNIQUE);
             return;
         }
     }
 
     if flags.test(DoCommandFlag::Execute) {
-        let c = CompanyRef::get(s, current_company());
+        let c = CompanyRef::get(current_company());
         // An empty text clears the name (`c->name.clear()`), resetting it to the default.
         c.set_name(span(text));
         mark_whole_screen_dirty();
@@ -655,8 +653,8 @@ pub(crate) fn cmd_rename_company(
 
 /// Is the given name in use as president name of a company? Returns true if the name is
 /// unique (that is, not in use), else false.
-fn is_unique_president_name(s: &Services, name: &[u8]) -> bool {
-    companies(s, |c| {
+fn is_unique_president_name(name: &[u8]) -> bool {
+    companies(|c| {
         let n = c.president_name();
         n.size == 0 || !n.same_bytes(span(name))
     })
@@ -692,14 +690,14 @@ pub(crate) fn cmd_rename_president(
             crate::command_func::cmd_error(out);
             return;
         }
-        if !is_unique_president_name(s, text) {
+        if !is_unique_president_name(text) {
             out.error(STR_ERROR_NAME_MUST_BE_UNIQUE);
             return;
         }
     }
 
     if flags.test(DoCommandFlag::Execute) {
-        let c = CompanyRef::get(s, current_company());
+        let c = CompanyRef::get(current_company());
 
         // An empty text clears the name (`c->president_name.clear()`).
         c.set_president_name(span(text));
@@ -932,7 +930,7 @@ pub(crate) fn get_engine_livery(
     v: Option<VehicleRef>,
     livery_setting: u8,
 ) -> *mut Livery {
-    let c = CompanyRef::get(s, company);
+    let c = CompanyRef::get(company);
     let mut scheme = LiveryScheme::LS_DEFAULT;
     // `livery.in_use.Any({Livery::Flag::Primary, Livery::Flag::Secondary})`.
     let in_use = |livery: *mut Livery| {

@@ -864,7 +864,7 @@ fn cmd_plant_tree(
     let company = if editor() {
         std::ptr::null_mut()
     } else {
-        crate::company::finances_if_valid(commands.finance, current_company())
+        crate::company::finances_if_valid(current_company())
     };
     let mut limit = if company.is_null() {
         i32::MAX
@@ -994,7 +994,7 @@ fn cmd_plant_tree(
                             }
                         }
 
-                        if !editor() && crate::company_base::is_valid_id(s, current_company()) {
+                        if !editor() && crate::company_base::is_valid_id(current_company()) {
                             let t = crate::town::spatial::closest_town_from_tile(
                                 s,
                                 current_tile,
@@ -1077,7 +1077,7 @@ fn cmd_plant_tree(
 pub(crate) fn clear_tile_trees(c: &Trees, tile: TileIndex, flags: DoCommandFlags) -> i64 {
     let s = c.s;
 
-    if crate::company_base::is_valid_id(s, current_company()) {
+    if crate::company_base::is_valid_id(current_company()) {
         let t = crate::town::spatial::closest_town_from_tile(
             s,
             tile,

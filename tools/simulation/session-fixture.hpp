@@ -69,7 +69,6 @@ struct SessionFixture {
 	OpenTTDWorldServices world{};
 	OpenTTDCompanyServices companies{};
 	OpenTTDCompanyIdentityServices company_identity{};
-	OpenTTDCompanyFinanceServices finance{};
 	OpenTTDScheduleServices schedule{};
 	OpenTTDSessionServices services{};
 	bool animate = false;
@@ -138,7 +137,7 @@ struct SessionFixture {
 		tiles.station = &station_tiles;
 		group.shared = &shared; stations.shared = &shared; shared.local_company = []() noexcept -> uint8_t { return 0; };
 		shared.vehicle_pool = &empty_pool_address;
-		commands.finance = &finance; transaction.commands = &commands;
+		transaction.commands = &commands;
 		loop = {{.size_x = 64, .ambient_callback = false}, &tiles};
 		scheduler.pool = &empty_pool_address;
 		vehicles.newgrf = &resolver;
@@ -149,10 +148,6 @@ struct SessionFixture {
 		tables.transaction = &transaction;
 		tables.group = &group;
 		companies.shared = &shared;
-		companies.finance = &finance;
-		/* No company: the company pool is the empty pool too. */
-		finance.pool = &empty_pool_address;
-		company_identity.pool = &empty_pool_address;
 		companies.identity = &company_identity;
 		shared.company_identity = []() noexcept -> const OpenTTDCompanyIdentityServices * { return &active->company_identity; };
 		industries.shared = &shared;

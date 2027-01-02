@@ -462,7 +462,7 @@ fn cmd_clone_vehicle(
         }
         /* Since we can't estimate the cost of cloning a vehicle accurately we must
          * check whether the company has enough money manually. */
-        if !crate::company::check_company_has_money(b.commands.shared, b.commands.finance, total) {
+        if !crate::company::check_company_has_money(b.commands.shared, total) {
             /* The vehicle has already been bought, so now it must be sold again. */
             sell(s, temporary, flags, w_front);
             return invalid;

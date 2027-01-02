@@ -2511,16 +2511,6 @@ pub unsafe extern "C" fn openttd_rust_cargo_list_station_total(l: *const CargoLi
     // SAFETY: The caller's live station list.
     unsafe { (*StationCargoList::of(l.cast_mut())).total_count() }
 }
-/// `CargoList::PeriodsInTransit`.
-///
-/// # Safety
-/// `l` is a live list.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "the exported symbol and the caller's list")]
-pub unsafe extern "C" fn openttd_rust_cargo_list_periods(l: *const CargoList) -> u32 {
-    // SAFETY: The caller's live list.
-    unsafe { (*l).periods_in_transit() }
-}
 /// `VehicleCargoList::ActionCount`.
 ///
 /// # Safety

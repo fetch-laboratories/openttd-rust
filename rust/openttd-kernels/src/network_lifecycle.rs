@@ -467,9 +467,8 @@ pub(crate) fn on_game_start(f: &FrameServices) {
         /* welcome possibly still connected admins - this can only happen on a dedicated server. */
         network_admin::welcome_all();
     } else {
-        let company_services = f.command.company;
-        let id = crate::company::get_first_playable_company_id(company_services);
-        let company = crate::company::CompanyRef::get_if_valid(company_services, id);
+        let id = crate::company::get_first_playable_company_id();
+        let company = crate::company::CompanyRef::get_if_valid(id);
         if let Some(company) = company
             && let Some(ci) = ClientInfoRef::get_by_client_id(ClientID::CLIENT_ID_SERVER)
         {
@@ -542,23 +541,7 @@ pub(crate) fn network_background_loop(
     socket::process_deferred();
 
     crate::network_udp::network_background_udp_loop();
-    #[cfg(feature = "native-test-support")]
-    crate::native_test_support::background_loop_ended();
     Ok(())
-}
-
-/// `NetworkBackgroundLoop` for C++, which rethrows an exception that the frame holds.
-///
-/// # Safety
-/// `frame` is live for the call.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "exports the shim under its C name")]
-pub unsafe extern "C" fn openttd_rust_network_background_loop(
-    session: &SessionServices,
-    frame: *mut crate::session::Frame,
-) {
-    // The frame says the same.
-    let _ = network_background_loop(session, frame);
 }
 
 #[cfg(test)]

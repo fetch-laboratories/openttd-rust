@@ -961,9 +961,6 @@ mod bodies {
                 }
                 let company: &'static crate::company::Services =
                     Box::leak(Box::new(crate::company::Services {
-                        finance: Box::leak(Box::new(crate::company::FinanceServices {
-                            ..crate::test_tables::FINANCE
-                        })),
                         shared: Box::leak(Box::new(crate::services::Services { ..*f.shared })),
                         ..crate::test_tables::COMPANY
                     }));
@@ -1348,21 +1345,12 @@ mod lengths {
         // SAFETY: Bound and leaked by the test.
         unsafe { &*SHARED.get() }
     }
-    extern "C" fn finance() -> &'static crate::company::FinanceServices {
-        leak(crate::company::FinanceServices {
-            pool: crate::test_kit::no_company_pool(),
-        })
-    }
     extern "C" fn company() -> *const crate::company::Services {
-        leak(crate::company::Services {
-            finance: finance(),
-            ..tt::COMPANY
-        })
+        &tt::COMPANY
     }
     extern "C" fn command() -> &'static CommandServices {
         leak(CommandServices {
             company,
-            finance: finance(),
             shared: shared(),
             ..tt::COMMANDS
         })
@@ -1392,10 +1380,7 @@ mod lengths {
     }
     extern "C" fn session() -> &'static crate::session::Services {
         leak(crate::session::Services {
-            company: leak(crate::company::Services {
-                finance: finance(),
-                ..tt::COMPANY
-            }),
+            company: &tt::COMPANY,
             scripts_enabled: tt::const_false0,
             shared: shared(),
             state_frame_begin: frame_begin,

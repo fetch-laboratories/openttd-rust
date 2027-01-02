@@ -123,14 +123,14 @@ fn check_town_caches(towns: &Leaves, shared: &Services) {
 /// Check company infrastructure cache.
 #[expect(unsafe_code, reason = "copies and compares the live companies' counts")]
 fn check_infrastructure(shared: &Services) {
-    let old_infrastructure: Vec<_> = CompanyRef::iterate(shared)
+    let old_infrastructure: Vec<_> = CompanyRef::iterate()
         // SAFETY: The module's contract; the borrow ends with the copy.
         .map(|c| unsafe { (*c.infrastructure()).clone() })
         .collect();
 
     crate::saveload::company_sl::after_load_company_stats(shared);
 
-    for (old, c) in old_infrastructure.iter().zip(CompanyRef::iterate(shared)) {
+    for (old, c) in old_infrastructure.iter().zip(CompanyRef::iterate()) {
         // SAFETY: The module's contract; the borrow ends with the comparison.
         if old != unsafe { &*c.infrastructure() } {
             debug!(

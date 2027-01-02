@@ -20,8 +20,6 @@
 #include "../error.h"
 #include "../error_func.h"
 #include "../gfx_type.h"
-#include "../network/network_func.h"
-#include "../network/network_internal.h"
 #include "../network/network_type.h"
 #include "../script/api/script_event_types.hpp"
 #include "../strings_func.h"
@@ -107,7 +105,6 @@ static const OpenTTDScriptEventServices _rust_script_event_services{
 	.release_event = [](ScriptEvent *event) noexcept { event->Release(); },
 };
 [[maybe_unused]] static const bool _rust_script_event_bound = (openttd_rust_script_event_bind(&_rust_script_event_services), true);
-const OpenTTDScriptEventServices &GetRustScriptEventServices() noexcept { return _rust_script_event_services; }
 #include "abi-visit-OpenTTDScriptEventServices.hpp"
 
 static const OpenTTDScriptObjectServices _rust_script_object_services{

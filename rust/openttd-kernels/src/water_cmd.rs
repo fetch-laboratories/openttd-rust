@@ -201,10 +201,10 @@ impl<'a> Ctx<'a> {
         }
     }
     /// `c->infrastructure.water += delta` of the live company `c`.
-    fn add_water_infrastructure(&self, c: CompanyID, delta: u32) {
+    fn add_water_infrastructure(c: CompanyID, delta: u32) {
         // SAFETY: the company is live and serialized; one field-sized update.
         unsafe {
-            CompanyInfrastructure::add_water(CompanyInfrastructure::get(self.shared, c), delta);
+            CompanyInfrastructure::add_water(CompanyInfrastructure::get(c), delta);
         }
     }
     /// `infrastructure->water += delta` of a live company's infrastructure.
@@ -214,10 +214,9 @@ impl<'a> Ctx<'a> {
     }
     /// `Company::Get(c.id)->infrastructure.water += delta`, with the company resolved at its
     /// first access.
-    fn add_water_infrastructure_of(&self, c: &CompanyGet, delta: u32) {
+    fn add_water_infrastructure_of(c: &CompanyGet, delta: u32) {
         if c.infrastructure.get().is_null() {
-            c.infrastructure
-                .set(CompanyInfrastructure::get(self.shared, c.id));
+            c.infrastructure.set(CompanyInfrastructure::get(c.id));
         }
         // SAFETY: as `add_water_infrastructure`.
         unsafe { CompanyInfrastructure::add_water(c.infrastructure.get(), delta) };
@@ -243,14 +242,6 @@ impl Ctx<'_> {
     /// The flooding context over this entry's map descriptor.
     fn flood(&self) -> Flood<'_> {
         Flood::new(&self.world, self.water)
-    }
-    /// `Company::IsValidID(c)`.
-    fn company_is_valid_id(&self, c: CompanyID) -> bool {
-        crate::company_base::is_valid_id(self.shared, c)
-    }
-    /// `Company::GetIfValid(c)`.
-    fn company_get_if_valid(&self, c: CompanyID) -> Option<CompanyRef> {
-        CompanyRef::get_if_valid(self.company().identity, c)
     }
     /// `_game_mode == GM_EDITOR`.
     fn game_mode_editor() -> bool {
@@ -402,7 +393,7 @@ impl Ctx<'_> {
                 new_water_infra += 1;
             }
 
-            self.add_water_infrastructure(current_company, new_water_infra);
+            Self::add_water_infrastructure(current_company, new_water_infra);
             dirty_company_infrastructure_windows(current_company);
 
             world.make_ship_depot(
@@ -426,7 +417,6 @@ impl Ctx<'_> {
             self.mark_tile_dirty_by_tile(tile);
             self.mark_tile_dirty_by_tile(tile2);
             make_default_name(world, depot);
-            w::hit(w::WATER_CMD_DEPOT);
         }
     }
 
@@ -463,7 +453,7 @@ impl Ctx<'_> {
             if flags.test(DoCommandFlag::Execute) {
                 DepotRef::get_by_tile(self.shared, tile).delete(self.rail.orders());
 
-                if let Some(c) = self.company_get_if_valid(world.owner(tile)) {
+                if let Some(c) = CompanyRef::get_if_valid(world.owner(tile)) {
                     let infrastructure = c.infrastructure();
                     Self::add_water(infrastructure, (2 * LOCK_DEPOT_TILE_FACTOR).wrapping_neg());
                     if do_clear && world.get_water_class(tile) == WaterClass::Canal {
@@ -476,10 +466,6 @@ impl Ctx<'_> {
                     self.make_water_keeping_class(tile, world.owner(tile));
                 }
                 self.make_water_keeping_class(tile2, world.owner(tile2));
-                w::hit(w::WATER_CMD_REMOVE_DEPOT);
-                if do_clear {
-                    w::hit(w::WATER_CMD_FORCE);
-                }
             }
             true
         });
@@ -597,7 +583,7 @@ impl Ctx<'_> {
 
         if flags.test(DoCommandFlag::Execute) {
             /* Update company infrastructure counts. */
-            if let Some(c) = self.company_get_if_valid(current_company()) {
+            if let Some(c) = CompanyRef::get_if_valid(current_company()) {
                 let infrastructure = c.infrastructure();
                 /* Counts for the water. */
                 if !world.is_water_tile(tile - delta) {
@@ -621,11 +607,8 @@ impl Ctx<'_> {
                 .mark_canals_and_rivers_around_dirty(tile - delta);
             self.flood()
                 .mark_canals_and_rivers_around_dirty(tile + delta);
-            self.water
-                .invalidate_water_region(self.shared, tile - delta);
-            self.water
-                .invalidate_water_region(self.shared, tile + delta);
-            w::hit(w::WATER_CMD_LOCK);
+            crate::water::WaterServices::invalidate_water_region(self.shared, tile - delta);
+            crate::water::WaterServices::invalidate_water_region(self.shared, tile + delta);
         }
         cost.add_cost(crate::company::price(Price::PR_BUILD_LOCK));
     }
@@ -661,7 +644,7 @@ impl Ctx<'_> {
 
             if flags.test(DoCommandFlag::Execute) {
                 /* Remove middle part from company infrastructure count. */
-                if let Some(c) = self.company_get_if_valid(world.owner(tile)) {
+                if let Some(c) = CompanyRef::get_if_valid(world.owner(tile)) {
                     Self::add_water(
                         c.infrastructure(),
                         (3 * LOCK_DEPOT_TILE_FACTOR).wrapping_neg(),
@@ -682,7 +665,6 @@ impl Ctx<'_> {
                     .mark_canals_and_rivers_around_dirty(tile - delta);
                 self.flood()
                     .mark_canals_and_rivers_around_dirty(tile + delta);
-                w::hit(w::WATER_CMD_REMOVE_LOCK);
             }
             true
         });
@@ -721,7 +703,6 @@ impl Ctx<'_> {
         for t in spiral_tile_sequence(&self.world, tile, RIVER_OFFSET_DESERT_DISTANCE) {
             if self.get_tropic_zone(t) == TropicZone::TROPICZONE_DESERT {
                 self.set_tropic_zone(t, TropicZone::TROPICZONE_NORMAL);
-                w::hit(w::WATER_CMD_DESERT);
             }
         }
     }
@@ -735,8 +716,8 @@ impl Ctx<'_> {
         let world = &self.world;
         if world.is_tile_type(current_tile, TileType::MP_WATER) && world.is_canal(current_tile) {
             let owner = world.owner(current_tile);
-            if self.company_is_valid_id(owner) {
-                self.add_water_infrastructure(owner, u32::MAX);
+            if crate::company_base::is_valid_id(owner) {
+                Self::add_water_infrastructure(owner, u32::MAX);
                 dirty_company_infrastructure_windows(owner);
             }
         }
@@ -753,7 +734,6 @@ impl Ctx<'_> {
                     ) {
                         if self.get_tropic_zone(t) == TropicZone::TROPICZONE_DESERT {
                             self.set_tropic_zone(t, TropicZone::TROPICZONE_NORMAL);
-                            w::hit(w::WATER_CMD_DESERT);
                         }
                     }
                 }
@@ -772,8 +752,8 @@ impl Ctx<'_> {
                     random_func::random() as u8,
                     || settings_game().construction.freeform_edges.get(),
                 );
-                if self.company_is_valid_id(current_company()) {
-                    self.add_water_infrastructure(current_company(), 1);
+                if crate::company_base::is_valid_id(current_company()) {
+                    Self::add_water_infrastructure(current_company(), 1);
                     dirty_company_infrastructure_windows(current_company());
                 }
             }
@@ -782,7 +762,6 @@ impl Ctx<'_> {
         self.flood()
             .mark_canals_and_rivers_around_dirty(current_tile);
         self.check_for_docking_tile(current_tile);
-        w::hit(w::WATER_CMD_CANAL);
     }
 
     /// `CmdBuildCanal`: build a piece of canal.
@@ -828,7 +807,6 @@ impl Ctx<'_> {
                     && (world.is_tile_owner(current_tile, current_company())
                         || world.is_tile_owner(current_tile, Owner::OWNER_NONE))
                 {
-                    w::hit(w::WATER_CMD_SKIP);
                     return false;
                 }
 
@@ -897,14 +875,13 @@ impl Ctx<'_> {
                     }
 
                     if flags.test(DoCommandFlag::Execute) {
-                        if world.is_canal(tile) && self.company_is_valid_id(owner) {
-                            self.add_water_infrastructure(owner, u32::MAX);
+                        if world.is_canal(tile) && crate::company_base::is_valid_id(owner) {
+                            Self::add_water_infrastructure(owner, u32::MAX);
                             dirty_company_infrastructure_windows(owner);
                         }
                         self.do_clear_square(tile);
                         self.flood().mark_canals_and_rivers_around_dirty(tile);
                         self.flood().clear_neighbour_non_flooding_states(tile);
-                        w::hit(w::WATER_CMD_CLEAR);
                     }
                     true
                 });
@@ -988,21 +965,21 @@ impl Ctx<'_> {
 
         /* No need to dirty company windows here, we'll redraw the whole screen anyway. */
         if is_lock_middle {
-            self.add_water_infrastructure_of(&old, (3 * LOCK_DEPOT_TILE_FACTOR).wrapping_neg()); // Lock has three parts.
+            Self::add_water_infrastructure_of(&old, (3 * LOCK_DEPOT_TILE_FACTOR).wrapping_neg()); // Lock has three parts.
         }
         if new_owner != Owner::INVALID_OWNER {
             if is_lock_middle {
-                self.add_water_infrastructure_of(&new, 3 * LOCK_DEPOT_TILE_FACTOR); // Lock has three parts.
+                Self::add_water_infrastructure_of(&new, 3 * LOCK_DEPOT_TILE_FACTOR); // Lock has three parts.
             }
             /* Only subtract from the old owner here if the new owner is valid,
              * otherwise we clear ship depots and canal water below. */
             if world.get_water_class(tile) == WaterClass::Canal && !is_lock_middle {
-                self.add_water_infrastructure_of(&old, u32::MAX);
-                self.add_water_infrastructure_of(&new, 1);
+                Self::add_water_infrastructure_of(&old, u32::MAX);
+                Self::add_water_infrastructure_of(&new, 1);
             }
             if world.is_ship_depot(tile) {
-                self.add_water_infrastructure_of(&old, LOCK_DEPOT_TILE_FACTOR.wrapping_neg());
-                self.add_water_infrastructure_of(&new, LOCK_DEPOT_TILE_FACTOR);
+                Self::add_water_infrastructure_of(&old, LOCK_DEPOT_TILE_FACTOR.wrapping_neg());
+                Self::add_water_infrastructure_of(&new, LOCK_DEPOT_TILE_FACTOR);
             }
 
             self.world.set_tile_owner(tile, new_owner);
@@ -1025,7 +1002,7 @@ impl Ctx<'_> {
          * Check if the new owner after removing depot isn't OWNER_WATER. */
         if world.is_tile_owner(tile, old_owner) {
             if world.get_water_class(tile) == WaterClass::Canal && !is_lock_middle {
-                self.add_water_infrastructure_of(&old, u32::MAX);
+                Self::add_water_infrastructure_of(&old, u32::MAX);
             }
             self.world.set_tile_owner(tile, Owner::OWNER_NONE);
         }

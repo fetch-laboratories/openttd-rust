@@ -442,12 +442,7 @@ fn get_new_engine_type(
         Some(&mut replace_when_old),
     );
     let needs_autorenewing = |use_renew_setting| {
-        crate::vehicle::maintenance::needs_autorenewing(
-            v,
-            crate::vehicle::maintenance::Services::of(w.vehicles).company(),
-            c,
-            use_renew_setting,
-        )
+        crate::vehicle::maintenance::needs_autorenewing(v, c, use_renew_setting)
     };
     if !always_replace && replace_when_old && !needs_autorenewing(false) {
         e = EngineID::Invalid;
@@ -503,7 +498,7 @@ fn build_replacement_vehicle(
     let b = w.build();
     let base = b.refit.common.base;
     let groups = base.groups;
-    let c = CompanyRef::get(w.company(), current_company());
+    let c = CompanyRef::get(current_company());
     let e = get_new_engine_type(w, cost, old_veh, c, true);
     if cost.failed() {
         return None;
@@ -858,7 +853,7 @@ fn copy_head_specific_things(
     /* Last do those things which do never fail (resp. we do not care about), but which are not undo-able */
     if cost.succeeded() && old_head != new_head && flags.test(DoCommandFlag::Execute) {
         /* Copy other things which cannot be copied by a command and which shall not stay reset from the build vehicle command */
-        new_head.copy_vehicle_config_and_statistics(old_head, base.shared);
+        new_head.copy_vehicle_config_and_statistics(old_head);
         add_profit_last_year(groups, new_head);
 
         /* Switch vehicle windows/news to the new vehicle, so they are not closed/deleted when the old vehicle is sold */
@@ -1358,7 +1353,7 @@ pub(crate) fn cmd_autoreplace_vehicle(
         return cmd_error(cost);
     }
 
-    let c = CompanyRef::get(w.company(), current_company());
+    let c = CompanyRef::get(current_company());
     let mut wagon_removal = c.renew_keep_length();
 
     if let Some(g) = GroupRef::get_if_valid(v.group_id()) {
@@ -1499,10 +1494,9 @@ pub(crate) fn cmd_set_auto_replace(
         new_engine_type,
         when_old,
     } = args;
-    let identity = w.company().identity;
-    let groups = identity.groups;
+    let groups = w.company().identity.groups;
     let current_company = current_company();
-    let Some(c) = CompanyRef::get_if_valid(identity, current_company) else {
+    let Some(c) = CompanyRef::get_if_valid(current_company) else {
         return cmd_error(cost);
     };
 
@@ -1526,7 +1520,7 @@ pub(crate) fn cmd_set_auto_replace(
 
     if new_engine_type == EngineID::Invalid {
         // `RemoveEngineReplacementForCompany(c, ...)`.
-        remove_engine_replacement(groups, cost, c.renewal_head(), old_engine_type, id_g, flags);
+        remove_engine_replacement(cost, c.renewal_head(), old_engine_type, id_g, flags);
     } else {
         if !is_valid_id(capabilities, new_engine_type) {
             return cmd_error(cost);
@@ -1537,7 +1531,6 @@ pub(crate) fn cmd_set_auto_replace(
 
         // `AddEngineReplacementForCompany(c, ...)`: the rule in `&c->engine_renew_list`.
         add_engine_replacement(
-            groups,
             cost,
             c.renewal_head(),
             EngineRenewRule {

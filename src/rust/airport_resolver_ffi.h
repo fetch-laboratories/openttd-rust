@@ -11,9 +11,6 @@ struct Town;
 enum VehicleType : uint8_t;
 struct ScopeResolver; struct TownScopeResolver; struct ResolverObject; struct OpenTTDVehicleServices; struct OpenTTDEngine; struct OpenTTDVehicle;
 struct OpenTTDResolverObject;
-/* The scope record, defined once in Rust (`newgrf_airport.rs`); the C++ AirportScopeResolver
- * embeds it. Calls hold the game-state mutex. */
-#include "abi-record-airport_resolver.h"
 struct OpenTTDAirportResolverServices;
 const OpenTTDAirportResolverServices &GetAirportResolverServices() noexcept;
 extern "C" {
@@ -23,7 +20,5 @@ extern "C++" inline bool openttd_rust_is_hangar(uint32_t a0, const OpenTTDAirpor
 uint32_t openttd_rust_station_airport_get_hangar_tile(const OpenTTDBaseStation *, uint32_t);
 uint32_t openttd_rust_station_airport_get_num_hangars(const OpenTTDBaseStation *);
 const AirportSpec *openttd_rust_airport_spec(uint8_t);
-void openttd_rust_airport_scope_new(OpenTTDAirportScopeResolver *, uint32_t, OpenTTDBaseStation *, const AirportSpec *, uint8_t);
-void openttd_rust_storage_airport(const OpenTTDAirportScopeResolver *, const OpenTTDResolverObject *, uint32_t, int32_t);
 }
 #endif

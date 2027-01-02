@@ -82,7 +82,7 @@ fn get_engine_colour_map(
 
     let identity = maintenance::Services::of(vs).company();
     /* Spectator has news shown too, but has invalid company ID - as well as dedicated server */
-    if !crate::company_base::is_valid_id(identity, company) {
+    if !crate::company_base::is_valid_id(company) {
         return map;
     }
 

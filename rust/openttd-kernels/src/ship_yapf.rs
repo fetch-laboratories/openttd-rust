@@ -147,10 +147,6 @@ pub(crate) struct Vehicle<'a> {
     trackdir: Trackdir,
 }
 impl<'a> Vehicle<'a> {
-    #[allow(
-        unsafe_code,
-        reason = "resolves the water region owner through the shared service table"
-    )]
     pub(crate) fn new(
         s: &'a Services,
         v: VehicleRef,
@@ -158,9 +154,7 @@ impl<'a> Vehicle<'a> {
         state: TrackBits,
         trackdir: Trackdir,
     ) -> Self {
-        // SAFETY: The shared table returns the static water table, whose service
-        // returns the current map's region owner.
-        let regions = unsafe { &*(s.water_services)() }.regions();
+        let regions = crate::water_regions::regions();
         Self {
             s,
             world: World::new(s),
@@ -1408,21 +1402,6 @@ mod tests {
         .unwrap();
     }
 
-    thread_local! {
-        /// The probe's region owner, installed per map.
-        static REGIONS: Cell<*mut crate::water_regions::Regions> = const { Cell::new(ptr::null_mut()) };
-        static PROBE_WATER: crate::water::WaterServices = crate::water::WaterServices {
-            water_regions: probe_regions,
-            ..crate::water::fixture()
-        };
-    }
-    extern "C" fn probe_regions() -> *mut crate::water_regions::OpenTTDWaterRegions {
-        REGIONS.get().cast()
-    }
-    extern "C" fn probe_water_services() -> *const crate::water::WaterServices {
-        PROBE_WATER.with(ptr::from_ref)
-    }
-
     /// A probe's map, shared table and region owner: a
     /// `2^log` square map whose every tile is `kind` inside the void border a
     /// map with freeform edges has on all four sides, and a fresh
@@ -1441,7 +1420,6 @@ mod tests {
             }));
             let s: &'static Services = Box::leak(Box::new(Services {
                 movement,
-                water_services: probe_water_services,
                 ..crate::services::fixture()
             }));
             movement.shared = s;
@@ -1450,12 +1428,9 @@ mod tests {
             probe.install();
             probe
         }
-        /// A fresh region owner for the map, as `Map::Allocate` makes; the
-        /// replaced one is leaked, as a caller may still hold it.
+        /// A fresh region owner for the map, as `Map::Allocate` makes.
         fn install(&mut self) {
-            REGIONS.set(Box::into_raw(Box::new(crate::water_regions::Regions::new(
-                self.width, self.width,
-            ))));
+            crate::water_regions::testing::install(self.width, self.width);
         }
         /// `Tile(t, kind)`: the tile's type, every other field zero.
         fn tile(&mut self, t: u32, kind: TileType) {
@@ -1565,7 +1540,6 @@ mod tests {
     /// blocked ship reverses into the one trackdir that leads anywhere, and the
     /// high-level path is the ship's own patch.
     #[test]
-    #[expect(unsafe_code, reason = "invalidates the probe's own region owner")]
     fn sea_searches_choose_reverse_and_find_the_region_path() {
         let mut p = Probe::new(5, TileType::MP_WATER);
         let tile = 10 + 32 * 20;
@@ -1596,12 +1570,7 @@ mod tests {
         // trackdir the case observes.
         for t in [tile - 1, tile + 1] {
             p.tile(t, TileType::MP_CLEAR);
-            // SAFETY: The probe's owner, which no other reference reaches.
-            crate::water_regions::invalidate_water_region(
-                unsafe { &mut *REGIONS.get() },
-                p.s,
-                TileIndex::from_base(t),
-            );
+            crate::water::WaterServices::invalidate_water_region(p.s, TileIndex::from_base(t));
         }
         // A fresh ship over the edited map.
         let v = p.vehicle(
@@ -1640,7 +1609,7 @@ mod tests {
                 let world = crate::map_func::World::new(p.s);
                 // SAFETY: The probe's owner, which no other reference reaches.
                 let patch = crate::water_regions::get_water_region_patch_info(
-                    unsafe { &mut *REGIONS.get() },
+                    unsafe { &mut *crate::water_regions::regions() },
                     &world,
                     p.s,
                     TileIndex::from_base(x + 8 + (y + 8) * 256),

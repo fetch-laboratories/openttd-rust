@@ -55,7 +55,7 @@ use crate::table::strings::{
     STR_NEWGRF_UNPAUSE_WARNING, STR_NEWGRF_UNPAUSE_WARNING_TITLE, STR_NULL,
     STR_WARNING_FALLBACK_SOUNDSET,
 };
-use crate::textbuf_gui::{QueryCallback, QueryCallbackProc, show_query};
+use crate::textbuf_gui::{QueryCallback, show_query};
 use crate::viewport_func::fix_title_game_zoom;
 use crate::window::installed::setup_colours_and_initial_window;
 use crate::window::opening::reset_window_system;
@@ -491,8 +491,13 @@ pub(crate) fn cmd_pause(flags: crate::command_type::DoCommandFlags, args: CmdPau
         if mode == PauseMode::Normal && pause_mode().test(PauseMode::Error) {
             let caption = get_encoded_string(STR_NEWGRF_UNPAUSE_WARNING_TITLE, &[]);
             let message = get_encoded_string(STR_NEWGRF_UNPAUSE_WARNING, &[]);
-            let callback = QueryCallbackProc::Rust(&ASK_UNSAFE_UNPAUSE_CALLBACK);
-            show_query(caption, message, None, Some(callback), false);
+            show_query(
+                caption,
+                message,
+                None,
+                Some(&ASK_UNSAFE_UNPAUSE_CALLBACK),
+                false,
+            );
         } else {
             let prev_mode = pause_mode();
 
@@ -748,7 +753,7 @@ impl<'a> Session<'a> {
             if dedicated_server {
                 CompanyID::COMPANY_SPECTATOR
             } else {
-                crate::company::get_first_playable_company_id(s.company())
+                crate::company::get_first_playable_company_id()
             },
         );
 
@@ -799,7 +804,7 @@ impl<'a> Session<'a> {
         )
         .map_err(|crate::script_instance::Raised| ())?;
 
-        crate::company::CompanyRef::get(s.company(), CompanyID::Begin)
+        crate::company::CompanyRef::get(CompanyID::Begin)
             .set_settings(settings_client().company.get());
 
         /* Overwrite colour from settings if needed
@@ -1295,7 +1300,7 @@ impl<'a> Session<'a> {
             PerformanceMeasurer::paused(PerformanceElement::PFE_GL_LANDSCAPE);
 
             if !crate::progress::has_modal_progress() {
-                crate::company::update_landscaping_limits(s.company());
+                crate::company::update_landscaping_limits();
             }
             if (s.scripts_enabled)() && game_mode() == GameMode::GM_NORMAL {
                 self.script(crate::game::game_loop)?;
@@ -1318,7 +1323,7 @@ impl<'a> Session<'a> {
                 crate::newgrf_storage::PersistentStorageMode::PSM_LEAVE_GAMELOOP,
                 false,
             );
-            crate::company::update_landscaping_limits(s.company());
+            crate::company::update_landscaping_limits();
 
             crate::window_func::call_window_game_tick_event();
             crate::news_gui::news_loop();
@@ -1365,7 +1370,7 @@ impl<'a> Session<'a> {
                 self.script(crate::ai::game_loop)?;
                 self.script(crate::game::game_loop)?;
             }
-            crate::company::update_landscaping_limits(s.company());
+            crate::company::update_landscaping_limits();
 
             crate::window_func::call_window_game_tick_event();
             crate::news_gui::news_loop();
@@ -1585,11 +1590,7 @@ pub mod fixture {
         };
         &SESSION
     }
-    const FINANCE: crate::company::FinanceServices = crate::test_tables::FINANCE;
-    const COMPANY: crate::company::Services = crate::company::Services {
-        finance: &FINANCE,
-        ..crate::test_tables::COMPANY
-    };
+    const COMPANY: crate::company::Services = crate::test_tables::COMPANY;
     extern "C" fn company() -> *const crate::company::Services {
         const TABLE: &crate::company::Services = &COMPANY;
         TABLE
@@ -1604,7 +1605,6 @@ pub mod fixture {
         }));
         COMMANDS.exchange(Box::leak(Box::new(CommandServices {
             company,
-            finance: &FINANCE,
             shared,
             ..crate::test_tables::COMMANDS
         })));
@@ -1613,12 +1613,9 @@ pub mod fixture {
             session,
             ..crate::test_tables::COMMAND_POST
         })));
-        crate::settings_table::openttd_rust_settings_bind(Box::leak(Box::new(
-            crate::settings_table::Services {
-                company: &COMPANY,
-                ..crate::settings_table::Services::TEST_TABLE
-            },
-        )));
+        crate::settings_table::openttd_rust_settings_bind(
+            &crate::settings_table::Services::TEST_TABLE,
+        );
     }
 }
 

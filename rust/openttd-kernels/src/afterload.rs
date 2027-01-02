@@ -58,7 +58,6 @@ use crate::cargo_type::{CargoType, is_valid_cargo_type};
 use crate::cargotype::{TownAcceptanceEffect, cargo_spec_get};
 use crate::clear_map::{ClearGround, ClearTile};
 use crate::company::CompanyRef;
-use crate::company_base::CompanyPoolSource;
 use crate::company_manager_face::{
     find_company_manager_face_label, randomise_company_manager_face, set_company_manager_face_style,
 };
@@ -1402,7 +1401,7 @@ fn object_colours(s: &Services, pool: &RecordPool<Object>) {
         } else {
             /* The livery's `colour1`. */
             crate::company_base::get_company_recolour_offset(
-                crate::company::CompanyRef::get(s, owner),
+                crate::company::CompanyRef::get(owner),
                 crate::livery::LiveryScheme::LS_DEFAULT,
                 false,
             )
@@ -1425,12 +1424,12 @@ fn object_types_to_pool(s: &Services, pool: &RecordPool<Object>) {
 
 /// The manager faces of the loaded companies: `SLV_49` converts the oldest face bits,
 /// `SLV_FACE_STYLES` the gender and ethnicity bits, and later savegames name each style.
-#[expect(unsafe_code, reason = "borrows the process-lifetime identity table")]
-pub(crate) fn company_faces(s: &Services) {
-    // SAFETY: `company_identity` returns the process-lifetime company identity table.
-    let identity = unsafe { &*(s.company_identity)() };
-    let companies = identity.company_pool();
-    let companies = || crate::company_base::iterate(&companies, 0).map(CompanyRef);
+#[expect(
+    unsafe_code,
+    reason = "draws from the game random stream via with_random_stream"
+)]
+pub(crate) fn company_faces(_s: &Services) {
+    let companies = || crate::company_base::iterate(0).map(CompanyRef);
     if version_before(SaveLoadVersion::SLV_49) {
         /* Perform conversion of very old face bits. */
         for c in companies() {
@@ -1462,10 +1461,10 @@ pub(crate) fn company_faces(s: &Services) {
 }
 
 /// `SLV_GROUP_REPLACE_WAGON_REMOVAL`: propagate wagon removal flag for compatibility.
-pub(crate) fn group_replace_flags(s: &Services) {
+pub(crate) fn group_replace_flags(_s: &Services) {
     /* Temporary bitmask of company wagon removal setting */
     let mut wagon_removal = CompanyMask::default();
-    for c in crate::company_base::iterate(s, 0).map(CompanyRef) {
+    for c in crate::company_base::iterate(0).map(CompanyRef) {
         if c.renew_keep_length() {
             wagon_removal.set(c.index());
         }
@@ -1484,9 +1483,9 @@ pub(crate) fn group_replace_flags(s: &Services) {
 }
 
 /// Update free group numbers data for each company, required regardless of savegame version.
-pub(crate) fn group_numbers(s: &Services) {
+pub(crate) fn group_numbers(_s: &Services) {
     for g in GroupRef::iterate() {
-        let c = CompanyRef::get(s, g.owner());
+        let c = CompanyRef::get(g.owner());
         if version_before(SaveLoadVersion::SLV_GROUP_NUMBERS) {
             /* Use the index as group number when converting old savegames. */
             g.set_number(c.freegroups().use_id(g.index().base()));
@@ -1598,8 +1597,8 @@ fn engine_flags(s: &Capabilities) {
 }
 
 /// `AfterLoadGame`'s `SLV_117` statement: every station order stops at the far end.
-pub(crate) fn station_order_stop_location(s: &Leaves) {
-    for orderlist in iterate_lists(s) {
+pub(crate) fn station_order_stop_location() {
+    for orderlist in iterate_lists() {
         for index in 0..orderlist.len() {
             let o = orderlist.order(index);
             if o.view().is_type(OrderType::OT_GOTO_STATION) {
@@ -1611,8 +1610,8 @@ pub(crate) fn station_order_stop_location(s: &Leaves) {
 
 /// `AfterLoadGame`'s `SLV_190` statement: an order's travel and wait times are timetabled
 /// where they are nonzero.
-pub(crate) fn order_timetabled_flags(s: &Leaves) {
-    for orderlist in iterate_lists(s) {
+pub(crate) fn order_timetabled_flags() {
+    for orderlist in iterate_lists() {
         for index in 0..orderlist.len() {
             let order = orderlist.order(index);
             order.set_travel_timetabled(order.view().travel_time() > 0);
@@ -1623,9 +1622,9 @@ pub(crate) fn order_timetabled_flags(s: &Leaves) {
 }
 
 /// `SLV_103`: signs with invalid owner left from older savegames.
-fn sign_owners(s: &Services) {
+fn sign_owners(_s: &Services) {
     for si in iterate_signs() {
-        if si.owner() != Owner::OWNER_NONE && !crate::company_base::is_valid_id(s, si.owner()) {
+        if si.owner() != Owner::OWNER_NONE && !crate::company_base::is_valid_id(si.owner()) {
             si.set_owner(Owner::OWNER_NONE);
         }
     }
@@ -2234,7 +2233,7 @@ fn convert_subsidy(shared: &Services, s: &mut Subsidy) -> bool {
         if ss.is_null()
             || sd.is_null()
             || base_station_base::owner(ss) != base_station_base::owner(sd)
-            || !crate::company_base::is_valid_id(shared, base_station_base::owner(ss))
+            || !crate::company_base::is_valid_id(base_station_base::owner(ss))
         {
             return false;
         }
@@ -2569,7 +2568,7 @@ fn station_industry_names(s: &Services) {
 /// they have `st->owner == OWNER_NONE` already.
 fn station_owners(s: &Services) {
     for st in Station::iterate(s) {
-        if !crate::company_base::is_valid_id(s, base_station_base::owner(st)) {
+        if !crate::company_base::is_valid_id(base_station_base::owner(st)) {
             base_station_base::set_owner(st, Owner::OWNER_NONE);
         }
     }
@@ -2829,45 +2828,28 @@ mod tests {
     use crate::station_type::StationFacilities;
     use crate::town::record::fixture::TestTowns;
     use crate::town_type::TownID;
-    use std::cell::RefCell;
 
-    #[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
-    thread_local! {
-        /// The fixture map's water regions.
-        static REGIONS: RefCell<crate::water_regions::Regions> =
-            RefCell::new(crate::water_regions::Regions::new(64, 64));
-    }
-    extern "C" fn water_regions() -> *mut crate::water_regions::OpenTTDWaterRegions {
-        REGIONS.with(RefCell::as_ptr).cast()
-    }
     extern "C" fn water_services() -> *const crate::water::WaterServices {
         static WATER: crate::game_state::GameState<crate::water::WaterServices> =
             crate::game_state::GameState::new(crate::water::WaterServices {
                 aircraft: std::ptr::null(),
                 commands: std::ptr::null(),
-                company: std::ptr::null(),
                 rail_commands: std::ptr::null(),
                 road: std::ptr::null(),
                 train: std::ptr::null(),
-                water_regions,
             });
         WATER.get()
     }
-    /// Companies 0 and 1; company 1's default livery is `COLOUR_GREEN` with `COLOUR_RED`.
-    extern "C" fn company_identity() -> *const crate::company_identity::Services {
-        #[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
-        thread_local! {
-            static IDENTITY: &'static crate::company_identity::Services = {
-                let companies = crate::test_kit::TestCompanies::new().leak();
-                companies.add(CompanyID::from_base(0), |_| {});
-                companies.add(CompanyID::from_base(1), |c| {
-                    c.livery[0].colour1 = crate::gfx_type::Colours::COLOUR_GREEN;
-                    c.livery[0].colour2 = crate::gfx_type::Colours::COLOUR_RED;
-                });
-                companies.identity(&crate::test_tables::COMPANY_IDENTITY)
-            };
-        }
-        IDENTITY.with(|i| *i)
+    /// Companies 0 and 1 in `COMPANY_POOL`; company 1's default livery is `COLOUR_GREEN` with
+    /// `COLOUR_RED`.
+    fn test_companies() -> crate::test_kit::TestCompanies {
+        let mut companies = crate::test_kit::TestCompanies::new();
+        companies.add(CompanyID::from_base(0), |_| {});
+        companies.add(CompanyID::from_base(1), |c| {
+            c.livery[0].colour1 = crate::gfx_type::Colours::COLOUR_GREEN;
+            c.livery[0].colour2 = crate::gfx_type::Colours::COLOUR_RED;
+        });
+        companies
     }
 
     const HQ: u32 = 130;
@@ -2877,9 +2859,10 @@ mod tests {
 
     /// A 64 by 64 map of a save before `SLV_147`: an HQ over four tiles with their offsets, a
     /// statue of town 0 and a transmitter, each with 0b1010 as animation state in `m6`.
-    fn old_objects() -> TestMap {
+    fn old_objects() -> (TestMap, crate::test_kit::TestCompanies) {
+        let companies = test_companies();
         let mut map = TestMap::new(6, 6).with_shared(|s| {
-            s.company_identity = company_identity;
+            s.company_identity = crate::test_kit::no_companies;
             s.water_services = water_services;
         });
         for (tile, r#type, offset, m2) in [
@@ -2897,7 +2880,7 @@ mod tests {
             map.set_m5(t, u8::try_from(r#type.base()).unwrap());
             map.set_m6(t, 0b1110_1011);
         }
-        map
+        (map, companies)
     }
     /// The index in `m2`, `m3`, `m5` and `m6` of the tile `t`.
     fn tile_fields(map: &TestMap, t: u32) -> (u16, u8, u8, u8) {
@@ -2962,7 +2945,7 @@ mod tests {
     #[test]
     fn old_object_tiles_become_objects() {
         crate::objects::reset_type_counts();
-        let map = old_objects();
+        let (map, _companies) = old_objects();
         let towns = Towns::new(&map);
         let pool = RecordPool::small(8);
         assert!(make_objects(map.shared(), &pool));
@@ -3040,7 +3023,7 @@ mod tests {
     #[test]
     fn old_object_tiles_without_room_or_town() {
         crate::objects::reset_type_counts();
-        let map = old_objects();
+        let (map, companies) = old_objects();
         let towns = Towns::new(&map);
         let pool = RecordPool::small(2);
         assert!(!make_objects(map.shared(), &pool));
@@ -3053,7 +3036,8 @@ mod tests {
         pool.clean();
         crate::objects::reset_type_counts();
 
-        let map = old_objects();
+        drop(companies);
+        let (map, _companies) = old_objects();
         let animated = crate::animated_tile::Services {
             industries: std::ptr::null(),
             shared: map.shared(),
@@ -3212,7 +3196,7 @@ mod tests {
     #[test]
     #[expect(unsafe_code, reason = "reads and writes the test's live towns")]
     fn exclusive_rights_are_cleared_and_statues_get_their_closest_town() {
-        let mut map = old_objects();
+        let (mut map, _companies) = old_objects();
         let _towns = Towns::new(&map);
         for t in TOWN_POOL.iter() {
             // SAFETY: The test's live town.
@@ -3375,8 +3359,9 @@ mod tests {
                 }
             });
         }
+        let _companies = test_companies();
         let shared = Services {
-            company_identity,
+            company_identity: crate::test_kit::no_companies,
             station_pool: stations.slot(),
             ..crate::test_tables::SHARED
         };

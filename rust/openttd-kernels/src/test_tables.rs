@@ -111,10 +111,6 @@ pub(crate) extern "C" fn unreachable9<A, B, C, D, E, F, G, H, I, R>(
 #[cfg(test)]
 pub(crate) extern "C" fn noop0() {}
 
-/// No-op stub for 1-argument callbacks.
-#[cfg(test)]
-pub(crate) extern "C" fn noop1<A>(_: A) {}
-
 /// No-op stub for 2-argument callbacks.
 #[cfg(test)]
 pub(crate) extern "C" fn noop2<A, B>(_: A, _: B) {}
@@ -199,22 +195,12 @@ struct EmptyPoolBinding(*const crate::pool::PoolDescriptor);
 // SAFETY: The pointer is to the immutable `EMPTY_POOL`.
 unsafe impl Sync for EmptyPoolBinding {}
 static EMPTY_POOL_BINDING: EmptyPoolBinding = EmptyPoolBinding(&raw const EMPTY_POOL.0);
-/// The tables' default company pool: no companies.
-pub(crate) const NO_COMPANIES: *const *const crate::pool::PoolDescriptor =
-    &raw const EMPTY_POOL_BINDING.0;
 /// The tables' default vehicle pool: no vehicles, and room for some.
 pub(crate) const NO_VEHICLES: *const *const crate::pool::PoolDescriptor =
-    &raw const EMPTY_POOL_BINDING.0;
-/// The tables' default renewal pool: no renewals.
-pub(crate) const NO_RENEWALS: *const *const crate::pool::PoolDescriptor =
     &raw const EMPTY_POOL_BINDING.0;
 /// The tables' default station pool: no stations.
 pub(crate) const NO_STATIONS: *const *const crate::pool::PoolDescriptor =
     &raw const EMPTY_POOL_BINDING.0;
-
-/// `crate::company::FinanceServices` with every callback unreachable.
-pub(crate) const FINANCE: crate::company::FinanceServices =
-    crate::company::FinanceServices::TEST_TABLE;
 
 /// `crate::landscape_cmd::LandscapeServices` with every callback unreachable.
 #[cfg(test)]
@@ -268,10 +254,6 @@ pub(crate) const FLEET_GROUPS: crate::fleet::GroupServices = crate::fleet::Group
     selection: unreachable0,
     shared: ptr::null(),
     vehicles: &VEHICLE,
-    renew_delete: unreachable1,
-    renew_new: unreachable0,
-    renew_new_at: unreachable1,
-    renew_pool: NO_RENEWALS,
 };
 
 /// `crate::vehicle::maintenance::Services` with every callback unreachable.
@@ -306,7 +288,6 @@ pub(crate) const NETWORK_COMMAND: crate::network_command::Services =
 /// `crate::objectives::Services` with every callback unreachable.
 #[cfg(test)]
 pub(crate) const OBJECTIVES: crate::objectives::Services = crate::objectives::Services {
-    company: &COMPANY,
     scheduler: &crate::vehicle::scheduler::SchedulerServices::TEST_TABLE,
     shared: &SHARED,
 };
@@ -314,7 +295,6 @@ pub(crate) const OBJECTIVES: crate::objectives::Services = crate::objectives::Se
 /// `crate::cargo_payment::Services` with every callback unreachable.
 #[cfg(test)]
 pub(crate) const CARGO: crate::cargo_payment::Services = crate::cargo_payment::Services {
-    finance: ptr::null(),
     resolver: ptr::null(),
     shared: ptr::null(),
     subsidies: unreachable0,

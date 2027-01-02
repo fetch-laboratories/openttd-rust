@@ -402,26 +402,10 @@ inline TileIndex TileAddXY(TileIndex tile, int x, int y)
 	return TileAdd(tile, TileDiffXY(x, y));
 }
 
-TileIndex TileAddWrap(TileIndex tile, int addx, int addy);
-
 /* Functions to calculate distances */
 uint DistanceManhattan(TileIndex, TileIndex); ///< also known as L1-Norm. Is the shortest distance one could go over diagonal tracks (or roads)
 uint DistanceMax(TileIndex, TileIndex); ///< also known as L-Infinity-Norm
 uint DistanceFromEdge(TileIndex); ///< shortest distance from any edge of the map
-
-/**
- * Convert an Axis to a TileIndexDiff
- *
- * @param axis The Axis
- * @return The resulting TileIndexDiff in southern direction (either SW or SE).
- */
-inline TileIndexDiff TileOffsByAxis(Axis axis)
-{
-	extern const TileIndexDiffC _tileoffs_by_axis[];
-
-	assert(IsValidAxis(axis));
-	return ToTileIndexDiff(_tileoffs_by_axis[axis]);
-}
 
 /**
  * Convert a DiagDirection to a TileIndexDiff

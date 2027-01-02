@@ -679,10 +679,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
 
     /// Original `CheckIfAircraftNeedsService`.
     fn check_if_aircraft_needs_service(&self, v: Vehicle) {
-        // SAFETY: `company_identity` returns the process-lifetime company identity table.
-        let identity = unsafe { &*Self::call(|| (self.ss.company_identity)()) };
-        let defaults =
-            crate::company::CompanyRef::get(identity, v.base().owner()).vehicle_defaults();
+        let defaults = crate::company::CompanyRef::get(v.base().owner()).vehicle_defaults();
         if crate::raw_field::read_field!(defaults, servint_aircraft) == 0
             || !self.needs_automatic_servicing(v)
         {
@@ -769,11 +766,8 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
         b.set_profit_this_year(b.profit_this_year().saturating_sub(cost));
         b.set_running_ticks(0);
 
-        // SAFETY: Base maintenance names the shared static command and company tables.
-        let company = unsafe { &*((*(*(*self.vs.maintenance).transaction).commands).company)() };
         Self::call(|| {
             crate::company::subtract_money_from_company_fract(
-                company.finance,
                 b.owner(),
                 cost,
                 crate::economy_type::ExpensesType::EXPENSES_AIRCRAFT_RUN,

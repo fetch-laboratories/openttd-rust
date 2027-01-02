@@ -35,29 +35,20 @@ pub struct QueryStringFlags(u8);
 impl_enum_bitset!(QueryStringFlags, QueryStringFlag, u8; EMPTY, set, test);
 
 /// What a question calls when it closes, with its parent and whether the player said yes. Its owner
-/// declares it in a `static`, as [`QueryCallbackProc`] tells two by their addresses.
+/// declares it in a `static`, as [`QueryCallback`] compares two by their addresses.
 #[derive(Debug)]
 pub struct QueryCallback(pub fn(WindowRef, bool));
 
-/// `QueryCallbackProc *`: callback procedure for the [`show_query`] method.
-#[derive(Clone, Copy, Debug)]
-pub enum QueryCallbackProc {
-    /// That of a Rust window, or of the core.
-    Rust(&'static QueryCallback),
-}
-
-impl PartialEq for QueryCallbackProc {
+impl PartialEq for QueryCallback {
     fn eq(&self, other: &Self) -> bool {
-        let (Self::Rust(a), Self::Rust(b)) = (*self, *other);
-        std::ptr::eq(a, b)
+        std::ptr::eq(self, other)
     }
 }
 
-impl QueryCallbackProc {
+impl QueryCallback {
     /// Call it.
-    pub fn call(self, parent: WindowRef, confirmed: bool) {
-        let Self::Rust(callback) = self;
-        (callback.0)(parent, confirmed);
+    pub fn call(&self, parent: WindowRef, confirmed: bool) {
+        (self.0)(parent, confirmed);
     }
 }
 
@@ -71,7 +62,7 @@ pub fn show_query(
     caption: EncodedString,
     message: EncodedString,
     parent: Option<WindowRef>,
-    callback: Option<QueryCallbackProc>,
+    callback: Option<&'static QueryCallback>,
     focus: bool,
 ) {
     (rust_windows().show_query)(caption, message, parent, callback, focus);

@@ -90,10 +90,6 @@ impl Services {
         // SAFETY: The module's table contract.
         unsafe { &*self.transaction }
     }
-    fn commands(&self) -> &services::CommandServices {
-        // SAFETY: The module's table contract.
-        unsafe { &*self.transaction().commands }
-    }
 }
 
 /// `SetWindowDirty(cls, v->index)`.
@@ -104,17 +100,12 @@ fn set_vehicle_window_dirty(cls: WindowClass, v: VehicleRef) {
 /// `Vehicle::NeedsAutorenewing`: function to tell if a vehicle needs to be autorenewed. `c` is the
 /// vehicle owner; `use_renew_setting` says whether the company renew setting should be considered.
 /// Returns true if the vehicle is old enough for replacement.
-pub(crate) fn needs_autorenewing(
-    v: VehicleRef,
-    companies: &crate::company_identity::Services,
-    c: CompanyRef,
-    use_renew_setting: bool,
-) -> bool {
+pub(crate) fn needs_autorenewing(v: VehicleRef, c: CompanyRef, use_renew_setting: bool) -> bool {
     // We can always generate the Company pointer when we have the vehicle.
     // However this takes time and since the Company pointer is often present
     // when this function is called then it's faster to pass the pointer as an
     // argument rather than finding it again.
-    native_assert!(c == CompanyRef::get(companies, v.owner()));
+    native_assert!(c == CompanyRef::get(v.owner()));
 
     if use_renew_setting && !c.engine_renew() {
         return false;
@@ -176,8 +167,7 @@ pub(crate) fn needs_servicing(v: VehicleRef, base: &VehicleServices) -> bool {
 
     // Are we ready for the next service cycle?
     let m = Services::of(base);
-    let companies = m.company();
-    let c = CompanyRef::get(companies, v.owner());
+    let c = CompanyRef::get(v.owner());
 
     // Service intervals can be measured in different units, which we handle individually.
     if v.service_interval_is_percent() {
@@ -218,7 +208,7 @@ pub(crate) fn needs_servicing(v: VehicleRef, base: &VehicleServices) -> bool {
     // There are a lot more reasons for autoreplace to fail than we can test here reasonably.
     let mut pending_replace = false;
     let mut needed_money = i64::from(c.engine_renew_money());
-    if needed_money > get_available_money(m.commands().finance, c.index()) {
+    if needed_money > get_available_money(c.index()) {
         return false;
     }
 
@@ -244,7 +234,7 @@ pub(crate) fn needs_servicing(v: VehicleRef, base: &VehicleServices) -> bool {
                 break 'check;
             }
             // Is the vehicle old if we are not always replacing?
-            if replace_when_old && !needs_autorenewing(v, companies, c, false) {
+            if replace_when_old && !needs_autorenewing(v, c, false) {
                 break 'check;
             }
 
@@ -296,7 +286,7 @@ pub(crate) fn needs_servicing(v: VehicleRef, base: &VehicleServices) -> bool {
             let mut doubled = cost;
             crate::overflowsafe_type::mul_i64(&mut doubled, 2);
             crate::overflowsafe_type::add_i64(&mut needed_money, doubled);
-            if needed_money > get_available_money(m.commands().finance, c.index()) {
+            if needed_money > get_available_money(c.index()) {
                 return false;
             }
         }
@@ -574,8 +564,7 @@ pub(crate) fn age_vehicle(v: VehicleRef, base: &VehicleServices) {
         return;
     }
 
-    let companies = m.company();
-    let c = CompanyRef::get(companies, v.owner());
+    let c = CompanyRef::get(v.owner());
     // Don't warn if a renew is active.
     if c.engine_renew() && v.get_engine(base).company_avail().any() {
         return;
@@ -608,10 +597,6 @@ pub(crate) fn age_vehicle(v: VehicleRef, base: &VehicleServices) {
 /// The maintenance bodies over recording services: the fixture's record holds the `Native` members,
 /// the counter, tick, speed, type, status, consist flags and current order. Expectations are `vehicle.cpp`'s.
 #[cfg(test)]
-#[allow(
-    unsafe_code,
-    reason = "the recording services and the fixture's own records"
-)]
 mod tests {
     use super::*;
     use crate::engine::Lifecycle;
@@ -760,6 +745,10 @@ mod tests {
         }
     }
     /// The first window call after `MarkDirty` makes the vehicle an aircraft.
+    #[expect(
+        unsafe_code,
+        reason = "mutates the fixture's live vehicle record during re-entry"
+    )]
     fn reenter(_: &Window) {
         assert!(DIRTIED.get(), "MarkDirty precedes the windows");
         // SAFETY: The test's live record.
@@ -838,9 +827,6 @@ mod tests {
             shared: shared(),
             transaction: leak(fleet::transactions::Services {
                 commands: leak(services::CommandServices {
-                    finance: leak(crate::company::FinanceServices {
-                        pool: finance_pool().slot(),
-                    }),
                     shared: shared(),
                     ..COMMANDS
                 }),
@@ -877,7 +863,6 @@ mod tests {
         };
         static RULE: Cell<crate::fleet::Renew> = const {
             Cell::new(crate::fleet::Renew {
-                shell: ptr::null_mut(),
                 index: crate::autoreplace_base::EngineRenewID::from_base(0),
                 from: OLD.base(),
                 to: NEW.base(),
@@ -886,39 +871,20 @@ mod tests {
                 replace_when_old: false,
             })
         };
-        /// The vehicle owner's pool, company 0, whose record says it is `OWNER`'s `id`; and
-        /// the finance pool, the same record at `OWNER`'s `id` unless that is not a company.
-        static POOLS: (*mut crate::test_kit::TestCompanies, *mut crate::test_kit::TestCompanies) = {
-            let identity = crate::test_kit::TestCompanies::new().leak();
-            identity.add(CompanyID::from_base(0), |c| c.settings.engine_renew_money = 100);
-            (identity, crate::test_kit::TestCompanies::new().leak())
-        };
-        /// Another company's record, which no pool holds.
-        static OTHER: crate::company::CompanyRef = crate::test_kit::TestCompanies::new()
-            .leak()
-            .add(CompanyID::from_base(0), |_| {});
+        /// Another company's record, detached outside `COMPANY_POOL`.
+        static OTHER: crate::company::CompanyRef = crate::company::CompanyRef(
+            Box::leak(Box::new(crate::company_base::Company::default())),
+        );
     }
-    /// The vehicle owner's pool.
-    #[expect(unsafe_code, reason = "reborrows the thread's leaked pool")]
-    fn identity_pool() -> &'static mut crate::test_kit::TestCompanies {
-        // SAFETY: The thread's leaked pool, borrowed for one call at a time.
-        POOLS.with(|p| unsafe { &mut *p.0 })
-    }
-    /// The finance pool.
-    #[expect(unsafe_code, reason = "reborrows the thread's leaked pool")]
-    fn finance_pool() -> &'static mut crate::test_kit::TestCompanies {
-        // SAFETY: As `identity_pool`.
-        POOLS.with(|p| unsafe { &mut *p.1 })
-    }
-    /// The vehicle owner's record.
+    /// The vehicle owner's record (slot 0 in `COMPANY_POOL`).
     fn company() -> crate::company::CompanyRef {
-        crate::company::CompanyRef(crate::test_kit::TestCompanies::record(
-            identity_pool(),
+        crate::company::CompanyRef(crate::test_kit::TestCompanies::record_live(
             CompanyID::from_base(0),
         ))
     }
-    /// Write `OWNER` into the owner's record and place the record in the finance pool at its
-    /// `id`.
+    /// Write `OWNER` into slot 0 (which `v.owner() == CompanyID(0)` reads) and maintain a
+    /// live money slot at `OWNER.id` whenever `id < MAX_COMPANIES && id != 0`, so
+    /// `get_available_money(c.index())` observes the test's money or `i64::MAX` for spectator.
     #[expect(
         unsafe_code,
         reason = "field-sized stores into the fixture's live record"
@@ -935,20 +901,22 @@ mod tests {
             })
         });
         let previous = c.index();
-        // SAFETY: The fixture's leaked record; no reference is formed.
+        if previous < crate::company_type::MAX_COMPANIES && previous != CompanyID::from_base(0) {
+            crate::test_kit::TestCompanies::remove_live(previous);
+        }
+        // SAFETY: Slot 0 is live in `COMPANY_POOL`; field-sized stores only.
         unsafe {
             let record = c.record();
             (*record).index = o.id;
             (*record).settings.engine_renew = o.renew;
             (*record).settings.engine_renew_months = o.months;
             (*record).renewal_head = list;
+            (*record).finances.money = o.money;
         }
-        let p = finance_pool();
-        if previous < crate::company_type::MAX_COMPANIES {
-            p.remove(previous);
-        }
-        if o.id < crate::company_type::MAX_COMPANIES {
-            p.restore(c);
+        if o.id < crate::company_type::MAX_COMPANIES && o.id != CompanyID::from_base(0) {
+            crate::test_kit::TestCompanies::set_live(o.id, |c| {
+                c.finances.money = o.money;
+            });
         }
     }
     fn owner(f: impl FnOnce(&mut Owner)) {
@@ -958,7 +926,7 @@ mod tests {
         sync();
     }
     fn companies() -> &'static Companies {
-        identity_pool().identity(&Companies {
+        leak(Companies {
             groups: &FLEET_GROUPS,
             ..COMPANY_IDENTITY
         })
@@ -970,8 +938,11 @@ mod tests {
         reason = "a field-sized store into the fixture's live record"
     )]
     fn swap(money: i64) {
-        // SAFETY: The fixture's leaked record.
-        unsafe { (*company().finances()).money = money };
+        let record = crate::test_kit::TestCompanies::record_live(OWNER.get().id);
+        if !record.is_null() {
+            // SAFETY: The active money slot is live in `COMPANY_POOL`.
+            unsafe { (*record).finances.money = money };
+        }
     }
 
     /// A road vehicle of company 0 with engine `OLD`, its consist and order state.
@@ -981,13 +952,27 @@ mod tests {
         base: &'static crate::vehicle::VehicleServices,
         /// The road `MarkDirty` reads.
         _map: crate::map_func::fixture::TestMap,
+        /// Owns `COMPANY_POOL` for this test; cleaned on drop after slot 0's index is restored.
+        _companies: crate::test_kit::TestCompanies,
     }
     impl Fixture {
+        #[expect(unsafe_code, reason = "initializes the fixture's fresh vehicle record")]
         fn new() -> Self {
             // Bind the recording window and news services.
             crate::window_func::testing::take();
             crate::news_func::testing::take();
             REENTER.set(false);
+            OWNER.set(Owner {
+                id: CompanyID::from_base(0),
+                renew: false,
+                months: 0,
+                money: 0,
+                rule: None,
+            });
+            let mut companies = crate::test_kit::TestCompanies::new();
+            companies.add(CompanyID::from_base(0), |c| {
+                c.settings.engine_renew_money = 100;
+            });
             settings_client().sound.vehicle.set(true);
             let mut engine = Box::new(Lifecycle::default());
             engine.index = EngineID::from_base(NEW_ID);
@@ -1046,8 +1031,10 @@ mod tests {
                 engine,
                 base,
                 _map: map,
+                _companies: companies,
             }
         }
+        #[expect(unsafe_code, reason = "writes the fixture's live vehicle record")]
         fn set_owner(&self, company: CompanyID) {
             // SAFETY: The fixture's record.
             unsafe { (*self.record).owner = company };
@@ -1055,6 +1042,7 @@ mod tests {
         fn v(&self) -> VehicleRef {
             VehicleRef::of(self.record)
         }
+        #[expect(unsafe_code, reason = "writes the fixture's live vehicle order state")]
         fn order(&self, kind: OrderType) {
             // SAFETY: The fixture's order state.
             unsafe {
@@ -1070,6 +1058,7 @@ mod tests {
             }
         }
         /// Set the type, counter and tick of the record and the native delay, then break down.
+        #[expect(unsafe_code, reason = "writes the fixture's live vehicle record")]
         fn breakdown(&self, kind: VehicleType, counter: u8, tick: u8, delay: u8) -> bool {
             // SAFETY: The fixture's record.
             unsafe {
@@ -1082,8 +1071,19 @@ mod tests {
             handle_breakdown(self.v(), self.base)
         }
     }
+    #[expect(
+        unsafe_code,
+        reason = "restores slot 0 index and deletes the fixture's vehicle record"
+    )]
     impl Drop for Fixture {
         fn drop(&mut self) {
+            // Restore slot 0's index before `_companies` cleans `COMPANY_POOL`, so
+            // `delete_record`'s `native_assert!(view.shell(index) == item)` passes.
+            let slot0 = crate::test_kit::TestCompanies::record_live(CompanyID::from_base(0));
+            if !slot0.is_null() {
+                // SAFETY: Slot 0 is live in `COMPANY_POOL`.
+                unsafe { (*slot0).index = CompanyID::from_base(0) };
+            }
             ENGINES.with_borrow_mut(crate::test_kit::TestEngines::clear);
             RECORD.set(ptr::null_mut());
             // SAFETY: Allocated by `new`; nothing refers to them any more.
@@ -1213,21 +1213,11 @@ mod tests {
         owner(|o| o.months = -4);
         let failed = || crate::services_assert::failure_count();
         // The renew setting off refuses when asked to consider it.
-        assert!(needs_autorenewing(
-            f.v(),
-            Services::of(f.base).company(),
-            company(),
-            false
-        ));
-        assert!(!needs_autorenewing(
-            f.v(),
-            Services::of(f.base).company(),
-            company(),
-            true
-        ));
+        assert!(needs_autorenewing(f.v(), company(), false));
+        assert!(!needs_autorenewing(f.v(), company(), true));
         assert_eq!(failed(), 0);
         let other = OTHER.with(|o| *o);
-        let _ = needs_autorenewing(f.v(), Services::of(f.base).company(), other, false);
+        let _ = needs_autorenewing(f.v(), other, false);
         assert_eq!(failed(), 1);
     }
 
@@ -1236,8 +1226,6 @@ mod tests {
     fn servicing(f: &Fixture) -> (bool, Vec<&'static str>) {
         reads();
         sync();
-        // SAFETY: The fixture's leaked record.
-        unsafe { (*company().finances()).money = OWNER.get().money };
         let due = needs_servicing(f.v(), f.base);
         (due, reads())
     }
@@ -1385,6 +1373,7 @@ mod tests {
     /// multiple of `DAYS_IN_LEAP_YEAR` past zero each post the original's string, and no
     /// other age, setting or vehicle does.
     #[test]
+    #[expect(unsafe_code, reason = "mutates the fixture's live vehicle record")]
     fn age_vehicle_warns_of_old_vehicles() {
         let f = Fixture::new();
         let v = f.v();
@@ -1491,6 +1480,7 @@ mod tests {
     /// `VehicleServiceInDepot` stores the dates, count and engine reliability, quarters the
     /// chance, and clears it on reduced breakdowns.
     #[test]
+    #[expect(unsafe_code, reason = "mutates the fixture's live vehicle record")]
     fn service_in_depot_quarters_then_clears_the_chance_on_reduced_breakdowns() {
         let f = Fixture::new();
         crate::window_func::testing::take();

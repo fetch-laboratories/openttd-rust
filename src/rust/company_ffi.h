@@ -23,7 +23,6 @@ struct OpenTTDCompanyIdentityServices;
 struct OpenTTDEngineServices;
 struct OpenTTDObjectivesServices;
 struct OpenTTDSettingServices;
-struct OpenTTDTileOwnerContext;
 struct OpenTTDVehicle;
 struct StoryPage;
 struct ScriptUnwind;
@@ -31,7 +30,6 @@ struct ScriptUnwind;
 /* Company IDs, owners, vehicle types, price bases and expenses cross as uint8_t;
  * tiles as uint32_t; Money as int64_t. Layouts are checked by the generated ABI probes. */
 
-struct OpenTTDCompanyFinanceServices;
 struct OpenTTDCompanyServices;
 
 /* All entry points run serially on the game thread with borrowed static tables.
@@ -40,14 +38,12 @@ struct OpenTTDCompanyServices;
  * across a service that may invalidate them. Save/load errors run entirely outside
  * Rust. Rust panics abort. */
 extern "C" {
-void OPENTTD_RUST_CALL openttd_rust_company_initialize(CompanyFinances *, uint32_t, uint32_t, uint32_t, uint32_t);
 void *OPENTTD_RUST_CALL openttd_rust_economy_state();
 int64_t *OPENTTD_RUST_CALL openttd_rust_economy_prices();
 uint32_t *OPENTTD_RUST_CALL openttd_rust_company_tick();
 void openttd_rust_company_set_local(const OpenTTDCompanyServices *, uint8_t);
 void openttd_rust_company_check_ownership(const OpenTTDCompanyServices *, OpenTTDCommandCost *, uint8_t, uint32_t);
-Company *OPENTTD_RUST_CALL openttd_rust_company_startup(const OpenTTDCompanyServices *, ScriptUnwind *, bool, uint8_t);
-void OPENTTD_RUST_CALL openttd_rust_company_change_ownership(const OpenTTDCompanyServices *, const OpenTTDTileOwnerContext *, uint8_t, uint8_t);
+OpenTTDCompanyRecord *OPENTTD_RUST_CALL openttd_rust_company_startup(const OpenTTDCompanyServices *, ScriptUnwind *, bool, uint8_t);
 int64_t OPENTTD_RUST_CALL openttd_rust_economy_get_price(const OpenTTDSharedServices *, uint8_t, uint32_t, const GRFFile *, int32_t);
 }
 #endif /* RUST_COMPANY_FFI_H */

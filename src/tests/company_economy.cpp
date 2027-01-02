@@ -9,7 +9,6 @@
 #include "../3rdparty/catch2/catch.hpp"
 #include "../3rdparty/fmt/format.h"
 #include "../company_func.h"
-#include "../autoreplace_base.h"
 #include "../company_base.h"
 #include "../engine_base.h"
 #include "../economy_type.h"
@@ -22,7 +21,6 @@
 #include "../rust/tile_owner_services.h"
 #include "../rust/command_services.h"
 #include "../rust/command_services_table.h"
-#include "../rust/fleet_table.h"
 #include "../core/backup_type.hpp"
 #include "../strings_func.h"
 #include "../table/strings.h"
@@ -37,7 +35,6 @@ TEST_CASE("Company economy - canonical owner layouts")
 {
 	ABI_LAYOUT_CHECK;
 #include "abi-layout-company_economy.inc"
-#include "abi-layout-fleet.inc"
 	CHECK(AbiServicesComplete(GetRustCompanyIdentityServices()));
 }
 

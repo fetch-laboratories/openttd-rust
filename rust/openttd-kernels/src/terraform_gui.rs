@@ -118,12 +118,13 @@ pub fn reset_landscape() {
     genworld::while_generating(|| {
         // Delete all companies
         let companies = crate::command_post::company();
-        for c in CompanyRef::iterate(companies) {
+        for c in CompanyRef::iterate() {
             tile_owner::with_context(|ownership| {
                 let invalid = Owner::INVALID_OWNER;
                 change_ownership_of_company_items(companies, ownership, c.index(), invalid);
             });
-            (companies.delete_company)(c.company());
+            // SAFETY: `c` is a live company in `COMPANY_POOL`, not read after deletion.
+            unsafe { crate::company_base::delete_company(c.record()) };
         }
     });
 

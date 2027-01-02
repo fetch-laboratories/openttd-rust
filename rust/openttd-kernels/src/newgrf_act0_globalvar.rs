@@ -329,10 +329,6 @@ pub(crate) fn global_var_change_info(
 
 /// Property 0x10 of `GlobalVarChangeInfo`: the snow line height table.
 #[allow(
-    unsafe_code,
-    reason = "stores to the record the snow line table allocated, which only this body reaches"
-)]
-#[allow(
     clippy::cast_possible_truncation,
     clippy::cast_sign_loss,
     reason = "each level's uint8_t store of the int product (newgrf/newgrf_act0_globalvar.cpp)"
@@ -342,7 +338,6 @@ fn snow_line_table(
     last: u32,
     buf: &mut ByteReader,
 ) -> Result<(), OTTDByteReaderSignal> {
-    let shared = grffile.shared();
     if last > 1 || is_snow_line_set() {
         grf_msg!(
             1,
@@ -356,7 +351,7 @@ fn snow_line_table(
             buf.remaining()
         );
     } else {
-        let snow_line: *mut SnowLine = (shared.snow_line_support.create)();
+        let mut snow_line = SnowLine::new();
 
         for i in 0..SNOW_LINE_MONTHS {
             for j in 0..SNOW_LINE_DAYS {
@@ -376,20 +371,12 @@ fn snow_line_table(
                         / 128) as u8;
                 }
 
-                // SAFETY: The module's contract: the record is live and only this body reaches
-                // it; each access is a field-sized load or store, and no reference is formed.
-                unsafe {
-                    (&raw mut (*snow_line).table[i][j]).write(level);
-                    let highest = &raw mut (*snow_line).highest_value;
-                    highest.write(highest.read().max(level));
-                    let lowest = &raw mut (*snow_line).lowest_value;
-                    lowest.write(lowest.read().min(level));
-                }
+                snow_line.table[i][j] = level;
+                snow_line.highest_value = snow_line.highest_value.max(level);
+                snow_line.lowest_value = snow_line.lowest_value.min(level);
             }
         }
-        // SAFETY: The record is the allocation `create` returned, whose ownership passes to
-        // `_snow_line`.
-        unsafe { set_snow_line(&shared.snow_line_support, snow_line) };
+        set_snow_line(Some(snow_line));
     }
     Ok(())
 }

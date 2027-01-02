@@ -41,7 +41,6 @@ use crate::vehicle_base::VehicleRecord;
 /// The C++ services and tables the payment reaches.
 #[repr(C)]
 pub struct Services {
-    pub(crate) finance: *const crate::company::FinanceServices,
     pub(crate) resolver: *const crate::industry::resolver::ResolverServices,
     pub(crate) shared: *const crate::services::Services,
     pub(crate) subsidies: extern "C" fn() -> *const crate::subsidy::Services,
@@ -338,11 +337,8 @@ fn deliver_goods(ctx: &FinalDelivery<'_>, args: DeliverGoods) -> i64 {
     } = args;
     native_assert!(num_pieces > 0);
 
-    let s = ctx.services;
-    // SAFETY: The table names the immutable process-lifetime tables.
-    let finance = unsafe { &*s.finance };
     let st = Station::get(ctx.shared, dest);
-    let finances = crate::company::finances_if_valid(finance, company);
+    let finances = crate::company::finances_if_valid(company);
 
     /* Give the goods to the industry. */
     let accepted_ind = deliver_goods_to_industry(
@@ -398,7 +394,7 @@ fn deliver_goods(ctx: &FinalDelivery<'_>, args: DeliverGoods) -> i64 {
 
     /* Modify profit if a subsidy is in effect */
     // SAFETY: The immutable process-lifetime subsidy table.
-    let subsidies = unsafe { &*(s.subsidies)() };
+    let subsidies = unsafe { &*(ctx.services.subsidies)() };
     if subsidies.check_subsidised(cargo_type, company, src, || st) {
         profit = match settings_game().difficulty.subsidy_multiplier.get() {
             0 => profit.saturating_add(profit >> 1),
@@ -489,13 +485,12 @@ unsafe fn settle(p: *mut CargoPayment, s: &Services) {
     }
 
     // SAFETY: The table names the immutable process-lifetime tables.
-    let (finance, vehicles, shared) = unsafe { (&*s.finance, &*s.vehicles, &*s.shared) };
+    let (vehicles, shared) = unsafe { (&*s.vehicles, &*s.shared) };
 
     let cur_company = current_company();
     set_current_company(front.owner());
 
     crate::company::subtract_money_from_company(
-        finance,
         unsafe { (*p).route_profit }.saturating_neg(),
         front.get_expense_type(true),
     );
@@ -669,7 +664,6 @@ pub(crate) unsafe fn pay_final_delivery(
 crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDCargoServices" ["probe"] => Services {
-        finance,
         resolver,
         shared,
         subsidies,
@@ -963,7 +957,7 @@ mod settlement_tests {
     use crate::strings_func::get_encoded_string;
     use crate::strings_type::{EncodedString, StringParameterData::Integer};
     use crate::table::strings::{STR_FEEDER_COST, STR_INCOME_FLOAT_COST};
-    use crate::test_tables::{CARGO, FINANCE, SHARED, VEHICLE};
+    use crate::test_tables::{CARGO, SHARED, VEHICLE};
     use std::cell::{Cell, RefCell};
     use std::ptr;
 
@@ -975,9 +969,7 @@ mod settlement_tests {
     const ENGINE: crate::engine_type::EngineID = crate::engine_type::EngineID::from_base(7);
     thread_local! {
         static SETTLEMENT: RefCell<Settlement> = const { RefCell::new(Vec::new()) };
-        static FINANCES: Cell<*mut crate::company::Finances> = const { Cell::new(ptr::null_mut()) };
         static LOCAL: Cell<bool> = const { Cell::new(false) };
-        static COMPANY: Cell<Option<(*mut crate::test_kit::TestCompanies, crate::company::CompanyRef)>> = const { Cell::new(None) };
         /// The settled payment's front, whose `profit_this_year` the settlement stores.
         static FRONT: Cell<*mut VehicleRecord> = const { Cell::new(ptr::null_mut()) };
     }
@@ -1066,39 +1058,32 @@ mod settlement_tests {
         unsafe_code,
         reason = "the fixture builds, reads or frees raw payments, packets and records"
     )]
-    fn settle(s: &Services, case: Case) {
-        let (cleaning, transfer, local, custom, valid) = (
-            case.cleaning(),
-            case.transfer(),
-            case.local(),
-            case.custom(),
-            case.valid(),
-        );
+    fn settle(s: &Services, companies: &mut crate::test_kit::TestCompanies, case: Case) {
+        let (cleaning, transfer, local) = (case.cleaning(), case.transfer(), case.local());
+        let (custom, valid) = (case.custom(), case.valid());
         let inputs = format!(
             "cleaning {cleaning} transfer {transfer} local {local} custom {custom} valid {valid}"
         );
+        let company_id = crate::company_type::CompanyID::from_base(3);
         SETTLEMENT.with(|s| s.borrow_mut().clear());
-        // SAFETY: The case's zeroed finance record, owned by this thread.
-        unsafe { FINANCES.get().write(std::mem::zeroed()) };
         set_current_company(crate::company_type::CompanyID::from_base(17));
         LOCAL.set(local);
         crate::sound::testing::set_custom(custom);
-        // Company 3, valid or not.
-        let (companies, c) = COMPANY.get().expect("the test's company");
-        // SAFETY: The test's leaked companies, borrowed for this call.
-        let companies = unsafe { &mut *companies };
-        if valid {
-            companies.restore(c);
-        } else {
-            companies.remove(c.index());
-        }
+        // Company 3, live for this case only when `valid` is true.
+        companies.remove(company_id);
+        let live_company = valid.then(|| {
+            companies.add(company_id, |c| {
+                // SAFETY: `Finances` is plain integer fields; zeroed matches the prior fixture.
+                c.finances = unsafe { std::mem::zeroed() };
+            })
+        });
         let front = crate::vehicle_base::VehicleRecord::new(
             ptr::null_mut(),
             crate::vehicle_type::VehicleType::VEH_TRAIN,
         );
         // SAFETY: The record allocated above, released at the end of the case.
         unsafe {
-            (*front).owner = crate::company_type::CompanyID::from_base(3);
+            (*front).owner = company_id;
             ((*front).x_pos, (*front).y_pos, (*front).z_pos) = (11, 22, 33);
             (*front).profit_this_year = 1000;
         }
@@ -1127,17 +1112,20 @@ mod settlement_tests {
             "{inputs}: only a settled payment clears its front's link"
         );
         let settlement = SETTLEMENT.with(|s| s.borrow().clone());
-        // SAFETY: The settlement has ended; nothing else holds the record or the finances.
+        // SAFETY: The settlement has ended; read any live company before removing it.
         let (money, revenue) = unsafe {
             FRONT.set(ptr::null_mut());
             crate::vehicle_base::openttd_rust_vehicle_record_delete(front);
-            let finances = FINANCES.get();
-            (
-                (*finances).money,
-                (*finances).yearly_expenses[0]
-                    [usize::from(ExpensesType::EXPENSES_TRAIN_REVENUE.to_underlying())],
-            )
+            live_company.map_or((0, 0), |c| {
+                let finances = c.finances();
+                (
+                    (*finances).money,
+                    (*finances).yearly_expenses[0]
+                        [usize::from(ExpensesType::EXPENSES_TRAIN_REVENUE.to_underlying())],
+                )
+            })
         };
+        companies.remove(company_id);
         let shown = shown_texts();
         assert_eq!(
             crate::company_func::testing::take_dirty_finances(),
@@ -1156,13 +1144,13 @@ mod settlement_tests {
             Vec::from_iter(sound),
             "{inputs}: sound"
         );
-        let order: Vec<u8> = settlement
-            .iter()
-            .map(|&(operation, ..)| operation)
-            .collect();
+        let order: Vec<u8> = settlement.iter().map(|&(op, ..)| op).collect();
         assert_eq!(order, expected_order(case), "{inputs}: order");
-        let expected = if valid { (-i64::MAX, i64::MAX) } else { (0, 0) };
-        assert_eq!((money, revenue), expected, "{inputs}: money, revenue");
+        assert_eq!(
+            (money, revenue),
+            if valid { (-i64::MAX, i64::MAX) } else { (0, 0) },
+            "{inputs}: money, revenue"
+        );
         assert_eq!(
             settlement[0].1,
             if transfer { 744 } else { 1000 },
@@ -1182,9 +1170,7 @@ mod settlement_tests {
     )]
     #[test]
     fn settlement_order_money_boundaries_and_cleanup() {
-        let mut finance = FINANCE;
-        let companies = crate::test_kit::TestCompanies::new().leak();
-        finance.pool = companies.slot();
+        let mut companies = crate::test_kit::TestCompanies::new();
         crate::sound::testing::listen(Some(sound));
         let vehicles = crate::sound::testing::with_event_sounds(
             &VEHICLE,
@@ -1197,17 +1183,12 @@ mod settlement_tests {
         set_game_mode(GameMode::GM_NORMAL);
         shared.local_company = local_company;
         let mut s = CARGO;
-        s.finance = &raw const finance;
         s.vehicles = vehicles;
         s.shared = &raw const shared;
-        // Company 3's finances; every case rewrites them before use.
-        let c = companies.add(crate::company_type::CompanyID::from_base(3), |_| {});
-        FINANCES.set(c.finances());
-        COMPANY.set(Some((companies, c)));
 
         // The fixture's nested loops, outermost first.
         for case in 0..32 {
-            settle(&s, Case(case));
+            settle(&s, &mut companies, Case(case));
         }
         // A payment with neither visual profit nor transfer only detaches.
         SETTLEMENT.with(|s| s.borrow_mut().clear());
@@ -1226,7 +1207,6 @@ mod settlement_tests {
             VehicleRecord::delete(front.0.as_ptr());
         }
         assert_eq!(SETTLEMENT.with(|s| s.borrow().clone()), []);
-        FINANCES.set(ptr::null_mut());
     }
 
     /// `delete` of a payment clears its own front's link alone and frees its slot, which the next

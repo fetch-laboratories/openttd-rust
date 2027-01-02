@@ -9,14 +9,6 @@
 static constexpr size_t RANDOM_ACCESS_BUFFER_SIZE = 512;
 #include "abi-record-random_access_file.h"
 extern "C" {
-uint8_t openttd_rust_random_access_file_at_end(const OpenTTDRandomAccessFile &file);
 void openttd_rust_random_access_file_close(OpenTTDRandomAccessFile *file);
-size_t openttd_rust_random_access_file_get_pos(const OpenTTDRandomAccessFile &file);
-void openttd_rust_random_access_file_read_block(OpenTTDRandomAccessFile &file, uint8_t *ptr, size_t size);
-uint8_t openttd_rust_random_access_file_read_byte(OpenTTDRandomAccessFile &file);
-uint32_t openttd_rust_random_access_file_read_dword(OpenTTDRandomAccessFile &file);
-uint16_t openttd_rust_random_access_file_read_word(OpenTTDRandomAccessFile &file);
-void openttd_rust_random_access_file_seek_to(OpenTTDRandomAccessFile &file, size_t pos, int mode);
-void openttd_rust_random_access_file_skip_bytes(OpenTTDRandomAccessFile &file, size_t n);
 }
 #endif /* RUST_RANDOM_ACCESS_FILE_FFI_H */

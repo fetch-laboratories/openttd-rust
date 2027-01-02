@@ -621,8 +621,7 @@ pub(super) fn con_companies(argv: &[&[u8]]) -> bool {
         return help(&["List the details of all companies in the game. Usage 'companies'."]);
     }
 
-    let s = company();
-    for c in CompanyRef::iterate(s) {
+    for c in CompanyRef::iterate() {
         /* Grab the company name */
         let index = c.index();
         let company_name = get_string(STR_COMPANY_NAME, [Integer(u64::from(index.base()))]);
@@ -642,7 +641,7 @@ pub(super) fn con_companies(argv: &[&[u8]]) -> bool {
             c.inaugurated_year().base(),
             money,
             current_loan,
-            calculate_company_value(s, c, true),
+            calculate_company_value(company(), c, true),
             vehicles(VehicleType::VEH_TRAIN),
             vehicles(VehicleType::VEH_ROAD),
             vehicles(VehicleType::VEH_AIRCRAFT),

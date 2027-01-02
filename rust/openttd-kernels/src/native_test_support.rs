@@ -123,72 +123,6 @@ pub(crate) fn observe_error_message(
     }
 }
 
-/// What [`observe_game_packet`] calls with the client's ID and the bytes behind the MAC.
-static GAME_PACKET_OBSERVER: OnceLock<extern "C" fn(u32, *const u8, usize)> = OnceLock::new();
-
-/// Have every later packet of a game's socket passed to `observer`, for
-/// `network_protocol-console.cpp`.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "an export the fixtures call by name")]
-pub extern "C" fn openttd_test_observe_game_packets(
-    observer: extern "C" fn(u32, *const u8, usize),
-) {
-    GAME_PACKET_OBSERVER.get_or_init(|| observer);
-}
-
-/// Tell the observer, if any, of a packet that a game's socket received and decrypted, before the
-/// packet is handled.
-#[expect(unsafe_code, reason = "the address of the bytes behind the MAC")]
-pub(crate) fn observe_game_packet(client_id: impl FnOnce() -> u32, packet: &crate::packet::State) {
-    if let Some(observer) = GAME_PACKET_OBSERVER.get() {
-        // SAFETY: The position of a packet lies within its bytes.
-        let data = unsafe { packet.data.add(usize::from(packet.position)) };
-        observer(client_id(), data, packet.remaining());
-    }
-}
-
-/// What [`observe_callback`] calls: with the callback's index, the command, its result and the tile.
-type CallbackObserver = extern "C" fn(u8, u8, *const crate::command_type::CommandCost, u32);
-static CALLBACK_OBSERVER: OnceLock<CallbackObserver> = OnceLock::new();
-
-/// Have every later callback of a command passed to `observer`, for `network_protocol-console.cpp`.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "an export the fixtures call by name")]
-pub extern "C" fn openttd_test_observe_callbacks(observer: CallbackObserver) {
-    CALLBACK_OBSERVER.get_or_init(|| observer);
-}
-
-/// Tell the observer, if any, of a callback before it runs.
-pub(crate) fn observe_callback(callback: u8, reply: &crate::network_command::Reply<'_>) {
-    if let Some(observer) = CALLBACK_OBSERVER.get() {
-        let cmd = reply.cmd.to_underlying();
-        observer(
-            callback,
-            cmd,
-            std::ptr::from_ref(reply.result),
-            reply.tile.base(),
-        );
-    }
-}
-
-/// What [`background_loop_ended`] calls.
-static BACKGROUND_LOOP_OBSERVER: OnceLock<extern "C" fn()> = OnceLock::new();
-
-/// Have `observer` called at the end of every later `NetworkBackgroundLoop`, for
-/// `network_protocol-console.cpp`.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "an export the fixtures call by name")]
-pub extern "C" fn openttd_test_observe_background_loops(observer: extern "C" fn()) {
-    BACKGROUND_LOOP_OBSERVER.get_or_init(|| observer);
-}
-
-/// Tell the observer, if any, that a `NetworkBackgroundLoop` has ended.
-pub(crate) fn background_loop_ended() {
-    if let Some(observer) = BACKGROUND_LOOP_OBSERVER.get() {
-        observer();
-    }
-}
-
 /// Have a client of the server, which is catching up, receive these bytes, for
 /// `network_connection.cpp`. `fields` gets the result, the client's status, whether it has quit, and
 /// the last frames of its token, itself and the server. The client is deleted.
@@ -417,21 +351,6 @@ pub extern "C" fn openttd_test_snow_line_highest() -> u8 {
 pub unsafe extern "C" fn openttd_test_station_insert(s: *const Services, st: *mut BaseStation) {
     crate::station::spatial::insert(unsafe { &*s }, st);
 }
-/// `delete cp`, for the consoles' packets no list holds.
-///
-/// # Safety
-/// `cp` is a live packet of the pool in no list, not read after.
-#[expect(
-    unsafe_code,
-    reason = "the exported symbol, and deletes the console's live packet"
-)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_test_cargo_packet_delete(
-    cp: *mut crate::cargo_storage::CargoPacket,
-) {
-    // SAFETY: The caller's contract: a live packet of the pool, which no list holds.
-    unsafe { crate::cargo_storage::CargoPacket::delete(cp) };
-}
 
 // Mixed widths force padding; the recursive pointer checks the generated native type.
 crate::abi::shared_records! {
@@ -651,24 +570,6 @@ pub extern "C" fn openttd_test_engine_sprite(
         .set_sprite_group(crate::cargo_type::CargoType::from_base(cargo), group);
 }
 
-/// `HouseSpec::Specs().resize(count)` for a fixture: new slots are `HouseSpec{}`.
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_test_house_specs_resize(count: usize) {
-    // SAFETY: Fixtures run serialized; no view of the vector outlives the call.
-    unsafe { crate::house::house_specs() }.resize(count, crate::house::HouseSpec::EMPTY);
-}
-/// `*target = *source` of two house specs for a fixture: a deep copy, badges included.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_test_house_spec_copy(
-    target: *mut crate::house::HouseSpec,
-    source: *const crate::house::HouseSpec,
-) {
-    if std::ptr::eq(target, source) {
-        return;
-    }
-    // SAFETY: Two distinct live specs.
-    unsafe { (*target).clone_from(&*source) };
-}
 /// Frees a fixture's `GRFFile`: deletes its specs through `shared`, then frees its vectors.
 /// The record's storage stays the caller's.
 /// # Safety
@@ -699,17 +600,6 @@ pub unsafe extern "C" fn openttd_test_grf_text_wrapper_list(
 ) -> *const crate::newgrf_text_type::GRFTextList {
     // SAFETY: The module's contract: the wrapper is live for the call.
     unsafe { &*text }.list().cast_const()
-}
-
-/// `t->GetOrCreateCargoSupplied(cargo)`, for the consoles and Catch2 tests.
-#[expect(unsafe_code, reason = "the export and the fixture's live town")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_test_town_supplied_entry(
-    t: *mut crate::town::Town,
-    cargo: u8,
-) -> *mut crate::town::SuppliedCargo {
-    // SAFETY: The module's contract: the fixture's live town.
-    unsafe { crate::town::supplied_entry(t, crate::cargo_type::CargoType::from_base(cargo)) }
 }
 
 /// `new Industry(tile)`, in the production pool's lowest free slot.
@@ -753,25 +643,6 @@ pub extern "C" fn openttd_test_industry_unregister(kind: u8, id: u16) {
         crate::industry_type::IndustryType::from_base(kind),
         crate::industry_type::IndustryID::from_base(id),
     );
-}
-/// `new Subsidy(cargo_type, src, dst, remaining)`, in the production pool's lowest free slot.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_test_subsidy_new(
-    cargo: u8,
-    src: crate::source_type::Source,
-    dst: crate::source_type::Source,
-    remaining: u16,
-) -> *mut crate::subsidy_base::Subsidy {
-    let pool = &crate::subsidy_base::SUBSIDY_POOL;
-    let fits = pool.can_allocate(1);
-    crate::services_assert::native_assert!(fits);
-    pool.allocate(|index| crate::subsidy_base::Subsidy {
-        cargo_type: crate::cargo_type::CargoType::from_base(cargo),
-        remaining,
-        src,
-        dst,
-        ..crate::subsidy_base::Subsidy::new(index)
-    })
 }
 /// `RunTileLoop` over a fixture's own tables.
 #[unsafe(no_mangle)]
@@ -866,6 +737,31 @@ impl crate::video_driver::VideoDriver for DrawingVideoDriver {
 
     fn get_name(&self) -> &'static str {
         "drawing"
+    }
+}
+
+/// `new OrderList(v)` in the production order list pool, for `orders-console.cpp` and
+/// `src/tests/orders.cpp`.
+#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol for fixtures")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_test_order_list_new(
+    v: crate::vehicle::VehicleRef,
+) -> *mut crate::orders::OrderList {
+    let list = crate::orders::ORDER_LIST_POOL.allocate(crate::orders::OrderList::new);
+    crate::orders::OrderListRef::of(list).initialize(v);
+    list
+}
+
+/// `delete list` of an `OrderList` in the production order list pool, for `src/tests/orders.cpp`.
+#[expect(
+    unsafe_code,
+    reason = "exports an unmangled C ABI symbol and deletes a live OrderList item"
+)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_test_order_list_delete(list: *mut crate::orders::OrderList) {
+    if !list.is_null() {
+        // SAFETY: The fixture's live list of `ORDER_LIST_POOL`, not read after deletion.
+        unsafe { crate::orders::ORDER_LIST_POOL.delete(list) };
     }
 }
 

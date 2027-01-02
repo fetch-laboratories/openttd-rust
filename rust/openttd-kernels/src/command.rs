@@ -133,12 +133,12 @@ pub(crate) fn internal_do_after(
             && !flags.test(DoCommandFlag::QueryCost)
             && !flags.test(DoCommandFlag::Bankrupt)
         {
-            check_company_has_money(s.shared, s.finance, res); // CheckCompanyHasMoney() modifies 'res' to an error if it fails.
+            check_company_has_money(s.shared, res); // CheckCompanyHasMoney() modifies 'res' to an error if it fails.
         }
     } else {
         /* If top-level, subtract the money. */
         if res.succeeded() && top_level && !flags.test(DoCommandFlag::Bankrupt) {
-            subtract_money_from_company_cost(s.finance, res);
+            subtract_money_from_company_cost(res);
         }
     }
 }
@@ -280,7 +280,7 @@ fn internal_execute_prep_test(s: &CommandServices, execution: &Execution) -> boo
     let current_company = current_company();
     if crate::session::game_mode() == GameMode::GM_NORMAL
         && !exec_as_spectator
-        && !crate::company_base::is_valid_id(s.shared, current_company)
+        && !crate::company_base::is_valid_id(current_company)
         && (current_company != Owner::OWNER_DEITY || !execution.cmd_flags.test(CommandFlag::Deity))
     {
         return false;
@@ -322,7 +322,7 @@ fn internal_execute_validate_test_and_prep_exec(
     let test_and_exec_can_differ = execution.cmd_flags.test(CommandFlag::NoTest);
     if res.failed()
         || estimate_only
-        || (!test_and_exec_can_differ && !check_company_has_money(s.shared, s.finance, res))
+        || (!test_and_exec_can_differ && !check_company_has_money(s.shared, res))
     {
         return (
             true,
@@ -355,7 +355,6 @@ fn update_signals_in_buffer(s: &CommandServices) {
     clippy::cast_sign_loss,
     reason = "`CommandCostWithParam(.., extra_cash)` takes the `Money` as `uint64_t`"
 )]
-#[allow(unsafe_code, reason = "the process-lifetime company table")]
 fn internal_execute_process_result(
     s: &CommandServices,
     mut execution: Execution,
@@ -408,15 +407,13 @@ fn internal_execute_process_result(
 
     /* update last build coordinate of company. */
     if execution.tile != 0 {
-        // SAFETY: The getter returns the process-lifetime company table.
-        let identity = unsafe { &*(s.company)() }.identity;
         let current = current_company();
-        if let Some(c) = crate::company::CompanyRef::get_if_valid(identity, current) {
+        if let Some(c) = crate::company::CompanyRef::get_if_valid(current) {
             c.set_last_build_coordinate(execution.tile);
         }
     }
 
-    subtract_money_from_company_cost(s.finance, res_exec);
+    subtract_money_from_company_cost(res_exec);
 
     /* Record if there was a command issues during pause; ignore pause/other setting related changes. */
     let mut pause_mode = crate::session::pause_mode();
@@ -1224,7 +1221,7 @@ mod money_tests {
     use crate::company::Finances;
     use crate::economy_type::ExpensesType;
     use crate::test_kit::leak;
-    use crate::test_tables::{COMMANDS, FINANCE};
+    use crate::test_tables::COMMANDS;
     use std::cell::Cell;
 
     /// The shared table with the `infinite_money` setting at `value`, whose current company is the fixture's and whose local company is another.
@@ -1291,19 +1288,11 @@ mod money_tests {
         let mut command = COMMANDS;
         for amount in [-5, 0] {
             let mut result = cost_of(ExpensesType::EXPENSES_CONSTRUCTION, amount);
-            assert!(check_company_has_money(
-                command.shared,
-                command.finance,
-                &mut result,
-            ));
+            assert!(check_company_has_money(command.shared, &mut result,));
         }
         command.shared = with_infinite_money(true);
         let mut huge = cost_of(ExpensesType::EXPENSES_CONSTRUCTION, i64::MAX);
-        assert!(check_company_has_money(
-            command.shared,
-            command.finance,
-            &mut huge,
-        ));
+        assert!(check_company_has_money(command.shared, &mut huge,));
     }
 
     #[test]
@@ -1321,19 +1310,12 @@ mod money_tests {
         // Company 0 holds 20: a cost of 21 fails once through the cash error, unchanged, and
         // the company, which is not the local company, gets no encoded message.
         command.shared = with_infinite_money(false);
-        let mut finance = FINANCE;
-        let companies = crate::test_kit::TestCompanies::new().leak();
+        let mut companies = crate::test_kit::TestCompanies::new();
         let company = companies.add(CompanyID::from_base(0), |c| c.finances.money = 20);
-        finance.pool = companies.slot();
-        command.finance = leak(finance);
         OWNER.set(company.finances());
         set_current_company(CompanyID::from_base(0));
         let mut short = cost_of(ExpensesType::EXPENSES_CONSTRUCTION, 21);
-        assert!(!check_company_has_money(
-            command.shared,
-            command.finance,
-            &mut short,
-        ));
+        assert!(!check_company_has_money(command.shared, &mut short,));
         assert_eq!(
             (
                 short.succeeded(),
@@ -1351,7 +1333,7 @@ mod money_tests {
 
         // A zero cost subtracts nothing.
         let zero = cost_of(ExpensesType::EXPENSES_CONSTRUCTION, 0);
-        subtract_money_from_company_cost(command.finance, &zero);
+        subtract_money_from_company_cost(&zero);
         // Executed top-level commands subtract construction, revenue and running costs.
         for (amount, kind) in [
             (5, ExpensesType::EXPENSES_CONSTRUCTION),
@@ -1375,7 +1357,7 @@ mod money_tests {
         );
         // An invalid current company subtracts nothing.
         set_current_company(CompanyID::from_base(18));
-        subtract_money_from_company_cost(command.finance, &huge);
+        subtract_money_from_company_cost(&huge);
         // SAFETY: As above.
         let owner = unsafe { &*OWNER.get() };
         assert_eq!(owner.money, 16);

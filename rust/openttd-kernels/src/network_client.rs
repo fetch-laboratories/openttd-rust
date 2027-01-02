@@ -362,9 +362,7 @@ pub(crate) fn set_join_status(value: NetworkJoinStatus) {
     // SAFETY: The game-state mutex serializes the static; one store.
     unsafe { NETWORK_JOIN_STATUS.get().write(value) };
 }
-/// `_network_own_client_id`: our client identifier. C++ reads and writes it in place.
-#[expect(unsafe_code, reason = "a static C++ uses by its symbol")]
-#[unsafe(export_name = "_network_own_client_id")]
+/// `_network_own_client_id`: our client identifier.
 static NETWORK_OWN_CLIENT_ID: GameState<ClientID> = GameState::new(ClientID::INVALID_CLIENT_ID);
 /// `_network_own_client_id`.
 #[expect(unsafe_code, reason = "a load of the serialized static")]
@@ -1012,10 +1010,9 @@ pub(crate) fn receive_server_map_done(
     /* New company/spectator (invalid company) or company we want to join is not active
      * Switch local company to spectator and await the server's judgement */
     if join_company() == CompanyID::COMPANY_NEW_COMPANY
-        || !crate::company_base::is_valid_id(
-            f.command.company.shared,
-            crate::company_type::CompanyID::from_base(join_company().base()),
-        )
+        || !crate::company_base::is_valid_id(crate::company_type::CompanyID::from_base(
+            join_company().base(),
+        ))
     {
         crate::company::set_local_company(f.command.company, CompanyID::COMPANY_SPECTATOR);
 
@@ -1262,8 +1259,8 @@ pub(crate) unsafe fn receive_server_client_info(
 }
 
 /// `!Company::IsValidID(company) ? COMPANY_SPECTATOR : company`.
-fn valid_or_spectator(f: &FrameServices, company: CompanyID) -> CompanyID {
-    if crate::company_base::is_valid_id(f.command.company.shared, company) {
+fn valid_or_spectator(_f: &FrameServices, company: CompanyID) -> CompanyID {
+    if crate::company_base::is_valid_id(company) {
         company
     } else {
         CompanyID::COMPANY_SPECTATOR
@@ -1630,7 +1627,7 @@ pub(crate) fn network_update_client_name(client_name: &[u8]) {
 pub fn network_client_prefer_team_chat(cio: ClientInfoRef) -> bool {
     /* Only companies actually playing can speak to team. Eg spectators cannot */
     if !settings_client().gui.prefer_teamchat.get()
-        || !crate::company_base::is_valid_id(crate::command_post::shared(), cio.client_playas())
+        || !crate::company_base::is_valid_id(cio.client_playas())
     {
         return false;
     }
@@ -1654,11 +1651,9 @@ pub fn network_max_companies_allowed() -> u32 {
 /// check only). Returns whether the max value has been reached or exceeded.
 #[must_use]
 pub fn network_max_companies_reached() -> bool {
-    let companies = crate::company_base::get_num_items(crate::command_post::company());
+    let companies = crate::company_base::get_num_items();
     companies >= network_max_companies_allowed() as usize
 }
-
-/* Exports for the C++ faces of network_func.h. */
 
 /// `NetworkClientRequestMove`: notify the server of this client wanting to be moved to another
 /// company.
@@ -1884,13 +1879,6 @@ pub(crate) fn check_connection(f: &FrameServices, game: *mut socket::GameSocket)
 
 /// `CheckConnection`'s function-local `static last_lag`.
 static LAST_LAG: crate::game_state::GameState<i64> = crate::game_state::GameState::new(0);
-
-/// `ClientNetworkGameSocketHandler::IsConnected` for C++.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "exports the shim under its C name")]
-pub extern "C" fn openttd_rust_network_client_is_connected() -> u8 {
-    u8::from(is_connected())
-}
 
 /// `NetworkClient_Connected`: is called after a client is connected to the server.
 pub(crate) fn network_client_connected(f: &FrameServices) {

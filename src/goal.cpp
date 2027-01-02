@@ -18,10 +18,8 @@
 #include "company_base.h"
 #include "story_base.h"
 #include "string_func.h"
-#include "gui.h"
 #include "network/network.h"
 #include "network/network_base.h"
-#include "network/network_func.h"
 #include "goal_cmd.h"
 
 #include "rust/services_objectives.h"

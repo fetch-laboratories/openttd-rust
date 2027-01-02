@@ -1597,11 +1597,8 @@ impl crate::vehicle::VehicleRef {
         crate::orders::consist(self).copy_consist_properties_from(crate::orders::consist(src));
     }
     /// `Vehicle::ReleaseUnitNumber`: release the vehicle's unit number.
-    pub(crate) fn release_unit_number(
-        self,
-        s: &(impl crate::company_base::CompanyPoolSource + ?Sized),
-    ) {
-        crate::company::CompanyRef::get(s, self.owner())
+    pub(crate) fn release_unit_number(self) {
+        crate::company::CompanyRef::get(self.owner())
             .freeunits(self.r#type())
             .release_id(self.unitnumber());
         self.set_unitnumber(0);
@@ -1902,14 +1899,10 @@ impl crate::vehicle::VehicleRef {
         unsafe_code,
         reason = "copies between two live records' current orders"
     )]
-    pub(crate) fn copy_vehicle_config_and_statistics(
-        self,
-        src: Self,
-        s: &(impl crate::company_base::CompanyPoolSource + ?Sized),
-    ) {
+    pub(crate) fn copy_vehicle_config_and_statistics(self, src: Self) {
         self.copy_consist_properties_from(src);
 
-        self.release_unit_number(s);
+        self.release_unit_number();
         self.set_unitnumber(src.unitnumber());
 
         // SAFETY: The live records' current orders, which may be one.

@@ -78,8 +78,8 @@ fn road_vehicles(s: &Services) -> impl Iterator<Item = Part> + '_ {
 }
 
 /// `f` over each order of each order list, in pool order.
-fn for_each_order(s: &Leaves, f: impl Fn(OrderRef)) {
-    for orderlist in iterate_lists(s) {
+fn for_each_order(f: impl Fn(OrderRef)) {
+    for orderlist in iterate_lists() {
         for index in 0..orderlist.len() {
             f(orderlist.order(index));
         }
@@ -173,7 +173,7 @@ pub(super) fn vehicle_years(s: &Services) {
 /// `SLV_36`: setting no refit flags to all orders in savegames from before refit in orders
 /// were added.
 pub(super) fn no_refit(s: &Leaves) {
-    for_each_order(s, |order| order.set_refit(CargoType::CARGO_NO_REFIT));
+    for_each_order(|order| order.set_refit(CargoType::CARGO_NO_REFIT));
 
     for v in vehicles(s.shared()) {
         current_order(v).set_refit(CargoType::CARGO_NO_REFIT);
@@ -224,7 +224,7 @@ pub(super) fn drive_through_state(s: &Services) {
 /// `SLV_93`: rework of orders.
 pub(super) fn convert_orders(s: &Leaves, savegame_type: SavegameType) {
     let shared = s.shared();
-    for_each_order(s, |o| convert_from_old_savegame(o, savegame_type));
+    for_each_order(|o| convert_from_old_savegame(o, savegame_type));
 
     for v in vehicles(shared) {
         if let Some(list) = order_list(v)
@@ -260,7 +260,7 @@ pub(crate) fn unload_transfer(s: &Leaves) {
             order.set_load_type(OrderLoadType::NoLoad);
         }
     };
-    for_each_order(s, convert);
+    for_each_order(convert);
 
     for v in vehicles(s.shared()) {
         convert(current_order(v));
@@ -277,7 +277,7 @@ pub(super) fn depot_action_bits(s: &Leaves) {
             ));
         }
     };
-    for_each_order(s, convert);
+    for_each_order(convert);
 
     for v in vehicles(s.shared()) {
         convert(current_order(v));

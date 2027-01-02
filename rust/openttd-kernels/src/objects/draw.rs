@@ -178,10 +178,10 @@ fn draw_new_object_tile_in_gui(x: i32, y: i32, spec: ObjectSpecRef, view: u8) {
     let (ground, seq) = processor.get_layout();
 
     let company = local_company(shared());
-    let palette = if is_valid_id(shared(), company) {
+    let palette = if is_valid_id(company) {
         // Get the colours of our company!
         if spec.flags().test(ObjectFlag::Uses2CC) {
-            let c = CompanyRef::get(shared(), company);
+            let c = CompanyRef::get(company);
             let offset = get_company_recolour_offset(c, LiveryScheme::LS_DEFAULT, true);
             SPR_2CCMAP_BASE + PaletteID::from(offset)
         } else {

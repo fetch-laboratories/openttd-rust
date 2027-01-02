@@ -13,7 +13,9 @@
 #include "misc/history_type.hpp"
 #include "viewport_type.h"
 #include "timer/timer_game_tick.h"
-#include "town_map.h"
+#include "timer/timer_game_calendar.h"
+#include "town_type.h"
+#include "settings_type.h"
 #include "subsidy_type.h"
 #include "newgrf_storage.h"
 #include "cargotype.h"
@@ -68,23 +70,8 @@ inline uint16_t MaxTownNoise(const Town *t)
 	return ClampTo<uint16_t>((t->cache.population / _settings_game.economy.town_noise_population[_settings_game.difficulty.town_council_tolerance]) + 3);
 }
 
-/** The name of the town: its custom name, or its generated name, resolved when it is not cached. The view lasts until either changes. */
-inline std::string_view GetTownCachedName(const Town *t)
-{
-	auto name = openttd_rust_town_cached_name(const_cast<Town *>(t));
-	return {reinterpret_cast<const char *>(name.data), name.size};
-}
-
-/**
- * Get the town of the given tile (Town::GetByTile).
- * @param tile the tile to get the town from, a house or a road
- * @return the town
- */
-inline Town *GetTownByTile(TileIndex tile) { return _town_pool.Get(GetTownIndex(tile).base()); }
-
 
 inline void ClearAllTownCachedNames() { openttd_rust_town_clear_cached_names(); }
-void ExpandTown(Town *t);
 
 
 /** Special values for town list window for the data parameter of #InvalidateWindowData. */
@@ -111,8 +98,5 @@ using TownActions = EnumBitSet<TownAction, uint8_t>;
 DECLARE_INCREMENT_DECREMENT_OPERATORS(TownAction);
 
 Town *ClosestTownFromTile(TileIndex tile, uint threshold);
-TownActions GetMaskOfTownActions(CompanyID cid, const Town *t);
-uint GetDefaultTownsForMapSize();
-bool GenerateTowns(TownLayout layout, std::optional<uint> number = std::nullopt);
 
 #endif /* TOWN_H */

@@ -884,13 +884,6 @@ pub struct State {
 }
 
 /// # Safety
-/// A live owner, not mutated during this accessor.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_road_path_size(state: *const State) -> usize {
-    // SAFETY: As this function's contract.
-    unsafe { (*state).path.len() }
-}
-/// # Safety
 /// Exclusive game-thread access to a live owner.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_road_path_push(state: *mut State, item: PathElement) {
@@ -1288,11 +1281,6 @@ impl<'a> Game<'a> {
             u32::from(rtt.to_underlying()),
             DiagDirection::INVALID_DIAGDIR,
         )
-    }
-    /// The company table, for the finances a tick charges.
-    fn company(&self) -> &crate::company::Services {
-        // SAFETY: Base maintenance names the shared static command and company tables.
-        unsafe { &*((*(*(*self.vs.maintenance).transaction).commands).company)() }
     }
     /// The `RoadDriveEntry` row `_road_drive_data[GetRoadTramType(v->roadtype)][index]`,
     /// at `frame`. The arguments are evaluated in the subscripts' order: callers read and
@@ -2547,13 +2535,7 @@ impl<'a> Game<'a> {
             );
 
             set_current_company(cur_company);
-            let succeeded = context.succeeded();
-            crate::witness::hit(if succeeded {
-                crate::witness::ROAD_TRAM_BUILD
-            } else {
-                crate::witness::ROAD_TRAM_REFUSED
-            });
-            succeeded
+            context.succeeded()
         }
     }
 
@@ -3357,10 +3339,7 @@ impl<'a> Game<'a> {
     /// `CheckIfRoadVehNeedsService`.
     #[inline]
     fn check_if_road_veh_needs_service(&self, v: Part) {
-        // SAFETY: Base maintenance names the shared static command and company tables.
-        let company = unsafe { &*((*(*(*self.vs.maintenance).transaction).commands).company)() };
-        let defaults =
-            crate::company::CompanyRef::get(company.identity, v.v.owner()).vehicle_defaults();
+        let defaults = crate::company::CompanyRef::get(v.v.owner()).vehicle_defaults();
         /* If we already got a slot at a stop, use that FIRST, and go to a depot later */
         if read_field!(defaults, servint_roadveh) == 0
             || !maintenance::needs_automatic_servicing(v.v, self.vs)
@@ -3469,7 +3448,6 @@ impl<'a> Game<'a> {
         v.v.set_running_ticks(0);
 
         crate::company::subtract_money_from_company_fract(
-            self.company().finance,
             v.v.owner(),
             cost,
             crate::economy_type::ExpensesType::EXPENSES_ROADVEH_RUN,
@@ -3963,7 +3941,7 @@ mod set_dest_tile_tests {
         }
         let v = VehicleRef::of(record);
         v.set_dest_tile(TileIndex::from_base(42));
-        let path = || unsafe { super::openttd_rust_road_path_size(state) };
+        let path = || unsafe { (*state).path.len() };
         set_road_dest_tile(v, TileIndex::from_base(42));
         assert_eq!((v.dest_tile(), path()), (TileIndex::from_base(42), 1));
         set_road_dest_tile(v, TileIndex::from_base(43));

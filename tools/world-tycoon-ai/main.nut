@@ -37,6 +37,8 @@ class WorldTycoon extends AIController {
 	turn = 0;        ///< The turn to play next, or the one being played.
 	playing = false; ///< Whether that turn has begun.
 	freighted = false;
+	tram_dead_end = false;
+	reserve_convert = false;
 
 	function Work(name, body) {
 		try {
@@ -91,6 +93,14 @@ class WorldTycoon extends AIController {
 			if (this.turn >= fast_turns && !this.freighted && AIController.GetSetting("freight") >= 0) {
 				this.freighted = true;
 				this.Work("freight", function() { this.Freight(AIController.GetSetting("freight")); });
+			}
+			if (this.turn >= fast_turns && !this.tram_dead_end && AIController.GetSetting("landscape")) {
+				this.tram_dead_end = true;
+				this.Work("tram-dead-end", this.TramDeadEnd);
+			}
+			if (this.turn >= fast_turns && !this.reserve_convert && AIController.GetSetting("landscape")) {
+				this.reserve_convert = true;
+				this.Work("reserve-convert", this.ReserveConvert);
 			}
 			this.playing = false;
 			this.turn++;
@@ -585,6 +595,71 @@ class WorldTycoon extends AIController {
 		this.Must("start", AIVehicle.StartStopVehicle(bus));
 	}
 
+	/* Full-tile tram dead end on flat yard row 5: clear land ahead lets `CanBuildTramTrackOnTile`
+	 * succeed so the tram stalls at the end, then a canal ahead refuses it under `NoWater` so the
+	 * tram turns short on its own tile. */
+	function TramDeadEnd() {
+		AIRoad.SetCurrentRoadType(this.tram_route.type);
+		local depot = this.InYard(1, 5), front = this.InYard(2, 5), back = this.InYard(3, 5);
+		local end = this.InYard(4, 5), next = this.InYard(5, 5);
+		this.Must("depot", AIRoad.BuildRoadDepot(depot, front));
+		if (!AIRoad.AreRoadTilesConnected(depot, front)) this.Must("depot road", AIRoad.BuildRoad(depot, front));
+		this.Must("track", AIRoad.BuildRoadFull(front, end));
+		local tram = AIVehicle.BuildVehicleWithRefit(depot, this.BusEngine(this.tram_route.type), this.passengers);
+		this.Must("tram", AIVehicle.IsValidVehicle(tram));
+		this.Must("start", AIVehicle.StartStopVehicle(tram));
+		for (local step = 0; step < 200 && !(AIVehicle.GetLocation(tram) == end && AIVehicle.GetCurrentSpeed(tram) == 0); step++) this.Sleep(2);
+		this.Must("wait", AIVehicle.GetLocation(tram) == end && AIVehicle.GetCurrentSpeed(tram) == 0);
+		this.Must("canal", AIMarine.BuildCanal(next));
+		for (local step = 0; step < 200 && AIVehicle.GetLocation(tram) != back; step++) this.Sleep(2);
+		this.Must("turn", AIVehicle.GetLocation(tram) == back);
+		if (!AIVehicle.IsStoppedInDepot(tram) && !this.HeadsForDepot(tram, true)) this.Must("to depot", AIVehicle.SendVehicleToDepot(tram));
+		for (local step = 0; step < 200 && !AIVehicle.IsStoppedInDepot(tram); step++) this.Sleep(2);
+		this.Must("in depot", AIVehicle.IsStoppedInDepot(tram));
+		this.Must("sell", AIVehicle.SellVehicle(tram));
+	}
+
+	/* Convert unoccupied PBS-reserved track ahead of an approaching train to an incompatible rail
+	 * type so `CmdConvertRail` frees the reservation and reroutes the train back to its depot. */
+	function ReserveConvert() {
+		local from = this.types[0], to = -1;
+		foreach (rt, unused in AIRailTypeList()) {
+			if (rt != from && !AIRail.TrainHasPowerOnRail(from, rt)) { to = rt; break; }
+		}
+		this.Must("incompatible type", to != -1);
+		AIRail.SetCurrentRailType(from);
+		local depot = this.InYard(1, 6), front = this.InYard(2, 6), sig = this.InYard(3, 6);
+		local mid = this.InYard(5, 6), end = this.InYard(11, 6);
+		this.Must("depot", AIRail.BuildRailDepot(depot, front));
+		this.Must("station", AIRail.BuildRailStation(end, AIRail.RAILTRACK_NE_SW, 1, 1, AIStation.STATION_NEW));
+		this.Must("track", AIRail.BuildRail(depot, front, end));
+		this.Must("signal", AIRail.BuildSignal(sig, this.InYard(4, 6), AIRail.SIGNALTYPE_PBS));
+		local engine = this.Best(AIVehicle.VT_RAIL,
+				function(e) : (from) { return !AIEngine.IsWagon(e) && AIEngine.CanRunOnRail(e, from) && AIEngine.HasPowerOnRail(e, from); },
+				function(e) { return AIEngine.GetMaxSpeed(e); });
+		this.Must("engine", engine != -1);
+		local train = AIVehicle.BuildVehicle(depot, engine);
+		this.Must("train", AIVehicle.IsValidVehicle(train));
+		this.Must("order", AIOrder.AppendOrder(train, end, AIOrder.OF_NONE));
+		this.Must("start", AIVehicle.StartStopVehicle(train));
+		for (local step = 0; step < 200 && AIVehicle.GetLocation(train) != sig && AIVehicle.GetLocation(train) != this.InYard(4, 6); step++) this.Sleep(1);
+		this.Must("approaching", AIVehicle.GetLocation(train) == sig || AIVehicle.GetLocation(train) == this.InYard(4, 6));
+		this.Must("convert reserved", AIRail.ConvertRailType(this.InYard(8, 6), this.InYard(10, 6), to));
+		local turned = false;
+		for (local step = 0; step < 250; step++) {
+			local loc = AIVehicle.GetLocation(train);
+			this.Must("no incompatible entry", loc != this.InYard(8, 6));
+			if (loc == this.InYard(7, 6) || loc == this.InYard(6, 6)) turned = true;
+			if (turned && loc == mid) break;
+			this.Sleep(1);
+		}
+		this.Must("rerouted", turned && AIVehicle.GetLocation(train) == mid);
+		if (!AIVehicle.IsStoppedInDepot(train) && !this.HeadsForDepot(train, true)) this.Must("to depot", AIVehicle.SendVehicleToDepot(train));
+		for (local step = 0; step < 200 && !AIVehicle.IsStoppedInDepot(train); step++) this.Sleep(2);
+		this.Must("in depot", AIVehicle.IsStoppedInDepot(train));
+		this.Must("sell", AIVehicle.SellVehicle(train));
+	}
+
 	/* Whether a vehicle is on its way to stop in a depot, or to be serviced there. The same command
 	 * a second time would call it off. */
 	function HeadsForDepot(v, stop) {
@@ -940,7 +1015,7 @@ class WorldTycoon extends AIController {
 			road = this.road, road_depots = this.road_depots, road_route = this.road_route, tram_route = this.tram_route,
 			depoted = this.depoted, restarted = this.restarted, converted = this.converted, has_jppo = this.has_jppo, start_year = this.start_year,
 			airports = this.airports, passengers = this.passengers, mail = this.mail, special = this.special,
-			yard = this.yard, ship = this.ship, types = this.types, step = this.step, turn = this.turn, playing = this.playing, freighted = this.freighted };
+			yard = this.yard, ship = this.ship, types = this.types, step = this.step, turn = this.turn, playing = this.playing, freighted = this.freighted, tram_dead_end = this.tram_dead_end, reserve_convert = this.reserve_convert };
 	}
 
 	function Load(version, data) {

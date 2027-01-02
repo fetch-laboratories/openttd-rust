@@ -37,25 +37,22 @@ extern "C" fn command_post() -> &'static crate::command_post::Services {
 }
 
 /// The shared table over a pool holding `companies` at the IDs 0, 1 and so on.
-#[expect(unsafe_code, reason = "reads the thread's leaked identity table")]
-fn fixture(companies: Vec<Company>) -> (&'static Services, Vec<CompanyRef>) {
-    let pool = TestCompanies::new().leak();
+fn fixture(companies: Vec<Company>) -> (TestCompanies, &'static Services, Vec<CompanyRef>) {
+    let mut pool = TestCompanies::new();
     let refs = (0..)
         .zip(companies)
         .map(|(id, company)| {
             pool.add(CompanyID::from_base(id), |c| {
                 *c = Company {
-                    shell: c.shell,
                     index: c.index,
                     ..company
                 };
             })
         })
         .collect();
-    crate::test_kit::set_company_identity(pool.identity(&crate::test_tables::COMPANY_IDENTITY));
+    crate::test_kit::set_company_identity(&crate::test_tables::COMPANY_IDENTITY);
     COMPANY.set(leak(crate::company::Services {
-        // SAFETY: The identity table set above, leaked for the thread.
-        identity: unsafe { &*crate::test_kit::company_identity() },
+        identity: &crate::test_tables::COMPANY_IDENTITY,
         ..crate::test_tables::COMPANY
     }));
     crate::command_post::bind(command_post());
@@ -63,7 +60,7 @@ fn fixture(companies: Vec<Company>) -> (&'static Services, Vec<CompanyRef>) {
         company_identity: crate::test_kit::company_identity,
         ..crate::test_tables::SHARED
     });
-    (shared, refs)
+    (pool, shared, refs)
 }
 
 /// A headquarters at 0 is none in every savegame before `SLV_106`, and one at 0xFFFF only
@@ -77,7 +74,7 @@ fn a_missing_headquarters_is_an_invalid_tile() {
     ] {
         let _codec = TestCodec::new(version);
         let tiles = [0, 0xFFFF, 77].map(TileIndex::from_base);
-        let (s, companies) = fixture(
+        let (_pool, s, companies) = fixture(
             tiles
                 .map(|location_of_hq| Company {
                     location_of_hq,
@@ -100,7 +97,7 @@ fn a_missing_headquarters_is_an_invalid_tile() {
 #[expect(unsafe_code, reason = "reads and writes the test's records")]
 fn each_loop_converts_only_the_values_the_original_does() {
     let _codec = TestCodec::new(SaveLoadVersion::SAVEGAME_VERSION);
-    let (s, companies) = fixture(vec![Company::default(), Company::default()]);
+    let (_pool, s, companies) = fixture(vec![Company::default(), Company::default()]);
     let saved = economy_year();
     let year = EconomyYear::from_base(1987);
     set_economy_year(year);
@@ -157,7 +154,7 @@ fn only_the_first_playable_company_takes_the_client_settings() {
     let _codec = TestCodec::new(SaveLoadVersion::SLV_6);
     let client = settings(1000);
     for dedicated in [false, true] {
-        let (s, companies) = fixture(
+        let (_pool, s, companies) = fixture(
             [(10, true), (20, false), (30, false)]
                 .map(|(base, is_ai)| Company {
                     is_ai,
