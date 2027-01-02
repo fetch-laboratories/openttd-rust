@@ -77,7 +77,6 @@ mod tests {
     /// when the company's mask holds it and it is not hidden, and a type at or past the end is
     /// refused before any table is read; a company whose only rail type is hidden has none.
     #[test]
-    #[expect(unsafe_code, reason = "stores to the process-wide hidden masks")]
     fn a_type_is_available_when_the_company_has_it_and_it_is_not_hidden() {
         // The hidden masks are process-wide, so the test runs in its own process.
         crate::services_assert::isolate_test!(isolate_test_check, failed);
@@ -90,11 +89,8 @@ mod tests {
             ..crate::test_tables::SHARED
         });
         for hidden in [0_u64, 1 << 61] {
-            // SAFETY: The isolated child's own masks.
-            unsafe {
-                crate::type_registry::openttd_rust_road_hidden_mask().write(hidden);
-                crate::type_registry::openttd_rust_rail_hidden_mask().write(hidden);
-            }
+            crate::type_registry::exchange_roadtypes_hidden_mask(RoadTypes::from_base(hidden));
+            crate::type_registry::exchange_railtypes_hidden_mask(RailTypes::from_base(hidden));
             for mask in [0_u64, 1, 1 << 61, 1 << 60 | 1 << 61, u64::MAX] {
                 c.set_avail_railtypes(RailTypes::from_base(mask));
                 c.set_avail_roadtypes(RoadTypes::from_base(mask));

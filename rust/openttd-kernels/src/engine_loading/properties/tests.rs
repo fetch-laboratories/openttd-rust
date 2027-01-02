@@ -231,3 +231,97 @@ fn misc_flags_set_has_2cc_and_never_clear_it() {
     assert!(crate::newgrf::has_2cc());
     reset();
 }
+
+/// Truncated Action 0 callback mask over a 2-engine range (`[0xA5]`): updates the first engine's
+/// low byte (`0x220 -> 0x2A5`), leaves the second untouched, returns `OTTDByteReaderSignal`, and
+/// leaves 0 unread bytes.
+#[test]
+#[expect(unsafe_code, reason = "the test's own byte reader over stack bytes")]
+fn callback_mask_partial_range_updates_first_and_leaves_second_untouched() {
+    use crate::newgrf_callbacks::VehicleCallbackMasks;
+
+    let mut first = Lifecycle::default();
+    let mut second = Lifecycle::default();
+    let first_ref = EngineRef::of(&raw mut first);
+    let second_ref = EngineRef::of(&raw mut second);
+    first_ref
+        .info()
+        .set_callback_mask(VehicleCallbackMasks::from_base(0x0220));
+    second_ref
+        .info()
+        .set_callback_mask(VehicleCallbackMasks::from_base(0x0110));
+    let bytes = [0xA5_u8];
+    // SAFETY: `bytes` outlives `buf`.
+    let mut buf = unsafe { ByteReader::new(bytes.as_ptr(), bytes.len()) };
+    let mut results = Vec::new();
+    for e in [first_ref, second_ref] {
+        results.push(read_callback_mask_byte(e.info(), 0, &mut buf));
+    }
+    assert_eq!(results[0].ok(), Some(()));
+    assert_eq!(results[1].ok(), None);
+    assert_eq!(buf.remaining(), 0);
+    assert_eq!(
+        first_ref.info().callback_mask(),
+        VehicleCallbackMasks::from_base(0x02A5)
+    );
+    assert_eq!(
+        second_ref.info().callback_mask(),
+        VehicleCallbackMasks::from_base(0x0110)
+    );
+}
+
+/// `RailVehicleChangeInfo` prop `0x09` maps `0xFFFF` to `0`, keeps normal speeds unchanged, and
+/// signals overrun on a truncated 1-byte input.
+#[test]
+#[expect(unsafe_code, reason = "the test's own reader over stack bytes")]
+fn decode_train_speed_maps_ffff_sentinel_to_zero() {
+    for (bytes, expected) in [([0xFF_u8, 0xFF], 0_u16), ([80, 0], 80)] {
+        // SAFETY: `bytes` outlives `buf`.
+        let mut buf = unsafe { ByteReader::new(bytes.as_ptr(), bytes.len()) };
+        assert_eq!(decode_train_speed(&mut buf).ok(), Some(expected));
+        assert_eq!(buf.remaining(), 0);
+    }
+    let short = [0xFF_u8];
+    // SAFETY: `short` outlives `buf`.
+    let mut buf = unsafe { ByteReader::new(short.as_ptr(), short.len()) };
+    assert_eq!(decode_train_speed(&mut buf).ok(), None);
+    assert_eq!(buf.remaining(), 1);
+}
+
+/// Truncated Action 0 list-position property over a 2-engine range (`[0xFF, 0xF6, 1]`): enqueues
+/// extended byte `0x01F6` for the first engine, fails on the second without enqueueing, and
+/// leaves 0 unread bytes.
+#[test]
+#[expect(unsafe_code, reason = "the test's own reader over stack bytes")]
+fn read_list_position_change_partial_range_enqueues_first_and_fails_on_second() {
+    let _ = crate::engine_loading::take_list_order_changes();
+    let bytes = [0xFF_u8, 0xF6, 0x01];
+    // SAFETY: `bytes` outlives `buf`.
+    let mut buf = unsafe { ByteReader::new(bytes.as_ptr(), bytes.len()) };
+    let first = EngineID::from_base(10);
+    let second = EngineID::from_base(11);
+    assert_eq!(read_list_position_change(first, &mut buf).ok(), Some(()));
+    assert_eq!(read_list_position_change(second, &mut buf).ok(), None);
+    assert_eq!(buf.remaining(), 0);
+    assert_eq!(
+        crate::engine_loading::take_list_order_changes(),
+        vec![(first, 0x01F6)]
+    );
+}
+
+/// `CommonVehicleChangeInfo` prop `0x07` publishes `load_amount` (`src/newgrf/newgrf_act0.cpp:56-59`).
+#[test]
+#[expect(unsafe_code, reason = "the test's own stack engine and byte reader")]
+fn common_vehicle_change_info_prop_07_sets_load_amount() {
+    let mut record = Lifecycle::default();
+    let engine_ref = EngineRef::of(&raw mut record);
+    let bytes = [7_u8];
+    // SAFETY: `bytes` outlives `buf`.
+    let mut buf = unsafe { ByteReader::new(bytes.as_ptr(), bytes.len()) };
+    let res = common_vehicle_change_info(engine_ref.info(), 0x07, &mut buf);
+    assert_eq!(
+        (res.ok(), buf.remaining()),
+        (Some(ChangeInfoResult::CIR_SUCCESS), 0)
+    );
+    assert_eq!(engine_ref.info().load_amount(), 7);
+}

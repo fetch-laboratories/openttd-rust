@@ -106,35 +106,22 @@ struct CargoSpec : OpenTTDCargoSpec {
 		return &CargoSpec::array[index];
 	}
 
-	/** List of cargo specs for each Town Product Effect. */
-	static RustVector<const CargoSpec *> (&town_production_cargoes)[NUM_TPE];
-
 private:
 	static CargoSpec (&array)[NUM_CARGO]; ///< Array holding all CargoSpecs
 
-	friend void SetupCargoForClimate(LandscapeType l);
-	friend void BuildCargoLabelMap();
 	friend inline CargoType GetCargoTypeByLabel(CargoLabel ct);
 
 };
 static_assert(sizeof(CargoSpec) == sizeof(OpenTTDCargoSpec) && alignof(CargoSpec) == alignof(OpenTTDCargoSpec));
 
 extern CargoTypes &_cargo_mask;
-extern CargoTypes &_standard_cargo_mask;
-
-void SetupCargoForClimate(LandscapeType l);
-bool IsDefaultCargo(CargoType cargo_type);
-void BuildCargoLabelMap();
 
 std::optional<std::string> BuildCargoAcceptanceString(const CargoArray &acceptance, StringID label);
 
 #include "rust/cargo_registry_lookup.h"
 inline CargoType GetCargoTypeByLabel(CargoLabel label) { return openttd_rust_cargo_by_label(label.base()); }
 
-void InitializeSortedCargoSpecs();
-extern std::span<uint8_t, NUM_CARGO> _sorted_cargo_types;
 extern RustVector<const CargoSpec *> &_sorted_cargo_specs;
-extern std::span<const CargoSpec *> &_sorted_standard_cargo_specs;
 
 /**
  * Does cargo \a c have cargo class \a cc?

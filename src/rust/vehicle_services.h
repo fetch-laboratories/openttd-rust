@@ -33,7 +33,6 @@ void RustVehicleDestroy(OpenTTDVehicle *v) noexcept;
 
 /** Shared native field definitions, also used by bundled observations. */
 inline const OpenTTDEngine *RustEngine(const Engine *e) noexcept { return e == nullptr ? nullptr : &e->Record(); }
-inline const Engine *EngineOf(const OpenTTDEngine *e) noexcept { return e == nullptr ? nullptr : e->shell; }
 
 
 #endif /* RUST_VEHICLE_SERVICES_H */

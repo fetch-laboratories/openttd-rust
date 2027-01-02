@@ -66,28 +66,6 @@ static_assert(sizeof(RoadTypeInfo) == sizeof(OpenTTDRoadTypeInfo) && alignof(Roa
 extern RoadTypeInfo (&_roadtypes)[ROADTYPE_END];
 
 /**
- * Get the mask for road types of the given RoadTramType.
- * @param rtt RoadTramType.
- * @return Mask of road types for RoadTramType.
- */
-inline RoadTypes GetMaskForRoadTramType(RoadTramType rtt)
-{
-	extern RoadTypes &_roadtypes_road;
-	extern RoadTypes &_roadtypes_tram;
-	return rtt == RTT_ROAD ? _roadtypes_road : _roadtypes_tram;
-}
-
-inline bool RoadTypeIsTram(RoadType roadtype)
-{
-	return GetMaskForRoadTramType(RTT_TRAM).Test(roadtype);
-}
-
-inline RoadTramType GetRoadTramType(RoadType roadtype)
-{
-	return RoadTypeIsTram(roadtype) ? RTT_TRAM : RTT_ROAD;
-}
-
-/**
  * Returns a pointer to the Roadtype information for a given roadtype
  * @param roadtype the road type which the information is requested for
  * @return The pointer to the RoadTypeInfo
@@ -97,10 +75,5 @@ inline const RoadTypeInfo *GetRoadTypeInfo(RoadType roadtype)
 	assert(roadtype < ROADTYPE_END);
 	return &_roadtypes[roadtype];
 }
-
-RoadType GetRoadTypeByLabel(RoadTypeLabel label, bool allow_alternate_labels = true);
-
-extern RustVector<RoadType> &_sorted_roadtypes;
-extern RoadTypes &_roadtypes_hidden_mask;
 
 #endif /* ROAD_H */

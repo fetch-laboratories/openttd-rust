@@ -16,12 +16,6 @@ struct OpenTTDEngineCapabilitiesServices {
 };
 const OpenTTDEngineCapabilitiesServices &GetRustEngineCapabilitiesServices() noexcept;
 extern "C" {
-uint32_t openttd_rust_engine_grfid(const OpenTTDEngineCapabilitiesServices *, const OpenTTDEngine *);
-int64_t openttd_rust_engine_running_cost(const OpenTTDEngineCapabilitiesServices *, const OpenTTDEngine *);
-int64_t openttd_rust_engine_cost(const OpenTTDEngineCapabilitiesServices *, const OpenTTDEngine *);
-int32_t openttd_rust_engine_life_days(const OpenTTDEngine *);
-uint16_t openttd_rust_engine_range(const OpenTTDEngineCapabilitiesServices *, const OpenTTDEngine *);
-uint8_t openttd_rust_engine_can_carry_abi(const OpenTTDEngineCapabilitiesServices *, const OpenTTDEngine *);
 uint32_t openttd_rust_engine_capacity(const OpenTTDEngineCapabilitiesServices *, const OpenTTDEngine *, const OpenTTDVehicle *, uint16_t *);
 }
 #endif

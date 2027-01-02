@@ -13,8 +13,4 @@
 #include "rail.h"
 #include "newgrf_commons.h"
 
-RailType GetRailTypeTranslation(uint8_t railtype, const GRFFile *grffile);
-uint8_t GetReverseRailTypeTranslation(RailType railtype, const GRFFile *grffile);
-
-
 #endif /* NEWGRF_RAILTYPE_H */

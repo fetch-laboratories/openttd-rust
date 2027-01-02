@@ -1191,20 +1191,6 @@ pub(crate) fn get_cargo_types_of_articulated_vehicle(
     cargoes
 }
 
-/// [`get_grfid`] for `Engine::GetGRFID`.
-#[expect(unsafe_code, reason = "export attribute only")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_engine_grfid(s: &Services, e: *const Lifecycle) -> u32 {
-    get_grfid(s, EngineRef::of(e))
-}
-
-/// [`can_carry_cargo`], for the engine fixture's call of `Engine::CanCarryCargo`.
-#[expect(unsafe_code, reason = "export attribute only")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_engine_can_carry_abi(_s: &Services, e: *const Lifecycle) -> u8 {
-    u8::from(can_carry_cargo(EngineRef::of(e)))
-}
-
 /// [`determine_capacity`] for `Engine::DetermineCapacity`; a null `v` is the purchase list,
 /// and a null `mail_capacity` asks for no mail capacity.
 ///
@@ -1227,34 +1213,6 @@ pub unsafe extern "C" fn openttd_rust_engine_capacity(
         NonNull::new(v).map(VehicleRef),
         NonNull::new(mail_capacity),
     )
-}
-
-/// [`get_running_cost`] for `Engine::GetRunningCost`.
-#[expect(unsafe_code, reason = "export attribute only")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_engine_running_cost(s: &Services, e: *const Lifecycle) -> i64 {
-    get_running_cost(s, EngineRef::of(e))
-}
-
-/// [`get_cost`] for `Engine::GetCost`.
-#[expect(unsafe_code, reason = "export attribute only")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_engine_cost(s: &Services, e: *const Lifecycle) -> i64 {
-    get_cost(s, EngineRef::of(e))
-}
-
-/// [`get_life_length_in_days`] for `Engine::GetLifeLengthInDays`.
-#[expect(unsafe_code, reason = "export attribute only")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_engine_life_days(e: *const Lifecycle) -> i32 {
-    get_life_length_in_days(EngineRef::of(e)).base()
-}
-
-/// [`get_range`] for `Engine::GetRange`.
-#[expect(unsafe_code, reason = "export attribute only")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_engine_range(s: &Services, e: *const Lifecycle) -> u16 {
-    get_range(s, EngineRef::of(e))
 }
 
 crate::abi::layouts! {

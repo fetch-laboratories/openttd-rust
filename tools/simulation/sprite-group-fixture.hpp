@@ -5,11 +5,11 @@
  * (newgrf_spritegroup.rs) that start with a SpriteGroup header, allocated in Rust's pool, whose
  * RustVector members Rust frees. Each helper is the original expression in the reference role:
  * FixtureNew is `new T(...)`, FixtureDelete `delete`, FixtureGroupPtr a std::unique_ptr,
- * FixtureStack a group on the stack, FixtureBase the conversion to `const SpriteGroup *`,
+ * FixtureBase the conversion to `const SpriteGroup *`,
  * FixtureAssign, FixturePush and FixtureClear the vector members' assign, push_back and clear,
  * FixtureCopy a copy of a vector member,
  * FixtureAs a dynamic_cast, FixtureNativeSpriteGroup the base of a fixture's own group with its
- * Resolve, FixtureResolve SpriteGroup::Resolve, FixtureNfoLine the header's nfo_line, and FixtureGroupIndex, FixtureGroupCount,
+ * Resolve, FixtureNfoLine the header's nfo_line, and FixtureGroupIndex, FixtureGroupCount,
  * FixtureGroupPoolSize, FixtureGetGroup and FixtureCanAllocateGroups the pool's reads.
  */
 #ifndef SPRITE_GROUP_FIXTURE_HPP
@@ -29,7 +29,6 @@
 extern "C" {
 SpriteGroup *openttd_test_sprite_group_new(uint8_t);
 void openttd_test_sprite_group_delete(SpriteGroup *);
-void openttd_test_sprite_group_drop(SpriteGroup *);
 const RustPoolDescriptor *openttd_test_sprite_group_pool();
 uint8_t openttd_test_sprite_group_can_allocate(size_t);
 void openttd_test_vector_assign(void *, const void *, size_t, size_t, size_t);
@@ -65,20 +64,6 @@ inline void FixtureDelete(const T *group) { FixtureDelete(FixtureBase(group)); }
 struct FixtureGroupDeleter {
 	template <typename T> void operator()(T *group) const { FixtureDelete(group); }
 };
-/** A group on the stack, unpooled in both roles: the record, whose members it frees. */
-template <typename T>
-struct FixtureStack : T {
-	template <typename... Args>
-	explicit FixtureStack(Args... args) : T{}
-	{
-		this->base.index = UINT32_MAX;
-		this->base.kind = FIXTURE_GROUP_KIND<T>;
-		FixtureConstruct(static_cast<T &>(*this), args...);
-	}
-	FixtureStack(const FixtureStack &) = delete;
-	FixtureStack &operator=(const FixtureStack &) = delete;
-	~FixtureStack() { openttd_test_sprite_group_drop(&this->base); }
-};
 /** Assign `values` to a vector member of plain elements, element by element. */
 template <typename T, typename R>
 inline void FixtureAssign(RustVector<T> &member, const R &values)
@@ -107,8 +92,6 @@ template <typename T>
 inline const T *FixtureAs(const SpriteGroup *group) { return group != nullptr && group->kind == FIXTURE_GROUP_KIND<T> ? reinterpret_cast<const T *>(group) : nullptr; }
 /** The base of a fixture's own group with its virtual Resolve. */
 using FixtureNativeSpriteGroup = NativeSpriteGroup;
-/** `SpriteGroup::Resolve(group, object, top_level)`. */
-inline ResolverResult FixtureResolve(const SpriteGroup *group, ResolverObject &object, bool top_level = true) { return ResolveSpriteGroup(group, object, top_level); }
 /** `group->index`. */
 inline uint32_t FixtureGroupIndex(const SpriteGroup *group) { return group->index; }
 /** `group->nfo_line`, writable. */
@@ -133,8 +116,6 @@ inline void FixtureDelete(const SpriteGroup *group) { delete group; }
 struct FixtureGroupDeleter {
 	template <typename T> void operator()(T *group) const { delete group; }
 };
-template <typename T>
-using FixtureStack = T;
 template <typename V, typename R>
 inline void FixtureAssign(V &member, const R &values) { member.assign(std::begin(values), std::end(values)); }
 template <typename V>
@@ -148,7 +129,6 @@ inline void FixtureClear(V &member) { member.clear(); }
 template <typename T>
 inline const T *FixtureAs(const SpriteGroup *group) { return dynamic_cast<const T *>(group); }
 using FixtureNativeSpriteGroup = SpriteGroup;
-inline ResolverResult FixtureResolve(const SpriteGroup *group, ResolverObject &object, bool top_level = true) { return SpriteGroup::Resolve(group, object, top_level); }
 inline uint32_t FixtureGroupIndex(const SpriteGroup *group) { return group->index.base(); }
 inline uint32_t &FixtureNfoLine(SpriteGroup *group) { return group->nfo_line; }
 inline size_t FixtureGroupCount() { return SpriteGroup::GetNumItems(); }
@@ -156,9 +136,7 @@ inline size_t FixtureGroupPoolSize() { return SpriteGroup::GetPoolSize(); }
 inline const SpriteGroup *FixtureGetGroup(size_t index) { return SpriteGroup::GetIfValid(index); }
 inline bool FixtureCanAllocateGroups(size_t n = 1) { return SpriteGroup::CanAllocateItem(n); }
 #endif
-/** `std::unique_ptr<T>` of a group of the pool, and `std::make_unique<T>(args...)`. */
+/** `std::unique_ptr<T>` of a group of the pool. */
 template <typename T>
 using FixtureGroupPtr = std::unique_ptr<T, FixtureGroupDeleter>;
-template <typename T, typename... Args>
-inline FixtureGroupPtr<T> FixtureMakeUnique(Args... args) { return FixtureGroupPtr<T>(FixtureNew<T>(args...)); }
 #endif /* SPRITE_GROUP_FIXTURE_HPP */

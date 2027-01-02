@@ -24,8 +24,6 @@
 
 RailTypeInfo (&_railtypes)[RAILTYPE_END] = *reinterpret_cast<RailTypeInfo (*)[RAILTYPE_END]>(openttd_rust_railtypes());
 static_assert(sizeof(RailTypes) == sizeof(uint64_t) && alignof(RailTypes) == alignof(uint64_t));
-RustVector<RailType> &_sorted_railtypes = *openttd_rust_sorted_railtypes();
-RailTypes &_railtypes_hidden_mask = *reinterpret_cast<RailTypes *>(openttd_rust_rail_hidden_mask());
 
 /* Rust owns the rail track, depot and signal commands and the rail clear,
  * owner, terraform and build-above tile procs (rail_cmd.rs). Map, pools, company

@@ -24,13 +24,4 @@ struct OpenTTDCommandCost;
  * callback. */
 #include "abi-table-engine.h"
 const OpenTTDEngineServices &EngineServices() noexcept;
-extern "C" {
-uint8_t openttd_rust_engine_enabled_abi(const OpenTTDEngine *);
-void openttd_rust_engine_reliability(const OpenTTDEngineServices *, const OpenTTDEngine *, bool);
-void openttd_rust_engine_aging_stops(const OpenTTDEngineServices *);
-void openttd_rust_engine_start_one(const OpenTTDEngineServices *, const OpenTTDEngine *, OpenTTDCalendarYMD, uint32_t);
-void openttd_rust_engine_monthly(const OpenTTDEngineServices *);
-uint8_t openttd_rust_engine_buildable_abi(const OpenTTDEngineServices *, uint16_t, VehicleType, uint8_t);
-extern "C++" inline bool openttd_rust_engine_buildable(const OpenTTDEngineServices *a0, uint16_t a1, VehicleType a2, uint8_t a3) { return openttd_rust_engine_buildable_abi(a0, a1, a2, a3) != 0; }
-}
 #endif /* RUST_ENGINE_FFI_H */

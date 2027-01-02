@@ -289,43 +289,11 @@ pub(crate) fn setup_engines(s: &Services) {
     }
 }
 
-/// `EngineOverrideManager::Mappings(type)`: the mappings of one vehicle type, for save/load.
-#[repr(C)]
-pub struct MappingView {
-    /// The first mapping.
-    data: *const EngineIDMapping,
-    /// The number of mappings.
-    size: usize,
-}
-
-/// `_engine_mngr.mappings[type]`, for the kept engine loading console; live until the next
-/// mapping change.
-#[allow(unsafe_code, reason = "export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_engine_mappings(r#type: u8) -> MappingView {
-    let map = mappings(VehicleType::from_underlying(r#type));
-    MappingView {
-        data: map.as_ptr(),
-        size: map.len(),
-    }
-}
-
 /// `EngineOverrideManager::ClearMapping()`.
 pub(crate) fn clear_mapping() {
     for r#type in VehicleType::range(VehicleType::VEH_BEGIN, VehicleType::VEH_COMPANY_END) {
         *mappings(r#type) = Vec::new();
     }
-}
-
-/// [`get_id`] for the engine loading console.
-#[allow(unsafe_code, reason = "export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_engine_mapping_get(
-    r#type: u8,
-    grf_local_id: u16,
-    grfid: u32,
-) -> u16 {
-    get_id(VehicleType::from_underlying(r#type), grf_local_id, grfid).base()
 }
 
 /* _grf_id_overrides, GetNewEngine and GetNewEngineID (newgrf.cpp) */
@@ -488,31 +456,6 @@ pub(crate) fn get_new_engine(
     );
 
     Some(e)
-}
-
-/// [`get_new_engine`] for `GetNewEngine`'s C++ callers: the engine's record, or null.
-///
-/// # Safety
-/// `file` is the caller's live `NewGRF` file.
-#[allow(unsafe_code, reason = "export")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_get_new_engine(
-    s: &Services,
-    file: *const GRFFile,
-    r#type: u8,
-    internal_id: u16,
-    static_access: bool,
-) -> *const Lifecycle {
-    // SAFETY: The caller's contract.
-    let file = unsafe { GRFFileRef::of(s.shared(), file) };
-    get_new_engine(
-        s,
-        file,
-        VehicleType::from_underlying(r#type),
-        internal_id,
-        static_access,
-    )
-    .map_or(std::ptr::null(), EngineRef::as_ptr)
 }
 
 /// `GetNewEngineID`: return the ID of a new engine of the vehicle type `type`, with the
@@ -1202,6 +1145,19 @@ fn set_used_liveries_bit(ls: LiveryScheme) {
     crate::newgrf::set_used_liveries(value);
 }
 
+/// `FinaliseEngineArray`'s invalid-engine predicate (`src/newgrf.cpp:854-861`): an engine with
+/// no `GRFFile` is marked `STR_NEWGRF_INVALID_ENGINE` if it has no mapping or its mapping is not
+/// a default base slot (`grfid == INVALID_GRFID && internal_id == substitute_id`).
+pub(crate) fn should_mark_invalid_engine(mappings: &[EngineIDMapping], id: EngineID) -> bool {
+    let found = mappings
+        .iter()
+        .find(|m| EngineID::from_base(m.engine) == id)
+        .copied();
+    found.is_none_or(|found| {
+        found.grfid != INVALID_GRFID || found.internal_id != u16::from(found.substitute_id)
+    })
+}
+
 /// `FinaliseEngineArray`: check for invalid engines.
 #[allow(
     unsafe_code,
@@ -1211,17 +1167,10 @@ fn set_used_liveries_bit(ls: LiveryScheme) {
 pub(crate) fn finalise_engine_array(s: &Services) {
     let shared = s.shared();
     for e in iterate(s.capabilities) {
-        if e.get_grf(shared).is_none() {
-            let id = e.index();
-            let found = mappings(e.r#type())
-                .iter()
-                .find(|m| EngineID::from_base(m.engine) == id)
-                .copied();
-            if found.is_none_or(|found| {
-                found.grfid != INVALID_GRFID || found.internal_id != u16::from(found.substitute_id)
-            }) {
-                e.info().set_string_id(STR_NEWGRF_INVALID_ENGINE);
-            }
+        if e.get_grf(shared).is_none()
+            && should_mark_invalid_engine(mappings(e.r#type()), e.index())
+        {
+            e.info().set_string_id(STR_NEWGRF_INVALID_ENGINE);
         }
 
         // Do final mapping on variant engine ID.
@@ -1406,6 +1355,19 @@ pub(crate) fn alter_vehicle_list_order(engine: EngineID, target: u16) {
     unsafe { &mut *LIST_ORDER_CHANGES.get() }.push(ListOrderChange { engine, target });
 }
 
+#[cfg(test)]
+#[expect(
+    unsafe_code,
+    reason = "reads and clears the serialized loader's static in tests"
+)]
+pub(crate) fn take_list_order_changes() -> Vec<(EngineID, u16)> {
+    // SAFETY: Process isolation runs one test per process.
+    unsafe { &mut *LIST_ORDER_CHANGES.get() }
+        .drain(..)
+        .map(|entry| (entry.engine, entry.target))
+        .collect()
+}
+
 /// `EnginePreSort`: comparator function to sort engines via scope-GRFID and local ID. Two
 /// engines can compare equal, so their order is the sort's.
 fn engine_pre_sort(s: &Services, a: EngineID, b: EngineID) -> bool {
@@ -1498,7 +1460,6 @@ pub(crate) fn commit_vehicle_list_order_changes(s: &Services) {
 crate::abi::layouts! {
     fn abi_layout;
     "EngineIDMapping" ["engine_loading"] => EngineIDMapping { grfid, internal_id, r#type => type, substitute_id, engine };
-    "OpenTTDEngineMappingView" ["engine_loading"] => MappingView { data, size };
     "OpenTTDNewGRFCargoLabel" ["engine_loading"] => crate::newgrf::CargoLabelChoice { value, mixed };
 }
 

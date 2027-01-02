@@ -25,11 +25,6 @@
 #include "safeguards.h"
 
 RoadTypeInfo (&_roadtypes)[ROADTYPE_END] = *reinterpret_cast<RoadTypeInfo (*)[ROADTYPE_END]>(openttd_rust_roadtypes());
-static_assert(sizeof(RoadTypes) == sizeof(uint64_t) && alignof(RoadTypes) == alignof(uint64_t));
-RustVector<RoadType> &_sorted_roadtypes = *openttd_rust_sorted_roadtypes();
-RoadTypes &_roadtypes_hidden_mask = *reinterpret_cast<RoadTypes *>(openttd_rust_road_hidden_mask());
-RoadTypes &_roadtypes_road = *reinterpret_cast<RoadTypes *>(openttd_rust_road_mask());
-RoadTypes &_roadtypes_tram = *reinterpret_cast<RoadTypes *>(openttd_rust_tram_mask());
 
 static_assert(MP_VOID == 7 && DoCommandFlags{DoCommandFlag::AllTiles}.base() == 256);
 static_assert(MAX_COMPANIES == 15);

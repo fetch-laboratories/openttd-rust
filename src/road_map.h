@@ -60,17 +60,6 @@ bool MayHaveRoad(Tile t);
 }
 
 /**
- * Return whether a tile is a level crossing.
- * @param t Tile to query.
- * @pre IsTileType(t, MP_ROAD)
- * @return True if level crossing.
- */
-inline bool IsLevelCrossing(Tile t)
-{
-	return GetRoadTileType(t) == RoadTileType::Crossing;
-}
-
-/**
  * Return whether a tile is a road depot.
  * @param t Tile to query.
  * @pre IsTileType(t, MP_ROAD)

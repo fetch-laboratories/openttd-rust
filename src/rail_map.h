@@ -59,18 +59,6 @@ enum class RailTileType : uint8_t {
 	return IsTileType(t, MP_RAILWAY) && IsRailDepot(t);
 }
 
-/**
- * Gets the rail type of the given tile
- * @param t the tile to get the rail type from
- * @return the rail type of the tile
- */
-inline RailType GetRailType(Tile t)
-{
-	return (RailType)GB(t.m8(), 0, 6);
-}
-
-RailType GetTileRailType(Tile tile);
-
 /** The ground 'under' the rail */
 enum class RailGroundType : uint8_t {
 	Barren = 0, ///< Nothing (dirt)

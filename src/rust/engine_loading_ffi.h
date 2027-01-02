@@ -6,15 +6,11 @@
 #include "engine_ffi.h"
 #include "newgrf_vehicle_ffi.h"
 #include "newgrf_global_ffi.h"
-struct OpenTTDEngineMappingView { const EngineIDMapping *data; size_t size; };
 /** Native leaves do not throw. All IDs returned across the ABI are scalars. */
 struct RustPoolCore;
 #include "abi-table-engine_loading_services.h"
 const OpenTTDEngineLoadingServices &GetRustEngineLoadingServices() noexcept;
 extern "C" {
-const OpenTTDEngine *openttd_rust_get_new_engine(const OpenTTDEngineLoadingServices *, const GRFFile *, VehicleType, uint16_t, bool);
 uint16_t openttd_rust_engine_new_id(const OpenTTDEngineLoadingServices *, const GRFFile *, VehicleType, uint16_t);
-OpenTTDEngineMappingView openttd_rust_engine_mappings(uint8_t);
-uint16_t openttd_rust_engine_mapping_get(uint8_t, uint16_t, uint32_t);
 }
 #endif

@@ -17,8 +17,6 @@ extern "C" {
 const OpenTTDAirportResolverServices *openttd_rust_airport_exchange(const OpenTTDAirportResolverServices *);
 uint8_t openttd_rust_is_hangar_abi(uint32_t, const OpenTTDAirportResolverServices *);
 extern "C++" inline bool openttd_rust_is_hangar(uint32_t a0, const OpenTTDAirportResolverServices *a1) { return openttd_rust_is_hangar_abi(a0, a1) != 0; }
-uint32_t openttd_rust_station_airport_get_hangar_tile(const OpenTTDBaseStation *, uint32_t);
-uint32_t openttd_rust_station_airport_get_num_hangars(const OpenTTDBaseStation *);
 const AirportSpec *openttd_rust_airport_spec(uint8_t);
 }
 #endif

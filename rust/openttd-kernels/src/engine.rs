@@ -56,7 +56,6 @@ use crate::road::availability::{add_date_introduced_road_types, get_company_road
 use crate::road::get_road_type_info;
 use crate::road_type::RoadType;
 use crate::script_event_types::ScriptEvent;
-use crate::services::CalendarYmd;
 use crate::services_assert::{native_assert, not_reached};
 use crate::settings_type::settings_game;
 use crate::strings_func::get_encoded_string;
@@ -87,7 +86,6 @@ use crate::window_func::{
     set_window_classes_dirty,
 };
 use crate::window_type::{WindowClass, WindowNumber};
-use crate::witness::{ENGINE_CUTOFF, ENGINE_NEVER_EXPIRE, ENGINE_RETIRE, ENGINE_SYNC, hit};
 
 /// `_engine_counts`: number of engines of each vehicle type in original engine data.
 #[expect(
@@ -285,11 +283,7 @@ fn vehicles(s: &Services) -> impl Iterator<Item = VehicleRef> + '_ {
 
 /// `_settings_game.vehicle.never_expire_vehicles`.
 fn never_expire_vehicles() -> bool {
-    let enabled = settings_game().vehicle.never_expire_vehicles.get();
-    if enabled {
-        hit(ENGINE_NEVER_EXPIRE);
-    }
-    enabled
+    settings_game().vehicle.never_expire_vehicles.get()
 }
 
 /// `_settings_game.game_creation.landscape`.
@@ -392,7 +386,6 @@ pub(crate) fn calc_engine_reliability(s: &Services, e: EngineRef, new_month: boo
             .extra_flags()
             .test(ExtraEngineFlag::SyncReliability)
     {
-        hit(ENGINE_SYNC);
         re = get(s.capabilities, re.info().variant_id());
     }
 
@@ -448,7 +441,6 @@ pub(crate) fn calc_engine_reliability(s: &Services, e: EngineRef, new_month: boo
             } else {
                 /* time's up for this engine.
                  * We will now completely retire this design */
-                hit(ENGINE_RETIRE);
                 e.set_company_avail(CompanyMask::default());
                 e.set_reliability(e.reliability_final());
                 /* Kick this engine out of the lists */
@@ -568,7 +560,6 @@ pub(crate) fn startup_one_engine(s: &Services, e: EngineRef, aging_ymd: YearMont
             .extra_flags()
             .test(ExtraEngineFlag::SyncReliability)
     {
-        hit(ENGINE_SYNC);
         re = get(s.capabilities, re.info().variant_id());
     }
 
@@ -593,13 +584,7 @@ pub(crate) fn startup_one_engine(s: &Services, e: EngineRef, aging_ymd: YearMont
     e.set_reliability_final(crate::bitmath_func::gb(r, 16, 14) as u16 + RELIABILITY_FINAL);
 
     e.set_duration_phase_1(crate::bitmath_func::gb(r, 0, 5) as u16 + 7);
-    e.set_duration_phase_2(
-        0_i32.max(
-            (crate::bitmath_func::gb(r, 5, 4) as i32)
-                .wrapping_add(ei.base_life().base().wrapping_mul(12))
-                .wrapping_sub(96),
-        ) as u16,
-    );
+    e.set_duration_phase_2(phase_2_duration(r, ei.base_life()));
     e.set_duration_phase_3(crate::bitmath_func::gb(r, 9, 7) as u16 + 120);
 
     random_func::restore_random_seeds(&saved_seeds);
@@ -611,6 +596,22 @@ pub(crate) fn startup_one_engine(s: &Services, e: EngineRef, aging_ymd: YearMont
         e.set_flags(e.flags() | EngineFlags::from_element(EngineFlag::Available));
         e.set_company_avail(CompanyMask::default());
     }
+}
+
+/// `std::max(0, (int)GB(r, 5, 4) + ei->base_life.base() * 12 - 96)` (`StartupOneEngine`,
+/// `src/engine.cpp:747`).
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    clippy::cast_possible_wrap,
+    reason = "`StartupOneEngine` computes phase 2 duration in `int` and stores it to `uint16_t`"
+)]
+pub(crate) fn phase_2_duration(random: u32, base_life: CalendarYear) -> u16 {
+    0_i32.max(
+        (crate::bitmath_func::gb(random, 5, 4) as i32)
+            .wrapping_add(base_life.base().wrapping_mul(12))
+            .wrapping_sub(96),
+    ) as u16
 }
 
 /// `StartupEngines`: start/initialise all our engines using the bound engine table.
@@ -834,7 +835,6 @@ pub(crate) fn calendar_engines_daily(s: &Services) {
     });
 
     if calendar_year() >= year_engine_aging_stops() {
-        hit(ENGINE_CUTOFF);
         return;
     }
 
@@ -1174,8 +1174,6 @@ pub(crate) fn calendar_engines_monthly_loop(s: &Services) {
             set_window_classes_dirty(WindowClass::WC_BUILD_VEHICLE);
             set_window_classes_dirty(WindowClass::WC_REPLACE_VEHICLE);
         }
-    } else {
-        hit(ENGINE_CUTOFF);
     }
 }
 
@@ -1352,15 +1350,6 @@ pub(crate) fn check_engines(s: &Services) {
     }
 }
 
-/* Shims for `src/engine.cpp`'s members and functions, over base integers. */
-
-/// `Engine::IsEnabled`.
-#[expect(unsafe_code, reason = "the exported symbol")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_engine_enabled_abi(e: *const Lifecycle) -> u8 {
-    u8::from(is_enabled(EngineRef::of(e)))
-}
-
 /// `Engine::GetAircraftTypeText`: get the name of the aircraft type for display purposes.
 #[must_use]
 pub fn get_aircraft_type_text(e: EngineRef) -> StringID {
@@ -1377,63 +1366,4 @@ pub fn get_aircraft_type_text(e: EngineRef) -> StringID {
         AIR_FAST_CTOL => STR_LIVERY_LARGE_PLANE,
         _ => not_reached(),
     }
-}
-
-/// `CalcEngineReliability`.
-#[allow(unsafe_code, reason = "the exported symbol")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_engine_reliability(
-    s: &Services,
-    e: *const Lifecycle,
-    new_month: bool,
-) {
-    calc_engine_reliability(s, EngineRef::of(e), new_month);
-}
-
-/// `SetYearEngineAgingStops`.
-#[allow(unsafe_code, reason = "the exported symbol")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_engine_aging_stops(s: &Services) {
-    set_year_engine_aging_stops(s);
-}
-
-/// `StartupOneEngine`.
-#[allow(unsafe_code, reason = "the exported symbol")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_engine_start_one(
-    s: &Services,
-    e: *const Lifecycle,
-    aging_ymd: CalendarYmd,
-    seed: u32,
-) {
-    let aging_ymd = YearMonthDay {
-        year: CalendarYear::from_base(aging_ymd.year),
-        month: aging_ymd.month,
-        day: aging_ymd.day,
-    };
-    startup_one_engine(s, EngineRef::of(e), aging_ymd, seed);
-}
-
-/// `CalendarEnginesMonthlyLoop`.
-#[allow(unsafe_code, reason = "the exported symbol")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_engine_monthly(s: &Services) {
-    calendar_engines_monthly_loop(s);
-}
-
-/// `IsEngineBuildable`.
-#[allow(unsafe_code, reason = "the exported symbol")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_engine_buildable_abi(
-    s: &Services,
-    engine: u16,
-    r#type: VehicleType,
-    company: u8,
-) -> u8 {
-    u8::from(is_engine_buildable(
-        s,
-        EngineID::from_base(engine),
-        r#type,
-        CompanyID::from_base(company),
-    ))
 }

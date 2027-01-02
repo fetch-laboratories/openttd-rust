@@ -594,7 +594,7 @@ mod tests {
     use super::*;
     use crate::newgrf::GRFFile;
     use crate::newgrf_badge_type::BadgeID;
-    use crate::rail::RailTypeInfo;
+    use crate::rail::{RailTypeFlag, RailTypeInfo};
     use crate::road::RoadTypeInfo;
     use crate::strings_type::StringID;
     use crate::type_registry::reset_types;
@@ -875,5 +875,150 @@ mod tests {
         let file = reserve(road_reserve);
         let first = RoadType::from_underlying(TYPE);
         assert_eq!(file.roadtype_map[60..62], [road_labelled, first]);
+    }
+
+    /// `RailTypeChangeInfo` populates powered/introduction lists, unchanged `curve_speed`,
+    /// clamped `fallback_railtype`/`acceleration_type`, multipliers, `max_speed`,
+    /// `introduction_date`, and hidden flags (`newgrf_act0_railtypes.cpp`).
+    #[test]
+    #[expect(unsafe_code, reason = "the test's own stack file and byte readers")]
+    fn rail_type_change_info_populates_lists_properties_and_clamps() {
+        use crate::type_registry::{allocate_rail_type, get_rail_type_by_label};
+
+        reset_types();
+        let r4aa = allocate_rail_type(RailTypeLabel::from_base(u32::from_be_bytes(*b"R4AA")));
+        let r4bb = allocate_rail_type(RailTypeLabel::from_base(u32::from_be_bytes(*b"R4BB")));
+        let r4cc = allocate_rail_type(RailTypeLabel::from_base(u32::from_be_bytes(*b"R4CC")));
+        assert_eq!(
+            get_rail_type_by_label(
+                RailTypeLabel::from_base(u32::from_be_bytes(*b"R4AA")),
+                false
+            ),
+            r4aa
+        );
+
+        let mut file = GRFFile::new();
+        file.grf_version = 8;
+        file.railtype_map[0] = r4aa;
+        file.railtype_map[1] = r4bb;
+        // SAFETY: `file` is live for the test; `&test_tables::SHARED` is inert (zero callbacks).
+        let handle = unsafe { GRFFileRef::of(&crate::test_tables::SHARED, &raw const file) };
+        let apply_rail = |first: u32, prop: i32, bytes: &[u8]| {
+            // SAFETY: `bytes` outlives `buf`.
+            let mut buf = unsafe { ByteReader::new(bytes.as_ptr(), bytes.len()) };
+            let res = rail_type_change_info(handle, first, first + 1, prop, &mut buf);
+            assert_eq!(
+                (res.ok(), buf.remaining()),
+                (Some(ChangeInfoResult::CIR_SUCCESS), 0)
+            );
+        };
+
+        apply_rail(0, 0x0F, b"\x02R4BBR4CC");
+        apply_rail(1, 0x0F, b"\x01R4AA");
+        apply_rail(0, 0x18, b"\x01R4BB");
+        apply_rail(1, 0x19, b"\x01R4AA");
+        apply_rail(0, 0x11, &[9]);
+        apply_rail(0, 0x12, &[0xFF]);
+        apply_rail(0, 0x15, &[0xFF]);
+        apply_rail(0, 0x13, &13_u16.to_le_bytes());
+        apply_rail(0, 0x14, &177_u16.to_le_bytes());
+        apply_rail(0, 0x1C, &19_u16.to_le_bytes());
+        apply_rail(0, 0x17, &1_u32.to_le_bytes());
+        apply_rail(1, 0x10, &[0x04]);
+
+        let ra = railtypes(r4aa);
+        let rb = railtypes(r4bb);
+        assert!(ra.powered_railtypes().test(r4bb) && ra.powered_railtypes().test(r4cc));
+        assert!(rb.powered_railtypes().test(r4aa));
+        assert!(ra.introduction_required_railtypes().test(r4bb));
+        assert!(rb.introduces_railtypes().test(r4aa));
+        assert_eq!(ra.curve_speed(), 9);
+        assert_eq!(ra.fallback_railtype(), 2);
+        assert_eq!(ra.acceleration_type(), VehicleAccelerationModel::Maglev);
+        assert_eq!(
+            (
+                ra.cost_multiplier(),
+                ra.max_speed(),
+                ra.maintenance_multiplier(),
+                ra.introduction_date().base()
+            ),
+            (13, 177, 19, 1)
+        );
+        assert!(rb.flags().test(RailTypeFlag::Hidden));
+    }
+
+    /// `RoadTypeChangeInfo` enforces road-vs-tram powered-list exclusion, allows cross-subtype
+    /// introduction lists, and populates multipliers, `max_speed`, and `introduction_date`
+    /// (`newgrf_act0_roadtypes.cpp`).
+    #[test]
+    #[expect(unsafe_code, reason = "the test's own stack file and byte readers")]
+    fn road_type_change_info_populates_lists_and_properties() {
+        use crate::type_registry::{allocate_road_type, get_road_type_by_label};
+
+        reset_types();
+        let d4aa = allocate_road_type(
+            RoadTypeLabel::from_base(u32::from_be_bytes(*b"D4AA")),
+            RoadTramType::RTT_ROAD,
+        );
+        let d4bb = allocate_road_type(
+            RoadTypeLabel::from_base(u32::from_be_bytes(*b"D4BB")),
+            RoadTramType::RTT_ROAD,
+        );
+        let t4aa = allocate_road_type(
+            RoadTypeLabel::from_base(u32::from_be_bytes(*b"T4AA")),
+            RoadTramType::RTT_TRAM,
+        );
+        assert_eq!(
+            get_road_type_by_label(
+                RoadTypeLabel::from_base(u32::from_be_bytes(*b"T4AA")),
+                false
+            ),
+            t4aa
+        );
+
+        let mut file = GRFFile::new();
+        file.grf_version = 8;
+        file.roadtype_map[0] = d4aa;
+        file.tramtype_map[0] = t4aa;
+        // SAFETY: `file` is live for the test; `&test_tables::SHARED` is inert (zero callbacks).
+        let handle = unsafe { GRFFileRef::of(&crate::test_tables::SHARED, &raw const file) };
+        let apply_road = |rtt: RoadTramType, first: u32, prop: i32, bytes: &[u8]| {
+            // SAFETY: `bytes` outlives `buf`.
+            let mut buf = unsafe { ByteReader::new(bytes.as_ptr(), bytes.len()) };
+            let res = road_type_change_info(handle, first, first + 1, prop, &mut buf, rtt);
+            assert_eq!(
+                (res.ok(), buf.remaining()),
+                (Some(ChangeInfoResult::CIR_SUCCESS), 0)
+            );
+        };
+
+        apply_road(RoadTramType::RTT_ROAD, 0, 0x0F, b"\x02D4BBT4AA");
+        apply_road(RoadTramType::RTT_ROAD, 0, 0x18, b"\x01T4AA");
+        apply_road(RoadTramType::RTT_TRAM, 0, 0x19, b"\x01D4AA");
+        for (rtt, rt) in [
+            (RoadTramType::RTT_ROAD, d4aa),
+            (RoadTramType::RTT_TRAM, t4aa),
+        ] {
+            apply_road(rtt, 0, 0x13, &13_u16.to_le_bytes());
+            apply_road(rtt, 0, 0x14, &177_u16.to_le_bytes());
+            apply_road(rtt, 0, 0x1C, &19_u16.to_le_bytes());
+            apply_road(rtt, 0, 0x17, &1_u32.to_le_bytes());
+            let info = roadtypes(rt);
+            assert_eq!(
+                (
+                    info.cost_multiplier(),
+                    info.max_speed(),
+                    info.maintenance_multiplier(),
+                    info.introduction_date().base()
+                ),
+                (13, 177, 19, 1)
+            );
+        }
+        let da = roadtypes(d4aa);
+        let ta = roadtypes(t4aa);
+        assert!(da.powered_roadtypes().test(d4bb));
+        assert!(!da.powered_roadtypes().test(t4aa));
+        assert!(da.introduction_required_roadtypes().test(t4aa));
+        assert!(ta.introduces_roadtypes().test(d4aa));
     }
 }

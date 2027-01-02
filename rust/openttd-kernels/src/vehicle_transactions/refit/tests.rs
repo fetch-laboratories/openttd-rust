@@ -130,3 +130,40 @@ fn the_refit_cost_asks_with_or_without_a_vehicle() {
     }
     crate::economy_func::tests::set_price(Price::PR_BUILD_VEHICLE_WAGON, earlier);
 }
+
+/// `RefitVehicle`'s per-vehicle refit gate (`src/vehicle_cmd.cpp:392`) and `CmdRefitVehicle`'s
+/// `NUM_CARGO` refusal (`src/vehicle_cmd.cpp:523`).
+#[test]
+fn vehicle_refit_eligibility_and_cargo_bounds() {
+    use crate::cargo_type::CargoTypes;
+    use crate::engine_type::{EngineMiscFlag, EngineMiscFlags};
+
+    let passengers = CargoType::from_base(0);
+    let goods = CargoType::from_base(5);
+    let mut mask = CargoTypes::from_base(0);
+    mask.set_bit(goods);
+    mask.set_bit(MAIL);
+    let manual_only = EngineMiscFlags::EMPTY;
+    let auto_ok = EngineMiscFlags::from_element(EngineMiscFlag::AutoRefit);
+
+    // Excluded cargo (e.g. Passengers on a Goods+Mail engine) is not refittable -> zero added cap.
+    assert!(!is_vehicle_refittable_to(
+        mask,
+        manual_only,
+        passengers,
+        false
+    ));
+    assert!(!is_vehicle_refittable_to(mask, auto_ok, passengers, true));
+    // Included cargo is refittable manually; automatic refitting requires `AutoRefit`.
+    assert!(is_vehicle_refittable_to(mask, manual_only, MAIL, false));
+    assert!(!is_vehicle_refittable_to(mask, manual_only, MAIL, true));
+    assert!(is_vehicle_refittable_to(mask, auto_ok, MAIL, true));
+
+    // `CmdRefitVehicle` accepts `0..NUM_CARGO` and rejects `NUM_CARGO` (64) and `INVALID_CARGO`.
+    assert!(is_valid_refit_cargo(CargoType::from_base(0)));
+    assert!(is_valid_refit_cargo(CargoType::from_base(
+        CargoType::NUM_CARGO.base() - 1
+    )));
+    assert!(!is_valid_refit_cargo(CargoType::NUM_CARGO));
+    assert!(!is_valid_refit_cargo(CargoType::INVALID_CARGO));
+}

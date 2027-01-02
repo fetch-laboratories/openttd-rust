@@ -37,7 +37,6 @@
 #include "vehicle_base.h"
 #include "road.h"
 #include "newgrf_roadstop.h"
-#include "newgrf/newgrf_internal_vehicle.h"
 #include "newgrf/newgrf_internal.h"
 
 #include "table/strings.h"
@@ -58,20 +57,6 @@
  * served as subject to the initial testing of this codec. */
 
 GrfProcessingState _cur_gps;
-
-
-/**
- * Returns the engine associated to a certain internal_id, resp. allocates it.
- * @param file NewGRF that wants to change the engine.
- * @param type Vehicle type.
- * @param internal_id Engine ID inside the NewGRF.
- * @param static_access If the engine is not present, return nullptr instead of allocating a new engine. (Used for static Action 0x04).
- * @return The requested engine.
- */
-Engine *GetNewEngine(const GRFFile *file, VehicleType type, uint16_t internal_id, bool static_access)
-{
-	return const_cast<Engine *>(EngineOf(openttd_rust_get_new_engine(&GetRustEngineLoadingServices(), file, type, internal_id, static_access)));
-}
 
 /**
  * Return the ID of a new engine

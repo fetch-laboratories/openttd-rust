@@ -86,15 +86,6 @@ enum GRFParameterType : uint8_t {
 	PTYPE_END,       ///< Invalid parameter type
 };
 
-/** Method to find GRFs using FindGRFConfig */
-enum FindGRFConfigMode : uint8_t {
-	FGCM_EXACT,       ///< Only find Grfs matching md5sum
-	FGCM_COMPATIBLE,  ///< Find best compatible Grf wrt. desired_version
-	FGCM_NEWEST,      ///< Find newest Grf
-	FGCM_NEWEST_VALID,///< Find newest Grf, ignoring Grfs with GRFConfigFlag::Invalid set
-	FGCM_ANY,         ///< Use first found
-};
-
 /* GRFIdentifier, GRFError, GRFParameterInfo with its value names, and GRFConfig are defined in Rust (newgrf_config.rs). */
 #include "rust/rust_vector.h"
 #include "rust/owned_bytes.h"
@@ -106,19 +97,15 @@ using GRFConfigList = RustVector<GRFConfig *>;
 
 extern "C" {
 GRFConfig *openttd_rust_grf_config_new(OpenTTDByteSpan filename);
-GRFConfig *openttd_rust_grf_config_clone(const GRFConfig *config);
 void openttd_rust_grf_config_delete(GRFConfig *config);
 OpenTTDByteSpan openttd_rust_grf_config_name(const GRFConfig *config);
 void openttd_rust_grf_config_set_parameter_defaults(GRFConfig *config);
 GRFConfigList *openttd_rust_all_grfs();
 GRFConfigList *openttd_rust_grfconfig();
 GRFConfigList *openttd_rust_grfconfig_newgame();
-GRFConfigList *openttd_rust_grfconfig_static();
 void openttd_rust_grf_config_list_insert(GRFConfigList *list, size_t position, GRFConfig *config);
 void openttd_rust_grf_config_list_erase(GRFConfigList *list, size_t first, size_t last);
 void openttd_rust_grf_config_list_clear(GRFConfigList *list);
-void openttd_rust_grf_config_list_append_static(GRFConfigList *dst);
-const GRFConfig *openttd_rust_find_grf_config(uint32_t grfid, FindGRFConfigMode mode, const MD5Hash *md5sum, uint32_t desired_version);
 GRFConfig *openttd_rust_get_grf_config(uint32_t grfid, uint32_t mask);
 void openttd_rust_show_newgrf_settings(bool editable, bool show_params, bool exec_changes, GRFConfigList *config);
 }
@@ -132,8 +119,6 @@ using GRFConfigPtr = std::unique_ptr<GRFConfig, GRFConfigDeleter>;
 
 /** std::make_unique<GRFConfig>(filename). */
 inline GRFConfigPtr MakeGRFConfig(std::string_view filename) { return GRFConfigPtr(openttd_rust_grf_config_new({reinterpret_cast<const uint8_t *>(filename.data()), filename.size()})); }
-/** std::make_unique<GRFConfig>(config): the copy constructor. */
-inline GRFConfigPtr MakeGRFConfig(const GRFConfig &config) { return GRFConfigPtr(openttd_rust_grf_config_clone(&config)); }
 
 /** GRFConfig::GetName: the name of this grf, or its filename when the name isn't known. */
 inline std::string GetName(const GRFConfig &config)
@@ -161,7 +146,6 @@ inline void SetParameterDefaults(GRFConfig &config) { openttd_rust_grf_config_se
 inline GRFConfigList &_all_grfs = *openttd_rust_all_grfs();                   ///< First item in list of all scanned NewGRFs
 inline GRFConfigList &_grfconfig = *openttd_rust_grfconfig();                 ///< First item in list of current GRF set up
 inline GRFConfigList &_grfconfig_newgame = *openttd_rust_grfconfig_newgame(); ///< First item in list of default GRF set up
-inline GRFConfigList &_grfconfig_static = *openttd_rust_grfconfig_static();   ///< First item in list of static GRF set up
 
 /** list.insert(list.begin() + position, std::move(config)). */
 inline void InsertGRFConfig(GRFConfigList &list, size_t position, GRFConfigPtr &&config) { openttd_rust_grf_config_list_insert(&list, position, config.release()); }
@@ -169,10 +153,6 @@ inline void InsertGRFConfig(GRFConfigList &list, size_t position, GRFConfigPtr &
 inline void EraseGRFConfigs(GRFConfigList &list, size_t first, size_t last) { openttd_rust_grf_config_list_erase(&list, first, last); }
 /** Clear a GRF Config list, freeing all nodes. */
 inline void ClearGRFConfigList(GRFConfigList &config) { openttd_rust_grf_config_list_clear(&config); }
-/** Appends the static GRFs to a list of GRFs. */
-inline void AppendStaticGRFConfigs(GRFConfigList &dst) { openttd_rust_grf_config_list_append_static(&dst); }
-/** Find a NewGRF in the scanned list. */
-inline const GRFConfig *FindGRFConfig(uint32_t grfid, FindGRFConfigMode mode, const MD5Hash *md5sum = nullptr, uint32_t desired_version = 0) { return openttd_rust_find_grf_config(grfid, mode, md5sum, desired_version); }
 /** Retrieve a NewGRF from the current config by its grfid. */
 inline GRFConfig *GetGRFConfig(uint32_t grfid, uint32_t mask = 0xFFFFFFFF) { return openttd_rust_get_grf_config(grfid, mask); }
 

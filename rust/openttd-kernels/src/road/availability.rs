@@ -340,7 +340,6 @@ mod tests {
     /// build any labelled type that has no date or whose date has come, a hidden one only
     /// where a town may build it. `HasAnyRoadTypesAvail` keeps roads and trams apart.
     #[test]
-    #[expect(unsafe_code, reason = "stores to the process-wide hidden mask")]
     fn hidden_types_are_built_for_towns_alone() {
         crate::services_assert::isolate_test!(isolate_test_record);
         let today = crate::timer_game_common::calendar_date().base();
@@ -363,8 +362,7 @@ mod tests {
         let mut companies = crate::test_kit::TestCompanies::new();
         let c = companies.add(CompanyID::from_base(0), |_| {});
         let s = tables(&types, &TestEngines::new());
-        // SAFETY: The isolated child's own mask.
-        unsafe { crate::type_registry::openttd_rust_road_hidden_mask().write(1 << 58 | 1 << 59) };
+        crate::type_registry::exchange_roadtypes_hidden_mask(set(&[58, 59]));
         let has = |owner| {
             [50, 51, 52, 53, 58, 59]
                 .into_iter()

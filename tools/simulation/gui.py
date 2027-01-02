@@ -48,6 +48,7 @@ from . import (
     core,
     drawn_industries,
     drawn_stations,
+    engines,
     files,
     gui_network,
     newgrf_badges,
@@ -533,6 +534,10 @@ class Script:
     drawn_industries: bool = False
     # Whether the save has that of `drawn_stations.py`.
     drawn_stations: bool = False
+    # Whether the run installs `engines.py`'s loading NewGRFs (`owner470-{1..6}.grf`).
+    engines_loading: bool = False
+    # Whether the run installs `engines.py`'s type NewGRFs (`types-{a,b}.grf`).
+    engines_types: bool = False
     # The groups of `favs.cfg`, in the order in which the original must write them.
     favourites: tuple[str, ...] = ()
     # Fields of the save's chunks to change, as `core.patch` takes them.
@@ -16953,6 +16958,431 @@ industry_list = CTRL+SHIFT+J
         },
         changed_by=_editor_desert_town,
     ),
+    # Custom railtype (R4AA), roadtype (D4AA), and tramtype (T4AA) construction and live
+    # depot departure from `types-a.grf` + `types-b.grf` (#1776 PR 1).
+    "gui-engines-types": Script(
+        "32bpp-optimized",
+        (
+            at_tile(menu("railways"), 58, 22),
+            click("railways menu: choose R4AA (178 km/h)", 500, 92),
+            key("rail toolbar: choose rail along Y", "4"),
+            drag(
+                "main view: build R4AA track along Y", tile_at(-3, -2), tile_at(-3, 2)
+            ),
+            key("rail toolbar: choose rail depot", "7"),
+            click("main view: build R4AA rail depot", *tile_at(-3, 3)),
+            key("close rail toolbar", "shift+delete"),
+            menu("roads"),
+            click("roads menu: choose D4AA (88 km/h)", 500, 52),
+            key("road toolbar: choose road along Y", "2"),
+            drag("main view: build D4AA road along Y", tile_at(0, -2), tile_at(0, 2)),
+            key("road toolbar: choose road depot", "5"),
+            click("main view: build D4AA road depot", *tile_at(0, 3)),
+            key("close road toolbar", "shift+delete"),
+            menu("trams"),
+            click("trams menu: choose T4AA (88 km/h)", 500, 32),
+            key("tram toolbar: choose tram along Y", "2"),
+            drag(
+                "main view: build T4AA tramway along Y", tile_at(3, -2), tile_at(3, 2)
+            ),
+            key("tram toolbar: choose tram depot", "5"),
+            click("main view: build T4AA tram depot", *tile_at(3, 3)),
+            key("close tram toolbar", "shift+delete"),
+            click("main view: open R4AA rail depot", *tile_at(-3, 3)),
+            click("R4AA rail depot: open New Rail Vehicles", 76, 155),
+            click("R4AA rail: expand Variant Parent 320", 371, 86),
+            click("R4AA rail: select Retiring Variant 321", 450, 118),
+            click(
+                "R4AA rail: buy Retiring Variant 321 (sets display_last_variant)",
+                423,
+                272,
+            ),
+            click("R4AA train: start train", 111, 295),
+            click("R4AA rail: fold parent row showing Retiring Variant 321", 371, 86),
+            key("close R4AA windows", "shift+delete"),
+            click("main view: open D4AA road depot", *tile_at(0, 3)),
+            click("D4AA road depot: open New Road Vehicles", 71, 115),
+            click("D4AA road: buy road vehicle", 401, 275),
+            click("D4AA road vehicle: start vehicle", 111, 235),
+            key("close D4AA windows", "shift+delete"),
+            click("main view: open T4AA tram depot", *tile_at(3, 3)),
+            click("T4AA tram depot: open New Tram Vehicles", 71, 115),
+            click("T4AA tram: buy tram", 401, 275),
+            click("T4AA tram: start tram", 111, 235),
+            key("close T4AA windows", "shift+delete"),
+            click(
+                "main toolbar: unpause past 1970-05-01 for custom vehicles and variant retirement",
+                10,
+                11,
+                15500,
+            ),
+            click("main toolbar: pause", 10, 11),
+            click(
+                "main view: reopen R4AA rail depot after variant retirement",
+                *tile_at(-3, 3),
+            ),
+            click(
+                "R4AA rail depot: reopen New Rail Vehicles (clear_last_variant restores parent)",
+                76,
+                155,
+            ),
+        ),
+        (
+            "CmdBuildRailroadTrack",
+            "CmdBuildTrainDepot",
+            "CmdBuildLongRoad",
+            "CmdBuildRoadDepot",
+            "CmdBuildVehicle",
+            "CmdStartStopVehicle",
+        ),
+        seed=473,
+        engines_types=True,
+        files=CLEAR_CONSOLE,
+        settings={
+            "game_creation": {
+                "starting_year": "1970",
+                "terrain_type": 0,
+                "variety": 0,
+            },
+            "vehicle": {"never_expire_vehicles": "false"},
+            "construction": {"command_pause_level": 3},
+            "gui": {"pause_on_newgame": "true"},
+            "newgrf": {"types-a.grf": "", "types-b.grf": ""},
+        },
+        check_save=lambda path: _check_engines_types_save(path),
+    ),
+    # File-loaded NewGRF engine loading (`owner470-{1..6}.grf` + static `owner470-4.grf`):
+    # custom cargo icons (nonempty + empty-result + callback-result fallback), list order,
+    # 0x11 override, static Action 4, 0xFFFF speed sentinel, 4-kind distinguishable QueryCost
+    # Mail previews + buy/refit (with disjoint-mask wagon), gradual loading (load_amount=7),
+    # live owner470-5 removal -> STR_NEWGRF_INVALID_ENGINE, real GUI save + reload, and
+    # post-reload resumption of all 4 refitted Mail vehicles (#1776 PR 1).
+    "gui-engines-loading": Script(
+        "32bpp-optimized",
+        (
+            by_console("enable loaded NewGRF engines", "resetengines"),
+            menu("railways"),
+            click("railways menu: choose Railway construction", 500, 32),
+            key("rail toolbar: choose signals", "s"),
+            at_tile(
+                click(
+                    "main view: place signal at (62,36) to clear depot block", 320, 240
+                ),
+                62,
+                36,
+            ),
+            key("close rail toolbar", "shift+delete"),
+            at_tile(click("main view: open rail depot (64,35)", 315, 235), 64, 35),
+            click("rail depot: open New Rail Vehicles", 76, 155),
+            drag("new rail vehicles: make taller", (598, 272), (598, 430)),
+            together(
+                "new rail vehicles: filter 0:30 for override, variant folding and disabled filtering",
+                click("", 460, 70),
+                text("", "0:30", 1),
+            ),
+            together(
+                "new rail vehicles: filter Static for static owner470-4 Action 4 name",
+                click("", 592, 70),
+                click("", 460, 70),
+                text("", "Static", 1),
+            ),
+            together(
+                "new rail vehicles: filter Sentinel and select 0xFFFF -> 0 train speed sentinel",
+                click("", 592, 70),
+                click("", 460, 70),
+                text("", "Sentinel", 1),
+                click("", 460, 86),
+            ),
+            together(
+                "new rail vehicles: filter 0:50 to view 502 < 501 < 500 order",
+                click("", 592, 70),
+                click("", 460, 70),
+                text("", "0:50", 1),
+            ),
+            click(
+                "new rail vehicles: open cargo filter (custom Coal icon, Goods fallback on Grain/Wood)",
+                520,
+                56,
+            ),
+            click(
+                "new rail vehicles: select Mail filter (distinguishable QueryCost Mail preview)",
+                520,
+                107,
+            ),
+            click(
+                "new rail vehicles: select Loading 0:500 under Mail filter",
+                460,
+                118,
+            ),
+            click(
+                "new rail vehicles: buy and refit Loading 0:500 to Mail",
+                423,
+                430,
+            ),
+            click("new rail vehicles: reopen cargo filter dropdown", 520, 56),
+            click("new rail vehicles: restore All cargo types filter", 520, 67),
+            together(
+                "new rail vehicles: filter and buy disjoint-mask Goods Wagon 317",
+                click("", 592, 70),
+                click("", 460, 70),
+                text("", "317", 1),
+                click("", 460, 86),
+                click("", 423, 430),
+            ),
+            click("mail train: open Refit window", 241, 229),
+            click(
+                "mail train refit: select Goods to exercise consist refit",
+                80,
+                257,
+            ),
+            click("mail train refit: execute Refit to Goods", 127, 377),
+            click("mail train: reopen Refit window", 241, 229),
+            click(
+                "mail train refit: select Mail (disjoint Goods Wagon stays Goods)",
+                80,
+                244,
+            ),
+            click("mail train refit: execute Refit to Mail", 127, 377),
+            click("mail train: open Orders window (Go To active)", 241, 247),
+            key("mail train: open Trains list to CO_COPY Train #3 orders", "shift+f1"),
+            click(
+                "mail train orders: CO_COPY from Train #3 (STNN 21 <-> STNN 22)",
+                480,
+                165,
+            ),
+            click("close Trains list", 18, 42),
+            together(
+                "mail train orders: drop Slardingham Woods to avoid single-track deadlock",
+                click("", 120, 214),
+                click("", 240, 278),
+            ),
+            click("mail train orders: close", 19, 190),
+            click("mail train: start train", 111, 295),
+            together(
+                "new rail vehicles: filter 0:50 and select Loading 0:500 (default-cargo preview)",
+                click("", 592, 70),
+                click("", 460, 70),
+                text("", "0:50", 1),
+                click("", 460, 118),
+            ),
+            click(
+                "new rail vehicles: buy default-cargo Loading 0:500 (non-refitting build test+exec)",
+                423,
+                430,
+            ),
+            together(
+                "new rail vehicles: buy Stale 450 (owner470-5) stopped in depot",
+                click("", 592, 70),
+                click("", 460, 70),
+                text("", "Stale", 1),
+                click("", 460, 86),
+                click("", 423, 430),
+            ),
+            key("close rail depot windows", "shift+delete"),
+            available("trains", "shift+f1"),
+            together(
+                "available trains: filter 0:500 to show owner470-6 Electrified Railway",
+                click("", 140, 84),
+                text("", "0:500", 1),
+                click("", 140, 118),
+            ),
+            key("close available trains", "shift+delete"),
+            at_tile(click("main view: open road depot (45,84)", 320, 240), 45, 84),
+            click("road depot: open New Road Vehicles", 71, 115),
+            together(
+                "new road vehicles: filter 1:50 (502 < 501 < 500, default-cargo preview)",
+                click("", 460, 70),
+                text("", "1:50", 1),
+            ),
+            click("new road vehicles: open cargo filter dropdown", 520, 56),
+            click(
+                "new road vehicles: select Mail filter (distinguishable QueryCost Mail preview)",
+                520,
+                87,
+            ),
+            click("new road vehicles: buy and refit Loading 1:500 to Mail", 401, 275),
+            click("mail road vehicle: open Orders window (Go To active)", 241, 183),
+            key(
+                "mail road vehicle: open Road Vehicles list to CO_COPY Road #8 orders",
+                "shift+f2",
+            ),
+            wheel("road vehicles list: scroll to Road #8 (Mail truck)", 480, 140, -4),
+            click(
+                "mail road orders: CO_COPY from Road #8 (STNN 9 <-> STNN 12)",
+                480,
+                203,
+            ),
+            click("close Road Vehicles list", 18, 42),
+            together(
+                "mail road orders: keep Traninghall Central (STNN 12) Mail stop",
+                click("", 120, 158),
+                click("", 240, 232),
+            ),
+            click("mail road orders: close", 19, 144),
+            click("mail road vehicle: start vehicle", 111, 235),
+            click("new road vehicles: reopen cargo filter dropdown", 520, 56),
+            click("new road vehicles: restore All cargo types filter", 520, 67),
+            click(
+                "new road vehicles: buy default-cargo Loading 1:500 (non-refitting build test+exec)",
+                401,
+                275,
+            ),
+            key("close road depot windows", "shift+delete"),
+            at_tile(click("main view: open ship depot (23,108)", 320, 240), 23, 108),
+            click("ship depot: open New Ships", 74, 117),
+            together(
+                "new ships: filter 2:50 (502 < 501 < 500, default-cargo preview)",
+                click("", 488, 70),
+                text("", "2:50", 1),
+            ),
+            click("new ships: open cargo filter dropdown", 545, 56),
+            click(
+                "new ships: select Mail filter (distinguishable QueryCost Mail preview)",
+                545,
+                87,
+            ),
+            click("new ships: buy and refit Loading 2:500 to Mail", 414, 277),
+            click("mail ship: open Orders window (Go To active)", 241, 188),
+            key("mail ship: open Ships list to CO_COPY Ship #1 orders", "shift+f3"),
+            click(
+                "mail ship orders: CO_COPY from Ship #1 (STNN 0 <-> STNN 1)",
+                480,
+                100,
+            ),
+            click("close Ships list", 18, 42),
+            together(
+                "mail ship orders: clear Full load on both copied docks so ship sails continuously",
+                click("", 120, 163),
+                click("", 80, 224),
+                click("", 120, 173),
+                click("", 80, 224),
+            ),
+            click("mail ship orders: close", 19, 149),
+            click("mail ship: start ship", 111, 240),
+            click("new ships: reopen cargo filter dropdown", 545, 56),
+            click("new ships: restore All cargo types filter", 545, 67),
+            click(
+                "new ships: buy default-cargo Loading 2:500 (non-refitting build test+exec)",
+                414,
+                277,
+            ),
+            key("close ship depot windows", "shift+delete"),
+            at_tile(click("main view: open aircraft hangar (50,90)", 320, 240), 50, 90),
+            click("hangar: open New Aircraft", 65, 147),
+            together(
+                "new aircraft: filter 3:50 (502 < 501 < 500, default-cargo preview)",
+                click("", 446, 70),
+                text("", "3:50", 1),
+            ),
+            click("new aircraft: open cargo filter dropdown", 505, 56),
+            click(
+                "new aircraft: select Mail filter (distinguishable QueryCost Mail preview)",
+                505,
+                87,
+            ),
+            click("new aircraft: buy and refit Loading 3:500 to Mail", 383, 279),
+            click("mail aircraft: open Orders window (Go To active)", 241, 215),
+            key(
+                "mail aircraft: open Aircraft list to CO_COPY Aircraft #5 orders",
+                "shift+f4",
+            ),
+            wheel("aircraft list: scroll to Aircraft #5 (aeroplane)", 480, 140, -1),
+            click(
+                "mail aircraft orders: CO_COPY from Aircraft #5 (STNN 15 <-> STNN 14)",
+                480,
+                240,
+            ),
+            click("close Aircraft list", 18, 42),
+            click("mail aircraft orders: close", 19, 176),
+            click("mail aircraft: start aircraft", 111, 267),
+            click("new aircraft: reopen cargo filter dropdown", 505, 56),
+            click("new aircraft: restore All cargo types filter", 505, 67),
+            click(
+                "new aircraft: buy default-cargo Loading 3:500 (non-refitting build test+exec)",
+                383,
+                279,
+            ),
+            key("close hangar windows", "shift+delete"),
+            click(
+                "main toolbar: unpause for 4 custom Mail vehicles to reach stations and load",
+                10,
+                11,
+                2400,
+            ),
+            click("main toolbar: pause", 10, 11),
+            key("close year-end finances window", "shift+delete"),
+            choose("settings menu: open NewGRF settings", (52, 11), 58),
+            click("active NewGRFs: select owner470-5.grf to remove", 200, 156),
+            click("active NewGRFs: remove owner470-5.grf", 133, 210),
+            click("NewGRF settings: apply changes", 516, 408),
+            click("NewGRF settings confirmation: answer Yes to live reload", 367, 275),
+            click("NewGRF settings: close after live reload", 78, 52),
+            at_tile(
+                click(
+                    "main view: reopen rail depot (64,35) after owner470-5 removal",
+                    315,
+                    235,
+                ),
+                64,
+                35,
+            ),
+            click("rail depot: open Stale 450 vehicle view", 45, 58),
+            click("Stale 450: open Vehicle Details", 602, 118),
+            click(
+                "Stale 450 details: Information tab shows STR_NEWGRF_INVALID_ENGINE",
+                360,
+                198,
+            ),
+            together(
+                "close Stale 450 details and view",
+                click("", 333, 45),
+                click("", 368, 30),
+            ),
+            click(
+                "rail depot: open New Rail Vehicles after owner470-5 removal", 76, 155
+            ),
+            together(
+                "new rail vehicles: filter Stale (absent after owner470-5 removal)",
+                click("", 460, 70),
+                text("", "Stale", 1),
+            ),
+            key("close post-reload windows", "shift+delete"),
+            by_console(
+                "save post-removal game with 4 refitted vehicles", "save engines_reload"
+            ),
+            by_console("reload saved post-removal game", "load engines_reload"),
+            click(
+                "main toolbar: unpause after real save+load so all 4 refitted vehicles resume",
+                10,
+                11,
+                400,
+            ),
+            click("main toolbar: pause after post-reload run", 10, 11),
+        ),
+        (
+            "CmdBuildVehicle",
+            "CmdRefitVehicle",
+            "CmdCloneOrder",
+            "CmdStartStopVehicle",
+        ),
+        save=LATER_SAVE,
+        engines_loading=True,
+        files=CLEAR_CONSOLE,
+        changes={
+            "PATS": {
+                0: {
+                    "construction.command_pause_level": 3,
+                    "vehicle.never_expire_vehicles": 1,
+                }
+            },
+            "PLYR": {0: {"money": 10_000_000}},
+        },
+        settings={
+            "gui": {"scenario_developer": "true"},
+            "newgrf-static": {"owner470-4.grf": ""},
+        },
+        check_save=lambda path: _check_engines_loading_save(path),
+    ),
 }
 
 
@@ -17036,9 +17466,12 @@ def prepared_save(scenario: Scenario, script: Script, job: core.Job) -> Path:
         (script.newgrf_chain_house, newgrf_industries.chain_house_save),
         (script.newgrf_snowline, newgrf_snowline.snowline_save),
         (script.drawn_stations, drawn_stations.picker_save),
+        (script.engines_loading, engines.loading_save),
     ):
         if wanted:
             save = change(save, save.parent)
+    if script.engines_types and script.seed is None:
+        save = engines.types_save(save, save.parent)
     if script.debug_grf:
         save = newgrf_debug.save_for(save, save.parent, script.debug_grf)
     if script.pickers:
@@ -17264,6 +17697,8 @@ def install(scenario: Scenario, run_dir: Path) -> None:
         (script.newgrf_chain_house, newgrf_industries.install_chain_house),
         (script.newgrf_snowline, newgrf_snowline.install_snowline),
         (script.drawn_stations, drawn_stations.install_pickers),
+        (script.engines_loading, engines.install_loading_grfs),
+        (script.engines_types, engines.install_type_grfs),
     ):
         if wanted:
             install_files(run_dir)
@@ -17300,6 +17735,8 @@ def game_args(scenario: Scenario) -> list[str]:
         or script.newgrf_industries
         or script.newgrf_chain_house
         or script.newgrf_snowline
+        or script.engines_loading
+        or script.engines_types
     )
     levels = "driver=1,grf=1" if has_newgrf else "driver=1"
     # `-e` after `-g`, which stands before these.
@@ -18024,6 +18461,201 @@ def _check_bankrupt_water(save: Path) -> list[str]:
     return problems
 
 
+def _eids_by_key(chunks: savegame.Chunks) -> dict[tuple[int, int, int], int]:
+    return {
+        (int(r["grfid"]), int(r["type"]), int(r["internal_id"])): idx
+        for idx, r in savegame.rows(chunks, "EIDS").items()
+    }
+
+
+def _vehicle_moved_on_type(
+    row: Mapping[str, Any],
+    prefix: str,
+    depot_tiles: set[int],
+    tile_type: Callable[[int], int],
+    expected_slot: int,
+) -> bool:
+    tile_key = prefix + "tile"
+    if tile_key not in row:
+        return False
+    tile = int(row[tile_key])
+    return (
+        (int(row[prefix + "vehstatus"]) & 1) == 0
+        and tile not in depot_tiles
+        and int(row[prefix + "cur_speed"]) > 0
+        and tile_type(tile) == expected_slot
+    )
+
+
+def _check_engines_types_save(save: Path) -> list[str]:
+    """Verify R4AA rail, D4AA road, T4AA tram movement and retiring variant 321."""
+    chunks = savegame.read_save(save)
+    vehs = savegame.rows(chunks, "VEHS").values()
+    rail_slots = {
+        int(r["label"]).to_bytes(4, "big"): idx
+        for idx, r in savegame.rows(chunks, "RAIL").items()
+        if int(r["label"]) != 0
+    }
+    road_slots = {
+        int(r["label"]).to_bytes(4, "big"): idx
+        for idx, r in savegame.rows(chunks, "ROTT").items()
+        if int(r["label"]) != 0
+    }
+    map8 = chunks["MAP8"]["raw"]
+    m3hi = chunks["M3HI"]["raw"]
+    depot_tiles = {int(r["xy"]) for r in savegame.rows(chunks, "DEPT").values()}
+
+    checks = (
+        (
+            "train[0]/common[0]/",
+            lambda t: struct.unpack_from(">H", map8, t * 2)[0] & 0x3F,
+            rail_slots[b"R4AA"],
+            "R4AA train did not leave its depot onto R4AA track",
+        ),
+        (
+            "roadveh[0]/common[0]/",
+            lambda t: m3hi[t] & 0x3F,
+            road_slots[b"D4AA"],
+            "D4AA road vehicle did not leave its depot onto D4AA road",
+        ),
+        (
+            "roadveh[0]/common[0]/",
+            lambda t: (struct.unpack_from(">H", map8, t * 2)[0] >> 6) & 0x3F,
+            road_slots[b"T4AA"],
+            "T4AA tram did not leave its depot onto T4AA tramway",
+        ),
+    )
+    problems = [
+        msg
+        for prefix, tile_type, slot, msg in checks
+        if not any(
+            _vehicle_moved_on_type(row, prefix, depot_tiles, tile_type, slot)
+            for row in vehs
+        )
+    ]
+
+    eids = _eids_by_key(chunks)
+    engn = savegame.rows(chunks, "ENGN")
+    grf_a = int.from_bytes(b"T47A", "little")
+    if int(engn[eids[(grf_a, 0, 320)]]["company_avail"]) == 0:
+        problems.append("Variant Parent 320 unexpectedly retired")
+    avail_321 = int(engn[eids[(grf_a, 0, 321)]]["company_avail"])
+    if avail_321 != 0:
+        problems.append(f"Retiring Variant 321 stayed available (avail={avail_321})")
+    return problems
+
+
+def _check_engines_loading_vehicles(
+    reload_eids: Mapping[tuple[int, int, int], int],
+    eids: Mapping[tuple[int, int, int], int],
+    reload_vehs: Mapping[int, Mapping[str, Any]],
+    vehs: Mapping[int, Mapping[str, Any]],
+) -> list[str]:
+    problems: list[str] = []
+    for vtype, prefix, label, expected_cap, default_cargo, default_cap in (
+        (0, "train[0]/common[0]/", "train", 32, 5, 32),
+        (1, "roadveh[0]/common[0]/", "road", 32, 5, 32),
+        (2, "ship[0]/common[0]/", "ship", 200, 5, 200),
+        (3, "aircraft[0]/common[0]/", "aircraft", 116, 5, 58),
+    ):
+        key = (engines.GRFID_OWNER_BASE + 1, vtype, 500)
+        eid = eids.get(key)
+        reload_eid = reload_eids.get(key)
+
+        if not any(
+            int(r.get(prefix + "engine_type", -1)) == eid
+            and int(r.get(prefix + "cargo_type", -1)) == default_cargo
+            and int(r.get(prefix + "cargo_cap", 0)) == default_cap
+            for r in vehs.values()
+        ):
+            problems.append(
+                f"default-cargo {label} (owner470-1:500) missing cargo={default_cargo} cap={default_cap}"
+            )
+
+        def _pos(row: Mapping[str, Any], p: str = prefix) -> tuple[int, int, int]:
+            return (
+                int(row.get(p + "tile", -1)),
+                int(row.get(p + "x_pos", -1)),
+                int(row.get(p + "y_pos", -1)),
+            )
+
+        matched = any(
+            vid in reload_vehs
+            and int(reload_vehs[vid].get(prefix + "engine_type", -1)) == reload_eid
+            and int(reload_vehs[vid].get(prefix + "cargo_type", -1)) == 2
+            and int(reload_vehs[vid].get(prefix + "cargo_cap", 0)) == expected_cap
+            and int(r.get(prefix + "engine_type", -1)) == eid
+            and int(r.get(prefix + "cargo_type", -1)) == 2
+            and int(r.get(prefix + "cargo_cap", 0)) == expected_cap
+            and (int(r.get(prefix + "vehstatus", 1)) & 1) == 0
+            and sum(int(c) for c in r.get(prefix + "cargo.action_counts", ())) > 0
+            and _pos(r) != _pos(reload_vehs[vid])
+            for vid, r in vehs.items()
+        )
+        if not matched:
+            problems.append(
+                f"custom Mail {label} (owner470-1:500) did not preserve cargo/cap, load Mail, and advance across reload"
+            )
+    return problems
+
+
+def _check_engines_loading_save(save: Path) -> list[str]:
+    """Verify real save+load persistence of stale EIDS, disjoint-mask Goods wagon, and all 4 refitted Mail vehicles."""
+    reload_save = save.parent.parent / "engines_reload.sav"
+    if not reload_save.is_file():
+        return [f"missing post-removal reload save {reload_save.name}"]
+
+    reload_chunks = savegame.read_save(reload_save)
+    chunks = savegame.read_save(save)
+    problems: list[str] = []
+
+    reload_date = savegame.rows(reload_chunks, "DATE")[0]
+    exit_date = savegame.rows(chunks, "DATE")[0]
+    if (int(exit_date["date"]), int(exit_date["date_fract"])) <= (
+        int(reload_date["date"]),
+        int(reload_date["date_fract"]),
+    ):
+        problems.append("exit save did not advance after reloading engines_reload.sav")
+
+    reload_eids = _eids_by_key(reload_chunks)
+    eids = _eids_by_key(chunks)
+    engn = savegame.rows(chunks, "ENGN")
+    reload_vehs = savegame.rows(reload_chunks, "VEHS")
+    vehs = savegame.rows(chunks, "VEHS")
+
+    stale_key = (engines.GRFID_OWNER_BASE + 5, 0, 450)
+    if stale_key not in reload_eids or stale_key not in eids:
+        problems.append("EIDS dropped missing owner470-5:450 across save and reload")
+    else:
+        stale_id = eids[stale_key]
+        if engn[stale_id]["company_avail"] != 0:
+            problems.append("missing owner470-5:450 stayed buildable after removal")
+        if not any(
+            int(r.get("train[0]/common[0]/engine_type", -1)) == stale_id
+            for r in vehs.values()
+        ):
+            problems.append("Stale 450 vehicle missing from VEHS after reload")
+
+    wagon_id = eids.get((engines.GRFID_OWNER_BASE + 1, 0, 317))
+    if wagon_id is None or not any(
+        vid in reload_vehs
+        and int(reload_vehs[vid].get("train[0]/common[0]/cargo_type", -1)) == 5
+        and int(reload_vehs[vid].get("train[0]/common[0]/cargo_cap", 0)) == 32
+        and int(r.get("train[0]/common[0]/engine_type", -1)) == wagon_id
+        and int(r.get("train[0]/common[0]/cargo_type", -1)) == 5
+        and int(r.get("train[0]/common[0]/cargo_cap", 0)) == 32
+        for vid, r in vehs.items()
+    ):
+        problems.append(
+            "disjoint-mask Goods Wagon 317 did not keep Goods cargo (5) and capacity 32 across reload"
+        )
+
+    problems.extend(
+        _check_engines_loading_vehicles(reload_eids, eids, reload_vehs, vehs)
+    )
+    return problems
+
+
 def original_problems(name: str, run_dir: Path, mode: Mode) -> list[str]:
     """Inputs that reached nothing, which equal games would not show."""
     record = Record(run_dir)
@@ -18226,6 +18858,8 @@ def check(scenario: Scenario, run: Run, mode: Mode, role: Role, result: Result) 
         or script.newgrf_industries
         or script.newgrf_chain_house
         or script.newgrf_snowline
+        or script.engines_loading
+        or script.engines_types
     ):
         newgrf_drawing.check_loaded(run)
     if role == "reference":

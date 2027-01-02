@@ -141,16 +141,6 @@ const GRFFile *Vehicle::GetGRF() const
 	return this->GetEngine()->GetGRF();
 }
 
-/**
- * Retrieve the GRF ID of the NewGRF the vehicle is tied to.
- * This is the GRF providing the Action 3 for the engine type.
- * @return GRF ID of the associated NewGRF.
- */
-uint32_t Vehicle::GetGRFID() const
-{
-	return this->GetEngine()->GetGRFID();
-}
-
 /** Rust runs the original's destructor bodies before it frees the shell; a cleaned pool deletes the shells without them. */
 Vehicle::~Vehicle()
 {

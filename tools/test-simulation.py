@@ -30,7 +30,6 @@ from simulation import (
     aircraft,
     configuration,
     console_settings,
-    engines,
     load_errors,
     network_protocol,
     newgrf_loading,
@@ -2037,42 +2036,6 @@ class ConsoleSettingTests(unittest.TestCase):
         result = self.run_lines(["setting difficulty.disasters 1"], preparation=True)
         self.assertIn("preparation", self.launched)
         self.assertNotIn("harness error", "\n".join(result["problems"]))
-
-    def test_definition_reload_sets_smooth_scroll_in_the_configuration(self) -> None:
-        scenario = cast(
-            simulate.Scenario,
-            {"name": "engines-types-definitions", "settings": {"gui": {"x": "1"}}},
-        )
-        run = {
-            "exit": 0,
-            "log": ["ENGINE types-case definitions-built true"],
-            "snapshots": [self.out / "exit.sav"],
-        }
-        built: list[simulate.Scenario] = []
-
-        def capture(build: Callable[[str], simulate.Scenario], *args: object) -> object:
-            built.extend(build(role) for role in simulate.ROLES)
-            return {role: run for role in simulate.ROLES}
-
-        with (
-            patch.object(simulate.Job, "capture_pair", side_effect=capture),
-            patch.object(engines, "compare_pair", return_value=[]),
-        ):
-            reload = engines.definition_reload(
-                cast(engines.Scenario, scenario),
-                {},
-                simulate.Job({}, {}, self.out, 10, {}),
-                self.out,
-                cast(simulate.Result, {}),
-            )
-        for each in [*built, reload]:
-            self.assertEqual(
-                each["settings"], {"gui": {"x": "1", "smooth_scroll": "false"}}
-            )
-            self.assertFalse(
-                [line for line in each["console"] if line.startswith("setting gui.")]
-            )
-            console_settings.refuse_unsaved(each)
 
 
 class RunAdapterTests(unittest.TestCase):

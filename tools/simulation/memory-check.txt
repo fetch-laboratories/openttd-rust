@@ -26,9 +26,9 @@ world-toyland
 town-house-definitions-reload
 trees-tropic-1-reload
 trees-tropic-commands-4096
-engines-properties-reload
-engines-cargo-registry
-engines-types-definitions
+engines-loading-reload
+engines-types-reload
+engines-reliability-live
 newgrf-loading-bindings
 newgrf-loading-v1
 drawing-primitives
