@@ -6,7 +6,7 @@ import struct
 from pathlib import Path
 from typing import Any, Literal, NotRequired, TypedDict, cast
 
-from . import community_ai, core, newgrf_callbacks, savegame
+from . import core, newgrf_callbacks, newgrf_drawing, savegame
 from .core import (
     ROOT,
     SNAPSHOT_TICKS,
@@ -435,6 +435,7 @@ HOUSE_DEFINITION_DIAGNOSTICS = (
 class HouseDefinitionCapture(TypedDict):
     hids: int
     h477_tiles: int
+    missing_h477_substituted: int
     r477_allow_tiles: int
     diagnostics: int
 
@@ -595,15 +596,21 @@ def _check_house_definition_diagnostics(log: list[str], context: str) -> list[st
     return lines
 
 
-def _decode_house_definition_hids(chunks: core.Chunks) -> dict[int, tuple[int, int]]:
-    """Decode HIDS and verify valid/rejected owner477 locals."""
+def _decode_house_definition_hids(
+    chunks: core.Chunks,
+) -> dict[int, tuple[int, int, int]]:
+    """Decode HIDS (`index -> (grfid, entity_id, substitute_id)`) and verify owner477 locals."""
     hids_chunk = chunks["HIDS"]
-    hids: dict[int, tuple[int, int]] = {}
+    hids: dict[int, tuple[int, int, int]] = {}
     for index, body in hids_chunk["elements"]:
         row = cast(core.Row, decode_element(hids_chunk, body))
-        hids[index] = (int(row["grfid"]), int(row["entity_id"]))
-    h477_locals = {local for grfid, local in hids.values() if grfid == H477_GRFID}
-    r477_locals = {local for grfid, local in hids.values() if grfid == R477_GRFID}
+        hids[index] = (
+            int(row["grfid"]),
+            int(row["entity_id"]),
+            int(row["substitute_id"]),
+        )
+    h477_locals = {local for grfid, local, _ in hids.values() if grfid == H477_GRFID}
+    r477_locals = {local for grfid, local, _ in hids.values() if grfid == R477_GRFID}
     if not H477_VALID_LOCALS.issubset(h477_locals):
         raise RuntimeError(f"HIDS missing valid H477 locals: {sorted(h477_locals)}")
     if rejected := h477_locals & H477_REJECTED_LOCALS:
@@ -613,9 +620,26 @@ def _decode_house_definition_hids(chunks: core.Chunks) -> dict[int, tuple[int, i
     return hids
 
 
+def _h477_tile_substitutes(
+    chunks: core.Chunks, hids: dict[int, tuple[int, int, int]]
+) -> dict[int, int]:
+    """Return `tile -> substitute_id` for every occupied `H477` house tile on the map."""
+    mapt = chunks["MAPT"]["raw"]
+    map8 = chunks["MAP8"]["raw"]
+    substitutes: dict[int, int] = {}
+    for tile, kind in enumerate(mapt):
+        if kind >> 4 != 3:
+            continue
+        house_id = int.from_bytes(map8[2 * tile : 2 * tile + 2], "big") & 0xFFF
+        entry = hids.get(house_id)
+        if entry is not None and entry[0] == H477_GRFID:
+            substitutes[tile] = entry[2]
+    return substitutes
+
+
 def _house_definition_counts(
     chunks: core.Chunks,
-) -> tuple[dict[int, tuple[int, int]], int, int, int]:
+) -> tuple[dict[int, tuple[int, int, int]], int, int, int]:
     """Decode HIDS and count MAP8 tiles owned by H477, R477 local 0 (rejected) and R477 local 1."""
     hids = _decode_house_definition_hids(chunks)
     mapt = chunks["MAPT"]["raw"]
@@ -632,7 +656,7 @@ def _house_definition_counts(
         entry = hids.get(house_id)
         if entry is None:
             continue
-        grfid, local = entry
+        grfid, local, _ = entry
         key = (H477_GRFID, None) if grfid == H477_GRFID else (grfid, local)
         if key in counts:
             counts[key] += 1
@@ -642,6 +666,68 @@ def _house_definition_counts(
         counts[(R477_GRFID, 0)],
         counts[(R477_GRFID, 1)],
     )
+
+
+def _verify_missing_h477_reload(
+    scenario: Scenario,
+    job: core.Job,
+    result: core.Result,
+    initial_saves: dict[str, Path],
+    initial_chunks: core.Chunks,
+) -> int:
+    """Reload each captured save with H477 absent and assert HIDS retention + tile substitution."""
+    folder = initial_saves["reference"].parent.parent
+    grf_dir = Path(scenario["house_definition_dir"])
+    hids = _decode_house_definition_hids(initial_chunks)
+    initial_h477_substitutes = _h477_tile_substitutes(initial_chunks, hids)
+    missing_grf_dir = folder / "grfs-without-h477"
+    missing_grf_dir.mkdir(parents=True, exist_ok=True)
+    for source in sorted(grf_dir.glob("*.grf")):
+        if source.name != "owner477-houses.grf":
+            shutil.copy2(source, missing_grf_dir / source.name)
+
+    def missing_h477_scenario(role: str) -> Scenario:
+        return {
+            **scenario,
+            "kind": "save",
+            "save": str(initial_saves[role]),
+            "house_definition_dir": str(missing_grf_dir),
+            "ticks": 1,
+            "short_checkpoint": True,
+            "console": [],
+        }
+
+    missing_runs = job.capture_pair(
+        missing_h477_scenario, job.binaries, folder / "missing-h477"
+    )
+    missing_saves = {
+        role: run["snapshots"][-1]
+        for role, run in missing_runs.items()
+        if not run["exit"] and run["snapshots"]
+    }
+    if len(missing_saves) != len(missing_runs):
+        raise RuntimeError("missing-H477 live reload failed")
+    if missing_diffs := core.compare_pair(missing_saves):
+        result["differences"].extend(missing_diffs)
+        raise RuntimeError("missing-H477 live reload save differs")
+    missing_chunks = read_save(missing_saves["reference"])
+    missing_hids = _decode_house_definition_hids(missing_chunks)
+    if {k: v for k, v in missing_hids.items() if v[0] == H477_GRFID} != {
+        k: v for k, v in hids.items() if v[0] == H477_GRFID
+    }:
+        raise RuntimeError("missing-H477 reload did not retain HIDS mappings")
+    missing_mapt = missing_chunks["MAPT"]["raw"]
+    missing_map8 = missing_chunks["MAP8"]["raw"]
+    for tile, expected_sub in initial_h477_substitutes.items():
+        actual_clean = (
+            int.from_bytes(missing_map8[2 * tile : 2 * tile + 2], "big") & 0xFFF
+        )
+        if missing_mapt[tile] >> 4 != 3 or actual_clean != expected_sub:
+            raise RuntimeError(
+                f"missing-H477 reload tile {tile}: expected house {expected_sub}, "
+                f"got type={missing_mapt[tile] >> 4} id={actual_clean}"
+            )
+    return len(initial_h477_substitutes)
 
 
 def prepare_house_definitions(
@@ -691,6 +777,9 @@ def prepare_house_definitions(
             f"unexpected initial house-definition tile counts: "
             f"H477={h477_tiles}, R477[0]={r477_reject_tiles}, R477[1]={r477_allow_tiles}"
         )
+    substituted = _verify_missing_h477_reload(
+        scenario, job, result, saves, initial_chunks
+    )
     towns = town_growth_rows(initial_chunks)
     if not towns:
         raise RuntimeError("house-definition capture produced no towns")
@@ -714,6 +803,7 @@ def prepare_house_definitions(
     core.findings(result)["house_definition_capture"] = HouseDefinitionCapture(
         hids=len(hids),
         h477_tiles=h477_tiles,
+        missing_h477_substituted=substituted,
         r477_allow_tiles=r477_allow_tiles,
         diagnostics=len(diagnostics["reference"]),
     )
@@ -992,17 +1082,8 @@ def install(scenario: Scenario, run_dir: Path) -> None:
             newgrf_callbacks.house_watched_cargo_grf(),
         )
     if "house_definition_dir" in scenario:
-        grf_sources = sorted(Path(scenario["house_definition_dir"]).glob("*.grf"))
-        for folder in (
-            *(
-                run_dir / personal / "newgrf"
-                for personal in community_ai.PERSONAL_FOLDERS
-            ),
-            run_dir / "newgrf",
-        ):
-            folder.mkdir(parents=True, exist_ok=True)
-            for source in grf_sources:
-                shutil.copy2(source, folder / source.name)
+        for source in sorted(Path(scenario["house_definition_dir"]).glob("*.grf")):
+            newgrf_drawing.install_file(run_dir, source.name, source.read_bytes())
     if "town_seeds" in scenario:
         shutil.copytree(scenario["scenario_ai"], run_dir / "ai/town-names")
 

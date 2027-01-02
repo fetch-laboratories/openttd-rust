@@ -2362,7 +2362,16 @@ fn decode_special_sprite(s: &Services, allocator: &mut Vec<u8>, num: u32, stage:
     };
 
     // SAFETY: `buf` holds `num` bytes, live until this body returns.
-    let mut br = unsafe { ByteReader::new(buf, num as usize) };
+    let data = unsafe { std::slice::from_raw_parts(buf, num as usize) };
+    decode_special_sprite_bytes(s, data, stage);
+}
+
+/// Dispatch one pseudo-sprite payload `data` through `invoke_grf_action_handler` and disable the
+/// active GRF with `STR_NEWGRF_ERROR_READ_BOUNDS` if the handler reads past end of data.
+#[expect(unsafe_code, reason = "ByteReader over the caller's live slice")]
+pub(crate) fn decode_special_sprite_bytes(s: &Services, data: &[u8], stage: GrfLoadingStage) {
+    // SAFETY: `data` is live until this body returns.
+    let mut br = unsafe { ByteReader::new(data.as_ptr(), data.len()) };
 
     let result = br.read_byte().and_then(|action| {
         if action == 0xFF {
