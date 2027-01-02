@@ -3035,31 +3035,32 @@ mod cash_error_tests {
         OWNER.set(std::ptr::null_mut());
     }
 
-    /// `openttd_rust_company_initialize` and `update_landscaping_limits` maintain all four
+    /// `Company::with_limits` and `update_landscaping_limits` maintain all four
     /// landscaping budgets (`terraform_limit`, `clear_limit`, `tree_limit`, and
     /// `build_object_limit`, the fourth of which is not serialized in `PLYR`) at `frame_burst << 16`.
     #[test]
-    #[expect(
-        unsafe_code,
-        reason = "tests the C initialization shim and reads fixture finances"
-    )]
+    #[expect(unsafe_code, reason = "reads the fixture company's finances")]
     fn initial_and_updated_landscaping_limits_match_frame_burst() {
-        use crate::company::{openttd_rust_company_initialize, update_landscaping_limits};
+        use crate::company::update_landscaping_limits;
+        use crate::company_base::Company;
 
-        let mut finances = Finances::default();
-        // SAFETY: `finances` is a live local record.
-        unsafe { openttd_rust_company_initialize(&raw mut finances, 4096, 2048, 1024, 512) };
+        let id = crate::company_type::CompanyID::from_base(0);
+        let limits = &settings_game().construction.limits;
+        limits.terraform_frame_burst.set(4096);
+        limits.clear_frame_burst.set(2048);
+        limits.tree_frame_burst.set(1024);
+        limits.build_object_frame_burst.set(512);
+        let initial = Company::with_limits(id, crate::strings_type::StringID::from_base(0), false);
         assert_eq!(
             (
-                finances.terraform_limit,
-                finances.clear_limit,
-                finances.tree_limit,
-                finances.build_object_limit,
+                initial.finances.terraform_limit,
+                initial.finances.clear_limit,
+                initial.finances.tree_limit,
+                initial.finances.build_object_limit,
             ),
             (4096 << 16, 2048 << 16, 1024 << 16, 512 << 16)
         );
 
-        let limits = &settings_game().construction.limits;
         limits.terraform_per_64k_frames.set(100);
         limits.terraform_frame_burst.set(2);
         limits.clear_per_64k_frames.set(200);
@@ -3069,30 +3070,16 @@ mod cash_error_tests {
         limits.build_object_per_64k_frames.set(400);
         limits.build_object_frame_burst.set(5);
 
-        let companies = crate::test_kit::TestCompanies::new().leak();
-        let id = crate::company_type::CompanyID::from_base(0);
-        companies.add(id, |c| {
+        let mut companies = crate::test_kit::TestCompanies::new();
+        let company = companies.add(id, |c| {
             c.finances.terraform_limit = 0;
             c.finances.clear_limit = (3 << 16) - 50;
             c.finances.tree_limit = 4 << 16;
             c.finances.build_object_limit = (5 << 16) - 10;
         });
-        let identity = companies.identity(&crate::test_tables::COMPANY_IDENTITY);
-        let shared = crate::test_kit::leak(crate::services::Services {
-            company_identity: crate::test_kit::company_identity,
-            ..crate::test_tables::SHARED
-        });
-        let services = crate::company::Services {
-            shared,
-            finance: crate::test_kit::leak(crate::company::FinanceServices {
-                pool: companies.slot(),
-            }),
-            identity,
-            ..crate::test_tables::COMPANY
-        };
-        update_landscaping_limits(&services);
+        update_landscaping_limits();
         // SAFETY: `companies` owns the record for the duration of this test.
-        let got = unsafe { &(*companies.record(id)).finances };
+        let got = unsafe { &*company.finances() };
         assert_eq!(got.terraform_limit, 100);
         assert_eq!(got.clear_limit, 3 << 16);
         assert_eq!(got.tree_limit, 4 << 16);

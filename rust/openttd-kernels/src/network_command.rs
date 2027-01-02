@@ -1716,7 +1716,7 @@ pub(crate) mod tests {
         crate::services_assert::isolate_test!(isolate_test_record);
         let stations = TestStations::new();
         let fixture = FixtureCommands::new((6, 6), &stations, |_| {});
-        let company = crate::company::CompanyRef::get(fixture.shared, CompanyID::from_base(0));
+        let company = crate::company::CompanyRef::get(CompanyID::from_base(0));
         company.set_avail_roadtypes(RoadTypes::from_element(RoadType::ROADTYPE_ROAD));
         // SAFETY: Fixture company record owned by this test.
         unsafe {
