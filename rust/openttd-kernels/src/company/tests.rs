@@ -3034,4 +3034,55 @@ mod cash_error_tests {
         }
         OWNER.set(std::ptr::null_mut());
     }
+
+    /// `Company::with_limits` and `update_landscaping_limits` maintain all four
+    /// landscaping budgets (`terraform_limit`, `clear_limit`, `tree_limit`, and
+    /// `build_object_limit`, the fourth of which is not serialized in `PLYR`) at `frame_burst << 16`.
+    #[test]
+    #[expect(unsafe_code, reason = "reads the fixture company's finances")]
+    fn initial_and_updated_landscaping_limits_match_frame_burst() {
+        use crate::company::update_landscaping_limits;
+        use crate::company_base::Company;
+
+        let id = crate::company_type::CompanyID::from_base(0);
+        let limits = &settings_game().construction.limits;
+        limits.terraform_frame_burst.set(4096);
+        limits.clear_frame_burst.set(2048);
+        limits.tree_frame_burst.set(1024);
+        limits.build_object_frame_burst.set(512);
+        let initial = Company::with_limits(id, crate::strings_type::StringID::from_base(0), false);
+        assert_eq!(
+            (
+                initial.finances.terraform_limit,
+                initial.finances.clear_limit,
+                initial.finances.tree_limit,
+                initial.finances.build_object_limit,
+            ),
+            (4096 << 16, 2048 << 16, 1024 << 16, 512 << 16)
+        );
+
+        limits.terraform_per_64k_frames.set(100);
+        limits.terraform_frame_burst.set(2);
+        limits.clear_per_64k_frames.set(200);
+        limits.clear_frame_burst.set(3);
+        limits.tree_per_64k_frames.set(300);
+        limits.tree_frame_burst.set(4);
+        limits.build_object_per_64k_frames.set(400);
+        limits.build_object_frame_burst.set(5);
+
+        let mut companies = crate::test_kit::TestCompanies::new();
+        let company = companies.add(id, |c| {
+            c.finances.terraform_limit = 0;
+            c.finances.clear_limit = (3 << 16) - 50;
+            c.finances.tree_limit = 4 << 16;
+            c.finances.build_object_limit = (5 << 16) - 10;
+        });
+        update_landscaping_limits();
+        // SAFETY: `companies` owns the record for the duration of this test.
+        let got = unsafe { &*company.finances() };
+        assert_eq!(got.terraform_limit, 100);
+        assert_eq!(got.clear_limit, 3 << 16);
+        assert_eq!(got.tree_limit, 4 << 16);
+        assert_eq!(got.build_object_limit, 5 << 16);
+    }
 }

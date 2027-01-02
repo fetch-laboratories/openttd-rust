@@ -16,7 +16,6 @@
 //! own duration. Each `SAFETY` line below cites this contract.
 
 use crate::industrytype::NativeVec;
-use crate::services::ByteSpan;
 use std::ffi::c_int;
 
 /// The system's names for what this and `address.rs` call, in the types of the C interface.
@@ -413,17 +412,14 @@ pub(crate) const fn int_size_of<T>() -> c_int {
     size_of::<T>() as c_int
 }
 
-crate::abi::shared_records! {
-    fn abi_record;
-    /// Abstraction of a network error where all implementation details of the error codes are
-    /// encapsulated in this record and the abstraction layer.
-    #[derive(Debug)]
-    "OpenTTDNetworkError" ["network_address"] => pub struct NetworkError {
-        /// The underlying error number from errno or `WSAGetLastError`.
-        pub error: i32,
-        /// The string representation of the error (set on first call to `AsString`).
-        pub message: NativeVec<u8> => "RustVector<uint8_t>",
-    }
+/// Abstraction of a network error where all implementation details of the error codes are
+/// encapsulated in this record and the abstraction layer.
+#[derive(Debug)]
+pub(crate) struct NetworkError {
+    /// The underlying error number from errno or `WSAGetLastError`.
+    pub(crate) error: i32,
+    /// The string representation of the error (set on first call to `AsString`).
+    pub(crate) message: NativeVec<u8>,
 }
 
 #[cfg(unix)]
@@ -648,27 +644,6 @@ pub(crate) fn get_socket_error(d: Socket) -> NetworkError {
     }
 
     NetworkError::new(err)
-}
-
-/// `NetworkError::AsString` for C++; the span lasts as long as the error.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "an export C++ calls by name")]
-pub extern "C" fn openttd_rust_network_error_as_string(error: &mut NetworkError) -> ByteSpan {
-    ByteSpan::of(error.as_string())
-}
-
-/// `NetworkError::~NetworkError` for C++.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "an export C++ calls by name")]
-pub extern "C" fn openttd_rust_network_error_free(error: &mut NetworkError) {
-    drop(std::mem::take(&mut error.message));
-}
-
-/// `NetworkError::GetLast` for C++, stored in `error`, which holds none yet.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "an export C++ calls by name")]
-pub extern "C" fn openttd_rust_network_error_get_last(error: &mut NetworkError) {
-    *error = NetworkError::get_last();
 }
 
 #[cfg(test)]

@@ -9,8 +9,8 @@
 
 #include "../stdafx.h"
 #include "network_base.h"
-#include "network_internal.h"
 #include "../command_func.h"
+#include "../rust/network_frame_ffi.h"
 #include "../airport_cmd.h"
 #include "../dock_cmd.h"
 #include "../rail_cmd.h"
@@ -22,7 +22,7 @@
 
 #include "../safeguards.h"
 
-/* Only names for #GetNetworkCallbackIndex: kept for console adapters (#1777, #1778). */
+/* Only names for #GetNetworkCallbackIndex: kept for console adapters (#1777). */
 void CcBuildRoadTunnel(Commands, const CommandCost &, TileIndex) { NOT_REACHED(); }
 void CcBuildRailTunnel(Commands, const CommandCost &, TileIndex) { NOT_REACHED(); }
 void CcRoadDepot(Commands, const CommandCost &, TileIndex, RoadType, DiagDirection) { NOT_REACHED(); }

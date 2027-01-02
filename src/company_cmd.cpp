@@ -15,7 +15,6 @@
 #include "town.h"
 #include "command_func.h"
 #include "network/network.h"
-#include "network/network_func.h"
 #include "network/network_base.h"
 #include "ai/ai.hpp"
 #include "ai/ai_instance.hpp"

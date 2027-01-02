@@ -12,7 +12,6 @@
 #ifndef NETWORK_CORE_TCP_GAME_H
 #define NETWORK_CORE_TCP_GAME_H
 
-#include "os_abstraction.h"
 #include "../network_type.h"
 #include "../../command_type.h"
 #include "../../company_type.h"

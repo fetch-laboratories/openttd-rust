@@ -295,8 +295,6 @@ fn receive_packet(s: &Network, game: *mut GameSocket) -> Option<State> {
         socket::close_connection(s, game);
         None
     })?;
-    #[cfg(feature = "native-test-support")]
-    crate::native_test_support::observe_game_packet(|| socket::client_id(game).to_underlying(), &p);
     if server {
         let sync = socket::sync(game);
         let limit = read_field!(sync, receive_limit).wrapping_sub(p.size);

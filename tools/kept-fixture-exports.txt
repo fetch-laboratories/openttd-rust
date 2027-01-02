@@ -86,5 +86,4 @@ openttd_rust_update_cursor_position | tools/simulation/drawing-primitives-consol
 openttd_rust_vehicle_delete | tools/simulation/vehicle-record-fixture.hpp | #736
 openttd_rust_vehicle_scope_variable | tools/simulation/fleet-console.cpp | #736
 openttd_rust_vehicle_set_next | tools/simulation/vehicle-record-fixture.hpp | #736
-openttd_rust_video_driver_queue_on_main_thread | tools/simulation/threaded-console.cpp | #736
 openttd_rust_wait_unbunching | tools/simulation/orders-console.cpp | #1775

@@ -4,17 +4,12 @@
 #define RUST_NETWORK_BASE_FFI_H
 #include "byte_span_ffi.h"
 struct NetworkClientInfo;
-struct NetworkCompanyStats;
 struct RustPoolCore;
 extern "C" {
 RustPoolCore *openttd_rust_network_admin_socket_pool();
 RustPoolCore *openttd_rust_network_client_info_pool();
 RustPoolCore *openttd_rust_network_client_socket_pool() noexcept;
 NetworkClientInfo *openttd_rust_network_client_info_by_id(uint32_t client_id);
-
-uint8_t openttd_rust_network_client_is_connected();
-
-void openttd_rust_network_company_stats(NetworkCompanyStats *stats);
 void openttd_rust_network_register_timers();
 }
 #endif /* RUST_NETWORK_BASE_FFI_H */

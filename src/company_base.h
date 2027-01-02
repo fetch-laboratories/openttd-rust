@@ -70,7 +70,6 @@ struct CompanyFinances {
 
 extern "C" {
 RustPoolCore *openttd_rust_company_pool();
-uint8_t openttd_rust_company_allow_list_contains(const OpenTTDCompanyRecord *, OpenTTDByteSpan);
 }
 
 struct Company;
@@ -93,13 +92,6 @@ struct Company : OpenTTDCompanyRecord {
 	const OpenTTDCompanyRecord &Record() const { return *this; }
 	CompanyFinances &Finances() { return this->finances; }
 	const CompanyFinances &Finances() const { return this->finances; }
-
-	/**
-	 * Check whether the given public key is contained in the company's allow list.
-	 * @param key The key to look for.
-	 * @return \c true when the key has been found, otherwise \c false.
-	 */
-	bool AllowsPublicKey(std::string_view key) const { return openttd_rust_company_allow_list_contains(this, {reinterpret_cast<const uint8_t *>(key.data()), key.size()}) != 0; }
 
 	static inline bool CanAllocateItem(size_t count = 1)
 	{
