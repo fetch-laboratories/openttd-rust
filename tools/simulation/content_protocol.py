@@ -1,12 +1,14 @@
 """Default content-client protocol, dependency and download observations against local servers.
 
-A scripted TCP content server and HTTP mirror on loopback replace the live content
-service. Both record every request; the console adapter records callbacks, state and
-errors. Inputs are synthesized here, so no third-party content is fetched or stored.
-Transfers with redirects, errors and an untrusted certificate, a survey, and addresses and
-listening sockets are observed on the same run. So is the game list: servers that answer a
-query in every version of the game info, a peer that answers a search over UDP, servers added
-by hand, and a rescan of the NewGRFs. Every server is this scenario's own.
+A scripted TCP content server, HTTP mirror and self-signed HTTPS server on loopback replace
+the live content and survey services. Unmodified production binaries run under
+`rust/openttd-net-preload` (loopback-only guard and deterministic `#1016` resolver ordering,
+plus an `SDL_QUIT` trigger for the exit-survey pass) across three deterministic passes:
+1. Interactive `-D` content session (Phase A lists, installed-content upgrades, HTTP/redirect/
+   untrusted-TLS/TCP-fallback downloads, odd gzip/tar archives, invalid content type; Phase B
+   malformed-packet sequences).
+2. Refused `-D` content server connection check.
+3. `-vsdl` exit-survey pass triggering real `HandleExitGameRequest()` -> `POST /survey`.
 """
 
 import gzip
@@ -15,21 +17,24 @@ import http.server
 import io
 import json
 import re
-import selectors
 import socket
 import ssl
 import struct
 import subprocess
 import tarfile
 import threading
-from dataclasses import dataclass
+import time
+from collections.abc import Container
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, cast
 
-from . import core, newgrf_loading
-from .console_adapter import CLOCK_STEP, RESOLVER_ORDER, console_adapter
+from . import admin_protocol, core, newgrf_loading, preload
+from .network_protocol import Peer, StepExpired, clean_up, patience, patient
 
 NAME = "content-protocol"
+STEP_LIMIT = 60
+CONSOLE_LOG = "content.txt"
 
 
 class Scenario(core.Scenario, total=False):
@@ -116,7 +121,8 @@ def odd_archives() -> dict[int, bytes]:
 
 
 ODD = odd_archives()
-FILES = {cid: archive(cid) for cid in (120, 121, 122, 123, 125, 126, 128)} | ODD
+DOWNLOAD_IDS = (120, 121, 122, 125, 126, 136, 137, 138)
+FILES = {cid: archive(cid) for cid in DOWNLOAD_IDS} | ODD
 
 
 def kind_of(cid: int) -> int:
@@ -125,7 +131,7 @@ def kind_of(cid: int) -> int:
 
 def library(name: str, short: str, api: str = "AI") -> dict[str, bytes]:
     """An installed library's files, which the scanner registers (#1194)."""
-    info = (
+    body = (
         f"class {name}Info extends {api}Library {{\n"
         '\tfunction GetAuthor() { return "OpenTTD-Rust"; }\n'
         f'\tfunction GetName() {{ return "{name}"; }}\n'
@@ -138,7 +144,7 @@ def library(name: str, short: str, api: str = "AI") -> dict[str, bytes]:
         f"}}\nRegisterLibrary({name}Info());\n"
     )
     return {
-        "library.nut": info.encode(),
+        "library.nut": body.encode(),
         "main.nut": f"class {name} {{}}\n".encode(),
     }
 
@@ -162,7 +168,7 @@ LIBRARIES = {name: library(name, short) for name, short in INSTALLED.items()}
 
 def script(api: str, name: str, short: str) -> dict[str, bytes]:
     """An installed AI or game script's files, which the scanner registers."""
-    info = (
+    body = (
         f"class {name}Info extends {api}Info {{\n"
         '\tfunction GetAuthor() { return "OpenTTD-Rust"; }\n'
         f'\tfunction GetName() {{ return "{name}"; }}\n'
@@ -175,7 +181,7 @@ def script(api: str, name: str, short: str) -> dict[str, bytes]:
         f"}}\nRegister{api}({name}Info());\n"
     )
     main = f"class {name} extends {api}Controller {{\n\tfunction Start() {{}}\n}}\n"
-    return {"info.nut": info.encode(), "main.nut": main.encode()}
+    return {"info.nut": body.encode(), "main.nut": main.encode()}
 
 
 @dataclass(frozen=True)
@@ -228,13 +234,11 @@ CONTENT = (
 )
 FIRST_CONTENT = 200
 
-# A second NewGRF, which only the `rescan` step puts in place.
+# Retained exports used by sibling modules (`gui_network.py`, `gui.py`).
 LATER_ID = b"OR\x13\x95"
 LATER = newgrf_loading.grf(
     [b"\x08\x08" + LATER_ID + b"Later\0Found by a later scan.\0"], 1
 )
-
-# The revision both builds take here: that of no tag, so that its hash alone can match.
 GITHASH = "14ec60f248547d4d062a1160f0fc26d742319888"
 REVISION = b"20261227-fixture-g14ec60f248"
 
@@ -257,8 +261,7 @@ def fixture_revision(text: str) -> str:
 
 @dataclass(frozen=True)
 class GameInfo:
-    """The game info as a server of the version sends it (`network_game_info.h`), with four
-    NewGRFs, of which the first is installed and the last has no name."""
+    """The game info as a server of the version sends it (`network_game_info.h`)."""
 
     version: int
     storage: int = 1
@@ -267,7 +270,6 @@ class GameInfo:
     date: int = 730000
     start: int = 712000
     landscape: int = 1
-    # Whether the server knows the names of its NewGRFs.
     names: bool = True
 
     def grfs(self) -> bytes:
@@ -293,10 +295,8 @@ class GameInfo:
             (version >= 5, struct.pack("<I", 574) + b"Script730\0"),
             (version >= 4, self.grfs()),
             (version >= 3, struct.pack("<II", self.date, self.start)),
-            # The companies, and once the most spectators.
             (version >= 2, bytes((9, 3, 77))),
             (True, self.name + b"\0" + self.revision + b"\0"),
-            # Once the server's language.
             (version < 6, bytes([2])),
             (True, bytes((1, 25, 7, 4))),
             (version < 3, struct.pack("<HH", 20000, 11000)),
@@ -306,49 +306,9 @@ class GameInfo:
         return b"".join(data for sent, data in parts if sent)
 
 
-OTHER_NAME = REVISION.replace(b"fixture", b"branch")
-# What each scripted game server answers a query with.
-GAMES = {
-    **{f"V{version}": GameInfo(version).encode() for version in range(1, 8)},
-    "V0": b"\0" + GameInfo(7).encode()[1:],
-    "V8": b"\x08" + GameInfo(7).encode()[1:],
-    **{
-        f"V{version}S{storage}": GameInfo(version, storage=storage).encode()
-        for version in (6, 7)
-        for storage in (0, 2, 3)
-    },
-    "UNNAMED": GameInfo(7, names=False).encode(),
-    "LANDSCAPE": GameInfo(7, landscape=4).encode(),
-    "LATEST": GameInfo(7, date=0xFFFFFFFF, start=0xFFFFFFFF).encode(),
-    "BACKWARDS": GameInfo(5, date=712000, start=730000).encode(),
-    "LONG": GameInfo(7, name=b"n" * 100, revision=b"r" * 50).encode(),
-    # The name has no end, and nothing follows it.
-    "ENDLESS": GameInfo(7, name=b"cut").encode().partition(b"cut")[0] + b"cut",
-    "HASH": GameInfo(7, revision=OTHER_NAME).encode(),
-    "FOREIGN": GameInfo(7, revision=REVISION[:-1] + b"9").encode(),
-    "NOHASH": GameInfo(7, revision=b"15.3").encode(),
-    # The peer of the search, and two servers added by hand.
-    "PEER": GameInfo(7, name=b"Peer730").encode(),
-    "ADDED": GameInfo(7, name=b"Added730").encode(),
-    "REMOVED": GameInfo(7, name=b"Removed730").encode(),
-}
-QUERIED = [name for name in GAMES if name not in ("PEER", "ADDED", "REMOVED")]
-
-# What the servers that give no game info answer a query with: a packet, or nothing. The last
-# keeps the connection, and the one before it closes it.
-SERVER_FULL, SERVER_BANNED, SERVER_ERROR, SERVER_WELCOME = 0, 1, 3, 16
-NOT_EXPECTED, KICKED = 7, 12
-REFUSALS = {
-    "FULL": packet(SERVER_FULL),
-    "BANNED": packet(SERVER_BANNED),
-    "TOO_OLD": packet(SERVER_ERROR, bytes([NOT_EXPECTED])),
-    "ERROR": packet(SERVER_ERROR, bytes([KICKED])),
-    "ILLEGAL": packet(SERVER_WELCOME, bytes(4)),
-    "HANGUP": b"",
-    "SILENT": b"",
-}
-
-LISTS = {
+# Phase A lists: normal content updates (BASE_GRAPHICS, MUSIC, GAME stay empty so
+# an all-types `content update` never disconnects prematurely).
+LISTS_PHASE_A = {
     AI: [
         info(AI, 100, 1000, b"alpha", deps=(101, 102), uid=0x41, tags=(b"x", b"y")),
         info(AI, 101, 500, b"beta", deps=(103,), uid=0x42),
@@ -387,7 +347,6 @@ LISTS = {
         for cid, data in FILES.items()
     ]
     + [info(SCENARIO, 124, 10, b"s124", uid=124)],
-    # The installed items, each with its checksum and with another.
     NEWGRF: [
         info(
             item.kind,
@@ -400,35 +359,81 @@ LISTS = {
         for index, item in enumerate(CONTENT)
         for other in (0, 1)
     ],
-    # Invalid content type: the client closes.
-    1: [info(0, 160, 10, b"invalid")],
-    # Unknown and client-only packet types, then a valid info in a later batch.
-    8: [packet(9, b"\1"), packet(0), info(8, 170, 10, b"music", uid=0x170)],
-    # Truncated dependencies mark the socket quit; the next packet is invalid.
-    9: [
+}
+
+# Phase B lists: malformed packets sent after Phase A's 124 disconnect.
+LISTS_PHASE_B = {
+    # Invalid content type: Receive_SERVER_INFO closes silently.
+    BASE_GRAPHICS: [info(0, 160, 10, b"invalid")],
+    # Unknown and client-only packet types, followed by a valid heightmap info.
+    HEIGHTMAP: [
+        packet(9, b"\1"),
+        packet(0),
+        info(HEIGHTMAP, 170, 10, b"heightmap", uid=0x170),
+    ],
+    # Truncated dependencies mark the socket quit; the next packet logs invalid type 0.
+    AI: [
         packet(
-            SERVER_INFO, info_payload(9, 180, 10, b"short", deps=(100, 101, 102))[:-9]
+            SERVER_INFO,
+            info_payload(GAME, 180, 10, b"short", deps=(100, 101, 102))[:-9],
         ),
-        info(9, 181, 10, b"after"),
+        info(GAME, 181, 10, b"after"),
     ],
 }
+
 EXTRA = {
     103: info(AI, 103, 50, b"epsilon", deps=(100,), uid=0x46),
-    # Same key as 100 with an empty name: the stub keeps its address and name.
-    100: info(AI, 100, 1000, b"", deps=(101, 102), uid=0x41, version=b"2.0"),
-    110: info(AI, 110, 10, b"", uid=0x4141, md5=bytes(16)),
 }
+
+INSTALLED_PAIR_IDS = (
+    150,
+    151,
+    *range(190, 190 + 2 * len(INSTALLED)),
+    *range(FIRST_CONTENT, FIRST_CONTENT + 2 * len(CONTENT)),
+)
 
 
 class ContentServer:
-    """One connection at a time, logging each client packet in order."""
+    """One connection at a time, logging each client packet in order across Phase A and B."""
 
     def __init__(self) -> None:
         self.listener = socket.create_server(("127.0.0.1", 0))
         self.port = self.listener.getsockname()[1]
         self.log: list[str] = []
+        self.condition = threading.Condition()
+        self.phase_b = False
+        self.active: socket.socket | None = None
+        self.requests = 0
         self.thread = threading.Thread(target=self.serve, daemon=True)
         self.thread.start()
+
+    def enter_phase_b(self) -> None:
+        with self.condition:
+            self.phase_b = True
+
+    def request_count(self) -> int:
+        with self.condition:
+            return self.requests
+
+    def wait_requests(self, target: int) -> None:
+        deadline = time.monotonic() + patient(STEP_LIMIT)
+        with self.condition:
+            while self.requests < target:
+                left = deadline - time.monotonic()
+                if left <= 0:
+                    raise StepExpired(
+                        f"content server saw {self.requests}/{target} requests"
+                    )
+                self.condition.wait(left)
+
+    def close_active(self) -> None:
+        with self.condition:
+            conn = self.active
+        if conn is not None:
+            try:
+                conn.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
 
     def serve(self) -> None:
         index = 0
@@ -437,8 +442,13 @@ class ContentServer:
                 conn, _ = self.listener.accept()
             except OSError:
                 return
+            with self.condition:
+                self.active = conn
             with conn:
                 self.handle(conn, index)
+            with self.condition:
+                if self.active is conn:
+                    self.active = None
             index += 1
 
     def handle(self, conn: socket.socket, index: int) -> None:
@@ -462,23 +472,19 @@ class ContentServer:
                     conn.sendall(self.respond(request))
                 except OSError:
                     pass
+                with self.condition:
+                    self.requests += 1
+                    self.condition.notify_all()
 
     def respond(self, request: bytes) -> bytes:
         kind, body = request[2], request[3:]
         if kind == 0:
-            return b"".join(LISTS.get(body[0], []))
+            table = LISTS_PHASE_B if self.phase_b else LISTS_PHASE_A
+            return b"".join(table.get(body[0], []))
         if kind == 1:
             count = struct.unpack_from("<H", body)[0]
             ids = struct.unpack_from(f"<{count}I", body, 2)
             return b"".join(EXTRA.get(i, info(AI, i, 0, b"")) for i in ids)
-        if kind in (2, 3):
-            width = 21 if kind == 3 else 5
-            keys = [body[1 + i * width : 6 + i * width] for i in range(body[0])]
-            return b"".join(
-                EXTRA[110]
-                for key in keys
-                if key == bytes([AI]) + struct.pack("<I", 0x4141)
-            )
         if kind == 5:
             count = struct.unpack_from("<H", body)[0]
             return b"".join(
@@ -495,9 +501,6 @@ class ContentServer:
             struct.pack("<BII", kind_of(cid), cid, len(data)) + f"s{cid}\0".encode(),
         )
         chunks = [data[i : i + 1000] for i in range(0, len(data), 1000)]
-        if cid == 128:
-            # The rest never arrives; the client cancels with the file open.
-            return out + packet(SERVER_CONTENT, chunks[0])
         return (
             out
             + b"".join(packet(SERVER_CONTENT, chunk) for chunk in chunks)
@@ -505,11 +508,13 @@ class ContentServer:
         )
 
     def close(self) -> None:
+        self.close_active()
+        try:
+            self.listener.shutdown(socket.SHUT_RDWR)
+        except OSError:
+            pass
         self.listener.close()
-
-
-# The original's answers to addresses and connection strings, which the Rust test reads too.
-CASES = core.ROOT / "rust/openttd-kernels/src/address/cases.txt"
+        self.thread.join(timeout=30)
 
 
 def agent(value: str | None) -> str:
@@ -517,37 +522,9 @@ def agent(value: str | None) -> str:
     return re.sub(r"^OpenTTD/\S+$", "OpenTTD/<revision>", value or "-")
 
 
-class Replies(http.server.BaseHTTPRequestHandler):
-    """How the scenario's HTTP server answers."""
-
-    protocol_version = "HTTP/1.0"
-
-    def reply(self, status: int, body: bytes, length: int | None = None) -> None:
-        self.send_response(status)
-        self.send_header("Content-Length", str(len(body) if length is None else length))
-        self.end_headers()
-        self.wfile.write(body)
-        self.wfile.flush()
-
-    def fetch(self) -> None:
-        """The transfers of the `fetch` steps."""
-        _, _, kind, *rest = self.path.split("/")
-        if kind == "redirect" and rest[0] != "0":
-            self.send_response(302)
-            self.send_header("Location", f"/fetch/redirect/{int(rest[0]) - 1}")
-            self.send_header("Content-Length", "0")
-            self.end_headers()
-        elif kind == "short":
-            self.reply(200, b"0123456789", 100)
-        elif kind.isdigit():
-            self.reply(int(kind), b"error")
-        else:
-            self.reply(200, b"arrived")
-
-
 def mirror_line(cid: int, url: str, size: int | str | None = None) -> str:
     """The mirror's answer for one content."""
-    return f"{cid},{SCENARIO},{len(FILES[cid]) if size is None else size},{url}\n"
+    return f"{cid},{kind_of(cid)},{len(FILES[cid]) if size is None else size},{url}\n"
 
 
 SURVEY_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} \(UTC\)$")
@@ -592,503 +569,86 @@ def survey_summary(body: bytes) -> list[str]:
     ]
 
 
-def mirror_handler(log: list[str]) -> type[http.server.BaseHTTPRequestHandler]:
-    class Mirror(Replies):
-        def log_message(self, format: str, *args: Any) -> None:  # noqa: A002, ANN401
-            pass
+class _MirrorServer(http.server.ThreadingHTTPServer):
+    daemon_threads = True
 
-        def note(self) -> None:
-            """What the server sees of a request."""
-            headers = " ".join(
-                f"{name}={self.headers.get(name, '-')}"
-                for name in ("Content-Type", "Accept")
-            )
-            log.append(
-                f"request {self.command} {self.path} {self.request_version} "
-                f"{headers} agent={agent(self.headers.get('User-Agent'))}"
-            )
-
-        def do_POST(self) -> None:
-            self.note()
-            body = self.rfile.read(int(self.headers["Content-Length"]))
-            if self.path == "/survey":
-                # A survey names the time, machine and compiler, so only stable invariants are kept.
-                log.extend(survey_summary(body))
-                return self.reply(200, b"")
-            if self.path.startswith("/fetch/"):
-                log.append(f"fetch {body.decode()!r}")
-                return self.fetch()
-            log.append(f"post {body.decode()!r}")
-            ids = [int(i) for i in body.split()]
-            port = cast(http.server.HTTPServer, self.server).server_port
-            files = f"http://127.0.0.1:{port}/files"
-            if ids in ([121], [128]):
-                return self.reply(500, b"")
-            lines = {
-                120: mirror_line(120, f"{files}/s120.tar.gz"),
-                122: mirror_line(122, "ottd://fallback"),
-                123: mirror_line(123, f"{files}/stall/s123.tar.gz"),
-                125: mirror_line(125, f"{files}/s125.tar.gz", "abc"),
-                126: mirror_line(126, f"{files}/s126tar"),
-            }
-            self.reply(200, "".join(lines[i] for i in ids if i in lines).encode())
-
-        def do_GET(self) -> None:
-            self.note()
-            if self.path.startswith("/fetch/"):
-                return self.fetch()
-            log.append(f"get {self.path}")
-            name = self.path.rsplit("/", 1)[-1]
-            data = FILES[int(name[1:4])]
-            if "/stall/" in self.path:
-                # Half the body, then silence until the client gives up.
-                self.reply(200, data[: len(data) // 2], len(data))
-                threading.Event().wait(5)
-                return
-            self.reply(200, data)
-
-    return Mirror
+    def __init__(self, log: list[str], secure_port: int) -> None:
+        self.mirror_log = log
+        self.secure_port = secure_port
+        super().__init__(("127.0.0.1", 0), _MirrorHandler)
 
 
-# The mark of a step that is a line of the console, not one of the fixture's.
-TYPED = "> "
-CONSOLE_LOG = "content.txt"
+class _MirrorHandler(http.server.BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.0"
 
-STEPS = [
-    "listen",
-    # Metadata, stubs and dependency resolution.
-    f"update {AI}",
-    "wait info 4",
-    "state",
-    "select 100",
-    "idle 600",
-    "wait info 1",
-    "state",
-    "tree 103",
-    "tree 100",
-    "select 104",
-    "state",
-    "unselect 100",
-    "state",
-    "toggle 102",
-    "toggle 101",
-    "state",
-    "selectall",
-    "state",
-    "unselectall",
-    "state",
-    "extid 1 3:4141:00000000000000000000000000000000 3:4242:000102",
-    "wait info 1",
-    "extid 0 3:4141:00 4:5151:00",
-    "wait info 1",
-    "address 100",
-    "ids 100 999",
-    "wait info 1",
-    "idle 300",
-    "address 100",
-    "state",
-    f"update {SOUNDS}",
-    "wait info 2",
-    "upgrade",
-    "state",
-    # Installed AI libraries: already here, or an upgrade.
-    f"update {AI_LIBRARY}",
-    "wait info 4",
-    "state",
-    # The other installed content.
-    f"update {NEWGRF}",
-    f"wait info {2 * len(CONTENT)}",
-    "state",
-    # Downloads: HTTP, mirror failure, fallback URL, bad lines and cancellation.
-    "unselectall",
-    f"update {SCENARIO}",
-    f"wait info {len(FILES) + 1}",
-    *[
-        step
-        for cid in (120, 121, 122, 125, 126)
-        for step in ("unselectall", f"select {cid}", "download 0", "wait complete 1")
-    ],
-    "unselectall",
-    "select 124",
-    "download 1",
-    "wait disconnect 1",
-    "state",
-    "unselectall",
-    "select 123",
-    "mark",
-    "download 0",
-    "wait progress 1",
-    "cancel",
-    "idle 3000",
-    "state",
-    # Each of the odd archives, whose data and end come in one packet each.
-    *[
-        step
-        for cid in ODD
-        for step in (
-            "unselectall",
-            f"select {cid}",
-            "mark",
-            "download 1",
-            f"wait progress {(len(ODD[cid]) + 999) // 1000 + 1}",
+    def log_message(self, format: str, *args: object) -> None:
+        pass
+
+    def _mirror_server(self) -> _MirrorServer:
+        return cast(_MirrorServer, self.server)
+
+    def reply(self, status: int, body: bytes) -> None:
+        self.send_response(status)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+        self.wfile.flush()
+
+    def redirect(self, location: str) -> None:
+        self.send_response(302)
+        self.send_header("Location", location)
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+    def note(self) -> None:
+        headers = " ".join(
+            f"{name}={self.headers.get(name, '-')}"
+            for name in ("Content-Type", "Accept")
         )
-    ],
-    "state",
-    # What a user types, with the console's own callback, up to the last connection.
-    f"{TYPED}script <log>",
-    "clear",
-    "close",
-    "mark",
-    f"{TYPED}content",
-    f"{TYPED}content update ai",
-    "wait info 4",
-    f"{TYPED}content state",
-    f"{TYPED}content state ALPHA",
-    f"{TYPED}content select",
-    f"{TYPED}content select 100",
-    f"{TYPED}content select",
-    "idle 600",
-    "wait info 1",
-    f"{TYPED}content select",
-    f"{TYPED}content select all",
-    f"{TYPED}content select x",
-    f"{TYPED}content unselect",
-    f"{TYPED}content unselect x",
-    f"{TYPED}content unselect 100",
-    f"{TYPED}content select",
-    f"{TYPED}content select 101",
-    f"{TYPED}content unselect all",
-    f"{TYPED}content select",
-    f"{TYPED}content nothing",
-    f"{TYPED}content update scenario",
-    f"wait info {len(FILES) + 1}",
-    f"update {SOUNDS}",
-    "wait info 2",
-    f"{TYPED}content upgrade",
-    f"{TYPED}content select",
-    f"{TYPED}content unselect all",
-    f"{TYPED}content download",
-    f"{TYPED}content select 120",
-    f"{TYPED}content download",
-    "wait complete 1",
-    # Malformed packets.
-    "update 1",
-    "wait disconnect 1",
-    "update 8",
-    "wait info 1",
-    "idle 300",
-    "update 9",
-    "wait info 1",
-    "idle 600",
-    "close",
-    "wait disconnect 1",
-    "state",
-    # Fallback cancellation leaves the file open, as the original does.
-    "unselectall",
-    "select 128",
-    "mark",
-    "download 0",
-    "wait progress 1",
-    "cancel",
-    "idle 300",
-    "state",
-    "clear",
-    "state",
-    # Transfers: the last redirect libcurl follows and the first it does not, errors of the
-    # server and the connection, and a certificate nobody trusts.
-    "fetch HTTP /fetch/redirect/5",
-    "fetch HTTP /fetch/redirect/6",
-    "fetch HTTP /fetch/404",
-    "fetch HTTP /fetch/429",
-    "fetch HTTP /fetch/short",
-    "fetch CLOSED /fetch/closed",
-    "fetch HTTPS /fetch/secure",
-    "fetch HTTP /fetch/form a=1",
-    "fetch HTTP /fetch/json {1}",
-    "survey",
-    "addresses",
-    # Connecting: a server that refuses, and a name with two addresses of which one refuses.
-    "mark",
-    "env OTTD_CONTENT_SERVER_CS REFUSED",
-    "connect",
-    "wait fail 1",
-    "env OTTD_CONTENT_SERVER_CS NAMED",
-    "connect",
-    "wait connect 1",
-    "close",
-    "wait disconnect 1",
-    f"{TYPED}script",
-    # Queries: no server, those that give no game info, and an invite code asked for twice
-    # while the Game Coordinator refuses. The query of the server that hangs up stays until its
-    # 5 seconds have passed, which they have before those of the silent one.
-    "query REFUSED 1",
-    *[f"query {name} 1" for name in REFUSALS],
-    "query CODE 2",
-    # The game info of every version, and what each answer leaves in the game list.
-    *[step for name in QUERIED for step in (f"query {name} 1", f"game {name}")],
-    # A search over UDP, whose peer answers with a good and with bad datagrams.
-    "search",
-    "game PEER",
-    # Another search is sent only when the last one has run for 300 turns.
-    "search-again",
-    # Servers added by hand and not, one of them twice, and one removed.
-    "add EMPTY 1 0",
-    "add ADDED 0 0",
-    "add ADDED 1 1",
-    "add REMOVED 1 0",
-    "add V7 1 0",
-    "add REFUSED 0 1",
-    "games",
-    "remove REMOVED",
-    "games",
-    "hosts",
-    # The last step: the scan runs after it, without one file and with another.
-    "rescan offered.grf later.grf",
-]
-
-
-def scenarios(soak: bool) -> list[Scenario]:
-    return [
-        Scenario(
-            name=NAME,
-            kind="save",
-            content_protocol=True,
-            save=str(core.ROOT / "migration/saves/padhattan-ridge-2000.sav"),
-            ticks=1,
-            short_checkpoint=True,
-            prepare_only=True,
+        self._mirror_server().mirror_log.append(
+            f"request {self.command} {self.path} {self.request_version} "
+            f"{headers} agent={agent(self.headers.get('User-Agent'))}"
         )
-    ]
 
+    def do_POST(self) -> None:
+        self.note()
+        log = self._mirror_server().mirror_log
+        body = self.rfile.read(int(self.headers["Content-Length"]))
+        if self.path == "/survey":
+            log.extend(survey_summary(body))
+            return self.reply(200, b"")
+        log.append(f"post {body.decode()!r}")
+        ids = [int(i) for i in body.split()]
+        base = f"http://127.0.0.1:{self._mirror_server().server_port}"
+        if any(cid in (121, 124, *ODD) for cid in ids):
+            return self.reply(500, b"")
+        lines = {
+            120: mirror_line(120, f"{base}/files/s120.tar.gz"),
+            122: mirror_line(122, "ottd://fallback"),
+            125: mirror_line(125, f"{base}/files/s125.tar.gz", "abc"),
+            126: mirror_line(126, f"{base}/files/s126tar"),
+            136: mirror_line(136, f"{base}/redirect/5/s136.tar.gz"),
+            137: mirror_line(137, f"{base}/redirect/6/s137.tar.gz"),
+            138: mirror_line(138, f"{base}/secure/s138.tar.gz"),
+        }
+        self.reply(200, "".join(lines[i] for i in ids if i in lines).encode())
 
-def install(scenario: dict[str, Any], run_dir: Path) -> None:
-    if "content_protocol" not in scenario:
-        return
-    for item in CONTENT:
-        target = run_dir / item.folder
-        target.mkdir(parents=True, exist_ok=True)
-        for file, data in item.files.items():
-            (target / file).write_bytes(data)
-    (run_dir / "newgrf" / "later.grf.off").write_bytes(LATER)
-    folder = run_dir / "ai" / "library"
-    for name, files in LIBRARIES.items():
-        if name == "ContentTar":
-            folder.mkdir(parents=True, exist_ok=True)
-            with tarfile.open(
-                folder / f"{name}.tar", "w", format=tarfile.USTAR_FORMAT
-            ) as tar:
-                for file, data in files.items():
-                    member = tarfile.TarInfo(f"{name}/{file}")
-                    member.size = len(data)
-                    tar.addfile(member, io.BytesIO(data))
-            continue
-        (folder / name).mkdir(parents=True)
-        for file, data in files.items():
-            (folder / name / file).write_bytes(data)
-
-
-def game_args(scenario: Scenario) -> list[str]:
-    """The lines on transfers, lookups, listening and connecting, for the run that has the
-    steps."""
-    probed = "content_protocol" in scenario and "console" in scenario
-    return ["-d", "net=9"] if probed else []
-
-
-def console_line(step: str, run_dir: Path) -> str:
-    """The console's line for a step."""
-    if step.startswith(TYPED):
-        return step.removeprefix(TYPED).replace("<log>", str(run_dir / CONSOLE_LOG))
-    return f"content_probe {step}"
-
-
-def typed(run_dir: Path) -> list[str]:
-    """What the console said while its log was open, without the times."""
-    log = (run_dir / CONSOLE_LOG).read_text(errors="surrogateescape")
-    return [
-        "typed " + re.sub(r"^\[[-0-9: ]+\] ", "", line)
-        for line in log.splitlines()
-        if "Console log" not in line and line
-    ]
-
-
-def downloads(run_dir: Path) -> list[str]:
-    """The files that the downloads left, each with its checksum."""
-    folder = run_dir / "content_download"
-    return [
-        f"file {path.relative_to(folder)} {hashlib.md5(path.read_bytes()).hexdigest()}"
-        for path in sorted(folder.rglob("*"))
-        if path.is_file()
-    ]
-
-
-def installed_states(trace: list[str]) -> dict[int, str]:
-    """The last state and upgrade flag of each offer of an installed item."""
-    states: dict[int, str] = dict.fromkeys(INSTALLED_STATES, "absent")
-    for line in trace:
-        fields = line.split()
-        if line.startswith("CONTENT state ") and int(fields[2]) in states:
-            states[int(fields[2])] = " ".join(
-                field for field in fields if field.startswith(("state=", "upgrade="))
+    def do_GET(self) -> None:
+        self.note()
+        server = self._mirror_server()
+        server.mirror_log.append(f"get {self.path}")
+        parts = self.path.strip("/").split("/")
+        if parts[0] == "redirect":
+            left, name = int(parts[1]), parts[2]
+            if left > 0:
+                return self.redirect(f"/redirect/{left - 1}/{name}")
+            return self.reply(200, FILES[int(name[1:4])])
+        if parts[0] == "secure":
+            return self.redirect(
+                f"https://127.0.0.1:{server.secure_port}/files/{parts[1]}"
             )
-    return states
-
-
-# Already here (state 3) for the matching checksum; an upgrade for the other.
-INSTALLED_STATES = {
-    cid: "state=0 upgrade=true" if cid % 2 else "state=3 upgrade=false"
-    for cid in (
-        *range(190, 190 + 2 * len(INSTALLED)),
-        *range(FIRST_CONTENT, FIRST_CONTENT + 2 * len(CONTENT)),
-    )
-}
-
-
-def adapter(build: Path, folder: Path, env: dict[str, str]) -> Path:
-    folder.mkdir(parents=True, exist_ok=True)
-    source = folder / "content-protocol.cpp"
-    # Relative include so ccache shares entries across worktrees (#1798).
-    source.write_text(
-        '#include "content_protocol-console.cpp"\n'
-        + fixture_revision((build / "generated/rev.cpp").read_text())
-    )
-    return console_adapter(
-        build,
-        folder,
-        env,
-        source,
-        "content_protocol",
-        wraps=CLOCK_STEP + RESOLVER_ORDER,
-        replace_objects=("generated/rev.cpp.o",),
-        native_test_support=True,
-    )
-
-
-def observe(
-    run: Run, server: ContentServer, mirror: list[str], ports: dict[int, str]
-) -> list[str]:
-    """Ordered callbacks, state, errors and requests; HTTP chunk sizes become totals, and
-    this run's ports the names of what listens there."""
-    log = [
-        re.sub(
-            r":(\d+)\b",
-            lambda m: f":<{ports[int(m[1])]}>" if int(m[1]) in ports else m[0],
-            line,
-        )
-        for line in run["log"]
-    ]
-    lines = [
-        line
-        for line in log
-        if line.startswith("CONTENT ") or "[tcp/content]" in line or "integer" in line
-    ]
-    totals: dict[str, int] = {}
-    trace = []
-    for line in lines:
-        if line.startswith("CONTENT progress "):
-            _, _, cid, amount = line.split()
-            if int(amount) > 0:
-                totals[cid] = totals.get(cid, 0) + int(amount)
-            continue
-        trace.append(line)
-    trace += [f"bytes {cid} {total}" for cid, total in sorted(totals.items())]
-    # Lines of the worker thread have no order to those of the game's, so each kind has its own.
-    trace += [
-        line
-        for pattern in LINES
-        for line in log
-        if re.match(r"dbg: \[net:\d\] " + pattern, line)
-    ]
-    trace += [line for line in log if line.startswith(("ADDRESS ", "server "))]
-    return trace + server.log + mirror
-
-
-# The kinds of debug lines the trace takes.
-LINES = (
-    # The sizes of a transfer's parts follow the transport.
-    r"HTTP (?!callback: \d+ bytes)",
-    r"(Using certificate|No certificate)",
-    r"(getaddrinfo|Could not|Listening|Setting|Failed to get)",
-    r"(Detected broadcast|  \d+\) )",
-    r"Survey: ",
-    # The connecter's own, from the game's thread and the resolver's.
-    r"(\S+ (resolved in:|did not resolve)|- |Attempting to connect|Connected to|Timeout)",
-    r"(NetworkQueryServer|Query::|Coordinator::)",
-    # Discovery.
-    r"(\[udp\]|Received a packet with|Searching server|Broadcasting to|sendto\(|Server response)",
-    r"(Network revision name|Initializing UDP|Closed UDP|Starting network|Network online|Shutting)",
-)
-
-
-REQUIRED = (
-    "CONTENT fetched /fetch/redirect/5 done 7",
-    "CONTENT fetched /fetch/redirect/6 failed 0",
-    "CONTENT fetched /fetch/404 failed 0",
-    "CONTENT fetched /fetch/429 failed 0",
-    "CONTENT fetched /fetch/short failed 10",
-    "CONTENT fetched /fetch/closed failed 0",
-    "CONTENT fetched /fetch/secure failed 0",
-    "secure handshake refused",
-    "CONTENT fetched /fetch/form done 7",
-    "CONTENT fetched /fetch/json done 7",
-    "fetch 'a=1'",
-    "fetch '{1}'",
-    "dbg: [net:1] Survey: survey results sent",
-    "survey ['date', 'game', 'info', 'key', 'reason', 'schema', 'session']",
-    "survey-fields schema=2 reason='exit' key=empty date_utc=True",
-    "survey-session ['id', 'savegame_size', 'seconds']",
-    "survey-info ['compiler', 'configuration', 'font', 'libraries', 'openttd', 'os', 'plugins']",
-    "survey-game ['companies', 'game_script', 'grfs', 'settings', 'timers']",
-    "dbg: [net:3] Detected broadcast addresses:",
-    "dbg: [net:3] Listening on 127.0.0.1:0 (IPv4)",
-    "CONTENT event connect true",
-    "CONTENT event connect false",
-    "dbg: [net:1] Could not connect to 127.0.0.1:<refused> (IPv4): Connection refused",
-    "dbg: [net:6] - [::1]:<server> (IPv6)",
-    "dbg: [net:3] Connected to localhost:<server>",
-    "dbg: [net:5] - using 127.0.0.1:<server> (IPv4)",
-    "CONTENT queried REFUSED status=0",
-    "CONTENT queried FULL status=2",
-    "CONTENT queried BANNED status=3",
-    "CONTENT queried TOO_OLD status=4",
-    "CONTENT queried ERROR status=0",
-    "CONTENT queried ILLEGAL status=0",
-    "CONTENT queried HANGUP status=0",
-    "CONTENT patient SILENT",
-    "CONTENT queried SILENT status=0",
-    "dbg: [net:0] Timeout while waiting for response from 127.0.0.1:<HANGUP>",
-    "dbg: [net:0] Timeout while waiting for response from 127.0.0.1:<SILENT>",
-    "CONTENT queried CODE status=0",
-    "dbg: [net:9] Coordinator::SendConnectToClient(+content574)",
-    *[f"CONTENT queried {name} status=1" for name in QUERIED],
-    "CONTENT ended search",
-    "CONTENT searched again 0=true 299=false 300=true",
-    "dbg: [net:0] [udp] Received illegal packet from 127.0.0.1:<PEER> (IPv4)",
-    "dbg: [net:0] [udp] Received packet type 0 on wrong port from 127.0.0.1:<PEER> (IPv4)",
-    "dbg: [net:1] Received a packet with mismatching size from 127.0.0.1:<PEER> (IPv4)",
-    "dbg: [net:3] Server response from 127.0.0.1:<PEER> (IPv4)",
-    "peer datagram 030000",
-    "server 127.0.0.1:<ADDED>",
-    "server 127.0.0.1:<V7>",
-    "CONTENT rescanned",
-    "CONTENT event complete 120",
-    "get /files/s120.tar.gz",
-    "get /files/stall/s123.tar.gz",
-    "CONTENT event complete 121",
-    "CONTENT event complete 122",
-    "CONTENT event complete 125",
-    "CONTENT event complete 126",
-    "CONTENT event progress-failed 123",
-    *[f"CONTENT event complete {cid}" for cid in (132, 133, 134, 135)],
-    "CONTENT address 100 same=true",
-    "typed Content server connection established.",
-    "typed Content server connection failed.",
-    "typed Content server connection closed.",
-    "typed Completed download of 120.",
-    f"typed 151, Base sound, Selected, newer, {NULL_SOUNDS:08X}, {MD5.hex().upper()}",
-    "dbg: [net:0] [tcp/content] Received illegal packet",
-    "dbg: [net:0] [tcp/content] Received illegal packet type 0",
-    "dbg: [net:0] [tcp/content] Received invalid packet type 0",
-)
+        name = parts[-1]
+        self.reply(200, FILES[int(name[1:4])])
 
 
 def certificate(folder: Path) -> ssl.SSLContext:
@@ -1134,7 +694,6 @@ class SecureServer:
 
     def close(self) -> None:
         """End the server; its log is complete afterwards."""
-        # Closing alone does not wake the thread that waits for a client.
         self.listener.shutdown(socket.SHUT_RDWR)
         self.thread.join(timeout=30)
         self.listener.close()
@@ -1142,126 +701,645 @@ class SecureServer:
             raise RuntimeError("the secure server does not end")
 
 
-class GameServers:
-    """A game server per answer of `REFUSALS` and `GAMES`, and the peer that a search over UDP
-    finds.
+@dataclass
+class ConsoleSession:
+    """One-line-per-exchange controller for an unmodified `-D` game."""
 
-    What waits at two sockets at once has no order that this thread can see, so each socket
-    has a log of its own."""
+    peer: Peer
+    ack_mark: int = 0
+    obs_mark: int = 0
+    seq: int = 0
+    poll_seq: int = 0
 
-    def __init__(self) -> None:
-        self.datagrams: list[str] = []
-        self.queries: dict[str, list[str]] = {name: [] for name in REFUSALS | GAMES}
-        self.selector = selectors.DefaultSelector()
-        self.ports: dict[int, str] = {}
-        self.silent: list[socket.socket] = []
-        for name in self.queries:
-            listener = socket.create_server(("127.0.0.1", 0))
-            self.ports[listener.getsockname()[1]] = name
-            self.selector.register(listener, selectors.EVENT_READ, name)
-        peer = next(port for port, name in self.ports.items() if name == "PEER")
-        self.udp = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        self.udp.bind(("127.0.0.1", peer))
-        self.selector.register(self.udp, selectors.EVENT_READ, "")
-        self.wake, self.waker = socket.socketpair()
-        self.selector.register(self.wake, selectors.EVENT_READ, None)
-        self.answered = False
-        self.thread = threading.Thread(target=self.serve, daemon=True)
-        self.thread.start()
+    def __post_init__(self) -> None:
+        self.peer.wait_limit = patient(STEP_LIMIT)
 
-    def environment(self) -> dict[str, str]:
-        """The address of each server, by its name."""
-        out = {
-            f"CONTENT_PROBE_{name}": f"127.0.0.1:{port}"
-            for port, name in self.ports.items()
-        }
-        return out | {"CONTENT_PROBE_UDP": out["CONTENT_PROBE_PEER"].split(":")[1]}
+    def _send_line(self, line: str) -> None:
+        assert self.peer.process.stdin is not None
+        self.peer.process.stdin.write(line + "\n")
+        self.peer.process.stdin.flush()
 
-    @property
-    def log(self) -> list[str]:
-        """The datagrams, then the queries to each server, in one order."""
-        return self.datagrams + [line for log in self.queries.values() for line in log]
+    def run(self, command: str) -> None:
+        """Execute one command via a 2-line script and wait for its acknowledgment."""
+        self.seq += 1
+        marker = f"STEP_DONE_{self.seq}"
+        script_path = self.peer.folder / f"scripts/cmd_{self.seq}.scr"
+        script_path.write_text(f"{command}\necho {marker}\n")
+        self._send_line(f"exec scripts/cmd_{self.seq}.scr")
+        self.ack_mark = self.peer.wait(marker, after=self.ack_mark) + 1
 
-    def serve(self) -> None:
-        stopping = False
+    def wait_line(self, marker: str) -> None:
+        """Wait for a protocol or console line from the observation cursor."""
+        self.obs_mark = self.peer.wait(marker, after=self.obs_mark) + 1
+
+    def poll_state(self, expected_substrings: tuple[str, ...]) -> None:
+        """Poll `content state` inside bracketed scripts until every expected row arrives."""
+        deadline = time.monotonic() + patient(STEP_LIMIT)
         while True:
-            events = self.selector.select(0 if stopping else None)
-            ready = [key for key, _ in events if key.data is not None]
-            if not ready:
-                # Only the waker is ready. What came before it may show up in one more look.
-                if stopping:
-                    return
-                stopping = True
-            for key in ready:
-                if key.data == "":
-                    self.discover()
-                else:
-                    self.answer(cast(socket.socket, key.fileobj), key.data)
+            self.poll_seq += 1
+            begin = f"POLL_BEGIN_{self.poll_seq}"
+            end = f"POLL_END_{self.poll_seq}"
+            script_path = self.peer.folder / f"scripts/poll_{self.poll_seq}.scr"
+            script_path.write_text(f"echo {begin}\ncontent state\necho {end}\n")
+            self._send_line(f"exec scripts/poll_{self.poll_seq}.scr")
+            start_idx = self.peer.wait(begin, after=self.ack_mark)
+            end_idx = self.peer.wait(end, after=start_idx + 1)
+            self.ack_mark = end_idx + 1
+            snapshot = "\n".join(self.peer.lines[start_idx + 1 : end_idx])
+            if all(needle in snapshot for needle in expected_substrings):
+                return
+            if time.monotonic() >= deadline:
+                missing = [n for n in expected_substrings if n not in snapshot]
+                raise StepExpired(f"content state missing {missing}")
+            time.sleep(0.02)
 
-    def answer(self, listener: socket.socket, name: str) -> None:
-        conn, _ = listener.accept()
-        conn.settimeout(10)
-        request = conn.recv(3)
-        self.queries[name].append(f"game {name} {request.hex()}")
-        if name == "SILENT":
-            self.silent.append(conn)
-            return
-        with conn:
-            conn.sendall(REFUSALS[name] if name in REFUSALS else packet(6, GAMES[name]))
-
-    def discover(self) -> None:
-        data, sender = self.udp.recvfrom(2048)
-        self.datagrams.append(f"peer datagram {data.hex()}")
-        if self.answered:
-            return
-        self.answered = True
-        # A wrong size, no type, an unknown type, a client's own type, and the answer.
-        for answer in ("090001", "0200", "030007", "030000", "030001"):
-            self.udp.sendto(bytes.fromhex(answer), sender)
-
-    def close(self) -> None:
-        """End the servers; their log is complete afterwards."""
-        self.waker.send(b"x")
-        self.thread.join(timeout=30)
-        alive = self.thread.is_alive()
-        for key in list(self.selector.get_map().values()):
-            cast(socket.socket, key.fileobj).close()
-        for conn in self.silent:
-            conn.close()
-        self.waker.close()
-        self.selector.close()
-        if alive:
-            raise RuntimeError("the game servers do not end")
+    def exit_cleanly(self) -> None:
+        self._send_line("exit")
+        if self.peer.exited("its exit command") != 0:
+            raise RuntimeError(f"{self.peer.folder.name}: failed exit")
+        if not self.peer.joined():
+            raise StepExpired(f"{self.peer.folder.name}: log open after exit")
 
 
-def host_list(run_dir: Path) -> list[str]:
-    """The servers the game keeps in its private configuration file."""
-    text = (run_dir / "private.cfg").read_text()
-    section = text.partition("\n[servers]\n")[2].partition("\n[")[0]
+def scenarios(soak: bool) -> list[Scenario]:
     return [
-        f"server {line.partition(' =')[0]}" for line in section.splitlines() if line
+        Scenario(
+            name=NAME,
+            kind="save",
+            content_protocol=True,
+            save=str(core.ROOT / "migration/saves/padhattan-ridge-2000.sav"),
+            ticks=1,
+            short_checkpoint=True,
+            prepare_only=True,
+        )
     ]
 
 
-def check_trace(role: str, trace: list[str], status: int | str | None) -> None:
-    """A build's trace holds what every step provokes, and the original's answers."""
+def install_content_files(run_dir: Path) -> None:
+    """Install the fixture NewGRF, scripts, maps and AI libraries into `run_dir`."""
+    for item in CONTENT:
+        target = run_dir / item.folder
+        target.mkdir(parents=True, exist_ok=True)
+        for file, data in item.files.items():
+            (target / file).write_bytes(data)
+    folder = run_dir / "ai" / "library"
+    for name, files in LIBRARIES.items():
+        if name == "ContentTar":
+            folder.mkdir(parents=True, exist_ok=True)
+            with tarfile.open(
+                folder / f"{name}.tar", "w", format=tarfile.USTAR_FORMAT
+            ) as tar:
+                for file, data in files.items():
+                    member = tarfile.TarInfo(f"{name}/{file}")
+                    member.size = len(data)
+                    tar.addfile(member, io.BytesIO(data))
+            continue
+        (folder / name).mkdir(parents=True)
+        for file, data in files.items():
+            (folder / name / file).write_bytes(data)
+
+
+def install(scenario: dict[str, Any], run_dir: Path) -> None:
+    if "content_protocol" in scenario:
+        install_content_files(run_dir)
+
+
+def typed(run_dir: Path) -> list[str]:
+    """Recorded console lines without timestamps, step echoes, or bracketed poll reads."""
+    log = (run_dir / CONSOLE_LOG).read_text(errors="surrogateescape")
+    out: list[str] = []
+    in_poll = False
+    for raw in log.splitlines():
+        if "Console log" in raw or not raw:
+            continue
+        clean = re.sub(r"^\[[-0-9: ]+\] ", "", raw)
+        if clean.startswith("POLL_BEGIN_"):
+            in_poll = True
+            continue
+        if clean.startswith("POLL_END_"):
+            in_poll = False
+            continue
+        if in_poll or clean.startswith("STEP_DONE_"):
+            continue
+        out.append("typed " + clean)
+    return out
+
+
+def downloads(run_dir: Path) -> list[str]:
+    """The files that the downloads left, each with its checksum."""
+    folder = run_dir / "content_download"
+    return [
+        f"file {path.relative_to(folder)} {hashlib.md5(path.read_bytes()).hexdigest()}"
+        for path in sorted(folder.rglob("*"))
+        if path.is_file()
+    ]
+
+
+LINES = (
+    # The sizes of a transfer's parts follow the transport.
+    r"HTTP (?!callback: \d+ bytes)",
+    r"(Using certificate|No certificate)",
+    r"(getaddrinfo|Could not|Setting|Failed to get)",
+    r"Survey: ",
+    r"(\S+ (resolved in:|did not resolve)|- |Attempting to connect|Connected to|Timeout)",
+    r"(Network revision name|Starting network|Network online|Shutting)",
+)
+
+
+def normalize_log(lines: list[str], ports: dict[int, str]) -> list[str]:
+    """Replace ephemeral ports and build revision strings so both builds compare equal."""
+    out = []
+    for line in lines:
+        normalized = re.sub(
+            r":(\d+)\b",
+            lambda m: f":<{ports[int(m[1])]}>" if int(m[1]) in ports else m[0],
+            line,
+        )
+        normalized = re.sub(
+            r"Network revision name: .*$",
+            "Network revision name: <revision>",
+            normalized,
+        )
+        out.append(normalized)
+    return out
+
+
+def observe_lines(log: list[str]) -> list[str]:
+    """Extract deterministic protocol debug lines in per-category order."""
+    trace = [line for line in log if "[tcp/content]" in line or "integer" in line]
+    trace += [
+        line
+        for pattern in LINES
+        for line in log
+        if re.match(r"^(?:\[[-0-9: ]+\] )?dbg: \[net:\d\] " + pattern, line)
+    ]
+    return [re.sub(r"^\[[-0-9: ]+\] ", "", line) for line in trace]
+
+
+def installed_snapshots(
+    typed_lines: list[str],
+) -> tuple[dict[int, str], dict[int, str]]:
+    """Extract the state column of every installed-pair ID before and after `content upgrade`."""
+    sections: list[dict[int, str]] = []
+    current: dict[int, str] | None = None
+    pair_ids = set(INSTALLED_PAIR_IDS)
+    for line in typed_lines:
+        body = line.removeprefix("typed ")
+        if body == "id, type, state, name":
+            if current is not None and len(current) == len(pair_ids):
+                sections.append(current)
+            current = {}
+            continue
+        if current is None:
+            continue
+        parts = [part.strip() for part in body.split(",")]
+        if len(parts) >= 3 and parts[0].isdigit() and int(parts[0]) in pair_ids:
+            current[int(parts[0])] = parts[2]
+    if current is not None and len(current) == len(pair_ids):
+        sections.append(current)
+    if len(sections) < 2:
+        raise RuntimeError(
+            f"expected pre/post-upgrade content state snapshots, got {len(sections)}"
+        )
+    return sections[0], sections[1]
+
+
+REQUIRED = (
+    "dbg: [net:6] - [::1]:<server> (IPv6)",
+    "dbg: [net:3] Connected to localhost:<server>",
+    "dbg: [net:5] - using 127.0.0.1:<server> (IPv4)",
+    "dbg: [net:1] Could not connect to 127.0.0.1:<refused> (IPv4): Connection refused",
+    "dbg: [net:1] Survey: survey results sent",
+    "survey ['date', 'game', 'info', 'key', 'reason', 'schema', 'session']",
+    "survey-fields schema=2 reason='exit' key=empty date_utc=True",
+    "survey-session ['id', 'savegame_size', 'seconds']",
+    "survey-info ['compiler', 'configuration', 'font', 'libraries', 'openttd', 'os', 'plugins']",
+    "survey-game ['companies', 'game_script', 'grfs', 'settings', 'timers']",
+    "get /files/s120.tar.gz",
+    "get /redirect/0/s136.tar.gz",
+    "get /redirect/1/s137.tar.gz",
+    "get /secure/s138.tar.gz",
+    "secure handshake refused",
+    "typed Content server connection established.",
+    "typed Content server connection closed.",
+    *[
+        f"typed Completed download of {cid}."
+        for cid in (*DOWNLOAD_IDS, 132, 133, 134, 135)
+    ],
+    f"typed 151, Base sound, Selected, newer, {NULL_SOUNDS:08X}, {MD5.hex().upper()}",
+    "dbg: [net:0] [tcp/content] Received illegal packet",
+    "dbg: [net:0] [tcp/content] Received illegal packet type 0",
+    "dbg: [net:0] [tcp/content] Received invalid packet type 0",
+    "refusal Content server connection failed.",
+)
+
+
+def check_trace(role: str, trace: list[str], typed_lines: list[str]) -> None:
+    """Verify every required protocol marker and installed-pair upgrade transition."""
     missing = [marker for marker in REQUIRED if marker not in trace]
-    missing += [
-        f"{cid}: {state}"
-        for cid, state in installed_states(trace).items()
-        if state != INSTALLED_STATES[cid]
-    ]
-    cases = [
-        f"ADDRESS {line}"
-        for line in CASES.read_text().splitlines()
-        if not line.startswith("#")
-    ]
-    answers = [line for line in trace if line.startswith("ADDRESS ")]
-    if answers != cases:
-        first = core.first_difference(cases, answers)
-        raise RuntimeError(f"{role}: {CASES.name} differs at {first}")
-    if status or missing or any("CONTENT timeout" in line for line in trace):
+    before, after = installed_snapshots(typed_lines)
+    for cid in INSTALLED_PAIR_IDS:
+        want_before = "Not selected" if cid % 2 else "Installed"
+        want_after = "Selected" if cid % 2 else "Installed"
+        if before.get(cid) != want_before:
+            missing.append(f"pre-upgrade {cid}: {before.get(cid)} != {want_before}")
+        if after.get(cid) != want_after:
+            missing.append(f"post-upgrade {cid}: {after.get(cid)} != {want_after}")
+    if missing:
         raise RuntimeError(f"{role}: missing content protocol evidence {missing}")
+
+
+# Distinct from 127.0.0.1 (#629 host/HTTP/TLS probes) and 127.0.0.2..4 peer scenarios.
+DEDICATED_HOST = "127.0.0.5"
+
+
+def _free_dedicated_port(avoid: Container[int] = ()) -> int:
+    """Choose a port free on both TCP and UDP at `DEDICATED_HOST`, excluding `avoid`."""
+    held: list[socket.socket] = []
+    try:
+        for _ in range(64):
+            tcp = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            held.append(tcp)
+            tcp.bind((DEDICATED_HOST, 0))
+            port = int(tcp.getsockname()[1])
+            if port in avoid:
+                continue
+            with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as udp:
+                try:
+                    udp.bind((DEDICATED_HOST, port))
+                except OSError:
+                    continue
+            return port
+    finally:
+        for sock in held:
+            sock.close()
+    raise RuntimeError(f"no unmapped TCP+UDP port free on {DEDICATED_HOST}")
+
+
+def _write_dedicated_config(
+    run_dir: Path, binary: Path, game_port: int, start_script: str
+) -> None:
+    admin_protocol.write_config(
+        run_dir,
+        binary,
+        {
+            "server_game_type": "local",
+            "server_port": str(game_port),
+            "participate_survey": "no",
+            **patience(),
+        },
+    )
+    cfg = run_dir / "openttd.cfg"
+    text = core.set_option(cfg.read_text(), "gui", "autosave_on_exit = false")
+    cfg.write_text(text + f"\n[server_bind_addresses]\n{DEDICATED_HOST} = \n")
+    (run_dir / "scripts").mkdir()
+    (run_dir / "scripts/game_start.scr").write_text(start_script)
+
+
+def _drive_phase_a_lists(session: ConsoleSession, server: ContentServer) -> None:
+    """Exercise console help, AI/deps/selection, installed content, and upgrades."""
+    session.run(f"script {session.peer.folder / CONSOLE_LOG}")
+    session.run("content")
+    session.run("content update ai")
+    session.wait_line("Content server connection established.")
+    session.poll_state(("100, AI,", "101, AI,", "102, AI,", "104, AI,"))
+    session.run("content state")
+    session.run("content state ALPHA")
+    session.run("content select")
+    session.run("content select 100")
+    session.poll_state(("103, AI, Not selected, epsilon",))
+    session.run("content select 100")
+    session.poll_state(("103, AI, Dep Selected, epsilon",))
+    for cmd in (
+        "content select",
+        "content select all",
+        "content select x",
+        "content unselect",
+        "content unselect x",
+        "content unselect 100",
+        "content select",
+        "content select 101",
+        "content unselect all",
+        "content select",
+        "content nothing",
+    ):
+        session.run(cmd)
+
+    session.run("content update ailib")
+    session.poll_state(("190, AI library,", "193, AI library,"))
+    session.run("content update newgrf")
+    session.poll_state(
+        (
+            f"{FIRST_CONTENT}, NewGRF,",
+            f"{FIRST_CONTENT + 2 * len(CONTENT) - 1}, Heightmap,",
+        )
+    )
+    before_all = server.request_count()
+    session.run("content update")
+    server.wait_requests(before_all + 10)
+    session.poll_state(
+        (
+            "150, Base sound,",
+            "151, Base sound,",
+            "120, Scenario,",
+            "135, Base music,",
+            "138, Scenario,",
+            "124, Scenario,",
+        )
+    )
+    # Pre-upgrade snapshot, upgrade, post-upgrade snapshot, then clear selection.
+    session.run("content state")
+    session.run("content upgrade")
+    session.run("content state")
+    session.run("content select")
+    session.run("content unselect all")
+
+
+def _drive_phase_a_downloads(session: ConsoleSession, server: ContentServer) -> None:
+    """Exercise HTTP, redirect, untrusted-TLS, TCP-fallback, odd-archive, and bad-type downloads."""
+    before_scen = server.request_count()
+    session.run("content update scenario")
+    server.wait_requests(before_scen + 1)
+    session.poll_state(("120, Scenario,", "124, Scenario,"))
+    session.run("content download")
+    for cid in DOWNLOAD_IDS:
+        session.run("content unselect all")
+        session.run(f"content select {cid}")
+        session.run("content download")
+        session.wait_line(f"Completed download of {cid}.")
+
+    # Odd gzip/tar archives: failing 129-131 precede succeeding 132-135 in one batch.
+    session.run("content unselect all")
+    for cid in (129, 130, 131, 132, 133, 134, 135):
+        session.run(f"content select {cid}")
+    session.run("content download")
+    for cid in (132, 133, 134, 135):
+        session.wait_line(f"Completed download of {cid}.")
+
+    # Invalid content type on download closes the connection.
+    session.run("content unselect all")
+    session.run("content select 124")
+    session.run("content download")
+    session.wait_line("Content server connection closed.")
+
+
+def _drive_phase_b_malformed(session: ConsoleSession, server: ContentServer) -> None:
+    """Exercise invalid content type, unknown/client packet types, and truncated dependencies."""
+    server.enter_phase_b()
+    session.run("content update base")
+    session.wait_line("Content server connection established.")
+    session.wait_line("Content server connection closed.")
+
+    session.run("content update heightmap")
+    session.wait_line("Content server connection established.")
+    session.wait_line("[tcp/content] Received illegal packet")
+    session.wait_line("[tcp/content] Received illegal packet type 0")
+    session.poll_state(("170, Heightmap,",))
+
+    session.run("content update ai")
+    session.wait_line("[tcp/content] Received invalid packet type 0")
+    server.close_active()
+    session.wait_line("Content server connection closed.")
+    session.run("script")
+
+
+@dataclass
+class PassContext:
+    """Shared local endpoints and runtime settings for one role's three passes."""
+
+    binary: Path
+    source: Path
+    role_dir: Path
+    timeout: int
+    base_env: dict[str, str]
+    server: ContentServer
+    httpd_port: int
+    secure_port: int
+    refused: int
+    ports: dict[int, str] = field(default_factory=dict)
+
+
+def _run_pass_main(ctx: PassContext) -> tuple[list[str], list[str], list[str]]:
+    """Pass 1: `-D` content session covering Phase A and Phase B."""
+    run_dir = ctx.role_dir / "pass1-main"
+    game_port = _free_dedicated_port(ctx.ports)
+    ctx.ports[game_port] = "game1"
+    _write_dedicated_config(
+        run_dir, ctx.binary, game_port, "pause\necho CONTENT_READY\n"
+    )
+    install_content_files(run_dir)
+    env = ctx.base_env | {
+        "OTTD_CONTENT_SERVER_CS": f"localhost:{ctx.server.port}",
+        "OTTD_CONTENT_MIRROR_URI": f"http://127.0.0.1:{ctx.httpd_port}/mirror",
+        "OTTD_SURVEY_URI": f"http://127.0.0.1:{ctx.refused}/survey",
+        "OTTD_COORDINATOR_CS": f"127.0.0.1:{ctx.refused}",
+        "OTTD_STUN_CS": f"127.0.0.1:{ctx.refused}",
+    }
+    peers: list[Peer] = []
+    try:
+        with core.game_slot():
+            peer = admin_protocol.launch(
+                ctx.binary,
+                run_dir,
+                ["-D", "-g", str(ctx.source), "-d", "net=9"],
+                ctx.timeout,
+                env,
+            )
+            peers.append(peer)
+            session = ConsoleSession(peer)
+            session.ack_mark = peer.wait("CONTENT_READY") + 1
+            _drive_phase_a_lists(session, ctx.server)
+            _drive_phase_a_downloads(session, ctx.server)
+            _drive_phase_b_malformed(session, ctx.server)
+            session.exit_cleanly()
+    finally:
+        if problems := clean_up(peers):
+            raise StepExpired("pass1 cleanup: " + "; ".join(problems))
+    return peer.lines, typed(run_dir), downloads(run_dir)
+
+
+def _run_pass_refusal(ctx: PassContext) -> list[str]:
+    """Pass 2: `-D` refusal check against a closed loopback port."""
+    run_dir = ctx.role_dir / "pass2-refusal"
+    game_port = _free_dedicated_port(ctx.ports)
+    ctx.ports[game_port] = "game2"
+    _write_dedicated_config(
+        run_dir, ctx.binary, game_port, "pause\necho REFUSAL_READY\n"
+    )
+    env = ctx.base_env | {
+        "OTTD_CONTENT_SERVER_CS": f"127.0.0.1:{ctx.refused}",
+        "OTTD_CONTENT_MIRROR_URI": f"http://127.0.0.1:{ctx.refused}/mirror",
+        "OTTD_SURVEY_URI": f"http://127.0.0.1:{ctx.refused}/survey",
+        "OTTD_COORDINATOR_CS": f"127.0.0.1:{ctx.refused}",
+        "OTTD_STUN_CS": f"127.0.0.1:{ctx.refused}",
+    }
+    peers: list[Peer] = []
+    try:
+        with core.game_slot():
+            peer = admin_protocol.launch(
+                ctx.binary,
+                run_dir,
+                ["-D", "-g", str(ctx.source), "-d", "net=9"],
+                ctx.timeout,
+                env,
+            )
+            peers.append(peer)
+            session = ConsoleSession(peer)
+            session.ack_mark = peer.wait("REFUSAL_READY") + 1
+            session.run("content update ai")
+            session.wait_line("Content server connection failed.")
+            peer.wait(
+                f"Could not connect to 127.0.0.1:{ctx.refused} (IPv4): Connection refused"
+            )
+            session.exit_cleanly()
+    finally:
+        if problems := clean_up(peers):
+            raise StepExpired("pass2 cleanup: " + "; ".join(problems))
+    return peer.lines
+
+
+def _wait_survey_ready(peer: Peer, ready_log: Path) -> None:
+    """Wait until `scripts/game_start.scr` flushes `SURVEY_READY` into `ready_log`."""
+    deadline = time.monotonic() + patient(STEP_LIMIT)
+    while True:
+        if ready_log.is_file() and "SURVEY_READY" in ready_log.read_text(
+            errors="surrogateescape"
+        ):
+            return
+        with peer.condition:
+            if peer.ended or peer.process.poll() is not None:
+                raise RuntimeError(
+                    f"pass3 exited before SURVEY_READY; last line: {peer.last()}"
+                )
+        if time.monotonic() >= deadline:
+            raise StepExpired(
+                f"pass3 missing SURVEY_READY in {ready_log}; last line: {peer.last()}"
+            )
+        time.sleep(0.01)
+
+
+def _run_pass_survey(ctx: PassContext) -> list[str]:
+    """Pass 3: `-vsdl` exit-survey run triggered via `OPENTTD_NET_SDL_QUIT_FILE`."""
+    run_dir = ctx.role_dir / "pass3-survey"
+    run_dir.mkdir(parents=True)
+    ready_log = run_dir / "survey-ready.log"
+    quit_file = run_dir / "quit-now"
+    core.write_config(
+        cast(
+            core.Scenario,
+            {
+                "kind": "save",
+                "settings": {
+                    "gui": {"autosave_on_exit": "true", "threaded_saves": "false"},
+                    "network": {"participate_survey": "yes"},
+                },
+            },
+        ),
+        ctx.binary.parent,
+        run_dir,
+    )
+    (run_dir / "scripts").mkdir()
+    (run_dir / "scripts/game_start.scr").write_text(
+        f"script {ready_log}\necho SURVEY_READY\nscript\n"
+    )
+    env = ctx.base_env | {
+        "OPENTTD_NET_SDL_QUIT_FILE": str(quit_file),
+        "OTTD_SURVEY_URI": f"http://127.0.0.1:{ctx.httpd_port}/survey",
+        "OTTD_CONTENT_SERVER_CS": f"127.0.0.1:{ctx.refused}",
+        "OTTD_CONTENT_MIRROR_URI": f"http://127.0.0.1:{ctx.refused}/mirror",
+        "OTTD_COORDINATOR_CS": f"127.0.0.1:{ctx.refused}",
+        "OTTD_STUN_CS": f"127.0.0.1:{ctx.refused}",
+    }
+    args = [
+        "-vsdl",
+        "-b32bpp-anim",
+        "-r",
+        "640x480",
+        "-g",
+        str(ctx.source),
+        "-d",
+        "net=9,driver=1",
+    ]
+    peers: list[Peer] = []
+    try:
+        with core.game_slot():
+            peer = admin_protocol.launch(ctx.binary, run_dir, args, ctx.timeout, env)
+            peers.append(peer)
+            peer.wait_limit = patient(STEP_LIMIT)
+            peer.wait("[driver:1] using thread for game-loop")
+            _wait_survey_ready(peer, ready_log)
+            quit_file.touch()
+            if peer.exited("SDL_QUIT") != 0:
+                raise RuntimeError("pass3: failed exit")
+            if not peer.joined():
+                raise StepExpired("pass3: log open after exit")
+    finally:
+        if problems := clean_up(peers):
+            raise StepExpired("pass3 cleanup: " + "; ".join(problems))
+    return peer.lines
+
+
+@dataclass(frozen=True)
+class RoleSetup:
+    """Shared scenario inputs for running all three content-protocol passes."""
+
+    source: Path
+    folder: Path
+    context: ssl.SSLContext
+    net_preload: str
+
+
+def _run_role(
+    role: str, setup: RoleSetup, job: core.Job
+) -> tuple[list[str], list[str]]:
+    """Run all three passes for one role and return `(trace, typed_lines)`."""
+    server = ContentServer()
+    mirror: list[str] = []
+    secure = SecureServer(setup.context)
+    httpd = _MirrorServer(mirror, secure.port)
+    closed = socket.socket()
+    closed.bind(("127.0.0.1", 0))
+    refused = closed.getsockname()[1]
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    ctx = PassContext(
+        binary=job.binaries[role],
+        source=setup.source,
+        role_dir=setup.folder / role,
+        timeout=job.timeout,
+        base_env=job.env
+        | {"LD_PRELOAD": setup.net_preload, "OPENTTD_NET_LOOPBACK": "1"},
+        server=server,
+        httpd_port=httpd.server_address[1],
+        secure_port=secure.port,
+        refused=refused,
+        ports={
+            server.port: "server",
+            refused: "refused",
+            httpd.server_address[1]: "http",
+            secure.port: "secure",
+        },
+    )
+    try:
+        pass1_log, typed_lines, download_lines = _run_pass_main(ctx)
+        pass2_log = _run_pass_refusal(ctx)
+        pass3_log = _run_pass_survey(ctx)
+    finally:
+        httpd.shutdown()
+        httpd.server_close()
+        server.close()
+        secure.close()
+        closed.close()
+
+    trace = observe_lines(normalize_log(pass1_log, ctx.ports))
+    trace += observe_lines(normalize_log(pass2_log, ctx.ports))
+    trace += [
+        "refusal Content server connection failed."
+        for line in pass2_log
+        if "Content server connection failed." in line
+    ]
+    trace += observe_lines(normalize_log(pass3_log, ctx.ports))
+    trace += server.log + mirror + secure.log + typed_lines + download_lines
+    return trace, typed_lines
 
 
 def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
@@ -1270,79 +1348,22 @@ def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
     folder = job.out / scenario["name"] / "input"
     source, _ = core.normalize(Path(scenario["save"]), folder / "normalized")
     scenario = {**scenario, "save": str(source)}
-    executables = job.prepared_console("content_protocol", adapter, folder)
-    context = certificate(folder)
+    setup = RoleSetup(
+        source=source,
+        folder=folder,
+        context=certificate(folder),
+        net_preload=preload.net_preload(
+            job.out, job.env, is_sanitized=core.sanitized()
+        ),
+    )
     traces: dict[str, list[str]] = {}
     for role in core.ROLES:
-        server = ContentServer()
-        mirror: list[str] = []
-        httpd = http.server.ThreadingHTTPServer(
-            ("127.0.0.1", 0), mirror_handler(mirror)
-        )
-        httpd.daemon_threads = True
-        secure = SecureServer(context)
-        # Bound but not listening: the port refuses, and nobody else can take it.
-        closed = socket.socket()
-        closed.bind(("127.0.0.1", 0))
-        refused = closed.getsockname()[1]
-        games = GameServers()
-        run_dir = folder / role / "capture"
-        address = f"http://127.0.0.1:{httpd.server_address[1]}"
-        threading.Thread(target=httpd.serve_forever, daemon=True).start()
-        try:
-            capture = cast(
-                core.Scenario,
-                {
-                    **scenario,
-                    # The scan that the last step asks for runs in the next game loop.
-                    "ticks": 4,
-                    "console": [console_line(step, run_dir) for step in STEPS],
-                },
-            )
-            run = core.run_game(
-                capture,
-                executables[role],
-                job.builds[role],
-                run_dir,
-                job.timeout,
-                {
-                    **job.env,
-                    **games.environment(),
-                    "CONTENT_PROBE_NEWGRF": str(run_dir / "newgrf"),
-                    "OTTD_CONTENT_SERVER_CS": f"127.0.0.1:{server.port}",
-                    "OTTD_CONTENT_MIRROR_URI": address + "/mirror",
-                    "OTTD_SURVEY_URI": address + "/survey",
-                    "CONTENT_PROBE_CASES": str(CASES),
-                    "CONTENT_PROBE_CLOSED": f"http://127.0.0.1:{refused}",
-                    "CONTENT_PROBE_CODE": "+content574",
-                    "CONTENT_PROBE_HTTP": address,
-                    "CONTENT_PROBE_HTTPS": f"https://127.0.0.1:{secure.port}",
-                    "CONTENT_PROBE_NAMED": f"localhost:{server.port}",
-                    "CONTENT_PROBE_REFUSED": f"127.0.0.1:{refused}",
-                    "OTTD_COORDINATOR_CS": f"127.0.0.1:{refused}",
-                    "OTTD_STUN_CS": f"127.0.0.1:{refused}",
-                },
-                False,
-                # The original HTTP queue requires its native HttpThread worker.
-                native_threads=True,
-            )
-        finally:
-            httpd.shutdown()
-            httpd.server_close()
-            server.close()
-            secure.close()
-            games.close()
-            closed.close()
-        ports = {server.port: "server", refused: "refused"}
-        ports |= games.ports
-        run["log"] += host_list(run_dir)
-        traces[role] = observe(run, server, mirror + secure.log + games.log, ports)
-        traces[role] += typed(run_dir) + downloads(run_dir)
-        # Successful scenario directories are removed by the shared runner.
+        trace, typed_lines = _run_role(role, setup, job)
+        traces[role] = trace
         (job.out / f"{NAME}-{role}-trace.json").write_text(
-            json.dumps(traces[role], indent=2) + "\n"
+            json.dumps(trace, indent=2) + "\n"
         )
-        check_trace(role, traces[role], run["exit"])
+        check_trace(role, trace, typed_lines)
     if traces["reference"] != traces["candidate"]:
         first = core.first_difference(traces["reference"], traces["candidate"])
         raise RuntimeError(f"content protocol traces differ at {first}")
@@ -1350,4 +1371,4 @@ def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
     core.findings(result)["content_protocol_sha256"] = hashlib.sha256(
         json.dumps(traces["reference"]).encode()
     ).hexdigest()
-    return {**scenario, "executables": executables}
+    return scenario

@@ -12,10 +12,7 @@
 #ifndef NETWORK_CORE_TCP_CONTENT_TYPE_H
 #define NETWORK_CORE_TCP_CONTENT_TYPE_H
 
-#include "../../fileio_type.h"
-#include "../../md5_type.h"
-#include "../../rust/owned_bytes.h"
-#include "../../string_type.h"
+#include <cstdint>
 
 /** The values in the enum are important; they are used as database 'keys' */
 enum ContentType : uint8_t {
@@ -33,23 +30,5 @@ enum ContentType : uint8_t {
 	CONTENT_TYPE_END,               ///< Helper to mark the end of the types
 	INVALID_CONTENT_TYPE       = 0xFF, ///< Invalid/uninitialized content
 };
-
-/** Unique identifier for the content. */
-using ContentID = uint32_t;
-
-static constexpr ContentID INVALID_CONTENT_ID = UINT32_MAX; ///< Sentinel for invalid content.
-
-/** The state the content can be in. */
-enum class ContentInfoState : uint8_t {
-	Unselected, ///< The content has not been selected
-	Selected, ///< The content has been manually selected
-	Autoselected, ///< The content has been selected as dependency
-	AlreadyHere, ///< The content is already at the client side
-	DoesNotExist, ///< The content does not exist in the content system
-	Invalid, ///< The content's invalid
-};
-
-/* ContentInfo: container for all important information about a piece of content, which Rust makes and frees. */
-#include "abi-record-content.h"
 
 #endif /* NETWORK_CORE_TCP_CONTENT_TYPE_H */

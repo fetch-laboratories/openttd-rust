@@ -450,13 +450,6 @@ pub(crate) fn elapsed(delta: Milliseconds) {
     }
 }
 
-/// `TimerManager<TimerWindow>::Elapsed`, for the content server's scenario.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "export")]
-pub extern "C" fn openttd_rust_window_elapsed(delta: Milliseconds) {
-    elapsed(delta);
-}
-
 /// `TimerManager<TimerWindow>::RegisterTimer`.
 ///
 /// # Safety

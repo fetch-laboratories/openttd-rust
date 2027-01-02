@@ -9,9 +9,6 @@
 //!
 //! Windows' client is `http_winhttp.rs`. Everywhere else it is `http_curl.rs`, unless the build
 //! found no libcurl: then every request fails.
-//!
-//! Safety contract: every export runs on the game's thread, and the C++ callback of a request is
-//! a global that outlives it. Each `SAFETY` line below cites this contract.
 
 #[cfg(any(windows, feature = "curl"))]
 use std::ffi::c_int;
@@ -20,7 +17,6 @@ use std::ffi::c_int;
 use crate::http_curl as client;
 #[cfg(windows)]
 use crate::http_winhttp as client;
-use crate::services::ByteSpan;
 
 pub(crate) use client::{
     connect, http_receive, network_http_initialize, network_http_uninitialize,
@@ -68,67 +64,6 @@ mod client {
 
     /// `NetworkHTTPUninitialize`.
     pub(crate) fn network_http_uninitialize() {}
-}
-
-/// Native `HTTPCallback`.
-pub struct HTTPCallback {
-    _private: [u8; 0],
-}
-
-crate::abi::service_table! {
-    fn abi_service_table;
-    /// The virtual functions of a native `HTTPCallback`.
-    "OpenTTDHttpCallbackServices" ["http"] => pub struct Services {
-        /// `IsCancelled`.
-        pub is_cancelled: extern "C" fn(*const HTTPCallback) -> u8,
-        /// `OnFailure`.
-        pub on_failure: extern "C" fn(*mut HTTPCallback),
-        /// `OnReceiveData`; the data, null at the end, lasts for the call.
-        pub on_receive_data: extern "C" fn(*mut HTTPCallback, *const u8, usize),
-    }
-}
-
-/// A native callback with the table of its functions.
-struct NativeCallback {
-    services: &'static Services,
-    callback: *mut HTTPCallback,
-}
-
-// SAFETY: The module's contract: the callback is a global, and only the game's thread calls its
-// functions. Another thread can only drop this, which leaves the global alone.
-#[expect(unsafe_code, reason = "another thread may drop the callback")]
-unsafe impl Send for NativeCallback {}
-
-impl HttpCallback for NativeCallback {
-    fn on_failure(&self) {
-        (self.services.on_failure)(self.callback);
-    }
-
-    fn on_receive_data(&self, data: Option<&[u8]>) {
-        let data = data.map_or(ByteSpan::EMPTY, ByteSpan::of);
-        (self.services.on_receive_data)(self.callback, data.data, data.size);
-    }
-
-    fn is_cancelled(&self) -> bool {
-        (self.services.is_cancelled)(self.callback) != 0
-    }
-}
-
-/// `NetworkHTTPSocketHandler::Connect` for C++.
-///
-/// # Safety
-/// The module's contract, and both spans are readable for the call.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "an export C++ calls by name")]
-pub unsafe extern "C" fn openttd_rust_http_connect(
-    services: &'static Services,
-    uri: ByteSpan,
-    callback: *mut HTTPCallback,
-    data: ByteSpan,
-) {
-    // SAFETY: The caller's contract.
-    let (uri, data) = unsafe { (uri.bytes().to_vec(), data.bytes().to_vec()) };
-    connect(&uri, Box::new(NativeCallback { services, callback }), data);
 }
 
 #[cfg(all(test, any(windows, feature = "curl")))]

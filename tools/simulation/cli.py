@@ -349,6 +349,7 @@ def one_run(
         for role in ("reference", "candidate"):
             shutil.rmtree(out / f"{role}-runtime", ignore_errors=True)
         shutil.rmtree(out / "gui-input", ignore_errors=True)
+        shutil.rmtree(out / "net-preload", ignore_errors=True)
         if report is not None and report["passed"]:
             shutil.rmtree(out / "_warmups", ignore_errors=True)
     return publish(report, out)
@@ -532,6 +533,16 @@ def _link_prebuilt_gui_input(bundle: Path | None, out: Path) -> None:
         link_or_copy(prebuilt, target)
 
 
+def _link_prebuilt_net_preload(bundle: Path | None, out: Path) -> None:
+    if bundle is None:
+        return
+    prebuilt = bundle.resolve() / "net-preload/libopenttd_net_preload.so"
+    if prebuilt.is_file():
+        target = out / "net-preload/libopenttd_net_preload.so"
+        target.parent.mkdir(parents=True, exist_ok=True)
+        link_or_copy(prebuilt, target)
+
+
 def run_simulation(
     args: argparse.Namespace,
     scenarios: list[Scenario],
@@ -583,6 +594,7 @@ def run_simulation(
         if run:
             shutil.rmtree(staging, ignore_errors=True)
     _link_prebuilt_gui_input(args.frozen_runtimes, out)
+    _link_prebuilt_net_preload(args.frozen_runtimes, out)
     # Freeze the two scenario AIs before workers launch; both roles install the
     # same immutable script bytes while command parameters remain per-run.
     for module in scenario_modules():

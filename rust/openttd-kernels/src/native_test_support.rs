@@ -158,13 +158,6 @@ pub(crate) fn observe_game_packet(client_id: impl FnOnce() -> u32, packet: &crat
     }
 }
 
-/// `_network_coordinator_client.connecting`, for `content_protocol-console.cpp`.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "an export the fixtures call by name")]
-pub extern "C" fn openttd_test_coordinator_connecting() -> u8 {
-    crate::network_coordinator::connecting().into()
-}
-
 /// What [`observe_callback`] calls: with the callback's index, the command, its result and the tile.
 type CallbackObserver = extern "C" fn(u8, u8, *const crate::services::CommandCost, u32);
 static CALLBACK_OBSERVER: OnceLock<CallbackObserver> = OnceLock::new();

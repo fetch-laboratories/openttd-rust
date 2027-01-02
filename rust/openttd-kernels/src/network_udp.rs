@@ -157,9 +157,140 @@ pub(crate) fn network_background_udp_loop() {
     }
 }
 
-/// `NetworkUDPSearchGame` for C++.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "an export C++ calls by name")]
-pub extern "C" fn openttd_rust_network_udp_search_game() {
-    network_udp_search_game();
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::address::NetworkAddress;
+    use crate::debug::tests::take;
+    use crate::network_gamelist;
+    use crate::os_abstraction::system::AF_INET;
+    use crate::services_assert::isolate_test;
+    use std::net::UdpSocket;
+    use std::time::Duration;
+
+    #[expect(unsafe_code, reason = "reads the test's own game-list items")]
+    fn has_refreshing_item(addr: &[u8]) -> bool {
+        network_gamelist::items().any(|item| {
+            // SAFETY: Live item of the isolated test's game list; borrow ends with comparison.
+            unsafe { (*item).connection_string.as_slice() == addr && (*item).refreshing }
+        })
+    }
+
+    fn assert_udp_300_turn_throttle(peer: &UdpSocket) {
+        let mut buf = [0u8; 64];
+        // Drain the remaining initial 300-turn throttle so broadcast counter reaches 0.
+        for _ in 0..300 {
+            network_background_udp_loop();
+        }
+
+        // Turn 0: expired -> sends a broadcast.
+        peer.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+        network_udp_search_game();
+        let (n, _) = peer.recv_from(&mut buf).expect("broadcast at turn 0");
+        assert_eq!(&buf[..n], &[3, 0, 0]);
+
+        // After 299 turns: counter is 1 -> still throttled, sends nothing.
+        for _ in 0..299 {
+            network_background_udp_loop();
+        }
+        network_udp_search_game();
+        peer.set_read_timeout(Some(Duration::from_millis(50)))
+            .unwrap();
+        peer.recv_from(&mut buf)
+            .expect_err("turn 299 must not broadcast");
+
+        // After 1 more turn (300 total): counter is 0 -> sends again.
+        network_background_udp_loop();
+        peer.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+        network_udp_search_game();
+        let (n, _) = peer.recv_from(&mut buf).expect("broadcast at turn 300");
+        assert_eq!(&buf[..n], &[3, 0, 0]);
+    }
+
+    /// Seed the broadcast list with a loopback peer, verify malformed datagrams are logged and
+    /// ignored, a valid `PACKET_UDP_SERVER_RESPONSE` queues a game-list query, and broadcasts are
+    /// throttled for exactly 300 UDP background turns (replaces retired UDP fixture probes).
+    #[test]
+    fn udp_discovery_handles_peer_datagrams_and_300_turn_throttle() {
+        isolate_test!(isolate_test_record);
+        assert!(crate::network_core::network_core_initialize());
+        crate::network::set_network_available(true);
+        crate::window_func::testing::bind();
+
+        let peer = UdpSocket::bind("127.0.0.1:0").expect("loopback UDP peer");
+        peer.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+        let peer_port = peer.local_addr().unwrap().port();
+
+        crate::host::set_broadcast_list_for_test(vec![NetworkAddress::new(
+            b"127.0.0.1",
+            peer_port,
+            AF_INET,
+        )]);
+        network_udp_initialize();
+        take();
+
+        // Two searches back-to-back send only one broadcast packet (`03 00 00`).
+        network_udp_search_game();
+        network_udp_search_game();
+
+        let mut buf = [0u8; 64];
+        let (n, client_addr) = peer.recv_from(&mut buf).expect("first discovery datagram");
+        assert_eq!(&buf[..n], &[3, 0, 0]);
+
+        // No second datagram arrives while the 300-turn throttle is active.
+        peer.set_read_timeout(Some(Duration::from_millis(50)))
+            .unwrap();
+        peer.recv_from(&mut buf)
+            .expect_err("second search must be throttled");
+
+        // Reply with malformed datagrams and then a valid server response (`03 00 01`).
+        for datagram in [
+            &[9u8, 0, 1][..], // mismatching size
+            &[2, 0],          // too short (<= 2)
+            &[3, 0, 7],       // illegal packet type
+            &[3, 0, 0],       // CLIENT_FIND_SERVER on client port
+            &[3, 0, 1],       // SERVER_RESPONSE
+        ] {
+            peer.send_to(datagram, client_addr).unwrap();
+        }
+
+        // Wait briefly for loopback datagrams to arrive in the kernel socket buffer, then pump.
+        let peer_text = format!("127.0.0.1:{peer_port}");
+        let mut logs = Vec::new();
+        for _ in 0..50 {
+            network_background_udp_loop();
+            logs.extend(take());
+            if logs
+                .iter()
+                .any(|(_, _, msg)| msg.starts_with(b"Server response from "))
+            {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+
+        let has_log = |needle: &str| {
+            logs.iter()
+                .any(|(cat, _, msg)| cat == "net" && String::from_utf8_lossy(msg).contains(needle))
+        };
+        for needle in [
+            format!("Received a packet with mismatching size from {peer_text} (IPv4)"),
+            format!("[udp] Received illegal packet from {peer_text} (IPv4)"),
+            format!("[udp] Received packet type 0 on wrong port from {peer_text} (IPv4)"),
+            format!("Server response from {peer_text} (IPv4)"),
+        ] {
+            assert!(has_log(&needle), "missing {needle:?} in logs: {logs:?}");
+        }
+
+        // The server response created a refreshing game-list item for the peer.
+        assert!(
+            has_refreshing_item(peer_text.as_bytes()),
+            "expected peer {peer_text} in game list"
+        );
+
+        assert_udp_300_turn_throttle(&peer);
+
+        crate::tcp_connect::kill_all();
+        network_udp_close();
+    }
 }

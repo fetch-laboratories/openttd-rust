@@ -1,7 +1,6 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 //! `ContentType`, `PacketContentType` and `ContentInfo` from `network/core/tcp_content_type.h`,
-//! and `tcp_content.cpp`: where a content's files are. Rust makes and frees each `ContentInfo`,
-//! and both languages access its fields in place. An export's `info` is a live record.
+//! and `tcp_content.cpp`: where a content's files are. Rust owns each `ContentInfo`.
 
 use crate::base_media_base::BaseSetKind;
 use crate::fileio_type::Subdirectory;
@@ -33,40 +32,37 @@ impl ContentInfoState {
     pub const Invalid: Self = Self(5);
 }
 
-crate::abi::shared_records! {
-    fn abi_record;
-    /// `ContentInfo`: container for all important information about a piece of content.
-    #[derive(Debug)]
-    "ContentInfo" ["content"] => pub struct ContentInfo {
-        /// Type of content
-        pub r#type: u8 => "ContentType",
-        /// Unique (server side) ID for the content
-        pub id: u32 => "ContentID",
-        /// Size of the file
-        pub filesize: u32,
-        /// Filename (for the .tar.gz; only valid on download)
-        pub filename: NativeVec<u8> => "RustText",
-        /// Name of the content
-        pub name: NativeVec<u8> => "RustText",
-        /// Version of the content
-        pub version: NativeVec<u8> => "RustText",
-        /// URL related to the content
-        pub url: NativeVec<u8> => "RustText",
-        /// Description of the content
-        pub description: NativeVec<u8> => "RustText",
-        /// Unique ID; either GRF ID or shortname
-        pub unique_id: u32,
-        /// The MD5 checksum
-        pub md5sum: [u8; 16] => "MD5Hash",
-        /// The dependencies (unique server side ids)
-        pub dependencies: NativeVec<u32> => "RustVector<ContentID>",
-        /// Tags associated with the content
-        pub tags: NativeVec<NativeVec<u8>> => "RustVector<RustText>",
-        /// Whether the content info is selected (for download)
-        pub state: u8 => "ContentInfoState",
-        /// This item is an upgrade
-        pub upgrade: bool,
-    }
+/// `ContentInfo`: container for all important information about a piece of content.
+#[derive(Debug)]
+pub struct ContentInfo {
+    /// Type of content
+    pub r#type: u8,
+    /// Unique (server side) ID for the content
+    pub id: u32,
+    /// Size of the file
+    pub filesize: u32,
+    /// Filename (for the .tar.gz; only valid on download)
+    pub filename: NativeVec<u8>,
+    /// Name of the content
+    pub name: NativeVec<u8>,
+    /// Version of the content
+    pub version: NativeVec<u8>,
+    /// URL related to the content
+    pub url: NativeVec<u8>,
+    /// Description of the content
+    pub description: NativeVec<u8>,
+    /// Unique ID; either GRF ID or shortname
+    pub unique_id: u32,
+    /// The MD5 checksum
+    pub md5sum: [u8; 16],
+    /// The dependencies (unique server side ids)
+    pub dependencies: NativeVec<u32>,
+    /// Tags associated with the content
+    pub tags: NativeVec<NativeVec<u8>>,
+    /// Whether the content info is selected (for download)
+    pub state: u8,
+    /// This item is an upgrade
+    pub upgrade: bool,
 }
 
 impl Default for ContentInfo {
@@ -193,24 +189,6 @@ pub fn get_content_info_sub_dir(r#type: ContentType) -> Subdirectory {
         ContentType::CONTENT_TYPE_HEIGHTMAP => Subdirectory::HEIGHTMAP_DIR,
         _ => Subdirectory::NO_DIRECTORY,
     }
-}
-
-/// `std::make_unique<ContentInfo>()`.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "an export C++ calls by name")]
-pub extern "C" fn openttd_rust_content_info_new() -> *mut ContentInfo {
-    Box::into_raw(Box::default())
-}
-
-/// `delete info`.
-///
-/// # Safety
-/// `info` came from [`openttd_rust_content_info_new`], and its owner gives it up.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "an export C++ calls by name")]
-pub unsafe extern "C" fn openttd_rust_content_info_delete(info: *mut ContentInfo) {
-    // SAFETY: This function's contract.
-    drop(unsafe { Box::from_raw(info) });
 }
 
 /// Native `ContentType`: these values are database keys. Every underlying byte is retained.
