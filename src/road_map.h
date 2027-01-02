@@ -226,45 +226,4 @@ inline void StartRoadWorks(Tile t)
 	}
 }
 
-
-
-/**
- * Set the road road type of a tile.
- * @param t The tile to change.
- * @param rt The road type to set.
- */
-inline void SetRoadTypeRoad(Tile t, RoadType rt)
-{
-	assert(MayHaveRoad(t));
-	assert(rt == INVALID_ROADTYPE || RoadTypeIsRoad(rt));
-	SB(t.m4(), 0, 6, rt);
-}
-
-/**
- * Set the tram road type of a tile.
- * @param t The tile to change.
- * @param rt The road type to set.
- */
-inline void SetRoadTypeTram(Tile t, RoadType rt)
-{
-	assert(MayHaveRoad(t));
-	assert(rt == INVALID_ROADTYPE || RoadTypeIsTram(rt));
-	SB(t.m8(), 6, 6, rt);
-}
-
-/**
- * Set the road type of a tile.
- * @param t The tile to change.
- * @param rtt Set road or tram type.
- * @param rt The road type to set.
- */
-inline void SetRoadType(Tile t, RoadTramType rtt, RoadType rt)
-{
-	if (rtt == RTT_TRAM) {
-		SetRoadTypeTram(t, rt);
-	} else {
-		SetRoadTypeRoad(t, rt);
-	}
-}
-
 #endif /* ROAD_MAP_H */

@@ -105,16 +105,6 @@ inline RailType GetRailType(Tile t)
 	return (RailType)GB(t.m8(), 0, 6);
 }
 
-/**
- * Sets the rail type of the given tile
- * @param t the tile to set the rail type of
- * @param r the new rail type for the tile
- */
-inline void SetRailType(Tile t, RailType r)
-{
-	SB(t.m8(), 0, 6, r);
-}
-
 
 /**
  * Gets the track bits of the given tile
