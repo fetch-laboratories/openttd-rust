@@ -2381,8 +2381,6 @@ class LandscapeControlComparisonTests(unittest.TestCase):
 
     def test_capture_pair_enforces_candidate_witnesses_and_desync(self) -> None:
         """Reload preparation wires candidate witnesses and desync through capture_pair."""
-        from simulation import roads as roads_module
-
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             ref_bin = root / "ref-openttd"
@@ -2459,34 +2457,6 @@ class LandscapeControlComparisonTests(unittest.TestCase):
                     "station",
                     ["stale_restrict"],
                 )
-
-            # roads.prepare for roads-commands-reload must wire candidate witnesses.
-            seen.clear()
-            road_scenario: dict[str, Any] = {
-                "name": "roads-commands-reload",
-                "road_commands": "reload",
-                "save": str(save),
-                "ticks": 74,
-                "executables": {"reference": ref_bin, "candidate": cand_bin},
-            }
-            with (
-                patch.object(
-                    roads_module.signals,
-                    "prepare",
-                    return_value={**road_scenario, "signals": "road-commands"},
-                ),
-                patch.object(game_module, "run_game", side_effect=fake_run),
-            ):
-                with self.assertRaisesRegex(RuntimeError, "branch-witnesses.json"):
-                    roads_module.prepare(
-                        cast(Any, road_scenario),
-                        job,
-                        cast(Any, {"findings": {}, "problems": [], "stats": {}}),
-                    )
-            self.assertEqual(
-                seen,
-                [("reference", False, False), ("candidate", True, False)],
-            )
 
 
 class CoordinatorProtocolWatchTests(unittest.TestCase):

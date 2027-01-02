@@ -17,7 +17,6 @@ add_subdirectory(misc)
 add_subdirectory(network)
 add_subdirectory(newgrf)
 add_subdirectory(os)
-add_subdirectory(pathfinder)
 add_subdirectory(saveload)
 add_subdirectory(spriteloader)
 add_subdirectory(table)
@@ -292,7 +291,6 @@ add_files(
     road.h
     road_cmd.cpp
     road_cmd.h
-    road_func.h
     road_map.cpp
     road_map.h
     road_type.h
@@ -380,7 +378,6 @@ add_files(
     townname.cpp
     townname_func.h
     townname_type.h
-    track_func.h
     track_type.h
     train.h
     train_cmd.cpp
@@ -391,7 +388,6 @@ add_files(
     tree_map.h
     tunnel_map.cpp
     tunnel_map.h
-    tunnelbridge.h
     tunnelbridge_cmd.cpp
     tunnelbridge_cmd.h
     tunnelbridge_map.h

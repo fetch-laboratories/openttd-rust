@@ -363,7 +363,6 @@ impl<'a> Signals<'a> {
             )
         {
             flags.set(SigFlag::Train);
-            crate::witness::hit(crate::witness::SIGNAL_TRAIN);
         }
     }
 
@@ -377,7 +376,6 @@ impl<'a> Signals<'a> {
             dir: mut enterdir,
         }) = access(|s| s.tbdset.get())
         {
-            crate::witness::hit(crate::witness::SIGNAL_TILES);
             let oldtile = tile; // tile we are leaving
             let mut exitdir = if enterdir == DiagDirection::INVALID_DIAGDIR {
                 DiagDirection::INVALID_DIAGDIR
@@ -395,7 +393,6 @@ impl<'a> Signals<'a> {
                     if map.is_rail_depot(tile) {
                         if enterdir == DiagDirection::INVALID_DIAGDIR {
                             // from 'inside' - train just entered or left the depot
-                            crate::witness::hit(crate::witness::SIGNAL_DEPOT);
                             self.train_on_tile(tile, &mut flags);
                             exitdir = map.get_rail_depot_direction(tile);
                             tile += self.tile_offs_by_diag_dir(exitdir);
@@ -428,7 +425,6 @@ impl<'a> Signals<'a> {
                                 .is_some()
                             {
                                 flags.set(SigFlag::Train);
-                                crate::witness::hit(crate::witness::SIGNAL_TRAIN);
                             }
                         } else {
                             if tracks_masked == TrackBits::TRACK_BIT_NONE {
@@ -440,7 +436,6 @@ impl<'a> Signals<'a> {
                         // Is this a track merge or split?
                         if !has_at_most_one_bit(u64::from(tracks.to_underlying())) {
                             flags.set(SigFlag::Split);
-                            crate::witness::hit(crate::witness::SIGNAL_SPLIT);
                         }
 
                         if map.has_signals(tile) {
@@ -465,11 +460,9 @@ impl<'a> Signals<'a> {
                                 if map.has_signal_on_trackdir(tile, reversedir) {
                                     if is_pbs_signal(sig) {
                                         flags.set(SigFlag::Pbs);
-                                        crate::witness::hit(crate::witness::SIGNAL_PBS);
                                     }
                                     if flags.test(SigFlag::Enter) {
                                         flags.set(SigFlag::MultiEnter);
-                                        crate::witness::hit(crate::witness::SIGNAL_MULTI_ENTER);
                                     }
                                     flags.set(SigFlag::Enter);
 
@@ -493,7 +486,6 @@ impl<'a> Signals<'a> {
                                         flags.set(SigFlag::MultiExit); // found two (or more) exits
                                     }
                                     flags.set(SigFlag::Exit); // found at least one exit - allow for compiler optimizations
-                                    crate::witness::hit(crate::witness::SIGNAL_EXIT);
                                     if map.get_signal_state_by_trackdir(tile, trackdir)
                                         == SignalState::SIGNAL_STATE_GREEN
                                     {
@@ -502,7 +494,6 @@ impl<'a> Signals<'a> {
                                             flags.set(SigFlag::MultiGreen);
                                         }
                                         flags.set(SigFlag::Green);
-                                        crate::witness::hit(crate::witness::SIGNAL_GREEN_EXIT);
                                     }
                                 }
 
@@ -547,7 +538,6 @@ impl<'a> Signals<'a> {
                         continue; // 'eye-candy' station tile
                     }
 
-                    crate::witness::hit(crate::witness::SIGNAL_STATION);
                     self.train_on_tile(tile, &mut flags);
                     tile += self.tile_offs_by_diag_dir(exitdir);
                 }
@@ -563,7 +553,6 @@ impl<'a> Signals<'a> {
                         continue; // different axis
                     }
 
-                    crate::witness::hit(crate::witness::SIGNAL_CROSSING);
                     self.train_on_tile(tile, &mut flags);
                     tile += self.tile_offs_by_diag_dir(exitdir);
                 }
@@ -576,7 +565,6 @@ impl<'a> Signals<'a> {
                         continue;
                     }
                     let dir = map.get_tunnel_bridge_direction(tile);
-                    crate::witness::hit(crate::witness::SIGNAL_WORMHOLE);
 
                     if enterdir == DiagDirection::INVALID_DIAGDIR {
                         // incoming from the wormhole
@@ -626,7 +614,6 @@ impl<'a> Signals<'a> {
                 && (map.get_rail_reservation_track_bits(tile) & track_to_track_bits(track))
                     != TrackBits::TRACK_BIT_NONE
             {
-                crate::witness::hit(crate::witness::SIGNAL_RESERVED_SKIP);
                 continue;
             }
 
@@ -641,7 +628,6 @@ impl<'a> Signals<'a> {
                 && map.has_signal_on_trackdir(tile, reverse_trackdir(trackdir))
             {
                 // is it a bidir combo? - then do not count its other signal direction as exit
-                crate::witness::hit(crate::witness::SIGNAL_COMBO);
                 // at least one more exit
                 if flags.test(SigFlag::MultiExit)
                     // no green exit
@@ -666,11 +652,9 @@ impl<'a> Signals<'a> {
                     // for pre-signal exits, add block to the global set
                     let exitdir = trackdir_to_exitdir(reverse_trackdir(trackdir));
                     add_to_set(|s| &mut s.globset, tile, exitdir); // do not check for full global set, first update all signals
-                    crate::witness::hit(crate::witness::SIGNAL_PROPAGATE);
                 }
                 map.set_signal_state_by_trackdir(tile, trackdir, newstate);
                 mark_tile_dirty_by_tile(self.shared, tile);
-                crate::witness::hit(crate::witness::SIGNAL_CHANGED);
             }
         }
     }
@@ -694,7 +678,6 @@ impl<'a> Signals<'a> {
     /// Precondition: `Company::IsValidID(owner)`.
     fn update_signals_in_buffer_owner(&self, owner: Owner) -> SigSegState {
         native_assert!(crate::company_base::is_valid_id(self.shared, owner));
-        crate::witness::hit(crate::witness::SIGNAL_UPDATES);
 
         let mut first = true; // first block?
         let mut state = SigSegState::SIGSEG_FREE; // value to return
@@ -876,10 +859,8 @@ impl<'a> Signals<'a> {
 
 /// Check whether there is a train on rail, not in a depot.
 fn is_train_and_not_in_depot(v: VehicleRef) -> bool {
-    v.r#type() == VehicleType::VEH_TRAIN && {
-        crate::witness::hit(crate::witness::SIGNAL_OCCUPANCY_ACCESSORS);
-        crate::train::Handle::from_vehicle(v).track() != TrackBits::TRACK_BIT_DEPOT
-    }
+    v.r#type() == VehicleType::VEH_TRAIN
+        && crate::train::Handle::from_vehicle(v).track() != TrackBits::TRACK_BIT_DEPOT
 }
 
 /// Reset all sets after one set overflowed.
@@ -900,7 +881,6 @@ fn reset_sets() {
 /// Immutable tables are valid for the call; caller holds the game-state mutex.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_signal_flush(shared: *const Services) {
-    crate::witness::hit(crate::witness::SIGNAL_ENTRIES);
     // SAFETY: The caller's immutable process-lifetime shared table.
     let shared = unsafe { &*shared };
     Signals::new(shared).update_signals_in_buffer();

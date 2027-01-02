@@ -23,7 +23,4 @@ struct OpenTTDRoadCommandContext {
 struct OpenTTDGroundPhysicsServices;
 #include "abi-table-road_command.h"
 const OpenTTDRoadCommandServices &GetRustRoadCommandServices() noexcept;
-extern "C" {
-void openttd_rust_road_nearest_towns(const OpenTTDRoadCommandServices *, bool);
-}
 #endif /* RUST_ROAD_COMMAND_FFI_H */

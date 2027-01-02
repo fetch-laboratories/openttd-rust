@@ -15,7 +15,6 @@
 #include "abi-record-effect_state.h"
 #ifdef __cplusplus
 struct OpenTTDVehicleServices;
-struct OpenTTDVehicle;
 extern "C" {
 #endif
 struct OpenTTDEffectCreationServices {
@@ -24,7 +23,6 @@ struct OpenTTDEffectCreationServices {
 };
 const OpenTTDEffectCreationServices *GetRustEffectCreationServices() noexcept;
 const OpenTTDEffectCreationServices *openttd_rust_effect_bind(const OpenTTDEffectCreationServices *);
-OpenTTDVehicle *openttd_rust_effect_create_above(int32_t, int32_t, int32_t, uint8_t);
 #ifdef __cplusplus
 }
 #endif

@@ -30,7 +30,5 @@ struct OpenTTDTunnelBridgeServices {
 const OpenTTDTunnelBridgeServices &GetRustTunnelBridgeServices() noexcept;
 extern "C" {
 BridgeSpec *openttd_rust_bridge_specs();
-int32_t openttd_rust_bridge_length_cost(int32_t);
-uint32_t openttd_rust_tunnel_endtile();
 }
 #endif /* RUST_TUNNELBRIDGE_COMMAND_FFI_H */

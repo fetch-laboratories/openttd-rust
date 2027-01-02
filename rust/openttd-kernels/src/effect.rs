@@ -166,10 +166,6 @@ impl EffectVehicle {
             self.record.y_pos().cast_unsigned(),
         )
     }
-    /// The effect vehicle's record.
-    pub(crate) fn vehicle(self) -> VehicleRef {
-        self.record
-    }
     /// `EffectVehicle::Tick`.
     fn tick(self, t: &Tables) -> bool {
         (EFFECT_PROCS[usize::from(self.record.subtype())].tick_proc)(self, t)
@@ -934,19 +930,6 @@ pub(crate) fn create_effect_vehicle_rel(
     )
 }
 
-/// `CreateEffectVehicleAbove`, for `src/effectvehicle.cpp`.
-#[allow(unsafe_code)]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_effect_create_above(
-    x: i32,
-    y: i32,
-    z: i32,
-    r#type: u8,
-) -> Option<VehicleRef> {
-    create_effect_vehicle_above(x, y, z, EffectVehicleType::from_underlying(r#type))
-        .map(EffectVehicle::vehicle)
-}
-
 /// `EffectVehicle::Tick`, for the scheduler's dispatch over a live effect vehicle: where the
 /// procedure ends the effect, the original's `delete v; return false;`.
 pub(crate) fn tick(v: VehicleRef, vehicles: &VehicleServices, shared: &Services) -> bool {
@@ -1193,7 +1176,7 @@ mod tests {
         let record = allocate_next();
         let owner = record.effect();
         let v = create_effect_vehicle(1, 2, 3, EffectVehicleType::EV_ELECTRIC_SPARK).unwrap();
-        assert_eq!(v.vehicle(), record);
+        assert_eq!(v.record, record);
         v.set_animation_state(0xBEEF);
         v.set_animation_substate(0xA5);
         // SAFETY: The owner the allocation returned, live for the rest of the test.
@@ -1219,7 +1202,7 @@ mod tests {
             observe(|o| *o = Observed::default());
             let created =
                 create_effect_vehicle(13, -9, 21, EffectVehicleType::from_underlying(r#type));
-            assert_eq!(created.unwrap().vehicle(), record);
+            assert_eq!(created.unwrap().record, record);
             v
         };
         GAME.set(u32::MAX, u32::MAX);
@@ -1281,7 +1264,7 @@ mod tests {
         let v = create_effect_vehicle(40, 50, 60, EffectVehicleType::EV_CHIMNEY_SMOKE).unwrap();
         allocate_next();
         let relative =
-            create_effect_vehicle_rel(v.vehicle(), -4, 5, -6, EffectVehicleType::EV_ELECTRIC_SPARK);
+            create_effect_vehicle_rel(v.record, -4, 5, -6, EffectVehicleType::EV_ELECTRIC_SPARK);
         assert_eq!(position(relative.unwrap()), (36, 55, 54));
         assert_eq!(position(v), (40, 50, 60));
         allocate_next();

@@ -10,10 +10,9 @@
 #ifndef ROAD_MAP_H
 #define ROAD_MAP_H
 
-#include "track_func.h"
 #include "depot_type.h"
 #include "rail_type.h"
-#include "road_func.h"
+#include "road.h"
 #include "tile_map.h"
 #include "road_type.h"
 
@@ -135,23 +134,6 @@ inline bool HasTileRoadType(Tile t, RoadTramType rtt)
 }
 
 /**
- * Get the owner of a specific road type.
- * @param t  The tile to query.
- * @param rtt RoadTramType.
- * @return Owner of the given road type.
- */
-inline Owner GetRoadOwner(Tile t, RoadTramType rtt)
-{
-	assert(MayHaveRoad(t));
-	if (rtt == RTT_ROAD) return (Owner)GB(IsNormalRoadTile(t) ? t.m1() : t.m7(), 0, 5);
-
-	/* Trams don't need OWNER_TOWN, and remapping OWNER_NONE
-	 * to OWNER_TOWN makes it use one bit less */
-	Owner o = (Owner)GB(t.m3(), 4, 4);
-	return o == OWNER_TOWN ? OWNER_NONE : o;
-}
-
-/**
  * Set the owner of a specific road type.
  * @param t  The tile to change.
  * @param rtt RoadTramType.
@@ -201,16 +183,6 @@ inline Roadside GetRoadside(Tile tile)
 }
 
 /**
- * Set the decorations of a road.
- * @param tile The tile to change.
- * @param s    The new road decoration of the tile.
- */
-inline void SetRoadside(Tile tile, Roadside s)
-{
-	SB(tile.m6(), 3, 3, to_underlying(s));
-}
-
-/**
  * Check if a tile has road works.
  * @param t The tile to check.
  * @return True if the tile has road works in progress.
@@ -219,29 +191,6 @@ inline bool HasRoadWorks(Tile t)
 {
 	return GetRoadside(t) >= Roadside::GrassRoadWorks;
 }
-
-/**
- * Start road works on a tile.
- * @param t The tile to start the work on.
- * @pre !HasRoadWorks(t)
- */
-inline void StartRoadWorks(Tile t)
-{
-	assert(!HasRoadWorks(t));
-	/* Remove any trees or lamps in case or roadwork */
-	switch (GetRoadside(t)) {
-		case Roadside::Barren:
-		case Roadside::Grass:
-			SetRoadside(t, Roadside::GrassRoadWorks);
-			break;
-
-		default:
-			SetRoadside(t, Roadside::PavedRoadWorks);
-			break;
-	}
-}
-
-
 
 /**
  * Set the road road type of a tile.
