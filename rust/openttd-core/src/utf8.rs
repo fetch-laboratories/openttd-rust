@@ -156,15 +156,6 @@ pub fn at_byte(bytes: &[u8], offset: usize) -> usize {
 mod tests {
     use super::{Decoded, at_byte, decode, encode, is_utf8_part, next, previous};
 
-    fn decode_or_placeholder(bytes: &[u8], position: usize) -> u32 {
-        let decoded = decode(&bytes[position..]);
-        if decoded.length > 0 {
-            decoded.codepoint
-        } else {
-            u32::from(b'?')
-        }
-    }
-
     #[test]
     fn round_trips_multibyte_and_rejects_out_of_range() {
         let encoded = encode(0xE000);
@@ -198,41 +189,57 @@ mod tests {
         let bytes = b"\xE1\x88\xB4\x80\x80a\xFF\x80\x80\x80\x80\x80b\xF0";
         assert_eq!(bytes.len(), 14);
 
-        let expected: [(usize, u32); 5] = [
-            (0, 0x1234),
-            (5, u32::from(b'a')),
-            (6, u32::from(b'?')),
-            (12, u32::from(b'b')),
-            (13, u32::from(b'?')),
+        let expected: [(usize, Decoded); 5] = [
+            (
+                0,
+                Decoded {
+                    length: 3,
+                    codepoint: 0x1234,
+                },
+            ),
+            (
+                5,
+                Decoded {
+                    length: 1,
+                    codepoint: u32::from(b'a'),
+                },
+            ),
+            (
+                6,
+                Decoded {
+                    length: 0,
+                    codepoint: 0,
+                },
+            ),
+            (
+                12,
+                Decoded {
+                    length: 1,
+                    codepoint: u32::from(b'b'),
+                },
+            ),
+            (
+                13,
+                Decoded {
+                    length: 0,
+                    codepoint: 0,
+                },
+            ),
         ];
 
         let mut forward = Vec::new();
         let mut position = 0;
         while position < bytes.len() {
-            forward.push((position, decode_or_placeholder(bytes, position)));
+            forward.push((position, decode(&bytes[position..])));
             position = next(bytes, position);
         }
         assert_eq!(position, 14);
         assert_eq!(forward, expected);
-        assert_eq!(
-            decode(&bytes[6..]),
-            Decoded {
-                length: 0,
-                codepoint: 0
-            }
-        );
-        assert_eq!(
-            decode(&bytes[13..]),
-            Decoded {
-                length: 0,
-                codepoint: 0
-            }
-        );
 
         let mut backward = Vec::new();
         while position > 0 {
             position = previous(bytes, position);
-            backward.push((position, decode_or_placeholder(bytes, position)));
+            backward.push((position, decode(&bytes[position..])));
         }
         assert_eq!(position, 0);
         backward.reverse();

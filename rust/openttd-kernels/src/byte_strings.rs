@@ -320,7 +320,7 @@ mod comparison_tests {
         openttd_rust_str_starts_with_ignore_case,
     };
     use crate::oracle;
-    use openttd_core::byte_strings::{WHITESPACE_NO_NEWLINE, trim_view_offsets};
+    use openttd_core::byte_strings::trim_view_offsets;
     use std::cell::Cell;
     use std::collections::HashSet;
     use std::ffi::{CStr, c_char, c_int};
@@ -636,13 +636,8 @@ mod comparison_tests {
                     }
                 }
                 "inplace" => {
-                    let r = trim_view_offsets(&left, WHITESPACE_NO_NEWLINE);
-                    let kept = if r.length == 0 {
-                        &[][..]
-                    } else {
-                        &left[r.offset..r.offset + r.length]
-                    };
-                    to_hex(kept)
+                    crate::network_client::str_trim_in_place(&mut left);
+                    to_hex(&left)
                 }
                 "null" => {
                     let null = std::ptr::null();
