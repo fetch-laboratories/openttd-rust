@@ -2951,19 +2951,6 @@ impl ProductionGroup {
     }
 }
 
-/// `ScopeResolver::GetVariable` of the C++ base class.
-///
-/// # Safety
-/// `available` is writable.
-#[expect(unsafe_code, reason = "export")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_scope_default_variable(
-    variable: u8,
-    available: *mut bool,
-) -> u32 {
-    scope_default_variable(variable, available)
-}
-
 /// `ResolverObject::GetReseedSum` of the C++ object.
 ///
 /// # Safety

@@ -105,8 +105,6 @@ inline bool IsCompanyBuildableVehicleType(const BaseVehicle *v)
 	return IsCompanyBuildableVehicleType(v->GetType());
 }
 
-LiveryScheme GetEngineLiveryScheme(EngineID engine_type, EngineID parent_engine_type, const Vehicle *v);
-
 CommandCost EnsureNoVehicleOnGround(TileIndex tile);
 
 #endif /* VEHICLE_FUNC_H */

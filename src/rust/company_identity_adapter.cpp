@@ -3,7 +3,6 @@
 #include "../stdafx.h"
 #include "../company_base.h"
 #include "../company_func.h"
-#include "../company_manager_face.h"
 #include "company_services.h"
 #include "engine_services.h"
 #include "object_resolver_ffi.h"
@@ -19,7 +18,6 @@ static_assert(LS_DEFAULT == 0 && LS_STEAM == 1 && LS_DIESEL == 2 && LS_ELECTRIC 
 static_assert(LS_PASSENGER_WAGON_STEAM == 8 && LS_PASSENGER_WAGON_DIESEL == 9 && LS_PASSENGER_WAGON_ELECTRIC == 10 && LS_PASSENGER_WAGON_MONORAIL == 11 && LS_PASSENGER_WAGON_MAGLEV == 12 && LS_FREIGHT_WAGON == 13);
 static_assert(LS_BUS == 14 && LS_TRUCK == 15 && LS_PASSENGER_SHIP == 16 && LS_FREIGHT_SHIP == 17 && LS_HELICOPTER == 18 && LS_SMALL_PLANE == 19 && LS_LARGE_PLANE == 20 && LS_PASSENGER_TRAM == 21 && LS_FREIGHT_TRAM == 22 && LS_END == 23);
 static_assert(to_underlying(EngineMiscFlag::RailIsMU) == 2 && to_underlying(EngineMiscFlag::RoadIsTram) == 0 && AIR_FAST == 2);
-static_assert(to_underlying(FaceVarType::Sprite) == 0 && to_underlying(FaceVarType::Palette) == 1 && to_underlying(FaceVarType::Toggle) == 2);
 const OpenTTDCompanyIdentityServices &GetRustCompanyIdentityServices() noexcept
 {
 	static const OpenTTDCompanyIdentityServices services{

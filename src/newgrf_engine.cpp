@@ -38,81 +38,6 @@ const SpriteGroup *GetWagonOverrideSpriteSet(EngineID engine, CargoType cargo, E
 }
 
 /**
- * Scope resolver of a single vehicle.
- * @param ro Surrounding resolver.
- * @param engine_type Engine type
- * @param v %Vehicle being resolved.
- * @param rotor_in_gui Helicopter rotor is drawn in GUI.
- */
-VehicleScopeResolver::VehicleScopeResolver(ResolverObject &ro, EngineID engine_type, const Vehicle *v, bool rotor_in_gui)
-	: ScopeResolver(ro), state{RustVehicle(v), engine_type, rotor_in_gui}
-{
-}
-
-/* virtual */ ScopeResolver *VehicleResolverObject::GetScope(VarSpriteGroupScope scope, uint8_t relative)
-{
-	switch (openttd_rust_vehicle_resolver_scope(&this->self_scope.state, &this->parent_scope.state, &this->relative_scope.state, &this->cached_relative_count, scope, relative)) {
-		case VSG_SCOPE_SELF: return &this->self_scope;
-		case VSG_SCOPE_PARENT: return &this->parent_scope;
-		case VSG_SCOPE_RELATIVE: return &this->relative_scope;
-		default: return ResolverObject::GetScope(scope, relative);
-	}
-}
-
-
-
-
-
-
-GrfSpecFeature VehicleResolverObject::GetFeature() const
-{
-	switch (Engine::Get(this->self_scope.state.self_type)->Record().type) {
-		case VEH_TRAIN: return GSF_TRAINS;
-		case VEH_ROAD: return GSF_ROADVEHICLES;
-		case VEH_SHIP: return GSF_SHIPS;
-		case VEH_AIRCRAFT: return GSF_AIRCRAFT;
-		default: return GSF_INVALID;
-	}
-}
-
-uint32_t VehicleResolverObject::GetDebugID() const
-{
-	return Engine::Get(this->self_scope.state.self_type)->Record().bindings.grf_prop.local_id;
-}
-
-/**
- * Get the grf file associated with an engine type.
- * @param engine_type Engine to query.
- * @return grf file associated with the engine.
- */
-static const GRFFile *GetEngineGrfFile(EngineID engine_type)
-{
-	const Engine *e = Engine::Get(engine_type);
-	return (e != nullptr) ? e->GetGRF() : nullptr;
-}
-
-/**
- * Resolver of a vehicle (chain).
- * @param engine_type Engine type
- * @param v %Vehicle being resolved.
- * @param wagon_override Application of wagon overrides.
- * @param rotor_in_gui Helicopter rotor is drawn in GUI.
- * @param callback Callback ID.
- * @param callback_param1 First parameter (var 10) of the callback.
- * @param callback_param2 Second parameter (var 18) of the callback.
- */
-VehicleResolverObject::VehicleResolverObject(EngineID engine_type, const Vehicle *v, WagonOverride wagon_override, bool rotor_in_gui,
-		CallbackID callback, uint32_t callback_param1, uint32_t callback_param2)
-	: SpecializedResolverObject<VehicleRandomTriggers>(GetEngineGrfFile(engine_type), callback, callback_param1, callback_param2),
-	self_scope(*this, engine_type, v, rotor_in_gui),
-	parent_scope(*this, engine_type, ((v != nullptr) ? v->First() : v), rotor_in_gui),
-	relative_scope(*this, engine_type, v, rotor_in_gui),
-	cached_relative_count(0)
-{
-	openttd_rust_vehicle_resolver_object(&GetRustVehicleResolverServices(), this->CommonState(), &this->self_scope.state, wagon_override);
-}
-
-/**
  * Evaluate a newgrf callback for vehicles
  * @param callback The callback to evaluate
  * @param param1   First parameter of the callback
@@ -130,15 +55,6 @@ uint16_t GetVehicleCallback(CallbackID callback, uint32_t param1, uint32_t param
 void TriggerVehicleRandomisation(Vehicle *v, VehicleRandomTrigger trigger)
 {
 	openttd_rust_vehicle_randomise(&GetRustVehicleResolverServices(), RustVehicle(v), to_underlying(trigger));
-}
-
-/**
- * Fill the grf_cache of the given vehicle.
- * @param v The vehicle to fill the cache for.
- */
-void FillNewGRFVehicleCache(const Vehicle *v)
-{
-	openttd_rust_vehicle_grf_fill(&GetRustVehicleResolverServices(), RustVehicle(v));
 }
 
 #include "rust/vehicle_services_newgrf.h"

@@ -82,8 +82,7 @@ static ScopeResolver *Native(NativeScopeResolver *s) { return reinterpret_cast<S
 static OpenTTDScopeResolver ScopeValue(OpenTTDScopeClass class_, const void *data, ScopeResolver *native) { return {class_, data, native}; }
 static void ScopeBinding(ScopeResolver *scope, OpenTTDScopeResolver *out) noexcept
 {
-	if (auto *v = dynamic_cast<VehicleScopeResolver *>(scope)) *out = ScopeValue(OpenTTDScopeClass::Vehicle, &v->state, scope);
-	else if (auto *i = dynamic_cast<IndustriesScopeResolver *>(scope)) *out = ScopeValue(OpenTTDScopeClass::Industries, &i->context, scope);
+	if (auto *i = dynamic_cast<IndustriesScopeResolver *>(scope)) *out = ScopeValue(OpenTTDScopeClass::Industries, &i->context, scope);
 	else if (auto *it = dynamic_cast<IndustryTileScopeResolver *>(scope)) *out = ScopeValue(OpenTTDScopeClass::IndustryTile, &it->context, scope);
 	else if (auto *o = dynamic_cast<ObjectScopeResolver *>(scope)) *out = ScopeValue(OpenTTDScopeClass::Object, &o->context, scope);
 	else if (auto *t = dynamic_cast<TownScopeResolver *>(scope)) *out = ScopeValue(OpenTTDScopeClass::Town, &t->context, scope);
@@ -94,10 +93,7 @@ static void ResolverBinding(ResolverObject *ro, OpenTTDResolverScopes *out) noex
 	const OpenTTDScopeResolver default_scope = ScopeValue(OpenTTDScopeClass::Base, nullptr, &ro->default_scope);
 	*out = {.resolver_class = OpenTTDResolverClass::Base, .self_scope = default_scope, .parent_scope = default_scope, .relative_scope = default_scope, .default_scope = default_scope, .state = nullptr};
 	/* Only the named scopes a class has are bound; an absent one keeps the default scope. */
-	if (auto *v = dynamic_cast<VehicleResolverObject *>(ro)) {
-		out->resolver_class = OpenTTDResolverClass::Vehicle; out->state = &v->cached_relative_count;
-		ScopeBinding(&v->self_scope, &out->self_scope); ScopeBinding(&v->parent_scope, &out->parent_scope); ScopeBinding(&v->relative_scope, &out->relative_scope);
-	} else if (auto *i = dynamic_cast<IndustriesResolverObject *>(ro)) {
+	if (auto *i = dynamic_cast<IndustriesResolverObject *>(ro)) {
 		out->resolver_class = OpenTTDResolverClass::Industries;
 		ScopeBinding(&i->industries_scope, &out->self_scope);
 	} else if (auto *it = dynamic_cast<IndustryTileResolverObject *>(ro)) {

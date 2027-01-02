@@ -57,17 +57,6 @@ TypedIndexContainer<std::array<Colours, MAX_COMPANIES>, CompanyID> &_company_col
 static RustRecordPoolBase _company_pool_base(PoolType::Normal, openttd_rust_company_pool()); ///< Pool of companies.
 
 /**
- * Sets the local company and updates the settings that are set on a
- * per-company basis to reflect the core's state in the GUI.
- * @param new_company the new company
- * @pre Company::IsValidID(new_company) || new_company == COMPANY_SPECTATOR || new_company == OWNER_NONE
- */
-void SetLocalCompany(CompanyID new_company)
-{
-	openttd_rust_company_set_local(&GetRustCompanyServices(), new_company.base());
-}
-
-/**
  * Checks whether a company manager's face is a valid encoding.
  * Unused bits are not enforced to be 0.
  * @param cmf the fact to check
@@ -87,17 +76,6 @@ CommandCost CheckOwnership(Owner owner, TileIndex tile)
 	CommandCost result;
 	openttd_rust_company_check_ownership(&GetRustCompanyServices(), RustCommandCost(&result), owner.base(), tile.base());
 	return result;
-}
-
-
-/**
- * Reset the livery schemes to the company's primary colour.
- * This is used on loading games without livery information and on new company start up.
- * @param c Company to reset.
- */
-void ResetCompanyLivery(Company *c)
-{
-	openttd_rust_company_reset_livery(c);
 }
 
 /**

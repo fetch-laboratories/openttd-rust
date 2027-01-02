@@ -48,7 +48,6 @@ struct Order : OpenTTDOrder {
 	 */
 	inline OrderType GetType() const { return (OrderType)GB(this->type, 0, 4); }
 
-	void MakeLoading(bool ordered);
 	/** Makes this order a Dummy order. */
 	inline void MakeDummy() { this->type = OT_DUMMY; this->flags = 0; }
 	void MakeImplicit(StationID destination);

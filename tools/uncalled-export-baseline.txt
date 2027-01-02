@@ -6,5 +6,4 @@ openttd_rust_delete_implicit | #736 order fixtures: orders-console.cpp calls Veh
 openttd_rust_industry_resolver_town | #736 industry fixtures: industries-console.cpp calls IndustriesResolverObject::GetTown
 openttd_rust_list_insert | #736 order fixtures: tests/orders.cpp and orders-console.cpp call OrderList::InsertOrderAt
 openttd_rust_order_implicit | #736 order fixtures: orders-console.cpp calls Order::MakeImplicit
-openttd_rust_order_loading | #736 phase 5 fixtures: ResolverAircraft in fleet-console.cpp calls Order::MakeLoading
 

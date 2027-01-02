@@ -73,6 +73,4 @@ struct Livery {
 	Colours colour2 = COLOUR_BEGIN; ///< Second colour, for vehicles with 2CC support.
 };
 
-void ResetCompanyLivery(Company *c);
-
 #endif /* LIVERY_H */

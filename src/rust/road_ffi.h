@@ -19,7 +19,6 @@
  * No owner or path borrow spans a service; panics abort. */
 struct OpenTTDRoadCommandContext;
 struct OpenTTDRoadCommandSlot;
-struct OpenTTDRoadPathElement { uint8_t trackdir; uint32_t tile; };
 struct OpenTTDRoadLeaves {
 	const OpenTTDRoadCommandContext *(OPENTTD_RUST_CALL *build_road_context)(OpenTTDRoadCommandSlot *) noexcept OPENTTD_SERVICE_DEFAULT(build_road_context);
 	const OpenTTDGroundServices *ground;
@@ -30,6 +29,5 @@ const OpenTTDRoadLeaves &GetRustRoadLeaves() noexcept;
 extern "C" {
 void OPENTTD_RUST_CALL openttd_rust_road_set_dest(OpenTTDVehicle *, OpenTTDRoadState *, uint32_t);
 uint8_t OPENTTD_RUST_CALL openttd_rust_road_trackdir(OpenTTDVehicle *, OpenTTDRoadState *, const OpenTTDRoadLeaves *);
-void OPENTTD_RUST_CALL openttd_rust_road_path_push(OpenTTDRoadState *, OpenTTDRoadPathElement);
 }
 #endif /* RUST_ROAD_FFI_H */

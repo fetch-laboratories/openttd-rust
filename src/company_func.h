@@ -16,8 +16,6 @@
 #include "vehicle_type.h"
 #include "rust/call_ffi.h"
 
-void SetLocalCompany(CompanyID new_company);
-
 CommandCost CheckOwnership(Owner owner, TileIndex tile = {});
 
 extern CompanyID _local_company;

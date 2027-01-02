@@ -16,7 +16,5 @@ struct OpenTTDCompanyRecord;
 const OpenTTDCompanyIdentityServices &GetRustCompanyIdentityServices() noexcept;
 extern "C" {
 uint8_t *OPENTTD_RUST_CALL openttd_rust_company_colours();
-void OPENTTD_RUST_CALL openttd_rust_company_reset_livery(OpenTTDCompanyRecord *);
-LiveryScheme OPENTTD_RUST_CALL openttd_rust_engine_livery_scheme(const OpenTTDCompanyIdentityServices *, uint16_t, uint16_t, OpenTTDVehicle *);
 }
 #endif
