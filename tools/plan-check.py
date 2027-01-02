@@ -16,6 +16,7 @@ Subcommands:
 from __future__ import annotations
 
 import argparse
+import ast
 import importlib.util
 import re
 import subprocess
@@ -26,8 +27,7 @@ from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from types import ModuleType
 
-from code_lines import persist as persist_masks
-from code_lines import without_comments
+from code_lines import persist_repo_masks, without_comments
 
 TOOLS_DIR = Path(__file__).resolve().parent
 ROOT = TOOLS_DIR.parent
@@ -85,14 +85,11 @@ IN_CLASS_METHOD = re.compile(
 )
 RUST_ITEM_DEF = re.compile(
     r"^[ \t]*(pub(?:\([^)]*\))?\s+)?(?:unsafe\s+)?(?:const\s+)?(?:async\s+)?"
-    r"(fn|struct|enum|trait|type|static|const|mod)\s+([A-Za-z_]\w*)\b"
+    r'(?:extern\s+(?:"[^"]*"\s+)?)?'
+    r"(fn|struct|enum|trait|type|static|const|mod)\s+(?:mut\s+)?([A-Za-z_]\w*)\b"
 )
 RUST_CFG_ATTR = re.compile(r"^[ \t]*#\[cfg\((.*)\)\]\s*$")
 EXTERN_DECL_LINE = re.compile(r"^[ \t]*extern\b[^={]*;(?:[ \t]*(?://.*|/\*.*\*/))?\s*$")
-SCENARIO_LISTS = (
-    "tools/simulation/memcheck.txt",
-    "tools/simulation/memory-check.txt",
-)
 PATS_KEYS = (
     "construction.command_pause_level",
     "construction.freeform_edges",
@@ -195,7 +192,10 @@ def expand_deletions(files: dict[str, str], requested: list[str]) -> set[str]:
     """Resolve file and directory-prefix deletion arguments against tracked files."""
     deleted: set[str] = set()
     for raw in requested:
-        norm = raw.strip().lstrip("./")
+        norm = raw.strip()
+        while norm.startswith("./"):
+            norm = norm[2:]
+        norm = norm.lstrip("/")
         if not norm:
             continue
         if norm in files:
@@ -267,14 +267,13 @@ def find_deleted_local_includes(
         found: list[str] = []
         for norm in sorted(orph._normalized_includes(path, text)):
             base = PurePosixPath(norm).name
-            if base in repo_basenames and norm not in deleted:
-                matches = [
-                    p
-                    for p in repo_basenames[base]
-                    if p not in deleted and (p.endswith(norm) or norm.endswith(base))
-                ]
-                if matches:
-                    found.append(matches[0])
+            if base not in repo_basenames or norm in deleted:
+                continue
+            candidates = [p for p in repo_basenames[base] if p not in deleted]
+            exact = [p for p in candidates if p == norm or p.endswith("/" + norm)]
+            chosen = exact or candidates
+            if chosen:
+                found.append(chosen[0])
         if found:
             out[path] = sorted(set(found))
     return out
@@ -282,13 +281,7 @@ def find_deleted_local_includes(
 
 def _enable_mask_cache() -> None:
     """Reuse the shared growth-inputs mask cache so Pygments lexing stays fast."""
-    try:
-        import migration
-
-        if ROOT == migration.ROOT:
-            persist_masks(migration.COMMON_LOCAL / "growth-inputs")
-    except Exception:
-        pass
+    persist_repo_masks(ROOT)
 
 
 def _deleted_path_patterns(deleted: set[str]) -> list[tuple[str, re.Pattern[str]]]:
@@ -309,13 +302,96 @@ def _deleted_path_patterns(deleted: set[str]) -> list[tuple[str, re.Pattern[str]
     return patterns
 
 
+def _cmake_matches_deleted(spath: str, dpath: str, text: str) -> bool:
+    """Match repo-path or CMakeLists-parent-relative paths (e.g. `rust/foo.cpp`)."""
+    sparent = PurePosixPath(spath).parent
+    dp = PurePosixPath(dpath)
+    candidates = [dpath]
+    if dp.is_relative_to(sparent):
+        candidates.append(dp.relative_to(sparent).as_posix())
+    return any(
+        re.search(rf"(?<![\w/.-]){re.escape(c)}(?![\w.-])", text) for c in candidates
+    )
+
+
+def _import_from_stems(node: ast.ImportFrom, in_sim: bool, stems: set[str]) -> set[str]:
+    mod = node.module or ""
+    if node.level > 0 and in_sim:
+        found = {mod} if mod in stems else set()
+        if not mod:
+            found.update(a.name for a in node.names if a.name in stems)
+        return found
+    if mod in {"simulation", "tools.simulation"}:
+        return {a.name for a in node.names if a.name in stems}
+    mod_parts = mod.split(".")
+    if len(mod_parts) >= 2 and mod_parts[-2] == "simulation" and mod_parts[-1] in stems:
+        return {mod_parts[-1]}
+    return set()
+
+
+def _sim_module_imported_stems(spath: str, text: str, stems: set[str]) -> set[str]:
+    """Return deleted `tools/simulation/<stem>.py` names imported by `spath`."""
+    try:
+        tree = ast.parse(text)
+    except SyntaxError:
+        return set()
+    in_sim = spath.startswith("tools/simulation/")
+    found: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                parts = alias.name.split(".")
+                if parts[-1] in stems and (len(parts) == 1 or "simulation" in parts):
+                    found.add(parts[-1])
+        elif isinstance(node, ast.ImportFrom):
+            found.update(_import_from_stems(node, in_sim, stems))
+    return found
+
+
+def _scan_path_refs_in_file(
+    spath: str,
+    text: str,
+    deleted: set[str],
+    patterns: list[tuple[str, re.Pattern[str]]],
+    sim_stems: dict[str, str],
+) -> list[tuple[str, str]]:
+    found: list[tuple[str, str]] = []
+    if sim_stems and spath.startswith("tools/") and spath.endswith(".py"):
+        for stem in _sim_module_imported_stems(spath, text, set(sim_stems)):
+            found.append((sim_stems[stem], spath))
+    if PurePosixPath(spath).name == "CMakeLists.txt":
+        for dpath in sorted(deleted):
+            if _cmake_matches_deleted(spath, dpath, text):
+                found.append((dpath, spath))
+        return found
+    matched = [(dpath, pat) for dpath, pat in patterns if pat.search(text)]
+    if not matched:
+        return found
+    suffix = PurePosixPath(spath).suffix
+    searchable = (
+        without_comments(text, spath, strings=(suffix == ".rs"))
+        if suffix in {".rs", ".cpp", ".c", ".cc", ".h", ".hpp", ".inc", ".mm"}
+        else text
+    )
+    for dpath, pat in matched:
+        if pat.search(searchable):
+            found.append((dpath, spath))
+    return found
+
+
 def find_surviving_path_refs(
     files: dict[str, str], deleted: set[str]
 ) -> dict[str, list[str]]:
     """Find surviving CMake/CI/Python/fixture/test references to deleted paths."""
     hits: dict[str, list[str]] = defaultdict(list)
     patterns = _deleted_path_patterns(deleted)
-    code_suffixes = {".rs", ".cpp", ".c", ".cc", ".h", ".hpp", ".inc", ".mm"}
+    sim_stems = {
+        PurePosixPath(p).stem: p
+        for p in deleted
+        if p.startswith("tools/simulation/")
+        and p.endswith(".py")
+        and PurePosixPath(p).stem != "__init__"
+    }
     for spath, text in files.items():
         if spath in deleted or spath in SCAN_EXCLUDE:
             continue
@@ -323,27 +399,10 @@ def find_surviving_path_refs(
             "-oracle.txt"
         ):
             continue
-        is_cmake = PurePosixPath(spath).name == "CMakeLists.txt"
-        sparent = PurePosixPath(spath).parent
-        matched = [
-            (dpath, pat)
-            for dpath, pat in patterns
-            if pat.search(text)
-            and (
-                not is_cmake or PurePosixPath(dpath).parent == sparent or dpath in text
-            )
-        ]
-        if not matched:
-            continue
-        suffix = PurePosixPath(spath).suffix
-        searchable = (
-            without_comments(text, spath, strings=(suffix == ".rs"))
-            if suffix in code_suffixes
-            else text
-        )
-        for dpath, pat in matched:
-            if pat.search(searchable):
-                hits[dpath].append(spath)
+        for dpath, ref_path in _scan_path_refs_in_file(
+            spath, text, deleted, patterns, sim_stems
+        ):
+            hits[dpath].append(ref_path)
     return {k: sorted(set(v)) for k, v in sorted(hits.items())}
 
 
@@ -543,6 +602,7 @@ def _uncalled_fixture_helpers(sources: dict[str, str]) -> dict[str, str]:
 @dataclass(frozen=True)
 class OrphanSnapshot:
     free_fns: dict[str, str]
+    free_fn_exports: dict[str, str]
     member_exports: dict[str, str]
     in_class_wrappers: dict[str, str]
     cpp_aliases: dict[str, str]
@@ -587,8 +647,14 @@ def _orphan_snapshot(
     defined = orph.free_function_sites(tool_sources)
     used = orph.free_uses(tool_sources, set(defined))
     free_fns = {n: w for n, w in defined.items() if n not in used}
+    held_free = {
+        name: ", ".join(sorted(holders))
+        for name, holders in orph.exports_held_by(tool_sources, set(free_fns)).items()
+        if not orph.ENTRY_POINTS & set(holders)
+    }
     return OrphanSnapshot(
         free_fns=orph.refused_uncalled(free_fns),
+        free_fn_exports=held_free,
         member_exports=member_exports,
         in_class_wrappers=_uncalled_in_class_wrappers(tool_sources),
         cpp_aliases=_uncalled_cpp_alias_globals(files, tool_sources),
@@ -622,6 +688,11 @@ def compute_orphan_delta(
     delta: dict[str, list[str]] = {}
     pairs = (
         ("new uncalled C++ free functions", before.free_fns, after.free_fns),
+        (
+            "new exports held only by uncalled C++ free functions",
+            before.free_fn_exports,
+            after.free_fn_exports,
+        ),
         (
             "new exports held only by uncalled C++ out-of-class members",
             before.member_exports,
@@ -692,54 +763,65 @@ def find_symbol_refs(
     return out
 
 
-def find_scenario_refs(
-    files: dict[str, str], deleted: set[str], scenarios: list[str]
-) -> tuple[dict[str, list[str]], list[str]]:
-    """Surviving references to retired scenarios plus memcheck/memory-check floors."""
-    refs: dict[str, list[str]] = defaultdict(list)
+def _scenario_floor_warnings(files: dict[str, str], scen_set: set[str]) -> list[str]:
     warnings: list[str] = []
-    if not scenarios:
-        return {}, []
-    scen_set = set(scenarios)
-    for path, text in sorted(files.items()):
-        if path in deleted or path in SCAN_EXCLUDE:
-            continue
-        if not (
-            path.startswith(("tools/", "migration/ci-scenario-seconds/", ".github/"))
-        ):
-            continue
-        for scen in scenarios:
-            if scen in text:
-                refs[scen].append(path)
     floors = {
         "tools/simulation/memcheck.txt": MEMCHECK_FLOOR,
         "tools/simulation/memory-check.txt": MEMORY_CHECK_FLOOR,
     }
     for list_path, floor in floors.items():
-        text = files.get(list_path, "")
         entries = [
             ln.strip()
-            for ln in text.splitlines()
+            for ln in files.get(list_path, "").splitlines()
             if ln.strip() and not ln.lstrip().startswith("#")
         ]
         removed = [e for e in entries if e in scen_set]
-        if removed:
+        if removed and len(entries) - len(removed) < floor:
             remaining = len(entries) - len(removed)
-            if remaining < floor:
-                warnings.append(
-                    f"{list_path}: removing {len(removed)} drops count "
-                    f"{len(entries)} -> {remaining} (< {floor} floor)"
-                )
-    return {k: sorted(set(v)) for k, v in sorted(refs.items())}, warnings
+            warnings.append(
+                f"{list_path}: removing {len(removed)} drops count "
+                f"{len(entries)} -> {remaining} (< {floor} floor)"
+            )
+    return warnings
+
+
+def find_scenario_refs(
+    files: dict[str, str], deleted: set[str], scenarios: list[str]
+) -> tuple[dict[str, list[str]], list[str]]:
+    """Surviving references to retired scenarios plus memcheck/memory-check floors."""
+    if not scenarios:
+        return {}, []
+    refs: dict[str, list[str]] = defaultdict(list)
+    scen_pats = {
+        s: re.compile(rf"(?<![\w-]){re.escape(s)}(?![\w-])") for s in scenarios
+    }
+    timing_paths = {f"migration/ci-scenario-seconds/{s}.json": s for s in scenarios}
+    for path, text in sorted(files.items()):
+        if path in deleted or path in SCAN_EXCLUDE:
+            continue
+        if path in timing_paths:
+            refs[timing_paths[path]].append(path)
+            continue
+        if not path.startswith(("tools/", ".github/")):
+            continue
+        for scen, pat in scen_pats.items():
+            if scen in text and pat.search(text):
+                refs[scen].append(path)
+    return {k: sorted(set(v)) for k, v in sorted(refs.items())}, (
+        _scenario_floor_warnings(files, set(scenarios))
+    )
 
 
 RUST_IMPL_HEAD = re.compile(
     r"^[ \t]*(?:unsafe[ \t]+)?impl(?:<[^>]*>)?[ \t]+(?:[^{]*?\bfor[ \t]+)?([A-Za-z_]\w*)\b"
 )
+RUST_MOD_BLOCK = re.compile(
+    r"^[ \t]*(?:pub(?:\([^)]*\))?[ \t]+)?mod[ \t]+([A-Za-z_]\w*)\b"
+)
 
 
 def _matches_qualifier(
-    path: str, qualifier: str | None, active_impl: str | None
+    path: str, qualifier: str | None, active_impl: str | None, active_mods: list[str]
 ) -> bool:
     """Check whether an item matches an optional `Type::` or `mod::` qualifier."""
     if qualifier is None:
@@ -747,7 +829,31 @@ def _matches_qualifier(
     if qualifier[0].isupper():
         return active_impl == qualifier
     parts = PurePosixPath(path).with_suffix("").parts
-    return qualifier in parts
+    return qualifier in parts or qualifier in active_mods
+
+
+@dataclass
+class _RustScope:
+    depth: int
+    impl_type: str | None
+    mod_name: str | None
+    cfgs: list[str]
+
+
+def _pending_scope_from_line(
+    line: str,
+    pending_impl: str | None,
+    pending_mod: str | None,
+    pending_cfgs: list[str],
+) -> tuple[str | None, str | None, list[str]]:
+    """Detect `impl` or `mod` headers, including multi-line `where` clauses."""
+    impl_m = RUST_IMPL_HEAD.match(line)
+    if impl_m:
+        return impl_m.group(1), None, pending_cfgs
+    mod_m = RUST_MOD_BLOCK.match(line)
+    if mod_m and not line.rstrip().endswith(";"):
+        return None, mod_m.group(1), pending_cfgs
+    return pending_impl, pending_mod, pending_cfgs
 
 
 def _scan_rust_file_for_symbol(
@@ -755,9 +861,11 @@ def _scan_rust_file_for_symbol(
 ) -> list[str]:
     lines = text.splitlines()
     file_cfgs = [ln.strip() for ln in lines[:40] if ln.strip().startswith("#![cfg(")]
+    scopes: list[_RustScope] = []
     pending_cfgs: list[str] = []
-    active_impl: str | None = None
-    impl_depth = 0
+    pending_impl: str | None = None
+    pending_mod: str | None = None
+    brace_depth = 0
     hits: list[str] = []
     for idx, line in enumerate(lines, 1):
         cfg_m = RUST_CFG_ATTR.match(line)
@@ -765,41 +873,38 @@ def _scan_rust_file_for_symbol(
             pending_cfgs.append(f"cfg({cfg_m.group(1)})")
             continue
         stripped = line.strip()
-        if stripped.startswith(("#[", "///")):
+        if stripped.startswith(("#[", "///", "//")):
             continue
-        active_impl, impl_depth, entered = _advance_impl_scope(
-            line, active_impl, impl_depth
+        pending_impl, pending_mod, pending_cfgs = _pending_scope_from_line(
+            line, pending_impl, pending_mod, pending_cfgs
         )
-        if entered:
-            pending_cfgs = []
-            continue
+        active_impl = next(
+            (s.impl_type for s in reversed(scopes) if s.impl_type is not None), None
+        )
+        active_mods = [s.mod_name for s in scopes if s.mod_name is not None]
         item_m = RUST_ITEM_DEF.match(line)
         if (
             item_m
             and item_m.group(3) == target
-            and _matches_qualifier(path, qualifier, active_impl)
+            and _matches_qualifier(path, qualifier, active_impl, active_mods)
         ):
             vis = (item_m.group(1) or "private").strip()
-            cfgs = file_cfgs + pending_cfgs
+            enclosing = [c for s in scopes for c in s.cfgs]
+            cfgs = file_cfgs + enclosing + pending_cfgs
             cfg_str = f" [{', '.join(cfgs)}]" if cfgs else ""
             hits.append(f"{path}:{idx}: {vis} {item_m.group(2)} {target}{cfg_str}")
-        if active_impl is not None and impl_depth <= 0:
-            active_impl = None
-        if stripped:
+        opens, closes = line.count("{"), line.count("}")
+        if opens > 0 and (pending_impl is not None or pending_mod is not None):
+            scopes.append(
+                _RustScope(brace_depth + 1, pending_impl, pending_mod, pending_cfgs)
+            )
+            pending_impl, pending_mod, pending_cfgs = None, None, []
+        brace_depth += opens - closes
+        while scopes and brace_depth < scopes[-1].depth:
+            scopes.pop()
+        if stripped and pending_impl is None and pending_mod is None:
             pending_cfgs = []
     return hits
-
-
-def _advance_impl_scope(
-    line: str, active_impl: str | None, impl_depth: int
-) -> tuple[str | None, int, bool]:
-    if active_impl is None:
-        impl_m = RUST_IMPL_HEAD.match(line)
-        if impl_m and "{" in line:
-            depth = line.count("{") - line.count("}")
-            return (impl_m.group(1) if depth > 0 else None), depth, True
-        return None, 0, False
-    return active_impl, impl_depth + line.count("{") - line.count("}"), False
 
 
 def check_rust_symbols(
@@ -998,29 +1103,48 @@ def _summarize_entities(
     return lines, advisories
 
 
+def _safe_rows(
+    chunks: Mapping[str, object], savegame: ModuleType, cid: str
+) -> dict[int, dict[str, object]] | None:
+    if cid not in chunks:
+        return None
+    try:
+        return savegame.rows(chunks, cid)
+    except (RuntimeError, ValueError, KeyError):
+        return None
+
+
 def summarize_save(path: Path) -> str:
     """Decode a `.sav` file and format planning-relevant state and advisories."""
     from simulation import savegame
 
-    chunks = savegame.parse_save(savegame.uncompressed(path.read_bytes()), str(path))
+    try:
+        chunks = savegame.parse_save(
+            savegame.uncompressed(path.read_bytes()), str(path)
+        )
+    except (RuntimeError, ValueError, savegame.Corrupt) as err:
+        return f"=== {path} ===\n  Unreadable save ({err})"
     lines = [f"=== {path} ==="]
-    maps = (
-        next(iter(savegame.rows(chunks, "MAPS").values()), {})
-        if "MAPS" in chunks
-        else {}
-    )
+    maps_rows = _safe_rows(chunks, savegame, "MAPS")
+    maps = next(iter(maps_rows.values()), {}) if maps_rows else {}
     maph_raw = chunks.get("MAPH", {}).get("raw", b"")
     max_h = max(maph_raw) if maph_raw else None
     lines.append(
         f"  Map: {maps.get('dim_x', '?')}x{maps.get('dim_y', '?')}, "
         f"MAPH max_height={max_h}"
     )
-    if "DATE" in chunks:
-        date = next(iter(savegame.rows(chunks, "DATE").values()), {})
+    date_rows = _safe_rows(chunks, savegame, "DATE")
+    if date_rows:
+        date = next(iter(date_rows.values()), {})
         lines.append(
             f"  Date: raw={date.get('date')} ticks={date.get('tick_counter')} "
             f"pause_mode={date.get('pause_mode')}"
         )
+    if maps_rows is None and "MAPS" in chunks:
+        lines.append(
+            "  Advisories:\n    ! Pre-table save format (table-chunk decoding skipped)"
+        )
+        return "\n".join(lines)
     p_lines, p_adv = _summarize_pats_and_ngrf(chunks, savegame)
     e_lines, e_adv = _summarize_entities(chunks, savegame)
     lines.extend(p_lines)

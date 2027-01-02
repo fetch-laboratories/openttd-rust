@@ -46,15 +46,36 @@ class PlanCheckDeleteTests(unittest.TestCase):
         self.assertEqual(local["src/foo.h"], ["src/bar.h"])
         self.assertEqual(local["tools/simulation/fix.hpp"], ["src/bar.h"])
 
-    def test_surviving_path_refs_skips_rust_comments(self) -> None:
+    def test_surviving_path_refs_cmake_sim_imports_and_dotpaths(self) -> None:
         files = {
             "src/tests/tilearea.cpp": "void f() {}\n",
-            "src/CMakeLists.txt": "add_files(tilearea.cpp)\n",
+            "src/rust/company_adapter.cpp": "void g() {}\n",
+            "src/CMakeLists.txt": "add_files(tilearea.cpp\n rust/company_adapter.cpp)\n",
             "src/tests/CMakeLists.txt": "add_files(tilearea.cpp)\n",
             "rust/openttd-gui/src/new_win.rs": "/// Ported from src/tests/tilearea.cpp\npub fn x() {}\n",
+            "tools/simulation/objectives.py": "def run(): pass\n",
+            "tools/simulation/registry.py": "from . import (\n    gui,\n    objectives,\n)\n",
+            "tools/simulation/other.py": "from .objectives import run\n",
+            ".github/workflows/demo.yml": "name: demo\n",
         }
-        refs = pc.find_surviving_path_refs(files, {"src/tests/tilearea.cpp"})
-        self.assertEqual(refs, {"src/tests/tilearea.cpp": ["src/tests/CMakeLists.txt"]})
+        self.assertEqual(
+            pc.expand_deletions(files, ["./.github/workflows/demo.yml"]),
+            {".github/workflows/demo.yml"},
+        )
+        refs = pc.find_surviving_path_refs(
+            files,
+            {
+                "src/tests/tilearea.cpp",
+                "src/rust/company_adapter.cpp",
+                "tools/simulation/objectives.py",
+            },
+        )
+        self.assertEqual(refs["src/tests/tilearea.cpp"], ["src/tests/CMakeLists.txt"])
+        self.assertEqual(refs["src/rust/company_adapter.cpp"], ["src/CMakeLists.txt"])
+        self.assertEqual(
+            refs["tools/simulation/objectives.py"],
+            ["tools/simulation/other.py", "tools/simulation/registry.py"],
+        )
 
     def test_orphan_delta_catches_free_inclass_alias_static_and_fixture(self) -> None:
         files = {
@@ -166,46 +187,80 @@ class PlanCheckDeleteTests(unittest.TestCase):
         files = {
             "tools/simulation/memcheck.txt": "\n".join(f"scen-{i}" for i in range(10)),
             "tools/simulation/memory-check.txt": "scen-0\nscen-1\n",
-            "tools/test-simulation.py": "assert 'scen-0'\n",
+            "tools/test-simulation.py": "assert 'scen-0'\nassert 'fonts-extra'\n",
+            "migration/ci-scenario-seconds/scen-0.json": "12.345\n",
+            "migration/ci-scenario-seconds/fonts.json": "4.5\n",
         }
-        refs, warns = pc.find_scenario_refs(files, set(), ["scen-0"])
+        refs, warns = pc.find_scenario_refs(files, set(), ["scen-0", "fonts"])
         self.assertEqual(
             refs["scen-0"],
             [
+                "migration/ci-scenario-seconds/scen-0.json",
                 "tools/simulation/memcheck.txt",
                 "tools/simulation/memory-check.txt",
                 "tools/test-simulation.py",
             ],
         )
+        self.assertEqual(refs["fonts"], ["migration/ci-scenario-seconds/fonts.json"])
         self.assertTrue(any("memcheck.txt" in w and "10 -> 9" in w for w in warns))
 
-    def test_check_rust_symbols_respects_qualifier_and_cfg(self) -> None:
+    def test_check_rust_symbols_extern_static_mut_and_enclosing_cfg(self) -> None:
         files = {
             "rust/openttd-kernels/src/strings.rs": (
-                "mod units;\npub mod public_mod;\n"
+                "mod units;\n"
+                "pub mod public_mod;\n"
+                '#[unsafe(no_mangle)]\npub extern "C" fn openttd_rust_demo() {}\n'
+                "pub static mut DEMO_GLOBAL: u32 = 0;\n"
             ),
             "rust/openttd-kernels/src/demo.rs": (
                 '#[cfg(feature = "sdl2")]\n'
                 "pub fn gated_fn() {}\n"
                 "pub struct Alpha;\n"
-                "impl Alpha {\n"
+                '#[cfg(feature = "allegro")]\n'
+                "impl Alpha\n"
+                "where\n"
+                "    Self: Sized,\n"
+                "{\n"
                 "    pub(crate) fn get() {}\n"
                 "}\n"
                 "impl Beta {\n"
                 "    pub fn get() {}\n"
                 "}\n"
+                "#[cfg(test)]\n"
+                "mod tests {\n"
+                "    fn pixels() {}\n"
+                "}\n"
             ),
         }
         res = pc.check_rust_symbols(
-            files, ["strings::units", "Alpha::get", "Gamma::get", "gated_fn"]
+            files,
+            [
+                "strings::units",
+                "openttd_rust_demo",
+                "DEMO_GLOBAL",
+                "Alpha::get",
+                "Gamma::get",
+                "gated_fn",
+                "demo::pixels",
+            ],
         )
         self.assertEqual(
             res["strings::units"],
             ["rust/openttd-kernels/src/strings.rs:1: private mod units"],
         )
         self.assertEqual(
+            res["openttd_rust_demo"],
+            ["rust/openttd-kernels/src/strings.rs:4: pub fn openttd_rust_demo"],
+        )
+        self.assertEqual(
+            res["DEMO_GLOBAL"],
+            ["rust/openttd-kernels/src/strings.rs:5: pub static DEMO_GLOBAL"],
+        )
+        self.assertEqual(
             res["Alpha::get"],
-            ["rust/openttd-kernels/src/demo.rs:5: pub(crate) fn get"],
+            [
+                'rust/openttd-kernels/src/demo.rs:9: pub(crate) fn get [cfg(feature = "allegro")]'
+            ],
         )
         self.assertEqual(res["Gamma::get"], [])
         self.assertEqual(
@@ -213,6 +268,10 @@ class PlanCheckDeleteTests(unittest.TestCase):
             [
                 'rust/openttd-kernels/src/demo.rs:2: pub fn gated_fn [cfg(feature = "sdl2")]'
             ],
+        )
+        self.assertEqual(
+            res["demo::pixels"],
+            ["rust/openttd-kernels/src/demo.rs:16: private fn pixels [cfg(test)]"],
         )
 
     def test_summarize_real_saves(self) -> None:
