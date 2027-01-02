@@ -281,7 +281,7 @@ pub fn update_all_virt_coords(s: &Shared) {
 /// the initialization of the windows and caches quite some bugs had been made. Moving this out
 /// of there is both cleaner and less bug-prone.
 #[expect(unsafe_code, reason = "the process-lifetime station command table")]
-pub(crate) fn initialize_windows_and_caches(a: &Services) {
+fn initialize_windows_and_caches(a: &Services) {
     let s = a.shared();
     let session = a.session();
 

@@ -193,6 +193,16 @@ thread_local! {
         const { std::cell::Cell::new(std::ptr::null()) };
     static ORDERS: std::cell::Cell<*const crate::orders::Leaves> =
         const { std::cell::Cell::new(std::ptr::null()) };
+    static STATIONS: std::cell::RefCell<Option<crate::test_kit::TestStations>> =
+        const { std::cell::RefCell::new(None) };
+    static CATCHMENT: std::cell::Cell<*const crate::station::CatchmentServices> =
+        const { std::cell::Cell::new(std::ptr::null()) };
+    static WORLD_SVC: std::cell::Cell<*const crate::genworld::WorldServices> =
+        const { std::cell::Cell::new(std::ptr::null()) };
+    static TYPE_AVAIL: std::cell::Cell<*const crate::type_availability::Services> =
+        const { std::cell::Cell::new(std::ptr::null()) };
+    static VEHICLE_SVC: std::cell::Cell<*const crate::vehicle::VehicleServices> =
+        const { std::cell::Cell::new(std::ptr::null()) };
 }
 extern "C" fn station_commands() -> *const crate::station_cmd::CommandServicesTable {
     STATION_CMDS.get()
@@ -206,30 +216,292 @@ extern "C" fn company_services() -> *const crate::company::Services {
 extern "C" fn orders() -> *const crate::orders::Leaves {
     ORDERS.get()
 }
+extern "C" fn catchment_services() -> *const crate::station::CatchmentServices {
+    CATCHMENT.get()
+}
+extern "C" fn world_services() -> *const crate::genworld::WorldServices {
+    WORLD_SVC.get()
+}
+extern "C" fn type_availability() -> *const crate::type_availability::Services {
+    TYPE_AVAIL.get()
+}
+extern "C" fn vehicle_services() -> *const crate::vehicle::VehicleServices {
+    VEHICLE_SVC.get()
+}
+extern "C" fn local_company() -> u8 {
+    0
+}
+extern "C" fn null_unwind(
+    _: *mut crate::session::OpenTTDSessionFrame,
+) -> *mut crate::script_instance::ScriptUnwind {
+    std::ptr::null_mut()
+}
+extern "C" fn new_station_at(
+    index: crate::station_type::StationID,
+    tile: crate::tile_type::TileIndex,
+) -> *mut crate::base_station_base::BaseStation {
+    STATIONS.with_borrow_mut(|stations| {
+        stations
+            .as_mut()
+            .expect("fixture station pool")
+            .add(index, |st| crate::base_station_base::set_xy(st, tile))
+    })
+}
 extern "C" fn noop() {}
+extern "C" fn noop_construct_at(_: u8, _: u16, _: u16) {}
+extern "C" fn scripts_disabled() -> bool {
+    false
+}
+extern "C" fn test_revision() -> *const crate::rev::RevisionVariables {
+    use crate::services::ByteSpan;
+    std::ptr::from_ref(crate::test_kit::leak(crate::rev::RevisionVariables {
+        build_date: ByteSpan::EMPTY,
+        content_version: ByteSpan::EMPTY,
+        newgrf_version: 0x1503_0000,
+        revision: ByteSpan::EMPTY,
+        revision_hash: ByteSpan::EMPTY,
+        revision_modified: 0,
+        revision_year: ByteSpan::EMPTY,
+        revision_tagged: 0,
+    }))
+}
 
-/// Helper: bind shared, station, company, vehicle, and afterload service tables for `PSAC` reload.
+/// Build a minimal container-v2 `NewGRF` containing only a count sprite and an Action 8 header
+/// for `grfid`, so `load_new_grf` assigns distinct GRF IDs to the two baseset extra GRFs.
+fn minimal_grf_v2(grfid: [u8; 4]) -> Vec<u8> {
+    let mut bytes = vec![0x00, 0x00];
+    bytes.extend_from_slice(&crate::sprite_file_type::GRF_CONT_V2_SIG);
+    bytes.extend_from_slice(&27_u32.to_le_bytes()); // data_offset = 1 + 9 + 13 + 4
+    bytes.push(0x00); // compression = 0
+    bytes.extend_from_slice(&4_u32.to_le_bytes()); // sprite 0 length
+    bytes.push(0xFF); // pseudo sprite
+    bytes.extend_from_slice(&1_u32.to_le_bytes()); // sprite count = 1
+    bytes.extend_from_slice(&8_u32.to_le_bytes()); // sprite 1 length
+    bytes.push(0xFF); // pseudo sprite
+    bytes.extend_from_slice(&[0x08, 0x08]); // Action 8, version 8
+    bytes.extend_from_slice(&grfid);
+    bytes.extend_from_slice(&[0x00, 0x00]); // empty name + description
+    bytes.extend_from_slice(&0_u32.to_le_bytes()); // info section end
+    bytes.extend_from_slice(&0_u32.to_le_bytes()); // sprite section end
+    bytes
+}
+
+/// Build a minimal container-v2 base GRF with `count` blank `SpriteType::Normal` entries so
+/// `load_string_width_table` resolves ASCII glyph sprites across all font sizes.
+fn blank_sprites_grf_v2(count: u32) -> Vec<u8> {
+    let data_offset = 1 + count * 9 + 4; // compression + count*(4+1+4) + info end
+    let mut bytes = vec![0x00, 0x00];
+    bytes.extend_from_slice(&crate::sprite_file_type::GRF_CONT_V2_SIG);
+    bytes.extend_from_slice(&data_offset.to_le_bytes());
+    bytes.push(0x00); // compression = 0
+    for _ in 0..count {
+        bytes.extend_from_slice(&4_u32.to_le_bytes()); // size = 4
+        bytes.push(0xFD); // container v2 sprite-section reference
+        bytes.extend_from_slice(&1_u32.to_le_bytes()); // missing id -> empty Normal sprite
+    }
+    bytes.extend_from_slice(&0_u32.to_le_bytes()); // info section end
+    // One 1x1 8bpp palette sprite (id = 1) shared by all info entries above.
+    bytes.extend_from_slice(&1_u32.to_le_bytes()); // sprite id = 1
+    bytes.extend_from_slice(&12_u32.to_le_bytes()); // record length
+    bytes.push(0x04); // SpriteComponents::PALETTE, uncompressed
+    bytes.push(0x00); // zoom = Normal (1x)
+    bytes.extend_from_slice(&1_u16.to_le_bytes()); // height = 1
+    bytes.extend_from_slice(&1_u16.to_le_bytes()); // width = 1
+    bytes.extend_from_slice(&0_i16.to_le_bytes()); // x_offs = 0
+    bytes.extend_from_slice(&0_i16.to_le_bytes()); // y_offs = 0
+    bytes.extend_from_slice(&[0x01, 0x00]); // 1 plain pixel (index 0)
+    bytes.extend_from_slice(&0_u32.to_le_bytes()); // sprite section end
+    bytes
+}
+
+/// Install a minimal container-v2 graphics base set and null blitter so `after_load_game`'s
+/// `gfx_load_sprites` completes without external base-set files.
+fn install_empty_baseset() -> (
+    crate::test_kit::TestDir,
+    crate::fileio_func::fixture::TestSearchPaths,
+) {
+    use crate::base_media_base::Set;
+    const EMPTY_GRF_V2: &[u8] = &[
+        0x00, 0x00, b'G', b'R', b'F', 0x82, 0x0D, 0x0A, 0x1A, 0x0A, 0x05, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    ];
+    let dir = crate::test_kit::TestDir::new();
+    let paths = crate::fileio_func::fixture::TestSearchPaths::new(&[&dir]);
+    dir.write("baseset/base.grf", &blank_sprites_grf_v2(700));
+    dir.write("baseset/empty.grf", EMPTY_GRF_V2);
+    dir.write("baseset/OPENTTD.GRF", &minimal_grf_v2(*b"\xFFOT\x00"));
+    dir.write("baseset/extra.grf", &minimal_grf_v2(*b"3931"));
+    let mut set = crate::base_media_graphics::GraphicsSet::new();
+    set.blitter = crate::base_media_graphics::BlitterType::BLT_8BPP;
+    for file in &mut set.base.files {
+        file.filename = crate::industrytype::NativeVec::from_vec(b"empty.grf".to_vec());
+    }
+    set.base.files[crate::base_media_graphics::GraphicsFileType::GFT_BASE.index()].filename =
+        crate::industrytype::NativeVec::from_vec(b"base.grf".to_vec());
+    set.base.files[crate::base_media_graphics::GraphicsFileType::GFT_EXTRA.index()].filename =
+        crate::industrytype::NativeVec::from_vec(b"extra.grf".to_vec());
+    crate::base_media_graphics::GraphicsSet::media().use_new_set(set);
+    crate::gfxinit::testing::select("null");
+    (dir, paths)
+}
+
+/// An empty engine `PoolCore` binding whose `clean` is a no-op during `setup_engines`.
+fn empty_engine_pool() -> *const *mut crate::pool::PoolCore {
+    use crate::pool::{NativeOps, PoolConfig, PoolCore};
+    use crate::test_tables::{unreachable2, unreachable3};
+    let core = Box::into_raw(PoolCore::new(
+        PoolConfig {
+            max_size: 1,
+            growth_step: 1,
+            cache: false,
+            item_size: 1,
+            assertions: false,
+        },
+        NativeOps {
+            context: std::ptr::null_mut(),
+            allocate: unreachable2,
+            deallocate: unreachable3,
+            set_index: unreachable3,
+            destroy: unreachable2,
+            post_destructor: unreachable2,
+        },
+    ));
+    std::ptr::from_ref(crate::test_kit::leak(core))
+}
+
+/// Helper: install `gfxinit`/`newgrf_loading` and build the session and afterload tables.
+fn wire_grf_and_session(
+    shared: &'static crate::services::Services,
+    comp_id: &'static crate::company_identity::Services,
+    company_svc: &'static crate::company::Services,
+    vehicle_svc: &'static crate::vehicle::VehicleServices,
+) -> (
+    &'static crate::session::Services,
+    crate::afterload::sequence::Services,
+) {
+    use crate::test_kit::leak;
+
+    let empty_pool = crate::test_tables::NO_VEHICLES;
+    let station_world = leak(crate::station_service::World {
+        shared,
+        ..crate::station_service::World::TEST_TABLE
+    });
+    let schedule_svc = leak(crate::linkgraph_schedule::Services {
+        graphs: leak(crate::linkgraph::live::Services {
+            pool: empty_pool,
+            shared,
+            ..crate::test_tables::LINK_GRAPHS
+        }),
+        shared,
+        stations: station_world,
+        ..crate::linkgraph_schedule::Services::TEST_TABLE
+    });
+    let engine_caps = leak(crate::engine_capabilities::Services {
+        pool: empty_pool,
+        shared,
+        vehicles: vehicle_svc,
+        ..crate::engine_capabilities::TEST_TABLE
+    });
+    TYPE_AVAIL.set(leak(crate::type_availability::Services {
+        capabilities: engine_caps,
+        identity: comp_id,
+        shared,
+    }));
+    VEHICLE_SVC.set(vehicle_svc);
+    let engine_loader = leak(crate::engine_loading::Services {
+        capabilities: engine_caps,
+        construct_at: noop_construct_at,
+        identity: comp_id,
+        pool: empty_engine_pool(),
+        shared,
+        ..crate::engine_loading::Services::TEST_TABLE
+    });
+    let engine_svc = leak(crate::engine::Services {
+        capabilities: engine_caps,
+        company: company_svc,
+        shared,
+        ..crate::engine::Services::TEST_TABLE
+    });
+    let town_leaves = leak(crate::town::Leaves {
+        houses: leak(crate::town::house::HouseServices {
+            commands: &crate::test_tables::COMMANDS,
+            cost: &crate::test_kit::FAKE_COMMAND_COSTS,
+        }),
+        ..crate::town::Leaves::TEST_TABLE
+    });
+    let house_resolver = leak(crate::town::resolver::ResolverServices {
+        shared,
+        towns: town_leaves,
+    });
+    let objects_svc = leak(crate::objects::ObjectServices {
+        command: std::ptr::null(),
+        company: company_svc,
+        cost: &crate::test_kit::FAKE_COMMAND_COSTS,
+        resolver: std::ptr::null(),
+        shared,
+        towns: town_leaves,
+    });
+    crate::gfxinit::testing::install(&crate::gfxinit::testing::table(), shared, |grf| {
+        grf.engine = engine_loader;
+        grf.engines = engine_svc;
+        grf.houses = house_resolver;
+        grf.objects = objects_svc;
+    });
+    let session_svc = leak(crate::session::Services {
+        company: company_svc,
+        engines: engine_loader,
+        schedule: schedule_svc,
+        script_unwind: null_unwind,
+        scripts_enabled: scripts_disabled,
+        shared,
+        station: station_world,
+        town: town_leaves,
+        world: world_services,
+        ..crate::session::Services::TEST_TABLE
+    });
+    let afterload_svc = crate::afterload::sequence::Services {
+        road: &crate::road_cmd::RoadCommandServices::TEST_TABLE,
+        session: session_svc,
+        show_script_debug_window_if_script_error: noop,
+        vehicles: vehicle_svc,
+    };
+    (session_svc, afterload_svc)
+}
+
+/// Helper: bind shared, station, company, vehicle, graphics, and afterload service tables for
+/// end-to-end `chunks::load_chunks` + `chunks::fix_pointers` + `after_load_game`.
 fn wire_afterload_tables(
     map: &crate::map_func::fixture::TestMap,
     companies: &crate::test_kit::TestCompanies,
 ) -> (
     &'static crate::services::Services,
+    &'static crate::session::Services,
     crate::afterload::sequence::Services,
 ) {
     use crate::test_kit::leak;
 
     crate::viewport::testing::bind();
     crate::window::installed::install(&TEST_WINDOWS);
+    crate::engine_loading::reset_to_default_mapping();
     let shared = leak(*map.shared());
-    ORDERS.set(leak(crate::orders::Leaves {
+    CATCHMENT.set(leak(crate::station::CatchmentServices {
+        shared,
+        ..crate::station::CatchmentServices::TEST_TABLE
+    }));
+    let empty_pool = crate::test_tables::NO_VEHICLES;
+    let orders_svc = leak(crate::orders::Leaves {
+        pool: empty_pool,
         scheduler: leak(crate::vehicle::scheduler::SchedulerServices {
-            pool: crate::test_tables::NO_VEHICLES,
+            pool: empty_pool,
             shared,
             ..crate::vehicle::scheduler::SchedulerServices::TEST_TABLE
         }),
         ..crate::test_tables::ORDERS
-    }));
+    });
+    ORDERS.set(orders_svc);
+    WORLD_SVC.set(leak(crate::genworld::WorldServices::TEST_TABLE));
     let vehicle_svc = leak(crate::vehicle::VehicleServices {
+        engine_pool: empty_pool,
         orders,
         ..crate::test_tables::VEHICLE
     });
@@ -255,38 +527,51 @@ fn wire_afterload_tables(
             ..crate::test_tables::COMMANDS
         }),
         cost: &crate::test_kit::FAKE_COMMAND_COSTS,
+        new_station_at,
         shared,
         ..crate::test_tables::STATION_COMMANDS
     }));
-    let session_svc = leak(crate::session::Services {
-        company: company_svc,
-        shared,
-        ..crate::session::Services::TEST_TABLE
-    });
-    let afterload_svc = crate::afterload::sequence::Services {
-        road: &crate::road_cmd::RoadCommandServices::TEST_TABLE,
-        session: session_svc,
-        show_script_debug_window_if_script_error: noop,
-        vehicles: vehicle_svc,
-    };
-    (shared, afterload_svc)
+    let (session_svc, afterload_svc) =
+        wire_grf_and_session(shared, comp_id, company_svc, vehicle_svc);
+    (shared, session_svc, afterload_svc)
 }
 
-/// Helper: seed four persistent storages, commit permanent values, write uncommitted test-mode
-/// changes, save `PSAC`, and verify immediate live rollback before pool teardown.
-fn seed_and_save_four_storages(
-    codec: &TestCodec,
+/// Helper: seed four persistent storages attached to town/industry/airport owners, commit
+/// permanent values, write uncommitted test-mode changes, save `CITY`/`INDY`/`STNN`/`PSAC`
+/// into one chunk stream, and verify immediate live rollback before pool teardown.
+#[expect(
+    unsafe_code,
+    reason = "attaches and clears test PSA pointers on live fixture pool records"
+)]
+fn seed_and_save_owner_and_psac_chunks(
+    sl_services: &super::super::OpenTTDSaveLoadServices,
     storages: &TestStorages,
+    town: *mut crate::town::Town,
+    ind: *mut crate::industry::record::Industry,
+    st: *mut crate::base_station_base::BaseStation,
     tiles: [crate::tile_type::TileIndex; 3],
 ) -> Vec<u8> {
+    use super::super::industry_sl::INDY;
+    use super::super::station_sl::STNN;
+    use super::super::town_sl::CITY;
+    use crate::industrytype::NativeVec;
     use crate::newgrf::GrfSpecFeature;
-    use crate::newgrf_storage::{PersistentStorageMode, switch_mode};
+    use crate::newgrf_storage::{PersistentStorageID, PersistentStorageMode, switch_mode};
+    use crate::station_base::Airport;
 
     let [t_tile, i_tile, a_tile] = tiles;
     let ps0 = storages.add(0x3931_0001, GrfSpecFeature::GSF_FAKE_TOWNS, t_tile.base());
     let ps1 = storages.add(0x3931_0002, GrfSpecFeature::GSF_FAKE_TOWNS, t_tile.base());
     let ps2 = storages.add(0x3931_0003, GrfSpecFeature::GSF_INDUSTRIES, i_tile.base());
     let ps3 = storages.add(0x3931_0004, GrfSpecFeature::GSF_AIRPORTS, a_tile.base());
+    let [p0, p1, p2, p3] =
+        [0, 1, 2, 3].map(|i| STORAGE_POOL.get(PersistentStorageID::from_base(i)));
+    // SAFETY: Live test records receive live pool pointers before chunk serialization.
+    unsafe {
+        (*town).psa_list = NativeVec::from_vec(vec![p0, p1]);
+        (*ind).psa = p2;
+    }
+    Airport::set_psa(st, p3);
 
     switch_mode(PersistentStorageMode::PSM_ENTER_GAMELOOP, true);
     for (ps, pos, val) in [
@@ -304,9 +589,18 @@ fn seed_and_save_four_storages(
         assert_eq!(ps.get_value(pos), tmp);
     }
 
-    let (status, saved) = codec.save(&PSAC);
-    assert_eq!(status, Ok(()));
-    assert_eq!(&saved[..4], b"PSAC");
+    let mut stream = Vec::new();
+    for handler in [
+        &CITY as &'static dyn super::super::chunks::RustChunkHandler,
+        &INDY,
+        &STNN,
+        &PSAC,
+    ] {
+        let (status, chunk) = TestCodec::save_with(sl_services, handler);
+        assert_eq!(status, Ok(()));
+        stream.extend_from_slice(&chunk);
+    }
+    stream.extend_from_slice(&0_u32.to_be_bytes());
     // Immediate live rollback check before pool teardown (`storage-console.inc:269-271`).
     assert_eq!(
         (
@@ -319,7 +613,13 @@ fn seed_and_save_four_storages(
     );
     switch_mode(PersistentStorageMode::PSM_LEAVE_TESTMODE, true);
     switch_mode(PersistentStorageMode::PSM_LEAVE_GAMELOOP, true);
-    saved
+    // SAFETY: Clear owner pointers before cleaning pools ahead of reload.
+    unsafe {
+        (*town).psa_list = NativeVec::new();
+        (*ind).psa = std::ptr::null_mut();
+    }
+    Airport::set_psa(st, std::ptr::null_mut());
+    stream
 }
 
 /// Helper: verify the four reloaded storages hold their expected `(grfid, feature, tile, value)`.
@@ -358,78 +658,97 @@ fn assert_identified_storages(
     );
 }
 
-/// `PSAC::save` calls `clear_changes` before writing (rolling back uncommitted test-mode writes
-/// immediately in the live arrays as well as on disk), reloads committed values cleanly, resolves
-/// town/industry/airport storage pointers through the production `CITY`/`INDY`/`STNN` chunk
-/// `fix_pointers` handlers, and restores `(feature, tile)` metadata through production
-/// `afterload::sequence::initialize_windows_and_caches`.
-#[test]
-#[expect(
-    unsafe_code,
-    reason = "exercises production saveload fixups and afterload dispatch across test pools"
-)]
-fn psac_save_clears_uncommitted_changes_and_reload_identifies_all_four_owners() {
-    use super::super::chunks::RustChunkHandler;
-    use super::super::industry_sl::INDY;
-    use super::super::station_sl::STNN;
-    use super::super::town_sl::CITY;
-    use super::super::{OpenTTDSaveLoadServices, SaveLoadAction};
-    use crate::afterload::sequence::initialize_windows_and_caches;
-    use crate::industry::record::fixture::TestIndustries;
-    use crate::industrytype::NativeVec;
-    use crate::map_func::fixture::TestMap;
-    use crate::newgrf::GrfSpecFeature;
-    use crate::newgrf_storage::PersistentStorageID;
+/// Helper: populate one town, industry, and airport station on `tiles` and place the airport
+/// tile on the map for the end-to-end save/reload test.
+fn seed_owner_entities(
+    shared: &crate::services::Services,
+    towns: &crate::town::record::fixture::TestTowns,
+    industries: &crate::industry::record::fixture::TestIndustries,
+    tiles: [crate::tile_type::TileIndex; 3],
+) -> (
+    *mut crate::town::Town,
+    *mut crate::industry::record::Industry,
+    *mut crate::base_station_base::BaseStation,
+) {
     use crate::station_base::Airport;
-    use crate::test_kit::{TestCompanies, TestStations};
-    use crate::tile_type::TileIndex;
+    use crate::station_type::StationID;
     use crate::tilearea::TileArea;
-    use crate::town::record::fixture::TestTowns;
 
-    crate::type_registry::reset_types();
-    crate::airport_definitions::reset_airports();
-    let codec = TestCodec::new(SaveLoadVersion::SAVEGAME_VERSION);
-    let storages = TestStorages::new();
-    let towns = TestTowns::new();
-    let industries = TestIndustries::new();
-    let mut stations = TestStations::new();
-    let companies = TestCompanies::new();
-    let map = TestMap::new(6, 6).with_shared(|sh| {
-        sh.movement = &crate::test_tables::MOVEMENT;
-        sh.station_pool = stations.slot();
-        sh.station_commands = station_commands;
-        sh.company_identity = company_identity;
+    let [t_tile, i_tile, a_tile] = tiles;
+    let town = towns.add_at(0, |t| {
+        t.xy = t_tile;
+        t.townnametype = crate::strings_type::SPECSTR_TOWNNAME_START.base() as u16;
     });
-    let (shared, afterload_svc) = wire_afterload_tables(&map, &companies);
-
-    let [t_tile, i_tile, a_tile] =
-        [10 * 64 + 10, 12 * 64 + 12, 14 * 64 + 14].map(TileIndex::from_base);
-    let town = towns.add_at(0, |t| t.xy = t_tile);
-    let ind = industries.add_at(0, |i| i.location.tile = i_tile);
-    let st = stations.add(crate::station_type::StationID::from_base(0), |s| {
-        crate::base_station_base::set_xy(s, a_tile);
-        Airport::set_area(
-            s,
-            TileArea {
-                tile: a_tile,
-                w: 1,
-                h: 1,
-            },
-        );
+    let ind = industries.add_at(0, |i| {
+        i.location.tile = i_tile;
+        i.town = town;
+    });
+    let owner = crate::company_type::Owner::from_base(0);
+    let st = STATIONS.with_borrow_mut(|s| {
+        s.as_mut().unwrap().add(StationID::from_base(0), |s| {
+            crate::base_station_base::set_owner(s, owner);
+            crate::base_station_base::set_xy(s, a_tile);
+            crate::base_station_base::set_town(s, town);
+            Airport::set_area(
+                s,
+                TileArea {
+                    tile: a_tile,
+                    w: 1,
+                    h: 1,
+                },
+            );
+        })
     });
     crate::map_func::World::new(shared).make_airport(
         a_tile,
-        crate::company_type::Owner::OWNER_NONE,
-        crate::station_type::StationID::from_base(0),
+        owner,
+        StationID::from_base(0),
         0,
         crate::water_map::WaterClass::Invalid,
     );
+    (town, ind, st)
+}
 
-    let saved = seed_and_save_four_storages(&codec, &storages, [t_tile, i_tile, a_tile]);
+/// Helper: load the saved chunk stream through `chunks::load_chunks` + `chunks::fix_pointers` +
+/// `afterload::sequence::after_load_game`, verifying resolved owner pointers and `(feature, tile)`.
+#[expect(
+    unsafe_code,
+    reason = "reads reloaded town, industry and storage pool slots after production saveload dispatch"
+)]
+fn reload_and_verify_owner_storages(
+    shared: &crate::services::Services,
+    sl_services: &super::super::OpenTTDSaveLoadServices,
+    session_svc: &'static crate::session::Services,
+    afterload_svc: &crate::afterload::sequence::Services,
+    saved_stream: &[u8],
+    tiles: [crate::tile_type::TileIndex; 3],
+) {
+    use super::super::SaveLoadAction;
+    use super::super::chunks::{fix_pointers, load_chunks};
+    use crate::afterload::sequence::after_load_game;
+    use crate::base_station_base::Station;
+    use crate::industry::INDUSTRY_POOL;
+    use crate::industrytype::NativeVec;
+    use crate::newgrf::GrfSpecFeature;
+    use crate::newgrf_storage::PersistentStorageID;
+    use crate::session::Session;
+    use crate::station_base::Airport;
+    use crate::station_type::StationID;
+    use crate::tile_type::TileIndex;
+    use crate::town::TOWN_POOL;
 
-    STORAGE_POOL.clean();
-    let loaded = codec.load(&PSAC, &saved[4..]);
-    assert_eq!(loaded.status, Ok(()));
+    let loaded = TestCodec::read_with(
+        sl_services,
+        SaveLoadAction::SLA_LOAD,
+        saved_stream,
+        load_chunks,
+    );
+    assert_eq!(
+        (loaded.status, loaded.unread),
+        (Ok(()), 0),
+        "load_chunks error: {}",
+        String::from_utf8_lossy(&loaded.error)
+    );
     assert_eq!(STORAGE_POOL.num_items(), 4);
 
     let reloaded = [0, 1, 2, 3].map(|i| {
@@ -443,41 +762,105 @@ fn psac_save_clears_uncommitted_changes_and_reload_identifies_all_four_owners() 
         (ptr, r)
     });
 
-    // Seed raw 1-based storage indices, fix pointers through CITY/INDY/STNN, and dispatch afterload.
-    // SAFETY: Test-owned town, industry, and station records live for this call.
-    unsafe {
-        (*town).psa_list = NativeVec::from_vec(vec![
-            std::ptr::without_provenance_mut(1),
-            std::ptr::without_provenance_mut(2),
-        ]);
-        (*ind).psa = std::ptr::without_provenance_mut(3);
-    }
-    Airport::set_psa(st, std::ptr::without_provenance_mut(4));
-
-    let sl_services = OpenTTDSaveLoadServices {
-        shared,
-        ..codec.services()
-    };
-    let fixed = TestCodec::read_with(&sl_services, SaveLoadAction::SLA_PTRS, &[], |sv| {
-        CITY.fix_pointers(sv)?;
-        INDY.fix_pointers(sv)?;
-        STNN.fix_pointers(sv)
-    });
+    let fixed = TestCodec::read_with(sl_services, SaveLoadAction::SLA_PTRS, &[], fix_pointers);
     assert_eq!(fixed.status, Ok(()));
-    // SAFETY: Live test records.
-    let (town_psas, ind_psa) = unsafe { ((*town).psa_list.as_slice().to_vec(), (*ind).psa) };
+    let reloaded_town = TOWN_POOL.get(crate::town_type::TownID::from_base(0));
+    let reloaded_ind = INDUSTRY_POOL.get(crate::industry_type::IndustryID::from_base(0));
+    let reloaded_st = Station::get(shared, StationID::from_base(0));
+    // SAFETY: Live reloaded records.
+    let (town_psas, ind_psa) = unsafe {
+        (
+            (*reloaded_town).psa_list.as_slice().to_vec(),
+            (*reloaded_ind).psa,
+        )
+    };
     assert_eq!(town_psas, vec![reloaded[0].0, reloaded[1].0]);
     assert_eq!(ind_psa, reloaded[2].0);
-    assert_eq!(Airport::psa(st), reloaded[3].0);
+    assert_eq!(Airport::psa(reloaded_st), reloaded[3].0);
 
-    crate::town::spatial::rebuild_town_kdtree(shared);
-    initialize_windows_and_caches(&afterload_svc);
-    assert_identified_storages(reloaded, [t_tile, i_tile, a_tile]);
+    let session = Session::new(session_svc, std::ptr::null_mut());
+    crate::gamelog::reset();
+    super::super::control::set_savegame_type(super::super::SavegameType::SGT_OTTD);
+    crate::gamelog::start_action(crate::gamelog_internal::GamelogActionType::GLAT_LOAD);
+    let Ok(()) = after_load_game(afterload_svc, &session) else {
+        panic!("after_load_game failed on reloaded owner and PSAC chunks");
+    };
+    crate::gamelog::stop_action();
+    assert_identified_storages(reloaded, tiles);
     // Clear owner pointers before pool teardown.
     // SAFETY: As above.
     unsafe {
-        (*town).psa_list = NativeVec::new();
-        (*ind).psa = std::ptr::null_mut();
+        (*reloaded_town).psa_list = NativeVec::new();
+        (*reloaded_ind).psa = std::ptr::null_mut();
     }
-    Airport::set_psa(st, std::ptr::null_mut());
+    Airport::set_psa(reloaded_st, std::ptr::null_mut());
+}
+
+/// `PSAC::save` calls `clear_changes` before writing (rolling back uncommitted test-mode writes
+/// immediately in the live arrays as well as on disk); reloading the saved `CITY`/`INDY`/`STNN`/
+/// `PSAC` chunk stream through production `chunks::load_chunks`, `chunks::fix_pointers`, and
+/// `afterload::sequence::after_load_game` resolves all owner storage pointers and identifies
+/// `(feature, tile)` for towns, industries, and airports.
+#[test]
+fn psac_save_clears_uncommitted_changes_and_reload_identifies_all_four_owners() {
+    use super::super::OpenTTDSaveLoadServices;
+    use crate::company_type::CompanyID;
+    use crate::industry::INDUSTRY_POOL;
+    use crate::industry::record::fixture::TestIndustries;
+    use crate::map_func::fixture::TestMap;
+    use crate::station_type::StationID;
+    use crate::test_kit::{TestCompanies, TestStations};
+    use crate::tile_type::TileIndex;
+    use crate::town::TOWN_POOL;
+    use crate::town::record::fixture::TestTowns;
+
+    crate::type_registry::reset_types();
+    crate::airport_definitions::reset_airports();
+    let codec = TestCodec::new(SaveLoadVersion::SAVEGAME_VERSION);
+    let (storages, towns, industries) =
+        (TestStorages::new(), TestTowns::new(), TestIndustries::new());
+    let stations = TestStations::new();
+    let station_slot = stations.slot();
+    STATIONS.set(Some(stations));
+    let mut companies = TestCompanies::new();
+    companies.add(CompanyID::from_base(0), |_| {});
+    let map = TestMap::new(6, 6).with_shared(|sh| {
+        sh.local_company = local_company;
+        sh.movement = &crate::test_tables::MOVEMENT;
+        sh.revision = test_revision;
+        sh.station_pool = station_slot;
+        sh.station_commands = station_commands;
+        sh.station_catchment = catchment_services;
+        sh.company_identity = company_identity;
+        sh.type_availability = type_availability;
+        sh.vehicles = vehicle_services;
+    });
+    let (_baseset_dir, _baseset_paths) = install_empty_baseset();
+    let (shared, session_svc, afterload_svc) = wire_afterload_tables(&map, &companies);
+
+    let tiles = [10 * 64 + 10, 12 * 64 + 12, 14 * 64 + 14].map(TileIndex::from_base);
+    let (town, ind, st) = seed_owner_entities(shared, &towns, &industries, tiles);
+    let sl_services = OpenTTDSaveLoadServices {
+        orders: ORDERS.get(),
+        schedule: session_svc.schedule,
+        shared,
+        ..codec.services()
+    };
+    let saved_stream =
+        seed_and_save_owner_and_psac_chunks(&sl_services, &storages, town, ind, st, tiles);
+
+    TOWN_POOL.clean();
+    INDUSTRY_POOL.clean();
+    STATIONS.with_borrow_mut(|s| s.as_mut().unwrap().remove(StationID::from_base(0)));
+    STORAGE_POOL.clean();
+
+    reload_and_verify_owner_storages(
+        shared,
+        &sl_services,
+        session_svc,
+        &afterload_svc,
+        &saved_stream,
+        tiles,
+    );
+    STATIONS.set(None);
 }
