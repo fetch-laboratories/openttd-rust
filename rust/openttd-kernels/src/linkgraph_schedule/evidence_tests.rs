@@ -287,8 +287,6 @@ extern "C" fn frame_end(_: *mut crate::session::Frame, _: *mut crate::session::F
 extern "C" fn no() -> bool {
     false
 }
-/// `_settings_game.construction.command_pause_level`: the strictest level, which still
-/// admits a server setting command such as `CMD_PAUSE`.
 /// The company table that a pause change asks for the network.
 extern "C" fn company() -> *const crate::company::Services {
     session().company
@@ -457,6 +455,7 @@ fn install_with(not_reached: crate::services_assert::NotReached) -> InstallGuard
     // The workers read the map's dimensions.
     crate::map_func::fixture::without_tiles(6, 1 << 12, true);
     settings_game().linkgraph.set(SETTINGS);
+    // The strictest level, which still admits a server setting command such as `CMD_PAUSE`.
     settings_game()
         .construction
         .command_pause_level
