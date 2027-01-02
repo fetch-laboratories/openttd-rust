@@ -349,11 +349,7 @@ fn assert_versions_0_to_8(shared: &crate::services::Services) {
         let info = decode_info(shared, &wire);
         assert_eq!(info.server_name.as_slice(), b"", "V{bad}");
         assert_eq!(
-            (
-                info.ticks_playing,
-                info.grfconfig.len(),
-                info.compatibility.is_compatible()
-            ),
+            (info.ticks_playing, info.grfconfig.len(), info.compatible),
             (0, 0, false),
             "V{bad}"
         );
@@ -379,7 +375,7 @@ fn assert_versions_0_to_8(shared: &crate::services::Services) {
                 info.map_height,
                 info.dedicated,
                 info.landscape,
-                info.compatibility.version_compatible(),
+                info.version_compatible,
             ),
             (true, 25, 7, 4, 512, 1024, true, LandscapeType::Arctic, true),
             "V{version}"
@@ -400,7 +396,7 @@ fn assert_versions_0_to_8(shared: &crate::services::Services) {
         );
         if version >= 4 {
             assert_eq!(
-                (info.grfconfig.len(), info.compatibility.is_compatible()),
+                (info.grfconfig.len(), info.compatible),
                 (4, false),
                 "V{version}"
             );
@@ -416,7 +412,7 @@ fn assert_versions_0_to_8(shared: &crate::services::Services) {
             }
         } else {
             assert_eq!(
-                (info.grfconfig.len(), info.compatibility.is_compatible()),
+                (info.grfconfig.len(), info.compatible),
                 (0, true),
                 "V{version}"
             );
@@ -555,7 +551,7 @@ fn assert_clamping_and_revision_cases(shared: &crate::services::Services) {
         (
             long.server_name.len(),
             long.server_revision.len(),
-            long.compatibility.version_compatible()
+            long.version_compatible
         ),
         (NETWORK_NAME_LENGTH - 1, NETWORK_REVISION_LENGTH - 1, false)
     );
@@ -591,7 +587,7 @@ fn assert_clamping_and_revision_cases(shared: &crate::services::Services) {
             }
             .encode(),
         );
-        assert_eq!(info.compatibility.version_compatible(), expected);
+        assert_eq!(info.version_compatible, expected);
     }
 }
 

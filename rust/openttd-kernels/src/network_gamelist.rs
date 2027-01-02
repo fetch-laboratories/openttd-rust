@@ -19,7 +19,7 @@ use crate::game_state::GameState;
 use crate::industrytype::NativeVec;
 use crate::landscape_type::LandscapeType;
 use crate::network_config::NETWORK_DEFAULT_PORT;
-use crate::network_game_info::{GameCompatibility, NetworkGameInfo};
+use crate::network_game_info::NetworkGameInfo;
 use crate::network_internal::{network_rebuild_host_list, update_network_game_window};
 use crate::newgrf_config::{self, FindGRFConfigMode, GRFConfigFlag, GRFConfigList, GRFStatus};
 use crate::raw_field::record_accessors;
@@ -151,22 +151,10 @@ impl NetworkGameRef {
         @public get landscape: LandscapeType;
         /// Version of the gamescript.
         @public get gamescript_version: i32;
-        /// Revision and `NewGRF` compatibility with our client.
-        @private get compatibility: GameCompatibility;
-    }
-}
-
-impl NetworkGameRef {
-    /// Can we connect to this server or not? (based on `server_revision`)
-    #[must_use]
-    pub fn version_compatible(self) -> bool {
-        self.compatibility().version_compatible()
-    }
-
-    /// Can we connect to this server or not? (based on `server_revision` and `grf_match`)
-    #[must_use]
-    pub fn compatible(self) -> bool {
-        self.compatibility().is_compatible()
+        /// Can we connect to this server or not? (based on `server_revision`)
+        @public get version_compatible: bool;
+        /// Can we connect to this server or not? (based on `server_revision` _and_ `grf_match`)
+        @public get compatible: bool;
     }
 }
 
@@ -318,9 +306,7 @@ pub(crate) fn network_after_newgrf_scan() {
         // SAFETY: The module's contract: nothing below reaches the item but through this borrow.
         let info = unsafe { &mut (*item).info };
         /* Reset compatibility state */
-        if info.compatibility.version_compatible() {
-            info.compatibility = GameCompatibility::Compatible;
-        }
+        info.compatible = info.version_compatible;
 
         for &mut c in &mut info.grfconfig {
             // SAFETY: The list's elements are live configs, and none is one of `_all_grfs`.
@@ -344,9 +330,7 @@ pub(crate) fn network_after_newgrf_scan() {
                 c.status = GRFStatus::GCS_NOT_FOUND;
 
                 /* If we miss a file, we're obviously incompatible. */
-                if info.compatibility.version_compatible() {
-                    info.compatibility = GameCompatibility::MissingNewGRFs;
-                }
+                info.compatible = false;
             }
         }
     }

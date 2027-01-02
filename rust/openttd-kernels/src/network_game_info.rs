@@ -123,34 +123,13 @@ impl NewGRFSerializationType {
     const NST_END: Self = Self(3);
 }
 
-/// Client compatibility with a game server (`version_compatible` and `compatible`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum GameCompatibility {
-    /// Server revision is incompatible with our client.
-    Incompatible,
-    /// Server revision matches, but one or more `NewGRF`s are missing.
-    MissingNewGRFs,
-    /// Server revision and all `NewGRF`s match.
-    Compatible,
-}
-
-impl GameCompatibility {
-    /// Whether the server's revision matches our client (`version_compatible`).
-    #[must_use]
-    pub const fn version_compatible(self) -> bool {
-        !matches!(self, Self::Incompatible)
-    }
-
-    /// Whether both the server's revision and its `NewGRF`s match our client (`compatible`).
-    #[must_use]
-    pub const fn is_compatible(self) -> bool {
-        matches!(self, Self::Compatible)
-    }
-}
-
 /// `NetworkGameInfo`: the game information that is sent from the server to the clients, with
 /// extra information only required at the client side. `NetworkServerGameInfo`, the server's
-/// own, is the same record, whose compatibility field nothing reads.
+/// own, is the same record, whose last two fields nothing reads.
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "matches original NetworkGameInfo wire/client fields"
+)]
 pub struct NetworkGameInfo {
     /// List of `NewGRF` files used
     pub grfconfig: GRFConfigList,
@@ -188,8 +167,10 @@ pub struct NetworkGameInfo {
     pub gamescript_version: i32,
     /// Name of the gamescript.
     pub gamescript_name: NativeVec<u8>,
-    /// Revision and `NewGRF` compatibility with our client.
-    pub compatibility: GameCompatibility,
+    /// Can we connect to this server or not? (based on `server_revision`)
+    pub version_compatible: bool,
+    /// Can we connect to this server or not? (based on `server_revision` _and_ `grf_match`
+    pub compatible: bool,
 }
 
 impl NetworkGameInfo {
@@ -214,7 +195,8 @@ impl NetworkGameInfo {
             landscape: LandscapeType::Temperate,
             gamescript_version: 0,
             gamescript_name: NativeVec::new(),
-            compatibility: GameCompatibility::Incompatible,
+            version_compatible: false,
+            compatible: false,
         }
     }
 }
@@ -372,20 +354,15 @@ pub(crate) unsafe fn check_game_compatibility(s: &Services, ngi: *mut NetworkGam
     // borrow is of one field, and nothing changes that field meanwhile.
     unsafe {
         /* Check if we are allowed on this server based on the revision-check. */
-        if !is_network_compatible_version(s, &(*ngi).server_revision) {
-            (*ngi).compatibility = GameCompatibility::Incompatible;
-            return;
-        }
+        (*ngi).version_compatible = is_network_compatible_version(s, &(*ngi).server_revision);
+        (*ngi).compatible = (*ngi).version_compatible;
+
         /* Check if we have all the GRFs on the client-system too. */
-        let missing = (*ngi)
-            .grfconfig
-            .iter()
-            .any(|&c| (*c).status == GRFStatus::GCS_NOT_FOUND);
-        (*ngi).compatibility = if missing {
-            GameCompatibility::MissingNewGRFs
-        } else {
-            GameCompatibility::Compatible
-        };
+        for &c in &(*ngi).grfconfig {
+            if (*c).status == GRFStatus::GCS_NOT_FOUND {
+                (*ngi).compatible = false;
+            }
+        }
     }
 }
 
