@@ -94,9 +94,7 @@ def authorize(talk: "Talk") -> list[str]:
     return talk.console(server, KEYS_LOG)
 
 
-def seen(
-    peer: "Peer", start_line: int, start_pkt: int
-) -> tuple[list[str], list[str]]:
+def seen(peer: "Peer", start_line: int, start_pkt: int) -> tuple[list[str], list[str]]:
     """What the peer received and logged from these positions on."""
     if peer.packet_log is None:
         raise RuntimeError(f"{peer.folder.name}: no packet log attached")
@@ -195,7 +193,9 @@ def leave(
     # The console also sends its lines on the clients that leave, in packets before the answer.
     issuer.wait_packet_match(
         "rcon ban reply",
-        lambda entry: entry.kind == SERVER_RCON and b"Banned 2 client(s).\0" in entry.data,
+        lambda entry: (
+            entry.kind == SERVER_RCON and b"Banned 2 client(s).\0" in entry.data
+        ),
         after=ban_cursor,
     )
     connect(talk, None, (SERVER_BANNED, 1))

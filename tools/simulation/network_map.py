@@ -118,9 +118,7 @@ def transfers(peer: "Peer") -> list[tuple[int, list[int]]]:
             size = struct.unpack_from("<I", entry.data, 1)[0]
         elif entry.kind == MAP_DONE:
             if size is None or lengths is None:
-                raise RuntimeError(
-                    f"{peer.folder.name}: a map end without its size"
-                )
+                raise RuntimeError(f"{peer.folder.name}: a map end without its size")
             found.append((size, lengths))
             lengths = None
     return found

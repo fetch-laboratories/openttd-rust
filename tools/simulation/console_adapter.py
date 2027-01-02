@@ -64,9 +64,7 @@ def console_adapter(
     folder.mkdir(parents=True, exist_ok=True)
     commands = json.loads((build / "compile_commands.json").read_text())
     # Any source that both games compile serves, for the options of its command.
-    entry = next(
-        item for item in commands if item["file"].endswith("/src/openttd.cpp")
-    )
+    entry = next(item for item in commands if item["file"].endswith("/src/openttd.cpp"))
     compile_args = shlex.split(entry["command"])
     compile_args[compile_args.index("-o") + 1] = str(folder / f"{kind}.o")
     compile_args[compile_args.index("-c") + 1] = str(source)

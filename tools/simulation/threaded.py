@@ -4,7 +4,6 @@
 import argparse
 import json
 import os
-import re
 import subprocess
 import sys
 import time
@@ -116,7 +115,9 @@ def check(scenario: Scenario, run: Run) -> None:
         )
     }
     for company in core.rows(state, "PLYR").values():
-        if any(company[field] != expected for field, expected in expected_limits.items()):
+        if any(
+            company[field] != expected for field, expected in expected_limits.items()
+        ):
             raise RuntimeError("wrong company landscaping limits in exit save")
     if not (run["dir"] / "console.log").is_file():
         raise RuntimeError("missing console log")

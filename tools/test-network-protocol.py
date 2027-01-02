@@ -17,7 +17,7 @@ from collections.abc import Generator
 from pathlib import Path
 from unittest.mock import patch
 
-from simulation import core, crypto_peer, network_protocol, network_proxy, savegame
+from simulation import crypto_peer, network_protocol, network_proxy, savegame
 from simulation.network_protocol import Peer, StepExpired
 from simulation.network_proxy import PacketLog, ProxySet, ProxyTarget
 
@@ -217,7 +217,9 @@ class PacketWaitTests(unittest.TestCase):
             peer.attach_packet_log(log)
             log.record("issuer", "s2c", bytes((20, 0x7B, 0x01, 0, 0)))
             log.record("issuer", "s2c", bytes((26, 0xA0, 0x01, 0, 0, 0xA0, 0x01, 0, 0)))
-            log.record("issuer", "s2c", bytes((32, 3, 1, 0, 0, 0, 0)) + b"server to all\0")
+            log.record(
+                "issuer", "s2c", bytes((32, 3, 1, 0, 0, 0, 0)) + b"server to all\0"
+            )
             self.assertEqual(peer.count_packets(32), 1)
             self.assertEqual(peer.count_packets(20), 1)
             self.assertEqual(peer.wait_packet(32), 2)
@@ -238,7 +240,9 @@ class PacketWaitTests(unittest.TestCase):
             peer = peers.start("issuer", "status = CONNECTING")
             log = PacketLog()
             peer.attach_packet_log(log)
-            threading.Timer(0.05, log.record, args=("issuer", "s2c", bytes((23,)))).start()
+            threading.Timer(
+                0.05, log.record, args=("issuer", "s2c", bytes((23,)))
+            ).start()
             self.assertEqual(peer.wait_packet(23), 0)
 
         with stubs() as peers:
@@ -264,7 +268,9 @@ class SessionTests(unittest.TestCase):
                 name = folder.name
                 peer = peers.start(name, texts[name])
                 if name == "server":
-                    (folder / "openttd.cfg").write_text("[version]\nversion_number = 1F380000\n")
+                    (folder / "openttd.cfg").write_text(
+                        "[version]\nversion_number = 1F380000\n"
+                    )
                 return peer
 
             with (
@@ -367,14 +373,19 @@ class CompareMixedSavesTests(unittest.TestCase):
             extra_client = root / "extra.sav"
             self._write_save(extra_client, [row0, row1_ok], b"TEST\x00\x00\x00\x01\x42")
             with self.assertRaisesRegex(RuntimeError, "semantic worlds differ"):
-                network_protocol.compare_mixed_saves(server, extra_client, load_tick=298286)
+                network_protocol.compare_mixed_saves(
+                    server, extra_client, load_tick=298286
+                )
 
             # Wrong tick, wrong action type, extra action[1], wrong slver, or extra GLOG[2] all fail.
             bad_cases = (
                 ("wrong-tick", [row0, self._glog_row(1, 999, [(1, 295)])]),
                 ("wrong-at", [row0, self._glog_row(2, 298286, [(1, 295)])]),
                 ("wrong-ct", [row0, self._glog_row(1, 298286, [(2, 295)])]),
-                ("extra-action", [row0, self._glog_row(1, 298286, [(1, 295), (1, 295)])]),
+                (
+                    "extra-action",
+                    [row0, self._glog_row(1, 298286, [(1, 295), (1, 295)])],
+                ),
                 ("wrong-slver", [row0, self._glog_row(1, 298286, [(1, 296)])]),
                 ("extra-row", [row0, row1_ok, row1_ok]),
             )
@@ -383,7 +394,9 @@ class CompareMixedSavesTests(unittest.TestCase):
                     bad = root / f"{label}.sav"
                     self._write_save(bad, rows)
                     with self.assertRaises(RuntimeError):
-                        network_protocol.compare_mixed_saves(server, bad, load_tick=298286)
+                        network_protocol.compare_mixed_saves(
+                            server, bad, load_tick=298286
+                        )
 
 
 def _wire_frame(payload: bytes, cipher: crypto_peer.Aead | None = None) -> bytes:
@@ -429,7 +442,9 @@ class NetworkProxyTests(unittest.TestCase):
         client_secret = bytes(range(50, 82))
 
         server_sock.sendall(
-            _wire_frame(bytes((network_proxy.AUTH_REQUEST, method)) + server_pub + server_nonce)
+            _wire_frame(
+                bytes((network_proxy.AUTH_REQUEST, method)) + server_pub + server_nonce
+            )
         )
         req = _read_wire_frame(client_sock)
         self.assertEqual(req[0], network_proxy.AUTH_REQUEST)
@@ -523,7 +538,9 @@ class NetworkProxyTests(unittest.TestCase):
         # MAP_DONE is recorded in s2c immediately and held until release_map_done().
         server.sendall(_wire_frame(bytes((network_proxy.MAP_DONE,)), s_send))
         deadline = time.monotonic() + 2.0
-        while proxy.s2c.count(network_proxy.MAP_DONE) < 1 and time.monotonic() < deadline:
+        while (
+            proxy.s2c.count(network_proxy.MAP_DONE) < 1 and time.monotonic() < deadline
+        ):
             time.sleep(0.01)
         self.assertEqual(proxy.s2c.count(network_proxy.MAP_DONE), 1)
         client.settimeout(0.1)
@@ -531,13 +548,17 @@ class NetworkProxyTests(unittest.TestCase):
             client.recv(16)
         client.settimeout(5.0)
         proxy.release_map_done(lambda: False, 2.0)
-        self.assertEqual(_read_wire_frame(client, c_recv), bytes((network_proxy.MAP_DONE,)))
+        self.assertEqual(
+            _read_wire_frame(client, c_recv), bytes((network_proxy.MAP_DONE,))
+        )
 
         # Command injection encrypts and delivers PACKET_CLIENT_COMMAND to the server.
         sent = proxy.inject_client_command(0, 63, b"Protocol574_0\0", 14)
         self.assertEqual(_read_wire_frame(server, s_recv), sent)
         self.assertEqual(proxy.c2s.packets(network_proxy.CLIENT_COMMAND), [sent])
-        self.assertEqual(proxies.server_log.packets(network_proxy.CLIENT_COMMAND), [sent])
+        self.assertEqual(
+            proxies.server_log.packets(network_proxy.CLIENT_COMMAND), [sent]
+        )
 
     def test_step_one_prearmed_drain_probe_and_corrupt_hold(self) -> None:
         listener, port = self._start_server()
@@ -564,9 +585,12 @@ class NetworkProxyTests(unittest.TestCase):
         # Pre-arm STEP_ONE(5) BEFORE server sends coalesced frames 5, 6, 7.
         proxy.arm_sync_gate(5)
         batch = b"".join(
-            _wire_frame(bytes((network_proxy.SERVER_FRAME,)) + struct.pack("<I", f), s_send)
+            _wire_frame(
+                bytes((network_proxy.SERVER_FRAME,)) + struct.pack("<I", f), s_send
+            )
             + _wire_frame(
-                bytes((network_proxy.SERVER_SYNC,)) + struct.pack("<II", f, 0x100 + f), s_send
+                bytes((network_proxy.SERVER_SYNC,)) + struct.pack("<II", f, 0x100 + f),
+                s_send,
             )
             for f in (5, 6, 7)
         )
@@ -617,11 +641,16 @@ class NetworkProxyTests(unittest.TestCase):
         # Switch to CORRUPT_AND_HOLD: frame 8's seed is inverted and frame 9 stays held.
         proxy.arm_corrupt_sync(8)
         server.sendall(
-            _wire_frame(bytes((network_proxy.SERVER_FRAME,)) + struct.pack("<I", 8), s_send)
-            + _wire_frame(
-                bytes((network_proxy.SERVER_SYNC,)) + struct.pack("<II", 8, 0x12345678), s_send
+            _wire_frame(
+                bytes((network_proxy.SERVER_FRAME,)) + struct.pack("<I", 8), s_send
             )
-            + _wire_frame(bytes((network_proxy.SERVER_FRAME,)) + struct.pack("<I", 9), s_send)
+            + _wire_frame(
+                bytes((network_proxy.SERVER_SYNC,)) + struct.pack("<II", 8, 0x12345678),
+                s_send,
+            )
+            + _wire_frame(
+                bytes((network_proxy.SERVER_FRAME,)) + struct.pack("<I", 9), s_send
+            )
         )
         self.assertEqual(proxy.wait_corrupted_frame(None, 2.0), 8)
         self.assertEqual(
@@ -659,7 +688,9 @@ class NetworkProxyTests(unittest.TestCase):
         self.addCleanup(server.close)
         server.sendall(_wire_frame(bytes((network_proxy.MAP_DONE,))))
         deadline = time.monotonic() + 2.0
-        while proxy.s2c.count(network_proxy.MAP_DONE) < 1 and time.monotonic() < deadline:
+        while (
+            proxy.s2c.count(network_proxy.MAP_DONE) < 1 and time.monotonic() < deadline
+        ):
             time.sleep(0.01)
         started = time.monotonic()
         self.assertEqual(proxies.close(2.0), [])

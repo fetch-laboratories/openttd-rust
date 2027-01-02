@@ -670,9 +670,7 @@ def session_steps(
     events = subscribe(run)
     assert run.proxies is not None
     client_proxy = run.proxies.add("client")
-    client = start_client(
-        binary, folder / "client", client_proxy.port, timeout, env
-    )
+    client = start_client(binary, folder / "client", client_proxy.port, timeout, env)
     client.attach_proxy(client_proxy)
     run.peers.append(client)
     client_id = client_join(run, events)
@@ -1476,10 +1474,14 @@ def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
     folder = job.out / NAME / "input"
     net_preload = preload.net_preload(job.out, job.env, is_sanitized=core.sanitized())
     closed, services = network_protocol.closed_services()
-    run_env = job.env | services | {
-        "LD_PRELOAD": net_preload,
-        "OPENTTD_NET_LOOPBACK": "1",
-    }
+    run_env = (
+        job.env
+        | services
+        | {
+            "LD_PRELOAD": net_preload,
+            "OPENTTD_NET_LOOPBACK": "1",
+        }
+    )
     # Each session waits out a game month at the game's own speed, nearly idle, so the
     # two builds' sessions run side by side.
     with closed, ThreadPoolExecutor(len(core.ROLES)) as pool:

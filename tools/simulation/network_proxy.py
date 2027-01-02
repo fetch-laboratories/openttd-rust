@@ -89,11 +89,7 @@ class PacketLog:
 
     def packets(self, kind: int, start: int = 0) -> list[bytes]:
         with self._lock:
-            return [
-                entry.data
-                for entry in self._entries[start:]
-                if entry.kind == kind
-            ]
+            return [entry.data for entry in self._entries[start:] if entry.kind == kind]
 
     def has_match(
         self, predicate: Callable[[PacketEntry], bool], start: int = 0
@@ -344,7 +340,12 @@ class PeerProxy:
         if self._target.server_revision is None:
             return payload
         rev, newgrf_version = self._target.server_revision
-        return bytes((CLIENT_JOIN,)) + rev.encode() + b"\0" + struct.pack("<I", newgrf_version)
+        return (
+            bytes((CLIENT_JOIN,))
+            + rev.encode()
+            + b"\0"
+            + struct.pack("<I", newgrf_version)
+        )
 
     def _handle_c2s_auth_response(self, conn: _RelayConn, payload: bytes) -> bytes:
         with conn.lock:
@@ -432,7 +433,9 @@ class PeerProxy:
             conn.pending_down_keys = None
             conn.pending_up_keys = None
             if down_keys is None or up_keys is None:
-                raise RuntimeError(f"{self.name}: ENABLE_ENCRYPTION without verified keys")
+                raise RuntimeError(
+                    f"{self.name}: ENABLE_ENCRYPTION without verified keys"
+                )
             # Install c2s-side ciphers before delivering ENABLE_ENCRYPTION to the client so the
             # c2s thread is guaranteed to see them before the client sends its first encrypted packet.
             conn.down_recv_cipher = crypto_peer.Aead(down_keys[0], nonce)
@@ -481,7 +484,10 @@ class PeerProxy:
             if nxt is None:
                 return None
             batch.append(nxt)
-            if nxt[0] == SERVER_SYNC and struct.unpack_from("<I", nxt, 1)[0] == target_frame:
+            if (
+                nxt[0] == SERVER_SYNC
+                and struct.unpack_from("<I", nxt, 1)[0] == target_frame
+            ):
                 return batch
         return None
 
@@ -730,7 +736,9 @@ class PeerProxy:
         deadline = time.monotonic() + 30.0
         conn = self._active_conn
         if conn is None:
-            raise RuntimeError(f"{self.name}: no active connection for command injection")
+            raise RuntimeError(
+                f"{self.name}: no active connection for command injection"
+            )
         if not conn.encrypted_ready.wait(max(0.0, deadline - time.monotonic())):
             raise TimeoutError(f"{self.name}: connection did not enable encryption")
         payload = (

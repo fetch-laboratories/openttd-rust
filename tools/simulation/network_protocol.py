@@ -367,9 +367,7 @@ class Peer:
                     line = self.received[position]
                     if failure is not None and failure.search(line):
                         self.reveal(position + 1)
-                        raise RuntimeError(
-                            f"{self.folder.name}: {line} before {what}"
-                        )
+                        raise RuntimeError(f"{self.folder.name}: {line} before {what}")
                     position += 1
                 found = 0
                 for index, entry in enumerate(log.snapshot(after), after):
@@ -751,7 +749,11 @@ class Site:
                 (CMD_CLONE_VEHICLE, struct.pack("<IIB", self.depot, self.vehicle, 1), 0)
             )
             out.append(
-                (CMD_PLACE_SIGN, struct.pack("<I", tile) + self.sign.encode() + b"\0", 0)
+                (
+                    CMD_PLACE_SIGN,
+                    struct.pack("<I", tile) + self.sign.encode() + b"\0",
+                    0,
+                )
             )
             out.append(
                 (
@@ -1036,7 +1038,9 @@ def await_stop_save(peer: Peer) -> None:
     deadline = time.monotonic() + peer.step
     while True:
         with peer.condition:
-            bad = next((line for line in peer.received if SYNC_ERROR.search(line)), None)
+            bad = next(
+                (line for line in peer.received if SYNC_ERROR.search(line)), None
+            )
             ended = peer.ended
         if bad:
             raise RuntimeError(f"{peer.folder.name}: {bad}")
@@ -1136,7 +1140,9 @@ def check_callbacks(builders: tuple[Peer, Peer], sites: list[Site]) -> int:
     count = 0
     for peer in builders:
         is_issuer = peer.folder.name == "issuer"
-        places = (paused.places if is_issuer else []) + live[builders.index(peer)].places
+        places = (paused.places if is_issuer else []) + live[
+            builders.index(peer)
+        ].places
         expected = [(CMD_RENAME, 0)] * (24 if is_issuer else 0) + [
             (CMD_ROAD_DEPOT, place) for place in places
         ]
@@ -1146,18 +1152,28 @@ def check_callbacks(builders: tuple[Peer, Peer], sites: list[Site]) -> int:
             cmd = struct.unpack_from("<H", item.payload, 1)[0]
             if item.callback != 0:
                 if item.callback != CALLBACK_CONSTRUCTION_OTHER or not item.own:
-                    raise RuntimeError(f"{peer.folder.name}: unexpected callback {item}")
-                tile = struct.unpack_from("<I", item.payload, 7)[0] if cmd == CMD_ROAD_DEPOT else 0
+                    raise RuntimeError(
+                        f"{peer.folder.name}: unexpected callback {item}"
+                    )
+                tile = (
+                    struct.unpack_from("<I", item.payload, 7)[0]
+                    if cmd == CMD_ROAD_DEPOT
+                    else 0
+                )
                 found.append((cmd, tile))
             elif cmd in (CMD_RENAME, CMD_ROAD_DEPOT) and item.own:
                 raise RuntimeError(f"{peer.folder.name}: missing callback on own {cmd}")
         if found != expected:
-            raise RuntimeError(f"{peer.folder.name}: callback envelopes {found} != {expected}")
+            raise RuntimeError(
+                f"{peer.folder.name}: callback envelopes {found} != {expected}"
+            )
         count += len(found)
     return count
 
 
-def compare_mixed_saves(server_save: Path, client_save: Path, *, load_tick: int) -> None:
+def compare_mixed_saves(
+    server_save: Path, client_save: Path, *, load_tick: int
+) -> None:
     """Compare server and mixed-build client `stop.sav`: identical except for the client's
     single `GLOG[1]` `GLAT_LOAD` / `GLCT_REVISION` row recording its own revision."""
     diffs = core.compare_saves(server_save, client_save, stats=core.empty_stats())
@@ -1741,10 +1757,14 @@ def prepare(scenario: Scenario, job: core.Job, result: Result) -> Scenario:
     saves: dict[str, Path] = {}
     summaries: dict[str, Summary] = {}
     closed, services = closed_services()
-    run_env = job.env | services | {
-        "LD_PRELOAD": net_preload,
-        "OPENTTD_NET_LOOPBACK": "1",
-    }
+    run_env = (
+        job.env
+        | services
+        | {
+            "LD_PRELOAD": net_preload,
+            "OPENTTD_NET_LOOPBACK": "1",
+        }
+    )
     with closed:
         for role in core.ROLES:
             saves[role], summaries[role] = session(

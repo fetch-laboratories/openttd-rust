@@ -199,7 +199,9 @@ class Check(unittest.TestCase):
             for flag in (0, 1, 0)
         ]
         self.assertEqual(ref_masked, cand_masked)
-        self.assertTrue(all(item.startswith("06") and "<revision>" in item for item in ref_masked))
+        self.assertTrue(
+            all(item.startswith("06") and "<revision>" in item for item in ref_masked)
+        )
         run = complete()
         run["steps"]["game-info"]["packets"]["peer"] = ref_masked
         self.assertEqual(admin.missing(run), [])
