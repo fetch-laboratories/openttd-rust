@@ -107,23 +107,30 @@ uint8_t GetNetworkCallbackIndex(CommandCallback *callback)
 }
 
 /**
- * Call a native CommandCallbackData callback (CcAI or CcGame) with what Rust hands it.
- * @tparam Tcb Index into the callback list.
+ * Call the native CommandCallbackData callback at index Tcb when it matches index.
+ * @tparam Tcb Index into _callback_tuple, used for both the match and the lookup.
+ * @param index Runtime callback index from Rust.
  * @param cmd The command that was executed.
  * @param result The result of the executed command.
  * @param args The packed arguments of the command.
  * @param results The packed results of the command.
+ * @return True if index matched Tcb and the callback ran.
  */
 template <size_t Tcb>
-static void CallDataCallback(Commands cmd, const CommandCost &result, OpenTTDByteSpan args, OpenTTDByteSpan results)
+static bool TryDataCallback(uint8_t index, Commands cmd, const CommandCost &result, OpenTTDByteSpan args, OpenTTDByteSpan results)
 {
+	if (index != Tcb) return false;
 	std::span<const uint8_t> args_span{args.data, args.size};
 	std::span<const uint8_t> results_span{results.data, results.size};
 	std::get<Tcb>(_callback_tuple)(cmd, result, CommandDataBuffer(args_span.begin(), args_span.end()), CommandDataBuffer(results_span.begin(), results_span.end()));
+	return true;
 }
 
+static constexpr size_t CC_AI_INDEX = 18;
+static constexpr size_t CC_GAME_INDEX = 24;
 static_assert(_callback_tuple_size == 28); // network_command.rs CALLBACKS
-static_assert(std::get<18>(_callback_tuple) == &CcAI && std::get<24>(_callback_tuple) == &CcGame);
+static_assert(std::get<CC_AI_INDEX>(_callback_tuple) == &CcAI);
+static_assert(std::get<CC_GAME_INDEX>(_callback_tuple) == &CcGame);
 
 #ifdef SILENCE_GCC_FUNCTION_POINTER_CAST
 #	pragma GCC diagnostic pop
@@ -136,10 +143,9 @@ const OpenTTDNetworkCommandServices &GetRustNetworkCommandServices() noexcept
 	static const OpenTTDNetworkCommandServices services{
 		.company = &GetRustCompanyServices(),
 		.native_callback = [](uint8_t index, uint8_t cmd, const CommandCost *result, OpenTTDByteSpan args, OpenTTDByteSpan results) noexcept {
-			switch (index) {
-				case 18: CallDataCallback<18>(static_cast<Commands>(cmd), *result, args, results); break;
-				case 24: CallDataCallback<24>(static_cast<Commands>(cmd), *result, args, results); break;
-				default: NOT_REACHED();
+			if (!TryDataCallback<CC_AI_INDEX>(index, static_cast<Commands>(cmd), *result, args, results) &&
+					!TryDataCallback<CC_GAME_INDEX>(index, static_cast<Commands>(cmd), *result, args, results)) {
+				NOT_REACHED();
 			}
 		},
 		.network = []() noexcept { return &GetRustNetworkFrameServices(); },
