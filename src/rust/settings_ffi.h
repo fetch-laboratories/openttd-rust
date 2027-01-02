@@ -24,7 +24,5 @@ int32_t openttd_rust_setting_read(const OpenTTDSettingDesc &sd, const void *obje
 /** Null where no setting has the name. */
 const OpenTTDSettingDesc *openttd_rust_setting_from_name(OpenTTDByteSpan name);
 uint8_t openttd_rust_set_int_setting(const OpenTTDSettingDesc &sd, int32_t value, uint8_t force_newgame);
-/* The functions of settings_func.h. */
-void openttd_rust_save_to_config();
 }
 #endif /* RUST_SETTINGS_FFI_H */

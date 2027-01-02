@@ -156,10 +156,3 @@ pub(crate) fn network_background_udp_loop() {
         }
     }
 }
-
-/// `NetworkUDPSearchGame` for C++.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "an export C++ calls by name")]
-pub extern "C" fn openttd_rust_network_udp_search_game() {
-    network_udp_search_game();
-}

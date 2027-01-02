@@ -123,53 +123,50 @@ impl NewGRFSerializationType {
     const NST_END: Self = Self(3);
 }
 
-crate::abi::shared_records! {
-    fn abi_record;
-    /// `NetworkGameInfo`: the game information that is sent from the server to the clients, with
-    /// extra information only required at the client side. `NetworkServerGameInfo`, the server's
-    /// own, is the same record, whose last two fields nothing reads.
-    "NetworkGameInfo" ["network_game_info"] => pub struct NetworkGameInfo {
-        /// List of `NewGRF` files used
-        pub grfconfig: GRFConfigList => "GRFConfigList",
-        /// When the game started.
-        pub calendar_start: CalendarDate => "TimerGameCalendar::Date",
-        /// Current calendar date.
-        pub calendar_date: CalendarDate => "TimerGameCalendar::Date",
-        /// Amount of ticks the game has been running unpaused.
-        pub ticks_playing: u64,
-        /// Map width
-        pub map_width: u16,
-        /// Map height
-        pub map_height: u16,
-        /// Server name
-        pub server_name: NativeVec<u8> => "RustText",
-        /// The version number the server is using (e.g.: 'r304' or 0.5.0)
-        pub server_revision: NativeVec<u8> => "RustText",
-        /// Is this a dedicated server?
-        pub dedicated: bool,
-        /// Is this server passworded?
-        pub use_password: bool,
-        /// Current count of clients on server
-        pub clients_on: u8,
-        /// Max clients allowed on server
-        pub clients_max: u8,
-        /// How many started companies do we have
-        pub companies_on: u8,
-        /// Max companies allowed on server
-        pub companies_max: u8,
-        /// How many spectators do we have?
-        pub spectators_on: u8,
-        /// The used landscape
-        pub landscape: LandscapeType => "LandscapeType",
-        /// Version of the gamescript.
-        pub gamescript_version: i32,
-        /// Name of the gamescript.
-        pub gamescript_name: NativeVec<u8> => "RustText",
-        /// Can we connect to this server or not? (based on `server_revision`)
-        pub version_compatible: bool,
-        /// Can we connect to this server or not? (based on `server_revision` _and_ `grf_match`
-        pub compatible: bool,
-    }
+/// `NetworkGameInfo`: the game information that is sent from the server to the clients, with
+/// extra information only required at the client side. `NetworkServerGameInfo`, the server's
+/// own, is the same record, whose last two fields nothing reads.
+pub struct NetworkGameInfo {
+    /// List of `NewGRF` files used
+    pub grfconfig: GRFConfigList,
+    /// When the game started.
+    pub calendar_start: CalendarDate,
+    /// Current calendar date.
+    pub calendar_date: CalendarDate,
+    /// Amount of ticks the game has been running unpaused.
+    pub ticks_playing: u64,
+    /// Map width
+    pub map_width: u16,
+    /// Map height
+    pub map_height: u16,
+    /// Server name
+    pub server_name: NativeVec<u8>,
+    /// The version number the server is using (e.g.: 'r304' or 0.5.0)
+    pub server_revision: NativeVec<u8>,
+    /// Is this a dedicated server?
+    pub dedicated: bool,
+    /// Is this server passworded?
+    pub use_password: bool,
+    /// Current count of clients on server
+    pub clients_on: u8,
+    /// Max clients allowed on server
+    pub clients_max: u8,
+    /// How many started companies do we have
+    pub companies_on: u8,
+    /// Max companies allowed on server
+    pub companies_max: u8,
+    /// How many spectators do we have?
+    pub spectators_on: u8,
+    /// The used landscape
+    pub landscape: LandscapeType,
+    /// Version of the gamescript.
+    pub gamescript_version: i32,
+    /// Name of the gamescript.
+    pub gamescript_name: NativeVec<u8>,
+    /// Can we connect to this server or not? (based on `server_revision`)
+    pub version_compatible: bool,
+    /// Can we connect to this server or not? (based on `server_revision` _and_ `grf_match`
+    pub compatible: bool,
 }
 
 impl NetworkGameInfo {

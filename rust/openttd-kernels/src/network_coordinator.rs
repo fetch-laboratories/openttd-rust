@@ -1525,13 +1525,6 @@ pub(crate) fn shutdown() {
     drop(unsafe { socket().replace(ended) });
 }
 
-/// `_network_coordinator_client.GetListing()` for C++.
-#[expect(unsafe_code, reason = "exports the shim under its C name")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_network_coordinator_get_listing() {
-    get_listing();
-}
-
 #[cfg(test)]
 mod tests {
     use super::{is_idle, is_throttled, is_update_due};

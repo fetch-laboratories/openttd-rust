@@ -451,7 +451,6 @@
     "rust/openttd-kernels/src/network_content.rs | fn new_packet | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [1],
     "rust/openttd-kernels/src/network_content.rs | fn on_receive_data | allow_attributes | 4a33eacd5fa65f2b2e28": [1, 1],
     "rust/openttd-kernels/src/network_content.rs | fn on_receive_data | allow_attributes_without_reason | 4a33eacd5fa65f2b2e28": [1, 1],
-    "rust/openttd-kernels/src/network_content.rs | fn openttd_rust_content_request_ids | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [1],
     "rust/openttd-kernels/src/network_content.rs | fn parse_response_line | allow_attributes | 4a33eacd5fa65f2b2e28": [1, 1, 1, 1],
     "rust/openttd-kernels/src/network_content.rs | fn parse_response_line | allow_attributes_without_reason | 4a33eacd5fa65f2b2e28": [1, 1, 1, 1],
     "rust/openttd-kernels/src/network_content.rs | fn parse_response_line | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [1],

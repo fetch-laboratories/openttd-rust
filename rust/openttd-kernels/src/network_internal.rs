@@ -18,11 +18,10 @@ use crate::industrytype::NativeVec;
 use crate::language::current_text_dir;
 use crate::network::{network_available, network_dedicated, network_server, networking};
 use crate::network_base::ClientInfoRef;
-use crate::network_gamelist::{self, NetworkGame, NetworkGameRef, network_game_list_add_item};
+use crate::network_gamelist::{self, NetworkGameRef, network_game_list_add_item};
 use crate::network_type::{NetworkAction, NetworkErrorCode};
 use crate::openttd::{PauseMode, PauseModes, SwitchMode};
 use crate::os_abstraction::system::AF_UNSPEC;
-use crate::services::ByteSpan;
 use crate::settings_type::settings_client;
 use crate::strings::get_string_with_params;
 use crate::strings_func::{get_encoded_string, get_string};
@@ -249,41 +248,6 @@ pub fn network_host_list() -> Vec<Vec<u8>> {
     // SAFETY: The game-state mutex serializes the list; the borrow ends with the copy.
     let hosts = unsafe { &*NETWORK_HOST_LIST.get() };
     hosts.iter().map(|host| host.as_slice().to_vec()).collect()
-}
-
-/// `NetworkQueryServer` for C++.
-///
-/// # Safety
-/// `connection_string` is readable for the call.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "an export C++ calls by name")]
-pub unsafe extern "C" fn openttd_rust_network_query_server(connection_string: ByteSpan) {
-    // SAFETY: The caller's contract.
-    network_query_server(unsafe { connection_string.bytes() });
-}
-
-/// `NetworkAddServer` for C++.
-///
-/// # Safety
-/// `connection_string` is readable for the call.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "an export C++ calls by name")]
-pub unsafe extern "C" fn openttd_rust_network_add_server(
-    connection_string: ByteSpan,
-    manually: bool,
-    never_expire: bool,
-) -> *mut NetworkGame {
-    // SAFETY: The caller's contract.
-    let connection_string = unsafe { connection_string.bytes() };
-    network_add_server(connection_string, manually, never_expire)
-        .map_or(std::ptr::null_mut(), NetworkGameRef::as_ptr)
-}
-
-/// `NetworkRebuildHostList` for C++.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "an export C++ calls by name")]
-pub extern "C" fn openttd_rust_network_rebuild_host_list() {
-    network_rebuild_host_list();
 }
 
 /// List of possible network errors, used by `PACKET_SERVER_ERROR` and `PACKET_CLIENT_ERROR`.

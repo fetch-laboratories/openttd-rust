@@ -1,8 +1,8 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 //! `ClientNetworkContentSocketHandler` of `network_content.cpp`, and `core/tcp_content.cpp`: the
 //! metadata, the dependencies, the requests, the download and its files, the packets and the HTTP
-//! transfers. Rust windows register [`ContentWindowCallbacks`]; `Callback::Native` remains for the
-//! kept `#736` fixture (`tools/simulation/network-content-fixture.hpp`).
+//! transfers. Rust windows register [`ContentWindowCallbacks`]; the console registers
+//! `Callback::Console`.
 //!
 //! The process-wide state is borrowed only inside [`with`]; every callback runs after that borrow
 //! ends, because sockets, callbacks and errors can reenter these entries. The socket is a static of
@@ -24,7 +24,7 @@ use crate::fileio_func::tar;
 use crate::fileio_func::{fio_get_directory, fio_remove};
 use crate::fileio_type::{Searchpath, Subdirectory};
 use crate::fios::has_scenario;
-use crate::game_state::{GameState, ServiceSlot};
+use crate::game_state::GameState;
 use crate::gfx_type::TextColour;
 use crate::http::{self, HttpCallback};
 use crate::industrytype::NativeVec;
@@ -43,7 +43,7 @@ use crate::os_abstraction::system::AF_UNSPEC;
 use crate::packet::{self, State as PacketState};
 use crate::script_info::ScriptInfoKind;
 use crate::script_scanner::has_script;
-use crate::services::{ffi_slice, ffi_slice_mut};
+use crate::services::ffi_slice;
 use crate::services_assert::{native_assert, native_check};
 use crate::session::{Frame, Services as Session};
 use crate::stdio::FileHandle;
@@ -70,11 +70,6 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 /// Whether `zlib` is compiled in (`WITH_ZLIB`), required for content downloads.
 pub const HAS_ZLIB: bool = cfg!(feature = "zlib");
-
-/// The `ContentCallback` of a C++ fixture (`#736`).
-pub struct ContentCallback {
-    _private: [u8; 0],
-}
 
 /// Callbacks of a Rust content window (`ContentCallback`).
 #[derive(Debug)]
@@ -107,8 +102,6 @@ impl ContentWindowCallbacks {
 enum Callback {
     /// A Rust window.
     Window(WindowRef, &'static ContentWindowCallbacks),
-    /// A native fixture callback (`#736`).
-    Native(*mut ContentCallback),
     /// `ConsoleContentCallback`.
     Console,
 }
@@ -117,7 +110,6 @@ impl PartialEq for Callback {
     fn eq(&self, other: &Self) -> bool {
         match (*self, *other) {
             (Self::Window(a, _), Self::Window(b, _)) => a == b,
-            (Self::Native(a), Self::Native(b)) => a == b,
             (Self::Console, Self::Console) => true,
             _ => false,
         }
@@ -176,34 +168,6 @@ impl HasContent {
             Self::Scenario => has_scenario(ci, md5sum),
         }
     }
-}
-
-crate::abi::service_table! {
-    fn abi_service_table;
-    /// The callbacks of the C++ windows.
-    "OpenTTDContentServices" ["network_content"] => pub struct Services {
-        pub complete: extern "C" fn(*mut ContentCallback, u32),
-        pub connect: extern "C" fn(*mut ContentCallback, bool),
-        pub disconnect: extern "C" fn(*mut ContentCallback),
-        pub progress: extern "C" fn(*mut ContentCallback, *const ContentInfo, i32),
-        pub receive: extern "C" fn(*mut ContentCallback, *const ContentInfo),
-    }
-}
-
-/// The bound table; C++ binds it before `main`.
-static SERVICES: ServiceSlot<Services> = ServiceSlot::null();
-
-#[expect(unsafe_code, reason = "a reference to the bound table")]
-fn services() -> &'static Services {
-    // SAFETY: The table that C++ binds lives for the process.
-    unsafe { SERVICES.table() }
-}
-
-/// Bind the table for the process.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "an export C++ calls by name")]
-pub extern "C" fn openttd_rust_content_bind(table: *const Services) {
-    SERVICES.exchange(table);
 }
 
 /// `ClientNetworkContentSocketHandler::IDLE_TIMEOUT`.
@@ -284,8 +248,7 @@ fn new_info(ci: ContentInfo) -> *mut ContentInfo {
 /// `delete ci`.
 #[expect(unsafe_code, reason = "takes back a record the client owns")]
 fn delete_info(ci: *mut ContentInfo) {
-    // SAFETY: The client owns the record, which `new_info` or the export for C++ made, and gives
-    // it up here.
+    // SAFETY: The client owns the record, which `new_info` made, and gives it up here.
     drop(unsafe { Box::from_raw(ci) });
 }
 
@@ -322,28 +285,24 @@ fn notify(each: impl Fn(Callback)) {
 fn on_connect(success: bool) {
     notify(|cb| match cb {
         Callback::Window(w, cbs) => (cbs.on_connect)(w, success),
-        Callback::Native(cb) => (services().connect)(cb, success),
         Callback::Console => console::on_connect(success),
     });
 }
 fn on_disconnect() {
     notify(|cb| match cb {
         Callback::Window(w, cbs) => (cbs.on_disconnect)(w),
-        Callback::Native(cb) => (services().disconnect)(cb),
         Callback::Console => console::on_disconnect(),
     });
 }
 fn on_receive_content_info(ci: *const ContentInfo) {
     notify(|cb| match cb {
         Callback::Window(w, cbs) => (cbs.on_receive_content_info)(w, ci),
-        Callback::Native(cb) => (services().receive)(cb, ci),
         Callback::Console => {}
     });
 }
 fn on_download_progress(ci: *const ContentInfo, bytes: i32) {
     notify(|cb| match cb {
         Callback::Window(w, cbs) => (cbs.on_download_progress)(w, ci, bytes),
-        Callback::Native(cb) => (services().progress)(cb, ci, bytes),
         Callback::Console => {}
     });
 }
@@ -354,7 +313,6 @@ fn on_download_complete(cid: ContentID) {
     }
     notify(|cb| match cb {
         Callback::Window(w, cbs) => (cbs.on_download_complete)(w, cid),
-        Callback::Native(cb) => (services().complete)(cb, cid.base()),
         Callback::Console => console::on_download_complete(cid),
     });
 }
@@ -1518,12 +1476,6 @@ pub(crate) fn shutdown() {
     SOCKET.put(NetworkTCPSocketHandler::new(Socket::INVALID_SOCKET));
 }
 
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "an export C++ calls by name")]
-pub extern "C" fn openttd_rust_content_connect() {
-    connect();
-}
-
 /// `NetworkContentConnecter`: connect to the content server.
 #[derive(Debug)]
 struct NetworkContentConnecter;
@@ -1548,22 +1500,10 @@ impl TCPConnecter for NetworkContentConnecter {
     }
 }
 
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "an export C++ calls by name")]
-pub extern "C" fn openttd_rust_content_close() {
-    close_connection();
-}
-
 /// `Cancel`: cancel the current download and close the connection.
 pub fn cancel() {
     CANCELLED.store(true, Ordering::Relaxed);
     close_connection();
-}
-
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "an export C++ calls by name")]
-pub extern "C" fn openttd_rust_content_cancel() {
-    cancel();
 }
 
 /// `ClientNetworkContentSocketHandler::SendReceive`: check whether we received/can send some data
@@ -1590,66 +1530,6 @@ pub(crate) fn send_receive() {
     }
 }
 
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "an export C++ calls by name")]
-pub extern "C" fn openttd_rust_content_request_type(kind: u8) {
-    request_content_list_type(ContentType::from_underlying(kind));
-}
-
-/// # Safety
-/// `ids` holds `count` readable IDs for the call; it may be null when empty.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "an export C++ calls by name")]
-pub unsafe extern "C" fn openttd_rust_content_request_ids(ids: *const ContentID, count: usize) {
-    // SAFETY: This function's contract.
-    request_content_list_ids(unsafe { ffi_slice(ids, count) });
-}
-
-/// # Safety
-/// `infos` is an array of `count` initialized pointers that nothing else reads or writes during the
-/// call. Each names a live record of its own that `openttd_rust_content_info_new` made and the caller owns.
-/// The caller gives up each record whose place holds null afterwards, and keeps the others.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "an export C++ calls by name")]
-pub unsafe extern "C" fn openttd_rust_content_request_vector(
-    infos: *mut *mut ContentInfo,
-    count: usize,
-    send_md5sum: bool,
-) {
-    // SAFETY: This function's contract.
-    request_content_list_vector(unsafe { ffi_slice_mut(infos, count) }, send_md5sum);
-}
-
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "an export C++ calls by name")]
-pub extern "C" fn openttd_rust_content_download(files: &mut u32, bytes: &mut u32, fallback: bool) {
-    download_selected_content(files, bytes, fallback);
-}
-
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "an export C++ calls by name")]
-pub extern "C" fn openttd_rust_content_select(cid: u32) {
-    select(ContentID::from_base(cid));
-}
-
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "an export C++ calls by name")]
-pub extern "C" fn openttd_rust_content_unselect(cid: u32) {
-    unselect(ContentID::from_base(cid));
-}
-
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "an export C++ calls by name")]
-pub extern "C" fn openttd_rust_content_select_all() {
-    select_all();
-}
-
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "an export C++ calls by name")]
-pub extern "C" fn openttd_rust_content_select_upgrade() {
-    select_upgrade();
-}
-
 /// `UnselectAll`: unselect all content that is not already here.
 pub fn unselect_all() {
     with(|c| {
@@ -1662,12 +1542,6 @@ pub fn unselect_all() {
     });
 }
 
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "an export C++ calls by name")]
-pub extern "C" fn openttd_rust_content_unselect_all() {
-    unselect_all();
-}
-
 /// `ToggleSelectedState`: toggle the selection state of a live content record.
 pub fn toggle_selected_state(ci: *const ContentInfo) {
     match info(ci).state() {
@@ -1675,12 +1549,6 @@ pub fn toggle_selected_state(ci: *const ContentInfo) {
         ContentInfoState::Unselected => select(info(ci).id()),
         _ => {}
     }
-}
-
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "an export C++ calls by name")]
-pub extern "C" fn openttd_rust_content_toggle(ci: *const ContentInfo) {
-    toggle_selected_state(ci);
 }
 
 /// `ReverseLookupTreeDependency` for Rust callers: returns `child` and every content record that
@@ -1691,19 +1559,6 @@ pub fn reverse_lookup_tree_dependency_const(child: *const ContentInfo) -> Vec<*c
         .into_iter()
         .map(<*mut ContentInfo>::cast_const)
         .collect()
-}
-
-/// `ReverseLookupTreeDependency` for the fixture: `push` gets `tree` and each record.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "an export C++ calls by name")]
-pub extern "C" fn openttd_rust_content_tree(
-    tree: *mut std::ffi::c_void,
-    child: *const ContentInfo,
-    push: extern "C" fn(*mut std::ffi::c_void, *const ContentInfo),
-) {
-    for ci in reverse_lookup_tree_dependency(child.cast_mut()) {
-        push(tree, ci);
-    }
 }
 
 /// `Clear`: drop all received content records and queued requests.
@@ -1717,12 +1572,6 @@ pub fn clear() {
     for ci in infos {
         delete_info(ci);
     }
-}
-
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "an export C++ calls by name")]
-pub extern "C" fn openttd_rust_content_clear() {
-    clear();
 }
 
 /// Which records the console lists.
@@ -1764,20 +1613,6 @@ pub fn with_infos<R>(f: impl FnOnce(&[*mut ContentInfo]) -> R) -> R {
     with(|c| f(&c.infos))
 }
 
-/// The received records in order, for native iteration until the next mutation.
-fn infos(count: &mut usize) -> *const *mut ContentInfo {
-    with(|c| {
-        *count = c.infos.len();
-        c.infos.as_ptr()
-    })
-}
-
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "an export C++ calls by name")]
-pub extern "C" fn openttd_rust_content_infos(count: &mut usize) -> *const *mut ContentInfo {
-    infos(count)
-}
-
 /// Add a Rust window's callbacks (`ClientNetworkContentSocketHandler::AddCallback`).
 pub fn add_window_callback(w: WindowRef, callbacks: &'static ContentWindowCallbacks) {
     let cb = Callback::Window(w, callbacks);
@@ -1804,19 +1639,6 @@ pub(crate) fn add_console_callback() {
     with(|c| {
         include(&mut c.callbacks, &Callback::Console);
     });
-}
-
-fn add_callback(cb: *mut ContentCallback) {
-    let cb = Callback::Native(cb);
-    with(|c| {
-        include(&mut c.callbacks, &cb);
-    });
-}
-
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "an export C++ calls by name")]
-pub extern "C" fn openttd_rust_content_add_callback(cb: *mut ContentCallback) {
-    add_callback(cb);
 }
 
 #[cfg(test)]
