@@ -138,6 +138,17 @@ def choice(
     )
 
 
+Term = tuple[int, int, int, int] | tuple[int, int, int, int, int]
+
+
+def _with_op(
+    operation: int, spec: tuple[int, int, int] | tuple[int, int, int, int]
+) -> Term:
+    if len(spec) == 4:
+        return (operation, spec[0], spec[1], spec[2], spec[3])
+    return (operation, spec[0], spec[1], spec[2])
+
+
 def hashed(
     feature: int,
     setid: int,
@@ -149,11 +160,9 @@ def hashed(
     number, to which 31 must be prime. When `error_group` is given, an unreachable first
     range makes `error_group` (newgrf_act2.cpp:441) distinct from every valid hash output."""
     first, *others = variables
-    terms: list[tuple[int, int, int, int] | tuple[int, int, int, int, int]] = [
-        (ADD, *first)
-    ]
+    terms: list[Term] = [_with_op(ADD, first)]
     for variable in others:
-        terms += [(MUL, CONSTANT, 0, 31), (ADD, *variable)]
+        terms += [(MUL, CONSTANT, 0, 31), _with_op(ADD, variable)]
     terms.append((UMOD, CONSTANT, 0, len(groups)))
     ranges: dict[int, int] = (
         {0xFFFFFFFF: error_group, **dict(enumerate(groups))}

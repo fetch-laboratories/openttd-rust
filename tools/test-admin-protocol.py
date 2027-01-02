@@ -76,6 +76,11 @@ def complete() -> admin.Observation:
         "debug": {},
         "chat": list(admin.CHATS),
         "client_commands": ["1d0001000000000000"],
+        "allow_list": [
+            admin.AUTHORIZED_KEY,
+            admin.COMPANY_KEY_NONHEX,
+            admin.COMPANY_KEY_UPPER,
+        ],
     }
 
 
