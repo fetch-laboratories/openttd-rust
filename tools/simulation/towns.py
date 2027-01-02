@@ -994,7 +994,10 @@ def install(scenario: Scenario, run_dir: Path) -> None:
     if "house_definition_dir" in scenario:
         grf_sources = sorted(Path(scenario["house_definition_dir"]).glob("*.grf"))
         for folder in (
-            *(run_dir / personal / "newgrf" for personal in community_ai.PERSONAL_FOLDERS),
+            *(
+                run_dir / personal / "newgrf"
+                for personal in community_ai.PERSONAL_FOLDERS
+            ),
             run_dir / "newgrf",
         ):
             folder.mkdir(parents=True, exist_ok=True)
