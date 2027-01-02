@@ -76,7 +76,6 @@ const OpenTTDWaterGroundServices &GetRustWaterGroundServices() noexcept
 	static const OpenTTDWaterGroundServices services{
 		.aircraft = &GetRustAircraftLeaves(),
 		.commands = &GetRustCommandServices(),
-		.company = &GetRustCompanyServices(),
 		.cost = &GetRustCommandCostServices(),
 		.rail_commands = &GetRustRailCommandServices(),
 		.road = &GetRustRoadLeaves(),

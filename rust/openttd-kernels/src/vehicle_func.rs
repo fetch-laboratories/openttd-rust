@@ -794,7 +794,6 @@ mod tests {
         classify_road_types();
         let company = CompanyID::from_base(1);
         let mut companies = TestCompanies::new();
-        let identity = &crate::test_tables::COMPANY_IDENTITY;
         let mut engines = crate::test_kit::TestEngines::new();
         let mut engine = |id, kind| {
             let mut record = crate::engine::Lifecycle::default();
@@ -832,7 +831,6 @@ mod tests {
                 crate::engine_capabilities::test_table_with_shared(shared)
                     .with_pool(engines.slot()),
             ),
-            identity,
             ..crate::test_tables::TYPE_AVAILABILITY
         }));
         let can = |kind, rtt| can_build_vehicle_infrastructure(kind, rtt, shared);

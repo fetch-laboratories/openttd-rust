@@ -290,20 +290,11 @@ pub(crate) mod test_support {
     /// The company the fixture's company mode executes as; only it is valid.
     pub(crate) const COMPANY: CompanyID = CompanyID::from_base(0);
 
-    #[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
-    thread_local! {
-        /// The availability table over the company pool.
-        static TYPES: &'static crate::type_availability::Services =
-            crate::test_kit::leak(crate::type_availability::Services {
-                identity: &crate::test_tables::COMPANY_IDENTITY,
-                ..crate::test_tables::TYPE_AVAILABILITY
-            });
-    }
     extern "C" fn company_identity() -> *const crate::company_identity::Services {
         &crate::test_tables::COMPANY_IDENTITY
     }
     extern "C" fn type_availability() -> *const crate::type_availability::Services {
-        TYPES.with(|t| std::ptr::from_ref(*t))
+        &crate::test_tables::TYPE_AVAILABILITY
     }
 
     /// A 64x64 map of clear tiles and the shared table over it: the fixture's company is the

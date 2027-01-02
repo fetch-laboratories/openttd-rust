@@ -17,7 +17,6 @@
  * function-local statics whose initializers name each other would recurse. */
 static const OpenTTDDisasterServices _disaster_services{
 	.aircraft = &GetRustAircraftLeaves(),
-	.identity = &GetRustCompanyIdentityServices(),
 	.road = &GetRustRoadLeaves(),
 	.scheduler = &GetRustVehicleSchedulerServices(),
 	.shared = &GetRustSharedServices(),

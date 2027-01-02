@@ -19,8 +19,6 @@ crate::abi::service_table! {
     "OpenTTDTypeAvailabilityServices" ["type_availability"] => pub struct Services {
         /// The engine table: the engine pool's lookups and `Engine::Iterate`.
         pub capabilities: *const crate::engine_capabilities::Services,
-        /// The company identity table, for `Company::Get` and `Company::GetIfValid`.
-        pub identity: *const crate::company_identity::Services,
         /// The shared table.
         pub shared: *const Shared,
     }
@@ -85,11 +83,7 @@ mod tests {
         crate::services_assert::isolate_test!(isolate_test_check, failed);
         let mut companies = crate::test_kit::TestCompanies::new();
         let c = companies.add(CompanyID::from_base(0), |_| {});
-        let s: &'static Services = leak(Services {
-            identity: &crate::test_tables::COMPANY_IDENTITY,
-            ..crate::test_tables::TYPE_AVAILABILITY
-        });
-        TABLE.set(s);
+        TABLE.set(&crate::test_tables::TYPE_AVAILABILITY);
         let shared = leak(Shared {
             type_availability: table,
             ..crate::test_tables::SHARED

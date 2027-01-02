@@ -96,8 +96,6 @@ crate::abi::service_table! {
     "OpenTTDSettingServices" ["settings_services"] => pub struct Services {
         /// The clocks' table.
         pub clock: &'static crate::timer_game_common::ClockServices = &crate::test_tables::CLOCK,
-        /// The company table.
-        pub company: &'static crate::company::Services = &crate::test_tables::COMPANY,
         /// The engine-loading table.
         pub engines: &'static crate::engine_loading::Services = &crate::engine_loading::Services::TEST_TABLE,
         /// The link graph schedule's table.

@@ -309,7 +309,6 @@ fn clear_fixture() -> (
     shared.station_commands = station_commands;
     SHARED_TABLE.set(shared);
     let services = leak(Services {
-        identity,
         shared,
         vehicles,
         ..crate::test_tables::DISASTER
@@ -446,7 +445,6 @@ fn daily_services(disasters: bool, vehicles: &crate::test_kit::TestVehicles) -> 
     shared.vehicle_pool = vehicles.slot();
     settings_game().difficulty.disasters.set(disasters);
     leak(Services {
-        identity: crate::test_kit::no_companies(),
         shared: leak(shared),
         vehicles: self::vehicles(),
         ..crate::test_tables::DISASTER
@@ -634,7 +632,6 @@ fn spawn_services(
     });
     leak(Services {
         aircraft,
-        identity: crate::test_kit::no_companies(),
         shared,
         vehicles: vehicles_table,
         ..crate::test_tables::DISASTER

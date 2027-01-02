@@ -182,7 +182,6 @@ fn fixture(
     crate::test_kit::set_company_identity(identity);
     let types = Box::leak(Box::new(crate::type_availability::Services {
         capabilities,
-        identity,
         shared,
     }));
     let company = Box::leak(Box::new(crate::company::Services {

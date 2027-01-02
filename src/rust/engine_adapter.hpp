@@ -23,7 +23,6 @@ const OpenTTDTypeAvailabilityServices &GetRustTypeAvailabilityServices() noexcep
 {
 	static const OpenTTDTypeAvailabilityServices services{
 		.capabilities = &GetRustEngineCapabilitiesServices(),
-		.identity = &GetRustCompanyIdentityServices(),
 		.shared = &GetRustSharedServices(),
 	};
 	return services;

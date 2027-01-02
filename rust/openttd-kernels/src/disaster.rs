@@ -198,8 +198,6 @@ crate::abi::service_table! {
     "OpenTTDDisasterServices" ["disaster"] => pub struct Services {
         /// The aircraft controller's table, immutable for the process.
         pub aircraft: *const aircraft::Leaves,
-        /// The company identity table, immutable for the process.
-        pub identity: *const crate::company_identity::Services,
         /// The road vehicle controller's table, immutable for the process.
         pub road: *const crate::road::Leaves,
         /// The vehicle scheduler's table, whose descriptor names the vehicle pool.

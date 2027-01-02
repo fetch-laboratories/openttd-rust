@@ -32,7 +32,6 @@ thread_local! {
     static WATER: &'static crate::water::WaterServices = leak(crate::water::WaterServices {
         aircraft: ptr::null(),
         commands: ptr::null(),
-        company: ptr::null(),
         cost: ptr::null(),
         rail_commands: ptr::null(),
         road: ptr::null(),

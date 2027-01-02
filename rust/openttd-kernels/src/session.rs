@@ -1642,12 +1642,9 @@ pub mod fixture {
             session,
             ..crate::test_tables::COMMAND_POST
         })));
-        crate::settings_table::openttd_rust_settings_bind(Box::leak(Box::new(
-            crate::settings_table::Services {
-                company: &COMPANY,
-                ..crate::settings_table::Services::TEST_TABLE
-            },
-        )));
+        crate::settings_table::openttd_rust_settings_bind(
+            &crate::settings_table::Services::TEST_TABLE,
+        );
     }
 }
 

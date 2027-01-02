@@ -52,8 +52,6 @@ use crate::window_type::{WindowClass, WindowNumber};
 /// The native operations the objectives commands use.
 #[repr(C)]
 pub struct Services {
-    /// The company table: `_networking` and `_network_server`.
-    pub company: &'static crate::company::Services,
     /// The vehicle scheduler's table, for the vehicle pool.
     pub scheduler: &'static crate::vehicle::scheduler::SchedulerServices,
     /// The shared table.
@@ -63,7 +61,6 @@ pub struct Services {
 crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDObjectivesServices" ["probe"] => Services {
-        company,
         scheduler,
         shared,
     };

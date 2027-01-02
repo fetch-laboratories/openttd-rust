@@ -2844,7 +2844,6 @@ mod tests {
             crate::game_state::GameState::new(crate::water::WaterServices {
                 aircraft: std::ptr::null(),
                 commands: std::ptr::null(),
-                company: std::ptr::null(),
                 cost: std::ptr::null(),
                 rail_commands: std::ptr::null(),
                 road: std::ptr::null(),

@@ -327,7 +327,6 @@ pub(crate) const NETWORK_COMMAND: crate::network_command::Services =
 /// `crate::objectives::Services` with every callback unreachable.
 #[cfg(test)]
 pub(crate) const OBJECTIVES: crate::objectives::Services = crate::objectives::Services {
-    company: &COMPANY,
     scheduler: &crate::vehicle::scheduler::SchedulerServices::TEST_TABLE,
     shared: &SHARED,
 };

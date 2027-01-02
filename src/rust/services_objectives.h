@@ -16,7 +16,6 @@
 inline const OpenTTDObjectivesServices &GetRustObjectivesServices() noexcept
 {
 	static const OpenTTDObjectivesServices services{
-		.company = &GetRustCompanyServices(),
 		.scheduler = &GetRustVehicleSchedulerServices(),
 		.shared = &GetRustSharedServices(),
 	};

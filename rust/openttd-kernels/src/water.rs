@@ -65,8 +65,6 @@ crate::abi::service_table! {
         /// The command table, for `Command<CMD_LANDSCAPE_CLEAR>::Do` and
         /// `DirtyCompanyInfrastructureWindows`.
         pub commands: *const CommandServices,
-        /// The company table, for `Company::GetIfValid`.
-        pub company: *const crate::company::Services,
         /// The command result table.
         pub cost: *const CommandCostServices,
         /// The rail command table, for `FloodHalftile`.

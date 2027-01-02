@@ -119,7 +119,6 @@ fn install_tables(
     let ground = leak(crate::water::WaterServices {
         aircraft: std::ptr::null(),
         commands,
-        company,
         cost,
         rail_commands: rail,
         road: std::ptr::null(),
@@ -248,7 +247,6 @@ impl Commands {
     /// The type availability table: `types` for the fixture's companies.
     pub(crate) fn set_types(&self, types: &crate::type_availability::Services) {
         let types = leak(crate::type_availability::Services {
-            identity: &tables::COMPANY_IDENTITY,
             shared: self.shared,
             ..*types
         });

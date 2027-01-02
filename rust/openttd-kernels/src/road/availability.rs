@@ -221,7 +221,6 @@ mod tests {
                 pool: engines.slot(),
                 ..crate::engine_capabilities::TEST_TABLE
             }),
-            identity: &crate::test_tables::COMPANY_IDENTITY,
             shared: leak(Shared {
                 ..crate::test_tables::SHARED
             }),
