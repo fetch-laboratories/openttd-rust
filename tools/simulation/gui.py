@@ -17536,7 +17536,8 @@ def main() -> int:
         print(line)
     for problem in original_problems(name, run["dir"], "snapshots"):
         print(f"PROBLEM {problem}")
-    if SCRIPTS[name].check_save is not None and run["snapshots"]:
-        for problem in SCRIPTS[name].check_save(run["snapshots"][-1]):
+    check_save = SCRIPTS[name].check_save
+    if check_save is not None and run["snapshots"]:
+        for problem in check_save(run["snapshots"][-1]):
             print(f"PROBLEM save: {problem}")
     return os.EX_OK
