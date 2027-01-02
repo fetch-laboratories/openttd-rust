@@ -38,6 +38,7 @@ use crate::services::ByteSpan;
 use crate::session::{Outcome, Session};
 use std::borrow::Cow;
 use std::cell::Cell;
+#[cfg(openttd_tsan)]
 use std::ffi::c_void;
 use std::ops::{Deref, DerefMut};
 #[cfg(all(
@@ -941,4 +942,155 @@ pub(crate) fn disable_msvc_assert_dialog() {
     }
     // SAFETY: The call takes a plain integer constant.
     unsafe { _set_error_mode(OUT_TO_STDERR) };
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{VideoMutex, drain_command_queue, queue_on_main_thread};
+    use crate::command_type::DoCommandFlags;
+    use crate::company_type::Owner;
+    use crate::landscape_cmd::clear_command;
+    use crate::landscape_cmd::fixture::Commands as FixtureCommands;
+    use crate::map_func::World;
+    use crate::road_cmd::clear_tile_road;
+    use crate::road_map::MakeRoadNormal;
+    use crate::road_type::{RoadBits, RoadType};
+    use crate::table::strings::STR_ERROR_ROAD_VEHICLE_IN_THE_WAY;
+    use crate::test_kit::{FakeCost, TestStations};
+    use crate::tile_type::TileIndex;
+    use crate::town_type::TownID;
+    use crate::vehicle::VehicleRef;
+    use crate::vehicle::occupancy::{
+        ensure_no_vehicle_on_ground,
+        fixture::{assert_vehicle_hashes_empty, free_vehicle},
+        update_position,
+    };
+    use crate::vehicle_base::VehicleRecord;
+    use crate::vehicle_type::VehicleType;
+    use std::sync::{Arc, Mutex};
+
+    struct CrossThreadContext {
+        shared: &'static crate::services::Services,
+        command: &'static crate::services::CommandServices,
+        vehicle: *mut VehicleRecord,
+    }
+    #[expect(
+        unsafe_code,
+        reason = "the test serializes all reads and writes through VideoMutex and thread join"
+    )]
+    // SAFETY: `shared`, `command`, and `vehicle` remain live for the entire test and are accessed
+    // strictly under `VideoMutex` (and after worker thread join).
+    unsafe impl Send for CrossThreadContext {}
+
+    /// `#506`: a road vehicle placed into the tile occupancy hash on the game worker thread
+    /// under `VideoMutex` must remain visible on the main thread when `drain_command_queue()`
+    /// runs, causing both `clear_tile_road` and `clear_command` to fail with
+    /// `STR_ERROR_ROAD_VEHICLE_IN_THE_WAY`, and queued closures must drain in FIFO order.
+    #[test]
+    #[expect(
+        unsafe_code,
+        reason = "initializes fixture company and cleans up test vehicle"
+    )]
+    fn cross_thread_occupancy_visible_on_main_thread_and_blocks_road_clear() {
+        let main_tid = std::thread::current().id();
+        let stations = TestStations::new();
+        let fixture = FixtureCommands::new((6, 6), &stations, |_| {});
+        let tile = TileIndex::from_base(20 * 64 + 20);
+        // SAFETY: Fixture company record owned by this test.
+        unsafe {
+            (*fixture.company(0)).finances.money = 1_000_000;
+        }
+        fixture.map.with_world(|w| {
+            w.make_road_normal(
+                tile,
+                MakeRoadNormal {
+                    bits: RoadBits::ROAD_X,
+                    road_rt: RoadType::ROADTYPE_ROAD,
+                    tram_rt: RoadType::INVALID_ROADTYPE,
+                    town: TownID::from_base(0),
+                    road: Owner::from_base(0),
+                    tram: Owner::OWNER_NONE,
+                },
+            );
+        });
+
+        let vehicle = VehicleRecord::new(std::ptr::null_mut(), VehicleType::VEH_ROAD);
+        let vref = VehicleRef::of(vehicle);
+        vref.set_tile(tile);
+        vref.set_z_pos(0);
+
+        let game_mutex = Arc::new(VideoMutex::new(()));
+        let order = Arc::new(Mutex::new(Vec::<u32>::new()));
+        let shared = fixture.shared;
+        let ctx = CrossThreadContext {
+            shared,
+            command: fixture.command,
+            vehicle,
+        };
+        let worker_mutex = Arc::clone(&game_mutex);
+        let worker_order = Arc::clone(&order);
+
+        let worker = std::thread::spawn(move || {
+            let ctx = ctx;
+            let worker_tid = std::thread::current().id();
+            assert_ne!(worker_tid, main_tid);
+            let _guard = worker_mutex.lock();
+            let v = VehicleRef::of(ctx.vehicle);
+            update_position(v, ctx.shared.map());
+            assert_eq!(
+                ensure_no_vehicle_on_ground(&World::new(ctx.shared), tile),
+                Some(VehicleType::VEH_ROAD)
+            );
+
+            let order_first = Arc::clone(&worker_order);
+            let order_second = Arc::clone(&worker_order);
+            queue_on_main_thread(move || {
+                let ctx = ctx;
+                assert_eq!(std::thread::current().id(), main_tid);
+                assert_eq!(
+                    ensure_no_vehicle_on_ground(&World::new(ctx.shared), tile),
+                    Some(VehicleType::VEH_ROAD)
+                );
+                let (road_cost, road_ret) = (FakeCost::new(), FakeCost::new());
+                clear_tile_road(
+                    FixtureCommands::road(),
+                    road_cost.cost().0,
+                    road_ret.cost().0,
+                    tile,
+                    DoCommandFlags::EMPTY,
+                );
+                assert!(!road_cost.state().succeeded());
+                assert_eq!(road_cost.state().error, STR_ERROR_ROAD_VEHICLE_IN_THE_WAY);
+
+                let clear_cost = FakeCost::new();
+                clear_command(
+                    ctx.command,
+                    clear_cost.cost().0,
+                    tile,
+                    DoCommandFlags::EMPTY,
+                );
+                assert!(!clear_cost.state().succeeded());
+                assert_eq!(clear_cost.state().error, STR_ERROR_ROAD_VEHICLE_IN_THE_WAY);
+                order_first.lock().unwrap().push(1);
+            });
+            queue_on_main_thread(move || {
+                assert_eq!(std::thread::current().id(), main_tid);
+                order_second.lock().unwrap().push(2);
+            });
+            worker_tid
+        });
+
+        let worker_tid = worker.join().expect("worker thread completed");
+        assert_ne!(worker_tid, main_tid);
+
+        {
+            let _guard = game_mutex.lock();
+            drain_command_queue();
+        }
+        assert_eq!(*order.lock().unwrap(), [1, 2]);
+
+        // SAFETY: Test owns `vehicle` and removes it from the tile hash before freeing.
+        unsafe { free_vehicle(vehicle) };
+        assert_vehicle_hashes_empty();
+    }
 }

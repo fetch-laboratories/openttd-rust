@@ -1656,8 +1656,6 @@ pub fn network_max_companies_reached() -> bool {
     companies >= network_max_companies_allowed() as usize
 }
 
-/* Exports for the C++ faces of network_func.h. */
-
 /// `NetworkClientRequestMove`: notify the server of this client wanting to be moved to another
 /// company.
 pub fn network_client_request_move(company_id: CompanyID) {

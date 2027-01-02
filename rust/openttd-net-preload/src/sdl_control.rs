@@ -414,12 +414,12 @@ mod tests {
         // Active text input consumes cmd file and queues TEXTINPUT + RETURN + Marker.
         assert!(queue.has_ready_event(&path, true));
         let (m1, e1) = queue.poll(&path, true);
-        assert!(m1.is_empty());
+        assert_eq!(m1, Vec::<String>::new());
         assert_eq!(e1, Some(encode_text_input("door574")));
         assert!(!path.exists());
 
         let (m2, e2) = queue.poll(&path, true);
-        assert!(m2.is_empty());
+        assert_eq!(m2, Vec::<String>::new());
         assert_eq!(
             e2,
             Some(encode_keydown(SDL_SCANCODE_RETURN, SDLK_RETURN, 0))
