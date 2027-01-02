@@ -37,7 +37,10 @@ fn rescan_retires_available_pointers_without_dereferencing_and_bounds_checks_loo
     assert_eq!(available_at(&avails, 0), None);
     assert_eq!(available_at(&avails, 2), None);
 
-    // Post-scan cleanup clears both selection fields and flags rebuild.
+    // Post-scan cleanup clears both selection fields and flags rebuild anew (after `build_availables`
+    // consumed the pre-scan rebuild flag).
+    avails.with_mut(GUIList::rebuild_done);
+    assert!(!avails.with(GUIList::need_rebuild));
     avail_sel.set(Some(avail_ref));
     clear_available_selection(&avails, &avail_sel, &avail_pos);
     assert_eq!(avail_sel.get(), None);
