@@ -1168,7 +1168,7 @@ ORIGINAL_STATICS = (
     OriginalStatic(
         f"{RUST}/saveload/company_sl.rs",
         "LOAD_CHECK_COMPANIES",
-        "src/fios.h: LoadCheckData::companies",
+        "src/fios.h: companies",
     ),
     OriginalStatic(
         f"{RUST}/saveload/waypoint_sl.rs",
