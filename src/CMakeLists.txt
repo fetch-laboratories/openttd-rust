@@ -71,7 +71,6 @@ add_files(
     console_func.h
     console_internal.h
     console_type.h
-    crashlog.cpp
     currency.cpp
     currency.h
     debug.cpp

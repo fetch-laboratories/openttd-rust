@@ -232,11 +232,6 @@ crate::abi::service_table! {
         pub road_commands: extern "C" fn() -> *const crate::road_cmd::RoadCommandServices,
         /// `_local_company = company`.
         pub set_local_company_id: extern "C" fn(u8),
-        /// The snow line table: `DestroySnowLine`.
-        pub snow_line_support: crate::snow_line::Support = crate::snow_line::Support {
-            create: crate::test_tables::unreachable0,
-            destroy: crate::test_tables::unreachable1,
-        },
         /// The sprite-group table, `GetRustSpriteGroupServices()`.
         pub sprite_groups: extern "C" fn() -> *const crate::newgrf_spritegroup::Services,
         /// `GetRustStationCatchmentServices`: the station catchment table.

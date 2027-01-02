@@ -7,7 +7,7 @@
 use super::*;
 use crate::fileio_func::fixture::{TestSearchPaths, set_personal_dir};
 use crate::rev::RevisionVariables;
-use crate::services::ByteSpan;
+use crate::services::{ByteSpan, Services as Shared};
 use crate::services_assert::test_name;
 use crate::test_kit::{TestDir, leak};
 use std::process::Command;
@@ -96,8 +96,13 @@ const SHARED: Shared = Shared {
     ..crate::test_tables::SHARED
 };
 
-/// The handler's table over a shared one, with the table that the survey of the settings reads.
-fn with_shared(shared: &Shared) -> Services {
+/// Publish the shared table for the child test process, with the table that the survey of the
+/// settings reads.
+#[expect(
+    unsafe_code,
+    reason = "publishes the child test process's leaked shared table"
+)]
+fn with_shared(shared: &Shared) {
     let shared = leak(Shared {
         map: crate::map_func::fixture::statics(),
         ..*shared
@@ -106,7 +111,8 @@ fn with_shared(shared: &Shared) -> Services {
         shared,
         ..crate::test_tables::SETTINGS
     }));
-    Services { shared }
+    // SAFETY: The leaked shared table lives for this isolated child process.
+    unsafe { crate::services_assert::publish_shared(shared) };
 }
 
 /// A video driver without a window: with one, or with no driver at all, the handler of Windows
@@ -127,9 +133,9 @@ fn below_used_stack<T>(item: impl FnOnce() -> T) -> T {
     result
 }
 
-/// In the child of the test `name`, install the handler over `services` and run `crash`, which
+/// In the child of the test `name`, run `setup`, install the handler, and run `crash`, which
 /// does not return. In the test itself, run the child and return its end.
-fn crashed(name: &'static str, services: impl FnOnce() -> Services, crash: fn()) -> End {
+fn crashed(name: &'static str, setup: impl FnOnce(), crash: fn()) -> End {
     if std::env::var(CHILD).is_ok_and(|child| child == name) {
         let folder = std::env::var_os(FOLDER).expect("the parent's folder");
         std::env::set_current_dir(&folder).expect("the parent's folder");
@@ -137,7 +143,7 @@ fn crashed(name: &'static str, services: impl FnOnce() -> Services, crash: fn())
         std::mem::forget(TestSearchPaths::new(&[&TestDir::new()]));
         set_personal_dir(folder.as_ref());
         windowless_driver();
-        super::SERVICES.exchange(leak(services()));
+        setup();
         initialise_crash_log();
         below_used_stack(crash);
         std::process::exit(0);

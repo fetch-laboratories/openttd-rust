@@ -115,10 +115,14 @@ pub(crate) fn do_clear_square(tile: TileIndex, s: &Services) {
     }
 
     crate::water::Flood::new(&world, water).clear_neighbour_non_flooding_states(tile);
-    // SAFETY: the table addresses the current serialized map's region owner; no region
-    // borrow crosses a leaf.
+    // SAFETY: `water_regions::regions()` addresses the current serialized map's region owner; no
+    // region borrow crosses a leaf.
     unsafe {
-        crate::water_regions::invalidate_water_region(&mut *water.regions(), s, tile);
+        crate::water_regions::invalidate_water_region(
+            &mut *crate::water_regions::regions(),
+            s,
+            tile,
+        );
     }
 }
 
