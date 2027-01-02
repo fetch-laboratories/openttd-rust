@@ -47,6 +47,7 @@
 #include "rust/vehicle_services.h"
 #include "rail_cmd.h"
 #include "rust/water_command_ffi.h"
+#include "abi-table-water_command.h"
 #include "abi-table-water_ground.h"
 #include "rust/rail_command_ffi.h"
 #include "rust/command_services.h"
@@ -61,7 +62,6 @@ const OpenTTDWaterCommandServices &GetRustWaterCommandServices() noexcept
 {
 	static const OpenTTDWaterCommandServices services{
 		.command = &GetRustCommandServices(),
-		.cost = &GetRustCommandCostServices(),
 		.rail = &GetRustRailCommandServices(),
 		.shared = &GetRustSharedServices(),
 		.water = &GetRustWaterGroundServices(),
@@ -76,8 +76,6 @@ const OpenTTDWaterGroundServices &GetRustWaterGroundServices() noexcept
 	static const OpenTTDWaterGroundServices services{
 		.aircraft = &GetRustAircraftLeaves(),
 		.commands = &GetRustCommandServices(),
-		.company = &GetRustCompanyServices(),
-		.cost = &GetRustCommandCostServices(),
 		.rail_commands = &GetRustRailCommandServices(),
 		.road = &GetRustRoadLeaves(),
 		.train = &GetTrainServices(),

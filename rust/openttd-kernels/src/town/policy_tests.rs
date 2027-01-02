@@ -9,7 +9,9 @@
 #![deny(unsafe_code)]
 
 use super::*;
+use crate::command_type::CommandCost;
 use crate::company_type::CompanyMask;
+use crate::strings_type::StringID;
 use std::cell::Cell;
 use std::fmt::Write;
 use std::ptr;
@@ -18,23 +20,7 @@ use std::ptr;
 // Callback state is local to this fixture thread; no production storage changes.
 #[cfg(test)] // tools/test-kernel-state.py reads this file without its parent.
 thread_local! {
-    static VALID: Cell<u32> = const { Cell::new(0) };
     static DIRTY: Cell<u32> = const { Cell::new(0) };
-}
-/// The company pool, companies 0 and 4, counting each read through the shared table.
-extern "C" fn valid() -> *const crate::company_identity::Services {
-    #[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
-    thread_local! {
-        static IDENTITY: &'static crate::company_identity::Services = {
-            let companies = crate::test_kit::TestCompanies::new().leak();
-            for id in [0, 4] {
-                companies.add(CompanyID::from_base(id), |_| {});
-            }
-            companies.identity(&crate::test_tables::COMPANY_IDENTITY)
-        };
-    }
-    VALID.set(VALID.get() + 1);
-    IDENTITY.with(|i| *i)
 }
 /// Count the authority window's invalidations; the rating makes no other window call.
 fn dirty(effect: &crate::window_func::testing::Effect) {
@@ -47,9 +33,12 @@ fn dirty(effect: &crate::window_func::testing::Effect) {
     );
     DIRTY.set(DIRTY.get() + 1);
 }
+extern "C" fn local_company() -> u8 {
+    crate::company_func::current_company().base()
+}
 fn shared() -> Services {
     let mut services = crate::services::fixture();
-    services.company_identity = valid;
+    services.local_company = local_company;
     services.map = crate::map_func::fixture::statics();
     // The authority cases' tolerance cell and the default 20-tile authority distance.
     settings_game().economy.dist_local_authority.set(20);
@@ -64,7 +53,6 @@ const AUTHORITY_TILE: u32 = 129;
 fn check_rows(kind: char, actual: &[String], count: usize) {
     let inputs = match kind {
         'H' => 4,
-        'R' => 8,
         'Z' => 1,
         'P' => 2,
         _ => unreachable!("unknown policy oracle kind {kind}"),
@@ -149,6 +137,7 @@ fn percent_transported_matches_original_policy_corpus() {
     check_rows('P', &rows, 36);
 }
 struct Ratings {
+    _companies: crate::test_kit::TestCompanies,
     town: Box<Town>,
     shared: Services,
     rows: Vec<String>,
@@ -157,6 +146,7 @@ struct Ratings {
 impl Ratings {
     fn new() -> Self {
         Self {
+            _companies: crate::test_kit::valid_companies(&[0, 4]),
             town: Box::new(record::fixture::town(TownID::from_base(17))),
             shared: shared(),
             rows: Vec::new(),
@@ -182,7 +172,6 @@ impl Ratings {
     )]
     fn change(&mut self, add: i32, maximum: i32, company: u8, flags: [bool; 3]) {
         let [no_modify, bulldozer, null_town] = flags;
-        VALID.set(0);
         DIRTY.set(0);
         crate::window_func::testing::take();
         crate::window_func::testing::observe(Some(dirty));
@@ -211,13 +200,12 @@ impl Ratings {
             );
         }
         let mut row = format!(
-            "R {} {add} {maximum} {company} {} {} {} {} {} {} {}",
+            "R {} {add} {maximum} {company} {} {} {} {} {} {}",
             self.rows.len(),
             u8::from(self.depth != 0),
             u8::from(no_modify),
             u8::from(bulldozer),
             u8::from(null_town),
-            VALID.get(),
             DIRTY.get(),
             self.town.have_ratings.base()
         );
@@ -272,24 +260,45 @@ fn ratings_match_original_policy_corpus() {
     r.mode(true);
     r.change(1, 1000, 4, [false; 3]);
     r.mode(false);
-    check_rows('R', &r.rows, 1129);
-}
-extern "C" fn error(out: *mut crate::services::CommandCost, error: u32, parameter: u64) {
-    /* Both authority entries fail only with the local authority's refusal. The policy
-     * oracle records it as its reference fixture's token 19, so the raw ID is checked
-     * before it is written as that token. */
-    assert_eq!(
-        error,
-        STR_ERROR_LOCAL_AUTHORITY_REFUSES_TO_ALLOW_THIS.base()
-    );
-    (crate::test_kit::FAKE_COMMAND_COSTS.error_param)(out, 19, parameter);
-}
-fn costs() -> crate::services::CommandCostServices {
-    crate::services::CommandCostServices {
-        zero: crate::test_kit::FAKE_COMMAND_COSTS.zero,
-        error_param: error,
-        ..crate::test_tables::COMMAND_COSTS
+    // The probe's first output column, `valid`, counted calls through the company-identity
+    // service table; `COMPANY_POOL.is_valid_id` reads the pool directly. Compare the rest.
+    let oracle = crate::oracle::parse(include_str!("policy-oracle.txt"));
+    let original = &oracle["R"];
+    assert_eq!((r.rows.len(), original.len()), (1129, 1129));
+    for (case, row) in r.rows.iter().enumerate() {
+        let fields: Vec<&str> = row.split(' ').collect();
+        let (_valid, outputs) = original.case(case).unwrap().split_once(' ').unwrap();
+        assert_eq!(fields[9..].join(" "), outputs, "{}", fields[..9].join(" "));
     }
+}
+/// Decode the single numeric parameter encoded for `expected_id`.
+fn decode_u64_param(encoded: &[u8], expected_id: StringID) -> u64 {
+    let mut prefix = Vec::new();
+    let mut buf = [0_u8; 4];
+    prefix.extend_from_slice(
+        char::from_u32(crate::control_codes::SCC_ENCODED_INTERNAL)
+            .unwrap()
+            .encode_utf8(&mut buf)
+            .as_bytes(),
+    );
+    prefix.extend_from_slice(format!("{:x}", expected_id.base()).as_bytes());
+    prefix.extend_from_slice(
+        char::from_u32(crate::control_codes::SCC_RECORD_SEPARATOR)
+            .unwrap()
+            .encode_utf8(&mut buf)
+            .as_bytes(),
+    );
+    prefix.extend_from_slice(
+        char::from_u32(crate::control_codes::SCC_ENCODED_NUMERIC)
+            .unwrap()
+            .encode_utf8(&mut buf)
+            .as_bytes(),
+    );
+    let rest = encoded
+        .strip_prefix(prefix.as_slice())
+        .expect("encoded message prefix matches expected string ID");
+    let hex = std::str::from_utf8(rest).expect("valid UTF-8 hex digits");
+    u64::from_str_radix(hex, 16).expect("valid hex numeric parameter")
 }
 
 #[cfg(test)]
@@ -297,42 +306,29 @@ fn costs() -> crate::services::CommandCostServices {
     unsafe_code,
     reason = "calls the authority station and removal checks with fixture raw pointers"
 )]
-fn authority_result(
-    services: &Services,
-    costs: &crate::services::CommandCostServices,
-    args: (u8, *const Town, bool),
-) -> crate::test_kit::RecordedCost {
+fn authority_result(services: &Services, args: (u8, *const Town, bool)) -> CommandCost {
     let (kind, shell, no_test) = args;
-    let cost = crate::test_kit::FakeCost::new();
-    let out = cost.as_ptr();
+    let mut out = CommandCost::new();
     let flags = if no_test {
         DoCommandFlags::from_element(DoCommandFlag::NoTestTownRating)
     } else {
         DoCommandFlags::EMPTY
     };
-    // SAFETY: Real production dispatch; fake cost slot and immutable tables
-    // outlive this call. No reference to the owner crosses a callback.
-    unsafe {
-        if kind == 2 {
-            check_if_authority_allows_new_station(
-                services,
-                costs,
-                out,
-                TileIndex::from_base(AUTHORITY_TILE),
-                flags,
-            );
-        } else {
-            check_for_town_rating(
-                services,
-                costs,
-                out,
-                flags,
-                shell,
-                TownRatingCheckType(kind),
-            );
+    if kind == 2 {
+        check_if_authority_allows_new_station(
+            services,
+            &mut out,
+            TileIndex::from_base(AUTHORITY_TILE),
+            flags,
+        );
+    } else {
+        // SAFETY: Real production dispatch; immutable tables outlive this call.
+        // No reference to the owner crosses a callback.
+        unsafe {
+            check_for_town_rating(services, &mut out, flags, shell, TownRatingCheckType(kind));
         }
     }
-    cost.state()
+    out
 }
 #[cfg(test)]
 #[expect(
@@ -358,7 +354,6 @@ fn authority_case(
     ][(case / 2) % 26];
     let testing = case & 1 != 0;
     let services = shared();
-    let costs = costs();
     crate::company_func::set_current_company(crate::company_type::CompanyID::from_base(company));
     settings_game()
         .difficulty
@@ -399,28 +394,39 @@ fn authority_case(
         }
     }
     for kind in 0..3 {
-        VALID.set(0);
         let shell = if absent {
             ptr::null()
         } else {
             town.cast_const()
         };
-        let cost = authority_result(&services, &costs, (kind, shell, no_test));
+        let cost = authority_result(&services, (kind, shell, no_test));
+        let (error_token, param) = if cost.succeeded() {
+            assert_eq!(cost.encoded_message(), []);
+            (0_u32, 0_u64)
+        } else {
+            /* Both authority entries fail only with the local authority's refusal. The policy
+             * oracle records it as its reference fixture's token 19, so the raw ID is checked
+             * before it is written as that token. */
+            assert_eq!(
+                cost.get_error_message(),
+                STR_ERROR_LOCAL_AUTHORITY_REFUSES_TO_ALLOW_THIS
+            );
+            (
+                19,
+                decode_u64_param(
+                    cost.encoded_message(),
+                    STR_ERROR_LOCAL_AUTHORITY_REFUSES_TO_ALLOW_THIS,
+                ),
+            )
+        };
         rows.push(format!(
-            "A {} {company} {council} {} {} {} {rating} {} {kind} {} {} {} {}",
+            "A {} {company} {council} {} {} {} {rating} {} {kind} {} {error_token} {param}",
             rows.len(),
             u8::from(no_test),
             u8::from(cheat),
             u8::from(absent),
             u8::from(testing),
             u8::from(cost.succeeded()),
-            if cost.succeeded() {
-                0
-            } else {
-                cost.error.base()
-            },
-            cost.error_param.unwrap_or(0),
-            VALID.get()
         ));
     }
     if testing {
@@ -430,6 +436,7 @@ fn authority_case(
 }
 #[test]
 fn authority_matches_original_policy_corpus() {
+    let _companies = crate::test_kit::valid_companies(&[0, 4]);
     let towns = record::fixture::TestTowns::new();
     let town = towns.add_at(17, |_| ());
     // A 64 by 64 map of houses with assertions off; each case writes the type and town of
@@ -441,14 +448,16 @@ fn authority_matches_original_policy_corpus() {
         authority_case(&mut map, town, &mut rows, case);
     }
     drop(towns);
-    // The probe's last column, `closest`, counts its calls of `GetTownIndex`, a field read
-    // here; the other columns are compared.
+    // The probe's last two columns, `valid` and `closest`, counted calls through the
+    // company-identity and `GetTownIndex` service hooks, both direct reads here; the other
+    // columns are compared.
     let oracle = crate::oracle::parse(include_str!("policy-oracle.txt"));
     let original = &oracle["A"];
     assert_eq!((rows.len(), original.len()), (14976, 14976));
     for (case, row) in rows.iter().enumerate() {
         let fields: Vec<&str> = row.split(' ').collect();
         let (outputs, _closest) = original.case(case).unwrap().rsplit_once(' ').unwrap();
+        let (outputs, _valid) = outputs.rsplit_once(' ').unwrap();
         assert_eq!(
             fields[10..].join(" "),
             outputs,

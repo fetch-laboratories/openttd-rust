@@ -4,7 +4,7 @@ use super::{construct, mass, rail, refit};
 use crate::autoreplace_gui::invalidate_autoreplace_window;
 use crate::cargo_type::{CargoType, is_valid_cargo_type};
 use crate::command::{PostedCommand, with_costs};
-use crate::command_type::{DoCommandFlag, DoCommandFlags};
+use crate::command_type::{CommandCost, DoCommandFlag, DoCommandFlags};
 use crate::company_func::current_company;
 use crate::economy_type::ExpensesType;
 use crate::endian_buffer::command_args;
@@ -12,7 +12,6 @@ use crate::engine_type::EngineID;
 use crate::engine_type::RailVehicleTypes;
 use crate::network_type::ClientID;
 use crate::random_func;
-use crate::services::{CommandCost, Cost};
 use crate::strings_type::StringID;
 use crate::table::strings::{
     STR_ERROR_RAIL_VEHICLE_NOT_AVAILABLE, STR_ERROR_TOO_MANY_VEHICLES_IN_GAME,
@@ -69,23 +68,16 @@ command_args!(CMD_BUILD_VEHICLE: CmdBuildVehicle {
 } -> (crate::vehicle_type::VehicleID, u32, u16, crate::cargo_type::CargoArray));
 
 impl PostedCommand for CmdBuildVehicle {
-    #[expect(
-        unsafe_code,
-        reason = "the synchronous command over process-lifetime tables and live results"
-    )]
-    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
-        let built = with_costs(out.1, |[temporary, refit_temporary]| {
-            // SAFETY: The module's contract: live results and process-lifetime tables.
-            unsafe {
-                cmd_build_vehicle(
-                    crate::command_post::vehicle_build(),
-                    out.0,
-                    temporary.0,
-                    refit_temporary.0,
-                    flags,
-                    *self,
-                )
-            }
+    fn proc(&self, out: &mut CommandCost, flags: DoCommandFlags) -> Self::Results {
+        let built = with_costs(|[temporary, refit_temporary]| {
+            cmd_build_vehicle(
+                crate::command_post::vehicle_build(),
+                out,
+                temporary,
+                refit_temporary,
+                flags,
+                *self,
+            )
         });
         (
             crate::vehicle_type::VehicleID::from_base(built.id),
@@ -99,17 +91,12 @@ impl PostedCommand for CmdBuildVehicle {
 /// `CmdBuildVehicle`: build a vehicle. Returns the new vehicle ID and the
 /// refitted capacity, mail capacity (aircraft) and cargo capacities; the cost
 /// or error is in `out`.
-///
-/// # Safety
-/// All tables and three distinct constructed native costs live through the call.
-/// Native allocations produce live shells. Every owner access ends before any
-/// callback; speculative destruction leaves only the original returned ID value.
 #[allow(clippy::too_many_lines, clippy::many_single_char_names)]
-pub(crate) unsafe fn cmd_build_vehicle(
+pub(crate) fn cmd_build_vehicle(
     s: &'static Services,
-    out: *mut CommandCost,
-    temporary: *mut CommandCost,
-    refit_temporary: *mut CommandCost,
+    out: &mut CommandCost,
+    temporary: &mut CommandCost,
+    refit_temporary: &mut CommandCost,
     flags: DoCommandFlags,
     cmd: CmdBuildVehicle,
 ) -> Result {
@@ -119,7 +106,7 @@ pub(crate) unsafe fn cmd_build_vehicle(
     let r = s.refit;
     let c = r.common;
     let b = c.base;
-    let value = Cost(out, b.cost);
+    let value = out;
     let company = current_company();
     /* Elementary check for valid location. */
     let world = crate::map_func::World::new(b.shared);
@@ -145,9 +132,8 @@ pub(crate) unsafe fn cmd_build_vehicle(
         return Result::default();
     }
     let e = crate::engine_capabilities::get(r.capabilities, engine);
-    (b.cost.expense_money)(
-        out,
-        ExpensesType::EXPENSES_NEW_VEHICLES.to_underlying(),
+    value.expense_money(
+        ExpensesType::EXPENSES_NEW_VEHICLES,
         crate::engine_capabilities::get_cost(r.capabilities, e),
     );
     /* Engines without valid cargo should not be available */
@@ -266,7 +252,7 @@ pub(crate) unsafe fn cmd_build_vehicle(
             std::process::abort()
         }
     };
-    value.add_cost_from(Cost(temporary, b.cost));
+    value.add_cost_from(temporary);
     let record = || built.unwrap_or_else(|| crate::services_assert::not_reached());
     let mut result = Result::default();
     // This is deliberately one success test, before refitting. A failed refit
@@ -280,23 +266,21 @@ pub(crate) unsafe fn cmd_build_vehicle(
         }
         if refitting {
             /* Refit only one vehicle. If we purchased an engine, it may have gained free wagons. */
-            result.capacity = unsafe {
-                refit::cmd_refit_vehicle(
-                    r,
-                    temporary,
-                    refit_temporary,
-                    flags,
-                    refit::CmdRefitVehicle {
-                        veh_id: record().index(),
-                        new_cargo_type: cmd.cargo,
-                        new_subtype: 0,
-                        auto_refit: false,
-                        only_this: false,
-                        num_vehicles: 1,
-                    },
-                )
-            };
-            value.add_cost_from(Cost(temporary, b.cost));
+            result.capacity = refit::cmd_refit_vehicle(
+                r,
+                temporary,
+                refit_temporary,
+                flags,
+                refit::CmdRefitVehicle {
+                    veh_id: record().index(),
+                    new_cargo_type: cmd.cargo,
+                    new_subtype: 0,
+                    auto_refit: false,
+                    only_this: false,
+                    num_vehicles: 1,
+                },
+            );
+            value.add_cost_from(temporary);
         } else if kind == VehicleType::VEH_TRAIN || kind == VehicleType::VEH_ROAD {
             /* Fill in non-refitted capacities */
             result.capacity.cargo = crate::engine_capabilities::get_capacity_of_articulated_parts(
@@ -328,7 +312,7 @@ pub(crate) unsafe fn cmd_build_vehicle(
             {
                 /* Move any free wagons to the new vehicle. */
                 // The speculative-build result in `temporary` was consumed above.
-                unsafe { rail::normalize_train_veh_in_depot(s, temporary, record()) };
+                rail::normalize_train_veh_in_depot(s, temporary, record());
             }
             let v = record();
             invalidate_window_data(
@@ -361,7 +345,7 @@ pub(crate) unsafe fn cmd_build_vehicle(
                     );
                 }
             }
-            crate::company::CompanyRef::get(b.shared, record.owner())
+            crate::company::CompanyRef::get(record.owner())
                 .freeunits(record.r#type())
                 .use_id(record.unitnumber());
         }
@@ -370,10 +354,10 @@ pub(crate) unsafe fn cmd_build_vehicle(
             let id = record().index();
             crate::command::command_do(
                 b.commands,
-                Cost(temporary, b.cost),
+                temporary,
                 crate::tile_type::TileIndex::from_base(0),
                 crate::command_type::DoCommandFlags::from_element(DoCommandFlag::Execute),
-                |nested_flags| unsafe {
+                |temporary, nested_flags| {
                     super::cmd_sell_vehicle(
                         c,
                         temporary,

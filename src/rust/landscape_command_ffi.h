@@ -7,11 +7,6 @@
 #include "abi-table-landscape_tile.h"
 /* Immutable tables and stack costs outlive synchronous serialized calls. Native
  * leaves neither throw nor retain pointers. No VM/save service is invoked. */
-struct OpenTTDLandscapeCommandServices {
-	const OpenTTDCommandServices *commands;
-	const OpenTTDCommandCostServices *costs;
-	const OpenTTDSharedServices *shared;
-	const OpenTTDLandscapeTileServices *tile_procs;
-};
+struct OpenTTDLandscapeCommandServices;
 const OpenTTDLandscapeCommandServices &GetRustLandscapeCommandServices() noexcept;
 #endif /* RUST_LANDSCAPE_COMMAND_FFI_H */

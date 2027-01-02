@@ -10,8 +10,6 @@
 #include "environment_services.h"
 #include "presentation_services.h"
 #include "newgrf_storage_ffi.h"
-#include "../network/core/os_abstraction.h"
-#include "../network/core/address.h"
 #include "../core/backup_type.hpp"
 #include <exception>
 static_assert(GM_MENU == 0 && GM_NORMAL == 1 && GM_EDITOR == 2 && GM_BOOTSTRAP == 3);

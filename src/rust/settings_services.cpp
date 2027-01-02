@@ -5,7 +5,6 @@
 #include "../genworld.h"
 #include "../linkgraph/linkgraphschedule.h"
 #include "../network/network.h"
-#include "../network/network_func.h"
 #include "../order_func.h"
 #include "../timer/timer_game_calendar.h"
 #include "../train.h"
@@ -14,7 +13,6 @@
 #include "../widget_type.h"
 #include "../window_func.h"
 #include "clock_ffi.h"
-#include "command_cost_services.h"
 #include "company_adapter.h"
 #include "company_services.h"
 #include "engine_loading_ffi.h"
@@ -31,7 +29,6 @@ const OpenTTDSettingServices &GetRustSettingServices() noexcept
 {
 	static const OpenTTDSettingServices services{
 		.clock = &GetRustClockServices(),
-		.company = &GetRustCompanyServices(),
 		.engines = &GetRustEngineLoadingServices(),
 		.schedule = &LinkGraphSchedule::services,
 		.session = []() noexcept { return &GetRustSessionServices(); },

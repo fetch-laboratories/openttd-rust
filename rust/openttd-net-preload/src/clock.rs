@@ -11,96 +11,97 @@
 //! offset in seconds. Each game process maps that same file read-only (`MAP_SHARED`) and closes
 //! its file descriptor immediately so no extra descriptor leaks into the game.
 
-use std::ffi::{CString, c_char, c_int, c_void};
+#[cfg(test)]
+use std::ffi::CString;
+use std::ffi::{c_char, c_int, c_long, c_void};
+#[cfg(test)]
 use std::os::unix::ffi::OsStrExt;
+#[cfg(test)]
 use std::path::Path;
-use std::sync::LazyLock;
 use std::sync::atomic::{AtomicI64, AtomicPtr, Ordering};
 
-use crate::{CLOCK_MONOTONIC, TimeSpec, next, stop};
+use crate::{CLOCK_MONOTONIC, TimeSpec, write_stderr};
 
 const O_RDONLY: c_int = 0;
 const O_CLOEXEC: c_int = 0x0008_0000;
 const PROT_READ: c_int = 1;
 const MAP_SHARED: c_int = 1;
 const MAP_SIZE: usize = size_of::<AtomicI64>();
+/// Linux x86-64 `SYS_clock_gettime` (`asm/unistd_64.h`).
+const SYS_CLOCK_GETTIME: c_long = 228;
 pub(crate) const NANOS_PER_SEC: i64 = 1_000_000_000;
 
+/// Sentinel stored in [`CLOCK_PTR`] when `OPENTTD_NET_CLOCK_FILE` is unset or empty.
+const CLOCK_DISABLED: *mut AtomicI64 = std::ptr::without_provenance_mut(1);
+
+/// Map an 8-byte little-endian `AtomicI64` file at `c_path` without allocating on the heap.
+///
+/// # Safety
+/// `c_path` must be a live NUL-terminated path string.
+#[expect(
+    unsafe_code,
+    reason = "maps an 8-byte IPC clock file directly via POSIX open/lseek/mmap/close"
+)]
+unsafe fn map_clock_cstr(c_path: *const c_char) -> Result<*mut AtomicI64, &'static str> {
+    unsafe extern "C" {
+        fn open(path: *const c_char, oflag: c_int, ...) -> c_int;
+        fn close(fd: c_int) -> c_int;
+        fn lseek(fd: c_int, offset: i64, whence: c_int) -> i64;
+        fn mmap(
+            addr: *mut c_void,
+            length: usize,
+            prot: c_int,
+            flags: c_int,
+            fd: c_int,
+            offset: i64,
+        ) -> *mut c_void;
+    }
+    const SEEK_END: c_int = 2;
+
+    // SAFETY: Caller guarantees `c_path` is a live NUL-terminated string.
+    let fd = unsafe { open(c_path, O_RDONLY | O_CLOEXEC) };
+    if fd < 0 {
+        return Err("cannot open clock file");
+    }
+
+    // SAFETY: `fd` is an open regular file descriptor; `SEEK_END` queries its byte length.
+    let length = unsafe { lseek(fd, 0, SEEK_END) };
+    if !usize::try_from(length).is_ok_and(|len| len >= MAP_SIZE) {
+        // SAFETY: `fd` is still open and owned by this function.
+        let _ = unsafe { close(fd) };
+        return Err("clock file must be at least 8 bytes");
+    }
+
+    // SAFETY: `fd` is an open readable file of at least 8 bytes, aligned to a page boundary
+    // by `mmap`.
+    let mapped = unsafe { mmap(std::ptr::null_mut(), MAP_SIZE, PROT_READ, MAP_SHARED, fd, 0) };
+    // SAFETY: `fd` is owned here; closing it leaves the `MAP_SHARED` mapping intact.
+    let _ = unsafe { close(fd) };
+
+    let map_failed = std::ptr::without_provenance_mut(usize::MAX);
+    if mapped == map_failed || mapped.is_null() {
+        return Err("cannot mmap clock file");
+    }
+    Ok(mapped.cast())
+}
+
 /// Read-only shared mapping of an 8-byte little-endian `AtomicI64` offset in seconds.
+#[cfg(test)]
 pub(crate) struct ClockMap {
     ptr: *const AtomicI64,
 }
 
-// SAFETY: The mapped page is read-only (`PROT_READ`) and accessed exclusively through atomic loads
-// until `Drop` unmaps it (and the global static is never dropped).
-#[expect(unsafe_code, reason = "shares a read-only mmap pointer across threads")]
-unsafe impl Send for ClockMap {}
-
-// SAFETY: Concurrent atomic reads from the shared read-only mapping are data-race free.
-#[expect(unsafe_code, reason = "shares a read-only mmap pointer across threads")]
-unsafe impl Sync for ClockMap {}
-
+#[cfg(test)]
 impl ClockMap {
     /// Open `path` read-only, map its first 8 bytes `MAP_SHARED`, and close the file descriptor.
-    #[expect(
-        unsafe_code,
-        reason = "maps an 8-byte IPC clock file with open/mmap/close"
-    )]
+    #[expect(unsafe_code, reason = "delegates to map_clock_cstr on a live CString")]
     pub(crate) fn open(path: &Path) -> Result<Self, String> {
-        unsafe extern "C" {
-            fn open(path: *const c_char, oflag: c_int, ...) -> c_int;
-            fn close(fd: c_int) -> c_int;
-            fn lseek(fd: c_int, offset: i64, whence: c_int) -> i64;
-            fn mmap(
-                addr: *mut c_void,
-                length: usize,
-                prot: c_int,
-                flags: c_int,
-                fd: c_int,
-                offset: i64,
-            ) -> *mut c_void;
-        }
-        const SEEK_END: c_int = 2;
-
         let c_path = CString::new(path.as_os_str().as_bytes())
             .map_err(|err| format!("clock path contains NUL ({err}): {}", path.display()))?;
         // SAFETY: `c_path` is a live NUL-terminated path string.
-        let fd = unsafe { open(c_path.as_ptr(), O_RDONLY | O_CLOEXEC) };
-        if fd < 0 {
-            return Err(format!(
-                "cannot open clock file {}: {}",
-                path.display(),
-                std::io::Error::last_os_error()
-            ));
-        }
-
-        // SAFETY: `fd` is an open regular file descriptor; `SEEK_END` queries its byte length.
-        let length = unsafe { lseek(fd, 0, SEEK_END) };
-        if !usize::try_from(length).is_ok_and(|len| len >= MAP_SIZE) {
-            // SAFETY: `fd` is still open and owned by this function.
-            let _ = unsafe { close(fd) };
-            return Err(format!(
-                "clock file {} must be at least {MAP_SIZE} bytes (got {length})",
-                path.display()
-            ));
-        }
-
-        // SAFETY: `fd` is an open readable file of at least 8 bytes, aligned to a page boundary
-        // by `mmap`.
-        let mapped = unsafe { mmap(std::ptr::null_mut(), MAP_SIZE, PROT_READ, MAP_SHARED, fd, 0) };
-        let map_error = std::io::Error::last_os_error();
-        // SAFETY: `fd` is owned here; closing it leaves the `MAP_SHARED` mapping intact.
-        let _ = unsafe { close(fd) };
-
-        let map_failed = std::ptr::without_provenance_mut(usize::MAX);
-        if mapped == map_failed || mapped.is_null() {
-            return Err(format!(
-                "cannot mmap clock file {}: {map_error}",
-                path.display()
-            ));
-        }
-
-        Ok(Self { ptr: mapped.cast() })
+        let ptr = unsafe { map_clock_cstr(c_path.as_ptr()) }
+            .map_err(|reason| format!("{reason}: {}", path.display()))?;
+        Ok(Self { ptr })
     }
 
     /// Current monotonic clock offset in seconds.
@@ -115,6 +116,7 @@ impl ClockMap {
     }
 }
 
+#[cfg(test)]
 impl Drop for ClockMap {
     #[expect(unsafe_code, reason = "unmaps the mapping created by ClockMap::open")]
     fn drop(&mut self) {
@@ -126,36 +128,90 @@ impl Drop for ClockMap {
     }
 }
 
-static CLOCK_MAP: LazyLock<Option<ClockMap>> = LazyLock::new(|| {
-    let path = std::env::var_os("OPENTTD_NET_CLOCK_FILE")?;
-    if path.is_empty() {
-        return None;
-    }
-    Some(ClockMap::open(Path::new(&path)).unwrap_or_else(|message| stop(&message)))
-});
+/// Process-wide mapped clock pointer: null = uninitialized, [`CLOCK_DISABLED`] = unset,
+/// otherwise a live `PROT_READ | MAP_SHARED` page mapping that stays mapped for process exit.
+static CLOCK_PTR: AtomicPtr<AtomicI64> = AtomicPtr::new(std::ptr::null_mut());
 
-static REAL_CLOCK_GETTIME: AtomicPtr<c_void> = AtomicPtr::new(std::ptr::null_mut());
-
-/// Current process-wide monotonic offset in seconds (`0` when `OPENTTD_NET_CLOCK_FILE` is unset).
-pub(crate) fn offset_secs() -> i64 {
-    CLOCK_MAP.as_ref().map_or(0, ClockMap::offset_secs)
-}
-
-/// Call the real C library `clock_gettime`, bypassing any offset from `OPENTTD_NET_CLOCK_FILE`.
+/// Initialize [`CLOCK_PTR`] without allocating on the heap or calling `dlsym`, because `ASan`'s
+/// allocator calls `clock_gettime` via `MonotonicNanoTime()` from inside `malloc`/`free`.
 #[expect(
     unsafe_code,
-    reason = "calls the real C library clock_gettime through RTLD_NEXT"
+    reason = "reads getenv and maps the IPC clock file with zero heap allocation"
+)]
+fn init_clock_ptr() -> *mut AtomicI64 {
+    unsafe extern "C" {
+        fn getenv(name: *const c_char) -> *const c_char;
+        fn munmap(addr: *mut c_void, length: usize) -> c_int;
+    }
+    // SAFETY: NUL-terminated static string; glibc `getenv` scans `environ` without allocating.
+    let raw = unsafe { getenv(c"OPENTTD_NET_CLOCK_FILE".as_ptr()) };
+    // SAFETY: Non-null `raw` points to a NUL-terminated environment value.
+    let empty = raw.is_null() || unsafe { *raw } == 0;
+    let target = if empty {
+        CLOCK_DISABLED
+    } else {
+        // SAFETY: `raw` is a live NUL-terminated environment value string.
+        match unsafe { map_clock_cstr(raw) } {
+            Ok(mapped) => mapped,
+            Err(reason) => {
+                write_stderr(b"net-preload: OPENTTD_NET_CLOCK_FILE: ");
+                write_stderr(reason.as_bytes());
+                write_stderr(b"\n");
+                std::process::abort();
+            }
+        }
+    };
+    match CLOCK_PTR.compare_exchange(
+        std::ptr::null_mut(),
+        target,
+        Ordering::AcqRel,
+        Ordering::Acquire,
+    ) {
+        Ok(_) => target,
+        Err(existing) => {
+            if target != CLOCK_DISABLED {
+                // SAFETY: Lost the one-time init race; unmap our duplicate mapping.
+                let _ = unsafe { munmap(target.cast(), MAP_SIZE) };
+            }
+            existing
+        }
+    }
+}
+
+/// Current process-wide monotonic offset in seconds (`0` when `OPENTTD_NET_CLOCK_FILE` is unset).
+///
+/// Must not allocate on the heap or call `dlsym` because `ASan` calls `clock_gettime` while holding
+/// internal allocator locks.
+#[expect(
+    unsafe_code,
+    reason = "reads the shared AtomicI64 from the mapped page"
+)]
+pub(crate) fn offset_secs() -> i64 {
+    let mut ptr = CLOCK_PTR.load(Ordering::Acquire);
+    if ptr.is_null() {
+        ptr = init_clock_ptr();
+    }
+    if ptr == CLOCK_DISABLED {
+        return 0;
+    }
+    // SAFETY: `ptr` came from `map_clock_cstr` (`MAP_SIZE` bytes, page-aligned, never unmapped).
+    unsafe { (*ptr).load(Ordering::Acquire) }
+}
+
+/// Call the kernel's `clock_gettime` directly via `SYS_clock_gettime`, bypassing any offset from
+/// `OPENTTD_NET_CLOCK_FILE` and avoiding `dlsym` (which re-enters `ASan`'s allocator during
+/// `MonotonicNanoTime()`).
+#[expect(
+    unsafe_code,
+    reason = "invokes Linux SYS_clock_gettime directly without dlsym or heap allocation"
 )]
 pub(crate) fn real_clock_gettime(clock: c_int, tp: *mut TimeSpec) -> c_int {
-    type ClockGetTime = extern "C" fn(c_int, *mut TimeSpec) -> c_int;
-    let mut ptr = REAL_CLOCK_GETTIME.load(Ordering::Acquire);
-    if ptr.is_null() {
-        ptr = next(c"clock_gettime");
-        REAL_CLOCK_GETTIME.store(ptr, Ordering::Release);
+    unsafe extern "C" {
+        fn syscall(number: c_long, ...) -> c_long;
     }
-    // SAFETY: The C library declares `clock_gettime` with this exact signature.
-    let real = unsafe { std::mem::transmute::<*mut c_void, ClockGetTime>(ptr) };
-    real(clock, tp)
+    // SAFETY: Linux `SYS_clock_gettime(clockid_t, struct timespec *)` returns 0 or -1 (`errno`).
+    let rc = unsafe { syscall(SYS_CLOCK_GETTIME, c_long::from(clock), tp) };
+    if rc == 0 { 0 } else { -1 }
 }
 
 /// Real unshifted `CLOCK_MONOTONIC` timestamp in nanoseconds.

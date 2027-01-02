@@ -81,7 +81,7 @@ fn check_pause_helper(pause: bool, pm: PauseMode) {
 
 /// `NetworkCountActiveClients`: counts the number of active clients connected.
 /// It has to be in `STATUS_ACTIVE` and not a spectator.
-fn network_count_active_clients(f: &FrameServices) -> u32 {
+fn network_count_active_clients(_f: &FrameServices) -> u32 {
     let mut count = 0_u32;
 
     for client in server::iterate() {
@@ -89,7 +89,7 @@ fn network_count_active_clients(f: &FrameServices) -> u32 {
             continue;
         }
         let ci = client_info(client);
-        if !crate::company_base::is_valid_id(f.command.company.shared, ci.client_playas()) {
+        if !crate::company_base::is_valid_id(ci.client_playas()) {
             continue;
         }
         count += 1;
@@ -731,7 +731,7 @@ pub(crate) fn receive_identify(
     match playas {
         CompanyID::COMPANY_NEW_COMPANY => {
             // New company
-            if crate::company_base::get_num_items(f.command.company)
+            if crate::company_base::get_num_items()
                 >= usize::from(settings_client().network.max_companies.get())
             {
                 return send_error(f, socket, NetworkErrorCode::NETWORK_ERROR_FULL, EMPTY_TEXT);
@@ -740,7 +740,7 @@ pub(crate) fn receive_identify(
         CompanyID::COMPANY_SPECTATOR => {} // Spectator
         _ => {
             // Join another company (companies 1..MAX_COMPANIES (index 0..(MAX_COMPANIES-1)))
-            if !crate::company_base::is_valid_human_id(f.command.company.shared, playas) {
+            if !crate::company_base::is_valid_human_id(playas) {
                 return send_error(
                     f,
                     socket,
@@ -749,7 +749,7 @@ pub(crate) fn receive_identify(
                 );
             }
 
-            let c = crate::company::CompanyRef::get(f.command.company.shared, playas);
+            let c = crate::company::CompanyRef::get(playas);
             // SAFETY: The socket's live key, which nothing changes before the check returns.
             if !c.allow_list_contains(unsafe { server::peer_public_key(socket) }) {
                 /* When we're not authorized, just bump us to a spectator. */
@@ -801,7 +801,7 @@ pub(crate) fn receive_identify(
     );
 
     /* Make sure companies to which people try to join are not autocleaned */
-    if let Some(c) = crate::company::CompanyRef::get_if_valid(f.command.company.finance, playas) {
+    if let Some(c) = crate::company::CompanyRef::get_if_valid(playas) {
         c.set_months_empty(0);
     }
 

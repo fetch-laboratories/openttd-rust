@@ -94,17 +94,20 @@ def authorize(talk: "Talk") -> list[str]:
     return talk.console(server, KEYS_LOG)
 
 
-def seen(peer: "Peer", start: int) -> tuple[list[str], list[str]]:
-    """What the peer received and logged from this line on."""
-    packets, log = [], []
+def seen(peer: "Peer", start_line: int, start_pkt: int) -> tuple[list[str], list[str]]:
+    """What the peer received and logged from these positions on."""
+    if peer.packet_log is None:
+        raise RuntimeError(f"{peer.folder.name}: no packet log attached")
+    packets = [
+        shown(entry.kind, entry.data)
+        for entry in peer.packet_log.snapshot(start_pkt)
+        if entry.kind in MASKED
+    ]
+    log = []
     with peer.condition:
-        lines = peer.lines[start:]
+        lines = peer.lines[start_line:]
     for line in lines:
-        if line.startswith("NET574 packet "):
-            parts = line.split()
-            if (kind := int(parts[5])) in MASKED:
-                packets.append(shown(kind, bytes.fromhex(parts[6])))
-        elif found := NET_LINE.search(line):
+        if found := NET_LINE.search(line):
             text = found[2]
             for number, name in NUMBERS:
                 text = number.sub(name, text)
@@ -130,23 +133,37 @@ def connect(talk: "Talk", password: str | None, *expected: tuple[int, int]) -> N
 
 def admit(talk: "Talk", guest: "Peer", active: int) -> None:
     """The server takes a client by its key, which it lists, and asks for no password."""
-    guest.wait("NET574 ready leaver")
-    # The request comes after the guest's ready line, and the server's log orders nothing in
+    guest.wait("Client::status = ACTIVE")
+    # The request comes after the guest's join starts, and the server's log orders nothing in
     # the guest's (#1705).
     guest.wait_packet(AUTH_REQUEST)
     talk.server.wait("status = ACTIVE", active)
     if last(talk, guest, AUTH_REQUEST)[1] != BY_KEY:
         raise RuntimeError("the listed key is not the server's first method")
+    expected = (BY_KEY, bytes.fromhex(multiplayer.AUTH_PUBLIC))
+    actual = guest.proxy.last_client_auth() if guest.proxy is not None else None
+    if actual != expected:
+        raise RuntimeError(
+            f"authorized-key client presented {actual!r}, expected {expected!r}"
+        )
 
 
-def leave(talk: "Talk", peers: list["Peer"], start: Callable[[], "Peer"]) -> Left:
+def leave(
+    talk: "Talk",
+    peers: list["Peer"],
+    start: Callable[[], "Peer"],
+    *,
+    set_password: Callable[[bytes], None] | None = None,
+) -> Left:
     """The joiner is kicked and comes back with the password; then it and a guest, who joined
     by key, are banned at once, and the joiner stays out."""
     server, issuer, joiner = talk.peers
-    starts = []
+    start_lines = []
+    start_pkts = []
     for peer in talk.peers:
         with peer.condition:
-            starts.append(len(peer.lines))
+            start_lines.append(len(peer.lines))
+        start_pkts.append(peer.packet_cursor())
     active = server.count("status = ACTIVE")
     keys = authorize(talk)
     out = [(joiner, SERVER_ERROR, 1), (issuer, SERVER_ERROR_QUIT, 1)]
@@ -156,6 +173,8 @@ def leave(talk: "Talk", peers: list["Peer"], start: Callable[[], "Peer"]) -> Lef
         raise RuntimeError("the kick does not give its reason")
 
     talk.act(server, f"set network.server_password {PASSWORD}")
+    if set_password is not None:
+        set_password(PASSWORD.encode())
     connect(talk, "wrong574", (SERVER_ERROR, 1))
     if last(talk, joiner, SERVER_ERROR) != bytes((3, WRONG_PASSWORD)):
         raise RuntimeError("the server takes a wrong password")
@@ -169,6 +188,7 @@ def leave(talk: "Talk", peers: list["Peer"], start: Callable[[], "Peer"]) -> Lef
     admit(talk, guest, active + 2)
 
     # All three clients have the address, and the one that asks for the ban stays.
+    ban_cursor = issuer.packet_cursor()
     talk.act(
         issuer,
         f'rcon right574 "ban {talk.identity(joiner)}"',
@@ -177,7 +197,13 @@ def leave(talk: "Talk", peers: list["Peer"], start: Callable[[], "Peer"]) -> Lef
         (issuer, SERVER_ERROR_QUIT, 2),
     )
     # The console also sends its lines on the clients that leave, in packets before the answer.
-    issuer.wait(b"Banned 2 client(s).\0".hex())
+    issuer.wait_packet_match(
+        "rcon ban reply",
+        lambda entry: (
+            entry.kind == SERVER_RCON and b"Banned 2 client(s).\0" in entry.data
+        ),
+        after=ban_cursor,
+    )
     connect(talk, None, (SERVER_BANNED, 1))
     talk.act(server, f"unban {ADDRESS}")
     server.wait(f"Unbanned {ADDRESS}.")
@@ -185,8 +211,11 @@ def leave(talk: "Talk", peers: list["Peer"], start: Callable[[], "Peer"]) -> Lef
     guest.finish()
     peers.remove(guest)
 
-    firsts = zip((*talk.peers, guest), (*starts, 0), strict=True)
-    found = {peer.folder.name: seen(peer, first) for peer, first in firsts}
+    firsts = zip((*talk.peers, guest), (*start_lines, 0), (*start_pkts, 0), strict=True)
+    found = {
+        peer.folder.name: seen(peer, first_line, first_pkt)
+        for peer, first_line, first_pkt in firsts
+    }
     return {
         "keys": keys,
         "packets": {name: packets for name, (packets, _) in found.items()},

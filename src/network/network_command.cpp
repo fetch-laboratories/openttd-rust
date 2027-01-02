@@ -9,8 +9,8 @@
 
 #include "../stdafx.h"
 #include "network_base.h"
-#include "network_internal.h"
 #include "../command_func.h"
+#include "../rust/network_frame_ffi.h"
 #include "../airport_cmd.h"
 #include "../dock_cmd.h"
 #include "../rail_cmd.h"
@@ -22,7 +22,7 @@
 
 #include "../safeguards.h"
 
-/* Only names for #GetNetworkCallbackIndex: kept for console adapters (#1777, #1778). */
+/* Only names for #GetNetworkCallbackIndex: kept for console adapters (#1777). */
 void CcBuildRoadTunnel(Commands, const CommandCost &, TileIndex) { NOT_REACHED(); }
 void CcBuildRailTunnel(Commands, const CommandCost &, TileIndex) { NOT_REACHED(); }
 void CcRoadDepot(Commands, const CommandCost &, TileIndex, RoadType, DiagDirection) { NOT_REACHED(); }
@@ -142,9 +142,10 @@ const OpenTTDNetworkCommandServices &GetRustNetworkCommandServices() noexcept
 {
 	static const OpenTTDNetworkCommandServices services{
 		.company = &GetRustCompanyServices(),
-		.native_callback = [](uint8_t index, uint8_t cmd, const CommandCost *result, OpenTTDByteSpan args, OpenTTDByteSpan results) noexcept {
-			if (!TryDataCallback<CC_AI_INDEX>(index, static_cast<Commands>(cmd), *result, args, results) &&
-					!TryDataCallback<CC_GAME_INDEX>(index, static_cast<Commands>(cmd), *result, args, results)) {
+		.native_callback = [](uint8_t index, uint8_t cmd, const OpenTTDCommandCost *result, OpenTTDByteSpan args, OpenTTDByteSpan results) noexcept {
+			const CommandCost cost = CommandCost::ScalarsOnly(*result);
+			if (!TryDataCallback<CC_AI_INDEX>(index, static_cast<Commands>(cmd), cost, args, results) &&
+					!TryDataCallback<CC_GAME_INDEX>(index, static_cast<Commands>(cmd), cost, args, results)) {
 				NOT_REACHED();
 			}
 		},

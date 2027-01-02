@@ -166,7 +166,7 @@ pub fn vehicles_have_same_order_list(v1: VehicleRef, v2: VehicleRef) -> bool {
 
 /// `GetFreeUnitNumber`: get an unused unit number for a vehicle (if allowed). Returns an unused
 /// unit number for the given type of vehicle if it is allowed to build one, else `UINT16_MAX`.
-pub(crate) fn get_free_unit_number(s: &crate::services::Services, r#type: VehicleType) -> u16 {
+pub(crate) fn get_free_unit_number(_s: &crate::services::Services, r#type: VehicleType) -> u16 {
     /* Check whether it is allowed to build another vehicle. */
     let settings = settings_game();
     let max_veh = match r#type {
@@ -177,7 +177,7 @@ pub(crate) fn get_free_unit_number(s: &crate::services::Services, r#type: Vehicl
         _ => crate::services_assert::not_reached(),
     };
 
-    let c = CompanyRef::get(s, current_company());
+    let c = CompanyRef::get(current_company());
     if c.group_all(r#type).num_vehicle() >= max_veh {
         return u16::MAX; // Currently already at the limit, no room to make a new one.
     }
@@ -355,7 +355,7 @@ pub fn can_build_vehicle_infrastructure(
 
     let availability = crate::type_availability::services(shared);
     let local_company = CompanyID::from_base((shared.local_company)());
-    if CompanyRef::get_if_valid(availability.identity(), local_company).is_none() {
+    if CompanyRef::get_if_valid(local_company).is_none() {
         return false;
     }
 
@@ -536,8 +536,7 @@ mod tests {
         crate::company_func::set_current_company(CompanyID::from_base(1));
         let mut companies = TestCompanies::new();
         let c = companies.add(CompanyID::from_base(1), |_| {});
-        let _identity =
-            install_company_identity(companies.identity(&crate::test_tables::COMPANY_IDENTITY));
+        let _identity = install_company_identity(&crate::test_tables::COMPANY_IDENTITY);
         let limits = [2_u16, 3, 4, 5];
         settings_game().vehicle.max_trains.set(limits[0]);
         settings_game().vehicle.max_roadveh.set(limits[1]);
@@ -789,8 +788,7 @@ mod tests {
         crate::services_assert::isolate_test!(isolate_test_check, failed);
         classify_road_types();
         let company = CompanyID::from_base(1);
-        let companies = TestCompanies::new().leak();
-        let identity = companies.identity(&crate::test_tables::COMPANY_IDENTITY);
+        let mut companies = TestCompanies::new();
         let mut engines = crate::test_kit::TestEngines::new();
         let mut engine = |id, kind| {
             let mut record = crate::engine::Lifecycle::default();
@@ -828,7 +826,6 @@ mod tests {
                 crate::engine_capabilities::test_table_with_shared(shared)
                     .with_pool(engines.slot()),
             ),
-            identity,
             ..crate::test_tables::TYPE_AVAILABILITY
         }));
         let can = |kind, rtt| can_build_vehicle_infrastructure(kind, rtt, shared);

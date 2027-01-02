@@ -52,9 +52,6 @@ extern "C" fn company() -> *const crate::company::Services {
         ..tt::SHARED
     });
     leak(crate::company::Services {
-        finance: leak(crate::company::FinanceServices {
-            pool: identity.pool,
-        }),
         identity,
         shared,
         ..tt::COMPANY
@@ -112,8 +109,6 @@ extern "C" fn command() -> &'static crate::services::CommandServices {
     let company_table = unsafe { &*company() };
     leak(crate::services::CommandServices {
         company,
-        cost: &crate::test_kit::FAKE_COMMAND_COSTS,
-        finance: company_table.finance,
         landscape_commands,
         shared: company_table.shared,
     })
@@ -129,7 +124,7 @@ extern "C" fn landscape_commands() -> *const crate::landscape_cmd::LandscapeServ
     })
 }
 /// The tables of a server with these companies, with no client yet.
-fn server(ids: &[u8]) -> &'static mut TestCompanies {
+fn server(ids: &[u8]) -> TestCompanies {
     crate::map_func::fixture::install(6, 4096, 4096, true, |_, _| {});
     let companies = valid_companies(ids);
     crate::network::set_networking(true);
@@ -175,8 +170,8 @@ fn companies_without_clients_are_cleaned() {
     const VEHICLES: u8 = 1;
     const PLAYED: u8 = 2;
     const COMPUTER: u8 = 3;
-    let companies = server(&[EMPTY, VEHICLES, PLAYED, COMPUTER]);
-    let company = |id| CompanyRef::get(companies.identity(&tt::COMPANY_IDENTITY), COMPANY(id));
+    let _companies = server(&[EMPTY, VEHICLES, PLAYED, COMPUTER]);
+    let company = |id| CompanyRef::get(COMPANY(id));
     company(VEHICLES)
         .group_all(VehicleType::VEH_SHIP)
         .set_num_vehicle(1);
@@ -239,8 +234,8 @@ fn companies_without_clients_are_cleaned() {
 #[test]
 fn the_clocks_run_the_registered_timers() {
     use crate::timer_game_economy::{EconomyYear, convert_ymd_to_date, elapsed, set_date};
-    let companies = server(&[0]);
-    let company = CompanyRef::get(companies.identity(&tt::COMPANY_IDENTITY), COMPANY(0));
+    let _companies = server(&[0]);
+    let company = CompanyRef::get(COMPANY(0));
     client(1, b"server", CompanyID::COMPANY_SPECTATOR);
     let network = &settings_client().network;
     network.autoclean_companies.set(true);
@@ -296,7 +291,7 @@ fn the_clocks_run_the_registered_timers() {
 #[test]
 fn a_restart_follows_the_loaded_file_and_the_year() {
     use crate::fileio_type::{FiosType, SaveLoadOperation};
-    server(&[]);
+    let _companies = server(&[]);
     let settings = &settings_client().network;
     let seed = &crate::settings_type::settings_newgame()
         .game_creation
@@ -349,7 +344,7 @@ fn a_restart_follows_the_loaded_file_and_the_year() {
 /// passed, and 0 hours stop the count.
 #[test]
 fn a_restart_by_hours_keeps_the_time_unless_it_is_reset() {
-    server(&[]);
+    let _companies = server(&[]);
     crate::session::set_pause_mode(crate::openttd::PauseModes::default());
     let hours = &settings_client().network.restart_hours;
     let restarted = |hours: i64| {
@@ -424,12 +419,12 @@ fn a_used_name_gets_a_number_that_fits() {
 #[test]
 #[expect(unsafe_code, reason = "borrows the test's leaked table")]
 fn the_clients_of_a_company_become_spectators() {
-    let companies = server(&[0, 1]);
+    let _companies = server(&[0, 1]);
     // `SetLocalCompany` walks the vehicles.
     let (groups, _) = tt::groups_over_one_vehicle(crate::sprites::PAL_NONE);
     crate::test_kit::set_company_identity(leak(crate::company_identity::Services {
         groups,
-        ..*companies.identity(&tt::COMPANY_IDENTITY)
+        ..tt::COMPANY_IDENTITY
     }));
     let first = client(1, b"first", COMPANY(1));
     let other = client(2, b"other", COMPANY(0));
@@ -470,7 +465,7 @@ fn the_clients_of_a_company_become_spectators() {
 /// the ID of the last member of the company.
 #[test]
 fn chat_keeps_the_original_destinations() {
-    server(&[1]);
+    let _companies = server(&[1]);
     // The text of each company has the pixel of its number, and that of a spectator, which is
     // white, 255.
     let pale_green = Colours::COLOUR_PALE_GREEN;
@@ -591,7 +586,7 @@ fn opened(receive: *mut crate::auth::Stream) -> Vec<(u8, Vec<u8>)> {
 /// leaves the writer to the socket.
 #[test]
 fn a_map_fills_its_packets_and_its_size_goes_first() {
-    server(&[]);
+    let _companies = server(&[]);
     connect(&[(b"a", CompanyID::COMPANY_SPECTATOR)]);
     let cs = nth(0);
     let [send, receive] = crate::auth::test_streams();
@@ -656,7 +651,7 @@ fn a_client_that_leaves_ends_its_save() {
             unreachable!("the write failed")
         }
     }
-    server(&[]);
+    let _companies = server(&[]);
     can_save();
     connect(&[(b"a", CompanyID::COMPANY_SPECTATOR)]);
     let filter = create_savegame(nth(0));
@@ -756,8 +751,8 @@ fn started(name: &'static str, thread: &std::thread::JoinHandle<()>) {
 }
 
 /// The tables of a server on which client 2 downloads the map, and 3 to 5 wait for it.
-fn downloading() -> &'static crate::network_frame::Services {
-    server(&[]);
+fn downloading() -> (TestCompanies, &'static crate::network_frame::Services) {
+    let companies = server(&[]);
     connect(&[(b"" as &[u8], CompanyID::COMPANY_SPECTATOR); 4]);
     for (n, status) in [
         ClientStatus::STATUS_MAP,
@@ -779,9 +774,12 @@ fn downloading() -> &'static crate::network_frame::Services {
         AdminUpdateType::ADMIN_UPDATE_CLIENT_INFO,
         AdminUpdateFrequency::Automatic,
     );
-    leak(crate::network_frame::Services {
-        command: network_command(),
-    })
+    (
+        companies,
+        leak(crate::network_frame::Services {
+            command: network_command(),
+        }),
+    )
 }
 
 /// A client leaves during its download while three wait. The first one's map is done at once, so
@@ -789,7 +787,7 @@ fn downloading() -> &'static crate::network_frame::Services {
 /// waits. Only then the connection closes, once.
 #[test]
 fn the_end_of_a_download_starts_the_next_ones_before_it_closes() {
-    let f = downloading();
+    let (_companies, f) = downloading();
     can_save();
     crate::thread::testing::observe_new_threads(begin);
     crate::thread::testing::observe_starts(started);

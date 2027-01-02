@@ -9,6 +9,5 @@
 #define RUST_COMPANY_ADAPTER_H
 #include "company_ffi.h"
 #include "../command_type.h"
-const OpenTTDCompanyFinanceServices &GetRustCompanyFinanceServices() noexcept;
 const OpenTTDCompanyServices &GetRustCompanyServices() noexcept;
 #endif

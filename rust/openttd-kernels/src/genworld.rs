@@ -485,11 +485,11 @@ pub struct OpenTTDWorldFrame {
 #[repr(C)]
 pub struct ObjectCall {
     /// The command's result.
-    pub out: *mut crate::services::CommandCost,
+    pub out: *mut crate::command_type::CommandCost,
     /// Its scratch result.
-    pub tmp: *mut crate::services::CommandCost,
+    pub tmp: *mut crate::command_type::CommandCost,
     /// Its auxiliary result.
-    pub aux: *mut crate::services::CommandCost,
+    pub aux: *mut crate::command_type::CommandCost,
 }
 
 crate::abi::service_table! {
@@ -733,7 +733,12 @@ pub(crate) fn _generate_world(session: &crate::session::Session<'_>) -> crate::s
                 let call = (s.object_begin)(frame);
                 // SAFETY: The module's contract; the results live until `object_end`.
                 let generated = unsafe {
-                    crate::objects::generate_objects(s.objects, call.out, call.tmp, call.aux)
+                    crate::objects::generate_objects(
+                        s.objects,
+                        &mut *call.out,
+                        &mut *call.tmp,
+                        &mut *call.aux,
+                    )
                 };
                 (s.object_end)(frame);
                 generated?;
@@ -1250,15 +1255,11 @@ mod tests {
                 set_local_company_id,
                 ..crate::test_tables::SHARED
             }));
-            let finance: &'static _ = Box::leak(Box::new(crate::company::FinanceServices {
-                ..crate::test_tables::FINANCE
-            }));
             let identity: &'static _ = Box::leak(Box::new(crate::company_identity::Services {
                 groups: crate::test_tables::groups_over_one_vehicle(0).0,
                 ..crate::test_tables::COMPANY_IDENTITY
             }));
             let company: &'static _ = Box::leak(Box::new(crate::company::Services {
-                finance,
                 identity,
                 shared,
                 ..crate::test_tables::COMPANY

@@ -9,13 +9,12 @@
 //! command callbacks and scenario-editor multi-town generation. The windows stand in `town_gui.rs`
 //! of `openttd-gui`.
 
-use crate::command_post::{command, roads, town_founding};
-use crate::command_type::Commands;
+use crate::command_post::{roads, town_founding};
+use crate::command_type::{CommandCost, Commands};
 use crate::company_type::CompanyID;
 use crate::error::{WarningLevel, show_error_message};
 use crate::genworld::while_generating;
 use crate::road_cmd::{update_nearest_town_for_road_tiles, with_context};
-use crate::services::Cost;
 use crate::services_assert::shared;
 use crate::settings_type::settings_client;
 use crate::sound::snd_play_tile_fx;
@@ -31,7 +30,7 @@ use crate::viewport::movement::scroll_main_window_to_tile;
 use crate::viewport::placing::reset_object_to_place;
 
 /// `CcFoundTown`.
-pub(crate) fn cc_found_town(_: Commands, result: Cost<'_>, tile: TileIndex) {
+pub(crate) fn cc_found_town(_: Commands, result: &CommandCost, tile: TileIndex) {
     if result.failed() {
         return;
     }
@@ -45,7 +44,7 @@ pub(crate) fn cc_found_town(_: Commands, result: Cost<'_>, tile: TileIndex) {
 }
 
 /// `CcFoundRandomTown`.
-pub(crate) fn cc_found_random_town(_: Commands, result: Cost<'_>, _: i64, town_id: TownID) {
+pub(crate) fn cc_found_random_town(_: Commands, result: &CommandCost, _: i64, town_id: TownID) {
     if result.succeeded() {
         scroll_main_window_to_tile(TownRef::get(town_id).xy(), false);
     }
@@ -60,7 +59,7 @@ pub(crate) fn cc_found_random_town(_: Commands, result: Cost<'_>, _: i64, town_i
 pub fn generate_many_random_towns(layout: TownLayout, number: u32) {
     while_generating(|| {
         update_nearest_town_for_road_tiles(roads(), true);
-        let result = with_context(command().cost, |road| {
+        let result = with_context(|road| {
             let context = FoundTownContext {
                 s: town_founding(),
                 road,

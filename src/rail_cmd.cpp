@@ -13,7 +13,6 @@
 #include "rail_map.h"
 #include "slope_type.h"
 
-#include "rust/command_cost_services.h"
 #include "rust/company_services.h"
 #include "rust/rail_command_table.h"
 #include "rust/services_rail.h"
@@ -42,7 +41,6 @@ const OpenTTDRailCommandServices &GetRustRailCommandServices() noexcept
 {
 	static const OpenTTDRailCommandServices services{
 		.command = &GetRustCommandServices(),
-		.cost = &GetRustCommandCostServices(),
 		.shared = &GetRustSharedServices(),
 		.train = &GetTrainServices(),
 	};

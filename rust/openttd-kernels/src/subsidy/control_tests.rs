@@ -143,7 +143,7 @@ struct World {
     station: *mut BaseStation,
     towns: [*mut Town; 2],
     industries: [*mut Industry; 2],
-    companies: &'static mut TestCompanies,
+    _companies: TestCompanies,
     subsidies: TestSubsidies,
     _pools: (TestTowns, TestIndustries, TestStations),
     _houses: crate::house::fixture::Specs,
@@ -160,11 +160,11 @@ impl World {
         let (cargoes, houses) = cargoes_and_houses();
         let mut pool = TestStations::new();
         let station = pool.add(StationID::from_base(5), |_| ());
-        let companies = TestCompanies::new().leak();
+        let mut companies = TestCompanies::new();
         for id in [COMPANY, RIVAL] {
             companies.add(id, |_| {});
         }
-        IDENTITY.set(companies.identity(&tables::COMPANY_IDENTITY));
+        IDENTITY.set(&tables::COMPANY_IDENTITY);
         let mut map = TestMap::new(6, 6).with_shared(|s| {
             s.local_company = local_company;
             s.company_identity = identity;
@@ -228,7 +228,7 @@ impl World {
             station,
             towns,
             industries,
-            companies,
+            _companies: companies,
             subsidies: TestSubsidies::new(),
             _pools: (town_pool, industry_pool, pool),
             _houses: houses,
@@ -409,9 +409,6 @@ fn a_final_delivery_pays_the_subsidy_multiplier() {
     // The passengers are always accepted here.
     crate::station::fixture::always_accept(world.station, PASSENGERS);
     let payments = crate::cargo_payment::Services {
-        finance: leak(crate::company::FinanceServices {
-            pool: world.companies.slot(),
-        }),
         resolver: leak(crate::industry::resolver::ResolverServices {
             shared,
             ..tables::INDUSTRY_RESOLVER

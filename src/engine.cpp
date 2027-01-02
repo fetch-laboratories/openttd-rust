@@ -37,7 +37,6 @@
 #include "rust/engine_capabilities_services.hpp"
 
 #include "rust/engine_loading_ffi.h"
-#include "rust/command_cost_services.h"
 
 #include "rust/clock_ffi.h"
 

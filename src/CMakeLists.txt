@@ -22,7 +22,6 @@ add_subdirectory(spriteloader)
 add_subdirectory(table)
 add_subdirectory(tests)
 add_subdirectory(timer)
-add_subdirectory(video)
 add_subdirectory(widgets)
 
 add_files(
@@ -35,8 +34,6 @@ add_files(
     animated_tile_map.h
     articulated_vehicles.cpp
     articulated_vehicles.h
-    autoreplace.cpp
-    autoreplace_base.h
     autoreplace_cmd.cpp
     autoreplace_cmd.h
     autoreplace_type.h
@@ -152,7 +149,6 @@ add_files(
     rust/settings_services.cpp
     rust/services.cpp
     rust/witness.cpp
-    rust/video_driver_ffi.h
     rust/vehicle_services.cpp
     rust/vehicle_services.h
     rust/vehicle_ffi.h
@@ -167,9 +163,6 @@ add_files(
     rust/clock_table.h
     rust/clock_timer.h
     rust/services_ffi.h
-    rust/command_cost_ffi.h
-    rust/command_cost_services.h
-    rust/command_cost_table.h
     rust/command_services_ffi.h
     rust/command_services_table.h
     rust/object_ffi.h

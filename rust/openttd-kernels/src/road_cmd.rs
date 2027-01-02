@@ -6,12 +6,11 @@
  */
 
 //! The road commands of `road_cmd.cpp`, with the road clear, owner, terraform,
-//! build-above, description and click tile procs. Every `CommandCost` stays native. Nested commands run here under `command::nested` and
-//! may reenter this module. No entry draws `Random`.
+//! build-above, description and click tile procs. Nested commands run here under
+//! `command::command_do` and may reenter this module. No entry draws `Random`.
 //!
 //! Every entry builds one [`Ctx`] over the immutable process-lifetime tables and holds the
-//! game-state mutex; Rust holds no reference to native state across a call, and every
-//! `CommandCost` pointer is a distinct live native object for the synchronous call.
+//! game-state mutex; Rust holds no reference to native state across a call.
 #![allow(clippy::too_many_lines, reason = "the original's long command bodies")]
 
 pub(crate) mod draw;
@@ -19,7 +18,7 @@ pub(crate) mod draw;
 use crate::bitmath_func::{has_bit, has_exactly_one_bit, kill_first_bit};
 use crate::command::{PostedCommand, with_costs};
 use crate::command_func::cmd_error;
-use crate::command_type::{DoCommandFlag, DoCommandFlags};
+use crate::command_type::{CommandCost, DoCommandFlag, DoCommandFlags};
 use crate::company_base::CompanyInfrastructure;
 use crate::company_func::current_company;
 use crate::company_gui::dirty_company_infrastructure_windows;
@@ -60,7 +59,7 @@ use crate::road_map::{
     MakeRoadCrossing, MakeRoadNormal, RoadTileType, is_valid_disallowed_road_directions,
 };
 use crate::road_type::{DisallowedRoadDirections, ROADTRAMTYPES, RoadBits, RoadTramType, RoadType};
-use crate::services::{CommandCost, CommandCostServices, CommandServices, Cost, Services};
+use crate::services::{CommandServices, Services};
 use crate::services_assert::{native_assert, shared};
 use crate::settings_type::settings_game;
 use crate::slope_func::{
@@ -120,15 +119,12 @@ pub struct CommandContext {
 }
 /// `RustRoadCommandContext`: runs `body` with the context a called road command takes, its two
 /// scratch results constructed in order and destroyed in reverse.
-pub(crate) fn with_context<T>(
-    costs: &CommandCostServices,
-    body: impl FnOnce(&CommandContext) -> T,
-) -> T {
-    with_costs(costs, |[cost, ret]| {
+pub(crate) fn with_context<T>(body: impl FnOnce(&CommandContext) -> T) -> T {
+    with_costs(|[cost, ret]| {
         body(&CommandContext {
             services: crate::command_post::roads(),
-            cost: cost.0,
-            ret: ret.0,
+            cost,
+            ret,
         })
     })
 }
@@ -138,7 +134,7 @@ pub(crate) fn with_context<T>(
 )]
 impl CommandContext {
     /// `Command<CMD_BUILD_ROAD>::Do(flags, tile, pieces, rt, toggle_drd, town_id)` into this
-    /// context's native stack results.
+    /// context's stack results.
     ///
     /// # Safety
     /// All context pointers denote live exclusive caller-owned stack storage.
@@ -153,9 +149,13 @@ impl CommandContext {
     ) {
         // SAFETY: immutable native tables and exclusive stack slots outlive the call.
         let x = unsafe { Ctx::new(&*self.services) };
+        // SAFETY: caller owns exclusive stack `CommandCost` slots for the call.
+        let cost = unsafe { &mut *self.cost };
+        // SAFETY: caller owns a distinct exclusive stack `CommandCost` slot for `ret`.
+        let ret = unsafe { &mut *self.ret };
         x.build_road_into(
-            x.c(self.cost),
-            x.c(self.ret),
+            cost,
+            ret,
             flags,
             CmdBuildRoad {
                 tile,
@@ -172,8 +172,7 @@ impl CommandContext {
     /// As `do_build`.
     pub(crate) unsafe fn succeeded(&self) -> bool {
         // SAFETY: As this function's contract.
-        let costs = unsafe { &*(*(*self.services).rail_commands).cost };
-        (costs.success)(self.cost)
+        unsafe { (*self.cost).succeeded() }
     }
 }
 
@@ -248,9 +247,9 @@ pub(crate) struct CmdBuildRoad {
 command_args!(CMD_BUILD_ROAD: CmdBuildRoad { tile, pieces, rt, toggle_drd, town_id });
 
 impl PostedCommand for CmdBuildRoad {
-    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+    fn proc(&self, out: &mut CommandCost, flags: DoCommandFlags) -> Self::Results {
         let x = Ctx::of_tables();
-        with_costs(out.1, |[ret]| x.cmd_build_road(out, ret, flags, *self));
+        with_costs(|[ret]| x.cmd_build_road(out, ret, flags, *self));
     }
 }
 
@@ -290,9 +289,9 @@ command_args!(CMD_BUILD_LONG_ROAD: CmdBuildLongRoad {
 });
 
 impl PostedCommand for CmdBuildLongRoad {
-    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+    fn proc(&self, out: &mut CommandCost, flags: DoCommandFlags) -> Self::Results {
         let x = Ctx::of_tables();
-        with_costs(out.1, |[last_error, ret]| {
+        with_costs(|[last_error, ret]| {
             x.cmd_build_long_road(out, last_error, ret, flags, *self);
         });
     }
@@ -320,9 +319,9 @@ command_args!(CMD_REMOVE_LONG_ROAD: CmdRemoveLongRoad {
 } -> (i64,));
 
 impl PostedCommand for CmdRemoveLongRoad {
-    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+    fn proc(&self, out: &mut CommandCost, flags: DoCommandFlags) -> Self::Results {
         let x = Ctx::of_tables();
-        (with_costs(out.1, |[last_error, ret, scratch]| {
+        (with_costs(|[last_error, ret, scratch]| {
             x.cmd_remove_long_road(out, last_error, ret, scratch, flags, *self)
         }),)
     }
@@ -342,9 +341,9 @@ pub struct CmdBuildRoadDepot {
 command_args!(CMD_BUILD_ROAD_DEPOT: CmdBuildRoadDepot { tile, rt, dir });
 
 impl PostedCommand for CmdBuildRoadDepot {
-    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+    fn proc(&self, out: &mut CommandCost, flags: DoCommandFlags) -> Self::Results {
         let x = Ctx::of_tables();
-        with_costs(out.1, |[ret]| {
+        with_costs(|[ret]| {
             x.cmd_build_road_depot(out, ret, flags, *self);
         });
     }
@@ -366,9 +365,9 @@ pub struct CmdConvertRoad {
 command_args!(CMD_CONVERT_ROAD: CmdConvertRoad { tile, area_start, to_type, diagonal });
 
 impl PostedCommand for CmdConvertRoad {
-    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+    fn proc(&self, out: &mut CommandCost, flags: DoCommandFlags) -> Self::Results {
         let x = Ctx::of_tables();
-        with_costs(out.1, |[error, ret]| {
+        with_costs(|[error, ret]| {
             x.cmd_convert_road(out, error, ret, flags, *self);
         });
     }
@@ -427,7 +426,6 @@ struct Ctx<'a> {
     s: &'a RoadCommandServices,
     r: &'a RailCommandServices,
     shared: &'a Services,
-    cost: &'a CommandCostServices,
     command: &'a CommandServices,
     train: &'a crate::train::Leaves,
     world: World<'a>,
@@ -441,10 +439,10 @@ impl Ctx<'_> {
 }
 
 /// The entry's tables, and the operations whose native contracts hold for the synchronous
-/// entry: company counters, scratch results, towns and the nested rail command.
+/// entry: company counters, towns and the nested rail command.
 #[allow(
     unsafe_code,
-    reason = "the native tables, company infrastructure, towns and scratch results of the synchronous entry"
+    reason = "the native tables, company infrastructure and towns of the synchronous entry"
 )]
 impl<'a> Ctx<'a> {
     /// The entry's context over the road command table and the tables it names.
@@ -456,26 +454,20 @@ impl<'a> Ctx<'a> {
             s,
             r,
             shared,
-            cost: unsafe { &*r.cost },
             command: unsafe { &*r.command },
             train: unsafe { &*r.train },
             world: World::new(shared),
         }
     }
-    /// A native `CommandCost` local to the call of `body`.
-    fn with_cost<T>(&self, body: impl for<'c> FnOnce(Cost<'c>) -> T) -> T {
-        // SAFETY: the result lives only for the synchronous body.
-        unsafe { crate::command::with_cost(self.cost, body) }
-    }
     /// `c->infrastructure.road[rt] += delta` of the live company `c`.
-    fn add_road_infrastructure(&self, c: &CompanyRef, rt: RoadType, delta: u32) {
+    fn add_road_infrastructure(c: &CompanyRef, rt: RoadType, delta: u32) {
         // SAFETY: the company is live and serialized; the road type indexes its array.
-        unsafe { CompanyInfrastructure::add_road(self.company_get(c), rt, delta) };
+        unsafe { CompanyInfrastructure::add_road(Self::company_get(c), rt, delta) };
     }
     /// `c->infrastructure.rail[rt] += delta` of the live company `c`.
-    fn add_rail_infrastructure(&self, c: &CompanyRef, rt: crate::rail_type::RailType, delta: u32) {
+    fn add_rail_infrastructure(c: &CompanyRef, rt: crate::rail_type::RailType, delta: u32) {
         // SAFETY: the company is live and serialized; the rail type indexes its array.
-        unsafe { CompanyInfrastructure::add_rail(self.company_get(c), rt, delta) };
+        unsafe { CompanyInfrastructure::add_rail(Self::company_get(c), rt, delta) };
     }
     /// The company table.
     fn company(&self) -> &crate::company::Services {
@@ -485,14 +477,14 @@ impl<'a> Ctx<'a> {
     /// `CheckforTownRating(flags, t, type)` into `out`.
     fn check_for_town_rating(
         &self,
-        out: Cost<'_>,
+        out: &mut CommandCost,
         flags: DoCommandFlags,
         t: *const Town,
         kind: TownRatingCheckType,
     ) {
-        // SAFETY: `t` is a live native town or null; the tables and `out` are live.
+        // SAFETY: `t` is a live native town or null; the tables are live.
         unsafe {
-            crate::town::check_for_town_rating(self.shared, self.cost, out.0, flags, t, kind);
+            crate::town::check_for_town_rating(self.shared, out, flags, t, kind);
         }
     }
     /// `ChangeTownRating(t, add, max, flags)` of the live town `t`.
@@ -527,7 +519,7 @@ impl<'a> Ctx<'a> {
     /// `Command<CMD_REMOVE_SINGLE_RAIL>::Do(flags, ...)` into `out`.
     fn remove_single_rail_command(
         &self,
-        out: Cost<'_>,
+        out: &mut CommandCost,
         flags: DoCommandFlags,
         args: CmdRemoveSingleRail,
     ) {
@@ -537,24 +529,16 @@ impl<'a> Ctx<'a> {
 }
 
 /// Shared readers and the native callees, each in the original's vocabulary.
-impl<'a> Ctx<'a> {
+impl Ctx<'_> {
     fn map(&self) -> Map {
         self.world.dimensions
     }
-    fn c(&self, cost: *mut CommandCost) -> Cost<'a> {
-        Cost(cost, self.cost)
-    }
     /// `Company::Get(c)`, resolved at its first access.
-    fn company_get(&self, c: &CompanyRef) -> *mut CompanyInfrastructure {
+    fn company_get(c: &CompanyRef) -> *mut CompanyInfrastructure {
         if c.infrastructure.get().is_null() {
-            c.infrastructure
-                .set(CompanyInfrastructure::get(self.shared, c.id));
+            c.infrastructure.set(CompanyInfrastructure::get(c.id));
         }
         c.infrastructure.get()
-    }
-    /// `Company::IsValidID(c)`.
-    fn company_is_valid_id(&self, c: CompanyID) -> bool {
-        crate::company_base::is_valid_id(self.shared, c)
     }
     /// `Map::Size()`.
     fn map_size(&self) -> u32 {
@@ -577,27 +561,27 @@ impl<'a> Ctx<'a> {
         self.world.set_disallowed_road_directions(tile, drd);
     }
     /// `CheckOwnership(owner, tile)` into `out`.
-    fn check_ownership(&self, out: Cost<'_>, owner: Owner, tile: TileIndex) {
+    fn check_ownership(&self, out: &mut CommandCost, owner: Owner, tile: TileIndex) {
         crate::company::check_ownership(self.company(), out, owner, tile);
     }
     /// `CheckTileOwnership(tile)` into `out`.
-    fn check_tile_ownership(&self, out: Cost<'_>, tile: TileIndex) {
+    fn check_tile_ownership(&self, out: &mut CommandCost, tile: TileIndex) {
         crate::company::check_tile_ownership(self.company(), out, tile);
     }
     /// `EnsureNoVehicleOnGround(tile)` into `out`.
-    fn ensure_no_vehicle_on_ground(&self, out: Cost<'_>, tile: TileIndex) {
-        self.command.no_vehicle(out.0, tile);
+    fn ensure_no_vehicle_on_ground(&self, out: &mut CommandCost, tile: TileIndex) {
+        self.command.no_vehicle(out, tile);
     }
     /// `TunnelBridgeIsFree(tile, endtile)` into `out`.
-    fn tunnel_bridge_is_free(&self, out: Cost<'_>, tile: TileIndex, endtile: TileIndex) {
-        self.command.wormhole_free(out.0, tile, endtile, None);
+    fn tunnel_bridge_is_free(&self, out: &mut CommandCost, tile: TileIndex, endtile: TileIndex) {
+        self.command.wormhole_free(out, tile, endtile, None);
     }
     /// `Command<CMD_LANDSCAPE_CLEAR>::Do(flags, tile)` into `out`.
-    fn landscape_clear(&self, out: Cost<'_>, flags: DoCommandFlags, tile: TileIndex) {
-        clear_command(self.command, out.0, tile, flags);
+    fn landscape_clear(&self, out: &mut CommandCost, flags: DoCommandFlags, tile: TileIndex) {
+        clear_command(self.command, out, tile, flags);
     }
     /// `CommandCost((rtt == RTT_TRAM) ? STR_ERROR_THERE_IS_NO_TRAMWAY : STR_ERROR_THERE_IS_NO_ROAD)`.
-    fn no_road(out: Cost<'_>, rtt: RoadTramType) {
+    fn no_road(out: &mut CommandCost, rtt: RoadTramType) {
         out.error(if rtt == RoadTramType::RTT_TRAM {
             STR_ERROR_THERE_IS_NO_TRAMWAY
         } else {
@@ -605,13 +589,13 @@ impl<'a> Ctx<'a> {
         });
     }
     /// A nested `Command<...>::Do(flags, tile, ...)` running `body` with the nested
-    /// command's flags.
+    /// command's cost and flags.
     fn nested<T: Default>(
         &self,
-        out: Cost<'_>,
+        out: &mut CommandCost,
         tile: TileIndex,
         flags: DoCommandFlags,
-        body: impl FnMut(DoCommandFlags) -> T,
+        body: impl FnMut(&mut CommandCost, DoCommandFlags) -> T,
     ) -> T {
         crate::command::command_do(self.command, out, tile, flags, body)
     }
@@ -619,26 +603,26 @@ impl<'a> Ctx<'a> {
     /// scratch result.
     fn build_road_into(
         &self,
-        out: Cost<'_>,
-        ret: Cost<'_>,
+        out: &mut CommandCost,
+        ret: &mut CommandCost,
         flags: DoCommandFlags,
         args: CmdBuildRoad,
     ) {
-        self.nested(out, args.tile, flags, |flags| {
+        self.nested(out, args.tile, flags, |out, flags| {
             self.cmd_build_road(out, ret, flags, args);
         });
     }
     /// `Command<CMD_REMOVE_LONG_ROAD>::Do(flags, ...)` into `out`.
     fn remove_long_road_command(
         &self,
-        out: Cost<'_>,
+        out: &mut CommandCost,
         flags: DoCommandFlags,
         args: CmdRemoveLongRoad,
     ) {
-        self.with_cost(|last_error| {
-            self.with_cost(|ret| {
-                self.with_cost(|scratch| {
-                    self.nested(out, args.end_tile, flags, |flags| {
+        crate::command::with_cost(|last_error| {
+            crate::command::with_cost(|ret| {
+                crate::command::with_cost(|scratch| {
+                    self.nested(out, args.end_tile, flags, |out, flags| {
                         self.cmd_remove_long_road(out, last_error, ret, scratch, flags, args)
                     });
                 });
@@ -646,29 +630,19 @@ impl<'a> Ctx<'a> {
         });
     }
     /// `Command<CMD_CONVERT_ROAD>::Do(flags, ...)` into `out`.
-    fn convert_road_command(&self, out: Cost<'_>, flags: DoCommandFlags, args: CmdConvertRoad) {
-        self.with_cost(|error| {
-            self.with_cost(|ret| {
-                self.nested(out, args.tile, flags, |flags| {
+    fn convert_road_command(
+        &self,
+        out: &mut CommandCost,
+        flags: DoCommandFlags,
+        args: CmdConvertRoad,
+    ) {
+        crate::command::with_cost(|error| {
+            crate::command::with_cost(|ret| {
+                self.nested(out, args.tile, flags, |out, flags| {
                     self.cmd_convert_road(out, error, ret, flags, args);
                 });
             });
         });
-    }
-
-    /// `UpdateCompanyRoadInfrastructure`: update road infrastructure counts for a company.
-    fn update_company_road_infrastructure(&self, rt: RoadType, o: Owner, count: i32) {
-        if rt == RoadType::INVALID_ROADTYPE {
-            return;
-        }
-
-        if !self.company_is_valid_id(o) {
-            return;
-        }
-        let c = CompanyRef::new(o);
-
-        self.add_road_infrastructure(&c, rt, count.cast_unsigned());
-        dirty_company_infrastructure_windows(c.id);
     }
 
     /// `CheckAllowRemoveRoad`: is it allowed to remove the given road bits from the given
@@ -676,7 +650,7 @@ impl<'a> Ctx<'a> {
     /// command otherwise.
     fn check_allow_remove_road(
         &self,
-        out: Cost<'_>,
+        out: &mut CommandCost,
         flags: DoCommandFlags,
         args: CheckAllowRemoveRoad,
     ) {
@@ -695,7 +669,8 @@ impl<'a> Ctx<'a> {
          * Towns are not be allowed to remove non "normal" road pieces, like tram
          * tracks as that would result in trams that cannot turn. */
         if current_company() == Owner::OWNER_WATER
-            || (rtt == RoadTramType::RTT_ROAD && !self.company_is_valid_id(current_company()))
+            || (rtt == RoadTramType::RTT_ROAD
+                && !crate::company_base::is_valid_id(current_company()))
         {
             return out.zero();
         }
@@ -778,9 +753,10 @@ impl<'a> Ctx<'a> {
         {
             /* you can remove all kind of roads with extra dynamite */
             if !settings_game().construction.extra_dynamite.get() {
-                return (self.cost.error_param)(
-                    out.0,
-                    STR_ERROR_LOCAL_AUTHORITY_REFUSES_TO_ALLOW_THIS.base(),
+                return crate::command::command_cost_with_param(
+                    self.shared,
+                    out,
+                    STR_ERROR_LOCAL_AUTHORITY_REFUSES_TO_ALLOW_THIS,
                     u64::from(crate::town::index(t).base()),
                 );
             }
@@ -792,7 +768,7 @@ impl<'a> Ctx<'a> {
     }
 
     /// `RemoveRoad`: delete a piece of road.
-    fn remove_road(&self, cost: Cost<'_>, flags: DoCommandFlags, args: RemoveRoad) {
+    fn remove_road(&self, cost: &mut CommandCost, flags: DoCommandFlags, args: RemoveRoad) {
         let RemoveRoad {
             tile,
             mut pieces,
@@ -891,7 +867,8 @@ impl<'a> Ctx<'a> {
                 );
                 if flags.test(DoCommandFlag::Execute) {
                     /* A full diagonal road tile has two road bits. */
-                    self.update_company_road_infrastructure(
+                    update_company_road_infrastructure(
+                        self.s,
                         existing_rt,
                         self.world.get_road_owner(tile, rtt),
                         len.wrapping_mul(2)
@@ -928,7 +905,8 @@ impl<'a> Ctx<'a> {
                 cost.add_cost(road_clear_cost(existing_rt).saturating_mul(2));
                 if flags.test(DoCommandFlag::Execute) {
                     /* A full diagonal road tile has two road bits. */
-                    self.update_company_road_infrastructure(
+                    update_company_road_infrastructure(
+                        self.s,
                         existing_rt,
                         self.world.get_road_owner(tile, rtt),
                         -2,
@@ -1001,7 +979,8 @@ impl<'a> Ctx<'a> {
                         self.delete_effect_vehicles_on(tile);
                     }
 
-                    self.update_company_road_infrastructure(
+                    update_company_road_infrastructure(
+                        self.s,
                         existing_rt,
                         self.world.get_road_owner(tile, rtt),
                         pieces
@@ -1091,7 +1070,8 @@ impl<'a> Ctx<'a> {
                     );
 
                     /* A full diagonal road tile has two road bits. */
-                    self.update_company_road_infrastructure(
+                    update_company_road_infrastructure(
+                        self.s,
                         existing_rt,
                         self.world.get_road_owner(tile, rtt),
                         -2,
@@ -1116,9 +1096,9 @@ impl<'a> Ctx<'a> {
                         /* Update rail count for level crossings. The plain track should still be accounted
                          * for, so only subtract the difference to the level crossing cost. */
                         let owner = self.world.owner(tile);
-                        if self.company_is_valid_id(owner) {
+                        if crate::company_base::is_valid_id(owner) {
                             let c = CompanyRef::new(owner);
-                            self.add_rail_infrastructure(
+                            Self::add_rail_infrastructure(
                                 &c,
                                 self.world.get_rail_type(tile),
                                 (LEVELCROSSING_TRACKBIT_FACTOR - 1).wrapping_neg(),
@@ -1160,7 +1140,7 @@ impl<'a> Ctx<'a> {
     ///
     /// The `RoadBits` in `pieces` are modified too!
     fn check_road_slope(
-        out: Cost<'_>,
+        out: &mut CommandCost,
         mut tileh: Slope,
         pieces: &mut RoadBits,
         existing: RoadBits,
@@ -1240,8 +1220,8 @@ impl<'a> Ctx<'a> {
     /// `CmdBuildRoad`: build a piece of road.
     fn cmd_build_road(
         &self,
-        cost: Cost<'_>,
-        ret: Cost<'_>,
+        cost: &mut CommandCost,
+        ret: &mut CommandCost,
         flags: DoCommandFlags,
         args: CmdBuildRoad,
     ) {
@@ -1260,7 +1240,7 @@ impl<'a> Ctx<'a> {
 
         /* Road pieces are max 4 bitset values (NE, NW, SE, SW) and town can only be non-zero
          * if a non-company is building the road */
-        if (self.company_is_valid_id(company) && town_id != TownID::Invalid)
+        if (crate::company_base::is_valid_id(company) && town_id != TownID::Invalid)
             || (company == Owner::OWNER_TOWN && TOWN_POOL.get_if_valid(town_id).is_none())
             || (company == Owner::OWNER_DEITY && town_id != TownID::Invalid)
         {
@@ -1369,7 +1349,7 @@ impl<'a> Ctx<'a> {
                             && has_exactly_one_bit(existing.to_underlying())
                         {
                             let owner = self.world.get_road_owner(tile, rtt);
-                            if self.company_is_valid_id(owner) {
+                            if crate::company_base::is_valid_id(owner) {
                                 self.check_ownership(ret, owner, TileIndex::from_base(0));
                                 if ret.failed() {
                                     return cost.take(ret);
@@ -1470,14 +1450,14 @@ impl<'a> Ctx<'a> {
                         let railtrack = axis_to_track(other_axis(roaddir));
                         yapf_notify_track_layout_change(tile, railtrack);
                         /* Update company infrastructure counts. A level crossing has two road bits. */
-                        self.update_company_road_infrastructure(rt, company, 2);
+                        update_company_road_infrastructure(self.s, rt, company, 2);
 
                         /* Update rail count for level crossings. The plain track is already
                          * counted, so only add the difference to the level crossing cost. */
                         let owner = self.world.owner(tile);
-                        if self.company_is_valid_id(owner) {
+                        if crate::company_base::is_valid_id(owner) {
                             let c = CompanyRef::new(owner);
-                            self.add_rail_infrastructure(
+                            Self::add_rail_infrastructure(
                                 &c,
                                 self.world.get_rail_type(tile),
                                 LEVELCROSSING_TRACKBIT_FACTOR - 1,
@@ -1742,7 +1722,8 @@ impl<'a> Ctx<'a> {
             if self.world.is_tile_type(tile, TileType::MP_TUNNELBRIDGE) {
                 num_pieces = num_pieces.wrapping_mul(TUNNELBRIDGE_TRACKBIT_FACTOR);
             }
-            self.update_company_road_infrastructure(
+            update_company_road_infrastructure(
+                self.s,
                 rt,
                 self.world.get_road_owner(tile, rtt),
                 num_pieces.cast_signed(),
@@ -1787,15 +1768,11 @@ impl<'a> Ctx<'a> {
     }
 
     /// `CmdBuildLongRoad`: build a long piece of road.
-    #[allow(
-        clippy::if_not_else,
-        reason = "CmdBuildLongRoad's if (ret.Failed()) branch order"
-    )]
     fn cmd_build_long_road(
         &self,
-        cost: Cost<'_>,
-        last_error: Cost<'_>,
-        ret: Cost<'_>,
+        cost: &mut CommandCost,
+        last_error: &mut CommandCost,
+        ret: &mut CommandCost,
         flags: DoCommandFlags,
         args: CmdBuildLongRoad,
     ) {
@@ -1860,7 +1837,7 @@ impl<'a> Ctx<'a> {
         let mut had_tunnel = false;
         let mut had_success = false;
 
-        self.with_cost(|build_ret| {
+        crate::command::with_cost(|build_ret| {
             /* Start tile is the first tile clicked by the user. */
             loop {
                 let mut bits = axis_to_road_bits(axis);
@@ -1947,10 +1924,10 @@ impl<'a> Ctx<'a> {
     /// `CmdRemoveLongRoad`: remove a long piece of road. Returns the tuple's `Money`.
     fn cmd_remove_long_road(
         &self,
-        cost: Cost<'_>,
-        last_error: Cost<'_>,
-        ret: Cost<'_>,
-        scratch: Cost<'_>,
+        cost: &mut CommandCost,
+        last_error: &mut CommandCost,
+        ret: &mut CommandCost,
+        scratch: &mut CommandCost,
         flags: DoCommandFlags,
         args: CmdRemoveLongRoad,
     ) -> i64 {
@@ -1990,7 +1967,7 @@ impl<'a> Ctx<'a> {
             std::mem::swap(&mut start_half, &mut end_half);
         }
 
-        let money_available = crate::company::get_available_money_for_command(self.command.finance);
+        let money_available = crate::company::get_available_money_for_command();
         let mut money_spent = 0_i64;
         let mut tile = start_tile;
         cmd_error(last_error);
@@ -2081,8 +2058,8 @@ impl<'a> Ctx<'a> {
     /// distinguish between "Flat land required" and "land sloped in wrong direction"
     fn cmd_build_road_depot(
         &self,
-        cost: Cost<'_>,
-        ret: Cost<'_>,
+        cost: &mut CommandCost,
+        ret: &mut CommandCost,
         flags: DoCommandFlags,
         args: CmdBuildRoadDepot,
     ) {
@@ -2155,7 +2132,8 @@ impl<'a> Ctx<'a> {
                 make_default_name(&self.world, dep);
 
                 /* A road depot has two road bits. */
-                self.update_company_road_infrastructure(
+                update_company_road_infrastructure(
+                    self.s,
                     rt,
                     current_company(),
                     ROAD_DEPOT_TRACKBIT_FACTOR.cast_signed(),
@@ -2169,7 +2147,7 @@ impl<'a> Ctx<'a> {
     }
 
     /// `RemoveRoadDepot`.
-    fn remove_road_depot(&self, cost: Cost<'_>, tile: TileIndex, flags: DoCommandFlags) {
+    fn remove_road_depot(&self, cost: &mut CommandCost, tile: TileIndex, flags: DoCommandFlags) {
         if current_company() != Owner::OWNER_WATER {
             self.check_tile_ownership(cost, tile);
             if cost.failed() {
@@ -2184,14 +2162,14 @@ impl<'a> Ctx<'a> {
 
         if flags.test(DoCommandFlag::Execute) {
             let owner = self.world.owner(tile);
-            if self.company_is_valid_id(owner) {
+            if crate::company_base::is_valid_id(owner) {
                 let c = CompanyRef::new(owner);
                 /* A road depot has two road bits. */
                 let mut rt = self.world.get_road_type_road(tile);
                 if rt == RoadType::INVALID_ROADTYPE {
                     rt = self.world.get_road_type_tram(tile);
                 }
-                self.add_road_infrastructure(&c, rt, ROAD_DEPOT_TRACKBIT_FACTOR.wrapping_neg());
+                Self::add_road_infrastructure(&c, rt, ROAD_DEPOT_TRACKBIT_FACTOR.wrapping_neg());
                 dirty_company_infrastructure_windows(c.id);
             }
 
@@ -2205,8 +2183,8 @@ impl<'a> Ctx<'a> {
     /// `ClearTile_Road`.
     fn clear_tile_road(
         &self,
-        cost: Cost<'_>,
-        ret: Cost<'_>,
+        cost: &mut CommandCost,
+        ret: &mut CommandCost,
         tile: TileIndex,
         flags: DoCommandFlags,
     ) {
@@ -2321,7 +2299,7 @@ impl<'a> Ctx<'a> {
     /// `ChangeTileOwner_Road`; `ret` receives the discarded command results.
     fn change_tile_owner_road(
         &self,
-        ret: Cost<'_>,
+        ret: &mut CommandCost,
         tile: TileIndex,
         old_owner: Owner,
         new_owner: Owner,
@@ -2343,8 +2321,8 @@ impl<'a> Ctx<'a> {
                     if rt == RoadType::INVALID_ROADTYPE {
                         rt = self.world.get_road_type_tram(tile);
                     }
-                    self.add_road_infrastructure(&old_company, rt, 2_u32.wrapping_neg());
-                    self.add_road_infrastructure(&new_company, rt, 2);
+                    Self::add_road_infrastructure(&old_company, rt, 2_u32.wrapping_neg());
+                    Self::add_road_infrastructure(&new_company, rt, 2);
 
                     self.world.set_tile_owner(tile, new_owner);
                     for rtt in ROADTRAMTYPES {
@@ -2371,9 +2349,9 @@ impl<'a> Ctx<'a> {
                             .to_underlying()
                             .count_ones()
                     };
-                    self.add_road_infrastructure(&old_company, rt, num_bits.wrapping_neg());
+                    Self::add_road_infrastructure(&old_company, rt, num_bits.wrapping_neg());
                     if new_owner != Owner::INVALID_OWNER {
-                        self.add_road_infrastructure(&new_company, rt, num_bits);
+                        Self::add_road_infrastructure(&new_company, rt, num_bits);
                     }
                 }
 
@@ -2402,12 +2380,12 @@ impl<'a> Ctx<'a> {
                 );
             } else {
                 /* Update infrastructure counts. No need to dirty windows here, we'll redraw the whole screen anyway. */
-                self.add_rail_infrastructure(
+                Self::add_rail_infrastructure(
                     &old_company,
                     self.world.get_rail_type(tile),
                     LEVELCROSSING_TRACKBIT_FACTOR.wrapping_neg(),
                 );
-                self.add_rail_infrastructure(
+                Self::add_rail_infrastructure(
                     &new_company,
                     self.world.get_rail_type(tile),
                     LEVELCROSSING_TRACKBIT_FACTOR,
@@ -2421,8 +2399,8 @@ impl<'a> Ctx<'a> {
     /// `TerraformTile_Road`; `scratch` receives `CheckRoadSlope`'s result.
     fn terraform_tile_road(
         &self,
-        cost: Cost<'_>,
-        scratch: Cost<'_>,
+        cost: &mut CommandCost,
+        scratch: &mut CommandCost,
         tile: TileIndex,
         flags: DoCommandFlags,
         mut z_new: i32,
@@ -2518,25 +2496,26 @@ impl<'a> Ctx<'a> {
         if owner == Owner::OWNER_NONE {
             self.world
                 .set_road_owner(tile, get_road_tram_type(to_type), current_company());
-            self.update_company_road_infrastructure(
+            update_company_road_infrastructure(
+                self.s,
                 to_type,
                 current_company(),
                 num_pieces.cast_signed(),
             );
         } else {
             let c = CompanyRef::new(owner);
-            self.add_road_infrastructure(&c, from_type, num_pieces.wrapping_neg());
-            self.add_road_infrastructure(&c, to_type, num_pieces);
+            Self::add_road_infrastructure(&c, from_type, num_pieces.wrapping_neg());
+            Self::add_road_infrastructure(&c, to_type, num_pieces);
             dirty_company_infrastructure_windows(c.id);
         }
     }
 
     /// `error.MakeError(STR_ERROR_OWNED_BY)` with the town's owned-by parameters for the
     /// local company, as `CmdConvertRoad` writes it.
-    fn owned_by_town(&self, error: Cost<'_>, tile: TileIndex) {
+    fn owned_by_town(&self, error: &mut CommandCost, tile: TileIndex) {
         error.make_error(STR_ERROR_OWNED_BY);
         if crate::company::is_local_company(self.command.shared) {
-            error.set_encoded_message(&crate::company::owned_by_message(
+            error.set_encoded_message(crate::company::owned_by_message(
                 self.command.shared,
                 Owner::OWNER_TOWN,
                 tile,
@@ -2555,15 +2534,15 @@ impl<'a> Ctx<'a> {
 
     /// `CmdConvertRoad`: convert one road subtype to another. Not meant to convert from road
     /// to tram.
-    #[allow(
+    #[expect(
         clippy::if_not_else,
         reason = "CmdConvertRoad's if (tt != MP_TUNNELBRIDGE) branch order"
     )]
     fn cmd_convert_road(
         &self,
-        cost: Cost<'_>,
-        error: Cost<'_>,
-        ret: Cost<'_>,
+        cost: &mut CommandCost,
+        error: &mut CommandCost,
+        ret: &mut CommandCost,
         flags: DoCommandFlags,
         args: CmdConvertRoad,
     ) {
@@ -2841,7 +2820,12 @@ impl<'a> Ctx<'a> {
     }
 
     /// `CheckBuildAbove_Road`.
-    fn check_build_above_road(&self, cost: Cost<'_>, tile: TileIndex, flags: DoCommandFlags) {
+    fn check_build_above_road(
+        &self,
+        cost: &mut CommandCost,
+        tile: TileIndex,
+        flags: DoCommandFlags,
+    ) {
         if !self.world.is_road_depot(tile) {
             return cost.zero();
         }
@@ -2851,82 +2835,85 @@ impl<'a> Ctx<'a> {
 
 /// `UpdateCompanyRoadInfrastructure`: update road infrastructure counts for a company.
 pub(crate) fn update_company_road_infrastructure(
-    s: &RoadCommandServices,
+    _s: &RoadCommandServices,
     rt: RoadType,
     o: Owner,
     count: i32,
 ) {
-    Ctx::new(s).update_company_road_infrastructure(rt, o, count);
+    if rt == RoadType::INVALID_ROADTYPE {
+        return;
+    }
+
+    if !crate::company_base::is_valid_id(o) {
+        return;
+    }
+    let c = CompanyRef::new(o);
+
+    Ctx::add_road_infrastructure(&c, rt, count.cast_unsigned());
+    dirty_company_infrastructure_windows(c.id);
 }
 /// `CheckAllowRemoveRoad` into `out`.
 pub(crate) fn check_allow_remove_road(
     s: &RoadCommandServices,
-    out: *mut CommandCost,
+    out: &mut CommandCost,
     flags: DoCommandFlags,
     args: CheckAllowRemoveRoad,
 ) {
-    let x = Ctx::new(s);
-    x.check_allow_remove_road(x.c(out), flags, args);
+    Ctx::new(s).check_allow_remove_road(out, flags, args);
 }
 /// `RemoveRoad` into `cost`.
 pub(crate) fn remove_road(
     s: &RoadCommandServices,
-    cost: *mut CommandCost,
+    cost: &mut CommandCost,
     flags: DoCommandFlags,
     args: RemoveRoad,
 ) {
-    let x = Ctx::new(s);
-    x.remove_road(x.c(cost), flags, args);
+    Ctx::new(s).remove_road(cost, flags, args);
 }
 /// `ClearTile_Road` into `cost`; `ret` is its scratch result.
 pub(crate) fn clear_tile_road(
     s: &RoadCommandServices,
-    cost: *mut CommandCost,
-    ret: *mut CommandCost,
+    cost: &mut CommandCost,
+    ret: &mut CommandCost,
     tile: TileIndex,
     flags: DoCommandFlags,
 ) {
-    let x = Ctx::new(s);
-    x.clear_tile_road(x.c(cost), x.c(ret), tile, flags);
+    Ctx::new(s).clear_tile_road(cost, ret, tile, flags);
 }
 /// `UpdateNearestTownForRoadTiles`.
 pub(crate) fn update_nearest_town_for_road_tiles(s: &RoadCommandServices, invalidate: bool) {
-    let x = Ctx::new(s);
-    x.update_nearest_town_for_road_tiles(invalidate);
+    Ctx::new(s).update_nearest_town_for_road_tiles(invalidate);
 }
 /// `ChangeTileOwner_Road`; `ret` receives the discarded command results.
 pub(crate) fn change_tile_owner_road(
     s: &RoadCommandServices,
-    ret: *mut CommandCost,
+    ret: &mut CommandCost,
     tile: TileIndex,
     old_owner: Owner,
     new_owner: Owner,
 ) {
-    let x = Ctx::new(s);
-    x.change_tile_owner_road(x.c(ret), tile, old_owner, new_owner);
+    Ctx::new(s).change_tile_owner_road(ret, tile, old_owner, new_owner);
 }
 /// `TerraformTile_Road` into `cost`; `scratch` is its scratch result.
 pub(crate) fn terraform_tile_road(
     s: &RoadCommandServices,
-    cost: *mut CommandCost,
-    scratch: *mut CommandCost,
+    cost: &mut CommandCost,
+    scratch: &mut CommandCost,
     tile: TileIndex,
     flags: DoCommandFlags,
     z_new: i32,
     tileh_new: Slope,
 ) {
-    let x = Ctx::new(s);
-    x.terraform_tile_road(x.c(cost), x.c(scratch), tile, flags, z_new, tileh_new);
+    Ctx::new(s).terraform_tile_road(cost, scratch, tile, flags, z_new, tileh_new);
 }
 /// `CheckBuildAbove_Road` into `cost`.
 pub(crate) fn check_build_above_road(
     s: &RoadCommandServices,
-    cost: *mut CommandCost,
+    cost: &mut CommandCost,
     tile: TileIndex,
     flags: DoCommandFlags,
 ) {
-    let x = Ctx::new(s);
-    x.check_build_above_road(x.c(cost), tile, flags);
+    Ctx::new(s).check_build_above_road(cost, tile, flags);
 }
 
 crate::abi::layouts! {

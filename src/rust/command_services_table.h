@@ -4,7 +4,6 @@
 #define RUST_COMMAND_SERVICES_TABLE_H
 #include "command_services_ffi.h"
 #include "service_defaults.hpp"
-struct OpenTTDCompanyFinanceServices;
 struct OpenTTDCompanyServices;
 struct OpenTTDLandscapeCommandServices;
 struct OpenTTDSharedServices;

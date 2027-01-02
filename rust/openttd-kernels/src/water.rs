@@ -7,7 +7,7 @@
 
 //! The flooding half of `water_cmd.cpp`: `IsWateredTile`, `MakeWaterKeepingClass`, `TileLoop_Water` with
 //! the flooding and drying of its neighbours, the flooding of vehicles, and the dirty and
-//! non-flooding marks around a water tile. Every `CommandCost` stays native; nested commands run under `command::with_cost` and may
+//! non-flooding marks around a water tile. Nested commands run under `command::with_cost` and may
 //! reenter any owner.
 //!
 //! Every entry holds the game-state mutex and is given the water table, whose nested tables
@@ -31,7 +31,7 @@ use crate::news_type::NewsType;
 use crate::rail_map::RailGroundType;
 use crate::random_func;
 use crate::script_event_types::{CrashReason, ScriptEvent};
-use crate::services::{CommandCostServices, CommandServices, Services};
+use crate::services::{CommandServices, Services};
 use crate::services_assert::native_assert;
 use crate::settings_type::{settings_client, settings_game};
 use crate::slope_func::{get_inclined_slope_direction, is_slope_with_one_corner_raised};
@@ -64,10 +64,6 @@ crate::abi::service_table! {
         /// The command table, for `Command<CMD_LANDSCAPE_CLEAR>::Do` and
         /// `DirtyCompanyInfrastructureWindows`.
         pub commands: *const CommandServices,
-        /// The company table, for `Company::GetIfValid`.
-        pub company: *const crate::company::Services,
-        /// The command result table.
-        pub cost: *const CommandCostServices,
         /// The rail command table, for `FloodHalftile`.
         pub rail_commands: *const crate::rail_cmd::RailCommandServices,
         /// The road vehicle table, for `RoadVehicle::Crash`.
@@ -86,14 +82,6 @@ impl WaterServices {
     fn commands(&self) -> &CommandServices {
         // SAFETY: The table is immutable and lives for the process.
         unsafe { &*self.commands }
-    }
-    fn cost(&self) -> &CommandCostServices {
-        // SAFETY: as `commands`.
-        unsafe { &*self.cost }
-    }
-    fn company(&self) -> &crate::company::Services {
-        // SAFETY: as `commands`.
-        unsafe { &*self.company }
     }
     fn rail_commands(&self) -> &crate::rail_cmd::RailCommandServices {
         // SAFETY: as `commands`.
@@ -116,23 +104,6 @@ impl WaterServices {
         let regions = crate::water_regions::regions();
         // SAFETY: `regions()` returns the current map's region owner, exclusively for this call.
         crate::water_regions::invalidate_water_region(unsafe { &mut *regions }, s, tile);
-    }
-    /// `Command<CMD_LANDSCAPE_CLEAR>::Do(DoCommandFlag::Execute, tile).Succeeded()`.
-    fn landscape_clear_succeeded(&self, tile: TileIndex) -> bool {
-        // SAFETY: the result lives only for the synchronous command.
-        unsafe {
-            crate::command::with_cost(self.cost(), |ret| {
-                crate::landscape_cmd::clear_command(
-                    self.commands(),
-                    ret.0,
-                    tile,
-                    crate::command_type::DoCommandFlags::from_element(
-                        crate::command_type::DoCommandFlag::Execute,
-                    ),
-                );
-                ret.succeeded()
-            })
-        }
     }
     /// `CheckPossibleDocking(tile)`.
     fn check_possible_docking(s: &Services, tile: TileIndex) {
@@ -157,6 +128,23 @@ impl WaterServices {
         unsafe {
             CompanyInfrastructure::add_water(c.infrastructure(), delta);
         };
+    }
+}
+
+impl WaterServices {
+    /// `Command<CMD_LANDSCAPE_CLEAR>::Do(DoCommandFlag::Execute, tile).Succeeded()`.
+    fn landscape_clear_succeeded(&self, tile: TileIndex) -> bool {
+        crate::command::with_cost(|ret| {
+            crate::landscape_cmd::clear_command(
+                self.commands(),
+                ret,
+                tile,
+                crate::command_type::DoCommandFlags::from_element(
+                    crate::command_type::DoCommandFlag::Execute,
+                ),
+            );
+            ret.succeeded()
+        })
     }
 }
 
@@ -257,7 +245,7 @@ pub(crate) fn is_watered_tile(world: &World<'_>, tile: TileIndex, from: Directio
 )]
 pub(crate) fn make_water_keeping_class(
     s: &Services,
-    water: &WaterServices,
+    _water: &WaterServices,
     tile: TileIndex,
     o: Owner,
 ) {
@@ -270,7 +258,7 @@ pub(crate) fn make_water_keeping_class(
     if slope != Slope::SLOPE_FLAT {
         if wc == WaterClass::Canal {
             /* If we clear the canal, we have to remove it from the infrastructure count as well. */
-            if let Some(c) = CompanyRef::get_if_valid(water.company().identity, o) {
+            if let Some(c) = CompanyRef::get_if_valid(o) {
                 WaterServices::add_water_infrastructure(c, u32::MAX);
                 crate::company_gui::dirty_company_infrastructure_windows(c.index());
             }
@@ -288,7 +276,7 @@ pub(crate) fn make_water_keeping_class(
 
     if wc == WaterClass::Sea && z > 0 {
         /* Update company infrastructure count. */
-        if let Some(c) = CompanyRef::get_if_valid(water.company().identity, o) {
+        if let Some(c) = CompanyRef::get_if_valid(o) {
             WaterServices::add_water_infrastructure(c, 1);
             crate::company_gui::dirty_company_infrastructure_windows(c.index());
         }

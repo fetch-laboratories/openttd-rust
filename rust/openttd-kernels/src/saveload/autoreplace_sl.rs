@@ -1,8 +1,7 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 //! `autoreplace_sl.cpp`: code handling saving and loading of autoreplace rules. The `ERNW`
-//! handler reaches the renewal pool through the group table the company identity table names;
-//! a renewal's record is written only between codec calls or through the address its table
-//! hands the codec.
+//! handler reads and writes `autoreplace_base::ENGINE_RENEW_POOL` directly; a renewal's record
+//! is written only between codec calls or through the address its table hands the codec.
 #![deny(unsafe_code)]
 
 use super::chunks::{RustChunkHandler, chunk};
@@ -13,18 +12,10 @@ use super::{
     OpenTTDSaveLoadServices, SLRefType, SaveLoadVersion, Status, VarTypes, corrupt, next_row,
     set_array_index, version_before,
 };
-use crate::autoreplace_base::{EngineRenewID, is_valid_id, iterate};
-use crate::fleet::{EngineRenewRef, GroupServices, Renew};
+use crate::autoreplace_base::{ENGINE_RENEW_POOL, EngineRenewID, iterate};
+use crate::fleet::{EngineRenewRef, Renew};
 use crate::group_type::GroupID;
 use std::mem::offset_of;
-
-/// The group table, which reaches the renewal pool.
-#[expect(unsafe_code, reason = "reads the process-lifetime service tables")]
-pub(super) fn groups(services: &OpenTTDSaveLoadServices) -> &'static GroupServices {
-    // SAFETY: Native code installs the process-lifetime shared table in the codec's services
-    // before any save or load; it names the process-lifetime company identity table.
-    unsafe { &*((*services.shared).company_identity)() }.groups
-}
 
 /// `_engine_renew_desc`.
 static ENGINE_RENEW_DESC: [SaveLoad; 5] = [
@@ -64,33 +55,18 @@ static ENGINE_RENEW_SL_COMPAT: [SaveLoadCompat; 5] = [
 pub(super) struct ErnwChunkHandler;
 pub(super) static ERNW: ErnwChunkHandler = ErnwChunkHandler;
 
-/// `new (EngineRenewID(index)) EngineRenew()`: the pool's two errors before the native
-/// allocation, which cannot fail after them.
+/// `new (EngineRenewID(index)) EngineRenew()` in [`ENGINE_RENEW_POOL`].
 #[expect(
     clippy::cast_possible_truncation,
     clippy::cast_sign_loss,
     reason = "`EngineRenewID(index)` of the `int` array index"
 )]
-fn new_at(
-    w: &GroupServices,
-    index: i32,
-) -> Result<EngineRenewRef, super::OpenTTDRustSaveLoadStatus> {
+fn new_at(index: i32) -> Result<EngineRenewRef, super::OpenTTDRustSaveLoadStatus> {
     let index = EngineRenewID::from_base(index as u16);
-    if index >= EngineRenewID::End {
-        return Err(corrupt(format!(
-            "EngineRenew index {} out of range ({})",
-            index.base(),
-            EngineRenewID::End.base()
-        )));
-    }
-    if is_valid_id(w, index) {
-        return Err(corrupt(format!(
-            "EngineRenew index {} already in use",
-            index.base()
-        )));
-    }
-    // The original's `new` never returns null.
-    Ok(EngineRenewRef::of((w.renew_new_at)(index)).expect("a new renewal has a record"))
+    let record = ENGINE_RENEW_POOL
+        .allocate_at(index, Renew::new)
+        .map_err(corrupt)?;
+    Ok(EngineRenewRef::of(record).expect("a new renewal has a record"))
 }
 
 impl RustChunkHandler for ErnwChunkHandler {
@@ -99,7 +75,7 @@ impl RustChunkHandler for ErnwChunkHandler {
     fn save(&self, services: &OpenTTDSaveLoadServices) -> Status {
         sl_table_header(services, &ENGINE_RENEW_DESC)?;
 
-        for er in iterate(groups(services)) {
+        for er in iterate() {
             set_array_index(u32::from(er.index().base()));
             sl_object(services, er.as_ptr().cast(), &ENGINE_RENEW_DESC)?;
         }
@@ -110,7 +86,7 @@ impl RustChunkHandler for ErnwChunkHandler {
         let slt = sl_compat_table_header(services, &ENGINE_RENEW_DESC, &ENGINE_RENEW_SL_COMPAT)?;
 
         while let Some(index) = next_row()? {
-            let er = new_at(groups(services), index)?;
+            let er = new_at(index)?;
             sl_object(services, er.as_ptr().cast(), &slt)?;
 
             /* Advanced vehicle lists, ungrouped vehicles got added */
@@ -125,7 +101,7 @@ impl RustChunkHandler for ErnwChunkHandler {
     }
 
     fn fix_pointers(&self, services: &OpenTTDSaveLoadServices) -> Status {
-        for er in iterate(groups(services)) {
+        for er in iterate() {
             sl_object(services, er.as_ptr().cast(), &ENGINE_RENEW_DESC)?;
         }
         Ok(())

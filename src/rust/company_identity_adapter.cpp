@@ -27,7 +27,6 @@ const OpenTTDCompanyIdentityServices &GetRustCompanyIdentityServices() noexcept
 	.commands = &GetRustCommandServices(),
 	.groups = &FleetGroupServices(),
 	.objects = []() noexcept { return &GetRustObjectServices(); },
-	.pool = &_company_pool.descriptor,
 	.shared = &GetRustSharedServices(),
 	};
 	return services;

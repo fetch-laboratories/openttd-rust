@@ -19,7 +19,7 @@ use crate::aircraft::AirVehicleFlags;
 use crate::airport::AirportMovementStates;
 use crate::bitmath_func::has_bit;
 use crate::command::PostedCommand;
-use crate::command_type::{DoCommandFlag, DoCommandFlags};
+use crate::command_type::{CommandCost, DoCommandFlag, DoCommandFlags};
 use crate::company::company_service_interval;
 use crate::company_type::CompanyID;
 use crate::economy_type::ExpensesType;
@@ -31,8 +31,7 @@ use crate::network_type::ClientID;
 use crate::newgrf_text_type::GRFStringID;
 use crate::order_func::get_service_interval_clamped;
 use crate::order_type::{OrderDepotActionFlag, OrderType};
-use crate::services::Cost;
-use crate::services::{ByteSpan, CommandCost, CommandCostServices, CommandServices, Services};
+use crate::services::{ByteSpan, CommandServices, Services};
 use crate::services_assert::native_assert;
 use crate::strings_type::StringID;
 use crate::table::strings::{
@@ -58,7 +57,6 @@ crate::abi::service_table! {
     fn abi_service_table;
     "OpenTTDVehicleTransactionServices" ["vehicle_transaction"] => pub struct TransactionServices {
         pub commands: &'static CommandServices = &crate::test_tables::COMMANDS,
-        pub cost: &'static CommandCostServices = &crate::test_tables::COMMAND_COSTS,
         pub groups: &'static GroupServices = &crate::test_tables::FLEET_GROUPS,
         pub max_name: usize,
         pub shared: &'static Services = &crate::test_tables::SHARED,
@@ -87,22 +85,22 @@ pub(crate) unsafe fn unique_name(s: &TransactionServices, name: ByteSpan) -> boo
 }
 /// `Vehicle::GetIfValid`, `IsPrimaryVehicle` and `CheckOwnership(v->owner)`:
 /// resolve once, preserving the original primary check before ownership.
-unsafe fn owned_primary(
+fn owned_primary(
     s: &TransactionServices,
-    cost: *mut CommandCost,
+    cost: &mut CommandCost,
     id: VehicleID,
 ) -> Option<(VehicleRef, CompanyID)> {
     let Some(handle) = crate::orders::vehicle_get_if_valid(id, s.groups.vehicles.orders()) else {
-        crate::command_func::cmd_error(crate::services::Cost(cost, s.cost));
+        crate::command_func::cmd_error(cost);
         return None;
     };
     if !handle.is_primary_vehicle() {
-        crate::command_func::cmd_error(crate::services::Cost(cost, s.cost));
+        crate::command_func::cmd_error(cost);
         return None;
     }
     let owner = handle.owner();
-    unsafe { s.commands.ownership(cost, owner, TileIndex::from_base(0)) };
-    if !(s.cost.success)(cost) {
+    s.commands.ownership(cost, owner, TileIndex::from_base(0));
+    if !cost.succeeded() {
         return None;
     }
     Some((handle, owner))
@@ -121,40 +119,40 @@ command_args!(CMD_RENAME_VEHICLE: for<'a> CmdRenameVehicle<&'a [u8]> { veh_id, t
 impl PostedCommand for CmdRenameVehicle<&[u8]> {
     #[expect(
         unsafe_code,
-        reason = "the synchronous command over process-lifetime tables and live results"
+        reason = "the synchronous command over process-lifetime tables"
     )]
-    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+    fn proc(&self, out: &mut CommandCost, flags: DoCommandFlags) -> Self::Results {
         let cmd = CmdRenameVehicle {
             veh_id: self.veh_id,
             text: ByteSpan::of(self.text),
         };
-        // SAFETY: The module's contract: live results and process-lifetime tables.
-        unsafe { cmd_rename_vehicle(crate::command_post::vehicles().base, out.0, flags, cmd) };
+        // SAFETY: The module's contract: process-lifetime tables.
+        unsafe { cmd_rename_vehicle(crate::command_post::vehicles().base, out, flags, cmd) };
     }
 }
 
 /// `CmdRenameVehicle`: give a custom name to your vehicle.
 ///
 /// # Safety
-/// Tables, caller-owned native cost and readable text remain live. No mutable
-/// native name view or Rust owner borrow survives a service call.
+/// Tables and readable text remain live. No mutable native name view or Rust owner
+/// borrow survives a service call.
 pub(crate) unsafe fn cmd_rename_vehicle(
     s: &TransactionServices,
-    cost: *mut CommandCost,
+    cost: &mut CommandCost,
     flags: DoCommandFlags,
     cmd: CmdRenameVehicle,
 ) {
-    let Some((v, _)) = (unsafe { owned_primary(s, cost, cmd.veh_id) }) else {
+    let Some((v, _)) = owned_primary(s, cost, cmd.veh_id) else {
         return;
     };
     let text = cmd.text;
     let reset = text.size == 0;
     if !reset {
         if text.utf8_string_length() >= s.max_name {
-            return crate::command_func::cmd_error(crate::services::Cost(cost, s.cost));
+            return crate::command_func::cmd_error(cost);
         }
         if !flags.test(DoCommandFlag::AutoReplace) && !unsafe { unique_name(s, text) } {
-            return (s.cost.error)(cost, STR_ERROR_NAME_MUST_BE_UNIQUE.base());
+            return cost.error(STR_ERROR_NAME_MUST_BE_UNIQUE);
         }
     }
     if flags.test(DoCommandFlag::Execute) {
@@ -162,7 +160,7 @@ pub(crate) unsafe fn cmd_rename_vehicle(
         invalidate_window_classes_data(get_window_class_for_vehicle_type(v.r#type()), 1, false);
         mark_whole_screen_dirty();
     }
-    (s.cost.zero)(cost);
+    cost.zero();
 }
 
 /// `CmdChangeServiceInt`'s arguments.
@@ -183,26 +181,15 @@ command_args!(CMD_CHANGE_SERVICE_INT: CmdChangeServiceInt {
 });
 
 impl PostedCommand for CmdChangeServiceInt {
-    #[expect(
-        unsafe_code,
-        reason = "the synchronous command over process-lifetime tables and live results"
-    )]
-    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
-        // SAFETY: The module's contract: live results and process-lifetime tables.
-        unsafe {
-            cmd_change_service_int(crate::command_post::vehicles().base, out.0, flags, *self);
-        };
+    fn proc(&self, out: &mut CommandCost, flags: DoCommandFlags) -> Self::Results {
+        cmd_change_service_int(crate::command_post::vehicles().base, out, flags, *self);
     }
 }
 
 /// `CmdChangeServiceInt`: change the service interval of a vehicle.
-///
-/// # Safety
-/// Immutable tables, native cost and resolved vehicle remain live for this call.
-/// Setter and presentation leaves may reenter; no owner borrow spans them.
-pub(crate) unsafe fn cmd_change_service_int(
+pub(crate) fn cmd_change_service_int(
     s: &TransactionServices,
-    cost: *mut CommandCost,
+    cost: &mut CommandCost,
     flags: DoCommandFlags,
     cmd: CmdChangeServiceInt,
 ) {
@@ -212,17 +199,17 @@ pub(crate) unsafe fn cmd_change_service_int(
         is_custom,
         mut is_percent,
     } = cmd;
-    let Some((handle, owner)) = (unsafe { owned_primary(s, cost, veh_id) }) else {
+    let Some((handle, owner)) = owned_primary(s, cost, veh_id) else {
         return;
     };
     // The original resolves the company once, after ownership succeeds.
-    let company = s.owner_company(owner);
+    let company = crate::company::CompanyRef::get(owner);
     if !is_custom {
         is_percent = TransactionServices::interval_is_percent_of(company);
     }
     if is_custom {
         if serv_int != get_service_interval_clamped(i32::from(serv_int), is_percent) {
-            return crate::command_func::cmd_error(crate::services::Cost(cost, s.cost));
+            return crate::command_func::cmd_error(cost);
         }
     } else {
         serv_int = company_service_interval(Some(company), handle.r#type()) as u16;
@@ -233,7 +220,7 @@ pub(crate) unsafe fn cmd_change_service_int(
         handle.set_service_interval_is_percent(is_percent);
         set_window_dirty(WindowClass::WC_VEHICLE_DETAILS, WindowNumber::from(veh_id));
     }
-    (s.cost.zero)(cost);
+    cost.zero();
 }
 
 /// `GetVehicleSet`: calculates the set of vehicles that will be affected by a
@@ -350,7 +337,6 @@ pub(crate) fn generate_list<F: FnMut(VehicleRef)>(
     match vli.r#type {
         VehicleListType::VL_STATION_LIST => {
             crate::vehiclelist_func::find_vehicles_with_order(
-                s.vehicles.orders(),
                 |v| v.r#type() == vli.vtype,
                 |order: crate::orders::OrderView<'_>| {
                     (order.is_type(OrderType::OT_GOTO_STATION)
@@ -399,7 +385,6 @@ pub(crate) fn generate_list<F: FnMut(VehicleRef)>(
 
         VehicleListType::VL_DEPOT_LIST => {
             crate::vehiclelist_func::find_vehicles_with_order(
-                s.vehicles.orders(),
                 |v| v.r#type() == vli.vtype,
                 |order: crate::orders::OrderView<'_>| {
                     order.is_type(OrderType::OT_GOTO_DEPOT)
@@ -451,24 +436,15 @@ command_args!(CMD_SELL_VEHICLE: CmdSellVehicle {
 }, location);
 
 impl PostedCommand for CmdSellVehicle {
-    #[expect(
-        unsafe_code,
-        reason = "the synchronous command over process-lifetime tables and live results"
-    )]
-    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
-        // SAFETY: The module's contract: live results and process-lifetime tables.
-        unsafe { cmd_sell_vehicle(crate::command_post::vehicles(), out.0, flags, *self) };
+    fn proc(&self, out: &mut CommandCost, flags: DoCommandFlags) -> Self::Results {
+        cmd_sell_vehicle(crate::command_post::vehicles(), out, flags, *self);
     }
 }
 
 /// `CmdSellVehicle`: sell a vehicle.
-///
-/// # Safety
-/// Immutable service tables and native stack cost remain live; shell ownership
-/// follows the original command preconditions. No borrow survives deletion/reentry.
-pub(crate) unsafe fn cmd_sell_vehicle(
+pub(crate) fn cmd_sell_vehicle(
     s: &CommonServices,
-    cost: *mut CommandCost,
+    cost: &mut CommandCost,
     flags: DoCommandFlags,
     cmd: CmdSellVehicle,
 ) {
@@ -480,47 +456,41 @@ pub(crate) unsafe fn cmd_sell_vehicle(
     } = cmd;
     let b = s.base;
     let Some(v) = crate::orders::vehicle_get_if_valid(v_id, b.groups.vehicles.orders()) else {
-        return crate::command_func::cmd_error(crate::services::Cost(cost, b.cost));
+        return crate::command_func::cmd_error(cost);
     };
     let front = v.first();
-    unsafe {
-        b.commands
-            .ownership(cost, front.owner(), TileIndex::from_base(0));
-    }
-    if !(b.cost.success)(cost) {
+    b.commands
+        .ownership(cost, front.owner(), TileIndex::from_base(0));
+    if !cost.succeeded() {
         return;
     }
     if front.vehstatus().test(VehState::Crashed) {
-        return (b.cost.error)(cost, STR_ERROR_VEHICLE_IS_DESTROYED.base());
+        return cost.error(STR_ERROR_VEHICLE_IS_DESTROYED);
     }
     // The build root is late-bound through the fleet table, as autoreplace does.
     let root = (s.transactions.build)();
     if !crate::vehicle_base::is_stopped_in_depot(front, root.refit.train.physics) {
-        return (b.cost.error)(
-            cost,
+        return cost.error(StringID::from_base(
             STR_ERROR_TRAIN_MUST_BE_STOPPED_INSIDE_DEPOT.base()
                 + u32::from(front.r#type().to_underlying()),
-        );
+        ));
     }
     if v.r#type() == VehicleType::VEH_TRAIN {
-        unsafe {
-            rail::cmd_sell_rail_wagon(
-                root,
-                cost,
-                flags,
-                rail::CmdSellRailWagon {
-                    t: v,
-                    sell_chain,
-                    backup_order,
-                    user: client_id,
-                },
-            );
-        };
+        rail::cmd_sell_rail_wagon(
+            root,
+            cost,
+            flags,
+            rail::CmdSellRailWagon {
+                t: v,
+                sell_chain,
+                backup_order,
+                user: client_id,
+            },
+        );
         return;
     }
-    (b.cost.expense_money)(
-        cost,
-        ExpensesType::EXPENSES_NEW_VEHICLES.to_underlying(),
+    cost.expense_money(
+        ExpensesType::EXPENSES_NEW_VEHICLES,
         front.value().saturating_neg(),
     );
     if flags.test(DoCommandFlag::Execute) {
@@ -545,25 +515,16 @@ command_args!(CMD_START_STOP_VEHICLE: CmdStartStopVehicle {
 }, location);
 
 impl PostedCommand for CmdStartStopVehicle {
-    #[expect(
-        unsafe_code,
-        reason = "the synchronous command over process-lifetime tables and live results"
-    )]
-    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
-        // SAFETY: The module's contract: live results and process-lifetime tables.
-        unsafe { cmd_start_stop_vehicle(crate::command_post::vehicles(), out.0, flags, *self) };
+    fn proc(&self, out: &mut CommandCost, flags: DoCommandFlags) -> Self::Results {
+        cmd_start_stop_vehicle(crate::command_post::vehicles(), out, flags, *self);
     }
 }
 
 /// `CmdStartStopVehicle`: start/stop a vehicle.
-///
-/// # Safety
-/// Immutable service tables and stack cost remain live for this synchronous entry.
-/// Register 100 follows the original successful `NewGRF` callback preconditions.
 #[allow(clippy::too_many_lines)] // The complete CmdStartStopVehicle body.
-pub(crate) unsafe fn cmd_start_stop_vehicle(
+pub(crate) fn cmd_start_stop_vehicle(
     s: &CommonServices,
-    cost: *mut CommandCost,
+    cost: &mut CommandCost,
     flags: DoCommandFlags,
     cmd: CmdStartStopVehicle,
 ) {
@@ -576,17 +537,17 @@ pub(crate) unsafe fn cmd_start_stop_vehicle(
         evaluate_startstop_cb = true;
     }
     let b = s.base;
-    let Some((handle, _)) = (unsafe { owned_primary(b, cost, veh_id) }) else {
+    let Some((handle, _)) = owned_primary(b, cost, veh_id) else {
         return;
     };
     let status = (handle).vehstatus();
     if status.test(VehState::Crashed) {
-        return (b.cost.error)(cost, STR_ERROR_VEHICLE_IS_DESTROYED.base());
+        return cost.error(STR_ERROR_VEHICLE_IS_DESTROYED);
     }
     match handle.r#type() {
         VehicleType::VEH_TRAIN => {
             if status.test(VehState::Stopped) && handle.gcache().cached_power() == 0 {
-                return (b.cost.error)(cost, STR_ERROR_TRAIN_START_NO_POWER.base());
+                return cost.error(STR_ERROR_TRAIN_START_NO_POWER);
             }
         }
         VehicleType::VEH_ROAD | VehicleType::VEH_SHIP => (),
@@ -604,10 +565,10 @@ pub(crate) unsafe fn cmd_start_stop_vehicle(
                     AirVehicleFlags::VAF_HELI_DIRECT_DESCENT.to_underlying(),
                 )
             {
-                return (b.cost.error)(cost, STR_ERROR_AIRCRAFT_IS_IN_FLIGHT.base());
+                return cost.error(STR_ERROR_AIRCRAFT_IS_IN_FLIGHT);
             }
         }
-        _ => return crate::command_func::cmd_error(crate::services::Cost(cost, b.cost)),
+        _ => return crate::command_func::cmd_error(cost),
     }
     if evaluate_startstop_cb {
         /* Check if this vehicle can be started/stopped. Failure means 'allow'. */
@@ -651,7 +612,7 @@ pub(crate) unsafe fn cmd_start_stop_vehicle(
             }
         }
         if error != STR_NULL {
-            return (b.cost.error)(cost, error.base());
+            return cost.error(error);
         }
     }
     if flags.test(DoCommandFlag::Execute) {
@@ -690,7 +651,7 @@ pub(crate) unsafe fn cmd_start_stop_vehicle(
             false,
         );
     }
-    (b.cost.zero)(cost);
+    cost.zero();
 }
 
 crate::abi::layouts! {
@@ -726,27 +687,18 @@ impl CommonServices {
 }
 
 impl TransactionServices {
-    /// The company table.
-    fn company_table(&self) -> &crate::company::Services {
-        // SAFETY: The command table names the process-lifetime company table.
-        unsafe { &*(self.commands.company)() }
-    }
-    /// `Company::Get(owner)`.
-    pub(crate) fn owner_company(&self, owner: CompanyID) -> crate::company::CompanyRef {
-        crate::company::CompanyRef::get(self.company_table(), owner)
-    }
     /// `company->settings.vehicle.servint_ispercent` of a resolved company.
     #[expect(unsafe_code, reason = "a field-sized load of the live company record")]
     pub(crate) fn interval_is_percent_of(company: crate::company::CompanyRef) -> bool {
         crate::raw_field::read_field!(company.vehicle_defaults(), servint_ispercent)
     }
     /// `Company::Get(owner)->settings.vehicle.servint_ispercent`.
-    pub(crate) fn interval_is_percent(&self, owner: CompanyID) -> bool {
-        Self::interval_is_percent_of(self.owner_company(owner))
+    pub(crate) fn interval_is_percent(owner: CompanyID) -> bool {
+        Self::interval_is_percent_of(crate::company::CompanyRef::get(owner))
     }
     /// `GetServiceIntervalForType`'s default: the owner's service interval for
     /// vehicles of `kind`.
-    pub(crate) fn interval_default(&self, owner: CompanyID, kind: VehicleType) -> i32 {
-        company_service_interval(Some(self.owner_company(owner)), kind)
+    pub(crate) fn interval_default(owner: CompanyID, kind: VehicleType) -> i32 {
+        company_service_interval(Some(crate::company::CompanyRef::get(owner)), kind)
     }
 }

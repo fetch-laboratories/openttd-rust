@@ -9,13 +9,13 @@ use crate::airport::AirportMovementStates;
 use crate::base_consist::VehicleFlag;
 use crate::base_station_base::Station;
 use crate::cargo_type::is_valid_cargo_type;
-use crate::command_type::{DoCommandFlag, DoCommandFlags};
+use crate::command_type::{CommandCost, DoCommandFlag, DoCommandFlags};
 use crate::company_func::current_company;
 use crate::engine::Lifecycle;
 use crate::engine_type::{AircraftSubTypeBits, EngineFlag, EngineID};
 use crate::random_func;
 use crate::roadveh::RoadVehicleStates;
-use crate::services::{ByteSpan, CommandCost};
+use crate::services::ByteSpan;
 use crate::services_assert::native_assert;
 use crate::settings_type::settings_game;
 use crate::station_type::StationID;
@@ -42,10 +42,10 @@ pub(crate) struct CmdBuildRoadVehicle {
 /// new vehicle, or null when only testing or on error.
 ///
 /// # Safety
-/// Live native cost and engine; new shells stay live, and no owner access spans a callback.
+/// Live engine; new shells stay live, and no owner access spans a callback.
 pub(crate) unsafe fn cmd_build_road_vehicle(
     s: &build::Services,
-    out: *mut CommandCost,
+    out: &mut CommandCost,
     flags: DoCommandFlags,
     cmd: CmdBuildRoadVehicle,
 ) -> Option<VehicleRef> {
@@ -59,10 +59,10 @@ pub(crate) unsafe fn cmd_build_road_vehicle(
     let rt = e.road_veh_info().roadtype();
     let powered_roadtypes = crate::road::get_road_type_info(rt).powered_roadtypes();
     if !crate::map_func::World::new(b.shared).has_tile_any_road_type(tile, powered_roadtypes) {
-        (b.cost.error)(out, STR_ERROR_DEPOT_WRONG_DEPOT_TYPE.base());
+        out.error(STR_ERROR_DEPOT_WRONG_DEPOT_TYPE);
         return None;
     }
-    (b.cost.zero)(out);
+    out.zero();
     if !flags.test(DoCommandFlag::Execute) {
         return None;
     }
@@ -103,7 +103,10 @@ pub(crate) unsafe fn cmd_build_road_vehicle(
     v.set_reliability(engine.reliability());
     v.set_reliability_spd_dec(engine.reliability_spd_dec());
     v.set_max_age(crate::engine_capabilities::get_life_length_in_days(engine));
-    v.set_service_interval(b.interval_default(company, VehicleType::VEH_ROAD) as u16);
+    v.set_service_interval(super::TransactionServices::interval_default(
+        company,
+        VehicleType::VEH_ROAD,
+    ) as u16);
     v.set_date_of_last_service(crate::timer_game_common::economy_date());
     v.set_date_of_last_service_newgrf(crate::timer_game_common::calendar_date());
     v.set_build_year(crate::timer_game_common::calendar_year());
@@ -119,7 +122,7 @@ pub(crate) unsafe fn cmd_build_road_vehicle(
     if engine.flags().test(EngineFlag::ExclusivePreview) {
         v.set_vehicle_flag(VehicleFlag::BuiltAsPrototype, true);
     }
-    v.set_service_interval_is_percent(b.interval_is_percent(company));
+    v.set_service_interval_is_percent(super::TransactionServices::interval_is_percent(company));
     unsafe { articulated::add_articulated_parts(a, v) };
     crate::newgrf_vehicle::invalidate_newgrf_cache_of_chain(v);
     /* Call various callbacks after the whole consist has been constructed */
@@ -167,7 +170,7 @@ pub(crate) struct CmdBuildAircraft {
 #[allow(clippy::too_many_lines)]
 pub(crate) unsafe fn cmd_build_aircraft(
     s: &build::Services,
-    out: *mut CommandCost,
+    out: &mut CommandCost,
     flags: DoCommandFlags,
     cmd: CmdBuildAircraft,
 ) -> Option<VehicleRef> {
@@ -184,7 +187,7 @@ pub(crate) unsafe fn cmd_build_aircraft(
         st,
         crate::newgrf_airport::runtime(),
     ) {
-        crate::command_func::cmd_error(crate::services::Cost(out, b.cost));
+        crate::command_func::cmd_error(out);
         return None;
     }
     let airports = crate::newgrf_airport::runtime();
@@ -193,7 +196,7 @@ pub(crate) unsafe fn cmd_build_aircraft(
     let r#as = unsafe { &*spec };
     /* Make sure all aircraft end up in the first tile of the hangar. */
     let tile = airport.get_hangar_tile(airport.get_hangar_num(tile, r#as), r#as);
-    (b.cost.zero)(out);
+    out.zero();
     if !flags.test(DoCommandFlag::Execute) {
         return None;
     }
@@ -270,7 +273,10 @@ pub(crate) unsafe fn cmd_build_aircraft(
     hv.set_targetairport(crate::map_func::World::new(b.shared).get_station_index(tile));
     // SAFETY: The new aircraft and shadow records are live.
     unsafe { crate::vehicle_base::set_next(v.0.as_ptr(), u.0.as_ptr()) };
-    v.set_service_interval(b.interval_default(company, VehicleType::VEH_AIRCRAFT) as u16);
+    v.set_service_interval(super::TransactionServices::interval_default(
+        company,
+        VehicleType::VEH_AIRCRAFT,
+    ) as u16);
     v.set_date_of_last_service(crate::timer_game_common::economy_date());
     v.set_date_of_last_service_newgrf(crate::timer_game_common::calendar_date());
     let year = crate::timer_game_common::calendar_year();
@@ -283,7 +289,7 @@ pub(crate) unsafe fn cmd_build_aircraft(
     if engine.flags().test(EngineFlag::ExclusivePreview) {
         v.set_vehicle_flag(VehicleFlag::BuiltAsPrototype, true);
     }
-    v.set_service_interval_is_percent(b.interval_is_percent(company));
+    v.set_service_interval_is_percent(super::TransactionServices::interval_is_percent(company));
     crate::newgrf_vehicle::invalidate_newgrf_cache_of_chain(v);
     // Source passes the live mail shell field, so callbacks see each optional write immediately.
     let mail_capacity = std::ptr::NonNull::new(u.cargo_cap_address());

@@ -9,8 +9,6 @@
 
 #include "stdafx.h"
 #include "command_func.h"
-#include "strings_func.h"
-#include "company_func.h"
 
 #include "rust/command_services_ffi.h"
 #include "rust/command_post_table.h"
@@ -19,36 +17,6 @@
 #include "rust/vehicle_refit_ffi.h"
 
 #include "safeguards.h"
-
-/**
- * Adds the cost of the given command return value to this cost.
- * Also takes a possible error message when it is set.
- * @param ret The command to add the cost of.
- */
-void CommandCost::AddCost(CommandCost &&ret)
-{
-	this->AddCost(ret.cost);
-	if (this->success && !ret.success) {
-		this->message = ret.message;
-		this->encoded_message = std::move(ret.encoded_message);
-		this->success = false;
-	}
-}
-
-/**
- * Return an error status, with string and parameter.
- * @param str StringID of error.
- * @param value Single parameter for error.
- * @returns CommandCost representing the error.
- */
-CommandCost CommandCostWithParam(StringID str, uint64_t value)
-{
-	CommandCost error = CommandCost(str);
-	if (IsLocalCompany()) {
-		error.SetEncodedMessage(GetEncodedString(str, value));
-	}
-	return error;
-}
 
 static_assert(CMD_END == 145);
 /** Constant initialized: the binding below runs in no known order with the other tables. */

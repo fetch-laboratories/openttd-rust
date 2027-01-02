@@ -530,35 +530,32 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
         let base = mass.common.base;
         let old = current_company();
         set_current_company(v.base().owner());
-        // SAFETY: Both native results live on this stack for the synchronous command.
-        let failed = unsafe {
-            crate::command::with_cost(base.cost, |out| {
-                crate::command::with_cost(base.cost, |item| {
-                    crate::command::command_do(
-                        base.commands,
-                        out,
-                        crate::tile_type::TileIndex::from_base(0),
-                        crate::command_type::DoCommandFlags::from_element(
-                            crate::command_type::DoCommandFlag::Execute,
-                        ),
-                        |flags| {
-                            crate::vehicle_transactions::mass::cmd_send_vehicle_to_depot(
-                                mass,
-                                out.0,
-                                item.0,
-                                flags,
-                                crate::vehicle_transactions::mass::CmdSendVehicleToDepot {
-                                    veh_id: v.index(),
-                                    depot_cmd,
-                                    vli: crate::vehiclelist::VehicleListIdentifier::default(),
-                                },
-                            );
-                        },
-                    );
-                    !(base.cost.success)(out.0)
-                })
+        let failed = crate::command::with_cost(|out| {
+            crate::command::with_cost(|item| {
+                crate::command::command_do(
+                    base.commands,
+                    out,
+                    crate::tile_type::TileIndex::from_base(0),
+                    crate::command_type::DoCommandFlags::from_element(
+                        crate::command_type::DoCommandFlag::Execute,
+                    ),
+                    |out, flags| {
+                        crate::vehicle_transactions::mass::cmd_send_vehicle_to_depot(
+                            mass,
+                            out,
+                            item,
+                            flags,
+                            crate::vehicle_transactions::mass::CmdSendVehicleToDepot {
+                                veh_id: v.index(),
+                                depot_cmd,
+                                vli: crate::vehiclelist::VehicleListIdentifier::default(),
+                            },
+                        );
+                    },
+                );
+                out.failed()
             })
-        };
+        });
         set_current_company(old);
         failed
     }
@@ -682,10 +679,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
 
     /// Original `CheckIfAircraftNeedsService`.
     fn check_if_aircraft_needs_service(&self, v: Vehicle) {
-        // SAFETY: `company_identity` returns the process-lifetime company identity table.
-        let identity = unsafe { &*Self::call(|| (self.ss.company_identity)()) };
-        let defaults =
-            crate::company::CompanyRef::get(identity, v.base().owner()).vehicle_defaults();
+        let defaults = crate::company::CompanyRef::get(v.base().owner()).vehicle_defaults();
         if crate::raw_field::read_field!(defaults, servint_aircraft) == 0
             || !self.needs_automatic_servicing(v)
         {
@@ -772,11 +766,8 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
         b.set_profit_this_year(b.profit_this_year().saturating_sub(cost));
         b.set_running_ticks(0);
 
-        // SAFETY: Base maintenance names the shared static command and company tables.
-        let company = unsafe { &*((*(*(*self.vs.maintenance).transaction).commands).company)() };
         Self::call(|| {
             crate::company::subtract_money_from_company_fract(
-                company.finance,
                 b.owner(),
                 cost,
                 crate::economy_type::ExpensesType::EXPENSES_AIRCRAFT_RUN,

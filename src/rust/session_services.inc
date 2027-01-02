@@ -64,7 +64,7 @@ const OpenTTDSessionServices &GetRustSessionServices() noexcept
 		.trees = &GetRustTreeServices(),
 		.vehicle_calendar_tables = []() noexcept { return RustVehicleSchedulerTables(); },
 		.vehicle_end = [](OpenTTDSessionFrame *f) noexcept { f->vehicle.reset(); },
-		.vehicle_tick_begin = [](OpenTTDSessionFrame *f) noexcept { auto &costs = f->vehicle.emplace(); return RustVehicleSchedulerTables(RustCommandCost(&costs.refit), RustCommandCost(&costs.temporary), &costs.road); },
+		.vehicle_tick_begin = [](OpenTTDSessionFrame *f) noexcept { auto &costs = f->vehicle.emplace(); return RustVehicleSchedulerTables(&costs.refit, &costs.temporary, &costs.road); },
 		.visits = &GetRustVehicleVisits(),
 		.world = []() noexcept { return &GetRustWorldServices(); },
 		.world_frame_begin = RustWorldFrameBegin,

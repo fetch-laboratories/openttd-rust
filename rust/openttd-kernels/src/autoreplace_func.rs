@@ -91,12 +91,10 @@ mod tests {
 
     fn lookup(engine: EngineID, group: GroupID) -> (EngineID, bool) {
         // The company record, whose renewal list head is the two rules.
-        let c = crate::test_kit::TestCompanies::new().leak().add(
-            crate::company_type::CompanyID::from_base(0),
-            |c| {
-                c.renewal_head = RULES.with(|r| *r);
-            },
-        );
+        let mut companies = crate::test_kit::TestCompanies::new();
+        let c = companies.add(crate::company_type::CompanyID::from_base(0), |c| {
+            c.renewal_head = RULES.with(|r| *r);
+        });
         let mut when_old = false;
         let to = engine_replacement_for_company(c, engine, group, Some(&mut when_old));
         assert_eq!(

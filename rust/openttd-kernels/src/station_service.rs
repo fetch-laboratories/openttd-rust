@@ -361,9 +361,9 @@ fn show_reject_or_accept_news(st: *mut BaseStation, cargoes: CargoTypes, reject:
 }
 /// `st->town->statues.Test(st->owner)` of a station whose owner is a valid company.
 #[expect(unsafe_code, reason = "a field-sized load of the live town's rights")]
-fn town_statue(st: *mut BaseStation, shared: &Shared) -> bool {
+fn town_statue(st: *mut BaseStation, _shared: &Shared) -> bool {
     let owner = base_station_base::owner(st);
-    if !crate::company_base::is_valid_id(shared, owner) {
+    if !crate::company_base::is_valid_id(owner) {
         return false;
     }
     let town = base_station_base::town(st);
@@ -1057,10 +1057,7 @@ unsafe fn delete_stale_links(from: *mut BaseStation, w: &World, l: &Links, visit
                     let mut vehicles = Vec::new();
                     let from_id = base_station_base::index(from);
                     let to_id = base_station_base::index(to);
-                    // SAFETY: The links' vehicle resolver is installed for every entry that
-                    // holds the links.
-                    let orders = unsafe { &*l.vehicle_resolver }.vehicle.orders();
-                    for list in crate::orders::iterate_lists(orders) {
+                    for list in crate::orders::iterate_lists() {
                         let mut found_from = false;
                         let mut found_to = false;
                         for index in 0..list.len() {
@@ -1513,14 +1510,10 @@ fn get_load_amount(
 // alias another loading/reentrant command frame; no owner reference spans calls.
 struct RefitContext {
     services: *const crate::vehicle_transactions::refit::Services,
-    out: *mut crate::services::CommandCost,
-    temporary: *mut crate::services::CommandCost,
+    out: *mut crate::command_type::CommandCost,
+    temporary: *mut crate::command_type::CommandCost,
 }
 impl RefitContext {
-    fn cost(&self) -> crate::services::Cost<'_> {
-        // SAFETY: Native loading entry supplies immutable services and stack slots.
-        crate::services::Cost(self.out, unsafe { &*self.services }.common.base.cost)
-    }
     /// `Command<CMD_REFIT_VEHICLE>::Do(flags, v->index, cargo_type, 0xFF, true, false, 1)`:
     /// auto-refit and only this vehicle including artic parts.
     fn run(
@@ -1534,16 +1527,17 @@ impl RefitContext {
         let services = unsafe { &*self.services };
         let base = services.common.base;
         let veh_id = v.index();
+        let (out, temporary) = unsafe { (&mut *self.out, &mut *self.temporary) };
         crate::command::command_do(
             base.commands,
-            self.cost(),
+            out,
             crate::tile_type::TileIndex::from_base(0),
             flags,
-            |flags| unsafe {
+            |out, flags| {
                 crate::vehicle_transactions::refit::cmd_refit_vehicle(
                     services,
-                    self.out,
-                    self.temporary,
+                    out,
+                    temporary,
                     flags,
                     crate::vehicle_transactions::refit::CmdRefitVehicle {
                         veh_id,
@@ -1683,8 +1677,12 @@ fn handle_station_refit(
             new_cargo_type,
             DoCommandFlags::from_element(DoCommandFlag::Execute),
         );
-        let cost = c.refit.cost().get_cost();
-        if c.refit.cost().succeeded() {
+        // SAFETY: `RefitContext::run` just populated `out` on the caller's stack.
+        let (cost, succeeded) = unsafe {
+            let out = &*c.refit.out;
+            (out.get_cost(), out.succeeded())
+        };
+        if succeeded {
             let first = v.first();
             first.set_profit_this_year(
                 first
@@ -2315,8 +2313,8 @@ pub(crate) unsafe fn load_unload_station(
     world: *const World,
     loading: *const Loading,
     visits: *const Visits,
-    out: *mut crate::services::CommandCost,
-    temporary: *mut crate::services::CommandCost,
+    out: *mut crate::command_type::CommandCost,
+    temporary: *mut crate::command_type::CommandCost,
 ) {
     /* No vehicle is here... */
     // C++ supplies the queue owner directly: no callback precedes the empty
@@ -2347,8 +2345,8 @@ pub(crate) unsafe fn load_station(
     world: *const World,
     loading: *const Loading,
     visits: *const Visits,
-    out: *mut crate::services::CommandCost,
-    temporary: *mut crate::services::CommandCost,
+    out: *mut crate::command_type::CommandCost,
+    temporary: *mut crate::command_type::CommandCost,
 ) {
     unsafe { load_unload_station(st, world, loading, visits, out, temporary) };
 }

@@ -758,40 +758,37 @@ pub(crate) unsafe fn max_town_noise(t: *const Town) -> u16 {
 
 /// `CheckIfAuthorityAllowsNewStation`: checks whether the local authority allows
 /// construction of a new station (rail, road, airport, dock) on the given tile.
-/// No Rust owner borrow crosses a service; errors retain full native parameters.
-/// # Safety
-/// `result` is live native result storage for the call.
-pub(crate) unsafe fn check_if_authority_allows_new_station(
+/// No Rust owner borrow crosses a service; errors retain full encoded parameters.
+pub(crate) fn check_if_authority_allows_new_station(
     s: &Services,
-    c: &crate::services::CommandCostServices,
-    result: *mut crate::services::CommandCost,
+    result: &mut crate::command_type::CommandCost,
     tile: TileIndex,
     flags: DoCommandFlags,
 ) {
     /* The required rating is hardcoded to RATING_VERYPOOR (see below), not the authority attitude setting, so we can bail out like this. */
     if TownCouncilAttitudes(council_tolerance()) == TownCouncilAttitudes::TOWN_COUNCIL_PERMISSIVE {
-        (c.zero)(result);
+        result.zero();
         return;
     }
     let company = current_company();
-    if !crate::company_base::is_valid_id(s, company) || flags.test(DoCommandFlag::NoTestTownRating)
-    {
-        (c.zero)(result);
+    if !crate::company_base::is_valid_id(company) || flags.test(DoCommandFlag::NoTestTownRating) {
+        result.zero();
         return;
     }
     let town = spatial::closest_town_from_tile(s, tile, u32::from(authority_distance()));
     if town.is_null() {
-        (c.zero)(result);
+        result.zero();
         return;
     }
     // SAFETY: A live town and a valid company; one field-sized load.
     let rating = unsafe { (*town).ratings[usize::from(company.base())] };
     if i32::from(rating) > RATING_VERYPOOR {
-        (c.zero)(result);
+        result.zero();
     } else {
-        (c.error_param)(
+        crate::command::command_cost_with_param(
+            s,
             result,
-            STR_ERROR_LOCAL_AUTHORITY_REFUSES_TO_ALLOW_THIS.base(),
+            STR_ERROR_LOCAL_AUTHORITY_REFUSES_TO_ALLOW_THIS,
             u64::from(index(town).base()),
         );
     }
@@ -800,11 +797,10 @@ pub(crate) unsafe fn check_if_authority_allows_new_station(
 /// `CheckforTownRating`: does the town authority allow the (destructive) action of the
 /// current company? A null town always allows it.
 /// # Safety
-/// `town` is null or a live town; `result` is live native result storage.
+/// `town` is null or a live town.
 pub(crate) unsafe fn check_for_town_rating(
     s: &Services,
-    c: &crate::services::CommandCostServices,
-    result: *mut crate::services::CommandCost,
+    result: &mut crate::command_type::CommandCost,
     flags: DoCommandFlags,
     town: *const Town,
     kind: TownRatingCheckType,
@@ -831,15 +827,15 @@ pub(crate) unsafe fn check_for_town_rating(
     ];
     /* if magic_bulldozer cheat is active, town doesn't restrict your destructive actions */
     if town.is_null() {
-        (c.zero)(result);
+        result.zero();
         return;
     }
     let company = current_company();
-    if !crate::company_base::is_valid_id(s, company)
+    if !crate::company_base::is_valid_id(company)
         || crate::cheat::magic_bulldozer()
         || flags.test(DoCommandFlag::NoTestTownRating)
     {
-        (c.zero)(result);
+        result.zero();
         return;
     }
     /* check if you're allowed to remove the road/bridge/tunnel
@@ -850,13 +846,14 @@ pub(crate) unsafe fn check_for_town_rating(
     // SAFETY: A live town and a valid company; the access ends here.
     let rating = unsafe { get_rating(town, company) };
     if rating < needed {
-        (c.error_param)(
+        crate::command::command_cost_with_param(
+            s,
             result,
-            STR_ERROR_LOCAL_AUTHORITY_REFUSES_TO_ALLOW_THIS.base(),
+            STR_ERROR_LOCAL_AUTHORITY_REFUSES_TO_ALLOW_THIS,
             u64::from(index(town).base()),
         );
     } else {
-        (c.zero)(result);
+        result.zero();
     }
 }
 
@@ -1118,24 +1115,17 @@ impl Engine<'_> {
         terraform: Option<(Slope, bool)>,
     ) -> CommandResult {
         let commands = unsafe { &*(*self.leaves.houses).commands };
-        let table = unsafe { &*(commands.landscape_commands)() };
-        let costs = unsafe { &*table.costs };
-        unsafe {
-            /* SAFETY: synchronous costs never escape or outlive this call. */
-            crate::command::with_cost(costs, |out| {
-                if let Some((edges, dir)) = terraform {
-                    crate::landscape_cmd::terraform_command(
-                        commands, out.0, tile, edges, dir, flags,
-                    );
-                } else {
-                    crate::landscape_cmd::clear_command(commands, out.0, tile, flags);
-                }
-                CommandResult {
-                    cost: out.get_cost(),
-                    success: out.succeeded(),
-                }
-            })
-        }
+        crate::command::with_cost(|out| {
+            if let Some((edges, dir)) = terraform {
+                crate::landscape_cmd::terraform_command(commands, out, tile, edges, dir, flags);
+            } else {
+                crate::landscape_cmd::clear_command(commands, out, tile, flags);
+            }
+            CommandResult {
+                cost: out.get_cost(),
+                success: out.succeeded(),
+            }
+        })
     }
     /// `Command<CMD_LANDSCAPE_CLEAR>::Do(flags, tile)`.
     fn cmd_landscape_clear(&self, flags: DoCommandFlags, tile: TileIndex) -> CommandResult {
@@ -2984,7 +2974,7 @@ impl Engine<'_> {
         }
         /* Check for active failed bribe cooloff periods and decrement them. */
         // Company traversal reads the pool, so this borrow ends before it.
-        for c in crate::company_base::iterate(self.services, 0) {
+        for c in crate::company_base::iterate(0) {
             let company = crate::company::CompanyRef(c).index();
             // SAFETY: Live canonical owner; no reference spans the next pool step.
             unsafe {
@@ -3020,7 +3010,7 @@ impl Engine<'_> {
     /// `UpdateTownRating`: monthly update of town and station ratings.
     fn update_town_rating(&self, t: TownID) {
         /* Increase company ratings if they're low */
-        for c in crate::company_base::iterate(self.services, 0) {
+        for c in crate::company_base::iterate(0) {
             let company = crate::company::CompanyRef(c).index();
             // SAFETY: Immediate field update; borrow ends before the next pool step.
             unsafe {
@@ -3035,7 +3025,7 @@ impl Engine<'_> {
             let activity = unsafe { crate::station_service::activity(st) };
             let active = activity.time_since_load <= 20 || activity.time_since_unload <= 20;
             let owner = base_station_base::owner(st);
-            if !crate::company_base::is_valid_id(self.services, owner) {
+            if !crate::company_base::is_valid_id(owner) {
                 return;
             }
             // SAFETY: The engine's live town; the borrow ends with the block, before the next
@@ -3140,7 +3130,7 @@ pub(crate) struct RatingChange {
 /// without passing `change.maximum`.
 /// # Safety
 /// `t` is null or a live town; the tables are live for the call.
-pub(crate) unsafe fn change_town_rating(services: &Services, t: *mut Town, change: RatingChange) {
+pub(crate) unsafe fn change_town_rating(_services: &Services, t: *mut Town, change: RatingChange) {
     let RatingChange {
         company,
         add,
@@ -3151,7 +3141,7 @@ pub(crate) unsafe fn change_town_rating(services: &Services, t: *mut Town, chang
     /* if magic_bulldozer cheat is active, town doesn't penalize for removing stuff */
     if t.is_null()
         || flags.test(DoCommandFlag::NoModifyTownRating)
-        || !crate::company_base::is_valid_id(services, company)
+        || !crate::company_base::is_valid_id(company)
         || (bulldozer && add < 0)
     {
         return;

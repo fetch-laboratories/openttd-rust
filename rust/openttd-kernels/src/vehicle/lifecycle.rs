@@ -26,7 +26,7 @@ use crate::cargo_payment::CargoPayment;
 use crate::cargo_storage::VehicleCargoList;
 use crate::cargo_type::CargoType;
 use crate::cargotype::{CargoClass, CargoClasses, is_cargo_in_class};
-use crate::command_type::{DoCommandFlag, DoCommandFlags};
+use crate::command_type::{CommandCost, DoCommandFlag, DoCommandFlags};
 use crate::company::CompanyRef;
 use crate::math::is_inside_mm;
 use crate::newgrf_debug::{delete_newgrf_inspect_window, get_grf_spec_feature};
@@ -39,7 +39,7 @@ use crate::order_type::{
 use crate::random_func;
 use crate::roadveh::RoadVehicleStates;
 use crate::script_event_types::ScriptEvent;
-use crate::services::{CommandServices, Cost};
+use crate::services::CommandServices;
 use crate::services_assert::native_assert;
 use crate::settings_type::settings_client;
 use crate::station_type::StationID;
@@ -136,7 +136,7 @@ fn pre_destructor(v: VehicleRef, vs: &VehicleServices) {
         crate::window::installed::delete_group_highlight_of_vehicle(v);
     }
 
-    CompanyRef::get(maintenance.company(), v.owner())
+    CompanyRef::get(v.owner())
         .freeunits(v.r#type())
         .release_id(v.unitnumber());
 
@@ -331,12 +331,12 @@ pub(crate) struct SendToDepot {
 pub(crate) fn send_to_depot(
     v: VehicleRef,
     args: SendToDepot,
-    cost: Cost<'_>,
+    cost: &mut CommandCost,
     commands: &CommandServices,
     vs: &VehicleServices,
 ) {
     let SendToDepot { flags, command } = args;
-    cost.ownership(commands, v.owner(), TileIndex::from_base(0));
+    commands.ownership(cost, v.owner(), TileIndex::from_base(0));
     if cost.failed() {
         return;
     }

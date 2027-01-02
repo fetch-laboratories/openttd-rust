@@ -404,7 +404,6 @@ fn wire_grf_and_session(
     });
     TYPE_AVAIL.set(leak(crate::type_availability::Services {
         capabilities: engine_caps,
-        identity: comp_id,
         shared,
     }));
     VEHICLE_SVC.set(vehicle_svc);
@@ -425,7 +424,6 @@ fn wire_grf_and_session(
     let town_leaves = leak(crate::town::Leaves {
         houses: leak(crate::town::house::HouseServices {
             commands: &crate::test_tables::COMMANDS,
-            cost: &crate::test_kit::FAKE_COMMAND_COSTS,
         }),
     });
     let house_resolver = leak(crate::town::resolver::ResolverServices {
@@ -435,7 +433,6 @@ fn wire_grf_and_session(
     let objects_svc = leak(crate::objects::ObjectServices {
         command: std::ptr::null(),
         company: company_svc,
-        cost: &crate::test_kit::FAKE_COMMAND_COSTS,
         resolver: std::ptr::null(),
         shared,
         towns: town_leaves,
@@ -471,7 +468,6 @@ fn wire_grf_and_session(
 /// end-to-end `chunks::load_chunks` + `chunks::fix_pointers` + `after_load_game`.
 fn wire_afterload_tables(
     map: &crate::map_func::fixture::TestMap,
-    companies: &crate::test_kit::TestCompanies,
 ) -> (
     &'static crate::services::Services,
     &'static crate::session::Services,
@@ -489,7 +485,6 @@ fn wire_afterload_tables(
     }));
     let empty_pool = crate::test_tables::NO_VEHICLES;
     let orders_svc = leak(crate::orders::Leaves {
-        pool: empty_pool,
         scheduler: leak(crate::vehicle::scheduler::SchedulerServices {
             pool: empty_pool,
             shared,
@@ -504,14 +499,14 @@ fn wire_afterload_tables(
         orders,
         ..crate::test_tables::VEHICLE
     });
-    let comp_id = companies.identity(leak(crate::company_identity::Services {
+    let comp_id = leak(crate::company_identity::Services {
         groups: leak(crate::fleet::GroupServices {
             shared,
             vehicles: vehicle_svc,
             ..crate::test_tables::FLEET_GROUPS
         }),
         ..crate::test_tables::COMPANY_IDENTITY
-    }));
+    });
     COMP_ID.set(comp_id);
     let company_svc = leak(crate::company::Services {
         identity: comp_id,
@@ -525,7 +520,6 @@ fn wire_afterload_tables(
             shared,
             ..crate::test_tables::COMMANDS
         }),
-        cost: &crate::test_kit::FAKE_COMMAND_COSTS,
         new_station_at,
         shared,
         ..crate::test_tables::STATION_COMMANDS
@@ -835,7 +829,7 @@ fn psac_save_clears_uncommitted_changes_and_reload_identifies_all_four_owners() 
         sh.vehicles = vehicle_services;
     });
     let (_baseset_dir, _baseset_paths) = install_empty_baseset();
-    let (shared, session_svc, afterload_svc) = wire_afterload_tables(&map, &companies);
+    let (shared, session_svc, afterload_svc) = wire_afterload_tables(&map);
 
     let tiles = [10 * 64 + 10, 12 * 64 + 12, 14 * 64 + 14].map(TileIndex::from_base);
     let (town, ind, st) = seed_owner_entities(shared, &towns, &industries, tiles);

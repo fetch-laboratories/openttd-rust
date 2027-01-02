@@ -26,14 +26,7 @@ struct GRFFile;
 struct OrthogonalTileArea;
 enum class WaterClass : uint8_t;
 enum class ObjectAnimationTrigger : uint8_t;
-struct OpenTTDObjectServices {
-	const OpenTTDCommandServices *command;
-	const OpenTTDCompanyServices *company;
-	const OpenTTDCommandCostServices *cost;
-	const OpenTTDObjectResolverServices *resolver;
-	const OpenTTDSharedServices *shared;
-	const OpenTTDTownLeaves *towns;
-};
+struct OpenTTDObjectServices;
 /* All calls are serialized by the game-state mutex, including across the GUI and
  * game threads. Indices survive append. No element pointer or allocation escapes;
  * callbacks may reenter only after every Rust state borrow has ended. */
@@ -49,7 +42,7 @@ OpenTTDObjectHiddenArea openttd_rust_object_tunnel_hide(uint32_t, uint32_t);
 void openttd_rust_object_restore_first(OpenTTDObjectHiddenArea);
 void openttd_rust_object_build(const OpenTTDObjectServices *services, uint16_t type, uint32_t tile, uint8_t owner, Town *town, uint8_t view);
 void openttd_rust_object_update_hq(const OpenTTDObjectServices *services, uint32_t tile, uint32_t score);
-void openttd_rust_object_colours(const OpenTTDObjectServices *services, OpenTTDCompanyRecord *c);
+void openttd_rust_object_colours(const OpenTTDObjectServices *services, const OpenTTDCompanyRecord *c);
 void openttd_rust_object_tile_loop(const OpenTTDObjectServices *services, uint32_t tile);
 uint8_t openttd_test_object_generate(const OpenTTDObjectServices *services, OpenTTDCommandCost *out, OpenTTDCommandCost *tmp, OpenTTDCommandCost *aux);
 void openttd_rust_object_terraform(const OpenTTDObjectServices *services, OpenTTDCommandCost *out, uint32_t tile, uint16_t flags, int32_t z_new, Slope tileh_new);

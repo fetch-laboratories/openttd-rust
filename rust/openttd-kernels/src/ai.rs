@@ -12,7 +12,7 @@
 //! and the info record. It is one process-wide static that native code reads in place
 //! through `openttd_rust_ai_core`. A slot is filled only while its company is live:
 //! [`start_new`] fills it for a valid company, and [`stop`] or the company's destruction
-//! ([`openttd_rust_ai_release`]) empties it.
+//! ([`release`]) empties it.
 //!
 //! Every entry runs under the game-state mutex. The VM frames (`script_instance.rs`) reenter
 //! Rust, so the core is read and written through raw places that no borrow spans across a
@@ -116,10 +116,7 @@ pub(crate) fn get_info(company: CompanyID) -> *mut Info {
 
 /// `Company::Get(company)`'s assertion: `index < first_unused`.
 fn assert_company_get(company: CompanyID) {
-    native_assert!(
-        usize::from(company.base())
-            < crate::company_base::get_pool_size(crate::command_post::company())
-    );
+    native_assert!(usize::from(company.base()) < crate::company_base::get_pool_size());
 }
 
 /// `_networking && !_network_server`: the game is a network client.
@@ -140,8 +137,7 @@ pub(crate) fn can_start_new() -> bool {
 )]
 pub(crate) fn start_new(unwind: *mut ScriptUnwind, company: CompanyID) -> Unwound {
     let l = services();
-    let s = crate::command_post::company();
-    native_assert!(crate::company_base::is_valid_id(s.shared, company));
+    native_assert!(crate::company_base::is_valid_id(company));
 
     /* Clients shouldn't start AIs */
     if is_client() {
@@ -206,7 +202,6 @@ pub extern "C" fn openttd_rust_ai_start_new(unwind: *mut ScriptUnwind, company: 
 )]
 pub(crate) fn game_loop(unwind: *mut ScriptUnwind) -> Unwound {
     let l = services();
-    let s = crate::command_post::company();
     let settings = settings_game();
     /* If we are in networking, only servers run this function, and that only if it is allowed */
     if networking() && (!network_server() || !settings.ai.ai_in_multiplayer.get()) {
@@ -228,7 +223,7 @@ pub(crate) fn game_loop(unwind: *mut ScriptUnwind) -> Unwound {
 
     let cur_company = CompanyBackup::new();
     let mut result = Ok(());
-    crate::company_identity::companies(s.identity, |c| {
+    crate::company_identity::companies(|c| {
         let index = c.index();
         if c.is_ai() {
             let _framerate = PerformanceMeasurer::new(PerformanceElement::ai(index));
@@ -261,7 +256,6 @@ pub(crate) fn game_loop(unwind: *mut ScriptUnwind) -> Unwound {
 
 /// `AI::Stop`: stop a company to be controlled by an AI.
 pub(crate) fn stop(company: CompanyID) {
-    let l = services();
     if is_client() {
         return;
     }
@@ -270,7 +264,7 @@ pub(crate) fn stop(company: CompanyID) {
     let cur_company = CompanyBackup::with(company);
     assert_company_get(company);
 
-    release_instance(l, company);
+    release_instance(company);
     set_info(company, std::ptr::null_mut());
     crate::ai_config::release(company);
 
@@ -288,11 +282,11 @@ fn set_info(company: CompanyID, info: *mut Info) {
 
 /// `c->ai_instance.reset()`: empty the slot of `company`, then delete its instance.
 #[expect(unsafe_code, reason = "writes the process-wide core")]
-fn release_instance(l: &crate::script_instance::Services, company: CompanyID) {
+fn release_instance(company: CompanyID) {
     // SAFETY: The module's contract; the slot is emptied before the deletion reenters.
     let host = unsafe { std::mem::replace(&mut (*slot(company)).instance, std::ptr::null_mut()) };
     if !host.is_null() {
-        (l.instance_delete)(shell(host));
+        (services().instance_delete)(shell(host));
     }
 }
 
@@ -356,13 +350,12 @@ pub extern "C" fn openttd_rust_ai_is_paused(company: CompanyID) -> u8 {
 
 /// `AI::KillAll`: kill any and all AIs we manage.
 pub(crate) fn kill_all() {
-    let s = crate::command_post::company();
     /* It might happen there are no companies .. than we have nothing to loop */
-    if crate::company_base::get_pool_size(s) == 0 {
+    if crate::company_base::get_pool_size() == 0 {
         return;
     }
 
-    crate::company_identity::companies(s.identity, |c| {
+    crate::company_identity::companies(|c| {
         if c.is_ai() {
             stop(c.index());
         }
@@ -428,7 +421,6 @@ pub(crate) fn uninitialize(unwind: *mut ScriptUnwind, keep_config: bool) -> Unwo
 /// `AI::ResetConfig`: reset all `AIConfig`s, and make them reload their `AIInfo`.
 #[expect(unsafe_code, reason = "the running configuration")]
 pub(crate) fn reset_config(unwind: *mut ScriptUnwind) -> Unwound {
-    let s = crate::command_post::company();
     /* Check for both newgame as current game if we can reload the AIInfo inside
      *  the AIConfig. If not, remove the AI from the list (which will assign
      *  a random new AI on reload). */
@@ -436,7 +428,7 @@ pub(crate) fn reset_config(unwind: *mut ScriptUnwind) -> Unwound {
     while c < MAX_COMPANIES {
         crate::ai_config::reset_settings(c);
 
-        let config = if crate::company_base::is_valid_ai_id(s, c) {
+        let config = if crate::company_base::is_valid_ai_id(c) {
             crate::ai_config::running(c)
         } else {
             std::ptr::null_mut()
@@ -489,14 +481,13 @@ pub(crate) fn rescan(unwind: *mut ScriptUnwind) -> Unwound {
 /// `AI::NewEvent(company, event)`: queue a new event for an AI. The caller holds a
 /// reference to `event`, as the original's `ScriptObjectRef counter` does.
 pub(crate) fn new_native_event(company: CompanyID, event: *mut crate::script_host::ScriptEvent) {
-    let s = crate::command_post::company();
     /* Clients should ignore events */
     if is_client() {
         return;
     }
 
     /* Only AIs can have an event-queue */
-    if !crate::company_base::is_valid_ai_id(s, company) {
+    if !crate::company_base::is_valid_ai_id(company) {
         return;
     }
 
@@ -553,9 +544,8 @@ pub(crate) fn broadcast_new_text_event(event: &ScriptTextEvent<'_>, skip_company
 /// codec's native status is returned.
 pub(crate) fn save(sl: &OpenTTDSaveLoadServices, company: CompanyID) -> Status {
     let l = services();
-    let s = crate::command_post::company();
     if !networking() || network_server() {
-        native_assert!(crate::company_base::is_valid_id(s, company));
+        native_assert!(crate::company_base::is_valid_id(company));
 
         /* When doing emergency saving, an AI can be not fully initialised. */
         let host = instance(company);
@@ -573,12 +563,10 @@ pub(crate) fn save(sl: &OpenTTDSaveLoadServices, company: CompanyID) -> Status {
 
 /// The script members of `Company::~Company`, in the order they were destroyed: the
 /// configuration, the info, then the instance. The company's destructor had no backup.
-#[expect(unsafe_code, reason = "the exported symbol")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_ai_release(company: CompanyID) {
+pub(crate) fn release(company: CompanyID) {
     crate::ai_config::release(company);
     set_info(company, std::ptr::null_mut());
-    release_instance(services(), company);
+    release_instance(company);
 }
 
 /// `c->ai_instance.reset()` of the script list's change of a company's AI in the editor: the
@@ -586,7 +574,7 @@ pub extern "C" fn openttd_rust_ai_release(company: CompanyID) {
 #[expect(unsafe_code, reason = "the exported symbol")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_ai_instance_release(company: CompanyID) {
-    release_instance(services(), company);
+    release_instance(company);
 }
 
 #[cfg(test)]

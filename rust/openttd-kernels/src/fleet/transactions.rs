@@ -24,7 +24,7 @@ use crate::bitmath_func::{has_at_most_one_bit, has_bit64};
 use crate::cargo_type::{CargoType, is_valid_cargo_type};
 use crate::command::PostedCommand;
 use crate::command_func::cmd_error;
-use crate::command_type::{DoCommandFlag, DoCommandFlags};
+use crate::command_type::{CommandCost, DoCommandFlag, DoCommandFlags};
 use crate::company::CompanyRef;
 use crate::company_func::current_company;
 use crate::company_type::CompanyID;
@@ -43,7 +43,7 @@ use crate::order_type::{CloneOptions, VehicleOrderID};
 use crate::random_func;
 use crate::road::get_road_type_info;
 use crate::script_event_types::ScriptEvent;
-use crate::services::{CommandServices, Cost};
+use crate::services::CommandServices;
 use crate::services_assert::native_assert;
 use crate::settings_type::settings_game;
 use crate::strings_type::StringID;
@@ -121,18 +121,9 @@ impl Services {
     }
 }
 
-/// Run `body` on a `CommandCost` temporary from `cost`'s table, constructed before it and
-/// destroyed after it.
-#[expect(unsafe_code, reason = "the native result lives on this stack frame")]
-fn with_cost<T>(cost: Cost<'_>, body: impl for<'a> FnOnce(Cost<'a>) -> T) -> T {
-    // SAFETY: This module's bodies use the temporary only within their call and hand its
-    // pointer only to synchronous command bodies.
-    unsafe { crate::command::with_cost(cost.1, body) }
-}
-
 /// `cost.AddCost(...)` of a nested command: run `body` on a temporary, then add it to `cost`.
-fn add_cost<T>(cost: Cost<'_>, body: impl for<'a> FnOnce(Cost<'a>) -> T) -> T {
-    with_cost(cost, |ret| {
+fn add_cost<T>(cost: &mut CommandCost, body: impl FnOnce(&mut CommandCost) -> T) -> T {
+    crate::command::with_cost(|ret| {
         let result = body(ret);
         cost.add_cost_from(ret);
         result
@@ -142,13 +133,13 @@ fn add_cost<T>(cost: Cost<'_>, body: impl for<'a> FnOnce(Cost<'a>) -> T) -> T {
 /// `Command<cmd>::Do(flags, ...)` around the Rust body `body` of `cmd`, its result in `out`.
 pub(crate) fn command(
     base: &TransactionServices,
-    out: Cost<'_>,
+    out: &mut CommandCost,
     tile: TileIndex,
     flags: DoCommandFlags,
-    mut body: impl FnMut(DoCommandFlags),
+    mut body: impl FnMut(&mut CommandCost, DoCommandFlags),
 ) {
-    crate::command::command_do(base.commands, out, tile, flags, |flags| {
-        body(flags);
+    crate::command::command_do(base.commands, out, tile, flags, |out, flags| {
+        body(out, flags);
     });
 }
 
@@ -428,7 +419,7 @@ fn get_new_cargo_type_for_replace(
 /// `cost` if the engine to build is not available.
 fn get_new_engine_type(
     w: &Services,
-    cost: Cost<'_>,
+    cost: &mut CommandCost,
     v: VehicleRef,
     c: CompanyRef,
     always_replace: bool,
@@ -451,12 +442,7 @@ fn get_new_engine_type(
         Some(&mut replace_when_old),
     );
     let needs_autorenewing = |use_renew_setting| {
-        crate::vehicle::maintenance::needs_autorenewing(
-            v,
-            crate::vehicle::maintenance::Services::of(w.vehicles).company(),
-            c,
-            use_renew_setting,
-        )
+        crate::vehicle::maintenance::needs_autorenewing(v, c, use_renew_setting)
     };
     if !always_replace && replace_when_old && !needs_autorenewing(false) {
         e = EngineID::Invalid;
@@ -497,14 +483,13 @@ fn get_new_engine_type(
 /// part of a train, `flags` the calling command flags. Important: the old vehicle is still in
 /// the original vehicle chain (used for determining the cargo when the old vehicle did not
 /// carry anything, but the new one does).
-#[allow(unsafe_code, reason = "the typed build, refit and probability bodies")]
 #[allow(
     clippy::too_many_lines,
     reason = "the original body, with its news and its three commands"
 )]
 fn build_replacement_vehicle(
     w: &Services,
-    cost: Cost<'_>,
+    cost: &mut CommandCost,
     old_veh: VehicleRef,
     part_of_chain: bool,
     flags: DoCommandFlags,
@@ -513,7 +498,7 @@ fn build_replacement_vehicle(
     let b = w.build();
     let base = b.refit.common.base;
     let groups = base.groups;
-    let c = CompanyRef::get(w.company(), current_company());
+    let c = CompanyRef::get(current_company());
     let e = get_new_engine_type(w, cost, old_veh, c, true);
     if cost.failed() {
         return None;
@@ -575,39 +560,35 @@ fn build_replacement_vehicle(
 
     /* Build the new vehicle */
     let tile = old_veh.tile();
-    // SAFETY: The bodies use each temporary only within its call, as `with_cost` requires; the
-    // build body takes the module's tables and three distinct live results.
-    let result = unsafe {
-        with_cost(cost, |temporary| {
-            with_cost(cost, |refit_temporary| {
-                let mut result = build::Result::default();
-                command(
-                    base,
-                    cost,
-                    tile,
-                    DoCommandFlags::from_element(DoCommandFlag::Execute)
-                        .set(DoCommandFlag::AutoReplace),
-                    |flags| {
-                        result = build::cmd_build_vehicle(
-                            b,
-                            cost.0,
-                            temporary.0,
-                            refit_temporary.0,
-                            flags,
-                            build::CmdBuildVehicle {
-                                tile,
-                                eid: e,
-                                use_free_vehicles: true,
-                                cargo: CargoType::INVALID_CARGO,
-                                client_id: ClientID::INVALID_CLIENT_ID,
-                            },
-                        );
-                    },
-                );
-                result
-            })
+    let result = crate::command::with_cost(|temporary| {
+        crate::command::with_cost(|refit_temporary| {
+            let mut result = build::Result::default();
+            command(
+                base,
+                cost,
+                tile,
+                DoCommandFlags::from_element(DoCommandFlag::Execute)
+                    .set(DoCommandFlag::AutoReplace),
+                |cost, flags| {
+                    result = build::cmd_build_vehicle(
+                        b,
+                        cost,
+                        temporary,
+                        refit_temporary,
+                        flags,
+                        build::CmdBuildVehicle {
+                            tile,
+                            eid: e,
+                            use_free_vehicles: true,
+                            cargo: CargoType::INVALID_CARGO,
+                            client_id: ClientID::INVALID_CLIENT_ID,
+                        },
+                    );
+                },
+            );
+            result
         })
-    };
+    });
     if cost.failed() {
         return None;
     }
@@ -625,37 +606,33 @@ fn build_replacement_vehicle(
         let subtype = get_best_fitting_sub_type(old_veh, new_veh, refit_cargo);
 
         let veh_id = new_veh.index();
-        // SAFETY: The bodies use each temporary only within its call, as `with_cost` requires; the
-        // refit body takes the module's tables and two distinct live results.
-        unsafe {
-            with_cost(cost, |ret| {
-                with_cost(cost, |temporary| {
-                    command(
-                        base,
-                        ret,
-                        TileIndex::from_base(0),
-                        DoCommandFlags::from_element(DoCommandFlag::Execute),
-                        |flags| {
-                            refit::cmd_refit_vehicle(
-                                b.refit,
-                                ret.0,
-                                temporary.0,
-                                flags,
-                                refit::CmdRefitVehicle {
-                                    veh_id,
-                                    new_cargo_type: refit_cargo,
-                                    new_subtype: subtype,
-                                    auto_refit: false,
-                                    only_this: false,
-                                    num_vehicles: 0,
-                                },
-                            );
-                        },
-                    );
-                });
-                cost.add_cost_from(ret);
+        crate::command::with_cost(|ret| {
+            crate::command::with_cost(|temporary| {
+                command(
+                    base,
+                    ret,
+                    TileIndex::from_base(0),
+                    DoCommandFlags::from_element(DoCommandFlag::Execute),
+                    |ret, flags| {
+                        refit::cmd_refit_vehicle(
+                            b.refit,
+                            ret,
+                            temporary,
+                            flags,
+                            refit::CmdRefitVehicle {
+                                veh_id,
+                                new_cargo_type: refit_cargo,
+                                new_subtype: subtype,
+                                auto_refit: false,
+                                only_this: false,
+                                num_vehicles: 0,
+                            },
+                        );
+                    },
+                );
             });
-        };
+            cost.add_cost_from(ret);
+        });
         native_assert!(cost.succeeded()); // This should be ensured by GetNewCargoTypeForReplace()
     }
 
@@ -683,16 +660,16 @@ fn build_replacement_vehicle(
         {
             let veh_id = new_veh.index();
             let scheduler = groups.vehicles.orders().scheduler();
-            with_cost(cost, |ret| {
+            crate::command::with_cost(|ret| {
                 command(
                     base,
                     ret,
                     TileIndex::from_base(0),
                     DoCommandFlags::from_element(DoCommandFlag::Execute),
-                    |flags| {
+                    |ret, flags| {
                         crate::train::cmd_reverse_train_direction(
                             b,
-                            ret.0,
+                            ret,
                             flags,
                             crate::train::CmdReverseTrainDirection {
                                 veh_id,
@@ -712,8 +689,12 @@ fn build_replacement_vehicle(
 
 /// `DoCmdStartStopVehicle`: issue a start/stop command for the vehicle `v`, its result in
 /// `cost`; `evaluate_callback` is whether the start/stop callback shall be evaluated.
-#[allow(unsafe_code, reason = "the typed start/stop body")]
-fn do_cmd_start_stop_vehicle(w: &Services, cost: Cost<'_>, v: VehicleRef, evaluate_callback: bool) {
+fn do_cmd_start_stop_vehicle(
+    w: &Services,
+    cost: &mut CommandCost,
+    v: VehicleRef,
+    evaluate_callback: bool,
+) {
     let common = w.build().refit.common;
     let veh_id = v.index();
     command(
@@ -721,19 +702,16 @@ fn do_cmd_start_stop_vehicle(w: &Services, cost: Cost<'_>, v: VehicleRef, evalua
         cost,
         TileIndex::from_base(0),
         DoCommandFlags::from_element(DoCommandFlag::Execute).set(DoCommandFlag::AutoReplace),
-        |flags| {
-            // SAFETY: The module's table contract; the live result.
-            unsafe {
-                crate::vehicle_transactions::cmd_start_stop_vehicle(
-                    common,
-                    cost.0,
-                    flags,
-                    crate::vehicle_transactions::CmdStartStopVehicle {
-                        veh_id,
-                        evaluate_startstop_cb: evaluate_callback,
-                    },
-                );
-            }
+        |cost, flags| {
+            crate::vehicle_transactions::cmd_start_stop_vehicle(
+                common,
+                cost,
+                flags,
+                crate::vehicle_transactions::CmdStartStopVehicle {
+                    veh_id,
+                    evaluate_startstop_cb: evaluate_callback,
+                },
+            );
         },
     );
 }
@@ -741,10 +719,9 @@ fn do_cmd_start_stop_vehicle(w: &Services, cost: Cost<'_>, v: VehicleRef, evalua
 /// `CmdMoveVehicle`: issue a train vehicle move command, its result in `cost`. `v` is the
 /// vehicle to move, `after` the vehicle to insert `v` after, or `None` to start a new chain;
 /// `whole_chain` moves all vehicles following `v` (true), or only `v` (false).
-#[allow(unsafe_code, reason = "the typed rail move body")]
 fn cmd_move_vehicle(
     w: &Services,
-    cost: Cost<'_>,
+    cost: &mut CommandCost,
     v: VehicleRef,
     after: Option<VehicleRef>,
     flags: DoCommandFlags,
@@ -755,29 +732,28 @@ fn cmd_move_vehicle(
         dest_veh: after.map_or(VehicleID::Invalid, VehicleRef::index),
         move_chain: whole_chain,
     };
-    // SAFETY: The module's table contract; the live result.
-    unsafe {
-        rail::nested_move_rail_vehicle(
-            w.build(),
-            cost.0,
-            flags.set(DoCommandFlag::NoCargoCapacityCheck),
-            cmd,
-        );
-    }
+    rail::nested_move_rail_vehicle(
+        w.build(),
+        cost,
+        flags.set(DoCommandFlag::NoCargoCapacityCheck),
+        cmd,
+    );
 }
 
 /// `Command<CMD_SELL_VEHICLE>::Do(flags, v->index, false, false, INVALID_CLIENT_ID)`, its
 /// result in `cost`.
-#[allow(unsafe_code, reason = "the typed sell body")]
-fn sell_vehicle(w: &Services, cost: Cost<'_>, flags: DoCommandFlags, v: VehicleRef) {
+fn sell_vehicle(w: &Services, cost: &mut CommandCost, flags: DoCommandFlags, v: VehicleRef) {
     let common = w.build().refit.common;
     let v_id = v.index();
-    command(common.base, cost, TileIndex::from_base(0), flags, |flags| {
-        // SAFETY: The module's table contract; the live result.
-        unsafe {
+    command(
+        common.base,
+        cost,
+        TileIndex::from_base(0),
+        flags,
+        |cost, flags| {
             crate::vehicle_transactions::cmd_sell_vehicle(
                 common,
-                cost.0,
+                cost,
                 flags,
                 crate::vehicle_transactions::CmdSellVehicle {
                     v_id,
@@ -786,8 +762,8 @@ fn sell_vehicle(w: &Services, cost: Cost<'_>, flags: DoCommandFlags, v: VehicleR
                     client_id: ClientID::INVALID_CLIENT_ID,
                 },
             );
-        }
-    });
+        },
+    );
 }
 
 /// `CopyHeadSpecificThings`: copy head specific things from the old front vehicle `old_head`
@@ -795,7 +771,7 @@ fn sell_vehicle(w: &Services, cost: Cost<'_>, flags: DoCommandFlags, v: VehicleR
 /// vehicle chain after it was successfully constructed, the cost in `cost`.
 fn copy_head_specific_things(
     w: &Services,
-    cost: Cost<'_>,
+    cost: &mut CommandCost,
     old_head: VehicleRef,
     new_head: VehicleRef,
     flags: DoCommandFlags,
@@ -815,7 +791,7 @@ fn copy_head_specific_things(
                 ret,
                 TileIndex::from_base(0),
                 DoCommandFlags::from_element(DoCommandFlag::Execute),
-                |flags| {
+                |ret, flags| {
                     crate::orders::cmd_clone_order(
                         common.orders,
                         ret,
@@ -841,7 +817,7 @@ fn copy_head_specific_things(
                 ret,
                 TileIndex::from_base(0),
                 DoCommandFlags::from_element(DoCommandFlag::Execute),
-                |flags| {
+                |ret, flags| {
                     cmd_add_vehicle_group(
                         groups,
                         ret,
@@ -877,7 +853,7 @@ fn copy_head_specific_things(
     /* Last do those things which do never fail (resp. we do not care about), but which are not undo-able */
     if cost.succeeded() && old_head != new_head && flags.test(DoCommandFlag::Execute) {
         /* Copy other things which cannot be copied by a command and which shall not stay reset from the build vehicle command */
-        new_head.copy_vehicle_config_and_statistics(old_head, base.shared);
+        new_head.copy_vehicle_config_and_statistics(old_head);
         add_profit_last_year(groups, new_head);
 
         /* Switch vehicle windows/news to the new vehicle, so they are not closed/deleted when the old vehicle is sold */
@@ -892,7 +868,7 @@ fn copy_head_specific_things(
 /// failed).
 fn replace_free_unit(
     w: &Services,
-    cost: Cost<'_>,
+    cost: &mut CommandCost,
     single_unit: &mut VehicleRef,
     flags: DoCommandFlags,
     nothing_to_do: &mut bool,
@@ -915,7 +891,7 @@ fn replace_free_unit(
 
         if flags.test(DoCommandFlag::Execute) {
             /* Move the new vehicle behind the old */
-            with_cost(cost, |ret| {
+            crate::command::with_cost(|ret| {
                 cmd_move_vehicle(
                     w,
                     ret,
@@ -949,7 +925,7 @@ fn replace_free_unit(
 
         /* If we are not in DoCommandFlag::Execute undo everything */
         if !flags.test(DoCommandFlag::Execute) {
-            with_cost(cost, |ret| {
+            crate::command::with_cost(|ret| {
                 sell_vehicle(
                     w,
                     ret,
@@ -993,7 +969,7 @@ impl ReplaceChainItem {
 #[allow(unsafe_code, reason = "the cargo lists of the live new consist")]
 fn replace_chain(
     w: &Services,
-    cost: Cost<'_>,
+    cost: &mut CommandCost,
     chain: &mut VehicleRef,
     flags: DoCommandFlags,
     wagon_removal: bool,
@@ -1077,7 +1053,7 @@ fn replace_chain(
                         /* Move the old engine to a separate row with DoCommandFlag::AutoReplace. Else
                          * moving the wagon in front may fail later due to unitnumber limit.
                          * (We have to attach wagons without DoCommandFlag::AutoReplace.) */
-                        with_cost(cost, |ret| {
+                        crate::command::with_cost(|ret| {
                             cmd_move_vehicle(w, ret, it.old_veh, None, execute_autoreplace, false);
                         });
                     }
@@ -1113,7 +1089,7 @@ fn replace_chain(
 
                     if is_wagon(w, append.engine_type()) {
                         /* Insert wagon after 'last_engine' */
-                        let stop = with_cost(cost, |res| {
+                        let stop = crate::command::with_cost(|res| {
                             cmd_move_vehicle(w, res, append, last_engine, execute, false);
 
                             /* When we allow removal of wagons, either the move failing due
@@ -1126,7 +1102,7 @@ fn replace_chain(
                                     res.get_error_message() == STR_ERROR_TRAIN_TOO_LONG
                                 }
                             {
-                                with_cost(cost, |ret| {
+                                crate::command::with_cost(|ret| {
                                     cmd_move_vehicle(
                                         w,
                                         ret,
@@ -1170,7 +1146,7 @@ fn replace_chain(
                     native_assert!(is_wagon(w, wagon.engine_type()));
 
                     /* Sell wagon */
-                    with_cost(cost, |ret| {
+                    crate::command::with_cost(|ret| {
                         sell_vehicle(w, ret, execute, wagon);
                         native_assert!(ret.succeeded());
                     });
@@ -1234,7 +1210,7 @@ fn replace_chain(
                 /* Separate the head, so we can reattach the old vehicles */
                 let second = train_from(old_head).next_unit();
                 if let Some(second) = second {
-                    with_cost(cost, |ret| {
+                    crate::command::with_cost(|ret| {
                         cmd_move_vehicle(w, ret, second, None, execute_autoreplace, true);
                     });
                 }
@@ -1242,7 +1218,7 @@ fn replace_chain(
                 native_assert!(train_from(old_head).next_unit().is_none());
 
                 for it in replacements.iter().rev() {
-                    with_cost(cost, |ret| {
+                    crate::command::with_cost(|ret| {
                         cmd_move_vehicle(
                             w,
                             ret,
@@ -1261,7 +1237,7 @@ fn replace_chain(
         if !flags.test(DoCommandFlag::Execute) {
             for it in replacements.iter_mut().rev() {
                 if let Some(new_veh) = it.new_veh {
-                    with_cost(cost, |ret| sell_vehicle(w, ret, execute, new_veh));
+                    crate::command::with_cost(|ret| sell_vehicle(w, ret, execute, new_veh));
                     it.new_veh = None;
                 }
             }
@@ -1303,7 +1279,7 @@ fn replace_chain(
 
             /* If we are not in DoCommandFlag::Execute undo everything */
             if !flags.test(DoCommandFlag::Execute) {
-                with_cost(cost, |ret| sell_vehicle(w, ret, execute, new_head));
+                crate::command::with_cost(|ret| sell_vehicle(w, ret, execute, new_head));
             }
         }
     }
@@ -1319,7 +1295,7 @@ pub(crate) struct CmdAutoreplaceVehicle {
 command_args!(CMD_AUTOREPLACE_VEHICLE: CmdAutoreplaceVehicle { veh_id });
 
 impl PostedCommand for CmdAutoreplaceVehicle {
-    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+    fn proc(&self, out: &mut CommandCost, flags: DoCommandFlags) -> Self::Results {
         cmd_autoreplace_vehicle(
             crate::command_post::vehicles().transactions,
             out,
@@ -1336,7 +1312,7 @@ impl PostedCommand for CmdAutoreplaceVehicle {
 #[allow(clippy::many_single_char_names, reason = "the original's names")]
 pub(crate) fn cmd_autoreplace_vehicle(
     w: &Services,
-    cost: Cost<'_>,
+    cost: &mut CommandCost,
     flags: DoCommandFlags,
     args: CmdAutoreplaceVehicle,
 ) {
@@ -1349,7 +1325,8 @@ pub(crate) fn cmd_autoreplace_vehicle(
         return cmd_error(cost);
     };
 
-    cost.ownership(w.commands(), v.owner(), TileIndex::from_base(0));
+    w.commands()
+        .ownership(cost, v.owner(), TileIndex::from_base(0));
     if cost.failed() {
         return;
     }
@@ -1376,7 +1353,7 @@ pub(crate) fn cmd_autoreplace_vehicle(
         return cmd_error(cost);
     }
 
-    let c = CompanyRef::get(w.company(), current_company());
+    let c = CompanyRef::get(current_company());
     let mut wagon_removal = c.renew_keep_length();
 
     if let Some(g) = GroupRef::get_if_valid(v.group_id()) {
@@ -1387,7 +1364,7 @@ pub(crate) fn cmd_autoreplace_vehicle(
     let mut unit = Some(v);
     let mut any_replacements = false;
     while let Some(u) = unit {
-        let e = with_cost(cost, |ret| {
+        let e = crate::command::with_cost(|ret| {
             let e = get_new_engine_type(w, ret, u, c, false);
             if ret.succeeded() {
                 Some(e)
@@ -1452,7 +1429,7 @@ pub(crate) fn cmd_autoreplace_vehicle(
         random_func::restore_random_seeds(&saved_seeds);
 
         if cost.succeeded() && flags.test(DoCommandFlag::Execute) {
-            with_cost(cost, |ret| {
+            crate::command::with_cost(|ret| {
                 if free_wagon {
                     replace_free_unit(w, ret, &mut v, flags, &mut nothing_to_do);
                 } else {
@@ -1493,7 +1470,7 @@ command_args!(CMD_SET_AUTOREPLACE: CmdSetAutoReplace {
 });
 
 impl PostedCommand for CmdSetAutoReplace {
-    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+    fn proc(&self, out: &mut CommandCost, flags: DoCommandFlags) -> Self::Results {
         cmd_set_auto_replace(
             crate::command_post::vehicles().transactions,
             out,
@@ -1507,7 +1484,7 @@ impl PostedCommand for CmdSetAutoReplace {
 /// error is written to `cost`.
 pub(crate) fn cmd_set_auto_replace(
     w: &Services,
-    cost: Cost<'_>,
+    cost: &mut CommandCost,
     flags: DoCommandFlags,
     args: CmdSetAutoReplace,
 ) {
@@ -1517,10 +1494,9 @@ pub(crate) fn cmd_set_auto_replace(
         new_engine_type,
         when_old,
     } = args;
-    let identity = w.company().identity;
-    let groups = identity.groups;
+    let groups = w.company().identity.groups;
     let current_company = current_company();
-    let Some(c) = CompanyRef::get_if_valid(identity, current_company) else {
+    let Some(c) = CompanyRef::get_if_valid(current_company) else {
         return cmd_error(cost);
     };
 
@@ -1544,7 +1520,7 @@ pub(crate) fn cmd_set_auto_replace(
 
     if new_engine_type == EngineID::Invalid {
         // `RemoveEngineReplacementForCompany(c, ...)`.
-        remove_engine_replacement(groups, cost, c.renewal_head(), old_engine_type, id_g, flags);
+        remove_engine_replacement(cost, c.renewal_head(), old_engine_type, id_g, flags);
     } else {
         if !is_valid_id(capabilities, new_engine_type) {
             return cmd_error(cost);
@@ -1555,7 +1531,6 @@ pub(crate) fn cmd_set_auto_replace(
 
         // `AddEngineReplacementForCompany(c, ...)`: the rule in `&c->engine_renew_list`.
         add_engine_replacement(
-            groups,
             cost,
             c.renewal_head(),
             EngineRenewRule {

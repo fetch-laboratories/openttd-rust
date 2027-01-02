@@ -8,15 +8,15 @@
 //! through [`TestBackups`].
 
 use super::{
-    CmdBulkChangeTimetable, CmdInsertOrder, CmdSetVehicleOnTime, Consist, Leaves, Order,
-    OrderBackup, OrderBackupID, OrderList, OrderView, VehicleOrders, change_timetable,
-    check_orders, cmd_bulk_change_timetable, cmd_insert_order, cmd_set_vehicle_on_time,
-    current_order, free, is_waiting_for_unbunching, make_dummy, openttd_rust_order_list_new,
-    openttd_rust_order_vector_insert, order_condition_compare, process_conditional_order,
+    CmdBulkChangeTimetable, CmdInsertOrder, CmdSetVehicleOnTime, Consist, Leaves, ORDER_LIST_POOL,
+    Order, OrderBackup, OrderBackupID, OrderList, OrderListRef, OrderView, VehicleOrders,
+    change_timetable, check_orders, cmd_bulk_change_timetable, cmd_insert_order,
+    cmd_set_vehicle_on_time, current_order, fixture::TestOrderLists, free,
+    is_waiting_for_unbunching, make_dummy, order_condition_compare, process_conditional_order,
     remove_from_shared,
 };
 use crate::cargo_type::CargoType;
-use crate::command_type::DoCommandFlags;
+use crate::command_type::{CommandCost, DoCommandFlags};
 use crate::company_type::CompanyID;
 use crate::group_type::GroupID;
 use crate::order_type::{
@@ -25,7 +25,7 @@ use crate::order_type::{
     OrderNonStopFlags, OrderType, OrderUnloadType, VehicleOrderID,
 };
 use crate::pool::{PoolDescriptor, PoolSlot};
-use crate::services::{ByteSpan, CommandCost, CommandCostServices, Cost};
+use crate::services::ByteSpan;
 use crate::station_type::StationID;
 use crate::strings_type::StringID;
 use crate::table::strings::{
@@ -68,10 +68,7 @@ fn newgrf() -> *const crate::newgrf_vehicle::Services {
     ptr::from_ref(&TABLE)
 }
 extern "C" fn company_table() -> *const crate::company::Services {
-    leak(crate::company::Services {
-        finance: &crate::test_tables::FINANCE,
-        ..crate::test_tables::COMPANY
-    })
+    &crate::test_tables::COMPANY
 }
 extern "C" fn command_table() -> &'static crate::services::CommandServices {
     leak(crate::services::CommandServices {
@@ -87,12 +84,10 @@ extern "C" fn command_post() -> &'static crate::command_post::Services {
 }
 extern "C" fn station_commands() -> *const crate::station_cmd::CommandServicesTable {
     leak(crate::station_cmd::CommandServicesTable {
-        cost: &raw const FAKE_COSTS,
         command: command_table(),
         ..crate::test_tables::STATION_COMMANDS
     })
 }
-static FAKE_COSTS: CommandCostServices = crate::test_kit::FAKE_COMMAND_COSTS;
 /// Name the fixture vehicle `index`.
 pub(crate) fn set_name(index: usize, name: &[u8]) {
     VehicleRef::of(slot(index).record.cast()).set_name(ByteSpan::of(name));
@@ -203,7 +198,9 @@ pub(crate) fn leaves() -> Fixture {
         train: &crate::test_tables::TRAIN_LEAVES,
         ..crate::vehicle::scheduler::SchedulerServices::TEST_TABLE
     });
-    LIST.set(openttd_rust_order_list_new(0));
+    LIST.set(Box::into_raw(Box::new(OrderList::new(
+        crate::order_type::OrderListID::from_base(0),
+    ))));
     set_network(false, false);
     // Check every vehicle's orders.
     crate::settings_type::settings_client()
@@ -230,6 +227,7 @@ pub(crate) fn leaves() -> Fixture {
     let leaves = leak(Leaves {
         base,
         scheduler,
+        station_commands: station_commands(),
         vehicle_transactions: leak(crate::vehicle_transactions::TransactionServices {
             shared,
             groups: leak(crate::fleet::GroupServices {
@@ -238,7 +236,6 @@ pub(crate) fn leaves() -> Fixture {
             }),
             ..crate::test_tables::VEHICLE_TRANSACTION
         }),
-        ..crate::test_tables::ORDERS
     });
     Fixture {
         leaves,
@@ -299,7 +296,7 @@ pub(crate) fn push(order: Order) {
     // SAFETY: The fixture's live list; the order is copied in.
     unsafe {
         let vector = &raw mut (*list).orders;
-        openttd_rust_order_vector_insert(vector, (*vector).length, &raw const order);
+        (*vector).insert((*vector).length, order);
         if !view(&order).is_type(OrderType::OT_IMPLICIT) {
             (*list).num_manual_orders += 1;
         }
@@ -630,35 +627,6 @@ fn view_full_load_is_load_type_two_or_three() {
     }
 }
 
-/// One native `CommandCost` error constructor call.
-#[derive(Debug, PartialEq, Eq)]
-enum Constructed {
-    /// `CommandCost(msg)`.
-    Error(u32),
-    /// `CommandCost(msg, extra_msg)`.
-    ErrorExtra(u32, u32),
-}
-#[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
-thread_local! {
-    static CONSTRUCTED: RefCell<Vec<Constructed>> = const { RefCell::new(Vec::new()) };
-}
-extern "C" fn cost_error(_: *mut CommandCost, msg: u32) {
-    CONSTRUCTED.with(|c| c.borrow_mut().push(Constructed::Error(msg)));
-}
-extern "C" fn cost_error_extra(_: *mut CommandCost, msg: u32, extra_msg: u32) {
-    CONSTRUCTED.with(|c| c.borrow_mut().push(Constructed::ErrorExtra(msg, extra_msg)));
-}
-extern "C" fn cost_zero(_: *mut CommandCost) {}
-extern "C" fn cost_success(_: *const CommandCost) -> bool {
-    true
-}
-static COSTS: CommandCostServices = CommandCostServices {
-    zero: cost_zero,
-    error: cost_error,
-    error_extra: cost_error_extra,
-    success: cost_success,
-    ..crate::test_tables::COMMAND_COSTS
-};
 extern "C" fn company() -> *const crate::company::Services {
     const COMPANY: crate::company::Services = crate::company::Services {
         shared: &crate::test_tables::SHARED,
@@ -676,7 +644,6 @@ fn order_errors_construct_the_original_command_costs() {
     let fixture = leaves();
     let base = fixture.leaves;
     let station_commands = leak(crate::station_cmd::CommandServicesTable {
-        cost: &raw const COSTS,
         command: leak(crate::services::CommandServices {
             company,
             ..crate::test_tables::COMMANDS
@@ -708,55 +675,60 @@ fn order_errors_construct_the_original_command_costs() {
     vehicle(1, VehicleType::VEH_ROAD);
     vehicle(2, VehicleType::VEH_SHIP);
     share(&[train]);
-    let cost = Cost(ptr::NonNull::dangling().as_ptr(), &COSTS);
     let flags = DoCommandFlags::EMPTY;
-    CONSTRUCTED.with(|c| c.borrow_mut().clear());
-    cmd_bulk_change_timetable(
-        s,
-        cost,
-        flags,
-        CmdBulkChangeTimetable {
-            veh: VehicleID::from_base(u32::try_from(SLOTS).unwrap()),
-            mtf: ModifyTimetableFlags::MTF_WAIT_TIME,
-            data: 0,
-        },
-    );
-    cmd_set_vehicle_on_time(
-        s,
-        cost,
-        flags,
-        CmdSetVehicleOnTime {
-            veh: VehicleID::from_base(0),
-            apply_to_group: false,
-        },
-    );
-    let order = order_with(|o| o.make_go_to_waypoint(StationID::from_base(0)));
-    for veh in 0..3 {
-        cmd_insert_order(
+    let mut results = Vec::new();
+    let mut record = |run: &mut dyn FnMut(&mut CommandCost)| {
+        let mut cost = CommandCost::new();
+        run(&mut cost);
+        assert!(cost.failed());
+        results.push((cost.get_error_message(), cost.get_extra_error_message()));
+    };
+    record(&mut |cost| {
+        cmd_bulk_change_timetable(
             s,
             cost,
             flags,
-            CmdInsertOrder {
-                veh: VehicleID::from_base(veh),
-                sel_ord: VehicleOrderID::from_base(0),
-                new_order: order,
+            CmdBulkChangeTimetable {
+                veh: VehicleID::from_base(u32::try_from(SLOTS).unwrap()),
+                mtf: ModifyTimetableFlags::MTF_WAIT_TIME,
+                data: 0,
             },
         );
+    });
+    record(&mut |cost| {
+        cmd_set_vehicle_on_time(
+            s,
+            cost,
+            flags,
+            CmdSetVehicleOnTime {
+                veh: VehicleID::from_base(0),
+                apply_to_group: false,
+            },
+        );
+    });
+    let order = order_with(|o| o.make_go_to_waypoint(StationID::from_base(0)));
+    for veh in 0..3 {
+        record(&mut |cost| {
+            cmd_insert_order(
+                s,
+                cost,
+                flags,
+                CmdInsertOrder {
+                    veh: VehicleID::from_base(veh),
+                    sel_ord: VehicleOrderID::from_base(0),
+                    new_order: order,
+                },
+            );
+        });
     }
     assert_eq!(
-        CONSTRUCTED.with(RefCell::take),
+        results,
         [
-            Constructed::Error(StringID::INVALID_STRING_ID.base()),
-            Constructed::Error(STR_ERROR_TIMETABLE_NOT_STARTED.base()),
-            Constructed::ErrorExtra(
-                STR_ERROR_CAN_T_ADD_ORDER.base(),
-                STR_ERROR_NO_RAIL_WAYPOINT.base()
-            ),
-            Constructed::ErrorExtra(
-                STR_ERROR_CAN_T_ADD_ORDER.base(),
-                STR_ERROR_NO_ROAD_WAYPOINT.base()
-            ),
-            Constructed::ErrorExtra(STR_ERROR_CAN_T_ADD_ORDER.base(), STR_ERROR_NO_BUOY.base()),
+            (StringID::INVALID_STRING_ID, StringID::INVALID_STRING_ID),
+            (STR_ERROR_TIMETABLE_NOT_STARTED, StringID::INVALID_STRING_ID),
+            (STR_ERROR_CAN_T_ADD_ORDER, STR_ERROR_NO_RAIL_WAYPOINT),
+            (STR_ERROR_CAN_T_ADD_ORDER, STR_ERROR_NO_ROAD_WAYPOINT),
+            (STR_ERROR_CAN_T_ADD_ORDER, STR_ERROR_NO_BUOY),
         ]
     );
 }
@@ -1165,7 +1137,7 @@ fn order_vector_grows_and_edits_as_the_standard_vector() {
     for id in 0..300 {
         let before = orders.data();
         // SAFETY: The test's own vector and order.
-        unsafe { openttd_rust_order_vector_insert(&raw mut orders, orders.length, &order(id)) };
+        unsafe { orders.insert(orders.length, order(id)) };
         model.push(order(id));
         // The append that needs a new capacity, and no other, moves the orders.
         let grows = model.len() == 1 || growth.contains(&(model.len() - 1));
@@ -1179,12 +1151,12 @@ fn order_vector_grows_and_edits_as_the_standard_vector() {
     // SAFETY: As above; the source is a live order of the vector, which the export copies.
     unsafe {
         while orders.length < orders.capacity {
-            openttd_rust_order_vector_insert(&raw mut orders, orders.length, &order(999));
+            orders.insert(orders.length, order(999));
             model.push(order(999));
         }
         let before = orders.data();
-        let source = orders.data().add(7).cast_const();
-        openttd_rust_order_vector_insert(&raw mut orders, 2, source);
+        let source = orders.data().add(7).read();
+        orders.insert(2, source);
         model.insert(2, order(7));
         assert_ne!(orders.data(), before);
         assert_holds(&orders, &model);
@@ -1297,4 +1269,42 @@ fn a_loaded_backup_frees_its_own_slot_from_another_thread() {
     assert_eq!(reused.user(), 0);
     reused.delete();
     assert_eq!(users(), [(0, 7)]);
+}
+
+/// `ORDER_LIST_POOL` retires a deleted list and reconstructs a clean list at the reused slot
+/// via `allocate_at`, as save/load indexed allocation does.
+#[test]
+#[expect(
+    unsafe_code,
+    reason = "deletes a live test order list and inspects pool reuse"
+)]
+fn order_list_pool_retires_and_reconstructs_at_reused_index() {
+    let lists = TestOrderLists::new();
+    let fixture = leaves();
+    let first = lists.add();
+    let index = first.index();
+    let mut order = Order::default();
+    order.edit().make_dummy();
+    first.insert_order_at(order, VehicleOrderID::from_base(0), fixture.leaves);
+    assert_eq!(first.get_num_orders().base(), 1);
+    assert_eq!(first.get_num_manual_orders().base(), 1);
+    assert_eq!(ORDER_LIST_POOL.num_items(), 1);
+
+    // SAFETY: `first` is a live item of `ORDER_LIST_POOL`, not read after deletion.
+    unsafe { ORDER_LIST_POOL.delete(first.record()) };
+    assert_eq!(ORDER_LIST_POOL.num_items(), 0);
+    assert!(ORDER_LIST_POOL.get_if_valid(index).is_none());
+
+    let reused = OrderListRef::of(
+        ORDER_LIST_POOL
+            .allocate_at(index, OrderList::new)
+            .expect("reused order list slot"),
+    );
+    assert_eq!(reused.index(), index);
+    assert_eq!(reused.len(), 0);
+    assert_eq!(reused.get_num_orders().base(), 0);
+    assert_eq!(reused.get_num_manual_orders().base(), 0);
+    assert_eq!(reused.get_num_vehicles(), 0);
+    assert_eq!(reused.timetable_duration(), 0);
+    assert_eq!(ORDER_LIST_POOL.num_items(), 1);
 }

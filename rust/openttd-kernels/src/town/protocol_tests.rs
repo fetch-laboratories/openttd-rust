@@ -13,13 +13,12 @@
 
 use super::record::fixture::TestTowns;
 use super::*;
+use crate::command_type::CommandCost;
 use crate::random_func::testing::GAME;
 use crate::road_type::RoadTypes;
-use crate::services::{CommandCost, CommandCostStorage};
 use crate::test_kit::leak;
 use crate::test_tables::{
-    ANIMATION, CATCHMENT, COMMAND_COSTS, COMMANDS, LANDSCAPE, LANDSCAPE_TILES, MOVEMENT, SHARED,
-    TOWN_LEAVES, const_default1,
+    ANIMATION, CATCHMENT, COMMANDS, LANDSCAPE_TILES, MOVEMENT, SHARED, TOWN_LEAVES,
 };
 use crate::timer_game_tick::set_tick_counter;
 use crate::window_func::testing::Effect;
@@ -166,15 +165,16 @@ fn mark_dirty(index: TileIndex) {
         });
         (kind, house)
     });
-    if kind == TileType::MP_CLEAR {
-        CLEARED_SQUARE.set(true);
-    }
     with(|w| {
         if let Some(house) = house {
             w.writes.push((tile, house));
         }
         if kind == TileType::MP_CLEAR {
             w.square_clears += 1;
+            if w.placing {
+                w.landscape_clears -= 1;
+                w.clears += 1;
+            }
             w.presentation.push(Presentation::ClearSquare(tile));
         }
     });
@@ -209,107 +209,38 @@ fn build_road(
     with(|w| w.roads += 1);
     !flags.test(DoCommandFlag::Execute)
 }
-#[expect(
-    unsafe_code,
-    reason = "reads the fixture cost bool from the raw CommandCost pointer"
-)]
-extern "C" fn success(out: *const CommandCost) -> bool {
-    // SAFETY: Every fixture cost is one bool.
-    unsafe { *out.cast::<bool>() }
-}
 
-/// The fixture's `TownProtocolCost`: one success flag, value-initialised to false.
-#[expect(
-    unsafe_code,
-    reason = "implements unsafe CommandCostServices::construct and initializes the fixture cost bool"
-)]
-unsafe extern "C" fn construct(storage: *mut CommandCostStorage) -> *mut CommandCost {
-    let cost = storage.cast::<bool>();
-    // SAFETY: The storage is the command's own aligned stack capacity.
-    unsafe { cost.write(false) };
-    cost.cast()
-}
-#[expect(
-    unsafe_code,
-    reason = "implements the unsafe CommandCostServices::destroy callback signature"
-)]
-unsafe extern "C" fn destroy(_: *mut CommandCost) {}
-fn flag(cost: *const CommandCost) -> *mut bool {
-    cost.cast::<bool>().cast_mut()
-}
-#[expect(
-    unsafe_code,
-    reason = "writes the fixture cost bool through the raw CommandCost pointer"
-)]
-extern "C" fn expense_money(cost: *mut CommandCost, _: u8, _: i64) {
-    // SAFETY: A live fixture cost.
-    unsafe { *flag(cost) = true };
-}
-#[expect(
-    unsafe_code,
-    reason = "combines two fixture cost bools through raw CommandCost pointers"
-)]
-extern "C" fn add(cost: *mut CommandCost, other: *mut CommandCost) {
-    // SAFETY: Two live fixture costs.
-    unsafe { *flag(cost) &= *flag(other) };
-}
-#[expect(
-    unsafe_code,
-    reason = "writes the fixture cost bool through the raw CommandCost pointer"
-)]
-extern "C" fn zero(cost: *mut CommandCost) {
-    // SAFETY: A live fixture cost.
-    unsafe { *flag(cost) = true };
-}
-#[expect(
-    unsafe_code,
-    reason = "writes the fixture cost bool through the raw CommandCost pointer"
-)]
-extern "C" fn error(cost: *mut CommandCost, _: u32) {
-    // SAFETY: A live fixture cost.
-    unsafe { *flag(cost) = false };
-}
-/// The landscape command's scratch result, which `CmdLandscapeClear` constructs for its
-/// tile procedure; `ClearTile_Clear`'s first operation is the next cost write, to it.
-#[expect(
-    unsafe_code,
-    reason = "implements unsafe CommandCostServices::construct and delegates to construct"
-)]
-unsafe extern "C" fn landscape_construct(storage: *mut CommandCostStorage) -> *mut CommandCost {
-    NEXT_IS_HANDLER_RESULT.set(true);
-    // SAFETY: As `construct`.
-    unsafe { construct(storage) }
-}
-/// `CommandCost(EXPENSES_CONSTRUCTION)`: the command's own cost succeeds; the tile
-/// procedure's result, `ClearTile_Clear`'s, takes the fixture's outcome.
-#[expect(
-    unsafe_code,
-    reason = "writes the fixture cost bool through the raw CommandCost pointer"
-)]
-extern "C" fn landscape_expense_money(cost: *mut CommandCost, _: u8, _: i64) {
-    let ok = !NEXT_IS_HANDLER_RESULT.take() || with(|w| !w.clear_fails);
-    // SAFETY: A live fixture cost.
-    unsafe { *flag(cost) = ok };
-}
-/// The landscape command's one `cost.AddCost(clear_tile_proc(...))` per clear: count each
-/// clear (a placement's tests apart, which clear no square) and apply its result.
-#[expect(unsafe_code, reason = "reads the fixture's live owner")]
-extern "C" fn landscape_add(cost: *mut CommandCost, other: *mut CommandCost) {
-    // SAFETY: The fixture's live owner; two field-sized reads.
-    let seen = unsafe {
-        let cache = &raw const (*owner()).cache;
-        ((*cache).num_houses, (*cache).squared_town_zone_radius)
-    };
-    with(|w| {
-        let cleared_square = CLEARED_SQUARE.take();
-        if w.placing && !cleared_square {
-            w.landscape_clears += 1;
-        } else {
-            w.clears += 1;
-        }
-        w.seen = seen;
-    });
-    add(cost, other);
+fn void_map() -> *mut crate::map::MapStorage {
+    let base: Box<[crate::map::BaseTileLayout]> = (0..64 * 64)
+        .map(|_| crate::map::BaseTileLayout {
+            r#type: TileType::MP_VOID.to_underlying() << 4,
+            height: 0,
+            m2: 0,
+            m1: 0,
+            m3: 0,
+            m4: 0,
+            m5: 0,
+        })
+        .collect();
+    let extended: Box<[crate::map::ExtendedTileLayout]> = (0..64 * 64)
+        .map(|_| crate::map::ExtendedTileLayout {
+            m6: 0,
+            m7: 0,
+            m8: 0,
+        })
+        .collect();
+    Box::into_raw(Box::new(crate::map::MapStorage {
+        base: Box::leak(base).as_mut_ptr(),
+        extended: Box::leak(extended).as_mut_ptr(),
+        log_x: 6,
+        log_y: 6,
+        size_x: 64,
+        size_y: 64,
+        size: 64 * 64,
+        tile_mask: 64 * 64 - 1,
+        initial_land_count: 64 * 64,
+        assertions: false,
+    }))
 }
 
 /// The callback reenters the town owner through the direct resolver entry; the original
@@ -349,11 +280,9 @@ extern "C" fn common() -> *const crate::newgrf_spritegroup::Services {
 thread_local! {
     static LANDSCAPE_TABLE: Cell<*const crate::landscape_cmd::LandscapeServices> =
         const { Cell::new(ptr::null()) };
+    static LANDSCAPE_FAIL_TABLE: Cell<*const crate::landscape_cmd::LandscapeServices> =
+        const { Cell::new(ptr::null()) };
     static SHARED_TABLE: Cell<*const Services> = const { Cell::new(ptr::null()) };
-    /// Whether the clear being recorded executed `DoClearSquare`.
-    static CLEARED_SQUARE: Cell<bool> = const { Cell::new(false) };
-    /// Whether the next cost write is to the landscape command's new scratch result.
-    static NEXT_IS_HANDLER_RESULT: Cell<bool> = const { Cell::new(false) };
     static CATCHMENT_TABLE: Cell<*const crate::station::CatchmentServices> =
         const { Cell::new(ptr::null()) };
     static WATER_TABLE: Cell<*const crate::water::WaterServices> = const { Cell::new(ptr::null()) };
@@ -364,8 +293,29 @@ extern "C" fn water_services() -> *const crate::water::WaterServices {
 extern "C" fn station_catchment() -> *const crate::station::CatchmentServices {
     CATCHMENT_TABLE.get()
 }
+/// Called once per `CmdLandscapeClear`: records the town's cache snapshot, counts the clear,
+/// and routes failing clears to a void-filled map whose `ClearTile_Void` fails cleanly.
+#[expect(unsafe_code, reason = "reads the fixture's live owner")]
 extern "C" fn landscape_commands() -> *const crate::landscape_cmd::LandscapeServices {
-    LANDSCAPE_TABLE.get()
+    // SAFETY: The fixture's live owner; two field-sized reads.
+    let seen = unsafe {
+        let cache = &raw const (*owner()).cache;
+        ((*cache).num_houses, (*cache).squared_town_zone_radius)
+    };
+    let fails = with(|w| {
+        if w.placing {
+            w.landscape_clears += 1;
+        } else {
+            w.clears += 1;
+        }
+        w.seen = seen;
+        w.clear_fails
+    });
+    if fails {
+        LANDSCAPE_FAIL_TABLE.get()
+    } else {
+        LANDSCAPE_TABLE.get()
+    }
 }
 
 /// The fixture's town, in slot 0: 5 house IDs, 2 classes, centred on tile 2080 with radii of
@@ -446,22 +396,16 @@ fn fixture_services() -> *mut Services {
     reason = "copies the setup Services record through its raw pointer"
 )]
 fn fixture_leaves(services: *const Services) -> &'static Leaves {
-    let mut costs = COMMAND_COSTS;
-    costs.construct = construct;
-    costs.destroy = destroy;
-    costs.expense_money = expense_money;
-    costs.add = add;
-    costs.money = const_default1;
-    costs.zero = zero;
-    costs.error = error;
-    costs.success = success;
-    let costs = leak(costs);
     let mut owners = crate::tile_owner::Services::TEST_TABLE;
     owners.shared = services;
     let mut tiles = LANDSCAPE_TILES;
     tiles.owners = leak(owners);
     // SAFETY: Read once, before any later override; the copy keeps the setup's services.
     let landscape_world = unsafe { services.read() };
+    let fail_world = leak(Services {
+        map: void_map(),
+        ..landscape_world
+    });
     let landscape_world = leak(landscape_world);
     // `Do` reads the map through the command table's shared table, as the landscape owner
     // reads it through its own: both are the one native shared table.
@@ -469,21 +413,20 @@ fn fixture_leaves(services: *const Services) -> &'static Leaves {
     commands.landscape_commands = landscape_commands;
     commands.shared = landscape_world;
     let commands = leak(commands);
-    let mut landscape = LANDSCAPE;
-    landscape.shared = landscape_world;
-    landscape.costs = leak(crate::services::CommandCostServices {
-        construct: landscape_construct,
-        expense_money: landscape_expense_money,
-        add: landscape_add,
-        ..*costs
-    });
-    landscape.commands = commands;
-    landscape.tile_procs = leak(tiles);
-    LANDSCAPE_TABLE.set(leak(landscape));
+    let tile_procs = leak(tiles);
+    LANDSCAPE_TABLE.set(leak(crate::landscape_cmd::LandscapeServices {
+        shared: landscape_world,
+        commands,
+        tile_procs,
+    }));
+    LANDSCAPE_FAIL_TABLE.set(leak(crate::landscape_cmd::LandscapeServices {
+        shared: fail_world,
+        commands,
+        tile_procs,
+    }));
     crate::window_func::testing::take();
     crate::window_func::testing::observe(Some(window_call));
     let mut houses = crate::town::house::HouseServices::TEST_TABLE;
-    houses.cost = costs;
     houses.commands = commands;
     crate::viewport::testing::bind();
     let mut leaves = TOWN_LEAVES;
@@ -817,14 +760,14 @@ fn check_placement(owner: *mut Town, leaves: &Leaves, services: *mut Services) {
         w.house_count = 5;
     });
     sync_specs();
-    let mut cost = false;
+    let mut cost = CommandCost::new();
     // SAFETY: The test's own services; no table reads them during these writes.
     unsafe {
         spatial::rebuild_town_kdtree(&*services);
     }
     house::house(leaves, services).cmd_place_house(
-        house::HouseCommandCall {
-            result: (&raw mut cost).cast(),
+        &mut house::HouseCommandCall {
+            result: &mut cost,
             flags: crate::command_type::DoCommandFlags::from_element(
                 crate::command_type::DoCommandFlag::Execute,
             ),
@@ -837,7 +780,10 @@ fn check_placement(owner: *mut Town, leaves: &Leaves, services: *mut Services) {
         },
     );
     assert_eq!(
-        (cost, with(|w| (w.landscape_clears, w.clears, w.animations))),
+        (
+            cost.succeeded(),
+            with(|w| (w.landscape_clears, w.clears, w.animations))
+        ),
         (true, (4, 4, 4)),
         "placement: success, (landscape clears, clears, animations)"
     );

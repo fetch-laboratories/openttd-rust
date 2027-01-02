@@ -8,10 +8,9 @@
 //! GUI for the group window (`group_gui.cpp`): the callbacks of its commands. The window is in
 //! `group_gui.rs` of `openttd-gui`.
 
-use crate::command_type::Commands;
+use crate::command_type::{CommandCost, Commands};
 use crate::group::GroupRef;
 use crate::group_type::GroupID;
-use crate::services::Cost;
 use crate::services_assert::native_assert;
 use crate::vehicle_type::{VehicleID, VehicleType};
 use crate::vehiclelist::VehicleListIdentifier;
@@ -21,7 +20,7 @@ use crate::window::installed;
 /// the command succeeded, `new_group` is the ID of the created group, and `vt` the vehicle type.
 pub(crate) fn cc_create_group(
     _: Commands,
-    result: Cost<'_>,
+    result: &CommandCost,
     new_group: GroupID,
     vt: VehicleType,
     _: GroupID,
@@ -39,7 +38,7 @@ pub(crate) fn cc_create_group(
 /// group.
 pub(crate) fn cc_add_vehicle_new_group(
     _: Commands,
-    result: Cost<'_>,
+    result: &CommandCost,
     new_group: GroupID,
     _: GroupID,
     _: VehicleID,

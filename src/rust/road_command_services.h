@@ -9,13 +9,13 @@
 #ifndef RUST_ROAD_COMMAND_SERVICES_H
 #define RUST_ROAD_COMMAND_SERVICES_H
 #include "road_command_ffi.h"
-#include "command_cost_services.h"
+#include "../command_type.h"
 #include "../roadveh.h"
 /* Each outer native entry owns two results, with no table copies, heap
  * allocation or state. A road vehicle slot's context is built lazily. */
 struct RustRoadCommandContext {
 	CommandCost cost, ret;
-	OpenTTDRoadCommandContext view{&GetRustRoadCommandServices(), RustCommandCost(&cost), RustCommandCost(&ret)};
+	OpenTTDRoadCommandContext view{&GetRustRoadCommandServices(), &cost, &ret};
 };
 /* Not std::optional: its GCC 15 constructor zero-fills the payload on every road tick. */
 struct OpenTTDRoadCommandSlot {

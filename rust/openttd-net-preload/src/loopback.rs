@@ -8,9 +8,9 @@
 //! Loopback-only network guard, UDP broadcast redirection, numeric `getaddrinfo`, and exact
 //! game-thread `#1016` resolver ordering (`OPENTTD_NET_LOOPBACK=1`, `OPENTTD_NET_UDP_PORT`).
 
-use std::ffi::{c_char, c_int, c_long, c_uint, c_void};
+use std::ffi::{CStr, c_char, c_int, c_long, c_uint, c_void};
 use std::sync::LazyLock;
-use std::sync::atomic::{AtomicU32, AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU8, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 
 use crate::TimeSpec;
 use crate::clock::{NANOS_PER_SEC, real_monotonic_nanos};
@@ -60,8 +60,11 @@ impl AddrInfo {
     }
 }
 
-static LOOPBACK_ENABLED: LazyLock<bool> =
-    LazyLock::new(|| std::env::var_os("OPENTTD_NET_LOOPBACK").is_some_and(|value| value == "1"));
+/// Cached `OPENTTD_NET_LOOPBACK=1` flag: `0` = uninitialized, `1` = disabled, `2` = enabled.
+///
+/// Initialized via `getenv` with zero heap allocation because `clock_gettime` reads this flag
+/// when `ASan` invokes `MonotonicNanoTime()` from inside its allocator.
+static LOOPBACK_STATE: AtomicU8 = AtomicU8::new(0);
 
 static UDP_REDIRECT_PORT: LazyLock<Option<u16>> = LazyLock::new(|| {
     std::env::var("OPENTTD_NET_UDP_PORT")
@@ -73,8 +76,25 @@ static UDP_REDIRECT_PORT: LazyLock<Option<u16>> = LazyLock::new(|| {
 static GAME_THREAD: AtomicU64 = AtomicU64::new(0);
 
 /// Whether `OPENTTD_NET_LOOPBACK=1` is active for this process.
+#[expect(
+    unsafe_code,
+    reason = "reads getenv without heap allocation so clock_gettime is allocator-reentrant"
+)]
 pub(crate) fn enabled() -> bool {
-    *LOOPBACK_ENABLED
+    unsafe extern "C" {
+        fn getenv(name: *const c_char) -> *const c_char;
+    }
+    let state = LOOPBACK_STATE.load(Ordering::Acquire);
+    if state != 0 {
+        return state == 2;
+    }
+    // SAFETY: NUL-terminated static string; glibc `getenv` scans `environ` without allocating.
+    let raw = unsafe { getenv(c"OPENTTD_NET_LOOPBACK".as_ptr()) };
+    // SAFETY: Non-null `raw` points to a NUL-terminated environment value.
+    let active = !raw.is_null() && unsafe { CStr::from_ptr(raw) }.to_bytes() == b"1";
+    let next_state = if active { 2 } else { 1 };
+    LOOPBACK_STATE.store(next_state, Ordering::Release);
+    active
 }
 
 /// Optional loopback port for redirecting IPv4 `SO_BROADCAST` datagrams (`OPENTTD_NET_UDP_PORT`).

@@ -1472,16 +1472,20 @@ fn convert_ttd_company(c: CompanyRef, num: i32, string_id: u16, string_id_2: u16
 }
 
 /// `LoadOldCompany`: the company `num`, which goes again without a name.
+#[expect(
+    unsafe_code,
+    reason = "deletes a live company allocated in COMPANY_POOL when unnamed"
+)]
 fn load_old_company(ls: State, num: i32) -> Result<bool, Threw> {
-    let s = crate::command_post::company();
-    let Ok(c) = new_company_at(s, num) else {
+    let Ok(c) = new_company_at(num) else {
         return Err(Threw);
     };
 
     let (string_id, string_id_2) = load_old_company_row(ls, c)?;
 
     if string_id == 0 {
-        (s.delete_company)(c.company());
+        // SAFETY: `c` is a live company allocated above in `COMPANY_POOL`, not read after.
+        unsafe { crate::company_base::delete_company(c.record()) };
         return Ok(true);
     }
 
@@ -1501,7 +1505,7 @@ fn load_old_company(ls: State, num: i32) -> Result<bool, Threw> {
 #[expect(unsafe_code, reason = "field-sized stores to the live records")]
 fn fix_tto_companies(_ls: State) {
     let s = crate::command_post::company();
-    for c in CompanyRef::iterate(s) {
+    for c in CompanyRef::iterate() {
         write_field!(
             c.finances(),
             cur_economy.company_value,
@@ -2772,7 +2776,6 @@ mod tests {
         };
         let rail = leak(crate::rail_cmd::RailCommandServices {
             shared: orders.shared(),
-            cost: leak(tables::COMMAND_COSTS),
             command: leak(tables::COMMANDS),
             train: leak(crate::train::Leaves {
                 vehicle,
@@ -3539,5 +3542,25 @@ mod tests {
             let status = fixture.load(savegame_type, &[row], |ls| load_old_vehicle(ls, 0));
             assert_eq!(status, expected);
         }
+    }
+
+    /// `LoadOldCompany` deletes an unused slot (`_old_string_id == 0`) from `COMPANY_POOL` so
+    /// unoccupied legacy company rows leave no phantom companies behind.
+    #[test]
+    fn unused_old_company_slot_is_deleted() {
+        let _companies = crate::test_kit::TestCompanies::new();
+        let fixture = OldVehicles::new();
+        set_savegame_type(SavegameType::SGT_TTD);
+        let services = OldLoaderServices {
+            shared: fixture.shared,
+            ..OldLoaderServices::TEST_TABLE
+        };
+        let data = vec![0_u8; 946];
+        let mut state = reading(&services, &data);
+        let ls = State(&raw mut state);
+        assert_eq!(load_old_company(ls, 2), Ok(true));
+        assert_eq!(usize::try_from(state.total_read), Ok(data.len()));
+        assert!(!crate::company_base::is_valid_id(CompanyID::from_base(2)));
+        assert_eq!(crate::company_base::get_num_items(), 0);
     }
 }

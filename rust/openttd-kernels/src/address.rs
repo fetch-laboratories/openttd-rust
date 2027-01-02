@@ -23,13 +23,12 @@ use crate::os_abstraction::{
     NetworkError, Socket, gai_strerror, int_size_of, set_no_delay, set_non_blocking,
     set_reuse_port, system,
 };
-use crate::services::ByteSpan;
 use crate::services_assert::{native_assert, not_reached};
 use crate::stdio::until_nul;
 use openttd_core::string_consumer::StringConsumer;
 use std::cmp::Ordering;
 use std::convert::Infallible;
-use std::ffi::{CStr, c_int, c_void};
+use std::ffi::{CStr, c_int};
 use std::mem::offset_of;
 use std::sync::atomic::{AtomicBool, Ordering as AtomicOrdering};
 use std::time::{Duration, Instant};
@@ -48,31 +47,29 @@ const PORT: usize = offset_of!(sockaddr_in, sin_port);
 const _: () = assert!(PORT == offset_of!(sockaddr_in6, sin6_port));
 const _: () = assert!(offset_of!(sockaddr_storage, ss_family) == 0);
 
-crate::abi::shared_records! {
-    fn abi_record;
-    /// `NetworkAddress`: wrapper for (un)resolved network addresses; there's no reason to
-    /// transform a numeric IP to a string and then back again to pass it to functions. It
-    /// furthermore allows easier delaying of the hostname lookup.
-    #[derive(Clone, Debug)]
-    "OpenTTDNetworkAddress" ["network_address"] => pub struct NetworkAddress {
-        /// The hostname. Unless it is empty its bytes end in a NUL, which C++'s `c_str()` needs
-        /// and `NetworkAddress::hostname` leaves out.
-        pub hostname: NativeVec<u8> => "RustVector<uint8_t>",
-        /// The length of the resolved address.
-        pub address_length: i32,
-        /// The resolved address: the system's `sockaddr_storage`.
-        pub address: Storage => "sockaddr_storage",
-        /// Whether the address has been (tried to be) resolved.
-        pub resolved: bool,
-    }
-    /// An element of a [`SocketList`].
-    #[derive(Debug)]
-    "OpenTTDSocketListEntry" ["socket_list"] => pub struct SocketListEntry {
-        /// The socket.
-        pub first: Socket => "SOCKET",
-        /// The address it is bound to.
-        pub second: NetworkAddress => "NetworkAddress",
-    }
+/// `NetworkAddress`: wrapper for (un)resolved network addresses; there's no reason to
+/// transform a numeric IP to a string and then back again to pass it to functions. It
+/// furthermore allows easier delaying of the hostname lookup.
+#[derive(Clone, Debug)]
+pub(crate) struct NetworkAddress {
+    /// The hostname. Unless it is empty its bytes end in a NUL, which `NetworkAddress::hostname`
+    /// strips.
+    pub(crate) hostname: NativeVec<u8>,
+    /// The length of the resolved address.
+    pub(crate) address_length: i32,
+    /// The resolved address: the system's `sockaddr_storage`.
+    pub(crate) address: Storage,
+    /// Whether the address has been (tried to be) resolved.
+    pub(crate) resolved: bool,
+}
+
+/// An element of a [`SocketList`].
+#[derive(Debug)]
+pub(crate) struct SocketListEntry {
+    /// The socket.
+    pub(crate) first: Socket,
+    /// The address it is bound to.
+    pub(crate) second: NetworkAddress,
 }
 
 /// `SocketList`: type for a mapping between address and socket, in ascending order of the
@@ -848,167 +845,6 @@ impl ServerAddress {
             connection_string: format(format_args!("{}:{}", Bytes(ip), port)),
         }
     }
-}
-
-/// `NetworkAddress(hostname, port, family)` for C++, stored in `address`, which holds none yet.
-///
-/// # Safety
-/// The module's contract, and `hostname` is readable.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "an export C++ calls by name")]
-pub unsafe extern "C" fn openttd_rust_network_address_new(
-    address: &mut NetworkAddress,
-    hostname: ByteSpan,
-    port: u16,
-    family: c_int,
-) {
-    // SAFETY: The caller's contract.
-    *address = NetworkAddress::new(unsafe { hostname.bytes() }, port, family);
-}
-
-/// `NetworkAddress(const NetworkAddress &)` for C++, stored in `address`, which holds none yet.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "an export C++ calls by name")]
-pub extern "C" fn openttd_rust_network_address_copy(
-    address: &mut NetworkAddress,
-    other: &NetworkAddress,
-) {
-    *address = other.clone();
-}
-
-/// `NetworkAddress::~NetworkAddress` for C++.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "an export C++ calls by name")]
-pub extern "C" fn openttd_rust_network_address_free(address: &mut NetworkAddress) {
-    drop(std::mem::take(&mut address.hostname));
-}
-
-/// `NetworkAddress::GetHostname` for C++; the record's `hostname` holds it.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "an export C++ calls by name")]
-pub extern "C" fn openttd_rust_network_address_get_hostname(address: &mut NetworkAddress) {
-    address.get_hostname();
-}
-
-/// `NetworkAddress::GetAddressAsString` for C++, appended to `text`.
-///
-/// # Safety
-/// The module's contract, and `text` is a live `std::string`.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "an export C++ calls by name")]
-pub unsafe extern "C" fn openttd_rust_network_address_as_string(
-    address: &mut NetworkAddress,
-    with_family: bool,
-    text: *mut c_void,
-) {
-    let string = address.get_address_as_string(with_family);
-    // SAFETY: The caller's contract.
-    unsafe { crate::string_services::append(text, &string) };
-}
-
-/// `NetworkAddress::GetAddress` for C++; the record's `address` holds it.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "an export C++ calls by name")]
-pub extern "C" fn openttd_rust_network_address_get_address(address: &mut NetworkAddress) {
-    address.get_address();
-}
-
-/// `NetworkAddress::GetPort` for C++.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "an export C++ calls by name")]
-pub extern "C" fn openttd_rust_network_address_get_port(address: &NetworkAddress) -> u16 {
-    address.get_port()
-}
-
-/// `NetworkAddress::SetPort` for C++.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "an export C++ calls by name")]
-pub extern "C" fn openttd_rust_network_address_set_port(address: &mut NetworkAddress, port: u16) {
-    address.set_port(port);
-}
-
-/// `NetworkAddress::IsFamily` for C++.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "an export C++ calls by name")]
-pub extern "C" fn openttd_rust_network_address_is_family(
-    address: &mut NetworkAddress,
-    family: c_int,
-) -> u8 {
-    u8::from(address.is_family(family))
-}
-
-/// `NetworkAddress::IsInNetmask` for C++.
-///
-/// # Safety
-/// The module's contract, and `netmask` is readable.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "an export C++ calls by name")]
-pub unsafe extern "C" fn openttd_rust_network_address_is_in_netmask(
-    address: &mut NetworkAddress,
-    netmask: ByteSpan,
-) -> u8 {
-    // SAFETY: The caller's contract.
-    u8::from(address.is_in_netmask(unsafe { netmask.bytes() }))
-}
-
-/// `NetworkAddress::Listen` for C++.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "an export C++ calls by name")]
-pub extern "C" fn openttd_rust_network_address_listen(
-    address: &mut NetworkAddress,
-    socktype: c_int,
-    sockets: &mut SocketList,
-) {
-    address.listen(socktype, sockets);
-}
-
-/// `NetworkAddress::SocketTypeAsString` for C++.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "an export C++ calls by name")]
-pub extern "C" fn openttd_rust_socket_type_as_string(socktype: c_int) -> ByteSpan {
-    ByteSpan::of(socket_type_as_string(socktype).as_bytes())
-}
-
-/// `NetworkAddress::AddressFamilyAsString` for C++.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "an export C++ calls by name")]
-pub extern "C" fn openttd_rust_address_family_as_string(family: c_int) -> ByteSpan {
-    ByteSpan::of(address_family_as_string(family).as_bytes())
-}
-
-/// `NetworkAddress::GetSockAddress` for C++, stored in `address`, which holds none yet.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "an export C++ calls by name")]
-pub extern "C" fn openttd_rust_get_sock_address(sock: Socket, address: &mut NetworkAddress) {
-    *address = get_sock_address(sock);
-}
-
-/// `SocketList::clear` and its destructor for C++; closes no socket.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "an export C++ calls by name")]
-pub extern "C" fn openttd_rust_socket_list_clear(sockets: &mut SocketList) {
-    drop(std::mem::take(sockets));
-}
-
-/// `ServerAddress::Parse` for C++: returns the type, and appends the connection string to
-/// `resolved`. `company_id` may be null.
-///
-/// # Safety
-/// `connection_string` is readable, and `resolved` is a live `std::string` outside it.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "an export C++ calls by name")]
-pub unsafe extern "C" fn openttd_rust_server_address_parse(
-    connection_string: ByteSpan,
-    default_port: u16,
-    company_id: Option<&mut CompanyID>,
-    resolved: *mut c_void,
-) -> u8 {
-    // SAFETY: The caller's contract.
-    let connection_string = unsafe { connection_string.bytes() };
-    let address = ServerAddress::parse(connection_string, default_port, company_id);
-    // SAFETY: As above.
-    unsafe { crate::string_services::append(resolved, &address.connection_string) };
-    address.r#type.to_underlying()
 }
 
 #[cfg(test)]

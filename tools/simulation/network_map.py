@@ -12,7 +12,7 @@ if TYPE_CHECKING:
 
 # PacketGameType of the packets that make or end a transfer.
 SERVER_WELCOME, SERVER_WAIT = 16, 19
-MAP_BEGIN, MAP_SIZE, MAP_DONE = 20, 21, 23
+MAP_BEGIN, MAP_SIZE, MAP_DATA, MAP_DONE = 20, 21, 22, 23
 CLIENT_QUIT = 40
 HELD = "NET574 save held"
 # How many saves `leave` holds, one after the other.
@@ -34,32 +34,16 @@ class Observed(TypedDict):
 
 
 def received(peer: "Peer", kind: int) -> list[bytes]:
-    """The payloads of the peer's packets of a type so far."""
-    with peer.condition:
-        lines = list(peer.lines)
-    return [
-        bytes.fromhex(parts[6])
-        for line in lines
-        if line.startswith("NET574 packet ") and (parts := line.split())[5] == str(kind)
-    ]
+    """The payloads of the peer's proxy-recorded packets of `kind` so far."""
+    if peer.packet_log is None:
+        raise RuntimeError(f"{peer.folder.name}: no packet log attached")
+    return peer.packet_log.packets(kind)
 
 
 def places(peer: "Peer") -> list[int]:
     """The places in the queue that the peer heard, without the repetitions: the server tells
     a client that waits its place again every two seconds."""
     return [place for place, _ in groupby(p[1] for p in received(peer, SERVER_WAIT))]
-
-
-def quit_line(server: "Peer") -> int | None:
-    """The index of the leaver's quit packet, the only one that comes with a save held."""
-    held = False
-    for index, line in enumerate(server.lines):
-        held = held or line == HELD
-        if held and re.match(rf"NET574 packet true \d+ \d+ {CLIENT_QUIT} ", line):
-            leaver = leaver_id(server)
-            if line.split()[3] == str(leaver):
-                return index
-    return None
 
 
 def leaver_id(server: "Peer") -> int:
@@ -85,31 +69,32 @@ def leave(peers: list["Peer"], start: Callable[[], "Peer"]) -> None:
     hold.touch()
     for waiting in (issuer, joiner):
         waits = waiting.count_packets(SERVER_WAIT)
-        waiting.trigger("reconnect 1")
+        seq = waiting.trigger("reconnect 1")
+        waiting.wait(f"NET574 action {seq}")
         waiting.wait_packet(SERVER_WAIT, waits + 1)
     leaver.finish()
+    if leaver.proxy is None or not leaver.proxy.c2s.wait_count(
+        CLIENT_QUIT, 1, leaver.step
+    ):
+        raise RuntimeError("leaver exited without sending CLIENT_QUIT")
     server.wait(AWAITED)
     server.release("save-1")
     # The issuer stays in its download until the joiner has heard that it is the next, and the
     # joiner in its own until the issuer has joined.
     server.wait(HELD, 2)
-    heard: list[int] = []
-
-    def next_place(line: str) -> bool:
-        if joiner.kind_of(line) == SERVER_WAIT:
-            place = bytes.fromhex(line.split()[6])[1]
-            if heard[-1:] != [place]:
-                heard.append(place)
-        return heard == [2, 1]
-
-    joiner.wait_until("its next place in the queue", next_place)
+    joiner.wait_packet_match(
+        "its next place in the queue",
+        lambda entry: entry.kind == SERVER_WAIT and entry.data[1] == 1,
+    )
+    if places(joiner) != [2, 1]:
+        raise RuntimeError(f"joiner queue places were {places(joiner)}, not [2, 1]")
     hold.touch()
     server.release("save-2")
-    issuer.wait("NET574 ready issuer", 3)
+    issuer.wait("Client::status = ACTIVE", 3)
     server.wait("status = ACTIVE", 4)
     server.wait(HELD, 3)
     server.release("save-3")
-    joiner.wait("NET574 ready hold", 2)
+    joiner.wait("Client::status = ACTIVE", 2)
     server.wait("status = ACTIVE", 5)
     peers.remove(leaver)
 
@@ -117,30 +102,27 @@ def leave(peers: list["Peer"], start: Callable[[], "Peer"]) -> None:
 def transfers(peer: "Peer") -> list[tuple[int, list[int]]]:
     """The size that the server told, and the lengths of the data packets, of each map that the
     peer received whole. The size comes first and nothing after the end."""
+    if peer.packet_log is None:
+        raise RuntimeError(f"{peer.folder.name}: no packet log attached")
     found = []
     size: int | None = None
     lengths: list[int] | None = None
-    for line in peer.lines:
-        parts = line.split()
-        if line.startswith("NET574 data "):
+    for entry in peer.packet_log.snapshot():
+        if entry.kind == MAP_DATA:
             if lengths is None:
                 raise RuntimeError(f"{peer.folder.name}: map data outside a transfer")
-            lengths.append(int(parts[3]))
-        elif line.startswith("NET574 packet "):
-            kind, payload = int(parts[5]), bytes.fromhex(parts[6])
-            if kind == MAP_BEGIN:
-                size, lengths = None, []
-            elif kind == MAP_SIZE:
-                if size is not None or lengths is None:
-                    raise RuntimeError(f"{peer.folder.name}: a second map size")
-                size = struct.unpack_from("<I", payload, 1)[0]
-            elif kind == MAP_DONE:
-                if size is None or lengths is None:
-                    raise RuntimeError(
-                        f"{peer.folder.name}: a map end without its size"
-                    )
-                found.append((size, lengths))
-                lengths = None
+            lengths.append(entry.data_len)
+        elif entry.kind == MAP_BEGIN:
+            size, lengths = None, []
+        elif entry.kind == MAP_SIZE:
+            if size is not None or lengths is None:
+                raise RuntimeError(f"{peer.folder.name}: a second map size")
+            size = struct.unpack_from("<I", entry.data, 1)[0]
+        elif entry.kind == MAP_DONE:
+            if size is None or lengths is None:
+                raise RuntimeError(f"{peer.folder.name}: a map end without its size")
+            found.append((size, lengths))
+            lengths = None
     return found
 
 
@@ -172,9 +154,9 @@ def closing(server: "Peer", issuer: "Peer", joiner: "Peer") -> list[str]:
     """The server's log of the leaver's end: its save is cancelled while the thread is still
     held, the next client's save starts, and the other one hears its new place, all before the
     connection closes."""
-    start = quit_line(server)
-    if start is None:
-        raise RuntimeError("the leaver's quit is not in the server's log")
+    if AWAITED not in server.lines:
+        raise RuntimeError("the leaver's save cancel is not in the server's log")
+    start = server.lines.index(AWAITED)
     lines = []
     for line in server.lines[start:]:
         if line == AWAITED:

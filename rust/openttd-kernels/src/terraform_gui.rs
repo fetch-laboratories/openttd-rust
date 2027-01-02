@@ -12,7 +12,7 @@
 use crate::base_station_base::{self, BaseStation};
 use crate::clear_map::ClearGround;
 use crate::command::PostedCommand;
-use crate::command_type::{Commands, DoCommandFlag, DoCommandFlags};
+use crate::command_type::{CommandCost, Commands, DoCommandFlag, DoCommandFlags};
 use crate::company::{CompanyRef, change_ownership_of_company_items};
 use crate::company_type::Owner;
 use crate::gfx_func::screen::{ctrl_pressed, mark_whole_screen_dirty};
@@ -20,7 +20,6 @@ use crate::landscape_cmd::CmdLandscapeClear;
 use crate::map_func::World;
 use crate::network_command::CommandCallback;
 use crate::openttd::GameMode;
-use crate::services::Cost;
 use crate::services_assert::shared;
 use crate::session::game_mode;
 use crate::settings_type::settings_client;
@@ -44,7 +43,7 @@ pub fn play_terraform_sound(tile: TileIndex) {
 }
 
 /// `CcTerraform`.
-pub(crate) fn cc_terraform(_: Commands, result: Cost<'_>, _: i64, tile: TileIndex) {
+pub(crate) fn cc_terraform(_: Commands, result: &CommandCost, _: i64, tile: TileIndex) {
     if result.succeeded() {
         play_terraform_sound(tile);
     } else {
@@ -119,12 +118,13 @@ pub fn reset_landscape() {
     genworld::while_generating(|| {
         // Delete all companies
         let companies = crate::command_post::company();
-        for c in CompanyRef::iterate(companies) {
-            tile_owner::with_context(crate::command_post::command().cost, |ownership| {
+        for c in CompanyRef::iterate() {
+            tile_owner::with_context(|ownership| {
                 let invalid = Owner::INVALID_OWNER;
                 change_ownership_of_company_items(companies, ownership, c.index(), invalid);
             });
-            (companies.delete_company)(c.company());
+            // SAFETY: `c` is a live company in `COMPANY_POOL`, not read after deletion.
+            unsafe { crate::company_base::delete_company(c.record()) };
         }
     });
 

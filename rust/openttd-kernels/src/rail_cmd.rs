@@ -6,17 +6,15 @@
  */
 
 //! The rail track, depot and signal commands of `rail_cmd.cpp`, with the rail clear, owner,
-//! terraform, build-above, description and click tile procs. Every
-//! `CommandCost` stays native. Nested commands run here under `command::nested` and may
-//! reenter this module. No entry draws `Random`.
+//! terraform, build-above, description and click tile procs. Nested commands run here under
+//! `command::command_do` and may reenter this module. No entry draws `Random`.
 //!
 //! Every entry builds one [`Ctx`] over the immutable process-lifetime tables and holds the
-//! game-state mutex; Rust holds no reference to native state across a call, and every
-//! `CommandCost` pointer is a distinct live native object for the synchronous call.
+//! game-state mutex; Rust holds no reference to native state across a call.
 #![allow(
     unsafe_code,
     clippy::too_many_lines,
-    reason = "the native command tables, cost slots and train records; the original's long command bodies"
+    reason = "the native command tables and train records; the original's long command bodies"
 )]
 
 pub(crate) mod draw;
@@ -24,7 +22,7 @@ pub(crate) mod draw;
 use crate::autoslope::autoslope_check_for_entrance_edge;
 use crate::bitmath_func::{has_bit, has_exactly_one_bit, kill_first_bit, set_bit8, toggle_bit8};
 use crate::command::{PostedCommand, with_costs};
-use crate::command_type::{DoCommandFlag, DoCommandFlags};
+use crate::command_type::{CommandCost, DoCommandFlag, DoCommandFlags};
 use crate::company_base::CompanyInfrastructure;
 use crate::company_func::{current_company, set_current_company};
 use crate::company_gui::dirty_company_infrastructure_windows;
@@ -54,7 +52,7 @@ use crate::rail_yapf::yapf_notify_track_layout_change;
 use crate::road::road_no_level_crossing;
 use crate::road_map::{MakeRoadCrossing, MakeRoadNormal};
 use crate::road_type::{DisallowedRoadDirections, RoadBits, RoadTramType, RoadType};
-use crate::services::{CommandCost, CommandCostServices, CommandServices, Cost, Services};
+use crate::services::{CommandServices, Services};
 use crate::services_assert::{native_assert, not_reached, shared};
 use crate::settings_type::settings_game;
 use crate::signal_func::{signal_against_trackdir, signal_along_trackdir, signal_on_track};
@@ -126,7 +124,6 @@ crate::abi::service_table! {
     /// the table.
     "OpenTTDRailCommandServices" ["rail_command"] => pub struct RailCommandServices {
         pub command: *const CommandServices,
-        pub cost: *const CommandCostServices,
         pub shared: *const Services,
         /// The train table, for the reservation and level crossing owners.
         pub train: *const crate::train::Leaves,
@@ -218,9 +215,9 @@ command_args!(CMD_BUILD_SINGLE_RAIL: CmdBuildSingleRail {
 });
 
 impl PostedCommand for CmdBuildSingleRail {
-    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+    fn proc(&self, out: &mut CommandCost, flags: DoCommandFlags) -> Self::Results {
         let x = Ctx::of_tables();
-        with_costs(out.1, |[ret, other]| {
+        with_costs(|[ret, other]| {
             x.cmd_build_single_rail(out, ret, other, flags, *self);
         });
     }
@@ -238,9 +235,9 @@ pub struct CmdRemoveSingleRail {
 command_args!(CMD_REMOVE_SINGLE_RAIL: CmdRemoveSingleRail { tile, track });
 
 impl PostedCommand for CmdRemoveSingleRail {
-    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+    fn proc(&self, out: &mut CommandCost, flags: DoCommandFlags) -> Self::Results {
         let x = Ctx::of_tables();
-        with_costs(out.1, |[ret]| {
+        with_costs(|[ret]| {
             x.cmd_remove_single_rail(out, ret, flags, *self);
         });
     }
@@ -280,9 +277,9 @@ pub struct CmdBuildTrainDepot {
 command_args!(CMD_BUILD_TRAIN_DEPOT: CmdBuildTrainDepot { tile, railtype, dir });
 
 impl PostedCommand for CmdBuildTrainDepot {
-    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+    fn proc(&self, out: &mut CommandCost, flags: DoCommandFlags) -> Self::Results {
         let x = Ctx::of_tables();
-        with_costs(out.1, |[ret]| {
+        with_costs(|[ret]| {
             x.cmd_build_train_depot(out, ret, flags, *self);
         });
     }
@@ -323,9 +320,9 @@ command_args!(CMD_BUILD_SINGLE_SIGNAL: CmdBuildSingleSignal {
 });
 
 impl PostedCommand for CmdBuildSingleSignal {
-    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+    fn proc(&self, out: &mut CommandCost, flags: DoCommandFlags) -> Self::Results {
         let x = Ctx::of_tables();
-        with_costs(out.1, |[ret]| {
+        with_costs(|[ret]| {
             x.cmd_build_single_signal(out, ret, flags, *self);
         });
     }
@@ -388,9 +385,9 @@ command_args!(CMD_BUILD_SIGNAL_TRACK: CmdBuildSignalTrack {
 });
 
 impl PostedCommand for CmdBuildSignalTrack {
-    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+    fn proc(&self, out: &mut CommandCost, flags: DoCommandFlags) -> Self::Results {
         let x = Ctx::of_tables();
-        with_costs(out.1, |[last_error, ret]| {
+        with_costs(|[last_error, ret]| {
             x.cmd_build_signal_track(out, last_error, ret, flags, *self);
         });
     }
@@ -412,9 +409,9 @@ pub struct CmdRemoveSignalTrack {
 command_args!(CMD_REMOVE_SIGNAL_TRACK: CmdRemoveSignalTrack { tile, end_tile, track, autofill });
 
 impl PostedCommand for CmdRemoveSignalTrack {
-    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+    fn proc(&self, out: &mut CommandCost, flags: DoCommandFlags) -> Self::Results {
         let x = Ctx::of_tables();
-        with_costs(out.1, |[last_error, ret]| {
+        with_costs(|[last_error, ret]| {
             x.cmd_remove_signal_track(out, last_error, ret, flags, *self);
         });
     }
@@ -432,7 +429,7 @@ pub struct CmdRemoveSingleSignal {
 command_args!(CMD_REMOVE_SINGLE_SIGNAL: CmdRemoveSingleSignal { tile, track });
 
 impl PostedCommand for CmdRemoveSingleSignal {
-    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+    fn proc(&self, out: &mut CommandCost, flags: DoCommandFlags) -> Self::Results {
         let x = Ctx::of_tables();
         x.cmd_remove_single_signal(out, flags, *self);
     }
@@ -454,9 +451,9 @@ pub struct CmdConvertRail {
 command_args!(CMD_CONVERT_RAIL: CmdConvertRail { tile, area_start, totype, diagonal });
 
 impl PostedCommand for CmdConvertRail {
-    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+    fn proc(&self, out: &mut CommandCost, flags: DoCommandFlags) -> Self::Results {
         let x = Ctx::of_tables();
-        with_costs(out.1, |[error, ret]| {
+        with_costs(|[error, ret]| {
             x.cmd_convert_rail(out, error, ret, flags, *self);
         });
     }
@@ -476,7 +473,7 @@ pub struct CmdRemoveRailroadTrack {
 command_args!(CMD_REMOVE_RAILROAD_TRACK: CmdRemoveRailroadTrack { end_tile, start_tile, track });
 
 impl PostedCommand for CmdRemoveRailroadTrack {
-    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+    fn proc(&self, out: &mut CommandCost, flags: DoCommandFlags) -> Self::Results {
         let args = RailTrackHelper {
             tile: self.start_tile,
             end_tile: self.end_tile,
@@ -487,7 +484,7 @@ impl PostedCommand for CmdRemoveRailroadTrack {
             fail_on_obstacle: false,
         };
         let x = Ctx::of_tables();
-        with_costs(out.1, |[last_error, ret]| {
+        with_costs(|[last_error, ret]| {
             x.cmd_rail_track_helper(out, last_error, ret, flags, args);
         });
     }
@@ -515,7 +512,7 @@ command_args!(CMD_BUILD_RAILROAD_TRACK: CmdBuildRailroadTrack {
 });
 
 impl PostedCommand for CmdBuildRailroadTrack {
-    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+    fn proc(&self, out: &mut CommandCost, flags: DoCommandFlags) -> Self::Results {
         let args = RailTrackHelper {
             tile: self.start_tile,
             end_tile: self.end_tile,
@@ -526,7 +523,7 @@ impl PostedCommand for CmdBuildRailroadTrack {
             fail_on_obstacle: self.fail_on_obstacle,
         };
         let x = Ctx::of_tables();
-        with_costs(out.1, |[last_error, ret]| {
+        with_costs(|[last_error, ret]| {
             x.cmd_rail_track_helper(out, last_error, ret, flags, args);
         });
     }
@@ -555,25 +552,28 @@ struct TestAutoslopeOnRailTile {
 struct Ctx<'a> {
     s: &'a RailCommandServices,
     shared: &'a Services,
-    cost: &'a CommandCostServices,
     command: &'a CommandServices,
     train: &'a crate::train::Leaves,
     world: World<'a>,
     pbs: Pbs<'a>,
 }
-impl<'a> Ctx<'a> {
+impl Ctx<'_> {
     /// # Safety
     /// The table and its nested tables are valid for the synchronous call.
     unsafe fn new(s: *const RailCommandServices) -> Self {
         // SAFETY: native immutable process-lifetime tables.
         let s = unsafe { &*s };
+        // SAFETY: native immutable process-lifetime shared table.
         let shared = unsafe { &*s.shared };
+        // SAFETY: native immutable process-lifetime command table.
+        let command = unsafe { &*s.command };
+        // SAFETY: native immutable process-lifetime train table.
+        let train = unsafe { &*s.train };
         Self {
             s,
             shared,
-            cost: unsafe { &*s.cost },
-            command: unsafe { &*s.command },
-            train: unsafe { &*s.train },
+            command,
+            train,
             world: World::new(shared),
             pbs: Pbs::acquire(shared),
         }
@@ -583,16 +583,8 @@ impl<'a> Ctx<'a> {
         // SAFETY: The tables live for the process.
         unsafe { Self::new(crate::command_post::tile_owners().rail) }
     }
-    /// A native `CommandCost` local to the call of `body`.
-    fn with_cost<T>(&self, body: impl for<'c> FnOnce(Cost<'c>) -> T) -> T {
-        // SAFETY: the result lives only for the synchronous body.
-        unsafe { crate::command::with_cost(self.cost, body) }
-    }
     fn map(&self) -> Map {
         self.world.dimensions
-    }
-    fn c(&self, cost: *mut CommandCost) -> Cost<'a> {
-        Cost(cost, self.cost)
     }
     /// The signal buffer over this entry's tables.
     fn signals(&self) -> crate::signal::Signals<'_> {
@@ -615,105 +607,98 @@ impl<'a> Ctx<'a> {
         mark_tile_dirty_by_tile(self.shared, tile);
     }
     /// `Command<CMD_LANDSCAPE_CLEAR>::Do(flags, tile)` into `out`.
-    fn landscape_clear(&self, out: Cost<'_>, flags: DoCommandFlags, tile: TileIndex) {
-        crate::landscape_cmd::clear_command(self.command, out.0, tile, flags);
+    fn landscape_clear(&self, out: &mut CommandCost, flags: DoCommandFlags, tile: TileIndex) {
+        crate::landscape_cmd::clear_command(self.command, out, tile, flags);
     }
     /// A nested `Command<...>::Do(flags, tile, ...)` running `body` with the nested
-    /// command's flags.
+    /// command's cost and flags.
     fn nested(
         &self,
-        out: Cost<'_>,
+        out: &mut CommandCost,
         tile: TileIndex,
         flags: DoCommandFlags,
-        body: impl FnMut(DoCommandFlags),
+        body: impl FnMut(&mut CommandCost, DoCommandFlags),
     ) {
         crate::command::command_do(self.command, out, tile, flags, body);
     }
     /// `Command<CMD_BUILD_SINGLE_RAIL>::Do(flags, ...)` into `out`.
     fn build_single_rail_command(
         &self,
-        out: Cost<'_>,
+        out: &mut CommandCost,
         flags: DoCommandFlags,
         args: CmdBuildSingleRail,
     ) {
-        // SAFETY: the scratch results live only for the synchronous nested command.
-        unsafe {
-            crate::command::with_cost(self.cost, |ret| {
-                crate::command::with_cost(self.cost, |other| {
-                    self.nested(out, args.tile, flags, |flags| {
-                        self.cmd_build_single_rail(out, ret, other, flags, args);
-                    });
+        crate::command::with_cost(|ret| {
+            crate::command::with_cost(|other| {
+                self.nested(out, args.tile, flags, |out, flags| {
+                    self.cmd_build_single_rail(out, ret, other, flags, args);
                 });
             });
-        }
+        });
     }
     /// `Command<CMD_REMOVE_SINGLE_RAIL>::Do(flags, ...)` into `out`.
     fn remove_single_rail_command(
         &self,
-        out: Cost<'_>,
+        out: &mut CommandCost,
         flags: DoCommandFlags,
         args: CmdRemoveSingleRail,
     ) {
-        // SAFETY: the scratch result lives only for the synchronous nested command.
-        unsafe {
-            crate::command::with_cost(self.cost, |ret| {
-                self.nested(out, args.tile, flags, |flags| {
-                    self.cmd_remove_single_rail(out, ret, flags, args);
-                });
+        crate::command::with_cost(|ret| {
+            self.nested(out, args.tile, flags, |out, flags| {
+                self.cmd_remove_single_rail(out, ret, flags, args);
             });
-        }
+        });
     }
     /// `Command<CMD_BUILD_SINGLE_SIGNAL>::Do(flags, ...)` into `out`.
     fn build_single_signal_command(
         &self,
-        out: Cost<'_>,
+        out: &mut CommandCost,
         flags: DoCommandFlags,
         args: CmdBuildSingleSignal,
     ) {
-        // SAFETY: the scratch result lives only for the synchronous nested command.
-        unsafe {
-            crate::command::with_cost(self.cost, |ret| {
-                self.nested(out, args.tile, flags, |flags| {
-                    self.cmd_build_single_signal(out, ret, flags, args);
-                });
+        crate::command::with_cost(|ret| {
+            self.nested(out, args.tile, flags, |out, flags| {
+                self.cmd_build_single_signal(out, ret, flags, args);
             });
-        }
+        });
     }
     /// `Command<CMD_REMOVE_SINGLE_SIGNAL>::Do(flags, ...)` into `out`.
     fn remove_single_signal_command(
         &self,
-        out: Cost<'_>,
+        out: &mut CommandCost,
         flags: DoCommandFlags,
         args: CmdRemoveSingleSignal,
     ) {
-        self.nested(out, args.tile, flags, |flags| {
+        self.nested(out, args.tile, flags, |out, flags| {
             self.cmd_remove_single_signal(out, flags, args);
         });
     }
     /// `Command<CMD_CONVERT_RAIL>::Do(flags, ...)` into `out`.
-    fn convert_rail_command(&self, out: Cost<'_>, flags: DoCommandFlags, args: CmdConvertRail) {
-        // SAFETY: the scratch results live only for the synchronous nested command.
-        unsafe {
-            crate::command::with_cost(self.cost, |error| {
-                crate::command::with_cost(self.cost, |ret| {
-                    self.nested(out, args.tile, flags, |flags| {
-                        self.cmd_convert_rail(out, error, ret, flags, args);
-                    });
+    fn convert_rail_command(
+        &self,
+        out: &mut CommandCost,
+        flags: DoCommandFlags,
+        args: CmdConvertRail,
+    ) {
+        crate::command::with_cost(|error| {
+            crate::command::with_cost(|ret| {
+                self.nested(out, args.tile, flags, |out, flags| {
+                    self.cmd_convert_rail(out, error, ret, flags, args);
                 });
             });
-        }
+        });
     }
 
     /// `EnsureNoTrainOnTrack`: tests if a vehicle interacts with the specified track.
     /// All track bits interact except parallel `TRACK_BIT_HORZ` or `TRACK_BIT_VERT`.
     /// Writes a succeeded command (no train found), or a failed command (a train was found).
-    fn ensure_no_train_on_track(&self, out: Cost<'_>, tile: TileIndex, track: Track) {
+    fn ensure_no_train_on_track(&self, out: &mut CommandCost, tile: TileIndex, track: Track) {
         let rail_bits = track_to_track_bits(track);
-        self.command.no_train(out.0, tile, rail_bits);
+        self.command.no_train(out, tile, rail_bits);
     }
 
     /// `CheckTrackCombination`: check that the new track bits may be built.
-    fn check_track_combination(&self, out: Cost<'_>, tile: TileIndex, to_build: TrackBits) {
+    fn check_track_combination(&self, out: &mut CommandCost, tile: TileIndex, to_build: TrackBits) {
         if !self.world.is_plain_rail(tile) {
             return out.error(STR_ERROR_IMPOSSIBLE_TRACK_COMBINATION);
         }
@@ -737,7 +722,7 @@ impl<'a> Ctx<'a> {
     /// the cost of building the foundation. `tile` is used for the water test.
     fn check_rail_slope(
         &self,
-        out: Cost<'_>,
+        out: &mut CommandCost,
         tileh: Slope,
         rail_bits: TrackBits,
         existing: TrackBits,
@@ -775,9 +760,9 @@ impl<'a> Ctx<'a> {
     /// `CmdBuildSingleRail`: build a single piece of rail.
     fn cmd_build_single_rail(
         &self,
-        cost: Cost<'_>,
-        ret: Cost<'_>,
-        ret_remove_signals: Cost<'_>,
+        cost: &mut CommandCost,
+        ret: &mut CommandCost,
+        ret_remove_signals: &mut CommandCost,
         flags: DoCommandFlags,
         args: CmdBuildSingleRail,
     ) {
@@ -895,7 +880,7 @@ impl<'a> Ctx<'a> {
                         let bits = self.world.get_track_bits(tile);
                         self.world.set_track_bits(tile, bits | trackbit);
                         let owner = self.world.owner(tile);
-                        let infrastructure = CompanyInfrastructure::get(self.shared, owner);
+                        let infrastructure = CompanyInfrastructure::get(owner);
                         // SAFETY: the company is live and serialized; the rail type indexes
                         // its infrastructure array.
                         unsafe {
@@ -932,7 +917,7 @@ impl<'a> Ctx<'a> {
                         }
                     }
 
-                    self.command.no_vehicle(ret.0, tile);
+                    self.command.no_vehicle(ret, tile);
                     if ret.failed() {
                         return cost.take(ret);
                     }
@@ -979,10 +964,11 @@ impl<'a> Ctx<'a> {
                                 self.world.get_road_owner(tile, RoadTramType::RTT_TRAM);
                             /* Disallow breaking end-of-line of someone else
                              * so trams can still reverse on this tile. */
-                            if crate::company_base::is_valid_id(self.shared, tram_owner)
+                            if crate::company_base::is_valid_id(tram_owner)
                                 && has_exactly_one_bit(tram.to_underlying())
                             {
-                                ret.ownership(self.command, tram_owner, TileIndex::INVALID_TILE);
+                                self.command
+                                    .ownership(ret, tram_owner, TileIndex::INVALID_TILE);
                                 if ret.failed() {
                                     return cost.take(ret);
                                 }
@@ -1047,19 +1033,19 @@ impl<'a> Ctx<'a> {
                                 // index its infrastructure arrays.
                                 unsafe {
                                     CompanyInfrastructure::add_rail(
-                                        CompanyInfrastructure::get(self.shared, current_company()),
+                                        CompanyInfrastructure::get(current_company()),
                                         railtype,
                                         LEVELCROSSING_TRACKBIT_FACTOR,
                                     );
                                 }
                                 dirty_company_infrastructure_windows(current_company());
                                 if num_new_road_pieces > 0
-                                    && crate::company_base::is_valid_id(self.shared, road_owner)
+                                    && crate::company_base::is_valid_id(road_owner)
                                 {
                                     // SAFETY: as above.
                                     unsafe {
                                         CompanyInfrastructure::add_road(
-                                            CompanyInfrastructure::get(self.shared, road_owner),
+                                            CompanyInfrastructure::get(road_owner),
                                             roadtype_road,
                                             num_new_road_pieces,
                                         );
@@ -1067,12 +1053,12 @@ impl<'a> Ctx<'a> {
                                     dirty_company_infrastructure_windows(road_owner);
                                 }
                                 if num_new_tram_pieces > 0
-                                    && crate::company_base::is_valid_id(self.shared, tram_owner)
+                                    && crate::company_base::is_valid_id(tram_owner)
                                 {
                                     // SAFETY: as above.
                                     unsafe {
                                         CompanyInfrastructure::add_road(
-                                            CompanyInfrastructure::get(self.shared, tram_owner),
+                                            CompanyInfrastructure::get(tram_owner),
                                             roadtype_tram,
                                             num_new_tram_pieces,
                                         );
@@ -1134,7 +1120,7 @@ impl<'a> Ctx<'a> {
                 // infrastructure array.
                 unsafe {
                     CompanyInfrastructure::add_rail(
-                        CompanyInfrastructure::get(self.shared, current_company()),
+                        CompanyInfrastructure::get(current_company()),
                         railtype,
                         1,
                     );
@@ -1156,8 +1142,8 @@ impl<'a> Ctx<'a> {
     /// `CmdRemoveSingleRail`: remove a single piece of track.
     fn cmd_remove_single_rail(
         &self,
-        cost: Cost<'_>,
-        ret: Cost<'_>,
+        cost: &mut CommandCost,
+        ret: &mut CommandCost,
         flags: DoCommandFlags,
         args: CmdRemoveSingleRail,
     ) {
@@ -1194,7 +1180,7 @@ impl<'a> Ctx<'a> {
                 }
 
                 if !flags.test(DoCommandFlag::Bankrupt) {
-                    self.command.no_vehicle(ret.0, tile);
+                    self.command.no_vehicle(ret, tile);
                     if ret.failed() {
                         return cost.take(ret);
                     }
@@ -1222,7 +1208,7 @@ impl<'a> Ctx<'a> {
                     // infrastructure array.
                     unsafe {
                         CompanyInfrastructure::add_rail(
-                            CompanyInfrastructure::get(self.shared, owner),
+                            CompanyInfrastructure::get(owner),
                             self.world.get_rail_type(tile),
                             LEVELCROSSING_TRACKBIT_FACTOR.wrapping_neg(),
                         );
@@ -1291,7 +1277,7 @@ impl<'a> Ctx<'a> {
 
                     owner = self.world.owner(tile);
 
-                    let infrastructure = CompanyInfrastructure::get(self.shared, owner);
+                    let infrastructure = CompanyInfrastructure::get(owner);
                     // SAFETY: the company is live and serialized; the rail type indexes its
                     // infrastructure array.
                     unsafe {
@@ -1339,7 +1325,7 @@ impl<'a> Ctx<'a> {
 
         if flags.test(DoCommandFlag::Execute) {
             /* if we got that far, 'owner' variable is set correctly */
-            native_assert!(crate::company_base::is_valid_id(self.shared, owner));
+            native_assert!(crate::company_base::is_valid_id(owner));
 
             self.mark_tile_dirty_by_tile(tile);
             if crossing {
@@ -1429,9 +1415,9 @@ impl<'a> Ctx<'a> {
     /// `CmdRailTrackHelper`: build or remove a stretch of railroad tracks.
     fn cmd_rail_track_helper(
         &self,
-        total_cost: Cost<'_>,
-        last_error: Cost<'_>,
-        ret: Cost<'_>,
+        total_cost: &mut CommandCost,
+        last_error: &mut CommandCost,
+        ret: &mut CommandCost,
         flags: DoCommandFlags,
         args: RailTrackHelper,
     ) {
@@ -1537,8 +1523,8 @@ impl<'a> Ctx<'a> {
     /// "Flat land required" and "land sloped in wrong direction".
     fn cmd_build_train_depot(
         &self,
-        cost: Cost<'_>,
-        ret: Cost<'_>,
+        cost: &mut CommandCost,
+        ret: &mut CommandCost,
         flags: DoCommandFlags,
         args: CmdBuildTrainDepot,
     ) {
@@ -1584,7 +1570,7 @@ impl<'a> Ctx<'a> {
                 return cost.zero();
             }
 
-            self.command.no_vehicle(ret.0, tile);
+            self.command.no_vehicle(ret, tile);
             if ret.failed() {
                 return cost.take(ret);
             }
@@ -1622,7 +1608,7 @@ impl<'a> Ctx<'a> {
                 // infrastructure array.
                 unsafe {
                     CompanyInfrastructure::add_rail(
-                        CompanyInfrastructure::get(self.shared, current_company()),
+                        CompanyInfrastructure::get(current_company()),
                         railtype,
                         1,
                     );
@@ -1649,14 +1635,10 @@ impl<'a> Ctx<'a> {
     ///
     /// The original's to-do: p2 should be replaced by two bits for "along" and "against"
     /// the track.
-    #[allow(
-        clippy::cast_possible_truncation,
-        reason = "SetPresentSignals and SetSignalStates take the uint the original computes"
-    )]
     fn cmd_build_single_signal(
         &self,
-        cost: Cost<'_>,
-        ret: Cost<'_>,
+        cost: &mut CommandCost,
+        ret: &mut CommandCost,
         flags: DoCommandFlags,
         args: CmdBuildSingleSignal,
     ) {
@@ -1768,7 +1750,7 @@ impl<'a> Ctx<'a> {
             self.world.set_signal_variant(tile, track, sigvar);
         }
 
-        let infrastructure = CompanyInfrastructure::get(self.shared, self.world.owner(tile));
+        let infrastructure = CompanyInfrastructure::get(self.world.owner(tile));
         /* Subtract old signal infrastructure count. */
         // SAFETY: the company is live and serialized.
         unsafe {
@@ -1890,7 +1872,7 @@ impl<'a> Ctx<'a> {
                     .to_underlying(),
                 track.to_underlying(),
             ) && {
-                self.command.no_vehicle(ret.0, tile);
+                self.command.no_vehicle(ret, tile);
                 ret.succeeded()
             };
             self.world.set_signal_states(
@@ -2010,9 +1992,9 @@ impl<'a> Ctx<'a> {
     /// builder/remover.
     fn cmd_build_signal_track(
         &self,
-        total_cost: Cost<'_>,
-        last_error: Cost<'_>,
-        ret: Cost<'_>,
+        total_cost: &mut CommandCost,
+        last_error: &mut CommandCost,
+        ret: &mut CommandCost,
         flags: DoCommandFlags,
         args: CmdBuildSignalTrack,
     ) {
@@ -2035,9 +2017,9 @@ impl<'a> Ctx<'a> {
     /// builder/remover.
     fn cmd_remove_signal_track(
         &self,
-        total_cost: Cost<'_>,
-        last_error: Cost<'_>,
-        ret: Cost<'_>,
+        total_cost: &mut CommandCost,
+        last_error: &mut CommandCost,
+        ret: &mut CommandCost,
         flags: DoCommandFlags,
         args: CmdRemoveSignalTrack,
     ) {
@@ -2059,9 +2041,9 @@ impl<'a> Ctx<'a> {
     /// `CmdSignalTrackHelper`: build many signals by dragging; `AutoSignals`.
     fn cmd_signal_track_helper(
         &self,
-        total_cost: Cost<'_>,
-        last_error: Cost<'_>,
-        ret: Cost<'_>,
+        total_cost: &mut CommandCost,
+        last_error: &mut CommandCost,
+        ret: &mut CommandCost,
         flags: DoCommandFlags,
         args: SignalTrackHelper,
     ) {
@@ -2368,13 +2350,9 @@ impl<'a> Ctx<'a> {
     }
 
     /// `CmdRemoveSingleSignal`: remove signals.
-    #[allow(
-        clippy::cast_possible_truncation,
-        reason = "SetPresentSignals takes the uint the original computes"
-    )]
     fn cmd_remove_single_signal(
         &self,
-        cost: Cost<'_>,
+        cost: &mut CommandCost,
         flags: DoCommandFlags,
         args: CmdRemoveSingleSignal,
     ) {
@@ -2433,7 +2411,7 @@ impl<'a> Ctx<'a> {
             // SAFETY: the company is live and serialized.
             unsafe {
                 CompanyInfrastructure::add_signal(
-                    CompanyInfrastructure::get(self.shared, self.world.owner(tile)),
+                    CompanyInfrastructure::get(self.world.owner(tile)),
                     self.world
                         .get_present_signals(tile)
                         .count_ones()
@@ -2447,7 +2425,7 @@ impl<'a> Ctx<'a> {
             // SAFETY: as above.
             unsafe {
                 CompanyInfrastructure::add_signal(
-                    CompanyInfrastructure::get(self.shared, self.world.owner(tile)),
+                    CompanyInfrastructure::get(self.world.owner(tile)),
                     self.world.get_present_signals(tile).count_ones(),
                 );
             }
@@ -2481,9 +2459,9 @@ impl<'a> Ctx<'a> {
     /// monorail/maglev easily or vice-versa.
     fn cmd_convert_rail(
         &self,
-        cost: Cost<'_>,
-        error: Cost<'_>,
-        ret: Cost<'_>,
+        cost: &mut CommandCost,
+        error: &mut CommandCost,
+        ret: &mut CommandCost,
         flags: DoCommandFlags,
         args: CmdConvertRail,
     ) {
@@ -2577,9 +2555,9 @@ impl<'a> Ctx<'a> {
                     if !is_compatible_rail(r#type, totype) {
                         if self.world.is_plain_rail_tile(tile) {
                             self.command
-                                .no_train(ret.0, tile, self.world.get_track_bits(tile));
+                                .no_train(ret, tile, self.world.get_track_bits(tile));
                         } else {
-                            self.command.no_vehicle(ret.0, tile);
+                            self.command.no_vehicle(ret, tile);
                         }
                         if ret.failed() {
                             error.take(ret);
@@ -2608,7 +2586,7 @@ impl<'a> Ctx<'a> {
                             || !self.world.is_station_tile_blocked(tile)
                         {
                             let owner = self.world.owner(tile);
-                            let c = CompanyInfrastructure::get(self.shared, owner);
+                            let c = CompanyInfrastructure::get(owner);
                             let mut num_pieces = if self.world.is_level_crossing_tile(tile) {
                                 LEVELCROSSING_TRACKBIT_FACTOR
                             } else {
@@ -2719,7 +2697,7 @@ impl<'a> Ctx<'a> {
 
                         /* When not converting rail <-> el. rail, any vehicle cannot be in tunnel/bridge */
                         if !is_compatible_rail(self.world.get_rail_type(tile), totype) {
-                            self.command.wormhole_free(ret.0, tile, endtile, None);
+                            self.command.wormhole_free(ret, tile, endtile, None);
                             if ret.failed() {
                                 error.take(ret);
                                 break 'tile;
@@ -2750,7 +2728,7 @@ impl<'a> Ctx<'a> {
                             .wrapping_add(2)
                             .wrapping_mul(crate::economy_type::TUNNELBRIDGE_TRACKBIT_FACTOR);
                             let owner = self.world.owner(tile);
-                            let c = CompanyInfrastructure::get(self.shared, owner);
+                            let c = CompanyInfrastructure::get(owner);
                             // SAFETY: the company is live and serialized; the rail types
                             // index its infrastructure array.
                             unsafe {
@@ -2837,7 +2815,7 @@ impl<'a> Ctx<'a> {
     }
 
     /// `RemoveTrainDepot`.
-    fn remove_train_depot(&self, cost: Cost<'_>, tile: TileIndex, flags: DoCommandFlags) {
+    fn remove_train_depot(&self, cost: &mut CommandCost, tile: TileIndex, flags: DoCommandFlags) {
         if current_company() != Owner::OWNER_WATER {
             cost.tile_ownership(self.command, tile);
             if cost.failed() {
@@ -2845,7 +2823,7 @@ impl<'a> Ctx<'a> {
             }
         }
 
-        self.command.no_vehicle(cost.0, tile);
+        self.command.no_vehicle(cost, tile);
         if cost.failed() {
             return;
         }
@@ -2869,7 +2847,7 @@ impl<'a> Ctx<'a> {
             // infrastructure array.
             unsafe {
                 CompanyInfrastructure::add_rail(
-                    CompanyInfrastructure::get(self.shared, owner),
+                    CompanyInfrastructure::get(owner),
                     self.world.get_rail_type(tile),
                     1_u32.wrapping_neg(),
                 );
@@ -2891,8 +2869,8 @@ impl<'a> Ctx<'a> {
     /// `ClearTile_Track`.
     fn clear_tile_track(
         &self,
-        cost: Cost<'_>,
-        ret: Cost<'_>,
+        cost: &mut CommandCost,
+        ret: &mut CommandCost,
         tile: TileIndex,
         flags: DoCommandFlags,
     ) {
@@ -2935,9 +2913,9 @@ impl<'a> Ctx<'a> {
                  * Same holds for non-companies clearing the tile, e.g. disasters. */
                 if water_ground
                     && !flags.test(DoCommandFlag::Bankrupt)
-                    && crate::company_base::is_valid_id(self.shared, current_company())
+                    && crate::company_base::is_valid_id(current_company())
                 {
-                    self.command.no_vehicle(ret.0, tile);
+                    self.command.no_vehicle(ret, tile);
                     if ret.failed() {
                         return cost.take(ret);
                     }
@@ -2959,7 +2937,7 @@ impl<'a> Ctx<'a> {
     /// `ChangeTileOwner_Track`; `ret` receives the discarded clear result.
     fn change_tile_owner_track(
         &self,
-        ret: Cost<'_>,
+        ret: &mut CommandCost,
         tile: TileIndex,
         old_owner: Owner,
         new_owner: Owner,
@@ -2982,8 +2960,8 @@ impl<'a> Ctx<'a> {
                 num_pieces = pieces(self.world.get_track_bits(tile));
             }
             let rt = self.world.get_rail_type(tile);
-            let old_infrastructure = CompanyInfrastructure::get(self.shared, old_owner);
-            let new_infrastructure = CompanyInfrastructure::get(self.shared, new_owner);
+            let old_infrastructure = CompanyInfrastructure::get(old_owner);
+            let new_infrastructure = CompanyInfrastructure::get(new_owner);
             // SAFETY: both companies are live and serialized; the rail type indexes their
             // infrastructure arrays.
             unsafe {
@@ -3005,7 +2983,7 @@ impl<'a> Ctx<'a> {
     }
 
     /// `TestAutoslopeOnRailTile`: tests if autoslope is allowed.
-    fn test_autoslope_on_rail_tile(&self, cost: Cost<'_>, args: TestAutoslopeOnRailTile) {
+    fn test_autoslope_on_rail_tile(&self, cost: &mut CommandCost, args: TestAutoslopeOnRailTile) {
         let TestAutoslopeOnRailTile {
             tile,
             flags,
@@ -3076,7 +3054,7 @@ impl<'a> Ctx<'a> {
     /// `TerraformTile_Track`.
     fn terraform_tile_track(
         &self,
-        cost: Cost<'_>,
+        cost: &mut CommandCost,
         tile: TileIndex,
         flags: DoCommandFlags,
         z_new: i32,
@@ -3170,7 +3148,12 @@ impl<'a> Ctx<'a> {
     }
 
     /// `CheckBuildAbove_Track`.
-    fn check_build_above_track(&self, cost: Cost<'_>, tile: TileIndex, flags: DoCommandFlags) {
+    fn check_build_above_track(
+        &self,
+        cost: &mut CommandCost,
+        tile: TileIndex,
+        flags: DoCommandFlags,
+    ) {
         if self.world.is_plain_rail(tile) {
             return cost.zero();
         }
@@ -3201,7 +3184,7 @@ impl<'a> Ctx<'a> {
             if to_remove != TrackBits::TRACK_BIT_NONE {
                 let cur_company = current_company();
                 set_current_company(Owner::OWNER_WATER);
-                flooded = self.with_cost(|ret| {
+                flooded = crate::command::with_cost(|ret| {
                     self.remove_single_rail_command(
                         ret,
                         DoCommandFlags::from_element(DoCommandFlag::Execute),
@@ -3261,7 +3244,7 @@ pub(crate) fn flood_halftile(s: &RailCommandServices, t: TileIndex) -> bool {
 /// The table and its nested tables are valid for the synchronous call.
 pub(crate) unsafe fn remove_single_rail_command(
     s: *const RailCommandServices,
-    out: Cost<'_>,
+    out: &mut CommandCost,
     flags: DoCommandFlags,
     args: CmdRemoveSingleRail,
 ) {
@@ -3271,56 +3254,55 @@ pub(crate) unsafe fn remove_single_rail_command(
 }
 /// `ClearTile_Track`.
 /// # Safety
-/// The tables are valid and `cost` and `ret` are distinct live native results for the
-/// synchronous call.
+/// The tables are valid for the synchronous call.
 pub(crate) unsafe fn clear_tile_track(
     s: *const RailCommandServices,
-    cost: *mut CommandCost,
-    ret: *mut CommandCost,
+    cost: &mut CommandCost,
+    ret: &mut CommandCost,
     tile: TileIndex,
     flags: DoCommandFlags,
 ) {
     let x = unsafe { Ctx::new(s) };
-    x.clear_tile_track(x.c(cost), x.c(ret), tile, flags);
+    x.clear_tile_track(cost, ret, tile, flags);
 }
 /// `ChangeTileOwner_Track`; `ret` receives the discarded clear result.
 /// # Safety
-/// The tables are valid and `ret` is a live native result for the synchronous call.
+/// The tables are valid for the synchronous call.
 pub(crate) unsafe fn change_tile_owner_track(
     s: *const RailCommandServices,
-    ret: *mut CommandCost,
+    ret: &mut CommandCost,
     tile: TileIndex,
     old_owner: Owner,
     new_owner: Owner,
 ) {
     let x = unsafe { Ctx::new(s) };
-    x.change_tile_owner_track(x.c(ret), tile, old_owner, new_owner);
+    x.change_tile_owner_track(ret, tile, old_owner, new_owner);
 }
 /// `TerraformTile_Track`.
 /// # Safety
-/// The tables are valid and `cost` is a live native result for the synchronous call.
+/// The tables are valid for the synchronous call.
 pub(crate) unsafe fn terraform_tile_track(
     s: *const RailCommandServices,
-    cost: *mut CommandCost,
+    cost: &mut CommandCost,
     tile: TileIndex,
     flags: DoCommandFlags,
     z_new: i32,
     tileh_new: Slope,
 ) {
     let x = unsafe { Ctx::new(s) };
-    x.terraform_tile_track(x.c(cost), tile, flags, z_new, tileh_new);
+    x.terraform_tile_track(cost, tile, flags, z_new, tileh_new);
 }
 /// `CheckBuildAbove_Track`.
 /// # Safety
-/// The tables are valid and `cost` is a live native result for the synchronous call.
+/// The tables are valid for the synchronous call.
 pub(crate) unsafe fn check_build_above_track(
     s: *const RailCommandServices,
-    cost: *mut CommandCost,
+    cost: &mut CommandCost,
     tile: TileIndex,
     flags: DoCommandFlags,
 ) {
     let x = unsafe { Ctx::new(s) };
-    x.check_build_above_track(x.c(cost), tile, flags);
+    x.check_build_above_track(cost, tile, flags);
 }
 
 /// `GetTileDesc_Track`.

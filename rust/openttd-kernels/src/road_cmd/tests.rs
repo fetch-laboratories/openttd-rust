@@ -8,7 +8,7 @@
 //! `Command<CMD_BUILD_ROAD>::Do` as another command nests it: the tiles it refuses before the
 //! command runs, and the money it asks for.
 use super::{CmdBuildRoad, Ctx};
-use crate::command_type::{DoCommandFlag, DoCommandFlags};
+use crate::command_type::{CommandCost, DoCommandFlag, DoCommandFlags};
 use crate::company::testing::set_price;
 use crate::economy_type::Price;
 use crate::landscape_cmd::fixture::Commands;
@@ -17,7 +17,7 @@ use crate::strings_type::StringID;
 use crate::table::strings::{
     STR_ERROR_NOT_ENOUGH_CASH_REQUIRES_CURRENCY, STR_ERROR_OFF_EDGE_OF_MAP,
 };
-use crate::test_kit::{FakeCost, TestStations};
+use crate::test_kit::TestStations;
 use crate::tile_type::{TileIndex, TileType};
 use crate::town_type::TownID;
 
@@ -42,11 +42,11 @@ fn a_nested_road_checks_the_tile_and_the_money() {
         .with_world(|w| w.set_tile_type(at(63, 2), TileType::MP_VOID));
 
     let build = |tile, flags| -> (Result<i64, StringID>, i64) {
-        let (cost, ret) = (FakeCost::new(), FakeCost::new());
+        let (mut cost, mut ret) = (CommandCost::new(), CommandCost::new());
         let x = Ctx::new(Commands::road());
         x.build_road_into(
-            cost.cost(),
-            ret.cost(),
+            &mut cost,
+            &mut ret,
             flags,
             CmdBuildRoad {
                 tile,
@@ -56,13 +56,12 @@ fn a_nested_road_checks_the_tile_and_the_money() {
                 town_id: TownID::Invalid,
             },
         );
-        let state = cost.state();
         // SAFETY: As above.
         let money = unsafe { (*c.company(0)).finances.money };
-        let result = if state.succeeded() {
-            Ok(state.cost)
+        let result = if cost.succeeded() {
+            Ok(cost.get_cost())
         } else {
-            Err(state.error)
+            Err(cost.get_error_message())
         };
         (result, money)
     };

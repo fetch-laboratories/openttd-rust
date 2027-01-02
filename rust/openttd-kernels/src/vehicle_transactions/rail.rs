@@ -7,7 +7,7 @@
 use super::{CommonServices, TransactionServices, build, construct, refit};
 use crate::cargo_type::is_valid_cargo_type;
 use crate::command::PostedCommand;
-use crate::command_type::{DoCommandFlag, DoCommandFlags};
+use crate::command_type::{CommandCost, DoCommandFlag, DoCommandFlags};
 use crate::company::CompanyRef;
 use crate::company_func::current_company;
 use crate::direction_type::DiagDirection;
@@ -23,7 +23,6 @@ use crate::newgrf_callbacks::CALLBACK_FAILED;
 use crate::newgrf_debug::delete_newgrf_inspect_window;
 use crate::newgrf_text_type::GRFStringID;
 use crate::raw_field::{read_field, write_field};
-use crate::services::{CommandCost, Cost};
 use crate::services_assert::native_assert;
 use crate::settings_type::settings_game;
 use crate::station_type::StationID;
@@ -258,23 +257,23 @@ fn get_free_wagons_in_depot(x: Ctx, tile: TileIndex) -> Vec<VehicleID> {
 }
 
 /// `Command<CMD_MOVE_RAIL_VEHICLE>::Do` from a Rust caller; whether it succeeded.
-pub(crate) unsafe fn nested_move_rail_vehicle(
+pub(crate) fn nested_move_rail_vehicle(
     b: &'static build::Services,
-    out: *mut CommandCost,
+    out: &mut CommandCost,
     flags: DoCommandFlags,
     cmd: CmdMoveRailVehicle,
 ) -> bool {
     let t = b.refit.common.base;
     crate::command::command_do(
         t.commands,
-        Cost(out, t.cost),
+        out,
         crate::tile_type::TileIndex::from_base(0),
         flags,
-        |f| unsafe {
+        |out, f| {
             cmd_move_rail_vehicle(b, out, f, cmd);
         },
     );
-    (t.cost.success)(out)
+    out.succeeded()
 }
 
 /// Arguments of `CmdBuildRailWagon`.
@@ -289,7 +288,7 @@ pub(crate) struct CmdBuildRailWagon {
 /// cost after them.
 unsafe fn cmd_build_rail_wagon(
     x: Ctx,
-    out: *mut CommandCost,
+    out: &mut CommandCost,
     flags: DoCommandFlags,
     cmd: CmdBuildRailWagon,
 ) -> R {
@@ -298,7 +297,7 @@ unsafe fn cmd_build_rail_wagon(
     let railtypes = crate::vehicle::EngineRef::of(e).rail_veh_info().railtypes();
     let tiletype = crate::map_func::World::new(x.t.shared).get_rail_type(tile);
     if !crate::rail::is_compatible_rail_types(railtypes, tiletype) {
-        crate::command_func::cmd_error(crate::services::Cost(out, x.t.cost));
+        crate::command_func::cmd_error(out);
         return ptr::null_mut();
     }
     let mut v = ptr::null_mut();
@@ -383,50 +382,46 @@ unsafe fn cmd_build_rail_wagon(
                 continue; // Don't connect to ourself
             }
             let last = x.id(x.last(w));
-            if unsafe {
-                nested_move_rail_vehicle(
-                    x.b,
-                    out,
-                    DoCommandFlags::from_element(DoCommandFlag::Execute),
-                    CmdMoveRailVehicle {
-                        src_veh: x.id(v),
-                        dest_veh: last,
-                        move_chain: true,
-                    },
-                )
-            } {
+            if nested_move_rail_vehicle(
+                x.b,
+                out,
+                DoCommandFlags::from_element(DoCommandFlag::Execute),
+                CmdMoveRailVehicle {
+                    src_veh: x.id(v),
+                    dest_veh: last,
+                    move_chain: true,
+                },
+            ) {
                 crate::witness::hit(crate::witness::VT_RAIL_WAGON_JOIN);
                 break;
             }
         }
     }
-    (x.t.cost.zero)(out);
+    out.zero();
     v
 }
 
 /// `NormalizeTrainVehInDepot`: move all free vehicles in the depot to the
 /// train; `out` is a free caller-owned result.
-pub(crate) unsafe fn normalize_train_veh_in_depot(
+pub(crate) fn normalize_train_veh_in_depot(
     b: &'static build::Services,
-    out: *mut CommandCost,
+    out: &mut CommandCost,
     u: VehicleRef,
 ) {
     let x = Ctx::new(b);
     let u = u.0.as_ptr();
     native_assert!(x.is_engine(u));
     for vehicle in get_free_wagons_in_depot(x, x.tile(u)) {
-        if !unsafe {
-            nested_move_rail_vehicle(
-                b,
-                out,
-                DoCommandFlags::from_element(DoCommandFlag::Execute),
-                CmdMoveRailVehicle {
-                    src_veh: vehicle,
-                    dest_veh: x.id(u),
-                    move_chain: true,
-                },
-            )
-        } {
+        if !nested_move_rail_vehicle(
+            b,
+            out,
+            DoCommandFlags::from_element(DoCommandFlag::Execute),
+            CmdMoveRailVehicle {
+                src_veh: vehicle,
+                dest_veh: x.id(u),
+                move_chain: true,
+            },
+        ) {
             break;
         }
         crate::witness::hit(crate::witness::VT_RAIL_NORMALIZE);
@@ -483,11 +478,10 @@ pub(crate) struct CmdBuildRailVehicle {
 /// the new vehicle, or null when only testing or on error.
 ///
 /// # Safety
-/// Live native result and engine; new shells stay live and no shell access
-/// spans a callback.
+/// Live engine; new shells stay live and no shell access spans a callback.
 pub(crate) unsafe fn cmd_build_rail_vehicle(
     b: &'static build::Services,
-    out: *mut CommandCost,
+    out: &mut CommandCost,
     flags: DoCommandFlags,
     cmd: CmdBuildRailVehicle,
 ) -> Option<VehicleRef> {
@@ -506,7 +500,7 @@ pub(crate) unsafe fn cmd_build_rail_vehicle(
     let railtypes = crate::vehicle::EngineRef::of(e).rail_veh_info().railtypes();
     let tiletype = crate::map_func::World::new(x.t.shared).get_rail_type(tile);
     if !crate::rail::has_power_on_rail_types(railtypes, tiletype) {
-        crate::command_func::cmd_error(crate::services::Cost(out, x.t.cost));
+        crate::command_func::cmd_error(out);
         return None;
     }
     let mut v = ptr::null_mut();
@@ -553,8 +547,10 @@ pub(crate) unsafe fn cmd_build_rail_vehicle(
         new.set_reliability_spd_dec(engine.reliability_spd_dec());
         Ctx::vref(v).set_max_age(crate::engine_capabilities::get_life_length_in_days(engine));
         crate::train::Handle::from_record(v).set_railtypes(engine.rail_veh_info().railtypes());
-        Ctx::vref(v)
-            .set_service_interval(x.t.interval_default(company, VehicleType::VEH_TRAIN) as u16);
+        Ctx::vref(v).set_service_interval(TransactionServices::interval_default(
+            company,
+            VehicleType::VEH_TRAIN,
+        ) as u16);
         Ctx::vref(v).set_date_of_last_service(crate::timer_game_common::economy_date());
         Ctx::vref(v).set_date_of_last_service_newgrf(crate::timer_game_common::calendar_date());
         Ctx::vref(v).set_build_year(crate::timer_game_common::calendar_year());
@@ -566,7 +562,8 @@ pub(crate) unsafe fn cmd_build_rail_vehicle(
         {
             Ctx::vref(v).set_vehicle_flag(crate::base_consist::VehicleFlag::BuiltAsPrototype, true);
         }
-        Ctx::vref(v).set_service_interval_is_percent(x.t.interval_is_percent(company));
+        Ctx::vref(v)
+            .set_service_interval_is_percent(TransactionServices::interval_is_percent(company));
         Ctx::vref(v).set_group_id(crate::group_type::GroupID::DEFAULT_GROUP);
         x.set_subtype(v, gv::set_front_engine);
         x.set_subtype(v, gv::set_engine);
@@ -582,7 +579,7 @@ pub(crate) unsafe fn cmd_build_rail_vehicle(
         x.update_group(v);
         unsafe { super::articulated::check_consistency_of_articulated_vehicle(a, Ctx::vref(v)) };
     }
-    (x.t.cost.zero)(out);
+    out.zero();
     VehicleRef::of_nullable(v)
 }
 
@@ -951,7 +948,7 @@ fn normalise_train_head(x: Ctx, head: R) {
         return;
     }
     head.set_unitnumber(
-        CompanyRef::get(x.t.shared, head.owner())
+        CompanyRef::get(head.owner())
             .freeunits(head.r#type())
             .use_id(get_free_unit_number(x.t.shared, VehicleType::VEH_TRAIN)),
     );
@@ -962,11 +959,10 @@ fn take_orders(new_head: R, old: R) {
     let view = read_field!(new_head, orders);
     write_field!(view, orders, orders);
 }
-fn add_to_shared(x: Ctx, v: R, chain: R) {
+fn add_to_shared(v: R, chain: R) {
     crate::orders::add_to_shared(
         crate::vehicle::VehicleRef::of(v),
         crate::vehicle::VehicleRef::of(chain),
-        x.c.orders,
     );
 }
 /// `DeleteVehicleOrders(v)` with its default arguments.
@@ -1002,25 +998,17 @@ command_args!(CMD_MOVE_RAIL_VEHICLE: CmdMoveRailVehicle {
 }, location);
 
 impl PostedCommand for CmdMoveRailVehicle {
-    #[expect(
-        unsafe_code,
-        reason = "the synchronous command over process-lifetime tables and live results"
-    )]
-    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
-        // SAFETY: The module's contract: live results and process-lifetime tables.
-        unsafe { cmd_move_rail_vehicle(crate::command_post::vehicle_build(), out.0, flags, *self) };
+    fn proc(&self, out: &mut CommandCost, flags: DoCommandFlags) -> Self::Results {
+        cmd_move_rail_vehicle(crate::command_post::vehicle_build(), out, flags, *self);
     }
 }
 
 /// `CmdMoveRailVehicle`: move a rail vehicle around inside the depot.
 /// `DoCommandFlag::AutoReplace` is set when autoreplace tries to undo its
 /// modifications or moves vehicles to temporary locations inside the depot.
-///
-/// # Safety
-/// Live caller-owned native result; vehicles stay live through the command.
-pub(crate) unsafe fn cmd_move_rail_vehicle(
+pub(crate) fn cmd_move_rail_vehicle(
     b: &'static build::Services,
-    out: *mut CommandCost,
+    out: &mut CommandCost,
     flags: DoCommandFlags,
     cmd: CmdMoveRailVehicle,
 ) {
@@ -1030,16 +1018,13 @@ pub(crate) unsafe fn cmd_move_rail_vehicle(
         move_chain,
     } = cmd;
     let x = Ctx::new(b);
-    let cost = x.t.cost;
     let mut src = x.train(src_veh);
     if src.is_null() {
-        return crate::command_func::cmd_error(crate::services::Cost(out, cost));
+        return crate::command_func::cmd_error(out);
     }
-    unsafe {
-        x.t.commands
-            .ownership(out, Ctx::vref(src).owner(), TileIndex::from_base(0));
-    };
-    if !(cost.success)(out) {
+    x.t.commands
+        .ownership(out, Ctx::vref(src).owner(), TileIndex::from_base(0));
+    if !out.succeeded() {
         return;
     }
     /* Do not allow moving crashed vehicles inside the depot, it is likely to cause asserts later */
@@ -1047,7 +1032,7 @@ pub(crate) unsafe fn cmd_move_rail_vehicle(
         .vehstatus()
         .test(crate::vehicle_base::VehState::Crashed)
     {
-        return crate::command_func::cmd_error(crate::services::Cost(out, cost));
+        return crate::command_func::cmd_error(out);
     }
     /* if nothing is selected as destination, try and find a matching vehicle to drag to. */
     let mut dst;
@@ -1060,13 +1045,11 @@ pub(crate) unsafe fn cmd_move_rail_vehicle(
     } else {
         dst = x.train(dest_veh);
         if dst.is_null() {
-            return crate::command_func::cmd_error(crate::services::Cost(out, cost));
+            return crate::command_func::cmd_error(out);
         }
-        unsafe {
-            x.t.commands
-                .ownership(out, Ctx::vref(dst).owner(), TileIndex::from_base(0));
-        };
-        if !(cost.success)(out) {
+        x.t.commands
+            .ownership(out, Ctx::vref(dst).owner(), TileIndex::from_base(0));
+        if !out.succeeded() {
             return;
         }
         /* Do not allow appending to crashed vehicles, too */
@@ -1074,7 +1057,7 @@ pub(crate) unsafe fn cmd_move_rail_vehicle(
             .vehstatus()
             .test(crate::vehicle_base::VehState::Crashed)
         {
-            return crate::command_func::cmd_error(crate::services::Cost(out, cost));
+            return crate::command_func::cmd_error(out);
         }
     }
     /* if an articulated part is being handled, deal with its parent vehicle */
@@ -1084,7 +1067,7 @@ pub(crate) unsafe fn cmd_move_rail_vehicle(
     }
     /* don't move the same vehicle.. */
     if src == dst {
-        return (cost.zero)(out);
+        return out.zero();
     }
     /* locate the head of the two chains */
     let mut src_head = x.first(src);
@@ -1094,37 +1077,31 @@ pub(crate) unsafe fn cmd_move_rail_vehicle(
     } else {
         dst_head = x.first(dst);
         if x.tile(dst_head) != x.tile(src_head) {
-            return crate::command_func::cmd_error(crate::services::Cost(out, cost));
+            return crate::command_func::cmd_error(out);
         }
         /* Now deal with articulated part of destination wagon */
         dst = x.last_engine_part(dst);
     }
     if x.is_rear(src) {
-        return (cost.error)(out, STR_ERROR_REAR_ENGINE_FOLLOW_FRONT.base());
+        return out.error(STR_ERROR_REAR_ENGINE_FOLLOW_FRONT);
     }
     /* When moving all wagons, we can't have the same src_head and dst_head */
     if move_chain && src_head == dst_head {
-        return (cost.zero)(out);
+        return out.zero();
     }
     /* When moving a multiheaded part to be place after itself, bail out. */
     if !move_chain && !dst.is_null() && x.is_rear(dst) && src == x.other_multiheaded_part(dst) {
-        return (cost.zero)(out);
+        return out.zero();
     }
     /* Check if all vehicles in the source train are stopped inside a depot. */
     if !crate::vehicle_base::is_stopped_in_depot(Ctx::vref(src_head), x.r.train.physics) {
-        return (cost.error)(
-            out,
-            STR_ERROR_TRAINS_CAN_ONLY_BE_ALTERED_INSIDE_A_DEPOT.base(),
-        );
+        return out.error(STR_ERROR_TRAINS_CAN_ONLY_BE_ALTERED_INSIDE_A_DEPOT);
     }
     /* Check if all vehicles in the destination train are stopped inside a depot. */
     if !dst_head.is_null()
         && !crate::vehicle_base::is_stopped_in_depot(Ctx::vref(dst_head), x.r.train.physics)
     {
-        return (cost.error)(
-            out,
-            STR_ERROR_TRAINS_CAN_ONLY_BE_ALTERED_INSIDE_A_DEPOT.base(),
-        );
+        return out.error(STR_ERROR_TRAINS_CAN_ONLY_BE_ALTERED_INSIDE_A_DEPOT);
     }
     /* First make a backup of the order of the trains. That way we can do
      * whatever we want with the order and later on easily revert. */
@@ -1164,14 +1141,14 @@ pub(crate) unsafe fn cmd_move_rail_vehicle(
         /* Restore the train we had. */
         restore_train_backup(x, &original_src);
         restore_train_backup(x, &original_dst);
-        return (cost.error)(out, error.base());
+        return out.error(error);
     }
     /* do it? */
     if !flags.test(DoCommandFlag::Execute) {
         /* We don't want to execute what we're just tried. */
         restore_train_backup(x, &original_src);
         restore_train_backup(x, &original_dst);
-        return (cost.zero)(out);
+        return out.zero();
     }
     /* Remove old heads from the statistics */
     if original_src_head_front_engine {
@@ -1224,13 +1201,13 @@ pub(crate) unsafe fn cmd_move_rail_vehicle(
             crate::witness::hit(crate::witness::VT_RAIL_HEAD_TRANSFER);
             take_orders(src_head, src);
             if !crate::vehicle_base::orders(src_head).is_null() {
-                add_to_shared(x, src_head, src);
+                add_to_shared(src_head, src);
             }
-            Ctx::vref(src_head).copy_vehicle_config_and_statistics(Ctx::vref(src), x.t.shared);
+            Ctx::vref(src_head).copy_vehicle_config_and_statistics(Ctx::vref(src));
         }
         /* Remove stuff not valid anymore for non-front engines. */
         delete_orders(x, src);
-        Ctx::vref(src).release_unit_number(x.t.shared);
+        Ctx::vref(src).release_unit_number();
         Ctx::vref(src).set_name(crate::services::ByteSpan::EMPTY);
     }
     /* We weren't a front engine but are becoming one. So
@@ -1279,7 +1256,7 @@ pub(crate) unsafe fn cmd_move_rail_vehicle(
     }
     /* We are undoubtedly changing something in the depot and train list. */
     depot_changed(x.tile(src));
-    (cost.zero)(out);
+    out.zero();
 }
 
 /// Arguments of `CmdSellRailWagon`.
@@ -1296,13 +1273,9 @@ pub(crate) struct CmdSellRailWagon {
 
 /// `CmdSellRailWagon`: sell a (single) train wagon/engine, or the chain from
 /// it when `sell_chain`.
-///
-/// # Safety
-/// Live caller-owned native result and train shell; the sold chain is deleted
-/// last, after every shell access.
-pub(crate) unsafe fn cmd_sell_rail_wagon(
+pub(crate) fn cmd_sell_rail_wagon(
     b: &'static build::Services,
-    out: *mut CommandCost,
+    out: &mut CommandCost,
     flags: DoCommandFlags,
     cmd: CmdSellRailWagon,
 ) {
@@ -1313,11 +1286,10 @@ pub(crate) unsafe fn cmd_sell_rail_wagon(
         user,
     } = cmd;
     let x = Ctx::new(b);
-    let cost = x.t.cost;
     let v = x.first_engine_part(t.0.as_ptr());
     let first = x.first(v);
     if x.is_rear(v) {
-        return (cost.error)(out, STR_ERROR_REAR_ENGINE_FOLLOW_FRONT.base());
+        return out.error(STR_ERROR_REAR_ENGINE_FOLLOW_FRONT);
     }
     /* First make a backup of the order of the train. That way we can do
      * whatever we want with the order and later on easily revert. */
@@ -1346,17 +1318,17 @@ pub(crate) unsafe fn cmd_sell_rail_wagon(
         crate::witness::hit(crate::witness::VT_RAIL_SELL_RESTORE);
         /* Restore the train we had. */
         restore_train_backup(x, &original);
-        return (cost.error)(out, error.base());
+        return out.error(error);
     }
-    if crate::vehicle_base::orders(first).is_null() && !x.c.orders.can_allocate_list() {
+    if crate::vehicle_base::orders(first).is_null() && !crate::orders::can_allocate_order_list() {
         /* Restore the train we had. */
         restore_train_backup(x, &original);
-        return (cost.error)(out, STR_ERROR_NO_MORE_SPACE_FOR_ORDERS.base());
+        return out.error(STR_ERROR_NO_MORE_SPACE_FOR_ORDERS);
     }
-    (cost.expense_money)(out, ExpensesType::EXPENSES_NEW_VEHICLES.to_underlying(), 0);
+    out.expense_money(ExpensesType::EXPENSES_NEW_VEHICLES, 0);
     let mut part = sell_head;
     while !part.is_null() {
-        (cost.amount)(out, Ctx::vref(part).value().saturating_neg());
+        out.add_cost(Ctx::vref(part).value().saturating_neg());
         part = x.next(part);
     }
     /* do it? */
@@ -1373,10 +1345,10 @@ pub(crate) unsafe fn cmd_sell_rail_wagon(
              * 'give' the order, unit number and such to the new head. */
             crate::witness::hit(crate::witness::VT_RAIL_SELL_TRANSFER);
             take_orders(new_head, first);
-            add_to_shared(x, new_head, first);
+            add_to_shared(new_head, first);
             delete_orders(x, first);
             /* Copy other important data from the front engine */
-            Ctx::vref(new_head).copy_vehicle_config_and_statistics(Ctx::vref(first), x.t.shared);
+            Ctx::vref(new_head).copy_vehicle_config_and_statistics(Ctx::vref(first));
         }
         x.count_vehicle(new_head, 1); // after copying over the profit, if required
     } else if Ctx::vref(v).is_primary_vehicle() && backup_order {

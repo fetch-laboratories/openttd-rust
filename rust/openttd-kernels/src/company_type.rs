@@ -16,12 +16,6 @@ pub const MIN_COMPETITORS_INTERVAL: u32 = 0;
 /// The maximum interval (in minutes) between competitors.
 pub const MAX_COMPETITORS_INTERVAL: u32 = 500;
 
-/// Opaque native `Company`; valid only while its native pool shell lives.
-#[repr(C)]
-pub struct OpenTTDCompany {
-    _private: [u8; 0],
-}
-
 crate::abi::shared_records! {
     fn abi_record;
     /// `CompanyManagerFace`: the face of a company's president, which both languages copy by

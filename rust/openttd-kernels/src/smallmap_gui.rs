@@ -19,7 +19,6 @@ use crate::cargo_registry::{sorted_cargo_spec, sorted_cargo_specs_len};
 use crate::cargo_type::{CargoType, CargoTypes};
 use crate::clear_map::{ClearGround, ClearTile};
 use crate::company::CompanyRef;
-use crate::company_base::CompanyPoolSource;
 use crate::company_type::{CompanyID, MAX_COMPANIES, Owner};
 use crate::game_state::GameState;
 use crate::geometry_type::Point;
@@ -818,13 +817,13 @@ fn rebuild_colour_index_in(state: &mut SmallMapState, max_hl: i32, land_colour: 
     build_land_legend_in(state, max_hl.cast_unsigned(), land_colour);
 }
 
-/// `BuildOwnerLegend`: completes the array for the owned property legend using `s`'s company pool.
+/// `BuildOwnerLegend`: completes the array for the owned property legend.
 #[expect(
     clippy::cast_possible_truncation,
     clippy::cast_possible_wrap,
     reason = "owner legend index <= NUM_NO_COMPANY_ENTRIES + MAX_COMPANIES (19) fits in u32 and i32; default_colour low byte narrows to u8"
 )]
-pub(crate) fn build_owner_legend_with(s: &(impl CompanyPoolSource + ?Sized)) {
+pub fn build_owner_legend() {
     let land_colour = usize::from(settings_client().gui.smallmap_land_colour.get());
     with_state(|state| {
         state.legend_land_owners[1].colour = PixelColour {
@@ -833,7 +832,7 @@ pub(crate) fn build_owner_legend_with(s: &(impl CompanyPoolSource + ?Sized)) {
     });
 
     let mut i = NUM_NO_COMPANY_ENTRIES;
-    for c in CompanyRef::iterate(s) {
+    for c in CompanyRef::iterate() {
         let company = c.index();
         let colour = get_colour_gradient(c.colour(), ColourShade::SHADE_LIGHT);
         with_state(|state| {
@@ -854,11 +853,6 @@ pub(crate) fn build_owner_legend_with(s: &(impl CompanyPoolSource + ?Sized)) {
         // Store maximum amount of owner legend entries.
         state.company_count = i as i32;
     });
-}
-
-/// `BuildOwnerLegend`: completes the array for the owned property legend.
-pub fn build_owner_legend() {
-    build_owner_legend_with(shared());
 }
 
 /// `GetSmallMapContoursPixels`: return the colour a tile would be displayed with in mode "Contour".

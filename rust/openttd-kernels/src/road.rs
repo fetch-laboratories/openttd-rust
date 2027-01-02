@@ -29,7 +29,7 @@
 use crate::base_station_base::{self, BaseStation, Station};
 use crate::cargo_type::CargoType;
 use crate::command::PostedCommand;
-use crate::command_type::DoCommandFlags;
+use crate::command_type::{CommandCost, DoCommandFlags};
 use crate::company_func::{current_company, set_current_company};
 use crate::company_type::Owner;
 use crate::direction_func::is_diagonal_direction;
@@ -79,7 +79,7 @@ use crate::roadveh::{
     RVC_TURN_AROUND_START_FRAME_SHORT_TRAM, RoadVehicleStates,
 };
 use crate::script_event_types::{CrashReason, ScriptEvent};
-use crate::services::{Cost, Services};
+use crate::services::Services;
 use crate::services_assert::native_assert;
 use crate::settings_type::{settings_client, settings_game};
 use crate::slope_type::Slope;
@@ -1282,11 +1282,6 @@ impl<'a> Game<'a> {
             DiagDirection::INVALID_DIAGDIR,
         )
     }
-    /// The company table, for the finances a tick charges.
-    fn company(&self) -> &crate::company::Services {
-        // SAFETY: Base maintenance names the shared static command and company tables.
-        unsafe { &*((*(*(*self.vs.maintenance).transaction).commands).company)() }
-    }
     /// The `RoadDriveEntry` row `_road_drive_data[GetRoadTramType(v->roadtype)][index]`,
     /// at `frame`. The arguments are evaluated in the subscripts' order: callers read and
     /// classify `v->roadtype` before computing the row index and the frame.
@@ -1478,7 +1473,7 @@ impl<'a> Game<'a> {
     /// or an error.
     fn cmd_turn_road_veh(
         &self,
-        cost: Cost<'_>,
+        cost: &mut CommandCost,
         flags: crate::command_type::DoCommandFlags,
         cmd: CmdTurnRoadVeh,
     ) {
@@ -1494,7 +1489,9 @@ impl<'a> Game<'a> {
             return crate::command_func::cmd_error(cost);
         }
 
-        cost.ownership(orders.commands(), v.owner(), TileIndex::from_base(0));
+        orders
+            .commands()
+            .ownership(cost, v.owner(), TileIndex::from_base(0));
         if cost.failed() {
             return;
         }
@@ -3342,10 +3339,7 @@ impl<'a> Game<'a> {
     /// `CheckIfRoadVehNeedsService`.
     #[inline]
     fn check_if_road_veh_needs_service(&self, v: Part) {
-        // SAFETY: Base maintenance names the shared static command and company tables.
-        let company = unsafe { &*((*(*(*self.vs.maintenance).transaction).commands).company)() };
-        let defaults =
-            crate::company::CompanyRef::get(company.identity, v.v.owner()).vehicle_defaults();
+        let defaults = crate::company::CompanyRef::get(v.v.owner()).vehicle_defaults();
         /* If we already got a slot at a stop, use that FIRST, and go to a depot later */
         if read_field!(defaults, servint_roadveh) == 0
             || !maintenance::needs_automatic_servicing(v.v, self.vs)
@@ -3454,7 +3448,6 @@ impl<'a> Game<'a> {
         v.v.set_running_ticks(0);
 
         crate::company::subtract_money_from_company_fract(
-            self.company().finance,
             v.v.owner(),
             cost,
             crate::economy_type::ExpensesType::EXPENSES_ROADVEH_RUN,
@@ -3881,7 +3874,7 @@ pub struct CmdTurnRoadVeh {
 command_args!(CMD_TURN_ROADVEH: CmdTurnRoadVeh { veh_id }, location);
 
 impl PostedCommand for CmdTurnRoadVeh {
-    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+    fn proc(&self, out: &mut CommandCost, flags: DoCommandFlags) -> Self::Results {
         let entry = entry!(std::ptr::from_ref(
             crate::command_post::vehicle_build().refit.road
         ));

@@ -47,8 +47,8 @@ extern "C" fn revision() -> *const RevisionVariables {
         revision_tagged: 1,
     }
 }
-/// `GetRustCompanyIdentityServices`, which the section of the companies calls first.
-extern "C" fn panic_identity() -> *const crate::company_identity::Services {
+/// `Shared::revision`, which `info.openttd` calls first.
+extern "C" fn panic_revision() -> *const RevisionVariables {
     panic!("a panic inside a section");
 }
 extern "C" fn abort_company() -> u8 {
@@ -296,12 +296,12 @@ fn a_panic_is_a_crash_whose_reason_is_its_text() {
     assert!(place.contains("src/crashlog/tests.rs:"), "{place}");
 }
 
-/// Shared check for a section crashing via `driver` alongside a panicking `game.companies` section.
+/// Shared check for a section crashing via `driver` alongside a panicking `info.openttd` section.
 fn check_section_crash(name: &'static str, driver: &'static CrashingVideoDriver) {
     let services = || {
         crate::driver::testing::set_video_driver(driver);
         with_shared(&Shared {
-            company_identity: panic_identity,
+            revision: panic_revision,
             ..SHARED
         });
     };
@@ -310,10 +310,10 @@ fn check_section_crash(name: &'static str, driver: &'static CrashingVideoDriver)
     let log = end.log.expect("a log");
     assert_eq!(
         crashed_sections(&log),
-        ["game.companies", "info.configuration"]
+        ["info.configuration", "info.openttd"]
     );
-    let version = log.at("info").at("openttd").at("version");
-    assert_eq!(version.at("revision").string(), FILLED.as_bytes());
+    let compiler = log.at("info").at("compiler").at("name");
+    assert_eq!(compiler.string(), b"rustc");
     let company = log.at("game").at("local_company");
     assert!(matches!(company, Value::NumberUnsigned(3)));
 }

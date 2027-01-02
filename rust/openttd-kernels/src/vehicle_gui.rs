@@ -10,7 +10,7 @@
 
 use crate::cargo_type::CargoType;
 use crate::command::PostedCommand;
-use crate::command_type::Commands;
+use crate::command_type::{CommandCost, Commands};
 use crate::company_func::local_company;
 use crate::engine_capabilities::can_carry_cargo;
 use crate::game_state::GameState;
@@ -22,7 +22,6 @@ use crate::newgrf_spritegroup::RegisterSpan;
 use crate::newgrf_text::get_grf_string_id;
 use crate::newgrf_text_type::GRFStringID;
 use crate::newgrf_vehicle::{get_vehicle_callback, invalidate_newgrf_cache};
-use crate::services::Cost;
 use crate::services_assert::{native_assert, not_reached, shared};
 use crate::strings_func::get_encoded_string;
 use crate::strings_type::StringID;
@@ -254,7 +253,7 @@ pub(crate) fn set_start_stop_dirty(v: crate::vehicle::VehicleRef) {
 /// result of the start/stop command, and `veh_id` the vehicle.
 pub(crate) fn cc_start_stop_vehicle(
     _cmd: Commands,
-    result: Cost<'_>,
+    result: &CommandCost,
     veh_id: VehicleID,
     _evaluate_startstop_cb: bool,
 ) {
@@ -316,7 +315,7 @@ pub(crate) fn stop_global_follow_vehicle(v: VehicleRef) {
 
 /// `CcBuildPrimaryVehicle`: the callback after the construction attempt of a primary vehicle.
 /// `result` indicates completion (or not) of the operation, and `new_veh_id` is the new vehicle.
-pub(crate) fn cc_build_primary_vehicle(result: Cost<'_>, new_veh_id: VehicleID) {
+pub(crate) fn cc_build_primary_vehicle(result: &CommandCost, new_veh_id: VehicleID) {
     if result.failed() {
         return;
     }

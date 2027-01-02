@@ -5,7 +5,7 @@ use super::*;
 use crate::company_type::CompanyID;
 use crate::random_func::testing::GAME;
 use crate::services::Services as Shared;
-use crate::test_kit::{FAKE_COMMAND_COSTS, FakeCost, TestCompanies, TestStations, leak};
+use crate::test_kit::{TestCompanies, TestStations, leak};
 use crate::test_tables as tt;
 use crate::vehicle_base::{VehStates, VehicleRecord};
 use crate::widgets::WID_VV_START_STOP;
@@ -201,7 +201,9 @@ pub(crate) mod tables {
     /// Give `v` an order list of its own that holds `order` alone. The test leaks the list.
     #[expect(unsafe_code, reason = "fills the test's own list and links it")]
     pub(crate) fn one_order(v: VehicleRef, order: crate::orders::Order) {
-        let list = crate::orders::openttd_rust_order_list_new(0);
+        let list = Box::into_raw(Box::new(crate::orders::OrderList::new(
+            crate::order_type::OrderListID::from_base(0),
+        )));
         crate::orders::OrderListRef::of(list)
             .orders()
             .push_back(order);
@@ -323,7 +325,6 @@ fn bind_company(
         ..*shared
     });
     COMPANY.set(leak(crate::company::Services {
-        cost: &FAKE_COMMAND_COSTS,
         identity,
         shared,
         ..tt::COMPANY
@@ -331,11 +332,9 @@ fn bind_company(
     STATION_COMMANDS.set(leak(crate::station_cmd::CommandServicesTable {
         command: leak(crate::services::CommandServices {
             company,
-            cost: &FAKE_COMMAND_COSTS,
             shared,
             ..tt::COMMANDS
         }),
-        cost: &FAKE_COMMAND_COSTS,
         ..tt::STATION_COMMANDS
     }));
     shared
@@ -619,9 +618,9 @@ fn a_deletion_runs_each_step_once_and_frees_the_shell_last() {
     map.set_m2(TILE, STATION.base());
     let mut stations = TestStations::new();
     let station = stations.add(STATION, |_| ());
-    let companies = TestCompanies::new().leak();
+    let mut companies = TestCompanies::new();
     let c = companies.add(OWNER, |_| {});
-    let identity = companies.identity(&tt::COMPANY_IDENTITY);
+    let identity = &tt::COMPANY_IDENTITY;
     let _identity = crate::test_kit::install_company_identity(identity);
     let shared = bind_company(
         identity,
@@ -801,11 +800,11 @@ const EXECUTE: DoCommandFlags = DoCommandFlags::from_element(DoCommandFlag::Exec
 const SERVICE: DepotCommandFlags = DepotCommandFlags::from_element(DepotCommandFlag::Service);
 const HALT: OrderDepotActionFlags = OrderDepotActionFlags::from_element(OrderDepotActionFlag::Halt);
 /// The tables of a depot order without airports, stations or a depot to find.
-fn depot_tables() -> &'static VehicleServices {
+fn depot_tables() -> (TestCompanies, &'static VehicleServices) {
     crate::company_func::set_current_company(OWNER);
-    let companies = TestCompanies::new().leak();
+    let mut companies = TestCompanies::new();
     companies.add(OWNER, |_| {});
-    let identity = companies.identity(&tt::COMPANY_IDENTITY);
+    let identity = &tt::COMPANY_IDENTITY;
     let shared = bind_company(
         identity,
         &Shared {
@@ -817,21 +816,24 @@ fn depot_tables() -> &'static VehicleServices {
         },
     );
     crate::newgrf_airport::exchange(leak(crate::newgrf_airport::Services::with_shared(shared)));
-    tables::vehicles(&tables::Parts {
-        scheduler: crate::vehicle::scheduler::SchedulerServices {
-            aircraft: leak(crate::aircraft::Leaves {
-                shared,
-                vehicle: leak(VehicleServices {
-                    engine_pool: hangar_engine(),
-                    ..tt::VEHICLE
+    (
+        companies,
+        tables::vehicles(&tables::Parts {
+            scheduler: crate::vehicle::scheduler::SchedulerServices {
+                aircraft: leak(crate::aircraft::Leaves {
+                    shared,
+                    vehicle: leak(VehicleServices {
+                        engine_pool: hangar_engine(),
+                        ..tt::VEHICLE
+                    }),
+                    ..tt::AIRCRAFT_LEAVES
                 }),
-                ..tt::AIRCRAFT_LEAVES
-            }),
-            train: &tt::TRAIN_LEAVES,
-            ..crate::vehicle::scheduler::SchedulerServices::TEST_TABLE
-        },
-        ..tables::Parts::new(shared, log_slot)
-    })
+                train: &tt::TRAIN_LEAVES,
+                ..crate::vehicle::scheduler::SchedulerServices::TEST_TABLE
+            },
+            ..tables::Parts::new(shared, log_slot)
+        }),
+    )
 }
 /// `v->SendToDepot(flags, command)` with a round trip time to clear.
 fn send(
@@ -839,17 +841,11 @@ fn send(
     v: VehicleRef,
     flags: DoCommandFlags,
     command: DepotCommandFlags,
-) -> crate::test_kit::RecordedCost {
-    let out = FakeCost::new();
+) -> crate::command_type::CommandCost {
+    let mut out = crate::command_type::CommandCost::new();
     crate::orders::consist(v).set_round_trip_time(77);
-    send_to_depot(
-        v,
-        SendToDepot { flags, command },
-        out.cost(),
-        commands(),
-        vs,
-    );
-    out.state()
+    send_to_depot(v, SendToDepot { flags, command }, &mut out, commands(), vs);
+    out
 }
 fn trip(v: VehicleRef) -> i32 {
     crate::orders::consist(v).round_trip_time()
@@ -876,7 +872,7 @@ fn depot_order(v: VehicleRef, order: OrderDepotTypeFlags, action: OrderDepotActi
 fn send_to_depot_refuses_before_and_after_the_search() {
     crate::services_assert::isolate_test!(isolate_test_record);
     let _map = crate::map_func::fixture::TestMap::new(6, 6);
-    let vs = depot_tables();
+    let (_companies, vs) = depot_tables();
 
     // Another company's, a crashed and a stopped vehicle in a depot are refused, in this order,
     // before the unbunching data goes.
@@ -885,16 +881,16 @@ fn send_to_depot_refuses_before_and_after_the_search() {
     v.set_vehstatus(VehStates::from_element(VehState::Crashed));
     let foreign = send(vs, v, EXECUTE, SERVICE);
     assert_eq!(
-        foreign.error,
+        foreign.get_error_message(),
         crate::table::strings::STR_ERROR_OWNED_BY,
         "ownership comes first"
     );
     v.set_owner(OWNER);
     let refused = send(vs, v, EXECUTE, SERVICE);
-    assert!(refused.failed && refused.error == StringID::INVALID_STRING_ID);
+    assert!(refused.failed() && refused.get_error_message() == StringID::INVALID_STRING_ID);
     v.set_vehstatus(VehStates::from_element(VehState::Stopped));
     crate::ship_control::Ship::of(v).set_state(crate::track_type::TrackBits::TRACK_BIT_DEPOT);
-    assert!(send(vs, v, EXECUTE, SERVICE).failed);
+    assert!(send(vs, v, EXECUTE, SERVICE).failed());
     assert_eq!(trip(v), 77);
 
     // Without a hangar to find, the aircraft keeps its order.
@@ -902,7 +898,10 @@ fn send_to_depot_refuses_before_and_after_the_search() {
     v.set_subtype(crate::aircraft::AircraftSubType::AIR_AIRCRAFT.to_underlying());
     v.set_engine_type(tables::PLAIN_ENGINE);
     let missing = send(vs, v, EXECUTE, SERVICE);
-    assert_eq!(missing.error, STR_ERROR_CAN_T_SEND_AIRCRAFT_TO_HANGAR);
+    assert_eq!(
+        missing.get_error_message(),
+        STR_ERROR_CAN_T_SEND_AIRCRAFT_TO_HANGAR
+    );
     assert_eq!(v.current_order().get_type(), OrderType::OT_NOTHING);
     assert_eq!(
         [
@@ -928,7 +927,7 @@ fn send_to_depot_changes_and_cancels_the_order_that_is_there() {
         OrderDepotTypeFlags::from_element(OrderDepotTypeFlag::PartOfOrders);
     crate::services_assert::isolate_test!(isolate_test_record);
     let _map = crate::map_func::fixture::TestMap::new(6, 6);
-    let vs = depot_tables();
+    let (_companies, vs) = depot_tables();
     let dont_cancel = DepotCommandFlags::from_element(DepotCommandFlag::DontCancel);
     let state = |v: VehicleRef| {
         let order = v.current_order();
@@ -971,7 +970,7 @@ fn send_to_depot_changes_and_cancels_the_order_that_is_there() {
     // The same kind again cancels the order, unless `DontCancel` is set.
     let v = ship();
     depot_order(v, OrderDepotTypeFlags::EMPTY, HALT);
-    assert!(send(vs, v, EXECUTE, dont_cancel).failed);
+    assert!(send(vs, v, EXECUTE, dont_cancel).failed());
     assert_eq!(v.current_order().get_type(), OrderType::OT_GOTO_DEPOT);
     assert!(send(vs, v, DoCommandFlags::EMPTY, DepotCommandFlags::EMPTY).succeeded());
     assert_eq!(v.current_order().get_type(), OrderType::OT_GOTO_DEPOT);
@@ -1005,10 +1004,10 @@ fn send_to_depot_changes_and_cancels_the_order_that_is_there() {
 #[test]
 fn a_new_year_reports_the_losses_and_moves_the_profits() {
     crate::services_assert::isolate_test!(isolate_test_record);
-    let companies = TestCompanies::new().leak();
+    let mut companies = TestCompanies::new();
     companies.add(OWNER, |_| {});
     companies.add(CompanyID::from_base(2), |_| {});
-    let identity = companies.identity(&tt::COMPANY_IDENTITY);
+    let identity = &tt::COMPANY_IDENTITY;
     let _identity = crate::test_kit::install_company_identity(identity);
     let shared = bind_company(
         identity,

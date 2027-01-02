@@ -6,13 +6,11 @@
  */
 
 //! The tunnel and bridge commands of `tunnelbridge_cmd.cpp`, with the tunnel/bridge clear,
-//! owner, terraform, build-above and description tile procs. Every
-//! `CommandCost` stays native. Nested commands run through their Rust owners and may reenter this module. No entry draws
-//! `Random`.
+//! owner, terraform, build-above and description tile procs. Nested commands run through their
+//! Rust owners and may reenter this module. No entry draws `Random`.
 //!
 //! Every entry builds one [`Ctx`] over the immutable process-lifetime tables and holds the
-//! game-state mutex; Rust holds no reference to native state across a call, and every
-//! `CommandCost` pointer is a distinct live native object for the synchronous call.
+//! game-state mutex; Rust holds no reference to native state across a call.
 #![allow(clippy::too_many_lines, reason = "the original's long command bodies")]
 pub(crate) mod draw;
 
@@ -23,7 +21,7 @@ use crate::bridge_map::MakeRoadBridgeRamp;
 use crate::bridge_type::{BridgePieces, BridgeType};
 use crate::command::{PostedCommand, with_costs};
 use crate::command_func::cmd_error;
-use crate::command_type::{DoCommandFlag, DoCommandFlags};
+use crate::command_type::{CommandCost, DoCommandFlag, DoCommandFlags};
 use crate::company::{CompanyRef, price};
 use crate::company_base::CompanyInfrastructure;
 use crate::company_func::{current_company, local_company};
@@ -46,7 +44,7 @@ use crate::road::{road_build_cost, road_clear_cost, road_type_is_road, road_type
 use crate::road_cmd::{RoadCommandServices, describe_road_owners, describe_road_types};
 use crate::road_map::Roadside;
 use crate::road_type::{ROADTRAMTYPES, RoadType};
-use crate::services::{CommandCost, CommandCostServices, CommandServices, Cost, Services};
+use crate::services::{CommandServices, Services};
 use crate::services_assert::native_assert;
 use crate::settings_type::settings_game;
 use crate::slope_func::{complement_slope, get_inclined_slope_direction};
@@ -133,7 +131,7 @@ command_args!(CMD_BUILD_BRIDGE: CmdBuildBridge {
 });
 
 impl PostedCommand for CmdBuildBridge {
-    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+    fn proc(&self, out: &mut CommandCost, flags: DoCommandFlags) -> Self::Results {
         Ctx::of_tables().build_bridge(out, flags, *self);
     }
 }
@@ -152,7 +150,7 @@ pub struct CmdBuildTunnel {
 command_args!(CMD_BUILD_TUNNEL: CmdBuildTunnel { start_tile, transport_type, road_rail_type });
 
 impl PostedCommand for CmdBuildTunnel {
-    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+    fn proc(&self, out: &mut CommandCost, flags: DoCommandFlags) -> Self::Results {
         Ctx::of_tables().build_tunnel(out, flags, *self);
     }
 }
@@ -176,7 +174,7 @@ impl CompanyGet {
 /// bridge. Writes a succeeded (the requested bridge is available) or failed (it cannot be
 /// built) command into `out`.
 pub(crate) fn check_bridge_availability(
-    out: Cost<'_>,
+    out: &mut CommandCost,
     bridge_type: BridgeType,
     bridge_len: u32,
     flags: DoCommandFlags,
@@ -216,7 +214,6 @@ struct Ctx<'a> {
     rail: &'a RailCommandServices,
     road: &'a RoadCommandServices,
     shared: &'a Services,
-    cost: &'a CommandCostServices,
     command: &'a CommandServices,
     company: &'a crate::company::Services,
     world: World<'a>,
@@ -224,35 +221,31 @@ struct Ctx<'a> {
 
 impl Ctx<'_> {
     /// `CmdBuildBridge` with its scratch results.
-    fn build_bridge(&self, cost: Cost<'_>, flags: DoCommandFlags, args: CmdBuildBridge) {
-        with_costs(
-            self.cost,
-            |[ret, terraform_cost_north, terraform_cost_south]| {
-                self.cmd_build_bridge(
-                    cost,
-                    ret,
-                    terraform_cost_north,
-                    terraform_cost_south,
-                    flags,
-                    args,
-                );
-            },
-        );
+    fn build_bridge(&self, cost: &mut CommandCost, flags: DoCommandFlags, args: CmdBuildBridge) {
+        with_costs(|[ret, terraform_cost_north, terraform_cost_south]| {
+            self.cmd_build_bridge(
+                cost,
+                ret,
+                terraform_cost_north,
+                terraform_cost_south,
+                flags,
+                args,
+            );
+        });
     }
     /// `CmdBuildTunnel` with its scratch result.
-    fn build_tunnel(&self, cost: Cost<'_>, flags: DoCommandFlags, args: CmdBuildTunnel) {
-        with_costs(self.cost, |[ret]| {
+    fn build_tunnel(&self, cost: &mut CommandCost, flags: DoCommandFlags, args: CmdBuildTunnel) {
+        with_costs(|[ret]| {
             self.cmd_build_tunnel(cost, ret, flags, args);
         });
     }
 }
 
 /// The entry's tables, and the operations whose native contracts hold for the synchronous
-/// entry: company counters, scratch results, towns and the nested commands of other
-/// owners.
+/// entry: company counters, towns and the nested commands of other owners.
 #[allow(
     unsafe_code,
-    reason = "the native tables, company infrastructure, towns and scratch results of the synchronous entry"
+    reason = "the native tables, company infrastructure and towns of the synchronous entry"
 )]
 impl<'a> Ctx<'a> {
     /// The context of a command's procedure, over the process's tables.
@@ -271,7 +264,6 @@ impl<'a> Ctx<'a> {
             rail,
             road,
             shared,
-            cost: unsafe { &*rail.cost },
             command: unsafe { &*rail.command },
             company: unsafe { &*s.company },
             world: World::new(shared),
@@ -306,14 +298,14 @@ impl<'a> Ctx<'a> {
     /// `CheckforTownRating(flags, t, type)` into `out`.
     fn check_for_town_rating(
         &self,
-        out: Cost<'_>,
+        out: &mut CommandCost,
         flags: DoCommandFlags,
         t: *const Town,
         kind: TownRatingCheckType,
     ) {
-        // SAFETY: `t` is a live native town or null; the tables and `out` are live.
+        // SAFETY: `t` is a live native town or null; the tables are live.
         unsafe {
-            crate::town::check_for_town_rating(self.shared, self.cost, out.0, flags, t, kind);
+            crate::town::check_for_town_rating(self.shared, out, flags, t, kind);
         }
     }
     /// `ChangeTownRating(t, add, max, flags)` of the town `t`, live or null.
@@ -339,17 +331,22 @@ impl<'a> Ctx<'a> {
         unsafe { &*self.rail.train }
     }
     /// `CheckBuildAbove_Track(tile, flags, axis, height)` into `out`.
-    fn check_build_above_track(&self, out: Cost<'_>, tile: TileIndex, flags: DoCommandFlags) {
+    fn check_build_above_track(
+        &self,
+        out: &mut CommandCost,
+        tile: TileIndex,
+        flags: DoCommandFlags,
+    ) {
         // SAFETY: the rail command table is live for the synchronous call.
-        unsafe { crate::rail_cmd::check_build_above_track(self.rail, out.0, tile, flags) };
+        unsafe { crate::rail_cmd::check_build_above_track(self.rail, out, tile, flags) };
     }
     /// `CheckBuildAbove_Station(tile, flags, axis, height)` into `out`.
-    fn check_build_above_station(&self, out: Cost<'_>, tile: TileIndex, height: i32) {
+    fn check_build_above_station(&self, out: &mut CommandCost, tile: TileIndex, height: i32) {
         // SAFETY: the station command table is live for the synchronous call.
         unsafe {
             crate::station_cmd::check_build_above_station(
                 self.station_commands(),
-                out.0,
+                out,
                 tile,
                 height,
             );
@@ -358,26 +355,26 @@ impl<'a> Ctx<'a> {
     /// `CheckBuildAbove_Water(tile, flags, axis, height)` into `out`.
     fn check_build_above_water(
         &self,
-        out: Cost<'_>,
+        out: &mut CommandCost,
         tile: TileIndex,
         flags: DoCommandFlags,
         height: i32,
     ) {
         // SAFETY: the water command table is immutable and process-lifetime.
         let water = unsafe { &*self.s.water };
-        crate::water_cmd::check_build_above_water(water, out.0, tile, flags, height);
+        crate::water_cmd::check_build_above_water(water, out, tile, flags, height);
     }
     /// `CheckBuildAbove_Object(tile, flags, axis, height)` into `out`.
     fn check_build_above_object(
         &self,
-        out: Cost<'_>,
+        out: &mut CommandCost,
         tile: TileIndex,
         flags: DoCommandFlags,
         height: i32,
     ) {
         // SAFETY: the object table is immutable and process-lifetime.
         let objects = unsafe { &*self.s.objects };
-        crate::objects::check_build_above_object(objects, out.0, tile, flags, height);
+        crate::objects::check_build_above_object(objects, out, tile, flags, height);
     }
     /// `CheckForDockingTile(t)`.
     fn check_for_docking_tile(&self, t: TileIndex) {
@@ -387,32 +384,20 @@ impl<'a> Ctx<'a> {
 }
 
 /// Shared readers and the native callees, each in the original's vocabulary.
-impl<'a> Ctx<'a> {
+impl Ctx<'_> {
     fn map(&self) -> Map {
         self.world.dimensions
     }
-    fn c(&self, cost: *mut CommandCost) -> Cost<'a> {
-        Cost(cost, self.cost)
-    }
     /// `Company::Get(c)`, resolved at its first access.
-    fn company_get(&self, c: &CompanyGet) -> *mut CompanyInfrastructure {
+    fn company_get(c: &CompanyGet) -> *mut CompanyInfrastructure {
         if c.infrastructure.get().is_null() {
-            c.infrastructure
-                .set(CompanyInfrastructure::get(self.shared, c.id));
+            c.infrastructure.set(CompanyInfrastructure::get(c.id));
         }
         c.infrastructure.get()
     }
     /// The station command table.
     fn station_commands(&self) -> *const crate::station_cmd::CommandServicesTable {
         (self.shared.station_commands)()
-    }
-    /// `Company::IsValidID(c)`.
-    fn company_is_valid_id(&self, c: CompanyID) -> bool {
-        crate::company_base::is_valid_id(self.shared, c)
-    }
-    /// `Company::GetIfValid(c)`.
-    fn company_get_if_valid(&self, c: CompanyID) -> Option<CompanyRef> {
-        CompanyRef::get_if_valid(self.company.identity, c)
     }
     /// `MarkTileDirtyByTile(tile, bridge_level_offset)`.
     fn mark_tile_dirty_by_tile_offset(&self, tile: TileIndex, bridge_level_offset: i32) {
@@ -428,31 +413,31 @@ impl<'a> Ctx<'a> {
             .asserted(move |m| crate::road_map::set_roadside(m, tile, s));
     }
     /// `CheckOwnership(owner, tile)` into `out`.
-    fn check_ownership(&self, out: Cost<'_>, owner: Owner, tile: TileIndex) {
+    fn check_ownership(&self, out: &mut CommandCost, owner: Owner, tile: TileIndex) {
         crate::company::check_ownership(self.company, out, owner, tile);
     }
     /// `CheckTileOwnership(tile)` into `out`.
-    fn check_tile_ownership(&self, out: Cost<'_>, tile: TileIndex) {
+    fn check_tile_ownership(&self, out: &mut CommandCost, tile: TileIndex) {
         crate::company::check_tile_ownership(self.company, out, tile);
     }
     /// `TunnelBridgeIsFree(tile, endtile)` into `out`.
-    fn tunnel_bridge_is_free(&self, out: Cost<'_>, tile: TileIndex, endtile: TileIndex) {
-        self.command.wormhole_free(out.0, tile, endtile, None);
+    fn tunnel_bridge_is_free(&self, out: &mut CommandCost, tile: TileIndex, endtile: TileIndex) {
+        self.command.wormhole_free(out, tile, endtile, None);
     }
     /// `Command<CMD_LANDSCAPE_CLEAR>::Do(flags, tile)` into `out`.
-    fn landscape_clear(&self, out: Cost<'_>, flags: DoCommandFlags, tile: TileIndex) {
-        crate::landscape_cmd::clear_command(self.command, out.0, tile, flags);
+    fn landscape_clear(&self, out: &mut CommandCost, flags: DoCommandFlags, tile: TileIndex) {
+        crate::landscape_cmd::clear_command(self.command, out, tile, flags);
     }
     /// `std::get<0>(Command<CMD_TERRAFORM_LAND>::Do(flags, tile, slope, dir_up))` into `out`.
     fn terraform_land(
         &self,
-        out: Cost<'_>,
+        out: &mut CommandCost,
         flags: DoCommandFlags,
         tile: TileIndex,
         slope: Slope,
         dir_up: bool,
     ) {
-        crate::landscape_cmd::terraform_command(self.command, out.0, tile, slope, dir_up, flags);
+        crate::landscape_cmd::terraform_command(self.command, out, tile, slope, dir_up, flags);
     }
     /// `DoClearSquare`.
     fn do_clear_square(&self, tile: TileIndex) {
@@ -461,7 +446,7 @@ impl<'a> Ctx<'a> {
     /// `CommandCostWithParam(str, value)` into `out`.
     fn command_cost_with_param(
         &self,
-        out: Cost<'_>,
+        out: &mut CommandCost,
         str: crate::strings_type::StringID,
         value: u64,
     ) {
@@ -512,7 +497,7 @@ impl<'a> Ctx<'a> {
     /// foundation into `out`.
     fn check_bridge_slope(
         &self,
-        out: Cost<'_>,
+        out: &mut CommandCost,
         bridge_piece: BridgePieces,
         axis: Axis,
         tileh: &mut Slope,
@@ -583,7 +568,7 @@ impl<'a> Ctx<'a> {
     /// `CheckBuildAbove`.
     fn check_build_above(
         &self,
-        out: Cost<'_>,
+        out: &mut CommandCost,
         tile: TileIndex,
         flags: DoCommandFlags,
         axis: Axis,
@@ -593,7 +578,7 @@ impl<'a> Ctx<'a> {
             TileType::MP_CLEAR => crate::ground::check_build_above_clear(out),
             TileType::MP_RAILWAY => self.check_build_above_track(out, tile, flags),
             TileType::MP_ROAD => {
-                crate::road_cmd::check_build_above_road(self.road, out.0, tile, flags);
+                crate::road_cmd::check_build_above_road(self.road, out, tile, flags);
             }
             TileType::MP_STATION => self.check_build_above_station(out, tile, height),
             TileType::MP_WATER => self.check_build_above_water(out, tile, flags, height),
@@ -611,10 +596,10 @@ impl<'a> Ctx<'a> {
     /// local results.
     fn cmd_build_bridge(
         &self,
-        cost: Cost<'_>,
-        ret: Cost<'_>,
-        terraform_cost_north: Cost<'_>,
-        terraform_cost_south: Cost<'_>,
+        cost: &mut CommandCost,
+        ret: &mut CommandCost,
+        terraform_cost_north: &mut CommandCost,
+        terraform_cost_south: &mut CommandCost,
         flags: DoCommandFlags,
         args: CmdBuildBridge,
     ) {
@@ -969,7 +954,7 @@ impl<'a> Ctx<'a> {
         if flags.test(DoCommandFlag::Execute) {
             let dir = axis_to_diag_dir(direction);
 
-            let c = self.company_get_if_valid(company);
+            let c = CompanyRef::get_if_valid(company);
             // `c->infrastructure`, resolved at its first access.
             let infrastructure = std::cell::OnceCell::new();
             let infrastructure =
@@ -1118,7 +1103,7 @@ impl<'a> Ctx<'a> {
          * It's unnecessary to execute this command every time for every bridge.
          * So it is done only for humans and cost is computed in bridge_gui.cpp.
          * For (non-spectated) AI, Towns this has to be of course calculated. */
-        let c = self.company_get_if_valid(company);
+        let c = CompanyRef::get_if_valid(company);
         if !flags.test(DoCommandFlag::QueryCost)
             || c.as_ref()
                 .is_some_and(|c| c.is_ai() && company != local_company(self.shared))
@@ -1169,8 +1154,8 @@ impl<'a> Ctx<'a> {
     /// `cost`; `ret` is the original's local result.
     fn cmd_build_tunnel(
         &self,
-        cost: Cost<'_>,
-        ret: Cost<'_>,
+        cost: &mut CommandCost,
+        ret: &mut CommandCost,
         flags: DoCommandFlags,
         args: CmdBuildTunnel,
     ) {
@@ -1359,7 +1344,7 @@ impl<'a> Ctx<'a> {
         }
 
         if flags.test(DoCommandFlag::Execute) {
-            let c = self.company_get_if_valid(company);
+            let c = CompanyRef::get_if_valid(company);
             let num_pieces = tiles
                 .wrapping_add(2)
                 .cast_unsigned()
@@ -1414,7 +1399,7 @@ impl<'a> Ctx<'a> {
     /// `CheckAllowRemoveTunnelBridge`: are we allowed to remove the tunnel or bridge at
     /// `tile`, an end point of the tunnel or bridge? Writes a succeeded command if the tunnel
     /// or bridge may be removed, a failed command otherwise, into `out`.
-    fn check_allow_remove_tunnel_bridge(&self, out: Cost<'_>, tile: TileIndex) {
+    fn check_allow_remove_tunnel_bridge(&self, out: &mut CommandCost, tile: TileIndex) {
         /* Floods can remove anything as well as the scenario editor */
         if current_company() == Owner::OWNER_WATER
             || crate::session::game_mode() == GameMode::GM_EDITOR
@@ -1484,8 +1469,8 @@ impl<'a> Ctx<'a> {
     /// command into `cost`; `ret` is the original's local result.
     fn do_clear_tunnel(
         &self,
-        cost: Cost<'_>,
-        ret: Cost<'_>,
+        cost: &mut CommandCost,
+        ret: &mut CommandCost,
         tile: TileIndex,
         flags: DoCommandFlags,
     ) {
@@ -1548,10 +1533,10 @@ impl<'a> Ctx<'a> {
                     }
                 }
 
-                if self.company_is_valid_id(owner) {
+                if crate::company_base::is_valid_id(owner) {
                     let c = CompanyGet::new(owner);
                     Self::add_rail_infrastructure(
-                        self.company_get(&c),
+                        Self::company_get(&c),
                         self.world.get_rail_type(tile),
                         len.wrapping_mul(TUNNELBRIDGE_TRACKBIT_FACTOR)
                             .wrapping_neg(),
@@ -1606,8 +1591,8 @@ impl<'a> Ctx<'a> {
     /// command into `cost`; `ret` is the original's local result.
     fn do_clear_bridge(
         &self,
-        cost: Cost<'_>,
-        ret: Cost<'_>,
+        cost: &mut CommandCost,
+        ret: &mut CommandCost,
         tile: TileIndex,
         flags: DoCommandFlags,
     ) {
@@ -1673,10 +1658,10 @@ impl<'a> Ctx<'a> {
 
             /* Update company infrastructure counts. */
             if rail {
-                if self.company_is_valid_id(owner) {
+                if crate::company_base::is_valid_id(owner) {
                     let c = CompanyGet::new(owner);
                     Self::add_rail_infrastructure(
-                        self.company_get(&c),
+                        Self::company_get(&c),
                         self.world.get_rail_type(tile),
                         len.wrapping_mul(TUNNELBRIDGE_TRACKBIT_FACTOR)
                             .wrapping_neg(),
@@ -1706,10 +1691,10 @@ impl<'a> Ctx<'a> {
                 );
             } else {
                 // Aqueduct
-                if self.company_is_valid_id(owner) {
+                if crate::company_base::is_valid_id(owner) {
                     let c = CompanyGet::new(owner);
                     Self::add_water_infrastructure(
-                        self.company_get(&c),
+                        Self::company_get(&c),
                         len.wrapping_mul(TUNNELBRIDGE_TRACKBIT_FACTOR)
                             .wrapping_neg(),
                     );
@@ -1765,8 +1750,8 @@ impl<'a> Ctx<'a> {
     /// `ret` is the scratch result of the clearing.
     fn clear_tile_tunnel_bridge(
         &self,
-        cost: Cost<'_>,
-        ret: Cost<'_>,
+        cost: &mut CommandCost,
+        ret: &mut CommandCost,
         tile: TileIndex,
         flags: DoCommandFlags,
     ) {
@@ -1787,7 +1772,7 @@ impl<'a> Ctx<'a> {
     /// `ChangeTileOwner_TunnelBridge`; `ret` receives the discarded command result.
     fn change_tile_owner_tunnel_bridge(
         &self,
-        ret: Cost<'_>,
+        ret: &mut CommandCost,
         tile: TileIndex,
         old_owner: Owner,
         new_owner: Owner,
@@ -1816,13 +1801,13 @@ impl<'a> Ctx<'a> {
                         /* Update company infrastructure counts. A full diagonal road tile has two road bits.
                          * No need to dirty windows here, we'll redraw the whole screen anyway. */
                         Self::add_road_infrastructure(
-                            self.company_get(&old),
+                            Self::company_get(&old),
                             rt,
                             num_pieces.wrapping_mul(2).wrapping_neg(),
                         );
                         if new_owner != Owner::INVALID_OWNER {
                             Self::add_road_infrastructure(
-                                self.company_get(&new),
+                                Self::company_get(&new),
                                 rt,
                                 num_pieces.wrapping_mul(2),
                             );
@@ -1848,7 +1833,7 @@ impl<'a> Ctx<'a> {
 
         /* Update company infrastructure counts for rail and water as well.
          * No need to dirty windows here, we'll redraw the whole screen anyway. */
-        let old = self.company_get(&old);
+        let old = Self::company_get(&old);
         if tt == TransportType::TRANSPORT_RAIL {
             Self::add_rail_infrastructure(
                 old,
@@ -1857,7 +1842,7 @@ impl<'a> Ctx<'a> {
             );
             if new_owner != Owner::INVALID_OWNER {
                 Self::add_rail_infrastructure(
-                    self.company_get(&new),
+                    Self::company_get(&new),
                     self.world.get_rail_type(tile),
                     num_pieces,
                 );
@@ -1865,7 +1850,7 @@ impl<'a> Ctx<'a> {
         } else if tt == TransportType::TRANSPORT_WATER {
             Self::add_water_infrastructure(old, num_pieces.wrapping_neg());
             if new_owner != Owner::INVALID_OWNER {
-                Self::add_water_infrastructure(self.company_get(&new), num_pieces);
+                Self::add_water_infrastructure(Self::company_get(&new), num_pieces);
             }
         }
 
@@ -1889,8 +1874,8 @@ impl<'a> Ctx<'a> {
     /// `TerraformTile_TunnelBridge`; `res` is the original's local result.
     fn terraform_tile_tunnel_bridge(
         &self,
-        cost: Cost<'_>,
-        res: Cost<'_>,
+        cost: &mut CommandCost,
+        res: &mut CommandCost,
         tile: TileIndex,
         flags: DoCommandFlags,
         mut z_new: i32,
@@ -1928,7 +1913,7 @@ impl<'a> Ctx<'a> {
     /// `CheckBuildAbove_TunnelBridge`.
     fn check_build_above_tunnel_bridge(
         &self,
-        cost: Cost<'_>,
+        cost: &mut CommandCost,
         tile: TileIndex,
         flags: DoCommandFlags,
         axis: Axis,
@@ -1951,37 +1936,34 @@ impl<'a> Ctx<'a> {
 /// `ClearTile_TunnelBridge` into `cost`; `ret` is its scratch result.
 pub(crate) fn clear_tile_tunnel_bridge(
     s: &TunnelBridgeServices,
-    cost: *mut CommandCost,
-    ret: *mut CommandCost,
+    cost: &mut CommandCost,
+    ret: &mut CommandCost,
     tile: TileIndex,
     flags: DoCommandFlags,
 ) {
-    let x = Ctx::new(s);
-    x.clear_tile_tunnel_bridge(x.c(cost), x.c(ret), tile, flags);
+    Ctx::new(s).clear_tile_tunnel_bridge(cost, ret, tile, flags);
 }
 /// `ChangeTileOwner_TunnelBridge`; `ret` receives the discarded command result.
 pub(crate) fn change_tile_owner_tunnel_bridge(
     s: &TunnelBridgeServices,
-    ret: *mut CommandCost,
+    ret: &mut CommandCost,
     tile: TileIndex,
     old_owner: Owner,
     new_owner: Owner,
 ) {
-    let x = Ctx::new(s);
-    x.change_tile_owner_tunnel_bridge(x.c(ret), tile, old_owner, new_owner);
+    Ctx::new(s).change_tile_owner_tunnel_bridge(ret, tile, old_owner, new_owner);
 }
 /// `TerraformTile_TunnelBridge` into `cost`; `res` is its scratch result.
 pub(crate) fn terraform_tile_tunnel_bridge(
     s: &TunnelBridgeServices,
-    cost: *mut CommandCost,
-    res: *mut CommandCost,
+    cost: &mut CommandCost,
+    res: &mut CommandCost,
     tile: TileIndex,
     flags: DoCommandFlags,
     z_new: i32,
     tileh_new: Slope,
 ) {
-    let x = Ctx::new(s);
-    x.terraform_tile_tunnel_bridge(x.c(cost), x.c(res), tile, flags, z_new, tileh_new);
+    Ctx::new(s).terraform_tile_tunnel_bridge(cost, res, tile, flags, z_new, tileh_new);
 }
 
 /// `GetBuildTunnelEndTile`: the end of a tunnel; as hidden return from the tunnel build command for

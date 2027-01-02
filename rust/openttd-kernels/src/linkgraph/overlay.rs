@@ -746,7 +746,7 @@ impl LinkGraphOverlay {
             let company_colour = if owner == CompanyID::OWNER_NONE {
                 Colours::COLOUR_GREY
             } else {
-                CompanyRef::get(shared, owner).colour()
+                CompanyRef::get(owner).colour()
             };
 
             draw_vertex(

@@ -983,7 +983,7 @@ impl Drop for PerformanceAccumulator {
 )]
 fn with_ai_name<R>(ai_index: u8, f: impl FnOnce(&[u8]) -> R) -> R {
     let company = CompanyID::from_base(ai_index);
-    if !crate::company_base::is_valid_ai_id(crate::services_assert::shared(), company) {
+    if !crate::company_base::is_valid_ai_id(company) {
         return f(&[]);
     }
     let info = crate::ai::get_info(company);

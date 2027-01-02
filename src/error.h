@@ -15,7 +15,6 @@
 #include "command_type.h"
 #include "core/geometry_type.hpp"
 #include "rust/call_ffi.h"
-#include "rust/command_cost_services.h"
 #include "rust/string_services.h"
 
 #include <chrono>

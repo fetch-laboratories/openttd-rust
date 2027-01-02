@@ -19,8 +19,6 @@ crate::abi::service_table! {
     "OpenTTDTypeAvailabilityServices" ["type_availability"] => pub struct Services {
         /// The engine table: the engine pool's lookups and `Engine::Iterate`.
         pub capabilities: *const crate::engine_capabilities::Services,
-        /// The company identity table, for `Company::Get` and `Company::GetIfValid`.
-        pub identity: *const crate::company_identity::Services,
         /// The shared table.
         pub shared: *const Shared,
     }
@@ -43,12 +41,6 @@ impl Services {
     pub(crate) fn capabilities(&self) -> &crate::engine_capabilities::Services {
         // SAFETY: C++ fills the field with the process-lifetime engine table.
         unsafe { &*self.capabilities }
-    }
-
-    /// The company identity table.
-    pub(crate) fn identity(&self) -> &crate::company_identity::Services {
-        // SAFETY: C++ fills the field with the process-lifetime company identity table.
-        unsafe { &*self.identity }
     }
 }
 
@@ -88,12 +80,9 @@ mod tests {
     fn a_type_is_available_when_the_company_has_it_and_it_is_not_hidden() {
         // The hidden masks are process-wide, so the test runs in its own process.
         crate::services_assert::isolate_test!(isolate_test_check, failed);
-        let companies = crate::test_kit::TestCompanies::new().leak();
+        let mut companies = crate::test_kit::TestCompanies::new();
         let c = companies.add(CompanyID::from_base(0), |_| {});
-        let s: &'static Services = leak(Services {
-            identity: companies.identity(&crate::test_tables::COMPANY_IDENTITY),
-            ..crate::test_tables::TYPE_AVAILABILITY
-        });
+        let s = &crate::test_tables::TYPE_AVAILABILITY;
         TABLE.set(s);
         let shared = leak(Shared {
             type_availability: table,

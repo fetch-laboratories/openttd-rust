@@ -25,13 +25,4 @@ extern "C" CompanyID _current_company; ///< Company currently doing an action. R
 
 extern TypedIndexContainer<std::array<Colours, MAX_COMPANIES>, CompanyID> &_company_colours;
 
-/**
- * Is the current company the local company?
- * @return \c true of the current company is the local company, \c false otherwise.
- */
-inline bool IsLocalCompany()
-{
-	return _local_company == _current_company;
-}
-
 #endif /* COMPANY_FUNC_H */

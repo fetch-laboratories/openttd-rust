@@ -7,10 +7,8 @@
 //! window table, and the company and command tables the bodies reach through the shared table.
 
 use super::*;
-use crate::company::FinanceServices;
-use crate::company_base::FreeUnitIDGenerator;
 use crate::company_type::Owner;
-use crate::group::{GroupStatistics, fixture::TestGroups};
+use crate::group::fixture::TestGroups;
 use crate::test_tables::{
     COMMANDS, COMPANY, COMPANY_IDENTITY, FLEET_GROUPS, ORDERS, SHARED, STATION_COMMANDS, VEHICLE,
 };
@@ -22,15 +20,6 @@ use std::ptr;
 thread_local! {
     /// The recorded calls, in order.
     static CALLS: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
-    /// The company pool, which holds company 0 only, and its identity table.
-    static COMPANIES: &'static crate::company_identity::Services = {
-        let companies = crate::test_kit::TestCompanies::new().leak();
-        companies.add(CompanyID::from_base(0), |_| {});
-        companies.identity(&crate::company_identity::Services {
-            groups: &FLEET_GROUPS,
-            ..COMPANY_IDENTITY
-        })
-    };
     /// The vehicle pool's descriptor, which the scheduler table names.
     static VEHICLE_POOL: Cell<*mut crate::pool::PoolDescriptor> = const { Cell::new(ptr::null_mut()) };
     /// Read-only view of the live vehicle pool descriptor.
@@ -58,24 +47,18 @@ pub(super) fn calls() -> Vec<String> {
     CALLS.with_borrow_mut(std::mem::take)
 }
 
-/// The descriptor slot of an empty renewal pool.
-fn no_renewals() -> *const *const crate::pool::PoolDescriptor {
-    crate::test_kit::leak(crate::test_kit::TestPool::<
-        EngineRenewID,
-        Renew,
-        OpenTTDEngineRenew,
-    >::new(usize::from(EngineRenewID::End.base())))
-    .descriptor_slot()
-}
-
 // The company tables.
-/// The identity table over the fixture's company pool.
+/// The identity table for the fixture's group pool.
 pub(super) fn identity() -> &'static crate::company_identity::Services {
-    COMPANIES.with(|c| *c)
+    const TABLE: crate::company_identity::Services = crate::company_identity::Services {
+        groups: &FLEET_GROUPS,
+        ..COMPANY_IDENTITY
+    };
+    &TABLE
 }
 /// Company 0's record.
 fn company() -> crate::company::CompanyRef {
-    crate::company::CompanyRef::get(identity(), CompanyID::from_base(0))
+    crate::company::CompanyRef::get(CompanyID::from_base(0))
 }
 /// The company's renewal list head.
 #[expect(
@@ -106,19 +89,7 @@ extern "C" fn company_table() -> *const crate::company::Services {
     TABLE.with(|t| *t)
 }
 
-pub(super) static COSTS: crate::services::CommandCostServices = crate::test_kit::FAKE_COMMAND_COSTS;
-
 // The shared and command tables.
-/// The finance table over an empty company pool: no company's finances are read.
-pub(super) fn finances() -> &'static FinanceServices {
-    #[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
-    thread_local! {
-        static TABLE: &'static FinanceServices = crate::test_kit::leak(FinanceServices {
-            pool: crate::test_kit::no_company_pool(),
-        });
-    }
-    TABLE.with(|t| *t)
-}
 extern "C" fn company_identity() -> *const crate::company_identity::Services {
     identity()
 }
@@ -128,13 +99,10 @@ extern "C" fn station_commands() -> *const crate::station_cmd::CommandServicesTa
         static TABLE: &'static crate::station_cmd::CommandServicesTable = {
             let command = crate::test_kit::leak(crate::services::CommandServices {
                 shared: &SHARED_TABLE,
-                finance: finances(),
                 company: company_table,
-                cost: &COSTS,
                 ..COMMANDS
             });
             crate::test_kit::leak(crate::station_cmd::CommandServicesTable {
-                cost: &raw const COSTS,
                 command,
                 ..STATION_COMMANDS
             })
@@ -209,8 +177,6 @@ pub(super) fn table() -> &'static GroupServices {
         selection,
         shared: &SHARED_TABLE,
         vehicles: vehicles(),
-        renew_pool: no_renewals(),
-        ..FLEET_GROUPS
     }))
 }
 
@@ -227,16 +193,6 @@ fn add_group(groups: &TestGroups, owner: Owner, vt: VehicleType, parent: GroupID
         GroupRef::get(parent).insert_child(index);
     }
     index
-}
-
-/// Reset company 0's statistics and numbers.
-#[expect(unsafe_code, reason = "the fixture's record, with no other access")]
-fn reset_company() {
-    // SAFETY: Company 0's leaked record, borrowed for the stores only.
-    let c = unsafe { &mut *company().record() };
-    c.group_all = std::array::from_fn(|_| GroupStatistics::default());
-    c.group_default = std::array::from_fn(|_| GroupStatistics::default());
-    c.freegroups = FreeUnitIDGenerator::default();
 }
 
 struct ClearVehiclePool;
@@ -282,13 +238,16 @@ pub(super) struct World {
     _orders_owner: RawBox<crate::orders::Leaves>,
     _scheduler_owner: RawBox<crate::vehicle::scheduler::SchedulerServices>,
     _pool: ClearVehiclePool,
+    /// The production company pool, holding company 0.
+    _companies: crate::test_kit::TestCompanies,
     /// The production group pool.
     groups: TestGroups,
 }
 impl World {
     pub(super) fn new() -> Self {
         let groups = TestGroups::new();
-        reset_company();
+        let mut companies = crate::test_kit::TestCompanies::new();
+        companies.add(CompanyID::from_base(0), |_| {});
         crate::company_func::set_current_company(CompanyID::from_base(0));
         set_renewals(ptr::null_mut());
         let pool = crate::test_kit::TestPool::<
@@ -345,6 +304,7 @@ impl World {
             _orders_owner: orders_owner,
             _scheduler_owner: scheduler_owner,
             _pool: clear_pool,
+            _companies: companies,
             groups,
         }
     }
@@ -388,11 +348,10 @@ fn snapshot() -> Vec<String> {
 }
 
 /// Run `command` on a fresh recording cost; its error message, or `None` for success.
-pub(super) fn run(command: impl FnOnce(Cost<'_>)) -> Option<u32> {
-    let cost = crate::test_kit::FakeCost::new();
-    command(cost.cost());
-    let state = cost.state();
-    (!state.succeeded()).then_some(state.error.base())
+pub(super) fn run(command: impl FnOnce(&mut crate::command_type::CommandCost)) -> Option<u32> {
+    let mut cost = crate::command_type::CommandCost::new();
+    command(&mut cost);
+    cost.failed().then(|| cost.get_error_message().base())
 }
 
 pub(super) fn execute() -> DoCommandFlags {
@@ -556,7 +515,7 @@ enum Command {
     Livery(GroupID, Colours),
     Flag(GroupID, GroupFlag),
 }
-fn dispatch(w: &GroupServices, cost: Cost<'_>, command: Command) {
+fn dispatch(w: &GroupServices, cost: &mut crate::command_type::CommandCost, command: Command) {
     let none = DoCommandFlags::from_base(0);
     match command {
         Command::Create(vt, parent_group) => {

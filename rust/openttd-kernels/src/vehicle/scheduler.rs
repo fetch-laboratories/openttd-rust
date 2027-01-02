@@ -63,8 +63,8 @@ crate::abi::service_table! {
 pub struct Tables {
     pub group: *const fleet::GroupServices,
     pub loading: *const station_service::Loading,
-    pub refit_cost: *mut services::CommandCost,
-    pub refit_temporary: *mut services::CommandCost,
+    pub refit_cost: *mut crate::command_type::CommandCost,
+    pub refit_temporary: *mut crate::command_type::CommandCost,
     /// The session frame's road command slot for the vehicle tick; null on the calendar-day
     /// entry.
     pub road_slot: *mut road_cmd::CommandSlot,

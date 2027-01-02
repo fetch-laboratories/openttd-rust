@@ -8,9 +8,9 @@
 /** @file command_services_ffi.h Direct ordinary command leaves with native result storage. */
 #ifndef RUST_COMMAND_SERVICES_FFI_H
 #define RUST_COMMAND_SERVICES_FFI_H
-#include "command_cost_ffi.h"
 #include "byte_span_ffi.h"
 #include "abi-record-command.h"
+struct OpenTTDCommandCost;
 struct ScriptUnwind;
 struct OpenTTDCommandServices;
 const OpenTTDCommandServices &GetRustCommandServices() noexcept;

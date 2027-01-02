@@ -111,10 +111,8 @@ pub(crate) extern "C" fn unreachable9<A, B, C, D, E, F, G, H, I, R>(
 #[cfg(test)]
 pub(crate) extern "C" fn noop0() {}
 
-/// No-op stub for 1-argument callbacks.
-pub(crate) extern "C" fn noop1<A>(_: A) {}
-
 /// No-op stub for 2-argument callbacks.
+#[cfg(test)]
 pub(crate) extern "C" fn noop2<A, B>(_: A, _: B) {}
 
 /// Constant `false` stub for 0-argument predicate callbacks.
@@ -123,20 +121,9 @@ pub(crate) extern "C" fn const_false0() -> bool {
     false
 }
 
-/// Constant `true` stub for 1-argument predicate callbacks.
-pub(crate) extern "C" fn const_true1<A>(_: A) -> bool {
-    true
-}
-
 /// Default-value stub for 0-argument callbacks.
 #[cfg(test)]
 pub(crate) extern "C" fn const_default0<R: Default>() -> R {
-    R::default()
-}
-
-/// Default-value stub for 1-argument callbacks.
-#[cfg(test)]
-pub(crate) extern "C" fn const_default1<A, R: Default>(_: A) -> R {
     R::default()
 }
 
@@ -169,10 +156,6 @@ pub const SHARED: crate::services::Services = crate::services::Services {
     vehicle_pool: NO_VEHICLES,
     ..crate::services::Services::TEST_TABLE
 };
-
-/// `crate::services::CommandCostServices` with every callback unreachable.
-pub(crate) const COMMAND_COSTS: crate::services::CommandCostServices =
-    crate::services::CommandCostServices::TEST_TABLE;
 
 /// `crate::town::Leaves` with every callback unreachable.
 #[cfg(test)]
@@ -212,41 +195,22 @@ struct EmptyPoolBinding(*const crate::pool::PoolDescriptor);
 // SAFETY: The pointer is to the immutable `EMPTY_POOL`.
 unsafe impl Sync for EmptyPoolBinding {}
 static EMPTY_POOL_BINDING: EmptyPoolBinding = EmptyPoolBinding(&raw const EMPTY_POOL.0);
-/// The tables' default company pool: no companies.
-pub(crate) const NO_COMPANIES: *const *const crate::pool::PoolDescriptor =
-    &raw const EMPTY_POOL_BINDING.0;
 /// The tables' default vehicle pool: no vehicles, and room for some.
 pub(crate) const NO_VEHICLES: *const *const crate::pool::PoolDescriptor =
-    &raw const EMPTY_POOL_BINDING.0;
-/// The tables' default renewal pool: no renewals.
-pub(crate) const NO_RENEWALS: *const *const crate::pool::PoolDescriptor =
     &raw const EMPTY_POOL_BINDING.0;
 /// The tables' default station pool: no stations.
 pub(crate) const NO_STATIONS: *const *const crate::pool::PoolDescriptor =
     &raw const EMPTY_POOL_BINDING.0;
 
-/// `crate::company::FinanceServices` with every callback unreachable.
-pub(crate) const FINANCE: crate::company::FinanceServices =
-    crate::company::FinanceServices::TEST_TABLE;
-
 /// `crate::landscape_cmd::LandscapeServices` with every callback unreachable.
 #[cfg(test)]
 pub(crate) const LANDSCAPE: crate::landscape_cmd::LandscapeServices =
-    crate::landscape_cmd::LandscapeServices {
-        commands: ptr::null(),
-        costs: ptr::null(),
-        shared: ptr::null(),
-        tile_procs: ptr::null(),
-    };
+    crate::landscape_cmd::LandscapeServices::TEST_TABLE;
 
 /// `crate::landscape_cmd::TileServices` with every table null.
 #[cfg(test)]
 pub(crate) const LANDSCAPE_TILES: crate::landscape_cmd::TileServices =
-    crate::landscape_cmd::TileServices {
-        industry_policy: ptr::null(),
-        owners: ptr::null(),
-        trees: ptr::null(),
-    };
+    crate::landscape_cmd::TileServices::TEST_TABLE;
 
 /// `crate::station::CatchmentServices` with every callback unreachable.
 pub(crate) const CATCHMENT: crate::station::CatchmentServices =
@@ -260,14 +224,8 @@ pub(crate) const ROAD_STOPS: crate::newgrf_roadstop::Services = crate::newgrf_ro
 
 /// `crate::objects::ObjectServices` with every callback unreachable.
 #[cfg(test)]
-pub(crate) const OBJECTS: crate::objects::ObjectServices = crate::objects::ObjectServices {
-    command: ptr::null(),
-    company: ptr::null(),
-    cost: ptr::null(),
-    resolver: ptr::null(),
-    shared: ptr::null(),
-    towns: ptr::null(),
-};
+pub(crate) const OBJECTS: crate::objects::ObjectServices =
+    crate::objects::ObjectServices::TEST_TABLE;
 
 /// `crate::industry::tile::TileServices` with every callback unreachable.
 #[cfg(test)]
@@ -296,10 +254,6 @@ pub(crate) const FLEET_GROUPS: crate::fleet::GroupServices = crate::fleet::Group
     selection: unreachable0,
     shared: ptr::null(),
     vehicles: &VEHICLE,
-    renew_delete: unreachable1,
-    renew_new: unreachable0,
-    renew_new_at: unreachable1,
-    renew_pool: NO_RENEWALS,
 };
 
 /// `crate::vehicle::maintenance::Services` with every callback unreachable.
@@ -334,7 +288,6 @@ pub(crate) const NETWORK_COMMAND: crate::network_command::Services =
 /// `crate::objectives::Services` with every callback unreachable.
 #[cfg(test)]
 pub(crate) const OBJECTIVES: crate::objectives::Services = crate::objectives::Services {
-    company: &COMPANY,
     scheduler: &crate::vehicle::scheduler::SchedulerServices::TEST_TABLE,
     shared: &SHARED,
 };
@@ -342,7 +295,6 @@ pub(crate) const OBJECTIVES: crate::objectives::Services = crate::objectives::Se
 /// `crate::cargo_payment::Services` with every callback unreachable.
 #[cfg(test)]
 pub(crate) const CARGO: crate::cargo_payment::Services = crate::cargo_payment::Services {
-    finance: ptr::null(),
     resolver: ptr::null(),
     shared: ptr::null(),
     subsidies: unreachable0,

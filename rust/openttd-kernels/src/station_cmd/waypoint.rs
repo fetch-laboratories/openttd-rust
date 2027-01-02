@@ -8,11 +8,11 @@
 //! Complete waypoint command policy; shared station operations are called directly.
 //! Native pointers are opaque, synchronous and serialized by the game-state mutex.
 use super::{
-    BaseStation, Cost, Ctx, JoiningStation, RoadStopCost, SignSearch, TileArea, update_virt_coord,
+    BaseStation, Ctx, JoiningStation, RoadStopCost, SignSearch, TileArea, update_virt_coord,
 };
 use crate::base_station_base::{self, StationRectMode, Waypoint, is_in_use};
 use crate::command::{PostedCommand, with_costs};
-use crate::command_type::{Commands, DoCommandFlag, DoCommandFlags};
+use crate::command_type::{CommandCost, Commands, DoCommandFlag, DoCommandFlags};
 use crate::company_base::CompanyInfrastructure;
 use crate::company_func::current_company;
 use crate::company_type::CompanyID;
@@ -93,15 +93,11 @@ pub struct CmdRenameWaypoint<T = ByteSpan> {
 command_args!(CMD_RENAME_WAYPOINT: for<'a> CmdRenameWaypoint<&'a [u8]> { waypoint_id, text });
 
 impl PostedCommand for CmdRenameWaypoint<&[u8]> {
-    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+    fn proc(&self, out: &mut CommandCost, flags: DoCommandFlags) -> Self::Results {
         let c = Ctx::of_tables();
-        let call = WaypointCall {
-            cost: out,
-            ret: out,
-            flags,
-        };
         c.cmd_rename_waypoint(
-            call,
+            out,
+            flags,
             CmdRenameWaypoint {
                 waypoint_id: self.waypoint_id,
                 text: ByteSpan::of(self.text),
@@ -122,22 +118,15 @@ pub struct CmdMoveWaypointName {
 command_args!(CMD_MOVE_WAYPOINT_NAME: CmdMoveWaypointName { waypoint_id, tile } -> (StationID,));
 
 impl PostedCommand for CmdMoveWaypointName {
-    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+    fn proc(&self, out: &mut CommandCost, flags: DoCommandFlags) -> Self::Results {
         let c = Ctx::of_tables();
-        (c.cmd_move_waypoint_name(
-            WaypointCall {
-                cost: out,
-                ret: out,
-                flags,
-            },
-            *self,
-        ),)
+        (c.cmd_move_waypoint_name(out, flags, *self),)
     }
 }
 
 /// `CcMoveWaypointName`: callback function that is called after a name is moved. `result` is the
 /// result of the operation, and `waypoint_id` the ID of the changed waypoint.
-pub(crate) fn cc_move_waypoint_name(_: Commands, result: Cost<'_>, waypoint_id: StationID) {
+pub(crate) fn cc_move_waypoint_name(_: Commands, result: &CommandCost, waypoint_id: StationID) {
     if result.failed() {
         return;
     }
@@ -172,9 +161,9 @@ command_args!(CMD_BUILD_RAIL_WAYPOINT: CmdBuildRailWaypoint {
 });
 
 impl PostedCommand for CmdBuildRailWaypoint {
-    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+    fn proc(&self, out: &mut CommandCost, flags: DoCommandFlags) -> Self::Results {
         let c = Ctx::of_tables();
-        with_costs(out.1, |[ret]| {
+        with_costs(|[ret]| {
             c.cmd_build_rail_waypoint(
                 WaypointCall {
                     cost: out,
@@ -213,9 +202,9 @@ command_args!(CMD_BUILD_ROAD_WAYPOINT: CmdBuildRoadWaypoint {
 });
 
 impl PostedCommand for CmdBuildRoadWaypoint {
-    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+    fn proc(&self, out: &mut CommandCost, flags: DoCommandFlags) -> Self::Results {
         let c = Ctx::of_tables();
-        with_costs(out.1, |[ret]| {
+        with_costs(|[ret]| {
             c.cmd_build_road_waypoint(
                 WaypointCall {
                     cost: out,
@@ -238,9 +227,9 @@ pub struct CmdBuildBuoy {
 command_args!(CMD_BUILD_BUOY: CmdBuildBuoy { tile });
 
 impl PostedCommand for CmdBuildBuoy {
-    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+    fn proc(&self, out: &mut CommandCost, flags: DoCommandFlags) -> Self::Results {
         let c = Ctx::of_tables();
-        with_costs(out.1, |[ret]| {
+        with_costs(|[ret]| {
             c.cmd_build_buoy(
                 WaypointCall {
                     cost: out,
@@ -254,12 +243,11 @@ impl PostedCommand for CmdBuildBuoy {
 }
 
 /// A waypoint command's execution flags and its native result storage.
-#[derive(Clone, Copy)]
 struct WaypointCall<'a> {
     /// The command's resulting cost or error.
-    cost: Cost<'a>,
+    cost: &'a mut CommandCost,
     /// Scratch storage for the nested checks' results.
-    ret: Cost<'a>,
+    ret: &'a mut CommandCost,
     /// Type of operation.
     flags: DoCommandFlags,
 }
@@ -309,18 +297,19 @@ impl Ctx<'_> {
         }
     }
     /// `CmdRenameWaypoint`: rename a waypoint.
-    fn cmd_rename_waypoint(&self, call: WaypointCall<'_>, args: CmdRenameWaypoint) {
-        let (out, flags) = (call.cost, call.flags);
+    fn cmd_rename_waypoint(
+        &self,
+        out: &mut CommandCost,
+        flags: DoCommandFlags,
+        args: CmdRenameWaypoint,
+    ) {
         let wp = Waypoint::get_if_valid(self.shared, args.waypoint_id);
         if wp.is_null() {
             return crate::command_func::cmd_error(out);
         }
         let owner = base_station_base::owner(wp);
         if owner != CompanyID::OWNER_NONE {
-            unsafe {
-                self.command
-                    .ownership(out.0, owner, TileIndex::from_base(0));
-            }
+            self.command.ownership(out, owner, TileIndex::from_base(0));
             if out.failed() {
                 return;
             }
@@ -351,10 +340,10 @@ impl Ctx<'_> {
     /// `CmdMoveWaypointName`: move a waypoint name; returns the waypoint ID.
     fn cmd_move_waypoint_name(
         &self,
-        call: WaypointCall<'_>,
+        out: &mut CommandCost,
+        flags: DoCommandFlags,
         args: CmdMoveWaypointName,
     ) -> StationID {
-        let (out, flags) = (call.cost, call.flags);
         let tile = args.tile;
         let wp = Waypoint::get_if_valid(self.shared, args.waypoint_id);
         if wp.is_null() {
@@ -363,10 +352,7 @@ impl Ctx<'_> {
         }
         let owner = base_station_base::owner(wp);
         if owner != CompanyID::OWNER_NONE {
-            unsafe {
-                self.command
-                    .ownership(out.0, owner, TileIndex::from_base(0));
-            }
+            self.command.ownership(out, owner, TileIndex::from_base(0));
             if out.failed() {
                 return StationID::Invalid;
             }
@@ -443,7 +429,7 @@ impl Ctx<'_> {
     /// joined to; finding another waypoint to join is an error.
     fn is_valid_tile_for_waypoint(
         &self,
-        out: Cost<'_>,
+        out: &mut CommandCost,
         tile: TileIndex,
         axis: Axis,
         waypoint: &mut StationID,
@@ -467,12 +453,9 @@ impl Ctx<'_> {
             return out.error(STR_ERROR_NO_SUITABLE_RAILROAD_TRACK);
         }
         let owner = world.owner(tile);
-        unsafe {
-            self.command
-                .ownership(out.0, owner, TileIndex::from_base(0));
-        }
+        self.command.ownership(out, owner, TileIndex::from_base(0));
         if out.succeeded() {
-            self.command.no_vehicle(out.0, tile);
+            self.command.no_vehicle(out, tile);
         }
         if out.failed() {
             return;
@@ -682,7 +665,7 @@ impl Ctx<'_> {
             make_default_name(&crate::map_func::World::new(self.shared), WaypointRef(wp));
         }
         update_virt_coord(self.shared, wp);
-        let infrastructure = CompanyInfrastructure::get(self.shared, base_station_base::owner(wp));
+        let infrastructure = CompanyInfrastructure::get(base_station_base::owner(wp));
         let id = base_station_base::index(wp);
         let world = crate::map_func::World::new(self.shared);
         let mut tile = start_tile;
@@ -947,7 +930,7 @@ impl Ctx<'_> {
                 CompanyInfrastructure::add_station(
                     {
                         if infrastructure_ptr.is_null() {
-                            infrastructure_ptr = CompanyInfrastructure::get(self.shared, owner);
+                            infrastructure_ptr = CompanyInfrastructure::get(owner);
                         }
                         infrastructure_ptr
                     },
@@ -989,7 +972,7 @@ impl Ctx<'_> {
         if !world.is_water_tile(tile) {
             crate::landscape_cmd::clear_command(
                 self.command,
-                ret.0,
+                ret,
                 tile,
                 flags | DoCommandFlags::from_element(DoCommandFlag::Auto),
             );
@@ -1033,21 +1016,26 @@ impl Ctx<'_> {
         waypoint_view_invalidation(wp);
     }
     /// `RemoveBuoy`: remove a buoy. The tile is a buoy tile.
-    pub(super) fn remove_buoy(&self, cost: Cost<'_>, tile: TileIndex, flags: DoCommandFlags) {
+    pub(super) fn remove_buoy(
+        &self,
+        cost: &mut CommandCost,
+        tile: TileIndex,
+        flags: DoCommandFlags,
+    ) {
         /* XXX: strange stuff, allow clearing as invalid company when clearing landscape */
-        if !crate::company_base::is_valid_id(self.shared, current_company())
+        if !crate::company_base::is_valid_id(current_company())
             && !flags.test(DoCommandFlag::Bankrupt)
         {
             return cost.error(StringID::INVALID_STRING_ID);
         }
         let world = crate::map_func::World::new(self.shared);
         let wp = Waypoint::get_by_tile(&world, tile);
-        if self.has_station_in_use(base_station_base::index(wp), false, current_company()) {
+        if super::has_station_in_use(base_station_base::index(wp), false, current_company()) {
             return cost.error(STR_ERROR_BUOY_IS_IN_USE);
         }
         /* remove the buoy if there is a ship on tile when company goes bankrupt... */
         if !flags.test(DoCommandFlag::Bankrupt) {
-            self.command.no_vehicle(cost.0, tile);
+            self.command.no_vehicle(cost, tile);
             if cost.failed() {
                 return;
             }

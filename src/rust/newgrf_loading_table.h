@@ -9,7 +9,6 @@ struct OpenTTDHouseResolverServices;
 struct OpenTTDEngineLoadingServices;
 struct OpenTTDGenericServices;
 struct OpenTTDEngineServices;
-struct OpenTTDCompanyFinanceServices;
 #include "abi-table-newgrf_loading.h"
 
 #endif
