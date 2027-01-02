@@ -1,0 +1,23 @@
+{
+  "openttd-rust-guards": {
+    "PreToolUse": [
+      {
+        "matcher": "run_command|manage_task|schedule|mcp_t3-code_tool_call|.*watch_pull_request",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 ../tools/job-stop-guard.py",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "type": "command",
+        "command": "python3 ../tools/background-wait-guard.py",
+        "timeout": 30
+      }
+    ]
+  }
+}

@@ -13,6 +13,7 @@ from pathlib import Path
 
 GUARD = Path(__file__).with_name("background-wait-guard.py")
 SETTINGS = GUARD.parent.parent / ".claude" / "settings.json"
+AGY_HOOKS = GUARD.parent.parent / ".agents" / "hooks.json"
 SPEC = importlib.util.spec_from_file_location("background_wait_guard", GUARD)
 assert SPEC and SPEC.loader
 guard = importlib.util.module_from_spec(SPEC)
@@ -360,6 +361,280 @@ class AuditTests(unittest.TestCase):
         )
         output = run(["--audit", held], {}, {})
         self.assertIn("1 of them refused by the hook; the host stopped 0 jobs", output)
+
+
+def agy_plan(
+    step_index: int,
+    calls: list[dict[str, object]],
+    moment: str = "2027-01-01T10:00:00Z",
+) -> str:
+    record: dict[str, object] = {
+        "step_index": step_index,
+        "type": "PLANNER_RESPONSE",
+        "status": "DONE",
+        "created_at": moment,
+        "content": "",
+    }
+    if calls:
+        record["tool_calls"] = calls
+    return json.dumps(record)
+
+
+def agy_generic(
+    step_index: int,
+    content: str,
+    status: str = "DONE",
+    error: str | None = None,
+    moment: str = "2027-01-01T10:00:01Z",
+) -> str:
+    record: dict[str, object] = {
+        "step_index": step_index,
+        "type": "GENERIC",
+        "status": status,
+        "created_at": moment,
+        "content": content,
+    }
+    if error is not None:
+        record["error"] = error
+    return json.dumps(record)
+
+
+def agy_sys(content: str, moment: str = "2027-01-01T10:00:05Z") -> str:
+    return json.dumps(
+        {
+            "type": "SYSTEM_MESSAGE",
+            "status": "DONE",
+            "created_at": moment,
+            "content": content,
+        }
+    )
+
+
+def agy_started(
+    step_index: int,
+    job: str,
+    *,
+    is_daemon: bool = False,
+    compact: bool = False,
+) -> list[str]:
+    args: dict[str, object] = {"CommandLine": "sleep 60", "WaitMsBeforeAsync": 500}
+    if is_daemon:
+        args["IsDaemon"] = "true" if compact else True
+    if compact:
+        args["CommandLine"] = json.dumps("sleep 60")
+        args["WaitMsBeforeAsync"] = "500"
+    content = (
+        f"Created At: 2027-01-01T10:00:01Z\n"
+        f"Tool is running as a background task with task id: {job}\n"
+        f"Task Description: sleep 60"
+    )
+    return [
+        agy_plan(step_index, [{"name": "run_command", "args": args}]),
+        agy_generic(step_index + 1, content, status="RUNNING"),
+    ]
+
+
+def agy_waited(
+    step_index: int,
+    *jobs: str,
+    matched: list[str] | None = None,
+    waiting: bool | None = None,
+    compact: bool = False,
+    error: str | None = None,
+) -> list[str]:
+    inner: dict[str, object] = {"taskIds": list(jobs)}
+    if waiting is not None:
+        inner["waiting"] = waiting
+    args: dict[str, object] = (
+        {"name": json.dumps("t3_background_wait"), "arguments": json.dumps(inner)}
+        if compact
+        else {"name": "t3_background_wait", "arguments": inner}
+    )
+    confirmed = list(jobs) if matched is None else matched
+    unmatched = [job for job in jobs if job not in confirmed]
+    body = (
+        f"Encountered error: {error}"
+        if error
+        else "Created At: 2027-01-01T10:00:02Z\n"
+        + json.dumps({"matched": confirmed, "unmatched": unmatched})
+    )
+    return [
+        agy_plan(step_index, [{"name": "mcp_t3-code_tool_call", "args": args}]),
+        agy_generic(
+            step_index + 1,
+            body,
+            status="ERROR" if error else "DONE",
+            error=error,
+        ),
+    ]
+
+
+class AntigravityGuardTests(unittest.TestCase):
+    TID1 = "3247095c-c3f6-4571-9e32-e3122393ccbc/task-2"
+    TID2 = "3247095c-c3f6-4571-9e32-e3122393ccbc/task-6"
+
+    def test_started_held_cleared_and_ended_in_full_and_compact_transcripts(
+        self,
+    ) -> None:
+        for compact in (False, True):
+            with self.subTest(compact=compact):
+                lines = agy_started(1, self.TID1, compact=compact)
+                self.assertEqual(guard.unheld_jobs(lines), [self.TID1])
+                held = [*lines, *agy_waited(3, self.TID1, compact=compact)]
+                self.assertEqual(guard.unheld_jobs(held), [])
+                cleared = [
+                    *held,
+                    *agy_waited(5, self.TID1, waiting=False, compact=compact),
+                ]
+                self.assertEqual(guard.unheld_jobs(cleared), [self.TID1])
+                finished = [
+                    *cleared,
+                    agy_sys(f'content=Task id "{self.TID1}" finished with result:'),
+                ]
+                self.assertEqual(guard.unheld_jobs(finished), [])
+
+    def test_daemons_cancellations_restarts_and_timeout_notices(self) -> None:
+        # Daemons are excluded from t3_background_wait.
+        self.assertEqual(
+            guard.unheld_jobs(agy_started(1, self.TID1, is_daemon=True)), []
+        )
+        # Timeout "still running" notice keeps the task open.
+        still = [
+            *agy_started(1, self.TID1),
+            agy_sys(f"sender={self.TID1} content=Background command is still running"),
+        ]
+        self.assertEqual(guard.unheld_jobs(still), [self.TID1])
+        # `was canceled`, `manage_task(kill)`, status DONE, and server restart all end it.
+        for ending in (
+            agy_sys(f'content=Task id "{self.TID1}" was canceled with result:'),
+            agy_sys(
+                "[Notice] All your subagents and background tasks have been stopped "
+                "due to server restart."
+            ),
+            agy_generic(10, f'Task "{self.TID1}" cancelled.'),
+            agy_generic(10, f"Task: {self.TID1}\nStatus: DONE\nLog: /x"),
+        ):
+            with self.subTest(ending=ending):
+                self.assertEqual(guard.unheld_jobs([*still, ending]), [])
+
+    def test_parallel_calls_and_quoted_output_are_correlated_by_step_index(
+        self,
+    ) -> None:
+        # Parallel manage_task + t3_background_wait in one PLANNER_RESPONSE.
+        lines = [
+            *agy_started(1, self.TID1),
+            agy_plan(
+                3,
+                [
+                    {"name": "manage_task", "args": {"Action": "list"}},
+                    {
+                        "name": "mcp_t3-code_tool_call",
+                        "args": {
+                            "name": "t3_background_wait",
+                            "arguments": {"taskIds": [self.TID1], "waiting": True},
+                        },
+                    },
+                ],
+            ),
+            # Out-of-order completion: step 5 before step 4.
+            agy_generic(5, json.dumps({"matched": [self.TID1], "unmatched": []})),
+            agy_generic(4, "You have 1 background task(s) currently running"),
+        ]
+        self.assertEqual(guard.unheld_jobs(lines), [])
+
+        # Quoted matched JSON from a run_command does not hold the job.
+        quoted = [
+            *agy_started(1, self.TID1),
+            agy_plan(3, [{"name": "run_command", "args": {"CommandLine": "echo x"}}]),
+            agy_generic(4, json.dumps({"matched": [self.TID1], "unmatched": []})),
+        ]
+        self.assertEqual(guard.unheld_jobs(quoted), [self.TID1])
+
+        # Rejected t3_background_wait does not hold the job.
+        rejected = [
+            *agy_started(1, self.TID1),
+            *agy_waited(3, self.TID1, error="task_not_found"),
+        ]
+        self.assertEqual(guard.unheld_jobs(rejected), [self.TID1])
+
+    def test_antigravity_stop_hook_contract(self) -> None:
+        path = transcript(self, *agy_started(1, self.TID1))
+        base_payload = {
+            "hookEventName": "Stop",
+            "transcriptPath": path,
+            "continuationActive": False,
+            "fullyIdle": False,
+            "terminationReason": "NO_TOOL_CALL",
+        }
+        out = json.loads(run([], base_payload, T3))
+        self.assertEqual(out["decision"], "continue")
+        self.assertIn(self.TID1, out["reason"])
+        self.assertIn("mcp_t3-code_tool_call", out["reason"])
+        self.assertIn("manage_task", out["reason"])
+
+        # Second attempt, fullyIdle, non-normal termination, or outside T3 -> allow.
+        for overrides, env in (
+            ({"continuationActive": True}, T3),
+            ({"fullyIdle": True}, T3),
+            ({"terminationReason": "ERROR"}, T3),
+            ({"terminationReason": "USER_CANCELED"}, T3),
+            ({}, {}),
+            ({"transcriptPath": "/nonexistent.jsonl"}, T3),
+        ):
+            with self.subTest(overrides=overrides, env=env):
+                out = json.loads(run([], {**base_payload, **overrides}, env))
+                self.assertEqual(out, {"decision": "allow"})
+
+    def test_agents_hooks_json_dispatches_stop_hook(self) -> None:
+        config = json.loads(AGY_HOOKS.read_text(encoding="utf-8"))
+        entries = config["openttd-rust-guards"]["Stop"]
+        self.assertEqual(len(entries), 1)
+        command = entries[0]["command"]
+        path = transcript(self, *agy_started(1, self.TID1))
+        payload = {
+            "hookEventName": "Stop",
+            "transcriptPath": path,
+            "continuationActive": False,
+            "fullyIdle": False,
+            "terminationReason": "NO_TOOL_CALL",
+        }
+        process = subprocess.run(
+            command,
+            shell=True,
+            cwd=AGY_HOOKS.parent,
+            input=json.dumps(payload),
+            capture_output=True,
+            text=True,
+            env={**CLEAN, **T3},
+            check=True,
+        )
+        self.assertEqual(json.loads(process.stdout)["decision"], "continue")
+
+    def test_antigravity_audit_counts_unheld_and_refused_turn_ends(self) -> None:
+        opening = json.dumps(
+            {
+                "type": "USER_INPUT",
+                "content": '[T3 Code: the agent in T3 thread "x" sent this message]',
+            }
+        )
+        path = transcript(
+            self,
+            opening,
+            *agy_started(1, self.TID1),
+            agy_plan(3, [], moment="2027-01-01T10:01:00Z"),
+            agy_sys(
+                f'Background job "{self.TID1}" is still running and not held by '
+                "t3_background_wait."
+            ),
+            *agy_waited(5, self.TID1),
+            agy_plan(7, [], moment="2027-01-01T10:01:10Z"),
+            name="transcript.jsonl",
+        )
+        output = run(
+            ["--audit", "--antigravity", "--since", "2027-01-01", path], {}, {}
+        )
+        self.assertIn("refused", output)
+        self.assertIn("1 turn ends left a job unheld, 1 of them refused", output)
 
 
 if __name__ == "__main__":
