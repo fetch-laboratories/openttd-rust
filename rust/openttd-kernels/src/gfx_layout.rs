@@ -12,11 +12,15 @@
 //! with `HarfBuzz` ([`crate::gfx_layout_icu`]), Uniscribe of Windows
 //! (`string_uniscribe.rs`), and the fallback ([`crate::gfx_layout_fallback`]).
 //!
-//! C++ reads the lines in place. Contract: as the font caches', [`crate::fontcache`]. Laying out a
+//! Contract: as the font caches', [`crate::fontcache`]. Laying out a
 //! paragraph reads the fonts and calls the layout's library, and neither asks for a layout or
 //! resets a font, so the one borrow of the line cache may last while it does. A line is shared
 //! between the cache and the [`Layouter`]s that show it, and does not change once it is made.
 
+#[cfg(test)]
+mod fallback_oracle_tests;
+#[cfg(all(test, unix, feature = "harfbuzz"))]
+mod oracle_tests;
 #[cfg(test)]
 pub(crate) mod testing;
 #[cfg(test)]
@@ -35,7 +39,6 @@ use crate::industrytype::NativeVec;
 use crate::language::current_text_dir;
 use crate::lrucache::LRUCache;
 use crate::math::is_inside_mm;
-use crate::services::ByteSpan;
 use crate::services_assert::{native_assert, not_reached};
 use crate::string_func::{is_printable, is_text_direction_char, utf8_view};
 #[cfg(windows)]
@@ -46,51 +49,51 @@ use std::borrow::Borrow;
 use std::hash::{Hash, Hasher};
 use std::rc::Rc;
 
-crate::abi::shared_records! {
-    fn abi_record;
-    /// `Font`: container with information about a font.
-    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-    "LayoutFont" ["gfx_layout"] => pub struct Font {
-        /// The size of the font we are using.
-        pub size: FontSize => "FontSize",
-        /// The colour this font has to be.
-        pub colour: TextColour => "TextColour",
-    }
-    /// `ParagraphLayouter::Position`: position of a glyph within a visual run.
-    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-    "GlyphPosition" ["gfx_layout"] => pub struct Position {
-        /// Left-most position of glyph.
-        pub left: i16,
-        /// Right-most position of glyph.
-        pub right: i16,
-        /// Top-most position of glyph.
-        pub top: i16,
-    }
-    /// `ParagraphLayouter::VisualRun`: visual run contains data about the bit of text with the
-    /// same font.
-    #[derive(Debug)]
-    "LayoutRunRecord" ["gfx_layout"] => pub struct LayoutRun {
-        /// The glyphs we're drawing.
-        pub glyphs: NativeVec<GlyphID> => "RustVector<uint32_t>",
-        /// The positions of the glyphs.
-        pub positions: NativeVec<Position> => "RustVector<GlyphPosition>",
-        /// The char index of the glyphs.
-        pub glyph_to_char: NativeVec<i32> => "RustVector<int32_t>",
-        /// The font used to layout these.
-        pub font: Font,
-    }
-    /// `ParagraphLayouter::Line`: a single line worth of visual runs.
-    #[derive(Debug)]
-    "LayoutLineRecord" ["gfx_layout"] => pub struct LayoutLine {
-        /// The runs, from left to right.
-        pub runs: NativeVec<LayoutRun> => "RustVector<LayoutRun>",
-        /// The width of the line.
-        pub width: i32,
-        /// The maximum height of the line.
-        pub leading: i32,
-        /// Whether the character indices count UTF-16 units, and not characters.
-        pub is_utf16: bool,
-    }
+/// `Font`: container with information about a font.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Font {
+    /// The size of the font we are using.
+    pub size: FontSize,
+    /// The colour this font has to be.
+    pub colour: TextColour,
+}
+
+/// `ParagraphLayouter::Position`: position of a glyph within a visual run.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Position {
+    /// Left-most position of glyph.
+    pub left: i16,
+    /// Right-most position of glyph.
+    pub right: i16,
+    /// Top-most position of glyph.
+    pub top: i16,
+}
+
+/// `ParagraphLayouter::VisualRun`: visual run contains data about the bit of text with the
+/// same font.
+#[derive(Debug)]
+pub struct LayoutRun {
+    /// The glyphs we're drawing.
+    pub glyphs: NativeVec<GlyphID>,
+    /// The positions of the glyphs.
+    pub positions: NativeVec<Position>,
+    /// The char index of the glyphs.
+    pub glyph_to_char: NativeVec<i32>,
+    /// The font used to layout these.
+    pub font: Font,
+}
+
+/// `ParagraphLayouter::Line`: a single line worth of visual runs.
+#[derive(Debug)]
+pub struct LayoutLine {
+    /// The runs, from left to right.
+    pub runs: NativeVec<LayoutRun>,
+    /// The width of the line.
+    pub width: i32,
+    /// The maximum height of the line.
+    pub leading: i32,
+    /// Whether the character indices count UTF-16 units, and not characters.
+    pub is_utf16: bool,
 }
 
 /// An entry of `FontMap`: the font of the text from the end of the entry before.
@@ -679,108 +682,11 @@ pub(crate) fn get_char_pos_in_string(str: &[u8], pos: usize, start_fontsize: Fon
 /// is the position relative to the start of the string, and `start_fontsize` the font size to
 /// start the text with. Returns the index of the character position or `None` if there is no
 /// character at the position.
-fn get_char_at_position(str: &[u8], x: i32, start_fontsize: FontSize) -> Option<usize> {
+#[cfg(test)]
+pub(crate) fn get_char_at_position(str: &[u8], x: i32, start_fontsize: FontSize) -> Option<usize> {
     if x < 0 {
         return None;
     }
 
     Layouter::new(str, i32::MAX, start_fontsize).get_char_at_position(str, x, 0)
-}
-
-/// The offset that C++ expects: -1 for none.
-fn offset_or_none(offset: Option<usize>) -> isize {
-    offset.map_or(-1, usize::cast_signed)
-}
-
-/// `Layouter(str, maxw, fontsize)`.
-///
-/// # Safety
-/// `layouter` is writable, and `str` views live bytes.
-#[expect(unsafe_code, reason = "a C ABI export that fills the caller's object")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_layouter_new(
-    layouter: *mut Layouter,
-    str: ByteSpan,
-    maxw: i32,
-    fontsize: FontSize,
-) {
-    // SAFETY: This function's contract.
-    unsafe { layouter.write(Layouter::new(str.bytes(), maxw, fontsize)) };
-}
-
-/// `~Layouter()`.
-///
-/// # Safety
-/// `layouter` is live, and nothing uses it afterwards.
-#[expect(unsafe_code, reason = "a C ABI export that drops the caller's object")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_layouter_free(layouter: *mut Layouter) {
-    // SAFETY: This function's contract.
-    unsafe { layouter.drop_in_place() };
-}
-
-/// `Layouter::GetBounds`.
-///
-/// # Safety
-/// `layouter` is live, and `width` and `height` are writable.
-#[expect(unsafe_code, reason = "a C ABI export over the caller's objects")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_layouter_get_bounds(
-    layouter: *const Layouter,
-    width: *mut u32,
-    height: *mut u32,
-) {
-    // SAFETY: This function's contract.
-    unsafe { (*width, *height) = (*layouter).get_bounds() };
-}
-
-/// `Layouter::GetCharAtPosition`, with the text given to the constructor.
-///
-/// # Safety
-/// `layouter` is live, and `string` views live bytes.
-#[expect(unsafe_code, reason = "a C ABI export over the caller's objects")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_layouter_get_char_at_position(
-    layouter: *const Layouter,
-    string: ByteSpan,
-    x: i32,
-    line_index: usize,
-) -> isize {
-    // SAFETY: This function's contract.
-    let (layouter, string) = unsafe { (&*layouter, string.bytes()) };
-    offset_or_none(layouter.get_char_at_position(string, x, line_index))
-}
-
-/// `GetCharPosInString`.
-///
-/// # Safety
-/// `str` views live bytes.
-#[expect(unsafe_code, reason = "a C ABI export over the caller's live bytes")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_get_char_pos_in_string(
-    str: ByteSpan,
-    pos: usize,
-    start_fontsize: FontSize,
-) -> Position {
-    // SAFETY: This function's contract.
-    get_char_pos_in_string(unsafe { str.bytes() }, pos, start_fontsize)
-}
-
-/// `GetCharAtPosition`.
-///
-/// # Safety
-/// `str` views live bytes.
-#[expect(unsafe_code, reason = "a C ABI export over the caller's live bytes")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_get_char_at_position(
-    str: ByteSpan,
-    x: i32,
-    start_fontsize: FontSize,
-) -> isize {
-    // SAFETY: This function's contract.
-    offset_or_none(get_char_at_position(
-        unsafe { str.bytes() },
-        x,
-        start_fontsize,
-    ))
 }

@@ -427,20 +427,6 @@ pub fn get_colour_gradient(colour: Colours, shade: ColourShade) -> PixelColour {
     unsafe { gradient_entry(colour, shade).read() }
 }
 
-/// [`gfx_init_palettes`] for C++.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_gfx_init_palettes() {
-    gfx_init_palettes();
-}
-
-/// `GetContrastColour` for C++.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_get_contrast_colour(background: u8, threshold: u8) -> u16 {
-    get_contrast_colour(PixelColour { p: background }, threshold).to_underlying()
-}
-
 /// `GetColourGradient`.
 #[expect(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]

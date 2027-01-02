@@ -55,9 +55,6 @@ public:
 
 	/**
 	 * Structure for passing information from the sprite loader to the blitter.
-	 * You can only use this struct once at a time when using AllocateData to
-	 * allocate the memory as that will always return the same memory address.
-	 * This to prevent thousands of malloc + frees just to load a sprite.
 	 */
 	struct Sprite {
 		uint16_t height;                   ///< Height of the sprite
@@ -66,13 +63,6 @@ public:
 		int16_t y_offs;                    ///< The y-offset of where the sprite will be drawn
 		SpriteComponents colours;   ///< The colour components of the sprite with useful information.
 		SpriteLoader::CommonPixel *data; ///< The sprite itself
-
-		/**
-		 * Allocate the sprite data of this sprite.
-		 * @param zoom Zoom level to allocate the data for.
-		 * @param size the minimum size of the data field.
-		 */
-		void AllocateData(ZoomLevel zoom, size_t size) { this->data = static_cast<SpriteLoader::CommonPixel *>(openttd_rust_sprite_allocate_data(to_underlying(zoom), size)); }
 	};
 
 	/**

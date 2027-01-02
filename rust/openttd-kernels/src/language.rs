@@ -477,7 +477,7 @@ pub(crate) fn current_language_stem() -> Vec<u8> {
 /// `InitializeLanguagePacks` up to `ReadLanguagePack`: make a list of the available language
 /// packs in `_languages`, and choose one. `config_language_file` is the file (name) stored in the
 /// configuration and `locale` the locale of the current system. `None` without any pack.
-fn choose_language(
+pub(crate) fn choose_language(
     config_language_file: &[u8],
     locale: Option<&[u8]>,
 ) -> Option<&'static LanguageMetadata> {

@@ -21,6 +21,10 @@
 pub(crate) mod font_win32;
 #[cfg(feature = "freetype")]
 pub(crate) mod freetypefontcache;
+#[cfg(all(test, unix, feature = "fontconfig"))]
+mod oracle_tests;
+#[cfg(test)]
+pub(crate) mod sprite_oracle_tests;
 pub(crate) mod spritefontcache;
 #[cfg(test)]
 pub(crate) mod testing;
@@ -35,7 +39,6 @@ use crate::game_state::GameState;
 use crate::gfx_layout::reset_font_cache;
 use crate::gfx_type::{FontSize, FontSizes};
 use crate::industrytype::NativeVec;
-use crate::news_func::Sink;
 use crate::owned_bytes;
 use crate::services::ByteSpan;
 use crate::services_assert::not_reached;
@@ -477,12 +480,4 @@ pub extern "C" fn openttd_rust_load_font_caches(fontsizes: FontSizes) {
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_clear_font_caches(fontsizes: FontSizes) {
     clear_font_caches(fontsizes);
-}
-
-/// `FontCache::Get(fs)->GetFontName()`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_get_font_name(fs: FontSize, sink: Sink, target: *mut c_void) {
-    let name = get_font_name(fs);
-    sink(target, name.as_ptr(), name.len());
 }
