@@ -1540,7 +1540,6 @@ mod tests {
     /// blocked ship reverses into the one trackdir that leads anywhere, and the
     /// high-level path is the ship's own patch.
     #[test]
-    #[expect(unsafe_code, reason = "invalidates the probe's own region owner")]
     fn sea_searches_choose_reverse_and_find_the_region_path() {
         let mut p = Probe::new(5, TileType::MP_WATER);
         let tile = 10 + 32 * 20;
@@ -1571,12 +1570,7 @@ mod tests {
         // trackdir the case observes.
         for t in [tile - 1, tile + 1] {
             p.tile(t, TileType::MP_CLEAR);
-            // SAFETY: The probe's owner, which no other reference reaches.
-            crate::water_regions::invalidate_water_region(
-                unsafe { &mut *crate::water_regions::regions() },
-                p.s,
-                TileIndex::from_base(t),
-            );
+            crate::water::WaterServices::invalidate_water_region(p.s, TileIndex::from_base(t));
         }
         // A fresh ship over the edited map.
         let v = p.vehicle(
