@@ -184,7 +184,6 @@ impl Fixture {
         let engines = leak(crate::test_kit::TestEngines::new());
         TYPE_AVAIL.set(leak(crate::type_availability::Services {
             shared,
-            identity,
             capabilities: leak(
                 crate::engine_capabilities::test_table_with_shared(shared)
                     .with_pool(engines.slot()),

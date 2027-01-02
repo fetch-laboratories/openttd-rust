@@ -293,7 +293,7 @@ fn goal_destinations_questions_answers_and_story_buttons_enforce_boundaries() {
     towns.add_at(2, |_| {});
     let industries = TestIndustries::new();
     industries.add_at(3, |_| {});
-    COMPANY_IDENTITY.set(companies.identity(&crate::test_tables::COMPANY_IDENTITY));
+    COMPANY_IDENTITY.set(&crate::test_tables::COMPANY_IDENTITY);
     let map = TestMap::new(6, 6).with_shared(|sh| {
         sh.local_company = test_local_company;
         sh.company_identity = test_company_identity;
@@ -314,7 +314,6 @@ fn goal_destinations_questions_answers_and_story_buttons_enforce_boundaries() {
     let s = super::Services {
         shared: leak(*map.shared()),
         scheduler,
-        ..crate::test_tables::OBJECTIVES
     };
     crate::script_event::bind(&EVENT_SERVICES);
     crate::window::installed::install(&OBJ_WINDOWS);
@@ -798,7 +797,7 @@ fn league_table_elements_handle_extreme_scores_duplicates_and_link_validation() 
     let industries = TestIndustries::new();
     industries.add_at(6, |_| {});
     let page = TestObjectives::add_page(CompanyID::Invalid);
-    COMPANY_IDENTITY.set(companies.identity(&crate::test_tables::COMPANY_IDENTITY));
+    COMPANY_IDENTITY.set(&crate::test_tables::COMPANY_IDENTITY);
     let map = TestMap::new(6, 6).with_shared(|sh| {
         sh.company_identity = test_company_identity;
     });
