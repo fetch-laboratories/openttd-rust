@@ -607,6 +607,39 @@ def crash_both(
     return crashed
 
 
+class _SurveyServer(http.server.ThreadingHTTPServer):
+    daemon_threads = True
+
+    def __init__(self, log: list[str]) -> None:
+        self.survey_log = log
+        super().__init__(("127.0.0.1", 0), _SurveyHandler)
+
+
+class _SurveyHandler(http.server.BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.0"
+
+    def log_message(self, format: str, *args: object) -> None:
+        pass
+
+    def do_POST(self) -> None:
+        log = cast(_SurveyServer, self.server).survey_log
+        headers = " ".join(
+            f"{name}={self.headers.get(name, '-')}"
+            for name in ("Content-Type", "Accept")
+        )
+        log.append(
+            f"request {self.command} {self.path} {self.request_version} "
+            f"{headers} agent={content_protocol.agent(self.headers.get('User-Agent'))}"
+        )
+        body = self.rfile.read(int(self.headers["Content-Length"]))
+        if self.path == "/survey":
+            log.extend(content_protocol.survey_summary(body))
+        self.send_response(200 if self.path == "/survey" else 404)
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+        self.wfile.flush()
+
+
 def crash_survey(job: core.Job, save: Path, host: Host) -> list[str]:
     """An opted-in server sends a blocking survey with reason `crash` when it crashes."""
     folder = job.out / NAME / SURVEY
@@ -614,10 +647,7 @@ def crash_survey(job: core.Job, save: Path, host: Host) -> list[str]:
     surveys: dict[str, list[str]] = {}
     for role in core.ROLES:
         log: list[str] = []
-        httpd = http.server.ThreadingHTTPServer(
-            ("127.0.0.1", 0), content_protocol.mirror_handler(log)
-        )
-        httpd.daemon_threads = True
+        httpd = _SurveyServer(log)
         uri = f"http://127.0.0.1:{httpd.server_address[1]}/survey"
         threading.Thread(target=httpd.serve_forever, daemon=True).start()
         try:
