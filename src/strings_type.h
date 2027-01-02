@@ -123,4 +123,6 @@ private:
 	friend struct Industry;
 };
 
+EncodedString RustEncodedString(std::string_view bytes);
+
 #endif /* STRINGS_TYPE_H */

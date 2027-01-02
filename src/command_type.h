@@ -21,7 +21,6 @@
 #include <type_traits>
 
 struct GRFFile;
-EncodedString RustEncodedString(std::string_view bytes);
 
 /**
  * Common return value for all commands. Wraps the cost and

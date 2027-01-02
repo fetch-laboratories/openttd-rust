@@ -25,7 +25,6 @@ struct alignas(16) OpenTTDWorldFrameStorage { std::byte storage[8192]; };
  * No state access spans a callback, progress yield, reset or network reentry. */
 #include "abi-table-session.h"
 const OpenTTDSessionServices &GetRustSessionServices() noexcept;
-EncodedString RustEncodedString(std::string_view bytes);
 std::string_view RustEncodedBytes(const EncodedString &string) noexcept;
 OpenTTDWorldFrame *RustWorldFrameBegin(OpenTTDWorldFrameStorage *) noexcept;
 bool RustWorldFrameEnd(OpenTTDSessionFrame *, OpenTTDWorldFrame *, uint8_t) noexcept;
