@@ -40,7 +40,6 @@
 
 #include "rust/company_adapter.h"
 #include "rust/script_core_ffi.h"
-#include "rust/command_cost_services.h"
 #include "rust/company_identity_ffi.h"
 #include "rust/tile_owner_services.h"
 #include "rust/company_services.h"
@@ -74,7 +73,7 @@ static RustRecordPoolBase _company_pool_base(PoolType::Normal, openttd_rust_comp
 CommandCost CheckOwnership(Owner owner, TileIndex tile)
 {
 	CommandCost result;
-	openttd_rust_company_check_ownership(&GetRustCompanyServices(), RustCommandCost(&result), owner.base(), tile.base());
+	openttd_rust_company_check_ownership(&GetRustCompanyServices(), &result, owner.base(), tile.base());
 	return result;
 }
 

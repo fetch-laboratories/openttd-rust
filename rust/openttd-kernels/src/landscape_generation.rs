@@ -125,19 +125,17 @@ impl<'a> World<'a> {
         }
     }
     /// `Command<CMD_TERRAFORM_LAND>::Do(flags, tile, slope, dir_up)`, with its own result.
-    #[allow(
+    #[expect(
         unsafe_code,
-        reason = "the module's entry contract: the command tables and a call-local result"
+        reason = "the module's entry contract: the immutable landscape command table"
     )]
     fn terraform_land(&self, flags: DoCommandFlags, tile: TileIndex, slope: Slope, dir_up: bool) {
         let landscape = self.landscape_commands();
-        // SAFETY: The module's entry contract; the scratch result never leaves the call.
-        unsafe {
-            let (commands, costs) = (&*landscape.commands, &*landscape.costs);
-            crate::command::with_cost(costs, |out| {
-                crate::landscape_cmd::terraform_command(commands, out.0, tile, slope, dir_up, flags)
-            });
-        }
+        // SAFETY: The module's entry contract: the command table outlives the call.
+        let commands = unsafe { &*landscape.commands };
+        crate::command::with_cost(|out| {
+            crate::landscape_cmd::terraform_command(commands, out, tile, slope, dir_up, flags);
+        });
     }
     /// The `water_cmd.cpp` tables, for `MakeRiverAndModifyDesertZoneAround`.
     #[allow(

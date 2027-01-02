@@ -41,7 +41,7 @@ use crate::cargo_type::{
 };
 use crate::cargotype::{TOWN_PRODUCTION_DIVISOR, TownProductionEffect};
 use crate::command::PostedCommand;
-use crate::command_type::{DoCommandFlag, DoCommandFlags};
+use crate::command_type::{CommandCost, DoCommandFlag, DoCommandFlags};
 use crate::company_func::{current_company, set_current_company};
 use crate::company_type::{CompanyID, Owner};
 use crate::direction_type::DiagDirection;
@@ -72,8 +72,7 @@ use crate::openttd::GameMode;
 use crate::random_func;
 use crate::random_func::chance16_i;
 use crate::raw_field::read_field;
-use crate::services::Cost;
-use crate::services::{CommandCost, CommandCostServices, CommandServices, Services};
+use crate::services::{CommandServices, Services};
 use crate::services_assert::native_assert;
 use crate::settings_type::PlaceHouses;
 use crate::settings_type::settings_game;
@@ -101,7 +100,6 @@ crate::abi::service_table! {
     /// Typed native house services; shared tables are referenced, not copied.
     "OpenTTDHouseServices" ["house"] => pub struct HouseServices {
         pub commands: *const CommandServices,
-        pub cost: *const CommandCostServices,
     }
 }
 
@@ -146,25 +144,18 @@ pub struct CmdPlaceHouse {
 command_args!(CMD_PLACE_HOUSE: CmdPlaceHouse { tile, house, is_protected, replace });
 
 impl PostedCommand for CmdPlaceHouse {
-    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+    fn proc(&self, out: &mut CommandCost, flags: DoCommandFlags) -> Self::Results {
         let house = house(
             crate::command_post::town_founding().growth,
             crate::command_post::shared(),
         );
-        house.cmd_place_house(
-            HouseCommandCall {
-                result: out.0,
-                flags,
-            },
-            *self,
-        );
+        house.cmd_place_house(&mut HouseCommandCall { result: out, flags }, *self);
     }
 }
 
 /// Execution flags and result storage for the house command.
-#[derive(Clone, Copy)]
-pub(super) struct HouseCommandCall {
-    pub(super) result: *mut CommandCost,
+pub(super) struct HouseCommandCall<'a> {
+    pub(super) result: &'a mut CommandCost,
     pub(super) flags: DoCommandFlags,
 }
 
@@ -235,10 +226,6 @@ impl<'a> House<'a> {
         engine.owner = town;
         engine.map = self.map.clone();
         engine
-    }
-    fn costs(&self) -> &CommandCostServices {
-        // SAFETY: Static table referenced by the static house table.
-        unsafe { &*self.h.cost }
     }
     /// `IsTileType(tile, MP_HOUSE)`.
     fn is_house_tile(&self, tile: TileIndex) -> bool {
@@ -938,22 +925,20 @@ impl<'a> House<'a> {
         self.mark_tile_dirty_by_tile(tile);
     }
     /// `ClearTile_Town`: callback function to clear a house tile.
-    fn clear_tile_town(&self, result: *mut CommandCost, tile: TileIndex, flags: DoCommandFlags) {
-        let c = self.costs();
+    fn clear_tile_town(&self, result: &mut CommandCost, tile: TileIndex, flags: DoCommandFlags) {
         if flags.test(DoCommandFlag::Auto) {
-            (c.error)(result, STR_ERROR_BUILDING_MUST_BE_DEMOLISHED.base());
+            result.error(STR_ERROR_BUILDING_MUST_BE_DEMOLISHED);
             return;
         }
         let house = self.world().get_house_type(tile);
         let t = get_by_tile(self.world(), tile);
         if !self.can_delete_house(t, tile, house) {
-            (c.error)(result, STR_ERROR_BUILDING_IS_PROTECTED.base());
+            result.error(STR_ERROR_BUILDING_IS_PROTECTED);
             return;
         }
         let hs = HouseSpec::get(house);
-        (c.expense_money)(
-            result,
-            ExpensesType::EXPENSES_CONSTRUCTION.to_underlying(),
+        result.expense_money(
+            ExpensesType::EXPENSES_CONSTRUCTION,
             // SAFETY: One field-sized load of the spec.
             super::policy::get_removal_cost(unsafe { (*hs).removal_cost }),
         );
@@ -966,7 +951,7 @@ impl<'a> House<'a> {
         {
             // NewGRFs can add indestructible houses.
             if rating > RATING_MAXIMUM {
-                (c.error)(result, STR_ERROR_BUILDING_IS_PROTECTED.base());
+                result.error(STR_ERROR_BUILDING_IS_PROTECTED);
                 return;
             }
             // If town authority controls removal, check the company's rating.
@@ -976,9 +961,10 @@ impl<'a> House<'a> {
                 && TownCouncilAttitudes::from_underlying(crate::town::council_tolerance())
                     != TownCouncilAttitudes::TOWN_COUNCIL_PERMISSIVE
             {
-                (c.error_param)(
+                crate::command::command_cost_with_param(
+                    self.s,
                     result,
-                    STR_ERROR_LOCAL_AUTHORITY_REFUSES_TO_ALLOW_THIS.base(),
+                    STR_ERROR_LOCAL_AUTHORITY_REFUSES_TO_ALLOW_THIS,
                     u64::from(super::index(t).base()),
                 );
                 return;
@@ -1023,7 +1009,7 @@ impl<'a> House<'a> {
     /// `TerraformTile_Town`.
     fn terraform_tile_town(
         &self,
-        result: *mut CommandCost,
+        result: &mut CommandCost,
         tile: TileIndex,
         flags: DoCommandFlags,
         z_new: i32,
@@ -1066,9 +1052,8 @@ impl<'a> House<'a> {
                     }
                 }
                 if allow_terraform {
-                    (self.costs().expense_money)(
-                        result,
-                        ExpensesType::EXPENSES_CONSTRUCTION.to_underlying(),
+                    result.expense_money(
+                        ExpensesType::EXPENSES_CONSTRUCTION,
                         crate::company::price(crate::economy_type::Price::PR_BUILD_FOUNDATION),
                     );
                     return;
@@ -1079,26 +1064,25 @@ impl<'a> House<'a> {
         crate::landscape_cmd::clear_command(unsafe { &*self.h.commands }, result, tile, flags);
     }
     /// `CmdPlaceHouse`; test clears write into the result, replaced on success.
-    pub(super) fn cmd_place_house(&self, call: HouseCommandCall, args: CmdPlaceHouse) {
+    pub(super) fn cmd_place_house(&self, call: &mut HouseCommandCall<'_>, args: CmdPlaceHouse) {
         let tile = args.tile;
         let house = args.house;
         let replace = args.replace;
-        let c = self.costs();
         if crate::session::game_mode() != GameMode::GM_EDITOR
             && settings_game().economy.place_houses.get() == PlaceHouses::PH_FORBIDDEN
         {
             // CMD_ERROR.
-            crate::command_func::cmd_error(crate::services::Cost(call.result, c));
+            crate::command_func::cmd_error(call.result);
             return;
         }
         if TOWN_POOL.num_items() == 0 {
-            (c.error)(call.result, STR_ERROR_MUST_FOUND_TOWN_FIRST.base());
+            call.result.error(STR_ERROR_MUST_FOUND_TOWN_FIRST);
             return;
         }
         // SAFETY: The spec storage's contract (`house.rs`); the vector's length.
         if usize::from(house) >= unsafe { crate::house::house_specs() }.len() {
             // CMD_ERROR.
-            crate::command_func::cmd_error(crate::services::Cost(call.result, c));
+            crate::command_func::cmd_error(call.result);
             return;
         }
         let hs = HouseSpec::get(house);
@@ -1107,7 +1091,7 @@ impl<'a> House<'a> {
         // SAFETY: The spec storage's contract (`house.rs`); field-sized loads of the spec.
         if !unsafe { (*hs).enabled } {
             // CMD_ERROR.
-            crate::command_func::cmd_error(crate::services::Cost(call.result, c));
+            crate::command_func::cmd_error(call.result);
             return;
         }
         let maxz = self.world().tile_max_z(tile);
@@ -1137,23 +1121,23 @@ impl<'a> House<'a> {
             // Houses cannot be built on steep slopes.
             let slope = self.world().tile_slope(subtile);
             if is_steep_slope(slope) {
-                (c.error)(call.result, STR_ERROR_LAND_SLOPED_IN_WRONG_DIRECTION.base());
+                call.result.error(STR_ERROR_LAND_SLOPED_IN_WRONG_DIRECTION);
                 return;
             }
             // Houses cannot be built under bridges.
             if self.world().is_bridge_above(subtile) {
-                (c.error)(call.result, STR_ERROR_MUST_DEMOLISH_BRIDGE_FIRST.base());
+                call.result.error(STR_ERROR_MUST_DEMOLISH_BRIDGE_FIRST);
                 return;
             }
             // Make sure there is no slope?
             let noslope = building_flags.test(BuildingFlag::NotSloped);
             if noslope && slope != Slope::SLOPE_FLAT {
-                (c.error)(call.result, STR_ERROR_FLAT_LAND_REQUIRED.base());
+                call.result.error(STR_ERROR_FLAT_LAND_REQUIRED);
                 return;
             }
             // All tiles of a multi-tile house must have the same z-level.
             if self.world().tile_max_z(subtile) != maxz {
-                (c.error)(call.result, STR_ERROR_LAND_SLOPED_IN_WRONG_DIRECTION.base());
+                call.result.error(STR_ERROR_LAND_SLOPED_IN_WRONG_DIRECTION);
                 return;
             }
             // We might be replacing an existing house, otherwise check if we can clear land.
@@ -1165,12 +1149,12 @@ impl<'a> House<'a> {
                     DoCommandFlags::from_element(DoCommandFlag::Auto)
                         .with(DoCommandFlags::from_element(DoCommandFlag::NoWater)),
                 );
-                if !(c.success)(call.result) {
+                if !call.result.succeeded() {
                     return;
                 }
             }
         }
-        (c.zero)(call.result);
+        call.result.zero();
         if call.flags.test(DoCommandFlag::Execute) {
             // If replacing, clear any existing houses first.
             if replace {
@@ -1571,7 +1555,7 @@ pub(crate) unsafe fn animate(leaves: *const Leaves, services: *const Services, t
 pub(crate) unsafe fn clear_tile_town(
     leaves: *const Leaves,
     services: *const Services,
-    result: *mut CommandCost,
+    result: &mut CommandCost,
     tile: TileIndex,
     flags: DoCommandFlags,
 ) {
@@ -1615,7 +1599,7 @@ pub(crate) fn get_foundation_town(
 pub(crate) unsafe fn terraform_tile_town(
     leaves: *const Leaves,
     services: *const Services,
-    result: *mut CommandCost,
+    result: &mut CommandCost,
     tile: TileIndex,
     flags: DoCommandFlags,
     z_new: i32,
@@ -1774,14 +1758,14 @@ mod tests {
         CmdPlaceHouse, House, HouseCommandCall, STR_ERROR_BUILDING_IS_PROTECTED,
         STR_ERROR_BUILDING_MUST_BE_DEMOLISHED, get_tile_desc_town, house,
     };
-    use crate::command_type::{DoCommandFlag, DoCommandFlags};
+    use crate::command_type::{CommandCost, DoCommandFlag, DoCommandFlags};
     use crate::house::{BuildingFlag, HouseSpec, INVALID_HOUSE_ID, NEW_HOUSE_OFFSET};
     use crate::newgrf_callbacks::HouseCallbackMask;
     use crate::openttd::GameMode;
     use crate::random_func::testing::GAME;
     use crate::settings_type::{PlaceHouses, settings_game};
     use crate::table::strings::STR_ERROR_MUST_FOUND_TOWN_FIRST;
-    use crate::test_kit::{FakeCost, TestStations};
+    use crate::test_kit::TestStations;
     use crate::tile_type::{TileIndex, TileType};
     use crate::town::command_tests::Fixture;
     use crate::town::{TOWN_POOL, Town, resolver};
@@ -1837,15 +1821,15 @@ mod tests {
         let world = crate::map_func::World::new(shared);
         let exec = DoCommandFlags::from_element(DoCommandFlag::Execute);
         let place = |args: CmdPlaceHouse| {
-            let out = FakeCost::new();
+            let mut out = CommandCost::new();
             h.cmd_place_house(
-                HouseCommandCall {
-                    result: out.as_ptr(),
+                &mut HouseCommandCall {
+                    result: &mut out,
                     flags: exec,
                 },
                 args,
             );
-            out.state()
+            out
         };
 
         let site = TileIndex::from_base(20 * 64 + 20);
@@ -1918,7 +1902,7 @@ mod tests {
                 is_protected: false,
                 replace: false
             })
-            .error,
+            .get_error_message(),
             STR_ERROR_MUST_FOUND_TOWN_FIRST
         );
 
@@ -1936,7 +1920,7 @@ mod tests {
         world: &crate::map_func::World<'_>,
         site: TileIndex,
         sizes: &[(u16, Vec<u32>)],
-        place: &impl Fn(CmdPlaceHouse) -> crate::test_kit::RecordedCost,
+        place: &impl Fn(CmdPlaceHouse) -> CommandCost,
     ) {
         use crate::newgrf_spritegroup::{
             DeterministicSpriteGroup, DeterministicSpriteGroupAdjust,
@@ -2068,15 +2052,15 @@ mod tests {
         town: *mut Town,
         site: TileIndex,
         h0: u16,
-        place: &impl Fn(CmdPlaceHouse) -> crate::test_kit::RecordedCost,
+        place: &impl Fn(CmdPlaceHouse) -> CommandCost,
     ) {
         use crate::company_type::CompanyID;
 
         let exec = DoCommandFlags::from_element(DoCommandFlag::Execute);
         let clear = |flags: DoCommandFlags| {
-            let out = FakeCost::new();
-            h.clear_tile_town(out.as_ptr(), site, flags);
-            out.state()
+            let mut out = CommandCost::new();
+            h.clear_tile_town(&mut out, site, flags);
+            out
         };
 
         world.set_tile_type(site, TileType::MP_CLEAR);
@@ -2098,7 +2082,7 @@ mod tests {
 
         // Auto-clear over any house fails with STR_ERROR_BUILDING_MUST_BE_DEMOLISHED.
         assert_eq!(
-            clear(exec.with(DoCommandFlags::from_element(DoCommandFlag::Auto))).error,
+            clear(exec.with(DoCommandFlags::from_element(DoCommandFlag::Auto))).get_error_message(),
             STR_ERROR_BUILDING_MUST_BE_DEMOLISHED
         );
         assert_eq!(world.kind(site), TileType::MP_HOUSE);
@@ -2108,10 +2092,13 @@ mod tests {
         let saved_company = crate::company_func::current_company();
         crate::company_func::set_current_company(CompanyID::OWNER_DEITY);
         assert_eq!(
-            clear(DoCommandFlags::EMPTY).error,
+            clear(DoCommandFlags::EMPTY).get_error_message(),
             STR_ERROR_BUILDING_IS_PROTECTED
         );
-        assert_eq!(clear(exec).error, STR_ERROR_BUILDING_IS_PROTECTED);
+        assert_eq!(
+            clear(exec).get_error_message(),
+            STR_ERROR_BUILDING_IS_PROTECTED
+        );
         assert_eq!(world.kind(site), TileType::MP_HOUSE);
 
         // Allowed actor (OWNER_NONE) clears the protected house and updates town counters.

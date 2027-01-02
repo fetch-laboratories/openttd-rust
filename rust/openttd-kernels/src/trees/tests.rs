@@ -15,7 +15,6 @@ use crate::random_func::{
     Randomizer,
     testing::{GAME, INTERACTIVE},
 };
-use crate::services::CommandCost;
 use crate::table::strings::STR_ERROR_CLEARING_LIMIT_REACHED;
 use std::cell::{Cell, RefCell};
 
@@ -278,19 +277,8 @@ pub(crate) fn trees() -> Trees<'static> {
     }
 }
 
-extern "C" fn error(_: *mut CommandCost, message: u32) {
-    log(Event::Error(message));
-}
-extern "C" fn expense_money(_: *mut CommandCost, expense: u8, money: i64) {
-    log(Event::Expense(expense, money));
-}
 fn commands(s: &'static Services) -> &'static CommandServices {
     Box::leak(Box::new(CommandServices {
-        cost: Box::leak(Box::new(crate::services::CommandCostServices {
-            error,
-            expense_money,
-            ..crate::test_tables::COMMAND_COSTS
-        })),
         shared: s,
         ..crate::test_tables::COMMANDS
     }))
@@ -311,13 +299,16 @@ fn plant(
         tree_to_plant: tree_to_plant.to_underlying(),
         diagonal,
     };
-    cmd_plant_tree(
-        c,
-        commands,
-        flags,
-        &args,
-        Cost(std::ptr::null_mut(), commands.cost),
-    );
+    let mut out = CommandCost::new();
+    cmd_plant_tree(c, commands, flags, &args, &mut out);
+    if out.failed() {
+        log(Event::Error(out.get_error_message().base()));
+    } else {
+        log(Event::Expense(
+            out.get_expenses_type().to_underlying(),
+            out.get_cost(),
+        ));
+    }
 }
 /// Set `_price[PR_BUILD_TREES]` and `_price[PR_CLEAR_TREES]` for the guarded test.
 fn set_prices(build: i64, clear: i64) {
@@ -867,20 +858,11 @@ fn failed_nested_clear_is_the_result_and_debits_nothing() {
         thread_local! { static LANDSCAPE: crate::landscape_cmd::LandscapeServices =
             crate::landscape_cmd::LandscapeServices {
                 shared: shared(),
-                costs: Box::leak(Box::new(crate::services::CommandCostServices {
-                    error,
-                    expense_money,
-                    success,
-                    ..crate::test_tables::COMMAND_COSTS
-                })),
                 commands: COMMANDS.get(),
                 ..crate::test_tables::LANDSCAPE
             };
         }
         LANDSCAPE.with(std::ptr::from_ref)
-    }
-    extern "C" fn success(_: *const CommandCost) -> bool {
-        !LOG.with_borrow(|l| l.iter().any(|e| matches!(e, Event::Error(_))))
     }
     let saved = set_mode(GameMode::from_underlying(1));
     let _map = install(6, TileType::MP_VOID, true);
@@ -890,12 +872,6 @@ fn failed_nested_clear_is_the_result_and_debits_nothing() {
     let c = trees();
     let commands: &'static CommandServices = Box::leak(Box::new(CommandServices {
         landscape_commands: landscape,
-        cost: Box::leak(Box::new(crate::services::CommandCostServices {
-            error,
-            expense_money,
-            success,
-            ..crate::test_tables::COMMAND_COSTS
-        })),
         ..*commands(c.s)
     }));
     COMMANDS.set(commands);
@@ -905,24 +881,19 @@ fn failed_nested_clear_is_the_result_and_debits_nothing() {
         tree_to_plant: 255,
         diagonal: false,
     };
+    let mut out = CommandCost::new();
     cmd_plant_tree(
         &c,
         commands,
         DoCommandFlags::from_element(DoCommandFlag::Execute),
         &args,
-        Cost(std::ptr::null_mut(), commands.cost),
+        &mut out,
     );
     // The clear's own cost reset, then its error: nothing follows it.
-    assert_eq!(
-        events(),
-        [
-            Event::Expense(
-                crate::economy_type::ExpensesType::EXPENSES_CONSTRUCTION.to_underlying(),
-                0
-            ),
-            Event::Error(STR_ERROR_CLEARING_LIMIT_REACHED.base())
-        ]
-    );
+    assert!(out.failed());
+    assert_eq!(out.get_error_message(), STR_ERROR_CLEARING_LIMIT_REACHED);
+    assert_eq!(out.get_cost(), 0);
+    assert_eq!(events(), []);
     assert_eq!(company.tree_limit(), 5 << 16);
     drop(company);
     set_mode(saved);

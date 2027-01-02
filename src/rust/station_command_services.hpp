@@ -18,7 +18,6 @@ const OpenTTDStationCommandServices &GetRustStationCommandServices() noexcept
 		.aircraft = &GetRustAircraftLeaves(),
 		.airport_runtime = &GetAirportResolverServices(),
 		.command = &GetRustCommandServices(),
-		.cost = &GetRustCommandCostServices(),
 		.lifecycle = &GetRustStationLifecycleServices(),
 		.links = &_rust_station_links,
 		.new_station = [](uint32_t tile) noexcept -> OpenTTDBaseStation * { return (new Station(TileIndex{tile}))->record; },

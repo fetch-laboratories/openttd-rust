@@ -8,11 +8,10 @@
 //! Handling of the main viewport (`main_gui.cpp`), as far as it names no window. The main window is
 //! in `openttd-gui`.
 
-use crate::command_type::Commands;
+use crate::command_type::{CommandCost, Commands};
 use crate::gfx_type::{Colours, PixelColour, SpriteType};
 use crate::palette::set_colour_gradient;
 use crate::palette_func::ColourShade;
-use crate::services::Cost;
 use crate::services_assert::{native_assert, shared};
 use crate::settings_type::settings_client;
 use crate::sound::snd_play_tile_fx;
@@ -22,7 +21,7 @@ use crate::spritecache::get_non_sprite;
 use crate::tile_type::TileIndex;
 
 /// `CcPlaySound_EXPLOSION`.
-pub(crate) fn cc_play_sound_explosion(_: Commands, result: Cost<'_>, tile: TileIndex) {
+pub(crate) fn cc_play_sound_explosion(_: Commands, result: &CommandCost, tile: TileIndex) {
     if result.succeeded() && settings_client().sound.confirm.get() {
         snd_play_tile_fx(shared(), SoundFx::SND_12_EXPLOSION.into(), tile);
     }

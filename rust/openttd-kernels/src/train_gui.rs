@@ -9,8 +9,8 @@
 //! `openttd-gui`.
 
 use crate::command::PostedCommand;
+use crate::command_type::CommandCost;
 use crate::network_command::CommandCallback;
-use crate::services::Cost;
 use crate::table::strings::STR_NULL;
 use crate::tile_type::TileIndex;
 use crate::vehicle_base::is_stopped_in_depot;
@@ -23,7 +23,7 @@ use std::ops::ControlFlow;
 
 /// `CcBuildWagon`: callback for building wagons. `result` is the result of the command, `new_veh_id`
 /// the ID of the new vehicle, and `tile` the tile the command was executed on.
-pub(crate) fn cc_build_wagon(result: Cost<'_>, new_veh_id: VehicleID, tile: TileIndex) {
+pub(crate) fn cc_build_wagon(result: &CommandCost, new_veh_id: VehicleID, tile: TileIndex) {
     if result.failed() {
         return;
     }

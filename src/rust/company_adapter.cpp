@@ -51,7 +51,6 @@ const OpenTTDCompanyServices &GetRustCompanyServices() noexcept
 	/* Construct process-lifetime C++ views before Rust accesses their storage. */
 	(void)GetRustEconomy(); (void)GetRustPrices();
 	static const OpenTTDCompanyServices services{
-		.cost = &GetRustCommandCostServices(),
 		.engines = []() noexcept { return &EngineServices(); },
 		.identity = &GetRustCompanyIdentityServices(),
 		.objectives = RustObjectivesServices,

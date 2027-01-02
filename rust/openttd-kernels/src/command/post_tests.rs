@@ -4,7 +4,9 @@
 use super::{
     CommandPosting, PostedCommand, Posting, RecursiveCommandCounter, do_unwinding, is_top_level,
 };
-use crate::command_type::{CommandPauseLevel, Commands, DoCommandFlag, DoCommandFlags};
+use crate::command_type::{
+    CommandCost, CommandPauseLevel, Commands, DoCommandFlag, DoCommandFlags,
+};
 use crate::company_type::Owner;
 use crate::depot_type::DepotID;
 use crate::direction_type::DiagDirection;
@@ -16,12 +18,12 @@ use crate::network_command::CommandCallback;
 use crate::openttd::{PauseMode, PauseModes};
 use crate::rail_type::RailType;
 use crate::script_instance::{Raised, ScriptUnwind};
-use crate::services::{ByteSpan, CommandCost, CommandServices, Cost};
+use crate::services::{ByteSpan, CommandServices};
 use crate::sprites::{PAL_NONE, SPR_CURSOR_MOUSE};
 use crate::strings_func::get_encoded_string;
 use crate::strings_type::StringID;
 use crate::table::strings::{STR_MESSAGE_ESTIMATED_COST, STR_NULL};
-use crate::test_kit::{FAKE_COMMAND_COSTS, FakeCost, leak};
+use crate::test_kit::leak;
 use crate::tile_type::TileIndex;
 use crate::tilehighlight_type::HighLightStyle;
 use crate::town_type::TownID;
@@ -100,6 +102,10 @@ static WINDOWS: RustWindows = RustWindows {
     show_error_message: |wl, data| show_error_message(wl, &data),
     ..NO_WINDOWS
 };
+#[expect(
+    unsafe_code,
+    reason = "native callback receives a live CommandCost pointer"
+)]
 extern "C" fn native_callback(
     index: u8,
     cmd: u8,
@@ -110,7 +116,8 @@ extern "C" fn native_callback(
     assert_ne!(args.size, 0);
     assert_eq!(results.size, 0);
     log_texts();
-    let succeeded = (FAKE_COMMAND_COSTS.success)(result);
+    // SAFETY: `network_command` passes a live command result to the native callback.
+    let succeeded = unsafe { (&*result).succeeded() };
     log(format!("callback {index} {cmd} {succeeded}"));
 }
 extern "C" fn command() -> &'static CommandServices {
@@ -154,7 +161,6 @@ fn install() {
     COMPANY.set(Some(companies));
     COMMAND.set(Some(leak(CommandServices {
         company,
-        cost: &FAKE_COMMAND_COSTS,
         shared,
         ..crate::test_tables::COMMANDS
     })));
@@ -316,7 +322,7 @@ struct AddsCost {
 }
 crate::endian_buffer::command_args!(CMD_PLACE_SIGN: AddsCost { tile, amount });
 impl PostedCommand for AddsCost {
-    fn proc(&self, out: Cost<'_>, _: DoCommandFlags) -> Self::Results {
+    fn proc(&self, out: &mut CommandCost, _: DoCommandFlags) -> Self::Results {
         out.add_cost(self.amount);
     }
 }
@@ -352,7 +358,7 @@ fn a_local_post_shows_its_cost_before_it_calls_back() {
 #[test]
 fn a_run_takes_its_cost_from_the_execution_alone() {
     install();
-    let cost = |out: Cost<'_>, ()| (out.succeeded(), out.get_cost());
+    let cost = |out: &mut CommandCost, ()| (out.succeeded(), out.get_cost());
     let execute = DoCommandFlags::from_element(DoCommandFlag::Execute);
     let adds = AddsCost {
         tile: TILE,
@@ -363,7 +369,7 @@ fn a_run_takes_its_cost_from_the_execution_alone() {
     assert_eq!(cheat.run(DoCommandFlags::EMPTY, cost), (true, -7));
 }
 
-/// A command that returns how often it has run, and raises in the run `raise_in`.
+/// A command that returns how often it has run, records each pass's flags, and raises in `raise_in`.
 struct CountsRuns {
     tile: TileIndex,
     raise_in: u32,
@@ -372,16 +378,18 @@ crate::endian_buffer::command_args!(CMD_CLEAR_AREA: CountsRuns { tile, raise_in 
 #[cfg(test)] // tools/test-kernel-state.py reads this file without its parent.
 thread_local! {
     static RUNS: Cell<u32> = const { Cell::new(0) };
+    static RUN_FLAGS: RefCell<Vec<DoCommandFlags>> = const { RefCell::new(Vec::new()) };
 }
 impl PostedCommand for CountsRuns {
-    fn proc(&self, out: Cost<'_>, _: DoCommandFlags) -> Self::Results {
+    fn proc(&self, out: &mut CommandCost, flags: DoCommandFlags) -> Self::Results {
         out.add_cost(5);
         RUNS.set(RUNS.get() + 1);
+        RUN_FLAGS.with_borrow_mut(|seen| seen.push(flags));
         (i64::from(RUNS.get()),)
     }
     fn proc_unwinding(
         &self,
-        out: Cost<'_>,
+        out: &mut CommandCost,
         flags: DoCommandFlags,
         _: *mut ScriptUnwind,
     ) -> Result<Self::Results, Raised> {
@@ -397,32 +405,56 @@ impl PostedCommand for CountsRuns {
 /// command: whether it returned, its cost, its extra result and the number of its runs.
 fn native_do(args: CountsRuns) -> (bool, bool, i64, i64, u32) {
     RUNS.set(0);
+    RUN_FLAGS.with_borrow_mut(Vec::clear);
     let mut command = Posting::new(args);
     let execute = DoCommandFlags::from_element(DoCommandFlag::Execute);
-    let result = crate::test_kit::FakeCost::new();
-    let returned = do_unwinding(&mut command, result.cost(), execute, std::ptr::null_mut());
+    let mut result = CommandCost::new();
+    let returned = do_unwinding(&mut command, &mut result, execute, std::ptr::null_mut());
     let counter = RecursiveCommandCounter::new();
     assert!(is_top_level(), "the command left its nesting level");
     drop(counter);
-    let cost = result.cost();
     (
         returned.is_ok(),
-        cost.succeeded(),
-        cost.get_cost(),
+        result.succeeded(),
+        result.get_cost(),
         command.additional_money(),
         RUNS.get(),
     )
 }
 
 /// The native `Do` returns the cost and the results of the execution, not of the test run nor
-/// of both; a tile outside the map gives an error, the results of `Tret{}` and no run.
+/// of both; a top-level executed `Do` runs a test pass (`Execute` unset) followed by an
+/// execute pass (`Execute` set), while a non-execute `Do` runs only the test pass and a tile
+/// outside the map gives an error, the results of `Tret{}` and no run.
 #[test]
 fn a_native_do_returns_what_its_last_run_gave() {
     install();
+    let execute = DoCommandFlags::from_element(DoCommandFlag::Execute);
     let at = |tile| CountsRuns { tile, raise_in: 0 };
     assert_eq!(native_do(at(TILE)), (true, true, 5, 2, 2));
+    assert_eq!(RUN_FLAGS.take(), [DoCommandFlags::EMPTY, execute]);
+
+    // `PostedCommand::run` (`command_do`) likewise runs test then execute for `Execute`,
+    // and only the test pass when `Execute` is unset.
+    RUNS.set(0);
+    RUN_FLAGS.with_borrow_mut(Vec::clear);
+    let res = at(TILE).run(execute, |out, (count,)| {
+        (out.succeeded(), out.get_cost(), count)
+    });
+    assert_eq!(res, (true, 5, 2));
+    assert_eq!(RUN_FLAGS.take(), [DoCommandFlags::EMPTY, execute]);
+
+    RUNS.set(0);
+    RUN_FLAGS.with_borrow_mut(Vec::clear);
+    let test_only = at(TILE).run(DoCommandFlags::EMPTY, |out, (count,)| {
+        (out.succeeded(), out.get_cost(), count)
+    });
+    assert_eq!(test_only, (true, 5, 1));
+    assert_eq!(RUN_FLAGS.take(), [DoCommandFlags::EMPTY]);
+
     let outside = TileIndex::from_base(64 * 64);
     assert_eq!(native_do(at(outside)), (true, false, 0, 0, 0));
+    assert_eq!(RUN_FLAGS.take(), []);
 }
 
 /// A procedure that raises ends the native `Do` at once: no execution follows a raised test
@@ -477,8 +509,8 @@ fn a_bought_wagon_joins_only_a_single_train() {
     let bought = || {
         LOG.take();
         take();
-        let result = FakeCost::new();
-        crate::train_gui::cc_build_wagon(result.cost(), VehicleID::from_base(7), TILE);
+        let result = CommandCost::new();
+        crate::train_gui::cc_build_wagon(&result, VehicleID::from_base(7), TILE);
         let told: Vec<_> = take()
             .into_iter()
             .filter(|effect| matches!(effect, Effect::InvalidateWindowClassesData(..)))

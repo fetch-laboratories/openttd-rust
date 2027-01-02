@@ -276,10 +276,6 @@ fn queried_capacity(succeeded: bool, refit_capacity: u32) -> i64 {
 
 /// `ScriptVehicle::GetBuildWithRefitCapacity`: gets the capacity of a vehicle built at the given
 /// depot with the given engine and refitted to the given cargo.
-#[expect(
-    unsafe_code,
-    reason = "the build command's body over call-local native results"
-)]
 pub(crate) fn get_build_with_refit_capacity(
     s: &Services,
     depot: TileIndex,
@@ -295,39 +291,35 @@ pub(crate) fn get_build_with_refit_capacity(
 
     let common = script_host::vehicles(s).visits().refit.common;
     let (services, base) = (common.transactions.build(), common.base);
-    // SAFETY: The tables live for the process, and the three native results live on this stack
-    // for the synchronous command, which retains none of them.
-    unsafe {
-        with_cost(base.cost, |res| {
-            with_cost(base.cost, |temporary| {
-                with_cost(base.cost, |refit_temporary| {
-                    let built = crate::command::command_do(
-                        base.commands,
-                        res,
-                        depot,
-                        DoCommandFlags::from_element(DoCommandFlag::QueryCost),
-                        |flags| {
-                            build::cmd_build_vehicle(
-                                services,
-                                res.0,
-                                temporary.0,
-                                refit_temporary.0,
-                                flags,
-                                CmdBuildVehicle {
-                                    tile: depot,
-                                    eid: engine_id,
-                                    use_free_vehicles: true,
-                                    cargo,
-                                    client_id: ClientID::INVALID_CLIENT_ID,
-                                },
-                            )
-                        },
-                    );
-                    queried_capacity(res.succeeded(), built.capacity.total)
-                })
+    with_cost(|res| {
+        with_cost(|temporary| {
+            with_cost(|refit_temporary| {
+                let built = crate::command::command_do(
+                    base.commands,
+                    res,
+                    depot,
+                    DoCommandFlags::from_element(DoCommandFlag::QueryCost),
+                    |res, flags| {
+                        build::cmd_build_vehicle(
+                            services,
+                            res,
+                            temporary,
+                            refit_temporary,
+                            flags,
+                            CmdBuildVehicle {
+                                tile: depot,
+                                eid: engine_id,
+                                use_free_vehicles: true,
+                                cargo,
+                                client_id: ClientID::INVALID_CLIENT_ID,
+                            },
+                        )
+                    },
+                );
+                queried_capacity(res.succeeded(), built.capacity.total)
             })
         })
-    }
+    })
 }
 
 /// `ScriptVehicle::CloneVehicle`: clones a vehicle at the given depot, copying or cloning its
@@ -420,10 +412,6 @@ fn move_wagon_internal(
 
 /// `ScriptVehicle::GetRefitCapacity`: gets the capacity of the given vehicle when refitted to
 /// the given cargo type.
-#[expect(
-    unsafe_code,
-    reason = "the refit command's body over call-local native results"
-)]
 pub(crate) fn get_refit_capacity(s: &Services, vehicle_id: VehicleID, cargo: CargoType) -> i64 {
     if !is_valid_vehicle(s, vehicle_id) {
         return -1;
@@ -434,31 +422,27 @@ pub(crate) fn get_refit_capacity(s: &Services, vehicle_id: VehicleID, cargo: Car
 
     let services = script_host::vehicles(s).visits().refit;
     let base = services.common.base;
-    // SAFETY: The tables live for the process, and both native results live on this stack for
-    // the synchronous command, which retains neither.
-    unsafe {
-        with_cost(base.cost, |res| {
-            with_cost(base.cost, |temporary| {
-                let capacity = crate::command::command_do(
-                    base.commands,
-                    res,
-                    // The command has no tile argument.
-                    TileIndex::from_base(0),
-                    DoCommandFlags::from_element(DoCommandFlag::QueryCost),
-                    |flags| {
-                        refit::cmd_refit_vehicle(
-                            services,
-                            res.0,
-                            temporary.0,
-                            flags,
-                            refit_arguments(vehicle_id, cargo),
-                        )
-                    },
-                );
-                queried_capacity(res.succeeded(), capacity.total)
-            })
+    with_cost(|res| {
+        with_cost(|temporary| {
+            let capacity = crate::command::command_do(
+                base.commands,
+                res,
+                // The command has no tile argument.
+                TileIndex::from_base(0),
+                DoCommandFlags::from_element(DoCommandFlag::QueryCost),
+                |res, flags| {
+                    refit::cmd_refit_vehicle(
+                        services,
+                        res,
+                        temporary,
+                        flags,
+                        refit_arguments(vehicle_id, cargo),
+                    )
+                },
+            );
+            queried_capacity(res.succeeded(), capacity.total)
         })
-    }
+    })
 }
 
 /// The arguments `GetRefitCapacity` and `RefitVehicle` give `CMD_REFIT_VEHICLE`.

@@ -17,7 +17,6 @@
 #include "../../strings_func.h"
 #include "../../tile_map.h"
 #include "../../command_func.h"
-#include "../../rust/command_cost_services.h"
 
 #include "../script_instance.hpp"
 #include "../script_fatalerror.hpp"
@@ -100,7 +99,7 @@ ScriptObject::DisableDoCommandScope::DisableDoCommandScope()
 	if (callback == nullptr) callback = &ScriptInstance::DoCommandReturn;
 
 	OpenTTDScriptProcessed processed;
-	openttd_rust_script_command_result(&GetRustScriptHostServices(), RustCommandCost(&res), estimate_only, asynchronous, &processed);
+	openttd_rust_script_command_result(&GetRustScriptHostServices(), &res, estimate_only, asynchronous, &processed);
 	switch (static_cast<OpenTTDScriptOutcome>(processed.outcome)) {
 		case OpenTTDScriptOutcome::Failed: return false;
 		case OpenTTDScriptOutcome::Done: return true;

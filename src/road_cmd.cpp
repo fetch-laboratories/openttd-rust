@@ -14,7 +14,6 @@
 #include "sound_type.h"
 #include "tile_type.h"
 
-#include "rust/command_cost_services.h"
 #include "rust/company_services.h"
 #include "rust/rail_command_table.h"
 #include "rust/road_command_ffi.h"

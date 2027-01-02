@@ -947,7 +947,7 @@ pub(crate) fn disable_msvc_assert_dialog() {
 #[cfg(test)]
 mod tests {
     use super::{VideoMutex, drain_command_queue, queue_on_main_thread};
-    use crate::command_type::DoCommandFlags;
+    use crate::command_type::{CommandCost, DoCommandFlags};
     use crate::company_type::Owner;
     use crate::landscape_cmd::clear_command;
     use crate::landscape_cmd::fixture::Commands as FixtureCommands;
@@ -956,7 +956,7 @@ mod tests {
     use crate::road_map::MakeRoadNormal;
     use crate::road_type::{RoadBits, RoadType};
     use crate::table::strings::STR_ERROR_ROAD_VEHICLE_IN_THE_WAY;
-    use crate::test_kit::{FakeCost, TestStations};
+    use crate::test_kit::TestStations;
     use crate::tile_type::TileIndex;
     use crate::town_type::TownID;
     use crate::vehicle::VehicleRef;
@@ -1051,26 +1051,27 @@ mod tests {
                     ensure_no_vehicle_on_ground(&World::new(ctx.shared), tile),
                     Some(VehicleType::VEH_ROAD)
                 );
-                let (road_cost, road_ret) = (FakeCost::new(), FakeCost::new());
+                let (mut road_cost, mut road_ret) = (CommandCost::new(), CommandCost::new());
                 clear_tile_road(
                     FixtureCommands::road(),
-                    road_cost.cost().0,
-                    road_ret.cost().0,
+                    &mut road_cost,
+                    &mut road_ret,
                     tile,
                     DoCommandFlags::EMPTY,
                 );
-                assert!(!road_cost.state().succeeded());
-                assert_eq!(road_cost.state().error, STR_ERROR_ROAD_VEHICLE_IN_THE_WAY);
+                assert!(!road_cost.succeeded());
+                assert_eq!(
+                    road_cost.get_error_message(),
+                    STR_ERROR_ROAD_VEHICLE_IN_THE_WAY
+                );
 
-                let clear_cost = FakeCost::new();
-                clear_command(
-                    ctx.command,
-                    clear_cost.cost().0,
-                    tile,
-                    DoCommandFlags::EMPTY,
+                let mut clear_cost = CommandCost::new();
+                clear_command(ctx.command, &mut clear_cost, tile, DoCommandFlags::EMPTY);
+                assert!(!clear_cost.succeeded());
+                assert_eq!(
+                    clear_cost.get_error_message(),
+                    STR_ERROR_ROAD_VEHICLE_IN_THE_WAY
                 );
-                assert!(!clear_cost.state().succeeded());
-                assert_eq!(clear_cost.state().error, STR_ERROR_ROAD_VEHICLE_IN_THE_WAY);
                 order_first.lock().unwrap().push(1);
             });
             queue_on_main_thread(move || {

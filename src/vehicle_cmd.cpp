@@ -41,7 +41,6 @@
 #include "rust/vehicle_transaction_ffi.h"
 #include "rust/vehicle_refit_ffi.h"
 #include "rust/engine_services.h"
-#include "rust/command_cost_services.h"
 #include "rust/vehicle_services.h"
 #include "rust/company_services.h"
 #include "rust/presentation_services.h"
@@ -61,7 +60,6 @@ const OpenTTDVehicleTransactionServices &GetRustVehicleTransactionServices() noe
 {
 	static const OpenTTDVehicleTransactionServices services{
 		.commands = &GetRustCommandServices(),
-		.cost = &GetRustCommandCostServices(),
 		.groups = &FleetGroupServices(),
 		.max_name = MAX_LENGTH_VEHICLE_NAME_CHARS,
 		.shared = &GetRustSharedServices(),

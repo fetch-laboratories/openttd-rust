@@ -4,7 +4,7 @@
 //! Contract: a command runs with the game-state mutex held. The signs are the pool's records
 //! (`signs_base.rs`), each member loaded or stored in place at the original's point.
 use crate::command::PostedCommand;
-use crate::command_type::{Commands, DoCommandFlag, DoCommandFlags};
+use crate::command_type::{CommandCost, Commands, DoCommandFlag, DoCommandFlags};
 use crate::company_func::current_company;
 use crate::company_type::Owner;
 use crate::endian_buffer::command_args;
@@ -12,7 +12,7 @@ use crate::industrytype::NativeVec;
 use crate::landscape::remap_coords;
 use crate::network_command::CommandCallback;
 use crate::openttd::GameMode;
-use crate::services::{ByteSpan, Cost, Services as Shared};
+use crate::services::{ByteSpan, Services as Shared};
 use crate::signs_base::{SIGN_POOL, Sign, SignRef, iterate_signs};
 use crate::signs_type::{MAX_LENGTH_SIGN_NAME_CHARS, SignID};
 use crate::strings_func::get_string;
@@ -87,7 +87,7 @@ pub(crate) struct CmdPlaceSign<T = ByteSpan> {
 command_args!(CMD_PLACE_SIGN: for<'a> CmdPlaceSign<&'a [u8]> { tile, text } -> (SignID,));
 
 impl PostedCommand for CmdPlaceSign<&[u8]> {
-    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+    fn proc(&self, out: &mut CommandCost, flags: DoCommandFlags) -> Self::Results {
         (cmd_place_sign(
             crate::command_post::shared(),
             out,
@@ -106,7 +106,7 @@ impl PostedCommand for CmdPlaceSign<&[u8]> {
 /// ID of the new sign.
 pub(crate) fn cmd_place_sign(
     shared: &Shared,
-    out: Cost<'_>,
+    out: &mut CommandCost,
     flags: DoCommandFlags,
     cmd: CmdPlaceSign,
 ) -> SignID {
@@ -159,7 +159,7 @@ pub(crate) fn cmd_place_sign(
 }
 
 /// `CcPlaceSign`: callback function that is called after a sign is placed.
-pub(crate) fn cc_place_sign(_: Commands, result: Cost<'_>, new_sign: SignID) {
+pub(crate) fn cc_place_sign(_: Commands, result: &CommandCost, new_sign: SignID) {
     if result.failed() {
         return;
     }
@@ -190,7 +190,7 @@ pub struct CmdRenameSign<T = ByteSpan> {
 command_args!(CMD_RENAME_SIGN: for<'a> CmdRenameSign<&'a [u8]> { sign_id, text });
 
 impl PostedCommand for CmdRenameSign<&[u8]> {
-    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+    fn proc(&self, out: &mut CommandCost, flags: DoCommandFlags) -> Self::Results {
         cmd_rename_sign(
             out,
             flags,
@@ -205,7 +205,7 @@ impl PostedCommand for CmdRenameSign<&[u8]> {
 /// `CmdRenameSign`: rename a sign. If the new name of the sign is empty, we assume the user
 /// wanted to delete it. So delete it. Ownership of signs has no meaning/effect whatsoever
 /// except for eyecandy. `out` starts as `CommandCost()`; only errors are written.
-pub(crate) fn cmd_rename_sign(out: Cost<'_>, flags: DoCommandFlags, cmd: CmdRenameSign) {
+pub(crate) fn cmd_rename_sign(out: &mut CommandCost, flags: DoCommandFlags, cmd: CmdRenameSign) {
     let CmdRenameSign { sign_id, text } = cmd;
     let Some(si) = SignRef::get_if_valid(sign_id) else {
         return crate::command_func::cmd_error(out);
@@ -264,7 +264,7 @@ pub struct CmdMoveSign {
 command_args!(CMD_MOVE_SIGN: CmdMoveSign { sign_id, tile });
 
 impl PostedCommand for CmdMoveSign {
-    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+    fn proc(&self, out: &mut CommandCost, flags: DoCommandFlags) -> Self::Results {
         cmd_move_sign(crate::command_post::shared(), out, flags, *self);
     }
 }
@@ -274,7 +274,7 @@ impl PostedCommand for CmdMoveSign {
 /// are written.
 pub(crate) fn cmd_move_sign(
     shared: &Shared,
-    out: Cost<'_>,
+    out: &mut CommandCost,
     flags: DoCommandFlags,
     cmd: CmdMoveSign,
 ) {

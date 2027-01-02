@@ -89,8 +89,6 @@ extern "C" fn company_table() -> *const crate::company::Services {
     TABLE.with(|t| *t)
 }
 
-pub(super) static COSTS: crate::services::CommandCostServices = crate::test_kit::FAKE_COMMAND_COSTS;
-
 // The shared and command tables.
 extern "C" fn company_identity() -> *const crate::company_identity::Services {
     identity()
@@ -102,11 +100,9 @@ extern "C" fn station_commands() -> *const crate::station_cmd::CommandServicesTa
             let command = crate::test_kit::leak(crate::services::CommandServices {
                 shared: &SHARED_TABLE,
                 company: company_table,
-                cost: &COSTS,
                 ..COMMANDS
             });
             crate::test_kit::leak(crate::station_cmd::CommandServicesTable {
-                cost: &raw const COSTS,
                 command,
                 ..STATION_COMMANDS
             })
@@ -352,11 +348,10 @@ fn snapshot() -> Vec<String> {
 }
 
 /// Run `command` on a fresh recording cost; its error message, or `None` for success.
-pub(super) fn run(command: impl FnOnce(Cost<'_>)) -> Option<u32> {
-    let cost = crate::test_kit::FakeCost::new();
-    command(cost.cost());
-    let state = cost.state();
-    (!state.succeeded()).then_some(state.error.base())
+pub(super) fn run(command: impl FnOnce(&mut crate::command_type::CommandCost)) -> Option<u32> {
+    let mut cost = crate::command_type::CommandCost::new();
+    command(&mut cost);
+    cost.failed().then(|| cost.get_error_message().base())
 }
 
 pub(super) fn execute() -> DoCommandFlags {
@@ -520,7 +515,7 @@ enum Command {
     Livery(GroupID, Colours),
     Flag(GroupID, GroupFlag),
 }
-fn dispatch(w: &GroupServices, cost: Cost<'_>, command: Command) {
+fn dispatch(w: &GroupServices, cost: &mut crate::command_type::CommandCost, command: Command) {
     let none = DoCommandFlags::from_base(0);
     match command {
         Command::Create(vt, parent_group) => {

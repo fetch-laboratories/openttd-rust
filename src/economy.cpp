@@ -61,7 +61,6 @@
 #include "rust/vehicle_visits_ffi.h"
 #include "rust/services_station.h"
 #include "rust/vehicle_refit_ffi.h"
-#include "rust/command_cost_services.h"
 #include "rust/pool.hpp"
 
 #include "rust/clock_ffi.h"

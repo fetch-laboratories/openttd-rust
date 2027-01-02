@@ -319,11 +319,7 @@ mod tests {
         CATCHMENT.get()
     }
     extern "C" fn commands() -> &'static crate::services::CommandServices {
-        const COMMANDS: crate::services::CommandServices = crate::services::CommandServices {
-            cost: &crate::test_kit::FAKE_COMMAND_COSTS,
-            ..crate::test_tables::COMMANDS
-        };
-        &COMMANDS
+        &crate::test_tables::COMMANDS
     }
     extern "C" fn command_post() -> &'static crate::command_post::Services {
         const POST: crate::command_post::Services = crate::command_post::Services {

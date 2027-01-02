@@ -531,7 +531,7 @@ mod tests {
             STR_TOWN_DATA_ERROR_JSON_FORMATTED_INCORRECTLY, STR_TOWN_DATA_ERROR_LOAD_FAILED,
             STR_TOWN_DATA_ERROR_TOWN_FORMATTED_INCORRECTLY,
         };
-        use crate::test_kit::{FAKE_COMMAND_COSTS, TestDir, TestStations, leak};
+        use crate::test_kit::{TestDir, TestStations, leak};
         use crate::town::command_tests::Fixture;
         use crate::town::{TOWN_POOL, resolver};
         use std::cell::Cell;
@@ -609,9 +609,8 @@ mod tests {
 
         ROAD_SVC.set(leak(crate::road_cmd::RoadCommandServices {
             rail_commands: leak(crate::rail_cmd::RailCommandServices {
-                shared: fixture.shared,
-                cost: &FAKE_COMMAND_COSTS,
                 command: fixture.founding.command,
+                shared: fixture.shared,
                 train: leak(crate::test_tables::TRAIN_LEAVES),
             }),
             ..crate::road_cmd::RoadCommandServices::TEST_TABLE

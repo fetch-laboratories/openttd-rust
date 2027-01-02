@@ -5,7 +5,7 @@ use super::*;
 use crate::company_type::CompanyID;
 use crate::random_func::testing::GAME;
 use crate::services::Services as Shared;
-use crate::test_kit::{FAKE_COMMAND_COSTS, FakeCost, TestCompanies, TestStations, leak};
+use crate::test_kit::{TestCompanies, TestStations, leak};
 use crate::test_tables as tt;
 use crate::vehicle_base::{VehStates, VehicleRecord};
 use crate::widgets::WID_VV_START_STOP;
@@ -325,7 +325,6 @@ fn bind_company(
         ..*shared
     });
     COMPANY.set(leak(crate::company::Services {
-        cost: &FAKE_COMMAND_COSTS,
         identity,
         shared,
         ..tt::COMPANY
@@ -333,11 +332,9 @@ fn bind_company(
     STATION_COMMANDS.set(leak(crate::station_cmd::CommandServicesTable {
         command: leak(crate::services::CommandServices {
             company,
-            cost: &FAKE_COMMAND_COSTS,
             shared,
             ..tt::COMMANDS
         }),
-        cost: &FAKE_COMMAND_COSTS,
         ..tt::STATION_COMMANDS
     }));
     shared
@@ -844,17 +841,11 @@ fn send(
     v: VehicleRef,
     flags: DoCommandFlags,
     command: DepotCommandFlags,
-) -> crate::test_kit::RecordedCost {
-    let out = FakeCost::new();
+) -> crate::command_type::CommandCost {
+    let mut out = crate::command_type::CommandCost::new();
     crate::orders::consist(v).set_round_trip_time(77);
-    send_to_depot(
-        v,
-        SendToDepot { flags, command },
-        out.cost(),
-        commands(),
-        vs,
-    );
-    out.state()
+    send_to_depot(v, SendToDepot { flags, command }, &mut out, commands(), vs);
+    out
 }
 fn trip(v: VehicleRef) -> i32 {
     crate::orders::consist(v).round_trip_time()
@@ -890,16 +881,16 @@ fn send_to_depot_refuses_before_and_after_the_search() {
     v.set_vehstatus(VehStates::from_element(VehState::Crashed));
     let foreign = send(vs, v, EXECUTE, SERVICE);
     assert_eq!(
-        foreign.error,
+        foreign.get_error_message(),
         crate::table::strings::STR_ERROR_OWNED_BY,
         "ownership comes first"
     );
     v.set_owner(OWNER);
     let refused = send(vs, v, EXECUTE, SERVICE);
-    assert!(refused.failed && refused.error == StringID::INVALID_STRING_ID);
+    assert!(refused.failed() && refused.get_error_message() == StringID::INVALID_STRING_ID);
     v.set_vehstatus(VehStates::from_element(VehState::Stopped));
     crate::ship_control::Ship::of(v).set_state(crate::track_type::TrackBits::TRACK_BIT_DEPOT);
-    assert!(send(vs, v, EXECUTE, SERVICE).failed);
+    assert!(send(vs, v, EXECUTE, SERVICE).failed());
     assert_eq!(trip(v), 77);
 
     // Without a hangar to find, the aircraft keeps its order.
@@ -907,7 +898,10 @@ fn send_to_depot_refuses_before_and_after_the_search() {
     v.set_subtype(crate::aircraft::AircraftSubType::AIR_AIRCRAFT.to_underlying());
     v.set_engine_type(tables::PLAIN_ENGINE);
     let missing = send(vs, v, EXECUTE, SERVICE);
-    assert_eq!(missing.error, STR_ERROR_CAN_T_SEND_AIRCRAFT_TO_HANGAR);
+    assert_eq!(
+        missing.get_error_message(),
+        STR_ERROR_CAN_T_SEND_AIRCRAFT_TO_HANGAR
+    );
     assert_eq!(v.current_order().get_type(), OrderType::OT_NOTHING);
     assert_eq!(
         [
@@ -976,7 +970,7 @@ fn send_to_depot_changes_and_cancels_the_order_that_is_there() {
     // The same kind again cancels the order, unless `DontCancel` is set.
     let v = ship();
     depot_order(v, OrderDepotTypeFlags::EMPTY, HALT);
-    assert!(send(vs, v, EXECUTE, dont_cancel).failed);
+    assert!(send(vs, v, EXECUTE, dont_cancel).failed());
     assert_eq!(v.current_order().get_type(), OrderType::OT_GOTO_DEPOT);
     assert!(send(vs, v, DoCommandFlags::EMPTY, DepotCommandFlags::EMPTY).succeeded());
     assert_eq!(v.current_order().get_type(), OrderType::OT_GOTO_DEPOT);

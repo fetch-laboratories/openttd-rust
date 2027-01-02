@@ -38,7 +38,7 @@ use crate::base_station_base::{self, BaseStation, Station, Waypoint};
 use crate::bitmath_func::{assign_bit16, gb_u8, gb_u16, has_bit, sb_u8, sb_u16};
 use crate::cargo_type::CargoType;
 use crate::command::PostedCommand;
-use crate::command_type::{DoCommandFlag, DoCommandFlags};
+use crate::command_type::{CommandCost, DoCommandFlag, DoCommandFlags};
 use crate::company_type::{CompanyID, Owner};
 use crate::depot_base::DepotRef;
 use crate::endian_buffer::{CommandArg, Destination, EndianBufferWriter, command_args};
@@ -59,7 +59,7 @@ use crate::order_type::{
 };
 use crate::pool::{PoolCore, PoolId, RecordPool, pool_record};
 use crate::raw_field::{read_field, record_accessors, write_field};
-use crate::services::{ByteSpan, Cost};
+use crate::services::ByteSpan;
 use crate::services_assert::{native_assert, not_reached};
 use crate::settings_type::settings_client;
 use crate::station_type::StationID;
@@ -3861,12 +3861,12 @@ pub(crate) fn reverse_train_direction(v: VehicleRef, s: &Leaves) {
     let c = s.scheduler();
     let veh_id = v.index();
     crate::command::command_do_discard(
-        s.shared(),
+        s.commands(),
         DoCommandFlags::from_element(DoCommandFlag::Execute),
         |out, flags| {
             crate::train::cmd_reverse_train_direction(
                 build,
-                out.0,
+                out,
                 flags,
                 crate::train::CmdReverseTrainDirection {
                     veh_id,
@@ -4032,7 +4032,7 @@ pub struct CmdInsertOrder {
 command_args!(CMD_INSERT_ORDER: CmdInsertOrder { veh, sel_ord, new_order }, location);
 
 impl PostedCommand for CmdInsertOrder {
-    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+    fn proc(&self, out: &mut CommandCost, flags: DoCommandFlags) -> Self::Results {
         cmd_insert_order(crate::command_post::vehicles().orders, out, flags, *self);
     }
 }
@@ -4073,7 +4073,7 @@ impl ReadArg<'_> for Order {
 )]
 pub(crate) fn cmd_insert_order(
     s: &Leaves,
-    cost: Cost<'_>,
+    cost: &mut CommandCost,
     flags: DoCommandFlags,
     args: CmdInsertOrder,
 ) {
@@ -4087,7 +4087,8 @@ pub(crate) fn cmd_insert_order(
         return crate::command_func::cmd_error(cost);
     };
 
-    cost.ownership(s.commands(), v.owner(), TileIndex::from_base(0));
+    s.commands()
+        .ownership(cost, v.owner(), TileIndex::from_base(0));
     if cost.failed() {
         return;
     }
@@ -4115,11 +4116,8 @@ pub(crate) fn cmd_insert_order(
             }
 
             if base_station_base::owner(st) != Owner::OWNER_NONE {
-                cost.ownership(
-                    s.commands(),
-                    base_station_base::owner(st),
-                    TileIndex::from_base(0),
-                );
+                s.commands()
+                    .ownership(cost, base_station_base::owner(st), TileIndex::from_base(0));
                 if cost.failed() {
                     return;
                 }
@@ -4198,8 +4196,8 @@ pub(crate) fn cmd_insert_order(
                         return crate::command_func::cmd_error(cost);
                     }
 
-                    cost.ownership(
-                        s.commands(),
+                    s.commands().ownership(
+                        cost,
                         base_station_base::owner(st),
                         TileIndex::from_base(0),
                     );
@@ -4222,7 +4220,8 @@ pub(crate) fn cmd_insert_order(
 
                     let xy = dp.xy();
                     let map = crate::map_func::World::new(s.shared());
-                    cost.ownership(s.commands(), map.owner(xy), TileIndex::from_base(0));
+                    s.commands()
+                        .ownership(cost, map.owner(xy), TileIndex::from_base(0));
                     if cost.failed() {
                         return;
                     }
@@ -4327,8 +4326,8 @@ pub(crate) fn cmd_insert_order(
                             .error_extra(STR_ERROR_CAN_T_ADD_ORDER, STR_ERROR_NO_RAIL_WAYPOINT);
                     }
 
-                    cost.ownership(
-                        s.commands(),
+                    s.commands().ownership(
+                        cost,
                         base_station_base::owner(wp),
                         TileIndex::from_base(0),
                     );
@@ -4345,8 +4344,8 @@ pub(crate) fn cmd_insert_order(
                             .error_extra(STR_ERROR_CAN_T_ADD_ORDER, STR_ERROR_NO_ROAD_WAYPOINT);
                     }
 
-                    cost.ownership(
-                        s.commands(),
+                    s.commands().ownership(
+                        cost,
                         base_station_base::owner(wp),
                         TileIndex::from_base(0),
                     );
@@ -4360,8 +4359,8 @@ pub(crate) fn cmd_insert_order(
                         return cost.error_extra(STR_ERROR_CAN_T_ADD_ORDER, STR_ERROR_NO_BUOY);
                     }
                     if base_station_base::owner(wp) != Owner::OWNER_NONE {
-                        cost.ownership(
-                            s.commands(),
+                        s.commands().ownership(
+                            cost,
                             base_station_base::owner(wp),
                             TileIndex::from_base(0),
                         );
@@ -4466,7 +4465,7 @@ pub struct CmdDeleteOrder {
 command_args!(CMD_DELETE_ORDER: CmdDeleteOrder { veh_id, sel_ord }, location);
 
 impl PostedCommand for CmdDeleteOrder {
-    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+    fn proc(&self, out: &mut CommandCost, flags: DoCommandFlags) -> Self::Results {
         cmd_delete_order(crate::command_post::vehicles().orders, out, flags, *self);
     }
 }
@@ -4474,7 +4473,7 @@ impl PostedCommand for CmdDeleteOrder {
 /// `CmdDeleteOrder`: delete an order from the orderlist of a vehicle.
 pub(crate) fn cmd_delete_order(
     s: &Leaves,
-    cost: Cost<'_>,
+    cost: &mut CommandCost,
     flags: DoCommandFlags,
     args: CmdDeleteOrder,
 ) {
@@ -4483,7 +4482,8 @@ pub(crate) fn cmd_delete_order(
         return crate::command_func::cmd_error(cost);
     };
 
-    cost.ownership(s.commands(), v.owner(), TileIndex::from_base(0));
+    s.commands()
+        .ownership(cost, v.owner(), TileIndex::from_base(0));
     if cost.failed() {
         return;
     }
@@ -4516,7 +4516,7 @@ pub struct CmdSkipToOrder {
 command_args!(CMD_SKIP_TO_ORDER: CmdSkipToOrder { veh_id, sel_ord }, location);
 
 impl PostedCommand for CmdSkipToOrder {
-    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+    fn proc(&self, out: &mut CommandCost, flags: DoCommandFlags) -> Self::Results {
         cmd_skip_to_order(crate::command_post::vehicles().orders, out, flags, *self);
     }
 }
@@ -4524,7 +4524,7 @@ impl PostedCommand for CmdSkipToOrder {
 /// `CmdSkipToOrder`: goto order of order-list.
 pub(crate) fn cmd_skip_to_order(
     s: &Leaves,
-    cost: Cost<'_>,
+    cost: &mut CommandCost,
     flags: DoCommandFlags,
     args: CmdSkipToOrder,
 ) {
@@ -4538,7 +4538,8 @@ pub(crate) fn cmd_skip_to_order(
         return crate::command_func::cmd_error(cost);
     };
 
-    cost.ownership(s.commands(), v.owner(), TileIndex::from_base(0));
+    s.commands()
+        .ownership(cost, v.owner(), TileIndex::from_base(0));
     if cost.failed() {
         return;
     }
@@ -4585,7 +4586,7 @@ pub struct CmdMoveOrder {
 command_args!(CMD_MOVE_ORDER: CmdMoveOrder { veh, moving_order, target_order }, location);
 
 impl PostedCommand for CmdMoveOrder {
-    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+    fn proc(&self, out: &mut CommandCost, flags: DoCommandFlags) -> Self::Results {
         cmd_move_order(crate::command_post::vehicles().orders, out, flags, *self);
     }
 }
@@ -4594,7 +4595,7 @@ impl PostedCommand for CmdMoveOrder {
 /// down in the orderlist if you move the order upwards else it'll move it one place down.
 pub(crate) fn cmd_move_order(
     s: &Leaves,
-    cost: Cost<'_>,
+    cost: &mut CommandCost,
     flags: DoCommandFlags,
     args: CmdMoveOrder,
 ) {
@@ -4607,7 +4608,8 @@ pub(crate) fn cmd_move_order(
         return crate::command_func::cmd_error(cost);
     };
 
-    cost.ownership(s.commands(), v.owner(), TileIndex::from_base(0));
+    s.commands()
+        .ownership(cost, v.owner(), TileIndex::from_base(0));
     if cost.failed() {
         return;
     }
@@ -4718,7 +4720,7 @@ pub struct CmdModifyOrder {
 command_args!(CMD_MODIFY_ORDER: CmdModifyOrder { veh, sel_ord, mof, data }, location);
 
 impl PostedCommand for CmdModifyOrder {
-    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+    fn proc(&self, out: &mut CommandCost, flags: DoCommandFlags) -> Self::Results {
         cmd_modify_order(crate::command_post::vehicles().orders, out, flags, *self);
     }
 }
@@ -4734,7 +4736,7 @@ impl PostedCommand for CmdModifyOrder {
 )]
 pub(crate) fn cmd_modify_order(
     s: &Leaves,
-    cost: Cost<'_>,
+    cost: &mut CommandCost,
     flags: DoCommandFlags,
     args: CmdModifyOrder,
 ) {
@@ -4752,7 +4754,8 @@ pub(crate) fn cmd_modify_order(
         return crate::command_func::cmd_error(cost);
     };
 
-    cost.ownership(s.commands(), v.owner(), TileIndex::from_base(0));
+    s.commands()
+        .ownership(cost, v.owner(), TileIndex::from_base(0));
     if cost.failed() {
         return;
     }
@@ -5187,7 +5190,7 @@ pub struct CmdCloneOrder {
 command_args!(CMD_CLONE_ORDER: CmdCloneOrder { action, veh_dst, veh_src }, location);
 
 impl PostedCommand for CmdCloneOrder {
-    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+    fn proc(&self, out: &mut CommandCost, flags: DoCommandFlags) -> Self::Results {
         cmd_clone_order(crate::command_post::vehicles().orders, out, flags, *self);
     }
 }
@@ -5203,7 +5206,7 @@ impl PostedCommand for CmdCloneOrder {
 )]
 pub(crate) fn cmd_clone_order(
     s: &Leaves,
-    cost: Cost<'_>,
+    cost: &mut CommandCost,
     flags: DoCommandFlags,
     args: CmdCloneOrder,
 ) {
@@ -5216,7 +5219,8 @@ pub(crate) fn cmd_clone_order(
         return crate::command_func::cmd_error(cost);
     };
 
-    cost.ownership(s.commands(), dst.owner(), TileIndex::from_base(0));
+    s.commands()
+        .ownership(cost, dst.owner(), TileIndex::from_base(0));
     if cost.failed() {
         return;
     }
@@ -5232,7 +5236,8 @@ pub(crate) fn cmd_clone_order(
                 return crate::command_func::cmd_error(cost);
             };
 
-            cost.ownership(s.commands(), src.owner(), TileIndex::from_base(0));
+            s.commands()
+                .ownership(cost, src.owner(), TileIndex::from_base(0));
             if cost.failed() {
                 return;
             }
@@ -5333,7 +5338,8 @@ pub(crate) fn cmd_clone_order(
                 return crate::command_func::cmd_error(cost);
             };
 
-            cost.ownership(s.commands(), src.owner(), TileIndex::from_base(0));
+            s.commands()
+                .ownership(cost, src.owner(), TileIndex::from_base(0));
             if cost.failed() {
                 return;
             }
@@ -5440,7 +5446,7 @@ pub struct CmdOrderRefit {
 command_args!(CMD_ORDER_REFIT: CmdOrderRefit { veh, order_number, cargo }, location);
 
 impl PostedCommand for CmdOrderRefit {
-    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+    fn proc(&self, out: &mut CommandCost, flags: DoCommandFlags) -> Self::Results {
         cmd_order_refit(crate::command_post::vehicles().orders, out, flags, *self);
     }
 }
@@ -5448,7 +5454,7 @@ impl PostedCommand for CmdOrderRefit {
 /// `CmdOrderRefit`: add/remove refit orders from an order.
 pub(crate) fn cmd_order_refit(
     s: &Leaves,
-    cost: Cost<'_>,
+    cost: &mut CommandCost,
     flags: DoCommandFlags,
     args: CmdOrderRefit,
 ) {
@@ -5468,7 +5474,8 @@ pub(crate) fn cmd_order_refit(
         return crate::command_func::cmd_error(cost);
     };
 
-    cost.ownership(s.commands(), v.owner(), TileIndex::from_base(0));
+    s.commands()
+        .ownership(cost, v.owner(), TileIndex::from_base(0));
     if cost.failed() {
         return;
     }
@@ -5666,7 +5673,7 @@ pub struct CmdChangeTimetable {
 command_args!(CMD_CHANGE_TIMETABLE: CmdChangeTimetable { veh, order_number, mtf, data });
 
 impl PostedCommand for CmdChangeTimetable {
-    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+    fn proc(&self, out: &mut CommandCost, flags: DoCommandFlags) -> Self::Results {
         cmd_change_timetable(crate::command_post::vehicles().orders, out, flags, *self);
     }
 }
@@ -5680,7 +5687,7 @@ impl PostedCommand for CmdChangeTimetable {
 )]
 pub(crate) fn cmd_change_timetable(
     s: &Leaves,
-    cost: Cost<'_>,
+    cost: &mut CommandCost,
     flags: DoCommandFlags,
     args: CmdChangeTimetable,
 ) {
@@ -5694,7 +5701,8 @@ pub(crate) fn cmd_change_timetable(
         return crate::command_func::cmd_error(cost);
     };
 
-    cost.ownership(s.commands(), v.owner(), TileIndex::from_base(0));
+    s.commands()
+        .ownership(cost, v.owner(), TileIndex::from_base(0));
     if cost.failed() {
         return;
     }
@@ -5831,7 +5839,7 @@ pub struct CmdBulkChangeTimetable {
 command_args!(CMD_BULK_CHANGE_TIMETABLE: CmdBulkChangeTimetable { veh, mtf, data });
 
 impl PostedCommand for CmdBulkChangeTimetable {
-    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+    fn proc(&self, out: &mut CommandCost, flags: DoCommandFlags) -> Self::Results {
         cmd_bulk_change_timetable(crate::command_post::vehicles().orders, out, flags, *self);
     }
 }
@@ -5839,7 +5847,7 @@ impl PostedCommand for CmdBulkChangeTimetable {
 /// `CmdBulkChangeTimetable`: change timetable data of all orders of a vehicle.
 pub(crate) fn cmd_bulk_change_timetable(
     s: &Leaves,
-    cost: Cost<'_>,
+    cost: &mut CommandCost,
     flags: DoCommandFlags,
     args: CmdBulkChangeTimetable,
 ) {
@@ -5848,7 +5856,8 @@ pub(crate) fn cmd_bulk_change_timetable(
         return crate::command_func::cmd_error(cost);
     };
 
-    cost.ownership(s.commands(), v.owner(), TileIndex::from_base(0));
+    s.commands()
+        .ownership(cost, v.owner(), TileIndex::from_base(0));
     if cost.failed() {
         return;
     }
@@ -5864,12 +5873,13 @@ pub(crate) fn cmd_bulk_change_timetable(
     }
 
     if flags.test(DoCommandFlag::Execute) {
+        let command = s.commands();
         let mut order_number = VehicleOrderID::from_base(0);
         while order_number < num_orders(list) {
             let order = order_in(list, order_number);
             if order.is_some_and(|order| !order.view().is_type(OrderType::OT_IMPLICIT)) {
                 crate::command::command_do_discard(
-                    s.shared(),
+                    command,
                     DoCommandFlags::from_element(DoCommandFlag::Execute),
                     |out, flags| {
                         cmd_change_timetable(
@@ -5903,7 +5913,7 @@ pub struct CmdSetVehicleOnTime {
 command_args!(CMD_SET_VEHICLE_ON_TIME: CmdSetVehicleOnTime { veh, apply_to_group });
 
 impl PostedCommand for CmdSetVehicleOnTime {
-    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+    fn proc(&self, out: &mut CommandCost, flags: DoCommandFlags) -> Self::Results {
         cmd_set_vehicle_on_time(crate::command_post::vehicles().orders, out, flags, *self);
     }
 }
@@ -5911,7 +5921,7 @@ impl PostedCommand for CmdSetVehicleOnTime {
 /// `CmdSetVehicleOnTime`: clear the lateness counter to make the vehicle on time.
 pub(crate) fn cmd_set_vehicle_on_time(
     s: &Leaves,
-    cost: Cost<'_>,
+    cost: &mut CommandCost,
     flags: DoCommandFlags,
     args: CmdSetVehicleOnTime,
 ) {
@@ -5932,7 +5942,8 @@ pub(crate) fn cmd_set_vehicle_on_time(
         return cost.error(STR_ERROR_TIMETABLE_NOT_STARTED);
     }
 
-    cost.ownership(s.commands(), v.owner(), TileIndex::from_base(0));
+    s.commands()
+        .ownership(cost, v.owner(), TileIndex::from_base(0));
     if cost.failed() {
         return;
     }
@@ -6045,7 +6056,7 @@ pub struct CmdSetTimetableStart {
 command_args!(CMD_SET_TIMETABLE_START: CmdSetTimetableStart { veh_id, timetable_all, start_tick });
 
 impl PostedCommand for CmdSetTimetableStart {
-    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+    fn proc(&self, out: &mut CommandCost, flags: DoCommandFlags) -> Self::Results {
         cmd_set_timetable_start(crate::command_post::vehicles().orders, out, flags, *self);
     }
 }
@@ -6059,7 +6070,7 @@ impl PostedCommand for CmdSetTimetableStart {
 )]
 pub(crate) fn cmd_set_timetable_start(
     s: &Leaves,
-    cost: Cost<'_>,
+    cost: &mut CommandCost,
     flags: DoCommandFlags,
     args: CmdSetTimetableStart,
 ) {
@@ -6074,7 +6085,8 @@ pub(crate) fn cmd_set_timetable_start(
         return crate::command_func::cmd_error(cost);
     };
 
-    cost.ownership(s.commands(), v.owner(), TileIndex::from_base(0));
+    s.commands()
+        .ownership(cost, v.owner(), TileIndex::from_base(0));
     if cost.failed() {
         return;
     }
@@ -6181,7 +6193,7 @@ pub struct CmdAutofillTimetable {
 command_args!(CMD_AUTOFILL_TIMETABLE: CmdAutofillTimetable { veh, autofill, preserve_wait_time });
 
 impl PostedCommand for CmdAutofillTimetable {
-    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+    fn proc(&self, out: &mut CommandCost, flags: DoCommandFlags) -> Self::Results {
         cmd_autofill_timetable(crate::command_post::vehicles().orders, out, flags, *self);
     }
 }
@@ -6191,7 +6203,7 @@ impl PostedCommand for CmdAutofillTimetable {
 /// cleared and the timetable will start again from scratch.
 pub(crate) fn cmd_autofill_timetable(
     s: &Leaves,
-    cost: Cost<'_>,
+    cost: &mut CommandCost,
     flags: DoCommandFlags,
     args: CmdAutofillTimetable,
 ) {
@@ -6206,7 +6218,8 @@ pub(crate) fn cmd_autofill_timetable(
         return crate::command_func::cmd_error(cost);
     };
 
-    cost.ownership(s.commands(), v.owner(), TileIndex::from_base(0));
+    s.commands()
+        .ownership(cost, v.owner(), TileIndex::from_base(0));
     if cost.failed() {
         return;
     }
@@ -6487,7 +6500,7 @@ fn order_backup_do_restore(ob: OrderBackupRef, v: VehicleRef, s: &Leaves) {
     /* If we had shared orders, recover that */
     if let Some(clone) = ob.clone_vehicle() {
         crate::command::command_do_discard(
-            s.shared(),
+            s.commands(),
             DoCommandFlags::from_element(DoCommandFlag::Execute),
             |out, flags| {
                 cmd_clone_order(
@@ -6533,7 +6546,7 @@ fn order_backup_do_restore(ob: OrderBackupRef, v: VehicleRef, s: &Leaves) {
     let groups = s.maintenance_groups();
     let id = v.index();
     crate::command::command_do_discard(
-        s.shared(),
+        s.commands(),
         DoCommandFlags::from_element(DoCommandFlag::Execute),
         |out, flags| {
             crate::fleet::cmd_add_vehicle_group(
@@ -6612,7 +6625,7 @@ pub(crate) struct CmdClearOrderBackup {
 command_args!(CMD_CLEAR_ORDER_BACKUP: CmdClearOrderBackup { tile, user_id });
 
 impl PostedCommand for CmdClearOrderBackup {
-    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+    fn proc(&self, out: &mut CommandCost, flags: DoCommandFlags) -> Self::Results {
         cmd_clear_order_backup(crate::command_post::vehicles().orders, out, flags, *self);
     }
 }
@@ -6620,7 +6633,7 @@ impl PostedCommand for CmdClearOrderBackup {
 /// `CmdClearOrderBackup`: clear an `OrderBackup`.
 pub(crate) fn cmd_clear_order_backup(
     _s: &Leaves,
-    _cost: Cost<'_>,
+    _cost: &mut CommandCost,
     flags: DoCommandFlags,
     args: CmdClearOrderBackup,
 ) {

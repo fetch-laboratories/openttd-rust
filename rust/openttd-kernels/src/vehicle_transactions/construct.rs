@@ -9,13 +9,13 @@ use crate::airport::AirportMovementStates;
 use crate::base_consist::VehicleFlag;
 use crate::base_station_base::Station;
 use crate::cargo_type::is_valid_cargo_type;
-use crate::command_type::{DoCommandFlag, DoCommandFlags};
+use crate::command_type::{CommandCost, DoCommandFlag, DoCommandFlags};
 use crate::company_func::current_company;
 use crate::engine::Lifecycle;
 use crate::engine_type::{AircraftSubTypeBits, EngineFlag, EngineID};
 use crate::random_func;
 use crate::roadveh::RoadVehicleStates;
-use crate::services::{ByteSpan, CommandCost};
+use crate::services::ByteSpan;
 use crate::services_assert::native_assert;
 use crate::settings_type::settings_game;
 use crate::station_type::StationID;
@@ -42,10 +42,10 @@ pub(crate) struct CmdBuildRoadVehicle {
 /// new vehicle, or null when only testing or on error.
 ///
 /// # Safety
-/// Live native cost and engine; new shells stay live, and no owner access spans a callback.
+/// Live engine; new shells stay live, and no owner access spans a callback.
 pub(crate) unsafe fn cmd_build_road_vehicle(
     s: &build::Services,
-    out: *mut CommandCost,
+    out: &mut CommandCost,
     flags: DoCommandFlags,
     cmd: CmdBuildRoadVehicle,
 ) -> Option<VehicleRef> {
@@ -59,10 +59,10 @@ pub(crate) unsafe fn cmd_build_road_vehicle(
     let rt = e.road_veh_info().roadtype();
     let powered_roadtypes = crate::road::get_road_type_info(rt).powered_roadtypes();
     if !crate::map_func::World::new(b.shared).has_tile_any_road_type(tile, powered_roadtypes) {
-        (b.cost.error)(out, STR_ERROR_DEPOT_WRONG_DEPOT_TYPE.base());
+        out.error(STR_ERROR_DEPOT_WRONG_DEPOT_TYPE);
         return None;
     }
-    (b.cost.zero)(out);
+    out.zero();
     if !flags.test(DoCommandFlag::Execute) {
         return None;
     }
@@ -170,7 +170,7 @@ pub(crate) struct CmdBuildAircraft {
 #[allow(clippy::too_many_lines)]
 pub(crate) unsafe fn cmd_build_aircraft(
     s: &build::Services,
-    out: *mut CommandCost,
+    out: &mut CommandCost,
     flags: DoCommandFlags,
     cmd: CmdBuildAircraft,
 ) -> Option<VehicleRef> {
@@ -187,7 +187,7 @@ pub(crate) unsafe fn cmd_build_aircraft(
         st,
         crate::newgrf_airport::runtime(),
     ) {
-        crate::command_func::cmd_error(crate::services::Cost(out, b.cost));
+        crate::command_func::cmd_error(out);
         return None;
     }
     let airports = crate::newgrf_airport::runtime();
@@ -196,7 +196,7 @@ pub(crate) unsafe fn cmd_build_aircraft(
     let r#as = unsafe { &*spec };
     /* Make sure all aircraft end up in the first tile of the hangar. */
     let tile = airport.get_hangar_tile(airport.get_hangar_num(tile, r#as), r#as);
-    (b.cost.zero)(out);
+    out.zero();
     if !flags.test(DoCommandFlag::Execute) {
         return None;
     }
