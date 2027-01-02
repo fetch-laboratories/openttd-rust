@@ -12,11 +12,9 @@ use super::sprite_oracle_tests::{
     EVERY, ORACLE, collect_widths, print_font_rows, select_blitter, set_aa_and_clear,
     set_prefer_sprite_and_load, set_scale,
 };
-use super::{
-    clear_font_caches, get_font_cache_sub_setting, get_font_name, is_built_in_font,
-    load_font_caches, set_font,
-};
+use super::{clear_font_caches, get_font_name, load_font_caches, set_font};
 use crate::blitter::{blitter_of, get_current_blitter};
+use crate::console_cmds::{parse_font_args, reload_fallback_font};
 use crate::debug::tests::{set_fontcache_level, take as take_debug};
 use crate::font_unix::font_config_find_fallback_font;
 use crate::fontconfig::{self, FC_FILE, FC_INDEX, FC_SLANT, FC_SPACING, FC_WEIGHT, Pattern};
@@ -27,7 +25,7 @@ use crate::news_func::testing::{Effect, take as take_news};
 use crate::oracle;
 use crate::spritecache::test_fixtures::{
     digest_lines, install_full_loader, install_languages, install_test_baseset,
-    read_language_by_isocode, repo_root, write_font_fixtures,
+    read_language_by_isocode, repo_root, write_font_fixtures, write_probe_font_fixtures,
 };
 use crate::strings::{MissingGlyphSearcher, SearchedLines, check_for_missing_glyphs};
 use crate::test_kit::TestDir;
@@ -56,24 +54,20 @@ fn set_fontconfig_env(conf: &Path, xdg_cache: &Path) {
     }
 }
 
-#[expect(unsafe_code, reason = "reads the test process's font sub-setting")]
-fn font_setting(fs: FontSize) -> (Vec<u8>, u32) {
-    let setting = get_font_cache_sub_setting(fs);
-    // SAFETY: Single-threaded isolated test.
-    unsafe { ((*setting).font.to_vec(), (*setting).size) }
-}
-
-/// Mirror `console_cmds::con_font`: call `set_font` (keeping unspecified fields) and reload any
-/// non-empty font that fell back to the built-in sprite font.
-fn run_font_cmd(argfs: FontSize, new_font: Option<&[u8]>, new_size: Option<u32>) {
-    let (cur_font, cur_size) = font_setting(argfs);
-    let font = new_font.unwrap_or(&cur_font);
-    let size = new_size.unwrap_or(cur_size);
-    set_font(argfs, font, size);
+/// Drive `console_cmds`'s shared `ConFont` argument parsing and fallback reload helpers.
+fn run_font_cmd(target: FontSize, new_font: Option<&[u8]>, new_size: Option<u32>) {
+    let size_text = new_size.map(|s| s.to_string());
+    let mut args: Vec<&[u8]> = Vec::with_capacity(2);
+    if let Some(font) = new_font {
+        args.push(font);
+    }
+    if let Some(ref size) = size_text {
+        args.push(size.as_bytes());
+    }
+    let (font, size) = parse_font_args(target, &args);
+    set_font(target, &font, size);
     for fs in FontSizes::ALL.iter() {
-        if !font_setting(fs).0.is_empty() && is_built_in_font(fs) {
-            load_font_caches(FontSizes::from_element(fs));
-        }
+        reload_fallback_font(fs);
     }
 }
 
@@ -96,45 +90,92 @@ fn drain_debug(root_prefix: &str) -> Vec<String> {
     out
 }
 
-/// Drop order-dependent intermediate `FcFontList` probe groups while keeping missing-glyph
-/// warnings, explicit font loads, and the final winning fallback loads (matches `fonts_capture.py`).
-fn strip_fallback_probes(lines: &[String]) -> Vec<String> {
-    let mut kept = Vec::new();
-    let mut i = 0;
-    while i < lines.len() {
-        if let Some(rest) = lines[i].strip_prefix("[fontcache:2] Requested '<root>/installed/")
+/// If `lines[start]` begins an `FcFontList` fallback probe block, return `(filename, end)`.
+fn probe_block_at(lines: &[String], start: usize) -> Option<(&str, usize)> {
+    let line = &lines[start];
+    for folder in ["installed", "probe"] {
+        let prefix = format!("[fontcache:2] Requested '<root>/{folder}/");
+        if let Some(rest) = line.strip_prefix(&prefix)
             && let Some(end) = rest.find('\'')
         {
-            let font_path = format!("<root>/installed/{}", &rest[..end]);
+            let fname = &rest[..end];
+            let font_path = format!("<root>/{folder}/{fname}");
             let req_prefix = format!("[fontcache:2] Requested '{font_path}'");
             let miss_prefix = format!("[fontcache:1] Font \"{font_path}\" misses");
-            let mut j = i;
-            while j < lines.len()
-                && (lines[j].starts_with(&req_prefix)
-                    || lines[j].starts_with("[fontcache:0] Font is missing glyphs"))
-            {
+            let mut j = start;
+            while j < lines.len() && lines[j].starts_with(&req_prefix) {
+                j += 1;
+            }
+            if j < lines.len() && lines[j].starts_with("[fontcache:0] Font is missing glyphs") {
                 j += 1;
             }
             if j < lines.len() && lines[j].starts_with(&miss_prefix) {
-                i = j + 1;
-                continue;
+                return Some((fname, j + 1));
             }
         }
-        kept.push(lines[i].clone());
+    }
+    None
+}
+
+/// Keep all non-pruned fallback probe blocks intact, sorting consecutive probe blocks
+/// lexicographically to remove Fontconfig's path-hashed `FcFontList` iteration order
+/// (matches `fonts_capture.py:_canonicalize_probe_blocks`).
+fn canonicalize_probe_blocks(lines: &[String], pruned: &[&str]) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut pending: Vec<Vec<String>> = Vec::new();
+    let flush = |out: &mut Vec<String>, pending: &mut Vec<Vec<String>>| {
+        if !pending.is_empty() {
+            pending.sort();
+            for block in pending.drain(..) {
+                out.extend(block);
+            }
+        }
+    };
+    let mut i = 0;
+    while i < lines.len() {
+        if let Some((fname, end)) = probe_block_at(lines, i) {
+            if !pruned.contains(&fname) {
+                pending.push(lines[i..end].to_vec());
+            }
+            i = end;
+            continue;
+        }
+        flush(&mut out, &mut pending);
+        out.push(lines[i].clone());
         i += 1;
     }
-    kept
+    flush(&mut out, &mut pending);
+    out
 }
 
 fn canonicalize_debug_stage(stage: &str, lines: &[String]) -> Vec<String> {
-    if matches!(stage, "arabic" | "text-arabic") {
-        let mut sorted = lines.to_vec();
-        sorted.sort();
-        sorted
-    } else if matches!(stage, "hebrew" | "english" | "text-hebrew") {
-        strip_fallback_probes(lines)
-    } else {
-        lines.to_vec()
+    match stage {
+        "arabic" | "text-arabic" | "probe-lang-en" | "probe-text-hebrew" | "probe-text-arabic" => {
+            canonicalize_probe_blocks(lines, &[])
+        }
+        "hebrew" => canonicalize_probe_blocks(
+            lines,
+            &["OpenTTD-Small.ttf", "OpenTTD-Sans.ttf", "Copy-Dual.ttf"],
+        ),
+        "english" => canonicalize_probe_blocks(
+            lines,
+            &[
+                "OpenTTD-Mono.ttf",
+                "OpenTTD-Small.ttf",
+                "OpenTTD-Sans.ttf",
+                "Copy-Dual.ttf",
+            ],
+        ),
+        "text-hebrew" => canonicalize_probe_blocks(
+            lines,
+            &[
+                "Copy-Bold.ttf",
+                "Copy-Regular.ttf",
+                "Copy-Dual.ttf",
+                "Copy-No-Weight.ttf",
+            ],
+        ),
+        _ => lines.to_vec(),
     }
 }
 
@@ -513,6 +554,124 @@ fn freetype_fontconfig_and_fallbacks_match_pinned_original() {
     oracle::check(&sections, "widths", widths_rows);
     oracle::check(&sections, "print", print_rows);
     oracle::check(&sections, "debug", debug_rows);
+}
+
+fn check_probe_stage(
+    rows: &mut OracleRows,
+    stage: &str,
+    root_prefix: &str,
+    must_probe: &[&str],
+    must_skip: &[&str],
+) {
+    let lines = drain_debug(root_prefix);
+    for fname in must_probe {
+        assert!(
+            lines.iter().any(|l| l.contains(fname)),
+            "expected {fname} to be probed in {stage}, got: {lines:?}"
+        );
+    }
+    for fname in must_skip {
+        assert!(
+            lines.iter().all(|l| !l.contains(fname)),
+            "ineligible {fname} was probed in {stage}, got: {lines:?}"
+        );
+    }
+    let canon = canonicalize_debug_stage(stage, &lines);
+    rows.push((
+        stage.to_owned(),
+        format!("{stage} {}", digest_lines(&canon)),
+    ));
+}
+
+/// Verify 100%-exact Fontconfig fallback probe diagnostics (zero lines dropped) against pinned
+/// `OpenTTD` 15.3 (`fonts-oracle.txt` `@@ probe-debug`). Every eligible missing-glyph font has
+/// weight distance 0 while the unique winning font has weight distance 50, so every eligible font
+/// is mathematically guaranteed to be probed regardless of `FcFontList` iteration order.
+#[test]
+fn fontconfig_fallback_probe_diagnostics_match_pinned_original() {
+    crate::services_assert::isolate_test!(isolate_test_record);
+    let _loader = install_full_loader();
+    let dir = TestDir::new();
+    let _paths = install_test_baseset(&dir);
+    let conf = write_probe_font_fixtures(&dir);
+    let xdg_cache = dir.path().join("xdg-cache");
+    set_fontconfig_env(&conf, &xdg_cache);
+    install_languages(&dir, &["english"]);
+
+    take_debug();
+    crate::gfxinit::testing::take();
+    set_fontcache_level(2);
+
+    select_blitter("null");
+    gfx_load_sprites();
+    load_font_caches(FontSizes::ALL);
+    select_blitter("32bpp-simple");
+    set_scale(100);
+    let root_prefix = format!("{}/", dir.path().to_string_lossy());
+
+    let mut rows = Vec::new();
+    let prop_bdf = dir.name("probe/Probe-Missing-Prop.bdf");
+    run_font_cmd(FontSize::FS_NORMAL, Some(&prop_bdf), Some(12));
+    let _ = drain_debug(&root_prefix);
+    read_language_by_isocode(b"en_GB");
+    check_for_missing_glyphs(None);
+    check_probe_stage(
+        &mut rows,
+        "probe-lang-en",
+        &root_prefix,
+        &[
+            "Probe-Missing-Prop.bdf",
+            "Probe-Missing-Dual.bdf",
+            "Probe-Win.ttf",
+        ],
+        &[
+            "Probe-Missing-Mono.bdf",
+            "Probe-Slanted.ttf",
+            "Probe-No-Slant.ttf",
+        ],
+    );
+
+    let mono_bdf = dir.name("probe/Probe-Missing-Mono.bdf");
+    run_font_cmd(FontSize::FS_MONO, Some(&mono_bdf), Some(12));
+    let _ = drain_debug(&root_prefix);
+    let text_stages: [(&str, &[u8]); 2] = [
+        (
+            "probe-text-hebrew",
+            "\u{05E9}\u{05DC}\u{05D5}\u{05DD}".as_bytes(),
+        ),
+        (
+            "probe-text-arabic",
+            "\u{0633}\u{0644}\u{0627}\u{0645}".as_bytes(),
+        ),
+    ];
+    for (stage, extra) in text_stages {
+        let text_lines: [&[u8]; 4] = [
+            b"",
+            b"plain text",
+            "\u{200E}\u{E2A0} marks that no font needs".as_bytes(),
+            extra,
+        ];
+        let searcher = SliceLines(&text_lines);
+        check_for_missing_glyphs(Some(&searcher));
+        check_probe_stage(
+            &mut rows,
+            stage,
+            &root_prefix,
+            &[
+                "Probe-Missing-Mono.bdf",
+                "Probe-Missing-Dual.bdf",
+                "Probe-Win.ttf",
+            ],
+            &[
+                "Probe-Missing-Prop.bdf",
+                "Probe-Slanted.ttf",
+                "Probe-No-Slant.ttf",
+            ],
+        );
+    }
+
+    let sections = oracle::parse(ORACLE);
+    oracle::check(&sections, "probe-debug", rows);
 }
 
 /// Verify the tie-breaking rule in `font_config_find_fallback_font`: when two fonts tie at

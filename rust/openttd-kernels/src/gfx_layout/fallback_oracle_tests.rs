@@ -457,8 +457,8 @@ fn fallback_text_layout_matches_pinned_original() {
     );
 
     let sections = oracle::parse(ORACLE);
-    oracle::check(&sections, "sprite-texts", sprite_rows);
-    oracle::check(&sections, "sprite-extra", sprite_extra);
+    oracle::check(&sections, "fallback-texts", sprite_rows);
+    oracle::check(&sections, "fallback-extra", sprite_extra);
 
     select_blitter("null");
     set_scale(-1);

@@ -13,6 +13,7 @@
 //! `tools/oracle-recipes/{sprite_cache,fonts,text_layout}_capture.py`, and wires a live
 //! `PoolCore`-backed loader table for `gfxinit::gfx_load_sprites()`.
 
+use super::is_mapgen_sprite_id;
 use crate::base_media_base::Set;
 use crate::base_media_graphics::GraphicsSet;
 use crate::engine::{self, Lifecycle};
@@ -20,6 +21,10 @@ use crate::engine_type::EngineID;
 use crate::fileio_func::fixture::TestSearchPaths;
 use crate::language::{choose_language, languages, read_language_pack};
 use crate::pool::{NativeOps, PoolConfig, PoolCore, PoolDescriptor};
+use crate::sprites::{
+    PALETTE_TO_DARK_BLUE, PALETTE_TO_WHITE, SPR_ASCII_SPACE, SPR_ASCII_SPACE_BIG,
+    SPR_ASCII_SPACE_SMALL, SPR_IMG_QUERY,
+};
 use crate::test_kit::{TestDir, leak, leak_mut};
 use crate::vehicle_type::VehicleType;
 use crate::window::installed::install as install_windows;
@@ -429,12 +434,21 @@ fn glyph_sprite(index: u32, spec: [u32; 7]) -> Vec<u8> {
     v1_literal_sprite(width, height, x_offs, y_offs, &px)
 }
 
+const ASCII_GLYPH_COUNT: u32 = SPR_ASCII_SPACE_SMALL - SPR_ASCII_SPACE;
+const SPR_ASCII_BIG_END: u32 = SPR_ASCII_SPACE_BIG + ASCII_GLYPH_COUNT;
+
 fn base_sprite(sid: u32) -> Vec<u8> {
     match sid {
-        2..226 => glyph_sprite(sid - 2, [3, 7, 6, 5, 3, 19, 7]),
-        226..450 => glyph_sprite(sid - 226, [2, 5, 4, 4, 2, 23, 11]),
-        450..674 => glyph_sprite(sid - 450, [4, 9, 9, 6, 4, 29, 13]),
-        723 => {
+        SPR_ASCII_SPACE..SPR_ASCII_SPACE_SMALL => {
+            glyph_sprite(sid - SPR_ASCII_SPACE, [3, 7, 6, 5, 3, 19, 7])
+        }
+        SPR_ASCII_SPACE_SMALL..SPR_ASCII_SPACE_BIG => {
+            glyph_sprite(sid - SPR_ASCII_SPACE_SMALL, [2, 5, 4, 4, 2, 23, 11])
+        }
+        SPR_ASCII_SPACE_BIG..SPR_ASCII_BIG_END => {
+            glyph_sprite(sid - SPR_ASCII_SPACE_BIG, [4, 9, 9, 6, 4, 29, 13])
+        }
+        SPR_IMG_QUERY => {
             let px: Vec<u8> = (0_u32..64)
                 .map(|p| {
                     if p.is_multiple_of(7) {
@@ -446,8 +460,8 @@ fn base_sprite(sid: u32) -> Vec<u8> {
                 .collect();
             v1_literal_sprite(8, 8, -4, -4, &px)
         }
-        775..=790 => {
-            let c = sid - 775;
+        PALETTE_TO_DARK_BLUE..=PALETTE_TO_WHITE => {
+            let c = sid - PALETTE_TO_DARK_BLUE;
             let mut data = Vec::with_capacity(257);
             data.push(0);
             for j in 0_u32..256 {
@@ -484,7 +498,7 @@ fn build_logos_grf() -> Vec<u8> {
     let mut out = Vec::with_capacity(2_048);
     for k in 0_u32..103 {
         let sid = 4793 + k;
-        if (4845..4882).contains(&sid) {
+        if is_mapgen_sprite_id(sid) {
             let px: Vec<u8> = (0_u32..16)
                 .map(|p| ((p * 17 + k * 5 + 1) & 0xFF) as u8)
                 .collect();
@@ -1543,8 +1557,8 @@ fn write_fontconfig_xml(dir: &TestDir, sans: &[u8]) -> PathBuf {
     let mut rules = String::new();
     for (fname, weight) in [
         ("OpenTTD-Small.ttf", 50),
+        ("OpenTTD-Mono.ttf", 120),
         ("OpenTTD-Sans.ttf", 150),
-        ("OpenTTD-Mono.ttf", 180),
     ] {
         let file = xml_escape(&installed.join(fname).to_string_lossy());
         let _ = writeln!(
@@ -1627,6 +1641,112 @@ pub(crate) fn write_font_fixtures(dir: &TestDir) -> PathBuf {
         bdf_font("ISO10646", "1", &layout_codes).as_bytes(),
     );
     conf_path
+}
+
+#[cfg(all(unix, feature = "freetype", feature = "fontconfig"))]
+struct ProbeFontSpec<'a> {
+    filename: &'static str,
+    family: &'static str,
+    bytes: &'a [u8],
+    props: &'static [(&'static str, Option<i32>)],
+}
+
+/// Write a minimal deterministic Fontconfig fixture under `dir/probe/` where every eligible
+/// missing-glyph font has weight distance `0` and every winning fallback font has weight distance
+/// `50`, so every eligible font is mathematically guaranteed to be probed regardless of `FcFontList`
+/// iteration order (matches `fonts_capture.py:write_probe_fonts` byte-for-byte).
+#[cfg(all(unix, feature = "freetype", feature = "fontconfig"))]
+pub(crate) fn write_probe_font_fixtures(dir: &TestDir) -> PathBuf {
+    let media = repo_root().join("media/baseset");
+    let sans = std::fs::read(media.join("OpenTTD-Sans.ttf")).expect("OpenTTD-Sans.ttf");
+    let mut probe_en: Vec<u32> = (0x41..0x5B).collect();
+    probe_en.extend(0x61..0x7B);
+    probe_en.extend(0xC0..0x100);
+    probe_en.extend(0x2018..0x201E);
+    let probe_bdf = bdf_font("ISO10646", "1", &probe_en).into_bytes();
+    let probe_dir = dir.path().join("probe");
+
+    let specs = [
+        ProbeFontSpec {
+            filename: "Probe-Missing-Prop.bdf",
+            family: "Probe Missing Prop",
+            bytes: &probe_bdf,
+            props: &[("spacing", Some(0)), ("weight", Some(100))],
+        },
+        ProbeFontSpec {
+            filename: "Probe-Missing-Mono.bdf",
+            family: "Probe Missing Mono",
+            bytes: &probe_bdf,
+            props: &[("spacing", Some(100)), ("weight", Some(100))],
+        },
+        ProbeFontSpec {
+            filename: "Probe-Missing-Dual.bdf",
+            family: "Probe Missing Dual",
+            bytes: &probe_bdf,
+            props: &[("spacing", Some(90)), ("weight", Some(80))],
+        },
+        ProbeFontSpec {
+            filename: "Probe-Win.ttf",
+            family: "Probe Win",
+            bytes: &sans,
+            props: &[("spacing", Some(90)), ("weight", Some(150))],
+        },
+        ProbeFontSpec {
+            filename: "Probe-Slanted.ttf",
+            family: "Probe Slanted",
+            bytes: &sans,
+            props: &[
+                ("spacing", Some(90)),
+                ("weight", Some(100)),
+                ("slant", Some(100)),
+            ],
+        },
+        ProbeFontSpec {
+            filename: "Probe-No-Slant.ttf",
+            family: "Probe No Slant",
+            bytes: &sans,
+            props: &[
+                ("spacing", Some(90)),
+                ("weight", Some(100)),
+                ("slant", None),
+            ],
+        },
+    ];
+
+    let mut rules = String::new();
+    for spec in specs {
+        dir.write(&format!("probe/{}", spec.filename), spec.bytes);
+        let file = xml_escape(&probe_dir.join(spec.filename).to_string_lossy());
+        let _ = write!(
+            rules,
+            "<match target=\"scan\"><test name=\"file\"><string>{file}</string></test><edit name=\"family\"><string>{}</string></edit>",
+            spec.family,
+        );
+        for &(key, val) in spec.props {
+            match val {
+                None => {
+                    let _ = write!(rules, "<edit name=\"{key}\" mode=\"delete_all\"/>");
+                }
+                Some(n) => {
+                    let _ = write!(
+                        rules,
+                        "<edit name=\"{key}\" mode=\"assign\"><int>{n}</int></edit>"
+                    );
+                }
+            }
+        }
+        rules.push_str("</match>\n");
+    }
+    let conf = format!(
+        "<?xml version=\"1.0\"?>\n\
+         <fontconfig>\n\
+         <dir>{}</dir>\n\
+         <cachedir prefix=\"xdg\">fontconfig</cachedir>\n\
+         {rules}</fontconfig>\n",
+        xml_escape(&probe_dir.to_string_lossy()),
+    );
+    dir.write("fonts-probe.conf", conf.as_bytes());
+    dir.path().join("fonts-probe.conf")
 }
 
 #[test]

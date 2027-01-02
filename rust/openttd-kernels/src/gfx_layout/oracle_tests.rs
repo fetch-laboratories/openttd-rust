@@ -191,8 +191,8 @@ fn icu_harfbuzz_and_fallback_text_layout_match_pinned_original() {
     clear_font_caches(FontSizes::ALL);
     let mixed_rows = collect_texts_for_lang("en_GB", &texts);
 
-    // Pure sprite mode: refresh REQUIRED width table to sprite widths and clear mono to sprite.
-    load_string_width_table(FontSizes::REQUIRED);
+    // Pure sprite mode: preserve the retired mixed-to-sprite transition without refreshing
+    // `_stringwidth_table` before clearing mono to sprite.
     set_font(FontSize::FS_MONO, b"", 0);
     let mut sprite_rows = Vec::new();
     for lang in ["he_IL", "en_GB"] {

@@ -172,16 +172,22 @@ fonts 4 a3c43a09fc2f5d39
 clearing 8 1e806faa14249f6d
 names 26 7f222aa184eebfd7
 bitmaps-mono 25 50508f6a59ca6492
-hebrew 17 99b7230dd4d96305
-arabic 7 072a75affea41773
+hebrew 25 17a1483eae7f5cad
+arabic 7 a8049148756cb213
 bitmaps-medium-aa-on 105 c2663ab406a740c9
 bitmaps-medium-aa-off 105 c2663ab406a740c9
 widths-bitmap 0 cbf29ce484222325
-english 14 6ae7915a098b37d7
+english 18 bab0828a599fdb87
 text-plain 1 ae3fa6025497fb8e
 text-code 1 ae3fa6025497fb8e
-text-hebrew 3 d71a5879d2d284b6
-text-arabic 19 079639544436954a
+text-hebrew 5 291888985246242f
+text-arabic 19 b89b4e7d05eb54be
 end 0 cbf29ce484222325
 %%
 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15
+@@ probe-debug
+probe-lang-en 21 ce1b8c674979db33
+probe-text-hebrew 11 90d7f7601f37d54f
+probe-text-arabic 12 2f4bf2959c899eed
+%%
+0 1 2

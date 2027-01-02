@@ -13,9 +13,9 @@ use super::test_fixtures::{
     install_test_baseset, write_sprite_cache_grfs,
 };
 use super::{
-    SPRITE_CACHE_SIZE, SpriteCache, get_max_sprite_id, get_non_sprite, get_raw_sprite, get_sprite,
-    get_sprite_local_id, get_sprite_type, gfx_clear_sprite_cache, increase_sprite_lru,
-    origin_file_ptr, sprite_exists, with_cache,
+    CacheAllocation, SPRITE_CACHE_SIZE, SpriteCache, get_max_sprite_id, get_non_sprite,
+    get_raw_sprite, get_sprite, get_sprite_local_id, get_sprite_type, gfx_clear_sprite_cache,
+    increase_sprite_lru, origin_file_ptr, sprite_exists, with_cache,
 };
 use crate::blitter::{BuildFeatures, select_blitter_with};
 use crate::debug::tests::{set_sprite_level, take as take_debug};
@@ -43,7 +43,6 @@ use crate::test_kit::TestDir;
 use crate::zoom_type::ZoomLevel;
 use std::cell::Cell;
 use std::collections::BTreeMap;
-use std::ffi::c_void;
 use std::fmt::Write as _;
 
 const ORACLE: &str = include_str!("sprite-cache-oracle.txt");
@@ -134,35 +133,9 @@ impl SpriteEncoder for DigestEncoder {
             }
         }
         self.digest.set(d.0);
-        // Allocate a minimal Sprite header via the caller's temporary buffer.
+        // Allocate a minimal Sprite header via the caller's aligned CacheAllocation.
         let root = sprite.root();
         allocator.allocate_sprite(root, 0)
-    }
-}
-
-/// Temporary `SpriteAllocator` backed by a `Vec<u8>`, matching `UniquePtrSpriteAllocator`.
-struct VecAllocator {
-    buf: Vec<u8>,
-}
-
-impl VecAllocator {
-    const fn new() -> Self {
-        Self { buf: Vec::new() }
-    }
-
-    #[expect(unsafe_code, reason = "allocator callback filling test Vec buffer")]
-    extern "C" fn allocate(ctx: *mut c_void, size: usize) -> *mut c_void {
-        // SAFETY: `ctx` points to a live `VecAllocator` for the duration of `get_raw_sprite`.
-        let alloc = unsafe { &mut *ctx.cast::<Self>() };
-        alloc.buf.resize(size.max(size_of::<Sprite>()), 0);
-        alloc.buf.as_mut_ptr().cast()
-    }
-
-    fn as_sprite_allocator(&mut self) -> SpriteAllocator {
-        SpriteAllocator {
-            context: std::ptr::from_mut(self).cast(),
-            allocate: Self::allocate,
-        }
     }
 }
 
@@ -174,8 +147,8 @@ fn decode_digests(id: SpriteID, r#type: SpriteType, is_brief: bool) -> String {
                 continue;
             }
             let encoder = DigestEncoder::new(is_32bpp, alignment);
-            let mut vec_alloc = VecAllocator::new();
-            let mut allocator = vec_alloc.as_sprite_allocator();
+            let mut allocation = CacheAllocation::NONE;
+            let mut allocator = allocation.allocator();
             let _ = get_raw_sprite(id, r#type, Some(&mut allocator), Some(&encoder));
             let _ = write!(out, " {:016x}", encoder.digest.get());
         }

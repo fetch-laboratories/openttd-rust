@@ -10,9 +10,9 @@
 use openttd_core::getoptdata::{GetOpt, GetOptData, OptionData, OptionDataType};
 use openttd_core::language::LanguagePackHeader;
 use openttd_core::strings_type::TEXT_TAB_END;
-use openttd_strgen::strgen::FileSource;
+use openttd_strgen::strgen::parse_language_file;
 use openttd_strgen::strgen_base::{
-    Fatal, HeaderWriter, LanguageWriter, Location, Reports, StrgenState, StringData, StringReader,
+    Fatal, HeaderWriter, LanguageWriter, Location, Reports, StrgenState, StringData,
 };
 use openttd_strgen::strgen_tables::{
     CMD_STRUCTS, CmdFlag, PLURAL_FORMS, PRAGMAS, ParseCmdProc, max_plural_forms,
@@ -140,20 +140,15 @@ fn parse_file(
     data: &mut StringData,
     strgen: &mut StrgenState<'_>,
 ) -> Result<(), Fatal> {
-    StringReader {
-        /* A file that cannot be read has no lines, as with the original's stream. */
-        source: FileSource::new(fs::read(path).unwrap_or_default()),
-        file: &generic_string(path),
+    /* A file that cannot be read has no lines, as with the original's stream. */
+    parse_language_file(
+        fs::read(path).unwrap_or_default(),
+        &generic_string(path),
         master,
         translation,
-    }
-    .parse_file(data, strgen)?;
-
-    let lang = &strgen.lang;
-    if lang.name[0] == 0 || lang.own_name[0] == 0 || lang.isocode[0] == 0 {
-        return Err(strgen.fatal(b"Language must include ##name, ##ownname and ##isocode"));
-    }
-    Ok(())
+        data,
+        strgen,
+    )
 }
 
 /// `CompareFiles`: whether the files are equal, or neither exists.

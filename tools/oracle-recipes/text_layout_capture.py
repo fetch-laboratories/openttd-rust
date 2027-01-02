@@ -107,11 +107,30 @@ def _layout_script(folder: Path) -> list[str]:
         "text_layout_scenario no-width",
         "text_layout_scenario sprites on",
         *texts("mixed", ("en_GB",)),
-        # Refresh _stringwidth_table for REQUIRED (small/medium/large) to sprite widths before
-        # entering pure sprite mode so fallback-only builds without FreeType see the same widths.
-        "fonts_scenario widths sprite",
         'font mono "" 0',
         *texts("sprite", ("he_IL", "en_GB")),
+        "text_layout_scenario cache",
+        "text_layout_scenario long",
+        "text_layout_scenario no-width",
+        "text_layout_scenario sprites off",
+        "text_layout_scenario end",
+    ]
+
+
+def _fallback_script() -> list[str]:
+    """Pure sprite-only startup matching default `cargo test` builds without FreeType/ICU.
+    `widths sprite` ends with `SetScale(100)` (refreshing `FONTSIZES_REQUIRED` at 100% sprite
+    widths); toggling `mono` size `0 -> 12 -> 0` forces `LoadStringWidthTable(FS_MONO)` at 100%."""
+    return [
+        "text_layout_scenario begin",
+        "text_layout_scenario sprites on",
+        "fonts_scenario widths sprite",
+        'font mono "" 12',
+        'font mono "" 0',
+        "text_layout_scenario language he_IL",
+        "text_layout_scenario texts fallback",
+        "text_layout_scenario language en_GB",
+        "text_layout_scenario texts fallback",
         "text_layout_scenario cache",
         "text_layout_scenario long",
         "text_layout_scenario no-width",
@@ -124,15 +143,15 @@ def capture(binary: Path, out: Path, ref_lang_dir: Path) -> str:
     """Run the relinked reference text-layout console binary and return LAYOUT lines."""
     folder = out / "layout-input"
     write_fonts(folder)
-    run_dir = out / "run"
+    env = {"FONTCONFIG_FILE": str(folder / "fonts.conf")}
     completed = run_reference_console(
         binary,
-        run_dir,
+        out / "run",
         _layout_script(folder),
         ref_lang_dir,
         ConsoleRun(
             args=("-d", "fontcache=2"),
-            extra_env={"FONTCONFIG_FILE": str(folder / "fonts.conf")},
+            extra_env=env,
             ticks=5,
             seed=1402,
         ),
@@ -145,7 +164,27 @@ def capture(binary: Path, out: Path, ref_lang_dir: Path) -> str:
         line for line in completed.stderr.splitlines() if line.startswith("LAYOUT ")
     ]
     check_layouts(printed)
-    return "\n".join(printed) + "\n"
+
+    fb_done = run_reference_console(
+        binary,
+        out / "run-fallback",
+        _fallback_script(),
+        ref_lang_dir,
+        ConsoleRun(
+            args=("-d", "fontcache=2"),
+            extra_env=env,
+            ticks=5,
+            seed=1402,
+        ),
+    )
+    if fb_done.returncode != 0:
+        raise RuntimeError(
+            f"text_layout fallback reference exited {fb_done.returncode}:\n{fb_done.stderr[-2000:]}"
+        )
+    fb_lines = [
+        line for line in fb_done.stderr.splitlines() if line.startswith("LAYOUT ")
+    ]
+    return "\n".join([*printed, "LAYOUT mode fallback", *fb_lines]) + "\n"
 
 
 LAYOUT_SECTIONS = (
@@ -154,12 +193,15 @@ LAYOUT_SECTIONS = (
     "mixed-texts",
     "sprite-texts",
     "sprite-extra",
+    "fallback-texts",
+    "fallback-extra",
 )
 
 
 class _LayoutFold:
     def __init__(self) -> None:
         self.mode = "icu"
+        self.fallback_pass = False
         self.part = ""
         self.lang = ""
         self.groups: dict[str, dict[tuple[str, ...], list[str]]] = {
@@ -171,7 +213,10 @@ class _LayoutFold:
         cmd, _, arg = line.removeprefix("LAYOUT part ").strip().partition(" ")
         self.current_bucket = None
         if cmd == "sprites":
-            self.mode = "sprite" if arg == "on" else "icu"
+            if self.fallback_pass:
+                self.mode = "fallback"
+            else:
+                self.mode = "sprite" if arg == "on" else "icu"
             self.part = ""
         elif cmd == "language":
             self.lang = arg
@@ -188,10 +233,16 @@ class _LayoutFold:
     def ingest(self, line: str) -> None:
         if line == "LAYOUT complete":
             return
+        if line == "LAYOUT mode fallback":
+            self.fallback_pass = True
+            self.mode = "fallback"
+            self.part = ""
+            self.current_bucket = None
+            return
         if line.startswith("LAYOUT part "):
             self._ingest_part(line)
             return
-        if self.part in ("icu", "mixed", "sprite") and line.startswith(
+        if self.part in ("icu", "mixed", "sprite", "fallback") and line.startswith(
             ("LAYOUT text ", "LAYOUT characters ")
         ):
             words = line.split(" ")

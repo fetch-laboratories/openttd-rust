@@ -275,6 +275,34 @@ impl LanguageWriter for LanguageVecWriter {
     }
 }
 
+/// `FileStringReader::ParseFile`: read a language file into `data` and verify that it supplies
+/// `##name`, `##ownname` and `##isocode`, matching `strgen/strgen.cpp:94-100`.
+///
+/// # Errors
+/// Returns [`Fatal`] if parsing reports a fatal error or required metadata pragmas are missing.
+pub fn parse_language_file(
+    contents: Vec<u8>,
+    file: &[u8],
+    master: bool,
+    translation: bool,
+    data: &mut StringData,
+    strgen: &mut StrgenState<'_>,
+) -> Result<(), Fatal> {
+    StringReader {
+        source: FileSource::new(contents),
+        file,
+        master,
+        translation,
+    }
+    .parse_file(data, strgen)?;
+
+    let lang = &strgen.lang;
+    if lang.name[0] == 0 || lang.own_name[0] == 0 || lang.isocode[0] == 0 {
+        return Err(strgen.fatal(b"Language must include ##name, ##ownname and ##isocode"));
+    }
+    Ok(())
+}
+
 /// Compiles `language` (`is_translation`: `false` for `english.txt`, `true` for a translation)
 /// using `master` (`english.txt`) as reference into the `.lng` bytes `strgen` writes.
 ///
@@ -289,34 +317,27 @@ pub fn compile_language(
     let mut reports = FirstError::default();
     let mut strgen = StrgenState::new(&mut reports);
     let mut data = StringData::new(usize::from(TEXT_TAB_END));
-    let mut master_reader = StringReader {
-        source: FileSource::new(master.to_vec()),
-        file: b"english.txt",
-        master: true,
-        translation: false,
-    };
-    let parsed = master_reader
-        .parse_file(&mut data, &mut strgen)
-        .and_then(|()| {
-            data.free_translation();
-            let mut lang_reader = StringReader {
-                source: FileSource::new(language.to_vec()),
-                file,
-                master: false,
-                translation: is_translation,
-            };
-            lang_reader.parse_file(&mut data, &mut strgen)
-        });
-    let checked = parsed.and_then(|()| {
-        let lang = &strgen.lang;
-        if lang.name[0] == 0 || lang.own_name[0] == 0 || lang.isocode[0] == 0 {
-            Err(strgen.fatal(b"Language must include ##name, ##ownname and ##isocode"))
-        } else {
-            Ok(())
-        }
+    let parsed = parse_language_file(
+        master.to_vec(),
+        b"english.txt",
+        true,
+        false,
+        &mut data,
+        &mut strgen,
+    )
+    .and_then(|()| {
+        data.free_translation();
+        parse_language_file(
+            language.to_vec(),
+            file,
+            false,
+            is_translation,
+            &mut data,
+            &mut strgen,
+        )
     });
     let mut writer = LanguageVecWriter(Vec::new());
-    let written = checked.and_then(|()| writer.write_lang(&data, &mut strgen));
+    let written = parsed.and_then(|()| writer.write_lang(&data, &mut strgen));
     let line = strgen.cur_line;
     drop(strgen);
     if let Some(error) = reports.0 {
@@ -574,5 +595,16 @@ mod tests {
             assert!(header.isocode.starts_with(iso));
             assert!(bytes.len() > LanguagePackHeader::SIZE);
         }
+
+        // A master missing required metadata must fail before parsing the translation, even if
+        // the translation supplies its own `##name`, `##ownname` and `##isocode`.
+        let malformed_master = b"##name English (UK)\n##ownname English (UK)\n\
+                                 ##plural 0\n##id 0x0000\nSTR_A :Hello\n";
+        let err = compile_language(malformed_master, trans, b"hebrew.txt", true)
+            .expect_err("master without ##isocode must fail");
+        assert_eq!(
+            err.message,
+            "Language must include ##name, ##ownname and ##isocode"
+        );
     }
 }

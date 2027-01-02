@@ -156,13 +156,13 @@ def strikes(sizes: Sequence[int]) -> bytes:
 
 
 def fontconfig(installed: Path) -> str:
-    # Give OpenTTD-{Sans,Small,Mono}.ttf distinct non-zero weight distances so OpenTTD-Serif.ttf
-    # (weight 100, distance 0) is the unique best non-mono fallback independent of Fontconfig's
+    # Give OpenTTD-{Small,Mono,Sans}.ttf distinct non-zero weight distances so OpenTTD-Serif.ttf
+    # (weight 80, distance 0) is the unique best non-mono fallback independent of Fontconfig's
     # path-hashed FcFontList iteration order.
     own_weights = (
         ("OpenTTD-Small.ttf", 50),
+        ("OpenTTD-Mono.ttf", 120),
         ("OpenTTD-Sans.ttf", 150),
-        ("OpenTTD-Mono.ttf", 180),
     )
     rules = [
         f'<match target="scan"><test name="file"><string>{escape(str(installed / fname))}</string></test>'
@@ -309,8 +309,165 @@ def _canonicalize_lines(lines: Sequence[str], prefixes: Sequence[Path]) -> list[
     return result
 
 
+def write_probe_fonts(folder: Path) -> Path:
+    """Write a minimal deterministic Fontconfig fixture where every eligible missing-glyph font
+    has weight distance 0 and the unique winning fallback has weight distance 50, so every eligible
+    font is guaranteed to be probed in every FcFontList order."""
+    media = ROOT / "media/baseset"
+    probe_dir = folder / "probe"
+    shutil.rmtree(probe_dir, ignore_errors=True)
+    probe_dir.mkdir(parents=True)
+    sans = (media / "OpenTTD-Sans.ttf").read_bytes()
+    # Codepoints satisfying Fontconfig's `:lang=en` orthography while missing `(` (0x28), Hebrew,
+    # and Arabic, guaranteeing `misses glyphs` diagnostics on every language/textfile probe.
+    probe_en = [
+        *range(0x41, 0x5B),
+        *range(0x61, 0x7B),
+        *range(0xC0, 0x100),
+        *range(0x2018, 0x201E),
+    ]
+    probe_bdf = bdf("ISO10646", "1", probe_en).encode("ascii")
+    specs: tuple[tuple[str, str, bytes, dict[str, int | None]], ...] = (
+        (
+            "Probe-Missing-Prop.bdf",
+            "Probe Missing Prop",
+            probe_bdf,
+            {"spacing": 0, "weight": 100},
+        ),
+        (
+            "Probe-Missing-Mono.bdf",
+            "Probe Missing Mono",
+            probe_bdf,
+            {"spacing": MONO, "weight": 100},
+        ),
+        (
+            "Probe-Missing-Dual.bdf",
+            "Probe Missing Dual",
+            probe_bdf,
+            {"spacing": DUAL, "weight": 80},
+        ),
+        (
+            "Probe-Win.ttf",
+            "Probe Win",
+            sans,
+            {"spacing": DUAL, "weight": 150},
+        ),
+        (
+            "Probe-Slanted.ttf",
+            "Probe Slanted",
+            sans,
+            {"spacing": DUAL, "weight": 100, "slant": 100},
+        ),
+        (
+            "Probe-No-Slant.ttf",
+            "Probe No Slant",
+            sans,
+            {"spacing": DUAL, "weight": 100, "slant": None},
+        ),
+    )
+    rules: list[str] = []
+    for filename, family, data, props in specs:
+        (probe_dir / filename).write_bytes(data)
+        edits = [f'<edit name="family"><string>{family}</string></edit>']
+        for key, value in props.items():
+            if value is None:
+                edits.append(f'<edit name="{key}" mode="delete_all"/>')
+            else:
+                edits.append(
+                    f'<edit name="{key}" mode="assign"><int>{value}</int></edit>'
+                )
+        rules.append(
+            f'<match target="scan"><test name="file"><string>{escape(str(probe_dir / filename))}'
+            f"</string></test>{''.join(edits)}</match>"
+        )
+    conf = folder / "fonts-probe.conf"
+    conf.write_text(
+        "\n".join(
+            [
+                '<?xml version="1.0"?>',
+                "<fontconfig>",
+                f"<dir>{escape(str(probe_dir))}</dir>",
+                '<cachedir prefix="xdg">fontconfig</cachedir>',
+                *rules,
+                "</fontconfig>",
+                "",
+            ]
+        )
+    )
+    return conf
+
+
+def _capture_probe_debug(binary: Path, out: Path, ref_lang_dir: Path) -> list[str]:
+    """Capture 100%-exact Fontconfig fallback probe diagnostics from pinned OpenTTD 15.3."""
+    folder = out / "probe-input"
+    conf = write_probe_fonts(folder)
+    probe_dir = folder / "probe"
+    run_dir = out / "run-probe"
+    completed = run_reference_console(
+        binary,
+        run_dir,
+        [
+            "fonts_scenario begin",
+            f'font medium "{probe_dir / "Probe-Missing-Prop.bdf"}" 12',
+            "fonts_scenario language en_GB",
+            "fonts_scenario print probe-lang-en",
+            f'font mono "{probe_dir / "Probe-Missing-Mono.bdf"}" 12',
+            "fonts_scenario text hebrew",
+            "fonts_scenario print probe-text-hebrew",
+            "fonts_scenario text arabic",
+            "fonts_scenario print probe-text-arabic",
+            "fonts_scenario end",
+        ],
+        ref_lang_dir,
+        ConsoleRun(
+            args=("-d", "fontcache=2"),
+            extra_env={"FONTCONFIG_FILE": str(conf)},
+            ticks=5,
+            seed=1402,
+        ),
+    )
+    if completed.returncode != 0:
+        raise RuntimeError(
+            f"fonts probe reference exited {completed.returncode}:\n{completed.stderr[-2000:]}"
+        )
+    observed = _canonicalize_lines(
+        completed.stderr.splitlines(), (run_dir / "work", folder)
+    )
+    begin = next(
+        i for i, line in enumerate(observed) if line.startswith("FONTS part begin")
+    )
+    stage_starts = {
+        "FONTS part language en_GB": "probe-lang-en",
+        "FONTS part text hebrew": "probe-text-hebrew",
+        "FONTS part text arabic": "probe-text-arabic",
+    }
+    tagged: list[str] = []
+    by_stage: dict[str, list[str]] = {s: [] for s in PROBE_DEBUG_STAGES}
+    stage = ""
+    for line in observed[begin:]:
+        if line in stage_starts:
+            stage = stage_starts[line]
+            tagged.append(f"FONTS probe {stage}")
+        elif line.startswith("FONTS part "):
+            stage = ""
+        elif stage and (line.startswith("[fontcache:") or "FreeType" in line):
+            by_stage[stage].append(line)
+            tagged.append(line)
+    for name in PROBE_DEBUG_STAGES:
+        if not any('" misses glyphs' in line for line in by_stage[name]):
+            raise RuntimeError(
+                f"probe-debug stage {name} did not emit any missing-glyph probes"
+            )
+    for name in ("probe-lang-en", "probe-text-hebrew"):
+        if not any('" misses no glyphs' in line for line in by_stage[name]):
+            raise RuntimeError(
+                f"probe-debug stage {name} did not emit a winning fallback probe"
+            )
+    return tagged
+
+
 def capture(binary: Path, out: Path, ref_lang_dir: Path) -> str:
-    """Capture main fonts pass plus the brief sprite-widths pass from pinned OpenTTD 15.3."""
+    """Capture main fonts pass, sprite-widths pass, and deterministic probe-debug pass."""
     folder = out / "fonts-input"
     sans = write_fonts(folder)
     env = {"FONTCONFIG_FILE": str(folder / "fonts.conf")}
@@ -367,11 +524,13 @@ def capture(binary: Path, out: Path, ref_lang_dir: Path) -> str:
     if len(sprite_widths) != 8:
         raise RuntimeError(f"expected 8 sprite width lines, got {len(sprite_widths)}")
 
-    # Keep main lines starting from `FONTS part begin ` (after startup), plus sprite-widths lines.
+    probe_lines = _capture_probe_debug(binary, out, ref_lang_dir)
+
+    # Keep main lines starting from `FONTS part begin ` (after startup), plus sprite-widths and probe-debug.
     begin = next(
         i for i, line in enumerate(observed) if line.startswith("FONTS part begin")
     )
-    return "\n".join([*sprite_widths, *observed[begin:]]) + "\n"
+    return "\n".join([*sprite_widths, *observed[begin:], *probe_lines]) + "\n"
 
 
 def _parse_font_body(line: str) -> str:
@@ -425,40 +584,79 @@ def _next_debug_stage(stage: str, part: str, name: str) -> str:
     return _STAGE_BY_PART_AND_NAME.get((part, name), _STAGE_BY_PART.get(part, stage))
 
 
-def _strip_fallback_probes(lines: Sequence[str]) -> list[str]:
-    """Drop order-dependent intermediate FcFontList probe groups while keeping all
-    missing-glyph warnings, explicit font loads, and the final winning fallback loads."""
-    kept: list[str] = []
-    i = 0
-    while i < len(lines):
-        # A fallback probe emits 1..3 `Requested '<root>/installed/...'` lines (possibly with
-        # `Font is missing glyphs` lines) ending with `[fontcache:1] Font "<root>/installed/..."`.
-        if lines[i].startswith("[fontcache:2] Requested '<root>/installed/"):
-            font_path = lines[i].split("'", 2)[1]
-            j = i
-            while j < len(lines) and (
-                lines[j].startswith(f"[fontcache:2] Requested '{font_path}'")
-                or lines[j].startswith("[fontcache:0] Font is missing glyphs")
-            ):
+# Strictly higher-weight copies in `installed/` whose probing depends on whether Fontconfig's
+# path-hashed FcFontList visits the unique lower-weight winner first (`weight > best_weight`).
+# Every guaranteed probe (`weight_distance <= winner_distance`) is kept intact and compared!
+_PRUNED_PROBES: dict[str, frozenset[str]] = {
+    "hebrew": frozenset({"OpenTTD-Small.ttf", "OpenTTD-Sans.ttf", "Copy-Dual.ttf"}),
+    "english": frozenset(
+        {"OpenTTD-Mono.ttf", "OpenTTD-Small.ttf", "OpenTTD-Sans.ttf", "Copy-Dual.ttf"}
+    ),
+    "text-hebrew": frozenset(
+        {"Copy-Bold.ttf", "Copy-Regular.ttf", "Copy-Dual.ttf", "Copy-No-Weight.ttf"}
+    ),
+}
+PROBE_DEBUG_STAGES = ("probe-lang-en", "probe-text-hebrew", "probe-text-arabic")
+
+
+def _probe_block_at(lines: Sequence[str], start: int) -> tuple[str, int] | None:
+    """If `lines[start]` begins an `FcFontList` fallback probe block, return `(filename, end)`."""
+    line = lines[start]
+    for folder in ("installed", "probe"):
+        prefix = f"[fontcache:2] Requested '<root>/{folder}/"
+        if line.startswith(prefix):
+            font_path = line.split("'", 2)[1]
+            fname = font_path.rsplit("/", 1)[-1]
+            req_prefix = f"[fontcache:2] Requested '{font_path}'"
+            miss_prefix = f'[fontcache:1] Font "{font_path}" misses'
+            j = start
+            while j < len(lines) and lines[j].startswith(req_prefix):
                 j += 1
             if j < len(lines) and lines[j].startswith(
-                f'[fontcache:1] Font "{font_path}" misses'
+                "[fontcache:0] Font is missing glyphs"
             ):
-                i = j + 1
-                continue
-        kept.append(lines[i])
+                j += 1
+            if j < len(lines) and lines[j].startswith(miss_prefix):
+                return fname, j + 1
+    return None
+
+
+def _canonicalize_probe_blocks(
+    lines: Sequence[str], pruned: frozenset[str]
+) -> list[str]:
+    """Keep all non-pruned fallback probe blocks intact, sorting consecutive probe blocks
+    lexicographically to remove Fontconfig's path-hashed FcFontList iteration order."""
+    out: list[str] = []
+    pending: list[list[str]] = []
+
+    def flush() -> None:
+        if pending:
+            for block in sorted(pending):
+                out.extend(block)
+            pending.clear()
+
+    i = 0
+    while i < len(lines):
+        found = _probe_block_at(lines, i)
+        if found is not None:
+            fname, end = found
+            if fname not in pruned:
+                pending.append(list(lines[i:end]))
+            i = end
+            continue
+        flush()
+        out.append(lines[i])
         i += 1
-    return kept
+    flush()
+    return out
 
 
 def _canonicalize_debug_stage(stage: str, lines: Sequence[str]) -> list[str]:
     """Keep debug streams invariant under Fontconfig's path-hashed FcFontList order."""
-    if stage in ("arabic", "text-arabic"):
-        # No fallback font satisfies Arabic, so every eligible font is probed; sort to remove
-        # FcFontList hash-bucket ordering while keeping the exact multiset of probed fonts.
-        return sorted(lines)
-    if stage in ("hebrew", "english", "text-hebrew"):
-        return _strip_fallback_probes(lines)
+    if stage in ("arabic", "text-arabic", *PROBE_DEBUG_STAGES):
+        return _canonicalize_probe_blocks(lines, frozenset())
+    if stage in _PRUNED_PROBES:
+        return _canonicalize_probe_blocks(lines, _PRUNED_PROBES[stage])
     return list(lines)
 
 
@@ -471,7 +669,9 @@ class _FontsFold:
         self.widths: list[str] = []
         self.prints: list[tuple[str, list[str]]] = []
         self.debug_by_stage: dict[str, list[str]] = {s: [] for s in DEBUG_STAGES}
+        self.probe_debug: dict[str, list[str]] = {s: [] for s in PROBE_DEBUG_STAGES}
         self.stage = "begin"
+        self.probe_stage = ""
         self.current_part = ""
 
     def _ingest_body(self, line: str) -> None:
@@ -487,14 +687,19 @@ class _FontsFold:
             self.prints[-1][1].append(line)
 
     def ingest(self, line: str) -> None:
-        if line.startswith("FONTS widths sprite "):
+        if line.startswith("FONTS probe "):
+            self.probe_stage = line.removeprefix("FONTS probe ").strip()
+        elif line.startswith("FONTS widths sprite "):
             parts = line.split(" ")
             self.sprite_widths.append(f"{parts[3]} {parts[4]} {digest_lines([line])}")
         elif line.startswith("[fontcache:") or (
             not line.startswith("FONTS ") and "FreeType" in line
         ):
             if line != "[fontcache:2] Initialized":
-                self.debug_by_stage[self.stage].append(line)
+                if self.probe_stage:
+                    self.probe_debug[self.probe_stage].append(line)
+                else:
+                    self.debug_by_stage[self.stage].append(line)
         elif line.startswith("FONTS part "):
             part, _, name = line.removeprefix("FONTS part ").strip().partition(" ")
             self.current_part = part
@@ -537,6 +742,13 @@ class _FontsFold:
                 [
                     f"{s} {digest_lines(_canonicalize_debug_stage(s, self.debug_by_stage[s]))}"
                     for s in DEBUG_STAGES
+                ],
+            ),
+            *section(
+                "probe-debug",
+                [
+                    f"{s} {digest_lines(_canonicalize_debug_stage(s, self.probe_debug[s]))}"
+                    for s in PROBE_DEBUG_STAGES
                 ],
             ),
         ]

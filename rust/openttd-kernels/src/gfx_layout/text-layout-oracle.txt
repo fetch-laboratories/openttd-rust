@@ -250,6 +250,109 @@ en_GB mono surrogates 24 bed1ab97cb65bca3
 @@ sprite-texts
 he_IL medium empty 4 e2d244879ab2f7e3
 he_IL medium blank-lines 60 639664883e6d8318
+he_IL medium latin 44 7d6cf69f216fd962
+he_IL medium spaces 21 5be6eb75d55eeac4
+he_IL medium one-word 42 25c9a0808ec76766
+he_IL medium long 16 bef455b8e017a366
+he_IL medium hebrew 34 01d9eb38304c7bdc
+he_IL medium hebrew-mixed 42 a0242179ad85820b
+he_IL medium arabic 34 76645990c478847d
+he_IL medium arabic-joined 4 a057c419c27bf817
+he_IL medium arabic-ligature 28 302fe4612f2930c2
+he_IL medium arabic-marks 4 dfc00fc9cea22335
+he_IL medium arabic-mixed 32 10b9c8396d5f00f2
+he_IL medium thai 28 cb32de1efb324acf
+he_IL medium thai-mixed 34 9c354719fb181d61
+he_IL medium scripts 4 386e4a6be30c4a2f
+he_IL medium outside-first-plane 23 6875401f8add0548
+he_IL medium colours 52 204251191f66938b
+he_IL medium sizes 70 29aa0af793d340a3
+he_IL medium sprites 23 68f1673f06d474cc
+he_IL medium direction-marks 23 ddd0ebfe5dc277f1
+he_IL medium malformed 23 51c0949ebc367464
+he_IL medium surrogates 21 5a32fb616faed55a
+he_IL mono empty 4 0c611479be32126d
+he_IL mono blank-lines 60 b3043e390545a9b0
+he_IL mono latin 58 6ed31ba0a19837bc
+he_IL mono spaces 26 7ffe6a0744d14901
+he_IL mono one-word 54 19bc73aa180abf1f
+he_IL mono long 18 b4fafb9c455889c3
+he_IL mono hebrew 40 b3bd986e542273ab
+he_IL mono hebrew-mixed 50 e03ebb35068c4675
+he_IL mono arabic 42 c16999f3f8a091d9
+he_IL mono arabic-joined 4 1995ed595075fba3
+he_IL mono arabic-ligature 28 8ca8a819af84f2e8
+he_IL mono arabic-marks 4 f9673f33894f22ab
+he_IL mono arabic-mixed 44 9ea4aab3a0b3d4e8
+he_IL mono thai 42 b354adbdc9c5a966
+he_IL mono thai-mixed 46 25a76ee4cc39c315
+he_IL mono scripts 4 fcb9d052ed253738
+he_IL mono outside-first-plane 28 67687c8c9c6b6c99
+he_IL mono colours 63 20a988c4597cee0c
+he_IL mono sizes 70 c990651d1b14f252
+he_IL mono sprites 30 c79de20780dfbe18
+he_IL mono direction-marks 28 2eb77f4dc6db65e4
+he_IL mono malformed 26 2540b23980420e7a
+he_IL mono surrogates 26 d06ea8d3241a5fe2
+en_GB medium empty 4 e2d244879ab2f7e3
+en_GB medium blank-lines 60 639664883e6d8318
+en_GB medium latin 44 b39c03f8320f4bda
+en_GB medium spaces 21 bab6407afe3b95fa
+en_GB medium one-word 42 aaf986803bd5406a
+en_GB medium long 16 870a89ccc7371a2a
+en_GB medium hebrew 34 7e62590670a2deac
+en_GB medium hebrew-mixed 42 a5f936a20c31b937
+en_GB medium arabic 34 3a00404f2c54837d
+en_GB medium arabic-joined 4 ac4dc54bfa906615
+en_GB medium arabic-ligature 28 474ebf4f4da83c38
+en_GB medium arabic-marks 4 d24fe51a3adca413
+en_GB medium arabic-mixed 32 1065ec8a997b33e4
+en_GB medium thai 28 0e89a3e55b67c26c
+en_GB medium thai-mixed 34 507fdd08602552dc
+en_GB medium scripts 4 5d9e19d51254e646
+en_GB medium outside-first-plane 23 1f88e943b9949f40
+en_GB medium colours 52 3ccf4d4d08d6ec29
+en_GB medium sizes 70 6a0f25da77dd9753
+en_GB medium sprites 23 aa40a8c2089eb8ca
+en_GB medium direction-marks 23 c10436e58a86b07d
+en_GB medium malformed 23 42b3962ca946cddc
+en_GB medium surrogates 21 d52441750021090c
+en_GB mono empty 4 0c611479be32126d
+en_GB mono blank-lines 60 b3043e390545a9b0
+en_GB mono latin 58 3974f133f3f85e1c
+en_GB mono spaces 26 9b2de7325646d8b9
+en_GB mono one-word 54 23b7b4bacad706d7
+en_GB mono long 18 048f6039ea8d3e0f
+en_GB mono hebrew 40 527318cb3c753b8f
+en_GB mono hebrew-mixed 50 dfac494dced8b155
+en_GB mono arabic 42 65e3e557749c03a1
+en_GB mono arabic-joined 4 518474c3a72a089b
+en_GB mono arabic-ligature 28 5f0451e99a807160
+en_GB mono arabic-marks 4 bb28126dbf819421
+en_GB mono arabic-mixed 44 ef596880d277a8f5
+en_GB mono thai 42 c0c171d6ed74b4c2
+en_GB mono thai-mixed 46 71c944cf403d78e5
+en_GB mono scripts 4 e9a12da9b63a45a1
+en_GB mono outside-first-plane 28 265686d5a3620ef9
+en_GB mono colours 63 e40ad1d75113a9f4
+en_GB mono sizes 70 4d011cd129f1e75a
+en_GB mono sprites 30 73e3f8501d31664a
+en_GB mono direction-marks 28 8de8e1a96cce0190
+en_GB mono malformed 26 c1a67e3697a2be0e
+en_GB mono surrogates 26 12d0413c0d76696c
+%%
+0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36
+37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69
+70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91
+@@ sprite-extra
+cache 74 b27016d8bcb2baf0
+long 15 3e70f64124593208
+no-width 1 2a4b2bfdabc71051
+%%
+0 1 2
+@@ fallback-texts
+he_IL medium empty 4 e2d244879ab2f7e3
+he_IL medium blank-lines 60 639664883e6d8318
 he_IL medium latin 42 79ea0df7159e78df
 he_IL medium spaces 21 e7ac41a519bb7cee
 he_IL medium one-word 46 a1def81e7a449b76
@@ -344,7 +447,7 @@ en_GB mono surrogates 26 12d0413c0d76696c
 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36
 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69
 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91
-@@ sprite-extra
+@@ fallback-extra
 cache 74 b27016d8bcb2baf0
 long 15 3e70f64124593208
 no-width 1 2a4b2bfdabc71051

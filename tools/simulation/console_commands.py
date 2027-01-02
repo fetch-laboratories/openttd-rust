@@ -163,6 +163,10 @@ font LARGE nosuchfont 20
 font mono nosuchfont
 font mono "" 10 left
 font mono "" 10
+font medium "serif.ttf" 14
+font medium 0
+font mono "serif.ttf" 12
+font mono "OpenTTD Serif, Oblique"
 font medium "tiny.bdf" 12
 font mono "No Such Font" 0
 font medium "" 0
@@ -431,6 +435,8 @@ MARKERS = (
     "Invalid category name: nowhere",
     "Tram ELRL",
     "Label: PASS",
+    'Requested: "serif.ttf", size 0',
+    'Requested: "OpenTTD Serif, Oblique", size 12',
     'Requested: "No Such Font", size 0',
     'Currently active: "sprite", size',
     "Using system fallback font instead.",
@@ -648,6 +654,10 @@ def run_steps(folder: Path, job: core.Job) -> tuple[dict[str, int], list[str]]:
     sans_cand = (job.builds["candidate"] / "baseset/OpenTTD-Sans.ttf").read_bytes()
     if sans_ref != sans_cand:
         raise RuntimeError(f"{NAME}: OpenTTD-Sans.ttf differs between builds")
+    serif_ref = (job.builds["reference"] / "baseset/OpenTTD-Serif.ttf").read_bytes()
+    serif_cand = (job.builds["candidate"] / "baseset/OpenTTD-Serif.ttf").read_bytes()
+    if serif_ref != serif_cand:
+        raise RuntimeError(f"{NAME}: OpenTTD-Serif.ttf differs between builds")
     shutil.copyfile(
         job.builds["reference"] / "baseset/OpenTTD-Sans.ttf",
         fallback_dir / "OpenTTD-Sans.ttf",
@@ -655,6 +665,7 @@ def run_steps(folder: Path, job: core.Job) -> tuple[dict[str, int], list[str]]:
     fonts_conf = write_fontconfig(folder / "fonts-fallback.conf", fallback_dir)
     contents = {
         "work/openttd.cfg": CONFIG % b"false",
+        "work/serif.ttf": serif_ref,
         "work/tiny.bdf": TINY_BDF,
         "work/ai/idle/info.nut": AI_INFO,
         "work/ai/idle/main.nut": AI_MAIN,

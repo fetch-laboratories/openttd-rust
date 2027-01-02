@@ -606,10 +606,40 @@ fn set_font(fontsize: FontSize, font: &[u8], size: u32) {
 
 /// The name and the size that `GetFontCacheSubSetting(fs)` requests.
 #[expect(unsafe_code, reason = "a copy of the serialized settings")]
-fn font_setting(fs: FontSize) -> (Vec<u8>, u32) {
+pub(crate) fn font_setting(fs: FontSize) -> (Vec<u8>, u32) {
     let setting = fontcache::get_font_cache_sub_setting(fs);
     // SAFETY: The settings are a static under the game-state mutex; the borrow ends with the copy.
     unsafe { ((*setting).font.to_vec(), (*setting).size) }
+}
+
+/// Resolve `[<font name>] [<size>]` arguments for `ConFont`, keeping any omitted field from the
+/// current setting of `argfs`.
+pub(crate) fn parse_font_args(argfs: FontSize, mut arguments: &[&[u8]]) -> (Vec<u8>, u32) {
+    let (setting_font, mut size) = font_setting(argfs);
+    let mut font = setting_font.as_slice();
+
+    /* For <name> we want a string. */
+    if let Some(&first) = arguments.first()
+        && game::parse_uint(first, 10).is_none()
+    {
+        font = first;
+        arguments = &arguments[1..];
+    }
+
+    /* For <size> we want a number. */
+    if let Some(v) = arguments.first().and_then(|arg| game::parse_uint(arg, 10)) {
+        size = v;
+    }
+
+    (font.to_vec(), size)
+}
+
+/// Retry loading a configured non-sprite font for `fs` if it currently fell back to the built-in
+/// sprite font, as `ConFont` does when inspecting each size.
+pub(crate) fn reload_fallback_font(fs: FontSize) {
+    if !font_setting(fs).0.is_empty() && fontcache::is_built_in_font(fs) {
+        fontcache::load_font_caches(FontSizes::from_element(fs));
+    }
 }
 
 /// `ConFont`.
@@ -644,29 +674,14 @@ fn con_font(argv: &[&[u8]]) -> bool {
         None => None,
     };
 
-    if let (Some(argfs), Some(mut arguments @ [first, ..])) = (argfs, argv.get(2..)) {
-        let (setting_font, mut size) = font_setting(argfs);
-        let mut font = setting_font.as_slice();
-        /* For <name> we want a string. */
-
-        if game::parse_uint(first, 10).is_none() {
-            font = first;
-            arguments = &arguments[1..];
-        }
-
-        /* For <size> we want a number. */
-        if let Some(v) = arguments.first().and_then(|arg| game::parse_uint(arg, 10)) {
-            size = v;
-        }
-
-        set_font(argfs, font, size);
+    if let (Some(argfs), Some(arguments @ [_, ..])) = (argfs, argv.get(2..)) {
+        let (font, size) = parse_font_args(argfs, arguments);
+        set_font(argfs, &font, size);
     }
 
     for fs in FontSizes::ALL.iter() {
         /* Make sure all non sprite fonts are loaded. */
-        if !font_setting(fs).0.is_empty() && fontcache::is_built_in_font(fs) {
-            fontcache::load_font_caches(FontSizes::from_element(fs));
-        }
+        reload_fallback_font(fs);
         iconsole_print!(CC_DEFAULT, "{} font:", font_size_to_name(fs));
         iconsole_print!(
             CC_DEFAULT,
