@@ -542,23 +542,7 @@ pub(crate) fn network_background_loop(
     socket::process_deferred();
 
     crate::network_udp::network_background_udp_loop();
-    #[cfg(feature = "native-test-support")]
-    crate::native_test_support::background_loop_ended();
     Ok(())
-}
-
-/// `NetworkBackgroundLoop` for C++, which rethrows an exception that the frame holds.
-///
-/// # Safety
-/// `frame` is live for the call.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "exports the shim under its C name")]
-pub unsafe extern "C" fn openttd_rust_network_background_loop(
-    session: &SessionServices,
-    frame: *mut crate::session::Frame,
-) {
-    // The frame says the same.
-    let _ = network_background_loop(session, frame);
 }
 
 #[cfg(test)]

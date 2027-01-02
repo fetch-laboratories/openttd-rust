@@ -134,67 +134,6 @@ pub(crate) fn observe_error_message(
     }
 }
 
-/// What [`observe_game_packet`] calls with the client's ID and the bytes behind the MAC.
-static GAME_PACKET_OBSERVER: OnceLock<extern "C" fn(u32, *const u8, usize)> = OnceLock::new();
-
-/// Have every later packet of a game's socket passed to `observer`, for
-/// `network_protocol-console.cpp`.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "an export the fixtures call by name")]
-pub extern "C" fn openttd_test_observe_game_packets(
-    observer: extern "C" fn(u32, *const u8, usize),
-) {
-    GAME_PACKET_OBSERVER.get_or_init(|| observer);
-}
-
-/// Tell the observer, if any, of a packet that a game's socket received and decrypted, before the
-/// packet is handled.
-#[expect(unsafe_code, reason = "the address of the bytes behind the MAC")]
-pub(crate) fn observe_game_packet(client_id: impl FnOnce() -> u32, packet: &crate::packet::State) {
-    if let Some(observer) = GAME_PACKET_OBSERVER.get() {
-        // SAFETY: The position of a packet lies within its bytes.
-        let data = unsafe { packet.data.add(usize::from(packet.position)) };
-        observer(client_id(), data, packet.remaining());
-    }
-}
-
-/// What [`observe_callback`] calls: with the callback's index, the command, its result and the tile.
-type CallbackObserver = extern "C" fn(u8, u8, *const crate::services::CommandCost, u32);
-static CALLBACK_OBSERVER: OnceLock<CallbackObserver> = OnceLock::new();
-
-/// Have every later callback of a command passed to `observer`, for `network_protocol-console.cpp`.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "an export the fixtures call by name")]
-pub extern "C" fn openttd_test_observe_callbacks(observer: CallbackObserver) {
-    CALLBACK_OBSERVER.get_or_init(|| observer);
-}
-
-/// Tell the observer, if any, of a callback before it runs.
-pub(crate) fn observe_callback(callback: u8, reply: &crate::network_command::Reply<'_>) {
-    if let Some(observer) = CALLBACK_OBSERVER.get() {
-        let cmd = reply.cmd.to_underlying();
-        observer(callback, cmd, reply.result.0, reply.tile.base());
-    }
-}
-
-/// What [`background_loop_ended`] calls.
-static BACKGROUND_LOOP_OBSERVER: OnceLock<extern "C" fn()> = OnceLock::new();
-
-/// Have `observer` called at the end of every later `NetworkBackgroundLoop`, for
-/// `network_protocol-console.cpp`.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "an export the fixtures call by name")]
-pub extern "C" fn openttd_test_observe_background_loops(observer: extern "C" fn()) {
-    BACKGROUND_LOOP_OBSERVER.get_or_init(|| observer);
-}
-
-/// Tell the observer, if any, that a `NetworkBackgroundLoop` has ended.
-pub(crate) fn background_loop_ended() {
-    if let Some(observer) = BACKGROUND_LOOP_OBSERVER.get() {
-        observer();
-    }
-}
-
 /// Have a client of the server, which is catching up, receive these bytes, for
 /// `network_connection.cpp`. `fields` gets the result, the client's status, whether it has quit, and
 /// the last frames of its token, itself and the server. The client is deleted.

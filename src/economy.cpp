@@ -14,7 +14,6 @@
 #include "industry.h"
 #include "town.h"
 #include "network/network.h"
-#include "network/network_func.h"
 #include "ai/ai.hpp"
 #include "aircraft.h"
 #include "train.h"

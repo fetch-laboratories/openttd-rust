@@ -405,8 +405,6 @@ impl CommandCallback {
 
     /// Call the callback, if it is not [`CommandCallback::NONE`].
     pub(crate) fn call(self, reply: &Reply<'_>) {
-        #[cfg(feature = "native-test-support")]
-        crate::native_test_support::observe_callback(self.0, reply);
         (self.entry().function)(self, reply);
     }
 }

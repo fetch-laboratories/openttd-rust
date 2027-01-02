@@ -942,39 +942,3 @@ pub(crate) fn disable_msvc_assert_dialog() {
     // SAFETY: The call takes a plain integer constant.
     unsafe { _set_error_mode(OUT_TO_STDERR) };
 }
-
-/* Exports for the remaining C++ `VideoDriver` face (`genworld_gui.cpp`). */
-
-/// `VideoDriver::GetInstance() != nullptr`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_video_driver_has_instance() -> u8 {
-    has_instance().into()
-}
-
-/// Send wrapper for a raw pointer handed from a native fixture to the main-thread queue.
-struct SendPtr(*mut c_void);
-#[expect(
-    unsafe_code,
-    reason = "transfers a fixture callback's context pointer across threads"
-)]
-// SAFETY: The caller of `openttd_rust_video_driver_queue_on_main_thread` transfers ownership of
-// `data` to the callback that runs on the main thread.
-unsafe impl Send for SendPtr {}
-
-/// `VideoDriver::QueueOnMainThread`, for the `threaded-console.cpp` fixture (#736).
-///
-/// # Safety
-/// `func` may safely run on the main thread with `data`, and owns or outlives `data`.
-#[expect(unsafe_code, reason = "a C ABI export for a kept native fixture")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_video_driver_queue_on_main_thread(
-    func: extern "C" fn(*mut c_void),
-    data: *mut c_void,
-) {
-    let data = SendPtr(data);
-    queue_on_main_thread(move || {
-        let data = data;
-        func(data.0);
-    });
-}

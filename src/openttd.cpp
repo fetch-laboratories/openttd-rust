@@ -20,7 +20,6 @@
 #include "gfx_func.h"
 #include "linkgraph/linkgraphschedule.h"
 #include "network/network.h"
-#include "network/network_func.h"
 
 #include "rust/session_native.hpp"
 #include "abi-record-path_setup.h"

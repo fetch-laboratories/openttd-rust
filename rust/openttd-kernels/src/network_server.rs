@@ -1347,18 +1347,15 @@ pub struct ServerNetworkGameSocketHandler {
     pub client_address: NetworkAddress,
 }
 
-crate::abi::shared_records! {
-    fn abi_record;
-    /// Simple calculated statistics of a company
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-    "NetworkCompanyStats" ["network_type"] => pub struct NetworkCompanyStats {
-        /// How many vehicles are there of this type?
-        pub num_vehicle: [u16; NETWORK_VEH_END],
-        /// How many stations are there of this type?
-        pub num_station: [u16; NETWORK_VEH_END],
-        /// Is this company an AI
-        pub ai: bool,
-    }
+/// Simple calculated statistics of a company.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct NetworkCompanyStats {
+    /// How many vehicles are there of this type?
+    pub(crate) num_vehicle: [u16; NETWORK_VEH_END],
+    /// How many stations are there of this type?
+    pub(crate) num_station: [u16; NETWORK_VEH_END],
+    /// Is this company an AI.
+    pub(crate) ai: bool,
 }
 
 /// `NETWORK_VEH_END`, as the bound of an array.
@@ -2095,15 +2092,6 @@ pub(crate) fn new_company(c: CompanyRef, ci: Option<ClientInfoRef>) {
 pub(crate) fn network_get_public_key_of_client(client_id: ClientID) -> Vec<u8> {
     // SAFETY: The live socket's key; the borrow ends with the copy.
     get_by_client_id(client_id).map_or_else(Vec::new, |cs| unsafe { peer_public_key(cs) }.to_vec())
-}
-
-/* Exports for the C++ faces of network_func.h. */
-
-/// `NetworkGetCompanyStats` for C++, into its caller's array.
-#[expect(unsafe_code, reason = "exports the shim under its C name")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_network_company_stats(stats: &mut NetworkCompanyStatsArray) {
-    *stats = network_get_company_stats();
 }
 
 /// Sockets of the pool for the tests, and for the fixtures in C++.

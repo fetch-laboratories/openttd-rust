@@ -20,8 +20,6 @@
 #include "../error.h"
 #include "../error_func.h"
 #include "../gfx_type.h"
-#include "../network/network_func.h"
-#include "../network/network_internal.h"
 #include "../network/network_type.h"
 #include "../script/api/script_event_types.hpp"
 #include "../strings_func.h"

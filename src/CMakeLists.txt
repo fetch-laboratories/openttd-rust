@@ -23,7 +23,6 @@ add_subdirectory(spriteloader)
 add_subdirectory(table)
 add_subdirectory(tests)
 add_subdirectory(timer)
-add_subdirectory(video)
 add_subdirectory(widgets)
 
 add_files(
@@ -155,7 +154,6 @@ add_files(
     rust/settings_services.cpp
     rust/services.cpp
     rust/witness.cpp
-    rust/video_driver_ffi.h
     rust/vehicle_services.cpp
     rust/vehicle_services.h
     rust/vehicle_ffi.h

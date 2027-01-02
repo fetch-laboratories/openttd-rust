@@ -74,7 +74,6 @@ struct CompanyFinances {
 extern "C" {
 OpenTTDCompanyRecord *OPENTTD_RUST_CALL openttd_rust_company_record_new();
 void OPENTTD_RUST_CALL openttd_rust_company_record_delete(OpenTTDCompanyRecord *);
-uint8_t openttd_rust_company_allow_list_contains(const OpenTTDCompanyRecord *, OpenTTDByteSpan);
 }
 
 /**
@@ -91,13 +90,6 @@ struct Company : CompanyPool::PoolItem<&_company_pool> {
 	const OpenTTDCompanyRecord &Record() const { return *this->record; }
 	CompanyFinances &Finances() { return this->record->finances; }
 	const CompanyFinances &Finances() const { return this->record->finances; }
-
-	/**
-	 * Check whether the given public key is contained in the company's allow list.
-	 * @param key The key to look for.
-	 * @return \c true when the key has been found, otherwise \c false.
-	 */
-	bool AllowsPublicKey(std::string_view key) const { return openttd_rust_company_allow_list_contains(this->record, {reinterpret_cast<const uint8_t *>(key.data()), key.size()}) != 0; }
 
 	/**
 	 * Is this company a valid company, controlled by the computer (a NoAI program)?

@@ -362,9 +362,7 @@ pub(crate) fn set_join_status(value: NetworkJoinStatus) {
     // SAFETY: The game-state mutex serializes the static; one store.
     unsafe { NETWORK_JOIN_STATUS.get().write(value) };
 }
-/// `_network_own_client_id`: our client identifier. C++ reads and writes it in place.
-#[expect(unsafe_code, reason = "a static C++ uses by its symbol")]
-#[unsafe(export_name = "_network_own_client_id")]
+/// `_network_own_client_id`: our client identifier.
 static NETWORK_OWN_CLIENT_ID: GameState<ClientID> = GameState::new(ClientID::INVALID_CLIENT_ID);
 /// `_network_own_client_id`.
 #[expect(unsafe_code, reason = "a load of the serialized static")]
@@ -1884,13 +1882,6 @@ pub(crate) fn check_connection(f: &FrameServices, game: *mut socket::GameSocket)
 
 /// `CheckConnection`'s function-local `static last_lag`.
 static LAST_LAG: crate::game_state::GameState<i64> = crate::game_state::GameState::new(0);
-
-/// `ClientNetworkGameSocketHandler::IsConnected` for C++.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "exports the shim under its C name")]
-pub extern "C" fn openttd_rust_network_client_is_connected() -> u8 {
-    u8::from(is_connected())
-}
 
 /// `NetworkClient_Connected`: is called after a client is connected to the server.
 pub(crate) fn network_client_connected(f: &FrameServices) {

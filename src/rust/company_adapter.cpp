@@ -15,7 +15,6 @@
 #include "../economy_func.h"
 #include "../network/core/config.h"
 #include "../network/network.h"
-#include "../network/network_func.h"
 #include "../rail.h"
 #include "../road_func.h"
 #include "../settings_func.h"

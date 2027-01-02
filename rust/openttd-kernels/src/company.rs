@@ -725,23 +725,6 @@ impl CompanyRef {
     }
 }
 
-/// `c->allow_list.Contains(key)` for the native network code.
-///
-/// # Safety
-/// `key` is readable for its length.
-#[unsafe(no_mangle)]
-#[expect(
-    unsafe_code,
-    reason = "exports an unmangled C ABI symbol and reads the caller's key"
-)]
-pub unsafe extern "C" fn openttd_rust_company_allow_list_contains(
-    c: CompanyRef,
-    key: ByteSpan,
-) -> u8 {
-    // SAFETY: The caller's contract.
-    u8::from(c.allow_list_contains(unsafe { key.bytes() }))
-}
-
 /// A span over a record's name bytes, live until the next assignment of that name.
 #[expect(
     unsafe_code,
