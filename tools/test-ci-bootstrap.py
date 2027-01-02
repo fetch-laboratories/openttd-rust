@@ -6,7 +6,9 @@ import io
 import json
 import os
 import signal
+import stat
 import subprocess
+import sys
 import tempfile
 import unittest
 from collections.abc import Callable, Generator
@@ -661,8 +663,20 @@ class BootstrapTests(unittest.TestCase):
             self.assertNotIn("variable-set", fake_403.events)
             self.assertEqual(fake_403.on_demand, "true")
 
-        # Dropped connection AFTER GitHub deleted the variable: restore immediately.
-        fake_drop = FakeGitHub()
+        # Dropped connection AFTER GitHub deleted the variable: restore
+        # immediately, invalidate any PR pushed during the window, post the
+        # audit comment, and still exit 1 with the original delete error.
+        window_push = [
+            [
+                {"number": PR, "headRefOid": HEAD},
+                {"number": 180, "headRefOid": OTHER_A},
+            ],
+            [
+                {"number": PR, "headRefOid": HEAD},
+                {"number": 180, "headRefOid": OTHER_A_NEW},
+            ],
+        ]
+        fake_drop = FakeGitHub(open_snapshots=[list(s) for s in window_push])
 
         def drop_after_delete() -> None:
             fake_drop.on_demand = None
@@ -674,11 +688,29 @@ class BootstrapTests(unittest.TestCase):
             self.assertIn("unexpected EOF", err)
             self.assertIn("variable-set", fake_drop.events)
             self.assertEqual(fake_drop.on_demand, "true")
+            self.assertEqual(fake_drop.invalidated, [180])
+            self.assertEqual(len(fake_drop.comments), 1)
+            self.assertIn("unexpected EOF", fake_drop.comments[0])
+            self.assertIn("PR #180:", fake_drop.comments[0])
 
         # Outage where BOTH delete AND the recovery variable read fail:
-        # attempt idempotent restore anyway; if restore succeeds, CI_ON_DEMAND is
-        # back to 'true'; if restore also fails, print emergency guidance.
-        fake_outage_ok = FakeGitHub()
+        # attempt idempotent restore anyway; when restore succeeds, run
+        # post-window invalidation and audit before returning the delete error.
+
+    def test_delete_outage_attempts_restore_and_runs_post_window_or_warns(
+        self,
+    ) -> None:
+        window_push = [
+            [
+                {"number": PR, "headRefOid": HEAD},
+                {"number": 180, "headRefOid": OTHER_A},
+            ],
+            [
+                {"number": PR, "headRefOid": HEAD},
+                {"number": 180, "headRefOid": OTHER_A_NEW},
+            ],
+        ]
+        fake_outage_ok = FakeGitHub(open_snapshots=[list(s) for s in window_push])
 
         def drop_and_fail_read() -> None:
             fake_outage_ok.on_demand = None
@@ -695,6 +727,9 @@ class BootstrapTests(unittest.TestCase):
             self.assertIn("unexpected EOF", err)
             self.assertIn("variable-set", fake_outage_ok.events)
             self.assertEqual(fake_outage_ok.on_demand, "true")
+            self.assertEqual(fake_outage_ok.invalidated, [180])
+            self.assertEqual(len(fake_outage_ok.comments), 1)
+            self.assertIn("PR #180:", fake_outage_ok.comments[0])
 
         fake_outage_fail = FakeGitHub(
             on_set=[subprocess.CalledProcessError(1, ["gh"], stderr="HTTP 503")]
@@ -724,6 +759,15 @@ class BootstrapTests(unittest.TestCase):
             self.assertEqual(code, 0, err)
             self.assertEqual(fake_retry.on_demand, "true")
             self.assertEqual(fake_retry.events.count("variable-set"), 2)
+
+        # Signal-killed restore subprocess (negative return code) is retried.
+        fake_sig = FakeGitHub(
+            on_set=[subprocess.CalledProcessError(-signal.SIGTERM, ["gh"]), None]
+        )
+        with self.run_cli(fake_sig, "--no-wait") as (code, _out, err, _):
+            self.assertEqual(code, 0, err)
+            self.assertEqual(fake_sig.on_demand, "true")
+            self.assertEqual(fake_sig.events.count("variable-set"), 2)
 
         # Permanent error on variable set prints emergency banner and exits 1.
         perm = subprocess.CalledProcessError(1, ["gh"], stderr="HTTP 403 Forbidden")
@@ -768,8 +812,12 @@ class BootstrapTests(unittest.TestCase):
             self.assertEqual(fake.invalidated, [182])
             self.assertIn("dispatching ci-invalidate.yml for PR #180 failed", err)
             self.assertIn("invalidating window PR(s) #180 failed", err)
-            self.assertIn("gh workflow run ci-invalidate.yml", err)
-            self.assertIn(f"python3 tools/ci.py wait {req}", err)
+            self.assertIn(
+                f"  gh workflow run {ci.INVALIDATE} --repo {REPO} "
+                f"--ref {ci.PROTECTED_REF} -f pr=180\n",
+                err,
+            )
+            self.assertIn(f"\n  python3 tools/ci.py wait {req}\n", err)
             self.assertIn("dispatch failed: HTTP 500", fake.comments[0])
             self.assertIn("PR #182:", fake.comments[0])
 
@@ -785,7 +833,12 @@ class BootstrapTests(unittest.TestCase):
             self.assertEqual(fake_list.on_demand, "true")
             self.assertIn("Warning: could not list open PRs", err)
             self.assertIn("post-window open PR listing failed", err)
-            self.assertIn(f"python3 tools/ci.py wait {req}", err)
+            self.assertIn(
+                f"  gh workflow run {ci.INVALIDATE} --repo {REPO} "
+                f"--ref {ci.PROTECTED_REF} -f pr=N\n",
+                err,
+            )
+            self.assertIn(f"\n  python3 tools/ci.py wait {req}\n", err)
             self.assertIn("could not list open PRs", fake_list.comments[0])
 
         # Audit comment failure on happy path prints the unsent comment and exits 1.
@@ -824,6 +877,162 @@ class BootstrapTests(unittest.TestCase):
             self.assertEqual(fake_done.on_demand, "true")
             self.assertIn(f"Requested CI concluded failure: {RUN_URL}", err)
             self.failure_logs.assert_called_once_with(REPO, RUN_ID, None)
+
+    def test_signal_witness_sigterm_during_restore_keeps_gh_alive(self) -> None:
+        """Under tools/signal-witness.py, process-group SIGTERM during
+        `gh variable set` must not kill the restore subprocess or skip
+        post-window invalidation and audit."""
+        if sys.platform != "linux":
+            self.skipTest("signal-witness.py is Linux-only")
+        tools_dir = Path(__file__).resolve().parent
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            state_path = root / "state.json"
+            state_path.write_text(
+                json.dumps(
+                    {
+                        "on_demand": "true",
+                        "pr_list_calls": 0,
+                        "invalidated": [],
+                        "comments": [],
+                    }
+                )
+            )
+            fake_gh = root / "gh"
+            fake_gh.write_text(
+                f"#!{sys.executable}\n"
+                + FAKE_GH_WITNESS_SCRIPT.format(
+                    state_path=json.dumps(str(state_path)),
+                    repo=json.dumps(REPO),
+                    pr=PR,
+                    head=json.dumps(HEAD),
+                    run_id=RUN_ID,
+                    run_url=json.dumps(RUN_URL),
+                    other_a=json.dumps(OTHER_A),
+                    other_a_new=json.dumps(OTHER_A_NEW),
+                )
+            )
+            fake_gh.chmod(fake_gh.stat().st_mode | stat.S_IXUSR)
+            req = root / "bootstrap.json"
+            harness = (
+                "import sys; sys.path.insert(0, "
+                + repr(str(tools_dir))
+                + "); import ci; "
+                "ci.require_stamp = lambda *_a, **_k: None; "
+                "ci.checkout_head = lambda *_a, **_k: None; "
+                "raise SystemExit(ci.main())"
+            )
+            env = {**os.environ, "PATH": f"{root}:{os.environ.get('PATH', '')}"}
+            proc = subprocess.run(
+                [
+                    sys.executable,
+                    str(tools_dir / "signal-witness.py"),
+                    "--",
+                    sys.executable,
+                    "-c",
+                    harness,
+                    *cli_args(req, "--no-wait")[1:],
+                ],
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
+            state = json.loads(state_path.read_text())
+            self.assertEqual(proc.returncode, 128 + signal.SIGTERM, proc.stderr)
+            self.assertEqual(state["on_demand"], "true")
+            self.assertEqual(state["invalidated"], [180])
+            self.assertEqual(len(state["comments"]), 1)
+            self.assertIn("PR #180:", state["comments"][0])
+            self.assertIn(ATTRIBUTION, state["comments"][0])
+
+
+FAKE_GH_WITNESS_SCRIPT = """
+import json, os, signal, sys, time
+from pathlib import Path
+
+STATE = Path({state_path})
+args = sys.argv[1:]
+state = json.loads(STATE.read_text())
+
+def save() -> None:
+    STATE.write_text(json.dumps(state))
+
+def witness_pid() -> int:
+    # Ancestor chain: gh -> python(ci.py) -> python(signal-witness.py)
+    pid = os.getppid()
+    for _ in range(4):
+        stat_text = Path(f"/proc/{{pid}}/stat").read_text()
+        ppid = int(stat_text.rsplit(") ", 1)[1].split()[1])
+        cmdline = Path(f"/proc/{{ppid}}/cmdline").read_bytes()
+        if b"signal-witness.py" in cmdline:
+            return ppid
+        pid = ppid
+    return os.getppid()
+
+if args[:2] == ["variable", "list"]:
+    rows = [{{"name": "CI_ON_DEMAND", "value": state["on_demand"]}}] if state["on_demand"] is not None else []
+    print(json.dumps(rows))
+elif args[:2] == ["variable", "delete"]:
+    state["on_demand"] = None
+    save()
+elif args[:2] == ["variable", "set"]:
+    os.kill(witness_pid(), signal.SIGTERM)
+    time.sleep(0.25)
+    state["on_demand"] = "true"
+    save()
+elif args[:2] == ["pr", "list"]:
+    state["pr_list_calls"] += 1
+    save()
+    sha = {other_a} if state["pr_list_calls"] == 1 else {other_a_new}
+    print(json.dumps([{{"number": {pr}, "headRefOid": {head}}}, {{"number": 180, "headRefOid": sha}}]))
+elif args[:2] == ["pr", "edit"]:
+    pass
+elif args[:3] == ["workflow", "run", "ci-invalidate.yml"]:
+    pr_arg = next(a for a in args if a.startswith("pr="))
+    state["invalidated"].append(int(pr_arg.split("=", 1)[1]))
+    save()
+elif args[0] == "api":
+    if "--method" in args and "POST" in args:
+        body = next(a for a in args if a.startswith("body=")).removeprefix("body=")
+        state["comments"].append(body)
+        save()
+        print(json.dumps({{"html_url": "https://github.com/example/fork/pull/170#issuecomment-1"}}))
+    elif args[-1].endswith("/pulls/{pr}"):
+        print(json.dumps({{
+            "state": "open",
+            "head": {{"sha": {head}, "ref": "t3/branch", "repo": {{"full_name": {repo}}}}},
+            "base": {{"sha": "b" * 40, "ref": "rust-migration"}},
+            "labels": [],
+            "mergeable": True,
+            "merge_commit_sha": "d" * 40,
+            "body": "Agent: /impl | Model: m | Reasoning effort: high",
+            "created_at": "2026-11-11T00:00:00Z",
+        }}))
+    elif "/files?" in args[-1]:
+        print(json.dumps([[{{"filename": ".github/workflows/ci-linux.yml"}}]]))
+    elif "/workflows/ci-request.yml/runs" in args[-1]:
+        print(json.dumps({{"workflow_runs": [{{
+            "id": {run_id},
+            "display_title": "CI full PR {pr} bootstrap-{run_id}",
+            "event": "pull_request",
+            "head_branch": "t3/branch",
+            "head_sha": {head},
+            "status": "in_progress",
+            "conclusion": None,
+            "created_at": "2099-01-01T00:00:00Z",
+            "html_url": {run_url},
+        }}]}}))
+    elif "/jobs?" in args[-1]:
+        print(json.dumps([{{"jobs": [{{
+            "id": 1,
+            "run_id": {run_id},
+            "name": "plan",
+            "status": "completed",
+            "conclusion": "success",
+            "html_url": "https://github.com/example/fork/actions/runs/555/job/1",
+        }}]}}]))
+"""
 
 
 if __name__ == "__main__":

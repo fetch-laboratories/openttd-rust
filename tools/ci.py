@@ -318,6 +318,9 @@ WAIT_ATTEMPTS = 8
 LONGEST_PAUSE = 60
 # How often a read is tried now: main() raises it for a waiting command.
 attempts_now = READ_ATTEMPTS
+# Set during `_TerminationGuard.defer()` so restore/verify `gh` subprocesses run
+# in their own session and survive process-group SIGTERM forwarding.
+_isolate_gh_signals = False
 # gh api flags that make a request other than a GET.
 WRITES = ("-X", "--method", "-f", "--raw-field", "-F", "--field", "--input")
 
@@ -345,14 +348,24 @@ def transient(error: subprocess.CalledProcessError) -> bool:
     )
 
 
+def _signal_killed(error: subprocess.CalledProcessError) -> bool:
+    """Whether a subprocess ended from a signal (negative POSIX return code)."""
+    return error.returncode < 0
+
+
 def gh(*args: str) -> str:
     """Run gh; a read that fails with a transient() error is tried again."""
     attempts = attempts_now if read_only(args) else 1
     for attempt in range(1, attempts + 1):
         try:
+            if _isolate_gh_signals:
+                return vcs.gh(
+                    *args, capture_stderr=True, start_new_session=True
+                ).strip()
             return vcs.gh(*args, capture_stderr=True).strip()
         except subprocess.CalledProcessError as error:
-            if attempt == attempts or not transient(error):
+            killed = _isolate_gh_signals and _signal_killed(error)
+            if attempt == attempts or not (transient(error) or killed):
                 raise
             print(
                 f"gh {' '.join(args[:2])}: transient GitHub error, attempt "
@@ -360,7 +373,8 @@ def gh(*args: str) -> str:
                 file=sys.stderr,
                 flush=True,
             )
-            time.sleep(min(RETRY_PAUSE * 2 ** (attempt - 1), LONGEST_PAUSE))
+            if not killed:
+                time.sleep(min(RETRY_PAUSE * 2 ** (attempt - 1), LONGEST_PAUSE))
     raise AssertionError("unreachable")
 
 
@@ -1308,7 +1322,8 @@ def _warn_on_demand_unset(repository: str, detail: str) -> None:
 
 
 def _set_on_demand_true(repository: str) -> None:
-    """Set CI_ON_DEMAND=true (idempotent), retrying transient GitHub errors."""
+    """Set CI_ON_DEMAND=true (idempotent), retrying transient or signal-killed
+    failures."""
     last_error: subprocess.CalledProcessError | None = None
     for attempt in range(1, READ_ATTEMPTS + 1):
         try:
@@ -1324,15 +1339,18 @@ def _set_on_demand_true(repository: str) -> None:
             return
         except subprocess.CalledProcessError as error:
             last_error = error
-            if attempt == READ_ATTEMPTS or not transient(error):
+            killed = _signal_killed(error)
+            if attempt == READ_ATTEMPTS or not (transient(error) or killed):
                 break
+            kind = "interrupted subprocess" if killed else "transient GitHub error"
             print(
-                f"gh variable set CI_ON_DEMAND: transient GitHub error, attempt "
+                f"gh variable set CI_ON_DEMAND: {kind}, attempt "
                 f"{attempt} of {READ_ATTEMPTS}; trying again",
                 file=sys.stderr,
                 flush=True,
             )
-            time.sleep(min(RETRY_PAUSE * 2 ** (attempt - 1), LONGEST_PAUSE))
+            if not killed:
+                time.sleep(min(RETRY_PAUSE * 2 ** (attempt - 1), LONGEST_PAUSE))
     if last_error is None:
         raise AssertionError("unreachable")
     detail = failure_text(last_error)
@@ -1368,17 +1386,18 @@ def restore_on_demand(repository: str) -> str:
 
 def _recover_failed_delete(
     repository: str, defer: Callable[[], contextlib.AbstractContextManager[None]]
-) -> None:
-    """After a failed or interrupted delete, restore CI_ON_DEMAND=true whenever
-    it is not known to still be 'true' (including when the read fails)."""
+) -> str | None:
+    """After a failed or interrupted delete, confirm CI_ON_DEMAND is still
+    'true' (returning None) or restore it (returning `restored_at`)."""
     with defer():
         known_true = False
         try:
             known_true = variable(repository, "CI_ON_DEMAND") == "true"
         except (ValueError, OSError, subprocess.CalledProcessError):
             known_true = False
-        if not known_true:
-            restore_on_demand(repository)
+        if known_true:
+            return None
+        return restore_on_demand(repository)
 
 
 def _unset_on_demand(
@@ -1386,17 +1405,25 @@ def _unset_on_demand(
     defer: Callable[
         [], contextlib.AbstractContextManager[None]
     ] = contextlib.nullcontext,
-) -> str:
-    """Delete CI_ON_DEMAND and record the UTC timestamp. If deletion errors or is
-    interrupted and CI_ON_DEMAND is not known to remain 'true', restore it."""
+) -> tuple[str, str | None, BaseException | None]:
+    """Delete CI_ON_DEMAND. Returns `(unset_at, None, None)` on success.
+
+    If deletion raises and CI_ON_DEMAND is confirmed still 'true', re-raises
+    directly (no window opened). Otherwise restores CI_ON_DEMAND=true under
+    `defer` and returns `(attempted_at, restored_at, error)` so the caller runs
+    post-window invalidation and audit before re-raising `error`.
+    """
+    attempted_at = utc_stamp(datetime.now(timezone.utc))
     try:
         gh("variable", "delete", "CI_ON_DEMAND", "--repo", repository)
-    except BaseException:
-        _recover_failed_delete(repository, defer)
-        raise
+    except BaseException as error:
+        restored_at = _recover_failed_delete(repository, defer)
+        if restored_at is None:
+            raise
+        return attempted_at, restored_at, error
     unset_at = utc_stamp(datetime.now(timezone.utc))
     print(f"Unset CI_ON_DEMAND at {unset_at}", flush=True)
-    return unset_at
+    return unset_at, None, None
 
 
 class _TerminationGuard:
@@ -1433,8 +1460,11 @@ class _TerminationGuard:
 
     @contextlib.contextmanager
     def defer(self) -> Generator[None, None, None]:
+        global _isolate_gh_signals
         was_deferring = self._deferring
+        was_isolated = _isolate_gh_signals
         self._deferring = True
+        _isolate_gh_signals = True
         prev_int: Any = None
         on_main = threading.current_thread() is threading.main_thread()
         if on_main and not was_deferring:
@@ -1443,6 +1473,7 @@ class _TerminationGuard:
             yield
         finally:
             self._deferring = was_deferring
+            _isolate_gh_signals = was_isolated
             if on_main and not was_deferring:
                 signal.signal(signal.SIGINT, prev_int)
 
@@ -1736,26 +1767,52 @@ def _validate_bootstrap(
 
 
 def _invalidation_error(window: BootstrapWindow, path: Path | None) -> str | None:
-    """Failure message with recovery commands when post-window invalidation is
-    incomplete, or None when every required invalidation succeeded."""
-    resume = f" Resume waiting with: python3 tools/ci.py wait {path}" if path else ""
+    """Failure message with copyable recovery commands when post-window
+    invalidation is incomplete, or None when every required invalidation
+    succeeded."""
+    resume = (
+        f"\nResume waiting with:\n  python3 tools/ci.py wait {path}" if path else ""
+    )
     if window.list_error:
         return (
             f"post-window open PR listing failed ({window.list_error}); check "
-            f"open PRs pushed since {window.unset_at} and dispatch: "
-            f"gh workflow run {INVALIDATE} --repo {window.repository} "
-            f"--ref {PROTECTED_REF} -f pr=N.{resume}"
+            f"open PRs pushed since {window.unset_at} and dispatch:\n"
+            f"  gh workflow run {INVALIDATE} --repo {window.repository} "
+            f"--ref {PROTECTED_REF} -f pr=N{resume}"
         )
     failed = [item for item in (window.invalidations or []) if item.error]
     if not failed:
         return None
-    commands = "; ".join(
-        f"gh workflow run {INVALIDATE} --repo {window.repository} "
+    commands = "\n".join(
+        f"  gh workflow run {INVALIDATE} --repo {window.repository} "
         f"--ref {PROTECTED_REF} -f pr={item.pr}"
         for item in failed
     )
     prs = ", ".join(f"#{item.pr}" for item in failed)
-    return f"invalidating window PR(s) {prs} failed; retry with: {commands}.{resume}"
+    return f"invalidating window PR(s) {prs} failed; retry with:\n{commands}{resume}"
+
+
+def _error_summary(error: BaseException) -> str:
+    if isinstance(error, subprocess.CalledProcessError):
+        return failure_text(error)
+    return str(error) or type(error).__name__
+
+
+def _apply_pending_signal(
+    guard: _TerminationGuard,
+    window: BootstrapWindow,
+    window_error: BaseException | None,
+) -> BaseException | None:
+    pending = guard.consume_pending()
+    if pending is None:
+        return window_error
+    if window_error is None or (
+        isinstance(window_error, subprocess.CalledProcessError)
+        and _signal_killed(window_error)
+    ):
+        window.error = _error_summary(pending)
+        return pending
+    return window_error
 
 
 def bootstrap(args: argparse.Namespace) -> Path:
@@ -1765,26 +1822,25 @@ def bootstrap(args: argparse.Namespace) -> Path:
     pull, head, before_pulls = _validate_bootstrap(repository, args)
     request_args = _bootstrap_request_args(args, repository, head)
     plan_timeout = min(args.plan_timeout, args.timeout)
+    path: Path | None = None
     with _TerminationGuard() as guard:
-        unset_at = _unset_on_demand(repository, guard.defer)
-        window = BootstrapWindow(repository, args.pr, head, unset_at, "")
-        path: Path | None = None
-        window_error: BaseException | None = None
-        try:
-            path = _dispatch_request(
-                repository, pull, head, request_args, announce_wait=False
-            )
-            wait_for_plan(path, plan_timeout, args.interval, window)
-        except BaseException as error:
-            window_error = error
-            window.error = str(error) or type(error).__name__
-        finally:
-            with guard.defer():
-                window.restored_at = restore_on_demand(repository)
-        if pending := guard.consume_pending():
-            if window_error is None:
-                window_error = pending
-                window.error = str(pending) or type(pending).__name__
+        unset_at, restored_at, window_error = _unset_on_demand(repository, guard.defer)
+        window = BootstrapWindow(repository, args.pr, head, unset_at, restored_at or "")
+        if window_error is not None:
+            window.error = _error_summary(window_error)
+        else:
+            try:
+                path = _dispatch_request(
+                    repository, pull, head, request_args, announce_wait=False
+                )
+                wait_for_plan(path, plan_timeout, args.interval, window)
+            except BaseException as error:
+                window_error = error
+                window.error = _error_summary(error)
+            finally:
+                with guard.defer():
+                    window.restored_at = restore_on_demand(repository)
+        window_error = _apply_pending_signal(guard, window, window_error)
     invalidate_window_prs(repository, args.pr, before_pulls, window)
     _finish_bootstrap_comment(window, actor, path, window_error)
     if window_error is not None:
