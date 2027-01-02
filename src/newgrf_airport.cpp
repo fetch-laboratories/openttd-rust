@@ -44,9 +44,3 @@ template class NewGRFClass<AirportSpec, AirportClassID, APC_MAX>;
 
 
 static_assert(NUM_AIRPORTS == 128 && NEW_AIRPORT_OFFSET == 10 && AT_INVALID == 254 && INVALID_AIRPORTTILE == 256 && NEW_AIRPORTTILE_OFFSET == 74);
-
-AirportScopeResolver::AirportScopeResolver(ResolverObject &ro, TileIndex tile, Station *st, const AirportSpec *spec, uint8_t layout)
-	: ScopeResolver(ro)
-{
-	openttd_rust_airport_scope_new(&this->state, tile.base(), StationRecordOrNull(st), spec, layout);
-}

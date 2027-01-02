@@ -6,6 +6,4 @@
 struct GRFFile;
 enum GameMode : uint8_t;
 #include "cargo_label_ffi.h"
-extern "C" uint8_t openttd_rust_global_variable_abi(const OpenTTDSharedServices *, uint8_t, uint32_t *, const GRFFile *);
-extern "C++" inline bool openttd_rust_global_variable(const OpenTTDSharedServices *a0, uint8_t a1, uint32_t *a2, const GRFFile *a3) { return openttd_rust_global_variable_abi(a0, a1, a2, a3) != 0; }
 #endif

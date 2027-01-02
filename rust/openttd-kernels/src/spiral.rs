@@ -5,7 +5,7 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-//! Complete scalar spiral traversal; map storage stays in C++.
+//! Complete scalar spiral traversal.
 
 use crate::direction_type::{DiagDirection, Direction};
 use crate::map_func::{tile_index_diff_c_by_diag_dir, tile_index_diff_c_by_dir};
@@ -255,51 +255,6 @@ impl Iterator for SpiralTileSequence {
         self.started = true;
         Some(self.map.tile_xy(self.state.x, self.state.y))
     }
-}
-
-crate::abi::layouts! {
-    fn abi_layout;
-    "OpenTTDRustSpiralState" ["probe"] => SpiralState {
-        max_radius,
-        extent,
-        cur_radius,
-        position,
-        x,
-        y,
-        direction,
-    };
-}
-
-/// `SpiralTileIterator::SpiralTileIterator(TileIndex, uint)` for C++, with the live map
-/// dimensions. The diameter is positive.
-#[unsafe(no_mangle)]
-#[allow(unsafe_code, reason = "an export")]
-pub extern "C" fn openttd_rust_spiral_square(
-    x: u32,
-    y: u32,
-    diameter: u32,
-    size_x: u32,
-    size_y: u32,
-) -> SpiralState {
-    square(x, y, diameter, size_x, size_y)
-}
-
-/// `SpiralTileIterator::operator++` for C++, on a state that has not ended.
-#[unsafe(no_mangle)]
-#[allow(unsafe_code, reason = "an export")]
-pub extern "C" fn openttd_rust_spiral_advance(
-    state: SpiralState,
-    size_x: u32,
-    size_y: u32,
-) -> SpiralState {
-    state.advance(size_x, size_y)
-}
-
-/// `SpiralTileIterator::IsEnd` for C++.
-#[unsafe(no_mangle)]
-#[allow(unsafe_code, reason = "an export")]
-pub extern "C" fn openttd_rust_spiral_end(state: SpiralState) -> u8 {
-    u8::from(state.is_end())
 }
 
 #[cfg(test)]

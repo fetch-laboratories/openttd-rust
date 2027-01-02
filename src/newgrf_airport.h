@@ -80,20 +80,4 @@ inline const AirportSpec *GetAirportSpec(uint8_t type)
 /** Information related to airport classes. */
 using AirportClass = NewGRFClass<AirportSpec, AirportClassID, APC_MAX>;
 
-
-/** Resolver for the airport scope. */
-struct AirportScopeResolver : public ScopeResolver {
-	mutable OpenTTDAirportScopeResolver state{}; ///< The Rust scope record, which holds the members.
-
-	/**
-	 * Constructor of the scope resolver for an airport.
-	 * @param ro Surrounding resolver.
-	 * @param tile %Tile for the callback, only valid for airporttile callbacks.
-	 * @param st %Station of the airport for which the callback is run, or \c nullptr for build gui.
-	 * @param spec AirportSpec for which the callback is run.
-	 * @param layout Layout of the airport to build.
-	 */
-	AirportScopeResolver(ResolverObject &ro, TileIndex tile, Station *st, const AirportSpec *spec, uint8_t layout);
-};
-
 #endif /* NEWGRF_AIRPORT_H */

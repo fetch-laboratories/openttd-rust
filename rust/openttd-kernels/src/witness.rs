@@ -54,11 +54,9 @@ witness_blocks! {
     common_action2 {
         ACTION2_BINARY = 0 => "common_action2.binary",
         ACTION2_ERROR = 1 => "common_action2.error",
-        ACTION2_INDIRECT = 2 => "common_action2.indirect",
-        ACTION2_LINEAR = 3 => "common_action2.linear",
-        ACTION2_PROCEDURE = 4 => "common_action2.procedure",
-        ACTION2_RESEED = 5 => "common_action2.reseed",
-        ACTION2_STORAGE = 6 => "common_action2.storage",
+        ACTION2_LINEAR = 2 => "common_action2.linear",
+        ACTION2_RESEED = 3 => "common_action2.reseed",
+        ACTION2_STORAGE = 4 => "common_action2.storage",
     }
     engine {
         ENGINE_SYNC = 0 => "engine.sync",
@@ -108,22 +106,6 @@ witness_blocks! {
         GROUND_DEPOT = 4 => "ground.depot",
         GROUND_CRASH = 5 => "ground.crash",
         GROUND_SPEED = 6 => "ground.speed",
-    }
-    house {
-        HOUSE = 0 => "house.stage",
-        HOUSE_COMPLETE = 1 => "house.complete",
-        HOUSE_LIFT_START = 2 => "house.lift_start",
-        HOUSE_LIFT_STOP = 3 => "house.lift_stop",
-        HOUSE_BINOMIAL = 4 => "house.binomial",
-        HOUSE_REBUILD = 5 => "house.rebuild",
-        HOUSE_REPLACE = 6 => "house.replace",
-        HOUSE_CLEAR_AUTO = 7 => "house.clear_auto",
-        HOUSE_CLEAR_REFUSED = 8 => "house.clear_refused",
-        HOUSE_CLEAR_EXECUTE = 9 => "house.clear_execute",
-        HOUSE_AUTOSLOPE = 10 => "house.autoslope",
-        HOUSE_PLACE = 11 => "house.place",
-        HOUSE_PLACE_ERROR = 12 => "house.place_error",
-        HOUSE_PROTECTED = 13 => "house.protected",
     }
     industry_resolver {
         INDUSTRY_RESOLVER_VARIABLE = 0 => "industry_resolver.variable",
@@ -289,32 +271,6 @@ witness_blocks! {
     }
     station {
         STATION_STALE_RESTRICT = 0 => "station.stale_restrict",
-    }
-    town {
-        TOWN_PLACEMENT = 0 => "town.placement",
-        TOWN_GROWTH = 1 => "town.growth",
-        TOWN_GENERATED = 2 => "town.generated",
-        TOWN_COAST = 3 => "town.coast",
-        TOWN_MANUAL = 4 => "town.manual",
-        TOWN_DEITY = 5 => "town.deity",
-        TOWN_EDITOR = 6 => "town.editor",
-        TOWN_DUPLICATE = 7 => "town.duplicate",
-        TOWN_RETRY = 8 => "town.retry",
-        TOWN_RENAME = 9 => "town.rename",
-        TOWN_NAME_DUPLICATE = 10 => "town.name_duplicate",
-        TOWN_GRID = 11 => "town.grid",
-        TOWN_NAME_SET = 12 => "town.name_set",
-        TOWN_NO_CITIES = 13 => "town.no_cities",
-    }
-    town_command {
-        TOWN_COMMAND_ACTION = 0 => "town_command.action",
-        TOWN_COMMAND_DELETE = 1 => "town_command.delete",
-        TOWN_COMMAND_DELETE_BRIDGE = 2 => "town_command.delete_bridge",
-        TOWN_COMMAND_DELETE_OILRIG = 3 => "town_command.delete_oilrig",
-        TOWN_COMMAND_DESTRUCT = 4 => "town_command.destruct",
-        TOWN_COMMAND_OBJECT_DETACH = 5 => "town_command.object_detach",
-        TOWN_COMMAND_OBJECT_REHOME = 6 => "town_command.object_rehome",
-        TOWN_COMMAND_STATUE = 7 => "town_command.statue",
     }
     train {
         TRAIN_TICK_FIRST = 0 => "train.tick_first",

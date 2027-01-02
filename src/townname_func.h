@@ -14,7 +14,6 @@
 #include "townname_type.h"
 
 std::string GetTownName(const Town *t);
-bool VerifyTownName(uint32_t r, const TownNameParams *par, TownNames *town_names = nullptr);
 bool GenerateTownName(Randomizer &randomizer, uint32_t *townnameparts, TownNames *town_names = nullptr);
 
 #endif /* TOWNNAME_FUNC_H */

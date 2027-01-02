@@ -47,7 +47,6 @@ use crate::viewport::kdtree::{self, ItemID};
 use crate::viewport::mark_tile_dirty_by_tile;
 use crate::window_func::{close_window_by_id, invalidate_window_data, set_window_classes_dirty};
 use crate::window_type::{WindowClass, WindowNumber};
-use crate::witness as w;
 use std::cell::OnceCell;
 crate::abi::service_table! {
     fn abi_service_table;
@@ -327,7 +326,6 @@ impl<'a> Commands<'a> {
                 (*t).statues = statues;
             }
             mark_tile_dirty_by_tile(self.shared, best_position);
-            w::hit(w::TOWN_COMMAND_STATUE);
         }
         true
     }
@@ -461,7 +459,6 @@ impl<'a> Commands<'a> {
                     self.error(out);
                     return;
                 }
-                w::hit(w::TOWN_COMMAND_DELETE_OILRIG);
                 // We can only automatically delete oil rigs *if* there's no vehicle on them.
                 if !self.clear(out, crate::station_base::Airport::tile(st), flags) {
                     return;
@@ -493,7 +490,6 @@ impl<'a> Commands<'a> {
                 if !self.clear(out, current_tile, flags) {
                     return;
                 }
-                w::hit(w::TOWN_COMMAND_DELETE_BRIDGE);
             }
         }
         // Check all remaining tiles for town ownership.
@@ -525,7 +521,6 @@ impl<'a> Commands<'a> {
                                 // Tell to find a new town.
                                 if flags.test(DoCommandFlag::Execute) {
                                     object.set_town(std::ptr::null_mut());
-                                    w::hit(w::TOWN_COMMAND_OBJECT_DETACH);
                                 }
                                 false
                             }
@@ -546,7 +541,6 @@ impl<'a> Commands<'a> {
             kdtree::remove(ItemID::Town(super::index(t)), &super::sign(t));
             // SAFETY: The live town, which nothing reads after.
             unsafe { super::record::delete_town(t, self.s) };
-            w::hit(w::TOWN_COMMAND_DELETE);
         }
         (self.cost.zero)(out);
     }
@@ -568,15 +562,6 @@ pub fn get_town_action_cost(action: TownAction) -> u8 {
 pub fn town_action_mask(cid: CompanyID, town: super::record::TownRef) -> TownActions {
     // SAFETY: Process-lifetime command tables and live town.
     unsafe { get_mask_of_town_actions(crate::command_post::town_commands(), cid, town.0) }
-}
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_town_action_mask(
-    s: &CommandServices,
-    cid: u8,
-    t: *mut Town,
-) -> u8 {
-    // SAFETY: This function's contract.
-    unsafe { get_mask_of_town_actions(s, CompanyID::from_base(cid), t) }.base()
 }
 /// `GetMaskOfTownActions` over the town command table.
 /// # Safety
@@ -1049,7 +1034,6 @@ pub(crate) unsafe fn cmd_do_town_action(
             WindowClass::WC_TOWN_AUTHORITY,
             WindowNumber::from(town_id),
         );
-        w::hit(w::TOWN_COMMAND_ACTION);
     }
     (c.cost.expense_money)(
         out,
@@ -1237,7 +1221,6 @@ pub(super) unsafe fn town_destruct(s: &CommandServices, t: *mut Town) {
         crate::source_type::Source::town(super::index(t)),
     );
     mark_whole_screen_dirty();
-    w::hit(w::TOWN_COMMAND_DESTRUCT);
 }
 /// `Town::PostDestructor`: invalidate the caches that refer to the removed town.
 /// # Safety
@@ -1264,7 +1247,6 @@ pub(super) unsafe fn town_post_destructor(s: &CommandServices) {
                 u32::MAX,
             );
             o.set_town(closest.cast_mut());
-            w::hit(w::TOWN_COMMAND_OBJECT_REHOME);
         }
     }
 }

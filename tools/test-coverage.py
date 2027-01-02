@@ -16,7 +16,7 @@ from typing import cast
 from unittest.mock import patch
 
 from simulation import coverage, game
-from simulation.sanitizers import REFERENCE_STOPS
+from simulation.sanitizers import REFERENCE_STOPS, ReferenceStop
 
 
 class CoverageTests(unittest.TestCase):
@@ -222,8 +222,17 @@ class CoverageTests(unittest.TestCase):
     def test_one_failed_scenario_ends_no_other(self) -> None:
         """Failures are named in the report. Where the original stops by its own fault, its
         counters up to there are kept, but only for that stop alone."""
-        stop = REFERENCE_STOPS["town-data-import"]
-        with tempfile.TemporaryDirectory() as directory:
+        stop = ReferenceStop(
+            site="LoadTownData (src/genworld.cpp)",
+            reason="reads an uninitialized town ID when a spiral lies outside the map",
+            line="Reason: Assertion failed at line 164 of src/core/pool_type.hpp:"
+            " index < this->first_unused",
+            exit=2,
+        )
+        with (
+            patch.dict(REFERENCE_STOPS, {"town-data-import": stop}),
+            tempfile.TemporaryDirectory() as directory,
+        ):
             root = Path(directory)
             # As a header's own line reads in the log of the coverage build.
             line = stop.line.replace("src/core/", "/o/src/script/api/../../core/")
