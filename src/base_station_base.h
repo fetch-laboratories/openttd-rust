@@ -59,17 +59,8 @@ struct BaseStation : OpenTTDBaseStation {
 	OpenTTDBaseStation &Record() { return *this; }
 	const OpenTTDBaseStation &Record() const { return *this; }
 
-	static inline bool CanAllocateItem(size_t count = 1)
-	{
-		return openttd_rust_pool_can_allocate(openttd_rust_station_pool(), count) != 0;
-	}
-
 	static inline bool IsValidID(auto index) { return _station_pool.IsValidID(GetRawIndex(index)); }
 	static inline BaseStation *Get(auto index) { return _station_pool.Get(GetRawIndex(index)); }
-	static inline BaseStation *GetIfValid(auto index) { return _station_pool.GetIfValid(GetRawIndex(index)); }
-	static inline size_t GetPoolSize() { return _station_pool.GetPoolSize(); }
-	static inline size_t GetNumItems() { return _station_pool.GetNumItems(); }
-	static inline RustPoolView<BaseStation, StationID>::IterateWrapper Iterate(size_t from = 0) { return _station_pool.Iterate(from); }
 
 	/**
 	 * Get the base station belonging to a specific tile.

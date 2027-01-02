@@ -37,17 +37,7 @@ struct LinkGraph : OpenTTDLiveGraph {
 	 */
 	inline TimerGameEconomy::Date LastCompression() const { return TimerGameEconomy::Date{this->last_compression}; }
 
-	static inline bool IsValidID(auto index) { return _link_graph_pool.IsValidID(GetRawIndex(index)); }
-	static inline LinkGraph *Get(auto index) { return _link_graph_pool.Get(GetRawIndex(index)); }
-	static inline LinkGraph *GetIfValid(auto index) { return _link_graph_pool.GetIfValid(GetRawIndex(index)); }
-	static inline size_t GetPoolSize() { return _link_graph_pool.GetPoolSize(); }
-	static inline size_t GetNumItems() { return _link_graph_pool.GetNumItems(); }
 	static inline RustPoolView<LinkGraph, LinkGraphID>::IterateWrapper Iterate(size_t from = 0) { return _link_graph_pool.Iterate(from); }
-
-private:
-	static constexpr size_t GetRawIndex(size_t index) { return index; }
-	template <typename T> requires std::is_base_of_v<PoolIDBase, T>
-	static constexpr size_t GetRawIndex(const T &index) { return index.base(); }
 };
 
 static_assert(sizeof(LinkGraph) == sizeof(OpenTTDLiveGraph) && alignof(LinkGraph) == alignof(OpenTTDLiveGraph));

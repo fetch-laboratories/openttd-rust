@@ -420,12 +420,14 @@ pub extern "C" fn openttd_test_snow_line_highest() -> u8 {
 
 /// Allocate a `BaseStation` directly in `STATION_POOL` at `index` with `xy = tile` (no side
 /// effects), for `src/tests/orders.cpp`.
+#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol for fixtures")]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_test_station_new_at(
-    index: crate::station_type::StationID,
-    tile: TileIndex,
-) -> *mut BaseStation {
-    crate::base_station_base::new_station_at(index, tile).expect("test station slot must be free")
+pub extern "C" fn openttd_test_station_new_at(index: u16, tile: u32) -> *mut BaseStation {
+    crate::base_station_base::new_station_at(
+        crate::station_type::StationID::from_base(index),
+        TileIndex::from_base(tile),
+    )
+    .expect("test station slot must be free")
 }
 
 /// Delete a `BaseStation` directly from `STATION_POOL` (no side effects), for
@@ -433,6 +435,10 @@ pub extern "C" fn openttd_test_station_new_at(
 ///
 /// # Safety
 /// `st` must be a live record in `STATION_POOL`.
+#[expect(
+    unsafe_code,
+    reason = "exports an unmangled C ABI symbol that deletes a live STATION_POOL record"
+)]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_test_station_delete(st: *mut BaseStation) {
     // SAFETY: Caller supplies a live record in `STATION_POOL`.
