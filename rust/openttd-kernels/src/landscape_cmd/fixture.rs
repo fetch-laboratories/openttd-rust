@@ -16,7 +16,7 @@ use crate::settings_type::settings_game;
 use crate::test_kit::{FAKE_COMMAND_COSTS, TestCompanies, TestStations, leak};
 use crate::test_tables as tables;
 use crate::tile_type::TileIndex;
-use std::cell::{Cell, RefCell};
+use std::cell::Cell;
 
 /// The tables the shared table's getters return on this thread.
 #[derive(Clone, Copy)]
@@ -32,8 +32,6 @@ struct Tables {
 thread_local! {
     static TABLES: Cell<Option<Tables>> = const { Cell::new(None) };
     static LOCAL: Cell<Owner> = const { Cell::new(CompanyID::from_base(0)) };
-    static REGIONS: RefCell<Option<crate::water_regions::Regions>> =
-        const { RefCell::new(None) };
 }
 fn installed() -> Tables {
     TABLES.get().expect("the fixture's tables")
@@ -56,11 +54,6 @@ extern "C" fn station_commands() -> *const crate::station_cmd::CommandServicesTa
 extern "C" fn type_availability() -> *const crate::type_availability::Services {
     installed().types
 }
-extern "C" fn water_regions() -> *mut crate::water_regions::OpenTTDWaterRegions {
-    REGIONS
-        .with_borrow_mut(|r| std::ptr::from_mut(r.as_mut().expect("the fixture's regions")))
-        .cast()
-}
 extern "C" fn local_company() -> u8 {
     LOCAL.get().base()
 }
@@ -75,10 +68,6 @@ fn test_map(
     set_current_company(CompanyID::from_base(0));
     LOCAL.set(CompanyID::from_base(0));
     settings_game().construction.freeform_edges.set(true);
-    REGIONS.set(Some(crate::water_regions::Regions::new(
-        1 << log_x,
-        1 << log_y,
-    )));
     let map = TestMap::new(log_x, log_y).with_shared(|s| {
         s.local_company = local_company;
         s.company_identity = crate::test_kit::company_identity;
@@ -124,7 +113,6 @@ fn install_tables(
         rail_commands: rail,
         road: std::ptr::null(),
         train: std::ptr::null(),
-        water_regions,
     });
     let water = leak(crate::water_cmd::WaterCommandServices {
         command: commands,
@@ -220,7 +208,6 @@ impl Commands {
             finance,
             landscape_commands,
             shared,
-            ..tables::COMMANDS
         });
         let company = leak(crate::company::Services {
             shared,

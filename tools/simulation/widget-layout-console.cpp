@@ -34,6 +34,8 @@ struct Listed {
 #ifdef WITH_RUST
 static const LanguagePackHeader &Header(const LanguageMetadata &lang) { return lang.header; }
 static std::string_view Key(const OpenTTDWindowDesc &desc) { return RustByteSpanView(desc.ini_key); }
+static NWidgetCore *WidgetFromPos(NWidgetBase &root, int x, int y) { return static_cast<NWidgetCore *>(openttd_rust_nwidget_get_widget_from_pos(&root, x, y)); }
+static void SetupSmallest(NWidgetBase &root, Window *w) { openttd_rust_nwidget_setup_smallest_size(&root, w); }
 
 /** The descriptions of both languages. */
 static std::vector<Listed> List()
@@ -48,6 +50,8 @@ extern std::vector<WindowDesc *> *_window_descs;
 
 static const LanguagePackHeader &Header(const LanguageMetadata &lang) { return lang; }
 static std::string_view Key(const OpenTTDWindowDesc &desc) { return desc.ini_key; }
+static NWidgetCore *WidgetFromPos(NWidgetBase &root, int x, int y) { return root.GetWidgetFromPos(x, y); }
+static void SetupSmallest(NWidgetBase &root, Window *w) { root.SetupSmallestSize(w); }
 
 static std::vector<Listed> List()
 {
@@ -124,7 +128,7 @@ static void Print(Window *w, const std::string &variant, const NWidgetMatrix *ma
 		for (int column = 0; column < POINTS; column++) {
 			const int x = column * (static_cast<int>(root.current_x) + 1) / (POINTS - 1) - 1;
 			const int y = row * (static_cast<int>(root.current_y) + 1) / (POINTS - 1) - 1;
-			const NWidgetCore *wid = root.GetWidgetFromPos(x, y);
+			const NWidgetCore *wid = WidgetFromPos(root, x, y);
 			if (wid != nullptr) hits++;
 			Note(found, fmt::format("point {},{}", x, y), wid);
 			if (matrix == nullptr) continue;
@@ -196,7 +200,7 @@ struct LayoutWindow : Window {
 static void LayOutSmallest(Window *w)
 {
 	NWidgetBase &root = *w->nested_root;
-	root.SetupSmallestSize(w);
+	SetupSmallest(root, w);
 	root.AssignSizePosition(ST_SMALLEST, 0, 0, root.smallest_x, root.smallest_y, _current_text_dir == TD_RTL);
 }
 
@@ -326,7 +330,7 @@ static void ReplaceVersion(Window *w)
 {
 	NWidgetBase &root = *w->nested_root;
 	for (int y = 0; y < static_cast<int>(root.current_y); y++) {
-		NWidgetCore *wid = root.GetWidgetFromPos(root.current_x / 2, y);
+		NWidgetCore *wid = WidgetFromPos(root, root.current_x / 2, y);
 		if (wid == nullptr || wid->GetString() != STR_ABOUT_VERSION) continue;
 		wid->SetString(STR_ABOUT_ORIGINAL_COPYRIGHT);
 		LayOutSmallest(w);

@@ -17,8 +17,6 @@
 std::optional<FileHandle> FioFOpenFile(std::string_view filename, std::string_view mode, Subdirectory subdir, size_t *filesize = nullptr);
 bool FioCheckFileExists(std::string_view filename, Subdirectory subdir);
 std::string FioGetDirectory(Searchpath sp, Subdirectory subdir);
-std::string FioFindDirectory(Subdirectory subdir);
-bool FioRemove(const std::string &filename);
 
 
 std::unique_ptr<char[]> ReadFileToMem(const std::string &filename, size_t &lenp, size_t maxsize);
@@ -26,8 +24,6 @@ bool FileExists(std::string_view filename);
 
 /* Rust owns these; they are read in place. */
 extern "C" {
-extern RustVector<uint8_t> _config_file; ///< Configuration file of OpenTTD.
-extern const RustVector<uint8_t> _personal_dir; ///< custom directory for personal settings, saves, newgrf, etc.
 extern const RustVector<Searchpath> _valid_searchpaths;
 }
 

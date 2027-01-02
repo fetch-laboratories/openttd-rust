@@ -87,11 +87,6 @@
 ScopeResolver *ResolverObject::GetScope(VarSpriteGroupScope scope, uint8_t relative) { return RustResolverBaseScope(this, scope, relative); }
 
 
-static SnowLine *CreateSnowLine() noexcept { return new SnowLine(); }
-static void DestroySnowLine(SnowLine *record) noexcept { delete record; }
-
-
-
 /** `FatalError` of a message Rust formatted. */
 
 /** `std::get` of an alternative the variant does not hold, which throws `std::bad_variant_access` with the standard library's own reason. Nothing catches it, so the game terminates. */
@@ -125,7 +120,6 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 	},
 	.road_commands = []() noexcept { return &GetRustRoadCommandServices(); },
 	.set_local_company_id = [](uint8_t company) noexcept { _local_company = CompanyID(company); },
-	.snow_line_support = { .create = CreateSnowLine, .destroy = DestroySnowLine },
 	.sprite_groups = []() noexcept { return &GetRustSpriteGroupServices(); },
 	.station_catchment = []() noexcept { return &GetRustStationCatchmentServices(); },
 	.station_commands = []() noexcept { return &GetRustStationCommandServices(); },
@@ -190,7 +184,6 @@ const OpenTTDSharedServices &GetRustSharedServices() noexcept
 
 #include "service_table_check.hpp"
 #include "abi-visit-OpenTTDSharedServices.hpp"
-#include "abi-visit-OpenTTDSnowLineSupport.hpp"
 #include "abi-visit-OpenTTDPbsServices.hpp"
 #include "abi-visit-OpenTTDScheduleServices.hpp"
 #include "abi-visit-OpenTTDLiveGraphServices.hpp"
@@ -199,7 +192,6 @@ bool CheckAbi_services()
 {
 	return AbiServicesComplete(GetPbsServices()) && AbiServicesComplete(GetRustLiveGraphServices()) &&
 		AbiServicesComplete(GetRustSharedServices()) &&
-		AbiServicesComplete(GetRustSharedServices().snow_line_support) &&
 		AbiServicesComplete(LinkGraphSchedule::services) &&
 		CheckAbi_command_services();
 }

@@ -24,6 +24,13 @@ Scenario = dict[str, Any]
 
 NAME = "draw-padhattan-ridge-1996-giant"
 BLITTER = "32bpp-optimized"
+# Non-anchor, non-memcheck scenario that also exercises live game-loop sprite-cache eviction
+# (`session.rs:increase_sprite_lru`) with `sprite_cache_size_px = 1` over two ticks (#1777).
+EVICTION_SCENARIO = "draw-32bpp-simple"
+# 1996-08-31 (`padhattan-ridge-1996.sav` is 1996-08-07 = 729243) at tick 72, unpaused, so
+# `on-next-calendar-month` exits right after the initial viewport draw and giant screenshot
+# both trigger `DeleteEntriesFromSpriteCache`.
+EVICTION_DATE = {"DATE": {0: {"date": 729267, "date_fract": 72, "pause_mode": 0}}}
 # Blitters not already covered by other pixel-comparing families (`8bpp-optimized` in
 # `drawn_*`, `32bpp-anim` in `gui.py`) or requiring OpenGL (`40bpp-anim`), by scenario
 # name. NAME is a speed anchor, whose identity covers its name and every key of its
@@ -46,8 +53,9 @@ BLITTERS = {
 
 
 def scenarios(soak: bool) -> list[Scenario]:
-    # The save stays paused: `exit` writes the exit save, then the same draw
-    # tick drains the queued screenshot before the main loop ends.
+    # The save stays paused (except EVICTION_SCENARIO, which runs two ticks to hit
+    # `IncreaseSpriteLRU()` after the giant screenshot): `exit` writes the exit save,
+    # then the same draw tick drains the queued screenshot before the main loop ends.
     # Animated 32bpp blitters use `viewport no_con` rather than `giant` because
     # `giant` sets `_screen_disable_anim`, bypassing their animated draw paths.
     return [
@@ -56,12 +64,21 @@ def scenarios(soak: bool) -> list[Scenario]:
             "kind": "save",
             "draw": True,
             "save": str(ROOT / "migration/saves/padhattan-ridge-1996.sav"),
-            "settings": {"misc": {"screenshot_format": "bmp"}},
+            "settings": {
+                "misc": {
+                    "screenshot_format": "bmp",
+                    **(
+                        {"sprite_cache_size_px": 1} if name == EVICTION_SCENARIO else {}
+                    ),
+                }
+            },
             "console": [
                 "screenshot viewport no_con drawing"
                 if blitter.endswith("-anim")
                 else "screenshot giant drawing",
-                "exit",
+                "schedule on-next-calendar-month stop.scr"
+                if name == EVICTION_SCENARIO
+                else "exit",
             ],
             "video": "-vsdl:no_threads",
             "ticks": 1,
@@ -72,7 +89,17 @@ def scenarios(soak: bool) -> list[Scenario]:
 
 
 def game_args(scenario: Scenario) -> list[str]:
-    return arguments(BLITTERS[scenario["name"]]) if scenario.get("draw") else []
+    if not scenario.get("draw"):
+        return []
+    args = arguments(BLITTERS[scenario["name"]])
+    if scenario["name"] == EVICTION_SCENARIO:
+        return [*args[:-1], "driver=1,sprite=3"]
+    return args
+
+
+def install(scenario: Scenario, run_dir: Path) -> None:
+    if scenario.get("name") == EVICTION_SCENARIO:
+        (run_dir / "stop.scr").write_text("exit\n")
 
 
 def arguments(blitter: str) -> list[str]:
@@ -111,7 +138,12 @@ def comparable_save(scenario: Mapping[str, Any], job: core.Job) -> Path:
 
 def prepare(scenario: Scenario, job: core.Job, result: dict[str, Any]) -> Scenario:
     if scenario.get("draw"):
-        scenario = dict(scenario, save=str(comparable_save(scenario, job)))
+        save = comparable_save(scenario, job)
+        if scenario["name"] == EVICTION_SCENARIO:
+            patched = job.out / scenario["name"] / "source/evict.sav"
+            core.patch(save, patched, EVICTION_DATE)
+            save = patched
+        scenario = dict(scenario, save=str(save))
     return scenario
 
 
@@ -130,6 +162,33 @@ def check_blitter(run_dir: Path, blitter: str) -> None:
         raise RuntimeError(f"{run_dir}: no message {expected!r}")
 
 
+def eviction_lines(run_dir: Path) -> list[str]:
+    """Strip wall-clock timestamps and return `[sprite:3] DeleteEntriesFromSpriteCache` lines."""
+    lines = []
+    for line in (run_dir / "stderr.log").read_text(errors="replace").splitlines():
+        if "[sprite:3] DeleteEntriesFromSpriteCache" in line:
+            lines.append(line[line.index("[sprite:3]") :])
+    return lines
+
+
+def check_eviction(run: dict[str, Any], mode: str, role: str) -> None:
+    """Require live game-loop sprite-cache eviction to fire and match OpenTTD 15.3 byte for byte."""
+    observed = eviction_lines(run["dir"])
+    if len(observed) < 2:
+        raise RuntimeError(
+            f"{mode}: {role} emitted {len(observed)} DeleteEntriesFromSpriteCache lines "
+            f"(expected >= 2 through the game loop): {observed!r}"
+        )
+    if role == "reference":
+        return
+    reference = eviction_lines(run["dir"].parent / "reference")
+    if observed != reference:
+        raise RuntimeError(
+            f"{mode}: DeleteEntriesFromSpriteCache differs: "
+            f"{core.first_difference(reference, observed)}"
+        )
+
+
 def check(
     scenario: Scenario,
     run: dict[str, Any],
@@ -138,6 +197,8 @@ def check(
     result: dict[str, Any],
 ) -> None:
     if scenario.get("draw"):
+        if scenario["name"] == EVICTION_SCENARIO:
+            check_eviction(run, mode, role)
         check_images(run, mode, role, result, BLITTERS[scenario["name"]])
 
 

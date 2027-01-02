@@ -23,10 +23,8 @@ FILE *openttd_rust_file_open(OpenTTDByteSpan filename, OpenTTDByteSpan mode);
 uint32_t openttd_rust_file_scanner_scan(const OpenTTDFileScanner &scanner, OpenTTDByteSpan extension, Subdirectory sd, bool tars, bool recursive);
 uint32_t openttd_rust_file_scanner_scan_directory(const OpenTTDFileScanner &scanner, OpenTTDByteSpan extension, OpenTTDByteSpan directory, bool recursive);
 uint8_t openttd_rust_fio_check_file_exists(OpenTTDByteSpan filename, Subdirectory subdir);
-void openttd_rust_fio_find_directory(Subdirectory subdir, OpenTTDPathSink sink, void *target);
 FILE *openttd_rust_fio_fopen_file(OpenTTDByteSpan filename, OpenTTDByteSpan mode, Subdirectory subdir, size_t *filesize);
 void openttd_rust_fio_get_directory(Searchpath sp, Subdirectory subdir, OpenTTDPathSink sink, void *target);
-uint8_t openttd_rust_fio_remove(OpenTTDByteSpan filename);
 uint8_t openttd_rust_read_file_to_mem(OpenTTDByteSpan filename, size_t *length, size_t maxsize, OpenTTDAllocate allocate, void *target);
 }
 /** What a scan raised, kept in the frame of the facade that started it, because no exception crosses Rust. */

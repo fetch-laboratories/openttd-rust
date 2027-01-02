@@ -37,7 +37,6 @@ use crate::economy_type::{
     LEVELCROSSING_TRACKBIT_FACTOR, LOCK_DEPOT_TILE_FACTOR, TUNNELBRIDGE_TRACKBIT_FACTOR,
 };
 use crate::game_state::GameState;
-use crate::industrytype::NativeVec;
 use crate::livery::{Livery, LiveryFlag, LiveryFlags, LiveryScheme};
 use crate::map_func::{Map, World};
 use crate::math::is_inside_mm;
@@ -1373,27 +1372,81 @@ impl CompanyRow {
     }
 }
 
-crate::abi::shared_records! {
-    fn abi_record;
-    /// One of `LoadCheckData::companies`: a company of the savegame being previewed.
-    "OpenTTDLoadCheckCompany" ["company_record"] => pub struct LoadCheckCompany {
-        /// The company's index in the savegame.
-        pub index: u32,
-        /// The company, which no company ID resolves to.
-        pub company: Box<Company> => "OpenTTDCompanyRecord *",
-    }
+/// One of `LoadCheckData::companies`: a company of the savegame being previewed.
+struct LoadCheckCompany {
+    /// The company's index in the savegame.
+    index: u32,
+    /// The company, which no company ID resolves to.
+    company: Box<Company>,
 }
 
 /// `LoadCheckData::companies`: company information, in ascending order of the index.
-static LOAD_CHECK_COMPANIES: GameState<NativeVec<LoadCheckCompany>> =
-    GameState::new(NativeVec::new());
+static LOAD_CHECK_COMPANIES: GameState<Vec<LoadCheckCompany>> = GameState::new(Vec::new());
 
-/// `_load_check_data.companies`, for the savegame window; it stays valid until the next
-/// preview or clear.
-#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_load_check_companies() -> *const NativeVec<LoadCheckCompany> {
-    LOAD_CHECK_COMPANIES.get()
+/// Format one row of `_load_check_data.companies` for `SaveLoadWindow::DrawDetails`, returning
+/// `None` once `row` passes the end of the preview list.
+#[expect(
+    unsafe_code,
+    reason = "reads one detached preview company and borrows its custom name for formatting"
+)]
+#[must_use]
+pub fn format_load_check_company(
+    row: usize,
+    landscape: crate::landscape_type::LandscapeType,
+) -> Option<Vec<u8>> {
+    use crate::strings_func::get_string;
+    use crate::strings_type::StringParameterData::{Integer, String as Text};
+    use crate::table::strings::{STR_JUST_RAW_STRING, STR_SAVELOAD_DETAIL_COMPANY_INDEX};
+
+    let (index, default_name, formatted_custom) = {
+        // SAFETY: The game-state mutex serializes `LOAD_CHECK_COMPANIES`. The read of the entry
+        // and any custom-name span ends with this block, and `get_string` never touches
+        // `LOAD_CHECK_COMPANIES`.
+        let entry = unsafe { &*LOAD_CHECK_COMPANIES.get() }.get(row)?;
+        let c = CompanyRef(std::ptr::from_ref(&*entry.company).cast_mut());
+        let name = c.name();
+        if name.size == 0 {
+            (entry.index, Some((c.name_1(), c.name_2())), None)
+        } else {
+            // SAFETY: `name` points into `entry.company.name`, live while this block holds the
+            // shared borrow of `LOAD_CHECK_COMPANIES`.
+            let name_bytes = unsafe { name.bytes() };
+            let text = get_string(
+                STR_SAVELOAD_DETAIL_COMPANY_INDEX,
+                [
+                    Integer(u64::from(entry.index.wrapping_add(1))),
+                    Integer(u64::from(STR_JUST_RAW_STRING.base())),
+                    Text(name_bytes),
+                ],
+            );
+            (entry.index, None, Some(text))
+        }
+    };
+    if let Some(text) = formatted_custom {
+        return Some(text);
+    }
+    let (name_1, name_2) = default_name?;
+    let saved_landscape = crate::settings_type::settings_game()
+        .game_creation
+        .landscape
+        .get();
+    crate::settings_type::settings_game()
+        .game_creation
+        .landscape
+        .set(landscape);
+    let text = get_string(
+        STR_SAVELOAD_DETAIL_COMPANY_INDEX,
+        [
+            Integer(u64::from(index.wrapping_add(1))),
+            Integer(u64::from(name_1.base())),
+            Integer(u64::from(name_2)),
+        ],
+    );
+    crate::settings_type::settings_game()
+        .game_creation
+        .landscape
+        .set(saved_landscape);
+    Some(text)
 }
 
 /// `companies.clear()`, for `LoadCheckData::Clear`.

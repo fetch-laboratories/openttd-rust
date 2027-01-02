@@ -55,13 +55,13 @@ use openttd_kernels::gui_api::{
     GameOptionsInvalidationData, GamelogActionType, HighLightStyle, Listing, NETWORK_MAX_GRF_COUNT,
     NWidgetPart, NativeVec, PAL_NONE, PALETTE_TO_BLUE, PALETTE_TO_GREEN, PALETTE_TO_GREY,
     PALETTE_TO_ORANGE, PALETTE_TO_RED, PC_BLACK, PC_DARK_BLUE, PC_DARK_GREY, PC_GREY, Point,
-    QueryCallback, QueryCallbackProc, QueryString, Rect, ResizeWidgetValues, RustWindowDesc,
-    SPR_CURSOR_MOUSE, SPR_SQUARE, SPR_WARNING_SIGN, SZSP_HORIZONTAL, SZSP_VERTICAL, StringFilter,
-    TextStyle, TextfileType, WarningLevel, WidgetDimensions, WidgetID, WidgetSize, WidgetType,
-    WindowCell, WindowClass, WindowDefaultFlags, WindowHandler, WindowNumber, WindowNumberEnum,
-    WindowPosition, WindowRef, all_grfs, centre_bounds, clear_grf_config_list,
-    close_window_by_class, copy_grf_config_list, delete_grf_preset_from_config, draw_sprite,
-    draw_string, erase_grf_configs, exit_game, find_grf_config, find_index, find_window_by_id,
+    QueryCallback, QueryString, Rect, ResizeWidgetValues, RustWindowDesc, SPR_CURSOR_MOUSE,
+    SPR_SQUARE, SPR_WARNING_SIGN, SZSP_HORIZONTAL, SZSP_VERTICAL, StringFilter, TextStyle,
+    TextfileType, WarningLevel, WidgetDimensions, WidgetID, WidgetSize, WidgetType, WindowCell,
+    WindowClass, WindowDefaultFlags, WindowHandler, WindowNumber, WindowNumberEnum, WindowPosition,
+    WindowRef, all_grfs, centre_bounds, clear_grf_config_list, close_window_by_class,
+    copy_grf_config_list, delete_grf_preset_from_config, draw_sprite, draw_string,
+    erase_grf_configs, exit_game, find_grf_config, find_index, find_window_by_id,
     gamelog_grf_update, gamelog_start_action, gamelog_stop_action, get_colour_gradient,
     get_encoded_string, get_grf_preset_list, get_height, get_scaled_sprite_size, get_sprite_size,
     get_string, get_string_bounding_box, gfx_fill_rect, grfconfig, gui_zoom, insert_grf_config,
@@ -1563,7 +1563,7 @@ impl WindowHandler for NewGRFWindow {
                     get_encoded_string(STR_NEWGRF_POPUP_CAUTION_CAPTION, &[]),
                     get_encoded_string(STR_NEWGRF_CONFIRMATION_TEXT, &[]),
                     Some(w),
-                    Some(QueryCallbackProc::Rust(&NEWGRF_CONFIRMATION_CALLBACK)),
+                    Some(&NEWGRF_CONFIRMATION_CALLBACK),
                     false,
                 );
 
@@ -1978,8 +1978,7 @@ pub(crate) fn show_newgrf_settings(
     NewGRFWindow::open(editable, show_params, exec_changes, config);
 }
 
-/// [`show_newgrf_settings`] for C++ callers (`fios_gui.cpp`, #1517;
-/// `widget-layout-console.cpp`, #736).
+/// [`show_newgrf_settings`] for C++ callers (`widget-layout-console.cpp`, #736).
 ///
 /// # Safety
 /// `config` names a live `GRFConfigList`.

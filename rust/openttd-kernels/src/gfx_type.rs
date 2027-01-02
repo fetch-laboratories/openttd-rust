@@ -167,6 +167,8 @@ impl TextColour {
     pub const TC_GREEN: Self = Self(0x07);
     /// `TC_YELLOW`.
     pub const TC_YELLOW: Self = Self(0x08);
+    /// `TC_DARK_GREEN`.
+    pub const TC_DARK_GREEN: Self = Self(0x09);
     /// `TC_WHITE`.
     pub const TC_WHITE: Self = Self(0x0C);
     /// `TC_LIGHT_BLUE`.

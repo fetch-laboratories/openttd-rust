@@ -189,10 +189,10 @@ enum Presentation {
 fn window_call(effect: &crate::window_func::testing::Effect) {
     with(|w| w.presentation.push(Presentation::Window(*effect)));
 }
-extern "C" fn no_bridge(_: u32, _: u32, _: u32, _: u32, _: u32) -> bool {
+fn no_bridge(_: DoCommandFlags, _: crate::tunnelbridge_cmd::CmdBuildBridge) -> bool {
     false
 }
-extern "C" fn no_tunnel(_: u32, _: u32, _: u32) -> bool {
+fn no_tunnel(_: DoCommandFlags, _: crate::tunnelbridge_cmd::CmdBuildTunnel) -> bool {
     false
 }
 /// Every draw a check depends on.
@@ -357,13 +357,9 @@ thread_local! {
     static CATCHMENT_TABLE: Cell<*const crate::station::CatchmentServices> =
         const { Cell::new(ptr::null()) };
     static WATER_TABLE: Cell<*const crate::water::WaterServices> = const { Cell::new(ptr::null()) };
-    static REGIONS: Cell<*mut crate::water_regions::Regions> = const { Cell::new(ptr::null_mut()) };
 }
 extern "C" fn water_services() -> *const crate::water::WaterServices {
     WATER_TABLE.get()
-}
-extern "C" fn water_regions() -> *mut crate::water_regions::OpenTTDWaterRegions {
-    REGIONS.get().cast()
 }
 extern "C" fn station_catchment() -> *const crate::station::CatchmentServices {
     CATCHMENT_TABLE.get()
@@ -393,11 +389,9 @@ fn fixture_owner(towns: &TestTowns) -> *mut Town {
 }
 
 /// The fixture's water services: no docking or water neighbours.
-fn install_water(regions: *mut crate::water_regions::Regions) {
-    REGIONS.set(regions);
-    let mut water = crate::water::fixture();
-    water.water_regions = water_regions;
-    WATER_TABLE.set(leak(water));
+fn install_water() {
+    crate::water_regions::testing::install(64, 64);
+    WATER_TABLE.set(leak(crate::water::fixture()));
 }
 
 /// `OpenTTDFixtureSharedServices` with the fixture's overrides: flat, empty ground without
@@ -493,8 +487,6 @@ fn fixture_leaves(services: *const Services) -> &'static Leaves {
     houses.commands = commands;
     crate::viewport::testing::bind();
     let mut leaves = TOWN_LEAVES;
-    leaves.build_bridge = no_bridge;
-    leaves.build_tunnel = no_tunnel;
     leaves.houses = leak(houses);
     leak(leaves)
 }
@@ -1020,8 +1012,7 @@ fn protocol_checks(assertions: bool) {
     SPECS.with(|specs| {
         *specs.borrow_mut() = Some(crate::house::fixture::Specs::install(fixture_specs()));
     });
-    let regions = Box::into_raw(Box::new(crate::water_regions::Regions::new(64, 64)));
-    install_water(regions);
+    install_water();
     let services = fixture_services();
     let leaves = fixture_leaves(services);
     let (resolver, animation) = install_callbacks(services, leaves);
@@ -1029,6 +1020,8 @@ fn protocol_checks(assertions: bool) {
     let expand_by = |amount: u32, modes: u8| {
         let mut engine = engine(leaves, services);
         engine.build_road = build_road;
+        engine.build_bridge = no_bridge;
+        engine.build_tunnel = no_tunnel;
         let t = TownID::from_base(0);
         engine
             .bind(owner)
@@ -1056,7 +1049,6 @@ fn protocol_checks(assertions: bool) {
         (counts.ids, counts.classes) = saved_counts;
         drop(towns);
         spatial::rebuild_town_kdtree(&*services);
-        drop(Box::from_raw(regions));
     }
     crate::type_registry::exchange_roadtypes_road(saved_mask);
     crate::timer_game_common::set_calendar_year(saved_year);
@@ -1123,8 +1115,7 @@ fn the_house_tile_loop_reseeds_and_destroys_as_the_original() {
     specs.resize(usize::from(GRF_HOUSE), HouseSpec::EMPTY);
     specs.push(specs[2].clone());
     let specs = crate::house::fixture::Specs::install(specs);
-    let regions = Box::into_raw(Box::new(crate::water_regions::Regions::new(64, 64)));
-    install_water(regions);
+    install_water();
     let services = fixture_services();
     let leaves = fixture_leaves(services);
     let (resolver, animation) = install_callbacks(services, leaves);
@@ -1192,7 +1183,6 @@ fn the_house_tile_loop_reseeds_and_destroys_as_the_original() {
         let counts = &mut *BUILDING_COUNTS.get();
         (counts.ids, counts.classes) = saved_counts;
         drop(towns);
-        drop(Box::from_raw(regions));
     }
     OWNER.set(ptr::null_mut());
 }

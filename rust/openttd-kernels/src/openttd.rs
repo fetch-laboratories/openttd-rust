@@ -82,10 +82,8 @@ use crate::timer_game_common::{
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-/// `_save_config`: whether a change of a setting is saved to the configuration file. C++ reads and
-/// writes it in place, under the game-state mutex.
-#[expect(unsafe_code, reason = "a static C++ reaches by its symbol")]
-#[unsafe(export_name = "_save_config")]
+/// `_save_config`: whether a change of a setting is saved to the configuration file, under the
+/// game-state mutex.
 pub(crate) static SAVE_CONFIG: GameState<bool> = GameState::new(false);
 
 /// `_save_config`; one field-sized load.
@@ -127,8 +125,6 @@ crate::abi::service_table! {
         pub(crate) allow_invalid_signature: bool,
         /// `PoolBase::Clean(pt)`, over the pools whose shells are C++.
         pub(crate) clean_pools: extern "C" fn(PoolTypes),
-        /// `InitializeLanguagePacks()`.
-        pub(crate) initialize_language_packs: extern "C" fn(),
         /// The folders of the build, which `DeterminePaths` uses.
         pub(crate) path_setup: *const crate::fileio_func::paths::PathSetup,
     }
@@ -143,7 +139,7 @@ pub(crate) fn startup_services() -> &'static StartupServices {
 }
 /// The folders of the build.
 #[expect(unsafe_code, reason = "borrows the table's constant record")]
-fn path_setup() -> &'static crate::fileio_func::paths::PathSetup {
+pub(crate) fn path_setup() -> &'static crate::fileio_func::paths::PathSetup {
     // SAFETY: The table names a constant, which lives for the process.
     unsafe { &*startup_services().path_setup }
 }

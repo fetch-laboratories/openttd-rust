@@ -11,6 +11,7 @@
 //! The static of this module is read and written on the thread that holds the game state alone, by
 //! one load or store each.
 
+use crate::fios_gui::show_save_load_dialog;
 use crate::misc_gui::show_query_string;
 use crate::osk_gui::update_osk_original_text;
 use crate::rail_gui::pip;
@@ -25,7 +26,7 @@ use openttd_kernels::gui_api::{
     WindowNumber, WindowPosition, WindowRef, allocate_window_desc_front,
     default_towns_for_map_size, game_mode, generate_many_random_towns,
     generate_town_name_interactive, get_town_name, handle_place_push_button, local_company,
-    new_window, parse_integer_clamped, settings_game, shift_pressed, show_save_load_dialog,
+    new_window, parse_integer_clamped, settings_game, shift_pressed,
 };
 use openttd_kernels::openttd::GameMode;
 use openttd_kernels::services_assert::shared;

@@ -37,8 +37,9 @@
 //! once for each step.
 //!
 //! Safety contract: the functions of this module run in the handler, one at a time, but for
-//! [`initialise_crash_log`], [`init_thread`] and [`set_error_message`]. The table is bound
-//! before a crash can reach the handler. Each `SAFETY` line below cites this contract.
+//! [`initialise_crash_log`], [`init_thread`] and [`set_error_message`]. The shared table
+//! ([`crate::services_assert::shared`]) is bound before a crash can reach the handler. Each
+//! `SAFETY` line below cites this contract.
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64", feature = "breakpad"))]
 mod breakpad;
@@ -57,7 +58,7 @@ use windows as system;
 use crate::error_func::{abort, terminate};
 use crate::fileio_func::{fio_fopen_file, personal_dir};
 use crate::fileio_type::Subdirectory;
-use crate::game_state::{GameState, ServiceSlot};
+use crate::game_state::GameState;
 use crate::json::Value;
 use crate::local_time::DateTime;
 use crate::map_func::Map;
@@ -65,30 +66,10 @@ use crate::openttd::GameMode;
 use crate::saveload::SaveOrLoadResult;
 use crate::saveload::control::save_game;
 use crate::screenshot::{ScreenshotType, full_screenshot_path, make_screenshot};
-use crate::services::Services as Shared;
 use crate::{gamelog, stdio, survey};
 use std::panic::PanicHookInfo;
 use std::ptr::null_mut;
 use std::sync::atomic::{AtomicBool, AtomicPtr, AtomicUsize, Ordering};
-
-crate::abi::service_table! {
-    fn abi_service_table;
-    /// What the crash log asks of C++. Each slot runs one body of the original, on the thread
-    /// that crashed.
-    "OpenTTDCrashLogServices" ["crash_log"] => pub struct Services {
-        /// The shared table.
-        pub shared: &'static Shared = &crate::test_tables::SHARED,
-    }
-}
-
-static SERVICES: ServiceSlot<Services> = ServiceSlot::null();
-
-/// The bound native table.
-#[expect(unsafe_code, reason = "reads the bound native table")]
-fn services() -> &'static Services {
-    // SAFETY: The module's contract.
-    unsafe { SERVICES.table() }
-}
 
 /// `CrashLog::message`: error message coming from `FatalError(format, ...)`.
 static MESSAGE: GameState<Vec<u8>> = GameState::new(Vec::new());
@@ -221,7 +202,7 @@ static STEPS: &[Step] = &[
     survey("", "session", survey::survey_game_session),
     survey("info", "os", survey::survey_os),
     survey("info", "openttd", |survey| {
-        survey::survey_openttd(survey, services().shared);
+        survey::survey_openttd(survey, crate::services_assert::shared());
     }),
     survey("info", "configuration", survey::survey_configuration),
     survey("info", "font", survey::survey_font),
@@ -238,7 +219,7 @@ static STEPS: &[Step] = &[
         fill: survey::survey_timers,
     },
     survey("game", "companies", |survey| {
-        survey::survey_companies(survey, services().shared);
+        survey::survey_companies(survey, crate::services_assert::shared());
     }),
     // The original marks another member than the one it fills.
     Step::Survey {
@@ -463,7 +444,8 @@ fn begin_crash_log(log: *mut CrashLog) {
 fn survey_game_companies(log: *mut CrashLog) {
     with(log, |log| {
         let game = member(&mut log.survey, "game");
-        let local_company = (services().shared.local_company)();
+        let local_company =
+            crate::company_func::local_company(crate::services_assert::shared()).base();
         game.set("local_company", u32::from(local_company).into());
         let current_company = crate::company_func::current_company().base();
         game.set("current_company", u32::from(current_company).into());
@@ -553,7 +535,7 @@ fn write_crash_dump(log: *mut CrashLog) -> bool {
 fn write_savegame(log: *mut CrashLog) -> bool {
     /* If the map doesn't exist, saving will fail too. If the map got
      * initialised, there is a big chance the rest is initialised too. */
-    if !Map::is_initialized(services().shared) {
+    if !Map::is_initialized(crate::services_assert::shared()) {
         return false;
     }
 
@@ -587,7 +569,7 @@ fn write_screenshot(log: *mut CrashLog) -> bool {
 fn send_survey() {
     if crate::session::game_mode() == GameMode::GM_NORMAL {
         crate::network_survey::transmit(
-            services().shared,
+            crate::services_assert::shared(),
             crate::network_survey::Reason::CRASH,
             true,
         );
@@ -641,13 +623,6 @@ pub(crate) fn initialise_crash_log() {
 /// `CrashLog::InitThread`: prepare crash log handler for a newly started thread.
 pub(crate) fn init_thread() {
     system::init_thread();
-}
-
-/// Bind the native table, before `main`.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "an export")]
-pub extern "C" fn openttd_rust_crash_log_bind(services: &'static Services) {
-    SERVICES.exchange(services);
 }
 
 #[cfg(any(test, feature = "native-debug"))]

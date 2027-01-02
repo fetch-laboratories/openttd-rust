@@ -619,6 +619,11 @@ pub(crate) fn startup_one_engine(s: &Services, e: EngineRef, aging_ymd: YearMont
     }
 }
 
+/// `StartupEngines`: start/initialise all our engines using the bound engine table.
+pub fn startup_engines_all() {
+    startup_engines(crate::command_post::engines());
+}
+
 /// `StartupEngines`: start/initialise all our engines. Must be called whenever there are
 /// changes to the `NewGRF` config.
 pub(crate) fn startup_engines(s: &Services) {
@@ -1410,13 +1415,6 @@ pub extern "C" fn openttd_rust_engine_start_one(
         day: aging_ymd.day,
     };
     startup_one_engine(s, EngineRef::of(e), aging_ymd, seed);
-}
-
-/// `StartupEngines`.
-#[allow(unsafe_code, reason = "the exported symbol")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_engine_start_all(s: &Services) {
-    startup_engines(s);
 }
 
 /// `CalendarEnginesMonthlyLoop`.

@@ -692,32 +692,6 @@ pub(crate) fn is_callback_window(cls: WindowClass, number: WindowNumber) -> bool
     THD.window_class() == cls && THD.window_number() == number
 }
 
-/// `ResetObjectToPlace`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_reset_object_to_place() {
-    reset_object_to_place();
-}
-
-/// `SetObjectToPlace`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_set_object_to_place(
-    icon: u32,
-    pal: u32,
-    mode: u16,
-    window_class: u16,
-    window_num: i32,
-) {
-    set_object_to_place(
-        icon,
-        pal,
-        Style::from_underlying(mode),
-        WindowClass::from_underlying(window_class),
-        WindowNumber::from_base(window_num),
-    );
-}
-
 /// `SetObjectToPlaceWnd`: as [`set_object_to_place`], for the window `w` requesting the mode change.
 pub fn set_object_to_place_wnd(icon: CursorID, pal: PaletteID, mode: Style, w: WindowRef) {
     set_object_to_place(icon, pal, mode, w.window_class(), w.window_number());

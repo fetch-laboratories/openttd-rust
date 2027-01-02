@@ -19,7 +19,6 @@ struct RustText : RustVector<uint8_t> {
 static_assert(sizeof(RustText) == sizeof(RustVector<uint8_t>));
 /** An EncodedString member of a Rust record: its encoded bytes, which Rust assigns and frees. */
 struct RustEncodedText : RustVector<uint8_t> {
-	std::string GetDecodedString() const;
 	operator EncodedString() const;
 };
 static_assert(sizeof(RustEncodedText) == sizeof(RustVector<uint8_t>));

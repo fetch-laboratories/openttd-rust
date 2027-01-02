@@ -427,13 +427,6 @@ pub(crate) fn schedule_error_message(data: ErrorMessageData) {
 
 /* Exports for the C++ faces of error.h. */
 
-/// `ClearErrorMessages`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_clear_error_messages() {
-    clear_error_messages();
-}
-
 /// `ShowErrorMessage`, with the bytes of the three encoded strings.
 ///
 /// # Safety

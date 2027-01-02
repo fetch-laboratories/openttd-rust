@@ -56,7 +56,7 @@ use crate::table::strings::{
     STR_NEWGRF_UNPAUSE_WARNING, STR_NEWGRF_UNPAUSE_WARNING_TITLE, STR_NULL,
     STR_WARNING_FALLBACK_SOUNDSET,
 };
-use crate::textbuf_gui::{QueryCallback, QueryCallbackProc, show_query};
+use crate::textbuf_gui::{QueryCallback, show_query};
 use crate::viewport_func::fix_title_game_zoom;
 use crate::window::installed::setup_colours_and_initial_window;
 use crate::window::opening::reset_window_system;
@@ -492,8 +492,13 @@ pub(crate) fn cmd_pause(flags: crate::command_type::DoCommandFlags, args: CmdPau
         if mode == PauseMode::Normal && pause_mode().test(PauseMode::Error) {
             let caption = get_encoded_string(STR_NEWGRF_UNPAUSE_WARNING_TITLE, &[]);
             let message = get_encoded_string(STR_NEWGRF_UNPAUSE_WARNING, &[]);
-            let callback = QueryCallbackProc::Rust(&ASK_UNSAFE_UNPAUSE_CALLBACK);
-            show_query(caption, message, None, Some(callback), false);
+            show_query(
+                caption,
+                message,
+                None,
+                Some(&ASK_UNSAFE_UNPAUSE_CALLBACK),
+                false,
+            );
         } else {
             let prev_mode = pause_mode();
 
@@ -1568,7 +1573,6 @@ crate::abi::layouts! {
 /// A game that can be paused, for the tests of windows.
 #[cfg(any(test, feature = "test-kit"))]
 pub mod fixture {
-    use crate::command_type::{CommandFlag, CommandFlags, CommandType};
     use crate::game_state::ServiceSlot;
     use crate::map::MapStorage;
     use crate::services::{CommandCost, CommandCostServices, CommandCostStorage, CommandServices};
@@ -1598,16 +1602,6 @@ pub mod fixture {
         TABLE
     }
 
-    /// `CMD_PAUSE` in `misc_cmd.h`.
-    extern "C" fn command_flags(_: u8) -> u16 {
-        CommandFlags::from_element(CommandFlag::Server)
-            .with(CommandFlags::from_element(CommandFlag::NoEst))
-            .base()
-    }
-    extern "C" fn command_type(_: u8) -> u8 {
-        CommandType::ServerSetting.to_underlying()
-    }
-
     /// The results stand for themselves: each succeeds and costs nothing.
     extern "C" fn construct(storage: *mut CommandCostStorage) -> *mut CommandCost {
         storage.cast()
@@ -1633,9 +1627,6 @@ pub mod fixture {
             ..crate::test_tables::SHARED
         }));
         COMMANDS.exchange(Box::leak(Box::new(CommandServices {
-            command_flags,
-            command_type,
-            command_valid: const_true1,
             company,
             cost: &COSTS,
             finance: &FINANCE,

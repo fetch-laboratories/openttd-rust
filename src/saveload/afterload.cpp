@@ -14,7 +14,6 @@
 #include "../newgrf_config.h"
 #include "../script/script_gui.h"
 #include "../settings_type.h"
-#include "../signs_func.h"
 #include "../station_func.h"
 #include "../string_func.h"
 #include "../texteff.hpp"
@@ -38,7 +37,6 @@
 #include "../rust/saveload_ffi.h"
 #include "../rust/session_ffi.h"
 #include "../rust/town_command_ffi.h"
-#include "../rust/string_sink_ffi.h"
 #include "../rust/tile_owner_services.h"
 #include "../rust/vehicle_services.h"
 #include "abi-table-oldloader.h"
@@ -147,16 +145,6 @@ void SlScriptInteger(int64_t value)
 void SlScriptString(std::string_view view)
 {
 	openttd_rust_script_instance_save_string(&GetRustSaveLoadServices(), reinterpret_cast<const uint8_t *>(view.data()), view.size());
-}
-
-/**
- * Get the default name for a savegame *or* screenshot.
- */
-std::string GenerateDefaultSaveName()
-{
-	std::string name;
-	openttd_rust_generate_default_save_name(RustStringAppend, &name);
-	return name;
 }
 
 /**

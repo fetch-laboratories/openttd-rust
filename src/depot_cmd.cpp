@@ -8,23 +8,8 @@
 /** @file depot_cmd.cpp %Command Handling for depots. */
 
 #include "stdafx.h"
-#include "command_func.h"
 #include "depot_base.h"
-#include "company_func.h"
-#include "string_func.h"
-#include "town.h"
-#include "vehiclelist.h"
-#include "window_func.h"
-#include "depot_cmd.h"
-#include "rust/command_cost_services.h"
-#include "rust/command_services_ffi.h"
 #include "rust/depot_ffi.h"
-#include "rust/orders_ffi.h"
-#include "rust/services_ffi.h"
-#include "rust/shared_services_table.h"
-
-#include "abi-table-depot.h"
-#include "table/strings.h"
 
 #include "safeguards.h"
 
@@ -32,13 +17,3 @@ static_assert(MAX_LENGTH_DEPOT_NAME_CHARS == 32);
 
 /* The place in PoolBase's registration, for PoolBase::Clean. */
 static RustRecordPoolBase _depot_pool_base(PoolType::Normal, openttd_rust_depot_pool());
-
-const OpenTTDDepotServices &GetRustDepotServices() noexcept
-{
-	static const OpenTTDDepotServices services{
-		.command = &GetRustCommandServices(),
-		.costs = &GetRustCommandCostServices(),
-		.shared = &GetRustSharedServices(),
-	};
-	return services;
-}

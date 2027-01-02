@@ -14,12 +14,8 @@
 //! original header, or here if that has none yet.
 
 use crate::company_type::CompanyID;
-use crate::fileio_type::AbstractFileType;
-use crate::fileio_type::SaveLoadOperation;
 use crate::game_state::ServiceSlot;
 use crate::window::rust_window::assert_none_borrowed;
-use crate::window_gui::WindowRecord;
-use std::ffi::c_void;
 
 crate::abi::service_table! {
     fn abi_service_table;
@@ -27,14 +23,10 @@ crate::abi::service_table! {
     "OpenTTDWindowOpeners" ["window_openers"] => pub struct Openers {
         /// `InitializeScriptGui()`.
         pub initialize_script_gui: extern "C" fn(),
-        /// `proc(parent, confirmed)` of a `QueryCallbackProc *`, which a C++ window gave a question.
-        pub query_callback: extern "C" fn(*mut c_void, *mut WindowRecord, bool),
         /// `ShowAIConfigWindow()`.
         pub show_ai_config_window: extern "C" fn(),
         /// `ShowGSConfigWindow()`.
         pub show_gs_config_window: extern "C" fn(),
-        /// `ShowSaveLoadDialog(abstract_filetype, fop)`.
-        pub show_save_load_dialog: extern "C" fn(AbstractFileType, SaveLoadOperation),
         /// `ShowScriptDebugWindow(show_company, new_window)`.
         pub show_script_debug_window: extern "C" fn(CompanyID, bool),
     }

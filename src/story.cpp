@@ -18,7 +18,6 @@
 #include "goal_type.h"
 #include "goal_base.h"
 #include "window_func.h"
-#include "gui.h"
 #include "vehicle_base.h"
 #include "game/game.hpp"
 #include "script/api/script_story_page.hpp"

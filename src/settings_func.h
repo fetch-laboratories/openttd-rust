@@ -24,7 +24,4 @@ inline void IConsoleSetSetting(std::string_view name, int32_t value)
 	openttd_rust_set_int_setting(*sd, value, false);
 }
 
-/** Save the values to the configuration files. */
-inline void SaveToConfig() { openttd_rust_save_to_config(); }
-
 #endif /* SETTINGS_FUNC_H */

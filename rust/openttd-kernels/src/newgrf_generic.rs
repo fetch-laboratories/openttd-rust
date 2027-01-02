@@ -207,6 +207,12 @@ pub struct Services {
     shared: *const Shared,
 }
 impl Services {
+    /// Construct a generic-callback table over `shared` for tests outside this module.
+    #[cfg(test)]
+    pub(crate) const fn with_shared(shared: *const Shared) -> Self {
+        Self { shared }
+    }
+
     #[allow(unsafe_code, reason = "one borrow of the process-lifetime table")]
     fn shared(&self) -> &Shared {
         // SAFETY: Both tables are process-lifetime.

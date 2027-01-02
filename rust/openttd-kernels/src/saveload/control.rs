@@ -40,7 +40,6 @@ use crate::gamelog_internal::GamelogActionType;
 use crate::gfx_func::cursor::set_mouse_cursor_busy;
 use crate::industrytype::NativeVec;
 use crate::newgrf_config::{clear_grf_config_list, grfconfig, is_good_grf_config_list};
-use crate::news_func::Sink;
 use crate::services::ByteSpan;
 use crate::services_assert::{native_assert, not_reached};
 use crate::session::Session;
@@ -65,7 +64,6 @@ use crate::timer_game_economy::using_wallclock_units;
 use crate::timer_game_tick::{TICKS_PER_SECOND, tick_counter};
 use crate::window_func::invalidate_window_data;
 use crate::window_type::{WindowClass, WindowNumber};
-use std::ffi::c_void;
 
 crate::abi::shared_records! {
     fn abi_record;
@@ -104,6 +102,22 @@ pub(crate) fn file_to_saveload<R>(f: impl FnOnce(&mut FileToSaveLoad) -> R) -> R
     f(unsafe { &mut *FILE_TO_SAVELOAD.get() })
 }
 
+/// `_file_to_saveload.Set(item)`.
+pub fn set_file_to_saveload(item: &FiosItem) {
+    file_to_saveload(|file| file.set(item));
+}
+
+/// `_file_to_saveload.name = name`.
+pub fn set_file_to_saveload_name(name: Vec<u8>) {
+    file_to_saveload(|file| file.name = NativeVec::from_vec(name));
+}
+
+/// `FioCheckFileExists(_file_to_saveload.name, subdir)`.
+#[must_use]
+pub fn file_to_saveload_exists(subdir: Subdirectory) -> bool {
+    file_to_saveload(|file| crate::fileio_func::fio_check_file_exists(file.name.as_slice(), subdir))
+}
+
 /// The encoded title of `_file_to_saveload`.
 #[must_use]
 pub fn file_to_saveload_title() -> crate::strings_type::EncodedString {
@@ -129,8 +143,8 @@ impl FileToSaveLoad {
     /// `Set`: set the title of the file, its name and its mode, a load.
     pub(crate) fn set(&mut self, item: &FiosItem) {
         self.set_mode(item.r#type, SaveLoadOperation::SLO_LOAD);
-        self.name = NativeVec::from_vec(item.name.to_vec());
-        self.title = NativeVec::from_vec(item.title.to_vec());
+        self.name = NativeVec::from_vec(item.name.clone());
+        self.title = NativeVec::from_vec(item.title.clone());
     }
 }
 
@@ -150,13 +164,6 @@ pub extern "C" fn openttd_rust_file_to_saveload_set_mode(
         },
         fop,
     );
-}
-
-/// [`FileToSaveLoad::set`] for its C++ callers.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_file_to_saveload_set(file: &mut FileToSaveLoad, item: &FiosItem) {
-    file.set(item);
 }
 
 /// `_savegame_type`: type of savegame we are loading.
@@ -241,7 +248,7 @@ fn sl_error(error: SaveLoadError) -> Threw {
     if action() == SaveLoadAction::SLA_LOAD_CHECK {
         load_check_data(|data| {
             data.error = error.string;
-            data.error_msg = NativeVec::from_vec(error.extra_msg);
+            data.error_msg = error.extra_msg;
         });
     } else {
         last_error(|last| *last = error);
@@ -967,6 +974,16 @@ pub(crate) fn save_game(filename: &[u8], sb: Subdirectory, threaded: bool) -> Sa
     )
 }
 
+/// `SaveOrLoad(filename, SLO_CHECK, dft, sb, threaded)`.
+pub fn save_or_load_check(
+    filename: &[u8],
+    dft: DetailedFileType,
+    sb: Subdirectory,
+    threaded: bool,
+) {
+    let _ = save_or_load(filename, Operation::Check, dft, sb, threaded);
+}
+
 /// [`save_or_load`] for the C++ callers, which save and preview alone.
 ///
 /// # Safety
@@ -1017,7 +1034,8 @@ pub fn do_exit_save() {
 }
 
 /// `GenerateDefaultSaveName`: get the default name for a savegame *or* screenshot.
-pub(crate) fn generate_default_save_name() -> Vec<u8> {
+#[must_use]
+pub fn generate_default_save_name() -> Vec<u8> {
     let s = services().shared();
     /* Check if we have a name for this map, which is the name of the first
      * available company. When there's no company available we'll use
@@ -1067,14 +1085,6 @@ pub(crate) fn generate_default_save_name() -> Vec<u8> {
     let mut filename = get_string_with_params(name, &mut params);
     sanitize_filename(&mut filename);
     filename
-}
-
-/// [`generate_default_save_name`] for its C++ callers.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_generate_default_save_name(sink: Sink, target: *mut c_void) {
-    let name = generate_default_save_name();
-    sink(target, name.as_ptr(), name.len());
 }
 
 /// What the tests of the callers set.

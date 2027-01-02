@@ -218,44 +218,6 @@ crate::abi::shared_records! {
         /// `AllocatePtr(size)` of the context: memory for a sprite of `size` bytes.
         pub allocate: extern "C" fn(*mut c_void, usize) -> *mut c_void,
     }
-    /// A C++ `SpriteEncoder`, which encodes into the memory of a C++ allocator. Only the console
-    /// fixture of the sprite cache (`sprite-cache-console.cpp`) has one.
-    #[derive(Debug)]
-    "OpenTTDSpriteEncoder" ["spriteloader"] => pub struct NativeSpriteEncoder {
-        /// The encoder.
-        pub context: *mut c_void,
-        /// `Encode` of the context, of a `SpriteCollection` into a `Sprite`.
-        pub encode: extern "C" fn(
-            *mut c_void,
-            SpriteType,
-            *const c_void,
-            *mut SpriteAllocator,
-        ) -> *mut c_void,
-        /// `GetSpriteAlignment()` of the context.
-        pub sprite_alignment: u32,
-        /// `Is32BppSupported()` of the context.
-        pub is_32bpp_supported: bool,
-    }
-}
-
-impl SpriteEncoder for NativeSpriteEncoder {
-    fn is_32bpp_supported(&self) -> bool {
-        self.is_32bpp_supported
-    }
-
-    fn encode(
-        &self,
-        sprite_type: SpriteType,
-        sprite: &SpriteCollection,
-        allocator: &mut SpriteAllocator,
-    ) -> *mut CachedSprite {
-        let sprite = std::ptr::from_ref(sprite).cast();
-        (self.encode)(self.context, sprite_type, sprite, allocator).cast()
-    }
-
-    fn sprite_alignment(&self) -> u32 {
-        self.sprite_alignment
-    }
 }
 
 impl SpriteAllocator {
@@ -296,16 +258,6 @@ pub trait SpriteEncoder {
     fn sprite_alignment(&self) -> u32 {
         0
     }
-}
-
-/// `SpriteLoader::Sprite::AllocateData` for the font files, which are C++.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_sprite_allocate_data(
-    zoom: ZoomLevel,
-    size: usize,
-) -> *mut CommonPixel {
-    zero_allocate(zoom, size)
 }
 
 crate::abi::layouts! {

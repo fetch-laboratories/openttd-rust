@@ -6,7 +6,6 @@
 #include "vehicle_ffi.h"
 #include "vehicle_scheduler_table.h"
 #include "linkgraph_schedule_ffi.h"
-#include "../fios.h"
 #include "../saveload/saveload.h"
 #include "station_service_ffi.h"
 #include "vehicle_visits_ffi.h"
@@ -41,8 +40,6 @@ extern "C++" inline bool openttd_rust_session_game_loop(const OpenTTDSessionServ
 [[noreturn]]
 void openttd_rust_fatal_error(OpenTTDByteSpan message);
 void openttd_rust_open_browser(OpenTTDByteSpan url);
-[[noreturn]]
-void openttd_rust_user_error(OpenTTDByteSpan message);
 uint8_t openttd_rust_session_scan_abi(NewGRFScanCallback *);
 extern "C++" inline bool openttd_rust_session_scan(NewGRFScanCallback *a0) { return openttd_rust_session_scan_abi(a0) != 0; }
 }

@@ -80,15 +80,6 @@ use crate::window_func::{
 use crate::window_type::{WindowClass, WindowNumber};
 use crate::witness::{self, hit};
 
-/// `IntSettingDesc::GetRange`'s `{min, max}` result, for C++.
-#[repr(C)]
-pub struct Range {
-    /// The setting's minimum.
-    pub min: i32,
-    /// The setting's maximum.
-    pub max: u32,
-}
-
 crate::abi::service_table! {
     fn abi_service_table;
     /// What the setting callbacks and commands reach: the owners' tables, and the original
@@ -1090,9 +1081,4 @@ pub(crate) fn cmd_change_company_setting(
         let company = CompanyRef::get(services().company, current_company());
         sd.change_int_value(company.settings().cast(), value);
     }
-}
-
-crate::abi::layouts! {
-    fn abi_layout;
-    "OpenTTDSettingRange" ["settings"] => Range { min, max, };
 }

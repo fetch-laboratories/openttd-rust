@@ -164,7 +164,7 @@
 //! static SELL_ALL: QueryCallback = QueryCallback(|w, confirmed| {
 //!     if confirmed { sell_all(w); }
 //! });
-//! show_query(caption, message, Some(w), Some(QueryCallbackProc::Rust(&SELL_ALL)), false);
+//! show_query(caption, message, Some(w), Some(&SELL_ALL), false);
 //! ```
 //!
 //! Both open a window, so no closure may call them. The answer comes in a later callback: keep what

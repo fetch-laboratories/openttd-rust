@@ -5,10 +5,10 @@
 # on a client are longer. They are not listed, since each takes minutes and has found nothing.
 commands-play-1
 draw-32bpp-sse4-anim
-fonts
+draw-8bpp-simple
 newgrf-profile
 script-host-reload
-text-layout
+base-sets
 newgrf-loading-bindings
 orders-client-restore
 companies-acquire

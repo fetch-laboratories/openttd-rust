@@ -10,7 +10,6 @@
 #include "../stdafx.h"
 #include "../hotkeys.h"
 #include "../strings_func.h"
-#include "../tilehighlight_func.h"
 #include "../tilehighlight_type.h"
 #include "../vehicle_base.h"
 #include "../viewport_type.h"

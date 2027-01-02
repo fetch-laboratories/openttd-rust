@@ -12,7 +12,6 @@
 
 #include "saveload_error.hpp"
 #include "../fileio_type.h"
-#include "../fios.h"
 #include "../rust/rust_vector.h"
 #include "../rust/saveload_ffi.h"
 
@@ -26,12 +25,9 @@ enum SaveOrLoadResult : uint8_t {
 /** Deals with the type of the savegame, independent of extension; Rust's record (saveload/control.rs). */
 struct FileToSaveLoad : OpenTTDFileToSaveLoad {
 	void SetMode(const FiosType &ft, SaveLoadOperation fop = SLO_LOAD) { openttd_rust_file_to_saveload_set_mode(this, ft.abstract, ft.detailed, fop); }
-	void Set(const FiosItem &item) { openttd_rust_file_to_saveload_set(this, &item); }
 };
 
 extern "C" FileToSaveLoad _file_to_saveload; ///< File to save or load in the openttd loop.
-
-std::string GenerateDefaultSaveName();
 
 /**
  * Save a game, or load a savegame for checking and/or preview. Only Rust loads a game.

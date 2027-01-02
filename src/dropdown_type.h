@@ -21,7 +21,6 @@
 #include "abi-record-dropdown.h"
 extern "C" {
 /* The items of a list are given up to Rust. */
-void OPENTTD_RUST_CALL openttd_rust_show_drop_down_list(OpenTTDWindow *w, const OpenTTDDropDownItems *items, int32_t selected, int32_t button, uint32_t width, uint8_t options);
 void OPENTTD_RUST_CALL openttd_rust_show_drop_down_list_at(OpenTTDWindow *w, const OpenTTDDropDownItems *items, int32_t selected, int32_t button, const Rect *wi_rect, uint8_t wi_colour, uint8_t options);
 }
 
@@ -66,7 +65,5 @@ enum class DropDownOption : uint8_t {
 using DropDownOptions = EnumBitSet<DropDownOption, uint8_t>;
 
 void ShowDropDownListAt(Window *w, DropDownList &&list, int selected, WidgetID button, Rect wi_rect, Colours wi_colour, DropDownOptions options = {});
-
-void ShowDropDownList(Window *w, DropDownList &&list, int selected, WidgetID button, uint width = 0, DropDownOptions options = {});
 
 #endif /* DROPDOWN_TYPE_H */

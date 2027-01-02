@@ -2689,163 +2689,57 @@ class CoordinatorProtocolWatchTests(unittest.TestCase):
             )
         )
 
-    def test_look_reports_early_client_exit_promptly(self) -> None:
-        from simulation import coordinator_protocol as cp
-
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            job = simulate.Job({}, {}, root, 10, {})
-
-            # Case 1: client exits before reaching await 0 (production look() path).
-            def exit_before_await(*_args: object, **_kwargs: object) -> dict[str, Any]:
-                time.sleep(0.03)
-                return {
-                    "exit": 1,
-                    "log": [self.CAPTURED_EARLY_EXIT_DRIVER, ""],
-                }
-
-            started = time.monotonic()
-            with (
-                patch.object(cp.core, "run_game", side_effect=exit_before_await),
-                self.assertRaises(cp.ConnectFailure) as raised,
-            ):
-                cp.look(
-                    cast(Any, {"name": cp.NAME}),
-                    root / "bin",
-                    root,
-                    root / "early-await/session",
-                    job,
-                )
-            self.assertLess(time.monotonic() - started, 2.0)
-            self.assertIn(self.CAPTURED_EARLY_EXIT_DRIVER, str(raised.exception))
-            self.assertIn("exit 1", str(raised.exception))
-
-            # Case 2: client reaches await 0 then exits after earlier expected refusals;
-            # unscoped early exit must report the current tail, not stale earlier refusals.
-            def exit_before_connect(
-                _s: object,
-                _b: object,
-                _bd: object,
-                _folder: Path,
-                _timeout: int,
-                env: dict[str, str],
-                *_args: object,
-                **_kwargs: object,
-            ) -> dict[str, Any]:
-                (Path(env["CONTENT_PROBE_SIGNALS"]) / "awaits-0").touch()
-                time.sleep(0.04)
-                return {
-                    "exit": 2,
-                    "log": [
-                        "[2027-01-01 04:24:50] dbg: [net:9] Coordinator::SendConnectFailure(all, 1)",
-                        "[2027-01-01 04:24:50] dbg: [net:9] Coordinator::SendConnectFailure(all, 2)",
-                        "[2027-01-01 04:24:50] dbg: [net:9] Coordinator::SendConnectFailure(all, 3)",
-                        "[2027-01-01 04:24:50] dbg: [net:9] Stun::OnConnect(): family=10",
-                        self.CAPTURED_EARLY_EXIT_LOAD,
-                        "[2027-01-01 05:24:27] dbg: [net:3] Shutting down network",
-                    ],
-                }
-
-            started = time.monotonic()
-            with (
-                patch.object(cp.core, "run_game", side_effect=exit_before_connect),
-                self.assertRaises(cp.ConnectFailure) as raised,
-            ):
-                cp.look(
-                    cast(Any, {"name": cp.NAME}),
-                    root / "bin",
-                    root,
-                    root / "early-connect/session",
-                    job,
-                )
-            self.assertLess(time.monotonic() - started, 2.0)
-            self.assertIn(self.CAPTURED_EARLY_EXIT_LOAD, str(raised.exception))
-            self.assertNotIn("SendConnectFailure(all,", str(raised.exception))
-            self.assertIn("exit 2", str(raised.exception))
-
-            # Peer-side early exit also unblocks Network.accept immediately.
-            network = cp.Network()
-            try:
-                peer = self.fake_peer()
-
-                def exit_peer() -> None:
-                    with peer.condition:
-                        peer.ended = True
-                        peer.condition.notify_all()
-
-                threading.Timer(0.03, exit_peer).start()
-                started = time.monotonic()
-                with self.assertRaises(cp.ConnectFailure):
-                    network.accept(
-                        network.coordinator, "server/first", cp.AcceptWatch(peer=peer)
-                    )
-                self.assertLess(time.monotonic() - started, 1.0)
-            finally:
-                network.close()
-
-    def test_look_attaches_client_log_diagnostic_on_non_collision_failure(
+    def test_peer_early_exit_unblocks_network_accept_and_revision_masking(
         self,
     ) -> None:
-        import socket
-
+        from simulation import content_protocol as content
         from simulation import coordinator_protocol as cp
 
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            job = simulate.Job({}, {}, root, 10, {})
+        # Peer-side early exit unblocks Network.accept immediately.
+        network = cp.Network()
+        try:
+            peer = self.fake_peer()
 
-            def fail_direct_connect(
-                _s: object,
-                _b: object,
-                _bd: object,
-                _folder: Path,
-                _timeout: int,
-                env: dict[str, str],
-                *_args: object,
-                **_kwargs: object,
-            ) -> dict[str, Any]:
-                signals = Path(env["CONTENT_PROBE_SIGNALS"])
-                (signals / "awaits-0").touch()
-                host, port_text = env["OTTD_COORDINATOR_CS"].rsplit(":", 1)
-                with socket.create_connection(
-                    (host, int(port_text)), timeout=2.0
-                ) as sock:
-                    sock.settimeout(2.0)
-                    sock.sendall(
-                        self.frame(
-                            cp.u8(cp.CLIENT_CONNECT) + cp.u8(6) + cp.text("+direct")
-                        )
-                    )
-                    # Receive GC_CONNECTING and GC_DIRECT_CONNECT, then reply CONNECT_FAILED.
-                    sock.recv(4096)
-                    sock.sendall(self.frame(cp.failure("direct", 1)))
-                    deadline = time.monotonic() + 2.0
-                    while (
-                        not (signals / "given-up").exists()
-                        and time.monotonic() < deadline
-                    ):
-                        time.sleep(0.01)
-                return {
-                    "exit": 0,
-                    "log": list(self.CAPTURED_DIRECT_REFUSAL),
-                }
+            def exit_peer() -> None:
+                with peer.condition:
+                    peer.ended = True
+                    peer.condition.notify_all()
 
+            threading.Timer(0.03, exit_peer).start()
             started = time.monotonic()
-            with (
-                patch.object(cp.core, "run_game", side_effect=fail_direct_connect),
-                self.assertRaises(cp.ConnectFailure) as raised,
-            ):
-                cp.look(
-                    cast(Any, {"name": cp.NAME}),
-                    root / "bin",
-                    root,
-                    root / "direct-fail/session",
-                    job,
+            with self.assertRaises(cp.ConnectFailure):
+                network.accept(
+                    network.coordinator, "server/first", cp.AcceptWatch(peer=peer)
                 )
-            self.assertLess(time.monotonic() - started, 2.0)
-            self.assertNotIsInstance(raised.exception, cp.PortCollision)
-            self.assertIn(self.CAPTURED_DIRECT_REFUSAL[1], str(raised.exception))
-            self.assertIn(self.CAPTURED_DIRECT_REFUSAL[2], str(raised.exception))
+            self.assertLess(time.monotonic() - started, 1.0)
+        finally:
+            network.close()
+
+        # Revision masking keeps SERVER_UPDATE and SERVER_GAME_INFO equal across builds
+        # while preserving NST_GRFID_MD5_NAME before `<revision>`.
+        ref_info = content.GameInfo(7, revision=b"15.3").encode()
+        cand_info = content.GameInfo(7, revision=b"20270102-rust-g0123456789").encode()
+        ref_update = cp.packet_line(
+            cp.u8(cp.SERVER_UPDATE) + cp.u8(6) + ref_info, "server/first"
+        )
+        cand_update = cp.packet_line(
+            cp.u8(cp.SERVER_UPDATE) + cp.u8(6) + cand_info, "server/first"
+        )
+        self.assertEqual(ref_update, cand_update)
+        self.assertIn("<revision>", ref_update)
+        self.assertEqual(
+            ref_update[len("3 06" + "07") + 16 :][:2],
+            f"{cp.NST_GRFID_MD5_NAME:02x}",
+        )
+        self.assertEqual(
+            cp.packet_line(cp.u8(cp.SERVER_GAME_INFO) + ref_info, "server/direct"),
+            cp.packet_line(cp.u8(cp.SERVER_GAME_INFO) + cand_info, "server/direct"),
+        )
+        join_connect = cp.u8(cp.CLIENT_CONNECT) + cp.u8(6) + cp.text("+served")
+        self.assertEqual(
+            cp.packet_line(join_connect, "joiner"),
+            f"{cp.CLIENT_CONNECT} {join_connect[1:].hex()}",
+        )
 
     def test_retry_bounds_fresh_folders_and_cleanup_gate(self) -> None:
         from simulation import coordinator_protocol as cp
@@ -2899,39 +2793,202 @@ class CoordinatorProtocolWatchTests(unittest.TestCase):
             ):
                 cp.serve(root / "bin", root / "sess3", 10, {})
 
-            # look() uses fresh attempt folders and bounds retries to MAX_COLLISION_RETRIES.
-            look_attempts: list[tuple[str, str]] = []
 
-            def always_collide(
-                _s: object,
-                _b: object,
-                _bd: object,
-                dirs: tuple[Path, Path],
-                _j: object,
-            ) -> dict[str, Any]:
-                folder, signals = dirs
-                look_attempts.append((folder.name, signals.name))
-                raise cp.PortCollision("still colliding")
+class NetPreloadIntegrationTests(unittest.TestCase):
+    """Exercise the built `libopenttd_net_preload.so` exports under `LD_PRELOAD`."""
 
-            with (
-                patch.object(cp, "_look_once", side_effect=always_collide),
-                self.assertRaises(cp.PortCollision),
-            ):
-                cp.look(
-                    cast(Any, {}),
-                    root / "bin",
-                    root,
-                    root / "client/session",
-                    cast(Any, None),
-                )
-            self.assertEqual(
-                look_attempts,
-                [
-                    ("attempt-0", "attempt-0"),
-                    ("attempt-1", "attempt-1"),
-                    ("attempt-2", "attempt-2"),
-                ],
+    @unittest.skipUnless(sys.platform == "linux", "LD_PRELOAD test is Linux-only")
+    def test_built_preload_shifted_clock_timeout_and_game_thread_ordering(self) -> None:
+        import struct
+
+        from simulation import preload
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            so_path = preload.library(
+                preload.NET_PRELOAD_SOURCE,
+                "openttd_net_preload",
+                root / "preload",
+                dict(os.environ),
             )
+            clock_file = root / "clock.bin"
+            # Shift CLOCK_MONOTONIC by +10 s so any Condvar/user-clock leak would
+            # stretch the 2 s resolver timeout past 10 s instead of expiring at ~2 s.
+            clock_file.write_bytes(struct.pack("<q", 10))
+            env = {
+                **os.environ,
+                "LD_PRELOAD": str(so_path),
+                "OPENTTD_NET_LOOPBACK": "1",
+                "OPENTTD_NET_CLOCK_FILE": str(clock_file),
+            }
+
+            expiry_script = """
+import ctypes, json, socket, threading
+
+class TimeSpec(ctypes.Structure):
+    _fields_ = [("tv_sec", ctypes.c_long), ("tv_nsec", ctypes.c_long)]
+
+libc = ctypes.CDLL(None)
+libc.pthread_self.restype = ctypes.c_ulong
+libc.pthread_setname_np.argtypes = [ctypes.c_ulong, ctypes.c_char_p]
+libc.clock_gettime.argtypes = [ctypes.c_int, ctypes.POINTER(TimeSpec)]
+
+game_ready = threading.Event()
+stop_game = threading.Event()
+
+def game_worker():
+    libc.pthread_setname_np(libc.pthread_self(), b"ottd:game")
+    game_ready.set()
+    stop_game.wait()
+
+gt = threading.Thread(target=game_worker)
+gt.start()
+game_ready.wait()
+
+ts = TimeSpec()
+assert libc.clock_gettime(1, ctypes.byref(ts)) == 0
+shifted = ts.tv_sec + ts.tv_nsec / 1e9
+
+hosts = []
+def resolver_worker():
+    libc.pthread_setname_np(libc.pthread_self(), b"ottd:resolve")
+    infos = socket.getaddrinfo("localhost", 80, socket.AF_UNSPEC, socket.SOCK_STREAM)
+    hosts.extend(info[4][0] for info in infos)
+
+rt = threading.Thread(target=resolver_worker)
+rt.start()
+rt.join()
+stop_game.set()
+gt.join()
+print(json.dumps({"shifted": shifted, "hosts": hosts}))
+"""
+            started = time.monotonic()
+            proc = subprocess.run(
+                [sys.executable, "-c", expiry_script],
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=15,
+                check=True,
+            )
+            elapsed = time.monotonic() - started
+            data = json.loads(proc.stdout)
+            # Clock interposition shifted CLOCK_MONOTONIC by +10 s, yet the resolver
+            # expired on the unshifted kernel 2 s deadline (not ~12 s).
+            self.assertGreaterEqual(data["shifted"] - started, 8.0)
+            self.assertGreaterEqual(elapsed, 1.8)
+            self.assertLess(elapsed, 4.5)
+            self.assertIn("RESOLVE expired", proc.stderr)
+            self.assertEqual(data["hosts"], ["::1", "127.0.0.1"])
+
+            ordering_script = """
+import ctypes, json, socket, threading, time
+
+class TimeSpec(ctypes.Structure):
+    _fields_ = [("tv_sec", ctypes.c_long), ("tv_nsec", ctypes.c_long)]
+
+libc = ctypes.CDLL(None)
+libc.pthread_self.restype = ctypes.c_ulong
+libc.pthread_setname_np.argtypes = [ctypes.c_ulong, ctypes.c_char_p]
+libc.clock_gettime.argtypes = [ctypes.c_int, ctypes.POINTER(TimeSpec)]
+
+game_ready = threading.Event()
+turn_now = threading.Event()
+resolver_started = threading.Event()
+resolver_done = threading.Event()
+hosts = []
+
+def game_worker():
+    libc.pthread_setname_np(libc.pthread_self(), b"ottd:game")
+    game_ready.set()
+    turn_now.wait()
+    ts = TimeSpec()
+    while not resolver_done.is_set():
+        assert libc.clock_gettime(1, ctypes.byref(ts)) == 0
+        time.sleep(0.01)
+
+def resolver_worker():
+    libc.pthread_setname_np(libc.pthread_self(), b"ottd:resolve")
+    resolver_started.set()
+    infos = socket.getaddrinfo("localhost", 80, socket.AF_UNSPEC, socket.SOCK_STREAM)
+    hosts.extend(info[4][0] for info in infos)
+    resolver_done.set()
+
+gt = threading.Thread(target=game_worker)
+gt.start()
+game_ready.wait()
+
+rt = threading.Thread(target=resolver_worker)
+rt.start()
+resolver_started.wait()
+
+# Display/main thread reads CLOCK_MONOTONIC repeatedly while ottd:game is idle;
+# it must NOT release the resolver barrier.
+ts = TimeSpec()
+for _ in range(12):
+    assert libc.clock_gettime(1, ctypes.byref(ts)) == 0
+    time.sleep(0.02)
+released_by_display = resolver_done.is_set()
+
+# Now let ottd:game take a single clock_gettime turn; resolver must release at once.
+turn_now.set()
+released_by_game = resolver_done.wait(1.0)
+gt.join()
+rt.join()
+print(json.dumps({
+    "released_by_display": released_by_display,
+    "released_by_game": released_by_game,
+    "hosts": hosts,
+}))
+"""
+            proc2 = subprocess.run(
+                [sys.executable, "-c", ordering_script],
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=15,
+                check=True,
+            )
+            data2 = json.loads(proc2.stdout)
+            self.assertFalse(data2["released_by_display"])
+            self.assertTrue(data2["released_by_game"])
+            self.assertEqual(data2["hosts"], ["::1", "127.0.0.1"])
+            self.assertIn("RESOLVE ordered", proc2.stderr)
+            self.assertNotIn("RESOLVE expired", proc2.stderr)
+
+    def test_content_protocol_dedicated_port_binds_dedicated_host_tcp_and_udp(
+        self,
+    ) -> None:
+        import socket
+
+        from simulation import content_protocol as content
+
+        port = content._free_dedicated_port()
+        with (
+            socket.socket(socket.AF_INET, socket.SOCK_STREAM) as tcp,
+            socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as udp,
+        ):
+            tcp.bind((content.DEDICATED_HOST, port))
+            udp.bind((content.DEDICATED_HOST, port))
+        self.assertNotEqual(content.DEDICATED_HOST, "127.0.0.1")
+
+        # Deterministic check that a port already in `avoid` (e.g. `ctx.ports`) is skipped.
+        real_socket = socket.socket
+        collided = False
+
+        class _CollidingOnce(real_socket):
+            def getsockname(self) -> tuple[str, int]:
+                nonlocal collided
+                host, sock_port = super().getsockname()[:2]
+                if self.type == socket.SOCK_STREAM and not collided:
+                    collided = True
+                    return (host, 54321)
+                return (host, int(sock_port))
+
+        with patch.object(content.socket, "socket", _CollidingOnce):
+            picked = content._free_dedicated_port({54321})
+        self.assertTrue(collided)
+        self.assertNotEqual(picked, 54321)
 
 
 if __name__ == "__main__":

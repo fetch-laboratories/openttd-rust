@@ -871,9 +871,7 @@ impl SpecialMouseMode {
     pub const WSM_DRAGGING: Self = Self(4);
 }
 
-/// `_special_mouse_mode`: mode of the mouse, which C++ reads.
-#[expect(unsafe_code, reason = "exports the storage under its C++ name")]
-#[unsafe(export_name = "_special_mouse_mode")]
+/// `_special_mouse_mode`: mode of the mouse.
 static SPECIAL_MOUSE_MODE: GameState<SpecialMouseMode> = GameState::new(SpecialMouseMode::WSM_NONE);
 
 /// `_special_mouse_mode`.
@@ -1800,26 +1798,6 @@ impl WindowRef {
 #[expect(unsafe_code, reason = "export")]
 pub unsafe extern "C" fn openttd_rust_window_system_bind(services: *const Services) {
     SERVICES.exchange(services);
-}
-
-/// `DrawFrameRect`.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "export")]
-pub extern "C" fn openttd_rust_draw_frame_rect(
-    left: i32,
-    top: i32,
-    right: i32,
-    bottom: i32,
-    colour: Colours,
-    flags: FrameFlags,
-) {
-    let r = Rect {
-        left,
-        top,
-        right,
-        bottom,
-    };
-    draw_frame_rect(r, colour, flags);
 }
 
 /// The constructor of `Window`: write the record and put the window in front of all others.

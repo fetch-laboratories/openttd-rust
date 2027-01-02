@@ -623,10 +623,8 @@ impl<'a> Ctx<'a> {
                 .mark_canals_and_rivers_around_dirty(tile - delta);
             self.flood()
                 .mark_canals_and_rivers_around_dirty(tile + delta);
-            self.water
-                .invalidate_water_region(self.shared, tile - delta);
-            self.water
-                .invalidate_water_region(self.shared, tile + delta);
+            crate::water::WaterServices::invalidate_water_region(self.shared, tile - delta);
+            crate::water::WaterServices::invalidate_water_region(self.shared, tile + delta);
         }
         cost.add_cost(crate::company::price(Price::PR_BUILD_LOCK));
     }

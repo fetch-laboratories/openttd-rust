@@ -92,15 +92,13 @@ static SEARCHPATHS: GameState<[Vec<u8>; Searchpath::NUM_SEARCHPATHS]> =
 #[expect(unsafe_code, reason = "a static C++ reads by its symbol")]
 static VALID_SEARCHPATHS: GameState<NativeVec<Searchpath>> = GameState::new(NativeVec::new());
 
-/// `_personal_dir`: custom directory for personal settings, saves, newgrf, etc. C++ reads it in
-/// place, a crash handler included.
-#[unsafe(export_name = "_personal_dir")]
-#[expect(unsafe_code, reason = "a static C++ reads by its symbol")]
+/// `_personal_dir`: custom directory for personal settings, saves, newgrf, etc.
 static PERSONAL_DIR: GameState<NativeVec<u8>> = GameState::new(NativeVec::new());
 
 /// `_personal_dir`.
 #[expect(unsafe_code, reason = "borrows a static that only the startup changes")]
-pub(crate) fn personal_dir() -> &'static [u8] {
+#[must_use]
+pub fn personal_dir() -> &'static [u8] {
     // SAFETY: The module's contract.
     unsafe { &*PERSONAL_DIR.get() }
 }
@@ -214,7 +212,8 @@ pub fn fio_get_directory(sp: Searchpath, subdir: Subdirectory) -> Vec<u8> {
 }
 
 /// `FioFindDirectory`: the first valid directory of `subdir`.
-pub(crate) fn fio_find_directory(subdir: Subdirectory) -> Vec<u8> {
+#[must_use]
+pub fn fio_find_directory(subdir: Subdirectory) -> Vec<u8> {
     // Find and return the first valid directory
     for sp in valid_searchpaths() {
         let ret = fio_get_directory(sp, subdir);
@@ -375,7 +374,8 @@ pub(crate) fn fio_create_directory(name: &[u8]) {
 
 /// `FioRemove`: remove a file, or as `std::filesystem::remove` an empty directory. Returns
 /// whether the file was removed.
-pub(crate) fn fio_remove(filename: &[u8]) -> bool {
+#[must_use]
+pub fn fio_remove(filename: &[u8]) -> bool {
     let path = ottd2fs(filename);
     let removed = std::fs::symlink_metadata(&path).and_then(|metadata| {
         if metadata.is_dir() {
@@ -547,28 +547,6 @@ pub extern "C" fn openttd_rust_fio_get_directory(
     target: *mut c_void,
 ) {
     sink_path(&fio_get_directory(sp, subdir), sink, target);
-}
-
-/// `FioFindDirectory`.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "export")]
-pub extern "C" fn openttd_rust_fio_find_directory(
-    subdir: Subdirectory,
-    sink: Sink,
-    target: *mut c_void,
-) {
-    sink_path(&fio_find_directory(subdir), sink, target);
-}
-
-/// `FioRemove`.
-///
-/// # Safety
-/// `filename` views live bytes.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "export over the caller's live bytes")]
-pub unsafe extern "C" fn openttd_rust_fio_remove(filename: ByteSpan) -> u8 {
-    // SAFETY: This function's contract.
-    u8::from(fio_remove(unsafe { filename.bytes() }))
 }
 
 /// `ReadFileToMem`: whether the file is in the memory `allocate(target, length)` gave, and its

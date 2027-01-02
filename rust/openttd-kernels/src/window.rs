@@ -47,8 +47,6 @@ use rust_window::assert_none_borrowed;
 
 /// `_focused_window`: window that currently has focus. The main purpose is to generate
 /// `FocusLost` events, not to give next window in z-order focus when a window is closed.
-#[expect(unsafe_code, reason = "exports the storage under its C++ name")]
-#[unsafe(export_name = "_focused_window")]
 static FOCUSED_WINDOW: GameState<NativeWindow> = GameState::new(NativeWindow::NULL);
 /// `_mouseover_last_w`: window of the last `OnMouseOver` event.
 static MOUSEOVER_LAST_W: GameState<NativeWindow> = GameState::new(NativeWindow::NULL);

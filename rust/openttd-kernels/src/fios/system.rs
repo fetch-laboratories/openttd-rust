@@ -30,7 +30,6 @@ pub(super) const fn fios_get_drives(_: &mut FiosItems) {}
 #[expect(unsafe_code, reason = "a system call over a local buffer")]
 pub(super) fn fios_get_drives(file_list: &mut FiosItems) {
     use crate::fileio_type::FiosType;
-    use crate::industrytype::NativeVec;
     use crate::table::strings::STR_JUST_RAW_STRING;
     use windows_sys::Win32::Storage::FileSystem::GetLogicalDriveStringsW;
 
@@ -48,7 +47,7 @@ pub(super) fn fios_get_drives(file_list: &mut FiosItems) {
             r#type: FiosType::FIOS_TYPE_DRIVE,
             mtime: 0,
             title: super::encoded(STR_JUST_RAW_STRING, &name),
-            name: NativeVec::from_vec(name.to_vec()),
+            name: name.to_vec(),
         });
     }
 }
@@ -85,7 +84,8 @@ fn widen(number: impl Into<u64>) -> u64 {
 /// `FiosGetDiskFreeSpace`: the free bytes where `path` is, if the system knows.
 #[cfg(unix)]
 #[expect(unsafe_code, reason = "a system call over a local string and record")]
-pub(super) fn fios_get_disk_free_space(path: &[u8]) -> Option<u64> {
+#[must_use]
+pub fn fios_get_disk_free_space(path: &[u8]) -> Option<u64> {
     let path = crate::stdio::c_string(path);
     let mut s = std::mem::MaybeUninit::<libc::statvfs>::uninit();
     // SAFETY: The module's contract.
@@ -100,7 +100,8 @@ pub(super) fn fios_get_disk_free_space(path: &[u8]) -> Option<u64> {
 /// `FiosGetDiskFreeSpace`: the free bytes where `path` is, if the system knows.
 #[cfg(windows)]
 #[expect(unsafe_code, reason = "a system call over a local string and number")]
-pub(super) fn fios_get_disk_free_space(path: &[u8]) -> Option<u64> {
+#[must_use]
+pub fn fios_get_disk_free_space(path: &[u8]) -> Option<u64> {
     use std::ptr::null_mut;
     use windows_sys::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
 

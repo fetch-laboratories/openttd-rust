@@ -16,9 +16,7 @@ enum class OpenTTDBaseSetKind : uint8_t {
 extern "C" {
 int32_t openttd_rust_base_media_get_index_of_used_set(uint8_t kind);
 int32_t openttd_rust_base_media_get_num_sets(uint8_t kind);
-/** The record at the start of the kind's set, which is never freed; so for the used set, which may be null. */
+/** The record at the start of the kind's set, which is never freed. */
 const OpenTTDBaseSet *openttd_rust_base_media_get_set(uint8_t kind, int32_t index);
-const OpenTTDBaseSet *openttd_rust_base_media_get_used_set(uint8_t kind);
-uint8_t openttd_rust_base_media_set_set(uint8_t kind, const OpenTTDBaseSet *set);
 }
 #endif /* RUST_BASE_MEDIA_FFI_H */

@@ -23,7 +23,6 @@
 #include "timer/timer_game_calendar.h"
 #include "vehicle_func.h"
 #include "sound_func.h"
-#include "cheat_type.h"
 #include "company_base.h"
 #include "newgrf_railtype.h"
 #include "newgrf_roadtype.h"

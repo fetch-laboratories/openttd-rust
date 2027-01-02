@@ -10,10 +10,7 @@ use crate::industrytype::NativeVec;
 use crate::strings_type::EncodedString;
 use crate::window::installed::rust_windows;
 use crate::window_gui::WindowRef;
-use crate::window_openers::openers;
 use openttd_core::impl_enum_bitset;
-use std::ffi::c_void;
-use std::ptr::NonNull;
 
 /// `QueryStringFlag`: flags used in `ShowQueryString()` call.
 #[repr(transparent)]
@@ -38,58 +35,20 @@ pub struct QueryStringFlags(u8);
 impl_enum_bitset!(QueryStringFlags, QueryStringFlag, u8; EMPTY, set, test);
 
 /// What a question calls when it closes, with its parent and whether the player said yes. Its owner
-/// declares it in a `static`, as [`QueryCallbackProc`] tells two by their addresses.
+/// declares it in a `static`, as [`QueryCallback`] compares two by their addresses.
 #[derive(Debug)]
 pub struct QueryCallback(pub fn(WindowRef, bool));
 
-/// The address of a `QueryCallbackProc` of C++, which can be called.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct NativeQueryCallback(NonNull<c_void>);
-
-impl NativeQueryCallback {
-    /// The callback that C++ passes, or `None` for null.
-    ///
-    /// # Safety
-    /// `proc` is null, or the address of a function of the type `QueryCallbackProc`.
-    #[expect(unsafe_code, reason = "the caller vouches for the function's type")]
-    #[must_use]
-    pub const unsafe fn from_ptr(proc: *mut c_void) -> Option<Self> {
-        match NonNull::new(proc) {
-            Some(proc) => Some(Self(proc)),
-            None => None,
-        }
-    }
-}
-
-/// `QueryCallbackProc *`: callback procedure for the [`show_query`] method.
-#[derive(Clone, Copy, Debug)]
-pub enum QueryCallbackProc {
-    /// That of a C++ window.
-    Native(NativeQueryCallback),
-    /// That of a Rust window, or of the core.
-    Rust(&'static QueryCallback),
-}
-
-impl PartialEq for QueryCallbackProc {
+impl PartialEq for QueryCallback {
     fn eq(&self, other: &Self) -> bool {
-        match (*self, *other) {
-            (Self::Native(a), Self::Native(b)) => a == b,
-            (Self::Rust(a), Self::Rust(b)) => std::ptr::eq(a, b),
-            _ => false,
-        }
+        std::ptr::eq(self, other)
     }
 }
 
-impl QueryCallbackProc {
+impl QueryCallback {
     /// Call it.
-    pub fn call(self, parent: WindowRef, confirmed: bool) {
-        match self {
-            Self::Native(proc) => {
-                // `NativeQueryCallback::from_ptr` had a function of this type.
-                (openers().query_callback)(proc.0.as_ptr(), parent.as_ptr(), confirmed);
-            }
-            Self::Rust(callback) => (callback.0)(parent, confirmed),
-        }
+    pub fn call(&self, parent: WindowRef, confirmed: bool) {
+        (self.0)(parent, confirmed);
     }
 }
 
@@ -103,7 +62,7 @@ pub fn show_query(
     caption: EncodedString,
     message: EncodedString,
     parent: Option<WindowRef>,
-    callback: Option<QueryCallbackProc>,
+    callback: Option<&'static QueryCallback>,
     focus: bool,
 ) {
     (rust_windows().show_query)(caption, message, parent, callback, focus);

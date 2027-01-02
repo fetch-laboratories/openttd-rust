@@ -370,8 +370,7 @@ pub(crate) fn mx_initialize(rate: u32) {
     *music_stream = None; // rate may have changed, any music source is now invalid
 }
 
-/* Exports for the volume sliders and the sound console (mixer.h). They retire with their callers:
- * #1448 and #736. */
+/* Exports for the sound console (`mixer.h`), which retire with it (#1777). */
 
 /// [`mx_mix_samples`].
 ///

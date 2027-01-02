@@ -18,6 +18,4 @@ CommandCost CmdRenameDepot(DoCommandFlags flags, DepotID depot_id, const std::st
 
 DEF_CMD_TRAIT(CMD_RENAME_DEPOT, CmdRenameDepot, {}, CommandType::OtherManagement)
 
-void CcCloneVehicle(Commands cmd, const CommandCost &result, VehicleID veh_id);
-
 #endif /* DEPOT_CMD_H */

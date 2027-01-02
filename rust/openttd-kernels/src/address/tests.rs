@@ -2,11 +2,14 @@
 //! Tests of addresses against the original's answers, and of listening against `std::net`.
 
 use super::{
-    NetworkAddress, ServerAddress, SocketList, get_peer_address, get_sock_address, insert_or_assign,
+    AddrInfo, NetworkAddress, ServerAddress, SocketList, get_peer_address, get_sock_address,
+    insert_or_assign,
 };
 use crate::company_type::CompanyID;
 use crate::debug::tests::take;
-use crate::os_abstraction::system::{AF_INET, AF_INET6, AF_UNSPEC, SOCK_STREAM, sockaddr_in6};
+use crate::os_abstraction::system::{
+    AF_INET, AF_INET6, AF_UNSPEC, AI_ADDRCONFIG, AI_PASSIVE, SOCK_DGRAM, SOCK_STREAM, sockaddr_in6,
+};
 use crate::os_abstraction::{Socket, int_size_of};
 use std::io::ErrorKind;
 use std::net::{SocketAddr, TcpStream};
@@ -251,4 +254,229 @@ fn the_socket_list_is_ordered_by_socket() {
         .map(|entry| (entry.first.raw(), entry.second.get_port()))
         .collect();
     assert_eq!(elements, [(3, 2), (5, 4), (9, 3)]);
+}
+
+type NetmaskCase<'a> = (&'a [u8], &'a [(&'a [u8], bool)]);
+
+const IPV6_NETMASK_CASES: [NetmaskCase<'static>; 5] = [
+    (
+        b"::1",
+        &[
+            (b"::/1", true),
+            (b"::1", true),
+            (b"::/64", true),
+            (b"::/127", true),
+            (b"2001:db8::/32", false),
+            (b"2001:db8::/33", false),
+            (b"fe80::/10", false),
+            (b"8000::/1", false),
+            (b"1.2.3.4", false),
+        ],
+    ),
+    (
+        b"::1.2.3.4",
+        &[
+            (b"::/1", true),
+            (b"::1", false),
+            (b"::/64", true),
+            (b"::/127", false),
+            (b"2001:db8::/32", false),
+            (b"8000::/1", false),
+            (b"1.2.3.4", false),
+        ],
+    ),
+    (
+        b"2001:db8::ab",
+        &[
+            (b"::/1", true),
+            (b"::1", false),
+            (b"::/64", false),
+            (b"2001:db8::/32", true),
+            (b"2001:db8::/33", true),
+            (b"fe80::/10", false),
+            (b"8000::/1", false),
+            (b"1.2.3.4", false),
+        ],
+    ),
+    (
+        b"[::1]",
+        &[
+            (b"::/1", true),
+            (b"::1", true),
+            (b"::/64", true),
+            (b"::/127", true),
+            (b"8000::/1", false),
+            (b"1.2.3.4", false),
+        ],
+    ),
+    (
+        b"::ffff:1.2.3.4",
+        &[
+            (b"::/1", true),
+            (b"::1", false),
+            (b"::/64", true),
+            (b"fe80::/10", false),
+            (b"8000::/1", false),
+            (b"1.2.3.4", false),
+        ],
+    ),
+];
+
+/// IPv6 lookups, sockaddr round-trips, netmask checks, and an over-long label that is rejected
+/// without a name-server lookup (replaces retired `AddressLookups`).
+#[test]
+#[expect(unsafe_code, reason = "round-trips the test's own resolved sockaddr")]
+fn ipv6_lookups_and_netmasks_match_system_resolution() {
+    start();
+    for (host, masks) in IPV6_NETMASK_CASES {
+        let mut address = NetworkAddress::new(host, 80, AF_UNSPEC);
+        let length = address.get_address_length();
+        assert!(length > 0, "failed to resolve {}", text(host));
+        assert!(
+            address.is_family(AF_INET6),
+            "expected IPv6 for {}",
+            text(host)
+        );
+        let printed = address.get_address_as_string(true);
+        address.get_address();
+        // SAFETY: `bytes()` holds the resolved `sockaddr_storage` valid for `length` bytes.
+        let mut round_trip =
+            unsafe { NetworkAddress::from_sockaddr(address.bytes().as_ptr().cast(), length) };
+        assert_eq!(round_trip.get_address_as_string(true), printed);
+        for &(mask, expected) in masks {
+            assert_eq!(
+                address.is_in_netmask(mask),
+                expected,
+                "{} in {}",
+                text(host),
+                text(mask)
+            );
+        }
+    }
+
+    // Scoped link-local address depends on the platform's loopback interface name (`lo` on Linux).
+    let mut scoped = NetworkAddress::new(b"fe80::1%lo", 80, AF_UNSPEC);
+    let scoped_len = scoped.get_address_length();
+    if scoped_len > 0 {
+        assert!(scoped.is_family(AF_INET6));
+        assert!(scoped.is_in_netmask(b"fe80::/10"));
+        assert!(scoped.is_in_netmask(b"8000::/1"));
+        assert!(!scoped.is_in_netmask(b"::/1"));
+    }
+
+    // Over-long label (> 63 chars) must fail without a lookup.
+    let overlong = vec![b'x'; 70];
+    let mut unknown = NetworkAddress::new(&overlong, 80, AF_UNSPEC);
+    assert_eq!(unknown.get_address_length(), 0);
+    assert!(!unknown.is_family(AF_INET));
+}
+
+/// Independently probe whether the system resolves `::1` for `SOCK_DGRAM` under `OpenTTD`'s
+/// `AI_ADDRCONFIG | AI_PASSIVE` flags and can bind an IPv6 loopback UDP socket.
+fn ipv6_dgram_available() -> bool {
+    let resolved_v6 = AddrInfo::lookup(
+        Some(c"::1"),
+        c"0",
+        (AF_UNSPEC, SOCK_DGRAM, AI_ADDRCONFIG | AI_PASSIVE),
+    )
+    .is_ok_and(|ai| ai.iter().any(|node| node.ai_family == AF_INET6));
+    resolved_v6 && std::net::UdpSocket::bind("[::1]:0").is_ok()
+}
+
+/// Listening with `SOCK_DGRAM` deduplicates identical addresses, ignores unbindable and over-long
+/// hosts, sorts by socket descriptor, binds an ephemeral port, and sets `SO_REUSEPORT` /
+/// `IPV6_V6ONLY` (replaces retired `AddressListen(SOCK_DGRAM)`).
+#[test]
+#[cfg_attr(
+    unix,
+    expect(unsafe_code, reason = "reads socket options on the test's own sockets")
+)]
+fn dgram_listening_sockets_deduplicate_order_and_set_socket_options() {
+    start();
+    let has_ipv6 = ipv6_dgram_available();
+    let overlong = vec![b'x'; 70];
+    let mut sockets = SocketList::new();
+    for host in [
+        &b"127.0.0.1"[..],
+        b"127.0.0.1",
+        b"::1",
+        b"192.0.2.1",
+        overlong.as_slice(),
+    ] {
+        NetworkAddress::new(host, 0, AF_UNSPEC).listen(SOCK_DGRAM, &mut sockets);
+    }
+    assert!(!sockets.is_empty());
+    assert!(sockets.len() <= 2);
+
+    let mut last = Socket::INVALID_SOCKET;
+    let mut saw_ipv4 = false;
+    let mut saw_ipv6 = false;
+    for entry in &mut sockets {
+        let sock = entry.first;
+        if last != Socket::INVALID_SOCKET {
+            assert!(
+                sock.raw() > last.raw(),
+                "socket list not ordered by descriptor"
+            );
+        }
+        last = sock;
+
+        let mut bound = get_sock_address(sock);
+        assert_ne!(bound.get_port(), 0);
+        let family = entry.second.ss_family();
+        if family == AF_INET {
+            assert_eq!(bound.get_hostname(), b"127.0.0.1");
+            assert!(!saw_ipv4, "127.0.0.1 must not be bound twice");
+            saw_ipv4 = true;
+        } else {
+            assert_eq!(family, AF_INET6);
+            assert_eq!(bound.get_hostname(), b"::1");
+            assert!(!saw_ipv6, "::1 must not be bound twice");
+            saw_ipv6 = true;
+        }
+
+        #[cfg(unix)]
+        {
+            let mut reuse: libc::c_int = 0;
+            let mut len = libc::socklen_t::try_from(size_of::<libc::c_int>()).unwrap();
+            // SAFETY: Valid descriptor owned by this test; `reuse` and `len` are local.
+            let rc = unsafe {
+                libc::getsockopt(
+                    sock.raw(),
+                    libc::SOL_SOCKET,
+                    libc::SO_REUSEPORT,
+                    (&raw mut reuse).cast(),
+                    &raw mut len,
+                )
+            };
+            assert_eq!(rc, 0);
+            assert_ne!(reuse, 0);
+
+            if family == AF_INET6 {
+                let mut v6only: libc::c_int = 0;
+                let mut v6len = libc::socklen_t::try_from(size_of::<libc::c_int>()).unwrap();
+                // SAFETY: Valid IPv6 descriptor owned by this test.
+                let v6rc = unsafe {
+                    libc::getsockopt(
+                        sock.raw(),
+                        libc::IPPROTO_IPV6,
+                        libc::IPV6_V6ONLY,
+                        (&raw mut v6only).cast(),
+                        &raw mut v6len,
+                    )
+                };
+                assert_eq!(v6rc, 0);
+                assert_ne!(v6only, 0);
+            }
+        }
+    }
+    assert!(saw_ipv4);
+    assert_eq!(
+        saw_ipv6, has_ipv6,
+        "IPv6 datagram socket must be opened whenever ::1 is bindable"
+    );
+
+    for entry in &sockets {
+        entry.first.close();
+    }
 }
