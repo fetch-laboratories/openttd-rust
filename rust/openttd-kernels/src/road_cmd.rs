@@ -560,10 +560,6 @@ impl<'a> Ctx<'a> {
     fn map_size(&self) -> u32 {
         self.shared.map_size()
     }
-    /// `MayHaveRoad`.
-    fn may_have_road(&self, tile: TileIndex) -> bool {
-        self.world.may_have_road(tile)
-    }
     /// `MarkBridgeDirty`.
     fn mark_bridge_dirty(&self, tile: TileIndex) {
         crate::tunnelbridge::mark_bridge_dirty(self.shared, tile);
@@ -805,7 +801,7 @@ impl<'a> Ctx<'a> {
         } = args;
         native_assert!(self.world.assertions() => pieces != RoadBits::ROAD_NONE);
 
-        let existing_rt = if self.may_have_road(tile) {
+        let existing_rt = if self.world.may_have_road(tile) {
             self.world.get_road_type(tile, rtt)
         } else {
             RoadType::INVALID_ROADTYPE
@@ -1773,7 +1769,7 @@ impl<'a> Ctx<'a> {
     /// being connected directly by a second roadbit at the end of the road being built.
     fn can_connect_to_road(&self, mut tile: TileIndex, rt: RoadType, dir: DiagDirection) -> bool {
         tile += self.map().tile_offs_by_diag_dir(dir);
-        if !self.world.is_valid_tile(tile) || !self.may_have_road(tile) {
+        if !self.world.is_valid_tile(tile) || !self.world.may_have_road(tile) {
             return false;
         }
 
@@ -2226,7 +2222,7 @@ impl<'a> Ctx<'a> {
                 {
                     cost.set(0);
                     for rtt in ROADTRAMTYPES {
-                        if !self.may_have_road(tile)
+                        if !self.world.may_have_road(tile)
                             || self.world.get_road_type(tile, rtt) == RoadType::INVALID_ROADTYPE
                         {
                             continue;
@@ -2262,7 +2258,7 @@ impl<'a> Ctx<'a> {
                 /* Must iterate over the roadtypes in a reverse manner because
                  * tram tracks must be removed before the road bits. */
                 for rtt in [RoadTramType::RTT_TRAM, RoadTramType::RTT_ROAD] {
-                    if !self.may_have_road(tile)
+                    if !self.world.may_have_road(tile)
                         || self.world.get_road_type(tile, rtt) == RoadType::INVALID_ROADTYPE
                     {
                         continue;
@@ -2606,7 +2602,7 @@ impl<'a> Ctx<'a> {
             }
             'next: {
                 /* Is road present on tile? */
-                if !self.may_have_road(tile) {
+                if !self.world.may_have_road(tile) {
                     break 'next;
                 }
 
