@@ -128,12 +128,18 @@ pub struct RustWindows {
     pub show_company_finances: fn(CompanyID),
     /// `ShowDepotWindow`.
     pub show_depot_window: fn(TileIndex, VehicleType),
+    /// `ShowEndGameChart`.
+    pub show_end_game_chart: fn(),
     /// `ShowEnginePreviewWindow`.
     pub show_engine_preview_window: fn(EngineID),
     /// `ShowErrorMessage`.
     pub show_error_message: fn(WarningLevel, ErrorMessageData),
     /// `ShowFirstError`.
     pub show_first_error: fn(),
+    /// `ShowFramerateWindow`.
+    pub show_framerate_window: fn(),
+    /// `ShowGenerateWorldProgress`.
+    pub show_generate_world_progress: fn(),
     /// `ShowGoalQuestion`.
     pub show_goal_question: fn(u16, GoalQuestionType, u32, EncodedString),
     /// `ShowIndustryViewWindow`.
@@ -378,6 +384,12 @@ pub(crate) fn show_first_error() {
     (rust_windows().show_first_error)();
 }
 
+/// `ShowGenerateWorldProgress` (`genworld.h`): show the window where a user can follow the
+/// process of the map generation.
+pub(crate) fn show_generate_world_progress() {
+    (rust_windows().show_generate_world_progress)();
+}
+
 /// `ShowGoalQuestion` (`gui.h`): display a goal question. `id` is the window number to use, `type`
 /// the type of question, and `button_mask` the buttons to display.
 pub(crate) fn show_goal_question(
@@ -508,9 +520,19 @@ pub(crate) fn update_newgrf_scan_status(num: u32, name: Vec<u8>) {
     (rust_windows().update_newgrf_scan_status)(num, name);
 }
 
+/// `ShowEndGameChart` (`highscore_gui.cpp`): show the endgame victory screen.
+pub(crate) fn show_end_game_chart() {
+    (rust_windows().show_end_game_chart)();
+}
+
 /// `ShowEnginePreviewWindow`: offer an engine to the local company.
 pub(crate) fn show_engine_preview_window(engine: EngineID) {
     (rust_windows().show_engine_preview_window)(engine);
+}
+
+/// `ShowFramerateWindow` (`framerate_gui.cpp`): open the general framerate window.
+pub(crate) fn show_framerate_window() {
+    (rust_windows().show_framerate_window)();
 }
 
 /// No windows, for the tests of the core.
@@ -560,9 +582,12 @@ pub(crate) const NO_WINDOWS: RustWindows = RustWindows {
     show_company: |_| {},
     show_company_finances: |_| {},
     show_depot_window: |_, _| {},
+    show_end_game_chart: || {},
     show_engine_preview_window: |_| {},
     show_error_message: |_, _| {},
     show_first_error: || {},
+    show_framerate_window: || {},
+    show_generate_world_progress: || {},
     show_goal_question: |_, _, _, _| {},
     show_industry_view_window: |_| {},
     show_join_status_window: || {},

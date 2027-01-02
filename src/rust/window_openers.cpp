@@ -4,9 +4,7 @@
 #include "../ai/ai_gui.hpp"
 #include "../fios.h"
 #include "../game/game_gui.hpp"
-#include "../genworld.h"
 #include "../gui.h"
-#include "../highscore.h"
 #include "../house.h"
 #include "../industry_type.h"
 #include "../newgrf_config.h"
@@ -17,7 +15,6 @@
 #include "../textbuf_gui.h"
 #include "../town.h"
 #include "../vehicle_base.h"
-#include "../vehicle_gui.h"
 #include "../viewport_func.h"
 #include "../window_func.h"
 #include "../window_gui.h"
@@ -29,20 +26,14 @@ static const OpenTTDWindowOpeners _rust_window_openers{
 	.initialize_script_gui = []() noexcept { InitializeScriptGui(); },
 	.query_callback = [](void *proc, OpenTTDWindow *parent, bool confirmed) noexcept { reinterpret_cast<QueryCallbackProc *>(proc)(static_cast<Window *>(parent), confirmed); },
 	.show_ai_config_window = []() noexcept { ShowAIConfigWindow(); },
-	.show_create_scenario = []() noexcept { ShowCreateScenario(); },
 	.show_found_town_window = []() noexcept { ShowFoundTownWindow(); },
-	.show_generate_landscape = []() noexcept { ShowGenerateLandscape(); },
 	.show_gs_config_window = []() noexcept { ShowGSConfigWindow(); },
-	.show_highscore_table = []() noexcept { ShowHighscoreTable(); },
 	.show_industry_cargoes_window = [](uint8_t id) noexcept { ShowIndustryCargoesWindow(id); },
-	.show_orders_window = [](OpenTTDVehicle *v) noexcept { ShowOrdersWindow(Vehicle::FromRecord(v)); },
 	.show_save_load_dialog = [](uint8_t abstract_filetype, uint8_t fop) noexcept { ShowSaveLoadDialog(static_cast<AbstractFileType>(abstract_filetype), static_cast<SaveLoadOperation>(fop)); },
 	.show_script_debug_window = [](uint8_t show_company, bool new_window) noexcept { ShowScriptDebugWindow(CompanyID{show_company}, new_window); },
 	.show_subsidies_list = []() noexcept { ShowSubsidiesList(); },
 	.show_town_directory = []() noexcept { ShowTownDirectory(); },
 	.show_town_view_window = [](uint16_t town) noexcept { ShowTownViewWindow(TownID{town}); },
-	.start_new_game_without_gui = [](uint32_t seed) noexcept { StartNewGameWithoutGUI(seed); },
-	.start_scenario_editor = []() noexcept { StartScenarioEditor(); },
 };
 [[maybe_unused]] static const bool _rust_window_openers_bound = (openttd_rust_window_openers_bind(&_rust_window_openers), true);
 #include "abi-visit-OpenTTDWindowOpeners.hpp"

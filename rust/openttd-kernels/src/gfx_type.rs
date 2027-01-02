@@ -27,7 +27,7 @@ impl PaletteType {
 }
 
 /// `MILLISECONDS_PER_TICK`.
-pub(crate) const MILLISECONDS_PER_TICK: u32 = 27;
+pub const MILLISECONDS_PER_TICK: u32 = 27;
 
 /// `Support8bpp`: modes for 8bpp support.
 #[repr(transparent)]
@@ -264,7 +264,9 @@ pub struct PixelColour {
 
 impl PixelColour {
     /// `ToTextColour`.
-    pub(crate) const fn to_text_colour(self) -> TextColour {
+    /// `ToTextColour`: convert this palette colour to a [`TextColour`] with `TC_IS_PALETTE_COLOUR`.
+    #[must_use]
+    pub const fn to_text_colour(self) -> TextColour {
         TextColour(self.p as u16 | TextColour::TC_IS_PALETTE_COLOUR.0)
     }
 }

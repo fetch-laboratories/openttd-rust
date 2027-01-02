@@ -19,8 +19,8 @@
 //!     [`crate::openttd`]).
 //!   - Around the lock, the main thread reads `refresh_rate` and `_video_vsync`, accesses
 //!     `_screen` and its `dst_ptr`, the current blitter and its palette, and `OpenGLBackend`.
-//!   - While painting, the main thread records `PFE_VIDEO` under a dedicated lock when threaded
-//!     ([`crate::framerate_type`]), and the next draw tick publishes it under the game-state lock.
+//!   - While painting, the main thread records `PFE_VIDEO` directly under `VIDEO_PF_DATA`
+//!     ([`crate::framerate_type`]), publishing immediately without racing against the game thread.
 //! - The active driver pointer is published atomically in [`crate::driver`] so any thread (fatal
 //!   errors, crash handler) may query or stop it without taking a lock.
 
@@ -818,10 +818,6 @@ impl VideoDriverBase {
         not(openttd_dedicated),
         any(feature = "sdl2", windows, feature = "allegro")
     ))]
-    #[expect(
-        unsafe_code,
-        reason = "drains deferred PFE_VIDEO measurements while holding the game-state mutex"
-    )]
     pub(crate) fn tick_gui(&'static self, session: &Session<'_>, driver: &impl GuiTick) -> Outcome {
         if !self.is_game_threaded.get() && steady_clock_nanoseconds() >= self.next_game_tick.get() {
             self.game_loop_locked(session, false)?;
@@ -845,11 +841,6 @@ impl VideoDriverBase {
                 // Tell the game-thread to stop so we can have a go.
                 let _lock_wait = self.game_thread_wait_mutex.lock();
                 let _lock_state = self.game_state_mutex.lock();
-
-                // Publish deferred PFE_VIDEO measurements from the previous paint into `_pf_data`
-                // while holding the game-state lock, before any window or command reads it.
-                // SAFETY: Running on the main thread while `_lock_state` holds `game_state_mutex`.
-                unsafe { crate::framerate_type::process_pending_video_measurements() };
 
                 // Keep the interactive randomizer a bit more random by requesting
                 // new values when-ever we can.
@@ -959,13 +950,6 @@ pub(crate) fn disable_msvc_assert_dialog() {
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_video_driver_has_instance() -> u8 {
     has_instance().into()
-}
-
-/// `VideoDriver::GameLoopPause`, for `genworld_gui.cpp`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_video_driver_game_loop_pause() {
-    instance().game_loop_pause();
 }
 
 /// Send wrapper for a raw pointer handed from a native fixture to the main-thread queue.

@@ -11,9 +11,7 @@
 //! The safety contract is that of `window_gui.rs`: each window is alive.
 
 use super::list::delete_closed_windows;
-use super::opening::{
-    bring_window_to_front_by_id, close_all_non_vital_windows, re_init_all_windows,
-};
+use super::opening::{bring_window_to_front_by_id, re_init_all_windows};
 use super::placing::resize_window;
 use crate::company_type::CompanyID;
 use crate::geometry_type::Point;
@@ -21,8 +19,7 @@ use crate::gfx_type::TextColour;
 use crate::services::ByteSpan;
 use crate::window_func::{
     close_company_windows, close_window_by_class, close_window_by_id, find_window_by_class,
-    find_window_by_id, get_main_window, hide_vital_windows, invalidate_window_classes_data,
-    invalidate_window_data, set_window_dirty,
+    find_window_by_id, get_main_window, invalidate_window_classes_data, invalidate_window_data,
 };
 use crate::window_gui::{NativeWindow, WindowRecord, WindowRef};
 use crate::window_type::{EventState, WidgetID, WindowClass, WindowNumber};
@@ -81,13 +78,6 @@ pub extern "C" fn openttd_rust_get_main_window() -> NativeWindow {
     NativeWindow::from_window(Some(get_main_window()))
 }
 
-/// `HideVitalWindows`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_hide_vital_windows() {
-    hide_vital_windows();
-}
-
 /// `InvalidateWindowClassesData`.
 #[expect(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
@@ -109,13 +99,6 @@ pub extern "C" fn openttd_rust_invalidate_window_data(
     gui_scope: bool,
 ) {
     invalidate_window_data(cls, WindowNumber::from_base(number), data, gui_scope);
-}
-
-/// `SetWindowDirty`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_set_window_dirty(cls: WindowClass, number: i32) {
-    set_window_dirty(cls, WindowNumber::from_base(number));
 }
 
 /// `Window::CloseChildWindows`.
@@ -289,13 +272,6 @@ pub extern "C" fn openttd_rust_bring_window_to_front_by_id(
         cls,
         WindowNumber::from_base(number),
     ))
-}
-
-/// `CloseAllNonVitalWindows`.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "export")]
-pub extern "C" fn openttd_rust_close_all_non_vital_windows() {
-    close_all_non_vital_windows();
 }
 
 /// `ReInitAllWindows`.

@@ -65,7 +65,9 @@ from . import (
     objective_records,
     preload,
     savegame,
+    sound,
     text_files,
+    world_specs,
 )
 from . import (
     screenshots as screenshot_tools,
@@ -572,6 +574,9 @@ class Script:
     # Whether `clock_gettime(CLOCK_REALTIME)` advances deterministically on each read so
     # framerate measurements record nonzero, varying durations under the controlled clock.
     perf_clock: bool = False
+    # Whether `-ssdl` runs with synchronous SDL audio callbacks (`OPENTTD_GUI_SOUND_TICKS=1`)
+    # so `PFE_SOUND` measurements and sound pool allocations populate deterministically.
+    sound_ticks: bool = False
     # Optional semantic assertions run on the final save snapshot.
     check_save: "Callable[[Path], list[str]] | None" = None
 
@@ -2992,6 +2997,25 @@ def _with_mountain_hill(save: Path) -> Path:
     target = save.with_name("mountain.sav")
     target.write_bytes(savegame.set_map_arrays(data, {"MAPH": heights}))
     return target
+
+
+def _sound_set_files() -> dict[str, bytes]:
+    """Build a deterministic valid base sound set so `gui-framerate` allocates sound-pool bytes."""
+    sample = sound.wav(sound.form(bits=16), sound.chunk(b"data", sound.SIXTEEN))
+    table, body = b"", b""
+    for n in range(sound.SOUND_COUNT):
+        position = 8 * sound.SOUND_COUNT + len(body)
+        if n == 0:
+            position |= sound.NEW_FORMAT
+        table += sound.dword(position) + sound.dword(len(sample))
+        body += b"\x05sound" + sample
+    samples = table + body
+    return {
+        "baseset/test_sfx/test_sfx.cat": samples,
+        "baseset/test_sfx/test_sfx.obs": sound.sound_set(
+            "Test SFX", "TSFX", samples, "test_sfx.cat"
+        ),
+    }
 
 
 def _highscore_dat(entries: Mapping[int, tuple[tuple[str, int], ...]]) -> bytes:
@@ -11982,6 +12006,611 @@ industry_list = CTRL+SHIFT+J
         },
         changed_by=played_by(0),
     ),
+    # Ground-vehicle orders window (_orders_train_desc): auto-refit, load/unload/non-stop
+    # buttons & dropdowns, GetOrderCmdFromTile (station, depot, rail waypoint, invalid tile),
+    # depot actions, conditional orders & clamping, drag/drop, skip, quick_goto, and all 11 hotkeys.
+    "gui-orders": Script(
+        "32bpp-optimized",
+        (
+            # Build a rail waypoint on straight rail (89, 96) first.
+            together(
+                "rail toolbar: build a rail waypoint at (89, 96)",
+                key("", "a"),
+                key("", "8"),
+                at_tile(click("", 320, 240), 89, 96),
+                key("", "shift+delete"),
+            ),
+            # Open Train 3 (veh 37, auto-refittable wagon 39 of type 35, 2 station orders:
+            # quick_goto does NOT activate OPOS_GOTO when >= 2 station orders exist).
+            together(
+                "open Train 3 orders (2 station orders: quick_goto stays inactive)",
+                key("", "shift+f1"),
+                click("", 480, 115),
+                click("", 6, 30),
+                click("", 241, 335),
+            ),
+            # Select order 1 (station with FullLoadAny -> refit dropdown enabled).
+            click("orders: select station order 1", 150, 303),
+            # Exercise WID_O_REFIT_DROPDOWN before setting NoLoad or Via:
+            # item 1 (CARGO_AUTO_REFIT), then Ctrl+click (CARGO_NO_REFIT).
+            choose(
+                "orders: set auto-refit to available cargo (item 1)",
+                (469, 354),
+                377,
+            ),
+            click("orders: Ctrl+click refit to cancel refitting", 410, 354, ctrl=True),
+            # Exercise WID_O_NON_STOP button + dropdown (Go Via disables load/unload/refit,
+            # then back to Non-stop to).
+            click("orders: toggle non-stop button half", 60, 354),
+            choose("orders: set Go via (station mask 0)", (122, 354), 387),
+            choose("orders: restore Go non-stop to", (122, 354), 377),
+            # Exercise WID_O_FULL_LOAD button + dropdown (NoLoad disables refit).
+            click("orders: toggle full load button half", 175, 354),
+            choose("orders: set No loading via dropdown", (237, 354), 397),
+            # Exercise WID_O_UNLOAD button + dropdown (Unload & Transfer each post second MOF_LOAD=NoLoad).
+            choose(
+                "orders: set Transfer (also posts MOF_LOAD=NoLoad)", (353, 354), 387
+            ),
+            choose("orders: set No unloading", (353, 354), 397),
+            click(
+                "orders: toggle unload button half (posts MOF_LOAD=NoLoad)", 290, 354
+            ),
+            # Both station orders now have NoLoad (no Full Load), so Unbunch depot is legal.
+            # Activate OPOS_GOTO via WID_O_GOTO button half and exercise GetOrderCmdFromTile.
+            click("orders: start Go To via button half", 390, 367),
+            unseen(
+                at_tile(
+                    click("orders: Go To invalid grass tile (Order::Free)", 320, 240),
+                    80,
+                    96,
+                )
+            ),
+            at_tile(click("orders: Go To train depot (88, 98)", 320, 240), 88, 98),
+            at_tile(
+                click("orders: Ctrl+Go To train depot (Unbunch)", 320, 240, ctrl=True),
+                88,
+                98,
+            ),
+            at_tile(click("orders: Go To rail waypoint (89, 96)", 320, 240), 89, 96),
+            at_tile(
+                click(
+                    "orders: Ctrl+Go To rail waypoint (toggle non-stop)",
+                    320,
+                    240,
+                    ctrl=True,
+                ),
+                89,
+                96,
+            ),
+            # Cancel OPOS_GOTO by clicking WID_O_GOTO button half again.
+            click("orders: cancel Go To via button half", 390, 367),
+            # Select depot order (order 1 was selected, inserted before it -> check rows:
+            # 0: st, 1: depot, 2: depot unbunch, 3: wayp, 4: wayp, 5: st).
+            # Select rail waypoint order (row 3) and open WID_O_NON_STOP dropdown (mask 3).
+            click("orders: select rail waypoint order", 150, 323),
+            choose("orders: waypoint non-stop dropdown (mask 3)", (122, 354), 367),
+            # Delete the Ctrl-inserted Unbunch depot order (row 2) first so we can exercise
+            # WID_O_DEPOT_ACTION Unbunch on the remaining depot order (row 1) via MOF_DEPOT_ACTION.
+            together(
+                "orders: delete Ctrl-inserted Unbunch depot order",
+                click("", 150, 313),
+                click("", 242, 367),
+            ),
+            # Select depot order (row 1): open WID_O_NON_STOP dropdown (mask 12), then cycle all
+            # four WID_O_DEPOT_ACTION entries (Service, Stop/Halt, Unbunch, Always Go).
+            click("orders: select depot order", 150, 303),
+            choose("orders: depot non-stop dropdown (mask 12)", (122, 354), 367),
+            choose("orders: depot action Service (disables Refit)", (353, 354), 377),
+            choose("orders: depot action Stop (disables Refit)", (353, 354), 387),
+            choose("orders: depot action Unbunch (MOF_DEPOT_ACTION)", (353, 354), 397),
+            choose(
+                "orders: depot action Always Go (clears Unbunch, enables Refit)",
+                (353, 354),
+                367,
+            ),
+            # Select row 2 so the conditional order inserts at row 2 (y=313).
+            click("orders: select row 2 before inserting conditional", 150, 313),
+            # Insert conditional order via WID_O_GOTO dropdown index 2 (OPOS_CONDITIONAL).
+            choose("orders: choose Conditional from Go To dropdown", (467, 367), 401),
+            click("orders: pick jump target row 0 for conditional", 150, 293),
+            # Select the inserted conditional order (at row 2, y=313) and test variable/comparator/value.
+            click("orders: select conditional order", 150, 313),
+            choose("orders: conditional variable MaxSpeed", (90, 354), 397),
+            together(
+                "orders: set MaxSpeed conditional value to 100 (ConvertDisplaySpeedToSpeed)",
+                click("", 398, 354),
+                key("", "backspace"),
+                text("", "100"),
+                key("", "return"),
+            ),
+            choose("orders: conditional variable LoadPercentage", (90, 354), 367),
+            together(
+                "orders: set LoadPercentage to 150 (clamps to 100)",
+                click("", 398, 354),
+                key("", "backspace"),
+                key("", "backspace"),
+                key("", "backspace"),
+                text("", "150"),
+                key("", "return"),
+            ),
+            choose("orders: conditional variable Age", (90, 354), 407),
+            together(
+                "orders: set Age to 3000 (clamps to 2047)",
+                click("", 398, 354),
+                key("", "backspace"),
+                key("", "backspace"),
+                key("", "backspace"),
+                text("", "3000"),
+                key("", "return"),
+            ),
+            choose("orders: conditional comparator != (mask 0xC0)", (244, 354), 377),
+            choose("orders: conditional variable RequiresService", (90, 354), 427),
+            choose(
+                "orders: conditional comparator IsFalse (mask 0x3F)", (244, 354), 377
+            ),
+            choose("orders: conditional variable Unconditionally", (90, 354), 437),
+            # Double-click train station order (row 0) to cycle stop_location, then Ctrl+click
+            # row 0 (scrolls main view to Order::GetLocation without changing selection).
+            double_click(
+                "orders: double-click station order 0 (stop location)", 150, 293
+            ),
+            click(
+                "orders: Ctrl+click order 0 (scroll without deselecting)",
+                150,
+                293,
+                ctrl=True,
+            ),
+            # Drag & drop: drag row 1 (depot) over row 3 (order_over highlight) and drop (CmdMoveOrder),
+            # then drag row 2 onto WID_O_DELETE.
+            drag(
+                "orders: drag order 1 over list and drop onto row 3 (CmdMoveOrder)",
+                (150, 303),
+                (150, 323),
+            ),
+            drag("orders: drag order 2 onto Delete button", (150, 313), (242, 367)),
+            # WID_O_SKIP normal and Ctrl+click (skip to selected order).
+            click("orders: skip current order", 89, 367),
+            together(
+                "orders: select row 3 and Ctrl+skip to it",
+                click("", 150, 323),
+                click("", 89, 367, ctrl=True),
+            ),
+            # All 11 hotkeys (D, F, G, H, J, K + 1..5 bound in hotkeys.cfg).
+            together(
+                "orders: exercise all 11 hotkeys",
+                click("", 150, 333),  # select station order 4 (row 4)
+                key("", "h"),  # OHK_NONSTOP
+                key("", "j"),  # OHK_FULLLOAD
+                key("", "5"),  # OHK_NO_LOAD
+                key("", "k"),  # OHK_UNLOAD
+                key("", "3"),  # OHK_TRANSFER
+                key("", "4"),  # OHK_NO_UNLOAD
+                key("", "d"),  # OHK_SKIP
+                key("", "1"),  # OHK_NEAREST_DEPOT (inserts before row 4)
+                click("", 150, 333),  # select inserted depot order
+                key("", "2"),  # OHK_ALWAYS_SERVICE
+                key("", "f"),  # OHK_DELETE
+                key("", "g"),  # OHK_GOTO
+                key("", "escape"),
+            ),
+            # Delete all orders via End of Orders (row 5 after 5 orders) + Delete, close & reopen
+            # orders to test quick_goto auto-activating OPOS_GOTO (< 2 station orders), then click
+            # station normal + Ctrl (FullLoadAny).
+            together(
+                "orders: delete all orders and reopen to verify quick_goto activates",
+                click("", 150, 343),  # End of Orders (row 5)
+                click("", 242, 367),  # Delete all
+                click("", 19, 278),  # close orders
+                click("", 241, 335),  # reopen orders -> quick_goto activates OPOS_GOTO
+            ),
+            at_tile(
+                click("orders: quick_goto click station (84, 102)", 320, 240), 84, 102
+            ),
+            at_tile(
+                click(
+                    "orders: quick_goto Ctrl+click station (FullLoadAny)",
+                    320,
+                    240,
+                    ctrl=True,
+                ),
+                84,
+                102,
+            ),
+        ),
+        (
+            "CmdInsertOrder",
+            "CmdModifyOrder",
+            "CmdMoveOrder",
+            "CmdDeleteOrder",
+            "CmdSkipToOrder",
+            "CmdOrderRefit",
+            "CmdBuildRailWaypoint",
+        ),
+        save=newgrf_drawing.SAVE,
+        newgrf_lookups=True,
+        changes={"PATS": {0: {**PAUSED["PATS"][0], "locale.units_velocity": 1}}},
+        settings={"gui": {"quick_goto": "true", "new_nonstop": "true"}},
+        files={
+            **CLEAR_CONSOLE,
+            "hotkeys.cfg": (
+                "[order]\n"
+                "nearest_depot = 1\n"
+                "always_service = 2\n"
+                "transfer = 3\n"
+                "no_unload = 4\n"
+                "no_load = 5\n"
+            ),
+        },
+    ),
+    # Non-ground orders (_orders_desc) for aircraft & ships, road waypoint orders, and
+    # VIWD_CONSIST_CHANGED refreshing depot refit availability.
+    "gui-orders-types": Script(
+        "32bpp-optimized",
+        (
+            # 1. Aircraft (_orders_desc): nearest hangar dropdown, airport, hangar, conditional.
+            together(
+                "open Aircraft 1 orders (_orders_desc)",
+                key("", "shift+f4"),
+                click("", 480, 80),
+                click("", 6, 30),
+                click("", 241, 335),
+            ),
+            choose(
+                "aircraft orders: insert nearest hangar (dropdown item 1)",
+                (467, 379),
+                398,
+            ),
+            click("aircraft orders: start Go To", 390, 379),
+            at_tile(click("aircraft orders: click airport (48, 91)", 320, 240), 48, 91),
+            click("aircraft orders: start Go To for hangar", 390, 379),
+            at_tile(
+                click(
+                    "aircraft orders: click hangar (52, 91) -> GetDepotDestinationIndex",
+                    320,
+                    240,
+                ),
+                52,
+                91,
+            ),
+            choose("aircraft orders: insert conditional order", (467, 379), 408),
+            click("aircraft orders: jump target row 0", 150, 305),
+            # Cycle station (DP_ROW_LOAD), depot (DP_ROW_DEPOT + depot action), conditional (DP_ROW_CONDITIONAL).
+            click("aircraft orders: select station order (DP_ROW_LOAD)", 150, 305),
+            click(
+                "aircraft orders: select nearest hangar order (DP_ROW_DEPOT)", 150, 325
+            ),
+            move(
+                "aircraft orders: hover hangar action for aircraft tooltip",
+                380,
+                366,
+                25,
+            ),
+            choose("aircraft orders: change hangar depot action", (469, 366), 379),
+            click(
+                "aircraft orders: select conditional order (DP_ROW_CONDITIONAL)",
+                150,
+                355,
+            ),
+            key("close aircraft windows", "shift+delete"),
+            # 2. Ship (_orders_desc): buoy (no ownership), dock, ship depot.
+            together(
+                "open Ship 1 orders",
+                key("", "shift+f3"),
+                click("", 480, 80),
+                click("", 6, 30),
+                click("", 241, 335),
+            ),
+            click("ship orders: start Go To for buoy", 390, 379),
+            at_tile(click("ship orders: click buoy (31, 102)", 320, 240), 31, 102),
+            click("ship orders: start Go To for dock", 390, 379),
+            at_tile(click("ship orders: click dock (20, 110)", 320, 240), 20, 110),
+            click("ship orders: start Go To for ship depot", 390, 379),
+            at_tile(
+                click("ship orders: click ship depot (23, 108)", 320, 240), 23, 108
+            ),
+            key("close ship windows", "shift+delete"),
+            # 3. Road vehicle + road waypoint (normal + Ctrl).
+            together(
+                "road toolbar: build road waypoint at (104, 8)",
+                choose("", (475, 11), 30),
+                key("", "9"),
+                at_tile(click("", 320, 240), 104, 8),
+                key("", "shift+delete"),
+            ),
+            together(
+                "open first road vehicle orders",
+                key("", "shift+f2"),
+                click("", 480, 80),
+                click("", 6, 30),
+                click("", 241, 317),
+            ),
+            click("road orders: start Go To for road waypoint", 390, 367),
+            at_tile(
+                click("road orders: click road waypoint (104, 8)", 320, 240), 104, 8
+            ),
+            click("road orders: start Go To for Ctrl road waypoint", 390, 367),
+            at_tile(
+                click(
+                    "road orders: Ctrl+click road waypoint (104, 8)",
+                    320,
+                    240,
+                    ctrl=True,
+                ),
+                104,
+                8,
+            ),
+            key("close road windows", "shift+delete"),
+            # 4. VIWD_CONSIST_CHANGED: buy a non-refittable locomotive (SH '40') in rail depot
+            # (88, 98), open its orders with a depot order selected (WID_O_REFIT disabled), then
+            # buy and attach a refittable 'Dash' unit so VIWD_CONSIST_CHANGED enables WID_O_REFIT.
+            at_tile(click("open rail depot at (88, 98)", 320, 240), 88, 98),
+            click("rail depot: open New Vehicles", 76, 161),
+            double_click(
+                "new vehicles: buy non-refittable SH '40' locomotive", 450, 98
+            ),
+            click("rail depot: open bought locomotive window", 40, 50),
+            click("locomotive window: open orders", 241, 247),
+            choose("locomotive orders: insert nearest depot order", (467, 279), 303),
+            click("locomotive orders: select depot order (Refit disabled)", 150, 205),
+            double_click("new vehicles: buy refittable 'Dash' unit", 450, 84),
+            drag(
+                "rail depot: attach 'Dash' to SH '40' (VIWD_CONSIST_CHANGED enables Refit)",
+                (40, 61),
+                (65, 45),
+            ),
+        ),
+        (
+            "CmdInsertOrder",
+            "CmdBuildRoadWaypoint",
+            "CmdModifyOrder",
+            "CmdBuildVehicle",
+            "CmdMoveRailVehicle",
+        ),
+        save=newgrf_drawing.SAVE,
+        changes=PAUSED,
+        settings={
+            "gui": {
+                "new_nonstop": "true",
+                "quick_goto": "false",
+                "hover_delay_ms": 50,
+            }
+        },
+        files=CLEAR_CONSOLE,
+    ),
+    # Shared orders, neutral-station oil rig (MP_INDUSTRY), OnVehicleSelect / on_vehicles_select
+    # (GB_SHARED_ORDERS copy & share), stop sharing (first & non-first shared), and competitor orders.
+    "gui-orders-shared": Script(
+        "32bpp-optimized",
+        (
+            # 1. Open Ship 1 (veh 1908, FirstShared on ORDL[70]) and close the ships list so
+            # the main viewport at (320, 240) is unobstructed for clicking oil rig 37.
+            together(
+                "open Ship 1 (FirstShared on ORDL[70]) orders",
+                key("", "shift+f3"),
+                click("", 480, 80),
+                click("", 6, 30),
+                click("", 241, 329),
+            ),
+            # Neutral-station industry (MP_INDUSTRY): click oil rig 37 tile (95, 236).
+            click("ship 1 orders: start Go To for oil rig", 390, 379),
+            at_tile(
+                click(
+                    "ship 1 orders: click oil rig MP_INDUSTRY tile (95, 236)", 320, 240
+                ),
+                95,
+                236,
+            ),
+            # Click WID_O_SHARED_ORDER_LIST -> opens Shared orders of 4 Vehicles (ships 1, 2, 3, 4).
+            click("ship 1 orders: open shared orders vehicle list", 481, 366),
+            # Select 'End of Shared Orders' on Ship 1 (FirstShared) and unshare via normal click (NextShared).
+            # Doing this before opening Gadwood Docks Ships ensures group sizes are 4, 3, 1 (no 4-vs-4 tie).
+            wheel("ship 1 orders: scroll to End of Shared Orders", 243, 329, -30),
+            click("ship 1 orders: select End of Shared Orders", 150, 355),
+            click("ship 1 orders: Stop Sharing (FirstShared -> NextShared)", 242, 379),
+            # Open Gadwood Docks (32, 205) station view -> its Ships VehicleListWindow grouped by
+            # Shared Orders, sorted by Total profit last year descending (strictly unique keys for
+            # every subset; 4-ship group £53,546 is always row 0), and dock right at (261, 22).
+            at_tile(click("open Gadwood Docks station view", 320, 240), 32, 205),
+            together(
+                "Gadwood Docks: open Ships list, group by Shared Orders, sort by last year profit desc, dock right",
+                click("", 473, 143),
+                choose("", (168, 58), 81),
+                choose("", (168, 70), 101),
+                click("", 50, 70),
+                drag("", (189, 44), (437, 30)),
+            ),
+            # With non-empty orders and OPOS_GOTO (no Ctrl), clicking a vehicle or GB_SHARED_ORDERS
+            # row returns false (falls through to opening vehicle / shared-orders list).
+            click("ship 1 orders: start Go To (non-empty orders)", 390, 379),
+            click(
+                "ship 1 orders: click Ship 2 while non-empty (on_vehicle_select returns false -> opens Ship 2)",
+                100,
+                80,
+            ),
+            click(
+                "ship 1 orders: click GB_SHARED_ORDERS row 0 while non-empty (on_vehicles_select returns false)",
+                420,
+                80,
+            ),
+            together(
+                "cancel Go To and close windows opened by fallthrough",
+                click("", 396, 290),  # close Ship 2 view opened at (390, 282)
+                click("", 390, 379),  # cancel Go To on Ship 1 orders
+                click("", 19, 44),  # close fallthrough Shared orders list at (13, 36)
+            ),
+            # Close Ship 1 orders & view; open Ship 3 (non-first shared: row 1 in 3-ship list at 0,22)
+            # -> VehicleView opens at (261, 236), Orders button at (502, 297).
+            together(
+                "close Ship 1 and open Ship 3 (non-first shared) orders",
+                click("", 19, 290),
+                click("", 6, 276),
+                click("", 100, 120),
+                click("", 502, 297),
+            ),
+            wheel("ship 3 orders: scroll to End of Shared Orders", 400, 297, -30),
+            click("ship 3 orders: select End of Shared Orders", 300, 323),
+            click(
+                "ship 3 orders: Stop Sharing (non-first -> PreviousShared)", 395, 347
+            ),
+            # Close Ship 3 windows; open Ship 2 (still shared with Ship 4, row 0 in 2-ship list at 0,22).
+            together(
+                "close Ship 3 and open Ship 2 orders",
+                click("", 172, 258),
+                click("", 267, 244),
+                click("", 100, 80),
+                click("", 502, 297),
+            ),
+            # On Ship 2 orders: Ctrl+click Stop Sharing on End of Shared Orders -> OrderClick_Delete (empties orders).
+            wheel("ship 2 orders: scroll to End of Shared Orders", 400, 297, -30),
+            click("ship 2 orders: select End of Shared Orders", 300, 323),
+            click(
+                "ship 2 orders: Ctrl+click Stop Sharing -> OrderClick_Delete (empties orders)",
+                395,
+                347,
+                ctrl=True,
+            ),
+            # Now Ship 2 has 0 orders: OPOS_GOTO (no Ctrl) on GB_SHARED_ORDERS 4-ship row 0 in
+            # Gadwood Docks Ships (261, 22) -> on_vehicles_select posts CO_COPY!
+            click("ship 2 orders: start Go To (empty orders)", 543, 347),
+            click(
+                "ship 2 orders: click GB_SHARED_ORDERS 4-ship row -> on_vehicles_select CO_COPY",
+                420,
+                80,
+            ),
+            # OPOS_SHARE (dropdown index 3) on GB_SHARED_ORDERS 4-ship row -> on_vehicles_select posts CO_SHARE!
+            choose("ship 2 orders: choose Share Orders (OPOS_SHARE)", (620, 347), 386),
+            click(
+                "ship 2 orders: click GB_SHARED_ORDERS 4-ship row -> on_vehicles_select CO_SHARE",
+                420,
+                80,
+            ),
+            # Drag 'End of Shared Orders' onto WID_O_STOP_SHARING -> OrderClick_StopSharing.
+            wheel("ship 2 orders: scroll to End of Shared Orders", 400, 297, -30),
+            drag(
+                "ship 2 orders: drag End of Shared Orders onto Stop Sharing",
+                (300, 323),
+                (395, 347),
+            ),
+            key("close ship windows", "shift+delete"),
+            # Rival-owned destinations: open a company-1 road vehicle's orders, activate Go To,
+            # and click company-0's matching road depot (218, 26) and truck stop (219, 28) to
+            # exercise is_tile_owner and st.owner() rejection in GetOrderCmdFromTile.
+            together(
+                "open company-1 road vehicle orders and start Go To",
+                key("", "shift+f2"),
+                click("", 480, 80),
+                click("", 6, 30),
+                click("", 241, 317),
+                click("", 390, 367),
+            ),
+            unseen(
+                at_tile(
+                    click(
+                        "road veh orders: click rival company-0 road depot (218, 26) (rejected)",
+                        320,
+                        240,
+                    ),
+                    218,
+                    26,
+                )
+            ),
+            unseen(
+                at_tile(
+                    click(
+                        "road veh orders: click rival company-0 truck stop (219, 28) (rejected)",
+                        320,
+                        240,
+                    ),
+                    219,
+                    28,
+                )
+            ),
+            key("close company-1 road vehicle windows", "shift+delete"),
+            # Competitor orders (_other_orders_desc): open company 0 (Grisly Dagger Fleet) road vehicle.
+            click("main toolbar: open road vehicles menu", 346, 11),
+            click("road vehicles menu: open company 0 (competitor)", 346, 30),
+            click("competitor road vehicles: open first", 150, 80),
+            click("competitor lorry: open orders", 621, 83),
+            unseen(
+                click("competitor orders: click row 0 (selection stays -1)", 300, 60)
+            ),
+            click(
+                "competitor orders: Ctrl+click row 0 (scrolls main view)",
+                300,
+                60,
+                ctrl=True,
+            ),
+            unseen(key("competitor orders: press D hotkey (ES_NOT_HANDLED)", "d")),
+        ),
+        ("CmdInsertOrder", "CmdDeleteOrder", "CmdCloneOrder"),
+        save=ROOT / "migration/saves/world-modern-grown.sav",
+        content=tuple(world_specs.WORLDS["modern-grown"].content),
+        changed_by=played_by(1),
+        changes=PAUSED,
+        settings={"gui": {"quick_goto": "false"}},
+        files=CLEAR_CONSOLE,
+    ),
+    # Right-to-left orders windows (_orders_train_desc, _orders_desc, _other_orders_desc):
+    # split-button ButtonHit vs dropdown, drag highlight bar, scrollbar/wheel, and resize.
+    "gui-orders-right-to-left": Script(
+        "32bpp-optimized",
+        (
+            # 1. Ground vehicle (_orders_train_desc) in Hebrew RTL.
+            together(
+                "open company 1 train orders in RTL",
+                key("", "shift+f1"),
+                click("", 160, 80),
+                click("", 11, 335),
+            ),
+            # Row 2 (y=313) is a station order (row 0 is conditional, row 1 is depot).
+            click("RTL train orders: select station order row 2", 400, 313),
+            # Split-button ButtonHit (right half) vs dropdown (left arrow) on NON_STOP, FULL_LOAD, GOTO.
+            click("RTL train orders: toggle Non-stop button half", 580, 354),
+            choose("RTL train orders: Non-stop dropdown (left arrow)", (504, 354), 377),
+            click("RTL train orders: toggle Full load button half", 420, 354),
+            choose(
+                "RTL train orders: Full load dropdown (left arrow)", (342, 354), 387
+            ),
+            click("RTL train orders: Go To button half (start)", 130, 367),
+            click("RTL train orders: Go To button half (cancel)", 130, 367),
+            choose(
+                "RTL train orders: Go To dropdown (left arrow -> nearest depot)",
+                (20, 367),
+                389,
+            ),
+            # Drag highlight bar (order_over) and move order in RTL.
+            drag("RTL train orders: drag order 2 over row 3", (400, 313), (400, 323)),
+            # Resize down then up (bottom-left resizebox at 7, 367).
+            drag("RTL train orders: resize window larger", (7, 367), (7, 427)),
+            drag("RTL train orders: resize window smaller", (7, 427), (7, 367)),
+            key("close RTL train windows", "shift+delete"),
+            # 2. Non-ground vehicle (_orders_desc) with 22 shared orders: scrollbar & wheel in RTL.
+            together(
+                "open company 1 ship orders (22 orders) in RTL",
+                key("", "shift+f3"),
+                click("", 160, 80),
+                click("", 11, 329),
+            ),
+            wheel("RTL ship orders: wheel down order list", 337, 317, -3),
+            click("RTL ship orders: click scrollbar down arrow", 7, 344),
+            wheel("RTL ship orders: wheel up order list", 337, 317, 3),
+            key("close RTL ship windows", "shift+delete"),
+            # 3. Competitor vehicle (_other_orders_desc) in RTL (company 0 road vehicle).
+            # Main toolbar in RTL: road vehicles menu is at (283, 11); company 0 is item 0 at y=30.
+            click("RTL main toolbar: open road vehicles menu", 283, 11),
+            click("RTL road vehicles menu: open company 0 (competitor)", 250, 30),
+            click("RTL competitor road vehicles: open first", 500, 80),
+            click("RTL competitor lorry: open orders", 9, 83),
+            unseen(click("RTL competitor orders: click row (no selection)", 200, 60)),
+        ),
+        ("CmdModifyOrder", "CmdInsertOrder", "CmdMoveOrder"),
+        save=ROOT / "migration/saves/world-modern-grown.sav",
+        content=tuple(world_specs.WORLDS["modern-grown"].content),
+        changed_by=played_by(1),
+        changes=PAUSED,
+        settings={"misc": {"language": "hebrew.lng"}},
+        files=CLEAR_CONSOLE,
+    ),
     # Without a graphics set the game asks whether to download one.
     "gui-bootstrap": Script(
         "32bpp-anim",
@@ -14786,8 +15415,8 @@ industry_list = CTRL+SHIFT+J
             text("close console", "`", 2),
             drag(
                 "framerate: resize smaller to activate scrollbar",
-                (333, 249),
-                (333, 180),
+                (333, 259),
+                (333, 190),
             ),
             wheel("framerate: scroll down via wheel", 56, 130, -3),
             # Click visible row 6 while scrolled down by 3 -> opens AI 1 WorldTycoon (not World ticks).
@@ -14800,7 +15429,7 @@ industry_list = CTRL+SHIFT+J
                 "framerate: scroll back up via scrollbar up arrow",
                 *(click("", 333, 90, 2),) * 3,
             ),
-            drag("framerate: resize larger to show all rows", (333, 190), (333, 250)),
+            drag("framerate: resize larger to show all rows", (333, 199), (333, 260)),
             click("framerate: shade window (small caption)", 318, 30),
             pause("framerate: wait 100ms timer while shaded", 10),
             click("framerate: unshade window", 318, 30),
@@ -14812,12 +15441,15 @@ industry_list = CTRL+SHIFT+J
         ),
         save=ROOT / "migration/saves/own-scripts-april.sav",
         content=("WorldTycoon", "WorldDirector"),
-        files=CLEAR_CONSOLE,
+        settings={"misc": {"soundsset": "Test SFX"}, "sound": {"click_beep": "true"}},
+        files={**CLEAR_CONSOLE, **_sound_set_files()},
         perf_clock=True,
+        sound_ticks=True,
     ),
     # High score & end-game windows (#1510 PR 2-s): pre-populated hs.dat, opening paused (stays
-    # paused on close) vs unpaused (CmdPause round-trip + swallowed key + Space dismiss), normal
-    # EndGameWindow and SCORE_MAX EndGameWindow via _check_end_game, and TC_RED highlight.
+    # paused on close) vs unpaused (CmdPause round-trip + swallowed key + Ctrl+Q quit hotkey +
+    # Space dismiss), normal EndGameWindow and SCORE_MAX EndGameWindow via _check_end_game, and
+    # TC_RED highlight.
     "gui-highscore": Script(
         "32bpp-optimized",
         (
@@ -14832,17 +15464,23 @@ industry_list = CTRL+SHIFT+J
                 48,
             ),
             unseen(key("high scores: unhandled backquote swallowed", "backquote")),
+            key("high scores: Ctrl+Q opens quit confirmation", "ctrl+q"),
+            key("quit confirmation: dismiss by Escape", "escape"),
             key("high scores: close by Space (unpauses)", "space"),
             pause("advance across 1996 -> 1997 for normal end-game chart", 150),
             key("end game (normal): dismiss into high scores", "return"),
             key("high scores: dismiss by Escape", "escape"),
+            by_console("re-enable exit save", "set gui.autosave_on_exit true"),
             by_console("load scoremax save", "load scoremax.sav"),
             pause("advance across 1996 -> 1997 for SCORE_MAX end-game chart", 60),
             click("end game (SCORE_MAX): dismiss into high scores", 320, 240),
             key("high scores: dismiss after SCORE_MAX", "space"),
         ),
         commands=("CmdPause",),
-        settings={"news_display": {"new_vehicles": "off"}},
+        settings={
+            "gui": {"autosave_on_exit": "false"},
+            "news_display": {"new_vehicles": "off"},
+        },
         save=SAVE,
         changes={
             "PATS": {0: {"game_creation.ending_year": 1996}},
@@ -15837,6 +16475,7 @@ def scenarios(soak: bool) -> list[Scenario]:
             **({"saveless": True} if script.saveless else {}),
             **({"gameless": True} if script.gameless else {}),
             "save_config": True,
+            **({"sound_driver": "-ssdl"} if script.sound_ticks else {}),
             "video": (
                 f"-v{'sdl' if script.opengl is None else 'sdl-opengl'}:"
                 + ",".join(("no_threads", *script.video_params))
@@ -16162,6 +16801,11 @@ def game_environment(scenario: Scenario) -> dict[str, str]:
             else {}
         ),
         **({"OPENTTD_GUI_PERF_CLOCK": "1"} if script.perf_clock else {}),
+        **(
+            {"SDL_AUDIODRIVER": "dummy", "OPENTTD_GUI_SOUND_TICKS": "1"}
+            if script.sound_ticks
+            else {}
+        ),
     }
 
 

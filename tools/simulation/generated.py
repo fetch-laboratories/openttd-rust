@@ -234,6 +234,7 @@ def check(
         raise RuntimeError("missing early map/RNG snapshot")
     if scenario["generation_owner"] == "lifecycle":
         lifecycle_check(lines)
+        dedicated_progress_check(run["log"], mode, role, result)
         core.branch_witnesses(
             scenario,
             run,
@@ -305,6 +306,33 @@ def heightmap_worlds_check(lines: list[str]) -> None:
         or sum(line.startswith("GENERATION progress set 2 ") for line in lines) != 4
     ):
         raise RuntimeError(f"heightmap landscape/climate/river steps differ: {worlds}")
+
+
+def dedicated_progress_check(
+    log: list[str],
+    mode: core.Mode,
+    role: core.Role,
+    result: core.Result,
+) -> None:
+    prefix = "Map generation percentage complete: "
+    percents = [int(line.split(prefix, 1)[1]) for line in log if prefix in line]
+    resets = sum(b < a for a, b in zip(percents, percents[1:], strict=False))
+    if len(percents) < 20 or resets < 5:
+        raise RuntimeError(
+            f"missing dedicated-server generation progress evidence: {percents[:20]}"
+        )
+    findings = core.findings(result)
+    findings[f"{mode}_{role}_dedicated_progress"] = percents
+    if (
+        role == "candidate"
+        and percents != findings[f"{mode}_reference_dedicated_progress"]
+    ):
+        difference = core.first_difference(
+            findings[f"{mode}_reference_dedicated_progress"], percents
+        )
+        result["problems"].append(
+            f"{mode}: dedicated generation progress percentages differ: {difference}"
+        )
 
 
 def lifecycle_check(lines: list[str]) -> None:

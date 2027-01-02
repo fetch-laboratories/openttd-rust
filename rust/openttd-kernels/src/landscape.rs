@@ -509,12 +509,7 @@ pub(crate) fn call_landscape_tick(
     use crate::framerate_type::{PerformanceAccumulator, PerformanceElement};
     let s = session.services();
     {
-        let mut storage = std::mem::MaybeUninit::uninit();
-        // SAFETY: The game loop runs serialized by the game-state mutex; the guard drops at
-        // the end of this block.
-        let _framerate = unsafe {
-            PerformanceAccumulator::new(&mut storage, PerformanceElement::PFE_GL_LANDSCAPE)
-        };
+        let _framerate = PerformanceAccumulator::new(PerformanceElement::PFE_GL_LANDSCAPE);
 
         let road = session.road_begin();
         // SAFETY: The session's tables and the frame's road context are live.

@@ -29,10 +29,13 @@ mod dock_gui;
 mod dropdown;
 mod engine_gui;
 mod error_gui;
+mod framerate_gui;
+mod genworld_gui;
 mod goal_gui;
 mod graph_gui;
 mod group_gui;
 mod help_gui;
+mod highscore_gui;
 mod house_picker_gui;
 mod industry_gui;
 mod intro_gui;
@@ -173,6 +176,24 @@ static RUST_WINDOW_DESCS: &[(&str, u32, &RustWindowDesc)] = &[
     ("engine_gui.cpp", 0, &engine_gui::ENGINE_PREVIEW_DESC),
     ("error_gui.cpp", 0, &error_gui::ERRMSG_DESC),
     ("error_gui.cpp", 1, &error_gui::ERRMSG_FACE_DESC),
+    (
+        "framerate_gui.cpp",
+        0,
+        &framerate_gui::FRAMERATE_DISPLAY_DESC,
+    ),
+    (
+        "framerate_gui.cpp",
+        1,
+        &framerate_gui::FRAMETIME_GRAPH_WINDOW_DESC,
+    ),
+    (
+        "genworld_gui.cpp",
+        0,
+        &genworld_gui::GENERATE_LANDSCAPE_DESC,
+    ),
+    ("genworld_gui.cpp", 1, &genworld_gui::HEIGHTMAP_LOAD_DESC),
+    ("genworld_gui.cpp", 2, &genworld_gui::CREATE_SCENARIO_DESC),
+    ("genworld_gui.cpp", 3, &genworld_gui::GENERATE_PROGRESS_DESC),
     ("goal_gui.cpp", 0, &goal_gui::GOALS_LIST_DESC),
     ("goal_gui.cpp", 1, &goal_gui::GOAL_QUESTION_LIST_DESC[0]),
     ("goal_gui.cpp", 2, &goal_gui::GOAL_QUESTION_LIST_DESC[1]),
@@ -197,6 +218,8 @@ static RUST_WINDOW_DESCS: &[(&str, u32, &RustWindowDesc)] = &[
     ("group_gui.cpp", 2, &group_gui::VEHICLE_GROUP_DESC[2]),
     ("group_gui.cpp", 3, &group_gui::VEHICLE_GROUP_DESC[3]),
     ("help_gui.cpp", 0, &help_gui::HELPWIN_DESC),
+    ("highscore_gui.cpp", 0, &highscore_gui::HIGHSCORE_DESC),
+    ("highscore_gui.cpp", 1, &highscore_gui::ENDSCREEN_DESC),
     ("industry_gui.cpp", 0, &industry_gui::BUILD_INDUSTRY_DESC),
     ("industry_gui.cpp", 1, &industry_gui::INDUSTRY_VIEW_DESC),
     (
@@ -295,6 +318,9 @@ static RUST_WINDOW_DESCS: &[(&str, u32, &RustWindowDesc)] = &[
     ("news_gui.cpp", 4, &news_gui::SMALL_NEWS_DESC),
     ("news_gui.cpp", 5, &news_gui::MESSAGE_HISTORY_DESC),
     ("object_gui.cpp", 0, &object_gui::BUILD_OBJECT_DESC),
+    ("order_gui.cpp", 0, &order_gui::ORDERS_TRAIN_DESC),
+    ("order_gui.cpp", 1, &order_gui::ORDERS_DESC),
+    ("order_gui.cpp", 2, &order_gui::OTHER_ORDERS_DESC),
     ("osk_gui.cpp", 0, &osk_gui::OSK_DESC),
     ("rail_gui.cpp", 0, &rail_gui::BUILD_RAIL_DESC),
     ("rail_gui.cpp", 1, &rail_gui::STATION_BUILDER_DESC),
@@ -416,9 +442,12 @@ static WINDOWS: RustWindows = RustWindows {
     show_company: company_gui::show_company,
     show_company_finances: company_gui::show_company_finances,
     show_depot_window: depot_gui::show_depot_window,
+    show_end_game_chart: highscore_gui::show_end_game_chart,
     show_engine_preview_window: engine_gui::show_engine_preview_window,
     show_error_message: error_gui::show_error_message,
     show_first_error: error_gui::show_first_error,
+    show_framerate_window: framerate_gui::show_framerate_window,
+    show_generate_world_progress: genworld_gui::show_generate_world_progress,
     show_goal_question: goal_gui::show_goal_question,
     show_industry_view_window: industry_gui::show_industry_view_window,
     show_join_status_window: network_gui::show_join_status_window,

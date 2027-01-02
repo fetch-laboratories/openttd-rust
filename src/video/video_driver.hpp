@@ -15,11 +15,6 @@
 /** The active video driver, whose calls Rust (`video_driver.rs`) handles. */
 class VideoDriver {
 public:
-	void GameLoopPause()
-	{
-		openttd_rust_video_driver_game_loop_pause();
-	}
-
 	/**
 	 * Get the currently active instance of the video driver.
 	 */

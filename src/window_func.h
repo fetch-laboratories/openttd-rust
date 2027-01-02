@@ -25,17 +25,11 @@ void InvalidateWindowData(WindowClass cls, WindowNumber number, ConvertibleThrou
 inline void InvalidateWindowClassesData(WindowClass cls, int data = 0, bool gui_scope = false) { openttd_rust_invalidate_window_classes_data(cls, data, gui_scope); }
 void InvalidateWindowClassesData(WindowClass cls, ConvertibleThroughBase auto data, bool gui_scope = false) { InvalidateWindowClassesData(cls, data.base(), gui_scope); }
 
-inline void CloseAllNonVitalWindows() { openttd_rust_close_all_non_vital_windows(); }
-inline void HideVitalWindows() { openttd_rust_hide_vital_windows(); }
-inline void ShowVitalWindows() { openttd_rust_show_vital_windows(); }
-
 /**
  * Re-initialize all windows.
  * @param zoom_changed Set if windows are being re-initialized due to a zoom level changed.
  */
 inline void ReInitAllWindows(bool zoom_changed) { openttd_rust_re_init_all_windows(zoom_changed); }
-
-inline void SetWindowDirty(WindowClass cls, WindowNumber number) { openttd_rust_set_window_dirty(cls, number); }
 
 inline void CloseWindowById(WindowClass cls, WindowNumber number, bool force = true, int data = 0) { openttd_rust_close_window_by_id(cls, number, force, data); }
 inline void CloseWindowByClass(WindowClass cls, int data = 0) { openttd_rust_close_window_by_class(cls, data); }

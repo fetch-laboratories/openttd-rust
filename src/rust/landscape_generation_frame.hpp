@@ -5,7 +5,6 @@
 #include "landscape_generation_ffi.h"
 #include "ground_ffi.h"
 #include "road_command_services.h"
-#include <exception>
 #include <optional>
 OpenTTDLandscapeLoopServices RustLandscapeLoopServices(const OpenTTDRoadCommandContext *) noexcept;
 struct RustGenerationLoop {
@@ -15,7 +14,4 @@ struct RustGenerationLoop {
 };
 static_assert(sizeof(RustGenerationLoop) <= sizeof(OpenTTDGenerationLoopStorage));
 static_assert(alignof(RustGenerationLoop) <= alignof(OpenTTDGenerationLoopStorage));
-struct OpenTTDGenerationFrame {
-	std::exception_ptr cancellation;
-};
 #endif /* RUST_LANDSCAPE_GENERATION_FRAME_HPP */

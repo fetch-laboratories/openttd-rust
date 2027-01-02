@@ -176,7 +176,7 @@ pub(crate) fn close_company_windows(id: CompanyID) {
 }
 
 /// `HideVitalWindows`: close all always on-top windows to get an empty screen.
-pub(crate) fn hide_vital_windows() {
+pub fn hide_vital_windows() {
     #[cfg(test)]
     note(Effect::HideVitalWindows);
     let number = WindowNumber::from_base(0);

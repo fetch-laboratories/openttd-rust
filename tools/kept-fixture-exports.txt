@@ -93,6 +93,10 @@ openttd_rust_object_restore_first | tools/simulation/objects-console.cpp | #1501
 openttd_rust_object_tunnel_hide | tools/simulation/objects-console.cpp | #1501
 openttd_rust_object_variable | tools/simulation/objects-console.cpp | #1501
 openttd_rust_occupancy_update | src/tests/vehicle_scheduler.cpp | #1502
+openttd_rust_order_conditional | tools/simulation/vehicle-record-fixture.hpp | #1775
+openttd_rust_order_depot | tools/simulation/vehicle-record-fixture.hpp | #1775
+openttd_rust_order_station | src/tests/orders.cpp | #1779
+openttd_rust_order_station | tools/simulation/vehicle-record-fixture.hpp | #1775
 openttd_rust_override_add | tools/simulation/override-manager-fixture.hpp | #1448
 openttd_rust_override_get | tools/simulation/override-manager-fixture.hpp | #1448
 openttd_rust_override_reset_mapping | tools/simulation/override-manager-fixture.hpp | #1448

@@ -38,7 +38,6 @@
 #include "tunnel_map.h"
 #include "depot_map.h"
 #include "linkgraph/linkgraph.h"
-#include "framerate_type.h"
 #include "autoreplace_cmd.h"
 #include "misc_cmd.h"
 #include "train_cmd.h"
@@ -284,17 +283,6 @@ const uint16_t &Vehicle::GetGroundVehicleFlags() const
 	} else {
 		return RoadVehicle::From(this)->Record().ground->flags;
 	}
-}
-
-/**
- * Checks if two vehicles have the same list of orders.
- * @param v1 First vehicles.
- * @param v1 Second vehicles.
- * @return True if same, false if different.
- */
-bool VehiclesHaveSameOrderList(const Vehicle *v1, const Vehicle *v2)
-{
-	return std::ranges::equal(v1->Orders(), v2->Orders(), [](const Order &o1, const Order &o2) { return o1.Equals(o2); });
 }
 
 #include "rust/service_table_check.hpp"

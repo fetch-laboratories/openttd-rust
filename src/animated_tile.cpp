@@ -12,7 +12,6 @@
 #include "animated_tile_map.h"
 #include "tile_cmd.h"
 #include "viewport_func.h"
-#include "framerate_type.h"
 
 #include "safeguards.h"
 

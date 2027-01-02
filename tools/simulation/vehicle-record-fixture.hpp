@@ -76,3 +76,30 @@ inline void FixtureSetName(S *st, std::string_view text)
 	st->name = text;
 #endif
 }
+#ifdef WITH_RUST
+inline void FixtureOrderMakeGoToStation(Order &order, StationID destination)
+{
+	openttd_rust_order_station(&order, destination.base());
+}
+inline void FixtureOrderMakeGoToDepot(Order &order, DestinationID destination, OrderDepotTypeFlags order_type, OrderNonStopFlags non_stop_type = OrderNonStopFlag::NoIntermediate, OrderDepotActionFlags action = {}, CargoType cargo = CARGO_NO_REFIT)
+{
+	openttd_rust_order_depot(&order, destination.base(), order_type.base(), non_stop_type.base(), action.base(), cargo);
+}
+inline void FixtureOrderMakeConditional(Order &order, VehicleOrderID jump_to)
+{
+	openttd_rust_order_conditional(&order, jump_to);
+}
+#else
+inline void FixtureOrderMakeGoToStation(Order &order, StationID destination)
+{
+	order.MakeGoToStation(destination);
+}
+inline void FixtureOrderMakeGoToDepot(Order &order, DestinationID destination, OrderDepotTypeFlags order_type, OrderNonStopFlags non_stop_type = OrderNonStopFlag::NoIntermediate, OrderDepotActionFlags action = {}, CargoType cargo = CARGO_NO_REFIT)
+{
+	order.MakeGoToDepot(destination, order_type, non_stop_type, action, cargo);
+}
+inline void FixtureOrderMakeConditional(Order &order, VehicleOrderID jump_to)
+{
+	order.MakeConditional(jump_to);
+}
+#endif

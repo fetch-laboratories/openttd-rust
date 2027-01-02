@@ -38,6 +38,7 @@ class Scenario(TypedDict):
     console: NotRequired[list[str]]
     save: NotRequired[str]
     test: NotRequired[str]
+    sound_driver: NotRequired[str]
     video: NotRequired[str]
     save_config: NotRequired[bool]
     short_checkpoint: NotRequired[bool]

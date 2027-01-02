@@ -100,7 +100,6 @@ use crate::viewport::mark_tile_dirty_by_tile;
 use crate::window_func::{invalidate_window_data, set_window_classes_dirty, set_window_dirty};
 use crate::window_type::{WindowClass, WindowNumber};
 use crate::zoom_func::{scale_sprite_trad, un_scale_gui};
-use std::mem::MaybeUninit;
 
 /// `VehicleRailFlag`: rail vehicle flags, as bit positions of `VehicleRailFlags`.
 #[repr(transparent)]
@@ -3901,13 +3900,7 @@ impl Game<'_> {
             .set_tick_counter(this.vehicle().tick_counter().wrapping_add(1));
 
         if this.is_front_engine() {
-            let mut storage = MaybeUninit::uninit();
-            // SAFETY: The scheduler's `Tick` runs in the game loop, serialized by the
-            // game-state mutex; the guard drops when this branch returns, after a
-            // `TrainLocoHandler` that deleted the train, and holds no reference to it.
-            let _framerate = unsafe {
-                PerformanceAccumulator::new(&mut storage, PerformanceElement::PFE_GL_TRAINS)
-            };
+            let _framerate = PerformanceAccumulator::new(PerformanceElement::PFE_GL_TRAINS);
 
             if !this.vehicle().vehstatus().test(VehState::Stopped) || this.vehicle().cur_speed() > 0
             {

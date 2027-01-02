@@ -1,0 +1,13 @@
+[
+  {
+    "kind": "growth",
+    "counter": "tools_cpp",
+    "added": {
+      "tools/simulation/vehicle-record-fixture.hpp": 24
+    },
+    "reason": "Moved the fixture-only Order builder faces (FixtureOrderMakeGoToStation, FixtureOrderMakeGoToDepot, FixtureOrderMakeConditional) out of src/order_cmd.cpp and src/order_base.h into tools/simulation/vehicle-record-fixture.hpp for the kept #736 console fixtures (orders-console.cpp, fleet-console.cpp, airport-resolver-console.hpp) after deleting src/order_gui.cpp removed the last production src/ caller.",
+    "existing_alternatives": "Keeping Order::MakeGoToStation, Order::MakeGoToDepot, and Order::MakeConditional in src/order_cmd.cpp solely for console fixtures retains dead production C++ member definitions and fails tools/orphan-exports.py (--report-uncalled) without growing tools/uncalled-export-baseline.txt; moving them to tools/simulation/vehicle-record-fixture.hpp follows the established dual-role fixture pattern and retires 80 net code lines of fork glue from src/.",
+    "retirement_condition": "When orders-console.cpp, fleet-console.cpp, and airport-resolver-console.hpp retire under #1775.",
+    "retiring_owner": "#1775"
+  }
+]

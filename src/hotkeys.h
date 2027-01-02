@@ -69,8 +69,4 @@ struct HotkeyList : OpenTTDHotkeyList {
 	HotkeyList(const HotkeyList &) = delete;
 };
 
-extern "C" uint8_t OPENTTD_RUST_CALL openttd_rust_is_quit_key(uint16_t keycode);
-/** Whether the keycode is one of those bound to 'quit game' (openttd-gui, main_gui.rs). */
-inline bool IsQuitKey(uint16_t keycode) { return openttd_rust_is_quit_key(keycode) != 0; }
-
 #endif /* HOTKEYS_H */

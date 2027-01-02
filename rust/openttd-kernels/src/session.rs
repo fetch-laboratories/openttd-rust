@@ -25,9 +25,7 @@ use crate::error::{WarningLevel, show_error_message};
 use crate::fileio_type::{
     AbstractFileType, DetailedFileType, FiosType, SaveLoadOperation, Subdirectory,
 };
-use crate::framerate_type::{
-    PerformanceAccumulator, PerformanceElement, PerformanceMeasurer, PerformanceMeasurerStorage,
-};
+use crate::framerate_type::{PerformanceAccumulator, PerformanceElement, PerformanceMeasurer};
 use crate::game_state::GameState;
 use crate::genworld::{GWDoneProc, GenWorldMode};
 use crate::gfx_func::cursor::cursor;
@@ -1281,12 +1279,7 @@ impl<'a> Session<'a> {
         clippy::verbose_bit_mask,
         reason = "`(TimerGameEconomy::date.base() & 0x1F) == 0` (openttd.cpp)"
     )]
-    #[expect(unsafe_code, reason = "the game loop's framerate statements")]
-    fn state_game_loop<'f>(
-        &self,
-        storage: &'f mut MaybeUninit<PerformanceMeasurerStorage>,
-        framerate: &mut Option<PerformanceMeasurer<'f>>,
-    ) -> Outcome {
+    fn state_game_loop(&self, framerate: &mut Option<PerformanceMeasurer>) -> Outcome {
         let s = self.s;
         if !networking() || network_server() {
             crate::linkgraph_schedule::state_game_loop_link_graph_pause_control();
@@ -1294,17 +1287,13 @@ impl<'a> Session<'a> {
 
         /* Don't execute the state loop during pause or when modal windows are open. */
         if pause_mode().any() || crate::progress::has_modal_progress() {
-            // SAFETY: `StateGameLoop` runs serialized by the game-state mutex on the game
-            // loop's thread, as do the measurements below.
-            unsafe {
-                PerformanceMeasurer::paused(PerformanceElement::PFE_GAMELOOP);
-                PerformanceMeasurer::paused(PerformanceElement::PFE_GL_ECONOMY);
-                PerformanceMeasurer::paused(PerformanceElement::PFE_GL_TRAINS);
-                PerformanceMeasurer::paused(PerformanceElement::PFE_GL_ROADVEHS);
-                PerformanceMeasurer::paused(PerformanceElement::PFE_GL_SHIPS);
-                PerformanceMeasurer::paused(PerformanceElement::PFE_GL_AIRCRAFT);
-                PerformanceMeasurer::paused(PerformanceElement::PFE_GL_LANDSCAPE);
-            }
+            PerformanceMeasurer::paused(PerformanceElement::PFE_GAMELOOP);
+            PerformanceMeasurer::paused(PerformanceElement::PFE_GL_ECONOMY);
+            PerformanceMeasurer::paused(PerformanceElement::PFE_GL_TRAINS);
+            PerformanceMeasurer::paused(PerformanceElement::PFE_GL_ROADVEHS);
+            PerformanceMeasurer::paused(PerformanceElement::PFE_GL_SHIPS);
+            PerformanceMeasurer::paused(PerformanceElement::PFE_GL_AIRCRAFT);
+            PerformanceMeasurer::paused(PerformanceElement::PFE_GL_LANDSCAPE);
 
             if !crate::progress::has_modal_progress() {
                 crate::company::update_landscaping_limits(s.company());
@@ -1315,14 +1304,8 @@ impl<'a> Session<'a> {
             return Ok(());
         }
 
-        // SAFETY: As above; the state loop's entry drops the guard on this thread.
-        unsafe {
-            *framerate = Some(PerformanceMeasurer::new(
-                storage,
-                PerformanceElement::PFE_GAMELOOP,
-            ));
-            PerformanceAccumulator::reset(PerformanceElement::PFE_GL_LANDSCAPE);
-        }
+        *framerate = Some(PerformanceMeasurer::new(PerformanceElement::PFE_GAMELOOP));
+        PerformanceAccumulator::reset(PerformanceElement::PFE_GL_LANDSCAPE);
 
         if game_mode() == GameMode::GM_EDITOR {
             crate::newgrf_storage::switch_mode(
@@ -1378,11 +1361,8 @@ impl<'a> Session<'a> {
             );
 
             if (s.scripts_enabled)() {
-                let mut storage = MaybeUninit::uninit();
-                // SAFETY: As above; the guard drops at the end of this block.
-                let _script_framerate = unsafe {
-                    PerformanceMeasurer::new(&mut storage, PerformanceElement::PFE_ALLSCRIPTS)
-                };
+                let _script_framerate =
+                    PerformanceMeasurer::new(PerformanceElement::PFE_ALLSCRIPTS);
                 self.script(crate::ai::game_loop)?;
                 self.script(crate::game::game_loop)?;
             }
@@ -1505,12 +1485,11 @@ impl<'a> Session<'a> {
 /// nested frame.
 #[inline(never)]
 pub(crate) fn state_game_loop(s: &Services, parent: *mut Frame) -> bool {
-    let mut framerate_storage = MaybeUninit::uninit();
     let mut framerate = None;
     let mut storage = MaybeUninit::<FrameStorage>::uninit();
     let frame = (s.state_frame_begin)(storage.as_mut_ptr());
     let result = Session::new(s, frame)
-        .state_game_loop(&mut framerate_storage, &mut framerate)
+        .state_game_loop(&mut framerate)
         .is_ok();
     let completed = (s.state_frame_end)(parent, frame) && result;
     drop(framerate);

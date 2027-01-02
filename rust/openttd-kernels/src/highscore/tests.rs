@@ -57,11 +57,11 @@ fn a_score_takes_its_place() {
         assert_eq!(scores(), expected, "{score}");
     }
 
-    let first = openttd_rust_highscore_get(table_of(SettingsProfile::SP_CUSTOM), 0);
-    assert_eq!(
-        (first.title, first.score),
-        (STR_HIGHSCORE_PERFORMANCE_TITLE_MOGUL.base(), 900)
-    );
+    let first = with_table(|table| {
+        let hs = &table[table_of(SettingsProfile::SP_CUSTOM)][0];
+        (hs.title, hs.score)
+    });
+    assert_eq!(first, (STR_HIGHSCORE_PERFORMANCE_TITLE_MOGUL, 900));
     assert_eq!(
         end_game_get_performance_title_from_value(1000),
         STR_HIGHSCORE_PERFORMANCE_TITLE_TYCOON_OF_THE_CENTURY
@@ -97,7 +97,7 @@ fn a_network_game_ranks_its_companies() {
     let multiplayer = table_of(SettingsProfile::SP_MULTIPLAYER);
     with_table(|table| table[multiplayer][4].score = 9);
 
-    assert_eq!(save_high_score_value_network(&shared), 1);
+    assert_eq!(save_high_score_value_network_with(&shared), 1);
     let ranked = entries(SettingsProfile::SP_MULTIPLAYER);
     let none = (Vec::new(), 0);
     assert_eq!(

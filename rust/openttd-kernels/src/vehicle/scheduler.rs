@@ -36,7 +36,6 @@ use crate::{
     road_cmd, services, session, ship_control, station_service, timer_game_common, train,
     vehicle_base,
 };
-use std::mem::MaybeUninit;
 
 crate::abi::service_table! {
     fn abi_service_table;
@@ -391,20 +390,13 @@ fn call_vehicle_ticks(tables: &Tables) {
     run_economy_vehicle_day_proc(s);
 
     {
-        let mut storage = MaybeUninit::uninit();
-        // SAFETY: `CallVehicleTicks` runs in the game loop, serialized by the game-state
-        // mutex; the guard drops at the end of this block, as do the resets below.
-        let _framerate =
-            unsafe { PerformanceMeasurer::new(&mut storage, PerformanceElement::PFE_GL_ECONOMY) };
+        let _framerate = PerformanceMeasurer::new(PerformanceElement::PFE_GL_ECONOMY);
         load_stations(tables);
     }
-    // SAFETY: As the measurer's.
-    unsafe {
-        PerformanceAccumulator::reset(PerformanceElement::PFE_GL_TRAINS);
-        PerformanceAccumulator::reset(PerformanceElement::PFE_GL_ROADVEHS);
-        PerformanceAccumulator::reset(PerformanceElement::PFE_GL_SHIPS);
-        PerformanceAccumulator::reset(PerformanceElement::PFE_GL_AIRCRAFT);
-    }
+    PerformanceAccumulator::reset(PerformanceElement::PFE_GL_TRAINS);
+    PerformanceAccumulator::reset(PerformanceElement::PFE_GL_ROADVEHS);
+    PerformanceAccumulator::reset(PerformanceElement::PFE_GL_SHIPS);
+    PerformanceAccumulator::reset(PerformanceElement::PFE_GL_AIRCRAFT);
 
     let vs = s.vehicle();
     let pool = s.pool();
