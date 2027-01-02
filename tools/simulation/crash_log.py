@@ -10,7 +10,9 @@ the same bytes, but for the values that name the build or the moment. The parts 
 the log about this host are only compared between the two builds. The emergency saves
 hold the same game log, and a game that loaded one leaves no log when it crashes.
 
-The save with vehicles also crashes by each other signal that the handler takes. The
+The save with vehicles also crashes by each other signal that the handler takes, and
+once with `participate_survey = yes` against a local `OTTD_SURVEY_URI` server so the
+blocking `crash` survey payload is captured and compared. The
 first of these crashes twice more inside the handler, in two sections of its log: a
 preloaded library (`crash_log-faults.rs`) raises the signals. A pseudo-terminal keeps
 what the handler prints, which a pipe loses: the C library buffers it, and the handler
@@ -19,19 +21,21 @@ leaves without a flush.
 
 import contextlib
 import ctypes
+import http.server
 import json
 import os
 import re
 import shutil
 import signal
 import socket
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, cast
 
-from . import admin_protocol, companies, core, preload, savegame
+from . import admin_protocol, companies, content_protocol, core, preload, savegame
 from .network_protocol import Peer, StepExpired, clean_up
 from .newgrf_loading import grf, info
 from .registry import sanitized
@@ -114,9 +118,10 @@ SUMMARY_MASKS = [
     # Every other line of the summary has a word and a colon, or no indentation.
     (re.compile(r"^    (?!\w[\w ]*: ).*"), "    <frame>"),
     (re.compile(r" written to .*/crash\d{14}\."), " written to <folder>/crash<time>."),
+    (re.compile(r"^\[\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\] "), "[<time>] "),
 ]
 # What each input is for.
-SCRIPTS, VEHICLES = "scripts", "vehicles"
+SCRIPTS, VEHICLES, SURVEY = "scripts", "vehicles", "survey"
 EXPECTED: dict[str, dict[str, Any]] = {
     SCRIPTS: {
         "companies": ["MigrationCompanies.1", "MigrationCompanies.1"],
@@ -457,13 +462,15 @@ def launch_on_terminal(server: Server, env: dict[str, str]) -> Peer:
     return Peer(process, server.folder, server.host.timeout)
 
 
-def crash_loaded(given: Server, how: Crash, plugins: bool) -> tuple[int, list[str]]:
+def crash_loaded(
+    given: Server, how: Crash, plugins: bool, survey_uri: str | None = None
+) -> tuple[int, list[str]]:
     """The exit code and the output of a server that crashes while the loaded game is
     paused."""
     host, folder = given.host, given.folder
     settings: Settings = {
         "network": {
-            "participate_survey": "no",
+            "participate_survey": "yes" if survey_uri is not None else "no",
             "server_game_type": "local",
             "server_port": str(host.port),
         },
@@ -475,10 +482,13 @@ def crash_loaded(given: Server, how: Crash, plugins: bool) -> tuple[int, list[st
     add_inputs(folder)
     if plugins:
         add_plugins(folder)
+    env = host.environment(how)
+    if survey_uri is not None:
+        env = env | {"OTTD_SURVEY_URI": survey_uri}
     peers: list[Peer] = []
     try:
         with core.game_slot():
-            server = launch_on_terminal(given, host.environment(how))
+            server = launch_on_terminal(given, env)
             peers.append(server)
             # "Game paused", or for a save that is, "Game is already paused".
             server.wait("paused")
@@ -525,9 +535,11 @@ class Crashed:
     summary: list[str]
 
 
-def crash(server: Server, how: Crash, plugins: bool) -> Crashed:
+def crash(
+    server: Server, how: Crash, plugins: bool, survey_uri: str | None = None
+) -> Crashed:
     folder = server.folder
-    code, lines = crash_loaded(server, how, plugins)
+    code, lines = crash_loaded(server, how, plugins, survey_uri)
     logs, saves = list(folder.glob("crash*.json.log")), list(folder.glob("crash*.sav"))
     # HandleCrash leaves with 2 after it wrote everything.
     if code != 2 or len(logs) != 1 or len(saves) != 1:
@@ -595,6 +607,54 @@ def crash_both(
     return crashed
 
 
+def crash_survey(job: core.Job, save: Path, host: Host) -> list[str]:
+    """An opted-in server sends a blocking survey with reason `crash` when it crashes."""
+    folder = job.out / NAME / SURVEY
+    crashed: dict[str, Crashed] = {}
+    surveys: dict[str, list[str]] = {}
+    for role in core.ROLES:
+        log: list[str] = []
+        httpd = http.server.ThreadingHTTPServer(
+            ("127.0.0.1", 0), content_protocol.mirror_handler(log)
+        )
+        httpd.daemon_threads = True
+        uri = f"http://127.0.0.1:{httpd.server_address[1]}/survey"
+        threading.Thread(target=httpd.serve_forever, daemon=True).start()
+        try:
+            crashed[role] = crash(
+                Server(job.binaries[role], save, folder / role, host),
+                Crash(),
+                plugins=False,
+                survey_uri=uri,
+            )
+        finally:
+            httpd.shutdown()
+            httpd.server_close()
+        posts = [line for line in log if line.startswith("request POST /survey ")]
+        fields = [line for line in log if line.startswith("survey-fields ")]
+        if len(posts) != 1 or not any(
+            "reason='crash'" in line and "date_utc=True" in line for line in fields
+        ):
+            raise RuntimeError(
+                f"{role} opted-in crash did not send a crash survey: {log}"
+            )
+        surveys[role] = log
+    compare(
+        VEHICLES,
+        {role: left.log for role, left in crashed.items()},
+        Crash(),
+        job.original_twice(),
+    )
+    compare_summaries(
+        SURVEY, {role: left.summary for role, left in crashed.items()}, Crash()
+    )
+    compare_emergencies(SURVEY, {role: left.save for role, left in crashed.items()})
+    if surveys["reference"] != surveys["candidate"]:
+        first = core.first_difference(surveys["reference"], surveys["candidate"])
+        raise RuntimeError(f"the crash surveys differ: {first}")
+    return surveys["reference"]
+
+
 def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
     if not scenario.get("crash_log"):
         return scenario
@@ -609,7 +669,7 @@ def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
     inputs = ((SCRIPTS, made), (VEHICLES, committed))
     hosts = [
         Host(port, job.timeout, job.env, faults)
-        for port in free_ports(len(inputs) + len(SIGNALS))
+        for port in free_ports(len(inputs) + len(SIGNALS) + 1)
     ]
 
     def both(name: str, save: Path, host: Host) -> None:
@@ -625,15 +685,28 @@ def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
         how = Crash(signum, faults=signum == SIGNALS[0])
         crash_both(job, committed, signum.name.lower(), host, how)
 
+    def with_survey(host: Host) -> None:
+        core.findings(result)["crash_log_survey_lines"] = len(
+            crash_survey(job, committed, host)
+        )
+
     # No crash needs another's; `game_slot` bounds how many games run at once.
     with ThreadPoolExecutor(len(hosts)) as pool:
-        crashes = [
-            pool.submit(both, name, save, host)
-            for (name, save), host in zip(inputs, hosts, strict=False)
-        ] + [
-            pool.submit(by_signal, signum, host)
-            for signum, host in zip(SIGNALS, hosts[len(inputs) :], strict=True)
-        ]
+        crashes = (
+            [
+                pool.submit(both, name, save, host)
+                for (name, save), host in zip(inputs, hosts, strict=False)
+            ]
+            + [
+                pool.submit(by_signal, signum, host)
+                for signum, host in zip(
+                    SIGNALS,
+                    hosts[len(inputs) : len(inputs) + len(SIGNALS)],
+                    strict=True,
+                )
+            ]
+            + [pool.submit(with_survey, hosts[-1])]
+        )
     for done in crashes:
         done.result()
     compare_refusals(job.out / NAME / SCRIPTS)

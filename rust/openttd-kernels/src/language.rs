@@ -763,8 +763,9 @@ mod tests {
             iso_of(pick(b"german_wip.lng", Some(b"pt_BR.UTF-8"))),
             b"de_DE"
         );
-        // 5-byte locale match beats 2-byte fallback.
+        // 5-byte locale match beats 2-byte fallback regardless of directory order.
         assert_eq!(iso_of(pick(b"", Some(b"pt_BR.UTF-8"))), b"pt_BR");
+        assert_eq!(iso_of(pick(b"", Some(b"pt_PT.UTF-8"))), b"pt_PT");
         // 2-byte fallback when exact 5-byte match is absent.
         assert_eq!(iso_of(pick(b"", Some(b"es_MX.UTF-8"))), b"es_ES");
         // Unfinished (< 75% complete) pack is skipped during auto-pick, falling back to en_GB.
