@@ -277,3 +277,53 @@ pub extern "C" fn openttd_rust_is_valid_char(
 ) -> u8 {
     u8::from(is_valid_char(key, afilter))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{char_at, utf8_string_length, utf8_view};
+
+    #[test]
+    fn utf8_view_empty() {
+        let actual: Vec<(usize, u32)> = utf8_view(b"").collect();
+        assert!(actual.is_empty());
+        assert_eq!(utf8_string_length(b""), 0);
+    }
+
+    #[test]
+    fn utf8_view_invalid() {
+        /* "\u1234\x80\x80" "a\xFF\x80\x80\x80\x80\x80" "b\xF0" */
+        let bytes = b"\xE1\x88\xB4\x80\x80a\xFF\x80\x80\x80\x80\x80b\xF0";
+        let expected: [(usize, u32); 5] = [
+            (0, 0x1234),
+            (5, u32::from(b'a')),
+            (6, u32::from(b'?')),
+            (12, u32::from(b'b')),
+            (13, u32::from(b'?')),
+        ];
+        let actual: Vec<(usize, u32)> = utf8_view(bytes).collect();
+        assert_eq!(actual, expected);
+        assert_eq!(utf8_string_length(bytes), 5);
+        for (offset, codepoint) in expected {
+            assert_eq!(char_at(bytes, offset), codepoint);
+        }
+    }
+
+    #[test]
+    fn utf8_view_iterate() {
+        /* "\u1234a\0b\U00012345" */
+        let bytes = b"\xE1\x88\xB4a\0b\xF0\x92\x8D\x85";
+        let expected: [(usize, u32); 5] = [
+            (0, 0x1234),
+            (3, u32::from(b'a')),
+            (4, 0),
+            (5, u32::from(b'b')),
+            (6, 0x0001_2345),
+        ];
+        let actual: Vec<(usize, u32)> = utf8_view(bytes).collect();
+        assert_eq!(actual, expected);
+        assert_eq!(utf8_string_length(bytes), 5);
+        for (offset, codepoint) in expected {
+            assert_eq!(char_at(bytes, offset), codepoint);
+        }
+    }
+}
