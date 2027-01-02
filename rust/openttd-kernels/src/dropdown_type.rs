@@ -28,9 +28,7 @@ use crate::palette_func::ColourShade;
 use crate::raw_field::record_accessors;
 use crate::std_sort;
 use crate::string_func::str_natural_compare;
-use crate::strings_type::StringID;
 use crate::window_gui::widget_dimensions;
-use crate::window_type::WidgetID;
 use std::ptr::NonNull;
 
 crate::abi::shared_records! {
@@ -55,38 +53,6 @@ crate::abi::shared_records! {
         pub first: *mut DropDownListItemRecord => "OpenTTDDropDownListItem *",
         /// Their number.
         pub count: usize => "std::size_t",
-    }
-
-    /// The arguments of `ShowDropDownMenu` but for its window.
-    #[derive(Clone, Copy, Debug)]
-    "OpenTTDDropDownMenu" ["dropdown"] => pub struct NativeMenu {
-        /// Menu list.
-        pub strings: *const StringID => "const StringID *",
-        /// The number of its strings.
-        pub count: usize => "std::size_t",
-        /// Index of initial selected item.
-        pub selected: i32,
-        /// Button widget number of the parent window that wants the dropdown menu.
-        pub button: WidgetID,
-        /// Bitmask for disabled items.
-        pub disabled_mask: u32,
-        /// Bitmask for hidden items.
-        pub hidden_mask: u32,
-        /// Minimum width of the dropdown menu.
-        pub width: u32,
-    }
-}
-
-impl NativeMenu {
-    /// The strings of the menu.
-    ///
-    /// # Safety
-    /// They live for the borrow.
-    #[expect(unsafe_code, reason = "borrows the strings of the caller")]
-    #[must_use]
-    pub unsafe fn strings(&self) -> &[StringID] {
-        // SAFETY: This function's contract.
-        unsafe { crate::services::ffi_slice(self.strings, self.count) }
     }
 }
 

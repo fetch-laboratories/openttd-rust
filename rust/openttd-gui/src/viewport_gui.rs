@@ -216,10 +216,3 @@ pub(crate) fn show_extra_viewport_window_for_tile_under_cursor() {
     let pt = get_tile_below_cursor();
     show_extra_viewport_window(pt.map_or(TileIndex::INVALID_TILE, tile_virt_xy));
 }
-
-/// `ShowExtraViewportWindow`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_show_extra_viewport_window(tile: u32) {
-    show_extra_viewport_window(TileIndex::from_base(tile));
-}

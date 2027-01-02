@@ -741,8 +741,7 @@ public:
 
 /**
  * Nested widget to display a viewport in a window.
- * After initializing the nested widget tree, call #InitializeViewport(). After changing the window size,
- * call #UpdateViewportCoordinates() eg from Window::OnResize().
+ * Viewport initialization and coordinate updates are handled in Rust (`NWidgetViewportRef`).
  * If the #disp_flags field contains the #ND_NO_TRANSPARENCY bit, the viewport will disable transparency.
  * Shading to grey-scale is controlled with the #ND_SHADE_GREY bit (used for B&W news papers), the #ND_SHADE_DIMMED gives dimmed colours (for colour news papers).
  * @todo Class derives from #NWidgetCore, but does not use #colour, #widget_data, or #tool_tip.
@@ -755,14 +754,6 @@ public:
 
 	/** Only the parser of parts makes one. */
 	NWidgetViewport() = delete;
-
-	inline void InitializeViewport(Window *w, std::variant<TileIndex, VehicleID> focus, ZoomLevel zoom);
-
-	/**
-	 * Update the position and size of the viewport (after eg a resize).
-	 * @param w Window owning the viewport.
-	 */
-	void UpdateViewportCoordinates(Window *w) { openttd_rust_nwidget_update_viewport_coordinates(this, w); }
 };
 
 /**

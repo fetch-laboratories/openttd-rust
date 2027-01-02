@@ -36,7 +36,7 @@ use crate::window::installed::center_small_map_on_current_pos;
 use crate::window::list::{window_in_front_of, windows_from_back};
 use crate::window_func::{find_window_by_id, get_main_window};
 use crate::window_gui::TooltipCloseCondition;
-use crate::window_gui::{WindowRecord, WindowRef};
+use crate::window_gui::WindowRef;
 use crate::window_type::{WidgetID, WindowClass, WindowNumber};
 use crate::zoom_func::{scale_by_zoom, un_scale_by_zoom, un_scale_by_zoom_lower};
 use crate::zoom_type::{ZOOM_BASE, ZoomLevel};
@@ -654,30 +654,11 @@ pub(crate) fn main_view() -> Option<(Point, ZoomLevel)> {
     Some((scrollpos, vp.zoom()))
 }
 
-/// The window that C++ passed, which is live.
-fn window_ref(w: *mut WindowRecord) -> WindowRef {
-    WindowRef::from_ptr(w).expect("a live window")
-}
-
 /// `ScrollMainWindowToTile`.
 #[expect(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_scroll_main_window_to_tile(tile: u32, instant: bool) -> u8 {
     scroll_main_window_to_tile(TileIndex::from_base(tile), instant).into()
-}
-
-/// `ScrollWindowToTile`, for the C++ windows.
-///
-/// # Safety
-/// `w` is a live window with a viewport.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_scroll_window_to_tile(
-    tile: u32,
-    w: *mut WindowRecord,
-    instant: bool,
-) -> u8 {
-    scroll_window_to_tile(TileIndex::from_base(tile), window_ref(w), instant).into()
 }
 
 #[cfg(test)]

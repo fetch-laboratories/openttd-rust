@@ -18,6 +18,4 @@ void ChangeSoundSet(int index);
 void SndPlayTileFx(SoundID sound, TileIndex tile);
 void SndPlayFx(SoundID sound);
 
-void SndClickBeep();
-
 #endif /* SOUND_FUNC_H */

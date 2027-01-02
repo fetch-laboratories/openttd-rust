@@ -31,11 +31,6 @@ std::unique_ptr<DropDownListItem> MakeDropDownListStringItem(std::string &&str, 
 	return std::make_unique<DropDownListStringItem>(std::move(str), value, masked, shaded);
 }
 
-std::unique_ptr<DropDownListItem> MakeDropDownListIconItem(const Dimension &dim, SpriteID sprite, PaletteID palette, StringID str, int value, bool masked, bool shaded)
-{
-	return std::make_unique<DropDownListIconItem>(dim, sprite, palette, GetString(str), value, masked, shaded);
-}
-
 /** Give up the items of a list to Rust, which owns them from the call on. */
 static OpenTTDDropDownItems HandOver(DropDownList &&list)
 {

@@ -119,7 +119,8 @@ extern "C" fn native_callback(
     args: ByteSpan,
     results: ByteSpan,
 ) {
-    assert_eq!((args.size, results.size), (0, 0));
+    assert_ne!(args.size, 0);
+    assert_eq!(results.size, 0);
     log_texts();
     let succeeded = (FAKE_COMMAND_COSTS.success)(result);
     log(format!("callback {index} {cmd} {tile} {succeeded}"));
@@ -246,7 +247,7 @@ fn post(target: ViewportScrollTarget) -> (bool, Vec<String>) {
         target,
         r#ref: 0x0403_0201,
     }
-    .post(MESSAGE, CommandCallback::CcFoundTown);
+    .post(MESSAGE, CommandCallback::CcAI);
     log_texts();
     (succeeded, LOG.take())
 }
@@ -266,7 +267,7 @@ fn a_local_post_shows_its_result_and_then_calls_back() {
             vec![
                 "reset object".to_owned(),
                 SCROLLED.to_owned(),
-                format!("callback 6 {cmd} {tile} true"),
+                format!("callback 18 {cmd} {tile} true"),
             ]
         )
     );
@@ -277,7 +278,7 @@ fn a_local_post_shows_its_result_and_then_calls_back() {
             false,
             vec![
                 "error 48 80".to_owned(),
-                format!("callback 6 {cmd} {tile} false"),
+                format!("callback 18 {cmd} {tile} false"),
             ]
         )
     );
@@ -305,7 +306,7 @@ fn a_networked_post_queues_the_command_and_calls_nothing() {
         (
             Commands::CMD_SCROLL_VIEWPORT,
             MESSAGE,
-            CommandCallback::CcFoundTown,
+            CommandCallback::CcAI,
             Owner::OWNER_DEITY
         )
     );
@@ -327,7 +328,7 @@ fn a_post_at_a_tile_outside_the_map_does_nothing() {
         action: crate::town::TownAction::from_underlying(0),
     };
     let outside = TileIndex::from_base(64 * 64);
-    assert!(!action.post_at(outside, MESSAGE, CommandCallback::CcFoundTown));
+    assert!(!action.post_at(outside, MESSAGE, CommandCallback::CcAI));
     assert_eq!(LOG.take(), Vec::<String>::new());
     assert_eq!(crate::company_func::current_company(), Owner::OWNER_DEITY);
 }
@@ -356,7 +357,7 @@ fn a_local_post_shows_its_cost_before_it_calls_back() {
         tile: TILE,
         amount: -7,
     };
-    assert!(income.post(MESSAGE, CommandCallback::CcFoundTown));
+    assert!(income.post(MESSAGE, CommandCallback::CcAI));
     log_texts();
     let msg = crate::strings_func::get_encoded_string(
         crate::table::strings::STR_INCOME_FLOAT_INCOME,
@@ -366,7 +367,7 @@ fn a_local_post_shows_its_cost_before_it_calls_back() {
         LOG.take(),
         [
             format!("text {:?} {msg:?}", (pt.x, pt.y)),
-            format!("callback 6 {cmd} {tile} true"),
+            format!("callback 18 {cmd} {tile} true"),
         ]
     );
 }

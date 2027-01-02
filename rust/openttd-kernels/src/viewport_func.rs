@@ -10,13 +10,12 @@
 
 use crate::gfx_func::screen::gui_zoom;
 use crate::openttd::GameMode;
-use crate::services_assert::native_assert;
 use crate::session::game_mode;
 use crate::settings_type::settings_client;
 use crate::viewport::movement::{get_tile_zoom_center_window, scroll_window_to};
 use crate::viewport_type::{ViewportRef, ZoomStateChange};
 use crate::window_func::get_main_window;
-use crate::window_gui::{WindowRecord, WindowRef};
+use crate::window_gui::WindowRef;
 use crate::zoom_func::scale_by_zoom;
 
 /// `TILE_HEIGHT_STEP`: one Z unit is displayed as 50m.
@@ -135,17 +134,4 @@ pub fn zoom_in_or_out_to_cursor_window(r#in: bool, w: WindowRef) {
             do_zoom_in_out_window(how, w);
         }
     }
-}
-
-/// `DoZoomInOutWindow`.
-///
-/// # Safety
-/// `w` is a live window, or null, which the original asserts it is not.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_do_zoom_in_out_window(how: u8, w: *mut WindowRecord) -> u8 {
-    let w = WindowRef::from_ptr(w);
-    native_assert!(w.is_some());
-    let how = ZoomStateChange::from_underlying(how);
-    do_zoom_in_out_window(how, w.expect("a live window")).into()
 }

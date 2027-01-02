@@ -15,8 +15,8 @@ use openttd_kernels::gui_api::{
     GameState, NWidgetPart, OSK_KEYBOARD_ENTRIES, Point, QueryStringRef, Rect, RustWindowDesc,
     SPR_OSK_BACKSPACE, SPR_OSK_CAPS, SPR_OSK_LEFT, SPR_OSK_RIGHT, SPR_OSK_SHIFT, SPR_OSK_SPECIAL,
     Textbuf, WidgetID, WidgetRef, WidgetType, WindowCell, WindowClass, WindowDefaultFlags,
-    WindowHandler, WindowNumber, WindowPosition, WindowRecord, WindowRef, close_window_by_id,
-    debug, draw_char_centered, edit_box_lost_focus, find_window_by_id, get_string, is_printable,
+    WindowHandler, WindowNumber, WindowPosition, WindowRef, close_window_by_id, debug,
+    draw_char_centered, edit_box_lost_focus, find_window_by_id, get_string, is_printable,
     is_valid_char, keyboard_opt, make_nwidget_tree, new_window, show_info,
 };
 use openttd_kernels::strings_type::StringID;
@@ -576,7 +576,7 @@ fn osk_of(parent: WindowRef, button: WidgetID) -> Option<WindowRef> {
 ///
 /// `parent` is the window that just updated its original text, and `button` the widget number of
 /// parent's textbox to update.
-fn update_osk_original_text(parent: WindowRef, button: WidgetID) {
+pub(crate) fn update_osk_original_text(parent: WindowRef, button: WidgetID) {
     let Some(osk) = osk_of(parent, button) else {
         return;
     };
@@ -591,16 +591,6 @@ fn update_osk_original_text(parent: WindowRef, button: WidgetID) {
 /// the window `w`.
 pub(crate) fn is_osk_opened_for(w: WindowRef, button: WidgetID) -> bool {
     osk_of(w, button).is_some()
-}
-
-/// `UpdateOSKOriginalText`, for the window to found a town.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_update_osk_original_text(
-    parent: *const WindowRecord,
-    button: WidgetID,
-) {
-    update_osk_original_text(WindowRef::new(parent.cast_mut()), button);
 }
 
 #[cfg(test)]

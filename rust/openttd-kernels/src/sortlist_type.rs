@@ -45,16 +45,13 @@ impl SortListFlag {
 struct SortListFlags(u8);
 impl_enum_bitset!(SortListFlags, SortListFlag, u8; EMPTY, test, set, reset);
 
-crate::abi::shared_records! {
-    fn abi_record;
-    /// Data structure describing how to show the list (what sort direction and criteria).
-    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-    "Listing" ["sortlist"] => pub struct Listing {
-        /// Ascending/descending
-        pub order: bool,
-        /// Sorting criteria
-        pub criteria: u8,
-    }
+/// Data structure describing how to show the list (what sort direction and criteria).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Listing {
+    /// Ascending/descending
+    pub order: bool,
+    /// Sorting criteria
+    pub criteria: u8,
 }
 
 /// List of 'things' `T` to sort in a GUI.

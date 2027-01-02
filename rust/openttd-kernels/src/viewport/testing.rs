@@ -72,9 +72,9 @@ static WINDOWS: RustWindows = RustWindows {
     gui_show_tooltips,
     ..crate::news_func::testing::WINDOWS
 };
-extern "C" fn show_town_directory() {}
+extern "C" fn show_ai_config_window() {}
 static OPENERS: Openers = Openers {
-    show_town_directory,
+    show_ai_config_window,
     ..Openers::TEST_TABLE
 };
 

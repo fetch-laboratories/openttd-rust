@@ -875,21 +875,8 @@ pub(crate) unsafe fn check_build_above_station(
     tile: TileIndex,
     height: i32,
 ) {
-    crate::witness::hit(crate::witness::STATION_CMD_BUILD_ABOVE);
     let c = unsafe { Ctx::new(s) };
     c.check_build_above_station(c.c(out), tile, height);
-}
-/// Check bridge construction above the existing station's actual spec.
-/// # Safety
-/// Immutable native tables and output slot are live for this call.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_station_build_above(
-    s: *const CommandServicesTable,
-    out: *mut CommandCost,
-    tile: u32,
-    height: i32,
-) {
-    unsafe { check_build_above_station(s, out, TileIndex::from_base(tile), height) };
 }
 
 /// `HasStationInUse` over the process's tables, for the list of stations: whether vehicles of
@@ -1034,7 +1021,6 @@ impl Ctx<'_> {
             road,
             error_message,
         } = context;
-        crate::witness::hit(crate::witness::STATION_CMD_JOIN);
         let mut st = std::ptr::null_mut();
         let mut check_surrounding = true;
         let get_if_valid = |id| {
@@ -1164,9 +1150,6 @@ impl Ctx<'_> {
         /* Find a deleted station close to us */
         if st.is_null() && reuse {
             st = self.get_closest_deleted_station(area.tile);
-            if !st.is_null() {
-                crate::witness::hit(crate::witness::STATION_CMD_REUSE);
-            }
         }
         if !st.is_null() {
             if base_station_base::owner(st) != current_company() {
@@ -1282,7 +1265,6 @@ impl PostedCommand for CmdOpenCloseAirport {
 impl Ctx<'_> {
     /// `CmdRenameStation`: rename a station.
     fn cmd_rename_station(&self, out: Cost<'_>, flags: DoCommandFlags, args: CmdRenameStation) {
-        crate::witness::hit(crate::witness::STATION_CMD_RENAME);
         let st = Station::get_if_valid(self.shared, args.station_id);
         if st.is_null() {
             return crate::command_func::cmd_error(out);
@@ -1326,7 +1308,6 @@ impl Ctx<'_> {
         flags: DoCommandFlags,
         args: CmdMoveStationName,
     ) -> StationID {
-        crate::witness::hit(crate::witness::STATION_CMD_MOVE_NAME);
         let tile = args.tile;
         let st = Station::get_if_valid(self.shared, args.station_id);
         if st.is_null() {
@@ -2002,7 +1983,6 @@ impl Ctx<'_> {
             mut station_to_join,
             adjacent,
         } = args;
-        crate::witness::hit(crate::witness::STATION_CMD_BUILD_RAIL);
         /* Does the authority allow this? */
         self.check_if_authority_allows_new_station(cost, tile_org, flags);
         if cost.failed() {
@@ -2503,7 +2483,6 @@ impl Ctx<'_> {
             keep_rail,
             waypoint,
         } = context;
-        crate::witness::hit(crate::witness::STATION_CMD_REMOVE_RAIL_AREA);
         /* Count of the number of tiles removed */
         let mut quantity = 0_i32;
         let mut affected_stations = Vec::new();
@@ -2570,9 +2549,6 @@ impl Ctx<'_> {
                 total_cost.take(error);
             }
             return affected_stations;
-        }
-        if error.failed() {
-            crate::witness::hit(crate::witness::STATION_CMD_PARTIAL_RAIL);
         }
         for &st in &affected_stations {
             /* now we need to make the "spanned" area of the railway station smaller
@@ -3254,7 +3230,6 @@ impl Ctx<'_> {
             mut station_to_join,
             adjacent,
         } = args;
-        crate::witness::hit(crate::witness::STATION_CMD_BUILD_ROAD);
         if !crate::road::val_param_road_type(self.shared, rt)
             || !is_valid_diag_direction(ddir)
             || stop_type >= RoadStopType::End
@@ -4338,7 +4313,6 @@ impl Ctx<'_> {
             mut station_to_join,
             allow_adjacent,
         } = args;
-        crate::witness::hit(crate::witness::STATION_CMD_BUILD_AIRPORT);
         let reuse = station_to_join != StationID::NEW_STATION;
         if !reuse {
             station_to_join = StationID::Invalid;
@@ -4513,7 +4487,6 @@ impl Ctx<'_> {
         tile: TileIndex,
         flags: DoCommandFlags,
     ) {
-        crate::witness::hit(crate::witness::STATION_CMD_REMOVE_AIRPORT);
         let world = crate::map_func::World::new(self.shared);
         let st = Station::get_if_valid(self.shared, world.get_station_index(tile));
         if current_company() != CompanyID::OWNER_WATER {
@@ -4653,13 +4626,6 @@ pub(crate) fn airport_nearest_town_at(
 pub(crate) unsafe fn update_airports_noise(s: *const CommandServicesTable) {
     unsafe { Ctx::new(s) }.update_airports_noise();
 }
-/// [`update_airports_noise`] for C++.
-/// # Safety
-/// As [`update_airports_noise`].
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_station_update_airport_noise(s: *const CommandServicesTable) {
-    unsafe { update_airports_noise(s) };
-}
 
 /// `_dock_tileoffs_chkaround`.
 const DOCK_TILEOFFS_CHKAROUND: [(i32, i32); 4] = [(-1, 0), (0, 0), (0, 0), (0, -1)];
@@ -4772,7 +4738,6 @@ impl Ctx<'_> {
         t + self.map().tile_offs_by_diag_dir(d)
     }
     fn check_for_docking_tile(&self, t: TileIndex) {
-        crate::witness::hit(crate::witness::STATION_CMD_CHECK_DOCKING);
         for d in DiagDirection::range(DiagDirection::DIAGDIR_BEGIN, DiagDirection::DIAGDIR_END) {
             let tile = self.docking_neighbour(t, d);
             let world = crate::map_func::World::new(self.shared);
@@ -4955,7 +4920,6 @@ impl Ctx<'_> {
             mut station_to_join,
             adjacent,
         } = args;
-        crate::witness::hit(crate::witness::STATION_CMD_BUILD_DOCK);
         let world = crate::map_func::World::new(self.shared);
         let reuse = station_to_join != StationID::NEW_STATION;
         if !reuse {
@@ -5132,7 +5096,6 @@ impl Ctx<'_> {
     }
     /// `RemoveDock`: remove a dock.
     fn remove_dock(&self, cost: Cost<'_>, tile: TileIndex, flags: DoCommandFlags) {
-        crate::witness::hit(crate::witness::STATION_CMD_REMOVE_DOCK);
         let st = Station::get_if_valid(
             self.shared,
             crate::map_func::World::new(self.shared).get_station_index(tile),
@@ -5208,7 +5171,6 @@ impl Ctx<'_> {
     }
     /// `BuildOilRig`.
     fn build_oil_rig(&self, ret: Cost<'_>, tile: TileIndex) {
-        crate::witness::hit(crate::witness::STATION_CMD_BUILD_OILRIG);
         if !BaseStation::can_allocate_item(self.shared, 1) {
             debug!(
                 misc,
@@ -5286,7 +5248,6 @@ impl Ctx<'_> {
     }
     /// `DeleteOilRig`.
     fn delete_oil_rig(&self, tile: TileIndex) {
-        crate::witness::hit(crate::witness::STATION_CMD_DELETE_OILRIG);
         let st = Station::get_if_valid(
             self.shared,
             crate::map_func::World::new(self.shared).get_station_index(tile),
@@ -5355,15 +5316,6 @@ pub(crate) fn update_station_docking_tiles(s: &CommandServicesTable, st: *mut Ba
     // SAFETY: The caller's live table.
     unsafe { Ctx::new(s) }.update_station_docking_tiles(st);
 }
-/// # Safety
-/// Tables and the station shell remain live; no owner borrow spans reentry.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_station_update_docking(
-    s: *const CommandServicesTable,
-    st: *mut BaseStation,
-) {
-    unsafe { Ctx::new(s) }.update_station_docking_tiles(st);
-}
 /// `RemoveDockingTile`: the direct Rust entry.
 /// # Safety
 /// Tables and serialized map/pools remain live for this call.
@@ -5399,24 +5351,6 @@ pub(crate) unsafe fn check_for_docking_tile(s: *const CommandServicesTable, t: T
     // SAFETY: the caller supplies the process-lifetime tables under the game-state mutex.
     unsafe { Ctx::new(s) }.check_for_docking_tile(t);
 }
-/// # Safety
-/// Tables and the original valid tile remain live for this call.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_station_possible_docking_abi(
-    s: *const CommandServicesTable,
-    tile: u32,
-) -> u8 {
-    u8::from(unsafe { Ctx::new(s) }.is_possible_docking_tile(TileIndex::from_base(tile)))
-}
-/// # Safety
-/// Tables and serialized map/pools remain live for this call.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_station_check_docking(
-    s: *const CommandServicesTable,
-    tile: u32,
-) {
-    unsafe { Ctx::new(s) }.check_for_docking_tile(TileIndex::from_base(tile));
-}
 /// `BuildOilRig`. The station rectangle's `BeforeAddTile` result is discarded in a
 /// cost of its own, as the original's temporary is.
 /// # Safety
@@ -5441,15 +5375,6 @@ pub unsafe extern "C" fn openttd_rust_station_build_oilrig(
     tile: u32,
 ) {
     unsafe { build_oil_rig(s, TileIndex::from_base(tile)) };
-}
-/// # Safety
-/// As `delete_oil_rig`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_station_delete_oilrig(
-    s: *const CommandServicesTable,
-    tile: u32,
-) {
-    unsafe { delete_oil_rig(s, TileIndex::from_base(tile)) };
 }
 impl Ctx<'_> {
     /// `ClearTile_Station`'s `DoCommandFlag::Auto` errors.
@@ -5593,7 +5518,6 @@ impl Ctx<'_> {
         z_new: i32,
         tileh_new: Slope,
     ) {
-        crate::witness::hit(crate::witness::STATION_CMD_TERRAFORM);
         let world = crate::map_func::World::new(self.shared);
         if settings_game().construction.build_on_slopes.get()
             && crate::autoslope::autoslope_enabled()
@@ -5856,30 +5780,6 @@ pub(crate) unsafe fn clear_tile_station(
     let c = unsafe { Ctx::new(s) };
     c.clear_tile_station(c.c(cost), c.c(ret), c.c(error), tile, flags);
 }
-/// [`clear_tile_station`] for the native facade, which a kept fixture calls.
-/// # Safety
-/// As [`clear_tile_station`].
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_station_clear(
-    s: *const CommandServicesTable,
-    cost: *mut CommandCost,
-    ret: *mut CommandCost,
-    error: *mut CommandCost,
-    tile: u32,
-    flags: u16,
-) {
-    // SAFETY: This export's contract, which is `clear_tile_station`'s.
-    unsafe {
-        clear_tile_station(
-            s,
-            cost,
-            ret,
-            error,
-            TileIndex::from_base(tile),
-            DoCommandFlags::from_base(flags),
-        );
-    }
-}
 /// `TerraformTile_Station`.
 /// # Safety
 /// Tables and native output slot remain live for the serialized tile proc.
@@ -5894,30 +5794,6 @@ pub(crate) unsafe fn terraform_tile_station(
     // SAFETY: The caller's tables are live and immutable for the call.
     let c = unsafe { Ctx::new(s) };
     c.terraform_tile_station(c.c(cost), tile, flags, z_new, tileh_new);
-}
-/// [`terraform_tile_station`] for the native facade, which a kept fixture calls.
-/// # Safety
-/// As [`terraform_tile_station`].
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_station_terraform(
-    s: *const CommandServicesTable,
-    cost: *mut CommandCost,
-    tile: u32,
-    flags: u16,
-    z: i32,
-    slope: u8,
-) {
-    // SAFETY: This export's contract, which is `terraform_tile_station`'s.
-    unsafe {
-        terraform_tile_station(
-            s,
-            cost,
-            TileIndex::from_base(tile),
-            DoCommandFlags::from_base(flags),
-            z,
-            Slope::from_underlying(slope),
-        );
-    }
 }
 /// # Safety
 /// Tables, native result slots and serialized map/pools remain live.
@@ -5985,10 +5861,6 @@ crate::abi::layouts! {
         tile,
         w,
         h,
-    };
-    "OpenTTDStationSpecIndex" ["probe"] => SpecIndex {
-        value,
-        valid,
     };
 }
 

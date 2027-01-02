@@ -31,20 +31,6 @@ TownNameParams::TownNameParams(const Town *t)
 	openttd_rust_town_name_params_for_town(this, t);
 }
 
-
-/**
- * Get the town name for the given parameters and parts.
- * @param par Town name parameters.
- * @param townnameparts 'Encoded' town name.
- * @return The town name.
- */
-std::string GetTownName(const TownNameParams *par, uint32_t townnameparts)
-{
-	std::string result;
-	openttd_rust_get_town_name_with_params(par, townnameparts, &result);
-	return result;
-}
-
 /**
  * Get the name of the given town.
  * @param t The town to get the name for.

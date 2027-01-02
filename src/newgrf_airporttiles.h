@@ -20,40 +20,6 @@
 #include "newgrf_airport.h"
 #include "station_base.h"
 
-/** Scope resolver for handling the tiles of an airport. */
-struct AirportTileScopeResolver : public ScopeResolver {
-	mutable OpenTTDAirportTileScopeResolver state{}; ///< The Rust scope record, which holds the members.
-
-	/**
-	 * Constructor of the scope resolver specific for airport tiles.
-	 * @param ats Specification of the airport tiles.
-	 * @param tile %Tile for the callback, only valid for airporttile callbacks.
-	 * @param st Station of the airport for which the callback is run, or \c nullptr for build gui.
-	 */
-	AirportTileScopeResolver(ResolverObject &ro, const AirportTileSpec *ats, TileIndex tile, Station *st)
-		: ScopeResolver(ro)
-	{
-		openttd_rust_airport_tile_scope_new(&this->state, ats, tile.base(), StationRecordOrNull(st));
-	}
-};
-
-/** Resolver for tiles of an airport. */
-struct AirportTileResolverObject : public ResolverObject {
-	AirportTileScopeResolver tiles_scope; ///< Scope resolver for the tiles.
-	AirportScopeResolver airport_scope;   ///< Scope resolver for the airport owning the tile.
-
-	AirportTileResolverObject(const AirportTileSpec *ats, TileIndex tile, Station *st,
-			CallbackID callback = CBID_NO_CALLBACK, uint32_t callback_param1 = 0, uint32_t callback_param2 = 0);
-
-	ScopeResolver *GetScope(VarSpriteGroupScope scope = VSG_SCOPE_SELF, [[maybe_unused]] uint8_t relative = 0) override
-	{
-		return openttd_rust_airport_tile_scope(&this->tiles_scope, &this->airport_scope, &this->default_scope, scope);
-	}
-
-	GrfSpecFeature GetFeature() const override;
-	uint32_t GetDebugID() const override;
-};
-
 extern "C" AirportTileSpec *openttd_rust_airport_tile_specs();
 /** Specs of the airport tiles. */
 inline const std::span<AirportTileSpec, NUM_AIRPORTTILES> _airport_tile_specs{openttd_rust_airport_tile_specs(), NUM_AIRPORTTILES};
@@ -70,8 +36,5 @@ inline const AirportTileSpec *GetAirportTileSpec(StationGfx gfx)
 	static_assert(std::numeric_limits<StationGfx>::max() + 1 == NUM_AIRPORTTILES);
 	return &_airport_tile_specs[gfx];
 }
-
-void AnimateAirportTile(TileIndex tile);
-bool TriggerAirportTileAnimation(Station *st, TileIndex tile, AirportAnimationTrigger trigger);
 
 #endif /* NEWGRF_AIRPORTTILES_H */

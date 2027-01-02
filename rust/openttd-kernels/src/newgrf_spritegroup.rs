@@ -1258,7 +1258,7 @@ impl ResolverObject {
                     crate::newgrf_station::station_get_scope(
                         scope,
                         (*scopes).self_scope,
-                        || Self::station_town(s, ro, station_scope),
+                        || Self::station_town(ro, station_scope),
                         (*scopes).default_scope,
                     )
                 }
@@ -1304,7 +1304,7 @@ impl ResolverObject {
                     crate::newgrf_roadstop::road_stop_get_scope(
                         scope,
                         (*scopes).self_scope,
-                        || Self::roadstop_town(s, ro, roadstop_scope),
+                        || Self::roadstop_town(ro, roadstop_scope),
                         (*scopes).default_scope,
                     )
                 }
@@ -1406,74 +1406,49 @@ impl ResolverObject {
         }
     }
 
-    /// `StationResolverObject::GetTown` of the evaluating object, whose station scope is
-    /// `station_scope`: the town scope held by a Rust-built object, or the C++ object's, as a
-    /// value.
+    /// `StationResolverObject::GetTown` of the evaluating Rust-built object, whose station scope
+    /// is `station_scope`, as a value.
     ///
     /// # Safety
     /// The module's contract.
     #[expect(unsafe_code, reason = "the module's contract")]
     unsafe fn station_town(
-        s: &Services,
         ro: *mut Self,
         station_scope: *const crate::newgrf_station::StationScopeResolver,
     ) -> Option<ScopeResolver> {
         use crate::newgrf_station as station;
         // SAFETY: The module's contract.
         unsafe {
-            let native = (*ro).native;
-            if native.is_null() {
-                let object = (*ro).scopes.state.cast::<station::StationResolverObject>();
-                let holder = RustTownHolder::new(&raw mut (*object).town_scope);
-                station::get_town(station_scope, holder)
-            } else {
-                let holder = station::native_town_holder(native.cast());
-                station::get_town(station_scope, holder).map(|town| {
-                    let mut value = ScopeResolver::base(ptr::null_mut());
-                    (s.scope_binding)(town.cast(), &raw mut value);
-                    value
-                })
-            }
+            let object = (*ro).scopes.state.cast::<station::StationResolverObject>();
+            let holder = RustTownHolder::new(&raw mut (*object).town_scope);
+            station::get_town(station_scope, holder)
         }
     }
 
-    /// `RoadStopResolverObject::GetTown` of the evaluating object, whose road stop scope is
-    /// `roadstop_scope`: the town scope held by a Rust-built object, or the C++ object's, as a
-    /// value.
+    /// `RoadStopResolverObject::GetTown` of the evaluating Rust-built object, whose road stop
+    /// scope is `roadstop_scope`, as a value.
     ///
     /// # Safety
     /// The module's contract.
     #[expect(unsafe_code, reason = "the module's contract")]
     unsafe fn roadstop_town(
-        s: &Services,
         ro: *mut Self,
         roadstop_scope: *const crate::newgrf_roadstop::RoadStopScopeResolver,
     ) -> Option<ScopeResolver> {
         use crate::newgrf_roadstop as roadstop;
         // SAFETY: The module's contract.
         unsafe {
-            let native = (*ro).native;
-            if native.is_null() {
-                let object = (*ro)
-                    .scopes
-                    .state
-                    .cast::<roadstop::RoadStopResolverObject>();
-                let holder = RustTownHolder::new(&raw mut (*object).town_scope);
-                roadstop::get_town(roadstop_scope, holder)
-            } else {
-                let holder = roadstop::native_town_holder(native.cast());
-                roadstop::get_town(roadstop_scope, holder).map(|town| {
-                    let mut value = ScopeResolver::base(ptr::null_mut());
-                    (s.scope_binding)(town.cast(), &raw mut value);
-                    value
-                })
-            }
+            let object = (*ro)
+                .scopes
+                .state
+                .cast::<roadstop::RoadStopResolverObject>();
+            let holder = RustTownHolder::new(&raw mut (*object).town_scope);
+            roadstop::get_town(roadstop_scope, holder)
         }
     }
 
-    /// `AirportResolverObject::GetTown` of the evaluating object, whose airport scope is
-    /// `airport_scope`: the town scope held by a Rust-built object, or the C++ object's, as a
-    /// value.
+    /// `AirportResolverObject::GetTown` of the evaluating Rust-built object, whose airport scope
+    /// is `airport_scope`, as a value.
     ///
     /// # Safety
     /// The module's contract.
@@ -1487,19 +1462,9 @@ impl ResolverObject {
         // SAFETY: The module's contract.
         unsafe {
             let airports = &*s.airport;
-            let native = (*ro).native;
-            if native.is_null() {
-                let object = (*ro).scopes.state.cast::<airport::AirportResolverObject>();
-                let holder = RustTownHolder::new(&raw mut (*object).town_scope);
-                airport::get_town(airports, airport_scope, holder)
-            } else {
-                let holder = airport::native_town_holder(airports, native.cast());
-                airport::get_town(airports, airport_scope, holder).map(|town| {
-                    let mut value = ScopeResolver::base(ptr::null_mut());
-                    (s.scope_binding)(town.cast(), &raw mut value);
-                    value
-                })
-            }
+            let object = (*ro).scopes.state.cast::<airport::AirportResolverObject>();
+            let holder = RustTownHolder::new(&raw mut (*object).town_scope);
+            airport::get_town(airports, airport_scope, holder)
         }
     }
 

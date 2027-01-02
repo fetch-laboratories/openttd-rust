@@ -54,19 +54,6 @@ inline uint8_t PctTransported(const TownSuppliedHistory &history)
 }
 
 /**
- * Get the supplied cargo slot of a town for a specific cargo type.
- * @param t The town.
- * @param cargo CargoType to find.
- * @return Iterator pointing to the supplied cargo slot if it exists, or the end iterator.
- */
-inline const TownSuppliedCargo *GetCargoSupplied(const Town *t, CargoType cargo)
-{
-	if (!IsValidCargoType(cargo)) return std::end(t->supplied);
-	auto it = std::ranges::lower_bound(t->supplied, cargo, std::less{}, &TownSuppliedCargo::cargo);
-	return it == std::end(t->supplied) || it->cargo != cargo ? std::end(t->supplied) : it;
-}
-
-/**
  * Calculate the max town noise.
  * The value is counted using the population divided by the content of the
  * entry in town_noise_population corresponding to the town's tolerance.
@@ -96,10 +83,7 @@ inline std::string_view GetTownCachedName(const Town *t)
 inline Town *GetTownByTile(TileIndex tile) { return _town_pool.Get(GetTownIndex(tile).base()); }
 
 
-uint32_t GetWorldPopulation();
-
 inline void ClearAllTownCachedNames() { openttd_rust_town_clear_cached_names(); }
-void ShowTownViewWindow(TownID town);
 void ExpandTown(Town *t);
 
 
@@ -130,8 +114,5 @@ Town *ClosestTownFromTile(TileIndex tile, uint threshold);
 TownActions GetMaskOfTownActions(CompanyID cid, const Town *t);
 uint GetDefaultTownsForMapSize();
 bool GenerateTowns(TownLayout layout, std::optional<uint> number = std::nullopt);
-const CargoSpec *FindFirstCargoWithTownAcceptanceEffect(TownAcceptanceEffect effect);
-
-uint8_t GetTownActionCost(TownAction action);
 
 #endif /* TOWN_H */

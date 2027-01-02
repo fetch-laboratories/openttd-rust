@@ -96,15 +96,6 @@ struct CargoSpec : OpenTTDCargoSpec {
 	}
 
 	/**
-	 * Total number of cargospecs, both valid and invalid
-	 * @return length of CargoSpec::array
-	 */
-	static inline size_t GetArraySize()
-	{
-		return lengthof(CargoSpec::array);
-	}
-
-	/**
 	 * Retrieve cargo details for the given cargo type
 	 * @param index ID of cargo
 	 * @pre index is a valid cargo type
@@ -114,54 +105,6 @@ struct CargoSpec : OpenTTDCargoSpec {
 		assert(index < lengthof(CargoSpec::array));
 		return &CargoSpec::array[index];
 	}
-
-	/**
-	 * Get sprite for showing cargo of this type.
-	 * @return Sprite number to use.
-	 */
-	inline SpriteID GetCargoIcon() const;
-
-	/**
-	 * Iterator to iterate all valid CargoSpec
-	 */
-	struct Iterator {
-		typedef CargoSpec value_type;
-		typedef CargoSpec *pointer;
-		typedef CargoSpec &reference;
-		typedef size_t difference_type;
-		typedef std::forward_iterator_tag iterator_category;
-
-		explicit Iterator(size_t index) : index(index)
-		{
-			this->ValidateIndex();
-		};
-
-		bool operator==(const Iterator &other) const { return this->index == other.index; }
-		CargoSpec * operator*() const { return CargoSpec::Get(this->index); }
-		Iterator & operator++() { this->index++; this->ValidateIndex(); return *this; }
-
-	private:
-		size_t index;
-		void ValidateIndex() { while (this->index < CargoSpec::GetArraySize() && !(CargoSpec::Get(this->index)->IsValid())) this->index++; }
-	};
-
-	/*
-	 * Iterable ensemble of all valid CargoSpec
-	 */
-	struct IterateWrapper {
-		size_t from;
-		IterateWrapper(size_t from = 0) : from(from) {}
-		Iterator begin() { return Iterator(this->from); }
-		Iterator end() { return Iterator(CargoSpec::GetArraySize()); }
-		bool empty() { return this->begin() == this->end(); }
-	};
-
-	/**
-	 * Returns an iterable ensemble of all valid CargoSpec
-	 * @param from index of the first CargoSpec to consider
-	 * @return an iterable ensemble of all valid CargoSpec
-	 */
-	static IterateWrapper Iterate(size_t from = 0) { return IterateWrapper(from); }
 
 	/** List of cargo specs for each Town Product Effect. */
 	static RustVector<const CargoSpec *> (&town_production_cargoes)[NUM_TPE];
@@ -188,19 +131,6 @@ std::optional<std::string> BuildCargoAcceptanceString(const CargoArray &acceptan
 #include "rust/cargo_registry_lookup.h"
 inline CargoType GetCargoTypeByLabel(CargoLabel label) { return openttd_rust_cargo_by_label(label.base()); }
 
-inline SpriteID CargoSpec::GetCargoIcon() const { return openttd_rust_cargo_icon(this); }
-
-/**
- * Get dimensions of largest cargo icon.
- * @return Dimensions of largest cargo icon.
- */
-inline Dimension GetLargestCargoIconSize()
-{
-	Dimension size;
-	openttd_rust_largest_cargo_icon_size(&size);
-	return size;
-}
-
 void InitializeSortedCargoSpecs();
 extern std::span<uint8_t, NUM_CARGO> _sorted_cargo_types;
 extern RustVector<const CargoSpec *> &_sorted_cargo_specs;
@@ -218,10 +148,5 @@ inline bool IsCargoInClass(CargoType cargo, CargoClasses cc)
 }
 
 using SetCargoBitIterator = SetBitIterator<CargoType, CargoTypes>;
-
-/** Comparator to sort CargoType by according to desired order. */
-struct CargoTypeComparator {
-	bool operator() (const CargoType &lhs, const CargoType &rhs) const { return _sorted_cargo_types[lhs] < _sorted_cargo_types[rhs]; }
-};
 
 #endif /* CARGOTYPE_H */
