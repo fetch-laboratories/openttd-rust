@@ -40,9 +40,7 @@ use crate::vehicle_gui::{start_stop_vehicle, vehicle_clicked};
 use crate::viewport_type::ViewportRef;
 use crate::window::installed::show_vehicle_view_window;
 use crate::window::rust_window::assert_none_borrowed;
-use crate::window_gui::{
-    SpecialMouseMode, WindowRecord, WindowRef, set_special_mouse_mode, special_mouse_mode,
-};
+use crate::window_gui::{SpecialMouseMode, WindowRef, set_special_mouse_mode, special_mouse_mode};
 use crate::window_type::{WidgetID, WindowClass, WindowNumber};
 use crate::zoom_type::ZOOM_BASE;
 
