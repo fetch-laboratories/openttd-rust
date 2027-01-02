@@ -69,7 +69,8 @@ pub(crate) fn get_tropic_zone(m: &TileTypeAccess, t: TileIndex) -> Option<Tropic
 impl crate::map_func::World<'_> {
     /// `GetTropicZone`: returns the tropic zone of a tile.
     #[inline]
-    pub(crate) fn get_tropic_zone(&self, t: TileIndex) -> TropicZone {
+    #[must_use]
+    pub fn get_tropic_zone(&self, t: TileIndex) -> TropicZone {
         self.asserted(move |m| get_tropic_zone(m, t))
     }
 }

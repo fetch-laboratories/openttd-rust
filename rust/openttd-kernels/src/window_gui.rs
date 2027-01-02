@@ -1884,22 +1884,6 @@ pub unsafe extern "C" fn openttd_rust_window_query_string(
     unsafe { &mut *querystrings }.entry(index)
 }
 
-/// `Window::GetRowFromWidget`.
-///
-/// # Safety
-/// `window` is the record of a live window.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "export over the caller's live window")]
-pub unsafe extern "C" fn openttd_rust_window_get_row_from_widget(
-    window: *const WindowRecord,
-    clickpos: i32,
-    widget: WidgetID,
-    padding: i32,
-    line_height: i32,
-) -> i32 {
-    WindowRef::new(window.cast_mut()).get_row_from_widget(clickpos, widget, padding, line_height)
-}
-
 /// `AllEqual`: check if all elements of `items` are equal with respect to `pred`.
 ///
 /// Tests adjacent pairs (`std::adjacent_find(..., std::not_fn(pred)) == end`), carrying each

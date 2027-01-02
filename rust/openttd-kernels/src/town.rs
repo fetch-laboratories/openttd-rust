@@ -231,7 +231,21 @@ impl TownAction {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TownActions(u8);
 crate::strong_typedef_type::impl_base!(TownActions, u8; base);
-crate::base_bitset_type::impl_enum_bitset!(TownActions, TownAction, u8; EMPTY, set_mut, test);
+crate::base_bitset_type::impl_enum_bitset!(
+    TownActions, TownAction, u8;
+    EMPTY, set_mut, reset_mut, test
+);
+impl TownActions {
+    /// `TownActions::Set()` with no argument: all bits set.
+    pub const ALL: Self = Self(u8::MAX);
+
+    /// `BaseBitSet::GetNthSetBit`: the `n`-th set action in ascending bit order.
+    #[must_use]
+    pub fn get_nth_set_bit(self, n: u32) -> Option<TownAction> {
+        openttd_core::base_bitset_type::get_nth_set_bit(u64::from(self.0), n)
+            .map(TownAction::from_underlying)
+    }
+}
 
 use crate::game_state::GameState;
 use crate::random_func;
@@ -262,7 +276,7 @@ pub(crate) fn stations_near(state: *mut Town) -> *mut crate::station::StationLis
 ///
 /// # Safety
 /// Live serialized canonical owner; the returned value is a copy.
-unsafe fn supplied_history(
+pub(super) unsafe fn supplied_history(
     state: *const Town,
     cargo: CargoType,
     period: u8,
@@ -391,8 +405,7 @@ pub(crate) unsafe fn population(state: *const Town) -> u32 {
 /// # Safety
 /// The caller supplies a live owner; this immediate copied read retains no borrow.
 pub(crate) unsafe fn num_houses(state: *const Town) -> u32 {
-    // SAFETY: Caller establishes owner lifetime and serialized access.
-    unsafe { (*state).cache.num_houses }
+    record::num_houses(state)
 }
 /// `GetTownRadiusGroup` over live canonical town fields. No owner borrow crosses
 /// a callback. The caller supplies the original live town and valid tile.
@@ -491,7 +504,7 @@ unsafe fn update_town_radius(state: *mut Town) {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct TownDirectoryInvalidateWindowData(i32);
-crate::enum_type::impl_underlying!(TownDirectoryInvalidateWindowData, i32; to_underlying);
+crate::enum_type::impl_underlying!(TownDirectoryInvalidateWindowData, i32);
 impl TownDirectoryInvalidateWindowData {
     /// The town directory is made anew.
     pub const TDIWD_FORCE_REBUILD: Self = Self(0);
@@ -570,16 +583,12 @@ pub(crate) fn update_all_town_virt_coords(s: &Services) {
 }
 
 /// `GetWorldPopulation`: the total population of the world.
-pub(crate) fn get_world_population() -> u32 {
+#[must_use]
+pub fn get_world_population() -> u32 {
     TOWN_POOL.iter().fold(0, |total: u32, t| {
         // SAFETY: A live town; one field-sized read.
         total.wrapping_add(unsafe { population(t) })
     })
-}
-/// [`get_world_population`], for C++.
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_town_world_population() -> u32 {
-    get_world_population()
 }
 /// `Town::GetOrCreateCargoSupplied`: the row of the cargo, inserted in cargo order where the
 /// town has none. The row lasts until the next insertion.

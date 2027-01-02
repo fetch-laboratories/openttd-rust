@@ -448,14 +448,6 @@ public:
 	/** Do all things to make a button look clicked and mark it to be unclicked in a few ticks. */
 	void HandleButtonClick(WidgetID widget) { openttd_rust_window_handle_button_click(this, widget); }
 
-	int GetRowFromWidget(int clickpos, WidgetID widget, int padding, int line_height = -1) const { return openttd_rust_window_get_row_from_widget(this, clickpos, widget, padding, line_height); }
-
-	/**
-	 * Raise the buttons of the window.
-	 * @param autoraise Raise only the push buttons of the window.
-	 */
-	void RaiseButtons(bool autoraise = false) { openttd_rust_window_raise_buttons(this, autoraise); }
-
 	/**
 	 * Sets the enabled/disabled status of a list of widgets.
 	 * By default, widgets are enabled.
@@ -747,7 +739,6 @@ public:
 
 	/**
 	 * Called after the window got resized.
-	 * For nested windows with a viewport, call NWidgetViewport::UpdateViewportCoordinates.
 	 */
 	virtual void OnResize() {}
 
@@ -978,19 +969,6 @@ inline void NWidgetBase::SetupSmallestSize(Window *w) { openttd_rust_nwidget_set
 inline void NWidgetBase::SetDirty(const Window *w) const { openttd_rust_nwidget_set_dirty(this, w); }
 
 /**
- * Initialize the viewport of the window.
- * @param w            Window owning the viewport.
- * @param focus        Either the tile index or vehicle ID to focus.
- * @param zoom         Zoom level.
- */
-inline void NWidgetViewport::InitializeViewport(Window *w, std::variant<TileIndex, VehicleID> focus, ZoomLevel zoom)
-{
-	const bool follows_vehicle = std::holds_alternative<VehicleID>(focus);
-	const uint32_t target = follows_vehicle ? std::get<VehicleID>(focus).base() : std::get<TileIndex>(focus).base();
-	openttd_rust_nwidget_initialize_viewport(this, w, follows_vehicle, target, to_underlying(zoom));
-}
-
-/**
  * Set capacity of visible elements from the size and resize properties of a widget.
  * @param w       Window.
  * @param widget  Widget with size and resize properties.
@@ -1067,20 +1045,5 @@ inline Rect ScrollRect(Rect r, const Scrollbar &sb, int resize_step = 1)
 	openttd_rust_scroll_rect(&r, static_cast<const NWidgetScrollbar *>(&sb), resize_step);
 	return r;
 }
-
-/* The faces of `viewport/movement.rs` and `viewport/placing.rs` that take a window; the others are in viewport_func.h and tilehighlight_func.h. */
-
-
-inline bool ScrollWindowToTile(TileIndex tile, Window *w, bool instant = false) { return openttd_rust_scroll_window_to_tile(tile.base(), w, instant) != 0; }
-
-/**
- * Handle the pressing of a button (to build things), with the playing of the click sound.
- * @param w Window which called the function.
- * @param widget ID of the widget (=button) that called this function.
- * @param cursor How should the cursor image change? E.g. cursor with depot image in it.
- * @param mode Tile highlighting mode, e.g. drawing a rectangle or a dot on the ground.
- * @return true if the button is clicked, false if it's unclicked.
- */
-inline bool HandlePlacePushButton(Window *w, WidgetID widget, CursorID cursor, HighLightStyle mode) { return openttd_rust_handle_place_push_button(w, widget, cursor, mode) != 0; }
 
 #endif /* WINDOW_GUI_H */

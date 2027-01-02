@@ -82,12 +82,6 @@
 /** The place of the pool of towns in PoolBase::Clean. */
 static RustRecordPoolBase _town_pool_base(PoolType::Normal, openttd_rust_town_pool());
 
-/**
- * Get the total population, the sum of all towns in the world.
- * @return The calculated population of the world
- */
-uint32_t GetWorldPopulation() { return openttd_rust_town_world_population(); }
-
 /* Constants consumed by the Rust policy retain their original values. */
 static_assert(MAX_BRIDGES == 13);
 static_assert(OWNER_TOWN.base() == 15 && OWNER_NONE.base() == 16);
@@ -166,16 +160,6 @@ bool GenerateTowns(TownLayout layout, std::optional<uint> number)
 }
 
 /**
- * Determines the first cargo with a certain town effect
- * @param effect Town effect of interest
- * @return first active cargo slot with that effect
- */
-const CargoSpec *FindFirstCargoWithTownAcceptanceEffect(TownAcceptanceEffect effect)
-{
-	return openttd_rust_town_first_cargo(effect);
-}
-
-/**
  * Change the cargo goal of a town.
  * @param flags Type of operation.
  * @param town_id Town ID to cargo game of.
@@ -197,12 +181,6 @@ const OpenTTDTownCommandServices &GetRustTownCommandServices() noexcept
 	return services;
 }
 
-/**
- * Get cost factors for a TownAction
- * @param action TownAction to get cost factor for.
- * @returns Cost factor.
- */
-uint8_t GetTownActionCost(TownAction action) { return openttd_rust_town_action_cost(to_underlying(action)); }
 TownActions GetMaskOfTownActions(CompanyID cid, const Town *t)
 {
 	return TownActions(openttd_rust_town_action_mask(&GetRustTownCommandServices(), cid.base(), t));

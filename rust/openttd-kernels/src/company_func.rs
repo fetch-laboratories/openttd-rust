@@ -91,13 +91,6 @@ pub fn get_company_palette(company: CompanyID) -> PaletteID {
     get_colour_palette(colour)
 }
 
-/// `GetCompanyPalette`, for the C++ windows.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_get_company_palette(company: u8) -> PaletteID {
-    get_company_palette(CompanyID::from_base(company))
-}
-
 /// `GetDrawStringCompanyColour` (`company_cmd.cpp`): get the colour for `DrawString`-subroutines
 /// which matches the colour of the company.
 pub(crate) fn get_draw_string_company_colour(s: &Services, company: CompanyID) -> TextColour {

@@ -40,9 +40,7 @@ use crate::vehicle_gui::{start_stop_vehicle, vehicle_clicked};
 use crate::viewport_type::ViewportRef;
 use crate::window::installed::show_vehicle_view_window;
 use crate::window::rust_window::assert_none_borrowed;
-use crate::window_gui::{
-    SpecialMouseMode, WindowRecord, WindowRef, set_special_mouse_mode, special_mouse_mode,
-};
+use crate::window_gui::{SpecialMouseMode, WindowRef, set_special_mouse_mode, special_mouse_mode};
 use crate::window_type::{WidgetID, WindowClass, WindowNumber};
 use crate::zoom_type::ZOOM_BASE;
 
@@ -654,21 +652,6 @@ pub fn handle_place_push_button(
     set_object_to_place(cursor, PAL_NONE, mode, w.window_class(), w.window_number());
     w.lower_widget(widget);
     true
-}
-
-/// `HandlePlacePushButton`.
-///
-/// # Safety
-/// `w` is a live window.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_handle_place_push_button(
-    w: *mut WindowRecord,
-    widget: WidgetID,
-    cursor: CursorID,
-    mode: Style,
-) -> u8 {
-    handle_place_push_button(WindowRef::new(w), widget, cursor, mode).into()
 }
 
 /// `_thd.place_mode`: what the mouse places or selects.

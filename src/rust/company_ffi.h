@@ -46,7 +46,6 @@ void *OPENTTD_RUST_CALL openttd_rust_economy_state();
 int64_t *OPENTTD_RUST_CALL openttd_rust_economy_prices();
 uint32_t *OPENTTD_RUST_CALL openttd_rust_company_tick();
 void openttd_rust_company_set_local(const OpenTTDCompanyServices *, uint8_t);
-int64_t OPENTTD_RUST_CALL openttd_rust_company_available_money(const OpenTTDCompanyServices *, uint8_t);
 void openttd_rust_company_check_ownership(const OpenTTDCompanyServices *, OpenTTDCommandCost *, uint8_t, uint32_t);
 Company *OPENTTD_RUST_CALL openttd_rust_company_startup(const OpenTTDCompanyServices *, ScriptUnwind *, bool, uint8_t);
 void OPENTTD_RUST_CALL openttd_rust_company_change_ownership(const OpenTTDCompanyServices *, const OpenTTDTileOwnerContext *, uint8_t, uint8_t);

@@ -2,7 +2,7 @@
 //! Remaining town policies over canonical owners and shared native operations.
 use super::Town;
 use crate::cargo_registry;
-use crate::cargotype::{CargoSpec, CargoSpecRef, TownAcceptanceEffect, TownProductionEffect};
+use crate::cargotype::TownProductionEffect;
 use crate::company_type::CompanyID;
 use crate::economy_func::scale_by_cargo_scale;
 use crate::error::{WarningLevel, show_error_message};
@@ -107,13 +107,6 @@ pub(crate) fn get_removal_cost(factor: u8) -> i64 {
     crate::company::price(crate::economy_type::Price::PR_CLEAR_HOUSE)
         .saturating_mul(i64::from(factor))
         >> 8
-}
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_town_first_cargo(effect: u8) -> *const CargoSpec {
-    cargo_registry::find_first_cargo_with_town_acceptance_effect(
-        TownAcceptanceEffect::from_underlying(effect),
-    )
-    .map_or(std::ptr::null(), CargoSpecRef::as_ptr)
 }
 
 #[cfg(test)]

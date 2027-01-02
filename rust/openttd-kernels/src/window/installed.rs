@@ -30,6 +30,7 @@ use crate::story_type::StoryPageID;
 use crate::strings_type::EncodedString;
 use crate::textbuf_gui::QueryCallbackProc;
 use crate::tile_type::TileIndex;
+use crate::town_type::TownID;
 use crate::vehicle::VehicleRef;
 use crate::vehicle_type::VehicleType;
 use crate::window_gui::{TooltipCloseCondition, WindowRef};
@@ -163,6 +164,8 @@ pub struct RustWindows {
     pub show_story_book: fn(CompanyID, StoryPageID, bool),
     /// `ShowStationViewWindow`.
     pub show_station_view_window: fn(StationID),
+    /// `ShowTownViewWindow`.
+    pub show_town_view_window: fn(TownID),
     /// `ShowVehicleViewWindow`.
     pub show_vehicle_view_window: fn(VehicleRef),
     /// `ShowVitalWindows`.
@@ -462,6 +465,11 @@ pub(crate) fn show_station_view_window(station: StationID) {
     (rust_windows().show_station_view_window)(station);
 }
 
+/// `ShowTownViewWindow` (`town.h`): opens the window of a town.
+pub(crate) fn show_town_view_window(town: TownID) {
+    (rust_windows().show_town_view_window)(town);
+}
+
 /// `ShowVehicleViewWindow` (`vehicle_gui.h`): shows the vehicle view window of the given vehicle.
 pub(crate) fn show_vehicle_view_window(v: VehicleRef) {
     (rust_windows().show_vehicle_view_window)(v);
@@ -599,6 +607,7 @@ pub(crate) const NO_WINDOWS: RustWindows = RustWindows {
     show_query: |_, _, _, _, _| {},
     show_story_book: |_, _, _| {},
     show_station_view_window: |_| {},
+    show_town_view_window: |_| {},
     show_vehicle_view_window: |_| {},
     show_vital_windows: || {},
     show_waypoint_window: |_| {},

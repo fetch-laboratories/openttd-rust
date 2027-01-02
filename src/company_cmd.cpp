@@ -121,20 +121,6 @@ void SetLocalCompany(CompanyID new_company)
  */
 
 /**
- * Get the amount of money that a company has available, or INT64_MAX
- * if there is no such valid company.
- *
- * @param company Company to check
- * @return The available money of the company or INT64_MAX
- */
-Money GetAvailableMoney(CompanyID company)
-{
-	return openttd_rust_company_available_money(&GetRustCompanyServices(), company.base());
-}
-
-
-
-/**
  * Check whether the current owner owns something.
  * If that isn't the case an appropriate error will be given.
  * @param owner the owner of the thing to check.

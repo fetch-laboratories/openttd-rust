@@ -45,7 +45,6 @@ void OPENTTD_RUST_CALL openttd_rust_nwidget_draw(OpenTTDNWidget *nwid, const Ope
 void OPENTTD_RUST_CALL openttd_rust_nwidget_fill_widget_lookup(OpenTTDNWidget *nwid, WidgetLookup *widget_lookup);
 OpenTTDNWidget *OPENTTD_RUST_CALL openttd_rust_nwidget_get_widget_from_pos(OpenTTDNWidget *nwid, int32_t x, int32_t y);
 OpenTTDNWidget *OPENTTD_RUST_CALL openttd_rust_nwidget_get_widget_of_type(OpenTTDNWidget *nwid, WidgetType tp);
-void OPENTTD_RUST_CALL openttd_rust_nwidget_initialize_viewport(OpenTTDNWidget *nwid, Window *w, bool follows_vehicle, uint32_t focus, int8_t zoom);
 void OPENTTD_RUST_CALL openttd_rust_nwidget_leaf_invalidate_dimension_cache();
 void OPENTTD_RUST_CALL openttd_rust_nwidget_matrix_set_clicked(OpenTTDNWidget *nwid, int32_t clicked);
 void OPENTTD_RUST_CALL openttd_rust_nwidget_matrix_set_count(OpenTTDNWidget *nwid, int32_t count);
@@ -54,7 +53,6 @@ uint8_t OPENTTD_RUST_CALL openttd_rust_nwidget_set_displayed_plane(OpenTTDNWidge
 void OPENTTD_RUST_CALL openttd_rust_nwidget_set_pip(OpenTTDNWidget *nwid, uint8_t pip_pre, uint8_t pip_inter, uint8_t pip_post);
 void OPENTTD_RUST_CALL openttd_rust_nwidget_setup_smallest_size(OpenTTDNWidget *nwid, OpenTTDWindow *w);
 uint8_t OPENTTD_RUST_CALL openttd_rust_nwidget_update_vertical_size(OpenTTDNWidget *nwid, uint32_t min_y);
-void OPENTTD_RUST_CALL openttd_rust_nwidget_update_viewport_coordinates(OpenTTDNWidget *nwid, Window *w);
 
 /* The trees that parts describe, which the caller owns. */
 uint8_t OPENTTD_RUST_CALL openttd_rust_is_container_widget_type(WidgetType tp);
@@ -83,7 +81,6 @@ void OPENTTD_RUST_CALL openttd_rust_draw_frame_rect(int32_t left, int32_t top, i
 void OPENTTD_RUST_CALL openttd_rust_window_destroy(OpenTTDWindow *window);
 void OPENTTD_RUST_CALL openttd_rust_window_draw_sort_button_state(const OpenTTDWindow *w, WidgetID widget, uint8_t state);
 void OPENTTD_RUST_CALL openttd_rust_window_draw_widgets(const OpenTTDWindow *w);
-int32_t OPENTTD_RUST_CALL openttd_rust_window_get_row_from_widget(const OpenTTDWindow *window, int32_t clickpos, WidgetID widget, int32_t padding, int32_t line_height);
 void OPENTTD_RUST_CALL openttd_rust_window_init(OpenTTDWindow *window, const OpenTTDWindowHandler *handler, OpenTTDWindowDesc *window_desc);
 }
 #endif /* RUST_WIDGET_FFI_H */
