@@ -10,11 +10,6 @@ from collections import defaultdict
 from collections.abc import Callable, Mapping
 from pathlib import Path
 
-# What an adapter that includes resolver-order.hpp wraps.
-RESOLVER_ORDER = ("_Z21NetworkBackgroundLoopv", "connect", "getaddrinfo", "sendto")
-# What an adapter that includes clock-step.hpp wraps.
-CLOCK_STEP = ("_ZNSt6chrono3_V212steady_clock3nowEv", "clock_gettime")
-
 
 def link_target(build: Path) -> str:
     """The game the tree links: the Rust build's, else the original's."""
@@ -70,14 +65,14 @@ def console_adapter(
     commands = json.loads((build / "compile_commands.json").read_text())
     # Any source that both games compile serves, for the options of its command.
     entry = next(
-        item for item in commands if item["file"].endswith("/script/squirrel.cpp")
+        item for item in commands if item["file"].endswith("/src/openttd.cpp")
     )
     compile_args = shlex.split(entry["command"])
     compile_args[compile_args.index("-o") + 1] = str(folder / f"{kind}.o")
     compile_args[compile_args.index("-c") + 1] = str(source)
     # Copied fixture text still finds its shared headers, such as vehicle-record-fixture.hpp.
     compile_args += [
-        "-I" + str(Path(entry["file"]).parents[1]),  # src
+        "-I" + str(Path(entry["file"]).parent),  # src
         "-I" + str(folder),
         "-I" + str(Path(__file__).resolve().parent),
     ]

@@ -2,11 +2,9 @@
 
 import contextlib
 import enum
-import fcntl
 import os
 import socket
 import struct
-import termios
 import threading
 import time
 from collections.abc import Callable
@@ -193,6 +191,9 @@ def _read_packet(
 
 def _wait_outq_empty(sock: socket.socket, deadline: float) -> None:
     """Wait until the kernel TCP send queue for `sock` is ACKed by the peer."""
+    import fcntl
+    import termios
+
     while True:
         buf = bytearray(4)
         fcntl.ioctl(sock.fileno(), termios.TIOCOUTQ, buf)

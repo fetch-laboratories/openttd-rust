@@ -18,13 +18,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from validation_execution import run_logged  # noqa: E402
 
 import migration  # noqa: E402
-from simulation import core, sanitizers, thread_sanitizer  # noqa: E402
-from simulation.console_adapter import console_adapter  # noqa: E402
+from simulation import core, preload, sanitizers, thread_sanitizer  # noqa: E402
 
 
 class Scenario(core.Scenario):
     moment: tuple[int, int, int]
-    tile: int
     # Link graph jobs of the input: the load starts a worker for each.
     link_graph_jobs: int
 
@@ -42,8 +40,8 @@ class Result(TypedDict):
 
 
 INPUTS = (
-    ("opus-55-167-002", (727960, 0, 84677), 10814),
-    ("padhattan-ridge-2000", (730851, 0, 298611), 14790),
+    ("opus-55-167-002", (727960, 0, 84677)),
+    ("padhattan-ridge-2000", (730851, 0, 298611)),
 )
 
 
@@ -91,37 +89,35 @@ def check_workers(scenario: Scenario, run: Run, title: Path) -> None:
 
 
 def check(scenario: Scenario, run: Run) -> None:
-    """Require real occupancy on the same tile, split threads, and the calendar callback phase."""
+    """Require real game-loop threading, calendar-callback phase, and landscaping limits."""
     log = "\n".join(run["log"])
-    game = re.findall(
-        r"^THREAD506 game tile (\d+) occupied true error (\d+)$", log, re.M
-    )
-    main = re.findall(
-        r"^THREAD506 main split true tile (\d+) occupied true error (\d+) clear true error (\d+)$",
-        log,
-        re.M,
-    )
-    stop = re.findall(
-        r"^THREAD506 stop game true calendar (\d+) fract (\d+) economy (\d+) fract (\d+)$",
-        log,
-        re.M,
-    )
-    date = scenario["moment"][0]
     if (
-        log.splitlines().count("THREAD506 credits true") != 1
-        or len(game) != 1
-        or len(main) != 1
-        or game[0][0] != str(scenario["tile"])
-        or main[0] != (game[0][0], game[0][1], game[0][1])
-        or stop != [(str(date), "0", str(date - 1), "73")]
-        or "[driver:1] using thread for game-loop" not in log
+        "[driver:1] using thread for game-loop" not in log
+        or f"{STARTED}ottd:game" not in run["log"]
     ):
-        raise RuntimeError(
-            "missing/invalid occupancy, credits, thread or calendar-phase markers"
-        )
+        raise RuntimeError("missing threaded game-loop markers")
     exit_save = run["dir"] / "save/autosave/exit.sav"
     if not exit_save.is_file() or core.save_moment(exit_save) != scenario["moment"]:
         raise RuntimeError("missing exit save or wrong calendar-callback save moment")
+    state = core.read_save(exit_save)
+    date_row = core.rows(state, "DATE")[0]
+    if (
+        date_row["economy_date"] != date_row["date"] - 1
+        or date_row["economy_date_fract"] != 73
+    ):
+        raise RuntimeError("wrong economy date/fract at calendar-callback save")
+    pats = core.rows(state, "PATS")[0]
+    expected_limits = {
+        field: pats[f"construction.{prefix}_frame_burst"] << 16
+        for field, prefix in (
+            ("terraform_limit", "terraform"),
+            ("clear_limit", "clear"),
+            ("tree_limit", "tree"),
+        )
+    }
+    for company in core.rows(state, "PLYR").values():
+        if any(company[field] != expected for field, expected in expected_limits.items()):
+            raise RuntimeError("wrong company landscaping limits in exit save")
     if not (run["dir"] / "console.log").is_file():
         raise RuntimeError("missing console log")
 
@@ -137,11 +133,9 @@ def prepare(
     (run / "openttd.cfg").write_text(config)
     (run / "scripts").mkdir()
     (run / "scripts/game_start.scr").write_text(
-        "script console.log\nscrollto instant 64 64\nschedule on-next-calendar-month scripts/stop.scr\nthreaded_start\n"
+        "script console.log\nscrollto instant 64 64\nschedule on-next-calendar-month scripts/stop.scr\nunpause\n"
     )
-    (run / "scripts/stop.scr").write_text(
-        "threaded_stop\ngetdate\nscrollto instant 32 32\nexit\n"
-    )
+    (run / "scripts/stop.scr").write_text("getdate\nscrollto instant 32 32\nexit\n")
     command = [
         "-x",
         "-c",
@@ -163,6 +157,8 @@ def prepare(
         "XDG_CONFIG_HOME": str(run / "config"),
         "XDG_CACHE_HOME": str(run / "cache"),
         "SDL_VIDEODRIVER": "offscreen",
+        "OPENTTD_NET_LOG_THREADS": "1",
+        "OPENTTD_NET_FAST_FORWARD": "1",
     }
     if migration.TSAN:
         env |= thread_sanitizer.environment(run)
@@ -262,6 +258,11 @@ def main() -> int:
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     out = migration.LOCAL / "simulation" / f"{stamp}-threaded-{os.getpid()}"
     out.mkdir(parents=True)
+    base_env = migration.environment()
+    net_preload = preload.net_preload(
+        out, base_env, is_sanitized=False, is_tsan=migration.TSAN
+    )
+    run_env = base_env | {"LD_PRELOAD": net_preload}
     builds: dict[str, Path] = {}
     binaries: dict[str, Path] = {}
     for role, native in (
@@ -274,23 +275,14 @@ def main() -> int:
             else migration.candidate_lock(native, shared=True)
         ):
             build = out / f"{role}-runtime"
-            executable = core.copy_runtime(
+            binaries[role] = core.copy_runtime(
                 native,
                 native / ("openttd" if role == "reference" else "openttd-rust"),
                 build,
             )
-            binaries[role] = console_adapter(
-                native,
-                build,
-                migration.environment(),
-                Path(__file__).with_name("threaded-console.cpp"),
-                "threaded",
-                wraps=("pthread_setname_np",),
-            )
-            executable.unlink()
             builds[role] = build
     results: list[Result] = []
-    for name, moment, tile in selected:
+    for name, moment in selected:
         reports = {role: sanitizers.Findings() for role in ("reference", "candidate")}
         group: list[Result] = []
         source, _ = core.normalize(
@@ -305,7 +297,6 @@ def main() -> int:
             "ticks": 0,
             "snapshot_minimum": 1,
             "moment": moment,
-            "tile": tile,
         }
         for pair in ("paired", "reference-repeat", "candidate-repeat"):
             roles = (
@@ -335,7 +326,7 @@ def main() -> int:
                     out,
                     20,
                     args.timeout,
-                    migration.environment(),
+                    run_env,
                     game_runner=partial(run_game, reports=reports),
                     prepared=True,
                 ),

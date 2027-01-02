@@ -71,7 +71,12 @@ def complete() -> admin.Observation:
         date_packet(datetime.date(1950, 2, 1)),
         *weekly,
     ]
-    return {"steps": steps, "debug": {}, "chat": list(admin.CHATS)}
+    return {
+        "steps": steps,
+        "debug": {},
+        "chat": list(admin.CHATS),
+        "client_commands": ["1d0001000000000000"],
+    }
 
 
 def observed(run: admin.Observation) -> dict[str, admin.Observation]:
@@ -162,6 +167,53 @@ class Check(unittest.TestCase):
         packets = run["steps"]["game-info"]["packets"]
         packets["peer"][1] = packets["peer"][0]
         self.assertEqual(admin.missing(run), ["game-info: password flags [0, 0, 0]"])
+
+    def test_masked_game_info_preserves_packet_type_prefix_and_field_checks(
+        self,
+    ) -> None:
+        def build_v6(revision: bytes, use_password: int) -> bytes:
+            # GameInfo version 6: type 6, ver 6, storage NST_GRFID_MD5_NAME (1),
+            # gs_version (u32) + gs_name\0, grf_count=1 + grfid(4)+md5(16)+name\0,
+            # game_date(4) + start_date(4), companies(3), server_name\0, revision\0,
+            # tail with use_password at -10.
+            return (
+                b"\x06\x06\x01"
+                + struct.pack("<I", 1)
+                + b"AdminProtocolEcho\0"
+                + b"\x01"
+                + bytes(20)
+                + b"Named574\0"
+                + bytes(8)
+                + bytes(3)
+                + b"Admin574\0"
+                + revision
+                + b"\0"
+                + bytes((use_password, *bytes(9)))
+            )
+
+        ref_masked = [
+            admin.mask_game_info(build_v6(b"15.3", flag)) for flag in (0, 1, 0)
+        ]
+        cand_masked = [
+            admin.mask_game_info(build_v6(b"20270102-rust-gabcdef", flag))
+            for flag in (0, 1, 0)
+        ]
+        self.assertEqual(ref_masked, cand_masked)
+        self.assertTrue(all(item.startswith("06") and "<revision>" in item for item in ref_masked))
+        run = complete()
+        run["steps"]["game-info"]["packets"]["peer"] = ref_masked
+        self.assertEqual(admin.missing(run), [])
+        run["steps"]["game-info"]["packets"]["peer"][1] = ref_masked[0]
+        self.assertEqual(admin.missing(run), ["game-info: password flags [0, 0, 0]"])
+
+    def test_client_commands_must_be_present_and_equal(self) -> None:
+        run = complete()
+        run["client_commands"] = []
+        self.assertEqual(admin.missing(run), ["client commands: none"])
+        observations = observed(complete())
+        observations["candidate"]["client_commands"] = ["1d0002000000000000"]
+        with self.assertRaisesRegex(RuntimeError, "client's command packets differ"):
+            admin.compare(observations)
 
     def test_truncated_console_packets_do_not_match_rcon_debug(self) -> None:
         valid = bytes([admin.CONSOLE]) + b"\0".join(admin.RCON_DEBUG) + b"\0"

@@ -867,7 +867,7 @@ def _available_roles() -> tuple[str, ...]:
         return ROLES
     print(
         f"SKIP reference adapters: no built reference at {migration.REFERENCE_BUILD}; "
-        "candidate adapters that read it, such as network_protocol, fail. Run "
+        "candidate adapters that read it, such as gui_network and multiplayer, fail. Run "
         "python3 tools/migration.py build to check them as CI does"
     )
     return ("candidate",)

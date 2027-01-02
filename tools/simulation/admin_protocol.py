@@ -6,8 +6,9 @@ socket when this scenario is written, so every expectation is the original's.
 A plain game client of the same build joins, founds a company and quits, and a
 first-party Game Script answers admin-port events. Packets, connection states,
 the server's admin debug lines and the client's chat log are compared per step.
-The server is driven by RCON and its standard input; both games are those of
-`network-protocol-loopback`, whose console orders the client's resolver.
+The server is driven by RCON and its standard input; both games are unmodified
+binaries preloaded with `libopenttd_net_preload.so`, and the client connects
+through `network_proxy.py` so its decrypted commands are verified directly.
 """
 
 import datetime
@@ -27,13 +28,22 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TypedDict, cast
 
-from . import core, crypto_peer, multiplayer, network_protocol, newgrf_loading
+from . import (
+    core,
+    crypto_peer,
+    multiplayer,
+    network_protocol,
+    newgrf_loading,
+    preload,
+)
 from .network_protocol import Peer, StepExpired, clean_up, patience, patient
+from .network_proxy import ProxySet, ProxyTarget
 
 NAME = "admin-protocol"
 HOST = "127.0.0.2"  # Host HTTP/TLS probes use 127.0.0.1 (#629).
 BANNED = "127.0.0.3"
 PASSWORD = "admin574"
+CLIENT_COMMAND = 29  # PacketGameType::PACKET_CLIENT_COMMAND
 SERVER_COMMAND = 30  # PacketGameType::PACKET_SERVER_COMMAND
 VERSION = "574"
 SEED, NEW_SEED = 1999, 2024
@@ -99,11 +109,13 @@ class Step(TypedDict):
 
 class Observation(TypedDict):
     """One build's run: its steps, the console packets of debug origin each
-    step received (kept, not compared), and the client's chat log."""
+    step received (kept, not compared), the client's chat log, and the
+    decrypted `PACKET_CLIENT_COMMAND` wire bytes sent by the client."""
 
     steps: dict[str, Step]
     debug: dict[str, list[str]]
     chat: list[str]
+    client_commands: list[str]
 
 
 def text(*parts: str) -> bytes:
@@ -284,6 +296,8 @@ class Session:
     token: int = 1000
     monitor: Admin | None = None
     revision: str = ""
+    proxies: ProxySet | None = None
+    client_commands: list[str] = field(default_factory=list)
 
     def __post_init__(self) -> None:
         # The server's waits within the steps last this scenario's step.
@@ -654,7 +668,12 @@ def session_steps(
     before_login(run)
     dispatch(run)
     events = subscribe(run)
-    client = start_client(binary, folder / "client", run.game_port, timeout, env)
+    assert run.proxies is not None
+    client_proxy = run.proxies.add("client")
+    client = start_client(
+        binary, folder / "client", client_proxy.port, timeout, env
+    )
+    client.attach_proxy(client_proxy)
     run.peers.append(client)
     client_id = client_join(run, events)
     game_info(run)
@@ -702,6 +721,21 @@ def client_join(run: Session, events: Admin) -> int:
     return client_id
 
 
+def mask_game_info(raw: bytes) -> str:
+    """Hex-encode `PACKET_SERVER_GAME_INFO` with `server_revision` masked while
+    preserving the leading `06` packet-type prefix expected by `holds("peer:6")`."""
+    from . import coordinator_protocol
+
+    rev_start, rev_end = coordinator_protocol.game_info_revision_span(raw, 1)
+    return f"{raw[:rev_start].hex()}<revision>{raw[rev_end:].hex()}"
+
+
+def decode_game_info(info: str) -> bytes:
+    """Decode a plain or `<revision>`-masked hex game-info packet for field checks."""
+    head, _, tail = info.partition("<revision>")
+    return bytes.fromhex(head) + bytes.fromhex(tail)
+
+
 def game_info(run: Session) -> None:
     """What the server tells a peer of its game: its NewGRF, its Game Script and
     its password, which is set and cleared while the server runs."""
@@ -710,7 +744,9 @@ def game_info(run: Session) -> None:
         run.rcon(f"setting network.server_password {password}")
         answers.append(network_protocol.game_info(HOST, run.game_port))
     run.record("game-info")
-    run.steps["game-info"]["packets"]["peer"] = [info[2:].hex() for info in answers]
+    run.steps["game-info"]["packets"]["peer"] = [
+        mask_game_info(info[2:]) for info in answers
+    ]
 
 
 def poll(run: Session, events: Admin, client_id: int) -> Admin:
@@ -941,6 +977,10 @@ def company_events(run: Session, events: Admin, client: Peer) -> None:
         [p for p in events.packets if p[0] == CMD_LOGGING],
         network_protocol.packets(client, SERVER_COMMAND),
     )
+    assert client.proxy is not None
+    run.client_commands = [p.hex() for p in client.proxy.c2s.packets(CLIENT_COMMAND)]
+    if not run.client_commands:
+        raise RuntimeError("client: sent no PACKET_CLIENT_COMMAND")
     run.record("client-quit")
 
 
@@ -1074,6 +1114,7 @@ def session(
     """Every step against one build's server; its observations."""
     peers: list[Peer] = []
     admins: list[Admin] = []
+    proxies: ProxySet | None = None
     try:
         with core.game_slot():
             # Held until the server listens, so that the other build's session cannot
@@ -1083,24 +1124,34 @@ def session(
                 server = start_server(binary, folder / "server", ports, timeout, env)
                 peers.append(server)
                 server.wait("Game paused")
-            run = Session(server, *ports, peers, admins)
+            proxies = ProxySet(ProxyTarget(HOST, ports[1], AUTHORIZED_SECRET))
+            run = Session(server, *ports, peers, admins, proxies=proxies)
             session_steps(run, binary, folder, timeout, env)
     except Exception as error:
         close(admins)
-        if problems := clean_up(peers):
+        problems = (
+            proxies.close(patient(STEP_LIMIT)) if proxies is not None else []
+        ) + clean_up(peers)
+        if problems:
             raise RuntimeError(f"{error}; cleanup: " + "; ".join(problems)) from error
         raise
     except BaseException:
         close(admins)
+        if proxies is not None:
+            proxies.close(patient(STEP_LIMIT))
         clean_up(peers)
         raise
     close(admins)
-    if problems := clean_up(peers):
+    problems = (
+        proxies.close(patient(STEP_LIMIT)) if proxies is not None else []
+    ) + clean_up(peers)
+    if problems:
         raise StepExpired("cleanup: " + "; ".join(problems))
     return {
         "steps": run.steps,
         "debug": run.debug,
         "chat": chat_log(folder / "client"),
+        "client_commands": run.client_commands,
     }
 
 
@@ -1181,7 +1232,7 @@ REQUIRED: dict[str, tuple[str, ...]] = {
     "rcon-console": ("monitor:120", "monitor:125", "console:121"),
     "console-quit": ("console:closed",),
     # The list of the commands, the rail types, and what the others print.
-    "server-commands": ("monitor:120*104", "monitor:125*9"),
+    "server-commands": ("monitor:120*101", "monitor:125*9"),
     # A reply per add, remove and refusal, two lists' titles and one key.
     "authorized-keys": ("monitor:120*7", "monitor:125*6"),
     "chat": ("events:119",),
@@ -1340,7 +1391,7 @@ def joined_client(steps: dict[str, Step]) -> list[str]:
 def described(record: Step) -> list[str]:
     """The game info names the NewGRF and the Game Script, and no static NewGRF.
     Only its second answer has the flag of a password, ten bytes before its end."""
-    answers = [bytes.fromhex(info) for info in record["packets"].get("peer", [])]
+    answers = [decode_game_info(info) for info in record["packets"].get("peer", [])]
     info = b"".join(answers)
     flags = [answer[-10] for answer in answers]
     absent = [] if flags == [0, 1, 0] else [f"game-info: password flags {flags}"]
@@ -1373,13 +1424,15 @@ def missing(observed: Observation) -> list[str]:
     absent += joined_client(steps)
     log = " ".join(observed["chat"])
     absent += [f"client chat: {chat}" for chat in CHATS if chat not in log]
+    if not observed["client_commands"]:
+        absent.append("client commands: none")
     return absent
 
 
 # Not `check`: the scenario runner calls a family's `check` as a hook.
 def compare(observations: dict[str, Observation]) -> None:
     """Every step ran and held what it provoked on both builds, then the two
-    builds' steps and client chat logs are equal."""
+    builds' steps, client chat logs, and client command wire bytes are equal."""
     for role, observed in observations.items():
         if absent := missing(observed):
             raise RuntimeError(f"{role}: " + "; ".join(absent[:5]))
@@ -1396,6 +1449,11 @@ def compare(observations: dict[str, Observation]) -> None:
     if reference["chat"] != candidate["chat"]:
         first = core.first_difference(reference["chat"], candidate["chat"])
         raise RuntimeError(f"the client's chat logs differ: {first}")
+    if reference["client_commands"] != candidate["client_commands"]:
+        first = core.first_difference(
+            reference["client_commands"], candidate["client_commands"]
+        )
+        raise RuntimeError(f"the client's command packets differ: {first}")
 
 
 def scenarios(soak: bool) -> list[Scenario]:
@@ -1416,21 +1474,22 @@ def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
     if not scenario.get("admin_protocol"):
         return scenario
     folder = job.out / NAME / "input"
-    executables = job.prepared_console(
-        "network_protocol", network_protocol.adapter, folder
-    )
+    net_preload = preload.net_preload(job.out, job.env, is_sanitized=core.sanitized())
     closed, services = network_protocol.closed_services()
+    run_env = job.env | services | {
+        "LD_PRELOAD": net_preload,
+        "OPENTTD_NET_LOOPBACK": "1",
+    }
     # Each session waits out a game month at the game's own speed, nearly idle, so the
     # two builds' sessions run side by side.
     with closed, ThreadPoolExecutor(len(core.ROLES)) as pool:
         running = {
             role: pool.submit(
                 session,
-                executables[role],
-                # `prepared_console` links the build's `game` folder beside the executable.
+                job.binaries[role],
                 folder / role / "session",
                 job.timeout,
-                job.env | services,
+                run_env,
             )
             for role in core.ROLES
         }

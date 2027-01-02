@@ -2,6 +2,7 @@
 console and settings, while the game is paused."""
 
 import re
+import socket
 import struct
 import time
 from typing import TYPE_CHECKING, TypedDict
@@ -20,6 +21,28 @@ CONSOLE_LOG = "talk.txt"
 LOG_PREFIX = re.compile(r"^\[[-0-9: ]+\] ")
 Received = tuple["Peer", int, int]
 LAG = re.compile(r"frame-lag: \d+")
+# Receiver-side production `-d net=9` handler logs, identical in original C++ and Rust.
+# Waiting on these alongside proxy packets orders handler state mutation before dependent SDL actions.
+SERVER_HANDLERS = {
+    11: "Receive_CLIENT_AUTH_RESPONSE()",
+    CLIENT_CHAT: "Receive_CLIENT_CHAT(): ",
+    CLIENT_RCON: "Receive_CLIENT_RCON()",
+    CLIENT_MOVE: "Receive_CLIENT_MOVE(): ",
+    CLIENT_SET_NAME: "Receive_CLIENT_SET_NAME()",
+}
+CLIENT_HANDLERS = {
+    1: "Client::Receive_SERVER_BANNED()",
+    3: "Client::Receive_SERVER_ERROR(): ",
+    10: "Client::Receive_SERVER_AUTH_REQUEST()",
+    16: "Client::Receive_SERVER_WELCOME(): ",
+    CLIENT_INFO: "Client::Receive_SERVER_CLIENT_INFO(): ",
+    30: "Client::Receive_SERVER_COMMAND(): ",
+    SERVER_CHAT: "Client::Receive_SERVER_CHAT(): ",
+    SERVER_RCON: "Client::Receive_SERVER_RCON()",
+    SERVER_MOVE: "Client::Receive_SERVER_MOVE(): ",
+    SERVER_CONFIG_UPDATE: "Client::Receive_SERVER_CONFIG_UPDATE(): ",
+    43: "Client::Receive_SERVER_ERROR_QUIT(): ",
+}
 
 
 class Said(TypedDict):
@@ -37,33 +60,44 @@ class Said(TypedDict):
 class Talk:
     """The steps of one session, each ordered by the last packet or line that it causes."""
 
-    def __init__(self, server: "Peer", issuer: "Peer", joiner: "Peer") -> None:
+    def __init__(
+        self, server: "Peer", issuer: "Peer", joiner: "Peer", host: str = "127.0.0.2"
+    ) -> None:
         self.server, self.issuer, self.joiner = server, issuer, joiner
+        self.host = host
         self.peers = (server, issuer, joiner)
         self.clients = (issuer, joiner)
         self.said: dict[str, Said] = {}
         self.marks: dict[str, int] = {}
+        self.company_stats: list[str] = []
 
     def received(self, peer: "Peer", kind: int) -> list[bytes]:
-        with peer.condition:
-            lines = list(peer.lines)
-        return [
-            bytes.fromhex(parts[6])
-            for line in lines
-            if line.startswith("NET574 packet ")
-            and (parts := line.split())[5] == str(kind)
-        ]
+        if peer.packet_log is None:
+            raise RuntimeError(f"{peer.folder.name}: no packet log attached")
+        return peer.packet_log.packets(kind)
+
+    def _handler_marker(self, receiver: "Peer", kind: int) -> str | None:
+        table = SERVER_HANDLERS if receiver is self.server else CLIENT_HANDLERS
+        return table.get(kind)
 
     def act(self, peer: "Peer", action: str, *expected: Received) -> None:
         """Run a console line at `peer`; `expected` holds a receiver, a packet type and how
-        many of them the line causes there."""
-        before = [receiver.count_packets(kind) for receiver, kind, _ in expected]
-        done = f"NET574 action {action}"
-        ran = peer.count(done)
-        peer.trigger(action)
-        peer.wait(done, ran + 1)
-        for (receiver, kind, count), start in zip(expected, before, strict=True):
-            receiver.wait_packet(kind, start + count)
+        many of them the line causes there (awaiting both proxy packets and receiver handlers)."""
+        before_pkt = [receiver.count_packets(kind) for receiver, kind, _ in expected]
+        before_log = [
+            (marker, receiver.count(marker))
+            if (marker := self._handler_marker(receiver, kind)) is not None
+            else (None, 0)
+            for receiver, kind, _ in expected
+        ]
+        seq = peer.trigger(action)
+        peer.wait(f"NET574 action {seq}")
+        for (receiver, kind, count), start_pkt, (marker, start_log) in zip(
+            expected, before_pkt, before_log, strict=True
+        ):
+            receiver.wait_packet(kind, start_pkt + count)
+            if marker is not None:
+                receiver.wait(marker, start_log + count)
 
     def both(self, kind: int, count: int = 1) -> list[Received]:
         return [(peer, kind, count) for peer in self.clients]
@@ -229,7 +263,41 @@ class Talk:
         for peer in self.peers:
             self.act(peer, "clients")
         self.act(server, "status")
-        self.act(server, "talk574 stats")
+        self.company_stats = self.poll_company_stats()
+
+    def poll_company_stats(self) -> list[str]:
+        """Query `ADMIN_PACKET_SERVER_COMPANY_STATS` once via the admin port."""
+        from . import admin_protocol, network_protocol
+
+        sock = socket.create_connection(
+            (self.host, self.server.admin_port),
+            timeout=network_protocol.patient(network_protocol.STEP_LIMIT),
+        )
+        admin = admin_protocol.Admin("stats574", sock)
+        try:
+            admin.send(
+                admin_protocol.JOIN,
+                admin_protocol.text(network_protocol.ADMIN_PASSWORD, "stats574", "574"),
+            )
+            admin.expect(admin_protocol.WELCOME)
+            admin.take()
+            admin.send(
+                admin_protocol.POLL,
+                admin_protocol.u8(admin_protocol.U_STATS) + admin_protocol.u32(0),
+            )
+            admin.ping(1)
+            stats = [
+                packet.hex()
+                for packet in admin.take()
+                if packet[0] == admin_protocol.COMPANY_STATS
+            ]
+            if not stats:
+                raise RuntimeError("admin stats poll returned no company stats")
+            admin.send(admin_protocol.QUIT)
+            admin.wait_closed()
+            return stats
+        finally:
+            sock.close()
 
     def still_paused(self) -> None:
         """A second reason to pause, and its end, while the first one holds."""
@@ -308,7 +376,7 @@ class Talk:
         return [
             LAG.sub("frame-lag: <lag>", LOG_PREFIX.sub("", line))
             for line in log.splitlines()
-            if "Console log" not in line
+            if "Console log" not in line and "NET574 action " not in line
         ]
 
 

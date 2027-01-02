@@ -6,6 +6,7 @@ import os
 import re
 import signal
 import socket
+import struct
 import subprocess
 import sys
 import tempfile
@@ -16,8 +17,9 @@ from collections.abc import Generator
 from pathlib import Path
 from unittest.mock import patch
 
-from simulation import network_protocol
+from simulation import core, crypto_peer, network_protocol, network_proxy, savegame
 from simulation.network_protocol import Peer, StepExpired
+from simulation.network_proxy import PacketLog, ProxySet, ProxyTarget
 
 # A stub peer: prints its lines, then sleeps and ignores every trigger.
 STUB = "import sys, time\nprint(sys.argv[1], flush=True)\ntime.sleep(60)\n"
@@ -206,36 +208,24 @@ class LogViewTests(unittest.TestCase):
 
 
 class PacketWaitTests(unittest.TestCase):
-    """A packet is found by its type field, never by a part of its line (#1710)."""
+    """Packets come from `PacketLog` by exact `kind`, never by text substring (#1710)."""
 
-    # The issuer of merge-queue run 52207000361 (#1626), in this order: SERVER_MAP_BEGIN (20)
-    # in frame 32, which " 32 20" also matched, then the chat (32) that the step waited for.
-    LINES = [
-        "NET574 packet false 0 32 20 147b010000",
-        "NET574 packet false 0 416 26 1aa0010000a0010000",
-        "NET574 packet false 0 416 32 2003010000000073657276657220746f20616c6c00",
-    ]
-
-    def start(self, peers: StubPeers) -> Peer:
-        script = "import sys, time\nprint('\\n'.join(sys.argv[1:]), flush=True)\ntime.sleep(5)"
-        peer = peers.start("issuer", "", [sys.executable, "-c", script, *self.LINES])
-        with peer.condition:
-            peer.condition.wait_for(lambda: len(peer.received) == len(self.LINES), 5)
-        return peer
-
-    def test_a_packet_of_another_type_in_that_frame_is_not_counted(self) -> None:
+    def test_a_packet_of_another_type_is_not_counted(self) -> None:
         with stubs() as peers:
-            peer = self.start(peers)
-            # The old marker counted two chats here, one of them the map's beginning.
-            self.assertEqual(sum(" 32 20" in line for line in self.LINES), 2)
+            peer = peers.start("issuer", "ready")
+            log = PacketLog()
+            peer.attach_packet_log(log)
+            log.record("issuer", "s2c", bytes((20, 0x7B, 0x01, 0, 0)))
+            log.record("issuer", "s2c", bytes((26, 0xA0, 0x01, 0, 0, 0xA0, 0x01, 0, 0)))
+            log.record("issuer", "s2c", bytes((32, 3, 1, 0, 0, 0, 0)) + b"server to all\0")
             self.assertEqual(peer.count_packets(32), 1)
             self.assertEqual(peer.count_packets(20), 1)
             self.assertEqual(peer.wait_packet(32), 2)
-            self.assertEqual(peer.lines, self.LINES)
+            self.assertEqual(peer.packet_cursor(), 3)
 
     def test_a_wait_or_count_by_a_packet_marker_is_refused(self) -> None:
         with stubs() as peers:
-            peer = self.start(peers)
+            peer = peers.start("issuer", "ready")
             for marker in (" 32 20", "23 17"):
                 with self.assertRaisesRegex(ValueError, "use wait_packet"):
                     peer.wait(marker)
@@ -243,10 +233,19 @@ class PacketWaitTests(unittest.TestCase):
                     peer.count(marker)
             self.assertEqual(peer.lines, [])
 
-    def test_the_line_of_another_kind_is_no_packet(self) -> None:
-        self.assertIsNone(Peer.kind_of("NET574 data 11 4096"))
-        self.assertIsNone(Peer.kind_of("NET574 action say 32 20"))
-        self.assertEqual(Peer.kind_of(self.LINES[0]), 20)
+    def test_wait_packet_wakes_on_arrival_and_aborts_on_failure_line(self) -> None:
+        with stubs() as peers:
+            peer = peers.start("issuer", "status = CONNECTING")
+            log = PacketLog()
+            peer.attach_packet_log(log)
+            threading.Timer(0.05, log.record, args=("issuer", "s2c", bytes((23,)))).start()
+            self.assertEqual(peer.wait_packet(23), 0)
+
+        with stubs() as peers:
+            peer = peers.start("issuer", "Receive_SERVER_ERROR(): error=7")
+            peer.attach_packet_log(PacketLog())
+            with self.assertRaisesRegex(RuntimeError, "Receive_SERVER_ERROR"):
+                peer.wait_packet(23, failure=network_protocol.JOIN_FAILURE)
 
 
 class SessionTests(unittest.TestCase):
@@ -254,25 +253,30 @@ class SessionTests(unittest.TestCase):
         self,
     ) -> None:
         texts = {
-            "server": "NET574 ready server\nNET574 allowed",
+            "server": "Network revision name: 15.3\nNET574 ready server",
             "issuer": "CONNECTING",
         }
         started = time.monotonic()
         with stubs() as peers:
 
             def start(*args: object, **_: object) -> Peer:
-                name = Path(str(args[1])).name
-                return peers.start(name, texts[name])
+                folder = Path(str(args[1]))
+                name = folder.name
+                peer = peers.start(name, texts[name])
+                if name == "server":
+                    (folder / "openttd.cfg").write_text("[version]\nversion_number = 1F380000\n")
+                return peer
 
             with (
                 patch.object(network_protocol, "start", side_effect=start),
+                patch.object(network_protocol, "await_authorized_key"),
                 patch.object(
                     network_protocol.core, "game_slot", contextlib.nullcontext
                 ),
                 patch.object(network_protocol, "observe_discovery", return_value=[]),
                 patch.object(network_protocol, "observe_ban", return_value=[]),
                 self.assertRaisesRegex(
-                    StepExpired, "issuer: missing NET574 ready issuer of 1"
+                    StepExpired, "issuer: missing Client::status = ACTIVE of 1"
                 ),
             ):
                 network_protocol.session(
@@ -287,6 +291,379 @@ class SessionTests(unittest.TestCase):
             self.assertTrue(
                 all(peer.process.poll() is not None for peer in peers.peers)
             )
+
+
+class CompareMixedSavesTests(unittest.TestCase):
+    """Exercise `compare_mixed_saves` through real `core.compare_saves`."""
+
+    @staticmethod
+    def _glog_header() -> bytes:
+        g = savegame.gamma
+        # Table header: at (u8=2), tick (u64=8), action (struct list 0x1b: ct u8=2,
+        # revision struct 0x0b: slver u16=4).
+        rev_fields = b"\x04" + g(len(b"revision.slver")) + b"revision.slver" + b"\x00"
+        act_fields = (
+            b"\x02"
+            + g(len(b"ct"))
+            + b"ct"
+            + b"\x0b"
+            + g(len(b"revision"))
+            + b"revision"
+            + b"\x00"
+        )
+        top_fields = (
+            b"\x02"
+            + g(len(b"at"))
+            + b"at"
+            + b"\x08"
+            + g(len(b"tick"))
+            + b"tick"
+            + b"\x1b"
+            + g(len(b"action"))
+            + b"action"
+            + b"\x00"
+        )
+        return top_fields + act_fields + rev_fields
+
+    @staticmethod
+    def _glog_row(at: int, tick: int, actions: list[tuple[int, int]]) -> bytes:
+        g = savegame.gamma
+        body = bytes((at,)) + struct.pack(">Q", tick) + g(len(actions))
+        for ct, slver in actions:
+            body += bytes((ct,)) + g(1) + struct.pack(">H", slver)
+        return body
+
+    @classmethod
+    def _write_save(
+        cls,
+        path: Path,
+        rows: list[bytes],
+        extra_chunk: bytes = b"",
+    ) -> None:
+        g = savegame.gamma
+        header = cls._glog_header()
+        chunk = b"GLOG\x03" + g(len(header) + 1) + header
+        for row in rows:
+            chunk += g(len(row) + 1) + row
+        chunk += b"\x00"
+        path.write_bytes(b"OTTN\0\0\0\0" + chunk + extra_chunk + b"\0\0\0\0")
+
+    def test_accepts_only_single_client_load_revision_row_at_load_tick(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            row0 = self._glog_row(1, 298286, [(1, 295)])
+            row1_ok = self._glog_row(1, 298286, [(1, 295)])
+            server = root / "server.sav"
+            client = root / "client.sav"
+            self._write_save(server, [row0])
+            self._write_save(client, [row0, row1_ok])
+            network_protocol.compare_mixed_saves(server, client, load_tick=298286)
+
+            # Identical saves (no GLOG[1]) fail.
+            with self.assertRaisesRegex(RuntimeError, "semantic worlds differ"):
+                network_protocol.compare_mixed_saves(server, server, load_tick=298286)
+
+            # Extra non-GLOG chunk diff fails.
+            extra_client = root / "extra.sav"
+            self._write_save(extra_client, [row0, row1_ok], b"TEST\x00\x00\x00\x01\x42")
+            with self.assertRaisesRegex(RuntimeError, "semantic worlds differ"):
+                network_protocol.compare_mixed_saves(server, extra_client, load_tick=298286)
+
+            # Wrong tick, wrong action type, extra action[1], wrong slver, or extra GLOG[2] all fail.
+            bad_cases = (
+                ("wrong-tick", [row0, self._glog_row(1, 999, [(1, 295)])]),
+                ("wrong-at", [row0, self._glog_row(2, 298286, [(1, 295)])]),
+                ("wrong-ct", [row0, self._glog_row(1, 298286, [(2, 295)])]),
+                ("extra-action", [row0, self._glog_row(1, 298286, [(1, 295), (1, 295)])]),
+                ("wrong-slver", [row0, self._glog_row(1, 298286, [(1, 296)])]),
+                ("extra-row", [row0, row1_ok, row1_ok]),
+            )
+            for label, rows in bad_cases:
+                with self.subTest(label=label):
+                    bad = root / f"{label}.sav"
+                    self._write_save(bad, rows)
+                    with self.assertRaises(RuntimeError):
+                        network_protocol.compare_mixed_saves(server, bad, load_tick=298286)
+
+
+def _wire_frame(payload: bytes, cipher: crypto_peer.Aead | None = None) -> bytes:
+    if cipher is not None:
+        ciphertext, mac = cipher.write(payload)
+        return struct.pack("<H", 18 + len(ciphertext)) + mac + ciphertext
+    return struct.pack("<H", 2 + len(payload)) + payload
+
+
+def _read_wire_frame(
+    sock: socket.socket, cipher: crypto_peer.Aead | None = None
+) -> bytes:
+    raw = network_proxy._read_packet(sock, lambda: cipher)
+    assert raw is not None
+    return raw
+
+
+class NetworkProxyTests(unittest.TestCase):
+    """Exercise `network_proxy.py`: auth, revision rewrite, MAP_DONE, injection, SyncGate, teardown."""
+
+    def _start_server(self) -> tuple[socket.socket, int]:
+        sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        sock.bind(("127.0.0.1", 0))
+        sock.listen(4)
+        self.addCleanup(sock.close)
+        return sock, sock.getsockname()[1]
+
+    def _handshake(
+        self,
+        client_sock: socket.socket,
+        server_sock: socket.socket,
+        method: int,
+        passwords: tuple[bytes, bytes] = (b"", b""),
+    ) -> tuple[
+        tuple[crypto_peer.Aead, crypto_peer.Aead] | None,
+        tuple[crypto_peer.Aead, crypto_peer.Aead] | None,
+    ]:
+        password, client_password = passwords
+        server_secret = bytes(range(10, 42))
+        server_pub = crypto_peer.public_key(server_secret)
+        server_nonce = bytes(range(24))
+        client_secret = bytes(range(50, 82))
+
+        server_sock.sendall(
+            _wire_frame(bytes((network_proxy.AUTH_REQUEST, method)) + server_pub + server_nonce)
+        )
+        req = _read_wire_frame(client_sock)
+        self.assertEqual(req[0], network_proxy.AUTH_REQUEST)
+        self.assertEqual(req[1], method)
+        body, client_keys = crypto_peer.auth_response(
+            client_secret, req[2:34], req[34:58], client_password
+        )
+        client_sock.sendall(_wire_frame(bytes((network_proxy.AUTH_RESPONSE,)) + body))
+        up_resp = _read_wire_frame(server_sock)
+        self.assertEqual(up_resp[0], network_proxy.AUTH_RESPONSE)
+        server_keys = crypto_peer.auth_verify(
+            server_secret, server_pub, server_nonce, up_resp[1:], password
+        )
+        if server_keys is None:
+            return None, None
+        enc_nonce = bytes(range(100, 124))
+        server_sock.sendall(
+            _wire_frame(bytes((network_proxy.ENABLE_ENCRYPTION,)) + enc_nonce)
+        )
+        enc_pkt = _read_wire_frame(client_sock)
+        self.assertEqual(enc_pkt, bytes((network_proxy.ENABLE_ENCRYPTION,)) + enc_nonce)
+        client_ciphers = (
+            crypto_peer.Aead(client_keys[0], enc_nonce),
+            crypto_peer.Aead(client_keys[1], enc_nonce),
+        )
+        server_ciphers = (
+            crypto_peer.Aead(server_keys[0], enc_nonce),
+            crypto_peer.Aead(server_keys[1], enc_nonce),
+        )
+        return client_ciphers, server_ciphers
+
+    def test_join_rewrite_pake_auth_map_done_hold_and_command_injection(self) -> None:
+        listener, port = self._start_server()
+        auth_secret = bytes(range(1, 33))
+        proxies = ProxySet(
+            ProxyTarget(
+                "127.0.0.1",
+                port,
+                auth_secret,
+                server_revision=("15.3-server", 0x1F380000),
+                listen_host="127.0.0.1",
+            )
+        )
+        self.addCleanup(proxies.close, 2.0)
+        proxies.server_password = b"door574"
+        proxy = proxies.add("joiner", hold_map_done=True)
+
+        client = socket.create_connection((proxy.host, proxy.port), timeout=5.0)
+        self.addCleanup(client.close)
+        server, _ = listener.accept()
+        self.addCleanup(server.close)
+        client.settimeout(5.0)
+        server.settimeout(5.0)
+
+        # CLIENT_JOIN revision rewrite.
+        client.sendall(
+            _wire_frame(
+                bytes((network_proxy.CLIENT_JOIN,))
+                + b"cand-rev\0"
+                + struct.pack("<I", 0x1F300000)
+            )
+        )
+        joined = _read_wire_frame(server)
+        self.assertEqual(
+            joined,
+            bytes((network_proxy.CLIENT_JOIN,))
+            + b"15.3-server\0"
+            + struct.pack("<I", 0x1F380000),
+        )
+
+        # Wrong PAKE password fails server-side auth_verify; right password succeeds.
+        self.assertEqual(
+            self._handshake(
+                client,
+                server,
+                network_proxy.AUTH_PAKE,
+                (b"door574", b"wrong"),
+            ),
+            (None, None),
+        )
+        c_ciphers, s_ciphers = self._handshake(
+            client,
+            server,
+            network_proxy.AUTH_PAKE,
+            (b"door574", b"door574"),
+        )
+        assert c_ciphers is not None and s_ciphers is not None
+        _c_send, c_recv = c_ciphers
+        s_recv, s_send = s_ciphers
+
+        # MAP_DONE is recorded in s2c immediately and held until release_map_done().
+        server.sendall(_wire_frame(bytes((network_proxy.MAP_DONE,)), s_send))
+        deadline = time.monotonic() + 2.0
+        while proxy.s2c.count(network_proxy.MAP_DONE) < 1 and time.monotonic() < deadline:
+            time.sleep(0.01)
+        self.assertEqual(proxy.s2c.count(network_proxy.MAP_DONE), 1)
+        client.settimeout(0.1)
+        with self.assertRaises(TimeoutError):
+            client.recv(16)
+        client.settimeout(5.0)
+        proxy.release_map_done(lambda: False, 2.0)
+        self.assertEqual(_read_wire_frame(client, c_recv), bytes((network_proxy.MAP_DONE,)))
+
+        # Command injection encrypts and delivers PACKET_CLIENT_COMMAND to the server.
+        sent = proxy.inject_client_command(0, 63, b"Protocol574_0\0", 14)
+        self.assertEqual(_read_wire_frame(server, s_recv), sent)
+        self.assertEqual(proxy.c2s.packets(network_proxy.CLIENT_COMMAND), [sent])
+        self.assertEqual(proxies.server_log.packets(network_proxy.CLIENT_COMMAND), [sent])
+
+    def test_step_one_prearmed_drain_probe_and_corrupt_hold(self) -> None:
+        listener, port = self._start_server()
+        proxies = ProxySet(
+            ProxyTarget("127.0.0.1", port, bytes(range(1, 33)), listen_host="127.0.0.1")
+        )
+        self.addCleanup(proxies.close, 2.0)
+        proxy = proxies.add("issuer")
+
+        client = socket.create_connection((proxy.host, proxy.port), timeout=5.0)
+        self.addCleanup(client.close)
+        server, _ = listener.accept()
+        self.addCleanup(server.close)
+        client.settimeout(5.0)
+        server.settimeout(5.0)
+
+        c_ciphers, s_ciphers = self._handshake(
+            client, server, network_proxy.AUTH_KEY_EXCHANGE_ONLY
+        )
+        assert c_ciphers is not None and s_ciphers is not None
+        _c_send, c_recv = c_ciphers
+        _s_recv, s_send = s_ciphers
+
+        # Pre-arm STEP_ONE(5) BEFORE server sends coalesced frames 5, 6, 7.
+        proxy.arm_sync_gate(5)
+        batch = b"".join(
+            _wire_frame(bytes((network_proxy.SERVER_FRAME,)) + struct.pack("<I", f), s_send)
+            + _wire_frame(
+                bytes((network_proxy.SERVER_SYNC,)) + struct.pack("<II", f, 0x100 + f), s_send
+            )
+            for f in (5, 6, 7)
+        )
+        server.sendall(batch)
+
+        self.assertEqual(proxy.wait_gated_frame(None, 2.0), 5)
+        self.assertEqual(
+            _read_wire_frame(client, c_recv),
+            bytes((network_proxy.SERVER_FRAME,)) + struct.pack("<I", 5),
+        )
+        self.assertEqual(
+            _read_wire_frame(client, c_recv),
+            bytes((network_proxy.SERVER_SYNC,)) + struct.pack("<II", 5, 0x105),
+        )
+        # FRAME(6) is held until release_probe_frame().
+        client.settimeout(0.1)
+        with self.assertRaises(TimeoutError):
+            client.recv(16)
+        client.settimeout(5.0)
+
+        # Probe sends FRAME(6) ALONE (SYNC(6) remains held!).
+        proxy.release_probe_frame()
+        self.assertEqual(
+            _read_wire_frame(client, c_recv),
+            bytes((network_proxy.SERVER_FRAME,)) + struct.pack("<I", 6),
+        )
+        client.settimeout(0.1)
+        with self.assertRaises(TimeoutError):
+            client.recv(16)
+        client.settimeout(5.0)
+
+        # Advancing gate to 7 delivers [SYNC(6), FRAME(7), SYNC(7)].
+        proxy.advance_sync_gate(7)
+        self.assertEqual(proxy.wait_gated_frame(5, 2.0), 7)
+        self.assertEqual(
+            _read_wire_frame(client, c_recv),
+            bytes((network_proxy.SERVER_SYNC,)) + struct.pack("<II", 6, 0x106),
+        )
+        self.assertEqual(
+            _read_wire_frame(client, c_recv),
+            bytes((network_proxy.SERVER_FRAME,)) + struct.pack("<I", 7),
+        )
+        self.assertEqual(
+            _read_wire_frame(client, c_recv),
+            bytes((network_proxy.SERVER_SYNC,)) + struct.pack("<II", 7, 0x107),
+        )
+
+        # Switch to CORRUPT_AND_HOLD: frame 8's seed is inverted and frame 9 stays held.
+        proxy.arm_corrupt_sync(8)
+        server.sendall(
+            _wire_frame(bytes((network_proxy.SERVER_FRAME,)) + struct.pack("<I", 8), s_send)
+            + _wire_frame(
+                bytes((network_proxy.SERVER_SYNC,)) + struct.pack("<II", 8, 0x12345678), s_send
+            )
+            + _wire_frame(bytes((network_proxy.SERVER_FRAME,)) + struct.pack("<I", 9), s_send)
+        )
+        self.assertEqual(proxy.wait_corrupted_frame(None, 2.0), 8)
+        self.assertEqual(
+            _read_wire_frame(client, c_recv),
+            bytes((network_proxy.SERVER_FRAME,)) + struct.pack("<I", 8),
+        )
+        self.assertEqual(
+            _read_wire_frame(client, c_recv),
+            bytes((network_proxy.SERVER_SYNC,))
+            + struct.pack("<II", 8, 0x12345678 ^ 0xFFFFFFFF),
+        )
+        client.settimeout(0.1)
+        with self.assertRaises(TimeoutError):
+            client.recv(16)
+
+        # ProxySet.close() unwinds mid-hold cleanly without lingering threads.
+        started = time.monotonic()
+        self.assertEqual(proxies.close(2.0), [])
+        self.assertLess(time.monotonic() - started, 2.0)
+
+    def test_release_map_done_times_out_when_peer_exits_and_close_cancels_mid_hold(
+        self,
+    ) -> None:
+        listener, port = self._start_server()
+        proxies = ProxySet(
+            ProxyTarget("127.0.0.1", port, bytes(range(1, 33)), listen_host="127.0.0.1")
+        )
+        proxy = proxies.add("joiner", hold_map_done=True)
+        with self.assertRaisesRegex(TimeoutError, "joiner: map release not read"):
+            proxy.release_map_done(lambda: True, 0.5)
+
+        client = socket.create_connection((proxy.host, proxy.port), timeout=5.0)
+        self.addCleanup(client.close)
+        server, _ = listener.accept()
+        self.addCleanup(server.close)
+        server.sendall(_wire_frame(bytes((network_proxy.MAP_DONE,))))
+        deadline = time.monotonic() + 2.0
+        while proxy.s2c.count(network_proxy.MAP_DONE) < 1 and time.monotonic() < deadline:
+            time.sleep(0.01)
+        started = time.monotonic()
+        self.assertEqual(proxies.close(2.0), [])
+        self.assertLess(time.monotonic() - started, 2.0)
 
 
 if __name__ == "__main__":
