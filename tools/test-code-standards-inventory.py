@@ -1605,7 +1605,9 @@ impl B { fn update(a: u8, b: u8, c: u8, d: u8, e: u8, f: u8, g: u8, h: u8) {} }
         lines = self.compare(trees)
         self.assertEqual(
             lines,
-            [f"No Rust file under {INVENTORY.RUST} changed between base and head."],
+            [
+                f"No Rust file under {INVENTORY.GAME_CRATES} changed between base and head."
+            ],
         )
 
 

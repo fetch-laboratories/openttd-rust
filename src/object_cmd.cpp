@@ -45,7 +45,7 @@
 #include "rust/environment_services.h"
 #include "rust/ground_ffi.h"
 #include "rust/services_landscape.h"
-#include "rust/services_object.h"
+#include "rust/object_ffi.h"
 #include "rust/object_resolver_table.h"
 #include "abi-record-object.h"
 #include "rust/services_newgrf.h"

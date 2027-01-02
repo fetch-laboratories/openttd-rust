@@ -4935,6 +4935,7 @@ giant_screenshot = SHIFT+X
             click("subsidies menu: open subsidies list", MENUS["subsidies"], 28),
             # Cover with town directory, then raise subsidies via F6 hotkey.
             key("open town directory over subsidies", "f5"),
+            drag("drag town directory over subsidies", (100, 146), (100, 50)),
             key("raise subsidies window by F6", "f6"),
             # Resize to minimum (5 lines) so scrollbar is active, scroll by wheel & scrollbar,
             # then resize larger to show all 9 lines.
@@ -12576,7 +12577,7 @@ industry_list = CTRL+SHIFT+J
                 60,
                 ctrl=True,
             ),
-            unseen(key("competitor orders: press D hotkey (ES_NOT_HANDLED)", "d")),
+            key("competitor orders: press D hotkey (ES_NOT_HANDLED)", "d"),
         ),
         ("CmdInsertOrder", "CmdDeleteOrder", "CmdCloneOrder"),
         save=ROOT / "migration/saves/world-modern-grown.sav",
@@ -14388,11 +14389,9 @@ industry_list = CTRL+SHIFT+J
                 "set gui.smallmap_land_colour 1",
             ),
             click("owners: toggle heightmap back on", 81, 329),
-            unseen(
-                by_console(
-                    "owners: take minimap screenshot with show height on",
-                    "screenshot minimap owners-heightmap",
-                )
+            by_console(
+                "owners: take minimap screenshot with show height on",
+                "screenshot minimap owners-heightmap",
             ),
             click("owners: toggle one company off to reveal heightmap", 40, 305),
             with_ctrl(click("owners: Ctrl+click to solo a company", 40, 311)),

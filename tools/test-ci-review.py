@@ -3438,6 +3438,20 @@ class ReviewerTests(unittest.TestCase):
             self.assertEqual(code, 0, err)
             self.assertIn("2/3 rounds", out)
             self.assertIn("recheck: allowed", out)
+        # posted_reports and independent_reviews also exclude bare /root readings.
+        behaviour = self.report(1000, "review-170-behaviour", "gpt-6.2-sol")
+        self.assertEqual(
+            [r.agent for r in ci.posted_reports([behaviour, root_reading], head=HEAD)],
+            ["/root/review-170-behaviour"],
+        )
+        facts = ci.independent_reviews(170, [behaviour, root_reading], [], HEAD, "")
+        self.assertEqual([r.name for r in facts.reviews], ["review-170-behaviour"])
+        self.assertEqual(
+            review_start.rounds(
+                (r.stage for r in facts.reviews), review_start.FIRST_STAGE
+            ),
+            1,
+        )
 
     def test_all_accepted_reads_the_re_check_before_the_first_stage(self) -> None:
         """The build-slot queue serves such a pull request first (#1357)."""

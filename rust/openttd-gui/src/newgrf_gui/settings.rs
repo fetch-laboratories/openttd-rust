@@ -752,9 +752,7 @@ impl NewGRFWindow {
         });
         self.active_sel.set(next_sel);
         self.preset.set(-1);
-        self.avail_pos.set(-1);
-        self.avail_sel.set(None);
-        self.avails.with_mut(GUIList::force_rebuild);
+        clear_available_selection(&self.avails, &self.avail_sel, &self.avail_pos);
         w.invalidate_data(
             i32::from(GameOptionsInvalidationData::GOID_NEWGRF_LIST_EDITED.to_underlying()),
             true,
@@ -1147,11 +1145,7 @@ impl NewGRFWindow {
                 .actives
                 .with(|actives| actives.0.iter().any(|&c| c.cast_const() == cfg))
         });
-        self.avail_sel.set(None);
-        self.avails.with_mut(|avails| {
-            avails.clear();
-            avails.force_rebuild();
-        });
+        retire_available_pointers(&self.avails, &self.avail_sel);
     }
 
     /// Retire freed `_all_grfs` references and replace newly found entries after a `NewGRF` scan.
@@ -1333,9 +1327,7 @@ impl NewGRFWindow {
         if self.active_sel.get().is_none() {
             w.close_child_windows(WindowClass::WC_TEXTFILE);
         }
-        self.avail_sel.set(None);
-        self.avail_pos.set(-1);
-        self.avails.with_mut(GUIList::force_rebuild);
+        clear_available_selection(&self.avails, &self.avail_sel, &self.avail_pos);
         // Remove the parameter query window
         w.close_child_windows(WindowClass::WC_QUERY_STRING);
     }
@@ -1776,10 +1768,7 @@ impl WindowHandler for NewGRFWindow {
             return EventState::ES_NOT_HANDLED;
         }
         if pos >= 0 {
-            let Some(item) = self
-                .avails
-                .with(|avails| avails.get(pos.cast_unsigned() as usize).copied())
-            else {
+            let Some(item) = available_at(&self.avails, pos) else {
                 // `before_newgrf_scan` cleared `avails` while preserving `vscroll2`'s count and
                 // `avail_pos` for `GOID_NEWGRF_RESCANNED`; ignore mid-scan arrow navigation until
                 // the scan finishes.
@@ -1930,6 +1919,38 @@ impl WindowHandler for NewGRFWindow {
             }
         }
     }
+}
+
+/// Drop stale `_all_grfs` pointers from the available list while keeping the numeric `avail_pos`
+/// so `GOID_NEWGRF_RESCANNED` -> `update_scroll_bars` can restore the viewport position before
+/// `handle_rescanned` / `on_newgrfs_scanned` clears `avail_pos`.
+fn retire_available_pointers(
+    avails: &WindowCell<GUIList<GrfConfigRef>>,
+    avail_sel: &Cell<Option<GrfConfigRef>>,
+) {
+    avail_sel.set(None);
+    avails.with_mut(|avails| {
+        avails.clear();
+        avails.force_rebuild();
+    });
+}
+
+/// Look up the available `NewGRF` at `pos`, returning `None` while a scan has cleared `avails`
+/// or when `pos` is out of bounds.
+fn available_at(avails: &WindowCell<GUIList<GrfConfigRef>>, pos: i32) -> Option<GrfConfigRef> {
+    let index = usize::try_from(pos).ok()?;
+    avails.with(|avails| avails.get(index).copied())
+}
+
+/// Clear available-list selection and mark the list for rebuild.
+fn clear_available_selection(
+    avails: &WindowCell<GUIList<GrfConfigRef>>,
+    avail_sel: &Cell<Option<GrfConfigRef>>,
+    avail_pos: &Cell<i32>,
+) {
+    avail_sel.set(None);
+    avail_pos.set(-1);
+    avails.with_mut(GUIList::force_rebuild);
 }
 
 /// Retire `_all_grfs`-backed textfile windows and available-list pointers on an open

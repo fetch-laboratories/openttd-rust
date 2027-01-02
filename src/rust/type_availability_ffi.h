@@ -11,8 +11,4 @@ struct Company;
  * Panics and environmental exceptions abort; ordinary play has no throwing leaf. */
 #include "abi-table-type_availability.h"
 const OpenTTDTypeAvailabilityServices &GetRustTypeAvailabilityServices() noexcept;
-extern "C" {
-/* Pinned Rust 1.99 can return noncanonical bool bytes for the four Has/Val bit predicates.
- * Their wire results are uint8_t 0/1; logical APIs and callbacks remain bool. */
-}
 #endif

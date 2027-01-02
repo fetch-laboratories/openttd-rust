@@ -226,7 +226,11 @@ def posted_reports(
         known = posted.get(
             report.url, review_start.Posted("", report.disposition, False)
         )
-        if report.agent == review_report.UNKNOWN or not known.review:
+        if (
+            report.agent == review_report.UNKNOWN
+            or report.agent == "/root"
+            or not known.review
+        ):
             continue
         at = known.at or report.reported_at
         valid.append(
