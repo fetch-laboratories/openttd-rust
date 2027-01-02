@@ -18461,7 +18461,7 @@ def _check_bankrupt_water(save: Path) -> list[str]:
     return problems
 
 
-def _eids_by_key(chunks: Mapping[str, Any]) -> dict[tuple[int, int, int], int]:
+def _eids_by_key(chunks: savegame.Chunks) -> dict[tuple[int, int, int], int]:
     return {
         (int(r["grfid"]), int(r["type"]), int(r["internal_id"])): idx
         for idx, r in savegame.rows(chunks, "EIDS").items()
