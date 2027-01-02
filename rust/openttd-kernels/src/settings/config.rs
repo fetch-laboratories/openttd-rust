@@ -62,9 +62,7 @@ use crate::window::installed::show_first_error;
 use crate::window_func::find_window_by_id;
 use crate::window_type::{WindowClass, WindowNumber};
 
-/// `_config_file`: configuration file of `OpenTTD`. C++ reaches it in place.
-#[expect(unsafe_code, reason = "a static C++ reaches by its symbol")]
-#[unsafe(export_name = "_config_file")]
+/// `_config_file`: configuration file of `OpenTTD`.
 pub(crate) static CONFIG_FILE: GameState<NativeVec<u8>> = GameState::new(NativeVec::new());
 /// `_private_file`: private configuration file of `OpenTTD`.
 pub(crate) static PRIVATE_FILE: GameState<NativeVec<u8>> = GameState::new(NativeVec::new());

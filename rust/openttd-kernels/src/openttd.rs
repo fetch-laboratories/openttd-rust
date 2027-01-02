@@ -82,10 +82,8 @@ use crate::timer_game_common::{
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-/// `_save_config`: whether a change of a setting is saved to the configuration file. C++ reads and
-/// writes it in place, under the game-state mutex.
-#[expect(unsafe_code, reason = "a static C++ reaches by its symbol")]
-#[unsafe(export_name = "_save_config")]
+/// `_save_config`: whether a change of a setting is saved to the configuration file, under the
+/// game-state mutex.
 pub(crate) static SAVE_CONFIG: GameState<bool> = GameState::new(false);
 
 /// `_save_config`; one field-sized load.

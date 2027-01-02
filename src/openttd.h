@@ -54,7 +54,6 @@ enum DisplayOptions : uint8_t {
 /* Rust's statics (session.rs and openttd.rs), which both languages read and write in place. Threads
  * besides the game's, and a signal handler, use _exit_game. */
 extern "C" std::atomic<bool> _exit_game;
-extern "C" bool _save_config;
 static_assert(sizeof(std::atomic<bool>) == 1 && alignof(std::atomic<bool>) == 1 && std::atomic<bool>::is_always_lock_free);
 static_assert(sizeof(GameMode) == 1 && sizeof(SwitchMode) == 1);
 extern "C" GameMode _game_mode;

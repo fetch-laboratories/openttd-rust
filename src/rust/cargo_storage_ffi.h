@@ -40,7 +40,6 @@ void openttd_rust_cargo_list_clear(OpenTTDCargoList *);
 uint32_t openttd_rust_cargo_list_count(const OpenTTDCargoList *);
 uint32_t openttd_rust_cargo_list_reserved(const OpenTTDCargoList *);
 uint32_t openttd_rust_cargo_list_station_total(const OpenTTDCargoList *);
-uint32_t openttd_rust_cargo_list_periods(const OpenTTDCargoList *);
 uint32_t openttd_rust_cargo_list_action_count(const OpenTTDCargoList *, uint8_t);
 void openttd_rust_cargo_list_rebuild(OpenTTDCargoList *);
 void openttd_rust_vehicle_cargo_list_append(OpenTTDCargoList *, CargoPacket *, uint8_t);

@@ -82,10 +82,6 @@ public:
 		return this->record->road->state;
 	}
 
-	size_t PathSize() const
-	{
-		return openttd_rust_road_path_size(this->record->road);
-	}
 	void PathPush(Trackdir trackdir, TileIndex tile)
 	{
 		openttd_rust_road_path_push(this->record->road, {static_cast<uint8_t>(trackdir), tile.base()});

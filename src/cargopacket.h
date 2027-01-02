@@ -45,7 +45,6 @@ public:
 	enum MoveToAction : uint8_t { MTA_BEGIN = 0, MTA_TRANSFER = 0, MTA_DELIVER, MTA_KEEP, MTA_LOAD, MTA_END, NUM_MOVE_TO_ACTION = MTA_END };
 	OpenTTDCargoList *RustOwner() const { return this->state; }
 	void OnCleanPool();
-	uint PeriodsInTransit() const { return openttd_rust_cargo_list_periods(this->state); }
 	void InvalidateCache();
 };
 

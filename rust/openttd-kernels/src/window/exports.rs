@@ -198,13 +198,6 @@ pub extern "C" fn openttd_rust_window_disable_all_widget_highlight(w: *mut Windo
     WindowRef::new(w).disable_all_widget_highlight();
 }
 
-/// `Window::HandleButtonClick`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_window_handle_button_click(w: *mut WindowRecord, widget: WidgetID) {
-    WindowRef::new(w).handle_button_click(widget);
-}
-
 /// `Window::InvalidateData`.
 #[expect(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
@@ -221,16 +214,6 @@ pub extern "C" fn openttd_rust_window_invalidate_data(
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_window_set_dirty(w: *const WindowRecord) {
     WindowRef::new(w.cast_mut()).set_dirty();
-}
-
-/// `Window::SetFocusedWidget`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_window_set_focused_widget(
-    w: *mut WindowRecord,
-    widget_index: WidgetID,
-) -> u8 {
-    WindowRef::new(w).set_focused_widget(widget_index).into()
 }
 
 /// `Window::SetWidgetDirty`.

@@ -19,7 +19,6 @@
 #include "waypoint_base.h"
 #include "company_base.h"
 #include "order_backup.h"
-#include "cheat_type.h"
 #include "order_cmd.h"
 #include "train_cmd.h"
 #include "timetable_cmd.h"

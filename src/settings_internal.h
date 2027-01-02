@@ -83,9 +83,6 @@ enum class OpenTTDSettingKind : uint8_t {
 struct SettingDesc : OpenTTDSettingDesc {
 	SettingDesc(const SettingDesc &) = delete;
 
-	bool IsEditable(bool do_command = false) const { return openttd_rust_setting_is_editable(*this, do_command) != 0; }
-	SettingType GetType() const { return openttd_rust_setting_get_type(*this); }
-
 	/**
 	 * Check whether this setting is an integer type setting.
 	 * @return True when the underlying type is an integer.
@@ -97,27 +94,6 @@ struct SettingDesc : OpenTTDSettingDesc {
 
 /** Base integer type, including boolean, settings. Only these are shown in the settings UI. */
 struct IntSettingDesc : SettingDesc {
-	StringID GetTitle() const { return openttd_rust_setting_get_title(*this); }
-	StringID GetHelp() const { return openttd_rust_setting_get_help(*this); }
-	std::pair<StringParameter, StringParameter> GetValueParams(int32_t value) const
-	{
-		OpenTTDSettingValueParams params = openttd_rust_setting_get_value_params(*this, value);
-		return {params.str, params.has_value ? StringParameter(params.value) : StringParameter{}};
-	}
-	int32_t GetDefaultValue() const { return openttd_rust_setting_get_default_value(*this); }
-	std::tuple<int32_t, uint32_t> GetRange() const
-	{
-		OpenTTDSettingRange range = openttd_rust_setting_get_range(*this);
-		return {range.min, range.max};
-	}
-
-	/**
-	 * Check whether this setting is a boolean type setting.
-	 * @return True when the underlying type is an integer.
-	 */
-	bool IsBoolSetting() const { return this->kind == OpenTTDSettingKind::Bool; }
-
-	int32_t Read(const void *object) const { return openttd_rust_setting_read(*this, object); }
 };
 
 /**

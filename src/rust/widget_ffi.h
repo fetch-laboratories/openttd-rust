@@ -33,7 +33,6 @@ void OPENTTD_RUST_CALL openttd_rust_nwidget_init_spacer(OpenTTDNWidget *nwid, in
 /* The operations of widgets. */
 void OPENTTD_RUST_CALL openttd_rust_nwidget_add(OpenTTDNWidget *nwid, OpenTTDNWidget *wid);
 void OPENTTD_RUST_CALL openttd_rust_nwidget_adjust_padding_for_zoom(OpenTTDNWidget *nwid);
-void OPENTTD_RUST_CALL openttd_rust_nwidget_apply_aspect_ratio(OpenTTDNWidget *nwid);
 void OPENTTD_RUST_CALL openttd_rust_nwidget_assign_size_position(OpenTTDNWidget *nwid, SizingType sizing, int32_t x, int32_t y, uint32_t given_width, uint32_t given_height, bool rtl);
 void OPENTTD_RUST_CALL openttd_rust_nwidget_draw(OpenTTDNWidget *nwid, const OpenTTDWindow *w);
 void OPENTTD_RUST_CALL openttd_rust_nwidget_fill_widget_lookup(OpenTTDNWidget *nwid, WidgetLookup *widget_lookup);
@@ -46,7 +45,6 @@ void OPENTTD_RUST_CALL openttd_rust_nwidget_set_dirty(const OpenTTDNWidget *nwid
 uint8_t OPENTTD_RUST_CALL openttd_rust_nwidget_set_displayed_plane(OpenTTDNWidget *nwid, int32_t plane);
 void OPENTTD_RUST_CALL openttd_rust_nwidget_set_pip(OpenTTDNWidget *nwid, uint8_t pip_pre, uint8_t pip_inter, uint8_t pip_post);
 void OPENTTD_RUST_CALL openttd_rust_nwidget_setup_smallest_size(OpenTTDNWidget *nwid, OpenTTDWindow *w);
-uint8_t OPENTTD_RUST_CALL openttd_rust_nwidget_update_vertical_size(OpenTTDNWidget *nwid, uint32_t min_y);
 
 /* The trees that parts describe, which the caller owns. */
 uint8_t OPENTTD_RUST_CALL openttd_rust_is_container_widget_type(WidgetType tp);
@@ -71,9 +69,7 @@ void OPENTTD_RUST_CALL openttd_rust_scrollbar_set_step_size(OpenTTDNWidget *sb, 
 void OPENTTD_RUST_CALL openttd_rust_draw_arrow_buttons(int32_t x, int32_t y, Colours button_colour, uint8_t state, bool clickable_left, bool clickable_right);
 void OPENTTD_RUST_CALL openttd_rust_draw_bool_button(int32_t x, int32_t y, Colours button_colour, Colours background, bool state, bool clickable);
 void OPENTTD_RUST_CALL openttd_rust_draw_drop_down_button(int32_t x, int32_t y, Colours button_colour, bool state, bool clickable);
-void OPENTTD_RUST_CALL openttd_rust_draw_frame_rect(int32_t left, int32_t top, int32_t right, int32_t bottom, Colours colour, uint8_t flags);
 void OPENTTD_RUST_CALL openttd_rust_window_destroy(OpenTTDWindow *window);
-void OPENTTD_RUST_CALL openttd_rust_window_draw_sort_button_state(const OpenTTDWindow *w, WidgetID widget, uint8_t state);
 void OPENTTD_RUST_CALL openttd_rust_window_draw_widgets(const OpenTTDWindow *w);
 void OPENTTD_RUST_CALL openttd_rust_window_init(OpenTTDWindow *window, const OpenTTDWindowHandler *handler, OpenTTDWindowDesc *window_desc);
 }

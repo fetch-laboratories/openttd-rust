@@ -255,14 +255,11 @@ public:
 	/** Only for a widget whose constructor failed. */
 	static void operator delete(void *nwid) { openttd_rust_nwidget_deallocate(static_cast<OpenTTDNWidget *>(nwid)); }
 
-	void ApplyAspectRatio() { openttd_rust_nwidget_apply_aspect_ratio(this); }
 	void AdjustPaddingForZoom() { openttd_rust_nwidget_adjust_padding_for_zoom(this); }
-	inline void SetupSmallestSize(Window *w);
 	void AssignSizePosition(SizingType sizing, int x, int y, uint given_width, uint given_height, bool rtl) { openttd_rust_nwidget_assign_size_position(this, sizing, x, y, given_width, given_height, rtl); }
 
 	void FillWidgetLookup(WidgetLookup &widget_lookup) { openttd_rust_nwidget_fill_widget_lookup(this, &widget_lookup); }
 
-	inline NWidgetCore *GetWidgetFromPos(int x, int y);
 	NWidgetBase *GetWidgetOfType(WidgetType tp) { return static_cast<NWidgetBase *>(openttd_rust_nwidget_get_widget_of_type(this, tp)); }
 
 	/**
@@ -447,8 +444,6 @@ public:
 		this->resize_y = resize_y;
 	}
 
-	bool UpdateVerticalSize(uint min_y) { return openttd_rust_nwidget_update_vertical_size(this, min_y) != 0; }
-
 protected:
 	NWidgetResizeBase() {}
 };
@@ -517,11 +512,6 @@ public:
 protected:
 	NWidgetCore() {}
 };
-
-inline NWidgetCore *NWidgetBase::GetWidgetFromPos(int x, int y)
-{
-	return static_cast<NWidgetCore *>(openttd_rust_nwidget_get_widget_from_pos(this, x, y));
-}
 
 /**
  * Highlight the widget or not. Only a 'real' widget can be highlighted.

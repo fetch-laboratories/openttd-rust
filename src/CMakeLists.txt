@@ -56,7 +56,6 @@ add_files(
     cargopacket.h
     cargotype.cpp
     cargotype.h
-    cheat_type.h
     clear_map.h
     command.cpp
     command_func.h
@@ -131,7 +130,6 @@ add_files(
     group_cmd.cpp
     group_cmd.h
     group_type.h
-    gui.h
     heightmap.h
     hotkeys.h
     house.h

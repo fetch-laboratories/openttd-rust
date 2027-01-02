@@ -22,7 +22,6 @@
 #include "timer/timer_game_economy.h"
 #include "vehicle_func.h"
 #include "sound_func.h"
-#include "cheat_type.h"
 #include "company_base.h"
 #include "ai/ai.hpp"
 #include "game/game.hpp"

@@ -12,7 +12,6 @@
 #include "console_internal.h"
 #include "error_func.h"
 #include "fileio_func.h"
-#include "gui.h"
 #include "newgrf.h"
 #include "strings_func.h"
 #include "vehicle_func.h"
