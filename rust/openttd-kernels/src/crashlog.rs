@@ -444,7 +444,8 @@ fn begin_crash_log(log: *mut CrashLog) {
 fn survey_game_companies(log: *mut CrashLog) {
     with(log, |log| {
         let game = member(&mut log.survey, "game");
-        let local_company = (crate::services_assert::shared().local_company)();
+        let local_company =
+            crate::company_func::local_company(crate::services_assert::shared()).base();
         game.set("local_company", u32::from(local_company).into());
         let current_company = crate::company_func::current_company().base();
         game.set("current_company", u32::from(current_company).into());

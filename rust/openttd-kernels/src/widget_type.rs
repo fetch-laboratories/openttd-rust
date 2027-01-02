@@ -324,7 +324,8 @@ pub mod stacked_zero_size_planes {
 ///
 /// A class and those derived from it are neighbours, so
 /// that a cast to it in C++ (`NWidgetCast`) is a test of a range. Of the classes of window files,
-/// which derive from `NWidgetCustom`, it is the class below that one; `NWidgetBase` is 0.
+/// which are constructed by `make_custom_widget`, it is the base class (`NWidgetBase` or
+/// `NWidgetContainer`); `NWidgetBase` is 0.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct NWidgetClass(u8);
