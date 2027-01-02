@@ -14,6 +14,8 @@
 #include "viewport_type.h"
 #include "timer/timer_game_tick.h"
 #include "timer/timer_game_calendar.h"
+#include "town_type.h"
+#include "settings_type.h"
 #include "subsidy_type.h"
 #include "newgrf_storage.h"
 #include "cargotype.h"
