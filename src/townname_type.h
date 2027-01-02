@@ -19,7 +19,6 @@
 
 struct TownNameParams;
 extern "C" void openttd_rust_town_name_params(TownNameParams *, uint8_t);
-extern "C" void openttd_rust_town_name_params_for_town(TownNameParams *, const Town *);
 struct OpenTTDTownNames;
 struct TownNames {
 	OpenTTDTownNames *owner;
@@ -47,8 +46,6 @@ struct TownNameParams {
 	{
 		openttd_rust_town_name_params(this, town_name);
 	}
-
-	TownNameParams(const Town *t);
 };
 
 #endif /* TOWNNAME_TYPE_H */

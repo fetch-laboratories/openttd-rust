@@ -20,16 +20,6 @@
 
 #include "safeguards.h"
 
-
-/**
- * Initializes this struct from town data
- * @param t town for which we will be printing name later
- */
-TownNameParams::TownNameParams(const Town *t)
-{
-	openttd_rust_town_name_params_for_town(this, t);
-}
-
 /**
  * Get the name of the given town.
  * @param t The town to get the name for.
@@ -47,18 +37,6 @@ TownNames::TownNames() : owner(openttd_rust_town_names_new()) {}
 TownNames::~TownNames() { openttd_rust_town_names_destroy(this->owner); }
 void TownNames::clear() { openttd_rust_town_names_clear(this->owner); }
 void TownNames::insert(std::string_view name) { openttd_rust_town_names_insert(this->owner, {reinterpret_cast<const uint8_t *>(name.data()), name.size()}); }
-/**
- * Verifies the town name is valid and unique.
- * @param r random bits
- * @param par town name parameters
- * @param town_names if a name is generated, check its uniqueness with the set
- * @return true iff name is valid and unique
- */
-bool VerifyTownName(uint32_t r, const TownNameParams *par, TownNames *town_names)
-{
-	return openttd_rust_town_verify_name(r, par, town_names == nullptr ? nullptr : town_names->owner);
-}
-
 
 /**
  * Generates valid town name.

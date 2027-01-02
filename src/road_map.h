@@ -123,21 +123,6 @@ inline bool HasTileRoadType(Tile t, RoadTramType rtt)
 }
 
 /**
- * Set the owner of a specific road type.
- * @param t  The tile to change.
- * @param rtt RoadTramType.
- * @param o  New owner of the given road type.
- */
-inline void SetRoadOwner(Tile t, RoadTramType rtt, Owner o)
-{
-	if (rtt == RTT_ROAD) {
-		SB(IsNormalRoadTile(t) ? t.m1() : t.m7(), 0, 5, o.base());
-	} else {
-		SB(t.m3(), 4, 4, (o == OWNER_NONE ? OWNER_TOWN : o).base());
-	}
-}
-
-/**
  * Gets the disallowed directions
  * @param t the tile to get the directions from
  * @return the disallowed directions
@@ -179,81 +164,6 @@ inline Roadside GetRoadside(Tile tile)
 inline bool HasRoadWorks(Tile t)
 {
 	return GetRoadside(t) >= Roadside::GrassRoadWorks;
-}
-
-/**
- * Set the road road type of a tile.
- * @param t The tile to change.
- * @param rt The road type to set.
- */
-inline void SetRoadTypeRoad(Tile t, RoadType rt)
-{
-	assert(MayHaveRoad(t));
-	assert(rt == INVALID_ROADTYPE || RoadTypeIsRoad(rt));
-	SB(t.m4(), 0, 6, rt);
-}
-
-/**
- * Set the tram road type of a tile.
- * @param t The tile to change.
- * @param rt The road type to set.
- */
-inline void SetRoadTypeTram(Tile t, RoadType rt)
-{
-	assert(MayHaveRoad(t));
-	assert(rt == INVALID_ROADTYPE || RoadTypeIsTram(rt));
-	SB(t.m8(), 6, 6, rt);
-}
-
-/**
- * Set the road type of a tile.
- * @param t The tile to change.
- * @param rtt Set road or tram type.
- * @param rt The road type to set.
- */
-inline void SetRoadType(Tile t, RoadTramType rtt, RoadType rt)
-{
-	if (rtt == RTT_TRAM) {
-		SetRoadTypeTram(t, rt);
-	} else {
-		SetRoadTypeRoad(t, rt);
-	}
-}
-
-/**
- * Set the present road types of a tile.
- * @param t  The tile to change.
- * @param road_rt The road roadtype to set for the tile.
- * @param tram_rt The tram roadtype to set for the tile.
- */
-inline void SetRoadTypes(Tile t, RoadType road_rt, RoadType tram_rt)
-{
-	SetRoadTypeRoad(t, road_rt);
-	SetRoadTypeTram(t, tram_rt);
-}
-
-/**
- * Make a normal road tile.
- * @param t       Tile to make a normal road.
- * @param bits    Road bits to set for all present road types.
- * @param road_rt The road roadtype to set for the tile.
- * @param tram_rt The tram roadtype to set for the tile.
- * @param town    Town ID if the road is a town-owned road.
- * @param road    New owner of road.
- * @param tram    New owner of tram tracks.
- */
-inline void MakeRoadNormal(Tile t, RoadBits bits, RoadType road_rt, RoadType tram_rt, TownID town, Owner road, Owner tram)
-{
-	SetTileType(t, MP_ROAD);
-	SetTileOwner(t, road);
-	t.m2() = town.base();
-	t.m3() = (tram_rt != INVALID_ROADTYPE ? bits : 0);
-	t.m5() = (road_rt != INVALID_ROADTYPE ? bits : 0) | to_underlying(RoadTileType::Normal) << 6;
-	SB(t.m6(), 2, 6, 0);
-	t.m7() = 0;
-	t.m8() = 0;
-	SetRoadTypes(t, road_rt, tram_rt);
-	SetRoadOwner(t, RTT_TRAM, tram);
 }
 
 #endif /* ROAD_MAP_H */

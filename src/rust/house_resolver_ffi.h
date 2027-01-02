@@ -15,39 +15,9 @@ struct OpenTTDTownScope {
 	Town *town;
 	bool readonly;
 };
-struct OpenTTDHouseScope {
-	OpenTTDTownScope town;
-	uint64_t watched_cargo_triggers;
-	uint32_t tile;
-	int32_t view;
-	uint16_t house_id;
-	uint16_t initial_random_bits;
-	bool not_yet_constructed;
-};
-struct OpenTTDHouseCallbackArgs {
-	Town *town;
-	uint64_t watched_cargo_triggers;
-	uint32_t param1, param2, tile;
-	int32_t view;
-	uint16_t house_id, callback;
-	uint8_t initial_random_bits;
-	bool not_yet_constructed;
-};
 struct OpenTTDHouseResolverServices;
 const OpenTTDHouseResolverServices &GetHouseResolverServices() noexcept;
 extern "C" {
-const OpenTTDHouseResolverServices *openttd_rust_house_resolver_exchange(const OpenTTDHouseResolverServices *);
-uint16_t openttd_rust_house_callback(const OpenTTDHouseCallbackArgs *, int32_t *, size_t);
-OpenTTDHouseScope openttd_rust_house_scope_new(uint16_t, uint32_t, Town *, bool, uint8_t, uint64_t, int32_t);
 OpenTTDTownScope openttd_rust_town_scope_new(Town *, bool);
-void openttd_rust_house_resolver_object(OpenTTDResolverObject *, uint16_t, uint32_t, bool);
-uint32_t openttd_rust_house_debug_id(const OpenTTDHouseScope *);
-ScopeResolver *openttd_rust_house_scope(ScopeResolver *, ScopeResolver *, ScopeResolver *, uint8_t);
-ScopeResolver *openttd_rust_town_scope(ScopeResolver *, ScopeResolver *, uint8_t);
-void openttd_rust_house_classes_reset();
-uint16_t openttd_rust_house_class_allocate(uint8_t, uint32_t);
-uint32_t openttd_rust_house_variable(const OpenTTDHouseResolverServices *, const OpenTTDHouseScope *, const OpenTTDResolverObject *, uint8_t, uint32_t, bool *);
-uint32_t openttd_rust_town_variable(const OpenTTDHouseResolverServices *, const OpenTTDTownScope *, const OpenTTDResolverObject *, uint8_t, uint32_t, bool *);
-void openttd_rust_town_scope_store(const OpenTTDHouseResolverServices *, const OpenTTDTownScope *, const OpenTTDResolverObject *, uint32_t, int32_t);
 }
 #endif

@@ -3,9 +3,7 @@
 #ifndef RUST_SIGNS_FFI_H
 #define RUST_SIGNS_FFI_H
 struct RustPoolCore;
-struct Sign;
 extern "C" {
-void openttd_rust_sign_delete(Sign *);
 RustPoolCore *openttd_rust_sign_pool();
 }
 #endif /* RUST_SIGNS_FFI_H */

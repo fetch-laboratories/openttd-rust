@@ -77,11 +77,6 @@ inline RoadTypes GetMaskForRoadTramType(RoadTramType rtt)
 	return rtt == RTT_ROAD ? _roadtypes_road : _roadtypes_tram;
 }
 
-inline bool RoadTypeIsRoad(RoadType roadtype)
-{
-	return GetMaskForRoadTramType(RTT_ROAD).Test(roadtype);
-}
-
 inline bool RoadTypeIsTram(RoadType roadtype)
 {
 	return GetMaskForRoadTramType(RTT_TRAM).Test(roadtype);

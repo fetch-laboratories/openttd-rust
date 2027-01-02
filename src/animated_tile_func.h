@@ -13,6 +13,5 @@
 #include "tile_type.h"
 
 void AddAnimatedTile(TileIndex tile, bool mark_dirty = true);
-void DeleteAnimatedTile(TileIndex tile, bool immediate = false);
 
 #endif /* ANIMATED_TILE_FUNC_H */

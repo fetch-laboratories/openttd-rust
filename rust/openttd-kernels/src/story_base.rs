@@ -378,13 +378,14 @@ crate::abi::shared_records! {
         /// Title of story page
         pub title: NativeVec<u8> => "RustEncodedText",
     }
-    /// The two sort counters.
-    "OpenTTDStoryState" ["story_base"] => pub struct StoryState {
-        /// `_story_page_next_sort_value`.
-        pub page_next_sort: u32,
-        /// `_story_page_element_next_sort_value`.
-        pub element_next_sort: u32,
-    }
+}
+
+/// The two sort counters.
+struct StoryState {
+    /// `_story_page_next_sort_value`.
+    page_next_sort: u32,
+    /// `_story_page_element_next_sort_value`.
+    element_next_sort: u32,
 }
 
 impl StoryPageElement {
@@ -448,13 +449,6 @@ static STORY: GameState<StoryState> = GameState::new(StoryState {
     page_next_sort: 0,
     element_next_sort: 0,
 });
-
-/// The two sort counters, for the simulation console that reads and sets them.
-#[expect(unsafe_code, reason = "the exported symbol")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_story_storage() -> *mut StoryState {
-    STORY.get()
-}
 
 /// `_story_page_next_sort_value`.
 #[expect(unsafe_code, reason = "a field-sized load of the counters")]

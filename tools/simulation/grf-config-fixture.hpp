@@ -20,10 +20,6 @@ using FixtureGRFConfigPtr = GRFConfigPtr;
 inline FixtureGRFConfigPtr FixtureMakeGRFConfig(std::string_view filename) { return MakeGRFConfig(filename); }
 /** `list.push_back(std::move(config))`. */
 inline void FixtureAppend(GRFConfigList &list, FixtureGRFConfigPtr &&config) { InsertGRFConfig(list, list.size(), std::move(config)); }
-/** `list.pop_back()`. */
-inline void FixturePopBack(GRFConfigList &list) { EraseGRFConfigs(list, list.size() - 1, list.size()); }
-/** `list.back().get()`. */
-inline GRFConfig *FixtureBack(GRFConfigList &list) { return list.back(); }
 /** `config.GetName()`. */
 inline std::string FixtureName(const GRFConfig &config) { return GetName(config); }
 /** A string member's bytes. */
@@ -50,8 +46,6 @@ inline void FixtureEraseGRFConfigs(GRFConfigList &list, Predicate predicate)
 using FixtureGRFConfigPtr = std::unique_ptr<GRFConfig>;
 inline FixtureGRFConfigPtr FixtureMakeGRFConfig(std::string_view filename) { return std::make_unique<GRFConfig>(std::string(filename)); }
 inline void FixtureAppend(GRFConfigList &list, FixtureGRFConfigPtr &&config) { list.push_back(std::move(config)); }
-inline void FixturePopBack(GRFConfigList &list) { list.pop_back(); }
-inline GRFConfig *FixtureBack(GRFConfigList &list) { return list.back().get(); }
 inline std::string FixtureName(const GRFConfig &config) { return config.GetName(); }
 inline std::string_view FixtureView(const std::string &member) { return member; }
 inline void FixtureSetParameterDefaults(GRFConfig &config) { config.SetParameterDefaults(); }

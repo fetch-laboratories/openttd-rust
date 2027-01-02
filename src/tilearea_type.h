@@ -12,7 +12,6 @@
 
 #include "map_func.h"
 
-#include "rust/spiral_ffi.h"
 #include "rust/tilearea_ffi.h"
 static_assert(sizeof(uint) == sizeof(uint32_t) && std::is_unsigned_v<uint> && std::numeric_limits<uint>::digits == 32);
 static_assert(sizeof(DiagDirection) == sizeof(uint8_t));
@@ -168,80 +167,6 @@ public:
 	{
 		return std::make_unique<OrthogonalTileIterator>(*this);
 	}
-};
-
-/**
- * Helper class for SpiralTileSequence.
- */
-class SpiralTileIterator {
-public:
-	using value_type = TileIndex;
-	using difference_type = std::ptrdiff_t;
-	using iterator_category = std::forward_iterator_tag;
-	using pointer = void;
-	using reference = void;
-
-	SpiralTileIterator(TileIndex center, uint diameter);
-
-	bool operator==(const std::default_sentinel_t &) const { return this->IsEnd(); }
-
-	TileIndex operator*() const
-	{
-		return TileXY(this->state.x, this->state.y);
-	}
-
-	SpiralTileIterator &operator++()
-	{
-		assert(!this->IsEnd());
-		this->state = openttd_rust_spiral_advance(this->state, Map::SizeX(), Map::SizeY());
-		return *this;
-	}
-
-private:
-	OpenTTDRustSpiralState state;
-
-	/**
-	 * Test whether the iterator reached the end.
-	 */
-	bool IsEnd() const
-	{
-		return openttd_rust_spiral_end(this->state) != 0;
-	}
-};
-
-/**
- * Generate TileIndices around a center tile or tile area, with increasing distance.
- */
-class SpiralTileSequence {
-public:
-	/**
-	 * Generate TileIndices for a square area around a center tile.
-	 *
-	 * The size of the square is given by the length of the edge.
-	 * If the size is even, the south extent will be larger than the north extent.
-	 *
-	 * Example for diameter=4, [ ] is the "center":
-	 *        1
-	 *      1   1
-	 *    1  [0]  1
-	 *  1   0   0   1
-	 *    1   0   1
-	 *      1   1
-	 *        1
-	 * The sequence starts with the "0" tiles, and continues with the shells around it.
-	 *
-	 * @param center Center of the square area.
-	 * @param diameter Edge length of the square.
-	 * @pre diameter > 0
-	 * @note This constructor uses a "diameter", unlike the other constructor using a "radius".
-	 */
-	SpiralTileSequence(TileIndex center, uint diameter) : start(center, diameter) {}
-
-	SpiralTileIterator begin() const { return start; }
-	std::default_sentinel_t end() const { return std::default_sentinel_t(); }
-
-private:
-	SpiralTileIterator start;
 };
 
 #endif /* TILEAREA_TYPE_H */

@@ -130,16 +130,6 @@ const OpenTTDTownFoundingServices &GetRustTownFoundingServices() noexcept
 	return services;
 }
 
-uint GetDefaultTownsForMapSize()
-{
-	return openttd_rust_town_default_number(&GetRustTownFoundingServices());
-}
-bool GenerateTowns(TownLayout layout, std::optional<uint> number)
-{
-	RustRoadCommandContext road;
-	return openttd_rust_town_generate(&GetRustTownFoundingServices(), &road.view, layout, number.has_value(), number.value_or(0));
-}
-
 /**
  * Change the cargo goal of a town.
  * @param flags Type of operation.
@@ -160,11 +150,6 @@ const OpenTTDTownCommandServices &GetRustTownCommandServices() noexcept
 		.objects = &GetRustObjectServices(),
 	};
 	return services;
-}
-
-TownActions GetMaskOfTownActions(CompanyID cid, const Town *t)
-{
-	return TownActions(openttd_rust_town_action_mask(&GetRustTownCommandServices(), cid.base(), t));
 }
 
 /**

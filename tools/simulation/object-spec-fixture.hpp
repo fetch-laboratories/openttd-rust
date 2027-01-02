@@ -12,11 +12,9 @@
 #include "newgrf_object.h"
 #include "object_base.h"
 #ifdef WITH_RUST
-inline size_t FixtureObjectCount() { return _object_pool.GetNumItems(); }
 inline bool FixtureCanAllocateObject() { return openttd_rust_pool_can_allocate(openttd_rust_object_pool(), 1) != 0; }
 #else
 inline Object *GetObjectByTile(TileIndex tile) { return Object::GetByTile(tile); }
-inline size_t FixtureObjectCount() { return Object::GetNumItems(); }
 inline bool FixtureCanAllocateObject() { return Object::CanAllocateItem(); }
 inline const ObjectSpec *GetObjectSpec(ObjectType index) { return ObjectSpec::Get(index); }
 inline bool IsObjectSpecEnabled(const ObjectSpec *spec) { return spec->IsEnabled(); }

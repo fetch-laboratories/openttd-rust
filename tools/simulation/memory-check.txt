@@ -9,7 +9,6 @@ landscape-arctic
 landscape-temperate
 objects-commands
 objects-gaps
-objectives-native-boundaries
 saveload-load-errors
 saveload-formats
 files-search-and-scan
@@ -24,11 +23,7 @@ world-everything-modern
 world-busy-grown
 world-modern-grown
 world-toyland
-town-founding-no-cities
-town-houses-binomial
 town-house-definitions-reload
-town-commands
-town-storage-reload
 trees-tropic-1-reload
 trees-tropic-commands-4096
 engines-loading-reload

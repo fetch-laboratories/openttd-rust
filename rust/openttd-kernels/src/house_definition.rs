@@ -793,3 +793,676 @@ pub(crate) fn add_badge_to_house_specs(file: GRFFileRef<'_>, badge: BadgeID) -> 
     }
     any
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{
+        add_badge_to_house_specs, ensure_early_house, finalise, is_house_spec_valid, reset,
+        town_house_change_info,
+    };
+    use crate::cargo_registry::TestCargoRegistry;
+    use crate::cargo_type::{CargoLabel, CargoType};
+    use crate::cargotype::CargoSpec;
+    use crate::gfx_type::Colours;
+    use crate::house::{BuildingFlag, BuildingFlags, HouseSpec, HouseZones, NEW_HOUSE_OFFSET};
+    use crate::newgrf::{GRFFile, GRFFileRef, GrfSpecFeature};
+    use crate::newgrf_bytereader::ByteReader;
+    use crate::newgrf_config::{GRFConfig, GRFStatus, new_config};
+    use crate::newgrf_internal::ChangeInfoResult;
+    use crate::table::strings::{
+        STR_NEWGRF_ERROR_INVALID_ID, STR_NEWGRF_ERROR_LIST_PROPERTY_TOO_LONG,
+    };
+    use crate::timer_game_calendar::{CalendarTime, CalendarYear};
+    use crate::town::resolver::ResolverServices;
+    use std::ptr;
+
+    /// Helper: run `town_house_change_info` on `bytes`, returning `Some((res, remaining))` or
+    /// `None` on `OTTDByteReaderSignal`.
+    #[expect(
+        unsafe_code,
+        reason = "ByteReader over the live byte slice for this call"
+    )]
+    fn prop(
+        file: GRFFileRef<'_>,
+        first: u32,
+        last: u32,
+        number: i32,
+        bytes: &[u8],
+    ) -> Option<(ChangeInfoResult, usize)> {
+        // SAFETY: `bytes` lives for the entire call.
+        let mut reader = unsafe { ByteReader::new(bytes.as_ptr(), bytes.len()) };
+        let res = town_house_change_info(file, first, last, number, &mut reader).ok()?;
+        Some((res, reader.remaining()))
+    }
+
+    /// Helper: verify all 4 local validation rejections in `is_house_spec_valid`.
+    fn assert_house_spec_validations() {
+        let mut s_missing = HouseSpec::EMPTY;
+        s_missing.enabled = true;
+        s_missing.building_flags = BuildingFlags::from_element(BuildingFlag::Size2x1);
+        assert!(!is_house_spec_valid(
+            &raw mut s_missing,
+            [ptr::null(); 3],
+            b"t.grf"
+        ));
+        assert!(!s_missing.enabled);
+
+        let mut s_pop_north = HouseSpec::EMPTY;
+        s_pop_north.enabled = true;
+        s_pop_north.building_flags = BuildingFlags::from_element(BuildingFlag::Size2x1);
+        let mut s_pop_part = HouseSpec::EMPTY;
+        s_pop_part.enabled = true;
+        s_pop_part.population = 1;
+        assert!(!is_house_spec_valid(
+            &raw mut s_pop_north,
+            [&raw const s_pop_part, ptr::null(), ptr::null()],
+            b"t.grf"
+        ));
+
+        let mut s_mismatch = HouseSpec::EMPTY;
+        s_mismatch.enabled = true;
+        s_mismatch.grf_prop.subst_id = 0; // 1x1 substitute
+        s_mismatch.building_flags = BuildingFlags::from_element(BuildingFlag::Size2x1);
+        let mut s_ok_part = HouseSpec::EMPTY;
+        s_ok_part.enabled = true;
+        assert!(!is_house_spec_valid(
+            &raw mut s_mismatch,
+            [&raw const s_ok_part, ptr::null(), ptr::null()],
+            b"t.grf"
+        ));
+
+        let mut s_avail_part = HouseSpec::EMPTY;
+        s_avail_part.enabled = true;
+        s_avail_part.building_availability = HouseZones::from_base(0x101F);
+        assert!(!is_house_spec_valid(
+            &raw mut s_avail_part,
+            [ptr::null(); 3],
+            b"t.grf"
+        ));
+    }
+
+    /// Helper: run one Action 0 house pseudo-sprite through the production loader
+    /// (`decode_special_sprite_bytes` -> `feature_change_info` -> `town_house_change_info` ->
+    /// `disable_grf`), against its own `GRFConfig` + `GRFFile`.
+    #[expect(unsafe_code, reason = "binds test GRFConfig/GRFFile in _cur_gps")]
+    fn run_act0_house(
+        load_svc: &crate::newgrf_loading::Services,
+        cfg: *mut GRFConfig,
+        file: *mut GRFFile,
+        nfo_line: u32,
+        sprite: &[u8],
+    ) {
+        let gps = crate::newgrf_loading::cur_gps();
+        // SAFETY: Serialized test access to _cur_gps; caller restores saved pointers.
+        unsafe {
+            (*gps).grfconfig = cfg;
+            (*gps).grffile = file;
+            (*gps).nfo_line = nfo_line;
+        }
+        crate::newgrf_loading::decode_special_sprite_bytes(
+            load_svc,
+            sprite,
+            crate::newgrf::GrfLoadingStage::GLS_ACTIVATION,
+        );
+    }
+
+    /// Helper: build a single-property Action 0 house sprite (`0x00, GSF_HOUSES, 1, 1, local, prop, data`).
+    fn act0_house(local: u8, number: u8, data: &[u8]) -> Vec<u8> {
+        let mut out = vec![0x00, 0x07, 1, 1, local, number];
+        out.extend_from_slice(data);
+        out
+    }
+
+    /// Helper: build an isolated `(GRFFile, *mut GRFConfig)` pair with cargo and badge tables.
+    fn make_err_pair(
+        grfid: u32,
+        b_keep: crate::newgrf_badge_type::BadgeID,
+        b_partial: crate::newgrf_badge_type::BadgeID,
+    ) -> (GRFFile, *mut GRFConfig) {
+        let mut f = GRFFile::new();
+        f.grfid = grfid;
+        f.grf_version = 8;
+        f.cargo_list = crate::industrytype::NativeVec::from_vec(vec![
+            CargoLabel::CT_PASSENGERS,
+            CargoLabel::CT_GOODS,
+            CargoLabel::CT_MAIL,
+        ]);
+        f.badge_list = crate::industrytype::NativeVec::from_vec(vec![b_keep, b_partial]);
+        let mut c = GRFConfig::new(crate::industrytype::NativeVec::new());
+        c.ident.grfid = grfid;
+        (f, new_config(c))
+    }
+
+    /// Helper: verify the three read-bounds malformed files (`colours`, `cargo`, `badges`) each on
+    /// its own fresh `GRFConfig` through production `decode_special_sprite_bytes`.
+    #[expect(unsafe_code, reason = "reads live test GRFConfig and housespec fields")]
+    fn assert_house_read_bounds_errors(
+        shared: &crate::services::Services,
+        load_svc: &crate::newgrf_loading::Services,
+        b_keep: crate::newgrf_badge_type::BadgeID,
+        b_partial: crate::newgrf_badge_type::BadgeID,
+    ) {
+        use crate::table::strings::STR_NEWGRF_ERROR_READ_BOUNDS;
+
+        // 1. owner477-colours (B477): partial prop 0x17 disables config with READ_BOUNDS while
+        // preserving population=77, the two parsed colours, and untouched colour slots 2..4.
+        let (mut f_col, c_col) = make_err_pair(0x3737_3442, b_keep, b_partial);
+        run_act0_house(
+            load_svc,
+            c_col,
+            &raw mut f_col,
+            1,
+            &act0_house(0, 0x08, &[0]),
+        );
+        run_act0_house(
+            load_svc,
+            c_col,
+            &raw mut f_col,
+            2,
+            &act0_house(0, 0x13, &0_u16.to_le_bytes()),
+        );
+        run_act0_house(
+            load_svc,
+            c_col,
+            &raw mut f_col,
+            3,
+            &act0_house(0, 0x0B, &[77]),
+        );
+        run_act0_house(
+            load_svc,
+            c_col,
+            &raw mut f_col,
+            4,
+            &act0_house(0, 0x17, &[1, 2]),
+        );
+        // SAFETY: Live test config and house spec.
+        unsafe {
+            assert_eq!((*c_col).status, GRFStatus::GCS_DISABLED);
+            assert_eq!((*c_col).errors.as_slice().len(), 1);
+            assert_eq!(
+                (*c_col).errors.as_slice()[0].message,
+                STR_NEWGRF_ERROR_READ_BOUNDS
+            );
+            let fref = GRFFileRef::of(shared, &raw const f_col);
+            let hs = fref.housespec_get(0);
+            assert_eq!((*hs).population, 77);
+            assert_eq!(
+                (*hs).random_colour,
+                [
+                    Colours::COLOUR_PALE_GREEN,
+                    Colours::COLOUR_PINK,
+                    Colours::COLOUR_ORANGE,
+                    Colours::COLOUR_GREEN,
+                ]
+            );
+            fref.housespec_clear();
+        }
+        crate::newgrf_config::delete_config(c_col);
+
+        // 2. owner477-cargo (C477): partial prop 0x23 disables config with READ_BOUNDS after
+        // writing MAIL to slot 0 while preserving prior acceptance=8 and PASSENGERS label.
+        let (mut f_car, c_car) = make_err_pair(0x3737_3443, b_keep, b_partial);
+        run_act0_house(
+            load_svc,
+            c_car,
+            &raw mut f_car,
+            1,
+            &act0_house(0, 0x08, &[0]),
+        );
+        run_act0_house(
+            load_svc,
+            c_car,
+            &raw mut f_car,
+            2,
+            &act0_house(0, 0x13, &0_u16.to_le_bytes()),
+        );
+        run_act0_house(
+            load_svc,
+            c_car,
+            &raw mut f_car,
+            3,
+            &act0_house(0, 0x23, &[1, 2]),
+        );
+        // SAFETY: Live test config and house spec.
+        unsafe {
+            assert_eq!((*c_car).status, GRFStatus::GCS_DISABLED);
+            assert_eq!((*c_car).errors.as_slice().len(), 1);
+            assert_eq!(
+                (*c_car).errors.as_slice()[0].message,
+                STR_NEWGRF_ERROR_READ_BOUNDS
+            );
+            let fref = GRFFileRef::of(shared, &raw const f_car);
+            let hs = fref.housespec_get(0);
+            assert_eq!((*hs).accepts_cargo[0], CargoType::from_base(2));
+            assert_eq!((*hs).cargo_acceptance[0], 8);
+            assert_eq!((*hs).accepts_cargo_label[0], CargoLabel::CT_PASSENGERS);
+            fref.housespec_clear();
+        }
+        crate::newgrf_config::delete_config(c_car);
+        assert_house_badge_read_bounds_error(shared, load_svc, b_keep, b_partial);
+    }
+
+    /// Helper: verify `owner477-badges` (`D477`) partial prop `0x24` keeps prior badge while
+    /// marking both badges with `GSF_HOUSES` and disabling the config with `READ_BOUNDS`.
+    #[expect(
+        unsafe_code,
+        reason = "reads live test GRFConfig, housespec, and badges"
+    )]
+    fn assert_house_badge_read_bounds_error(
+        shared: &crate::services::Services,
+        load_svc: &crate::newgrf_loading::Services,
+        b_keep: crate::newgrf_badge_type::BadgeID,
+        b_partial: crate::newgrf_badge_type::BadgeID,
+    ) {
+        use crate::table::strings::STR_NEWGRF_ERROR_READ_BOUNDS;
+
+        // 3. owner477-badges (D477): partial prop 0x24 keeps prior badge while marking both.
+        let (mut f_bdg, c_bdg) = make_err_pair(0x3737_3444, b_keep, b_partial);
+        run_act0_house(
+            load_svc,
+            c_bdg,
+            &raw mut f_bdg,
+            1,
+            &act0_house(0, 0x08, &[0]),
+        );
+        run_act0_house(
+            load_svc,
+            c_bdg,
+            &raw mut f_bdg,
+            2,
+            &act0_house(0, 0x24, &[1, 0, 0, 0]),
+        );
+        run_act0_house(
+            load_svc,
+            c_bdg,
+            &raw mut f_bdg,
+            3,
+            &act0_house(0, 0x24, &[2, 0, 1, 0]),
+        );
+        // SAFETY: Live test config, house spec, and badge registry.
+        unsafe {
+            assert_eq!((*c_bdg).status, GRFStatus::GCS_DISABLED);
+            assert_eq!((*c_bdg).errors.as_slice().len(), 1);
+            assert_eq!(
+                (*c_bdg).errors.as_slice()[0].message,
+                STR_NEWGRF_ERROR_READ_BOUNDS
+            );
+            let fref = GRFFileRef::of(shared, &raw const f_bdg);
+            assert_eq!((*fref.housespec_get(0)).badges.as_slice(), &[b_keep]);
+            assert!(
+                (*crate::newgrf_badge::get_badge(b_keep))
+                    .features
+                    .test(GrfSpecFeature::GSF_HOUSES)
+            );
+            assert!(
+                (*crate::newgrf_badge::get_badge(b_partial))
+                    .features
+                    .test(GrfSpecFeature::GSF_HOUSES)
+            );
+            fref.housespec_clear();
+        }
+        crate::newgrf_config::delete_config(c_bdg);
+    }
+
+    /// Helper: verify `oversized` (`LIST_PROPERTY_TOO_LONG`) and `invalid-id` (`INVALID_ID` +
+    /// out-of-range override `0x15`) each on its own fresh `GRFConfig`.
+    #[expect(unsafe_code, reason = "reads live test GRFConfig and housespec fields")]
+    fn assert_house_limit_and_id_errors(
+        shared: &crate::services::Services,
+        load_svc: &crate::newgrf_loading::Services,
+        b_keep: crate::newgrf_badge_type::BadgeID,
+        b_partial: crate::newgrf_badge_type::BadgeID,
+    ) {
+        // 4. owner477-oversized (L477): prop 0x23 count=17 disables config with LIST_PROPERTY_TOO_LONG.
+        let (mut f_ovr, c_ovr) = make_err_pair(0x3737_344C, b_keep, b_partial);
+        run_act0_house(
+            load_svc,
+            c_ovr,
+            &raw mut f_ovr,
+            1,
+            &act0_house(0, 0x08, &[0]),
+        );
+        run_act0_house(
+            load_svc,
+            c_ovr,
+            &raw mut f_ovr,
+            2,
+            &act0_house(0, 0x0B, &[53]),
+        );
+        run_act0_house(
+            load_svc,
+            c_ovr,
+            &raw mut f_ovr,
+            3,
+            &act0_house(0, 0x23, &[17]),
+        );
+        // SAFETY: Live test config and house spec.
+        unsafe {
+            assert_eq!((*c_ovr).status, GRFStatus::GCS_DISABLED);
+            assert_eq!((*c_ovr).errors.as_slice().len(), 1);
+            assert_eq!(
+                (*c_ovr).errors.as_slice()[0].message,
+                STR_NEWGRF_ERROR_LIST_PROPERTY_TOO_LONG
+            );
+            assert_eq!((*c_ovr).errors.as_slice()[0].param_value[1], 0x23);
+            let fref = GRFFileRef::of(shared, &raw const f_ovr);
+            assert_eq!((*fref.housespec_get(0)).population, 53);
+            fref.housespec_clear();
+        }
+        crate::newgrf_config::delete_config(c_ovr);
+
+        // 5. owner477-invalid-id (I477): extended ID 65535 disables config with INVALID_ID;
+        // out-of-range override_id >= NEW_HOUSE_OFFSET is ignored without touching house_mngr.
+        let (mut f_inv, c_inv) = make_err_pair(0x3737_3449, b_keep, b_partial);
+        run_act0_house(
+            load_svc,
+            c_inv,
+            &raw mut f_inv,
+            1,
+            &act0_house(0, 0x08, &[0]),
+        );
+        run_act0_house(
+            load_svc,
+            c_inv,
+            &raw mut f_inv,
+            2,
+            &act0_house(0, 0x0B, &[54]),
+        );
+        run_act0_house(
+            load_svc,
+            c_inv,
+            &raw mut f_inv,
+            3,
+            &act0_house(0, 0x15, &[u8::try_from(NEW_HOUSE_OFFSET).unwrap()]),
+        );
+        run_act0_house(
+            load_svc,
+            c_inv,
+            &raw mut f_inv,
+            4,
+            &[0x00, 0x07, 1, 1, 0xFF, 0xFF, 0xFF, 0x08, 0x00],
+        );
+        // SAFETY: Live test config and house spec.
+        unsafe {
+            assert_eq!((*c_inv).status, GRFStatus::GCS_DISABLED);
+            assert_eq!((*c_inv).errors.as_slice().len(), 1);
+            assert_eq!(
+                (*c_inv).errors.as_slice()[0].message,
+                STR_NEWGRF_ERROR_INVALID_ID
+            );
+            let fref = GRFFileRef::of(shared, &raw const f_inv);
+            assert_eq!((*fref.housespec_get(0)).population, 54);
+            fref.housespec_clear();
+        }
+        crate::newgrf_config::delete_config(c_inv);
+    }
+
+    /// Helper: publish `f_main`/`f_conflict` through `finalise`, check first-wins override,
+    /// complete H477 local 2 & signed-cargo local 10 published fields, nonconsecutive `HIDS` gap
+    /// clearing, `ensure_early_house`, and `reset` mapping retention.
+    #[expect(
+        unsafe_code,
+        reason = "inspects published canonical house specs and house_mngr"
+    )]
+    fn assert_finalise_and_reset(
+        shared: &crate::services::Services,
+        res_svc: &ResolverServices,
+        f_main: GRFFile,
+        f_conflict: GRFFile,
+    ) {
+        let _files = crate::newgrf::testing::install(vec![f_main, f_conflict], 2);
+        crate::newgrf_stringmapping::finalise_string_mapping(shared);
+        finalise(res_svc);
+        // SAFETY: Inspect published specs, first-wins override, and local 2 / local 10 payloads.
+        unsafe {
+            let mngr = crate::override_manager::house_mngr();
+            let ov = (*HouseSpec::get(7)).grf_prop.override_id;
+            assert_eq!((*HouseSpec::get(ov)).grf_prop.props.grfid, 0x3737_3448);
+
+            let id2 = (*mngr).get_id(2, 0x3737_3448);
+            let hs2 = HouseSpec::get(id2);
+            assert_eq!((*hs2).population, 73);
+            assert_eq!((*hs2).mail_generation, 29);
+            assert_eq!((*hs2).callback_mask.base(), 0x1234);
+            assert_eq!((*hs2).processing_time, 63);
+            assert_eq!((*hs2).animation.speed, 2);
+            assert_eq!(
+                ((*hs2).min_year, (*hs2).max_year),
+                (CalendarYear::from_base(2345), CalendarTime::MAX_YEAR)
+            );
+            assert_eq!((*hs2).watched_cargoes.base(), (1_u64 << 0) | (1_u64 << 2));
+            assert_eq!(
+                ((*hs2).cargo_acceptance[0], (*hs2).accepts_cargo[0]),
+                (7, CargoType::from_base(0))
+            );
+            assert_eq!(
+                ((*hs2).cargo_acceptance[1], (*hs2).accepts_cargo[1]),
+                (9, CargoType::from_base(2))
+            );
+            assert_eq!(
+                ((*hs2).cargo_acceptance[2], (*hs2).accepts_cargo[2]),
+                (0, CargoType::INVALID_CARGO)
+            );
+            assert_eq!(
+                crate::strings::get_string_ptr((*hs2).building_name),
+                b"Definition house"
+            );
+
+            let id10 = (*mngr).get_id(10, 0x3737_3448);
+            let hs10 = HouseSpec::get(id10);
+            assert_eq!(
+                ((*hs10).cargo_acceptance[2], (*hs10).accepts_cargo[2]),
+                (0, CargoType::INVALID_CARGO)
+            );
+            assert_eq!(
+                ((*hs10).min_year, (*hs10).max_year),
+                (CalendarTime::MAX_YEAR, CalendarYear::from_base(2070))
+            );
+
+            let specs = crate::house::house_specs();
+            let gap_id = specs.len();
+            specs.resize(gap_id + 1, HouseSpec::EMPTY);
+            specs[gap_id].enabled = true;
+            specs[gap_id].building_flags = BuildingFlags::from_element(BuildingFlag::Size2x1);
+            finalise(res_svc);
+            assert_eq!(crate::house::house_specs()[gap_id].building_flags.base(), 0);
+            for hs in crate::house::house_specs().iter_mut() {
+                if hs.enabled {
+                    hs.min_year = CalendarYear::from_base(2100);
+                }
+            }
+            ensure_early_house(HouseZones::from_base(0x1001));
+            assert!(
+                crate::house::house_specs()
+                    .iter()
+                    .any(|hs| hs.enabled && hs.min_year == CalendarTime::MIN_YEAR)
+            );
+        }
+        reset(res_svc);
+        // SAFETY: Canonical vector length and manager mapping.
+        unsafe {
+            assert_eq!(
+                crate::house::house_specs().len(),
+                usize::from(NEW_HOUSE_OFFSET)
+            );
+            assert_eq!(
+                (*crate::override_manager::house_mngr()).get_substitute_id(NEW_HOUSE_OFFSET),
+                7
+            );
+        }
+    }
+
+    /// Helper: verify pre-08 ignored props, repeated-08 preservation, complete H477 local 2 and
+    /// signed-cargo local 10 payloads, file badge, and conflict setup.
+    #[expect(unsafe_code, reason = "reads test housespec fields")]
+    fn assert_main_and_conflict_props(
+        main_ref: GRFFileRef<'_>,
+        conflict_ref: GRFFileRef<'_>,
+        b_file: crate::newgrf_badge_type::BadgeID,
+    ) {
+        let ok = Some((ChangeInfoResult::CIR_SUCCESS, 0));
+        assert_eq!(prop(main_ref, 100, 101, 0x09, &[0xFF]), ok);
+        assert_eq!(prop(main_ref, 100, 101, 0x23, &[2, 0, 7, 1, 9]), ok);
+        assert!(main_ref.housespec_get(100).is_null());
+
+        crate::newgrf_text::add_grf_string(&crate::newgrf_text::AddGRFString {
+            grfid: 0x3737_3448,
+            stringid: crate::newgrf_text_type::GRFStringID::from_base(0xD077),
+            langid_to_add: 0x7F,
+            new_scheme: true,
+            allow_newlines: false,
+            text_to_add: b"Definition house",
+            def_string: crate::strings_type::StringID::from_base(0),
+        });
+
+        for (file, first, last, num, bytes) in [
+            (main_ref, 0, 1, 0x08, &[7][..]),
+            (main_ref, 0, 1, 0x0B, &[0x29]),
+            (main_ref, 0, 1, 0x21, &2100_u16.to_le_bytes()),
+            (main_ref, 0, 1, 0x22, &u16::MAX.to_le_bytes()),
+            (main_ref, 0, 1, 0x08, &[0]),
+            (main_ref, 0, 1, 0x15, &[7]),
+            (main_ref, 1, 2, 0x08, &[8]),
+            // H477 local 2: complete property payload from `owner477-houses.grf`.
+            (main_ref, 2, 3, 0x08, &[0]),
+            (main_ref, 2, 3, 0x0B, &[0x49]),
+            (main_ref, 2, 3, 0x0C, &[0x1D]),
+            (main_ref, 2, 3, 0x13, &0_u16.to_le_bytes()),
+            (main_ref, 2, 3, 0x14, &[0x34]),
+            (main_ref, 2, 3, 0x1D, &[0x12]),
+            (main_ref, 2, 3, 0x16, &[0xFF]),
+            (main_ref, 2, 3, 0x1B, &[0x00]),
+            (main_ref, 2, 3, 0x1C, &[0x08]),
+            (main_ref, 2, 3, 0x21, &2345_u16.to_le_bytes()),
+            (main_ref, 2, 3, 0x22, &u16::MAX.to_le_bytes()),
+            (main_ref, 2, 3, 0x15, &[0x07]),
+            (main_ref, 2, 3, 0x12, &0xD077_u16.to_le_bytes()),
+            (main_ref, 2, 3, 0x20, &[1, 0]),
+            (main_ref, 2, 3, 0x20, &[2, 2, 0xFF]),
+            (main_ref, 2, 3, 0x23, &[2, 0, 7, 2, 9]),
+            // H477 local 10: signed cargo acceptance + old-year clamping.
+            (main_ref, 10, 11, 0x08, &[0]),
+            (main_ref, 10, 11, 0x13, &0_u16.to_le_bytes()),
+            (main_ref, 10, 11, 0x0F, &[0x80]),
+            (main_ref, 10, 11, 0x0A, &0x9697_u16.to_le_bytes()),
+            (conflict_ref, 0, 1, 0x08, &[0]),
+            (conflict_ref, 0, 1, 0x15, &[7]),
+        ] {
+            assert_eq!(prop(file, first, last, num, bytes), ok);
+        }
+        assert!(add_badge_to_house_specs(main_ref, b_file));
+        // SAFETY: Verify repeated-08 preserved subst_id=7, population=0x29, MAX_YEAR and file badge.
+        unsafe {
+            let hs0 = main_ref.housespec_get(0);
+            assert_eq!(
+                ((*hs0).grf_prop.subst_id, (*hs0).population, (*hs0).max_year),
+                (7, 0x29, CalendarTime::MAX_YEAR)
+            );
+            assert_eq!((*hs0).badges.as_slice(), &[b_file]);
+            assert_eq!((*main_ref.housespec_get(2)).badges.as_slice(), &[b_file]);
+        }
+    }
+
+    /// Exercises `town_house_change_info`, `add_badge_to_house_specs`, `is_house_spec_valid`,
+    /// `ensure_early_house`, `reset`, `finalise`, and missing-GRF substitute fallback over every
+    /// unsaved `HouseSpec` property and error path.
+    #[test]
+    #[expect(
+        unsafe_code,
+        reason = "drives house_definition over test GRF files and canonical specs"
+    )]
+    fn house_definitions_cover_properties_partial_reads_validation_and_reset() {
+        let shared = &crate::test_tables::SHARED;
+        let res_svc = ResolverServices {
+            shared,
+            ..ResolverServices::TEST_TABLE
+        };
+        let engine_svc = crate::engine_loading::Services {
+            shared,
+            ..crate::engine_loading::Services::TEST_TABLE
+        };
+        let load_svc = crate::newgrf_loading::Services {
+            engine: &raw const engine_svc,
+            houses: &raw const res_svc,
+            ..crate::newgrf_loading::Services::TEST_TABLE
+        };
+        let saved_reg = crate::town::resolver::exchange(&raw const res_svc);
+        reset(&raw const res_svc);
+        let _cargo = TestCargoRegistry::new()
+            .spec(
+                0,
+                CargoSpec {
+                    label: CargoLabel::CT_PASSENGERS,
+                    bitnum: 0,
+                    ..CargoSpec::DEFAULT
+                },
+            )
+            .spec(
+                2,
+                CargoSpec {
+                    label: CargoLabel::CT_MAIL,
+                    bitnum: 2,
+                    ..CargoSpec::DEFAULT
+                },
+            )
+            .spec(
+                5,
+                CargoSpec {
+                    label: CargoLabel::CT_GOODS,
+                    bitnum: 5,
+                    ..CargoSpec::DEFAULT
+                },
+            )
+            .labels(
+                &[
+                    CargoLabel::CT_PASSENGERS.base(),
+                    CargoLabel::CT_MAIL.base(),
+                    CargoLabel::CT_GOODS.base(),
+                ],
+                &[0, 2, 5],
+            );
+
+        let mut f_main = GRFFile::new();
+        f_main.grfid = 0x3737_3448;
+        f_main.grf_version = 8;
+        f_main.cargo_list = crate::industrytype::NativeVec::from_vec(vec![
+            CargoLabel::CT_PASSENGERS,
+            CargoLabel::CT_GOODS,
+            CargoLabel::CT_MAIL,
+        ]);
+        f_main.filename = crate::industrytype::NativeVec::from_vec(b"owner477-houses.grf".to_vec());
+        let mut f_conflict = GRFFile::new();
+        f_conflict.grfid = 0x3737_344F;
+        // SAFETY: Newly created live badges in the badge registry.
+        let (b_keep, b_partial, b_file) = unsafe {
+            (
+                (*crate::newgrf_badge::get_or_create_badge(b"house/keep")).index,
+                (*crate::newgrf_badge::get_or_create_badge(b"house/partial")).index,
+                (*crate::newgrf_badge::get_or_create_badge(b"newgrf/48343737")).index,
+            )
+        };
+
+        let gps = crate::newgrf_loading::cur_gps();
+        // SAFETY: Save and restore _cur_gps pointers around loader invocations.
+        let (saved_cfg, saved_file, saved_line) =
+            unsafe { ((*gps).grfconfig, (*gps).grffile, (*gps).nfo_line) };
+        assert_house_read_bounds_errors(shared, &load_svc, b_keep, b_partial);
+        assert_house_limit_and_id_errors(shared, &load_svc, b_keep, b_partial);
+
+        // SAFETY: Live test file records.
+        let main_ref = unsafe { GRFFileRef::of(shared, &raw const f_main) };
+        // SAFETY: Live test file record.
+        let conflict_ref = unsafe { GRFFileRef::of(shared, &raw const f_conflict) };
+        assert_main_and_conflict_props(main_ref, conflict_ref, b_file);
+
+        assert_house_spec_validations();
+        assert_finalise_and_reset(shared, &res_svc, f_main, f_conflict);
+        // SAFETY: Restore saved _cur_gps pointers.
+        unsafe {
+            (*gps).grfconfig = saved_cfg;
+            (*gps).grffile = saved_file;
+            (*gps).nfo_line = saved_line;
+        }
+        crate::town::resolver::exchange(saved_reg);
+    }
+}
