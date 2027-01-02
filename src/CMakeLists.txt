@@ -306,15 +306,12 @@ add_files(
     settings_type.h
     ship.h
     ship_cmd.cpp
-    ship_cmd.h
     signal.cpp
     signal_func.h
     signal_type.h
     signs.cpp
     signs_base.h
-    signs_cmd.cpp
     signs_cmd.h
-    signs_func.h
     signs_type.h
     slope_func.h
     slope_type.h
@@ -364,7 +361,6 @@ add_files(
     tile_type.h
     tilearea.cpp
     tilearea_type.h
-    tilehighlight_func.h
     tilehighlight_type.h
     timetable.h
     timetable_cmd.h

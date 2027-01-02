@@ -361,6 +361,7 @@ def command_arguments(lines: Sequence[str]) -> list[str]:
             ),
         ),
         *section("accepted", (row.partition(" ")[2] for row in s["accepted"])),
+        *section("traits", (row.partition(" ")[2] for row in s["traits"])),
     ]
 
 

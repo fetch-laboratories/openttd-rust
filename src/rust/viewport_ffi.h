@@ -17,8 +17,6 @@ extern bool _draw_bounding_boxes;
 
 void OPENTTD_RUST_CALL openttd_rust_rebuild_viewport_kdtree();
 
-/** Reset the cursor and mouse mode handling back to default (normal cursor, only clicking in windows). */
-void OPENTTD_RUST_CALL openttd_rust_reset_object_to_place();
 /** Return whether the destination of the main viewport was changed. */
 uint8_t OPENTTD_RUST_CALL openttd_rust_scroll_main_window_to_tile(uint32_t tile, bool instant);
 }

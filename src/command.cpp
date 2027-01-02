@@ -8,149 +8,17 @@
 /** @file command.cpp Handling of commands. */
 
 #include "stdafx.h"
-#include "landscape.h"
-#include "error.h"
-#include "gui.h"
 #include "command_func.h"
-#include "network/network_type.h"
-#include "network/network.h"
-#include "genworld.h"
 #include "strings_func.h"
-#include "texteff.hpp"
-#include "town.h"
-#include "timer/timer_game_economy.h"
 #include "company_func.h"
-#include "company_base.h"
-#include "signal_func.h"
-#include "core/backup_type.hpp"
-#include "object_base.h"
-#include "autoreplace_cmd.h"
-#include "company_cmd.h"
-#include "depot_cmd.h"
-#include "economy_cmd.h"
-#include "engine_cmd.h"
-#include "goal_cmd.h"
-#include "group_cmd.h"
-#include "industry_cmd.h"
-#include "league_cmd.h"
-#include "landscape_cmd.h"
-#include "misc_cmd.h"
-#include "news_cmd.h"
-#include "object_cmd.h"
-#include "order_cmd.h"
-#include "rail_cmd.h"
-#include "road_cmd.h"
-#include "roadveh_cmd.h"
-#include "settings_cmd.h"
-#include "signs_cmd.h"
-#include "station_cmd.h"
-#include "story_cmd.h"
-#include "subsidy_cmd.h"
-#include "terraform_cmd.h"
-#include "timetable_cmd.h"
-#include "town_cmd.h"
-#include "train_cmd.h"
-#include "tree_cmd.h"
-#include "tunnelbridge_cmd.h"
-#include "vehicle_cmd.h"
-#include "viewport_cmd.h"
-#include "water_cmd.h"
-#include "waypoint_cmd.h"
-#include "misc/endian_buffer.hpp"
-#include "string_func.h"
-
-#include "table/strings.h"
 
 #include "rust/command_services_ffi.h"
 #include "rust/command_post_table.h"
-#include "rust/depot_ffi.h"
 #include "rust/network_command_ffi.h"
 #include "rust/session_ffi.h"
-#include "rust/signs_ffi.h"
 #include "rust/vehicle_refit_ffi.h"
-#include "network/core/tcp_game.h"
 
 #include "safeguards.h"
-
-
-/**
- * Define a command with the flags which belongs to it.
- *
- * This struct connects a command handler function with the flags created with
- * the #CommandFlag::Auto, #CommandFlag::Offline and #CommandFlag::Server values.
- */
-struct CommandInfo {
-	std::string_view name; ///< A human readable name for the procedure
-	CommandFlags flags; ///< The (command) flags to that apply to this command
-	CommandType type;   ///< The type of command.
-};
-/* Helpers to generate the master command table from the command traits. */
-template <typename T>
-inline constexpr CommandInfo CommandFromTrait() noexcept { return { T::name, T::flags, T::type }; };
-
-template <typename T, T... i>
-inline constexpr auto MakeCommandsFromTraits(std::integer_sequence<T, i...>) noexcept {
-	return std::array<CommandInfo, sizeof...(i)>{{ CommandFromTrait<CommandTraits<static_cast<Commands>(i)>>()... }};
-}
-
-/**
- * The master command table
- *
- * This table contains all possible CommandProc functions with
- * the flags which belongs to it. The indices are the same
- * as the value from the CMD_* enums.
- */
-static constexpr auto _command_proc_table = MakeCommandsFromTraits(std::make_integer_sequence<std::underlying_type_t<Commands>, CMD_END>{});
-
-
-/**
- * This function range-checks a cmd.
- *
- * @param cmd The integer value of a command
- * @return true if the command is valid (and got a CommandProc function)
- */
-bool IsValidCommand(Commands cmd)
-{
-	return cmd < _command_proc_table.size();
-}
-
-/**
- * This function mask the parameter with CMD_ID_MASK and returns
- * the flags which belongs to the given command.
- *
- * @param cmd The integer value of the command
- * @return The flags for this command
- */
-CommandFlags GetCommandFlags(Commands cmd)
-{
-	assert(IsValidCommand(cmd));
-
-	return _command_proc_table[cmd].flags;
-}
-
-/**
- * This function mask the parameter with CMD_ID_MASK and returns
- * the name which belongs to the given command.
- *
- * @param cmd The integer value of the command
- * @return The name for this command
- */
-std::string_view GetCommandName(Commands cmd)
-{
-	assert(IsValidCommand(cmd));
-
-	return _command_proc_table[cmd].name;
-}
-
-/**
- * The type of a command, read from the master command table.
- * @param cmd The integer value of the command
- * @return The type of this command
- */
-uint8_t GetCommandType(Commands cmd) noexcept
-{
-	return to_underlying(_command_proc_table[cmd].type);
-}
 
 /**
  * Adds the cost of the given command return value to this cost.
@@ -186,10 +54,8 @@ static_assert(CMD_END == 145);
 /** Constant initialized: the binding below runs in no known order with the other tables. */
 static constinit const OpenTTDCommandPostServices _rust_command_post_services{
 	.command = RustCommandServices,
-	.depots = []() noexcept { return &GetRustDepotServices(); },
 	.network = []() noexcept { return &GetRustNetworkCommandServices(); },
 	.session = []() noexcept { return &GetRustSessionServices(); },
-	.signs = []() noexcept { return &GetRustSignServices(); },
 	.vehicle_clone = []() noexcept { return &GetRustVehicleCloneServices(); },
 };
 const OpenTTDCommandPostServices &GetRustCommandPostServices() noexcept { return _rust_command_post_services; }

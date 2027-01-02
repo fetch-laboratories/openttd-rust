@@ -220,7 +220,6 @@ impl Commands {
             finance,
             landscape_commands,
             shared,
-            ..tables::COMMANDS
         });
         let company = leak(crate::company::Services {
             shared,

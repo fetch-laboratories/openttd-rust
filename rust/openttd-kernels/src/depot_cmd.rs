@@ -6,25 +6,12 @@ use crate::depot_base::{DepotRef, iterate_depots};
 use crate::depot_type::{DepotID, MAX_LENGTH_DEPOT_NAME_CHARS};
 use crate::endian_buffer::command_args;
 use crate::map_func::World;
-use crate::services::{ByteSpan, CommandCostServices, CommandServices, Cost, Services as Shared};
+use crate::services::{ByteSpan, CommandServices, Cost};
 use crate::table::strings::STR_ERROR_NAME_MUST_BE_UNIQUE;
 use crate::vehicle_gui::get_window_class_for_vehicle_type;
 use crate::vehiclelist::{VehicleListIdentifier, VehicleListType};
 use crate::window_func::{set_window_classes_dirty, set_window_dirty};
 use crate::window_type::{WindowClass, WindowNumber};
-
-crate::abi::service_table! {
-    fn abi_service_table;
-    /// The command services `CmdRenameDepot` calls.
-    "OpenTTDDepotServices" ["depot"] => pub struct Services {
-        /// The shared command checks.
-        pub command: &'static CommandServices = &crate::test_tables::COMMANDS,
-        /// The `CommandCost` leaves.
-        pub costs: &'static CommandCostServices = &crate::test_tables::COMMAND_COSTS,
-        /// The shared service table.
-        pub shared: &'static Shared = &crate::test_tables::SHARED,
-    }
-}
 
 /// `CmdRenameDepot`'s arguments.
 #[derive(Clone, Copy, Debug)]
@@ -40,7 +27,7 @@ command_args!(CMD_RENAME_DEPOT: for<'a> CmdRenameDepot<&'a [u8]> { depot_id, tex
 impl PostedCommand for CmdRenameDepot<&[u8]> {
     fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
         cmd_rename_depot(
-            (crate::command_post::services().depots)(),
+            crate::command_post::command(),
             out,
             flags,
             CmdRenameDepot {
@@ -64,12 +51,17 @@ fn is_unique_depot_name(name: ByteSpan) -> bool {
 }
 
 /// `CmdRenameDepot`: rename a depot.
-fn cmd_rename_depot(s: &Services, out: Cost<'_>, flags: DoCommandFlags, args: CmdRenameDepot) {
+fn cmd_rename_depot(
+    s: &CommandServices,
+    out: Cost<'_>,
+    flags: DoCommandFlags,
+    args: CmdRenameDepot,
+) {
     let Some(d) = DepotRef::get_if_valid(args.depot_id) else {
         return crate::command_func::cmd_error(out);
     };
 
-    out.tile_ownership(s.command, d.xy());
+    out.tile_ownership(s, d.xy());
     if out.failed() {
         return;
     }
@@ -116,12 +108,12 @@ fn cmd_rename_depot(s: &Services, out: Cost<'_>, flags: DoCommandFlags, args: Cm
 
 #[cfg(test)]
 mod tests {
-    use super::{CmdRenameDepot, Services, cmd_rename_depot};
+    use super::{CmdRenameDepot, cmd_rename_depot};
     use crate::command_type::{DoCommandFlag, DoCommandFlags};
     use crate::depot_base::DepotRef;
     use crate::depot_base::fixture::TestDepots;
     use crate::depot_type::DepotID;
-    use crate::services::{ByteSpan, CommandCost, Cost};
+    use crate::services::{ByteSpan, CommandCost, CommandServices, Cost};
     use crate::tile_type::{TileIndex, TileType};
     use crate::window_func::testing::{Effect, observe, take};
     use crate::window_type::{WindowClass, WindowNumber};
@@ -158,9 +150,9 @@ mod tests {
         call("zero".into());
     }
 
-    /// A depot table of test doubles over a map whose tile `XY` is a road depot of company
+    /// A command table of test doubles over a map whose tile `XY` is a road depot of company
     /// `OWNER` (`MP_ROAD`, `RoadTileType::Depot` in m5 bits 6..7, the owner in m1).
-    fn services() -> &'static Services {
+    fn services() -> &'static CommandServices {
         crate::company_func::set_current_company(crate::company_type::CompanyID::from_base(OWNER));
         crate::map_func::fixture::install(1, 4, 4, true, |base, _| {
             let tile = &mut base[XY as usize];
@@ -179,13 +171,10 @@ mod tests {
                 ..crate::test_tables::COMPANY
             })));
         });
-        Box::leak(Box::new(Services {
+        Box::leak(Box::new(CommandServices {
+            company,
             shared,
-            command: Box::leak(Box::new(crate::services::CommandServices {
-                company,
-                ..crate::test_tables::COMMANDS
-            })),
-            ..Services::TEST_TABLE
+            ..crate::test_tables::COMMANDS
         }))
     }
     const COSTS: crate::services::CommandCostServices = crate::services::CommandCostServices {

@@ -40,6 +40,4 @@ DEF_CMD_TRAIT(CMD_RENAME_STATION,           CmdRenameStation,         {},       
 DEF_CMD_TRAIT(CMD_MOVE_STATION_NAME,        CmdMoveStationName,       {},                       CommandType::OtherManagement)
 DEF_CMD_TRAIT(CMD_OPEN_CLOSE_AIRPORT,       CmdOpenCloseAirport,      {},                       CommandType::RouteManagement)
 
-void CcMoveStationName(Commands cmd, const CommandCost &result, StationID station_id);
-
 #endif /* STATION_CMD_H */

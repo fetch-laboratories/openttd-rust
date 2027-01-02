@@ -33,7 +33,6 @@
 #include "order_cmd.h"
 #include "roadveh_cmd.h"
 #include "train_cmd.h"
-#include "ship_cmd.h"
 #include <charconv>
 
 #include "table/strings.h"
