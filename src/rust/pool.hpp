@@ -232,6 +232,7 @@ struct RustPoolView {
 		size_t from;
 		Iterator begin() const { return {this->pool, this->from}; }
 		Iterator end() const { return {this->pool, Tindex::End().base()}; }
+		bool empty() const { return this->begin() == this->end(); }
 	};
 	IterateWrapper Iterate(size_t from = 0) const { return {this, from}; }
 };

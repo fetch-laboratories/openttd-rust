@@ -12,7 +12,6 @@
 #include "train.h"
 #include "vehiclelist.h"
 #include "vehicle_func.h"
-#include "autoreplace_base.h"
 #include "string_func.h"
 #include "company_func.h"
 #include "order_backup.h"
@@ -24,6 +23,7 @@
 
 #include "safeguards.h"
 
+static RustRecordPoolBase _enginerenew_pool_base(PoolType::Normal, openttd_rust_engine_renew_pool());
 static RustRecordPoolBase _group_pool_base(PoolType::Normal, openttd_rust_group_pool());
 
 #include "rust/service_table_check.hpp"

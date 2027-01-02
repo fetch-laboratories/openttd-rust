@@ -714,10 +714,7 @@ pub(crate) unsafe fn cmd_found_town(
     out.expense_money(ExpensesType::EXPENSES_OTHER, cost);
     // Create the town.
     if execute {
-        if out.get_cost() > {
-            let command = unsafe { &*f.s.command };
-            crate::company::get_available_money_for_command(command.finance)
-        } {
+        if out.get_cost() > crate::company::get_available_money_for_command() {
             let extra_money = out.get_cost();
             out.expense_money(ExpensesType::EXPENSES_OTHER, 0);
             return (extra_money, TownID::Invalid);

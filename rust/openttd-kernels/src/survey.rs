@@ -282,8 +282,8 @@ pub(crate) fn survey_settings(survey: &mut Value, skip_if_default: bool) {
 }
 
 /// `SurveyCompanies`: convert company information to JSON.
-pub(crate) fn survey_companies(survey: &mut Value, shared: &Services) {
-    for c in crate::company_base::iterate(shared, 0) {
+pub(crate) fn survey_companies(survey: &mut Value, _shared: &Services) {
+    for c in crate::company_base::iterate(0) {
         let c = CompanyRef(c);
         let index = c.index();
         let info = crate::ai::get_info(index);

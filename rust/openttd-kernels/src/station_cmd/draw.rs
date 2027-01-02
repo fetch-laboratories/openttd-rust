@@ -306,7 +306,7 @@ fn add_foundation_part(image: SpriteID, part: u8, ti: &TileInfo) {
 /// The palette of a station's tile.
 fn station_palette(world: &World<'_>, tile: TileIndex) -> PaletteID {
     let owner = world.owner(tile);
-    if is_valid_id(world.shared, owner) {
+    if is_valid_id(owner) {
         get_company_palette(owner)
     } else {
         // Some stations are not owner by a company, namely oil rigs

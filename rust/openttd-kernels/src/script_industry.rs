@@ -358,8 +358,8 @@ pub(crate) fn set_control_flags(
 }
 
 /// The script's company of an exclusivity field, `COMPANY_INVALID` unless it names a company.
-fn exclusive_company(s: &Services, company_id: Owner) -> CompanyID {
-    if !crate::company_base::is_valid_id(s.command.shared, company_id) {
+fn exclusive_company(_s: &Services, company_id: Owner) -> CompanyID {
+    if !crate::company_base::is_valid_id(company_id) {
         return CompanyID::COMPANY_INVALID;
     }
 

@@ -895,7 +895,7 @@ impl<'a> Ctx<'a> {
                         let bits = self.world.get_track_bits(tile);
                         self.world.set_track_bits(tile, bits | trackbit);
                         let owner = self.world.owner(tile);
-                        let infrastructure = CompanyInfrastructure::get(self.shared, owner);
+                        let infrastructure = CompanyInfrastructure::get(owner);
                         // SAFETY: the company is live and serialized; the rail type indexes
                         // its infrastructure array.
                         unsafe {
@@ -979,7 +979,7 @@ impl<'a> Ctx<'a> {
                                 self.world.get_road_owner(tile, RoadTramType::RTT_TRAM);
                             /* Disallow breaking end-of-line of someone else
                              * so trams can still reverse on this tile. */
-                            if crate::company_base::is_valid_id(self.shared, tram_owner)
+                            if crate::company_base::is_valid_id(tram_owner)
                                 && has_exactly_one_bit(tram.to_underlying())
                             {
                                 ret.ownership(self.command, tram_owner, TileIndex::INVALID_TILE);
@@ -1047,19 +1047,19 @@ impl<'a> Ctx<'a> {
                                 // index its infrastructure arrays.
                                 unsafe {
                                     CompanyInfrastructure::add_rail(
-                                        CompanyInfrastructure::get(self.shared, current_company()),
+                                        CompanyInfrastructure::get(current_company()),
                                         railtype,
                                         LEVELCROSSING_TRACKBIT_FACTOR,
                                     );
                                 }
                                 dirty_company_infrastructure_windows(current_company());
                                 if num_new_road_pieces > 0
-                                    && crate::company_base::is_valid_id(self.shared, road_owner)
+                                    && crate::company_base::is_valid_id(road_owner)
                                 {
                                     // SAFETY: as above.
                                     unsafe {
                                         CompanyInfrastructure::add_road(
-                                            CompanyInfrastructure::get(self.shared, road_owner),
+                                            CompanyInfrastructure::get(road_owner),
                                             roadtype_road,
                                             num_new_road_pieces,
                                         );
@@ -1067,12 +1067,12 @@ impl<'a> Ctx<'a> {
                                     dirty_company_infrastructure_windows(road_owner);
                                 }
                                 if num_new_tram_pieces > 0
-                                    && crate::company_base::is_valid_id(self.shared, tram_owner)
+                                    && crate::company_base::is_valid_id(tram_owner)
                                 {
                                     // SAFETY: as above.
                                     unsafe {
                                         CompanyInfrastructure::add_road(
-                                            CompanyInfrastructure::get(self.shared, tram_owner),
+                                            CompanyInfrastructure::get(tram_owner),
                                             roadtype_tram,
                                             num_new_tram_pieces,
                                         );
@@ -1134,7 +1134,7 @@ impl<'a> Ctx<'a> {
                 // infrastructure array.
                 unsafe {
                     CompanyInfrastructure::add_rail(
-                        CompanyInfrastructure::get(self.shared, current_company()),
+                        CompanyInfrastructure::get(current_company()),
                         railtype,
                         1,
                     );
@@ -1222,7 +1222,7 @@ impl<'a> Ctx<'a> {
                     // infrastructure array.
                     unsafe {
                         CompanyInfrastructure::add_rail(
-                            CompanyInfrastructure::get(self.shared, owner),
+                            CompanyInfrastructure::get(owner),
                             self.world.get_rail_type(tile),
                             LEVELCROSSING_TRACKBIT_FACTOR.wrapping_neg(),
                         );
@@ -1291,7 +1291,7 @@ impl<'a> Ctx<'a> {
 
                     owner = self.world.owner(tile);
 
-                    let infrastructure = CompanyInfrastructure::get(self.shared, owner);
+                    let infrastructure = CompanyInfrastructure::get(owner);
                     // SAFETY: the company is live and serialized; the rail type indexes its
                     // infrastructure array.
                     unsafe {
@@ -1339,7 +1339,7 @@ impl<'a> Ctx<'a> {
 
         if flags.test(DoCommandFlag::Execute) {
             /* if we got that far, 'owner' variable is set correctly */
-            native_assert!(crate::company_base::is_valid_id(self.shared, owner));
+            native_assert!(crate::company_base::is_valid_id(owner));
 
             self.mark_tile_dirty_by_tile(tile);
             if crossing {
@@ -1622,7 +1622,7 @@ impl<'a> Ctx<'a> {
                 // infrastructure array.
                 unsafe {
                     CompanyInfrastructure::add_rail(
-                        CompanyInfrastructure::get(self.shared, current_company()),
+                        CompanyInfrastructure::get(current_company()),
                         railtype,
                         1,
                     );
@@ -1768,7 +1768,7 @@ impl<'a> Ctx<'a> {
             self.world.set_signal_variant(tile, track, sigvar);
         }
 
-        let infrastructure = CompanyInfrastructure::get(self.shared, self.world.owner(tile));
+        let infrastructure = CompanyInfrastructure::get(self.world.owner(tile));
         /* Subtract old signal infrastructure count. */
         // SAFETY: the company is live and serialized.
         unsafe {
@@ -2433,7 +2433,7 @@ impl<'a> Ctx<'a> {
             // SAFETY: the company is live and serialized.
             unsafe {
                 CompanyInfrastructure::add_signal(
-                    CompanyInfrastructure::get(self.shared, self.world.owner(tile)),
+                    CompanyInfrastructure::get(self.world.owner(tile)),
                     self.world
                         .get_present_signals(tile)
                         .count_ones()
@@ -2447,7 +2447,7 @@ impl<'a> Ctx<'a> {
             // SAFETY: as above.
             unsafe {
                 CompanyInfrastructure::add_signal(
-                    CompanyInfrastructure::get(self.shared, self.world.owner(tile)),
+                    CompanyInfrastructure::get(self.world.owner(tile)),
                     self.world.get_present_signals(tile).count_ones(),
                 );
             }
@@ -2608,7 +2608,7 @@ impl<'a> Ctx<'a> {
                             || !self.world.is_station_tile_blocked(tile)
                         {
                             let owner = self.world.owner(tile);
-                            let c = CompanyInfrastructure::get(self.shared, owner);
+                            let c = CompanyInfrastructure::get(owner);
                             let mut num_pieces = if self.world.is_level_crossing_tile(tile) {
                                 LEVELCROSSING_TRACKBIT_FACTOR
                             } else {
@@ -2750,7 +2750,7 @@ impl<'a> Ctx<'a> {
                             .wrapping_add(2)
                             .wrapping_mul(crate::economy_type::TUNNELBRIDGE_TRACKBIT_FACTOR);
                             let owner = self.world.owner(tile);
-                            let c = CompanyInfrastructure::get(self.shared, owner);
+                            let c = CompanyInfrastructure::get(owner);
                             // SAFETY: the company is live and serialized; the rail types
                             // index its infrastructure array.
                             unsafe {
@@ -2869,7 +2869,7 @@ impl<'a> Ctx<'a> {
             // infrastructure array.
             unsafe {
                 CompanyInfrastructure::add_rail(
-                    CompanyInfrastructure::get(self.shared, owner),
+                    CompanyInfrastructure::get(owner),
                     self.world.get_rail_type(tile),
                     1_u32.wrapping_neg(),
                 );
@@ -2935,7 +2935,7 @@ impl<'a> Ctx<'a> {
                  * Same holds for non-companies clearing the tile, e.g. disasters. */
                 if water_ground
                     && !flags.test(DoCommandFlag::Bankrupt)
-                    && crate::company_base::is_valid_id(self.shared, current_company())
+                    && crate::company_base::is_valid_id(current_company())
                 {
                     self.command.no_vehicle(ret.0, tile);
                     if ret.failed() {
@@ -2982,8 +2982,8 @@ impl<'a> Ctx<'a> {
                 num_pieces = pieces(self.world.get_track_bits(tile));
             }
             let rt = self.world.get_rail_type(tile);
-            let old_infrastructure = CompanyInfrastructure::get(self.shared, old_owner);
-            let new_infrastructure = CompanyInfrastructure::get(self.shared, new_owner);
+            let old_infrastructure = CompanyInfrastructure::get(old_owner);
+            let new_infrastructure = CompanyInfrastructure::get(new_owner);
             // SAFETY: both companies are live and serialized; the rail type indexes their
             // infrastructure arrays.
             unsafe {

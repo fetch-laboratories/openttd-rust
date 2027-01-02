@@ -67,7 +67,7 @@ pub(crate) fn get_valid_engine(s: &Services, engine_id: EngineID) -> Option<Engi
     let company = script_host::get_company();
     (script_companymode::is_deity()
         || engine::is_engine_buildable(engines, engine_id, e.r#type(), company)
-        || CompanyRef::get(s.command.shared, company)
+        || CompanyRef::get(company)
             .group_all(e.r#type())
             .get_num_engines(engine_id)
             > 0)

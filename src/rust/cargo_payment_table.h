@@ -12,7 +12,6 @@ struct OpenTTDStationServices;
  * Resolvers cannot run script VMs or mutate payment/destination storage; callbacks retain no pointers,
  * and unresolved front handles are not dereferenced before load fixup. */
 struct OpenTTDCargoServices {
-	const OpenTTDCompanyFinanceServices *finance;
 	const OpenTTDIndustryResolverServices *resolver;
 	const OpenTTDSharedServices *shared;
 	const OpenTTDSubsidyServices *(OPENTTD_RUST_CALL *subsidies)() noexcept OPENTTD_SERVICE_DEFAULT(subsidies);

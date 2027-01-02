@@ -80,15 +80,13 @@ fn a_network_game_ranks_its_companies() {
         6
     }
     install_names();
-    let companies = TestCompanies::new().leak();
+    let mut companies = TestCompanies::new();
     for (id, score) in [(1, 300), (2, 800), (6, 500)] {
         companies.add(CompanyID::from_base(id), |c| {
             c.finances.old_economy[0].performance_history = score;
         });
     }
-    crate::test_kit::set_company_identity(
-        companies.identity(&crate::test_tables::COMPANY_IDENTITY),
-    );
+    crate::test_kit::set_company_identity(&crate::test_tables::COMPANY_IDENTITY);
     let shared = Services {
         company_identity: crate::test_kit::company_identity,
         local_company,

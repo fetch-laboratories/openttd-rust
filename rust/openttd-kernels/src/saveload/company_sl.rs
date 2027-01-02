@@ -21,13 +21,13 @@ use super::staged_texts::StagedTexts;
 use super::{
     OpenTTDRustSaveLoadStatus, OpenTTDSaveLoadServices, SLRefType, SaveLoadVersion, Status,
     VarTypes, corrupt, get_struct_list_length, next_row, set_array_index, set_struct_list_length,
-    shared_services, version_before,
+    version_before,
 };
 use crate::base_station_base::{self, Station};
 use crate::bitmath_func::{gb, has_bit};
 use crate::cargo_type::CargoType;
 use crate::company::{CompanyEconomyEntry, CompanyRef, Finances};
-use crate::company_base::{Company, CompanyInfrastructure, CompanyPoolSource};
+use crate::company_base::{Company, CompanyInfrastructure};
 use crate::company_identity::set_company_colour;
 use crate::company_manager_face::{
     FaceVar, FaceVarType, find_company_manager_face_label, get_company_manager_face_spec,
@@ -185,7 +185,6 @@ pub(crate) fn convert_from_old_company_manager_face(face: u32) -> CompanyManager
 /// The walk calls nothing that allocates the map or changes the company pool, so one `World`
 /// and one view of the pool serve it.
 struct InfrastructureWalk<'a> {
-    companies: crate::company_base::Pool,
     world: World<'a>,
 }
 
@@ -195,8 +194,8 @@ struct InfrastructureWalk<'a> {
 )]
 impl InfrastructureWalk<'_> {
     /// `&Company::GetIfValid(owner)->infrastructure`.
-    fn company(&self, owner: Owner) -> Option<*mut CompanyInfrastructure> {
-        CompanyRef::get_if_valid(&self.companies, owner).map(CompanyRef::infrastructure)
+    fn company(owner: Owner) -> Option<*mut CompanyInfrastructure> {
+        CompanyRef::get_if_valid(owner).map(CompanyRef::infrastructure)
     }
 
     /// Iterate all present road types as each can have a different owner.
@@ -210,7 +209,7 @@ impl InfrastructureWalk<'_> {
     /// Count a canal on a water or object tile.
     fn canal(&self, tile: TileIndex) {
         if self.world.get_water_class(tile) == WaterClass::Canal
-            && let Some(c) = self.company(self.world.owner(tile))
+            && let Some(c) = Self::company(self.world.owner(tile))
         {
             // SAFETY: A valid company's live record.
             unsafe { CompanyInfrastructure::add_water(c, 1) };
@@ -220,7 +219,7 @@ impl InfrastructureWalk<'_> {
     /// Count the track and the signals of a rail tile.
     fn rail_tile(&self, tile: TileIndex) {
         let w = &self.world;
-        if let Some(c) = self.company(w.owner(tile)) {
+        if let Some(c) = Self::company(w.owner(tile)) {
             let mut pieces = 1;
             if w.is_plain_rail(tile) {
                 let bits = w.get_track_bits(tile);
@@ -244,7 +243,7 @@ impl InfrastructureWalk<'_> {
     fn road_tile(&self, tile: TileIndex) {
         let w = &self.world;
         if w.is_level_crossing(tile)
-            && let Some(c) = self.company(w.owner(tile))
+            && let Some(c) = Self::company(w.owner(tile))
         {
             let rt = w.get_rail_type(tile);
             // SAFETY: As `canal`.
@@ -259,7 +258,7 @@ impl InfrastructureWalk<'_> {
             } else {
                 w.get_road_owner(tile, rtt)
             };
-            if let Some(c) = self.company(owner) {
+            if let Some(c) = Self::company(owner) {
                 /* A level crossings and depots have two road bits. */
                 let bits = if w.is_normal_road(tile) {
                     w.get_road_bits(tile, rtt).to_underlying().count_ones()
@@ -275,7 +274,7 @@ impl InfrastructureWalk<'_> {
     /// Count a station tile, with its rail, road or canal.
     fn station_tile(&self, tile: TileIndex) {
         let w = &self.world;
-        let c = self.company(w.owner(tile));
+        let c = Self::company(w.owner(tile));
         let station_type = w.get_station_type(tile);
         if let Some(c) = c
             && station_type != StationType::Airport
@@ -297,7 +296,7 @@ impl InfrastructureWalk<'_> {
 
             StationType::Bus | StationType::Truck | StationType::RoadWaypoint => {
                 for (rtt, rt) in self.road_types(tile) {
-                    if let Some(c) = self.company(w.get_road_owner(tile, rtt)) {
+                    if let Some(c) = Self::company(w.get_road_owner(tile, rtt)) {
                         // A road stop has two road bits.
                         // SAFETY: As `canal`.
                         unsafe { CompanyInfrastructure::add_road(c, rt, 2) };
@@ -322,7 +321,7 @@ impl InfrastructureWalk<'_> {
     fn water_tile(&self, tile: TileIndex) {
         let w = &self.world;
         if (w.is_ship_depot(tile) || w.is_lock(tile))
-            && let Some(c) = self.company(w.owner(tile))
+            && let Some(c) = Self::company(w.owner(tile))
         {
             if w.is_ship_depot(tile) {
                 // SAFETY: As `canal`.
@@ -352,7 +351,7 @@ impl InfrastructureWalk<'_> {
 
             match w.get_tunnel_bridge_transport_type(tile) {
                 TransportType::TRANSPORT_RAIL => {
-                    if let Some(c) = self.company(w.owner(tile)) {
+                    if let Some(c) = Self::company(w.owner(tile)) {
                         let rt = w.get_rail_type(tile);
                         // SAFETY: As `canal`.
                         unsafe { CompanyInfrastructure::add_rail(c, rt, len) };
@@ -361,7 +360,7 @@ impl InfrastructureWalk<'_> {
 
                 TransportType::TRANSPORT_ROAD => {
                     for (rtt, rt) in self.road_types(tile) {
-                        if let Some(c) = self.company(w.get_road_owner(tile, rtt)) {
+                        if let Some(c) = Self::company(w.get_road_owner(tile, rtt)) {
                             // A full diagonal road has two road bits.
                             let bits = len.wrapping_mul(2);
                             // SAFETY: As `canal`.
@@ -371,7 +370,7 @@ impl InfrastructureWalk<'_> {
                 }
 
                 TransportType::TRANSPORT_WATER => {
-                    if let Some(c) = self.company(w.owner(tile)) {
+                    if let Some(c) = Self::company(w.owner(tile)) {
                         // SAFETY: As `canal`.
                         unsafe { CompanyInfrastructure::add_water(c, len) };
                     }
@@ -389,10 +388,8 @@ impl InfrastructureWalk<'_> {
     reason = "field-sized additions to live companies' records"
 )]
 pub(crate) fn after_load_company_stats(s: &Services) {
-    let companies = s.company_pool();
-
     /* Reset infrastructure statistics to zero. */
-    for c in crate::company_base::iterate(&companies, 0) {
+    for c in crate::company_base::iterate(0) {
         write_field!(c, infrastructure, CompanyInfrastructure::default());
     }
 
@@ -400,20 +397,16 @@ pub(crate) fn after_load_company_stats(s: &Services) {
     for st in Station::iterate(s) {
         let owner = base_station_base::owner(st);
         if base_station_base::facilities(st).test(StationFacility::Airport)
-            && crate::company_base::is_valid_id(&companies, owner)
+            && crate::company_base::is_valid_id(owner)
         {
             // SAFETY: A valid company's live record.
             unsafe {
-                CompanyInfrastructure::add_airport(
-                    CompanyRef::get(&companies, owner).infrastructure(),
-                    1,
-                );
+                CompanyInfrastructure::add_airport(CompanyRef::get(owner).infrastructure(), 1);
             }
         }
     }
 
     let walk = InfrastructureWalk {
-        companies,
         world: World::new(s),
     };
     for tile in Map::iterate(walk.world.types.count()) {
@@ -1468,32 +1461,16 @@ fn add_load_check_company(index: u32, company: Box<Company>) {
     }
 }
 
-/// `new (CompanyID(index)) Company()`, or the pool's error: its two tests stand before the
-/// native allocation, which cannot fail after them.
+/// `new (CompanyID(index)) Company()` in [`crate::company_base::COMPANY_POOL`].
 #[expect(
     clippy::cast_possible_truncation,
     clippy::cast_sign_loss,
     reason = "`CompanyID(index)` of the `int` array index"
 )]
-pub(super) fn new_company_at(
-    s: &crate::company::Services,
-    index: i32,
-) -> Result<CompanyRef, String> {
+pub(super) fn new_company_at(index: i32) -> Result<CompanyRef, String> {
     let index = CompanyID::from_base(index as u8);
-    if index >= CompanyID::End {
-        return Err(format!(
-            "Company index {} out of range ({})",
-            index.base(),
-            CompanyID::End.base()
-        ));
-    }
-    if crate::company_base::is_valid_id(s, index) {
-        return Err(format!("Company index {} already in use", index.base()));
-    }
-    let c = CompanyRef((s.allocate_company)(index, false));
-    // The constructor's default, which the service's callers replace.
-    c.set_name_1(STR_NULL);
-    Ok(c)
+    let c = crate::company_base::new_company_at(index, STR_NULL, false)?;
+    Ok(CompanyRef(c))
 }
 
 /// Whether `name_1` is one of the string IDs a company name may have.
@@ -1523,7 +1500,7 @@ impl RustChunkHandler for PlyrChunkHandler {
         let description = row.description();
         sl_table_header(services, &description)?;
 
-        for c in CompanyRef::iterate(shared_services(services)) {
+        for c in CompanyRef::iterate() {
             set_array_index(u32::from(c.index().base()));
             row.save(services, c, &description)?;
         }
@@ -1533,10 +1510,9 @@ impl RustChunkHandler for PlyrChunkHandler {
     fn load(&self, services: &OpenTTDSaveLoadServices) -> Status {
         let row = CompanyRow::new();
         let slt = sl_compat_table_header(services, &row.description(), &COMPANY_SL_COMPAT)?;
-        let s = crate::command_post::company();
 
         while let Some(index) = next_row()? {
-            let c = new_company_at(s, index).map_err(corrupt)?;
+            let c = new_company_at(index).map_err(corrupt)?;
             row.load(services, c, &slt)?;
             set_company_colour(c.index(), c.colour());
         }
@@ -1572,7 +1548,7 @@ impl RustChunkHandler for PlyrChunkHandler {
     fn fix_pointers(&self, services: &OpenTTDSaveLoadServices) -> Status {
         let row = CompanyRow::new();
         let description = row.description();
-        for c in CompanyRef::iterate(shared_services(services)) {
+        for c in CompanyRef::iterate() {
             sl_object(services, c.record().cast(), &description)?;
         }
         Ok(())

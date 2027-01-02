@@ -974,23 +974,9 @@ mod controller {
         static DEPOT_ORDERS: Cell<u32> = const { Cell::new(0) };
         /// The serviced vehicle, and its view window's number.
         static SERVICE_VEHICLE: Cell<Option<(VehicleRef, i32)>> = const { Cell::new(None) };
-        /// The company pool: the owner, company 0, services its road vehicles every day.
-        static SERVICE_IDENTITY: &'static crate::company_identity::Services = {
-            let companies = crate::test_kit::TestCompanies::new().leak();
-            companies.add(crate::company_type::CompanyID::from_base(0), |c| {
-                c.settings.vehicle.servint_roadveh = 1;
-            });
-            companies.identity(&crate::test_tables::COMPANY_IDENTITY)
-        };
     }
     extern "C" fn service_company() -> *const crate::company::Services {
-        thread_local! {
-            static COMPANY: crate::company::Services = crate::company::Services {
-                identity: SERVICE_IDENTITY.with(|i| *i),
-                ..crate::test_tables::COMPANY
-            };
-        }
-        COMPANY.with(std::ptr::from_ref)
+        &crate::test_tables::COMPANY
     }
     /// The orders `NeedsAutomaticServicing` searches: the vehicle has no order list, so no
     /// depot order.
@@ -1033,7 +1019,11 @@ mod controller {
     /// A road vehicle of company 0, which services its road vehicles every day, over this
     /// thread's map, with the tables `CheckIfRoadVehNeedsService` reaches. Each order it is
     /// given is observed by [`service_start_stop_dirty`].
-    fn service_fixture() -> Fixture {
+    fn service_fixture() -> (crate::test_kit::TestCompanies, Fixture) {
+        let mut companies = crate::test_kit::TestCompanies::new();
+        companies.add(crate::company_type::CompanyID::from_base(0), |c| {
+            c.settings.vehicle.servint_roadveh = 1;
+        });
         /* The pf.yapf road settings the search reads, at their defaults. */
         let yapf = Box::leak(Box::new([10_000_u32, 200, 300, 800, 800, 1500, 100]));
         settings_game().pf.yapf.max_search_nodes.set(yapf[0]);
@@ -1076,7 +1066,7 @@ mod controller {
             ..crate::test_tables::FLEET_TRANSACTIONS
         }));
         let maintenance = Box::leak(Box::new(crate::vehicle::maintenance::Services {
-            company: SERVICE_IDENTITY.with(|i| *i),
+            company: &crate::test_tables::COMPANY_IDENTITY,
             shared,
             transaction: transactions,
             ..crate::test_tables::MAINTENANCE
@@ -1108,7 +1098,7 @@ mod controller {
         SERVICE_VEHICLE.set(Some((v, v.index().base() as i32)));
         crate::window_func::testing::take();
         crate::window_func::testing::observe(Some(service_start_stop_dirty));
-        f
+        (companies, f)
     }
 
     /// `CheckIfRoadVehNeedsService` (`roadveh_cmd.cpp`) of a stopped bus due for service
@@ -1173,7 +1163,7 @@ mod controller {
         };
         install(&base);
 
-        let mut f = service_fixture();
+        let (_companies, mut f) = service_fixture();
 
         /* A stopped vehicle with no order heading north-east, due for service. */
         let day = |f: &mut Fixture, penalty: u32| {
@@ -1270,7 +1260,7 @@ mod controller {
         map.set_m5(VEHICLE_TILE - 1, depot);
         map.set_m2(VEHICLE_TILE - 1, 55);
         settings_game().pf.yapf.maximum_go_to_depot_penalty.set(100);
-        let mut f = service_fixture();
+        let (_companies, mut f) = service_fixture();
         let non_stop = OrderNonStopFlags::from_element(OrderNonStopFlag::NoIntermediate);
         let reset = |f: &mut Fixture| {
             DEPOT_ORDERS.set(0);
@@ -1358,7 +1348,7 @@ mod controller {
             crate::road_map::RoadTileType::Depot.to_underlying() << 6,
         );
         map.set_m2(DEPOT, 55); // Its depot index.
-        let mut f = service_fixture();
+        let (_companies, mut f) = service_fixture();
         let engine = Box::leak(Box::new(crate::engine::Lifecycle::default()));
         engine.reliability = 0x9876;
         f.leaves = Box::leak(Box::new(Leaves {
@@ -1772,7 +1762,9 @@ mod controller {
     }
 
     /// Bind a `Fixture` whose vehicle deletion services count `destroy` calls cleanly.
-    fn crash_deletion_fixture(map: &crate::map_func::fixture::TestMap) -> Fixture {
+    fn crash_deletion_fixture(
+        map: &crate::map_func::fixture::TestMap,
+    ) -> (crate::test_kit::TestCompanies, Fixture) {
         extern "C" fn visits() -> *const crate::vehicle::visits::Services {
             CRASH_VISITS.get()
         }
@@ -1798,9 +1790,9 @@ mod controller {
         crate::window_func::testing::take();
         let stations = crate::test_kit::leak(crate::test_kit::TestStations::new());
         let vehicles = crate::test_kit::leak(crate::test_kit::TestVehicles::new());
-        let companies = crate::test_kit::TestCompanies::new().leak();
+        let mut companies = crate::test_kit::TestCompanies::new();
         companies.add(LOCAL, |_| {});
-        let company_identity = companies.identity(&crate::test_tables::COMPANY_IDENTITY);
+        let company_identity = &crate::test_tables::COMPANY_IDENTITY;
         CRASH_IDENTITY.set(company_identity);
         CRASH_COMPANY.set(crate::test_kit::leak(crate::company::Services {
             identity: company_identity,
@@ -1859,7 +1851,7 @@ mod controller {
             vehicle: vehicle_services,
             ..*f.leaves
         });
-        f
+        (companies, f)
     }
 
     /// `road_veh_is_crashed` deletion boundary: a crashed road vehicle survives at
@@ -1869,7 +1861,7 @@ mod controller {
     #[test]
     fn crashed_road_vehicle_survives_until_expiry_boundary() {
         let map = crate::map_func::fixture::TestMap::new(6, 6);
-        let mut f = crash_deletion_fixture(&map);
+        let (_companies, mut f) = crash_deletion_fixture(&map);
         let v = VehicleRef::of(f.record);
         v.set_vehstatus(VehStates::from_element(VehState::Crashed).set(VehState::Hidden));
         v.set_last_station_visited(StationID::Invalid);

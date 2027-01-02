@@ -22,9 +22,6 @@
 #include "rust/orders_ffi.h"
 #include "rust/vehicle_record_ffi.h"
 
-using OrderListPool = RustPool<OrderList, OrderListID, 128>;
-extern OrderListPool _orderlist_pool;
-
 template <typename, typename>
 class EndianBufferWriter;
 
@@ -162,46 +159,27 @@ void InsertOrder(Vehicle *v, Order &&new_o, VehicleOrderID sel_ord);
 
 /**
  * Shared order list linking together the linked list of orders and the list
- *  of vehicles sharing this order list.
+ * of vehicles sharing this order list. The members are the Rust record's
+ * (`OpenTTDOrderListRecord` in `orders::ORDER_LIST_POOL`); this adds no data.
  */
-struct OrderList : OrderListPool::PoolItem<&_orderlist_pool> {
-	RustPoolRecord<OrderListPool, OrderList, OpenTTDOrderListRecord, &openttd_rust_order_list_delete> record; ///< The members and orders, Rust's record.
-
-	/** Default constructor producing an invalid order list. */
-	OrderList() : record(_orderlist_pool, this->index.base(), this, openttd_rust_order_list_new(this->index.base())) {}
-
-	/**
-	 * Create an order list with the given order chain for the given vehicle.
-	 *  @param chain pointer to the first order of the order chain
-	 *  @param v any vehicle using this orderlist
-	 */
-	OrderList(Order &&order, Vehicle *v) : OrderList()
-	{
-		openttd_rust_order_vector_insert(&this->record->orders, this->record->orders.length, &order);
-		this->Initialize(v);
-	}
-
-	OrderList(std::vector<Order> &&orders, Vehicle *v) : OrderList()
-	{
-		openttd_rust_order_vector_assign(&this->record->orders, orders.data(), orders.size());
-		orders.clear();
-		this->Initialize(v);
-	}
-
-	OrderList(Vehicle *v) : OrderList()
-	{
-		this->Initialize(v);
-	}
-
-	/** Destructor. Invalidates OrderList for re-usage by the pool. */
-	~OrderList() {}
+struct OrderList : OpenTTDOrderListRecord {
+	OrderList() = delete;
+	OrderList(const OrderList &) = delete;
+	OrderList &operator=(const OrderList &) = delete;
+	OrderList(OrderList &&) = delete;
+	OrderList &operator=(OrderList &&) = delete;
 
 	/** The list's members and orders, read and written in place. */
-	OpenTTDOrderListRecord &Record() const { return *this->record; }
-	void Initialize(Vehicle *v);
+	OpenTTDOrderListRecord &Record() { return *this; }
+	const OpenTTDOrderListRecord &Record() const { return *this; }
 
-	inline std::span<const Order> GetOrders() const { return {static_cast<const Order *>(this->record->orders.data), this->record->orders.length}; }
-	inline std::span<Order> GetOrders() { return {static_cast<Order *>(this->record->orders.data), this->record->orders.length}; }
+	static inline bool CanAllocateItem(size_t count = 1)
+	{
+		return openttd_rust_pool_can_allocate(openttd_rust_order_list_pool(), count) != 0;
+	}
+
+	inline std::span<const Order> GetOrders() const { return {static_cast<const Order *>(this->orders.data), this->orders.length}; }
+	inline std::span<Order> GetOrders() { return {static_cast<Order *>(this->orders.data), this->orders.length}; }
 
 	/**
 	 * Get a certain order of the order chain.
@@ -228,7 +206,7 @@ struct OrderList : OrderListPool::PoolItem<&_orderlist_pool> {
 	 */
 	inline VehicleOrderID GetNext(VehicleOrderID cur) const
 	{
-		if (this->record->orders.length == 0) return INVALID_VEH_ORDER_ID;
+		if (this->orders.length == 0) return INVALID_VEH_ORDER_ID;
 		return static_cast<VehicleOrderID>((cur + 1) % this->GetNumOrders());
 	}
 
@@ -236,13 +214,13 @@ struct OrderList : OrderListPool::PoolItem<&_orderlist_pool> {
 	 * Get number of orders in the order list.
 	 * @return number of orders in the chain.
 	 */
-	inline VehicleOrderID GetNumOrders() const { return static_cast<VehicleOrderID>(this->record->orders.length); }
+	inline VehicleOrderID GetNumOrders() const { return static_cast<VehicleOrderID>(this->orders.length); }
 
 	/**
 	 * Get number of manually added orders in the order list.
 	 * @return number of manual orders in the chain.
 	 */
-	inline VehicleOrderID GetNumManualOrders() const { return this->record->num_manual_orders; }
+	inline VehicleOrderID GetNumManualOrders() const { return this->num_manual_orders; }
 
 	void InsertOrderAt(Order &&order, VehicleOrderID index);
 
@@ -250,36 +228,37 @@ struct OrderList : OrderListPool::PoolItem<&_orderlist_pool> {
 	 * Is this a shared order list?
 	 * @return whether this order list is shared among multiple vehicles
 	 */
-	inline bool IsShared() const { return this->record->num_vehicles > 1; };
+	inline bool IsShared() const { return this->num_vehicles > 1; };
 
 	/**
 	 * Get the first vehicle of this vehicle chain.
 	 * @return the first vehicle of the chain.
 	 */
-	inline Vehicle *GetFirstSharedVehicle() const { return VehicleFromRecord(this->record->first_shared); }
+	inline Vehicle *GetFirstSharedVehicle() const { return VehicleFromRecord(this->first_shared); }
 
 	/**
 	 * Return the number of vehicles that share this orders list
 	 * @return the count of vehicles that use this shared orders list
 	 */
-	inline uint GetNumVehicles() const { return this->record->num_vehicles; }
+	inline uint GetNumVehicles() const { return this->num_vehicles; }
 
 	/**
 	 * Gets the known duration of the vehicles timetable even if the timetable is not complete.
 	 * @return known timetable duration
 	 */
-	inline TimerGameTick::Ticks GetTimetableDurationIncomplete() const { return this->record->timetable_duration; }
+	inline TimerGameTick::Ticks GetTimetableDurationIncomplete() const { return this->timetable_duration; }
 
 	/**
 	 * Gets the known duration of the vehicles orders, timetabled or not.
 	 * @return  known order duration.
 	 */
-	inline TimerGameTick::Ticks GetTotalDuration() const { return this->record->total_duration; }
-
+	inline TimerGameTick::Ticks GetTotalDuration() const { return this->total_duration; }
 };
 
-inline OrderListLink::operator OrderList *() const noexcept { return this->record == nullptr ? nullptr : this->record->shell; }
-inline OrderListLink &OrderListLink::operator=(OrderList *list) noexcept { this->record = list == nullptr ? nullptr : list->record.get(); return *this; }
-inline OrderList *OrderListLink::operator->() const noexcept { return this->record->shell; }
+static_assert(sizeof(OrderList) == sizeof(OpenTTDOrderListRecord) && alignof(OrderList) == alignof(OpenTTDOrderListRecord));
+
+inline OrderListLink::operator OrderList *() const noexcept { return static_cast<OrderList *>(this->record); }
+inline OrderListLink &OrderListLink::operator=(OrderList *list) noexcept { this->record = list; return *this; }
+inline OrderList *OrderListLink::operator->() const noexcept { return static_cast<OrderList *>(this->record); }
 
 #endif /* ORDER_BASE_H */

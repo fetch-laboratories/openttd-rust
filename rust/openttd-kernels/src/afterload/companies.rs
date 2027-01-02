@@ -47,8 +47,8 @@ use crate::water_map::WaterClass;
 
 /// `SLV_84`: the custom names of the companies and their presidents, which later savegames
 /// store with the company.
-pub(super) fn company_names(s: &Services) {
-    for c in CompanyRef::iterate(s) {
+pub(super) fn company_names(_s: &Services) {
+    for c in CompanyRef::iterate() {
         c.set_name(ByteSpan::of(&copy_from_old_name(c.name_1())));
         if c.name().size != 0 {
             c.set_name_1(STR_SV_UNNAMED);
@@ -62,8 +62,8 @@ pub(super) fn company_names(s: &Services) {
 
 /// `SLV_106`: the headquarters' tile is `INVALID_TILE` where a company has none, instead of 0
 /// or, before `SLV_4`, 0xFFFF.
-pub(super) fn company_headquarters(s: &Services) {
-    for c in CompanyRef::iterate(s) {
+pub(super) fn company_headquarters(_s: &Services) {
+    for c in CompanyRef::iterate() {
         let location_of_hq = c.location_of_hq();
         if location_of_hq == TileIndex::from_base(0)
             || (version_before(SaveLoadVersion::SLV_4)
@@ -80,8 +80,8 @@ pub(super) fn company_headquarters(s: &Services) {
 ///
 /// The renewal head is overwritten, as the original does: an older savegame has no list.
 #[expect(unsafe_code, reason = "stores to the live records")]
-pub(super) fn company_renewal(s: &Services, client_settings: Option<CompanySettings>) {
-    for c in CompanyRef::iterate(s) {
+pub(super) fn company_renewal(_s: &Services, client_settings: Option<CompanySettings>) {
+    for c in CompanyRef::iterate() {
         // SAFETY: A live company's member; one field-sized store.
         unsafe { c.renewal_head().write(std::ptr::null_mut()) };
         write_field!(c.settings(), engine_renew, false);
@@ -95,10 +95,7 @@ pub(super) fn company_renewal(s: &Services, client_settings: Option<CompanySetti
      * becomes the first available company, unless we are in the scenario editor
      * where all the companies are 'invalid'.
      */
-    let c = CompanyRef::get_if_valid(
-        s,
-        get_first_playable_company_id(crate::command_post::company()),
-    );
+    let c = CompanyRef::get_if_valid(get_first_playable_company_id());
     if let (Some(settings), Some(c)) = (client_settings, c) {
         c.set_settings(settings);
     }
@@ -107,15 +104,15 @@ pub(super) fn company_renewal(s: &Services, client_settings: Option<CompanySetti
 /// `SLV_16`, 1: in version 16.1 of the savegame a company can decide if trains, which get
 /// replaced, shall keep their old length. In all prior versions, just default to false.
 #[expect(unsafe_code, reason = "field-sized access to the live records")]
-pub(super) fn company_renew_keep_length(s: &Services) {
-    for c in CompanyRef::iterate(s) {
+pub(super) fn company_renew_keep_length(_s: &Services) {
+    for c in CompanyRef::iterate() {
         write_field!(c.settings(), renew_keep_length, false);
     }
 }
 
 /// `SLV_34`: savegames without livery information get the company colour for every scheme.
-pub(super) fn company_livery_resets(s: &Services) {
-    for c in CompanyRef::iterate(s) {
+pub(super) fn company_livery_resets(_s: &Services) {
+    for c in CompanyRef::iterate() {
         reset_company_livery(c);
     }
 }
@@ -123,7 +120,7 @@ pub(super) fn company_livery_resets(s: &Services) {
 /// The rail and road types each company can build.
 pub(super) fn company_available_types(s: &Services) {
     let types = crate::type_availability::services(s);
-    for c in CompanyRef::iterate(s) {
+    for c in CompanyRef::iterate() {
         c.set_avail_railtypes(crate::rail::get_company_rail_types(types, c.index(), true));
         c.set_avail_roadtypes(crate::road::availability::get_company_road_types(
             types,
@@ -134,16 +131,16 @@ pub(super) fn company_available_types(s: &Services) {
 }
 
 /// `SLV_31`'s company statement: economy years count from 0 instead of 1920.
-pub(super) fn company_inaugurated_years(s: &Services) {
-    for c in CompanyRef::iterate(s) {
+pub(super) fn company_inaugurated_years(_s: &Services) {
+    for c in CompanyRef::iterate() {
         c.set_inaugurated_year(c.inaugurated_year() + EconomyTime::ORIGINAL_BASE_YEAR);
     }
 }
 
 /// `SLV_104`: more companies ... an offer made to all eight was made to all.
 #[expect(unsafe_code, reason = "field-sized access to the live records")]
-pub(super) fn company_bankrupt_asked(s: &Services) {
-    for c in CompanyRef::iterate(s) {
+pub(super) fn company_bankrupt_asked(_s: &Services) {
+    for c in CompanyRef::iterate() {
         if read_field!(c.finances(), bankrupt_asked).base() == 0xFF {
             write_field!(
                 c.finances(),
@@ -156,8 +153,8 @@ pub(super) fn company_bankrupt_asked(s: &Services) {
 
 /// `SLV_120`: the vehicle defaults, `old_vds`, moved from the game's settings to each company's.
 #[expect(unsafe_code, reason = "stores to the live records")]
-pub(super) fn company_vehicle_defaults(s: &Services, old_vds: VehicleDefaultSettings) {
-    for c in CompanyRef::iterate(s) {
+pub(super) fn company_vehicle_defaults(_s: &Services, old_vds: VehicleDefaultSettings) {
+    for c in CompanyRef::iterate() {
         // SAFETY: A live company's member; one store.
         unsafe { c.vehicle_defaults().write(old_vds) };
     }
@@ -165,9 +162,9 @@ pub(super) fn company_vehicle_defaults(s: &Services, old_vds: VehicleDefaultSett
 
 /// `SLV_156`: introduced terraform/clear limits.
 #[expect(unsafe_code, reason = "field-sized access to the live records")]
-pub(super) fn company_landscaping_limits(s: &Services) {
+pub(super) fn company_landscaping_limits(_s: &Services) {
     let limits = &settings_game().construction.limits;
-    for c in CompanyRef::iterate(s) {
+    for c in CompanyRef::iterate() {
         write_field!(
             c.finances(),
             terraform_limit,
@@ -183,9 +180,9 @@ pub(super) fn company_landscaping_limits(s: &Services) {
 
 /// `SLV_175`: introduced tree planting limit.
 #[expect(unsafe_code, reason = "field-sized access to the live records")]
-pub(super) fn company_tree_limits(s: &Services) {
+pub(super) fn company_tree_limits(_s: &Services) {
     let limits = &settings_game().construction.limits;
-    for c in CompanyRef::iterate(s) {
+    for c in CompanyRef::iterate() {
         write_field!(
             c.finances(),
             tree_limit,
@@ -197,8 +194,8 @@ pub(super) fn company_tree_limits(s: &Services) {
 /// `SLV_177`: we have to convert the quarters of bankruptcy into months of bankruptcy. The
 /// product narrows to the member's 8 bits.
 #[expect(unsafe_code, reason = "field-sized access to the live records")]
-pub(super) fn company_months_of_bankruptcy(s: &Services) {
-    for c in CompanyRef::iterate(s) {
+pub(super) fn company_months_of_bankruptcy(_s: &Services) {
+    for c in CompanyRef::iterate() {
         let quarters = read_field!(c.finances(), months_of_bankruptcy);
         write_field!(c.finances(), months_of_bankruptcy, quarters.wrapping_mul(3));
     }
@@ -206,15 +203,15 @@ pub(super) fn company_months_of_bankruptcy(s: &Services) {
 
 /// `SLV_MAX_LOAN_FOR_COMPANY`: each company's maximum loan follows the economy's.
 #[expect(unsafe_code, reason = "field-sized access to the live records")]
-pub(super) fn company_max_loans(s: &Services) {
-    for c in CompanyRef::iterate(s) {
+pub(super) fn company_max_loans(_s: &Services) {
+    for c in CompanyRef::iterate() {
         write_field!(c.finances(), max_loan, COMPANY_MAX_LOAN_DEFAULT);
     }
 }
 
 /// `SLV_COMPANY_INAUGURATED_PERIOD_V2`: the calendar year of starting each company.
-pub(super) fn company_calendar_years(s: &Services) {
-    for c in CompanyRef::iterate(s) {
+pub(super) fn company_calendar_years(_s: &Services) {
+    for c in CompanyRef::iterate() {
         c.set_inaugurated_year_calendar(settings_game().game_creation.starting_year.get());
     }
 }
@@ -224,7 +221,7 @@ pub(super) fn company_calendar_years(s: &Services) {
 pub(super) fn company_liveries(s: &Services) {
     // SAFETY: `company_identity` returns the process-lifetime company identity table.
     let identity = unsafe { &*(s.company_identity)() };
-    for c in CompanyRef::iterate(s) {
+    for c in CompanyRef::iterate() {
         update_company_liveries(identity, c);
     }
 }
@@ -233,8 +230,8 @@ pub(super) fn company_liveries(s: &Services) {
 /// current year and set it accordingly if it is not the case. No need to set it on companies
 /// that are not been used already, thus the `MIN_YEAR` (which is really nothing more than Zero,
 /// initialized value) test.
-pub(super) fn scenario_company_years(s: &Services) {
-    for c in CompanyRef::iterate(s) {
+pub(super) fn scenario_company_years(_s: &Services) {
+    for c in CompanyRef::iterate() {
         if c.inaugurated_year() != EconomyTime::MIN_YEAR {
             c.set_inaugurated_year(economy_year());
         }
@@ -245,7 +242,7 @@ pub(super) fn scenario_company_years(s: &Services) {
 /// versions it could happen that a rail track had an invalid owner. When conversion isn't
 /// possible, track is removed.
 fn fix_owner_of_rail_track(s: &Services, w: &World<'_>, t: TileIndex) {
-    native_assert!(w.assertions() => !is_valid_id(s, w.owner(t))
+    native_assert!(w.assertions() => !is_valid_id(w.owner(t))
         && (w.is_level_crossing_tile(t) || w.is_plain_rail_tile(t)));
 
     /* remove leftover rail piece from crossing (from very old savegames) */
@@ -266,7 +263,7 @@ fn fix_owner_of_rail_track(s: &Services, w: &World<'_>, t: TileIndex) {
                 0,
                 reverse_diag_dir(dd),
             ) != 0
-            && is_valid_id(s, w.owner(tt))
+            && is_valid_id(w.owner(tt))
         {
             w.set_tile_owner(t, w.owner(tt));
             return;
@@ -324,7 +321,7 @@ pub(super) fn dead_company_tiles(ownership: &Context) {
     let s = unsafe { &*(*ownership.services).shared };
     let w = World::new(s);
     let (max_x, max_y) = (w.dimensions.max_x(), Map::max_y(w.size_y()));
-    let dead = |o: Owner| o < MAX_COMPANIES && !is_valid_id(s, o);
+    let dead = |o: Owner| o < MAX_COMPANIES && !is_valid_id(o);
     for t in Map::iterate(w.types.count()) {
         /* skip oil rigs at borders! */
         if (w.is_tile_type(t, TileType::MP_WATER) || w.is_buoy_tile(t))
@@ -359,10 +356,10 @@ pub(super) fn dead_company_tiles(ownership: &Context) {
                     w.set_road_owner(t, rtt, Owner::OWNER_NONE);
                 }
             }
-            if w.is_level_crossing(t) && !is_valid_id(s, w.owner(t)) {
+            if w.is_level_crossing(t) && !is_valid_id(w.owner(t)) {
                 fix_owner_of_rail_track(s, &w, t);
             }
-        } else if w.is_plain_rail_tile(t) && !is_valid_id(s, w.owner(t)) {
+        } else if w.is_plain_rail_tile(t) && !is_valid_id(w.owner(t)) {
             fix_owner_of_rail_track(s, &w, t);
         }
     }

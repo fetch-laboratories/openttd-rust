@@ -33,7 +33,7 @@ use crate::map_func::{Map, World};
 use crate::newgrf_class::ClassSpec;
 use crate::newgrf_station::{StationClass, StationClassID, StationSpec, commands};
 use crate::order_type::OrderType;
-use crate::orders::{Leaves, OrderRef, current_order, iterate_lists};
+use crate::orders::{OrderRef, current_order, iterate_lists};
 use crate::rail_map::RailTileType;
 use crate::services::{ByteSpan, Services};
 use crate::station_type::{StationFacilities, StationFacility, StationID};
@@ -245,11 +245,7 @@ fn make_waypoint(w: &World<'_>, wp: &OldWaypoint, t: TileIndex) -> *mut BaseStat
 }
 
 /// The body of [`move_waypoints_to_base_stations`] over the list it took.
-fn convert(
-    s: &Services,
-    orders: &Leaves,
-    old_waypoints: &mut [OldWaypoint],
-) -> Result<(), Failure> {
+fn convert(s: &Services, old_waypoints: &mut [OldWaypoint]) -> Result<(), Failure> {
     let w = World::new(s);
     find_specs(&w, old_waypoints);
 
@@ -267,7 +263,7 @@ fn convert(
     }
 
     /* Update the orders of vehicles */
-    for ol in iterate_lists(orders) {
+    for ol in iterate_lists() {
         if ol.first_shared_unchecked().r#type() != VehicleType::VEH_TRAIN {
             continue;
         }
@@ -290,12 +286,9 @@ fn convert(
 /// `MoveWaypointsToBaseStations`: perform all steps to upgrade from the old waypoints to the
 /// new version that uses station. This includes some old saveload mechanics. An error leaves
 /// the old waypoints in the list.
-pub(crate) fn move_waypoints_to_base_stations(
-    s: &Services,
-    orders: &Leaves,
-) -> Result<(), Failure> {
+pub(crate) fn move_waypoints_to_base_stations(s: &Services) -> Result<(), Failure> {
     let mut old_waypoints = with_old_waypoints(std::mem::take);
-    let result = convert(s, orders, &mut old_waypoints);
+    let result = convert(s, &mut old_waypoints);
     if result.is_err() {
         with_old_waypoints(|list| *list = old_waypoints);
     }

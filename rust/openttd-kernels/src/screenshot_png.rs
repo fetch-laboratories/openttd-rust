@@ -23,7 +23,7 @@ use crate::stdio::FileHandle;
 /// The text about the game that a picture has, so that it is more useful for debugging and
 /// archival purposes.
 #[expect(unsafe_code, reason = "reads the live configs and AI infos in place")]
-fn describe_game(shared: &Shared) -> Vec<u8> {
+fn describe_game(_shared: &Shared) -> Vec<u8> {
     let mut message = Vec::with_capacity(1024);
     let mut add = |line: std::fmt::Arguments<'_>| message.extend_from_slice(&format(line));
 
@@ -53,7 +53,7 @@ fn describe_game(shared: &Shared) -> Vec<u8> {
         }
     }
     add(format_args!("\nCompanies:\n"));
-    for c in crate::company_base::iterate(shared, 0) {
+    for c in crate::company_base::iterate(0) {
         let index = CompanyRef(c).index();
         let info = crate::ai::get_info(index);
         if info.is_null() {

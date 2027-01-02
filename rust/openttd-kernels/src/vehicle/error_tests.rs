@@ -29,7 +29,6 @@ extern "C" fn command() -> &'static CommandServices {
 }
 extern "C" fn company() -> *const Company {
     leak(Company {
-        finance: &crate::test_tables::FINANCE,
         ..crate::test_tables::COMPANY
     })
 }
@@ -59,7 +58,6 @@ pub(crate) fn bind_game() -> &'static Services {
     COMMANDS.set(Some(leak(CommandServices {
         company,
         cost: &crate::test_kit::FAKE_COMMAND_COSTS,
-        finance: &crate::test_tables::FINANCE,
         shared,
         ..crate::test_tables::COMMANDS
     })));

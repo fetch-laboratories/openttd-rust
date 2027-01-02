@@ -21,6 +21,4 @@
  */
 inline void DrawCompanyIcon(CompanyID c, int x, int y) { openttd_rust_draw_company_icon(c.base(), x, y); }
 
-inline void CloseCompanyWindows(CompanyID company) { openttd_rust_close_company_windows(company.base()); }
-
 #endif /* COMPANY_GUI_H */

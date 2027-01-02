@@ -3,7 +3,6 @@
 
 use super::*;
 use crate::saveload::test_codec::{TestCodec, riff};
-use crate::test_kit::leak;
 
 /// `OPTS` of version 100 holds a currency between two other settings. A network client skips its
 /// byte and keeps its own currency, as `NoNetworkSync` asks; a server loads it.
@@ -17,14 +16,7 @@ fn a_network_client_keeps_its_own_unsynchronised_settings() {
     crate::network::set_networking(true);
     for (network_server, currency) in [(false, 5), (true, 9)] {
         crate::network::set_network_server(network_server);
-        let services = leak(crate::settings_table::Services {
-            company: leak(crate::company::Services {
-                finance: &crate::test_tables::FINANCE,
-                ..crate::test_tables::COMPANY
-            }),
-            ..crate::test_tables::SETTINGS
-        });
-        let _services = crate::settings_table::SERVICES.guard(services);
+        let _services = crate::settings_table::SERVICES.guard(&crate::test_tables::SETTINGS);
         game.locale.currency.set(5);
         game.game_creation.town_name.set(0);
         game.vehicle.road_side.set(1);

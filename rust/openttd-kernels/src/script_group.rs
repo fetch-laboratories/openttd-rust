@@ -293,8 +293,8 @@ pub(crate) fn move_vehicle(
 }
 
 /// `Company::Get(ScriptObject::GetCompany())`, whose company the mode check found.
-fn own_company(s: &Services) -> CompanyRef {
-    CompanyRef::get(s.command.shared, script_host::get_company())
+fn own_company(_s: &Services) -> CompanyRef {
+    CompanyRef::get(script_host::get_company())
 }
 
 /// What [`enable_wagon_removal`] leaves its native wrapper to do.

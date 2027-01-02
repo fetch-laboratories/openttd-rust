@@ -52,19 +52,14 @@ static_assert(std::is_trivially_destructible_v<GroupID>);
 static_assert(std::is_trivially_destructible_v<TileIndex>);
 
 static const OpenTTDOrdersLeaves _rust_orders_leaves{
-	.allocate_list = []() noexcept { return (new OrderList())->record.get(); },
-	.allocate_list_at = [](uint16_t index) noexcept { return (new (OrderListID(index)) OrderList())->record.get(); },
 	.base = &GetRustVehicleServices(),
-	.delete_list = [](NativeOrderList *list) noexcept { delete reinterpret_cast<OrderList *>(list); },
-	.pool = &_orderlist_pool.descriptor,
 	.scheduler = &GetRustVehicleSchedulerServices(),
 	.station_commands = &GetRustStationCommandServices(),
 	.vehicle_transactions = &GetRustVehicleTransactionServices(),
 };
 const OpenTTDOrdersLeaves &GetRustOrdersLeaves() { return _rust_orders_leaves; }
 
-
-OrderListPool _orderlist_pool("OrderList");
+static RustRecordPoolBase _orderlist_pool_base(PoolType::Normal, openttd_rust_order_list_pool());
 
 /**
  * Makes this order a Loading order.
@@ -85,23 +80,13 @@ void Order::MakeImplicit(StationID destination)
 }
 
 /**
- * Recomputes everything.
- * @param chain first order in the chain
- * @param v one of vehicle that is using this orderlist
- */
-void OrderList::Initialize(Vehicle *v)
-{
-	openttd_rust_list_init(this->record.get(), RustVehicle(v));
-}
-
-/**
  * Insert a new order into the order chain.
  * @param new_order is the order to insert into the chain.
  * @param index is the position where the order is supposed to be inserted.
  */
 void OrderList::InsertOrderAt(Order &&order, VehicleOrderID index)
 {
-	openttd_rust_list_insert(this->record.get(), &order, index, &_rust_orders_leaves);
+	openttd_rust_list_insert(this, &order, index, &_rust_orders_leaves);
 }
 
 /**

@@ -57,7 +57,6 @@ const OpenTTDCommandServices &GetRustCommandServices() noexcept
 	static const OpenTTDCommandServices services{
 		.company = []() noexcept { return &GetRustCompanyServices(); },
 		.cost = &GetRustCommandCostServices(),
-		.finance = &GetRustCompanyFinanceServices(),
 		.landscape_commands = []() noexcept { return &GetRustLandscapeCommandServices(); },
 		.shared = &GetRustSharedServices(),
 	};

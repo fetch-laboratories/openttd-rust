@@ -8,7 +8,7 @@ use crate::company_func::set_current_company;
 use crate::news_func::testing::Effect as News;
 use crate::news_func::testing::{Param, encoded};
 use crate::services::CommandCost;
-use crate::test_tables::{COMMANDS, COMPANY_IDENTITY, FINANCE, SHARED};
+use crate::test_tables::{COMMANDS, COMPANY_IDENTITY, SHARED};
 use crate::town::record::fixture::TestTowns;
 use crate::window_func::testing::Effect as Window;
 use std::cell::{Cell, RefCell};
@@ -45,8 +45,6 @@ impl Record {
 
 #[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
 thread_local! {
-    /// The fixture's companies.
-    static COMPANIES: Cell<*mut crate::test_kit::TestCompanies> = const { Cell::new(std::ptr::null_mut()) };
     static TRACE: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
     /// The vehicle whose colour map the fixture's pool walk resets.
     static COLOURED: Cell<Option<crate::vehicle::VehicleRef>> = const { Cell::new(None) };
@@ -60,9 +58,7 @@ fn trace(line: impl Into<String>) {
 }
 /// Company `id`'s record.
 fn record(id: u8) -> CompanyRef {
-    // SAFETY: The thread's leaked companies.
-    let companies = unsafe { &*COMPANIES.get() };
-    CompanyRef(companies.record(CompanyID::from_base(id)))
+    CompanyRef::get(CompanyID::from_base(id))
 }
 /// The bytes of a record's name span.
 fn bytes(span: ByteSpan) -> Vec<u8> {
@@ -156,7 +152,10 @@ fn news(effect: &News) {
 }
 
 /// The identity table over `companies`, with `current` the current company.
-fn services(companies: Vec<Record>, current: u8) -> &'static Services {
+fn services(
+    companies: Vec<Record>,
+    current: u8,
+) -> (crate::test_kit::TestCompanies, &'static Services) {
     crate::language::testing::install_strings(&[
         crate::language::testing::numbers(STR_COMPANY_NAME, 1),
         crate::language::testing::numbers(STR_PRESIDENT_NAME, 1),
@@ -166,7 +165,7 @@ fn services(companies: Vec<Record>, current: u8) -> &'static Services {
     crate::window_func::testing::take();
     crate::news_func::testing::observe(Some(news));
     crate::window_func::testing::observe(Some(window));
-    let pool = crate::test_kit::TestCompanies::new().leak();
+    let mut pool = crate::test_kit::TestCompanies::new();
     for (index, r) in companies.into_iter().enumerate() {
         pool.add(CompanyID::from_base(u8::try_from(index).unwrap()), |c| {
             c.colour = r.colour;
@@ -181,7 +180,6 @@ fn services(companies: Vec<Record>, current: u8) -> &'static Services {
             c.president_name_2 = r.president_name_2;
         });
     }
-    COMPANIES.set(pool);
     TRACE.with(|t| t.borrow_mut().clear());
     set_current_company(CompanyID::from_base(current));
     let mut shared = SHARED;
@@ -197,12 +195,9 @@ fn services(companies: Vec<Record>, current: u8) -> &'static Services {
     costs.error = error;
     costs.success = success;
     costs.money = money;
-    let mut finance = FINANCE;
-    finance.pool = crate::test_kit::no_company_pool();
     let mut commands = COMMANDS;
     commands.shared = shared;
     commands.cost = leak(costs);
-    commands.finance = leak(finance);
     commands.company = company_table;
     let commands = leak(commands);
     STATION_COMMANDS.set(leak(crate::station_cmd::CommandServicesTable {
@@ -219,10 +214,9 @@ fn services(companies: Vec<Record>, current: u8) -> &'static Services {
     s.groups = leak(groups);
     s.capabilities = capabilities(shared);
     s.objects = object_services;
-    s.pool = pool.slot();
     let s = leak(s);
     IDENTITY.set(s);
-    s
+    (pool, s)
 }
 #[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
 thread_local! {
@@ -279,7 +273,7 @@ fn run(s: &Services, command: impl Fn(Cost<'_>, DoCommandFlags)) -> FixtureCost 
 fn rename_president_renames_an_unnamed_company() {
     let mut other = Record::new(Colours::COLOUR_RED);
     other.president_name = b"Bob".to_vec();
-    let s = services(vec![Record::new(Colours::COLOUR_BLUE), other], 0);
+    let (_pool, s) = services(vec![Record::new(Colours::COLOUR_BLUE), other], 0);
     let result = run(s, |out, flags| {
         cmd_rename_president(s, out, flags, CmdRenamePresident { text: b"Alice" });
     });
@@ -311,7 +305,7 @@ fn rename_president_renames_an_unnamed_company() {
 fn rename_president_resets_and_refuses_a_taken_name() {
     let mut other = Record::new(Colours::COLOUR_RED);
     other.president_name = b"Bob".to_vec();
-    let s = services(vec![Record::new(Colours::COLOUR_BLUE), other], 0);
+    let (_pool, s) = services(vec![Record::new(Colours::COLOUR_BLUE), other], 0);
     let result = run(s, |out, flags| {
         cmd_rename_president(s, out, flags, CmdRenamePresident { text: b"" });
     });
@@ -427,7 +421,7 @@ fn owned_land() -> (
 /// order; and only the current company's vehicles lose their cache.
 #[test]
 fn set_company_colour_invalidates_in_order() {
-    let s = services(
+    let (_pool, s) = services(
         vec![
             Record::new(Colours::COLOUR_BLUE),
             Record::new(Colours::COLOUR_RED),
@@ -552,14 +546,33 @@ fn house_map() -> TestTowns {
 /// coordinate and the company's `CompanyNewsInformation` with a headline of the company name
 /// and the town. A human company gets no news.
 #[test]
+#[expect(
+    unsafe_code,
+    reason = "installs and frees a fixture AI host for the AI company"
+)]
 fn generate_company_name_launches_an_ai_company() {
     let _map = house_map();
     for ai in [true, false] {
         let mut company = Record::new(Colours::COLOUR_BLUE);
         company.is_ai = ai;
         company.last_build_coordinate = TileIndex::from_base(5);
-        let s = services(vec![company], 0);
+        let (_pool, s) = services(vec![company], 0);
+        let host = if ai {
+            let host = crate::script_host::openttd_rust_script_host_new(std::ptr::null_mut());
+            // SAFETY: Single-threaded isolated test; cleared before `_pool` drops.
+            unsafe { (*crate::ai::openttd_rust_ai_core()).companies[0].instance = host };
+            host
+        } else {
+            std::ptr::null_mut()
+        };
         generate_company_name(s, record(0));
+        if !host.is_null() {
+            // SAFETY: Cleared and freed once before `_pool` drops and cleans the pool.
+            unsafe {
+                (*crate::ai::openttd_rust_ai_core()).companies[0].instance = std::ptr::null_mut();
+                crate::script_host::openttd_rust_script_host_free(host);
+            }
+        }
         let str = SPECSTR_COMPANY_NAME_START.base() + 7;
         let mut expected = vec![
             // The Dutch generator's name for the town's parts.
@@ -629,7 +642,6 @@ fn engine_livery_scheme_reads_the_cargo_classes() {
     s.capabilities = leak(caps);
     let mut companies = crate::test_kit::TestCompanies::new();
     let c = companies.add(CompanyID::from_base(0), |_| {});
-    s.pool = companies.slot();
     let mut schemes = Vec::new();
     for (kind, misc) in [
         (VehicleType::VEH_SHIP, 0),
@@ -689,13 +701,13 @@ fn engine_livery_walks_the_groups_parents() {
     }
     let mut companies = crate::test_kit::TestCompanies::new();
     let c = companies.add(CompanyID::from_base(0), |_| {});
-    let s = companies.identity(&Services {
+    let s = &Services {
         shared: leak(Shared {
             local_company,
             ..SHARED
         }),
         ..COMPANY_IDENTITY
-    });
+    };
     let groups = TestGroups::new();
     let coloured = Livery {
         in_use: LiveryFlags::from_element(LiveryFlag::Secondary),

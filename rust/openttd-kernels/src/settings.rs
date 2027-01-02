@@ -991,7 +991,7 @@ pub fn set_int_setting_value(sd: &SettingDesc, value: i32, force_newgame: bool) 
     let menu = game_mode() == GameMode::GM_MENU;
     if sd.test(SettingFlag::PerCompany) {
         let local_company = CompanyID::from_base((s.shared.local_company)());
-        if crate::company_base::is_valid_id(s.company, local_company) && !menu {
+        if crate::company_base::is_valid_id(local_company) && !menu {
             let args = CmdChangeCompanySetting {
                 name: sd.name(),
                 value,

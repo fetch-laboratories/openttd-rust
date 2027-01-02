@@ -11,27 +11,9 @@ use super::super::test_codec::{
 use super::*;
 use crate::random_func::{Randomizer, testing::GAME};
 use crate::test_kit::{TestCompanies, leak};
-use std::cell::RefCell;
 
 /// `SLE_FILE_STRINGID`, the file type of a string ID.
 const FILE_STRINGID: u8 = 9;
-
-#[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
-thread_local! {
-    /// The company pool.
-    static COMPANIES: RefCell<TestCompanies> = RefCell::new(TestCompanies::new());
-}
-
-/// `new (company) Company(STR_SV_UNNAMED, is_ai)`.
-extern "C" fn allocate_company(company: CompanyID, is_ai: bool) -> *mut Company {
-    let c = COMPANIES.with_borrow_mut(|companies| {
-        companies.add(company, |c| {
-            c.name_1 = STR_SV_UNNAMED;
-            c.is_ai = is_ai;
-        })
-    });
-    c.record()
-}
 
 extern "C" fn command_post() -> &'static crate::command_post::Services {
     static POST: crate::command_post::Services = crate::command_post::Services {
@@ -49,23 +31,14 @@ extern "C" fn command() -> &'static crate::services::CommandServices {
 }
 
 /// The company table over this thread's pool.
-#[expect(unsafe_code, reason = "reads the thread's leaked identity table")]
 extern "C" fn company_table() -> *const crate::company::Services {
-    leak(crate::company::Services {
-        // SAFETY: The identity table `fixture` leaked for this thread.
-        identity: unsafe { &*crate::test_kit::company_identity() },
-        allocate_company,
-        ..crate::test_tables::COMPANY
-    })
+    &crate::test_tables::COMPANY
 }
 
 /// The codec's services and the shared table over an empty company pool.
-fn fixture(codec: &TestCodec) -> (OpenTTDSaveLoadServices, &'static Services) {
-    COMPANIES.set(TestCompanies::new());
-    crate::test_kit::set_company_identity(
-        COMPANIES
-            .with_borrow(|companies| companies.identity(&crate::test_tables::COMPANY_IDENTITY)),
-    );
+fn fixture(codec: &TestCodec) -> (TestCompanies, OpenTTDSaveLoadServices, &'static Services) {
+    let companies = TestCompanies::new();
+    crate::test_kit::set_company_identity(&crate::test_tables::COMPANY_IDENTITY);
     crate::command_post::bind(command_post());
     let shared = leak(Services {
         company_identity: crate::test_kit::company_identity,
@@ -75,14 +48,14 @@ fn fixture(codec: &TestCodec) -> (OpenTTDSaveLoadServices, &'static Services) {
         shared,
         ..codec.services()
     };
-    (services, shared)
+    (companies, services, shared)
 }
 
 /// The company at `index`.
-#[expect(unsafe_code, reason = "reads a leaked record of the pool")]
+#[expect(unsafe_code, reason = "reads a live record of COMPANY_POOL")]
 fn company(index: u8) -> &'static Company {
-    let record = COMPANIES.with_borrow(|companies| companies.record(CompanyID::from_base(index)));
-    // SAFETY: A company of this test's pool, whose records are leaked.
+    let record = TestCompanies::record_live(CompanyID::from_base(index));
+    // SAFETY: A live company of this test's `COMPANY_POOL`.
     unsafe { record.as_ref() }.expect("a loaded company")
 }
 
@@ -226,7 +199,7 @@ fn old_rows_place_their_liveries_and_skip_the_old_ai() {
         (120, true),
     ] {
         let codec = TestCodec::new(SaveLoadVersion(version));
-        let (services, _) = fixture(&codec);
+        let (_companies, services, _) = fixture(&codec);
         let bytes = array(CH_ARRAY, None, &[&old_row(version, 0x70EA, 0x70E7, is_ai)]);
         let check = |c: &Company| {
             let finances = &c.finances;
@@ -283,7 +256,7 @@ fn strings_load_from_both_allow_lists_and_save() {
     .concat();
     for (version, fields) in [(335, vector), (341, structs)] {
         let codec = TestCodec::new(SaveLoadVersion(version));
-        let (services, _) = fixture(&codec);
+        let (_companies, services, _) = fixture(&codec);
         let bytes = sparse(&fields, &[(3, &list)]);
         let loaded = TestCodec::load_with(&services, &PLYR, &bytes);
         assert_eq!((loaded.status, loaded.unread), (Ok(()), 0));
@@ -291,8 +264,8 @@ fn strings_load_from_both_allow_lists_and_save() {
     }
 
     let codec = TestCodec::new(SaveLoadVersion::SAVEGAME_VERSION);
-    let (services, _) = fixture(&codec);
-    let c = CompanyRef(allocate_company(CompanyID::from_base(0), false));
+    let (mut companies, services, _) = fixture(&codec);
+    let c = companies.add(CompanyID::from_base(0), |c| c.name_1 = STR_SV_UNNAMED);
     c.set_name(ByteSpan::of(b"Company"));
     c.set_president_name(ByteSpan::of(b"President"));
     assert!(c.allow_list_add(b"beta") && c.allow_list_add(b"alpha"));
@@ -302,12 +275,13 @@ fn strings_load_from_both_allow_lists_and_save() {
     });
     let (status, saved) = TestCodec::save_with(&services, &PLYR);
     assert_eq!(status, Ok(()));
+    drop(companies);
     let known = b"default/face3";
     let at = saved.windows(known.len()).position(|w| w == known).unwrap();
     let mut unknown = saved.clone();
     unknown[at] = b'D';
     for (saved, label) in [(saved, &known[..]), (unknown, b"")] {
-        let (services, _) = fixture(&codec);
+        let (_companies, services, _) = fixture(&codec);
         let loaded = TestCodec::load_with(&services, &PLYR, &saved[4..]);
         assert_eq!((loaded.status, loaded.unread), (Ok(()), 0));
         let c = company(0);
@@ -326,7 +300,7 @@ fn strings_load_from_both_allow_lists_and_save() {
 fn load_check_replaces_unavailable_names() {
     load_check_companies_clear();
     let codec = TestCodec::new(SaveLoadVersion(83));
-    let (services, _) = fixture(&codec);
+    let (companies, services, _) = fixture(&codec);
     let bytes = array(
         CH_ARRAY,
         None,
@@ -342,11 +316,23 @@ fn load_check_replaces_unavailable_names() {
             STR_GAME_SAVELOAD_NOT_AVAILABLE
         )
     );
+    drop(companies);
     drop(codec);
     load_check_companies_clear();
 
     let codec = TestCodec::new(SaveLoadVersion::SAVEGAME_VERSION);
-    let (services, _) = fixture(&codec);
+    let _ai = crate::ai::tests::Fixture::new();
+    let live_id = CompanyID::from_base(2);
+    let live_host = crate::ai::tests::company(2, true);
+    crate::command_post::bind(command_post());
+    let shared = leak(Services {
+        company_identity: crate::test_kit::company_identity,
+        ..crate::test_tables::SHARED
+    });
+    let services = OpenTTDSaveLoadServices {
+        shared,
+        ..codec.services()
+    };
     let fields = [field(FILE_STRINGID, b"name_1"), field(FILE_STRING, b"name")].concat();
     let row =
         |name_1: u16, name: &[u8]| [&name_1.to_be_bytes()[..], &gamma(name.len()), name].concat();
@@ -386,6 +372,8 @@ fn load_check_replaces_unavailable_names() {
     );
     load_check_companies_clear();
     assert!(previewed().is_empty());
+    assert!(crate::company_base::is_valid_id(live_id));
+    assert_eq!(crate::ai::instance(live_id), live_host);
 }
 
 /// `CompanyID(index)` narrows the array index to 8 bits before the pool sees it: an index from
@@ -402,7 +390,7 @@ fn plyr_indices_narrow_then_meet_the_pools_checks() {
         (255, "Company index 255 out of range (15)"),
         (0x100, "Company index 0 already in use"),
     ] {
-        let (services, _) = fixture(&codec);
+        let (_companies, services, _) = fixture(&codec);
         let rows: [(usize, &[u8]); 2] = [(0, &[0, 0, 0, 1]), (index, &[0, 0, 0, 2])];
         let Loaded {
             status, error: e, ..
@@ -426,7 +414,7 @@ fn plyr_indices_narrow_then_meet_the_pools_checks() {
 fn loaded_faces_get_their_styles() {
     let codec = TestCodec::new(SaveLoadVersion(48));
     let add = |id: u8, style: u32, bits: u32, label: &'static [u8]| {
-        let c = CompanyRef(allocate_company(CompanyID::from_base(id), false));
+        let c = TestCompanies::set_live(CompanyID::from_base(id), |c| c.name_1 = STR_SV_UNNAMED);
         c.edit_face(|face| {
             *face = CompanyManagerFace {
                 style,
@@ -440,20 +428,22 @@ fn loaded_faces_get_their_styles() {
         (face.style, face.bits, face.label())
     };
 
-    let (_, shared) = fixture(&codec);
+    let (companies, _, shared) = fixture(&codec);
     add(0, 0, 0x8000_0000, b"");
     crate::afterload::company_faces(shared);
     let converted = convert_from_old_company_manager_face(0x8000_0000);
     assert_eq!(face(0), (1, converted.bits, &b"default/face2"[..]));
 
+    drop(companies);
     crate::saveload::set_version(SaveLoadVersion(354));
-    let (_, shared) = fixture(&codec);
+    let (companies, _, shared) = fixture(&codec);
     add(0, 0, 0x8000_0002, b"");
     crate::afterload::company_faces(shared);
     assert_eq!(face(0), (2, 0x8000_0002, &b"default/face3"[..]));
 
+    drop(companies);
     crate::saveload::set_version(SaveLoadVersion::SLV_FACE_STYLES);
-    let (_, shared) = fixture(&codec);
+    let (_companies, _, shared) = fixture(&codec);
     add(0, 0, 5, b"");
     add(1, 3, 0x10, get_company_manager_face_spec(1).unwrap().label);
     add(2, 0, 5, b"");

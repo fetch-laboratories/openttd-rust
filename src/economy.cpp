@@ -101,7 +101,6 @@ Money GetPrice(Price index, uint cost_factor, const GRFFile *grf_file, int shift
  * NewGRF sprite-group resolution cannot reenter these owners or execute commands.
  * No exception crosses Rust; allocation/debug/UI failures terminate here. */
 static const OpenTTDCargoServices _cargo_services = {
-	.finance = &GetRustCompanyFinanceServices(),
 	.resolver = &GetIndustryResolverServices(),
 	.shared = &GetRustSharedServices(),
 	.subsidies = RustSubsidyServices,

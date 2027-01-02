@@ -50,6 +50,7 @@ struct Delivery {
     services: &'static Services,
     front: VehicleRef,
     station: *mut BaseStation,
+    _companies: crate::test_kit::TestCompanies,
     _industries: TestIndustries,
     _towns: TestTowns,
     _registry: crate::cargo_registry::TestCargoRegistry,
@@ -94,12 +95,9 @@ impl Delivery {
         // SAFETY: The table and the tables it names live past the context.
         let ctx = unsafe { crate::station::Ctx::new(&raw const catchment) };
         crate::station::add_industry_to_deliver(station, near, SIGN, &ctx);
-        let companies = crate::test_kit::TestCompanies::new().leak();
+        let mut companies = crate::test_kit::TestCompanies::new();
         companies.add(COMPANY, |_| {});
         let services = leak(Services {
-            finance: leak(crate::company::FinanceServices {
-                pool: companies.slot(),
-            }),
             resolver: leak(crate::industry::resolver::ResolverServices {
                 shared,
                 ..INDUSTRY_RESOLVER
@@ -119,6 +117,7 @@ impl Delivery {
             services,
             front,
             station,
+            _companies: companies,
             _industries: industries,
             _towns: towns,
             _registry: registry,

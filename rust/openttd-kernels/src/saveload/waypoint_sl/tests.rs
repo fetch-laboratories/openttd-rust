@@ -10,10 +10,10 @@ use super::super::{SL_STATUS_CORRUPT, SaveLoadAction};
 use super::*;
 use crate::map_func::fixture::{TestMap, statics};
 use crate::order_type::{DestinationID, OrderListID};
-use crate::orders::{NativeOrderList, Order, OrderList, OrderListRef, openttd_rust_order_list_new};
+use crate::orders::{Order, OrderListRef, fixture::TestOrderLists};
 use crate::raw_field::write_field;
 use crate::settings_type::settings_game;
-use crate::test_kit::{TestPool, TestStations, leak};
+use crate::test_kit::{TestStations, leak};
 use crate::town::record::fixture::TestTowns;
 use crate::vehicle::VehicleRef;
 use crate::vehicle_type::VehicleID;
@@ -169,7 +169,7 @@ fn waypoint_order() -> Order {
 #[expect(unsafe_code, reason = "links the fixture's order lists")]
 fn old_rail_waypoints_become_waypoints() {
     let fixture = Fixture::new();
-    let mut lists: TestPool<OrderListID, OrderList, NativeOrderList> = TestPool::new(8);
+    let lists = TestOrderLists::new();
     let mut consists: Vec<(VehicleRef, OrderListRef)> = Vec::new();
     for (index, kind) in [VehicleType::VEH_TRAIN, VehicleType::VEH_SHIP]
         .into_iter()
@@ -179,23 +179,14 @@ fn old_rail_waypoints_become_waypoints() {
         let v = new_vehicle_at(fixture.vehicles.scheduler, kind, id).unwrap();
         // SAFETY: The new vehicle's order, which nothing else reaches.
         unsafe { *v.current_order_pointer() = waypoint_order() };
-        let record = openttd_rust_order_list_new(id.base() as u16);
-        write_field!(record, first_shared, v.0.as_ptr());
-        lists.insert(index, std::ptr::without_provenance_mut(index + 1), record);
-        let list = OrderListRef::of(record);
+        let list = lists.add_at(OrderListID::from_base(id.base() as u16));
+        write_field!(list.record(), first_shared, v.0.as_ptr());
         list.orders().push_back(waypoint_order());
         consists.push((v, list));
     }
-    let orders = Leaves {
-        pool: lists.descriptor_slot(),
-        ..crate::test_tables::ORDERS
-    };
 
     assert_eq!(fixture.load(&[(10, 3), (11, 3)]).status, Ok(()));
-    assert_eq!(
-        move_waypoints_to_base_stations(fixture.shared, &orders),
-        Ok(())
-    );
+    assert_eq!(move_waypoints_to_base_stations(fixture.shared), Ok(()));
 
     let w = World::new(fixture.shared);
     for (index, tile, axis) in [(1, 10, 1), (2, 20, 0)] {
@@ -234,14 +225,10 @@ fn old_rail_waypoints_become_waypoints() {
 fn a_missing_tile_keeps_the_old_waypoints_and_a_missing_town_clears_them() {
     let mut fixture = Fixture::new();
     fixture.map.set_m2(TileIndex::from_base(20), 9);
-    let lists: TestPool<OrderListID, OrderList, NativeOrderList> = TestPool::new(8);
-    let orders = Leaves {
-        pool: lists.descriptor_slot(),
-        ..crate::test_tables::ORDERS
-    };
+    let _lists = TestOrderLists::new();
     assert_eq!(fixture.load(&[(10, 3), (11, 3)]).status, Ok(()));
     assert_eq!(
-        move_waypoints_to_base_stations(fixture.shared, &orders),
+        move_waypoints_to_base_stations(fixture.shared),
         Err(Failure::Corrupt(c"Waypoint with invalid tile"))
     );
     assert_eq!(with_old_waypoints(|list| list.len()), 2);

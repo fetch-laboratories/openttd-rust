@@ -65,14 +65,14 @@ pub fn local_company(s: &Services) -> CompanyID {
 /// of vehicles of the type, for a company that exists.
 #[must_use]
 pub fn company_service_interval(company: CompanyID, r#type: VehicleType) -> i32 {
-    let company = CompanyRef::get(crate::services_assert::shared(), company);
+    let company = CompanyRef::get(company);
     crate::company::company_service_interval(Some(company), r#type)
 }
 
 /// `Company::Get(company)->settings.vehicle.servint_ispercent`, for a company that exists.
 #[must_use]
 pub fn company_service_interval_is_percent(company: CompanyID) -> bool {
-    let company = CompanyRef::get(crate::services_assert::shared(), company);
+    let company = CompanyRef::get(company);
     TransactionServices::interval_is_percent_of(company)
 }
 
@@ -93,8 +93,8 @@ pub fn get_company_palette(company: CompanyID) -> PaletteID {
 
 /// `GetDrawStringCompanyColour` (`company_cmd.cpp`): get the colour for `DrawString`-subroutines
 /// which matches the colour of the company.
-pub(crate) fn get_draw_string_company_colour(s: &Services, company: CompanyID) -> TextColour {
-    let colour = if crate::company_base::is_valid_id(s, company) {
+pub(crate) fn get_draw_string_company_colour(_s: &Services, company: CompanyID) -> TextColour {
+    let colour = if crate::company_base::is_valid_id(company) {
         company_colour(company)
     } else {
         Colours::COLOUR_WHITE
@@ -165,7 +165,7 @@ pub fn get_params_for_owned_by(
         ];
     }
 
-    if !crate::company_base::is_valid_id(s, owner) {
+    if !crate::company_base::is_valid_id(owner) {
         return [Integer(STR_COMPANY_SOMEONE.base().into()), Empty];
     }
 
@@ -334,7 +334,7 @@ mod tests {
         crate::services_assert::isolate_test!(isolate_test_record);
         let _map = crate::map_func::fixture::TestMap::new(6, 6);
         crate::services_assert::bind_test_services(&crate::test_tables::SHARED, true);
-        valid_companies(&[3, 6]);
+        let _companies = valid_companies(&[3, 6]);
         let shared = Services {
             company_identity,
             ..crate::test_tables::SHARED
