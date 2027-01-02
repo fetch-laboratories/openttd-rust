@@ -34,7 +34,7 @@
 //!   `HouseAnimationBase`.
 //! - `spatial`: simulation town kd-tree index (`GameState<Kdtree<TownID>>`).
 //!
-//! `Leaves` runs the commands with which towns build bridges and tunnels, and gives the house table.
+//! `Leaves` gives the house table.
 //! Every entry is serialized by the game-state mutex; views of the counts end before any vector resize,
 //! the `OnceCell` cache inside `Engine<'_>` is entry-local, and commands and `NewGRF` callbacks run
 //! directly only after all borrows of a record end.
@@ -863,7 +863,6 @@ pub(crate) unsafe fn check_for_town_rating(
 crate::abi::service_table! {
     fn abi_service_table;
     /// The town table.
-    #[derive(Clone, Copy)]
     "OpenTTDTownLeaves" ["town"] => pub struct Leaves {
         /// The house table.
         pub houses: *const house::HouseServices,

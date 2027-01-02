@@ -54,24 +54,25 @@ const fn cmd_flags(flags: &[CommandFlag]) -> CommandFlags {
 /// The [`Entry`] of each command row.
 macro_rules! entries {
     ($(($args:ty, $name:literal, $flags:expr, $type:expr),)+) => {
-        [$({
-            const FLAGS: CommandFlags = cmd_flags($flags);
-            const {
-                assert!(FLAGS.test(CommandFlag::Location) == <$args as PackCommand>::LOCATION);
-            }
-            Entry {
-                cmd: <$args as PackCommand>::CMD,
-                name: $name,
-                flags: FLAGS,
-                r#type: $type,
-                args: <$args as UnpackCommand<'_>>::TYPES,
-                results: <<$args as PackCommand>::Results as CommandResults>::TYPES,
-                visit: |data, visit| {
-                    let args = <$args as UnpackCommand<'_>>::unpack(&mut EndianBufferReader::new(data));
-                    visit(&mut Posting::new(args));
-                },
-            }
+        [$(Entry {
+            cmd: <$args as PackCommand>::CMD,
+            name: $name,
+            flags: cmd_flags($flags),
+            r#type: $type,
+            args: <$args as UnpackCommand<'_>>::TYPES,
+            results: <<$args as PackCommand>::Results as CommandResults>::TYPES,
+            visit: |data, visit| {
+                let args = <$args as UnpackCommand<'_>>::unpack(&mut EndianBufferReader::new(data));
+                visit(&mut Posting::new(args));
+            },
         }),+]
+    };
+}
+
+/// The `PackCommand::LOCATION` flag of each command row, in `CMD_*` order.
+macro_rules! locations {
+    ($(($args:ty, $_name:literal, $_flags:expr, $_type:expr),)+) => {
+        [$(<$args as PackCommand>::LOCATION),+]
     };
 }
 
@@ -977,9 +978,11 @@ pub(crate) use every_command;
 static ENTRIES: [Entry; Commands::CMD_END.to_underlying() as usize] = every_command!(entries);
 
 const _: () = {
+    let locations: [bool; Commands::CMD_END.to_underlying() as usize] = every_command!(locations);
     let mut index = 0;
     while index < ENTRIES.len() {
         assert!(ENTRIES[index].cmd.to_underlying() as usize == index);
+        assert!(ENTRIES[index].flags.test(CommandFlag::Location) == locations[index]);
         index += 1;
     }
 };

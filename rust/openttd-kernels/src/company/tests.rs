@@ -2633,7 +2633,6 @@ mod evidence_tests {
             company: post_company,
             shared,
             cost: &crate::test_kit::FAKE_COMMAND_COSTS,
-            ..COMMANDS
         }));
         crate::command_post::bind(leak(crate::command_post::Services {
             command,

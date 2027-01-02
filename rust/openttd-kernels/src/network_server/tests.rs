@@ -116,7 +116,6 @@ extern "C" fn command() -> &'static crate::services::CommandServices {
         finance: company_table.finance,
         landscape_commands,
         shared: company_table.shared,
-        ..tt::COMMANDS
     })
 }
 /// The tables that a command's change of tile owners names, which no command here makes.
