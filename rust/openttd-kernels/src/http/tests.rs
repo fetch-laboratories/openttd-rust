@@ -294,9 +294,11 @@ fn a_short_body_fails_after_the_received_bytes() {
     isolate_test!(isolate_test_record);
     initialize();
     let (port, _) = server();
+    // libcurl rejects a truncated Content-Length body (`CURLE_PARTIAL_FILE`); WinHTTP reports EOF
+    // (`WinHttpQueryDataAvailable` -> 0 bytes) as completion in OpenTTD 15.3's `http_winhttp.cpp`.
     assert_eq!(
         transfer(port, "/short", b""),
-        (false, b"0123456789".to_vec())
+        (cfg!(windows), b"0123456789".to_vec())
     );
     network_http_uninitialize();
 }
@@ -465,7 +467,6 @@ fn stall_content_callbacks() -> &'static crate::network_content::ContentWindowCa
 /// transfers healthy afterwards (replaces retired content `123` stall+cancel probe; runs without
 /// `zlib`).
 #[test]
-#[expect(unsafe_code, reason = "sets test env vars in isolated child process")]
 fn a_stalled_content_http_download_reports_progress_failure_and_recovers() {
     use crate::fileio_func::fixture::{TestSearchPaths, set_autodownload_dir};
     use crate::network_content::{
@@ -501,17 +502,14 @@ fn a_stalled_content_http_download_reports_progress_failure_and_recovers() {
     let mirror_listener = TcpListener::bind("127.0.0.1:0").expect("mirror listener");
     let mirror_port = mirror_listener.local_addr().unwrap().port();
 
-    // SAFETY: Isolated single-threaded child process before spawning test server threads.
-    unsafe {
-        std::env::set_var(
-            "OTTD_CONTENT_SERVER_CS",
-            format!("127.0.0.1:{content_port}"),
-        );
-        std::env::set_var(
-            "OTTD_CONTENT_MIRROR_URI",
-            format!("http://127.0.0.1:{mirror_port}/mirror"),
-        );
-    }
+    crate::network_config::tests::set(
+        "OTTD_CONTENT_SERVER_CS",
+        Some(&format!("127.0.0.1:{content_port}")),
+    );
+    crate::network_config::tests::set(
+        "OTTD_CONTENT_MIRROR_URI",
+        Some(&format!("http://127.0.0.1:{mirror_port}/mirror")),
+    );
 
     let fallback_requested = Arc::new(AtomicBool::new(false));
     spawn_stall_content_server(content_listener, Arc::clone(&fallback_requested));

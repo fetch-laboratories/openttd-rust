@@ -611,10 +611,7 @@ fn assert_extid_pointer_stability_sounds_and_fallback_cancel(
 /// state transitions, external-ID requests (moved vs kept stubs), in-place `ContentInfo` pointer
 /// stability across re-fetch, upgrade detection, TCP fallback mid-stream cancel, and `clear()`.
 #[test]
-#[expect(
-    unsafe_code,
-    reason = "sets test env var and reads ContentInfo callback pointers"
-)]
+#[expect(unsafe_code, reason = "reads ContentInfo callback pointers")]
 fn content_client_callbacks_selection_dependency_tree_extid_and_pointer_stability() {
     isolate_test!(isolate_test_record);
 
@@ -696,13 +693,10 @@ fn content_client_callbacks_selection_dependency_tree_extid_and_pointer_stabilit
     add_window_callback(window, cbs);
 
     // 1. Connecting to a refused port emits `on_connect(false)`.
-    // SAFETY: Isolated child process; no resolver thread is running.
-    unsafe {
-        std::env::set_var(
-            "OTTD_CONTENT_SERVER_CS",
-            format!("127.0.0.1:{refused_port}"),
-        );
-    }
+    crate::network_config::tests::set(
+        "OTTD_CONTENT_SERVER_CS",
+        Some(&format!("127.0.0.1:{refused_port}")),
+    );
     connect();
     wait_for_event(events, "connect(false)", &|ev| {
         ev.contains(&Event::Connect(false))
@@ -710,10 +704,10 @@ fn content_client_callbacks_selection_dependency_tree_extid_and_pointer_stabilit
     pump_content();
 
     // 2. Switch to live loopback content server and request AI list.
-    // SAFETY: Isolated child process; no resolver thread is running.
-    unsafe {
-        std::env::set_var("OTTD_CONTENT_SERVER_CS", format!("127.0.0.1:{server_port}"));
-    }
+    crate::network_config::tests::set(
+        "OTTD_CONTENT_SERVER_CS",
+        Some(&format!("127.0.0.1:{server_port}")),
+    );
     events.lock().unwrap().clear();
     request_content_list_type(ContentType::CONTENT_TYPE_AI);
     wait_for_event(events, "4 AI infos", &|ev| {

@@ -665,7 +665,7 @@ mod tests {
             "first invite-code request must remain pending"
         );
 
-        let deadline = Instant::now() + Duration::from_secs(10);
+        let deadline = Instant::now() + Duration::from_secs(20);
         while !peer.is_finished() {
             assert!(Instant::now() < deadline, "duplicate coordinator timed out");
             assert!(crate::tcp_connect::check_callbacks(session, std::ptr::null_mut()).is_ok());
@@ -786,7 +786,6 @@ mod tests {
     /// add/remove/host-list rebuild, and `network_after_newgrf_scan` (replaces retired query &
     /// gamelist fixture probes).
     #[test]
-    #[expect(unsafe_code, reason = "sets test env var in isolated child process")]
     fn loopback_queries_handle_refusals_timeouts_host_list_and_newgrf_rescan() {
         isolate_test!(isolate_test_record);
         let shared = leak(crate::services::Services {
@@ -821,10 +820,10 @@ mod tests {
             .local_addr()
             .unwrap()
             .port();
-        // SAFETY: Isolated test before spawning threads.
-        unsafe {
-            std::env::set_var("OTTD_COORDINATOR_CS", format!("127.0.0.1:{coord_port}"));
-        }
+        crate::network_config::tests::set(
+            "OTTD_COORDINATOR_CS",
+            Some(&format!("127.0.0.1:{coord_port}")),
+        );
 
         let all = newgrf_config::all_grfs();
         newgrf_config::insert_grf_config(

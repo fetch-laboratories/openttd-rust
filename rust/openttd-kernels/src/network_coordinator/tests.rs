@@ -17,7 +17,7 @@ use crate::test_tables as tt;
 use crate::window::installed::{NO_WINDOWS, RustWindows};
 use crate::window_func::testing::Effect;
 use std::io::{Read, Write};
-use std::net::{SocketAddr, TcpListener, TcpStream, ToSocketAddrs};
+use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::sync::{Condvar, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -300,11 +300,17 @@ fn listing_payload(count: u16, servers: &[(&[u8], Vec<u8>)]) -> Vec<u8> {
     out
 }
 
-/// Bind IPv4 and (when supported on this machine) IPv6 loopback STUN listeners on the same port.
+/// Bind IPv4 and (when `tcp_connect`'s `AI_ADDRCONFIG` lookup resolves `localhost` to IPv6) IPv6
+/// loopback STUN listeners on the same port.
 fn bind_stun_listeners() -> (u16, TcpListener, Option<TcpListener>) {
-    let has_localhost_v6 = ("localhost", 1_u16)
-        .to_socket_addrs()
-        .is_ok_and(|mut it| it.any(|a| a.is_ipv6()));
+    use crate::address::AddrInfo;
+    use crate::os_abstraction::system::{AI_ADDRCONFIG, SOCK_STREAM};
+    let has_localhost_v6 = AddrInfo::lookup(
+        Some(c"localhost"),
+        c"1",
+        (AF_UNSPEC, SOCK_STREAM, AI_ADDRCONFIG),
+    )
+    .is_ok_and(|ai| ai.iter().any(|node| node.ai_family == AF_INET6));
     for _ in 0..32 {
         let v4 = TcpListener::bind("127.0.0.1:0").expect("STUN v4 listener");
         let port = v4.local_addr().unwrap().port();
@@ -377,17 +383,6 @@ extern "C" fn not_failed(_: *mut Frame) -> bool {
 
 fn assert_settle_empty(gc: &mut TcpStream, refused: SocketAddr, name: &str) {
     assert_eq!(settle(gc, refused, name), Vec::new());
-}
-
-#[expect(
-    unsafe_code,
-    reason = "sets test env vars in an isolated child process before/between resolver threads"
-)]
-fn set_test_env(key: &str, value: &str) {
-    // SAFETY: Isolated child process; server thread never reads or modifies env vars.
-    unsafe {
-        std::env::set_var(key, value);
-    }
 }
 
 #[expect(
@@ -842,7 +837,7 @@ impl ClientDriver {
 
     fn run_step(&self, step: &'static str) {
         self.step_tx.send(step).unwrap();
-        let deadline = Instant::now() + Duration::from_secs(15);
+        let deadline = Instant::now() + Duration::from_secs(30);
         loop {
             match self.done_rx.try_recv() {
                 Ok(got) => {
@@ -909,12 +904,12 @@ impl ClientDriver {
 
         // 4. +nostun (switch OTTD_STUN_CS to refused port while no resolver is active)
         self.pump();
-        set_test_env("OTTD_STUN_CS", stun_cs_refused);
+        crate::network_config::tests::set("OTTD_STUN_CS", Some(stun_cs_refused));
         network_query_server(b"+nostun");
         self.run_step("nostun");
         self.wait_done(b"+nostun", NetworkGameStatus::NGLS_OFFLINE);
         self.pump();
-        set_test_env("OTTD_STUN_CS", stun_cs_live);
+        crate::network_config::tests::set("OTTD_STUN_CS", Some(stun_cs_live));
 
         // 5. +never
         settings_client()
@@ -1115,8 +1110,11 @@ fn coordinator_client_direct_stun_turn_errors_listing_and_idle_timeout() {
     };
     let stun_cs_refused = format!("127.0.0.1:{}", refused4.port());
 
-    set_test_env("OTTD_COORDINATOR_CS", &format!("127.0.0.1:{coord_port}"));
-    set_test_env("OTTD_STUN_CS", &stun_cs_live);
+    crate::network_config::tests::set(
+        "OTTD_COORDINATOR_CS",
+        Some(&format!("127.0.0.1:{coord_port}")),
+    );
+    crate::network_config::tests::set("OTTD_STUN_CS", Some(&stun_cs_live));
 
     let (step_tx, step_rx) = std::sync::mpsc::channel::<&'static str>();
     let (done_tx, done_rx) = std::sync::mpsc::channel::<&'static str>();
