@@ -326,14 +326,16 @@ fn goal_destinations_questions_answers_and_story_buttons_enforce_boundaries() {
     let c1_page = TestObjectives::add_page(CompanyID::from_base(1));
     assert_goal_destinations(&s, global_page, c0_page, c1_page, text);
     assert_goal_questions(&s, text);
+    assert_story_element_boundaries(&s, global_page, c0_page, text);
     assert_story_page_buttons(&s, c0_page, text);
 
     set_networking(saved_net.0);
     set_network_server(saved_net.1);
 }
 
-/// Helper: check the goal destination matrix including high-word truncation guards and story page
-/// visibility.
+/// Helper: check the goal destination matrix on BOTH `CmdCreateGoal` (test & execute, invalid
+/// return ID, test-mode nonallocation, stored destination) and `CmdSetGoalDestination`, plus
+/// empty-text and private-page visibility guards.
 fn assert_goal_destinations(
     s: &super::Services,
     global_page: crate::story_base::StoryPageRef,
@@ -341,14 +343,20 @@ fn assert_goal_destinations(
     c1_page: crate::story_base::StoryPageRef,
     text: crate::services::ByteSpan,
 ) {
+    use crate::goal_base::{GOAL_POOL, GoalRef};
+    use crate::goal_type::GoalID;
+
     let exec = DoCommandFlags::from_element(DoCommandFlag::Execute);
-    let cmd = super::CmdCreateGoal {
-        company: CompanyID::Invalid,
-        r#type: GoalType::GT_NONE,
-        dest: 0,
-        text,
-    };
-    let (ok, goal) = super::cmd_create_goal(s, exec, cmd);
+    let (ok, goal) = super::cmd_create_goal(
+        s,
+        exec,
+        super::CmdCreateGoal {
+            company: CompanyID::Invalid,
+            r#type: GoalType::GT_NONE,
+            dest: 0,
+            text,
+        },
+    );
     assert!(ok);
     let global_id = u32::from(global_page.index().base());
     for (r#type, valid) in [
@@ -367,21 +375,64 @@ fn assert_goal_destinations(
             (valid + 0x1_0000, false),
         ] {
             for flags in [DoCommandFlags::EMPTY, exec] {
+                let count_before = GOAL_POOL.num_items();
+                let (created, created_id) = super::cmd_create_goal(
+                    s,
+                    flags,
+                    super::CmdCreateGoal {
+                        company: CompanyID::Invalid,
+                        r#type,
+                        dest,
+                        text,
+                    },
+                );
+                assert_eq!(created, expected, "create type={type:?} dest={dest:#x}");
+                if !expected || flags == DoCommandFlags::EMPTY {
+                    assert_eq!(created_id, GoalID::Invalid);
+                    assert_eq!(GOAL_POOL.num_items(), count_before);
+                } else {
+                    let rec = GoalRef::get_if_valid(created_id).unwrap();
+                    assert_eq!((rec.r#type(), rec.dst()), (r#type, dest));
+                    assert!(super::cmd_remove_goal(
+                        exec,
+                        super::CmdRemoveGoal { goal: created_id }
+                    ));
+                }
                 let set = super::CmdSetGoalDestination { goal, r#type, dest };
                 assert_eq!(super::cmd_set_goal_destination(s, flags, set), expected);
             }
         }
     }
+
     let (c0_id, c1_id) = (
         u32::from(c0_page.index().base()),
         u32::from(c1_page.index().base()),
     );
-    assert!(!super::is_valid_goal_destination(
-        s,
-        CompanyID::Invalid,
-        GoalType::GT_STORY_PAGE,
-        c0_id
-    ));
+    // Empty text, global goal -> private story page, and wrong-company story page all rejected.
+    for (company, dest, body) in [
+        (CompanyID::Invalid, 0_u32, crate::services::ByteSpan::EMPTY),
+        (CompanyID::Invalid, c0_id, text),
+        (CompanyID::from_base(0), c1_id, text),
+    ] {
+        let r#type = if body.size == 0 {
+            GoalType::GT_NONE
+        } else {
+            GoalType::GT_STORY_PAGE
+        };
+        assert_eq!(
+            super::cmd_create_goal(
+                s,
+                exec,
+                super::CmdCreateGoal {
+                    company,
+                    r#type,
+                    dest,
+                    text: body,
+                },
+            ),
+            (false, GoalID::Invalid)
+        );
+    }
     assert!(super::is_valid_goal_destination(
         s,
         CompanyID::from_base(0),
@@ -394,18 +445,15 @@ fn assert_goal_destinations(
         GoalType::GT_STORY_PAGE,
         c0_id
     ));
-    assert!(!super::is_valid_goal_destination(
-        s,
-        CompanyID::from_base(0),
-        GoalType::GT_STORY_PAGE,
-        c1_id
-    ));
 }
 
-/// Helper: check `CmdGoalQuestion` missing-client rules and `CmdGoalQuestionAnswer` boundary/gating.
+/// Helper: check `CmdGoalQuestion` missing-client rules and `CmdGoalQuestionAnswer` test-mode,
+/// invalid button, local/client/server/remote/deity window-close and event payloads.
 fn assert_goal_questions(s: &super::Services, text: crate::services::ByteSpan) {
     use crate::network::{set_network_server, set_networking};
     use crate::script_event::ScriptEventType;
+    use crate::window_func::testing::{Effect, take as take_window_effects};
+    use crate::window_type::{WindowClass, WindowNumber};
 
     let exec = DoCommandFlags::from_element(DoCommandFlag::Execute);
     set_networking(true);
@@ -423,37 +471,204 @@ fn assert_goal_questions(s: &super::Services, text: crate::services::ByteSpan) {
     assert!(super::cmd_goal_question(s, exec, q_cmd));
     assert_eq!(GOAL_QUESTIONS_SHOWN.get(), 0);
 
+    let closed_question = |effects: Vec<Effect>, unique_id: u16| {
+        effects.iter().any(|e| {
+            matches!(
+                e,
+                Effect::CloseWindowById(cls, num, true, 0)
+                    if *cls == WindowClass::WC_GOAL_QUESTION
+                        && *num == WindowNumber::from_base(i32::from(unique_id))
+            )
+        })
+    };
+
     crate::company_func::set_current_company(CompanyID::from_base(0));
     LOCAL_COMPANY.set(0);
-    let ans = |button| super::CmdGoalQuestionAnswer {
-        uniqueid: 9,
-        button,
-    };
-    assert!(!super::cmd_goal_question_answer(s, exec, ans(18)));
-    for (net, srv, expect_event) in [
-        (false, false, true),
-        (true, false, false),
-        (true, true, true),
+    let ans = |uniqueid, button| super::CmdGoalQuestionAnswer { uniqueid, button };
+    assert!(!super::cmd_goal_question_answer(s, exec, ans(42, 18)));
+
+    // Test mode succeeds with no event and no window close.
+    RECORDED_EVENTS.with_borrow_mut(Vec::clear);
+    take_window_effects();
+    assert!(super::cmd_goal_question_answer(
+        s,
+        DoCommandFlags::EMPTY,
+        ans(42, 0)
+    ));
+    assert!(RECORDED_EVENTS.with_borrow(Vec::is_empty));
+    assert!(!closed_question(take_window_effects(), 42));
+
+    // Local standalone, client (matching local), server, remote client (non-matching local), deity.
+    for (actor, local, net, srv, uid, btn, expect_event, expect_close) in [
+        (
+            CompanyID::from_base(0),
+            0_u8,
+            false,
+            false,
+            42_u16,
+            17_u8,
+            true,
+            false,
+        ),
+        (CompanyID::from_base(0), 0, true, false, 43, 0, false, true),
+        (CompanyID::from_base(0), 0, true, true, 44, 1, true, true),
+        (
+            CompanyID::from_base(0),
+            CompanyID::Invalid.base(),
+            true,
+            false,
+            47,
+            2,
+            true,
+            false,
+        ),
+        (CompanyID::OWNER_DEITY, 0, false, false, 45, 1, false, true),
     ] {
+        crate::company_func::set_current_company(actor);
+        LOCAL_COMPANY.set(local);
         set_networking(net);
         set_network_server(srv);
         RECORDED_EVENTS.with_borrow_mut(Vec::clear);
-        assert!(super::cmd_goal_question_answer(s, exec, ans(17)));
+        take_window_effects();
+        assert!(super::cmd_goal_question_answer(s, exec, ans(uid, btn)));
         let events = RECORDED_EVENTS.with_borrow_mut(std::mem::take);
-        assert_eq!(
-            events.len(),
-            usize::from(expect_event),
-            "net={net} srv={srv}"
-        );
+        assert_eq!(events.len(), usize::from(expect_event), "uid={uid}");
         if expect_event {
-            assert_eq!(events[0].r#type, ScriptEventType::ET_GOAL_QUESTION_ANSWER);
-            assert_eq!((events[0].unique_id, events[0].button), (9, 1 << 17));
+            assert_eq!(
+                (
+                    events[0].r#type,
+                    events[0].company,
+                    events[0].unique_id,
+                    events[0].button
+                ),
+                (
+                    ScriptEventType::ET_GOAL_QUESTION_ANSWER,
+                    actor.base(),
+                    uid,
+                    1_u32 << btn
+                )
+            );
         }
+        assert_eq!(
+            closed_question(take_window_effects(), uid),
+            expect_close,
+            "uid={uid} close"
+        );
     }
 }
 
-/// Helper: verify `CmdStoryPageButton` validation and script-event payloads across push, tile,
-/// vehicle, wrong company, and non-button elements.
+/// Helper: verify story element creation/update boundaries (private-goal refusal, invalid
+/// kind/ref matrix, invalid-location update).
+fn assert_story_element_boundaries(
+    s: &super::Services,
+    global_page: crate::story_base::StoryPageRef,
+    c0_page: crate::story_base::StoryPageRef,
+    text: crate::services::ByteSpan,
+) {
+    use crate::story_base::{StoryPageElementRef, StoryPageElementType};
+    use crate::story_type::StoryPageElementID;
+    use crate::tile_type::TileIndex;
+
+    let exec = DoCommandFlags::from_element(DoCommandFlag::Execute);
+    crate::company_func::set_current_company(CompanyID::OWNER_DEITY);
+    let (g_ok, private_goal) = super::cmd_create_goal(
+        s,
+        exec,
+        super::CmdCreateGoal {
+            company: CompanyID::from_base(0),
+            r#type: GoalType::GT_STORY_PAGE,
+            dest: u32::from(c0_page.index().base()),
+            text,
+        },
+    );
+    assert!(g_ok);
+    // Private goal refused on global story page (`objectives-console.cpp:200`).
+    assert_eq!(
+        super::cmd_create_story_page_element(
+            s,
+            exec,
+            super::CmdCreateStoryPageElement {
+                tile: TileIndex::from_base(10),
+                page_id: global_page.index(),
+                r#type: StoryPageElementType::SPET_GOAL,
+                reference: u32::from(private_goal.base()),
+                text: crate::services::ByteSpan::EMPTY,
+            },
+        ),
+        (false, StoryPageElementID::Invalid)
+    );
+    // Create-time invalid matrix (`objectives-console.cpp:201-203`): covers colour, flags, cursor,
+    // vehicle type, empty text, invalid tile, and GoalID truncation.
+    for kind in 0_u8..=6 {
+        let r#type = StoryPageElementType::from_underlying(kind);
+        let tile = if r#type == StoryPageElementType::SPET_LOCATION {
+            TileIndex::INVALID_TILE
+        } else {
+            TileIndex::from_base(0)
+        };
+        for reference in [u32::MAX, 0x0300_0000_u32, 0x0000_FF00, 0x00FE_0000] {
+            let expected = matches!(
+                (r#type, reference),
+                (StoryPageElementType::SPET_GOAL, 0x0300_0000 | 0x00FE_0000)
+                    | (
+                        StoryPageElementType::SPET_BUTTON_PUSH,
+                        0x0000_FF00 | 0x00FE_0000
+                    )
+                    | (StoryPageElementType::SPET_BUTTON_TILE, 0x00FE_0000)
+            );
+            assert_eq!(
+                super::cmd_create_story_page_element(
+                    s,
+                    DoCommandFlags::EMPTY,
+                    super::CmdCreateStoryPageElement {
+                        tile,
+                        page_id: global_page.index(),
+                        r#type,
+                        reference,
+                        text: crate::services::ByteSpan::EMPTY,
+                    },
+                ),
+                (expected, StoryPageElementID::Invalid),
+                "kind={kind} ref={reference:#x}"
+            );
+        }
+    }
+    // Location update refuses INVALID_TILE and accepts valid tile (`objectives-console.cpp:204-205`).
+    let (loc_ok, loc_id) = super::cmd_create_story_page_element(
+        s,
+        exec,
+        super::CmdCreateStoryPageElement {
+            tile: TileIndex::from_base(10),
+            page_id: global_page.index(),
+            r#type: StoryPageElementType::SPET_LOCATION,
+            reference: 0,
+            text,
+        },
+    );
+    assert!(loc_ok);
+    let update_loc = |tile| {
+        super::cmd_update_story_page_element(
+            s,
+            exec,
+            super::CmdUpdateStoryPageElement {
+                tile,
+                page_element_id: loc_id,
+                reference: 0,
+                text,
+            },
+        )
+    };
+    assert!(!update_loc(TileIndex::INVALID_TILE));
+    assert!(update_loc(TileIndex::from_base(11)));
+    assert_eq!(
+        StoryPageElementRef::get_if_valid(loc_id)
+            .unwrap()
+            .referenced_id(),
+        11
+    );
+}
+
+/// Helper: verify `CmdStoryPageButton` test-mode silence, validation, and full event payloads.
 fn assert_story_page_buttons(
     s: &super::Services,
     c0_page: crate::story_base::StoryPageRef,
@@ -478,13 +693,16 @@ fn assert_story_page_buttons(
         assert!(ok);
         id
     };
-    let click = |tile, page_element_id, reference| {
-        let cmd = super::CmdStoryPageButton {
-            tile,
-            page_element_id,
-            reference,
-        };
-        super::cmd_story_page_button(s, exec, cmd)
+    let click = |flags, tile, page_element_id, reference| {
+        super::cmd_story_page_button(
+            s,
+            flags,
+            super::CmdStoryPageButton {
+                tile,
+                page_element_id,
+                reference,
+            },
+        )
     };
     let push_id = mk(StoryPageElementType::SPET_BUTTON_PUSH);
     let tile_id = mk(StoryPageElementType::SPET_BUTTON_TILE);
@@ -493,27 +711,70 @@ fn assert_story_page_buttons(
     let zero = TileIndex::from_base(0);
 
     crate::company_func::set_current_company(CompanyID::from_base(1));
-    assert!(!click(zero, push_id, VehicleID::Invalid));
+    assert!(!click(exec, zero, push_id, VehicleID::Invalid));
 
     crate::company_func::set_current_company(CompanyID::from_base(0));
-    assert!(!click(zero, text_id, VehicleID::Invalid));
-    assert!(!click(TileIndex::INVALID_TILE, tile_id, VehicleID::Invalid));
-    assert!(!click(zero, veh_id, VehicleID::from_base(999)));
+    assert!(!click(exec, zero, text_id, VehicleID::Invalid));
+    assert!(!click(
+        exec,
+        TileIndex::INVALID_TILE,
+        tile_id,
+        VehicleID::Invalid
+    ));
+    assert!(!click(exec, zero, veh_id, VehicleID::from_base(999)));
 
+    // Test-mode button click succeeds without emitting any script event.
     RECORDED_EVENTS.with_borrow_mut(Vec::clear);
-    assert!(click(zero, push_id, VehicleID::Invalid));
-    assert!(click(TileIndex::from_base(11), tile_id, VehicleID::Invalid));
-    assert!(click(zero, veh_id, VehicleID::from_base(5)));
+    assert!(click(
+        DoCommandFlags::EMPTY,
+        zero,
+        push_id,
+        VehicleID::Invalid
+    ));
+    assert!(RECORDED_EVENTS.with_borrow(Vec::is_empty));
+
+    assert!(click(exec, zero, push_id, VehicleID::Invalid));
+    assert!(click(
+        exec,
+        TileIndex::from_base(11),
+        tile_id,
+        VehicleID::Invalid
+    ));
+    assert!(click(exec, zero, veh_id, VehicleID::from_base(5)));
     let events = RECORDED_EVENTS.with_borrow_mut(std::mem::take);
-    assert_eq!(events.len(), 3);
-    assert_eq!(events[0].r#type, ScriptEventType::ET_STORYPAGE_BUTTON_CLICK);
+    let page_base = c0_page.index().base();
+    let got: Vec<_> = events
+        .iter()
+        .map(|e| (e.r#type, e.company, e.page, e.element, e.tile, e.vehicle))
+        .collect();
     assert_eq!(
-        (events[1].r#type, events[1].tile),
-        (ScriptEventType::ET_STORYPAGE_TILE_SELECT, 11)
-    );
-    assert_eq!(
-        (events[2].r#type, events[2].vehicle),
-        (ScriptEventType::ET_STORYPAGE_VEHICLE_SELECT, 5)
+        got,
+        vec![
+            (
+                ScriptEventType::ET_STORYPAGE_BUTTON_CLICK,
+                0,
+                page_base,
+                push_id.base(),
+                0,
+                0
+            ),
+            (
+                ScriptEventType::ET_STORYPAGE_TILE_SELECT,
+                0,
+                page_base,
+                tile_id.base(),
+                11,
+                0
+            ),
+            (
+                ScriptEventType::ET_STORYPAGE_VEHICLE_SELECT,
+                0,
+                page_base,
+                veh_id.base(),
+                0,
+                5
+            ),
+        ]
     );
 }
 
@@ -578,7 +839,7 @@ fn league_table_elements_handle_extreme_scores_duplicates_and_link_validation() 
         ids.push(id);
     }
 
-    assert_league_link_matrix(&s, ids[0], u32::from(page.index().base()), text);
+    assert_league_link_matrix(&s, table, ids[0], u32::from(page.index().base()), text);
     let bad_company = super::CmdCreateLeagueTableElement {
         table,
         rating: 0,
@@ -611,14 +872,17 @@ fn league_table_elements_handle_extreme_scores_duplicates_and_link_validation() 
     assert!(LeagueTableElementRef::get_if_valid(ids[0]).is_none());
 }
 
-/// Helper: check every `LinkType` target including high-word truncation guards on update.
+/// Helper: check every `LinkType` target including high-word truncation guards on BOTH create
+/// (test & execute, invalid return ID, nonallocation, stored link) and update.
 fn assert_league_link_matrix(
     s: &super::Services,
+    table: crate::league_type::LeagueTableID,
     element: crate::league_type::LeagueTableElementID,
     page_id: u32,
     text: crate::services::ByteSpan,
 ) {
-    use crate::league_type::LinkType;
+    use crate::league_base::{LEAGUE_TABLE_ELEMENT_POOL, LeagueTableElementRef};
+    use crate::league_type::{LeagueTableElementID, Link, LinkType};
 
     let exec = DoCommandFlags::from_element(DoCommandFlag::Execute);
     for (link_type, valid) in [
@@ -636,6 +900,42 @@ fn assert_league_link_matrix(
             (u32::MAX, false),
             (valid + 0x1_0000, false),
         ] {
+            for flags in [DoCommandFlags::EMPTY, exec] {
+                let before = LEAGUE_TABLE_ELEMENT_POOL.num_items();
+                let (created, id) = super::cmd_create_league_table_element(
+                    s,
+                    flags,
+                    super::CmdCreateLeagueTableElement {
+                        table,
+                        rating: -1,
+                        company: CompanyID::Invalid,
+                        text,
+                        score: text,
+                        link_type,
+                        link_target,
+                    },
+                );
+                assert_eq!(
+                    created, expected,
+                    "create link={link_type:?} target={link_target:#x}"
+                );
+                if !expected || flags == DoCommandFlags::EMPTY {
+                    assert_eq!(id, LeagueTableElementID::Invalid);
+                    assert_eq!(LEAGUE_TABLE_ELEMENT_POOL.num_items(), before);
+                } else {
+                    assert_eq!(
+                        LeagueTableElementRef::get_if_valid(id).unwrap().link(),
+                        Link {
+                            r#type: link_type,
+                            target: link_target,
+                        }
+                    );
+                    assert!(super::cmd_remove_league_table_element(
+                        exec,
+                        super::CmdRemoveLeagueTableElement { element: id }
+                    ));
+                }
+            }
             let upd = super::CmdUpdateLeagueTableElementData {
                 element,
                 company: CompanyID::Invalid,
