@@ -55,22 +55,6 @@
 
 #include "safeguards.h"
 
-
-bool IsPossibleDockingTile(Tile t)
-{
-	return openttd_rust_station_possible_docking(&GetRustStationCommandServices(), TileIndex(t).base());
-}
-
-/**
- * Mark the supplied tile as a docking tile if it is suitable for docking.
- * Tiles surrounding the tile are tested to be docks with correct orientation.
- * @param t Tile to test.
- */
-void CheckForDockingTile(TileIndex t)
-{
-	openttd_rust_station_check_docking(&GetRustStationCommandServices(), t.base());
-}
-
 /* Rust water.rs and water_cmd.rs keep these water.h values and the three-part lock table. */
 static_assert(to_underlying(LockPart::End) == 3);
 const OpenTTDWaterCommandServices &GetRustWaterCommandServices() noexcept

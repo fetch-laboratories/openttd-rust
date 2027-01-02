@@ -181,10 +181,8 @@ fn run(stations: &TestStations, f: impl FnOnce(&TestMap)) {
     let shared = leak(*map.shared());
     let station =
         crate::newgrf_station::exchange(leak(crate::newgrf_station::Services::with_shared(shared)));
-    let road_stop = crate::newgrf_roadstop::exchange(leak(crate::newgrf_roadstop::Services {
-        shared,
-        ..crate::test_tables::ROAD_STOPS
-    }));
+    let road_stop =
+        crate::newgrf_roadstop::exchange(leak(crate::newgrf_roadstop::Services { shared }));
     let airport =
         crate::newgrf_airport::exchange(leak(crate::newgrf_airport::Services::with_shared(shared)));
     let house = crate::town::resolver::exchange(leak(crate::town::resolver::town_scope_table(

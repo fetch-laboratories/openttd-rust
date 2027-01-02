@@ -78,15 +78,6 @@ script-host-strings
 script-discovery
 console-parser
 console-commands
-stations-airport-definitions-reload
-stations-commands-definitions-reordered
-stations-commands-definitions-missing
-stations-commands-reload
-stations-commands-road-stops-reload
-stations-commands-waypoints-reload
-stations-commands-resolver-reload
-stations-commands-airport-reload
-stations-commands-catchment-reload
 industry-water-check-depot
 industry-resolver
 industry-definitions-reload

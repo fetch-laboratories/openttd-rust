@@ -24,6 +24,4 @@ enum FloodingBehaviour : uint8_t {
 	FLOOD_DRYUP,   ///< The tile drys up if it is not constantly flooded from neighboured tiles.
 };
 
-void CheckForDockingTile(TileIndex t);
-
 #endif /* WATER_H */

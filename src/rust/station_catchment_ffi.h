@@ -23,25 +23,15 @@ struct OpenTTDVehicleVisits;
 
 /** Layout of the canonical rectangle aliased by the native StationRect facade. */
 struct OpenTTDStationRect { int32_t left, top, right, bottom; };
-/** One IndustryList member, ordered by distance and industry ID. */
-struct OpenTTDIndustryListEntry { uint32_t distance; Industry *industry; uint16_t id; };
-/** Borrowed ordered members, valid until the list next changes. */
-struct OpenTTDIndustryListView { const OpenTTDIndustryListEntry *data; size_t size; };
 
 struct OpenTTDStationCatchmentServices;
 const OpenTTDStationCatchmentServices &GetRustStationCatchmentServices() noexcept;
 
 extern "C" {
-OpenTTDIndustryListView openttd_rust_station_industries_near(OpenTTDBaseStation *);
 struct OpenTTDBitmapTileArea *openttd_rust_station_catchment_tiles(OpenTTDBaseStation *);
-uint8_t openttd_rust_station_rect_empty_abi(const OpenTTDStationRect *);
-extern "C++" inline bool openttd_rust_station_rect_empty(const OpenTTDStationRect *a0) { return openttd_rust_station_rect_empty_abi(a0) != 0; }
 uint8_t openttd_rust_station_rect_before_add_tile_abi(OpenTTDStationRect *, uint32_t, uint8_t, const OpenTTDStationCatchmentServices *);
 extern "C++" inline bool openttd_rust_station_rect_before_add_tile(OpenTTDStationRect *a0, uint32_t a1, uint8_t a2, const OpenTTDStationCatchmentServices *a3) { return openttd_rust_station_rect_before_add_tile_abi(a0, a1, a2, a3) != 0; }
 void openttd_rust_station_recompute_catchment_for_all(const OpenTTDStationCatchmentServices *);
-uint32_t openttd_rust_station_catchment_radius(OpenTTDBaseStation *);
-void openttd_rust_station_production_around(uint32_t, int32_t, int32_t, int32_t, uint32_t *, const OpenTTDStationCatchmentServices *);
-void openttd_rust_station_acceptance_around(uint32_t, int32_t, int32_t, int32_t, uint32_t *, uint64_t *, const OpenTTDStationCatchmentServices *);
 }
 
 /**
@@ -83,16 +73,5 @@ public:
 		const OpenTTDStationListEntry *at = std::lower_bound(view.begin(), last, st->index.base(), [](const OpenTTDStationListEntry &e, uint16_t id) { return e.id < id; });
 		return (at != last && at->id == st->index.base()) ? const_iterator(at) : const_iterator(last);
 	}
-};
-
-/** Borrowed facade over a station's Rust-owned delivery list. */
-class RustIndustryList {
-	OpenTTDBaseStation *owner;
-public:
-	explicit RustIndustryList(OpenTTDBaseStation *owner) : owner(owner) {}
-	RustIndustryList(const RustIndustryList &) = delete;
-	RustIndustryList &operator=(const RustIndustryList &) = delete;
-	const OpenTTDIndustryListEntry *begin() const { return openttd_rust_station_industries_near(this->owner).data; }
-	const OpenTTDIndustryListEntry *end() const { auto view = openttd_rust_station_industries_near(this->owner); return view.data + view.size; }
 };
 #endif /* RUST_STATION_CATCHMENT_FFI_H */

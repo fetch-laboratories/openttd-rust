@@ -3,11 +3,7 @@
 #ifndef RUST_ROADSTOP_RESOLVER_TABLE_H
 #define RUST_ROADSTOP_RESOLVER_TABLE_H
 #include "services_ffi.h"
-#include "roadstop_resolver_ffi.h"
-struct Town;
 struct OpenTTDRoadStopResolverServices {
-	TownScopeResolver *(*existing_town)(ResolverObject *) noexcept OPENTTD_SERVICE_DEFAULT(existing_town);
-	TownScopeResolver *(*make_town)(ResolverObject *, Town *, bool) noexcept OPENTTD_SERVICE_DEFAULT(make_town);
 	const OpenTTDSharedServices *shared;
 };
 const OpenTTDRoadStopResolverServices &GetRoadStopResolverServices() noexcept;

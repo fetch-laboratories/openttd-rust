@@ -19,11 +19,10 @@
 //!
 //! # The resolvers
 //!
-//! [`AirportScopeResolver`] and [`AirportTileScopeResolver`] are the original's scopes as
-//! records that both languages use in place: a Rust caller builds them inside its own
-//! [`AirportTileResolverObject`] or [`AirportResolverObject`], which the airport picker builds, and
-//! the C++ scope resolvers embed them for the debug window and the fixtures that still build a C++
-//! object.
+//! [`AirportScopeResolver`] is the original's airport scope as a record that both languages use
+//! in place: Rust builds it inside [`AirportResolverObject`] and [`AirportTileResolverObject`],
+//! and C++ `AirportScopeResolver` embeds it while `tools/simulation/storage-console.inc` still
+//! constructs one. [`AirportTileScopeResolver`] is Rust-only inside [`AirportTileResolverObject`].
 //!
 //! # Contract
 //!
@@ -77,7 +76,7 @@ use crate::table::strings::{
 use crate::tile_type::{TileIndex, TileType};
 use crate::timer_game_calendar::CalendarYear;
 use crate::town::Town;
-use crate::town::resolver::{NativeTownHolder, TownHolder, TownScope};
+use crate::town::resolver::{TownHolder, TownScope};
 use std::ffi::c_void;
 use std::ops::Range;
 use std::ptr::{self, NonNull};
@@ -606,13 +605,6 @@ fn spec_slot(index: usize) -> *mut AirportSpec {
     SPECS.get().cast::<AirportSpec>().wrapping_add(index)
 }
 
-/// `AirportSpec::specs`, for C++'s inline accessors (`newgrf_airport.h`).
-#[expect(unsafe_code, reason = "export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_airport_specs() -> *mut AirportSpec {
-    SPECS.get().cast()
-}
-
 /// `AirportTileSpec::tiles`, for C++'s inline accessors (`newgrf_airporttiles.h`).
 #[expect(unsafe_code, reason = "export")]
 #[unsafe(no_mangle)]
@@ -624,10 +616,6 @@ crate::abi::service_table! {
     fn abi_service_table;
     /// The airport table, which C++ fills.
     "OpenTTDAirportResolverServices" ["airport_resolver_services"] => pub struct Services {
-        /// `AirportResolverObject::town_scope` of a C++ object: its scope, or null.
-        pub existing_town: unsafe extern "C" fn(*mut c_void) -> *mut c_void,
-        /// `AirportResolverObject::town_scope.emplace(*this, t, readonly)` of a C++ object.
-        pub make_town: unsafe extern "C" fn(*mut c_void, *mut Town, bool) -> *mut c_void,
         /// The shared table.
         pub shared: *const crate::services::Services,
         /// The vehicle table.
@@ -708,33 +696,6 @@ impl Services {
 pub extern "C" fn openttd_rust_airport_spec(r#type: u8) -> *const AirportSpec {
     AirportSpec::get(r#type)
 }
-/// `AirportSpec::IsAvailable`, for the C++ facade.
-///
-/// # Safety
-/// `spec` is a live spec.
-#[expect(unsafe_code, reason = "the export and its caller's live spec")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_airport_available_abi(spec: *const AirportSpec) -> u8 {
-    // SAFETY: The caller's contract: a live spec.
-    u8::from(unsafe { AirportSpec::is_available(spec) })
-}
-/// `AirportSpec::IsWithinMapBounds`, for the C++ facade.
-///
-/// # Safety
-/// `s` is the installed airport table.
-#[expect(unsafe_code, reason = "the caller's airport table")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_airport_in_bounds_abi(
-    spec: *const AirportSpec,
-    table: u8,
-    tile: u32,
-    s: *const Services,
-) -> u8 {
-    // SAFETY: The caller's contract: a live spec and the installed table.
-    u8::from(unsafe {
-        AirportSpec::is_within_map_bounds(spec, table, TileIndex::from_base(tile), &*s)
-    })
-}
 /// `GetTranslatedAirportTileID`: do airporttile gfx ID translation for `NewGRFs`.
 /// @param gfx the type to get the override for.
 /// @return the gfx to actually work with.
@@ -780,12 +741,6 @@ pub(crate) fn translated_airport_tile(gfx: StationGfx) -> (StationGfx, *const Ai
 #[inline]
 pub(crate) fn airport_tile_spec_get_translated(gfx: StationGfx) -> *const AirportTileSpec {
     translated_airport_tile(gfx).1
-}
-/// `GetTranslatedAirportTileID`, for the C++ facade.
-#[expect(unsafe_code, reason = "export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_airport_translate_tile(gfx: u8) -> u8 {
-    get_translated_airport_tile_id(StationGfx::from_base(gfx)).base()
 }
 
 crate::abi::shared_records! {
@@ -871,19 +826,19 @@ crate::abi::shared_records! {
         /// %Tile for the callback, only valid for airporttile callbacks.
         pub tile: TileIndex => "uint32_t",
     }
-    /// `AirportTileScopeResolver`: scope resolver for handling the tiles of an airport. The C++
-    /// `AirportTileScopeResolver` embeds it.
-    #[derive(Clone, Copy)]
-    "OpenTTDAirportTileScopeResolver" ["airport_resolver"] => pub struct AirportTileScopeResolver {
-        /// %Station of the airport for which the callback is run, or \c nullptr for build gui.
-        pub st: *mut BaseStation => "OpenTTDBaseStation *",
-        /// Type of airport for which the callback is run.
-        pub airport_id: u8,
-        /// %Tile for the callback, only valid for airporttile callbacks.
-        pub tile: TileIndex => "uint32_t",
-        /// Specification of the airport tiles.
-        pub ats: *const AirportTileSpec => "const AirportTileSpec *",
-    }
+}
+
+/// `AirportTileScopeResolver`: scope resolver for handling the tiles of an airport.
+#[derive(Clone, Copy, Debug)]
+pub struct AirportTileScopeResolver {
+    /// %Station of the airport for which the callback is run, or \c nullptr for build gui.
+    pub st: *mut BaseStation,
+    /// Type of airport for which the callback is run.
+    pub airport_id: u8,
+    /// %Tile for the callback, only valid for airporttile callbacks.
+    pub tile: TileIndex,
+    /// Specification of the airport tiles.
+    pub ats: *const AirportTileSpec,
 }
 
 impl AirportScopeResolver {
@@ -1069,38 +1024,6 @@ pub unsafe extern "C" fn openttd_rust_airport_scope_new(
     }
 }
 
-/// `AirportScopeResolver::GetVariable`, for the C++ scope.
-///
-/// # Safety
-/// As [`AirportScopeResolver::get_variable`].
-#[expect(unsafe_code, reason = "the module's contract")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_airport_variable(
-    scope: *const AirportScopeResolver,
-    ro: *const ResolverObject,
-    variable: u8,
-    parameter: u32,
-    available: *mut bool,
-) -> u32 {
-    // SAFETY: The caller's contract.
-    unsafe {
-        AirportScopeResolver::get_variable(runtime(), scope, ro, variable, parameter, available)
-    }
-}
-
-/// `AirportScopeResolver::GetRandomBits`, for the C++ scope.
-///
-/// # Safety
-/// As [`AirportScopeResolver::get_random_bits`].
-#[expect(unsafe_code, reason = "the module's contract")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_airport_random_bits(
-    scope: *const AirportScopeResolver,
-) -> u32 {
-    // SAFETY: The caller's contract.
-    unsafe { AirportScopeResolver::get_random_bits(scope) }
-}
-
 /// `AirportScopeResolver::StorePSA`, for the C++ scope.
 ///
 /// # Safety
@@ -1134,20 +1057,6 @@ unsafe fn airport_resolver_object_body(
     let group = unsafe { (*spec).grf_prop.sprite_group(!st.is_null()) };
     // SAFETY: The caller's contract; a field-sized store to the record.
     unsafe { (*ro).root_spritegroup = group };
-}
-
-/// `AirportResolverObject::AirportResolverObject`'s body, for the C++ object's constructor.
-///
-/// # Safety
-/// As [`airport_resolver_object_body`].
-#[expect(unsafe_code, reason = "the module's contract")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_airport_resolver_object(
-    ro: *mut ResolverObject,
-    airport_scope: *const AirportScopeResolver,
-) {
-    // SAFETY: The caller's contract.
-    unsafe { airport_resolver_object_body(ro, airport_scope) };
 }
 
 /// `AirportResolverObject::GetTown`: get the town scope associated with a station, if it
@@ -1248,26 +1157,6 @@ impl ResolverObjectMethods<'static> for AirportResolverObject {
     }
 }
 
-/// The holder of the C++ `AirportResolverObject` `ro`'s town scope.
-pub(crate) fn native_town_holder(s: &Services, ro: *mut c_void) -> NativeTownHolder {
-    NativeTownHolder::new(ro, s.existing_town, s.make_town)
-}
-
-/// `AirportResolverObject::GetTown`, for the C++ object.
-///
-/// # Safety
-/// Live C++ airport resolver `ro` whose scope's record is `airport_scope`.
-#[expect(unsafe_code, reason = "the module's contract")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_airport_town(
-    airport_scope: *const AirportScopeResolver,
-    ro: *mut c_void,
-) -> *mut c_void {
-    let s = runtime();
-    // SAFETY: The caller's contract.
-    unsafe { get_town(s, airport_scope, native_town_holder(s, ro)) }.unwrap_or(ptr::null_mut())
-}
-
 /// `AirportResolverObject::GetScope`'s choice: `airport_scope` for `VSG_SCOPE_SELF`,
 /// `GetTown`'s scope for `VSG_SCOPE_PARENT` where there is a town, else
 /// `ResolverObject::GetScope`'s `default_scope`.
@@ -1282,29 +1171,6 @@ pub(crate) fn airport_get_scope<T>(
         VarSpriteGroupScope::VSG_SCOPE_PARENT => get_town().unwrap_or(default_scope),
         _ => default_scope,
     }
-}
-
-/// `AirportResolverObject::GetScope`, for the C++ object's override.
-///
-/// # Safety
-/// Live C++ airport resolver `ro`, whose scope is `own` with the record `airport_scope`.
-#[expect(unsafe_code, reason = "the module's contract")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_airport_scope(
-    airport_scope: *const AirportScopeResolver,
-    ro: *mut c_void,
-    own: *mut c_void,
-    default_scope: *mut c_void,
-    scope: u8,
-) -> *mut c_void {
-    let s = runtime();
-    airport_get_scope(
-        VarSpriteGroupScope::from_underlying(scope),
-        own,
-        // SAFETY: The caller's contract.
-        || unsafe { get_town(s, airport_scope, native_town_holder(s, ro)) },
-        default_scope,
-    )
 }
 
 /// `AirportResolverObject::GetDebugID`: the local ID of the spec of `airport_scope`.
@@ -1573,55 +1439,6 @@ impl AirportTileScopeResolver {
     }
 }
 
-/// `AirportTileScopeResolver::AirportTileScopeResolver`, for the C++ scope's constructor.
-///
-/// # Safety
-/// `scope` is the C++ scope's writable record.
-#[expect(unsafe_code, reason = "writes the C++ scope's record")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_airport_tile_scope_new(
-    scope: *mut AirportTileScopeResolver,
-    ats: *const AirportTileSpec,
-    tile: u32,
-    st: *mut BaseStation,
-) {
-    let record = AirportTileScopeResolver::new(ats, TileIndex::from_base(tile), st);
-    // SAFETY: The caller's contract.
-    unsafe { scope.write(record) };
-}
-
-/// `AirportTileScopeResolver::GetVariable`, for the C++ scope.
-///
-/// # Safety
-/// As [`AirportTileScopeResolver::get_variable`].
-#[expect(unsafe_code, reason = "the module's contract")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_airport_tile_variable(
-    scope: *const AirportTileScopeResolver,
-    ro: *const ResolverObject,
-    variable: u8,
-    parameter: u32,
-    available: *mut bool,
-) -> u32 {
-    // SAFETY: The caller's contract.
-    unsafe {
-        AirportTileScopeResolver::get_variable(runtime(), scope, ro, variable, parameter, available)
-    }
-}
-
-/// `AirportTileScopeResolver::GetRandomBits`, for the C++ scope.
-///
-/// # Safety
-/// As [`AirportTileScopeResolver::get_random_bits`].
-#[expect(unsafe_code, reason = "the module's contract")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_airport_tile_random_bits(
-    scope: *const AirportTileScopeResolver,
-) -> u32 {
-    // SAFETY: The caller's contract.
-    unsafe { AirportTileScopeResolver::get_random_bits(scope) }
-}
-
 /// The airport scope of an `AirportTileResolverObject`:
 /// `airport_scope(*this, tile, st, st != nullptr ? AirportSpec::Get(st->airport.type) : nullptr,
 /// st != nullptr ? st->airport.layout : 0)`.
@@ -1652,27 +1469,6 @@ unsafe fn airport_tile_resolver_object_body(
     let group = unsafe { (*ats).grf_prop.sprite_group(!st.is_null()) };
     // SAFETY: The caller's contract; a field-sized store to the record.
     unsafe { (*ro).root_spritegroup = group };
-}
-
-/// `AirportTileResolverObject::AirportTileResolverObject`, for the C++ object's constructor,
-/// whose member initialiser built the base, the tile scope and a placeholder airport scope:
-/// write the airport scope and run the body.
-///
-/// # Safety
-/// `ro`, `tiles_scope` and `airport_scope` are the C++ object's live records.
-#[expect(unsafe_code, reason = "the module's contract")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_airport_tile_resolver_object(
-    ro: *mut ResolverObject,
-    tiles_scope: *const AirportTileScopeResolver,
-    airport_scope: *mut AirportScopeResolver,
-) {
-    // SAFETY: The caller's contract.
-    unsafe {
-        let (tile, st) = ((*tiles_scope).tile, (*tiles_scope).st);
-        airport_scope.write(airport_scope_of_tile(tile, st));
-        airport_tile_resolver_object_body(ro, tiles_scope);
-    }
 }
 
 /// `AirportTileResolverObject`: resolver for tiles of an airport.
@@ -1766,23 +1562,6 @@ pub(crate) fn airport_tile_get_scope<T>(
     }
 }
 
-/// `AirportTileResolverObject::GetScope`, for the C++ object's override.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_airport_tile_scope(
-    tiles_scope: *mut c_void,
-    airport_scope: *mut c_void,
-    default_scope: *mut c_void,
-    scope: u8,
-) -> *mut c_void {
-    airport_tile_get_scope(
-        VarSpriteGroupScope::from_underlying(scope),
-        tiles_scope,
-        airport_scope,
-        default_scope,
-    )
-}
-
 /// `AirportTileResolverObject::GetDebugID`: the local ID of the spec of `tiles_scope`.
 ///
 /// # Safety
@@ -1833,13 +1612,6 @@ pub(crate) fn animate_airport_tile(tile: TileIndex) {
     );
 }
 
-/// [`animate_airport_tile`], for the C++ facade.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_animate_airport(tile: u32) {
-    animate_airport_tile(TileIndex::from_base(tile));
-}
-
 /// `DoTriggerAirportTileAnimation`: change the animation frame of the airport tile `tile` of
 /// `st` when its spec listens to `trigger`; whether it does.
 #[expect(unsafe_code, reason = "a field-sized load of a spec slot")]
@@ -1875,21 +1647,6 @@ pub(crate) fn trigger_airport_tile_animation(
     trigger: AirportAnimationTrigger,
 ) -> bool {
     do_trigger_airport_tile_animation(st, tile, trigger, random_func::random(), 0)
-}
-
-/// [`trigger_airport_tile_animation`], for the C++ facade.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_trigger_airport_tile_abi(
-    st: *mut BaseStation,
-    tile: u32,
-    trigger: u8,
-) -> u8 {
-    u8::from(trigger_airport_tile_animation(
-        st,
-        TileIndex::from_base(tile),
-        AirportAnimationTrigger::from_underlying(trigger),
-    ))
 }
 
 /// `TriggerAirportAnimation`: trigger the animation of every airport tile of `st` with

@@ -66,10 +66,6 @@ struct HangarTileTable {
  * a slot never changes, and what it holds changes only while GRFs load. */
 #include "abi-record-airport_spec.h"
 
-extern "C" AirportSpec *openttd_rust_airport_specs();
-/** Specs of the airports. */
-inline const std::span<AirportSpec, NUM_AIRPORTS> _airport_specs{openttd_rust_airport_specs(), NUM_AIRPORTS};
-
 /**
  * Retrieve airport spec for the given airport. If an override is available
  *  it is returned.
@@ -79,30 +75,6 @@ inline const std::span<AirportSpec, NUM_AIRPORTS> _airport_specs{openttd_rust_ai
 inline const AirportSpec *GetAirportSpec(uint8_t type)
 {
 	return openttd_rust_airport_spec(type);
-}
-
-/** Check whether this airport is available to build. */
-inline bool IsAirportSpecAvailable(const AirportSpec *spec)
-{
-	return openttd_rust_airport_available(spec);
-}
-
-/**
- * Check if the airport would be within the map bounds at the given tile.
- * @param table Selected layout table. This affects airport rotation, and therefore dimensions.
- * @param tile Top corner of the airport.
- * @return true iff the airport would be within the map bounds at the given tile.
- */
-inline bool IsAirportSpecWithinMapBounds(const AirportSpec *spec, uint8_t table, TileIndex tile)
-{
-	return openttd_rust_airport_in_bounds(spec, table, tile.base(), &GetAirportResolverServices());
-}
-
-/** Get the index of this spec. */
-inline uint8_t GetAirportSpecIndex(const AirportSpec *spec)
-{
-	assert(spec >= _airport_specs.data() && spec < _airport_specs.data() + _airport_specs.size());
-	return static_cast<uint8_t>(spec - _airport_specs.data());
 }
 
 /** Information related to airport classes. */
@@ -122,23 +94,6 @@ struct AirportScopeResolver : public ScopeResolver {
 	 * @param layout Layout of the airport to build.
 	 */
 	AirportScopeResolver(ResolverObject &ro, TileIndex tile, Station *st, const AirportSpec *spec, uint8_t layout);
-};
-
-
-/** Resolver object for airports. */
-struct AirportResolverObject : public ResolverObject {
-	AirportScopeResolver airport_scope;
-	std::optional<TownScopeResolver> town_scope = std::nullopt; ///< The town scope resolver (created on the first call).
-
-	AirportResolverObject(TileIndex tile, Station *st, const AirportSpec *spec, uint8_t layout,
-			CallbackID callback = CBID_NO_CALLBACK, uint32_t callback_param1 = 0, uint32_t callback_param2 = 0);
-
-	TownScopeResolver *GetTown();
-
-	ScopeResolver *GetScope(VarSpriteGroupScope scope = VSG_SCOPE_SELF, uint8_t relative = 0) override;
-
-	GrfSpecFeature GetFeature() const override;
-	uint32_t GetDebugID() const override;
 };
 
 #endif /* NEWGRF_AIRPORT_H */

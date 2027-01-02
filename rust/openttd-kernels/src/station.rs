@@ -1078,25 +1078,6 @@ pub(crate) unsafe fn move_goods_to_station(
         )
     }
 }
-/// Native list view: the ordered members at the time of the call.
-#[repr(C)]
-pub struct ListView<T> {
-    pub data: *const T,
-    pub size: usize,
-}
-/// Borrowed view of a live `industries_near`; valid until the list next changes.
-/// # Safety
-/// `st` is a live station.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_station_industries_near(
-    st: *mut BaseStation,
-) -> ListView<IndustryListEntry> {
-    let entries = unsafe { (*catchment(st)).industries_near.entries() };
-    ListView {
-        data: entries.as_ptr(),
-        size: entries.len(),
-    }
-}
 /// The canonical bitmap aliased by `Station::catchment_tiles`.
 /// # Safety
 /// `st` is live; the alias ends with the owner.
@@ -1105,13 +1086,6 @@ pub unsafe extern "C" fn openttd_rust_station_catchment_tiles(
     st: *mut BaseStation,
 ) -> *mut BitmapTileArea {
     unsafe { &raw mut (*catchment(st)).tiles }
-}
-/// Native `StationRect::IsEmpty`.
-/// # Safety
-/// `r` is a live rectangle.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_station_rect_empty_abi(r: *const StationRect) -> u8 {
-    u8::from(unsafe { (*r).is_empty() })
 }
 /// Native `StationRect::BeforeAddTile`; `false` is the too-spread-out error.
 /// # Safety
@@ -1142,61 +1116,10 @@ pub unsafe extern "C" fn openttd_rust_station_recompute_catchment_for_all(
 ) {
     recompute_catchment_for_all(&unsafe { Ctx::new(c) });
 }
-/// Native `Station::GetCatchmentRadius`.
-/// # Safety
-/// `st` is a live station.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_station_catchment_radius(st: *mut BaseStation) -> u32 {
-    catchment_radius(st)
-}
-/// Native `GetProductionAroundTiles`, writing the caller's `CargoArray`.
-/// # Safety
-/// `out` names `NUM_CARGO` writable values; `c` is the live catchment table.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_station_production_around(
-    tile: u32,
-    w: i32,
-    h: i32,
-    rad: i32,
-    out: *mut [u32; CargoType::NUM_CARGO.base() as usize],
-    c: *const CatchmentServices,
-) {
-    // SAFETY: The native caller passes the live immutable catchment table.
-    let (c, world) = unsafe { Ctx::entry(c) };
-    let produced = production_around_tiles(TileIndex::from_base(tile), w, h, rad, &c, &world);
-    unsafe { *out = produced };
-}
-/// Native `GetAcceptanceAroundTiles`, writing the caller's `CargoArray`.
-/// # Safety
-/// `out` names `NUM_CARGO` writable values, `always` is null or writable; `c` is the live table.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_station_acceptance_around(
-    tile: u32,
-    w: i32,
-    h: i32,
-    rad: i32,
-    out: *mut [u32; CargoType::NUM_CARGO.base() as usize],
-    always: *mut u64,
-    c: *const CatchmentServices,
-) {
-    // SAFETY: The native caller passes the live immutable catchment table.
-    let (c, world) = unsafe { Ctx::entry(c) };
-    let acceptance = acceptance_around_tiles(
-        TileIndex::from_base(tile),
-        w,
-        h,
-        rad,
-        always.cast(),
-        &c,
-        &world,
-    );
-    unsafe { *out = acceptance };
-}
 
 crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDStationRect" ["station_service"] => StationRect { left, top, right, bottom };
-    "OpenTTDIndustryListEntry" ["station_service"] => IndustryListEntry { distance, industry, id };
 }
 
 /// Virtual `BaseStation::GetPlatformLength(TileIndex, DiagDirection)` on
@@ -1446,5 +1369,60 @@ mod tests {
             }
             .is_empty()
         );
+    }
+
+    /// `StationRect::IsEmpty` and `StationRect::PtInExtendedRect` (`station.cpp:564-573`).
+    #[test]
+    fn station_rect_empty_and_extended_bounds() {
+        assert!(
+            StationRect {
+                left: 0,
+                top: 2,
+                right: 5,
+                bottom: 6
+            }
+            .is_empty()
+        );
+        assert!(
+            StationRect {
+                left: 5,
+                top: 2,
+                right: 4,
+                bottom: 6
+            }
+            .is_empty()
+        );
+        assert!(
+            StationRect {
+                left: 2,
+                top: 7,
+                right: 5,
+                bottom: 6
+            }
+            .is_empty()
+        );
+
+        let rect = StationRect {
+            left: 10,
+            top: 20,
+            right: 14,
+            bottom: 25,
+        };
+        assert!(!rect.is_empty());
+        // Interior and exact boundary with distance 0.
+        assert!(rect.pt_in_extended_rect(12, 22, 0));
+        assert!(rect.pt_in_extended_rect(10, 20, 0));
+        assert!(rect.pt_in_extended_rect(14, 25, 0));
+        assert!(!rect.pt_in_extended_rect(9, 20, 0));
+        assert!(!rect.pt_in_extended_rect(15, 25, 0));
+        assert!(!rect.pt_in_extended_rect(10, 19, 0));
+        assert!(!rect.pt_in_extended_rect(14, 26, 0));
+        // Extended bounds with positive distance.
+        assert!(rect.pt_in_extended_rect(8, 18, 2));
+        assert!(rect.pt_in_extended_rect(16, 27, 2));
+        assert!(!rect.pt_in_extended_rect(7, 22, 2));
+        assert!(!rect.pt_in_extended_rect(17, 22, 2));
+        assert!(!rect.pt_in_extended_rect(12, 17, 2));
+        assert!(!rect.pt_in_extended_rect(12, 28, 2));
     }
 }

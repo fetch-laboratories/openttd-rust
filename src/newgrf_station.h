@@ -24,40 +24,6 @@
 #include "newgrf_town.h"
 #include "rust/station_resolver_ffi.h"
 
-/** Scope resolver for stations. */
-struct StationScopeResolver : public ScopeResolver {
-	mutable OpenTTDStationScopeResolver state{}; ///< The Rust scope record, which holds the members below.
-	TileIndex &tile; ///< %Tile of the station.
-	const StationSpec *&statspec; ///< Station (type) specification.
-	CargoType &cargo_type; ///< Type of cargo of the station.
-	Axis &axis; ///< Station axis, used only for the slope check callback.
-
-	/**
-	 * Constructor for station scopes.
-	 * @param ro Surrounding resolver.
-	 * @param statspec Station (type) specification.
-	 * @param st Instance of the station.
-	 * @param tile %Tile of the station.
-	 */
-	StationScopeResolver(ResolverObject &ro, const StationSpec *statspec, BaseStation *st, TileIndex tile);
-};
-
-/** Station resolver. */
-struct StationResolverObject : public SpecializedResolverObject<StationRandomTriggers> {
-	StationScopeResolver station_scope; ///< The station scope resolver.
-	std::optional<TownScopeResolver> town_scope = std::nullopt; ///< The town scope resolver (created on the first call).
-
-	StationResolverObject(const StationSpec *statspec, BaseStation *st, TileIndex tile,
-			CallbackID callback = CBID_NO_CALLBACK, uint32_t callback_param1 = 0, uint32_t callback_param2 = 0);
-
-	TownScopeResolver *GetTown();
-
-	ScopeResolver *GetScope(VarSpriteGroupScope scope = VSG_SCOPE_SELF, uint8_t relative = 0) override;
-
-	GrfSpecFeature GetFeature() const override;
-	uint32_t GetDebugID() const override;
-};
-
 static const uint32_t STATION_CLASS_LABEL_DEFAULT = 'DFLT';
 static const uint32_t STATION_CLASS_LABEL_WAYPOINT = 'WAYP';
 
@@ -98,17 +64,6 @@ struct SpriteGroup;
 using StationClass = NewGRFClass<StationSpec, StationClassID, STAT_CLASS_MAX>;
 
 /**
- * Get the station layout key for a given station layout size.
- * @param platforms Number of platforms.
- * @param length Length of platforms.
- * @returns Key of station layout.
- */
-inline uint16_t GetStationLayoutKey(uint8_t platforms, uint8_t length)
-{
-	return openttd_rust_station_layout_key(platforms, length);
-}
-
-/**
  * Test if a StationClass is the waypoint class.
  * @param cls StationClass to test.
  * @return true if the class is the waypoint class.
@@ -119,7 +74,5 @@ inline bool IsWaypointClass(const StationClass &cls)
 }
 
 uint16_t GetStationCallback(CallbackID callback, uint32_t param1, uint32_t param2, const StationSpec *statspec, BaseStation *st, TileIndex tile, std::span<int32_t> regs100 = {});
-
-void TriggerStationRandomisation(BaseStation *st, TileIndex tile, StationRandomTrigger trigger, CargoType cargo_type = INVALID_CARGO);
 
 #endif /* NEWGRF_STATION_H */

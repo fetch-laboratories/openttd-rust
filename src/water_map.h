@@ -59,8 +59,6 @@ enum class LockPart : uint8_t {
 };
 DECLARE_INCREMENT_DECREMENT_OPERATORS(LockPart);
 
-bool IsPossibleDockingTile(Tile t);
-
 /**
  * Get the water tile type of a tile.
  * @param t Water tile to query.
