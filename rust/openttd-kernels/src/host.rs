@@ -161,3 +161,11 @@ pub(crate) fn for_each_broadcast_address(send: impl FnMut(&mut NetworkAddress)) 
         .iter_mut()
         .for_each(send);
 }
+
+/// Seed `_broadcast_list` for a test so UDP discovery sends to the test's loopback socket.
+#[cfg(test)]
+#[expect(unsafe_code, reason = "sets the broadcast list of the test's process")]
+pub(crate) fn set_broadcast_list_for_test(addresses: Vec<NetworkAddress>) {
+    // SAFETY: The module's contract; the test runs in isolation and nothing else borrows the list.
+    unsafe { *BROADCAST_LIST.get() = addresses };
+}

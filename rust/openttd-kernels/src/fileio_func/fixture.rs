@@ -42,6 +42,13 @@ pub(crate) fn set_personal_dir(directory: &std::path::Path) {
     unsafe { *PERSONAL_DIR.get() = NativeVec::from_vec(path) };
 }
 
+/// Make the directory `_searchpaths[SP_AUTODOWNLOAD_DIR]`.
+pub(crate) fn set_autodownload_dir(directory: &std::path::Path) {
+    let mut path = fs2ottd(directory.as_os_str());
+    super::append_path_separator(&mut path);
+    super::set_searchpath(Searchpath::SP_AUTODOWNLOAD_DIR, path);
+}
+
 #[expect(unsafe_code, reason = "a store to the static of one test's process")]
 fn set_valid(valid: Vec<Searchpath>) {
     // SAFETY: Each test has a process of its own, and one thread of it uses the statics.

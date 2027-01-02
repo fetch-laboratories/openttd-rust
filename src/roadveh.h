@@ -13,7 +13,7 @@
 #include "ground_vehicle.hpp"
 #include "engine_base.h"
 #include "cargotype.h"
-#include "track_func.h"
+#include "track_type.h"
 #include "road.h"
 #include "road_map.h"
 #include "newgrf_engine.h"
@@ -82,10 +82,6 @@ public:
 		return this->record->road->state;
 	}
 
-	size_t PathSize() const
-	{
-		return openttd_rust_road_path_size(this->record->road);
-	}
 	void PathPush(Trackdir trackdir, TileIndex tile)
 	{
 		openttd_rust_road_path_push(this->record->road, {static_cast<uint8_t>(trackdir), tile.base()});

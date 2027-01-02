@@ -78,7 +78,7 @@ static void StepCommand(DoCommandFlags flags, std::span<const uint8_t> data)
 		rest = std::apply([](const auto &, const auto &...values) { return EndianBufferWriter<>::FromValue(std::tie(values...)); }, result);
 	}
 	if (flags.Test(DoCommandFlag::Execute)) UpdateSignalsInBuffer(); // As a posted command does.
-	fmt::print(stderr, "STEP {} {} {} {} {} {} rng {} {} {} {}\n", GetCommandName(Cmd), flags.base(), cost->Succeeded(), cost->GetCost(), cost->GetErrorMessage(), rest.empty() ? "-" : FormatArrayAsHex(rest),
+	fmt::print(stderr, "STEP {} {} {} {} {} {} rng {} {} {} {}\n", CommandTraits<Cmd>::name, flags.base(), cost->Succeeded(), cost->GetCost(), cost->GetErrorMessage(), rest.empty() ? "-" : FormatArrayAsHex(rest),
 		_random.state[0], _random.state[1], _interactive_random.state[0], _interactive_random.state[1]);
 }
 static constexpr auto _step_commands = []<size_t... Tindices>(std::index_sequence<Tindices...>) {

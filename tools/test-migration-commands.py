@@ -678,7 +678,9 @@ class StaleCandidateTests(unittest.TestCase):
             return migration.stale_game(execution, "candidate", build, [], {})
 
         self.assertIsNone(reason())
-        idle.assert_called_once_with(build, migration.ROOT, "/ninja", [])
+        idle.assert_called_once_with(
+            build, migration.ROOT, "/ninja", [], ignore_revision_metadata=True
+        )
         self.assertEqual(configured.call_args.args[1], migration.ROOT)
         self.assertEqual(
             execution.report,
@@ -700,6 +702,85 @@ class StaleCandidateTests(unittest.TestCase):
         self.assertEqual(execution.report["candidate_executable"], "digest")
         idle.return_value = "work"
         self.assertEqual(reason(), "work")
+
+    def test_simulate_skips_version_only_stale_candidate(self) -> None:
+        build = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        execution = cast(
+            migration.Execution,
+            SimpleNamespace(
+                args=SimpleNamespace(action="simulate", sanitize=False, tsan=False),
+                instruction_mode=False,
+                cache_executable=None,
+                report={},
+            ),
+        )
+        idle = self.enterContext(
+            mock.patch.object(
+                migration.reference_build,
+                "outdated",
+                side_effect=lambda *_a, ignore_revision_metadata=False: (
+                    None
+                    if ignore_revision_metadata
+                    else migration.reference_build.VERSION_CHANGED
+                ),
+            )
+        )
+        self.enterContext(
+            mock.patch.object(migration, "configured_as", return_value=True)
+        )
+        self.enterContext(
+            mock.patch.object(
+                migration, "verify_compiler_cache_options", return_value={"c": "cc"}
+            )
+        )
+        self.enterContext(
+            mock.patch.object(
+                migration, "rust_configuration", return_value={"target": "t"}
+            )
+        )
+        (build / "CMakeCache.txt").write_text("CMAKE_MAKE_PROGRAM:FILEPATH=/ninja\n")
+        (build / migration.GRAPHICS).mkdir(parents=True)
+
+        # simulate + candidate passes ignore_revision_metadata=True and reuses the build.
+        self.assertIsNone(migration.stale_game(execution, "candidate", build, [], {}))
+        self.assertEqual(idle.call_args.kwargs, {"ignore_revision_metadata": True})
+        self.assertEqual(
+            execution.report,
+            {
+                "candidate_compiler_settings": {"c": "cc"},
+                "rust_configuration": {"target": "t"},
+            },
+        )
+        # Failed probe or code-level rev.cpp change on simulate + candidate still rebuilds.
+        for reason in (
+            migration.reference_build.VERSION_FAILED,
+            migration.reference_build.VERSION_CHANGED,
+            f"no {migration.reference_build.VERSION}",
+        ):
+            with self.subTest(reason=reason):
+                idle.side_effect = None
+                idle.return_value = reason
+                self.assertEqual(
+                    migration.stale_game(execution, "candidate", build, [], {}),
+                    reason,
+                )
+        # build/verify and reference keep ignore_revision_metadata=False.
+        idle.return_value = migration.reference_build.VERSION_CHANGED
+        self.assertEqual(
+            migration.stale_game(execution, "reference", build, [], {}),
+            migration.reference_build.VERSION_CHANGED,
+        )
+        self.assertEqual(idle.call_args.kwargs, {"ignore_revision_metadata": False})
+        for action in ("build", "verify"):
+            execution.args.action = action
+            with self.subTest(action=action):
+                self.assertEqual(
+                    migration.stale_game(execution, "candidate", build, [], {}),
+                    migration.reference_build.VERSION_CHANGED,
+                )
+                self.assertEqual(
+                    idle.call_args.kwargs, {"ignore_revision_metadata": False}
+                )
 
 
 class SlotsCommandTests(unittest.TestCase):

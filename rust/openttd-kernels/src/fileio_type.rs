@@ -26,28 +26,30 @@ impl AbstractFileType {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct DetailedFileType(u8);
-crate::enum_type::impl_underlying!(DetailedFileType, u8; from_underlying);
+crate::enum_type::impl_underlying!(DetailedFileType, u8; from_underlying, to_underlying);
 impl DetailedFileType {
     /// Old save game or scenario file.
-    pub(crate) const DFT_OLD_GAME_FILE: Self = Self(0);
+    pub const DFT_OLD_GAME_FILE: Self = Self(0);
     /// Save game or scenario file.
-    pub(crate) const DFT_GAME_FILE: Self = Self(1);
+    pub const DFT_GAME_FILE: Self = Self(1);
     /// BMP file.
-    pub(crate) const DFT_HEIGHTMAP_BMP: Self = Self(2);
+    pub const DFT_HEIGHTMAP_BMP: Self = Self(2);
     /// PNG file.
-    pub(crate) const DFT_HEIGHTMAP_PNG: Self = Self(3);
+    pub const DFT_HEIGHTMAP_PNG: Self = Self(3);
     /// JSON file.
-    pub(crate) const DFT_TOWN_DATA_JSON: Self = Self(4);
+    pub const DFT_TOWN_DATA_JSON: Self = Self(4);
     /// A drive (letter) entry.
-    pub(crate) const DFT_FIOS_DRIVE: Self = Self(5);
+    pub const DFT_FIOS_DRIVE: Self = Self(5);
     /// A parent directory entry.
-    pub(crate) const DFT_FIOS_PARENT: Self = Self(6);
+    pub const DFT_FIOS_PARENT: Self = Self(6);
     /// A directory entry.
-    pub(crate) const DFT_FIOS_DIR: Self = Self(7);
+    pub const DFT_FIOS_DIR: Self = Self(7);
     /// Direct filename.
-    pub(crate) const DFT_FIOS_DIRECT: Self = Self(8);
+    pub const DFT_FIOS_DIRECT: Self = Self(8);
+    /// End of this enum. Supports a compile time size check against `FIOS_COLOURS` in `fios_gui.rs`.
+    pub const DFT_END: Self = Self(9);
     /// Unknown or invalid file.
-    pub(crate) const DFT_INVALID: Self = Self(255);
+    pub const DFT_INVALID: Self = Self(255);
 }
 
 /// Native `SaveLoadOperation : uint8_t`: operation performed on the file. Every underlying

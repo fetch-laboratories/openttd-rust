@@ -719,7 +719,7 @@ fn probe_driver(r#type: DriverType) {
                  * hardware acceleration. */
                 let filename = fio_find_full_path(Subdirectory::BASE_DIR, HWACCELERATION_TEST_FILE);
                 if !filename.is_empty() {
-                    fio_remove(&filename);
+                    let _ = fio_remove(&filename);
 
                     debug!(
                         driver,
@@ -850,7 +850,7 @@ pub(crate) fn mark_video_driver_operational() {
      * test-file. */
     let filename = fio_find_full_path(Subdirectory::BASE_DIR, HWACCELERATION_TEST_FILE);
     if !filename.is_empty() {
-        fio_remove(&filename);
+        let _ = fio_remove(&filename);
     }
 }
 

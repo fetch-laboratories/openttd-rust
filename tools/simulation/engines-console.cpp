@@ -92,13 +92,13 @@ static bool EnginesScenario(std::span<std::string_view> args)
 	/* Declared zero-life/1980 specs keep the original default cutoff at 2050. */
 	for (Engine *other : Engine::Iterate()) {
 		EngineFields(other).info.lifelength = TimerGameCalendar::Year{0};
-		EngineFields(other).info.base_intro = TimerGameCalendar::ConvertYMDToDate(TimerGameCalendar::Year{1980}, 0, 1);
+		EngineFields(other).info.base_intro = FixtureCalendarYmdToDate(TimerGameCalendar::Year{1980}, 0, 1);
 	}
 	SetYearEngineAgingStops();
 #ifdef WITH_RUST
-	openttd_rust_calendar_set_date(TimerGameCalendar::ConvertYMDToDate(TimerGameCalendar::Year{2050}, 0, 1).base(), 0);
+	openttd_rust_calendar_set_date(FixtureCalendarYmdToDate(TimerGameCalendar::Year{2050}, 0, 1).base(), 0);
 #else
-	TimerGameCalendar::SetDate(TimerGameCalendar::ConvertYMDToDate(TimerGameCalendar::Year{2050}, 0, 1), 0);
+	TimerGameCalendar::SetDate(FixtureCalendarYmdToDate(TimerGameCalendar::Year{2050}, 0, 1), 0);
 #endif
 	int32_t age = EngineFields(e).age;
 	CalendarEnginesMonthlyLoop();

@@ -62,9 +62,7 @@ use crate::window::installed::show_first_error;
 use crate::window_func::find_window_by_id;
 use crate::window_type::{WindowClass, WindowNumber};
 
-/// `_config_file`: configuration file of `OpenTTD`. C++ reaches it in place.
-#[expect(unsafe_code, reason = "a static C++ reaches by its symbol")]
-#[unsafe(export_name = "_config_file")]
+/// `_config_file`: configuration file of `OpenTTD`.
 pub(crate) static CONFIG_FILE: GameState<NativeVec<u8>> = GameState::new(NativeVec::new());
 /// `_private_file`: private configuration file of `OpenTTD`.
 pub(crate) static PRIVATE_FILE: GameState<NativeVec<u8>> = GameState::new(NativeVec::new());
@@ -928,15 +926,6 @@ pub fn delete_grf_preset_from_config(config_name: &[u8]) {
     let mut ini = config_ini_file(&config_file);
     ini.remove_group(&preset_section(config_name));
     save_to_disk(&ini, &config_file);
-}
-
-/* Exports for the C++ facades of settings_func.h. */
-
-/// `SaveToConfig`.
-#[expect(unsafe_code, reason = "exports the function under a C name")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_save_to_config() {
-    save_to_config();
 }
 
 #[cfg(test)]

@@ -46,12 +46,6 @@ const OpenTTDRoadCommandServices &GetRustRoadCommandServices() noexcept
 	};
 	return services;
 }
-static const OpenTTDRoadCommandServices *RoadServices() noexcept { return &GetRustRoadCommandServices(); }
-
-void UpdateNearestTownForRoadTiles(bool invalidate)
-{
-	openttd_rust_road_nearest_towns(RoadServices(), invalidate);
-}
 
 #include "rust/service_table_check.hpp"
 #include "abi-visit-OpenTTDRoadCommandServices.hpp"

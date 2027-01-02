@@ -225,6 +225,7 @@ impl WindowHandler for ScanProgressWindow {
 /// `UpdateNewGRFScanStatus`: update the `NewGRF` scan status.
 pub(crate) fn update_newgrf_scan_status(num: u32, name: Vec<u8>) {
     let w = find_window_by_class(WindowClass::WC_MODAL_PROGRESS)
+        .filter(|w| w.with_state(|_: &ScanProgressWindow| ()).is_some())
         .unwrap_or_else(ScanProgressWindow::open);
     let _ = w.with_state(|this: &ScanProgressWindow| this.update_status(w, num, name));
 }

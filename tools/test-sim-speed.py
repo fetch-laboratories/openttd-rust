@@ -2152,14 +2152,14 @@ class PassCountTests(unittest.TestCase):
         )
 
     def test_a_scenario_outside_the_speed_set_is_counted_without_identity(self) -> None:
-        self.assertNotIn("roads-commands-tram", ir.PROFILED)
+        self.assertNotIn("rail-service-switch", ir.PROFILED)
         with (
             patch.object(ir, "identity", side_effect=AssertionError("identity")),
             patch.object(ir, "budget", side_effect=AssertionError("budget")),
         ):
-            result = self.count("roads-commands-tram", ir.Profiling.PASS_COUNT)
+            result = self.count("rail-service-switch", ir.Profiling.PASS_COUNT)
         self.assertTrue(result["passed"], result["problems"])
-        profile = self.out / "runs/roads-commands-tram/plain/candidate/callgrind.out"
+        profile = self.out / "runs/rail-service-switch/plain/candidate/callgrind.out"
         self.assertEqual(
             result["instruction_speed"],
             {"candidate": {"Ir": 50, "profile": str(profile)}},
@@ -2168,13 +2168,13 @@ class PassCountTests(unittest.TestCase):
         self.assertEqual(result["plain_speed"]["samples"], [])
 
     def test_a_relinked_scenario_executable_is_counted(self) -> None:
-        """A command scenario runs its adapter's console binary, which no
-        instruction build records (roads-commands-tram)."""
+        """An injected relinked executable (for a command scenario whose adapter
+        binary no instruction build records) is still counted."""
         relinked: dict[str, Path] = {
             role: self.out / "adapter" / role for role in simulate.ROLES
         }
         result = self.count(
-            "roads-commands-tram", ir.Profiling.PASS_COUNT, executables=relinked
+            "rail-service-switch", ir.Profiling.PASS_COUNT, executables=relinked
         )
         self.assertTrue(result["passed"], result["problems"])
         self.assertEqual(result["instruction_speed"]["candidate"]["Ir"], 50)
@@ -2236,7 +2236,7 @@ class PassCountTests(unittest.TestCase):
                 self.totals["candidate"] = {"incomplete": "", "zero": "0"}.get(
                     case, "50"
                 )
-                result = self.count("roads-commands-tram", ir.Profiling.PASS_COUNT)
+                result = self.count("rail-service-switch", ir.Profiling.PASS_COUNT)
                 self.assertFalse(result["passed"])
                 self.assertNotIn("instruction_speed", result)
                 self.assertRegex(
@@ -2247,11 +2247,11 @@ class PassCountTests(unittest.TestCase):
     def test_only_the_final_candidate_runs_under_callgrind(self) -> None:
         scenario = cast(simulate.Scenario, {"kind": "play"})
         result = self.count(
-            "roads-commands-tram", ir.Profiling.PASS_COUNT, prepared=False
+            "rail-service-switch", ir.Profiling.PASS_COUNT, prepared=False
         )
         self.assertTrue(result["passed"], result["problems"])
         candidate, reference = self.commands["candidate"], self.commands["reference"]
-        folder = self.out / "runs/roads-commands-tram/plain/candidate"
+        folder = self.out / "runs/rail-service-switch/plain/candidate"
         self.assertEqual(
             candidate[: len(ir.flags(scenario, reference=False)) + 3],
             [
@@ -2313,14 +2313,14 @@ class PassCountOptionTests(unittest.TestCase):
 
         sha = ("--candidate-sha256", "0" * 64)
         self.assertEqual(
-            child("--pass-count", *sha, "--list", "roads-commands-tram")[:2],
-            (0, "roads-commands-tram\n"),
+            child("--pass-count", *sha, "--list", "rail-service-switch")[:2],
+            (0, "rail-service-switch\n"),
         )
         for argv in (["--pass-count"], list(sha)):
-            code, _, errors = child(*argv, "--list", "roads-commands-tram")
+            code, _, errors = child(*argv, "--list", "rail-service-switch")
             self.assertEqual(code, 2)
             self.assertIn("through python3 tools/migration.py simulate", errors)
-        code, _, errors = child("--instructions", "--list", "roads-commands-tram")
+        code, _, errors = child("--instructions", "--list", "rail-service-switch")
         self.assertEqual(code, 2)
         self.assertIn("no scenario matches", errors)
         code, _, errors = child("--stale-anchor", "--list")
@@ -2337,7 +2337,7 @@ class PassCountOptionTests(unittest.TestCase):
             ["--prepare-aircraft-save"],
         ):
             with self.subTest(option):
-                code, _, errors = child("--pass-count", *option, "roads-commands-tram")
+                code, _, errors = child("--pass-count", *option, "rail-service-switch")
                 self.assertEqual(code, 2)
                 self.assertIn("--pass-count counts this checkout's candidate", errors)
 

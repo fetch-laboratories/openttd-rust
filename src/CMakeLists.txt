@@ -17,7 +17,6 @@ add_subdirectory(misc)
 add_subdirectory(network)
 add_subdirectory(newgrf)
 add_subdirectory(os)
-add_subdirectory(pathfinder)
 add_subdirectory(saveload)
 add_subdirectory(spriteloader)
 add_subdirectory(table)
@@ -71,7 +70,6 @@ add_files(
     console_func.h
     console_internal.h
     console_type.h
-    crashlog.cpp
     currency.cpp
     currency.h
     debug.cpp
@@ -112,14 +110,11 @@ add_files(
     fileio.cpp
     fileio_func.h
     fileio_type.h
-    fios.cpp
     fios.h
-    fios_gui.cpp
     fontcache.h
     genworld.cpp
     genworld.h
     gfx_func.h
-    gfx_layout.h
     gfx_type.h
     gfxinit.cpp
     goal.cpp
@@ -134,7 +129,6 @@ add_files(
     group_cmd.cpp
     group_cmd.h
     group_type.h
-    gui.h
     heightmap.h
     hotkeys.h
     house.h
@@ -182,7 +176,6 @@ add_files(
     rust/object_resolver_ffi.h
     rust/object_resolver_table.h
     rust/services_newgrf.h
-    rust/services_object.h
     rust/command_services.h
     rust/ffi.h
     landscape.h
@@ -293,7 +286,6 @@ add_files(
     road.h
     road_cmd.cpp
     road_cmd.h
-    road_func.h
     road_map.cpp
     road_map.h
     road_type.h
@@ -310,15 +302,12 @@ add_files(
     settings_type.h
     ship.h
     ship_cmd.cpp
-    ship_cmd.h
     signal.cpp
     signal_func.h
     signal_type.h
     signs.cpp
     signs_base.h
-    signs_cmd.cpp
     signs_cmd.h
-    signs_func.h
     signs_type.h
     slope_func.h
     slope_type.h
@@ -368,7 +357,6 @@ add_files(
     tile_type.h
     tilearea.cpp
     tilearea_type.h
-    tilehighlight_func.h
     tilehighlight_type.h
     timetable.h
     timetable_cmd.h
@@ -380,7 +368,6 @@ add_files(
     townname.cpp
     townname_func.h
     townname_type.h
-    track_func.h
     track_type.h
     train.h
     train_cmd.cpp
@@ -391,7 +378,6 @@ add_files(
     tree_map.h
     tunnel_map.cpp
     tunnel_map.h
-    tunnelbridge.h
     tunnelbridge_cmd.cpp
     tunnelbridge_cmd.h
     tunnelbridge_map.h

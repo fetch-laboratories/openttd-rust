@@ -86,14 +86,30 @@ fn trace(entry: [u32; 7]) {
 thread_local! {
     static OWNER: RefCell<Town> = RefCell::new(Town::default());
 }
-extern "C" fn build_tunnel(tile: u32, road_type: u32, execute: u32) -> bool {
-    trace([5, 0, tile, road_type, execute, 0, 0]);
+fn build_tunnel(flags: DoCommandFlags, cmd: crate::tunnelbridge_cmd::CmdBuildTunnel) -> bool {
+    assert_eq!(cmd.transport_type, TransportType::TRANSPORT_ROAD);
+    let execute = flags.test(DoCommandFlag::Execute);
+    let expected_flags = if execute {
+        DoCommandFlags::from_element(DoCommandFlag::Auto).set(DoCommandFlag::Execute)
+    } else {
+        DoCommandFlags::from_element(DoCommandFlag::Auto)
+    };
+    assert_eq!(flags, expected_flags);
+    trace([
+        5,
+        0,
+        cmd.start_tile.base(),
+        u32::from(cmd.road_rail_type),
+        u32::from(execute),
+        0,
+        0,
+    ]);
     with(|w| {
         /* A failing execute can leave effects; the original ignores its return. */
-        if execute != 0 {
+        if execute {
             w.effects += 1;
         }
-        w.failure != Some(if execute != 0 { 2 } else { 1 })
+        w.failure != Some(if execute { 2 } else { 1 })
     })
 }
 fn build_road(
@@ -301,8 +317,7 @@ fn run(world: World) -> String {
         *owner.borrow_mut() = Town::default();
         owner.borrow_mut().cache.population = population;
     });
-    let mut leaves = TOWN_LEAVES;
-    leaves.build_tunnel = build_tunnel;
+    let leaves = TOWN_LEAVES;
     let mut services = SHARED;
     services.map = crate::map_func::fixture::statics();
     settings_game()
@@ -322,6 +337,7 @@ fn run(world: World) -> String {
     }
     let mut engine = engine(&raw const leaves, &raw const services);
     engine.build_road = build_road;
+    engine.build_tunnel = build_tunnel;
     let t = TownID::from_base(TOWN as u16);
     GAME.set(0, 0);
     let result = engine

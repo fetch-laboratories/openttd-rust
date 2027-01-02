@@ -107,16 +107,6 @@ void StartupOneEngine(Engine *e, const TimerGameCalendar::YearMonthDay &aging_ym
 	openttd_rust_engine_start_one(&EngineServices(), RustEngine(e), {.year = aging_ymd.year.base(), .month = aging_ymd.month, .day = aging_ymd.day}, seed);
 }
 
-/**
- * Start/initialise all our engines. Must be called whenever there are changes
- * to the NewGRF config.
- */
-void StartupEngines()
-{
-	openttd_rust_engine_start_all(&EngineServices());
-}
-
-
 /** Monthly update of the availability, reliability, and preview offers of the engines. */
 void CalendarEnginesMonthlyLoop()
 {

@@ -28,46 +28,20 @@ use crate::gfx_type::{FontSize, FontSizes, font_size_to_name};
 #[cfg(any(feature = "fontconfig", windows, target_os = "macos"))]
 use crate::industrytype::NativeVec;
 use crate::language::{current_text_dir, isocode, langpack};
-use crate::services::ByteSpan;
 use crate::string_func::{is_printable, is_text_direction_char, utf8_view};
 use crate::strings_func::get_encoded_string;
 use crate::strings_type::{EncodedString, StringParameterData};
 use crate::table::strings::STR_JUST_RAW_STRING;
 use crate::utf8;
 use openttd_core::strings_type::{TEXT_TAB_END, TextDirection};
+#[cfg(any(feature = "fontconfig", windows, target_os = "macos"))]
 use std::ffi::c_void;
 use std::ptr;
-
-crate::abi::shared_records! {
-    fn abi_record;
-    /// The lines of a text file window, for one search.
-    #[derive(Debug)]
-    "OpenTTDTextLines" ["strings"] => pub struct TextLines {
-        /// The window.
-        pub context: *const c_void,
-        /// The number of its lines.
-        pub count: usize,
-        /// The text of the line at an index below `count`, and its size.
-        pub line: extern "C" fn(context: *const c_void, index: usize, size: *mut usize) -> *const u8,
-    }
-}
 
 /// The lines of a text file window, in which `MissingGlyphSearcher` searches (`NextString`).
 pub trait SearchedLines: std::fmt::Debug {
     /// Whether a line passes the test, which runs on one line after another until one does.
     fn any_line(&self, test: &mut dyn FnMut(&[u8]) -> bool) -> bool;
-}
-
-impl SearchedLines for TextLines {
-    #[expect(unsafe_code, reason = "a view of the searched text")]
-    fn any_line(&self, test: &mut dyn FnMut(&[u8]) -> bool) -> bool {
-        (0..self.count).any(|index| {
-            let mut size = 0;
-            let data = (self.line)(self.context, index, &raw mut size);
-            // SAFETY: The module's contract: the lines do not change during a search.
-            test(unsafe { ByteSpan { data, size }.bytes() })
-        })
-    }
 }
 
 /// `MissingGlyphSearcher`: a searcher for missing glyphs.
@@ -307,36 +281,6 @@ pub fn get_param_max_value(mut max_value: u64, min_count: u32, size: FontSize) -
         max_value /= 10;
     }
     get_param_max_digits(min_count.max(num_digits), size)
-}
-
-/// [`check_for_missing_glyphs`].
-///
-/// # Safety
-/// `lines` is null or live, and its lines do not change during the call.
-#[expect(unsafe_code, reason = "a C ABI export over the caller's record")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_check_for_missing_glyphs(lines: *const TextLines) {
-    // SAFETY: This function's contract.
-    let lines = unsafe { lines.as_ref() };
-    check_for_missing_glyphs(lines.map(|lines| lines as &dyn SearchedLines));
-}
-
-/// `GetParamMaxDigits`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_get_param_max_digits(count: u32, size: FontSize) -> u64 {
-    get_param_max_digits(count, size)
-}
-
-/// `GetParamMaxValue`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_get_param_max_value(
-    max_value: u64,
-    min_count: u32,
-    size: FontSize,
-) -> u64 {
-    get_param_max_value(max_value, min_count, size)
 }
 
 #[cfg(test)]

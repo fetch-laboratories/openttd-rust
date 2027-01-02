@@ -91,6 +91,8 @@ LATER_SAVE = ROOT / "migration/saves/padhattan-ridge-2000.sav"
 COMPANIES_SAVE = ROOT / "migration/saves/road-crossing.sav"
 # Four companies with 270 stations, whose passengers and mail are distributed over many of them.
 BUSY_SAVE = ROOT / "migration/saves/world-busy-grown.sav"
+# Two companies (human 0 and AI 1 with locks, aqueduct, ship depots, canals, rail, airport, docks).
+WATER_STRUCTURES_SAVE = ROOT / "migration/saves/water-structures.sav"
 TITLE_GAME = ROOT / "media/baseset/opntitle.dat"
 
 LEFT, RIGHT = 1, 3  # SDL's button numbers.
@@ -1410,6 +1412,89 @@ def played_by(
         return target
 
     return change
+
+
+def _low_cash_road_toolbar_save(save: Path) -> Path:
+    """Give Company 0 enough cash for gui-road-toolbar's builds plus 500 for partial drag removal."""
+    target = save.with_name("road-toolbar-low-cash.sav")
+    core.patch(save, target, {"PLYR": {0: {"money": 72_368}}})
+    return target
+
+
+def _takeover_rail_save(save: Path) -> Path:
+    """`world-busy-grown.sav` paused with human Companies 0 and 3 (AI slots cleared), raised
+    vehicle caps, and AI Companies 1 and 2 ready for hostile takeover into Company 0."""
+    target = save.with_name("takeover-rail.sav")
+    changes: dict[str, dict[int, dict[str, Any]]] = {
+        "DATE": {0: {"pause_mode": 1}},
+        "PATS": {
+            0: {
+                **PAUSED_WORK,
+                "difficulty.max_no_competitors": 0,
+                "economy.infrastructure_maintenance": 1,
+                "vehicle.max_trains": 5000,
+                "vehicle.max_roadveh": 5000,
+                "vehicle.max_aircraft": 5000,
+                "vehicle.max_ships": 5000,
+            }
+        },
+        "PLYR": {
+            0: {"is_ai": 0, "money": 500_000_000},
+            3: {"is_ai": 0},
+        },
+    }
+    core.patch(save, target, changes)
+    data = core.set_ai_slots(
+        target.read_bytes(), {0: savegame.EMPTY_AI, 3: savegame.EMPTY_AI}
+    )
+    target.write_bytes(data)
+    return target
+
+
+def _bankrupt_water_save(save: Path) -> Path:
+    """`water-structures.sav` paused 4 ticks before 1955-06-01 with human Companies 0 and 1,
+    Company 1 insolvent at month 9 but holding 50,000 cash to build a road waypoint and bought land."""
+    target = save.with_name("bankrupt-water.sav")
+    date = core.rows(save, "DATE")[0]
+    changes: dict[str, dict[int, dict[str, Any]]] = {
+        "DATE": {
+            0: {
+                "date": date["date"] + 6,
+                "economy_date": date["economy_date"] + 6,
+                "date_fract": 70,
+                "economy_date_fract": 70,
+                "days_since_last_month": 30,
+                "pause_mode": 1,
+            }
+        },
+        "VIEW": {0: {"zoom": 2}},
+        "LGRJ": {
+            i: {"join_date": v["join_date"] + 365}
+            for i, v in core.rows(save, "LGRJ").items()
+        },
+        "PATS": {
+            0: {
+                **PAUSED_WORK,
+                "difficulty.max_no_competitors": 0,
+                "economy.infrastructure_maintenance": 1,
+            }
+        },
+        "PLYR": {
+            1: {
+                "money": 50_000,
+                "current_loan": 5_000_000,
+                "max_loan": 300_000,
+                "months_of_bankruptcy": 9,
+                "is_ai": 0,
+            }
+        },
+        "INDY": {
+            0: {"founder": 1, "exclusive_supplier": 1, "exclusive_consumer": 1},
+            1: {"exclusive_supplier": 1},
+        },
+    }
+    core.patch(save, target, changes, ai="human")
+    return target
 
 
 def replacing(
@@ -3733,6 +3818,11 @@ SCRIPTS = {
             click("relay: close the question", 139, 210),
             serve("gc", gui_network.connect_failed("three")),
         ),
+        by_relay("ask the server before the coordinator gives up", "aborted"),
+        answers(
+            "the Game Coordinator fails while the relay question is open",
+            serve("gc", gui_network.connect_failed("aborted"), idle=True),
+        ),
         by_relay("ask the server a last time", "four"),
         played(
             click("relay: yes, always", 433, 261),
@@ -4935,6 +5025,7 @@ giant_screenshot = SHIFT+X
             click("subsidies menu: open subsidies list", MENUS["subsidies"], 28),
             # Cover with town directory, then raise subsidies via F6 hotkey.
             key("open town directory over subsidies", "f5"),
+            drag("drag town directory over subsidies", (100, 146), (100, 50)),
             key("raise subsidies window by F6", "f6"),
             # Resize to minimum (5 lines) so scrollbar is active, scroll by wheel & scrollbar,
             # then resize larger to show all 9 lines.
@@ -5561,8 +5652,14 @@ giant_screenshot = SHIFT+X
                 click("", 296, 87),
                 click("", 432, 87),
                 drag("", tile_at(2, 2), tile_at(2, 4)),
-                click("", 432, 87),
             ),
+            with_ctrl(
+                click(
+                    "signal window: Ctrl-convert path signal variant",
+                    *tile_at(4, 0),
+                )
+            ),
+            click("signal window: end convert", 432, 87),
             click("signal window: the least distance", 427, 118),
             together(
                 "signal window: the largest distance", *(click("", 436, 118, 1),) * 19
@@ -5591,9 +5688,83 @@ giant_screenshot = SHIFT+X
                 pause("", 540),
             ),
             click("main view: a light signal", *tile_at(2, 2)),
+            click("main toolbar: pause before minimised-gap bridge", 10, 11),
+            key("rail toolbar: choose autorail for bridge line", "5"),
+            drag(
+                "autorail: west approach before bridge",
+                tile_at(-1, -2),
+                tile_at(1, -2),
+            ),
+            drag(
+                "autorail: east approach after bridge",
+                tile_at(5, -2),
+                tile_at(7, -2),
+            ),
+            key("rail toolbar: choose rail bridge", "b"),
+            drag(
+                "main view: rail bridge spanning nominal signal tile",
+                tile_at(2, -2),
+                tile_at(4, -2),
+            ),
+            click("bridges: choose the first rail bridge", 210, 280),
+            by_console(
+                "minimise signal gaps",
+                "setting gui.drag_signals_fixed_distance false",
+            ),
+            by_console("signal density 3", "setting gui.drag_signals_density 3"),
+            click("rail toolbar: choose signals for minimised-gap autofill", 516, 49),
+            with_ctrl(
+                drag(
+                    "main view: autofill signals across bridge with minimised gaps",
+                    tile_at(-1, -2),
+                    tile_at(0, -2),
+                )
+            ),
+            # Build a closed 4-tile diamond rail loop at (82..83, 40..41) with two bidirectional
+            # COMBO signals at (82, 40) and (83, 41) (both GREEN). Ctrl-converting (82, 40) with a
+            # PBS signal selected must read its existing COMBO type at rail_cmd.rs:1818 so the PBS
+            # state reset does not run; deleting only rail_cmd.rs:1818 clears (82, 40) to RED,
+            # causing UpdateSignalsInBuffer to cascade both COMBO signals to RED.
+            by_console(
+                "all signals for combo-loop Ctrl-convert",
+                "setting gui.signal_gui_mode 1",
+            ),
+            together(
+                "horizontal rail: north/south corners of 4-tile combo loop",
+                key("", "3"),
+                click("", tile_at(5, 4)[0], tile_at(5, 4)[1] + 8),
+                click("", tile_at(6, 5)[0], tile_at(6, 5)[1] - 8),
+            ),
+            together(
+                "vertical rail: west/east corners of 4-tile combo loop",
+                key("", "1"),
+                click("", tile_at(6, 4)[0] + 16, tile_at(6, 4)[1]),
+                click("", tile_at(5, 5)[0] - 16, tile_at(5, 5)[1]),
+            ),
+            click("rail toolbar: open all-signals window for combo loop", 516, 49),
+            click("signal window: choose semaphore combo signal", 362, 87),
+            click(
+                "main view: build combo signal A at (82, 40)",
+                tile_at(5, 4)[0],
+                tile_at(5, 4)[1] + 8,
+            ),
+            click(
+                "main view: build combo signal B at (83, 41)",
+                tile_at(6, 5)[0],
+                tile_at(6, 5)[1] - 8,
+            ),
+            click("signal window: select PBS path signal", 388, 87),
+            click("signal window: turn on Convert Signal", 432, 87),
+            with_ctrl(
+                click(
+                    "signal window: Ctrl-convert combo signal A with PBS selected",
+                    tile_at(5, 4)[0],
+                    tile_at(5, 4)[1] + 8,
+                )
+            ),
         ),
         (
-            *("CmdBuildSingleSignal", "CmdBuildSignalTrack"),
+            *("CmdBuildSingleSignal", "CmdBuildSignalTrack", "CmdBuildBridge"),
             *("CmdRemoveSingleSignal", "CmdRemoveSignalTrack"),
         ),
         save=LATER_SAVE,
@@ -5608,6 +5779,7 @@ giant_screenshot = SHIFT+X
             }
         },
         files=CLEAR_CONSOLE,
+        check_save=lambda path: _check_rail_signals(path),
     ),
     # Each tool of the road toolbar, by its button or its key, and each way to remove. The toolbar is
     # linked to the one for landscaping.
@@ -5693,6 +5865,24 @@ giant_screenshot = SHIFT+X
                 click("", 124, 50),
                 click("", 272, 49),
             ),
+            at_tile(
+                click(
+                    "road toolbar: choose road along X for low-cash removal", 184, 49
+                ),
+                77,
+                36,
+            ),
+            key("road toolbar: choose remove for low-cash drag", "r"),
+            drag(
+                "road along X: low-cash partial drag removal",
+                tile_at(0, 0),
+                tile_at(5, 0),
+            ),
+            drag(
+                "road along X: unaffordable first-tile drag removal",
+                tile_at(3, 0),
+                tile_at(5, 0),
+            ),
         ),
         (
             *("CmdBuildLongRoad", "CmdRemoveLongRoad", "CmdBuildRoad", "CmdClearArea"),
@@ -5703,11 +5893,13 @@ giant_screenshot = SHIFT+X
         save=LATER_SAVE,
         additions=Additions(),
         changes={"PATS": {0: {"construction.command_pause_level": 3}}},
+        changed_by=_low_cash_road_toolbar_save,
         settings={"gui": {"link_terraform_toolbar": "true"}},
         files={
             **CLEAR_CONSOLE,
             "hotkeys.cfg": "[roadtoolbar]\nautoroad = 3,GLOBAL+J\n",
         },
+        check_save=lambda path: _check_road_toolbar(path),
     ),
     # Tools that end once they have built, and take their pickers with them, but stay when they fail:
     # the depot, the stop, the bridge, which is connected to the roads before its ends, and the tunnel.
@@ -6082,9 +6274,28 @@ giant_screenshot = SHIFT+X
                 key("", "8"),
                 key("", "b"),
             ),
+            # Build a height-2 road bridge over the lower end (52, 106) of slope (53, 106),
+            # reopen waterways (opening roads closes waterways), and attempt a lock on (53, 106)
+            # to verify the "Bridge is 150 m too low for lock" error from middle-tile height.
+            choose("road menu: open road toolbar", (MENUS["roads"], 11), 33),
+            key("road toolbar: choose bridge", "b"),
+            drag(
+                "main view: road bridge over lower end of lock site",
+                (64, 264),
+                (160, 312),
+            ),
+            click("bridges: choose the first road bridge", 240, 326),
+            key("reopen waterways toolbar by global key", "j"),
+            key("waterways toolbar: choose the lock for low-bridge check", "2"),
+            click(
+                "main view: fail to build lock under low bridge (150 m)",
+                96,
+                304,
+            ),
+            click("error message: close low-bridge lock refusal", 6, 48),
             click("waterways toolbar: close it", 327, 29),
             key("open the small map by hotkey to observe buoy", "f4"),
-            click("small map: switch to routes mode to observe buoy colour", 429, 443),
+            click("small map: switch to routes mode to observe buoy colour", 429, 310),
         ),
         (
             *("CmdBuildCanal", "CmdBuildLock", "CmdBuildShipDepot", "CmdBuildDock"),
@@ -6127,7 +6338,7 @@ giant_screenshot = SHIFT+X
             drag("main view: a canal", tile_at(3, 2), tile_at(6, 2)),
             with_ctrl(drag("main view: a lake", tile_at(3, 4), tile_at(5, 6))),
             click("waterways: choose the river", 593, 49),
-            drag("main view: a river", tile_at(6, -2), tile_at(8, -2)),
+            drag("main view: a river", tile_at(5, -2), tile_at(8, -2)),
             with_ctrl(
                 drag("main view: a diagonal river", tile_at(3, -2), tile_at(5, 0))
             ),
@@ -6135,19 +6346,40 @@ giant_screenshot = SHIFT+X
             click("waterways: choose the lock", 545, 49),
             move("main view: a lock on the slope", *tile_at(1, 2)),
             click("main view: build the lock", *tile_at(1, 2)),
+            click("main view: build a lock on the river slope", 64, 288),
             click("waterways: choose the aqueduct", 615, 49),
             move("main view: an aqueduct between two slopes", *tile_at(1, -2)),
             click("main view: build it", *tile_at(1, -2)),
             click("waterways: choose the demolition", 571, 49),
+            click("main view: demolish the river lock", 64, 288),
             drag(
                 "main view: demolish a part of the lake", tile_at(3, 4), tile_at(4, 5)
             ),
             click("waterways: close them, which ends the tool", 518, 29, 40),
+            at_tile(key("open land generation at (54, 113)", "f4"), 54, 113),
+            key("land generation: choose lower land", "q"),
+            click("land generation: set brush size to 2", 156, 78),
+            click(
+                "main view: lower inland tile (54, 113) to height 0",
+                *tile_at(-1, -1),
+            ),
+            key("close land generation", "delete"),
+            key("reopen editor waterways by key", "f8", 40),
+            click("waterways: choose canal for height-0 sea", 523, 49),
+            with_ctrl(click("main view: place height-0 editor sea", 320, 248)),
+            click("waterways: close them again", 518, 29, 40),
         ),
-        ("CmdBuildCanal", "CmdBuildLock", "CmdBuildBridge", "CmdClearArea"),
+        (
+            "CmdBuildCanal",
+            "CmdBuildLock",
+            "CmdBuildBridge",
+            "CmdClearArea",
+            "CmdTerraformLand",
+        ),
         save=LATER_SAVE,
         editor=True,
         files=CLEAR_CONSOLE,
+        check_save=lambda path: _check_editor_waterways(path),
     ),
     # The airport and waterways toolbars of a company without vehicles, once it may have none.
     "gui-toolbars-disabled": Script(
@@ -12576,7 +12808,7 @@ industry_list = CTRL+SHIFT+J
                 60,
                 ctrl=True,
             ),
-            unseen(key("competitor orders: press D hotkey (ES_NOT_HANDLED)", "d")),
+            key("competitor orders: press D hotkey (ES_NOT_HANDLED)", "d"),
         ),
         ("CmdInsertOrder", "CmdDeleteOrder", "CmdCloneOrder"),
         save=ROOT / "migration/saves/world-modern-grown.sav",
@@ -13854,6 +14086,190 @@ industry_list = CTRL+SHIFT+J
             },
         },
     ),
+    # Hostile takeover across locks, aqueduct, ship depots, canals, OBJECT_OWNED_LAND,
+    # plain rail, airport, docks, road stops, objects and industry exclusivity/founder roles.
+    "gui-takeover-water": Script(
+        "32bpp-optimized",
+        (
+            key("open cheats to switch to company 1", "ctrl+alt+c"),
+            click("cheats: switch to company 1 (+)", 17, 63),
+            click("cheats: close", 6, 28),
+            at_tile(
+                key("open landscaping toolbar at (138, 111)", "l"),
+                138,
+                111,
+            ),
+            key("landscaping: choose purchase land", "u"),
+            click(
+                "main view: buy land at (138, 112) as company 1",
+                *tile_at(0, 1),
+            ),
+            key("close landscaping toolbar", "delete"),
+            key("open cheats to switch back to company 0", "ctrl+alt+c"),
+            click("cheats: switch back to company 0 (-)", 7, 63),
+            click("cheats: close", 6, 28),
+            choose("companies menu: open AI company 1", (MENUS["companies"], 11), 38),
+            click("company 1: open hostile takeover dialog", 368, 184),
+            click("buy company: click Yes to buy company 1", 225, 365),
+            key("company 0: open company view", "f9"),
+            click("company 0: open infrastructure details", 368, 132),
+            at_tile(
+                choose(
+                    "road menu: open road toolbar at town bridge (195, 16)",
+                    (MENUS["roads"], 11),
+                    33,
+                ),
+                195,
+                16,
+            ),
+            key("road toolbar: choose road bridge", "b"),
+            drag(
+                "main view: attempt slower bridge over town road bridge",
+                tile_at(-1, 0),
+                tile_at(1, 0),
+            ),
+            click("bridges: choose wooden bridge (slower than town bridge)", 430, 304),
+            click("error message: close town bridge downgrade refusal", 219, 430),
+            key("close road toolbar", "delete"),
+            at_tile(
+                key("open landscaping toolbar at west edge (2, 120)", "l"),
+                2,
+                120,
+            ),
+            key("landscaping: choose raise land", "w"),
+            click("main view: raise corner (2, 120)", 320, 224),
+            click("main view: raise corner (2, 121)", 352, 240),
+            click("main view: raise corner (3, 120)", 288, 240),
+            click("main view: raise corner (3, 121)", 320, 256),
+            key("close landscaping toolbar", "delete"),
+            choose(
+                "waterways menu: open waterways toolbar for edge lock check",
+                (MENUS["waterways"], 11),
+                28,
+            ),
+            key("waterways toolbar: choose lock for map-edge refusal", "2"),
+            click(
+                "main view: attempt lock with lower end on map edge (0, 120)",
+                *tile_at(-1, 0),
+            ),
+            click("error message: close edge lock refusal", 219, 430),
+            key("close waterways toolbar", "delete"),
+            together(
+                "unpause ~10 rounds for CheckCaches then pause",
+                key("", "f1", wait=15),
+                key("", "f1", wait=5),
+            ),
+        ),
+        (
+            "CmdBuildObjectArea",
+            "CmdBuyCompany",
+            "CmdBuildBridge",
+            "CmdLevelLand",
+            "CmdBuildLock",
+            "CmdPause",
+        ),
+        settings={"news_display": {"company_info": "off"}},
+        save=WATER_STRUCTURES_SAVE,
+        changes={
+            "DATE": {0: {"pause_mode": 1}},
+            "VIEW": {0: {"zoom": 2}},
+            "PATS": {
+                0: {
+                    **PAUSED_WORK,
+                    "economy.infrastructure_maintenance": 1,
+                    "difficulty.max_no_competitors": 0,
+                }
+            },
+            "PLYR": {0: {"money": 50_000_000}},
+            "INDY": {
+                0: {"founder": 1, "exclusive_supplier": 1, "exclusive_consumer": 1},
+                1: {"exclusive_supplier": 1},
+            },
+        },
+        files=CLEAR_CONSOLE,
+        check_save=lambda path: _check_takeover_water(path),
+    ),
+    # Hostile takeover across plain rail, signals, rail/road bridges, rail tunnels, crossings,
+    # depots, stations and objects on a mature 4-company network.
+    "gui-takeover-rail": Script(
+        "32bpp-optimized",
+        (
+            choose("companies menu: open AI company 2", (MENUS["companies"], 11), 52),
+            click("company 2: open hostile takeover dialog", 368, 184),
+            click("buy company 2: click Yes", 225, 365),
+            choose("companies menu: open AI company 1", (MENUS["companies"], 11), 38),
+            click("company 1: open hostile takeover dialog", 368, 184),
+            click("buy company 1: click Yes", 225, 365),
+            key("company 0: open company view", "f9"),
+            click("company 0: open infrastructure details", 368, 132),
+            together(
+                "unpause ~10 rounds for CheckCaches then pause",
+                key("", "f1", wait=15),
+                key("", "f1", wait=5),
+            ),
+        ),
+        ("CmdBuyCompany", "CmdPause"),
+        settings={"news_display": {"company_info": "off"}},
+        save=BUSY_SAVE,
+        changed_by=_takeover_rail_save,
+        files=CLEAR_CONSOLE,
+        check_save=lambda path: _check_takeover_rail(path),
+    ),
+    # Bankruptcy across an owned road waypoint (becoming unowned road), OBJECT_OWNED_LAND (cleared),
+    # locks, aqueduct, ship depots, canals, rail, airport, docks, road stops and industry roles.
+    "gui-bankrupt-water": Script(
+        "32bpp-optimized",
+        (
+            key("open cheats to switch to company 1", "ctrl+alt+c"),
+            click("cheats: switch to company 1 (+)", 17, 63),
+            click("cheats: close", 6, 28),
+            at_tile(
+                key("open road toolbar by autoroad key at (138, 111)", "j"),
+                138,
+                111,
+            ),
+            drag(
+                "main view: build 3-tile road (138..140, 111) as company 1",
+                tile_at(0, 0),
+                tile_at(2, 0),
+            ),
+            key("road toolbar: choose road waypoint", "9"),
+            click(
+                "main view: build road waypoint at (139, 111) as company 1",
+                *tile_at(1, 0),
+            ),
+            key("open landscaping toolbar", "l"),
+            key("landscaping: choose purchase land", "u"),
+            click(
+                "main view: buy land at (138, 112) as company 1",
+                *tile_at(0, 1),
+            ),
+            key("close toolbars", "delete"),
+            key("open cheats to switch back to company 0", "ctrl+alt+c"),
+            click("cheats: switch back to company 0 (-)", 7, 63),
+            click("cheats: close", 6, 28),
+            together(
+                "unpause ~30 rounds across month-end bankruptcy then pause",
+                key("", "f1", wait=30),
+                key("", "f1", wait=5),
+            ),
+        ),
+        (
+            "CmdBuildLongRoad",
+            "CmdBuildRoadWaypoint",
+            "CmdBuildObjectArea",
+            "CmdPause",
+            "CmdCompanyCtrl",
+        ),
+        settings={"news_display": {"company_info": "off"}},
+        save=WATER_STRUCTURES_SAVE,
+        changed_by=_bankrupt_water_save,
+        files={
+            **CLEAR_CONSOLE,
+            "hotkeys.cfg": "[roadtoolbar]\nautoroad = 3,GLOBAL+J\n",
+        },
+        check_save=lambda path: _check_bankrupt_water(path),
+    ),
     # Company view, finances, and infrastructure in Hebrew (right-to-left) with wallclock units
     # and tram infrastructure.
     "gui-company-right-to-left": Script(
@@ -14388,11 +14804,9 @@ industry_list = CTRL+SHIFT+J
                 "set gui.smallmap_land_colour 1",
             ),
             click("owners: toggle heightmap back on", 81, 329),
-            unseen(
-                by_console(
-                    "owners: take minimap screenshot with show height on",
-                    "screenshot minimap owners-heightmap",
-                )
+            by_console(
+                "owners: take minimap screenshot with show height on",
+                "screenshot minimap owners-heightmap",
             ),
             click("owners: toggle one company off to reveal heightmap", 40, 305),
             with_ctrl(click("owners: Ctrl+click to solo a company", 40, 311)),
@@ -15722,6 +16136,15 @@ industry_list = CTRL+SHIFT+J
     "gui-genworld-heightmap": Script(
         "32bpp-optimized",
         (
+            unseen(
+                Step(
+                    "the content peer listens",
+                    "listen",
+                    (),
+                    (f"listen content {gui_network.CONTENT}",),
+                    1,
+                )
+            ),
             click("title menu: open Play Heightmap", 319, 142, 20),
             click("heightmap browser: select corrupt.png", 260, 161),
             click(
@@ -15729,6 +16152,20 @@ industry_list = CTRL+SHIFT+J
             ),
             click("dismiss corrupt heightmap error", 188, 211),
             click("title menu: reopen Play Heightmap", 319, 142, 20),
+            played(
+                click("heightmap browser: open online content", 253, 385),
+                serve(
+                    "content",
+                    content_protocol.info(
+                        content_protocol.HEIGHTMAP,
+                        1,
+                        100,
+                        b"Fixture Heightmap",
+                    ),
+                ),
+                "hang up content",
+            ),
+            click("heightmap browser: close content window", 11, 17),
             click("heightmap browser: select wide.png", 260, 171),
             click("heightmap browser: load wide.png", 373, 385, 20),
             # Rotation dropdown: CCW (64x16) -> CW (16x64) -> CCW (64x16).
@@ -15786,6 +16223,8 @@ industry_list = CTRL+SHIFT+J
         shows_folder=True,
         networked=True,
         loads=False,
+        # PACKET_CONTENT_CLIENT_INFO_LIST (0x00), CONTENT_TYPE_HEIGHTMAP (0x06).
+        sends=("content 16000006",),
     ),
     # Scenario editor world generation (`CreateScenarioWindow` and `GenerateLandscapeWindow`
     # under `GM_EDITOR` + `LG_ORIGINAL`).
@@ -15909,7 +16348,11 @@ industry_list = CTRL+SHIFT+J
             move("load dialog: hover over toyland_company.sav row", 180, 214),
             click("load dialog: select toyland_company.sav", 180, 214),
             click("load dialog: select legacy.sv1", 180, 224),
-            click("load dialog: select missing_grf.sav", 180, 234),
+            double_click(
+                "load dialog: select and double-click missing_grf.sav (stays open without developer mode)",
+                180,
+                234,
+            ),
             click("load dialog: open read-only NewGRF info", 379, 374),
             click("load dialog: close NewGRF info", 82, 52),
             played(
@@ -16042,6 +16485,15 @@ industry_list = CTRL+SHIFT+J
     "gui-fios-save": Script(
         "32bpp-optimized",
         (
+            unseen(
+                Step(
+                    "the content peer listens",
+                    "listen",
+                    (),
+                    (f"listen content {gui_network.CONTENT}",),
+                    1,
+                )
+            ),
             choose("save menu: open Save Game", (MENUS["save"], 11), 28),
             click(
                 "save dialog: click existing_b.sav (copies title, enables Delete)",
@@ -16079,10 +16531,32 @@ industry_list = CTRL+SHIFT+J
             choose("editor save menu: open Save Scenario", (91, 11), 28),
             click("save scenario: click Save (UNNAMED, StartupEngines)", 259, 373, 25),
             choose("editor save menu: open Load Scenario", (91, 11), 38),
+            played(
+                click("load scenario: open online content", 195, 376),
+                serve(
+                    "content",
+                    content_protocol.info(
+                        content_protocol.SCENARIO,
+                        1,
+                        100,
+                        b"Fixture Scenario",
+                    ),
+                ),
+                "hang up content",
+            ),
+            click("load scenario: close content window", 11, 29),
             click("load scenario: select UNNAMED.scn", 170, 184),
             click("load scenario: click Load", 488, 376, 30),
             choose("editor save menu: open Save Heightmap", (91, 11), 48),
             click("save heightmap: click Save", 259, 373, 25),
+            choose(
+                "editor save menu: reopen Save Heightmap for overwrite", (91, 11), 48
+            ),
+            click("save heightmap: click existing_hm.png", 180, 184),
+            click("save heightmap: click Save for overwrite query", 259, 373, 15),
+            click("heightmap overwrite query: cancel (No)", 272, 257),
+            click("save heightmap: click Save again for overwrite query", 259, 373, 15),
+            click("heightmap overwrite query: confirm (Yes)", 367, 257, 25),
             choose("editor towns menu: open Found Town", (433, 11), 28),
             click("found town: open Load Town Data dialog", 70, 89),
             click("load town data: select towns.json", 260, 161),
@@ -16098,6 +16572,7 @@ industry_list = CTRL+SHIFT+J
             "save/existing_b.sav": {},
         },
         files={
+            "scenario/heightmap/existing_hm.png": b"\x89PNG\r\n\x1a\nOLD",
             "scenario/heightmap/towns.json": json.dumps(
                 [
                     {
@@ -16120,11 +16595,17 @@ industry_list = CTRL+SHIFT+J
         file_mtimes={
             "save/existing_a.sav": 1_700_000_100,
             "save/existing_b.sav": 1_700_000_200,
+            "scenario/heightmap/existing_hm.png": 1_700_000_250,
             "scenario/heightmap/towns.json": 1_700_000_300,
         },
-        exported_files=("scenario/heightmap/UNNAMED.png",),
+        exported_files=(
+            "scenario/heightmap/UNNAMED.png",
+            "scenario/heightmap/existing_hm.png",
+        ),
         shows_folder=True,
         networked=True,
+        # PACKET_CONTENT_CLIENT_INFO_LIST (0x00), CONTENT_TYPE_SCENARIO (0x05).
+        sends=("content 16000005",),
     ),
     # Save/Load dialogs in Hebrew RTL.
     "gui-fios-right-to-left": Script(
@@ -17244,6 +17725,302 @@ def _check_station_definitions_reload(save: Path) -> list[str]:
     ):
         if tile in animated:
             problems.append(f"{label} unexpectedly animated in ANIT")
+    return problems
+
+
+def _check_editor_waterways(save: Path) -> list[str]:
+    """Verify river-lock removal restores WaterClass::River on all three tiles and Ctrl+Click
+    Canal on a lowered height-0 inland tile places WaterClass::Sea owned by OWNER_WATER (17)."""
+    chunks = savegame.read_save(save)
+    mapt, mapo, map5, maph = (
+        chunks[name]["raw"] for name in ("MAPT", "MAPO", "MAP5", "MAPH")
+    )
+    problems: list[str] = []
+    for x in (52, 53, 54):
+        tile = 105 * 128 + x
+        tt, wtt, wc = mapt[tile] >> 4, map5[tile], (mapo[tile] >> 5) & 3
+        if (tt, wtt, wc) != (6, 0, 2):
+            problems.append(
+                f"river lock tile ({x}, 105) expected MP_WATER/Clear/River (6, 0, 2), "
+                f"got ({tt}, {wtt}, {wc})"
+            )
+    sea = 113 * 128 + 54
+    tt, wtt, wc, owner, height = (
+        mapt[sea] >> 4,
+        map5[sea],
+        (mapo[sea] >> 5) & 3,
+        mapo[sea] & 0x1F,
+        maph[sea],
+    )
+    if (tt, wtt, wc, owner, height) != (6, 0, 0, 17, 0):
+        problems.append(
+            f"editor height-0 sea (54, 113) expected (6, 0, 0, 17, 0), "
+            f"got ({tt}, {wtt}, {wc}, {owner}, {height})"
+        )
+    return problems
+
+
+def _owned_tile_count(chunks: Mapping[str, Any], owners: set[int]) -> int:
+    """Count tiles whose MAPO low-5-bit owner is in `owners`, excluding ownerless tile types
+    (MP_HOUSE=3, MP_VOID=7, MP_INDUSTRY=8) per `src/tile_map.h:126-143`."""
+    return sum(
+        1
+        for t, o in zip(chunks["MAPT"]["raw"], chunks["MAPO"]["raw"], strict=True)
+        if (t >> 4) not in (3, 7, 8) and (o & 0x1F) in owners
+    )
+
+
+def _check_takeover_water(save: Path) -> list[str]:
+    """Verify Company 1 takeover into Company 0 transfers OBJECT_OWNED_LAND, lock, aqueduct,
+    ship depots, canals, rail, airport, docks, road stops, objects and industry roles."""
+    chunks = savegame.read_save(save)
+    plyr = savegame.rows(chunks, "PLYR")
+    mapt, mapo, map5 = (chunks[name]["raw"] for name in ("MAPT", "MAPO", "MAP5"))
+    problems: list[str] = []
+    if 1 in plyr:
+        problems.append("company 1 still present in PLYR after takeover")
+    if leftover := _owned_tile_count(chunks, {1}):
+        problems.append(f"company 1 retained {leftover} owned tiles after takeover")
+    bought = 112 * 256 + 138
+    objs = savegame.rows(chunks, "OBJS")
+    bought_types = [r["type"] for r in objs.values() if r["location.tile"] == bought]
+    if mapt[bought] >> 4 != 10 or (mapo[bought] & 0x1F) != 0 or bought_types != [3]:
+        problems.append(
+            f"OBJECT_OWNED_LAND (138, 112) expected MP_OBJECT/owner 0/type [3], "
+            f"got tt={mapt[bought] >> 4} owner={mapo[bought] & 0x1F} objs={bought_types}"
+        )
+    for label, x, y, expected_tt in (
+        ("lock", 160, 190, 6),
+        ("aqueduct", 169, 190, 9),
+        ("canal ship depot", 154, 190, 6),
+        ("sea ship depot", 63, 111, 6),
+        ("canal", 72, 111, 6),
+        ("plain rail", 21, 39, 1),
+        ("airport", 116, 125, 5),
+        ("dock", 68, 114, 5),
+        ("road stop", 132, 130, 5),
+        ("statue", 227, 126, 10),
+    ):
+        tile = y * 256 + x
+        if mapt[tile] >> 4 != expected_tt or (mapo[tile] & 0x1F) != 0:
+            problems.append(
+                f"transferred {label} ({x}, {y}) expected tt={expected_tt} owner=0, "
+                f"got tt={mapt[tile] >> 4} owner={mapo[tile] & 0x1F}"
+            )
+    hq = 129 * 256 + 129
+    if mapt[hq] >> 4 != 0:
+        problems.append(
+            f"company 1 HQ (129, 129) expected cleared (0), got {mapt[hq] >> 4}"
+        )
+    if (map5[190 * 256 + 160] >> 4) != 2:
+        problems.append("lock middle tile (160, 190) lost WaterTileType::Lock")
+    indy = savegame.rows(chunks, "INDY")
+    got0 = (
+        indy[0]["founder"],
+        indy[0]["exclusive_supplier"],
+        indy[0]["exclusive_consumer"],
+    )
+    got1 = (
+        indy[1]["founder"],
+        indy[1]["exclusive_supplier"],
+        indy[1]["exclusive_consumer"],
+    )
+    if got0 != (0, 0, 0) or got1 != (16, 0, 255):
+        problems.append(f"INDY roles expected (0,0,0)/(16,0,255), got {got0}/{got1}")
+    problems.extend(_check_takeover_water_guards(chunks))
+    return problems
+
+
+def _check_takeover_water_guards(chunks: dict[str, Any]) -> list[str]:
+    """Verify town road bridge downgrade refusal and freeform_edges=0 lock edge refusal."""
+    mapt, mapo, mape, maph = (
+        chunks[name]["raw"] for name in ("MAPT", "MAPO", "MAPE", "MAPH")
+    )
+    problems: list[str] = []
+    for x in (194, 196):
+        tile = 16 * 256 + x
+        got = (mapt[tile] >> 4, mapo[tile] & 0x1F, (mape[tile] >> 2) & 0x0F)
+        if got != (9, 15, 9):
+            problems.append(
+                f"town road bridge ({x}, 16) expected (9, 15, 9), got {got}"
+            )
+    edge_slope = 120 * 256 + 1
+    if any(maph[y * 256 + x] != 1 for x in (2, 3) for y in (120, 121)):
+        problems.append("west edge plateau corners (2..3, 120..121) expected height 1")
+    if mapt[edge_slope] >> 4 == 6:
+        problems.append(
+            "map-edge shore (1, 120) became MP_WATER instead of refusing lock"
+        )
+    return problems
+
+
+def _check_rail_signals(save: Path) -> list[str]:
+    """Verify Ctrl-convert toggles variant while preserving PBS type and red state, and
+    minimise_gaps places the fallback signal right before the rail bridge."""
+    chunks = savegame.read_save(save)
+    mx = savegame.rows(chunks, "MAPS")[0]["dim_x"]
+    mapt, map2, m3lo, m3hi, map5 = (
+        chunks[name]["raw"] for name in ("MAPT", "MAP2", "M3LO", "M3HI", "MAP5")
+    )
+    problems: list[str] = []
+    ctrl_tile = 36 * mx + 81
+    m2 = int.from_bytes(map2[2 * ctrl_tile : 2 * ctrl_tile + 2], "big")
+    sig_type, sig_var = m2 & 0x7, (m2 >> 3) & 1
+    present, states = m3lo[ctrl_tile] >> 4, m3hi[ctrl_tile] >> 4
+    if (
+        (mapt[ctrl_tile] >> 4, map5[ctrl_tile] >> 6, sig_type, sig_var)
+        != (
+            1,
+            1,
+            4,
+            0,
+        )
+        or present == 0
+        or (states & present) != 0
+    ):
+        problems.append(
+            f"Ctrl-converted signal (81, 36) expected MP_RAILWAY/Signals/PBS/electric/red, "
+            f"got tt={mapt[ctrl_tile] >> 4} rtt={map5[ctrl_tile] >> 6} type={sig_type} "
+            f"var={sig_var} present={present:#x} states={states:#x}"
+        )
+    combo_a = 40 * mx + 82
+    combo_b = 41 * mx + 83
+    for label, tile, pos_shift, expected_pres, expected_var in (
+        ("combo A (82, 40)", combo_a, 4, 0x3, 0),
+        ("combo B (83, 41)", combo_b, 0, 0xC, 1),
+    ):
+        cm2 = int.from_bytes(map2[2 * tile : 2 * tile + 2], "big")
+        ctype, cvar = (cm2 >> pos_shift) & 0x7, (cm2 >> (pos_shift + 3)) & 1
+        cpresent, cstates = m3lo[tile] >> 4, m3hi[tile] >> 4
+        if (
+            (mapt[tile] >> 4, map5[tile] >> 6, ctype, cvar) != (1, 1, 3, expected_var)
+            or cpresent != expected_pres
+            or (cstates & cpresent) != cpresent
+        ):
+            problems.append(
+                f"Ctrl-converted {label} expected MP_RAILWAY/Signals/combo/var={expected_var}/green, "
+                f"got tt={mapt[tile] >> 4} rtt={map5[tile] >> 6} type={ctype} "
+                f"var={cvar} present={cpresent:#x} states={cstates:#x}"
+            )
+    fallback = 34 * mx + 78
+    bridge = 34 * mx + 79
+    if (mapt[bridge] >> 4) != 9:
+        problems.append(
+            f"rail bridge (79, 34) expected MP_TUNNELBRIDGE (9), got {mapt[bridge] >> 4}"
+        )
+    if (mapt[fallback] >> 4, map5[fallback] >> 6) != (1, 1):
+        problems.append(
+            f"minimise-gaps fallback signal (78, 34) expected MP_RAILWAY/Signals (1, 1), "
+            f"got ({mapt[fallback] >> 4}, {map5[fallback] >> 6})"
+        )
+    return problems
+
+
+def _check_road_toolbar(save: Path) -> list[str]:
+    """Verify low-cash CmdRemoveLongRoad clears the affordable prefix and leaves the suffix."""
+    chunks = savegame.read_save(save)
+    mx = savegame.rows(chunks, "MAPS")[0]["dim_x"]
+    mapt = chunks["MAPT"]["raw"]
+    money = savegame.rows(chunks, "PLYR")[0]["money"]
+    problems: list[str] = []
+    cleared = 36 * mx + 78
+    last = 36 * mx + 82
+    if (mapt[cleared] >> 4) != 0:
+        problems.append(
+            f"affordable road prefix (78, 36) expected MP_CLEAR (0), got {mapt[cleared] >> 4}"
+        )
+    if (mapt[last] >> 4) != 2:
+        problems.append(
+            f"unaffordable road suffix (82, 36) expected MP_ROAD (2), got {mapt[last] >> 4}"
+        )
+    if not (0 <= money < 147):
+        problems.append(
+            f"company 0 low-cash remainder expected in [0, 147), got {money}"
+        )
+    return problems
+
+
+def _check_takeover_rail(save: Path) -> list[str]:
+    """Verify Companies 1 & 2 takeover into Company 0 transfers plain rail, signals,
+    rail bridges, rail tunnels and road bridges."""
+    chunks = savegame.read_save(save)
+    plyr = savegame.rows(chunks, "PLYR")
+    mapt, mapo, map5 = (chunks[name]["raw"] for name in ("MAPT", "MAPO", "MAP5"))
+    problems: list[str] = []
+    for company in (1, 2):
+        if company in plyr:
+            problems.append(f"company {company} still present in PLYR after takeover")
+    if leftover := _owned_tile_count(chunks, {1, 2}):
+        problems.append(f"companies 1/2 retained {leftover} owned tiles after takeover")
+    for label, x, y, expected_tt in (
+        ("plain rail", 209, 4, 1),
+        ("signal", 18, 10, 1),
+        ("rail bridge", 211, 5, 9),
+        ("rail tunnel", 170, 205, 9),
+        ("road bridge", 25, 10, 9),
+    ):
+        tile = y * 256 + x
+        if mapt[tile] >> 4 != expected_tt or (mapo[tile] & 0x1F) != 0:
+            problems.append(
+                f"transferred {label} ({x}, {y}) expected tt={expected_tt} owner=0, "
+                f"got tt={mapt[tile] >> 4} owner={mapo[tile] & 0x1F}"
+            )
+    if (map5[10 * 256 + 18] >> 6) != 1:
+        problems.append("signal tile (18, 10) lost RailTileType::Signals")
+    return problems
+
+
+def _check_bankrupt_water(save: Path) -> list[str]:
+    """Verify Company 1 bankruptcy converts owned road waypoint to unowned normal road, clears
+    OBJECT_OWNED_LAND and private structures, releases canals/locks/aqueduct to OWNER_NONE,
+    and resets industry roles."""
+    chunks = savegame.read_save(save)
+    plyr = savegame.rows(chunks, "PLYR")
+    mapt, mapo, map5 = (chunks[name]["raw"] for name in ("MAPT", "MAPO", "MAP5"))
+    problems: list[str] = []
+    if 1 in plyr:
+        problems.append("company 1 still present in PLYR after bankruptcy")
+    if leftover := _owned_tile_count(chunks, {1}):
+        problems.append(f"company 1 retained {leftover} owned tiles after bankruptcy")
+    wp = 111 * 256 + 139
+    if (mapt[wp] >> 4, map5[wp] >> 6, mapo[wp] & 0x1F) != (2, 0, 16):
+        problems.append(
+            f"road waypoint (139, 111) expected unowned normal road (2, 0, 16), "
+            f"got ({mapt[wp] >> 4}, {map5[wp] >> 6}, {mapo[wp] & 0x1F})"
+        )
+    bought = 112 * 256 + 138
+    if (mapt[bought] >> 4) != 0:
+        problems.append(
+            f"OBJECT_OWNED_LAND (138, 112) expected MP_CLEAR (0), got {mapt[bought] >> 4}"
+        )
+    for label, x, y, expected_tt, expected_owner in (
+        ("lock", 160, 190, 6, 16),
+        ("aqueduct", 169, 190, 9, 16),
+        ("canal", 72, 111, 6, 16),
+        ("canal ship depot", 154, 190, 6, 16),
+        ("sea ship depot", 63, 111, 6, 17),
+        ("plain rail", 21, 39, 0, 16),
+        ("airport", 116, 125, 0, 16),
+        ("dock water", 68, 114, 6, 17),
+        ("dock shore", 69, 114, 0, 16),
+        ("HQ", 129, 129, 0, 16),
+        ("statue", 227, 126, 0, 16),
+    ):
+        tile = y * 256 + x
+        if (mapt[tile] >> 4, mapo[tile] & 0x1F) != (expected_tt, expected_owner):
+            problems.append(
+                f"bankrupt {label} ({x}, {y}) expected ({expected_tt}, {expected_owner}), "
+                f"got ({mapt[tile] >> 4}, {mapo[tile] & 0x1F})"
+            )
+    indy = savegame.rows(chunks, "INDY")
+    for idx in (0, 1):
+        got = (
+            indy[idx]["founder"],
+            indy[idx]["exclusive_supplier"],
+            indy[idx]["exclusive_consumer"],
+        )
+        if got != (16, 255, 255):
+            problems.append(f"INDY[{idx}] expected (16, 255, 255), got {got}")
     return problems
 
 

@@ -459,8 +459,8 @@ def reviews(
     posted: Mapping[str, Posted] | None = None,
 ) -> list[Review]:
     """The PR's reviews: each report, and each start printed here that has none.
-    A report `posted` says is no review, or that has no agent, counts for
-    nothing."""
+    A report `posted` says is no review, that has no agent, or that belongs to
+    `/root` counts for nothing."""
     posted = posted or {}
     seen: dict[str, Review] = {}
     reported_starts: set[str] = set()

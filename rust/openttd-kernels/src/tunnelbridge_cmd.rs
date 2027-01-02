@@ -78,7 +78,6 @@ use crate::train::Handle;
 use crate::transport_type::TransportType;
 use crate::tunnelbridge::get_tunnel_bridge_length;
 use crate::viewport::mark_tile_dirty_with_bridge;
-use crate::witness as w;
 use std::sync::atomic::{AtomicU32, Ordering};
 
 /// `TUNNEL_SOUND_FRAME`: frame when the 'enter tunnel' sound should be played. This is the
@@ -312,7 +311,6 @@ impl<'a> Ctx<'a> {
         t: *const Town,
         kind: TownRatingCheckType,
     ) {
-        w::hit(w::TB_TOWN_RATING);
         // SAFETY: `t` is a live native town or null; the tables and `out` are live.
         unsafe {
             crate::town::check_for_town_rating(self.shared, self.cost, out.0, flags, t, kind);
@@ -627,7 +625,6 @@ impl<'a> Ctx<'a> {
             bridge_type,
             road_rail_type,
         } = args;
-        w::hit(w::TB_BUILD_BRIDGE);
         let mut company = current_company();
 
         let mut railtype = RailType::INVALID_RAILTYPE;
@@ -674,7 +671,6 @@ impl<'a> Ctx<'a> {
             if transport_type != TransportType::TRANSPORT_ROAD {
                 return cmd_error(cost);
             }
-            w::hit(w::TB_DEITY);
             let town = self.calc_closest_town_from_tile(tile_start);
 
             company = Owner::OWNER_TOWN;
@@ -756,7 +752,6 @@ impl<'a> Ctx<'a> {
             && self.world.get_tunnel_bridge_transport_type(tile_start) == transport_type
         {
             /* Replace a current bridge. */
-            w::hit(w::TB_REPLACE_BRIDGE);
 
             match transport_type {
                 TransportType::TRANSPORT_RAIL => {
@@ -862,7 +857,6 @@ impl<'a> Ctx<'a> {
             }
         } else {
             /* Build a new bridge. */
-            w::hit(w::TB_NEW_BRIDGE);
 
             let allow_on_slopes = settings_game().construction.build_on_slopes.get()
                 && transport_type != TransportType::TRANSPORT_WATER;
@@ -1129,9 +1123,6 @@ impl<'a> Ctx<'a> {
             || c.as_ref()
                 .is_some_and(|c| c.is_ai() && company != local_company(self.shared))
         {
-            if flags.test(DoCommandFlag::QueryCost) {
-                w::hit(w::TB_AI_QUERY);
-            }
             match transport_type {
                 TransportType::TRANSPORT_ROAD => {
                     if road_rt != RoadType::INVALID_ROADTYPE {
@@ -1188,7 +1179,6 @@ impl<'a> Ctx<'a> {
             transport_type,
             road_rail_type,
         } = args;
-        w::hit(w::TB_BUILD_TUNNEL);
         let mut company = current_company();
 
         let mut railtype = RailType::INVALID_RAILTYPE;
@@ -1216,7 +1206,6 @@ impl<'a> Ctx<'a> {
             if transport_type != TransportType::TRANSPORT_ROAD {
                 return cmd_error(cost);
             }
-            w::hit(w::TB_DEITY);
             let town = self.calc_closest_town_from_tile(start_tile);
 
             company = Owner::OWNER_TOWN;
@@ -1328,7 +1317,6 @@ impl<'a> Ctx<'a> {
 
         /* slope of end tile must be complementary to the slope of the start tile */
         if end_tileh != complement_slope(start_tileh) {
-            w::hit(w::TB_TUNNEL_TERRAFORM);
             /* Mark the tile as already cleared for the terraform command.
              * Do this for all tiles (like trees), not only objects.
              * Then hide the tile from the terraforming command. */
@@ -1501,7 +1489,6 @@ impl<'a> Ctx<'a> {
         tile: TileIndex,
         flags: DoCommandFlags,
     ) {
-        w::hit(w::TB_CLEAR_TUNNEL);
         self.check_allow_remove_tunnel_bridge(ret, tile);
         if ret.failed() {
             return cost.take(ret);
@@ -1511,7 +1498,6 @@ impl<'a> Ctx<'a> {
 
         self.tunnel_bridge_is_free(ret, tile, endtile);
         if ret.failed() {
-            w::hit(w::TB_OCCUPIED);
             return cost.take(ret);
         }
 
@@ -1625,7 +1611,6 @@ impl<'a> Ctx<'a> {
         tile: TileIndex,
         flags: DoCommandFlags,
     ) {
-        w::hit(w::TB_CLEAR_BRIDGE);
         self.check_allow_remove_tunnel_bridge(ret, tile);
         if ret.failed() {
             return cost.take(ret);
@@ -1635,7 +1620,6 @@ impl<'a> Ctx<'a> {
 
         self.tunnel_bridge_is_free(ret, tile, endtile);
         if ret.failed() {
-            w::hit(w::TB_OCCUPIED);
             return cost.take(ret);
         }
 
@@ -1808,7 +1792,6 @@ impl<'a> Ctx<'a> {
         old_owner: Owner,
         new_owner: Owner,
     ) {
-        w::hit(w::TB_OWNER);
         let old = CompanyGet::new(old_owner);
         let new = CompanyGet::new(new_owner);
         let other_end = self.world.get_other_tunnel_bridge_end(tile);
@@ -1935,7 +1918,6 @@ impl<'a> Ctx<'a> {
 
             /* Surface slope is valid and remains unchanged? */
             if res.succeeded() && z_old == z_new && tileh_old == tileh_new {
-                w::hit(w::TB_AUTOSLOPE);
                 return cost.set(price(Price::PR_BUILD_FOUNDATION));
             }
         }
@@ -1952,7 +1934,6 @@ impl<'a> Ctx<'a> {
         axis: Axis,
         height: i32,
     ) {
-        w::hit(w::TB_BUILD_ABOVE);
         if self.world.is_tunnel(tile) {
             return cost.zero();
         }
@@ -2008,13 +1989,6 @@ pub(crate) fn terraform_tile_tunnel_bridge(
 #[must_use]
 pub fn get_build_tunnel_end_tile() -> TileIndex {
     TileIndex::from_base(BUILD_TUNNEL_ENDTILE.load(Ordering::Relaxed))
-}
-
-/// `GetBuildTunnelEndTile`.
-#[allow(unsafe_code, reason = "the native facade's export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_tunnel_endtile() -> u32 {
-    get_build_tunnel_end_tile().base()
 }
 
 crate::abi::layouts! {
@@ -2096,11 +2070,11 @@ mod tests {
     fn tunnel_output_is_shared_with_the_gui_thread() {
         let before = BUILD_TUNNEL_ENDTILE.swap(0x1234_5678, Ordering::Relaxed);
         let value = std::thread::spawn(|| {
-            assert_eq!(openttd_rust_tunnel_endtile(), 0x1234_5678);
+            assert_eq!(get_build_tunnel_end_tile().base(), 0x1234_5678);
             BUILD_TUNNEL_ENDTILE.store(0x8765_4321, Ordering::Relaxed);
         });
         value.join().expect("GUI reader thread");
-        assert_eq!(openttd_rust_tunnel_endtile(), 0x8765_4321);
+        assert_eq!(get_build_tunnel_end_tile().base(), 0x8765_4321);
         BUILD_TUNNEL_ENDTILE.store(before, Ordering::Relaxed);
     }
 }

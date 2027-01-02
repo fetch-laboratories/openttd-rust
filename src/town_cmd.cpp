@@ -8,12 +8,11 @@
 /** @file town_cmd.cpp Handling of town tiles. */
 
 #include "stdafx.h"
+#include "bridge.h"
 #include "misc/history_type.hpp"
 #include "road.h"
-#include "road_cmd.h"
 #include "landscape.h"
 #include "viewport_func.h"
-#include "command_func.h"
 #include "company_func.h"
 #include "industry.h"
 #include "station_base.h"
@@ -51,7 +50,7 @@
 #include "rust/town_command_ffi.h"
 #include "rust/town_table.h"
 #include "rust/session_ffi.h"
-#include "rust/services_object.h"
+#include <optional>
 #include "rust/presentation_services.h"
 #include "rust/services_rail.h"
 #include "townname_func.h"
@@ -61,10 +60,6 @@
 #include "object_base.h"
 #include "ai/ai.hpp"
 #include "game/game.hpp"
-#include "town_cmd.h"
-#include "landscape_cmd.h"
-#include "terraform_cmd.h"
-#include "tunnelbridge_cmd.h"
 #include "clear_map.h"
 #include "tree_map.h"
 #include "map_func.h"
@@ -86,18 +81,6 @@ static RustRecordPoolBase _town_pool_base(PoolType::Normal, openttd_rust_town_po
 static_assert(MAX_BRIDGES == 13);
 static_assert(OWNER_TOWN.base() == 15 && OWNER_NONE.base() == 16);
 static_assert(CalendarTime::MAX_DATE.base() == 1826212865);
-static bool RustTown_build_bridge(uint32_t tile, uint32_t end, uint32_t bridge, uint32_t road_type, uint32_t execute) noexcept
-{
-	auto flags = CommandFlagsToDCFlags(GetCommandFlags<CMD_BUILD_BRIDGE>());
-	if (execute != 0) flags.Set(DoCommandFlag::Execute);
-	return Command<CMD_BUILD_BRIDGE>::Do(flags, TileIndex{tile}, TileIndex{end}, TRANSPORT_ROAD, bridge, static_cast<RoadType>(road_type)).Succeeded();
-}
-static bool RustTown_build_tunnel(uint32_t tile, uint32_t road_type, uint32_t execute) noexcept
-{
-	auto flags = CommandFlagsToDCFlags(GetCommandFlags<CMD_BUILD_TUNNEL>());
-	if (execute != 0) flags.Set(DoCommandFlag::Execute);
-	return Command<CMD_BUILD_TUNNEL>::Do(flags, TileIndex{tile}, TRANSPORT_ROAD, static_cast<RoadType>(road_type)).Succeeded();
-}
 /* Thin FFI conversion facades over the shared station observations. */
 
 static_assert(NEW_HOUSE_OFFSET == 110 && HOUSE_NUM_ACCEPTS == 16 && MP_HOUSE == 3);
@@ -114,8 +97,6 @@ static const OpenTTDHouseServices &GetRustHouseServices() noexcept
 const OpenTTDTownLeaves &GetRustTownServices() noexcept
 {
 	static const OpenTTDTownLeaves services{
-		.build_bridge = RustTown_build_bridge,
-		.build_tunnel = RustTown_build_tunnel,
 		.houses = &GetRustHouseServices(),
 	};
 	return services;

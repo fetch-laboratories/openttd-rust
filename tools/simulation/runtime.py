@@ -53,13 +53,19 @@ def export(destination: Path, migration: ModuleType) -> None:
                 list(pool.map(build_adapter, adapters))
             if not (runtime / "instruction-build.json").is_file():
                 strip_debug(binary)
-    # Build the GUI input preload library once for every simulation shard.
+    # Build the preload libraries once for every simulation shard.
     from . import gui, preload
 
     preload.library(
         gui.LIBRARY_SOURCE,
         "openttd_gui_input",
         destination / "gui-input",
+        migration.environment(),
+    )
+    preload.library(
+        preload.NET_PRELOAD_SOURCE,
+        "openttd_net_preload",
+        destination / "net-preload",
         migration.environment(),
     )
 

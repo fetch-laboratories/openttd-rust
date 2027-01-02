@@ -19,7 +19,6 @@
 #include "../landscape.h"
 #include "../water_map.h"
 #include "../depot_map.h"
-#include "../tunnelbridge.h"
 
 /* Rail command, depot and crossing leaves (rail_cmd.rs). */
 

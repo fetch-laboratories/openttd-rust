@@ -234,27 +234,6 @@ inline bool IsDockTile(Tile t)
 }
 
 /**
- * Is tile \a t a buoy tile?
- * @param t Tile to check
- * @pre IsTileType(t, MP_STATION)
- * @return \c true if the tile is a buoy
- */
-inline bool IsBuoy(Tile t)
-{
-	return GetStationType(t) == StationType::Buoy;
-}
-
-/**
- * Is tile \a t a buoy tile?
- * @param t Tile to check
- * @return \c true if the tile is a buoy
- */
-inline bool IsBuoyTile(Tile t)
-{
-	return IsTileType(t, MP_STATION) && IsBuoy(t);
-}
-
-/**
  * Is tile \a t an hangar tile?
  * @param t Tile to check
  * @return \c true if the tile is an hangar

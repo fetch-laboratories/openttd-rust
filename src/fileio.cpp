@@ -19,6 +19,10 @@
 
 
 /* fileio_type.rs and fileio_func.rs number these. */
+static_assert(FT_NONE == 0 && FT_SAVEGAME == 1 && FT_SCENARIO == 2 && FT_HEIGHTMAP == 3 && FT_TOWN_DATA == 4 && FT_INVALID == 7);
+static_assert(DFT_OLD_GAME_FILE == 0 && DFT_GAME_FILE == 1 && DFT_HEIGHTMAP_BMP == 2 && DFT_HEIGHTMAP_PNG == 3 && DFT_TOWN_DATA_JSON == 4);
+static_assert(DFT_FIOS_DRIVE == 5 && DFT_FIOS_PARENT == 6 && DFT_FIOS_DIR == 7 && DFT_FIOS_DIRECT == 8 && DFT_END == 9 && DFT_INVALID == 255);
+static_assert(SLO_LOAD == 1 && SLO_SAVE == 2);
 static_assert(BASE_DIR == 0 && SAVE_DIR == 1 && AUTOSAVE_DIR == 2 && SCENARIO_DIR == 3 && HEIGHTMAP_DIR == 4 && OLD_GM_DIR == 5 && OLD_DATA_DIR == 6 && BASESET_DIR == 7 && NEWGRF_DIR == 8);
 static_assert(LANG_DIR == 9 && AI_DIR == 10 && AI_LIBRARY_DIR == 11 && GAME_DIR == 12 && GAME_LIBRARY_DIR == 13 && SCREENSHOT_DIR == 14 && SOCIAL_INTEGRATION_DIR == 15 && DOCS_DIR == 16 && NUM_SUBDIRS == 17 && NO_DIRECTORY == 18);
 static_assert(SP_WORKING_DIR == 0 && SP_PERSONAL_DIR_XDG == 1 && SP_PERSONAL_DIR == 2 && SP_SHARED_DIR == 3 && SP_BINARY_DIR == 4 && SP_INSTALLATION_DIR == 5);
@@ -60,13 +64,6 @@ std::string FioGetDirectory(Searchpath sp, Subdirectory subdir)
 	return path;
 }
 
-std::string FioFindDirectory(Subdirectory subdir)
-{
-	std::string path;
-	openttd_rust_fio_find_directory(subdir, AssignPath, &path);
-	return path;
-}
-
 /**
  * Opens a OpenTTD file somewhere in a personal or global directory.
  * @param filename Name of the file to open.
@@ -76,16 +73,6 @@ std::string FioFindDirectory(Subdirectory subdir)
 std::optional<FileHandle> FioFOpenFile(std::string_view filename, std::string_view mode, Subdirectory subdir, size_t *filesize)
 {
 	return FileHandle::Adopt(openttd_rust_fio_fopen_file(RustByteSpan(filename), RustByteSpan(mode), subdir, filesize));
-}
-
-/**
- * Remove a file.
- * @param filename Filename to remove.
- * @return true iff the file was removed.
- */
-bool FioRemove(const std::string &filename)
-{
-	return openttd_rust_fio_remove(RustByteSpan(filename)) != 0;
 }
 
 /* static */ void OPENTTD_RUST_CALL ScanException::Failed(void *target, uint8_t step, int32_t code, OpenTTDByteSpan path) noexcept

@@ -106,8 +106,16 @@ class OutdatedTests(unittest.TestCase):
     def ninja(self) -> None:
         subprocess.run([str(NINJA)], cwd=self.build, check=True, capture_output=True)
 
-    def outdated(self, *targets: str) -> str | None:
-        return reference_build.outdated(self.build, self.source, str(NINJA), targets)
+    def outdated(
+        self, *targets: str, ignore_revision_metadata: bool = False
+    ) -> str | None:
+        return reference_build.outdated(
+            self.build,
+            self.source,
+            str(NINJA),
+            targets,
+            ignore_revision_metadata=ignore_revision_metadata,
+        )
 
     def test_a_finished_build_is_idle_though_ninja_plans_its_version_step(self) -> None:
         planned = subprocess.check_output([str(NINJA), "-n"], cwd=self.build, text=True)
@@ -211,6 +219,58 @@ class OutdatedTests(unittest.TestCase):
         path = self.build / "build.ninja"
         path.write_text(path.read_text().replace("find_version", "version"))
         self.assertIn("known form", self.outdated() or "")
+
+    def test_failed_version_probe_returns_failed_reason_even_when_ignoring_metadata(
+        self,
+    ) -> None:
+        (self.source / "version.sh").write_text("exit 1\n")
+        for ignore in (False, True):
+            with self.subTest(ignore_revision_metadata=ignore):
+                self.assertEqual(
+                    self.outdated(ignore_revision_metadata=ignore),
+                    reference_build.VERSION_FAILED,
+                )
+
+    def test_ignore_revision_metadata_only_skips_git_metadata_lines(self) -> None:
+        template = (
+            "bool IsReleasedVersion() {{ return HasBit(_openttd_newgrf_version, {bit}); }}\n"
+            'const std::string _openttd_revision = "{rev}";\n'
+            'const std::string_view _openttd_revision_hash = "{sha}";\n'
+            'const std::string_view _openttd_revision_year = "{year}";\n'
+            "const uint8_t _openttd_revision_modified = {mod};\n"
+            "const uint8_t _openttd_revision_tagged = 0;\n"
+            'const std::string_view _openttd_content_version = "15.3";\n'
+            "const uint32_t _openttd_newgrf_version = (15 + 16) << 24;\n"
+        )
+        version_script = 'folder=${1#*=}\nmkdir -p "$folder"\ncp "$PWD/rev.expected" "$folder/rev.cpp"\n'
+        (self.source / "version.sh").write_text(version_script)
+        (self.source / "rev.expected").write_text(
+            template.format(
+                bit=19, rev="20270102-g1111111111", sha="1" * 40, year="2027", mod=0
+            )
+        )
+        self.ninja()
+        self.assertIsNone(self.outdated())
+
+        # Pure Git metadata change is skipped only when ignore_revision_metadata=True.
+        (self.source / "rev.expected").write_text(
+            template.format(
+                bit=19, rev="20270102-g2222222222M", sha="2" * 40, year="2027", mod=2
+            )
+        )
+        self.assertEqual(self.outdated(), reference_build.VERSION_CHANGED)
+        self.assertIsNone(self.outdated(ignore_revision_metadata=True))
+
+        # Generated C++ code change is never skipped.
+        (self.source / "rev.expected").write_text(
+            template.format(
+                bit=20, rev="20270102-g2222222222M", sha="2" * 40, year="2027", mod=2
+            )
+        )
+        self.assertEqual(
+            self.outdated(ignore_revision_metadata=True),
+            reference_build.VERSION_CHANGED,
+        )
 
 
 class SharedLockTests(unittest.TestCase):
@@ -364,7 +424,11 @@ class StaleReferenceTests(unittest.TestCase):
         self.assertIsNone(reason())
         source = migration.REFERENCE.resolve()
         idle.assert_called_once_with(
-            build, source, "/ninja", ["openttd", "regression_files"]
+            build,
+            source,
+            "/ninja",
+            ["openttd", "regression_files"],
+            ignore_revision_metadata=False,
         )
         idle.return_value = "work"
         self.assertEqual(reason(), "work")

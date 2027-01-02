@@ -13,8 +13,6 @@
 #include "rust/services_rail.h"
 #include "rust/signal_ffi.h"
 
-#include "table/signal_data.h"
-
 #include "safeguards.h"
 
 void UpdateSignalsInBuffer()

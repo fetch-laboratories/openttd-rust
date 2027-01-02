@@ -591,7 +591,7 @@ pub(crate) fn build_object(
             crate::water::Flood::new(&map, water).clear_neighbour_non_flooding_states(t);
         }
         if map.has_tile_water_ground(t) {
-            water.invalidate_water_region(c.shared, t);
+            crate::water::WaterServices::invalidate_water_region(c.shared, t);
         }
         let wc = if map.is_water_tile(t) {
             map.get_water_class(t)

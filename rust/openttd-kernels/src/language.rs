@@ -15,6 +15,7 @@
 //! by the main thread. No borrow of the pack is live while `GetString` runs, which reads it.
 
 use crate::debug::{Bytes, debug};
+use crate::error_func::user_error;
 use crate::fileio_func::scan::directory_entries;
 use crate::fileio_func::{error_message, fio_get_directory, read_file_to_vec, valid_searchpaths};
 use crate::fileio_type::Subdirectory;
@@ -474,17 +475,13 @@ pub(crate) fn current_language_stem() -> Vec<u8> {
     })
 }
 
-/// `InitializeLanguagePacks` up to `ReadLanguagePack`: make a list of the available language
-/// packs in `_languages`, and choose one. `config_language_file` is the file (name) stored in the
-/// configuration and `locale` the locale of the current system. `None` without any pack.
+/// Choose a language from `_languages` by configuration file, locale, or fallback.
+/// `matches_config` reports whether a language's filename matches `_config_language_file`, and
+/// `locale` is the locale of the current system. `None` without any pack.
 fn choose_language(
-    config_language_file: &[u8],
+    matches_config: impl Fn(&[u8]) -> bool,
     locale: Option<&[u8]>,
 ) -> Option<&'static LanguageMetadata> {
-    for sp in valid_searchpaths() {
-        fill_language_list(&fio_get_directory(sp, Subdirectory::LANG_DIR));
-    }
-
     /* Acquire the locale of the current system */
     let lang = locale.unwrap_or(b"en_GB");
 
@@ -500,7 +497,7 @@ fn choose_language(
         /* We are trying to find a default language. The priority is by
          * configuration file, local environment and last, if nothing found,
          * English. */
-        if config_language_file == filename(lng) {
+        if matches_config(&filename(lng)) {
             chosen_language = Some(lng);
             break;
         }
@@ -532,6 +529,35 @@ fn choose_language(
     )
 }
 
+/// `InitializeLanguagePacks`: make a list of the available language packs in `_languages` and
+/// load the chosen pack.
+pub(crate) fn initialize_language_packs() {
+    for sp in valid_searchpaths() {
+        fill_language_list(&fio_get_directory(sp, Subdirectory::LANG_DIR));
+    }
+    if languages().is_empty() {
+        user_error(b"No available language packs (invalid versions?)");
+    }
+
+    /* Acquire the locale of the current system */
+    let locale = get_current_locale(Some("LC_MESSAGES"));
+    let chosen_language = choose_language(
+        crate::strings::config_language_file_equals,
+        locale.as_deref(),
+    )
+    .expect("languages is non-empty");
+
+    if !read_language_pack(chosen_language) {
+        let message = [
+            b"Can't read language pack '",
+            chosen_language.file.as_slice(),
+            b"'",
+        ]
+        .concat();
+        user_error(&message);
+    }
+}
+
 /* Exports for the C++ facades of language.h and strings.cpp. */
 
 /// `LanguagePackHeader::IsReasonablyFinished`.
@@ -553,44 +579,6 @@ pub extern "C" fn openttd_rust_read_language_pack(lang: &'static LanguageMetadat
 #[expect(unsafe_code, reason = "the exported symbol")]
 pub extern "C" fn openttd_rust_get_language(newgrflangid: u8) -> *const LanguageMetadata {
     get_language(newgrflangid).map_or(std::ptr::null(), std::ptr::from_ref)
-}
-
-/// `InitializeLanguagePacks` up to `ReadLanguagePack`: the language to read, or null without any
-/// pack. A null `locale` is one that cannot be determined.
-///
-/// # Safety
-/// `config_language_file` and `locale` view live bytes.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "export over the caller's live bytes")]
-pub unsafe extern "C" fn openttd_rust_choose_language(
-    config_language_file: ByteSpan,
-    locale: ByteSpan,
-) -> *const LanguageMetadata {
-    // SAFETY: This function's contract.
-    let (config_language_file, bytes) = unsafe { (config_language_file.bytes(), locale.bytes()) };
-    let locale = (!locale.data.is_null()).then_some(bytes);
-    choose_language(config_language_file, locale).map_or(std::ptr::null(), std::ptr::from_ref)
-}
-
-/// `GetCurrentLocale`: give the locale to `target` through `sink`. Returns whether there is one.
-///
-/// # Safety
-/// `param` is null or a live terminated string.
-#[cfg(not(target_os = "macos"))]
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "export over the caller's terminated string")]
-pub unsafe extern "C" fn openttd_rust_get_current_locale(
-    param: *const std::ffi::c_char,
-    sink: crate::news_func::Sink,
-    target: *mut std::ffi::c_void,
-) -> u8 {
-    // SAFETY: This function's contract.
-    let param = (!param.is_null()).then(|| unsafe { CStr::from_ptr(param) });
-    let locale = get_current_locale(param.and_then(|param| param.to_str().ok()));
-    if let Some(locale) = &locale {
-        sink(target, locale.as_ptr(), locale.len());
-    }
-    u8::from(locale.is_some())
 }
 
 /// Test-only: a current language for one test.
@@ -713,5 +701,106 @@ pub(crate) mod testing {
         let language = Box::leak(Box::new(language));
         // SAFETY: Each test has its own process, and the language lives as long as it.
         unsafe { *CURRENT_LANGUAGE.get() = language };
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{
+        LANGUAGE_PACK_VERSION, LANGUAGE_TOTAL_STRINGS, LanguagePackHeader, Subdirectory,
+        choose_language, fill_language_list, fio_get_directory, initialize_language_packs, isocode,
+        languages, valid_searchpaths,
+    };
+    use crate::fileio_func::fixture::TestSearchPaths;
+    use crate::test_kit::TestDir;
+
+    /// Write a valid language pack header to `dir/lang/{name}`.
+    fn write_pack(
+        dir: &TestDir,
+        name: &str,
+        iso: &[u8],
+        newgrflangid: u8,
+        missing: u16,
+        tab0_strings: u16,
+    ) {
+        let mut header = LanguagePackHeader {
+            ident: LanguagePackHeader::IDENT,
+            version: LANGUAGE_PACK_VERSION,
+            newgrflangid,
+            missing,
+            ..LanguagePackHeader::default()
+        };
+        header.isocode[..iso.len()].copy_from_slice(iso);
+        header.offsets[0] = tab0_strings;
+        dir.write(&format!("lang/{name}"), &header.to_bytes());
+    }
+
+    fn iso_of(picked: Option<&super::LanguageMetadata>) -> &[u8] {
+        isocode(&picked.expect("a pack was chosen").header).to_bytes()
+    }
+
+    #[test]
+    fn choose_language_follows_config_locale_and_fallback_order() {
+        let dir = TestDir::new();
+        let _paths = TestSearchPaths::new(&[&dir]);
+        let finished_boundary = u16::try_from((LANGUAGE_TOTAL_STRINGS - 1) / 4).unwrap();
+        let unfinished_boundary = u16::try_from(LANGUAGE_TOTAL_STRINGS.div_ceil(4)).unwrap();
+        write_pack(&dir, "english.lng", b"en_GB", 1, 0, 0);
+        write_pack(&dir, "portuguese.lng", b"pt_PT", 2, 0, 0);
+        write_pack(&dir, "portuguese_br.lng", b"pt_BR", 3, 0, 0);
+        write_pack(&dir, "spanish.lng", b"es_ES", 4, 0, 0);
+        write_pack(&dir, "french.lng", b"fr_FR", 5, finished_boundary, 0);
+        write_pack(&dir, "german_wip.lng", b"de_DE", 6, unfinished_boundary, 0);
+
+        for sp in valid_searchpaths() {
+            fill_language_list(&fio_get_directory(sp, Subdirectory::LANG_DIR));
+        }
+        assert_eq!(languages().len(), 6);
+
+        let pick = |config: &[u8], locale| choose_language(|name| name == config, locale);
+        // Config filename takes priority over locale and skips the finished check.
+        assert_eq!(
+            iso_of(pick(b"german_wip.lng", Some(b"pt_BR.UTF-8"))),
+            b"de_DE"
+        );
+        // 5-byte locale match beats 2-byte fallback regardless of directory order.
+        assert_eq!(iso_of(pick(b"", Some(b"pt_BR.UTF-8"))), b"pt_BR");
+        assert_eq!(iso_of(pick(b"", Some(b"pt_PT.UTF-8"))), b"pt_PT");
+        // 2-byte fallback when exact 5-byte match is absent.
+        assert_eq!(iso_of(pick(b"", Some(b"es_MX.UTF-8"))), b"es_ES");
+        // Unfinished (< 75% complete) pack is skipped during auto-pick, falling back to en_GB.
+        assert_eq!(iso_of(pick(b"", Some(b"de_DE.UTF-8"))), b"en_GB");
+        // Pack just below the 25% missing threshold is auto-picked.
+        assert_eq!(iso_of(pick(b"", Some(b"fr_FR.UTF-8"))), b"fr_FR");
+        // Unknown or missing locale falls back to en_GB.
+        assert_eq!(iso_of(pick(b"", Some(b"xx_XX"))), b"en_GB");
+        assert_eq!(iso_of(pick(b"", None)), b"en_GB");
+
+        // Zero-allocation comparison against CONFIG_LANGUAGE_FILE passes through to choose_language.
+        crate::strings::set_config_language_file(b"spanish.lng");
+        let picked = choose_language(
+            crate::strings::config_language_file_equals,
+            Some(b"fr_FR.UTF-8"),
+        );
+        assert_eq!(iso_of(picked), b"es_ES");
+    }
+
+    #[test]
+    fn initialize_language_packs_exits_on_unreadable_pack() {
+        let suffix = format!("lang{}broken.lng'", std::path::MAIN_SEPARATOR);
+        crate::services_assert::isolate_test!(isolate_test_ends_matching, 1, |stderr: &str| {
+            assert!(
+                stderr.lines().any(|line| {
+                    line.starts_with("Error: Can't read language pack '") && line.ends_with(&suffix)
+                }),
+                "unexpected stderr: {stderr:?}",
+            );
+        });
+        let dir = TestDir::new();
+        let _paths = TestSearchPaths::new(&[&dir]);
+        // Valid header claiming 1 string in tab 0, with no string payload so ReadLanguagePack fails.
+        write_pack(&dir, "broken.lng", b"en_GB", 1, 0, 1);
+        initialize_language_packs();
+        unreachable!("unreadable language pack ends the process");
     }
 }

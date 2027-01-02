@@ -358,6 +358,17 @@ impl Import<'_> {
     }
 }
 
+/// `LoadTownData` (`genworld.cpp`): load town data from `_file_to_saveload`, place towns at the
+/// appropriate locations, and expand them to their target populations.
+pub fn load_town_data() {
+    let filename = crate::saveload::control::file_to_saveload(|file| file.name.to_vec());
+    let rotation = settings_game().game_creation.heightmap_rotation.get();
+    let import = Import {
+        shared: crate::command_post::shared(),
+    };
+    import.load_town_data(&filename, rotation);
+}
+
 /// `LoadTownData`: load town data from the file `filename`, place towns at the appropriate
 /// locations, and expand them to their target populations.
 ///
@@ -528,20 +539,16 @@ mod tests {
         #[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
         thread_local! {
             static CMD_SVC: Cell<*const crate::services::CommandServices> = const { Cell::new(std::ptr::null()) };
-            static SIGN_SVC: Cell<*const crate::signs_cmd::Services> = const { Cell::new(std::ptr::null()) };
             static SESS_SVC: Cell<*const crate::session::Services> = const { Cell::new(std::ptr::null()) };
             static WORLD_SVC: Cell<*const crate::genworld::WorldServices> = const { Cell::new(std::ptr::null()) };
             static ROAD_SVC: Cell<*const crate::road_cmd::RoadCommandServices> = const { Cell::new(std::ptr::null()) };
             static COMP_SVC: Cell<*const crate::company::Services> = const { Cell::new(std::ptr::null()) };
-            static EXPAND_POSTS: Cell<usize> = const { Cell::new(0) };
+            static TOWN_CMD_SVC: Cell<*const crate::town::commands::CommandServices> = const { Cell::new(std::ptr::null()) };
+            static EXPAND_CALLS: Cell<usize> = const { Cell::new(0) };
         }
         extern "C" fn get_cmd() -> &'static crate::services::CommandServices {
             // SAFETY: Bound for the test duration.
             unsafe { &*CMD_SVC.get() }
-        }
-        extern "C" fn get_signs() -> &'static crate::signs_cmd::Services {
-            // SAFETY: Bound for the test duration.
-            unsafe { &*SIGN_SVC.get() }
         }
         extern "C" fn get_session() -> &'static crate::session::Services {
             // SAFETY: Bound for the test duration.
@@ -556,18 +563,9 @@ mod tests {
         extern "C" fn get_company() -> *const crate::company::Services {
             COMP_SVC.get()
         }
-        extern "C" fn cmd_flags(cmd: u8) -> u16 {
-            if cmd == crate::command_type::Commands::CMD_EXPAND_TOWN.to_underlying() {
-                EXPAND_POSTS.set(EXPAND_POSTS.get() + 1);
-            }
-            crate::command_type::CommandFlags::from_element(crate::command_type::CommandFlag::Deity)
-                .base()
-        }
-        extern "C" fn cmd_type(_: u8) -> u8 {
-            0
-        }
-        extern "C" fn cmd_valid(_: u8) -> bool {
-            true
+        extern "C" fn count_expand_commands() -> *const crate::town::commands::CommandServices {
+            EXPAND_CALLS.set(EXPAND_CALLS.get() + 1);
+            TOWN_CMD_SVC.get()
         }
 
         let stations = TestStations::new();
@@ -622,8 +620,13 @@ mod tests {
             road_commands: get_roads,
             ..*fixture.shared
         });
+        TOWN_CMD_SVC.set(fixture.commands);
+        let founding = leak(crate::town::founding::FoundingServices {
+            commands: count_expand_commands,
+            ..*fixture.founding
+        });
         WORLD_SVC.set(leak(crate::genworld::WorldServices {
-            town: fixture.founding,
+            town: founding,
             ..crate::genworld::WorldServices::TEST_TABLE
         }));
         SESS_SVC.set(leak(crate::session::Services {
@@ -634,22 +637,14 @@ mod tests {
         // SAFETY: Live fixture objects table holds its company table.
         COMP_SVC.set(unsafe { (*fixture.commands.objects).company });
         CMD_SVC.set(leak(crate::services::CommandServices {
-            command_flags: cmd_flags,
-            command_type: cmd_type,
-            command_valid: cmd_valid,
             company: get_company,
             shared,
             // SAFETY: Live fixture command table.
             ..unsafe { *fixture.founding.command }
         }));
-        SIGN_SVC.set(leak(crate::signs_cmd::Services {
-            costs: &FAKE_COMMAND_COSTS,
-            shared,
-        }));
         let post_svc = leak(crate::command_post::Services {
             command: get_cmd,
             session: get_session,
-            signs: get_signs,
             ..crate::command_post::Services::TEST_TABLE
         });
         let _post_guard = crate::command_post::bind_for_test(post_svc);
@@ -820,10 +815,11 @@ mod tests {
                 town0_before_cw =
                     unsafe { (crate::town::num_houses(t0), crate::town::population(t0)) };
             }
-            EXPAND_POSTS.set(0);
+            EXPAND_CALLS.set(0);
             take_errors();
             import.load_town_data(name.as_bytes(), rot);
-            let expand_posts = EXPAND_POSTS.get();
+            // Each posted CmdExpandTown calls town_commands() twice (test + execute).
+            let expand_posts = EXPAND_CALLS.get() / 2;
             let errors: Vec<_> = take_errors()
                 .into_iter()
                 .filter(|e| matches!(e, Effect::ShowErrorMessage { .. }))

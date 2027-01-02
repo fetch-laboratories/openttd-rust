@@ -964,8 +964,6 @@ pub(crate) static SETTINGS_CLIENT: GameState<ClientSettings> =
     GameState::new(ClientSettings::zeroed());
 /// Old vehicle settings, which were game settings before, and are company settings now. (Needed
 /// for savegame conversion)
-#[expect(unsafe_code, reason = "exports the storage under its C++ name")]
-#[unsafe(export_name = "_old_vds")]
 pub(crate) static OLD_VDS: GameState<Cell<VehicleDefaultSettings>> =
     GameState::new(Cell::new(VehicleDefaultSettings {
         servint_ispercent: false,
@@ -975,12 +973,8 @@ pub(crate) static OLD_VDS: GameState<Cell<VehicleDefaultSettings>> =
         servint_ships: 0,
     }));
 /// Old units from old savegames.
-#[expect(unsafe_code, reason = "exports the storage under its C++ name")]
-#[unsafe(export_name = "_old_units")]
 pub(crate) static OLD_UNITS: GameState<Cell<u8>> = GameState::new(Cell::new(0));
 /// Old difficulty level from old savegames.
-#[expect(unsafe_code, reason = "exports the storage under its C++ name")]
-#[unsafe(export_name = "_old_diff_level")]
 pub(crate) static OLD_DIFF_LEVEL: GameState<Cell<u8>> = GameState::new(Cell::new(0));
 
 /// `_settings_game`.
@@ -1317,13 +1311,6 @@ impl ParticipateSurvey {
 #[must_use]
 pub fn user_is_allowed_to_change_newgrfs(gui: &GUISettings) -> bool {
     gui.scenario_developer.get() || gui.newgrf_developer_tools.get()
-}
-
-/// `UserIsAllowedToChangeNewGRFs`, for the C++ windows.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_user_is_allowed_to_change_newgrfs(gui: &GUISettings) -> u8 {
-    user_is_allowed_to_change_newgrfs(gui).into()
 }
 
 #[cfg(test)]

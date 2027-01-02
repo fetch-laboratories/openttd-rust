@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Code-standards inventory: the rows steering re-measures (#854).
 
-At a revision (default HEAD) it counts, over rust/openttd-kernels/src:
+At a revision (default HEAD) it counts, over rust/<crate>/src:
 - explanatory comment lines missing inside Rust bodies matched to the pinned
   original's bodies. Per pair it is the smaller of two counts: original comment
   lines minus Rust ones, and the lines of original comments whose words are in
@@ -37,14 +37,14 @@ outer `unsafe_code` allow on an `impl`, `trait` or inline `mod` over a member
 item that needs none (`unsafe_code allow over safe items`) or on a function,
 constant or static that needs none (`unsafe_code allow on a safe item`). Rows print as they are found,
 before the slower comment pairing. `--gate BASE_REF` fails when
-any Rust file under rust/openttd-kernels/src gains one of those, or a command
+any Rust file under rust/<crate>/src gains one of those, or a command
 over seven parameters, against the merge base; existing occurrences pass, and a
 file new since the base is compared with empty text (#1221). The Rust
 and the candidate C++ come from the revision's archive, the original from the
 baseline commit that the revision's own migration/baseline.json pins. Counts are estimates for stocktakes,
 not a gate: matching is by facade, export and name, as the 2026-11-06 overhaul
 measured them. `--compare BASE_REF` prints, for the files given or else the
-Rust files under rust/openttd-kernels/src that the base lacks or that changed,
+Rust files under rust/<crate>/src that the base lacks or that changed,
 renames followed, a table of every row at the merge base and at the head, then
 each row new or grown at the head; it gates nothing. It also lists, whether new
 or not, each file-level `#![allow(...)]` naming `unsafe_code` in a selected file
@@ -82,6 +82,7 @@ import vcs
 
 ROOT = Path(__file__).resolve().parents[1]
 RUST = "rust/openttd-kernels/src"
+GAME_CRATES = "rust/<crate>/src"
 RUST_ROOT = "rust"
 COMMENTS = ("comment", "line_comment", "block_comment")
 
@@ -1056,6 +1057,11 @@ ORIGINAL_STATICS = (
         "src/depot_gui.cpp: details",
     ),
     OriginalStatic(
+        "rust/openttd-gui/src/fios_gui.rs",
+        "BACKGROUND_PATH",
+        "src/fios_gui.cpp: path",
+    ),
+    OriginalStatic(
         "rust/openttd-gui/src/network_content_gui.rs",
         "CONTENT_TYPE_STRS",
         "src/network/network_content_gui.cpp: content_type_strs",
@@ -1159,6 +1165,11 @@ ORIGINAL_STATICS = (
         f"{RUST}/social_integration.rs",
         "PLUGINS",
         "src/social_integration.cpp: _plugins",
+    ),
+    OriginalStatic(
+        f"{RUST}/saveload/company_sl.rs",
+        "LOAD_CHECK_COMPANIES",
+        "src/fios.h: companies",
     ),
     OriginalStatic(
         f"{RUST}/saveload/waypoint_sl.rs",
@@ -2315,7 +2326,7 @@ def compare(base_ref: str, head: str, files: list[str]) -> int:
     if unknown := set(selected) - set(after_tree):
         sys.exit(f"not a Rust source at {head}: {', '.join(sorted(unknown))}")
     if not selected:
-        print(f"No Rust file under {RUST} changed between {base} and {head}.")
+        print(f"No Rust file under {GAME_CRATES} changed between {base} and {head}.")
         return 0
     paths = {path: renames.get(path, path) for path in selected}
     before = measure(
@@ -2374,12 +2385,12 @@ def main() -> int:
     parser.add_argument(
         "--gate",
         metavar="BASE_REF",
-        help=f"fail on new residue in any Rust file under {RUST}, against the merge base with BASE_REF",
+        help=f"fail on new residue in any Rust file under {GAME_CRATES}, against the merge base with BASE_REF",
     )
     parser.add_argument(
         "--compare",
         metavar="BASE_REF",
-        help=f"compare the files given, or else the changed Rust files under {RUST}, at the merge base with BASE_REF and at the head",
+        help=f"compare the files given, or else the changed Rust files under {GAME_CRATES}, at the merge base with BASE_REF and at the head",
     )
     parser.add_argument(
         "--game-code",

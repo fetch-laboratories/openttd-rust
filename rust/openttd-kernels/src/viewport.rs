@@ -148,8 +148,6 @@ static VD_DPI: GameState<DrawPixelInfo> = GameState::new(DrawPixelInfo {
 static CUR_TI: GameState<TileInfo> = GameState::new(TileInfo::new());
 
 /// `_draw_bounding_boxes`.
-#[expect(unsafe_code, reason = "exports the storage under its C++ name")]
-#[unsafe(export_name = "_draw_bounding_boxes")]
 static DRAW_BOUNDING_BOXES: GameState<bool> = GameState::new(false);
 
 /// `_draw_dirty_blocks`.

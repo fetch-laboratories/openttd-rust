@@ -12,6 +12,7 @@ save itself. So a second, short start runs `screenshot` and `exit` under SDL's d
 
 import os
 import re
+import shutil
 import struct
 import zlib
 from collections.abc import Mapping
@@ -19,6 +20,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import cast
+from xml.sax.saxutils import escape
 
 from . import core, files, ini_files
 
@@ -160,6 +162,14 @@ font medium 12
 font LARGE nosuchfont 20
 font mono nosuchfont
 font mono "" 10 left
+font mono "" 10
+font medium "serif.ttf" 14
+font medium 0
+font mono "serif.ttf" 12
+font mono "OpenTTD Serif, Oblique"
+font medium "tiny.bdf" 12
+font mono "No Such Font" 0
+font medium "" 0
 font mono "" 10
 next
 """,
@@ -425,10 +435,47 @@ MARKERS = (
     "Invalid category name: nowhere",
     "Tram ELRL",
     "Label: PASS",
-    'Currently active: "',
+    'Requested: "serif.ttf", size 0',
+    'Requested: "OpenTTD Serif, Oblique", size 12',
+    'Requested: "No Such Font", size 0',
+    'Currently active: "sprite", size',
+    "Using system fallback font instead.",
     "Generation Seed: 5",
     "Generation Seed: 7",
 )
+# Minimal 1-glyph bitmap font (only 'A') so loading it as medium triggers missing-glyph fallback
+# warnings through `error_gui.rs` into `console.log`.
+TINY_BDF = b"""STARTFONT 2.1
+FONT -Test-Tiny-Medium-R-Normal--12-120-75-75-P-70-ISO10646-1
+SIZE 12 75 75
+FONTBOUNDINGBOX 8 12 0 -3
+STARTPROPERTIES 7
+FAMILY_NAME "Tiny"
+WEIGHT_NAME "Medium"
+PIXEL_SIZE 12
+FONT_ASCENT 9
+FONT_DESCENT 3
+CHARSET_REGISTRY "ISO10646"
+CHARSET_ENCODING "1"
+ENDPROPERTIES
+CHARS 1
+STARTCHAR char65
+ENCODING 65
+SWIDTH 500 0
+DWIDTH 6 0
+BBX 5 7 0 0
+BITMAP
+70
+88
+88
+F8
+88
+88
+88
+ENDCHAR
+ENDFONT
+"""
+EXIT_FONT_MARKER = "to see how to solve this."
 # One start for each step that changes the game, and the first.
 STARTS = 12
 
@@ -442,9 +489,29 @@ REVISION = re.compile(
 
 EXIT_OPTIONS = ("-vsdl:no_threads", "-b", "8bpp-simple", "-r", "640x480")
 EXIT_SCRIPT = f"""script {LOG}
+font medium "tiny.bdf" 12
+font medium "" 0
 screenshot heightmap picture
 exit
 """
+
+
+def write_fontconfig(conf: Path, font_dir: Path) -> Path:
+    """Write a hermetic Fontconfig file pointing only at `font_dir`."""
+    font_dir.mkdir(parents=True, exist_ok=True)
+    conf.write_text(
+        "\n".join(
+            [
+                '<?xml version="1.0"?>',
+                "<fontconfig>",
+                f"<dir>{escape(str(font_dir))}</dir>",
+                '<cachedir prefix="xdg">fontconfig</cachedir>',
+                "</fontconfig>",
+                "",
+            ]
+        )
+    )
+    return conf
 
 
 def scenarios(_soak: bool) -> list[Scenario]:
@@ -492,6 +559,7 @@ def start(role: str, run: Path, setup: Start, job: core.Job) -> files.Observatio
             "HOME": str(run / "home"),
             "XDG_DATA_HOME": str(run / "data"),
             "XDG_CONFIG_HOME": str(run / "config"),
+            "XDG_CACHE_HOME": str(run / "cache"),
             **setup.env,
         },
         timeout=job.timeout,
@@ -580,8 +648,25 @@ def saves_of(seen: files.Observation) -> list[str]:
 def run_steps(folder: Path, job: core.Job) -> tuple[dict[str, int], list[str]]:
     """The chain of steps: the size of what the original did, and every departure."""
     game = vehicles_save(folder / "source")
+    fallback_dir = folder / "fonts-fallback"
+    fallback_dir.mkdir(parents=True, exist_ok=True)
+    sans_ref = (job.builds["reference"] / "baseset/OpenTTD-Sans.ttf").read_bytes()
+    sans_cand = (job.builds["candidate"] / "baseset/OpenTTD-Sans.ttf").read_bytes()
+    if sans_ref != sans_cand:
+        raise RuntimeError(f"{NAME}: OpenTTD-Sans.ttf differs between builds")
+    serif_ref = (job.builds["reference"] / "baseset/OpenTTD-Serif.ttf").read_bytes()
+    serif_cand = (job.builds["candidate"] / "baseset/OpenTTD-Serif.ttf").read_bytes()
+    if serif_ref != serif_cand:
+        raise RuntimeError(f"{NAME}: OpenTTD-Serif.ttf differs between builds")
+    shutil.copyfile(
+        job.builds["reference"] / "baseset/OpenTTD-Sans.ttf",
+        fallback_dir / "OpenTTD-Sans.ttf",
+    )
+    fonts_conf = write_fontconfig(folder / "fonts-fallback.conf", fallback_dir)
     contents = {
         "work/openttd.cfg": CONFIG % b"false",
+        "work/serif.ttf": serif_ref,
+        "work/tiny.bdf": TINY_BDF,
         "work/ai/idle/info.nut": AI_INFO,
         "work/ai/idle/main.nut": AI_MAIN,
         "work/save/fixed/vehicles.sav": game,
@@ -592,7 +677,11 @@ def run_steps(folder: Path, job: core.Job) -> tuple[dict[str, int], list[str]]:
             for name, text in {**SCRIPTS, **step_scripts()}.items()
         },
     }
-    setup = Start(contents, (f"-vnull:ticks={TICKS}",))
+    setup = Start(
+        contents,
+        (f"-vnull:ticks={TICKS}",),
+        {"FONTCONFIG_FILE": str(fonts_conf)},
+    )
     reference, candidate = start_both(folder, setup, job)
     problems = [
         f"the original did not log {text!r}"
@@ -620,16 +709,24 @@ def run_steps(folder: Path, job: core.Job) -> tuple[dict[str, int], list[str]]:
 
 
 def run_exit(folder: Path, job: core.Job) -> list[str]:
-    """`screenshot` and `exit` under a driver that takes both."""
+    """`screenshot`, missing-fallback warning, and `exit` under a driver that takes both."""
+    fonts_conf = write_fontconfig(folder / "fonts-empty.conf", folder / "fonts-empty")
     contents = {
         "work/openttd.cfg": CONFIG % b"true",
+        "work/tiny.bdf": TINY_BDF,
         "work/scripts/game_start.scr": EXIT_SCRIPT.encode(),
     }
     options = (*EXIT_OPTIONS, "-g", "-G", "1399")
-    setup = Start(contents, options, {"SDL_VIDEODRIVER": "dummy"})
+    setup = Start(
+        contents,
+        options,
+        {"SDL_VIDEODRIVER": "dummy", "FONTCONFIG_FILE": str(fonts_conf)},
+    )
     reference, candidate = start_both(folder, setup, job)
     seen = {role: pictures(folder / role) for role in core.ROLES}
     problems = compare("exit", reference, candidate)
+    if not any(EXIT_FONT_MARKER in line for line in reference.lines):
+        problems.append(f"exit: the original did not log {EXIT_FONT_MARKER!r}")
     if [*seen["reference"]] != ["picture.bmp"]:
         problems.append(f"exit: the original wrote pictures {[*seen['reference']]}")
     if seen["reference"] != seen["candidate"]:

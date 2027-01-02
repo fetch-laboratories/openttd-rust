@@ -101,4 +101,12 @@ inline TimerGameEconomy::YearMonthDay FixtureEconomyDateToYMD(TimerGameEconomy::
 	return TimerGameEconomy::ConvertDateToYMD(date);
 #endif
 }
+inline TimerGameEconomy::Date FixtureEconomyYmdToDate(TimerGameEconomy::Year year, TimerGameEconomy::Month month, TimerGameEconomy::Day day)
+{
+#ifdef WITH_RUST
+	return TimerGameEconomy::Date{openttd_rust_economy_ymd_to_date(year.base(), month, day)};
+#else
+	return TimerGameEconomy::ConvertYMDToDate(year, month, day);
+#endif
+}
 #endif

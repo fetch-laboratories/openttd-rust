@@ -25,7 +25,6 @@
 #include "../network/network_type.h"
 #include "../script/api/script_event_types.hpp"
 #include "../strings_func.h"
-#include "../tilehighlight_func.h"
 #include "../town.h"
 #include "../viewport_func.h"
 #include "../widgets/station_widget.h"
@@ -44,12 +43,6 @@ EncodedString RustEncodedString(std::string_view bytes)
 EncodedString RustEncodedString(OpenTTDByteSpan bytes)
 {
 	return RustEncodedString({reinterpret_cast<const char *>(bytes.data), bytes.size});
-}
-
-/** EncodedString::GetDecodedString of the record's bytes. */
-std::string RustEncodedText::GetDecodedString() const
-{
-	return DecodeEncodedBytes(RustBytesView(*this));
 }
 
 /** A copy of the record's text. */

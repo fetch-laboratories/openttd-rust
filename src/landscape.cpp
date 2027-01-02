@@ -17,6 +17,7 @@
 #include "viewport_func.h"
 #include "command_func.h"
 #include "landscape.h"
+#include "slope_func.h"
 #include "void_map.h"
 #include "genworld.h"
 #include "error_func.h"
@@ -45,7 +46,6 @@
 #include "rust/snow_line_ffi.h"
 #include "rust/landscape_loop_ffi.h"
 #include "rust/station_lifecycle_ffi.h"
-#include "rust/services_object.h"
 #include "rust/tile_owner_services.h"
 #include "rust/road_command_services.h"
 #include "rust/ground_ffi.h"
@@ -66,22 +66,6 @@
 #include "rust/services_station.h"
 
 #include "safeguards.h"
-
-/* Rust reads the record in place (rust/snow_line_ffi.h). */
-static_assert(std::is_standard_layout_v<SnowLine> && std::is_trivially_copyable_v<SnowLine>);
-
-/**
- * Description of the snow line throughout the year.
- *
- * If it is \c nullptr, a static snowline height is used, as set by \c _settings_game.game_creation.snow_line_height.
- * Otherwise it points to a table loaded from a newGRF file that describes the variable snowline.
- * @ingroup SnowLineGroup
- * @see GetSnowLine() GameCreationSettings
- */
-/* Preserve the native static owner's shutdown point. */
-static struct SnowLineCleanup {
-	~SnowLineCleanup() { ClearSnowLine(); }
-} _snow_line_cleanup;
 
 /**
  * Determines height at given coordinate of a slope.
@@ -182,15 +166,6 @@ uint8_t GetSnowLine()
 uint8_t LowestSnowLine()
 {
 	return openttd_rust_snow_line_lowest();
-}
-
-/**
- * Clear the variable snow line table and free the memory.
- * @ingroup SnowLineGroup
- */
-void ClearSnowLine()
-{
-	openttd_rust_snow_line_clear(&GetRustSharedServices());
 }
 
 static_assert(LM_LEVEL == 0 && LM_LOWER == 1 && LM_RAISE == 2);

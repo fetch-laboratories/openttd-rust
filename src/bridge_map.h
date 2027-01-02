@@ -16,28 +16,6 @@
 #include "water_map.h"
 
 /**
- * Checks if this is a bridge, instead of a tunnel
- * @param t The tile to analyze
- * @pre IsTileType(t, MP_TUNNELBRIDGE)
- * @return true if the structure is a bridge one
- */
-inline bool IsBridge(Tile t)
-{
-	assert(IsTileType(t, MP_TUNNELBRIDGE));
-	return HasBit(t.m5(), 7);
-}
-
-/**
- * checks if there is a bridge on this tile
- * @param t The tile to analyze
- * @return true if a bridge is present
- */
-inline bool IsBridgeTile(Tile t)
-{
-	return IsTileType(t, MP_TUNNELBRIDGE) && IsBridge(t);
-}
-
-/**
  * Remove the bridge over the given axis.
  * @param t the tile to remove the bridge from
  * @param a the axis of the bridge to remove

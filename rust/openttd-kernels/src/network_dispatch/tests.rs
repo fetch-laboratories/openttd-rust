@@ -35,24 +35,6 @@ fn tables() -> (&'static Session, &'static Network) {
     ) -> *mut crate::timer_game_common::ConsoleException {
         std::ptr::null_mut()
     }
-    /// The table of commands, in which 255 is none.
-    extern "C" fn command() -> &'static crate::services::CommandServices {
-        extern "C" fn command_flags(_: u8) -> u16 {
-            0
-        }
-        extern "C" fn command_valid(command: u8) -> bool {
-            command != 255
-        }
-        leak(crate::services::CommandServices {
-            command_flags,
-            command_valid,
-            ..tt::COMMANDS
-        })
-    }
-    crate::command_post::bind(leak(crate::command_post::Services {
-        command,
-        ..tt::COMMAND_POST
-    }));
     // The console prints the warnings of a dropped connection.
     crate::news_func::testing::take();
     let network = leak(Network {

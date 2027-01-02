@@ -813,6 +813,7 @@ printf '%s|%s|%s|%s\\n' "$STEP" "$CARGO_TARGET_DIR" "$CARGO_BUILD_TARGET" "$(bas
         linux = {
             "Test",
             "Rust tests of the libcurl client",
+            "Rust tests of font and text-layout libraries",
             "Dump of a crashed server",
         }
         for filename, name, skipped in (
@@ -878,6 +879,66 @@ printf '%s|%s|%s|%s\\n' "$STEP" "$CARGO_TARGET_DIR" "$CARGO_BUILD_TARGET" "$(bas
             ):
                 cargo = Path(directory) / "cargo"
                 cargo.write_text(f"#!/bin/sh\necho '{said}'\nexit {code}\n")
+                cargo.chmod(0o755)
+                environment = {
+                    "PATH": f"{directory}:{os.environ['PATH']}",
+                    "RUNNER_TEMP": directory,
+                }
+                ran = subprocess.run(
+                    ["bash", "-e", "-c", step["run"]],
+                    env=os.environ | environment,
+                    capture_output=True,
+                )
+                self.assertEqual(ran.returncode == 0, passes)
+
+    def test_dedicated_runs_the_font_and_layout_library_tests_and_needs_each_module(
+        self,
+    ) -> None:
+        """Dedicated runs feature-gated font/layout oracle tests and fails if either module matches 0 (#1777)."""
+        steps = {s.get("name"): s for s in job("ci-linux.yml", "linux")["steps"]}
+        step = steps["Rust tests of font and text-layout libraries"]
+        calls = workflow("ci-build.yml")["jobs"]["linux"]["with"]
+        for flavour, cache_only, expected in (
+            ("dedicated", False, True),
+            ("dedicated", True, False),
+            ("sdl2", False, False),
+            ("clang", False, False),
+        ):
+            with self.subTest(flavour=flavour, cache_only=cache_only):
+                given = evaluate(
+                    calls["extra-cmake-parameters"],
+                    interpolate=True,
+                    matrix={"flavour": flavour},
+                )
+                inputs = {"cache-only": cache_only, "extra-cmake-parameters": given}
+                self.assertEqual(evaluate(step["if"], inputs=inputs), expected)
+        cases = (
+            ("_74", 3, 2, 0, True),
+            ("_74", 3, 0, 0, False),
+            ("_74", 0, 2, 0, False),
+            ("_74", 3, 2, 1, False),
+            ("", 3, 2, 0, False),
+        )
+        for suffix, fonts_n, layout_n, code, passes in cases:
+            with (
+                self.subTest(
+                    suffix=suffix, fonts_n=fonts_n, layout_n=layout_n, code=code
+                ),
+                tempfile.TemporaryDirectory() as directory,
+            ):
+                sed = Path(directory) / "sed"
+                sed.write_text(f"#!/bin/sh\nprintf '%s\\n' '{suffix}'\n")
+                sed.chmod(0o755)
+                cargo = Path(directory) / "cargo"
+                cargo.write_text(
+                    "#!/bin/sh\n"
+                    'case "$*" in\n'
+                    f'  *fontcache::oracle_tests*) echo "test result: ok. {fonts_n} passed; 0 failed" ;;\n'
+                    f'  *gfx_layout::oracle_tests*) echo "test result: ok. {layout_n} passed; 0 failed" ;;\n'
+                    '  *) echo "test result: ok. 0 passed; 0 failed" ;;\n'
+                    "esac\n"
+                    f"exit {code}\n"
+                )
                 cargo.chmod(0o755)
                 environment = {
                     "PATH": f"{directory}:{os.environ['PATH']}",

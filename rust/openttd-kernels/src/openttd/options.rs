@@ -9,7 +9,6 @@
 //! `ShowHelp`, `WriteSavegameInfo` and `ParseResolution`.
 
 use super::startup::AfterNewGrfScan;
-use super::startup_services;
 use crate::base_media_base::Set;
 use crate::base_media_graphics::GraphicsSet;
 use crate::base_media_music::MusicSet;
@@ -244,11 +243,11 @@ fn show_savegame(exe: &[u8], only_local_path: bool, name: &[u8]) -> i32 {
         false,
     );
     let (has_errors, error, error_msg) =
-        load_check_data(|data| (data.has_errors(), data.error, data.error_msg.to_vec()));
+        load_check_data(|data| (data.has_errors(), data.error, data.error_msg.clone()));
     if res != SaveOrLoadResult::SL_OK || has_errors {
         print_error(b"Failed to open savegame\n");
         if has_errors {
-            (startup_services().initialize_language_packs)(); // A language pack is needed for GetString()
+            crate::language::initialize_language_packs(); // A language pack is needed for GetString()
             let mut text = get_string(error, [StringParameterData::String(&error_msg)]);
             text.push(b'\n');
             print_error(&text);

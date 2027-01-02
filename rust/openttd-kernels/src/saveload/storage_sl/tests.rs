@@ -427,7 +427,6 @@ fn wire_grf_and_session(
             commands: &crate::test_tables::COMMANDS,
             cost: &crate::test_kit::FAKE_COMMAND_COSTS,
         }),
-        ..crate::town::Leaves::TEST_TABLE
     });
     let house_resolver = leak(crate::town::resolver::ResolverServices {
         shared,

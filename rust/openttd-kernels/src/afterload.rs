@@ -2829,17 +2829,7 @@ mod tests {
     use crate::station_type::StationFacilities;
     use crate::town::record::fixture::TestTowns;
     use crate::town_type::TownID;
-    use std::cell::RefCell;
 
-    #[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
-    thread_local! {
-        /// The fixture map's water regions.
-        static REGIONS: RefCell<crate::water_regions::Regions> =
-            RefCell::new(crate::water_regions::Regions::new(64, 64));
-    }
-    extern "C" fn water_regions() -> *mut crate::water_regions::OpenTTDWaterRegions {
-        REGIONS.with(RefCell::as_ptr).cast()
-    }
     extern "C" fn water_services() -> *const crate::water::WaterServices {
         static WATER: crate::game_state::GameState<crate::water::WaterServices> =
             crate::game_state::GameState::new(crate::water::WaterServices {
@@ -2850,7 +2840,6 @@ mod tests {
                 rail_commands: std::ptr::null(),
                 road: std::ptr::null(),
                 train: std::ptr::null(),
-                water_regions,
             });
         WATER.get()
     }

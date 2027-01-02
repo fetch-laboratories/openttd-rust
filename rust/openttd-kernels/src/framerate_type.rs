@@ -1222,11 +1222,7 @@ mod tests {
         scinterlate, select_horizontal_scale, select_vertical_scale, with_performance_data,
         with_performance_data_mut,
     };
-    use std::sync::Mutex;
     use std::sync::atomic::Ordering;
-
-    /// Serialises unit tests that exercise process-wide `PFE_SOUND` queue/rate statics.
-    static SOUND_TEST_LOCK: Mutex<()> = Mutex::new(());
 
     #[test]
     fn each_function_passes_its_element_to_its_entry_point() {
@@ -1448,9 +1444,6 @@ mod tests {
 
     #[test]
     fn pfe_sound_queue_caps_at_1024_and_drains_on_process_pending() {
-        let _lock = SOUND_TEST_LOCK
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
         PerformanceMeasurer::set_inactive(E::PFE_SOUND);
         {
             let mut q = SOUND_PERF_LOCK
@@ -1502,9 +1495,6 @@ mod tests {
 
     #[test]
     fn expected_rate_atomic_round_trip() {
-        let _lock = SOUND_TEST_LOCK
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
         std::thread::spawn(|| {
             let mut guard = PerformanceMeasurer::new(E::PFE_SOUND);
             guard.set_expected_rate(48_000.0 / 1_024.0);

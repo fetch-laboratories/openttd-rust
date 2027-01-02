@@ -174,7 +174,6 @@ impl Fixture {
                 commands: command,
                 cost: &FAKE_COMMAND_COSTS,
             }),
-            ..tables::TOWN_LEAVES
         });
         crate::animated_tile::exchange(leak(crate::animated_tile::Services {
             shared,

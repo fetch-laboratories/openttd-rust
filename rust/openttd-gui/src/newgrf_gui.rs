@@ -397,16 +397,6 @@ pub(crate) fn show_missing_content_window(list: *const GRFConfigList) {
     );
 }
 
-/// [`show_missing_content_window`] for C++ callers (`fios_gui.cpp`, #1517).
-///
-/// # Safety
-/// `list` names a live `GRFConfigList`.
-#[expect(unsafe_code, reason = "a C ABI export over the caller's live list")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_show_missing_content_window(list: *const GRFConfigList) {
-    show_missing_content_window(list);
-}
-
 /// `NewGRFTextfileWindow`: window for displaying the textfile of a `NewGRF`.
 #[derive(Debug)]
 pub(crate) struct NewGRFTextfile {

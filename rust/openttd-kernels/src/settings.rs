@@ -40,10 +40,8 @@ use crate::saveload::{VarTypes, read_value, write_value};
 use crate::services::ByteSpan;
 use crate::services_assert::{native_assert, not_reached};
 use crate::session::game_mode;
-use crate::settings_internal::{
-    Body, SettingDesc, SettingFlag, SettingType, SettingValueParams, WindowPreferences,
-};
-use crate::settings_table::{CmdChangeCompanySetting, CmdChangeSetting, Range, services};
+use crate::settings_internal::{Body, SettingDesc, SettingFlag, SettingType, WindowPreferences};
+use crate::settings_table::{CmdChangeCompanySetting, CmdChangeSetting, services};
 use crate::settings_type::{
     CompanySettings, GameSettings, settings_client, settings_game, settings_newgame,
 };
@@ -1218,71 +1216,6 @@ pub(crate) fn iconsole_list_settings(prefilter: &[u8]) {
 }
 
 /* The methods of the C++ descriptors (settings_internal.h). */
-
-/// `SettingDesc::IsEditable`.
-#[expect(unsafe_code, reason = "exports the method under a C name")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_setting_is_editable(sd: &SettingDesc, do_command: u8) -> u8 {
-    u8::from(sd.is_editable(do_command != 0))
-}
-
-/// `SettingDesc::GetType`.
-#[expect(unsafe_code, reason = "exports the method under a C name")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_setting_get_type(sd: &SettingDesc) -> SettingType {
-    sd.get_type()
-}
-
-/// `IntSettingDesc::GetTitle`.
-#[expect(unsafe_code, reason = "exports the method under a C name")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_setting_get_title(sd: &SettingDesc) -> u32 {
-    sd.get_title().base()
-}
-
-/// `IntSettingDesc::GetHelp`.
-#[expect(unsafe_code, reason = "exports the method under a C name")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_setting_get_help(sd: &SettingDesc) -> u32 {
-    sd.get_help().base()
-}
-
-/// `IntSettingDesc::GetValueParams`.
-#[expect(unsafe_code, reason = "exports the method under a C name")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_setting_get_value_params(
-    sd: &SettingDesc,
-    value: i32,
-) -> SettingValueParams {
-    let (str, number) = sd.get_value_params(value);
-    SettingValueParams {
-        str,
-        value: number.unwrap_or(0),
-        has_value: number.is_some(),
-    }
-}
-
-/// `IntSettingDesc::GetDefaultValue`.
-#[expect(unsafe_code, reason = "exports the method under a C name")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_setting_get_default_value(sd: &SettingDesc) -> i32 {
-    sd.get_default_value()
-}
-
-/// `IntSettingDesc::GetRange`.
-#[expect(unsafe_code, reason = "exports the method under a C name")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_setting_get_range(sd: &SettingDesc) -> Range {
-    let (min, max) = sd.get_range();
-    Range { min, max }
-}
-
-/// `IntSettingDesc::Read`.
-#[expect(unsafe_code, reason = "exports the method under a C name")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_setting_read(sd: &SettingDesc, object: *const c_void) -> i32 {
-    sd.read_int(object.cast_mut())
-}
 
 /// `GetSettingFromName`; null where no setting has the name.
 ///

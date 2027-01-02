@@ -71,7 +71,7 @@ fn results<'a, C: UnpackCommand<'a>>(buffer: &'a [u8]) -> Vec<u8> {
 
 /// Each argument struct, observed.
 macro_rules! commands {
-    ($($args:ty,)+) => {
+    ($(($args:ty, $_name:literal, $_flags:expr, $_type:expr),)+) => {
         [$(Observed {
             cmd: <$args as super::PackCommand>::CMD,
             r#type: <$args as UnpackCommand<'_>>::NAME,
@@ -134,6 +134,28 @@ fn every_command_has_the_original_arguments_and_results() {
             .iter()
             .map(|c| (name(c.r#type).to_owned(), (c.traits)())),
     );
+    oracle::check(
+        &sections,
+        "traits",
+        (0..Commands::CMD_END.to_underlying()).map(|raw| {
+            let cmd = Commands::from_underlying(raw);
+            let got = format!(
+                "{} {} {}",
+                crate::command_table::get_command_name(cmd),
+                crate::command_table::get_command_flags(cmd).base(),
+                crate::command_table::get_command_type(cmd).to_underlying(),
+            );
+            (format!("command {raw}"), got)
+        }),
+    );
+    for raw in 0..=u8::MAX {
+        let cmd = Commands::from_underlying(raw);
+        assert_eq!(
+            crate::command_table::is_valid_command(cmd),
+            raw < Commands::CMD_END.to_underlying(),
+            "command {raw}"
+        );
+    }
 
     let by_name: HashMap<_, _> = COMMANDS.iter().map(|c| (name(c.r#type), c)).collect();
     assert_eq!(by_name.len(), COMMANDS.len());

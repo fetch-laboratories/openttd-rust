@@ -29,6 +29,7 @@ mod dock_gui;
 mod dropdown;
 mod engine_gui;
 mod error_gui;
+mod fios_gui;
 mod framerate_gui;
 mod genworld_gui;
 mod goal_gui;
@@ -178,6 +179,10 @@ static RUST_WINDOW_DESCS: &[(&str, u32, &RustWindowDesc)] = &[
     ("engine_gui.cpp", 0, &engine_gui::ENGINE_PREVIEW_DESC),
     ("error_gui.cpp", 0, &error_gui::ERRMSG_DESC),
     ("error_gui.cpp", 1, &error_gui::ERRMSG_FACE_DESC),
+    ("fios_gui.cpp", 0, &fios_gui::LOAD_DIALOG_DESC),
+    ("fios_gui.cpp", 1, &fios_gui::LOAD_HEIGHTMAP_DIALOG_DESC),
+    ("fios_gui.cpp", 2, &fios_gui::LOAD_TOWN_DATA_DIALOG_DESC),
+    ("fios_gui.cpp", 3, &fios_gui::SAVE_DIALOG_DESC),
     (
         "framerate_gui.cpp",
         0,
@@ -466,6 +471,7 @@ static WINDOWS: RustWindows = RustWindows {
     show_newgrf_error: newgrf_gui::show_newgrf_error,
     show_on_screen_keyboard: osk_gui::show_on_screen_keyboard,
     show_query: misc_gui::show_query,
+    show_rename_sign_window: signs_gui::show_rename_sign_window,
     show_story_book: story_gui::show_story_book,
     show_station_view_window: station_gui::show_station_view_window,
     show_town_view_window: town_gui::show_town_view_window,

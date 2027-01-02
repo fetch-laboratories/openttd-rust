@@ -2,8 +2,8 @@
 //! Sign command evidence, separate from the production map callers.
 
 use super::{
-    CmdMoveSign, CmdPlaceSign, CmdRenameSign, Services, cmd_move_sign, cmd_place_sign,
-    cmd_rename_sign, company_can_edit_sign,
+    CmdMoveSign, CmdPlaceSign, CmdRenameSign, cmd_move_sign, cmd_place_sign, cmd_rename_sign,
+    company_can_edit_sign,
 };
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company_type::{CompanyID, Owner};
@@ -168,13 +168,6 @@ const COMPANY: CompanyID = CompanyID::from_base(3);
 /// The owner of the sign a rename or move edits.
 const OTHER: CompanyID = CompanyID::from_base(5);
 
-/// The sign table of the leaves above.
-fn recording_services() -> Services {
-    Services {
-        costs: &COSTS,
-        shared: shared(),
-    }
-}
 fn out() -> Cost<'static> {
     Cost(std::ptr::null_mut(), &COSTS)
 }
@@ -241,7 +234,7 @@ fn placed(owner: Owner) -> Record {
 /// `CmdPlaceSign`: the pool takes the lowest free slot, then the height is calculated, then the
 /// sign is made with the deity as owner in the editor, else the current company, then
 /// `UpdateVirtCoord`, then the sign list is invalidated with data 0.
-fn check_place(s: &Services, editor: bool, tile: TileIndex, at: i32, z: i32) {
+fn check_place(s: &crate::services::Services, editor: bool, tile: TileIndex, at: i32, z: i32) {
     let actor = if editor { Owner::OWNER_DEITY } else { COMPANY };
     SIGN_POOL.clean();
     crate::viewport::kdtree::rebuild_viewport_kdtree(shared());
@@ -310,7 +303,14 @@ fn check_delete(signs: &TestSigns, editor: bool) {
 
 /// `CmdMoveSign`: `x`, `y` and `z`, and the owner outside the editor only, are stored before
 /// `UpdateVirtCoord`; no window is invalidated.
-fn check_move(s: &Services, signs: &TestSigns, editor: bool, tile: TileIndex, at: i32, z: i32) {
+fn check_move(
+    s: &crate::services::Services,
+    signs: &TestSigns,
+    editor: bool,
+    tile: TileIndex,
+    at: i32,
+    z: i32,
+) {
     let before = Record {
         owner: OTHER,
         x: 99,
@@ -349,7 +349,7 @@ fn sign_commands_make_the_original_calls_in_order() {
         record(Call::Window(*effect, SIGN_POOL.num_items(), sign_in_tree()));
     }));
     let signs = TestSigns::new();
-    let s = recording_services();
+    let s = shared();
     crate::viewport::testing::bind();
     crate::gfx_func::testing::watch_screen_of(640, 480);
     crate::viewport::testing::open_viewport(10);
@@ -359,12 +359,12 @@ fn sign_commands_make_the_original_calls_in_order() {
         } else {
             GameMode::GM_NORMAL
         });
-        check_place(&s, editor, TILE, 16, 16);
-        check_place(&s, editor, RAIL, 32, 24);
+        check_place(s, editor, TILE, 16, 16);
+        check_place(s, editor, RAIL, 32, 24);
         check_rename(&signs, editor);
         check_delete(&signs, editor);
-        check_move(&s, &signs, editor, TILE, 16, 16);
-        check_move(&s, &signs, editor, RAIL, 32, 24);
+        check_move(s, &signs, editor, TILE, 16, 16);
+        check_move(s, &signs, editor, RAIL, 32, 24);
     }
     crate::window_func::testing::observe(None);
     crate::window_func::testing::take();
@@ -423,10 +423,6 @@ fn sign_test_mode_matches_original_without_mutations() {
     const SHARED: crate::services::Services = crate::services::Services {
         ..crate::test_tables::SHARED
     };
-    let services = Services {
-        shared: &SHARED,
-        costs: &COSTS,
-    };
     let signs = TestSigns::new();
     let before = Record {
         kdtree_valid: true,
@@ -441,7 +437,7 @@ fn sign_test_mode_matches_original_without_mutations() {
     let test = DoCommandFlags::from_base(0);
     let mut actual = Vec::new();
     let placed = cmd_place_sign(
-        &services,
+        &SHARED,
         out,
         test,
         CmdPlaceSign {
@@ -462,7 +458,7 @@ fn sign_test_mode_matches_original_without_mutations() {
     actual.push(("rename-other-test".into(), result(None)));
     assert_unchanged("rename-other-test");
     cmd_move_sign(
-        &services,
+        &SHARED,
         out,
         test,
         CmdMoveSign {
@@ -482,18 +478,14 @@ fn sign_test_mode_matches_original_without_mutations() {
     );
     actual.push(("delete-test".into(), result(None)));
     assert_unchanged("delete-test");
-    let full_services = Services {
-        // A full pool refuses with its own error, before a tile or a sign is read. All reads
-        // and mutations except allocation/cost therefore use aborting defaults.
-        shared: &crate::test_tables::SHARED,
-        costs: &COSTS,
-    };
+    // A full pool refuses with its own error, before a tile or a sign is read. All reads
+    // and mutations except allocation/cost therefore use aborting defaults.
     // SAFETY: The live pool, whose limit only this test's calls read until it is restored.
     let max_size = unsafe { &raw mut (*PoolCore::descriptor(SIGN_POOL.core())).max_size };
     // SAFETY: As above.
     let saved = unsafe { max_size.replace(SIGN_POOL.num_items()) };
     let placed = cmd_place_sign(
-        &full_services,
+        &crate::test_tables::SHARED,
         out,
         test,
         CmdPlaceSign {
@@ -510,10 +502,10 @@ fn sign_test_mode_matches_original_without_mutations() {
 }
 
 /// Helper: check `OWNER_DEITY` sign edit rules in `GM_NORMAL` vs `GM_EDITOR`.
-fn assert_deity_sign_rules(services: &Services, out: Cost<'_>) {
+fn assert_deity_sign_rules(shared: &crate::services::Services, out: Cost<'_>) {
     let place = |tile, text| {
         cmd_place_sign(
-            services,
+            shared,
             out,
             execute(),
             CmdPlaceSign {
@@ -533,7 +525,7 @@ fn assert_deity_sign_rules(services: &Services, out: Cost<'_>) {
         );
     };
     let move_s =
-        |sign_id, tile| cmd_move_sign(services, out, execute(), CmdMoveSign { sign_id, tile });
+        |sign_id, tile| cmd_move_sign(shared, out, execute(), CmdMoveSign { sign_id, tile });
 
     crate::company_func::set_current_company(Owner::OWNER_DEITY);
     let deity_sign = place(TILE, "Deity");
@@ -572,10 +564,14 @@ fn assert_deity_sign_rules(services: &Services, out: Cost<'_>) {
     unsafe_code,
     reason = "temporarily lowers and restores sign pool max_size"
 )]
-fn assert_sign_delete_reuse_and_full_pool(services: &Services, out: Cost<'_>, first: SignID) {
+fn assert_sign_delete_reuse_and_full_pool(
+    shared: &crate::services::Services,
+    out: Cost<'_>,
+    first: SignID,
+) {
     let place = |text| {
         cmd_place_sign(
-            services,
+            shared,
             out,
             execute(),
             CmdPlaceSign {
@@ -598,7 +594,7 @@ fn assert_sign_delete_reuse_and_full_pool(services: &Services, out: Cost<'_>, fi
     rename(SignID::from_base(999), "X");
     assert!(ERROR.lock().unwrap().take().is_some());
     cmd_move_sign(
-        services,
+        shared,
         out,
         execute(),
         CmdMoveSign {
@@ -641,10 +637,7 @@ fn sign_boundaries_utf8_deity_invalid_delete_and_slot_reuse() {
     let objects = crate::object_base::fixture::TestObjects::new();
     objects.add(|o| o.r#type = crate::object_type::ObjectType::OBJECT_OWNED_LAND);
     let _signs = TestSigns::new();
-    let services = Services {
-        shared: shared(),
-        costs: &REC_COSTS,
-    };
+    let shared = shared();
     let out = Cost(std::ptr::null_mut(), &REC_COSTS);
     crate::viewport::testing::bind();
     crate::gfx_func::testing::watch_screen_of(640, 480);
@@ -656,7 +649,7 @@ fn sign_boundaries_utf8_deity_invalid_delete_and_slot_reuse() {
     let (ok_name, renamed_name, too_long) = ("é".repeat(31), "ü".repeat(31), "é".repeat(32));
     let place = |text: &str| {
         cmd_place_sign(
-            &services,
+            shared,
             out,
             execute(),
             CmdPlaceSign {
@@ -699,7 +692,7 @@ fn sign_boundaries_utf8_deity_invalid_delete_and_slot_reuse() {
     let updated = unsafe { SignRef::get(first).name().bytes() };
     assert_eq!(updated, renamed_name.as_bytes());
 
-    assert_deity_sign_rules(&services, out);
-    assert_sign_delete_reuse_and_full_pool(&services, out, first);
+    assert_deity_sign_rules(shared, out);
+    assert_sign_delete_reuse_and_full_pool(shared, out, first);
     crate::session::set_game_mode(saved_mode);
 }
