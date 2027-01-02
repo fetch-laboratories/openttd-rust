@@ -889,6 +889,12 @@ pub fn is_generating_world_aborted() -> bool {
     GenWorldInfo::get().abort.get() || crate::openttd::exit_game()
 }
 
+/// Reset the abort flag between cases in unit tests.
+#[cfg(test)]
+pub(crate) fn clear_abort_for_test() {
+    GenWorldInfo::get().abort.set(false);
+}
+
 /// Really handle the abortion, i.e. clean up some of the mess (`HandleGeneratingWorldAbortion`).
 pub(crate) fn handle_generating_world_abortion() -> Failure {
     /* Clean up - in SE create an empty map, otherwise, go to intro menu */
@@ -1377,6 +1383,74 @@ mod tests {
         assert_eq!(gen_world_status().0, 5);
         assert_eq!(last_dedicated_percent().get(), 5);
 
+        crate::progress::set_modal_progress(false);
+        crate::network::set_network_dedicated(false);
+    }
+
+    /// Both `set_generating_world_progress` and `increase_generating_world_progress` enter
+    /// `handle_generating_world_abortion()` when an observer calls `abort_generating_world()`
+    /// and returns `0`, running the registered `GWAbortProc` and switching mode.
+    #[test]
+    fn progress_calls_handle_real_abort_requested_by_observer() {
+        crate::services_assert::isolate_test!(isolate_test_record);
+        #[cfg(test)]
+        thread_local! {
+            static TRIGGER_SET: Cell<bool> = const { Cell::new(true) };
+            static ABORT_RUNS: Cell<u32> = const { Cell::new(0) };
+        }
+        extern "C" fn on_abort() {
+            ABORT_RUNS.set(ABORT_RUNS.get() + 1);
+        }
+        extern "C" fn observe(is_set: u8, _cls: u8, _total: u32) -> u8 {
+            if (is_set != 0) == TRIGGER_SET.get() {
+                abort_generating_world();
+            }
+            0
+        }
+
+        crate::progress::set_modal_progress(true);
+        crate::network::set_network_dedicated(true);
+        super::set_progress_observer(Some(observe));
+
+        for (trigger_set, mode, expected_switch) in [
+            (true, GameMode::GM_NORMAL, SwitchMode::SM_MENU),
+            (true, GameMode::GM_EDITOR, SwitchMode::SM_EDITOR),
+            (false, GameMode::GM_NORMAL, SwitchMode::SM_MENU),
+            (false, GameMode::GM_EDITOR, SwitchMode::SM_EDITOR),
+        ] {
+            TRIGGER_SET.set(trigger_set);
+            ABORT_RUNS.set(0);
+            GenWorldInfo::get().abort.set(false);
+            crate::session::set_game_mode(mode);
+            crate::session::set_switch_mode(SwitchMode::SM_NONE);
+            prepare_generate_world_progress();
+            generate_world_set_abort_callback(Some(on_abort));
+
+            let outcome = if trigger_set {
+                set_generating_world_progress(GenWorldProgress::GWP_LANDSCAPE, 3)
+            } else {
+                set_generating_world_progress(GenWorldProgress::GWP_LANDSCAPE, 3).unwrap();
+                assert_eq!(ABORT_RUNS.get(), 0);
+                increase_generating_world_progress(GenWorldProgress::GWP_LANDSCAPE)
+            };
+            assert!(
+                matches!(outcome, Err(Failure::Abort)),
+                "trigger_set={trigger_set} mode={mode:?}"
+            );
+            assert_eq!(
+                ABORT_RUNS.get(),
+                1,
+                "trigger_set={trigger_set} mode={mode:?}"
+            );
+            assert_eq!(
+                crate::session::switch_mode(),
+                expected_switch,
+                "trigger_set={trigger_set} mode={mode:?}"
+            );
+        }
+
+        super::set_progress_observer(None);
+        GenWorldInfo::get().abort.set(false);
         crate::progress::set_modal_progress(false);
         crate::network::set_network_dedicated(false);
     }

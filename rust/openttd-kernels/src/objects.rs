@@ -844,6 +844,41 @@ impl PostedCommand for CmdBuildObject {
     }
 }
 
+/// `CmdBuildObject`'s spec, game-mode, owner and view admission checks (`object_cmd.cpp:210-221`).
+#[expect(
+    unsafe_code,
+    reason = "field-sized loads of a live spec (the module contract)"
+)]
+pub(crate) fn can_build_object_spec(spec: *const ObjectSpec, view: u8) -> bool {
+    if crate::session::game_mode() == GameMode::GM_NORMAL
+        && !is_available(spec)
+        && !crate::genworld::generating()
+    {
+        return false;
+    }
+    if (crate::session::game_mode() == GameMode::GM_EDITOR || crate::genworld::generating())
+        && !was_ever_available(spec)
+    {
+        return false;
+    }
+
+    if read_field!(spec, flags).test(ObjectFlag::OnlyInScenedit)
+        && ((!crate::genworld::generating()
+            && crate::session::game_mode() != GameMode::GM_EDITOR)
+            || current_company() != Owner::OWNER_NONE)
+    {
+        return false;
+    }
+    if read_field!(spec, flags).test(ObjectFlag::OnlyInGame)
+        && (crate::genworld::generating()
+            || crate::session::game_mode() != GameMode::GM_NORMAL
+            || current_company() > MAX_COMPANIES)
+    {
+        return false;
+    }
+    view < read_field!(spec, views)
+}
+
 /// `CmdBuildObject`: build an object object. `flags` is the type of operation; the result is
 /// the cost of this operation or an error.
 #[allow(
@@ -869,32 +904,7 @@ fn cmd_build_object(c: Ctx<'_>, costs: Costs<'_>, flags: DoCommandFlags, args: &
         return cost.error(StringID::INVALID_STRING_ID);
     }
     let spec = ObjectSpec::get(r#type);
-    if crate::session::game_mode() == GameMode::GM_NORMAL
-        && !is_available(spec)
-        && !crate::genworld::generating()
-    {
-        return cost.error(StringID::INVALID_STRING_ID);
-    }
-    if (crate::session::game_mode() == GameMode::GM_EDITOR || crate::genworld::generating())
-        && !was_ever_available(spec)
-    {
-        return cost.error(StringID::INVALID_STRING_ID);
-    }
-
-    if read_field!(spec, flags).test(ObjectFlag::OnlyInScenedit)
-        && ((!crate::genworld::generating() && crate::session::game_mode() != GameMode::GM_EDITOR)
-            || current_company() != Owner::OWNER_NONE)
-    {
-        return cost.error(StringID::INVALID_STRING_ID);
-    }
-    if read_field!(spec, flags).test(ObjectFlag::OnlyInGame)
-        && (crate::genworld::generating()
-            || crate::session::game_mode() != GameMode::GM_NORMAL
-            || current_company() > MAX_COMPANIES)
-    {
-        return cost.error(StringID::INVALID_STRING_ID);
-    }
-    if view >= read_field!(spec, views) {
+    if !can_build_object_spec(spec, view) {
         return cost.error(StringID::INVALID_STRING_ID);
     }
 
@@ -3094,15 +3104,25 @@ mod tests {
 
         let map = Map::from_log_x(6);
         clear_areas();
-        let area = TileArea::new(TileIndex::from_base(10), 2, 2);
-        let index = emplace_cleared_object(TileIndex::from_base(10), area);
+        let origin = TileIndex::from_base(10);
+        let area = TileArea::new(origin, 2, 2);
+        let index = emplace_cleared_object(origin, area);
         let industry = snapshot_areas();
-        // Tunnel hides its first tile while nested terraform appends/reallocates.
-        set_first_tile(index, TileIndex::INVALID_TILE);
-        for _ in 0..4096 {
-            emplace_cleared_object(TileIndex::from_base(10), area);
+        // Tunnel hides its tile via the production hide/restore pair across 4096-append growth.
+        let hidden = hide_for_tunnel(map, TileIndex::from_base(11));
+        assert_eq!(hidden.index, index);
+        assert_eq!(hidden.first_tile, origin);
+        assert!(find_cleared_object(map, origin).is_some_and(|coa| first_tile(coa) != origin));
+        for i in 0..4096_u32 {
+            let other = TileIndex::from_base(192 + i);
+            let _ = hide_for_tunnel(map, other);
         }
-        set_first_tile(index, TileIndex::from_base(10));
+        restore_after_tunnel(hidden);
+        assert!(!find_cleared_object(map, origin).is_some_and(|coa| first_tile(coa) != origin));
+        let second = hide_for_tunnel(map, TileIndex::from_base(11));
+        assert_eq!(second.index, hidden.index);
+        assert_eq!(second.first_tile, origin);
+        restore_after_tunnel(second);
         assert_eq!(
             find_cleared_object(map, TileIndex::from_base(11)),
             Some(index)
@@ -3110,7 +3130,7 @@ mod tests {
         // Industry's original copy/restore point restores the whole ordered list.
         restore_areas(industry);
         assert_eq!(snapshot_areas().len(), 1);
-        assert_eq!(first_tile(index), TileIndex::from_base(10));
+        assert_eq!(first_tile(index), origin);
         assert_eq!(
             find_cleared_object(map, TileIndex::from_base(75)),
             Some(index)
@@ -3118,5 +3138,322 @@ mod tests {
         assert_eq!(find_cleared_object(map, TileIndex::from_base(76)), None);
         clear_areas();
         reset_type_counts();
+    }
+
+    /// `can_build_object_spec` and `is_ever_available` / `was_ever_available` / `is_available`
+    /// match original `object_cmd.cpp:210-221` and `newgrf_object.cpp` across all game-mode,
+    /// world-generation, owner, date/climate/flag, and view boundaries.
+    #[test]
+    #[expect(unsafe_code, reason = "mutates a test-owned ObjectSpec slot")]
+    fn can_build_object_spec_and_predicates_match_original_boundaries() {
+        use crate::landscape_type::{LandscapeType, LandscapeTypes};
+        use crate::timer_game_calendar::CalendarDate;
+        crate::services_assert::isolate_test!(isolate_test_record);
+
+        let today = CalendarDate::from_base(700_000);
+        crate::timer_game_common::set_calendar_date(today);
+        settings_game()
+            .game_creation
+            .landscape
+            .set(LandscapeType::Temperate);
+        crate::newgrf_object::reset_objects();
+
+        let ptr = ObjectSpec::get(ObjectType::OBJECT_TRANSMITTER).cast_mut();
+        for mode in [GameMode::GM_NORMAL, GameMode::GM_EDITOR] {
+            for generating in [false, true] {
+                crate::session::set_game_mode(mode);
+                crate::genworld::set_generating(generating);
+                let in_editor_or_gen = mode == GameMode::GM_EDITOR || generating;
+                for owner in [Owner::OWNER_NONE, Owner::from_base(0), Owner::OWNER_DEITY] {
+                    crate::company_func::set_current_company(owner);
+                    for boundary in 0_u8..8 {
+                        let views = if boundary == 0 { 0 } else { 4 };
+                        // SAFETY: Test-owned spec slot initialized by `reset_objects()` above.
+                        unsafe {
+                            (*ptr).flags = ObjectFlags::from_base(0);
+                            (*ptr).views = views;
+                            (*ptr).climate = if boundary == 1 {
+                                LandscapeTypes::EMPTY
+                            } else {
+                                LandscapeTypes::from_base(0x0F)
+                            };
+                            (*ptr).introduction_date = CalendarDate::from_base(
+                                today.base() - if boundary == 2 { 0 } else { 400 },
+                            );
+                            (*ptr).end_of_life_date = CalendarDate::from_base(
+                                today.base()
+                                    + match boundary {
+                                        3 => 0,
+                                        4 => -36,
+                                        5 => -35,
+                                        _ => 400,
+                                    },
+                            );
+                            if boundary == 6 {
+                                (*ptr).flags = (*ptr).flags.set(ObjectFlag::OnlyInScenedit);
+                            } else if boundary == 7 {
+                                (*ptr).flags = (*ptr).flags.set(ObjectFlag::OnlyInGame);
+                            }
+                        }
+
+                        let enabled = boundary != 0;
+                        let ever = enabled
+                            && boundary != 1
+                            && !((boundary == 6 && !in_editor_or_gen)
+                                || (boundary == 7 && in_editor_or_gen));
+                        let was = ever && boundary != 2;
+                        // Original `ObjectSpec::IsAvailable`: `end_of_life_date < intro + 365`
+                        // (boundary 4: `-36` vs `intro = -400`) means no expiry, while `-35`
+                        // (boundary 5) and `0` (boundary 3) are expired.
+                        let available = was && boundary != 3 && boundary != 5;
+                        let scenedit_ok =
+                            boundary != 6 || (in_editor_or_gen && owner == Owner::OWNER_NONE);
+                        let ingame_ok =
+                            boundary != 7 || (!in_editor_or_gen && owner <= MAX_COMPANIES);
+                        let date_ok = if in_editor_or_gen { was } else { available };
+                        let expected_build = date_ok && scenedit_ok && ingame_ok;
+
+                        let cptr = ptr.cast_const();
+                        assert_eq!(crate::newgrf_object::is_enabled(cptr), enabled);
+                        assert_eq!(is_ever_available(cptr), ever);
+                        assert_eq!(was_ever_available(cptr), was);
+                        assert_eq!(is_available(cptr), available);
+                        assert_eq!(
+                            can_build_object_spec(cptr, 0),
+                            expected_build,
+                            "mode={mode:?} gen={generating} owner={owner:?} boundary={boundary}"
+                        );
+                        assert!(!can_build_object_spec(cptr, views));
+                    }
+                }
+            }
+        }
+        crate::genworld::set_generating(false);
+        crate::newgrf_object::reset_objects();
+    }
+
+    /// `update_company_hq` score thresholds (`170/350/520/720`) and independent
+    /// `add_accepted_cargo_object` (`1..5` -> `(1,1)..(5,2)`) & `add_produced_cargo_object`
+    /// (`(1,1)`) formulas match original `object_cmd.cpp`.
+    #[test]
+    fn hq_score_thresholds_and_cargo_formulas_match_original() {
+        use crate::cargo_registry::TestCargoRegistry;
+        use crate::cargo_type::{CargoArray, CargoLabel, CargoTypes};
+        use crate::map_func::fixture::TestMap;
+        use crate::object_base::fixture::TestObjects;
+        crate::services_assert::isolate_test!(isolate_test_record);
+
+        let _map = TestMap::new(6, 6);
+        let shared = Services {
+            map: crate::map_func::fixture::statics(),
+            ..crate::test_tables::SHARED
+        };
+        let services = ObjectServices {
+            shared: &raw const shared,
+            ..crate::test_tables::OBJECTS
+        };
+        let objects = TestObjects::new();
+        let tile = TileIndex::from_base(10 * 64 + 10);
+        let area = TileArea::new(tile, 2, 2);
+        let obj = objects.add(|o| {
+            o.r#type = ObjectType::OBJECT_HQ;
+            o.location = area;
+        });
+        let world = World::new(&shared);
+        for t in area.tiles(world.dimensions) {
+            world.make_object(
+                t,
+                Owner::from_base(0),
+                obj.index(),
+                crate::water_map::WaterClass::Invalid,
+                0,
+            );
+            world.set_animation_frame(t, 0);
+        }
+
+        let _cargos = TestCargoRegistry::new().labels(
+            &[CargoLabel::CT_PASSENGERS.base(), CargoLabel::CT_MAIL.base()],
+            &[0, 2],
+        );
+
+        let thresholds = [
+            (0_u32, 0_u8, 1_u32, 1_u32),
+            (169, 0, 1, 1),
+            (170, 1, 2, 1),
+            (349, 1, 2, 1),
+            (350, 2, 3, 1),
+            (519, 2, 3, 1),
+            (520, 3, 4, 2),
+            (719, 3, 4, 2),
+            (720, 4, 5, 2),
+            (1000, 4, 5, 2),
+        ];
+        for (score, frame, exp_pass, exp_mail) in thresholds {
+            update_company_hq(&services, tile, score);
+            for t in area.tiles(world.dimensions) {
+                assert_eq!(world.get_animation_frame(t), frame, "score={score}");
+            }
+            let mut accepted: CargoArray = [0; 64];
+            let mut always = CargoTypes::from_base(0);
+            add_accepted_cargo_object(&services, tile, &mut accepted, &mut always);
+            assert_eq!(accepted[0], exp_pass, "score={score}");
+            assert_eq!(accepted[2], exp_mail, "score={score}");
+            assert!(always.has_bit(crate::cargo_type::CargoType::from_base(0)));
+            assert!(always.has_bit(crate::cargo_type::CargoType::from_base(2)));
+        }
+
+        let mut produced: CargoArray = [0; 64];
+        add_produced_cargo_object(&services, tile, &mut produced);
+        assert_eq!(produced[0], 1);
+        assert_eq!(produced[2], 1);
+
+        // `INVALID_TILE` is a no-op; non-HQ object tiles add no cargo.
+        update_company_hq(&services, TileIndex::INVALID_TILE, 1000);
+        let owned_tile = TileIndex::from_base(20 * 64 + 20);
+        let owned_obj = objects.add(|o| {
+            o.r#type = ObjectType::OBJECT_OWNED_LAND;
+            o.location = TileArea::new(owned_tile, 1, 1);
+        });
+        world.make_object(
+            owned_tile,
+            Owner::from_base(0),
+            owned_obj.index(),
+            crate::water_map::WaterClass::Invalid,
+            0,
+        );
+        let mut accepted: CargoArray = [0; 64];
+        let mut always = CargoTypes::from_base(0);
+        let mut produced_non_hq: CargoArray = [0; 64];
+        add_accepted_cargo_object(&services, owned_tile, &mut accepted, &mut always);
+        add_produced_cargo_object(&services, owned_tile, &mut produced_non_hq);
+        assert_eq!(accepted[0], 0);
+        assert_eq!(accepted[2], 0);
+        assert_eq!(always.base(), 0);
+        assert_eq!(produced_non_hq[0], 0);
+        assert_eq!(produced_non_hq[2], 0);
+    }
+
+    /// Both progress points of `generate_objects` (`set_generating_world_progress` and
+    /// `increase_generating_world_progress`) run `handle_generating_world_abortion()` when
+    /// `abort_generating_world()` is requested and return `Err(Failure::Abort)`.
+    #[test]
+    #[expect(unsafe_code, reason = "calls generate_objects with live test tables")]
+    fn generate_objects_aborts_through_real_progress_handler() {
+        use crate::landscape_type::LandscapeType;
+        use crate::map_func::fixture::TestMap;
+        use crate::object_base::fixture::TestObjects;
+        use crate::timer_game_calendar::CalendarDate;
+        use std::cell::Cell;
+        crate::services_assert::isolate_test!(isolate_test_record);
+
+        #[cfg(test)]
+        thread_local! {
+            static TRIGGER_SET: Cell<bool> = const { Cell::new(true) };
+            static ABORT_CALLBACKS: Cell<u32> = const { Cell::new(0) };
+            static SET_CALLS: Cell<u32> = const { Cell::new(0) };
+            static INC_CALLS: Cell<u32> = const { Cell::new(0) };
+        }
+        extern "C" fn on_abort() {
+            ABORT_CALLBACKS.set(ABORT_CALLBACKS.get() + 1);
+        }
+        extern "C" fn observe(is_set: u8, cls: u8, _total: u32) -> u8 {
+            if cls == GenWorldProgress::GWP_OBJECT.to_underlying() {
+                if is_set != 0 {
+                    SET_CALLS.set(SET_CALLS.get() + 1);
+                } else {
+                    INC_CALLS.set(INC_CALLS.get() + 1);
+                }
+                if (is_set != 0) == TRIGGER_SET.get() {
+                    crate::genworld::abort_generating_world();
+                }
+            }
+            0
+        }
+
+        let _map = TestMap::new(6, 6);
+        let _objects = TestObjects::new();
+        crate::newgrf_object::reset_objects();
+        let shared = Services {
+            map: crate::map_func::fixture::statics(),
+            ..crate::test_tables::SHARED
+        };
+        let costs = crate::test_tables::COMMAND_COSTS;
+        let services = ObjectServices {
+            cost: &raw const costs,
+            shared: &raw const shared,
+            ..crate::test_tables::OBJECTS
+        };
+
+        // Freeform edges on a waterless clear map make `OBJECT_LIGHTHOUSE` (ScaleByWater)
+        // scale to amount 0, reaching `increase_generating_world_progress(GWP_OBJECT)` cleanly
+        // without calling into command/town mocks; disabling `OBJECT_TRANSMITTER` skips index 0.
+        settings_game().construction.freeform_edges.set(true);
+        settings_game()
+            .game_creation
+            .landscape
+            .set(LandscapeType::Temperate);
+        crate::timer_game_common::set_calendar_date(CalendarDate::from_base(750_000));
+        // SAFETY: Test-owned spec slot initialized by `reset_objects()` above.
+        unsafe { (*ObjectSpec::get(ObjectType::OBJECT_TRANSMITTER).cast_mut()).views = 0 };
+
+        crate::progress::set_modal_progress(true);
+        crate::network::set_network_dedicated(true);
+        crate::genworld::set_generating(true);
+        crate::genworld::set_progress_observer(Some(observe));
+
+        for (trigger_set, mode, expected_switch, exp_sets, exp_incs) in [
+            (
+                true,
+                GameMode::GM_NORMAL,
+                crate::openttd::SwitchMode::SM_MENU,
+                1,
+                0,
+            ),
+            (
+                false,
+                GameMode::GM_EDITOR,
+                crate::openttd::SwitchMode::SM_EDITOR,
+                1,
+                1,
+            ),
+        ] {
+            TRIGGER_SET.set(trigger_set);
+            ABORT_CALLBACKS.set(0);
+            SET_CALLS.set(0);
+            INC_CALLS.set(0);
+            crate::genworld::clear_abort_for_test();
+            crate::session::set_game_mode(mode);
+            crate::session::set_switch_mode(crate::openttd::SwitchMode::SM_NONE);
+            crate::genworld::prepare_generate_world_progress();
+            crate::genworld::generate_world_set_abort_callback(Some(on_abort));
+            // SAFETY: Live test tables; `out`/`tmp`/`aux` are not touched because amount == 0.
+            let outcome = unsafe {
+                generate_objects(
+                    &raw const services,
+                    ptr::null_mut(),
+                    ptr::null_mut(),
+                    ptr::null_mut(),
+                )
+            };
+            assert!(
+                matches!(outcome, Err(crate::genworld::Failure::Abort)),
+                "trigger_set={trigger_set}"
+            );
+            assert_eq!(SET_CALLS.get(), exp_sets, "trigger_set={trigger_set}");
+            assert_eq!(INC_CALLS.get(), exp_incs, "trigger_set={trigger_set}");
+            assert_eq!(ABORT_CALLBACKS.get(), 1, "trigger_set={trigger_set}");
+            assert_eq!(
+                crate::session::switch_mode(),
+                expected_switch,
+                "trigger_set={trigger_set}"
+            );
+        }
+
+        crate::genworld::set_progress_observer(None);
+        crate::genworld::clear_abort_for_test();
+        crate::genworld::set_generating(false);
+        crate::progress::set_modal_progress(false);
+        crate::network::set_network_dedicated(false);
+        crate::newgrf_object::reset_objects();
     }
 }

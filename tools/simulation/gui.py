@@ -58,6 +58,7 @@ from . import (
     newgrf_drawing,
     newgrf_income,
     newgrf_industries,
+    newgrf_objects,
     newgrf_pickers,
     newgrf_settings,
     newgrf_snowline,
@@ -523,6 +524,8 @@ class Script:
     newgrf_income: bool = False
     # Whether the save has those of `newgrf_industries.py`.
     newgrf_industries: bool = False
+    # Whether the save has those of `newgrf_objects.py` (GRF v8 + v7).
+    newgrf_objects: bool = False
     # Whether the save has the climate-filtered house of `newgrf_industries.py`.
     newgrf_chain_house: bool = False
     # Whether the save has the seasonal snowline of `newgrf_snowline.py`.
@@ -606,6 +609,8 @@ class Script:
     sound_ticks: bool = False
     # Optional semantic assertions run on the final save snapshot.
     check_save: "Callable[[Path], list[str]] | None" = None
+    # Candidate branch witnesses required after the run: `(group, (branch, ...))`.
+    witnesses: tuple[tuple[str, tuple[str, ...]], ...] = ()
 
 
 # The main toolbar's buttons that open a menu, by the middle of each.
@@ -839,6 +844,11 @@ def at_tile(step: Step, x: int, y: int) -> Step:
 def tile_at(along_x: int, along_y: int) -> tuple[int, int]:
     """Where a flat tile shows after `at_tile`, by its distance from that tile."""
     return 320 + 32 * (along_y - along_x), 240 + 16 * (along_x + along_y)
+
+
+def corner_at(along_x: int, along_y: int) -> tuple[int, int]:
+    """Where a flat grid corner shows after `at_tile`, matching `tile_at`'s north corner."""
+    return 320 + 32 * (along_y - along_x), 224 + 16 * (along_x + along_y)
 
 
 def half(along_x: int, along_y: int, x: int = 0, y: int = 0) -> tuple[int, int]:
@@ -3247,6 +3257,126 @@ def _editor_desert_town(save: Path) -> Path:
     mapt[xy] = (mapt[xy] & ~0x3) | 1  # `TROPICZONE_DESERT`.
     target = save.with_name("editor-desert.sav")
     target.write_bytes(savegame.set_map_arrays(data, {"MAPT": bytes(mapt)}))
+    return target
+
+
+def _object_callbacks_save(save: Path) -> Path:
+    """`WATER_STRUCTURES_SAVE` patched with a river tile beside canal (72, 111), high Company 1
+    economy + aged `VEHS[12]` profit for live score >= 800 (level-5 HQ `MAP7 == 4`), and paused start."""
+    patched = save.with_name("object-callbacks-patched.sav")
+    core.patch(
+        save,
+        patched,
+        {
+            "DATE": {0: {"pause_mode": 1}},
+            "VIEW": {0: {"zoom": 2}},
+            "PATS": {
+                0: {
+                    **PAUSED_WORK,
+                    "difficulty.max_no_competitors": 0,
+                    "economy.infrastructure_maintenance": 0,
+                }
+            },
+            "PLYR": {
+                0: {"money": 20_000_000},
+                1: {
+                    "money": 20_000_000,
+                    "current_loan": 0,
+                    "old_economy[0]/income": 200_000,
+                    "old_economy[0]/expenses": 0,
+                    "old_economy[1]/income": 200_000,
+                    "old_economy[1]/expenses": 0,
+                    "old_economy[0]/delivered_cargo": (5_000,) * 8 + (0,) * 56,
+                },
+            },
+            "VEHS": {
+                12: {
+                    "roadveh[0]/common[0]/age": 800,
+                    "roadveh[0]/common[0]/economy_age": 800,
+                    "roadveh[0]/common[0]/profit_last_year": 2_560_000,
+                }
+            },
+        },
+    )
+    data = savegame.uncompressed(patched.read_bytes())
+    chunks = savegame.parse_save(data, patched.name)
+    # Patch clear tile (73, 111) beside canal (72, 111) to WaterClass::River (m1 bits 5..6 = 2).
+    river_tile = 111 * 256 + 73
+    mapt = bytearray(chunks["MAPT"]["raw"])
+    mapo = bytearray(chunks["MAPO"]["raw"])
+    map5 = bytearray(chunks["MAP5"]["raw"])
+    mapt[river_tile] = 6 << 4  # MP_WATER
+    mapo[river_tile] = (2 << 5) | 16  # WaterClass::River, OWNER_NONE
+    map5[river_tile] = 0  # WaterTileType::Clear
+    target = save.with_name("object-callbacks.sav")
+    target.write_bytes(
+        savegame.set_map_arrays(
+            data, {"MAPT": bytes(mapt), "MAPO": bytes(mapo), "MAP5": bytes(map5)}
+        )
+    )
+    return target
+
+
+# AnimatedTileState encodings (animated_tile_map.rs:20-26).
+ANIM_NONE, ANIM_DELETED, ANIM_ANIMATED = 0, 1, 3
+# Seeded existing tiles in WATER_STRUCTURES_SAVE for `gui-animation-lifecycle`:
+# house-replace, house-clear, industry-terraform (autoslope), industry-clear,
+# rail-remove, roadstop-remove, station-preserve/remove (dock).
+# Airport-remove is exercised on a freshly built empty City Airport at (144, 228)
+# whose animated radar tile is added by CmdBuildAirport and deleted on demolish.
+ANIM_SEED_TILES = (
+    16 * 256 + 192,  # house-replace
+    17 * 256 + 192,  # house-clear
+    76 * 256 + 239,  # industry-terraform (INDY[0], lower corner autoslope)
+    163 * 256 + 201,  # industry-clear (INDY[2])
+    31 * 256 + 22,  # rail-remove (Company 1)
+    130 * 256 + 131,  # roadstop-remove (Company 1 bus stop)
+    114 * 256 + 68,  # station-preserve / station-remove (Company 1 dock)
+)
+ANIM_SURVIVORS = (5 * 256 + 4, 6 * 256 + 4)
+ANIM_OBJ_CLEAR = 7 * 256 + 4
+ANIM_OBJ_C1 = 8 * 256 + 4
+
+
+def _animation_lifecycle_save(save: Path) -> Path:
+    """`WATER_STRUCTURES_SAVE` strictly paused with `ANIT` seeded to the 8 existing target tiles
+    marked `AnimatedTileState::Animated` (`MAPE & 3 == 3`)."""
+    patched = save.with_name("anim-lifecycle-patched.sav")
+    core.patch(
+        save,
+        patched,
+        {
+            "DATE": {0: {"pause_mode": 1}},
+            "VIEW": {0: {"zoom": 2}},
+            "PATS": {
+                0: {
+                    **PAUSED_WORK,
+                    "economy.place_houses": 1,
+                    "difficulty.max_no_competitors": 0,
+                }
+            },
+            "CHTS": {0: {"magic_bulldozer.value": 1}},
+            "PLYR": {0: {"money": 50_000_000}, 1: {"money": 50_000_000}},
+        },
+    )
+    data = savegame.uncompressed(patched.read_bytes())
+    chunks = savegame.parse_save(data, patched.name)
+    existing = savegame.rows(chunks, "ANIT")[0]["tiles"]
+    mape = bytearray(chunks["MAPE"]["raw"])
+    for t in existing:
+        mape[t] &= ~0x3
+    for t in ANIM_SEED_TILES:
+        mape[t] = (mape[t] & ~0x3) | ANIM_ANIMATED
+    data = savegame.set_map_arrays(data, {"MAPE": bytes(mape)})
+    chunks = savegame.parse_save(data, patched.name)
+    anit_header = chunks["ANIT"]["header"]
+    assert anit_header is not None
+    anit_payload = savegame.gamma(len(ANIM_SEED_TILES)) + b"".join(
+        struct.pack(">I", t) for t in ANIM_SEED_TILES
+    )
+    data = savegame.set_elements(data, "ANIT", anit_header, {0: anit_payload})
+    target = save.with_name("anim-lifecycle.sav")
+    target.write_bytes(data)
     return target
 
 
@@ -16953,6 +17083,504 @@ industry_list = CTRL+SHIFT+J
         },
         changed_by=_editor_desert_town,
     ),
+    # Landscaping limits, low-cash partial stops, recursive raise, Autoremove2x2 two-pass/indirect
+    # terraform, partial clear against transmitter, bridge/tunnel middle terraform, void edge,
+    # occupied clear refusal, and paused Save/Load reload preserving money and limits (#1774).
+    "gui-landscape-limits": Script(
+        "32bpp-optimized",
+        (
+            # 1. Start paused at (96, 98) with low cash (150), terraform_limit = 2<<16, clear_limit = 0.
+            at_tile(key("open landscaping toolbar", "l"), 96, 98),
+            key("landscaping: raise land", "w"),
+            click("raise corner (96,98) consuming 1 terraform unit", *corner_at(0, 0)),
+            key("landscaping: level land", "e"),
+            drag(
+                "level land partial terraform_limit=1<<16 stop",
+                tile_at(-1, -1),
+                tile_at(1, 1),
+            ),
+            key("landscaping: raise land at terraform_limit=0", "w"),
+            click("raise land refused at terraform_limit=0", *corner_at(1, 0)),
+            key("landscaping: demolish at clear_limit=0", "d"),
+            click("demolish refused at clear_limit=0", *tile_at(1, 0)),
+            # 2. Briefly enable limit replenishment and unpause ~4 ticks (~120 tiles < burst 500),
+            #    then freeze replenishment at 0 so limits stay non-default and decrement cleanly.
+            by_console(
+                "enable terraform replenishment",
+                "setting construction.terraform_per_64k_frames 2000000",
+            ),
+            by_console(
+                "enable clear replenishment",
+                "setting construction.clear_per_64k_frames 2000000",
+            ),
+            together(
+                "unpause briefly to replenish limits then pause",
+                key("", "f1", wait=10),
+                key("", "f1", wait=4),
+            ),
+            by_console(
+                "freeze terraform replenishment",
+                "setting construction.terraform_per_64k_frames 0",
+            ),
+            by_console(
+                "freeze clear replenishment",
+                "setting construction.clear_per_64k_frames 0",
+            ),
+            # 3. Low-cash partial CmdClearArea & CmdLevelLand stops (cash ~£100 left).
+            drag(
+                "demolish partial low-cash stop",
+                tile_at(-2, -2),
+                tile_at(2, 2),
+            ),
+            key("landscaping: level land low-cash", "e"),
+            drag(
+                "level land partial low-cash stop",
+                tile_at(-2, -2),
+                tile_at(2, 2),
+            ),
+            # 4. Close error/toolbar so CheatWindow opens at (0, 22), then +£10M.
+            key("close windows before cheats", "delete"),
+            key("open cheats for money", "ctrl+alt+c"),
+            click("cheats: +£10M", 17, 47),
+            click("cheats: close", 6, 28),
+            # 5. 3-level recursive raise (1->6) + map_height_limit=6 too-high refusal at (97, 99).
+            at_tile(key("open landscaping for recursive raise", "l"), 96, 98),
+            key("landscaping: raise land for recursive + limit", "w"),
+            click("raise (97,99) 1->2", *corner_at(1, 1)),
+            click("raise (97,99) 2->3", *corner_at(1, 1)),
+            click("raise (97,99) 3->4 (recursive)", *corner_at(1, 1)),
+            click("raise (97,99) 4->5", *corner_at(1, 1)),
+            click("raise (97,99) 5->6", *corner_at(1, 1)),
+            click("raise (97,99) 6->7 refused by map_height_limit=6", *corner_at(1, 1)),
+            # 6. Build Autoremove2x2 at (99, 102) (shifted clear of left picker) and terraform under it.
+            key("open object picker", "p"),
+            at_tile(
+                click("place Autoremove2x2 at (99,102)", *tile_at(-3, 3)),
+                102,
+                99,
+            ),
+            key("close object picker", "delete"),
+            at_tile(key("open landscaping under Autoremove2x2", "l"), 99, 102),
+            key("landscaping: raise land under Autoremove2x2", "w"),
+            click(
+                "raise corner under Autoremove2x2 (two_pass+indirect)",
+                *corner_at(1, 1),
+            ),
+            # 7. Road bridge across flat (95, 95) (facing slopes at 94,95 & 96,95) and tunnel at (95, 92).
+            at_tile(key("landscaping: raise bridge abutments", "w"), 95, 95),
+            click("raise abutment corner (94,95)", *corner_at(-1, 0)),
+            click("raise abutment corner (94,96)", *corner_at(-1, 1)),
+            click("raise abutment corner (97,95)", *corner_at(2, 0)),
+            click("raise abutment corner (97,96)", *corner_at(2, 1)),
+            click("raise tunnel corner (95,92)", *corner_at(0, -3)),
+            click("raise tunnel corner (95,93)", *corner_at(0, -2)),
+            click("raise tunnel corner (96,92)", *corner_at(1, -3)),
+            choose("open road toolbar", (MENUS["roads"], 11), 33),
+            key("road toolbar: bridge", "b"),
+            drag(
+                "build road bridge across (94,95)..(96,95)",
+                tile_at(-1, 0),
+                tile_at(1, 0),
+            ),
+            click("bridges: choose wooden bridge", 430, 304),
+            key("road toolbar: tunnel", "t"),
+            click("build road tunnel at (94,92)", *tile_at(-1, -3)),
+            key("close road toolbar", "delete"),
+            key("open landscaping for bridge/tunnel middle damage", "l"),
+            key("landscaping: raise land under bridge middle", "w"),
+            click("raise under bridge (95,95) refused", *corner_at(0, 0)),
+            key("landscaping: lower land above tunnel middle", "q"),
+            click("lower above tunnel (95,92) refused", *corner_at(0, -3)),
+            # 8. Partial clear across clear (47, 31) + transmitter (47, 32) (CannotRemove).
+            key("landscaping: demolish", "d"),
+            at_tile(
+                drag(
+                    "demolish clear + transmitter (partial)",
+                    tile_at(0, -1),
+                    tile_at(0, 0),
+                ),
+                47,
+                32,
+            ),
+            # 9. Void-tile terraform refusal at edge (0, 0) with freeform_edges=true.
+            key("landscaping: raise land at void edge", "w"),
+            at_tile(
+                click("raise void corner (0,0) refused", *corner_at(-1, -1)), 1, 1
+            ),
+            # 10. GUI clear refusal on vehicle-occupied road tile (70, 115).
+            key("landscaping: demolish vehicle-occupied tile", "d"),
+            at_tile(
+                click("demolish occupied (70,115) refused", *tile_at(0, 0)), 70, 115
+            ),
+            # 11. Paused Save Game + Load Game + post-reload raise & clear (on tree tile 47,33).
+            choose("save menu: open Save Game", (MENUS["save"], 11), 28),
+            together(
+                "save dialog: name limits_reload",
+                click("", 195, 359),
+                key("", "end", 1),
+                *(key("", "backspace", 1),) * 40,
+                text("", "limits_reload", 1),
+            ),
+            click("save dialog: click Save", 259, 373, 25),
+            choose("save menu: open Load Game", (MENUS["save"], 11), 38),
+            double_click("load dialog: load limits_reload.sav", 180, 184, 30),
+            at_tile(key("post-reload: open landscaping", "l"), 99, 98),
+            key("post-reload: raise land", "w"),
+            click("post-reload: raise corner (99,98)", *corner_at(0, 0)),
+            key("post-reload: demolish", "d"),
+            at_tile(
+                click("post-reload: demolish tree tile (47,33)", *tile_at(0, 0)),
+                47,
+                33,
+            ),
+        ),
+        (
+            "CmdLevelLand",
+            "CmdClearArea",
+            "CmdBuildObject",
+            "CmdBuildBridge",
+            "CmdBuildTunnel",
+        ),
+        save=LATER_SAVE,
+        newgrf_objects=True,
+        changes={
+            "DATE": {0: {"pause_mode": 1}},
+            "VIEW": {0: {"zoom": 2}},
+            "PATS": {
+                0: {
+                    **PAUSED_WORK,
+                    "construction.map_height_limit": 6,
+                    "construction.terraform_per_64k_frames": 0,
+                    "construction.terraform_frame_burst": 500,
+                    "construction.clear_per_64k_frames": 0,
+                    "construction.clear_frame_burst": 500,
+                }
+            },
+            "PLYR": {
+                0: {
+                    "money": 150,
+                    "current_loan": 0,
+                    "terraform_limit": 2 << 16,
+                    "clear_limit": 0,
+                }
+            },
+        },
+        files=CLEAR_CONSOLE,
+        check_save=lambda path: _check_landscape_limits(path),
+        witnesses=(("landscape_cmd", ("recursive", "two_pass", "indirect", "partial")),),
+    ),
+    # Object NewGRF callbacks (GRF v8 + v7), parent town PSA write/readonly + per-tile var 0x10
+    # animation RNG words, autoslope allow/disable, level-5 HQ relocation + Land Area Info + Bus
+    # Stop hover + bridge over HQ + unpaused cargo/TileLoop/TileLoopNorth + stop_ai water restore (#1774).
+    "gui-object-callbacks": Script(
+        "32bpp-optimized",
+        (
+            # 1. Build a height-2 bridge over flat height-0 (195, 75) via a 5-tile span
+            #    (193, 75)..(197, 75), then place WaterBeacon (AllowUnderBridge, height 1: 0 + 1 < 2)
+            #    underneath, then attempt CallbackV8 view 2 which reads var 0x60(0) == 3 (proving
+            #    SlopeCheck fires before clear) before failing with STR_ERROR_MUST_DEMOLISH_BRIDGE_FIRST.
+            at_tile(key("open landscaping at (195,75)", "l"), 195, 75),
+            key("landscaping: lower (195,75) to flat height 0", "q"),
+            click("lower (195,75) NW", *corner_at(0, 0)),
+            click("lower (195,75) NE", *corner_at(0, 1)),
+            click("lower (195,75) SW", *corner_at(1, 0)),
+            click("lower (195,75) SE", *corner_at(1, 1)),
+            key("landscaping: raise outer bridge abutments at (193,75) & (197,75)", "w"),
+            click("raise abutment (193,75)", *corner_at(-2, 0)),
+            click("raise abutment (193,76)", *corner_at(-2, 1)),
+            click("raise abutment (198,75)", *corner_at(3, 0)),
+            click("raise abutment (198,76)", *corner_at(3, 1)),
+            choose("open road toolbar", (MENUS["roads"], 11), 33),
+            key("road toolbar: bridge", "b"),
+            drag(
+                "build height-2 bridge over height-0 (195,75)",
+                tile_at(-2, 0),
+                tile_at(2, 0),
+            ),
+            click("bridges: choose wooden bridge", 338, 280),
+            key("close road toolbar", "delete"),
+            # 2. Place WaterBeacon under bridge at (195,75), then CallbackV8 (slope reject, view 0,
+            #    view 1, view 2 over WaterBeacon under bridge), NorthAnimV8, and CallbackV7.
+            key("open landscaping for object picker", "l"),
+            key("open object picker", "p"),
+            click("object picker: select WaterBeacon for under-bridge", 252, 146),
+            at_tile(
+                click("place WaterBeacon under height-2 bridge at (195,75)", *tile_at(-3, 3)),
+                198,
+                72,
+            ),
+            click("object picker: select CallbackV8", 252, 94),
+            at_tile(
+                click("CallbackV8 view 0 rejected on slope (194,75)", *tile_at(-3, 3)),
+                197,
+                72,
+            ),
+            at_tile(
+                click("place CallbackV8 view 0 at (195,78)", *tile_at(-3, 3)),
+                198,
+                75,
+            ),
+            click("object picker: choose view 1", 109, 170),
+            at_tile(
+                click("place CallbackV8 view 1 at (198,78)", *tile_at(-3, 3)),
+                201,
+                75,
+            ),
+            click("object picker: choose view 2", 40, 220),
+            at_tile(
+                click(
+                    "CallbackV8 view 2 over owned land under bridge refused",
+                    *tile_at(-3, 3),
+                ),
+                198,
+                72,
+            ),
+            click("object picker: select NorthAnimV8", 184, 146),
+            at_tile(
+                click("place NorthAnimV8 at (195,81)", *tile_at(-3, 3)),
+                198,
+                78,
+            ),
+            click("object picker: select V7 objects class", 67, 78),
+            click("object picker: select CallbackV7", 184, 94),
+            at_tile(
+                click("CallbackV7 rejected on slope (194,75)", *tile_at(-3, 3)),
+                197,
+                72,
+            ),
+            at_tile(
+                drag(
+                    "CallbackV7 area build (198,81)..(199,82)",
+                    tile_at(-3, 3),
+                    tile_at(-2, 4),
+                ),
+                201,
+                78,
+            ),
+            key("close object picker", "delete"),
+            # 3. Autoslope allow (view 0) vs disable (view 1) + clear one CallbackV7 tile.
+            at_tile(key("open landscaping for autoslope", "l"), 195, 78),
+            key("landscaping: lower land for autoslope", "q"),
+            click("autoslope allow on CallbackV8 view 0", *corner_at(0, 0)),
+            click("autoslope disabled on CallbackV8 view 1", *corner_at(3, 0)),
+            key("landscaping: demolish one CallbackV7", "d"),
+            click("demolish CallbackV7 at (199,82)", *tile_at(4, 4)),
+            key("close landscaping", "delete"),
+            # 4. Change Company 0 colour (UpdateObjectColours -> OBJECT_COLOURS).
+            key("open Company 0 view", "f9"),
+            click("Company 0: open colour scheme", 156, 193),
+            click("livery: open primary colour list", 197, 314),
+            click("livery: choose dark blue", 197, 150),
+            key("close livery and company view", "delete"),
+            # 5. Switch to Company 1: relocate HQ to (146, 230) (level-5 MAP7==4), inspect Land Area
+            #    Info, hover+build Bus Stop beside HQ at (146, 232), attempt bridge over HQ, WaterBeacons.
+            key("open cheats to switch to Company 1", "ctrl+alt+c"),
+            click("cheats: switch to Company 1", 17, 63),
+            click("cheats: close", 6, 28),
+            key("open Company 1 view", "f9"),
+            click("Company 1: click Relocate HQ", 368, 62),
+            at_tile(
+                click("relocate Company 1 HQ to (146,230)", *tile_at(-3, 3)),
+                149,
+                227,
+            ),
+            key("close Company 1 view", "delete"),
+            choose("help menu: open Land Area Info", (MENUS["help"], 11), 28),
+            at_tile(
+                click("Land Area Info on level-5 HQ (146,230)", *tile_at(0, 0)),
+                146,
+                230,
+            ),
+            key("close Land Area Info", "delete"),
+            choose("open road toolbar for bus stop + bridge", (MENUS["roads"], 11), 33),
+            click("road toolbar: choose bus stop", 474, 49),
+            move(
+                "hover bus stop at (146,232) showing HQ acceptance/supply",
+                *tile_at(0, 2),
+            ),
+            click("build bus stop at (146,232) beside HQ", *tile_at(0, 2)),
+            key("road toolbar: bridge over HQ", "b"),
+            drag(
+                "attempt bridge over HQ (build_above refusal)",
+                tile_at(-1, 0),
+                tile_at(2, 0),
+            ),
+            key("close road toolbar", "delete"),
+            # Build WaterBeacon (Test objects class = 67,64; col 1, row 1 = 252,146) on canal/river/sea.
+            key("open landscaping for WaterBeacon", "l"),
+            key("open object picker for WaterBeacon", "p"),
+            click("object picker: switch back to Test objects class", 67, 64),
+            click("object picker: select WaterBeacon", 252, 146),
+            at_tile(
+                click("WaterBeacon on canal (72,111)", *tile_at(-3, 3)), 75, 108
+            ),
+            click("WaterBeacon on river (73,111)", *tile_at(-2, 3)),
+            at_tile(click("WaterBeacon on sea (4,4)", *tile_at(-3, 3)), 7, 1),
+            key("close object picker", "delete"),
+            # 6. Unpause for full 256-tick TileLoop cycles (HQ pass/mail + TileLoop + TileLoopNorth), then pause.
+            key("unpause for TileLoop & animation ticks", "f1", wait=10),
+            pause("run ~900 rounds (~540 ticks > 2 full TileLoop cycles)", 900),
+            key("pause after TileLoop cycles", "f1", wait=10),
+            key("close any AI debug popup", "delete"),
+            by_console("save level-5 HQ checkpoint before stop_ai", "save hq_level5"),
+            # 7. Switch back to Company 0 and delete Company 1 via stop_ai 2 (OBJECT_OWNER).
+            key("open cheats to switch back to Company 0", "ctrl+alt+c"),
+            click("cheats: switch to Company 0", 7, 63),
+            click("cheats: close", 6, 28),
+            by_console("delete AI company 1 via stop_ai 2", "stop_ai 2"),
+        ),
+        (
+            "CmdBuildObject",
+            "CmdBuildObjectArea",
+            "CmdClearArea",
+            "CmdLevelLand",
+            "CmdBuildBridge",
+            "CmdBuildRoadStop",
+            "CmdSetCompanyColour",
+            "CmdPause",
+            "CmdCompanyCtrl",
+        ),
+        settings={"news_display": {"company_info": "off"}},
+        save=WATER_STRUCTURES_SAVE,
+        newgrf_objects=True,
+        changed_by=_object_callbacks_save,
+        files=CLEAR_CONSOLE,
+        check_save=lambda path: _check_object_callbacks(path),
+        witnesses=(
+            (
+                "object",
+                (
+                    "build",
+                    "clear",
+                    "hq_grow",
+                    "hq_relocate",
+                    "area",
+                    "autoslope",
+                    "owner",
+                    "colours",
+                    "cargo",
+                    "hq_pass",
+                    "hq_mail",
+                    "slope_callback",
+                    "build_above",
+                ),
+            ),
+        ),
+    ),
+    # All 12 non-oilrig animation-lifecycle operations while strictly PAUSED so pre-tick ANIT
+    # ordering and MAPE AnimatedTileState (None=0, Deleted=1, Animated=3) are preserved (#1774).
+    "gui-animation-lifecycle": Script(
+        "32bpp-optimized",
+        (
+            # 1. Build 2 surviving WaterBeacons + 1 cleared WaterBeacon as Company 0 (cell 252,146).
+            key("open landscaping for WaterBeacon", "l"),
+            key("open object picker for WaterBeacon", "p"),
+            click("object picker: select WaterBeacon", 252, 146),
+            at_tile(
+                click("build survivor WaterBeacon 1 at (4,5)", *tile_at(-3, 3)),
+                7,
+                2,
+            ),
+            click("build survivor WaterBeacon 2 at (4,6)", *tile_at(-3, 4)),
+            click("build clear-target WaterBeacon at (4,7)", *tile_at(-3, 5)),
+            key("close object picker", "delete"),
+            at_tile(key("open landscaping to clear WaterBeacon", "l"), 4, 7),
+            key("landscaping: demolish", "d"),
+            click("object-clear WaterBeacon at (4,7)", *tile_at(0, 0)),
+            key("close landscaping", "delete"),
+            # 2. Build an empty City Airport at (144, 228) (animated radar added to ANIT) then remove it.
+            choose("open airport toolbar", (MENUS["airports"], 11), 33),
+            click("airport toolbar: open build airport", 587, 49),
+            choose("airport picker: select Large airports class", (520, 94), 114),
+            at_tile(
+                click("build empty City Airport at (144,228)", *tile_at(2, -2)),
+                142,
+                230,
+            ),
+            key("close airport picker", "delete"),
+            at_tile(key("open landscaping to demolish airport", "l"), 144, 228),
+            key("landscaping: demolish airport", "d"),
+            click("airport-remove City Airport at (144,228)", *tile_at(0, 0)),
+            key("close landscaping", "delete"),
+            # 3. Switch to Company 1: build 1 WaterBeacon at (4,8), remove rail & roadstop.
+            key("open cheats to switch to Company 1", "ctrl+alt+c"),
+            click("cheats: switch to Company 1", 17, 63),
+            click("cheats: close", 6, 28),
+            key("open landscaping for Company 1 WaterBeacon", "l"),
+            key("open object picker for Company 1 WaterBeacon", "p"),
+            click("object picker: select WaterBeacon", 252, 146),
+            at_tile(
+                click("build Company 1 WaterBeacon at (4,8)", *tile_at(-3, 3)),
+                7,
+                5,
+            ),
+            key("close object picker", "delete"),
+            key("open landscaping to demolish Company 1 stations", "l"),
+            key("landscaping: demolish Company 1 stations", "d"),
+            at_tile(click("rail-remove at (22,31)", *tile_at(0, 0)), 22, 31),
+            at_tile(click("roadstop-remove at (131,130)", *tile_at(0, 0)), 131, 130),
+            key("close landscaping", "delete"),
+            # 4. Switch back to Company 0: house-replace, house-clear, industry-terraform (lower), industry-clear.
+            key("open cheats to switch back to Company 0", "ctrl+alt+c"),
+            click("cheats: switch to Company 0", 7, 63),
+            click("cheats: close", 6, 28),
+            choose("towns menu: open house picker", (MENUS["towns"], 11), 38),
+            click("house picker: allow replace", 74, 253),
+            at_tile(
+                click("house-replace at (192,16)", *tile_at(-3, 3)), 195, 13
+            ),
+            key("close house picker", "delete"),
+            key("open landscaping to demolish house & industry", "l"),
+            key("landscaping: demolish house & industry", "d"),
+            at_tile(click("house-clear at (192,17)", *tile_at(0, 0)), 192, 17),
+            at_tile(
+                click("industry-clear INDY[2] at (201,163)", *tile_at(0, 0)),
+                201,
+                163,
+            ),
+            key("landscaping: lower land for industry-terraform (autoslope)", "q"),
+            at_tile(
+                click("industry-terraform INDY[0] at (239,76)", *corner_at(0, 0)),
+                239,
+                76,
+            ),
+            key("close landscaping", "delete"),
+            # 5. Save paused pre-takeover checkpoint via Save Game.
+            choose("save menu: open Save Game", (MENUS["save"], 11), 28),
+            together(
+                "save dialog: name anim_pre_takeover",
+                click("", 195, 359),
+                key("", "end", 1),
+                *(key("", "backspace", 1),) * 40,
+                text("", "anim_pre_takeover", 1),
+            ),
+            click("save dialog: click Save", 259, 373, 25),
+            # 6. Hostile takeover (station-preserve + object-preserve) -> save preserved.sav.
+            choose("companies menu: open AI company 1", (MENUS["companies"], 11), 38),
+            click("company 1: open hostile takeover dialog", 368, 184),
+            click("buy company: click Yes", 225, 365),
+            by_console("save preserved takeover state", "save preserved"),
+            # 7. Reload anim_pre_takeover.sav (row 2 y=194 since preserved.sav is newer at y=184) & stop_ai 2.
+            choose("save menu: open Load Game", (MENUS["save"], 11), 38),
+            double_click("load dialog: load anim_pre_takeover.sav", 180, 194, 30),
+            by_console("delete AI company 1 via stop_ai 2", "stop_ai 2"),
+        ),
+        (
+            "CmdBuildObjectArea",
+            "CmdBuildAirport",
+            "CmdClearArea",
+            "CmdPlaceHouse",
+            "CmdLevelLand",
+            "CmdBuyCompany",
+            "CmdCompanyCtrl",
+        ),
+        settings={"news_display": {"company_info": "off"}},
+        save=WATER_STRUCTURES_SAVE,
+        newgrf_objects=True,
+        changed_by=_animation_lifecycle_save,
+        files=CLEAR_CONSOLE,
+        check_save=lambda path: _check_animation_lifecycle(path),
+    ),
 }
 
 
@@ -17033,6 +17661,7 @@ def prepared_save(scenario: Scenario, script: Script, job: core.Job) -> Path:
         (script.newgrf_cursor, newgrf_cursor.cursor_save),
         (script.newgrf_income, newgrf_income.income_save),
         (script.newgrf_industries, newgrf_industries.industry_save),
+        (script.newgrf_objects, newgrf_objects.objects_save),
         (script.newgrf_chain_house, newgrf_industries.chain_house_save),
         (script.newgrf_snowline, newgrf_snowline.snowline_save),
         (script.drawn_stations, drawn_stations.picker_save),
@@ -17261,6 +17890,7 @@ def install(scenario: Scenario, run_dir: Path) -> None:
         (script.debug_grf, newgrf_debug.install_debug),
         (script.newgrf_income, newgrf_income.install_income),
         (script.newgrf_industries, newgrf_industries.install_industries),
+        (script.newgrf_objects, newgrf_objects.install_objects),
         (script.newgrf_chain_house, newgrf_industries.install_chain_house),
         (script.newgrf_snowline, newgrf_snowline.install_snowline),
         (script.drawn_stations, drawn_stations.install_pickers),
@@ -17298,6 +17928,7 @@ def game_args(scenario: Scenario) -> list[str]:
         or script.debug_grf
         or script.newgrf_income
         or script.newgrf_industries
+        or script.newgrf_objects
         or script.newgrf_chain_house
         or script.newgrf_snowline
     )
@@ -18024,6 +18655,151 @@ def _check_bankrupt_water(save: Path) -> list[str]:
     return problems
 
 
+def _check_landscape_limits(save: Path) -> list[str]:
+    problems: list[str] = []
+    pre_path = save.parents[1] / "limits_reload.sav"
+    if not pre_path.is_file():
+        return [f"missing pre-reload save {pre_path.name}"]
+    pre = savegame.rows(savegame.read_save(pre_path), "PLYR")[0]
+    post = savegame.rows(savegame.read_save(save), "PLYR")[0]
+    for field_name in ("money", "terraform_limit", "clear_limit"):
+        before, after = pre[field_name], post[field_name]
+        if not (0 < after < before):
+            problems.append(
+                f"PLYR[0].{field_name} did not survive reload and decrement: before={before}, after={after}"
+            )
+    return problems
+
+
+def _check_object_callbacks(save: Path) -> list[str]:
+    problems: list[str] = []
+    hq_save = save.parents[1] / "hq_level5.sav"
+    if not hq_save.is_file():
+        problems.append(f"missing {hq_save.name}")
+    else:
+        hq_chunks = savegame.read_save(hq_save)
+        hq_tile = 230 * 256 + 146
+        hq_type = hq_chunks["MAPT"]["raw"][hq_tile] >> 4
+        hq_size = hq_chunks["MAP7"]["raw"][hq_tile]
+        if hq_type != 10 or hq_size != 4:
+            problems.append(
+                f"Company 1 relocated HQ (146,230) expected MP_OBJECT (10) level-5 MAP7==4, got ({hq_type}, {hq_size})"
+            )
+
+    chunks = savegame.read_save(save)
+    mapt, mapo = chunks["MAPT"]["raw"], chunks["MAPO"]["raw"]
+    # WaterBeacon under bridge (195, 75) must remain MP_OBJECT with a bridge above it (MAPT bits 2..3 != 0).
+    under_bridge = 75 * 256 + 195
+    if (mapt[under_bridge] >> 4) != 10 or (mapt[under_bridge] & 0x0C) == 0:
+        problems.append(
+            f"(195,75) expected intact MP_OBJECT (10) with bridge above, got type={mapt[under_bridge] >> 4} bridge={mapt[under_bridge] & 0x0C:#x}"
+        )
+    # After stop_ai 2, canal (72,111), river (73,111), sea (4,4) water classes are restored and statue (227,126) cleared.
+    for label, x, y, expected_wc in (
+        ("canal", 72, 111, 1),
+        ("river", 73, 111, 2),
+        ("sea", 4, 4, 0),
+    ):
+        t = y * 256 + x
+        got = (mapt[t] >> 4, (mapo[t] >> 5) & 3)
+        if got != (6, expected_wc):
+            problems.append(
+                f"restored {label} ({x},{y}) expected (MP_WATER=6, wc={expected_wc}), got {got}"
+            )
+    statue = 126 * 256 + 227
+    if (mapt[statue] >> 4) != 0:
+        problems.append(
+            f"Company 1 statue (227,126) expected cleared MP_CLEAR (0), got {mapt[statue] >> 4}"
+        )
+    # Verify PSAC persistent storage: slot 2 == 0x430 (readonly write 0x431 rejected), slot 3 != 0,
+    # slots 10..13 (Built) and 14..17 (TileLoopNorth) nonzero with OpenTTD's SB(random, 0, 16, Random())
+    # high-half monotonic OR accumulation and distinct refreshed low 16 bits.
+    psac_rows = savegame.rows(chunks, "PSAC")
+    found_storage: tuple[int, ...] | None = None
+    for row in psac_rows.values():
+        storage = row.get("storage")
+        if storage and len(storage) >= 18 and storage[newgrf_objects.PSA_WRITABLE_SLOT] == newgrf_objects.PSA_WRITABLE_VALUE:
+            found_storage = storage
+            break
+    if found_storage is None:
+        problems.append("PSAC missing OBV8 parent-town storage with slot 2 == 0x430")
+    else:
+        if found_storage[newgrf_objects.PSA_LIVE_HASH_SLOT] == 0:
+            problems.append("PSAC slot 3 (live-variable checksum) is 0")
+        for label, slots in (
+            ("Built", newgrf_objects.PSA_BUILT_SLOTS),
+            ("TileLoopNorth", newgrf_objects.PSA_NORTH_SLOTS),
+        ):
+            vals = [found_storage[s] & 0xFFFFFFFF for s in slots]
+            if any(v == 0 for v in vals):
+                problems.append(f"PSAC {label} slots {slots} contain zero: {vals}")
+            else:
+                highs = [v >> 16 for v in vals]
+                lows = {v & 0xFFFF for v in vals}
+                if any((a & b) != a for a, b in zip(highs, highs[1:], strict=False)):
+                    problems.append(
+                        f"PSAC {label} high 16 bits did not follow SB(random, 0, 16, Random()) monotonic OR: {[hex(v) for v in vals]}"
+                    )
+                if len(lows) < 2:
+                    problems.append(
+                        f"PSAC {label} low 16 bits should refresh per tile: {[hex(v) for v in vals]}"
+                    )
+    return problems
+
+
+def _check_animation_lifecycle(save: Path) -> list[str]:
+    problems: list[str] = []
+    preserved_path = save.parents[1] / "preserved.sav"
+    if not preserved_path.is_file():
+        return [f"missing {preserved_path.name}"]
+
+    # All immediate deletes (house-replace, house-clear, industry-clear, rail-remove,
+    # roadstop-remove, airport-remove, object-clear) swap-remove their tile from ANIT
+    # and clear MAPE to None (0). industry-terraform (autoslope) preserves INDY[0] (239,76).
+    indy_kept = ANIM_SEED_TILES[2]
+    dock_tile = ANIM_SEED_TILES[6]
+    removed_before_checkpoint = (
+        ANIM_SEED_TILES[0],  # house-replace
+        ANIM_SEED_TILES[1],  # house-clear
+        ANIM_SEED_TILES[3],  # industry-clear
+        ANIM_SEED_TILES[4],  # rail-remove
+        ANIM_SEED_TILES[5],  # roadstop-remove
+        ANIM_OBJ_CLEAR,  # object-clear
+    )
+
+    for label, path, expect_c1_alive in (
+        ("preserved", preserved_path, True),
+        ("deleted", save, False),
+    ):
+        chunks = savegame.read_save(path)
+        anit = tuple(savegame.rows(chunks, "ANIT")[0]["tiles"])
+        mape = chunks["MAPE"]["raw"]
+        expected_set = {indy_kept, *ANIM_SURVIVORS} | (
+            {dock_tile, ANIM_OBJ_C1} if expect_c1_alive else set()
+        )
+        if set(anit) != expected_set or len(anit) != len(expected_set):
+            problems.append(
+                f"{label}: ANIT {anit} expected set {sorted(expected_set)}"
+            )
+        for survivor in (indy_kept, *ANIM_SURVIVORS):
+            if (mape[survivor] & 3) != ANIM_ANIMATED or anit.count(survivor) != 1:
+                problems.append(
+                    f"{label}: survivor {survivor} state={mape[survivor] & 3} count={anit.count(survivor)}"
+                )
+        for tile in removed_before_checkpoint:
+            if (mape[tile] & 3) != ANIM_NONE:
+                problems.append(
+                    f"{label}: removed tile {tile} expected None(0), got {mape[tile] & 3}"
+                )
+        c1_state = ANIM_ANIMATED if expect_c1_alive else ANIM_NONE
+        for name, tile in (("dock", dock_tile), ("company-1 object", ANIM_OBJ_C1)):
+            if (mape[tile] & 3) != c1_state:
+                problems.append(
+                    f"{label}: {name} {tile} state={mape[tile] & 3} != {c1_state}"
+                )
+    return problems
+
+
 def original_problems(name: str, run_dir: Path, mode: Mode) -> list[str]:
     """Inputs that reached nothing, which equal games would not show."""
     record = Record(run_dir)
@@ -18224,10 +19000,13 @@ def check(scenario: Scenario, run: Run, mode: Mode, role: Role, result: Result) 
         or script.debug_grf
         or script.newgrf_income
         or script.newgrf_industries
+        or script.newgrf_objects
         or script.newgrf_chain_house
         or script.newgrf_snowline
     ):
         newgrf_drawing.check_loaded(run)
+    for group, branches in script.witnesses:
+        core.branch_witnesses(scenario, run, role, group, branches)
     if role == "reference":
         result["problems"] += [
             f"{mode}: {problem}"

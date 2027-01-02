@@ -6,7 +6,6 @@ which prints libpng's messages on `stderr`.
 """
 
 import functools
-import random
 import struct
 import zlib
 from collections.abc import Iterable, Sequence
@@ -263,8 +262,14 @@ def read_pngs() -> dict[str, Input]:
                 image.file(), (width, height)
             )
     # Data that does not compress, in one chunk longer than a read of the file.
-    noise = random.Random(1405)
-    samples = [[noise.randrange(256) for _ in range(150)] for _ in range(150)]
+    state = 1405
+    samples = []
+    for _ in range(150):
+        row = []
+        for _ in range(150):
+            state = (state * 1103515245 + 12345) & 0xFFFFFFFF
+            row.append((state >> 16) & 0xFF)
+        samples.append(row)
     found["noise.png"] = Input(png_file(150, 150, 8, GREY, samples), (150, 150))
     found |= {
         "palette-grey16.png": Input(
@@ -756,46 +761,3 @@ def heightmap_inputs() -> dict[str, Input]:
     if len(merged) != sum(map(len, found)):
         raise RuntimeError("two heightmap inputs have one name")
     return merged
-
-
-def drop_ancillary_warnings(log: list[str]) -> list[str]:
-    """The original's log without the lines about ancillary chunks that its inputs name: each
-    is there once for each of the two reads, before the game names the input."""
-    kept: list[str] = []
-    start = 0
-    for line in log:
-        kept.append(line)
-        if not line.startswith("GENERATION input "):
-            continue
-        name = line.split()[2]
-        for dropped in heightmap_inputs()[name].ancillary * 2:
-            try:
-                del kept[kept.index(dropped, start)]
-            except ValueError:
-                raise RuntimeError(f"{name}: no line {dropped!r}") from None
-        start = len(kept)
-    return kept
-
-
-def check_heightmap_inputs(log: list[str]) -> None:
-    """Every input reports dimensions, load result, one error per failed read and what
-    libpng says about it. The log is without the warnings about ancillary chunks."""
-    found: dict[str, tuple[list[str], list[str]]] = {}
-    said: list[str] = []
-    for line in log:
-        if line.startswith("libpng "):
-            said.append(line)
-        elif line.startswith("GENERATION input ") and len(parts := line.split()) == 9:
-            found[parts[2]] = parts[3:], said
-            said = []
-    problems = []
-    for name, given in heightmap_inputs().items():
-        read = given.size is not None
-        width, height = given.size or (4294967295, 4294967295)
-        result = [str(read).lower(), str(width), str(height), str(int(not read))]
-        result += [str(given.loads).lower(), str(int(not given.loads))]
-        expected = result, [*given.said] * 2
-        if found.get(name) != expected:
-            problems.append(f"{name}: {found.get(name)} != {expected}")
-    if problems:
-        raise RuntimeError("heightmap inputs: " + "\n".join(problems))

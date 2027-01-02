@@ -1,16 +1,11 @@
-"""Ground tile, landscape command and heightmap scenario witnesses."""
+"""Ground tile and oil-rig animation lifecycle scenario witnesses."""
 
 import struct
 from pathlib import Path
 from typing import Any, NotRequired
 
-from . import core, objects
+from . import core, savegame
 from .core import ROOT, branch_witnesses, patch, read_save
-from .heightmap_files import (
-    check_heightmap_inputs,
-    drop_ancillary_warnings,
-    heightmap_inputs,
-)
 
 # name, climate, MAPT, M3LO, M3HI, MAP5, MAP2, base height, N/W/E/S slope,
 # observed chunk/value, required branches. Numeric encodings follow *_map.h.
@@ -59,12 +54,20 @@ LFSR_FEEDBACKS = (
     0x0080_0B87,
 )
 
+# AnimatedTileState encodings (animated_tile_map.rs:20-26).
+ANIM_DELETED, ANIM_ANIMATED = 1, 3
+# Oil-rig conversion fixture in road-flooding.sav (256x256): two flat sea tiles (4, 4) & (4, 5)
+# and two existing object tiles (95, 13) & (17, 39) acting as animated queue survivors.
+OILRIG_TOP = 4 * 256 + 4
+OILRIG_BOTTOM = 5 * 256 + 4
+OILRIG_SURVIVORS = (13 * 256 + 95, 39 * 256 + 17)
+GFX_OILRIG_1 = 24
+
 
 class Scenario(core.Scenario):
     ground_group: NotRequired[tuple[Ground, ...]]
     ground_tiles: NotRequired[dict[str, int]]
-    landscape_commands: NotRequired[str]
-    generation_probe: NotRequired[bool]
+    oilrig_animate: NotRequired[bool]
 
 
 def scenarios(soak: bool) -> list[Scenario]:
@@ -87,52 +90,18 @@ def scenarios(soak: bool) -> list[Scenario]:
                 "console": ["unpause"],
             }
         )
-    return grouped + [
+    grouped.append(
         {
-            "name": "landscape-commands-reload",
+            "name": "landscape-oilrig-animate",
             "kind": "save",
-            "landscape_commands": "reload",
-            "save": str(ROOT / "migration/saves/padhattan-ridge-2000.sav"),
-            "ticks": 1,
+            "oilrig_animate": True,
+            "save": str(ROOT / "migration/saves/road-flooding.sav"),
             "short_checkpoint": True,
-        },
-        {
-            "name": "generate-heightmap-and-cancellation",
-            "kind": "generate",
-            "seed": 1,
-            "map_log2": 6,
-            "map_log2_y": 7,
-            "land_generator": 1,
-            "generation_probe": True,
             "ticks": 1,
-            "short_checkpoint": True,
-        },
-    ]
-
-
-def _check_landscape_control_lines(
-    scenario: Scenario, run: core.Run, role: str
-) -> list[str]:
-    lines = [line for line in run["log"] if line.startswith("LANDSCAPE ")]
-    if len(lines) < 35:
-        raise RuntimeError("missing landscape command output")
-    costs = {parts[1]: parts for line in lines if len(parts := line.split()) == 7}
-    names = "raise lower recursive level-test level-exec terraform-limit level-limit clear-test clear-exec clear-limit clear-cash level-cash object-two-pass partial-clear object-remove editor edge void too-high bridge-build bridge-damage bridge-remove tunnel-build tunnel-damage tunnel-remove occupied-clear occupied-limit final".split()
-    if (
-        set(names) - {line.split()[1] for line in lines}
-        or "LANDSCAPE editor-restored true" not in lines
-    ):
-        raise RuntimeError("landscape command/restoration evidence missing")
-    if any(int(costs[name][5]) <= 0 for name in ("clear-cash", "level-cash")):
-        raise RuntimeError("landscape insufficient-cash branch missing")
-    branch_witnesses(
-        scenario,
-        run,
-        role,
-        "landscape_cmd",
-        ("recursive", "two_pass", "indirect", "partial"),
+            "console": ["unpause"],
+        }
     )
-    return lines
+    return grouped
 
 
 def _lfsr_clear_tiles(
@@ -212,61 +181,58 @@ def _apply_ground_case(
             _put_tile(data, chunks, cid, t, value)
 
 
+def _prepare_oilrig_animate(scenario: Scenario, job: core.Job) -> Scenario:
+    folder = job.out / scenario["name"] / "input"
+    folder.mkdir(parents=True, exist_ok=True)
+    source = Path(scenario["save"])
+    fixture = folder / "oilrig-animate.sav"
+    patch(
+        source,
+        fixture,
+        {
+            "DATE": {0: {"cur_tileloop_tile": OILRIG_TOP}},
+            # IT_OIL_RIG (5) has IndustryBehaviour::BuiltOnWater so TileLoop_Water does not flood it.
+            "INDY": {0: {"type": 5}},
+        },
+    )
+    raw = savegame.uncompressed(fixture.read_bytes())
+    chunks = savegame.parse_save(raw)
+    data = bytearray(raw)
+    # Two vertically adjacent GFX_OILRIG_1 tiles for INDY[0]; top tile is one step before
+    # completion (completed=0, stage=2, counter=3 -> m1 = 2 | (3 << 2) = 14, WaterClass::Sea=0).
+    for tile, m1 in ((OILRIG_TOP, 14), (OILRIG_BOTTOM, 0x83)):
+        _put_tile(data, chunks, "MAPT", tile, 8 << 4)  # MP_INDUSTRY
+        _put_tile(data, chunks, "MAPO", tile, m1)
+        _put_tile(data, chunks, "MAP2", tile, 0)  # IndustryID(0)
+        _put_tile(data, chunks, "M3LO", tile, 0)
+        _put_tile(data, chunks, "M3HI", tile, 0)
+        _put_tile(data, chunks, "MAP5", tile, GFX_OILRIG_1)
+        _put_tile(data, chunks, "MAPE", tile, ANIM_ANIMATED if tile == OILRIG_TOP else 0)
+        _put_tile(data, chunks, "MAP7", tile, 0)
+    # Clear existing ANIT tile states and mark OILRIG_TOP + 2 object survivors as Animated (3).
+    existing = savegame.rows(chunks, "ANIT")[0]["tiles"]
+    mape = bytearray(chunks["MAPE"]["raw"])
+    for tile in existing:
+        mape[tile] &= ~0x3
+    for tile in (OILRIG_TOP, *OILRIG_SURVIVORS):
+        mape[tile] = (mape[tile] & ~0x3) | ANIM_ANIMATED
+    raw = savegame.set_map_arrays(bytes(data), {"MAPE": bytes(mape)})
+    chunks = savegame.parse_save(raw)
+    anit_header = chunks["ANIT"]["header"]
+    assert anit_header is not None
+    queued = (OILRIG_TOP, *OILRIG_SURVIVORS)
+    anit_payload = savegame.gamma(len(queued)) + b"".join(
+        struct.pack(">I", t) for t in queued
+    )
+    raw = savegame.set_elements(raw, "ANIT", anit_header, {0: anit_payload})
+    fixture.write_bytes(raw)
+    return {**scenario, "save": str(fixture)}
+
+
 def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
-    if scenario.get("generation_probe"):
-        executables = job.prepared_console(
-            "objects", objects.adapter, job.out / scenario["name"] / "input"
-        )
-        return {
-            **scenario,
-            "executables": executables,
-            "console": ["generation_scenario probe"],
-        }
-
-    if "landscape_commands" in scenario:
-        folder = job.out / scenario["name"] / "input"
-        source, record = core.normalize(Path(scenario["save"]), folder / "normalized")
-        core.findings(result)["landscape_input"] = record
-        scenario = {**scenario, "save": str(source)}
-        executables = job.prepared_console("objects", objects.adapter, folder)
-        saves = {
-            role: folder / role / "landscape.sav" for role in ("reference", "candidate")
-        }
-
-        def control(role: str) -> Scenario:
-            return {
-                **scenario,
-                "console": [f'landscape_scenario control "{saves[role]}"', "unpause"],
-            }
-
-        runs = job.capture_pair(control, executables, folder)
-        capture_spec: Scenario = {**scenario, "witnesses": job.counts_witnesses()}
-        reload_inputs: dict[str, dict[str, Any]] = {}
-        control_lines: dict[str, list[str]] = {}
-        for role, run in runs.items():
-            reload_inputs[role] = {
-                "save": str(saves[role]),
-                "console": ["landscape_scenario inspect", "unpause"],
-            }
-            save = saves[role]
-            if (
-                run["exit"]
-                or not save.is_file()
-                or not any(line.startswith("LANDSCAPE final ") for line in run["log"])
-            ):
-                raise RuntimeError("landscape reload setup failed")
-            control_lines[role] = _check_landscape_control_lines(
-                capture_spec, run, role
-            )
-        if control_lines["reference"] != control_lines["candidate"]:
-            raise RuntimeError("landscape control output differs")
-        if core.compare_pair(saves):
-            raise RuntimeError("landscape reload setup differs")
-        return {
-            **scenario,
-            "executables": executables,
-            "role_inputs": reload_inputs,
-        }
+    del result
+    if scenario.get("oilrig_animate"):
+        return _prepare_oilrig_animate(scenario, job)
     if "ground_group" in scenario:
         cases = scenario["ground_group"]
         folder = job.out / scenario["name"] / "input"
@@ -334,6 +300,36 @@ def _check_ground_group(
     }
 
 
+def _check_oilrig_animate(run: core.Run, mode: core.Mode, role: core.Role) -> None:
+    chunks = read_save(run["snapshots"][-1])
+    mapt = chunks["MAPT"]["raw"]
+    mape = chunks["MAPE"]["raw"]
+    tile_type = mapt[OILRIG_TOP] >> 4
+    station_type = (mape[OILRIG_TOP] >> 3) & 0xF
+    # StationType::Oilrig == 4 on MP_STATION (5).
+    if (tile_type, station_type) != (5, 4):
+        raise RuntimeError(
+            f"{mode}/{role}: OILRIG_TOP did not convert to oil-rig station: ({tile_type}, {station_type})"
+        )
+    anit = tuple(savegame.rows(chunks, "ANIT")[0]["tiles"])
+    expected_anit = (OILRIG_TOP, *OILRIG_SURVIVORS)
+    if anit != expected_anit:
+        raise RuntimeError(
+            f"{mode}/{role}: pre-tick ANIT {anit} != expected {expected_anit}"
+        )
+    top_state = mape[OILRIG_TOP] & 0x3
+    if top_state != ANIM_DELETED:
+        raise RuntimeError(
+            f"{mode}/{role}: OILRIG_TOP animated state {top_state} != Deleted ({ANIM_DELETED})"
+        )
+    for survivor in OILRIG_SURVIVORS:
+        state = mape[survivor] & 0x3
+        if state != ANIM_ANIMATED:
+            raise RuntimeError(
+                f"{mode}/{role}: survivor {survivor} animated state {state} != Animated ({ANIM_ANIMATED})"
+            )
+
+
 def check(
     scenario: Scenario,
     run: core.Run,
@@ -341,73 +337,15 @@ def check(
     role: core.Role,
     result: core.Result,
 ) -> None:
-    if scenario.get("generation_probe"):
-        # Not the candidate's, whose reader does not look into those chunks.
-        if role == "reference":
-            run["log"] = drop_ancillary_warnings(run["log"])
-        lines = [line for line in run["log"] if line.startswith("GENERATION ")]
-        if "GENERATION missing false" not in lines:
-            raise RuntimeError("missing heightmap failure evidence")
-        if (
-            sum(
-                line.startswith("GENERATION heightmap ") and line.endswith("true")
-                for line in lines
-            )
-            != 8
-        ):
-            raise RuntimeError("missing heightmap rotation/aspect/edge cases")
-        check_heightmap_inputs(run["log"])
-        # The outer missing-file load also reports its decoded error.
-        expected_errors = 1 + sum(
-            int(given.size is None) + int(not given.loads)
-            for given in heightmap_inputs().values()
-        )
-        if (
-            sum(line.startswith("GENERATION error ") for line in lines)
-            != expected_errors
-        ):
-            raise RuntimeError("missing heightmap error messages")
-        if any(
-            len(line.split()) != 10
-            for line in lines
-            if line.startswith("GENERATION map ")
-        ):
-            raise RuntimeError("missing map or simulation/interactive RNG observations")
-        if sum(line.startswith("GENERATION map ") for line in lines) != 9 + len(
-            heightmap_inputs()
-        ):
-            raise RuntimeError("missing early/heightmap map and RNG snapshots")
-        counts = branch_witnesses(
-            scenario,
-            run,
-            role,
-            "generation",
-            [
-                "heightmap_ccw",
-                "heightmap_cw",
-                "fix_slopes",
-                "load_failure",
-            ],
-        )
-        if counts is not None:
-            # One initial world + eight direct loads.
-            if counts["fix_slopes"] < 9:
-                raise RuntimeError("missing heightmap slope passes")
-            core.findings(result).setdefault("generation_witnesses", {})[mode] = counts
-        return
-
-    if "landscape_commands" in scenario:
-        lines = [line for line in run["log"] if line.startswith("LANDSCAPE ")]
-        if len(lines) < 1:
-            raise RuntimeError("missing landscape command output")
-        branch_witnesses(scenario, run, role, "landscape_cmd", ())
+    if scenario.get("oilrig_animate"):
+        _check_oilrig_animate(run, mode, role)
         return
     if "ground_group" in scenario:
         _check_ground_group(scenario, run, mode, role, result)
 
 
 def write_heightmaps(run_dir: Path) -> None:
-    """The two small bitmaps the generation console loads by name."""
+    """The two small bitmaps loaded by `session-console.cpp` and `generate-heightmap-worlds`."""
     for name, width, height in (("wide", 17, 9), ("tall", 9, 17)):
         pixels = b"".join(
             b"".join(
@@ -421,16 +359,3 @@ def write_heightmaps(run_dir: Path) -> None:
             "<IiiHHIIiiII", 40, width, height, 1, 24, 0, len(pixels), 0, 0, 0, 0
         )
         (run_dir / f"{name}.bmp").write_bytes(header + pixels)
-
-
-def install(scenario: Scenario, run_dir: Path) -> None:
-    if not scenario.get("generation_probe"):
-        return
-    write_heightmaps(run_dir)
-    names = []
-    (run_dir / "heightmap-inputs").mkdir()
-    for name, given in heightmap_inputs().items():
-        names.append(name)
-        if given.data is not None:
-            (run_dir / "heightmap-inputs" / name).write_bytes(given.data)
-    (run_dir / "heightmap-inputs.txt").write_text("\n".join(names) + "\n")
