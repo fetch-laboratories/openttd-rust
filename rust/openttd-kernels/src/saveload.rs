@@ -2098,18 +2098,7 @@ fn int_to_reference(
         };
     }
     if rt == SLRefType::REF_ENGINE_RENEWS {
-        // `EngineRenew::IsValidID(index) ? EngineRenew::Get(index) : nullptr` on the
-        // full-width index, resolved to the renewal's record.
-        // SAFETY: The group table's process-lifetime pool descriptor; nothing mutates the
-        // pool while the pointers are fixed.
-        let record = unsafe {
-            crate::autoreplace_base::pool(autoreplace_sl::groups(services))
-                .resolve_saveload_record(index.wrapping_add(1))
-        };
-        return match record {
-            Ok(record) => Ok(record.cast()),
-            Err(_) => Err(corrupt("Referencing invalid EngineRenew")),
-        };
+        return record_reference(&crate::autoreplace_base::ENGINE_RENEW_POOL, index);
     }
     if rt == SLRefType::REF_ROADSTOPS {
         return record_reference(&crate::roadstop_base::ROADSTOP_POOL, index);

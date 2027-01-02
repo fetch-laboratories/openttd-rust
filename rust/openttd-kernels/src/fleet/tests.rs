@@ -58,16 +58,6 @@ pub(super) fn calls() -> Vec<String> {
     CALLS.with_borrow_mut(std::mem::take)
 }
 
-/// The descriptor slot of an empty renewal pool.
-fn no_renewals() -> *const *const crate::pool::PoolDescriptor {
-    crate::test_kit::leak(crate::test_kit::TestPool::<
-        EngineRenewID,
-        Renew,
-        OpenTTDEngineRenew,
-    >::new(usize::from(EngineRenewID::End.base())))
-    .descriptor_slot()
-}
-
 // The company tables.
 /// The identity table over the fixture's company pool.
 pub(super) fn identity() -> &'static crate::company_identity::Services {
@@ -209,8 +199,6 @@ pub(super) fn table() -> &'static GroupServices {
         selection,
         shared: &SHARED_TABLE,
         vehicles: vehicles(),
-        renew_pool: no_renewals(),
-        ..FLEET_GROUPS
     }))
 }
 

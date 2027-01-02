@@ -2746,7 +2746,6 @@ pub(crate) fn change_ownership_of_company_items(
     // The live company's renewal list; the group table's deletions end with the call.
     {
         crate::fleet::remove_all_engine_replacement(
-            groups,
             CompanyRef::get(s, old_owner).renewal_head(),
         );
     }

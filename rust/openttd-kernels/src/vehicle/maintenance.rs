@@ -877,7 +877,6 @@ mod tests {
         };
         static RULE: Cell<crate::fleet::Renew> = const {
             Cell::new(crate::fleet::Renew {
-                shell: ptr::null_mut(),
                 index: crate::autoreplace_base::EngineRenewID::from_base(0),
                 from: OLD.base(),
                 to: NEW.base(),

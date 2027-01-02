@@ -36,8 +36,6 @@ add_files(
     animated_tile_map.h
     articulated_vehicles.cpp
     articulated_vehicles.h
-    autoreplace.cpp
-    autoreplace_base.h
     autoreplace_cmd.cpp
     autoreplace_cmd.h
     autoreplace_type.h

@@ -7,13 +7,14 @@
 //! the helicopter 2 and the plane 4, all buildable by company 0, and the train engine 3.
 
 use super::*;
+use crate::autoreplace_base::{ENGINE_RENEW_POOL, fixture::TestEngineRenews};
 use crate::company_func::set_current_company;
 use crate::company_type::CompanyMask;
 use crate::fleet::tests::{
-    COSTS, SHARED_TABLE, World, call, calls, execute, finances, identity, renewals, run,
-    set_renewals, table, vehicle,
+    COSTS, SHARED_TABLE, World, execute, finances, identity, renewals, run, set_renewals, table,
+    vehicle,
 };
-use crate::fleet::{GroupServices, OpenTTDEngineRenew, Renew};
+use crate::fleet::GroupServices;
 use crate::landscape_type::{LandscapeType, LandscapeTypes};
 use crate::window_func::testing::{Effect, take};
 use std::cell::Cell;
@@ -30,9 +31,6 @@ thread_local! {
 extern "C" fn local_company() -> u8 {
     LOCAL.get().base()
 }
-extern "C" fn renew_delete(_: *mut OpenTTDEngineRenew) {
-    call("renew_delete");
-}
 fn groups() -> &'static GroupServices {
     #[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
     thread_local! {
@@ -41,24 +39,19 @@ fn groups() -> &'static GroupServices {
                 local_company,
                 ..SHARED_TABLE
             }));
-            let groups = GroupServices {
-                renew_delete,
-                ..*table()
-            };
-            crate::test_kit::groups_with_engines(&groups, shared, capabilities_table())
+            crate::test_kit::groups_with_engines(table(), shared, capabilities_table())
         };
     }
     TABLE.with(|t| *t)
 }
 /// The rule replacing engine 1 in `ALL_GROUP`, alone in the company's renewal list.
-fn seed_rule() {
-    let rule = Box::leak(Box::new(Renew {
-        from: 1,
-        to: 2,
-        group_id: GroupID::ALL_GROUP.base(),
-        ..Renew::default()
-    }));
-    set_renewals(rule);
+fn seed_rule(pool: &TestEngineRenews) {
+    let rule = pool.add(|r| {
+        r.from = 1;
+        r.to = 2;
+        r.group_id = GroupID::ALL_GROUP.base();
+    });
+    set_renewals(rule.as_ptr());
 }
 
 fn engine_shared() -> &'static crate::services::Services {
@@ -322,8 +315,10 @@ fn cmd_set_auto_replace_guards_and_windows() {
     // `InvalidateAutoreplaceWindow`, as the company has no plane 1.
     let invalidate =
         Effect::InvalidateWindowData(WindowClass::WC_REPLACE_VEHICLE, aircraft, 1, false);
+    let renews = TestEngineRenews::new();
     let remove = |flags| {
-        seed_rule();
+        renews.clear();
+        seed_rule(&renews);
         let rule = renewals();
         let result = set_auto_replace(
             &w,
@@ -332,13 +327,15 @@ fn cmd_set_auto_replace_guards_and_windows() {
             EngineID::from_base(1),
             EngineID::Invalid,
         );
-        let effects = calls()
-            .into_iter()
-            .filter(|c| c == "renew_delete")
-            .collect::<Vec<_>>();
         // The list head after the command: null once the only rule is removed, else the rule.
         let head = renewals();
-        (result, head == rule, head.is_null(), effects, take())
+        (
+            result,
+            head == rule,
+            head.is_null(),
+            ENGINE_RENEW_POOL.num_items(),
+            take(),
+        )
     };
     assert_eq!(
         remove(execute()),
@@ -346,7 +343,7 @@ fn cmd_set_auto_replace_guards_and_windows() {
             None,
             false,
             true,
-            vec!["renew_delete".to_owned()],
+            0,
             vec![
                 Effect::SetWindowDirty(WindowClass::WC_REPLACE_VEHICLE, aircraft),
                 group_list,
@@ -355,20 +352,11 @@ fn cmd_set_auto_replace_guards_and_windows() {
         )
     );
     LOCAL.set(CompanyID::from_base(5));
-    assert_eq!(
-        remove(execute()),
-        (
-            None,
-            false,
-            true,
-            vec!["renew_delete".to_owned()],
-            vec![group_list]
-        )
-    );
+    assert_eq!(remove(execute()), (None, false, true, 0, vec![group_list]));
     LOCAL.set(CompanyID::from_base(0));
     assert_eq!(
         remove(DoCommandFlags::EMPTY),
-        (None, true, false, Vec::<String>::new(), Vec::new())
+        (None, true, false, 1, Vec::new())
     );
     set_renewals(ptr::null_mut());
 }
