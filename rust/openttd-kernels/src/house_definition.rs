@@ -944,7 +944,8 @@ mod tests {
     ) {
         use crate::table::strings::STR_NEWGRF_ERROR_READ_BOUNDS;
 
-        // 1. owner477-colours (B477): partial prop 0x17 disables config with READ_BOUNDS.
+        // 1. owner477-colours (B477): partial prop 0x17 disables config with READ_BOUNDS while
+        // preserving population=77, the two parsed colours, and untouched colour slots 2..4.
         let (mut f_col, c_col) = make_err_pair(0x3737_3442, b_keep, b_partial);
         run_act0_house(
             load_svc,
@@ -958,13 +959,20 @@ mod tests {
             c_col,
             &raw mut f_col,
             2,
-            &act0_house(0, 0x0B, &[77]),
+            &act0_house(0, 0x13, &0_u16.to_le_bytes()),
         );
         run_act0_house(
             load_svc,
             c_col,
             &raw mut f_col,
             3,
+            &act0_house(0, 0x0B, &[77]),
+        );
+        run_act0_house(
+            load_svc,
+            c_col,
+            &raw mut f_col,
+            4,
             &act0_house(0, 0x17, &[1, 2]),
         );
         // SAFETY: Live test config and house spec.
@@ -978,13 +986,21 @@ mod tests {
             let fref = GRFFileRef::of(shared, &raw const f_col);
             let hs = fref.housespec_get(0);
             assert_eq!((*hs).population, 77);
-            assert_eq!((*hs).random_colour[0], Colours::from_underlying(1));
-            assert_eq!((*hs).random_colour[1], Colours::from_underlying(2));
+            assert_eq!(
+                (*hs).random_colour,
+                [
+                    Colours::COLOUR_PALE_GREEN,
+                    Colours::COLOUR_PINK,
+                    Colours::COLOUR_ORANGE,
+                    Colours::COLOUR_GREEN,
+                ]
+            );
             fref.housespec_clear();
         }
         crate::newgrf_config::delete_config(c_col);
 
-        // 2. owner477-cargo (C477): partial prop 0x23 disables config with READ_BOUNDS.
+        // 2. owner477-cargo (C477): partial prop 0x23 disables config with READ_BOUNDS after
+        // writing MAIL to slot 0 while preserving prior acceptance=8 and PASSENGERS label.
         let (mut f_car, c_car) = make_err_pair(0x3737_3443, b_keep, b_partial);
         run_act0_house(
             load_svc,
@@ -998,6 +1014,13 @@ mod tests {
             c_car,
             &raw mut f_car,
             2,
+            &act0_house(0, 0x13, &0_u16.to_le_bytes()),
+        );
+        run_act0_house(
+            load_svc,
+            c_car,
+            &raw mut f_car,
+            3,
             &act0_house(0, 0x23, &[1, 2]),
         );
         // SAFETY: Live test config and house spec.
@@ -1009,10 +1032,10 @@ mod tests {
                 STR_NEWGRF_ERROR_READ_BOUNDS
             );
             let fref = GRFFileRef::of(shared, &raw const f_car);
-            assert_eq!(
-                (*fref.housespec_get(0)).accepts_cargo[0],
-                CargoType::from_base(2)
-            );
+            let hs = fref.housespec_get(0);
+            assert_eq!((*hs).accepts_cargo[0], CargoType::from_base(2));
+            assert_eq!((*hs).cargo_acceptance[0], 8);
+            assert_eq!((*hs).accepts_cargo_label[0], CargoLabel::CT_PASSENGERS);
             fref.housespec_clear();
         }
         crate::newgrf_config::delete_config(c_car);

@@ -6,7 +6,7 @@ import struct
 from pathlib import Path
 from typing import Any, Literal, NotRequired, TypedDict, cast
 
-from . import core, newgrf_callbacks, newgrf_drawing, savegame
+from . import core, gui, newgrf_callbacks, newgrf_drawing, preload, savegame
 from .core import (
     ROOT,
     SNAPSHOT_TICKS,
@@ -23,6 +23,9 @@ class Scenario(core.Scenario):
     growth_assignments: NotRequired[dict[int, str]]
     house_definitions: NotRequired[bool]
     house_definition_dir: NotRequired[str]
+    house_definition_gui_script: NotRequired[str]
+    preload: NotRequired[str]
+    fonts_file: NotRequired[str]
     watched_cargo: NotRequired[bool]
 
 
@@ -668,64 +671,116 @@ def _house_definition_counts(
     )
 
 
-def _verify_missing_h477_reload(
+def _render_gui_steps(steps: tuple[gui.Step, ...]) -> str:
+    """Render `gui.Step` actions into the `openttd_gui_input` script format."""
+    lines: list[str] = []
+    for index, step in enumerate(steps):
+        if step.approach:
+            lines += [f"step {2 * index}", *step.approach]
+        lines += [f"step {2 * index + 1}", *step.act, f"round {step.wait}"]
+    return "".join(f"{line}\n" for line in lines)
+
+
+def _live_remove_h477_script() -> str:
+    """GUI input script removing active H477 (`owner477-houses.grf`) and applying live reload."""
+    return _render_gui_steps(
+        (
+            gui.Step(
+                "the save is loaded",
+                "enter",
+                (),
+                ("enter", "motion 320 240"),
+                gui.LOADING,
+            ),
+            gui.key("dismiss startup NewGRF errors", "delete"),
+            gui.choose("settings menu: NewGRF settings", (52, 11), 58),
+            gui.click("active: select owner477-houses", 150, 122),
+            gui.click("active: remove owner477-houses", 133, 210),
+            gui.click("apply changes: open confirmation", 516, 408),
+            gui.click("confirmation: answer Yes", 367, 275),
+            gui.click("NewGRF settings: close after apply", 78, 52),
+            gui.close("the window is closed", 1),
+        )
+    )
+
+
+def _verify_live_h477_removal(
     scenario: Scenario,
     job: core.Job,
     result: core.Result,
     initial_saves: dict[str, Path],
     initial_chunks: core.Chunks,
 ) -> int:
-    """Reload each captured save with H477 absent and assert HIDS retention + tile substitution."""
-    folder = initial_saves["reference"].parent.parent
-    grf_dir = Path(scenario["house_definition_dir"])
+    """Remove H477 via live in-game NewGRF settings Apply (`ReloadNewGRFData`) and check tiles."""
+    folder = job.out / scenario["name"] / "input"
     hids = _decode_house_definition_hids(initial_chunks)
     initial_h477_substitutes = _h477_tile_substitutes(initial_chunks, hids)
-    missing_grf_dir = folder / "grfs-without-h477"
-    missing_grf_dir.mkdir(parents=True, exist_ok=True)
-    for source in sorted(grf_dir.glob("*.grf")):
-        if source.name != "owner477-houses.grf":
-            shutil.copy2(source, missing_grf_dir / source.name)
+    libraries = [
+        str(
+            preload.library(
+                gui.LIBRARY_SOURCE, "openttd_gui_input", job.out / "gui-input", job.env
+            )
+        )
+    ]
+    if gui.sanitized():
+        libraries.insert(0, preload.address_sanitizer(job.env))
+    fonts_file = folder / "fonts.conf"
+    fonts_file.write_text('<?xml version="1.0"?><fontconfig></fontconfig>\n')
+    script_body = _live_remove_h477_script()
 
-    def missing_h477_scenario(role: str) -> Scenario:
+    def live_remove_scenario(role: str) -> Scenario:
         return {
             **scenario,
             "kind": "save",
             "save": str(initial_saves[role]),
-            "house_definition_dir": str(missing_grf_dir),
+            "house_definition_gui_script": script_body,
+            "preload": ":".join(libraries),
+            "fonts_file": str(fonts_file.absolute()),
+            "video": "-vsdl:no_threads",
             "ticks": 1,
             "short_checkpoint": True,
             "console": [],
+            "settings": {
+                **scenario.get("settings", {}),
+                "gui": {"scenario_developer": "true"},
+            },
         }
 
-    missing_runs = job.capture_pair(
-        missing_h477_scenario, job.binaries, folder / "missing-h477"
+    live_runs = job.capture_pair(
+        live_remove_scenario, job.binaries, folder / "live-remove-h477"
     )
-    missing_saves = {
+    live_saves = {
         role: run["snapshots"][-1]
-        for role, run in missing_runs.items()
+        for role, run in live_runs.items()
         if not run["exit"] and run["snapshots"]
     }
-    if len(missing_saves) != len(missing_runs):
-        raise RuntimeError("missing-H477 live reload failed")
-    if missing_diffs := core.compare_pair(missing_saves):
-        result["differences"].extend(missing_diffs)
-        raise RuntimeError("missing-H477 live reload save differs")
-    missing_chunks = read_save(missing_saves["reference"])
-    missing_hids = _decode_house_definition_hids(missing_chunks)
-    if {k: v for k, v in missing_hids.items() if v[0] == H477_GRFID} != {
+    if len(live_saves) != len(live_runs):
+        raise RuntimeError("live in-game H477 removal failed")
+    if live_diffs := core.compare_pair(live_saves):
+        result["differences"].extend(live_diffs)
+        raise RuntimeError("live in-game H477 removal save differs")
+    reloaded_chunks = read_save(live_saves["reference"])
+    active_grfids = {
+        int(decode_element(reloaded_chunks["NGRF"], payload)["ident.grfid"])
+        for _, payload in reloaded_chunks["NGRF"]["elements"]
+    }
+    if H477_GRFID in active_grfids:
+        raise RuntimeError("live in-game NewGRF Apply did not remove H477 from NGRF")
+    reloaded_hids = _decode_house_definition_hids(reloaded_chunks)
+    if {k: v for k, v in reloaded_hids.items() if v[0] == H477_GRFID} != {
         k: v for k, v in hids.items() if v[0] == H477_GRFID
     }:
-        raise RuntimeError("missing-H477 reload did not retain HIDS mappings")
-    missing_mapt = missing_chunks["MAPT"]["raw"]
-    missing_map8 = missing_chunks["MAP8"]["raw"]
+        raise RuntimeError("live in-game H477 removal did not retain HIDS mappings")
+    reloaded_mapt = reloaded_chunks["MAPT"]["raw"]
+    reloaded_map8 = reloaded_chunks["MAP8"]["raw"]
     for tile, expected_sub in initial_h477_substitutes.items():
         actual_clean = (
-            int.from_bytes(missing_map8[2 * tile : 2 * tile + 2], "big") & 0xFFF
+            int.from_bytes(reloaded_map8[2 * tile : 2 * tile + 2], "big") & 0xFFF
         )
-        if missing_mapt[tile] >> 4 != 3 or actual_clean != expected_sub:
+        if reloaded_mapt[tile] >> 4 != 3 or actual_clean != expected_sub:
             raise RuntimeError(
-                f"missing-H477 reload tile {tile}: expected house {expected_sub}, "
-                f"got type={missing_mapt[tile] >> 4} id={actual_clean}"
+                f"live H477 removal tile {tile}: expected house {expected_sub}, "
+                f"got type={reloaded_mapt[tile] >> 4} id={actual_clean}"
             )
     return len(initial_h477_substitutes)
 
@@ -777,7 +832,7 @@ def prepare_house_definitions(
             f"unexpected initial house-definition tile counts: "
             f"H477={h477_tiles}, R477[0]={r477_reject_tiles}, R477[1]={r477_allow_tiles}"
         )
-    substituted = _verify_missing_h477_reload(
+    substituted = _verify_live_h477_removal(
         scenario, job, result, saves, initial_chunks
     )
     towns = town_growth_rows(initial_chunks)
@@ -1084,6 +1139,8 @@ def install(scenario: Scenario, run_dir: Path) -> None:
     if "house_definition_dir" in scenario:
         for source in sorted(Path(scenario["house_definition_dir"]).glob("*.grf")):
             newgrf_drawing.install_file(run_dir, source.name, source.read_bytes())
+    if gui_script := scenario.get("house_definition_gui_script"):
+        (run_dir / gui.SCRIPT).write_text(gui_script)
     if "town_seeds" in scenario:
         shutil.copytree(scenario["scenario_ai"], run_dir / "ai/town-names")
 
@@ -1091,9 +1148,21 @@ def install(scenario: Scenario, run_dir: Path) -> None:
 def game_args(scenario: Scenario) -> list[str]:
     if "town_seeds" in scenario:
         return ["-d", "script=2"]
+    if scenario.get("house_definition_gui_script"):
+        return ["-b", "32bpp-optimized", "-d", "driver=1,grf=1"]
     if scenario.get("house_definitions"):
         return ["-d", "grf=1"]
     return []
+
+
+def game_environment(scenario: Scenario) -> dict[str, str]:
+    if not scenario.get("house_definition_gui_script"):
+        return {}
+    return {
+        "SDL_VIDEODRIVER": "dummy",
+        "OPENTTD_HARNESS_PRELOAD": scenario["preload"],
+        "FONTCONFIG_FILE": scenario["fonts_file"],
+    }
 
 
 PREPARE_ORDER = 1
