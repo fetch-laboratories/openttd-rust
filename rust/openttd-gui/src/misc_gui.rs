@@ -1331,10 +1331,6 @@ pub(crate) fn show_query(
 
 /* Exports for the C++ faces of textbuf_gui.h and window_gui.h. */
 
-/// The `EncodedString` whose bytes C++ passes.
-///
-/// # Safety
-/// The span views live bytes of an `EncodedString`.
 /// `ShowQueryString`.
 ///
 /// # Safety

@@ -112,6 +112,12 @@ pub fn set_file_to_saveload_name(name: Vec<u8>) {
     file_to_saveload(|file| file.name = NativeVec::from_vec(name));
 }
 
+/// `FioCheckFileExists(_file_to_saveload.name, subdir)`.
+#[must_use]
+pub fn file_to_saveload_exists(subdir: Subdirectory) -> bool {
+    file_to_saveload(|file| crate::fileio_func::fio_check_file_exists(file.name.as_slice(), subdir))
+}
+
 /// The encoded title of `_file_to_saveload`.
 #[must_use]
 pub fn file_to_saveload_title() -> crate::strings_type::EncodedString {

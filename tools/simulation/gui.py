@@ -15632,6 +15632,15 @@ industry_list = CTRL+SHIFT+J
     "gui-genworld-heightmap": Script(
         "32bpp-optimized",
         (
+            unseen(
+                Step(
+                    "the content peer listens",
+                    "listen",
+                    (),
+                    (f"listen content {gui_network.CONTENT}",),
+                    1,
+                )
+            ),
             click("title menu: open Play Heightmap", 319, 142, 20),
             click("heightmap browser: select corrupt.png", 260, 161),
             click(
@@ -15639,6 +15648,20 @@ industry_list = CTRL+SHIFT+J
             ),
             click("dismiss corrupt heightmap error", 188, 211),
             click("title menu: reopen Play Heightmap", 319, 142, 20),
+            played(
+                click("heightmap browser: open online content", 253, 385),
+                serve(
+                    "content",
+                    content_protocol.info(
+                        content_protocol.HEIGHTMAP,
+                        1,
+                        100,
+                        b"Fixture Heightmap",
+                    ),
+                ),
+                "hang up content",
+            ),
+            click("heightmap browser: close content window", 11, 17),
             click("heightmap browser: select wide.png", 260, 171),
             click("heightmap browser: load wide.png", 373, 385, 20),
             # Rotation dropdown: CCW (64x16) -> CW (16x64) -> CCW (64x16).
@@ -15696,6 +15719,8 @@ industry_list = CTRL+SHIFT+J
         shows_folder=True,
         networked=True,
         loads=False,
+        # PACKET_CONTENT_CLIENT_INFO_LIST (0x00), CONTENT_TYPE_HEIGHTMAP (0x06).
+        sends=("content 16000006",),
     ),
     # Scenario editor world generation (`CreateScenarioWindow` and `GenerateLandscapeWindow`
     # under `GM_EDITOR` + `LG_ORIGINAL`).
@@ -15819,7 +15844,11 @@ industry_list = CTRL+SHIFT+J
             move("load dialog: hover over toyland_company.sav row", 180, 214),
             click("load dialog: select toyland_company.sav", 180, 214),
             click("load dialog: select legacy.sv1", 180, 224),
-            click("load dialog: select missing_grf.sav", 180, 234),
+            double_click(
+                "load dialog: select and double-click missing_grf.sav (stays open without developer mode)",
+                180,
+                234,
+            ),
             click("load dialog: open read-only NewGRF info", 379, 374),
             click("load dialog: close NewGRF info", 82, 52),
             played(
@@ -15952,6 +15981,15 @@ industry_list = CTRL+SHIFT+J
     "gui-fios-save": Script(
         "32bpp-optimized",
         (
+            unseen(
+                Step(
+                    "the content peer listens",
+                    "listen",
+                    (),
+                    (f"listen content {gui_network.CONTENT}",),
+                    1,
+                )
+            ),
             choose("save menu: open Save Game", (MENUS["save"], 11), 28),
             click(
                 "save dialog: click existing_b.sav (copies title, enables Delete)",
@@ -15989,10 +16027,32 @@ industry_list = CTRL+SHIFT+J
             choose("editor save menu: open Save Scenario", (91, 11), 28),
             click("save scenario: click Save (UNNAMED, StartupEngines)", 259, 373, 25),
             choose("editor save menu: open Load Scenario", (91, 11), 38),
+            played(
+                click("load scenario: open online content", 195, 376),
+                serve(
+                    "content",
+                    content_protocol.info(
+                        content_protocol.SCENARIO,
+                        1,
+                        100,
+                        b"Fixture Scenario",
+                    ),
+                ),
+                "hang up content",
+            ),
+            click("load scenario: close content window", 11, 29),
             click("load scenario: select UNNAMED.scn", 170, 184),
             click("load scenario: click Load", 488, 376, 30),
             choose("editor save menu: open Save Heightmap", (91, 11), 48),
             click("save heightmap: click Save", 259, 373, 25),
+            choose(
+                "editor save menu: reopen Save Heightmap for overwrite", (91, 11), 48
+            ),
+            click("save heightmap: click existing_hm.png", 180, 184),
+            click("save heightmap: click Save for overwrite query", 259, 373, 15),
+            click("heightmap overwrite query: cancel (No)", 272, 257),
+            click("save heightmap: click Save again for overwrite query", 259, 373, 15),
+            click("heightmap overwrite query: confirm (Yes)", 367, 257, 25),
             choose("editor towns menu: open Found Town", (433, 11), 28),
             click("found town: open Load Town Data dialog", 70, 89),
             click("load town data: select towns.json", 260, 161),
@@ -16008,6 +16068,7 @@ industry_list = CTRL+SHIFT+J
             "save/existing_b.sav": {},
         },
         files={
+            "scenario/heightmap/existing_hm.png": b"\x89PNG\r\n\x1a\nOLD",
             "scenario/heightmap/towns.json": json.dumps(
                 [
                     {
@@ -16030,11 +16091,17 @@ industry_list = CTRL+SHIFT+J
         file_mtimes={
             "save/existing_a.sav": 1_700_000_100,
             "save/existing_b.sav": 1_700_000_200,
+            "scenario/heightmap/existing_hm.png": 1_700_000_250,
             "scenario/heightmap/towns.json": 1_700_000_300,
         },
-        exported_files=("scenario/heightmap/UNNAMED.png",),
+        exported_files=(
+            "scenario/heightmap/UNNAMED.png",
+            "scenario/heightmap/existing_hm.png",
+        ),
         shows_folder=True,
         networked=True,
+        # PACKET_CONTENT_CLIENT_INFO_LIST (0x00), CONTENT_TYPE_SCENARIO (0x05).
+        sends=("content 16000005",),
     ),
     # Save/Load dialogs in Hebrew RTL.
     "gui-fios-right-to-left": Script(

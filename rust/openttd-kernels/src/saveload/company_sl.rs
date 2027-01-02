@@ -1380,36 +1380,73 @@ struct LoadCheckCompany {
     company: Box<Company>,
 }
 
-/// Preview fields of one `LoadCheckData::companies` row.
-#[derive(Debug)]
-pub struct LoadCheckCompanyPreview {
-    /// The company's index in the savegame.
-    pub index: u32,
-    /// Name of the company if the user did not change it.
-    pub name_1: StringID,
-    /// Parameter of `name_1`.
-    pub name_2: u32,
-    /// Custom name of the company, if set.
-    pub name: Vec<u8>,
-}
-
 /// `LoadCheckData::companies`: company information, in ascending order of the index.
 static LOAD_CHECK_COMPANIES: GameState<Vec<LoadCheckCompany>> = GameState::new(Vec::new());
 
-/// Snapshot `_load_check_data.companies` for preview display.
-#[expect(unsafe_code, reason = "copies from the process-wide preview list")]
+/// Format one row of `_load_check_data.companies` for `SaveLoadWindow::DrawDetails`, returning
+/// `None` once `row` passes the end of the preview list.
+#[expect(
+    unsafe_code,
+    reason = "reads one detached preview company and borrows its custom name for formatting"
+)]
 #[must_use]
-pub fn load_check_companies() -> Vec<LoadCheckCompanyPreview> {
-    // SAFETY: The game-state mutex serializes the list, and the borrow ends before return.
-    unsafe { &*LOAD_CHECK_COMPANIES.get() }
-        .iter()
-        .map(|entry| LoadCheckCompanyPreview {
-            index: entry.index,
-            name_1: entry.company.name_1,
-            name_2: entry.company.name_2,
-            name: entry.company.name.to_vec(),
-        })
-        .collect()
+pub fn format_load_check_company(
+    row: usize,
+    landscape: crate::landscape_type::LandscapeType,
+) -> Option<Vec<u8>> {
+    use crate::strings_func::get_string;
+    use crate::strings_type::StringParameterData::{Integer, String as Text};
+    use crate::table::strings::{STR_JUST_RAW_STRING, STR_SAVELOAD_DETAIL_COMPANY_INDEX};
+
+    // SAFETY: The game-state mutex serializes `LOAD_CHECK_COMPANIES`. The read of the entry and
+    // any custom-name span ends with this block, and `get_string` never touches
+    // `LOAD_CHECK_COMPANIES`.
+    let (index, default_name, formatted_custom) = {
+        let entry = unsafe { &*LOAD_CHECK_COMPANIES.get() }.get(row)?;
+        let c = CompanyRef(std::ptr::from_ref(&*entry.company).cast_mut());
+        let name = c.name();
+        if name.size == 0 {
+            (entry.index, Some((c.name_1(), c.name_2())), None)
+        } else {
+            // SAFETY: `name` points into `entry.company.name`, live while this block holds the
+            // shared borrow of `LOAD_CHECK_COMPANIES`.
+            let name_bytes = unsafe { name.bytes() };
+            let text = get_string(
+                STR_SAVELOAD_DETAIL_COMPANY_INDEX,
+                [
+                    Integer(u64::from(entry.index.wrapping_add(1))),
+                    Integer(u64::from(STR_JUST_RAW_STRING.base())),
+                    Text(name_bytes),
+                ],
+            );
+            (entry.index, None, Some(text))
+        }
+    };
+    if let Some(text) = formatted_custom {
+        return Some(text);
+    }
+    let (name_1, name_2) = default_name?;
+    let saved_landscape = crate::settings_type::settings_game()
+        .game_creation
+        .landscape
+        .get();
+    crate::settings_type::settings_game()
+        .game_creation
+        .landscape
+        .set(landscape);
+    let text = get_string(
+        STR_SAVELOAD_DETAIL_COMPANY_INDEX,
+        [
+            Integer(u64::from(index.wrapping_add(1))),
+            Integer(u64::from(name_1.base())),
+            Integer(u64::from(name_2)),
+        ],
+    );
+    crate::settings_type::settings_game()
+        .game_creation
+        .landscape
+        .set(saved_landscape);
+    Some(text)
 }
 
 /// `companies.clear()`, for `LoadCheckData::Clear`.

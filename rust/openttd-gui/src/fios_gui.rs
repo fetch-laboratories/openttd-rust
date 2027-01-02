@@ -33,42 +33,42 @@ use openttd_kernels::gui_api::{
     WidgetType, WindowCell, WindowClass, WindowDefaultFlags, WindowHandler, WindowNumber,
     WindowPosition, WindowRef, build_file_list, clear_load_check_data, close_window_by_id,
     convert_ymd_to_date, decoded, draw_string, draw_string_in, draw_string_multi_line,
-    fio_check_file_exists, fio_find_directory, fio_remove, fios_browse_to, fios_get_current_path,
-    fios_get_disk_free_space, fios_make_heightmap_name, fios_make_savegame_name, game_mode,
-    generate_default_save_name, get_colour_gradient, get_encoded_string, get_height, get_string,
-    get_string_id_bounding_box, gfx_fill_rect, load_check_companies, load_check_grfconfig,
-    load_check_preview, load_check_status, load_town_data, maxdim, network_available, networking,
-    new_window, personal_dir, reset_object_to_place, save_or_load_check, savegame_sort_order,
-    set_file_to_saveload, set_file_to_saveload_name, set_object_to_place, set_savegame_sort_order,
-    set_switch_mode, settings_client, settings_game, sort_button_width, sort_items,
-    startup_engines_all, user_is_allowed_to_change_newgrfs, widget_dimensions,
+    file_to_saveload_exists, fio_find_directory, fio_remove, fios_browse_to, fios_get_current_path,
+    fios_get_disk_free_space, fios_make_heightmap_name, fios_make_savegame_name,
+    format_load_check_company, game_mode, generate_default_save_name, get_colour_gradient,
+    get_encoded_string, get_height, get_string, get_string_id_bounding_box, gfx_fill_rect,
+    load_check_error_string, load_check_grfconfig, load_check_preview, load_check_status,
+    load_town_data, maxdim, network_available, networking, new_window, personal_dir,
+    reset_object_to_place, save_or_load_check, savegame_sort_order, set_file_to_saveload,
+    set_file_to_saveload_name, set_object_to_place, set_savegame_sort_order, set_switch_mode,
+    settings_client, sort_button_width, sort_items, startup_engines_all,
+    user_is_allowed_to_change_newgrfs, widget_dimensions,
 };
 use openttd_kernels::landscape_type::{LandscapeType, NUM_LANDSCAPE};
 use openttd_kernels::openttd::{GameMode, PauseMode, SwitchMode};
 use openttd_kernels::services_assert::{native_assert, not_reached};
-use openttd_kernels::strings_type::StringParameterData::{Integer, String};
+use openttd_kernels::strings_type::StringParameterData::Integer;
 use openttd_kernels::strings_type::{EncodedString, StringID};
 use openttd_kernels::table::strings::{
     STR_CLIMATE_TEMPERATE_LANDSCAPE, STR_ERROR_UNABLE_TO_DELETE_FILE,
     STR_ERROR_UNABLE_TO_READ_DRIVE, STR_INTRO_ONLINE_CONTENT, STR_INTRO_TOOLTIP_ONLINE_CONTENT,
-    STR_JUST_RAW_STRING, STR_LIST_FILTER_OSKTITLE, STR_LIST_FILTER_TOOLTIP,
-    STR_MAPGEN_NEWGRF_SETTINGS, STR_MAPGEN_NEWGRF_SETTINGS_TOOLTIP, STR_NETWORK_ERROR_NOTAVAILABLE,
+    STR_LIST_FILTER_OSKTITLE, STR_LIST_FILTER_TOOLTIP, STR_MAPGEN_NEWGRF_SETTINGS,
+    STR_MAPGEN_NEWGRF_SETTINGS_TOOLTIP, STR_NETWORK_ERROR_NOTAVAILABLE,
     STR_NETWORK_SERVER_LIST_CURRENT_DATE, STR_NETWORK_SERVER_LIST_LANDSCAPE,
     STR_NETWORK_SERVER_LIST_MAP_SIZE, STR_NETWORK_SERVER_LIST_START_DATE,
     STR_NEWGRF_LIST_ALL_FOUND, STR_NEWGRF_LIST_NONE,
     STR_NEWGRF_SETTINGS_FIND_MISSING_CONTENT_BUTTON,
     STR_NEWGRF_SETTINGS_FIND_MISSING_CONTENT_TOOLTIP, STR_NULL, STR_SAVELOAD_BYTES_FREE,
     STR_SAVELOAD_DELETE_BUTTON, STR_SAVELOAD_DELETE_TITLE, STR_SAVELOAD_DELETE_TOOLTIP,
-    STR_SAVELOAD_DELETE_WARNING, STR_SAVELOAD_DETAIL_CAPTION, STR_SAVELOAD_DETAIL_COMPANY_INDEX,
-    STR_SAVELOAD_DETAIL_GRFSTATUS, STR_SAVELOAD_DETAIL_NOT_AVAILABLE, STR_SAVELOAD_EDITBOX_TOOLTIP,
-    STR_SAVELOAD_FILTER_TITLE, STR_SAVELOAD_HOME_BUTTON_TOOLTIP, STR_SAVELOAD_LIST_TOOLTIP,
-    STR_SAVELOAD_LOAD_BUTTON, STR_SAVELOAD_LOAD_CAPTION, STR_SAVELOAD_LOAD_HEIGHTMAP,
-    STR_SAVELOAD_LOAD_HEIGHTMAP_TOOLTIP, STR_SAVELOAD_LOAD_SCENARIO, STR_SAVELOAD_LOAD_TOOLTIP,
-    STR_SAVELOAD_LOAD_TOWN_DATA, STR_SAVELOAD_LOAD_TOWN_DATA_TOOLTIP, STR_SAVELOAD_OSKTITLE,
-    STR_SAVELOAD_OVERWRITE_TITLE, STR_SAVELOAD_OVERWRITE_WARNING, STR_SAVELOAD_SAVE_BUTTON,
-    STR_SAVELOAD_SAVE_CAPTION, STR_SAVELOAD_SAVE_HEIGHTMAP, STR_SAVELOAD_SAVE_SCENARIO,
-    STR_SAVELOAD_SAVE_TOOLTIP, STR_SORT_BY_CAPTION_DATE, STR_SORT_BY_CAPTION_NAME,
-    STR_TOOLTIP_SORT_ORDER,
+    STR_SAVELOAD_DELETE_WARNING, STR_SAVELOAD_DETAIL_CAPTION, STR_SAVELOAD_DETAIL_GRFSTATUS,
+    STR_SAVELOAD_DETAIL_NOT_AVAILABLE, STR_SAVELOAD_EDITBOX_TOOLTIP, STR_SAVELOAD_FILTER_TITLE,
+    STR_SAVELOAD_HOME_BUTTON_TOOLTIP, STR_SAVELOAD_LIST_TOOLTIP, STR_SAVELOAD_LOAD_BUTTON,
+    STR_SAVELOAD_LOAD_CAPTION, STR_SAVELOAD_LOAD_HEIGHTMAP, STR_SAVELOAD_LOAD_HEIGHTMAP_TOOLTIP,
+    STR_SAVELOAD_LOAD_SCENARIO, STR_SAVELOAD_LOAD_TOOLTIP, STR_SAVELOAD_LOAD_TOWN_DATA,
+    STR_SAVELOAD_LOAD_TOWN_DATA_TOOLTIP, STR_SAVELOAD_OSKTITLE, STR_SAVELOAD_OVERWRITE_TITLE,
+    STR_SAVELOAD_OVERWRITE_WARNING, STR_SAVELOAD_SAVE_BUTTON, STR_SAVELOAD_SAVE_CAPTION,
+    STR_SAVELOAD_SAVE_HEIGHTMAP, STR_SAVELOAD_SAVE_SCENARIO, STR_SAVELOAD_SAVE_TOOLTIP,
+    STR_SORT_BY_CAPTION_DATE, STR_SORT_BY_CAPTION_NAME, STR_TOOLTIP_SORT_ORDER,
 };
 use openttd_kernels::widget::part_functions::{
     end_container, ncontainer, ncontainer_flags, nwidget, nwidget_id, set_aspect, set_fill,
@@ -662,7 +662,7 @@ impl SaveLoadWindow {
             // Incompatible / broken savegame
             draw_string_multi_line(
                 tr,
-                &get_string(details.error, [String(&details.error_msg)]),
+                &load_check_error_string(),
                 TextStyle {
                     colour: TextColour::TC_RED,
                     ..TextStyle::DEFAULT
@@ -796,38 +796,11 @@ impl SaveLoadWindow {
     /// Draw the companies / AIs rows in the savegame details panel.
     fn draw_details_companies(mut tr: Rect, line_height: i32, landscape: LandscapeType) {
         // Companies / AIs
-        for company in load_check_companies() {
-            let company_num = Integer(u64::from(company.index.wrapping_add(1)));
-            if company.name.is_empty() {
-                let saved_landscape = settings_game().game_creation.landscape.get();
-                settings_game().game_creation.landscape.set(landscape);
-                draw_string_in(
-                    tr,
-                    &get_string(
-                        STR_SAVELOAD_DETAIL_COMPANY_INDEX,
-                        [
-                            company_num,
-                            Integer(u64::from(company.name_1.base())),
-                            Integer(u64::from(company.name_2)),
-                        ],
-                    ),
-                    TextStyle::DEFAULT,
-                );
-                settings_game().game_creation.landscape.set(saved_landscape);
-            } else {
-                draw_string_in(
-                    tr,
-                    &get_string(
-                        STR_SAVELOAD_DETAIL_COMPANY_INDEX,
-                        [
-                            company_num,
-                            Integer(u64::from(STR_JUST_RAW_STRING.base())),
-                            String(&company.name),
-                        ],
-                    ),
-                    TextStyle::DEFAULT,
-                );
-            }
+        for row in 0.. {
+            let Some(text) = format_load_check_company(row, landscape) else {
+                break;
+            };
+            draw_string_in(tr, &text, TextStyle::DEFAULT);
 
             tr.top = tr.top.wrapping_add(line_height);
             if tr.top > tr.bottom {
@@ -1306,10 +1279,8 @@ impl WindowHandler for SaveLoadWindow {
             if self.abstract_filetype == AbstractFileType::FT_SAVEGAME
                 || self.abstract_filetype == AbstractFileType::FT_SCENARIO
             {
-                let name = fios_make_savegame_name(&text);
-                let exists = fio_check_file_exists(&name, Subdirectory::SAVE_DIR);
-                set_file_to_saveload_name(name);
-                if exists {
+                set_file_to_saveload_name(fios_make_savegame_name(&text));
+                if file_to_saveload_exists(Subdirectory::SAVE_DIR) {
                     show_query(
                         get_encoded_string(STR_SAVELOAD_OVERWRITE_TITLE, &[]),
                         get_encoded_string(STR_SAVELOAD_OVERWRITE_WARNING, &[]),
@@ -1321,10 +1292,8 @@ impl WindowHandler for SaveLoadWindow {
                     set_switch_mode(SwitchMode::SM_SAVE_GAME);
                 }
             } else {
-                let name = fios_make_heightmap_name(&text);
-                let exists = fio_check_file_exists(&name, Subdirectory::SAVE_DIR);
-                set_file_to_saveload_name(name);
-                if exists {
+                set_file_to_saveload_name(fios_make_heightmap_name(&text));
+                if file_to_saveload_exists(Subdirectory::SAVE_DIR) {
                     show_query(
                         get_encoded_string(STR_SAVELOAD_OVERWRITE_TITLE, &[]),
                         get_encoded_string(STR_SAVELOAD_OVERWRITE_WARNING, &[]),

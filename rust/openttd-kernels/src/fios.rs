@@ -34,8 +34,8 @@ use crate::session::game_mode;
 use crate::stdio::{FileHandle, fs2ottd, ottd2fs};
 use crate::string_func::str_natural_compare;
 use crate::string_validation::str_make_valid;
-use crate::strings_func::get_encoded_string;
-use crate::strings_type::{EncodedString, StringID, StringParameterData};
+use crate::strings_func::{get_encoded_string, get_string};
+use crate::strings_type::{EncodedStr, StringID, StringParameterData};
 use crate::table::strings::{
     STR_JUST_RAW_STRING, STR_SAVELOAD_DIRECTORY, STR_SAVELOAD_PARENT_DIRECTORY,
 };
@@ -104,15 +104,13 @@ impl LoadCheckData {
     }
 }
 
-/// Snapshot of `_load_check_data` fields rendered by `SaveLoadWindow::DrawDetails`.
-#[derive(Debug)]
+/// Snapshot of `_load_check_data` scalar fields rendered by `SaveLoadWindow::DrawDetails`.
+#[derive(Clone, Copy, Debug)]
 pub struct LoadCheckPreview {
     /// True if the savegame could be checked by `SL_LOAD_CHECK`.
     pub checkable: bool,
     /// Error message from loading. `INVALID_STRING_ID` if no error.
     pub error: StringID,
-    /// Data to pass to string parameters when displaying `error`.
-    pub error_msg: Vec<u8>,
     /// The width of the map.
     pub map_size_x: u32,
     /// The height of the map.
@@ -177,17 +175,12 @@ pub(crate) fn load_check_data<R>(f: impl FnOnce(&mut LoadCheckData) -> R) -> R {
     f(unsafe { &mut *LOAD_CHECK_DATA.get() })
 }
 
-/// Snapshot `_load_check_data` for `SaveLoadWindow::DrawDetails`.
+/// Snapshot `_load_check_data` scalar fields for `SaveLoadWindow::DrawDetails`.
 #[must_use]
 pub fn load_check_preview() -> LoadCheckPreview {
     load_check_data(|data| LoadCheckPreview {
         checkable: data.checkable,
         error: data.error,
-        error_msg: if data.checkable && data.error != StringID::INVALID_STRING_ID {
-            data.error_msg.clone()
-        } else {
-            Vec::new()
-        },
         map_size_x: data.map_size_x,
         map_size_y: data.map_size_y,
         current_date: data.current_date,
@@ -196,6 +189,12 @@ pub fn load_check_preview() -> LoadCheckPreview {
         grfconfig_empty: data.grfconfig.is_empty(),
         grf_compatibility: data.grf_compatibility,
     })
+}
+
+/// Format `_load_check_data.error` with its borrowed `_load_check_data.error_msg`.
+#[must_use]
+pub fn load_check_error_string() -> Vec<u8> {
+    load_check_data(|data| get_string(data.error, [StringParameterData::String(&data.error_msg)]))
 }
 
 /// Read `_load_check_data` status flags without lending a reference.
@@ -339,7 +338,7 @@ fn select_fios_path(browser: Browser, subdir: Subdirectory) {
 /// `GetDecodedString` of an item's title.
 #[must_use]
 pub fn decoded(title: &[u8]) -> Vec<u8> {
-    EncodedString::from_encoded(title.to_vec()).get_decoded_string()
+    EncodedStr(title).get_decoded_string()
 }
 
 /// `GetEncodedString(id, text)`, as an item holds it.
