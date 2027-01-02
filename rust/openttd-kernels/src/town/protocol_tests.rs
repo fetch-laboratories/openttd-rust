@@ -189,10 +189,10 @@ enum Presentation {
 fn window_call(effect: &crate::window_func::testing::Effect) {
     with(|w| w.presentation.push(Presentation::Window(*effect)));
 }
-extern "C" fn no_bridge(_: u32, _: u32, _: u32, _: u32, _: u32) -> bool {
+fn no_bridge(_: DoCommandFlags, _: crate::tunnelbridge_cmd::CmdBuildBridge) -> bool {
     false
 }
-extern "C" fn no_tunnel(_: u32, _: u32, _: u32) -> bool {
+fn no_tunnel(_: DoCommandFlags, _: crate::tunnelbridge_cmd::CmdBuildTunnel) -> bool {
     false
 }
 /// Every draw a check depends on.
@@ -493,8 +493,6 @@ fn fixture_leaves(services: *const Services) -> &'static Leaves {
     houses.commands = commands;
     crate::viewport::testing::bind();
     let mut leaves = TOWN_LEAVES;
-    leaves.build_bridge = no_bridge;
-    leaves.build_tunnel = no_tunnel;
     leaves.houses = leak(houses);
     leak(leaves)
 }
@@ -1029,6 +1027,8 @@ fn protocol_checks(assertions: bool) {
     let expand_by = |amount: u32, modes: u8| {
         let mut engine = engine(leaves, services);
         engine.build_road = build_road;
+        engine.build_bridge = no_bridge;
+        engine.build_tunnel = no_tunnel;
         let t = TownID::from_base(0);
         engine
             .bind(owner)

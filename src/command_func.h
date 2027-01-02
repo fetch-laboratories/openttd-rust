@@ -36,20 +36,6 @@ constexpr CommandFlags GetCommandFlags()
 	return CommandTraits<Tcmd>::flags;
 }
 
-/**
- * Extracts the DC flags needed for DoCommand from the flags returned by GetCommandFlags
- * @param cmd_flags Flags from GetCommandFlags
- * @return flags for DoCommand
- */
-static constexpr inline DoCommandFlags CommandFlagsToDCFlags(CommandFlags cmd_flags)
-{
-	DoCommandFlags flags = {};
-	if (cmd_flags.Test(CommandFlag::NoWater)) flags.Set(DoCommandFlag::NoWater);
-	if (cmd_flags.Test(CommandFlag::Auto)) flags.Set(DoCommandFlag::Auto);
-	if (cmd_flags.Test(CommandFlag::AllTiles)) flags.Set(DoCommandFlag::AllTiles);
-	return flags;
-}
-
 #if defined(__GNUC__) && !defined(__clang__)
 /*
  * We cast specialized function pointers to a generic one, but don't use the
