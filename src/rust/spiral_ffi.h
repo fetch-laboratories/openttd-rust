@@ -36,10 +36,8 @@ static_assert(offsetof(OpenTTDRustSpiralState, direction) == 36);
  * Direction offsets are NE(-1,0), SE(0,1), SW(1,0), NW(0,-1); shell jumps are west(+1,-1). Map
  * dimensions are live operation inputs. State must come from initialization or advancement. */
 OpenTTDRustSpiralState openttd_rust_spiral_square(uint32_t x, uint32_t y, uint32_t diameter, uint32_t size_x, uint32_t size_y); ///< diameter > 0.
-OpenTTDRustSpiralState openttd_rust_spiral_hole(uint32_t x, uint32_t y, uint32_t radius, uint32_t width, uint32_t height, uint32_t size_x, uint32_t size_y); ///< radius > 0.
 OpenTTDRustSpiralState openttd_rust_spiral_advance(OpenTTDRustSpiralState state, uint32_t size_x, uint32_t size_y); ///< State must not be at end.
 uint8_t openttd_rust_spiral_end(OpenTTDRustSpiralState state); ///< 0/1; radius equality and non-invalid direction.
-uint8_t openttd_rust_spiral_equal(OpenTTDRustSpiralState left, OpenTTDRustSpiralState right); ///< 0/1; compare x,y only.
 
 #ifdef __cplusplus
 }

@@ -28,24 +28,3 @@
 	result.second = encoded.length;
 	return result;
 }
-
-/**
- * Decode a character from UTF-8.
- * @param buf Binary data.
- * @return Length and character. Length is zero, if the input data is invalid.
- */
-
-Utf8View::iterator& Utf8View::iterator::operator++()
-{
-	auto size = this->src.size();
-	assert(this->position < size);
-	this->position = openttd_rust_utf8_next(reinterpret_cast<const uint8_t *>(this->src.data()), size, this->position);
-	return *this;
-}
-
-Utf8View::iterator& Utf8View::iterator::operator--()
-{
-	assert(this->position > 0);
-	this->position = openttd_rust_utf8_previous(reinterpret_cast<const uint8_t *>(this->src.data()), this->src.size(), this->position);
-	return *this;
-}
