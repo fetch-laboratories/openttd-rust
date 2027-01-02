@@ -4,7 +4,7 @@ Root selects here; `AGENTS.md` and the docs in its routing table define process.
 
 ## Where the fork stands
 
-The fork is at merge 564 (`18eeda336a`, #1784, `#1515 PR 4`; live tip advances on GitHub). Phase 5 is in its final wave and Phase 6 Track A has begun; phases 1, 2 (#716, #1533), 3 and 4 (#1393) have exited.
+The fork is at merge 569 (`440eb579c5`, #1794, `#1510 PR 2b`; 20 of 25 Phase 5 owners closed; metrics below are from the merge-564 stocktake at `18eeda336a`). Phase 5 is in its final wave and Phase 6 Track A has begun; phases 1, 2 (#716, #1533), 3 and 4 (#1393) have exited.
 
 | Metric (`port-metrics.py --whole-fork`, v5) | Merge 564 |
 | --- | ---: |
@@ -20,7 +20,7 @@ The fork is at merge 564 (`18eeda336a`, #1784, `#1515 PR 4`; live tip advances o
 
 - **Pace, merges 552–564:** 12 merges in 6.95 running hours (`1.73/h`, 60 m gap; 6.95 h wall), retiring +9,898 original lines (+1,424/h) and −11,062 fork C++ (−1,592/h), including 1 tools PR (#1770), 2 scenario PRs (#1773, #1785), and 9 ownership ports (#1766, #1769, #1764, #1767, #1762, #1772, #1771, #1786, #1784), closing #1755, #1518, #1516, #1519, #1788, #1522, and #1515. `found-by`: 34/45 distinct non-exempt post-report commits carried the trailer (9 `Cleanup`/`Doc` exempt; 11 non-review CI/Clippy/format/post-merge adoption fixes across #1766, #1769, #1764, #1767, #1762, and #1786; raw tool total 34/47 counts #1767's `b17f4d3e38`/`2abf733f46` on #1762 too).
 - **Closed cleanup inventories (m564; m552 in brackets):** 283 (274) missing comment lines, 61 (60) bare-integer sites outside export shims and 277 (281) in them, 10 (10) export-only >7-param functions. The rule corpus is 3,388 lines / 44,954 words.
-- **Issues (`docs/skills/steer/issues.py`):** `57 open: 0 unplaced, 1 excluded, 0 roadmap exclusions without an issue` (return condition not yet met).
+- **Issues (`docs/skills/steer/issues.py`):** `56 open: 0 unplaced, 1 excluded, 0 roadmap exclusions without an issue` (return condition not yet met).
 - **Counting commands:** `python3 tools/port-metrics.py --whole-fork`, `python3 tools/code-standards-inventory.py`, and rule-corpus lines/words via `cat AGENTS.md $(git ls-files 'docs/*.md' 'docs/**/*.md' | grep -v -E '^docs/(roadmap.md|history/|workflow-lessons/)') | wc -lw`.
 - **Coverage & deep checks:** new gaps go on #156's sub-issues (#1038, #1040, #1126, #1041, #1042, #1043); deep checks run only on user request ([deep checks](deep-checks.md#policy)).
 
@@ -63,8 +63,8 @@ Execution order: phase 5, then phase 6 ([goal and phases](planning.md#goal-and-p
 
 | Order | Stage | Remaining scope | Exit criterion | Status |
 | ---: | --- | --- | --- | --- |
-| 1 | Phase 5: GUI, drawing, networking, platform ([#1505](https://github.com/fetch-laboratories/openttd-rust/issues/1505)) | 25 owners (18 closed at m564: `#1506`, `#1520`, `#1507`, `#1199`, `#1447`, `#730`, `#668`, `#1513`, `#1508`, `#1509`, `#1523`, `#1521`, `#1511`, `#1518`, `#1516`, `#1519`, `#1522`, `#1515`). 7 open: 4 final window owners in flight (`#1510 PR 2b`, `#1512 PR 5`, `#1514 PRs 2–3`, `#1517 PR 2` + undispatched `#1517 PR 3`) and 3 end-of-phase C++ cleanup owners (`#1501 PR 3`, `#1502`, `#1448 PRs 2–4`) | Per [planning](planning.md#goal-and-phases) | **Current (final wave)** |
-| 2 | Phase 6: `#736` evidence, Squirrel & final retirement ([#1578](https://github.com/fetch-laboratories/openttd-rust/issues/1578)) | Planned in full at `1194bc10c3` as 10 sub-issues (`#1774`–`#1783`): Track A (`#736` evidence, `#1774`–`#1779`; `#1775 PR 1` in flight) and Track B (Squirrel last per [ADR 0006](adr/0006-bundled-libraries-and-squirrel.md) -> zero C++: `#1780` -> `#1781` -> `#1782` -> `#1783`) | Zero C++; native candidate targets removed ([ADR 0001](adr/0001-full-rust-rewrite.md)) | **Planned; Track A started** |
+| 1 | Phase 5: GUI, drawing, networking, platform ([#1505](https://github.com/fetch-laboratories/openttd-rust/issues/1505)) | 25 owners (20 closed at m569: `#1506`, `#1520`, `#1507`, `#1199`, `#1447`, `#730`, `#668`, `#1513`, `#1508`, `#1509`, `#1523`, `#1521`, `#1511`, `#1518`, `#1516`, `#1519`, `#1522`, `#1515`, `#1512`, `#1510`). 5 open: 2 final window owners (`#1514 PRs 2–3` in PRs `#1792`/`#1795`; `#1517 PR 3` ready in queue) and 3 end-of-phase C++ cleanup owners (`#1501 PR 3`, `#1502`, `#1448 PRs 2–4`) | Per [planning](planning.md#goal-and-phases) | **Current (final wave)** |
+| 2 | Phase 6: `#736` evidence, Squirrel & final retirement ([#1578](https://github.com/fetch-laboratories/openttd-rust/issues/1578)) | Planned in full at `1194bc10c3` as 10 sub-issues (`#1774`–`#1783`): Track A (`#736` evidence, `#1774`–`#1779`; `#1775 PR 1` in draft PR `#1796`) and Track B (Squirrel last per [ADR 0006](adr/0006-bundled-libraries-and-squirrel.md) -> zero C++: `#1780` -> `#1781` -> `#1782` -> `#1783`) | Zero C++; native candidate targets removed ([ADR 0001](adr/0001-full-rust-rewrite.md)) | **Planned; Track A started** |
 
 *(Phase 2 [#716](https://github.com/fetch-laboratories/openttd-rust/issues/716) exited at merge 368; phase 4 [#1393](https://github.com/fetch-laboratories/openttd-rust/issues/1393) exited at merge 430. `COMMAND_SOURCE` (639 lines in `tools/simulation/stations.py`) retires in `#1775 PR 1`.)*
 
@@ -74,15 +74,16 @@ Undispatched work orders ([team](team.md#ready-queue-and-pipelining)); open PRs 
 
 - **Unread plan corrections:** no reviewer has read the last plan corrections below, so name them to each PR's behaviour reviewer.
 
-Planned and reviewed; Phase 5 takes priority over Phase 6 whenever ready (three Phase 6 Track A PRs wait on nothing right now while `#1778` plans to restore the four-plan floor; live in-flight work for `#1517 PR 2` `#1787`, `#1512 PR 5` `#1789`, `#1514 PR 2` `#1792`, `#1510 PR 2b` `#1794`, `#1514 PR 3`, and `#1775 PR 1` is tracked on GitHub):
-- **#1517 PR 3** (`src/fios_gui.cpp`, save/load windows; closes `#1517`; waits on `#1787` / PR 2 in flight). Unread corrections: all three of [Round 2](https://github.com/fetch-laboratories/openttd-rust/issues/1517#issuecomment-8284869771).
+Planned and reviewed; Phase 5 takes priority over Phase 6 whenever ready (five reviewed plans wait on nothing right now; open PRs `#1792`, `#1795`, and `#1796` are tracked on GitHub and in the handoff table below):
+- **#1517 PR 3** (`src/fios_gui.cpp`, save/load windows; closes `#1517`; waits on nothing since `#1787` merged). Unread corrections: all three of [Round 2](https://github.com/fetch-laboratories/openttd-rust/issues/1517#issuecomment-8284869771).
 - **#1774 PR 1** (Phase 6 Track A: `towns`, `objectives` and `signs` C++ console adapters; waits on nothing). Unread corrections: Round 1 findings ([comment #8289154271](https://github.com/fetch-laboratories/openttd-rust/issues/1774#issuecomment-8289154271)).
 - **#1776 PR 1** (Phase 6 Track A: `engines` C++ console adapters; waits on nothing). Unread corrections: Round 2 findings ([comment #8291867698](https://github.com/fetch-laboratories/openttd-rust/issues/1776#issuecomment-8291867698)).
 - **#1777 PR 1a** (Phase 6 Track A: `fonts`, `text-layout` and `sprite-cache` C++ console adapters; waits on nothing; touches `.github/workflows/ci-linux.yml` -> needs reviewed bootstrap Full). Unread corrections: Round 2 findings ([comment #8292692355](https://github.com/fetch-laboratories/openttd-rust/issues/1777#issuecomment-8292692355)).
+- **#1778 PR 1** (Phase 6 Track A: `content-protocol` and `coordinator-protocol` with `rust/openttd-net-preload`; waits on nothing). Unread corrections: Round 2 findings ([comment #8293744725](https://github.com/fetch-laboratories/openttd-rust/issues/1778#issuecomment-8293744725)).
 
-Each needs its plan (Phase 5 cleanup waits on the last C++ window readers; Phase 6 `#1778` is planning now):
+Each needs its plan (Phase 5 cleanup waits on the last C++ window readers):
 - **Phase 5 end-of-phase C++ cleanup:** **#1501 PR 3**, **#1502** (7 pool shells left, `LinkGraphJob` already done), and **#1448 PRs 2–4**.
-- **Phase 6 Track A remaining:** **#1778** (planning in flight), **#1779** (ready to plan), plus PR 2+ continuations of `#1774`, `#1775`, `#1776`, and `#1777`.
+- **Phase 6 Track A remaining:** **#1779** (ready to plan), plus PR 2+ continuations of `#1774`, `#1775`, `#1776`, `#1777`, and `#1778`.
 - **Phase 6 Track B (after Phase 5 exits and Track A clears prerequisites):** **#1780** -> **#1781** -> **#1782** -> **#1783**.
 
 **Windows are observed** since merge 364 (#1506): the `gui-*` scenarios drive both games with the same input and compare every frame, command and configuration file.
@@ -106,7 +107,7 @@ Active changes & items for the next steering to judge:
 Active trackers (details live on each issue):
 - **Coverage & verification:** #156 (sub-issues #1038, #1040, #1126, #1041, #1042, #1043; #1039 closed by #1752; all checked against coverage on 2027-01-01, #1734), #736 (test-evidence retirement). Give a port its evidence in [porting's order](porting.md#evidence).
 - **Speed, CI & host:** #275 (speed), #1791 (next tools batch after merge 564; #1768 closed by #1793).
-- **Phase 5's open owners:** #1510, #1512, #1514 and #1517 (final window wave); #1448, #1501 and #1502 (end-of-phase C++ cleanup, [#1505](https://github.com/fetch-laboratories/openttd-rust/issues/1505)).
+- **Phase 5's open owners:** #1514 and #1517 (final window wave); #1448, #1501 and #1502 (end-of-phase C++ cleanup, [#1505](https://github.com/fetch-laboratories/openttd-rust/issues/1505)).
 - **Phase 6's open owners:** [#1578](https://github.com/fetch-laboratories/openttd-rust/issues/1578) (Track A: #1774, #1775, #1776, #1777, #1778, #1779; Track B: #1780, #1781, #1782, #1783).
 - **Process & maintenance:** #1067 (fathom tracker; open: #1661, #1442, #1727, #1729, #1728, #1705, #1710), #939 (rules-to-checks candidates).
 
@@ -114,14 +115,17 @@ Exclusions (return condition not yet met: near-full Rust reproduction):
 - #513 (original-default settings for `deferred-improvement` issues #12, #26, #41, #67, #71, #1697) is deferred until near-full reproduction, when the first such improvement is accepted.
 - #650 (offline crates.io vendoring, `deferred-improvement`) is reconsidered after near-full reproduction or when release source packages are published.
 
-## Resume checkpoint
+## Paused at the user's request
 
-Live state is on [#3](https://github.com/fetch-laboratories/openttd-rust/issues/3)'s status comment (`6841013328`) and GitHub.
+Live state is on [#3](https://github.com/fetch-laboratories/openttd-rust/issues/3)'s status comment (`6841013328`) and GitHub; merge queue is empty and 0 GitHub Actions runs are active or queued on `440eb579c5` (Merge 569; push Quick, CI - Build and Migration baseline validation all green; 0 rollbacks).
 
 | Item | State | Next action |
 | --- | --- | --- |
-| Cadences | Platform passed at 561 ([53201713485](https://github.com/fetch-laboratories/openttd-rust/actions/runs/53201713485)); housekeeping done at 561 (58.8G removed, 3.0T free); stocktake done at 564 (`.local/stocktake-564/`) | Housekeeping & cadence at 566, platform & housekeeping at 571, stocktake at 576 |
-| Tools batch (holds no port slot) | [#1768](https://github.com/fetch-laboratories/openttd-rust/issues/1768) closed by #1793; next batch collecting on [#1791](https://github.com/fetch-laboratories/openttd-rust/issues/1791) | Pick #1791 items at merge-576 stocktake |
+| PR [#1792](https://github.com/fetch-laboratories/openttd-rust/pull/1792) (`#1514 PR 2`, ready) | Origin `ab4a683182` (Quick green, `native` green at `bdd0115e23`, `recheck-2` accepted at `0a8369eb88`); local clean unpushed base merge `4d538b2179` in `t3-671c4936-3725a946185b2f7b` (`preflight.py` running on slot 2); 0 active CI runs | Verify `preflight.py` stamp on `4d538b2179`, push, wait for Quick, and enqueue ahead of `#1795` (recheck accepted first) |
+| PR [#1795](https://github.com/fetch-laboratories/openttd-rust/pull/1795) (`#1514 PR 3`, ready) | Origin `79c9e43b6b` (no Quick/`native`, `recheck` accepted at `9ca34d8f66`); local clean unpushed base merge `8887247480` in `t3-41eea34f-c183b982bef4f4cf` (`preflight.py` running on slot 1; `4ac1040e8c` and `8887247480` need base-update review); 0 active CI runs | After `#1792` queues/lands, merge base, run `preflight.py`, push, run base-update review + CI `native` + Quick, then enqueue (closes `#1514` once `#1792` lands) |
+| PR [#1796](https://github.com/fetch-laboratories/openttd-rust/pull/1796) (`#1775 PR 1`, draft) | Origin `8d60b14748` (Quick skipped; Stage-1 findings open on origin); local clean unpushed head `4a223d31cb` in `t3-b002db4c-cc7186940b807903` (remediated all Stage-1 findings in `e23aa1adff` + merged `440eb579c5`); 0 running local jobs, 0 active CI runs | Refresh clippy/ruff debt & `platform-clippy.py`, update PR body sizing/stays, rebuild & verify (`migration.py verify` + 6 scenarios + `preflight.py`), push, run Stage-2 re-check, mark ready, run `native` + Quick CI, enqueue (keeps `#1775` open) |
+| Cadences | Platform passed at 561 ([53201713485](https://github.com/fetch-laboratories/openttd-rust/actions/runs/53201713485), `8/10`); housekeeping done at 566 (`159.7G` removed, `3.1T` free); stocktake done at 564 (`.local/stocktake-564/`, `5/12`) | Platform cadence & housekeeping at merge 571, stocktake at merge 576 |
+| Tools batch (holds no port slot) | [#1768](https://github.com/fetch-laboratories/openttd-rust/issues/1768) closed by `#1793`; next batch collecting on [#1791](https://github.com/fetch-laboratories/openttd-rust/issues/1791) | Pick `#1791` items at merge-576 stocktake |
 
 Retained state for `tools/housekeeping.py` (remove entries once their owning work closes):
 - Speed & stocktake: `.local/stocktake-564/`, `.local/stocktake-552/`, `.local/stocktake-540/`, `.local/stocktake-528/`, `.local/stocktake-516/`, `.local/stocktake-442/`, `.local/stocktake-430/`, `.local/worktrees/root-stocktake-430`, `.local/worktrees/root-speed-anchors-236`, `.local/speed-pass/20261219-merge235-674fbd1`, `.local/speed-pass/20261210-merge179-764d26e`, `.local/speed-pass/20261123-hardware-f80cbaf`.
