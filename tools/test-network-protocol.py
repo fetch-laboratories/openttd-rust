@@ -312,102 +312,85 @@ class SessionTests(unittest.TestCase):
 
 
 class CompareMixedSavesTests(unittest.TestCase):
-    """Exercise `compare_mixed_saves` through real `core.compare_saves`."""
+    """Exercise `compare_mixed_saves` through real `core.compare_saves` using the real checked-in
+    `migration/saves/padhattan-ridge-2000.sav` and a real OpenTTD-written `GLOG[1]` load row."""
 
-    @staticmethod
-    def _glog_header() -> bytes:
-        g = savegame.gamma
-        # Table header: at (u8=2), tick (u64=8), action (struct list 0x1b: ct u8=2,
-        # revision struct 0x0b: slver u16=4).
-        rev_fields = b"\x04" + g(len(b"revision.slver")) + b"revision.slver" + b"\x00"
-        act_fields = (
-            b"\x02"
-            + g(len(b"ct"))
-            + b"ct"
-            + b"\x0b"
-            + g(len(b"revision"))
-            + b"revision"
-            + b"\x00"
-        )
-        top_fields = (
-            b"\x02"
-            + g(len(b"at"))
-            + b"at"
-            + b"\x08"
-            + g(len(b"tick"))
-            + b"tick"
-            + b"\x1b"
-            + g(len(b"action"))
-            + b"action"
-            + b"\x00"
-        )
-        return top_fields + act_fields + rev_fields
-
-    @staticmethod
-    def _glog_row(at: int, tick: int, actions: list[tuple[int, int]]) -> bytes:
-        g = savegame.gamma
-        body = bytes((at,)) + struct.pack(">Q", tick) + g(len(actions))
-        for ct, slver in actions:
-            body += bytes((ct,)) + g(1) + struct.pack(">H", slver)
-        return body
+    REAL_SAVE = (
+        Path(__file__).resolve().parents[1] / "migration/saves/padhattan-ridge-2000.sav"
+    )
+    # Verbatim 71-byte GLOG[1] element emitted by OpenTTD when loading `padhattan-ridge-2000.sav`
+    # (`at=1` GLAT_LOAD, `tick=298286`, `action[0]/ct=1` GLCT_REVISION, `slver=362`).
+    REAL_LOAD_ROW = bytes.fromhex(
+        "010000000000048d2e01010001296d6266353636353635633162313331623839"
+        "65356164636134643939343038323865336464663030321f306d64016a020000"
+        "00000000000000"
+    )
+    LOAD_TICK = 298286
 
     @classmethod
-    def _write_save(
-        cls,
-        path: Path,
-        rows: list[bytes],
-        extra_chunk: bytes = b"",
-    ) -> None:
-        g = savegame.gamma
-        header = cls._glog_header()
-        chunk = b"GLOG\x03" + g(len(header) + 1) + header
-        for row in rows:
-            chunk += g(len(row) + 1) + row
-        chunk += b"\x00"
-        path.write_bytes(b"OTTN\0\0\0\0" + chunk + extra_chunk + b"\0\0\0\0")
+    def _with_glog_rows(cls, base_raw: bytes, extra_rows: list[bytes]) -> bytes:
+        """Append `extra_rows` right before the `0x00` table terminator of `GLOG`."""
+        glog_end = savegame.parse_save(base_raw)["GLOG"]["span"][1]
+        appended = b"".join(savegame.gamma(len(row) + 1) + row for row in extra_rows)
+        return base_raw[: glog_end - 1] + appended + base_raw[glog_end - 1 :]
 
     def test_accepts_only_single_client_load_revision_row_at_load_tick(self) -> None:
+        base_raw = savegame.uncompressed(self.REAL_SAVE.read_bytes())
+        row1 = self.REAL_LOAD_ROW
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            row0 = self._glog_row(1, 298286, [(1, 295)])
-            row1_ok = self._glog_row(1, 298286, [(1, 295)])
             server = root / "server.sav"
             client = root / "client.sav"
-            self._write_save(server, [row0])
-            self._write_save(client, [row0, row1_ok])
-            network_protocol.compare_mixed_saves(server, client, load_tick=298286)
+            server.write_bytes(base_raw)
+            client.write_bytes(self._with_glog_rows(base_raw, [row1]))
+            network_protocol.compare_mixed_saves(
+                server, client, load_tick=self.LOAD_TICK
+            )
 
             # Identical saves (no GLOG[1]) fail.
             with self.assertRaisesRegex(RuntimeError, "semantic worlds differ"):
-                network_protocol.compare_mixed_saves(server, server, load_tick=298286)
-
-            # Extra non-GLOG chunk diff fails.
-            extra_client = root / "extra.sav"
-            self._write_save(extra_client, [row0, row1_ok], b"TEST\x00\x00\x00\x01\x42")
-            with self.assertRaisesRegex(RuntimeError, "semantic worlds differ"):
                 network_protocol.compare_mixed_saves(
-                    server, extra_client, load_tick=298286
+                    server, server, load_tick=self.LOAD_TICK
                 )
 
-            # Wrong tick, wrong action type, extra action[1], wrong slver, or extra GLOG[2] all fail.
-            bad_cases = (
-                ("wrong-tick", [row0, self._glog_row(1, 999, [(1, 295)])]),
-                ("wrong-at", [row0, self._glog_row(2, 298286, [(1, 295)])]),
-                ("wrong-ct", [row0, self._glog_row(1, 298286, [(2, 295)])]),
-                (
-                    "extra-action",
-                    [row0, self._glog_row(1, 298286, [(1, 295), (1, 295)])],
-                ),
-                ("wrong-slver", [row0, self._glog_row(1, 298286, [(1, 296)])]),
-                ("extra-row", [row0, row1_ok, row1_ok]),
+            # Extra non-GLOG chunk diff (DATE byte mutated on the real save) fails.
+            mixed = self._with_glog_rows(base_raw, [row1])
+            date_span = savegame.parse_save(mixed)["DATE"]["span"]
+            extra_raw = bytearray(mixed)
+            extra_raw[date_span[1] - 2] ^= 1
+            extra_client = root / "extra-date.sav"
+            extra_client.write_bytes(bytes(extra_raw))
+            with self.assertRaisesRegex(RuntimeError, "semantic worlds differ"):
+                network_protocol.compare_mixed_saves(
+                    server, extra_client, load_tick=self.LOAD_TICK
+                )
+
+            # Single-field mutations of the real GLOG[1] row all fail:
+            # byte 0 = at, bytes 1..9 = tick (u64 BE), byte 9 = len(action), byte 10 = action[0]/ct,
+            # bytes 58..60 = revision.slver (u16 BE, 0x016a = 362).
+            bad_tick = row1[:1] + struct.pack(">Q", 999) + row1[9:]
+            bad_at = bytes((2,)) + row1[1:]
+            bad_ct = row1[:10] + bytes((2,)) + row1[11:]
+            extra_action = row1[:9] + bytes((2,)) + row1[10:] + row1[10:]
+            slver_pos = row1.index(struct.pack(">H", 362))
+            bad_slver = (
+                row1[:slver_pos] + struct.pack(">H", 363) + row1[slver_pos + 2 :]
             )
-            for label, rows in bad_cases:
+            bad_cases = (
+                ("wrong-tick", [bad_tick]),
+                ("wrong-at", [bad_at]),
+                ("wrong-ct", [bad_ct]),
+                ("extra-action", [extra_action]),
+                ("wrong-slver", [bad_slver]),
+                ("extra-row", [row1, row1]),
+            )
+            for label, extra_rows in bad_cases:
                 with self.subTest(label=label):
                     bad = root / f"{label}.sav"
-                    self._write_save(bad, rows)
+                    bad.write_bytes(self._with_glog_rows(base_raw, extra_rows))
                     with self.assertRaises(RuntimeError):
                         network_protocol.compare_mixed_saves(
-                            server, bad, load_tick=298286
+                            server, bad, load_tick=self.LOAD_TICK
                         )
 
 

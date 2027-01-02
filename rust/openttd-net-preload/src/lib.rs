@@ -44,6 +44,8 @@ mod exports;
 mod lifecycle;
 mod loopback;
 mod sdl_control;
+#[path = "../../openttd-gui-input/src/sdl_events.rs"]
+pub(crate) mod sdl_events;
 mod sdl_quit;
 
 /// Linux `CLOCK_MONOTONIC` (`time.h`).

@@ -1394,22 +1394,24 @@ pub(crate) mod tests {
             return;
         };
         // SAFETY: `packet.data` is initialized for `packet.size` bytes after `prepare_to_send`.
-        let wire = unsafe { std::slice::from_raw_parts(packet.data, packet.size) }.to_vec();
+        let wire = unsafe { crate::services::ffi_slice(packet.data, packet.size) }.to_vec();
         SENT_CLIENT_PACKETS.with_borrow_mut(|sent| sent.push(wire));
     }
 
-    /// Expected `PACKET_CLIENT_COMMAND` wire frame from `OpenTTD` 15.3's `SendCommand` +
-    /// `EndianBuffer`: `[u16 size][u8 29][u8 company][u16 cmd][u16 err_msg][u16 len][args][u8 cb]`.
+    /// Expected `PACKET_CLIENT_COMMAND` wire frame from pinned `OpenTTD` 15.3 (`SendCommand` +
+    /// `EndianBuffer`): `[u16 size][u8 29][u8 company][u16 cmd][u16 err_msg][u16 len][args][u8 cb]`.
+    /// Uses literal pinned 15.3 wire IDs so renumbering Rust enums fails the test.
     fn expected_client_command_frame(
         company: u8,
-        cmd: Commands,
+        pinned_cmd_id: u16,
         args: &[u8],
         callback: u8,
     ) -> Vec<u8> {
+        const PACKET_CLIENT_COMMAND_15_3: u8 = 29;
         let mut body = Vec::with_capacity(9 + args.len());
-        body.push(PacketGameType::PACKET_CLIENT_COMMAND.to_underlying());
+        body.push(PACKET_CLIENT_COMMAND_15_3);
         body.push(company);
-        body.extend_from_slice(&u16::from(cmd.to_underlying()).to_le_bytes());
+        body.extend_from_slice(&pinned_cmd_id.to_le_bytes());
         body.extend_from_slice(&0_u16.to_le_bytes());
         body.extend_from_slice(&u16::try_from(args.len()).unwrap().to_le_bytes());
         body.extend_from_slice(args);
@@ -1423,6 +1425,7 @@ pub(crate) mod tests {
     fn check_client_command_wire(
         posting: &impl CommandPosting,
         cb: CommandCallback,
+        pinned_cmd_id: u16,
         exp_args: &[u8],
         exp_cb: u8,
     ) {
@@ -1438,7 +1441,7 @@ pub(crate) mod tests {
             sent,
             vec![expected_client_command_frame(
                 0,
-                posting.cmd(),
+                pinned_cmd_id,
                 exp_args,
                 exp_cb
             )]
@@ -1470,7 +1473,10 @@ pub(crate) mod tests {
         let rename = Posting::new(CmdRenamePresident {
             text: b"Protocol574_0",
         });
-        check_client_command_wire(&rename, cb_other, b"Protocol574_0\0", 14);
+        // Pinned OpenTTD 15.3 `Commands` IDs from `src/command_type.h`:
+        // 63=CMD_RENAME_PRESIDENT, 119=CMD_CLONE_VEHICLE, 67=CMD_PLACE_SIGN,
+        // 10=CMD_TERRAFORM_LAND, 27=CMD_BUILD_ROAD_DEPOT.
+        check_client_command_wire(&rename, cb_other, 63, b"Protocol574_0\0", 14);
         check_client_command_wire(
             &Posting::new(CmdCloneVehicle {
                 tile: TileIndex::from_base(0x1234),
@@ -1478,6 +1484,7 @@ pub(crate) mod tests {
                 share_orders: true,
             }),
             CommandCallback::NONE,
+            119,
             &[0x34, 0x12, 0x00, 0x00, 0x78, 0x56, 0x00, 0x00, 0x01],
             0,
         );
@@ -1487,6 +1494,7 @@ pub(crate) mod tests {
                 text: b"First574".as_slice(),
             }),
             CommandCallback::NONE,
+            67,
             b"\x05\x04\x00\x00First574\0",
             0,
         );
@@ -1497,6 +1505,7 @@ pub(crate) mod tests {
                 dir_up: true,
             }),
             CommandCallback::NONE,
+            10,
             &[0x09, 0x08, 0x00, 0x00, 0x08, 0x01],
             0,
         );
@@ -1507,11 +1516,18 @@ pub(crate) mod tests {
                 dir: DiagDirection::DIAGDIR_NE,
             }),
             cb_other,
+            27,
             &[0x0B, 0x0A, 0x00, 0x00, 0x00, 0x00],
             14,
         );
         // Mismatched callback (`CcPlaceSign` on `CMD_RENAME_PRESIDENT`) logs and sends 0.
-        check_client_command_wire(&rename, CommandCallback::CcPlaceSign, b"Protocol574_0\0", 0);
+        check_client_command_wire(
+            &rename,
+            CommandCallback::CcPlaceSign,
+            63,
+            b"Protocol574_0\0",
+            0,
+        );
 
         let logs = crate::debug::tests::take();
         assert!(logs.iter().any(|(cat, level, msg)| {
@@ -1698,11 +1714,11 @@ pub(crate) mod tests {
         crate::services_assert::isolate_test!(isolate_test_record);
         let stations = TestStations::new();
         let fixture = FixtureCommands::new((6, 6), &stations, |_| {});
-        let company = fixture.company(0);
+        let company = crate::company::CompanyRef::get(fixture.shared, CompanyID::from_base(0));
+        company.set_avail_roadtypes(RoadTypes::from_element(RoadType::ROADTYPE_ROAD));
         // SAFETY: Fixture company record owned by this test.
         unsafe {
-            (*company).finances.money = 1_000_000;
-            (*company).avail_roadtypes = RoadTypes::from_base(1);
+            (*company.finances()).money = 1_000_000;
         }
         CMD_TABLE.set(Some(fixture.command));
         crate::command_post::bind(leak(crate::command_post::Services {

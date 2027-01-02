@@ -13,23 +13,19 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{LazyLock, Mutex, PoisonError};
 
-use crate::sdl_quit::SDL_EVENT_SIZE;
+use crate::sdl_events::{
+    SDL_EVENT_SIZE, SDL_TEXTINPUT_MAX_BYTES, encode_key_event, encode_text_input_event,
+};
 use crate::write_stderr;
 
-/// `SDL_KEYDOWN` (`SDL_events.h`).
-pub(crate) const SDL_KEYDOWN: u32 = 0x300;
-/// `SDL_TEXTINPUT` (`SDL_events.h`).
-pub(crate) const SDL_TEXTINPUT: u32 = 0x303;
 /// `SDL_SCANCODE_RETURN` (`SDL_scancode.h`).
-pub(crate) const SDL_SCANCODE_RETURN: u32 = 40;
+pub(crate) const SDL_SCANCODE_RETURN: u16 = 40;
 /// `SDL_SCANCODE_TAB` (`SDL_scancode.h`).
 pub(crate) const SDL_SCANCODE_TAB: usize = 43;
 /// `SDL_SCANCODE_GRAVE` (`SDL_scancode.h`).
-pub(crate) const SDL_SCANCODE_GRAVE: u32 = 53;
+pub(crate) const SDL_SCANCODE_GRAVE: u16 = 53;
 /// `SDLK_RETURN` (`SDL_keycode.h`).
 pub(crate) const SDLK_RETURN: i32 = 13;
-/// Maximum UTF-8 payload bytes per `SDL_TextInputEvent.text` (`char text[32]`, NUL-terminated).
-pub(crate) const SDL_TEXTINPUT_MAX_BYTES: usize = 31;
 /// `SDL_NUM_SCANCODES` (`SDL_scancode.h`).
 pub(crate) const SDL_NUM_SCANCODES: usize = 512;
 
@@ -63,27 +59,6 @@ pub(crate) fn fast_forward_keyboard_state() -> (*const u8, usize) {
 /// Record whether SDL text input is currently active (`SDL_StartTextInput` / `SDL_StopTextInput`).
 pub(crate) fn set_text_input_active(active: bool) {
     TEXT_INPUT_ACTIVE.store(active, Ordering::Release);
-}
-
-/// Encode an `SDL_KEYDOWN` event (Linux x86-64 layout matching `openttd-gui-input/src/script.rs`).
-pub(crate) fn encode_keydown(scancode: u32, keycode: i32, modifiers: u16) -> [u8; SDL_EVENT_SIZE] {
-    let mut bytes = [0_u8; SDL_EVENT_SIZE];
-    bytes[0..4].copy_from_slice(&SDL_KEYDOWN.to_le_bytes());
-    bytes[12] = 1; // SDL_PRESSED
-    bytes[16..20].copy_from_slice(&scancode.to_le_bytes());
-    bytes[20..24].copy_from_slice(&keycode.to_le_bytes());
-    bytes[24..26].copy_from_slice(&modifiers.to_le_bytes());
-    bytes
-}
-
-/// Encode one NUL-terminated `SDL_TEXTINPUT` chunk (`chunk.len() <= 31`).
-pub(crate) fn encode_text_input(chunk: &str) -> [u8; SDL_EVENT_SIZE] {
-    let mut bytes = [0_u8; SDL_EVENT_SIZE];
-    bytes[0..4].copy_from_slice(&SDL_TEXTINPUT.to_le_bytes());
-    let slice = chunk.as_bytes();
-    let len = slice.len().min(SDL_TEXTINPUT_MAX_BYTES);
-    bytes[12..12 + len].copy_from_slice(&slice[..len]);
-    bytes
 }
 
 /// Split UTF-8 `text` into chunks of at most `SDL_TEXTINPUT_MAX_BYTES` bytes on char boundaries.
@@ -145,9 +120,10 @@ impl CommandQueue {
             "password" => {
                 for chunk in utf8_chunks(payload) {
                     self.items
-                        .push_back(PendingItem::Event(encode_text_input(chunk)));
+                        .push_back(PendingItem::Event(encode_text_input_event(chunk)));
                 }
-                self.items.push_back(PendingItem::Event(encode_keydown(
+                self.items.push_back(PendingItem::Event(encode_key_event(
+                    true,
                     SDL_SCANCODE_RETURN,
                     SDLK_RETURN,
                     0,
@@ -156,30 +132,44 @@ impl CommandQueue {
                 true
             }
             "console" => {
-                self.items
-                    .push_back(PendingItem::Event(encode_keydown(SDL_SCANCODE_GRAVE, 0, 0)));
+                self.items.push_back(PendingItem::Event(encode_key_event(
+                    true,
+                    SDL_SCANCODE_GRAVE,
+                    0,
+                    0,
+                )));
                 for chunk in utf8_chunks(payload) {
                     self.items
-                        .push_back(PendingItem::Event(encode_text_input(chunk)));
+                        .push_back(PendingItem::Event(encode_text_input_event(chunk)));
                 }
-                self.items.push_back(PendingItem::Event(encode_keydown(
+                self.items.push_back(PendingItem::Event(encode_key_event(
+                    true,
                     SDL_SCANCODE_RETURN,
                     SDLK_RETURN,
                     0,
                 )));
-                self.items
-                    .push_back(PendingItem::Event(encode_keydown(SDL_SCANCODE_GRAVE, 0, 0)));
+                self.items.push_back(PendingItem::Event(encode_key_event(
+                    true,
+                    SDL_SCANCODE_GRAVE,
+                    0,
+                    0,
+                )));
                 self.items.push_back(PendingItem::Marker(seq.to_owned()));
                 true
             }
             "exit" => {
-                self.items
-                    .push_back(PendingItem::Event(encode_keydown(SDL_SCANCODE_GRAVE, 0, 0)));
+                self.items.push_back(PendingItem::Event(encode_key_event(
+                    true,
+                    SDL_SCANCODE_GRAVE,
+                    0,
+                    0,
+                )));
                 for chunk in utf8_chunks("exit") {
                     self.items
-                        .push_back(PendingItem::Event(encode_text_input(chunk)));
+                        .push_back(PendingItem::Event(encode_text_input_event(chunk)));
                 }
-                self.items.push_back(PendingItem::Event(encode_keydown(
+                self.items.push_back(PendingItem::Event(encode_key_event(
+                    true,
                     SDL_SCANCODE_RETURN,
                     SDLK_RETURN,
                     0,
@@ -302,7 +292,9 @@ mod tests {
 
     #[test]
     fn encodes_keydown_textinput_and_utf8_chunks() {
-        let grave = encode_keydown(SDL_SCANCODE_GRAVE, 0, 0);
+        use crate::sdl_events::{SDL_KEYDOWN, SDL_TEXTINPUT};
+
+        let grave = encode_key_event(true, SDL_SCANCODE_GRAVE, 0, 0);
         assert_eq!(
             u32::from_le_bytes(grave[0..4].try_into().unwrap()),
             SDL_KEYDOWN
@@ -310,14 +302,14 @@ mod tests {
         assert_eq!(grave[12], 1);
         assert_eq!(
             u32::from_le_bytes(grave[16..20].try_into().unwrap()),
-            SDL_SCANCODE_GRAVE
+            u32::from(SDL_SCANCODE_GRAVE)
         );
         assert_eq!(i32::from_le_bytes(grave[20..24].try_into().unwrap()), 0);
 
-        let ret = encode_keydown(SDL_SCANCODE_RETURN, SDLK_RETURN, 0);
+        let ret = encode_key_event(true, SDL_SCANCODE_RETURN, SDLK_RETURN, 0);
         assert_eq!(
             u32::from_le_bytes(ret[16..20].try_into().unwrap()),
-            SDL_SCANCODE_RETURN
+            u32::from(SDL_SCANCODE_RETURN)
         );
         assert_eq!(
             i32::from_le_bytes(ret[20..24].try_into().unwrap()),
@@ -330,7 +322,7 @@ mod tests {
         assert_eq!(chunks, vec!["a".repeat(30).as_str(), "€end"]);
         for chunk in &chunks {
             assert!(chunk.len() <= SDL_TEXTINPUT_MAX_BYTES);
-            let ev = encode_text_input(chunk);
+            let ev = encode_text_input_event(chunk);
             assert_eq!(
                 u32::from_le_bytes(ev[0..4].try_into().unwrap()),
                 SDL_TEXTINPUT
@@ -342,6 +334,8 @@ mod tests {
 
     #[test]
     fn console_and_exit_expand_events_and_emit_marker_after_return() {
+        use crate::sdl_events::SDL_TEXTINPUT;
+
         let path = temp_file("console");
         let mut queue = CommandQueue::new();
 
@@ -363,7 +357,7 @@ mod tests {
         assert!(!path.exists());
         assert_eq!(markers, vec!["7"]);
         assert_eq!(events.len(), 5);
-        assert_eq!(events[0], encode_keydown(SDL_SCANCODE_GRAVE, 0, 0));
+        assert_eq!(events[0], encode_key_event(true, SDL_SCANCODE_GRAVE, 0, 0));
         assert_eq!(
             u32::from_le_bytes(events[1][0..4].try_into().unwrap()),
             SDL_TEXTINPUT
@@ -374,9 +368,9 @@ mod tests {
         );
         assert_eq!(
             events[3],
-            encode_keydown(SDL_SCANCODE_RETURN, SDLK_RETURN, 0)
+            encode_key_event(true, SDL_SCANCODE_RETURN, SDLK_RETURN, 0)
         );
-        assert_eq!(events[4], encode_keydown(SDL_SCANCODE_GRAVE, 0, 0));
+        assert_eq!(events[4], encode_key_event(true, SDL_SCANCODE_GRAVE, 0, 0));
 
         // Exit omits trailing GRAVE.
         std::fs::write(&path, "8 exit\n").expect("write exit cmd");
@@ -392,11 +386,11 @@ mod tests {
         }
         assert_eq!(markers, vec!["8"]);
         assert_eq!(events.len(), 3);
-        assert_eq!(events[0], encode_keydown(SDL_SCANCODE_GRAVE, 0, 0));
-        assert_eq!(events[1], encode_text_input("exit"));
+        assert_eq!(events[0], encode_key_event(true, SDL_SCANCODE_GRAVE, 0, 0));
+        assert_eq!(events[1], encode_text_input_event("exit"));
         assert_eq!(
             events[2],
-            encode_keydown(SDL_SCANCODE_RETURN, SDLK_RETURN, 0)
+            encode_key_event(true, SDL_SCANCODE_RETURN, SDLK_RETURN, 0)
         );
     }
 
@@ -415,14 +409,14 @@ mod tests {
         assert!(queue.has_ready_event(&path, true));
         let (m1, e1) = queue.poll(&path, true);
         assert_eq!(m1, Vec::<String>::new());
-        assert_eq!(e1, Some(encode_text_input("door574")));
+        assert_eq!(e1, Some(encode_text_input_event("door574")));
         assert!(!path.exists());
 
         let (m2, e2) = queue.poll(&path, true);
         assert_eq!(m2, Vec::<String>::new());
         assert_eq!(
             e2,
-            Some(encode_keydown(SDL_SCANCODE_RETURN, SDLK_RETURN, 0))
+            Some(encode_key_event(true, SDL_SCANCODE_RETURN, SDLK_RETURN, 0))
         );
 
         let (m3, e3) = queue.poll(&path, false);

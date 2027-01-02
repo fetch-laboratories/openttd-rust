@@ -348,99 +348,116 @@ mod tests {
 
     #[test]
     fn parses_send_sync_and_receive_sync_lines() {
+        // Verbatim lines captured from pinned OpenTTD 15.3 with `-d net=9,desync=1`.
+        const REAL_SEND_SYNC: &[u8] =
+            b"[2027-01-02 13:59:54] dbg: [net:9] client[2] SendSync(), frame_counter=45, sync_seed_1=1058554203\n";
+        const REAL_RECV_SYNC: &[u8] =
+            b"[2027-01-02 13:59:54] dbg: [net:9] Client::Receive_SERVER_SYNC(): sync_frame=45, sync_seed_1=1058554203\n";
+        const REAL_RECV_MOVE_SPEC: &[u8] =
+            b"[2027-01-02 14:00:31] dbg: [net:9] Client::Receive_SERVER_MOVE(): client_id=2, company_id=255\n";
+        const REAL_RECV_MOVE_COMP: &[u8] =
+            b"[2027-01-02 14:00:30] dbg: [net:9] Client::Receive_SERVER_MOVE(): client_id=2, company_id=0\n";
+
+        assert_eq!(parse_send_sync(REAL_SEND_SYNC), Some((2, 45)));
         assert_eq!(
-            parse_send_sync(
-                b"[2027-01-02 10:00:00] dbg: [net:9] client[3] SendSync(), frame_counter=42, sync_seed_1=123456\n"
-            ),
-            Some((3, 42))
-        );
-        assert_eq!(parse_send_sync(b"client[3] SendFrame()"), None);
-        assert_eq!(
-            parse_receive_sync(
-                b"dbg: [net:9] Client::Receive_SERVER_SYNC(): sync_frame=99, sync_seed_1=7\n"
-            ),
-            Some(99)
-        );
-        assert_eq!(
-            parse_receive_sync(b"Client::Receive_SERVER_SYNC(): other"),
+            parse_send_sync(&REAL_SEND_SYNC.replace_once_for_test(b"SendSync()", b"SendFrame()")),
             None
         );
+        assert_eq!(parse_receive_sync(REAL_RECV_SYNC), Some(45));
         assert_eq!(
-            parse_sync_probe_move(
-                format!(
-                    "dbg: [net:9] Client::Receive_SERVER_MOVE(): client_id={}, company_id=255\n",
-                    SYNC_PROBE_CLIENT_BASE + 50
-                )
-                .as_bytes()
-            ),
-            Some(50)
-        );
-        assert_eq!(
-            parse_sync_probe_move(
-                b"dbg: [net:9] Client::Receive_SERVER_MOVE(): client_id=10, company_id=255\n"
-            ),
+            parse_receive_sync(&REAL_RECV_SYNC.replace_once_for_test(b"sync_frame=", b"other=")),
             None
         );
-        assert_eq!(
-            parse_sync_probe_move(
-                format!(
-                    "dbg: [net:9] Client::Receive_SERVER_MOVE(): client_id={}, company_id=0\n",
-                    SYNC_PROBE_CLIENT_BASE + 50
-                )
-                .as_bytes()
-            ),
-            None
+
+        let probe_line = REAL_RECV_MOVE_SPEC.replace_once_for_test(
+            b"client_id=2,",
+            format!("client_id={},", SYNC_PROBE_CLIENT_BASE + 45).as_bytes(),
         );
+        assert_eq!(parse_sync_probe_move(&probe_line), Some(45));
+        // Real non-probe client IDs and non-spectator company IDs must not match.
+        assert_eq!(parse_sync_probe_move(REAL_RECV_MOVE_SPEC), None);
+        assert_eq!(parse_sync_probe_move(REAL_RECV_MOVE_COMP), None);
+        let wrong_company = REAL_RECV_MOVE_COMP.replace_once_for_test(
+            b"client_id=2,",
+            format!("client_id={},", SYNC_PROBE_CLIENT_BASE + 45).as_bytes(),
+        );
+        assert_eq!(parse_sync_probe_move(&wrong_company), None);
+    }
+
+    trait ReplaceSliceExt {
+        fn replace_once_for_test(&self, needle: &[u8], replacement: &[u8]) -> Vec<u8>;
+    }
+
+    impl ReplaceSliceExt for [u8] {
+        fn replace_once_for_test(&self, needle: &[u8], replacement: &[u8]) -> Vec<u8> {
+            let pos = find_subslice(self, needle).expect("needle present in captured line");
+            let mut out = Vec::with_capacity(self.len() - needle.len() + replacement.len());
+            out.extend_from_slice(&self[..pos]);
+            out.extend_from_slice(replacement);
+            out.extend_from_slice(&self[pos + needle.len()..]);
+            out
+        }
     }
 
     #[test]
     fn tick_hold_arms_from_flushed_commands_log_and_holds_frames_4_and_9() {
+        // Verbatim `commands-out.log` excerpts captured from OpenTTD loading `padhattan-ridge-2000.sav`.
+        const PAUSED_LOG: &str = concat!(
+            "[2027-01-02 13:59:01] save: 000b26de; 2c; srv.sav\n",
+            "[2027-01-02 13:59:01] cmd: 000b26de; 2c; ff; 00000047; 00000000; 0100 (CmdPause)\n",
+        );
+        const UNPAUSED_LOG: &str = concat!(
+            "[2027-01-02 13:59:01] save: 000b26de; 2c; srv.sav\n",
+            "[2027-01-02 13:59:01] cmd: 000b26de; 2c; ff; 00000047; 00000000; 0100 (CmdPause)\n",
+            "[2027-01-02 13:59:03] cmd: 000b26de; 2c; ff; 00000047; 00000000; 0000 (CmdPause)\n",
+            "[2027-01-02 13:59:03] msg: 000b26de; 2c; \u{200e}*** Game unpaused (manual)\n",
+        );
+
         let dir = temp_dir("tick-hold");
         let flag = dir.join("hold-ticks");
         let log = dir.join("save/autosave/commands-out.log");
         std::fs::write(&flag, b"").expect("touch hold-ticks");
-        std::fs::write(&log, b"msg: still paused (manual)\n").expect("write paused log");
+        std::fs::write(&log, PAUSED_LOG).expect("write paused log");
 
         let mut state = TickHoldState::new();
-        // Paused frame 10: no "Game unpaused" yet -> must not arm or remove hold-ticks.
-        assert_eq!(state.on_send_sync(&dir, 2, 10), None);
-        assert_eq!(state.on_send_sync(&dir, 3, 10), None);
+        // Paused frame 45: no "Game unpaused" yet -> must not arm or remove hold-ticks.
+        assert_eq!(state.on_send_sync(&dir, 2, 45), None);
+        assert_eq!(state.on_send_sync(&dir, 3, 45), None);
         assert!(flag.exists());
 
-        // Frame 11: unpause ran before SendSync and flushed commands-out.log.
-        std::fs::write(&log, b"msg: still paused (manual)\nmsg: Game unpaused\n")
-            .expect("write unpaused log");
-        assert_eq!(state.on_send_sync(&dir, 2, 11), None);
+        // Frame 46: unpause ran before SendSync and flushed commands-out.log.
+        std::fs::write(&log, UNPAUSED_LOG).expect("write unpaused log");
+        assert_eq!(state.on_send_sync(&dir, 2, 46), None);
         assert!(!flag.exists(), "hold-ticks flag removed upon arming");
         // Duplicate client id on same frame must not double-count.
-        assert_eq!(state.on_send_sync(&dir, 2, 11), None);
-        assert_eq!(state.on_send_sync(&dir, 3, 11), None); // live_frames = 1
+        assert_eq!(state.on_send_sync(&dir, 2, 46), None);
+        assert_eq!(state.on_send_sync(&dir, 3, 46), None); // live_frames = 1
 
-        for f in 12..=13 {
+        for f in 47..=48 {
             assert_eq!(state.on_send_sync(&dir, 2, f), None);
             assert_eq!(state.on_send_sync(&dir, 3, f), None);
         }
-        // Frame 14 = live_frames 4 -> tick-1-release.
-        assert_eq!(state.on_send_sync(&dir, 2, 14), None);
+        // Frame 49 = live_frames 4 -> tick-1-release.
+        assert_eq!(state.on_send_sync(&dir, 2, 49), None);
         assert_eq!(
-            state.on_send_sync(&dir, 3, 14),
-            Some((14, dir.join("tick-1-release")))
+            state.on_send_sync(&dir, 3, 49),
+            Some((49, dir.join("tick-1-release")))
         );
 
-        // Frames 15..=18 are flushed (4 frames: H+1..H+4) before hold #2 pauses frame 19 (H+5).
-        for f in 15..=18 {
+        // Frames 50..=53 are flushed (4 frames: H+1..H+4) before hold #2 pauses frame 54 (H+5).
+        for f in 50..=53 {
             assert_eq!(state.on_send_sync(&dir, 2, f), None);
             assert_eq!(state.on_send_sync(&dir, 3, f), None);
         }
-        // Frame 19 = live_frames 9 -> tick-2-release, then disarmed.
-        assert_eq!(state.on_send_sync(&dir, 2, 19), None);
+        // Frame 54 = live_frames 9 -> tick-2-release, then disarmed.
+        assert_eq!(state.on_send_sync(&dir, 2, 54), None);
         assert_eq!(
-            state.on_send_sync(&dir, 3, 19),
-            Some((19, dir.join("tick-2-release")))
+            state.on_send_sync(&dir, 3, 54),
+            Some((54, dir.join("tick-2-release")))
         );
         // Further frames never trigger a 3rd hold.
-        assert_eq!(state.on_send_sync(&dir, 2, 20), None);
-        assert_eq!(state.on_send_sync(&dir, 3, 20), None);
+        assert_eq!(state.on_send_sync(&dir, 2, 55), None);
+        assert_eq!(state.on_send_sync(&dir, 3, 55), None);
 
         let _ = std::fs::remove_dir_all(&dir);
     }

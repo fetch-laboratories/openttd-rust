@@ -3023,14 +3023,23 @@ assert libc.pthread_join(tid, None) == 0
 def emit(line: bytes):
     libc.fwrite(line, 1, len(line), stderr_p)
 
-# Pre-unpause SendSync must not arm holds.
+# Pre-unpause SendSync (captured OpenTTD 15.3 format) must not arm holds.
+REAL_SEND_SYNC = "[2027-01-02 13:59:54] dbg: [net:9] client[2] SendSync(), frame_counter=45, sync_seed_1=1058554203\\n"
 for cid in (2, 3):
-    emit(f"dbg: [net:9] client[{cid}] SendSync(), frame_counter=10, sync_seed_1=1\\n".encode())
-# Now flush Game unpaused into commands-out.log and emit 9 live frames (11..19).
-(HOLD_DIR / "save/autosave/commands-out.log").write_text("msg: Game unpaused\\n")
-for frame in range(11, 20):
+    emit(REAL_SEND_SYNC.replace("client[2]", f"client[{cid}]").encode())
+# Flush real captured OpenTTD commands-out.log unpause entry and emit 9 live frames (46..54).
+(HOLD_DIR / "save/autosave/commands-out.log").write_text(
+    "[2027-01-02 13:59:01] cmd: 000b26de; 2c; ff; 00000047; 00000000; 0100 (CmdPause)\\n"
+    "[2027-01-02 13:59:03] cmd: 000b26de; 2c; ff; 00000047; 00000000; 0000 (CmdPause)\\n"
+    "[2027-01-02 13:59:03] msg: 000b26de; 2c; \\u200e*** Game unpaused (manual)\\n"
+)
+for frame in range(46, 55):
     for cid in (2, 3):
-        emit(f"dbg: [net:9] client[{cid}] SendSync(), frame_counter={frame}, sync_seed_1=1\\n".encode())
+        emit(
+            REAL_SEND_SYNC.replace("client[2]", f"client[{cid}]")
+            .replace("frame_counter=45", f"frame_counter={frame}")
+            .encode()
+        )
 rel.join(5.0)
 assert not rel.is_alive()
 """
@@ -3051,8 +3060,8 @@ assert not rel.is_alive()
             self.assertIn("THREAD506 started ottd:savegame", proc_server.stderr)
             self.assertIn("NET574 save held", proc_server.stderr)
             self.assertIn("NET574 save awaited", proc_server.stderr)
-            self.assertIn("NET574 held 14", proc_server.stderr)
-            self.assertIn("NET574 held 19", proc_server.stderr)
+            self.assertIn("NET574 held 49", proc_server.stderr)
+            self.assertIn("NET574 held 54", proc_server.stderr)
 
             # 2. Client sync turn-completion (ignoring partial probe reads) + SDL console/password/fast-forward.
             cmd_file = root / "sdl-cmd.txt"
@@ -3085,29 +3094,32 @@ def emit(line: bytes):
     libc.fwrite(line, 1, len(line), stderr_p)
 
 tv = struct.pack("ll", 0, 0)
-emit(b"dbg: [net:9] Client::Receive_SERVER_SYNC(): sync_frame=42, sync_seed_1=1\\n")
+# Verbatim lines captured from pinned OpenTTD 15.3 with `-d net=9,desync=1`.
+REAL_RECV_SYNC = "[2027-01-02 13:59:54] dbg: [net:9] Client::Receive_SERVER_SYNC(): sync_frame=45, sync_seed_1=1058554203\\n"
+REAL_RECV_MOVE = "[2027-01-02 14:00:31] dbg: [net:9] Client::Receive_SERVER_MOVE(): client_id=2, company_id=255\\n"
+emit(REAL_RECV_SYNC.encode())
 
-# First select emits NET574 synced 42 and enters WaitProbe(42).
+# First select emits NET574 synced 45 and enters WaitProbe(45).
 r1, w1 = fdset(True), fdset(True)
 assert libc.select(fd + 1, ctypes.byref(r1), ctypes.byref(w1), None, tv) >= 1
 # Deliver only 1 byte of the probe packet across two select() turns (short TCP read):
-# must NOT emit NET574 confirmed 42 before the complete probe sentinel is handled.
+# must NOT emit NET574 confirmed 45 before the complete probe sentinel is handled.
 b.sendall(b"\\x05")
 r2, w2 = fdset(True), fdset(True)
 assert libc.select(fd + 1, ctypes.byref(r2), ctypes.byref(w2), None, tv) >= 1
 assert a.recv(1) == b"\\x05"
 r3, w3 = fdset(True), fdset(True)
 assert libc.select(fd + 1, ctypes.byref(r3), ctypes.byref(w3), None, tv) >= 1
-# Send remaining bytes and run Receive_SERVER_MOVE sentinel for wrong tag (41): still not confirmed.
+# Send remaining bytes and run Receive_SERVER_MOVE sentinel for wrong tag (44): still not confirmed.
 b.sendall(b"rest")
 assert a.recv(4) == b"rest"
-emit(f"dbg: [net:9] Client::Receive_SERVER_MOVE(): client_id={0x57400000 | 41}, company_id=255\\n".encode())
+emit(REAL_RECV_MOVE.replace("client_id=2", f"client_id={0x57400000 | 44}").encode())
 r4, w4 = fdset(True), fdset(True)
 assert libc.select(fd + 1, ctypes.byref(r4), ctypes.byref(w4), None, tv) >= 1
 emit(b"PROBE_PARTIAL_DONE\\n")
-# Complete probe FRAME(43) + sentinel SERVER_MOVE(0x5740002a, 255) handled on game thread.
-emit(f"dbg: [net:9] Client::Receive_SERVER_MOVE(): client_id={0x57400000 | 42}, company_id=255\\n".encode())
-# Next game-thread select after GameLoop(43) emits NET574 confirmed 42.
+# Complete probe FRAME(46) + sentinel SERVER_MOVE(0x5740002d, 255) handled on game thread.
+emit(REAL_RECV_MOVE.replace("client_id=2", f"client_id={0x57400000 | 45}").encode())
+# Next game-thread select after GameLoop(46) emits NET574 confirmed 45.
 r5, w5 = fdset(True), fdset(True)
 assert libc.select(fd + 1, ctypes.byref(r5), ctypes.byref(w5), None, tv) >= 1
 a.close()
@@ -3157,11 +3169,11 @@ print(json.dumps({"types": types, "pw_types": pw_types}))
                 timeout=15,
                 check=True,
             )
-            self.assertEqual(proc_client.stderr.count("NET574 synced 42"), 1)
-            self.assertEqual(proc_client.stderr.count("NET574 confirmed 42"), 1)
+            self.assertEqual(proc_client.stderr.count("NET574 synced 45"), 1)
+            self.assertEqual(proc_client.stderr.count("NET574 confirmed 45"), 1)
             self.assertLess(
                 proc_client.stderr.index("PROBE_PARTIAL_DONE"),
-                proc_client.stderr.index("NET574 confirmed 42"),
+                proc_client.stderr.index("NET574 confirmed 45"),
             )
             self.assertIn("NET574 action 1", proc_client.stderr)
             self.assertIn("NET574 action 2", proc_client.stderr)
