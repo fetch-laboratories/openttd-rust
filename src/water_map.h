@@ -139,16 +139,6 @@ inline bool IsSea(Tile t)
 }
 
 /**
- * Is it a water tile with plain water?
- * @param t Tile to query.
- * @return \c true if it is a plain water tile.
- */
-inline bool IsWaterTile(Tile t)
-{
-	return IsTileType(t, MP_WATER) && IsWater(t);
-}
-
-/**
  * Is it a coast tile?
  * @param t Water tile to query.
  * @return \c true if it is a sea water tile.
@@ -200,27 +190,6 @@ inline void SetDockingTile(Tile t, bool b)
 {
 	assert(IsTileType(t, MP_WATER) || IsTileType(t, MP_RAILWAY) || IsTileType(t, MP_STATION) || IsTileType(t, MP_TUNNELBRIDGE));
 	AssignBit(t.m1(), 7, b);
-}
-
-
-/**
- * Helper function to make a coast tile.
- * @param t The tile to change into water
- */
-inline void MakeShore(Tile t)
-{
-	SetTileType(t, MP_WATER);
-	SetTileOwner(t, OWNER_WATER);
-	SetWaterClass(t, WaterClass::Sea);
-	SetDockingTile(t, false);
-	t.m2() = 0;
-	t.m3() = 0;
-	t.m4() = 0;
-	t.m5() = 0;
-	SetWaterTileType(t, WaterTileType::Coast);
-	SB(t.m6(), 2, 6, 0);
-	t.m7() = 0;
-	t.m8() = 0;
 }
 
 /**

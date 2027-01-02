@@ -17,17 +17,17 @@ use openttd_kernels::gui_api::{
     CargoSuffix, CargoSuffixInOut, CargoSuffixType, CmdBuildIndustry, CommandCallback, CompanyRef,
     Dimension, Fill, GUIBadgeClasses, HighLightStyle, IndustryAvailabilityCallType,
     IndustrySpecRef, IndustryTexts, IntervalTimer, NWidgetPart, PAL_NONE, PC_BLACK, PC_WHITE,
-    Point, PostedCommand, QueryCallback, QueryCallbackProc, Rect, RustWindowDesc,
-    SPR_CURSOR_INDUSTRY, SZSP_HORIZONTAL, TextStyle, WidgetID, WidgetSize, WidgetType, WindowCell,
-    WindowClass, WindowDefaultFlag, WindowDefaultFlags, WindowHandler, WindowNumber,
-    WindowPosition, WindowRef, append_get_string, append_list_separator,
-    bring_window_to_front_by_id, build_industry_in_editor, callback_window, cargo_spec_get,
-    create_many_random_industries, draw_string_in, draw_string_multi_line, game_mode,
-    get_encoded_string, get_height, get_industry_probability_callback, get_industry_type_count,
-    get_param_max_digits, get_string, get_string_bounding_box, get_string_id_bounding_box,
-    gfx_fill_rect, handle_place_push_button, interactive_random, interactive_random_range,
-    local_company, maxdim, new_window, remove_all_industries, reset_object_to_place,
-    settings_client, settings_game, sorted_industry_types, widget_dimensions,
+    Point, PostedCommand, QueryCallback, Rect, RustWindowDesc, SPR_CURSOR_INDUSTRY,
+    SZSP_HORIZONTAL, TextStyle, WidgetID, WidgetSize, WidgetType, WindowCell, WindowClass,
+    WindowDefaultFlag, WindowDefaultFlags, WindowHandler, WindowNumber, WindowPosition, WindowRef,
+    append_get_string, append_list_separator, bring_window_to_front_by_id,
+    build_industry_in_editor, callback_window, cargo_spec_get, create_many_random_industries,
+    draw_string_in, draw_string_multi_line, game_mode, get_encoded_string, get_height,
+    get_industry_probability_callback, get_industry_type_count, get_param_max_digits, get_string,
+    get_string_bounding_box, get_string_id_bounding_box, gfx_fill_rect, handle_place_push_button,
+    interactive_random, interactive_random_range, local_company, maxdim, new_window,
+    remove_all_industries, reset_object_to_place, settings_client, settings_game,
+    sorted_industry_types, widget_dimensions,
 };
 use openttd_kernels::industry_type::IndustryType;
 use openttd_kernels::language::current_text_dir;
@@ -549,7 +549,7 @@ impl WindowHandler for BuildIndustryWindow {
                 get_encoded_string(caption, &[]),
                 get_encoded_string(message, &[]),
                 None,
-                Some(QueryCallbackProc::Rust(callback)),
+                Some(callback),
                 false,
             );
         };

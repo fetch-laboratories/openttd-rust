@@ -1,5 +1,5 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
-//! `error_func.h`: fatal errors, with `UserErrorI` and `FatalErrorI` of `openttd.cpp`.
+//! `error_func.h`: fatal errors, with `FatalErrorI` of `openttd.cpp`.
 //!
 //! An error can come on any thread and before `main`, from the constructor of another static, when
 //! C++ has not bound its tables yet. There is no video driver then, so none is asked.
@@ -38,17 +38,6 @@ fn fatal_error_bytes(message: &[u8]) -> ! {
     /* Set the error message for the crash log and then invoke it. */
     crate::crashlog::set_error_message(message.to_vec());
     abort()
-}
-
-/// [`user_error`] for `UserErrorI`.
-///
-/// # Safety
-/// `message` views live bytes.
-#[expect(unsafe_code, reason = "an export over the caller's live bytes")]
-#[unsafe(no_mangle)]
-unsafe extern "C" fn openttd_rust_user_error(message: ByteSpan) -> ! {
-    // SAFETY: This function's contract.
-    user_error(unsafe { message.bytes() })
 }
 
 /// [`fatal_error`] for `FatalErrorI`.

@@ -39,7 +39,7 @@ use crate::table::strings::{
     STR_MESSAGE_SCREENSHOT_SUCCESSFULLY, STR_WARNING_SCREENSHOT_SIZE_CAPTION,
     STR_WARNING_SCREENSHOT_SIZE_MESSAGE,
 };
-use crate::textbuf_gui::{QueryCallback, QueryCallbackProc, show_query};
+use crate::textbuf_gui::{QueryCallback, show_query};
 use crate::tile_type::TILE_SIZE;
 use crate::vehicle_type::VehicleID;
 use crate::viewport::viewport_do_draw;
@@ -580,8 +580,13 @@ pub fn make_screenshot_with_confirm(t: ScreenshotType) {
                 StringParameterData::Integer(height),
             ],
         );
-        let callback = QueryCallbackProc::Rust(&SCREENSHOT_CONFIRMATION_CALLBACK);
-        show_query(caption, message, None, Some(callback), false);
+        show_query(
+            caption,
+            message,
+            None,
+            Some(&SCREENSHOT_CONFIRMATION_CALLBACK),
+            false,
+        );
     } else {
         // Less than 64M pixels, just do it
         make_screenshot(t, b"", 0, 0);

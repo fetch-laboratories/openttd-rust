@@ -142,16 +142,6 @@ crate::abi::shared_records! {
         /// interval is dynamically determined.
         pub interval: i32,
     }
-    /// The two parameters of `IntSettingDesc::GetValueParams`.
-    #[derive(Debug)]
-    "OpenTTDSettingValueParams" ["setting_value_params"] => pub struct SettingValueParams {
-        /// The string that describes the value.
-        pub str: StringID => "StringID",
-        /// The number in the string.
-        pub value: i32,
-        /// Whether there is a number.
-        pub has_value: bool,
-    }
     /// The members of `WindowDesc` that the rows of `window_settings.ini` address.
     #[derive(Debug)]
     #[expect(

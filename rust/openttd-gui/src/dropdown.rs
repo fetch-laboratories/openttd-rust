@@ -603,25 +603,6 @@ pub(crate) fn show_drop_down_menu(
     }
 }
 
-/// `ShowDropDownList`.
-///
-/// # Safety
-/// `w` is a live window, and `items` the list that it gives up.
-#[expect(unsafe_code, reason = "a C ABI export that takes over items")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_show_drop_down_list(
-    w: *mut WindowRecord,
-    items: *const NativeItems,
-    selected: i32,
-    button: WidgetID,
-    width: u32,
-    options: DropDownOptions,
-) {
-    // SAFETY: This function's contract.
-    let list = unsafe { DropDownList::from_native(&*items) };
-    show_drop_down_list(WindowRef::new(w), list, selected, button, width, options);
-}
-
 /// `ShowDropDownListAt`.
 ///
 /// # Safety

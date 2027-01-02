@@ -92,10 +92,7 @@ static SEARCHPATHS: GameState<[Vec<u8>; Searchpath::NUM_SEARCHPATHS]> =
 #[expect(unsafe_code, reason = "a static C++ reads by its symbol")]
 static VALID_SEARCHPATHS: GameState<NativeVec<Searchpath>> = GameState::new(NativeVec::new());
 
-/// `_personal_dir`: custom directory for personal settings, saves, newgrf, etc. C++ reads it in
-/// place, a crash handler included.
-#[unsafe(export_name = "_personal_dir")]
-#[expect(unsafe_code, reason = "a static C++ reads by its symbol")]
+/// `_personal_dir`: custom directory for personal settings, saves, newgrf, etc.
 static PERSONAL_DIR: GameState<NativeVec<u8>> = GameState::new(NativeVec::new());
 
 /// `_personal_dir`.

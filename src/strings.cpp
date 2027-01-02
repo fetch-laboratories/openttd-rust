@@ -8,7 +8,6 @@
 /** @file strings.cpp Handling of translated strings. */
 
 #include "stdafx.h"
-#include "error_func.h"
 #include "strings_func.h"
 #include "language.h"
 
@@ -20,8 +19,6 @@
 #include "rust/string_services.h"
 #include "rust/strings_ffi.h"
 #include "safeguards.h"
-
-extern "C" RustVector<uint8_t> _config_language_file; ///< The file (name) stored in the configuration: Rust's static (strings.rs).
 
 /**
  * Encode a string with no parameters into an encoded string.
@@ -188,22 +185,6 @@ bool ReadLanguagePack(const LanguageMetadata *lang)
 }
 
 /**
- * Determine the current charset based on the environment
- * First check some default values, after this one we passed ourselves
- * and if none exist return the value for $LANG
- * @param param environment variable to check conditionally if default ones are not
- *        set. Pass nullptr if you don't want additional checks.
- * @return return string containing current charset, or nullptr if not-determinable
- */
-std::optional<std::string> GetCurrentLocale(const char *param)
-{
-	std::string locale;
-	auto assign = [](void *target, const uint8_t *bytes, size_t length) noexcept { static_cast<std::string *>(target)->assign(reinterpret_cast<const char *>(bytes), length); };
-	if (openttd_rust_get_current_locale(param, assign, &locale) == 0) return std::nullopt;
-	return locale;
-}
-
-/**
  * Get the language with the given NewGRF language ID.
  * @param newgrflangid NewGRF languages ID to check.
  * @return The language's metadata, or nullptr if it is not known.
@@ -211,21 +192,6 @@ std::optional<std::string> GetCurrentLocale(const char *param)
 const LanguageMetadata *GetLanguage(uint8_t newgrflangid)
 {
 	return openttd_rust_get_language(newgrflangid);
-}
-
-/**
- * Make a list of the available language packs. Put the data in
- * #_languages list.
- */
-void InitializeLanguagePacks()
-{
-	/* Acquire the locale of the current system */
-	auto locale = GetCurrentLocale("LC_MESSAGES");
-
-	const LanguageMetadata *chosen_language = openttd_rust_choose_language(RustByteSpan(RustBytesView(_config_language_file)), locale.has_value() ? RustByteSpan(*locale) : OpenTTDByteSpan{});
-	if (chosen_language == nullptr) UserError("No available language packs (invalid versions?)");
-
-	if (!ReadLanguagePack(chosen_language)) UserError("Can't read language pack '{}'", RustBytesView(chosen_language->file));
 }
 
 /**

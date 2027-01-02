@@ -533,6 +533,9 @@ function ProbeRoadBridge(who) {
 		return "end-road=" + Num(ApiRoad.IsRoadTile(b + 7 * sx)) + " start-road=" + Num(ApiRoad.IsRoadTile(b)) + " end-connected=" + Num(ApiRoad.AreRoadTilesConnected(b + 7 * sx, b + 6 * sx)) + " start-connected=" + Num(ApiRoad.AreRoadTilesConnected(b, b + sx));
 	};
 	Record(who, "bridge-road-approach-before", approach());
+	foreach (bt in [255, 256, 0xFFFFFFFF]) {
+		Command(who, "bridge-invalid-" + bt, function() : (b, sx, bt) { return ApiBridge.BuildBridge(1, bt, b + sx, b + 6 * sx); });
+	}
 	Command(who, "bridge-road-open", function() : (b, sx) { return ApiBridge.BuildBridge(1, 0, b + sx, b + 6 * sx); });
 	Record(who, "bridge-road-approach", approach());
 }

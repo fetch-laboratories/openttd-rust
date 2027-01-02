@@ -802,26 +802,6 @@ pub extern "C" fn openttd_rust_base_media_get_set(kind: BaseSetKind, index: i32)
     of_kind!(kind, |media| media.get_set(index).cast())
 }
 
-/// `BaseMedia::GetUsedSet`: the record of the kind's set, or null.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "export")]
-pub extern "C" fn openttd_rust_base_media_get_used_set(kind: BaseSetKind) -> *const BaseSet {
-    of_kind!(kind, |media| media.get_used_set().cast())
-}
-
-/// `BaseMedia::SetSet`; `set` is null or a set of the kind's list.
-///
-/// # Safety
-/// `set` is null or came from one of these exports for the same kind.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "export over the caller's set")]
-pub unsafe extern "C" fn openttd_rust_base_media_set_set(
-    kind: BaseSetKind,
-    set: *const BaseSet,
-) -> u8 {
-    u8::from(of_kind!(kind, |media| media.set_set(set.cast())))
-}
-
 /// `BaseMedia::TryGetBaseSetFile`: check whether there's an available base set matching some
 /// information, its checksum included. Returns the filename of the first file of the base set,
 /// which lives as long as the process.

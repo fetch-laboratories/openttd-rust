@@ -55,7 +55,6 @@
 #include "rust/cargo_payment_table.h"
 #include "rust/company_adapter.h"
 #include "rust/presentation_services.h"
-#include "rust/tile_owner_services.h"
 #include "rust/vehicle_services.h"
 #include "rust/company_services.h"
 #include "rust/industry_resolver_ffi.h"
@@ -83,20 +82,6 @@ Prices &GetRustPrices()
 	static Money *prices = new (openttd_rust_economy_prices()) Prices{};
 	return *reinterpret_cast<Prices *>(prices);
 }
-
-/**
- * Change the ownership of all the items of a company.
- * @param old_owner The company that gets removed.
- * @param new_owner The company to merge to, or INVALID_OWNER to remove the company.
- */
-void ChangeOwnershipOfCompanyItems(Owner old_owner, Owner new_owner)
-{
-	RustTileOwnerContext ownership;
-	openttd_rust_company_change_ownership(&GetRustCompanyServices(), &ownership.view, old_owner.base(), new_owner.base());
-}
-
-
-
 
 /**
  * Determine a certain price

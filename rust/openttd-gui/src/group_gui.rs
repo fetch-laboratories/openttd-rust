@@ -38,10 +38,10 @@ use openttd_kernels::gui_api::{
     CmdAlterGroup, CmdCreateGroup, CmdDeleteGroup, CmdRemoveAllVehiclesGroup, CmdSetGroupFlag,
     ColourShade, CommandCallback, Dimension, DropDownOptions, EngineImageType, Fill, GUIList,
     GroupFlag, GroupRef, HighLightStyle, NWidContainerFlag, NWidContainerFlags, NWidgetPart,
-    PAL_NONE, PALETTE_CRASH, Point, PostedCommand, QueryCallback, QueryCallbackProc,
-    QueryStringFlag, QueryStringFlags, Rect, RectPadding, RustWindowDesc, SPR_CIRCLE_FOLDED,
-    SPR_CIRCLE_UNFOLDED, SPR_CURSOR_MOUSE, SPR_FLAG_VEH_RUNNING, SPR_FLAG_VEH_STOPPED,
-    SPR_GROUP_CREATE_TRAIN, SPR_GROUP_DELETE_TRAIN, SPR_GROUP_LIVERY_TRAIN, SPR_GROUP_RENAME_TRAIN,
+    PAL_NONE, PALETTE_CRASH, Point, PostedCommand, QueryCallback, QueryStringFlag,
+    QueryStringFlags, Rect, RectPadding, RustWindowDesc, SPR_CIRCLE_FOLDED, SPR_CIRCLE_UNFOLDED,
+    SPR_CURSOR_MOUSE, SPR_FLAG_VEH_RUNNING, SPR_FLAG_VEH_STOPPED, SPR_GROUP_CREATE_TRAIN,
+    SPR_GROUP_DELETE_TRAIN, SPR_GROUP_LIVERY_TRAIN, SPR_GROUP_RENAME_TRAIN,
     SPR_GROUP_REPLACE_ACTIVE, SPR_GROUP_REPLACE_OFF_TRAIN, SPR_GROUP_REPLACE_ON_TRAIN,
     SPR_GROUP_REPLACE_PROTECT, SPR_PROFIT_LOT, SPR_PROFIT_NA, SPR_PROFIT_NEGATIVE, SPR_PROFIT_SOME,
     SpecialMouseMode, TextStyle, VehicleID, VehicleRef, VehicleType, WidgetDimensions, WidgetID,
@@ -1580,7 +1580,7 @@ impl WindowHandler for VehicleGroupWindow {
                     get_encoded_string(STR_QUERY_GROUP_DELETE_CAPTION, &[]),
                     get_encoded_string(STR_GROUP_DELETE_QUERY_TEXT, &[]),
                     Some(w),
-                    Some(QueryCallbackProc::Rust(&DELETE_GROUP_CALLBACK)),
+                    Some(&DELETE_GROUP_CALLBACK),
                     false,
                 );
             }

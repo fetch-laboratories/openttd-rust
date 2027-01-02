@@ -15,16 +15,6 @@
 #include "direction_type.h"
 #include "company_type.h"
 
-/**
- * Maps a Track to the bits that store the status of the two signals that can
- * be present on the given track.
- */
-inline uint8_t SignalOnTrack(Track track)
-{
-	extern const uint8_t _signal_on_track[TRACK_END];
-	return _signal_on_track[track];
-}
-
 void UpdateSignalsInBuffer();
 
 #endif /* SIGNAL_FUNC_H */

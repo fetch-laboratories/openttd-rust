@@ -22,8 +22,8 @@ use openttd_kernels::gui_api::{
     GENERATION_CLASS_TABLE, GenerateLandscapeWindowMode, HeightmapRotation, IndustryDensity,
     LandscapeGenerator, MAP_HEIGHT_LIMIT_AUTO_MINIMUM, MAX_MAP_SIZE, MAX_MAP_SIZE_BITS,
     MIN_MAP_SIZE_BITS, NWidContainerFlag, NWidContainerFlags, NWidgetPart, PAL_NONE, Point,
-    QueryCallback, QueryCallbackProc, QueryStringFlag, QueryStringFlags, Rect, RustWindowDesc,
-    SPR_ARROW_DOWN, SPR_ARROW_UP, SPR_CURSOR_ZZZ, SPR_SELECT_SUB_ARCTIC, SPR_SELECT_SUB_TROPICAL,
+    QueryCallback, QueryStringFlag, QueryStringFlags, Rect, RustWindowDesc, SPR_ARROW_DOWN,
+    SPR_ARROW_UP, SPR_CURSOR_ZZZ, SPR_SELECT_SUB_ARCTIC, SPR_SELECT_SUB_TROPICAL,
     SPR_SELECT_TEMPERATE, SPR_SELECT_TOYLAND, TextStyle, WidgetDimensions, WidgetID, WidgetSize,
     WidgetType, WindowCell, WindowClass, WindowDefaultFlag, WindowDefaultFlags, WindowFlag,
     WindowHandler, WindowNumber, WindowNumberEnum, WindowPosition, WindowRef,
@@ -726,7 +726,7 @@ impl GenerateLandscapeWindow {
                 get_encoded_string(STR_WARNING_HEIGHTMAP_SCALE_CAPTION, &[]),
                 get_encoded_string(STR_WARNING_HEIGHTMAP_SCALE_MESSAGE, &[]),
                 Some(w),
-                Some(QueryCallbackProc::Rust(&LANDSCAPE_GENERATION_CALLBACK)),
+                Some(&LANDSCAPE_GENERATION_CALLBACK),
                 false,
             );
         } else {
@@ -2051,7 +2051,7 @@ impl WindowHandler for GenerateProgressWindow {
                 get_encoded_string(STR_GENERATION_ABORT_CAPTION, &[]),
                 get_encoded_string(STR_GENERATION_ABORT_MESSAGE, &[]),
                 Some(w),
-                Some(QueryCallbackProc::Rust(&ABORT_GENERATING_WORLD_CALLBACK)),
+                Some(&ABORT_GENERATING_WORLD_CALLBACK),
                 false,
             );
         }

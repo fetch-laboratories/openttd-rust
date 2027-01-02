@@ -24,17 +24,6 @@ inline bool IsValidDiagDirection(DiagDirection d)
 }
 
 /**
- * Checks if an integer value is a valid Axis
- *
- * @param d The value to check
- * @return True if the value belongs to an Axis, else false
- */
-inline bool IsValidAxis(Axis d)
-{
-	return d < AXIS_END;
-}
-
-/**
  * Returns the reverse direction of the given DiagDirection
  *
  * @param d The DiagDirection to get the reverse from
@@ -45,21 +34,5 @@ inline DiagDirection ReverseDiagDir(DiagDirection d)
 	assert(IsValidDiagDirection(d));
 	return (DiagDirection)(2 ^ d);
 }
-
-/**
- * Select the other axis as provided.
- *
- * This is basically the not-operator for the axis.
- *
- * @param a The given axis
- * @return The other axis
- */
-inline Axis OtherAxis(Axis a)
-{
-	assert(IsValidAxis(a));
-	return (Axis)(a ^ 1);
-}
-
-
 
 #endif /* DIRECTION_FUNC_H */

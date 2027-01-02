@@ -16,7 +16,6 @@
 #include "viewport_func.h"
 #include "command_func.h"
 #include "town.h"
-#include "cheat_type.h"
 #include "company_base.h"
 #include "genworld.h"
 #include "tree_map.h"

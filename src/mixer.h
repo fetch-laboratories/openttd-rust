@@ -18,7 +18,7 @@
  */
 typedef void(*MxStreamCallback)(int16_t *buffer, size_t samples);
 
-/* The mixer is Rust's (mixer.rs). These calls serve the sound and music drivers and the volume sliders (#1448). */
+/* The mixer is Rust's (mixer.rs). These calls serve the sound console (#1777). */
 extern "C" {
 	void openttd_rust_mx_initialize(uint32_t rate);
 	void openttd_rust_mx_mix_samples(void *buffer, uint32_t samples);

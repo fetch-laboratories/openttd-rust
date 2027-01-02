@@ -81,7 +81,6 @@ const OpenTTDWaterGroundServices &GetRustWaterGroundServices() noexcept
 		.rail_commands = &GetRustRailCommandServices(),
 		.road = &GetRustRoadLeaves(),
 		.train = &GetTrainServices(),
-		.water_regions = openttd_rust_water_regions,
 	};
 	return services;
 }

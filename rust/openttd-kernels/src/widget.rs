@@ -685,8 +685,8 @@ impl WidgetRef {
     /// The methods of a class of a window file.
     #[expect(unsafe_code, reason = "borrows a table of the process")]
     fn custom_table(self) -> Option<&'static CustomWidget> {
-        // SAFETY: `NWidgetCustom` or `make_custom_widget` stored the address of a static table; any other
-        // widget has null.
+        // SAFETY: `make_custom_widget` stored the address of a static table; any other widget has
+        // null.
         unsafe { self.custom().as_ref() }
     }
 }

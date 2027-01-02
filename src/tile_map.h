@@ -168,19 +168,6 @@ inline void SetTileOwner(Tile tile, Owner owner)
 }
 
 /**
- * Set the tropic zone
- * @param tile the tile to set the zone of
- * @param type the new type
- * @pre tile < Map::Size()
- */
-inline void SetTropicZone(Tile tile, TropicZone type)
-{
-	assert(tile < Map::Size());
-	assert(!IsTileType(tile, MP_VOID) || type == TROPICZONE_NORMAL);
-	SB(tile.type(), 0, 2, type);
-}
-
-/**
  * Get the tropic zone
  * @param tile the tile to get the zone of
  * @pre tile < Map::Size()

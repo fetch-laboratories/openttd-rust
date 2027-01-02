@@ -12,7 +12,6 @@
 #include "console_internal.h"
 #include "error_func.h"
 #include "fileio_func.h"
-#include "gui.h"
 #include "newgrf.h"
 #include "strings_func.h"
 #include "vehicle_func.h"
@@ -29,16 +28,6 @@
 
 /** The commands are Rust's (console_cmds.rs). The harness wraps this function to add its own; that takes a call from another object. */
 void IConsoleStdLibRegister() {}
-
-/**
- * Error handling for fatal user errors.
- * @param str the string to print.
- * @note Does NEVER return.
- */
-void UserErrorI(const std::string &str)
-{
-	openttd_rust_user_error(RustByteSpan(str));
-}
 
 /**
  * Error handling for fatal non-user errors.
@@ -106,7 +95,6 @@ static const OpenTTDStartupServices _rust_startup_services{
 	.allow_invalid_signature = false,
 #endif
 	.clean_pools = [](uint8_t pt) noexcept { PoolBase::Clean(PoolTypes{pt}); },
-	.initialize_language_packs = []() noexcept { InitializeLanguagePacks(); },
 	.path_setup = &_rust_path_setup,
 };
 [[maybe_unused]] static const bool _rust_startup_bound = (openttd_rust_startup_bind(&_rust_startup_services), true);

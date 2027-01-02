@@ -45,17 +45,12 @@ class BaseMedia {
 	}
 
 public:
-	/** Set the set to be used, or the best one for \c nullptr; true if it could be loaded. */
-	static bool SetSet(const Tbase_set *set) { return openttd_rust_base_media_set_set(to_underlying(KIND), set == nullptr ? nullptr : &set->base) != 0; }
-
 	/** Count the number of available sets. */
 	static int GetNumSets() { return openttd_rust_base_media_get_num_sets(to_underlying(KIND)); }
 	/** Get the index of the currently active set. */
 	static int GetIndexOfUsedSet() { return openttd_rust_base_media_get_index_of_used_set(to_underlying(KIND)); }
 	/** Get the set at the specified index. */
 	static const Tbase_set *GetSet(int index) { return FromRecord(openttd_rust_base_media_get_set(to_underlying(KIND), index)); }
-	/** Return the used set. */
-	static const Tbase_set *GetUsedSet() { return FromRecord(openttd_rust_base_media_get_used_set(to_underlying(KIND))); }
 };
 
 #endif /* BASE_MEDIA_BASE_H */
