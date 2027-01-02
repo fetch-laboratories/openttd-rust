@@ -1356,7 +1356,10 @@ pub(crate) fn alter_vehicle_list_order(engine: EngineID, target: u16) {
 }
 
 #[cfg(test)]
-#[allow(unsafe_code, reason = "reads and clears the serialized loader's static in tests")]
+#[expect(
+    unsafe_code,
+    reason = "reads and clears the serialized loader's static in tests"
+)]
 pub(crate) fn take_list_order_changes() -> Vec<(EngineID, u16)> {
     // SAFETY: Tests run serialized (`--test-threads 1`).
     unsafe { &mut *LIST_ORDER_CHANGES.get() }

@@ -633,7 +633,7 @@ fn a_company_s_types_follow_its_engines() {
 }
 
 /// `StartupOneEngine`'s phase-2 duration keeps the full `Calendar::Year` domain beyond byte-sized
-/// NewGRF inputs (year 511 -> `511 * 12 - 96 = 6036 > 5000`) and clamps negative results to 0.
+/// `NewGRF` inputs (year 511 -> `511 * 12 - 96 = 6036 > 5000`) and clamps negative results to 0.
 #[test]
 fn phase_2_duration_preserves_calendar_year_domain() {
     assert_eq!(phase_2_duration(0, CalendarYear::from_base(511)), 6036);

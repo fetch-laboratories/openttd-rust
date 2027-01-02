@@ -541,12 +541,8 @@ def _type_table(key: int, names: Sequence[bytes]) -> bytes:
     return _type_prop(8, 0, len(names), key, b"".join(names))
 
 
-def _type_listing(
-    feature: int, first: int, key: int, names: Sequence[bytes]
-) -> bytes:
-    return _type_prop(
-        feature, first, 1, key, bytes((len(names),)) + b"".join(names)
-    )
+def _type_listing(feature: int, first: int, key: int, names: Sequence[bytes]) -> bytes:
+    return _type_prop(feature, first, 1, key, bytes((len(names),)) + b"".join(names))
 
 
 def _type_container(name: str, grfid: bytes, actions: Sequence[bytes]) -> bytes:
@@ -811,9 +807,7 @@ def _engine_ids_by_key(save: Path) -> dict[tuple[int, int, int], int]:
     }
 
 
-def _check_loading_phase1(
-    runs: dict[str, core.Run], save: Path
-) -> tuple[int, int]:
+def _check_loading_phase1(runs: dict[str, core.Run], save: Path) -> tuple[int, int]:
     grf_lines = _sanitize_grf_log(runs["reference"])
     for bad in ("trunc-mask.grf", "trunc-badges.grf", "trunc-order.grf"):
         if not any(
@@ -831,7 +825,9 @@ def _check_loading_phase1(
     for forbidden in (3, 4):
         if GRFID_OWNER_BASE + forbidden in grfids1:
             raise RuntimeError(f"EIDS unexpectedly allocated owner470-{forbidden}")
-    overridden = int(engn1[eids1[(GRFID_OWNER_BASE + 1, 0, 300)]]["reliability_spd_dec"])
+    overridden = int(
+        engn1[eids1[(GRFID_OWNER_BASE + 1, 0, 300)]]["reliability_spd_dec"]
+    )
     unoverridden = int(
         engn1[eids1[(GRFID_OWNER_BASE + 2, 0, 300)]]["reliability_spd_dec"]
     )
@@ -845,9 +841,7 @@ def _check_loading_phase1(
     return overridden, unoverridden
 
 
-def _check_climate_cargotypes(
-    scenario: Scenario, runner: _PairRunner
-) -> list[str]:
+def _check_climate_cargotypes(scenario: Scenario, runner: _PairRunner) -> list[str]:
     climate_markers = {
         "temperate": "COAL",
         "arctic": "FOOD",
@@ -877,9 +871,7 @@ def _check_climate_cargotypes(
     return list(climate_markers)
 
 
-def _prepare_loading_reload(
-    scenario: Scenario, runner: _PairRunner
-) -> Scenario:
+def _prepare_loading_reload(scenario: Scenario, runner: _PairRunner) -> Scenario:
     grfs = loading_grf_files(include_truncated=True)
     active_cfg = {name: "" for name in grfs if name != "owner470-4.grf"}
     phase1_spec = {

@@ -257,8 +257,8 @@ fn callback_mask_partial_range_updates_first_and_leaves_second_untouched() {
     for e in [first_ref, second_ref] {
         results.push(read_callback_mask_byte(e.info(), 0, &mut buf));
     }
-    assert!(results[0].is_ok());
-    assert!(results[1].is_err());
+    assert_eq!(results[0].ok(), Some(()));
+    assert_eq!(results[1].ok(), None);
     assert_eq!(buf.remaining(), 0);
     assert_eq!(
         first_ref.info().callback_mask(),
@@ -284,7 +284,7 @@ fn decode_train_speed_maps_ffff_sentinel_to_zero() {
     let short = [0xFF_u8];
     // SAFETY: `short` outlives `buf`.
     let mut buf = unsafe { ByteReader::new(short.as_ptr(), short.len()) };
-    assert!(decode_train_speed(&mut buf).is_err());
+    assert_eq!(decode_train_speed(&mut buf).ok(), None);
     assert_eq!(buf.remaining(), 1);
 }
 
@@ -300,8 +300,8 @@ fn read_list_position_change_partial_range_enqueues_first_and_fails_on_second() 
     let mut buf = unsafe { ByteReader::new(bytes.as_ptr(), bytes.len()) };
     let first = EngineID::from_base(10);
     let second = EngineID::from_base(11);
-    assert!(read_list_position_change(first, &mut buf).is_ok());
-    assert!(read_list_position_change(second, &mut buf).is_err());
+    assert_eq!(read_list_position_change(first, &mut buf).ok(), Some(()));
+    assert_eq!(read_list_position_change(second, &mut buf).ok(), None);
     assert_eq!(buf.remaining(), 0);
     assert_eq!(
         crate::engine_loading::take_list_order_changes(),

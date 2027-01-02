@@ -1063,8 +1063,9 @@ mod tests {
         file.grf_version = 8;
 
         let reserve = |file: &mut GRFFile, first: u32, last: u32, prop: i32, bytes: &[u8]| {
-            // SAFETY: `file` and `bytes` outlive the call.
+            // SAFETY: `file` outlives `handle`.
             let handle = unsafe { GRFFileRef::of(&crate::test_tables::SHARED, &raw const *file) };
+            // SAFETY: `bytes` outlives `buf`.
             let mut buf = unsafe { ByteReader::new(bytes.as_ptr(), bytes.len()) };
             let res = cargo_reserve_info(handle, first, last, prop, &mut buf);
             (res, buf.remaining())
@@ -1121,7 +1122,7 @@ mod tests {
 
         let part_label = CargoLabel::from_base(u32::from_be_bytes(*b"PART"));
         let (res, _) = reserve(&mut file, 25, 27, 0x17, b"PART\0");
-        assert!(res.is_err());
+        assert_eq!(res.ok(), None);
         assert_eq!(cargo_spec_get(CargoType::from_base(25)).label(), part_label);
         assert_eq!(
             cargo_spec_get(CargoType::from_base(26)).label(),
@@ -1134,6 +1135,79 @@ mod tests {
         assert_eq!((res.ok(), rem), (Some(ChangeInfoResult::CIR_SUCCESS), 0));
         assert_eq!(file.cargo_list.len(), 41);
         assert_eq!(file.cargo_list.as_slice()[40], wide_label);
+    }
+
+    fn seed_sorted_cargo_specs() {
+        use crate::cargotype::{CargoClass, CargoClasses};
+        use crate::newgrf_text::{AddGRFString, add_grf_string};
+        use crate::newgrf_text_type::GRFStringID;
+        use crate::table::strings::STR_UNDEFINED;
+        let (inv, mail, none) = (
+            TownProductionEffect::INVALID_TPE,
+            TownProductionEffect::TPE_MAIL,
+            TownProductionEffect::TPE_NONE,
+        );
+
+        cargo_spec_get(CargoType::from_base(0)).assign(CargoSpec {
+            bitnum: INVALID_CARGO_BITNUM,
+            label: CargoLabel::CT_PASSENGERS,
+            ..CargoSpec::DEFAULT
+        });
+        let rows = [
+            (
+                20,
+                0,
+                b"PASS",
+                0xD000,
+                "Passengers",
+                Some(CargoClass::Passengers),
+                inv,
+            ),
+            (2, 2, b"MAIL", 0xD001, "Mail", Some(CargoClass::Mail), inv),
+            (5, 9, b"CRT9", 0xD002, "Crate", None, none),
+            (6, 4, b"CRT4", 0xD002, "Crate", None, none),
+            (7, 10, b"BETA", 0xD003, "Beta", None, none),
+            (8, 11, b"ALPH", 0xD004, "alpha", None, none),
+            (
+                24,
+                24,
+                b"SPC1",
+                0xD006,
+                "Special A",
+                Some(CargoClass::Special),
+                mail,
+            ),
+            (
+                26,
+                26,
+                b"SPC2",
+                0xD007,
+                "Special B",
+                Some(CargoClass::Special),
+                mail,
+            ),
+            (25, 25, b"PART", 0xD005, "Zeta", None, inv),
+        ];
+        for (slot, bitnum, label, str_id, text, class, tpe) in rows {
+            let name = add_grf_string(&AddGRFString {
+                grfid: 0x4700_A001,
+                stringid: GRFStringID::from_base(str_id),
+                langid_to_add: 0x7F,
+                new_scheme: true,
+                allow_newlines: false,
+                text_to_add: text.as_bytes(),
+                def_string: STR_UNDEFINED,
+            });
+            let classes = class.map_or(CargoClasses::EMPTY, CargoClasses::from_element);
+            cargo_spec_get(CargoType::from_base(slot)).assign(CargoSpec {
+                bitnum,
+                label: CargoLabel::from_base(u32::from_be_bytes(*label)),
+                name,
+                classes,
+                town_production_effect: tpe,
+                ..CargoSpec::DEFAULT
+            });
+        }
     }
 
     /// `FinaliseCargoArray` and `InitializeSortedCargoSpecs` publication (`cargo_registry.rs:558-607`,
@@ -1149,105 +1223,12 @@ mod tests {
             iterate_sorted_standard_cargo_specs, sorted_cargo_type_order, standard_cargo_mask,
             town_production_cargoes,
         };
-        use crate::cargotype::{CargoClass, CargoClasses};
-        use crate::newgrf_text::{AddGRFString, add_grf_string, clean_up_strings};
-        use crate::newgrf_text_type::GRFStringID;
-        use crate::table::strings::STR_UNDEFINED;
+        use crate::cargotype::CargoSpecRef;
+        use crate::newgrf_text::clean_up_strings;
 
         let _registry = TestCargoRegistry::new();
         clean_up_strings();
-        let make_name = |id: u32, text: &[u8]| {
-            add_grf_string(&AddGRFString {
-                grfid: 0x4700_A001,
-                stringid: GRFStringID::from_base(id),
-                langid_to_add: 0x7F,
-                new_scheme: true,
-                allow_newlines: false,
-                text_to_add: text,
-                def_string: STR_UNDEFINED,
-            })
-        };
-        let pass_name = make_name(0xD000, b"Passengers");
-        let mail_name = make_name(0xD001, b"Mail");
-        let tie_name = make_name(0xD002, b"Crate");
-        let beta_name = make_name(0xD003, b"Beta");
-        let alpha_name = make_name(0xD004, b"alpha");
-
-        // Slot 0 invalid -> finalised with STR_NEWGRF_INVALID_CARGO; slots 20 (PASS), 2 (MAIL),
-        // 8/7 (case-insensitive name sort "alpha" < "Beta"), 5/6 (same name tie -> bitnum order),
-        // 24/26 (Special + TPE_MAIL), and 25 (non-PASS/MAIL INVALID_TPE -> TPE_NONE).
-        cargo_spec_get(CargoType::from_base(0)).assign(CargoSpec {
-            bitnum: INVALID_CARGO_BITNUM,
-            label: CargoLabel::CT_PASSENGERS,
-            ..CargoSpec::DEFAULT
-        });
-        cargo_spec_get(CargoType::from_base(20)).assign(CargoSpec {
-            bitnum: 0,
-            label: CargoLabel::CT_PASSENGERS,
-            name: pass_name,
-            classes: CargoClasses::from_element(CargoClass::Passengers),
-            town_production_effect: TownProductionEffect::INVALID_TPE,
-            ..CargoSpec::DEFAULT
-        });
-        cargo_spec_get(CargoType::from_base(2)).assign(CargoSpec {
-            bitnum: 2,
-            label: CargoLabel::CT_MAIL,
-            name: mail_name,
-            classes: CargoClasses::from_element(CargoClass::Mail),
-            town_production_effect: TownProductionEffect::INVALID_TPE,
-            ..CargoSpec::DEFAULT
-        });
-        cargo_spec_get(CargoType::from_base(5)).assign(CargoSpec {
-            bitnum: 9,
-            label: CargoLabel::from_base(u32::from_be_bytes(*b"CRT9")),
-            name: tie_name,
-            town_production_effect: TownProductionEffect::TPE_NONE,
-            ..CargoSpec::DEFAULT
-        });
-        cargo_spec_get(CargoType::from_base(6)).assign(CargoSpec {
-            bitnum: 4,
-            label: CargoLabel::from_base(u32::from_be_bytes(*b"CRT4")),
-            name: tie_name,
-            town_production_effect: TownProductionEffect::TPE_NONE,
-            ..CargoSpec::DEFAULT
-        });
-        cargo_spec_get(CargoType::from_base(7)).assign(CargoSpec {
-            bitnum: 10,
-            label: CargoLabel::from_base(u32::from_be_bytes(*b"BETA")),
-            name: beta_name,
-            town_production_effect: TownProductionEffect::TPE_NONE,
-            ..CargoSpec::DEFAULT
-        });
-        cargo_spec_get(CargoType::from_base(8)).assign(CargoSpec {
-            bitnum: 11,
-            label: CargoLabel::from_base(u32::from_be_bytes(*b"ALPH")),
-            name: alpha_name,
-            town_production_effect: TownProductionEffect::TPE_NONE,
-            ..CargoSpec::DEFAULT
-        });
-        cargo_spec_get(CargoType::from_base(24)).assign(CargoSpec {
-            bitnum: 24,
-            label: CargoLabel::from_base(u32::from_be_bytes(*b"SPC1")),
-            name: make_name(0xD006, b"Special A"),
-            classes: CargoClasses::from_element(CargoClass::Special),
-            town_production_effect: TownProductionEffect::TPE_MAIL,
-            ..CargoSpec::DEFAULT
-        });
-        cargo_spec_get(CargoType::from_base(26)).assign(CargoSpec {
-            bitnum: 26,
-            label: CargoLabel::from_base(u32::from_be_bytes(*b"SPC2")),
-            name: make_name(0xD007, b"Special B"),
-            classes: CargoClasses::from_element(CargoClass::Special),
-            town_production_effect: TownProductionEffect::TPE_MAIL,
-            ..CargoSpec::DEFAULT
-        });
-        cargo_spec_get(CargoType::from_base(25)).assign(CargoSpec {
-            bitnum: 25,
-            label: CargoLabel::from_base(u32::from_be_bytes(*b"PART")),
-            name: make_name(0xD005, b"Zeta"),
-            town_production_effect: TownProductionEffect::INVALID_TPE,
-            ..CargoSpec::DEFAULT
-        });
+        seed_sorted_cargo_specs();
         build_cargo_label_map();
 
         finalise_cargo_array();
@@ -1302,7 +1283,7 @@ mod tests {
             town_production_cargoes(TownProductionEffect::TPE_MAIL)
                 .iter()
                 .last()
-                .map(|cs| cs.index()),
+                .map(CargoSpecRef::index),
             Some(CargoType::from_base(24))
         );
         clean_up_strings();

@@ -16966,7 +16966,9 @@ industry_list = CTRL+SHIFT+J
             at_tile(menu("railways"), 58, 22),
             click("railways menu: choose R4AA (178 km/h)", 500, 92),
             key("rail toolbar: choose rail along Y", "4"),
-            drag("main view: build R4AA track along Y", tile_at(-3, -2), tile_at(-3, 2)),
+            drag(
+                "main view: build R4AA track along Y", tile_at(-3, -2), tile_at(-3, 2)
+            ),
             key("rail toolbar: choose rail depot", "7"),
             click("main view: build R4AA rail depot", *tile_at(-3, 3)),
             key("close rail toolbar", "shift+delete"),
@@ -16980,7 +16982,9 @@ industry_list = CTRL+SHIFT+J
             menu("trams"),
             click("trams menu: choose T4AA (88 km/h)", 500, 32),
             key("tram toolbar: choose tram along Y", "2"),
-            drag("main view: build T4AA tramway along Y", tile_at(3, -2), tile_at(3, 2)),
+            drag(
+                "main view: build T4AA tramway along Y", tile_at(3, -2), tile_at(3, 2)
+            ),
             key("tram toolbar: choose tram depot", "5"),
             click("main view: build T4AA tram depot", *tile_at(3, 3)),
             key("close tram toolbar", "shift+delete"),
@@ -17077,7 +17081,11 @@ industry_list = CTRL+SHIFT+J
                 click("", 423, 430),
             ),
             click("mail train: open Refit window", 241, 229),
-            click("mail train refit: select Mail (disjoint Goods Wagon stays Goods)", 80, 244),
+            click(
+                "mail train refit: select Mail (disjoint Goods Wagon stays Goods)",
+                80,
+                244,
+            ),
             click("mail train refit: execute Refit to Mail", 127, 377),
             click("mail train refit: close Refit window", 19, 189),
             click("mail train: open Orders window", 241, 247),
@@ -17189,7 +17197,9 @@ industry_list = CTRL+SHIFT+J
             click("NewGRF settings confirmation: answer Yes to live reload", 367, 275),
             click("NewGRF settings: close after live reload", 78, 52),
             at_tile(
-                click("main view: reopen rail depot after owner470-5 removal", 320, 240),
+                click(
+                    "main view: reopen rail depot after owner470-5 removal", 320, 240
+                ),
                 86,
                 24,
             ),
@@ -17205,14 +17215,18 @@ industry_list = CTRL+SHIFT+J
                 click("", 333, 45),
                 click("", 368, 30),
             ),
-            click("rail depot: open New Rail Vehicles after owner470-5 removal", 76, 155),
+            click(
+                "rail depot: open New Rail Vehicles after owner470-5 removal", 76, 155
+            ),
             together(
                 "new rail vehicles: filter Stale (absent after owner470-5 removal)",
                 click("", 460, 70),
                 text("", "Stale", 1),
             ),
             key("close post-reload windows", "shift+delete"),
-            click("main toolbar: unpause for 4 custom Mail vehicles to move", 10, 11, 600),
+            click(
+                "main toolbar: unpause for 4 custom Mail vehicles to move", 10, 11, 600
+            ),
             click("main toolbar: pause", 10, 11),
         ),
         (
@@ -18431,7 +18445,9 @@ def _check_engines_loading_save(save: Path) -> list[str]:
             )
         ]
         if not matched:
-            problems.append(f"custom Mail {label} (owner470-1:500) did not leave depot and move")
+            problems.append(
+                f"custom Mail {label} (owner470-1:500) did not leave depot and move"
+            )
     return problems
 
 

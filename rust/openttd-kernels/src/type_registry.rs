@@ -1174,11 +1174,17 @@ mod tests {
         assert!(!roadtypes_hidden_mask().test(d_late));
         assert!(!roadtypes_hidden_mask().test(t_early));
         let sorted_roads: Vec<RoadType> = iterate_sorted_roadtypes().collect();
-        let pos = |rt| sorted_roads.iter().position(|&item| item == rt).unwrap();
+        let pos = |rt| sorted_roads.iter().position(|&item| item == rt);
         // Roads sort by `sorting_order`, and every road precedes every tram regardless of order.
-        assert!(pos(d_hidden) < pos(d_late));
-        assert!(pos(d_late) < pos(t_early));
-        assert!(pos(t_early) < pos(RoadType::ROADTYPE_TRAM));
+        let [Some(hi), Some(la), Some(ea), Some(tr)] = [
+            pos(d_hidden),
+            pos(d_late),
+            pos(t_early),
+            pos(RoadType::ROADTYPE_TRAM),
+        ] else {
+            panic!("expected all road/tram types in sorted order");
+        };
+        assert!(hi < la && la < ea && ea < tr);
     }
 
     /// Exhausting all 64 railtypes and 63 roadtypes saturates allocation cleanly, and
@@ -1186,11 +1192,12 @@ mod tests {
     #[test]
     fn reset_types_clears_exhausted_custom_types() {
         reset_types();
+        let numbered_label = |prefix: u8, i: u8| {
+            u32::from_be_bytes([prefix, b'0' + i / 100, b'0' + (i / 10) % 10, b'0' + i % 10])
+        };
         let mut x000 = RailTypeLabel::from_base(0);
-        for i in 0..64_u32 {
-            let bytes = format!("X{i:03}");
-            let label =
-                RailTypeLabel::from_base(u32::from_be_bytes(bytes.as_bytes().try_into().unwrap()));
+        for i in 0..64_u8 {
+            let label = RailTypeLabel::from_base(numbered_label(b'X', i));
             if i == 0 {
                 x000 = label;
             }
@@ -1206,10 +1213,8 @@ mod tests {
         );
 
         let mut y000 = RoadTypeLabel::from_base(0);
-        for i in 0..63_u32 {
-            let bytes = format!("Y{i:03}");
-            let label =
-                RoadTypeLabel::from_base(u32::from_be_bytes(bytes.as_bytes().try_into().unwrap()));
+        for i in 0..63_u8 {
+            let label = RoadTypeLabel::from_base(numbered_label(b'Y', i));
             if i == 0 {
                 y000 = label;
             }
