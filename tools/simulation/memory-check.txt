@@ -4,11 +4,9 @@
 generate-tgp-settings-1-128x64-12345
 generate-original-settings-1
 generate-original-settings-2
-generate-lifecycle
+generate-heightmap-worlds
 landscape-arctic
 landscape-temperate
-objects-commands
-objects-gaps
 saveload-load-errors
 saveload-formats
 files-search-and-scan
@@ -167,3 +165,5 @@ gui-window
 gui-takeover-water
 gui-takeover-rail
 gui-bankrupt-water
+gui-landscape-limits
+gui-object-callbacks
