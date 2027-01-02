@@ -267,8 +267,12 @@ impl ReplaceVehicleWindow {
 
             // Skip drawing the engines we don't have any of and haven't set for replacement
             num_engines != 0
-                || engine_replacement_for_company(CompanyRef::get(company), eid, sel_group, None)
-                    != EngineID::Invalid
+                || engine_replacement_for_company(
+                    CompanyRef::from_id(company),
+                    eid,
+                    sel_group,
+                    None,
+                ) != EngineID::Invalid
         } else {
             let from = self.sel_engine[LEFT].get();
             check_autoreplace_validity(fleet_transactions(), from, eid, company)
@@ -355,7 +359,7 @@ impl ReplaceVehicleWindow {
             } else {
                 if reset_sel_engine {
                     // Select the current replacement for sel_engine[0].
-                    let c = CompanyRef::get(local_company(shared()));
+                    let c = CompanyRef::from_id(local_company(shared()));
                     let from = self.sel_engine[LEFT].get();
                     let to = engine_replacement_for_company(c, from, self.sel_group.get(), None);
                     self.sel_engine[RIGHT].set(to);
@@ -439,7 +443,7 @@ impl ReplaceVehicleWindow {
             let remove_wagon = g.flags().test(GroupFlag::ReplaceWagonRemoval);
             (STR_GROUP_NAME, integer(sel_group.base()), remove_wagon)
         } else {
-            let c = CompanyRef::get(local_company(shared()));
+            let c = CompanyRef::from_id(local_company(shared()));
             let group = for_type(STR_GROUP_DEFAULT_TRAINS, self.vehicle_type);
             (group, Empty, c.renew_keep_length())
         };
@@ -449,7 +453,7 @@ impl ReplaceVehicleWindow {
 
     /// `WID_RV_INFO_TAB`: what the selected engine is replaced by.
     fn info_text(&self) -> Vec<u8> {
-        let c = CompanyRef::get(local_company(shared()));
+        let c = CompanyRef::from_id(local_company(shared()));
         let from = self.sel_engine[LEFT].get();
         let sel_group = self.sel_group.get();
         if from == EngineID::Invalid {
@@ -523,7 +527,7 @@ impl ReplaceVehicleWindow {
             .post(StringID::from_base(0), CommandCallback::NONE);
         } else {
             // toggle renew_keep_length
-            let c = CompanyRef::get(local_company(shared()));
+            let c = CompanyRef::from_id(local_company(shared()));
             CmdChangeCompanySetting {
                 name: b"company.renew_keep_length".as_slice(),
                 value: i32::from(!c.renew_keep_length()),
@@ -744,7 +748,7 @@ impl WindowHandler for ReplaceVehicleWindow {
             self.generate_lists(w);
         }
 
-        let c = CompanyRef::get(local_company(shared()));
+        let c = CompanyRef::from_id(local_company(shared()));
         let sel_group = self.sel_group.get();
         let [from, to] = [self.sel_engine[LEFT].get(), self.sel_engine[RIGHT].get()];
 
@@ -834,7 +838,7 @@ impl WindowHandler for ReplaceVehicleWindow {
                     self.replace_click_start_replace(false);
                 } else {
                     let replacement_when_old = engine_has_replacement_when_old_for_company(
-                        CompanyRef::get(local_company(shared())),
+                        CompanyRef::from_id(local_company(shared())),
                         self.sel_engine[LEFT].get(),
                         self.sel_group.get(),
                     );

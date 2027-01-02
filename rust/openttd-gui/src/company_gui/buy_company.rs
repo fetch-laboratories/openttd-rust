@@ -81,7 +81,7 @@ impl WindowHandler for BuyCompanyWindow {
                 size.size = get_scaled_sprite_size(SPR_GRADIENT);
             }
             WID_BC_QUESTION => {
-                let c = CompanyRef::get(w.company_number());
+                let c = CompanyRef::from_id(w.company_number());
                 let str = if self.hostile_takeover {
                     STR_BUY_COMPANY_HOSTILE_TAKEOVER
                 } else {
@@ -105,7 +105,7 @@ impl WindowHandler for BuyCompanyWindow {
     fn get_widget_string(&self, w: WindowRef, widget: WidgetID, stringid: StringID) -> Vec<u8> {
         match widget {
             WID_BC_CAPTION => {
-                let c = CompanyRef::get(w.company_number());
+                let c = CompanyRef::from_id(w.company_number());
                 get_string(
                     STR_ERROR_MESSAGE_CAPTION_OTHER_COMPANY,
                     [Integer(u64::from(c.index().base()))],
@@ -118,11 +118,11 @@ impl WindowHandler for BuyCompanyWindow {
     fn draw_widget(&self, w: WindowRef, r: Rect, widget: WidgetID) {
         match widget {
             WID_BC_FACE => {
-                let c = CompanyRef::get(w.company_number());
+                let c = CompanyRef::from_id(w.company_number());
                 draw_company_manager_face(&c.face(), c.colour(), r);
             }
             WID_BC_QUESTION => {
-                let c = CompanyRef::get(w.company_number());
+                let c = CompanyRef::from_id(w.company_number());
                 let str = if self.hostile_takeover {
                     STR_BUY_COMPANY_HOSTILE_TAKEOVER
                 } else {
@@ -181,7 +181,7 @@ pub(crate) fn show_buy_company_dialog(company: CompanyID, hostile_takeover: bool
                     return;
                 }
 
-                let c = CompanyRef::get(w.company_number());
+                let c = CompanyRef::from_id(w.company_number());
                 let new_value = c.hostile_takeover_value();
                 if new_value != this.company_value.get() {
                     this.company_value.set(new_value);
@@ -192,7 +192,7 @@ pub(crate) fn show_buy_company_dialog(company: CompanyID, hostile_takeover: bool
         |this, w| {
             w.init_nested(company.into());
 
-            let c = CompanyRef::get(w.company_number());
+            let c = CompanyRef::from_id(w.company_number());
             this.company_value.set(if hostile_takeover {
                 c.hostile_takeover_value()
             } else {

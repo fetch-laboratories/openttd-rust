@@ -10,17 +10,17 @@
 
 use openttd_kernels::gfx_type::Colours;
 use openttd_kernels::gui_api::{
-    CmdPlantTree, CommandCallback, Dimension, HighLightStyle, NWidContainerFlag,
+    CmdPlantTree, CommandCallback, CompanyRef, Dimension, HighLightStyle, NWidContainerFlag,
     NWidContainerFlags, NWidgetPart, PAL_NONE, PALETTE_TO_GREEN, PALETTE_TO_PALE_GREEN,
     PALETTE_TO_RED, PALETTE_TO_YELLOW, PalSpriteID, Point, PostedCommand, Rect, RustWindowDesc,
     SPR_CURSOR_TREE, SZSP_HORIZONTAL, TREE_BASE_BY_LANDSCAPE, TREE_COUNT_BY_LANDSCAPE,
     ViewportDragDropSelectionProcess, ViewportPlaceMethod, WidgetID, WidgetRef, WidgetSize,
     WidgetType, WindowClass, WindowDefaultFlag, WindowDefaultFlags, WindowHandler, WindowNumber,
     WindowPosition, WindowRef, allocate_window_desc_front, ceil_div, centre_bounds, ctrl_pressed,
-    draw_sprite, game_mode, get_sprite_size, gui_zoom, interactive_random_range, is_valid_company,
-    local_company, make_background, make_horizontal, make_vertical, mark_whole_screen_dirty,
-    new_window, plant_tree_group_around_tile, plant_trees_randomly, reset_object_to_place,
-    scale_gui_trad, set_object_to_place, settings_game, snd_confirm_beep, tile_virt_xy,
+    draw_sprite, game_mode, get_sprite_size, gui_zoom, interactive_random_range, local_company,
+    make_background, make_horizontal, make_vertical, mark_whole_screen_dirty, new_window,
+    plant_tree_group_around_tile, plant_trees_randomly, reset_object_to_place, scale_gui_trad,
+    set_object_to_place, settings_game, snd_confirm_beep, tile_virt_xy,
     vp_select_tiles_with_method, vp_start_dragging, vp_start_place_sizing,
 };
 use openttd_kernels::openttd::GameMode;
@@ -439,7 +439,7 @@ pub(crate) static BUILD_TREES_DESC: RustWindowDesc = RustWindowDesc::new(
 
 /// `ShowBuildTreesToolbar`.
 pub(crate) fn show_build_trees_toolbar() {
-    if game_mode() != GameMode::GM_EDITOR && !is_valid_company(local_company(shared())) {
+    if game_mode() != GameMode::GM_EDITOR && !CompanyRef::is_valid_id(local_company(shared())) {
         return;
     }
     allocate_window_desc_front(

@@ -362,8 +362,7 @@ pub(crate) fn is_human_id(index: CompanyID) -> bool {
 }
 
 /// `Company::GetNumItems()`.
-#[must_use]
-pub fn get_num_items() -> usize {
+pub(crate) fn get_num_items() -> usize {
     COMPANY_POOL.num_items()
 }
 

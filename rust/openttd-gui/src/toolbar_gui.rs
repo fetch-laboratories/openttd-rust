@@ -174,7 +174,6 @@ use openttd_kernels::gui_api::WindowRef;
 use openttd_kernels::gui_api::ZoomStateChange;
 use openttd_kernels::gui_api::change_game_speed;
 use openttd_kernels::gui_api::check_blitter;
-use openttd_kernels::gui_api::company_num_items;
 use openttd_kernels::gui_api::convert_ymd_to_date;
 use openttd_kernels::gui_api::ctrl_pressed;
 use openttd_kernels::gui_api::delete_all_messages;
@@ -665,7 +664,7 @@ fn popup_main_company_toolb_menu(w: WindowRef, widget: WidgetID, grey: CompanyMa
         _ => {}
     }
 
-    for c in CompanyRef::iterate().map(CompanyRef::index) {
+    for c in CompanyRef::iterate_all().map(CompanyRef::index) {
         list.push(make_drop_down_list_company_item(c, grey.test(c)));
     }
 
@@ -1466,7 +1465,7 @@ fn menu_click_industry(index: i32) -> CallBackFunction {
 fn toolbar_vehicle_click(w: WindowRef, veh: VehicleType) {
     let mut dis = CompanyMask::EMPTY;
 
-    for c in CompanyRef::iterate() {
+    for c in CompanyRef::iterate_all() {
         if c.group_all(veh).num_vehicle() == 0 {
             dis.set(c.index());
         }
@@ -2152,7 +2151,7 @@ impl WindowHandler for MainToolbarWindow {
         );
         // disable company list drop downs, if there are no companies
         w.set_widgets_disabled_state(
-            company_num_items() == 0,
+            CompanyRef::get_num_items() == 0,
             &[
                 WID_TN_STATIONS,
                 WID_TN_FINANCES,

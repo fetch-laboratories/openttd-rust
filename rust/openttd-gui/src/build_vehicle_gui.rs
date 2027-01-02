@@ -1380,7 +1380,7 @@ fn draw_engine_count(
         },
     );
 
-    let company = CompanyRef::get(layout.company);
+    let company = CompanyRef::from_id(layout.company);
     if engine_has_replacement_for_company(company, item.engine_id, list.selected_group) {
         let pal = if num_engines == 0 {
             PALETTE_CRASH

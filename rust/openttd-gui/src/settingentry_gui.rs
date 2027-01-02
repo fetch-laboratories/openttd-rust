@@ -22,9 +22,8 @@ use openttd_kernels::gui_api::{
     SettingFlag, SettingType, StringFilter, TextStyle, current_text_dir, draw_arrow_buttons,
     draw_bool_button, draw_drop_down_button, draw_sprite, draw_string, game_mode,
     get_colour_gradient, get_game_settings, get_height, get_setting_from_name, get_string,
-    get_string_height, gfx_draw_line, gui_zoom, is_valid_company, local_company,
-    set_int_setting_value, setting_button_size, settings_client, settings_newgame,
-    widget_dimensions,
+    get_string_height, gfx_draw_line, gui_zoom, local_company, set_int_setting_value,
+    setting_button_size, settings_client, settings_newgame, widget_dimensions,
 };
 use openttd_kernels::openttd::GameMode;
 use openttd_kernels::services_assert::{native_assert, shared};
@@ -222,8 +221,8 @@ pub(crate) fn value_param_data(
 pub(crate) fn resolve_object(settings_ptr: &'static GameSettings, sd: &SettingDesc) -> *mut c_void {
     if sd.test(SettingFlag::PerCompany) {
         let lc = local_company(shared());
-        if is_valid_company(lc) && game_mode() != GameMode::GM_MENU {
-            return CompanyRef::get(lc).settings().cast();
+        if CompanyRef::is_valid_id(lc) && game_mode() != GameMode::GM_MENU {
+            return CompanyRef::from_id(lc).settings().cast();
         }
         return settings_client().company.as_ptr().cast();
     }

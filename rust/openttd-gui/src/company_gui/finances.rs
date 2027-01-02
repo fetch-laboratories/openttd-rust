@@ -21,8 +21,8 @@ use openttd_kernels::gui_api::{
     WidgetType, WindowClass, WindowDefaultFlags, WindowHandler, WindowPosition, WindowRef,
     bring_window_to_front_by_id, ctrl_pressed, draw_string, draw_string_in, economy_year,
     get_height, get_param_max_value, get_string, get_string_bounding_box,
-    get_string_id_bounding_box, gfx_fill_rect, is_valid_company, local_company, new_window,
-    settings_game, using_wallclock_units, widget_dimensions,
+    get_string_id_bounding_box, gfx_fill_rect, local_company, new_window, settings_game,
+    using_wallclock_units, widget_dimensions,
 };
 use openttd_kernels::language::current_text_dir;
 use openttd_kernels::services_assert::shared;
@@ -492,7 +492,7 @@ impl CompanyFinancesWindow {
 
     fn refresh_visible_columns(&self, w: WindowRef) {
         for period in 0..self.first_visible.get() {
-            let c = CompanyRef::get(w.company_number());
+            let c = CompanyRef::from_id(w.company_number());
             let expenses = c.yearly_expenses(NUM_PERIODS - usize::from(period) - 1);
             // Show expenses column if it has any non-zero value in it.
             if expenses.iter().any(|&value| value != 0) {
@@ -515,21 +515,21 @@ impl WindowHandler for CompanyFinancesWindow {
                 ],
             ),
             WID_CF_BALANCE_VALUE => {
-                let c = CompanyRef::get(company);
+                let c = CompanyRef::from_id(company);
                 get_string(
                     STR_FINANCES_BANK_BALANCE,
                     [Integer(c.money().cast_unsigned())],
                 )
             }
             WID_CF_LOAN_VALUE => {
-                let c = CompanyRef::get(company);
+                let c = CompanyRef::from_id(company);
                 get_string(
                     STR_FINANCES_TOTAL_CURRENCY,
                     [Integer(c.current_loan().cast_unsigned())],
                 )
             }
             WID_CF_OWN_VALUE => {
-                let c = CompanyRef::get(company);
+                let c = CompanyRef::from_id(company);
                 let own = c.money().saturating_sub(c.current_loan());
                 get_string(STR_FINANCES_TOTAL_CURRENCY, [Integer(own.cast_unsigned())])
             }
@@ -540,7 +540,7 @@ impl WindowHandler for CompanyFinancesWindow {
                 ))],
             ),
             WID_CF_MAXLOAN_VALUE => {
-                let c = CompanyRef::get(company);
+                let c = CompanyRef::from_id(company);
                 get_string(
                     STR_FINANCES_MAX_LOAN,
                     [Integer(c.max_loan().cast_unsigned())],
@@ -608,7 +608,7 @@ impl WindowHandler for CompanyFinancesWindow {
                     return;
                 }
 
-                let c = CompanyRef::get(w.company_number());
+                let c = CompanyRef::from_id(w.company_number());
                 let offset = NUM_PERIODS - period - 1;
                 let expenses = c.yearly_expenses(offset);
                 draw_year_column(
@@ -660,7 +660,7 @@ impl WindowHandler for CompanyFinancesWindow {
                 return;
             }
 
-            let c = CompanyRef::get(company);
+            let c = CompanyRef::from_id(company);
             // Borrow button only shows when there is any more money to loan.
             w.set_widget_disabled_state(WID_CF_INCREASE_LOAN, c.current_loan() >= c.max_loan());
             // Repay button only shows when there is any more money to repay.
@@ -726,7 +726,7 @@ impl WindowHandler for CompanyFinancesWindow {
 
 /// `ShowCompanyFinances`: open the finances window of a company.
 pub(crate) fn show_company_finances(company: CompanyID) {
-    if !is_valid_company(company) {
+    if !CompanyRef::is_valid_id(company) {
         return;
     }
     if bring_window_to_front_by_id(WindowClass::WC_FINANCES, company.into()).is_some() {
@@ -741,7 +741,7 @@ pub(crate) fn show_company_finances(company: CompanyID) {
                 u8::try_from(NUM_PERIODS - 1).expect("NUM_PERIODS fits in u8"),
             ),
             _rescale_interval: IntervalTimer::new(w, 3000, |this: &CompanyFinancesWindow, w, _| {
-                let c = CompanyRef::get(w.company_number());
+                let c = CompanyRef::from_id(w.company_number());
                 let max_money = max_money_cell();
                 if c.money() > max_money.get() {
                     max_money.set(

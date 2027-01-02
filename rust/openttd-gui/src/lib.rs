@@ -471,6 +471,7 @@ static WINDOWS: RustWindows = RustWindows {
     show_newgrf_error: newgrf_gui::show_newgrf_error,
     show_on_screen_keyboard: osk_gui::show_on_screen_keyboard,
     show_query: misc_gui::show_query,
+    show_rename_sign_window: signs_gui::show_rename_sign_window,
     show_story_book: story_gui::show_story_book,
     show_station_view_window: station_gui::show_station_view_window,
     show_town_view_window: town_gui::show_town_view_window,

@@ -58,15 +58,15 @@ use openttd_kernels::gui_api::{
     get_build_tunnel_end_tile, get_company_road_types, get_height, get_mask_for_road_tram_type,
     get_road_tram_type, get_road_type_info, get_road_types, get_sprite_size, get_string, gui_zoom,
     handle_place_push_button, is_for_stop_type, is_road_stop_available,
-    is_road_stop_ever_available, is_valid_axis, is_valid_company, local_company,
-    make_drop_down_list_string_item, mark_tile_dirty_by_tile, maxdim, new_window, pack_velocity,
-    place_proc_demolish_area, reset_object_to_place, road_build_cost, road_stop_class_index,
-    road_type_is_road, road_type_is_tram, set_cur_roadtype, set_selection_red,
-    set_tile_select_big_size, set_tile_select_size, set_viewport_catchment_station,
-    settings_client, settings_game, snd_click_beep, station_picker_draw_sprite, tile_fract_coords,
-    tile_virt_xy, type_availability, used_road_stop_items, used_road_waypoint_items,
-    val_param_road_type, vp_select_tiles_with_method, vp_set_place_sizing_limit,
-    vp_set_presize_range, vp_start_place_sizing, widget_dimensions,
+    is_road_stop_ever_available, is_valid_axis, local_company, make_drop_down_list_string_item,
+    mark_tile_dirty_by_tile, maxdim, new_window, pack_velocity, place_proc_demolish_area,
+    reset_object_to_place, road_build_cost, road_stop_class_index, road_type_is_road,
+    road_type_is_tram, set_cur_roadtype, set_selection_red, set_tile_select_big_size,
+    set_tile_select_size, set_viewport_catchment_station, settings_client, settings_game,
+    snd_click_beep, station_picker_draw_sprite, tile_fract_coords, tile_virt_xy, type_availability,
+    used_road_stop_items, used_road_waypoint_items, val_param_road_type,
+    vp_select_tiles_with_method, vp_set_place_sizing_limit, vp_set_presize_range,
+    vp_start_place_sizing, widget_dimensions,
 };
 use openttd_kernels::newgrf::GrfSpecFeature;
 use openttd_kernels::openttd::GameMode;
@@ -1313,7 +1313,7 @@ pub(crate) static BUILD_TRAMWAY_DESC: RustWindowDesc = RustWindowDesc::new(
 /// If the terraform toolbar is linked to the toolbar, that window is also opened. Returns the newly
 /// opened road toolbar, or none if the toolbar could not be opened.
 pub(crate) fn show_build_road_toolbar(roadtype: RoadType) -> Option<WindowRef> {
-    if !is_valid_company(local_company(shared())) {
+    if !CompanyRef::is_valid_id(local_company(shared())) {
         return None;
     }
     if !val_param_road_type(shared(), roadtype) {
@@ -2459,7 +2459,7 @@ pub(crate) fn get_road_type_drop_down_list(
     all_option: bool,
 ) -> DropDownList {
     let services = type_availability(shared());
-    let c = CompanyRef::get(local_company(shared()));
+    let c = CompanyRef::from_id(local_company(shared()));
 
     /* Find the used roadtypes. */
     let (avail_roadtypes, used_roadtypes) = if for_replacement {

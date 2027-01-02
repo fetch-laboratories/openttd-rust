@@ -762,7 +762,7 @@ pub(crate) fn handle_click_on_sign(si: SignRef) {
 }
 
 /// `ShowRenameSignWindow`: show the window to change the text of a sign.
-fn show_rename_sign_window(si: SignRef) {
+pub(crate) fn show_rename_sign_window(si: SignRef) {
     // Delete all other edit windows
     close_window_by_class(WindowClass::WC_QUERY_STRING, 0);
 
@@ -776,13 +776,6 @@ pub(crate) fn delete_rename_sign_window(sign: SignID) {
     {
         w.close(0);
     }
-}
-
-/// `ShowRenameSignWindow(Sign::Get(si))`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_show_rename_sign_window(si: SignID) {
-    show_rename_sign_window(SignRef::get(si));
 }
 
 #[cfg(test)]

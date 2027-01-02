@@ -945,7 +945,7 @@ impl WindowHandler for BuildVehicleWindow {
 
             _ => {
                 if self.is_badge_filter(widget) {
-                    let company = CompanyRef::get(local_company(shared()));
+                    let company = CompanyRef::from_id(local_company(shared()));
                     let offset =
                         get_company_recolour_offset(company, LiveryScheme::LS_DEFAULT, true);
                     let palette: PaletteID = SPR_2CCMAP_BASE + PaletteID::from(offset);

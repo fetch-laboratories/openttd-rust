@@ -253,9 +253,24 @@ pub struct CompanyRef(pub(crate) *mut crate::company_base::Company);
 
 impl CompanyRef {
     /// `Company::Get(index)`: the pool asserts `index` is below its extent.
+    pub(crate) fn get(index: CompanyID) -> Self {
+        Self(crate::company_base::COMPANY_POOL.get(index))
+    }
+    /// `Company::Get(index)`, for the windows.
     #[must_use]
-    pub fn get(index: CompanyID) -> Self {
-        Self(crate::company_base::get(index))
+    pub fn from_id(index: CompanyID) -> Self {
+        Self(crate::company_base::COMPANY_POOL.get(index))
+    }
+    /// `Company::Iterate()`, for the windows.
+    pub fn iterate_all() -> impl Iterator<Item = Self> {
+        crate::company_base::iterate(0).map(Self)
+    }
+    /// `Company::GetIfValid(index)`, for the windows.
+    #[must_use]
+    pub fn from_valid_id(index: CompanyID) -> Option<Self> {
+        crate::company_base::COMPANY_POOL
+            .get_if_valid(index)
+            .map(Self)
     }
     /// `c->Finances().old_economy[quarter]`: the economic data of the company of one of the last
     /// `MAX_HISTORY_QUARTERS` quarters.
@@ -268,13 +283,26 @@ impl CompanyRef {
     pub fn update_rating_and_value(self, update: bool) {
         update_company_rating_and_value(crate::command_post::company(), self, update);
     }
-    /// `Company::GetIfValid(index)`.
+    /// `Company::GetNumItems()`, for the windows.
     #[must_use]
-    pub fn get_if_valid(index: CompanyID) -> Option<Self> {
-        crate::company_base::get_if_valid(index).map(Self)
+    pub fn get_num_items() -> usize {
+        crate::company_base::COMPANY_POOL.num_items()
+    }
+    /// `Company::IsValidID(index)`, for the windows.
+    #[must_use]
+    pub fn is_valid_id(index: CompanyID) -> bool {
+        crate::company_base::COMPANY_POOL
+            .get_if_valid(index)
+            .is_some()
+    }
+    /// `Company::GetIfValid(index)`.
+    pub(crate) fn get_if_valid(index: CompanyID) -> Option<Self> {
+        crate::company_base::COMPANY_POOL
+            .get_if_valid(index)
+            .map(Self)
     }
     /// `Company::Iterate()`, as [`crate::company_base::iterate`].
-    pub fn iterate() -> impl Iterator<Item = Self> {
+    pub(crate) fn iterate() -> impl Iterator<Item = Self> {
         crate::company_base::iterate(0).map(Self)
     }
     /// The record.
