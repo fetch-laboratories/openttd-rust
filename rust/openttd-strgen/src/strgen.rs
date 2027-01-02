@@ -21,15 +21,15 @@ use std::fmt;
 
 /// `FileStringReader`: the lines and pragmas of a language file.
 #[derive(Debug)]
-pub struct FileSource {
-    contents: Vec<u8>,
+pub struct FileSource<'a> {
+    contents: &'a [u8],
     position: usize,
 }
 
-impl FileSource {
+impl<'a> FileSource<'a> {
     /// A reader of a file's `contents`.
     #[must_use]
-    pub const fn new(contents: Vec<u8>) -> Self {
+    pub const fn new(contents: &'a [u8]) -> Self {
         Self {
             contents,
             position: 0,
@@ -79,7 +79,7 @@ fn read_names(
     Ok(())
 }
 
-impl Source for FileSource {
+impl Source for FileSource<'_> {
     /// `std::getline`: a file that ends in a line end has no empty line after it.
     fn read_line(&mut self) -> Option<Vec<u8>> {
         let rest = &self.contents[self.position..];
@@ -226,7 +226,7 @@ pub fn master_strings(text: &[u8]) -> Result<MasterStrings, Error> {
     let mut strgen = StrgenState::new(&mut reports);
     let mut data = StringData::new(usize::from(TEXT_TAB_END));
     let mut reader = StringReader {
-        source: FileSource::new(text.to_vec()),
+        source: FileSource::new(text),
         file: b"english.txt",
         master: true,
         translation: false,
@@ -281,7 +281,7 @@ impl LanguageWriter for LanguageVecWriter {
 /// # Errors
 /// Returns [`Fatal`] if parsing reports a fatal error or required metadata pragmas are missing.
 pub fn parse_language_file(
-    contents: Vec<u8>,
+    contents: &[u8],
     file: &[u8],
     master: bool,
     translation: bool,
@@ -317,25 +317,18 @@ pub fn compile_language(
     let mut reports = FirstError::default();
     let mut strgen = StrgenState::new(&mut reports);
     let mut data = StringData::new(usize::from(TEXT_TAB_END));
-    let parsed = parse_language_file(
-        master.to_vec(),
-        b"english.txt",
-        true,
-        false,
-        &mut data,
-        &mut strgen,
-    )
-    .and_then(|()| {
-        data.free_translation();
-        parse_language_file(
-            language.to_vec(),
-            file,
-            false,
-            is_translation,
-            &mut data,
-            &mut strgen,
-        )
-    });
+    let parsed = parse_language_file(master, b"english.txt", true, false, &mut data, &mut strgen)
+        .and_then(|()| {
+            data.free_translation();
+            parse_language_file(
+                language,
+                file,
+                false,
+                is_translation,
+                &mut data,
+                &mut strgen,
+            )
+        });
     let mut writer = LanguageVecWriter(Vec::new());
     let written = parsed.and_then(|()| writer.write_lang(&data, &mut strgen));
     let line = strgen.cur_line;
@@ -543,7 +536,7 @@ mod tests {
         let mut strgen = StrgenState::new(&mut reports);
         let mut data = StringData::new(1);
         let mut reader = StringReader {
-            source: FileSource::new(text.as_bytes().to_vec()),
+            source: FileSource::new(text.as_bytes()),
             file: b"english.txt",
             master: true,
             translation: false,

@@ -14,7 +14,7 @@ use super::sprite_oracle_tests::{
 };
 use super::{clear_font_caches, get_font_name, load_font_caches, set_font};
 use crate::blitter::{blitter_of, get_current_blitter};
-use crate::console_cmds::{parse_font_args, reload_fallback_font};
+use crate::console_cmds::{apply_font_args, reload_fallback_font};
 use crate::debug::tests::{set_fontcache_level, take as take_debug};
 use crate::font_unix::font_config_find_fallback_font;
 use crate::fontconfig::{self, FC_FILE, FC_INDEX, FC_SLANT, FC_SPACING, FC_WEIGHT, Pattern};
@@ -64,8 +64,7 @@ fn run_font_cmd(target: FontSize, new_font: Option<&[u8]>, new_size: Option<u32>
     if let Some(ref size) = size_text {
         args.push(size.as_bytes());
     }
-    let (font, size) = parse_font_args(target, &args);
-    set_font(target, &font, size);
+    apply_font_args(target, &args);
     for fs in FontSizes::ALL.iter() {
         reload_fallback_font(fs);
     }

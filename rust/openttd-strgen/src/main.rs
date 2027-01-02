@@ -141,8 +141,9 @@ fn parse_file(
     strgen: &mut StrgenState<'_>,
 ) -> Result<(), Fatal> {
     /* A file that cannot be read has no lines, as with the original's stream. */
+    let contents = fs::read(path).unwrap_or_default();
     parse_language_file(
-        fs::read(path).unwrap_or_default(),
+        &contents,
         &generic_string(path),
         master,
         translation,

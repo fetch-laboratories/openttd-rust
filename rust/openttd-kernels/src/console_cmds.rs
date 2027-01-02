@@ -612,9 +612,9 @@ pub(crate) fn font_setting(fs: FontSize) -> (Vec<u8>, u32) {
     unsafe { ((*setting).font.to_vec(), (*setting).size) }
 }
 
-/// Resolve `[<font name>] [<size>]` arguments for `ConFont`, keeping any omitted field from the
-/// current setting of `argfs`.
-pub(crate) fn parse_font_args(argfs: FontSize, mut arguments: &[&[u8]]) -> (Vec<u8>, u32) {
+/// Parse `[<font name>] [<size>]` arguments for `ConFont` and apply them via `set_font`, keeping
+/// any omitted field from the current setting of `argfs`.
+pub(crate) fn apply_font_args(argfs: FontSize, mut arguments: &[&[u8]]) {
     let (setting_font, mut size) = font_setting(argfs);
     let mut font = setting_font.as_slice();
 
@@ -631,7 +631,7 @@ pub(crate) fn parse_font_args(argfs: FontSize, mut arguments: &[&[u8]]) -> (Vec<
         size = v;
     }
 
-    (font.to_vec(), size)
+    set_font(argfs, font, size);
 }
 
 /// Retry loading a configured non-sprite font for `fs` if it currently fell back to the built-in
@@ -675,8 +675,7 @@ fn con_font(argv: &[&[u8]]) -> bool {
     };
 
     if let (Some(argfs), Some(arguments @ [_, ..])) = (argfs, argv.get(2..)) {
-        let (font, size) = parse_font_args(argfs, arguments);
-        set_font(argfs, &font, size);
+        apply_font_args(argfs, arguments);
     }
 
     for fs in FontSizes::ALL.iter() {
