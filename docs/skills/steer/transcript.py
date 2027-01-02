@@ -1,39 +1,48 @@
 #!/usr/bin/env python3
-"""Print the conversation text of this project's Claude Code and Codex sessions.
+"""Print the conversation text of this project's Claude Code, Codex and Antigravity sessions.
 
 Usage: transcript.py                     list Claude Code sessions, newest first
        transcript.py --codex             list top-level Codex sessions, newest first
+       transcript.py --antigravity       list Antigravity sessions, newest first
        transcript.py <id|path> [--tools] print one session's user and assistant
                                          text; --tools adds a line per tool call
 
 An id may be a unique prefix. A Codex id is the session id that ends a rollout
-file name. Codex list times are local; printed timestamps are UTC.
+file name; an Antigravity id is the brain directory UUID. Codex list times are
+local; printed timestamps are UTC.
 """
 
 import itertools
 import json
 import sys
 from collections import Counter
+from collections.abc import Callable, Generator, Iterable, Sequence
 from pathlib import Path
+from typing import Any
 
 CLAUDE = Path.home() / ".claude/projects/-home-fetch-projects-openttd-rust"
 CODEX = Path.home() / ".codex/sessions"
+ANTIGRAVITY = Path.home() / ".t3/userdata/providers/antigravity"
+ANTIGRAVITY_GLOB = "*/antigravity-acp/brain/*/.system_generated/logs/transcript.jsonl"
 CODEX_PREAMBLE = ("# AGENTS.md", "<environment_context>", "<skill>")
+PROJECT_MARKER = "openttd-rust"
+Item = tuple[str, str, str]
 
 
-def records(path):
-    for line in path.open():
-        try:
-            yield json.loads(line)
-        except ValueError:
-            continue
+def records(path: Path) -> Generator[dict[str, Any]]:
+    with path.open() as f:
+        for line in f:
+            try:
+                yield json.loads(line)
+            except ValueError:
+                continue
 
 
-def tool_line(name, args):
+def tool_line(name: object, args: object) -> str:
     return " ".join(f"{name}: {args}".split())[:200]
 
 
-def claude_items(path, tools):
+def claude_items(path: Path, tools: bool) -> Generator[Item]:
     for d in records(path):
         if d.get("isSidechain") or d.get("type") not in ("user", "assistant"):
             continue
@@ -47,7 +56,7 @@ def claude_items(path, tools):
                 yield "tool", ts, tool_line(b.get("name"), json.dumps(b.get("input")))
 
 
-def codex_items(path, tools):
+def codex_items(path: Path, tools: bool) -> Generator[Item]:
     for d in records(path):
         p = d.get("payload") or {}
         if d.get("type") != "response_item":
@@ -64,22 +73,93 @@ def codex_items(path, tools):
             yield "tool", ts, tool_line(p.get("name"), args)
 
 
-def first_prompt(items):
-    for role, _, t in itertools.islice(items, 200):
-        if role == "user" and not t.startswith("<") and "task-notification" not in t:
-            return t.replace("\n", " ")[:160]
+def antigravity_source(path: Path) -> Path:
+    """Prefer sibling transcript_full.jsonl when present so truncated prompts recover."""
+    if path.name == "transcript.jsonl":
+        full = path.with_name("transcript_full.jsonl")
+        if full.is_file():
+            return full
+    return path
+
+
+def antigravity_user_text(content: str) -> str:
+    """Strip T3/Antigravity wrapper tags around the user prompt."""
+    if "<user_request>" in content:
+        inner = content.split("<user_request>", 1)[1]
+        return inner.split("</user_request>", 1)[0].strip()
+    if content.startswith("<USER_REQUEST>"):
+        inner = content.removeprefix("<USER_REQUEST>")
+        inner = inner.split("</USER_REQUEST>", 1)[0]
+        if "</t3_code_instructions>" in inner:
+            inner = inner.split("</t3_code_instructions>", 1)[1]
+        return inner.split("<runtime_info>", 1)[0].strip()
+    return content.strip()
+
+
+def antigravity_items(path: Path, tools: bool) -> Generator[Item]:
+    for d in records(antigravity_source(path)):
+        ts = d.get("created_at", "")
+        kind = d.get("type")
+        if kind == "USER_INPUT":
+            text = antigravity_user_text(d.get("content") or "")
+            if text:
+                yield "user", ts, text
+        elif kind == "PLANNER_RESPONSE":
+            if text := d.get("content"):
+                yield "assistant", ts, text
+            if tools:
+                for call in d.get("tool_calls") or []:
+                    if isinstance(call, dict):
+                        yield (
+                            "tool",
+                            ts,
+                            tool_line(call.get("name"), json.dumps(call.get("args"))),
+                        )
+
+
+def antigravity_is_project(path: Path) -> bool:
+    source = antigravity_source(path)
+    with source.open(errors="replace") as f:
+        if PROJECT_MARKER in f.read(65536):
+            return True
+        return PROJECT_MARKER in f.read()
+
+
+def antigravity_created_at(path: Path) -> str:
+    with path.open() as f:
+        for line in f:
+            try:
+                return str(json.loads(line).get("created_at", ""))
+            except ValueError:
+                continue
     return ""
 
 
-def codex_sessions():
-    top, agents = [], Counter()
+def first_prompt(items: Iterable[Item]) -> str:
+    try:
+        for role, _, t in itertools.islice(items, 200):
+            if (
+                role == "user"
+                and not t.startswith("<")
+                and "task-notification" not in t
+            ):
+                return t.replace("\n", " ")[:160]
+    finally:
+        if hasattr(items, "close"):
+            items.close()
+    return ""
+
+
+def codex_sessions() -> None:
+    top: list[tuple[Path, str]] = []
+    agents: Counter[str | None] = Counter()
     for p in CODEX.glob("*/*/*/rollout-*.jsonl"):
         with p.open() as f:
             try:
                 meta = json.loads(f.readline()).get("payload") or {}
             except ValueError:
                 continue
-        if "openttd-rust" not in meta.get("cwd", ""):
+        if PROJECT_MARKER not in meta.get("cwd", ""):
             continue
         source = meta.get("source")
         if isinstance(source, dict) and "subagent" in source:
@@ -93,35 +173,71 @@ def codex_sessions():
         print(sid, p.name[8:27], size, "KB", f"+{agents[sid]} agents |", prompt)
 
 
-def find(arg):
+def antigravity_sessions() -> None:
+    paths = sorted(
+        ANTIGRAVITY.glob(ANTIGRAVITY_GLOB),
+        key=lambda p: p.stat().st_mtime,
+        reverse=True,
+    )
+    for p in paths:
+        if not antigravity_is_project(p):
+            continue
+        sid = p.parents[2].name
+        ts = antigravity_created_at(p)[:19]
+        size = p.stat().st_size // 1024
+        prompt = first_prompt(antigravity_items(p, False))
+        print(sid, ts, size, "KB |", prompt)
+
+
+def find(arg: str) -> Path:
     a = Path(arg)
     if a.exists():
         return a
     matches = list(CLAUDE.glob(f"{arg}*.jsonl"))
     matches += CODEX.glob(f"*/*/*/rollout-*-{arg}*.jsonl")
+    matches += ANTIGRAVITY.glob(
+        f"*/antigravity-acp/brain/{arg}*/.system_generated/logs/transcript.jsonl"
+    )
     if len(matches) != 1:
         sys.exit(f"{len(matches)} sessions match {arg}")
     return matches[0]
 
 
-tools = "--tools" in sys.argv
-args = [a for a in sys.argv[1:] if a != "--tools"]
-if not args:
-    for p in sorted(
-        CLAUDE.glob("*.jsonl"), key=lambda p: p.stat().st_mtime, reverse=True
-    ):
-        print(
-            p.stem,
-            p.stat().st_size // 1024,
-            "KB |",
-            first_prompt(claude_items(p, False)),
-        )
-elif args[0] == "--codex":
-    codex_sessions()
-else:
-    p = find(args[0])
-    items = codex_items if p.name.startswith("rollout-") else claude_items
-    for role, ts, t in items(p, tools):
-        print(
-            f"  [tool {ts[:16]}] {t}" if role == "tool" else f"[{role} {ts[:16]}] {t}\n"
-        )
+def items_for(path: Path) -> Callable[[Path, bool], Generator[Item]]:
+    if path.name.startswith("rollout-"):
+        return codex_items
+    if path.name in ("transcript.jsonl", "transcript_full.jsonl"):
+        return antigravity_items
+    return claude_items
+
+
+def main(argv: Sequence[str] | None = None) -> None:
+    argv = sys.argv[1:] if argv is None else list(argv)
+    tools = "--tools" in argv
+    args = [a for a in argv if a != "--tools"]
+    if not args:
+        for p in sorted(
+            CLAUDE.glob("*.jsonl"), key=lambda p: p.stat().st_mtime, reverse=True
+        ):
+            print(
+                p.stem,
+                p.stat().st_size // 1024,
+                "KB |",
+                first_prompt(claude_items(p, False)),
+            )
+    elif args[0] == "--codex":
+        codex_sessions()
+    elif args[0] == "--antigravity":
+        antigravity_sessions()
+    else:
+        p = find(args[0])
+        for role, ts, t in items_for(p)(p, tools):
+            print(
+                f"  [tool {ts[:16]}] {t}"
+                if role == "tool"
+                else f"[{role} {ts[:16]}] {t}\n"
+            )
+
+
+if __name__ == "__main__":
+    main()
