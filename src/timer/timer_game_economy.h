@@ -39,7 +39,6 @@ public:
 
 	inline static uint &days_since_last_month = GetRustClockState().days_since_last_month; ///< Number of days that have elapsed since the last month.
 
-	static YearMonthDay ConvertDateToYMD(Date date);
 	static Date ConvertYMDToDate(Year year, Month month, Day day);
 	static bool UsingWallclockUnits(bool newgame = false);
 };

@@ -34,7 +34,6 @@ public:
 	inline static DateFract &date_fract = GetRustClockState().calendar_date_fract; ///< Fractional part of the day.
 	inline static uint16_t &sub_date_fract = GetRustClockState().calendar_sub_date_fract; ///< Subpart of date_fract that we use when calendar days are slower than economy days.
 
-	static YearMonthDay ConvertDateToYMD(Date date);
 	static Date ConvertYMDToDate(Year year, Month month, Day day);
 };
 
