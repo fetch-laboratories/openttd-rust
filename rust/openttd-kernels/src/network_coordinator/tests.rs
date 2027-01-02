@@ -379,25 +379,650 @@ fn assert_settle_empty(gc: &mut TcpStream, refused: SocketAddr, name: &str) {
     assert_eq!(settle(gc, refused, name), Vec::new());
 }
 
-/// Full loopback integration test covering every client coordinator path from retired
-/// `coordinator_protocol.py` `CLIENT_STEPS`: direct, all-fallback chain, STUN port reuse + bad
-/// family/token, STUN failure, relay NEVER/ASK (with `show_network_ask_relay` + close on
-/// `GC_CONNECT_FAILED`)/TURN errors & replacement & stranger, invalid codes/unknown packets,
-/// disconnects on unasked/error/truncated packets, pending disconnect + sorted token reports on
-/// reconnect, `get_listing()` cursor + u8 wrap + expiry, and idle timeout without wall sleeps.
-#[test]
 #[expect(
     unsafe_code,
-    reason = "sets test env vars and reads isolated game-list items"
+    reason = "sets test env vars in an isolated child process before/between resolver threads"
 )]
-#[expect(
-    clippy::too_many_lines,
-    reason = "sequential end-to-end client coordinator state machine over one loopback session"
-)]
-fn coordinator_client_direct_stun_turn_errors_listing_and_idle_timeout() {
-    isolate_test!(isolate_test_record);
+fn set_test_env(key: &str, value: &str) {
+    // SAFETY: Isolated child process; server thread never reads or modifies env vars.
+    unsafe {
+        std::env::set_var(key, value);
+    }
+}
 
-    let ask_relay = ASK_RELAY.get_or_init(|| Mutex::new(Vec::new()));
+#[expect(
+    unsafe_code,
+    reason = "reads isolated game-list item status owned by the current test"
+)]
+fn status_of(addr: &[u8]) -> Option<NetworkGameStatus> {
+    items().find_map(|it| {
+        // SAFETY: Live item of the isolated game list.
+        unsafe { ((*it).connection_string.as_slice() == addr).then_some((*it).status) }
+    })
+}
+
+#[expect(
+    unsafe_code,
+    reason = "reads isolated game-list item pointers owned by the current test"
+)]
+fn find_game_item(addr: &[u8]) -> *mut crate::network_gamelist::NetworkGame {
+    items()
+        .find(|&it| {
+            // SAFETY: Live item of the isolated game list.
+            unsafe { (*it).connection_string.as_slice() == addr }
+        })
+        .expect("item in game list")
+}
+
+#[expect(
+    unsafe_code,
+    reason = "reads isolated game-list item status after refresh completes"
+)]
+fn item_status(item: *mut crate::network_gamelist::NetworkGame) -> NetworkGameStatus {
+    // SAFETY: Live item of the isolated game list.
+    unsafe { (*item).status }
+}
+
+#[expect(unsafe_code, reason = "inspects isolated game-list GRF lookup results")]
+fn assert_listing1_grfs() {
+    let listed_item = find_game_item(b"+listed");
+    // SAFETY: Live item of the isolated game list.
+    unsafe {
+        let info = &(*listed_item).info;
+        assert_eq!(info.grfconfig.len(), 2);
+        assert_eq!((*info.grfconfig[0]).status, GRFStatus::GCS_UNKNOWN);
+        assert_eq!((*info.grfconfig[1]).status, GRFStatus::GCS_NOT_FOUND);
+        assert_eq!(
+            (*info.grfconfig[1]).get_name().bytes(),
+            b"Later in the table"
+        );
+    }
+    let unread_item = find_game_item(b"+unread");
+    // SAFETY: Live item of the isolated game list.
+    unsafe {
+        // Stopped at unknown lookup index 4, so only index 3 was read and server_name is empty.
+        assert_eq!((*unread_item).info.grfconfig.len(), 1);
+        assert_eq!((*unread_item).info.server_name.as_slice(), b"");
+    }
+}
+
+struct ServerRig {
+    coord_listener: TcpListener,
+    stun4: TcpListener,
+    stun6: Option<TcpListener>,
+    turn_listener: TcpListener,
+    game4: TcpListener,
+    game6: Option<TcpListener>,
+    game4_addr: SocketAddr,
+    game6_addr: Option<SocketAddr>,
+    refused4: SocketAddr,
+    refused6: Option<SocketAddr>,
+    has_v6: bool,
+    turn_port: u16,
+    step_rx: std::sync::mpsc::Receiver<&'static str>,
+    done_tx: std::sync::mpsc::Sender<&'static str>,
+}
+
+impl ServerRig {
+    fn step(&self, name: &'static str) {
+        assert_eq!(self.step_rx.recv().unwrap(), name);
+    }
+
+    fn done(&self, name: &'static str) {
+        self.done_tx.send(name).unwrap();
+    }
+
+    fn accept_gc(&self) -> TcpStream {
+        let (gc, _) = self.coord_listener.accept().expect("GC accept");
+        gc.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+        gc
+    }
+
+    fn accept_stun(&self, gc: &mut TcpStream, token: &[u8]) -> (TcpStream, Option<TcpStream>) {
+        send_packet(gc, GC_STUN_REQUEST, &cstr(token));
+        let (mut s4, _) = self.stun4.accept().expect("STUN4 accept");
+        s4.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+        let (k4, _) = read_packet(&mut s4).expect("SERCLI_STUN v4");
+        assert_eq!(k4, PacketStunType::PACKET_STUN_SERCLI_STUN.to_underlying());
+        let s6 = self.stun6.as_ref().map(|l6| {
+            let (mut s6, _) = l6.accept().expect("STUN6 accept");
+            s6.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+            let (k6, _) = read_packet(&mut s6).expect("SERCLI_STUN v6");
+            assert_eq!(k6, PacketStunType::PACKET_STUN_SERCLI_STUN.to_underlying());
+            s6
+        });
+        let (ok4, ok6) = read_stun_results(gc, token);
+        assert!(ok4);
+        assert_eq!(ok6, self.has_v6);
+        (s4, s6)
+    }
+
+    fn run_direct_all_and_stun(&self) -> TcpStream {
+        let af4 = u8::try_from(AF_INET).unwrap();
+        let af6 = u8::try_from(AF_INET6).unwrap();
+
+        // 1. +direct
+        self.step("direct");
+        let mut gc = self.accept_gc();
+        expect_client_connect(&mut gc, b"+direct");
+        send_packet(
+            &mut gc,
+            GC_CONNECTING,
+            &[cstr(b"direct"), cstr(b"+direct")].concat(),
+        );
+        send_direct(&mut gc, b"direct", 1, self.game4_addr);
+        let (peer, _) = self.game4.accept().expect("direct game peer");
+        answer_game_query(peer, &mut gc);
+        self.done("direct");
+
+        // 2. +all (direct refused -> STUN -> STUN connect refused -> TURN -> query)
+        self.step("all");
+        expect_client_connect(&mut gc, b"+all");
+        send_packet(
+            &mut gc,
+            GC_CONNECTING,
+            &[cstr(b"all"), cstr(b"+all")].concat(),
+        );
+        send_direct(&mut gc, b"all", 1, self.refused4);
+        expect_connect_failed(&mut gc, b"all", 1);
+        let (mut s4, mut s6) = self.accept_stun(&mut gc, b"all");
+        if let Some(ref mut s6_stream) = s6 {
+            send_stun_connect(&mut gc, b"all", 2, af6, self.refused6.unwrap());
+            expect_connect_failed(&mut gc, b"all", 2);
+            wait_closed(s6_stream);
+        }
+        send_stun_connect(&mut gc, b"all", 3, af4, self.refused4);
+        expect_connect_failed(&mut gc, b"all", 3);
+        wait_closed(&mut s4);
+        send_turn_connect(&mut gc, b"all", 4, self.turn_port);
+        let mut relay = accept_turn(&self.turn_listener, b"all");
+        // Illegal/unknown TURN packets before TURN_CONNECTED are ignored without closing.
+        send_packet(&mut relay, TURN_SERCLI_CONNECT, &[]);
+        send_packet(&mut relay, 99, &[]);
+        send_packet(&mut relay, TURN_CONNECTED, &cstr(b"203.0.113.12"));
+        answer_game_query(relay, &mut gc);
+        self.done("all");
+
+        // 3. +stun (bad family + bad token ignored, then STUN local-port reuse!)
+        self.step("stun");
+        expect_client_connect(&mut gc, b"+stun");
+        send_packet(
+            &mut gc,
+            GC_CONNECTING,
+            &[cstr(b"stun"), cstr(b"+stun")].concat(),
+        );
+        let (mut s4, mut s6) = self.accept_stun(&mut gc, b"stun");
+        send_stun_connect(&mut gc, b"stun", 1, 3, self.refused4);
+        send_stun_connect(&mut gc, b"none", 1, af4, self.refused4);
+        let (peer, expected_local_port) = if let (Some(g6), Some(s6_stream)) = (&self.game6, &s6) {
+            send_stun_connect(&mut gc, b"stun", 1, af6, self.game6_addr.unwrap());
+            let (p, _) = g6.accept().expect("stun6 game peer");
+            (p, s6_stream.peer_addr().unwrap().port())
+        } else {
+            send_stun_connect(&mut gc, b"stun", 1, af4, self.game4_addr);
+            let (p, _) = self.game4.accept().expect("stun4 game peer");
+            (p, s4.peer_addr().unwrap().port())
+        };
+        assert_eq!(
+            peer.peer_addr().unwrap().port(),
+            expected_local_port,
+            "STUN connect must reuse STUN socket's local port"
+        );
+        answer_game_query(peer, &mut gc);
+        wait_closed(&mut s4);
+        if let Some(ref mut s6_stream) = s6 {
+            wait_closed(s6_stream);
+        }
+        self.done("stun");
+        gc
+    }
+
+    fn run_stun_fail_and_relay_policy(&self, gc: &mut TcpStream) {
+        // 4. +nostun (STUN server refused -> both families report false)
+        self.step("nostun");
+        expect_client_connect(gc, b"+nostun");
+        send_packet(
+            gc,
+            GC_CONNECTING,
+            &[cstr(b"nostun"), cstr(b"+nostun")].concat(),
+        );
+        send_packet(gc, GC_STUN_REQUEST, &cstr(b"nostun"));
+        let (ok4, ok6) = read_stun_results(gc, b"nostun");
+        assert!(!ok4 && !ok6);
+        send_packet(gc, GC_CONNECT_FAILED, &cstr(b"nostun"));
+        assert_settle_empty(gc, self.refused4, "nostun");
+        self.done("nostun");
+
+        // 5. +never (use_relay_service = NEVER -> immediate CONNECT_FAILED tracking 0)
+        self.step("never");
+        expect_client_connect(gc, b"+never");
+        send_packet(
+            gc,
+            GC_CONNECTING,
+            &[cstr(b"never"), cstr(b"+never")].concat(),
+        );
+        send_turn_connect(gc, b"never", 1, self.turn_port);
+        expect_connect_failed(gc, b"never", 0);
+        send_packet(gc, GC_CONNECT_FAILED, &cstr(b"never"));
+        assert_settle_empty(gc, self.refused4, "never");
+        self.done("never");
+
+        // 6. +ask (use_relay_service = ASK -> question opens, says nothing; GC_CONNECT_FAILED
+        //    closes WC_NETWORK_ASK_RELAY and says nothing)
+        self.step("ask-open");
+        expect_client_connect(gc, b"+ask");
+        send_packet(gc, GC_CONNECTING, &[cstr(b"ask"), cstr(b"+ask")].concat());
+        send_turn_connect(gc, b"ask", 1, self.turn_port);
+        assert_settle_empty(gc, self.refused4, "ask-open");
+        self.done("ask-open");
+
+        self.step("ask-fail");
+        send_packet(gc, GC_CONNECT_FAILED, &cstr(b"ask"));
+        assert_settle_empty(gc, self.refused4, "ask-fail");
+        self.done("ask-fail");
+    }
+
+    fn run_turn_and_bad(&self, gc: &mut TcpStream) {
+        // 7. +turn (refused, TURN_ERROR, replacement + hangup, and stranger token)
+        self.step("turn");
+        expect_client_connect(gc, b"+turn");
+        send_packet(gc, GC_CONNECTING, &[cstr(b"turn"), cstr(b"+turn")].concat());
+        send_turn_connect(gc, b"turn", 1, self.refused4.port());
+        expect_connect_failed(gc, b"turn", 1);
+        send_turn_connect(gc, b"turn", 2, self.turn_port);
+        let mut relay1 = accept_turn(&self.turn_listener, b"turn");
+        send_packet(&mut relay1, TURN_ERROR, &[]);
+        expect_connect_failed(gc, b"turn", 2);
+        send_turn_connect(gc, b"turn", 3, self.turn_port);
+        wait_closed(&mut relay1);
+        let relay2 = accept_turn(&self.turn_listener, b"turn");
+        drop(relay2);
+        assert_settle_empty(gc, self.refused4, "turn-hangup");
+        send_packet(gc, GC_CONNECT_FAILED, &cstr(b"turn"));
+        assert_settle_empty(gc, self.refused4, "turn-failed");
+        send_turn_connect(gc, b"stranger", 5, self.turn_port);
+        expect_connect_failed(gc, b"stranger", 0);
+        self.done("turn");
+
+        // 8. +bad (invalid invite codes + illegal/unknown packets keep connection open)
+        self.step("bad");
+        expect_client_connect(gc, b"+bad");
+        let invalid = NetworkCoordinatorErrorType::NETWORK_COORDINATOR_ERROR_INVALID_INVITE_CODE
+            .to_underlying();
+        send_packet(gc, GC_ERROR, &[&[invalid][..], &cstr(b"+bad")].concat());
+        send_packet(
+            gc,
+            GC_ERROR,
+            &[&[invalid][..], &cstr(b"+stranger")].concat(),
+        );
+        send_packet(gc, CLIENT_LISTING, &[]);
+        send_packet(gc, 99, &[]);
+        send_packet(gc, GC_CONNECT_FAILED, &cstr(b"nobody"));
+        assert_settle_empty(gc, self.refused4, "bad");
+        self.done("bad");
+    }
+
+    fn run_disconnects_and_pending(&self, mut gc: TcpStream) -> TcpStream {
+        // 9. +closes / +zero / +unlisted / +truncated (each closes coordinator connection)
+        self.step("closes");
+        expect_client_connect(&mut gc, b"+closes");
+        send_packet(
+            &mut gc,
+            GC_CONNECTING,
+            &[cstr(b"token"), cstr(b"+unasked")].concat(),
+        );
+        wait_closed(&mut gc);
+        self.done("closes");
+
+        for (step, err_code) in [("zero", 0_u8), ("unlisted", 77_u8)] {
+            self.step(step);
+            gc = self.accept_gc();
+            expect_client_connect(&mut gc, format!("+{step}").as_bytes());
+            send_packet(
+                &mut gc,
+                GC_ERROR,
+                &[&[err_code][..], &cstr(b"detail668")].concat(),
+            );
+            wait_closed(&mut gc);
+            self.done(step);
+        }
+
+        self.step("truncated");
+        gc = self.accept_gc();
+        expect_client_connect(&mut gc, b"+truncated");
+        send_packet(&mut gc, GC_CONNECT_FAILED, b"cut");
+        send_packet(&mut gc, GC_CONNECT_FAILED, &cstr(b"whole"));
+        wait_closed(&mut gc);
+        self.done("truncated");
+
+        // 10. +one/+two/+three/+four pending disconnect, then +after reports "a","b","c" sorted!
+        self.step("pending");
+        gc = self.accept_gc();
+        for (code, tok) in [
+            (&b"+one"[..], &b"b"[..]),
+            (b"+two", b"c"),
+            (b"+three", b"a"),
+        ] {
+            expect_client_connect(&mut gc, code);
+            send_packet(&mut gc, GC_CONNECTING, &[cstr(tok), cstr(code)].concat());
+        }
+        expect_client_connect(&mut gc, b"+four");
+        let (mut p_s4, mut p_s6) = self.accept_stun(&mut gc, b"c");
+        send_turn_connect(&mut gc, b"b", 1, self.turn_port);
+        let mut p_relay = accept_turn(&self.turn_listener, b"b");
+        drop(gc);
+        wait_closed(&mut p_s4);
+        if let Some(ref mut s6_stream) = p_s6 {
+            wait_closed(s6_stream);
+        }
+        wait_closed(&mut p_relay);
+        self.done("pending");
+
+        self.step("after");
+        gc = self.accept_gc();
+        for tok in [&b"a"[..], b"b", b"c"] {
+            expect_connect_failed(&mut gc, tok, 0);
+        }
+        expect_client_connect(&mut gc, b"+after");
+        send_packet(
+            &mut gc,
+            GC_CONNECTING,
+            &[cstr(b"after"), cstr(b"+after")].concat(),
+        );
+        send_direct(&mut gc, b"after", 1, self.game4_addr);
+        let (peer, _) = self.game4.accept().expect("after game peer");
+        answer_game_query(peer, &mut gc);
+        self.done("after");
+        gc
+    }
+
+    fn run_listing_and_idle(&self, gc: &mut TcpStream) {
+        // 11. get_listing() x2 + GC_NEWGRF_LOOKUP cursor 42 -> 43 + 257 u8 wrap + expiry
+        self.step("listing1");
+        let (lkind, lpay) = read_packet(gc).expect("CLIENT_LISTING 1");
+        assert_eq!(lkind, CLIENT_LISTING);
+        assert_eq!(&lpay[lpay.len() - 4..], &0_u32.to_le_bytes());
+        send_packet(
+            gc,
+            GC_NEWGRF_LOOKUP,
+            &lookup_payload(
+                42,
+                &[
+                    (3, GRF_ID, KNOWN_MD5, b"Known by the table"),
+                    (5, LATER_ID, [0; 16], b"Later in the table"),
+                ],
+            ),
+        );
+        send_packet(
+            gc,
+            GC_NEWGRF_LOOKUP,
+            &lookup_payload(43, &[(0x10000, u32::from_le_bytes(*b"NONE"), [1; 16], b"")]),
+        );
+        send_packet(
+            gc,
+            GC_LISTING,
+            &listing_payload(
+                2,
+                &[
+                    (b"+listed", game_info_wire(b"Listed668", Some(&[3, 5]))),
+                    (
+                        b"192.0.2.1:3979",
+                        game_info_wire(b"Second668", Some(&[0x10000])),
+                    ),
+                ],
+            ),
+        );
+        send_packet(
+            gc,
+            GC_LISTING,
+            &listing_payload(
+                1,
+                &[(b"+unread", game_info_wire(b"Unread668", Some(&[3, 4])))],
+            ),
+        );
+        assert_settle_empty(gc, self.refused4, "listing1");
+        self.done("listing1");
+
+        self.step("listing2");
+        let (lkind2, lpay2) = read_packet(gc).expect("CLIENT_LISTING 2");
+        assert_eq!(lkind2, CLIENT_LISTING);
+        assert_eq!(&lpay2[lpay2.len() - 4..], &43_u32.to_le_bytes());
+        // Count 257 wraps to 1 in u8 -> only "+listed" is read, "+257" is ignored.
+        send_packet(
+            gc,
+            GC_LISTING,
+            &listing_payload(
+                257,
+                &[
+                    (b"+listed", game_info_wire(b"Listed668", Some(&[3, 5]))),
+                    (b"+257", game_info_wire(b"Second668", Some(&[0x10000]))),
+                ],
+            ),
+        );
+        send_packet(gc, GC_LISTING, &listing_payload(0, &[]));
+        assert_settle_empty(gc, self.refused4, "listing2");
+        self.done("listing2");
+
+        // 12. Idle timeout: 50s stays alive and resets on packet; 61s closes cleanly.
+        self.step("idle-alive");
+        assert_settle_empty(gc, self.refused4, "idle-alive");
+        self.done("idle-alive");
+
+        self.step("idle-close");
+        wait_closed(gc);
+        self.done("idle-close");
+    }
+
+    fn run(self) {
+        let mut gc = self.run_direct_all_and_stun();
+        self.run_stun_fail_and_relay_policy(&mut gc);
+        self.run_turn_and_bad(&mut gc);
+        let mut gc = self.run_disconnects_and_pending(gc);
+        self.run_listing_and_idle(&mut gc);
+    }
+}
+
+struct ClientDriver {
+    session: &'static Session,
+    frame_services: &'static crate::network_frame::Services,
+    step_tx: std::sync::mpsc::Sender<&'static str>,
+    done_rx: std::sync::mpsc::Receiver<&'static str>,
+}
+
+impl ClientDriver {
+    fn pump(&self) {
+        assert!(tcp_connect::check_callbacks(self.session, std::ptr::null_mut()).is_ok());
+        bump_loop();
+        assert!(
+            network_query::send_receive(self.session, self.frame_services, std::ptr::null_mut())
+                .is_ok()
+        );
+        send_receive();
+    }
+
+    fn run_step(&self, step: &'static str) {
+        self.step_tx.send(step).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(15);
+        loop {
+            match self.done_rx.try_recv() {
+                Ok(got) => {
+                    assert_eq!(got, step);
+                    return;
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => {
+                    assert!(Instant::now() < deadline, "timed out on step {step}");
+                    self.pump();
+                    std::thread::sleep(Duration::from_millis(2));
+                }
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    panic!("server thread exited before finishing step {step}");
+                }
+            }
+        }
+    }
+
+    fn wait_done(&self, addr: &[u8], expected: NetworkGameStatus) {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            let item = find_game_item(addr);
+            if !network_gamelist::refreshing(item) {
+                assert_eq!(
+                    item_status(item),
+                    expected,
+                    "{}",
+                    String::from_utf8_lossy(addr)
+                );
+                return;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "still refreshing {}",
+                String::from_utf8_lossy(addr)
+            );
+            self.pump();
+            std::thread::sleep(Duration::from_millis(2));
+        }
+    }
+
+    fn exercise_connect_and_relay(
+        &self,
+        ask_relay: &Mutex<Vec<AskRelayCall>>,
+        stun_cs_refused: &str,
+        stun_cs_live: &str,
+        turn_port: u16,
+    ) {
+        settings_client()
+            .network
+            .use_relay_service
+            .set(UseRelayService::URS_ALLOW.to_underlying());
+
+        // 1..3: +direct, +all, +stun
+        for (step, code) in [
+            ("direct", &b"+direct"[..]),
+            ("all", b"+all"),
+            ("stun", b"+stun"),
+        ] {
+            network_query_server(code);
+            self.run_step(step);
+            self.wait_done(code, NetworkGameStatus::NGLS_ONLINE);
+        }
+
+        // 4. +nostun (switch OTTD_STUN_CS to refused port while no resolver is active)
+        self.pump();
+        set_test_env("OTTD_STUN_CS", stun_cs_refused);
+        network_query_server(b"+nostun");
+        self.run_step("nostun");
+        self.wait_done(b"+nostun", NetworkGameStatus::NGLS_OFFLINE);
+        self.pump();
+        set_test_env("OTTD_STUN_CS", stun_cs_live);
+
+        // 5. +never
+        settings_client()
+            .network
+            .use_relay_service
+            .set(UseRelayService::URS_NEVER.to_underlying());
+        network_query_server(b"+never");
+        self.run_step("never");
+        self.wait_done(b"+never", NetworkGameStatus::NGLS_OFFLINE);
+
+        // 6. +ask
+        settings_client()
+            .network
+            .use_relay_service
+            .set(UseRelayService::URS_ASK.to_underlying());
+        ask_relay.lock().unwrap().clear();
+        crate::window_func::testing::take();
+        network_query_server(b"+ask");
+        self.run_step("ask-open");
+        {
+            let asked = ask_relay.lock().unwrap();
+            assert_eq!(asked.len(), 1);
+            assert_eq!(asked[0].0, b"+ask");
+            assert_eq!(asked[0].1, format!("127.0.0.1:{turn_port}").as_bytes());
+            assert_eq!(asked[0].2, b"ask");
+        }
+        crate::window_func::testing::take();
+        self.run_step("ask-fail");
+        self.wait_done(b"+ask", NetworkGameStatus::NGLS_OFFLINE);
+        assert!(
+            crate::window_func::testing::take().contains(&Effect::CloseWindowByClass(
+                WindowClass::WC_NETWORK_ASK_RELAY,
+                NetworkRelayWindowCloseData::NRWCD_HANDLED
+                    .to_underlying()
+                    .into(),
+            ))
+        );
+    }
+
+    fn exercise_errors_listing_and_idle(&self) {
+        // 7..9: +turn, +bad, +closes, +zero, +unlisted, +truncated
+        settings_client()
+            .network
+            .use_relay_service
+            .set(UseRelayService::URS_ALLOW.to_underlying());
+        for (step, code) in [
+            ("turn", &b"+turn"[..]),
+            ("bad", b"+bad"),
+            ("closes", b"+closes"),
+            ("zero", b"+zero"),
+            ("unlisted", b"+unlisted"),
+            ("truncated", b"+truncated"),
+        ] {
+            network_query_server(code);
+            self.run_step(step);
+            self.wait_done(code, NetworkGameStatus::NGLS_OFFLINE);
+        }
+
+        // 10. +one..+four pending disconnect, then +after
+        for code in [&b"+one"[..], b"+two", b"+three", b"+four"] {
+            network_query_server(code);
+        }
+        self.run_step("pending");
+        for code in [&b"+one"[..], b"+two", b"+three", b"+four"] {
+            self.wait_done(code, NetworkGameStatus::NGLS_OFFLINE);
+        }
+        network_query_server(b"+after");
+        self.run_step("after");
+        self.wait_done(b"+after", NetworkGameStatus::NGLS_ONLINE);
+
+        // 11. get_listing() x2 + cursor + u8 wrap + expiry
+        get_listing();
+        self.run_step("listing1");
+        assert_eq!(status_of(b"+listed"), Some(NetworkGameStatus::NGLS_ONLINE));
+        assert_eq!(
+            status_of(b"192.0.2.1:3979"),
+            Some(NetworkGameStatus::NGLS_ONLINE)
+        );
+        assert_eq!(status_of(b"+unread"), Some(NetworkGameStatus::NGLS_ONLINE));
+        assert_listing1_grfs();
+
+        get_listing();
+        self.run_step("listing2");
+        assert_eq!(status_of(b"+listed"), Some(NetworkGameStatus::NGLS_ONLINE));
+        assert_eq!(status_of(b"+257"), None, "257 wraps to 1 in u8");
+        assert_eq!(
+            status_of(b"192.0.2.1:3979"),
+            None,
+            "expired by empty listing"
+        );
+        assert_eq!(status_of(b"+unread"), None, "expired by empty listing");
+
+        // 12. Idle timeout: 50s stays open, packet refreshes activity, 61s closes and fails +idle.
+        with(|c| c.last_activity = steady_clock_nanoseconds() - 50 * SECOND);
+        self.pump();
+        assert!(tcp::is_connected(socket()));
+        self.run_step("idle-alive");
+        assert!(tcp::is_connected(socket()));
+
+        network_query_server(b"+idle");
+        with(|c| c.last_activity = steady_clock_nanoseconds() - 61 * SECOND);
+        self.run_step("idle-close");
+        self.wait_done(b"+idle", NetworkGameStatus::NGLS_OFFLINE);
+        assert!(!tcp::is_connected(socket()));
+    }
+}
+
+fn init_coordinator_test_world() -> &'static crate::network_frame::Services {
     // Install recording windows BEFORE `window_func::testing::bind()`, which otherwise installs
     // `NO_WINDOWS` first into the `OnceLock`.
     crate::window::installed::install(&TEST_WINDOWS);
@@ -429,6 +1054,21 @@ fn coordinator_client_direct_stun_turn_errors_listing_and_idle_timeout() {
     assert!(crate::network_core::network_core_initialize());
     crate::network::set_network_available(true);
     crate::thread::testing::observe_new_threads(wait_loop_end);
+    frame_services
+}
+
+/// Full loopback integration test covering every client coordinator path from retired
+/// `coordinator_protocol.py` `CLIENT_STEPS`: direct, all-fallback chain, STUN port reuse + bad
+/// family/token, STUN failure, relay NEVER/ASK (with `show_network_ask_relay` + close on
+/// `GC_CONNECT_FAILED`)/TURN errors & replacement & stranger, invalid codes/unknown packets,
+/// disconnects on unasked/error/truncated packets, pending disconnect + sorted token reports on
+/// reconnect, `get_listing()` cursor + u8 wrap + expiry, and idle timeout without wall sleeps.
+#[test]
+fn coordinator_client_direct_stun_turn_errors_listing_and_idle_timeout() {
+    isolate_test!(isolate_test_record);
+
+    let ask_relay = ASK_RELAY.get_or_init(|| Mutex::new(Vec::new()));
+    let frame_services = init_coordinator_test_world();
 
     // Seed `_all_grfs` with `GRF_ID` so lookup index 3 matches and 5 / 0x10000 do not.
     let all = newgrf_config::openttd_rust_all_grfs();
@@ -463,606 +1103,40 @@ fn coordinator_client_direct_stun_turn_errors_listing_and_idle_timeout() {
     };
     let stun_cs_refused = format!("127.0.0.1:{}", refused4.port());
 
-    // SAFETY: Isolated child process before spawning test threads.
-    unsafe {
-        std::env::set_var("OTTD_COORDINATOR_CS", format!("127.0.0.1:{coord_port}"));
-        std::env::set_var("OTTD_STUN_CS", &stun_cs_live);
-    }
+    set_test_env("OTTD_COORDINATOR_CS", &format!("127.0.0.1:{coord_port}"));
+    set_test_env("OTTD_STUN_CS", &stun_cs_live);
 
-    // Channel-synchronized server driver: each step on the game thread triggers a client action
-    // and pumps until the server thread acknowledges completion of that step.
     let (step_tx, step_rx) = std::sync::mpsc::channel::<&'static str>();
     let (done_tx, done_rx) = std::sync::mpsc::channel::<&'static str>();
-
-    let server_thread = std::thread::spawn(move || {
-        let af4 = u8::try_from(AF_INET).unwrap();
-        let af6 = u8::try_from(AF_INET6).unwrap();
-
-        let accept_gc = || {
-            let (gc, _) = coord_listener.accept().expect("GC accept");
-            gc.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
-            gc
-        };
-        let accept_stun = |gc: &mut TcpStream, token: &[u8]| -> (TcpStream, Option<TcpStream>) {
-            send_packet(gc, GC_STUN_REQUEST, &cstr(token));
-            let (mut s4, _) = stun4.accept().expect("STUN4 accept");
-            s4.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
-            let (k4, _) = read_packet(&mut s4).expect("SERCLI_STUN v4");
-            assert_eq!(k4, PacketStunType::PACKET_STUN_SERCLI_STUN.to_underlying());
-            let s6 = stun6.as_ref().map(|l6| {
-                let (mut s6, _) = l6.accept().expect("STUN6 accept");
-                s6.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
-                let (k6, _) = read_packet(&mut s6).expect("SERCLI_STUN v6");
-                assert_eq!(k6, PacketStunType::PACKET_STUN_SERCLI_STUN.to_underlying());
-                s6
-            });
-            let (ok4, ok6) = read_stun_results(gc, token);
-            assert!(ok4);
-            assert_eq!(ok6, has_v6);
-            (s4, s6)
-        };
-
-        // 1. +direct
-        assert_eq!(step_rx.recv().unwrap(), "direct");
-        let mut gc = accept_gc();
-        expect_client_connect(&mut gc, b"+direct");
-        send_packet(
-            &mut gc,
-            GC_CONNECTING,
-            &[cstr(b"direct"), cstr(b"+direct")].concat(),
-        );
-        send_direct(&mut gc, b"direct", 1, game4_addr);
-        let (peer, _) = game4.accept().expect("direct game peer");
-        answer_game_query(peer, &mut gc);
-        done_tx.send("direct").unwrap();
-
-        // 2. +all (direct refused -> STUN -> STUN connect refused -> TURN -> query)
-        assert_eq!(step_rx.recv().unwrap(), "all");
-        expect_client_connect(&mut gc, b"+all");
-        send_packet(
-            &mut gc,
-            GC_CONNECTING,
-            &[cstr(b"all"), cstr(b"+all")].concat(),
-        );
-        send_direct(&mut gc, b"all", 1, refused4);
-        expect_connect_failed(&mut gc, b"all", 1);
-        let (mut s4, mut s6) = accept_stun(&mut gc, b"all");
-        if let Some(ref mut s6_stream) = s6 {
-            send_stun_connect(&mut gc, b"all", 2, af6, refused6.unwrap());
-            expect_connect_failed(&mut gc, b"all", 2);
-            wait_closed(s6_stream);
-        }
-        send_stun_connect(&mut gc, b"all", 3, af4, refused4);
-        expect_connect_failed(&mut gc, b"all", 3);
-        wait_closed(&mut s4);
-        send_turn_connect(&mut gc, b"all", 4, turn_port);
-        let mut relay = accept_turn(&turn_listener, b"all");
-        // Illegal/unknown TURN packets before TURN_CONNECTED are ignored without closing.
-        send_packet(&mut relay, TURN_SERCLI_CONNECT, &[]);
-        send_packet(&mut relay, 99, &[]);
-        send_packet(&mut relay, TURN_CONNECTED, &cstr(b"203.0.113.12"));
-        answer_game_query(relay, &mut gc);
-        done_tx.send("all").unwrap();
-
-        // 3. +stun (bad family + bad token ignored, then STUN local-port reuse!)
-        assert_eq!(step_rx.recv().unwrap(), "stun");
-        expect_client_connect(&mut gc, b"+stun");
-        send_packet(
-            &mut gc,
-            GC_CONNECTING,
-            &[cstr(b"stun"), cstr(b"+stun")].concat(),
-        );
-        let (mut s4, mut s6) = accept_stun(&mut gc, b"stun");
-        // Bad family (3) and unknown token ("none") are ignored cleanly.
-        send_stun_connect(&mut gc, b"stun", 1, 3, refused4);
-        send_stun_connect(&mut gc, b"none", 1, af4, refused4);
-        let (peer, expected_local_port) = if let (Some(g6), Some(s6_stream)) = (&game6, &s6) {
-            send_stun_connect(&mut gc, b"stun", 1, af6, game6_addr.unwrap());
-            let (p, _) = g6.accept().expect("stun6 game peer");
-            (p, s6_stream.peer_addr().unwrap().port())
-        } else {
-            send_stun_connect(&mut gc, b"stun", 1, af4, game4_addr);
-            let (p, _) = game4.accept().expect("stun4 game peer");
-            (p, s4.peer_addr().unwrap().port())
-        };
-        assert_eq!(
-            peer.peer_addr().unwrap().port(),
-            expected_local_port,
-            "STUN connect must reuse STUN socket's local port"
-        );
-        answer_game_query(peer, &mut gc);
-        wait_closed(&mut s4);
-        if let Some(ref mut s6_stream) = s6 {
-            wait_closed(s6_stream);
-        }
-        done_tx.send("stun").unwrap();
-
-        // 4. +nostun (STUN server refused -> both families report false)
-        assert_eq!(step_rx.recv().unwrap(), "nostun");
-        expect_client_connect(&mut gc, b"+nostun");
-        send_packet(
-            &mut gc,
-            GC_CONNECTING,
-            &[cstr(b"nostun"), cstr(b"+nostun")].concat(),
-        );
-        send_packet(&mut gc, GC_STUN_REQUEST, &cstr(b"nostun"));
-        let (ok4, ok6) = read_stun_results(&mut gc, b"nostun");
-        assert!(!ok4 && !ok6);
-        send_packet(&mut gc, GC_CONNECT_FAILED, &cstr(b"nostun"));
-        assert_settle_empty(&mut gc, refused4, "nostun");
-        done_tx.send("nostun").unwrap();
-
-        // 5. +never (use_relay_service = NEVER -> immediate CONNECT_FAILED tracking 0)
-        assert_eq!(step_rx.recv().unwrap(), "never");
-        expect_client_connect(&mut gc, b"+never");
-        send_packet(
-            &mut gc,
-            GC_CONNECTING,
-            &[cstr(b"never"), cstr(b"+never")].concat(),
-        );
-        send_turn_connect(&mut gc, b"never", 1, turn_port);
-        expect_connect_failed(&mut gc, b"never", 0);
-        send_packet(&mut gc, GC_CONNECT_FAILED, &cstr(b"never"));
-        assert_settle_empty(&mut gc, refused4, "never");
-        done_tx.send("never").unwrap();
-
-        // 6. +ask (use_relay_service = ASK -> question opens, says nothing; GC_CONNECT_FAILED
-        //    closes WC_NETWORK_ASK_RELAY and says nothing)
-        assert_eq!(step_rx.recv().unwrap(), "ask-open");
-        expect_client_connect(&mut gc, b"+ask");
-        send_packet(
-            &mut gc,
-            GC_CONNECTING,
-            &[cstr(b"ask"), cstr(b"+ask")].concat(),
-        );
-        send_turn_connect(&mut gc, b"ask", 1, turn_port);
-        assert_settle_empty(&mut gc, refused4, "ask-open");
-        done_tx.send("ask-open").unwrap();
-
-        assert_eq!(step_rx.recv().unwrap(), "ask-fail");
-        send_packet(&mut gc, GC_CONNECT_FAILED, &cstr(b"ask"));
-        assert_settle_empty(&mut gc, refused4, "ask-fail");
-        done_tx.send("ask-fail").unwrap();
-
-        // 7. +turn (refused, TURN_ERROR, replacement + hangup, and stranger token)
-        assert_eq!(step_rx.recv().unwrap(), "turn");
-        expect_client_connect(&mut gc, b"+turn");
-        send_packet(
-            &mut gc,
-            GC_CONNECTING,
-            &[cstr(b"turn"), cstr(b"+turn")].concat(),
-        );
-        send_turn_connect(&mut gc, b"turn", 1, refused4.port());
-        expect_connect_failed(&mut gc, b"turn", 1);
-        send_turn_connect(&mut gc, b"turn", 2, turn_port);
-        let mut relay1 = accept_turn(&turn_listener, b"turn");
-        send_packet(&mut relay1, TURN_ERROR, &[]);
-        expect_connect_failed(&mut gc, b"turn", 2);
-        send_turn_connect(&mut gc, b"turn", 3, turn_port);
-        wait_closed(&mut relay1);
-        let relay2 = accept_turn(&turn_listener, b"turn");
-        drop(relay2);
-        assert_settle_empty(&mut gc, refused4, "turn-hangup");
-        send_packet(&mut gc, GC_CONNECT_FAILED, &cstr(b"turn"));
-        assert_settle_empty(&mut gc, refused4, "turn-failed");
-        send_turn_connect(&mut gc, b"stranger", 5, turn_port);
-        expect_connect_failed(&mut gc, b"stranger", 0);
-        done_tx.send("turn").unwrap();
-
-        // 8. +bad (invalid invite codes + illegal/unknown packets keep connection open)
-        assert_eq!(step_rx.recv().unwrap(), "bad");
-        expect_client_connect(&mut gc, b"+bad");
-        send_packet(
-            &mut gc,
-            GC_ERROR,
-            &[
-                &[
-                    NetworkCoordinatorErrorType::NETWORK_COORDINATOR_ERROR_INVALID_INVITE_CODE
-                        .to_underlying(),
-                ][..],
-                &cstr(b"+bad"),
-            ]
-            .concat(),
-        );
-        send_packet(
-            &mut gc,
-            GC_ERROR,
-            &[
-                &[
-                    NetworkCoordinatorErrorType::NETWORK_COORDINATOR_ERROR_INVALID_INVITE_CODE
-                        .to_underlying(),
-                ][..],
-                &cstr(b"+stranger"),
-            ]
-            .concat(),
-        );
-        send_packet(&mut gc, CLIENT_LISTING, &[]);
-        send_packet(&mut gc, 99, &[]);
-        send_packet(&mut gc, GC_CONNECT_FAILED, &cstr(b"nobody"));
-        assert_settle_empty(&mut gc, refused4, "bad");
-        done_tx.send("bad").unwrap();
-
-        // 9. +closes / +zero / +unlisted / +truncated (each closes coordinator connection)
-        assert_eq!(step_rx.recv().unwrap(), "closes");
-        expect_client_connect(&mut gc, b"+closes");
-        send_packet(
-            &mut gc,
-            GC_CONNECTING,
-            &[cstr(b"token"), cstr(b"+unasked")].concat(),
-        );
-        wait_closed(&mut gc);
-        done_tx.send("closes").unwrap();
-
-        for (step, err_code) in [("zero", 0_u8), ("unlisted", 77_u8)] {
-            assert_eq!(step_rx.recv().unwrap(), step);
-            gc = accept_gc();
-            expect_client_connect(&mut gc, format!("+{step}").as_bytes());
-            send_packet(
-                &mut gc,
-                GC_ERROR,
-                &[&[err_code][..], &cstr(b"detail668")].concat(),
-            );
-            wait_closed(&mut gc);
-            done_tx.send(step).unwrap();
-        }
-
-        assert_eq!(step_rx.recv().unwrap(), "truncated");
-        gc = accept_gc();
-        expect_client_connect(&mut gc, b"+truncated");
-        send_packet(&mut gc, GC_CONNECT_FAILED, b"cut");
-        send_packet(&mut gc, GC_CONNECT_FAILED, &cstr(b"whole"));
-        wait_closed(&mut gc);
-        done_tx.send("truncated").unwrap();
-
-        // 10. +one/+two/+three/+four pending disconnect, then +after reports "a","b","c" sorted!
-        assert_eq!(step_rx.recv().unwrap(), "pending");
-        gc = accept_gc();
-        for (code, tok) in [
-            (&b"+one"[..], &b"b"[..]),
-            (b"+two", b"c"),
-            (b"+three", b"a"),
-        ] {
-            expect_client_connect(&mut gc, code);
-            send_packet(&mut gc, GC_CONNECTING, &[cstr(tok), cstr(code)].concat());
-        }
-        expect_client_connect(&mut gc, b"+four");
-        let (mut p_s4, mut p_s6) = accept_stun(&mut gc, b"c");
-        send_turn_connect(&mut gc, b"b", 1, turn_port);
-        let mut p_relay = accept_turn(&turn_listener, b"b");
-        drop(gc);
-        wait_closed(&mut p_s4);
-        if let Some(ref mut s6_stream) = p_s6 {
-            wait_closed(s6_stream);
-        }
-        wait_closed(&mut p_relay);
-        done_tx.send("pending").unwrap();
-
-        assert_eq!(step_rx.recv().unwrap(), "after");
-        gc = accept_gc();
-        for tok in [&b"a"[..], b"b", b"c"] {
-            expect_connect_failed(&mut gc, tok, 0);
-        }
-        expect_client_connect(&mut gc, b"+after");
-        send_packet(
-            &mut gc,
-            GC_CONNECTING,
-            &[cstr(b"after"), cstr(b"+after")].concat(),
-        );
-        send_direct(&mut gc, b"after", 1, game4_addr);
-        let (peer, _) = game4.accept().expect("after game peer");
-        answer_game_query(peer, &mut gc);
-        done_tx.send("after").unwrap();
-
-        // 11. get_listing() x2 + GC_NEWGRF_LOOKUP cursor 42 -> 43 + 257 u8 wrap + expiry
-        assert_eq!(step_rx.recv().unwrap(), "listing1");
-        let (lkind, lpay) = read_packet(&mut gc).expect("CLIENT_LISTING 1");
-        assert_eq!(lkind, CLIENT_LISTING);
-        assert_eq!(&lpay[lpay.len() - 4..], &0_u32.to_le_bytes());
-        send_packet(
-            &mut gc,
-            GC_NEWGRF_LOOKUP,
-            &lookup_payload(
-                42,
-                &[
-                    (3, GRF_ID, KNOWN_MD5, b"Known by the table"),
-                    (5, LATER_ID, [0; 16], b"Later in the table"),
-                ],
-            ),
-        );
-        send_packet(
-            &mut gc,
-            GC_NEWGRF_LOOKUP,
-            &lookup_payload(43, &[(0x10000, u32::from_le_bytes(*b"NONE"), [1; 16], b"")]),
-        );
-        send_packet(
-            &mut gc,
-            GC_LISTING,
-            &listing_payload(
-                2,
-                &[
-                    (b"+listed", game_info_wire(b"Listed668", Some(&[3, 5]))),
-                    (
-                        b"192.0.2.1:3979",
-                        game_info_wire(b"Second668", Some(&[0x10000])),
-                    ),
-                ],
-            ),
-        );
-        send_packet(
-            &mut gc,
-            GC_LISTING,
-            &listing_payload(
-                1,
-                &[(b"+unread", game_info_wire(b"Unread668", Some(&[3, 4])))],
-            ),
-        );
-        assert_settle_empty(&mut gc, refused4, "listing1");
-        done_tx.send("listing1").unwrap();
-
-        assert_eq!(step_rx.recv().unwrap(), "listing2");
-        let (lkind2, lpay2) = read_packet(&mut gc).expect("CLIENT_LISTING 2");
-        assert_eq!(lkind2, CLIENT_LISTING);
-        assert_eq!(&lpay2[lpay2.len() - 4..], &43_u32.to_le_bytes());
-        // Count 257 wraps to 1 in u8 -> only "+listed" is read, "+257" is ignored.
-        send_packet(
-            &mut gc,
-            GC_LISTING,
-            &listing_payload(
-                257,
-                &[
-                    (b"+listed", game_info_wire(b"Listed668", Some(&[3, 5]))),
-                    (b"+257", game_info_wire(b"Second668", Some(&[0x10000]))),
-                ],
-            ),
-        );
-        send_packet(&mut gc, GC_LISTING, &listing_payload(0, &[]));
-        assert_settle_empty(&mut gc, refused4, "listing2");
-        done_tx.send("listing2").unwrap();
-
-        // 12. Idle timeout: 50s stays alive and resets on packet; 61s closes cleanly.
-        assert_eq!(step_rx.recv().unwrap(), "idle-alive");
-        assert_settle_empty(&mut gc, refused4, "idle-alive");
-        done_tx.send("idle-alive").unwrap();
-
-        assert_eq!(step_rx.recv().unwrap(), "idle-close");
-        wait_closed(&mut gc);
-        done_tx.send("idle-close").unwrap();
-    });
-
-    let session = leak(Session {
-        failed: not_failed,
-        ..tt::SESSION
-    });
-    let pump = || {
-        assert!(tcp_connect::check_callbacks(session, std::ptr::null_mut()).is_ok());
-        bump_loop();
-        assert!(network_query::send_receive(session, frame_services, std::ptr::null_mut()).is_ok());
-        send_receive();
+    let rig = ServerRig {
+        coord_listener,
+        stun4,
+        stun6,
+        turn_listener,
+        game4,
+        game6,
+        game4_addr,
+        game6_addr,
+        refused4,
+        refused6,
+        has_v6,
+        turn_port,
+        step_rx,
+        done_tx,
     };
-    let run_step = |step: &'static str| {
-        step_tx.send(step).unwrap();
-        let deadline = Instant::now() + Duration::from_secs(15);
-        loop {
-            match done_rx.try_recv() {
-                Ok(got) => {
-                    assert_eq!(got, step);
-                    return;
-                }
-                Err(std::sync::mpsc::TryRecvError::Empty) => {
-                    assert!(Instant::now() < deadline, "timed out on step {step}");
-                    pump();
-                    std::thread::sleep(Duration::from_millis(2));
-                }
-                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
-                    panic!("server thread exited before finishing step {step}");
-                }
-            }
-        }
+    let server_thread = std::thread::spawn(move || rig.run());
+
+    let driver = ClientDriver {
+        session: leak(Session {
+            failed: not_failed,
+            ..tt::SESSION
+        }),
+        frame_services,
+        step_tx,
+        done_rx,
     };
-    let status_of = |addr: &[u8]| -> Option<NetworkGameStatus> {
-        items().find_map(|it| {
-            // SAFETY: Live item of the isolated game list.
-            unsafe { ((*it).connection_string.as_slice() == addr).then_some((*it).status) }
-        })
-    };
-    let wait_done = |addr: &[u8], expected: NetworkGameStatus| {
-        let deadline = Instant::now() + Duration::from_secs(10);
-        loop {
-            let item = items()
-                .find(|&it| {
-                    // SAFETY: Live item of the isolated game list.
-                    unsafe { (*it).connection_string.as_slice() == addr }
-                })
-                .expect("item in game list");
-            if !network_gamelist::refreshing(item) {
-                // SAFETY: Live item of the isolated game list.
-                let status = unsafe { (*item).status };
-                assert_eq!(status, expected, "{}", String::from_utf8_lossy(addr));
-                return;
-            }
-            assert!(
-                Instant::now() < deadline,
-                "still refreshing {}",
-                String::from_utf8_lossy(addr)
-            );
-            pump();
-            std::thread::sleep(Duration::from_millis(2));
-        }
-    };
-
-    settings_client()
-        .network
-        .use_relay_service
-        .set(UseRelayService::URS_ALLOW.to_underlying());
-
-    // 1. +direct
-    network_query_server(b"+direct");
-    run_step("direct");
-    wait_done(b"+direct", NetworkGameStatus::NGLS_ONLINE);
-
-    // 2. +all
-    network_query_server(b"+all");
-    run_step("all");
-    wait_done(b"+all", NetworkGameStatus::NGLS_ONLINE);
-
-    // 3. +stun
-    network_query_server(b"+stun");
-    run_step("stun");
-    wait_done(b"+stun", NetworkGameStatus::NGLS_ONLINE);
-
-    // 4. +nostun (switch OTTD_STUN_CS to refused port while no resolver is active)
-    pump();
-    // SAFETY: Isolated child process; server thread does not touch env vars.
-    unsafe {
-        std::env::set_var("OTTD_STUN_CS", &stun_cs_refused);
-    }
-    network_query_server(b"+nostun");
-    run_step("nostun");
-    wait_done(b"+nostun", NetworkGameStatus::NGLS_OFFLINE);
-    pump();
-    // SAFETY: As above.
-    unsafe {
-        std::env::set_var("OTTD_STUN_CS", &stun_cs_live);
-    }
-
-    // 5. +never
-    settings_client()
-        .network
-        .use_relay_service
-        .set(UseRelayService::URS_NEVER.to_underlying());
-    network_query_server(b"+never");
-    run_step("never");
-    wait_done(b"+never", NetworkGameStatus::NGLS_OFFLINE);
-
-    // 6. +ask
-    settings_client()
-        .network
-        .use_relay_service
-        .set(UseRelayService::URS_ASK.to_underlying());
-    ask_relay.lock().unwrap().clear();
-    crate::window_func::testing::take();
-    network_query_server(b"+ask");
-    run_step("ask-open");
-    {
-        let asked = ask_relay.lock().unwrap();
-        assert_eq!(asked.len(), 1);
-        assert_eq!(asked[0].0, b"+ask");
-        assert_eq!(asked[0].1, format!("127.0.0.1:{turn_port}").as_bytes());
-        assert_eq!(asked[0].2, b"ask");
-    }
-    crate::window_func::testing::take();
-    run_step("ask-fail");
-    wait_done(b"+ask", NetworkGameStatus::NGLS_OFFLINE);
-    assert!(
-        crate::window_func::testing::take().contains(&Effect::CloseWindowByClass(
-            WindowClass::WC_NETWORK_ASK_RELAY,
-            NetworkRelayWindowCloseData::NRWCD_HANDLED
-                .to_underlying()
-                .into(),
-        ))
-    );
-
-    // 7. +turn
-    settings_client()
-        .network
-        .use_relay_service
-        .set(UseRelayService::URS_ALLOW.to_underlying());
-    network_query_server(b"+turn");
-    run_step("turn");
-    wait_done(b"+turn", NetworkGameStatus::NGLS_OFFLINE);
-
-    // 8. +bad
-    network_query_server(b"+bad");
-    run_step("bad");
-    wait_done(b"+bad", NetworkGameStatus::NGLS_OFFLINE);
-
-    // 9. +closes / +zero / +unlisted / +truncated
-    for (step, code) in [
-        ("closes", &b"+closes"[..]),
-        ("zero", b"+zero"),
-        ("unlisted", b"+unlisted"),
-        ("truncated", b"+truncated"),
-    ] {
-        network_query_server(code);
-        run_step(step);
-        wait_done(code, NetworkGameStatus::NGLS_OFFLINE);
-    }
-
-    // 10. +one..+four pending disconnect, then +after
-    for code in [&b"+one"[..], b"+two", b"+three", b"+four"] {
-        network_query_server(code);
-    }
-    run_step("pending");
-    for code in [&b"+one"[..], b"+two", b"+three", b"+four"] {
-        wait_done(code, NetworkGameStatus::NGLS_OFFLINE);
-    }
-    network_query_server(b"+after");
-    run_step("after");
-    wait_done(b"+after", NetworkGameStatus::NGLS_ONLINE);
-
-    // 11. get_listing() x2 + cursor + u8 wrap + expiry
-    get_listing();
-    run_step("listing1");
-    assert_eq!(status_of(b"+listed"), Some(NetworkGameStatus::NGLS_ONLINE));
-    assert_eq!(
-        status_of(b"192.0.2.1:3979"),
-        Some(NetworkGameStatus::NGLS_ONLINE)
-    );
-    assert_eq!(status_of(b"+unread"), Some(NetworkGameStatus::NGLS_ONLINE));
-    // Verify +listed resolved GRF 3 (found) and GRF 5 (missing, named from lookup table).
-    let listed_item = items()
-        .find(|&it| {
-            // SAFETY: Live item of the isolated game list.
-            unsafe { (*it).connection_string.as_slice() == b"+listed" }
-        })
-        .unwrap();
-    // SAFETY: Live item of the isolated game list.
-    unsafe {
-        let info = &(*listed_item).info;
-        assert_eq!(info.grfconfig.len(), 2);
-        assert_eq!((*info.grfconfig[0]).status, GRFStatus::GCS_UNKNOWN);
-        assert_eq!((*info.grfconfig[1]).status, GRFStatus::GCS_NOT_FOUND);
-        assert_eq!(
-            (*info.grfconfig[1]).get_name().bytes(),
-            b"Later in the table"
-        );
-    }
-    let unread_item = items()
-        .find(|&it| {
-            // SAFETY: Live item of the isolated game list.
-            unsafe { (*it).connection_string.as_slice() == b"+unread" }
-        })
-        .unwrap();
-    // SAFETY: Live item of the isolated game list.
-    unsafe {
-        // Stopped at unknown lookup index 4, so only index 3 was read and server_name is empty.
-        assert_eq!((*unread_item).info.grfconfig.len(), 1);
-        assert_eq!((*unread_item).info.server_name.as_slice(), b"");
-    }
-
-    get_listing();
-    run_step("listing2");
-    assert_eq!(status_of(b"+listed"), Some(NetworkGameStatus::NGLS_ONLINE));
-    assert_eq!(status_of(b"+257"), None, "257 wraps to 1 in u8");
-    assert_eq!(
-        status_of(b"192.0.2.1:3979"),
-        None,
-        "expired by empty listing"
-    );
-    assert_eq!(status_of(b"+unread"), None, "expired by empty listing");
-
-    // 12. Idle timeout: 50s stays open, packet refreshes activity, 61s closes and fails +idle.
-    with(|c| c.last_activity = steady_clock_nanoseconds() - 50 * SECOND);
-    pump();
-    assert!(tcp::is_connected(socket()));
-    run_step("idle-alive");
-    assert!(tcp::is_connected(socket()));
-
-    network_query_server(b"+idle");
-    with(|c| c.last_activity = steady_clock_nanoseconds() - 61 * SECOND);
-    run_step("idle-close");
-    wait_done(b"+idle", NetworkGameStatus::NGLS_OFFLINE);
-    assert!(!tcp::is_connected(socket()));
+    driver.exercise_connect_and_relay(ask_relay, &stun_cs_refused, &stun_cs_live, turn_port);
+    driver.exercise_errors_listing_and_idle();
 
     server_thread.join().expect("server thread succeeded");
     bump_loop();

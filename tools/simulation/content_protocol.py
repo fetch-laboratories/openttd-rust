@@ -580,7 +580,7 @@ class _MirrorServer(http.server.ThreadingHTTPServer):
 class _MirrorHandler(http.server.BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.0"
 
-    def log_message(self, format: str, *args: Any) -> None:  # noqa: A002, ANN401
+    def log_message(self, _format: str, *_args: object) -> None:
         pass
 
     def _mirror_server(self) -> _MirrorServer:

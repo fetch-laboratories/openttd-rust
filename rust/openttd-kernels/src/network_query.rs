@@ -530,7 +530,13 @@ mod tests {
         // SAFETY: Live item of the isolated game list.
         unsafe {
             let info = &(*added_item).info;
-            assert_eq!((info.version_compatible, info.compatible), (true, false));
+            assert_eq!(
+                (
+                    info.compatibility.version_compatible(),
+                    info.compatibility.is_compatible()
+                ),
+                (true, false)
+            );
             assert_eq!((*info.grfconfig[0]).status, GRFStatus::GCS_UNKNOWN);
             assert_eq!((*info.grfconfig[1]).status, GRFStatus::GCS_NOT_FOUND);
         }
@@ -546,7 +552,7 @@ mod tests {
         // SAFETY: Live item of the isolated game list.
         unsafe {
             let info = &(*added_item).info;
-            assert!(!info.compatible);
+            assert!(!info.compatibility.is_compatible());
             assert_eq!((*info.grfconfig[0]).status, GRFStatus::GCS_NOT_FOUND);
             assert_eq!((*info.grfconfig[1]).status, GRFStatus::GCS_UNKNOWN);
             assert_eq!((*info.grfconfig[1]).filename.as_slice(), b"later.grf");
@@ -561,7 +567,7 @@ mod tests {
         // SAFETY: Live item of the isolated game list.
         unsafe {
             let info = &(*added_item).info;
-            assert!(info.compatible);
+            assert!(info.compatibility.is_compatible());
             assert_eq!((*info.grfconfig[0]).status, GRFStatus::GCS_UNKNOWN);
             assert_eq!((*info.grfconfig[1]).status, GRFStatus::GCS_UNKNOWN);
         }

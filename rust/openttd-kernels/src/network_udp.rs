@@ -168,6 +168,14 @@ mod tests {
     use std::net::UdpSocket;
     use std::time::Duration;
 
+    #[expect(unsafe_code, reason = "reads the test's own game-list items")]
+    fn has_refreshing_item(addr: &[u8]) -> bool {
+        network_gamelist::items().any(|item| {
+            // SAFETY: Live item of the isolated test's game list; borrow ends with comparison.
+            unsafe { (*item).connection_string.as_slice() == addr && (*item).refreshing }
+        })
+    }
+
     fn assert_udp_300_turn_throttle(peer: &UdpSocket) {
         let mut buf = [0u8; 64];
         // Drain the remaining initial 300-turn throttle so broadcast counter reaches 0.
@@ -275,14 +283,10 @@ mod tests {
         }
 
         // The server response created a refreshing game-list item for the peer.
-        let found = network_gamelist::items().any(|item| {
-            // SAFETY: Live item of the isolated test's game list; borrow ends with comparison.
-            #[expect(unsafe_code, reason = "reads the test's own game-list item")]
-            unsafe {
-                (*item).connection_string.as_slice() == peer_text.as_bytes() && (*item).refreshing
-            }
-        });
-        assert!(found, "expected peer {peer_text} in game list");
+        assert!(
+            has_refreshing_item(peer_text.as_bytes()),
+            "expected peer {peer_text} in game list"
+        );
 
         assert_udp_300_turn_throttle(&peer);
 
