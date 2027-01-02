@@ -13,7 +13,6 @@
 #include "company_func.h"
 #include "string_func.h"
 #include "town.h"
-#include "vehicle_gui.h"
 #include "vehiclelist.h"
 #include "window_func.h"
 #include "depot_cmd.h"

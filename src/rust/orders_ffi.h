@@ -47,15 +47,11 @@ struct OldOrderSaveLoadItem;
 struct OpenTTDOrdersLeaves;
 struct OpenTTDVehicle;
 extern "C" {
-void openttd_rust_order_free(void *);
 void openttd_rust_order_station(void *, uint16_t);
 void openttd_rust_order_depot(void *, uint16_t, uint8_t, uint8_t, uint8_t, uint8_t);
-void openttd_rust_order_waypoint(void *, uint16_t);
 void openttd_rust_order_loading(void *, uint8_t);
 void openttd_rust_order_conditional(void *, uint8_t);
 void openttd_rust_order_implicit(void *, uint16_t);
-uint8_t openttd_rust_order_equals(const void *, const void *);
-uint32_t openttd_rust_order_location(const void *, OpenTTDVehicle *, uint8_t, const OpenTTDOrdersLeaves *);
 uint32_t openttd_rust_order_distance(uint8_t, uint8_t, OpenTTDVehicle *, int32_t, const OpenTTDOrdersLeaves *);
 void openttd_rust_list_init(OpenTTDOrderListRecord *, OpenTTDVehicle *);
 void openttd_rust_list_insert(OpenTTDOrderListRecord *, const void *, uint8_t, const OpenTTDOrdersLeaves *);

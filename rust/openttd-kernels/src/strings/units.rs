@@ -289,12 +289,13 @@ pub fn convert_speed_to_display_speed(speed: u32, r#type: VehicleType) -> u32 {
 }
 
 /// `ConvertDisplaySpeedToSpeed`: convert the given display speed to the (internal) speed.
+#[must_use]
 #[expect(
     clippy::cast_possible_truncation,
     clippy::cast_sign_loss,
     reason = "the original's conversion of the int64_t result to uint"
 )]
-fn convert_display_speed_to_speed(speed: u32, r#type: VehicleType) -> u32 {
+pub fn convert_display_speed_to_speed(speed: u32, r#type: VehicleType) -> u32 {
     get_velocity_units(r#type)
         .c
         .internal_from_display(i64::from(speed), 1) as u32

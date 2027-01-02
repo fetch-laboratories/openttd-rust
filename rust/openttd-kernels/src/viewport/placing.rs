@@ -725,22 +725,6 @@ pub fn set_object_to_place_wnd(icon: CursorID, pal: PaletteID, mode: Style, w: W
     set_object_to_place(icon, pal, mode, w.window_class(), w.window_number());
 }
 
-/// `SetObjectToPlaceWnd`.
-///
-/// # Safety
-/// `w` is a live window.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_set_object_to_place_wnd(
-    icon: u32,
-    pal: u32,
-    mode: u16,
-    w: *mut WindowRecord,
-) {
-    let w = WindowRef::from_ptr(w).expect("a live window");
-    set_object_to_place_wnd(icon, pal, Style::from_underlying(mode), w);
-}
-
 /// `InitializeGame`'s `_thd.redsq = INVALID_TILE`: the map that had the square is gone.
 pub(crate) fn forget_red_error_square() {
     THD.set_redsq(TileIndex::INVALID_TILE);

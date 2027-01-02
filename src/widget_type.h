@@ -901,8 +901,6 @@ public:
 
 	NWidgetLeaf(WidgetType tp, Colours colour, WidgetID index, const WidgetData &data, StringID tip) { openttd_rust_nwidget_init_leaf(this, tp, colour, index, &data, tip); }
 
-	bool ButtonHit(const Point &pt) { return openttd_rust_nwidget_leaf_button_hit(this, &pt) != 0; }
-
 	/** Reset the cached dimensions. */
 	static void InvalidateDimensionCache() { openttd_rust_nwidget_leaf_invalidate_dimension_cache(); }
 

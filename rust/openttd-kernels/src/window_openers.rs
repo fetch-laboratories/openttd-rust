@@ -18,7 +18,6 @@ use crate::fileio_type::AbstractFileType;
 use crate::fileio_type::SaveLoadOperation;
 use crate::game_state::ServiceSlot;
 use crate::industry_type::IndustryType;
-use crate::vehicle::VehicleRef;
 use crate::window::rust_window::assert_none_borrowed;
 use crate::window_gui::WindowRecord;
 use std::ffi::c_void;
@@ -39,8 +38,6 @@ crate::abi::service_table! {
         pub show_highscore_table: extern "C" fn(),
         /// `ShowIndustryCargoesWindow(id)`.
         pub show_industry_cargoes_window: extern "C" fn(IndustryType),
-        /// `ShowOrdersWindow(v)`.
-        pub show_orders_window: extern "C" fn(VehicleRef),
         /// `ShowSaveLoadDialog(abstract_filetype, fop)`.
         pub show_save_load_dialog: extern "C" fn(AbstractFileType, SaveLoadOperation),
         /// `ShowScriptDebugWindow(show_company, new_window)`.
@@ -78,11 +75,6 @@ pub unsafe extern "C" fn openttd_rust_window_openers_bind(openers: *const Opener
 /// `ShowAIConfigWindow` (`ai/ai_gui.hpp`): open the AI config window. It goes with #1578.
 pub fn show_ai_config_window() {
     (openers().show_ai_config_window)();
-}
-
-/// `ShowOrdersWindow` (`gui.h`): open the window with the orders of a vehicle. It goes with #1512.
-pub fn show_orders_window(v: VehicleRef) {
-    (openers().show_orders_window)(v);
 }
 
 /// `ShowGSConfigWindow` (`game/game_gui.hpp`): open the game script config window. It goes with
