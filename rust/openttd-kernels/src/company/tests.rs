@@ -892,7 +892,7 @@ mod startup_tests {
     use crate::news_func::testing::Effect;
     use crate::test_tables::{
         COMMAND_COSTS, COMMAND_POST, COMPANY_IDENTITY, ENGINE, MOVEMENT, NETWORK_COMMAND,
-        OBJECTIVES, SHARED, TYPE_AVAILABILITY,
+        OBJECTIVES, SHARED,
     };
     use std::cell::{Cell, RefCell};
 
@@ -1082,7 +1082,6 @@ mod startup_tests {
             types: leak(crate::type_availability::Services {
                 capabilities,
                 shared,
-                ..TYPE_AVAILABILITY
             }),
             ..ENGINE
         }));

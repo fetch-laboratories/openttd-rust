@@ -1266,7 +1266,6 @@ mod tests {
         Box::leak(Box::new(Services {
             capabilities,
             shared,
-            ..crate::test_tables::TYPE_AVAILABILITY
         }))
     }
 
