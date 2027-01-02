@@ -3731,6 +3731,11 @@ SCRIPTS = {
             click("relay: close the question", 139, 210),
             serve("gc", gui_network.connect_failed("three")),
         ),
+        by_relay("ask the server before the coordinator gives up", "aborted"),
+        answers(
+            "the Game Coordinator fails while the relay question is open",
+            serve("gc", gui_network.connect_failed("aborted"), idle=True),
+        ),
         by_relay("ask the server a last time", "four"),
         played(
             click("relay: yes, always", 433, 261),

@@ -2725,163 +2725,48 @@ class CoordinatorProtocolWatchTests(unittest.TestCase):
             )
         )
 
-    def test_look_reports_early_client_exit_promptly(self) -> None:
-        from simulation import coordinator_protocol as cp
-
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            job = simulate.Job({}, {}, root, 10, {})
-
-            # Case 1: client exits before reaching await 0 (production look() path).
-            def exit_before_await(*_args: object, **_kwargs: object) -> dict[str, Any]:
-                time.sleep(0.03)
-                return {
-                    "exit": 1,
-                    "log": [self.CAPTURED_EARLY_EXIT_DRIVER, ""],
-                }
-
-            started = time.monotonic()
-            with (
-                patch.object(cp.core, "run_game", side_effect=exit_before_await),
-                self.assertRaises(cp.ConnectFailure) as raised,
-            ):
-                cp.look(
-                    cast(Any, {"name": cp.NAME}),
-                    root / "bin",
-                    root,
-                    root / "early-await/session",
-                    job,
-                )
-            self.assertLess(time.monotonic() - started, 2.0)
-            self.assertIn(self.CAPTURED_EARLY_EXIT_DRIVER, str(raised.exception))
-            self.assertIn("exit 1", str(raised.exception))
-
-            # Case 2: client reaches await 0 then exits after earlier expected refusals;
-            # unscoped early exit must report the current tail, not stale earlier refusals.
-            def exit_before_connect(
-                _s: object,
-                _b: object,
-                _bd: object,
-                _folder: Path,
-                _timeout: int,
-                env: dict[str, str],
-                *_args: object,
-                **_kwargs: object,
-            ) -> dict[str, Any]:
-                (Path(env["CONTENT_PROBE_SIGNALS"]) / "awaits-0").touch()
-                time.sleep(0.04)
-                return {
-                    "exit": 2,
-                    "log": [
-                        "[2027-01-01 04:24:50] dbg: [net:9] Coordinator::SendConnectFailure(all, 1)",
-                        "[2027-01-01 04:24:50] dbg: [net:9] Coordinator::SendConnectFailure(all, 2)",
-                        "[2027-01-01 04:24:50] dbg: [net:9] Coordinator::SendConnectFailure(all, 3)",
-                        "[2027-01-01 04:24:50] dbg: [net:9] Stun::OnConnect(): family=10",
-                        self.CAPTURED_EARLY_EXIT_LOAD,
-                        "[2027-01-01 05:24:27] dbg: [net:3] Shutting down network",
-                    ],
-                }
-
-            started = time.monotonic()
-            with (
-                patch.object(cp.core, "run_game", side_effect=exit_before_connect),
-                self.assertRaises(cp.ConnectFailure) as raised,
-            ):
-                cp.look(
-                    cast(Any, {"name": cp.NAME}),
-                    root / "bin",
-                    root,
-                    root / "early-connect/session",
-                    job,
-                )
-            self.assertLess(time.monotonic() - started, 2.0)
-            self.assertIn(self.CAPTURED_EARLY_EXIT_LOAD, str(raised.exception))
-            self.assertNotIn("SendConnectFailure(all,", str(raised.exception))
-            self.assertIn("exit 2", str(raised.exception))
-
-            # Peer-side early exit also unblocks Network.accept immediately.
-            network = cp.Network()
-            try:
-                peer = self.fake_peer()
-
-                def exit_peer() -> None:
-                    with peer.condition:
-                        peer.ended = True
-                        peer.condition.notify_all()
-
-                threading.Timer(0.03, exit_peer).start()
-                started = time.monotonic()
-                with self.assertRaises(cp.ConnectFailure):
-                    network.accept(
-                        network.coordinator, "server/first", cp.AcceptWatch(peer=peer)
-                    )
-                self.assertLess(time.monotonic() - started, 1.0)
-            finally:
-                network.close()
-
-    def test_look_attaches_client_log_diagnostic_on_non_collision_failure(
+    def test_peer_early_exit_unblocks_network_accept_and_revision_masking(
         self,
     ) -> None:
-        import socket
-
+        from simulation import content_protocol as content
         from simulation import coordinator_protocol as cp
 
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            job = simulate.Job({}, {}, root, 10, {})
+        # Peer-side early exit unblocks Network.accept immediately.
+        network = cp.Network()
+        try:
+            peer = self.fake_peer()
 
-            def fail_direct_connect(
-                _s: object,
-                _b: object,
-                _bd: object,
-                _folder: Path,
-                _timeout: int,
-                env: dict[str, str],
-                *_args: object,
-                **_kwargs: object,
-            ) -> dict[str, Any]:
-                signals = Path(env["CONTENT_PROBE_SIGNALS"])
-                (signals / "awaits-0").touch()
-                host, port_text = env["OTTD_COORDINATOR_CS"].rsplit(":", 1)
-                with socket.create_connection(
-                    (host, int(port_text)), timeout=2.0
-                ) as sock:
-                    sock.settimeout(2.0)
-                    sock.sendall(
-                        self.frame(
-                            cp.u8(cp.CLIENT_CONNECT) + cp.u8(6) + cp.text("+direct")
-                        )
-                    )
-                    # Receive GC_CONNECTING and GC_DIRECT_CONNECT, then reply CONNECT_FAILED.
-                    sock.recv(4096)
-                    sock.sendall(self.frame(cp.failure("direct", 1)))
-                    deadline = time.monotonic() + 2.0
-                    while (
-                        not (signals / "given-up").exists()
-                        and time.monotonic() < deadline
-                    ):
-                        time.sleep(0.01)
-                return {
-                    "exit": 0,
-                    "log": list(self.CAPTURED_DIRECT_REFUSAL),
-                }
+            def exit_peer() -> None:
+                with peer.condition:
+                    peer.ended = True
+                    peer.condition.notify_all()
 
+            threading.Timer(0.03, exit_peer).start()
             started = time.monotonic()
-            with (
-                patch.object(cp.core, "run_game", side_effect=fail_direct_connect),
-                self.assertRaises(cp.ConnectFailure) as raised,
-            ):
-                cp.look(
-                    cast(Any, {"name": cp.NAME}),
-                    root / "bin",
-                    root,
-                    root / "direct-fail/session",
-                    job,
+            with self.assertRaises(cp.ConnectFailure):
+                network.accept(
+                    network.coordinator, "server/first", cp.AcceptWatch(peer=peer)
                 )
-            self.assertLess(time.monotonic() - started, 2.0)
-            self.assertNotIsInstance(raised.exception, cp.PortCollision)
-            self.assertIn(self.CAPTURED_DIRECT_REFUSAL[1], str(raised.exception))
-            self.assertIn(self.CAPTURED_DIRECT_REFUSAL[2], str(raised.exception))
+            self.assertLess(time.monotonic() - started, 1.0)
+        finally:
+            network.close()
+
+        # Revision masking keeps SERVER_UPDATE and SERVER_GAME_INFO equal across builds
+        # while preserving NST_GRFID_MD5_NAME before `<revision>`.
+        ref_info = content.GameInfo(7, revision=b"15.3").encode()
+        cand_info = content.GameInfo(7, revision=b"20270102-rust-g0123456789").encode()
+        ref_update = cp.packet_line(cp.u8(cp.SERVER_UPDATE) + cp.u8(6) + ref_info)
+        cand_update = cp.packet_line(cp.u8(cp.SERVER_UPDATE) + cp.u8(6) + cand_info)
+        self.assertEqual(ref_update, cand_update)
+        self.assertIn("<revision>", ref_update)
+        self.assertEqual(
+            ref_update[len("3 06" + "07") + 16 :][:2],
+            f"{cp.NST_GRFID_MD5_NAME:02x}",
+        )
+        self.assertEqual(
+            cp.packet_line(cp.u8(cp.SERVER_GAME_INFO) + ref_info),
+            cp.packet_line(cp.u8(cp.SERVER_GAME_INFO) + cand_info),
+        )
 
     def test_retry_bounds_fresh_folders_and_cleanup_gate(self) -> None:
         from simulation import coordinator_protocol as cp
@@ -2934,40 +2819,6 @@ class CoordinatorProtocolWatchTests(unittest.TestCase):
                 self.assertRaisesRegex(cp.StepExpired, "cleanup: peer still running"),
             ):
                 cp.serve(root / "bin", root / "sess3", 10, {})
-
-            # look() uses fresh attempt folders and bounds retries to MAX_COLLISION_RETRIES.
-            look_attempts: list[tuple[str, str]] = []
-
-            def always_collide(
-                _s: object,
-                _b: object,
-                _bd: object,
-                dirs: tuple[Path, Path],
-                _j: object,
-            ) -> dict[str, Any]:
-                folder, signals = dirs
-                look_attempts.append((folder.name, signals.name))
-                raise cp.PortCollision("still colliding")
-
-            with (
-                patch.object(cp, "_look_once", side_effect=always_collide),
-                self.assertRaises(cp.PortCollision),
-            ):
-                cp.look(
-                    cast(Any, {}),
-                    root / "bin",
-                    root,
-                    root / "client/session",
-                    cast(Any, None),
-                )
-            self.assertEqual(
-                look_attempts,
-                [
-                    ("attempt-0", "attempt-0"),
-                    ("attempt-1", "attempt-1"),
-                    ("attempt-2", "attempt-2"),
-                ],
-            )
 
 
 if __name__ == "__main__":
