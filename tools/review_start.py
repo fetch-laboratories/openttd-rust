@@ -354,7 +354,7 @@ def read_audit_receipt(pr: int) -> dict[str, str]:
 def save_audit_receipt(pr: int, key: str, head: str) -> None:
     path = audit_path(pr)
     path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_suffix(".audit.json.tmp")
+    temporary = path.with_name(f"{pr}.audit.json.tmp")
     payload = {
         "key": key,
         "head": head,
@@ -664,10 +664,20 @@ def read_reviews(repository: str, pr: int) -> Facts:
     body_by_url = {
         item["html_url"]: item.get("body") or "" for item in [*comments, *submitted]
     }
-    s1_bodies = tuple(
+    # Match begin()'s findings selection: a closure check reads the latest re-check
+    # report's Majors; a first re-check reads the first-stage reports' Majors.
+    recheck_bodies = [
         body_by_url[r.url]
         for r in earlier
-        if r.stage in FIRST_STAGE and r.url and r.url in body_by_url
+        if r.stage == "recheck" and r.url and r.url in body_by_url
+    ]
+    prior_bodies = tuple(
+        recheck_bodies[-1:]
+        or [
+            body_by_url[r.url]
+            for r in earlier
+            if r.stage in FIRST_STAGE and r.url and r.url in body_by_url
+        ]
     )
     base = base_of(facts)
     return Facts(
@@ -675,7 +685,7 @@ def read_reviews(repository: str, pr: int) -> Facts:
         earlier,
         first_stage(pull_files(repository, pr), head, base),
         base,
-        s1_bodies,
+        prior_bodies,
     )
 
 
@@ -853,12 +863,16 @@ def _audit_key(resolved_commits: list[str]) -> str:
 def enforce_fix_audit(
     pr: int,
     kind: str,
+    name: str,
     args: argparse.Namespace,
     facts: Facts,
 ) -> None:
     """Enforce mechanical blockers (porting/recheck) and point-of-use fix-commit
-    audit (recheck) before reserving a review round (#1729)."""
-    if args.override is not None or kind not in ("porting", "recheck"):
+    audit (recheck) before reserving a review round (#1729).
+
+    Any `--override REASON` bypass of a blocker or audit refusal is logged via
+    `pass_limit` to `.local/preflight/overrides.log`."""
+    if kind not in ("porting", "recheck"):
         return
     blockers_only = kind == "porting"
     audit = run_fix_audit(
@@ -874,13 +888,15 @@ def enforce_fix_audit(
     report = audit.get("report") or ""
     if blockers:
         print(report, file=sys.stderr)
-        print(
-            f"\nNot started: PR #{pr} {kind} has {len(blockers)} mechanical "
-            "unsafe/allocation blocker(s) above. Fix them in a new commit before "
-            "starting this review (or pass --override REASON if root-authorized).",
-            file=sys.stderr,
+        pass_limit(
+            pr,
+            name,
+            facts.head,
+            f"a {kind} review with {len(blockers)} mechanical unsafe/allocation "
+            "blocker(s) above; fix them in a new commit first",
+            args.override,
         )
-        raise SystemExit(1)
+        return
     if blockers_only:
         return
     if not audit.get("needs_audit"):
@@ -892,39 +908,47 @@ def enforce_fix_audit(
     key = _audit_key(audit.get("commits") or list(args.commits or []))
     receipt = read_audit_receipt(pr)
     audited_note = (args.audited or "").strip()
-    if receipt.get("key") != key:
-        save_audit_receipt(pr, key, facts.head)
+    if receipt.get("key") != key or not audited_note:
+        if args.override is not None:
+            print(report, file=sys.stderr)
+            pass_limit(
+                pr,
+                name,
+                facts.head,
+                "a re-check bypassing the two-step fix-commit audit (#1729)",
+                args.override,
+            )
+            return
         print(report, file=sys.stderr)
-        if audited_note:
+        commits_arg = " ".join(args.commits or [])
+        if receipt.get("key") != key:
+            save_audit_receipt(pr, key, facts.head)
+            if audited_note:
+                print(
+                    "\nPass --audited only after inspecting the audit report printed "
+                    "above for these exact commits.",
+                    file=sys.stderr,
+                )
             print(
-                "\nPass --audited only after inspecting the audit report printed above "
-                "for these exact commits.",
+                "\nFix-commit audit required before spending a re-check round (#1729):\n"
+                "1. Inspect every flagged site above against docs/porting.md "
+                "(shared helpers/constants, no extra allocations/clones even in UI paths, "
+                "no added assertions, safe/unsafe contracts).\n"
+                "2. Verify every prior-review Major above is resolved across ALL call sites.\n"
+                "3. Fix any defect in a new commit (new commits will be audited fresh).\n"
+                "4. Once every item holds, re-run:\n"
+                f"   python3 tools/ci.py reviewer {pr} recheck --commits {commits_arg} "
+                '--audited "checked: <short summary>"',
                 file=sys.stderr,
             )
-        commits_arg = " ".join(args.commits or [])
-        print(
-            "\nFix-commit audit required before spending a re-check round (#1729):\n"
-            "1. Inspect every flagged site above against docs/porting.md "
-            "(shared helpers/constants, no extra allocations/clones even in UI paths, "
-            "no added assertions, safe/unsafe contracts).\n"
-            "2. Verify every Stage-1 Major above is resolved across ALL call sites.\n"
-            "3. Fix any defect in a new commit (new commits will be audited fresh).\n"
-            "4. Once every item holds, re-run:\n"
-            f"   python3 tools/ci.py reviewer {pr} recheck --commits {commits_arg} "
-            '--audited "checked: <short summary>"',
-            file=sys.stderr,
-        )
-        raise SystemExit(2)
-    if not audited_note:
-        print(report, file=sys.stderr)
-        commits_arg = " ".join(args.commits or [])
-        print(
-            "\nAudit report already shown for these commits. Re-run with "
-            f'--audited "checked: <short summary>" once every item holds:\n'
-            f"   python3 tools/ci.py reviewer {pr} recheck --commits {commits_arg} "
-            '--audited "checked: <short summary>"',
-            file=sys.stderr,
-        )
+        else:
+            print(
+                "\nAudit report already shown for these commits. Re-run with "
+                f'--audited "checked: <short summary>" once every item holds:\n'
+                f"   python3 tools/ci.py reviewer {pr} recheck --commits {commits_arg} "
+                '--audited "checked: <short summary>"',
+                file=sys.stderr,
+            )
         raise SystemExit(2)
 
 
@@ -960,7 +984,7 @@ def begin(args: argparse.Namespace, repository: str, kind: str) -> None:
             raise ValueError(
                 f"PR #{pr} has no first-stage report for a re-check to check"
             )
-        enforce_fix_audit(pr, kind, args, facts)
+        enforce_fix_audit(pr, kind, name, args, facts)
         row = own_row()
         model, effort = args.model or row[0], args.effort or row[1]
         call: DelegateCall = {

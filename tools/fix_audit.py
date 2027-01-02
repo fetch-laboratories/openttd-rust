@@ -10,13 +10,13 @@ Inspects the non-merge commits named for a re-check and reports:
      `unsafe` borrow block (`with_*` / `for_each_*`)
    - `safe_unbounded_lifetime`: non-private safe fn returning `&'a ...` with a
      caller-chosen lifetime from an `unsafe` block
-   - `clone_from_derived_heap`: non-test `.clone_from(` in a file holding a
-     `Vec<T>` where `T` derives `Clone` over heap-allocating fields
+   - `clone_from_derived_heap`: non-test `.clone_from(` on a `Vec<T>` receiver
+     where `T` derives `Clone` (non-`Copy`) over owned heap-allocating fields
    - `allow_unsafe_code`: `#[allow(unsafe_code)]` / `#![allow(unsafe_code)]`
 2. Concise `file:line` risk sites added in non-test lines of those fix commits
    (existing `rust/` symbol-name collisions, new helpers/constants, new
    allocations/clones, new runtime assertions, changed `unsafe` blocks) plus
-   the Stage-1 Major checklist when supplied.
+   the prior-review Major checklist when supplied.
 
 Runs as its own process when imported parsers need `uv run`.
 """
@@ -30,6 +30,7 @@ import os
 import re
 import subprocess
 import sys
+from collections import Counter
 from collections.abc import Iterator
 from dataclasses import asdict, dataclass
 from pathlib import Path, PurePosixPath
@@ -76,11 +77,13 @@ HEAP_TYPES = re.compile(
     r"\b(?:String|Vec|NativeVec|Box|OsString|PathBuf|HashMap|BTreeMap|HashSet|BTreeSet)\b"
 )
 DERIVE_CLONE_STRUCT = re.compile(
-    r"#\[derive\([^\]]*\bClone\b[^\]]*\)\]"
+    r"(#\[derive\([^\]]*\bClone\b[^\]]*\)\])"
     r"(?:(?:\s*#\[[^\]]*\]|\s*///[^\n]*)*)"
     r"[^\{;]{0,160}\bstruct\s+([A-Z][A-Za-z0-9_]*)[^{;]*\{([^}]*)\}",
     re.S,
 )
+DERIVE_COPY = re.compile(r"\bCopy\b")
+REF_FIELD_LINE = re.compile(r":\s*&")
 MANUAL_CLONE_IMPL = re.compile(r"\bimpl\s+Clone\s+for\s+([A-Z][A-Za-z0-9_]*)")
 UNSAFE_REF_EXPR = re.compile(
     r"&\s*(?:mut\s+)?[\*\(]|\.(?:bytes|as_slice|as_ref|as_mut)\s*\("
@@ -93,6 +96,7 @@ CLOSURE_REF_PARAM = re.compile(r"\bFn(?:Once|Mut)?\s*\([^)]*&")
 RET_LIFETIME = re.compile(r"&\s*'([a-z_][a-z0-9_]*)\b")
 ANY_LIFETIME = re.compile(r"'([a-z_][a-z0-9_]*)\b")
 SERVICES_RET = re.compile(r"\b\w*(?:Services|Leaves)\b")
+WHERE_SPLIT = re.compile(r"\bwhere\b")
 ALLOC_SITE = re.compile(
     r"\.(?:clone|cloned|to_vec|to_owned|clone_from)\s*\("
     r"|Vec::(?:new|with_capacity)\s*\("
@@ -114,6 +118,12 @@ CONST_DECL = re.compile(
 )
 HEX_LITERAL = re.compile(r"0x[0-9a-fA-F_]{4,}")
 TEST_ATTR = re.compile(r"cfg\s*\(\s*test\s*\)|#\[\s*test\s*\]")
+CFG_TEST_MOD = re.compile(
+    r"(?m)^\s*#\[\s*cfg\s*\(\s*test\s*\)\s*\]\s*\n\s*(?:pub\s+)?mod\s+"
+)
+CLONE_FROM_RECV = re.compile(
+    r"([a-z_][a-z0-9_]*)\s*(?:\[[^\]]*\])?\s*\.clone_from\s*\("
+)
 
 GENERIC_NAMES = frozenset(
     {
@@ -202,6 +212,13 @@ class RiskSite:
 
 
 @dataclass(frozen=True)
+class AddedLine:
+    commit: str
+    line: int
+    text: str
+
+
+@dataclass(frozen=True)
 class WorkspaceSymbols:
     derived_heap: set[str]
     fn_index: dict[str, list[str]]
@@ -247,7 +264,7 @@ def is_test_path(path: str) -> bool:
         "/tests/" in path
         or path.endswith("/tests.rs")
         or name.startswith("test_")
-        or "evidence_tests" in name
+        or name.endswith("_tests.rs")
     )
 
 
@@ -298,6 +315,14 @@ def _read_git_blobs(
         pos += size + 1
 
 
+def _owned_field_body(body: str) -> str:
+    """Drop reference-typed fields (`&T`, `&'a mut T`) so borrowed handles do not
+    propagate heap ownership into `Copy` or view structs."""
+    return "\n".join(
+        line for line in body.splitlines() if not REF_FIELD_LINE.search(line)
+    )
+
+
 def _transitive_derived_heap(
     struct_defs: dict[str, str], manual_clone: set[str]
 ) -> set[str]:
@@ -308,8 +333,9 @@ def _transitive_derived_heap(
         for sname, body in struct_defs.items():
             if sname in derived_heap or sname in manual_clone:
                 continue
-            if HEAP_TYPES.search(body) or any(
-                re.search(rf"\b{re.escape(h)}\b", body) for h in derived_heap
+            owned = _owned_field_body(body)
+            if HEAP_TYPES.search(owned) or any(
+                re.search(rf"\b{re.escape(h)}\b", owned) for h in derived_heap
             ):
                 derived_heap.add(sname)
                 changed = True
@@ -324,6 +350,11 @@ class _IndexBuilder:
     manual_clone: set[str]
 
 
+def _strip_cfg_test_mod(txt: str) -> str:
+    match = CFG_TEST_MOD.search(txt)
+    return txt[: match.start()] if match else txt
+
+
 def _index_production_file(path: str, prod: str, builder: _IndexBuilder) -> None:
     for i, line in enumerate(prod.splitlines(), 1):
         stripped = line.strip()
@@ -335,7 +366,8 @@ def _index_production_file(path: str, prod: str, builder: _IndexBuilder) -> None
             builder.const_index.setdefault(mc.group(1), []).append(f"{path}:{i}")
     if "Clone" in prod and "struct " in prod:
         for m in DERIVE_CLONE_STRUCT.finditer(prod):
-            builder.struct_defs[m.group(1)] = m.group(2)
+            if not DERIVE_COPY.search(m.group(1)):
+                builder.struct_defs[m.group(2)] = m.group(3)
     if "impl Clone for" in prod:
         for m in MANUAL_CLONE_IMPL.finditer(prod):
             builder.manual_clone.add(m.group(1))
@@ -352,9 +384,7 @@ def workspace_index(rev: str, cwd: Path) -> WorkspaceSymbols:
     builder = _IndexBuilder({}, {}, {}, set())
     for path, blob in _read_git_blobs(rev, rs_files, cwd):
         txt = blob.decode("utf-8", errors="replace")
-        cfg_pos = txt.find("#[cfg(test)]")
-        prod = txt[:cfg_pos] if cfg_pos >= 0 else txt
-        _index_production_file(path, prod, builder)
+        _index_production_file(path, _strip_cfg_test_mod(txt), builder)
     return WorkspaceSymbols(
         _transitive_derived_heap(builder.struct_defs, builder.manual_clone),
         builder.fn_index,
@@ -397,6 +427,22 @@ def enclosing_impl_lifetimes(node: Node, data: bytes) -> set[str]:
                     break
         cur = cur.parent
     return found
+
+
+def _enclosing_fn_name(node: Node, data: bytes) -> str:
+    cur = node.parent
+    while cur is not None:
+        if cur.type == "function_item":
+            for child in cur.children:
+                if child.type == "identifier":
+                    return data[child.start_byte : child.end_byte].decode()
+        cur = cur.parent
+    return "<top>"
+
+
+def _return_type_text(params: Node, body: Node, data: bytes) -> str:
+    raw = data[params.end_byte : body.start_byte].decode("utf-8", errors="replace")
+    return WHERE_SPLIT.split(raw, maxsplit=1)[0]
 
 
 def _body_has_unguarded_unsafe_ref(body: Node, data: bytes) -> bool:
@@ -455,16 +501,21 @@ def _parse_fn_parts(node: Node, data: bytes) -> _FnParts:
 
 
 def _unsafe_ref_helpers(root: Node, data: bytes) -> set[str]:
+    """Collect same-file helpers that actually lend or return an unguarded unsafe borrow
+    (either take a reference-lending closure or return a `&` reference)."""
     helpers: set[str] = set()
     for node in walk(root):
         if node.type != "function_item":
             continue
         parts = _parse_fn_parts(node, data)
-        if (
-            parts.name
-            and parts.body is not None
-            and _body_has_unguarded_unsafe_ref(parts.body, data)
-        ):
+        if not parts.name or parts.body is None or parts.params is None:
+            continue
+        sig = data[node.start_byte : parts.body.start_byte].decode(
+            "utf-8", errors="replace"
+        )
+        ret = _return_type_text(parts.params, parts.body, data)
+        lends_borrow = bool(CLOSURE_REF_PARAM.search(sig)) or "&" in ret
+        if lends_borrow and _body_has_unguarded_unsafe_ref(parts.body, data):
             helpers.add(parts.name)
     return helpers
 
@@ -549,9 +600,7 @@ def _check_safe_fn_blockers(
                 )
             )
             break
-    ret_txt = data[parts.params.end_byte : parts.body.start_byte].decode(
-        "utf-8", errors="replace"
-    )
+    ret_txt = _return_type_text(parts.params, parts.body, data)
     params_txt = data[parts.params.start_byte : parts.params.end_byte].decode(
         "utf-8", errors="replace"
     )
@@ -576,33 +625,65 @@ def _check_safe_fn_blockers(
     return out
 
 
+def _derived_heap_vec_bindings(prod_txt: str, derived_heap: set[str]) -> dict[str, str]:
+    """Map field/param/local names explicitly typed as `Vec<T>` (or `[Vec<T>; ...]`)
+    in production code to their derived-heap element struct name `T`."""
+    bindings: dict[str, str] = {}
+    for s in derived_heap:
+        pat = re.compile(
+            rf"\b([a-z_][a-z0-9_]*)\s*:\s*(?:&\s*(?:mut\s+)?)?(?:\[\s*)?Vec\s*<\s*{re.escape(s)}\s*>"
+        )
+        for m in pat.finditer(prod_txt):
+            bindings[m.group(1)] = s
+    return bindings
+
+
 def _clone_from_blockers(
-    txt_full: str, path: str, derived_heap: set[str], t_ranges: list[tuple[int, int]]
+    root: Node,
+    data: bytes,
+    path: str,
+    derived_heap: set[str],
+    t_ranges: list[tuple[int, int]],
 ) -> list[Blocker]:
+    txt_full = data.decode("utf-8", errors="replace")
     if not derived_heap or ".clone_from(" not in txt_full:
         return []
-    used_dh = [
-        s
-        for s in derived_heap
-        if re.search(rf"\bVec\s*<\s*{re.escape(s)}\s*>", txt_full)
-    ]
-    if not used_dh:
+    prod_txt = "\n".join(
+        "" if in_ranges(i, t_ranges) else line
+        for i, line in enumerate(txt_full.splitlines(), 1)
+    )
+    bindings = _derived_heap_vec_bindings(prod_txt, derived_heap)
+    if not bindings:
         return []
-    joined = ",".join(sorted(used_dh))
-    return [
-        Blocker(
-            "clone_from_derived_heap",
-            path,
-            i,
-            i,
-            f"clone_from:{i}",
-            f"clone_from on Vec<{joined}> with #[derive(Clone)] over heap fields",
+    out: list[Blocker] = []
+    for node in walk(root):
+        if node.type != "call_expression":
+            continue
+        line = node.start_point[0] + 1
+        if in_ranges(line, t_ranges):
+            continue
+        call_txt = data[node.start_byte : node.end_byte].decode(
+            "utf-8", errors="replace"
         )
-        for i, raw in enumerate(txt_full.splitlines(), 1)
-        if not in_ranges(i, t_ranges)
-        and ".clone_from(" in raw
-        and not raw.strip().startswith("//")
-    ]
+        if ".clone_from(" not in call_txt:
+            continue
+        m = CLONE_FROM_RECV.search(call_txt)
+        if not m or m.group(1) not in bindings:
+            continue
+        recv = m.group(1)
+        elem = bindings[recv]
+        fn_name = _enclosing_fn_name(node, data)
+        out.append(
+            Blocker(
+                "clone_from_derived_heap",
+                path,
+                line,
+                node.end_point[0] + 1,
+                f"clone_from:{fn_name}:{recv}",
+                f"`{recv}.clone_from(...)` on Vec<{elem}> whose element derives Clone over heap fields",
+            )
+        )
+    return out
 
 
 def find_blockers_in_blob(
@@ -617,7 +698,7 @@ def find_blockers_in_blob(
     out: list[Blocker] = []
 
     for node in walk(tree.root_node):
-        if node.type == "attribute_item":
+        if node.type in ("attribute_item", "inner_attribute_item"):
             attr = data[node.start_byte : node.end_byte].decode(
                 "utf-8", errors="replace"
             )
@@ -639,9 +720,7 @@ def find_blockers_in_blob(
 
     if not file_is_test:
         out.extend(
-            _clone_from_blockers(
-                data.decode("utf-8", errors="replace"), path, derived_heap, t_ranges
-            )
+            _clone_from_blockers(tree.root_node, data, path, derived_heap, t_ranges)
         )
     return out
 
@@ -659,14 +738,14 @@ def extract_stage1_majors(report_bodies: list[str]) -> list[str]:
 
 def collect_added_lines(
     commits: list[str], cwd: Path
-) -> tuple[list[str], dict[str, list[tuple[int, str]]], dict[str, set[int]]]:
+) -> tuple[list[str], dict[str, list[AddedLine]], dict[str, set[int]]]:
     """Return non-merge commits, added lines by file, and touched line numbers by file."""
     non_merges = [
         sha
         for sha in commits
         if len(git_run(["rev-list", "--parents", "-n", "1", sha], cwd).split()[1:]) <= 1
     ]
-    added: dict[str, list[tuple[int, str]]] = {}
+    added: dict[str, list[AddedLine]] = {}
     touched: dict[str, set[int]] = {}
     for sha in non_merges:
         diff = git_run(
@@ -682,7 +761,9 @@ def collect_added_lines(
                     cur_line = int(m.group(1))
             elif line.startswith("+") and not line.startswith("+++"):
                 if cur_file:
-                    added.setdefault(cur_file, []).append((cur_line, line[1:]))
+                    added.setdefault(cur_file, []).append(
+                        AddedLine(sha, cur_line, line[1:])
+                    )
                     touched.setdefault(cur_file, set()).add(cur_line)
                 cur_line += 1
     return non_merges, added, touched
@@ -701,6 +782,39 @@ class _FileBaseline:
     consts: set[str]
 
 
+def _new_or_grown_blockers(
+    before_list: list[Blocker],
+    after_list: list[Blocker],
+    t_lines: set[int],
+    before_lines_set: set[str],
+    after_lines: list[str],
+) -> list[Blocker]:
+    """Compare blockers against merge-base using counts (so added `allow(unsafe_code)`
+    in a file with legacy allows is never masked) plus touched-diff detection."""
+    remaining = Counter((b.kind, b.name) for b in before_list)
+    selected: list[Blocker] = []
+    seen: set[tuple[str, str, int]] = set()
+    for b in after_list:
+        key = (b.kind, b.name)
+        is_new_count = remaining[key] <= 0
+        if remaining[key] > 0:
+            remaining[key] -= 1
+        lo = b.line if b.kind == "allow_unsafe_code" else max(1, b.line - 3)
+        if b.kind == "allow_unsafe_code":
+            is_touched = any(b.line <= tl <= b.end_line for tl in t_lines)
+        else:
+            is_touched = any(
+                0 < tl <= len(after_lines)
+                and after_lines[tl - 1].strip() not in before_lines_set
+                for tl in t_lines
+                if lo <= tl <= b.end_line
+            )
+        if (is_new_count or is_touched) and (b.kind, b.path, b.line) not in seen:
+            seen.add((b.kind, b.path, b.line))
+            selected.append(b)
+    return selected
+
+
 def _collect_commit_blockers(
     paths: list[str],
     repo: _RepoRange,
@@ -708,7 +822,6 @@ def _collect_commit_blockers(
     derived_heap: set[str],
 ) -> tuple[list[Blocker], dict[str, _FileBaseline]]:
     blockers: list[Blocker] = []
-    seen: set[tuple[str, str, str]] = set()
     baselines: dict[str, _FileBaseline] = {}
     for path in paths:
         if not is_rust_crate_file(path):
@@ -731,24 +844,15 @@ def _collect_commit_blockers(
                     if (mc := CONST_DECL.match(r.strip()))
                 },
             )
-        base_keys = {
-            (b.kind, b.name) for b in find_blockers_in_blob(before, path, derived_heap)
-        }
-        before_set = {ln.strip() for ln in btxt.splitlines()}
-        after_lines = after.decode("utf-8", errors="replace").splitlines()
-        t_lines = touched_lines.get(path, set())
-        for b in find_blockers_in_blob(after, path, derived_heap):
-            is_new = (b.kind, b.name) not in base_keys
-            lo = b.line if b.kind == "allow_unsafe_code" else max(1, b.line - 3)
-            is_touched = any(
-                0 < tl <= len(after_lines)
-                and after_lines[tl - 1].strip() not in before_set
-                for tl in t_lines
-                if lo <= tl <= b.end_line
+        blockers.extend(
+            _new_or_grown_blockers(
+                find_blockers_in_blob(before, path, derived_heap),
+                find_blockers_in_blob(after, path, derived_heap),
+                touched_lines.get(path, set()),
+                {ln.strip() for ln in btxt.splitlines()},
+                after.decode("utf-8", errors="replace").splitlines(),
             )
-            if (is_new or is_touched) and (b.kind, b.path, b.name) not in seen:
-                seen.add((b.kind, b.path, b.name))
-                blockers.append(b)
+        )
     return blockers, baselines
 
 
@@ -863,28 +967,35 @@ def audit_commits(
         "unsafe": [],
     }
     non_test_added = 0
+    range_cache: dict[tuple[str, str], list[tuple[int, int]]] = {}
     for path, lines in sorted(added_by_file.items()):
         if not path.endswith((".rs", ".cpp", ".hpp", ".h")):
             continue
         ftest = is_test_path(path) or path.startswith("src/tests/")
-        t_ranges: list[tuple[int, int]] = []
-        if path.endswith(".rs") and not ftest:
-            if blob := git_show_bytes(resolved_head, path, cwd):
-                t_ranges = test_line_ranges(blob)
         baseline = baselines.get(path, empty_base)
-        for ln, raw in lines:
-            stripped = raw.strip()
+        for added in lines:
+            stripped = added.text.strip()
             if not stripped or stripped.startswith("//"):
                 continue
-            in_test = ftest or in_ranges(ln, t_ranges)
+            t_ranges: list[tuple[int, int]] = []
+            if path.endswith(".rs") and not ftest:
+                cache_key = (added.commit, path)
+                if cache_key not in range_cache:
+                    blob = git_show_bytes(added.commit, path, cwd)
+                    range_cache[cache_key] = test_line_ranges(blob) if blob else []
+                t_ranges = range_cache[cache_key]
+            in_test = ftest or in_ranges(added.line, t_ranges)
             if not in_test:
                 non_test_added += 1
             if not path.endswith(".rs"):
                 if not in_test and CPP_ALLOC_SITE.search(stripped):
-                    buckets["alloc"].append(RiskSite(path, ln, stripped[:90]))
+                    buckets["alloc"].append(RiskSite(path, added.line, stripped[:90]))
                 continue
             _scan_rust_added_line(
-                _LineTarget(path, ln, stripped, in_test), symbols, baseline, buckets
+                _LineTarget(path, added.line, stripped, in_test),
+                symbols,
+                baseline,
+                buckets,
             )
 
     return AuditResult(
@@ -957,7 +1068,7 @@ def format_report(result: AuditResult) -> str:
     )
     if result.stage1_majors:
         lines.append(
-            f"\nStage-1 Major findings ({len(result.stage1_majors)} — verify every site & remedy complete):"
+            f"\nPrior-review Major findings ({len(result.stage1_majors)} — verify every site & remedy complete):"
         )
         for i, major in enumerate(result.stage1_majors, 1):
             lines.append(f"  {i}. {major}")
@@ -973,7 +1084,6 @@ def audit_blockers_at_head(head: str, base_ref: str, cwd: Path) -> AuditResult:
     ).splitlines()
     symbols = workspace_index(resolved_head, cwd)
     blockers: list[Blocker] = []
-    seen: set[tuple[str, str, str]] = set()
     for path in sorted(changed):
         if not is_rust_crate_file(path):
             continue
@@ -981,17 +1091,15 @@ def audit_blockers_at_head(head: str, base_ref: str, cwd: Path) -> AuditResult:
         if after is None:
             continue
         before = git_show_bytes(merge_base, path, cwd) or b""
-        base_keys = {
+        remaining = Counter(
             (b.kind, b.name)
             for b in find_blockers_in_blob(before, path, symbols.derived_heap)
-        }
+        )
         for b in find_blockers_in_blob(after, path, symbols.derived_heap):
-            if (b.kind, b.name) not in base_keys and (
-                b.kind,
-                b.path,
-                b.name,
-            ) not in seen:
-                seen.add((b.kind, b.path, b.name))
+            key = (b.kind, b.name)
+            if remaining[key] > 0:
+                remaining[key] -= 1
+            else:
                 blockers.append(b)
     return AuditResult(
         commits=[resolved_head],
@@ -1016,7 +1124,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--base-ref", default="origin/rust-migration")
     parser.add_argument(
-        "--findings-file", type=Path, help="JSON list of Stage-1 report texts"
+        "--findings-file", type=Path, help="JSON list of prior-review report texts"
     )
     parser.add_argument(
         "--blockers-only",

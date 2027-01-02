@@ -3281,6 +3281,120 @@ class ReviewerTests(unittest.TestCase):
             self.assertEqual(code, 2)
             self.assertIn("Pass --audited only after inspecting", err)
 
+            # 5. --override bypassing a blocker or two-step audit logs to overrides.log.
+            log_path = ledger / "overrides.log"
+            with patch.object(preflight_stamp, "common_local", return_value=ledger):
+                code, out, err = self.run_reviewer(
+                    [],
+                    "porting",
+                    "--override",
+                    "root verified sound guard",
+                    ledger=ledger,
+                    fix_audit_result=blocked_porting,
+                )
+            self.assertEqual(code, 0, err)
+            self.assertIn("Override, logged in", err)
+            self.assertIn("/root/review-170-porting,", json.loads(out)["task"])
+            logged = [json.loads(line) for line in log_path.read_text().splitlines()]
+            self.assertEqual(len(logged), 1)
+            self.assertEqual(logged[0]["kind"], "reviewer-override")
+            self.assertEqual(logged[0]["reason"], "root verified sound guard")
+
+            with patch.object(preflight_stamp, "common_local", return_value=ledger):
+                code, out, err = self.run_reviewer(
+                    [*agents, "review-170-recheck"],
+                    "recheck",
+                    "--commits",
+                    "aaa",
+                    "bbb",
+                    "--override",
+                    "root audited diff directly",
+                    ledger=ledger,
+                    fix_audit_result=changed_commits,
+                )
+            self.assertEqual(code, 0, err)
+            self.assertIn("Override, logged in", err)
+            logged = [json.loads(line) for line in log_path.read_text().splitlines()]
+            self.assertEqual(len(logged), 2)
+            self.assertEqual(logged[1]["reason"], "root audited diff directly")
+
+    def test_closure_check_passes_latest_recheck_report_to_fix_audit(self) -> None:
+        recheck_findings = FakeComments.comment(
+            1009,
+            f"Reviewed commit: {HEAD}\n"
+            "Agent: /root/review-170-recheck | Model: gpt-6.2-sol | Reasoning effort: high\n"
+            "- **Major** `foo.rs:10` recheck finding\n"
+            "Disposition: findings to remediate, re-check",
+            updated="2026-11-25T29:00:00Z",
+        )
+        captured: list[tuple[str, ...]] = []
+
+        def fake_audit(
+            commits: list[str],
+            head: str,
+            base: str,
+            stage1_reports: tuple[str, ...] = (),
+            *,
+            blockers_only: bool = False,
+        ) -> None:
+            captured.append(stage1_reports)
+            return None
+
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            patch.object(review_start, "run_fix_audit", side_effect=fake_audit),
+        ):
+            ledger = Path(directory)
+            # Call run_reviewer's inner flow via direct ci.main patch without overriding run_fix_audit.
+            pr = ReviewerFixture(extra=[recheck_findings])
+            comments = [
+                self.report(1000, "review-170-behaviour", "gpt-6.2-sol"),
+                self.report(1001, "review-170-porting", "gpt-6.2-sol"),
+                *pr.extra,
+            ]
+
+            def gh(*args: str, **kwargs: object) -> str:
+                path = next(a for a in args if a.startswith("repos/"))
+                if path.endswith("/pulls/170"):
+                    return json.dumps({"head": {"sha": HEAD}, "html_url": self.URL})
+                if path.endswith("/issues/170/comments?per_page=100"):
+                    return json.dumps([comments])
+                if path.endswith("/pulls/170/reviews?per_page=100"):
+                    return json.dumps([[]])
+                if path.endswith("/pulls/170/files?per_page=100"):
+                    return json.dumps([[{"filename": "src/a.cpp"}]])
+                raise AssertionError(args)
+
+            with (
+                patch.object(status_comment, "gh", side_effect=gh),
+                patch.object(review_start, "LEDGER", ledger),
+                patch.object(
+                    review_start, "review_row", return_value=self.fixture_row()
+                ),
+                patch.object(review_start, "changes_game_rust", return_value=True),
+                patch.dict(os.environ, {"CLAUDECODE": "1"}),
+                patch(
+                    "sys.argv",
+                    [
+                        "ci.py",
+                        "reviewer",
+                        "170",
+                        "recheck",
+                        "--commits",
+                        "c2",
+                        "--repo",
+                        "example/fork",
+                    ],
+                ),
+                patch("sys.stdout", new_callable=io.StringIO),
+                patch("sys.stderr", new_callable=io.StringIO),
+            ):
+                code = ci.main()
+        self.assertEqual(code, 0)
+        self.assertEqual(len(captured), 1)
+        self.assertEqual(len(captured[0]), 1)
+        self.assertIn("recheck finding", captured[0][0])
+
     def test_root_own_reading_does_not_consume_review_round(self) -> None:
         root_reading = FakeComments.comment(
             1009,

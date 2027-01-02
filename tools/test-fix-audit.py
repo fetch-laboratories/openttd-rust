@@ -273,6 +273,131 @@ class FixAuditTests(unittest.TestCase):
             result = fix_audit.audit_commits([revert], revert, base, root)
             self.assertEqual(result.blockers, [])
 
+    def test_allow_unsafe_inner_attribute_and_second_allow_in_legacy_file(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            legacy = "#[allow(unsafe_code)]\nfn old_fn() {}\n"
+            base = _init_repo(
+                root, {"rust/openttd-kernels/src/legacy_allow.rs": legacy}
+            )
+            fix = _commit(
+                root,
+                {
+                    "rust/openttd-kernels/src/legacy_allow.rs": (
+                        legacy + "\n#[allow(unsafe_code)]\nfn added_fn() {}\n"
+                    ),
+                    "rust/openttd-kernels/src/inner_allow.rs": (
+                        "#![allow(unsafe_code)]\npub fn foo() {}\n"
+                    ),
+                },
+                "Fix: add inner and second allow(unsafe_code)",
+            )
+            head_res = fix_audit.audit_blockers_at_head(fix, base, root)
+            commit_res = fix_audit.audit_commits([fix], fix, base, root)
+            for res in (head_res, commit_res):
+                paths = sorted(
+                    b.path for b in res.blockers if b.kind == "allow_unsafe_code"
+                )
+                self.assertEqual(
+                    paths,
+                    [
+                        "rust/openttd-kernels/src/inner_allow.rs",
+                        "rust/openttd-kernels/src/legacy_allow.rs",
+                    ],
+                )
+
+    def test_owned_return_unsafe_helper_and_where_for_lifetime_do_not_false_block(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            base = _init_repo(root, {"rust/openttd-kernels/src/lib.rs": ""})
+            fix = _commit(
+                root,
+                {
+                    "rust/openttd-kernels/src/config.rs": (
+                        "fn file_name(ptr: *const u8) -> Vec<u8> {\n"
+                        "    unsafe { std::slice::from_raw_parts(ptr, 4) }.to_vec()\n"
+                        "}\n"
+                        "pub(crate) fn get_grf_preset_list(mut cb: impl FnMut(&[u8])) {\n"
+                        "    let owned = file_name(std::ptr::null());\n"
+                        "    cb(&owned);\n"
+                        "}\n"
+                        "pub(crate) fn with_where<F>(f: F) -> usize\n"
+                        "where\n"
+                        "    F: for<'a> FnOnce(&'a u8) -> usize,\n"
+                        "{\n"
+                        "    let x = unsafe { 1_u8 };\n"
+                        "    f(&x)\n"
+                        "}\n"
+                    )
+                },
+                "Fix: add sound owned-return helper caller and where-bound fn",
+            )
+            self.assertEqual(
+                fix_audit.audit_blockers_at_head(fix, base, root).blockers, []
+            )
+            self.assertEqual(
+                fix_audit.audit_commits([fix], fix, base, root).blockers, []
+            )
+
+    def test_clone_from_precision_line_shift_string_and_test_files(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            base_mod = (
+                "#[derive(Clone, Debug)]\n"
+                "pub struct Item { pub label: String }\n"
+                "#[derive(Clone, Copy)]\n"
+                "pub struct TileView<'w> { pub world: &'w World }\n"
+                "pub struct Holder {\n"
+                "    items: Vec<Item>,\n"
+                "    tiles: Vec<TileView<'static>>,\n"
+                "    name: String,\n"
+                "}\n"
+                "impl Holder {\n"
+                "    fn existing_copy(&mut self, other: &Self) {\n"
+                "        self.items.clone_from(&other.items);\n"
+                "    }\n"
+                "}\n"
+            )
+            base = _init_repo(
+                root,
+                {
+                    "rust/openttd-kernels/src/town/tunnel_tests.rs": (
+                        "#[derive(Clone)]\n"
+                        "pub struct World { pub tiles: HashMap<u32, u32> }\n"
+                    ),
+                    "rust/openttd-kernels/src/holder.rs": base_mod,
+                },
+            )
+            # Insert a comment above untouched existing_copy, add String::clone_from and
+            # Vec<CopyStruct>::clone_from: NONE should hard-block.
+            fix = _commit(
+                root,
+                {
+                    "rust/openttd-kernels/src/holder.rs": (
+                        "// shifted line 1\n"
+                        "// shifted line 2\n"
+                        + base_mod.replace(
+                            "}\n",
+                            "    fn copy_name_and_tiles(&mut self, other: &Self) {\n"
+                            "        self.name.clone_from(&other.name);\n"
+                            "        self.tiles.clone_from(&other.tiles);\n"
+                            "    }\n"
+                            "}\n",
+                            1,
+                        )
+                    )
+                },
+                "Fix: shift lines and add String and Copy-vec clone_from",
+            )
+            self.assertEqual(
+                fix_audit.audit_blockers_at_head(fix, base, root).blockers, []
+            )
+            self.assertEqual(
+                fix_audit.audit_commits([fix], fix, base, root).blockers, []
+            )
+
 
 if __name__ == "__main__":
     unittest.main()
