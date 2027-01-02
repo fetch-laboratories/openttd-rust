@@ -27,6 +27,7 @@ import sys
 from collections.abc import Callable, Iterable, Iterator, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Protocol, cast
 
 import probe
 
@@ -1212,7 +1213,17 @@ def debugged(script: str, out: Path) -> str:
     return captured.read_text()
 
 
-def _load_recipe_script(script: str):
+class _ConsoleRecipe(Protocol):
+    def capture(self, binary: Path, out: Path, ref_lang_dir: Path) -> str: ...
+
+    def convert(
+        self,
+        lines: Sequence[str],
+        make_section: Callable[[str, Iterable[str]], list[str]],
+    ) -> list[str]: ...
+
+
+def _load_recipe_script(script: str) -> _ConsoleRecipe:
     """Import a capture recipe script from `tools/oracle-recipes/`."""
     recipes_dir = str(RECIPES)
     if recipes_dir not in sys.path:
@@ -1223,7 +1234,7 @@ def _load_recipe_script(script: str):
     module = importlib.util.module_from_spec(spec)
     sys.modules[name] = module
     spec.loader.exec_module(module)
-    return module
+    return cast("_ConsoleRecipe", module)
 
 
 def _convert_console(script: str, lines: Sequence[str]) -> list[str]:

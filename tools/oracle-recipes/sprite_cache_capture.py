@@ -215,9 +215,10 @@ def run_reference_console(
     run_dir: Path,
     console_lines: Sequence[str],
     ref_lang_dir: Path,
-    opts: ConsoleRun = ConsoleRun(),
+    opts: ConsoleRun | None = None,
 ) -> subprocess.CompletedProcess[str]:
     """Run a relinked reference console binary hermetically against the TEST base set."""
+    opts = opts or ConsoleRun()
     shutil.rmtree(run_dir, ignore_errors=True)
     for sub in ("work/scripts", "home/.openttd", "data/openttd", "config", "cache"):
         (run_dir / sub).mkdir(parents=True)
