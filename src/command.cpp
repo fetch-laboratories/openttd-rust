@@ -14,10 +14,8 @@
 
 #include "rust/command_services_ffi.h"
 #include "rust/command_post_table.h"
-#include "rust/depot_ffi.h"
 #include "rust/network_command_ffi.h"
 #include "rust/session_ffi.h"
-#include "rust/signs_ffi.h"
 #include "rust/vehicle_refit_ffi.h"
 
 #include "safeguards.h"
@@ -56,10 +54,8 @@ static_assert(CMD_END == 145);
 /** Constant initialized: the binding below runs in no known order with the other tables. */
 static constinit const OpenTTDCommandPostServices _rust_command_post_services{
 	.command = RustCommandServices,
-	.depots = []() noexcept { return &GetRustDepotServices(); },
 	.network = []() noexcept { return &GetRustNetworkCommandServices(); },
 	.session = []() noexcept { return &GetRustSessionServices(); },
-	.signs = []() noexcept { return &GetRustSignServices(); },
 	.vehicle_clone = []() noexcept { return &GetRustVehicleCloneServices(); },
 };
 const OpenTTDCommandPostServices &GetRustCommandPostServices() noexcept { return _rust_command_post_services; }

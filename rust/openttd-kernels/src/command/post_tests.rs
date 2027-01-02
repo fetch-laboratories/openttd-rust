@@ -104,7 +104,6 @@ extern "C" fn native_callback(
     index: u8,
     cmd: u8,
     result: *const CommandCost,
-    tile: u32,
     args: ByteSpan,
     results: ByteSpan,
 ) {
@@ -112,7 +111,7 @@ extern "C" fn native_callback(
     assert_eq!(results.size, 0);
     log_texts();
     let succeeded = (FAKE_COMMAND_COSTS.success)(result);
-    log(format!("callback {index} {cmd} {tile} {succeeded}"));
+    log(format!("callback {index} {cmd} {succeeded}"));
 }
 extern "C" fn command() -> &'static CommandServices {
     COMMAND.get().unwrap()
@@ -245,7 +244,6 @@ fn post(target: ViewportScrollTarget) -> (bool, Vec<String>) {
 fn a_local_post_shows_its_result_and_then_calls_back() {
     install();
     let cmd = Commands::CMD_SCROLL_VIEWPORT.to_underlying();
-    let tile = TILE.base();
     assert_eq!(
         post(ViewportScrollTarget::VST_EVERYONE),
         (
@@ -253,7 +251,7 @@ fn a_local_post_shows_its_result_and_then_calls_back() {
             vec![
                 "reset object".to_owned(),
                 SCROLLED.to_owned(),
-                format!("callback 18 {cmd} {tile} true"),
+                format!("callback 18 {cmd} true"),
             ]
         )
     );
@@ -262,10 +260,7 @@ fn a_local_post_shows_its_result_and_then_calls_back() {
         post(unknown),
         (
             false,
-            vec![
-                "error 48 80".to_owned(),
-                format!("callback 18 {cmd} {tile} false"),
-            ]
+            vec!["error 48 80".to_owned(), format!("callback 18 {cmd} false")]
         )
     );
     crate::gfx_func::screen::set_shift_pressed(true);
@@ -337,7 +332,6 @@ fn a_local_post_shows_its_cost_before_it_calls_back() {
     install();
     crate::viewport::testing::bind();
     let cmd = Commands::CMD_PLACE_SIGN.to_underlying();
-    let tile = TILE.base();
     let pt = crate::landscape::remap_coords(48, 80, 0);
     let income = AddsCost {
         tile: TILE,
@@ -353,7 +347,7 @@ fn a_local_post_shows_its_cost_before_it_calls_back() {
         LOG.take(),
         [
             format!("text {:?} {msg:?}", (pt.x, pt.y)),
-            format!("callback 18 {cmd} {tile} true"),
+            format!("callback 18 {cmd} true"),
         ]
     );
 }

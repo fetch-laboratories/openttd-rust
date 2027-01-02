@@ -129,10 +129,9 @@ crate::abi::service_table! {
     "OpenTTDNetworkCommandServices" ["network_command"] => pub struct Services {
         /// The company table.
         pub company: &'static crate::company::Services = &crate::test_tables::COMPANY,
-        /// Calls the native function at an index of the callback table: with the tile, with
-        /// the packed arguments and results, or with the packed values of its own parameters,
-        /// as [`CallbackForm`] has it.
-        pub native_callback: extern "C" fn(u8, u8, *const CommandCost, u32, ByteSpan, ByteSpan),
+        /// Calls the native `CommandCallbackData` function (`CcAI` or `CcGame`) at an index of
+        /// the callback table with the packed arguments and results.
+        pub native_callback: extern "C" fn(u8, u8, *const CommandCost, ByteSpan, ByteSpan),
         /// The frame table.
         pub network: extern "C" fn() -> &'static crate::network_frame::Services,
     }
@@ -188,41 +187,28 @@ impl Reply<'_> {
     }
 }
 
-/// Calls a callback whose function is C++.
+/// Calls a callback whose function is C++. Only `CommandCallbackData` callbacks (`CcAI`,
+/// `CcGame`) stay native.
 fn native(callback: CommandCallback, reply: &Reply<'_>) {
-    let (data, results);
-    let (data, results): (&[u8], &[u8]) = match callback.entry().form {
-        CallbackForm::None => return,
-        CallbackForm::Tile => (&[], &[]),
-        CallbackForm::Data => {
-            data = reply.posting.args();
-            results = reply.results();
-            (&data, results.as_slice())
-        }
-        CallbackForm::Typed(_) => {
-            data = reply.values();
-            (&data, &[])
-        }
-    };
+    let data = reply.posting.args();
+    let results = reply.results();
     let s = (crate::command_post::services().network)();
     (s.native_callback)(
         callback.0,
         reply.cmd.to_underlying(),
         reply.result.0,
-        reply.tile.base(),
-        ByteSpan::of(data),
-        ByteSpan::of(results),
+        ByteSpan::of(&data),
+        ByteSpan::of(results.as_slice()),
     );
 }
 
-/// One row of [`CALLBACKS`]. `native` names the form of a C++ function; a Rust function is
-/// given after `=>`, and a window's port changes the one into the other:
+/// One row of [`CALLBACKS`]. `native data` names a C++ `CommandCallbackData` function (`CcAI` or
+/// `CcGame`); every other callback is a Rust function given after `=>`:
 ///
 /// ```text
-/// CcBuildBridge: native(TileIndex, TileIndex, TransportType, u32, u8);
 /// CcBuildBridge: (TileIndex, TileIndex, TransportType, u32, u8) => crate::bridge_gui::cc_build_bridge;
 /// CcBuildAirport: tile => crate::airport_gui::cc_build_airport;
-/// CcAI: data => crate::ai_core::cc_ai;
+/// CcAI: native data;
 /// ```
 ///
 /// A function has at most seven parameters. If the original's has more, the row passes on those
@@ -237,9 +223,6 @@ macro_rules! callback {
     };
     (native data) => {
         Callback { form: CallbackForm::Data, function: native }
-    };
-    (native($($value:ty),+)) => {
-        Callback { form: callback!(@typed $($value),+), function: native }
     };
     (tile => $function:path) => {
         Callback {
@@ -345,7 +328,7 @@ callbacks! {
     });
     CcRoadDepot: ((TileIndex, RoadType, DiagDirection) => crate::road_gui::cc_road_depot);
     CcRailDepot: ((TileIndex, RailType, DiagDirection) => crate::rail_gui::cc_rail_depot);
-    CcPlaceSign: (native(SignID));
+    CcPlaceSign: ((SignID) => crate::signs_cmd::cc_place_sign);
     CcPlaySound_EXPLOSION: (tile => crate::main_gui::cc_play_sound_explosion);
     CcPlaySound_CONSTRUCTION_OTHER: (tile => crate::road_gui::cc_play_sound_construction_other);
     CcPlaySound_CONSTRUCTION_RAIL: (tile => crate::rail_gui::cc_play_sound_construction_rail);
@@ -419,26 +402,6 @@ static EXECUTION: GameState<CommandQueue> = GameState::new(CommandQueue::new());
 pub(crate) fn queued_for_test() -> Vec<CommandPacket> {
     // SAFETY: The queue is live and cloning calls no leaf.
     unsafe { (*WAIT.get()).clone() }
-}
-
-/// `NetworkSendCommand` for the native command facade.
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_network_send_command(
-    cmd: u8,
-    err_msg: u32,
-    callback: CommandCallback,
-    company: u8,
-    data: ByteSpan,
-) {
-    // SAFETY: The caller's buffer is live for this entry.
-    let data = unsafe { data.bytes() };
-    send_command(
-        Commands::from_underlying(cmd),
-        StringID::from_base(err_msg),
-        callback,
-        CompanyID::from_base(company),
-        data,
-    );
 }
 
 /// `NetworkSendCommand`: prepare a `DoCommand` to be send over the network.

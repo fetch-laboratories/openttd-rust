@@ -28,7 +28,6 @@
  */
 static const CommandCost CMD_ERROR = CommandCost(INVALID_STRING_ID);
 
-void NetworkSendCommand(Commands cmd, StringID err_message, CommandCallback *callback, CompanyID company, const CommandDataBuffer &cmd_data);
 uint8_t GetNetworkCallbackIndex(CommandCallback *callback);
 
 template <Commands Tcmd>
@@ -207,20 +206,6 @@ public:
 	static bool Post(StringID err_message, Tcallback *callback, Targs... args)
 	{
 		return InternalPost(err_message, callback, TileIndex{}, std::forward_as_tuple(args...));
-	}
-
-	/**
-	 * Prepare a command to be send over the network
-	 * @param cmd The command to execute (a CMD_* value)
-	 * @param err_message Message prefix to show on error
-	 * @param company The company that wants to send the command
-	 * @param args Parameters for the command
-	 */
-	static void SendNet(StringID err_message, CompanyID company, Targs... args)
-	{
-		auto args_tuple = std::forward_as_tuple(args...);
-
-		::NetworkSendCommand(Tcmd, err_message, nullptr, company, EndianBufferWriter<CommandDataBuffer>::FromValue(args_tuple));
 	}
 
 	/**
