@@ -19,83 +19,44 @@ use crate::order_type::OrderStopLocation;
 use crate::order_type::{DestinationID, OrderListID, OrderType};
 use crate::orders::tests::{TestBackups, consist, leaves, push, set_network, share, vehicle};
 use crate::orders::{
-    Leaves, NativeOrderList, OldOrderSaveLoadItem, Order, OrderList, OrderListRef,
-    openttd_rust_backup_create, openttd_rust_order_list_delete, openttd_rust_order_list_new,
+    ORDER_LIST_POOL, OldOrderSaveLoadItem, Order, OrderListRef, fixture::TestOrderLists,
+    openttd_rust_backup_create,
 };
-use crate::test_kit::TestPool;
 use crate::tile_type::TileIndex;
 use crate::vehicle_type::VehicleType;
-use std::cell::RefCell;
 use std::ptr;
 
-type Pool = TestPool<OrderListID, OrderList, NativeOrderList>;
-
-#[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
-thread_local! {
-    static POOL: RefCell<Option<Pool>> = const { RefCell::new(None) };
-}
-
-/// `new (OrderListID(index)) OrderList()`: a production record at `index`, whose shell is the
-/// integer `index + 1`.
-#[expect(unsafe_code, reason = "names the fresh record's shell")]
-extern "C" fn allocate_list_at(index: u16) -> *mut OrderList {
-    let record = openttd_rust_order_list_new(index);
-    let shell = ptr::without_provenance_mut::<NativeOrderList>(usize::from(index) + 1);
-    // SAFETY: The fresh record, which nothing else reaches yet.
-    unsafe { (*record).shell = shell };
-    POOL.with_borrow_mut(|pool| {
-        pool.as_mut()
-            .expect("fixture pool")
-            .insert(usize::from(index), shell, record);
-    });
-    record
-}
-
-/// The order list pool of one test and the orders table over it; dropping it frees the
-/// records.
+/// The order list pool of one test; dropping it cleans `ORDER_LIST_POOL`.
 struct Lists {
-    table: Box<Leaves>,
+    pool: TestOrderLists,
 }
 
 impl Lists {
     fn new() -> Self {
-        let pool = Pool::new(usize::from(OrderListID::End.base()));
-        let slot = pool.descriptor_slot();
-        POOL.set(Some(pool));
         Self {
-            table: Box::new(Leaves {
-                allocate_list_at,
-                pool: slot,
-                ..Leaves::TEST_TABLE
-            }),
+            pool: TestOrderLists::new(),
         }
     }
 
-    /// The codec's services with this table.
+    /// The codec's services.
     fn services(&self, codec: &TestCodec) -> OpenTTDSaveLoadServices {
-        OpenTTDSaveLoadServices {
-            orders: &raw const *self.table,
-            ..codec.services()
-        }
+        codec.services()
     }
 }
 
 /// The live list at `index`, if any.
 fn live_list(index: usize) -> Option<OrderListRef> {
-    POOL.with_borrow(|pool| {
-        let slot = pool.as_ref().expect("fixture pool").slot(index);
-        (!slot.record.is_null()).then(|| OrderListRef::of(slot.record.cast()))
-    })
+    ORDER_LIST_POOL
+        .get_if_valid(OrderListID::from_base(u16::try_from(index).unwrap()))
+        .map(OrderListRef::of)
 }
 
 /// The indices of the live lists.
 fn live_indices() -> Vec<usize> {
-    POOL.with_borrow(|pool| {
-        let pool = pool.as_ref().expect("fixture pool");
-        (0..pool.slots_len())
-            .filter(|&index| !pool.slot(index).shell.is_null())
-            .collect()
-    })
+    ORDER_LIST_POOL
+        .iter_slots()
+        .map(|(slot, _)| slot)
+        .collect()
 }
 
 /// The destination of each order of the list at `index`.
@@ -104,20 +65,6 @@ fn destinations(index: usize) -> Vec<u16> {
     (0..list.len())
         .map(|i| list.order(i).view().get_destination().base())
         .collect()
-}
-
-impl Drop for Lists {
-    #[expect(unsafe_code, reason = "frees the fixture's records")]
-    fn drop(&mut self) {
-        let pool = POOL.take().expect("fixture pool");
-        for index in 0..pool.slots_len() {
-            let record = pool.slot(index).record;
-            if !record.is_null() {
-                // SAFETY: The fixture's own record, which nothing reaches any more.
-                unsafe { openttd_rust_order_list_delete(record.cast()) };
-            }
-        }
-    }
 }
 
 /// `ChunkHandler::FixPointers` of `handler` with `services`.
@@ -636,13 +583,13 @@ fn afterload_converts_the_orders_of_every_list() {
     };
     // A station order with both times, a depot order with only a travel time, in two lists.
     for index in [0, 2] {
-        let list = OrderListRef::of(allocate_list_at(index));
+        let list = lists.pool.add_at(OrderListID::from_base(index));
         list.orders().push_back(times(1, 100, 20));
         list.orders().push_back(times(2, 3, 0));
     }
 
-    crate::afterload::station_order_stop_location(&lists.table);
-    crate::afterload::order_timetabled_flags(&lists.table);
+    crate::afterload::station_order_stop_location();
+    crate::afterload::order_timetabled_flags();
     for index in [0, 2] {
         let list = live_list(index).expect("live list");
         let (station, depot) = (list.order(0).view(), list.order(1).view());
@@ -778,7 +725,7 @@ fn convert_from_old_savegame_moves_every_flag() {
 #[test]
 fn afterload_makes_unload_type_3_a_transfer_without_loading() {
     let lists = Lists::new();
-    let list = OrderListRef::of(allocate_list_at(0));
+    let list = lists.pool.add_at(OrderListID::from_base(0));
     // Load type `FullLoad` with unload types 3 and 1.
     for flags in [0x23, 0x21] {
         let order = Order::new(1, flags, DestinationID::from_base(1));
@@ -797,12 +744,8 @@ fn afterload_makes_unload_type_3_a_transfer_without_loading() {
         0x21,
         DestinationID::from_base(1),
     ));
-    let table = Leaves {
-        pool: lists.table.pool,
-        ..*fixture.leaves
-    };
 
-    crate::afterload::vehicles::unload_transfer(&table);
+    crate::afterload::vehicles::unload_transfer(fixture.leaves);
 
     let flags = |index| live_list(0).expect("live list").order(index).view().flags();
     assert_eq!((flags(0), flags(1)), (0x42, 0x21));

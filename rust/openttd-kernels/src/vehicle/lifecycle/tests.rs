@@ -201,7 +201,9 @@ pub(crate) mod tables {
     /// Give `v` an order list of its own that holds `order` alone. The test leaks the list.
     #[expect(unsafe_code, reason = "fills the test's own list and links it")]
     pub(crate) fn one_order(v: VehicleRef, order: crate::orders::Order) {
-        let list = crate::orders::openttd_rust_order_list_new(0);
+        let list = Box::into_raw(Box::new(crate::orders::OrderList::new(
+            crate::order_type::OrderListID::from_base(0),
+        )));
         crate::orders::OrderListRef::of(list)
             .orders()
             .push_back(order);

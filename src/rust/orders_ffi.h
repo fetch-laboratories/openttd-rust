@@ -19,9 +19,10 @@ struct Vehicle;
 #include <new>
 struct OpenTTDOrderListRecord;
 /**
- * The vehicle's link to its order list: the record of a live list, or null. Rust reads the
- * record; C++ reaches the shell inline from it. While a save loads it holds the reference
- * number until the pointers are fixed. The member functions are defined in order_base.h.
+ * The vehicle's link to its order list: the record of a live list in `ORDER_LIST_POOL`, or null.
+ * Rust and C++ read the same record (`OrderList` derives from `OpenTTDOrderListRecord` with no
+ * added data). While a save loads it holds the reference number until the pointers are fixed.
+ * The member functions are defined in order_base.h.
  */
 struct OrderListLink {
 	OpenTTDOrderListRecord *record;
@@ -53,22 +54,18 @@ void openttd_rust_order_loading(void *, uint8_t);
 void openttd_rust_order_conditional(void *, uint8_t);
 void openttd_rust_order_implicit(void *, uint16_t);
 uint32_t openttd_rust_order_distance(uint8_t, uint8_t, OpenTTDVehicle *, int32_t, const OpenTTDOrdersLeaves *);
-void openttd_rust_list_init(OpenTTDOrderListRecord *, OpenTTDVehicle *);
 void openttd_rust_list_insert(OpenTTDOrderListRecord *, const void *, uint8_t, const OpenTTDOrdersLeaves *);
 void openttd_rust_delete_implicit(OpenTTDVehicle *);
 uint8_t openttd_rust_wait_unbunching(OpenTTDVehicle *);
 void openttd_rust_leave_unbunching(OpenTTDVehicle *);
 void openttd_rust_insert_order(OpenTTDVehicle *, const void *, uint8_t, const OpenTTDOrdersLeaves *);
 void openttd_rust_remove_destination(uint8_t, uint16_t, uint8_t, const OpenTTDOrdersLeaves *);
+struct RustPoolCore *openttd_rust_order_list_pool();
 struct RustPoolCore *openttd_rust_order_backup_pool();
 void openttd_rust_backup_create(OpenTTDVehicle *, uint32_t);
 void openttd_rust_backup_restore(OpenTTDVehicle *, uint32_t, const OpenTTDOrdersLeaves *);
 void openttd_rust_backup_clear_user(uint32_t, uint32_t);
 void openttd_rust_backup_tile_clear(uint32_t, uint8_t);
-OpenTTDOrderListRecord *openttd_rust_order_list_new(uint16_t);
-void openttd_rust_order_list_delete(OpenTTDOrderListRecord *);
-void openttd_rust_order_vector_insert(OpenTTDOrderVector *, size_t, const void *);
-void openttd_rust_order_vector_assign(OpenTTDOrderVector *, const void *, size_t);
 }
 const OpenTTDOrdersLeaves &GetRustOrdersLeaves();
 #endif /* RUST_ORDERS_FFI_H */

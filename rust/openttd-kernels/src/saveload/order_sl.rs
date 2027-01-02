@@ -4,8 +4,8 @@
 //! old loader stage orders in before they move into their lists, and the unpackers of the
 //! oldest order formats.
 //!
-//! Each handler reaches the order list pool through the orders table the codec's services
-//! name. A list's or backup's record is read and written only between codec calls or through
+//! The `ORDL` and `BKOR` handlers read and write `ORDER_LIST_POOL` and `ORDER_BACKUP_POOL`
+//! directly. A list's or backup's record is read and written only between codec calls or through
 //! the addresses its tables hand the codec; no borrow of a record or of the old order pool
 //! spans a codec call that can reach either.
 #![deny(unsafe_code)]
@@ -32,11 +32,10 @@ use crate::order_type::{
     OrderStopLocation, OrderType, OrderUnloadType,
 };
 use crate::orders::{
-    Consist, Leaves, OldOrderSaveLoadItem, Order, OrderBackup, OrderList, OrderListRef, OrderRef,
-    OrderVectorRef, allocate_order_backup_at, iterate_order_backups, native_storage,
-    order_backup_vector,
+    Consist, Leaves, ORDER_LIST_POOL, OldOrderSaveLoadItem, Order, OrderBackup, OrderList,
+    OrderListRef, OrderRef, OrderVectorRef, allocate_order_backup_at, iterate_order_backups,
+    native_storage, order_backup_vector,
 };
-use crate::pool::PoolId;
 use crate::services_assert::native_assert;
 use crate::settings_type::settings_client;
 use std::ffi::c_void;
@@ -748,13 +747,10 @@ pub(crate) static ORDL: Ordl = Ordl;
 impl RustChunkHandler for Ordl {
     chunk!(b"ORDL", CH_TABLE);
 
-    #[expect(unsafe_code, reason = "iterates the live order list pool")]
     fn save(&self, services: &OpenTTDSaveLoadServices) -> Status {
         sl_table_header(services, &ORDERLIST_DESC)?;
 
-        // SAFETY: The orders table's process-lifetime pool descriptor; saving changes no
-        // list, and each step's reads end before the row is written.
-        for (index, _, list) in unsafe { orders(services).pool().iter() } {
+        for (index, list) in ORDER_LIST_POOL.iter_slots() {
             // A pool index is below `OrderListID::End`.
             set_array_index(index as u32);
             sl_object(services, list.cast(), &ORDERLIST_DESC)?;
@@ -762,42 +758,23 @@ impl RustChunkHandler for Ordl {
         Ok(())
     }
 
-    #[expect(unsafe_code, reason = "reads the live order list pool")]
     fn load(&self, services: &OpenTTDSaveLoadServices) -> Status {
         let slt = sl_compat_table_header(services, &ORDERLIST_DESC, &ORDERLIST_SL_COMPAT)?;
-        let orders = orders(services);
 
         while let Some(index) = next_row()? {
             let id = OrderListID::from_base(index as u16);
-            // The errors of `new (OrderListID(index)) OrderList()`, returned before the
-            // allocation so that no Rust frame spans the native throw.
-            if id.index() >= OrderListID::End.index() {
-                return Err(corrupt(format!(
-                    "OrderList index {} out of range ({})",
-                    id.base(),
-                    OrderListID::End.base()
-                )));
-            }
-            // SAFETY: The table's process-lifetime pool descriptor.
-            if unsafe { orders.pool().is_valid_id(id) } {
-                return Err(corrupt(format!(
-                    "OrderList index {} already in use",
-                    id.base()
-                )));
-            }
-            let list = (orders.allocate_list_at)(id.base());
+            let list = ORDER_LIST_POOL
+                .allocate_at(id, OrderList::new)
+                .map_err(corrupt)?;
             sl_object(services, list.cast(), &slt)?;
         }
         Ok(())
     }
 
-    #[expect(unsafe_code, reason = "iterates the live order list pool")]
     fn fix_pointers(&self, services: &OpenTTDSaveLoadServices) -> Status {
         let migrate_orders = version_before(SaveLoadVersion::SLV_ORDERS_OWNED_BY_ORDERLIST);
 
-        // SAFETY: The orders table's process-lifetime pool descriptor; fixing pointers
-        // allocates and frees no list.
-        for (_, _, list) in unsafe { orders(services).pool().iter() } {
+        for list in ORDER_LIST_POOL.iter() {
             sl_object(services, list.cast(), &ORDERLIST_DESC)?;
 
             if migrate_orders {

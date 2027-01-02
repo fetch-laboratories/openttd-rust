@@ -1057,10 +1057,7 @@ unsafe fn delete_stale_links(from: *mut BaseStation, w: &World, l: &Links, visit
                     let mut vehicles = Vec::new();
                     let from_id = base_station_base::index(from);
                     let to_id = base_station_base::index(to);
-                    // SAFETY: The links' vehicle resolver is installed for every entry that
-                    // holds the links.
-                    let orders = unsafe { &*l.vehicle_resolver }.vehicle.orders();
-                    for list in crate::orders::iterate_lists(orders) {
+                    for list in crate::orders::iterate_lists() {
                         let mut found_from = false;
                         let mut found_to = false;
                         for index in 0..list.len() {

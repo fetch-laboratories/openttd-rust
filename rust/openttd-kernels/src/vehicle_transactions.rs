@@ -350,7 +350,6 @@ pub(crate) fn generate_list<F: FnMut(VehicleRef)>(
     match vli.r#type {
         VehicleListType::VL_STATION_LIST => {
             crate::vehiclelist_func::find_vehicles_with_order(
-                s.vehicles.orders(),
                 |v| v.r#type() == vli.vtype,
                 |order: crate::orders::OrderView<'_>| {
                     (order.is_type(OrderType::OT_GOTO_STATION)
@@ -399,7 +398,6 @@ pub(crate) fn generate_list<F: FnMut(VehicleRef)>(
 
         VehicleListType::VL_DEPOT_LIST => {
             crate::vehiclelist_func::find_vehicles_with_order(
-                s.vehicles.orders(),
                 |v| v.r#type() == vli.vtype,
                 |order: crate::orders::OrderView<'_>| {
                     order.is_type(OrderType::OT_GOTO_DEPOT)

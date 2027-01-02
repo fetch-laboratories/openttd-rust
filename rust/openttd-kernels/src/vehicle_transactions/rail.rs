@@ -962,11 +962,10 @@ fn take_orders(new_head: R, old: R) {
     let view = read_field!(new_head, orders);
     write_field!(view, orders, orders);
 }
-fn add_to_shared(x: Ctx, v: R, chain: R) {
+fn add_to_shared(v: R, chain: R) {
     crate::orders::add_to_shared(
         crate::vehicle::VehicleRef::of(v),
         crate::vehicle::VehicleRef::of(chain),
-        x.c.orders,
     );
 }
 /// `DeleteVehicleOrders(v)` with its default arguments.
@@ -1224,7 +1223,7 @@ pub(crate) unsafe fn cmd_move_rail_vehicle(
             crate::witness::hit(crate::witness::VT_RAIL_HEAD_TRANSFER);
             take_orders(src_head, src);
             if !crate::vehicle_base::orders(src_head).is_null() {
-                add_to_shared(x, src_head, src);
+                add_to_shared(src_head, src);
             }
             Ctx::vref(src_head).copy_vehicle_config_and_statistics(Ctx::vref(src), x.t.shared);
         }
@@ -1348,7 +1347,7 @@ pub(crate) unsafe fn cmd_sell_rail_wagon(
         restore_train_backup(x, &original);
         return (cost.error)(out, error.base());
     }
-    if crate::vehicle_base::orders(first).is_null() && !x.c.orders.can_allocate_list() {
+    if crate::vehicle_base::orders(first).is_null() && !crate::orders::can_allocate_order_list() {
         /* Restore the train we had. */
         restore_train_backup(x, &original);
         return (cost.error)(out, STR_ERROR_NO_MORE_SPACE_FOR_ORDERS.base());
@@ -1373,7 +1372,7 @@ pub(crate) unsafe fn cmd_sell_rail_wagon(
              * 'give' the order, unit number and such to the new head. */
             crate::witness::hit(crate::witness::VT_RAIL_SELL_TRANSFER);
             take_orders(new_head, first);
-            add_to_shared(x, new_head, first);
+            add_to_shared(new_head, first);
             delete_orders(x, first);
             /* Copy other important data from the front engine */
             Ctx::vref(new_head).copy_vehicle_config_and_statistics(Ctx::vref(first), x.t.shared);

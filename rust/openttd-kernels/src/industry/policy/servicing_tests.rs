@@ -18,7 +18,8 @@ use crate::industry::{AcceptedCargo, ProducedCargo, Services};
 use crate::industrytype::{INDUSTRYLIFE_BLACK_HOLE, IndustryLifeType, IndustryLifeTypes};
 use crate::map_func::fixture::TestMap;
 use crate::order_type::OrderUnloadType;
-use crate::orders::{Order, OrderList, openttd_rust_order_list_new};
+use crate::order_type::OrderListID;
+use crate::orders::{Order, OrderList};
 use crate::station_type::StationID;
 use crate::test_kit::{TestStations, TestVehicles, leak};
 use crate::test_tables as tables;
@@ -57,7 +58,7 @@ fn go_to(station: StationID, unload: OrderUnloadType) -> Order {
 /// Add a road vehicle of `owner` that carries `cargo` along `orders`; its records are leaked.
 #[expect(unsafe_code, reason = "fills the test's own vehicle and order records")]
 fn add(index: u32, owner: CompanyID, cargo: CargoType, orders: Vec<Order>) {
-    let list: *mut OrderList = openttd_rust_order_list_new(0);
+    let list: *mut OrderList = Box::into_raw(Box::new(OrderList::new(OrderListID::from_base(0))));
     let v = VehicleRecord::new(ptr::null_mut(), VehicleType::VEH_ROAD);
     let orders = Box::leak(orders.into_boxed_slice());
     // SAFETY: The records allocated above, which nothing else reaches yet.

@@ -1117,7 +1117,7 @@ fn convert(a: &Services, frame: &session::Session<'_>) -> Result<(), Failure> {
 
     if version_before(SaveLoadVersion::SLV_123) {
         /* Waypoints became subclasses of stations ... */
-        crate::saveload::waypoint_sl::move_waypoints_to_base_stations(s, orders)?;
+        crate::saveload::waypoint_sl::move_waypoints_to_base_stations(s)?;
         /* ... and buoys were moved to waypoints. */
         move_buoys_to_waypoints(orders);
     }
@@ -1425,7 +1425,7 @@ fn convert(a: &Services, frame: &session::Session<'_>) -> Result<(), Failure> {
 
     /* Trains could now stop in a specific location. */
     if version_before(SaveLoadVersion::SLV_117) {
-        super::station_order_stop_location(orders);
+        super::station_order_stop_location();
     }
 
     if version_before(SaveLoadVersion::SLV_120) {
@@ -1700,7 +1700,7 @@ fn convert(a: &Services, frame: &session::Session<'_>) -> Result<(), Failure> {
     }
 
     if version_before(SaveLoadVersion::SLV_190) {
-        super::order_timetabled_flags(orders);
+        super::order_timetabled_flags();
     }
 
     /*

@@ -1598,8 +1598,8 @@ fn engine_flags(s: &Capabilities) {
 }
 
 /// `AfterLoadGame`'s `SLV_117` statement: every station order stops at the far end.
-pub(crate) fn station_order_stop_location(s: &Leaves) {
-    for orderlist in iterate_lists(s) {
+pub(crate) fn station_order_stop_location() {
+    for orderlist in iterate_lists() {
         for index in 0..orderlist.len() {
             let o = orderlist.order(index);
             if o.view().is_type(OrderType::OT_GOTO_STATION) {
@@ -1611,8 +1611,8 @@ pub(crate) fn station_order_stop_location(s: &Leaves) {
 
 /// `AfterLoadGame`'s `SLV_190` statement: an order's travel and wait times are timetabled
 /// where they are nonzero.
-pub(crate) fn order_timetabled_flags(s: &Leaves) {
-    for orderlist in iterate_lists(s) {
+pub(crate) fn order_timetabled_flags() {
+    for orderlist in iterate_lists() {
         for index in 0..orderlist.len() {
             let order = orderlist.order(index);
             order.set_travel_timetabled(order.view().travel_time() > 0);

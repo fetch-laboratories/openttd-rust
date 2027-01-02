@@ -42,8 +42,6 @@ pub(crate) fn bind_control(shared: &crate::services::Services) {
                 pool: crate::test_tables::NO_VEHICLES,
                 ..crate::vehicle::scheduler::SchedulerServices::TEST_TABLE
             }),
-            // No order lists either: an empty pool is the same for every item.
-            pool: crate::test_tables::NO_VEHICLES,
             ..crate::test_tables::ORDERS
         }),
         shared: leak(crate::services::Services {

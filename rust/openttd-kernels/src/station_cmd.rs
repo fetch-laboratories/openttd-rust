@@ -3655,7 +3655,6 @@ impl Ctx<'_> {
              * this station, then look for any currently heading to the tile. */
             let station_id = base_station_base::index(st);
             crate::vehiclelist_func::find_vehicles_with_order(
-                self.vehicle().orders(),
                 |v| v.r#type() == VehicleType::VEH_ROAD,
                 |order| {
                     order.is_type(OrderType::OT_GOTO_STATION)
@@ -5283,10 +5282,7 @@ impl Ctx<'_> {
         include_company: bool,
         company: CompanyID,
     ) -> bool {
-        // SAFETY: The links' vehicle resolver is installed for every entry that holds the
-        // links.
-        let orders = unsafe { &*self.links().vehicle_resolver }.vehicle.orders();
-        for orderlist in crate::orders::iterate_lists(orders) {
+        for orderlist in crate::orders::iterate_lists() {
             let v = orderlist.get_first_shared_vehicle();
             native_check!(v.is_some());
             // Past a returning assertion the original dereferences null; stop natively.
