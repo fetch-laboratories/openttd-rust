@@ -17144,13 +17144,32 @@ industry_list = CTRL+SHIFT+J
             ),
             click("mail train refit: execute Refit to Mail", 127, 377),
             click("mail train: open Orders window (Go To active)", 241, 247),
-            at_tile(
-                click("mail train orders: add STNN 21 (66,36) Mail station", 320, 336),
-                60,
-                30,
+            key("mail train: open Trains list to CO_COPY Train #3 orders", "shift+f1"),
+            click(
+                "mail train orders: CO_COPY from Train #3 (STNN 21 <-> STNN 22)",
+                480,
+                165,
+            ),
+            click("close Trains list", 18, 42),
+            together(
+                "mail train orders: drop Slardingham Woods to avoid single-track deadlock",
+                click("", 120, 214),
+                click("", 240, 278),
             ),
             click("mail train orders: close", 19, 190),
             click("mail train: start train", 111, 295),
+            together(
+                "new rail vehicles: filter 0:50 and select Loading 0:500 (default-cargo preview)",
+                click("", 592, 70),
+                click("", 460, 70),
+                text("", "0:50", 1),
+                click("", 460, 118),
+            ),
+            click(
+                "new rail vehicles: buy default-cargo Loading 0:500 (non-refitting build test+exec)",
+                423,
+                430,
+            ),
             together(
                 "new rail vehicles: buy Stale 450 (owner470-5) stopped in depot",
                 click("", 592, 70),
@@ -17171,7 +17190,7 @@ industry_list = CTRL+SHIFT+J
             at_tile(click("main view: open road depot (45,84)", 320, 240), 45, 84),
             click("road depot: open New Road Vehicles", 71, 115),
             together(
-                "new road vehicles: filter 1:50 (502 < 501 < 500)",
+                "new road vehicles: filter 1:50 (502 < 501 < 500, default-cargo preview)",
                 click("", 460, 70),
                 text("", "1:50", 1),
             ),
@@ -17183,20 +17202,36 @@ industry_list = CTRL+SHIFT+J
             ),
             click("new road vehicles: buy and refit Loading 1:500 to Mail", 401, 275),
             click("mail road vehicle: open Orders window (Go To active)", 241, 183),
-            at_tile(
-                click(
-                    "mail road orders: add STNN 12 (43,86) Mail truck stop", 320, 336
-                ),
-                37,
-                80,
+            key(
+                "mail road vehicle: open Road Vehicles list to CO_COPY Road #8 orders",
+                "shift+f2",
+            ),
+            wheel("road vehicles list: scroll to Road #8 (Mail truck)", 480, 140, -4),
+            click(
+                "mail road orders: CO_COPY from Road #8 (STNN 9 <-> STNN 12)",
+                480,
+                203,
+            ),
+            click("close Road Vehicles list", 18, 42),
+            together(
+                "mail road orders: keep Traninghall Central (STNN 12) Mail stop",
+                click("", 120, 158),
+                click("", 240, 232),
             ),
             click("mail road orders: close", 19, 144),
             click("mail road vehicle: start vehicle", 111, 235),
+            click("new road vehicles: reopen cargo filter dropdown", 520, 56),
+            click("new road vehicles: restore All cargo types filter", 520, 67),
+            click(
+                "new road vehicles: buy default-cargo Loading 1:500 (non-refitting build test+exec)",
+                401,
+                275,
+            ),
             key("close road depot windows", "shift+delete"),
             at_tile(click("main view: open ship depot (23,108)", 320, 240), 23, 108),
             click("ship depot: open New Ships", 74, 117),
             together(
-                "new ships: filter 2:50 (502 < 501 < 500)",
+                "new ships: filter 2:50 (502 < 501 < 500, default-cargo preview)",
                 click("", 488, 70),
                 text("", "2:50", 1),
             ),
@@ -17208,25 +17243,34 @@ industry_list = CTRL+SHIFT+J
             ),
             click("new ships: buy and refit Loading 2:500 to Mail", 414, 277),
             click("mail ship: open Orders window (Go To active)", 241, 188),
-            at_tile(
-                click("mail ship orders: add STNN 0 (20,110) Town 5 dock", 320, 336),
-                14,
-                104,
+            key("mail ship: open Ships list to CO_COPY Ship #1 orders", "shift+f3"),
+            click(
+                "mail ship orders: CO_COPY from Ship #1 (STNN 0 <-> STNN 1)",
+                480,
+                100,
             ),
-            at_tile(
-                click(
-                    "mail ship orders: add DEPT 0 (23,108) short turnaround", 320, 336
-                ),
-                17,
-                102,
+            click("close Ships list", 18, 42),
+            together(
+                "mail ship orders: clear Full load on both copied docks so ship sails continuously",
+                click("", 120, 163),
+                click("", 80, 224),
+                click("", 120, 173),
+                click("", 80, 224),
             ),
             click("mail ship orders: close", 19, 149),
             click("mail ship: start ship", 111, 240),
+            click("new ships: reopen cargo filter dropdown", 545, 56),
+            click("new ships: restore All cargo types filter", 545, 67),
+            click(
+                "new ships: buy default-cargo Loading 2:500 (non-refitting build test+exec)",
+                414,
+                277,
+            ),
             key("close ship depot windows", "shift+delete"),
             at_tile(click("main view: open aircraft hangar (50,90)", 320, 240), 50, 90),
             click("hangar: open New Aircraft", 65, 147),
             together(
-                "new aircraft: filter 3:50 (502 < 501 < 500)",
+                "new aircraft: filter 3:50 (502 < 501 < 500, default-cargo preview)",
                 click("", 446, 70),
                 text("", "3:50", 1),
             ),
@@ -17238,18 +17282,26 @@ industry_list = CTRL+SHIFT+J
             ),
             click("new aircraft: buy and refit Loading 3:500 to Mail", 383, 279),
             click("mail aircraft: open Orders window (Go To active)", 241, 215),
-            at_tile(
-                click("mail aircraft orders: add STNN 15 (46,90) Airport", 320, 336),
-                40,
-                84,
+            key(
+                "mail aircraft: open Aircraft list to CO_COPY Aircraft #5 orders",
+                "shift+f4",
             ),
-            at_tile(
-                click("mail aircraft orders: add STNN 14 (103,14) Airport", 320, 336),
-                97,
-                8,
+            wheel("aircraft list: scroll to Aircraft #5 (aeroplane)", 480, 140, -1),
+            click(
+                "mail aircraft orders: CO_COPY from Aircraft #5 (STNN 15 <-> STNN 14)",
+                480,
+                240,
             ),
+            click("close Aircraft list", 18, 42),
             click("mail aircraft orders: close", 19, 176),
             click("mail aircraft: start aircraft", 111, 267),
+            click("new aircraft: reopen cargo filter dropdown", 505, 56),
+            click("new aircraft: restore All cargo types filter", 505, 67),
+            click(
+                "new aircraft: buy default-cargo Loading 3:500 (non-refitting build test+exec)",
+                383,
+                279,
+            ),
             key("close hangar windows", "shift+delete"),
             click(
                 "main toolbar: unpause for 4 custom Mail vehicles to reach stations and load",
@@ -17274,7 +17326,7 @@ industry_list = CTRL+SHIFT+J
                 64,
                 35,
             ),
-            click("rail depot: open Stale 450 vehicle view", 45, 43),
+            click("rail depot: open Stale 450 vehicle view", 45, 58),
             click("Stale 450: open Vehicle Details", 602, 118),
             click(
                 "Stale 450 details: Information tab shows STR_NEWGRF_INVALID_ENGINE",
@@ -17310,7 +17362,7 @@ industry_list = CTRL+SHIFT+J
         (
             "CmdBuildVehicle",
             "CmdRefitVehicle",
-            "CmdInsertOrder",
+            "CmdCloneOrder",
             "CmdStartStopVehicle",
         ),
         save=LATER_SAVE,
@@ -18500,15 +18552,25 @@ def _check_engines_loading_vehicles(
     vehs: Mapping[int, Mapping[str, Any]],
 ) -> list[str]:
     problems: list[str] = []
-    for vtype, prefix, label, expected_cap in (
-        (0, "train[0]/common[0]/", "train", 32),
-        (1, "roadveh[0]/common[0]/", "road", 32),
-        (2, "ship[0]/common[0]/", "ship", 200),
-        (3, "aircraft[0]/common[0]/", "aircraft", 116),
+    for vtype, prefix, label, expected_cap, default_cargo, default_cap in (
+        (0, "train[0]/common[0]/", "train", 32, 5, 32),
+        (1, "roadveh[0]/common[0]/", "road", 32, 5, 32),
+        (2, "ship[0]/common[0]/", "ship", 200, 5, 200),
+        (3, "aircraft[0]/common[0]/", "aircraft", 116, 5, 58),
     ):
         key = (engines.GRFID_OWNER_BASE + 1, vtype, 500)
         eid = eids.get(key)
         reload_eid = reload_eids.get(key)
+
+        if not any(
+            int(r.get(prefix + "engine_type", -1)) == eid
+            and int(r.get(prefix + "cargo_type", -1)) == default_cargo
+            and int(r.get(prefix + "cargo_cap", 0)) == default_cap
+            for r in vehs.values()
+        ):
+            problems.append(
+                f"default-cargo {label} (owner470-1:500) missing cargo={default_cargo} cap={default_cap}"
+            )
 
         def _pos(row: Mapping[str, Any], p: str = prefix) -> tuple[int, int, int]:
             return (

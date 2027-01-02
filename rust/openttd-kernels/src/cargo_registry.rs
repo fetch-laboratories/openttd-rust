@@ -1157,6 +1157,9 @@ mod tests {
             label: CargoLabel::CT_PASSENGERS,
             ..CargoSpec::DEFAULT
         });
+        // 19 valid cargoes (> std_sort's 16-element insertion threshold) with five equal-name,
+        // equal-bitnum "Crate" entries (slots 3, 5, 6, 12, 16) positioned around the median-of-three
+        // pivot so libstdc++ `std::sort` reorders equal ties differently from stable sorting.
         let rows = [
             (
                 20,
@@ -1168,14 +1171,22 @@ mod tests {
                 inv,
             ),
             (2, 2, b"MAIL", 0xD001, "Mail", Some(CargoClass::Mail), inv),
-            // Equal name AND equal bitnum tie pair (slots 5 and 6).
+            // Five equal-name, equal-bitnum "Crate" entries (slots 3, 5, 6, 12, 16).
+            (3, 4, b"TIE0", 0xD002, "Crate", None, none),
             (5, 4, b"TIE1", 0xD002, "Crate", None, none),
             (6, 4, b"TIE2", 0xD002, "Crate", None, none),
+            (12, 4, b"TIE3", 0xD002, "Crate", None, none),
+            (16, 4, b"TIE4", 0xD002, "Crate", None, none),
             // Equal name with distinct bitnum tiebreaker (slot 10 bitnum 3 before slot 9 bitnum 9).
             (9, 9, b"BOX9", 0xD008, "Box", None, none),
             (10, 3, b"BOX3", 0xD008, "Box", None, none),
             (7, 10, b"BETA", 0xD003, "Beta", None, none),
             (8, 11, b"ALPH", 0xD004, "alpha", None, none),
+            (4, 13, b"KILO", 0xD009, "Kilo", None, none),
+            (13, 15, b"INDI", 0xD00A, "India", None, none),
+            (14, 16, b"HOTE", 0xD00B, "Hotel", None, none),
+            (15, 17, b"GOLF", 0xD00C, "Golf", None, none),
+            (17, 18, b"FOXT", 0xD00D, "Foxtrot", None, none),
             (
                 24,
                 24,
@@ -1258,13 +1269,18 @@ mod tests {
             TownProductionEffect::TPE_NONE
         );
 
-        // Class + case-insensitive name + bitnum tie order:
-        // Passengers (20), Mail (2), "alpha" (8), "Beta" (7), "Box" bitnum 3 (10) before 9 (9),
-        // "Crate" equal-name equal-bitnum tie (5 before 6), "Zeta" (25), then Special (24, 26).
+        // Class + case-insensitive name + bitnum order under pinned OpenTTD 15.3 / libstdc++
+        // `std::sort`: equal-name equal-bitnum "Crate" slots (3, 5, 6, 12, 16) reorder to
+        // [3, 16, 12, 6, 5], distinguishing unstable `std_sort::sort` from stable sorting.
         let sorted: Vec<u8> = iterate_sorted_cargo_specs()
             .map(|cs| cs.index().base())
             .collect();
-        assert_eq!(sorted, vec![20, 2, 8, 7, 10, 9, 5, 6, 25, 24, 26]);
+        assert_eq!(
+            sorted,
+            vec![
+                20, 2, 8, 7, 10, 9, 3, 16, 12, 6, 5, 17, 15, 14, 13, 4, 25, 24, 26
+            ]
+        );
 
         // Slot 24 is the first Special: excluded from `_standard_cargo_mask` and
         // `_sorted_standard_cargo_specs`, yet pushed onto `town_production_cargoes[TPE_MAIL]`
@@ -1274,7 +1290,10 @@ mod tests {
         let standard: Vec<u8> = iterate_sorted_standard_cargo_specs()
             .map(|cs| cs.index().base())
             .collect();
-        assert_eq!(standard, vec![20, 2, 8, 7, 10, 9, 5, 6, 25]);
+        assert_eq!(
+            standard,
+            vec![20, 2, 8, 7, 10, 9, 3, 16, 12, 6, 5, 17, 15, 14, 13, 4, 25]
+        );
         let mail_tpe: Vec<u8> = town_production_cargoes(TownProductionEffect::TPE_MAIL)
             .iter()
             .map(|cs| cs.index().base())
