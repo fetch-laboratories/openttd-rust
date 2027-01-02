@@ -22,7 +22,6 @@ extern OpenTTDNWidgetLeafDimensions _nwidget_leaf_dimensions; ///< The cached si
 
 /* Making and freeing widgets. */
 OpenTTDNWidget *OPENTTD_RUST_CALL openttd_rust_nwidget_allocate();
-void OPENTTD_RUST_CALL openttd_rust_nwidget_clear(OpenTTDNWidget *nwid);
 void OPENTTD_RUST_CALL openttd_rust_nwidget_deallocate(OpenTTDNWidget *nwid);
 void OPENTTD_RUST_CALL openttd_rust_nwidget_delete(OpenTTDNWidget *nwid);
 void OPENTTD_RUST_CALL openttd_rust_nwidget_init_background(OpenTTDNWidget *nwid, WidgetType tp, Colours colour, WidgetID index);
@@ -31,16 +30,11 @@ void OPENTTD_RUST_CALL openttd_rust_nwidget_init_leaf(OpenTTDNWidget *nwid, Widg
 void OPENTTD_RUST_CALL openttd_rust_nwidget_init_pip_container(OpenTTDNWidget *nwid, uint8_t widget_class, WidgetType tp, uint8_t flags, WidgetID index);
 void OPENTTD_RUST_CALL openttd_rust_nwidget_init_spacer(OpenTTDNWidget *nwid, int32_t width, int32_t height);
 
-/* The operations of widgets. Those of a class that a window file may override have a second entry, "base", for the body of the class below. */
+/* The operations of widgets. */
 void OPENTTD_RUST_CALL openttd_rust_nwidget_add(OpenTTDNWidget *nwid, OpenTTDNWidget *wid);
 void OPENTTD_RUST_CALL openttd_rust_nwidget_adjust_padding_for_zoom(OpenTTDNWidget *nwid);
 void OPENTTD_RUST_CALL openttd_rust_nwidget_apply_aspect_ratio(OpenTTDNWidget *nwid);
 void OPENTTD_RUST_CALL openttd_rust_nwidget_assign_size_position(OpenTTDNWidget *nwid, SizingType sizing, int32_t x, int32_t y, uint32_t given_width, uint32_t given_height, bool rtl);
-void OPENTTD_RUST_CALL openttd_rust_nwidget_base_assign_size_position(OpenTTDNWidget *nwid, SizingType sizing, int32_t x, int32_t y, uint32_t given_width, uint32_t given_height, bool rtl);
-void OPENTTD_RUST_CALL openttd_rust_nwidget_base_draw(OpenTTDNWidget *nwid, const OpenTTDWindow *w);
-void OPENTTD_RUST_CALL openttd_rust_nwidget_base_fill_widget_lookup(OpenTTDNWidget *nwid, WidgetLookup *widget_lookup);
-OpenTTDNWidget *OPENTTD_RUST_CALL openttd_rust_nwidget_base_get_widget_from_pos(OpenTTDNWidget *nwid, int32_t x, int32_t y);
-void OPENTTD_RUST_CALL openttd_rust_nwidget_base_setup_smallest_size(OpenTTDNWidget *nwid, OpenTTDWindow *w);
 void OPENTTD_RUST_CALL openttd_rust_nwidget_draw(OpenTTDNWidget *nwid, const OpenTTDWindow *w);
 void OPENTTD_RUST_CALL openttd_rust_nwidget_fill_widget_lookup(OpenTTDNWidget *nwid, WidgetLookup *widget_lookup);
 OpenTTDNWidget *OPENTTD_RUST_CALL openttd_rust_nwidget_get_widget_from_pos(OpenTTDNWidget *nwid, int32_t x, int32_t y);

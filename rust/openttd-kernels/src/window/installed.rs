@@ -28,7 +28,7 @@ use crate::signs_type::SignID;
 use crate::station_type::StationID;
 use crate::story_type::StoryPageID;
 use crate::strings_type::EncodedString;
-use crate::textbuf_gui::QueryCallbackProc;
+use crate::textbuf_gui::QueryCallback;
 use crate::tile_type::TileIndex;
 use crate::town_type::TownID;
 use crate::vehicle::VehicleRef;
@@ -159,7 +159,7 @@ pub struct RustWindows {
     pub show_on_screen_keyboard: fn(WindowRef, WidgetID),
     /// `ShowQuery`.
     pub show_query:
-        fn(EncodedString, EncodedString, Option<WindowRef>, Option<QueryCallbackProc>, bool),
+        fn(EncodedString, EncodedString, Option<WindowRef>, Option<&'static QueryCallback>, bool),
     /// `ShowStoryBook`.
     pub show_story_book: fn(CompanyID, StoryPageID, bool),
     /// `ShowStationViewWindow`.

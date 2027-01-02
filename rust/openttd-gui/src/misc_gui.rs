@@ -20,7 +20,7 @@ use openttd_kernels::gui_api::{
     AspectFlag, AspectFlags, CalendarTime, CmdLandscapeClear, CmdMoveStationName,
     CmdMoveWaypointName, CommandCallback, Dimension, EventState, HighLightStyle, INVALID_WIDGET,
     IntervalTimer, NATIVE_DEBUG, NWidContainerFlag, NWidContainerFlags, NWidgetPart, PC_BLACK,
-    PC_LIGHT_YELLOW, Point, PostedCommand, QueryCallbackProc, QueryString, QueryStringFlag,
+    PC_LIGHT_YELLOW, Point, PostedCommand, QueryCallback, QueryString, QueryStringFlag,
     QueryStringFlags, Rect, RustWindowDesc, SPR_CURSOR_SIGN, SPR_GOTO_LOCATION, SZSP_NONE,
     TextStyle, TileDesc, TooltipCloseCondition, VehicleType, WidgetDimensions, WidgetID, WidgetRef,
     WidgetSize, WidgetType, WindowCell, WindowClass, WindowDefaultFlag, WindowDefaultFlags,
@@ -1129,7 +1129,7 @@ pub(crate) fn show_query_string(
 struct QueryWindow {
     /// Callback function executed on closing of popup. It gets the parent, and true if 'yes'
     /// clicked, false otherwise
-    proc: Cell<Option<QueryCallbackProc>>,
+    proc: Cell<Option<&'static QueryCallback>>,
     /// Caption for query window.
     caption: EncodedString,
     /// Message for query window.
@@ -1142,7 +1142,7 @@ impl QueryWindow {
         caption: EncodedString,
         message: EncodedString,
         parent: WindowRef,
-        callback: Option<QueryCallbackProc>,
+        callback: Option<&'static QueryCallback>,
     ) -> WindowRef {
         new_window(
             &QUERY_DESC,
@@ -1303,7 +1303,7 @@ pub(crate) fn show_query(
     caption: EncodedString,
     message: EncodedString,
     parent: Option<WindowRef>,
-    callback: Option<QueryCallbackProc>,
+    callback: Option<&'static QueryCallback>,
     focus: bool,
 ) {
     let parent = parent.unwrap_or_else(get_main_window);

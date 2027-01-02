@@ -20,21 +20,6 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 /// How often a widget of a class of a window file was destroyed.
 static DESTROYED: AtomicUsize = AtomicUsize::new(0);
 
-/// The C++ destructor of such a class: it clears the record and frees its own memory, here a box.
-#[expect(unsafe_code, reason = "frees the box that `tree` made")]
-extern "C" fn destroy(nwid: *mut WidgetRecord) {
-    DESTROYED.fetch_add(1, Ordering::Relaxed);
-    let widget = WidgetRef::from_ptr(nwid).unwrap();
-    widget.delete_children();
-    // SAFETY: `tree` made the box, and the widget's owner gives it up.
-    drop(unsafe { Box::from_raw(nwid) });
-}
-
-static CUSTOM: CustomWidget = CustomWidget {
-    destroy,
-    ..CustomWidget::TEST_TABLE
-};
-
 fn leaf(tp: WidgetType) -> WidgetRef {
     let colour = Colours::INVALID_COLOUR;
     WidgetRef::make(WidgetRecord::leaf(
@@ -60,13 +45,11 @@ fn tree() -> WidgetRef {
         Colours::COLOUR_GREY,
         INVALID_WIDGET,
     ));
-    let mut record = WidgetRecord::new(
+    let custom = make_custom_widget(
         NWidgetClass::Container,
         WidgetType::NWID_VERTICAL,
-        INVALID_WIDGET,
+        CountedClass,
     );
-    record.custom = &raw const CUSTOM;
-    let custom = WidgetRef::make(record);
     let selection = container(NWidgetClass::Stacked);
 
     root.add(panel);

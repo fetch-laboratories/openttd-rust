@@ -59,22 +59,6 @@ void ShowDropDownListAt(Window *w, DropDownList &&list, int selected, WidgetID b
 	openttd_rust_show_drop_down_list_at(w, &items, selected, button, &wi_rect, wi_colour, options.base());
 }
 
-/**
- * Show a drop down list.
- * @param w        Parent window for the list.
- * @param list     Prepopulated DropDownList.
- * @param selected The initially selected list item.
- * @param button   The widget within the parent window that is used to determine
- *                 the list's location.
- * @param width    Override the minimum width determined by the selected widget and list contents.
- * @param options Drop Down options for this menu.
- */
-void ShowDropDownList(Window *w, DropDownList &&list, int selected, WidgetID button, uint width, DropDownOptions options)
-{
-	const OpenTTDDropDownItems items = HandOver(std::move(list));
-	openttd_rust_show_drop_down_list(w, &items, selected, button, width, options.base());
-}
-
 /** The item that Rust knows by its record. */
 static const DropDownListItem &Item(const OpenTTDDropDownListItem *item) { return *static_cast<const DropDownListItem *>(item); }
 

@@ -26,14 +26,14 @@ use openttd_kernels::gui_api::{
     AbstractFileType, AspectFlag, AspectFlags, CmdPause, ColourShade, CommandCallback, ContentType,
     DetailedFileType, ErrorMessageData, EventState, FiosItems, GRFListCompatibility, GameState,
     HighLightStyle, LoadCheckPreview, NWidContainerFlag, NWidContainerFlags, NWidgetPart, PAL_NONE,
-    PC_BLACK, PC_DARK_BLUE, PC_VERY_DARK_BLUE, Point, PostedCommand, QueryCallback,
-    QueryCallbackProc, QueryString, Rect, RustWindowDesc, SPR_CURSOR_ZZZ, SPR_HOUSE_ICON,
-    SZSP_HORIZONTAL, SaveLoadInvalidateWindowData, SaveLoadOperation, SortButtonState, SortingBits,
-    StringFilter, Subdirectory, TextStyle, WarningLevel, WidgetDimensions, WidgetID, WidgetSize,
-    WidgetType, WindowCell, WindowClass, WindowDefaultFlags, WindowHandler, WindowNumber,
-    WindowPosition, WindowRef, build_file_list, clear_load_check_data, close_window_by_id,
-    convert_ymd_to_date, decoded, draw_string, draw_string_in, draw_string_multi_line,
-    file_to_saveload_exists, fio_find_directory, fio_remove, fios_browse_to, fios_get_current_path,
+    PC_BLACK, PC_DARK_BLUE, PC_VERY_DARK_BLUE, Point, PostedCommand, QueryCallback, QueryString,
+    Rect, RustWindowDesc, SPR_CURSOR_ZZZ, SPR_HOUSE_ICON, SZSP_HORIZONTAL,
+    SaveLoadInvalidateWindowData, SaveLoadOperation, SortButtonState, SortingBits, StringFilter,
+    Subdirectory, TextStyle, WarningLevel, WidgetDimensions, WidgetID, WidgetSize, WidgetType,
+    WindowCell, WindowClass, WindowDefaultFlags, WindowHandler, WindowNumber, WindowPosition,
+    WindowRef, build_file_list, clear_load_check_data, close_window_by_id, convert_ymd_to_date,
+    decoded, draw_string, draw_string_in, draw_string_multi_line, file_to_saveload_exists,
+    fio_find_directory, fio_remove, fios_browse_to, fios_get_current_path,
     fios_get_disk_free_space, fios_make_heightmap_name, fios_make_savegame_name,
     format_load_check_company, game_mode, generate_default_save_name, get_colour_gradient,
     get_encoded_string, get_height, get_string, get_string_id_bounding_box, gfx_fill_rect,
@@ -1270,7 +1270,7 @@ impl WindowHandler for SaveLoadWindow {
                 get_encoded_string(STR_SAVELOAD_DELETE_TITLE, &[]),
                 get_encoded_string(STR_SAVELOAD_DELETE_WARNING, &[]),
                 Some(w),
-                Some(QueryCallbackProc::Rust(&DELETE_FILE_CONFIRMATION_CALLBACK)),
+                Some(&DELETE_FILE_CONFIRMATION_CALLBACK),
                 false,
             );
         } else if w.is_widget_lowered(WID_SL_SAVE_GAME) {
@@ -1285,7 +1285,7 @@ impl WindowHandler for SaveLoadWindow {
                         get_encoded_string(STR_SAVELOAD_OVERWRITE_TITLE, &[]),
                         get_encoded_string(STR_SAVELOAD_OVERWRITE_WARNING, &[]),
                         Some(w),
-                        Some(QueryCallbackProc::Rust(&SAVE_GAME_CONFIRMATION_CALLBACK)),
+                        Some(&SAVE_GAME_CONFIRMATION_CALLBACK),
                         false,
                     );
                 } else {
@@ -1298,9 +1298,7 @@ impl WindowHandler for SaveLoadWindow {
                         get_encoded_string(STR_SAVELOAD_OVERWRITE_TITLE, &[]),
                         get_encoded_string(STR_SAVELOAD_OVERWRITE_WARNING, &[]),
                         Some(w),
-                        Some(QueryCallbackProc::Rust(
-                            &SAVE_HEIGHTMAP_CONFIRMATION_CALLBACK,
-                        )),
+                        Some(&SAVE_HEIGHTMAP_CONFIRMATION_CALLBACK),
                         false,
                     );
                 } else {

@@ -68,17 +68,6 @@ pub unsafe extern "C" fn openttd_rust_nwidget_delete(nwid: *mut WidgetRecord) {
     live(nwid).delete();
 }
 
-/// `NWidgetContainer::Clear` without its focus, also for the destructor of `NWidgetCustom`: free all
-/// widgets below this one.
-///
-/// # Safety
-/// `nwid` is a live widget.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "export over the caller's live objects")]
-pub unsafe extern "C" fn openttd_rust_nwidget_clear(nwid: *mut WidgetRecord) {
-    live(nwid).delete_children();
-}
-
 /// The constructor of `NWidgetBase`: write the record.
 ///
 /// # Safety
@@ -263,77 +252,6 @@ pub unsafe extern "C" fn openttd_rust_nwidget_draw(
     w: *const WindowRecord,
 ) {
     live(nwid).draw(WindowRef::new(w.cast_mut()));
-}
-
-/// `Draw` of the widget's own class.
-///
-/// # Safety
-/// `nwid` is a live widget, and `w` the live window that owns it.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "export over the caller's live objects")]
-pub unsafe extern "C" fn openttd_rust_nwidget_base_draw(
-    nwid: *mut WidgetRecord,
-    w: *const WindowRecord,
-) {
-    live(nwid).base_draw(WindowRef::new(w.cast_mut()));
-}
-
-/// `SetupSmallestSize` of the widget's own class.
-///
-/// # Safety
-/// `nwid` is a live widget, and `w` the live window that owns it.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "export over the caller's live objects")]
-pub unsafe extern "C" fn openttd_rust_nwidget_base_setup_smallest_size(
-    nwid: *mut WidgetRecord,
-    w: *mut WindowRecord,
-) {
-    live(nwid).base_setup_smallest_size(WindowRef::new(w));
-}
-
-/// `AssignSizePosition` of the widget's own class.
-///
-/// # Safety
-/// `nwid` is a live widget.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "export over the caller's live objects")]
-pub unsafe extern "C" fn openttd_rust_nwidget_base_assign_size_position(
-    nwid: *mut WidgetRecord,
-    sizing: SizingType,
-    x: i32,
-    y: i32,
-    given_width: u32,
-    given_height: u32,
-    rtl: bool,
-) {
-    live(nwid).base_assign_size_position(sizing, x, y, given_width, given_height, rtl);
-}
-
-/// `FillWidgetLookup` of the widget's own class.
-///
-/// # Safety
-/// `nwid` is a live widget, and `widget_lookup` the lookup of the live window that owns it.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "export over the caller's live objects")]
-pub unsafe extern "C" fn openttd_rust_nwidget_base_fill_widget_lookup(
-    nwid: *mut WidgetRecord,
-    widget_lookup: *mut WidgetLookup,
-) {
-    live(nwid).base_fill_widget_lookup(widget_lookup);
-}
-
-/// `GetWidgetFromPos` of the widget's own class.
-///
-/// # Safety
-/// `nwid` is a live widget.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "export over the caller's live objects")]
-pub unsafe extern "C" fn openttd_rust_nwidget_base_get_widget_from_pos(
-    nwid: *mut WidgetRecord,
-    x: i32,
-    y: i32,
-) -> *mut WidgetRecord {
-    address(live(nwid).base_get_widget_from_pos(x, y))
 }
 
 /// `GetWidgetOfType`.
