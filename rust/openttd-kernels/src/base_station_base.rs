@@ -232,7 +232,7 @@ pub struct BaseStation {
     /// Concrete construction kind (`false` for `Station`, `true` for `Waypoint`), matching
     /// original C++ virtual destructor dispatch (`~Station()` vs `~Waypoint()`) even if a
     /// damaged or partial save mutates `facilities`. Outside `declared_prefix!`.
-    pub(crate) is_waypoint: bool,
+    is_waypoint: bool,
 }
 crate::abi::declared_prefix!(BaseStation { members: Members });
 
@@ -297,6 +297,7 @@ impl BaseStation {
         st.members.index = index;
         st.members.xy = tile;
         st.is_waypoint = false;
+        /* this->random_bits is set in Station::AddFacility() */
         st
     }
 
@@ -329,6 +330,12 @@ impl Drop for BaseStation {
             unsafe { drop(Box::from_raw(entry)) };
         }
     }
+}
+
+record_accessors! {
+    st: BaseStation => st;
+    /// Concrete construction kind (`true` for `Waypoint`, `false` for `Station`).
+    get is_waypoint: bool;
 }
 
 record_accessors! {
@@ -753,8 +760,7 @@ pub(crate) fn before_add_rect_test(
     reason = "empties each StationCargoList before BaseStation::drop clears goods data during CleanPool"
 )]
 unsafe fn on_clean_base_station(item: *mut BaseStation) {
-    // SAFETY: `destroy_record` passes a live, bound item of `STATION_POOL`.
-    if unsafe { (*item).is_waypoint } {
+    if is_waypoint(item) {
         return;
     }
     for cargo in (0..CargoType::NUM_CARGO.base()).map(CargoType::from_base) {

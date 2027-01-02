@@ -421,7 +421,6 @@ fn handle_refit_stores_and_restores_type_and_subtype_in_the_original_order() {
 #[test]
 fn percent_filled_asserts_that_a_colour_needs_a_valid_station() {
     crate::services_assert::isolate_test!(isolate_test_record);
-    let s = visits(|_, _| {});
     // A part without capacity: the colour loop reads no station.
     let v = vehicle(
         VehicleType::VEH_SHIP,
@@ -430,10 +429,10 @@ fn percent_filled_asserts_that_a_colour_needs_a_valid_station() {
     );
 
     let mut colour = StringID::from_base(0);
-    assert_eq!(percent_filled(v, Some(&mut colour), s), 100);
+    assert_eq!(percent_filled(v, Some(&mut colour)), 100);
     assert_eq!(colour, STR_PERCENT_NONE);
     assert_eq!(crate::services_assert::failure_count(), 1);
-    assert_eq!(percent_filled(v, None, s), 100);
+    assert_eq!(percent_filled(v, None), 100);
     assert_eq!(crate::services_assert::failure_count(), 1);
 }
 

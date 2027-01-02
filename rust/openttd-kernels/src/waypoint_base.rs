@@ -13,7 +13,6 @@ use crate::base_station_base::{self, BaseStation, Waypoint};
 use crate::bitmath_func::{has_bit, set_bit16};
 use crate::company_type::CompanyID;
 use crate::map_func::World;
-use crate::services::Services;
 use crate::services_assert::shared;
 use crate::station_type::{StationFacility, StationID, StationType};
 use crate::strings_type::StringID;
@@ -151,11 +150,6 @@ impl WaypointRef {
 
     /// `Waypoint::Iterate()`.
     pub fn iterate() -> impl Iterator<Item = Self> {
-        Waypoint::iterate().map(Self)
-    }
-
-    /// `Waypoint::Iterate()`, over `s`.
-    pub(crate) fn iterate_in(_s: &Services) -> impl Iterator<Item = Self> {
         Waypoint::iterate().map(Self)
     }
 }

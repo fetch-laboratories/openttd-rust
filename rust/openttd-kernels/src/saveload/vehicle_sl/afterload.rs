@@ -639,7 +639,7 @@ pub(crate) fn after_load_vehicles_phase2(vs: &VehicleServices, part_of_load: boo
     for v in iterate_vehicles(vs, None) {
         native_assert!(v.first_link().is_some());
 
-        let filled = crate::vehicle::visits::percent_filled(v, None, vs.visits());
+        let filled = crate::vehicle::visits::percent_filled(v, None);
         v.set_trip_occupancy(filled as i8);
 
         match v.r#type() {

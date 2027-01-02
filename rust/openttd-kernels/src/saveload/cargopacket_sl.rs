@@ -248,7 +248,7 @@ pub(crate) fn after_load(shared: &Services) {
 
         // SAFETY: The goods entry's live list and packets.
         AfterLoad::for_each_goods_entry(|_, list| unsafe {
-            StationCargoList::invalidate_cache(list)
+            StationCargoList::invalidate_cache(list);
         });
     }
 

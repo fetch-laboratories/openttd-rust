@@ -3602,7 +3602,7 @@ pub(crate) fn process_conditional_order(
     let skip_order = match order.condition_variable() {
         OrderConditionVariable::LoadPercentage => order_condition_compare(
             occ,
-            i32::from(crate::vehicle::visits::percent_filled(v, None, s.visits())),
+            i32::from(crate::vehicle::visits::percent_filled(v, None)),
             value,
         ),
         OrderConditionVariable::Reliability => order_condition_compare(

@@ -691,7 +691,6 @@
     "rust/openttd-kernels/src/station_func.rs | module | allow_attributes | 4a33eacd5fa65f2b2e28": [1],
     "rust/openttd-kernels/src/station_lifecycle.rs | fn cmsa_mine | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [1],
     "rust/openttd-kernels/src/station_lifecycle.rs | fn generate_station_name | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [1, 1],
-    "rust/openttd-kernels/src/station_lifecycle.rs | fn station_destruct | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
     "rust/openttd-kernels/src/station_lifecycle.rs | fn station_name_information | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [1, 1],
     "rust/openttd-kernels/src/station_lifecycle.rs | module | allow_attributes_without_reason | 4a33eacd5fa65f2b2e28": [1],
     "rust/openttd-kernels/src/station_service.rs | fn can_move_goods_to_station | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [1, 1],

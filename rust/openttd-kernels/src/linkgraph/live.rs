@@ -434,6 +434,14 @@ impl LinkGraph {
         }
     }
 
+    /* Splitting link graphs is intentionally not implemented.
+     * The overhead in determining connectedness would probably outweigh the
+     * benefit of having to deal with smaller graphs. In real world examples
+     * networks generally grow. Only rarely a network is permanently split.
+     * Reacting to temporary splits here would obviously create performance
+     * problems and detecting the temporary or permanent nature of splits isn't
+     * trivial. */
+
     /// `LinkGraph::Merge`: merge a link graph with another one; `other` is merged into `graph`
     /// and deleted.
     ///

@@ -130,7 +130,7 @@ pub(crate) struct IncreaseStats {
     unsafe_code,
     reason = "reads and merges live link graphs from LINKGRAPH_POOL"
 )]
-pub(crate) fn increase_stats(_s: &Services, a: IncreaseStats) {
+pub(crate) fn increase_stats(a: IncreaseStats) {
     let st = a.st;
     let st2 = Station::get(a.next_station_id);
     let first_id = goods_link_graph(st, a.cargo);
@@ -204,7 +204,6 @@ fn increase_vehicle_stats(
     front: VehicleRef,
     next_station_id: StationID,
     time: u32,
-    s: &Services,
 ) {
     let mut part = Some(front);
     while let Some(v) = part {
@@ -215,18 +214,15 @@ fn increase_vehicle_stats(
              * among the wagons in that case.
              * As usage is not such an important figure anyway we just
              * ignore the additional cargo then.*/
-            increase_stats(
-                s,
-                IncreaseStats {
-                    st,
-                    cargo: v.cargo_type(),
-                    next_station_id,
-                    capacity: u32::from(v.refit_cap()),
-                    usage: u32::from(v.refit_cap()).min(stored_count(v)),
-                    time,
-                    modes: EdgeUpdateModes::from_element(EdgeUpdateMode::Increase),
-                },
-            );
+            increase_stats(IncreaseStats {
+                st,
+                cargo: v.cargo_type(),
+                next_station_id,
+                capacity: u32::from(v.refit_cap()),
+                usage: u32::from(v.refit_cap()).min(stored_count(v)),
+                time,
+                modes: EdgeUpdateModes::from_element(EdgeUpdateMode::Increase),
+            });
         }
         part = v.next();
     }
@@ -581,44 +577,32 @@ impl Refresher {
                     cargo_quantity.wrapping_mul(u32::from(v.load_unload_ticks()));
                 if effective_capacity > span.get_total_duration().cast_unsigned() {
                     witness::hit(witness::VISITS_FULL_LOAD_INCREASE);
-                    increase_stats(
-                        s,
-                        stats(
-                            effective_capacity / span.get_total_duration().cast_unsigned(),
-                            0,
-                            EdgeUpdateModes::from_element(EdgeUpdateMode::Increase),
-                        ),
-                    );
+                    increase_stats(stats(
+                        effective_capacity / span.get_total_duration().cast_unsigned(),
+                        0,
+                        EdgeUpdateModes::from_element(EdgeUpdateMode::Increase),
+                    ));
                 } else if random_func::random_range(span.get_total_duration().cast_unsigned())
                     < effective_capacity
                 {
-                    increase_stats(
-                        s,
-                        stats(
-                            1,
-                            0,
-                            EdgeUpdateModes::from_element(EdgeUpdateMode::Increase),
-                        ),
-                    );
+                    increase_stats(stats(
+                        1,
+                        0,
+                        EdgeUpdateModes::from_element(EdgeUpdateMode::Increase),
+                    ));
                 } else {
-                    increase_stats(
-                        s,
-                        stats(
-                            cargo_quantity,
-                            time_estimate,
-                            EdgeUpdateModes::from_element(EdgeUpdateMode::Refresh),
-                        ),
-                    );
-                }
-            } else {
-                increase_stats(
-                    s,
-                    stats(
+                    increase_stats(stats(
                         cargo_quantity,
                         time_estimate,
                         EdgeUpdateModes::from_element(EdgeUpdateMode::Refresh),
-                    ),
-                );
+                    ));
+                }
+            } else {
+                increase_stats(stats(
+                    cargo_quantity,
+                    time_estimate,
+                    EdgeUpdateModes::from_element(EdgeUpdateMode::Refresh),
+                ));
             }
         }
     }
@@ -809,11 +793,7 @@ pub(crate) fn cancel_reservation(
     clippy::cast_sign_loss,
     reason = "CalcPercentVehicleFilled returns its `uint` and `int` quotients as `uint8_t`"
 )]
-pub(crate) fn percent_filled(
-    front: VehicleRef,
-    colour: Option<&mut StringID>,
-    _s: &Services,
-) -> u8 {
+pub(crate) fn percent_filled(front: VehicleRef, colour: Option<&mut StringID>) -> u8 {
     let mut count = 0_i32;
     let mut max = 0_i32;
     let mut cars = 0_i32;
@@ -901,7 +881,6 @@ pub(crate) fn begin_loading(v: VehicleRef, s: &Services) {
             v,
             v.last_station_visited(),
             travel_time as u32,
-            s,
         );
     }
 
@@ -973,7 +952,7 @@ pub(crate) fn leave_station(v: VehicleRef, s: &Services) {
     unsafe { crate::station_service::loading_vehicles_remove(st, v.0.as_ptr()) };
 
     hide_filling_percent(v);
-    v.set_trip_occupancy(percent_filled(v, None, s) as i8);
+    v.set_trip_occupancy(percent_filled(v, None) as i8);
 
     let world = crate::map_func::World::new(s.shared);
     if v.r#type() == VehicleType::VEH_TRAIN && !v.vehstatus().test(VehState::Crashed) {

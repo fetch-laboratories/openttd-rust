@@ -83,7 +83,7 @@ struct SpecBackup {
 #[expect(unsafe_code, reason = "the static spec, in a process with one test")]
 impl SpecBackup {
     fn set(station_name: StringID, life_type: IndustryLifeTypes) -> Self {
-        let spec = industry_spec(IndustryType::from_base(0)).cast_mut();
+        let spec = industrytype::get_industry_spec(IndustryType::from_base(0));
         // SAFETY: The process runs one test; field-sized accesses.
         unsafe {
             let saved = Self {
@@ -99,7 +99,7 @@ impl SpecBackup {
 #[expect(unsafe_code, reason = "the static spec, in a process with one test")]
 impl Drop for SpecBackup {
     fn drop(&mut self) {
-        let spec = industry_spec(IndustryType::from_base(0)).cast_mut();
+        let spec = industrytype::get_industry_spec(IndustryType::from_base(0));
         // SAFETY: As in `set`.
         unsafe {
             (*spec).station_name = self.station_name;
@@ -375,10 +375,15 @@ fn a_destroyed_station_leaves_no_vehicle_link_or_cargo_behind() {
     queue(victim, record);
 
     let (shared_cargo, lone_cargo) = (CargoType::from_base(0), CargoType::from_base(1));
+    crate::linkgraph_schedule::clear();
     let mut graphs = crate::linkgraph::live::fixture::TestLinkGraphs::new();
     let (graph_id, lone_id) = (LinkGraphID::from_base(0), LinkGraphID::from_base(1));
     let graph = graphs.add(graph_id, shared_cargo, |_| {});
     let lone = graphs.add(lone_id, lone_cargo, |_| {});
+    // Queue both components so teardown must dequeue `lone` before deleting it while keeping
+    // the surviving `graph` scheduled.
+    crate::linkgraph_schedule::queue(graph);
+    crate::linkgraph_schedule::queue(lone);
     // SAFETY: The fixture's own graphs and stations, which nothing else reaches.
     unsafe {
         join(graph, victim);
@@ -472,6 +477,11 @@ fn a_destroyed_station_leaves_no_vehicle_link_or_cargo_behind() {
             .get_if_valid(graph_id)
             .is_some()
     );
+    // SAFETY: Process-wide schedule state in an isolated test process.
+    let scheduled = unsafe { &(*crate::linkgraph_schedule::instance()).schedule };
+    assert!(!scheduled.contains(&lone));
+    assert!(scheduled.contains(&graph));
+    crate::linkgraph_schedule::clear();
     let node = crate::station_base::goods_node(survivor, shared_cargo);
     assert_eq!(node, NodeID::from_base(0));
     let survivor_goods = base_station_base::goods(survivor, shared_cargo);
@@ -516,7 +526,7 @@ thread_local! {
         const { Cell::new(ptr::null()) };
     static CATCHMENT: Cell<*const crate::station::CatchmentServices> =
         const { Cell::new(ptr::null()) };
-    static EVENTS: std::cell::RefCell<Vec<(crate::window_func::testing::Effect, bool)>> =
+    static EVENTS: std::cell::RefCell<Vec<(crate::window_func::testing::Effect, bool, bool)>> =
         const { std::cell::RefCell::new(Vec::new()) };
     static WATCHED_ID: Cell<StationID> = const { Cell::new(StationID::Invalid) };
 }
@@ -550,7 +560,9 @@ fn delete_station_runs_derived_base_pool_and_post_destructor_in_order() {
 
     fn record_window(effect: &Effect) {
         let alive = !BaseStation::get_if_valid(WATCHED_ID.get()).is_null();
-        EVENTS.with_borrow_mut(|e| e.push((*effect, alive)));
+        let rect = crate::gfx_func::testing::take_invalid_rect();
+        let dirty = rect.left < rect.right && rect.top < rect.bottom;
+        EVENTS.with_borrow_mut(|e| e.push((*effect, alive, dirty)));
     }
 
     let _stations = TestStations::new();
@@ -626,6 +638,8 @@ fn delete_station_runs_derived_base_pool_and_post_destructor_in_order() {
     assert!(base_station_base::Waypoint::is_expected(damaged));
 
     crate::viewport::testing::bind();
+    crate::gfx_func::testing::watch_screen_of(400, 400);
+    crate::viewport::testing::open_viewport(0);
     for (rec, item) in [
         (st, ItemID::Station(st_id)),
         (wp, ItemID::Waypoint(wp_id)),
@@ -633,7 +647,12 @@ fn delete_station_runs_derived_base_pool_and_post_destructor_in_order() {
     ] {
         base_station_base::set_owner(rec, OWNER);
         let mut sign = base_station_base::sign(rec);
-        sign.update_position(i32::from(base_station_base::index(rec).base()), 0, b"", b"");
+        sign.update_position(
+            20 + i32::from(base_station_base::index(rec).base()) * 4,
+            0,
+            b"S",
+            b"S",
+        );
         base_station_base::set_sign(rec, sign);
         kdtree::insert(item, &sign);
     }
@@ -654,7 +673,7 @@ fn delete_station_runs_derived_base_pool_and_post_destructor_in_order() {
                 index: u32::from(id.base()),
             }
             .to_window_number();
-            (Effect::CloseWindowById(class, number, true, 0), true)
+            (Effect::CloseWindowById(class, number, true, 0), true, false)
         })
     };
 
@@ -668,6 +687,7 @@ fn delete_station_runs_derived_base_pool_and_post_destructor_in_order() {
     {
         WATCHED_ID.set(id);
         EVENTS.with_borrow_mut(Vec::clear);
+        crate::gfx_func::testing::take_invalid_rect();
         crate::window_func::testing::take();
         crate::window_func::testing::observe(Some(record_window));
 
@@ -688,6 +708,7 @@ fn delete_station_runs_derived_base_pool_and_post_destructor_in_order() {
                     0,
                 ),
                 true,
+                false,
             ));
         } else {
             expected.push((
@@ -698,6 +719,7 @@ fn delete_station_runs_derived_base_pool_and_post_destructor_in_order() {
                     false,
                 ),
                 true,
+                false,
             ));
             expected.push((
                 Effect::CloseWindowById(
@@ -707,6 +729,7 @@ fn delete_station_runs_derived_base_pool_and_post_destructor_in_order() {
                     0,
                 ),
                 true,
+                false,
             ));
         }
         // `remove_order_from_all_vehicles` invokes `InvalidateVehicleOrder` twice (simulating
@@ -716,6 +739,7 @@ fn delete_station_runs_derived_base_pool_and_post_destructor_in_order() {
             expected.push((
                 Effect::SetWindowDirty(WindowClass::WC_VEHICLE_VIEW, WindowNumber::from(v.index())),
                 true,
+                false,
             ));
             expected.push((
                 Effect::InvalidateWindowData(
@@ -725,6 +749,7 @@ fn delete_station_runs_derived_base_pool_and_post_destructor_in_order() {
                     false,
                 ),
                 true,
+                false,
             ));
             expected.push((
                 Effect::InvalidateWindowData(
@@ -734,10 +759,13 @@ fn delete_station_runs_derived_base_pool_and_post_destructor_in_order() {
                     false,
                 ),
                 true,
+                false,
             ));
         }
         expected.extend(list_closes(id));
-        // `PostDestructor` runs AFTER `STATION_POOL.delete`, so `alive` is `false`.
+        // `sign.MarkDirty(ZoomLevel::Max)` runs at the end of `~BaseStation`, strictly before
+        // `STATION_POOL.delete` and `PostDestructor`, so `PostDestructor` sees `alive == false`
+        // and a non-empty dirty rectangle (`dirty == true`).
         expected.push((
             Effect::InvalidateWindowData(
                 WindowClass::WC_SELECT_STATION,
@@ -746,6 +774,7 @@ fn delete_station_runs_derived_base_pool_and_post_destructor_in_order() {
                 false,
             ),
             false,
+            true,
         ));
         assert_eq!(events, expected, "id {}", id.base());
     }

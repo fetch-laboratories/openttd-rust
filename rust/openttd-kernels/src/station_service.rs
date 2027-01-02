@@ -24,8 +24,8 @@
 //! `Waypoint` records live directly in their Rust `RecordPool`s (`LINKGRAPH_POOL`, `JOB_POOL`,
 //! `STATION_POOL`). The station record owns each `GoodsEntry`'s data.
 //!
-//! A record's address remains stable for the shell lifetime, including indexed loading and
-//! retired-station reuse. Each `QueueEntry` stays raw-owned without `&mut` or `Box` reborrows
+//! A record's address remains stable for its lifetime in `STATION_POOL`, including indexed
+//! loading and retired-station reuse. Each `QueueEntry` stays raw-owned without `&mut` or `Box` reborrows
 //! until erased or freed with its record after native aliases end, because native
 //! iterators retain raw `*mut QueueEntry` pointers. All accesses are serialized by the game-state
 //! mutex and use immediate field-sized reads/writes so no Rust borrow survives a callback or
@@ -412,7 +412,7 @@ pub(crate) unsafe fn update_station_acceptance(
     }
     /* show a message to report that the acceptance was changed? */
     if show_msg
-        && base_station_base::owner(st) == CompanyID::from_base((shared.local_company)())
+        && base_station_base::owner(st) == crate::company_func::local_company(shared)
         && is_in_use(st)
     {
         /* Combine old and new masks to get changes */
@@ -2249,8 +2249,7 @@ unsafe fn load_unload_vehicle(front: VehicleRef, c: &LoadingContext<'_>) {
             )
     } {
         let mut percent_up_down = STR_NULL;
-        let percent =
-            crate::vehicle::visits::percent_filled(front, Some(&mut percent_up_down), c.visits);
+        let percent = crate::vehicle::visits::percent_filled(front, Some(&mut percent_up_down));
         show_or_update_filling_percent(front, percent, percent_up_down);
     }
     if completely_emptied {
