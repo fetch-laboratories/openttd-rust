@@ -15506,6 +15506,11 @@ industry_list = CTRL+SHIFT+J
                 "local authority: double-click affordable Small (fallthrough)", 431, 177
             ),
             click("local authority: single-click Do It for second Small", 424, 311),
+            click("local authority: select Road reconstruction", 431, 207),
+            by_console(
+                "local authority: disable fund_roads while selected",
+                "setting economy.fund_roads 0",
+            ),
             click("local authority: close it", 272, 29),
             click("town 4 view: close with catchment active (clears highlight)", 6, 29),
         ),
@@ -15612,10 +15617,21 @@ industry_list = CTRL+SHIFT+J
             click("main view: place custom-named town", 320, 240),
             click("found town: activate New Town tool before Escape", 70, 47),
             key("found town: abort placement with Escape", "escape"),
+            click("found town: select 3x3 grid layout before mode switch", 103, 177),
+            by_console(
+                "found town: disable custom layout while open",
+                "setting economy.found_town 1",
+            ),
+            at_tile(
+                click("found town: activate New Town tool after layout reset", 70, 47),
+                45,
+                25,
+            ),
+            click("main view: place town using game setting layout", 320, 240),
             double_click("found town: reopen OSK before closing parent", 70, 73),
             click("found town: close with child OSK open", 6, 29),
         ),
-        commands=("CmdFoundTown",),
+        commands=("CmdFoundTown", "CmdChangeSetting"),
         save=LATER_SAVE,
         settings={"gui": {"persistent_buildingtools": "false", "osk_activation": 1}},
         files=CLEAR_CONSOLE,
@@ -15660,13 +15676,13 @@ industry_list = CTRL+SHIFT+J
             ),
             click("editor found town: close it", 6, 29),
             choose("editor: open Town Directory (SPR_TOWN_RATING_NA)", (333, 11), 58),
-            click("editor town directory: close it", 6, 29),
             click("open generated town editor view for clean Delete", 320, 224),
             click(
                 "generated town editor view: Delete town (CmdDeleteTown succeeds)",
-                57,
+                287,
                 191,
             ),
+            click("editor town directory: close it", 6, 29),
             at_tile(
                 click("open town 0 editor view (TOWN_GROWTH_DESERT)", 352, 224), 41, 87
             ),
