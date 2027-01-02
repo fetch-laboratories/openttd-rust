@@ -701,6 +701,69 @@ class StaleCandidateTests(unittest.TestCase):
         idle.return_value = "work"
         self.assertEqual(reason(), "work")
 
+    def test_simulate_skips_version_only_stale_candidate(self) -> None:
+        build = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        execution = cast(
+            migration.Execution,
+            SimpleNamespace(
+                args=SimpleNamespace(action="simulate", sanitize=False, tsan=False),
+                instruction_mode=False,
+                cache_executable=None,
+                report={},
+            ),
+        )
+        idle = self.enterContext(
+            mock.patch.object(
+                migration.reference_build,
+                "outdated",
+                return_value=migration.reference_build.VERSION_CHANGED,
+            )
+        )
+        self.enterContext(
+            mock.patch.object(migration, "configured_as", return_value=True)
+        )
+        self.enterContext(
+            mock.patch.object(
+                migration, "verify_compiler_cache_options", return_value={"c": "cc"}
+            )
+        )
+        self.enterContext(
+            mock.patch.object(
+                migration, "rust_configuration", return_value={"target": "t"}
+            )
+        )
+        (build / "CMakeCache.txt").write_text("CMAKE_MAKE_PROGRAM:FILEPATH=/ninja\n")
+        (build / migration.GRAPHICS).mkdir(parents=True)
+
+        # simulate + candidate ignores generated/rev.cpp-only changes (pure Python/doc/JSON).
+        self.assertIsNone(migration.stale_game(execution, "candidate", build, [], {}))
+        self.assertEqual(
+            execution.report,
+            {
+                "candidate_compiler_settings": {"c": "cc"},
+                "rust_configuration": {"target": "t"},
+            },
+        )
+        # Other stale triggers on simulate + candidate still require a rebuild.
+        idle.return_value = f"no {migration.reference_build.VERSION}"
+        self.assertEqual(
+            migration.stale_game(execution, "candidate", build, [], {}),
+            f"no {migration.reference_build.VERSION}",
+        )
+        # build/verify and reference still rebuild on generated/rev.cpp changes.
+        idle.return_value = migration.reference_build.VERSION_CHANGED
+        self.assertEqual(
+            migration.stale_game(execution, "reference", build, [], {}),
+            migration.reference_build.VERSION_CHANGED,
+        )
+        for action in ("build", "verify"):
+            execution.args.action = action
+            with self.subTest(action=action):
+                self.assertEqual(
+                    migration.stale_game(execution, "candidate", build, [], {}),
+                    migration.reference_build.VERSION_CHANGED,
+                )
+
 
 class SlotsCommandTests(unittest.TestCase):
     """`migration.py slots` and the question a waiter asks through it (#1357)."""

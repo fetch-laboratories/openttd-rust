@@ -22,6 +22,7 @@ from collections.abc import Sequence
 from pathlib import Path
 
 VERSION = "generated/rev.cpp"
+VERSION_CHANGED = f"{VERSION} would change"
 STAMP = "CMakeFiles/find_version"
 STEP = re.compile(
     rf"^build {re.escape(STAMP)} {re.escape(VERSION)} \|[^\n]*: CUSTOM_COMMAND *\n"
@@ -72,7 +73,7 @@ def outdated(
                 return lines[-1] if lines else "ninja said nothing"
         made = version(build, source, command[1].replace("$$", "$"), scratch)
         if made != (build / VERSION).read_bytes():
-            return f"{VERSION} would change"
+            return VERSION_CHANGED
     return None
 
 

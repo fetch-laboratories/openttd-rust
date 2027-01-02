@@ -906,7 +906,14 @@ def stale_game(
         if argument != "--target"
     ]
     if reason := reference_build.outdated(build, source, ninja, targets):
-        return reason
+        # A pure-Python/doc/JSON commit changes only generated/rev.cpp; simulate
+        # does not need to take a build slot and relink the candidate for it (#1727, #1791).
+        if not (
+            name == "candidate"
+            and execution.args.action == "simulate"
+            and reason == reference_build.VERSION_CHANGED
+        ):
+            return reason
     record = build / RECORD
     if execution.instruction_mode:
         now = build_record(build, source, name, env)
