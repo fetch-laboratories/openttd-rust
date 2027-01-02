@@ -641,10 +641,6 @@ mod tests {
         })
     }
 
-    #[expect(
-        unsafe_code,
-        reason = "reads live items of the isolated test's game list"
-    )]
     fn assert_duplicate_invite_code(
         session: &Session,
         frame_services: &Services,
@@ -657,14 +653,13 @@ mod tests {
 
         // Before releasing `ottd:resolve`, the duplicate's immediate failure callback already fires
         // while the first request is still pending.
-        let item = find_item("+content574");
+        let game = NetworkGameRef::new(find_item("+content574")).expect("game list ref");
         assert!(crate::tcp_connect::check_callbacks(session, std::ptr::null_mut()).is_ok());
         assert!(
-            !refreshing(item),
+            !game.refreshing(),
             "duplicate connecter must fail immediately"
         );
-        // SAFETY: Live item of the isolated game list.
-        assert_eq!(unsafe { (*item).status }, NetworkGameStatus::NGLS_OFFLINE);
+        assert_eq!(game.status(), NetworkGameStatus::NGLS_OFFLINE);
         assert!(
             crate::network_coordinator::connecting(),
             "first invite-code request must remain pending"
@@ -684,8 +679,7 @@ mod tests {
             1,
             "duplicate invite-code query must send only one CLIENT_CONNECT"
         );
-        // SAFETY: Live item of the isolated game list.
-        assert_eq!(unsafe { (*item).status }, NetworkGameStatus::NGLS_OFFLINE);
+        assert_eq!(game.status(), NetworkGameStatus::NGLS_OFFLINE);
     }
 
     fn assert_query_statuses(

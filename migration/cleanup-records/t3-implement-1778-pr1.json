@@ -6,9 +6,9 @@
     "before": 0,
     "after": 1,
     "operation": "Preserve NetworkGameInfo's four original boolean fields (dedicated, use_password, version_compatible, compatible) after retiring its shared_records! C++ ABI wrapper.",
-    "source_contract": "Pinned OpenTTD 15.3 src/network/core/network_game_info.h NetworkGameInfo, CheckGameCompatibility, and NetworkAfterNewGRFScan store dedicated, use_password, version_compatible, and compatible as four bool fields and walk every NewGRF entry without short-circuiting.",
+    "source_contract": "Pinned OpenTTD 15.3 src/network/core/network_game_info.h defines NetworkGameInfo with dedicated, use_password, version_compatible, and compatible as four bool fields; src/network/core/network_game_info.cpp CheckGameCompatibility and src/network/network_gamelist.cpp NetworkAfterNewGRFScan assign those booleans and walk every NewGRF entry without short-circuiting.",
     "reason": "Retiring NetworkGameInfo's C++ ABI layout under #1778 Decision 2 removes the shared_records! macro wrapper that previously hid this existing four-bool struct from clippy::struct_excessive_bools; Stage-1 porting and behaviour reviews require preserving the exact original boolean fields and assignments rather than substituting a three-state enum.",
-    "retiring_owner": "none (permanent fidelity match to OpenTTD 15.3 NetworkGameInfo)",
+    "retiring_owner": "none (permanent ADR 0002 fidelity match to OpenTTD 15.3 NetworkGameInfo)",
     "retirement_condition": "Only if a deferred post-rewrite refactor replaces OpenTTD's four boolean fields on NetworkGameInfo."
   }
 ]

@@ -2986,6 +2986,22 @@ print(json.dumps({
             self.assertIn("RESOLVE ordered", proc2.stderr)
             self.assertNotIn("RESOLVE expired", proc2.stderr)
 
+    def test_content_protocol_dedicated_port_binds_dedicated_host_tcp_and_udp(
+        self,
+    ) -> None:
+        import socket
+
+        from simulation import content_protocol as content
+
+        port = content._free_dedicated_port()
+        with (
+            socket.socket(socket.AF_INET, socket.SOCK_STREAM) as tcp,
+            socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as udp,
+        ):
+            tcp.bind((content.DEDICATED_HOST, port))
+            udp.bind((content.DEDICATED_HOST, port))
+        self.assertNotEqual(content.DEDICATED_HOST, "127.0.0.1")
+
 
 if __name__ == "__main__":
     unittest.main()

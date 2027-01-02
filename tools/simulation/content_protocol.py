@@ -948,6 +948,25 @@ def check_trace(role: str, trace: list[str], typed_lines: list[str]) -> None:
         raise RuntimeError(f"{role}: missing content protocol evidence {missing}")
 
 
+# Distinct from 127.0.0.1 (#629 host/HTTP/TLS probes) and 127.0.0.2..4 peer scenarios.
+DEDICATED_HOST = "127.0.0.5"
+
+
+def _free_dedicated_port() -> int:
+    """Choose a port free on both TCP and UDP at `DEDICATED_HOST`."""
+    for _ in range(32):
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as tcp:
+            tcp.bind((DEDICATED_HOST, 0))
+            port = int(tcp.getsockname()[1])
+            with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as udp:
+                try:
+                    udp.bind((DEDICATED_HOST, port))
+                except OSError:
+                    continue
+            return port
+    raise RuntimeError(f"no TCP+UDP port free on {DEDICATED_HOST}")
+
+
 def _write_dedicated_config(
     run_dir: Path, binary: Path, game_port: int, start_script: str
 ) -> None:
@@ -963,7 +982,7 @@ def _write_dedicated_config(
     )
     cfg = run_dir / "openttd.cfg"
     text = core.set_option(cfg.read_text(), "gui", "autosave_on_exit = false")
-    cfg.write_text(text + "\n[server_bind_addresses]\n127.0.0.1 = \n")
+    cfg.write_text(text + f"\n[server_bind_addresses]\n{DEDICATED_HOST} = \n")
     (run_dir / "scripts").mkdir()
     (run_dir / "scripts/game_start.scr").write_text(start_script)
 
@@ -1094,7 +1113,7 @@ class PassContext:
 def _run_pass_main(ctx: PassContext) -> tuple[list[str], list[str], list[str]]:
     """Pass 1: `-D` content session covering Phase A and Phase B."""
     run_dir = ctx.role_dir / "pass1-main"
-    game_port = admin_protocol.free_ports()[0]
+    game_port = _free_dedicated_port()
     ctx.ports[game_port] = "game1"
     _write_dedicated_config(
         run_dir, ctx.binary, game_port, "pause\necho CONTENT_READY\n"
@@ -1133,7 +1152,7 @@ def _run_pass_main(ctx: PassContext) -> tuple[list[str], list[str], list[str]]:
 def _run_pass_refusal(ctx: PassContext) -> list[str]:
     """Pass 2: `-D` refusal check against a closed loopback port."""
     run_dir = ctx.role_dir / "pass2-refusal"
-    game_port = admin_protocol.free_ports()[0]
+    game_port = _free_dedicated_port()
     ctx.ports[game_port] = "game2"
     _write_dedicated_config(
         run_dir, ctx.binary, game_port, "pause\necho REFUSAL_READY\n"

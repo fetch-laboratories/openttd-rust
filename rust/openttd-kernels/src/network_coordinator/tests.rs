@@ -1027,7 +1027,7 @@ impl ClientDriver {
         assert!(tcp::is_connected(socket()));
 
         network_query_server(b"+idle");
-        with(|c| c.last_activity -= 61 * SECOND);
+        with(|c| c.last_activity = steady_clock_nanoseconds() - 61 * SECOND);
         self.run_step("idle-close");
         self.wait_done(b"+idle", NetworkGameStatus::NGLS_OFFLINE);
         assert!(!tcp::is_connected(socket()));
