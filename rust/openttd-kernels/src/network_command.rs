@@ -405,6 +405,10 @@ impl CommandCallback {
 
     /// Call the callback, if it is not [`CommandCallback::NONE`].
     pub(crate) fn call(self, reply: &Reply<'_>) {
+        #[cfg(test)]
+        if self != Self::NONE {
+            tests::record_callback(self, reply);
+        }
         (self.entry().function)(self, reply);
     }
 }
@@ -1626,40 +1630,49 @@ pub(crate) mod tests {
         free_local_command_queue();
     }
 
-    fn assert_direct_rename_and_depot_replies(place: TileIndex) {
-        use crate::command::Posting;
-        use crate::command_type::{DoCommandFlag, DoCommandFlags};
-        use crate::company_identity::CmdRenamePresident;
-        use crate::road_cmd::CmdBuildRoadDepot;
-        use crate::test_kit::FakeCost;
+    #[derive(Debug, PartialEq, Eq)]
+    struct ObservedCallback {
+        callback: CommandCallback,
+        cmd: Commands,
+        succeeded: bool,
+        cost: i64,
+        tile: TileIndex,
+    }
 
-        let exec_flags = DoCommandFlags::from_element(DoCommandFlag::Execute);
-        let mut rename_posting = Posting::new(CmdRenamePresident { text: b"Direct574" });
-        let rename_cost = FakeCost::new();
-        rename_posting
-            .run_proc(rename_cost.cost(), exec_flags, std::ptr::null_mut())
-            .unwrap();
-        assert!(rename_cost.state().succeeded());
-        assert_eq!(rename_cost.state().cost, 0);
-        assert_eq!(rename_posting.tile(), TileIndex::from_base(0));
+    thread_local! {
+        static OBSERVED_CALLBACKS: std::cell::RefCell<Vec<ObservedCallback>> =
+            const { std::cell::RefCell::new(Vec::new()) };
+    }
 
-        let mut depot_posting = Posting::new(CmdBuildRoadDepot {
-            tile: place,
-            rt: RoadType::ROADTYPE_ROAD,
-            dir: DiagDirection::DIAGDIR_NE,
+    pub(super) fn record_callback(callback: CommandCallback, reply: &Reply<'_>) {
+        OBSERVED_CALLBACKS.with_borrow_mut(|recorded| {
+            recorded.push(ObservedCallback {
+                callback,
+                cmd: reply.cmd,
+                succeeded: reply.result.succeeded(),
+                cost: reply.result.get_cost(),
+                tile: reply.tile,
+            });
         });
-        let depot_cost = FakeCost::new();
-        depot_posting
-            .run_proc(depot_cost.cost(), exec_flags, std::ptr::null_mut())
-            .unwrap();
-        assert!(depot_cost.state().succeeded());
-        assert_eq!(depot_posting.tile(), place);
+    }
+
+    fn post_net_packet(cmd: Commands, data: Vec<u8>, callback: CommandCallback, my_cmd: bool) {
+        crate::command::post_from_net(&CommandPacket {
+            data: CommandData::from_vec(data),
+            callback,
+            frame: 0,
+            err_msg: StringID::from_base(0),
+            company: CompanyID::from_base(0),
+            cmd,
+            my_cmd,
+        });
     }
 
     /// Executing a queued network command (`post_from_net` -> `internal_post` -> `callback.call`)
     /// dispatches a non-null callback unconditionally (even when `my_cmd == false`), dispatches
-    /// nothing for `CommandCallback::NONE`, and delivers `(succeeded=true, cost=0, tile=0)` for
-    /// `CMD_RENAME_PRESIDENT` and `(succeeded=true, tile=place)` for `CMD_BUILD_ROAD_DEPOT`.
+    /// nothing for `CommandCallback::NONE`, and delivers the real callback reply fields
+    /// `(succeeded=true, cost=0, tile=0)` for `CMD_RENAME_PRESIDENT` and
+    /// `(succeeded=true, cost=1_300, tile=place)` for `CMD_BUILD_ROAD_DEPOT`.
     #[test]
     #[expect(
         unsafe_code,
@@ -1705,58 +1718,69 @@ pub(crate) mod tests {
             crate::language::testing::numbers(crate::table::strings::STR_SV_UNNAMED, 0),
         ]);
         settings_client().sound.confirm.set(true);
+        crate::company::set_price(crate::economy_type::Price::PR_BUILD_DEPOT_ROAD, 1_300);
         crate::sound::testing::listen(None);
         crate::sound::testing::heard();
+        OBSERVED_CALLBACKS.with_borrow_mut(Vec::clear);
 
-        assert_direct_rename_and_depot_replies(TileIndex::from_base(12 * 64 + 12));
-
-        // Queued `post_from_net` callback dispatch: fires on non-null callback even when
-        // `my_cmd == false`, and stays silent for `CommandCallback::NONE`.
         let depot_place = TileIndex::from_base(16 * 64 + 16);
         let sound_other = u16::from(SoundFx::SND_1F_CONSTRUCTION_OTHER.to_underlying());
-        let cases = [
-            (
-                Commands::CMD_RENAME_PRESIDENT,
-                Posting::new(CmdRenamePresident { text: b"Net574_cb" }).args(),
-                CommandCallback::CcPlaySound_CONSTRUCTION_OTHER,
-                false,
-                vec![sound_other],
-            ),
-            (
-                Commands::CMD_RENAME_PRESIDENT,
-                Posting::new(CmdRenamePresident {
-                    text: b"Net574_none",
-                })
-                .args(),
-                CommandCallback::NONE,
-                true,
-                vec![],
-            ),
-            (
-                Commands::CMD_BUILD_ROAD_DEPOT,
-                Posting::new(CmdBuildRoadDepot {
-                    tile: depot_place,
-                    rt: RoadType::ROADTYPE_ROAD,
-                    dir: DiagDirection::DIAGDIR_NE,
-                })
-                .args(),
-                CommandCallback::CcPlaySound_CONSTRUCTION_OTHER,
-                false,
-                vec![sound_other],
-            ),
-        ];
-        for (cmd, data, callback, my_cmd, expected_sounds) in cases {
-            let cp = CommandPacket {
-                data: CommandData::from_vec(data),
-                callback,
-                frame: 0,
-                err_msg: StringID::from_base(0),
-                company: CompanyID::from_base(0),
-                cmd,
-                my_cmd,
-            };
-            crate::command::post_from_net(&cp);
-            assert_eq!(crate::sound::testing::heard(), expected_sounds);
-        }
+        let cb_other = CommandCallback::CcPlaySound_CONSTRUCTION_OTHER;
+
+        // 1. Queued rename with `my_cmd == false` invokes callback with (succeeded, cost=0, tile=0).
+        post_net_packet(
+            Commands::CMD_RENAME_PRESIDENT,
+            Posting::new(CmdRenamePresident { text: b"Net574_cb" }).args(),
+            cb_other,
+            false,
+        );
+        assert_eq!(crate::sound::testing::heard(), vec![sound_other]);
+        assert_eq!(
+            OBSERVED_CALLBACKS.take(),
+            vec![ObservedCallback {
+                callback: cb_other,
+                cmd: Commands::CMD_RENAME_PRESIDENT,
+                succeeded: true,
+                cost: 0,
+                tile: TileIndex::from_base(0),
+            }]
+        );
+
+        // 2. Queued rename with `CommandCallback::NONE` and `my_cmd == true` invokes no callback.
+        post_net_packet(
+            Commands::CMD_RENAME_PRESIDENT,
+            Posting::new(CmdRenamePresident {
+                text: b"Net574_none",
+            })
+            .args(),
+            CommandCallback::NONE,
+            true,
+        );
+        assert_eq!(crate::sound::testing::heard(), Vec::<u16>::new());
+        assert_eq!(OBSERVED_CALLBACKS.take(), Vec::<ObservedCallback>::new());
+
+        // 3. Queued road depot invokes callback with (succeeded, cost=1_300, tile=depot_place).
+        post_net_packet(
+            Commands::CMD_BUILD_ROAD_DEPOT,
+            Posting::new(CmdBuildRoadDepot {
+                tile: depot_place,
+                rt: RoadType::ROADTYPE_ROAD,
+                dir: DiagDirection::DIAGDIR_NE,
+            })
+            .args(),
+            cb_other,
+            false,
+        );
+        assert_eq!(crate::sound::testing::heard(), vec![sound_other]);
+        assert_eq!(
+            OBSERVED_CALLBACKS.take(),
+            vec![ObservedCallback {
+                callback: cb_other,
+                cmd: Commands::CMD_BUILD_ROAD_DEPOT,
+                succeeded: true,
+                cost: 1_300,
+                tile: depot_place,
+            }]
+        );
     }
 }
