@@ -533,6 +533,7 @@ mod tests {
             static WORLD_SVC: Cell<*const crate::genworld::WorldServices> = const { Cell::new(std::ptr::null()) };
             static ROAD_SVC: Cell<*const crate::road_cmd::RoadCommandServices> = const { Cell::new(std::ptr::null()) };
             static COMP_SVC: Cell<*const crate::company::Services> = const { Cell::new(std::ptr::null()) };
+            static EXPAND_POSTS: Cell<usize> = const { Cell::new(0) };
         }
         extern "C" fn get_cmd() -> &'static crate::services::CommandServices {
             // SAFETY: Bound for the test duration.
@@ -555,7 +556,10 @@ mod tests {
         extern "C" fn get_company() -> *const crate::company::Services {
             COMP_SVC.get()
         }
-        extern "C" fn cmd_flags(_: u8) -> u16 {
+        extern "C" fn cmd_flags(cmd: u8) -> u16 {
+            if cmd == crate::command_type::Commands::CMD_EXPAND_TOWN.to_underlying() {
+                EXPAND_POSTS.set(EXPAND_POSTS.get() + 1);
+            }
             crate::command_type::CommandFlags::from_element(crate::command_type::CommandFlag::Deity)
                 .base()
         }
@@ -791,7 +795,7 @@ mod tests {
             }
         }
         let import = Import { shared };
-        let mut town0_houses_before_cw = 0;
+        let mut town0_before_cw = (0_u32, 0_u32);
         for &(name, _, rot, exp_towns, exp_signs, exp_errs, exp_detail) in cases {
             if matches!(name, "bad-coordinate-cw.json" | "numbers-cw.json") {
                 // Free map space and town-spacing clearance on the 64x64 fixture map after the
@@ -811,13 +815,15 @@ mod tests {
             let towns_before = TOWN_POOL.num_items();
             let signs_before = SIGN_POOL.num_items();
             if name == "valid-cw.json" {
+                let t0 = TOWN_POOL.get(crate::town_type::TownID::from_base(0));
                 // SAFETY: Town 0 exists from valid-ccw.json.
-                town0_houses_before_cw = unsafe {
-                    crate::town::num_houses(TOWN_POOL.get(crate::town_type::TownID::from_base(0)))
-                };
+                town0_before_cw =
+                    unsafe { (crate::town::num_houses(t0), crate::town::population(t0)) };
             }
+            EXPAND_POSTS.set(0);
             take_errors();
             import.load_town_data(name.as_bytes(), rot);
+            let expand_posts = EXPAND_POSTS.get();
             let errors: Vec<_> = take_errors()
                 .into_iter()
                 .filter(|e| matches!(e, Effect::ShowErrorMessage { .. }))
@@ -842,31 +848,105 @@ mod tests {
                 else {
                     unreachable!("filtered to ShowErrorMessage")
                 };
-                let summary = String::from_utf8_lossy(summary_msg);
-                let detailed = String::from_utf8_lossy(detailed_msg);
                 if detail_id == STR_TOWN_DATA_ERROR_FAILED_TO_FOUND_TOWN {
-                    assert!(
-                        summary.contains(&format!("{:x}", detail_id.base())),
-                        "{name}: summary={summary:?}"
+                    let expected_failed = if name == "duplicate-cw.json" { 2 } else { 1 };
+                    let expected_summary = super::get_encoded_string(
+                        detail_id,
+                        &[super::StringParameterData::Integer(expected_failed)],
+                    );
+                    assert_eq!(
+                        summary_msg.as_slice(),
+                        expected_summary.as_bytes(),
+                        "{name}"
                     );
                 } else {
-                    assert!(
-                        summary.contains(&format!("{:x}", STR_TOWN_DATA_ERROR_LOAD_FAILED.base()))
-                            && detailed.contains(&format!("{:x}", detail_id.base())),
-                        "{name}: summary={summary:?} detailed={detailed:?}"
+                    let expected_summary =
+                        super::get_encoded_string(STR_TOWN_DATA_ERROR_LOAD_FAILED, &[]);
+                    assert_eq!(
+                        summary_msg.as_slice(),
+                        expected_summary.as_bytes(),
+                        "{name}"
+                    );
+                    let failing_name = match name {
+                        "malformed-later.json" => Some("Import Eta"),
+                        "bad-coordinate-cw.json" => Some("Import Iota"),
+                        "rounded-coordinate.json" => Some("Import Mu"),
+                        _ => None,
+                    };
+                    let expected_detail = match failing_name {
+                        Some(town_name) => super::get_encoded_string(
+                            detail_id,
+                            &[super::StringParameterData::String(town_name.as_bytes())],
+                        ),
+                        None => super::get_encoded_string(detail_id, &[]),
+                    };
+                    assert_eq!(
+                        detailed_msg.as_slice(),
+                        expected_detail.as_bytes(),
+                        "{name}"
                     );
                 }
             }
-            if name == "valid-cw.json" {
-                // Void-edge Epsilon returned default TownID(0), expanding town 0.
-                // SAFETY: Town 0 lives in test pool.
-                let after = unsafe {
-                    crate::town::num_houses(TOWN_POOL.get(crate::town_type::TownID::from_base(0)))
-                };
-                assert!(
-                    after >= town0_houses_before_cw,
-                    "valid-cw void-edge town 0 expansion"
-                );
+            // Verify ordered expansion behaviour: valid files expand their towns (and valid-cw's
+            // void-edge entry strictly expands town 0), while early-return error files post zero
+            // expansions for earlier-founded towns.
+            match name {
+                "valid-ccw.json" => {
+                    assert!(expand_posts >= 3, "valid-ccw must expand all 3 towns");
+                    // SAFETY: Towns 1 (target 400) and 2 (target 250) live in test pool.
+                    let (pop1, pop2) = unsafe {
+                        (
+                            crate::town::population(
+                                TOWN_POOL.get(crate::town_type::TownID::from_base(1)),
+                            ),
+                            crate::town::population(
+                                TOWN_POOL.get(crate::town_type::TownID::from_base(2)),
+                            ),
+                        )
+                    };
+                    assert!(
+                        pop1 >= 400 && pop2 >= 250,
+                        "valid-ccw pops=({pop1}, {pop2})"
+                    );
+                }
+                "valid-cw.json" => {
+                    assert!(
+                        expand_posts >= 2,
+                        "valid-cw must expand Delta and void-edge town 0"
+                    );
+                    let t0 = TOWN_POOL.get(crate::town_type::TownID::from_base(0));
+                    // SAFETY: Town 0 lives in test pool.
+                    let after =
+                        unsafe { (crate::town::num_houses(t0), crate::town::population(t0)) };
+                    assert!(
+                        after.0 > town0_before_cw.0 && after.1 > town0_before_cw.1,
+                        "valid-cw void-edge must strictly expand town 0: before={town0_before_cw:?} after={after:?}"
+                    );
+                }
+                "malformed-later.json" | "bad-coordinate-cw.json" => {
+                    assert_eq!(
+                        expand_posts, 0,
+                        "{name} must return early without expanding earlier town"
+                    );
+                    if name == "malformed-later.json" {
+                        // SAFETY: Zeta was just founded at slot `towns_before`; unexpanded pop < 5000.
+                        let zeta_pop = unsafe {
+                            crate::town::population(TOWN_POOL.get(
+                                crate::town_type::TownID::from_base(
+                                    u16::try_from(towns_before).unwrap(),
+                                ),
+                            ))
+                        };
+                        assert!(zeta_pop < 5000, "Zeta must not be expanded: pop={zeta_pop}");
+                    }
+                }
+                "numbers-cw.json" => {
+                    assert!(
+                        expand_posts >= 2,
+                        "numbers-cw must expand both founded towns"
+                    );
+                }
+                _ => assert_eq!(expand_posts, 0, "{name} should post no expansions"),
             }
         }
 

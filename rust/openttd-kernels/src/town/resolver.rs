@@ -1542,6 +1542,272 @@ mod tests {
     /// `0x44` u8 clamping, `0x61` local-id mapping, `0x65` 2x2 origin exclusion & Manhattan
     /// distance, `0x64` acceptance-history OR + signed offset + invalid cargo, and prospective
     /// `initial_random_bits` vs live map bits.
+    /// Helper: run a real Action2 `DeterministicSpriteGroup` storing `variable` into reg `0x101`
+    /// through production `get_house_callback_args` across construction, production, and prototype
+    /// contexts, plus `grf_version` 7 vs 8 for `0x62` and `RandomizedSpriteGroup` for prospective
+    /// vs live random bits.
+    #[expect(
+        unsafe_code,
+        reason = "installs temporary test sprite groups on a test house spec"
+    )]
+    fn assert_house_action2_callback_matrix(
+        first: u16,
+        origin: TileIndex,
+        town: *mut Town,
+        grf: &mut crate::newgrf::GRFFile,
+    ) {
+        use super::{CallbackArgs, get_house_callback_args};
+        use crate::cargo_type::CargoTypes;
+        use crate::house::{HouseSpec, TOWN_HOUSE_COMPLETED};
+        use crate::newgrf_callbacks::CallbackID;
+        use crate::newgrf_commons::StandardSpriteGroup;
+        use crate::newgrf_spritegroup::{
+            CallbackResultSpriteGroup, DeterministicSpriteGroup, DeterministicSpriteGroupAdjust,
+            DeterministicSpriteGroupAdjustOperation, DeterministicSpriteGroupAdjustType,
+            DeterministicSpriteGroupResult, DeterministicSpriteGroupSize, RandomizedSpriteGroup,
+            RandomizedSpriteGroupCompareMode, RegisterSpan, SpriteGroup, SpriteGroupID,
+            VarSpriteGroupScope,
+        };
+
+        let ok = CallbackResultSpriteGroup {
+            base: SpriteGroup::of::<CallbackResultSpriteGroup>(SpriteGroupID::Invalid),
+            result: 7,
+        };
+        let err = CallbackResultSpriteGroup {
+            base: SpriteGroup::of::<CallbackResultSpriteGroup>(SpriteGroupID::Invalid),
+            result: 0x7FFE,
+        };
+        let mut program = DeterministicSpriteGroup {
+            var_scope: VarSpriteGroupScope::VSG_SCOPE_SELF,
+            size: DeterministicSpriteGroupSize::DSG_SIZE_DWORD,
+            default_result: DeterministicSpriteGroupResult {
+                calculated_result: false,
+                group: &raw const ok.base,
+            },
+            error_group: &raw const err.base,
+            ..DeterministicSpriteGroup::new(SpriteGroup::of::<DeterministicSpriteGroup>(
+                SpriteGroupID::Invalid,
+            ))
+        };
+        let mut eval = |cb: CallbackID,
+                        var: u8,
+                        param: u8,
+                        prospective: bool,
+                        tile: TileIndex,
+                        view: i32|
+         -> u32 {
+            program.adjusts = NativeVec::from_vec(vec![
+                DeterministicSpriteGroupAdjust {
+                    operation: DeterministicSpriteGroupAdjustOperation::DSGA_OP_RST,
+                    r#type: DeterministicSpriteGroupAdjustType::DSGA_TYPE_NONE,
+                    variable: var,
+                    parameter: param,
+                    shift_num: 0,
+                    and_mask: u32::MAX,
+                    add_val: 0,
+                    divmod_val: 0,
+                    subroutine: ptr::null(),
+                },
+                DeterministicSpriteGroupAdjust {
+                    operation: DeterministicSpriteGroupAdjustOperation::DSGA_OP_STO,
+                    r#type: DeterministicSpriteGroupAdjustType::DSGA_TYPE_NONE,
+                    variable: 0x1A,
+                    parameter: 0,
+                    shift_num: 0,
+                    and_mask: 0x101,
+                    add_val: 0,
+                    divmod_val: 0,
+                    subroutine: ptr::null(),
+                },
+            ]);
+            // SAFETY: Test house spec is live for the call.
+            unsafe {
+                let prop = &mut (*HouseSpec::get(first)).grf_prop;
+                prop.set_sprite_group(StandardSpriteGroup::Default, &raw const program.base);
+                prop.set_sprite_group(StandardSpriteGroup::Purchase, &raw const program.base);
+            }
+            let mut regs = [0_i32; 2];
+            let args = CallbackArgs {
+                callback: cb.to_underlying(),
+                param1: 0x1234,
+                param2: 0x5678,
+                not_yet_constructed: prospective,
+                initial_random_bits: 0xA5,
+                watched_cargo_triggers: CargoTypes::from_base(1).base(),
+                view,
+                ..CallbackArgs::new(first, tile, town)
+            };
+            let res = get_house_callback_args(&args, RegisterSpan::from(regs.as_mut_slice()));
+            assert_eq!(res, 7, "cb={cb:?} var={var:#x} prospective={prospective}");
+            regs[1] as u32
+        };
+
+        let hash2 = crate::tile_map::tile_hash_2bit(20, 20) << 2;
+        let same_66 = (1 << 8 | 42) << 16 | (1 << 8 | 255);
+        // (var, param, expected_construction, expected_production, expected_prototype)
+        // Construction runs over `origin` (an existing completed house, matching the retired
+        // `house-resolver-console.inc` harness); clear-tile construction is also verified below.
+        let matrix: &[(u8, u8, u32, u32, u32)] = &[
+            (
+                0x40,
+                0x00,
+                u32::from(TOWN_HOUSE_COMPLETED) | hash2,
+                u32::from(TOWN_HOUSE_COMPLETED) | hash2,
+                u32::from(TOWN_HOUSE_COMPLETED) | (5 << 2),
+            ),
+            (0x41, 0x00, 12, 12, 0),
+            (0x42, 0x00, 4, 4, 0),
+            (0x43, 0x00, 4, 4, 0),
+            (0x44, 0x00, 0x04FF_01FF, 0x04FF_01FF, 0),
+            (0x45, 0x00, 0, 0, 0),
+            (0x46, 0x00, 9, 9, 0),
+            (0x47, 0x00, 20 << 16 | 20, 20 << 16 | 20, 0),
+            (0x60, 0x00, 0x0000_0302, 0x0000_0302, 0),
+            (0x61, 0x45, 0x04FF_01FF, 0x04FF_01FF, 0),
+            (0x62, 0x00, 0x0302_1000, 0x0302_1000, 0),
+            (0x63, 0x10, 14, 14, 0),
+            (0x66, 0x00, same_66, same_66, u32::MAX),
+            (0x67, 0x00, grf.grfid, grf.grfid, 0),
+        ];
+        for &(var, param, exp_con, exp_prod, exp_proto) in matrix {
+            let con = eval(
+                CallbackID::CBID_HOUSE_ALLOW_CONSTRUCTION,
+                var,
+                param,
+                true,
+                origin,
+                0,
+            );
+            let prod = eval(
+                CallbackID::CBID_HOUSE_PRODUCE_CARGO,
+                var,
+                param,
+                false,
+                origin,
+                0,
+            );
+            let proto = eval(
+                CallbackID::CBID_HOUSE_ALLOW_CONSTRUCTION,
+                var,
+                param,
+                true,
+                TileIndex::INVALID_TILE,
+                5,
+            );
+            assert_eq!(
+                (con, prod, proto),
+                (exp_con, exp_prod, exp_proto),
+                "var={var:#x} param={param:#x}"
+            );
+        }
+        // Prospective construction over a non-house tile reports stage=0, age=0, frame=0, 0x66=MAX.
+        let clear = TileIndex::from_base(20 * 64 + 22);
+        let clear_hash2 = crate::tile_map::tile_hash_2bit(22, 20) << 2;
+        for (var, expected) in [
+            (0x40_u8, clear_hash2),
+            (0x41, 0),
+            (0x46, 0),
+            (0x66, u32::MAX),
+        ] {
+            assert_eq!(
+                eval(
+                    CallbackID::CBID_HOUSE_ALLOW_CONSTRUCTION,
+                    var,
+                    0,
+                    true,
+                    clear,
+                    0
+                ),
+                expected,
+                "clear var={var:#x}"
+            );
+        }
+
+        // 0x62 under GRF v7 scales tile height by TILE_HEIGHT (8): z=2 -> 16 (0x10).
+        grf.grf_version = 7;
+        assert_eq!(
+            eval(
+                CallbackID::CBID_HOUSE_PRODUCE_CARGO,
+                0x62,
+                0x00,
+                false,
+                origin,
+                0
+            ),
+            0x0310_1000
+        );
+        grf.grf_version = 8;
+
+        // 0x45 reflects world generation in all three contexts (including prototype).
+        crate::genworld::set_generating(true);
+        assert_eq!(
+            eval(
+                CallbackID::CBID_HOUSE_ALLOW_CONSTRUCTION,
+                0x45,
+                0x00,
+                true,
+                TileIndex::INVALID_TILE,
+                5,
+            ),
+            1
+        );
+        assert_eq!(
+            eval(
+                CallbackID::CBID_HOUSE_PRODUCE_CARGO,
+                0x45,
+                0x00,
+                false,
+                origin,
+                0
+            ),
+            1
+        );
+        crate::genworld::set_generating(false);
+
+        // RandomizedSpriteGroup selects prospective initial_random_bits (0xA5 -> bit 0 = 1 -> 11)
+        // on construction and live map random_bits (0x5A -> bit 0 = 0 -> 10) on live callbacks.
+        let zero = CallbackResultSpriteGroup {
+            base: SpriteGroup::of::<CallbackResultSpriteGroup>(SpriteGroupID::Invalid),
+            result: 10,
+        };
+        let one = CallbackResultSpriteGroup {
+            base: SpriteGroup::of::<CallbackResultSpriteGroup>(SpriteGroupID::Invalid),
+            result: 11,
+        };
+        let random = RandomizedSpriteGroup {
+            base: SpriteGroup::of::<RandomizedSpriteGroup>(SpriteGroupID::Invalid),
+            var_scope: VarSpriteGroupScope::VSG_SCOPE_SELF,
+            cmp_mode: RandomizedSpriteGroupCompareMode::RSG_CMP_ANY,
+            triggers: 1,
+            count: 0,
+            lowest_randbit: 0,
+            groups: NativeVec::from_vec(vec![&raw const zero.base, &raw const one.base]),
+        };
+        // SAFETY: Test house spec is live.
+        unsafe {
+            let prop = &mut (*HouseSpec::get(first)).grf_prop;
+            prop.set_sprite_group(StandardSpriteGroup::Purchase, &raw const random.base);
+            prop.set_sprite_group(StandardSpriteGroup::Default, &raw const random.base);
+        }
+        let cb_prospective = get_house_callback_args(
+            &CallbackArgs {
+                callback: CallbackID::CBID_HOUSE_ALLOW_CONSTRUCTION.to_underlying(),
+                not_yet_constructed: true,
+                initial_random_bits: 0xA5,
+                ..CallbackArgs::new(first, origin, town)
+            },
+            RegisterSpan::EMPTY,
+        );
+        let cb_live = get_house_callback_args(
+            &CallbackArgs {
+                callback: CallbackID::CBID_HOUSE_PRODUCE_CARGO.to_underlying(),
+                ..CallbackArgs::new(first, origin, town)
+            },
+            RegisterSpan::EMPTY,
+        );
+        assert_eq!((cb_prospective, cb_live), (11, 10));
+    }
+
     #[test]
     #[expect(
         unsafe_code,
@@ -1552,31 +1818,52 @@ mod tests {
             BUILDING_COUNTS, HouseScope, house_get_random_bits, house_get_random_triggers,
             house_get_variable, initialize_building_counts,
         };
+        use crate::base_station_base;
         use crate::cargo_registry::TestCargoRegistry;
         use crate::cargo_type::{CargoLabel, CargoType, CargoTypes};
         use crate::cargotype::CargoSpec;
+        use crate::company_type::Owner;
+        use crate::direction_type::Axis;
         use crate::house::{BuildingFlag, HouseSpec, NEW_HOUSE_OFFSET, TOWN_HOUSE_COMPLETED};
+        use crate::landscape_type::LandscapeType;
         use crate::map_func::fixture::TestMap;
         use crate::newgrf::GRFFile;
+        use crate::rail_type::RailType;
+        use crate::settings_type::settings_game;
         use crate::station_base::goods_entry;
-        use crate::station_type::{StationFacilities, StationFacility, StationID, StationType};
+        use crate::station_type::{StationFacilities, StationFacility, StationID};
         use crate::test_kit::TestStations;
-        use crate::tile_type::TileType;
         use crate::town::record::fixture::TestTowns;
+        use crate::town_map::MakeHouseTile;
+        use crate::town_type::TownID;
 
         #[cfg(test)] // `tools/test-kernel-state.py` checks every thread_local!.
         thread_local! {
             static CATCHMENT: std::cell::Cell<*const crate::station::CatchmentServices> =
                 const { std::cell::Cell::new(ptr::null()) };
+            static SPRITE_GROUPS: std::cell::Cell<*const crate::newgrf_spritegroup::Services> =
+                const { std::cell::Cell::new(ptr::null()) };
         }
         extern "C" fn catchment() -> *const crate::station::CatchmentServices {
             CATCHMENT.get()
         }
+        extern "C" fn sprite_groups() -> *const crate::newgrf_spritegroup::Services {
+            SPRITE_GROUPS.get()
+        }
+
+        let saved_landscape = settings_game().game_creation.landscape.get();
+        let saved_snow = settings_game().game_creation.snow_line_height.get();
+        settings_game()
+            .game_creation
+            .landscape
+            .set(LandscapeType::Arctic);
+        settings_game().game_creation.snow_line_height.set(1);
 
         let mut stations = TestStations::new();
-        let mut map = TestMap::new(6, 6).with_shared(|sh| {
+        let map = TestMap::new(6, 6).with_shared(|sh| {
             sh.station_pool = stations.slot();
             sh.station_catchment = catchment;
+            sh.sprite_groups = sprite_groups;
         });
         let shared = *map.shared();
         let catchment_svc = crate::station::CatchmentServices {
@@ -1588,6 +1875,10 @@ mod tests {
             shared: &raw const shared,
             ..ResolverServices::TEST_TABLE
         };
+        let sg_svc = crate::newgrf_spritegroup::TEST_TABLE
+            .with_shared(&raw const shared)
+            .with_house(&raw const s);
+        SPRITE_GROUPS.set(&raw const sg_svc);
         let saved_reg = super::exchange(&raw const s);
         crate::house_definition::reset(&raw const s);
         let _cargo = TestCargoRegistry::new()
@@ -1602,7 +1893,10 @@ mod tests {
             .labels(&[CargoLabel::CT_PASSENGERS.base()], &[0]);
         let towns = TestTowns::new();
         let origin = TileIndex::from_base(20 * 64 + 20);
-        let town = towns.add_at(0, |t| t.xy = origin);
+        let town = towns.add_at(0, |t| {
+            t.xy = origin;
+            t.cache.squared_town_zone_radius = [100, 80, 60, 40, 20];
+        });
 
         let mut grf = GRFFile::new();
         grf.grfid = 0x4091_2345;
@@ -1639,6 +1933,16 @@ mod tests {
         ];
         let mngr = crate::override_manager::house_mngr();
         let world = crate::map_func::World::new(&shared);
+        // Set tile height 2 around origin so Arctic snow (snow_line=1) and v7 vs v8 height scaling differ.
+        for dy in 0..=2_u32 {
+            for dx in 0..=2_u32 {
+                crate::tile_map::set_tile_height(
+                    &world,
+                    TileIndex::from_base((20 + dy) * 64 + 20 + dx),
+                    2,
+                );
+            }
+        }
         for (i, &pt) in parts.iter().enumerate() {
             let id = first + i as u16;
             // SAFETY: Live test house specs and manager.
@@ -1660,13 +1964,22 @@ mod tests {
                     },
                 );
             }
-            map.set_tile_type(pt, TileType::MP_HOUSE);
-            map.set_m2(pt, 0);
-            map.set_m8(pt, id);
-            map.set_m3(pt, 0xC0); // Completed (bit 7) + stage
-            map.set_m5(pt, 12); // Age
-            map.set_m7(pt, 9); // Animation frame
-            world.types.set_m1(pt, 0x5A); // Random bits
+            world.make_house_tile(
+                pt,
+                MakeHouseTile {
+                    tid: TownID::from_base(0),
+                    counter: 0,
+                    stage: TOWN_HOUSE_COMPLETED,
+                    r#type: id,
+                    random_bits: 0,
+                    house_protected: false,
+                },
+            );
+            world.set_house_random_bits(pt, 0x5A);
+            for _ in 0..12 {
+                world.increment_house_age(pt);
+            }
+            world.set_animation_frame(pt, if i == 1 { 14 } else { 9 });
         }
         // Foreign house at (23, 20) (Manhattan distance 3 from origin), original house 0 at (19, 20).
         let foreign_tile = TileIndex::from_base(20 * 64 + 23);
@@ -1690,21 +2003,35 @@ mod tests {
                     substitute_id: 0,
                 });
         }
-        map.set_tile_type(foreign_tile, TileType::MP_HOUSE);
-        map.set_m8(foreign_tile, foreign_id);
-        map.set_tile_type(orig_tile, TileType::MP_HOUSE);
-        map.set_m8(orig_tile, 0);
+        for (tile, house_id) in [(foreign_tile, foreign_id), (orig_tile, 0)] {
+            world.make_house_tile(
+                tile,
+                MakeHouseTile {
+                    tid: TownID::from_base(0),
+                    counter: 0,
+                    stage: TOWN_HOUSE_COMPLETED,
+                    r#type: house_id,
+                    random_bits: 0,
+                    house_protected: false,
+                },
+            );
+        }
 
-        // SAFETY: Initialize building counts and test 0x44 clamping & 0x61 local mapping.
+        // SAFETY: Initialize building counts and test 0x44 clamping, 0x60 old house & 0x61 local mapping.
         unsafe {
             initialize_building_counts(ptr::null_mut(), usize::from(foreign_id + 1));
             let counts = &mut (*town).cache.building_counts;
+            counts.id_count[0] = 2;
             counts.id_count[usize::from(first)] = u16::MAX;
             counts.class_count[usize::from(own_cls)] = u16::MAX;
             let global = &mut *BUILDING_COUNTS.get();
+            global.ids[0] = 3;
             global.ids[usize::from(first)] = 1;
             global.classes[usize::from(own_cls)] = 4;
         }
+
+        // Drive real Action2 DeterministicSpriteGroup & RandomizedSpriteGroup through production callback entry.
+        assert_house_action2_callback_matrix(first, origin, town, &mut grf);
 
         let ro = ResolverObject::new(
             &raw const grf,
@@ -1755,25 +2082,24 @@ mod tests {
         // SAFETY: As above.
         let live_bits = unsafe { house_get_random_bits(&s, &raw const live) };
         assert_eq!(live_bits, 0x5A);
-        assert_eq!(query(&live, 0x41, 0), (12, true));
-        assert_eq!(query(&live, 0x44, 0), (0x04FF_01FF, true));
-        assert_eq!(query(&live, 0x46, 0), (9, true));
-        assert_eq!(query(&live, 0x47, 0), (20 << 16 | 20, true));
-        assert_eq!(query(&live, 0x61, 0x45), (0x04FF_01FF, true));
         assert_eq!(query(&live, 0x61, 0xFE), (0, true));
         // 0x65: same-house search excludes all 4 parts of the 2x2 origin (returns 0);
-        // foreign house is 3 tiles away with searchtype=0? No, place a second copy of `first` at (24, 20).
+        // place a second copy of `first` at (24, 20) -> Manhattan distance 4.
         assert_eq!(query(&live, 0x65, 10), (0, true));
         let copy_tile = TileIndex::from_base(20 * 64 + 24);
-        map.set_tile_type(copy_tile, TileType::MP_HOUSE);
-        map.set_m8(copy_tile, first);
-        assert_eq!(query(&live, 0x65, 10), (4, true));
-        // 0x66 / 0x67: same file (offset 0,0 -> local clamped to 255), foreign (+3,0), orig (-1,0), clear (0,-2).
-        assert_eq!(
-            query(&live, 0x66, 0x00),
-            ((1 << 8 | 42) << 16 | (1 << 8 | 255), true)
+        world.make_house_tile(
+            copy_tile,
+            MakeHouseTile {
+                tid: TownID::from_base(0),
+                counter: 0,
+                stage: TOWN_HOUSE_COMPLETED,
+                r#type: first,
+                random_bits: 0,
+                house_protected: false,
+            },
         );
-        assert_eq!(query(&live, 0x67, 0x00), (grf.grfid, true));
+        assert_eq!(query(&live, 0x65, 10), (4, true));
+        // 0x66 / 0x67: foreign (+3,0), orig (-1,0), clear (0,-2).
         assert_eq!(
             query(&live, 0x66, 0x03),
             ((2 << 8 | 7) << 16 | (2 << 8 | 3), true)
@@ -1795,25 +2121,37 @@ mod tests {
             (1_u16, 20_i32, 22_i32, 0b1010_u8 << 2),
         ] {
             let tile = TileIndex::from_base(u32::try_from(y * 64 + x).unwrap());
-            stations.add(StationID::from_base(sid), |st| {
-                // SAFETY: Fresh mutable test station.
+            let st_id = StationID::from_base(sid);
+            stations.add(st_id, |st| {
+                base_station_base::set_town(st, town);
+                base_station_base::set_facilities(
+                    st,
+                    StationFacilities::from_element(StationFacility::Train),
+                );
+                base_station_base::set_train_station(
+                    st,
+                    crate::tilearea::TileArea { tile, w: 1, h: 1 },
+                );
+                // SAFETY: Fresh mutable test station rect and cargo status.
                 unsafe {
-                    (*st).members.facilities =
-                        StationFacilities::from_element(StationFacility::Train);
-                    (*st).members.train_station = crate::tilearea::TileArea { tile, w: 1, h: 1 };
-                    (*st).members.rect = crate::station::StationRect {
+                    (*base_station_base::rect(st)) = crate::station::StationRect {
                         left: x,
                         top: y,
                         right: x,
                         bottom: y,
                     };
-                    (*st).members.goods[usize::from(CargoType::from_base(0).base())].status =
+                    (*base_station_base::goods(st, CargoType::from_base(0))).status =
                         goods_entry::States::from_base(bits);
                 }
             });
-            map.set_tile_type(tile, TileType::MP_STATION);
-            map.set_m2(tile, sid);
-            map.set_m6(tile, StationType::Rail.to_underlying() << 3);
+            world.make_rail_station(
+                tile,
+                Owner::OWNER_NONE,
+                st_id,
+                Axis::AXIS_X,
+                0,
+                RailType::RAILTYPE_RAIL,
+            );
         }
         crate::station::recompute_catchment_for_all(&crate::station::Ctx::from_shared(&shared));
         set_register(0x100, 0);
@@ -1824,6 +2162,11 @@ mod tests {
         assert_eq!(query(&part3_scope, 0x64, 0), (31, true));
         assert_eq!(query(&live, 0x64, 255), (0, true));
 
+        settings_game().game_creation.landscape.set(saved_landscape);
+        settings_game()
+            .game_creation
+            .snow_line_height
+            .set(saved_snow);
         crate::house_definition::reset(saved_reg);
         super::exchange(saved_reg);
     }
