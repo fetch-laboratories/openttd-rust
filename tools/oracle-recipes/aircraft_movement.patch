@@ -1,0 +1,82 @@
+--- /dev/null
++++ b/capture.in
+@@ -0,0 +1,79 @@
++/* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
++/** @file capture.cpp Pinned-original MapAircraftMovementState (0xE2) and MapAircraftMovementAction (0xE6) sweep. */
++#include "stdafx.h"
++#include "airport.h"
++#include "order_type.h"
++#include <array>
++#include <cstdio>
++[[noreturn]] void AssertFailedError(std::string_view, const std::source_location) { abort(); }
++AirportFTAClass::AirportFTAClass(
++	const AirportMovingData *moving_data,
++	const uint8_t *terminals,
++	const uint8_t num_helipads,
++	const uint8_t *entry_points,
++	Flags flags,
++	const AirportFTAbuildup *,
++	uint8_t delta_z
++) : moving_data(moving_data), terminals(terminals), num_helipads(num_helipads), flags(flags), nofelements(1), entry_points(entry_points), delta_z(delta_z) {}
++struct Station {
++	struct Airport {
++		const AirportFTAClass *fta = nullptr;
++		const AirportFTAClass *GetFTA() const { return fta; }
++	} airport;
++};
++struct Order {
++	OrderType type = OT_NOTHING;
++	bool IsType(OrderType t) const { return type == t; }
++};
++struct Aircraft {
++	uint8_t state = 0;
++	uint8_t pos = 0;
++	uint16_t cur_speed = 0;
++	Order current_order{};
++	const Station *target = nullptr;
++};
++static const Station *GetTargetAirportIfValid(const Aircraft *v) { return v->target; }
++#include "aircraft-movement-original.inc"
++int main()
++{
++	Aircraft v;
++	for (uint state = 0; state < 256; ++state) {
++		v.state = static_cast<uint8_t>(state);
++		printf("state-null %u\n", MapAircraftMovementState(&v));
++	}
++	constexpr std::array<AirportMovingDataFlag, 6> flags{
++		AirportMovingDataFlag::SlowTurn,
++		AirportMovingDataFlag::ExactPosition,
++		AirportMovingDataFlag::Brake,
++		AirportMovingDataFlag::HeliRaise,
++		AirportMovingDataFlag::HeliLower,
++		AirportMovingDataFlag::Hold,
++	};
++	for (uint state = 0; state < 256; ++state) {
++		v.state = static_cast<uint8_t>(state);
++		for (uint8_t delta_z : {uint8_t{0}, uint8_t{60}}) {
++			for (uint mask = 0; mask < 64; ++mask) {
++				AirportMovingData amd{};
++				for (size_t bit = 0; bit < flags.size(); ++bit) {
++					if ((mask & (1U << bit)) != 0) amd.flags.Set(flags[bit]);
++				}
++				AirportFTAClass fta(&amd, nullptr, 0, nullptr, {}, nullptr, delta_z);
++				Station st{{&fta}};
++				v.target = &st;
++				printf("state %u\n", MapAircraftMovementState(&v));
++			}
++		}
++	}
++	v.target = nullptr;
++	for (uint state = 0; state < 256; ++state) {
++		v.state = static_cast<uint8_t>(state);
++		for (uint16_t speed : {uint16_t{0}, uint16_t{1}}) {
++			v.cur_speed = speed;
++			for (OrderType order : {OT_NOTHING, OT_LOADING, OT_GOTO_DEPOT}) {
++				v.current_order.type = order;
++				printf("action %u\n", MapAircraftMovementAction(&v));
++			}
++		}
++	}
++	return 0;
++}

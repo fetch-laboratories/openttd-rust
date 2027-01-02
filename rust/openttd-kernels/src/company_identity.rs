@@ -42,7 +42,6 @@ use crate::table::strings::{
 };
 use crate::tile_type::TileIndex;
 use crate::vehicle::VehicleRef;
-use crate::vehicle_base::VehicleRecord;
 use crate::window_type::{WindowClass, WindowNumber};
 
 crate::abi::service_table! {
@@ -734,14 +733,129 @@ pub(crate) fn cmd_rename_president(
     out.zero();
 }
 
+/// Pure inputs to `GetEngineLiveryScheme` once engine, cargo, and parent lookups finish.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum EngineLiveryInput {
+    /// Rail wagon: freight vs passenger, plus the front engine's class and MU flag when attached.
+    TrainWagon {
+        is_freight: bool,
+        parent: Option<(crate::engine_type::EngineClass, bool)>,
+    },
+    /// Rail locomotive or MU part.
+    TrainEngine {
+        engclass: crate::engine_type::EngineClass,
+        is_mu: bool,
+    },
+    /// Road vehicle (tram vs bus/truck) and whether its resolved cargo is in `CargoClass::Passengers`.
+    Road { is_tram: bool, is_passengers: bool },
+    /// Ship and whether its resolved cargo is in `CargoClass::Passengers`.
+    Ship { is_passengers: bool },
+    /// Aircraft subtype bitmask (`AIR_HELI`, `AIR_CTOL`, `AIR_CTOL | AIR_FAST`).
+    Aircraft {
+        subtype: crate::engine_type::AircraftSubTypeBits,
+    },
+}
+
+/// Pure classification body of `GetEngineLiveryScheme`.
+pub(crate) fn classify_engine_livery_scheme(input: EngineLiveryInput) -> LiveryScheme {
+    use crate::engine_type::{AircraftSubTypeBits, EngineClass};
+    match input {
+        EngineLiveryInput::TrainWagon { is_freight, parent } => {
+            if is_freight {
+                LiveryScheme::LS_FREIGHT_WAGON
+            } else {
+                let Some((engclass, is_mu)) = parent else {
+                    return LiveryScheme::LS_PASSENGER_WAGON_STEAM;
+                };
+                match engclass {
+                    EngineClass::EC_STEAM => LiveryScheme::LS_PASSENGER_WAGON_STEAM,
+                    EngineClass::EC_DIESEL => {
+                        if is_mu {
+                            LiveryScheme::LS_DMU
+                        } else {
+                            LiveryScheme::LS_PASSENGER_WAGON_DIESEL
+                        }
+                    }
+                    EngineClass::EC_ELECTRIC => {
+                        if is_mu {
+                            LiveryScheme::LS_EMU
+                        } else {
+                            LiveryScheme::LS_PASSENGER_WAGON_ELECTRIC
+                        }
+                    }
+                    EngineClass::EC_MONORAIL => LiveryScheme::LS_PASSENGER_WAGON_MONORAIL,
+                    EngineClass::EC_MAGLEV => LiveryScheme::LS_PASSENGER_WAGON_MAGLEV,
+                    _ => not_reached(),
+                }
+            }
+        }
+        EngineLiveryInput::TrainEngine { engclass, is_mu } => match engclass {
+            EngineClass::EC_STEAM => LiveryScheme::LS_STEAM,
+            EngineClass::EC_DIESEL => {
+                if is_mu {
+                    LiveryScheme::LS_DMU
+                } else {
+                    LiveryScheme::LS_DIESEL
+                }
+            }
+            EngineClass::EC_ELECTRIC => {
+                if is_mu {
+                    LiveryScheme::LS_EMU
+                } else {
+                    LiveryScheme::LS_ELECTRIC
+                }
+            }
+            EngineClass::EC_MONORAIL => LiveryScheme::LS_MONORAIL,
+            EngineClass::EC_MAGLEV => LiveryScheme::LS_MAGLEV,
+            _ => not_reached(),
+        },
+        EngineLiveryInput::Road {
+            is_tram,
+            is_passengers,
+        } => {
+            // Important: Use Tram Flag of front part. Luckily engine_type refers to the front part here.
+            if is_tram {
+                // Tram
+                if is_passengers {
+                    LiveryScheme::LS_PASSENGER_TRAM
+                } else {
+                    LiveryScheme::LS_FREIGHT_TRAM
+                }
+            } else {
+                // Bus or truck
+                if is_passengers {
+                    LiveryScheme::LS_BUS
+                } else {
+                    LiveryScheme::LS_TRUCK
+                }
+            }
+        }
+        EngineLiveryInput::Ship { is_passengers } => {
+            if is_passengers {
+                LiveryScheme::LS_PASSENGER_SHIP
+            } else {
+                LiveryScheme::LS_FREIGHT_SHIP
+            }
+        }
+        EngineLiveryInput::Aircraft { subtype } => match subtype {
+            AircraftSubTypeBits::AIR_HELI => LiveryScheme::LS_HELICOPTER,
+            AircraftSubTypeBits::AIR_CTOL => LiveryScheme::LS_SMALL_PLANE,
+            subtype
+                if subtype.to_underlying()
+                    == AircraftSubTypeBits::AIR_CTOL.to_underlying()
+                        | AircraftSubTypeBits::AIR_FAST.to_underlying() =>
+            {
+                LiveryScheme::LS_LARGE_PLANE
+            }
+            _ => not_reached(),
+        },
+    }
+}
+
 /// Determines the `LiveryScheme` for a vehicle.
 /// `engine_type` is the engine of the vehicle, `parent_engine_type` the engine of the front
 /// vehicle, `EngineID::Invalid` if the vehicle is at front itself, and `v` the vehicle,
 /// `None` if in purchase list etc. Returns the livery scheme to use.
-#[allow(
-    clippy::too_many_lines,
-    reason = "`GetEngineLiveryScheme` is one switch over the vehicle type."
-)]
 pub(crate) fn get_engine_livery_scheme(
     s: &Services,
     mut engine_type: EngineID,
@@ -751,7 +865,7 @@ pub(crate) fn get_engine_livery_scheme(
     use crate::cargo_registry::get_cargo_type_by_label;
     use crate::cargo_type::{CargoLabel, CargoType, is_valid_cargo_type};
     use crate::cargotype::{CargoClass, CargoClasses, is_cargo_in_class};
-    use crate::engine_type::{AircraftSubTypeBits, EngineClass, EngineMiscFlag, RailVehicleTypes};
+    use crate::engine_type::{AircraftSubTypeBits, EngineMiscFlag, RailVehicleTypes};
     use crate::vehicle_type::VehicleType;
     // `IsCargoInClass(cargo_type, CargoClass::Passengers)`.
     let is_passengers = |cargo: CargoType| {
@@ -760,7 +874,7 @@ pub(crate) fn get_engine_livery_scheme(
 
     let mut cargo_type = v.map_or(CargoType::INVALID_CARGO, VehicleRef::cargo_type);
     let mut e = crate::engine_capabilities::get(s.capabilities(), engine_type);
-    match e.r#type() {
+    let input = match e.r#type() {
         VehicleType::VEH_TRAIN => {
             if let Some(v) = v
                 && parent_engine_type != EngineID::Invalid
@@ -784,56 +898,19 @@ pub(crate) fn get_engine_livery_scheme(
             }
             native_assert!(is_valid_cargo_type(cargo_type));
             if e.rail_veh_info().railveh_type() == RailVehicleTypes::RAILVEH_WAGON {
-                if crate::cargotype::cargo_spec_get(cargo_type).is_freight() {
-                    LiveryScheme::LS_FREIGHT_WAGON
-                } else if parent_engine_type == EngineID::Invalid {
-                    LiveryScheme::LS_PASSENGER_WAGON_STEAM
-                } else {
+                let is_freight = crate::cargotype::cargo_spec_get(cargo_type).is_freight();
+                let parent = (!is_freight && parent_engine_type != EngineID::Invalid).then(|| {
                     let p = crate::engine_capabilities::get(s.capabilities(), parent_engine_type);
-                    let is_mu = p.info().misc_flags().test(EngineMiscFlag::RailIsMU);
-                    match p.rail_veh_info().engclass() {
-                        EngineClass::EC_STEAM => LiveryScheme::LS_PASSENGER_WAGON_STEAM,
-                        EngineClass::EC_DIESEL => {
-                            if is_mu {
-                                LiveryScheme::LS_DMU
-                            } else {
-                                LiveryScheme::LS_PASSENGER_WAGON_DIESEL
-                            }
-                        }
-                        EngineClass::EC_ELECTRIC => {
-                            if is_mu {
-                                LiveryScheme::LS_EMU
-                            } else {
-                                LiveryScheme::LS_PASSENGER_WAGON_ELECTRIC
-                            }
-                        }
-                        EngineClass::EC_MONORAIL => LiveryScheme::LS_PASSENGER_WAGON_MONORAIL,
-                        EngineClass::EC_MAGLEV => LiveryScheme::LS_PASSENGER_WAGON_MAGLEV,
-                        _ => not_reached(),
-                    }
-                }
+                    (
+                        p.rail_veh_info().engclass(),
+                        p.info().misc_flags().test(EngineMiscFlag::RailIsMU),
+                    )
+                });
+                EngineLiveryInput::TrainWagon { is_freight, parent }
             } else {
-                let is_mu = e.info().misc_flags().test(EngineMiscFlag::RailIsMU);
-
-                match e.rail_veh_info().engclass() {
-                    EngineClass::EC_STEAM => LiveryScheme::LS_STEAM,
-                    EngineClass::EC_DIESEL => {
-                        if is_mu {
-                            LiveryScheme::LS_DMU
-                        } else {
-                            LiveryScheme::LS_DIESEL
-                        }
-                    }
-                    EngineClass::EC_ELECTRIC => {
-                        if is_mu {
-                            LiveryScheme::LS_EMU
-                        } else {
-                            LiveryScheme::LS_ELECTRIC
-                        }
-                    }
-                    EngineClass::EC_MONORAIL => LiveryScheme::LS_MONORAIL,
-                    EngineClass::EC_MAGLEV => LiveryScheme::LS_MAGLEV,
-                    _ => not_reached(),
+                EngineLiveryInput::TrainEngine {
+                    engclass: e.rail_veh_info().engclass(),
+                    is_mu: e.info().misc_flags().test(EngineMiscFlag::RailIsMU),
                 }
             }
         }
@@ -856,21 +933,9 @@ pub(crate) fn get_engine_livery_scheme(
             }
             native_assert!(is_valid_cargo_type(cargo_type));
 
-            // Important: Use Tram Flag of front part. Luckily engine_type refers to the front part here.
-            if e.info().misc_flags().test(EngineMiscFlag::RoadIsTram) {
-                // Tram
-                if is_passengers(cargo_type) {
-                    LiveryScheme::LS_PASSENGER_TRAM
-                } else {
-                    LiveryScheme::LS_FREIGHT_TRAM
-                }
-            } else {
-                // Bus or truck
-                if is_passengers(cargo_type) {
-                    LiveryScheme::LS_BUS
-                } else {
-                    LiveryScheme::LS_TRUCK
-                }
+            EngineLiveryInput::Road {
+                is_tram: e.info().misc_flags().test(EngineMiscFlag::RoadIsTram),
+                is_passengers: is_passengers(cargo_type),
             }
         }
 
@@ -883,37 +948,18 @@ pub(crate) fn get_engine_livery_scheme(
                 cargo_type = get_cargo_type_by_label(CargoLabel::CT_GOODS);
             }
             native_assert!(is_valid_cargo_type(cargo_type));
-            if is_passengers(cargo_type) {
-                LiveryScheme::LS_PASSENGER_SHIP
-            } else {
-                LiveryScheme::LS_FREIGHT_SHIP
+            EngineLiveryInput::Ship {
+                is_passengers: is_passengers(cargo_type),
             }
         }
 
-        VehicleType::VEH_AIRCRAFT => {
-            match AircraftSubTypeBits::from_underlying(e.aircraft_veh_info().subtype()) {
-                AircraftSubTypeBits::AIR_HELI => LiveryScheme::LS_HELICOPTER,
-                AircraftSubTypeBits::AIR_CTOL => LiveryScheme::LS_SMALL_PLANE,
-                subtype
-                    if subtype.to_underlying()
-                        == AircraftSubTypeBits::AIR_CTOL.to_underlying()
-                            | AircraftSubTypeBits::AIR_FAST.to_underlying() =>
-                {
-                    LiveryScheme::LS_LARGE_PLANE
-                }
-                _ => not_reached(),
-            }
-        }
+        VehicleType::VEH_AIRCRAFT => EngineLiveryInput::Aircraft {
+            subtype: AircraftSubTypeBits::from_underlying(e.aircraft_veh_info().subtype()),
+        },
 
         _ => not_reached(),
-    }
-}
-
-/// `ResetCompanyLivery`.
-#[unsafe(no_mangle)]
-#[allow(unsafe_code)] // Export attribute only.
-pub extern "C" fn openttd_rust_company_reset_livery(c: CompanyRef) {
-    reset_company_livery(c);
+    };
+    classify_engine_livery_scheme(input)
 }
 
 /// Determines the livery for a vehicle. `engine_type` is the engine of the vehicle, `company`
@@ -965,24 +1011,6 @@ pub(crate) fn get_engine_livery(
     }
 
     c.livery(scheme)
-}
-
-/// `GetEngineLiveryScheme`, with a null `v` for none.
-#[unsafe(no_mangle)]
-#[allow(unsafe_code)] // Export attribute only.
-pub extern "C" fn openttd_rust_engine_livery_scheme(
-    s: &Services,
-    engine_type: u16,
-    parent_engine_type: u16,
-    v: *mut VehicleRecord,
-) -> u8 {
-    get_engine_livery_scheme(
-        s,
-        EngineID::from_base(engine_type),
-        EngineID::from_base(parent_engine_type),
-        std::ptr::NonNull::new(v).map(VehicleRef),
-    )
-    .to_underlying()
 }
 
 #[allow(unsafe_code)] // The tests' fixture records and recording services.

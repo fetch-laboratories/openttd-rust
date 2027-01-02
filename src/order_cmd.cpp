@@ -61,15 +61,6 @@ const OpenTTDOrdersLeaves &GetRustOrdersLeaves() { return _rust_orders_leaves; }
 static RustRecordPoolBase _orderlist_pool_base(PoolType::Normal, openttd_rust_order_list_pool());
 
 /**
- * Makes this order a Loading order.
- * @param ordered is this an ordered stop?
- */
-void Order::MakeLoading(bool ordered)
-{
-	openttd_rust_order_loading(this, ordered);
-}
-
-/**
  * Makes this order an implicit order.
  * @param destination the station to go to.
  */

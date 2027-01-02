@@ -9,6 +9,7 @@ use crate::news_func::testing::Effect as News;
 use crate::news_func::testing::{Param, encoded};
 use crate::test_tables::{COMMANDS, COMPANY_IDENTITY, SHARED};
 use crate::town::record::fixture::TestTowns;
+use crate::vehicle_base::VehicleRecord;
 use crate::window_func::testing::Effect as Window;
 use std::cell::{Cell, RefCell};
 
@@ -689,4 +690,127 @@ fn engine_livery_walks_the_groups_parents() {
     assert_eq!(livery(child.index(), LIT_COMPANY), default);
     // SAFETY: The test's own record, not read after.
     unsafe { VehicleRecord::delete(record) };
+}
+
+#[test]
+fn classify_engine_livery_scheme_covers_rail_and_wagon_schemes() {
+    use crate::engine_type::EngineClass as E;
+
+    let wagon = |is_freight, parent| EngineLiveryInput::TrainWagon { is_freight, parent };
+    let engine = |engclass, is_mu| EngineLiveryInput::TrainEngine { engclass, is_mu };
+    for (input, expected) in [
+        (wagon(true, None), LiveryScheme::LS_FREIGHT_WAGON),
+        (
+            wagon(true, Some((E::EC_MAGLEV, false))),
+            LiveryScheme::LS_FREIGHT_WAGON,
+        ),
+        (wagon(false, None), LiveryScheme::LS_PASSENGER_WAGON_STEAM),
+        (
+            wagon(false, Some((E::EC_STEAM, false))),
+            LiveryScheme::LS_PASSENGER_WAGON_STEAM,
+        ),
+        (
+            wagon(false, Some((E::EC_DIESEL, false))),
+            LiveryScheme::LS_PASSENGER_WAGON_DIESEL,
+        ),
+        (
+            wagon(false, Some((E::EC_DIESEL, true))),
+            LiveryScheme::LS_DMU,
+        ),
+        (
+            wagon(false, Some((E::EC_ELECTRIC, false))),
+            LiveryScheme::LS_PASSENGER_WAGON_ELECTRIC,
+        ),
+        (
+            wagon(false, Some((E::EC_ELECTRIC, true))),
+            LiveryScheme::LS_EMU,
+        ),
+        (
+            wagon(false, Some((E::EC_MONORAIL, false))),
+            LiveryScheme::LS_PASSENGER_WAGON_MONORAIL,
+        ),
+        (
+            wagon(false, Some((E::EC_MAGLEV, false))),
+            LiveryScheme::LS_PASSENGER_WAGON_MAGLEV,
+        ),
+        (engine(E::EC_STEAM, false), LiveryScheme::LS_STEAM),
+        (engine(E::EC_DIESEL, false), LiveryScheme::LS_DIESEL),
+        (engine(E::EC_DIESEL, true), LiveryScheme::LS_DMU),
+        (engine(E::EC_ELECTRIC, false), LiveryScheme::LS_ELECTRIC),
+        (engine(E::EC_ELECTRIC, true), LiveryScheme::LS_EMU),
+        (engine(E::EC_MONORAIL, false), LiveryScheme::LS_MONORAIL),
+        (engine(E::EC_MAGLEV, false), LiveryScheme::LS_MAGLEV),
+    ] {
+        assert_eq!(classify_engine_livery_scheme(input), expected, "{input:?}");
+    }
+}
+
+#[test]
+fn classify_engine_livery_scheme_covers_road_ship_and_aircraft_schemes() {
+    use crate::engine_type::AircraftSubTypeBits;
+
+    let fast_ctol = AircraftSubTypeBits::from_underlying(
+        AircraftSubTypeBits::AIR_CTOL.to_underlying()
+            | AircraftSubTypeBits::AIR_FAST.to_underlying(),
+    );
+    for (input, expected) in [
+        (
+            EngineLiveryInput::Road {
+                is_tram: false,
+                is_passengers: true,
+            },
+            LiveryScheme::LS_BUS,
+        ),
+        (
+            EngineLiveryInput::Road {
+                is_tram: false,
+                is_passengers: false,
+            },
+            LiveryScheme::LS_TRUCK,
+        ),
+        (
+            EngineLiveryInput::Road {
+                is_tram: true,
+                is_passengers: true,
+            },
+            LiveryScheme::LS_PASSENGER_TRAM,
+        ),
+        (
+            EngineLiveryInput::Road {
+                is_tram: true,
+                is_passengers: false,
+            },
+            LiveryScheme::LS_FREIGHT_TRAM,
+        ),
+        (
+            EngineLiveryInput::Ship {
+                is_passengers: true,
+            },
+            LiveryScheme::LS_PASSENGER_SHIP,
+        ),
+        (
+            EngineLiveryInput::Ship {
+                is_passengers: false,
+            },
+            LiveryScheme::LS_FREIGHT_SHIP,
+        ),
+        (
+            EngineLiveryInput::Aircraft {
+                subtype: AircraftSubTypeBits::AIR_HELI,
+            },
+            LiveryScheme::LS_HELICOPTER,
+        ),
+        (
+            EngineLiveryInput::Aircraft {
+                subtype: AircraftSubTypeBits::AIR_CTOL,
+            },
+            LiveryScheme::LS_SMALL_PLANE,
+        ),
+        (
+            EngineLiveryInput::Aircraft { subtype: fast_ctol },
+            LiveryScheme::LS_LARGE_PLANE,
+        ),
+    ] {
+        assert_eq!(classify_engine_livery_scheme(input), expected, "{input:?}");
+    }
 }

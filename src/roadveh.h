@@ -82,11 +82,6 @@ public:
 		return this->record->road->state;
 	}
 
-	void PathPush(Trackdir trackdir, TileIndex tile)
-	{
-		openttd_rust_road_path_push(this->record->road, {static_cast<uint8_t>(trackdir), tile.base()});
-	}
-
 	friend struct GroundVehicle<RoadVehicle, VEH_ROAD>; // GroundVehicle needs to use the acceleration functions defined at RoadVehicle.
 
 	bool IsPrimaryVehicle() const override { return this->IsFrontEngine(); }

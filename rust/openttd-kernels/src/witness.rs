@@ -294,19 +294,6 @@ witness_blocks! {
         TRAIN_ORDER_LOOKAHEAD = 18 => "train.order_lookahead",
         TRAIN_ORDER_RESTORE = 19 => "train.order_restore",
     }
-    vehicle_transactions {
-        VT_CLONE_JOIN_SELL = 0 => "vehicle_transactions.clone_join_sell",
-        VT_RAIL_DUAL_HEADS = 1 => "vehicle_transactions.rail_dual_heads",
-        VT_RAIL_FRONT_TRASHED = 2 => "vehicle_transactions.rail_front_trashed",
-        VT_RAIL_HEAD_TRANSFER = 3 => "vehicle_transactions.rail_head_transfer",
-        VT_RAIL_MOVE_RESTORE = 4 => "vehicle_transactions.rail_move_restore",
-        VT_RAIL_MULTIHEAD = 5 => "vehicle_transactions.rail_multihead",
-        VT_RAIL_NEW_FRONT = 6 => "vehicle_transactions.rail_new_front",
-        VT_RAIL_NORMALIZE = 7 => "vehicle_transactions.rail_normalize",
-        VT_RAIL_SELL_RESTORE = 8 => "vehicle_transactions.rail_sell_restore",
-        VT_RAIL_SELL_TRANSFER = 9 => "vehicle_transactions.rail_sell_transfer",
-        VT_RAIL_WAGON_JOIN = 10 => "vehicle_transactions.rail_wagon_join",
-    }
     vehicle_visits {
         VISITS_AIRCRAFT_MAIL = 0 => "vehicle_visits.aircraft_mail",
         VISITS_AUTOREFIT = 1 => "vehicle_visits.autorefit",

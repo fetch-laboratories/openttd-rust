@@ -171,14 +171,6 @@ public:
 	uint32_t GetGRFID() const;
 
 	/**
-	 * Invalidates cached NewGRF variables of all vehicles in the chain (after the current vehicle)
-	 */
-	inline void InvalidateNewGRFCacheOfChain()
-	{
-		openttd_rust_vehicle_invalidate_newgrf_cache_of_chain(this->record);
-	}
-
-	/**
 	 * Check if the vehicle is a ground vehicle.
 	 * @return True iff the vehicle is a train or a road vehicle.
 	 */

@@ -70,6 +70,23 @@ VEHICLE_VARIABLES = (
     (0x43, 0, 0xFFFFFFFF),
     (0x9F, 0, 0xFF),  # `direction`, which `rotor_in_gui` replaces.
 )
+# All 14 purchase-list (`v == nullptr`) variables (`newgrf_engine.cpp:974-1005`).
+PURCHASE_VARIABLES: tuple[tuple[int, int, int] | tuple[int, int, int, int], ...] = (
+    (0x43, 0, 0xFFFFFFFF),
+    (0x46, 0, 0xFFFFFFFF),
+    (0x47, 0, 0xFFFFFFFF),
+    (0x48, 0, 0xFFFFFFFF),
+    (0x49, 0, 0xFFFFFFFF),
+    (0x4B, 0, 0xFFFFFFFF),
+    (0x7A, 0, 0xFFFFFFFF, 0),
+    (0x92, 0, 0xFFFFFFFF),
+    (0x93, 0, 0xFFFFFFFF),
+    (0xC4, 0, 0xFFFFFFFF),
+    (0xC6, 0, 0xFFFFFFFF),
+    (0xC7, 0, 0xFFFFFFFF),
+    (0xDA, 0, 0xFFFFFFFF),
+    (0xF2, 0, 0xFFFFFFFF),
+)
 STATION_VARIABLES = (
     CALLBACK_PARAMETER_1,
     CALLBACK_PARAMETER_2,
@@ -88,14 +105,23 @@ PALETTE_RECOLOUR_START = 775
 FIRST_COLOUR, SECOND_COLOUR = 0xC6, 0x50
 
 
-def adjusts(*terms: tuple[int, int, int, int]) -> bytes:
-    """Variable adjustments of an operation, a variable, a shift and a mask each. The first
-    one's operation is always an addition to zero and is not written."""
+def adjusts(
+    *terms: tuple[int, int, int, int] | tuple[int, int, int, int, int],
+) -> bytes:
+    """Variable adjustments of an operation, a variable, a shift and a mask each, plus an
+    optional parameter byte emitted before `shift | more` for variables 0x60..0x7F
+    (newgrf_act2.cpp:395-405). The first one's operation is always an addition to zero and is
+    not written."""
     encoded = b""
-    for index, (operation, variable, shift, mask) in enumerate(terms):
+    for index, term in enumerate(terms):
+        operation, variable, shift, mask = term[:4]
         more = 0x20 if index + 1 < len(terms) else 0
         encoded += bytes((operation,)) if index else b""
-        encoded += bytes((variable, shift | more)) + dword(mask)
+        if 0x60 <= variable <= 0x7F:
+            param_byte = term[4] if len(term) == 5 else 0
+            encoded += bytes((variable, param_byte, shift | more)) + dword(mask)
+        else:
+            encoded += bytes((variable, shift | more)) + dword(mask)
     return encoded
 
 
@@ -112,20 +138,38 @@ def choice(
     )
 
 
+Term = tuple[int, int, int, int] | tuple[int, int, int, int, int]
+
+
+def _with_op(
+    operation: int, spec: tuple[int, int, int] | tuple[int, int, int, int]
+) -> Term:
+    if len(spec) == 4:
+        return (operation, spec[0], spec[1], spec[2], spec[3])
+    return (operation, spec[0], spec[1], spec[2])
+
+
 def hashed(
     feature: int,
     setid: int,
-    variables: Sequence[tuple[int, int, int]],
+    variables: Sequence[tuple[int, int, int] | tuple[int, int, int, int]],
     groups: Sequence[int],
+    error_group: int | None = None,
 ) -> bytes:
     """One of the groups, by every variable: h = h * 31 + variable, then h modulo their
-    number, to which 31 must be prime."""
+    number, to which 31 must be prime. When `error_group` is given, an unreachable first
+    range makes `error_group` (newgrf_act2.cpp:441) distinct from every valid hash output."""
     first, *others = variables
-    terms = [(ADD, *first)]
+    terms: list[Term] = [_with_op(ADD, first)]
     for variable in others:
-        terms += [(MUL, CONSTANT, 0, 31), (ADD, *variable)]
+        terms += [(MUL, CONSTANT, 0, 31), _with_op(ADD, variable)]
     terms.append((UMOD, CONSTANT, 0, len(groups)))
-    return choice(feature, setid, adjusts(*terms), dict(enumerate(groups)), groups[-1])
+    ranges: dict[int, int] = (
+        {0xFFFFFFFF: error_group, **dict(enumerate(groups))}
+        if error_group is not None
+        else dict(enumerate(groups))
+    )
+    return choice(feature, setid, adjusts(*terms), ranges, groups[-1])
 
 
 def result(feature: int, setid: int, sprite_set: int) -> bytes:
@@ -171,7 +215,7 @@ class File:
     def lookup(
         self,
         feature: int,
-        variables: Sequence[tuple[int, int, int]],
+        variables: Sequence[tuple[int, int, int] | tuple[int, int, int, int]],
         sprites: int,
         at: tuple[int, int] = (-4, 8),
         first: int = 0,
@@ -182,6 +226,31 @@ class File:
         self.add(*(result(feature, first + i, i) for i in range(5)))
         chosen = first + 5
         self.add(hashed(feature, chosen, variables, range(first, chosen)))
+        return chosen
+
+    def purchase_lookup(
+        self,
+        feature: int,
+        variables: Sequence[tuple[int, int, int] | tuple[int, int, int, int]],
+        sprites: int,
+        at: tuple[int, int],
+    ) -> int:
+        """Six sets of sprites in groups 10..15: group 10 is the unavailable-variable error
+        sprite (outside valid hash outputs 11..15) so dropping any supported purchase variable
+        always changes the chosen sprite."""
+        first = 10
+        self.sets(feature, 6, sprites, at)
+        self.add(*(result(feature, first + i, i) for i in range(6)))
+        chosen = first + 6
+        self.add(
+            hashed(
+                feature,
+                chosen,
+                variables,
+                range(first + 1, chosen),
+                error_group=first,
+            )
+        )
         return chosen
 
 
@@ -383,6 +452,12 @@ def vehicles(file: File) -> None:
         for local in engines:
             file.add(grf_property(feature, local, SPRITE_PROPERTY[feature], b"\xfd"))
     # Eight directions, four, or three, which the direction is taken modulo.
+    purchase_engines = {
+        (TRAINS, SOLD_MULTIHEAD),
+        (ROADVEHICLES, SOLD_BUS),
+        (SHIPS, FERRY),
+        (AIRCRAFT, PLANE),
+    }
     for feature, local, sprites in (
         (TRAINS, MULTIHEAD, 8),
         (TRAINS, SOLD_MULTIHEAD, 8),
@@ -394,10 +469,18 @@ def vehicles(file: File) -> None:
     ):
         file.company = (feature, local) in COLOUR_MAPS
         chosen = file.lookup(feature, VEHICLE_VARIABLES, sprites, (-6, -9))
+        cargoes: list[tuple[int, int]] = []
+        if (feature, local) in purchase_engines:
+            purchase = file.purchase_lookup(
+                feature, PURCHASE_VARIABLES, sprites, (-6, -9)
+            )
+            if file.company:
+                purchase = colour_map(file, feature, local, purchase)
+            cargoes.append((0xFF, purchase))
         if file.company:
             chosen = colour_map(file, feature, local, chosen)
             file.company = False
-        file.add(sprite_binding(feature, [local], [], chosen))
+        file.add(sprite_binding(feature, [local], cargoes, chosen))
     stacked(file, ROADVEHICLES, STACKED_BUS)
     stacked(file, SHIPS, STACKED_SHIP)
     # A lookup that finds nothing: the original's sprite is drawn.
@@ -505,7 +588,9 @@ def articulated(file: File) -> None:
             sprites,
         ),
         sprite_binding(ROADVEHICLES, [ARTICULATED_BUS], [], 23),
-        choice(ROADVEHICLES, 24, subtype, {1: 0x8000}, FAILED),
+        choice(ROADVEHICLES, 28, subtype, {1: 0x8002}, FAILED),
+        choice(ROADVEHICLES, 29, subtype, {1: 0x8000}, FAILED),
+        choice(ROADVEHICLES, 24, cargo, {PASSENGERS: 28, MAIL: 29}, FAILED),
         choice(ROADVEHICLES, 26, subtype, {0: 0x8020}, 0x8400),
         choice(ROADVEHICLES, 27, cargo, {GOODS: 26}, 22),
         choice(

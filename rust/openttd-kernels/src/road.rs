@@ -883,16 +883,6 @@ pub struct State {
     pub(crate) path: Vec<PathElement>,
 }
 
-/// # Safety
-/// Exclusive game-thread access to a live owner.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_road_path_push(state: *mut State, item: PathElement) {
-    // SAFETY: As this function's contract.
-    unsafe {
-        (*state).path.push(item);
-    }
-}
-
 /// `RoadVehicle::state`.
 /// # Safety
 /// The serialized vehicle record owns this live state for the scalar access.
@@ -3898,10 +3888,6 @@ pub unsafe extern "C" fn openttd_rust_road_trackdir(
 
 crate::abi::layouts! {
     fn abi_layout;
-    "OpenTTDRoadPathElement" ["probe"] => PathElement {
-        trackdir,
-        tile,
-    };
     "OpenTTDRoadLeaves" ["probe"] => Leaves {
         build_road_context,
         ground,
@@ -3919,7 +3905,7 @@ mod tests;
 /// clears the cache and stores the tile.
 #[cfg(test)]
 mod set_dest_tile_tests {
-    use super::{PathElement, openttd_rust_road_path_push, set_road_dest_tile};
+    use super::{PathElement, set_road_dest_tile};
     use crate::tile_type::TileIndex;
     use crate::vehicle::VehicleRef;
     use crate::vehicle_type::VehicleType;
@@ -3931,13 +3917,10 @@ mod set_dest_tile_tests {
         let state = VehicleRef::of(record).road();
         // SAFETY: The test's fresh record and its road state.
         unsafe {
-            openttd_rust_road_path_push(
-                state,
-                PathElement {
-                    trackdir: 1,
-                    tile: 7,
-                },
-            );
+            (*state).path.push(PathElement {
+                trackdir: 1,
+                tile: 7,
+            });
         }
         let v = VehicleRef::of(record);
         v.set_dest_tile(TileIndex::from_base(42));

@@ -6844,12 +6844,6 @@ pub extern "C" fn openttd_rust_order_depot(
         CargoType::from_base(cargo),
     );
 }
-/// `Order::MakeLoading`.
-#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_order_loading(p: *mut Order, ordered: u8) {
-    order_mut(p).make_loading(ordered != 0);
-}
 /// `Order::MakeConditional`.
 #[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
 #[unsafe(no_mangle)]

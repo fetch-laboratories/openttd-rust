@@ -1,682 +1,554 @@
-"""Vehicle, group and replacement commands on the vehicles of fixed saves, and the C++ resolver."""
+"""Pure-Python fleet renewal, percentage servicing, and NewGRF vehicle resolver scenarios."""
 
+from collections.abc import Mapping, Sequence
 from pathlib import Path
-from typing import Any, NamedTuple, NotRequired
+from typing import Any, NotRequired
 
-from . import commands, core
-from .commands import (
-    ALL_GROUP,
-    EXECUTE,
-    NEW_GROUP,
-    NO_CARGO,
-    NO_CLIENT,
-    NO_GROUP,
-    NO_LIST,
-    NO_VEHICLE,
-    QUERY,
-    Argument,
-    Failure,
-    Step,
-    age,
-    cargo,
-    chain,
-    console,
-    do,
+from . import core, newgrf_drawing, newgrf_sets, savegame
+from .core import ROOT
+from .newgrf_drawing import (
+    ADD,
+    AIRCRAFT,
+    CONSTANT,
+    FAILED,
+    GLOBAL,
+    MUL,
+    RESULT,
+    ROADVEHICLES,
+    SHIPS,
+    SPRITE_PROPERTY,
+    STORE,
+    TRAINS,
+    UMOD,
+    adjusts,
+    md5sum,
 )
-from .console_adapter import console_adapter, link_target
-from .core import ROOT, branch_witnesses
+from .newgrf_loading import (
+    Real,
+    Sprite,
+    change,
+    dword,
+    grf,
+    grf_property,
+    info,
+    sprite_binding,
+    word,
+)
 
-ADAPTER = ROOT / "tools/simulation/fleet-console.cpp"
-# Rust construction and clone branches each transaction scenario must reach.
-BRANCHES = {
-    "train-transactions": ["clone_join_sell"],
-    "transaction-rail": [
-        "rail_wagon_join",
-        "rail_normalize",
-        "rail_front_trashed",
-        "rail_head_transfer",
-        "rail_new_front",
-        "rail_move_restore",
-        "rail_sell_restore",
-        "rail_multihead",
-        "rail_dual_heads",
-        "rail_sell_transfer",
-    ],
+GRFID = b"FR75"
+GRF_NAME = "fleet-resolver.grf"
+NUM_SETS = 61  # Prime sprite-set count for Action 2 hash buckets.
+CUSTOM_VEHICLE_SPRITENUM = 0xFD
+# Vehicles of padhattan-ridge-2000.sav patched to CUSTOM_VEHICLE_SPRITENUM for resolver profiling.
+RESOLVER_VEHICLES: dict[int, str] = {
+    2: "ship",
+    3: "roadveh",
+    8: "train",
+    9: "train",
+    10: "train",
+    30: "aircraft",
 }
+# Expected (Feature, Item) pairs profiled during AfterLoadVehiclesPhase2 on reload_newgrfs.
+EXPECTED_ITEMS = (
+    ("0x0", "15"),  # VEHS[8] train head
+    ("0x0", "30"),  # VEHS[9, 10] train wagons
+    ("0x1", "2"),  # VEHS[3] road vehicle
+    ("0x2", "4"),  # VEHS[2] ship
+    ("0x3", "38"),  # VEHS[30] helicopter (+ rotor WO_SELF override)
+)
+# Signed bounds swept in register 0x100 (relative scope) and register 0x10F (var 0x61).
+RELATIVE_OFFSETS = (0x80000000, 0xFFFFFFFF, 0, 1, 0x7FFFFFFF)
+VAR61_OFFSETS = (0x80000000, 0xFFFFFFFF, 0, 1, 99, 0x7FFFFFFF)
+RELATIVE_SELECTORS = (0x00, 0x01, 0x40, 0x41, 0x80, 0x81, 0xC0, 0xC1)
+# All implemented live common vehicle variables (0x25, 0x40..0x4D, 0x60/0x62..0x65/0x7A, 0x80..0xFF).
+COMMON_VARS: tuple[tuple[int, int | None], ...] = (
+    (0x25, None),
+    *((var, None) for var in range(0x40, 0x4E)),
+    (0x60, 0),
+    (0x62, 0),
+    (0x63, 0),
+    (0x64, 0),
+    (0x65, 0),
+    (0x7A, 0),
+    *(
+        (var, None)
+        for var in (
+            0x80,
+            0x81,
+            0x84,
+            0x85,
+            0x8A,
+            0x8B,
+            0x8C,
+            0x8D,
+            *range(0x90, 0xA0),
+            0xA8,
+            0xA9,
+            *range(0xB2, 0xB8),
+            *range(0xB9, 0xC0),
+            *range(0xC0, 0xD0),
+            *range(0xD0, 0xDB),
+            *range(0xDC, 0xE0),
+            0xF2,
+            0xFA,
+            0xFB,
+            0xFE,
+            0xFF,
+        )
+    ),
+)
+TYPE_VARS: dict[int, tuple[int, ...]] = {
+    TRAINS: (0xE2, 0xE6, 0xF3, 0xF4, 0xF5, 0xF6, 0xF7, 0xFC, 0xFD),
+    ROADVEHICLES: (0xE2, 0xE4, 0xE5, 0xE6, 0xE7, 0xE8, 0xE9),
+    SHIPS: (0xE2,),
+    AIRCRAFT: (0xE2, 0xE3, 0xE6),
+}
+PARENT_VARS: tuple[tuple[int, int | None], ...] = (
+    (0x40, None),
+    (0x41, None),
+    (0x42, None),
+    (0x43, None),
+    (0x45, None),
+    (0x80, None),
+    (0x81, None),
+    (0x84, None),
+    (0xC6, None),
+    (0xFA, None),
+    (0xFB, None),
+)
+PROFILE_CONSOLE = [
+    "newgrf_profile select 3",
+    "newgrf_profile start",
+    "reload_newgrfs",
+    "newgrf_profile stop",
+    "unpause",
+]
+
+# Reference profile calls from the reload phase, compared against candidate.
+_reference_calls: dict[str, list[dict[str, str]]] = {}
 
 
-class Scenario(commands.Scenario):
+class Scenario(core.Scenario):
     fleet: NotRequired[str]
 
 
-class Fixture(NamedTuple):
-    """The vehicle a scenario builds in a depot of its save, sharing the orders of another."""
-
-    save: str
-    type: int
-    owner: int
-    tile: int
-    engine: int
-    cost: int
-    source: int
-    vehicle: int
-    parts: tuple[tuple[int, int], ...]  # Each vehicle with a capacity.
-    station: int  # The first in the orders.
-    cargo: int
+Term = tuple[int, int, int, int] | tuple[int, int, int, int, int]
 
 
-WAGON, WAGON_COST = 27, 6548
-WAGONS = (25, 28, 29, 30, 31, 32)  # Each joins behind the engine, so the last is first.
-TRAIN_CHAIN = (19, *reversed(WAGONS), 24)
-TRAIN, ROAD, SHIP, AIRCRAFT = range(4)
-FIXTURES = {
-    "train": Fixture(
-        "padhattan-ridge-1996",
-        TRAIN,
-        0,
-        8280,
-        12,
-        74234,
-        8,
-        19,
-        tuple((vehicle, 40) for vehicle in TRAIN_CHAIN),
-        7,
-        0,
-    ),
-    "ship": Fixture(
-        "water-ferry", SHIP, 1, 28479, 204, 30770, 22, 23, ((23, 220),), 8, 3
-    ),
-}
+def _term(
+    operation: int, variable: int, shift: int, mask: int, param: int | None = None
+) -> Term:
+    if param is not None:
+        return (operation, variable, shift, mask, param)
+    return (operation, variable, shift, mask)
 
 
-def build(
-    tile: int, engine: int, cost: int, company: int = 0, free: bool = False
-) -> Step:
-    return do(
-        "BUILD_VEHICLE",
-        tile,
-        engine,
-        free,
-        NO_CARGO,
-        NO_CLIENT,
-        expect=cost,
-        company=company,
+def _fold_15bit(reg: int) -> list[Term]:
+    """Mix all 32 bits of temp register `reg` into the 15-bit Action 2 calculated callback
+    result (`newgrf_spritegroup.cpp:242-244` masks calculated results to `0x7FFF`)."""
+    return [
+        (RESULT, 0x7D, 30, 0x0003, reg),
+        (MUL, CONSTANT, 0, 31337),
+        (ADD, 0x7D, 15, 0x7FFF, reg),
+        (MUL, CONSTANT, 0, 31337),
+        (ADD, 0x7D, 0, 0x7FFF, reg),
+    ]
+
+
+def _dsg(
+    feature: int,
+    setid: int,
+    terms: bytes,
+    ranges: Mapping[int, int],
+    default: int,
+) -> bytes:
+    """Action 2 dword deterministic sprite group (0x89 self scope)."""
+    return (
+        bytes((2, feature, setid, 0x89))
+        + terms
+        + bytes((len(ranges),))
+        + b"".join(word(g) + dword(v) + dword(v) for v, g in ranges.items())
+        + word(default)
     )
 
 
-def built(f: Fixture) -> list[Step]:
-    steps = [
-        build(f.tile, f.engine, f.cost, f.owner),
-        do("CLONE_ORDER", 0, f.vehicle, f.source, company=f.owner),
+def _parent_dsg(feature: int, setid: int, terms: bytes, default: int) -> bytes:
+    """Action 2 dword deterministic sprite group in VSG_SCOPE_PARENT (0x8A)."""
+    return bytes((2, feature, setid, 0x8A)) + terms + bytes((0,)) + word(default)
+
+
+def _relative_random(feature: int, setid: int, selector: int) -> bytes:
+    """Action 2 type 0x84 RandomizedSpriteGroup with VSG_SCOPE_RELATIVE and 16 CallbackResult
+    leaves 0x8000..0x800F reading the low nibble of GetRandomBits()."""
+    return bytes((2, feature, setid, 0x84, selector, 0, 0, 16)) + b"".join(
+        word(0x8000 | k) for k in range(16)
+    )
+
+
+def _hash_terms(items: Sequence[tuple[int, int | None]]) -> list[Term]:
+    """Rolling polynomial hash over `(variable, param)` pairs."""
+    first_var, first_param = items[0]
+    terms: list[Term] = [_term(ADD, first_var, 0, 0xFFFFFFFF, first_param)]
+    for variable, param in items[1:]:
+        terms += [
+            (MUL, CONSTANT, 0, 31337),
+            _term(ADD, variable, 0, 0xFFFFFFFF, param),
+        ]
+    return terms
+
+
+def _reg_sweep_sub(
+    feature: int,
+    setid: int,
+    sweep: tuple[int, Sequence[int]],
+    queries: Sequence[tuple[int, int | None]],
+    init_regs: Sequence[tuple[int, int]] = (),
+) -> bytes:
+    """Deterministic subroutine (nvar == 0 -> CallbackResult) that sweeps `reg` across
+    `values` and folds all 32 bits of the rolling hash into the 15-bit CallbackResult."""
+    reg, values = sweep
+    terms: list[Term] = [
+        (ADD, CONSTANT, 0, 0),
+        (STORE, CONSTANT, 0, 0x00),
     ]
-    if f.type == TRAIN:
-        for wagon in WAGONS:
-            steps += [
-                build(f.tile, WAGON, WAGON_COST),
-                do("MOVE_RAIL_VEHICLE", wagon, f.vehicle, False),
+    for init_reg, init_val in init_regs:
+        terms += [
+            (RESULT, CONSTANT, 0, init_val & 0xFFFFFFFF),
+            (STORE, CONSTANT, 0, init_reg),
+        ]
+    for value in values:
+        terms += [
+            (RESULT, CONSTANT, 0, value & 0xFFFFFFFF),
+            (STORE, CONSTANT, 0, reg),
+        ]
+        for variable, param in queries:
+            terms += [
+                (RESULT, 0x7D, 0, 0xFFFFFFFF, 0x00),
+                (MUL, CONSTANT, 0, 31337),
+                _term(ADD, variable, 0, 0xFFFFFFFF, param),
+                (STORE, CONSTANT, 0, 0x00),
             ]
-    return [*steps, chain(f.vehicle, *chain_of(f))]
+    terms.extend(_fold_15bit(0x00))
+    return _dsg(feature, setid, adjusts(*terms), {}, 0x8000)
 
 
-def chain_of(f: Fixture) -> tuple[int, ...]:
-    return tuple(part for part, _ in f.parts)
-
-
-def mass(f: Fixture, sold: int) -> list[Step]:
-    shared = (1, f.type, f.owner, f.vehicle)  # VL_SHARED_ORDERS
-    depot = (f.tile, f.type)
-
-    def run(
-        command: str, *arguments: Argument, expect: int | Failure = 0
-    ) -> list[Step]:
-        return [
-            do(command, *arguments, flags=flags, expect=expect, company=f.owner)
-            for flags in (0, EXECUTE)
-        ] + [chain(f.vehicle, *chain_of(f))]
-
-    return [
-        *built(f),
-        *run("MASS_START_STOP", f.tile, True, True, shared),
-        # A mass send with the service flag.
-        *run("SEND_VEHICLE_TO_DEPOT", NO_VEHICLE, 3, shared),
-        *run("MASS_START_STOP", f.tile, False, False, shared),
-        age(f.vehicle),
-        do("SET_AUTOREPLACE", ALL_GROUP, f.engine, f.engine, True, company=f.owner),
-        do("DEPOT_MASS_AUTOREPLACE", *depot, flags=0, company=f.owner),
-        chain(f.vehicle, *chain_of(f)),
-        do("DEPOT_MASS_AUTOREPLACE", *depot, company=f.owner),
-        chain(f.vehicle),
-        do("DEPOT_SELL_ALL_VEHICLES", *depot, flags=0, expect=-sold, company=f.owner),
-        do("DEPOT_SELL_ALL_VEHICLES", *depot, expect=-sold, company=f.owner),
-        do(
-            "DEPOT_SELL_ALL_VEHICLES",
-            *depot,
-            flags=0,
-            expect=Failure(),
-            company=f.owner,
-        ),
-    ]
-
-
-def refit(f: Fixture, running: int) -> list[Step]:
-    """A refit to the loaded cargo drops what the new capacity cannot hold."""
-
-    def to(cargo: int, subtype: int, flags: int, expect: int | Failure = 0) -> Step:
-        return do(
-            "REFIT_VEHICLE",
-            f.vehicle,
-            cargo,
-            subtype,
-            False,
-            False,
-            0,
-            flags=flags,
-            expect=expect,
-            company=f.owner,
+def _feature_groups(
+    feature: int, locals_: Sequence[int], *, rotor_override: bool = False
+) -> list[Sprite]:
+    """Emit Action 0/1/2/3 for one vehicle feature covering all live variables, parent/relative
+    scopes, 0x61 bounds, and unimplemented-variable short-circuiting."""
+    actions: list[Sprite] = [
+        grf_property(
+            feature, local, SPRITE_PROPERTY[feature], bytes((CUSTOM_VEHICLE_SPRITENUM,))
         )
-
-    shown = chain(f.vehicle, *chain_of(f))
-    return [
-        *built(f),
-        *(cargo(part, capacity + 7, f.station) for part, capacity in f.parts),
-        shown,
-        to(f.cargo, 0xFF, QUERY),
-        to(f.cargo, 0xFF, 0),
-        shown,
-        to(f.cargo, 0xFF, EXECUTE),
-        shown,
-        to(64, 0, 0, Failure()),
-        do("START_STOP_VEHICLE", f.vehicle, False, company=f.owner),
-        to(f.cargo, 0, 0, Failure(running)),
+        for local in locals_
     ]
+    # NUM_SETS distinct 1-sprite sets give NUM_SETS distinct ResultSpriteGroup local sprite IDs.
+    actions.append(bytes((1, feature, NUM_SETS, 1)))
+    actions.extend(Real(0) for _ in range(NUM_SETS))
+    actions.extend(bytes((2, feature, i, 1, 0)) + word(i) for i in range(NUM_SETS))
 
-
-def replaced(f: Fixture, new: int, cost: int = 0) -> list[Step]:
-    """An old vehicle with cargo, what a test of its renewal says, and the renewal."""
-    return [
-        age(f.vehicle),
-        *(cargo(part, min(capacity, 7), f.station) for part, capacity in f.parts),
-        do("SET_AUTOREPLACE", ALL_GROUP, f.engine, f.engine, True, company=f.owner),
-        do("AUTOREPLACE_VEHICLE", f.vehicle, flags=QUERY, expect=cost, company=f.owner),
-        chain(f.vehicle, *chain_of(f)),
-        do("AUTOREPLACE_VEHICLE", f.vehicle, expect=cost, company=f.owner),
-        chain(f.vehicle),
-        chain(new, new),
-    ]
-
-
-def move(
-    source: int,
-    destination: int,
-    expect: int | Failure = 0,
-    flags: int = EXECUTE,
-) -> Step:
-    return do(
-        "MOVE_RAIL_VEHICLE", source, destination, False, flags=flags, expect=expect
+    # Subroutines returning CallbackResult via 0x7E:
+    # 70: unimplemented var 0x82 -> available == false -> error_group CallbackResult(0x5A).
+    actions.append(_dsg(feature, 70, adjusts((ADD, 0x82, 0, 0xFFFFFFFF)), {}, 0x805A))
+    # 71: var 0x61 with param 0x61 -> available == false -> error_group CallbackResult(0x6B).
+    actions.append(
+        _dsg(feature, 71, adjusts((ADD, 0x61, 0, 0xFFFFFFFF, 0x61)), {}, 0x806B)
     )
-
-
-def sell(
-    vehicle: int,
-    cost: int | Failure,
-    whole_chain: bool = False,
-    flags: int = EXECUTE,
-) -> Step:
-    return do(
-        "SELL_VEHICLE", vehicle, whole_chain, False, NO_CLIENT, flags=flags, expect=cost
-    )
-
-
-ENGINE, ENGINE_COST = 13, 79536  # With a single head; the fixture's 12 has two.
-TOO_LONG = Failure(4063)
-LENGTH = "setting vehicle.max_train_length"
-
-
-def rail() -> list[Step]:
-    """Free chains, normalisation, moves within and between trains, promotion and
-    demotion of fronts, refusals that restore, dual heads, sales and reused IDs."""
-    f = FIXTURES["train"]
-    wagon, engine = (
-        build(f.tile, kind, cost)
-        for kind, cost in ((WAGON, WAGON_COST), (ENGINE, ENGINE_COST))
-    )
-    moved = (19, 31, 30, 29, 28, 25, 32, 24)
-    return [
-        *built(f),
-        # The second free wagon joins the first; an engine that takes free vehicles
-        # takes that chain.
-        wagon,
-        wagon,
-        chain(33, 33, 35),
-        build(f.tile, ENGINE, ENGINE_COST, free=True),
-        chain(33, 36, 33, 35),
-        # Within one train, tested and then executed.
-        move(32, 24, flags=0),
-        chain(19, *TRAIN_CHAIN),
-        move(32, 24),
-        chain(19, *moved),
-        # A train of two engines and a wagon with the fixture's orders. Its front
-        # moves behind the wagon, and the second engine becomes the front.
-        engine,
-        engine,
-        wagon,
-        do("CLONE_ORDER", 0, 37, 19),
-        move(38, 37),
-        move(39, 38),
-        chain(37, 37, 38, 39),
-        move(37, 39),
-        chain(38, 38, 39, 37),
-        # The engine at its end becomes a train of its own.
-        move(37, NO_VEHICLE),
-        chain(37, 37),
-        chain(38, 38, 39),
-        # A refusal for length restores both chains, for a move and a sale.
-        console(f"{LENGTH} 1"),
-        move(39, 19, TOO_LONG),
-        sell(19, TOO_LONG),
-        chain(38, 38, 39),
-        chain(19, *moved),
-        console(f"{LENGTH} 7"),
-        # A wagon between the two heads of an engine, which leaves with its rear.
-        build(f.tile, f.engine, f.cost),
-        wagon,
-        move(42, 40),
-        chain(40, 40, 42, 41),
-        move(40, NO_VEHICLE),
-        chain(40, 40, 41),
-        chain(42, 42),
-        # A free wagon, a chain from a wagon on, and a front that leaves its orders.
-        sell(42, -WAGON_COST, flags=0),
-        sell(42, -WAGON_COST),
-        sell(30, -5 * WAGON_COST, whole_chain=True),
-        chain(19, 19, 31, 24),
-        engine,
-        move(25, 38),
-        chain(38, 38, 25, 39),
-        sell(38, -ENGINE_COST),
-        chain(25, 25, 39),
-        wagon,
-        chain(28, 28),
+    # 72: VSG_SCOPE_PARENT (0x8A) variable hash folded into all 15 callback bits.
+    parent_terms = [
+        *_hash_terms(PARENT_VARS),
+        (STORE, CONSTANT, 0, 0x00),
+        *_fold_15bit(0x00),
     ]
+    actions.append(_parent_dsg(feature, 72, adjusts(*parent_terms), 0x8000))
 
-
-def wagons() -> list[Step]:
-    """A train that fills four tiles is replaced by a longer engine, and loses the
-    wagon that no longer fits; an engine behind a free wagon is replaced alone."""
-    f = FIXTURES["train"]
-    wagon, engine = (
-        build(f.tile, kind, cost)
-        for kind, cost in ((WAGON, WAGON_COST), (ENGINE, ENGINE_COST))
-    )
-    old = (33, 35, *WAGONS)
-    return [
-        *built(f),
-        engine,
-        do("CLONE_ORDER", 0, 33, f.vehicle),
-        *(move(vehicle, 33) for vehicle in reversed(WAGONS)),
-        wagon,
-        move(35, 33),
-        chain(33, *old),
-        wagon,
-        engine,
-        move(37, 36),
-        chain(36, 36, 37),
-        age(33),
-        age(37),
-        do("CREATE_GROUP", TRAIN, NO_GROUP),
-        do("ADD_VEHICLE_GROUP", 1, 33, False, NO_LIST),
-        do("SET_GROUP_FLAG", 1, 1, True, False),  # Wagon removal.
-        do("SET_AUTOREPLACE", ALL_GROUP, ENGINE, ENGINE, True),
-        do("SET_AUTOREPLACE", ALL_GROUP, WAGON, WAGON, False),
-        do("SET_AUTOREPLACE", 1, ENGINE, f.engine, False),
-        do("AUTOREPLACE_VEHICLE", 37, flags=0),
-        chain(36, 36, 37),
-        do("AUTOREPLACE_VEHICLE", 37),
-        chain(36, 36, 38),
-        do("AUTOREPLACE_VEHICLE", 33, flags=0, expect=-11850),
-        chain(33, *old),
-        do("AUTOREPLACE_VEHICLE", 33, expect=-11850),
-        chain(33),
-        chain(37, 37, *range(41, 47), 39),
-    ]
-
-
-def groups() -> list[Step]:
-    """Groups with a parent, rules, protection and a livery, deleted and made anew."""
-    vehicle, engine = 126, 139
-    # The original's name with a character of three bytes.
-    named = "Fleet snowman \N{SNOWMAN}"
-
-    def group(parent: int, child: int) -> list[Step]:
-        return [
-            do("CREATE_GROUP", ROAD, NO_GROUP),
-            do("CREATE_GROUP", ROAD, parent),
-            do("ALTER_GROUP", 0, child, NO_GROUP, named),
-            do("ADD_VEHICLE_GROUP", child, vehicle, False, NO_LIST),
-            do("SET_AUTOREPLACE", ALL_GROUP, engine, engine, False),
-            do("SET_GROUP_FLAG", parent, 0, True, True),  # Replace protection.
-            do("SET_AUTOREPLACE", parent, engine, engine, False),
-            do("ALTER_GROUP", 1, parent, child, "", expect=Failure(4157)),
-            do("SET_GROUP_LIVERY", parent, True, 4),
-            chain(vehicle, vehicle),
-        ]
-
-    return [
-        *group(0, 1),
-        do("DELETE_GROUP", 0),
-        chain(vehicle, vehicle),
-        *group(0, 1),
-    ]
-
-
-def listed() -> list[Step]:
-    """ "Create group" of a vehicle list: an invalid vehicle with the window's list."""
-    vehicles = (0, ROAD, 0, 0)  # VL_STANDARD
-
-    def add(
-        vehicle: int,
-        vli: tuple[int, ...],
-        flags: int = EXECUTE,
-        expect: int | Failure = 0,
-    ) -> Step:
-        arguments = (NEW_GROUP, vehicle, False, vli)
-        return do("ADD_VEHICLE_GROUP", *arguments, flags=flags, expect=expect)
-
-    return [
-        add(NO_VEHICLE, vehicles, flags=0),
-        # A network vehicle of 0xFFFFFFFF is not VehicleID::Invalid(): no list.
-        add(0xFFFFFFFF, vehicles, expect=Failure()),
-        add(NO_VEHICLE, (5, ROAD, 0, 0), expect=Failure()),  # VLT_END
-        chain(126, 126),
-        add(NO_VEHICLE, vehicles),
-        chain(126, 126),
-    ]
-
-
-def meta() -> list[Step]:
-    """Names and service intervals of one vehicle of each type."""
-    steps = []
-    for kind, vehicle in ((TRAIN, 8), (ROAD, 3), (SHIP, 2), (AIRCRAFT, 28)):
-        name = f"Transaction snowman \N{SNOWMAN} {kind}"
-
-        def rename(
-            text: str, flags: int, expect: int | Failure = 0, vehicle: int = vehicle
-        ) -> Step:
-            return do("RENAME_VEHICLE", vehicle, text, flags=flags, expect=expect)
-
-        def interval(
-            value: int, flags: int, expect: int | Failure = 0, vehicle: int = vehicle
-        ) -> Step:
-            return do(
-                "CHANGE_SERVICE_INT",
-                vehicle,
-                value,
-                value != 0 or flags == 0,
-                value != 0 or flags == 0,
-                flags=flags,
-                expect=expect,
+    subroutines: list[tuple[int, int | None]] = [(0x7E, 70), (0x7E, 71), (0x7E, 72)]
+    if feature == TRAINS:
+        # 80..87: 8 VSG_SCOPE_RELATIVE RandomizedSpriteGroups for all 8 selector bytes.
+        for offset, selector in enumerate(RELATIVE_SELECTORS):
+            actions.append(_relative_random(feature, 80 + offset, selector))
+        # 90: exact 40-case matrix (5 signed values in reg 0x100 x 8 relative selectors).
+        actions.append(
+            _reg_sweep_sub(
+                feature,
+                90,
+                (0x100, RELATIVE_OFFSETS),
+                [(0x7E, 80 + offset) for offset in range(len(RELATIVE_SELECTORS))],
             )
+        )
+        subroutines.append((0x7E, 90))
+    if feature in (TRAINS, ROADVEHICLES):
+        # 91: ground-only var 0x61 bounds sweep in reg 0x10F (params 0x5F and 0x40).
+        actions.append(
+            _reg_sweep_sub(
+                feature,
+                91,
+                (0x10F, VAR61_OFFSETS),
+                [(0x61, 0x5F), (0x61, 0x40)],
+                ((0x10E, 0),),
+            )
+        )
+        subroutines.append((0x7E, 91))
 
-        steps += [
-            rename(name, 0),
-            rename(name, EXECUTE),
-            rename(name, 0, Failure(3942)),
-            rename(name, commands.AUTOREPLACE),
-            rename("x" * 1000, 0, Failure()),
-            interval(0, 0, Failure()),
-            interval(50, 0),
-            interval(50, EXECUTE),
-        ]
-        if kind in (TRAIN, SHIP):  # The save keeps the others'.
-            steps += [rename("", EXECUTE), interval(0, EXECUTE)]
-    return steps
-
-
-# The road vehicle of `groups`, `listed` and `replaced`, which its save holds.
-PARKED = Fixture(
-    "opus-55-167-002", ROAD, 0, 3125, 139, 5332, 0, 126, ((126, 16),), 28, 5
-)
-
-
-class Case(NamedTuple):
-    save: str
-    steps: dict[str, list[Step]]
-    company: dict[str, int]  # Fields of the owner's record, patched into the save.
-    owner: int = 0
-
-
-def case(f: Fixture, *steps: Step) -> Case:
-    return Case(f.save, {"steps.txt": list(steps)}, {"money": 1_000_000_000}, f.owner)
-
-
-def drain(company: dict[str, int], *outcome: Step) -> Case:
-    """Running road vehicle 12, past its renewal age, enters its service depot
-    before the outcome is read on 2001-01-01."""
-    return Case(
-        "padhattan-ridge-2000",
-        {"steps.txt": [age(12), chain(12, 12)], "drained.txt": list(outcome)},
-        {"settings[0]/settings.engine_renew": 1, **company},
+    all_items = (
+        *COMMON_VARS,
+        *((var, None) for var in TYPE_VARS[feature]),
+        *subroutines,
     )
+    main_terms = [*_hash_terms(all_items), (UMOD, CONSTANT, 0, NUM_SETS)]
+    # First range 0xFFFFFFFF -> FAILED makes error_group distinct from all 0..NUM_SETS-1 outputs.
+    main_ranges = {0xFFFFFFFF: FAILED, **dict(enumerate(range(NUM_SETS)))}
+    actions.append(_dsg(feature, 100, adjusts(*main_terms), main_ranges, FAILED))
+    actions.append(sprite_binding(feature, list(locals_), [], 100))
+    if rotor_override:
+        actions.append(_dsg(feature, 101, adjusts(*main_terms), main_ranges, FAILED))
+        actions.append(sprite_binding(feature, list(locals_), [], 101, override=True))
+    return actions
 
 
-def cases() -> dict[str, Case]:
-    train, ship = FIXTURES.values()
-    return {
-        # Combine independent command sequences that share a fixture save and clear
-        # depot state between phases via DEPOT_SELL_ALL_VEHICLES.
-        "groups-replace": case(
-            PARKED, *groups(), *listed(), *replaced(PARKED, 127, 40)
-        ),
-        "train-transactions": case(
-            train,
-            *mass(train, 113522),
-            *built(train),
-            console(f"{LENGTH} 1"),
-            do("CLONE_VEHICLE", train.tile, train.vehicle, False, expect=TOO_LONG),
-            chain(33),
-            do("DEPOT_SELL_ALL_VEHICLES", train.tile, train.type, expect=-113522),
-            console(f"{LENGTH} 7"),
-            *refit(train, 4058),
-        ),
-        "ship-transactions": case(
-            ship,
-            *built(ship),
-            *replaced(ship, 24),
-            do(
-                "SELL_VEHICLE",
-                24,
-                False,
-                False,
-                NO_CLIENT,
-                expect=-30770,
-                company=ship.owner,
-            ),
-            *refit(ship, 4060),
-            do("START_STOP_VEHICLE", ship.vehicle, False, company=ship.owner),
-            do(
-                "SELL_VEHICLE",
-                ship.vehicle,
-                False,
-                False,
-                NO_CLIENT,
-                expect=-30770,
-                company=ship.owner,
-            ),
-            *mass(ship, 58625),
-        ),
-        "transaction-rail": case(train, *rail()),
-        "train-wagons": case(train, *wagons()),
-        # Renewed and left running (with meta rename/service-int checks on other vehicles),
-        # or restarted unrenewed with only the reserve.
-        "drain": Case(
-            "padhattan-ridge-2000",
-            {
-                "steps.txt": [*meta(), age(12), chain(12, 12)],
-                "drained.txt": [chain(12), chain(53, 53)],
-            },
-            {"settings[0]/settings.engine_renew": 1},
-        ),
-        "drain-cash": drain(
-            {"money": 100000},
-            chain(12, 12),
-        ),
-    }
+def resolver_grf() -> bytes:
+    """First-party v8 NewGRF profiling live vehicle variables and relative/parent scopes."""
+    actions: list[Sprite] = [
+        info(GRFID),
+        change(GLOBAL, 0, 6, [(0x09, b"PASSCOALMAILGOODSTELVALU")]),
+        change(GLOBAL, 0, 1, [(0x18, b"resolver/test\0")]),
+    ]
+    actions += _feature_groups(TRAINS, (15, 30))
+    actions += _feature_groups(ROADVEHICLES, (2,))
+    actions += _feature_groups(SHIPS, (4,))
+    actions += _feature_groups(AIRCRAFT, (38,), rotor_override=True)
+    return grf(actions, 2)
 
 
 def scenarios(soak: bool) -> list[Scenario]:
-    listing: list[Scenario] = [
+    save_2000 = str(ROOT / "migration/saves/padhattan-ridge-2000.sav")
+    return [
         {
-            "name": "fleet-" + mode,
+            "name": "fleet-drain",
             "kind": "save",
-            "save": str(ROOT / f"migration/saves/{item.save}.sav"),
-            "fleet": mode,
-            "command_steps": item.steps,
+            "save": save_2000,
+            "fleet": "drain",
             "short_checkpoint": True,
-            # The drain cases run past their outcome on 2001-01-01.
-            "ticks": 400 if mode.startswith("drain") else 74 if soak else 1,
-            "console": [
-                "command_steps steps.txt",
-                *(
-                    ["schedule on-next-calendar-month fleet-drain.scr"]
-                    if mode.startswith("drain")
-                    else []
-                ),
-                "unpause",
-            ],
-        }
-        for mode, item in cases().items()
-    ]
-    # A save with vehicles of all four types; resolver-reload runs capture_pair on
-    # both roles and checks all resolver invariants before reloading.
-    listing.append(
+            "ticks": 400,
+            "console": ["unpause"],
+        },
+        {
+            "name": "fleet-drain-cash",
+            "kind": "save",
+            "save": save_2000,
+            "fleet": "drain-cash",
+            "short_checkpoint": True,
+            "ticks": 400,
+            "console": ["unpause"],
+        },
         {
             "name": "fleet-resolver-reload",
             "kind": "save",
-            "save": str(ROOT / "migration/saves/padhattan-ridge-2000.sav"),
+            "save": save_2000,
             "fleet": "resolver-reload",
             "short_checkpoint": True,
             "ticks": 74 if soak else 1,
-            "console": ["fleet_scenario resolver", "unpause"],
-        }
-    )
-    return listing
+            "console": list(PROFILE_CONSOLE),
+            "settings": {"gui": {"newgrf_developer_tools": "true"}},
+        },
+    ]
 
 
 def install(scenario: Scenario, run_dir: Path) -> None:
-    commands.install(scenario, run_dir)
-    if scenario.get("fleet", "").startswith("drain"):
-        (run_dir / "fleet-drain.scr").write_text("command_steps drained.txt\n")
+    if scenario.get("fleet") == "resolver-reload":
+        newgrf_drawing.install_file(run_dir, GRF_NAME, resolver_grf())
 
 
-def adapter(build: Path, folder: Path, env: dict[str, str]) -> Path:
-    return console_adapter(
-        build,
-        folder,
-        env,
-        ADAPTER,
-        "fleet",
-        native_test_support=True,
-        # The candidate marks the screen in Rust, where the fixture asks for the mark.
-        wraps=()
-        if link_target(build) == "openttd-rust"
-        else (
-            "_Z20MarkWholeScreenDirtyv",
-            "_Z19CmdChangeServiceInt10EnumBitSetI13DoCommandFlagtLS0_16EE6PoolIDIj12VehicleIDTagLj1044480ELj1048575EEtbb",
-        ),
-    )
+def _train_random_state(save: Path) -> dict[int, list[int]]:
+    vehs = core.rows(save, "VEHS")
+    return {
+        vid: [
+            vehs[vid]["train[0]/common[0]/random_bits"],
+            vehs[vid]["train[0]/common[0]/waiting_triggers"],
+        ]
+        for vid in (8, 9, 10)
+    }
 
 
-def command_input(scenario: Scenario, folder: Path) -> tuple[Path, dict[str, Any]]:
-    """The scenario's save with its case's money and renewal setting."""
-    source, record = core.normalize(Path(scenario["save"]), folder)
-    item = cases()[scenario["fleet"]]
-    if not item.company:
-        return source, record
+def _resolver_profile_calls(run_dir: Path, label: str) -> list[dict[str, str]]:
+    files = newgrf_sets.profile_files(run_dir)
+    if len(files) != 1:
+        raise RuntimeError(
+            f"{label}: expected 1 NewGRF profile CSV, got {sorted(files)}"
+        )
+    rows = next(iter(files.values()))
+    calls = newgrf_sets.profile_calls(rows)
+    seen = {(row["Feature"], row["Item"]) for row in calls if int(row["Result"]) > 0}
+    missing = [pair for pair in EXPECTED_ITEMS if pair not in seen]
+    if missing:
+        raise RuntimeError(
+            f"{label}: profile missing resolved items {missing}; got {sorted(seen)}"
+        )
+    heli_sprites = {
+        row["Sprite"]
+        for row in calls
+        if (row["Feature"], row["Item"]) == ("0x3", "38") and int(row["Result"]) > 0
+    }
+    if len(heli_sprites) < 2:
+        raise RuntimeError(
+            f"{label}: helicopter (0x3, 38) missing rotor WO_SELF override lookup ({heli_sprites})"
+        )
+    if not any(int(row["Depth"]) > 0 for row in calls):
+        raise RuntimeError(f"{label}: profile recorded no nested 0x7E subroutine calls")
+    return calls
+
+
+def _prepare_drain(scenario: Scenario, folder: Path, result: core.Result) -> Scenario:
+    source, record = core.normalize(Path(scenario["save"]), folder / "normalized")
     prepared = folder / "fleet-input.sav"
-    record["company"] = core.patch(
-        source, prepared, {"PLYR": {item.owner: item.company}}
+    mode = scenario["fleet"]
+    company: dict[str, Any] = {"settings[0]/settings.engine_renew": 1}
+    vehicles: dict[int, dict[str, Any]] = {
+        12: {"roadveh[0]/common[0]/age": 5856},  # max_age (5490) + 366.
+    }
+    if mode == "drain":
+        # Preserve existing bits (0x109), set ServiceIntervalIsCustom | ServiceIntervalIsPercent,
+        # and lower starting reliability below 50% of max so percentage servicing advances
+        # date_of_last_service while calendar servicing (50 days) would leave it unchanged.
+        vehicles[3] = {
+            "roadveh[0]/common[0]/service_interval": 50,
+            "roadveh[0]/common[0]/vehicle_flags": 265 | 0x300,
+            "roadveh[0]/common[0]/reliability": 26000,
+        }
+    else:
+        company["money"] = 100_000
+    record["patch"] = core.patch(
+        source, prepared, {"PLYR": {0: company}, "VEHS": vehicles}
     )
-    return prepared, record
+    if mode == "drain":
+        named = savegame.set_texts(
+            prepared.read_bytes(), "VEHS", "/common[0]/name", {12: "Fleet Drain"}
+        )
+        prepared.write_bytes(named)
+        core.findings(result)["veh3_initial_service_date"] = core.rows(
+            prepared, "VEHS"
+        )[3]["roadveh[0]/common[0]/date_of_last_service"]
+    core.findings(result)["fleet_input"] = record
+    return {**scenario, "save": str(prepared)}
+
+
+def _prepare_resolver(
+    scenario: Scenario, job: core.Job, folder: Path, result: core.Result
+) -> Scenario:
+    source, record = core.normalize(Path(scenario["save"]), folder / "normalized")
+    patched = folder / "resolver-patched.sav"
+    vehs_patch = {
+        vid: {f"{kind}[0]/common[0]/spritenum": CUSTOM_VEHICLE_SPRITENUM}
+        for vid, kind in RESOLVER_VEHICLES.items()
+    }
+    record["spritenum_patch"] = core.patch(source, patched, {"VEHS": vehs_patch})
+    grf_bytes = resolver_grf()
+    grf_row = savegame.NewGRFRow(GRF_NAME, GRFID, md5sum(grf_bytes))
+    prepared = folder / "resolver-input.sav"
+    prepared.write_bytes(savegame.set_newgrfs(patched.read_bytes(), [grf_row]))
+    initial = _train_random_state(prepared)
+    if not all(bits and trig for bits, trig in initial.values()):
+        raise RuntimeError(f"resolver input has empty random/trigger state: {initial}")
+    core.findings(result)["fleet_input"] = record
+
+    capture: Scenario = {**scenario, "save": str(prepared), "ticks": 1}
+    runs = job.capture_pair(capture, job.binaries, folder / "capture")
+    saves: dict[str, Path] = {}
+    calls: dict[str, list[dict[str, str]]] = {}
+    for role, run in runs.items():
+        if run["exit"] or not run["snapshots"]:
+            raise RuntimeError(f"resolver reload capture failed ({role})")
+        saves[role] = run["snapshots"][-1]
+        if _train_random_state(saves[role]) != initial:
+            raise RuntimeError(
+                f"capture/{role}: reload_newgrfs altered random_bits/waiting_triggers"
+            )
+        calls[role] = _resolver_profile_calls(Path(run["dir"]), f"capture/{role}")
+    differences = core.compare_pair(saves, limit=20, stats=result["stats"])
+    if differences or calls["reference"] != calls["candidate"]:
+        result["differences"].extend(differences)
+        raise RuntimeError(
+            "resolver reload capture differs"
+            + (
+                ""
+                if calls["reference"] == calls["candidate"]
+                else f": {core.first_difference(calls['reference'], calls['candidate'])}"
+            )
+        )
+    core.findings(result)["resolver_saved"] = initial
+    core.findings(result)["resolver_capture_calls"] = len(calls["reference"])
+    return {
+        **scenario,
+        "save": str(saves["reference"]),
+        "role_inputs": {role: {"save": str(save)} for role, save in saves.items()},
+    }
 
 
 def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
     if "fleet" not in scenario:
         return scenario
     folder = job.out / scenario["name"] / "input"
-    if "command_steps" in scenario:
-        source, record = command_input(scenario, folder / "normalized")
-        core.findings(result)["fleet_input"] = record
-        executables = job.prepared_console("commands", commands.adapter, folder)
-        return {**scenario, "save": str(source), "executables": executables}
-    source, record = core.normalize(Path(scenario["save"]), folder / "normalized")
-    core.findings(result)["fleet_input"] = record
-    executables = job.prepared_console("fleet", adapter, folder)
-    scenario = {**scenario, "save": str(source), "executables": executables}
-    capture: Scenario = {**scenario, "ticks": 1}
-    runs = job.capture_pair(capture, executables, folder)
-    saves: dict[str, Path] = {}
-    saved: dict[str, list[Any]] = {}
-    for role, run in runs.items():
-        if run["exit"] or not run["snapshots"]:
-            raise RuntimeError("resolver reload capture failed")
-        check_resolver(run, "capture", role, result)
-        saves[role] = run["snapshots"][-1]
-        index = next(
-            int(line.split()[2])
-            for line in run["log"]
-            if line.startswith("FLEET resolver-persist ")
-        )
-        fields = core.rows(saves[role])[index]
-        saved[role] = [
-            index,
-            fields["train[0]/common[0]/random_bits"],
-            fields["train[0]/common[0]/waiting_triggers"],
-        ]
-        if not all(saved[role][1:]):
-            raise RuntimeError("resolver save has empty random/trigger state")
-    differences = core.compare_pair(saves, limit=20, stats=result["stats"])
-    if differences or resolver_lines(runs["reference"]) != resolver_lines(
-        runs["candidate"]
-    ):
-        result["differences"].extend(differences)
-        raise RuntimeError("resolver reload capture differs")
-    core.findings(result)["resolver_saved"] = saved
-    return {
-        **scenario,
-        "role_inputs": {role: {"save": str(save)} for role, save in saves.items()},
-        "console": ["fleet_scenario resolver-inspect", "unpause"],
-    }
+    if scenario["fleet"] == "resolver-reload":
+        return _prepare_resolver(scenario, job, folder, result)
+    return _prepare_drain(scenario, folder, result)
 
 
-def resolver_lines(run: core.Run, name: str = "") -> list[str]:
-    return [line for line in run["log"] if line.startswith(f"FLEET resolver-{name}")]
-
-
-def check_resolver(run: core.Run, mode: str, role: str, result: core.Result) -> None:
-    """Every probe ran, over all four vehicle types and all 40 relative scopes."""
-    problems = [
-        f"missing {line}"
-        for line in (
-            "FLEET resolver-reinstalled true true",
-            "FLEET resolver-checkpoint complete",
-        )
-        if line not in run["log"]
+def _check_drain(
+    final: Path, mode: core.Mode, role: core.Role, result: core.Result
+) -> None:
+    vehs = core.rows(final, "VEHS")
+    renewed_matches = [
+        (vid, row)
+        for vid, row in vehs.items()
+        if row["type"] == 1 and row.get("roadveh[0]/common[0]/name") == "Fleet Drain"
     ]
-    probes = [line.split() for line in resolver_lines(run, "variables ")]
-    if [(probe[2], probe[4]) for probe in probes] != [
-        (str(kind), "169") for kind in (TRAIN, ROAD, SHIP, AIRCRAFT)
-    ]:
-        problems.append("incomplete resolver variables")
-    for name, least in (("relative-matrix", 40), ("aircraft", 512)):
-        rows = [line.split() for line in resolver_lines(run, f"{name} ")]
-        if len(rows) != 1 or int(rows[0][2]) < least:
-            problems.append(f"incomplete resolver {name}")
-    reload = resolver_lines(run, "grf-reload ")
-    if len(reload) != 1 or not reload[0].startswith(
-        "FLEET resolver-grf-reload true true true "
+    if 12 in vehs or len(renewed_matches) != 1:
+        result["problems"].append(
+            f"{mode}/{role}: VEHS[12] did not autorenew with copied name 'Fleet Drain' "
+            f"(12_present={12 in vehs}, matches={[vid for vid, _ in renewed_matches]})"
+        )
+        return
+    _, renewed = renewed_matches[0]
+    if (
+        renewed["roadveh[0]/common[0]/cargo_type"] != 5
+        or sum(renewed["roadveh[0]/common[0]/cargo.action_counts"]) != 16
     ):
-        problems.append("a native reload lost random bits or triggers")
-    result["problems"].extend(f"{mode}/{role}: {problem}" for problem in problems)
+        result["problems"].append(
+            f"{mode}/{role}: renewed 'Fleet Drain' did not inherit 16 cargo units of type 5"
+        )
+    serviced = vehs[3]
+    initial_service_date = core.findings(result)["veh3_initial_service_date"]
+    if (
+        serviced["roadveh[0]/common[0]/service_interval"] != 50
+        or (serviced["roadveh[0]/common[0]/vehicle_flags"] & 0x300) != 0x300
+        or serviced["roadveh[0]/common[0]/date_of_last_service"] <= initial_service_date
+    ):
+        result["problems"].append(
+            f"{mode}/{role}: VEHS[3] did not trigger percentage servicing "
+            f"(date_of_last_service={serviced['roadveh[0]/common[0]/date_of_last_service']}, "
+            f"initial={initial_service_date})"
+        )
+
+
+def _check_resolver(
+    run: core.Run, final: Path, mode: core.Mode, role: core.Role, result: core.Result
+) -> None:
+    initial = core.findings(result)["resolver_saved"]
+    if _train_random_state(final) != initial:
+        result["problems"].append(
+            f"{mode}/{role}: resolver saved random_bits/waiting_triggers changed"
+        )
+    calls = _resolver_profile_calls(Path(run["dir"]), f"{mode}/{role}")
+    core.findings(result)[f"{mode}_{role}_resolver_calls"] = len(calls)
+    if role == "reference":
+        _reference_calls[mode] = calls
+        return
+    expected = _reference_calls.pop(mode)
+    if calls != expected:
+        result["problems"].append(
+            f"{mode}: resolver profile calls differ: {core.first_difference(expected, calls)}"
+        )
 
 
 def check(
@@ -688,17 +560,15 @@ def check(
 ) -> None:
     if "fleet" not in scenario or run["exit"] or not run["snapshots"]:
         return
-    if "command_steps" in scenario:
-        commands.check_steps(scenario, run, mode, role, result)
-    else:
-        saved = map(str, core.findings(result)["resolver_saved"][role])
-        if f"FLEET resolver-saved {' '.join(saved)}" not in run["log"]:
+    final = run["snapshots"][-1]
+    fleet_mode = scenario["fleet"]
+    if fleet_mode == "drain":
+        _check_drain(final, mode, role, result)
+    elif fleet_mode == "drain-cash":
+        vehs = core.rows(final, "VEHS")
+        if 12 not in vehs or 53 in vehs:
             result["problems"].append(
-                f"{mode}/{role}: resolver saved random/trigger state changed"
+                f"{mode}/{role}: VEHS[12] renewed despite engine_renew_money reserve"
             )
-        if [row.split()[4] for row in resolver_lines(run, "variables ")] != ["169"]:
-            result["problems"].append(f"{mode}/{role}: incomplete resolver variables")
-    if scenario["fleet"] in BRANCHES:
-        core.findings(result)[f"{mode}_{role}_branches"] = branch_witnesses(
-            scenario, run, role, "vehicle_transactions", BRANCHES[scenario["fleet"]]
-        )
+    else:
+        _check_resolver(run, final, mode, role, result)

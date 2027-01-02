@@ -500,7 +500,7 @@ impl DirtyBlocks {
 }
 
 /// The rectangle for repaint, which is left as [`draw_dirty_blocks`] does; the blocks stay marked.
-#[cfg(any(test, feature = "native-test-support"))]
+#[cfg(test)]
 pub(crate) fn take_invalid_rect() -> Rect {
     let empty = empty_invalid_rect();
     with_dirty_blocks(|dirty| std::mem::replace(&mut dirty.invalid_rect, empty))
@@ -508,7 +508,7 @@ pub(crate) fn take_invalid_rect() -> Rect {
 
 /// Whether the whole screen was marked since the last call. The rectangle for repaint is left as
 /// [`draw_dirty_blocks`] does, and the blocks stay marked.
-#[cfg(any(test, feature = "native-test-support"))]
+#[cfg(test)]
 pub(crate) fn take_whole_screen_dirty() -> bool {
     let marked = take_invalid_rect();
     let (right, bottom) = screen_size();

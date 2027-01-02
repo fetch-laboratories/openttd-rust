@@ -307,7 +307,6 @@ fn cmd_clone_vehicle(
                     if !moved {
                         /* The train can't be joined to make the same consist as the original.
                          * Sell what we already made (clean up) and return an error.           */
-                        crate::witness::hit(crate::witness::VT_CLONE_JOIN_SELL);
                         // A train car follows its front engine, which set `w_front`.
                         let w_front =
                             w_front.unwrap_or_else(|| crate::services_assert::not_reached());

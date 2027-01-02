@@ -163,12 +163,6 @@ pub unsafe extern "C" fn openttd_test_client_catches_up(
     server::delete(cs);
 }
 
-/// Whether the whole screen was marked for repaint since the last call.
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_test_take_whole_screen_dirty() -> u8 {
-    crate::gfx_func::screen::take_whole_screen_dirty().into()
-}
-
 /// `MockGfxLoadSprites`: every sprite of the base set and its extra sprites, as an empty image.
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_test_load_mock_sprites() {

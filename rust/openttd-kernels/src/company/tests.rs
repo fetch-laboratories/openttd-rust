@@ -3011,4 +3011,27 @@ mod cash_error_tests {
         assert_eq!(got.tree_limit, 4 << 16);
         assert_eq!(got.build_object_limit, 5 << 16);
     }
+
+    #[test]
+    fn allow_list_ctrl_guard_accepts_only_64_byte_add_and_remove() {
+        use crate::company::is_valid_allow_list_ctrl;
+        use crate::company_type::CompanyAllowListCtrlAction as A;
+
+        let actions = [
+            A::CALCA_ADD,
+            A::CALCA_REMOVE,
+            A::CALCA_END,
+            A::from_underlying(255),
+        ];
+        for key_len in [0_usize, 63, 64, 65] {
+            for action in actions {
+                let expected = key_len == 64 && matches!(action, A::CALCA_ADD | A::CALCA_REMOVE);
+                assert_eq!(
+                    is_valid_allow_list_ctrl(action, key_len),
+                    expected,
+                    "len={key_len} action={action:?}"
+                );
+            }
+        }
+    }
 }

@@ -130,3 +130,14 @@ fn the_refit_cost_asks_with_or_without_a_vehicle() {
     }
     crate::economy_func::tests::set_price(Price::PR_BUILD_VEHICLE_WAGON, earlier);
 }
+
+#[test]
+fn refit_cargo_valid_rejects_num_cargo_and_above() {
+    assert!(refit_cargo_valid(CargoType::from_base(0)));
+    assert!(refit_cargo_valid(CargoType::from_base(
+        CargoType::NUM_CARGO.base() - 1
+    )));
+    assert!(!refit_cargo_valid(CargoType::NUM_CARGO));
+    assert!(!refit_cargo_valid(CargoType::CARGO_AUTO_REFIT));
+    assert!(!refit_cargo_valid(CargoType::INVALID_CARGO));
+}

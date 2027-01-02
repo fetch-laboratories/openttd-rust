@@ -191,18 +191,6 @@ void VehicleEnterDepot(Vehicle *v)
 	openttd_rust_visit_enter_depot(RustVehicle(v), &GetRustVehicleVisits());
 }
 
-/**
- * Determines the #LiveryScheme for a vehicle.
- * @param engine_type Engine of the vehicle.
- * @param parent_engine_type Engine of the front vehicle, #EngineID::Invalid() if vehicle is at front itself.
- * @param v the vehicle, \c nullptr if in purchase list etc.
- * @return livery scheme to use.
- */
-LiveryScheme GetEngineLiveryScheme(EngineID engine_type, EngineID parent_engine_type, const Vehicle *v)
-{
-	return openttd_rust_engine_livery_scheme(&GetRustCompanyIdentityServices(), engine_type.base(), parent_engine_type.base(), RustVehicle(const_cast<Vehicle *>(v)));
-}
-
 void Vehicle::DeleteUnreachedImplicitOrders()
 {
 	openttd_rust_delete_implicit(this->record);

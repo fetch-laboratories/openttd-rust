@@ -63,6 +63,8 @@ AUTHORIZED_SECRET = bytes.fromhex(multiplayer.AUTH_SECRET)
 AUTHORIZED_KEY = multiplayer.AUTH_PUBLIC
 UNREGISTERED_SECRET = bytes(range(1, 33))
 RCON_KEY = "CD" * 32
+COMPANY_KEY_UPPER = "A" * 64
+COMPANY_KEY_NONHEX = "z" * 64
 MAX_ADMINS = 16
 MONTH_SCRIPT = "client_month.scr"
 CLIENT_CHAT, SELF_NAME = "client574", "Self574"
@@ -116,6 +118,7 @@ class Observation(TypedDict):
     debug: dict[str, list[str]]
     chat: list[str]
     client_commands: list[str]
+    allow_list: list[str]
 
 
 def text(*parts: str) -> bytes:
@@ -678,7 +681,7 @@ def session_steps(
     polls = poll(run, events, client_id)
     rcon_console(run)
     server_commands(run)
-    authorized_keys(run)
+    authorized_keys(run, events)
     chat(run, events, client_id)
     game_script(run, events)
     client_moves(run, events, client_id)
@@ -832,9 +835,12 @@ def server_commands(run: Session) -> None:
     run.record("server-commands")
 
 
-def authorized_keys(run: Session) -> None:
+def authorized_keys(run: Session, events: Admin) -> None:
     """A key is added to a settings list, refused in the other case, listed, removed
-    in the other case, and refused again."""
+    in the other case, and refused again; then company:1's allow_list exercises live
+    CMD_COMPANY_ALLOW_LIST_CTRL (add, case-insensitive duplicate refusal, nonhex add,
+    case-insensitive remove, missing remove refusal, re-add) delimited per phase with
+    `run.record`, and saved to `allowlist.sav` before company deletion."""
     lower, upper = RCON_KEY.lower(), RCON_KEY
     for command in (
         f"add rcon {upper}",
@@ -846,6 +852,34 @@ def authorized_keys(run: Session) -> None:
     ):
         run.rcon(f"authorized_key {command}")
     run.record("authorized-keys")
+
+    company_upper, company_lower = COMPANY_KEY_UPPER, COMPANY_KEY_UPPER.lower()
+    run.rcon(f"authorized_key add company:1 {company_upper}")
+    events.expect(CMD_LOGGING)
+    run.sync()
+    run.rcon("authorized_key list company:1")
+    run.record("company-allow-add")
+
+    run.rcon(f"authorized_key add company:1 {company_lower}")
+    run.rcon(f"authorized_key add company:1 {COMPANY_KEY_NONHEX}")
+    events.expect(CMD_LOGGING)
+    run.sync()
+    run.rcon("authorized_key list company:1")
+    run.record("company-allow-dup")
+
+    run.rcon(f"authorized_key remove company:1 {company_lower}")
+    events.expect(CMD_LOGGING)
+    run.sync()
+    run.rcon("authorized_key list company:1")
+    run.record("company-allow-remove")
+
+    run.rcon(f"authorized_key remove company:1 {company_upper}")
+    run.rcon(f"authorized_key add company:1 {company_upper}")
+    events.expect(CMD_LOGGING)
+    run.sync()
+    run.rcon("authorized_key list company:1")
+    run.rcon("save allowlist")
+    run.record("company-allow-restore")
 
 
 def chat(run: Session, events: Admin, client_id: int) -> None:
@@ -1106,6 +1140,18 @@ def close(admins: list[Admin]) -> None:
         admin.sock.close()
 
 
+def saved_allow_list(folder: Path) -> list[str]:
+    """Company 0's saved `PLYR.allow_list` entries from `allowlist.sav`."""
+    saves = sorted(folder.rglob("allowlist.sav"))
+    if len(saves) != 1:
+        raise RuntimeError(f"server: expected 1 allowlist.sav, found {len(saves)}")
+    return [
+        str(value)
+        for field_name, value in core.rows(saves[0], "PLYR")[0].items()
+        if field_name.startswith("allow_list[")
+    ]
+
+
 def session(
     binary: Path, folder: Path, timeout: int, env: dict[str, str]
 ) -> Observation:
@@ -1150,6 +1196,7 @@ def session(
         "debug": run.debug,
         "chat": chat_log(folder / "client"),
         "client_commands": run.client_commands,
+        "allow_list": saved_allow_list(folder / "server"),
     }
 
 
@@ -1233,6 +1280,10 @@ REQUIRED: dict[str, tuple[str, ...]] = {
     "server-commands": ("monitor:120*101", "monitor:125*9"),
     # A reply per add, remove and refusal, two lists' titles and one key.
     "authorized-keys": ("monitor:120*7", "monitor:125*6"),
+    "company-allow-add": ("monitor:120*4", "monitor:125*2", "events:127"),
+    "company-allow-dup": ("monitor:120*6", "monitor:125*3", "events:127"),
+    "company-allow-remove": ("monitor:120*4", "monitor:125*2", "events:127"),
+    "company-allow-restore": ("monitor:120*8", "monitor:125*4", "events:127"),
     "chat": ("events:119",),
     "chat-refused": (
         "chat-refused:103",
@@ -1424,6 +1475,12 @@ def missing(observed: Observation) -> list[str]:
     absent += [f"client chat: {chat}" for chat in CHATS if chat not in log]
     if not observed["client_commands"]:
         absent.append("client commands: none")
+    expected_allow_list = [AUTHORIZED_KEY, COMPANY_KEY_NONHEX, COMPANY_KEY_UPPER]
+    if observed["allow_list"] != expected_allow_list:
+        absent.append(
+            f"allowlist.sav PLYR[0].allow_list: got {observed['allow_list']!r}, "
+            f"expected {expected_allow_list!r}"
+        )
     return absent
 
 
@@ -1452,6 +1509,11 @@ def compare(observations: dict[str, Observation]) -> None:
             reference["client_commands"], candidate["client_commands"]
         )
         raise RuntimeError(f"the client's command packets differ: {first}")
+    if reference["allow_list"] != candidate["allow_list"]:
+        raise RuntimeError(
+            f"allowlist.sav PLYR[0].allow_list differs: "
+            f"{reference['allow_list']!r} != {candidate['allow_list']!r}"
+        )
 
 
 def scenarios(soak: bool) -> list[Scenario]:

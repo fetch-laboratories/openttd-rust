@@ -31,64 +31,45 @@ impl FaceVarType {
     pub const Toggle: Self = Self(2);
 }
 
-crate::abi::shared_records! {
-    fn abi_record;
-    /// The `std::pair<uint64_t, uint64_t>` alternative of a toggle variable's `data`.
-    #[derive(Clone, Copy, Debug)]
-    "OpenTTDFaceVarToggle" ["company_face"] => pub struct FaceVarToggle {
-        /// The variables a cleared toggle bit makes inactive.
-        pub off: u64,
-        /// The variables a set toggle bit makes inactive.
-        pub on: u64,
-    }
-    /// `FaceVar::data`: a member for each alternative of the original's variant, of which the
-    /// variable's `type` selects one; the others are zero.
-    #[derive(Clone, Copy, Debug)]
-    "OpenTTDFaceVarData" ["company_face"] => pub struct FaceVarData {
-        /// `FaceVarType::Sprite`: the first sprite.
-        pub first_sprite: SpriteID => "SpriteID",
-        /// `FaceVarType::Palette`: the variables the palette affects.
-        pub affected_vars: u64,
-        /// `FaceVarType::Toggle`: the variables the toggle makes inactive.
-        pub toggle: FaceVarToggle,
-    }
-    /// Information about the valid values of `CompanyManagerFace` bitgroups as well as the
-    /// sprites to draw.
-    #[derive(Clone, Copy, Debug)]
-    "FaceVar" ["company_face"] => pub struct FaceVar {
-        /// Which alternative of `data` the variable uses.
-        pub r#type: FaceVarType => "FaceVarType",
-        /// Position in UI.
-        pub position: u8,
-        /// Offset in bits into the `CompanyManagerFace`.
-        pub offset: u8,
-        /// Number of bits used in the `CompanyManagerFace`.
-        pub length: u8,
-        /// The number of valid values.
-        pub valid_values: u8,
-        /// The sprite, palette or toggle data.
-        pub data: FaceVarData,
-        /// Name of the variable in the UI, `STR_NULL` for one it does not show.
-        pub name: StringID => "StringID",
-    }
-    /// `FaceVars`, a `std::span<const FaceVar>` of a style in the constant table.
-    #[derive(Clone, Copy, Debug)]
-    "OpenTTDFaceVars" ["company_face"] => pub struct FaceVars {
-        /// The first variable.
-        pub data: *const FaceVar,
-        /// The number of variables.
-        pub size: usize,
-    }
+/// The `std::pair<uint64_t, uint64_t>` alternative of a toggle variable's `data`.
+#[derive(Clone, Copy, Debug)]
+pub struct FaceVarToggle {
+    /// The variables a cleared toggle bit makes inactive.
+    pub off: u64,
+    /// The variables a set toggle bit makes inactive.
+    pub on: u64,
 }
 
-impl FaceVars {
-    /// The span over `vars`.
-    fn of(vars: &'static [FaceVar]) -> Self {
-        Self {
-            data: vars.as_ptr(),
-            size: vars.len(),
-        }
-    }
+/// `FaceVar::data`: a member for each alternative of the original's variant, of which the
+/// variable's `type` selects one; the others are zero.
+#[derive(Clone, Copy, Debug)]
+pub struct FaceVarData {
+    /// `FaceVarType::Sprite`: the first sprite.
+    pub first_sprite: SpriteID,
+    /// `FaceVarType::Palette`: the variables the palette affects.
+    pub affected_vars: u64,
+    /// `FaceVarType::Toggle`: the variables the toggle makes inactive.
+    pub toggle: FaceVarToggle,
+}
+
+/// Information about the valid values of `CompanyManagerFace` bitgroups as well as the
+/// sprites to draw.
+#[derive(Clone, Copy, Debug)]
+pub struct FaceVar {
+    /// Which alternative of `data` the variable uses.
+    pub r#type: FaceVarType,
+    /// Position in UI.
+    pub position: u8,
+    /// Offset in bits into the `CompanyManagerFace`.
+    pub offset: u8,
+    /// Number of bits used in the `CompanyManagerFace`.
+    pub length: u8,
+    /// The number of valid values.
+    pub valid_values: u8,
+    /// The sprite, palette or toggle data.
+    pub data: FaceVarData,
+    /// Name of the variable in the UI, `STR_NULL` for one it does not show.
+    pub name: StringID,
 }
 
 /// A face style's label and variables.
@@ -365,30 +346,6 @@ pub fn parse_company_manager_face_code(str: &[u8]) -> Option<CompanyManagerFace>
     cmf.bits = mask_company_manager_face_bits(&cmf, vars);
 
     Some(cmf)
-}
-
-/// `GetNumCompanyManagerFaceStyles`.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
-pub extern "C" fn openttd_rust_face_count() -> u32 {
-    get_num_company_manager_face_styles()
-}
-
-/// `GetCompanyManagerFaceVars`.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
-pub extern "C" fn openttd_rust_face_vars(style: u32) -> FaceVars {
-    FaceVars::of(get_company_manager_face_vars(style))
-}
-
-/// `RandomiseCompanyManagerFace`.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
-pub extern "C" fn openttd_rust_face_random(
-    cmf: &mut CompanyManagerFace,
-    randomizer: &mut Randomizer,
-) {
-    randomise_company_manager_face(cmf, randomizer);
 }
 
 #[cfg(test)]

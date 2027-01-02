@@ -9460,13 +9460,42 @@ industry_list = CTRL+SHIFT+J
             click("orders: refit there", 185, 354),
             click("train refit: choose the goods", 120, 373),
             click("train refit: refit to them", 127, 463),
+            key("close the train windows", "shift+delete"),
+            at_tile(
+                click("main view: open road depot with loaded vehicle 60", 320, 240),
+                41,
+                11,
+            ),
+            click("road depot: open loaded vehicle 60 view", 46, 46),
+            click("vehicle 60: open refit window", 582, 65),
+            click("vehicle 60 refit: choose passengers", 468, 97),
+            click("vehicle 60 refit: choose passengers subtype 1 (cap 2)", 468, 125),
+            click("vehicle 60 refit: refit to truncate 4 -> 2 passengers", 468, 231),
         ),
         ("CmdRefitVehicle", "CmdOrderRefit"),
         save=newgrf_drawing.SAVE,
         newgrf_lookups=True,
         settings={"gui": {"newgrf_developer_tools": "true"}},
         files=CLEAR_CONSOLE,
-        changes=PAUSED,
+        changes={
+            **PAUSED,
+            "VEHS": {
+                60: {
+                    **vehicle_fields(
+                        "roadveh",
+                        tile=1449,
+                        x_pos=41 * 16 + 8,
+                        y_pos=11 * 16 + 8,
+                        z_pos=48,
+                        vehstatus=1 | STOPPED | 8,
+                        cur_speed=0,
+                    ),
+                    "roadveh[0]/state": 0xFE,
+                    "roadveh[0]/common[0]/engine_type": 154,
+                },
+            },
+        },
+        check_save=lambda path: _check_refit_orders_truncation(path),
     ),
     # What each button of a vehicle on its way does, with Ctrl too.
     "gui-vehicle-view": Script(
@@ -10345,6 +10374,335 @@ industry_list = CTRL+SHIFT+J
         save=ROOT / "migration/saves/own-scripts-april.sav",
         files=CLEAR_CONSOLE,
         changed_by=played_by(0),
+    ),
+    # Rail, clone, wagon-removal, free-unit autoreplace and ship depot transactions
+    # (retiring fleet-{train-transactions,transaction-rail,train-wagons,ship-transactions}).
+    "gui-depot-transactions": Script(
+        "32bpp-optimized",
+        (
+            # Phase 1: free wagon join (VT_RAIL_WAGON_JOIN), free-wagon normalize
+            # (VT_RAIL_NORMALIZE), multihead build (VT_RAIL_MULTIHEAD), and dual-head
+            # rear-part transfer across consist split (VT_RAIL_DUAL_HEADS).
+            at_tile(click("main view: open rail depot (53, 36)", 320, 240), 53, 36),
+            together(
+                "rail depot: stick depot and open sticky new rail vehicles",
+                click("", 355, 30),  # stick DepotWindow 4661
+                click("", 76, 161),  # open BuildVehicleWindow 4661
+                click("", 599, 30),  # stick BuildVehicleWindow 4661
+            ),
+            together(
+                "new rail: buy two free passenger wagons (wagon join)",
+                click("", 484, 70),
+                key("", "ctrl+u"),
+                text("", "Passenger Carriage"),
+                click("", 477, 86),
+                click("", 423, 272),
+                click("", 423, 272),
+            ),
+            together(
+                "new rail: buy SH/Hendry to claim free wagons (normalize)",
+                click("", 484, 70),
+                key("", "ctrl+u"),
+                text("", "SH/Hendry"),
+                click("", 477, 86),
+                click("", 423, 272),
+                key("", "delete"),  # close train view
+            ),
+            together(
+                "new rail: buy dual-headed Dash and a wagon (multihead)",
+                click("", 484, 70),
+                key("", "ctrl+u"),
+                text("", "Dash"),
+                click("", 477, 86),
+                click("", 423, 272),
+                key("", "delete"),  # close Dash view
+                click("", 484, 70),
+                key("", "ctrl+u"),
+                text("", "Passenger Carriage"),
+                click("", 477, 86),
+                click("", 423, 272),  # free wagon on row 2
+            ),
+            # Drop free wagon onto Dash rear head (x=71, y=63) -> inserts between front and rear.
+            drag(
+                "rail depot: insert wagon between Dash dual heads",
+                (71, 80),
+                (71, 63),
+            ),
+            # Drag Dash front head to empty row 2 -> rear head leaves wagon behind (dual heads).
+            drag(
+                "rail depot: move Dash front head to empty row (rear follows)",
+                (42, 63),
+                (100, 80),
+            ),
+            together(
+                "rail depot: sell all before phase 2",
+                click("", 337, 121),
+                key("", "return"),
+            ),
+            # Phase 2: real schedule on Kirby, front trashed + head transfer (preserving
+            # schedule onto SH/Hendry), new front, length-limit move/sell/clone restores,
+            # and front-engine sell transfer (preserving schedule back onto Kirby).
+            together(
+                "new rail: buy Kirby for scheduled consist",
+                click("", 484, 70),
+                key("", "ctrl+u"),
+                text("", "Kirby"),
+                click("", 477, 86),
+                click("", 423, 272),  # Row 0: [0] + opens VehicleViewWindow
+            ),
+            together(
+                "Kirby orders: open orders and press Go To",
+                click("", 241, 247),
+                key("", "g"),
+            ),
+            at_tile(
+                click("Kirby orders: add station New Drindingville Halt", 320, 368),
+                42,
+                33,
+            ),
+            key("close Kirby orders and view windows", "delete"),
+            together(
+                "new rail: buy SH/Hendry and two wagons",
+                click("", 484, 70),
+                key("", "ctrl+u"),
+                text("", "SH/Hendry"),
+                click("", 477, 86),
+                click("", 423, 272),  # Row 1: [13]
+                key("", "delete"),
+                click("", 484, 70),
+                key("", "ctrl+u"),
+                text("", "Passenger Carriage"),
+                click("", 477, 86),
+                click("", 423, 272),  # Row 2: free [27]
+                click("", 423, 272),  # Row 2: free [27, 27]
+            ),
+            drag("rail depot: attach SH/Hendry behind Kirby", (42, 63), (100, 46)),
+            drag(
+                "rail depot: attach first free wagon behind [Kirby, SH/Hendry]",
+                (71, 63),
+                (129, 46),
+            ),
+            # Move front Kirby behind [SH/Hendry, wagon] -> SH/Hendry promoted with Kirby's schedule.
+            drag(
+                "rail depot: move front Kirby behind wagon (front trashed + head transfer)",
+                (42, 46),
+                (158, 46),
+            ),
+            # Open promoted SH/Hendry's orders window to observe the inherited station order on screen.
+            together(
+                "promoted SH/Hendry: open view and orders (verify inherited schedule)",
+                click("", 42, 46),
+                click("", 241, 247),
+            ),
+            key("close promoted SH/Hendry orders and view windows", "delete"),
+            # Move trailing Kirby to empty row 2 -> becomes new front with empty schedule.
+            drag(
+                "rail depot: move trailing Kirby to empty row (new front)",
+                (100, 46),
+                (100, 80),
+            ),
+            # Re-arrange to Row 0 = [SH/Hendry, Kirby, 27, 27] (2.0 tiles, two engines at front).
+            drag(
+                "rail depot: move wagon from SH/Hendry onto Kirby",
+                (71, 46),
+                (100, 63),
+            ),
+            drag(
+                "rail depot: attach remaining free wagon onto Kirby train",
+                (71, 80),
+                (129, 63),
+            ),
+            with_ctrl(
+                drag(
+                    "rail depot: attach [Kirby, 27, 27] chain behind SH/Hendry",
+                    (42, 63),
+                    (100, 46),
+                )
+            ),
+            together(
+                "new rail: buy one extra wagon and detach it to row 1",
+                click("", 484, 70),
+                key("", "ctrl+u"),
+                text("", "Passenger Carriage"),
+                click("", 477, 86),
+                click("", 423, 272),  # auto-attaches to Row 0 (2.5 tiles)
+            ),
+            drag(
+                "rail depot: detach extra wagon to row 1 as free wagon",
+                (158, 46),
+                (100, 63),
+            ),
+            by_console(
+                "set max_train_length 1 for restore checks",
+                "setting vehicle.max_train_length 1",
+            ),
+            # Move fails validation -> restores both chains (move restore).
+            drag(
+                "rail depot: try adding wagon past max_train_length 1 (move restore)",
+                (71, 63),
+                (158, 46),
+            ),
+            key("dismiss move-too-long error", "space"),
+            # Single-selling front SH/Hendry leaves [Kirby, 27, 27] (1.5 tiles > 1) -> sell restore.
+            drag(
+                "rail depot: try selling front past max_train_length 1 (sell restore)",
+                (42, 46),
+                (337, 56),
+            ),
+            key("dismiss sell-too-long error", "space"),
+            # Cloning 2.0-tile train while max_train_length=1 -> clone join sell.
+            together(
+                "rail depot: try cloning 2-tile train at max_train_length 1 (clone join sell)",
+                click("", 230, 161),
+                click("", 42, 46),
+            ),
+            together(
+                "dismiss clone-too-long error and cancel clone tool",
+                key("", "space"),
+                key("", "escape"),
+            ),
+            by_console(
+                "restore max_train_length 7",
+                "setting vehicle.max_train_length 7",
+            ),
+            # Single-selling front SH/Hendry now transfers head + schedule back to Kirby (sell transfer).
+            drag(
+                "rail depot: sell front SH/Hendry so Kirby inherits front and schedule (sell transfer)",
+                (42, 46),
+                (337, 56),
+            ),
+            # Discard the extra free wagon on row 1 while keeping promoted [Kirby, 27, 27] and its
+            # inherited schedule in depot (53, 36) for final-save verification.
+            drag(
+                "rail depot: sell leftover free wagon before phase 3",
+                (71, 63),
+                (337, 56),
+            ),
+            together(
+                "rail depot (53, 36): unstick and close before phase 3",
+                click("", 355, 30),
+                click("", 599, 30),
+                key("", "shift+delete"),
+            ),
+            # Phase 3 in second empty electric rail depot (53, 40): wagon-removal trimming
+            # (4-tile train in group replaced by dual-head Dash) and free-unit replacement
+            # (SH/Hendry dragged behind free wagon 27 -> Kirby).
+            at_tile(
+                click("main view: open second rail depot (53, 40)", 320, 240), 53, 40
+            ),
+            together(
+                "rail depot (53, 40): stick depot and open sticky new rail vehicles",
+                click("", 355, 30),
+                click("", 76, 161),
+                click("", 599, 30),
+            ),
+            together(
+                "new rail: buy 7 wagons then Kirby (4.0-tile train) plus SH/Hendry and free wagon",
+                click("", 484, 70),
+                key("", "ctrl+u"),
+                text("", "Passenger Carriage"),
+                click("", 477, 86),
+                *(click("", 423, 272) for _ in range(7)),  # 7 free wagons on Row 0
+                click("", 484, 70),
+                key("", "ctrl+u"),
+                text("", "Kirby"),
+                click("", 477, 86),
+                click("", 423, 272),  # Row 0: [Kirby, 7x27] (4.0 tiles)
+                key("", "delete"),
+                click("", 484, 70),
+                key("", "ctrl+u"),
+                text("", "SH/Hendry"),
+                click("", 477, 86),
+                click("", 423, 272),  # Row 1: [SH/Hendry]
+                key("", "delete"),
+                click("", 484, 70),
+                key("", "ctrl+u"),
+                text("", "Passenger Carriage"),
+                click("", 477, 86),
+                click("", 423, 272),  # Row 2: free [27]
+                click("", 599, 30),  # unstick BuildVehicleWindow
+                key("", "delete"),  # close BuildVehicleWindow
+            ),
+            # Drag SH/Hendry behind free wagon 27 -> free chain [27, 13] on Row 1.
+            drag(
+                "rail depot (53, 40): drag SH/Hendry behind free wagon (ReplaceFreeUnit setup)",
+                (42, 63),
+                (100, 80),
+            ),
+            # Open Train Groups (opens at y=168 below sticky DepotWindow): Ungrouped trains now
+            # holds row 0 = phase-2 [Kirby, 27, 27] and row 1 = phase-3 4-tile [Kirby, 7x27].
+            key("open train groups for autoreplace rules", "shift+f1"),
+            click("train groups: select ungrouped trains", 145, 202),
+            together(
+                "train groups: create and name new group Trim",
+                click("", 11, 391),
+                text("", "Trim"),
+                key("", "return"),
+            ),
+            drag(
+                "train groups: add 4-tile Kirby train (row 1) to Trim group",
+                (440, 262),
+                (145, 238),
+            ),
+            click("train groups: select Trim group", 145, 238),
+            choose("train groups: open replace vehicles for Trim", (529, 395), 320),
+            click("replace Trim: toggle wagon removal off", 388, 332),
+            click("replace Trim: toggle wagon removal back on", 388, 332),
+            # Left list opens with Kirby (sole engine in Trim) selected; select Dash on right (row 5).
+            click("replace Trim: select Dash on right", 400, 181),
+            click("replace Trim: start replacing Kirby -> Dash", 80, 345),
+            click("replace Trim: close replace window", 19, 44),
+            click("train groups: select all trains", 145, 190),
+            choose("train groups: open replace vehicles for all", (529, 395), 408),
+            # Left list: row 1 = SH/Hendry '25'; right list: row 0 = Kirby Paul Tank.
+            click("replace all: select SH/Hendry on left", 130, 113),
+            click("replace all: select Kirby on right", 400, 96),
+            click("replace all: start replacing SH/Hendry -> Kirby", 80, 345),
+            key("close replace and train groups windows", "delete"),
+            click("rail depot: mass autoreplace (wagon removal + free unit)", 337, 143),
+            click("rail depot: unstick and close", 355, 30),
+            key("close rail depot", "shift+delete"),
+            # Phase 4: Ship depot (24, 11) build, mass autoreplace, and sell all.
+            at_tile(click("main view: open ship depot (24, 11)", 320, 240), 24, 11),
+            together(
+                "ship depot: stick depot, buy two ships, and close build/views",
+                click("", 347, 30),  # stick ship depot
+                click("", 74, 120),  # open New Ships
+                click("", 481, 88),  # select first ship (204)
+                click("", 414, 277),  # buy ship 1
+                click("", 414, 277),  # buy ship 2
+                key("", "delete"),  # close build & ship views
+            ),
+            key("open ship groups for autoreplace", "shift+f3"),
+            choose("ship groups: open replace ships for all", (529, 366), 379),
+            # Left list opens with row 0 (MPS Oil Tanker) selected; select CS-Inc. Oil Tanker (row 1) on right.
+            click("replace ships: select CS-Inc. Oil Tanker on right", 400, 125),
+            click("replace ships: start replacing ships", 80, 286),
+            key("close ship replace and ship groups", "delete"),
+            click("ship depot: mass autoreplace ships", 329, 102),
+            together(
+                "ship depot: sell all ships",
+                click("", 329, 80),
+                key("", "return"),
+            ),
+            click("ship depot: unstick", 347, 30),
+        ),
+        (
+            "CmdBuildVehicle",
+            "CmdInsertOrder",
+            "CmdMoveRailVehicle",
+            "CmdSellVehicle",
+            "CmdCloneVehicle",
+            "CmdAddVehicleGroup",
+            "CmdSetGroupFlag",
+            "CmdSetAutoReplace",
+            "CmdDepotMassAutoReplace",
+            "CmdDepotSellAllVehicles",
+        ),
+        save=ROOT / "migration/saves/own-scripts-april.sav",
+        files=CLEAR_CONSOLE,
+        changed_by=played_by(0),
+        check_save=lambda path: _check_depot_transactions(path),
     ),
     # Road, ship and aircraft depots with custom NewGRF widths (`_consistent_train_width == 0`),
     # loaded cargo tooltips, multi-column resize, vertical vs horizontal flags, hidden hangar
@@ -14053,6 +14411,19 @@ industry_list = CTRL+SHIFT+J
             click("close dummy AI debug window", 19, 44),
             click("company 1: reopen hostile takeover dialog", 368, 184),
             click("buy company: click Yes to buy company 1", 225, 365),
+            key("company 0: reopen for clear-to-empty rename", "f9"),
+            together(
+                "company 0: clear company name to empty (default)",
+                click("", 364, 213),
+                key("", "ctrl+u"),
+                key("", "return"),
+            ),
+            together(
+                "company 0: clear president name to empty (default)",
+                click("", 260, 213),
+                key("", "ctrl+u"),
+                key("", "return"),
+            ),
         ),
         (
             "CmdRenamePresident",
@@ -17914,6 +18285,114 @@ def _check_rail_signals(save: Path) -> list[str]:
             f"got ({mapt[fallback] >> 4}, {map5[fallback] >> 6})"
         )
     return problems
+
+
+def _depot_train_chain(
+    depot_trains: Mapping[int, Mapping[str, Any]], head: int
+) -> list[int]:
+    chain: list[int] = []
+    cur = head
+    while cur >= 0 and cur in depot_trains:
+        chain.append(depot_trains[cur]["train[0]/common[0]/engine_type"])
+        cur = depot_trains[cur]["train[0]/common[0]/next"] - 1
+    return chain
+
+
+def _check_promoted_schedule(
+    vehs: Mapping[int, Mapping[str, Any]], ordls: Mapping[int, Mapping[str, Any]]
+) -> list[str]:
+    """Verify Phase-2 promoted [Kirby, 27, 27] in depot (53, 36) kept its OT_GOTO_STATION(6)
+    order across both move front-transfer (Kirby -> SH/Hendry) and sell front-transfer."""
+    depot2 = {
+        vid: row
+        for vid, row in vehs.items()
+        if row["type"] == 0 and row["train[0]/common[0]/tile"] == 4661
+    }
+    fronts = [
+        vid for vid, row in depot2.items() if row["train[0]/common[0]/subtype"] & 1
+    ]
+    if len(fronts) != 1:
+        return [f"expected 1 promoted front train in rail depot (53, 36), got {fronts}"]
+    head = fronts[0]
+    problems: list[str] = []
+    chain = _depot_train_chain(depot2, head)
+    if chain != [0, 27, 27]:
+        problems.append(f"promoted train in (53, 36) expected [0, 27, 27], got {chain}")
+    ord_id = depot2[head]["train[0]/common[0]/orders"]
+    if ord_id <= 0 or (ord_id - 1) not in ordls:
+        problems.append(
+            f"promoted Kirby train lost its inherited order list (orders={ord_id})"
+        )
+        return problems
+    ord_row = ordls[ord_id - 1]
+    got_order = (ord_row.get("orders[0]/type", 0) & 0x0F, ord_row.get("orders[0]/dest"))
+    if got_order != (1, 6):
+        problems.append(
+            f"promoted Kirby train expected OT_GOTO_STATION(6), got {got_order}"
+        )
+    return problems
+
+
+def _check_depot_transactions(save: Path) -> list[str]:
+    """Verify gui-depot-transactions preserved a real schedule across move and sell front
+    transfers, completed wagon-removal replacement, free-unit replacement, and ship depot
+    mass-autoreplace + sell-all."""
+    vehs = core.rows(save, "VEHS")
+    ordls = core.rows(save, "ORDL")
+    problems = _check_promoted_schedule(vehs, ordls)
+    depot_ships = [
+        vid
+        for vid, row in vehs.items()
+        if row["type"] == 2 and row["ship[0]/common[0]/tile"] == 1432
+    ]
+    if depot_ships:
+        problems.append(f"ship depot (24, 11) still has ships {depot_ships}")
+    depot_trains = {
+        vid: row
+        for vid, row in vehs.items()
+        if row["type"] == 0 and row["train[0]/common[0]/tile"] == 5173
+    }
+    dash_fronts = [
+        vid
+        for vid, row in depot_trains.items()
+        if (row["train[0]/common[0]/subtype"] & 1)
+        and row["train[0]/common[0]/engine_type"] == 12
+    ]
+    if len(dash_fronts) != 1:
+        problems.append(f"expected 1 Dash front train in rail depot, got {dash_fronts}")
+    else:
+        chain = _depot_train_chain(depot_trains, dash_fronts[0])
+        if chain != [12, 27, 27, 27, 27, 27, 27, 12]:
+            problems.append(
+                f"wagon-removal Dash train expected [12, 6x27, 12], got {chain}"
+            )
+    free_chains = [
+        _depot_train_chain(depot_trains, head)
+        for head, row in depot_trains.items()
+        if (row["train[0]/common[0]/subtype"] & 16)
+        and not (row["train[0]/common[0]/subtype"] & 1)
+    ]
+    if [27, 0] not in free_chains:
+        problems.append(
+            f"ReplaceFreeUnit expected free chain [27, 0] in rail depot, got {free_chains}"
+        )
+    return problems
+
+
+def _check_refit_orders_truncation(save: Path) -> list[str]:
+    """Verify loaded VEHS[60] (4 passengers) truncated to 2 on same-cargo subtype 1 refit."""
+    vehs = core.rows(save, "VEHS")
+    if 60 not in vehs:
+        return ["VEHS[60] missing from gui-refit-orders final save"]
+    row = vehs[60]
+    got = (
+        row["roadveh[0]/common[0]/cargo_type"],
+        row["roadveh[0]/common[0]/cargo_cap"],
+        row["roadveh[0]/common[0]/refit_cap"],
+        row["roadveh[0]/common[0]/cargo.action_counts"],
+    )
+    want = (0, 2, 2, (0, 0, 2, 0))
+    return [] if got == want else [f"VEHS[60] expected {want}, got {got}"]
 
 
 def _check_road_toolbar(save: Path) -> list[str]:

@@ -392,7 +392,6 @@ unsafe fn cmd_build_rail_wagon(
                     move_chain: true,
                 },
             ) {
-                crate::witness::hit(crate::witness::VT_RAIL_WAGON_JOIN);
                 break;
             }
         }
@@ -424,7 +423,6 @@ pub(crate) fn normalize_train_veh_in_depot(
         ) {
             break;
         }
-        crate::witness::hit(crate::witness::VT_RAIL_NORMALIZE);
     }
 }
 
@@ -570,7 +568,6 @@ pub(crate) unsafe fn cmd_build_rail_vehicle(
         x.reverse_on_build(v);
         a.position(Ctx::vref(v));
         if kind == RailVehicleTypes::RAILVEH_MULTIHEAD {
-            crate::witness::hit(crate::witness::VT_RAIL_MULTIHEAD);
             add_rear_engine_to_multiheaded_train(x, v);
         } else {
             unsafe { super::articulated::add_articulated_parts(a, Ctx::vref(v)) };
@@ -680,7 +677,6 @@ fn normalise_dual_heads(x: Ctx, mut t: R) {
             if u != other {
                 /* Remove the part from the 'wrong' train */
                 remove_from_consist(x, other, false);
-                crate::witness::hit(crate::witness::VT_RAIL_DUAL_HEADS);
                 /* And add it to the 'right' train */
                 insert_in_consist(x, u, other);
             }
@@ -1137,7 +1133,6 @@ pub(crate) fn cmd_move_rail_vehicle(
             true,
         )
     {
-        crate::witness::hit(crate::witness::VT_RAIL_MOVE_RESTORE);
         /* Restore the train we had. */
         restore_train_backup(x, &original_src);
         restore_train_backup(x, &original_dst);
@@ -1182,7 +1177,6 @@ pub(crate) fn cmd_move_rail_vehicle(
      */
     if src == original_src_head && x.is_engine(src) && !x.is_front(src) {
         /* Cases #2 and #3: the front engine gets trashed. */
-        crate::witness::hit(crate::witness::VT_RAIL_FRONT_TRASHED);
         let id = x.id(src);
         let number = WindowNumber::from(id);
         close_window_by_id(WindowClass::WC_VEHICLE_VIEW, number, true, 0);
@@ -1198,7 +1192,6 @@ pub(crate) fn cmd_move_rail_vehicle(
         if !src_head.is_null() && x.is_front(src_head) {
             /* Cases #?b: Transfer order, unit number and other stuff
              * to the new front engine. */
-            crate::witness::hit(crate::witness::VT_RAIL_HEAD_TRANSFER);
             take_orders(src_head, src);
             if !crate::vehicle_base::orders(src_head).is_null() {
                 add_to_shared(src_head, src);
@@ -1213,7 +1206,6 @@ pub(crate) fn cmd_move_rail_vehicle(
     /* We weren't a front engine but are becoming one. So
      * we should be put in the default group. */
     if original_src_head != src && dst_head == src {
-        crate::witness::hit(crate::witness::VT_RAIL_NEW_FRONT);
         crate::fleet::set_train_group_id(
             x.g,
             Ctx::vref(src),
@@ -1315,7 +1307,6 @@ pub(crate) fn cmd_sell_rail_wagon(
         new_head,
         !flags.test(DoCommandFlag::AutoReplace),
     ) {
-        crate::witness::hit(crate::witness::VT_RAIL_SELL_RESTORE);
         /* Restore the train we had. */
         restore_train_backup(x, &original);
         return out.error(error);
@@ -1343,7 +1334,6 @@ pub(crate) fn cmd_sell_rail_wagon(
         if x.is_engine(v) {
             /* We are selling the front engine. In this case we want to
              * 'give' the order, unit number and such to the new head. */
-            crate::witness::hit(crate::witness::VT_RAIL_SELL_TRANSFER);
             take_orders(new_head, first);
             add_to_shared(new_head, first);
             delete_orders(x, first);

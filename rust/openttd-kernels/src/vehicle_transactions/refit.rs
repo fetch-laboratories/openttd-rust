@@ -432,6 +432,11 @@ impl PostedCommand for CmdRefitVehicle {
     }
 }
 
+/// Whether `new_cargo_type` passes `CmdRefitVehicle`'s valid-cargo guard (`< NUM_CARGO`).
+pub(crate) fn refit_cargo_valid(new_cargo_type: CargoType) -> bool {
+    new_cargo_type < CargoType::NUM_CARGO
+}
+
 /// `CmdRefitVehicle`: refits a vehicle to the specified cargo type.
 pub(crate) fn cmd_refit_vehicle(
     s: &Services,
@@ -506,7 +511,7 @@ pub(crate) fn cmd_refit_vehicle(
         return Capacity::default();
     }
     /* Check cargo */
-    if new_cargo_type >= CargoType::NUM_CARGO {
+    if !refit_cargo_valid(new_cargo_type) {
         crate::command_func::cmd_error(cost);
         return Capacity::default();
     }

@@ -25,7 +25,7 @@
     "tools/simulation/cli.py | run_simulation | PLR0913": [6],
     "tools/simulation/commands.py | outcomes | C901": [12],
     "tools/simulation/companies.py | check_competitors | C901": [13],
-    "tools/simulation/companies.py | prepare | C901": [12],
+    "tools/simulation/companies.py | prepare | C901": [11],
     "tools/simulation/console_adapter.py | console_adapter | PLR0913": [8],
     "tools/simulation/console_adapter.py | prepared_console | PLR0913": [6],
     "tools/simulation/content_protocol.py | info_payload | PLR0913": [11],
