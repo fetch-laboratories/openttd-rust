@@ -358,6 +358,17 @@ impl Import<'_> {
     }
 }
 
+/// `LoadTownData` (`genworld.cpp`): load town data from `_file_to_saveload`, place towns at the
+/// appropriate locations, and expand them to their target populations.
+pub fn load_town_data() {
+    let filename = crate::saveload::control::file_to_saveload(|file| file.name.to_vec());
+    let rotation = settings_game().game_creation.heightmap_rotation.get();
+    let import = Import {
+        shared: crate::command_post::shared(),
+    };
+    import.load_town_data(&filename, rotation);
+}
+
 /// `LoadTownData`: load town data from the file `filename`, place towns at the appropriate
 /// locations, and expand them to their target populations.
 ///

@@ -1,25 +1,11 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
-/** @file fios_ffi.h The file lists of the save/load dialogs, which Rust builds, sorts and searches (`fios.rs`). No entry keeps a span. */
+/** @file fios_ffi.h Savegame title callback export kept for the #736 session-console fixture (`fios.rs`). */
 #ifndef RUST_FIOS_FFI_H
 #define RUST_FIOS_FFI_H
 #include "../fileio_type.h"
 #include "byte_span_ffi.h"
-#include "owned_bytes.h"
 #include "string_sink_ffi.h"
-#include "abi-record-fios.h"
-struct OpenTTDFiosServices;
 extern "C" {
-void openttd_rust_file_list_build(RustVector<FiosItem> *file_list, AbstractFileType abstract_filetype, SaveLoadOperation fop, bool show_dirs);
-void openttd_rust_file_list_clear(RustVector<FiosItem> *file_list);
-void openttd_rust_fios_bind(const OpenTTDFiosServices *services);
-uint8_t openttd_rust_fios_browse_to(DetailedFileType detailed, OpenTTDByteSpan name);
-/** The path, which lives until it next changes. */
-OpenTTDByteSpan openttd_rust_fios_get_current_path();
-/** Whether the free bytes at the path are known; they are then in \a free_space. */
-uint8_t openttd_rust_fios_get_disk_free_space(OpenTTDByteSpan path, uint64_t *free_space);
 void openttd_rust_fios_get_savegame_list_callback(SaveLoadOperation fop, OpenTTDByteSpan file, OpenTTDByteSpan ext, FiosType *type, OpenTTDRustStringSink sink, void *title);
-void openttd_rust_fios_make_heightmap_name(OpenTTDByteSpan name, OpenTTDRustStringSink sink, void *target);
-void openttd_rust_fios_make_savegame_name(OpenTTDByteSpan name, OpenTTDRustStringSink sink, void *target);
-void openttd_rust_fios_sort(FiosItem *items, size_t count);
 }
 #endif /* RUST_FIOS_FFI_H */

@@ -74,7 +74,6 @@ struct CompanyFinances {
 extern "C" {
 OpenTTDCompanyRecord *OPENTTD_RUST_CALL openttd_rust_company_record_new();
 void OPENTTD_RUST_CALL openttd_rust_company_record_delete(OpenTTDCompanyRecord *);
-const RustVector<OpenTTDLoadCheckCompany> *openttd_rust_load_check_companies(); ///< The companies of the savegame being previewed.
 uint8_t openttd_rust_company_allow_list_contains(const OpenTTDCompanyRecord *, OpenTTDByteSpan);
 }
 

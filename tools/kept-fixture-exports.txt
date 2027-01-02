@@ -17,6 +17,7 @@ openttd_rust_calendar_date_to_ymd | tools/simulation/clock-date-fixture.hpp | #1
 openttd_rust_calendar_set_date | tools/simulation/clock-fixture.hpp | #736
 openttd_rust_calendar_set_date | tools/simulation/engines-console.cpp | #1448
 openttd_rust_calendar_set_date | tools/simulation/session-console.cpp | #736
+openttd_rust_calendar_ymd_to_date | tools/simulation/clock-date-fixture.hpp | #1776
 openttd_rust_cargo_build_inverse | tools/simulation/cargo-registry-console.inc | #1448
 openttd_rust_cargo_finalise | tools/simulation/cargo-registry-console.inc | #1448
 openttd_rust_cargo_list_action_count | tools/simulation/orders-console.cpp | #1501
@@ -46,6 +47,7 @@ openttd_rust_depot_new | tools/simulation/depot-sign-fixture.hpp | #1501
 openttd_rust_draw_mouse_cursor | tools/simulation/drawing-primitives-console.cpp | #736
 openttd_rust_economy_date_to_ymd | tools/simulation/clock-fixture.hpp | #736
 openttd_rust_economy_set_date | tools/simulation/clock-fixture.hpp | #736
+openttd_rust_economy_ymd_to_date | tools/simulation/clock-fixture.hpp | #736
 openttd_rust_encoded_legacy | tools/migration/core-boundary-comparison.cpp | #736
 openttd_rust_encoded_negatives | tools/migration/core-boundary-comparison.cpp | #736
 openttd_rust_encoded_negatives | tools/migration/windows-abi.cpp | #1502

@@ -10,18 +10,14 @@
 #include "byte_span_ffi.h"
 #include "owned_bytes.h"
 #include "rust_vector.h"
-#include "string_sink_ffi.h"
 #include "abi-record-file_to_saveload.h"
 
-struct FiosItem;
 /** The tables that the codec reaches, defined in the generated table header; afterload.cpp fills it. */
 struct OpenTTDSaveLoadServices;
 
 extern "C" {
 
-void openttd_rust_file_to_saveload_set(OpenTTDFileToSaveLoad *file, const FiosItem *item);
 void openttd_rust_file_to_saveload_set_mode(OpenTTDFileToSaveLoad *file, AbstractFileType abstract, DetailedFileType detailed, SaveLoadOperation fop);
-void openttd_rust_generate_default_save_name(OpenTTDRustStringSink sink, void *target);
 uint8_t openttd_rust_save_or_load(OpenTTDByteSpan filename, SaveLoadOperation fop, DetailedFileType dft, Subdirectory sb, bool threaded);
 void openttd_rust_saveload_bind(const OpenTTDSaveLoadServices *services);
 /** What SlError does for a corrupt savegame; the caller then throws. */

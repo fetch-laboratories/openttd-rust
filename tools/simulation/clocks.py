@@ -174,22 +174,10 @@ def build_native_probes(
             target.mkdir(exist_ok=True)
             bodies = []
             if label == "candidate":
-                for clock in ("Calendar", "Economy"):
-                    text = (
-                        source / f"src/timer/timer_game_{clock.lower()}.cpp"
-                    ).read_text()
-                    for prefix, function in (
-                        (f"TimerGame{clock}::Date ", "ConvertYMDToDate"),
-                    ):
-                        bodies.append(
-                            probe.body(text, f"{prefix}TimerGame{clock}::{function}")
-                        )
-                    if clock == "Economy":
-                        bodies.append(
-                            probe.body(
-                                text, "bool TimerGameEconomy::UsingWallclockUnits"
-                            )
-                        )
+                text = (source / "src/timer/timer_game_economy.cpp").read_text()
+                bodies.append(
+                    probe.body(text, "bool TimerGameEconomy::UsingWallclockUnits")
+                )
             else:
                 for clock in ("common", "calendar", "economy"):
                     text = (source / f"src/timer/timer_game_{clock}.cpp").read_text()

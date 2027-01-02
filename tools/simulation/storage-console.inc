@@ -1,6 +1,7 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 /* Real resolver facades and native associations, without an external GRF program. */
 #include "saveload/saveload.h"
+#include "clock-date-fixture.hpp"
 #include "storage-fixture.hpp"
 #include "newgrf_town.h"
 #include "newgrf_industries.h"
@@ -193,7 +194,7 @@ static void CommonAction2(Industry *industry, GRFFile &grf)
 			FixtureBack(_grfconfig)->palette = (climate & 1) | GRFP_GRF_ANY | GRFP_BLT_32BPP;
 			for (int32_t year : {0, 1900, 1920, 2000, 2090, 2400}) {
 				Backup<TimerGameCalendar::Year> current_year(TimerGameCalendar::year, TimerGameCalendar::Year{year});
-				Backup<TimerGameCalendar::Date> date(TimerGameCalendar::date, TimerGameCalendar::ConvertYMDToDate(TimerGameCalendar::Year{year}, 1, 28));
+				Backup<TimerGameCalendar::Date> date(TimerGameCalendar::date, FixtureCalendarYmdToDate(TimerGameCalendar::Year{year}, 1, 28));
 				for (uint8_t variable : {0x00, 0x01, 0x02, 0x03, 0x06, 0x09, 0x0A, 0x0B, 0x0D, 0x0E, 0x0F, 0x11, 0x12, 0x1A, 0x1B, 0x1D, 0x1E, 0x20, 0x22, 0x23, 0x24}) {
 					uint32_t value = 0; Require(StorageGlobalVariable(variable, &value, &grf));
 					arithmetic->size = DSG_SIZE_DWORD; FixtureAssign(arithmetic->adjusts, {Adjust(variable)}); base.root_spritegroup = FixtureBase(arithmetic);

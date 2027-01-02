@@ -46,12 +46,6 @@ EncodedString RustEncodedString(OpenTTDByteSpan bytes)
 	return RustEncodedString({reinterpret_cast<const char *>(bytes.data), bytes.size});
 }
 
-/** EncodedString::GetDecodedString of the record's bytes. */
-std::string RustEncodedText::GetDecodedString() const
-{
-	return DecodeEncodedBytes(RustBytesView(*this));
-}
-
 /** A copy of the record's text. */
 RustEncodedText::operator EncodedString() const
 {

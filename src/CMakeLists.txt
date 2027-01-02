@@ -112,9 +112,7 @@ add_files(
     fileio.cpp
     fileio_func.h
     fileio_type.h
-    fios.cpp
     fios.h
-    fios_gui.cpp
     fontcache.h
     genworld.cpp
     genworld.h

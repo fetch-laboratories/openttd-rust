@@ -29,7 +29,6 @@ enum WarningLevel : uint8_t {
 };
 
 extern "C" {
-void OPENTTD_RUST_CALL openttd_rust_clear_error_messages();
 void OPENTTD_RUST_CALL openttd_rust_show_error_message(OpenTTDByteSpan summary_msg, OpenTTDByteSpan detailed_msg, uint8_t wl, int32_t x, int32_t y, OpenTTDByteSpan extra_msg, uint8_t company);
 }
 
@@ -38,6 +37,5 @@ inline void ShowErrorMessage(EncodedString &&summary_msg, EncodedString &&detail
 {
 	openttd_rust_show_error_message(RustByteSpan(RustEncodedBytes(summary_msg)), RustByteSpan(RustEncodedBytes(detailed_msg)), wl, x, y, RustByteSpan(RustEncodedBytes(extra_msg)), company.base());
 }
-inline void ClearErrorMessages() { openttd_rust_clear_error_messages(); }
 
 #endif /* ERROR_H */

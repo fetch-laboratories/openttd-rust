@@ -753,8 +753,8 @@ static void SeasonalSnow(const char *phase, bool loaded)
 	auto *file = GetFileByGRFID(ID("SN17"));
 	Require(IsSnowLineSet() == loaded, "seasonal-state");
 	for (int year : {1999, 2000, 2001, 2100}) {
-		auto first = TimerGameCalendar::ConvertYMDToDate(TimerGameCalendar::Year{year}, 0, 1);
-		auto end = TimerGameCalendar::ConvertYMDToDate(TimerGameCalendar::Year{year + 1}, 0, 1);
+		auto first = FixtureCalendarYmdToDate(TimerGameCalendar::Year{year}, 0, 1);
+		auto end = FixtureCalendarYmdToDate(TimerGameCalendar::Year{year + 1}, 0, 1);
 		for (auto date = first; date < end; ++date) {
 			TimerGameCalendar::date = date;
 			auto ymd = FixtureCalendarDateToYMD(date);
