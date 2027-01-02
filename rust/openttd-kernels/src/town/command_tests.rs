@@ -89,7 +89,7 @@ pub(super) struct Fixture {
     pub(super) commands: &'static CommandServices,
     pub(super) shared: &'static Services,
     pub(super) founding: &'static FoundingServices,
-    companies: &'static mut TestCompanies,
+    companies: TestCompanies,
     town: *mut Town,
     pub(super) towns: TestTowns,
     pub(super) map: TestMap,
@@ -110,11 +110,11 @@ impl Fixture {
         }
         crate::session::set_game_mode(GameMode::GM_NORMAL);
         CLEAR_FAILS.set(false);
-        let companies = TestCompanies::new().leak();
+        let mut companies = TestCompanies::new();
         for id in [COMPANY, RIVAL] {
             companies.add(id, |c| c.finances.clear_limit = u32::MAX);
         }
-        let identity = companies.identity(&tables::COMPANY_IDENTITY);
+        let identity = &tables::COMPANY_IDENTITY;
         IDENTITY.set(identity);
         let settings = settings_game();
         settings.difficulty.infinite_money.set(false);
@@ -140,12 +140,8 @@ impl Fixture {
             .with_movement();
         crate::viewport::testing::bind();
         let shared: &'static Services = leak(*map.shared());
-        let finance = leak(crate::company::FinanceServices {
-            pool: companies.slot(),
-        });
         let command = leak(crate::services::CommandServices {
             cost: &FAKE_COMMAND_COSTS,
-            finance,
             landscape_commands,
             shared,
             ..tables::COMMANDS
@@ -181,7 +177,6 @@ impl Fixture {
             command,
             company: leak(crate::company::Services {
                 cost: &FAKE_COMMAND_COSTS,
-                finance,
                 identity,
                 shared,
                 ..tables::COMPANY

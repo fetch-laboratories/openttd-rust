@@ -66,11 +66,8 @@ fn the_setting_moves_electric_engines_and_trains_to_rail() {
     capabilities.pool = engines.slot();
     let mut loading = crate::engine_loading::Services::TEST_TABLE;
     loading.capabilities = leak(capabilities);
-    crate::test_kit::set_company_identity(
-        TestCompanies::new()
-            .leak()
-            .identity(&crate::test_tables::COMPANY_IDENTITY),
-    );
+    let _companies = TestCompanies::new();
+    crate::test_kit::set_company_identity(&crate::test_tables::COMPANY_IDENTITY);
     let session = Services {
         engines: leak(loading),
         shared: leak(crate::services::Services {

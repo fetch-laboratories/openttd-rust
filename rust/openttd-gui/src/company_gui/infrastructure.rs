@@ -17,7 +17,7 @@ use openttd_kernels::gui_api::{
     WindowDefaultFlags, WindowHandler, WindowPosition, WindowRef, airport_maintenance_cost,
     allocate_window_desc_front, canal_maintenance_cost, draw_string, draw_string_in, get_height,
     get_rail_type_info, get_road_type_info, get_string, get_string_bounding_box,
-    get_string_id_bounding_box, get_string_list_width, gfx_fill_rect, new_window,
+    get_string_id_bounding_box, get_string_list_width, gfx_fill_rect, is_valid_company, new_window,
     rail_maintenance_cost, road_maintenance_cost, road_type_is_road, road_type_is_tram,
     settings_game, signal_maintenance_cost, station_maintenance_cost, using_wallclock_units,
     widget_dimensions,
@@ -277,7 +277,7 @@ impl CompanyInfrastructureWindow {
         let count = self.list.with_mut(|list| {
             list.clear();
 
-            let c = CompanyRef::from_valid_id(w.company_number())?;
+            let c = CompanyRef::get_if_valid(w.company_number())?;
 
             // Collect rail, road, tram, water, and station/airport infrastructure sections.
             let mut total_monthly_cost: i64 = 0;
@@ -573,7 +573,7 @@ impl WindowHandler for CompanyInfrastructureWindow {
 
 /// `ShowCompanyInfrastructure`: open the infrastructure window of a company.
 pub(crate) fn show_company_infrastructure(company: CompanyID) {
-    if !CompanyRef::is_valid_id(company) {
+    if !is_valid_company(company) {
         return;
     }
     allocate_window_desc_front(&COMPANY_INFRASTRUCTURE_DESC, company.into(), |wno| {

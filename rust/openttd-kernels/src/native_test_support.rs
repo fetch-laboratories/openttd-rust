@@ -912,6 +912,31 @@ pub unsafe extern "C" fn openttd_test_order_list_delete(list: *mut crate::orders
     }
 }
 
+/// `new (CompanyID(index)) Company(name_1, is_ai)` in the production company pool, for
+/// `src/tests/company_economy.cpp`.
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_test_company_new_at(
+    index: u8,
+    name_1: u32,
+    is_ai: bool,
+) -> *mut crate::company_base::Company {
+    crate::company_base::new_company_at(
+        crate::company_type::CompanyID::from_base(index),
+        crate::strings_type::StringID::from_base(name_1),
+        is_ai,
+    )
+    .expect("valid free company slot")
+}
+
+/// `delete c` of a `Company` in the production company pool, for `src/tests/company_economy.cpp`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_test_company_delete(c: *mut crate::company_base::Company) {
+    if !c.is_null() {
+        // SAFETY: The fixture's live company in `COMPANY_POOL`, not read after deletion.
+        unsafe { crate::company_base::delete_company(c) };
+    }
+}
+
 /// Register the `"drawing"` video driver for `tools/simulation/drawing-primitives-console.cpp`.
 #[expect(unsafe_code, reason = "an export the fixtures call by name")]
 #[unsafe(no_mangle)]

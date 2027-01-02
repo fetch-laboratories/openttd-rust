@@ -89,8 +89,6 @@ unsafe fn for_each_pending(mut action: impl FnMut(VehicleID, bool)) {
 struct Tables {
     /// The vehicle build table, for the base transaction table.
     build: &'static crate::vehicle_transactions::build::Services,
-    /// The company table, for the company pool and its settings.
-    company: &'static crate::company::Services,
     /// The vehicle pool.
     pool: crate::vehicle_base::Pool,
 }
@@ -106,9 +104,6 @@ struct Tables {
 )]
 #[allow(clippy::many_single_char_names, reason = "the original's names")]
 pub(crate) unsafe fn drain(w: &TransactionServices, g: &GroupServices) {
-    // SAFETY: The command table is immutable for the process lifetime and names the
-    // process-lifetime finance table.
-    let finance = unsafe { &*w.commands }.finance;
     let cur_company = current_company();
     let mut tables: Option<Tables> = None;
     let visit = |id: VehicleID, leave_depot: bool| {
@@ -116,8 +111,6 @@ pub(crate) unsafe fn drain(w: &TransactionServices, g: &GroupServices) {
             let build = (w.build)();
             Tables {
                 build,
-                // SAFETY: The command table names the process-lifetime company table.
-                company: unsafe { &*((*w.commands).company)() },
                 pool: g.vehicles.orders().scheduler().pool(),
             }
         });
@@ -142,9 +135,8 @@ pub(crate) unsafe fn drain(w: &TransactionServices, g: &GroupServices) {
         let y = v.y_pos();
         let z = v.z_pos();
 
-        let c = crate::company::CompanyRef::get(t.company, current_company());
+        let c = crate::company::CompanyRef::get(current_company());
         crate::company::subtract_money_from_company(
-            finance,
             i64::from(c.engine_renew_money()),
             ExpensesType::EXPENSES_NEW_VEHICLES,
         );
@@ -168,7 +160,6 @@ pub(crate) unsafe fn drain(w: &TransactionServices, g: &GroupServices) {
                     },
                 );
                 crate::company::subtract_money_from_company(
-                    finance,
                     -i64::from(c.engine_renew_money()),
                     ExpensesType::EXPENSES_NEW_VEHICLES,
                 );

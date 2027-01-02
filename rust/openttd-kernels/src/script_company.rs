@@ -102,19 +102,18 @@ pub(crate) fn to_script_company_id(company: crate::company_type::CompanyID) -> C
 /// for the company. If the company index was `COMPANY_SELF` it will be resolved to the index
 /// of your company. If the company with the given index does not exist it will return
 /// `COMPANY_INVALID`. `_current_company` is read here, not the script's company mode.
-pub(crate) fn resolve_company_id(shared: &Services, company: CompanyID) -> CompanyID {
+pub(crate) fn resolve_company_id(_shared: &Services, company: CompanyID) -> CompanyID {
     if company == CompanyID::COMPANY_SELF {
         let current = current_company();
-        if !crate::company_base::is_valid_id(shared, current) {
+        if !crate::company_base::is_valid_id(current) {
             return CompanyID::COMPANY_INVALID;
         }
         return to_script_company_id(current);
     }
 
-    if crate::company_base::is_valid_id(
-        shared,
-        crate::company_type::CompanyID::from_base(from_script_company_id(company).base()),
-    ) {
+    if crate::company_base::is_valid_id(crate::company_type::CompanyID::from_base(
+        from_script_company_id(company).base(),
+    )) {
         company
     } else {
         CompanyID::COMPANY_INVALID
@@ -184,7 +183,7 @@ const EARLIEST_QUARTER: i64 = MAX_HISTORY_QUARTERS as i64;
 fn resolve(shared: &Services, company: CompanyID) -> Option<CompanyRef> {
     let company = resolve_company_id(shared, company);
     (company != CompanyID::COMPANY_INVALID)
-        .then(|| CompanyRef::get(shared, from_script_company_id(company)))
+        .then(|| CompanyRef::get(from_script_company_id(company)))
 }
 
 /// `ScriptCompany::IsMine`: check if a `CompanyID` is your `CompanyID`, to ease up checks.
@@ -418,10 +417,7 @@ pub(crate) fn get_bank_balance(s: &script_host::Services, company: CompanyID) ->
         return i64::from(i32::MAX);
     }
 
-    company::get_available_money(
-        script_host::company_services(s).finance,
-        from_script_company_id(company),
-    )
+    company::get_available_money(from_script_company_id(company))
 }
 
 /// `ScriptCompany::GetLoanAmount`: gets the amount your company have loaned.
@@ -740,13 +736,13 @@ fn set_livery_colour(
 /// The livery of `scheme` of `_current_company`, or `None` for an unknown scheme or company. The
 /// original bounds the scheme as the game's byte and then indexes with the script's integer:
 /// another integer with that byte reads past its array, outside its domain.
-fn own_livery(shared: &Services, scheme: LiveryScheme) -> Option<*const Livery> {
+fn own_livery(_shared: &Services, scheme: LiveryScheme) -> Option<*const Livery> {
     let scheme = scheme.game_livery_scheme();
     if scheme >= GameLiveryScheme::LS_END {
         return None;
     }
 
-    CompanyRef::get_if_valid(shared, current_company()).map(|c| c.livery(scheme).cast_const())
+    CompanyRef::get_if_valid(current_company()).map(|c| c.livery(scheme).cast_const())
 }
 
 /// `ScriptCompany::GetPrimaryLiveryColour`: get primary colour of a livery for your company.

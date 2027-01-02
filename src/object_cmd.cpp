@@ -101,7 +101,7 @@ void UpdateCompanyHQ(TileIndex tile, uint score)
  */
 void UpdateObjectColours(const Company *c)
 {
-	openttd_rust_object_colours(&GetRustObjectServices(), c->record);
+	openttd_rust_object_colours(&GetRustObjectServices(), c);
 }
 
 [[maybe_unused]] static void TileLoop_Object(uint32_t tile_index) noexcept

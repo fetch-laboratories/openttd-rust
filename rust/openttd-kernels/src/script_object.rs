@@ -292,27 +292,15 @@ pub(crate) mod test_support {
 
     #[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
     thread_local! {
-        /// The availability table over the fixture's company pool.
+        /// The availability table over the company pool.
         static TYPES: &'static crate::type_availability::Services =
             crate::test_kit::leak(crate::type_availability::Services {
-                identity: identity(),
+                identity: &crate::test_tables::COMPANY_IDENTITY,
                 ..crate::test_tables::TYPE_AVAILABILITY
             });
-        /// The company pool: the fixture's company alone, with every rail and road type.
-        static IDENTITY: &'static crate::company_identity::Services = {
-            let companies = crate::test_kit::TestCompanies::new().leak();
-            companies.add(COMPANY, |c| {
-                c.avail_railtypes = crate::rail_type::RailTypes::from_base(u64::MAX);
-                c.avail_roadtypes = crate::road_type::RoadTypes::from_base(u64::MAX);
-            });
-            companies.identity(&crate::test_tables::COMPANY_IDENTITY)
-        };
-    }
-    fn identity() -> &'static crate::company_identity::Services {
-        IDENTITY.with(|i| *i)
     }
     extern "C" fn company_identity() -> *const crate::company_identity::Services {
-        identity()
+        &crate::test_tables::COMPANY_IDENTITY
     }
     extern "C" fn type_availability() -> *const crate::type_availability::Services {
         TYPES.with(|t| std::ptr::from_ref(*t))
@@ -328,6 +316,10 @@ pub(crate) mod test_support {
     impl Fixture {
         pub(crate) fn new() -> Self {
             let map = crate::trees::tests::install(6, crate::tile_type::TileType::MP_CLEAR, false);
+            crate::test_kit::TestCompanies::set_live(COMPANY, |c| {
+                c.avail_railtypes = crate::rail_type::RailTypes::from_base(u64::MAX);
+                c.avail_roadtypes = crate::road_type::RoadTypes::from_base(u64::MAX);
+            });
             let shared = Box::leak(Box::new(Services {
                 map: crate::map_func::fixture::statics(),
                 company_identity,

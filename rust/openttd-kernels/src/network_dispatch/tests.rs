@@ -57,10 +57,7 @@ fn tables() -> (&'static Session, &'static Network) {
     crate::news_func::testing::take();
     let network = leak(Network {
         command: leak(crate::network_command::Services {
-            company: leak(crate::company::Services {
-                finance: &tt::FINANCE,
-                ..tt::COMPANY
-            }),
+            company: leak(crate::company::Services { ..tt::COMPANY }),
             ..tt::NETWORK_COMMAND
         }),
     });

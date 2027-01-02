@@ -48,32 +48,13 @@ static_assert(to_underlying(LoanCommand::Interval) == 0 && to_underlying(LoanCom
 static_assert(LOAN_INTERVAL == 10000 && MAX_LOAN_LIMIT == 2000000000);
 static_assert(sizeof(Owner) == sizeof(uint8_t));
 
-/* Finance services. */
-const OpenTTDCompanyFinanceServices &GetRustCompanyFinanceServices() noexcept
-{
-	static const OpenTTDCompanyFinanceServices services{
-		.pool = &_company_pool.descriptor,
-	};
-	return services;
-}
-
-/** Callees that hold no Rust borrow. */
-static OpenTTDCompanyRecord *Co_allocate_company(uint8_t company, bool is_ai) noexcept
-{
-	if (CompanyID(company) == CompanyID::Invalid()) return (new Company(STR_SV_UNNAMED, is_ai))->record;
-	return (new (CompanyID(company)) Company(STR_SV_UNNAMED, is_ai))->record;
-}
-
 const OpenTTDCompanyServices &GetRustCompanyServices() noexcept
 {
 	/* Construct process-lifetime C++ views before Rust accesses their storage. */
 	(void)GetRustEconomy(); (void)GetRustPrices();
 	static const OpenTTDCompanyServices services{
-		.allocate_company = Co_allocate_company,
 		.cost = &GetRustCommandCostServices(),
-		.delete_company = [](OpenTTDCompany *c) noexcept { delete reinterpret_cast<Company *>(c); },
 		.engines = []() noexcept { return &EngineServices(); },
-		.finance = &GetRustCompanyFinanceServices(),
 		.identity = &GetRustCompanyIdentityServices(),
 		.objectives = RustObjectivesServices,
 		.shared = &GetRustSharedServices(),
@@ -83,9 +64,7 @@ const OpenTTDCompanyServices &GetRustCompanyServices() noexcept
 
 #include "service_table_check.hpp"
 #include "abi-visit-OpenTTDCompanyServices.hpp"
-#include "abi-visit-OpenTTDCompanyFinanceServices.hpp"
 bool CheckAbi_company_adapter()
 {
-	return AbiServicesComplete(GetRustCompanyServices()) &&
-		AbiServicesComplete(GetRustCompanyFinanceServices());
+	return AbiServicesComplete(GetRustCompanyServices());
 }

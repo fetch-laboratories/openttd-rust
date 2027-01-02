@@ -73,7 +73,7 @@ pub(crate) fn draw_new_airport_tile(
     let (ground, seq) = processor.get_layout();
 
     // `AirportDrawTileLayout`
-    let company = CompanyRef::get(world.shared, base_station_base::owner(st));
+    let company = CompanyRef::get(base_station_base::owner(st));
     let palette = get_colour_palette(company.colour());
     if let Some(ground) = newgrf_ground_sprite(ground, 0, palette) {
         draw_ground_sprite_or_water(world, ti, ground.sprite, false, || ground.pal);

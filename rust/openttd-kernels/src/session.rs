@@ -749,7 +749,7 @@ impl<'a> Session<'a> {
             if dedicated_server {
                 CompanyID::COMPANY_SPECTATOR
             } else {
-                crate::company::get_first_playable_company_id(s.company())
+                crate::company::get_first_playable_company_id()
             },
         );
 
@@ -800,7 +800,7 @@ impl<'a> Session<'a> {
         )
         .map_err(|crate::script_instance::Raised| ())?;
 
-        crate::company::CompanyRef::get(s.company(), CompanyID::Begin)
+        crate::company::CompanyRef::get(CompanyID::Begin)
             .set_settings(settings_client().company.get());
 
         /* Overwrite colour from settings if needed
@@ -1296,7 +1296,7 @@ impl<'a> Session<'a> {
             PerformanceMeasurer::paused(PerformanceElement::PFE_GL_LANDSCAPE);
 
             if !crate::progress::has_modal_progress() {
-                crate::company::update_landscaping_limits(s.company());
+                crate::company::update_landscaping_limits();
             }
             if (s.scripts_enabled)() && game_mode() == GameMode::GM_NORMAL {
                 self.script(crate::game::game_loop)?;
@@ -1319,7 +1319,7 @@ impl<'a> Session<'a> {
                 crate::newgrf_storage::PersistentStorageMode::PSM_LEAVE_GAMELOOP,
                 false,
             );
-            crate::company::update_landscaping_limits(s.company());
+            crate::company::update_landscaping_limits();
 
             crate::window_func::call_window_game_tick_event();
             crate::news_gui::news_loop();
@@ -1366,7 +1366,7 @@ impl<'a> Session<'a> {
                 self.script(crate::ai::game_loop)?;
                 self.script(crate::game::game_loop)?;
             }
-            crate::company::update_landscaping_limits(s.company());
+            crate::company::update_landscaping_limits();
 
             crate::window_func::call_window_game_tick_event();
             crate::news_gui::news_loop();
@@ -1588,11 +1588,7 @@ pub mod fixture {
         };
         &SESSION
     }
-    const FINANCE: crate::company::FinanceServices = crate::test_tables::FINANCE;
-    const COMPANY: crate::company::Services = crate::company::Services {
-        finance: &FINANCE,
-        ..crate::test_tables::COMPANY
-    };
+    const COMPANY: crate::company::Services = crate::test_tables::COMPANY;
     extern "C" fn company() -> *const crate::company::Services {
         const TABLE: &crate::company::Services = &COMPANY;
         TABLE
@@ -1638,7 +1634,6 @@ pub mod fixture {
             command_valid: const_true1,
             company,
             cost: &COSTS,
-            finance: &FINANCE,
             shared,
             ..crate::test_tables::COMMANDS
         })));

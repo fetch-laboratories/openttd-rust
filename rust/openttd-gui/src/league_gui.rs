@@ -22,7 +22,7 @@ use openttd_kernels::gui_api::{
     NWidgetPart, Point, Rect, RustWindowDesc, SPR_COMPANY_ICON, StoryPageRef, TextStyle, TownRef,
     WidgetDimensions, WidgetID, WidgetSize, WidgetType, WindowCell, WindowClass,
     WindowDefaultFlags, WindowHandler, WindowNumber, WindowPosition, WindowRef, World,
-    allocate_window_desc_front, ctrl_pressed, draw_company_icon, draw_string,
+    allocate_window_desc_front, company_num_items, ctrl_pressed, draw_company_icon, draw_string,
     draw_string_multi_line, get_height, get_sprite_size, get_string, get_string_bounding_box,
     get_string_height, gui_zoom, iterate_league_table_elements, iterate_league_tables, new_window,
     scroll_main_window_to_tile, std_sort, widget_dimensions,
@@ -143,15 +143,15 @@ impl PerformanceLeagueWindow {
                 return;
             }
 
-            companies.reserve(CompanyRef::get_num_items());
-            companies.rebuild(CompanyRef::iterate_all().map(CompanyRef::index));
+            companies.reserve(company_num_items());
+            companies.rebuild(CompanyRef::iterate().map(CompanyRef::index));
         });
     }
 }
 
 /// `c->old_economy[0].performance_history`.
 fn performance_history(company: CompanyID) -> i32 {
-    CompanyRef::from_id(company)
+    CompanyRef::get(company)
         .old_economy(0)
         .performance_history()
 }
@@ -234,7 +234,7 @@ impl WindowHandler for PerformanceLeagueWindow {
             .max(get_height(FontSize::FS_NORMAL));
         self.line_height.set(line_height);
 
-        for c in CompanyRef::iterate_all() {
+        for c in CompanyRef::iterate() {
             widest_width = widest_width.max(width_of(&company_text(c.index(), widest_title)));
         }
 

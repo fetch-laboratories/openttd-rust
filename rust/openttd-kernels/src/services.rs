@@ -194,8 +194,6 @@ crate::abi::service_table! {
         pub company: extern "C" fn() -> *const crate::company::Services,
         /// `GetRustCommandCostServices()`: the `CommandCost` table.
         pub cost: &'static CommandCostServices = &crate::test_tables::COMMAND_COSTS,
-        /// `GetRustCompanyFinanceServices()`: the company finance table.
-        pub finance: &'static crate::company::FinanceServices = &crate::test_tables::FINANCE,
         /// `GetRustLandscapeCommandServices`: the landscape command table.
         pub landscape_commands: extern "C" fn() -> *const crate::landscape_cmd::LandscapeServices,
         /// `GetRustSharedServices()`: the shared table.

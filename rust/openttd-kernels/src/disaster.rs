@@ -247,12 +247,6 @@ impl<'a> Tables<'a> {
         // SAFETY: As `new`'s contract, for the bodies that reach this table.
         unsafe { &*self.s.aircraft }
     }
-    /// The company identity table.
-    #[allow(unsafe_code)]
-    fn identity(&self) -> &'a crate::company_identity::Services {
-        // SAFETY: As `aircraft`.
-        unsafe { &*self.s.identity }
-    }
     /// The road vehicle controller's table.
     #[allow(unsafe_code)]
     fn road(&self) -> &'a crate::road::Leaves {
@@ -326,7 +320,7 @@ fn disaster_clear_square(t: &Tables<'_>, tile: TileIndex) {
 
     match world.kind(tile) {
         TileType::MP_RAILWAY => {
-            if is_human_id(t.identity(), world.owner(tile)) && !world.is_rail_depot(tile) {
+            if is_human_id(world.owner(tile)) && !world.is_rail_depot(tile) {
                 crate::landscape_cmd::landscape_clear_as(
                     tile,
                     Owner::OWNER_WATER,
@@ -714,7 +708,7 @@ fn disaster_tick_ufo(t: &Tables<'_>, ufo: DisasterVehicle) -> bool {
         ufo.set_state(1);
 
         let mut n: u32 = 0; // Total number of targetable road vehicles.
-        crate::company_identity::companies(t.identity(), |c| {
+        crate::company_identity::companies(|c| {
             let count = crate::company::num_vehicle(c, VehicleType::VEH_ROAD);
             n = n.wrapping_add(u32::from(count));
             true
@@ -1117,7 +1111,7 @@ fn disaster_tick_big_ufo(t: &Tables<'_>, v: DisasterVehicle) -> bool {
 
         let is_valid_target = |u: VehicleRef| {
             u.is_front_engine() // Only the engines
-                && is_human_id(t.identity(), u.owner()) // Don't break AIs
+                && is_human_id(u.owner()) // Don't break AIs
                 && world.is_plain_rail_tile(u.tile()) // No tunnels
                 && !u.vehstatus().test(VehState::Crashed) // Not crashed
         };

@@ -18,15 +18,15 @@ use crate::rail_gui::pip;
 use openttd_kernels::command_type::{DoCommandFlag, DoCommandFlags};
 use openttd_kernels::gfx_type::Colours;
 use openttd_kernels::gui_api::{
-    AbstractFileType, CmdExpandTown, CmdFoundTown, CommandCallback, CompanyRef, GameState,
-    HighLightStyle, NWidContainerFlag, NWidContainerFlags, NWidgetPart, Point, PostedCommand,
-    QueryString, QueryStringFlag, QueryStringFlags, RustWindowDesc, SPR_CURSOR_TOWN,
-    SZSP_HORIZONTAL, SZSP_VERTICAL, SaveLoadOperation, TownNameParams, TownRef, WidgetDimensions,
-    WidgetID, WidgetType, WindowClass, WindowDefaultFlag, WindowDefaultFlags, WindowHandler,
-    WindowNumber, WindowPosition, WindowRef, allocate_window_desc_front,
-    default_towns_for_map_size, game_mode, generate_many_random_towns,
-    generate_town_name_interactive, get_town_name, handle_place_push_button, local_company,
-    new_window, parse_integer_clamped, settings_game, shift_pressed,
+    AbstractFileType, CmdExpandTown, CmdFoundTown, CommandCallback, GameState, HighLightStyle,
+    NWidContainerFlag, NWidContainerFlags, NWidgetPart, Point, PostedCommand, QueryString,
+    QueryStringFlag, QueryStringFlags, RustWindowDesc, SPR_CURSOR_TOWN, SZSP_HORIZONTAL,
+    SZSP_VERTICAL, SaveLoadOperation, TownNameParams, TownRef, WidgetDimensions, WidgetID,
+    WidgetType, WindowClass, WindowDefaultFlag, WindowDefaultFlags, WindowHandler, WindowNumber,
+    WindowPosition, WindowRef, allocate_window_desc_front, default_towns_for_map_size, game_mode,
+    generate_many_random_towns, generate_town_name_interactive, get_town_name,
+    handle_place_push_button, is_valid_company, local_company, new_window, parse_integer_clamped,
+    settings_game, shift_pressed,
 };
 use openttd_kernels::openttd::GameMode;
 use openttd_kernels::services_assert::shared;
@@ -467,7 +467,7 @@ impl WindowHandler for FoundTownWindow {
 
 /// `ShowFoundTownWindow`.
 pub(crate) fn show_found_town_window() {
-    if game_mode() != GameMode::GM_EDITOR && !CompanyRef::is_valid_id(local_company(shared())) {
+    if game_mode() != GameMode::GM_EDITOR && !is_valid_company(local_company(shared())) {
         return;
     }
     allocate_window_desc_front(

@@ -10,11 +10,10 @@ use super::*;
 use crate::autoreplace_base::{ENGINE_RENEW_POOL, fixture::TestEngineRenews};
 use crate::company_func::set_current_company;
 use crate::company_type::CompanyMask;
-use crate::fleet::tests::{
-    COSTS, SHARED_TABLE, World, execute, finances, identity, renewals, run, set_renewals, table,
-    vehicle,
-};
 use crate::fleet::GroupServices;
+use crate::fleet::tests::{
+    COSTS, SHARED_TABLE, World, execute, identity, renewals, run, set_renewals, table, vehicle,
+};
 use crate::landscape_type::{LandscapeType, LandscapeTypes};
 use crate::window_func::testing::{Effect, take};
 use std::cell::Cell;
@@ -146,7 +145,6 @@ fn services() -> Services {
     let commands: &'static crate::services::CommandServices =
         Box::leak(Box::new(crate::services::CommandServices {
             company: company_table,
-            finance: finances(),
             cost: &COSTS,
             // SAFETY: The company table lives for the process.
             shared: unsafe { &*company_table() }.shared,
@@ -366,6 +364,8 @@ fn cmd_set_auto_replace_guards_and_windows() {
 /// engines: every table of this transaction table is unreachable.
 #[test]
 fn get_new_engine_type_rear_head() {
+    let mut companies = crate::test_kit::TestCompanies::new();
+    let company = companies.add(CompanyID::from_base(0), |_| {});
     let w = crate::test_tables::FLEET_TRANSACTIONS;
     let rear = vehicle(
         VehicleType::VEH_TRAIN,
@@ -375,13 +375,7 @@ fn get_new_engine_type_rear_head() {
     assert_eq!(
         run(|cost| {
             cost.error(crate::strings_type::StringID::from_base(1));
-            e = get_new_engine_type(
-                &w,
-                cost,
-                rear,
-                crate::company::CompanyRef::get(identity(), CompanyID::from_base(0)),
-                true,
-            );
+            e = get_new_engine_type(&w, cost, rear, company, true);
         }),
         None
     );
@@ -392,19 +386,15 @@ fn get_new_engine_type_rear_head() {
 #[test]
 fn get_new_engine_type_assertion() {
     crate::services_assert::isolate_test!(isolate_test_exit);
+    let mut companies = crate::test_kit::TestCompanies::new();
+    let company = companies.add(CompanyID::from_base(0), |_| {});
     let w = crate::test_tables::FLEET_TRANSACTIONS;
     let part = vehicle(
         VehicleType::VEH_TRAIN,
         crate::ground_vehicle::set_articulated_part(0),
     );
     run(|cost| {
-        get_new_engine_type(
-            &w,
-            cost,
-            part,
-            crate::company::CompanyRef::get(identity(), CompanyID::from_base(0)),
-            true,
-        );
+        get_new_engine_type(&w, cost, part, company, true);
     });
     unreachable!("the assertion ends the child");
 }

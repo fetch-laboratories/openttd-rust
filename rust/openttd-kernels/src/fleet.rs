@@ -156,17 +156,6 @@ impl GroupServices {
         // SAFETY: The module's table contract.
         unsafe { &*(self.shared().station_commands)() }
     }
-    /// The company table.
-    #[expect(unsafe_code, reason = "reads a process-lifetime service table")]
-    fn company(&self) -> &'static crate::company::Services {
-        // SAFETY: The module's table contract: the station command table names the command
-        // table, whose getter returns the company table.
-        unsafe { &*((*self.station_commands().command).company)() }
-    }
-    /// The company identity table: the company pool and `Company` members.
-    pub(crate) fn identity(&self) -> &'static crate::company_identity::Services {
-        self.company().identity
-    }
     /// The orders table, for the shared order chains, `Vehicle::GetIfValid` and the backups.
     fn orders(&self) -> &'static crate::orders::Leaves {
         self.vehicles.orders()
@@ -229,7 +218,7 @@ pub(crate) fn update_group_children() {
 /// `GroupStatistics::Get(company, id_g, type)`: returns the statistics for a specific group.
 #[must_use]
 pub fn group_statistics_get(
-    w: &GroupServices,
+    _w: &GroupServices,
     company: CompanyID,
     id_g: GroupID,
     r#type: VehicleType,
@@ -241,10 +230,10 @@ pub fn group_statistics_get(
     }
 
     if is_default_group_id(id_g) {
-        return CompanyRef::get(w.shared(), company).group_default(r#type);
+        return CompanyRef::get(company).group_default(r#type);
     }
     if is_all_group_id(id_g) {
-        return CompanyRef::get(w.shared(), company).group_all(r#type);
+        return CompanyRef::get(company).group_all(r#type);
     }
 
     crate::services_assert::not_reached()
@@ -266,9 +255,8 @@ pub(crate) fn group_statistics_get_all_group(
 /// `GroupStatistics::UpdateAfterLoad`: update all caches after loading a game, changing
 /// `NewGRF`, etc.
 pub(crate) fn update_after_load(w: &GroupServices) {
-    let company = w.company();
     /* Set up the engine count for all companies */
-    crate::company_identity::companies(company.identity, |c| {
+    crate::company_identity::companies(|c| {
         for r#type in VehicleType::range(VehicleType::VEH_BEGIN, VehicleType::VEH_COMPANY_END) {
             c.group_all(r#type).clear();
             c.group_default(r#type).clear();
@@ -292,8 +280,7 @@ pub(crate) fn update_after_load(w: &GroupServices) {
         }
     }
 
-    let identity = company.identity;
-    crate::company_identity::companies(identity, |c| {
+    crate::company_identity::companies(|c| {
         update_autoreplace(w, c.index());
         true
     });
@@ -366,9 +353,8 @@ pub(crate) fn vehicle_reached_min_age(w: &GroupServices, v: VehicleRef) {
 
 /// `GroupStatistics::UpdateProfits`: recompute the profits for all groups.
 pub(crate) fn update_profits(w: &GroupServices) {
-    let company = w.company();
     /* Set up the engine count for all companies */
-    crate::company_identity::companies(company.identity, |c| {
+    crate::company_identity::companies(|c| {
         for r#type in VehicleType::range(VehicleType::VEH_BEGIN, VehicleType::VEH_COMPANY_END) {
             c.group_all(r#type).clear_profits();
             c.group_default(r#type).clear_profits();
@@ -395,9 +381,8 @@ pub(crate) fn update_profits(w: &GroupServices) {
 /// `autoreplace_finished` of all statistics of a company.
 #[expect(unsafe_code, reason = "the company's live renewal list slot")]
 pub(crate) fn update_autoreplace(w: &GroupServices, company: CompanyID) {
-    let tables = w.company();
     /* Set up the engine count for all companies */
-    let c = CompanyRef::get(tables, company);
+    let c = CompanyRef::get(company);
     for r#type in VehicleType::range(VehicleType::VEH_BEGIN, VehicleType::VEH_COMPANY_END) {
         c.group_all(r#type).clear_autoreplace();
         c.group_default(r#type).clear_autoreplace();
@@ -442,9 +427,9 @@ fn update_num_engine_group(w: &GroupServices, v: VehicleRef, old_g: GroupID, new
 }
 
 /// `GetParentLivery`: the livery a group inherits, its parent's or its company's default.
-pub(crate) fn get_parent_livery(w: &GroupServices, g: GroupRef) -> *mut Livery {
+pub(crate) fn get_parent_livery(_w: &GroupServices, g: GroupRef) -> *mut Livery {
     if g.parent() == GroupID::Invalid {
-        return default_livery(CompanyRef::get(w.identity(), g.owner()));
+        return default_livery(CompanyRef::get(g.owner()));
     }
 
     let pg = GroupRef::get(g.parent());
@@ -540,7 +525,7 @@ impl PostedCommand for CmdCreateGroup {
     reason = "the module's lifetime contract: field-sized livery accesses"
 )]
 pub(crate) fn cmd_create_group(
-    w: &GroupServices,
+    _w: &GroupServices,
     cost: Cost<'_>,
     flags: DoCommandFlags,
     args: CmdCreateGroup,
@@ -572,7 +557,7 @@ pub(crate) fn cmd_create_group(
     if flags.test(DoCommandFlag::Execute) {
         let g = GroupRef::allocate(current_company, vt);
 
-        let c = CompanyRef::get(w.company(), g.owner());
+        let c = CompanyRef::get(g.owner());
         let freegroups = c.freegroups();
         g.set_number(freegroups.use_id(freegroups.next_id()));
         let livery = g.livery_ptr();
@@ -669,7 +654,7 @@ pub(crate) fn cmd_delete_group(
         crate::orders::order_backup_clear_group(g.index());
 
         if g.owner() < MAX_COMPANIES {
-            let c = CompanyRef::get(w.company(), g.owner());
+            let c = CompanyRef::get(g.owner());
 
             /* If we set an autoreplace for the group we delete, remove it. */
             for er in crate::autoreplace_base::iterate() {
@@ -1629,8 +1614,9 @@ pub(crate) fn add_engine_replacement(
 
     if flags.test(DoCommandFlag::Execute) {
         /* Insert before the first element */
-        let er = EngineRenewRef::of(crate::autoreplace_base::ENGINE_RENEW_POOL.allocate(Renew::new))
-            .expect("`new EngineRenew` returns a renewal");
+        let er =
+            EngineRenewRef::of(crate::autoreplace_base::ENGINE_RENEW_POOL.allocate(Renew::new))
+                .expect("`new EngineRenew` returns a renewal");
         er.set_from(old_engine);
         er.set_to(new_engine);
         // SAFETY: As above.

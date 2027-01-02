@@ -20,8 +20,9 @@ use openttd_kernels::gui_api::{
     WindowRef, close_window_by_class, draw_sprite, draw_string, draw_string_multi_line,
     end_game_get_performance_title_from_value, exit_game, format_highscore_row, game_mode,
     get_height, get_sprite_size, get_string, gfx_fill_rect, gui_zoom, hide_vital_windows,
-    local_company, mark_whole_screen_dirty, network_dedicated, networking, new_window, pause_mode,
-    resize_window, save_high_score_value, save_high_score_value_network, screen_size,
+    is_valid_company, local_company, mark_whole_screen_dirty, network_dedicated, networking,
+    new_window, pause_mode, resize_window, save_high_score_value, save_high_score_value_network,
+    screen_size,
 };
 use openttd_kernels::openttd::{GameMode, PauseMode, PauseModes};
 use openttd_kernels::services_assert::shared;
@@ -213,7 +214,7 @@ impl EndGameWindow {
                 this.base.background_img.set(SPR_TYCOON_IMG1_BEGIN);
 
                 if local_company(shared()) != CompanyID::COMPANY_SPECTATOR {
-                    let c = CompanyRef::from_id(local_company(shared()));
+                    let c = CompanyRef::get(local_company(shared()));
                     if c.old_economy(0).performance_history() == SCORE_MAX {
                         this.base.background_img.set(SPR_TYCOON_IMG2_BEGIN);
                     }
@@ -228,7 +229,7 @@ impl EndGameWindow {
                     this.base.rank.set(save_high_score_value_network());
                 } else {
                     // in singleplayer mode _local_company is always valid
-                    let c = CompanyRef::from_id(local_company(shared()));
+                    let c = CompanyRef::get(local_company(shared()));
                     w.set_window_number(WindowNumber::from_base(i32::from(
                         SettingsProfile::SP_CUSTOM.to_underlying(),
                     )));
@@ -260,7 +261,7 @@ impl WindowHandler for EndGameWindow {
         self.base.setup_high_score_end_window(w);
         let pt = EndGameHighScoreBase::get_top_left(scale_sprite_trad(640), scale_sprite_trad(480));
 
-        let Some(c) = CompanyRef::from_valid_id(local_company(shared())) else {
+        let Some(c) = CompanyRef::get_if_valid(local_company(shared())) else {
             return;
         };
 
@@ -474,7 +475,7 @@ pub(crate) fn show_highscore_table(difficulty: i32, ranking: i8) {
 /// if it was high enough.
 pub(crate) fn show_end_game_chart() {
     // Dedicated server doesn't need the highscore window and neither does -v null.
-    if network_dedicated() || (!networking() && !CompanyRef::is_valid_id(local_company(shared()))) {
+    if network_dedicated() || (!networking() && !is_valid_company(local_company(shared()))) {
         return;
     }
 

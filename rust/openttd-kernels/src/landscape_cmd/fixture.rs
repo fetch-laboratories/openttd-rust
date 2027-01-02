@@ -180,7 +180,7 @@ fn install_tables(
 /// clear any number of tiles and holds no money. Company 0 is current and local.
 pub(crate) struct Commands {
     pub(crate) map: TestMap,
-    pub(crate) companies: &'static mut TestCompanies,
+    pub(crate) companies: TestCompanies,
     pub(crate) shared: &'static Services,
     pub(crate) command: &'static CommandServices,
     pub(crate) tunnel_bridge: &'static crate::tunnelbridge_cmd::TunnelBridgeServices,
@@ -210,23 +210,18 @@ impl Commands {
         }
         let map = test_map(size, stations, configure);
         let shared = leak(*map.shared());
-        let finance = leak(crate::company::FinanceServices {
-            pool: companies.slot(),
-        });
         let cost = &FAKE_COMMAND_COSTS;
         let commands = leak(CommandServices {
             company,
             cost,
-            finance,
             landscape_commands,
             shared,
             ..tables::COMMANDS
         });
         let company = leak(crate::company::Services {
             shared,
-            finance,
             cost,
-            identity: companies.identity(&tables::COMPANY_IDENTITY),
+            identity: &tables::COMPANY_IDENTITY,
             ..tables::COMPANY
         });
         let (tunnel_bridge, water, ground) = install_tables(commands, company);
@@ -253,7 +248,7 @@ impl Commands {
     /// The type availability table: `types` for the fixture's companies.
     pub(crate) fn set_types(&self, types: &crate::type_availability::Services) {
         let types = leak(crate::type_availability::Services {
-            identity: self.companies.identity(&tables::COMPANY_IDENTITY),
+            identity: &tables::COMPANY_IDENTITY,
             shared: self.shared,
             ..*types
         });

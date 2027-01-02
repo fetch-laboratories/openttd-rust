@@ -242,7 +242,7 @@ impl WindowHandler for StatusBarWindow {
             }
 
             WID_S_RIGHT => {
-                let max_money = CompanyRef::iterate_all()
+                let max_money = CompanyRef::iterate()
                     .map(CompanyRef::money)
                     .fold(u32::MAX.into(), i64::max);
                 get_string(
@@ -280,7 +280,7 @@ impl WindowHandler for StatusBarWindow {
                         STR_STATUSBAR_INFINITE_MONEY,
                         StringAlignment::SA_HOR_CENTER,
                     );
-                } else if let Some(c) = CompanyRef::from_valid_id(company) {
+                } else if let Some(c) = CompanyRef::get_if_valid(company) {
                     // Draw company money, if any
                     draw_white(tr, &get_string(STR_JUST_CURRENCY_LONG, [number(c.money())]));
                 }

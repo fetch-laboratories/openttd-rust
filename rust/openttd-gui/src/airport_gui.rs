@@ -26,21 +26,21 @@ use openttd_kernels::economy_type::Price;
 use openttd_kernels::gfx_type::{Colours, FontSize, SpriteID, TextColour};
 use openttd_kernels::gui_api::{
     ANIMCURSOR_DEMOLISH, AirportClassID, AirportSpecRef, AirportTypes, ArrowWidgetValues,
-    CmdBuildAirport, CommandCallback, CompanyRef, Dimension, DropDownList, DropDownOptions,
-    EventState, Fill, GameState, HighLightStyle, Hotkey, HotkeyList, INVALID_WIDGET,
-    NWidContainerFlag, NWidContainerFlags, NWidgetPart, PC_BLACK, Point, PostedCommand, Priority,
-    Rect, RustWindowDesc, SPR_CURSOR_AIRPORT, SPR_IMG_AIRPORT, SPR_IMG_DYNAMITE, THD, TPeriod,
-    TextStyle, TileArea, Trigger, VehicleType, ViewportDragDropSelectionProcess,
-    ViewportPlaceMethod, WidgetDimensions, WidgetID, WidgetSize, WidgetType, WindowCalendarTimer,
-    WindowClass, WindowDefaultFlag, WindowDefaultFlags, WindowHandler, WindowNumber,
-    WindowPosition, WindowRef, airport_class_count, airport_class_name, airport_class_spec_count,
+    CmdBuildAirport, CommandCallback, Dimension, DropDownList, DropDownOptions, EventState, Fill,
+    GameState, HighLightStyle, Hotkey, HotkeyList, INVALID_WIDGET, NWidContainerFlag,
+    NWidContainerFlags, NWidgetPart, PC_BLACK, Point, PostedCommand, Priority, Rect,
+    RustWindowDesc, SPR_CURSOR_AIRPORT, SPR_IMG_AIRPORT, SPR_IMG_DYNAMITE, THD, TPeriod, TextStyle,
+    TileArea, Trigger, VehicleType, ViewportDragDropSelectionProcess, ViewportPlaceMethod,
+    WidgetDimensions, WidgetID, WidgetSize, WidgetType, WindowCalendarTimer, WindowClass,
+    WindowDefaultFlag, WindowDefaultFlags, WindowHandler, WindowNumber, WindowPosition, WindowRef,
+    airport_class_count, airport_class_name, airport_class_spec_count,
     align_initial_construction_toolbar, allocate_window_desc_front,
     can_build_vehicle_infrastructure, centre_bounds, clamp, close_window_by_class,
     close_window_by_id, ctrl_pressed, draw_sprite, draw_string, draw_string_multi_line, game_mode,
     get_company_palette, get_height, get_sprite_size, get_string, get_string_bounding_box,
     get_string_multi_line_bounding_box, gfx_fill_rect, gui_zoom, handle_place_push_button,
-    local_company, make_drop_down_list_string_item, maxdim, new_window, place_proc_demolish_area,
-    price, resize_window, set_tile_select_big_size, set_tile_select_size,
+    is_valid_company, local_company, make_drop_down_list_string_item, maxdim, new_window,
+    place_proc_demolish_area, price, resize_window, set_tile_select_big_size, set_tile_select_size,
     set_viewport_catchment_station, settings_client, settings_game, snd_click_beep,
     using_wallclock_units, vp_select_tiles_with_method, widget_dimensions,
 };
@@ -358,7 +358,7 @@ pub(crate) static AIR_TOOLBAR_DESC: RustWindowDesc = RustWindowDesc::new(
 /// If the terraform toolbar is linked to the toolbar, that window is also opened. Returns the newly
 /// opened airport toolbar, or none if the toolbar could not be opened.
 pub(crate) fn show_build_air_toolbar() -> Option<WindowRef> {
-    if !CompanyRef::is_valid_id(local_company(shared())) {
+    if !is_valid_company(local_company(shared())) {
         return None;
     }
 

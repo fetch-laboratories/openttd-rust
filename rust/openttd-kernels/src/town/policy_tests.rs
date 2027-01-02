@@ -18,23 +18,7 @@ use std::ptr;
 // Callback state is local to this fixture thread; no production storage changes.
 #[cfg(test)] // tools/test-kernel-state.py reads this file without its parent.
 thread_local! {
-    static VALID: Cell<u32> = const { Cell::new(0) };
     static DIRTY: Cell<u32> = const { Cell::new(0) };
-}
-/// The company pool, companies 0 and 4, counting each read through the shared table.
-extern "C" fn valid() -> *const crate::company_identity::Services {
-    #[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
-    thread_local! {
-        static IDENTITY: &'static crate::company_identity::Services = {
-            let companies = crate::test_kit::TestCompanies::new().leak();
-            for id in [0, 4] {
-                companies.add(CompanyID::from_base(id), |_| {});
-            }
-            companies.identity(&crate::test_tables::COMPANY_IDENTITY)
-        };
-    }
-    VALID.set(VALID.get() + 1);
-    IDENTITY.with(|i| *i)
 }
 /// Count the authority window's invalidations; the rating makes no other window call.
 fn dirty(effect: &crate::window_func::testing::Effect) {
@@ -49,7 +33,6 @@ fn dirty(effect: &crate::window_func::testing::Effect) {
 }
 fn shared() -> Services {
     let mut services = crate::services::fixture();
-    services.company_identity = valid;
     services.map = crate::map_func::fixture::statics();
     // The authority cases' tolerance cell and the default 20-tile authority distance.
     settings_game().economy.dist_local_authority.set(20);
@@ -64,7 +47,6 @@ const AUTHORITY_TILE: u32 = 129;
 fn check_rows(kind: char, actual: &[String], count: usize) {
     let inputs = match kind {
         'H' => 4,
-        'R' => 8,
         'Z' => 1,
         'P' => 2,
         _ => unreachable!("unknown policy oracle kind {kind}"),
@@ -149,6 +131,7 @@ fn percent_transported_matches_original_policy_corpus() {
     check_rows('P', &rows, 36);
 }
 struct Ratings {
+    _companies: crate::test_kit::TestCompanies,
     town: Box<Town>,
     shared: Services,
     rows: Vec<String>,
@@ -157,6 +140,7 @@ struct Ratings {
 impl Ratings {
     fn new() -> Self {
         Self {
+            _companies: crate::test_kit::valid_companies(&[0, 4]),
             town: Box::new(record::fixture::town(TownID::from_base(17))),
             shared: shared(),
             rows: Vec::new(),
@@ -182,7 +166,6 @@ impl Ratings {
     )]
     fn change(&mut self, add: i32, maximum: i32, company: u8, flags: [bool; 3]) {
         let [no_modify, bulldozer, null_town] = flags;
-        VALID.set(0);
         DIRTY.set(0);
         crate::window_func::testing::take();
         crate::window_func::testing::observe(Some(dirty));
@@ -211,13 +194,12 @@ impl Ratings {
             );
         }
         let mut row = format!(
-            "R {} {add} {maximum} {company} {} {} {} {} {} {} {}",
+            "R {} {add} {maximum} {company} {} {} {} {} {} {}",
             self.rows.len(),
             u8::from(self.depth != 0),
             u8::from(no_modify),
             u8::from(bulldozer),
             u8::from(null_town),
-            VALID.get(),
             DIRTY.get(),
             self.town.have_ratings.base()
         );
@@ -272,7 +254,16 @@ fn ratings_match_original_policy_corpus() {
     r.mode(true);
     r.change(1, 1000, 4, [false; 3]);
     r.mode(false);
-    check_rows('R', &r.rows, 1129);
+    // The probe's first output column, `valid`, counted calls through the company-identity
+    // service table; `COMPANY_POOL.is_valid_id` reads the pool directly. Compare the rest.
+    let oracle = crate::oracle::parse(include_str!("policy-oracle.txt"));
+    let original = &oracle["R"];
+    assert_eq!((r.rows.len(), original.len()), (1129, 1129));
+    for (case, row) in r.rows.iter().enumerate() {
+        let fields: Vec<&str> = row.split(' ').collect();
+        let (_valid, outputs) = original.case(case).unwrap().split_once(' ').unwrap();
+        assert_eq!(fields[9..].join(" "), outputs, "{}", fields[..9].join(" "));
+    }
 }
 extern "C" fn error(out: *mut crate::services::CommandCost, error: u32, parameter: u64) {
     /* Both authority entries fail only with the local authority's refusal. The policy
@@ -399,7 +390,6 @@ fn authority_case(
         }
     }
     for kind in 0..3 {
-        VALID.set(0);
         let shell = if absent {
             ptr::null()
         } else {
@@ -407,7 +397,7 @@ fn authority_case(
         };
         let cost = authority_result(&services, &costs, (kind, shell, no_test));
         rows.push(format!(
-            "A {} {company} {council} {} {} {} {rating} {} {kind} {} {} {} {}",
+            "A {} {company} {council} {} {} {} {rating} {} {kind} {} {} {}",
             rows.len(),
             u8::from(no_test),
             u8::from(cheat),
@@ -420,7 +410,6 @@ fn authority_case(
                 cost.error.base()
             },
             cost.error_param.unwrap_or(0),
-            VALID.get()
         ));
     }
     if testing {
@@ -430,6 +419,7 @@ fn authority_case(
 }
 #[test]
 fn authority_matches_original_policy_corpus() {
+    let _companies = crate::test_kit::valid_companies(&[0, 4]);
     let towns = record::fixture::TestTowns::new();
     let town = towns.add_at(17, |_| ());
     // A 64 by 64 map of houses with assertions off; each case writes the type and town of
@@ -441,14 +431,16 @@ fn authority_matches_original_policy_corpus() {
         authority_case(&mut map, town, &mut rows, case);
     }
     drop(towns);
-    // The probe's last column, `closest`, counts its calls of `GetTownIndex`, a field read
-    // here; the other columns are compared.
+    // The probe's last two columns, `valid` and `closest`, counted calls through the
+    // company-identity and `GetTownIndex` service hooks, both direct reads here; the other
+    // columns are compared.
     let oracle = crate::oracle::parse(include_str!("policy-oracle.txt"));
     let original = &oracle["A"];
     assert_eq!((rows.len(), original.len()), (14976, 14976));
     for (case, row) in rows.iter().enumerate() {
         let fields: Vec<&str> = row.split(' ').collect();
         let (outputs, _closest) = original.case(case).unwrap().rsplit_once(' ').unwrap();
+        let (outputs, _valid) = outputs.rsplit_once(' ').unwrap();
         assert_eq!(
             fields[10..].join(" "),
             outputs,

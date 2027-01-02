@@ -104,7 +104,7 @@ pub(crate) fn update_disable_elrail_setting_state(
     }
 
     let types = crate::type_availability::services(shared);
-    for c in CompanyRef::iterate(shared) {
+    for c in CompanyRef::iterate() {
         c.set_avail_railtypes(get_company_rail_types(types, c.index(), true));
     }
 

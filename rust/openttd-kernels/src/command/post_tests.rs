@@ -157,13 +157,9 @@ fn install() {
         }),
         ..crate::test_tables::TRAIN_LEAVES
     });
-    let finance = leak(crate::company::FinanceServices {
-        pool: crate::test_kit::no_company_pool(),
-    });
-    crate::test_kit::valid_companies(&[]);
+    crate::test_kit::set_company_identity(&crate::test_tables::COMPANY_IDENTITY);
     crate::network::set_network_server(true);
     let companies = leak(crate::company::Services {
-        finance,
         shared,
         ..crate::test_tables::COMPANY
     });
@@ -174,7 +170,6 @@ fn install() {
         command_valid: crate::test_tables::const_true1,
         company,
         cost: &FAKE_COMMAND_COSTS,
-        finance,
         shared,
         ..crate::test_tables::COMMANDS
     })));

@@ -1008,16 +1008,16 @@ impl World<'_> {
 
 /// `HasRailTypeAvail`: finds out if a company has a certain buildable rail type available.
 #[must_use]
-pub fn has_rail_type_avail(s: &Services, company: CompanyID, railtype: RailType) -> bool {
+pub fn has_rail_type_avail(_s: &Services, company: CompanyID, railtype: RailType) -> bool {
     !railtypes_hidden_mask().test(railtype)
-        && crate::company::CompanyRef::get(s.identity(), company)
+        && crate::company::CompanyRef::get(company)
             .avail_railtypes()
             .test(railtype)
 }
 
 /// `HasAnyRailTypesAvail`: test if any buildable rail type is available for a company.
-pub(crate) fn has_any_rail_types_avail(s: &Services, company: CompanyID) -> bool {
-    let mut avail = crate::company::CompanyRef::get(s.identity(), company).avail_railtypes();
+pub(crate) fn has_any_rail_types_avail(_s: &Services, company: CompanyID) -> bool {
+    let mut avail = crate::company::CompanyRef::get(company).avail_railtypes();
     avail = avail.reset(railtypes_hidden_mask());
     avail.any()
 }

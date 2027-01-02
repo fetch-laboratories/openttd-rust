@@ -881,7 +881,10 @@ pub trait PoolRecord: Sized + 'static {
     ///
     /// # Safety
     /// `item` is a live, bound item of the pool being cleaned, with no Rust reference to it.
-    #[expect(unsafe_code, reason = "optional cleanup hook over a live raw pool record")]
+    #[expect(
+        unsafe_code,
+        reason = "optional cleanup hook over a live raw pool record"
+    )]
     unsafe fn on_clean(_item: *mut Self) {}
 }
 

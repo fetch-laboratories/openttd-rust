@@ -693,7 +693,7 @@ impl<'a> Signals<'a> {
     /// (`UpdateSignalsInBuffer(Owner)`). Returns the state of the first block from _globset.
     /// Precondition: `Company::IsValidID(owner)`.
     fn update_signals_in_buffer_owner(&self, owner: Owner) -> SigSegState {
-        native_assert!(crate::company_base::is_valid_id(self.shared, owner));
+        native_assert!(crate::company_base::is_valid_id(owner));
         crate::witness::hit(crate::witness::SIGNAL_UPDATES);
 
         let mut first = true; // first block?
@@ -915,16 +915,7 @@ pub(crate) fn queued_blocks() -> u32 {
 mod tests {
     use super::*;
     use crate::company_type::CompanyID;
-    use std::cell::Cell;
 
-    thread_local! {
-        static COMPANY_READS: Cell<u32> = const { Cell::new(0) };
-    }
-    /// The company pool, empty, counting each read through the shared table.
-    extern "C" fn invalid_company() -> *const crate::company_identity::Services {
-        COMPANY_READS.set(COMPANY_READS.get() + 1);
-        crate::test_kit::no_companies()
-    }
     fn item<Tdir>(tile: TileIndex, dir: Tdir) -> SSdata<Tdir> {
         SSdata { tile, dir }
     }
@@ -1063,19 +1054,18 @@ mod tests {
         );
     }
 
-    /// `assert(Company::IsValidID(owner))` reaches the native assertion once, and reads the
-    /// company only where the native build asserts.
+    /// `assert(Company::IsValidID(owner))` reaches the native assertion once when `owner` is
+    /// absent, only where the native build asserts, and passes once `owner` is live.
     #[test]
     fn company_assertion_is_evaluated_only_with_assertions() {
         crate::services_assert::isolate_test!(isolate_test_record);
+        let mut companies = crate::test_kit::TestCompanies::new();
         let mut shared = crate::test_tables::SHARED;
         shared.map = std::ptr::null_mut();
-        shared.company_identity = invalid_company;
         reset_sets();
         for assertions in [true, false] {
             crate::services_assert::bind_test_table(shared.not_reached, assertions);
             crate::services_assert::clear_failures();
-            COMPANY_READS.set(0);
             let signals =
                 Signals::new(&shared).update_signals_in_buffer_owner(CompanyID::from_base(3));
             assert_eq!(signals, SigSegState::SIGSEG_FREE);
@@ -1083,8 +1073,13 @@ mod tests {
                 crate::services_assert::failure_count(),
                 usize::from(assertions)
             );
-            assert_eq!(COMPANY_READS.get(), u32::from(assertions));
         }
+        companies.add(CompanyID::from_base(3), |_| {});
+        crate::services_assert::bind_test_table(shared.not_reached, true);
+        crate::services_assert::clear_failures();
+        let signals = Signals::new(&shared).update_signals_in_buffer_owner(CompanyID::from_base(3));
+        assert_eq!(signals, SigSegState::SIGSEG_FREE);
+        assert_eq!(crate::services_assert::failure_count(), 0);
     }
 
     /// The three work sets keep duplicates and drain last in, first out; `Remove` takes the
@@ -1138,17 +1133,22 @@ mod tests {
     struct Rails {
         map: crate::map_func::fixture::TestMap,
         trains: crate::vehicle::occupancy::fixture::TestTrains,
+        _companies: crate::test_kit::TestCompanies,
     }
     impl Rails {
         fn new() -> Self {
-            crate::test_kit::valid_companies(&[0, 1]);
+            let companies = crate::test_kit::valid_companies(&[0, 1]);
             let movement = crate::test_kit::leak(crate::test_tables::MOVEMENT);
             let map = crate::map_func::fixture::TestMap::new(6, 6).with_shared(|s| {
                 s.movement = movement;
                 s.company_identity = crate::test_kit::company_identity;
             });
             let trains = crate::vehicle::occupancy::fixture::TestTrains::new(map.shared().map());
-            Self { map, trains }
+            Self {
+                map,
+                trains,
+                _companies: companies,
+            }
         }
         fn context(&self) -> Signals<'_> {
             Signals::new(self.map.shared())

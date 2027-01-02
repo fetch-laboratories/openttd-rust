@@ -110,7 +110,7 @@ fn with_scripts(mode: GameMode, scripts: &[*mut Info], test: impl FnOnce()) {
     crate::ai_config::reset_all();
     let mut c = CompanyID::Begin;
     while c < crate::company_type::MAX_COMPANIES {
-        crate::ai::openttd_rust_ai_release(c);
+        crate::ai::release(c);
         c.increment();
     }
     free(ai, scripts);

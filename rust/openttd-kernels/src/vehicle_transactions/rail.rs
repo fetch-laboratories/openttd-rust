@@ -553,8 +553,10 @@ pub(crate) unsafe fn cmd_build_rail_vehicle(
         new.set_reliability_spd_dec(engine.reliability_spd_dec());
         Ctx::vref(v).set_max_age(crate::engine_capabilities::get_life_length_in_days(engine));
         crate::train::Handle::from_record(v).set_railtypes(engine.rail_veh_info().railtypes());
-        Ctx::vref(v)
-            .set_service_interval(x.t.interval_default(company, VehicleType::VEH_TRAIN) as u16);
+        Ctx::vref(v).set_service_interval(TransactionServices::interval_default(
+            company,
+            VehicleType::VEH_TRAIN,
+        ) as u16);
         Ctx::vref(v).set_date_of_last_service(crate::timer_game_common::economy_date());
         Ctx::vref(v).set_date_of_last_service_newgrf(crate::timer_game_common::calendar_date());
         Ctx::vref(v).set_build_year(crate::timer_game_common::calendar_year());
@@ -566,7 +568,8 @@ pub(crate) unsafe fn cmd_build_rail_vehicle(
         {
             Ctx::vref(v).set_vehicle_flag(crate::base_consist::VehicleFlag::BuiltAsPrototype, true);
         }
-        Ctx::vref(v).set_service_interval_is_percent(x.t.interval_is_percent(company));
+        Ctx::vref(v)
+            .set_service_interval_is_percent(TransactionServices::interval_is_percent(company));
         Ctx::vref(v).set_group_id(crate::group_type::GroupID::DEFAULT_GROUP);
         x.set_subtype(v, gv::set_front_engine);
         x.set_subtype(v, gv::set_engine);
@@ -951,7 +954,7 @@ fn normalise_train_head(x: Ctx, head: R) {
         return;
     }
     head.set_unitnumber(
-        CompanyRef::get(x.t.shared, head.owner())
+        CompanyRef::get(head.owner())
             .freeunits(head.r#type())
             .use_id(get_free_unit_number(x.t.shared, VehicleType::VEH_TRAIN)),
     );
@@ -1225,11 +1228,11 @@ pub(crate) unsafe fn cmd_move_rail_vehicle(
             if !crate::vehicle_base::orders(src_head).is_null() {
                 add_to_shared(src_head, src);
             }
-            Ctx::vref(src_head).copy_vehicle_config_and_statistics(Ctx::vref(src), x.t.shared);
+            Ctx::vref(src_head).copy_vehicle_config_and_statistics(Ctx::vref(src));
         }
         /* Remove stuff not valid anymore for non-front engines. */
         delete_orders(x, src);
-        Ctx::vref(src).release_unit_number(x.t.shared);
+        Ctx::vref(src).release_unit_number();
         Ctx::vref(src).set_name(crate::services::ByteSpan::EMPTY);
     }
     /* We weren't a front engine but are becoming one. So
@@ -1375,7 +1378,7 @@ pub(crate) unsafe fn cmd_sell_rail_wagon(
             add_to_shared(new_head, first);
             delete_orders(x, first);
             /* Copy other important data from the front engine */
-            Ctx::vref(new_head).copy_vehicle_config_and_statistics(Ctx::vref(first), x.t.shared);
+            Ctx::vref(new_head).copy_vehicle_config_and_statistics(Ctx::vref(first));
         }
         x.count_vehicle(new_head, 1); // after copying over the profit, if required
     } else if Ctx::vref(v).is_primary_vehicle() && backup_order {

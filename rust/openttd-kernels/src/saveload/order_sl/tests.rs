@@ -37,11 +37,6 @@ impl Lists {
             pool: TestOrderLists::new(),
         }
     }
-
-    /// The codec's services.
-    fn services(&self, codec: &TestCodec) -> OpenTTDSaveLoadServices {
-        codec.services()
-    }
 }
 
 /// The live list at `index`, if any.
@@ -53,10 +48,7 @@ fn live_list(index: usize) -> Option<OrderListRef> {
 
 /// The indices of the live lists.
 fn live_indices() -> Vec<usize> {
-    ORDER_LIST_POOL
-        .iter_slots()
-        .map(|(slot, _)| slot)
-        .collect()
+    ORDER_LIST_POOL.iter_slots().map(|(slot, _)| slot).collect()
 }
 
 /// The destination of each order of the list at `index`.
@@ -134,20 +126,20 @@ fn ordl_load_narrows_the_index_and_refuses_the_pools_errors() {
     };
 
     let lists = Lists::new();
-    let loaded = TestCodec::load_with(&lists.services(&codec), &ORDL, &chunk(&[0, 1, 0x1_0005]));
+    let loaded = TestCodec::load_with(&codec.services(), &ORDL, &chunk(&[0, 1, 0x1_0005]));
     assert_eq!(loaded.status, Ok(()));
     assert_eq!(live_indices(), [0, 1, 5]);
     drop(lists);
 
     let lists = Lists::new();
-    let loaded = TestCodec::load_with(&lists.services(&codec), &ORDL, &chunk(&[0, 64000]));
+    let loaded = TestCodec::load_with(&codec.services(), &ORDL, &chunk(&[0, 64000]));
     assert!(loaded.status.is_err());
     assert_eq!(loaded.error, b"OrderList index 64000 out of range (64000)");
     assert_eq!(live_indices(), [0]);
     drop(lists);
 
-    let lists = Lists::new();
-    let loaded = TestCodec::load_with(&lists.services(&codec), &ORDL, &chunk(&[0, 0x1_0000]));
+    let _lists = Lists::new();
+    let loaded = TestCodec::load_with(&codec.services(), &ORDL, &chunk(&[0, 0x1_0000]));
     assert!(loaded.status.is_err());
     assert_eq!(loaded.error, b"OrderList index 0 already in use");
     assert_eq!(live_indices(), [0]);
@@ -251,7 +243,7 @@ fn ordl_before_owned_orders_collects_the_old_order_chain() {
     assert_eq!(loaded.status, Ok(()));
 
     let lists = Lists::new();
-    let services = lists.services(&codec);
+    let services = codec.services();
     let (chained, empty) = (1u32.to_be_bytes(), 0u32.to_be_bytes());
     let loaded = TestCodec::load_with(
         &services,
@@ -303,7 +295,7 @@ fn each_ordl_header_replaces_the_orders_load_description() {
         bytes
     };
     for (fields, dest) in [(&ORDER_FIELDS, 0x0102), (&reordered, 0x0304)] {
-        let lists = Lists::new();
+        let _lists = Lists::new();
         let row = [
             gamma(2),
             order_bytes(fields, 1, dest),
@@ -312,7 +304,7 @@ fn each_ordl_header_replaces_the_orders_load_description() {
         .concat();
         let header = ordl_header(fields);
         let loaded = TestCodec::load_with(
-            &lists.services(&codec),
+            &codec.services(),
             &ORDL,
             &array(CH_TABLE, Some(&header), &[&row]),
         );

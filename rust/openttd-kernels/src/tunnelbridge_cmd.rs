@@ -397,24 +397,15 @@ impl<'a> Ctx<'a> {
         Cost(cost, self.cost)
     }
     /// `Company::Get(c)`, resolved at its first access.
-    fn company_get(&self, c: &CompanyGet) -> *mut CompanyInfrastructure {
+    fn company_get(c: &CompanyGet) -> *mut CompanyInfrastructure {
         if c.infrastructure.get().is_null() {
-            c.infrastructure
-                .set(CompanyInfrastructure::get(self.shared, c.id));
+            c.infrastructure.set(CompanyInfrastructure::get(c.id));
         }
         c.infrastructure.get()
     }
     /// The station command table.
     fn station_commands(&self) -> *const crate::station_cmd::CommandServicesTable {
         (self.shared.station_commands)()
-    }
-    /// `Company::IsValidID(c)`.
-    fn company_is_valid_id(&self, c: CompanyID) -> bool {
-        crate::company_base::is_valid_id(self.shared, c)
-    }
-    /// `Company::GetIfValid(c)`.
-    fn company_get_if_valid(&self, c: CompanyID) -> Option<CompanyRef> {
-        CompanyRef::get_if_valid(self.company.identity, c)
     }
     /// `MarkTileDirtyByTile(tile, bridge_level_offset)`.
     fn mark_tile_dirty_by_tile_offset(&self, tile: TileIndex, bridge_level_offset: i32) {
@@ -975,7 +966,7 @@ impl<'a> Ctx<'a> {
         if flags.test(DoCommandFlag::Execute) {
             let dir = axis_to_diag_dir(direction);
 
-            let c = self.company_get_if_valid(company);
+            let c = CompanyRef::get_if_valid(company);
             // `c->infrastructure`, resolved at its first access.
             let infrastructure = std::cell::OnceCell::new();
             let infrastructure =
@@ -1124,7 +1115,7 @@ impl<'a> Ctx<'a> {
          * It's unnecessary to execute this command every time for every bridge.
          * So it is done only for humans and cost is computed in bridge_gui.cpp.
          * For (non-spectated) AI, Towns this has to be of course calculated. */
-        let c = self.company_get_if_valid(company);
+        let c = CompanyRef::get_if_valid(company);
         if !flags.test(DoCommandFlag::QueryCost)
             || c.as_ref()
                 .is_some_and(|c| c.is_ai() && company != local_company(self.shared))
@@ -1371,7 +1362,7 @@ impl<'a> Ctx<'a> {
         }
 
         if flags.test(DoCommandFlag::Execute) {
-            let c = self.company_get_if_valid(company);
+            let c = CompanyRef::get_if_valid(company);
             let num_pieces = tiles
                 .wrapping_add(2)
                 .cast_unsigned()
@@ -1562,10 +1553,10 @@ impl<'a> Ctx<'a> {
                     }
                 }
 
-                if self.company_is_valid_id(owner) {
+                if crate::company_base::is_valid_id(owner) {
                     let c = CompanyGet::new(owner);
                     Self::add_rail_infrastructure(
-                        self.company_get(&c),
+                        Self::company_get(&c),
                         self.world.get_rail_type(tile),
                         len.wrapping_mul(TUNNELBRIDGE_TRACKBIT_FACTOR)
                             .wrapping_neg(),
@@ -1689,10 +1680,10 @@ impl<'a> Ctx<'a> {
 
             /* Update company infrastructure counts. */
             if rail {
-                if self.company_is_valid_id(owner) {
+                if crate::company_base::is_valid_id(owner) {
                     let c = CompanyGet::new(owner);
                     Self::add_rail_infrastructure(
-                        self.company_get(&c),
+                        Self::company_get(&c),
                         self.world.get_rail_type(tile),
                         len.wrapping_mul(TUNNELBRIDGE_TRACKBIT_FACTOR)
                             .wrapping_neg(),
@@ -1722,10 +1713,10 @@ impl<'a> Ctx<'a> {
                 );
             } else {
                 // Aqueduct
-                if self.company_is_valid_id(owner) {
+                if crate::company_base::is_valid_id(owner) {
                     let c = CompanyGet::new(owner);
                     Self::add_water_infrastructure(
-                        self.company_get(&c),
+                        Self::company_get(&c),
                         len.wrapping_mul(TUNNELBRIDGE_TRACKBIT_FACTOR)
                             .wrapping_neg(),
                     );
@@ -1833,13 +1824,13 @@ impl<'a> Ctx<'a> {
                         /* Update company infrastructure counts. A full diagonal road tile has two road bits.
                          * No need to dirty windows here, we'll redraw the whole screen anyway. */
                         Self::add_road_infrastructure(
-                            self.company_get(&old),
+                            Self::company_get(&old),
                             rt,
                             num_pieces.wrapping_mul(2).wrapping_neg(),
                         );
                         if new_owner != Owner::INVALID_OWNER {
                             Self::add_road_infrastructure(
-                                self.company_get(&new),
+                                Self::company_get(&new),
                                 rt,
                                 num_pieces.wrapping_mul(2),
                             );
@@ -1865,7 +1856,7 @@ impl<'a> Ctx<'a> {
 
         /* Update company infrastructure counts for rail and water as well.
          * No need to dirty windows here, we'll redraw the whole screen anyway. */
-        let old = self.company_get(&old);
+        let old = Self::company_get(&old);
         if tt == TransportType::TRANSPORT_RAIL {
             Self::add_rail_infrastructure(
                 old,
@@ -1874,7 +1865,7 @@ impl<'a> Ctx<'a> {
             );
             if new_owner != Owner::INVALID_OWNER {
                 Self::add_rail_infrastructure(
-                    self.company_get(&new),
+                    Self::company_get(&new),
                     self.world.get_rail_type(tile),
                     num_pieces,
                 );
@@ -1882,7 +1873,7 @@ impl<'a> Ctx<'a> {
         } else if tt == TransportType::TRANSPORT_WATER {
             Self::add_water_infrastructure(old, num_pieces.wrapping_neg());
             if new_owner != Owner::INVALID_OWNER {
-                Self::add_water_infrastructure(self.company_get(&new), num_pieces);
+                Self::add_water_infrastructure(Self::company_get(&new), num_pieces);
             }
         }
 

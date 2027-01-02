@@ -567,7 +567,7 @@ fn livery_helper(
     match v {
         None => {
             let company = current_company();
-            if !crate::company_base::is_valid_id(shared, company) {
+            if !crate::company_base::is_valid_id(company) {
                 return ptr::null();
             }
             get_engine_livery(

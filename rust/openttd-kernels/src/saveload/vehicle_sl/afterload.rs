@@ -391,8 +391,6 @@ fn create_order_lists(vs: &VehicleServices) {
     reason = "the int16_t rotation coordinates of the int positions and the int32_t date of the uint64_t timetable start"
 )]
 fn convert_loaded_vehicles(vs: &VehicleServices) -> Conversion {
-    let shared = vs.scheduler().shared();
-
     if version_before(SaveLoadVersion::SLV_105) {
         /* Before 105 there was no order for shared orders, thus it messed up horribly */
         for v in iterate_vehicles(vs, None) {
@@ -454,7 +452,7 @@ fn convert_loaded_vehicles(vs: &VehicleServices) -> Conversion {
                 continue;
             }
 
-            let c = CompanyRef::get(shared, v.owner());
+            let c = CompanyRef::get(v.owner());
             let interval = company_service_interval(Some(c), v.r#type());
 
             v.set_service_interval_is_custom(i32::from(v.get_service_interval()) != interval);
@@ -722,7 +720,7 @@ pub(crate) fn after_load_vehicles_phase2(vs: &VehicleServices, part_of_load: boo
         }
 
         if part_of_load && v.unitnumber() != 0 {
-            CompanyRef::get(shared, v.owner())
+            CompanyRef::get(v.owner())
                 .freeunits(v.r#type())
                 .use_id(v.unitnumber());
         }

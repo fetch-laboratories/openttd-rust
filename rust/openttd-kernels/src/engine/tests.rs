@@ -97,7 +97,14 @@ extern "C" fn vehicle_table() -> *const crate::vehicle::VehicleServices {
 
 /// The engine table over `engines`, the fixture's settings in the temperate climate,
 /// `companies` companies and no vehicles; the window and news recorders observed in order.
-fn fixture(engines: Vec<Lifecycle>, companies: u32) -> (&'static Services, &'static GameSettings) {
+fn fixture(
+    engines: Vec<Lifecycle>,
+    companies: u32,
+) -> (
+    crate::test_kit::TestCompanies,
+    &'static Services,
+    &'static GameSettings,
+) {
     // Before the news recorder installs its own: the first windows count.
     install(&WINDOWS);
     crate::window_func::testing::take();
@@ -120,7 +127,7 @@ fn fixture(engines: Vec<Lifecycle>, companies: u32) -> (&'static Services, &'sta
         pool.slot()
     });
     // The fixture's companies, each with the original's member initialisers.
-    let pool = crate::test_kit::TestCompanies::new().leak();
+    let mut pool = crate::test_kit::TestCompanies::new();
     for id in 0..companies {
         pool.add(CompanyID::from_base(u8::try_from(id).unwrap()), |_| {});
     }
@@ -170,7 +177,6 @@ fn fixture(engines: Vec<Lifecycle>, companies: u32) -> (&'static Services, &'sta
     let identity = Box::leak(Box::new(crate::company_identity::Services {
         capabilities,
         shared,
-        pool: pool.slot(),
         ..crate::test_tables::COMPANY_IDENTITY
     }));
     crate::test_kit::set_company_identity(identity);
@@ -190,7 +196,7 @@ fn fixture(engines: Vec<Lifecycle>, companies: u32) -> (&'static Services, &'sta
         shared,
         types,
     }));
-    (s, settings)
+    (pool, s, settings)
 }
 
 /// `_roadtypes[rt].strings.new_engine = name`.
@@ -238,7 +244,7 @@ fn train(wagon: bool) -> Lifecycle {
 /// drops the news item and a type disabled for every company drops both.
 #[test]
 fn new_vehicle_available_orders_its_windows_event_and_news() {
-    let (s, _) = fixture(vec![train(true), train(true), road()], 0);
+    let (companies, s, _) = fixture(vec![train(true), train(true), road()], 0);
     let e = engine(EngineID::from_base(2));
     new_vehicle_available(s, e);
     assert_eq!(e.flags(), EngineFlags::from_element(EngineFlag::Available));
@@ -303,14 +309,16 @@ fn new_vehicle_available_orders_its_windows_event_and_news() {
     );
 
     // Neither for a road vehicle no company may build, though it has news.
-    let (s, settings) = fixture(vec![train(true), train(true), road()], 0);
+    drop(companies);
+    let (companies, s, settings) = fixture(vec![train(true), train(true), road()], 0);
     let e = engine(EngineID::from_base(2));
     settings.vehicle.max_roadveh.set(0);
     new_vehicle_available(s, e);
     assert_eq!(calls(), [replaced, build, toolbar, close]);
 
     // A wagon becomes available but introduces nothing.
-    let (s, _) = fixture(vec![train(true)], 0);
+    drop(companies);
+    let (_companies, s, _) = fixture(vec![train(true)], 0);
     let e = engine(EngineID::from_base(0));
     new_vehicle_available(s, e);
     assert_eq!(e.flags(), EngineFlags::from_element(EngineFlag::Available));
@@ -344,7 +352,7 @@ fn check_engines_reports_the_earliest_introduction_or_none() {
     let mut invalid = road();
     invalid.info.base_intro = 5;
     invalid.info.string_id = STR_NEWGRF_INVALID_ENGINE.base();
-    let (s, _) = fixture(vec![late, wagon, early, invalid], 0);
+    let (_companies, s, _) = fixture(vec![late, wagon, early, invalid], 0);
     let warning = |summary: StringID, detailed: Vec<u8>| {
         Call::News(News::ShowErrorMessage {
             summary_msg: encoded(summary.base(), &[]),
@@ -407,10 +415,9 @@ fn check_engines_reports_the_earliest_introduction_or_none() {
 fn calendar_engines_daily_offers_by_the_ai_setting_and_the_local_company() {
     set_year_engine_aging_stops_value(CalendarYear::from_base(i32::MAX));
     // Engine 1 is offered to company 1, the only company running trains.
-    let (s, settings) = fixture(vec![train(true), train(false)], 2);
+    let (_companies, s, settings) = fixture(vec![train(true), train(false)], 2);
     LOCAL.set(CompanyID::from_base(1));
-    let finances =
-        crate::company::CompanyRef::get(s.identity(), CompanyID::from_base(1)).finances();
+    let finances = crate::company::CompanyRef::get(CompanyID::from_base(1)).finances();
     write_field!(finances, block_preview, 0);
     write_field!(finances, old_economy[0].performance_history, 10);
     let v = crate::vehicle_base::VehicleRecord::new(ptr::null_mut(), VehicleType::VEH_TRAIN);
@@ -470,7 +477,7 @@ fn calendar_engines_daily_offers_by_the_ai_setting_and_the_local_company() {
 /// engine.
 #[test]
 fn clear_last_variant_resets_only_same_type_engines_naming_the_engine() {
-    let (s, _) = fixture(vec![train(false), train(false), road(), train(false)], 0);
+    let (_companies, s, _) = fixture(vec![train(false), train(false), road(), train(false)], 0);
     engine(EngineID::from_base(1)).set_display_last_variant(EngineID::from_base(0));
     engine(EngineID::from_base(2)).set_display_last_variant(EngineID::from_base(0));
     engine(EngineID::from_base(3)).set_display_last_variant(EngineID::from_base(2));
@@ -499,7 +506,7 @@ fn is_variant_hidden_tests_each_parents_display_variant() {
     child.info.variant_id = EngineID::from_base(1);
     let mut parent = train(false);
     parent.info.variant_id = EngineID::from_base(0);
-    let (s, _) = fixture(vec![train(false), parent, child, train(false)], 0);
+    let (_companies, s, _) = fixture(vec![train(false), parent, child, train(false)], 0);
     engine(EngineID::from_base(1)).set_display_last_variant(EngineID::from_base(3));
     let c = CompanyID::from_base(1);
     let hide = |id: EngineID, hidden: bool| {
@@ -558,7 +565,7 @@ fn is_enabled_tests_the_name_and_the_climate() {
     let mut e = road();
     e.info.string_id = STR_NEWGRF_INVALID_ENGINE.base();
     assert!(!is_enabled(EngineRef::of(&raw const e)));
-    let (_, settings) = fixture(vec![road()], 0);
+    let (_companies, _, settings) = fixture(vec![road()], 0);
     finish();
     let e = engine(EngineID::from_base(0));
     assert!(is_enabled(e));
@@ -586,9 +593,9 @@ fn a_company_s_types_follow_its_engines() {
     let today = calendar_date();
     rail.intro_date = (today + 365).base();
     road.intro_date = rail.intro_date;
-    let (s, _) = fixture(vec![rail, road], 2);
+    let (_companies, s, _) = fixture(vec![rail, road], 2);
     let types = |id| {
-        let c = CompanyRef::get(s.identity(), CompanyID::from_base(id));
+        let c = CompanyRef::get(CompanyID::from_base(id));
         (c.avail_railtypes().base(), c.avail_roadtypes().base())
     };
     let control = |engine, allow, flags| {

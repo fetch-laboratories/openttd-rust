@@ -28,20 +28,20 @@ use openttd_kernels::direction_type::{Axis, DiagDirection};
 use openttd_kernels::gfx_type::{Colours, FontSize};
 use openttd_kernels::gui_api::{
     ANIMCURSOR_DEMOLISH, CmdBuildBridge, CmdBuildBuoy, CmdBuildCanal, CmdBuildDock, CmdBuildLock,
-    CmdBuildShipDepot, CommandCallback, CompanyRef, DepotPart, EventState, GameState,
-    HighLightStyle, Hotkey, HotkeyList, INVALID_WIDGET, NWidContainerFlag, NWidContainerFlags,
-    NWidgetPart, Point, PostedCommand, Priority, Rect, RustWindowDesc, SPR_CURSOR_AQUEDUCT,
-    SPR_CURSOR_BUOY, SPR_CURSOR_CANAL, SPR_CURSOR_DOCK, SPR_CURSOR_LOCK, SPR_CURSOR_RIVER,
-    SPR_CURSOR_SHIP_DEPOT, SPR_IMG_AQUEDUCT, SPR_IMG_BUILD_CANAL, SPR_IMG_BUILD_LOCK,
-    SPR_IMG_BUILD_RIVER, SPR_IMG_BUOY, SPR_IMG_DYNAMITE, SPR_IMG_SHIP_DEPOT, SPR_IMG_SHIP_DOCK,
-    TPeriod, TileArea, Trigger, VehicleType, ViewportDragDropSelectionProcess, ViewportPlaceMethod,
-    WaterClass, WidgetDimensions, WidgetID, WidgetSize, WidgetType, WindowCalendarTimer,
-    WindowClass, WindowDefaultFlag, WindowDefaultFlags, WindowHandler, WindowNumber,
-    WindowPosition, WindowRef, World, align_initial_construction_toolbar,
-    allocate_window_desc_front, can_build_vehicle_infrastructure, close_window_by_class,
-    close_window_by_id, ctrl_pressed, draw_clipped_to, draw_ship_depot_sprite, game_mode,
-    get_inclined_slope_direction, handle_place_push_button, is_valid_diag_direction, local_company,
-    new_window, place_proc_demolish_area, resize_window, reverse_diag_dir, set_tile_select_size,
+    CmdBuildShipDepot, CommandCallback, DepotPart, EventState, GameState, HighLightStyle, Hotkey,
+    HotkeyList, INVALID_WIDGET, NWidContainerFlag, NWidContainerFlags, NWidgetPart, Point,
+    PostedCommand, Priority, Rect, RustWindowDesc, SPR_CURSOR_AQUEDUCT, SPR_CURSOR_BUOY,
+    SPR_CURSOR_CANAL, SPR_CURSOR_DOCK, SPR_CURSOR_LOCK, SPR_CURSOR_RIVER, SPR_CURSOR_SHIP_DEPOT,
+    SPR_IMG_AQUEDUCT, SPR_IMG_BUILD_CANAL, SPR_IMG_BUILD_LOCK, SPR_IMG_BUILD_RIVER, SPR_IMG_BUOY,
+    SPR_IMG_DYNAMITE, SPR_IMG_SHIP_DEPOT, SPR_IMG_SHIP_DOCK, TPeriod, TileArea, Trigger,
+    VehicleType, ViewportDragDropSelectionProcess, ViewportPlaceMethod, WaterClass,
+    WidgetDimensions, WidgetID, WidgetSize, WidgetType, WindowCalendarTimer, WindowClass,
+    WindowDefaultFlag, WindowDefaultFlags, WindowHandler, WindowNumber, WindowPosition, WindowRef,
+    World, align_initial_construction_toolbar, allocate_window_desc_front,
+    can_build_vehicle_infrastructure, close_window_by_class, close_window_by_id, ctrl_pressed,
+    draw_clipped_to, draw_ship_depot_sprite, game_mode, get_inclined_slope_direction,
+    handle_place_push_button, is_valid_company, is_valid_diag_direction, local_company, new_window,
+    place_proc_demolish_area, resize_window, reverse_diag_dir, set_tile_select_size,
     set_viewport_catchment_station, settings_client, settings_game, snd_click_beep,
     vp_select_tiles_with_method, vp_set_presize_range, vp_start_place_sizing, widget_dimensions,
 };
@@ -552,7 +552,7 @@ pub(crate) static BUILD_DOCKS_TOOLBAR_DESC: RustWindowDesc = RustWindowDesc::new
 /// If the terraform toolbar is linked to the toolbar, that window is also opened. Returns the newly
 /// opened water toolbar, or none if the toolbar could not be opened.
 pub(crate) fn show_build_docks_toolbar() -> Option<WindowRef> {
-    if !CompanyRef::is_valid_id(local_company(shared())) {
+    if !is_valid_company(local_company(shared())) {
         return None;
     }
 

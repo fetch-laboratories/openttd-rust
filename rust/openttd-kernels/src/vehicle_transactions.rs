@@ -216,7 +216,7 @@ pub(crate) unsafe fn cmd_change_service_int(
         return;
     };
     // The original resolves the company once, after ownership succeeds.
-    let company = s.owner_company(owner);
+    let company = crate::company::CompanyRef::get(owner);
     if !is_custom {
         is_percent = TransactionServices::interval_is_percent_of(company);
     }
@@ -724,27 +724,18 @@ impl CommonServices {
 }
 
 impl TransactionServices {
-    /// The company table.
-    fn company_table(&self) -> &crate::company::Services {
-        // SAFETY: The command table names the process-lifetime company table.
-        unsafe { &*(self.commands.company)() }
-    }
-    /// `Company::Get(owner)`.
-    pub(crate) fn owner_company(&self, owner: CompanyID) -> crate::company::CompanyRef {
-        crate::company::CompanyRef::get(self.company_table(), owner)
-    }
     /// `company->settings.vehicle.servint_ispercent` of a resolved company.
     #[expect(unsafe_code, reason = "a field-sized load of the live company record")]
     pub(crate) fn interval_is_percent_of(company: crate::company::CompanyRef) -> bool {
         crate::raw_field::read_field!(company.vehicle_defaults(), servint_ispercent)
     }
     /// `Company::Get(owner)->settings.vehicle.servint_ispercent`.
-    pub(crate) fn interval_is_percent(&self, owner: CompanyID) -> bool {
-        Self::interval_is_percent_of(self.owner_company(owner))
+    pub(crate) fn interval_is_percent(owner: CompanyID) -> bool {
+        Self::interval_is_percent_of(crate::company::CompanyRef::get(owner))
     }
     /// `GetServiceIntervalForType`'s default: the owner's service interval for
     /// vehicles of `kind`.
-    pub(crate) fn interval_default(&self, owner: CompanyID, kind: VehicleType) -> i32 {
-        company_service_interval(Some(self.owner_company(owner)), kind)
+    pub(crate) fn interval_default(owner: CompanyID, kind: VehicleType) -> i32 {
+        company_service_interval(Some(crate::company::CompanyRef::get(owner)), kind)
     }
 }

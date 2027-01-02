@@ -895,18 +895,17 @@ pub unsafe extern "C" fn openttd_rust_terrain_type(
     reason = "field-sized loads of the given or the company's livery"
 )]
 pub(crate) fn get_company_info(
-    shared: &crate::services::Services,
+    _shared: &crate::services::Services,
     owner: crate::company_type::CompanyID,
     mut l: *const crate::livery::Livery,
 ) -> u32 {
-    let pool = crate::company_base::CompanyPoolSource::company_pool(shared);
-    if l.is_null() && crate::company_base::is_valid_id(&pool, owner) {
-        l = crate::company::CompanyRef::get(&pool, owner)
+    if l.is_null() && crate::company_base::is_valid_id(owner) {
+        l = crate::company::CompanyRef::get(owner)
             .livery(crate::livery::LiveryScheme::LS_DEFAULT)
             .cast_const();
     }
     u32::from(owner.base())
-        | if crate::company_base::is_valid_ai_id(&pool, owner) {
+        | if crate::company_base::is_valid_ai_id(owner) {
             0x10000
         } else {
             0

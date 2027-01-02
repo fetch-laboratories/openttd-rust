@@ -68,10 +68,7 @@ fn newgrf() -> *const crate::newgrf_vehicle::Services {
     ptr::from_ref(&TABLE)
 }
 extern "C" fn company_table() -> *const crate::company::Services {
-    leak(crate::company::Services {
-        finance: &crate::test_tables::FINANCE,
-        ..crate::test_tables::COMPANY
-    })
+    &crate::test_tables::COMPANY
 }
 extern "C" fn command_table() -> &'static crate::services::CommandServices {
     leak(crate::services::CommandServices {

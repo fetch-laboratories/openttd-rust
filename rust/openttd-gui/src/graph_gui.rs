@@ -1431,7 +1431,7 @@ impl CompanyGraphWindow {
             }
         }
 
-        let nums = CompanyRef::iterate_all().fold(0, |nums: u8, c| {
+        let nums = CompanyRef::iterate().fold(0, |nums: u8, c| {
             base.num_vert_lines.min(nums.max(c.num_valid_stat_ent()))
         });
 
@@ -1456,7 +1456,7 @@ impl CompanyGraphWindow {
         base.data.with_mut(|data| {
             data.clear();
             for k in all_companies() {
-                let Some(c) = CompanyRef::from_valid_id(k) else {
+                let Some(c) = CompanyRef::get_if_valid(k) else {
                     continue;
                 };
 
@@ -2197,7 +2197,7 @@ impl PerformanceRatingDetailWindow {
     fn update_company_stats(&self) {
         // Update all company stats with the current data
         // (this is because _score_info is not saved to a savegame)
-        for c in CompanyRef::iterate_all() {
+        for c in CompanyRef::iterate() {
             c.update_rating_and_value(false);
         }
 
@@ -2463,7 +2463,7 @@ impl WindowHandler for PerformanceRatingDetailWindow {
         }
 
         if Self::company() == CompanyID::Invalid
-            && let Some(c) = CompanyRef::iterate_all().next()
+            && let Some(c) = CompanyRef::iterate().next()
         {
             Self::set_company(c.index());
         }

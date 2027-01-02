@@ -124,7 +124,7 @@ fn an_engine_in_use_stays_valid_until_its_last_vehicle_goes() {
         },
     );
     let (s, e) = host(&fixture, ship);
-    let counts = CompanyRef::get(s.command.shared, COMPANY).group_all(GameVehicleType::VEH_SHIP);
+    let counts = CompanyRef::get(COMPANY).group_all(GameVehicleType::VEH_SHIP);
     with_active_host(COMPANY, || {
         assert!(!is_valid_engine(&s, ENGINE));
         counts.add_num_engines(ENGINE, 1);

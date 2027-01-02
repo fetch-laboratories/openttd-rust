@@ -669,7 +669,8 @@ fn pool_record_on_clean_runs_while_bound_only_during_clean() {
 
     static HOOK_POOL: RecordPool<HookRecord> = RecordPool::new();
 
-    // SAFETY: `item` is a live, bound item of `HOOK_POOL` during `clean()`.
+    /// # Safety
+    /// `item` is a live, bound item of `HOOK_POOL` during `clean()`.
     unsafe fn on_clean_hook(item: *mut HookRecord) {
         // SAFETY: `item` is live and no Rust reference exists during `on_clean`.
         let id = unsafe { (*item).index };

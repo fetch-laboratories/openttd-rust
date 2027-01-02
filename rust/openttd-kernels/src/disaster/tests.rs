@@ -247,24 +247,25 @@ fn mark_dirty(tile: TileIndex) {
 /// The service table `disaster_clear_square_clears_house_and_human_rail_as_its_owner` runs
 /// under: the real landscape command, whose cost records each clear, the fixture's costs
 /// and companies, and the signal buffer.
-fn clear_fixture() -> (&'static Services, &'static Shared) {
+fn clear_fixture() -> (
+    crate::test_kit::TestCompanies,
+    &'static Services,
+    &'static Shared,
+) {
     let costs = leak(crate::services::CommandCostServices {
         money: crate::test_tables::const_default1,
         ..crate::test_kit::FAKE_COMMAND_COSTS
     });
     // Every company is valid; company 1 is human, every other company an AI.
-    let companies = crate::test_kit::TestCompanies::new().leak();
+    let mut companies = crate::test_kit::TestCompanies::new();
     let mut id = CompanyID::Begin;
     while id < crate::company_type::MAX_COMPANIES {
         companies.add(id, |c| c.is_ai = id != CompanyID::from_base(1));
         id.increment();
     }
-    let finance = leak(crate::company::FinanceServices {
-        pool: companies.slot(),
-    });
     let mut shared = crate::services::fixture();
     shared.map = fixture::statics();
-    let identity = companies.identity(&crate::test_tables::COMPANY_IDENTITY);
+    let identity = &crate::test_tables::COMPANY_IDENTITY;
     IDENTITY.set(identity);
     shared.company_identity = company_identity;
     shared.water_services = water_services;
@@ -281,7 +282,6 @@ fn clear_fixture() -> (&'static Services, &'static Shared) {
     let landscape_shared = leak(landscape_shared);
     let commands: &'static crate::services::CommandServices =
         leak(crate::services::CommandServices {
-            finance,
             shared: landscape_shared,
             cost: costs,
             landscape_commands,
@@ -314,7 +314,7 @@ fn clear_fixture() -> (&'static Services, &'static Shared) {
         vehicles,
         ..crate::test_tables::DISASTER
     });
-    (services, shared)
+    (companies, services, shared)
 }
 
 /// `DisasterClearSquare` through the real `Command<CMD_LANDSCAPE_CLEAR>::Do`, its nesting and
@@ -342,7 +342,7 @@ fn disaster_clear_square_clears_house_and_human_rail_as_its_owner() {
         });
         map.set_m5(tile, m5);
     }
-    let (services, shared) = clear_fixture();
+    let (_companies, services, shared) = clear_fixture();
     // SAFETY: `DisasterClearSquare` and the nested release reach the identity, shared and
     // vehicle tables and the shared table's command, landscape, station and movement links,
     // which the fixture leaks.

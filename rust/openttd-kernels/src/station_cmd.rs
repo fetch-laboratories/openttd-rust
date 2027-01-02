@@ -886,7 +886,27 @@ pub(crate) fn has_station_in_use(
     include_company: bool,
     company: CompanyID,
 ) -> bool {
-    Ctx::of_tables().has_station_in_use(station, include_company, company)
+    for orderlist in crate::orders::iterate_lists() {
+        let v = orderlist.get_first_shared_vehicle();
+        native_check!(v.is_some());
+        // Past a returning assertion the original dereferences null; stop natively.
+        let Some(v) = v else {
+            crate::services_assert::not_reached()
+        };
+        if (v.owner() == company) != include_company {
+            continue;
+        }
+        for index in 0..orderlist.len() {
+            let order = orderlist.order(index).view();
+            if order.get_destination() == station
+                && (order.is_type(OrderType::OT_GOTO_STATION)
+                    || order.is_type(OrderType::OT_GOTO_WAYPOINT))
+            {
+                return true;
+            }
+        }
+    }
+    false
 }
 
 /// `lg != nullptr ? lg->Monthly((*lg)[ge->node].supply) : 0`, of a station's goods entry: its supply
@@ -1182,7 +1202,7 @@ impl Ctx<'_> {
                     ),
                 );
                 let current = current_company();
-                if crate::company_base::is_valid_id(self.shared, current) {
+                if crate::company_base::is_valid_id(current) {
                     Self::set_have_rating(st, current);
                 }
             }
@@ -2218,7 +2238,7 @@ impl Ctx<'_> {
         }
         let track = crate::track_func::axis_to_track(axis);
         let owner = base_station_base::owner(st);
-        let infrastructure = CompanyInfrastructure::get(self.shared, owner);
+        let infrastructure = CompanyInfrastructure::get(owner);
         let index = base_station_base::index(st);
         let mut tile_track = tile_org;
         for i in 0..numtracks {
@@ -2426,7 +2446,7 @@ impl Ctx<'_> {
                 CompanyInfrastructure::add_rail(
                     {
                         if infrastructure_ptr.is_null() {
-                            infrastructure_ptr = CompanyInfrastructure::get(self.shared, owner);
+                            infrastructure_ptr = CompanyInfrastructure::get(owner);
                         }
                         infrastructure_ptr
                     },
@@ -2452,7 +2472,7 @@ impl Ctx<'_> {
             CompanyInfrastructure::add_station(
                 {
                     if infrastructure_ptr.is_null() {
-                        infrastructure_ptr = CompanyInfrastructure::get(self.shared, owner);
+                        infrastructure_ptr = CompanyInfrastructure::get(owner);
                     }
                     infrastructure_ptr
                 },
@@ -2904,7 +2924,7 @@ impl Ctx<'_> {
         let tram_rt = world.get_road_type(cur_tile, RoadTramType::RTT_TRAM);
         if tram_rt != RoadType::INVALID_ROADTYPE {
             let tram_owner = world.get_road_owner(cur_tile, RoadTramType::RTT_TRAM);
-            if crate::company_base::is_valid_id(self.shared, tram_owner)
+            if crate::company_base::is_valid_id(tram_owner)
                 && (!settings_game().construction.road_stop_on_competitor_road.get()
                     /* Disallow breaking end-of-line of someone else
                      * so trams can still reverse on this tile. */
@@ -3505,7 +3525,7 @@ impl Ctx<'_> {
                 CompanyInfrastructure::add_station(
                     {
                         if infrastructure_ptr.is_null() {
-                            infrastructure_ptr = CompanyInfrastructure::get(self.shared, owner);
+                            infrastructure_ptr = CompanyInfrastructure::get(owner);
                         }
                         infrastructure_ptr
                     },
@@ -3631,10 +3651,7 @@ impl Ctx<'_> {
             }
             let owner = base_station_base::owner(st);
             unsafe {
-                CompanyInfrastructure::add_station(
-                    CompanyInfrastructure::get(self.shared, owner),
-                    u32::MAX,
-                );
+                CompanyInfrastructure::add_station(CompanyInfrastructure::get(owner), u32::MAX);
             };
             crate::company_gui::dirty_company_infrastructure_windows(owner);
             let specindex = world.get_custom_road_stop_spec_index(tile);
@@ -3748,10 +3765,7 @@ impl Ctx<'_> {
             }
             let owner = base_station_base::owner(wp);
             unsafe {
-                CompanyInfrastructure::add_station(
-                    CompanyInfrastructure::get(self.shared, owner),
-                    u32::MAX,
-                );
+                CompanyInfrastructure::add_station(CompanyInfrastructure::get(owner), u32::MAX);
             };
             crate::company_gui::dirty_company_infrastructure_windows(owner);
             let specindex = road_world.get_custom_road_stop_spec_index(tile);
@@ -4467,7 +4481,7 @@ impl Ctx<'_> {
             crate::aircraft::update_airplanes_on_new_station(self.s.aircraft, index);
         }
         unsafe {
-            CompanyInfrastructure::add_airport(CompanyInfrastructure::get(self.shared, owner), 1);
+            CompanyInfrastructure::add_airport(CompanyInfrastructure::get(owner), 1);
         };
         self.after_station_tile_set_change(st, true, StationType::Airport);
         station_view_invalidation(st);
@@ -4578,7 +4592,7 @@ impl Ctx<'_> {
             station_view_invalidation(st);
             unsafe {
                 CompanyInfrastructure::add_airport(
-                    CompanyInfrastructure::get(self.shared, base_station_base::owner(st)),
+                    CompanyInfrastructure::get(base_station_base::owner(st)),
                     u32::MAX,
                 );
             };
@@ -4883,7 +4897,7 @@ impl Ctx<'_> {
                 CompanyInfrastructure::add_water(
                     {
                         if infrastructure_ptr.is_null() {
-                            infrastructure_ptr = CompanyInfrastructure::get(self.shared, owner);
+                            infrastructure_ptr = CompanyInfrastructure::get(owner);
                         }
                         infrastructure_ptr
                     },
@@ -4895,7 +4909,7 @@ impl Ctx<'_> {
             CompanyInfrastructure::add_station(
                 {
                     if infrastructure_ptr.is_null() {
-                        infrastructure_ptr = CompanyInfrastructure::get(self.shared, owner);
+                        infrastructure_ptr = CompanyInfrastructure::get(owner);
                     }
                     infrastructure_ptr
                 },
@@ -5157,7 +5171,7 @@ impl Ctx<'_> {
             }
             unsafe {
                 CompanyInfrastructure::add_station(
-                    CompanyInfrastructure::get(self.shared, owner),
+                    CompanyInfrastructure::get(owner),
                     2_u32.wrapping_neg(),
                 );
             };
@@ -5272,37 +5286,6 @@ impl Ctx<'_> {
             unsafe { (*industry).neutral_station = std::ptr::null_mut() };
         }
         (self.world().delete_station)(st);
-    }
-    /// `HasStationInUse`: tests whether the company's vehicles have this
-    /// station in orders. If `include_company`, only check vehicles of
-    /// `company`, otherwise only check vehicles of other companies.
-    fn has_station_in_use(
-        &self,
-        station: StationID,
-        include_company: bool,
-        company: CompanyID,
-    ) -> bool {
-        for orderlist in crate::orders::iterate_lists() {
-            let v = orderlist.get_first_shared_vehicle();
-            native_check!(v.is_some());
-            // Past a returning assertion the original dereferences null; stop natively.
-            let Some(v) = v else {
-                crate::services_assert::not_reached()
-            };
-            if (v.owner() == company) != include_company {
-                continue;
-            }
-            for index in 0..orderlist.len() {
-                let order = orderlist.order(index).view();
-                if order.get_destination() == station
-                    && (order.is_type(OrderType::OT_GOTO_STATION)
-                        || order.is_type(OrderType::OT_GOTO_WAYPOINT))
-                {
-                    return true;
-                }
-            }
-        }
-        false
     }
 }
 
@@ -5638,7 +5621,7 @@ impl Ctx<'_> {
                                 {
                                     if old_infrastructure_ptr.is_null() {
                                         old_infrastructure_ptr =
-                                            CompanyInfrastructure::get(self.shared, old_owner);
+                                            CompanyInfrastructure::get(old_owner);
                                     }
                                     old_infrastructure_ptr
                                 },
@@ -5652,7 +5635,7 @@ impl Ctx<'_> {
                                     {
                                         if new_infrastructure_ptr.is_null() {
                                             new_infrastructure_ptr =
-                                                CompanyInfrastructure::get(self.shared, new_owner);
+                                                CompanyInfrastructure::get(new_owner);
                                         }
                                         new_infrastructure_ptr
                                     },
@@ -5684,13 +5667,13 @@ impl Ctx<'_> {
              * here, we'll redraw the whole screen anyway.*/
             let old_infrastructure = {
                 if old_infrastructure_ptr.is_null() {
-                    old_infrastructure_ptr = CompanyInfrastructure::get(self.shared, old_owner);
+                    old_infrastructure_ptr = CompanyInfrastructure::get(old_owner);
                 }
                 old_infrastructure_ptr
             };
             let new_infrastructure = {
                 if new_infrastructure_ptr.is_null() {
-                    new_infrastructure_ptr = CompanyInfrastructure::get(self.shared, new_owner);
+                    new_infrastructure_ptr = CompanyInfrastructure::get(new_owner);
                 }
                 new_infrastructure_ptr
             };

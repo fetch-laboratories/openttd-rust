@@ -13,16 +13,16 @@ use openttd_kernels::company_type::{CompanyID, CompanyMask, MAX_COMPANIES};
 use openttd_kernels::gfx_type::{Colours, Fill, FontSize, StringAlignment, TextColour};
 use openttd_kernels::gui_api::get_main_window;
 use openttd_kernels::gui_api::{
-    CompanyButtonRows, CompanyRef, LINK_COLOURS, NWidContainerFlag, NWidContainerFlags,
-    NWidgetPart, Point, Rect, RectPadding, RustWindowDesc, SPR_COMPANY_ICON,
-    SharedLinkGraphOverlay, TextStyle, TooltipCloseCondition, WidgetDimensions, WidgetID,
-    WidgetRef, WidgetSize, WidgetType, WindowClass, WindowDefaultFlags, WindowHandler,
-    WindowNumber, WindowPosition, WindowRef, allocate_window_desc_front, ceil, centre_bounds,
-    draw_company_icon, draw_string, get_contrast_colour, get_encoded_string, get_height,
-    get_sprite_size, get_string, get_string_id_bounding_box, gfx_fill_rect, gui_show_tooltips,
-    gui_zoom, is_inside_mm, make_background, make_company_button_rows, make_horizontal,
-    make_spacer, make_vertical, maxdim, new_window, settings_client, sorted_cargo_spec,
-    sorted_cargo_specs_len, viewport_overlay, widget_dimensions,
+    CompanyButtonRows, LINK_COLOURS, NWidContainerFlag, NWidContainerFlags, NWidgetPart, Point,
+    Rect, RectPadding, RustWindowDesc, SPR_COMPANY_ICON, SharedLinkGraphOverlay, TextStyle,
+    TooltipCloseCondition, WidgetDimensions, WidgetID, WidgetRef, WidgetSize, WidgetType,
+    WindowClass, WindowDefaultFlags, WindowHandler, WindowNumber, WindowPosition, WindowRef,
+    allocate_window_desc_front, ceil, centre_bounds, draw_company_icon, draw_string,
+    get_contrast_colour, get_encoded_string, get_height, get_sprite_size, get_string,
+    get_string_id_bounding_box, gfx_fill_rect, gui_show_tooltips, gui_zoom, is_inside_mm,
+    is_valid_company, make_background, make_company_button_rows, make_horizontal, make_spacer,
+    make_vertical, maxdim, new_window, settings_client, sorted_cargo_spec, sorted_cargo_specs_len,
+    viewport_overlay, widget_dimensions,
 };
 use openttd_kernels::strings_type::StringParameterData;
 use openttd_kernels::table::strings::{
@@ -479,7 +479,7 @@ impl WindowHandler for LinkGraphLegendWindow {
         for i in 0..MAX_COMPANIES {
             w.set_widget_disabled_state(
                 WID_LGL_COMPANY_FIRST + i32::from(i),
-                !CompanyRef::is_valid_id(CompanyID::from_base(i)),
+                !is_valid_company(CompanyID::from_base(i)),
             );
         }
     }

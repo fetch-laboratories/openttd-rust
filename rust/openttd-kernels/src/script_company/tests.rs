@@ -46,9 +46,6 @@ fn with_company(
     let _companies = ScopedTls::set(
         &COMPANIES,
         ptr::from_ref(leak(company::Services {
-            finance: leak(company::FinanceServices {
-                pool: identity.pool,
-            }),
             identity,
             shared,
             ..crate::test_tables::COMPANY
@@ -61,7 +58,7 @@ fn with_company(
             ..crate::test_tables::COMMANDS
         }),
     };
-    let finances = CompanyRef::get(shared, COMPANY).finances();
+    let finances = CompanyRef::get(COMPANY).finances();
     with_active_host(COMPANY, || body(&s, finances));
 }
 

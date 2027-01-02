@@ -47,8 +47,8 @@ use openttd_kernels::gui_api::{
     get_company_manager_face_vars, get_encoded_string, get_height,
     get_num_company_manager_face_styles, get_param_max_value, get_scaled_sprite_size,
     get_sprite_size, get_string, get_string_bounding_box, get_string_id_bounding_box, gui_zoom,
-    has_2cc, is_inside_bs, local_company, make_drop_down_list_icon_item, maxdim, new_window,
-    parse_company_manager_face_code, parse_saved_company_manager_face,
+    has_2cc, is_inside_bs, is_valid_company, local_company, make_drop_down_list_icon_item, maxdim,
+    new_window, parse_company_manager_face_code, parse_saved_company_manager_face,
     randomise_company_manager_face_interactive, scale_all_company_manager_face_bits,
     set_company_manager_face, set_company_manager_face_style, setting_button_size, settings_client,
     std_sort, used_liveries, widget_dimensions,
@@ -256,14 +256,14 @@ impl SelectCompanyLiveryWindow {
             && primary
         {
             let local = local_company(shared());
-            for c in CompanyRef::iterate_all() {
+            for c in CompanyRef::iterate() {
                 if c.index() != local {
                     set_bit(&mut used_colours, c.colour().to_underlying());
                 }
             }
         }
 
-        let c = CompanyRef::from_id(w.company_number());
+        let c = CompanyRef::get(w.company_number());
 
         let (livery, default_livery): (Livery, Option<Livery>) =
             if livery_class < LiveryClass::LC_GROUP_RAIL {
@@ -628,7 +628,7 @@ impl WindowHandler for SelectCompanyLiveryWindow {
             ),
 
             WID_SCL_PRI_COL_DROPDOWN | WID_SCL_SEC_COL_DROPDOWN => {
-                let c = CompanyRef::from_id(w.company_number());
+                let c = CompanyRef::get(w.company_number());
                 let primary = widget == WID_SCL_PRI_COL_DROPDOWN;
                 let flag = if primary {
                     LiveryFlag::Primary
@@ -685,7 +685,7 @@ impl WindowHandler for SelectCompanyLiveryWindow {
 
         let mut y = ir.top;
         let line_height = self.line_height.get().cast_signed();
-        let company = CompanyRef::from_id(w.company_number());
+        let company = CompanyRef::get(w.company_number());
         let livery_class = self.livery_class.get();
         let vscroll = w.scrollbar(WID_SCL_MATRIX_SCROLLBAR);
         let sel = self.sel.get();
@@ -1128,7 +1128,7 @@ impl SelectCompanyManagerFaceWindow {
                 w.set_parent(Some(parent));
                 let company = w.company_number();
                 w.set_owner(company);
-                this.face.set(CompanyRef::from_id(company).face());
+                this.face.set(CompanyRef::get(company).face());
 
                 this.update_data(w);
             },
@@ -1481,7 +1481,7 @@ impl WindowHandler for SelectCompanyManagerFaceWindow {
             WID_SCMF_FACE => {
                 draw_company_manager_face(
                     &self.face.get(),
-                    CompanyRef::from_id(w.company_number()).colour(),
+                    CompanyRef::get(w.company_number()).colour(),
                     r,
                 );
             }
@@ -1619,7 +1619,7 @@ pub(crate) static SELECT_COMPANY_MANAGER_FACE_DESC: RustWindowDesc = RustWindowD
 /// for `parent` (the parent company window).
 pub(crate) fn do_select_company_manager_face(parent: WindowRef) {
     let valid = u8::try_from(parent.window_number().base())
-        .is_ok_and(|id| CompanyRef::is_valid_id(CompanyID::from_base(id)));
+        .is_ok_and(|id| is_valid_company(CompanyID::from_base(id)));
     if !valid {
         return;
     }

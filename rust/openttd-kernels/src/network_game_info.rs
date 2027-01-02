@@ -407,7 +407,7 @@ pub(crate) fn fill_static_network_server_game_info(s: &Services, dedicated: bool
     reason = "the original's cast of the number of companies"
 )]
 #[expect(unsafe_code, reason = "field-sized stores to the process-wide info")]
-fn get_current_network_server_game_info(f: &FrameServices) -> *const NetworkGameInfo {
+fn get_current_network_server_game_info(_f: &FrameServices) -> *const NetworkGameInfo {
     let info = NETWORK_GAME_INFO.get();
     /* These variables are updated inside _network_game_info as if they are global variables:
      *  - clients_on
@@ -417,7 +417,7 @@ fn get_current_network_server_game_info(f: &FrameServices) -> *const NetworkGame
     write_field!(
         info,
         companies_on,
-        crate::company_base::get_num_items(f.command.company) as u8
+        crate::company_base::get_num_items() as u8
     );
     write_field!(
         info,

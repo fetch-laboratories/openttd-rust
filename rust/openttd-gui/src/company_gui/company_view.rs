@@ -28,11 +28,11 @@ use openttd_kernels::gui_api::{
     ctrl_pressed, draw_company_manager_face, draw_sprite, draw_string, draw_string_multi_line,
     get_company_palette, get_currency, get_height, get_param_max_value, get_scaled_sprite_size,
     get_sprite_size, get_string, get_string_bounding_box, get_string_height,
-    get_string_id_bounding_box, gui_zoom, local_company, mark_whole_screen_dirty, maxdim,
-    network_can_join_company, network_client_request_move, network_server, network_server_do_move,
-    networking, new_window, parse_u64_clamped, reset_object_to_place, scroll_main_window_to_tile,
-    set_object_to_place_wnd, set_tile_select_size, settings_game, shift_pressed,
-    using_wallclock_units,
+    get_string_id_bounding_box, gui_zoom, is_valid_company, local_company, mark_whole_screen_dirty,
+    maxdim, network_can_join_company, network_client_request_move, network_server,
+    network_server_do_move, networking, new_window, parse_u64_clamped, reset_object_to_place,
+    scroll_main_window_to_tile, set_object_to_place_wnd, set_tile_select_size, settings_game,
+    shift_pressed, using_wallclock_units,
 };
 use openttd_kernels::network_type::ClientID;
 use openttd_kernels::object_type::ObjectType;
@@ -337,7 +337,7 @@ impl CompanyWindow {
 impl WindowHandler for CompanyWindow {
     fn on_paint(&self, w: WindowRef) {
         let company = w.company_number();
-        let c = CompanyRef::from_id(company);
+        let c = CompanyRef::get(company);
         let local_co = local_company(shared());
         let local = company == local_co;
 
@@ -512,7 +512,7 @@ impl WindowHandler for CompanyWindow {
     }
 
     fn draw_widget(&self, w: WindowRef, r: Rect, widget: WidgetID) {
-        let c = CompanyRef::from_id(w.company_number());
+        let c = CompanyRef::get(w.company_number());
         match widget {
             WID_C_FACE => draw_company_manager_face(&c.face(), c.colour(), r),
             WID_C_FACE_TITLE => {
@@ -560,7 +560,7 @@ impl WindowHandler for CompanyWindow {
                 ],
             ),
             WID_C_DESC_INAUGURATION => {
-                let c = CompanyRef::from_id(company);
+                let c = CompanyRef::get(company);
                 if using_wallclock_units(false) {
                     get_string(
                         STR_COMPANY_VIEW_INAUGURATED_TITLE_WALLCLOCK,
@@ -583,7 +583,7 @@ impl WindowHandler for CompanyWindow {
             WID_C_DESC_COMPANY_VALUE => get_string(
                 STR_COMPANY_VIEW_COMPANY_VALUE,
                 [Integer(
-                    CompanyRef::from_id(company).company_value().cast_unsigned(),
+                    CompanyRef::get(company).company_value().cast_unsigned(),
                 )],
             ),
             _ => WindowRef::base_get_widget_string(stringid),
@@ -638,7 +638,7 @@ impl WindowHandler for CompanyWindow {
                 );
             }
             WID_C_VIEW_HQ => {
-                let tile = CompanyRef::from_id(company).location_of_hq();
+                let tile = CompanyRef::get(company).location_of_hq();
                 if ctrl_pressed() {
                     show_extra_viewport_window(tile);
                 } else {
@@ -754,7 +754,7 @@ impl WindowHandler for CompanyWindow {
 
 /// `ShowCompany`: show the window with the overview of the company.
 pub(crate) fn show_company(company: CompanyID) {
-    if !CompanyRef::is_valid_id(company) {
+    if !is_valid_company(company) {
         return;
     }
 

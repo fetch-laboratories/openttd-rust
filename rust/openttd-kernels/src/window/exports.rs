@@ -13,23 +13,15 @@
 use super::list::delete_closed_windows;
 use super::opening::{bring_window_to_front_by_id, re_init_all_windows};
 use super::placing::resize_window;
-use crate::company_type::CompanyID;
 use crate::geometry_type::Point;
 use crate::gfx_type::TextColour;
 use crate::services::ByteSpan;
 use crate::window_func::{
-    close_company_windows, close_window_by_class, close_window_by_id, find_window_by_class,
-    find_window_by_id, get_main_window, invalidate_window_classes_data, invalidate_window_data,
+    close_window_by_class, close_window_by_id, find_window_by_class, find_window_by_id,
+    get_main_window, invalidate_window_classes_data, invalidate_window_data,
 };
 use crate::window_gui::{NativeWindow, WindowRecord, WindowRef};
 use crate::window_type::{EventState, WidgetID, WindowClass, WindowNumber};
-
-/// `CloseCompanyWindows`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_close_company_windows(id: u8) {
-    close_company_windows(CompanyID::from_base(id));
-}
 
 /// `CloseWindowByClass`.
 #[expect(unsafe_code, reason = "a C ABI export")]

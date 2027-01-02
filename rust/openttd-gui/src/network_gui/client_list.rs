@@ -30,15 +30,16 @@ use openttd_kernels::gui_api::{
     SPR_COMPANY_ICON, SPR_JOIN, SPR_PLAYER_HOST, SPR_PLAYER_SELF, SPR_RENAME, SZSP_HORIZONTAL,
     TextStyle, TooltipCloseCondition, WidgetDimensions, WidgetID, WidgetSize, WidgetType,
     WindowCell, WindowClass, WindowDefaultFlags, WindowHandler, WindowNumber, WindowPosition,
-    WindowRef, allocate_window_desc_front, draw_frame_rect, draw_sprite_ignore_padding,
-    draw_string_in, get_colour_gradient, get_company_palette, get_encoded_string, get_height,
-    get_scaled_sprite_size, get_string, gfx_fill_rect, grey_scale, make_drop_down_list_string_item,
-    mark_whole_screen_dirty, maxdim, network_client_request_move, network_company_has_clients,
-    network_max_companies_allowed, network_max_companies_reached, network_server,
-    network_server_connection_type, network_server_do_move, network_server_invite_code,
-    network_server_kick_client, network_server_kick_or_ban_client_ip, network_server_name,
-    network_update_server_game_type, new_window, own_client_id, scale_gui_trad, set_string_setting,
-    settings_client, widget_dimensions,
+    WindowRef, allocate_window_desc_front, company_num_items, draw_frame_rect,
+    draw_sprite_ignore_padding, draw_string_in, get_colour_gradient, get_company_palette,
+    get_encoded_string, get_height, get_scaled_sprite_size, get_string, gfx_fill_rect, grey_scale,
+    is_valid_company, make_drop_down_list_string_item, mark_whole_screen_dirty, maxdim,
+    network_client_request_move, network_company_has_clients, network_max_companies_allowed,
+    network_max_companies_reached, network_server, network_server_connection_type,
+    network_server_do_move, network_server_invite_code, network_server_kick_client,
+    network_server_kick_or_ban_client_ip, network_server_name, network_update_server_game_type,
+    new_window, own_client_id, scale_gui_trad, set_string_setting, settings_client,
+    widget_dimensions,
 };
 use openttd_kernels::language::current_text_dir;
 use openttd_kernels::network_type::{ClientID, ClientPoolID, DestType, ServerGameType};
@@ -335,7 +336,7 @@ impl ButtonLine {
         let r = self.draw_buttons(r);
 
         let d = get_scaled_sprite_size(SPR_COMPANY_ICON);
-        let pal = if CompanyRef::is_valid_id(company_id) {
+        let pal = if is_valid_company(company_id) {
             get_company_palette(company_id)
         } else {
             PALETTE_TO_GREY
@@ -653,8 +654,8 @@ impl NetworkClientListWindow {
             ButtonAction::CompanyChat(company_id),
         );
         if can_join_company {
-            let is_ai = company_id != CompanyID::COMPANY_SPECTATOR
-                && CompanyRef::from_id(company_id).is_ai();
+            let is_ai =
+                company_id != CompanyID::COMPANY_SPECTATOR && CompanyRef::get(company_id).is_ai();
             company_line.add_button(
                 SPR_JOIN,
                 STR_NETWORK_CLIENT_LIST_JOIN_TOOLTIP,
@@ -740,7 +741,7 @@ impl NetworkClientListWindow {
             }
 
             // Companies
-            for c in CompanyRef::iterate_all() {
+            for c in CompanyRef::iterate() {
                 if c.index() == client_playas {
                     continue;
                 }
@@ -889,7 +890,7 @@ impl WindowHandler for NetworkClientListWindow {
                 STR_NETWORK_CLIENT_LIST_CLIENT_COMPANY_COUNT,
                 [
                     Integer(ClientInfoRef::get_num_items() as u64),
-                    Integer(CompanyRef::get_num_items() as u64),
+                    Integer(company_num_items() as u64),
                     Integer(u64::from(network_max_companies_allowed())),
                 ],
             ),

@@ -260,7 +260,7 @@ impl WindowHandler for ErrmsgWindow {
     fn draw_widget(&self, _w: WindowRef, r: Rect, widget: WidgetID) {
         match widget {
             WID_EM_FACE => {
-                let c = CompanyRef::from_id(self.data.company);
+                let c = CompanyRef::get(self.data.company);
                 draw_company_manager_face(&c.face(), c.colour(), r);
             }
 

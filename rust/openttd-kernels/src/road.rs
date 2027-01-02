@@ -1289,11 +1289,6 @@ impl<'a> Game<'a> {
             DiagDirection::INVALID_DIAGDIR,
         )
     }
-    /// The company table, for the finances a tick charges.
-    fn company(&self) -> &crate::company::Services {
-        // SAFETY: Base maintenance names the shared static command and company tables.
-        unsafe { &*((*(*(*self.vs.maintenance).transaction).commands).company)() }
-    }
     /// The `RoadDriveEntry` row `_road_drive_data[GetRoadTramType(v->roadtype)][index]`,
     /// at `frame`. The arguments are evaluated in the subscripts' order: callers read and
     /// classify `v->roadtype` before computing the row index and the frame.
@@ -3355,10 +3350,7 @@ impl<'a> Game<'a> {
     /// `CheckIfRoadVehNeedsService`.
     #[inline]
     fn check_if_road_veh_needs_service(&self, v: Part) {
-        // SAFETY: Base maintenance names the shared static command and company tables.
-        let company = unsafe { &*((*(*(*self.vs.maintenance).transaction).commands).company)() };
-        let defaults =
-            crate::company::CompanyRef::get(company.identity, v.v.owner()).vehicle_defaults();
+        let defaults = crate::company::CompanyRef::get(v.v.owner()).vehicle_defaults();
         /* If we already got a slot at a stop, use that FIRST, and go to a depot later */
         if read_field!(defaults, servint_roadveh) == 0
             || !maintenance::needs_automatic_servicing(v.v, self.vs)
@@ -3467,7 +3459,6 @@ impl<'a> Game<'a> {
         v.v.set_running_ticks(0);
 
         crate::company::subtract_money_from_company_fract(
-            self.company().finance,
             v.v.owner(),
             cost,
             crate::economy_type::ExpensesType::EXPENSES_ROADVEH_RUN,

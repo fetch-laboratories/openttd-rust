@@ -27,7 +27,7 @@ pub fn get_mask_for_road_tram_type(rtt: RoadTramType) -> RoadTypes {
 }
 /// `HasRoadTypeAvail`: finds out, whether given company has a given `RoadType` available for
 /// construction.
-pub fn has_road_type_avail(s: &Services, company: CompanyID, roadtype: RoadType) -> bool {
+pub fn has_road_type_avail(_s: &Services, company: CompanyID, roadtype: RoadType) -> bool {
     if company == Owner::OWNER_DEITY
         || company == Owner::OWNER_TOWN
         || crate::session::game_mode() == GameMode::GM_EDITOR
@@ -54,7 +54,7 @@ pub fn has_road_type_avail(s: &Services, company: CompanyID, roadtype: RoadType)
         let flags = rti.flags();
         !flags.test(RoadTypeFlag::Hidden) || flags.test(RoadTypeFlag::TownBuild)
     } else {
-        let Some(c) = crate::company::CompanyRef::get_if_valid(s.identity(), company) else {
+        let Some(c) = crate::company::CompanyRef::get_if_valid(company) else {
             return false;
         };
         let avail = c.avail_roadtypes().reset(roadtypes_hidden_mask());
@@ -62,8 +62,8 @@ pub fn has_road_type_avail(s: &Services, company: CompanyID, roadtype: RoadType)
     }
 }
 /// `HasAnyRoadTypesAvail`: test if any buildable `RoadType` is available for a company.
-pub fn has_any_road_types_avail(s: &Services, company: CompanyID, rtt: RoadTramType) -> bool {
-    let avail = crate::company::CompanyRef::get(s.identity(), company)
+pub fn has_any_road_types_avail(_s: &Services, company: CompanyID, rtt: RoadTramType) -> bool {
+    let avail = crate::company::CompanyRef::get(company)
         .avail_roadtypes()
         .reset(roadtypes_hidden_mask());
     avail.any(get_mask_for_road_tram_type(rtt))
@@ -203,11 +203,7 @@ mod tests {
 
     /// The availability table over the fixture types, `engines` and `companies`, in the
     /// temperate climate.
-    fn tables(
-        types: &[(u8, Info)],
-        engines: &TestEngines,
-        companies: &'static crate::test_kit::TestCompanies,
-    ) -> &'static Services {
+    fn tables(types: &[(u8, Info)], engines: &TestEngines) -> &'static Services {
         settings_game()
             .game_creation
             .landscape
@@ -225,7 +221,7 @@ mod tests {
                 pool: engines.slot(),
                 ..crate::engine_capabilities::TEST_TABLE
             }),
-            identity: companies.identity(&crate::test_tables::COMPANY_IDENTITY),
+            identity: &crate::test_tables::COMPANY_IDENTITY,
             shared: leak(Shared {
                 ..crate::test_tables::SHARED
             }),
@@ -269,8 +265,8 @@ mod tests {
         for rt in 58..LAST {
             types.push(dated(rt, TODAY, &[rt + 1]));
         }
-        let companies = crate::test_kit::TestCompanies::new().leak();
-        tables(&types, &TestEngines::new(), companies);
+        let _companies = crate::test_kit::TestCompanies::new();
+        tables(&types, &TestEngines::new());
         let add = |current: &[u8], day| {
             add_date_introduced_road_types(set(current), CalendarDate::from_base(day))
         };
@@ -325,8 +321,8 @@ mod tests {
                 },
             ));
         }
-        let companies = crate::test_kit::TestCompanies::new().leak();
-        let s = tables(&types, &engines, companies);
+        let _companies = crate::test_kit::TestCompanies::new();
+        let s = tables(&types, &engines);
         let company = |id| get_company_road_types(s, CompanyID::from_base(id), false);
         assert_eq!(company(3), set(&[10, 11]));
         for id in [0, 2, 4, 14, 16, 17, 19, 32, 35, 48, 63] {
@@ -365,9 +361,9 @@ mod tests {
             flagged(59, &[RoadTypeFlag::Hidden, RoadTypeFlag::TownBuild]),
         ];
         types[3].1.label = 0;
-        let companies = crate::test_kit::TestCompanies::new().leak();
+        let mut companies = crate::test_kit::TestCompanies::new();
         let c = companies.add(CompanyID::from_base(0), |_| {});
-        let s = tables(&types, &TestEngines::new(), companies);
+        let s = tables(&types, &TestEngines::new());
         // SAFETY: The isolated child's own mask.
         unsafe { crate::type_registry::openttd_rust_road_hidden_mask().write(1 << 58 | 1 << 59) };
         let has = |owner| {

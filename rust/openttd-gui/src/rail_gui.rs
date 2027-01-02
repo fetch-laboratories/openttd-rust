@@ -62,13 +62,13 @@ use openttd_kernels::gui_api::{
     get_height, get_rail_type_info, get_rail_types, get_sprite_size, get_string,
     get_tile_track_status_in_world, gui_show_tooltips, gui_zoom, handle_place_push_button,
     has_rail_type_avail, is_inside_mm, is_station_available, is_station_class_for_waypoints,
-    is_valid_axis, is_valid_track, local_company, make_drop_down_list_string_item,
-    mark_tile_dirty_by_tile, mark_whole_screen_dirty, maxdim, new_window, pack_velocity,
-    place_proc_demolish_area, rail_build_cost, reset_object_to_place, scale_gui_trad,
-    set_cur_railtype, set_selection_red, set_tile_select_big_size, set_tile_select_size,
-    set_viewport_catchment_station, set_viewport_catchment_waypoint, set_window_dirty,
-    settings_client, settings_game, snd_click_beep, station_class_index, station_class_name,
-    station_gui, station_picker_draw_sprite, tile_fract_coords, tile_virt_xy,
+    is_valid_axis, is_valid_company, is_valid_track, local_company,
+    make_drop_down_list_string_item, mark_tile_dirty_by_tile, mark_whole_screen_dirty, maxdim,
+    new_window, pack_velocity, place_proc_demolish_area, rail_build_cost, reset_object_to_place,
+    scale_gui_trad, set_cur_railtype, set_selection_red, set_tile_select_big_size,
+    set_tile_select_size, set_viewport_catchment_station, set_viewport_catchment_waypoint,
+    set_window_dirty, settings_client, settings_game, snd_click_beep, station_class_index,
+    station_class_name, station_gui, station_picker_draw_sprite, tile_fract_coords, tile_virt_xy,
     track_status_to_track_bits, type_availability, used_station_items, used_waypoint_items,
     val_param_rail_type, vp_select_tiles_with_method, vp_set_place_sizing_limit,
     vp_set_presize_range, vp_start_place_sizing, widget_dimensions,
@@ -1305,7 +1305,7 @@ pub(crate) static BUILD_RAIL_DESC: RustWindowDesc = RustWindowDesc::new(
 /// rail type to open the window for. Returns the newly opened rail toolbar, or none if the toolbar
 /// could not be opened.
 pub(crate) fn show_build_rail_toolbar(railtype: RailType) -> Option<WindowRef> {
-    if !CompanyRef::is_valid_id(local_company(shared())) {
+    if !is_valid_company(local_company(shared())) {
         return None;
     }
     if !val_param_rail_type(shared(), railtype) {
@@ -2682,7 +2682,7 @@ fn most_used_rail_type() -> Option<RailType> {
 fn set_default_rail_gui() {
     let company = local_company(shared());
     let services = type_availability(shared());
-    if company == CompanyID::COMPANY_SPECTATOR || !CompanyRef::is_valid_id(company) {
+    if company == CompanyID::COMPANY_SPECTATOR || !is_valid_company(company) {
         return;
     }
 
@@ -2738,7 +2738,7 @@ pub(crate) fn get_rail_type_drop_down_list(
     all_option: bool,
 ) -> DropDownList {
     let services = type_availability(shared());
-    let c = CompanyRef::from_id(local_company(shared()));
+    let c = CompanyRef::get(local_company(shared()));
 
     /* Find the used railtypes. */
     let (avail_railtypes, mut used_railtypes) = if for_replacement {

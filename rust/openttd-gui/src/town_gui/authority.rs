@@ -18,9 +18,9 @@ use openttd_kernels::gui_api::{
     allocate_window_desc_front, available_money, current_text_dir, draw_company_icon, draw_sprite,
     draw_string, draw_string_in, draw_string_multi_line, get_company_palette, get_height,
     get_sprite_size, get_string, get_string_id_bounding_box, get_string_multi_line_bounding_box,
-    get_town_action_cost, gui_zoom, local_company, mark_whole_screen_dirty, maxdim, new_window,
-    price, resize_window, settings_game, show_local_authority, snd_click_beep, town_action_mask,
-    using_wallclock_units, widget_dimensions,
+    get_town_action_cost, gui_zoom, is_valid_company, local_company, mark_whole_screen_dirty,
+    maxdim, new_window, price, resize_window, settings_game, show_local_authority, snd_click_beep,
+    town_action_mask, using_wallclock_units, widget_dimensions,
 };
 use openttd_kernels::services_assert::{native_assert, shared};
 use openttd_kernels::strings_type::StringID;
@@ -254,7 +254,7 @@ impl TownAuthorityWindow {
         let exclusivity = town.exclusivity();
 
         /* Draw list of companies */
-        for c in CompanyRef::iterate_all() {
+        for c in CompanyRef::iterate() {
             let cid = c.index();
             if have_ratings.test(cid) || exclusivity == cid {
                 draw_company_icon(cid, icon.left, text.top + icon_y_offset);
@@ -411,8 +411,7 @@ impl WindowHandler for TownAuthorityWindow {
                     .saturating_mul(i64::from(get_town_action_cost(sel)))
                     >> 8;
                 let local = local_company(shared());
-                let affordable =
-                    CompanyRef::is_valid_id(local) && action_cost < available_money(local);
+                let affordable = is_valid_company(local) && action_cost < available_money(local);
 
                 let text = get_string(
                     self.action_tooltips[usize::from(sel.to_underlying())],

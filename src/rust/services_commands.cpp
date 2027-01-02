@@ -64,7 +64,6 @@ const OpenTTDCommandServices &GetRustCommandServices() noexcept
 		.command_valid = [](uint8_t cmd) noexcept { return IsValidCommand(static_cast<Commands>(cmd)); },
 		.company = []() noexcept { return &GetRustCompanyServices(); },
 		.cost = &GetRustCommandCostServices(),
-		.finance = &GetRustCompanyFinanceServices(),
 		.landscape_commands = []() noexcept { return &GetRustLandscapeCommandServices(); },
 		.shared = &GetRustSharedServices(),
 	};

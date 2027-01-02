@@ -51,9 +51,8 @@ fn old_groups_are_converted() {
         c.settings.renew_keep_length = true;
     });
     let other = companies.add(CompanyID::from_base(1), |_| {});
-    let _identity = crate::test_kit::install_company_identity(
-        companies.identity(&crate::test_tables::COMPANY_IDENTITY),
-    );
+    let _identity =
+        crate::test_kit::install_company_identity(&crate::test_tables::COMPANY_IDENTITY);
     let shared = Services {
         company_identity: crate::test_kit::company_identity,
         ..crate::test_tables::SHARED

@@ -320,18 +320,16 @@ fn initialize_windows_and_caches(a: &Services) {
     crate::window::installed::show_newgrf_error();
 
     /* Rebuild the smallmap list of owners. */
-    crate::smallmap_gui::build_owner_legend_with(session.company().identity);
+    crate::smallmap_gui::build_owner_legend();
 }
 
 /// `StartScripts`: start the scripts.
 fn start_scripts(a: &Services, unwind: *mut ScriptUnwind) -> Unwound {
-    let company = a.session().company();
-
     /* Script debug window requires AIs to be started before trying to start GameScript. */
 
     /* Start the AIs. */
-    for c in CompanyRef::iterate(company) {
-        if is_valid_ai_id(company, c.index()) {
+    for c in CompanyRef::iterate() {
+        if is_valid_ai_id(c.index()) {
             crate::ai::start_new(unwind, c.index())?;
         }
     }
@@ -1869,8 +1867,8 @@ fn convert(a: &Services, frame: &session::Session<'_>) -> Result<(), Failure> {
      * 1 exception: network-games. Those can have 0 companies
      *   But this exception is not true for non-dedicated network servers! */
     if !networking() || (networking() && network_server() && !network_dedicated()) {
-        let first_human_company = crate::company::get_first_playable_company_id(company);
-        if !is_valid_id(company, first_human_company) {
+        let first_human_company = crate::company::get_first_playable_company_id();
+        if !is_valid_id(first_human_company) {
             let c = crate::company::do_startup_new_company(
                 company,
                 frame.script_unwind(),

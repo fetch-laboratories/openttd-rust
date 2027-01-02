@@ -553,13 +553,12 @@ fn a_shared_chain_without_a_list_gets_one_empty_list() {
     let _lists = TestOrderLists::new();
     let vehicles = Vehicles::new();
     let _codec = TestCodec::new(SaveLoadVersion(104));
-    let companies = TestCompanies::new().leak();
+    let mut companies = TestCompanies::new();
     companies.add(OWNER, |c| {
         c.settings.vehicle.servint_trains = 150;
         c.settings.vehicle.servint_ispercent = true;
     });
-    let _identity =
-        crate::test_kit::install_company_identity(companies.identity(&tt::COMPANY_IDENTITY));
+    let _identity = crate::test_kit::install_company_identity(&tt::COMPANY_IDENTITY);
     let vs = list_tables(&vehicles);
 
     let trains: Vec<_> = [(1, 150), (0, 150), (9, 99), (1, 150)]

@@ -219,19 +219,12 @@ struct EmptyPoolBinding(*const crate::pool::PoolDescriptor);
 // SAFETY: The pointer is to the immutable `EMPTY_POOL`.
 unsafe impl Sync for EmptyPoolBinding {}
 static EMPTY_POOL_BINDING: EmptyPoolBinding = EmptyPoolBinding(&raw const EMPTY_POOL.0);
-/// The tables' default company pool: no companies.
-pub(crate) const NO_COMPANIES: *const *const crate::pool::PoolDescriptor =
-    &raw const EMPTY_POOL_BINDING.0;
 /// The tables' default vehicle pool: no vehicles, and room for some.
 pub(crate) const NO_VEHICLES: *const *const crate::pool::PoolDescriptor =
     &raw const EMPTY_POOL_BINDING.0;
 /// The tables' default station pool: no stations.
 pub(crate) const NO_STATIONS: *const *const crate::pool::PoolDescriptor =
     &raw const EMPTY_POOL_BINDING.0;
-
-/// `crate::company::FinanceServices` with every callback unreachable.
-pub(crate) const FINANCE: crate::company::FinanceServices =
-    crate::company::FinanceServices::TEST_TABLE;
 
 /// `crate::landscape_cmd::LandscapeServices` with every callback unreachable.
 #[cfg(test)]
@@ -342,7 +335,6 @@ pub(crate) const OBJECTIVES: crate::objectives::Services = crate::objectives::Se
 /// `crate::cargo_payment::Services` with every callback unreachable.
 #[cfg(test)]
 pub(crate) const CARGO: crate::cargo_payment::Services = crate::cargo_payment::Services {
-    finance: ptr::null(),
     resolver: ptr::null(),
     shared: ptr::null(),
     subsidies: unreachable0,

@@ -18,10 +18,7 @@ fn a_network_client_keeps_its_own_unsynchronised_settings() {
     for (network_server, currency) in [(false, 5), (true, 9)] {
         crate::network::set_network_server(network_server);
         let services = leak(crate::settings_table::Services {
-            company: leak(crate::company::Services {
-                finance: &crate::test_tables::FINANCE,
-                ..crate::test_tables::COMPANY
-            }),
+            company: &crate::test_tables::COMPANY,
             ..crate::test_tables::SETTINGS
         });
         let _services = crate::settings_table::SERVICES.guard(services);

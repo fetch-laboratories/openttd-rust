@@ -361,9 +361,9 @@ fn show_reject_or_accept_news(st: *mut BaseStation, cargoes: CargoTypes, reject:
 }
 /// `st->town->statues.Test(st->owner)` of a station whose owner is a valid company.
 #[expect(unsafe_code, reason = "a field-sized load of the live town's rights")]
-fn town_statue(st: *mut BaseStation, shared: &Shared) -> bool {
+fn town_statue(st: *mut BaseStation, _shared: &Shared) -> bool {
     let owner = base_station_base::owner(st);
-    if !crate::company_base::is_valid_id(shared, owner) {
+    if !crate::company_base::is_valid_id(owner) {
         return false;
     }
     let town = base_station_base::town(st);

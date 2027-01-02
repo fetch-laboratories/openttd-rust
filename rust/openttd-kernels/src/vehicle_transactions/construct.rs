@@ -103,7 +103,10 @@ pub(crate) unsafe fn cmd_build_road_vehicle(
     v.set_reliability(engine.reliability());
     v.set_reliability_spd_dec(engine.reliability_spd_dec());
     v.set_max_age(crate::engine_capabilities::get_life_length_in_days(engine));
-    v.set_service_interval(b.interval_default(company, VehicleType::VEH_ROAD) as u16);
+    v.set_service_interval(super::TransactionServices::interval_default(
+        company,
+        VehicleType::VEH_ROAD,
+    ) as u16);
     v.set_date_of_last_service(crate::timer_game_common::economy_date());
     v.set_date_of_last_service_newgrf(crate::timer_game_common::calendar_date());
     v.set_build_year(crate::timer_game_common::calendar_year());
@@ -119,7 +122,7 @@ pub(crate) unsafe fn cmd_build_road_vehicle(
     if engine.flags().test(EngineFlag::ExclusivePreview) {
         v.set_vehicle_flag(VehicleFlag::BuiltAsPrototype, true);
     }
-    v.set_service_interval_is_percent(b.interval_is_percent(company));
+    v.set_service_interval_is_percent(super::TransactionServices::interval_is_percent(company));
     unsafe { articulated::add_articulated_parts(a, v) };
     crate::newgrf_vehicle::invalidate_newgrf_cache_of_chain(v);
     /* Call various callbacks after the whole consist has been constructed */
@@ -270,7 +273,10 @@ pub(crate) unsafe fn cmd_build_aircraft(
     hv.set_targetairport(crate::map_func::World::new(b.shared).get_station_index(tile));
     // SAFETY: The new aircraft and shadow records are live.
     unsafe { crate::vehicle_base::set_next(v.0.as_ptr(), u.0.as_ptr()) };
-    v.set_service_interval(b.interval_default(company, VehicleType::VEH_AIRCRAFT) as u16);
+    v.set_service_interval(super::TransactionServices::interval_default(
+        company,
+        VehicleType::VEH_AIRCRAFT,
+    ) as u16);
     v.set_date_of_last_service(crate::timer_game_common::economy_date());
     v.set_date_of_last_service_newgrf(crate::timer_game_common::calendar_date());
     let year = crate::timer_game_common::calendar_year();
@@ -283,7 +289,7 @@ pub(crate) unsafe fn cmd_build_aircraft(
     if engine.flags().test(EngineFlag::ExclusivePreview) {
         v.set_vehicle_flag(VehicleFlag::BuiltAsPrototype, true);
     }
-    v.set_service_interval_is_percent(b.interval_is_percent(company));
+    v.set_service_interval_is_percent(super::TransactionServices::interval_is_percent(company));
     crate::newgrf_vehicle::invalidate_newgrf_cache_of_chain(v);
     // Source passes the live mail shell field, so callbacks see each optional write immediately.
     let mail_capacity = std::ptr::NonNull::new(u.cargo_cap_address());
