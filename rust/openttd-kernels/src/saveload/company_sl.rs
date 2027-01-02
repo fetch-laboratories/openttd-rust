@@ -1398,10 +1398,10 @@ pub fn format_load_check_company(
     use crate::strings_type::StringParameterData::{Integer, String as Text};
     use crate::table::strings::{STR_JUST_RAW_STRING, STR_SAVELOAD_DETAIL_COMPANY_INDEX};
 
-    // SAFETY: The game-state mutex serializes `LOAD_CHECK_COMPANIES`. The read of the entry and
-    // any custom-name span ends with this block, and `get_string` never touches
-    // `LOAD_CHECK_COMPANIES`.
     let (index, default_name, formatted_custom) = {
+        // SAFETY: The game-state mutex serializes `LOAD_CHECK_COMPANIES`. The read of the entry
+        // and any custom-name span ends with this block, and `get_string` never touches
+        // `LOAD_CHECK_COMPANIES`.
         let entry = unsafe { &*LOAD_CHECK_COMPANIES.get() }.get(row)?;
         let c = CompanyRef(std::ptr::from_ref(&*entry.company).cast_mut());
         let name = c.name();
