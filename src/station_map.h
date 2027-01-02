@@ -169,16 +169,6 @@ inline bool IsRoadWaypoint(Tile t)
 }
 
 /**
- * Is this tile a station tile and a road waypoint?
- * @param t the tile to get the information from
- * @return true if and only if the tile is a road waypoint
- */
-inline bool IsRoadWaypointTile(Tile t)
-{
-	return IsTileType(t, MP_STATION) && IsRoadWaypoint(t);
-}
-
-/**
  * Is the station at \a t a road station?
  * @param t Tile to check
  * @pre IsTileType(t, MP_STATION)
