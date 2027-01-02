@@ -623,10 +623,7 @@ fn delete_ufo_of_a_taken_target(vs: &VehicleServices, v: VehicleRef) -> bool {
 }
 
 /// `AfterLoadVehiclesPhase2`: called after load for phase 2 of vehicle initialisation.
-#[expect(
-    unsafe_code,
-    reason = "field-sized store to the live train and the aircraft table's rotor image slot"
-)]
+#[expect(unsafe_code, reason = "field-sized store to the live train's cache")]
 #[expect(
     clippy::cast_possible_wrap,
     reason = "`trip_occupancy = CalcPercentVehicleFilled(..)` converts uint8_t to int8_t"

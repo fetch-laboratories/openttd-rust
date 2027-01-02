@@ -8,6 +8,7 @@ use super::*;
 use crate::direction_type::Axis;
 use crate::industry::record::fixture::TestIndustries;
 use crate::industry_type::{IndustryGfx, IndustryID};
+use crate::industrytype::{self, IndustryLifeTypes};
 use crate::map_func::fixture::TestMap;
 use crate::newgrf_station::evidence_tests::Tables;
 use crate::road_type::RoadType;

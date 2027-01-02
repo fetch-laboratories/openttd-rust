@@ -11,7 +11,7 @@ use crate::company_type::CompanyID;
 use crate::house::HouseZone;
 use crate::industry_map::get_industry_type;
 use crate::industry_type::IndustryType;
-use crate::industrytype::{self, IndustryLifeType, IndustryLifeTypes};
+use crate::industrytype::{IndustryLifeType, IndustrySpecRef};
 use crate::landscape_type::LandscapeType;
 use crate::linkgraph_type::NodeID;
 use crate::map_func::{Map, TileTypeAccess};
@@ -105,7 +105,8 @@ fn cmsa_mine(tile: TileIndex, m: &TileTypeAccess) -> bool {
     let ind = crate::industry::get_by_tile(m, tile);
     let kind = crate::industry::industry_type(ind);
     /* No extractive industry */
-    if !IndustryLifeTypes::from_base(unsafe { (*industrytype::get_industry_spec(kind)).life_type })
+    if !IndustrySpecRef::get(kind)
+        .life_type()
         .test(IndustryLifeType::Extractive)
     {
         return false;
@@ -153,12 +154,12 @@ fn station_name_information(
         let indtype = base_station_base::indtype(other);
         if indtype != IndustryType::IT_INVALID {
             sni.indtypes[usize::from(indtype.base())] = true;
-            let name = unsafe { (*industrytype::get_industry_spec(indtype)).station_name };
-            if name != STR_UNDEFINED.base() {
+            let name = IndustrySpecRef::get(indtype).station_name();
+            if name != STR_UNDEFINED {
                 /* Filter for other industrytypes with the same name */
                 for it in 0..IndustryType::NUM_INDUSTRYTYPES.base() {
-                    let indsp = industrytype::get_industry_spec(IndustryType::from_base(it));
-                    if unsafe { (*indsp).enabled && (*indsp).station_name == name } {
+                    let indsp = IndustrySpecRef::get(IndustryType::from_base(it));
+                    if indsp.enabled() && indsp.station_name() == name {
                         sni.indtypes[usize::from(it)] = true;
                     }
                 }
@@ -204,8 +205,8 @@ pub(crate) fn generate_station_name(
         }
         /* If the station name is undefined it means that it doesn't name a station */
         let indtype = get_industry_type(&m, indtile);
-        let indsp = industrytype::get_industry_spec(indtype);
-        if unsafe { (*indsp).station_name } == STR_UNDEFINED.base() {
+        let indsp = IndustrySpecRef::get(indtype);
+        if indsp.station_name() == STR_UNDEFINED {
             continue;
         }
         /* In all cases if an industry that provides a name is found two of
@@ -216,7 +217,7 @@ pub(crate) fn generate_station_name(
             continue;
         }
         /* STR_NULL means it only disables oil rig/mines */
-        if unsafe { (*indsp).station_name } != STR_NULL.base() {
+        if indsp.station_name() != STR_NULL {
             base_station_base::set_indtype(st, indtype);
             return STR_SV_STNAME_FALLBACK;
         }
