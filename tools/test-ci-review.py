@@ -1141,8 +1141,33 @@ class StateTests(unittest.TestCase):
         self.assertIn("The PR whose re-check was accepted first lands first", step)
         _, output, _ = self.state("state", "170", "--json")
         self.assertEqual(
-            json.loads(output)["clashes"], [{"number": 171, "files": ["tools/a.py"]}]
+            json.loads(output)["clashes"],
+            [
+                {
+                    "number": 171,
+                    "files": ["tools/a.py"],
+                    "order": "",
+                    "queued": False,
+                    "accepted_at": None,
+                }
+            ],
         )
+        self.clashes = [
+            ci.Clash(
+                172,
+                ["tools/a.py"],
+                order="ahead",
+                queued=False,
+                accepted_at="2027-01-01T17:00:00Z",
+            )
+        ]
+        _, output, _ = self.state()
+        clash, step = output.splitlines()[-2:]
+        self.assertEqual(
+            clash,
+            "Conflicts with #172 (accepted 2027-01-01T17:00:00Z; ahead) in tools/a.py",
+        )
+        self.assertIn("python3 tools/ci.py land-wait 172", step)
 
     def test_old_acceptance_is_at_its_sha_not_invalid(self) -> None:
         old = comment(

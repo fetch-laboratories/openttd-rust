@@ -1967,10 +1967,104 @@ def queue_clash(repository: str, pr: int, head: str) -> str | None:
     )
 
 
+def _accepted_recheck_at(pr: int, node: Mapping[str, Any]) -> str | None:
+    """Earliest accepted re-check/closure timestamp on `pr`, or None."""
+    comments: list[review_report.Comment] = [
+        {
+            "id": index,
+            "html_url": str(item.get("url") or ""),
+            "created_at": str(item.get("createdAt") or ""),
+            "updated_at": str(item.get("updatedAt") or item.get("createdAt") or ""),
+            "body": str(item.get("body") or ""),
+        }
+        for index, item in enumerate((node.get("comments") or {}).get("nodes") or ())
+    ]
+    reviews: list[review_report.Review] = [
+        {
+            "html_url": str(item.get("url") or ""),
+            "state": str(item.get("state") or ""),
+            "body": str(item.get("body") or ""),
+            "commit_id": str((item.get("commit") or {}).get("oid") or ""),
+            "submitted_at": str(item.get("submittedAt") or ""),
+        }
+        for item in (node.get("reviews") or {}).get("nodes") or ()
+    ]
+    accepted = [
+        report.reported_at
+        for report in review_report.review_reports(comments, reviews, "")
+        if report.disposition == "accepted"
+        and review_start.stage(pr, report.agent) == "recheck"
+        and report.reported_at
+    ]
+    return min(accepted) if accepted else None
+
+
+def clash_order_facts(
+    repository: str, numbers: Sequence[int]
+) -> dict[int, tuple[bool, str | None]]:
+    """Batch-read queue membership and earliest accepted re-check timestamp for
+    `numbers` in one GraphQL call; empty dict on any read error."""
+    if not numbers:
+        return {}
+    owner, name = repository.split("/", 1)
+    fields = (
+        "{ mergeQueueEntry { position } "
+        "comments(last: 100) { nodes { body createdAt updatedAt url } } "
+        "reviews(last: 50) { nodes { body state submittedAt url commit { oid } } } }"
+    )
+    aliases = " ".join(f"p{n}: pullRequest(number: {n}) {fields}" for n in numbers)
+    query = f"query($owner: String!, $name: String!) {{ repository(owner: $owner, name: $name) {{ {aliases} }} }}"
+    try:
+        answer = json.loads(
+            gh(
+                "api",
+                "graphql",
+                "-f",
+                f"query={query}",
+                "-F",
+                f"owner={owner}",
+                "-F",
+                f"name={name}",
+            )
+        )
+        repo_data = answer["data"]["repository"]
+    except (OSError, ValueError, KeyError, TypeError, subprocess.CalledProcessError):
+        return {}
+    facts: dict[int, tuple[bool, str | None]] = {}
+    for number in numbers:
+        node = repo_data.get(f"p{number}")
+        if isinstance(node, Mapping):
+            facts[number] = (
+                bool(node.get("mergeQueueEntry")),
+                _accepted_recheck_at(number, node),
+            )
+    return facts
+
+
+def _clash_order(
+    pr: int,
+    own_accepted: str | None,
+    other: int,
+    other_queued: bool,
+    other_accepted: str | None,
+) -> str:
+    if other_queued or (
+        other_accepted is not None
+        and (own_accepted is None or (other_accepted, other) < (own_accepted, pr))
+    ):
+        return "ahead"
+    if own_accepted is not None and (
+        other_accepted is None or (own_accepted, pr) < (other_accepted, other)
+    ):
+        return "behind"
+    return "undecided"
+
+
 def finished_clashes(repository: str, pr: int, head: str) -> list[Clash]:
-    """The other open PRs, ready or with a preflight stamp, that the head conflicts
-    with (#1553): `queue_clash` sees one only once it is queued. Advice, so a failed
-    read is named and stops nothing."""
+    """The other open PRs — ready, queued, re-check accepted, or stamped — that
+    the head conflicts with (#1553, #1442), ordered by acceptance timestamp so
+    `state` and `ready` name which PRs are ahead and print `land-wait`. Advice,
+    so a failed read is named and stops nothing."""
     run = partial(vcs.git, cwd=CHECKOUT)
     try:
         listed = json.loads(
@@ -1979,13 +2073,38 @@ def finished_clashes(repository: str, pr: int, head: str) -> list[Clash]:
         others = {row["number"]: row for row in listed if row["number"] != pr}
         heads = [(number, row["head"]["sha"]) for number, row in others.items()]
         tip = stacked_base.read_remote(run).tip
-        # A draft's stamp is the slow read, so only a conflicting draft's is sought.
-        return [
-            Clash(number, files)
-            for number, files in stacked_base.clashes(run, tip, head, heads).items()
-            if not others[number]["draft"]
-            or stamped(run, tip, others[number]["head"]["sha"])
-        ]
+        raw_clashes = stacked_base.clashes(run, tip, head, heads)
+        if not raw_clashes:
+            return []
+        order_facts = clash_order_facts(repository, [pr, *sorted(raw_clashes)])
+        own_accepted = order_facts.get(pr, (False, None))[1]
+        found: list[Clash] = []
+        for number, files in raw_clashes.items():
+            other_queued, other_accepted = order_facts.get(number, (False, None))
+            included = (
+                not others[number]["draft"]
+                or other_queued
+                or other_accepted is not None
+                or stamped(run, tip, others[number]["head"]["sha"])
+            )
+            if not included:
+                continue
+            if order_facts:
+                order = _clash_order(
+                    pr, own_accepted, number, other_queued, other_accepted
+                )
+                found.append(
+                    Clash(
+                        number,
+                        files,
+                        order=order,
+                        queued=other_queued,
+                        accepted_at=other_accepted,
+                    )
+                )
+            else:
+                found.append(Clash(number, files))
+        return found
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
         print(f"open PRs not compared for conflicts: {error}", file=sys.stderr)
         return []

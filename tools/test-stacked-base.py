@@ -875,25 +875,26 @@ class EnqueueTests(Stack):
         self.pull(4, self.commit("late", moved))
         old = ready | {4: False}
         self.assertEqual(self.finished_clashes(9, ours, {1: False, 4: False}), "")
-        self.assertEqual(self.finished_clashes(9, both, old), "")
+        # #1442 R4: when BOTH #9 and #1 changed "other" incompatibly (even while
+        # tip also changed "other"), #1 is still a genuine clash — not a tip artifact.
+        self.assertIn("with #1,", self.finished_clashes(9, both, old))
+        self.assertNotIn("#4,", self.finished_clashes(9, both, old))
         self.assertIn("with #2,", self.finished_clashes(9, ours, old))
         late = self.commit("later", moved)
         self.assertEqual(self.finished_clashes(4, late, {1: False}), "")
-        # #1442: a head that conflicts with the base still hears of a finished PR
-        # it conflicts with elsewhere, but not of the files it shares with the base.
+        # #1442: a head that conflicts with the base in "other" does not blame #2
+        # (which never touched "other") for "other", only for "shared".
         stale = self.commit("shared", self.commit("other", self.base, "stale"), "ours")
-        text = self.finished_clashes(9, stale, old)
+        text = self.finished_clashes(9, stale, {2: False, 4: False})
         self.assertIn("Conflicts with #2, which is finished too, in shared\n", text)
         self.assertNotIn("in other", text)
-        self.assertNotIn("#1,", text)
-        # Both stale: #5 conflicts with the base in "other" too, and with this head
-        # in "shared"; only "shared" is named.
-        self.pull(
-            5, self.commit("shared", self.commit("other", self.base, "peer"), "peer")
-        )
-        text = self.finished_clashes(9, stale, {5: False})
-        self.assertIn("Conflicts with #5, which is finished too, in shared\n", text)
-        self.assertNotIn("in other", text)
+        self.assertNotIn("#4,", text)
+        # Both stale on the exact same shared file "other" alone: still detected!
+        only_other = self.commit("other", self.base, "stale-only")
+        self.pull(5, self.commit("other", self.base, "peer-only"))
+        text = self.finished_clashes(9, only_other, {5: False, 4: False})
+        self.assertIn("Conflicts with #5, which is finished too, in other\n", text)
+        self.assertNotIn("#4,", text)
         self.push(self.base, TIP)
         # Silent with no conflict, and a failed read stops nothing.
         self.assertEqual(self.finished_clashes(9, ours, {1: False, 9: False}), "")
@@ -901,6 +902,83 @@ class EnqueueTests(Stack):
         with patch.object(stacked_base, "fetch", side_effect=ValueError("no remote")):
             self.assertEqual(self.finished_clashes(9, ours, ready), "")
         self.assertIn("not compared for conflicts: no remote", self.printed)
+
+    def test_finished_clashes_orders_by_acceptance_and_includes_accepted_drafts(
+        self,
+    ) -> None:
+        """#1442 R4: accepted-but-still-draft PRs are included, and clashes report
+        acceptance order plus the exact `land-wait` command for PRs ahead."""
+        self.git("fetch", "-q", "origin")
+        ours = self.commit("shared", self.base, "ours")
+        self.pull(9, ours)
+        self.pull(2, self.commit("shared", self.base, "earlier-draft"))
+        self.pull(3, self.commit("shared", self.base, "later-ready"))
+        self.pull(4, self.commit("shared", self.base, "queued-pr"))
+        remote = stacked_base.read_remote(self.git)
+        listed = [
+            {"number": 2, "draft": True, "head": {"sha": remote.pulls[2]}},
+            {"number": 3, "draft": False, "head": {"sha": remote.pulls[3]}},
+            {"number": 4, "draft": False, "head": {"sha": remote.pulls[4]}},
+        ]
+
+        def recheck_node(at: str | None, queued: bool = False) -> dict:
+            nodes = []
+            if at:
+                body = (
+                    f"Reviewed commit: {ours[:10]}\n"
+                    "Agent: /root/review-recheck | Model: test | Reasoning effort: high\n"
+                    "Disposition: accepted\n"
+                )
+                nodes.append(
+                    {
+                        "body": body,
+                        "createdAt": at,
+                        "updatedAt": at,
+                        "url": "https://example/c",
+                    }
+                )
+            return {
+                "mergeQueueEntry": {"position": 1} if queued else None,
+                "comments": {"nodes": nodes},
+                "reviews": {"nodes": []},
+            }
+
+        gql = {
+            "data": {
+                "repository": {
+                    "p9": recheck_node("2027-01-01T18:08:33Z"),
+                    "p2": recheck_node("2027-01-01T17:28:30Z"),
+                    "p3": recheck_node("2027-01-01T19:00:00Z"),
+                    "p4": recheck_node(None, queued=True),
+                }
+            }
+        }
+
+        def fake_gh(*args: str) -> str:
+            if args[:2] == ("api", "graphql"):
+                return json.dumps(gql)
+            return json.dumps(listed)
+
+        with (
+            patch.object(ci, "gh", side_effect=fake_gh),
+            patch.object(ci, "CHECKOUT", self.root),
+            patch.object(ci.preflight_stamp, "ROOT", self.root),
+        ):
+            found = ci.finished_clashes("example/fork", 9, ours)
+        by_num = {c.number: c for c in found}
+        self.assertEqual(set(by_num), {2, 3, 4})
+        self.assertEqual(by_num[2].order, "ahead")
+        self.assertEqual(by_num[3].order, "behind")
+        self.assertEqual(by_num[4].order, "ahead")
+        self.assertTrue(by_num[4].queued)
+        text = "\n".join(ci.clash_lines(found))
+        self.assertIn("#2 (accepted 2027-01-01T17:28:30Z; ahead)", text)
+        self.assertIn("#3 (accepted 2027-01-01T19:00:00Z; behind)", text)
+        self.assertIn("#4 (queued; ahead)", text)
+        self.assertIn("python3 tools/ci.py land-wait 2 4", text)
+        # When all clashing PRs are behind us, tell the agent to land without waiting.
+        behind_only = "\n".join(ci.clash_lines([by_num[3]]))
+        self.assertIn("Your PR was accepted first: land without waiting", behind_only)
 
     # The PRs whose branches GitHub knows the first push of, earliest first.
     created: tuple[int, ...] = ()
