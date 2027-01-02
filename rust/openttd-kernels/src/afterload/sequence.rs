@@ -238,7 +238,7 @@ pub fn clear_all_cached_names(s: &Shared) {
 
 /// Identify owners of persistent storage arrays.
 #[expect(unsafe_code, reason = "field-sized loads of live records")]
-pub(crate) fn identify_storage_owners(s: &Shared) {
+fn identify_storage_owners(s: &Shared) {
     for i in INDUSTRY_POOL.iter() {
         // SAFETY: A live industry, whose storage is live or null; field-sized loads.
         if let Some(psa) = unsafe { PersistentStorageRef::of((*i).psa) } {
@@ -281,7 +281,7 @@ pub fn update_all_virt_coords(s: &Shared) {
 /// the initialization of the windows and caches quite some bugs had been made. Moving this out
 /// of there is both cleaner and less bug-prone.
 #[expect(unsafe_code, reason = "the process-lifetime station command table")]
-fn initialize_windows_and_caches(a: &Services) {
+pub(crate) fn initialize_windows_and_caches(a: &Services) {
     let s = a.shared();
     let session = a.session();
 
