@@ -20,7 +20,7 @@ mod tests;
 
 use crate::base_station_base;
 use crate::command::PostedCommand;
-use crate::command_type::{DoCommandFlag, DoCommandFlags};
+use crate::command_type::{CommandCost, DoCommandFlag, DoCommandFlags};
 use crate::company::CompanyRef;
 use crate::company_func::current_company;
 use crate::company_type::CompanyID;
@@ -43,7 +43,6 @@ use crate::pool::PoolId;
 use crate::raw_field::{read_field, write_field};
 use crate::script_info::ScriptInfoKind;
 use crate::script_scanner::registry;
-use crate::services::Cost;
 use crate::session::game_mode;
 use crate::settings::{get_company_setting_from_name, get_setting_from_name, parse_one_of_many};
 use crate::settings_internal::IntSettingDesc;
@@ -979,7 +978,7 @@ pub(crate) struct CmdChangeSetting<T> {
 command_args!(CMD_CHANGE_SETTING: for<'a> CmdChangeSetting<&'a [u8]> { name, value });
 
 impl PostedCommand for CmdChangeSetting<&[u8]> {
-    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+    fn proc(&self, out: &mut CommandCost, flags: DoCommandFlags) -> Self::Results {
         cmd_change_setting(out, flags, *self);
     }
 }
@@ -988,7 +987,7 @@ impl PostedCommand for CmdChangeSetting<&[u8]> {
 /// clamped to its minimum/maximum when setting. `cost` receives `CMD_ERROR` where the original
 /// returns it, and keeps the caller's `CommandCost()` otherwise.
 pub(crate) fn cmd_change_setting(
-    cost: Cost<'_>,
+    cost: &mut CommandCost,
     flags: DoCommandFlags,
     args: CmdChangeSetting<&[u8]>,
 ) {
@@ -1040,7 +1039,7 @@ command_args!(CMD_CHANGE_COMPANY_SETTING: for<'a> CmdChangeCompanySetting<&'a [u
 });
 
 impl PostedCommand for CmdChangeCompanySetting<&[u8]> {
-    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+    fn proc(&self, out: &mut CommandCost, flags: DoCommandFlags) -> Self::Results {
         cmd_change_company_setting(out, flags, *self);
     }
 }
@@ -1049,7 +1048,7 @@ impl PostedCommand for CmdChangeCompanySetting<&[u8]> {
 /// clamped to its minimum/maximum when setting. `cost` receives `CMD_ERROR` where the original
 /// returns it, and keeps the caller's `CommandCost()` otherwise.
 pub(crate) fn cmd_change_company_setting(
-    cost: Cost<'_>,
+    cost: &mut CommandCost,
     flags: DoCommandFlags,
     args: CmdChangeCompanySetting<&[u8]>,
 ) {

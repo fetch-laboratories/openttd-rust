@@ -477,11 +477,11 @@ pub struct OpenTTDWorldFrame {
 #[repr(C)]
 pub struct ObjectCall {
     /// The command's result.
-    pub out: *mut crate::services::CommandCost,
+    pub out: *mut crate::command_type::CommandCost,
     /// Its scratch result.
-    pub tmp: *mut crate::services::CommandCost,
+    pub tmp: *mut crate::command_type::CommandCost,
     /// Its auxiliary result.
-    pub aux: *mut crate::services::CommandCost,
+    pub aux: *mut crate::command_type::CommandCost,
 }
 
 crate::abi::service_table! {
@@ -723,7 +723,12 @@ pub(crate) fn _generate_world(session: &crate::session::Session<'_>) -> crate::s
                 let call = (s.object_begin)(frame);
                 // SAFETY: The module's contract; the results live until `object_end`.
                 let generated = unsafe {
-                    crate::objects::generate_objects(s.objects, call.out, call.tmp, call.aux)
+                    crate::objects::generate_objects(
+                        s.objects,
+                        &mut *call.out,
+                        &mut *call.tmp,
+                        &mut *call.aux,
+                    )
                 };
                 (s.object_end)(frame);
                 generated?;

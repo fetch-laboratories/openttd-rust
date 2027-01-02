@@ -1032,6 +1032,8 @@ class RetryTests(unittest.TestCase):
         for write in (
             ("workflow", "run", "ci-invalidate.yml", "--ref", "rust-migration"),
             ("pr", "merge", "170", "--repo", "x/y", "--disable-auto"),
+            ("variable", "delete", "CI_ON_DEMAND", "--repo", "x/y"),
+            ("variable", "set", "CI_ON_DEMAND", "--body", "true", "--repo", "x/y"),
         ):
             self.assertFalse(ci.read_only(write))
 
@@ -1042,6 +1044,7 @@ class RetryTests(unittest.TestCase):
             ("api", "--paginate", "--slurp", "repos/x/y/actions/runs"),
             ("variable", "list", "--repo", "x/y"),
             ("repo", "view", "--json", "nameWithOwner"),
+            ("pr", "list", "--repo", "x/y", "--state", "open"),
             queue,
             ("api", "graphql", "-f", f"query={ci.BASE_QUEUE}", "-F", "branch=b"),
         ):
@@ -1062,6 +1065,16 @@ class RetryTests(unittest.TestCase):
             1, "gh", output="i/o timeout", stderr="Not Found (HTTP 404)"
         )
         many = ci.WAIT_ATTEMPTS - 1
+        boot = [
+            "bootstrap",
+            "170",
+            "--agent",
+            "/root/routine",
+            "--model",
+            "m",
+            "--effort",
+            "high",
+        ]
         for argv, failures, calls, code in (
             (["queue-wait", "170"], [dropped] * many, many + 1, 0),
             (["queue-wait", "170"], [dropped] * (many + 1), many + 1, 1),
@@ -1072,6 +1085,8 @@ class RetryTests(unittest.TestCase):
             (["ready", "170", "--wait"], [dropped] * many, many + 1, 0),
             (["ready", "170"], [dropped] * many, ci.READ_ATTEMPTS, 1),
             (["state", "170"], [dropped] * many, ci.READ_ATTEMPTS, 1),
+            (boot, [dropped] * many, many + 1, 0),
+            ([*boot, "--no-wait"], [dropped] * many, ci.READ_ATTEMPTS, 1),
         ):
             with (
                 self.subTest(argv=argv, failures=len(failures)),

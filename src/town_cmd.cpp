@@ -87,7 +87,6 @@ static const OpenTTDHouseServices &GetRustHouseServices() noexcept
 {
 	static const OpenTTDHouseServices services{
 		.commands = &GetRustCommandServices(),
-		.cost = &GetRustCommandCostServices(),
 	};
 	return services;
 }
@@ -120,7 +119,6 @@ const OpenTTDTownFoundingServices &GetRustTownFoundingServices() noexcept
 	static const OpenTTDTownFoundingServices services{
 		.command = &GetRustCommandServices(),
 		.commands = []() noexcept { return &GetRustTownCommandServices(); },
-		.cost = &GetRustCommandCostServices(),
 		.growth = &GetRustTownServices(),
 		.shared = &GetRustSharedServices(),
 	};

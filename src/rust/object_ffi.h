@@ -13,13 +13,7 @@
 #include "company_ffi.h"
 #include "town_ffi.h"
 struct RustPoolCore;
-struct OpenTTDObjectServices {
-	const OpenTTDCommandServices *command;
-	const OpenTTDCompanyServices *company;
-	const OpenTTDCommandCostServices *cost;
-	const OpenTTDSharedServices *shared;
-	const OpenTTDTownLeaves *towns;
-};
+struct OpenTTDObjectServices;
 const OpenTTDObjectServices &GetRustObjectServices() noexcept;
 extern "C" {
 RustPoolCore *openttd_rust_object_pool();

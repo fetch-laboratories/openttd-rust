@@ -142,9 +142,10 @@ const OpenTTDNetworkCommandServices &GetRustNetworkCommandServices() noexcept
 {
 	static const OpenTTDNetworkCommandServices services{
 		.company = &GetRustCompanyServices(),
-		.native_callback = [](uint8_t index, uint8_t cmd, const CommandCost *result, OpenTTDByteSpan args, OpenTTDByteSpan results) noexcept {
-			if (!TryDataCallback<CC_AI_INDEX>(index, static_cast<Commands>(cmd), *result, args, results) &&
-					!TryDataCallback<CC_GAME_INDEX>(index, static_cast<Commands>(cmd), *result, args, results)) {
+		.native_callback = [](uint8_t index, uint8_t cmd, const OpenTTDCommandCost *result, OpenTTDByteSpan args, OpenTTDByteSpan results) noexcept {
+			const CommandCost cost = CommandCost::ScalarsOnly(*result);
+			if (!TryDataCallback<CC_AI_INDEX>(index, static_cast<Commands>(cmd), cost, args, results) &&
+					!TryDataCallback<CC_GAME_INDEX>(index, static_cast<Commands>(cmd), cost, args, results)) {
 				NOT_REACHED();
 			}
 		},

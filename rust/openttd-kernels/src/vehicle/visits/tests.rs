@@ -52,8 +52,6 @@ thread_local! {
         RefCell::new(crate::test_kit::TestEngines::new());
     static RESOLVER: Cell<*const crate::newgrf_vehicle::Services> =
         const { Cell::new(std::ptr::null()) };
-    static SUCCEEDED: Cell<bool> = const { Cell::new(false) };
-    static MONEY: Cell<i64> = const { Cell::new(0) };
     static VEHICLES: Cell<*const crate::vehicle::VehicleServices> =
         const { Cell::new(std::ptr::null()) };
 }
@@ -149,14 +147,6 @@ extern "C" fn local_company() -> u8 {
     LOCAL
 }
 
-// The command result.
-extern "C" fn success(_: *const crate::services::CommandCost) -> bool {
-    SUCCEEDED.get()
-}
-extern "C" fn money(_: *const crate::services::CommandCost) -> i64 {
-    MONEY.get()
-}
-
 /// The visit table over the recording leaves, with `edit` applied to the shared, station
 /// and loading tables first.
 fn visits(
@@ -215,11 +205,6 @@ fn visits(
     observe_updates(see_update);
     let base = leak(crate::vehicle_transactions::TransactionServices {
         shared,
-        cost: leak(crate::services::CommandCostServices {
-            money,
-            success,
-            ..crate::test_tables::COMMAND_COSTS
-        }),
         ..crate::test_tables::VEHICLE_TRANSACTION
     });
     let transactions = leak(crate::fleet::transactions::Services {
@@ -546,10 +531,6 @@ fn depot_refit_result_tells_the_failure_or_shows_the_cost() {
     // A failure adds the vehicle to the process-wide autoreplace map.
     crate::services_assert::isolate_test!(isolate_test_record);
     let s = visits(|_, _, _| {});
-    let cost = crate::services::Cost(
-        std::ptr::NonNull::dangling().as_ptr(),
-        s.refit.common.base.cost,
-    );
     take();
     for owner in [LOCAL, LOCAL + 1] {
         let v = vehicle(
@@ -560,8 +541,9 @@ fn depot_refit_result_tells_the_failure_or_shows_the_cost() {
         v.set_profit_this_year(1000);
         calls();
 
-        SUCCEEDED.set(false);
-        depot_refit_result(v, VehicleID::from_base(INDEX), cost, s);
+        let mut failed = crate::command_type::CommandCost::new();
+        failed.error(crate::strings_type::StringID::INVALID_STRING_ID);
+        depot_refit_result(v, VehicleID::from_base(INDEX), &failed, s);
         assert_eq!(calls(), []);
         let news = Effect::News {
             headline: encoded(
@@ -582,11 +564,11 @@ fn depot_refit_result_tells_the_failure_or_shows_the_cost() {
             "owner {owner}"
         );
 
-        SUCCEEDED.set(true);
-        MONEY.set(5);
+        let mut cost = crate::command_type::CommandCost::new();
+        cost.set(5);
         crate::viewport::testing::bind();
         crate::session::set_game_mode(crate::openttd::GameMode::GM_NORMAL);
-        depot_refit_result(v, VehicleID::from_base(INDEX), cost, s);
+        depot_refit_result(v, VehicleID::from_base(INDEX), &cost, s);
         assert_eq!(calls(), []);
         let shown: Vec<_> = crate::texteff::testing::take()
             .into_iter()
@@ -605,8 +587,8 @@ fn depot_refit_result_tells_the_failure_or_shows_the_cost() {
         assert_eq!(shown, expected, "owner {owner}");
         assert_eq!(v.profit_this_year(), 1000 - (5 << 8));
 
-        MONEY.set(0);
-        depot_refit_result(v, VehicleID::from_base(INDEX), cost, s);
+        let free = crate::command_type::CommandCost::new();
+        depot_refit_result(v, VehicleID::from_base(INDEX), &free, s);
         assert_eq!(calls(), []);
         assert_eq!(v.profit_this_year(), 1000 - (5 << 8));
         assert_eq!(take(), []);

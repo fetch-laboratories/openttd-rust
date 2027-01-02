@@ -107,7 +107,7 @@ pub enum StringParameterData<'a> {
 }
 
 /// Bytes kept in place by the pinned build's `std::string`: libstdc++'s 15-byte local buffer.
-const INLINE_CAPACITY: usize = 15;
+pub(crate) const INLINE_CAPACITY: usize = 15;
 
 /// The bytes of an `EncodedString`, stored as the pinned build's `std::string` stores them: up
 /// to 15 bytes in place, so that a short encoding allocates nothing, and longer ones on the
@@ -236,6 +236,10 @@ impl EncodedString {
     pub(crate) fn as_bytes(&self) -> &[u8] {
         self.string.as_slice()
     }
+    /// Take ownership of the encoded byte storage.
+    pub(crate) fn into_bytes(self) -> EncodedBytes {
+        self.string
+    }
     /// The string, borrowed as a command's argument.
     pub(crate) fn as_encoded_str(&self) -> EncodedStr<'_> {
         EncodedStr(self.as_bytes())
@@ -261,6 +265,7 @@ impl EncodedString {
         ))
     }
     /// The encoded bytes, borrowed as a span for a synchronous native call.
+    #[cfg(test)]
     pub(crate) fn span(&self) -> crate::services::ByteSpan {
         let bytes = self.as_bytes();
         crate::services::ByteSpan {

@@ -37,12 +37,6 @@ EncodedString RustEncodedString(std::string_view bytes)
 	return EncodedString{std::string{bytes}};
 }
 
-/** The EncodedString whose bytes a Rust span borrows. */
-EncodedString RustEncodedString(OpenTTDByteSpan bytes)
-{
-	return RustEncodedString({reinterpret_cast<const char *>(bytes.data), bytes.size});
-}
-
 /** A copy of the record's text. */
 RustEncodedText::operator EncodedString() const
 {

@@ -5,8 +5,319 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-//! `command_type.h` command identifiers, flags, types and pause levels.
-//! `services.cpp` asserts every value.
+//! `command_type.h` command identifiers, flags, types, pause levels and `CommandCost`.
+//! `services.cpp` asserts every enum value; `abi-layout-command_cost.inc` pins `CommandCost`
+//! and `EncodedMessage`.
+use crate::company_type::{CompanyID, Owner};
+use crate::economy_type::ExpensesType;
+use crate::industrytype::NativeVec;
+use crate::services::CommandServices;
+use crate::services_assert::native_assert;
+use crate::strings_type::{EncodedBytes, EncodedString, INLINE_CAPACITY, StringID};
+use crate::tile_type::TileIndex;
+
+crate::abi::shared_records! {
+    fn abi_record;
+    /// Rust-owned `EncodedString` storage preserving libstdc++'s 15-byte SSO.
+    ///
+    /// Delegates heap ownership to private-field `NativeVec<u8>`: when `heap` is empty
+    /// (`capacity == 0`), `inline_bytes[..inline_len]` holds up to 15 bytes with zero
+    /// allocation; longer messages live in `heap` via `from_vec`/`into_vec`.
+    #[derive(Debug)]
+    "OpenTTDEncodedMessage" ["command_cost"] => pub struct EncodedMessage {
+        /// Heap buffer for messages > 15 bytes (private-field `NativeVec<u8>` prevents safe-Rust forging).
+        pub heap: NativeVec<u8> => "RustVector<uint8_t>",
+        /// Inline buffer for up to 15 bytes (`strings_type::INLINE_CAPACITY`).
+        pub inline_bytes: [u8; 15],
+        /// Inline byte length (`0..=15` when inline; `0` when stored in `heap`).
+        pub inline_len: u8,
+    }
+    /// Common return value for all commands (`CommandCost`). Wraps the cost and
+    /// a possible error message/state together.
+    #[derive(Debug)]
+    "OpenTTDCommandCost" ["command_cost"] => pub struct CommandCost {
+        /// The cost of this action.
+        pub cost: i64,
+        /// Encoded error message, used if the error message includes parameters.
+        pub encoded_message: EncodedMessage,
+        /// Warning message for when success is unset.
+        pub message: StringID,
+        /// Additional warning message for when success is unset.
+        pub extra_message: StringID,
+        /// The type of expense as shown on the finances view.
+        pub expense_type: ExpensesType,
+        /// Originator owner of error.
+        pub owner: Owner,
+        /// Whether the command went fine up to this moment.
+        pub success: bool,
+    }
+}
+
+impl Default for EncodedMessage {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl EncodedMessage {
+    /// An empty encoded message with no heap allocation.
+    #[must_use]
+    pub const fn new() -> Self {
+        Self {
+            heap: NativeVec::new(),
+            inline_bytes: [0; INLINE_CAPACITY],
+            inline_len: 0,
+        }
+    }
+
+    /// Take ownership of an [`EncodedString`], preserving inline storage (`<= 15` bytes)
+    /// and transferring longer heap allocations without copying.
+    #[must_use]
+    pub(crate) fn from_encoded_string(msg: EncodedString) -> Self {
+        match msg.into_bytes() {
+            EncodedBytes::Inline { length, bytes } => {
+                let len = length.min(INLINE_CAPACITY);
+                Self {
+                    heap: NativeVec::new(),
+                    inline_bytes: bytes,
+                    inline_len: u8::try_from(len).expect("INLINE_CAPACITY fits in u8"),
+                }
+            }
+            EncodedBytes::Heap(vec) => {
+                if vec.len() <= INLINE_CAPACITY {
+                    let mut inline_bytes = [0; INLINE_CAPACITY];
+                    inline_bytes[..vec.len()].copy_from_slice(&vec);
+                    Self {
+                        heap: NativeVec::new(),
+                        inline_bytes,
+                        inline_len: u8::try_from(vec.len()).expect("INLINE_CAPACITY fits in u8"),
+                    }
+                } else {
+                    Self {
+                        heap: NativeVec::from_vec(vec),
+                        inline_bytes: [0; INLINE_CAPACITY],
+                        inline_len: 0,
+                    }
+                }
+            }
+        }
+    }
+
+    /// Move the stored bytes back into an [`EncodedString`] with zero copies.
+    #[must_use]
+    pub(crate) fn into_encoded_string(self) -> EncodedString {
+        if self.heap.is_empty() {
+            let length = usize::from(self.inline_len).min(INLINE_CAPACITY);
+            EncodedString::from_encoded(EncodedBytes::Inline {
+                length,
+                bytes: self.inline_bytes,
+            })
+        } else {
+            EncodedString::from_encoded(EncodedBytes::Heap(self.heap.into_vec()))
+        }
+    }
+
+    /// The stored encoded bytes.
+    #[must_use]
+    pub fn as_slice(&self) -> &[u8] {
+        if self.heap.is_empty() {
+            &self.inline_bytes[..usize::from(self.inline_len).min(INLINE_CAPACITY)]
+        } else {
+            self.heap.as_slice()
+        }
+    }
+}
+
+impl Default for CommandCost {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl CommandCost {
+    /// `CommandCost()`: creates a command cost return with no cost and no error.
+    #[must_use]
+    pub const fn new() -> Self {
+        Self {
+            cost: 0,
+            encoded_message: EncodedMessage::new(),
+            message: StringID::INVALID_STRING_ID,
+            extra_message: StringID::INVALID_STRING_ID,
+            expense_type: ExpensesType::INVALID_EXPENSES,
+            owner: Owner::Invalid,
+            success: true,
+        }
+    }
+
+    /// Reset to `CommandCost()`: a successful result of no cost.
+    pub(crate) fn zero(&mut self) {
+        *self = Self::new();
+    }
+
+    /// `CommandCost(msg)`: a failed command return value with one error message string.
+    pub(crate) fn error(&mut self, msg: StringID) {
+        *self = Self {
+            message: msg,
+            success: false,
+            ..Self::new()
+        };
+    }
+
+    /// `CommandCost(msg, extra_msg)`: a failed command return value with two error message strings.
+    pub(crate) fn error_extra(&mut self, msg: StringID, extra_msg: StringID) {
+        *self = Self {
+            message: msg,
+            extra_message: extra_msg,
+            success: false,
+            ..Self::new()
+        };
+    }
+
+    /// `CommandCost(ex_t, cst)`: a command return value with the given start cost and expense type.
+    pub(crate) fn expense_money(&mut self, expense: ExpensesType, money: i64) {
+        *self = Self {
+            cost: money,
+            expense_type: expense,
+            ..Self::new()
+        };
+    }
+
+    /// `CommandCost(EXPENSES_CONSTRUCTION, money)`.
+    pub(crate) fn set(&mut self, money: i64) {
+        self.expense_money(ExpensesType::EXPENSES_CONSTRUCTION, money);
+    }
+
+    /// `success ? CommandCost() : CMD_ERROR`.
+    pub(crate) fn succeed_if(&mut self, success: bool) {
+        if success {
+            self.zero();
+        } else {
+            crate::command_func::cmd_error(self);
+        }
+    }
+
+    /// `AddCost(const Money &cost)`: adds the given cost to the cost of the command.
+    pub(crate) fn add_cost(&mut self, cost: i64) {
+        crate::overflowsafe_type::add_i64(&mut self.cost, cost);
+    }
+
+    /// `AddCost(CommandCost &&ret)`: adds the cost of `other` to this cost and takes
+    /// its error message and encoded message when this cost had succeeded and `other` failed.
+    pub(crate) fn add_cost_from(&mut self, other: &mut Self) {
+        self.add_cost(other.cost);
+        if self.success && !other.success {
+            self.message = other.message;
+            self.encoded_message = std::mem::take(&mut other.encoded_message);
+            self.success = false;
+        }
+    }
+
+    /// `CommandCost &operator=(CommandCost &&other)`: move every field of `other` into this result.
+    pub(crate) fn take(&mut self, other: &mut Self) {
+        self.cost = other.cost;
+        self.encoded_message = std::mem::take(&mut other.encoded_message);
+        self.message = other.message;
+        self.extra_message = other.extra_message;
+        self.expense_type = other.expense_type;
+        self.owner = other.owner;
+        self.success = other.success;
+    }
+
+    /// `MakeError(message)`: makes this `CommandCost` behave like an error command.
+    pub(crate) fn make_error(&mut self, message: StringID) {
+        native_assert!(message != StringID::INVALID_STRING_ID);
+        self.success = false;
+        self.message = message;
+        self.extra_message = StringID::INVALID_STRING_ID;
+    }
+
+    /// `SetErrorOwner(owner)`: set the 'owner' (the originator) of this error message.
+    ///
+    /// This is used to show a company owner's face if you attempt an action on something
+    /// owned by another company.
+    pub(crate) fn set_error_owner(&mut self, owner: Owner) {
+        self.owner = owner;
+    }
+
+    /// `SetEncodedMessage(EncodedString &&message)`: set the encoded message string.
+    ///
+    /// If set, this is used by the error message window instead of the error `StringID`,
+    /// to allow more information to be displayed to the local player. Do not set an
+    /// encoded message if the error is not for the local player, as it will never be seen.
+    pub(crate) fn set_encoded_message(&mut self, message: EncodedString) {
+        self.encoded_message = EncodedMessage::from_encoded_string(message);
+    }
+
+    /// The stored encoded error message bytes.
+    #[must_use]
+    pub fn encoded_message(&self) -> &[u8] {
+        self.encoded_message.as_slice()
+    }
+
+    /// `std::move(GetEncodedMessage())`: take the encoded error message, leaving none behind.
+    pub(crate) fn take_encoded_message(&mut self) -> EncodedString {
+        std::mem::take(&mut self.encoded_message).into_encoded_string()
+    }
+
+    /// `Succeeded()`: did this command succeed?
+    #[must_use]
+    pub const fn succeeded(&self) -> bool {
+        self.success
+    }
+
+    /// `Failed()`: did this command fail?
+    #[must_use]
+    pub const fn failed(&self) -> bool {
+        !self.success
+    }
+
+    /// `GetCost()`: the costs as made up to this moment.
+    #[must_use]
+    pub const fn get_cost(&self) -> i64 {
+        self.cost
+    }
+
+    /// `GetExpensesType()`: the expense type of the cost.
+    #[must_use]
+    pub const fn get_expenses_type(&self) -> ExpensesType {
+        self.expense_type
+    }
+
+    /// `GetErrorOwner()`: the originator owner for this error.
+    #[must_use]
+    pub const fn get_error_owner(&self) -> CompanyID {
+        self.owner
+    }
+
+    /// `GetErrorMessage()`: the error message of a command, or `INVALID_STRING_ID` if succeeded.
+    #[must_use]
+    pub const fn get_error_message(&self) -> StringID {
+        if self.success {
+            return StringID::INVALID_STRING_ID;
+        }
+        self.message
+    }
+
+    /// `GetExtraErrorMessage()`: the extra error message of a command, or `INVALID_STRING_ID` if succeeded.
+    #[must_use]
+    pub const fn get_extra_error_message(&self) -> StringID {
+        if self.success {
+            return StringID::INVALID_STRING_ID;
+        }
+        self.extra_message
+    }
+
+    /// `CheckTileOwnership(tile)`.
+    #[expect(
+        unsafe_code,
+        reason = "dereferences the company table the command table returns"
+    )]
+    pub(crate) fn tile_ownership(&mut self, command: &CommandServices, tile: TileIndex) {
+        // SAFETY: `command.company` returns the process-lifetime company table.
+        let company = unsafe { &*(command.company)() };
+        crate::company::check_tile_ownership(company, self, tile);
+    }
+}
 
 /// Native `DoCommandFlag`, retaining every underlying `u8` value.
 #[repr(transparent)]
@@ -441,3 +752,359 @@ impl CommandPauseLevel {
 
 crate::base_bitset_type::impl_bitset_ops!(DoCommandFlags);
 crate::base_bitset_type::impl_bitset_ops!(CommandFlags);
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::company_func::set_current_company;
+    use crate::control_codes::{SCC_ENCODED_INTERNAL, SCC_ENCODED_NUMERIC, SCC_RECORD_SEPARATOR};
+    use crate::strings_func::get_encoded_string;
+    use crate::strings_type::StringParameterData::Integer;
+    use crate::table::strings::{
+        STR_ERROR_NOT_ENOUGH_CASH_REQUIRES_CURRENCY, STR_ERROR_OWNED_BY, STR_ERROR_SITE_UNSUITABLE,
+    };
+    use std::cell::Cell;
+
+    fn encoded_of(bytes: &[u8]) -> EncodedString {
+        if bytes.len() <= INLINE_CAPACITY {
+            let mut inline = [0_u8; INLINE_CAPACITY];
+            inline[..bytes.len()].copy_from_slice(bytes);
+            EncodedString::from_encoded(EncodedBytes::Inline {
+                length: bytes.len(),
+                bytes: inline,
+            })
+        } else {
+            EncodedString::from_encoded(EncodedBytes::Heap(bytes.to_vec()))
+        }
+    }
+
+    #[test]
+    fn command_cost_constructors_and_accessors() {
+        let mut c = CommandCost::new();
+        assert!(c.succeeded());
+        assert!(!c.failed());
+        assert_eq!(c.get_cost(), 0);
+        assert_eq!(c.get_expenses_type(), ExpensesType::INVALID_EXPENSES);
+        assert_eq!(c.get_error_owner(), Owner::Invalid);
+        assert_eq!(c.get_error_message(), StringID::INVALID_STRING_ID);
+        assert_eq!(c.get_extra_error_message(), StringID::INVALID_STRING_ID);
+        assert_eq!(c.encoded_message(), []);
+
+        c.expense_money(ExpensesType::EXPENSES_CONSTRUCTION, 42);
+        assert!(c.succeeded());
+        assert_eq!(c.get_cost(), 42);
+        assert_eq!(c.get_expenses_type(), ExpensesType::EXPENSES_CONSTRUCTION);
+
+        c.error(STR_ERROR_SITE_UNSUITABLE);
+        assert!(c.failed());
+        assert_eq!(c.get_cost(), 0);
+        assert_eq!(c.get_expenses_type(), ExpensesType::INVALID_EXPENSES);
+        assert_eq!(c.get_error_message(), STR_ERROR_SITE_UNSUITABLE);
+        assert_eq!(c.get_extra_error_message(), StringID::INVALID_STRING_ID);
+
+        c.error_extra(STR_ERROR_SITE_UNSUITABLE, STR_ERROR_OWNED_BY);
+        assert!(c.failed());
+        assert_eq!(c.get_error_message(), STR_ERROR_SITE_UNSUITABLE);
+        assert_eq!(c.get_extra_error_message(), STR_ERROR_OWNED_BY);
+
+        c.zero();
+        assert!(c.succeeded());
+        assert_eq!(c.get_cost(), 0);
+        assert_eq!(c.get_error_message(), StringID::INVALID_STRING_ID);
+        assert_eq!(c.get_extra_error_message(), StringID::INVALID_STRING_ID);
+
+        // `GetErrorMessage` and `GetExtraErrorMessage` return INVALID_STRING_ID when succeeded.
+        c.message = STR_ERROR_SITE_UNSUITABLE;
+        c.extra_message = STR_ERROR_OWNED_BY;
+        assert_eq!(c.get_error_message(), StringID::INVALID_STRING_ID);
+        assert_eq!(c.get_extra_error_message(), StringID::INVALID_STRING_ID);
+    }
+
+    #[test]
+    fn add_cost_saturates_at_i64_bounds() {
+        let mut c = CommandCost::new();
+        c.add_cost(i64::MAX - 5);
+        c.add_cost(10);
+        assert_eq!(c.get_cost(), i64::MAX);
+
+        c.zero();
+        c.add_cost(i64::MIN + 5);
+        c.add_cost(-10);
+        assert_eq!(c.get_cost(), i64::MIN);
+    }
+
+    #[test]
+    fn add_cost_from_preserves_first_error_and_leaves_metadata_untouched() {
+        let mut dst = CommandCost::new();
+        dst.expense_money(ExpensesType::EXPENSES_CONSTRUCTION, 100);
+        dst.set_error_owner(Owner::from_base(2));
+
+        let mut src = CommandCost::new();
+        src.expense_money(ExpensesType::EXPENSES_OTHER, 50);
+        src.make_error(STR_ERROR_SITE_UNSUITABLE);
+        src.extra_message = STR_ERROR_OWNED_BY;
+        src.set_error_owner(Owner::from_base(4));
+        src.set_encoded_message(encoded_of(b"first-error"));
+
+        dst.add_cost_from(&mut src);
+        assert!(dst.failed());
+        assert_eq!(dst.get_cost(), 150);
+        assert_eq!(dst.get_error_message(), STR_ERROR_SITE_UNSUITABLE);
+        assert_eq!(dst.encoded_message(), b"first-error");
+        assert_eq!(src.encoded_message(), []);
+        // `AddCost(CommandCost &&)` leaves expense_type, owner, and extra_message untouched.
+        assert_eq!(dst.get_expenses_type(), ExpensesType::EXPENSES_CONSTRUCTION);
+        assert_eq!(dst.get_error_owner(), Owner::from_base(2));
+        assert_eq!(dst.get_extra_error_message(), StringID::INVALID_STRING_ID);
+
+        // A second failing cost still adds its money but never overwrites the first error.
+        let mut second = CommandCost::new();
+        second.expense_money(ExpensesType::EXPENSES_OTHER, 25);
+        second.make_error(STR_ERROR_OWNED_BY);
+        second.set_encoded_message(encoded_of(b"second-error"));
+
+        dst.add_cost_from(&mut second);
+        assert_eq!(dst.get_cost(), 175);
+        assert_eq!(dst.get_error_message(), STR_ERROR_SITE_UNSUITABLE);
+        assert_eq!(dst.encoded_message(), b"first-error");
+        assert_eq!(second.encoded_message(), b"second-error");
+    }
+
+    #[test]
+    fn take_moves_encoded_message_and_copies_scalars() {
+        let mut src = CommandCost::new();
+        src.expense_money(ExpensesType::EXPENSES_OTHER, 77);
+        src.error_extra(STR_ERROR_SITE_UNSUITABLE, STR_ERROR_OWNED_BY);
+        src.add_cost(77);
+        src.expense_type = ExpensesType::EXPENSES_OTHER;
+        src.set_error_owner(Owner::from_base(3));
+        src.set_encoded_message(encoded_of(b"moved-payload"));
+
+        let mut dst = CommandCost::new();
+        dst.take(&mut src);
+        assert!(dst.failed());
+        assert_eq!(dst.get_cost(), 77);
+        assert_eq!(dst.get_expenses_type(), ExpensesType::EXPENSES_OTHER);
+        assert_eq!(dst.get_error_owner(), Owner::from_base(3));
+        assert_eq!(dst.get_error_message(), STR_ERROR_SITE_UNSUITABLE);
+        assert_eq!(dst.get_extra_error_message(), STR_ERROR_OWNED_BY);
+        assert_eq!(dst.encoded_message(), b"moved-payload");
+        assert_eq!(src.encoded_message(), []);
+    }
+
+    #[test]
+    fn make_error_preserves_fields_and_clears_extra_message() {
+        let mut c = CommandCost::new();
+        c.expense_money(ExpensesType::EXPENSES_TRAIN_RUN, 99);
+        c.set_error_owner(Owner::from_base(5));
+        c.set_encoded_message(encoded_of(b"keep-me"));
+        c.extra_message = STR_ERROR_OWNED_BY;
+
+        c.make_error(STR_ERROR_SITE_UNSUITABLE);
+        assert!(c.failed());
+        assert_eq!(c.get_cost(), 99);
+        assert_eq!(c.get_expenses_type(), ExpensesType::EXPENSES_TRAIN_RUN);
+        assert_eq!(c.get_error_owner(), Owner::from_base(5));
+        assert_eq!(c.encoded_message(), b"keep-me");
+        assert_eq!(c.get_error_message(), STR_ERROR_SITE_UNSUITABLE);
+        assert_eq!(c.get_extra_error_message(), StringID::INVALID_STRING_ID);
+    }
+
+    #[test]
+    fn command_cost_with_param_encodes_only_for_local_company() {
+        #[cfg(test)] // tools/test-kernel-state.py reads this file without its parent.
+        thread_local! {
+            static LOCAL: Cell<u8> = const { Cell::new(0) };
+        }
+        extern "C" fn local_company() -> u8 {
+            LOCAL.get()
+        }
+        let shared = crate::services::Services {
+            local_company,
+            ..crate::test_tables::SHARED
+        };
+        set_current_company(CompanyID::from_base(2));
+
+        LOCAL.set(2);
+        let mut local_cost = CommandCost::new();
+        crate::command::command_cost_with_param(
+            &shared,
+            &mut local_cost,
+            STR_ERROR_NOT_ENOUGH_CASH_REQUIRES_CURRENCY,
+            21,
+        );
+        let expected =
+            get_encoded_string(STR_ERROR_NOT_ENOUGH_CASH_REQUIRES_CURRENCY, &[Integer(21)]);
+        assert!(local_cost.failed());
+        assert_eq!(
+            local_cost.get_error_message(),
+            STR_ERROR_NOT_ENOUGH_CASH_REQUIRES_CURRENCY
+        );
+        assert_eq!(local_cost.encoded_message(), expected.as_bytes());
+
+        LOCAL.set(0);
+        let mut remote_cost = CommandCost::new();
+        crate::command::command_cost_with_param(
+            &shared,
+            &mut remote_cost,
+            STR_ERROR_NOT_ENOUGH_CASH_REQUIRES_CURRENCY,
+            21,
+        );
+        assert!(remote_cost.failed());
+        assert_eq!(
+            remote_cost.get_error_message(),
+            STR_ERROR_NOT_ENOUGH_CASH_REQUIRES_CURRENCY
+        );
+        assert_eq!(remote_cost.encoded_message(), []);
+    }
+
+    #[test]
+    fn encoded_message_sso_inline_zero_alloc_parity() {
+        extern "C" fn local_company_2() -> u8 {
+            2
+        }
+
+        // Real 12-byte local cash error for 21: constructing and moving through
+        // `command_cost_with_param` -> `add_cost_from` -> `take` -> `take_encoded_message`
+        // performs zero global heap allocations.
+        let mut cash_expected = Vec::new();
+        let mut buf = [0_u8; 4];
+        cash_expected.extend_from_slice(
+            char::from_u32(SCC_ENCODED_INTERNAL)
+                .unwrap()
+                .encode_utf8(&mut buf)
+                .as_bytes(),
+        );
+        cash_expected.extend_from_slice(
+            format!("{:x}", STR_ERROR_NOT_ENOUGH_CASH_REQUIRES_CURRENCY.base()).as_bytes(),
+        );
+        cash_expected.extend_from_slice(
+            char::from_u32(SCC_RECORD_SEPARATOR)
+                .unwrap()
+                .encode_utf8(&mut buf)
+                .as_bytes(),
+        );
+        cash_expected.extend_from_slice(
+            char::from_u32(SCC_ENCODED_NUMERIC)
+                .unwrap()
+                .encode_utf8(&mut buf)
+                .as_bytes(),
+        );
+        cash_expected.extend_from_slice(b"15");
+        assert!(cash_expected.len() <= INLINE_CAPACITY);
+
+        let shared = crate::services::Services {
+            local_company: local_company_2,
+            ..crate::test_tables::SHARED
+        };
+        set_current_company(CompanyID::from_base(2));
+
+        let (allocs, taken) = crate::test_alloc::allocations_during(|| {
+            let mut a = CommandCost::new();
+            crate::command::command_cost_with_param(
+                &shared,
+                &mut a,
+                STR_ERROR_NOT_ENOUGH_CASH_REQUIRES_CURRENCY,
+                21,
+            );
+            assert!(a.encoded_message.heap.is_empty());
+            assert_eq!(a.encoded_message(), cash_expected.as_slice());
+
+            let mut b = CommandCost::new();
+            b.add_cost_from(&mut a);
+            assert!(b.encoded_message.heap.is_empty());
+            assert_eq!(b.encoded_message(), cash_expected.as_slice());
+
+            let mut c = CommandCost::new();
+            c.take(&mut b);
+            assert!(c.encoded_message.heap.is_empty());
+            assert_eq!(c.encoded_message(), cash_expected.as_slice());
+
+            let taken = c.take_encoded_message();
+            assert!(c.encoded_message.heap.is_empty());
+            assert_eq!(c.encoded_message(), []);
+            taken
+        });
+        assert_eq!(allocs, 0);
+        assert_eq!(taken.as_bytes(), cash_expected.as_slice());
+
+        // <= 15-byte inline samples (empty and 15-byte boundary) perform zero allocations
+        // across set -> add_cost_from -> take -> take_encoded_message.
+        for sample in [&b""[..], b"123456789012345"] {
+            let (allocs, taken) = crate::test_alloc::allocations_during(|| {
+                let mut a = CommandCost::new();
+                a.error(STR_ERROR_SITE_UNSUITABLE);
+                a.set_encoded_message(encoded_of(sample));
+                assert!(a.encoded_message.heap.is_empty());
+                assert_eq!(a.encoded_message(), sample);
+
+                let mut b = CommandCost::new();
+                b.add_cost_from(&mut a);
+                assert!(b.encoded_message.heap.is_empty());
+                assert_eq!(b.encoded_message(), sample);
+
+                let mut c = CommandCost::new();
+                c.take(&mut b);
+                assert!(c.encoded_message.heap.is_empty());
+                assert_eq!(c.encoded_message(), sample);
+
+                let taken = c.take_encoded_message();
+                assert!(c.encoded_message.heap.is_empty());
+                assert_eq!(c.encoded_message(), []);
+                taken
+            });
+            assert_eq!(allocs, 0);
+            assert_eq!(taken.as_bytes(), sample);
+        }
+    }
+
+    #[test]
+    fn encoded_message_sso_heap_move_and_drop_parity() {
+        // >= 16-byte messages keep the exact Vec allocation pointer with zero additional
+        // allocations across every move, and free that allocation once on drop.
+        for sample in [
+            &b"0123456789abcdef"[..],
+            &b"0123456789abcdef0123456789abcdef"[..],
+        ] {
+            let vec = sample.to_vec();
+            let original_ptr = vec.as_ptr();
+            let msg = EncodedString::from_encoded(EncodedBytes::Heap(vec));
+
+            let (allocs, taken) = crate::test_alloc::allocations_during(|| {
+                let mut a = CommandCost::new();
+                a.error(STR_ERROR_SITE_UNSUITABLE);
+                a.set_encoded_message(msg);
+                assert_eq!(a.encoded_message.heap.as_ptr(), original_ptr);
+
+                let mut b = CommandCost::new();
+                b.add_cost_from(&mut a);
+                assert_eq!(b.encoded_message.heap.as_ptr(), original_ptr);
+                assert!(a.encoded_message.heap.is_empty());
+
+                let mut c = CommandCost::new();
+                c.take(&mut b);
+                assert_eq!(c.encoded_message.heap.as_ptr(), original_ptr);
+                assert!(b.encoded_message.heap.is_empty());
+
+                let taken = c.take_encoded_message();
+                assert!(c.encoded_message.heap.is_empty());
+                taken
+            });
+            assert_eq!(allocs, 0);
+            assert_eq!(taken.as_bytes().as_ptr(), original_ptr);
+            assert_eq!(taken.as_bytes(), sample);
+            assert_eq!(
+                crate::test_alloc::frees_during(original_ptr, || drop(taken)),
+                1
+            );
+
+            // Dropping a heap-backed CommandCost directly frees the buffer once.
+            let drop_vec = sample.to_vec();
+            let drop_ptr = drop_vec.as_ptr();
+            let mut held = CommandCost::new();
+            held.set_encoded_message(EncodedString::from_encoded(EncodedBytes::Heap(drop_vec)));
+            assert_eq!(held.encoded_message.heap.as_ptr(), drop_ptr);
+            assert_eq!(crate::test_alloc::frees_during(drop_ptr, || drop(held)), 1);
+        }
+    }
+}

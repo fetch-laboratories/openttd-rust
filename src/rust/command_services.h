@@ -8,7 +8,6 @@
 /** @file command_services.h Shared native result storage for ordinary command calls. */
 #ifndef RUST_COMMAND_SERVICES_H
 #define RUST_COMMAND_SERVICES_H
-#include "command_cost_services.h"
 #include "command_services_ffi.h"
 #include "../command_type.h"
 #include "../company_func.h"

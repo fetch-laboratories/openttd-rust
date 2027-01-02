@@ -35,7 +35,7 @@ use crate::network::networking;
 use crate::newgrf_callbacks::CallbackID;
 use crate::newgrf_config::GRFBug;
 use crate::openttd::PauseMode;
-use crate::services_assert::{native_assert, shared};
+use crate::services_assert::native_assert;
 use crate::session::CmdPause;
 use crate::string_validation::str_make_valid;
 use crate::strings_func::{get_encoded_string, get_string};
@@ -225,7 +225,7 @@ pub(crate) fn show_newgrf_vehicle_error(
                 PauseMode::Normal
             };
             command_do_discard(
-                shared(),
+                crate::command_post::command(),
                 DoCommandFlags::from_element(DoCommandFlag::Execute),
                 |out, flags| CmdPause { mode, pause: true }.proc(out, flags),
             );

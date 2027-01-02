@@ -8,9 +8,9 @@
 //! Functions related to errors (`error.h`). The window and the queue of the errors that wait are in
 //! `error_gui.rs` of `openttd-gui`, which the functions here call.
 
+use crate::command_type::CommandCost;
 use crate::company_type::CompanyID;
 use crate::geometry_type::Point;
-use crate::services::Cost;
 use crate::strings_func::get_encoded_string_if_valid;
 use crate::strings_type::EncodedString;
 use crate::window::installed::rust_windows;
@@ -93,7 +93,12 @@ pub(crate) fn show_error_message(
 /// `x` and `y` are as for [`show_error_message`]. `cc` contains the optional detailed and extra error
 /// messages shown in the second and third lines (can be empty). Its encoded message goes to the
 /// window, as in the original: whoever gets the result afterwards finds none.
-pub(crate) fn show_command_error(summary_msg: &EncodedString, x: i32, y: i32, cc: Cost<'_>) {
+pub(crate) fn show_command_error(
+    summary_msg: &EncodedString,
+    x: i32,
+    y: i32,
+    cc: &mut CommandCost,
+) {
     let mut error = cc.take_encoded_message();
     if error.is_empty() {
         error = get_encoded_string_if_valid(cc.get_error_message());

@@ -78,7 +78,7 @@ const OpenTTDWorldServices &GetRustWorldServices() noexcept
 		.engines = &EngineServices(),
 		.industry = &GetIndustryRustServices(),
 		.landscape = &GetRustLandscapeGenerationServices(),
-		.object_begin = [](OpenTTDWorldFrame *f) noexcept { auto &o = f->objects.emplace(); return OpenTTDWorldObject{RustCommandCost(&o.out), RustCommandCost(&o.tmp), RustCommandCost(&o.aux)}; },
+		.object_begin = [](OpenTTDWorldFrame *f) noexcept { auto &o = f->objects.emplace(); return OpenTTDWorldObject{&o.out, &o.tmp, &o.aux}; },
 		.object_end = [](OpenTTDWorldFrame *f) noexcept { f->objects.reset(); },
 		.objects = &GetRustObjectServices(),
 		.script_unwind = [](OpenTTDWorldFrame *f) noexcept { return reinterpret_cast<ScriptUnwind *>(&f->cancellation); },

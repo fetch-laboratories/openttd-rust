@@ -12,6 +12,7 @@
 #include "newgrf_object.h"
 #include "timer/timer_game_calendar.h"
 
+#include "abi-table-object.h"
 #include "rust/command_services.h"
 #include "rust/company_adapter.h"
 #include "rust/environment_services.h"
@@ -33,7 +34,6 @@ const OpenTTDObjectServices &GetRustObjectServices() noexcept
 	static const OpenTTDObjectServices services{
 		.command = &GetRustCommandServices(),
 		.company = &GetRustCompanyServices(),
-		.cost = &GetRustCommandCostServices(),
 		.shared = &GetRustSharedServices(),
 		.towns = &GetRustTownServices(),
 	};

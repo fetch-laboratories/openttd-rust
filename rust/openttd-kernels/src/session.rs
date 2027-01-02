@@ -17,7 +17,7 @@ use crate::backup_type::CompanyBackup;
 use crate::base_media_base::Set;
 use crate::base_media_sounds::SoundsSet;
 use crate::command::PostedCommand;
-use crate::command_type::DoCommandFlags;
+use crate::command_type::{CommandCost, DoCommandFlags};
 use crate::company_type::{CompanyCtrlAction, CompanyID, CompanyRemoveReason, MAX_COMPANIES};
 use crate::debug::debug;
 use crate::endian_buffer::command_args;
@@ -42,7 +42,6 @@ use crate::openttd::autosave::change_autosave_frequency;
 use crate::openttd::{DisplayOptions, GameMode, PauseMode, PauseModes, SwitchMode};
 use crate::saveload::SaveOrLoadResult;
 use crate::saveload::control::{self, Operation, file_to_saveload};
-use crate::services::Cost;
 use crate::services_assert::native_assert;
 use crate::settings_type::{
     ParticipateSurvey, old_vds, publish_newgame_settings, settings_client, settings_game,
@@ -450,7 +449,7 @@ pub struct CmdPause {
 command_args!(CMD_PAUSE: CmdPause { mode, pause });
 
 impl PostedCommand for CmdPause {
-    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+    fn proc(&self, out: &mut CommandCost, flags: DoCommandFlags) -> Self::Results {
         out.succeed_if(cmd_pause(flags, *self));
     }
 }
@@ -1576,8 +1575,7 @@ crate::abi::layouts! {
 pub mod fixture {
     use crate::game_state::ServiceSlot;
     use crate::map::MapStorage;
-    use crate::services::{CommandCost, CommandCostServices, CommandCostStorage, CommandServices};
-    use crate::test_tables::{const_true1, noop1, noop2};
+    use crate::services::CommandServices;
 
     static COMMANDS: ServiceSlot<CommandServices> = ServiceSlot::null();
 
@@ -1599,23 +1597,6 @@ pub mod fixture {
         TABLE
     }
 
-    /// The results stand for themselves: each succeeds and costs nothing.
-    extern "C" fn construct(storage: *mut CommandCostStorage) -> *mut CommandCost {
-        storage.cast()
-    }
-    extern "C" fn money(_: *const CommandCost) -> i64 {
-        0
-    }
-    const COSTS: CommandCostServices = CommandCostServices {
-        construct,
-        destroy: noop1,
-        money,
-        move_cost: noop2,
-        success: const_true1,
-        zero: noop1,
-        ..crate::test_tables::COMMAND_COSTS
-    };
-
     /// Bind the tables through which a single-player game posts and runs `CmdPause`, for the rest
     /// of the process.
     pub fn install_pausing() {
@@ -1625,7 +1606,6 @@ pub mod fixture {
         }));
         COMMANDS.exchange(Box::leak(Box::new(CommandServices {
             company,
-            cost: &COSTS,
             shared,
             ..crate::test_tables::COMMANDS
         })));

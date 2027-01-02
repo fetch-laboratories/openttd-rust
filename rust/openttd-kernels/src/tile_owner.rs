@@ -27,28 +27,28 @@ crate::abi::service_table! {
 #[repr(C)]
 pub struct Context {
     pub services: *const Services,
-    pub cost: *mut services::CommandCost,
-    pub ret: *mut services::CommandCost,
-    pub error: *mut services::CommandCost,
+    pub cost: *mut crate::command_type::CommandCost,
+    pub ret: *mut crate::command_type::CommandCost,
+    pub error: *mut crate::command_type::CommandCost,
     pub road: *const road_cmd::CommandContext,
 }
 /// `RustTileOwnerContext`: runs `body` with the context a change of tile owners takes, its three
 /// scratch results constructed in order and destroyed in reverse.
-pub(crate) fn with_context<T>(
-    costs: &services::CommandCostServices,
-    body: impl FnOnce(&Context) -> T,
-) -> T {
-    crate::command::with_costs(costs, |[cost, ret, error]| {
+pub(crate) fn with_context<T>(body: impl FnOnce(&Context) -> T) -> T {
+    crate::command::with_costs(|[cost, ret, error]| {
+        let cost = std::ptr::from_mut(cost);
+        let ret = std::ptr::from_mut(ret);
+        let error = std::ptr::from_mut(error);
         let road = road_cmd::CommandContext {
             services: crate::command_post::roads(),
-            cost: cost.0,
-            ret: ret.0,
+            cost,
+            ret,
         };
         body(&Context {
             services: crate::command_post::tile_owners(),
-            cost: cost.0,
-            ret: ret.0,
-            error: error.0,
+            cost,
+            ret,
+            error,
             road: &raw const road,
         })
     })
@@ -67,6 +67,8 @@ pub(crate) unsafe fn change_tile_owner(
 ) {
     let (tile, old, new) = (tile.base(), old_owner.base(), new_owner.base());
     // SAFETY: The native outer frame supplies the canonical tables and live slots.
+    // `context.cost`/`context.ret` intentionally alias `context.road->{cost, ret}`
+    // (`tile_owner_services.h`), so each arm borrows only its selected pair.
     unsafe {
         let s = &*context.services;
         match crate::map_func::World::new(&*s.shared).kind(TileIndex::from_base(tile)) {
@@ -76,7 +78,7 @@ pub(crate) unsafe fn change_tile_owner(
             TileType::MP_RAILWAY => {
                 rail_cmd::change_tile_owner_track(
                     s.rail,
-                    context.cost,
+                    &mut *context.cost,
                     TileIndex::from_base(tile),
                     old_owner,
                     new_owner,
@@ -86,7 +88,7 @@ pub(crate) unsafe fn change_tile_owner(
                 let road = &*context.road;
                 road_cmd::change_tile_owner_road(
                     &*road.services,
-                    road.cost,
+                    &mut *road.cost,
                     TileIndex::from_base(tile),
                     old_owner,
                     new_owner,
@@ -119,7 +121,7 @@ pub(crate) unsafe fn change_tile_owner(
             TileType::MP_TUNNELBRIDGE => {
                 crate::tunnelbridge_cmd::change_tile_owner_tunnel_bridge(
                     &*s.tunnel_bridge,
-                    context.cost,
+                    &mut *context.cost,
                     TileIndex::from_base(tile),
                     old_owner,
                     new_owner,

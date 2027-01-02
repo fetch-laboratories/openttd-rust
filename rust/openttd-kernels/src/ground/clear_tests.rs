@@ -8,12 +8,12 @@
 //! Clearing ground through `ClearTile_Clear` and `Command<CMD_LANDSCAPE_CLEAR>::Do`, with the
 //! prices, ground and neighbour of the original `clear_cmd.cpp` and `landscape_cmd.cpp`.
 use crate::clear_map::ClearGround;
-use crate::command_type::{DoCommandFlag, DoCommandFlags};
+use crate::command_type::{CommandCost, DoCommandFlag, DoCommandFlags};
 use crate::company::testing::set_price;
 use crate::economy_type::{ExpensesType, Price};
 use crate::landscape_cmd::fixture::Commands;
 use crate::strings_type::StringID;
-use crate::test_kit::{FakeCost, TestStations};
+use crate::test_kit::TestStations;
 use crate::tile_type::TileIndex;
 
 const TILE: TileIndex = TileIndex::from_base(20 * 64 + 20);
@@ -100,28 +100,35 @@ fn clearing_each_ground_costs_its_price_and_leaves_grass() {
                         };
                         let before = fields(TILE);
                         Commands::dirty();
-                        let result = FakeCost::new();
+                        let mut result = CommandCost::new();
                         crate::genworld::set_generating(generating);
                         // Nested in another command, which neither checks nor takes money.
                         let nested = crate::command::RecursiveCommandCounter::new();
                         if command {
                             crate::landscape_cmd::clear_command(
                                 c.command,
-                                result.as_ptr(),
+                                &mut result,
                                 TILE,
                                 flags,
                             );
                         } else {
-                            super::clear_tile_clear(result.cost(), TILE, flags, c.shared);
+                            super::clear_tile_clear(&mut result, TILE, flags, c.shared);
                         }
                         drop(nested);
                         crate::genworld::set_generating(false);
-                        let state = result.state();
                         let case = format!("{prices:?} {ground:?} {case} {flags:?} {command}");
-                        assert!(state.succeeded(), "{case}");
-                        assert_eq!(state.cost, expected, "{case}");
-                        assert_eq!(state.expense, ExpensesType::EXPENSES_CONSTRUCTION, "{case}");
-                        assert_eq!(state.error, StringID::INVALID_STRING_ID, "{case}");
+                        assert!(result.succeeded(), "{case}");
+                        assert_eq!(result.get_cost(), expected, "{case}");
+                        assert_eq!(
+                            result.get_expenses_type(),
+                            ExpensesType::EXPENSES_CONSTRUCTION,
+                            "{case}"
+                        );
+                        assert_eq!(
+                            result.get_error_message(),
+                            StringID::INVALID_STRING_ID,
+                            "{case}"
+                        );
                         if flags == execute {
                             // `m5` holds the ground above the density.
                             let density = if generating { 3 } else { 0 };

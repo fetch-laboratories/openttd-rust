@@ -26,16 +26,16 @@ The fork is at merge 588 (`46df1fde0f`, #1817, `#1778 PR 2`, closing `#1778`; 22
 
 ### Speed
 
-Counted at merge 576 (`8d2e083a53`, `.local/stocktake-576/`; merge-588 tip speed profile running in background into `.local/stocktake-588/`), seven of seven scenarios equal (six anchored + `draw-padhattan-ridge-1996-giant` at `0.963x` original, `2,068,957,335` Ir, `−3.92%` vs m235, `+0.00%` vs m564). All six anchored scenarios dropped `0.87%` to `1.84%` vs m564 and sit `6.36%` to `11.07%` below the merge-235 anchors (Opus & Grok at `1.005x` original); no speed pass is owed. The anchors (merge 235, `674fbd1dbc`, #1274) are stale through `openttd.cfg`/Padhattan inputs and `libcurl`, so profile with `--stale-anchor`, and re-anchor when a record nears its band ([policy](speed.md#policy)).
+Counted at merge 588 (`46df1fde0f`, `.local/stocktake-588/`), seven of seven scenarios equal (six anchored + `draw-padhattan-ridge-1996-giant` at `0.962x` original, `2,067,993,310` Ir, `−3.97%` vs m235, `−0.05%` vs m576). Five of six anchored scenarios dropped a further `0.55%` to `0.87%` vs m576 (`TGP` flat at `+0.06%`), sitting `6.31%` to `11.80%` below the merge-235 anchors — with both `Opus` (`0.996x`) and `Grok` (`0.997x`) now executing fewer instructions than original OpenTTD 15.3; no speed pass is owed. The anchors (merge 235, `674fbd1dbc`, #1274) are stale through `openttd.cfg`/Padhattan inputs and `libcurl`, so profile with `--stale-anchor`, and re-anchor when a record nears its band ([policy](speed.md#policy)).
 
-| Scenario | Anchor Ir (m235) | Merge 576 Ir | Change | Against the original | Pass mean | Band starts |
+| Scenario | Anchor Ir (m235) | Merge 588 Ir | Change | Against the original | Pass mean | Band starts |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| TGP | 2,636,486,014 | 2,468,796,410 | −6.36% | 1.090 | 1.1501x | 1.235x |
-| Opus | 24,596,402,227 | 21,874,042,721 | −11.07% | 1.005 | 1.2096x | 1.52x |
-| Grok | 23,562,970,531 | 21,063,547,467 | −10.61% | 1.005 | 1.2224x | 1.52x |
-| P1996 | 4,223,936,386 | 3,848,551,668 | −8.89% | 1.069 | 1.2587x | 1.52x |
-| P2000 | 6,963,032,665 | 6,357,923,080 | −8.69% | 1.041 | 1.2984x | 1.52x |
-| P2016 | 12,909,209,661 | 11,603,616,429 | −10.11% | 1.029 | 1.2562x | 1.52x |
+| TGP | 2,636,486,014 | 2,470,194,208 | −6.31% | 1.090 | 1.1501x | 1.235x |
+| Opus | 24,596,402,227 | 21,695,112,124 | −11.80% | 0.996 | 1.2096x | 1.52x |
+| Grok | 23,562,970,531 | 20,909,127,728 | −11.26% | 0.997 | 1.2224x | 1.52x |
+| P1996 | 4,223,936,386 | 3,815,042,384 | −9.68% | 1.059 | 1.2587x | 1.52x |
+| P2000 | 6,963,032,665 | 6,323,175,846 | −9.19% | 1.035 | 1.2984x | 1.52x |
+| P2016 | 12,909,209,661 | 11,509,926,629 | −10.84% | 1.021 | 1.2562x | 1.52x |
 
 "Against the original" is a ratio of instructions; the pass mean is a ratio of wall time. On #275 (m564 attribution; m576 improved every play/generation scenario with zero regressions), the largest unowned net costs against the original are `train_loco_handler` (`train.rs:3628`), `road::tick`+effect+scheduler (`road.rs:3628`), `tile_loop_trees` (`trees.rs:1218`), `on_tick_industry`, and `animate_animated_tiles`.
 

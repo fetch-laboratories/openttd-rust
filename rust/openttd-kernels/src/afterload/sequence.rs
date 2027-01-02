@@ -1333,7 +1333,7 @@ fn convert(a: &Services, frame: &session::Session<'_>) -> Result<(), Failure> {
     }
 
     if version_before(SaveLoadVersion::SLV_87) {
-        crate::tile_owner::with_context(company.cost, companies::dead_company_tiles);
+        crate::tile_owner::with_context(companies::dead_company_tiles);
     }
 
     if version_before(SaveLoadVersion::SLV_88) {
