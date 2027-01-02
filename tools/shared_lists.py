@@ -143,20 +143,13 @@ def resolved_list(path: str, texts: list[str]) -> str:
                 python_fields=spec.python_fields,
             ):
                 raise ValueError(f"a conflict under {before[-1].strip()}")
-            parsed = [
-                row_union.rows(
-                    part,
-                    spec.forms,
-                    line_based=spec.line_based,
-                    allow_blank=spec.allow_blank,
-                    python_fields=spec.python_fields,
-                )
-                for part in parts
-            ]
+            if spec.python_fields and not row_union.in_script_class(out):
+                raise ValueError("conflict outside class Script")
+            parsed = [row_union.spec_rows(part, spec) for part in parts]
             both = row_union.merged(*parsed)
             keys = _ordered_keys(spec, both, parsed[0], parsed[2])
             out += [line for key in keys for line in both[key]]
-    result = in_shape("\n".join(out) + "\n")
+    result = in_shape("\n".join(out) + ("\n" if out else ""))
     if not row_union.merges_items(path, [ours, start, theirs, result]):
         raise ValueError(
             "both sides changed an import or its attributes, not in one place"

@@ -292,6 +292,13 @@ class SharedListsTests(unittest.TestCase):
             self.merge({debt: d_start}, {debt: d_ours}, {debt: d_theirs}), 0
         )
         self.assertEqual(json.loads(self.text(debt))["sites"], {"k2": [1]})
+        # Empty headerless list after both sides delete all rows produces "" (not "\n").
+        self.setUp()
+        baseline = "tools/orphan-export-baseline.txt"
+        self.assertEqual(
+            self.merge({baseline: "a\nb\n"}, {baseline: "b\n"}, {baseline: "a\n"}), 0
+        )
+        self.assertEqual(self.text(baseline), "")
         # Growth on one side + change on the other, or CMake logic conflict, stays unmerged.
         self.setUp()
         g_start = shared_lists.dump_debt(

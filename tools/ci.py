@@ -1984,6 +1984,7 @@ def _accepted_recheck_at(pr: int, node: Mapping[str, Any]) -> str | None:
             "html_url": str(item.get("url") or ""),
             "state": str(item.get("state") or ""),
             "body": str(item.get("body") or ""),
+            "commit_id": str((item.get("commit") or {}).get("oid") or ""),
             "submitted_at": str(item.get("submittedAt") or ""),
         }
         for item in (node.get("reviews") or {}).get("nodes") or ()
@@ -2009,7 +2010,7 @@ def clash_order_facts(
     fields = (
         "{ mergeQueueEntry { position } "
         "comments(last: 100) { nodes { body createdAt updatedAt url } } "
-        "reviews(last: 50) { nodes { body state submittedAt url } } }"
+        "reviews(last: 50) { nodes { body state submittedAt url commit { oid } } } }"
     )
     aliases = " ".join(f"p{n}: pullRequest(number: {n}) {fields}" for n in numbers)
     query = f"query($owner: String!, $name: String!) {{ repository(owner: $owner, name: $name) {{ {aliases} }} }}"

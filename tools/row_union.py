@@ -23,8 +23,6 @@ from typing import TypeVar
 
 # Optional leading Rust attribute(s) like `#[cfg(...)] ` folded onto the row.
 ATTR = r"(?:#\[[^\]]+\] )*"
-# Optional leading C/C++ doc comment(s) (`/// ...` or `/** ... */`) folded onto the row.
-CPP_DOC = r"(?:(?:/\*\*.*?\*/|///.*) )*"
 
 # What a row defines is its group `key`. Rows are matched with their line breaks and
 # indentation folded to one space.
@@ -48,19 +46,22 @@ BASELINE_ROW = re.compile(r"(?P<key>[^|#\s]+)(?:\s*\|.*)?")
 SCENARIO_ROW = re.compile(r"(?P<key>[a-z0-9][a-z0-9_-]*)")
 PY_MODULE_ROW = re.compile(r"(?P<key>[a-z][a-z0-9_]*),")
 PY_SCRIPT_FIELD = re.compile(
-    r"(?:(?:# [^\n]* )*)?(?P<key>[a-z][a-z0-9_]*): [^=\n]+ = "
-    r"(?:False|True|None|\(\)|\"\"|0|field\(default_factory=dict\))"
+    r"(?P<key>[a-z][a-z0-9_]*): (?P<annotation>[^=\n]+) = "
+    r"(?:False|True|None|\(\)|\"\"|0|field\(\s*default_factory=dict\s*\))"
 )
 CMAKE_FILE_ROW = re.compile(
     r"(?P<key>[\w./-]+\.(?:c|cc|cpp|cxx|h|hpp|hh|inc|mm|m|rc|natvis|sq|txt|ini))"
 )
-FFI_FWD_DECL = re.compile(
-    rf"{CPP_DOC}(?P<key>(?:struct|class|enum(?:\s+class)?)\s+\w+)(?:\s*:\s*[\w:]+)?;"
+FFI_FORBIDDEN = (
+    r"(?!(?:return|co_return|delete|throw|case|goto|typedef|using|inline)\b)"
 )
-FFI_EXTERN_VAR = re.compile(rf"{CPP_DOC}extern\s+[^;{{}}]*?\b(?P<key>\w+)(?:\[\d*\])?;")
+FFI_FWD_DECL = re.compile(
+    r"(?P<key>(?:struct|class|enum(?:\s+class)?)\s+\w+)(?:\s*:\s*[\w:]+)?;"
+)
+FFI_EXTERN_VAR = re.compile(r"extern\s+[^;{}*=]*?\b(?P<key>\w+)(?:\[\d*\])?;")
 FFI_FN_DECL = re.compile(
-    rf"{CPP_DOC}(?:(?:const|unsigned|signed|struct|enum|static|extern)\s+)*"
-    r"[\w:]+(?:\s*[*&]+|\s+)(?:OPENTTD_RUST_CALL\s+)?(?P<key>\w+)\s*\([^{};]*\)"
+    rf"{FFI_FORBIDDEN}(?:(?:const|unsigned|signed|struct|enum|static|extern)\s+)*"
+    r"[\w:]+(?:\s*[*&]+|\s+)(?:OPENTTD_RUST_CALL\s+)?(?P<key>\w+)\s*\([^{};=]*\)"
     r"(?:\s*noexcept)?\s*;"
 )
 
@@ -73,6 +74,7 @@ class ListSpec:
     rust_imports: bool = False
     allow_blank: bool = False
     python_fields: bool = False
+    ffi_decls: bool = False
 
 
 ROWS = {
@@ -125,6 +127,7 @@ FFI_SPEC = ListSpec(
     (INCLUDE, FFI_FWD_DECL, FFI_EXTERN_VAR, FFI_FN_DECL),
     sorted_output=False,
     allow_blank=True,
+    ffi_decls=True,
 )
 # The style `diff3` shows what both sides started from.
 STARTS = tuple(re.compile(rf"{re.escape(c)}{{7}}(?: .*)?") for c in "<|=>")
@@ -180,48 +183,144 @@ def _pending_prefix(held: list[str], line: str) -> bool:
     return False
 
 
+def _annotation_is_single_type(annotation: str) -> bool:
+    """Reject multi-parameter clauses like `int, names: str` at bracket depth 0."""
+    depth = 0
+    for char in annotation:
+        if char in "([":
+            depth += 1
+        elif char in ")]":
+            depth -= 1
+            if depth < 0:
+                return False
+        elif depth == 0 and char in ",:":
+            return False
+    return depth == 0
+
+
+def in_script_class(seen: list[str]) -> bool:
+    """Whether the current position in `tools/simulation/gui.py` lies directly
+    inside `class Script:` (not in any other class or function)."""
+    for line in reversed(seen):
+        stripped = line.strip()
+        if not stripped or stripped.startswith(("#", "@")):
+            continue
+        if not line[0].isspace():
+            return stripped == "class Script:" or stripped.startswith("class Script(")
+    return False
+
+
 def _python_field_rows(
     lines: Iterable[str], forms: tuple[re.Pattern[str], ...]
 ) -> dict[str, Row]:
     found: dict[str, Row] = {}
-    held: list[str] = []
+    prefix: list[str] = []
+    decl: list[str] = []
     for line in lines:
-        if not line.startswith("    "):
-            raise ValueError(f"not a Script field: {line.strip()}")
-        held.append(line)
-        if line.lstrip().startswith("#"):
-            continue
-        text = " ".join(part.strip() for part in held)
+        if not decl:
+            if not (line.startswith("    ") and not line[4:5].isspace()):
+                raise ValueError(f"not a 4-space Script field: {line.strip()}")
+            if line.lstrip().startswith("#"):
+                prefix.append(line)
+                continue
+        elif not line.startswith("    "):
+            raise ValueError(f"not a Script field continuation: {line.strip()}")
+        decl.append(line)
+        text = " ".join(part.strip() for part in decl)
         if any(text.count(a) != text.count(b) for a, b in ("()", "{}", "[]")):
             continue
         match = next((m for form in forms if (m := form.fullmatch(text))), None)
-        if match is None or match["key"] in found:
+        if (
+            match is None
+            or not _annotation_is_single_type(match["annotation"])
+            or match["key"] in found
+        ):
             raise ValueError(f"no row of its own: {text}")
-        found[match["key"]] = tuple(held)
-        held = []
-    if held:
-        raise ValueError(f"part of a row: {' '.join(held).strip()}")
+        found[match["key"]] = (*prefix, *decl)
+        prefix, decl = [], []
+    if prefix or decl:
+        raise ValueError(f"part of a row: {' '.join([*prefix, *decl]).strip()}")
     return found
 
 
-def rows(
-    lines: Iterable[str],
-    forms: tuple[re.Pattern[str], ...],
-    *,
-    line_based: bool = False,
-    allow_blank: bool = False,
-    python_fields: bool = False,
+def _ffi_doc_prefix(line: str, stripped: str, in_block: bool) -> tuple[bool, bool]:
+    """Return `(is_doc_line, next_in_block)` for a line before an FFI declaration."""
+    if in_block:
+        if "*/" not in stripped:
+            return True, True
+        if not stripped.endswith("*/"):
+            raise ValueError(f"code after block comment: {stripped}")
+        return True, False
+    if line[0].isspace():
+        raise ValueError(f"indented line in FFI list: {stripped}")
+    if stripped.startswith("///"):
+        return True, False
+    if stripped.startswith("/**"):
+        if "*/" not in stripped:
+            return True, True
+        if not stripped.endswith("*/"):
+            raise ValueError(f"code after doc comment: {stripped}")
+        return True, False
+    return False, False
+
+
+def _match_row(
+    text: str, forms: tuple[re.Pattern[str], ...], found: dict[str, Row]
+) -> str:
+    match = next((m for form in forms if (m := form.fullmatch(text))), None)
+    if match is None or match["key"] in found:
+        raise ValueError(f"no row of its own: {text}")
+    return match["key"]
+
+
+def _ffi_rows(
+    lines: Iterable[str], forms: tuple[re.Pattern[str], ...]
 ) -> dict[str, Row]:
+    """Top-level unindented C/C++ FFI declarations with doc comments validated
+    separately from declaration lines (never swallowing inline bodies or `#ifdef`)."""
+    found: dict[str, Row] = {}
+    prefix: list[str] = []
+    decl: list[str] = []
+    in_block = False
+    for line in lines:
+        stripped = line.strip()
+        if not decl and not in_block and not stripped:
+            if prefix:
+                raise ValueError("blank line after doc comment")
+            continue
+        if not decl:
+            is_doc, in_block = _ffi_doc_prefix(line, stripped, in_block)
+            if is_doc:
+                prefix.append(line)
+                continue
+        if (
+            "{" in stripped
+            or "}" in stripped
+            or (
+                stripped.startswith("#")
+                and (decl or not stripped.startswith("#include "))
+            )
+        ):
+            raise ValueError(f"non-declaration in FFI list: {stripped}")
+        decl.append(line)
+        text = " ".join(part.strip() for part in decl)
+        if not (
+            (stripped.startswith("#include ") and len(decl) == 1)
+            or stripped.endswith(";")
+        ) or any(text.count(a) != text.count(b) for a, b in ("()", "{}", "[]")):
+            continue
+        found[_match_row(text, forms, found)] = (*prefix, *decl)
+        prefix, decl = [], []
+    if prefix or decl or in_block:
+        raise ValueError(f"part of a row: {' '.join([*prefix, *decl]).strip()}")
+    return found
+
+
+def rows(lines: Iterable[str], forms: tuple[re.Pattern[str], ...]) -> dict[str, Row]:
     """The rows by what they define; ValueError if the lines are anything else."""
-    if line_based:
-        return _line_rows(lines, forms)
-    if python_fields:
-        return _python_field_rows(lines, forms)
     found: dict[str, Row] = {}
     held: list[str] = []
     for line in lines:
-        if allow_blank and not held and not line.strip():
-            continue
         held.append(line)
         if _pending_prefix(held, line):
             continue
@@ -231,14 +330,22 @@ def rows(
             continue
         if any(text.count(a) != text.count(b) for a, b in ("()", "{}", "[]")):
             continue
-        match = next((m for form in forms if (m := form.fullmatch(text))), None)
-        if match is None or match["key"] in found:
-            raise ValueError(f"no row of its own: {text}")
-        found[match["key"]] = tuple(held)
+        found[_match_row(text, forms, found)] = tuple(held)
         held = []
     if held:
         raise ValueError(f"part of a row: {' '.join(held).strip()}")
     return found
+
+
+def spec_rows(lines: Iterable[str], spec: ListSpec) -> dict[str, Row]:
+    """Parse `lines` using `spec`'s list syntax."""
+    if spec.line_based:
+        return _line_rows(lines, spec.forms)
+    if spec.python_fields:
+        return _python_field_rows(lines, spec.forms)
+    if spec.ffi_decls:
+        return _ffi_rows(lines, spec.forms)
+    return rows(lines, spec.forms)
 
 
 def sections(lines: list[str]) -> Iterator[tuple[list[str], list[list[str]]]]:
@@ -417,9 +524,10 @@ def owns_next(
     """Whether the line is an attribute or a comment, which belongs to the row after it."""
     if line_based:
         return False
+    stripped = line.strip()
     if python_fields:
-        return line.lstrip().startswith("#")
-    return line.lstrip().startswith(("#[", "//", "/**"))
+        return stripped.startswith("#")
+    return stripped.startswith(("#[", "//", "/**")) or stripped.endswith("*/")
 
 
 def _consume_conflict(
@@ -442,6 +550,7 @@ def keeps_all(path: str, left: list[str], resolved: list[str]) -> bool:
     if spec is None:
         return False
     at = 0
+    seen_lines: list[str] = []
     try:
         for before, parts in sections(left):
             end = at + len(before)
@@ -456,30 +565,15 @@ def keeps_all(path: str, left: list[str], resolved: list[str]) -> bool:
             )
             if owned or resolved[at:end] != before:
                 return False
+            seen_lines.extend(before)
             at = end
             if parts:
-                both = merged(
-                    *(
-                        rows(
-                            part,
-                            spec.forms,
-                            line_based=spec.line_based,
-                            allow_blank=spec.allow_blank,
-                            python_fields=spec.python_fields,
-                        )
-                        for part in parts
-                    )
-                )
+                if spec.python_fields and not in_script_class(seen_lines):
+                    return False
+                both = merged(*(spec_rows(part, spec) for part in parts))
                 needed = sum(map(len, both.values()))
                 at = _consume_conflict(resolved, end, needed, spec.allow_blank)
-                parsed = rows(
-                    resolved[end:at],
-                    spec.forms,
-                    line_based=spec.line_based,
-                    allow_blank=spec.allow_blank,
-                    python_fields=spec.python_fields,
-                )
-                if parsed != both:
+                if spec_rows(resolved[end:at], spec) != both:
                     return False
     except ValueError:
         return False
