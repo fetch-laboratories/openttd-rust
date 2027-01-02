@@ -9,8 +9,8 @@
 //! of `openttd-kernels` share. The tool's own part is the binary's.
 
 use crate::strgen_base::{
-    Fatal, HeaderWriter, Location, Reports, Source, StrgenState, StringData, StringReader,
-    handle_pragma, message, parse_word,
+    Fatal, HeaderWriter, LanguageWriter, Location, Reports, Source, StrgenState, StringData,
+    StringReader, handle_pragma, message, parse_word,
 };
 use crate::table_strings::MasterStrings;
 use openttd_core::language::{CASE_GENDER_LEN, LanguagePackHeader};
@@ -262,10 +262,79 @@ pub fn master_strings(text: &[u8]) -> Result<MasterStrings, Error> {
     })
 }
 
+/// Writes a compiled language pack into a byte buffer, matching `LanguageFileWriter`.
+struct LanguageVecWriter(Vec<u8>);
+
+impl LanguageWriter for LanguageVecWriter {
+    fn write_header(&mut self, header: &LanguagePackHeader) {
+        self.0.extend_from_slice(&header.to_bytes());
+    }
+
+    fn write(&mut self, buffer: &[u8]) {
+        self.0.extend_from_slice(buffer);
+    }
+}
+
+/// Compiles `language` (`is_translation`: `false` for `english.txt`, `true` for a translation)
+/// using `master` (`english.txt`) as reference into the `.lng` bytes `strgen` writes.
+///
+/// # Errors
+/// The first error or fatal error strgen would report.
+pub fn compile_language(
+    master: &[u8],
+    language: &[u8],
+    file: &[u8],
+    is_translation: bool,
+) -> Result<Vec<u8>, Error> {
+    let mut reports = FirstError::default();
+    let mut strgen = StrgenState::new(&mut reports);
+    let mut data = StringData::new(usize::from(TEXT_TAB_END));
+    let mut master_reader = StringReader {
+        source: FileSource::new(master.to_vec()),
+        file: b"english.txt",
+        master: true,
+        translation: false,
+    };
+    let parsed = master_reader
+        .parse_file(&mut data, &mut strgen)
+        .and_then(|()| {
+            data.free_translation();
+            let mut lang_reader = StringReader {
+                source: FileSource::new(language.to_vec()),
+                file,
+                master: false,
+                translation: is_translation,
+            };
+            lang_reader.parse_file(&mut data, &mut strgen)
+        });
+    let checked = parsed.and_then(|()| {
+        let lang = &strgen.lang;
+        if lang.name[0] == 0 || lang.own_name[0] == 0 || lang.isocode[0] == 0 {
+            Err(strgen.fatal(b"Language must include ##name, ##ownname and ##isocode"))
+        } else {
+            Ok(())
+        }
+    });
+    let mut writer = LanguageVecWriter(Vec::new());
+    let written = checked.and_then(|()| writer.write_lang(&data, &mut strgen));
+    let line = strgen.cur_line;
+    drop(strgen);
+    if let Some(error) = reports.0 {
+        return Err(error);
+    }
+    if written.is_err() {
+        return Err(Error {
+            line,
+            message: "write_lang failed without reporting an error".to_owned(),
+        });
+    }
+    writer.0.push(0);
+    Ok(writer.0)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::strgen_base::LanguageWriter;
 
     fn ids(list: &[(&str, usize)]) -> Vec<(String, usize)> {
         list.iter()
@@ -488,5 +557,22 @@ mod tests {
                 0
             )
         );
+    }
+
+    #[test]
+    fn compile_language_writes_valid_header_and_trailing_nul() {
+        let master = b"##name English (UK)\n##ownname English (UK)\n##isocode en_GB\n\
+                       ##plural 0\n##id 0x0000\nSTR_A :Hello\n";
+        let trans = b"##name Test\n##ownname Test\n##isocode he_IL\n##textdir rtl\n\
+                      ##plural 0\nSTR_A :Shalom\n";
+        let english =
+            compile_language(master, master, b"english.txt", false).expect("compile english");
+        let hebrew = compile_language(master, trans, b"hebrew.txt", true).expect("compile hebrew");
+        for (bytes, iso) in [(&english, b"en_GB"), (&hebrew, b"he_IL")] {
+            assert_eq!(bytes.last(), Some(&0));
+            let header = LanguagePackHeader::from_bytes(bytes).expect("valid header");
+            assert!(header.isocode.starts_with(iso));
+            assert!(bytes.len() > LanguagePackHeader::SIZE);
+        }
     }
 }

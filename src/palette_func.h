@@ -16,8 +16,6 @@
 #include "string_type.h"
 #include "rust/palette_ffi.h"
 
-inline void GfxInitPalettes() { openttd_rust_gfx_init_palettes(); }
-
 /**
  * Checks if a Colours value is valid.
  *
@@ -27,17 +25,6 @@ inline void GfxInitPalettes() { openttd_rust_gfx_init_palettes(); }
 inline bool IsValidColours(Colours colours)
 {
 	return colours < COLOUR_END;
-}
-
-/**
- * Determine a contrasty text colour for a coloured background.
- * @param background Background colour.
- * @param threshold Background colour brightness threshold below which the background is considered dark and TC_WHITE is returned, range: 0 - 255, default 128.
- * @return TC_BLACK or TC_WHITE depending on what gives a better contrast.
- */
-inline TextColour GetContrastColour(PixelColour background, uint8_t threshold = 128)
-{
-	return static_cast<TextColour>(openttd_rust_get_contrast_colour(background.p, threshold));
 }
 
 enum ColourShade : uint8_t {

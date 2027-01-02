@@ -423,31 +423,6 @@ pub(crate) fn get_draw_glyph_shadow(fs: FontSize) -> bool {
     with_upper(fs, |_| ()).is_some() && fs == FontSize::FS_NORMAL && get_font_aa_state()
 }
 
-/// `FontCache::GetGlyph`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_get_glyph(fs: FontSize, key: GlyphID) -> *const Sprite {
-    get_glyph(fs, key)
-}
-
-/// `FontCache::GetGlyphWidth`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_get_glyph_width(fs: FontSize, key: GlyphID) -> u32 {
-    get_glyph_width(fs, key)
-}
-
-/// `FontCache::MapCharToGlyph`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_map_char_to_glyph(
-    fs: FontSize,
-    key: u32,
-    allow_fallback: bool,
-) -> GlyphID {
-    map_char_to_glyph(fs, key, allow_fallback)
-}
-
 /// `FontCache::GetDrawGlyphShadow`.
 #[expect(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]

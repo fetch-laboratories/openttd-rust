@@ -12,7 +12,6 @@
 #include "town.h"
 #include "core/random_func.hpp"
 #include "genworld.h"
-#include "gfx_layout.h"
 
 #include "rust/strings_ffi.h"
 #include "rust/town_name_ffi.h"

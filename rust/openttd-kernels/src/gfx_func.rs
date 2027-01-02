@@ -132,10 +132,3 @@ pub extern "C" fn openttd_rust_load_string_width_table(fontsizes: FontSizes) {
 pub extern "C" fn openttd_rust_get_character_width(size: FontSize, key: u32) -> u8 {
     get_character_width(size, key)
 }
-
-/// `GetDigitWidth`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_get_digit_width(size: FontSize) -> u8 {
-    get_digit_width(size)
-}

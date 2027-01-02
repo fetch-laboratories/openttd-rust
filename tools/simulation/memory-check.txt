@@ -13,8 +13,6 @@ objectives-native-boundaries
 saveload-load-errors
 saveload-formats
 files-search-and-scan
-fonts
-text-layout
 file-lists
 base-sets
 gamelog-table
@@ -38,7 +36,6 @@ engines-cargo-registry
 engines-types-definitions
 newgrf-loading-bindings
 newgrf-loading-v1
-sprite-cache
 drawing-primitives
 network-protocol-loopback
 content-protocol

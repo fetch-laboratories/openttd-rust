@@ -68,16 +68,6 @@ inline int64_t PackVelocity(uint speed, VehicleType type)
 
 /**
  * Get some number that is suitable for string size computations.
- * @param max_value The biggest value which shall be displayed.
- *                  For the result only the number of digits of \a max_value matter.
- * @param min_count Minimum number of digits independent of \a max.
- * @param size  Font of the number
- * @returns Number to use for string size computations.
- */
-inline uint64_t GetParamMaxValue(uint64_t max_value, uint min_count = 0, FontSize size = FS_NORMAL) { return openttd_rust_get_param_max_value(max_value, min_count, size); }
-
-/**
- * Get some number that is suitable for string size computations.
  * @param count Number of digits which shall be displayable.
  * @param size  Font of the number
  * @returns Number to use for string size computations.
@@ -130,13 +120,5 @@ EncodedString GetEncodedString(StringID string, const Args&... args)
 	auto params = MakeParameters(std::forward<const Args&>(args)...);
 	return GetEncodedStringWithArgs(string, params);
 }
-
-/**
- * Check whether a text uses characters that the currently loaded font
- * does not support, and look for a font that does.
- * @param lines The lines of a text file window.
- *              If nullptr the loaded language pack is searched.
- */
-inline void CheckForMissingGlyphs(const OpenTTDTextLines *lines = nullptr) { openttd_rust_check_for_missing_glyphs(lines); }
 
 #endif /* STRINGS_FUNC_H */

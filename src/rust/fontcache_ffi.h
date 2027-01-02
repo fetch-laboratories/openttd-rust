@@ -3,26 +3,18 @@
 #ifndef RUST_FONTCACHE_FFI_H
 #define RUST_FONTCACHE_FFI_H
 #include "../gfx_type.h"
-#include "byte_span_ffi.h"
 #include "call_ffi.h"
 #include "owned_bytes.h"
-#include "string_sink_ffi.h"
 #include "abi-record-fontcache.h"
-struct Sprite;
 extern "C" {
 extern CurrentFont _current_fonts[FS_END]; ///< The current font of each size.
 extern FontCacheSettings _fcsettings;
 
 void OPENTTD_RUST_CALL openttd_rust_clear_font_caches(uint8_t fontsizes);
 uint8_t OPENTTD_RUST_CALL openttd_rust_get_character_width(FontSize size, uint32_t key);
-uint8_t OPENTTD_RUST_CALL openttd_rust_get_digit_width(FontSize size);
 uint8_t OPENTTD_RUST_CALL openttd_rust_get_draw_glyph_shadow(FontSize fs);
-void OPENTTD_RUST_CALL openttd_rust_get_font_name(FontSize fs, OpenTTDRustStringSink sink, void *target);
-const Sprite *OPENTTD_RUST_CALL openttd_rust_get_glyph(FontSize fs, uint32_t key);
-uint32_t OPENTTD_RUST_CALL openttd_rust_get_glyph_width(FontSize fs, uint32_t key);
 void OPENTTD_RUST_CALL openttd_rust_load_font_caches(uint8_t fontsizes);
 void OPENTTD_RUST_CALL openttd_rust_load_string_width_table(uint8_t fontsizes);
-uint32_t OPENTTD_RUST_CALL openttd_rust_map_char_to_glyph(FontSize fs, uint32_t key, bool allow_fallback);
 uint32_t OPENTTD_RUST_CALL openttd_rust_sprite_font_map_char_to_glyph(FontSize fs, uint32_t key);
 }
 #endif /* RUST_FONTCACHE_FFI_H */

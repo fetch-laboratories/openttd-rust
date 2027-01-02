@@ -119,7 +119,6 @@ add_files(
     genworld.cpp
     genworld.h
     gfx_func.h
-    gfx_layout.h
     gfx_type.h
     gfxinit.cpp
     goal.cpp

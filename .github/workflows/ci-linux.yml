@@ -95,9 +95,9 @@ jobs:
       uses: ./.github/actions/apt-install
       with:
         packages: >-
-          ccache liballegro4-dev libcurl4-openssl-dev libfontconfig-dev libharfbuzz-dev
-          libicu-dev liblzma-dev liblzo2-dev libogg-dev libopus-dev libopusfile-dev
-          ${{ inputs.libraries }} zlib1g-dev
+          ccache liballegro4-dev libcurl4-openssl-dev libfontconfig-dev libfreetype-dev
+          libharfbuzz-dev libicu-dev liblzma-dev liblzo2-dev libogg-dev libopus-dev
+          libopusfile-dev ${{ inputs.libraries }} zlib1g-dev
 
     - name: Install vcpkg dependencies
       timeout-minutes: 10
@@ -189,6 +189,22 @@ jobs:
         cargo test --locked -p openttd-kernels --features openttd-kernels/curl -- http::tests | tee "$RUNNER_TEMP/http-tests.log"
         # A filter that matches nothing passes.
         grep -Eq '^test result: ok\. [1-9][0-9]* passed' "$RUNNER_TEMP/http-tests.log"
+
+    # Feature-gated font and text-layout parity tests need the installed FreeType, Fontconfig,
+    # HarfBuzz and ICU libraries (#1777). Check each module's passed-test line independently.
+    - name: Rust tests of font and text-layout libraries
+      if: ${{ !inputs.cache-only && contains(inputs.extra-cmake-parameters, 'OPTION_DEDICATED=ON') }}
+      run: |
+        set -o pipefail
+        icu_suffix=$(sed -n 's/^#define U_ICU_VERSION_SUFFIX //p' /usr/include/unicode/uvernum.h)
+        test -n "$icu_suffix"
+        for mod in fontcache::oracle_tests gfx_layout::oracle_tests; do
+          log="$RUNNER_TEMP/${mod//::/-}.log"
+          OPENTTD_ICU_SUFFIX="$icu_suffix" cargo test --locked -p openttd-kernels \
+            --features openttd-kernels/freetype,openttd-kernels/fontconfig,openttd-kernels/harfbuzz,openttd-kernels/icu-i18n \
+            -- "$mod" | tee "$log"
+          grep -Eq '^test result: ok\. [1-9][0-9]* passed' "$log"
+        done
 
     # The simulations build no game with Breakpad, whose writer crashlog/breakpad.rs calls.
     - name: Dump of a crashed server
