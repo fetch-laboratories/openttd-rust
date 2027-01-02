@@ -3026,9 +3026,9 @@ def emit(line: bytes):
 # Pre-unpause SendSync must not arm holds.
 for cid in (2, 3):
     emit(f"dbg: [net:9] client[{cid}] SendSync(), frame_counter=10, sync_seed_1=1\\n".encode())
-# Now flush Game unpaused into commands-out.log and emit 8 live frames (11..18).
+# Now flush Game unpaused into commands-out.log and emit 9 live frames (11..19).
 (HOLD_DIR / "save/autosave/commands-out.log").write_text("msg: Game unpaused\\n")
-for frame in range(11, 19):
+for frame in range(11, 20):
     for cid in (2, 3):
         emit(f"dbg: [net:9] client[{cid}] SendSync(), frame_counter={frame}, sync_seed_1=1\\n".encode())
 rel.join(5.0)
@@ -3052,9 +3052,9 @@ assert not rel.is_alive()
             self.assertIn("NET574 save held", proc_server.stderr)
             self.assertIn("NET574 save awaited", proc_server.stderr)
             self.assertIn("NET574 held 14", proc_server.stderr)
-            self.assertIn("NET574 held 18", proc_server.stderr)
+            self.assertIn("NET574 held 19", proc_server.stderr)
 
-            # 2. Client sync turn-completion (ignoring write-only select) + SDL console/password/fast-forward.
+            # 2. Client sync turn-completion (ignoring partial probe reads) + SDL console/password/fast-forward.
             cmd_file = root / "sdl-cmd.txt"
             client_script = """
 import ctypes, json, os, pathlib, socket, struct
@@ -3081,24 +3081,35 @@ def fdset(with_fd: bool):
         buf[fd // 8] |= 1 << (fd % 8)
     return (ctypes.c_char * 128).from_buffer(buf)
 
-tv = struct.pack("ll", 0, 0)
-line = b"dbg: [net:9] Client::Receive_SERVER_SYNC(): sync_frame=42, sync_seed_1=1\\n"
-libc.fwrite(line, 1, len(line), stderr_p)
+def emit(line: bytes):
+    libc.fwrite(line, 1, len(line), stderr_p)
 
-# First select emits NET574 synced 42; write-only ready must NOT advance WaitProbeRead.
+tv = struct.pack("ll", 0, 0)
+emit(b"dbg: [net:9] Client::Receive_SERVER_SYNC(): sync_frame=42, sync_seed_1=1\\n")
+
+# First select emits NET574 synced 42 and enters WaitProbe(42).
 r1, w1 = fdset(True), fdset(True)
 assert libc.select(fd + 1, ctypes.byref(r1), ctypes.byref(w1), None, tv) >= 1
-# Second select still write-only ready: must NOT emit NET574 confirmed 42 yet.
+# Deliver only 1 byte of the probe packet across two select() turns (short TCP read):
+# must NOT emit NET574 confirmed 42 before the complete probe sentinel is handled.
+b.sendall(b"\\x05")
 r2, w2 = fdset(True), fdset(True)
 assert libc.select(fd + 1, ctypes.byref(r2), ctypes.byref(w2), None, tv) >= 1
-# Now make socket readable (probe frame arrives); select advances WaitProbeRead -> ProbeExecuting.
-b.sendall(b"x")
+assert a.recv(1) == b"\\x05"
 r3, w3 = fdset(True), fdset(True)
 assert libc.select(fd + 1, ctypes.byref(r3), ctypes.byref(w3), None, tv) >= 1
-a.recv(1)
-# Next select emits NET574 confirmed 42.
+# Send remaining bytes and run Receive_SERVER_MOVE sentinel for wrong tag (41): still not confirmed.
+b.sendall(b"rest")
+assert a.recv(4) == b"rest"
+emit(f"dbg: [net:9] Client::Receive_SERVER_MOVE(): client_id={0x57400000 | 41}, company_id=255\\n".encode())
 r4, w4 = fdset(True), fdset(True)
 assert libc.select(fd + 1, ctypes.byref(r4), ctypes.byref(w4), None, tv) >= 1
+emit(b"PROBE_PARTIAL_DONE\\n")
+# Complete probe FRAME(43) + sentinel SERVER_MOVE(0x5740002a, 255) handled on game thread.
+emit(f"dbg: [net:9] Client::Receive_SERVER_MOVE(): client_id={0x57400000 | 42}, company_id=255\\n".encode())
+# Next game-thread select after GameLoop(43) emits NET574 confirmed 42.
+r5, w5 = fdset(True), fdset(True)
+assert libc.select(fd + 1, ctypes.byref(r5), ctypes.byref(w5), None, tv) >= 1
 a.close()
 b.close()
 
@@ -3148,6 +3159,10 @@ print(json.dumps({"types": types, "pw_types": pw_types}))
             )
             self.assertEqual(proc_client.stderr.count("NET574 synced 42"), 1)
             self.assertEqual(proc_client.stderr.count("NET574 confirmed 42"), 1)
+            self.assertLess(
+                proc_client.stderr.index("PROBE_PARTIAL_DONE"),
+                proc_client.stderr.index("NET574 confirmed 42"),
+            )
             self.assertIn("NET574 action 1", proc_client.stderr)
             self.assertIn("NET574 action 2", proc_client.stderr)
             ev_data = json.loads(proc_client.stdout)

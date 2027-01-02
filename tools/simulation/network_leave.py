@@ -140,6 +140,12 @@ def admit(talk: "Talk", guest: "Peer", active: int) -> None:
     talk.server.wait("status = ACTIVE", active)
     if last(talk, guest, AUTH_REQUEST)[1] != BY_KEY:
         raise RuntimeError("the listed key is not the server's first method")
+    expected = (BY_KEY, bytes.fromhex(multiplayer.AUTH_PUBLIC))
+    actual = guest.proxy.last_client_auth() if guest.proxy is not None else None
+    if actual != expected:
+        raise RuntimeError(
+            f"authorized-key client presented {actual!r}, expected {expected!r}"
+        )
 
 
 def leave(

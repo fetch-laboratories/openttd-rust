@@ -19,7 +19,7 @@ CLIENT_SET_NAME, SERVER_CONFIG_UPDATE = 38, 39
 COMPARED = (CLIENT_INFO, *range(CLIENT_CHAT, SERVER_CONFIG_UPDATE + 1))
 CONSOLE_LOG = "talk.txt"
 LOG_PREFIX = re.compile(r"^\[[-0-9: ]+\] ")
-Received = tuple["Peer", int, int]
+Received = tuple["Peer", int, int] | tuple["Peer", int, int, int, int]
 LAG = re.compile(r"frame-lag: \d+")
 # Receiver-side production `-d net=9` handler logs, identical in original C++ and Rust.
 # Waiting on these alongside proxy packets orders handler state mutation before dependent SDL actions.
@@ -76,31 +76,100 @@ class Talk:
             raise RuntimeError(f"{peer.folder.name}: no packet log attached")
         return peer.packet_log.packets(kind)
 
-    def _handler_marker(self, receiver: "Peer", kind: int) -> str | None:
+    def _handler_marker(
+        self,
+        receiver: "Peer",
+        kind: int,
+        identity: tuple[int, int] | None = None,
+    ) -> str | None:
+        if identity is not None and receiver is not self.server:
+            client_id, company = identity
+            if kind == CLIENT_INFO:
+                return (
+                    f"Client::Receive_SERVER_CLIENT_INFO(): "
+                    f"client_id={client_id}, playas={company}"
+                )
+            if kind == SERVER_MOVE:
+                return (
+                    f"Client::Receive_SERVER_MOVE(): "
+                    f"client_id={client_id}, company_id={company}"
+                )
         table = SERVER_HANDLERS if receiver is self.server else CLIENT_HANDLERS
         return table.get(kind)
 
+    @staticmethod
+    def _matches_identity(data: bytes, kind: int, client_id: int, company: int) -> bool:
+        if len(data) < 6 or data[0] != kind:
+            return False
+        got_client, got_company = struct.unpack_from("<IB", data, 1)
+        return got_client == client_id and got_company == company
+
     def act(self, peer: "Peer", action: str, *expected: Received) -> None:
-        """Run a console line at `peer`; `expected` holds a receiver, a packet type and how
-        many of them the line causes there (awaiting both proxy packets and receiver handlers)."""
-        before_pkt = [receiver.count_packets(kind) for receiver, kind, _ in expected]
-        before_log = [
-            (marker, receiver.count(marker))
-            if (marker := self._handler_marker(receiver, kind)) is not None
-            else (None, 0)
-            for receiver, kind, _ in expected
-        ]
+        """Run a console line at `peer`; `expected` holds a receiver, a packet type, how many
+        packets the line causes there, and optionally `(client_id, company)` to correlate both
+        the proxy packet and receiver handler log against the pre-action baseline."""
+        baselines: list[
+            tuple[Peer, int, int, tuple[int, int] | None, int, int, str | None, int]
+        ] = []
+        for item in expected:
+            receiver, kind, count = item[0], item[1], item[2]
+            ident = (item[3], item[4]) if len(item) == 5 else None
+            start_pkt = receiver.count_packets(kind)
+            start_ident_pkt = (
+                sum(
+                    self._matches_identity(pkt, kind, ident[0], ident[1])
+                    for pkt in self.received(receiver, kind)
+                )
+                if ident is not None
+                else 0
+            )
+            marker = self._handler_marker(receiver, kind, ident)
+            start_log = receiver.count(marker) if marker is not None else 0
+            baselines.append(
+                (
+                    receiver,
+                    kind,
+                    count,
+                    ident,
+                    start_pkt,
+                    start_ident_pkt,
+                    marker,
+                    start_log,
+                )
+            )
         seq = peer.trigger(action)
         peer.wait(f"NET574 action {seq}")
-        for (receiver, kind, count), start_pkt, (marker, start_log) in zip(
-            expected, before_pkt, before_log, strict=True
-        ):
+        for (
+            receiver,
+            kind,
+            count,
+            ident,
+            start_pkt,
+            start_ident_pkt,
+            marker,
+            start_log,
+        ) in baselines:
             receiver.wait_packet(kind, start_pkt + count)
+            if ident is not None:
+                cid, comp = ident
+                receiver.wait_packet_match(
+                    f"packet {kind} (client={cid}, company={comp}) of {start_ident_pkt + count}",
+                    lambda entry, k=kind, c=cid, co=comp: self._matches_identity(
+                        entry.data, k, c, co
+                    ),
+                    count=start_ident_pkt + count,
+                )
             if marker is not None:
-                receiver.wait(marker, start_log + count)
+                baseline = (
+                    max(start_log, start_ident_pkt) if ident is not None else start_log
+                )
+                receiver.wait(marker, baseline + count)
 
     def both(self, kind: int, count: int = 1) -> list[Received]:
         return [(peer, kind, count) for peer in self.clients]
+
+    def both_info(self, client_id: int, company: int, count: int = 1) -> list[Received]:
+        return [(peer, CLIENT_INFO, count, client_id, company) for peer in self.clients]
 
     def desync(self, peer: "Peer", *kinds: str) -> list[str]:
         """The lines of these kinds in the peer's desync log."""
@@ -181,17 +250,18 @@ class Talk:
     def names(self) -> None:
         """A free, a used and the same name; the server's rename, name and limit."""
         server, issuer = self.server, self.issuer
-        named = [(server, CLIENT_SET_NAME, 1), *self.both(CLIENT_INFO)]
+        issuer_id, joiner_id = self.identity(issuer), self.identity(self.joiner)
+        named = [(server, CLIENT_SET_NAME, 1), *self.both_info(issuer_id, 0)]
         self.act(issuer, "name Protocol574free", *named)
         self.act(issuer, "name Protocol574server", *named)
         # It has this name since the last step, so no packet follows.
         self.act(issuer, 'name "Protocol574server #1"')
         self.act(
             server,
-            f"client_name {self.identity(self.joiner)} Renamed574",
-            *self.both(CLIENT_INFO),
+            f"client_name {joiner_id} Renamed574",
+            *self.both_info(joiner_id, 0),
         )
-        self.act(server, f"client_name {self.identity(self.joiner)} Renamed574")
+        self.act(server, f"client_name {joiner_id} Renamed574")
         self.act(server, "server_name Talk574", *self.both(SERVER_CONFIG_UPDATE))
         self.act(
             server, "set network.max_companies 12", *self.both(SERVER_CONFIG_UPDATE)
@@ -221,21 +291,28 @@ class Talk:
         """To the spectators by the server and back by request, with chat to a company that
         has no member, one member, and an author outside it."""
         server, issuer, joiner = self.peers
-        moved = [*self.both(CLIENT_INFO), *self.both(SERVER_CHAT)]
         said = (server, CLIENT_CHAT, 1)
         self.act(issuer, "join 255")
         for peer in self.clients:
+            pid = self.identity(peer)
             self.act(
                 server,
-                f"move {self.identity(peer)} 255",
-                (peer, SERVER_MOVE, 1),
-                *moved,
+                f"move {pid} 255",
+                (peer, SERVER_MOVE, 1, pid, 255),
+                *self.both_info(pid, 255),
+                *self.both(SERVER_CHAT),
             )
         self.act(server, 'say_company 1 "server to no member"')
         self.act(issuer, 'say_company 1 "issuer to no member"', said)
         for peer in self.clients:
+            pid = self.identity(peer)
             self.act(
-                peer, "join 1", (server, CLIENT_MOVE, 1), (peer, SERVER_MOVE, 1), *moved
+                peer,
+                "join 1",
+                (server, CLIENT_MOVE, 1),
+                (peer, SERVER_MOVE, 1, pid, 0),
+                *self.both_info(pid, 0),
+                *self.both(SERVER_CHAT),
             )
             if peer is issuer:
                 self.act(server, 'say_company 1 "server"', (issuer, SERVER_CHAT, 1))

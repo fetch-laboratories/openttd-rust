@@ -1,4 +1,4 @@
-"""Transparent encrypted MITM game proxy for loopback network protocol comparisons."""
+"""Loopback game-protocol test relay for deterministic local OpenTTD parity comparisons."""
 
 import contextlib
 import enum
@@ -22,6 +22,14 @@ MAP_DONE = 23
 SERVER_FRAME = 26
 SERVER_SYNC = 28
 CLIENT_COMMAND = 29
+SERVER_MOVE = 37
+
+# Synthetic no-op `PACKET_SERVER_MOVE` client-ID base appended right after `FRAME(F+1)` on the
+# wire (unrecorded in `s2c`) so `openttd-net-preload` only confirms `F` after `FRAME(F+1)` and
+# the sentinel have been completely received and handled on the game thread.
+SYNC_PROBE_CLIENT_BASE = 0x5740_0000
+SYNC_PROBE_TAG_MASK = 0xFFFF
+SYNC_PROBE_COMPANY = 255
 
 # NetworkAuthenticationMethod values.
 AUTH_KEY_EXCHANGE_ONLY = 0
@@ -53,6 +61,7 @@ class PacketLog:
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
+        self._cond = threading.Condition(self._lock)
         self._entries: list[PacketEntry] = []
         self._listeners: list[Callable[[], None]] = []
 
@@ -69,9 +78,10 @@ class PacketLog:
             entry = PacketEntry(peer, direction, kind, b"", len(payload) - 1)
         else:
             entry = PacketEntry(peer, direction, kind, payload, len(payload))
-        with self._lock:
+        with self._cond:
             self._entries.append(entry)
             listeners = list(self._listeners)
+            self._cond.notify_all()
         for callback in listeners:
             callback()
 
@@ -86,6 +96,19 @@ class PacketLog:
     def count(self, kind: int, start: int = 0) -> int:
         with self._lock:
             return sum(entry.kind == kind for entry in self._entries[start:])
+
+    def wait_count(
+        self, kind: int, minimum: int, timeout: float, start: int = 0
+    ) -> bool:
+        """Wait up to `timeout` seconds until at least `minimum` packets of `kind` arrive."""
+        deadline = time.monotonic() + timeout
+        with self._cond:
+            while sum(entry.kind == kind for entry in self._entries[start:]) < minimum:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    return False
+                self._cond.wait(remaining)
+            return True
 
     def packets(self, kind: int, start: int = 0) -> list[bytes]:
         with self._lock:
@@ -229,7 +252,7 @@ class ProxyTarget:
 
 
 class PeerProxy:
-    """Per-peer transparent encrypted MITM listener owned by a [`ProxySet`]."""
+    """Per-peer loopback game-protocol test listener owned by a [`ProxySet`]."""
 
     def __init__(
         self,
@@ -266,6 +289,7 @@ class PeerProxy:
         self._corrupted_frame: int | None = None
         self._corrupt_probe_allowed = False
         self._s2c_closed = False
+        self._last_client_auth: tuple[int, bytes] | None = None
 
         self._listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         self._listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -347,6 +371,11 @@ class PeerProxy:
             + struct.pack("<I", newgrf_version)
         )
 
+    def last_client_auth(self) -> tuple[int, bytes] | None:
+        """`(method, client_public_key)` of the last verified client `AUTH_RESPONSE`, if any."""
+        with self._cond:
+            return self._last_client_auth
+
     def _handle_c2s_auth_response(self, conn: _RelayConn, payload: bytes) -> bytes:
         with conn.lock:
             pending = conn.pending_auth
@@ -354,6 +383,7 @@ class PeerProxy:
         if pending is None:
             return payload
         password = self._get_password() if pending.method == AUTH_PAKE else b""
+        client_pk = payload[1:33] if len(payload) >= 33 else b""
         down_keys = crypto_peer.auth_verify(
             pending.proxy_secret,
             pending.proxy_pk,
@@ -361,6 +391,14 @@ class PeerProxy:
             payload[1:],
             password,
         )
+        if down_keys is not None and pending.method == AUTH_AUTHORIZED_KEY:
+            expected_pk = crypto_peer.public_key(self._target.auth_secret)
+            if client_pk != expected_pk:
+                down_keys = None
+        with self._cond:
+            self._last_client_auth = (
+                (pending.method, client_pk) if down_keys is not None else None
+            )
         if down_keys is not None:
             up_body, up_keys = crypto_peer.auth_response(
                 self._target.auth_secret,
@@ -491,8 +529,9 @@ class PeerProxy:
                 return batch
         return None
 
-    def _forward_probe_frame(self, conn: _RelayConn) -> bool:
-        """Forward queued packets up to and including the next `PACKET_SERVER_FRAME` alone."""
+    def _forward_probe_frame(self, conn: _RelayConn, target_frame: int) -> bool:
+        """Forward queued packets up to and including the next `PACKET_SERVER_FRAME`, followed
+        by an unrecorded no-op `PACKET_SERVER_MOVE` sentinel for `target_frame`."""
         probe_batch: list[bytes] = []
         while not self._stop.is_set():
             nxt = self._read_s2c(conn)
@@ -500,7 +539,14 @@ class PeerProxy:
                 return False
             probe_batch.append(nxt)
             if nxt[0] == SERVER_FRAME:
-                self._deliver_s2c(conn, probe_batch)
+                for payload in probe_batch:
+                    self.s2c.record(self.name, "s2c", payload)
+                probe_move = bytes((SERVER_MOVE,)) + struct.pack(
+                    "<IB",
+                    SYNC_PROBE_CLIENT_BASE | (target_frame & SYNC_PROBE_TAG_MASK),
+                    SYNC_PROBE_COMPANY,
+                )
+                conn.send_down_batch([*probe_batch, probe_move])
                 return True
         return False
 
@@ -529,7 +575,7 @@ class PeerProxy:
                 return False
             if self._sync_mode != SyncMode.STEP_ONE:
                 return True
-        if not self._forward_probe_frame(conn):
+        if not self._forward_probe_frame(conn, frame):
             return False
         with self._cond:
             self._probe_sent = True
@@ -569,7 +615,7 @@ class PeerProxy:
                 return False
             if self._sync_mode != SyncMode.CORRUPT_AND_HOLD:
                 return True
-        if not self._forward_probe_frame(conn):
+        if not self._forward_probe_frame(conn, frame):
             return False
         with self._cond:
             self._probe_sent = True

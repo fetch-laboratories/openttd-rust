@@ -73,7 +73,9 @@ def leave(peers: list["Peer"], start: Callable[[], "Peer"]) -> None:
         waiting.wait(f"NET574 action {seq}")
         waiting.wait_packet(SERVER_WAIT, waits + 1)
     leaver.finish()
-    if leaver.proxy is None or leaver.proxy.c2s.count(CLIENT_QUIT) < 1:
+    if leaver.proxy is None or not leaver.proxy.c2s.wait_count(
+        CLIENT_QUIT, 1, leaver.step
+    ):
         raise RuntimeError("leaver exited without sending CLIENT_QUIT")
     server.wait(AWAITED)
     server.release("save-1")

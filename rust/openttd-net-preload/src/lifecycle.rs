@@ -13,11 +13,12 @@
 //!   `pthread_join` awaits that exact held save thread.
 //! - `OPENTTD_NET_HOLD_TICKS_DIR=<dir>`: arms from already-flushed
 //!   `<dir>/save/autosave/commands-out.log` (`"Game unpaused"`) at the first stderr `SendSync` of
-//!   each candidate frame while `<dir>/hold-ticks` exists, then holds on live frames 4 and 8 via
+//!   each candidate frame while `<dir>/hold-ticks` exists, then holds on live frames 4 and 9 via
 //!   `<dir>/tick-<1|2>-release`.
-//! - `OPENTTD_NET_CLIENT_SYNC_LOG=1`: emits `NET574 synced <F>` and `NET574 confirmed <F>` across
-//!   stderr `Receive_SERVER_SYNC` and game-thread `select()` calls so the harness proves both
-//!   coalesced-receive pacing and non-split `FRAME`/`SYNC` execution.
+//! - `OPENTTD_NET_CLIENT_SYNC_LOG=1`: emits `NET574 synced <F>` after `Receive_SERVER_SYNC` and
+//!   `NET574 confirmed <F>` only after the complete trailing `SERVER_MOVE` probe (ordered behind
+//!   `FRAME(F+1)` on the TCP stream) has been handled on the game thread and its `GameLoop()`
+//!   turn reaches the next `select()`.
 
 use std::fs::File;
 use std::io::{BufRead, BufReader};
@@ -28,8 +29,15 @@ use std::sync::{LazyLock, Mutex, PoisonError};
 use crate::{stop, write_stderr};
 
 /// Live frames after unpause before hold #1 (`HOLD_TICK`) and between holds (`SECOND_HOLD`).
+/// `SECOND_HOLD = 5` flushes four complete frames (`H+1..H+4`) before hold #2 pauses `H+5`,
+/// fitting both a first sync attempt (`H+1` + probe `H+2`) and a full split-read retry
+/// (`H+3` + probe `H+4`) inside the flushed window.
 const HOLD_TICK: u32 = 4;
-const SECOND_HOLD: u32 = 4;
+const SECOND_HOLD: u32 = 5;
+/// Synthetic no-op `PACKET_SERVER_MOVE` client-ID base appended right after `FRAME(F+1)` by
+/// `tools/simulation/network_proxy.py` (`0x5740_0000 | (F & 0xFFFF)`, `company_id=255`).
+const SYNC_PROBE_CLIENT_BASE: u32 = 0x5740_0000;
+const SYNC_PROBE_TAG_MASK: u32 = 0xFFFF;
 
 static LOG_THREADS: LazyLock<bool> =
     LazyLock::new(|| std::env::var_os("OPENTTD_NET_LOG_THREADS").is_some_and(|v| v == "1"));
@@ -152,6 +160,21 @@ pub(crate) fn parse_receive_sync(bytes: &[u8]) -> Option<u32> {
     rest.starts_with(b",").then_some(frame)
 }
 
+/// Parse a synthetic sync-probe `Client::Receive_SERVER_MOVE(): client_id=<id>, company_id=255`
+/// stderr line emitted strictly after `FRAME(F+1)` was fully received and handled, returning the
+/// low 16-bit frame tag (`F & 0xFFFF`).
+pub(crate) fn parse_sync_probe_move(bytes: &[u8]) -> Option<u32> {
+    const PREFIX: &[u8] = b"Client::Receive_SERVER_MOVE(): client_id=";
+    const SUFFIX: &[u8] = b", company_id=255";
+    let start = find_subslice(bytes, PREFIX)?;
+    let (client_id, rest) = parse_u32_prefix(&bytes[start + PREFIX.len()..])?;
+    if !rest.starts_with(SUFFIX) {
+        return None;
+    }
+    let tag = client_id.checked_sub(SYNC_PROBE_CLIENT_BASE)?;
+    (tag <= SYNC_PROBE_TAG_MASK).then_some(tag)
+}
+
 /// Server live-tick hold state machine driven strictly by unbuffered stderr `SendSync` lines
 /// and already-flushed `save/autosave/commands-out.log` `"Game unpaused"` arming.
 #[derive(Default)]
@@ -225,15 +248,15 @@ impl TickHoldState {
 
 static TICK_HOLD: Mutex<TickHoldState> = Mutex::new(TickHoldState::new());
 
-/// Client sync turn-completion phases across stderr `Receive_SERVER_SYNC` and game-thread
-/// `select()` calls.
+/// Client sync turn-completion phases across stderr `Receive_SERVER_SYNC`, trailing
+/// `Receive_SERVER_MOVE` probe completion, and game-thread `select()` calls.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 enum ClientSyncPhase {
     #[default]
     Idle,
     SeenSync(u32),
-    WaitProbeRead(u32),
-    ProbeExecuting(u32),
+    WaitProbe(u32),
+    ProbeHandled(u32),
 }
 
 impl ClientSyncPhase {
@@ -241,23 +264,25 @@ impl ClientSyncPhase {
         *self = Self::SeenSync(frame);
     }
 
-    fn on_select_before(&mut self) -> Option<String> {
-        match *self {
-            Self::SeenSync(frame) => {
-                *self = Self::WaitProbeRead(frame);
-                Some(format!("NET574 synced {frame}\n"))
-            }
-            Self::ProbeExecuting(frame) => {
-                *self = Self::Idle;
-                Some(format!("NET574 confirmed {frame}\n"))
-            }
-            Self::Idle | Self::WaitProbeRead(_) => None,
+    fn on_probe_move(&mut self, probe_tag: u32) {
+        if let Self::WaitProbe(frame) = *self
+            && (frame & SYNC_PROBE_TAG_MASK) == probe_tag
+        {
+            *self = Self::ProbeHandled(frame);
         }
     }
 
-    fn on_select_after(&mut self, read_ready: bool) {
-        if read_ready && let Self::WaitProbeRead(frame) = *self {
-            *self = Self::ProbeExecuting(frame);
+    fn on_select_before(&mut self) -> Option<String> {
+        match *self {
+            Self::SeenSync(frame) => {
+                *self = Self::WaitProbe(frame);
+                Some(format!("NET574 synced {frame}\n"))
+            }
+            Self::ProbeHandled(frame) => {
+                *self = Self::Idle;
+                Some(format!("NET574 confirmed {frame}\n"))
+            }
+            Self::Idle | Self::WaitProbe(_) => None,
         }
     }
 }
@@ -278,11 +303,18 @@ pub(crate) fn on_stderr_write(bytes: &[u8]) {
             await_release(&fifo);
         }
     }
-    if *CLIENT_SYNC_LOG && let Some(frame) = parse_receive_sync(bytes) {
-        CLIENT_SYNC
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .on_receive_sync(frame);
+    if *CLIENT_SYNC_LOG {
+        if let Some(frame) = parse_receive_sync(bytes) {
+            CLIENT_SYNC
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .on_receive_sync(frame);
+        } else if let Some(probe_tag) = parse_sync_probe_move(bytes) {
+            CLIENT_SYNC
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .on_probe_move(probe_tag);
+        }
     }
 }
 
@@ -295,15 +327,6 @@ pub(crate) fn on_game_select_before() {
     if let Some(line) = marker {
         write_stderr(line.as_bytes());
     }
-}
-
-/// Called on the game-loop thread just after `select()` returns, reporting whether `readfds`
-/// has any descriptor marked readable.
-pub(crate) fn on_game_select_after(read_ready: bool) {
-    CLIENT_SYNC
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .on_select_after(read_ready);
 }
 
 #[cfg(test)]
@@ -342,10 +365,36 @@ mod tests {
             parse_receive_sync(b"Client::Receive_SERVER_SYNC(): other"),
             None
         );
+        assert_eq!(
+            parse_sync_probe_move(
+                format!(
+                    "dbg: [net:9] Client::Receive_SERVER_MOVE(): client_id={}, company_id=255\n",
+                    SYNC_PROBE_CLIENT_BASE + 50
+                )
+                .as_bytes()
+            ),
+            Some(50)
+        );
+        assert_eq!(
+            parse_sync_probe_move(
+                b"dbg: [net:9] Client::Receive_SERVER_MOVE(): client_id=10, company_id=255\n"
+            ),
+            None
+        );
+        assert_eq!(
+            parse_sync_probe_move(
+                format!(
+                    "dbg: [net:9] Client::Receive_SERVER_MOVE(): client_id={}, company_id=0\n",
+                    SYNC_PROBE_CLIENT_BASE + 50
+                )
+                .as_bytes()
+            ),
+            None
+        );
     }
 
     #[test]
-    fn tick_hold_arms_from_flushed_commands_log_and_holds_frames_4_and_8() {
+    fn tick_hold_arms_from_flushed_commands_log_and_holds_frames_4_and_9() {
         let dir = temp_dir("tick-hold");
         let flag = dir.join("hold-ticks");
         let log = dir.join("save/autosave/commands-out.log");
@@ -378,19 +427,20 @@ mod tests {
             Some((14, dir.join("tick-1-release")))
         );
 
-        for f in 15..=17 {
+        // Frames 15..=18 are flushed (4 frames: H+1..H+4) before hold #2 pauses frame 19 (H+5).
+        for f in 15..=18 {
             assert_eq!(state.on_send_sync(&dir, 2, f), None);
             assert_eq!(state.on_send_sync(&dir, 3, f), None);
         }
-        // Frame 18 = live_frames 8 -> tick-2-release, then disarmed.
-        assert_eq!(state.on_send_sync(&dir, 2, 18), None);
+        // Frame 19 = live_frames 9 -> tick-2-release, then disarmed.
+        assert_eq!(state.on_send_sync(&dir, 2, 19), None);
         assert_eq!(
-            state.on_send_sync(&dir, 3, 18),
-            Some((18, dir.join("tick-2-release")))
+            state.on_send_sync(&dir, 3, 19),
+            Some((19, dir.join("tick-2-release")))
         );
         // Further frames never trigger a 3rd hold.
-        assert_eq!(state.on_send_sync(&dir, 2, 19), None);
-        assert_eq!(state.on_send_sync(&dir, 3, 19), None);
+        assert_eq!(state.on_send_sync(&dir, 2, 20), None);
+        assert_eq!(state.on_send_sync(&dir, 3, 20), None);
 
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -399,7 +449,7 @@ mod tests {
     fn client_sync_phase_emits_synced_and_confirmed_across_select_probe() {
         let mut phase = ClientSyncPhase::Idle;
         assert_eq!(phase.on_select_before(), None);
-        phase.on_select_after(true);
+        phase.on_probe_move(50);
         assert_eq!(phase, ClientSyncPhase::Idle);
 
         phase.on_receive_sync(50);
@@ -407,14 +457,19 @@ mod tests {
             phase.on_select_before().as_deref(),
             Some("NET574 synced 50\n")
         );
-        // Writable-only select (read_ready = false) keeps waiting for FRAME(51).
-        phase.on_select_after(false);
+        // Partial TCP reads trigger repeated select() calls without confirming 50.
         assert_eq!(phase.on_select_before(), None);
-        assert_eq!(phase, ClientSyncPhase::WaitProbeRead(50));
+        assert_eq!(phase.on_select_before(), None);
+        assert_eq!(phase, ClientSyncPhase::WaitProbe(50));
 
-        // Probe FRAME(51) arrives (read_ready = true) -> ProbeExecuting(50).
-        phase.on_select_after(true);
-        assert_eq!(phase, ClientSyncPhase::ProbeExecuting(50));
+        // A mismatched probe tag does not advance WaitProbe(50).
+        phase.on_probe_move(49);
+        assert_eq!(phase, ClientSyncPhase::WaitProbe(50));
+        assert_eq!(phase.on_select_before(), None);
+
+        // Complete FRAME(51) + trailing probe SERVER_MOVE handled -> ProbeHandled(50).
+        phase.on_probe_move(50);
+        assert_eq!(phase, ClientSyncPhase::ProbeHandled(50));
 
         // Next game-thread select after client_game_loop(51) finishes confirms 50.
         assert_eq!(
@@ -440,6 +495,5 @@ mod tests {
         on_pthread_join(123);
         on_stderr_write(b"plain line\n");
         on_game_select_before();
-        on_game_select_after(false);
     }
 }

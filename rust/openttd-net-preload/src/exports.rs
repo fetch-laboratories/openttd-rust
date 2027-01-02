@@ -18,8 +18,8 @@ use std::sync::atomic::{AtomicPtr, Ordering};
 
 use crate::clock::{offset_secs, real_clock_gettime};
 use crate::lifecycle::{
-    client_sync_enabled, observes_fwrite, on_game_select_after, on_game_select_before,
-    on_pthread_join, on_stderr_write, on_thread_named,
+    client_sync_enabled, observes_fwrite, on_game_select_before, on_pthread_join, on_stderr_write,
+    on_thread_named,
 };
 use crate::loopback::{
     AF_INET, AF_INET6, AddrInfo, advance_game_turn, enabled as loopback_enabled,
@@ -147,30 +147,6 @@ extern "C" fn fwrite(ptr: *const c_void, size: usize, nmemb: usize, stream: *mut
     written
 }
 
-/// Whether any descriptor bit `< nfds` (capped at `FD_SETSIZE = 1024`) is set in `fd_set`.
-///
-/// # Safety
-/// `set` must be a valid initialized Linux `fd_set` (`128` bytes).
-#[expect(unsafe_code, reason = "inspects a Linux fd_set returned by select")]
-unsafe fn fd_set_has_any(set: *const c_void, nfds: c_int) -> bool {
-    let Ok(bits) = usize::try_from(nfds) else {
-        return false;
-    };
-    let bits = bits.min(1024);
-    if bits == 0 {
-        return false;
-    }
-    let full_bytes = bits / 8;
-    let rem_bits = bits % 8;
-    let total_bytes = full_bytes + usize::from(rem_bits != 0);
-    // SAFETY: Linux `fd_set` is 128 bytes (`1024` bits) and `total_bytes <= 128`.
-    let bytes = unsafe { std::slice::from_raw_parts(set.cast::<u8>(), total_bytes) };
-    if bytes[..full_bytes].iter().any(|&b| b != 0) {
-        return true;
-    }
-    rem_bits != 0 && (bytes[full_bytes] & ((1_u8 << rem_bits) - 1)) != 0
-}
-
 /// Interpose `select` to advance the `#1016` resolver barrier and client sync turn-completion
 /// markers on the game-loop thread.
 #[expect(unsafe_code, reason = "replaces the C library's select")]
@@ -188,19 +164,12 @@ extern "C" fn select(
     if loopback_enabled() && game_thread {
         advance_game_turn();
     }
-    let track_sync = client_sync_enabled() && game_thread;
-    if track_sync {
+    if client_sync_enabled() && game_thread {
         on_game_select_before();
     }
     // SAFETY: The C library declares `select` with this signature.
     let real = unsafe { std::mem::transmute::<*mut c_void, Select>(cached_next(&REAL, c"select")) };
-    let res = real(nfds, readfds, writefds, exceptfds, timeout);
-    if track_sync {
-        // SAFETY: `real` succeeded on a live `readfds` `fd_set`.
-        let read_ready = res > 0 && !readfds.is_null() && unsafe { fd_set_has_any(readfds, nfds) };
-        on_game_select_after(read_ready);
-    }
-    res
+    real(nfds, readfds, writefds, exceptfds, timeout)
 }
 
 /// Interpose `pselect` to advance the `#1016` resolver barrier on the game-loop thread.

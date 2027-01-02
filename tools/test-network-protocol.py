@@ -17,12 +17,24 @@ from collections.abc import Generator
 from pathlib import Path
 from unittest.mock import patch
 
-from simulation import crypto_peer, network_protocol, network_proxy, savegame
+from simulation import (
+    crypto_peer,
+    network_protocol,
+    network_proxy,
+    network_talk,
+    savegame,
+)
 from simulation.network_protocol import Peer, StepExpired
 from simulation.network_proxy import PacketLog, ProxySet, ProxyTarget
 
 # A stub peer: prints its lines, then sleeps and ignores every trigger.
 STUB = "import sys, time\nprint(sys.argv[1], flush=True)\ntime.sleep(60)\n"
+
+
+def _remember(peer: Peer, line: str) -> None:
+    with peer.condition:
+        peer.received.append(line)
+        peer.condition.notify_all()
 
 
 class StubPeers:
@@ -431,6 +443,7 @@ class NetworkProxyTests(unittest.TestCase):
         server_sock: socket.socket,
         method: int,
         passwords: tuple[bytes, bytes] = (b"", b""),
+        client_secret: bytes = bytes(range(50, 82)),
     ) -> tuple[
         tuple[crypto_peer.Aead, crypto_peer.Aead] | None,
         tuple[crypto_peer.Aead, crypto_peer.Aead] | None,
@@ -439,7 +452,6 @@ class NetworkProxyTests(unittest.TestCase):
         server_secret = bytes(range(10, 42))
         server_pub = crypto_peer.public_key(server_secret)
         server_nonce = bytes(range(24))
-        client_secret = bytes(range(50, 82))
 
         server_sock.sendall(
             _wire_frame(
@@ -611,12 +623,22 @@ class NetworkProxyTests(unittest.TestCase):
             client.recv(16)
         client.settimeout(5.0)
 
-        # Probe sends FRAME(6) ALONE (SYNC(6) remains held!).
+        # Probe sends FRAME(6) followed by the unrecorded SERVER_MOVE sentinel (SYNC(6) stays held).
         proxy.release_probe_frame()
         self.assertEqual(
             _read_wire_frame(client, c_recv),
             bytes((network_proxy.SERVER_FRAME,)) + struct.pack("<I", 6),
         )
+        self.assertEqual(
+            _read_wire_frame(client, c_recv),
+            bytes((network_proxy.SERVER_MOVE,))
+            + struct.pack(
+                "<IB",
+                network_proxy.SYNC_PROBE_CLIENT_BASE | 5,
+                network_proxy.SYNC_PROBE_COMPANY,
+            ),
+        )
+        self.assertEqual(proxy.s2c.count(network_proxy.SERVER_MOVE), 0)
         client.settimeout(0.1)
         with self.assertRaises(TimeoutError):
             client.recv(16)
@@ -670,6 +692,234 @@ class NetworkProxyTests(unittest.TestCase):
         started = time.monotonic()
         self.assertEqual(proxies.close(2.0), [])
         self.assertLess(time.monotonic() - started, 2.0)
+
+    def test_await_sync_retries_inside_flushed_window_after_missed_first_sync(
+        self,
+    ) -> None:
+        listener, port = self._start_server()
+        proxies = ProxySet(
+            ProxyTarget("127.0.0.1", port, bytes(range(1, 33)), listen_host="127.0.0.1")
+        )
+        self.addCleanup(proxies.close, 2.0)
+        proxy = proxies.add("issuer")
+
+        client = socket.create_connection((proxy.host, proxy.port), timeout=5.0)
+        self.addCleanup(client.close)
+        server, _ = listener.accept()
+        self.addCleanup(server.close)
+        client.settimeout(5.0)
+        server.settimeout(5.0)
+
+        c_ciphers, s_ciphers = self._handshake(
+            client, server, network_proxy.AUTH_KEY_EXCHANGE_ONLY
+        )
+        assert c_ciphers is not None and s_ciphers is not None
+        _c_send, c_recv = c_ciphers
+        _s_recv, s_send = s_ciphers
+
+        # Pre-arm STEP_ONE(5) and flush ONLY H+1..H+4 (frames 5..8), simulating hold #2 at H+5=9.
+        first = 5
+        proxy.arm_sync_gate(first)
+        flushed = range(first, first + network_protocol.SECOND_HOLD - 1)
+        self.assertEqual(list(flushed), [5, 6, 7, 8])
+        server.sendall(
+            b"".join(
+                _wire_frame(
+                    bytes((network_proxy.SERVER_FRAME,)) + struct.pack("<I", f), s_send
+                )
+                + _wire_frame(
+                    bytes((network_proxy.SERVER_SYNC,))
+                    + struct.pack("<II", f, 0x100 + f),
+                    s_send,
+                )
+                for f in flushed
+            )
+        )
+
+        # Real Peer driving real `await_sync`: attempt 1 (frame 5) logs a split-read miss on
+        # probe 6, so `await_sync` must retry on frame 7 and confirm with probe 8 inside `flushed`.
+        with tempfile.TemporaryDirectory() as folder:
+            stubs = StubPeers(Path(folder), step=3)
+            try:
+                peer = stubs.start("issuer", "started")
+                peer.proxy = proxy
+
+                def emulate_client() -> None:
+                    # Frame 5 + SYNC(5) arrive -> synced 5.
+                    self.assertEqual(
+                        _read_wire_frame(client, c_recv)[0], network_proxy.SERVER_FRAME
+                    )
+                    self.assertEqual(
+                        _read_wire_frame(client, c_recv)[0], network_proxy.SERVER_SYNC
+                    )
+                    _remember(peer, "NET574 synced 5")
+                    # Probe FRAME(6) + sentinel -> split-read missed 5, confirmed 5.
+                    self.assertEqual(
+                        _read_wire_frame(client, c_recv)[0], network_proxy.SERVER_FRAME
+                    )
+                    self.assertEqual(
+                        _read_wire_frame(client, c_recv)[0], network_proxy.SERVER_MOVE
+                    )
+                    _remember(peer, "Missed frame for sync-test: 5 / 6")
+                    _remember(peer, "NET574 confirmed 5")
+                    # Retry advances gate to 7: SYNC(6), FRAME(7), SYNC(7) arrive -> synced 7.
+                    self.assertEqual(
+                        _read_wire_frame(client, c_recv)[0], network_proxy.SERVER_SYNC
+                    )
+                    self.assertEqual(
+                        _read_wire_frame(client, c_recv)[0], network_proxy.SERVER_FRAME
+                    )
+                    self.assertEqual(
+                        _read_wire_frame(client, c_recv)[0], network_proxy.SERVER_SYNC
+                    )
+                    _remember(peer, "NET574 synced 7")
+                    # Probe FRAME(8) + sentinel -> clean confirmation on 7 (frame 9 never needed!).
+                    self.assertEqual(
+                        _read_wire_frame(client, c_recv)[0], network_proxy.SERVER_FRAME
+                    )
+                    self.assertEqual(
+                        _read_wire_frame(client, c_recv)[0], network_proxy.SERVER_MOVE
+                    )
+                    _remember(peer, "NET574 confirmed 7")
+
+                worker = threading.Thread(target=emulate_client, daemon=True)
+                worker.start()
+                network_protocol.await_sync(peer, flushed, 1)
+                worker.join(2.0)
+                self.assertFalse(worker.is_alive())
+            finally:
+                stubs.close()
+
+    def test_authorized_key_rejects_mismatched_client_public_key(self) -> None:
+        listener, port = self._start_server()
+        expected_secret = bytes(range(1, 33))
+        wrong_secret = bytes(range(90, 122))
+        proxies = ProxySet(
+            ProxyTarget("127.0.0.1", port, expected_secret, listen_host="127.0.0.1")
+        )
+        self.addCleanup(proxies.close, 2.0)
+        proxy = proxies.add("guest")
+
+        # 1. A client ignoring client_secret_key and sending a fresh key is rejected.
+        client_bad = socket.create_connection((proxy.host, proxy.port), timeout=5.0)
+        self.addCleanup(client_bad.close)
+        server_bad, _ = listener.accept()
+        self.addCleanup(server_bad.close)
+        client_bad.settimeout(5.0)
+        server_bad.settimeout(5.0)
+        self.assertEqual(
+            self._handshake(
+                client_bad,
+                server_bad,
+                network_proxy.AUTH_AUTHORIZED_KEY,
+                client_secret=wrong_secret,
+            ),
+            (None, None),
+        )
+        self.assertIsNone(proxy.last_client_auth())
+
+        # 2. A client authenticating with the expected authorized key succeeds and is recorded.
+        client_ok = socket.create_connection((proxy.host, proxy.port), timeout=5.0)
+        self.addCleanup(client_ok.close)
+        server_ok, _ = listener.accept()
+        self.addCleanup(server_ok.close)
+        client_ok.settimeout(5.0)
+        server_ok.settimeout(5.0)
+        c_ciphers, s_ciphers = self._handshake(
+            client_ok,
+            server_ok,
+            network_proxy.AUTH_AUTHORIZED_KEY,
+            client_secret=expected_secret,
+        )
+        self.assertIsNotNone(c_ciphers)
+        self.assertIsNotNone(s_ciphers)
+        self.assertEqual(
+            proxy.last_client_auth(),
+            (
+                network_proxy.AUTH_AUTHORIZED_KEY,
+                crypto_peer.public_key(expected_secret),
+            ),
+        )
+
+    def test_packet_log_wait_count_waits_for_delayed_client_quit(self) -> None:
+        log = PacketLog()
+        self.assertFalse(log.wait_count(40, 1, 0.05))
+
+        def deliver() -> None:
+            time.sleep(0.05)
+            log.record("leaver", "c2s", bytes((40,)))
+
+        worker = threading.Thread(target=deliver, daemon=True)
+        worker.start()
+        self.assertTrue(log.wait_count(40, 1, 1.0))
+        worker.join(1.0)
+
+    def test_talk_act_correlates_client_id_and_company_against_pre_action_baseline(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            stubs = StubPeers(Path(folder), step=3)
+            try:
+                server = stubs.start("server", "started")
+                issuer = stubs.start("issuer", "started")
+                joiner = stubs.start("joiner", "started")
+                for peer in (server, issuer, joiner):
+                    peer.attach_packet_log(PacketLog())
+                talk = network_talk.Talk(server, issuer, joiner)
+                assert issuer.packet_log is not None
+
+                # Pre-action in-flight CLIENT_INFO for (10, 0) is already in the proxy log, NOT yet
+                # logged by issuer's handler, plus an unrelated client 99 update.
+                info_10_0 = (
+                    bytes((network_talk.CLIENT_INFO,))
+                    + struct.pack("<IB", 10, 0)
+                    + b"a\0k\0"
+                )
+                info_99_0 = (
+                    bytes((network_talk.CLIENT_INFO,))
+                    + struct.pack("<IB", 99, 0)
+                    + b"b\0k\0"
+                )
+                issuer.packet_log.record("issuer", "s2c", info_10_0)
+                issuer.packet_log.record("issuer", "s2c", info_99_0)
+
+                from concurrent.futures import ThreadPoolExecutor
+
+                def run_act() -> None:
+                    with patch.object(issuer, "trigger", return_value=1):
+                        talk.act(
+                            issuer,
+                            "name x",
+                            (issuer, network_talk.CLIENT_INFO, 1, 10, 0),
+                        )
+
+                with ThreadPoolExecutor(max_workers=1) as pool:
+                    future = pool.submit(run_act)
+                    time.sleep(0.05)
+                    _remember(issuer, "NET574 action 1")
+                    # 1. Handler processes the pre-action unrelated client 99 and in-flight 1st (10, 0):
+                    #    act() MUST stay blocked until the 2nd (10, 0) packet AND its 2nd handler log arrive.
+                    _remember(
+                        issuer,
+                        "Client::Receive_SERVER_CLIENT_INFO(): client_id=99, playas=0",
+                    )
+                    _remember(
+                        issuer,
+                        "Client::Receive_SERVER_CLIENT_INFO(): client_id=10, playas=0",
+                    )
+                    issuer.packet_log.record("issuer", "s2c", info_10_0)
+                    time.sleep(0.08)
+                    self.assertFalse(
+                        future.done(), "act() returned before 2nd (10, 0) handler log"
+                    )
+                    # 2. Handler applies the new (10, 0) packet -> act() completes immediately.
+                    _remember(
+                        issuer,
+                        "Client::Receive_SERVER_CLIENT_INFO(): client_id=10, playas=0",
+                    )
+                    future.result(timeout=1.0)
+            finally:
+                stubs.close()
 
     def test_release_map_done_times_out_when_peer_exits_and_close_cancels_mid_hold(
         self,

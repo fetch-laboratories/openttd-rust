@@ -83,8 +83,10 @@ HOLD_TICK, STOP_TICK = 4, 20
 LIVE_PLACES, PLACE_COMMANDS = 2, 4
 LIVE_COMMANDS = LIVE_PLACES * PLACE_COMMANDS
 # The server waits a second time, in the frame of this command of each client, until both have
-# compared their states in a frame of an earlier one.
-SECOND_HOLD = 4
+# compared their states in a frame of an earlier one. Five frames between holds flushes four
+# complete frames (`H+1..H+4`), fitting both attempt 1 (`H+1` + probe `H+2`) and a full
+# split-read retry (`H+3` + probe `H+4`) inside the flushed window.
+SECOND_HOLD = 5
 # The least number of live frames from the last command's on that each client compares.
 SYNC_CHECKS = 5
 CMD_TERRAFORM, CMD_ROAD_DEPOT, CMD_RENAME = 10, 27, 63
@@ -906,7 +908,7 @@ def build_live(
     for peer, site in zip(builders, sites, strict=True):
         inject_site(peer, site)
     # Pre-arm STEP_ONE on BOTH clients BEFORE releasing tick-1 so no live frame in
-    # `held + 1 .. held + 3` can slip past un-gated.
+    # `held + 1 .. held + SECOND_HOLD - 1` can slip past un-gated.
     first = held + 1
     for peer in clients:
         assert peer.proxy is not None
@@ -959,7 +961,7 @@ def await_sync(client: Peer, frames: range, count: int) -> None:
                 counted += 1
             if counted >= count:
                 break
-            if frame + 2 >= frames.stop:
+            if frame + 3 >= frames.stop:
                 raise RuntimeError(
                     f"{client.folder.name}: only {counted} of {count} sync checks in {frames}"
                 )
