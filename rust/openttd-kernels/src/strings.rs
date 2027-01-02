@@ -102,16 +102,20 @@ use openttd_core::string_consumer::StringConsumer;
 use openttd_core::utf8;
 use std::convert::Infallible;
 
-/// `_config_language_file`: the file (name) stored in the configuration. C++ reads and writes it
-/// in place, under the game-state mutex.
-#[expect(unsafe_code, reason = "a static C++ reaches by its symbol")]
-#[unsafe(export_name = "_config_language_file")]
+/// `_config_language_file`: the file (name) stored in the configuration.
 pub(crate) static CONFIG_LANGUAGE_FILE: GameState<NativeVec<u8>> = GameState::new(NativeVec::new());
 
+/// Read `_config_language_file` in place; `read` does not write `_config_language_file`.
+#[expect(unsafe_code, reason = "a borrow of the module's static")]
+pub(crate) fn with_config_language_file<R>(read: impl FnOnce(&[u8]) -> R) -> R {
+    // SAFETY: The module's contract: accesses are serialized, and the borrow ends with `read`.
+    read(unsafe { &*CONFIG_LANGUAGE_FILE.get() }.as_slice())
+}
+
 /// `_config_language_file = name`.
-#[expect(unsafe_code, reason = "assigns a string that C++ shares")]
+#[expect(unsafe_code, reason = "assigns to the module's static")]
 pub(crate) fn set_config_language_file(name: &[u8]) {
-    // SAFETY: The static's contract, and `name` is live for the call.
+    // SAFETY: The module's contract, and `name` is live for the call.
     unsafe { NativeVec::assign(CONFIG_LANGUAGE_FILE.get(), name.as_ptr(), name.len()) };
 }
 

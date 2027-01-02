@@ -32,16 +32,6 @@
 void IConsoleStdLibRegister() {}
 
 /**
- * Error handling for fatal user errors.
- * @param str the string to print.
- * @note Does NEVER return.
- */
-void UserErrorI(const std::string &str)
-{
-	openttd_rust_user_error(RustByteSpan(str));
-}
-
-/**
  * Error handling for fatal non-user errors.
  * @param str the string to print.
  * @note Does NEVER return.
@@ -107,7 +97,6 @@ static const OpenTTDStartupServices _rust_startup_services{
 	.allow_invalid_signature = false,
 #endif
 	.clean_pools = [](uint8_t pt) noexcept { PoolBase::Clean(PoolTypes{pt}); },
-	.initialize_language_packs = []() noexcept { InitializeLanguagePacks(); },
 	.path_setup = &_rust_path_setup,
 };
 [[maybe_unused]] static const bool _rust_startup_bound = (openttd_rust_startup_bind(&_rust_startup_services), true);

@@ -127,8 +127,6 @@ crate::abi::service_table! {
         pub(crate) allow_invalid_signature: bool,
         /// `PoolBase::Clean(pt)`, over the pools whose shells are C++.
         pub(crate) clean_pools: extern "C" fn(PoolTypes),
-        /// `InitializeLanguagePacks()`.
-        pub(crate) initialize_language_packs: extern "C" fn(),
         /// The folders of the build, which `DeterminePaths` uses.
         pub(crate) path_setup: *const crate::fileio_func::paths::PathSetup,
     }
