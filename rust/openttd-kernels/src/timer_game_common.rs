@@ -899,18 +899,15 @@ pub(crate) fn dispatch(
 crate::abi::service_table! {
     fn abi_service_table;
     /// What both clocks' `Elapsed` and the economy conversions reach: the shared table, the vehicle
-    /// scheduler's table for `Vehicle::Iterate()`, the live link graphs' table for
-    /// `LinkGraph::Iterate()`, and the leaves C++ keeps.
+    /// scheduler's table for `Vehicle::Iterate()`, and the leaves C++ keeps.
     "OpenTTDClockServices" ["clock_services"] => pub struct ClockServices {
-        /// The live link graphs' table.
-        pub graphs: *const crate::linkgraph::live::Services,
         /// The vehicle scheduler's table.
         pub scheduler: *const crate::vehicle::scheduler::SchedulerServices,
         /// The shared table.
         pub shared: *const crate::services::Services,
     }
 }
-#[allow(
+#[expect(
     unsafe_code,
     reason = "dereferences the table's process-lifetime links"
 )]
@@ -919,11 +916,6 @@ impl ClockServices {
     pub(crate) fn scheduler(&self) -> &crate::vehicle::scheduler::SchedulerServices {
         // SAFETY: The link names a process-lifetime table.
         unsafe { &*self.scheduler }
-    }
-    /// The live link graphs' table.
-    pub(crate) fn graphs(&self) -> &crate::linkgraph::live::Services {
-        // SAFETY: The link names a process-lifetime table.
-        unsafe { &*self.graphs }
     }
 }
 

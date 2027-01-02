@@ -3,12 +3,12 @@
 //! `LGRJ` and `LGRS` chunks, the struct lists of a graph's nodes and edges, the proxy that
 //! saves a job's graph snapshot through the graph's description, and `AfterLoadLinkGraphs`.
 //!
-//! Each handler reaches the graph pool through the schedule table the codec's services name, and
-//! the job pool and the schedule's queues as Rust's own statics. A record, a node or an edge is read and written only
-//! between codec calls or through the addresses the tables hand the codec; no borrow of one
-//! spans a codec call, and nothing a codec call reaches grows the vector that holds it.
-//! `_num_nodes`, `_linkgraph` and `_linkgraph_from` are process-wide statics, as in the
-//! original, which the codec's serialized thread alone reaches.
+//! Each handler reaches the graph pool, the job pool and the schedule's queues as Rust's own
+//! statics. A record, a node or an edge is read and written only between codec calls or through
+//! the addresses the tables hand the codec; no borrow of one spans a codec call, and nothing a
+//! codec call reaches grows the vector that holds it. `_num_nodes`, `_linkgraph` and
+//! `_linkgraph_from` are process-wide statics, as in the original, which the codec's serialized
+//! thread alone reaches.
 #![deny(unsafe_code)]
 
 use super::chunks::{RustChunkHandler, chunk};
@@ -26,24 +26,15 @@ use super::{
 use crate::base_station_base::{self, Station};
 use crate::game_state::GameState;
 use crate::linkgraph::job::{JOB_POOL, LinkGraphJob};
-use crate::linkgraph::live::{BaseEdge, BaseNode, LinkGraph};
+use crate::linkgraph::live::{self, BaseEdge, BaseNode, LINKGRAPH_POOL, LinkGraph};
 use crate::linkgraph_schedule::{self, Services, State};
 use crate::linkgraph_type::{LinkGraphID, LinkGraphJobID, NodeID};
 use crate::network::{network_server, networking};
-use crate::pool::PoolId;
 use crate::settings_type::{GameSettings, settings_game};
 use crate::station_type::StationID;
 use crate::table::settings::LINKGRAPH_SETTINGS;
 use std::ffi::c_void;
 use std::mem::offset_of;
-
-/// The schedule table the codec's services name.
-#[expect(unsafe_code, reason = "reads the process-lifetime schedule table")]
-pub(super) fn schedule(services: &OpenTTDSaveLoadServices) -> &'static Services {
-    // SAFETY: Native code installs the process-lifetime schedule table in the codec's
-    // services before any save or load.
-    unsafe { &*services.schedule }
-}
 
 /// `_num_nodes`.
 static NUM_NODES: GameState<u16> = GameState::new(0);
@@ -483,9 +474,7 @@ pub(crate) fn after_load_link_graphs(s: &Services, stations: &crate::station_ser
             }
         };
 
-        // SAFETY: The schedule table's live pool; updating a location calls nothing that
-        // allocates or frees a graph.
-        for (_, _, lg) in unsafe { s.graphs().pool().iter() } {
+        for lg in LINKGRAPH_POOL.iter() {
             update_locations(lg);
         }
 
@@ -508,13 +497,10 @@ pub(crate) static LGRP: Lgrp = Lgrp;
 impl RustChunkHandler for Lgrp {
     chunk!(b"LGRP", CH_TABLE);
 
-    #[expect(unsafe_code, reason = "iterates the live link graph pool")]
     fn save(&self, services: &OpenTTDSaveLoadServices) -> Status {
         sl_table_header(services, &LINK_GRAPH_DESC)?;
 
-        // SAFETY: The schedule table's live pool; saving allocates and frees no graph, and
-        // each step's reads end before the row is written.
-        for (index, _, lg) in unsafe { schedule(services).graphs().pool().iter() } {
+        for (index, lg) in LINKGRAPH_POOL.iter_slots() {
             // A pool index is below `LinkGraphID::End`.
             set_array_index(index as u32);
             sl_object(services, lg.cast(), &LINK_GRAPH_DESC)?;
@@ -522,30 +508,11 @@ impl RustChunkHandler for Lgrp {
         Ok(())
     }
 
-    #[expect(unsafe_code, reason = "reads the live link graph pool")]
     fn load(&self, services: &OpenTTDSaveLoadServices) -> Status {
         let slt = sl_compat_table_header(services, &LINK_GRAPH_DESC, &LINKGRAPH_SL_COMPAT)?;
-        let graphs = schedule(services).graphs();
 
         while let Some(index) = next_row()? {
-            let id = LinkGraphID::from_base(index as u16);
-            // The errors of `new (LinkGraphID(index)) LinkGraph()`, returned before the
-            // allocation so that no Rust frame spans the native throw.
-            if id.index() >= LinkGraphID::End.index() {
-                return Err(corrupt(format!(
-                    "LinkGraph index {} out of range ({})",
-                    id.base(),
-                    LinkGraphID::End.base()
-                )));
-            }
-            // SAFETY: The table's live pool.
-            if unsafe { graphs.pool().is_valid_id(id) } {
-                return Err(corrupt(format!(
-                    "LinkGraph index {} already in use",
-                    id.base()
-                )));
-            }
-            let lg = (graphs.allocate_at)(id.base());
+            let lg = live::new_graph_at(LinkGraphID::from_base(index as u16)).map_err(corrupt)?;
             sl_object(services, lg.cast(), &slt)?;
         }
         Ok(())

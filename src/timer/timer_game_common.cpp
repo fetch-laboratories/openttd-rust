@@ -18,7 +18,6 @@
 
 #include "../rust/clock_table.h"
 #include "../rust/environment_services.h"
-#include "../rust/linkgraph_ffi.h"
 #include "../rust/vehicle_ffi.h"
 #include "../rust/vehicle_services.h"
 #include "timer.h"
@@ -29,7 +28,6 @@
 const OpenTTDClockServices &GetRustClockServices() noexcept
 {
 	static const OpenTTDClockServices services{
-		.graphs = &GetRustLiveGraphServices(),
 		.scheduler = &GetRustVehicleSchedulerServices(),
 		.shared = &GetRustSharedServices(),
 	};

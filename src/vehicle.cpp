@@ -57,7 +57,6 @@
 #include "rust/vehicle_visits_ffi.h"
 #include "rust/clock_ffi.h"
 #include "rust/services_station.h"
-#include "rust/services_linkgraph.h"
 #include "rust/vehicle_transaction_ffi.h"
 
 #include "safeguards.h"
@@ -68,7 +67,6 @@ const OpenTTDVehicleVisits &GetRustVehicleVisits() noexcept
 		.links = &GetRustStationLinks(),
 		.loading = &GetRustStationLoading(),
 		.refit = &GetRustVehicleRefitServices(),
-		.schedule = &LinkGraphSchedule::services,
 		.shared = &GetRustSharedServices(),
 		.station = &GetRustStationServices(),
 	};

@@ -261,7 +261,6 @@ crate::abi::service_table! {
     fn abi_service_table;
     "OpenTTDStationServices" ["station_service_world"] => pub struct World {
         pub delete_station: extern "C" fn(*mut BaseStation),
-        pub graphs: &'static live::Services = &crate::test_tables::LINK_GRAPHS,
         pub shared: *const crate::services::Services,
     }
     "OpenTTDStationLoading" ["station_loading"] => pub struct Loading {
@@ -419,7 +418,7 @@ pub(crate) unsafe fn update_station_acceptance(st: *mut BaseStation, show_msg: b
         status.set_to(GoodsState::Acceptance, amt >= 8);
         set_goods_status(ge, status);
         unsafe {
-            live::station_demand(st, cargo, amt / 8, w.graphs);
+            live::station_demand(st, cargo, amt / 8);
         }
     }
     /* Only show a message in case the acceptance was actually changed. */
@@ -738,7 +737,6 @@ unsafe fn update_station_waiting(
     mut amount: u32,
     source: crate::source_type::Source,
     w: &World,
-    visits: &Visits,
 ) -> u32 {
     /* We can't allocate a CargoPacket? Then don't do anything
      * at all; i.e. just discard the incoming cargo. */
@@ -766,7 +764,7 @@ unsafe fn update_station_waiting(
     // SAFETY: The goods entry's live list and the new packet, which no list holds.
     unsafe { StationCargoList::append(list, packet, next) };
     unsafe {
-        live::station_supply(st, cargo, amount, w.graphs, visits.schedule);
+        live::station_supply(st, cargo, amount);
     }
     if !goods_entry::has_rating(GoodsEntry::status(ge)) {
         crate::station_cmd::station_list_invalidation(st, 0);
@@ -844,7 +842,7 @@ fn can_move_goods_to_station(st: *mut BaseStation, owner: Owner, cargo: CargoTyp
 }
 /// `MoveGoodsToStation` over a live station set.
 /// # Safety
-/// `stations`, `world` and `visits` are live for the call; the set may be
+/// `all_stations` and `world` are live for the call; the set may be
 /// re-read between station observations.
 pub(crate) unsafe fn move_goods_to_station(
     cargo: CargoType,
@@ -853,7 +851,6 @@ pub(crate) unsafe fn move_goods_to_station(
     all_stations: *const crate::station::StationList,
     exclusivity: Owner,
     world: *const World,
-    visits: &Visits,
 ) -> u32 {
     /* Return if nothing to do. Also the rounding below fails for 0. */
     if amount == 0 {
@@ -896,7 +893,7 @@ pub(crate) unsafe fn move_goods_to_station(
     if used_stations.is_empty() {
         /* only one station around */
         amount = amount.wrapping_mul(rating(first_station) + 1);
-        return unsafe { update_station_waiting(first_station, cargo, amount, source, w, visits) };
+        return unsafe { update_station_waiting(first_station, cargo, amount, source, w) };
     }
     let mut company_best = [0_u32; Owner::OWNER_END.base() as usize]; // best rating for each company, including OWNER_NONE
     let mut company_sum = [0_u32; Owner::OWNER_END.base() as usize]; // sum of ratings for each company
@@ -943,15 +940,13 @@ pub(crate) unsafe fn move_goods_to_station(
     }
     let mut moved = 0_u32;
     for (st, _, share) in used_stations {
-        moved = moved
-            .wrapping_add(unsafe { update_station_waiting(st, cargo, share, source, w, visits) });
+        moved = moved.wrapping_add(unsafe { update_station_waiting(st, cargo, share, source, w) });
     }
     moved
 }
 
 #[repr(C)]
 pub struct Links {
-    pub(crate) graphs: &'static live::Services,
     pub(crate) station_resolver: *const crate::newgrf_station::Services,
     pub(crate) vehicle_resolver: *const crate::newgrf_vehicle::Services,
 }
@@ -1020,7 +1015,7 @@ unsafe fn delete_stale_links(from: *mut BaseStation, w: &World, l: &Links, visit
     for cargo in (0..CargoType::NUM_CARGO.base()).map(CargoType::from_base) {
         let auto_distributed =
             settings_game().distribution_type(cargo) != DistributionType::DT_MANUAL;
-        let lg = live::station_graph(from, cargo, l.graphs);
+        let lg = live::station_graph(from, cargo);
         if lg.is_null() {
             continue;
         }
@@ -2529,7 +2524,6 @@ pub(crate) mod fixture {
 crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDStationLinks" ["probe"] => Links {
-        graphs,
         station_resolver, vehicle_resolver,
     };
 }

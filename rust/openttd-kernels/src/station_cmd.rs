@@ -913,24 +913,15 @@ pub(crate) fn has_station_in_use(
 /// for each month.
 #[expect(unsafe_code, reason = "borrows the live graph of a station")]
 pub(crate) fn monthly_supply(st: *mut BaseStation, cargo: CargoType) -> u32 {
-    let ctx = Ctx::of_tables();
-    let lg = crate::linkgraph::live::station_graph(st, cargo, ctx.links().graphs);
+    let lg = crate::linkgraph::live::station_graph(st, cargo);
     let node = usize::from(crate::station_base::goods_node(st, cargo).base());
     // SAFETY: Null or the station's live graph; no call lies inside this borrow.
     unsafe { lg.as_ref() }.map_or(0, |lg| lg.monthly(lg.nodes[node].supply))
 }
 
-/// The process-bound live link-graph services (`_link_graph_pool`).
-pub(crate) fn link_graph_services() -> &'static crate::linkgraph::live::Services {
-    Ctx::of_tables().links().graphs
-}
-
 impl Ctx<'_> {
     fn world(&self) -> &World {
         unsafe { &*self.s.station }
-    }
-    fn links(&self) -> &crate::station_service::Links {
-        unsafe { &*self.s.links }
     }
     /// `UpdateStationSignCoord`.
     fn update_station_sign_coord(&self, st: *mut BaseStation) {
@@ -963,7 +954,6 @@ impl Ctx<'_> {
             let lg = crate::linkgraph::live::station_graph(
                 st,
                 crate::cargo_type::CargoType::from_base(cargo),
-                self.links().graphs,
             );
             if lg.is_null() {
                 continue;

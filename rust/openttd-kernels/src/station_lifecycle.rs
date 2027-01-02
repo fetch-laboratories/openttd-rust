@@ -504,7 +504,6 @@ pub(crate) unsafe fn tile_loop_station(
 /// `st` is the live station being destroyed; its native members outlive this call.
 unsafe fn station_destruct(s: &Services, st: *mut BaseStation) {
     let c = s.commands();
-    let w = unsafe { &*c.station };
     // SAFETY: The process-lifetime descriptor, under the game-state mutex.
     let cleaning = unsafe { s.shared.station_pool().cleaning() };
     if cleaning {
@@ -533,9 +532,8 @@ unsafe fn station_destruct(s: &Services, st: *mut BaseStation) {
     unsafe {
         crate::aircraft::invalidate_target(c.aircraft, id);
     }
-    let graphs = w.graphs;
     for cargo in 0..CargoType::NUM_CARGO.base() {
-        let graph = graphs.get(crate::station_base::goods_link_graph(
+        let graph = crate::linkgraph::live::get_if_valid(crate::station_base::goods_link_graph(
             st,
             CargoType::from_base(cargo),
         ));
@@ -576,12 +574,13 @@ unsafe fn station_destruct(s: &Services, st: *mut BaseStation) {
             crate::linkgraph::live::LinkGraph::remove_node(
                 graph,
                 crate::station_base::goods_node(st, CargoType::from_base(cargo)),
-                graphs,
+                s.shared,
             );
         }
         if unsafe { &*graph }.size() == NodeID::from_base(0) {
             crate::linkgraph_schedule::dequeue(graph);
-            (graphs.delete_graph)(graph);
+            // SAFETY: The empty live graph is dequeued and not read after deletion.
+            unsafe { crate::linkgraph::live::delete_graph(graph) };
         }
     }
     let vehicles = unsafe { &*c.vehicle };

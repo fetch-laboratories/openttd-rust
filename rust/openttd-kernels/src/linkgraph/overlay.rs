@@ -502,7 +502,6 @@ impl LinkGraphOverlay {
 
         let dpi = self.get_widget_dpi(w);
         let shared = shared();
-        let graphs = crate::station_cmd::link_graph_services();
 
         for sta in Station::iterate(shared) {
             // SAFETY: `sta` is a live station from `Station::iterate`.
@@ -522,7 +521,7 @@ impl LinkGraphOverlay {
                 }
                 let from_ge = base_station_base::goods(sta, cargo);
                 let lg_id = GoodsEntry::link_graph(from_ge);
-                let lg_ptr = graphs.get(lg_id);
+                let lg_ptr = crate::linkgraph::live::get_if_valid(lg_id);
                 if lg_ptr.is_null() {
                     continue;
                 }
@@ -571,15 +570,7 @@ impl LinkGraphOverlay {
                     // Make sure the destination entry is created and marked as seen even if
                     // `add_links` skips every cargo.
                     let props = seen_links.entry(to).or_default();
-                    Self::add_links(
-                        self.cargo_mask,
-                        graphs,
-                        sta,
-                        from_owner,
-                        stb,
-                        to_owner,
-                        props,
-                    );
+                    Self::add_links(self.cargo_mask, sta, from_owner, stb, to_owner, props);
                 }
             }
             self.cached_links.insert(from, seen_links);
@@ -597,7 +588,6 @@ impl LinkGraphOverlay {
     )]
     fn add_links(
         cargo_mask: CargoTypes,
-        graphs: &crate::linkgraph::live::Services,
         from: *mut BaseStation,
         from_owner: CompanyID,
         to: *mut BaseStation,
@@ -616,7 +606,7 @@ impl LinkGraphOverlay {
             if lg_id != GoodsEntry::link_graph(to_ge) {
                 continue;
             }
-            let lg_ptr = graphs.get(lg_id);
+            let lg_ptr = crate::linkgraph::live::get_if_valid(lg_id);
             if lg_ptr.is_null() {
                 continue;
             }

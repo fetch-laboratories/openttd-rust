@@ -253,7 +253,6 @@ fn the_clocks_run_the_registered_timers() {
     }
     crate::network_tcp::testing::observe(record_sent);
     let clocks = crate::timer_game_common::ClockServices {
-        graphs: std::ptr::null(),
         scheduler: std::ptr::null(),
         shared: std::ptr::null(),
     };

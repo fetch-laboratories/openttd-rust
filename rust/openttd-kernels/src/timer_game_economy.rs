@@ -250,12 +250,8 @@ pub(crate) fn elapsed(
             v.shift_dates(EconomyDate(-days_this_year));
         }
 
-        let graphs = services.graphs().pool();
-        let mut index = 0;
-        // SAFETY: The live link graph pool; `LinkGraph::ShiftDates` neither allocates nor frees.
-        while let Some((index_found, _, lg)) = unsafe { graphs.next_item(index) } {
-            index = index_found + 1;
-            // SAFETY: A live graph of the pool, which nothing else borrows during the shift.
+        for lg in crate::linkgraph::live::iterate() {
+            // SAFETY: A live graph of `LINKGRAPH_POOL`, which nothing else borrows during the shift.
             unsafe { &mut *lg }.shift_dates(EconomyDate(-days_this_year));
         }
     }

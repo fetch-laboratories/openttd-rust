@@ -387,11 +387,6 @@ fn wire_grf_and_session(
         ..crate::station_service::World::TEST_TABLE
     });
     let schedule_svc = leak(crate::linkgraph_schedule::Services {
-        graphs: leak(crate::linkgraph::live::Services {
-            pool: empty_pool,
-            shared,
-            ..crate::test_tables::LINK_GRAPHS
-        }),
         shared,
         stations: station_world,
         ..crate::linkgraph_schedule::Services::TEST_TABLE
@@ -838,7 +833,6 @@ fn psac_save_clears_uncommitted_changes_and_reload_identifies_all_four_owners() 
     let (town, ind, st) = seed_owner_entities(shared, &towns, &industries, tiles);
     let sl_services = OpenTTDSaveLoadServices {
         orders: ORDERS.get(),
-        schedule: session_svc.schedule,
         shared,
         ..codec.services()
     };

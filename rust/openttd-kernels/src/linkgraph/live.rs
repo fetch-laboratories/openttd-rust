@@ -6,7 +6,8 @@
  */
 
 //! `linkgraph.h` and `linkgraph.cpp`: declaration and definition of the link graph classes
-//! used for cargo distribution, and the link-graph parts of `station_cmd.cpp`'s bodies.
+//! used for cargo distribution, `LINKGRAPH_POOL` (`RecordPool<LinkGraph>`), and the link-graph
+//! parts of `station_cmd.cpp`'s bodies.
 //!
 //! Safety contract: an entry is called with the game-state mutex held and a live graph that it
 //! alone mutates; a pointer it receives names a live graph, a live station or a live edge of a
@@ -18,6 +19,7 @@ use crate::base_station_base::{self, BaseStation, Station};
 use crate::cargo_type::CargoType;
 use crate::debug::debug;
 use crate::linkgraph_type::{EdgeUpdateMode, EdgeUpdateModes, LinkGraphID, NodeID};
+use crate::pool::{PoolCore, RecordPool};
 use crate::services_assert::native_assert;
 use crate::station_base::{goods_link_graph, goods_node, set_goods_link_graph, set_goods_node};
 use crate::station_type::StationID;
@@ -25,12 +27,6 @@ use crate::tile_type::TileIndex;
 use crate::timer_game_common::economy_date;
 use crate::timer_game_economy::{EconomyDate, EconomyTime};
 use crate::{industrytype::NativeVec, witness};
-
-/// Opaque live native `LinkGraph` shell; never dereferenced by Rust.
-#[repr(C)]
-pub struct NativeGraph {
-    _private: [u8; 0],
-}
 
 crate::abi::shared_records! {
     fn abi_record;
@@ -70,10 +66,8 @@ crate::abi::shared_records! {
     /// A connected component of a link graph. Contains a complete set of stations
     /// connected by links as nodes and edges.
     "OpenTTDLiveGraph" ["station_service"] => pub struct LinkGraph {
-        /// The native shell, which holds the pool identity; a job's copy has none.
-        pub shell: *mut NativeGraph => "LinkGraph *",
-        /// `index`: the graph's pool index, which the shell writes where it binds the record;
-        /// a job's copy keeps the index of the graph it copied.
+        /// `index`: the graph's pool index in `LINKGRAPH_POOL`; a job's copy keeps the index
+        /// of the graph it copied.
         pub index: LinkGraphID,
         /// Cargo of this component's link graph.
         pub cargo: CargoType,
@@ -326,11 +320,10 @@ impl BaseNode {
 }
 
 impl Clone for LinkGraph {
-    /// The job's copy of the graph; its shell stays with the original. Copying the link graph
-    /// also copies its index member, on purpose.
+    /// The job's copy of the graph. Copying the link graph also copies its index member, on
+    /// purpose.
     fn clone(&self) -> Self {
         Self {
-            shell: std::ptr::null_mut(),
             index: self.index,
             cargo: self.cargo,
             last_compression: self.last_compression,
@@ -370,7 +363,6 @@ impl LinkGraph {
     /// `LinkGraph()`: bare constructor, only for save/load.
     pub(crate) fn new_empty() -> Self {
         Self {
-            shell: std::ptr::null_mut(),
             index: LinkGraphID::Invalid,
             cargo: CargoType::INVALID_CARGO,
             last_compression: EconomyDate::from_base(0),
@@ -381,7 +373,6 @@ impl LinkGraph {
     /// `LinkGraph(CargoType cargo)`: real constructor.
     pub(crate) fn new(cargo: CargoType) -> Self {
         Self {
-            shell: std::ptr::null_mut(),
             index: LinkGraphID::Invalid,
             cargo,
             last_compression: economy_date(),
@@ -447,9 +438,13 @@ impl LinkGraph {
     /// and deleted.
     ///
     /// # Safety
-    /// `graph` and `other` are distinct live graphs of the pool.
+    /// `graph` and `other` are distinct live graphs of `LINKGRAPH_POOL`.
     #[expect(unsafe_code, reason = "the module's contract over two live graphs")]
-    pub(crate) unsafe fn merge(graph: *mut Self, other: *mut Self, services: &Services) {
+    pub(crate) unsafe fn merge(
+        graph: *mut Self,
+        other: *mut Self,
+        shared: &crate::services::Services,
+    ) {
         // SAFETY: The module's contract; each borrow ends before the next station call.
         let (age, other_age, first, cargo) = unsafe {
             (
@@ -465,7 +460,7 @@ impl LinkGraph {
         for node1 in 0..unsafe { (*other).size().base() } {
             // SAFETY: As above.
             let station = unsafe { (&*other).nodes[usize::from(node1)].station };
-            let st = Station::get(services.shared(), station);
+            let st = Station::get(shared, station);
             // SAFETY: As above.
             let new_node = unsafe { Self::add_node(graph, st) };
             // SAFETY: As above; no station call lies inside this borrow.
@@ -491,7 +486,7 @@ impl LinkGraph {
                 new_edge.capacity = Self::scale(e.capacity, age, other_age);
                 new_edge.usage = Self::scale(e.usage, age, other_age);
                 // Scale takes uint, so the uint64_t travel time sum narrows before scaling.
-                #[allow(
+                #[expect(
                     clippy::cast_possible_truncation,
                     reason = "Scale's uint parameter narrows the uint64_t travel_time_sum"
                 )]
@@ -499,7 +494,8 @@ impl LinkGraph {
                 new_edge.travel_time_sum = u64::from(Self::scale(travel_time_sum, age, other_age));
             }
         }
-        (services.delete_graph)(other);
+        // SAFETY: `other` is a live graph of `LINKGRAPH_POOL`, not read after deletion.
+        unsafe { delete_graph(other) };
     }
 
     /// `LinkGraph::RemoveNode`: remove a node from the link graph by overwriting it with the
@@ -507,8 +503,12 @@ impl LinkGraph {
     ///
     /// # Safety
     /// `graph` is a live graph of the pool.
-    #[allow(unsafe_code, reason = "the module's contract over a live graph")]
-    pub(crate) unsafe fn remove_node(graph: *mut Self, id: NodeID, services: &Services) {
+    #[expect(unsafe_code, reason = "the module's contract over a live graph")]
+    pub(crate) unsafe fn remove_node(
+        graph: *mut Self,
+        id: NodeID,
+        shared: &crate::services::Services,
+    ) {
         // SAFETY: The module's contract; the borrow ends before the station call.
         let (last_node, last_station, cargo) = unsafe {
             let g = &*graph;
@@ -520,7 +520,7 @@ impl LinkGraph {
                 g.cargo,
             )
         };
-        let st = Station::get(services.shared(), last_station);
+        let st = Station::get(shared, last_station);
         set_goods_node(st, cargo, id);
         // SAFETY: As above; no call lies inside this borrow.
         let nodes = unsafe { &mut (*graph).nodes };
@@ -562,7 +562,7 @@ impl LinkGraph {
     ///
     /// # Safety
     /// `graph` is a live graph and `st` a live station.
-    #[allow(unsafe_code, reason = "the module's contract over a live graph")]
+    #[expect(unsafe_code, reason = "the module's contract over a live graph")]
     pub(crate) unsafe fn add_node(graph: *mut Self, st: *mut BaseStation) -> NodeID {
         // SAFETY: The module's contract; one field-sized read.
         let cargo = unsafe { (*graph).cargo };
@@ -604,232 +604,72 @@ impl LinkGraph {
     }
 }
 
-// The exports serve C++: the shell's constructors, destructor and loader, and the facade
-// methods a kept native fixture calls. Each builds the typed values and calls the member.
+crate::pool::pool_record!(@same_id LinkGraph, LinkGraphID(u16), "LinkGraph", 32);
 
-/// `LinkGraph()`, the record behind the save/load shell.
-#[allow(unsafe_code, reason = "the export's unmangled name")]
+/// `_link_graph_pool`: the process-wide pool of live link graphs (`LinkGraphPool`, `Tcache = false`).
+pub(crate) static LINKGRAPH_POOL: RecordPool<LinkGraph> = RecordPool::new();
+
+/// The link graph pool's core, for C++'s read-only `RustPoolView` and `PoolBase::Clean`.
+#[expect(unsafe_code, reason = "exports the pool core under its C name")]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_live_graph_new_empty() -> *mut LinkGraph {
-    Box::into_raw(Box::new(LinkGraph::new_empty()))
-}
-/// `LinkGraph(CargoType cargo)`, the record behind a new shell.
-#[allow(unsafe_code, reason = "the export's unmangled name")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_live_graph_new(cargo: CargoType) -> *mut LinkGraph {
-    Box::into_raw(Box::new(LinkGraph::new(cargo)))
-}
-/// The shell's destructor releases its record.
-///
-/// # Safety
-/// `graph` came from one of the two constructors and has no other owner.
-#[allow(unsafe_code, reason = "releasing the shell's record")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_live_graph_delete(graph: *mut LinkGraph) {
-    // SAFETY: This function's contract.
-    drop(unsafe { Box::from_raw(graph) });
-}
-/// `LinkGraph::Init`.
-///
-/// # Safety
-/// The module's contract.
-#[allow(unsafe_code, reason = "the module's contract over a live graph")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_live_graph_init(graph: *mut LinkGraph, size: u32) {
-    // SAFETY: This function's contract.
-    unsafe { &mut *graph }.init(size);
-}
-/// `LinkGraph::ShiftDates`, for the `stations` scenario's graph probe.
-///
-/// # Safety
-/// The module's contract.
-#[allow(unsafe_code, reason = "the module's contract over a live graph")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_live_graph_shift(graph: *mut LinkGraph, interval: i32) {
-    // SAFETY: This function's contract.
-    unsafe { &mut *graph }.shift_dates(EconomyDate::from_base(interval));
-}
-/// `LinkGraph::Compress`, for the `stations` scenario's graph probe.
-///
-/// # Safety
-/// The module's contract.
-#[allow(unsafe_code, reason = "the module's contract over a live graph")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_live_graph_compress(graph: *mut LinkGraph) {
-    // SAFETY: This function's contract.
-    unsafe { &mut *graph }.compress();
-}
-/// `LinkGraph::Scale`, for the `stations` scenario's graph probe.
-#[allow(unsafe_code, reason = "the export's unmangled name")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_live_graph_scale(val: u32, target_age: i32, orig_age: i32) -> u32 {
-    LinkGraph::scale(
-        val,
-        EconomyDate::from_base(target_age),
-        EconomyDate::from_base(orig_age),
-    )
-}
-/// `BaseNode::UpdateSupply`, for the `stations` scenario's graph probe.
-///
-/// # Safety
-/// The module's contract; `id` names a node of `graph`.
-#[allow(unsafe_code, reason = "the module's contract over a live graph")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_live_node_update_supply(
-    graph: *mut LinkGraph,
-    id: u16,
-    supply: u32,
-) {
-    // SAFETY: This function's contract.
-    unsafe { &mut *graph }.nodes[usize::from(id)].update_supply(supply);
-}
-/// `BaseNode::UpdateEdge`, for the `stations` scenario's graph probe.
-///
-/// # Safety
-/// The module's contract; `id` names a node of `graph`.
-#[allow(unsafe_code, reason = "the module's contract over a live graph")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_live_node_update_edge(
-    graph: *mut LinkGraph,
-    id: u16,
-    to: u16,
-    capacity: u32,
-    usage: u32,
-    travel_time: u32,
-    modes: u8,
-) {
-    // SAFETY: This function's contract.
-    unsafe { &mut *graph }.nodes[usize::from(id)].update_edge(
-        NodeID::from_base(to),
-        capacity,
-        usage,
-        travel_time,
-        EdgeUpdateModes::from_base(modes),
-    );
-}
-/// `BaseNode::AddEdge`, for the `stations` scenario's graph probe.
-///
-/// # Safety
-/// The module's contract; `id` names a node of `graph`.
-#[allow(unsafe_code, reason = "the module's contract over a live graph")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_live_node_add_edge(
-    graph: *mut LinkGraph,
-    id: u16,
-    to: u16,
-    capacity: u32,
-    usage: u32,
-    travel_time: u32,
-    modes: u8,
-) {
-    // SAFETY: This function's contract.
-    unsafe { &mut *graph }.nodes[usize::from(id)].add_edge(
-        NodeID::from_base(to),
-        capacity,
-        usage,
-        travel_time,
-        EdgeUpdateModes::from_base(modes),
-    );
-}
-/// `BaseEdge::BaseEdge`, for an edge C++ holds.
-///
-/// # Safety
-/// `edge` is writable storage for one edge.
-#[allow(unsafe_code, reason = "constructing an edge in C++ storage")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_live_edge_init(edge: *mut BaseEdge, dest_node: u16) {
-    // SAFETY: This function's contract.
-    unsafe {
-        edge.write(BaseEdge::new(NodeID::from_base(dest_node)));
-    }
-}
-/// `LinkGraph::Merge`, for the `stations` scenario's graph probe.
-///
-/// # Safety
-/// The contract of [`LinkGraph::merge`].
-#[allow(unsafe_code, reason = "the module's contract over two live graphs")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_live_graph_merge(
-    graph: *mut LinkGraph,
-    other: *mut LinkGraph,
-    services: *const Services,
-) {
-    // SAFETY: This function's contract; the table lives for the process.
-    unsafe { LinkGraph::merge(graph, other, &*services) }
-}
-/// `LinkGraph::RemoveNode`, for the `stations` scenario's graph probe.
-///
-/// # Safety
-/// The contract of [`LinkGraph::remove_node`].
-#[allow(unsafe_code, reason = "the module's contract over a live graph")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_live_graph_remove(
-    graph: *mut LinkGraph,
-    id: u16,
-    services: *const Services,
-) {
-    // SAFETY: This function's contract; the table lives for the process.
-    unsafe { LinkGraph::remove_node(graph, NodeID::from_base(id), &*services) }
-}
-/// `LinkGraph::AddNode`, for the `stations` scenario's graph probe.
-///
-/// # Safety
-/// The contract of [`LinkGraph::add_node`].
-#[allow(unsafe_code, reason = "the module's contract over a live graph")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_live_graph_add_station(
-    graph: *mut LinkGraph,
-    st: *const BaseStation,
-) -> u16 {
-    // SAFETY: This function's contract.
-    unsafe { LinkGraph::add_node(graph, st.cast_mut()) }.base()
+pub extern "C" fn openttd_rust_linkgraph_pool() -> *mut PoolCore {
+    LINKGRAPH_POOL.core()
 }
 
-/// Typed native leaves over the graph pool.
-#[repr(C)]
-pub struct Services {
-    /// The live graph pool's descriptor.
-    pub pool: *const *const crate::pool::PoolDescriptor,
-    /// `delete lg`.
-    pub delete_graph: extern "C" fn(*mut LinkGraph),
-    /// `new LinkGraph(cargo)`.
-    pub allocate: extern "C" fn(u8) -> *mut LinkGraph,
-    /// `new (LinkGraphID(index)) LinkGraph()`, for the loader, which has checked the index
-    /// against the pool's end and its slot first.
-    pub allocate_at: extern "C" fn(u16) -> *mut LinkGraph,
-    /// The shared table, for `Station::Get` and the station tables.
-    pub shared: *const crate::services::Services,
+/// `new LinkGraph(cargo)`: allocate a live link graph in [`LINKGRAPH_POOL`].
+pub(crate) fn new_graph(cargo: CargoType) -> *mut LinkGraph {
+    LINKGRAPH_POOL.allocate(|index| LinkGraph {
+        index,
+        ..LinkGraph::new(cargo)
+    })
 }
-/// Typed view of the single shared pool; private snapshots are never in its slots.
-pub(crate) type Pool = crate::pool::TypedPool<LinkGraphID, LinkGraph, NativeGraph>;
-impl Services {
-    /// The live graph pool, read in place.
-    #[allow(unsafe_code, reason = "the binding's stable native descriptor member")]
-    pub(crate) fn pool(&self) -> Pool {
-        // SAFETY: The binding points at the actual stable native descriptor member, not a copy.
-        unsafe { Pool::from_descriptor(*self.pool) }
+
+/// `new (LinkGraphID(index)) LinkGraph()`: indexed save/load allocation in [`LINKGRAPH_POOL`].
+pub(crate) fn new_graph_at(index: LinkGraphID) -> Result<*mut LinkGraph, String> {
+    LINKGRAPH_POOL.allocate_at(index, |index| LinkGraph {
+        index,
+        ..LinkGraph::new_empty()
+    })
+}
+
+/// `delete lg`: free a live link graph from [`LINKGRAPH_POOL`].
+///
+/// # Safety
+/// `lg` is null or a live graph of [`LINKGRAPH_POOL`], not read after deletion.
+#[expect(unsafe_code, reason = "deletes a live graph from LINKGRAPH_POOL")]
+pub(crate) unsafe fn delete_graph(lg: *mut LinkGraph) {
+    if lg.is_null() {
+        return;
     }
-    /// `LinkGraph::GetIfValid(id)`'s record, or null.
-    #[allow(unsafe_code, reason = "the binding's stable native descriptor member")]
-    pub(crate) fn get(&self, id: LinkGraphID) -> *mut LinkGraph {
-        // SAFETY: As above.
-        unsafe { self.pool().record(id) }
-    }
-    /// The shared table.
-    #[allow(unsafe_code, reason = "the process-lifetime shared table")]
-    pub(crate) fn shared(&self) -> &crate::services::Services {
-        // SAFETY: The table binds the process-lifetime shared table.
-        unsafe { &*self.shared }
-    }
+    // SAFETY: Caller guarantees `lg` is a live item of `LINKGRAPH_POOL`, not read after.
+    unsafe { LINKGRAPH_POOL.delete(lg) };
+}
+
+/// `LinkGraph::Get(id)`: the live graph at `id`, asserting `id < first_unused`.
+pub(crate) fn get(id: LinkGraphID) -> *mut LinkGraph {
+    LINKGRAPH_POOL.get(id)
+}
+
+/// `LinkGraph::GetIfValid(id)`: the live graph at `id`, or null.
+pub(crate) fn get_if_valid(id: LinkGraphID) -> *mut LinkGraph {
+    LINKGRAPH_POOL
+        .get_if_valid(id)
+        .unwrap_or(std::ptr::null_mut())
+}
+
+/// `LinkGraph::CanAllocateItem(n)`.
+pub(crate) fn can_allocate_item(n: usize) -> bool {
+    LINKGRAPH_POOL.can_allocate(n)
+}
+
+/// `LinkGraph::Iterate()`: each live graph in ascending ID order.
+pub(crate) fn iterate() -> impl Iterator<Item = *mut LinkGraph> {
+    LINKGRAPH_POOL.iter()
 }
 
 /// `LinkGraph::GetIfValid(st->goods[cargo].link_graph)`.
-pub(crate) fn station_graph(
-    st: *mut BaseStation,
-    cargo: CargoType,
-    services: &Services,
-) -> *mut LinkGraph {
-    services.get(goods_link_graph(st, cargo))
+pub(crate) fn station_graph(st: *mut BaseStation, cargo: CargoType) -> *mut LinkGraph {
+    get_if_valid(goods_link_graph(st, cargo))
 }
 
 /// `ge.link_graph = lg->index; ge.node = lg->AddNode(st);` of `IncreaseStats` and
@@ -852,14 +692,9 @@ pub(crate) unsafe fn join(graph: *mut LinkGraph, st: *mut BaseStation) {
 ///
 /// # Safety
 /// `st` is a live station.
-#[allow(unsafe_code, reason = "the module's contract over a live graph")]
-pub(crate) unsafe fn station_demand(
-    st: *mut BaseStation,
-    cargo: CargoType,
-    demand: u32,
-    services: &Services,
-) {
-    let lg = station_graph(st, cargo, services);
+#[expect(unsafe_code, reason = "the module's contract over a live graph")]
+pub(crate) unsafe fn station_demand(st: *mut BaseStation, cargo: CargoType, demand: u32) {
+    let lg = station_graph(st, cargo);
     if !lg.is_null() {
         let node = goods_node(st, cargo);
         // SAFETY: The station's live graph; no call lies inside this borrow.
@@ -873,27 +708,20 @@ pub(crate) unsafe fn station_demand(
 /// # Safety
 /// `st` is a live station.
 #[expect(unsafe_code, reason = "the module's contract over a live graph")]
-pub(crate) unsafe fn station_supply(
-    st: *mut BaseStation,
-    cargo: CargoType,
-    amount: u32,
-    services: &Services,
-    schedule: &crate::linkgraph_schedule::Services,
-) {
+pub(crate) unsafe fn station_supply(st: *mut BaseStation, cargo: CargoType, amount: u32) {
     let mut lg = std::ptr::null_mut();
     let id = goods_link_graph(st, cargo);
     if id == LinkGraphID::Invalid {
-        // SAFETY: The binding's live pool descriptor.
-        if unsafe { services.pool().can_allocate(1) } {
-            lg = (services.allocate)(cargo.base());
-            crate::linkgraph_schedule::queue(schedule, lg);
+        if can_allocate_item(1) {
+            lg = new_graph(cargo);
+            crate::linkgraph_schedule::queue(lg);
             // SAFETY: The newly allocated live graph and the live station.
             unsafe { join(lg, st) };
         } else {
             debug!(misc, 0, "Can't allocate link graph");
         }
     } else {
-        lg = services.get(id);
+        lg = get_if_valid(id);
     }
     if !lg.is_null() {
         let node = goods_node(st, cargo);
@@ -902,20 +730,118 @@ pub(crate) unsafe fn station_supply(
     }
 }
 
-crate::abi::layouts! {
-    fn abi_layout;
-    "OpenTTDLiveGraphServices" ["station_service"] => Services {
-        pool, delete_graph, allocate,
-        allocate_at, shared,
-    };
+/// Test fixture owning [`LINKGRAPH_POOL`] for a test's lifetime.
+#[cfg(test)]
+pub(crate) mod fixture {
+    use super::{LINKGRAPH_POOL, LinkGraph};
+    use crate::cargo_type::CargoType;
+    use crate::linkgraph_type::LinkGraphID;
+    use crate::pool::{PoolCore, RecordPool};
+
+    /// RAII guard over [`LINKGRAPH_POOL`]: asserts the pool starts empty and cleans it on drop.
+    #[must_use]
+    pub(crate) struct TestLinkGraphs {
+        pool: &'static RecordPool<LinkGraph>,
+        saved_assertions: Option<bool>,
+    }
+
+    impl TestLinkGraphs {
+        /// Require an empty [`LINKGRAPH_POOL`] and return a guard that cleans it on drop.
+        pub(crate) fn new() -> Self {
+            assert_eq!(
+                LINKGRAPH_POOL.num_items(),
+                0,
+                "LINKGRAPH_POOL must be empty before TestLinkGraphs::new()"
+            );
+            Self {
+                pool: &LINKGRAPH_POOL,
+                saved_assertions: None,
+            }
+        }
+
+        /// Require an empty [`LINKGRAPH_POOL`] and enable pool assertions for the guard's
+        /// lifetime.
+        #[expect(
+            unsafe_code,
+            reason = "toggles assertions on LINKGRAPH_POOL descriptor for tests"
+        )]
+        pub(crate) fn with_assertions() -> Self {
+            let mut guard = Self::new();
+            // SAFETY: `LINKGRAPH_POOL` is a process-wide static; the test runner isolates tests.
+            let desc = unsafe { PoolCore::descriptor(guard.pool.core()) };
+            // SAFETY: Single-threaded test access to the descriptor.
+            let prev = unsafe { (*desc).assertions };
+            // SAFETY: As above.
+            unsafe {
+                (*desc).assertions = true;
+                (*desc).checked = 0;
+            }
+            guard.saved_assertions = Some(prev);
+            guard
+        }
+
+        /// Allocate a graph for `cargo` at `id`, apply `edit`, and return its record pointer.
+        pub(crate) fn add(
+            &mut self,
+            id: LinkGraphID,
+            cargo: CargoType,
+            edit: impl FnOnce(&mut LinkGraph),
+        ) -> *mut LinkGraph {
+            self.pool
+                .allocate_at(id, |index| {
+                    let mut lg = LinkGraph {
+                        index,
+                        ..LinkGraph::new(cargo)
+                    };
+                    edit(&mut lg);
+                    lg
+                })
+                .expect("valid free link graph slot")
+        }
+
+        /// Delete `lg` from [`LINKGRAPH_POOL`].
+        ///
+        /// # Safety
+        /// `lg` is a live item of [`LINKGRAPH_POOL`], not read after deletion.
+        #[expect(unsafe_code, reason = "deletes a live test graph from LINKGRAPH_POOL")]
+        pub(crate) unsafe fn delete(&mut self, lg: *mut LinkGraph) {
+            // SAFETY: Caller guarantees `lg` is a live item in `self.pool`.
+            unsafe { self.pool.delete(lg) };
+        }
+    }
+
+    impl Drop for TestLinkGraphs {
+        #[expect(
+            unsafe_code,
+            reason = "resets checked credit and restores assertions flag on LINKGRAPH_POOL descriptor"
+        )]
+        fn drop(&mut self) {
+            self.pool.clean();
+            // SAFETY: `LINKGRAPH_POOL` is never freed; clean up credit and assertions flag.
+            let desc = unsafe { PoolCore::descriptor(self.pool.core()) };
+            // SAFETY: Single-threaded test teardown of the descriptor.
+            unsafe {
+                (*desc).checked = 0;
+                if let Some(prev) = self.saved_assertions {
+                    (*desc).assertions = prev;
+                }
+            }
+        }
+    }
 }
 
 #[cfg(test)]
 mod evidence_tests;
 #[cfg(test)]
 mod tests {
-    use super::{BaseEdge, LinkGraph};
-    use crate::linkgraph_type::{EdgeUpdateMode, EdgeUpdateModes, NodeID};
+    use super::fixture::TestLinkGraphs;
+    use super::{
+        BaseEdge, LINKGRAPH_POOL, LinkGraph, can_allocate_item, delete_graph, get, get_if_valid,
+        new_graph, new_graph_at,
+    };
+    use crate::cargo_type::CargoType;
+    use crate::linkgraph_type::{EdgeUpdateMode, EdgeUpdateModes, LinkGraphID, NodeID};
+    use crate::pool::PoolCore;
 
     /// A graph of two nodes with an edge from the first to the second of the given capacity
     /// and usage, built through the constructors.
@@ -972,7 +898,7 @@ mod tests {
     }
 
     #[test]
-    #[allow(unsafe_code, reason = "removes a node of a graph the test owns")]
+    #[expect(unsafe_code, reason = "removes a node of a graph the test owns")]
     fn remove_node_past_the_end_takes_the_native_assertion() {
         crate::services_assert::isolate_test!(isolate_test_exit);
         let mut graph = graph(1, 0);
@@ -982,7 +908,7 @@ mod tests {
             LinkGraph::remove_node(
                 &raw mut graph,
                 NodeID::from_base(2),
-                &crate::test_tables::LINK_GRAPHS,
+                &crate::test_tables::SHARED,
             );
         }
     }
@@ -1013,5 +939,80 @@ mod tests {
             0,
             EdgeUpdateModes::from_element(EdgeUpdateMode::Increase),
         );
+    }
+
+    /// `LINKGRAPH_POOL` indexed allocation, slot growth, reuse, `first_free` preservation after
+    /// indexed allocation, and `clean()` (replaces the retired C++ shell pool test).
+    #[test]
+    #[expect(
+        unsafe_code,
+        reason = "inspects LINKGRAPH_POOL descriptor and live records in a test"
+    )]
+    fn linkgraph_pool_allocation_growth_reuse_and_clean() {
+        let _graphs = TestLinkGraphs::with_assertions();
+        // SAFETY: `LINKGRAPH_POOL` is never freed.
+        let desc = unsafe { PoolCore::descriptor(LINKGRAPH_POOL.core()) };
+        assert!(can_allocate_item(1));
+        let sibling = new_graph(CargoType::from_base(0));
+        // SAFETY: `sibling` is live in `LINKGRAPH_POOL`.
+        let sibling_id = unsafe { (*sibling).index };
+        assert_eq!(sibling_id, LinkGraphID::from_base(0));
+        assert_eq!(get(sibling_id), sibling);
+        assert_eq!(LINKGRAPH_POOL.num_items(), 1);
+
+        let indexed_id = LinkGraphID::from_base(37);
+        let indexed = new_graph_at(indexed_id).expect("free slot 37");
+        // Descriptor address survives slot growth past initial capacity (32).
+        // SAFETY: `LINKGRAPH_POOL` is never freed.
+        assert_eq!(desc, unsafe { PoolCore::descriptor(LINKGRAPH_POOL.core()) });
+        assert_eq!(get(indexed_id), indexed);
+        assert_eq!(LINKGRAPH_POOL.pool_size(), 38);
+        assert_eq!(
+            new_graph_at(indexed_id).unwrap_err(),
+            "LinkGraph index 37 already in use"
+        );
+        assert_eq!(
+            new_graph_at(LinkGraphID::End).unwrap_err(),
+            "LinkGraph index 65535 out of range (65535)"
+        );
+
+        // SAFETY: `indexed` is live in `LINKGRAPH_POOL` and not read after deletion.
+        unsafe { delete_graph(indexed) };
+        assert!(get_if_valid(indexed_id).is_null());
+        assert_eq!(LINKGRAPH_POOL.pool_size(), 38);
+        assert_eq!(LINKGRAPH_POOL.num_items(), 1);
+        assert_eq!(get(sibling_id), sibling);
+
+        // Indexed allocation at 37 did not advance `first_free` past 1.
+        assert!(can_allocate_item(1));
+        let normal = new_graph(CargoType::from_base(2));
+        // SAFETY: `normal` is live in `LINKGRAPH_POOL`.
+        assert_eq!(unsafe { (*normal).index }, LinkGraphID::from_base(1));
+        // SAFETY: `normal` is live in `LINKGRAPH_POOL` and not read after deletion.
+        unsafe { delete_graph(normal) };
+        assert!(get_if_valid(LinkGraphID::from_base(1)).is_null());
+        assert_eq!(get(sibling_id), sibling);
+
+        let reused = new_graph_at(indexed_id).expect("reused slot 37");
+        // SAFETY: `reused` is live in `LINKGRAPH_POOL`.
+        unsafe { (*reused).cargo = CargoType::from_base(3) };
+        assert_eq!(get(indexed_id), reused);
+        assert_eq!(LINKGRAPH_POOL.num_items(), 2);
+
+        LINKGRAPH_POOL.clean();
+        assert_eq!(LINKGRAPH_POOL.num_items(), 0);
+        assert_eq!(LINKGRAPH_POOL.pool_size(), 0);
+        // SAFETY: `desc` is valid for the process.
+        assert!(!unsafe { (*desc).cleaning });
+
+        assert!(can_allocate_item(1));
+        let after_clean = new_graph(CargoType::from_base(4));
+        // SAFETY: `after_clean` is live in `LINKGRAPH_POOL`.
+        unsafe {
+            assert_eq!((*after_clean).index, LinkGraphID::from_base(0));
+            assert_eq!((*after_clean).cargo, CargoType::from_base(4));
+            assert!((*after_clean).nodes.is_empty());
+        }
+        assert_eq!(get(LinkGraphID::from_base(0)), after_clean);
     }
 }

@@ -14,7 +14,6 @@
 #include "../rust/station_service_table.h"
 #include "../rust/station_loading_table.h"
 #include "../rust/cargo_payment_table.h"
-#include "../rust/linkgraph_table.h"
 #include "../rust/linkgraph_schedule_table.h"
 #include "../engine_type.h"
 #include "../rust/vehicle_visits_ffi.h"
@@ -205,61 +204,4 @@ TEST_CASE("Station service - indexed shells, retirement and pool reuse")
 	openttd_rust_station_rebuild_index(&GetRustSharedServices());
 	TimerGameTick::counter = old_counter;
 	_game_mode = old_mode;
-}
-
-#include "../linkgraph/linkgraphschedule.h"
-TEST_CASE("Link graph pools - canonical slots retire before free")
-{
-	MockEnvironment::Instance();
-	LinkGraphSchedule::Clear();
-	_link_graph_pool.CleanPool();
-	struct Cleanup {
-		~Cleanup() { LinkGraphSchedule::Clear(); _link_graph_pool.CleanPool(); }
-	} cleanup;
-	const auto *graphs = _link_graph_pool.descriptor;
-	REQUIRE(LinkGraph::CanAllocateItem());
-	auto *sibling = new LinkGraph(0);
-	const auto graph_id = sibling->index;
-	auto *sibling_record = &sibling->Record();
-	auto isolated = [&] {
-		CHECK(graphs->slots[graph_id.base()].shell == sibling);
-		CHECK(graphs->slots[graph_id.base()].record == sibling_record);
-		CHECK(graphs->items == 1);
-	};
-	isolated();
-
-	const LinkGraphID indexed_graph_id{37};
-	auto *indexed_graph = new (indexed_graph_id) LinkGraph(1);
-	CHECK(graphs == _link_graph_pool.descriptor); // Descriptor survives slot growth.
-	CHECK(graphs->slots[37].shell == indexed_graph);
-	CHECK(graphs->slots[37].record == &indexed_graph->Record());
-	indexed_graph->~LinkGraph(); // Observe the real destructor before actual sized delete.
-	CHECK(graphs->slots[37].shell == indexed_graph);
-	CHECK(graphs->slots[37].record == nullptr);
-	LinkGraph::operator delete(indexed_graph, sizeof(LinkGraph));
-	CHECK(graphs->slots[37].shell == nullptr);
-	CHECK(graphs->first_unused == 38);
-	isolated();
-
-	REQUIRE(LinkGraph::CanAllocateItem());
-	auto *normal_graph = new LinkGraph(2);
-	CHECK(normal_graph->index == LinkGraphID{1}); // Indexed allocation did not advance first_free.
-	delete normal_graph;
-	CHECK(graphs->slots[1].shell == nullptr);
-	CHECK(graphs->slots[1].record == nullptr);
-	isolated();
-
-	auto *reused_graph = new (indexed_graph_id) LinkGraph(3);
-	CHECK(reused_graph->Record().cargo == 3);
-	CHECK(graphs->slots[37].record == &reused_graph->Record());
-	_link_graph_pool.CleanPool();
-	CHECK(graphs->slots.empty());
-	CHECK(graphs->items == 0);
-	CHECK(!graphs->cleaning);
-	REQUIRE(LinkGraph::CanAllocateItem());
-	auto *after_clean = new LinkGraph(4);
-	CHECK(after_clean->index == LinkGraphID{0});
-	CHECK(after_clean->Record().cargo == 4);
-	CHECK(after_clean->Record().nodes.empty());
-	CHECK(graphs->slots[0].record == &after_clean->Record());
 }

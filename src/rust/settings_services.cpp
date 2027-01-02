@@ -3,7 +3,6 @@
 #include "../stdafx.h"
 #include "../error.h"
 #include "../genworld.h"
-#include "../linkgraph/linkgraphschedule.h"
 #include "../network/network.h"
 #include "../network/network_func.h"
 #include "../order_func.h"
@@ -32,7 +31,6 @@ const OpenTTDSettingServices &GetRustSettingServices() noexcept
 	static const OpenTTDSettingServices services{
 		.clock = &GetRustClockServices(),
 		.engines = &GetRustEngineLoadingServices(),
-		.schedule = &LinkGraphSchedule::services,
 		.session = []() noexcept { return &GetRustSessionServices(); },
 		.shared = &GetRustSharedServices(),
 		.transactions = &GetRustVehicleTransactionServices(),

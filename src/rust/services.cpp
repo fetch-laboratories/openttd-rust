@@ -53,7 +53,6 @@
 #include "../spriteloader/sprite_file_type.hpp"
 #include "../train.h"
 #include "../linkgraph/linkgraph_type.h"
-#include "services_linkgraph.h"
 #include "linkgraph_schedule_table.h"
 #include "../company_base.h"
 #include "../network/network_base.h"
@@ -186,26 +185,11 @@ const OpenTTDSharedServices &GetRustSharedServices() noexcept
 #include "abi-visit-OpenTTDSharedServices.hpp"
 #include "abi-visit-OpenTTDPbsServices.hpp"
 #include "abi-visit-OpenTTDScheduleServices.hpp"
-#include "abi-visit-OpenTTDLiveGraphServices.hpp"
 extern bool CheckAbi_command_services();
 bool CheckAbi_services()
 {
-	return AbiServicesComplete(GetPbsServices()) && AbiServicesComplete(GetRustLiveGraphServices()) &&
+	return AbiServicesComplete(GetPbsServices()) &&
 		AbiServicesComplete(GetRustSharedServices()) &&
 		AbiServicesComplete(LinkGraphSchedule::services) &&
 		CheckAbi_command_services();
-}
-
-static void LiveGraphDelete(OpenTTDLiveGraph *graph) noexcept { delete graph->shell; }
-
-const OpenTTDLiveGraphServices &GetRustLiveGraphServices() noexcept
-{
-	static const OpenTTDLiveGraphServices services{
-		.pool = &_link_graph_pool.descriptor,
-		.delete_graph = LiveGraphDelete,
-		.allocate = RustLinkGraphAllocate,
-		.allocate_at = RustLinkGraphAllocateAt,
-		.shared = &GetRustSharedServices(),
-	};
-	return services;
 }

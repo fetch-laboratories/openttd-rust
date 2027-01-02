@@ -3,9 +3,8 @@
 //! streams laid out by the original's descriptors, and `AfterLoadLinkGraphs`' conversion of
 //! old saves.
 //!
-//! The fixture is a graph pool whose shells are the integers `index + 1`, each with a record
-//! from the production constructor, and the schedule table over it; the job pool and the
-//! schedule's queues are the production statics, which each test that fills them empties again.
+//! The graph pool, the job pool and the schedule's queues are the production statics, which
+//! each test that fills them empties again.
 
 use super::super::chunks::RustChunkHandler;
 use super::super::test_codec::{
@@ -16,29 +15,22 @@ use super::super::{OpenTTDSaveLoadServices, SaveLoadAction, SaveLoadVersion};
 use super::{LGRJ, LGRP, LGRS, after_load_link_graphs};
 use crate::cargo_type::CargoType;
 use crate::linkgraph::job::{JOB_POOL, LinkGraphJob, clean_pool};
-use crate::linkgraph::live::{self, BaseEdge, LinkGraph, NativeGraph};
+use crate::linkgraph::live::{
+    self, BaseEdge, LINKGRAPH_POOL, LinkGraph, fixture::TestLinkGraphs,
+};
 use crate::linkgraph_schedule::{self, Services};
 use crate::linkgraph_type::{DistributionType, LinkGraphID, LinkGraphJobID, NodeID};
 use crate::settings_type::{LinkGraphSettings, settings_game};
 use crate::station_type::StationID;
-use crate::test_kit::{TestPool, leak};
+use crate::test_kit::leak;
 use crate::tile_type::TileIndex;
-use std::cell::{Cell, RefCell};
 use std::ptr;
 use std::sync::Mutex;
-
-type GraphPool = TestPool<LinkGraphID, LinkGraph, NativeGraph>;
 
 /// The file type of a reference list: a `uint32_t` with a length field.
 const FILE_REFLIST: u8 = FILE_U32 | 0x10;
 const INVALID: u16 = NodeID::INVALID_NODE.base();
 
-#[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
-thread_local! {
-    static GRAPHS: RefCell<Option<GraphPool>> = const { RefCell::new(None) };
-    /// The graphs the loader allocated.
-    static ALLOCATIONS: Cell<usize> = const { Cell::new(0) };
-}
 /// The snapshot node locations each started job had when its thread started; the workers write it.
 static STARTED: Mutex<Vec<Vec<u32>>> = Mutex::new(Vec::new());
 
@@ -56,24 +48,9 @@ const SETTINGS: LinkGraphSettings = LinkGraphSettings {
     short_path_saturation: 80,
 };
 
-/// `new (LinkGraphID(index)) LinkGraph()`: a production record at `index`, whose shell is
-/// the integer `index + 1`, with the index the shell constructor writes.
-#[expect(unsafe_code, reason = "names the fresh record's shell")]
-extern "C" fn allocate_at(index: u16) -> *mut LinkGraph {
-    ALLOCATIONS.set(ALLOCATIONS.get() + 1);
-    let record = live::openttd_rust_live_graph_new_empty();
-    let shell = ptr::without_provenance_mut::<NativeGraph>(usize::from(index) + 1);
-    // SAFETY: The fresh record, which nothing else reaches yet.
-    unsafe {
-        (*record).shell = shell;
-        (*record).index = LinkGraphID::from_base(index);
-    }
-    GRAPHS.with_borrow_mut(|pool| {
-        pool.as_mut()
-            .expect("fixture graphs")
-            .insert(usize::from(index), shell, record);
-    });
-    record
+/// `new (LinkGraphID(index)) LinkGraph()`.
+fn allocate_at(index: u16) -> *mut LinkGraph {
+    live::new_graph_at(LinkGraphID::from_base(index)).expect("a free graph slot")
 }
 
 /// `new (LinkGraphJobID(index)) LinkGraphJob(graph)`.
@@ -98,10 +75,11 @@ fn new_thread(_name: &'static str) {
     STARTED.lock().expect("no recorder panics").push(xys);
 }
 
-/// The graph pool of one test, the production job pool and the schedule table over them;
-/// dropping it joins and frees the jobs and frees the graphs.
+/// The production graph and job pools and the schedule table over them; dropping joins and
+/// frees the jobs and cleans the graphs.
 struct Pools {
     schedule: &'static Services,
+    _graphs: TestLinkGraphs,
 }
 
 impl Pools {
@@ -113,57 +91,34 @@ impl Pools {
     /// The tables are leaked, as the process-lifetime ones are.
     fn with_shared(shared: &crate::services::Services) -> Self {
         settings_game().linkgraph.set(SETTINGS);
-        let graph_pool = GraphPool::new(usize::from(LinkGraphID::End.base()));
-        let graphs = leak(live::Services {
-            pool: graph_pool.descriptor_slot(),
-            allocate_at,
-            ..crate::test_tables::LINK_GRAPHS
-        });
+        let graphs = TestLinkGraphs::new();
         crate::thread::testing::observe_new_threads(new_thread);
-        GRAPHS.set(Some(graph_pool));
-        ALLOCATIONS.set(0);
         let schedule = leak(Services {
-            graphs,
             shared: leak(crate::services::Services { ..*shared }),
             ..Services::TEST_TABLE
         });
-        Self { schedule }
+        Self {
+            schedule,
+            _graphs: graphs,
+        }
     }
 
-    /// The codec's services with this schedule table.
+    /// The codec's services.
     fn services(&self, codec: &TestCodec) -> OpenTTDSaveLoadServices {
-        OpenTTDSaveLoadServices {
-            schedule: self.schedule,
-            ..codec.services()
-        }
+        codec.services()
     }
 }
 
 impl Drop for Pools {
-    #[expect(unsafe_code, reason = "frees the fixture's records")]
     fn drop(&mut self) {
-        // The jobs' workers read the tables.
+        // The jobs' workers read the tables; clean jobs before `_graphs` cleans `LINKGRAPH_POOL`.
         clean_pool();
-        let graphs = GRAPHS.take().expect("fixture graphs");
-        for index in 0..graphs.slots_len() {
-            let record = graphs.slot(index).record;
-            if !record.is_null() {
-                // SAFETY: The fixture's own record, which nothing reaches any more.
-                unsafe { live::openttd_rust_live_graph_delete(record.cast()) };
-            }
-        }
     }
 }
 
 /// The live graph at `index`.
-fn graph(index: usize) -> *mut LinkGraph {
-    GRAPHS.with_borrow(|pool| {
-        pool.as_ref()
-            .expect("fixture graphs")
-            .slot(index)
-            .record
-            .cast()
-    })
+fn graph(index: u16) -> *mut LinkGraph {
+    LINKGRAPH_POOL.get(LinkGraphID::from_base(index))
 }
 
 /// The live job at `index`.
@@ -173,12 +128,7 @@ fn job(index: u16) -> *mut LinkGraphJob {
 
 /// The live graph indices.
 fn graph_indices() -> Vec<usize> {
-    GRAPHS.with_borrow(|pool| {
-        let pool = pool.as_ref().expect("fixture graphs");
-        (0..pool.slots_len())
-            .filter(|&index| !pool.slot(index).shell.is_null())
-            .collect()
-    })
+    LINKGRAPH_POOL.iter_slots().map(|(index, _)| index).collect()
 }
 
 /// One edge as the tests compare it: destination, capacity, usage, travel time sum and the
@@ -198,7 +148,7 @@ fn edge_of(edge: &BaseEdge) -> Edge {
 
 /// Each node's station, supply and edges of the graph at `index`.
 #[expect(unsafe_code, reason = "reads a fixture graph")]
-fn nodes(index: usize) -> Vec<(u16, u32, Vec<Edge>)> {
+fn nodes(index: u16) -> Vec<(u16, u32, Vec<Edge>)> {
     // SAFETY: A live fixture graph, which nothing else borrows.
     let graph = unsafe { &*graph(index) };
     graph
@@ -466,7 +416,7 @@ fn indexed_allocation_refuses_the_pools_errors_before_allocating() {
     let job_prefix = saved[4..saved.len() - 1].to_vec();
     drop(pools);
 
-    let allocations = || ALLOCATIONS.get() + JOB_POOL.num_items();
+    let allocations = || LINKGRAPH_POOL.num_items() + JOB_POOL.num_items();
     for (handler, prefix, name) in [
         (
             &LGRP as &'static dyn RustChunkHandler,

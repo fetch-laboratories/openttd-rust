@@ -23,8 +23,7 @@ const OWNER: CompanyID = CompanyID::from_base(0);
 
 #[cfg(test)] // tools/test-kernel-state.py reads this file without its parent.
 thread_local! {
-    /// The link graph deleted, and the one vehicle.
-    static DELETED: Cell<*mut crate::linkgraph::live::LinkGraph> = const { Cell::new(ptr::null_mut()) };
+    /// The one vehicle.
     static VEHICLES: std::cell::RefCell<crate::test_kit::TestVehicles> =
         std::cell::RefCell::new(crate::test_kit::TestVehicles::new());
 }
@@ -332,9 +331,6 @@ fn a_road_waypoint_takes_the_ground_of_its_climate_and_town() {
     }
 }
 
-extern "C" fn delete_graph(graph: *mut crate::linkgraph::live::LinkGraph) {
-    assert!(DELETED.replace(graph).is_null(), "one graph is deleted");
-}
 /// `Station::~Station` of a station with a loading vehicle, links and cargo: the vehicle leaves its
 /// loading order and forgets the station. A link graph loses the station's node, and one with no
 /// other node is unscheduled and deleted. The other station loses its flows from and through the
@@ -344,7 +340,7 @@ extern "C" fn delete_graph(graph: *mut crate::linkgraph::live::LinkGraph) {
 #[expect(unsafe_code, reason = "builds and destroys the fixture's records")]
 fn a_destroyed_station_leaves_no_vehicle_link_or_cargo_behind() {
     use crate::cargo_flow::FlowStat;
-    use crate::linkgraph::live::{LinkGraph, join};
+    use crate::linkgraph::live::join;
     use crate::linkgraph_type::{EdgeUpdateMode, EdgeUpdateModes, LinkGraphID};
     use crate::order_type::{OrderLoadType, OrderType, OrderUnloadType};
     use crate::station_service::fixture::{queue, store_cargo};
@@ -393,20 +389,10 @@ fn a_destroyed_station_leaves_no_vehicle_link_or_cargo_behind() {
     queue(victim, record);
 
     let (shared_cargo, lone_cargo) = (CargoType::from_base(0), CargoType::from_base(1));
-    let [graph, lone]: [*mut LinkGraph; 2] =
-        [(0, shared_cargo), (1, lone_cargo)].map(|(id, cargo)| {
-            Box::into_raw(Box::new(LinkGraph {
-                index: LinkGraphID::from_base(id),
-                ..LinkGraph::new(cargo)
-            }))
-        });
-    let graphs = graph_pool([graph, lone]);
-    let live = leak(crate::linkgraph::live::Services {
-        pool: graphs,
-        delete_graph,
-        shared,
-        ..tt::LINK_GRAPHS
-    });
+    let mut graphs = crate::linkgraph::live::fixture::TestLinkGraphs::new();
+    let (graph_id, lone_id) = (LinkGraphID::from_base(0), LinkGraphID::from_base(1));
+    let graph = graphs.add(graph_id, shared_cargo, |_| {});
+    let lone = graphs.add(lone_id, lone_cargo, |_| {});
     // SAFETY: The fixture's own graphs and stations, which nothing else reaches.
     unsafe {
         join(graph, victim);
@@ -432,12 +418,10 @@ fn a_destroyed_station_leaves_no_vehicle_link_or_cargo_behind() {
     let commands = leak(crate::station_cmd::CommandServicesTable {
         shared,
         station: leak(crate::station_service::World {
-            graphs: live,
             shared,
             ..tt::STATION_WORLD
         }),
         links: leak(crate::station_service::Links {
-            graphs: live,
             station_resolver: leak(crate::newgrf_station::Services::cargo_fixture(leak(
                 crate::cargo_storage::Services {
                     shared,
@@ -501,7 +485,16 @@ fn a_destroyed_station_leaves_no_vehicle_link_or_cargo_behind() {
         (v.last_station_visited(), v.last_loading_station()),
         (StationID::Invalid, StationID::Invalid)
     );
-    assert_eq!(DELETED.get(), lone);
+    assert!(
+        crate::linkgraph::live::LINKGRAPH_POOL
+            .get_if_valid(lone_id)
+            .is_none()
+    );
+    assert!(
+        crate::linkgraph::live::LINKGRAPH_POOL
+            .get_if_valid(graph_id)
+            .is_some()
+    );
     let node = crate::station_base::goods_node(survivor, shared_cargo);
     assert_eq!(node, NodeID::from_base(0));
     let survivor_goods = base_station_base::goods(survivor, shared_cargo);
@@ -547,18 +540,4 @@ thread_local! {
 }
 extern "C" fn station_commands() -> *const crate::station_cmd::CommandServicesTable {
     COMMANDS.get()
-}
-/// A graph pool's descriptor slot with `graphs` at their indices.
-fn graph_pool(
-    graphs: [*mut crate::linkgraph::live::LinkGraph; 2],
-) -> *const *const crate::pool::PoolDescriptor {
-    let pool = Box::leak(Box::new(crate::test_kit::TestPool::<
-        crate::linkgraph_type::LinkGraphID,
-        crate::linkgraph::live::LinkGraph,
-        std::ffi::c_void,
-    >::new(16)));
-    for (index, graph) in graphs.into_iter().enumerate() {
-        pool.insert(index, ptr::without_provenance_mut(index + 1), graph);
-    }
-    pool.descriptor_slot()
 }

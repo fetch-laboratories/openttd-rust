@@ -22,25 +22,19 @@ use super::*;
 use crate::framerate_type::testing::{self as framerate, Effect};
 use crate::linkgraph::{
     job::clean_pool,
-    live::{LinkGraph, NativeGraph},
+    live::{LINKGRAPH_POOL, LinkGraph, fixture::TestLinkGraphs},
 };
 use crate::linkgraph_type::{DistributionType, LinkGraphID, LinkGraphJobID};
 use crate::openttd::PauseModes;
-use crate::pool::{PoolCore, PoolDescriptor, PoolSlot};
+use crate::pool::PoolCore;
 use crate::services::CommandServices;
 use crate::settings_type::LinkGraphSettings;
-use crate::test_kit::{TestPool, TestStations, leak};
+use crate::test_kit::{TestStations, leak};
 use crate::timer_game_common::{set_economy_date, set_economy_date_fract};
-use std::ffi::c_void;
+use std::collections::BTreeMap;
 use std::ptr::null_mut;
 use std::sync::atomic::Ordering;
 
-/// The fixture's `LinkGraph` shell: its pool index and the tag its trace entries name.
-struct GraphShell {
-    index: LinkGraphID,
-    tag: u16,
-    owner: *mut Graph,
-}
 /// What [`observe_jobs`] last saw of a pooled job.
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct SeenJob {
@@ -49,17 +43,13 @@ struct SeenJob {
     started: bool,
 }
 
-/// Slots of the graph pool.
-const SLOTS: usize = 4;
-
 /// The fixture's globals.
 struct Fixture {
     trace: Vec<[i32; 3]>,
-    graphs: Option<TestPool<LinkGraphID, LinkGraph, c_void>>,
+    graphs: Option<TestLinkGraphs>,
+    tags: BTreeMap<LinkGraphID, u16>,
     /// The job pool as [`observe_jobs`] last saw it.
     jobs: Vec<SeenJob>,
-    /// The fixture's static `replacement` graph, emplaced by each recycle.
-    replacement: *mut GraphShell,
     services: *const Services,
     /// The session's and the command chain's tables, and `_networking`.
     post: Option<crate::game_state::ServiceGuard<crate::command_post::Services>>,
@@ -71,8 +61,8 @@ struct Fixture {
 static FIXTURE: GameState<Fixture> = GameState::new(Fixture {
     trace: Vec::new(),
     graphs: None,
+    tags: BTreeMap::new(),
     jobs: Vec::new(),
-    replacement: null_mut(),
     services: std::ptr::null(),
     post: None,
     command: std::ptr::null(),
@@ -80,20 +70,16 @@ static FIXTURE: GameState<Fixture> = GameState::new(Fixture {
     world: std::ptr::null(),
 });
 /// No production entry is called while the fixture is borrowed.
-#[allow(
+#[expect(
     unsafe_code,
-    reason = "reads or writes the fixture's native shells, records, pools or statics in place"
+    reason = "borrows the process-wide fixture state in a single-threaded test"
 )]
 fn with<R>(f: impl FnOnce(&mut Fixture) -> R) -> R {
     // SAFETY: The process runs one test; the borrow ends with `f`.
     f(unsafe { &mut *FIXTURE.get() })
 }
-fn graphs() -> *mut PoolDescriptor {
-    with(|f| {
-        f.graphs
-            .as_ref()
-            .map_or(null_mut(), TestPool::descriptor_mut)
-    })
+fn graph_tag(id: LinkGraphID) -> u16 {
+    with(|f| *f.tags.get(&id).expect("fixture graph tag"))
 }
 
 fn observe(entry: [i32; 3]) {
@@ -101,10 +87,7 @@ fn observe(entry: [i32; 3]) {
 }
 /// Record what happened to the pooled jobs since the last call: each deletion (3), then each
 /// new job (2) and each start (4), whose worker has completed when this returns.
-#[expect(
-    unsafe_code,
-    reason = "reads members of the live jobs and graph shells"
-)]
+#[expect(unsafe_code, reason = "reads members of the live jobs")]
 fn observe_jobs() {
     let mut now = Vec::new();
     for job in JOB_POOL.iter() {
@@ -125,9 +108,7 @@ fn observe_jobs() {
     }
     for job in &now {
         if last(job).is_none() {
-            let shell = slot(graphs(), job.graph.base()).shell.cast::<GraphShell>();
-            // SAFETY: The live fixture graph the new job copied.
-            observe([2, job.index.base().into(), unsafe { (*shell).tag }.into()]);
+            observe([2, job.index.base().into(), graph_tag(job.graph).into()]);
         }
         if job.started && last(job).is_none_or(|seen| !seen.started) {
             observe([4, job.index.base().into(), 0]);
@@ -146,104 +127,48 @@ fn observe_jobs() {
         }
     }
 }
-// SAFETY (the slot helpers): `pool` is a live fixture pool and `index` below `SLOTS`; each
-// copies one slot in or out, so no borrow outlives the call.
-#[allow(
-    unsafe_code,
-    reason = "reads or writes the fixture's native shells, records, pools or statics in place"
-)]
-fn slot(pool: *mut PoolDescriptor, index: u16) -> PoolSlot {
-    unsafe {
-        if usize::from(index) < (*pool).slots.len() {
-            *(*pool).slots.as_mut_ptr().add(usize::from(index))
-        } else {
-            PoolSlot {
-                shell: null_mut(),
-                record: null_mut(),
-            }
-        }
-    }
-}
-fn graph_shells() -> Vec<*mut GraphShell> {
-    (0..u16::try_from(SLOTS).expect("fixture slot count"))
-        .map(|index| slot(graphs(), index).shell.cast::<GraphShell>())
-        .filter(|shell| !shell.is_null())
-        .collect()
-}
 
 /// `LinkGraph(id, count, label)`: a canonical record of `count` nodes dated 90, last
-/// compressed on 100, published in the graph pool.
-#[allow(
-    unsafe_code,
-    reason = "reads or writes the fixture's native shells, records, pools or statics in place"
-)]
-fn new_graph(index: LinkGraphID, count: u16, tag: u16) -> *mut GraphShell {
-    let owner = Box::into_raw(Box::new(LinkGraph::new(
-        crate::cargo_type::CargoType::from_base(0),
-    )));
-    let shell = Box::into_raw(Box::new(GraphShell { index, tag, owner }));
-    // SAFETY: `owner` is the fresh, uniquely owned record.
-    unsafe {
-        (*owner).shell = shell.cast::<NativeGraph>();
-        (*owner).index = index;
-        (*owner).last_compression = EconomyDate::from_base(100);
-        (*owner).init(count.into());
-        for node in &mut *(*owner).nodes {
-            node.last_update = EconomyDate::from_base(90);
-        }
-    }
+/// compressed on 100, allocated in `LINKGRAPH_POOL`.
+fn new_graph(index: LinkGraphID, count: u16, tag: u16) -> *mut Graph {
     with(|f| {
-        f.graphs.as_mut().expect("fixture graphs").insert(
-            usize::from(index.base()),
-            shell.cast(),
-            owner,
+        let graph = f.graphs.as_mut().expect("fixture graphs").add(
+            index,
+            crate::cargo_type::CargoType::from_base(0),
+            |g| {
+                g.last_compression = EconomyDate::from_base(100);
+                g.init(count.into());
+                for node in &mut *g.nodes {
+                    node.last_update = EconomyDate::from_base(90);
+                }
+            },
         );
-    });
-    shell
-}
-/// `~LinkGraph`: a shell recycled out of its slot leaves the slot to its replacement.
-#[allow(
-    unsafe_code,
-    reason = "reads or writes the fixture's native shells, records, pools or statics in place"
-)]
-fn delete_graph(shell: *mut GraphShell) {
-    // SAFETY: `shell` came from `new_graph` and is deleted once.
-    let shell = unsafe { Box::from_raw(shell) };
-    if slot(graphs(), shell.index.base()).shell == (&raw const *shell).cast_mut().cast() {
-        with(|f| {
-            f.graphs
-                .as_mut()
-                .expect("fixture graphs")
-                .remove(usize::from(shell.index.base()));
-        });
-    }
-    // SAFETY: The shell's own record, no longer queued.
-    drop(unsafe { Box::from_raw(shell.owner) });
+        f.tags.insert(index, tag);
+        graph
+    })
 }
 /// `LinkGraphJob(graph)`, never due and not started.
-#[expect(unsafe_code, reason = "reads a live fixture graph and its record")]
-fn new_job(graph: *const GraphShell) -> *mut Job {
+#[expect(unsafe_code, reason = "reads a live fixture graph")]
+fn new_job(graph: *const Graph) -> *mut Job {
     assert!(JOB_POOL.can_allocate(1));
     let job = JOB_POOL.allocate(|index| {
-        // SAFETY: The live graph's record.
-        Job::new(
-            index,
-            unsafe { &*(*graph).owner },
-            settings_game().linkgraph.get(),
-        )
+        // SAFETY: The live graph in `LINKGRAPH_POOL`.
+        Job::new(index, unsafe { &*graph }, settings_game().linkgraph.get())
     });
     set_due(job, false);
     observe_jobs();
     job
 }
-/// `Recycle`: emplace a two-node replacement in graph slot 1 and queue it twice.
+/// `Recycle`: free the prior graph at slot 1, emplace a two-node replacement in slot 1, and
+/// queue it twice.
+#[expect(unsafe_code, reason = "deletes the prior fixture graph at slot 1")]
 fn recycle() {
-    let previous = with(|f| std::mem::replace(&mut f.replacement, null_mut()));
-    if !previous.is_null() {
-        delete_graph(previous);
+    let slot1 = LinkGraphID::from_base(1);
+    if let Some(previous) = LINKGRAPH_POOL.get_if_valid(slot1) {
+        // SAFETY: `previous` is live in `LINKGRAPH_POOL` and no longer queued.
+        unsafe { live::delete_graph(previous) };
     }
-    let replacement = new_graph(LinkGraphID::from_base(1), 2, 19);
-    with(|f| f.replacement = replacement);
+    let replacement = new_graph(slot1, 2, 19);
     queue(replacement);
     queue(replacement);
 }
@@ -331,25 +256,16 @@ fn services() -> &'static Services {
     // SAFETY: Installed by the test for its whole run.
     unsafe { &*with(|f| f.services) }
 }
-#[allow(
-    unsafe_code,
-    reason = "reads or writes the fixture's native shells, records, pools or statics in place"
-)]
-fn import(schedule: &[*mut GraphShell], running: &[*mut Job]) {
-    // SAFETY: Live fixture shells.
-    let graphs: Vec<*mut Graph> = schedule.iter().map(|&g| unsafe { (*g).owner }).collect();
+fn import(schedule: &[*mut Graph], running: &[*mut Job]) {
     // As the LGRS chunk loads them in place.
     access(|q| {
-        q.schedule = graphs.into();
+        q.schedule = schedule.to_vec().into();
         q.running = running.to_vec().into();
     });
 }
 /// The fixture's `Capture`: both queue lengths, then each queued graph's tag and each
 /// running job with its graph.
-#[allow(
-    unsafe_code,
-    reason = "reads or writes the fixture's native shells, records, pools or statics in place"
-)]
+#[expect(unsafe_code, reason = "reads queued fixture graphs and running jobs")]
 fn capture() {
     let (schedule, running): (Vec<_>, Vec<_>) = access(|q| {
         (
@@ -361,11 +277,8 @@ fn capture() {
     observe([20, length(schedule.len()), length(running.len())]);
     for graph in schedule {
         // SAFETY: Queued records of live fixture graphs.
-        observe([
-            21,
-            unsafe { (*(*graph).shell.cast::<GraphShell>()).tag }.into(),
-            0,
-        ]);
+        let id = unsafe { (*graph).index };
+        observe([21, graph_tag(id).into(), 0]);
     }
     for job in running {
         // SAFETY: Running jobs are live.
@@ -377,13 +290,8 @@ fn capture() {
         ]);
     }
 }
-#[allow(
-    unsafe_code,
-    reason = "reads or writes the fixture's native shells, records, pools or statics in place"
-)]
-fn queue(graph: *mut GraphShell) {
-    // SAFETY: A live fixture graph.
-    super::queue(services(), unsafe { (*graph).owner });
+fn queue(graph: *mut Graph) {
+    super::queue(graph);
 }
 /// `OnTick_LinkGraph` at `date` and `fract`; `client` sets `_networking` without a server.
 fn tick(date: i32, fract: u16, client: bool) {
@@ -466,25 +374,19 @@ fn install_with(not_reached: crate::services_assert::NotReached) -> InstallGuard
         station_pool: leak(TestStations::new()).slot(),
         ..crate::test_tables::SHARED
     }));
-    let graph_pool = TestPool::<LinkGraphID, LinkGraph, c_void>::new(SLOTS);
-    let graphs: &'static _ = Box::leak(Box::new(crate::linkgraph::live::Services {
-        pool: graph_pool.descriptor_slot(),
-        ..crate::test_tables::LINK_GRAPHS
-    }));
+    let graph_pool = TestLinkGraphs::with_assertions();
     with(|f| {
         f.trace.clear();
         f.graphs = Some(graph_pool);
+        f.tags.clear();
         f.jobs.clear();
     });
     let schedule: &'static Services = leak(Services {
-        graphs,
         links: leak(crate::station_service::Links {
-            graphs,
             ..crate::test_tables::STATION_LINKS
         }),
         shared,
         stations: leak(crate::station_service::World {
-            graphs,
             shared,
             ..crate::test_tables::STATION_WORLD
         }),
@@ -534,19 +436,15 @@ fn install_session(shared: &'static crate::services::Services, schedule: &'stati
 }
 /// After the fixture's `ShiftDates` and `Clear`: each pooled graph's compression and first
 /// node dates, then each pooled job's join date and abort flag.
-#[allow(
-    unsafe_code,
-    reason = "reads or writes the fixture's native shells, records, pools or statics in place"
-)]
+#[expect(unsafe_code, reason = "reads live pooled graphs and jobs")]
 fn observe_dates() {
-    for graph in graph_shells() {
-        // SAFETY: Live fixture graphs and their records; copied before recording.
+    for graph in LINKGRAPH_POOL.iter() {
+        // SAFETY: Live fixture graph; copied before recording.
         let (tag, compressed, updated) = unsafe {
-            let owner = (*graph).owner;
             (
-                (*graph).tag,
-                (*owner).last_compression.base(),
-                (*owner).nodes.as_slice()[0].last_update.base(),
+                graph_tag((*graph).index),
+                (*graph).last_compression.base(),
+                (*graph).nodes.as_slice()[0].last_update.base(),
             )
         };
         observe([30, tag.into(), compressed]);
@@ -565,12 +463,8 @@ fn observe_dates() {
         observe([33, index.base().into(), aborted.into()]);
     }
 }
-/// The fixture's `Run`, step for step; returns its trace and the shells to delete.
-#[allow(
-    unsafe_code,
-    reason = "reads or writes the fixture's native shells, records, pools or statics in place"
-)]
-fn run(schedule: &'static Services) -> (Vec<[i32; 3]>, [*mut GraphShell; 3]) {
+/// The fixture's `Run`, step for step; returns its trace.
+fn run(schedule: &'static Services) -> Vec<[i32; 3]> {
     import(&[], &[]);
     pause_frame(PauseModes::default());
     pause_frame(PauseModes::from_element(PauseMode::LinkGraph));
@@ -590,8 +484,7 @@ fn run(schedule: &'static Services) -> (Vec<[i32; 3]>, [*mut GraphShell; 3]) {
     tick(0, 20, false);
     tick(0, 21, false);
     capture();
-    // SAFETY: A live fixture graph.
-    dequeue(unsafe { (*small).owner });
+    dequeue(small);
     // The synchronous spawn completes before the job joins the running queue.
     tick(0, 21, false);
     capture();
@@ -629,22 +522,18 @@ fn run(schedule: &'static Services) -> (Vec<[i32; 3]>, [*mut GraphShell; 3]) {
     import(&[small], &[listed]);
     spawn_all(schedule);
     observe_jobs();
-    shift_dates(schedule, EconomyDate::from_base(-17));
+    shift_dates(EconomyDate::from_base(-17));
     clear();
     observe_dates();
     capture();
     // Clear must not delete the jobs.
     assert!(JOB_POOL.iter().eq([listed, unlisted]));
-    (
-        with(|f| std::mem::take(&mut f.trace)),
-        [small, large, unqueued],
-    )
+    with(|f| std::mem::take(&mut f.trace))
 }
 
-/// Joins and frees the jobs, then unpublishes the fixture's five global tables before dropping
-/// the graph pool, so
-/// `FIXTURE` retains no dangling table or pool pointer once the test ends by return or panic.
-/// Returned by [`install`] and [`install_with`].
+/// Joins and frees the jobs, clears queues, then unpublishes the fixture's global tables before
+/// dropping the graph pool, so `FIXTURE` retains no dangling table or pool pointer once the test
+/// ends by return or panic. Returned by [`install`] and [`install_with`].
 #[must_use]
 struct InstallGuard {
     schedule: &'static Services,
@@ -652,6 +541,7 @@ struct InstallGuard {
 impl Drop for InstallGuard {
     fn drop(&mut self) {
         clean_pool();
+        import(&[], &[]);
         let _graphs = with(|f| {
             // Unpublish all five tables before dropping the graph pool.
             f.services = std::ptr::null();
@@ -660,6 +550,7 @@ impl Drop for InstallGuard {
             f.session = std::ptr::null();
             f.world = std::ptr::null();
             f.jobs.clear();
+            f.tags.clear();
             f.graphs.take()
         });
     }
@@ -708,14 +599,11 @@ fn schedule_trace_matches_original() {
     let schedule = guard.schedule;
     framerate::take();
     framerate::observe(Some(linkgraph_framerate));
-    let (trace, graphs) = run(schedule);
+    let trace = run(schedule);
     framerate::observe(None);
     clean_pool();
     import(&[], &[]);
-    let replacement = with(|f| std::mem::replace(&mut f.replacement, null_mut()));
-    for graph in [graphs[0], graphs[1], graphs[2], replacement] {
-        delete_graph(graph);
-    }
+    drop(guard);
     with(|f| f.trace.clear());
     set_economy_date(saved.0);
     set_economy_date_fract(saved.1);
@@ -756,6 +644,7 @@ fn end_with_queues(expected: (usize, usize)) -> ! {
 /// `Queue` asserts `LinkGraph::Get(lg->index) == lg` before it queues: a graph its pool slot
 /// does not hold ends on the native assertion with the schedule still empty.
 #[test]
+#[expect(unsafe_code, reason = "frees slot 1 before queueing a detached graph")]
 fn queue_asserts_the_graph_is_its_pool_slot() {
     extern "C" fn check(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
         end_with_queues((0, 0));
@@ -764,18 +653,26 @@ fn queue_asserts_the_graph_is_its_pool_slot() {
     crate::services_assert::bind_test_check(check);
     let _guard = install();
     import(&[], &[]);
-    let graph = new_graph(LinkGraphID::from_base(1), 2, 10);
-    with(|f| f.graphs.as_mut().expect("fixture graphs").remove(1));
-    queue(graph);
+    // Allocate and free slot 1 so `first_unused > 1` with slot 1 empty, then pass a live detached
+    // graph claiming index 1 (zero UAF when `queue` reads `(*lg).index`).
+    let slot1 = new_graph(LinkGraphID::from_base(1), 2, 10);
+    // SAFETY: `slot1` is live in `LINKGRAPH_POOL`, not read after deletion.
+    unsafe { live::delete_graph(slot1) };
+    let mut detached = Box::new(LinkGraph {
+        index: LinkGraphID::from_base(1),
+        ..LinkGraph::new(crate::cargo_type::CargoType::from_base(0))
+    });
+    detached.init(2);
+    queue(&raw mut *detached);
     unreachable!("the assertion ends the child");
 }
 
 /// `Pool::Get` asserts `index < first_unused` before it reads the slot: a lookup at the live
 /// extent, whose initialized slot holds a graph, ends on that assertion, before any read.
 #[test]
-#[allow(
+#[expect(
     unsafe_code,
-    reason = "sets a fixture pool's live extent and calls `Pool::Get` over it in place"
+    reason = "sets LINKGRAPH_POOL's live extent and calls `LINKGRAPH_POOL.get` over it in place"
 )]
 fn pool_get_asserts_the_extent() {
     extern "C" fn check(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
@@ -786,16 +683,16 @@ fn pool_get_asserts_the_extent() {
     crate::services_assert::bind_test_check(check);
     let _guard = install();
     new_graph(LinkGraphID::from_base(1), 2, 10);
-    // SAFETY: The live fixture pool; slot 1 stays initialized and holds the graph.
-    unsafe { (*graphs()).first_unused = 1 };
-    // SAFETY: As above.
-    let record = unsafe { services().graphs().pool().get(LinkGraphID::from_base(1)) };
+    // SAFETY: `LINKGRAPH_POOL` is never freed; slot 1 stays initialized and holds the graph.
+    unsafe { (*PoolCore::descriptor(LINKGRAPH_POOL.core())).first_unused = 1 };
+    let record = LINKGRAPH_POOL.get(LinkGraphID::from_base(1));
     unreachable!("the extent assertion ends the child before the lookup returns {record:?}");
 }
 
 /// `SpawnNext` asserts `LinkGraph::Get(next->index) == next` before it pops the graph: a graph
-/// whose slot was emptied after it was queued ends on the native assertion, still queued.
+/// whose slot is empty ends on the native assertion, still queued.
 #[test]
+#[expect(unsafe_code, reason = "frees slot 0 before ticking a detached graph")]
 fn spawn_next_asserts_the_graph_is_its_pool_slot() {
     extern "C" fn check(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
         end_with_queues((1, 0));
@@ -803,10 +700,17 @@ fn spawn_next_asserts_the_graph_is_its_pool_slot() {
     crate::services_assert::isolate_test!(isolate_test_ends, ENDED, ENDED_MARKER);
     crate::services_assert::bind_test_check(check);
     let _guard = install();
-    import(&[], &[]);
-    let graph = new_graph(LinkGraphID::from_base(0), 2, 10);
-    queue(graph);
-    with(|f| f.graphs.as_mut().expect("fixture graphs").remove(0));
+    // Allocate and free slot 0 so `first_unused > 0` with slot 0 empty, then import a live
+    // detached graph claiming index 0 (zero UAF when `spawn_next` reads `(*next).index`).
+    let slot0 = new_graph(LinkGraphID::from_base(0), 2, 10);
+    // SAFETY: `slot0` is live in `LINKGRAPH_POOL`, not read after deletion.
+    unsafe { live::delete_graph(slot0) };
+    let mut detached = Box::new(LinkGraph {
+        index: LinkGraphID::from_base(0),
+        ..LinkGraph::new(crate::cargo_type::CargoType::from_base(0))
+    });
+    detached.init(2);
+    import(&[&raw mut *detached], &[]);
     tick(0, 21, false);
     unreachable!("the assertion ends the child");
 }

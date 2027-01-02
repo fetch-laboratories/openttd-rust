@@ -252,8 +252,7 @@ pub fn change_date_cheat(new_value: i32) -> i32 {
         for v in vehicles(shared()) {
             v.shift_dates(delta);
         }
-        let schedule = (command_post::services().session)().schedule();
-        linkgraph_schedule::shift_dates(schedule, delta);
+        linkgraph_schedule::shift_dates(delta);
 
         // Now it's safe to actually change the date.
         timer_game_economy::set_date(new_economy_date, economy_date_fract());

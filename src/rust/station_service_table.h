@@ -9,7 +9,6 @@
 struct OpenTTDStationResolverServices;
 struct OpenTTDVehicleResolverServices;
 struct OpenTTDStationLinks {
-	const OpenTTDLiveGraphServices *graphs;
 	const OpenTTDStationResolverServices *station_resolver;
 	const OpenTTDVehicleResolverServices *vehicle_resolver;
 };

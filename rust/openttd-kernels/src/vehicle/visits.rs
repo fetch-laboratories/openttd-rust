@@ -26,7 +26,7 @@ use crate::company_func::{current_company, set_current_company};
 use crate::debug::debug;
 use crate::linkgraph::live::{self, LinkGraph};
 use crate::linkgraph::refresh::{RefreshFlag, RefreshFlags};
-use crate::linkgraph_schedule::{self, Services as ScheduleServices};
+use crate::linkgraph_schedule;
 use crate::linkgraph_type::{EdgeUpdateMode, EdgeUpdateModes, LinkGraphID};
 use crate::newgrf_vehicle::trigger_vehicle_randomisation;
 use crate::news_func::add_vehicle_advice_news_item;
@@ -81,8 +81,6 @@ crate::abi::service_table! {
         pub loading: &'static Loading = &crate::test_tables::STATION_LOADING,
         /// The refit table.
         pub refit: &'static refit::Services = &refit::Services::TEST_TABLE,
-        /// The link graph schedule table.
-        pub schedule: &'static ScheduleServices = &ScheduleServices::TEST_TABLE,
         /// The shared table.
         pub shared: &'static SharedServices = &crate::test_tables::SHARED,
         /// The station table.
@@ -138,58 +136,55 @@ pub(crate) struct IncreaseStats {
 
 /// `IncreaseStats(Station *, CargoType, StationID, uint, uint, uint32_t, EdgeUpdateModes)`:
 /// increase capacity for a link stat given by station `st`, cargo and next station.
-#[allow(unsafe_code)]
+#[expect(
+    unsafe_code,
+    reason = "reads and merges live link graphs from LINKGRAPH_POOL"
+)]
 pub(crate) fn increase_stats(s: &Services, a: IncreaseStats) {
-    let l = s.links;
-    // `LinkGraph::Get(id)`: the live graph, with the pool's extent assertion.
-    // SAFETY: The binding's live pool descriptor.
-    let link_graph_get = |id: LinkGraphID| unsafe { l.graphs.pool().get(id) };
     let st = a.st;
-    let cargo = a.cargo.base();
     let st2 = s.station_base(a.next_station_id);
     let first_id = goods_link_graph(st, a.cargo);
     let second_id = goods_link_graph(st2, a.cargo);
     let mut lg = std::ptr::null_mut();
     if first_id == LinkGraphID::Invalid {
         if second_id == LinkGraphID::Invalid {
-            // SAFETY: The binding's live pool descriptor.
-            if unsafe { l.graphs.pool().can_allocate(1) } {
+            if live::can_allocate_item(1) {
                 witness::hit(witness::VISITS_GRAPH_NEW);
-                lg = (l.graphs.allocate)(cargo);
-                linkgraph_schedule::queue(s.schedule, lg);
+                lg = live::new_graph(a.cargo);
+                linkgraph_schedule::queue(lg);
                 // SAFETY: The newly allocated live graph; no borrow spans the station write.
                 unsafe { live::join(lg, st2) };
             } else {
                 debug!(misc, 0, "Can't allocate link graph");
             }
         } else {
-            lg = link_graph_get(second_id);
+            lg = live::get(second_id);
         }
         if !lg.is_null() {
             // SAFETY: As above.
             unsafe { live::join(lg, st) };
         }
     } else if second_id == LinkGraphID::Invalid {
-        lg = link_graph_get(first_id);
+        lg = live::get(first_id);
         witness::hit(witness::VISITS_GRAPH_JOIN);
         // SAFETY: The station's live graph.
         unsafe { live::join(lg, st2) };
     } else {
-        lg = link_graph_get(first_id);
+        lg = live::get(first_id);
         if first_id != second_id {
-            let lg2 = link_graph_get(second_id);
+            let lg2 = live::get(second_id);
             // SAFETY: Two distinct live graphs; each size read ends at once.
             if unsafe { (*lg).size() < (*lg2).size() } {
                 witness::hit(witness::VISITS_GRAPH_MERGE_SECOND);
                 linkgraph_schedule::dequeue(lg);
                 // SAFETY: As above.
-                unsafe { LinkGraph::merge(lg2, lg, l.graphs) }; // Updates GoodsEntries of lg
+                unsafe { LinkGraph::merge(lg2, lg, s.shared) }; // Updates GoodsEntries of lg
                 lg = lg2;
             } else {
                 witness::hit(witness::VISITS_GRAPH_MERGE_FIRST);
                 linkgraph_schedule::dequeue(lg2);
                 // SAFETY: As above.
-                unsafe { LinkGraph::merge(lg, lg2, l.graphs) }; // Updates GoodsEntries of lg2
+                unsafe { LinkGraph::merge(lg, lg2, s.shared) }; // Updates GoodsEntries of lg2
             }
         }
     }

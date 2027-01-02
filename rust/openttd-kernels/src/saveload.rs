@@ -1021,12 +1021,8 @@ crate::abi::service_table! {
         pub native_exception: *mut crate::script_instance::ScriptUnwind,
         /// The table of the reader of TTO, TTD and `TTDPatch` savegames.
         pub old_loader: *const oldloader::OldLoaderServices => "const OpenTTDOldLoaderServices *",
-        /// The orders table, whose pool resolves `REF_ORDERLIST` and whose leaf saves it, and
-        /// whose scheduler's vehicle pool resolves `REF_VEHICLE`.
+        /// The orders table, whose scheduler's vehicle pool resolves `REF_VEHICLE`.
         pub orders: *const crate::orders::Leaves,
-        /// The link graph schedule table, whose graph pool resolves `REF_LINK_GRAPH` and whose
-        /// leaves the link graph chunks call.
-        pub schedule: *const crate::linkgraph_schedule::Services,
         /// Shared native services; `not_reached` is the native `NOT_REACHED`.
         pub shared: *const crate::services::Services,
     }
@@ -2095,19 +2091,7 @@ fn int_to_reference(
         return record_reference(&crate::cargopacket::CARGOPACKET_POOL, index);
     }
     if rt == SLRefType::REF_LINK_GRAPH {
-        // `LinkGraph::IsValidID(index) ? LinkGraph::Get(index) : nullptr` on the full-width
-        // index, resolved to the record.
-        // SAFETY: The schedule table's process-lifetime pool descriptor; nothing mutates the
-        // pool while the pointers are fixed.
-        let record = unsafe {
-            linkgraph_sl::schedule(services)
-                .graphs()
-                .pool()
-                .resolve_saveload_record(index.wrapping_add(1))
-        };
-        return record
-            .map(<*mut crate::linkgraph::live::LinkGraph>::cast::<c_void>)
-            .map_err(|_index| corrupt("Referencing invalid LinkGraph"));
+        return record_reference(&crate::linkgraph::live::LINKGRAPH_POOL, index);
     }
     if rt == SLRefType::REF_LINK_GRAPH_JOB {
         return record_reference(&crate::linkgraph::job::JOB_POOL, index);

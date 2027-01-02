@@ -1065,7 +1065,7 @@ pub(crate) unsafe fn move_goods_to_station(
     exclusivity: CompanyID,
     c: &Ctx<'_>,
 ) -> u32 {
-    // SAFETY: Live immutable tables; caller contract for the set.
+    // SAFETY: Live immutable table; caller contract for the set.
     unsafe {
         crate::station_service::move_goods_to_station(
             cargo,
@@ -1074,7 +1074,6 @@ pub(crate) unsafe fn move_goods_to_station(
             all_stations,
             exclusivity,
             c.c.station,
-            &*c.c.visits,
         )
     }
 }

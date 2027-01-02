@@ -29,22 +29,12 @@ crate::abi::service_table! {
     fn abi_service_table;
     /// `LinkGraphSchedule::services`: what the scheduler reaches of C++.
     "OpenTTDScheduleServices" ["linkgraph_schedule"] => pub struct Services {
-        /// The live link graphs' table.
-        pub(crate) graphs: *const live::Services = &crate::test_tables::LINK_GRAPHS,
         /// The station link table.
         pub(crate) links: *const crate::station_service::Links = &crate::test_tables::STATION_LINKS,
         /// The shared table.
         pub(crate) shared: &'static crate::services::Services = &crate::test_tables::SHARED,
         /// The station table.
         pub(crate) stations: *const crate::station_service::World = &crate::test_tables::STATION_WORLD,
-    }
-}
-impl Services {
-    /// The live link graphs' table.
-    #[expect(unsafe_code, reason = "the process-lifetime table C++ binds")]
-    pub(crate) fn graphs(&self) -> &live::Services {
-        // SAFETY: The module's contract: C++ binds the process-lifetime table.
-        unsafe { &*self.graphs }
     }
 }
 
@@ -77,10 +67,10 @@ const SPAWN_JOIN_TICK: u32 = 21;
 
 /// `LinkGraphSchedule::Queue`: queue a link graph for execution.
 /// `lg` is the link graph to be queued.
-#[expect(unsafe_code, reason = "reads the live graph pool C++ binds")]
-pub(crate) fn queue(s: &Services, lg: *mut Graph) {
-    // SAFETY: The module's contract: a live graph and the live pool.
-    native_assert!(unsafe { s.graphs().pool().get((*lg).index) } == lg);
+#[expect(unsafe_code, reason = "reads the queued graph's pool index")]
+pub(crate) fn queue(lg: *mut Graph) {
+    // SAFETY: The module's contract: a live graph of `LINKGRAPH_POOL`.
+    native_assert!(live::get(unsafe { (*lg).index }) == lg);
     access(|q| q.schedule.push_back(lg));
 }
 
@@ -166,7 +156,7 @@ fn spawn_next(s: &Services) {
         }
     }
     // SAFETY: As in `queue`.
-    native_assert!(unsafe { s.graphs().pool().get((*next).index) } == next);
+    native_assert!(live::get(unsafe { (*next).index }) == next);
     access(|q| q.schedule.pop_front());
     if JOB_POOL.can_allocate(1) {
         let job = JOB_POOL.allocate(|index| {
@@ -214,10 +204,10 @@ fn join_next(s: &Services) {
     access(|q| q.running.pop_front());
     let id = Job::link_graph_index(next);
     delete_job(s, next); // implicitly joins the thread
-    let lg = s.graphs().get(id);
+    let lg = live::get_if_valid(id);
     if !lg.is_null() {
         dequeue(lg); // Dequeue to avoid double-queueing recycled IDs.
-        queue(s, lg);
+        queue(lg);
     }
 }
 
@@ -247,12 +237,10 @@ pub(crate) fn clear() {
 /// `LinkGraphSchedule::ShiftDates`: shift all dates (join dates and edge annotations) of link
 /// graphs and link graph jobs by the number of days given. `interval` is the number of days
 /// to be added or subtracted.
-#[expect(unsafe_code, reason = "walks the live graph pool C++ binds")]
-pub(crate) fn shift_dates(s: &Services, interval: EconomyDate) {
-    // SAFETY: The module's contract: the live pool; shifting a graph's dates calls nothing
-    // that grows or resets it.
-    for (_, _, lg) in unsafe { s.graphs().pool().iter() } {
-        // SAFETY: As above; the pooled graph is live and nothing else borrows it.
+#[expect(unsafe_code, reason = "walks the live link graph pool")]
+pub(crate) fn shift_dates(interval: EconomyDate) {
+    for lg in live::iterate() {
+        // SAFETY: The pooled graph is live and nothing else borrows it during the shift.
         unsafe { &mut *lg }.shift_dates(interval);
     }
     for lgj in JOB_POOL.iter() {

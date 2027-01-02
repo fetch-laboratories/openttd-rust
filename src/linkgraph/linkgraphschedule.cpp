@@ -14,8 +14,8 @@
 #include "../misc_cmd.h"
 #include "../timer/timer_game_tick.h"
 #include "../rust/linkgraph_schedule_table.h"
+#include "../rust/pool.hpp"
 #include "../rust/services_ffi.h"
-#include "../rust/services_linkgraph.h"
 
 #include "../safeguards.h"
 
@@ -32,13 +32,14 @@ struct LinkGraphJobPool final : PoolBase {
 	void CleanPool() override { openttd_rust_linkgraph_job_pool_clean(); }
 };
 static LinkGraphJobPool _link_graph_job_pool;
+/** The live link graph pool's place in PoolBase's registration, for PoolBase::Clean. */
+static RustRecordPoolBase _link_graph_pool_base(PoolType::Normal, openttd_rust_linkgraph_pool());
 
 static_assert(EconomyTime::SECONDS_PER_DAY == 2);
 static_assert(DT_MANUAL == 0 && DT_ASYMMETRIC == 1 && DT_SYMMETRIC == 2);
 static_assert(StationID::Invalid().base() == UINT16_MAX);
 static_assert(Ticks::DAY_TICKS == 74);
 const OpenTTDScheduleServices LinkGraphSchedule::services = {
-	.graphs = &GetRustLiveGraphServices(),
 	.links = &GetRustStationLinks(),
 	.shared = &_rust_shared_services,
 	.stations = &GetRustStationServices(),

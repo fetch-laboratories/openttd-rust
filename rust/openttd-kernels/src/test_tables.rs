@@ -369,15 +369,6 @@ pub(crate) const INDUSTRY_RESOLVER: crate::industry::resolver::ResolverServices 
 /// `crate::orders::Leaves` with every callback unreachable.
 pub(crate) const ORDERS: crate::orders::Leaves = crate::orders::Leaves::TEST_TABLE;
 
-/// `crate::linkgraph::live::Services` with every callback unreachable.
-pub(crate) const LINK_GRAPHS: crate::linkgraph::live::Services = crate::linkgraph::live::Services {
-    pool: ptr::null(),
-    delete_graph: unreachable1,
-    allocate: unreachable1,
-    allocate_at: unreachable1,
-    shared: ptr::null(),
-};
-
 /// `crate::station_service::World` with every callback unreachable.
 pub(crate) const STATION_WORLD: crate::station_service::World =
     crate::station_service::World::TEST_TABLE;
@@ -388,7 +379,6 @@ pub(crate) const STATION_LOADING: crate::station_service::Loading =
 
 /// `crate::station_service::Links` with every callback unreachable.
 pub(crate) const STATION_LINKS: crate::station_service::Links = crate::station_service::Links {
-    graphs: &LINK_GRAPHS,
     station_resolver: ptr::null(),
     vehicle_resolver: ptr::null(),
 };

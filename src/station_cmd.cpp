@@ -37,7 +37,6 @@
 #include "newgrf_airporttiles.h"
 #include "order_backup.h"
 #include "newgrf_house.h"
-#include "linkgraph/linkgraph_base.h"
 #include "tunnelbridge_map.h"
 #include "station_cmd.h"
 #include "waypoint_cmd.h"
@@ -69,7 +68,6 @@
 #include "rust/company_services.h"
 #include "rust/services_road.h"
 #include "rust/vehicle_visits_ffi.h"
-#include "rust/services_linkgraph.h"
 #include "rust/station_lifecycle_ffi.h"
 #include "rust/station_resolver_ffi.h"
 #include "rust/newgrf_vehicle_ffi.h"
@@ -115,11 +113,9 @@ static const OpenTTDStationServices _rust_station_services = {
 	.delete_station = [](OpenTTDBaseStation *handle) noexcept -> void {
 		delete handle->shell;
 	},
-	.graphs = &GetRustLiveGraphServices(),
 	.shared = &GetRustSharedServices(),
 };
 static const OpenTTDStationLinks _rust_station_links = {
-	.graphs = &GetRustLiveGraphServices(),
 	.station_resolver = &GetStationResolverServices(),
 	.vehicle_resolver = &GetRustVehicleResolverServices(),
 };

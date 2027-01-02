@@ -35,21 +35,18 @@ GameSettings _settings_game{}, _settings_newgame{};
 #include "clock-relay.hpp"
 #include "rust/clock_ffi.h"
 #include "rust/clock_table.h"
-#include "rust/linkgraph_table.h"
 #include "rust/pool_ffi.h"
 #include "rust/services_assert.h"
 #include "rust/shared_services_table.h"
 #include "rust/vehicle_scheduler_table.h"
-/* The probe has no vehicles or link graphs: both pools are empty. */
+/* The probe has no vehicles: the pool is empty. */
 static const RustPoolDescriptor no_items{};
 static const RustPoolDescriptor *const empty_pool = &no_items;
-static const OpenTTDLiveGraphServices graphs{.pool = &empty_pool};
 static const OpenTTDVehicleSchedulerServices scheduler{.pool = &empty_pool};
 const OpenTTDClockServices &GetRustClockServices() noexcept
 {
 	static OpenTTDSharedServices shared{};
 	static const OpenTTDClockServices services{
-		.graphs = &graphs,
 		.scheduler = &scheduler,
 		.shared = &shared,
 	};
