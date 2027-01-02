@@ -5715,6 +5715,48 @@ giant_screenshot = SHIFT+X
                     tile_at(0, -2),
                 )
             ),
+            # Build a closed 4-tile diamond rail loop at (82..83, 40..41) with two bidirectional
+            # COMBO signals at (82, 40) and (83, 41) (both GREEN). Ctrl-converting (82, 40) with a
+            # PBS signal selected must read its existing COMBO type at rail_cmd.rs:1818 so the PBS
+            # state reset does not run; deleting only rail_cmd.rs:1818 clears (82, 40) to RED,
+            # causing UpdateSignalsInBuffer to cascade both COMBO signals to RED.
+            by_console(
+                "all signals for combo-loop Ctrl-convert",
+                "setting gui.signal_gui_mode 1",
+            ),
+            together(
+                "horizontal rail: north/south corners of 4-tile combo loop",
+                key("", "3"),
+                click("", tile_at(5, 4)[0], tile_at(5, 4)[1] + 8),
+                click("", tile_at(6, 5)[0], tile_at(6, 5)[1] - 8),
+            ),
+            together(
+                "vertical rail: west/east corners of 4-tile combo loop",
+                key("", "1"),
+                click("", tile_at(6, 4)[0] + 16, tile_at(6, 4)[1]),
+                click("", tile_at(5, 5)[0] - 16, tile_at(5, 5)[1]),
+            ),
+            click("rail toolbar: open all-signals window for combo loop", 516, 49),
+            click("signal window: choose semaphore combo signal", 362, 87),
+            click(
+                "main view: build combo signal A at (82, 40)",
+                tile_at(5, 4)[0],
+                tile_at(5, 4)[1] + 8,
+            ),
+            click(
+                "main view: build combo signal B at (83, 41)",
+                tile_at(6, 5)[0],
+                tile_at(6, 5)[1] - 8,
+            ),
+            click("signal window: select PBS path signal", 388, 87),
+            click("signal window: turn on Convert Signal", 432, 87),
+            with_ctrl(
+                click(
+                    "signal window: Ctrl-convert combo signal A with PBS selected",
+                    tile_at(5, 4)[0],
+                    tile_at(5, 4)[1] + 8,
+                )
+            ),
         ),
         (
             *("CmdBuildSingleSignal", "CmdBuildSignalTrack", "CmdBuildBridge"),
@@ -17769,6 +17811,25 @@ def _check_rail_signals(save: Path) -> list[str]:
             f"got tt={mapt[ctrl_tile] >> 4} rtt={map5[ctrl_tile] >> 6} type={sig_type} "
             f"var={sig_var} present={present:#x} states={states:#x}"
         )
+    combo_a = 40 * mx + 82
+    combo_b = 41 * mx + 83
+    for label, tile, pos_shift, expected_pres, expected_var in (
+        ("combo A (82, 40)", combo_a, 4, 0x3, 0),
+        ("combo B (83, 41)", combo_b, 0, 0xC, 1),
+    ):
+        cm2 = int.from_bytes(map2[2 * tile : 2 * tile + 2], "big")
+        ctype, cvar = (cm2 >> pos_shift) & 0x7, (cm2 >> (pos_shift + 3)) & 1
+        cpresent, cstates = m3lo[tile] >> 4, m3hi[tile] >> 4
+        if (
+            (mapt[tile] >> 4, map5[tile] >> 6, ctype, cvar) != (1, 1, 3, expected_var)
+            or cpresent != expected_pres
+            or (cstates & cpresent) != cpresent
+        ):
+            problems.append(
+                f"Ctrl-converted {label} expected MP_RAILWAY/Signals/combo/var={expected_var}/green, "
+                f"got tt={mapt[tile] >> 4} rtt={map5[tile] >> 6} type={ctype} "
+                f"var={cvar} present={cpresent:#x} states={cstates:#x}"
+            )
     fallback = 34 * mx + 78
     bridge = 34 * mx + 79
     if (mapt[bridge] >> 4) != 9:
