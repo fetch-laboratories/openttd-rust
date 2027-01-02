@@ -146,6 +146,8 @@ enum CallbackForm {
     Tile,
     /// `CommandCallbackData`: the packed arguments, then the packed results.
     Data,
+    /// Parameters of these original types, which are the command's results alone.
+    Results(&'static [&'static str]),
     /// Parameters of these original types, which are the command's results and then its
     /// arguments, or its results alone.
     Typed(&'static [&'static str]),
@@ -207,12 +209,14 @@ fn native(callback: CommandCallback, reply: &Reply<'_>) {
 ///
 /// ```text
 /// CcBuildBridge: (TileIndex, TileIndex, TransportType, u32, u8) => crate::bridge_gui::cc_build_bridge;
+/// CcPlaceSign: results(SignID) => crate::signs_cmd::cc_place_sign;
 /// CcBuildAirport: tile => crate::airport_gui::cc_build_airport;
 /// CcAI: native data;
 /// ```
 ///
-/// A function has at most seven parameters. If the original's has more, the row passes on those
-/// that it reads, from the reply and the tuple of all values:
+/// `results(...)` decodes directly from stack-backed [`Reply::results`] without serializing
+/// command arguments. A function has at most seven parameters. If the original's has more, the
+/// row passes on those that it reads, from the reply and the tuple of all values:
 ///
 /// ```text
 /// CcBuildWagon: (VehicleID, u32, ..) => |reply, values| crate::train_gui::cc_build_wagon(..);
@@ -247,6 +251,16 @@ macro_rules! callback {
             function: |_, reply| {
                 let (args, results) = (reply.posting.args(), reply.results());
                 $function(reply.cmd, reply.result, &args, results.as_slice());
+            },
+        }
+    };
+    (results($($value:ty),+) => $function:path) => {
+        Callback {
+            form: CallbackForm::Results(&[$(<$value as ReadArg<'static>>::TYPE),+]),
+            function: |_, reply| {
+                let results = reply.results();
+                let mut r = EndianBufferReader::new(results.as_slice());
+                $function(reply.cmd, reply.result, $(<$value as ReadArg<'_>>::read(&mut r)),+);
             },
         }
     };
@@ -328,7 +342,7 @@ callbacks! {
     });
     CcRoadDepot: ((TileIndex, RoadType, DiagDirection) => crate::road_gui::cc_road_depot);
     CcRailDepot: ((TileIndex, RailType, DiagDirection) => crate::rail_gui::cc_rail_depot);
-    CcPlaceSign: ((SignID) => crate::signs_cmd::cc_place_sign);
+    CcPlaceSign: (results(SignID) => crate::signs_cmd::cc_place_sign);
     CcPlaySound_EXPLOSION: (tile => crate::main_gui::cc_play_sound_explosion);
     CcPlaySound_CONSTRUCTION_OTHER: (tile => crate::road_gui::cc_play_sound_construction_other);
     CcPlaySound_CONSTRUCTION_RAIL: (tile => crate::rail_gui::cc_play_sound_construction_rail);
@@ -374,15 +388,19 @@ impl CommandCallback {
     /// `MakeUnpackNetworkCommandCallback<cmd, callback>() != nullptr`: check if the callback
     /// matches with the command arguments.
     fn matches(self, cmd: Commands) -> bool {
-        let CallbackForm::Typed(types) = self.entry().form else {
-            // Callback type is CommandCallback or CommandCallbackData.
-            return true;
-        };
         let entry = crate::command_table::entry(cmd);
-        // Callback proc takes all command return values and parameters.
-        types.iter().eq(entry.results.iter().chain(entry.args))
+        match self.entry().form {
+            // Callback type is CommandCallback or CommandCallbackData.
+            CallbackForm::None | CallbackForm::Tile | CallbackForm::Data => true,
             // Callback return is more than CommandCost and the proc takes all return values.
-            || (!entry.results.is_empty() && types == entry.results)
+            CallbackForm::Results(types) => !entry.results.is_empty() && types == entry.results,
+            CallbackForm::Typed(types) => {
+                // Callback proc takes all command return values and parameters.
+                types.iter().eq(entry.results.iter().chain(entry.args))
+                    // Callback return is more than CommandCost and the proc takes all return values.
+                    || (!entry.results.is_empty() && types == entry.results)
+            }
+        }
     }
 
     /// Call the callback, if it is not [`CommandCallback::NONE`].
@@ -1175,7 +1193,7 @@ pub(crate) mod tests {
 
     /// A command with packed arguments and results, which nothing runs.
     struct Packed {
-        args: &'static [u8],
+        args: Option<&'static [u8]>,
         results: &'static [u8],
     }
     impl CommandPosting for Packed {
@@ -1192,7 +1210,9 @@ pub(crate) mod tests {
             unreachable!()
         }
         fn args(&self) -> Vec<u8> {
-            self.args.to_vec()
+            self.args
+                .expect("result-only callback must not serialize command arguments")
+                .to_vec()
         }
         fn sanitized_args(&self, _: StringValidationSettings) -> Vec<u8> {
             unreachable!()
@@ -1223,8 +1243,9 @@ pub(crate) mod tests {
     }
 
     /// A row with a Rust function decodes its parameters from the command's results and then
-    /// its arguments, so one that takes the results alone gets those. The other two forms get
-    /// the tile, and the packed arguments and results.
+    /// its arguments; a `results(...)` row decodes directly from stack-backed results without
+    /// serializing arguments. The other two forms get the tile, and the packed arguments and
+    /// results.
     #[test]
     fn a_rust_callback_gets_its_values_from_results_and_arguments() {
         fn whole(cmd: Commands, cost: Cost<'_>, id: VehicleID, vt: VehicleType, on: bool) {
@@ -1235,6 +1256,9 @@ pub(crate) mod tests {
         }
         fn alone(_: Commands, _: Cost<'_>, id: VehicleID) {
             CALLED.with_borrow_mut(|c| c.push(format!("{}", id.base())));
+        }
+        fn sign(_: Commands, _: Cost<'_>, id: SignID) {
+            CALLED.with_borrow_mut(|c| c.push(format!("sign {}", id.base())));
         }
         fn tile(_: Commands, _: Cost<'_>, tile: TileIndex) {
             CALLED.with_borrow_mut(|c| c.push(format!("{}", tile.base())));
@@ -1255,12 +1279,23 @@ pub(crate) mod tests {
                 result: cost.cost(),
                 tile: TileIndex::from_base(77),
                 posting: &Packed {
-                    args: &[2, 1],
+                    args: Some(&[2, 1]),
                     results: &[0x01, 0x02, 0x03, 0x04],
                 },
             };
             (row.function)(CommandCallback::NONE, &reply);
         }
+        let result_only = callback!(results(SignID) => sign);
+        let reply = Reply {
+            cmd: Commands::CMD_PLACE_SIGN,
+            result: cost.cost(),
+            tile: TileIndex::from_base(77),
+            posting: &Packed {
+                args: None,
+                results: &[0x05, 0x00],
+            },
+        };
+        (result_only.function)(CommandCallback::CcPlaceSign, &reply);
         assert_eq!(
             CALLED.take(),
             [
@@ -1268,6 +1303,7 @@ pub(crate) mod tests {
                 "67305985".to_owned(),
                 "77".to_owned(),
                 "[2, 1] [1, 2, 3, 4]".to_owned(),
+                "sign 5".to_owned(),
             ]
         );
     }
